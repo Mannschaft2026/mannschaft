@@ -389,16 +389,18 @@ class RecruitmentListingTemplateScopeContractIT extends AbstractMySqlIntegration
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(ListingEp.class)
-        @DisplayName("AC-2: 同スコープ一般メンバーは403 C002のまま（OPEN・DRAFT）")
+        @DisplayName("AC-2: 同スコープ一般メンバーは OPEN に403 C002のまま。DRAFT は不在と同一の404 R001（CMP-261217-1435）")
         void 同スコープ一般メンバーは403(ListingEp ep) throws Exception {
             setAuth(memberAId);
             expectError(listingEp(ep, listingAId), 403, C002);
-            expectError(listingEp(ep, listingDraftAId), 403, C002);
+            // CMP-261217-1435（マスター御裁可）: 旧テストは DRAFT にも 403 C002 を期待していた。下書きを見られない人には
+            // 書き込み・管理系でも存在しない ID と同じ 404 R001 を返す。
+            assertSameAsMissing(listingEp(ep, listingDraftAId), listingEp(ep, MISSING_ID), 404, R001);
         }
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(ListingEp.class)
-        @DisplayName("SYSTEM_ADMIN（Z-C1）: 非メンバーは部外者と同じ不在と同一の404 R001、在籍のあるメンバー SYSTEM_ADMIN は一般メンバーと同じ403 C002")
+        @DisplayName("SYSTEM_ADMIN（Z-C1）: 非メンバーは部外者と同じ不在と同一の404 R001、在籍のあるメンバー SYSTEM_ADMIN は一般メンバーと同じ（OPEN 403 C002・DRAFT 404 R001）")
         void SYSTEM_ADMINは部外者と同じ(ListingEp ep) throws Exception {
             // 戦役 Z-C1: 旧テストは非メンバー SYSTEM_ADMIN にも 403 C002（運営アカウントにだけ存在を知らせる特別扱い）を
             // 期待していた。除去後は在籍（memberships）の有無だけで決まる。
@@ -407,7 +409,8 @@ class RecruitmentListingTemplateScopeContractIT extends AbstractMySqlIntegration
             assertSameAsMissing(listingEp(ep, listingDraftAId), listingEp(ep, MISSING_ID), 404, R001);
             setAuth(memberSystemAdminId);
             expectError(listingEp(ep, listingAId), 403, C002);
-            expectError(listingEp(ep, listingDraftAId), 403, C002);
+            // CMP-261217-1435: 在籍のあるメンバー SYSTEM_ADMIN も下書きを見られないので、DRAFT は 404 R001（旧: 403 C002）
+            assertSameAsMissing(listingEp(ep, listingDraftAId), listingEp(ep, MISSING_ID), 404, R001);
         }
 
         @ParameterizedTest(name = "{0}")

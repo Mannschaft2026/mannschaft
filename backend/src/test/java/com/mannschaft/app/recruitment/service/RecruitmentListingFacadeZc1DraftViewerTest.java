@@ -53,6 +53,8 @@ class RecruitmentListingFacadeZc1DraftViewerTest {
      */
     @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
+    @Mock private RecruitmentManageAccessGate manageAccessGate;
+
     private RecruitmentListingFacade facade;
 
     private static final Long LISTING_ID = 100L;
@@ -68,8 +70,8 @@ class RecruitmentListingFacadeZc1DraftViewerTest {
         facade = new RecruitmentListingFacade(listingService, participantService, templateService,
                 accessControlService, visibilityChecker, scopeContentAccessGate,
                 // CMP-261217-1436: 募集管理の門。CMP-261217-1435 で下書きの閲覧にも使うが、この試験の主体はだれも管理できない
-                // （モックの既定 false）
-                org.mockito.Mockito.mock(RecruitmentManageAccessGate.class));
+                // （canManage はモックの既定 false）
+                manageAccessGate);
         given(accessControlService.isSystemAdmin(PLATFORM)).willReturn(true);
         given(accessControlService.isSystemAdmin(OUTSIDER)).willReturn(false);
         given(accessControlService.isSystemAdmin(TEAM_MEMBER)).willReturn(false);
@@ -78,8 +80,8 @@ class RecruitmentListingFacadeZc1DraftViewerTest {
                 .willAnswer(inv -> TEAM_MEMBER.equals(inv.getArgument(0)));
         given(scopeContentAccessGate.canAccessScopeContent(any(), anyLong(), anyString()))
                 .willAnswer(inv -> TEAM_MEMBER.equals(inv.getArgument(0)));
-        // CMP-261217-1435: 下書きの作成者本人は「在籍中」（SYSTEM_ADMIN の免除なしの在籍判定）のときだけ閲覧できる
-        given(scopeContentAccessGate.canAccessScopeContentWithoutExemption(any(), anyLong(), anyString()))
+        // CMP-261217-1435: 下書きの作成者本人は「在籍中」（門の isInScopeForOwnDraft。SYSTEM_ADMIN の免除なし）のときだけ閲覧できる
+        given(manageAccessGate.isInScopeForOwnDraft(any(), any(), anyLong()))
                 .willAnswer(inv -> TEAM_MEMBER.equals(inv.getArgument(0)) || CREATOR.equals(inv.getArgument(0)));
         given(listingService.findAuthorizedDraftListing(LISTING_ID))
                 .willReturn(Optional.of(mock(RecruitmentListingResponse.class)));

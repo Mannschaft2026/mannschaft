@@ -176,26 +176,13 @@ public class RecruitmentListingService {
                 && entity.getStatus() != RecruitmentListingStatus.DRAFT) {
             throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
         }
-        // DRAFT は作成者・スコープ ADMIN のみ閲覧可（機能側ローカル要件）。
-        // F00 共通基盤の DRAFT 規約は「作成者 + SystemAdmin のみ」だが、
-        // Recruitment 機能では従来から TEAM/ORG ADMIN にも DRAFT 閲覧を許可しており、
-        // ローカル要件として本ガードで先に通過判定する。
+        // DRAFT の閲覧判定（募集を管理できる人・在籍中の作成者本人。個人札は本人）は認可ファサード
+        // RecruitmentListingFacade#getListing が tx の外で済ませ、許可した下書きは findAuthorizedDraftListing で返す
+        // （CMP-261217-1435。tx の中から門を呼ばない: D-3T）。本メソッドに DRAFT が来るのは判定の後に状態が変わった場合だけで、
+        // 公開済みの募集は DRAFT に戻らないため実際には到達しない。到達しても判定を繰り返さず、見られない人と同じ
+        // 不在の 404 にする（旧: tx の中で isAdminOrAbove を呼び、403 DRAFT_VIEW_DENIED を返していた）。
         if (entity.getStatus() == RecruitmentListingStatus.DRAFT) {
-            boolean isCreator = entity.getCreatedBy().equals(userId);
-            if (entity.getScopeType() == RecruitmentScopeType.PERSONAL) {
-                if (!isCreator || !entity.getScopeId().equals(userId)) {
-                    throw new BusinessException(RecruitmentErrorCode.DRAFT_VIEW_DENIED);
-                }
-                return mapper.toListingResponse(entity);
-            }
-            boolean isAdmin = accessControlService.isAdminOrAbove(
-                    userId, entity.getScopeId(), entity.getScopeType().name());
-            if (!isCreator && !isAdmin) {
-                throw new BusinessException(RecruitmentErrorCode.DRAFT_VIEW_DENIED);
-            }
-            // DRAFT で creator/admin が確認できた場合は F00 ガードをスキップ
-            // (F00 側はこの分岐を SystemAdmin と author 以外で deny するため)
-            return mapper.toListingResponse(entity);
+            throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
         }
         // F00 共通可視性ガード: PUBLIC / SCOPE_ONLY / SUPPORTERS_ONLY / CUSTOM_TEMPLATE を
         // ContentVisibilityChecker.assertCanView 経由で判定する (NOT_FOUND → 404, deny → 403)。
@@ -676,8 +663,11 @@ public class RecruitmentListingService {
      *
      * @param scopeType 募集のスコープ種別（TEAM / ORGANIZATION のみ）
      * @param scopeId   募集のスコープ ID
+     * @param status    募集の状態（下書きを見られない人を 404 にする判定用。CMP-261217-1435）
+     * @param createdBy 募集の作成者（同上）
      */
-    public record ConfirmScope(RecruitmentScopeType scopeType, Long scopeId) {
+    public record ConfirmScope(RecruitmentScopeType scopeType, Long scopeId,
+                               RecruitmentListingStatus status, Long createdBy) {
     }
 
     /**
@@ -703,7 +693,7 @@ public class RecruitmentListingService {
         RecruitmentListingEntity listing = listingRepository.findById(participant.getListingId())
                 .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
         requireConfirmableScope(listing);
-        return new ConfirmScope(listing.getScopeType(), listing.getScopeId());
+        return new ConfirmScope(listing.getScopeType(), listing.getScopeId(), listing.getStatus(), listing.getCreatedBy());
     }
 
     private static void requireConfirmableScope(RecruitmentListingEntity listing) {

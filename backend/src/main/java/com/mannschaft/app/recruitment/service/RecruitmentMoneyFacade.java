@@ -12,6 +12,7 @@ import com.mannschaft.app.common.ErrorCode;
 import com.mannschaft.app.payment.escrow.ConnectChargeService;
 import com.mannschaft.app.payment.escrow.EscrowSourceKind;
 import com.mannschaft.app.recruitment.RecruitmentErrorCode;
+import com.mannschaft.app.recruitment.RecruitmentListingStatus;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.dto.CancellationPolicyResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentParticipantResponse;
@@ -295,11 +296,19 @@ public class RecruitmentMoneyFacade {
     /**
      * 申込確定の認可（CMP-261217-1436）。募集管理の門が真なら許可。拒否時だけ追加の判定を行い、在籍者
      * （{@code ScopeContentAccessGate#canAccessScopeContent}）なら 403 {@code COMMON_002}、それ以外は 404 {@code LISTING_NOT_FOUND}。
-     * SYSTEM_ADMIN の判定は呼ばない（§3.6: 非所属の SYSTEM_ADMIN は部外者と同一の応答）。
+     * 募集が下書き（DRAFT）のときは、下書きを見られる人（在籍中の作成者本人）だけ 403、在籍者でも見られない人は 404
+     * （CMP-261217-1435 マスター御裁可）。SYSTEM_ADMIN の判定は呼ばない（§3.6: 非所属の SYSTEM_ADMIN は部外者と同一の応答）。
      */
     private void requireListingManager(Long userId, RecruitmentListingService.ConfirmScope scope) {
         if (manageAccessGate.canManage(userId, scope.scopeType(), scope.scopeId())) {
             return;
+        }
+        if (scope.status() == RecruitmentListingStatus.DRAFT) {
+            if (java.util.Objects.equals(scope.createdBy(), userId)
+                    && manageAccessGate.isInScopeForOwnDraft(userId, scope.scopeType(), scope.scopeId())) {
+                throw new BusinessException(CommonErrorCode.COMMON_002);
+            }
+            throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
         }
         String accessScope = accessScopeName(scope.scopeType());
         if (accessScope != null && scopeContentAccessGate.canAccessScopeContent(userId, scope.scopeId(), accessScope)) {

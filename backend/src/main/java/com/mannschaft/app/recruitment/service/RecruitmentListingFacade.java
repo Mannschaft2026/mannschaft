@@ -50,7 +50,7 @@ import java.util.Objects;
  *
  * <h3>EP × 主体の応答表（status は HTTP。募集は R001、テンプレートは R313 を不在コードとする）</h3>
  * <pre>
- * 主体＼対象                         非公開物の書込 9EP        公開物(PUBLIC 公開中)の書込  DRAFT の閲覧※3   テンプレ GET   テンプレ PATCH/archive  作成 3EP
+ * 主体＼対象                         非公開物の書込 9EP※4      公開物(PUBLIC 公開中)の書込  DRAFT の閲覧※3   テンプレ GET   テンプレ PATCH/archive  作成 3EP
  * 部外者・他チームADMIN               404 R001                  403 C002                     404 R001         404 R313       404 R313                403 C002
  * 在籍していない ADMIN（user_roles）  404 R001                  403 C002                     404 R001         ※2             404 R313                403 C002
  * 同スコープ一般メンバー・SUPPORTER   403 C002                  403 C002                     404 R001         許可(200)      403 C002                403 C002
@@ -68,6 +68,8 @@ import java.util.Objects;
  * ※3 DRAFT の閲覧 = 詳細・キャンセル料の試算・申込（CMP-261217-1435）。見られるのは募集を管理できる人（{@link RecruitmentManageAccessGate}）と
  *     在籍中の作成者本人だけで、見られない人には存在しない ID と同じ 404 R001（旧: メンバーに 403 R020・申込に 409 R103）。
  *     見られる人の申込は状態の判定の 409 R103。チーム・組織の一覧（{@link #listByScope}）も同じ範囲で下書きを絞る。
+ * ※4 非公開物が下書き（DRAFT）のときは、在籍者でも下書きを見られない人には 404 R001（403 C002 は見られる作成者本人だけ。
+ *     CMP-261217-1435 マスター御裁可）。上の表の「403 C002」は下書き以外の非公開物の応答。
  * </pre>
  * <p>状態判定（中止済み・公開範囲・締切など）はすべて認可の後（tx 本体）。拒否・不在では DB は 1 列も変わらない。</p>
  */
@@ -95,7 +97,8 @@ public class RecruitmentListingFacade {
      * すべて、在籍中の作成者本人には自分のものだけを含め、それ以外は件数（totalElements）にも数えない。
      *
      * <p>判定はすべてここ（tx の外）で行い、結果（管理できるか・下書きを含めてよい作成者）を tx 本体へ渡す（D-3T）。
-     * 作成者の在籍は詳細（{@link #getListing}）と同じ判定（{@link #isDraftOwnerInScope}）で、一覧と詳細の範囲を揃える。</p>
+     * 作成者の在籍は詳細（{@link #getListing}）と同じ判定（{@link RecruitmentManageAccessGate#isInScopeForOwnDraft}）で、
+     * 一覧と詳細の範囲を揃える。</p>
      *
      * @param scopeType スコープ種別（TEAM / ORGANIZATION）
      * @param scopeId   スコープ ID
@@ -109,7 +112,7 @@ public class RecruitmentListingFacade {
         String accessScope = accessScopeName(scopeType);
         scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, accessScope);
         boolean manager = manageAccessGate.canManage(userId, scopeType, scopeId);
-        Long draftOwnerId = !manager && isDraftOwnerInScope(userId, scopeId, accessScope) ? userId : null;
+        Long draftOwnerId = !manager && manageAccessGate.isInScopeForOwnDraft(userId, scopeType, scopeId) ? userId : null;
         return listingService.listByScope(scopeType, scopeId, status, manager, draftOwnerId, pageable);
     }
 
@@ -399,7 +402,8 @@ public class RecruitmentListingFacade {
      * （CMP-261124-0159 PR-W9 の {@code requireListingAdminForRead}）は不要になった（MEMBER 種別の在籍者は上限を越えない）。
      * 在籍を失ってロールだけ残った ADMIN は、読み取り・書き込みとも部外者と同一の応答になる。</p>
      *
-     * <p>拒否時だけ追加の判定を行う。公開物（PUBLIC かつ公開中）は誰でも存在を知っているので 403、
+     * <p>拒否時だけ追加の判定を行う。下書き（DRAFT）は下書きを見られる人（在籍中の作成者本人）だけ 403、それ以外は
+     * 在籍者でも不在と同一の 404（CMP-261217-1435）。公開物（PUBLIC かつ公開中）は誰でも存在を知っているので 403、
      * それ以外はスコープ在籍者なら 403、越境は不在と同一の 404（Z-C1: 運営アカウントにだけ 403 で存在を知らせる特別扱いは除去）。
      * 個人札・GLOBAL は管理者判定の対象外（在籍の概念が無い）なので、不在と同一の 404 で隠す。
      * ただし {@code personalOwnerPasses} の EP（公開・配信対象）は、是正前と同じく本人は tx 本体の判定へ進める。</p>
@@ -417,6 +421,15 @@ public class RecruitmentListingFacade {
         if (manageAccessGate.canManage(userId, scope.scopeType(), scope.scopeId())) {
             return;
         }
+        if (scope.status() == RecruitmentListingStatus.DRAFT) {
+            // CMP-261217-1435（マスター御裁可）: 下書きは見られる人（在籍中の作成者本人）にだけ 403 で拒否を伝え、
+            // 見られない人（在籍者・SYSTEM_ADMIN を含む）には存在しない ID と同じ 404 を返す（書き込み・管理系でも存在を隠す）。
+            if (Objects.equals(scope.createdBy(), userId)
+                    && manageAccessGate.isInScopeForOwnDraft(userId, scope.scopeType(), scope.scopeId())) {
+                throw new BusinessException(CommonErrorCode.COMMON_002);
+            }
+            throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
+        }
         if (scope.isPublicObject()
                 || scopeContentAccessGate.canAccessScopeContent(userId, scope.scopeId(), accessScope)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
@@ -430,7 +443,8 @@ public class RecruitmentListingFacade {
      * <ul>
      *   <li>募集を管理できる人（{@link RecruitmentManageAccessGate#canManage}: 在籍中の ADMIN、MANAGE_RECRUITMENTS を持つ
      *       在籍中の DEPUTY_ADMIN）。</li>
-     *   <li>在籍中の作成者本人（{@link #isDraftOwnerInScope}。管理の権限を失っていても、自分の下書きは見るだけ可）。</li>
+     *   <li>在籍中の作成者本人（{@link RecruitmentManageAccessGate#isInScopeForOwnDraft}。管理の権限を失っていても、
+     *       自分の下書きは見るだけ可）。</li>
      *   <li>個人札（PERSONAL）は本人（作成者かつスコープ本人）だけ（是正前どおり）。GLOBAL は誰も見られない。</li>
      * </ul>
      * <p>判定は tx の外（本クラス）で行う。SYSTEM_ADMIN の判定は呼ばない（§3.6）。</p>
@@ -448,20 +462,10 @@ public class RecruitmentListingFacade {
         if (manageAccessGate.canManage(userId, scope.scopeType(), scope.scopeId())) {
             return;
         }
-        if (creator && isDraftOwnerInScope(userId, scope.scopeId(), accessScope)) {
+        if (creator && manageAccessGate.isInScopeForOwnDraft(userId, scope.scopeType(), scope.scopeId())) {
             return;
         }
         throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
-    }
-
-    /**
-     * 下書きの作成者本人として扱える在籍か（CMP-261217-1435）。スコープの中身を読める在籍者（{@code isMember} と親チーム上限）で、
-     * SYSTEM_ADMIN の上限免除をしない判定（{@link ScopeContentAccessGate#canAccessScopeContentWithoutExemption}）。
-     * 在籍を失った作成者・ロールだけが残った作成者は含めない。
-     */
-    private boolean isDraftOwnerInScope(Long userId, Long scopeId, String accessScope) {
-        return accessScope != null
-                && scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, accessScope);
     }
 
     /** 募集スコープの在籍者または管理者（user_roles）か。TEAM / ORGANIZATION 以外は在籍の概念が無いので false。 */

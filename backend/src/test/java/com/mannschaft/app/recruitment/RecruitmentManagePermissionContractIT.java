@@ -66,6 +66,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * A（ADMIN）・A2（作成者でない ADMIN）     | 2xx               | 2xx                       | 2xx                        | 201
  * Dp（権限ありの DEPUTY。ADMIN の札でも）  | 2xx               | 2xx                       | 2xx                        | 201
  * Dn・M・S・C（権限を失った作成者）        | 403 COMMON_002    | 403 COMMON_002            | 403 COMMON_002             | 403 COMMON_002
+ *   （CMP-261217-1435: 非公開の札が下書きのとき、見られない Dn・M・S は 404 R001。見られる作成者 C だけ 403）
  * X（他スコープ ADMIN）・Z（在籍なし ADMIN）・SA | 404 R001     | 403 COMMON_002            | 404 R313                   | 403 COMMON_002
  * </pre>
  * <p>申込確定だけは是正前の書き分け（Q6）を残し、公開中の札でも部外者には 404 R001（参加者は公開物ではない。W4 の契約）。
@@ -245,15 +246,22 @@ class RecruitmentManagePermissionContractIT extends AbstractMySqlIntegrationTest
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(ListingEp.class)
-        @DisplayName("権限なしの DEPUTY・MEMBER・SUPPORTER・権限を失った作成者は、非公開・公開中とも 403 COMMON_002 で DB は変わらない")
+        @DisplayName("権限なしの在籍者は公開中の札に 403 COMMON_002。下書き（非公開の札）は見られる作成者だけ 403 で、見られない人は 404 R001。DB は変わらない")
         void 在籍者で権限なしは403(ListingEp ep) throws Exception {
             for (Fx f : fx.values()) {
                 for (Listing listing : List.of(f.privateListing(), f.publicListing())) {
                     String before = listingFootprint(listing.id());
                     for (Long actor : f.insidersWithoutPermission()) {
                         setAuth(actor);
-                        expectError(listingEp(ep, listing), 403, C002,
-                                f.kind() + " " + ep + " actor=" + actor + " listing=" + listing.id());
+                        String label = f.kind() + " " + ep + " actor=" + actor + " listing=" + listing.id();
+                        if (listing.equals(f.privateListing()) && !actor.equals(f.creatorLost())) {
+                            // CMP-261217-1435（マスター御裁可）: 旧テストは下書きにも在籍者全員に 403 COMMON_002 を期待していた。
+                            // 下書きは見られない人（管理できず、在籍中の作成者本人でもない人）には存在しない ID と同じ 404 R001
+                            // を返す（書き込み・管理系でも下書きの存在を知らせない）。見られる作成者（C）は従来どおり 403。
+                            expectError(listingEp(ep, listing), 404, R001, label);
+                        } else {
+                            expectError(listingEp(ep, listing), 403, C002, label);
+                        }
                     }
                     assertThat(listingFootprint(listing.id())).as("%s %s 拒否で DB 不変", f.kind(), ep).isEqualTo(before);
                 }
@@ -437,7 +445,7 @@ class RecruitmentManagePermissionContractIT extends AbstractMySqlIntegrationTest
          * 組織で isMember（SUPPORTER を含む）を使うと、SUPPORTER 種別の在籍とロールの ADMIN だけの人が管理者になってしまう。
          */
         @Test
-        @DisplayName("ロールは ADMIN でも在籍が SUPPORTER 種別だけなら、門は偽・me/permissions は false・PATCH は 403 COMMON_002 で DB 不変")
+        @DisplayName("ロールは ADMIN でも在籍が SUPPORTER 種別だけなら、門は偽・me/permissions は false・PATCH は公開中に 403 COMMON_002・下書きに 404 R001 で DB 不変")
         void SUPPORTER種別だけのADMINは拒否() throws Exception {
             for (Fx f : fx.values()) {
                 ScopeType st = f.kind() == Kind.TEAM ? ScopeType.TEAM : ScopeType.ORGANIZATION;
@@ -458,9 +466,15 @@ class RecruitmentManagePermissionContractIT extends AbstractMySqlIntegrationTest
                         .path("data").path("canManageRecruitments").asBoolean(true))
                         .as("%s: me/permissions も false", f.kind()).isFalse();
 
+                // CMP-261217-1435（マスター御裁可）: 非公開の札は下書きで、SUPPORTER 種別の ADMIN は作成者でも管理者でもなく下書きを
+                // 見られないので、書き込みも不在と同じ 404 R001 になった（旧: 403 C002）。門が偽で拒否されることの 403 は、
+                // 存在を隠さない公開中の札（publicListing）で確かめる。
                 String before = listingFootprint(f.privateListing().id());
-                expectError(listingEp(ListingEp.UPDATE, f.privateListing()), 403, C002, f.kind() + " SUPPORTER 種別の ADMIN");
+                expectError(listingEp(ListingEp.UPDATE, f.privateListing()), 404, R001, f.kind() + " SUPPORTER 種別の ADMIN（下書き）");
                 assertThat(listingFootprint(f.privateListing().id())).isEqualTo(before);
+                String beforePublic = listingFootprint(f.publicListing().id());
+                expectError(listingEp(ListingEp.UPDATE, f.publicListing()), 403, C002, f.kind() + " SUPPORTER 種別の ADMIN（公開中）");
+                assertThat(listingFootprint(f.publicListing().id())).isEqualTo(beforePublic);
             }
         }
     }

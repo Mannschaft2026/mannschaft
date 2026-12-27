@@ -28,7 +28,10 @@ public enum RecruitmentErrorCode implements ErrorCode {
     /** 決済有効化時に料金未指定 */
     PRICE_REQUIRED("RECRUITMENT_015", "決済を有効化する場合は料金の指定が必要です", Severity.WARN),
 
-    /** DRAFT 募集の閲覧権限なし（対象は存在確認済みで権限不足のみを理由に拒否 → 403） */
+    /**
+     * DRAFT 募集の閲覧権限なし（旧: 存在確認済みで権限不足のみを理由に拒否 → 403）。
+     * CMP-261217-1435 以降 throw 元なし（下書きを見られない人には 404 LISTING_NOT_FOUND）。番号の再利用を避けるため残す。
+     */
     DRAFT_VIEW_DENIED("RECRUITMENT_020", "下書き募集の閲覧権限がありません", Severity.WARN),
 
     // ========================================

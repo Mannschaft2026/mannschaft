@@ -2047,9 +2047,9 @@ public class GlobalExceptionHandler {
             Map.entry("RECRUITMENT_313", HttpStatus.NOT_FOUND),          // TEMPLATE_NOT_FOUND
             Map.entry("RECRUITMENT_309", HttpStatus.NOT_FOUND),          // NO_SHOW_RECORD_NOT_FOUND
             Map.entry("RECRUITMENT_310", HttpStatus.NOT_FOUND),          // PENALTY_NOT_FOUND
-            // RecruitmentListingService.getListing(): DRAFT 募集は作成者/スコープ ADMIN のみ閲覧可。
-            // 対象は findOrThrow 済み（存在は前提）で、権限不足のみを理由に拒否するため 403（F00 の
-            // 「NOT_FOUND→404, deny→403」規約と同型）。
+            // DRAFT_VIEW_DENIED: CMP-261217-1435 以降 throw 元なし。下書きを見られない人には存在を知らせないため、
+            // 詳細・申込・試算・書き込み系とも不在と同じ RECRUITMENT_001（404）に統一した（判定は RecruitmentListingFacade）。
+            // 番号の再利用を避け、古いクライアントの訳（FE ロケール）と対応を保つため、定数と宣言は残す。
             Map.entry("RECRUITMENT_020", HttpStatus.FORBIDDEN),          // DRAFT_VIEW_DENIED
             // 状態遷移違反（不正な状態遷移・DRAFT申込不可・完了済み編集不可・重複申込/キャンセル/異議）→ 409。
             // throw 元（RecruitmentListingService/RecruitmentParticipantService/RecruitmentNoShowService/

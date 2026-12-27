@@ -44,7 +44,9 @@ import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /**
  * CMP-261217-1435 下書き（DRAFT）募集の閲覧範囲の契約テスト（試練）。
@@ -63,6 +65,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * Dn（権限なし DEPUTY）・M（他人の MEMBER）・S  | 出ない                  | 404 R001          | 404 R001
  * F（在籍を失った作成者）・X（他スコープ ADMIN）・O（部外者）・SA | 一覧 403 C002（是正前どおり） | 404 R001 | 404 R001
  * </pre>
+ * <p>書き込み・管理系（編集・公開・取り下げ・アーカイブ・配信対象・参加者一覧）も、下書きを見られない人には 404 R001、
+ * 見られるが書けない人（在籍中の作成者で権限なし）には 403 COMMON_002（御裁可）。サポーターに変わった作成者も在籍中なら
+ * 自分の下書きを見るだけでき、非公開チームで親チームの上限を越える作成者は見られない。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
@@ -78,6 +83,11 @@ class RecruitmentDraftVisibilityContractIT extends AbstractMySqlIntegrationTest 
     /** 下書きの詳細系の経路。 */
     enum DraftEp {
         DETAIL, ESTIMATE, APPLY
+    }
+
+    /** 下書きへの書き込み・管理系の経路（申込確定は RecruitmentManagePermissionContractIT が固定）。 */
+    enum ManageEp {
+        UPDATE, PUBLISH, CANCEL, ARCHIVE, DIST_GET, DIST_PUT, PARTICIPANTS
     }
 
     /** スコープの種類。 */
@@ -415,6 +425,108 @@ class RecruitmentDraftVisibilityContractIT extends AbstractMySqlIntegrationTest 
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // 下書きへの書き込み・管理系（御裁可: 見られない人には「見つからない」に揃える）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("書き込み・管理系: 下書きを見られない人には 404 R001、見られるが書けない人には 403 COMMON_002")
+    class DraftManage {
+
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(ManageEp.class)
+        @DisplayName("権限なし DEPUTY・他人の MEMBER・SUPPORTER・在籍を失った作成者・他スコープ ADMIN・部外者・非所属 SYSTEM_ADMIN は全下書きで不在と同じ 404 R001。DB は変わらない")
+        void 見られない人は不在と同じ(ManageEp ep) throws Exception {
+            for (Fx f : fx.values()) {
+                List<Long> actors = new ArrayList<>(f.insidersWithoutDraft());
+                actors.addAll(f.outsiders(outsiderId, systemAdminId));
+                for (Long draft : f.drafts()) {
+                    String before = footprint(draft);
+                    for (Long actor : actors) {
+                        setAuth(actor);
+                        ErrorView actual = perform(manage(ep, draft));
+                        ErrorView missing = perform(manage(ep, MISSING_ID));
+                        String label = f.kind() + " " + ep + " actor=" + actor + " draft=" + draft;
+                        assertThat(actual.status()).as(label + " " + actual).isEqualTo(404);
+                        assertThat(actual.code()).as(label + " " + actual).isEqualTo(R001);
+                        assertThat(actual).as(label + " 不在と同一").isEqualTo(missing);
+                    }
+                    assertThat(footprint(draft)).as("%s %s draft=%d DB 不変", f.kind(), ep, draft).isEqualTo(before);
+                }
+            }
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(ManageEp.class)
+        @DisplayName("在籍中の作成者で管理の権限が無い人（MEMBER・権限を失った DEPUTY）は、自分の下書きに 403 COMMON_002（見えているので隠さない）、他人の下書きに 404 R001")
+        void 見られるが書けない作成者は403(ManageEp ep) throws Exception {
+            for (Fx f : fx.values()) {
+                for (Map.Entry<Long, Long> own : f.ownDraftOf().entrySet()) {
+                    setAuth(own.getKey());
+                    for (Long draft : f.drafts()) {
+                        String label = f.kind() + " " + ep + " actor=" + own.getKey() + " draft=" + draft;
+                        if (draft.equals(own.getValue())) {
+                            expectError(manage(ep, draft), 403, C002, label);
+                        } else {
+                            expectError(manage(ep, draft), 404, R001, label);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 作成者の在籍の境界（御裁可）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("作成者の在籍の境界")
+    class CreatorMembership {
+
+        @Test
+        @DisplayName("サポーターに変わった作成者は、在籍中なら自分の下書きを見るだけできる（詳細 200・一覧に含まれる・編集は 403 COMMON_002）")
+        void サポーターに変わった作成者は見るだけ() throws Exception {
+            for (Fx f : fx.values()) {
+                ScopeType scopeType = f.kind() == Kind.TEAM ? ScopeType.TEAM : ScopeType.ORGANIZATION;
+                RecruitmentScopeType rst = f.kind() == Kind.TEAM
+                        ? RecruitmentScopeType.TEAM : RecruitmentScopeType.ORGANIZATION;
+                Long creator = insertUser("drvis-" + f.kind() + "-sc@example.com");
+                MembershipTestHelper.insertMembership(em, creator, scopeType, f.scopeId(), RoleKind.SUPPORTER);
+                Long draft = insertListing(rst, f.scopeId(), RecruitmentListingStatus.DRAFT, creator,
+                        LocalDateTime.now().plusDays(60).withNano(0));
+                em.flush();
+                em.clear();
+
+                setAuth(creator);
+                assertThat(perform(request(DraftEp.DETAIL, draft)).status()).as("%s 詳細", f.kind()).isEqualTo(200);
+                assertThat(list(f, creator, null, 0, 50).ids()).as("%s 一覧", f.kind())
+                        .containsExactlyInAnyOrder(draft, f.openListing());
+                setAuth(creator);
+                expectError(manage(ManageEp.UPDATE, draft), 403, C002, f.kind() + " 編集");
+            }
+        }
+
+        @Test
+        @DisplayName("非公開チーム（MEMBERS_AND_ABOVE）で親チームの上限を越える作成者（サポーター）は自分の下書きでも見られない（詳細・申込・編集 404 R001、一覧は 403 COMMON_002）")
+        void 上限を越える作成者は見られない() throws Exception {
+            Long teamId = insertTeam("DRVIS 非公開チーム", "MEMBERS_AND_ABOVE");
+            Long creator = insertUser("drvis-cap-sc@example.com");
+            MembershipTestHelper.insertMembership(em, creator, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
+            Long draft = insertListing(RecruitmentScopeType.TEAM, teamId, RecruitmentListingStatus.DRAFT, creator,
+                    LocalDateTime.now().plusDays(60).withNano(0));
+            em.flush();
+            em.clear();
+
+            for (DraftEp ep : DraftEp.values()) {
+                expectSameAsMissing(ep, draft, creator, "上限越え " + ep);
+            }
+            setAuth(creator);
+            expectError(manage(ManageEp.UPDATE, draft), 404, R001, "上限越え 編集");
+            expectError(get("/api/v1/teams/{id}/recruitment-listings", teamId), 403, C002, "上限越え 一覧");
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // 判定ヘルパー
     // ═════════════════════════════════════════════════════════════════════
 
@@ -446,6 +558,21 @@ class RecruitmentDraftVisibilityContractIT extends AbstractMySqlIntegrationTest 
             case ESTIMATE -> get("/api/v1/recruitment-listings/{id}/cancellation-fee-estimate", listingId);
             case APPLY -> post("/api/v1/recruitment-listings/{id}/applications", listingId)
                     .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("participantType", "USER")));
+        };
+    }
+
+    private RequestBuilder manage(ManageEp ep, Long listingId) {
+        String base = "/api/v1/recruitment-listings/" + listingId;
+        return switch (ep) {
+            case UPDATE -> patch(base).contentType(MediaType.APPLICATION_JSON).content(json(Map.of("title", "DRVIS 編集")));
+            case PUBLISH -> post(base + "/publish");
+            case CANCEL -> post(base + "/cancel").contentType(MediaType.APPLICATION_JSON)
+                    .content(json(Map.of("reason", "DRVIS 中止")));
+            case ARCHIVE -> post(base + "/archive");
+            case DIST_GET -> get(base + "/distribution-targets");
+            case DIST_PUT -> put(base + "/distribution-targets").contentType(MediaType.APPLICATION_JSON)
+                    .content(json(Map.of("targetTypes", List.of(RecruitmentDistributionTargetType.MEMBERS.name()))));
+            case PARTICIPANTS -> get(base + "/participants");
         };
     }
 
@@ -572,13 +699,18 @@ class RecruitmentDraftVisibilityContractIT extends AbstractMySqlIntegrationTest 
     }
 
     private Long insertTeam(String name) {
+        return insertTeam(name, "PUBLIC");
+    }
+
+    private Long insertTeam(String name, String visibility) {
         String unique = name + "-" + System.nanoTime();
         em.createNativeQuery(
                         "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
+                                + "VALUES (:name, :visibility, 1, 0, 0, "
                                 + "CONCAT('drv-', LEFT(REPLACE(UUID(),'-',''),12)), NOW(), NOW())")
                 .setParameter("name", unique)
+                .setParameter("visibility", visibility)
                 .executeUpdate();
         return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
                 .setParameter("name", unique)

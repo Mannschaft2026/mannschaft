@@ -138,8 +138,10 @@ class RecruitmentListingFacadeTest {
         @Test
         @DisplayName("同スコープの一般メンバーは 403（COMMON_002）。Z-C1: SYSTEM_ADMIN は部外者と同じ 404（LISTING_NOT_FOUND）。tx 本体は呼ばれない")
         void member_isForbidden_systemAdmin_isConcealed() {
+            // CMP-261217-1435: 下書きは見られない在籍者にも 404 になったため、在籍者の 403 を確かめる本テストは非公開の公開中
+            // （SCOPE_ONLY・OPEN）で行う（旧: DRAFT。下書きの応答は draftWrite_* が固定する）。
             given(listingService.resolveListingScope(LISTING_ID))
-                    .willReturn(teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY));
+                    .willReturn(teamListing(RecruitmentListingStatus.OPEN, RecruitmentVisibility.SCOPE_ONLY));
             lenient().when(scopeContentAccessGate.canAccessScopeContent(MEMBER_ID, TEAM_ID, "TEAM")).thenReturn(true);
             // 戦役 Z-C1: 旧テストは OUTSIDER_ID を isSystemAdmin=true にして 403 を期待していた（運営アカウントにだけ
             // 存在を知らせる特別扱い）。除去後は所属の無い運営アカウントも部外者と同じ 404。
@@ -151,6 +153,23 @@ class RecruitmentListingFacadeTest {
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
 
             verify(listingService, never()).update(anyLong(), anyLong(), any());
+        }
+
+        @Test
+        @DisplayName("下書きへの書込（CMP-261217-1435 御裁可）: 見られない在籍者は 404、見られる作成者（権限なし）は 403。tx 本体は呼ばれない")
+        void draftWrite_concealedUnlessViewer() {
+            given(listingService.resolveListingScope(LISTING_ID))
+                    .willReturn(teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY));
+            lenient().when(scopeContentAccessGate.canAccessScopeContent(MEMBER_ID, TEAM_ID, "TEAM")).thenReturn(true);
+            given(manageAccessGate.isInScopeForOwnDraft(ADMIN_ID, RecruitmentScopeType.TEAM, TEAM_ID)).willReturn(true);
+
+            assertThatThrownBy(() -> facade().update(LISTING_ID, MEMBER_ID, null))
+                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
+            // 作成者 ADMIN_ID は管理できない（門は偽）が在籍中なので下書きは見える: 403
+            assertThatThrownBy(() -> facade().archive(LISTING_ID, ADMIN_ID))
+                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(CommonErrorCode.COMMON_002));
+            verify(listingService, never()).update(anyLong(), anyLong(), any());
+            verify(listingService, never()).archive(anyLong(), anyLong());
         }
 
         @Test
@@ -168,6 +187,11 @@ class RecruitmentListingFacadeTest {
         @Test
         @DisplayName("PUBLIC でも DRAFT・中止済みは公開物ではないので、部外者には 404")
         void publicVisibilityButNotPublished_isConcealed() {
+            given(listingService.resolveListingScope(LISTING_ID))
+                    .willReturn(teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.PUBLIC));
+            assertThatThrownBy(() -> facade().cancel(LISTING_ID, OUTSIDER_ID, null))
+                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
+
             given(listingService.resolveListingScope(LISTING_ID))
                     .willReturn(teamListing(RecruitmentListingStatus.CANCELLED, RecruitmentVisibility.PUBLIC));
 
@@ -286,7 +310,8 @@ class RecruitmentListingFacadeTest {
             given(listingService.resolveListingScope(LISTING_ID)).willReturn(
                     new ListingAccessScope(RecruitmentScopeType.TEAM, TEAM_ID, MEMBER_ID,
                             RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY));
-            given(scopeContentAccessGate.canAccessScopeContent(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            // CMP-261217-1435: 下書きは見られる人（在籍中の作成者本人）にだけ 403。在籍の判定は門の isInScopeForOwnDraft
+            given(manageAccessGate.isInScopeForOwnDraft(MEMBER_ID, RecruitmentScopeType.TEAM, TEAM_ID)).willReturn(true);
 
             assertThatThrownBy(() -> facade().publish(LISTING_ID, MEMBER_ID))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(CommonErrorCode.COMMON_002));
@@ -313,14 +338,13 @@ class RecruitmentListingFacadeTest {
 
             verify(scopeContentAccessGate).checkScopeContentAccess(ADMIN_ID, TEAM_ID, "TEAM");
             verify(listingService).listByScope(RecruitmentScopeType.TEAM, TEAM_ID, null, true, null, pageable);
-            verify(scopeContentAccessGate, never()).canAccessScopeContentWithoutExemption(any(), any(), any());
+            verify(manageAccessGate, never()).isInScopeForOwnDraft(any(), any(), any());
         }
 
         @Test
         @DisplayName("管理できない在籍者: manager=false・作成者の腕は本人（自分の下書きだけ含める）")
         void insider_seesOwnDraftsOnly() {
-            given(scopeContentAccessGate.canAccessScopeContentWithoutExemption(MEMBER_ID, TEAM_ID, "TEAM"))
-                    .willReturn(true);
+            given(manageAccessGate.isInScopeForOwnDraft(MEMBER_ID, RecruitmentScopeType.TEAM, TEAM_ID)).willReturn(true);
 
             facade().listByScope(RecruitmentScopeType.TEAM, TEAM_ID, MEMBER_ID, "DRAFT", pageable);
 
@@ -357,11 +381,8 @@ class RecruitmentListingFacadeTest {
         void draft_splitsByKnowledge() {
             given(listingService.resolveListingScope(LISTING_ID))
                     .willReturn(teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY));
-            lenient().when(scopeContentAccessGate.canAccessScopeContentWithoutExemption(MEMBER_ID, TEAM_ID, "TEAM"))
-                    .thenReturn(true);
             // 作成者（ADMIN_ID）は在籍中だが管理の権限を失っている（門は偽）: 自分の下書きは見るだけ可
-            given(scopeContentAccessGate.canAccessScopeContentWithoutExemption(ADMIN_ID, TEAM_ID, "TEAM"))
-                    .willReturn(true);
+            given(manageAccessGate.isInScopeForOwnDraft(ADMIN_ID, RecruitmentScopeType.TEAM, TEAM_ID)).willReturn(true);
             Long manager = 5L;
             given(manageAccessGate.canManage(any(), eq(RecruitmentScopeType.TEAM), eq(TEAM_ID)))
                     .willAnswer(inv -> manager.equals(inv.getArgument(0)));
@@ -435,8 +456,7 @@ class RecruitmentListingFacadeTest {
             given(visibilityChecker.canView(ReferenceType.RECRUITMENT_LISTING, LISTING_ID, MEMBER_ID))
                     .willReturn(false);
             given(scopeContentAccessGate.canAccessScopeContent(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
-            given(scopeContentAccessGate.canAccessScopeContentWithoutExemption(ADMIN_ID, TEAM_ID, "TEAM"))
-                    .willReturn(true);
+            given(manageAccessGate.isInScopeForOwnDraft(ADMIN_ID, RecruitmentScopeType.TEAM, TEAM_ID)).willReturn(true);
             ApplyToRecruitmentRequest request = mock(ApplyToRecruitmentRequest.class);
 
             // CMP-261217-1435（マスター御裁可）: 旧テストは見られない在籍者（一般メンバー）にも 409 DRAFT_NOT_APPLICABLE
@@ -588,9 +608,9 @@ class RecruitmentListingFacadeTest {
         void draft_cappedCreatorConcealed_evenIfSystemAdmin() {
             given(listingService.resolveListingScope(LISTING_ID))
                     .willReturn(teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY));
-            // CMP-261217-1435: 作成者の在籍は canAccessScopeContentWithoutExemption（isMember と親チーム上限。SYSTEM_ADMIN の免除なし）
+            // CMP-261217-1435: 作成者の在籍は門の isInScopeForOwnDraft（isMember と親チーム上限。SYSTEM_ADMIN の免除なし）
             // で判定する。上限越えはこれが偽になる（旧: 作成者または管理者に isBeyondTeamContentCap を AND していた）。
-            given(scopeContentAccessGate.canAccessScopeContentWithoutExemption(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(manageAccessGate.isInScopeForOwnDraft(ADMIN_ID, RecruitmentScopeType.TEAM, TEAM_ID)).willReturn(false);
 
             assertThatThrownBy(() -> facade().getListing(LISTING_ID, ADMIN_ID))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
