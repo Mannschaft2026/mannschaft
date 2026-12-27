@@ -175926,9 +175926,15 @@
             "$ref": "#/components/schemas/TeamVisibilityDto"
           },
           "visibilityTransition": {
-            "type": "null",
-            "$ref": "#/components/schemas/TeamVisibilityTransitionDto",
-            "description": "公開範囲をメンバー限定へ変えた PATCH の応答でだけ入る後始末の実数（それ以外は null）"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeamVisibilityTransitionDto",
+                "description": "公開範囲をメンバー限定へ変えた PATCH の応答でだけ入る後始末の実数（それ以外は null）"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -182852,8 +182858,14 @@
             "format": "uuid"
           },
           "original": {
-            "type": "null",
-            "$ref": "#/components/schemas/ReflectionEntryResponse"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReflectionEntryResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "prompts": {
             "type": "array",
@@ -192306,9 +192318,15 @@
             "$ref": "#/components/schemas/PostContentDto"
           },
           "effortShare": {
-            "type": "null",
-            "$ref": "#/components/schemas/EffortSharedRecord",
-            "description": "努力由来の投稿の共有内容（SharedRecord）。通常の投稿は null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffortSharedRecord",
+                "description": "努力由来の投稿の共有内容（SharedRecord）。通常の投稿は null"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "integer",
@@ -199942,7 +199960,6 @@
           "request": {
             "anyOf": [
               {
-                "type": "null",
                 "$ref": "#/components/schemas/LoyaltyAwardRequestResponse"
               },
               {
@@ -199953,7 +199970,6 @@
           "transaction": {
             "anyOf": [
               {
-                "type": "null",
                 "$ref": "#/components/schemas/LoyaltyTransactionResponse"
               },
               {
@@ -204534,8 +204550,14 @@
             "type": "string"
           },
           "targetAudience": {
-            "type": "null",
-            "$ref": "#/components/schemas/TargetAudience"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TargetAudience"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "titleCache": {
             "type": "string"
@@ -211801,9 +211823,15 @@
         "type": "object",
         "properties": {
           "author": {
-            "type": "null",
-            "$ref": "#/components/schemas/CommentAuthorResponse",
-            "description": "投稿者。退会者は匿名表示。削除済みまたは投稿者情報のないコメントは null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentAuthorResponse",
+                "description": "投稿者。退会者は匿名表示。削除済みまたは投稿者情報のないコメントは null"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "body": {
             "type": [
@@ -239522,9 +239550,15 @@
             "$ref": "#/components/schemas/PostContentDto"
           },
           "effortShare": {
-            "type": "null",
-            "$ref": "#/components/schemas/EffortSharedRecord",
-            "description": "努力由来の投稿の共有内容（SharedRecord）。通常の投稿は null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffortSharedRecord",
+                "description": "努力由来の投稿の共有内容（SharedRecord）。通常の投稿は null"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "integer",
@@ -243685,7 +243719,6 @@
           "rule": {
             "anyOf": [
               {
-                "type": "null",
                 "$ref": "#/components/schemas/LoyaltyRuleResponse"
               },
               {
@@ -244864,9 +244897,15 @@
             "description": "解約予約を撤回できるか（期末を跨いだら false）"
           },
           "cancel": {
-            "type": "null",
-            "$ref": "#/components/schemas/BillingScheduledCancel",
-            "description": "解約予約の内容。予約が無ければ null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BillingScheduledCancel",
+                "description": "解約予約の内容。予約が無ければ null"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "changeablePlanKeys": {
             "type": "array",
@@ -244902,14 +244941,26 @@
             "example": "ads.hide"
           },
           "pendingChange": {
-            "type": "null",
-            "$ref": "#/components/schemas/BillingPendingChange",
-            "description": "進行中のプラン変更（upgrade）の内容。進行中の変更が無ければ null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BillingPendingChange",
+                "description": "進行中のプラン変更（upgrade）の内容。進行中の変更が無ければ null"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "pendingChangeCancellation": {
-            "type": "null",
-            "$ref": "#/components/schemas/BillingPlanChangeCancellationResponse",
-            "description": "直近のプラン変更取消の状態。取消操作が無ければ null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BillingPlanChangeCancellationResponse",
+                "description": "直近のプラン変更取消の状態。取消操作が無ければ null"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "planKey": {
             "type": [
@@ -244976,9 +245027,15 @@
             }
           },
           "activePlan": {
-            "type": "null",
-            "$ref": "#/components/schemas/BillingActiveContract",
-            "description": "現在アクティブな PLAN 契約。無契約は null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BillingActiveContract",
+                "description": "現在アクティブな PLAN 契約。無契約は null"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "entitledFeatures": {
             "type": "array",
@@ -246673,7 +246730,6 @@
           "record": {
             "anyOf": [
               {
-                "type": "null",
                 "$ref": "#/components/schemas/PeriodAttendanceResponse",
                 "description": "対象時限の保存済み記録。未記録なら null"
               },
@@ -246927,7 +246983,6 @@
           "record": {
             "anyOf": [
               {
-                "type": "null",
                 "$ref": "#/components/schemas/DailyAttendanceResponse",
                 "description": "対象日の保存済み日次記録。未記録なら null"
               },
@@ -248498,7 +248553,6 @@
           "blogPost": {
             "anyOf": [
               {
-                "type": "null",
                 "$ref": "#/components/schemas/BlogPostResponse"
               },
               {
@@ -248509,7 +248563,6 @@
           "bulletinThread": {
             "anyOf": [
               {
-                "type": "null",
                 "$ref": "#/components/schemas/BulletinThreadResponse"
               },
               {
@@ -248524,7 +248577,6 @@
           "paywall": {
             "anyOf": [
               {
-                "type": "null",
                 "$ref": "#/components/schemas/GateCheckResponse"
               },
               {
@@ -257254,9 +257306,15 @@
             "type": "boolean"
           },
           "startingMonthlyTotal": {
-            "type": "null",
-            "$ref": "#/components/schemas/PublicMoney",
-            "description": "月額の起点（税込）。見積り必須又は未提供時はnull"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicMoney",
+                "description": "月額の起点（税込）。見積り必須又は未提供時はnull"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -257365,9 +257423,15 @@
             "type": "boolean"
           },
           "startingMonthlyTotal": {
-            "type": "null",
-            "$ref": "#/components/schemas/PublicMoney",
-            "description": "月額の起点（税込）。見積り必須又は未提供時はnull"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicMoney",
+                "description": "月額の起点（税込）。見積り必須又は未提供時はnull"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -257391,9 +257455,15 @@
             "example": 1
           },
           "startingMonthlyTotal": {
-            "type": "null",
-            "$ref": "#/components/schemas/PublicMoney",
-            "description": "この帯の月額（税込）。見積り必須又は未提供時はnull"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicMoney",
+                "description": "この帯の月額（税込）。見積り必須又は未提供時はnull"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -264752,9 +264822,15 @@
         "description": "F20.3 自分のベータ特典",
         "properties": {
           "eligibility": {
-            "type": "null",
-            "$ref": "#/components/schemas/BetaPerkEligibilityStatus",
-            "description": "現行フェーズの充足状況（criteria 未定義時は null）"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BetaPerkEligibilityStatus",
+                "description": "現行フェーズの充足状況（criteria 未定義時は null）"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "grants": {
             "type": "array",

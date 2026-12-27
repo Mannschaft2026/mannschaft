@@ -56336,8 +56336,7 @@ export interface components {
             /** @description チームのIANAタイムゾーン */
             timezone?: string;
             visibility?: components["schemas"]["TeamVisibilityDto"];
-            /** @description 公開範囲をメンバー限定へ変えた PATCH の応答でだけ入る後始末の実数（それ以外は null） */
-            visibilityTransition?: components["schemas"]["TeamVisibilityTransitionDto"];
+            visibilityTransition?: components["schemas"]["TeamVisibilityTransitionDto"] | null;
         };
         TeamSocialDto: {
             /** Format: int64 */
@@ -58906,7 +58905,7 @@ export interface components {
             expiresAt?: string | null;
             /** Format: uuid */
             id?: string;
-            original?: components["schemas"]["ReflectionEntryResponse"];
+            original?: components["schemas"]["ReflectionEntryResponse"] | null;
             prompts?: components["schemas"]["RecallSessionPrompt"][];
             /** Format: date */
             rewardWeek?: string;
@@ -62223,8 +62222,7 @@ export interface components {
             audit?: components["schemas"]["PostAuditDto"];
             author?: components["schemas"]["PostAuthorDto"];
             content?: components["schemas"]["PostContentDto"];
-            /** @description 努力由来の投稿の共有内容（SharedRecord）。通常の投稿は null */
-            effortShare?: components["schemas"]["EffortSharedRecord"];
+            effortShare?: components["schemas"]["EffortSharedRecord"] | null;
             /** Format: int64 */
             id?: number;
             /** @description 閲覧者がみたよ済みか */
@@ -66537,7 +66535,7 @@ export interface components {
             sourceId: number | null;
             sourceType: string | null;
             startsAt?: string;
-            targetAudience?: components["schemas"]["TargetAudience"];
+            targetAudience?: components["schemas"]["TargetAudience"] | null;
             titleCache: string;
             updatedAt?: string;
             visibility?: string;
@@ -69188,8 +69186,7 @@ export interface components {
             userId?: number | null;
         };
         ScheduleCommentResponse: {
-            /** @description 投稿者。退会者は匿名表示。削除済みまたは投稿者情報のないコメントは null */
-            author?: components["schemas"]["CommentAuthorResponse"];
+            author?: components["schemas"]["CommentAuthorResponse"] | null;
             /** @description 本文。削除済み（isDeleted=true）は null（本文を送らない・§5.3） */
             body?: string | null;
             canDelete?: boolean;
@@ -78854,8 +78851,7 @@ export interface components {
             audit?: components["schemas"]["PostAuditDto"];
             author?: components["schemas"]["PostAuthorDto"];
             content?: components["schemas"]["PostContentDto"];
-            /** @description 努力由来の投稿の共有内容（SharedRecord）。通常の投稿は null */
-            effortShare?: components["schemas"]["EffortSharedRecord"];
+            effortShare?: components["schemas"]["EffortSharedRecord"] | null;
             /** Format: int64 */
             id?: number;
             poll?: components["schemas"]["PollResponse"];
@@ -80807,8 +80803,7 @@ export interface components {
             canCancel?: boolean;
             /** @description 解約予約を撤回できるか（期末を跨いだら false） */
             canResume?: boolean;
-            /** @description 解約予約の内容。予約が無ければ null */
-            cancel?: components["schemas"]["BillingScheduledCancel"];
+            cancel?: components["schemas"]["BillingScheduledCancel"] | null;
             /** @description 変更先として選べる PLAN の plan_key 一覧（ADDON 契約や候補が無ければ空配列） */
             changeablePlanKeys?: string[];
             /**
@@ -80831,10 +80826,8 @@ export interface components {
              * @example ads.hide
              */
             featureKey?: string | null;
-            /** @description 進行中のプラン変更（upgrade）の内容。進行中の変更が無ければ null */
-            pendingChange?: components["schemas"]["BillingPendingChange"];
-            /** @description 直近のプラン変更取消の状態。取消操作が無ければ null */
-            pendingChangeCancellation?: components["schemas"]["BillingPlanChangeCancellationResponse"];
+            pendingChange?: components["schemas"]["BillingPendingChange"] | null;
+            pendingChangeCancellation?: components["schemas"]["BillingPlanChangeCancellationResponse"] | null;
             /**
              * @description プランキー（PLAN 契約時）。ADDON 時は null
              * @example FULL
@@ -80879,8 +80872,7 @@ export interface components {
         BillingEntitlementSummaryResponse: {
             /** @description 現在アクティブな ADDON 契約一覧（空配列可） */
             activeAddons?: components["schemas"]["BillingActiveContract"][];
-            /** @description 現在アクティブな PLAN 契約。無契約は null */
-            activePlan?: components["schemas"]["BillingActiveContract"];
+            activePlan?: components["schemas"]["BillingActiveContract"] | null;
             /** @description 利用できる機能一覧（isEntitled=true の集合・virtual 合成込み） */
             entitledFeatures?: components["schemas"]["BillingEntitledFeature"][];
             /**
@@ -85479,8 +85471,7 @@ export interface components {
             featureKey?: string;
             priceBands?: components["schemas"]["PublicPriceBand"][];
             quoteRequired?: boolean;
-            /** @description 月額の起点（税込）。見積り必須又は未提供時はnull */
-            startingMonthlyTotal?: components["schemas"]["PublicMoney"];
+            startingMonthlyTotal?: components["schemas"]["PublicMoney"] | null;
         };
         /** @description スコープ種別ごとの公開プラン・アドオン価格 */
         PublicBillingCatalogResponse: {
@@ -85538,8 +85529,7 @@ export interface components {
             planKey?: string;
             priceBands?: components["schemas"]["PublicPriceBand"][];
             quoteRequired?: boolean;
-            /** @description 月額の起点（税込）。見積り必須又は未提供時はnull */
-            startingMonthlyTotal?: components["schemas"]["PublicMoney"];
+            startingMonthlyTotal?: components["schemas"]["PublicMoney"] | null;
         };
         /** @description 公開価格の人数帯 */
         PublicPriceBand: {
@@ -85555,8 +85545,7 @@ export interface components {
              * @example 1
              */
             minMembers?: number;
-            /** @description この帯の月額（税込）。見積り必須又は未提供時はnull */
-            startingMonthlyTotal?: components["schemas"]["PublicMoney"];
+            startingMonthlyTotal?: components["schemas"]["PublicMoney"] | null;
         };
         PagedResponseSessionListResponse: {
             data?: components["schemas"]["SessionListResponse"][];
@@ -88431,8 +88420,7 @@ export interface components {
         };
         /** @description F20.3 自分のベータ特典 */
         BetaPerkMyPerksResponse: {
-            /** @description 現行フェーズの充足状況（criteria 未定義時は null） */
-            eligibility?: components["schemas"]["BetaPerkEligibilityStatus"];
+            eligibility?: components["schemas"]["BetaPerkEligibilityStatus"] | null;
             /** @description 自分に付与された特典一覧（空配列可） */
             grants?: components["schemas"]["BetaPerkGrantItem"][];
         };
