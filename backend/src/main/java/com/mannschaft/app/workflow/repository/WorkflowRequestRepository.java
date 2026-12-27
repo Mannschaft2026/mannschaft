@@ -19,17 +19,39 @@ import java.util.Optional;
  */
 public interface WorkflowRequestRepository extends JpaRepository<WorkflowRequestEntity, Long> {
 
+    /** {@link #findRequestedByOrAssignedTo} の本体と件数で共有する条件。 */
+    String REQUESTED_BY_OR_ASSIGNED_TO = "where r.scopeType = :scopeType and r.scopeId = :scopeId "
+            + "and (:status is null or r.status = :status) "
+            + "and (r.requestedBy = :userId or exists (select 1 from WorkflowRequestApproverEntity a, "
+            + "WorkflowRequestStepEntity s where s.id = a.requestStepId and s.requestId = r.id "
+            + "and a.approverUserId = :userId))";
+
     /**
-     * スコープ内の申請一覧をページング取得する。
+     * スコープ内の全申請をページング取得する（管理者の一覧用）。
      */
-    Page<WorkflowRequestEntity> findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
+    Page<WorkflowRequestEntity> findByScopeTypeAndScopeIdOrderByCreatedAtDescIdDesc(
             String scopeType, Long scopeId, Pageable pageable);
 
     /**
-     * スコープ内の申請一覧をステータスでフィルタしてページング取得する。
+     * スコープ内の全申請をステータスでフィルタしてページング取得する（管理者の一覧用）。
      */
-    Page<WorkflowRequestEntity> findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
+    Page<WorkflowRequestEntity> findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDescIdDesc(
             String scopeType, Long scopeId, WorkflowStatus status, Pageable pageable);
+
+    /**
+     * スコープ内の申請のうち、利用者が申請した、またはどれかのステップの承認者に登録された申請だけをページング取得する
+     * （管理者以外の一覧用）。総件数も同じ条件で数える。複数のステップの承認者でも 1 件になるよう EXISTS で絞る。
+     *
+     * @param status 絞り込むステータス（null なら全件）
+     */
+    @Query(value = "select r from WorkflowRequestEntity r " + REQUESTED_BY_OR_ASSIGNED_TO
+            + " order by r.createdAt desc, r.id desc",
+            countQuery = "select count(r) from WorkflowRequestEntity r " + REQUESTED_BY_OR_ASSIGNED_TO)
+    Page<WorkflowRequestEntity> findRequestedByOrAssignedTo(@Param("scopeType") String scopeType,
+                                                            @Param("scopeId") Long scopeId,
+                                                            @Param("userId") Long userId,
+                                                            @Param("status") WorkflowStatus status,
+                                                            Pageable pageable);
 
     /**
      * ユーザーの申請一覧を取得する。

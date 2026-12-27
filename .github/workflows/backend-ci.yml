@@ -105,11 +105,12 @@ jobs:
       # 範囲内画面 API 一覧の照合（CMP-261212-1245）。backend の変更有無に関わらず常に走る（skipped は不合格）。
       screen_api_list: ${{ steps.screen_api_list.outputs.result }}
     steps:
-      # 変更検出のため PR / merge group の base...head 差分を見られるよう全履歴を取得する
+      # base...head の変更検出に全履歴を保ち、過去の blob は必要になった時だけ取得する。
       - name: Checkout source
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          filter: blob:none
 
       # FE-only でも変更判定と必須ゲートの回帰検査を実行する。
       - name: CI 判定の回帰検査

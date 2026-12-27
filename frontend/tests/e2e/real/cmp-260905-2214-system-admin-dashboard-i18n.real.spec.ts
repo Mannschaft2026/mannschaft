@@ -7,7 +7,6 @@
  *   - 「すべて表示」とエラーの行から、それぞれの画面へ進める
  *   - ロール横断: 一般ユーザー・チーム ADMIN・未ログインは URL 直打ちで入れない
  *
- * 管理メニュー（SystemAdminQuickLinks）は見出しの直書きが残っているため、日本語が残らないことの確認から除く。
  * 申請・再審査の行とバッチの失敗・実行中は、単体テスト（dashboard-i18n.spec.ts）で確かめる。
  * 前提: 定期バッチが1件以上動いた後の BE で、先行リリースの閉鎖が開いている（FEATURE_EXTENDED_SCOPE_ENABLED）。
  *
@@ -57,8 +56,9 @@ test('SYSTEM_ADMIN: 6言語でダッシュボードの文言が訳で出る', as
       await expect(main.locator('div').filter({ has: page.getByText(batch.title!, { exact: true }) }).last().locator('..')
         .getByText(status.success!, { exact: true }).first()).toBeVisible()
       await expect(main.getByRole('link', { name: panel.show_all!, exact: true })).toHaveCount(2)
-      const sections = main.locator('section:not(:has(.pi-th-large))')
-      expect(await sections.count()).toBeGreaterThanOrEqual(3)
+      await expect(main.locator('h2').getByText(head.menu!)).toBeVisible()
+      const sections = main.locator('section')
+      expect(await sections.count()).toBeGreaterThanOrEqual(4)
       for (const region of [
         page.getByRole('heading', { name: head.title!, exact: true }).locator('..'),
         main.locator('.lg\\:grid-cols-3').last(),

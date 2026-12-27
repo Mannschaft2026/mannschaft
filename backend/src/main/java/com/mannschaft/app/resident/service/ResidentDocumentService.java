@@ -19,14 +19,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * 居住者書類サービス（本人確認書類。最機密PII）。
  *
- * <p>認可根治戦役 Wave2: 全メソッドで居住者→居室を辿り、entity由来のスコープ
- * （{@link DwellingUnitEntity#resolveScopeId()}）で認可する（path/request の scopeId は信用しない＝BOLA防止）。
- * 閲覧（listByResident）は {@code checkMembership}、追加・削除（upload/delete）は
- * {@code checkAdminOrAbove}。</p>
+ * <p>追加・削除（upload/delete）は、居住者→居室を辿った entity 由来のスコープ
+ * （{@link DwellingUnitEntity#resolveScopeId()}）の {@code checkAdminOrAbove} で認可する（BOLA 防止）。
+ * 閲覧は、URL のスコープへの在籍 → 居住者がそのスコープに属すること → 管理者・副管理者であることの順に確かめる
+ * （部外者に居住者の有無を見せない。F09.1 §2「閲覧できる範囲」）。</p>
  */
 @Slf4j
 @Service
@@ -43,13 +45,35 @@ public class ResidentDocumentService {
     private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
-     * 書類一覧を取得する。
-     * 認可: 居住者が実在するスコープ（entity由来）のメンバーのみ閲覧可能。
+     * チームの居住者の書類一覧を取得する。
+     * 認可: 指定チームの ADMIN/DEPUTY_ADMIN のみ閲覧可能（居住者本人にも非公開）。
      */
-    public List<ResidentDocumentResponse> listByResident(Long actorUserId, Long residentId) {
-        DwellingUnitEntity unit = findUnitForResident(residentId);
-        scopeContentAccessGate.checkScopeContentAccess(actorUserId, unit.resolveScopeId(), unit.getScopeType());
+    public List<ResidentDocumentResponse> listByTeamResident(Long actorUserId, Long teamId, Long residentId) {
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
+        requireResidentInScope(residentId, unitId -> dwellingUnitRepository.findByIdAndTeamId(unitId, teamId));
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(actorUserId, teamId, "TEAM");
+        return listDocuments(residentId);
+    }
 
+    /**
+     * 組織の居住者の書類一覧を取得する。
+     * 認可: 指定組織の ADMIN/DEPUTY_ADMIN のみ閲覧可能（居住者本人にも非公開）。
+     */
+    public List<ResidentDocumentResponse> listByOrganizationResident(Long actorUserId, Long orgId, Long residentId) {
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
+        requireResidentInScope(residentId, unitId -> dwellingUnitRepository.findByIdAndOrganizationId(unitId, orgId));
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(actorUserId, orgId, "ORGANIZATION");
+        return listDocuments(residentId);
+    }
+
+    /** 居住者が URL のスコープの居室に属することを要求する。不在も別スコープも同じ 404 にする。 */
+    private void requireResidentInScope(Long residentId, Function<Long, Optional<DwellingUnitEntity>> findUnitInScope) {
+        residentRepository.findById(residentId)
+                .flatMap(resident -> findUnitInScope.apply(resident.getDwellingUnitId()))
+                .orElseThrow(() -> new BusinessException(ResidentErrorCode.RESIDENT_NOT_FOUND));
+    }
+
+    private List<ResidentDocumentResponse> listDocuments(Long residentId) {
         List<ResidentDocumentEntity> entities = documentRepository.findByResidentIdOrderByCreatedAtDesc(residentId);
         return residentMapper.toDocumentResponseList(entities);
     }

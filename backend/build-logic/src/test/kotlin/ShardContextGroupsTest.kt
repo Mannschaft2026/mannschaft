@@ -27,6 +27,48 @@ class ShardContextGroupsTest {
         ShardAssignment.ContextGroups(classKey, load, cost)
 
     @Test
+    fun `全クラスで読み込みを実測した構成は各読み込みを数えて分散する`() {
+        val classes = (1..8).map { "x.A$it" }
+        val g = ShardAssignment.ContextGroups(classes.associateWith { keyA }, classes.associateWith { 50.0 }, mapOf(keyA to 50.0), singleRun = true)
+        val weights = classes.associateWith { 55.0 }
+        val assignment = ShardAssignment.assignShards(classes, weights, 4, g)
+        assertEquals(4, assignment.values.toSet().size)
+        val totals = ShardAssignment.predictedShardSeconds(assignment, weights, 4, g)
+        totals.forEach { assertEquals(110.0 + 2 * ShardAssignment.PER_CLASS_OVERHEAD_SECONDS, it, 1e-9) }
+        assertEquals(assignment, ShardAssignment.assignShards(classes.reversed(), weights, 4, g))
+    }
+
+    @Test
+    fun `一部しか読み込みを実測していない構成は実行集合が減っても共有する`() {
+        val all = listOf("x.A", "x.B", "x.C")
+        val g = ShardAssignment.ContextGroups(all.associateWith { keyA }, mapOf("x.A" to 50.0, "x.B" to 50.0), mapOf(keyA to 50.0), singleRun = true)
+        val assignment = mapOf("x.A" to 0, "x.B" to 0)
+        val totals = ShardAssignment.predictedShardSeconds(assignment, all.associateWith { 55.0 }, 2, g)
+        assertEquals(60.0 + 2 * ShardAssignment.PER_CLASS_OVERHEAD_SECONDS, totals[0], 1e-9)
+    }
+
+    @Test
+    fun `複数 run の読み込み記録は同一 run の全件読み込みとみなさない`(@TempDir dir: File) {
+        val file = File(dir, "groups.properties")
+        val body = "class.x.A=$keyA\nclass.x.B=$keyA\nclass.x.C=$keyA\nload.x.A=50\nload.x.B=50\nload.x.C=50\ncost.$keyA=50\n"
+        file.writeText("# run=1\n# run=2\n$body")
+        val multi = ShardAssignment.loadContextGroups(file)
+        val totals = ShardAssignment.predictedShardSeconds(mapOf("x.A" to 0, "x.B" to 0), mapOf("x.A" to 55.0, "x.B" to 55.0), 2, multi)
+        assertEquals(60.0 + 2 * ShardAssignment.PER_CLASS_OVERHEAD_SECONDS, totals[0], 1e-9)
+        file.writeText("# run=1\n$body")
+        val single = ShardAssignment.loadContextGroups(file)
+        assertEquals(110.0 + 2 * ShardAssignment.PER_CLASS_OVERHEAD_SECONDS,
+            ShardAssignment.predictedShardSeconds(mapOf("x.A" to 0, "x.B" to 0), mapOf("x.A" to 55.0, "x.B" to 55.0), 2, single)[0], 1e-9)
+    }
+
+    @Test
+    fun `二並列で初回読み込みし得る二クラス構成は共有する`() {
+        val g = ShardAssignment.ContextGroups(mapOf("x.A" to keyA, "x.B" to keyA), mapOf("x.A" to 50.0, "x.B" to 50.0), mapOf(keyA to 50.0), singleRun = true)
+        val totals = ShardAssignment.predictedShardSeconds(mapOf("x.A" to 0, "x.B" to 0), mapOf("x.A" to 55.0, "x.B" to 55.0), 2, g)
+        assertEquals(60.0 + 2 * ShardAssignment.PER_CLASS_OVERHEAD_SECONDS, totals[0], 1e-9)
+    }
+
+    @Test
     fun `AC-1 対応表が空なら従来のクラス単位 LPT と同じ割り当て`() {
         val classes = (1..40).map { "com.example.C%02d".format(it) }
         val weights = classes.mapIndexed { i, c -> c to (i * 7 % 13 + 1).toDouble() }.toMap()

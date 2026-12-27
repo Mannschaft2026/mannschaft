@@ -2,6 +2,7 @@
 # 権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前の実挙動（2xx）のまま。
 # 権限なし（SUPPORTER・GUEST・部外者・他チーム・他組織）は部外者と同一応答（既定 OUTSIDER）。
 # 申請の申請者は在籍のない GUEST（seed）。申請者本人の高速パスにも上限が掛かるため、GUEST も部外者と同一応答。
+# 申請の詳細を見られるのは申請者本人・承認者・管理者だけなので、MEMBER と SUPPORTER を申請の承認者にしている（seed）。
 package: workflow
 routes:
   - id: R-workflow-1

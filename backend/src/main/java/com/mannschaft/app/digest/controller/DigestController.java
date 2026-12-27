@@ -1,7 +1,10 @@
 package com.mannschaft.app.digest.controller;
 
+import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.digest.DigestErrorCode;
 import com.mannschaft.app.digest.DigestScopeType;
 import com.mannschaft.app.digest.dto.DigestDetailResponse;
 import com.mannschaft.app.digest.dto.DigestEditRequest;
@@ -32,6 +35,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * タイムラインダイジェストコントローラー。
  * ダイジェストの生成・一覧・詳細・公開・破棄・再生成・編集エンドポイントを提供する。
+ * ID 直指定の操作は、所属外の利用者には不在と同じ 404（DIGEST_011）を返す。
  */
 @RestController
 @RequestMapping("/api/v1/timeline-digest")
@@ -45,6 +49,8 @@ public class DigestController {
      * 読める。拒否は従来の所属検証と同一の 403（COMMON_002）。判定はトランザクションの外（本 Controller）で行う。
      */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    /** CMP-261226-0124: 在籍行を持たずロールだけの管理者を、所属外（404）扱いにしないための照会。 */
+    private final AccessControlService accessControlService;
 
     /**
      * ダイジェスト手動生成。
@@ -72,8 +78,9 @@ public class DigestController {
     public ResponseEntity<ApiResponse<DigestPublishResponse>> publish(
             @PathVariable Long id,
             @Valid @RequestBody DigestPublishRequest request) {
-        DigestPublishResponse response = digestGenerationService.publish(
-                id, request, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        concealFromOutsider(id, userId);
+        DigestPublishResponse response = digestGenerationService.publish(id, request, userId);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -101,9 +108,10 @@ public class DigestController {
     @GetMapping("/{id}")
     @Operation(summary = "ダイジェスト詳細取得")
     public ResponseEntity<ApiResponse<DigestDetailResponse>> getDetail(@PathVariable Long id) {
-        // entity 由来のスコープで門を通す（BOLA 対策。不在は DIGEST_011 の 404）
-        DigestGenerationService.DigestScope scope = digestGenerationService.findDigestScope(id);
-        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), scope.scopeId(), scope.scopeType());
+        // entity 由来のスコープで門を通す（BOLA 対策。不在と所属外は DIGEST_011 の 404）
+        Long userId = SecurityUtils.getCurrentUserId();
+        DigestGenerationService.DigestScope scope = concealFromOutsider(id, userId);
+        scopeContentAccessGate.checkScopeContentAccess(userId, scope.scopeId(), scope.scopeType());
         DigestDetailResponse response = digestGenerationService.getDetail(id);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -114,7 +122,9 @@ public class DigestController {
     @DeleteMapping("/{id}")
     @Operation(summary = "ダイジェスト破棄")
     public ResponseEntity<ApiResponse<DigestDetailResponse>> discard(@PathVariable Long id) {
-        DigestDetailResponse response = digestGenerationService.discard(id, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        concealFromOutsider(id, userId);
+        DigestDetailResponse response = digestGenerationService.discard(id, userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -127,6 +137,7 @@ public class DigestController {
             @PathVariable Long id,
             @Valid @RequestBody DigestRegenerateRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        concealFromOutsider(id, userId);
         DigestGenerateResponse response = digestGenerationService.regenerate(id, request, userId);
 
         HttpStatus status = "GENERATING".equals(response.getStatus())
@@ -143,8 +154,25 @@ public class DigestController {
     public ResponseEntity<ApiResponse<DigestDetailResponse>> edit(
             @PathVariable Long id,
             @Valid @RequestBody DigestEditRequest request) {
-        DigestDetailResponse response = digestGenerationService.edit(
-                id, request, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        concealFromOutsider(id, userId);
+        DigestDetailResponse response = digestGenerationService.edit(id, request, userId);
         return ResponseEntity.ok(ApiResponse.of(response));
+    }
+
+    /**
+     * ID 直指定の操作で、所属外の利用者には不在と同じ DIGEST_011（404）を返し、実在を隠す（CMP-261226-0124）。
+     * 所属外とは、そのスコープの中身を閲覧できず、かつ管理者ロール（ADMIN / DEPUTY_ADMIN）も持たないこと。
+     * 所属者の権限不足（403）は、呼び出し先の既存の認可がそのまま判定する。
+     *
+     * <p>判定はトランザクションの外（本 Controller）で行う。</p>
+     */
+    private DigestGenerationService.DigestScope concealFromOutsider(Long digestId, Long userId) {
+        DigestGenerationService.DigestScope scope = digestGenerationService.findDigestScope(digestId);
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, scope.scopeId(), scope.scopeType())
+                && !accessControlService.isAdminOrAbove(userId, scope.scopeId(), scope.scopeType())) {
+            throw new BusinessException(DigestErrorCode.DIGEST_011);
+        }
+        return scope;
     }
 }
