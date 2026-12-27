@@ -98,7 +98,7 @@ public class DisclosureFormTemplateService {
     /**
      * 様式テンプレート詳細を取得する。
      *
-     * <p>カスタムテンプレートの場合、当該組織以外からは取得不可（403 相当）。
+     * <p>カスタムテンプレートの場合、当該組織以外からは取得不可（不在と同じ 404 DISCLOSURE_001）。
      * 本フェーズでは Repository 層で scope 検証を兼ねるが、API 経由で他組織 ID
      * を指定された場合の漏洩を防ぐため Service 層でも検証する。</p>
      */
@@ -116,7 +116,7 @@ public class DisclosureFormTemplateService {
         if (Boolean.FALSE.equals(entity.getIsSystemTemplate())) {
             if (!SCOPE_ORGANIZATION.equals(entity.getScopeType())
                     || !scopeId.equals(entity.getScopeId())) {
-                throw new BusinessException(DisclosureErrorCode.DISCLOSURE_002);
+                throw new BusinessException(DisclosureErrorCode.DISCLOSURE_001);
             }
         }
         return DisclosureFormTemplateResponse.from(entity, parseSchema(entity.getFormSchema()));

@@ -38,7 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *   <li>GET /disclosure-templates → アクティブテンプレ一覧（システム提供 + 当該組織カスタム）</li>
  *   <li>GET /disclosure-templates/{id} → 詳細取得</li>
  *   <li>{@code prefectureCode} フィルタ動作（一致 + 全国共通の包含）</li>
- *   <li>IDOR: 他組織のカスタムテンプレ ID 取得 → DISCLOSURE_002</li>
+ *   <li>IDOR: 他組織のカスタムテンプレ ID 取得 → DISCLOSURE_001</li>
  * </ul>
  *
  * <h3>シード戦略</h3>
@@ -120,12 +120,12 @@ class DisclosureFormTemplateControllerIntegrationTest extends AbstractDisclosure
     }
 
     @Test
-    @DisplayName("IDOR: 他組織のカスタムテンプレ ID 取得 → DISCLOSURE_002")
+    @DisplayName("IDOR: 他組織のカスタムテンプレ ID 取得 → DISCLOSURE_001")
     void get_otherOrgCustom_throwsDisclosure002() {
         assertThatThrownBy(() -> controller.get(customOtherOrgTemplateId, ORG_ID))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
     }
 
     @Test

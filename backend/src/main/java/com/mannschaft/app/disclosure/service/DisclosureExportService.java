@@ -405,8 +405,7 @@ public class DisclosureExportService {
      * @param exportId      対象出力履歴 ID
      * @param newExpiresAt  新しい自動削除予定日時
      * @return 更新後の {@link DisclosureExportResponse}（download URL は含めない）
-     * @throws BusinessException {@link DisclosureErrorCode#DISCLOSURE_001} (404) 出力履歴未発見、
-     *                           {@link DisclosureErrorCode#DISCLOSURE_002} (403) スコープ不一致、
+     * @throws BusinessException {@link DisclosureErrorCode#DISCLOSURE_001} (404) 出力履歴未発見・別組織の出力履歴、
      *                           {@link DisclosureErrorCode#DISCLOSURE_011} (422) 延長範囲違反
      * @implNote 上限は <strong>本日 00:00 (Asia/Tokyo) 基準</strong>で
      *           {@code LocalDate.now().plusYears(7).atStartOfDay()}（境界値は含む）。

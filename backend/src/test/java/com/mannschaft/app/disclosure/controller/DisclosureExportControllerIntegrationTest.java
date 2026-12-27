@@ -279,7 +279,7 @@ class DisclosureExportControllerIntegrationTest extends AbstractDisclosureIntegr
     }
 
     @Test
-    @DisplayName("IDOR: 他組織から exportId アクセス → DISCLOSURE_002")
+    @DisplayName("IDOR: 他組織から exportId アクセス → DISCLOSURE_001")
     void getExport_otherOrg_throwsDisclosure002() {
         Long draftId = createDraft();
         DisclosureExportResponse exported = controller.exportDraft(ORG_ID, draftId, "pdf",
@@ -298,7 +298,7 @@ class DisclosureExportControllerIntegrationTest extends AbstractDisclosureIntegr
         assertThatThrownBy(() -> controller.getExport(ORG_OTHER_ID, exported.exportId()))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
     }
 
     // =========================================================================

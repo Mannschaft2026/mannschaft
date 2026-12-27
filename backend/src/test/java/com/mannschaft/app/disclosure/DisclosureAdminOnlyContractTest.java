@@ -96,6 +96,8 @@ class DisclosureAdminOnlyContractTest extends AbstractDisclosureIntegrationTest 
     private static final String FORBIDDEN = "403 COMMON_002";
     private static final String NO_FILE_PERMISSION = "400 FILE_SHARING_015";
     private static final String FILE_NOT_FOUND = "404 FILE_SHARING_002";
+    /** 不在の番号への応答（{@link #errorOf} の形）。別組織の番号にも、コード・文言まで同じものを返す。 */
+    private static final String NOT_FOUND = "404 DISCLOSURE_001 対象の重要事項説明書リソースが見つかりません";
     private static final long ABSENT_ID = 999_999_999L;
     private static final long USER_BASE = 923_181_000L;
 
@@ -168,7 +170,7 @@ class DisclosureAdminOnlyContractTest extends AbstractDisclosureIntegrationTest 
     }
 
     @Test
-    @DisplayName("詳細の読み取り: 権限の無い人には実在・別組織・不在の番号で同じ 403、在籍ある管理者には別組織・不在とも 404")
+    @DisplayName("詳細の読み取り: 権限の無い人には実在・別組織・不在の番号で同じ 403、在籍ある管理者には別組織・不在とも同じ 404（コード・文言まで一致）")
     void 読み取りは番号の有無を見せない() throws Exception {
         SoftAssertions softly = new SoftAssertions();
         for (Target target : Target.values()) {
@@ -177,8 +179,8 @@ class DisclosureAdminOnlyContractTest extends AbstractDisclosureIntegrationTest 
                     boolean mine = id.equals(own.get(target));
                     MvcResult result = call(HttpMethod.GET, detailPath(target, id), null, viewer);
                     if (ADMINS.contains(viewer)) {
-                        softly.assertThat(result.getResponse().getStatus()).as("%s %s %s", viewer, target, id)
-                                .isEqualTo(mine ? 200 : 404);
+                        softly.assertThat(mine ? outcome(result) : errorOf(result)).as("%s %s %s", viewer, target, id)
+                                .isEqualTo(mine ? "200" : NOT_FOUND);
                     } else {
                         softly.assertThat(outcome(result)).as("%s %s %s", viewer, target, id).isEqualTo(FORBIDDEN);
                     }
@@ -220,14 +222,23 @@ class DisclosureAdminOnlyContractTest extends AbstractDisclosureIntegrationTest 
 
     @ParameterizedTest
     @EnumSource(Operation.class)
-    @DisplayName("書き込み・出力: 在籍ある管理者・副管理者が別組織・不在の番号を指すと 404")
+    @DisplayName("書き込み・出力: 在籍ある管理者・副管理者が別組織・不在の番号を指すと同じ 404（コード・文言まで一致）")
     void 書き込みで別組織の番号は不在と同じ404(Operation operation) throws Exception {
         for (Viewer viewer : ADMINS) {
             for (Long id : List.of(foreign.get(operation.target), ABSENT_ID)) {
-                assertThat(operate(operation, id, viewer).getResponse().getStatus()).as("%s %s", viewer, id)
-                        .isEqualTo(404);
+                assertThat(errorOf(operate(operation, id, viewer))).as("%s %s", viewer, id).isEqualTo(NOT_FOUND);
             }
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Operation.class)
+    @DisplayName("在籍を失い ADMIN ロールだけ残った人: 読み取り6つは 403 だが、書き込み・ダウンロード・出力は従来どおり通る（既存裁定）")
+    void ロールだけの管理者は書き込みだけ通る(Operation operation) throws Exception {
+        for (String path : readPaths()) {
+            assertThat(outcome(call(HttpMethod.GET, path, null, Viewer.ROLE_ONLY_ADMIN))).as(path).isEqualTo(FORBIDDEN);
+        }
+        assertThat(outcome(operate(operation, own.get(operation.target), Viewer.ROLE_ONLY_ADMIN))).startsWith("20");
     }
 
     @Test
@@ -474,6 +485,13 @@ class DisclosureAdminOnlyContractTest extends AbstractDisclosureIntegrationTest 
         assertThat(result.getResponse().getStatus()).isEqualTo(200);
         return objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
                 .path("meta").path("total").asLong(-1);
+    }
+
+    /** 「状態番号 エラーコード 文言」。 */
+    private String errorOf(MvcResult result) throws Exception {
+        JsonNode error = objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .path("error");
+        return result.getResponse().getStatus() + " " + error.path("code").asText() + " " + error.path("message").asText();
     }
 
     private JsonNode data(MvcResult result) throws Exception {

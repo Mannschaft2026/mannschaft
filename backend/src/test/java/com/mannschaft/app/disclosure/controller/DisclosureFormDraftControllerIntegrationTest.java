@@ -46,7 +46,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *   <li>PUT 楽観的ロック競合（古い version） → DISCLOSURE_003</li>
  *   <li>POST /{draftId}/refresh-auto-fill → autoFill 反映</li>
  *   <li>DELETE /{draftId} → 204 + 論理削除（再取得不可）</li>
- *   <li>IDOR: 他組織の draftId アクセス → DISCLOSURE_002</li>
+ *   <li>IDOR: 他組織の draftId アクセス → DISCLOSURE_001</li>
  * </ul>
  */
 @DisplayName("DisclosureFormDraftController 統合テスト（F09.14 Phase 2-ζ-A）")
@@ -205,7 +205,7 @@ class DisclosureFormDraftControllerIntegrationTest extends AbstractDisclosureInt
     }
 
     @Test
-    @DisplayName("IDOR: 他組織から draftId アクセス → DISCLOSURE_002")
+    @DisplayName("IDOR: 他組織から draftId アクセス → DISCLOSURE_001")
     void get_otherOrgDraft_throwsDisclosure002() {
         Long draftId = createDraft("自組織のドラフト");
 
@@ -222,7 +222,7 @@ class DisclosureFormDraftControllerIntegrationTest extends AbstractDisclosureInt
         assertThatThrownBy(() -> controller.get(ORG_OTHER_ID, draftId))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
     }
 
     // =========================================================================

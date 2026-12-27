@@ -74,7 +74,7 @@ public class DisclosureFormDraftService {
     }
 
     /**
-     * ドラフト詳細を取得する。スコープ不一致は 404 相当（DISCLOSURE_002・存在秘匿）。
+     * ドラフト詳細を取得する。別組織の下書きは不在と同じ 404（DISCLOSURE_001・存在秘匿）。
      *
      * <p>権限（在籍する管理者・副管理者）を対象の検索より先に確かめ、権限の無い人に番号の有無を見せない
      * （CMP-261226-1810）。続けて entity 由来 scope の一致を検証する（BOLA ガード）。</p>
@@ -128,7 +128,7 @@ public class DisclosureFormDraftService {
         if (request.templateId() == null) {
             throw new BusinessException(DisclosureErrorCode.DISCLOSURE_004);
         }
-        // テンプレート存在 + クロステナント検証（templateService 側で 002/001 を投げる）
+        // テンプレート存在 + クロステナント検証（どちらも DISCLOSURE_001）
         DisclosureFormTemplateEntity template = templateService.getEntityOrThrow(request.templateId());
         ensureTemplateVisibleToScope(template, scopeId);
         // effective_until 経過済テンプレートは新規作成時点で弾く（DISCLOSURE_006）
@@ -289,7 +289,7 @@ public class DisclosureFormDraftService {
     private void ensureScope(DisclosureFormDraftEntity entity, Long scopeId) {
         if (!SCOPE_ORGANIZATION.equals(entity.getScopeType())
                 || !entity.getScopeId().equals(scopeId)) {
-            throw new BusinessException(DisclosureErrorCode.DISCLOSURE_002);
+            throw new BusinessException(DisclosureErrorCode.DISCLOSURE_001);
         }
     }
 
@@ -306,7 +306,7 @@ public class DisclosureFormDraftService {
         }
         if (!SCOPE_ORGANIZATION.equals(template.getScopeType())
                 || !scopeId.equals(template.getScopeId())) {
-            throw new BusinessException(DisclosureErrorCode.DISCLOSURE_002);
+            throw new BusinessException(DisclosureErrorCode.DISCLOSURE_001);
         }
     }
 

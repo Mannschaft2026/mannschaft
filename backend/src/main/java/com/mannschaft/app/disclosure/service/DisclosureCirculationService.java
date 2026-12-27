@@ -67,7 +67,7 @@ public class DisclosureCirculationService {
      *
      * <p>処理:
      * <ol>
-     *   <li>出力履歴を取得し、組織スコープを照合（IDOR ガード, DISCLOSURE_002）</li>
+     *   <li>出力履歴を取得し、組織スコープを照合（IDOR ガード。別組織は不在と同じ DISCLOSURE_001）</li>
      *   <li>既に {@code circulation_document_id} が設定されている場合は二重起動として 409（DISCLOSURE_003）</li>
      *   <li>F05.2 {@link CirculationService#createDocument} を呼び出して回覧文書を作成</li>
      *   <li>{@link CirculationService#activateDocument} で ACTIVE 化</li>
@@ -152,7 +152,7 @@ public class DisclosureCirculationService {
      */
     private void ensureScope(String entityScopeType, Long entityScopeId, Long expectedScopeId) {
         if (!SCOPE_ORGANIZATION.equals(entityScopeType) || !entityScopeId.equals(expectedScopeId)) {
-            throw new BusinessException(DisclosureErrorCode.DISCLOSURE_002);
+            throw new BusinessException(DisclosureErrorCode.DISCLOSURE_001);
         }
     }
 
