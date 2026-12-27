@@ -194,6 +194,22 @@ class ScopeContentAccessGateTruthTableTest {
                 .isEqualTo(expected && viewer != Viewer.SYSTEM_ADMIN);
     }
 
+    @ParameterizedTest(name = "正式メンバー以上の読み取り {0} × {1}")
+    @MethodSource("allCombinations")
+    @DisplayName("checkRegularMemberContentAccess: 公開範囲に依らず在籍する MEMBER 以上だけ通す（CMP-261224-1926）")
+    void 正式メンバー以上の門(TeamLevel level, Viewer viewer) {
+        teamIs(level);
+        if (CAN_READ_MEMBERS_ONLY.contains(viewer)) {
+            assertThatCode(() -> gate.checkRegularMemberContentAccess(viewer.userId, TEAM_ID, "TEAM"))
+                    .doesNotThrowAnyException();
+        } else {
+            assertThatThrownBy(() -> gate.checkRegularMemberContentAccess(viewer.userId, TEAM_ID, "TEAM"))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(t -> ((BusinessException) t).getErrorCode())
+                    .isEqualTo(CommonErrorCode.COMMON_002);
+        }
+    }
+
     @Nested
     @DisplayName("ORGANIZATION スコープ（AC-0159-04 後段）")
     class Organization {
