@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261216-1431",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 5906,
+    "sha": "8ad0e380ecc8d9d6fdbdd9432e2e943f79aa4136"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "独立した Secret Scan (gitleaks) を PR・merge_group の両方で毎回実行し、既存の必須検査を維持して同ジョブを追加する。",
+      "tests": [
+        {
+          "name": "独立ジョブと起動条件の回帰テスト",
+          "evidence": "scripts/pr-light-checks-merge-group.test.mjs"
+        },
+        {
+          "name": "必須化後の PR で成功",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51732602091/job/159924866161"
+        },
+        {
+          "name": "必須化後のマージキューで成功",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51784572273/job/160091616118"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49827649741
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-1431-review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "検査の実行条件・テスト・運用文書の変更で、画面や API を変更していない。"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "検査の実行条件・テスト・運用文書の変更で、画面や API を変更していない。"
+    }
+  },
+  "regressions": []
+}

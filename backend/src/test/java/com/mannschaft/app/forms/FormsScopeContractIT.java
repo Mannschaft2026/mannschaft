@@ -19,12 +19,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -116,6 +119,8 @@ class FormsScopeContractIT extends AbstractMySqlIntegrationTest {
                 .scopeId(teamAId)
                 .name("FMAUTHZ テンプレート")
                 .createdBy(adminAId)
+                // 承認・却下・差戻しは承認制のフォームだけに許す（CMP-261226-0551 B9・S9）
+                .requiresApproval(true)
                 .build());
         template.publish();
         templateRepository.save(template);
@@ -179,6 +184,60 @@ class FormsScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(adminAId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/form-templates", teamAId))
                     .andExpect(status().isOk());
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 1b. 一覧の status の未定義値は 400（CMP-261226-0021 AC-1）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("1b. テンプレート一覧・提出一覧の status")
+    class ListStatusFilter {
+
+        @ParameterizedTest
+        @ValueSource(strings = {"UNKNOWN", "published", ""})
+        @DisplayName("未定義値は400 COMMON_001 と fieldErrors")
+        void 未定義値は400(String value) throws Exception {
+            setAuth(adminAId);
+            for (String url : List.of("/api/v1/teams/" + teamAId + "/form-templates", submissionsUrl())) {
+                mockMvc.perform(get(url).param("status", value))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.error.code").value("COMMON_001"))
+                        .andExpect(jsonPath("$.error.fieldErrors[0].field").value("status"))
+                        .andExpect(jsonPath("$.error.fieldErrors[0].message").isNotEmpty());
+            }
+        }
+
+        @Test
+        @DisplayName("定義値と未指定は従来どおり絞り込む")
+        void 定義値と未指定は従来どおり() throws Exception {
+            setAuth(adminAId);
+            assertCount(get("/api/v1/teams/" + teamAId + "/form-templates"), 1);
+            assertCount(get("/api/v1/teams/" + teamAId + "/form-templates").param("status", "PUBLISHED"), 1);
+            assertCount(get("/api/v1/teams/" + teamAId + "/form-templates").param("status", "DRAFT"), 0);
+            assertCount(get(submissionsUrl()), 1);
+            assertCount(get(submissionsUrl()).param("status", "SUBMITTED"), 1);
+            assertCount(get(submissionsUrl()).param("status", "DRAFT"), 0);
+        }
+
+        @Test
+        @DisplayName("権限の無い人には未定義値でも403のまま")
+        void 権限の無い人は403のまま() throws Exception {
+            setAuth(outsiderId);
+            mockMvc.perform(get("/api/v1/teams/" + teamAId + "/form-templates").param("status", "UNKNOWN"))
+                    .andExpect(status().isForbidden());
+            setAuth(memberAId);
+            mockMvc.perform(get(submissionsUrl()).param("status", "UNKNOWN")).andExpect(status().isForbidden());
+        }
+
+        private String submissionsUrl() {
+            return "/api/v1/teams/" + teamAId + "/form-templates/" + templateAId + "/submissions";
+        }
+
+        private void assertCount(MockHttpServletRequestBuilder request, int expected) throws Exception {
+            mockMvc.perform(request).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(expected));
         }
     }
 
@@ -381,7 +440,7 @@ class FormsScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 8. GET /teams/{teamId}/form-submissions/{id}（提出詳細: checkMembership + BOLA 重大欠陥）
+    // 8. GET /teams/{teamId}/form-submissions/{id}（提出詳細: 本人か ADMIN/DEPUTY_ADMIN + BOLA 重大欠陥）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -405,8 +464,21 @@ class FormsScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当メンバーは200")
-        void 正当メンバーは200() throws Exception {
+        @DisplayName("B3: 提出者でも管理者でもないメンバーは404（他人の回答を見せない）")
+        void 提出者でないメンバーは404() throws Exception {
+            Long otherMemberId = insertUser("fmauthz-member-other@example.com");
+            MembershipTestHelper.insertMembership(em, otherMemberId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+            setAuth(otherMemberId);
+            mockMvc.perform(get("/api/v1/teams/{teamId}/form-submissions/{id}", teamAId, submissionAId))
+                    .andExpect(status().isNotFound());
+        }
+
+        @Test
+        @DisplayName("提出者本人と正当ADMINは200")
+        void 提出者本人と正当ADMINは200() throws Exception {
+            setAuth(adminAId);
+            mockMvc.perform(get("/api/v1/teams/{teamId}/form-submissions/{id}", teamAId, submissionAId))
+                    .andExpect(status().isOk());
             setAuth(memberAId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/form-submissions/{id}", teamAId, submissionAId))
                     .andExpect(status().isOk());
@@ -494,6 +566,24 @@ class FormsScopeContractIT extends AbstractMySqlIntegrationTest {
 
             em.clear();
             assertSubmissions(templateId, 1, 0);
+        }
+
+        @Test
+        @DisplayName("別スコープのテンプレートを指す提出済みの回答は、回答だけの更新も404")
+        void 別スコープのテンプレートを指す提出済みは編集できない() throws Exception {
+            Long templateId = publishedTemplate("teams", teamBId);
+            FormSubmissionEntity entity = FormSubmissionEntity.builder()
+                    .templateId(templateId).scopeType("teams").scopeId(teamAId).submittedBy(memberAId)
+                    .build();
+            entity.submit();
+            Long submissionId = submissionRepository.save(entity).getId();
+            em.flush();
+            em.clear();
+            setAuth(memberAId);
+
+            mockMvc.perform(put("/api/v1/teams/{teamId}/form-submissions/{id}", teamAId, submissionId)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"values\": []}"))
+                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("FORM_001"));
         }
 
         private void assertTemplateNotFound(Long templateId) throws Exception {

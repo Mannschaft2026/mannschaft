@@ -2,15 +2,25 @@ package com.mannschaft.app.admin.repository;
 
 import com.mannschaft.app.admin.FeedbackStatus;
 import com.mannschaft.app.admin.entity.FeedbackSubmissionEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.Optional;
 
 /**
  * フィードバック投稿リポジトリ。
  */
 public interface FeedbackSubmissionRepository extends JpaRepository<FeedbackSubmissionEntity, Long> {
+
+    /** 意見の行を排他ロック付きで読む。同じ意見への投票の「重複の判定と保存」を直列化する。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT f FROM FeedbackSubmissionEntity f WHERE f.id = :id")
+    Optional<FeedbackSubmissionEntity> findByIdForUpdate(@Param("id") Long id);
 
     /**
      * スコープとステータスでフィードバック一覧を新しい順に取得する。

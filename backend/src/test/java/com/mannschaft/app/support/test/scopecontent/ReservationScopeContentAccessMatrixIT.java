@@ -87,6 +87,11 @@ class ReservationScopeContentAccessMatrixIT extends AbstractScopeContentAccessMa
     @Override
     protected void seed(ScopeContentFixture fx) {
         Long admin = fx.user(Actor.ADMIN);
+        // CMP-261225-0240: 予約の管理経路は ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけに許す。本表が見るのは
+        // 親チーム上限なので、表の DEPUTY_ADMIN（権限あり側）には MANAGE_RESERVATIONS を付ける（権限の有無の総当たりは
+        // ReservationManagePermissionContractIT が担う）。
+        MembershipTestHelper.grantTeamDeputyPermission(em, fx.user(Actor.DEPUTY_ADMIN), fx.teamId,
+                "MANAGE_RESERVATIONS");
         lineId = lineRepository.save(ReservationLineEntity.builder()
                 .teamId(fx.teamId).name("上限試練ライン").build()).getId();
         slotId = saveSlot(fx.teamId, admin);
@@ -127,6 +132,12 @@ class ReservationScopeContentAccessMatrixIT extends AbstractScopeContentAccessMa
             em.createNativeQuery("DELETE FROM emergency_closures WHERE team_id = :id")
                     .setParameter("id", fixture.teamId).executeUpdate();
             em.createNativeQuery("DELETE FROM reservation_team_settings WHERE team_id = :id")
+                    .setParameter("id", fixture.teamId).executeUpdate();
+            em.createNativeQuery("DELETE upg FROM user_permission_groups upg JOIN permission_groups pg "
+                    + "ON pg.id = upg.group_id WHERE pg.team_id = :id").setParameter("id", fixture.teamId).executeUpdate();
+            em.createNativeQuery("DELETE pgp FROM permission_group_permissions pgp JOIN permission_groups pg "
+                    + "ON pg.id = pgp.group_id WHERE pg.team_id = :id").setParameter("id", fixture.teamId).executeUpdate();
+            em.createNativeQuery("DELETE FROM permission_groups WHERE team_id = :id")
                     .setParameter("id", fixture.teamId).executeUpdate();
             if (!extraUserIds.isEmpty()) {
                 em.createNativeQuery("DELETE FROM memberships WHERE user_id IN (:ids)")
@@ -184,7 +195,7 @@ class ReservationScopeContentAccessMatrixIT extends AbstractScopeContentAccessMa
         Response groupSupporter = perform(group, Actor.SUPPORTER);
         assertThat(groupSupporter.status()).as("グループ 別人のサポーター: %s", groupSupporter).isEqualTo(404);
         assertThat(sameAsOutsider(groupSupporter, perform(group, Actor.OUTSIDER))).as("グループは部外者と同一").isTrue();
-        // 予約詳細: origin/main の denyDetailView は「在籍者・SYSTEM_ADMIN は 403 RESERVATION_021、非在籍は 404」
+        // 予約詳細: denyDetailView は「在籍者は 403 RESERVATION_021、非在籍（SYSTEM_ADMIN を含む。CMP-261225-0240）は 404」
         Response detailSupporter = perform(detail, Actor.SUPPORTER);
         assertThat(detailSupporter.status()).as("詳細 別人のサポーター（在籍者）: %s", detailSupporter).isEqualTo(403);
         assertThat(detailSupporter.code()).isEqualTo("RESERVATION_021");
@@ -241,7 +252,7 @@ class ReservationScopeContentAccessMatrixIT extends AbstractScopeContentAccessMa
     }
 
     @Test
-    @DisplayName("PR-W2: 在籍を失い ADMIN ロールだけ残った者は、非公開チームの予約詳細・予約グループで部外者と同一の 404（公開チームでは従来どおり 200）")
+    @DisplayName("PR-W2: 在籍を失い ADMIN ロールだけ残った者は、非公開チームの予約詳細・予約グループで部外者と同一の 404（公開チームでも部外者と同一。CMP-261225-0240 Q3）")
     void 在籍なしロール残存の管理者は上限で拒否() throws Exception {
         long ghostAdmin = 9_598_000_000L + ThreadLocalRandom.current().nextLong(0, 900_000L);
         new TransactionTemplate(tm).executeWithoutResult(t -> {
@@ -258,9 +269,12 @@ class ReservationScopeContentAccessMatrixIT extends AbstractScopeContentAccessMa
             assertThat(sameAsOutsider(ghost, outsider)).as("在籍なし ADMIN ロール残存は部外者と同一: %s vs %s", ghost, outsider)
                     .isTrue();
         }
+        // CMP-261225-0240 Q3: 在籍のない人は公開チームでも予約の管理者として扱わない（上限とは別に、予約管理の門が在籍を要求する）
         setTeamVisibility("SUPPORTERS_AND_ABOVE");
-        assertThat(performAs(route("/api/v1/teams/{teamId}/reservations/" + reservationId), ghostAdmin).status())
-                .as("公開チームでは従来どおり（上限は掛からない）").isEqualTo(200);
+        ScopeContentMatrixTable.Route detail = route("/api/v1/teams/{teamId}/reservations/" + reservationId);
+        Response openGhost = performAs(detail, ghostAdmin);
+        assertThat(sameAsOutsider(openGhost, perform(detail, Actor.OUTSIDER)))
+                .as("公開チームでも在籍なし ADMIN ロール残存は部外者と同一: %s", openGhost).isTrue();
     }
 
     @Test
@@ -286,9 +300,12 @@ class ReservationScopeContentAccessMatrixIT extends AbstractScopeContentAccessMa
             checked++;
         }
         assertThat(checked).as("管理者限定の経路が表に載っている").isGreaterThanOrEqualTo(12);
+        // CMP-261225-0240 Q3: 公開チームでも、在籍のない人には管理者向けの経路を開かない（部外者と同じ拒否）
         setTeamVisibility("SUPPORTERS_AND_ABOVE");
-        Response open = performAs(route("/api/v1/teams/{teamId}/reservations"), ghostAdmin);
-        assertThat(open.status()).as("公開チームでは従来どおり（上限は掛からない）: %s", open).isBetween(200, 299);
+        ScopeContentMatrixTable.Route list = route("/api/v1/teams/{teamId}/reservations");
+        Response open = performAs(list, ghostAdmin);
+        assertThat(sameAsOutsider(open, perform(list, Actor.OUTSIDER)))
+                .as("公開チームでも在籍なし ADMIN ロール残存は部外者と同一: %s", open).isTrue();
     }
 
     @Test

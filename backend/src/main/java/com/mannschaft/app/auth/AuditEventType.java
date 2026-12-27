@@ -80,6 +80,8 @@ public enum AuditEventType {
     ACCOUNT_UNLOCKED(AuditEventCategory.ADMIN_ACTION),
     /** SYSTEM_ADMINによる牧場規則公開と運営制御の適用。最小metadataのみ。 */
     RANCH_ADMIN_ACTION_APPLIED(AuditEventCategory.ADMIN_ACTION),
+    /** CMP-261224-1648: SYSTEM_ADMIN がストレージプランの名前・容量を変えた。metadata は planId と前後の値。 */
+    STORAGE_PLAN_UPDATED(AuditEventCategory.ADMIN_ACTION),
 
     // ─── LIFECYCLE ───────────────────────────────────────────
     USER_ARCHIVED(AuditEventCategory.LIFECYCLE),
@@ -203,6 +205,11 @@ public enum AuditEventType {
     EXTERNAL_AGENT_DELEGATION_GRANTED(AuditEventCategory.REPAIR_PLAN),
     EXTERNAL_AGENT_DELEGATION_REVOKED(AuditEventCategory.REPAIR_PLAN),
     PLAN_ITEM_CSV_IMPORTED(AuditEventCategory.REPAIR_PLAN),
+    /**
+     * F09.13 インシデント確定に伴う物件履歴パッケージの自動生成が失敗した（機能ゲートを共有する本カテゴリに置く）。
+     * metadata は incident_id と例外の型名のみ（例外メッセージは利用者の入力を含みうるため残さない）。
+     */
+    PROPERTY_HISTORY_AUTO_CREATE_FAILED(AuditEventCategory.REPAIR_PLAN),
     // F08.8 Phase 1 案5: 修繕計画項目 CRUD
     PLAN_ITEM_CREATED(AuditEventCategory.REPAIR_PLAN),
     PLAN_ITEM_UPDATED(AuditEventCategory.REPAIR_PLAN),

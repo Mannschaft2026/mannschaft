@@ -29,6 +29,8 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.test.context.transaction.BeforeTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -76,11 +78,20 @@ class ShiftScheduleCreateTeamExistenceContractIT extends AbstractMySqlIntegratio
     private Long teamId;
     private Long otherTeamId;
 
-    @BeforeEach
-    void 実在主体とチームを準備する() {
-        FeatureFlagTestSupport.enable(flags, cacheManager, FLAG);
+    @BeforeTransaction
+    void commitParentTeams() {
         teamId = team("対象チーム").getId();
         otherTeamId = team("別チーム").getId();
+    }
+
+    @AfterTransaction
+    void deleteParentTeams() {
+        teams.deleteAllByIdInBatch(List.of(teamId, otherTeamId));
+    }
+
+    @BeforeEach
+    void 実在主体を準備する() {
+        FeatureFlagTestSupport.enable(flags, cacheManager, FLAG);
         for (String actor : List.of("SYSTEM_ADMIN", "ADMIN", "DEPUTY_ADMIN", "DEPUTY_ADMIN_WITH_PERMISSION", "ROLES_ONLY_ADMIN",
                 "MEMBER", "SUPPORTER", "OTHER_TEAM_ADMIN", "OUTSIDER")) {
             Long userId = users.save(UserEntity.builder()

@@ -3,6 +3,8 @@ package com.mannschaft.app.forms.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.forms.FormErrorCode;
 import com.mannschaft.app.forms.FormScopes;
 import com.mannschaft.app.forms.FormFieldType;
@@ -21,11 +23,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * フォームテンプレートサービス。テンプレートのCRUD・ステータス遷移を担当する。
@@ -57,18 +62,22 @@ public class FormTemplateService {
         scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, FormScopes.canonical(scopeType));
         Page<FormTemplateEntity> page;
         if (status != null) {
-            FormStatus formStatus = FormStatus.valueOf(status);
+            FormStatus formStatus = EnumInputParser.parse(FormStatus.class, status, "status");
             page = templateRepository.findByScopeTypeAndScopeIdAndStatusOrderBySortOrderAsc(
                     scopeType, scopeId, formStatus, pageable);
         } else {
             page = templateRepository.findByScopeTypeAndScopeIdOrderBySortOrderAsc(
                     scopeType, scopeId, pageable);
         }
-        return page.map(entity -> {
-            List<FormTemplateFieldEntity> fields =
-                    fieldRepository.findByTemplateIdOrderBySortOrderAsc(entity.getId());
-            return formMapper.toTemplateResponseWithFields(entity, fields);
-        });
+        if (page.isEmpty()) {
+            return page.map(entity -> null);
+        }
+        // 項目はまとめて取得する（件数分の問い合わせをしない）
+        Map<Long, List<FormTemplateFieldEntity>> fields = fieldRepository
+                .findByTemplateIdInOrderBySortOrderAscIdAsc(page.map(FormTemplateEntity::getId).getContent()).stream()
+                .collect(Collectors.groupingBy(FormTemplateFieldEntity::getTemplateId));
+        return page.map(entity -> formMapper.toTemplateResponseWithFields(
+                entity, fields.getOrDefault(entity.getId(), List.of())));
     }
 
     /**
@@ -101,6 +110,9 @@ public class FormTemplateService {
     public FormTemplateResponse createTemplate(
             String scopeType, Long scopeId, Long userId, CreateFormTemplateRequest request) {
         accessControlService.checkAdminOrAbove(userId, scopeId, FormScopes.canonical(scopeType));
+        if (request.getFields() != null) {
+            validateFields(request.getFields(), false);
+        }
         FormTemplateEntity entity = FormTemplateEntity.builder()
                 .scopeType(scopeType)
                 .scopeId(scopeId)
@@ -125,7 +137,6 @@ public class FormTemplateService {
 
         List<FormTemplateFieldEntity> fields = List.of();
         if (request.getFields() != null && !request.getFields().isEmpty()) {
-            validateFieldKeys(request.getFields());
             fields = saveFields(saved.getId(), request.getFields());
         }
 
@@ -143,11 +154,20 @@ public class FormTemplateService {
      * @param request    更新リクエスト
      * @return 更新されたテンプレートレスポンス
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public FormTemplateResponse updateTemplate(
             String scopeType, Long scopeId, Long userId, Long templateId, UpdateFormTemplateRequest request) {
         accessControlService.checkAdminOrAbove(userId, scopeId, FormScopes.canonical(scopeType));
-        FormTemplateEntity entity = findTemplateOrThrow(scopeType, scopeId, templateId);
+        FormTemplateEntity entity = lockTemplateOrThrow(scopeType, scopeId, templateId);
+
+        boolean clearDeadline = Boolean.TRUE.equals(request.getClearDeadline());
+        if (clearDeadline && request.getDeadline() != null) {
+            throw new BusinessException(CommonErrorCode.COMMON_001);
+        }
+        if (request.getFields() != null) {
+            // 公開中のテンプレートは回答を受け付けているので、公開時と同じ選択肢の検査を掛ける
+            validateFields(request.getFields(), entity.getStatus() == FormStatus.PUBLISHED);
+        }
 
         // managed entity を直接ミューテートして主キー・@Version を保持する（toBuilder().build() は id 欠落で INSERT 化＝行重複を招くため使用しない）
         entity.applyUpdate(
@@ -164,12 +184,14 @@ public class FormTemplateService {
                 request.getMaxSubmissionsPerUser(),
                 request.getSortOrder(),
                 request.getTargetCount());
+        if (clearDeadline) {
+            entity.clearDeadline();
+        }
 
         FormTemplateEntity saved = templateRepository.save(entity);
 
         List<FormTemplateFieldEntity> fields;
         if (request.getFields() != null) {
-            validateFieldKeys(request.getFields());
             fieldRepository.deleteByTemplateId(templateId);
             fields = saveFields(templateId, request.getFields());
         } else {
@@ -189,10 +211,10 @@ public class FormTemplateService {
      * @param templateId テンプレートID
      * @return 更新されたテンプレートレスポンス
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public FormTemplateResponse publishTemplate(String scopeType, Long scopeId, Long userId, Long templateId) {
         accessControlService.checkAdminOrAbove(userId, scopeId, FormScopes.canonical(scopeType));
-        FormTemplateEntity entity = findTemplateOrThrow(scopeType, scopeId, templateId);
+        FormTemplateEntity entity = lockTemplateOrThrow(scopeType, scopeId, templateId);
 
         if (!entity.isPublishable()) {
             throw new BusinessException(FormErrorCode.INVALID_TEMPLATE_STATUS);
@@ -202,6 +224,9 @@ public class FormTemplateService {
         if (fieldCount == 0) {
             throw new BusinessException(FormErrorCode.EMPTY_FIELDS);
         }
+
+        fieldRepository.findByTemplateIdOrderBySortOrderAsc(templateId)
+                .forEach(f -> FormFieldOptions.checkPublishable(f.getFieldType(), f.getOptionsJson()));
 
         entity.publish();
         FormTemplateEntity saved = templateRepository.save(entity);
@@ -357,13 +382,28 @@ public class FormTemplateService {
     }
 
     /**
-     * フィールドキーの重複を検証する。
+     * テンプレート行を排他ロックして取得する。状態の判定・項目の検査・保存をこのロックの中で行う。
+     * 呼び出し側は READ_COMMITTED にする（ロック待ちの後に、他方の確定した項目が読めるように）。
      */
-    private void validateFieldKeys(List<FormFieldRequest> fields) {
+    private FormTemplateEntity lockTemplateOrThrow(String scopeType, Long scopeId, Long templateId) {
+        return templateRepository.findInScopeForUpdate(templateId, scopeType, scopeId)
+                .orElseThrow(() -> new BusinessException(FormErrorCode.TEMPLATE_NOT_FOUND));
+    }
+
+    /**
+     * 保存前の項目定義の検査。キーの重複、種類が列挙にあること、選択肢が JSON として読めること。
+     * {@code publishable} のときは公開時と同じ選択肢の検査も行う。
+     */
+    private void validateFields(List<FormFieldRequest> fields, boolean publishable) {
         Set<String> keys = new HashSet<>();
         for (FormFieldRequest field : fields) {
             if (!keys.add(field.getFieldKey())) {
                 throw new BusinessException(FormErrorCode.DUPLICATE_FIELD_KEY);
+            }
+            FormFieldType type = FormFieldTypes.parse(field.getFieldType());
+            String options = FormFieldOptions.normalize(field.getOptionsJson());
+            if (publishable) {
+                FormFieldOptions.checkPublishable(type, options);
             }
         }
     }
@@ -381,7 +421,7 @@ public class FormTemplateService {
                         .isRequired(f.getIsRequired() != null ? f.getIsRequired() : false)
                         .sortOrder(f.getSortOrder() != null ? f.getSortOrder() : 0)
                         .autoFillKey(f.getAutoFillKey())
-                        .optionsJson(f.getOptionsJson())
+                        .optionsJson(FormFieldOptions.normalize(f.getOptionsJson()))
                         .placeholder(f.getPlaceholder())
                         .build())
                 .toList();

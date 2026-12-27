@@ -16,6 +16,12 @@ public interface ResidentRegistryRepository extends JpaRepository<ResidentRegist
 
     List<ResidentRegistryEntity> findByDwellingUnitIdOrderByIsPrimaryDescMoveInDateAsc(Long dwellingUnitId);
 
+    /** 居室の現居住者（退去日なし）。会員向けの一覧用で、並び順から主居住者や入居順が分からないよう ID 順に返す。 */
+    List<ResidentRegistryEntity> findByDwellingUnitIdAndMoveOutDateIsNullOrderByIdAsc(Long dwellingUnitId);
+
+    /** 指定の居室に、指定ユーザーの現居住者（退去日なし）がいるか。1人が複数の居室を持っていてもよい。 */
+    boolean existsByDwellingUnitIdAndUserIdAndMoveOutDateIsNull(Long dwellingUnitId, Long userId);
+
     @Query("SELECT rr FROM ResidentRegistryEntity rr WHERE rr.userId = :userId AND rr.moveOutDate IS NULL")
     Optional<ResidentRegistryEntity> findActiveByUserId(@Param("userId") Long userId);
 

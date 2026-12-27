@@ -30,6 +30,13 @@ ad-credit-limit-requests / ad-rate-cards / advertiser-accounts / affiliate-setti
 | bulletin-categories / line-settings / receipt-settings / receipts / schedule-settings / sns-settings | スコープの ADMIN / DEPUTY_ADMIN | `useAdminScopeGuard('DEPUTY_ADMIN')` | 従来どおり |
 | vendors/index | 同上（URL クエリのスコープ） | `useAdminScopeGuard('DEPUTY_ADMIN', source)` | 従来どおり |
 
+**メニューに出す資格は入口ガードの最低ロールより狭いことがある**（CMP-261020-1531）。表示判定は `isSidebarItemVisible` で、順序は機能の表示設定・閉鎖 → ロールの許可リスト（MEMBER・DEPUTY_ADMIN・ADMIN）→ モジュール → `access` → レンズ・`requiredRole`。
+
+| 項目 | 入口ガードの最低ロール | サイドバー・設定ハブに出す資格 |
+|---|---|---|
+| bulletin-categories | DEPUTY_ADMIN（委任なしでも一覧を閲覧できる。作成・更新・削除は BE が 403） | ADMIN、または MANAGE_CONTENT を持つ DEPUTY_ADMIN（`content-manage`）。bulletin モジュール有効が前提 |
+| 組織の支払い管理（`/organizations/{slug}/payments`。`/admin/*` 外） | ADMIN（画面側の判定） | ADMIN だけ。payment モジュール有効が前提 |
+
 ### 3.2 CMP-261121-2127 で入口ガードを付けた12ページ（最低ロールの決定）
 
 | ページ | 最低ロール | 入口ガード | 根拠 |

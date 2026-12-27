@@ -1,5 +1,7 @@
 package com.mannschaft.app.team.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.duplicatename.DuplicateNameCandidate;
 import com.mannschaft.app.common.duplicatename.DuplicateNameGuardService;
 import com.mannschaft.app.common.duplicatename.DuplicateNameNormalizer;
@@ -43,6 +45,7 @@ import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.role.service.AdminRoleMutationLockService;
 import com.mannschaft.app.role.dto.MemberResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import com.mannschaft.app.common.util.SlugAllocator;
 import com.mannschaft.app.common.util.SlugGenerator;
@@ -131,6 +134,10 @@ public class TeamService {
     private final AdminRoleMutationLockService adminRoleMutationLockService;
     private final DuplicateNameGuardService duplicateNameGuardService;
     private final TeamOrgLifecycleCleanupService teamOrgLifecycleCleanupService;
+
+    /** 既存の越境依存が凍結されているコンストラクタ署名を維持する。 */
+    @Autowired
+    private ScopeLifecycleLockService scopeLifecycleLockService;
 
     /** SYSパス認可後の復元対象一覧。外部sortは破棄し、削除日時・IDの固定順だけを使う。 */
     public PagedResponse<DeletedTeamSummaryResponse> getDeletedTeamsForSystemAdmin(Pageable pageable) {
@@ -882,6 +889,7 @@ public class TeamService {
             @CacheEvict(value = "teamFriendList", allEntries = true)
     })
     public void deleteTeam(Long teamId, Long userId) {
+        scopeLifecycleLockService.advanceGeneration(ScopeLifecycleKind.TEAM, teamId);
         // F01.2.1 §4.5: 閉鎖の世代番号（closure_generation）をチーム行のロックの下で進める。申請・招待の作成（どちらも最初に
         // チーム行を取る）と直列化され、削除より前に作られた PENDING は必ず古い世代を持つ
         TeamEntity team = teamRepository.findByIdForUpdate(teamId)

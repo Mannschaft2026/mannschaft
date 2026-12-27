@@ -3,6 +3,8 @@ package com.mannschaft.app.forms.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.StorageService;
 import com.mannschaft.app.common.storage.StorageErrorCode;
@@ -15,6 +17,7 @@ import com.mannschaft.app.forms.FormFieldType;
 import com.mannschaft.app.forms.FormMapper;
 import com.mannschaft.app.forms.FormScopes;
 import com.mannschaft.app.forms.FormStatus;
+import com.mannschaft.app.forms.SubmissionStatus;
 import com.mannschaft.app.forms.dto.CreateFormSubmissionRequest;
 import com.mannschaft.app.forms.dto.FormSubmissionResponse;
 import com.mannschaft.app.forms.dto.FormUploadUrlRequest;
@@ -24,16 +27,22 @@ import com.mannschaft.app.forms.dto.UpdateFormSubmissionRequest;
 import com.mannschaft.app.forms.entity.FormSubmissionEntity;
 import com.mannschaft.app.forms.entity.FormSubmissionValueEntity;
 import com.mannschaft.app.forms.entity.FormTemplateEntity;
+import com.mannschaft.app.forms.entity.FormTemplateFieldEntity;
 import com.mannschaft.app.forms.repository.FormSubmissionRepository;
+import com.mannschaft.app.forms.repository.FormTemplateFieldRepository;
+import com.mannschaft.app.forms.repository.FormTemplateRepository;
 import com.mannschaft.app.forms.repository.FormSubmissionValueRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -41,6 +50,7 @@ import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * フォーム提出サービス。提出のCRUD・ステータス遷移を担当する。
@@ -54,6 +64,8 @@ public class FormSubmissionService {
     private final FormSubmissionRepository submissionRepository;
     private final FormSubmissionValueRepository valueRepository;
     private final FormTemplateService templateService;
+    private final FormTemplateRepository templateRepository;
+    private final FormTemplateFieldRepository fieldRepository;
     private final FormMapper formMapper;
     private final StorageService storageService;
     private final StorageAclService storageAclService;
@@ -105,63 +117,49 @@ public class FormSubmissionService {
         templateService.getTemplateEntityInScope(scopeType, scopeId, templateId);
         // 親チーム上限: 在籍を失い管理者ロールだけ残った利用者には出さない（権限なしと同一の COMMON_002）
         if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, FormScopes.canonical(scopeType))) {
-            throw new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
+            throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         accessControlService.checkAdminOrAbove(userId, scopeId, FormScopes.canonical(scopeType));
         Page<FormSubmissionEntity> page;
         if (status != null) {
-            com.mannschaft.app.forms.SubmissionStatus submissionStatus =
-                    com.mannschaft.app.forms.SubmissionStatus.valueOf(status);
+            SubmissionStatus submissionStatus = EnumInputParser.parse(SubmissionStatus.class, status, "status");
             page = submissionRepository.findByTemplateIdAndStatusOrderByCreatedAtDesc(
                     templateId, submissionStatus, pageable);
         } else {
             page = submissionRepository.findByTemplateIdOrderByCreatedAtDesc(templateId, pageable);
         }
-        return page.map(entity -> {
-            List<FormSubmissionValueEntity> values = valueRepository.findBySubmissionId(entity.getId());
-            return formMapper.toSubmissionResponseWithValues(entity, values);
-        });
+        return toResponses(page);
     }
 
     /**
      * ユーザーの提出一覧をページング取得する。
      *
-     * @param userId    ユーザーID
-     * @param scopeType スコープ種別
-     * @param scopeId   スコープID
-     * @param pageable  ページング情報
+     * <p>状態を指定しないときは作成の新しい順、指定したときは続きを開けるように最後に更新した順。</p>
+     *
+     * @param userId     ユーザーID
+     * @param scopeType  スコープ種別
+     * @param scopeId    スコープID
+     * @param templateId テンプレートで絞る場合のID（null は絞らない）
+     * @param statuses   状態で絞る場合の値（null・空は絞らない。列挙に無い値は 400）
+     * @param pageable   ページング情報
      * @return 提出レスポンスのページ
      */
     public Page<FormSubmissionResponse> listMySubmissions(
-            Long userId, String scopeType, Long scopeId, Pageable pageable) {
+            Long userId, String scopeType, Long scopeId, Long templateId, List<String> statuses, Pageable pageable) {
         scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, FormScopes.canonical(scopeType));
-        Page<FormSubmissionEntity> page = submissionRepository
-                .findBySubmittedByAndScopeTypeAndScopeIdOrderByCreatedAtDesc(
-                        userId, scopeType, scopeId, pageable);
-        return page.map(entity -> {
-            List<FormSubmissionValueEntity> values = valueRepository.findBySubmissionId(entity.getId());
-            return formMapper.toSubmissionResponseWithValues(entity, values);
-        });
-    }
-
-    /**
-     * 提出詳細を取得する。
-     *
-     * <p>認可根治戦役 Wave3-B4: entity 由来の scope が URL の
-     * {@code scopeType}/{@code scopeId} と一致するかを検証（不一致は 404 で存在秘匿）したうえで
-     * {@code checkMembership} する。</p>
-     *
-     * @param scopeType    スコープ種別
-     * @param scopeId      スコープID
-     * @param userId       操作ユーザーID
-     * @param submissionId 提出ID
-     * @return 提出レスポンス
-     */
-    public FormSubmissionResponse getSubmission(String scopeType, Long scopeId, Long userId, Long submissionId) {
-        FormSubmissionEntity entity = findSubmissionInScopeOrThrow(scopeType, scopeId, null, submissionId);
-        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, FormScopes.canonical(scopeType));
-        List<FormSubmissionValueEntity> values = valueRepository.findBySubmissionId(submissionId);
-        return formMapper.toSubmissionResponseWithValues(entity, values);
+        Page<FormSubmissionEntity> page;
+        if (statuses != null && !statuses.isEmpty()) {
+            page = submissionRepository.findMineByStatuses(userId, scopeType, scopeId, templateId,
+                    statuses.stream().map(v -> EnumInputParser.parse(SubmissionStatus.class, v, "status")).toList(),
+                    pageable);
+        } else if (templateId != null) {
+            page = submissionRepository.findBySubmittedByAndScopeTypeAndScopeIdAndTemplateIdOrderByCreatedAtDescIdDesc(
+                    userId, scopeType, scopeId, templateId, pageable);
+        } else {
+            page = submissionRepository.findBySubmittedByAndScopeTypeAndScopeIdOrderByCreatedAtDesc(
+                    userId, scopeType, scopeId, pageable);
+        }
+        return toResponses(page);
     }
 
     /**
@@ -170,32 +168,31 @@ public class FormSubmissionService {
      * <p>テンプレートは URL のスコープのものに限る。別スコープ・不在はいずれも
      * {@link FormErrorCode#TEMPLATE_NOT_FOUND}（404）とする。</p>
      *
+     * <p>テンプレート行を排他ロックしてから上限を数える。READ COMMITTED にするのは、ロック待ちの後の
+     * ロックしない件数の読み取りに、他方の確定済みの提出が見えるようにするため。</p>
+     *
      * @param scopeType スコープ種別
      * @param scopeId   スコープID
      * @param userId    提出者ユーザーID
      * @param request   作成リクエスト
      * @return 作成された提出レスポンス
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public FormSubmissionResponse createSubmission(
             String scopeType, Long scopeId, Long userId, CreateFormSubmissionRequest request) {
         scopeContentAccessGate.checkMembershipForWrite(userId, scopeId, FormScopes.canonical(scopeType));
-        FormTemplateEntity template = templateService.getTemplateEntityInScope(scopeType, scopeId, request.getTemplateId());
+        FormTemplateEntity template = templateRepository.findByIdForUpdate(request.getTemplateId())
+                .filter(t -> matchesScope(t.getScopeType(), t.getScopeId(), scopeType, scopeId))
+                .orElseThrow(() -> new BusinessException(FormErrorCode.TEMPLATE_NOT_FOUND));
 
-        if (template.getStatus() != FormStatus.PUBLISHED) {
-            throw new BusinessException(FormErrorCode.TEMPLATE_NOT_PUBLISHED);
-        }
-
-        if (template.isDeadlinePassed()) {
-            throw new BusinessException(FormErrorCode.TEMPLATE_DEADLINE_PASSED);
-        }
-
-        if (template.getMaxSubmissionsPerUser() > 0) {
-            long existingCount = submissionRepository.countByTemplateIdAndSubmittedBy(
-                    request.getTemplateId(), userId);
-            if (existingCount >= template.getMaxSubmissionsPerUser()) {
-                throw new BusinessException(FormErrorCode.MAX_SUBMISSIONS_EXCEEDED);
-            }
+        boolean submitNow = Boolean.TRUE.equals(request.getSubmitImmediately());
+        if (submitNow) {
+            validateSubmit(template, userId, false, true, answersOfRequest(request.getValues()),
+                    request.getValues());
+        } else {
+            checkAcceptingAnswers(template);
+            checkSubmissionLimit(template, userId);
+            checkRequestedValues(template.getId(), request.getValues());
         }
 
         long userSubmissionCount = submissionRepository.countByTemplateIdAndSubmittedBy(
@@ -203,14 +200,15 @@ public class FormSubmissionService {
 
         FormSubmissionEntity entity = FormSubmissionEntity.builder()
                 .templateId(request.getTemplateId())
-                .scopeType(scopeType)
+                // URL の表記（/TEAM/ 等）ではなくテンプレートの表記で保存し、承認系の照合と一致させる
+                .scopeType(template.getScopeType())
                 .scopeId(scopeId)
                 .submittedBy(userId)
                 .submissionCountForUser((int) userSubmissionCount + 1)
                 .build();
 
-        if (Boolean.TRUE.equals(request.getSubmitImmediately())) {
-            entity.submit();
+        if (submitNow) {
+            submitAndCount(entity, template);
         }
 
         FormSubmissionEntity saved = submissionRepository.save(entity);
@@ -220,12 +218,8 @@ public class FormSubmissionService {
             values = saveValues(saved, request.getValues(), userId);
         }
 
-        if (Boolean.TRUE.equals(request.getSubmitImmediately())) {
-            template.incrementSubmissionCount();
-        }
-
         log.info("提出作成: templateId={}, submissionId={}, userId={}", request.getTemplateId(), saved.getId(), userId);
-        return formMapper.toSubmissionResponseWithValues(saved, values);
+        return toResponse(saved, values);
     }
 
     /**
@@ -257,7 +251,9 @@ public class FormSubmissionService {
     public FormSubmissionResponse createSubmissionForRequirement(
             String scopeType, Long scopeId, Long userId, UUID requirementId,
             CreateFormSubmissionRequest request) {
-        FormTemplateEntity template = templateService.getTemplateEntity(request.getTemplateId());
+        // 通常の提出経路と同じくテンプレート行を提出行より先にロックする（デッドロック回避）
+        FormTemplateEntity template = templateRepository.findByIdForUpdate(request.getTemplateId())
+                .orElseThrow(() -> new BusinessException(FormErrorCode.TEMPLATE_NOT_FOUND));
 
         if (template.getStatus() != FormStatus.PUBLISHED) {
             throw new BusinessException(FormErrorCode.TEMPLATE_NOT_PUBLISHED);
@@ -277,9 +273,6 @@ public class FormSubmissionService {
         FormSubmissionEntity entity;
         if (existing != null) {
             entity = existing;
-            if (submitNow) {
-                entity.submit();
-            }
         } else {
             long userSubmissionCount = submissionRepository.countByTemplateIdAndSubmittedBy(
                     request.getTemplateId(), userId);
@@ -291,9 +284,9 @@ public class FormSubmissionService {
                     .submittedBy(userId)
                     .submissionCountForUser((int) userSubmissionCount + 1)
                     .build();
-            if (submitNow) {
-                entity.submit();
-            }
+        }
+        if (submitNow) {
+            submitAndCount(entity, template);
         }
 
         FormSubmissionEntity saved = submissionRepository.save(entity);
@@ -305,42 +298,63 @@ public class FormSubmissionService {
             values = saveValues(saved, request.getValues(), userId);
         }
 
-        if (submitNow) {
-            template.incrementSubmissionCount();
-        }
-
         log.info("大会提出作成: requirementId={}, submissionId={}, scopeId={}, userId={}",
                 requirementId, saved.getId(), scopeId, userId);
-        return formMapper.toSubmissionResponseWithValues(saved, values);
+        return toResponse(saved, values);
     }
 
     /**
      * 提出を更新する。
      *
+     * @param scopeType    URL のスコープ種別
+     * @param scopeId      URL のスコープID
      * @param submissionId 提出ID
      * @param userId       ユーザーID
      * @param request      更新リクエスト
      * @return 更新された提出レスポンス
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public FormSubmissionResponse updateSubmission(
-            Long submissionId, Long userId, UpdateFormSubmissionRequest request) {
-        FormSubmissionEntity entity = submissionRepository.findByIdAndSubmittedBy(submissionId, userId)
-                .orElseThrow(() -> new BusinessException(FormErrorCode.SUBMISSION_NOT_FOUND));
+            String scopeType, Long scopeId, Long submissionId, Long userId, UpdateFormSubmissionRequest request) {
+        boolean submitRequested = Boolean.TRUE.equals(request.getSubmitImmediately());
+        OwnSubmission own = findOwnForWrite(scopeType, scopeId, submissionId, userId, submitRequested);
+        FormSubmissionEntity entity = own.entity();
+        // 状態の判定は提出行のロックを取った後の値で行う（承認と同時に走っても承認済みの値を変えない）
         if (!entity.isEditable()) {
-            FormTemplateEntity template = findTemplateOf(entity);
+            // 提出後の編集は承認前（SUBMITTED）だけ。承認・却下の後は許可の設定があっても変えない
+            if (entity.getStatus() != SubmissionStatus.SUBMITTED) {
+                throw new BusinessException(FormErrorCode.INVALID_SUBMISSION_STATUS);
+            }
+            FormTemplateEntity template = findTemplateOf(own);
             if (!Boolean.TRUE.equals(template.getAllowEditAfterSubmit())) {
                 throw new BusinessException(FormErrorCode.EDIT_AFTER_SUBMIT_NOT_ALLOWED);
             }
         }
 
-        if (Boolean.TRUE.equals(request.getSubmitImmediately()) && !entity.isSubmitted()) {
-            entity.submit();
-            FormTemplateEntity template = findTemplateOf(entity);
-            template.incrementSubmissionCount();
+        boolean transition = submitRequested && !entity.isSubmitted();
+        if (transition) {
+            FormTemplateEntity template = own.requireTemplate();
+            checkTemplateScope(entity, template);
+            List<Answer> answers = request.getValues() != null
+                    ? answersOfRequest(request.getValues())
+                    : answersOfStored(valueRepository.findBySubmissionId(submissionId));
+            validateSubmit(template, userId, entity.getTournamentSubmissionRequirementId() != null,
+                    entity.getStatus() == SubmissionStatus.DRAFT, answers, request.getValues());
+            submitAndCount(entity, template);
+        } else {
+            checkRequestedValues(entity.getTemplateId(), request.getValues());
+            if (entity.isSubmitted() && request.getValues() != null
+                    && entity.getTournamentSubmissionRequirementId() == null) {
+                checkRequiredNotCleared(entity, answersOfRequest(request.getValues()));
+            }
         }
 
+        if (request.getValues() != null) {
+            entity.touch();
+        }
         FormSubmissionEntity saved = submissionRepository.save(entity);
+        // 応答に新しい更新日時を載せる
+        submissionRepository.flush();
 
         List<FormSubmissionValueEntity> values;
         if (request.getValues() != null) {
@@ -350,7 +364,7 @@ public class FormSubmissionService {
         }
 
         log.info("提出更新: submissionId={}", submissionId);
-        return formMapper.toSubmissionResponseWithValues(saved, values);
+        return toResponse(saved, values);
     }
 
     /**
@@ -358,39 +372,35 @@ public class FormSubmissionService {
      *
      * <p>F05.7 Phase 11 第一陣: 外部 API 用エントリーポイント。
      * 自分の提出のみ submit 可能（所有者チェック）。すでに SUBMITTED 以降の場合は INVALID_SUBMISSION_STATUS。
-     * テンプレートの submissionCount をインクリメントする。
+     * 下書きからの提出はテンプレートの submissionCount をインクリメントする。
      * 楽観的ロック (@Version) は Entity 側で保持される。</p>
      *
+     * @param scopeType    URL のスコープ種別
+     * @param scopeId      URL のスコープID
      * @param submissionId 提出ID
      * @param userId       ユーザーID（所有者）
      * @return 更新された提出レスポンス
      */
-    @Transactional
-    public FormSubmissionResponse submit(Long submissionId, Long userId) {
-        FormSubmissionEntity entity = submissionRepository.findByIdAndSubmittedBy(submissionId, userId)
-                .orElseThrow(() -> new BusinessException(FormErrorCode.SUBMISSION_NOT_FOUND));
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public FormSubmissionResponse submit(String scopeType, Long scopeId, Long submissionId, Long userId) {
+        OwnSubmission own = findOwnForWrite(scopeType, scopeId, submissionId, userId, true);
+        FormSubmissionEntity entity = own.entity();
 
         if (!entity.isEditable()) {
             throw new BusinessException(FormErrorCode.INVALID_SUBMISSION_STATUS);
         }
 
-        FormTemplateEntity template = findTemplateOf(entity);
-
-        if (template.getStatus() != FormStatus.PUBLISHED) {
-            throw new BusinessException(FormErrorCode.TEMPLATE_NOT_PUBLISHED);
-        }
-
-        if (template.isDeadlinePassed()) {
-            throw new BusinessException(FormErrorCode.TEMPLATE_DEADLINE_PASSED);
-        }
-
-        entity.submit();
-        FormSubmissionEntity saved = submissionRepository.save(entity);
-        template.incrementSubmissionCount();
+        FormTemplateEntity template = own.requireTemplate();
+        checkTemplateScope(entity, template);
         List<FormSubmissionValueEntity> values = valueRepository.findBySubmissionId(submissionId);
+        validateSubmit(template, userId, entity.getTournamentSubmissionRequirementId() != null,
+                entity.getStatus() == SubmissionStatus.DRAFT, answersOfStored(values), null);
+
+        submitAndCount(entity, template);
+        FormSubmissionEntity saved = submissionRepository.save(entity);
 
         log.info("提出実行: submissionId={}, userId={}", submissionId, userId);
-        return formMapper.toSubmissionResponseWithValues(saved, values);
+        return toResponse(saved, values);
     }
 
     /**
@@ -412,17 +422,14 @@ public class FormSubmissionService {
             String scopeType, Long scopeId, Long userId, Long templateId, Long submissionId) {
         FormSubmissionEntity entity = findSubmissionInScopeOrThrow(scopeType, scopeId, templateId, submissionId);
         accessControlService.checkAdminOrAbove(userId, scopeId, FormScopes.canonical(scopeType));
-
-        if (!entity.isSubmitted()) {
-            throw new BusinessException(FormErrorCode.INVALID_SUBMISSION_STATUS);
-        }
+        requireDecidable(scopeType, scopeId, templateId, entity);
 
         entity.approve();
         FormSubmissionEntity saved = submissionRepository.save(entity);
         List<FormSubmissionValueEntity> values = valueRepository.findBySubmissionId(submissionId);
 
         log.info("提出承認: submissionId={}", submissionId);
-        return formMapper.toSubmissionResponseWithValues(saved, values);
+        return toResponse(saved, values);
     }
 
     /**
@@ -442,17 +449,14 @@ public class FormSubmissionService {
             String scopeType, Long scopeId, Long userId, Long templateId, Long submissionId) {
         FormSubmissionEntity entity = findSubmissionInScopeOrThrow(scopeType, scopeId, templateId, submissionId);
         accessControlService.checkAdminOrAbove(userId, scopeId, FormScopes.canonical(scopeType));
-
-        if (!entity.isSubmitted()) {
-            throw new BusinessException(FormErrorCode.INVALID_SUBMISSION_STATUS);
-        }
+        requireDecidable(scopeType, scopeId, templateId, entity);
 
         entity.reject();
         FormSubmissionEntity saved = submissionRepository.save(entity);
         List<FormSubmissionValueEntity> values = valueRepository.findBySubmissionId(submissionId);
 
         log.info("提出却下: submissionId={}", submissionId);
-        return formMapper.toSubmissionResponseWithValues(saved, values);
+        return toResponse(saved, values);
     }
 
     /**
@@ -472,29 +476,32 @@ public class FormSubmissionService {
             String scopeType, Long scopeId, Long userId, Long templateId, Long submissionId) {
         FormSubmissionEntity entity = findSubmissionInScopeOrThrow(scopeType, scopeId, templateId, submissionId);
         accessControlService.checkAdminOrAbove(userId, scopeId, FormScopes.canonical(scopeType));
-
-        if (!entity.isSubmitted()) {
-            throw new BusinessException(FormErrorCode.INVALID_SUBMISSION_STATUS);
-        }
+        requireDecidable(scopeType, scopeId, templateId, entity);
 
         entity.returnSubmission();
         FormSubmissionEntity saved = submissionRepository.save(entity);
         List<FormSubmissionValueEntity> values = valueRepository.findBySubmissionId(submissionId);
 
         log.info("提出差し戻し: submissionId={}", submissionId);
-        return formMapper.toSubmissionResponseWithValues(saved, values);
+        return toResponse(saved, values);
     }
 
     /**
-     * 提出を論理削除する。
+     * 提出を論理削除する。削除できるのは下書き（DRAFT）だけで、ほかの状態は証跡として残す（409 FORM_005）。
      *
+     * @param scopeType    URL のスコープ種別
+     * @param scopeId      URL のスコープID
      * @param submissionId 提出ID
      * @param userId       ユーザーID
      */
     @Transactional
-    public void deleteSubmission(Long submissionId, Long userId) {
-        FormSubmissionEntity entity = submissionRepository.findByIdAndSubmittedBy(submissionId, userId)
-                .orElseThrow(() -> new BusinessException(FormErrorCode.SUBMISSION_NOT_FOUND));
+    public void deleteSubmission(String scopeType, Long scopeId, Long submissionId, Long userId) {
+        // 提出行のロックを取った後の状態で判定する
+        FormSubmissionEntity entity =
+                findOwnForWrite(scopeType, scopeId, submissionId, userId, false).entity();
+        if (entity.getStatus() != SubmissionStatus.DRAFT) {
+            throw new BusinessException(FormErrorCode.INVALID_SUBMISSION_STATUS);
+        }
         // 添付と ACL は同じ transaction で不可視化する。R2 実体の削除はここでは行わない。
         valueRepository.findBySubmissionIdForUpdate(submissionId).stream()
                 .filter(this::hasStoredFile).forEach(this::releaseValue);
@@ -508,16 +515,240 @@ public class FormSubmissionService {
     }
 
     /**
-     * 提出が指すテンプレートを取得する。提出と同じスコープのものに限り、不一致・不在は
-     * {@link FormErrorCode#TEMPLATE_NOT_FOUND}（404）とする。大会提出枠の提出だけは、チームが主催組織の
-     * テンプレートへ提出するため照合しない（{@link #createSubmissionForRequirement} 参照）。
+     * 提出が指すテンプレートを取得する（ロック済みならそれを使う）。不在と、提出と別のスコープのものは
+     * {@link FormErrorCode#TEMPLATE_NOT_FOUND}（404）。
      */
-    private FormTemplateEntity findTemplateOf(FormSubmissionEntity entity) {
-        if (entity.getTournamentSubmissionRequirementId() != null) {
-            return templateService.getTemplateEntity(entity.getTemplateId());
+    private FormTemplateEntity findTemplateOf(OwnSubmission own) {
+        FormTemplateEntity template = own.lockedTemplate() != null
+                ? own.lockedTemplate() : templateService.getTemplateEntity(own.entity().getTemplateId());
+        checkTemplateScope(own.entity(), template);
+        return template;
+    }
+
+    /**
+     * 通常の提出が指すテンプレートは、提出と同じスコープのものに限る（過去の不具合で作られた別スコープ参照は
+     * 404 で何も変えない）。大会提出枠の提出だけは、チームが主催組織のテンプレートへ提出するため照合しない
+     * （{@link #createSubmissionForRequirement} 参照）。
+     */
+    private void checkTemplateScope(FormSubmissionEntity entity, FormTemplateEntity template) {
+        if (entity.getTournamentSubmissionRequirementId() == null
+                && !matchesScope(template.getScopeType(), template.getScopeId(),
+                        entity.getScopeType(), entity.getScopeId())) {
+            throw new BusinessException(FormErrorCode.TEMPLATE_NOT_FOUND);
         }
-        return templateService.getTemplateEntityInScope(
-                entity.getScopeType(), entity.getScopeId(), entity.getTemplateId());
+    }
+
+    private FormSubmissionResponse toResponse(
+            FormSubmissionEntity entity, List<FormSubmissionValueEntity> values) {
+        String templateName = templateRepository.findById(entity.getTemplateId())
+                .map(FormTemplateEntity::getName).orElse(null);
+        return formMapper.toSubmissionResponseWithValues(entity, values, templateName);
+    }
+
+    /** 一覧の回答値とテンプレート名はまとめて取得する（件数分の問い合わせをしない）。 */
+    private Page<FormSubmissionResponse> toResponses(Page<FormSubmissionEntity> page) {
+        if (page.isEmpty()) {
+            return page.map(entity -> null);
+        }
+        Map<Long, List<FormSubmissionValueEntity>> values = valueRepository
+                .findBySubmissionIdInOrderByIdAsc(page.map(FormSubmissionEntity::getId).getContent()).stream()
+                .collect(Collectors.groupingBy(FormSubmissionValueEntity::getSubmissionId));
+        Map<Long, String> templateNames = templateRepository
+                .findAllById(page.map(FormSubmissionEntity::getTemplateId).toSet()).stream()
+                .collect(Collectors.toMap(FormTemplateEntity::getId, FormTemplateEntity::getName));
+        return page.map(entity -> formMapper.toSubmissionResponseWithValues(
+                entity, values.getOrDefault(entity.getId(), List.of()), templateNames.get(entity.getTemplateId())));
+    }
+
+    /** 本人の書き込み対象。{@code lockedTemplate} はロックを要求しない場合と削除済みの場合 null。 */
+    private record OwnSubmission(FormSubmissionEntity entity, FormTemplateEntity lockedTemplate) {
+        FormTemplateEntity requireTemplate() {
+            if (lockedTemplate == null) {
+                throw new BusinessException(FormErrorCode.TEMPLATE_NOT_FOUND);
+            }
+            return lockedTemplate;
+        }
+    }
+
+    /**
+     * 本人の提出を書き込み用に取得する。本人確認・URL のスコープ一致（404）→ 在籍の順に検査する。
+     * {@code lockTemplate} のときはテンプレート行を提出行より先にロックする。
+     */
+    private OwnSubmission findOwnForWrite(
+            String scopeType, Long scopeId, Long submissionId, Long userId, boolean lockTemplate) {
+        FormTemplateEntity template = null;
+        if (lockTemplate) {
+            FormSubmissionRepository.SubmissionTarget target = submissionRepository
+                    .findTargetByIdAndSubmittedBy(submissionId, userId)
+                    .orElseThrow(() -> new BusinessException(FormErrorCode.SUBMISSION_NOT_FOUND));
+            checkOwnWriteAccess(target.getScopeType(), target.getScopeId(), scopeType, scopeId, userId);
+            template = templateRepository.findByIdForUpdate(target.getTemplateId()).orElse(null);
+        }
+        FormSubmissionEntity entity = submissionRepository.findByIdAndSubmittedBy(submissionId, userId)
+                .orElseThrow(() -> new BusinessException(FormErrorCode.SUBMISSION_NOT_FOUND));
+        if (!lockTemplate) {
+            checkOwnWriteAccess(entity.getScopeType(), entity.getScopeId(), scopeType, scopeId, userId);
+        }
+        return new OwnSubmission(entity, template);
+    }
+
+    private void checkOwnWriteAccess(
+            String ownScopeType, Long ownScopeId, String scopeType, Long scopeId, Long userId) {
+        if (!matchesScope(ownScopeType, ownScopeId, scopeType, scopeId)) {
+            throw new BusinessException(FormErrorCode.SUBMISSION_NOT_FOUND);
+        }
+        scopeContentAccessGate.checkMembershipForWrite(userId, scopeId, FormScopes.canonical(scopeType));
+    }
+
+    /**
+     * 承認・却下・差戻しができるのは、承認制のフォームの提出中（SUBMITTED）だけ。
+     */
+    private void requireDecidable(String scopeType, Long scopeId, Long templateId, FormSubmissionEntity entity) {
+        // テンプレートは URL のスコープで取る（大会の提出を提出側が自分で承認できないようにする）
+        FormTemplateEntity template = templateService.getTemplateEntityInScope(scopeType, scopeId, templateId);
+        if (entity.getStatus() != SubmissionStatus.SUBMITTED
+                || !Boolean.TRUE.equals(template.getRequiresApproval())) {
+            throw new BusinessException(FormErrorCode.INVALID_SUBMISSION_STATUS);
+        }
+    }
+
+    /**
+     * 提出（SUBMITTED への遷移）の検査。作成+即時提出・更新+即時提出・提出の3経路で共通。
+     * 何も変更する前に呼ぶ。
+     *
+     * @param tournament  大会の提出（上限・必須の対象外）
+     * @param countsAsNew 上限の件数に新たに入る（新規作成か下書きからの提出。差戻しの再提出は既に入っている）
+     * @param requested   今回のリクエストで送られた回答（送られていなければ null）
+     */
+    private void validateSubmit(FormTemplateEntity template, Long userId, boolean tournament,
+                                boolean countsAsNew, List<Answer> answers, List<SubmissionValueRequest> requested) {
+        checkAcceptingAnswers(template);
+        if (!tournament && countsAsNew) {
+            checkSubmissionLimit(template, userId);
+        }
+        checkRequestedValues(template.getId(), requested);
+        if (tournament) {
+            return;
+        }
+        List<FormTemplateFieldEntity> fields = fieldRepository.findByTemplateIdOrderBySortOrderAsc(template.getId());
+        Set<String> answered = answeredKeys(fields, answers);
+        if (fields.stream()
+                .anyMatch(field -> isRequiredInput(field) && !answered.contains(field.getFieldKey()))) {
+            throw new BusinessException(FormErrorCode.REQUIRED_FIELD_MISSING);
+        }
+    }
+
+    /**
+     * 送られた回答の形の検査（下書きも対象。保存より前に呼ぶ）。fieldKey の重複、列挙に無い種類、
+     * テンプレートの同じキーの項目と違う種類、ファイル・署名以外の fileKey は COMMON_001。
+     * テンプレートに無い fieldKey は受け付ける（公開後の項目変更で既存の回答を塞がない）。
+     */
+    private void checkRequestedValues(Long templateId, List<SubmissionValueRequest> values) {
+        if (values == null || values.isEmpty()) {
+            return;
+        }
+        Map<String, FormFieldType> fieldTypes = fieldRepository.findByTemplateIdOrderBySortOrderAsc(templateId)
+                .stream().collect(Collectors.toMap(FormTemplateFieldEntity::getFieldKey,
+                        FormTemplateFieldEntity::getFieldType, (first, second) -> first));
+        Set<String> keys = new HashSet<>();
+        for (SubmissionValueRequest value : values) {
+            FormFieldType type = FormFieldTypes.parse(value.getFieldType());
+            FormFieldType defined = fieldTypes.get(value.getFieldKey());
+            boolean misplacedFile = type != FormFieldType.FILE && type != FormFieldType.SIGNATURE
+                    && value.getFileKey() != null && !value.getFileKey().isBlank();
+            if (!keys.add(value.getFieldKey()) || (defined != null && defined != type) || misplacedFile) {
+                throw new BusinessException(CommonErrorCode.COMMON_001);
+            }
+        }
+    }
+
+    /**
+     * SUBMITTED へ遷移させる。テンプレートの提出数は「提出された提出の件数」なので、
+     * 下書き（新規を含む）からの提出だけを数え、差戻しの再提出は数えない。全経路で共通。
+     */
+    private void submitAndCount(FormSubmissionEntity entity, FormTemplateEntity template) {
+        if (entity.getStatus() == SubmissionStatus.DRAFT) {
+            template.incrementSubmissionCount();
+        }
+        entity.submit();
+    }
+
+    private void checkAcceptingAnswers(FormTemplateEntity template) {
+        if (template.getStatus() != FormStatus.PUBLISHED) {
+            throw new BusinessException(FormErrorCode.TEMPLATE_NOT_PUBLISHED);
+        }
+        if (template.isDeadlinePassed()) {
+            throw new BusinessException(FormErrorCode.TEMPLATE_DEADLINE_PASSED);
+        }
+    }
+
+    /** 上限（0 は無制限）。テンプレート行のロックを取った後に呼ぶ。 */
+    private void checkSubmissionLimit(FormTemplateEntity template, Long userId) {
+        if (template.getMaxSubmissionsPerUser() > 0
+                && submissionRepository.countForLimit(template.getId(), userId)
+                        >= template.getMaxSubmissionsPerUser()) {
+            throw new BusinessException(FormErrorCode.MAX_SUBMISSIONS_EXCEEDED);
+        }
+    }
+
+    /** 提出済みの編集: 編集前に入力してあった必須項目を未入力にできない（元から未入力のものは塞がない）。 */
+    private void checkRequiredNotCleared(FormSubmissionEntity entity, List<Answer> after) {
+        List<FormTemplateFieldEntity> fields = fieldRepository.findByTemplateIdOrderBySortOrderAsc(entity.getTemplateId());
+        Set<String> before = answeredKeys(fields,
+                answersOfStored(valueRepository.findBySubmissionIdForUpdate(entity.getId())));
+        Set<String> now = answeredKeys(fields, after);
+        if (fields.stream().anyMatch(field -> isRequiredInput(field)
+                && before.contains(field.getFieldKey()) && !now.contains(field.getFieldKey()))) {
+            throw new BusinessException(FormErrorCode.REQUIRED_FIELD_MISSING);
+        }
+    }
+
+    private boolean isRequiredInput(FormTemplateFieldEntity field) {
+        return Boolean.TRUE.equals(field.getIsRequired()) && field.getFieldType() != FormFieldType.LABEL;
+    }
+
+    /** 項目の種類に応じた列に値が入っている項目のキー。 */
+    private Set<String> answeredKeys(List<FormTemplateFieldEntity> fields, List<Answer> answers) {
+        Set<String> keys = new HashSet<>();
+        for (FormTemplateFieldEntity field : fields) {
+            if (answers.stream().anyMatch(a -> field.getFieldKey().equals(a.fieldKey())
+                    && a.isFilledAs(field.getFieldType()))) {
+                keys.add(field.getFieldKey());
+            }
+        }
+        return keys;
+    }
+
+    /** 必須の判定に使う回答値（リクエストと保存済みの値を同じ形で扱う）。 */
+    private record Answer(String fieldKey, String textValue, BigDecimal numberValue, LocalDate dateValue,
+                          String fileKey) {
+        boolean isFilledAs(FormFieldType type) {
+            return switch (type) {
+                case TEXT, TEXTAREA, SELECT, RADIO, MULTI_SELECT, SEAL -> textValue != null && !textValue.isBlank();
+                case NUMBER -> numberValue != null;
+                case DATE -> dateValue != null;
+                case CHECKBOX -> "true".equals(textValue);
+                case FILE, SIGNATURE -> fileKey != null && !fileKey.isBlank();
+                case LABEL -> true;
+            };
+        }
+    }
+
+    private List<Answer> answersOfRequest(List<SubmissionValueRequest> values) {
+        if (values == null) {
+            return List.of();
+        }
+        return values.stream()
+                .map(v -> new Answer(v.getFieldKey(), v.getTextValue(), v.getNumberValue(), v.getDateValue(),
+                        v.getFileKey()))
+                .toList();
+    }
+
+    private List<Answer> answersOfStored(List<FormSubmissionValueEntity> values) {
+        return values.stream()
+                .map(v -> new Answer(v.getFieldKey(), v.getTextValue(), v.getNumberValue(), v.getDateValue(),
+                        v.getFileKey()))
+                .toList();
     }
 
     /**
@@ -557,10 +788,7 @@ public class FormSubmissionService {
     public Page<FormSubmissionResponse> listMySubmissions(Long userId, Pageable pageable) {
         Page<FormSubmissionEntity> page =
                 submissionRepository.findBySubmittedByOrderByCreatedAtDesc(userId, pageable);
-        return page.map(entity -> {
-            List<FormSubmissionValueEntity> values = valueRepository.findBySubmissionId(entity.getId());
-            return formMapper.toSubmissionResponseWithValues(entity, values);
-        });
+        return toResponses(page);
     }
 
     /**
@@ -585,9 +813,7 @@ public class FormSubmissionService {
             FormUploadUrlRequest request) {
         FormSubmissionEntity entity = submissionRepository.findByIdAndSubmittedBy(submissionId, userId)
                 .orElseThrow(() -> new BusinessException(FormErrorCode.SUBMISSION_NOT_FOUND));
-        if (!matchesScope(entity, scopeType, scopeId)) {
-            throw new BusinessException(FormErrorCode.SUBMISSION_NOT_FOUND);
-        }
+        checkOwnWriteAccess(entity.getScopeType(), entity.getScopeId(), scopeType, scopeId, userId);
         String entityScopeType = FormScopes.canonical(entity.getScopeType());
         Long entityScopeId = entity.getScopeId();
 
@@ -733,10 +959,10 @@ public class FormSubmissionService {
                 : StorageAclScope.organization(scopeId);
     }
 
-    private boolean matchesScope(FormSubmissionEntity entity, String scopeType, Long scopeId) {
+    private boolean matchesScope(String ownScopeType, Long ownScopeId, String scopeType, Long scopeId) {
         try {
-            return entity.getScopeId().equals(scopeId)
-                    && FormScopes.canonical(entity.getScopeType()).equals(FormScopes.canonical(scopeType));
+            return ownScopeId.equals(scopeId)
+                    && FormScopes.canonical(ownScopeType).equals(FormScopes.canonical(scopeType));
         } catch (BusinessException exception) {
             return false;
         }

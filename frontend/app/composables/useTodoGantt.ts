@@ -1,13 +1,8 @@
+import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
 import type { GanttResponse, MyCalendarTodoResponse } from '~/types/todo'
 
 export function useTodoGantt() {
   const api = useApi()
-
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team'
-      ? `/api/v1/teams/${scopeId}`
-      : `/api/v1/organizations/${scopeId}`
-  }
 
   /**
    * 個人ガントビュー用 TODO 一覧を取得する

@@ -1,0 +1,57 @@
+{
+  "blog_pages": {
+    "create": {
+      "title": "创建博客文章",
+      "title_placeholder": "文章标题",
+      "scope": "发布位置",
+      "scope_personal": "个人",
+      "scope_team": "团队：{name}",
+      "scope_organization": "组织：{name}",
+      "draft_note": "※ 将保存为草稿。可在博客编辑页面发布。",
+      "submit": "创建并编辑",
+      "retry_later": "请稍后重试"
+    },
+    "detail": {
+      "series_order": "第{order}篇",
+      "related_failed": "获取相关文章失败",
+      "series_failed": "获取系列文章失败",
+      "previous": "上一篇",
+      "next": "下一篇",
+      "fallback_title": "博客文章"
+    },
+    "edit": {
+      "title": "编辑博客",
+      "save_shortcut": "按 Ctrl+S 保存",
+      "saved": "已保存",
+      "publish_now": "立即发布",
+      "published": "文章已发布",
+      "publish_failed": "发布失败",
+      "announcement_failed": "添加到公告失败。请稍后手动添加。",
+      "rejection_reason": "■ 驳回理由",
+      "self_review_note": "需要由作者本人进行最终确认。",
+      "submit": "申请发布",
+      "submitted": "已申请发布",
+      "submit_failed": "申请发布失败",
+      "to_draft": "恢复为草稿",
+      "reverted": "已恢复为草稿",
+      "operation_failed": "操作失败",
+      "delete": "删除",
+      "delete_confirm": "确定要删除这篇文章吗？此操作无法撤销。",
+      "deleted": "文章已删除",
+      "title_placeholder": "请输入标题",
+      "announcement_note": "※ 点击“立即发布”按钮时添加"
+    },
+    "settings": {
+      "display_name": "显示名称",
+      "display_name_placeholder": "在博客上显示的名称",
+      "bio": "个人简介",
+      "bio_placeholder": "博客上的个人简介",
+      "avatar_url": "头像 URL",
+      "avatar_preview": "头像预览",
+      "self_review_enable": "启用自我审阅",
+      "review_hours": "审阅时间（小时）",
+      "hours_unit": "小时",
+      "review_hours_note": "申请发布后，经过此时间将自动发布（最长7天）"
+    }
+  }
+}

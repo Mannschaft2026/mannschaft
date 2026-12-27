@@ -42,7 +42,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "recruitment-listings/new.vue": { api: ["/recruitment-categories"], ui: ["market-listing-form-extension-stub"] },
   "repair-plan.vue": { api: ["/teams/42/repair-plan/timeline"] },
   "residents.vue": { api: ["/teams/a/dwelling-units"] },
-  "safety.vue": { api: ["/safety-checks"] },
+  "safety.vue": { ui: ["safety-check-panel-stub","slug=\"a\"","scopetype=\"TEAM\""] },
   "schedule-attendance/[scheduleId].vue": { ui: ["attendance-result-detail-stub","scheduleid=\"1\"","scopeid=\"a\""] },
   "schedule-attendance/index.vue": { ui: ["attendance-results-list-stub","scopeid=\"a\""] },
   "schedule-keeps.vue": { api: ["/teams/a/schedule-keeps"] },

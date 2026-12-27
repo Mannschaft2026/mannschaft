@@ -54,7 +54,7 @@ public class TeamEmergencyClosureController {
     @GetMapping("/preview")
     @Operation(summary = "臨時休業プレビュー")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<EmergencyClosurePreviewResponse>> previewClosure(
             @PathVariable Long teamId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
@@ -88,7 +88,7 @@ public class TeamEmergencyClosureController {
             content = @io.swagger.v3.oas.annotations.media.Content(
                     schema = @io.swagger.v3.oas.annotations.media.Schema(
                             implementation = com.mannschaft.app.common.ErrorResponse.class)))
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<EmergencyClosureResponse>> sendClosure(
             @PathVariable Long teamId,
             @Parameter(description = "送信の冪等キー（UUID）。同じ送信者・同じチームで同じキーの再送は先の結果を返す。"
@@ -108,7 +108,7 @@ public class TeamEmergencyClosureController {
     @GetMapping
     @Operation(summary = "臨時休業通知履歴一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<List<EmergencyClosureResponse>>> listClosures(
             @PathVariable Long teamId) {
         List<EmergencyClosureResponse> response = emergencyClosureService.listClosures(teamId);
@@ -143,7 +143,7 @@ public class TeamEmergencyClosureController {
      */
     @GetMapping("/{closureId}/confirmations")
     @Operation(summary = "確認状況一覧")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<List<EmergencyClosureConfirmationResponse>>> getConfirmations(
             @PathVariable Long teamId,
             @PathVariable Long closureId) {

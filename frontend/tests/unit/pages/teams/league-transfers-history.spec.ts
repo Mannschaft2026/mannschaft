@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
+import { FetchError } from 'ofetch'
 import { ref } from 'vue'
 import TeamTransfersPage from '~/pages/teams/[slug]/league-transfers.vue'
 
@@ -42,6 +43,17 @@ describe('pages/teams/[slug]/league-transfers.vue', () => {
     expect(w.find(errorState).exists()).toBe(true)
     expect(w.find(emptyState).exists()).toBe(false)
     expect(notify.error).toHaveBeenCalledWith('tournament.transfer.history_load_error')
+  })
+
+  // 5xx のトーストは useApi が一元的に出す（規約 §12）
+  it('5xx は通知を重ねず、エラー状態と再試行は出す', async () => {
+    getTeamTransfers.mockRejectedValue(
+      Object.assign(new FetchError('500'), { status: 500, statusCode: 500, response: { status: 500 } }),
+    )
+    const w = await mountPage()
+
+    expect(notify.error).not.toHaveBeenCalled()
+    expect(w.find(`${errorState.slice(0, -2)}-retry"]`).exists()).toBe(true)
   })
 
   it('再試行で取得し直す', async () => {
