@@ -1,6 +1,9 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { buildGateRouteRules } from './app/constants/featureGates'
+import { removeUnusedPageMetaImports } from './scripts/remove-unused-page-meta.mjs'
+
+const wrappedRoutesTemplates = new WeakSet<object>()
 
 // ──────────────────────────────────────────────────────────────────────────
 // セキュリティヘッダー / CSP（nuxt-security）
@@ -1309,7 +1312,19 @@ export default defineNuxtConfig({
   },
 
   $development: {
+    experimental: {
+      // 静的 layout をルートへ含め、動的なメタは Nuxt の macro に委ねる。
+      extraPageMetaExtractionKeys: ['layout'],
+    },
     hooks: {
+      'app:templates'(app) {
+        // 再生成のたびに Nuxt の出力を検査し、不要な macro だけを取り除く。
+        const routes = app.templates.find(template => template.filename === 'routes.mjs')
+        if (!routes || wrappedRoutesTemplates.has(routes) || typeof routes.getContents !== 'function') return
+        const getContents = routes.getContents
+        routes.getContents = async (context) => removeUnusedPageMetaImports(await getContents(context))
+        wrappedRoutesTemplates.add(routes)
+      },
       'vite:extendConfig'(config, { isServer }) {
         if (!isServer) return
         if (!config.plugins) throw new Error('SSR Vite plugins are missing')
