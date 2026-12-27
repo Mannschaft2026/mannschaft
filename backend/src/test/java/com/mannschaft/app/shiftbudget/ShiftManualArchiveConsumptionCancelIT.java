@@ -32,7 +32,6 @@ import org.springframework.cache.CacheManager;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
@@ -77,15 +76,9 @@ import static org.awaitility.Awaitility.await;
  * 他の検体の緑が「コミット後に本当にリスナーが走った」結果であることを裏づける。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-// F08.7 のグローバルフラグを明示的に立てる。src/test/resources/application-test.yml が
-// テストクラスパス側で優先されるため、src/main/resources/application-test.yml に書かれた
-// feature.shift-budget.enabled: true は統合テストへ届かない（red 実行時に
-// deleteAllocation が FEATURE_DISABLED を投げて初めて判明した）。
-// これを立てないと ShiftBudgetConsumptionCancelListener がフラグ OFF で早期 return し、
-// 「イベントは出ているのに消化が取り消されない」偽の赤になる。
-@TestPropertySource(properties = "feature.shift-budget.enabled=true")
 @DisplayName("CMP-260909-1445 手動アーカイブ・削除・公開取消の予算消化取消（実DB）")
 class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest {
+    @Autowired private ShiftBudgetProperties shiftBudgetProperties;
 
     private static final BigDecimal CONSUMED = new BigDecimal("10000.00");
     private static final BigDecimal ALLOCATED = new BigDecimal("500000.00");
@@ -138,6 +131,9 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
 
     @BeforeEach
     void setUp() {
+        assertThat(shiftBudgetProperties.isEnabled())
+                .as("シフト予算機能は test プロファイルで有効")
+                .isTrue();
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_SHIFT_ENABLED");
         String nonce = nonce();
 

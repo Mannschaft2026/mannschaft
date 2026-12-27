@@ -2,8 +2,6 @@ package com.mannschaft.app.repairplan.controller;
 
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
-import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.repairplan.dto.RepairPlanDashboardResponse;
@@ -17,6 +15,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import static com.mannschaft.app.repairplan.controller.RepairPlanScopeNormalizer.normalizeScopePathSegment;
 
 /**
  * 修繕計画ダッシュボードコントローラー（F08.8 Phase 1）。
@@ -52,20 +52,5 @@ public class RepairPlanDashboardController {
         scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, normalizedScope);
         RepairPlanDashboardResponse response = dashboardService.get(scopeId, normalizedScope, userId);
         return ResponseEntity.ok(ApiResponse.of(response));
-    }
-
-    /**
-     * URL パスセグメント（複数形）を TEAM / ORGANIZATION の大文字単数形に正規化する。
-     * RepairPlanModuleGuard でも同様の正規化を行うが、サービス呼び出し前に正規化を完結させておく。
-     */
-    private static String normalizeScopePathSegment(String pathSegment) {
-        if (pathSegment == null) {
-            throw new BusinessException(CommonErrorCode.COMMON_001);
-        }
-        return switch (pathSegment.toLowerCase()) {
-            case "teams", "team" -> "TEAM";
-            case "organizations", "organization" -> "ORGANIZATION";
-            default -> throw new BusinessException(CommonErrorCode.COMMON_001);
-        };
     }
 }

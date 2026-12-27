@@ -108,7 +108,8 @@ const categories = computed<SidebarCategory[]>(() => [
     labelKey: 'orgSidebar.category.resident',
     icon: 'pi pi-home',
     items: [
-      { labelKey: 'orgSidebar.residents', icon: 'pi pi-users', path: 'residents', moduleSlug: 'resident_register', requiredRole: 'MEMBER' },
+      // 居室の一覧は管理者・副管理者だけが見られる（BE と同じ判定。CMP-261226-0545）。
+      { labelKey: 'orgSidebar.residents', icon: 'pi pi-users', path: 'residents', moduleSlug: 'resident_register', requiredRole: 'DEPUTY_ADMIN', access: 'scope-admin-or-deputy' },
     ],
   },
   {

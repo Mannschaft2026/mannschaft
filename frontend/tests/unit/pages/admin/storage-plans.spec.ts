@@ -58,8 +58,11 @@ describe('容量の単位変換', () => {
     [1536 * 1024 ** 2, { value: 1.5, unit: 'GB' }],
     [5 * GB, { value: 5, unit: 'GB' }],
     [1024 * GB, { value: 1, unit: 'TB' }],
-    [1234567, { value: 1234567, unit: 'B' }],
-  ] as const)('%i バイトは端数を落とさずに表せる単位になる', (bytes, expected) => {
+    [1234567, { value: 1205.632, unit: 'KB' }],
+    [1023, { value: 1023, unit: 'B' }],
+    // 1.1 GB と入力して保存した値。丸めても同じバイト数に戻る単位なら、その単位で出す
+    [1181116006, { value: 1.1, unit: 'GB' }],
+  ] as const)('%i バイトは同じバイト数に戻せる最大の単位になる', (bytes, expected) => {
     expect(toCapacity(bytes)).toEqual(expected)
     expect(fromCapacity(toCapacity(bytes))).toBe(bytes)
   })

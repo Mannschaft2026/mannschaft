@@ -66,12 +66,18 @@ export interface KanbanCol {
 }
 
 export const priorityBorder: Record<string, string> = {
+  URGENT: 'border-l-4 border-l-red-600',
   HIGH: 'border-l-4 border-l-red-400',
   MEDIUM: 'border-l-4 border-l-yellow-400',
   LOW: 'border-l-4 border-l-green-400',
 }
-export const priorityLabel: Record<string, string> = { HIGH: '高', MEDIUM: '中', LOW: '低' }
+const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT']
+/** 優先度の表示名。辞書に無い値はコードのまま返す。 */
+export function todoPriorityLabel(priority: string, t: (key: string) => string): string {
+  return PRIORITIES.includes(priority) ? t(`todo.priorityValue.${priority}`) : priority
+}
 export const priorityClass: Record<string, string> = {
+  URGENT: 'bg-red-600 text-white',
   HIGH: 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400',
   MEDIUM: 'bg-yellow-100 text-yellow-600 dark:bg-yellow-900/30 dark:text-yellow-400',
   LOW: 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400',
@@ -113,10 +119,10 @@ export function useTodoList() {
   )
 
   function scopeDisplayName(todo: MyTodo): string {
-    if (todo.scopeType === 'PERSONAL') return '個人'
-    if (todo.scopeType === 'TEAM' && todo.scopeId) return teamNameMap.value[todo.scopeId] ?? 'チーム'
+    if (todo.scopeType === 'PERSONAL') return t('todo_page.scope.personal')
+    if (todo.scopeType === 'TEAM' && todo.scopeId) return teamNameMap.value[todo.scopeId] ?? t('todo_page.scope.team')
     if (todo.scopeType === 'ORGANIZATION' && todo.scopeId)
-      return orgNameMap.value[todo.scopeId] ?? '組織'
+      return orgNameMap.value[todo.scopeId] ?? t('todo_page.scope.organization')
     return ''
   }
 
@@ -182,7 +188,7 @@ export function useTodoList() {
     return [
       {
         key: 'overdue',
-        label: '期限切れ',
+        label: t('todo_page.group.overdue'),
         icon: 'pi pi-exclamation-circle',
         color: 'text-red-500',
         headerBg: 'bg-red-50 dark:bg-red-900/10',
@@ -190,7 +196,7 @@ export function useTodoList() {
       },
       {
         key: 'today',
-        label: '今日',
+        label: t('todo_page.group.today'),
         icon: 'pi pi-sun',
         color: 'text-orange-500',
         headerBg: 'bg-orange-50 dark:bg-orange-900/10',
@@ -198,7 +204,7 @@ export function useTodoList() {
       },
       {
         key: 'week',
-        label: '今週',
+        label: t('todo_page.group.week'),
         icon: 'pi pi-calendar',
         color: 'text-blue-500',
         headerBg: 'bg-blue-50 dark:bg-blue-900/10',
@@ -206,7 +212,7 @@ export function useTodoList() {
       },
       {
         key: 'later',
-        label: 'それ以降',
+        label: t('todo_page.group.later'),
         icon: 'pi pi-clock',
         color: 'text-surface-500',
         headerBg: 'bg-surface-100 dark:bg-surface-700',
@@ -214,7 +220,7 @@ export function useTodoList() {
       },
       {
         key: 'nodue',
-        label: '期限なし',
+        label: t('todo_page.group.no_due'),
         icon: 'pi pi-minus',
         color: 'text-surface-400',
         headerBg: 'bg-surface-100 dark:bg-surface-700',
@@ -222,7 +228,7 @@ export function useTodoList() {
       },
       {
         key: 'done',
-        label: '完了済み',
+        label: t('todo_page.group.done'),
         icon: 'pi pi-check-circle',
         color: 'text-green-500',
         headerBg: 'bg-green-50 dark:bg-green-900/10',
@@ -234,21 +240,21 @@ export function useTodoList() {
   const kanbanCols = computed<KanbanCol[]>(() => [
     {
       status: 'OPEN',
-      label: '未着手',
+      label: t('todo_page.status.OPEN'),
       color: 'bg-surface-100 dark:bg-surface-700',
       headerColor: 'text-surface-600 dark:text-surface-300',
       todos: baseTodos.value.filter((t) => t.status === 'OPEN'),
     },
     {
       status: 'IN_PROGRESS',
-      label: '進行中',
+      label: t('todo_page.status.IN_PROGRESS'),
       color: 'bg-blue-50 dark:bg-blue-900/10',
       headerColor: 'text-blue-600',
       todos: baseTodos.value.filter((t) => t.status === 'IN_PROGRESS'),
     },
     {
       status: 'COMPLETED',
-      label: '完了',
+      label: t('todo_page.status.COMPLETED'),
       color: 'bg-green-50 dark:bg-green-900/10',
       headerColor: 'text-green-600',
       todos: baseTodos.value.filter((t) => t.status === 'COMPLETED'),
@@ -325,7 +331,7 @@ export function useTodoList() {
         await load({ silent: true })
       }
     } catch {
-      notification.error('ステータスの更新に失敗しました')
+      notification.error(t('todo_page.notice.status_update_failed'))
     }
   }
 
@@ -336,9 +342,9 @@ export function useTodoList() {
   }
 
   function nextStatusLabel(current: string): string {
-    if (current === 'OPEN') return '進行中にする'
-    if (current === 'IN_PROGRESS') return '完了にする'
-    return '未着手に戻す'
+    if (current === 'OPEN') return t('todo_page.next.IN_PROGRESS')
+    if (current === 'IN_PROGRESS') return t('todo_page.next.COMPLETED')
+    return t('todo_page.next.OPEN')
   }
 
   function isOverdue(todo: MyTodo): boolean {
@@ -350,7 +356,7 @@ export function useTodoList() {
   async function deleteTodo(todo: MyTodo) {
     if (todo.scopeType !== 'PERSONAL' && todo.scopeId) {
       // チーム・組織TODOの削除はスコープ別APIを使用（現状は個人のみ対応）
-      notification.error('チーム・組織TODOの削除はTODO詳細画面から行ってください')
+      notification.error(t('todo_page.notice.delete_from_detail'))
       return
     }
     const snapshot = todos.value

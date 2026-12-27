@@ -21,6 +21,32 @@
       "opt_in_confirm": "데이터 공유 재개",
       "opt_in_success": "데이터 공유를 재개했습니다.",
       "opt_out_error": "설정 업데이트에 실패했습니다."
+    },
+    "detail": {
+      "title": "비품 상세",
+      "refresh_failed": "재고와 기록을 새로 불러오지 못했습니다.",
+      "verify_result": "결과를 알 수 없습니다. 재고와 기록을 확인하세요.",
+      "refresh": "새로고침",
+      "confirm_checked": "결과를 확인했습니다",
+      "member": "대여자",
+      "select_member": "구성원 선택",
+      "quantity": "수량",
+      "due": "반납 예정일",
+      "note": "메모",
+      "assign": "대여",
+      "history": "기록",
+      "loading": "불러오는 중",
+      "empty": "기록이 없습니다",
+      "unknown_member": "알 수 없는 구성원",
+      "assigned_at": "대여 일시",
+      "returned": "반납됨",
+      "return": "반납",
+      "previous": "이전",
+      "next": "다음",
+      "return_note": "반납 메모",
+      "members_failed": "구성원을 불러오지 못했습니다.",
+      "save_failed": "저장에 실패했습니다. 입력을 확인하세요.",
+      "unknown_result": "저장 결과를 알 수 없습니다. 새로고침하여 확인하세요."
     }
   }
 }

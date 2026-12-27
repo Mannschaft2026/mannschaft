@@ -1,5 +1,8 @@
 package com.mannschaft.app.shift.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -14,7 +17,6 @@ import com.mannschaft.app.shift.dto.ManualRemindResponse;
 import com.mannschaft.app.shift.dto.ShiftScheduleResponse;
 import com.mannschaft.app.shift.dto.ShiftScheduleSummaryResponse;
 import com.mannschaft.app.shift.dto.UpdateShiftScheduleRequest;
-import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -70,7 +72,8 @@ public class ShiftScheduleFacade {
     private final ShiftPreferenceReminderBatchService reminderService;
     private final ShiftManageAccessGate manageGate;
     private final AccessControlService accessControlService;
-    private final TeamService teamService;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
+    private final TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
     /** CMP-261115-1821: 公開の予算連動判定の値を公開 TX の外で取得する口（実装は shiftbudget）。 */
     private final ShiftPublicationBudgetContextPort publicationBudgetContextPort;
     /** CMP-261203-1211 PR-2: 影響件数の照会は ToDo の取消・再開と同じ述語を ToDo ドメインの Service で数える。 */
@@ -143,11 +146,12 @@ public class ShiftScheduleFacade {
      * @return 作成されたシフトスケジュール
      */
     public ShiftScheduleResponse createSchedule(Long teamId, CreateShiftScheduleRequest req, Long userId) {
+        long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, teamId);
         manageGate.requireManage(userId, teamId);
-        if (teamService.findTeamSummary(teamId).isEmpty()) {
+        if (teamLifecycleQuery.readCommittedState(teamId).filter(state -> !state.deleted()).isEmpty()) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
-        return scheduleService.createSchedule(teamId, req, userId);
+        return scheduleService.createSchedule(teamId, req, userId, generation);
     }
 
     /**
@@ -338,8 +342,13 @@ public class ShiftScheduleFacade {
      * @return 複製されたシフトスケジュール
      */
     public ShiftScheduleResponse duplicateSchedule(Long id, Long userId) {
-        requireAdmin(scheduleService.resolveScope(id), userId);
-        return scheduleService.duplicateSchedule(id, userId);
+        ShiftScheduleScope scope = scheduleService.resolveScope(id);
+        long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, scope.teamId());
+        requireAdmin(scope, userId);
+        if (teamLifecycleQuery.readCommittedState(scope.teamId()).filter(state -> !state.deleted()).isEmpty()) {
+            throw new BusinessException(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        }
+        return scheduleService.duplicateSchedule(id, userId, scope.teamId(), generation);
     }
 
     /**

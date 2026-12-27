@@ -5,7 +5,7 @@ import { TEAM_ID, mockTeam, mockTeamFeatureApis } from '../teams/helpers'
 /**
  * F09.1 住民台帳 E2E テスト
  *
- * テストID: RESIDENT-001〜006
+ * テストID: RESIDENT-001〜007
  *
  * 方針:
  * - API モックを使用してバックエンドへの依存を排除
@@ -71,6 +71,14 @@ test.describe('RESIDENT: F09.1 住民台帳', () => {
         }),
       })
     })
+    await page.route(`**/api/v1/organizations/${ORG_ID}/**`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: [] }),
+      })
+    })
+    // 後から登録した経路が優先されるため、権限はまとめのモックより後に置く
     await page.route(`**/api/v1/organizations/${ORG_ID}/me/permissions`, async (route) => {
       await route.fulfill({
         status: 200,
@@ -78,13 +86,6 @@ test.describe('RESIDENT: F09.1 住民台帳', () => {
         body: JSON.stringify({
           data: { roleName: 'ADMIN', permissions: ['member.manage'] },
         }),
-      })
-    })
-    await page.route(`**/api/v1/organizations/${ORG_ID}/**`, async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: [] }),
       })
     })
 
@@ -255,7 +256,8 @@ test.describe('RESIDENT: F09.1 住民台帳', () => {
     expect(deleteRequested).toBe(false) // 削除UIから操作しない限りDELETEは呼ばれない
   })
 
-  test('RESIDENT-007: 一般メンバーには住戸追加ボタンを表示しない', async ({ page }) => {
+  test('RESIDENT-007: 一般メンバーには権限が無い旨だけを出し、住戸の一覧を読み込まない', async ({ page }) => {
+    let unitRequests = 0
     await mockTeam(page)
     await mockTeamFeatureApis(page)
     await page.route(`**/api/v1/teams/${TEAM_ID}/me/permissions`, async (route) => {
@@ -266,6 +268,7 @@ test.describe('RESIDENT: F09.1 住民台帳', () => {
       })
     })
     await page.route(`**/api/v1/teams/${TEAM_ID}/dwelling-units**`, async (route) => {
+      unitRequests += 1
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -276,7 +279,9 @@ test.describe('RESIDENT: F09.1 住民台帳', () => {
     await page.goto(`/teams/${TEAM_ID}/residents`)
     await waitForHydration(page)
 
-    await expect(page.getByText('101').first()).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByTestId('residents-access-denied')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('101')).toHaveCount(0)
     await expect(page.getByRole('button', { name: '住戸を追加' })).toBeHidden()
+    expect(unitRequests).toBe(0)
   })
 })

@@ -75,7 +75,10 @@ public enum FormErrorCode implements ErrorCode {
     CSV_EXPORT_NOT_ALLOWED("FORM_021", "CSV をエクスポートする権限がありません", Severity.WARN),
 
     /** テンプレート複製権限なし */
-    TEMPLATE_DUPLICATE_NOT_ALLOWED("FORM_022", "テンプレートを複製する権限がありません", Severity.WARN);
+    TEMPLATE_DUPLICATE_NOT_ALLOWED("FORM_022", "テンプレートを複製する権限がありません", Severity.WARN),
+
+    /** 選択肢の定義が不正 */
+    INVALID_FIELD_OPTIONS("FORM_023", "選択肢は重複しない文字列を1件以上指定してください", Severity.WARN);
 
     private final String code;
     private final String message;

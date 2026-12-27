@@ -1,0 +1,57 @@
+{
+  "blog_pages": {
+    "create": {
+      "title": "Crear un artículo de blog",
+      "title_placeholder": "Título del artículo",
+      "scope": "Publicar en",
+      "scope_personal": "Personal",
+      "scope_team": "Equipo: {name}",
+      "scope_organization": "Organización: {name}",
+      "draft_note": "* Se guardará como borrador. Puedes publicarlo desde la página de edición del blog.",
+      "submit": "Crear y Editar",
+      "retry_later": "Inténtalo de nuevo más tarde"
+    },
+    "detail": {
+      "series_order": "Parte {order}",
+      "related_failed": "No se pudieron cargar los artículos relacionados",
+      "series_failed": "No se pudieron cargar los artículos de la serie",
+      "previous": "Artículo anterior",
+      "next": "Artículo siguiente",
+      "fallback_title": "Artículo de blog"
+    },
+    "edit": {
+      "title": "Editar artículo de blog",
+      "save_shortcut": "Ctrl+S para guardar",
+      "saved": "Guardado",
+      "publish_now": "Publicar ahora",
+      "published": "Artículo publicado",
+      "publish_failed": "No se pudo publicar",
+      "announcement_failed": "No se pudo añadir a los anuncios. Añádelo manualmente más tarde.",
+      "rejection_reason": "■ Motivo del rechazo",
+      "self_review_note": "El autor debe hacer una comprobación final.",
+      "submit": "Solicitar publicación",
+      "submitted": "Publicación solicitada",
+      "submit_failed": "No se pudo solicitar la publicación",
+      "to_draft": "Volver a borrador",
+      "reverted": "Se ha vuelto a borrador",
+      "operation_failed": "La operación ha fallado",
+      "delete": "Eliminar",
+      "delete_confirm": "¿Eliminar este artículo? Esta acción no se puede deshacer.",
+      "deleted": "Artículo eliminado",
+      "title_placeholder": "Introduce un título",
+      "announcement_note": "* Se añade al pulsar «Publicar ahora»"
+    },
+    "settings": {
+      "display_name": "Nombre para mostrar",
+      "display_name_placeholder": "Nombre que se muestra en el blog",
+      "bio": "Biografía",
+      "bio_placeholder": "Preséntate en tu blog",
+      "avatar_url": "URL del avatar",
+      "avatar_preview": "Vista previa del avatar",
+      "self_review_enable": "Activar la autorevisión",
+      "review_hours": "Periodo de revisión (horas)",
+      "hours_unit": "h",
+      "review_hours_note": "Tras solicitar la publicación, se publica automáticamente cuando pasa este tiempo (máximo 7 días)"
+    }
+  }
+}

@@ -3,12 +3,14 @@
     "common": {
       "back_to_list": "Volver a las solicitudes",
       "status_draft": "Borrador",
-      "status_submitted": "Enviada",
+      "status_pending": "Enviada",
+      "status_in_progress": "En aprobación",
       "status_approved": "Aprobada",
       "status_rejected": "Rechazada",
+      "status_cancelled": "Cancelada",
       "status_withdrawn": "Retirada",
-      "status_pending": "Pendiente",
-      "status_completed": "Completado",
+      "status_waiting": "En espera",
+      "status_skipped": "Omitida",
       "decision_approved": "Aprobada",
       "decision_rejected": "Rechazada",
       "decision_none": "Sin respuesta",
@@ -27,16 +29,19 @@
       "step": "Paso",
       "requested_at": "Fecha de solicitud",
       "created_at": "Fecha de creación",
-      "empty": "No hay solicitudes"
+      "empty": "No hay solicitudes",
+      "view": "Ver solicitud"
     },
     "form": {
       "template_required": "Seleccione una plantilla",
       "created": "Solicitud creada",
       "template": "Plantilla",
       "template_placeholder": "Seleccionar plantilla",
-      "title_placeholder": "Título de la solicitud (opcional)",
+      "title_placeholder": "Título de la solicitud",
       "values": "Valores introducidos (JSON)",
-      "values_placeholder": "Valores de los campos (formato JSON, opcional)"
+      "values_placeholder": "Valores de los campos (formato JSON, opcional)",
+      "title_required": "Introduzca un título",
+      "title_too_long": "El título no puede superar los 200 caracteres"
     },
     "detail": {
       "approval_flow": "Flujo de aprobación",
@@ -59,21 +64,25 @@
       "submit": "Enviar",
       "withdraw": "Retirar",
       "requested_at": "Fecha de solicitud: {date}",
-      "values": "Datos introducidos"
+      "values": "Datos introducidos",
+      "approver_named": "{name}:"
     },
     "comment": {
       "delete_confirm": "¿Desea eliminar este comentario?",
       "placeholder": "Escriba un comentario...",
       "heading": "Comentarios ({count})",
       "user": "Usuario #{id}",
-      "send": "Publicar comentario"
+      "send": "Publicar comentario",
+      "delete": "Eliminar comentario"
     },
     "decision": {
       "approve_confirm": "¿Desea aprobar esta solicitud?",
       "reject_confirm": "¿Desea rechazar esta solicitud?",
       "seal": "Sello electrónico",
       "seal_placeholder": "Seleccionar sello",
-      "comment_placeholder": "Comentario (opcional)"
+      "comment_placeholder": "Comentario (opcional)",
+      "no_seal": "No tiene ningún sello para firmar. Cree primero un sello.",
+      "create_seal": "Ir a crear un sello"
     },
     "template": {
       "delete_confirm": "¿Desea eliminar esta plantilla?",
@@ -95,7 +104,35 @@
       "inactive": "Inactiva",
       "seal": "Sello",
       "seal_required": "Exigir sello",
-      "empty": "No hay plantillas"
+      "empty": "No hay plantillas",
+      "edit_action": "Editar plantilla",
+      "delete_action": "Eliminar plantilla",
+      "activate_action": "Activar plantilla",
+      "deactivate_action": "Desactivar plantilla",
+      "name_required": "Introduzca el nombre de la plantilla"
+    },
+    "step": {
+      "heading": "Pasos de aprobación",
+      "add": "Añadir paso",
+      "max": "Máximo 3",
+      "number": "Paso {number}",
+      "name": "Nombre",
+      "approvers": "Aprobadores",
+      "approvers_placeholder": "Busque y seleccione miembros por nombre",
+      "condition": "Condición para completar",
+      "all": "Aprobación de todos",
+      "any": "Aprobación de una sola persona",
+      "move_up": "Subir",
+      "move_down": "Bajar",
+      "remove": "Eliminar paso",
+      "name_required": "Introduzca el nombre del paso",
+      "approvers_required": "Seleccione aprobadores",
+      "condition_required": "Elija la condición para completar",
+      "count_error": "Configure de 1 a 3 pasos de aprobación",
+      "role_based": "Este paso asigna aprobadores por rol. Vuelva a seleccionar los aprobadores",
+      "absent_option": "Usuario #{id} (ya no es miembro)",
+      "absent_warning": "Hay aprobadores que ya no son miembros. Quítelos y vuelva a seleccionar",
+      "members_load_failed": "No se pudieron obtener los miembros"
     }
   }
 }

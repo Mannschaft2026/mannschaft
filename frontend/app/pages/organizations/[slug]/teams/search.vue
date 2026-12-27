@@ -118,21 +118,25 @@ watch(prefectureCode, async (next, prev) => {
 })
 
 // === テンプレートオプション（SearchBar.vue から流用） ===
+const { templateLabel } = useScopeLabels()
+const TEMPLATE_CODES = [
+  'CLUB',
+  'CLINIC',
+  'CLASS',
+  'COMMUNITY',
+  'COMPANY',
+  'FAMILY',
+  'RESTAURANT',
+  'BEAUTY',
+  'STORE',
+  'VOLUNTEER',
+  'NEIGHBORHOOD',
+  'CONDO',
+  'OTHER',
+] as const
 const templateOptions = computed(() => [
   { label: t('organizationTeamSearch.anyTemplate'), value: '' },
-  { label: 'クラブ・サークル', value: 'CLUB' },
-  { label: 'クリニック', value: 'CLINIC' },
-  { label: 'クラス', value: 'CLASS' },
-  { label: 'コミュニティ', value: 'COMMUNITY' },
-  { label: '企業', value: 'COMPANY' },
-  { label: '家族', value: 'FAMILY' },
-  { label: '飲食店', value: 'RESTAURANT' },
-  { label: '美容院・サロン', value: 'BEAUTY' },
-  { label: '店舗・小売', value: 'STORE' },
-  { label: 'ボランティア・NPO', value: 'VOLUNTEER' },
-  { label: '自治会', value: 'NEIGHBORHOOD' },
-  { label: 'マンション管理組合', value: 'CONDO' },
-  { label: 'その他', value: 'OTHER' },
+  ...TEMPLATE_CODES.map(code => ({ label: templateLabel[code], value: code })),
 ])
 
 // === 検索状態 ===
@@ -345,7 +349,7 @@ onMounted(async () => {
           />
         </div>
 
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
           <Button
             :label="$t('organizationTeamSearch.searchButton')"
             icon="pi pi-search"

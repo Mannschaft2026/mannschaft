@@ -43,7 +43,7 @@ function onPosted() {
   <PageLoading v-if="!numericScopeId" />
   <div v-else>
     <div class="mb-4">
-      <PageHeader title="タイムライン" />
+      <PageHeader :title="$t('orgSidebar.timeline')" />
     </div>
 
     <div class="mx-auto max-w-2xl">

@@ -29,14 +29,13 @@ describe('住民台帳', () => {
 
   it('組織・チームで失敗、空状態、権限付き作成導線を同じ作法で扱う', () => {
     for (const page of [organizationPage, teamPage]) {
-      expect(page).toContain("useRoleAccess('")
-      expect(page).toContain('isAdminOrDeputy')
-      expect(page).toContain('v-if="isAdminOrDeputy"')
+      expect(page).toContain("useDwellingUnitRegistry('")
+      expect(page).toContain(`v-if="accessState === 'allowed'"`)
       expect(page).toContain('DashboardErrorState')
-      expect(page).toContain('@retry="load"')
+      expect(page).toContain('@retry="loadUnits"')
       expect(page).toContain('DashboardEmptyState v-else')
       expect(page).toContain('<DwellingUnitCreateDialog')
-      expect(page).toContain('@created="onCreated"')
+      expect(page).toContain('@created="loadUnits"')
     }
   })
 

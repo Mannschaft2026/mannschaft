@@ -7,6 +7,7 @@ const props = defineProps<{
   currentPostId: number
 }>()
 
+const { t } = useI18n()
 const { getPosts } = useBlogApi()
 const { error: showError } = useNotification()
 const { relativeTime } = useRelativeTime()
@@ -26,7 +27,7 @@ async function loadRelatedPosts() {
       .filter((p) => p.id !== props.currentPostId && blogPostReadRoute(p) !== null)
       .slice(0, 3)
   } catch {
-    showError('関連記事の取得に失敗しました')
+    showError(t('blog_pages.detail.related_failed'))
   } finally {
     loading.value = false
   }
