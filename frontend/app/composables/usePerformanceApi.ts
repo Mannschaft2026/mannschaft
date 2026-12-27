@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type {
   PerformanceMetric,
   PerformanceRecord,
@@ -14,15 +15,6 @@ interface MetricTemplate {
 
 export function usePerformanceApi() {
   const api = useApi()
-
-  function buildQuery(params?: Record<string, unknown>): string {
-    const query = new URLSearchParams()
-    if (params)
-      for (const [k, v] of Object.entries(params)) {
-        if (v !== undefined && v !== null) query.set(k, String(v))
-      }
-    return query.toString()
-  }
 
   // === Metrics ===
   async function getMetrics(teamId: string) {
@@ -100,13 +92,13 @@ export function usePerformanceApi() {
   }
 
   async function exportRecords(teamId: string, params?: Record<string, unknown>) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params ?? {})
     return api(`/api/v1/teams/${teamId}/performance/records/export?${qs}`)
   }
 
   // === Stats ===
   async function getTeamStats(teamId: string, params?: Record<string, unknown>) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params ?? {})
     return api<{ data: TeamPerformanceStats }>(`/api/v1/teams/${teamId}/performance/stats?${qs}`)
   }
 
@@ -115,7 +107,7 @@ export function usePerformanceApi() {
     userId: number,
     params?: Record<string, unknown>,
   ) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params ?? {})
     return api<{ data: MemberPerformance }>(
       `/api/v1/teams/${teamId}/members/${userId}/performance?${qs}`,
     )

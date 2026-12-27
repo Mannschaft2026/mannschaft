@@ -40,6 +40,9 @@ import com.mannschaft.app.recruitment.repository.RecruitmentUserPenaltyRepositor
 import com.mannschaft.app.recruitment.service.RecruitmentMoneyFacade;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
+import com.mannschaft.app.organization.service.OrganizationService;
+import com.mannschaft.app.recruitment.dto.UpdateCancellationPolicyRequest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.awaitility.Awaitility;
@@ -127,6 +130,8 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
     @Autowired
     private RecruitmentMoneyFacade moneyFacade;
     @Autowired
+    private OrganizationService organizationService;
+    @Autowired
     private ObjectMapper objectMapper;
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -170,6 +175,8 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
     private final java.util.List<Long> createdUserIds = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     private Long teamId;
+    private Long lifecycleOrganizationId;
+    private Long lifecyclePolicyId;
     private Long adminId;
     private Long outsiderId;
     private Long applicantId;
@@ -310,6 +317,13 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
         executor.shutdownNow();
         SecurityContextHolder.clearContext();
         tx.executeWithoutResult(status -> {
+            if (lifecycleOrganizationId != null) {
+                exec("DELETE FROM recruitment_cancellation_policies WHERE id = :id", lifecyclePolicyId);
+                exec("DELETE FROM user_roles WHERE organization_id = :id", lifecycleOrganizationId);
+                exec("DELETE FROM memberships WHERE scope_type = 'ORGANIZATION' AND scope_id = :id", lifecycleOrganizationId);
+                exec("DELETE FROM organizations WHERE id = :id", lifecycleOrganizationId);
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "ORGANIZATION", lifecycleOrganizationId);
+            }
             exec("DELETE FROM escrow_transactions WHERE source_id = :id", listingId);
             exec("DELETE FROM recruitment_cancellation_records WHERE listing_id = :id", listingId);
             exec("DELETE FROM recruitment_reminders WHERE listing_id = :id", listingId);
@@ -329,11 +343,97 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
                 exec("DELETE FROM users WHERE id = :id", userId);
             }
             exec("DELETE FROM teams WHERE id = :id", teamId);
+            ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", teamId);
         });
     }
 
     private void exec(String sql, Object id) {
         em.createNativeQuery(sql).setParameter("id", id).executeUpdate();
+    }
+
+    @Test
+    @DisplayName("CMP-261004-1821: ポリシー更新の認可後に組織削除が確定したら404・ポリシー全列不変")
+    void scopeLifecycle_削除先行は組織ポリシーを更新しない() {
+        createLifecycleOrganizationPolicy();
+        String before = lifecyclePolicySnapshot();
+        AtomicBoolean deleted = new AtomicBoolean();
+        Mockito.doAnswer(invocation -> {
+            Object result = invocation.callRealMethod();
+            if (Boolean.TRUE.equals(result) && deleted.compareAndSet(false, true)) {
+                TransactionTemplate deletion = new TransactionTemplate(transactionManager);
+                deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                deletion.executeWithoutResult(status -> organizationService.deleteOrganization(lifecycleOrganizationId, adminId));
+            }
+            return result;
+        }).when(accessControlService).isAdminOrAbove(adminId, lifecycleOrganizationId, "ORGANIZATION");
+        setAuth(adminId);
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> moneyFacade.updatePolicy(lifecyclePolicyId, adminId, lifecyclePolicyRequest()));
+        assertThat(error.getErrorCode()).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
+        assertThat(deleted).isTrue();
+        assertThat(lifecyclePolicySnapshot()).isEqualTo(before);
+        assertThat(lifecycleOrganizationDeleted()).isTrue();
+    }
+
+    @Test
+    @DisplayName("CMP-261004-1821: ポリシー更新が先なら組織削除は業務TXのcommitまで共通ロックで待つ")
+    void scopeLifecycle_組織ポリシー更新先行は削除を待たせる() throws Exception {
+        createLifecycleOrganizationPolicy();
+        var updated = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(
+                executor, transactionManager, em,
+                sql -> sql.startsWith("update recruitment_cancellation_policies "),
+                () -> {
+                    setAuth(adminId);
+                    try {
+                        return moneyFacade.updatePolicy(lifecyclePolicyId, adminId, lifecyclePolicyRequest());
+                    } finally {
+                        SecurityContextHolder.clearContext();
+                    }
+                },
+                () -> organizationService.deleteOrganization(lifecycleOrganizationId, adminId));
+        assertThat(updated.getPolicyName()).isEqualTo("CMP-261004-1821 更新後");
+        assertThat(lifecycleOrganizationDeleted()).isTrue();
+        Object savedName = tx.execute(status -> em.createNativeQuery(
+                "SELECT policy_name FROM recruitment_cancellation_policies WHERE id = :id")
+                .setParameter("id", lifecyclePolicyId).getSingleResult());
+        assertThat(savedName).isEqualTo("CMP-261004-1821 更新後");
+    }
+
+    private UpdateCancellationPolicyRequest lifecyclePolicyRequest() {
+        return new UpdateCancellationPolicyRequest("CMP-261004-1821 更新後", null, null);
+    }
+
+    private void createLifecycleOrganizationPolicy() {
+        tx.executeWithoutResult(status -> {
+            em.createNativeQuery("""
+                    INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility,
+                        supporter_enabled, version, slug, created_at, updated_at)
+                    VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, :slug, NOW(), NOW())
+                    """).setParameter("name", "CMP-261004-1821 " + suffix)
+                    .setParameter("slug", "cmp1821-" + suffix).executeUpdate();
+            lifecycleOrganizationId = ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE slug = :slug")
+                    .setParameter("slug", "cmp1821-" + suffix).getSingleResult()).longValue();
+            MembershipTestHelper.insertMembership(em, adminId, ScopeType.ORGANIZATION, lifecycleOrganizationId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, adminId, "ADMIN", null, lifecycleOrganizationId);
+            lifecyclePolicyId = policyRepository.save(RecruitmentCancellationPolicyEntity.builder()
+                    .scopeType(RecruitmentScopeType.ORGANIZATION).scopeId(lifecycleOrganizationId)
+                    .policyName("CMP-261004-1821 更新前").freeUntilHoursBefore(48)
+                    .isTemplatePolicy(true).createdBy(adminId).build()).getId();
+        });
+    }
+
+    private String lifecyclePolicySnapshot() {
+        return tx.execute(status -> {
+            List<?> rows = em.createNativeQuery("SELECT * FROM recruitment_cancellation_policies WHERE id = :id")
+                    .setParameter("id", lifecyclePolicyId).getResultList();
+            return rows.stream().map(row -> Arrays.deepToString((Object[]) row)).collect(Collectors.joining());
+        });
+    }
+
+    private boolean lifecycleOrganizationDeleted() {
+        return Boolean.TRUE.equals(tx.execute(status -> ((Number) em.createNativeQuery(
+                "SELECT COUNT(*) FROM organizations WHERE id = :id AND deleted_at IS NOT NULL")
+                .setParameter("id", lifecycleOrganizationId).getSingleResult()).longValue() == 1));
     }
 
     // ═════════════════════════════════════════════════════════════════════

@@ -1,3 +1,4 @@
+import { buildApiQuerySuffix } from '~/utils/apiQuery'
 import type {
   ForwardRequest,
   ForwardResponse,
@@ -17,17 +18,6 @@ import type {
  */
 export function useFriendForwardApi() {
   const api = useApi()
-
-  /** クエリパラメータを URLSearchParams 文字列に変換する。 */
-  function buildQuery(params: Record<string, unknown> | undefined): string {
-    if (!params) return ''
-    const qs = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null) qs.set(key, String(value))
-    }
-    const s = qs.toString()
-    return s ? `?${s}` : ''
-  }
 
   /**
    * 管理者フィードの投稿を自チーム内タイムラインへ転送する。
@@ -75,7 +65,7 @@ export function useFriendForwardApi() {
     params?: { page?: number; size?: number },
   ): Promise<FriendForwardExportListResponse> {
     return api<FriendForwardExportListResponse>(
-      `/api/v1/teams/${teamId}/friend-forward-exports${buildQuery(params)}`,
+      `/api/v1/teams/${teamId}/friend-forward-exports${buildApiQuerySuffix(params)}`,
     )
   }
 

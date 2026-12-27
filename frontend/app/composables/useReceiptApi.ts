@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type {
   ReceiptResponse,
   ReceiptSummary,
@@ -49,15 +50,6 @@ export interface PagedMyReceiptResponse {
 export function useReceiptApi() {
   const api = useApi()
 
-  function buildQuery(params?: Record<string, unknown>): string {
-    const q = new URLSearchParams()
-    if (params)
-      for (const [k, v] of Object.entries(params)) {
-        if (v !== undefined && v !== null) q.set(k, String(v))
-      }
-    return q.toString()
-  }
-
   // === Admin Receipts ===
   // BE `ReceiptAdminController` は admin 系のほぼ全エンドポイントで
   // `@RequestParam String scopeType` / `@RequestParam Long scopeId` を必須として要求する。
@@ -69,7 +61,7 @@ export function useReceiptApi() {
     params?: ReceiptListParams,
   ) {
     // BE は page を 0 起点の `page`、件数を `size` で受ける（`per_page` ではない）。
-    const qs = buildQuery({ scopeType, scopeId, ...params })
+    const qs = buildApiQuery({ scopeType, scopeId, ...params })
     return api<PagedReceiptResponse>(`/api/v1/admin/receipts?${qs}`)
   }
 
@@ -78,7 +70,7 @@ export function useReceiptApi() {
     scopeId: number,
     receiptId: number,
   ) {
-    const qs = buildQuery({ scopeType, scopeId })
+    const qs = buildApiQuery({ scopeType, scopeId })
     return api<{ data: ReceiptResponse }>(`/api/v1/admin/receipts/${receiptId}?${qs}`)
   }
 
@@ -90,19 +82,19 @@ export function useReceiptApi() {
     scopeId: number,
     body: IssueReceiptRequest,
   ) {
-    const qs = buildQuery({ scopeType, scopeId })
+    const qs = buildApiQuery({ scopeType, scopeId })
     return api<{ data: ReceiptResponse }>(`/api/v1/admin/receipts?${qs}`, { method: 'POST', body })
   }
 
   async function getRecipientDefaults(scopeType: ReceiptScopeType, scopeId: number, recipientUserId: number) {
-    const qs = buildQuery({ scopeType, scopeId, recipientUserId })
+    const qs = buildApiQuery({ scopeType, scopeId, recipientUserId })
     return api<{ data: { recipientName: string; recipientPostalCode: string | null; recipientAddress: string | null } }>(`/api/v1/admin/receipts/recipient-defaults?${qs}`)
   }
 
   async function issueManualReceipt(scopeType: ReceiptScopeType, scopeId: number, body: {
     requestId: string; recipientUserId: number; recipientName?: string; recipientPostalCode?: string; recipientAddress?: string; description?: string; amount: number
   }) {
-    const qs = buildQuery({ scopeType, scopeId })
+    const qs = buildApiQuery({ scopeType, scopeId })
     return api<{ data: ReceiptResponse }>(`/api/v1/admin/receipts/manual-issue?${qs}`, { method: 'POST', body })
   }
 
@@ -111,7 +103,7 @@ export function useReceiptApi() {
     scopeId: number,
     body: Record<string, unknown>,
   ) {
-    const qs = buildQuery({ scopeType, scopeId })
+    const qs = buildApiQuery({ scopeType, scopeId })
     return api(`/api/v1/admin/receipts/bulk?${qs}`, { method: 'POST', body })
   }
 
@@ -121,7 +113,7 @@ export function useReceiptApi() {
     scopeId: number,
     body: IssueReceiptRequest,
   ) {
-    const qs = buildQuery({ scopeType, scopeId })
+    const qs = buildApiQuery({ scopeType, scopeId })
     return api(`/api/v1/admin/receipts/preview?${qs}`, { method: 'POST', body })
   }
 
@@ -130,7 +122,7 @@ export function useReceiptApi() {
     scopeId: number,
     receiptId: number,
   ) {
-    const qs = buildQuery({ scopeType, scopeId })
+    const qs = buildApiQuery({ scopeType, scopeId })
     return api<{ data: ReceiptResponse }>(`/api/v1/admin/receipts/${receiptId}/approve?${qs}`, {
       method: 'PATCH',
     })
@@ -143,7 +135,7 @@ export function useReceiptApi() {
     receiptId: number,
     body: { reason: string },
   ) {
-    const qs = buildQuery({ scopeType, scopeId })
+    const qs = buildApiQuery({ scopeType, scopeId })
     return api<{ data: ReceiptResponse }>(`/api/v1/admin/receipts/${receiptId}/void?${qs}`, {
       method: 'POST',
       body,
@@ -155,7 +147,7 @@ export function useReceiptApi() {
     scopeId: number,
     body: Record<string, unknown>,
   ) {
-    const qs = buildQuery({ scopeType, scopeId })
+    const qs = buildApiQuery({ scopeType, scopeId })
     return api(`/api/v1/admin/receipts/bulk-void?${qs}`, { method: 'POST', body })
   }
 
@@ -166,7 +158,7 @@ export function useReceiptApi() {
     receiptId: number,
     body: Record<string, unknown> = {},
   ) {
-    const qs = buildQuery({ scopeType, scopeId })
+    const qs = buildApiQuery({ scopeType, scopeId })
     return api<{ data: ReceiptPreviewResponse }>(
       `/api/v1/admin/receipts/${receiptId}/reissue?${qs}`,
       { method: 'POST', body },
@@ -179,7 +171,7 @@ export function useReceiptApi() {
     receiptId: number,
     body: Record<string, unknown> = {},
   ) {
-    const qs = buildQuery({ scopeType, scopeId })
+    const qs = buildApiQuery({ scopeType, scopeId })
     return api(`/api/v1/admin/receipts/${receiptId}/send-email?${qs}`, { method: 'POST', body })
   }
 
@@ -189,7 +181,7 @@ export function useReceiptApi() {
     receiptId: number,
     kind?: string,
   ) {
-    const qs = buildQuery({ scopeType, scopeId, kind })
+    const qs = buildApiQuery({ scopeType, scopeId, kind })
     // responseType は固定しない。useApi/ofetch の MIME 自動判別なら成功時は PDF Blob、
     // 失敗時は JSON の error.code を保ち useErrorHandler が従来どおり扱える。
     return api(`/api/v1/admin/receipts/${receiptId}/pdf?${qs}`) as Promise<Blob>
@@ -200,7 +192,7 @@ export function useReceiptApi() {
     scopeId: number,
     params?: Record<string, unknown>,
   ) {
-    const qs = buildQuery({ scopeType, scopeId, ...params })
+    const qs = buildApiQuery({ scopeType, scopeId, ...params })
     return api(`/api/v1/admin/receipts/export?${qs}`)
   }
 
@@ -209,7 +201,7 @@ export function useReceiptApi() {
     scopeId: number,
     params?: Record<string, unknown>,
   ) {
-    const qs = buildQuery({ scopeType, scopeId, ...params })
+    const qs = buildApiQuery({ scopeType, scopeId, ...params })
     return api(`/api/v1/admin/receipts/description-suggestions?${qs}`)
   }
 
@@ -226,7 +218,7 @@ export function useReceiptApi() {
 
   // === Receipt Queue ===
   async function getReceiptQueue(params?: Record<string, unknown>) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params ?? {})
     return api(`/api/v1/admin/receipt-queue?${qs}`)
   }
 
@@ -245,7 +237,7 @@ export function useReceiptApi() {
   // === Settings ===
   // scopeType/scopeId は BE が全4本で必須クエリパラメータとして要求する（F08.4 D-1）。
   async function getSettings(scopeType: ReceiptScopeType, scopeId: number) {
-    const qs = buildQuery({ scopeType, scopeId })
+    const qs = buildApiQuery({ scopeType, scopeId })
     return api<{ data: ReceiptIssuerSettings }>(`/api/v1/admin/receipt-settings?${qs}`)
   }
 
@@ -255,7 +247,7 @@ export function useReceiptApi() {
     scopeId: number,
     body: Record<string, unknown>,
   ) {
-    const qs = buildQuery({ scopeType, scopeId })
+    const qs = buildApiQuery({ scopeType, scopeId })
     return api<{ data: ReceiptIssuerSettings }>(`/api/v1/admin/receipt-settings?${qs}`, {
       method: 'PATCH',
       body,
@@ -267,7 +259,7 @@ export function useReceiptApi() {
     scopeId: number,
     formData: FormData,
   ) {
-    const qs = buildQuery({ scopeType, scopeId })
+    const qs = buildApiQuery({ scopeType, scopeId })
     return api<{ data: ReceiptIssuerSettings }>(`/api/v1/admin/receipt-settings/logo?${qs}`, {
       method: 'POST',
       body: formData,
@@ -275,7 +267,7 @@ export function useReceiptApi() {
   }
 
   async function deleteLogo(scopeType: ReceiptScopeType, scopeId: number) {
-    const qs = buildQuery({ scopeType, scopeId })
+    const qs = buildApiQuery({ scopeType, scopeId })
     return api(`/api/v1/admin/receipt-settings/logo?${qs}`, { method: 'DELETE' })
   }
 
@@ -298,13 +290,13 @@ export function useReceiptApi() {
 
   // === My Receipts ===
   async function getMyReceipts(params?: Record<string, unknown>) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params ?? {})
     // BE は `PagedResponse<MyReceiptResponse>` を返す（管理者向け ReceiptResponse とは別形）。
     return api<PagedMyReceiptResponse>(`/api/v1/my/receipts?${qs}`)
   }
 
   async function getMyAnnualSummary(params?: Record<string, unknown>) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params ?? {})
     return api(`/api/v1/my/receipts/annual-summary?${qs}`)
   }
 
