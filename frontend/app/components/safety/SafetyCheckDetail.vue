@@ -42,8 +42,8 @@ const busy = computed(() => running.get(props.checkId) ?? null)
 let requestSeq = 0
 
 /**
- * 詳細を先に取り、成功してから結果と未回答者を取る。見られない ID では詳細が 404・結果が 403 になるので、
- * 同時に呼ぶと先に届いた方で案内が変わってしまう。
+ * 詳細を先に取り、成功してから結果と未回答者を取る。見られない ID ではどの API も 404 になるので、
+ * 詳細の失敗だけで案内でき、結果と未回答者は呼ばずに済む。
  */
 async function fetchDetail(checkId: number): Promise<Detail> {
   const { data: check } = await safetyApi.getSafetyCheck(checkId)
