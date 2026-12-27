@@ -97,7 +97,7 @@ describe('割当ダイアログ: 失効した読み込みは、旧対象への G
     void writes.run({
       target: viewTargetKeys.groupCreate({ type: 'team', id: 7 }),
       hold: 'write',
-      effect: { kind: 'groupCreate' },
+      effect: { kind: 'groupCreate', content: { name: 'g', targetRole: 'MEMBER', permissions: [], knownIds: null } },
       sendable: () => 'create',
       write: () => write.promise,
       onSuccess: () => {},
@@ -162,7 +162,7 @@ describe('送る前の照合: 始まる前に失効したら、照合の通信�
     const done = writes.run({
       target: viewTargetKeys.group({ type: 'team', id: 7 }, 1),
       hold: 'refetch',
-      effect: { kind: 'groupCreate' },
+      effect: { kind: 'groupCreate', content: { name: 'g', targetRole: 'MEMBER', permissions: [], knownIds: null } },
       sendable: () => 'target',
       verify,
       write: async () => {},

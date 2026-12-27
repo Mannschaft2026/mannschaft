@@ -1,0 +1,77 @@
+/**
+ * 送り直すと重複ができる書き込み（作成・複製）のうち、反映されたか分からないものの記録（陣 A4-7 T8a。CMP-261217-2355）。
+ *
+ * 排他のロック（対象ごと。`useViewWriteOperations`）とは別に、作った内容ごとに持つ。別の作成の成功・拒否・結果不明で
+ * 消えない。消えるのは次の場合だけ。
+ * - その内容が、送った後に取得した一覧で確認できた（送る前から一覧にあったグループは数えない）。
+ * - 利用者がその記録を消した。
+ * - スコープを離れた。
+ * ページを読み込み直すと消える（FE だけの対応の限界）。
+ */
+export interface CreatedContent {
+  readonly name: string
+  readonly targetRole: string
+  readonly permissions: readonly string[]
+  /** 複製元。 */
+  readonly sourceId?: number
+  /** 送る前の一覧にあったグループ。分からなければ null（一覧では確認できたことにしない）。 */
+  readonly knownIds: ReadonlySet<number> | null
+}
+
+export interface UnknownCreation extends CreatedContent {
+  readonly id: number
+  readonly kind: 'groupCreate' | 'groupDuplicate'
+  /** `team:7` の形。 */
+  readonly scope: string
+  /** この作成が内容を変える一覧のスコープ（`groupListScopes`）。 */
+  readonly lists: readonly string[]
+  /** 送った時点の通し番号。これより後に始まった取得で確認できる。 */
+  readonly tick: number
+  /** 一覧で確認できた（記録は役目を終えた）。 */
+  confirmed: boolean
+}
+
+interface ListedGroup {
+  id: number
+  name: string
+  targetRole?: string
+  permissions?: readonly string[]
+}
+
+const records = shallowReactive<UnknownCreation[]>([])
+let sequence = 0
+
+export function recordUnknownCreation(creation: Omit<UnknownCreation, 'id' | 'confirmed'>): UnknownCreation {
+  const record = reactive({ ...creation, id: ++sequence, confirmed: false }) as UnknownCreation
+  records.push(record)
+  return record
+}
+
+export const unknownCreationsOf = (scope: string | null, kind: UnknownCreation['kind']): UnknownCreation[] =>
+  records.filter(record => record.scope === scope && record.kind === kind)
+
+function removeWhere(matches: (record: UnknownCreation) => boolean): void {
+  for (let i = records.length - 1; i >= 0; i--) {
+    if (matches(records[i]!)) records.splice(i, 1)
+  }
+}
+export const dismissUnknownCreation = (id: number): void => removeWhere(record => record.id === id)
+export const dropUnknownCreations = (scope: string): void => removeWhere(record => record.scope === scope)
+export const clearUnknownCreations = (): void => removeWhere(() => true)
+
+function isCreated(record: UnknownCreation, group: ListedGroup): boolean {
+  if (!record.knownIds || record.knownIds.has(group.id)) return false
+  const permissions = new Set(group.permissions)
+  return group.name === record.name && group.targetRole === record.targetRole
+    && permissions.size === record.permissions.length && record.permissions.every(name => permissions.has(name))
+}
+
+/** 画面が採用した一覧（`started` に取得を始めた）で、作られたと確認できた記録を解消する。 */
+export function confirmUnknownCreations(scopes: readonly string[], started: number, groups: readonly ListedGroup[]): void {
+  removeWhere((record) => {
+    if (started <= record.tick || !record.lists.some(scope => scopes.includes(scope))) return false
+    if (!groups.some(group => isCreated(record, group))) return false
+    record.confirmed = true
+    return true
+  })
+}

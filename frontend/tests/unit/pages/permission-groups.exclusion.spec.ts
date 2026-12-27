@@ -203,12 +203,12 @@ describe('メンバー一覧と管理画面の排他', () => {
 const group = (permissions: string[] | undefined, extra: Record<string, unknown> = {}) =>
   ({ id: 1, name: 'G', targetRole: 'MEMBER', permissions, restrictedByExtendedScope: false, retainedByExtendedScope: [], ...extra })
 const CASES = [
-  ['権限なし', group([]), [], 'none', 'count', 0],
-  ['権限あり', group(['MANAGE_POSTS']), [], 'current', 'count', 1],
-  ['権限が取得できない', group(undefined), [], 'unknown', 'count_unknown', 0],
-  ['名前が隠れた権限だけ', group([], { restrictedByExtendedScope: true }), [], 'hidden', 'count_hidden', 0],
-  ['名前が隠れた権限を含む', group(['MANAGE_POSTS'], { restrictedByExtendedScope: true }), [], 'current+hidden', 'count_partial', 1],
-  ['画面で出さない権限だけ', group(['MANAGE_FILES']), ['MANAGE_FILES'], 'hidden', 'count', 1],
+  ['権限なし', group([]), 'none', 'count', 0],
+  ['権限あり', group(['MANAGE_POSTS']), 'current', 'count', 1],
+  ['権限が取得できない', group(undefined), 'unknown', 'count_unknown', 0],
+  ['名前が隠れた権限だけ', group([], { restrictedByExtendedScope: true }), 'hidden', 'count_hidden', 0],
+  ['名前が隠れた権限を含む', group(['MANAGE_POSTS'], { restrictedByExtendedScope: true }), 'current+hidden', 'count_partial', 1],
+  ['範囲外の名前だけ（画面で出さない）', group(['MANAGE_FILES']), 'hidden', 'count', 1],
 ] as const
 
 describe.each(['closed', 'unknown'] as const)('隠れている権限の表示（開閉 %s）', (closureState) => {
@@ -216,8 +216,8 @@ describe.each(['closed', 'unknown'] as const)('隠れている権限の表示（
     useFeatureFlagStore().closureState = closureState
   })
 
-  it.each(CASES)('%s: 内容は分かることだけを言う', async (_, value, hideNames, shown) => {
-    const w = await mountSuspended(PermissionGroupContent, { props: { group: value, hideNames } })
+  it.each(CASES)('%s: 内容は分かることだけを言う', async (_, value, shown) => {
+    const w = await mountSuspended(PermissionGroupContent, { props: { group: value, view: null } })
     const has = (id: string) => w.find(`[data-testid="pg-content-${id}-1"]`).exists()
     expect(has('unknown')).toBe(shown === 'unknown')
     expect(has('hidden')).toBe(shown.includes('hidden'))
@@ -230,7 +230,7 @@ describe.each(['closed', 'unknown'] as const)('隠れている権限の表示（
     }
   })
 
-  it.each(CASES)('%s: 一覧の件数は分かることだけを言う', async (_, value, _hide, _shown, key, count) => {
+  it.each(CASES)('%s: 一覧の件数は分かることだけを言う', async (_, value, _shown, key, count) => {
     const w = await mountSuspended(OrgPermissionGroupList, { props: { groups: [value as never] }, global: { stubs } })
     expect(w.find('[data-testid="group-count-1"]').text()).toBe(t(`teamAffiliations.permission_group_list.${key}`, { count }))
   })

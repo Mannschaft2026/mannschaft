@@ -37,7 +37,7 @@ async function mountOtherScreen() {
         listScopes: () => groupListScopes('team', 7),
       })
       otherWrite = () => writes.run({
-        target: viewTargetKeys.groupCreate(scope), hold: 'write', effect: { kind: 'groupCreate' }, sendable: () => 'target',
+        target: viewTargetKeys.groupCreate(scope), hold: 'write', effect: { kind: 'groupCreate', content: { name: 'g', targetRole: 'MEMBER', permissions: [], knownIds: null } }, sendable: () => 'target',
         write: async () => {}, onSuccess: () => {}, onFailure: () => {},
       })
       return () => h('div')

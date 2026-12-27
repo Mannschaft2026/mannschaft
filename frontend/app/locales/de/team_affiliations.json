@@ -5,7 +5,10 @@
       "duplicate": "Es ist unklar, ob die Gruppe dupliziert wurde. Prüfen Sie die Liste.",
       "same_name": "Die Liste enthält eine Gruppe mit demselben Namen. Prüfen Sie, ob es die gerade erstellte ist.",
       "resend": "Liste geprüft, erneut erstellen",
-      "duplicate_confirm": "Es ist unklar, ob das vorige Duplizieren von „{name}“ erfolgreich war. Möchten Sie es nach Prüfung der Liste erneut duplizieren?"
+      "duplicate_confirm": "Es ist unklar, ob das vorige Duplizieren von „{name}“ erfolgreich war. Möchten Sie es nach Prüfung der Liste erneut duplizieren?",
+      "record": "Erstellen von „{name}“",
+      "dismiss": "Liste geprüft, diesen Eintrag entfernen",
+      "duplicate_record": "Es ist unklar, ob „{name}“ erstellt wurde."
     },
     "title": "Zugehörige Organisationen verwalten",
     "discover": "Organisationen zum Beitreten finden",

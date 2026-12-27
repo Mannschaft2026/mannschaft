@@ -148,7 +148,7 @@ export function usePermissionGroupList<T, E = never>(
       extra.value = response.data.extra
       view.value = response.view
       generation.value++
-      confirmAdopted(listed, started)
+      confirmAdopted(listed, started, response.data.data as Parameters<typeof confirmAdopted>[2])
     }
     catch (error) {
       if (seq !== requestSeq) return 'discarded'

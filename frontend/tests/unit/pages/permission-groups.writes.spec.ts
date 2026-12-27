@@ -152,6 +152,11 @@ describe.each([
     expect(server.gets.groups - before).toBe(1)
     expect(sent()).toHaveLength(1)
     await fill(w)
+    // 結果が分からない作成の記録が残る間は、確認してからだけ作成できる。
+    if (outcome === 'unknown') {
+      expect(disabled(w, 'pf-submit')).toBe(true)
+      await w.find('[data-testid="pf-resend-allow"]').trigger('click')
+    }
     expect(disabled(w, 'pf-submit')).toBe(false)
   })
 })

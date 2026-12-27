@@ -94,7 +94,7 @@ function stalled(stage: Stage) {
   const request: ViewWriteRequest = {
     target: key(1),
     hold: 'refetch',
-    effect: { kind: 'groupCreate' },
+    effect: { kind: 'groupCreate', content: { name: 'g', targetRole: 'MEMBER', permissions: [], knownIds: null } },
     sendable: () => 'target',
     verify: stage === 'verify'
       ? async () => { await gate.promise }
@@ -122,7 +122,7 @@ function nextRequest(scope: number) {
   const request: ViewWriteRequest = {
     target: viewTargetKeys.group({ type: 'team', id: scope }, 2),
     hold: 'write',
-    effect: { kind: 'groupCreate' },
+    effect: { kind: 'groupCreate', content: { name: 'g', targetRole: 'MEMBER', permissions: [], knownIds: null } },
     sendable: () => 'next',
     write,
     onSuccess: () => {},

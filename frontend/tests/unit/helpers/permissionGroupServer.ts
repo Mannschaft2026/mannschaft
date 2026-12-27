@@ -114,6 +114,8 @@ export function createPermissionGroupServer() {
     memberTotal: null as null | number,
     /** 削除の要求を保存内容と割当に反映する（既定は反映しない）。 */
     applyDeletes: false,
+    /** 複製の要求を保存内容に反映する（既定は反映しない）。 */
+    duplicateApplies: false,
     /** メンバー一覧の総ページ数（1 ページ分だけを返す偽の BE）。 */
     memberTotalPages: 1,
     reset() {
@@ -153,6 +155,7 @@ export function createPermissionGroupServer() {
       server.roles = {}
       server.applyDeletes = false
       server.memberTotalPages = 1
+      server.duplicateApplies = false
     },
     flags() {
       if (server.failFlags) throw new Error('flags unavailable')
@@ -193,6 +196,11 @@ export function createPermissionGroupServer() {
             targetRole: body.targetRole,
             permissions: ALL_CATALOG.filter(c => body.permissionIds.includes(c.id)).map(c => c.name),
           })
+        }
+        const copied = server.duplicateApplies && url.match(/\/permission-groups\/(\d+)\/duplicate$/)
+        if (copied) {
+          const source = server.stored.find(g => g.id === Number(copied[1]))!
+          server.stored.push({ ...source, id: server.stored.length + 1, name: `${source.name} (コピー)` })
         }
         // 削除は保存内容と割当から外す。
         const removed = server.applyDeletes && method === 'DELETE' && url.match(/\/permission-groups\/(\d+)$/)

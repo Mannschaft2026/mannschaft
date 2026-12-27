@@ -958,6 +958,7 @@ async function save() {
             v-if="showsContent(group)"
             :group="group"
             :previous="consent.fingerprint(group.id)"
+            :view="view"
             class="ml-7 mt-1"
           />
         </li>

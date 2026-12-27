@@ -40,3 +40,9 @@ export function extendedScopeViewHeaders(view: ExtendedScopeView | null): {
 } {
   return view === null ? {} : { headers: { [EXTENDED_SCOPE_VIEW_HEADER]: view } }
 }
+
+/** ファイル共有の権限。範囲外の機能なので、開放が確かめられないときは名前を出さない。 */
+export const FILE_PERMISSION_NAMES: readonly string[] = ['MANAGE_FILES']
+/** この表示版の内容で、ファイル共有を出してよいか（閉鎖中・開閉や表示版が分からないときは出さない）。 */
+export const isFileSharingShown = (state: string, view: ExtendedScopeView | null): boolean =>
+  state === 'open' && view === 'OPEN'

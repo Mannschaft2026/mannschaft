@@ -101,8 +101,33 @@ async function save(w: Page) {
   await settle()
 }
 
+const allow = async (w: Page) => {
+  await find(w, 'pf-resend-allow').trigger('click')
+  await settle()
+}
+const reload = async (w: Page) => {
+  await (w.vm as unknown as { load: () => Promise<unknown> }).load()
+  await settle()
+}
+const records = (w: Page) => w.findAll('[data-testid="pf-unknown-record"]').map(record => record.text())
+async function reopen(w: Page, name = '新しいグループ') {
+  await find(w, 'pf-cancel').trigger('click')
+  await settle()
+  await fillCreate(w)
+  await w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').setValue(name)
+  await settle()
+}
+/** 通信が切れた後、サーバーへの反映は一覧の取り直しより後になる。 */
+async function failBeforeApplied(w: Page) {
+  server.rejectOnce = [503, 'COMMON_999']
+  await fillCreate(w)
+  await save(w)
+}
+const applyLate = (name = '新しいグループ') =>
+  server.stored.push({ id: server.stored.length + 1, name, targetRole: 'MEMBER', permissions: ['MANAGE_SCHEDULES'] })
+
 describe.each(PAGES)('%sの画面: 作成の結果が分からない', (_, page) => {
-  it.each(UNKNOWN)('%s: 分からないと伝え、選ぶまで送り直さない', async (_, arrange, applied) => {
+  it.each(UNKNOWN.filter(([, , applied]) => !applied))('%s: 分からないと伝え、選ぶまで送り直さない', async (_, arrange) => {
     const w = await mountPage(page)
     await fillCreate(w)
     arrange()
@@ -110,31 +135,95 @@ describe.each(PAGES)('%sの画面: 作成の結果が分からない', (_, page)
     expect(posts()).toBe(1)
     expect(find(w, 'pf-result-unknown').text()).toContain(i18n('unknown_outcome.create'))
     expect(find(w, 'pf-error').exists()).toBe(false)
-    expect(find(w, 'pg-content-4').exists()).toBe(applied)
     expect(disabled(w)).toBe(true)
     await save(w)
     await w.find('form').trigger('submit')
     await settle()
     expect(posts()).toBe(1)
-
-    await find(w, 'pf-resend-allow').trigger('click')
-    await settle()
+    await allow(w)
     expect(disabled(w)).toBe(false)
     await save(w)
     expect(posts()).toBe(2)
   })
 
-  it('閉じて開き直しても、選ぶまで送らない', async () => {
+  it.each(UNKNOWN.filter(([, , applied]) => applied))('%s: 一覧で確認できたら、作成済みとして送り直させない', async (_, arrange) => {
     const w = await mountPage(page)
     await fillCreate(w)
-    server.applyThenFail = 500
+    arrange()
     await save(w)
-    await w.find('[data-testid="pf-cancel"], [data-testid="admin-pg-cancel"]').trigger('click')
+    expect(submit(w).exists()).toBe(false)
+    expect(find(w, 'pf-result-unknown').exists()).toBe(false)
+    expect(find(w, 'pf-error').exists()).toBe(false)
+    await reopen(w)
+    expect(find(w, 'pf-result-unknown').exists()).toBe(false)
+    expect(disabled(w)).toBe(false)
+  })
+
+  it.each([
+    ['同じ入力', '新しいグループ'],
+    ['別の名前', '別のグループ'],
+  ])('開き直して%s: 一覧に無くても、確認してからだけ送る', async (_, name) => {
+    const w = await mountPage(page)
+    await failBeforeApplied(w)
+    await reopen(w, name)
+    expect(records(w)).toHaveLength(1)
+    expect(records(w)[0]).toContain('新しいグループ')
+    expect(disabled(w)).toBe(true)
+    await w.find('form').trigger('submit')
     await settle()
-    await fillCreate(w)
-    expect(find(w, 'pf-result-unknown').exists()).toBe(true)
+    expect(posts()).toBe(1)
+    await allow(w)
+    await save(w)
+    expect(posts()).toBe(2)
+  })
+
+  /** [別の作成の結末, 仕込み, 残る記録の名前] */
+  it.each([
+    ['成功', () => {}, ['新しいグループ']],
+    ['拒否', () => { server.rejectOnce = [400, 'COMMON_001'] }, ['新しいグループ']],
+    ['結果不明', () => { server.rejectOnce = [503, 'COMMON_999'] }, ['新しいグループ', '別のグループ']],
+  ] as const)('別の名前の作成が%sでも、前の記録は消えない', async (_, arrange, names) => {
+    const w = await mountPage(page)
+    await failBeforeApplied(w)
+    await reopen(w, '別のグループ')
+    await allow(w)
+    arrange()
+    await save(w)
+    await reopen(w)
+    expect(records(w)).toHaveLength(names.length)
+    names.forEach((name, index) => expect(records(w)[index]).toContain(name))
+    expect(disabled(w)).toBe(true)
+  })
+
+  it('反映が後から一覧に現れたら、記録は消える', async () => {
+    const w = await mountPage(page)
+    await failBeforeApplied(w)
+    applyLate()
+    await reload(w)
+    expect(find(w, 'pf-result-unknown').exists()).toBe(false)
+    expect(submit(w).exists()).toBe(false)
+    await reopen(w)
+    expect(disabled(w)).toBe(false)
+  })
+
+  it('送る前から一覧にあった同じ内容のグループでは、確認できたことにしない', async () => {
+    applyLate()
+    const w = await mountPage(page)
+    await failBeforeApplied(w)
+    await reload(w)
+    expect(records(w)).toHaveLength(1)
     expect(find(w, 'pg-content-4').exists()).toBe(true)
     expect(disabled(w)).toBe(true)
+  })
+
+  it('利用者が記録を消せば、ふつうに送れる', async () => {
+    const w = await mountPage(page)
+    await failBeforeApplied(w)
+    await find(w, 'pf-unknown-dismiss').trigger('click')
+    await settle()
+    expect(find(w, 'pf-result-unknown').exists()).toBe(false)
+    await save(w)
+    expect(posts()).toBe(2)
   })
 
   it('確定した拒否は、今までどおり送り直せる', async () => {
@@ -146,6 +235,39 @@ describe.each(PAGES)('%sの画面: 作成の結果が分からない', (_, page)
     expect(find(w, 'pf-result-unknown').exists()).toBe(false)
     expect(disabled(w)).toBe(false)
   })
+})
+
+describe('スコープを離れたら、記録は消える', () => {
+  it('管理画面でスコープを切り替えて戻る', async () => {
+    const w = await mountPage(AdminPermissionGroupsPage)
+    await failBeforeApplied(w)
+    await find(w, 'pf-cancel').trigger('click')
+    useScopeStore().setTeamScope(8, 'チームB')
+    await settle()
+    useScopeStore().setTeamScope(7, 'チームA')
+    await settle()
+    await fillCreate(w)
+    expect(find(w, 'pf-result-unknown').exists()).toBe(false)
+  })
+})
+
+describe('同じ名前のグループを示すときも、閉鎖中・開放が未確認ならファイル共有の名前を出さない', () => {
+  const file = () => useNuxtApp().$i18n.t('teamAffiliations.permission_names.MANAGE_FILES')
+  it.each(PAGES.flatMap(page => (['OPEN', 'CLOSED', 'UNCONFIRMED'] as const).map(view => [page[0], view, page[1]] as const)))(
+    '%s × %s', async (_, view, page) => {
+      server.view = view === 'CLOSED' ? 'CLOSED' : 'OPEN'
+      server.stored.push({ id: 4, name: '新しいグループ', targetRole: 'MEMBER', permissions: ['MANAGE_FILES'] })
+      const w = await mountPage(page)
+      await failBeforeApplied(w)
+      if (view === 'UNCONFIRMED') {
+        useFeatureFlagStore().closureState = 'unknown'
+        await w.vm.$nextTick()
+      }
+      const content = find(w, 'pg-content-4')
+      // 開放が未確認になった直後は取り直し中で、内容ごと出ないことがある。出ている場合も名前は出さない。
+      if (view !== 'UNCONFIRMED') expect(content.exists()).toBe(true)
+      expect(content.exists() && content.text().includes(file())).toBe(view === 'OPEN')
+    })
 })
 
 describe('管理画面の複製の結果が分からない', () => {
@@ -178,5 +300,40 @@ describe('管理画面の複製の結果が分からない', () => {
     await duplicate(w)
     expect(vi.mocked(confirm)).not.toHaveBeenCalled()
     expect(posts()).toBe(2)
+  })
+
+  it('反映されて一覧で確認できたら、複製できたと伝える', async () => {
+    const w = await mountPage(AdminPermissionGroupsPage)
+    server.applyThenFail = 500
+    server.duplicateApplies = true
+    await duplicate(w)
+    expect(boundary.success).toHaveBeenCalledWith(useNuxtApp().$i18n.t('adminConsole.permissionGroups.duplicated'))
+    await duplicate(w)
+    expect(vi.mocked(confirm)).not.toHaveBeenCalled()
+  })
+
+  it.each(['別のグループの複製が成功', '拒否'])('%sしても記録は残り、利用者が消すまで確認を求める', async (other) => {
+    const w = await mountPage(AdminPermissionGroupsPage)
+    server.rejectOnce = [503, 'COMMON_999']
+    await duplicate(w)
+    if (other === '拒否') {
+      vi.mocked(confirm).mockReturnValueOnce(true)
+      server.rejectOnce = [400, 'COMMON_001']
+      await duplicate(w)
+    }
+    else {
+      await find(w, 'permission-group-duplicate-1').trigger('click')
+      await settle()
+    }
+    vi.mocked(confirm).mockClear()
+    await duplicate(w)
+    expect(vi.mocked(confirm)).toHaveBeenCalledTimes(1)
+    await find(w, 'admin-pg-duplicate-unknown-dismiss').trigger('click')
+    await settle()
+    const before = posts()
+    vi.mocked(confirm).mockClear()
+    await duplicate(w)
+    expect(vi.mocked(confirm)).not.toHaveBeenCalled()
+    expect(posts()).toBe(before + 1)
   })
 })

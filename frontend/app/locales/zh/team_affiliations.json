@@ -5,7 +5,10 @@
       "duplicate": "无法确认是否已复制。请查看列表。",
       "same_name": "列表中有同名的组。请确认是否为本次创建的组。",
       "resend": "已确认列表，再次创建",
-      "duplicate_confirm": "无法确认上次对“{name}”的复制是否成功。确认列表后，要再次复制吗？"
+      "duplicate_confirm": "无法确认上次对“{name}”的复制是否成功。确认列表后，要再次复制吗？",
+      "record": "创建“{name}”",
+      "dismiss": "已确认列表，删除此记录",
+      "duplicate_record": "无法确认“{name}”是否已创建。"
     },
     "title": "所属组织管理",
     "discover": "寻找可加入的组织",

@@ -21,7 +21,9 @@ import { memberWriteBusy, type MemberRow } from '~/composables/useMemberRowWrite
 import type { MemberScope } from '~/composables/writeResync'
 import { captureScope } from '~/utils/captureScope'
 import { useDialogRetention, useRetainedRow } from '~/composables/useDialogRetention'
-import { UNKNOWN_OUTCOME_KEYS } from '~/composables/writeResync'
+import type { UnknownCreation } from '~/composables/unknownCreations'
+import { isFileSharingShown } from '~/constants/extendedScopeView'
+import { DUPLICATE_NAME_SUFFIX, UNKNOWN_OUTCOME_KEYS } from '~/composables/writeResync'
 import PermissionGroupContent from '~/components/team/PermissionGroupContent.vue'
 import { useConsentBasis } from '~/composables/useConsentBasis'
 import { parseIdText } from '~/utils/digitText'
@@ -222,7 +224,7 @@ async function retryEditable() {
 }
 
 /** ファイル共有は範囲外。閉鎖中・開閉が未取得や取得失敗のときは選択肢を出さない。 */
-const fileOptionsAvailable = computed(() => featureFlags.closureState === 'open' && view.value === 'OPEN')
+const fileOptionsAvailable = computed(() => isFileSharingShown(featureFlags.closureState, view.value))
 
 const showAssignDialog = ref(false)
 /**
@@ -552,22 +554,40 @@ async function duplicateGroup(group: AdminPermissionGroup) {
     latest => latest.restrictedByExtendedScope ? t('teamAffiliations.group_form.extended_scope_restricted') : null)
 }
 
+/** 反映されたか分からない複製。 */
+const duplicateRecords = computed(() => writes.unknownCreations('groupDuplicate'))
+
 async function duplicate(group: AdminPermissionGroup) {
   const formView = view.value
   const target = keyOf.duplicate(group.id)
   // 前の複製の結果が分からないままなら、一覧を確かめてもらってからだけ送り直す。
-  if (writes.resultUnknown(target) && !confirm(t('teamAffiliations.unknown_outcome.duplicate_confirm', { name: group.name }))) return
+  if (duplicateRecords.value.some(record => record.sourceId === group.id)
+    && !confirm(t('teamAffiliations.unknown_outcome.duplicate_confirm', { name: group.name }))) return
+  const shown = shownRow(group)
+  const content = {
+    name: `${shown.name}${DUPLICATE_NAME_SUFFIX}`,
+    targetRole: shown.targetRole ?? '',
+    permissions: shown.permissions ?? [],
+    sourceId: group.id,
+    knownIds: new Set(groups.value.map(item => item.id)),
+  }
+  /** この送信が反映されたか分からなかった場合の記録。 */
+  let unknown: UnknownCreation | null = null
   await writes.run({
     target,
     hold: 'write',
-    effect: { kind: 'groupDuplicate' },
+    effect: { kind: 'groupDuplicate', content },
+    onUnknown: (record) => {
+      unknown = record
+    },
     sendable: () => rowSendable(group.id, unrestricted),
     verify: verifyShown(shownRow(group), formView),
     write: () => groupApi.duplicatePermissionGroup(group.id, formView),
     onSuccess: () => success(t('adminConsole.permissionGroups.duplicated')),
-    onFailure: (_, error) => onRowFailure(error, writes.resultUnknown(target)
-      ? t(UNKNOWN_OUTCOME_KEYS.groupDuplicate)
-      : t('adminConsole.permissionGroups.duplicateError')),
+    onFailure: (_, error) => {
+      if (unknown?.confirmed) success(t('adminConsole.permissionGroups.duplicated'))
+      else onRowFailure(error, unknown ? t(UNKNOWN_OUTCOME_KEYS.groupDuplicate) : t('adminConsole.permissionGroups.duplicateError'))
+    },
   })
 }
 
@@ -744,6 +764,18 @@ whenAdminGuardReady(ready, () => {
       >
         {{ t('adminConsole.permissionGroups.adminOnlyNotice') }}
       </Message>
+      <Message v-for="record in duplicateRecords" :key="record.id" severity="warn" data-testid="admin-pg-duplicate-unknown">
+        <div class="flex items-center justify-between gap-2">
+          <span>{{ t('teamAffiliations.unknown_outcome.duplicate_record', { name: record.name }) }}</span>
+          <Button
+            :label="t('teamAffiliations.unknown_outcome.dismiss')"
+            size="small"
+            text
+            data-testid="admin-pg-duplicate-unknown-dismiss"
+            @click="writes.dismissUnknownCreation(record.id)"
+          />
+        </div>
+      </Message>
       <DataTable :value="groups" striped-rows data-key="id">
         <template #empty>
           <div class="py-8 text-center text-surface-500">{{ t('adminConsole.permissionGroups.empty') }}</div>
@@ -828,7 +860,7 @@ whenAdminGuardReady(ready, () => {
           v-if="selectedGroup"
           :group="selectedGroup"
           :previous="consent.fingerprint(selectedGroup.id)"
-          :hide-names="fileOptionsAvailable ? [] : ['MANAGE_FILES']"
+          :view="view"
         />
         <Message v-if="assignRestricted" severity="warn" data-testid="admin-pg-assign-restricted">
           {{ t('teamAffiliations.group_form.extended_scope_restricted') }}

@@ -85,8 +85,8 @@ const row = { scopeType: 'team' as const, scopeIds: [7, 'team-1'], userId: 42 }
 const members = { scopeType: 'team' as const, scopeIds: [7, 'team-1'] }
 /** 書き込みの種類ごとに、BE が変えるメンバー行（`PermissionGroupService`）。 */
 const EFFECTS: [PermissionWrite, 'none' | 'row' | 'all'][] = [
-  [{ kind: 'groupCreate' }, 'none'],
-  [{ kind: 'groupDuplicate' }, 'none'],
+  [{ kind: 'groupCreate', content: { name: 'g', targetRole: 'MEMBER', permissions: [], knownIds: null } }, 'none'],
+  [{ kind: 'groupDuplicate', content: { name: 'g', targetRole: 'MEMBER', permissions: [], knownIds: null } }, 'none'],
   [{ kind: 'groupUpdate', members }, 'all'],
   [{ kind: 'groupDelete', members }, 'all'],
   [{ kind: 'assignmentReplace', row }, 'row'],

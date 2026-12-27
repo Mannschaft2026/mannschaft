@@ -29,7 +29,8 @@
  */
 import { LAPSED, useGenerationActivity } from '~/composables/useGenerationActivity'
 import { beginMemberRowWrite, beginMemberScopeWrite, memberWriteBusy, resetMemberRowWrites } from '~/composables/useMemberRowWrites'
-import { RESEND_EFFECT, WRITE_RESYNC, type PermissionWrite } from '~/composables/writeResync'
+import { WRITE_RESYNC, type PermissionWrite } from '~/composables/writeResync'
+import { clearUnknownCreations, confirmUnknownCreations, dismissUnknownCreation, dropUnknownCreations, recordUnknownCreation, unknownCreationsOf, type UnknownCreation } from '~/composables/unknownCreations'
 import { isUnknownWriteOutcome } from '~/utils/loadError'
 import type { StaleKind } from '~/utils/classifyStaleBaseline'
 import { computed, inject, provide, ref, type InjectionKey, type Ref } from 'vue'
@@ -229,11 +230,6 @@ const writingKeys = shallowReactive(new Set<string>())
 const unsettledKeys = shallowReactive(new Set<string>())
 /** 送った書き込みの結果が分からず、まだ取り直せていない対象。取り直せるまで次の書き込みを送らない。 */
 const unconfirmedKeys = shallowReactive(new Set<string>())
-/**
- * 送り直すと重複ができる書き込みの結果が分からない対象。取り直しても反映の有無は機械的には分からないので、次に
- * 送るまで残す（画面を開き直しても分かる）。送り直しを利用者に選ばせるのは、呼び出し側の画面（`resultUnknown`）。
- */
-const unknownResends = shallowReactive(new Set<string>())
 function unlock(key: string): void {
   locks.delete(key)
   unsettledKeys.delete(key)
@@ -258,7 +254,8 @@ function sweep(key: string): void {
  * 一時的な失敗で残ったロックは、ここ（次の取得の成功）で必ず解ける。画面ごとの値の変化の監視に解消を頼らない。
  * 一覧が値を持たないロック（メンバーの割当）と `foreign` のロックは、値を持つ画面の `fetchLatest` が解く（`hold` の契約）。
  */
-export function confirmAdopted(scopes: string[], started: number): void {
+export function confirmAdopted(scopes: string[], started: number, groups?: Parameters<typeof confirmUnknownCreations>[2]): void {
+  if (groups) confirmUnknownCreations(scopes, started, groups)
   for (const [key, lock] of [...locks]) {
     if (writingKeys.has(key) || started <= lock.mark || !lock.lists.some(scope => scopes.includes(scope))) continue
     if (lock.listHeld && !lock.foreign) {
@@ -365,7 +362,7 @@ export function resetViewWriteLocks(): void {
   unconfirmedKeys.clear()
   resetMemberRowWrites()
   locks.clear()
-  unknownResends.clear()
+  clearUnknownCreations()
   writingKeys.clear()
   unsettledKeys.clear()
   openInputs.clear()
@@ -424,6 +421,8 @@ export interface ViewWriteRequest {
   onSuccess: (current: boolean) => void
   /** 開閉に由来せず示すべき失敗（古い操作の拒否を含む）。照合の不一致は `StaleBaselineError`。 */
   onFailure: (current: boolean, error: unknown) => void
+  /** 作成・複製が反映されたか分からず、記録した（`onFailure` より先に呼ぶ）。 */
+  onUnknown?: (record: UnknownCreation) => void
   /** 操作が今も有効なときだけ、最後に呼ぶ（送信中の表示を戻す）。 */
   onFinish?: () => void
   /**
@@ -547,7 +546,11 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   }
 
   if (isClientRuntime()) {
-    watch(currentScope, () => {
+    /** 読み込み中の一時的な「不明」は、離れたことにしない。 */
+    let lastScope = currentScope()
+    watch(currentScope, (now) => {
+      if (now !== null && lastScope !== null && now !== lastScope) dropUnknownCreations(lastScope)
+      lastScope = now ?? lastScope
       depart()
       invalidate()
       for (const key of [...locks.keys()]) sweep(key)
@@ -871,6 +874,8 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     }
     const startedPage = pageScope()
     const startedView = currentScope()
+    const startedLists = options.listScopes?.() ?? []
+    let sentTick = 0
     /** スコープを切り替えた後の結果は、切替先の通知・入力に出さない。 */
     const sameScope = () => {
       const view = currentScope()
@@ -905,7 +910,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       if (disposed || !operation.isCurrent() || request.sendable() !== sending) throw new AbandonedWriteError()
       sent = true
       advance('sent')
-      unknownResends.delete(request.target)
+      sentTick = loadTick
       const writing = request.write()
       track(writing)
       await writing
@@ -917,7 +922,12 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         const unknown = !extendedScopeRejection(error) && isUnknownWriteOutcome(error)
         advance(unknown ? 'unknown' : 'settled')
         members(unknown)
-        if (unknown && RESEND_EFFECT[request.effect.kind] === 'duplicate') unknownResends.add(request.target)
+        const startedScope = startedView
+        if (unknown && startedScope !== null && (request.effect.kind === 'groupCreate' || request.effect.kind === 'groupDuplicate')) {
+          request.onUnknown?.(recordUnknownCreation({
+            ...request.effect.content, kind: request.effect.kind, scope: startedScope, lists: startedLists, tick: sentTick,
+          }))
+        }
       }
       const handled = sent
         ? await operation.failed(error)
@@ -943,10 +953,10 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     for (const key of [...locks.keys()]) sweep(key)
   })
 
-  /** 送り直すと重複ができる書き込みの結果が分からないままか。 */
-  const resultUnknown = (key: string): boolean => unknownResends.has(key)
+  /** 今のスコープの、反映されたか分からない作成・複製（`unknownCreations`）。 */
+  const unknownCreations = (kind: UnknownCreation['kind']) => unknownCreationsOf(currentScope(), kind)
 
-  return { run, resultUnknown, invalidate, outcomeSettled, notifiedReload, announcingReload, isLocked, isWriting, isBusy, rewrittenElsewhere, written, settle, fetchLatest }
+  return { run, unknownCreations, dismissUnknownCreation, invalidate, outcomeSettled, notifiedReload, announcingReload, isLocked, isWriting, isBusy, rewrittenElsewhere, written, settle, fetchLatest }
 }
 
 /** テストで、モジュール共有の状態に溜まっている件数を確かめる。 */

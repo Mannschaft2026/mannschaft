@@ -3,21 +3,26 @@
  * 同意の対象になる権限グループの内容（陣 A4-7 T8a。CMP-261217-2355）。同意を求める箇所は、これで内容をその場に出す。
  * `previous` は前に同意した（見た）内容の指紋で、渡せば差分も出す。
  */
+import { FILE_PERMISSION_NAMES, isFileSharingShown, type ExtendedScopeView } from '~/constants/extendedScopeView'
 import { groupContentChange } from '~/utils/permissionGroupFingerprint'
 import { permissionLabel, targetRoleLabel } from '~/utils/permissionLabel'
 
 const props = defineProps<{
   group: { id: number, name: string }
   previous?: string
-  /** この画面では名前を出さない権限（含まれていれば「表示できない」と出す）。 */
-  hideNames?: readonly string[]
+  /**
+   * `group` を取った応答の表示版。必須（ファイル共有の名前を出すかを、ここだけで決める。出せないときは
+   * 「表示できない」と出す）。
+   */
+  view: ExtendedScopeView | null
 }>()
 
 const { t } = useI18n()
 const featureFlags = useFeatureFlagStore()
 /** 閉鎖中と分かっているときだけ「提供していない機能」と言う。開閉が分からなければ、表示できないことだけを言う。 */
 const hiddenKey = computed(() => featureFlags.closureState === 'closed' ? 'hidden' : 'hidden_unconfirmed')
-const change = computed(() => groupContentChange(props.previous, props.group, props.hideNames))
+const hideNames = computed(() => isFileSharingShown(featureFlags.closureState, props.view) ? [] : FILE_PERMISSION_NAMES)
+const change = computed(() => groupContentChange(props.previous, props.group, hideNames.value))
 const labels = (codes: readonly string[]) => codes.map(code => permissionLabel(t, code)).join(', ')
 </script>
 

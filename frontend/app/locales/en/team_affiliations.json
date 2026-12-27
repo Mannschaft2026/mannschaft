@@ -5,7 +5,10 @@
       "duplicate": "We could not tell whether the group was duplicated. Check the list.",
       "same_name": "The list has a group with the same name. Check whether it is the one you just created.",
       "resend": "I checked the list; create it again",
-      "duplicate_confirm": "We could not tell whether the previous duplication of \"{name}\" succeeded. Have you checked the list, and do you want to duplicate it again?"
+      "duplicate_confirm": "We could not tell whether the previous duplication of \"{name}\" succeeded. Have you checked the list, and do you want to duplicate it again?",
+      "record": "Creating \"{name}\"",
+      "dismiss": "I checked the list; remove this record",
+      "duplicate_record": "We could not tell whether \"{name}\" was created."
     },
     "title": "Affiliated organizations",
     "discover": "Find organizations to join",
