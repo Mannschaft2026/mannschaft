@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 物件掲示板サービス。
@@ -231,16 +232,36 @@ public class PropertyListingService {
     }
 
     /**
-     * 問い合わせ一覧を取得する。
-     * 認可: 物件が実在するスコープ（entity由来）のメンバーのみ閲覧可能。
+     * チームの物件の問い合わせ一覧を取得する。
+     * 認可: 指定チームの ADMIN/DEPUTY_ADMIN と、正式な会員である投稿者本人のみ閲覧可能。
      */
-    public List<InquiryResponse> listInquiries(Long actorUserId, Long listingId) {
-        DwellingUnitEntity unit = findUnitForListing(listingId);
-        scopeContentAccessGate.checkScopeContentAccess(actorUserId, unit.resolveScopeId(), unit.getScopeType());
+    public List<InquiryResponse> listInquiriesByTeam(Long actorUserId, Long teamId, Long listingId) {
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
+        return listVisibleInquiries(actorUserId, teamId, "TEAM", listingRepository.findByIdAndTeamId(listingId, teamId));
+    }
 
-        List<PropertyListingInquiryEntity> entities =
-                inquiryRepository.findByListingIdOrderByCreatedAtDesc(listingId);
-        return residentMapper.toInquiryResponseList(entities);
+    /**
+     * 組織の物件の問い合わせ一覧を取得する。
+     * 認可: 指定組織の ADMIN/DEPUTY_ADMIN と、正式な会員である投稿者本人のみ閲覧可能。
+     */
+    public List<InquiryResponse> listInquiriesByOrganization(Long actorUserId, Long orgId, Long listingId) {
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
+        return listVisibleInquiries(actorUserId, orgId, "ORGANIZATION",
+                listingRepository.findByIdAndOrganizationId(listingId, orgId));
+    }
+
+    /** 在籍を確かめた後の、対象のスコープ・役割の判定（F09.1 §2「閲覧できる範囲」）。 */
+    private List<InquiryResponse> listVisibleInquiries(Long actorUserId, Long scopeId, String scopeType,
+                                                       Optional<PropertyListingEntity> listingInScope) {
+        PropertyListingEntity listing = listingInScope
+                .orElseThrow(() -> new BusinessException(ResidentErrorCode.LISTING_NOT_FOUND));
+        boolean regularMemberLister = actorUserId.equals(listing.getListedBy())
+                && scopeContentAccessGate.isScopeRegularMemberOrAbove(actorUserId, scopeId, scopeType);
+        if (!regularMemberLister) {
+            scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(actorUserId, scopeId, scopeType);
+        }
+        return residentMapper.toInquiryResponseList(
+                inquiryRepository.findByListingIdOrderByCreatedAtDesc(listing.getId()));
     }
 
     /**

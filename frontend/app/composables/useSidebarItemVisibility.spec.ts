@@ -154,4 +154,14 @@ describe('isSidebarItemVisible（BaseSidebar.isItemVisible の純関数化）', 
     expect(isSidebarItemVisible(permissionGroups, ctx({ roleName: 'SYSTEM_ADMIN', isScopeAdmin: false, isAdmin: true, isAdminOrDeputy: true, canManageScope: false, operatorBypass: true }))).toBe(false)
     expect(isSidebarItemVisible(permissionGroups, ctx({ canManageScope: true, memberLensActive: true }))).toBe(false)
   })
+
+  it('CMP-261226-0545: scope-admin-or-deputy でもモジュールを持つ項目は、そのモジュールが有効なときだけ出す', () => {
+    const residents: SidebarItem = { labelKey: 'x', icon: '', path: 'residents', moduleSlug: 'resident_register', requiredRole: 'DEPUTY_ADMIN', access: 'scope-admin-or-deputy' }
+    const enabled = new Set(['resident_register'])
+    expect(isSidebarItemVisible(residents, ctx({ canManageScope: true, enabledModuleSlugs: enabled }))).toBe(true)
+    expect(isSidebarItemVisible(residents, ctx({ canManageScope: true, enabledModuleSlugs: new Set(['other']) }))).toBe(false)
+    expect(isSidebarItemVisible(residents, ctx({ canManageScope: true, enabledModuleSlugs: new Set(), operatorBypass: true }))).toBe(false)
+    expect(isSidebarItemVisible(residents, ctx({ canManageScope: false, enabledModuleSlugs: enabled }))).toBe(false)
+    expect(isSidebarItemVisible(residents, ctx({ canManageScope: true, enabledModuleSlugs: enabled, memberLensActive: true }))).toBe(false)
+  })
 })
