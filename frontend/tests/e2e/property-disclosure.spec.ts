@@ -262,7 +262,7 @@ async function setupAuthMock(page: Page): Promise<void> {
 
 /** 所属組織の一覧と、その組織での自分の権限。 */
 async function setupAccessMock(page: Page, roleName: 'ADMIN' | 'MEMBER'): Promise<void> {
-  await page.route('**/api/v1/me/organizations', async (route) => {
+  await page.route(/\/api\/v1\/me\/organizations(\?|$)/, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -292,7 +292,13 @@ async function setupTemplateMock(page: Page, state: MockState): Promise<void> {
     const url = route.request().url()
     const method = route.request().method()
 
-    // 単体取得 /disclosure-templates/{id}
+    // organizationId は BE の必須パラメータ。無い要求は本物と同じく 400 にする
+    if (method === 'GET' && new URL(url).searchParams.get('organizationId') !== String(ORG_ID)) {
+      await route.fulfill({ status: 400, contentType: 'application/json', body: '{}' })
+      return
+    }
+
+    // 単体取得 /disclosure-templates/{id}?organizationId=
     const single = url.match(/\/disclosure-templates\/(\d+)(?:\?|$)/)
     if (single && method === 'GET') {
       const id = Number(single[1])

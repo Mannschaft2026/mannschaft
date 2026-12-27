@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 }))
 mockNuxtImport('useApi', () => () => (url: string, options?: { method?: string }) => {
   const path = url.split('?')[0]!
-  if (path === '/api/v1/me/organizations') return mocks.myOrganizations()
+  if (path === '/api/v1/me/organizations') return mocks.myOrganizations(url)
   if (path.endsWith('/me/permissions')) return mocks.getPermissions(path)
   if (path.includes('/disclosure-')) return mocks.disclosure(path, options?.method ?? 'GET')
   return Promise.reject(new Error(`想定外の API: ${path}`))
@@ -118,6 +118,17 @@ describe.each([
     expect(mocks.disclosure).not.toHaveBeenCalled()
     expect(mocks.notify).not.toHaveBeenCalled()
     expectNoContent()
+  })
+
+  it('アーカイブ済みの組織の管理者にも中身を出す', async () => {
+    // BE は includeArchived=true のときだけ、アーカイブ済みの組織を所属一覧に含める
+    mocks.myOrganizations.mockImplementation(async (url: string) =>
+      new URLSearchParams(url.split('?')[1]).get('includeArchived') === 'true' ? organizations : { data: [] })
+    mocks.getPermissions.mockResolvedValue(access('ADMIN', true))
+    await mountPage()
+
+    expect(testid('disclosure-access-denied').exists()).toBe(false)
+    expect(shown()).toContain('組織7の内容')
   })
 
   it.each(['999', 'other-org'])('所属していない組織（%s）は権限が無い旨にする', async (query) => {

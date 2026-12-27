@@ -53,7 +53,9 @@ export function useDisclosureAccess(organizationId: Ref<string>) {
     const requested = organizationId.value
     if (!requested) return
     try {
-      const res = await api<{ data: Array<{ id: number; slug: string }> }>('/api/v1/me/organizations')
+      // アーカイブ済みの組織は既定では含まれない。含めないと、その管理者が「権限なし」になる
+      const res = await api<{ data: Array<{ id: number; slug: string }> }>(
+        '/api/v1/me/organizations?includeArchived=true')
       if (!isCurrent()) return
       const organizations = res.data ?? []
       const organization = organizations.find(o => String(o.id) === requested)
