@@ -82312,6 +82312,7 @@ export interface components {
         EffectivePermissionsResponse: {
             canCreateVoteSession?: boolean;
             canGrantAdminOnlyPermissions?: boolean;
+            canManageRecruitments?: boolean;
             canManageReservations?: boolean;
             permissions?: string[];
             roleName?: string;

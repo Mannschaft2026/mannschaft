@@ -1175,3 +1175,16 @@ D-3T は 6 行削除・2 行追加（差し引き −4）、D-5 は 4 行削除�
 | D-3（f14374b1） | 同上 | 同上（4） | 同上 |
 
 D-5・D-3 とも 4 行の付け替えのみ（行数の増減 0）。新しい依存先・入口は 0、refreeze はしない。D-3T は変わらない（門は D-3T の認可境界で、展開はそこで止まる）。付け替えはマスター裁可待ち。
+
+## 2026-12-27 CMP-261217-1436 募集管理の判定を取引の外へ出したことによる D-3T の削除（縮むだけ）
+
+CMP-261217-1436 PR-1（募集の管理を「在籍中の ADMIN」か「`MANAGE_RECRUITMENTS` を持つ在籍中の DEPUTY_ADMIN」に揃える）。募集の作成・テンプレートからの作成・テンプレートの作成の認可を、tx 本体（`RecruitmentListingService#create` / `#createFromTemplate`、`RecruitmentTemplateService#create`）から外し、tx の外の `RecruitmentListingFacade` が募集管理の門（`RecruitmentManageAccessGate#canManage`）で行う形にした。tx 本体が役割の Repository に届かなくなったため、絞り込み無しの `archUnitTest` が次の D-3T の行を自動で消した。
+
+| ストア | 入口 | 依存先 Repository | 変更 |
+|---|---|---|---|
+| D-3T（296295dd） | `RecruitmentListingService.create(...)` | `role.repository.RoleRepository`（1） | 削除（取引の中の管理者判定をなくした） |
+| D-3T（296295dd） | `RecruitmentListingService.createFromTemplate(...)` | `role.repository.RoleRepository`（1） | 削除（同上） |
+| D-3T（296295dd） | `PersonalMarketListingService.create(...)` | `role.repository.RoleRepository`（1） | 削除（`RecruitmentListingService#create` 経由の到達が消えた） |
+| D-3T（296295dd） | `RecruitmentTemplateService.create(...)` | `role.repository.RoleRepository`・`role.repository.UserRoleRepository`（2） | 削除（同上） |
+
+D-3T は 5 行削除・追加 0。新しい依存先・入口は 0、refreeze はしない。D-1・D-3・D-5・D-1 API 境界・UUID・`stored.rules` は変更していない。門は `AuthzTxFacadeRegistryArchTest` の認可クラスに登録し、tx 本体から届かないこと（R1）を確かめている。

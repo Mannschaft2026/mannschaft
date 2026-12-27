@@ -11,7 +11,6 @@ import com.mannschaft.app.recruitment.dto.RecruitmentTemplateCreateRequest;
 import com.mannschaft.app.recruitment.dto.RecruitmentTemplateResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentTemplateUpdateRequest;
 import com.mannschaft.app.recruitment.service.RecruitmentListingFacade;
-import com.mannschaft.app.recruitment.service.RecruitmentListingService;
 import com.mannschaft.app.recruitment.service.RecruitmentTemplateService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -42,7 +41,6 @@ import org.springframework.web.bind.annotation.RestController;
 public class RecruitmentTemplateController {
 
     private final RecruitmentTemplateService templateService;
-    private final RecruitmentListingService listingService;
     private final RecruitmentListingFacade listingFacade;
 
     // ===========================================
@@ -50,11 +48,11 @@ public class RecruitmentTemplateController {
     // ===========================================
 
     @PostMapping("/api/v1/teams/{teamId}/recruitment-templates")
-    @Operation(summary = "チームの募集テンプレート作成", description = "ADMIN/DEPUTY_ADMIN 権限が必要")
+    @Operation(summary = "チームの募集テンプレート作成", description = "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能")
     public ResponseEntity<ApiResponse<RecruitmentTemplateResponse>> createForTeam(
             @PathVariable Long teamId,
             @Valid @RequestBody RecruitmentTemplateCreateRequest request) {
-        RecruitmentTemplateResponse response = templateService.create(
+        RecruitmentTemplateResponse response = listingFacade.createTemplate(
                 RecruitmentScopeType.TEAM, teamId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -75,11 +73,11 @@ public class RecruitmentTemplateController {
 
     @PostMapping("/api/v1/teams/{teamId}/recruitment-listings/from-template")
     @Operation(summary = "チームの募集テンプレートから募集枠作成",
-            description = "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302")
+            description = "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302")
     public ResponseEntity<ApiResponse<RecruitmentListingResponse>> createFromTemplateForTeam(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateFromTemplateRequest request) {
-        RecruitmentListingResponse response = listingService.createFromTemplate(
+        RecruitmentListingResponse response = listingFacade.createFromTemplate(
                 RecruitmentScopeType.TEAM, teamId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -89,11 +87,11 @@ public class RecruitmentTemplateController {
     // ===========================================
 
     @PostMapping("/api/v1/organizations/{orgId}/recruitment-templates")
-    @Operation(summary = "組織の募集テンプレート作成", description = "ADMIN/DEPUTY_ADMIN 権限が必要")
+    @Operation(summary = "組織の募集テンプレート作成", description = "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能")
     public ResponseEntity<ApiResponse<RecruitmentTemplateResponse>> createForOrg(
             @PathVariable Long orgId,
             @Valid @RequestBody RecruitmentTemplateCreateRequest request) {
-        RecruitmentTemplateResponse response = templateService.create(
+        RecruitmentTemplateResponse response = listingFacade.createTemplate(
                 RecruitmentScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -114,11 +112,11 @@ public class RecruitmentTemplateController {
 
     @PostMapping("/api/v1/organizations/{orgId}/recruitment-listings/from-template")
     @Operation(summary = "組織の募集テンプレートから募集枠作成",
-            description = "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302")
+            description = "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302")
     public ResponseEntity<ApiResponse<RecruitmentListingResponse>> createFromTemplateForOrg(
             @PathVariable Long orgId,
             @Valid @RequestBody CreateFromTemplateRequest request) {
-        RecruitmentListingResponse response = listingService.createFromTemplate(
+        RecruitmentListingResponse response = listingFacade.createFromTemplate(
                 RecruitmentScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -136,7 +134,7 @@ public class RecruitmentTemplateController {
     }
 
     @PatchMapping("/api/v1/recruitment-templates/{id}")
-    @Operation(summary = "募集テンプレート編集", description = "ADMIN/DEPUTY_ADMIN 権限が必要")
+    @Operation(summary = "募集テンプレート編集", description = "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能")
     public ResponseEntity<ApiResponse<RecruitmentTemplateResponse>> updateTemplate(
             @PathVariable Long id,
             @Valid @RequestBody RecruitmentTemplateUpdateRequest request) {
@@ -145,7 +143,7 @@ public class RecruitmentTemplateController {
     }
 
     @PostMapping("/api/v1/recruitment-templates/{id}/archive")
-    @Operation(summary = "募集テンプレート論理削除（アーカイブ）", description = "ADMIN/DEPUTY_ADMIN 権限が必要")
+    @Operation(summary = "募集テンプレート論理削除（アーカイブ）", description = "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能")
     public ResponseEntity<Void> archiveTemplate(@PathVariable Long id) {
         listingFacade.archiveTemplate(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();

@@ -88,6 +88,13 @@ class AuthzTxFacadeRegistryArchTest {
      */
     static final String RESERVATION_GATE = "com.mannschaft.app.reservation.service.ReservationManageAccessGate";
 
+    /**
+     * 募集管理の認可クラス（CMP-261217-1436）。ADMIN と MANAGE_RECRUITMENTS を持つ在籍中の DEPUTY_ADMIN だけに募集（札）と
+     * テンプレートの管理を許す。R3 では募集の Facade がここへ届くことを、R4 では tx 本体がここへ届かない（判定は Facade で行う）
+     * ことを検査する。SYSTEM_ADMIN を特別扱いしない。
+     */
+    static final String RECRUITMENT_GATE = "com.mannschaft.app.recruitment.service.RecruitmentManageAccessGate";
+
     private static final String SHIFT = "com.mannschaft.app.shift.";
     private static final String REC = "com.mannschaft.app.recruitment.";
     private static final String RSV = "com.mannschaft.app.reservation.";
@@ -197,6 +204,14 @@ class AuthzTxFacadeRegistryArchTest {
         // （募集詳細 GET は tx 本体に可視性判定が残るため除外表）
         add(list, "W5周辺", REC + "controller.RecruitmentApplicationController", REC + "service.RecruitmentListingFacade",
                 "apply");
+        // 1436: CMP-261217-1436 募集の作成・テンプレートからの作成・テンプレートの作成も Facade で募集管理の門を通す
+        // （tx 本体 RecruitmentListingService#create / createFromTemplate・RecruitmentTemplateService#create から認可を抜いた）
+        add(list, "1436", REC + "controller.TeamRecruitmentListingController", REC + "service.RecruitmentListingFacade",
+                "create");
+        add(list, "1436", REC + "controller.OrganizationRecruitmentListingController",
+                REC + "service.RecruitmentListingFacade", "create");
+        add(list, "1436", REC + "controller.RecruitmentTemplateController", REC + "service.RecruitmentListingFacade",
+                "createForTeam", "createForOrg", "createFromTemplateForTeam", "createFromTemplateForOrg");
         // W6a: schedules・slots・remind・PDF
         add(list, "W6a", SHIFT + "controller.ShiftScheduleController", SHIFT + "service.ShiftScheduleFacade",
                 "listSchedules", "getSchedule", "createSchedule", "updateSchedule", "deleteSchedule", "transitionStatus",
@@ -349,7 +364,7 @@ class AuthzTxFacadeRegistryArchTest {
                     + "findOrThrow・estimateFee は認可を持たない参照。W5 の対象外（試算の作り替えは別課題）で、"
                     + "tx 本体の直呼びが残るため R1 に通せない");
 
-    static final Rules RULES = new Rules(ENTRIES, TX_BODIES, Set.of(ACCESS_CONTROL, GATE, CHAT_GUARD, SHIFT_GATE, RESERVATION_GATE,
+    static final Rules RULES = new Rules(ENTRIES, TX_BODIES, Set.of(ACCESS_CONTROL, GATE, CHAT_GUARD, SHIFT_GATE, RESERVATION_GATE, RECRUITMENT_GATE,
             SHIFT_BUDGET_POLICY, SHIFT_BUDGET_SUMMARY_POLICY), ACCESS_CONTROL,
             THROW_FORM_ALLOWLIST, UNREGISTERED_FACADE_CALLERS);
 
@@ -365,6 +380,7 @@ class AuthzTxFacadeRegistryArchTest {
         Map<String, Long> byWave = ENTRIES.stream()
                 .collect(Collectors.groupingBy(Entry::wave, TreeMap::new, Collectors.counting()));
         assertThat(byWave).containsExactlyInAnyOrderEntriesOf(Map.ofEntries(
+                Map.entry("1436", 6L), // CMP-261217-1436: 募集の作成 2・テンプレートの作成 2・テンプレートからの作成 2
                 Map.entry("2114", 5L),
                 Map.entry("2259", 1L),
                 Map.entry("2155", 1L),
@@ -381,8 +397,8 @@ class AuthzTxFacadeRegistryArchTest {
                 Map.entry("W7", 4L),
                 Map.entry("W8", 22L),
                 Map.entry("CMP1559", 1L))); // CMP1559: summary認可/TX分離で +1 / 2114: CMP-261125-2114 勤務制約 Facade の 5 メソッド / 2259: CMP-261204-2259 シフト希望の管理者入力 1 メソッド / CMP2152: シフト予算の締め期間 α / W6a: CMP-261010-1432 枠間移動で +1 / W8: CMP-261105-1507 chat
-        assertThat(ENTRIES).hasSize(108); // CMP1559 の +1。main の 105 に CMP-261203-1211（アーカイブ解除・影響件数照会）の +2。main の 99 に CMP2152 α の +6。 2155: CMP-260909-2155 休憩不足の警告で +1 / 2259: CMP-261204-2259 管理者入力で +1
-        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(108);
+        assertThat(ENTRIES).hasSize(114); // 1436: CMP-261217-1436 の +6。 CMP1559 の +1。main の 105 に CMP-261203-1211（アーカイブ解除・影響件数照会）の +2。main の 99 に CMP2152 α の +6。 2155: CMP-260909-2155 休憩不足の警告で +1 / 2259: CMP-261204-2259 管理者入力で +1
+        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(114);
         assertThat(ENTRIES.stream().map(Entry::facade).collect(Collectors.toSet()))
                 .as("登録表の Facade と tx 本体の表の Facade が一致する").isEqualTo(TX_BODIES.keySet());
     }

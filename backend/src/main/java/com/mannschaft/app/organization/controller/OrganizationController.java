@@ -35,6 +35,8 @@ import com.mannschaft.app.role.dto.BlockRequest;
 import com.mannschaft.app.role.dto.BlockResponse;
 import com.mannschaft.app.role.dto.CreateInviteTokenRequest;
 import com.mannschaft.app.role.dto.EffectivePermissionsResponse;
+import com.mannschaft.app.recruitment.RecruitmentScopeType;
+import com.mannschaft.app.recruitment.service.RecruitmentManageAccessGate;
 import com.mannschaft.app.role.dto.InviteTokenIssuedResponse;
 import com.mannschaft.app.role.dto.InviteTokenResponse;
 import com.mannschaft.app.role.dto.MemberResponse;
@@ -101,6 +103,8 @@ public class OrganizationController {
     private final OrganizationDetailFacade organizationDetailFacade;
     private final RoleService roleService;
     private final AccessControlService accessControlService;
+    /** 募集管理の門（CMP-261217-1436。me/permissions の canManageRecruitments を門と同じ値にする）。 */
+    private final RecruitmentManageAccessGate recruitmentManageAccessGate;
     private final OrgTeamListService orgTeamListService;
     private final InviteService inviteService;
     private final PermissionGroupService permissionGroupService;
@@ -711,7 +715,9 @@ public class OrganizationController {
         return ResponseEntity.ok(ApiResponse.of(
                 new EffectivePermissionsResponse(roleName, permissions, scopeAdmin, canGrantAdminOnly,
                         // 予約はチームの機能なので、組織では予約管理の可否を常に false で返す（CMP-261225-0240）
-                        canCreateVoteSession, scopeAdminOrDeputy, false)));
+                        canCreateVoteSession, scopeAdminOrDeputy, false,
+                        // CMP-261217-1436: 募集管理の可否は門と同じ判定（ADMIN か MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN、かつ在籍中）
+                        recruitmentManageAccessGate.canManage(userId, RecruitmentScopeType.ORGANIZATION, id))));
     }
 
     /**

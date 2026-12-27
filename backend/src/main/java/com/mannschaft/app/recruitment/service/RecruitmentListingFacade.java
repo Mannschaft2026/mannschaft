@@ -12,9 +12,12 @@ import com.mannschaft.app.recruitment.RecruitmentListingStatus;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.dto.ApplyToRecruitmentRequest;
 import com.mannschaft.app.recruitment.dto.CancelRecruitmentListingRequest;
+import com.mannschaft.app.recruitment.dto.CreateFromTemplateRequest;
+import com.mannschaft.app.recruitment.dto.CreateRecruitmentListingRequest;
 import com.mannschaft.app.recruitment.dto.RecruitmentDistributionTargetResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentListingResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentParticipantResponse;
+import com.mannschaft.app.recruitment.dto.RecruitmentTemplateCreateRequest;
 import com.mannschaft.app.recruitment.dto.RecruitmentTemplateResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentTemplateUpdateRequest;
 import com.mannschaft.app.recruitment.dto.UpdateRecruitmentListingRequest;
@@ -40,22 +43,25 @@ import java.util.Objects;
  * {@link RecruitmentMoneyFacade}（別クラス）。</p>
  *
  * <p>{@code ScopeConcealingAccessGate} の共通形は<b>使わない</b>。Gate は冒頭で SYSTEM_ADMIN を通すが、
- * 本クラスの対象 EP は是正前から SYSTEM_ADMIN を通していない（403 のまま。マスター裁可 2026-09-30）。
- * 許可経路では是正前と同じ判定クエリだけを発行し（管理者系は {@code isAdminOrAbove} 1 本、
- * テンプレート詳細は {@code isMember} 1 本）、追加の判定（SYSTEM_ADMIN・在籍）は拒否経路でだけ行う。</p>
+ * 本クラスの対象 EP は是正前から SYSTEM_ADMIN を通していない（マスター裁可 2026-09-30・Z-C1）。
+ * 管理の許可は募集管理の門 {@link RecruitmentManageAccessGate}（ADMIN か MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN で、かつ在籍中。
+ * CMP-261217-1436）だけで決め、追加の判定（在籍者か）は拒否経路でだけ行う。テンプレート詳細は在籍の判定 1 本。</p>
  *
  * <h3>EP × 主体の応答表（status は HTTP。募集は R001、テンプレートは R313 を不在コードとする）</h3>
  * <pre>
- * 主体＼対象                         非公開物の書込 8EP        公開物(PUBLIC 公開中)の書込  GET DRAFT        テンプレ GET   テンプレ PATCH/archive
- * 部外者・他チームADMIN               404 R001                  403 C002                     404 R001         404 R313       404 R313
- * 同スコープ一般メンバー              403 C002                  403 C002                     403 R020         許可(200)      403 C002
- * スコープ管理者（user_roles）        許可                      許可                         許可             403 C002 ※    許可
- * 非メンバー/メンバー SYSTEM_ADMIN    403 C002                  403 C002                     403 R020         403 / 200      403 C002
- * 対象不在・論理削除・親だけ不在      404 R001                  404 R001                     404 R001         404 R313       404 R313
+ * 主体＼対象                         非公開物の書込 9EP        公開物(PUBLIC 公開中)の書込  GET DRAFT        テンプレ GET   テンプレ PATCH/archive  作成 3EP
+ * 部外者・他チームADMIN               404 R001                  403 C002                     404 R001         404 R313       404 R313                403 C002
+ * 在籍していない ADMIN（user_roles）  404 R001                  403 C002                     ※2              ※2             404 R313                403 C002
+ * 同スコープ一般メンバー・SUPPORTER   403 C002                  403 C002                     403 R020         許可(200)      403 C002                403 C002
+ * 権限なしの DEPUTY_ADMIN             403 C002                  403 C002                     ※2              許可(200)      403 C002                403 C002
+ * ADMIN・権限ありの DEPUTY_ADMIN      許可                      許可                         許可             許可(200)      許可                    許可
+ * 非メンバー SYSTEM_ADMIN             404 R001                  403 C002                     404 R001         404 R313       404 R313                403 C002
+ * 対象不在・論理削除・親だけ不在      404 R001                  404 R001                     404 R001         404 R313       404 R313                -
  * PERSONAL 募集（本人）               404 R001（publish・配信対象は是正前どおり tx 本体の判定）
- * PERSONAL 募集（部外者）             404 R001
- * PERSONAL 募集（SYSTEM_ADMIN）       404 R001（publish・配信対象のみ 403 C002）
- * ※ user_roles のみの ADMIN（在籍なし）のテンプレ GET は是正前から 403（isMember だけで判定。AC-3）。
+ * PERSONAL 募集（部外者・SYSTEM_ADMIN）404 R001
+ * ※1 書込 9EP = PATCH・publish・cancel・archive・配信対象 GET/PUT・参加者一覧・出席（本クラス）＋申込確定（{@link RecruitmentMoneyFacade}）。
+ *     作成 3EP = 募集の作成・テンプレートからの作成・テンプレートの作成（CMP-261217-1436 で tx 本体から認可を移した）。
+ * ※2 下書きの閲覧・テンプレート詳細の判定は CMP-261217-1435（PR-2）の範囲で、ここでは変えていない。
  * </pre>
  * <p>状態判定（中止済み・公開範囲・締切など）はすべて認可の後（tx 本体）。拒否・不在では DB は 1 列も変わらない。</p>
  */
@@ -70,13 +76,65 @@ public class RecruitmentListingFacade {
     private final ContentVisibilityChecker visibilityChecker;
     /** 在籍・存在を知り得る者の判定に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    /** 募集管理の門（ADMIN か MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN で、かつ在籍中。CMP-261217-1436）。 */
+    private final RecruitmentManageAccessGate manageAccessGate;
+
+    // ===========================================
+    // 作成系（CMP-261217-1436: 認可を tx 本体から移した）
+    // ===========================================
+
+    /**
+     * 募集を作成する（DRAFT）。許可はスコープ（TEAM / ORGANIZATION）を管理できる人（{@link RecruitmentManageAccessGate}）。
+     * 拒否は対象 ID を持たない作成なので一律 403 {@code COMMON_002}（部外者・在籍していない ADMIN・SYSTEM_ADMIN も同じ）。
+     *
+     * @param scopeType スコープ種別（TEAM / ORGANIZATION）
+     * @param scopeId   スコープ ID
+     * @param userId    操作者
+     * @param request   作成内容
+     * @return 作成した募集
+     */
+    public RecruitmentListingResponse create(
+            RecruitmentScopeType scopeType, Long scopeId, Long userId, CreateRecruitmentListingRequest request) {
+        requireScopeManager(userId, scopeType, scopeId);
+        return listingService.create(scopeType, scopeId, userId, request);
+    }
+
+    /**
+     * テンプレートから募集を作成する。許可は {@link #create} と同じ（テンプレートの存在判定は認可の後・tx 本体）。
+     *
+     * @param scopeType スコープ種別（TEAM / ORGANIZATION）
+     * @param scopeId   スコープ ID
+     * @param userId    操作者
+     * @param request   テンプレートと上書き内容
+     * @return 作成した募集
+     */
+    public RecruitmentListingResponse createFromTemplate(
+            RecruitmentScopeType scopeType, Long scopeId, Long userId, CreateFromTemplateRequest request) {
+        requireScopeManager(userId, scopeType, scopeId);
+        return listingService.createFromTemplate(scopeType, scopeId, userId, request);
+    }
+
+    /**
+     * テンプレートを作成する。許可は {@link #create} と同じ（Q8: テンプレートも MANAGE_RECRUITMENTS に揃える）。
+     *
+     * @param scopeType スコープ種別（TEAM / ORGANIZATION）
+     * @param scopeId   スコープ ID
+     * @param userId    操作者
+     * @param request   作成内容
+     * @return 作成したテンプレート
+     */
+    public RecruitmentTemplateResponse createTemplate(
+            RecruitmentScopeType scopeType, Long scopeId, Long userId, RecruitmentTemplateCreateRequest request) {
+        requireScopeManager(userId, scopeType, scopeId);
+        return templateService.create(scopeType, scopeId, userId, request);
+    }
 
     // ===========================================
     // 募集の書込系
     // ===========================================
 
     /**
-     * 募集を編集する。許可は募集スコープの ADMIN/DEPUTY_ADMIN（SYSTEM_ADMIN は不可）。
+     * 募集を編集する。許可は募集スコープを管理できる人（{@link RecruitmentManageAccessGate}。SYSTEM_ADMIN は不可）。
      *
      * @param listingId 募集 ID
      * @param userId    操作者
@@ -132,7 +190,7 @@ public class RecruitmentListingFacade {
      * @return 配信対象
      */
     public List<RecruitmentDistributionTargetResponse> getDistributionTargets(Long listingId, Long userId) {
-        requireListingAdminForRead(userId, listingService.resolveListingScope(listingId), true);
+        requireListingAdmin(userId, listingService.resolveListingScope(listingId), true);
         return listingService.getDistributionTargets(listingId);
     }
 
@@ -159,7 +217,7 @@ public class RecruitmentListingFacade {
      * @return 参加者のページ
      */
     public Page<RecruitmentParticipantResponse> listParticipants(Long listingId, Long userId, Pageable pageable) {
-        requireListingAdminForRead(userId, listingService.resolveListingScope(listingId), false);
+        requireListingAdmin(userId, listingService.resolveListingScope(listingId), false);
         return participantService.listParticipants(listingId, pageable);
     }
 
@@ -267,7 +325,7 @@ public class RecruitmentListingFacade {
     }
 
     /**
-     * テンプレートを編集する。許可はテンプレートスコープの ADMIN/DEPUTY_ADMIN（SYSTEM_ADMIN は不可）。
+     * テンプレートを編集する。許可はテンプレートスコープを管理できる人（{@link RecruitmentManageAccessGate}。SYSTEM_ADMIN は不可）。
      *
      * @param templateId テンプレート ID
      * @param userId     操作者
@@ -296,8 +354,12 @@ public class RecruitmentListingFacade {
     // ===========================================
 
     /**
-     * 募集スコープの ADMIN/DEPUTY_ADMIN（user_roles）を要求する。是正前の {@code checkAdminOrAbove} と同じ判定
-     * （{@code isAdminOrAbove} 1 本。SYSTEM_ADMIN は通さない）で、許可経路では追加のクエリを発行しない。
+     * 募集スコープを管理できる人（{@link RecruitmentManageAccessGate#canManage}: ADMIN か MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN で、
+     * かつ在籍中。CMP-261217-1436）を要求する。SYSTEM_ADMIN は通さない。許可経路では門の判定だけを発行する。
+     *
+     * <p>門が在籍を要求するので、読み取り（参加者一覧・配信対象）に親チーム上限を AND していた旧来の追加判定
+     * （CMP-261124-0159 PR-W9 の {@code requireListingAdminForRead}）は不要になった（MEMBER 種別の在籍者は上限を越えない）。
+     * 在籍を失ってロールだけ残った ADMIN は、読み取り・書き込みとも部外者と同一の応答になる。</p>
      *
      * <p>拒否時だけ追加の判定を行う。公開物（PUBLIC かつ公開中）は誰でも存在を知っているので 403、
      * それ以外はスコープ在籍者なら 403、越境は不在と同一の 404（Z-C1: 運営アカウントにだけ 403 で存在を知らせる特別扱いは除去）。
@@ -314,7 +376,7 @@ public class RecruitmentListingFacade {
             }
             throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
         }
-        if (accessControlService.isAdminOrAbove(userId, scope.scopeId(), accessScope)) {
+        if (manageAccessGate.canManage(userId, scope.scopeType(), scope.scopeId())) {
             return;
         }
         if (scope.isPublicObject()
@@ -322,24 +384,6 @@ public class RecruitmentListingFacade {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
-    }
-
-    /**
-     * 読み取り（参加者一覧・配信対象）用の管理者要求。書き込み専用の {@link #requireListingAdmin} を通したうえで、
-     * 非公開チーム（MEMBERS_AND_ABOVE）の親チーム上限を AND する（CMP-261124-0159 PR-W9）。
-     *
-     * <p>在籍を失いロール（user_roles）だけが残った ADMIN/DEPUTY_ADMIN は上限越えとなり、部外者と同一の応答
-     * （公開物なら 403 COMMON_002、それ以外は不在と同一の 404）にする。SYSTEM_ADMIN は管理者判定を通らないため従来どおり。</p>
-     */
-    private void requireListingAdminForRead(Long userId, ListingAccessScope scope, boolean personalOwnerPasses) {
-        requireListingAdmin(userId, scope, personalOwnerPasses);
-        String accessScope = accessScopeName(scope.scopeType());
-        if (accessScope != null && scopeContentAccessGate.isBeyondTeamContentCap(userId, scope.scopeId(), accessScope)) {
-            if (scope.isPublicObject()) {
-                throw new BusinessException(CommonErrorCode.COMMON_002);
-            }
-            throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
-        }
     }
 
     /**
@@ -388,12 +432,12 @@ public class RecruitmentListingFacade {
     }
 
     /**
-     * テンプレートスコープの ADMIN/DEPUTY_ADMIN（user_roles）を要求する。許可経路は {@code isAdminOrAbove} 1 本。
-     * 拒否時だけ在籍者なら 403、それ以外は不在と同一の 404（Z-C1: 運営アカウントは 404）。
+     * テンプレートスコープを管理できる人（{@link RecruitmentManageAccessGate#canManage}。CMP-261217-1436 Q8）を要求する。
+     * 拒否時だけ在籍者なら 403、それ以外（在籍していない ADMIN・SYSTEM_ADMIN を含む）は不在と同一の 404（Z-C1）。
      */
     private void requireTemplateAdmin(Long userId, TemplateAccessScope scope) {
         String accessScope = accessScopeName(scope.scopeType());
-        if (accessScope != null && accessControlService.isAdminOrAbove(userId, scope.scopeId(), accessScope)) {
+        if (accessScope != null && manageAccessGate.canManage(userId, scope.scopeType(), scope.scopeId())) {
             return;
         }
         if (accessScope != null
@@ -401,6 +445,16 @@ public class RecruitmentListingFacade {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         throw new BusinessException(RecruitmentErrorCode.TEMPLATE_NOT_FOUND);
+    }
+
+    /**
+     * 作成系（対象 ID を持たない）の認可。スコープを管理できる人でなければ一律 403 {@code COMMON_002}
+     * （是正前の {@code checkAdminOrHasPermissionInScope} と同じ応答。在籍していない ADMIN も 403 になる）。
+     */
+    private void requireScopeManager(Long userId, RecruitmentScopeType scopeType, Long scopeId) {
+        if (!manageAccessGate.canManage(userId, scopeType, scopeId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 
     /** AccessControlService に渡せるスコープ名。TEAM/ORGANIZATION 以外は null。 */

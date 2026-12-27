@@ -1,6 +1,5 @@
 package com.mannschaft.app.recruitment.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.recruitment.RecruitmentErrorCode;
@@ -28,7 +27,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <ul>
  *   <li>§3.3 recruitment_templates テーブル</li>
  *   <li>§5.1.2 テンプレートから募集枠を作成する</li>
- *   <li>§13 認可: 閲覧はメンバー以上、作成/更新/削除は管理者以上</li>
+ *   <li>§13 認可: 閲覧はメンバー以上、作成/更新/削除は ADMIN か MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN
+ *       （認可は RecruitmentListingFacade が tx の外で行う。CMP-261217-1436）</li>
  * </ul>
  */
 @Slf4j
@@ -39,7 +39,6 @@ public class RecruitmentTemplateService {
 
     private final RecruitmentTemplateRepository templateRepository;
     private final RecruitmentCancellationPolicyService policyService;
-    private final AccessControlService accessControlService;
     /** 閲覧の在籍確認に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
 
@@ -93,14 +92,15 @@ public class RecruitmentTemplateService {
     // ===========================================
 
     /**
-     * テンプレート作成。
-     * 操作権限: 管理者以上。
+     * テンプレート作成（<b>tx 本体</b>）。
+     *
+     * <p>認可（ADMIN か MANAGE_RECRUITMENTS を持つ在籍中の DEPUTY_ADMIN）は {@link RecruitmentListingFacade#createTemplate} が
+     * tx の外で募集管理の門を通して済ませる（CMP-261217-1436。D-3T・R4: tx 本体は認可クラスへ届かない）。</p>
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public RecruitmentTemplateResponse create(
             RecruitmentScopeType scopeType, Long scopeId, Long userId,
             RecruitmentTemplateCreateRequest request) {
-        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
 
         RecruitmentVisibility defaultVisibility = request.getDefaultVisibility() != null
                 ? request.getDefaultVisibility()

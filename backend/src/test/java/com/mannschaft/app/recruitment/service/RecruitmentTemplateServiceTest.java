@@ -1,6 +1,5 @@
 package com.mannschaft.app.recruitment.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.recruitment.RecruitmentErrorCode;
 import com.mannschaft.app.recruitment.RecruitmentParticipationType;
@@ -48,9 +47,6 @@ class RecruitmentTemplateServiceTest {
 
     @Mock
     private RecruitmentCancellationPolicyService policyService;
-
-    @Mock
-    private AccessControlService accessControlService;
 
     /** 閲覧の在籍確認（親チーム上限つき）の共通の門。 */
     @Mock
@@ -128,7 +124,6 @@ class RecruitmentTemplateServiceTest {
 
             // then
             assertThat(result.getScope().scopeType()).isEqualTo(SCOPE_TYPE.name());
-            verifyNoInteractions(accessControlService);
         }
 
         @Test
@@ -154,7 +149,7 @@ class RecruitmentTemplateServiceTest {
     class Create {
 
         @Test
-        @DisplayName("checkAdminOrAbove 通過後、entity が保存され DTO を返す")
+        @DisplayName("entity が保存され DTO を返す（認可は Facade の募集管理の門。CMP-261217-1436）")
         void create_success() {
             // given
             RecruitmentTemplateCreateRequest request = buildCreateRequest(20, 5, false, null);
@@ -166,8 +161,19 @@ class RecruitmentTemplateServiceTest {
 
             // then
             assertThat(result).isNotNull();
-            verify(accessControlService).checkAdminOrAbove(USER_ID, SCOPE_ID, SCOPE_TYPE.name());
             verify(templateRepository).save(any(RecruitmentTemplateEntity.class));
+        }
+
+        /**
+         * CMP-261217-1436: テンプレートの作成・編集・アーカイブの認可は、tx の外の {@code RecruitmentListingFacade} が
+         * 募集管理の門で行う。tx 本体（このサービス）は認可クラスを持たない（旧来の checkAdminOrAbove を外した）。
+         */
+        @Test
+        @DisplayName("tx 本体は AccessControlService を持たない（認可は Facade の門）")
+        void service_hasNoAccessControlService() {
+            assertThat(java.util.Arrays.stream(RecruitmentTemplateService.class.getDeclaredFields())
+                    .noneMatch(f -> f.getType() == com.mannschaft.app.common.AccessControlService.class))
+                    .isTrue();
         }
 
         @Test
@@ -224,7 +230,6 @@ class RecruitmentTemplateServiceTest {
 
             // then
             assertThat(result).isNotNull();
-            verifyNoInteractions(accessControlService);
             verify(templateRepository).save(template);
         }
 
@@ -269,7 +274,6 @@ class RecruitmentTemplateServiceTest {
             // then
             // archive() が呼ばれると deletedAt が設定される
             assertThat(template.getDeletedAt()).isNotNull();
-            verifyNoInteractions(accessControlService);
             verify(templateRepository).save(template);
         }
     }

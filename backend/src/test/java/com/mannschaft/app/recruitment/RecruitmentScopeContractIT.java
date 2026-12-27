@@ -218,7 +218,7 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertMembership(em, adminAId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, adminAId, "ADMIN", teamAId, null);
         MembershipTestHelper.insertMembership(em, memberAId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
-        // user_roles だけの管理者（memberships の行は作らない。是正後も 404 に化けず管理者として通ること）
+        // user_roles だけの管理者（memberships の行は作らない）。ペナルティ手動解除では管理者として通る。申込確定は CMP-261217-1436 で在籍を要求し部外者扱い
         MembershipTestHelper.insertUserRole(em, urAdminAId, "ADMIN", teamAId, null);
         MembershipTestHelper.insertUserRole(em, urDeputyAId, "DEPUTY_ADMIN", teamAId, null);
         MembershipTestHelper.insertMembership(em, adminBId, ScopeType.TEAM, teamBId, RoleKind.MEMBER);
@@ -421,10 +421,14 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
                             .value(RecruitmentErrorCode.LISTING_NOT_FOUND.getCode()));
         }
 
-        /** 是正の契約: user_roles だけの ADMIN / DEPUTY_ADMIN も、memberships の管理者と同じく 200（404 に化けない）。 */
+        /**
+         * 仕様変更（CMP-261217-1436・マスター御裁可 2026-12-27）: 在籍していない ADMIN / DEPUTY_ADMIN（user_roles だけ残る人）は
+         * 管理者として扱わない。旧契約（CMP-260923-0954）は 200 を固定していたが、募集管理の門が在籍を要求するようになったため、
+         * 部外者と同じく非公開の募集には不在と同一の 404 になり、参加者は APPLIED のまま変わらない。
+         */
         @Test
-        @DisplayName("CMP-260923-0954: user_rolesのみのADMIN・DEPUTY_ADMINの申込確定は200（既存ADMINと同じ・404に化けない）")
-        void userRolesOnly管理者は200() throws Exception {
+        @DisplayName("CMP-261217-1436: user_rolesのみのADMIN・DEPUTY_ADMIN（在籍なし）の申込確定は部外者と同じ不在の404で、参加者は変わらない")
+        void userRolesOnly管理者は404() throws Exception {
             for (Long actor : List.of(urAdminAId, urDeputyAId)) {
                 Long applicantId = insertUser("rcrtsib-applicant-" + actor + "@example.com");
                 Long participantId = insertParticipant(listingAId, applicantId, RecruitmentParticipantStatus.APPLIED);
@@ -434,7 +438,12 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
                 setAuth(actor);
                 mockMvc.perform(post("/api/v1/recruitment-listings/{listingId}/participants/{participantId}/confirm",
                                 listingAId, participantId))
-                        .andExpect(status().isOk());
+                        .andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.error.code")
+                                .value(RecruitmentErrorCode.LISTING_NOT_FOUND.getCode()));
+                em.clear();
+                assertThat(participantRepository.findById(participantId).orElseThrow().getStatus())
+                        .isEqualTo(RecruitmentParticipantStatus.APPLIED);
             }
         }
     }

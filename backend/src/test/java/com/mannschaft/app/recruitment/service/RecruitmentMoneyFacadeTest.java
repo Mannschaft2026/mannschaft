@@ -55,6 +55,8 @@ class RecruitmentMoneyFacadeTest {
     @Mock private ConnectChargeService connectChargeService;
     /** 在籍の判定（親チーム上限つき）の共通の門。canAccessScopeContent・isBeyondTeamContentCap の既定は false。 */
     @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+    /** 募集管理の門（申込確定の許可。CMP-261217-1436）。canManage の既定は false。 */
+    @Mock private RecruitmentManageAccessGate manageAccessGate;
 
     private static final Long RECORD_ID = 77L;
     private static final Long LISTING_ID = 100L;
@@ -70,7 +72,8 @@ class RecruitmentMoneyFacadeTest {
     private RecruitmentMoneyFacade facade() {
         return new RecruitmentMoneyFacade(
                 waiveService, penaltyService, listingService, policyService, accessControlService,
-                connectChargeService, scopeContentAccessGate, scopeLifecycleLockService, teamLifecycleQuery, organizationLifecycleQuery);
+                connectChargeService, scopeContentAccessGate, scopeLifecycleLockService, teamLifecycleQuery, organizationLifecycleQuery,
+                manageAccessGate);
     }
 
     private static ErrorCode errorOf(Throwable t) {
@@ -292,13 +295,12 @@ class RecruitmentMoneyFacadeTest {
         }
 
         @Test
-        @DisplayName("確定: 管理者は認可の後に tx 本体（FOR UPDATE はそこで初めて）へ。越境者は LISTING_NOT_FOUND")
+        @DisplayName("確定: 募集を管理できる人は認可の後に tx 本体（FOR UPDATE はそこで初めて）へ。越境者は LISTING_NOT_FOUND")
         void confirm_adminAllowedOutsiderConcealed() {
+            // CMP-261217-1436: 許可を isAdminOrAbove から募集管理の門へ置き換えた（SYSTEM_ADMIN の判定も呼ばない）。
             given(listingService.resolveConfirmScope(LISTING_ID, PARTICIPANT_ID))
                     .willReturn(new RecruitmentListingService.ConfirmScope(RecruitmentScopeType.TEAM, TEAM_ID));
-            given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
-            given(accessControlService.isAdminOrAbove(OUTSIDER_ID, TEAM_ID, "TEAM")).willReturn(false);
-            given(accessControlService.isSystemAdmin(OUTSIDER_ID)).willReturn(false);
+            given(manageAccessGate.canManage(ADMIN_ID, RecruitmentScopeType.TEAM, TEAM_ID)).willReturn(true);
             given(scopeContentAccessGate.canAccessScopeContent(OUTSIDER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             facade().confirmApplication(LISTING_ID, PARTICIPANT_ID, ADMIN_ID);
@@ -307,6 +309,24 @@ class RecruitmentMoneyFacadeTest {
             assertThatThrownBy(() -> facade().confirmApplication(LISTING_ID, PARTICIPANT_ID, OUTSIDER_ID))
                     .satisfies(e -> assertThat(errorOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
             verify(listingService, never()).confirmApplication(PARTICIPANT_ID, OUTSIDER_ID);
+            verifyNoInteractions(accessControlService);
+        }
+
+        @Test
+        @DisplayName("確定（CMP-261217-1436）: 門が偽の在籍者（権限なしの DEPUTY 等）は 403、非所属の SYSTEM_ADMIN は部外者と同じ 404")
+        void confirm_denialSplitsLikeListingWrites() {
+            given(listingService.resolveConfirmScope(LISTING_ID, PARTICIPANT_ID))
+                    .willReturn(new RecruitmentListingService.ConfirmScope(RecruitmentScopeType.TEAM, TEAM_ID));
+            given(scopeContentAccessGate.canAccessScopeContent(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
+
+            assertThatThrownBy(() -> facade().confirmApplication(LISTING_ID, PARTICIPANT_ID, MEMBER_ID))
+                    .satisfies(e -> assertThat(errorOf(e)).isEqualTo(CommonErrorCode.COMMON_002));
+            // 旧来は SYSTEM_ADMIN にだけ 403 で存在を知らせていた（requireScopeAdmin の isSystemAdmin）。§3.6 で部外者と同じ 404。
+            assertThatThrownBy(() -> facade().confirmApplication(LISTING_ID, PARTICIPANT_ID, SYSTEM_ADMIN_ID))
+                    .satisfies(e -> assertThat(errorOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
+
+            verify(listingService, never()).confirmApplication(anyLong(), anyLong());
+            verify(accessControlService, never()).isSystemAdmin(anyLong());
         }
 
         @Test

@@ -246800,6 +246800,9 @@
           "canGrantAdminOnlyPermissions": {
             "type": "boolean"
           },
+          "canManageRecruitments": {
+            "type": "boolean"
+          },
           "canManageReservations": {
             "type": "boolean"
           },

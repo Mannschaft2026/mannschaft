@@ -86,6 +86,8 @@ class OrganizationControllerTest {
     /** CMP-261010-1128: follow の事前検査（閲覧者か・入口の資格者か）はこの門が決める。 */
     @Mock private com.mannschaft.app.common.SupporterEntryAccessGate supporterEntryAccessGate;
     @Mock private com.mannschaft.app.member.service.MemberSubtabVisibilityService memberSubtabVisibilityService;
+    /** 募集管理の門（CMP-261217-1436。me/permissions の canManageRecruitments。未設定は false）。 */
+    @Mock private com.mannschaft.app.recruitment.service.RecruitmentManageAccessGate recruitmentManageAccessGate;
 
     @InjectMocks
     private OrganizationController controller;

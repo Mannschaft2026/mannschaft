@@ -75,7 +75,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   SYSTEM_ADMIN × PERSONAL 募集               | 404 MARKET_404 → 404 R001 / publish・配信対象は 403 C002 → 戦役 Z-C1 で 404 R001（存在の開示を除去）
  *   同スコープ一般メンバー                     | 403 C002 → 403 C002
  *   スコープ ADMIN                             | 2xx → 2xx
- *   user_roles のみの ADMIN（在籍なし）        | 2xx → 2xx（AC-3）
+ *   user_roles のみの ADMIN（在籍なし）        | 2xx → 2xx（AC-3）→ CMP-261217-1436 で 404 R001（在籍を要求。部外者と同じ）
  *   非メンバー／メンバー SYSTEM_ADMIN          | 403 C002 → 403 C002（戦役 Z-C1: 非メンバーは 404 R001、メンバーは 403 C002）
  *   部外者・他チームADMIN × 公開物（PUBLIC・OPEN）| 403 C002 → 403 C002（AC-4）
  *   対象不在・論理削除済み・0・負数・MAX       | 404 R001 → 404 R001 / 非数値 400
@@ -96,6 +96,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   ORG テンプレート × 部外者                  | 403 C002 → 404 R313
  *   同スコープ一般メンバー                     | GET 200 / PATCH・archive 403 C002 → 同じ
  *   user_roles のみの ADMIN                    | GET 403 C002 / PATCH 200 / archive 204 → 同じ（AC-3 従来どおり）
+ *                                              → CMP-261217-1436 で PATCH・archive は 404 R313（在籍を要求。GET は PR-2 の範囲で 403 のまま）
  *   非メンバー SYSTEM_ADMIN                    | 403 C002（3 EP）→ 同じ（戦役 Z-C1: 404 R313）
  *   メンバー SYSTEM_ADMIN                      | GET 200 / PATCH・archive 403 C002 → 同じ
  *   対象不在・アーカイブ済み・0・負数・MAX     | 404 R313 → 404 R313 / 非数値 400
@@ -439,14 +440,19 @@ class RecruitmentListingTemplateScopeContractIT extends AbstractMySqlIntegration
             expectStatus(listingEp(ListingEp.ARCHIVE, listingDraftAId), 204);
         }
 
+        /**
+         * 仕様変更（CMP-261217-1436・マスター御裁可 2026-12-27）: 旧 AC-3 は user_roles のみの ADMIN（在籍なし）を許可で固定していた。
+         * 募集管理の門が在籍を要求するようになり、在籍していない ADMIN は部外者と同じ応答（非公開物は不在と同一の 404）になる。
+         */
         @Test
-        @DisplayName("AC-3: user_roles のみの ADMIN（在籍なし）は従来どおり許可（404 に化けない）")
-        void userRolesOnly管理者は許可() throws Exception {
+        @DisplayName("CMP-261217-1436: user_roles のみの ADMIN（在籍なし）は部外者と同じく非公開物に不在と同一の404 R001")
+        void userRolesOnly管理者は部外者と同じ() throws Exception {
             setAuth(urAdminAId);
-            expectStatus(listingEp(ListingEp.DIST_GET, listingAId), 200);
-            expectStatus(listingEp(ListingEp.PARTICIPANTS, listingAId), 200);
-            expectStatus(listingEp(ListingEp.UPDATE, listingAId), 200);
-            expectStatus(listingEp(ListingEp.ARCHIVE, listingDraftAId), 204);
+            for (ListingEp ep : List.of(ListingEp.DIST_GET, ListingEp.PARTICIPANTS, ListingEp.UPDATE)) {
+                assertSameAsMissing(listingEp(ep, listingAId), listingEp(ep, MISSING_ID), 404, R001);
+            }
+            assertSameAsMissing(listingEp(ListingEp.ARCHIVE, listingDraftAId), listingEp(ListingEp.ARCHIVE, MISSING_ID),
+                    404, R001);
         }
 
         @Test
@@ -608,13 +614,20 @@ class RecruitmentListingTemplateScopeContractIT extends AbstractMySqlIntegration
             expectError(templateEp(TemplateEp.ARCHIVE, templateAId), 403, C002);
         }
 
+        /**
+         * 仕様変更（CMP-261217-1436 Q8）: 旧 AC-3 は user_roles のみの ADMIN の PATCH 200・archive 204 を固定していた。
+         * テンプレートの編集・アーカイブも募集管理の門（在籍を要求）に揃えたので、部外者と同じ不在と同一の 404 になる。
+         * GET（詳細）は下書きの閲覧と同じく CMP-261217-1435 の範囲で、ここでは変えない（403 C002 のまま）。
+         */
         @Test
-        @DisplayName("AC-3: user_roles のみの ADMIN は GET 403 C002（従来どおり・404 に化けない）、PATCH 200、archive 204")
+        @DisplayName("user_roles のみの ADMIN は GET 403 C002（従来どおり）、PATCH・archive は CMP-261217-1436 で不在と同一の404 R313")
         void userRolesOnly管理者() throws Exception {
             setAuth(urAdminAId);
             expectError(templateEp(TemplateEp.GET, templateAId), 403, C002);
-            expectStatus(templateEp(TemplateEp.PATCH, templateAId), 200);
-            expectStatus(templateEp(TemplateEp.ARCHIVE, templateAId), 204);
+            assertSameAsMissing(templateEp(TemplateEp.PATCH, templateAId), templateEp(TemplateEp.PATCH, MISSING_ID),
+                    404, R313);
+            assertSameAsMissing(templateEp(TemplateEp.ARCHIVE, templateAId), templateEp(TemplateEp.ARCHIVE, MISSING_ID),
+                    404, R313);
         }
 
         @Test

@@ -41,15 +41,21 @@ import java.util.Optional;
  *
  * <h3>EP × 主体の応答表（status は HTTP、コードは error.code）</h3>
  * <pre>
- * 主体＼EP                    waive              lift             confirm          policy GET/PATCH/archive
+ * 主体＼EP                    waive              lift             confirm ※        policy GET/PATCH/archive
  * 部外者・他チームADMIN        404 COMMON_005     404 R310         404 R001         404 R001
  * 同スコープ一般メンバー       403 COMMON_002     403 COMMON_002   403 COMMON_002   403 COMMON_002
+ * 権限なしの DEPUTY_ADMIN      403 COMMON_002     許可             403 COMMON_002   許可
  * スコープ管理者               403(受取側でない)  許可             許可             許可
- * user_roles のみの ADMIN      403 COMMON_002     許可             許可             許可
+ * user_roles のみの ADMIN      403 COMMON_002     許可             404 R001         許可
  * 債務者本人（非在籍）         403 COMMON_002     404 R310         404 R001         404 R001
  * 受取側の精算管理者           許可               -                -                -
- * 非メンバー/メンバー SYSADMIN 許可（是正前から）  403 COMMON_002   403 COMMON_002   403 COMMON_002
+ * 非メンバー SYSADMIN          許可（是正前から）  403 COMMON_002   404 R001         403 COMMON_002
  * 対象不在・親だけ不在         404 COMMON_005     404 R310         404 R001         404 R001
+ * ※ confirm は CMP-261217-1436 で募集管理の門（ADMIN か MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN で、かつ在籍中）に揃えた。
+ *   拒否の書き分けは是正前のまま（Q6）: 在籍者は 403 COMMON_002、それ以外（部外者・在籍していない ADMIN）は 404 R001。
+ *   参加者は公開物ではないので、公開中の募集でも越境は 404（W4 の契約）。SYSTEM_ADMIN にだけ 403 で存在を知らせる
+ *   特別扱い（isSystemAdmin）は §3.6 に従い外した（非所属の SYSTEM_ADMIN は部外者と同じ 404）。
+ *   lift・policy は別件（キャンセル規定・ペナルティ）で変えていない。
  * </pre>
  * <p>状態判定（解除済み・CONFIRMED・PAID・テンプレートでない等）はすべて認可の後（tx 本体）。
  * 拒否・不在では DB は 1 列も変わらない。</p>
@@ -70,6 +76,8 @@ public class RecruitmentMoneyFacade {
     private final ScopeLifecycleLockService scopeLifecycleLockService;
     private final TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
     private final OrganizationWaiverScopeLifecycleQuery organizationLifecycleQuery;
+    /** 募集管理の門（申込確定の許可。CMP-261217-1436）。 */
+    private final RecruitmentManageAccessGate manageAccessGate;
 
     // ===========================================
     // キャンセル料の免除
@@ -168,9 +176,12 @@ public class RecruitmentMoneyFacade {
     // ===========================================
 
     /**
-     * 参加者の申込を確定する。許可は募集スコープ（TEAM/ORGANIZATION）の ADMIN/DEPUTY_ADMIN（SYSTEM_ADMIN は不可）。
+     * 参加者の申込を確定する。許可は募集スコープ（TEAM/ORGANIZATION）を管理できる人（{@link RecruitmentManageAccessGate}:
+     * ADMIN か MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN で、かつ在籍中。SYSTEM_ADMIN は不可。CMP-261217-1436）。
      *
-     * <p>FOR UPDATE は認可の後（tx 本体）だけ。部外者の要求は他テナントの行をロックしない。</p>
+     * <p>拒否は在籍者なら 403 {@code COMMON_002}、それ以外は不在と同一の 404 {@code LISTING_NOT_FOUND}（参加者は公開物では
+     * ないので、公開中の募集でも越境は 404）。FOR UPDATE は認可の後（tx 本体）だけ。
+     * 部外者の要求は他テナントの行をロックしない。</p>
      *
      * @param listingId     パスの募集 ID
      * @param participantId 参加者 ID
@@ -179,7 +190,7 @@ public class RecruitmentMoneyFacade {
      */
     public RecruitmentParticipantResponse confirmApplication(Long listingId, Long participantId, Long adminId) {
         RecruitmentListingService.ConfirmScope scope = listingService.resolveConfirmScope(listingId, participantId);
-        requireScopeAdmin(adminId, scope.scopeType(), scope.scopeId(), RecruitmentErrorCode.LISTING_NOT_FOUND);
+        requireListingManager(adminId, scope);
         return listingService.confirmApplication(participantId, adminId);
     }
 
@@ -279,6 +290,22 @@ public class RecruitmentMoneyFacade {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         throw new BusinessException(notFoundCode);
+    }
+
+    /**
+     * 申込確定の認可（CMP-261217-1436）。募集管理の門が真なら許可。拒否時だけ追加の判定を行い、在籍者
+     * （{@code ScopeContentAccessGate#canAccessScopeContent}）なら 403 {@code COMMON_002}、それ以外は 404 {@code LISTING_NOT_FOUND}。
+     * SYSTEM_ADMIN の判定は呼ばない（§3.6: 非所属の SYSTEM_ADMIN は部外者と同一の応答）。
+     */
+    private void requireListingManager(Long userId, RecruitmentListingService.ConfirmScope scope) {
+        if (manageAccessGate.canManage(userId, scope.scopeType(), scope.scopeId())) {
+            return;
+        }
+        String accessScope = accessScopeName(scope.scopeType());
+        if (accessScope != null && scopeContentAccessGate.canAccessScopeContent(userId, scope.scopeId(), accessScope)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
     }
 
     /** 論理削除の世代を持つスコープに限る。非対応の種別は従来と同じ不在応答。 */
