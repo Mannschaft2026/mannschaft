@@ -204,7 +204,9 @@ describe('割当: 判定できない照合は、選択を残して確定を待�
   it('一致を確認できたら、選択のまま保存できる', async () => {
     const w = await unverified()
     await reload(w)
-    expect(w.find('[data-testid="pg-content-3"]').exists()).toBe(false)
+    // 内容は出るが、再確認（差分）は求めない。
+    expect(w.find('[data-testid="pg-content-added-3"]').exists()).toBe(false)
+    expect(w.find('[data-testid="pg-content-removed-3"]').exists()).toBe(false)
     await w.find('[data-testid="pg-assign-submit"]').trigger('click')
     await settle()
     expect(server.writes.map(write => write.body)).toEqual([{ groupIds: [3] }])
@@ -214,7 +216,10 @@ describe('割当: 判定できない照合は、選択を残して確定を待�
     const w = await unverified()
     server.omitPermissions = true
     await reload(w)
-    expect(w.find('[data-testid="pg-content-3"]').exists()).toBe(false)
+    // 読めないことは示すが、変わった分の差分は出さない。
+    expect(w.find('[data-testid="pg-content-unknown-3"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pg-content-added-3"]').exists()).toBe(false)
+    expect(w.find('[data-testid="pg-content-removed-3"]').exists()).toBe(false)
     expect((w.find('[data-testid="pg-check-3"]').element as HTMLInputElement).checked).toBe(true)
   })
 
@@ -222,6 +227,6 @@ describe('割当: 判定できない照合は、選択を残して確定を待�
     const w = await unverified()
     server.stored[2]!.permissions = ['MANAGE_POSTS']
     await reload(w)
-    expect(w.find('[data-testid="pg-content-3"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pg-content-added-3"]').exists()).toBe(true)
   })
 })

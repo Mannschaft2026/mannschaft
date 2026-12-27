@@ -1,5 +1,12 @@
 {
   "teamAffiliations": {
+    "unknown_outcome": {
+      "create": "Es ist unklar, ob die Gruppe erstellt wurde: Die Verbindung wurde unterbrochen oder der Server hatte einen Fehler. Prüfen Sie die Liste.",
+      "duplicate": "Es ist unklar, ob die Gruppe dupliziert wurde. Prüfen Sie die Liste.",
+      "same_name": "Die Liste enthält eine Gruppe mit demselben Namen. Prüfen Sie, ob es die gerade erstellte ist.",
+      "resend": "Liste geprüft, erneut erstellen",
+      "duplicate_confirm": "Es ist unklar, ob das vorige Duplizieren von „{name}“ erfolgreich war. Möchten Sie es nach Prüfung der Liste erneut duplizieren?"
+    },
     "title": "Zugehörige Organisationen verwalten",
     "discover": "Organisationen zum Beitreten finden",
     "switcher_label": "Ansicht wechseln",

@@ -72,12 +72,19 @@ beforeEach(() => {
   useFeatureFlagStore().closureState = 'unknown'
 })
 
+/** 同意した内容と今の内容に差が無い（今の内容は出ていて、差分は出ていない）。 */
+function expectNoDiff(w: W) {
+  expect(w.find('[data-testid="pg-content-current-3"]').exists()).toBe(true)
+  expect(w.find('[data-testid="pg-content-added-3"]').exists()).toBe(false)
+  expect(w.find('[data-testid="pg-content-removed-3"]').exists()).toBe(false)
+}
+
 describe('再確認の同意は、内容を見せてから', () => {
   it('権限だけの変更: 追加・削除と変更後の一覧を示し、同意すると送信される', async () => {
     await mountOtherScreen()
     const w = await mountMemberDialog()
     await check(w, 3).setValue(true)
-    expect(w.find('[data-testid="pg-content-3"]').exists()).toBe(false)
+    expectNoDiff(w)
     server.stored[2]!.permissions = ['MANAGE_POSTS']
     await otherWrite()
     await settle()
@@ -89,7 +96,7 @@ describe('再確認の同意は、内容を見せてから', () => {
     expect(text(w, 'pg-content-current-3')).not.toContain(label('MANAGE_SCHEDULES'))
 
     await check(w, 3).setValue(true)
-    expect(w.find('[data-testid="pg-content-3"]').exists()).toBe(false)
+    expectNoDiff(w)
     await submit(w).trigger('click')
     await settle()
     expect(server.writes.map(write => write.body)).toEqual([{ groupIds: [3] }])
@@ -161,5 +168,47 @@ describe('照合の案内文は分類に対応する', () => {
     await settle()
     expect(text(w as unknown as W, 'pf-changed')).toContain(i18n(key))
     expect(server.writes).toHaveLength(0)
+  })
+})
+
+describe('同意を記録するグループは、その内容を画面で見られる', () => {
+  const PATHS = [
+    ['開いた時点で付いている', [3], async () => {}],
+    ['初めて選ぶ', [], async (w: W) => {
+      await check(w, 3).setValue(true)
+    }],
+    ['外す', [3], async (w: W) => {
+      await check(w, 3).setValue(false)
+    }],
+    ['選んで戻す', [], async (w: W) => {
+      await check(w, 3).setValue(true)
+      await check(w, 3).setValue(false)
+    }],
+  ] as const
+  const VIEWS = ['全部見える', '隠れている権限がある', '権限が取れない'] as const
+
+  // 隠れている権限を含むグループは閉鎖中の割当禁止なので、付いていないものは選べない。
+  it.each(PATHS.flatMap(path => VIEWS.filter(view => view !== '隠れている権限がある' || path[1].length > 0)
+    .map(view => [path[0], view, path] as const)))(
+    '%s × %s', async (_, view, [, current, operate]) => {
+      if (view === '隠れている権限がある') {
+        server.view = 'CLOSED'
+        server.namesHidden = true
+        server.stored[2]!.permissions = ['MANAGE_SCHEDULES', 'MANAGE_POSTS']
+        server.closedPermissions = ['MANAGE_POSTS']
+      }
+      if (view === '権限が取れない') server.omitPermissions = true
+      const w = await mountMemberDialog([...current])
+      await operate(w)
+      await settle()
+      expect(w.find('[data-testid="pg-content-3"]').exists()).toBe(true)
+      expect(w.find('[data-testid="pg-content-unknown-3"]').exists()).toBe(view === '権限が取れない')
+      expect(w.find('[data-testid="pg-content-hidden-3"]').exists()).toBe(view === '隠れている権限がある')
+      if (view !== '権限が取れない') expect(text(w, 'pg-content-current-3')).toContain(label('MANAGE_SCHEDULES'))
+    })
+
+  it('付けても外してもいないグループの内容は出さない', async () => {
+    const w = await mountMemberDialog([3])
+    expect(w.find('[data-testid="pg-content-1"]').exists()).toBe(false)
   })
 })

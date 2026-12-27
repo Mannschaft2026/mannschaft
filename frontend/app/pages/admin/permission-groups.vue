@@ -21,6 +21,7 @@ import { memberWriteBusy, type MemberRow } from '~/composables/useMemberRowWrite
 import type { MemberScope } from '~/composables/writeResync'
 import { captureScope } from '~/utils/captureScope'
 import { useDialogRetention, useRetainedRow } from '~/composables/useDialogRetention'
+import { UNKNOWN_OUTCOME_KEYS } from '~/composables/writeResync'
 import PermissionGroupContent from '~/components/team/PermissionGroupContent.vue'
 import { useConsentBasis } from '~/composables/useConsentBasis'
 import { parseIdText } from '~/utils/digitText'
@@ -553,15 +554,20 @@ async function duplicateGroup(group: AdminPermissionGroup) {
 
 async function duplicate(group: AdminPermissionGroup) {
   const formView = view.value
+  const target = keyOf.duplicate(group.id)
+  // 前の複製の結果が分からないままなら、一覧を確かめてもらってからだけ送り直す。
+  if (writes.resultUnknown(target) && !confirm(t('teamAffiliations.unknown_outcome.duplicate_confirm', { name: group.name }))) return
   await writes.run({
-    target: keyOf.duplicate(group.id),
+    target,
     hold: 'write',
     effect: { kind: 'groupDuplicate' },
     sendable: () => rowSendable(group.id, unrestricted),
     verify: verifyShown(shownRow(group), formView),
     write: () => groupApi.duplicatePermissionGroup(group.id, formView),
     onSuccess: () => success(t('adminConsole.permissionGroups.duplicated')),
-    onFailure: (_, error) => onRowFailure(error, t('adminConsole.permissionGroups.duplicateError')),
+    onFailure: (_, error) => onRowFailure(error, writes.resultUnknown(target)
+      ? t(UNKNOWN_OUTCOME_KEYS.groupDuplicate)
+      : t('adminConsole.permissionGroups.duplicateError')),
   })
 }
 
@@ -785,6 +791,7 @@ whenAdminGuardReady(ready, () => {
       :team-id="apiScopeId"
       :member-scope-ids="memberScope().scopeIds"
       :group="editingGroup"
+      :groups="groups"
       :can-grant-admin-only="editable"
       :groups-view="view"
       :groups-loading="loading"

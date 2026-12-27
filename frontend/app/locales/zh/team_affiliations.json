@@ -1,5 +1,12 @@
 {
   "teamAffiliations": {
+    "unknown_outcome": {
+      "create": "无法确认是否已创建：通信中断或服务器发生异常。请查看列表。",
+      "duplicate": "无法确认是否已复制。请查看列表。",
+      "same_name": "列表中有同名的组。请确认是否为本次创建的组。",
+      "resend": "已确认列表，再次创建",
+      "duplicate_confirm": "无法确认上次对“{name}”的复制是否成功。确认列表后，要再次复制吗？"
+    },
     "title": "所属组织管理",
     "discover": "寻找可加入的组织",
     "switcher_label": "切换显示",

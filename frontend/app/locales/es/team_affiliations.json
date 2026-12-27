@@ -1,5 +1,12 @@
 {
   "teamAffiliations": {
+    "unknown_outcome": {
+      "create": "No sabemos si el grupo se ha creado: se cortó la conexión o falló el servidor. Revisa la lista.",
+      "duplicate": "No sabemos si el grupo se ha duplicado. Revisa la lista.",
+      "same_name": "La lista tiene un grupo con el mismo nombre. Comprueba si es el que acabas de crear.",
+      "resend": "He revisado la lista; crear de nuevo",
+      "duplicate_confirm": "No sabemos si la duplicación anterior de «{name}» se completó. Tras revisar la lista, ¿quieres duplicarlo de nuevo?"
+    },
     "title": "Gestión de organizaciones",
     "discover": "Buscar organizaciones a las que unirse",
     "switcher_label": "Cambiar vista",

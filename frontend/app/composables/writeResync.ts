@@ -41,3 +41,22 @@ export const WRITE_RESYNC: Readonly<Record<PermissionWrite['kind'], Resync>> = {
   // 追加はグループ側の画面から。一覧の採用で、結果が分からなかった書き込みの印を解消するので知らせる。
   assignmentAdd: { groupLists: true, memberRows: 'row' },
 }
+
+/**
+ * 結果が分からない書き込みを送り直すと何が起きるか。`duplicate` は同じものがもう 1 つできる（BE に防ぐ制約が無い）ので、
+ * 確定した拒否と同じ文言・同じ再送導線にせず、利用者が明示的に選んだときだけ送る（作成はフォーム、複製は管理画面）。
+ * - 更新・置き換え・削除は同じ結果になる。割当の追加は、割当済みなら BE が何もしない。
+ */
+export const RESEND_EFFECT: Readonly<Record<PermissionWrite['kind'], 'same' | 'duplicate'>> = {
+  groupCreate: 'duplicate',
+  groupDuplicate: 'duplicate',
+  groupUpdate: 'same',
+  groupDelete: 'same',
+  assignmentReplace: 'same',
+  assignmentAdd: 'same',
+}
+/** `duplicate` の書き込みの結果が分からないときの案内。 */
+export const UNKNOWN_OUTCOME_KEYS = {
+  groupCreate: 'teamAffiliations.unknown_outcome.create',
+  groupDuplicate: 'teamAffiliations.unknown_outcome.duplicate',
+} as const

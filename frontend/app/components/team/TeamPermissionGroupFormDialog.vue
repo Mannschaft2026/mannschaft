@@ -4,6 +4,8 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composables/usePermissionCatalogApi'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { useExtendedScopeView, type ExtendedScopeView, type Viewed } from '~/composables/useExtendedScopeView'
+import PermissionGroupContent from '~/components/team/PermissionGroupContent.vue'
+import { UNKNOWN_OUTCOME_KEYS } from '~/composables/writeResync'
 import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, ViewMismatchError, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ReloadResult } from '~/composables/useViewWriteOperations'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import type { MemberScopeIds } from '~/composables/useMemberRowWrites'
@@ -69,6 +71,8 @@ const props = defineProps<{
   fetchGroups?: () => Promise<Viewed<{ data: GroupSnapshot[] }>>
   /** 名前の入力欄の data-testid（管理画面は画面固有の名前にする）。 */
   nameTestid?: string
+  /** 親が表示している一覧（作成の結果が分からないときに、同じ名前のグループを示す）。 */
+  groups?: readonly GroupSnapshot[]
   /** 保存先の差し替え（admin API）。無ければ slug の API（チーム・組織）へ保存する。 */
   submit?: (
     groupId: number | null,
@@ -117,6 +121,10 @@ const name = ref('')
 const targetRole = ref<string>('MEMBER')
 const selected = ref<Set<number>>(new Set())
 const saveFailed = ref(false)
+/** 作成の結果が分からないまま、利用者が送り直しを選んだ。 */
+const resendAllowed = ref(false)
+/** このダイアログで送った作成の結果が分からない（開き直すと false）。 */
+const unknownHere = ref(false)
 /** 別の場所で変わっていて送らなかった（読み直すまで保存させない）。 */
 const outdated = ref(false)
 /** 送らなかった理由（案内文に使う）。 */
@@ -175,6 +183,23 @@ const lockKey = () => {
   if (current === null) return null
   return props.group ? viewTargetKeys.group(current, props.group.id) : viewTargetKeys.groupCreate(current)
 }
+/** 新規作成の結果が分からないまま。 */
+const resultUnknown = computed(() => {
+  const key = props.group ? null : lockKey()
+  return key !== null && writes.resultUnknown(key)
+})
+/** 取り直した一覧の、入力と同じ名前のグループ（作成されたかを確かめられるようにする）。 */
+const sameNameGroups = computed(() => (props.groups ?? []).filter(item => item.name === name.value.trim()))
+/**
+ * 作成を送らせない。結果が分からないまま、そのダイアログに入力が残っている間と、開き直した後は同じ名前のグループが
+ * 一覧にある間。利用者が送り直しを選べば送れる。
+ */
+const resendBlocked = computed(() => resultUnknown.value && !resendAllowed.value
+  && (unknownHere.value || sameNameGroups.value.length > 0))
+// 送り直したら（結果待ちに戻ったら）、前の選択は使い切る。
+watch(resultUnknown, (now) => {
+  if (!now) resendAllowed.value = false
+}, { flush: 'sync' })
 /** 表示版の食い違いで取り直しを頼んだか（取り直しは 1 回）。 */
 let viewRetried = false
 /** 表示中のカタログの表示版。保存に添える。 */
@@ -304,6 +329,8 @@ watch(
     viewRetried = false
     // 保存の失敗の表示は、同じ対象の取り直し（`generation`）では消さない。
     saveFailed.value = false
+    resendAllowed.value = false
+    unknownHere.value = false
     deferred = false
     writes.invalidate()
     if (visible.value) void init()
@@ -534,7 +561,7 @@ const valid = computed(() => name.value.trim().length > 0 && selected.value.size
 
 async function save() {
   const target = lockKey()
-  if (target === null || props.interrupted || props.groupsLoading || props.groupsReloading || loading.value || loadFailed.value || saving.value || flight.busy || outdated.value || !valid.value || lockedByAdminOnly.value) return
+  if (target === null || props.interrupted || props.groupsLoading || props.groupsReloading || loading.value || loadFailed.value || saving.value || flight.busy || outdated.value || !valid.value || lockedByAdminOnly.value || resendBlocked.value) return
   saveFailed.value = false
   // 送り先と内容は開始時の値で固定する。
   const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
@@ -585,6 +612,12 @@ async function save() {
     onFailure: (current, error) => {
       // 失敗は残して示す（作成・更新できたように見せない）。閉じた後は、今のフォームではなく通知で知らせる。
       const stale = error instanceof StaleBaselineError ? error.kind : null
+      // 作成の結果が分からない場合は、失敗と言い切らない（開いていれば `resultUnknown` の表示が理由になる）。
+      if (writes.resultUnknown(target)) {
+        if (current) unknownHere.value = true
+        else notifyError(t(UNKNOWN_OUTCOME_KEYS.groupCreate))
+        return
+      }
       if (!current) notifyError(t(stale ? STALE_MESSAGE_KEYS.group[stale] : 'teamAffiliations.group_form.save_error'))
       else if (stale) {
         outdated.value = true
@@ -750,6 +783,25 @@ function submitByClick(event?: Event) {
             <Button :label="t('teamAffiliations.group_form.reload')" size="small" outlined data-testid="pf-reload" @click="emit('reload')" />
           </div>
 
+          <div v-if="resultUnknown" class="space-y-2" data-testid="pf-result-unknown">
+            <Message severity="warn">
+              {{ t(UNKNOWN_OUTCOME_KEYS.groupCreate) }}
+            </Message>
+            <template v-if="sameNameGroups.length > 0">
+              <p>{{ t('teamAffiliations.unknown_outcome.same_name') }}</p>
+              <PermissionGroupContent v-for="item in sameNameGroups" :key="item.id" :group="item" />
+            </template>
+            <Button
+              v-if="resendBlocked"
+              :label="t('teamAffiliations.unknown_outcome.resend')"
+              size="small"
+              outlined
+              :disabled="saving"
+              data-testid="pf-resend-allow"
+              @click="resendAllowed = true"
+            />
+          </div>
+
           <Message v-if="saveFailed" severity="error" data-testid="pf-error">
             {{ t('teamAffiliations.group_form.save_error') }}
           </Message>
@@ -763,7 +815,7 @@ function submitByClick(event?: Event) {
           v-if="!savedOk && !loading && !groupsLoading && !loadFailed && !lockedByAdminOnly"
           :label="t('teamAffiliations.group_form.save')"
           :loading="saving"
-          :disabled="saving || flight.busy || groupsReloading || outdated || !valid"
+          :disabled="saving || flight.busy || groupsReloading || outdated || !valid || resendBlocked"
           data-testid="pf-submit"
           type="submit"
           @click="submitByClick"

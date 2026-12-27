@@ -136,7 +136,8 @@ describe('TeamPermissionGroupFormDialog', () => {
   })
 
   it('PF-05: 保存失敗はエラーを残し、二重送信しない', async () => {
-    createPermissionGroup.mockRejectedValue(new Error('403'))
+    // 確定した拒否（HTTP ステータスの無い例外は、結果が分からない扱い）。
+    createPermissionGroup.mockRejectedValue(Object.assign(new Error('403'), { statusCode: 403 }))
     const w = await mountDialog()
     await w.find('[data-testid="pf-name"]').setValue('a')
     await w.find('[data-testid="pf-perm-2"]').setValue(true)

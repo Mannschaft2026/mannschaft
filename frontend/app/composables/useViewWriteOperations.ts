@@ -29,7 +29,7 @@
  */
 import { LAPSED, useGenerationActivity } from '~/composables/useGenerationActivity'
 import { beginMemberRowWrite, beginMemberScopeWrite, memberWriteBusy, resetMemberRowWrites } from '~/composables/useMemberRowWrites'
-import { WRITE_RESYNC, type PermissionWrite } from '~/composables/writeResync'
+import { RESEND_EFFECT, WRITE_RESYNC, type PermissionWrite } from '~/composables/writeResync'
 import { isUnknownWriteOutcome } from '~/utils/loadError'
 import type { StaleKind } from '~/utils/classifyStaleBaseline'
 import { computed, inject, provide, ref, type InjectionKey, type Ref } from 'vue'
@@ -229,6 +229,11 @@ const writingKeys = shallowReactive(new Set<string>())
 const unsettledKeys = shallowReactive(new Set<string>())
 /** 送った書き込みの結果が分からず、まだ取り直せていない対象。取り直せるまで次の書き込みを送らない。 */
 const unconfirmedKeys = shallowReactive(new Set<string>())
+/**
+ * 送り直すと重複ができる書き込みの結果が分からない対象。取り直しても反映の有無は機械的には分からないので、次に
+ * 送るまで残す（画面を開き直しても分かる）。送り直しを利用者に選ばせるのは、呼び出し側の画面（`resultUnknown`）。
+ */
+const unknownResends = shallowReactive(new Set<string>())
 function unlock(key: string): void {
   locks.delete(key)
   unsettledKeys.delete(key)
@@ -360,6 +365,7 @@ export function resetViewWriteLocks(): void {
   unconfirmedKeys.clear()
   resetMemberRowWrites()
   locks.clear()
+  unknownResends.clear()
   writingKeys.clear()
   unsettledKeys.clear()
   openInputs.clear()
@@ -899,6 +905,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       if (disposed || !operation.isCurrent() || request.sendable() !== sending) throw new AbandonedWriteError()
       sent = true
       advance('sent')
+      unknownResends.delete(request.target)
       const writing = request.write()
       track(writing)
       await writing
@@ -910,6 +917,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         const unknown = !extendedScopeRejection(error) && isUnknownWriteOutcome(error)
         advance(unknown ? 'unknown' : 'settled')
         members(unknown)
+        if (unknown && RESEND_EFFECT[request.effect.kind] === 'duplicate') unknownResends.add(request.target)
       }
       const handled = sent
         ? await operation.failed(error)
@@ -935,7 +943,10 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     for (const key of [...locks.keys()]) sweep(key)
   })
 
-  return { run, invalidate, outcomeSettled, notifiedReload, announcingReload, isLocked, isWriting, isBusy, rewrittenElsewhere, written, settle, fetchLatest }
+  /** 送り直すと重複ができる書き込みの結果が分からないままか。 */
+  const resultUnknown = (key: string): boolean => unknownResends.has(key)
+
+  return { run, resultUnknown, invalidate, outcomeSettled, notifiedReload, announcingReload, isLocked, isWriting, isBusy, rewrittenElsewhere, written, settle, fetchLatest }
 }
 
 /** テストで、モジュール共有の状態に溜まっている件数を確かめる。 */

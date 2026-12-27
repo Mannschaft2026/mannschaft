@@ -704,6 +704,13 @@ const staleMessageKey = computed(() => {
   const kind = staleness.value?.kind
   return STALE_MESSAGE_KEYS.assignment[kind === undefined || kind === 'none' ? 'target' : kind]
 })
+/**
+ * 内容を出すグループ。不変条件: 同意を記録している（開いた時点で付いていた・付けた・外した）グループと、選び直すと
+ * 同意になるグループは、今の内容を画面で見られる。
+ */
+const showsContent = (group: TeamPermissionGroup) => consent.fingerprint(group.id) !== undefined
+  || selected.value.has(group.id) || current.value.has(group.id)
+  || (unconfirmed.value.has(group.id) && !isDisabled(group))
 /** 利用者がいま操作できるグループか。 */
 const operable = (id: number) => groups.value.some(g => g.id === id && !isDisabled(g))
 /**
@@ -946,9 +953,9 @@ async function save() {
               />
             </span>
           </label>
-          <!-- 選び直すと同意になるので、前に同意した内容との差分と今の内容を、その場で見せる -->
+          <!-- 同意の対象は内容を見せる（選び直しを待つ分は、前に同意した内容との差分も） -->
           <PermissionGroupContent
-            v-if="unconfirmed.has(group.id) && !isDisabled(group)"
+            v-if="showsContent(group)"
             :group="group"
             :previous="consent.fingerprint(group.id)"
             class="ml-7 mt-1"

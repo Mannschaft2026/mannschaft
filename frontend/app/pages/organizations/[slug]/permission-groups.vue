@@ -109,6 +109,6 @@ watch(
     <Message v-if="loadFailed" severity="error" data-testid="permission-groups-load-error">{{ t('teamAffiliations.permission_groups.load_error') }} <Button :label="t('loadErrorState.retry')" @click="load" /></Message>
     <LoadingBounce v-else-if="loading" />
     <OrgPermissionGroupList v-else :groups="groups" :editable="editable" :busy="flight.busy" @edit="openEdit" />
-    <TeamPermissionGroupFormDialog v-if="editable || interrupted" v-model:visible="showForm" :interrupted="interrupted" scope-type="organization" :team-slug="orgSlug" :team-id="org?.numericId ?? null" :group="editingGroup" :can-grant-admin-only="editable" :groups-view="view" :groups-loading="loading" :groups-reloading="!!(reloading || permissionsLoading)" :generation="generation" :reload-since="reloadSince" @saved="load" @reload="load" />
+    <TeamPermissionGroupFormDialog v-if="editable || interrupted" v-model:visible="showForm" :interrupted="interrupted" scope-type="organization" :team-slug="orgSlug" :team-id="org?.numericId ?? null" :group="editingGroup" :groups="groups" :can-grant-admin-only="editable" :groups-view="view" :groups-loading="loading" :groups-reloading="!!(reloading || permissionsLoading)" :generation="generation" :reload-since="reloadSince" @saved="load" @reload="load" />
   </div>
 </template>

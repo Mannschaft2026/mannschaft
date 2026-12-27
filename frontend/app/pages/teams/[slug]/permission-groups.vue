@@ -172,6 +172,7 @@ watch([canViewPermissionGroups, teamSlug], () => {
       :team-slug="teamSlug"
       :team-id="team?.numericId ?? null"
       :group="editingGroup"
+      :groups="groups"
       :can-grant-admin-only="editable"
       :groups-view="view"
       :groups-loading="loading"
