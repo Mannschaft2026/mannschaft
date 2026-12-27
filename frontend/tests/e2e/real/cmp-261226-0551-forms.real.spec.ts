@@ -341,6 +341,7 @@ const draftButton = (dialog: Locator) => dialog.getByTestId('form-submission-sav
 const CLOSED_NEW = '締切を過ぎたため、新しい回答はできません'
 const CLOSED_BOTH = '締切を過ぎたため、保存も提出もできません。入力した内容はこの画面に残っています'
 const CLOSED_SUBMIT = '締切を過ぎたため提出できません。下書きは保存できます'
+const UNPUBLISHED_BOTH = '公開が終了したため、保存も提出もできません。入力した内容はこの画面に残っています'
 const UNPUBLISHED_SUBMIT = '公開が終了したため提出できません。下書きは保存できます'
 const DRAFT_KEPT = '提出は完了していません。下書きは残っているので、もう一度お試しください'
 
@@ -906,7 +907,9 @@ for (const kind of KINDS) {
         await expect(page.locator('.p-toast-message').first()).toBeVisible()
         console.log(`[forms] ${kind} 終了後の提出の通知: ${(await page.locator('.p-toast-message').allInnerTexts()).join(' / ')}`)
         await expect(toast(page, '回答を提出しました')).toHaveCount(0)
-        await expect(toast(page, 'テンプレートが公開されていないため提出できません')).toBeVisible()
+        await expect(toast(page, UNPUBLISHED_BOTH)).toBeVisible()
+        await expect(notice(dialog)).toHaveText(UNPUBLISHED_BOTH)
+        await expect(toast(page, 'テンプレートが公開されていないため提出できません')).toHaveCount(0)
         await expect(field(dialog, 1).locator('input'), '入力が残る').toHaveValue('終了直前の回答')
         await shot(page, `${kind}-7-closed-submit`)
 
@@ -925,7 +928,8 @@ for (const kind of KINDS) {
         await edit.getByTestId('form-submission-submit').click()
         await refused
         await expect(toast(page, '回答を提出しました')).toHaveCount(0)
-        await expect(toast(page, 'テンプレートが公開されていないため提出できません')).toBeVisible()
+        await expect(notice(edit)).toHaveText(UNPUBLISHED_SUBMIT)
+        await expect(toast(page, 'テンプレートが公開されていないため提出できません')).toHaveCount(0)
         await page.reload()
         await expect(statusOf(row(page, draftName))).toHaveText('下書き')
       } finally {
