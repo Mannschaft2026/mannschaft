@@ -224,7 +224,11 @@ async function retryEditable() {
 const fileOptionsAvailable = computed(() => featureFlags.closureState === 'open' && view.value === 'OPEN')
 
 const showAssignDialog = ref(false)
-const selectedGroup = ref<AdminPermissionGroup | null>(null)
+/**
+ * 割当の対象の、開いたときに見せた内容（同意の比較基準と対象の ID）。画面に「今の内容」として出さない
+ * （出すのは一覧から ID で引く `selectedGroup`）。
+ */
+const assignSeen = shallowRef<AdminPermissionGroup | null>(null)
 /**
  * 割当先の入力欄の中身。打ち込んだ途中（確定前）の値まで含むので、「入力があるか」はこれで判定する（値の確定が
  * blur・Enter まで遅れる部品は使わない）。
@@ -264,6 +268,10 @@ const interrupted = useDialogRetention({
   },
 })
 const editingGroup = useRetainedRow(() => groups.value, editingId, interrupted)
+/**
+ * 割当の対象の今の内容（名前・権限・対象ロール）。表示はどの分岐でもここから出し、写しを持たない。
+ */
+const selectedGroup = useRetainedRow(() => groups.value, computed(() => assignSeen.value?.id ?? null), interrupted)
 
 function closeForm() {
   showForm.value = false
@@ -296,7 +304,7 @@ const shownRow = (group: AdminPermissionGroup) => groups.value.find(row => row.i
 function openAssign(group: AdminPermissionGroup) {
   if (!editable.value || flight.busy) return
   // 画面の行の内容を、見た内容として持つ。
-  selectedGroup.value = shownRow(group)
+  assignSeen.value = shownRow(group)
   assignUnverified.value = false
   assignUserId.value = null
   showAssignDialog.value = true
@@ -304,7 +312,7 @@ function openAssign(group: AdminPermissionGroup) {
 
 function closeAssign() {
   showAssignDialog.value = false
-  selectedGroup.value = null
+  assignSeen.value = null
   assignUserId.value = null
   assignUnverified.value = false
 }
@@ -333,7 +341,7 @@ function dismissChanged(seen: AdminPermissionGroup, found: AdminPermissionGroup,
   if (!isOpen) return
   // 開いた時点の内容が読めなかった場合は、比べる基準が無い。読めた内容を見てもらう基準にする。
   if (!isReadableFingerprint(permissionGroupFingerprint(seen)) && isReadableFingerprint(permissionGroupFingerprint(found))) {
-    selectedGroup.value = found
+    assignSeen.value = found
     assignUnverified.value = false
     return
   }
@@ -345,7 +353,7 @@ function dismissChanged(seen: AdminPermissionGroup, found: AdminPermissionGroup,
 
 /** 取り直した一覧で、開いている割当の対象を確かめる。 */
 function reconcileAssignGroup() {
-  const seen = selectedGroup.value
+  const seen = assignSeen.value
   if (!showAssignDialog.value || !seen) return
   const found = groups.value.find(group => group.id === seen.id)
   if (!found) dismiss('gone', true, closeAssign)
@@ -356,7 +364,7 @@ function reconcileAssignGroup() {
 
 /** 割当の対象の内容を確かめられていない（照合で判定できない・開いた時点の内容が読めない）。入力は残して送らせない。 */
 const assignBlocked = computed(() => assignUnverified.value
-  || (!!selectedGroup.value && !isReadableFingerprint(permissionGroupFingerprint(selectedGroup.value))))
+  || (!!assignSeen.value && !isReadableFingerprint(permissionGroupFingerprint(assignSeen.value))))
 /** このページの単一進行。進行中は、ほかの書き込みの開始を止める。 */
 const flight = providePageFlight()
 /** 割当ダイアログの保存状態。 */
@@ -398,13 +406,13 @@ const assignSync = useGenerationActivity()
 const groupBusy = (groupId: number) => writes.isBusy(keyOf.group(groupId)) || resolving.isActive(groupId)
 /** 割当ダイアログの対象の内容が、まだ最新と確かめられていない。 */
 const assignGroupPending = computed(() =>
-  !!currentScope() && !!selectedGroup.value && writes.isLocked(keyOf.group(selectedGroup.value.id)))
+  !!currentScope() && !!assignSeen.value && writes.isLocked(keyOf.group(assignSeen.value.id)))
 /**
  * 書き込みの完了を待って一覧を取り直す（入力中は保留される取り直しを、ここで揃える）。一覧と同じ取得なので、
  * 表示版・制限・操作可否も一緒に新しくなる。
  */
 async function syncAssignGroup(groupId: number) {
-  const superseded = () => !showAssignDialog.value || selectedGroup.value?.id !== groupId
+  const superseded = () => !showAssignDialog.value || assignSeen.value?.id !== groupId
   // 取り直しで入力中の別の作業が消えないよう、待つ間はほかの書き込みを始めさせない。
   const done = flight.start()
   let result: ReloadResult = 'discarded'
@@ -413,7 +421,7 @@ async function syncAssignGroup(groupId: number) {
   // 反映できなかった取り直し（画面の破棄など）の後は、何もしない。
   if (latest === LAPSED || latest === undefined || result === 'discarded' || superseded()) return
   const found = latest?.find(group => group.id === groupId)
-  const seen = selectedGroup.value
+  const seen = assignSeen.value
   if (found && seen) {
     // 開いたときに見ていた内容が同意の基準。変わっていたら差し替えて進めず、選び直してもらう。
     // 割当禁止になった場合は、開いたまま理由を出す(送れない)。見た内容の基準は差し替えない。
@@ -434,15 +442,15 @@ function rowSendable(groupId: number, allowed: (group: AdminPermissionGroup) => 
 const unrestricted = (group: AdminPermissionGroup) => !group.restrictedByExtendedScope
 /** 割当ダイアログの対象が、今の一覧で閉鎖中の割当禁止になっている。 */
 const assignRestricted = computed(() =>
-  groups.value.find(group => group.id === selectedGroup.value?.id)?.restrictedByExtendedScope === true)
-watch(() => showAssignDialog.value && assignGroupPending.value ? selectedGroup.value!.id : null, (groupId) => {
+  selectedGroup.value?.restrictedByExtendedScope === true)
+watch(() => showAssignDialog.value && assignGroupPending.value ? assignSeen.value!.id : null, (groupId) => {
   if (groupId !== null) void syncAssignGroup(groupId)
 })
 // 作成・編集ダイアログは自分で登録する。割当ダイアログは画面が持つので、ここで登録する。
 useInputRegistration(() => showAssignDialog.value && !interrupted.value)
 // ダイアログの開閉・対象の切替で、それより前の書き込みは今の画面の操作ではなくなる。
 // 取り直しのために割当を閉じるのは利用者の操作ではないので、数えない（拒否を知らせられるようにする）。
-watch([showForm, editingId, showAssignDialog, selectedGroup, assignUserId, apiScopeType, apiScopeId], () => {
+watch([showForm, editingId, showAssignDialog, assignSeen, assignUserId, apiScopeType, apiScopeId], () => {
   if (closingForReload) return
   writes.invalidate()
 }, { flush: 'sync' })
@@ -578,19 +586,19 @@ async function confirmAndDelete(group: AdminPermissionGroup) {
 }
 
 async function assignToUser() {
-  if (!editable.value || !selectedGroup.value || !assignUserId.value || assignGroupPending.value || assignRestricted.value || assignBlocked.value || interrupted.value || flight.busy) return
-  const groupId = selectedGroup.value.id
+  if (!editable.value || !assignSeen.value || !assignUserId.value || assignGroupPending.value || assignRestricted.value || assignBlocked.value || interrupted.value || flight.busy) return
+  const groupId = assignSeen.value.id
   const userId = assignUserId.value
   const scope = apiScope.value
   const formView = view.value
-  const shown = selectedGroup.value
+  const shown = assignSeen.value
   await whileSaving(() => writes.run({
     target: keyOf.member(userId),
     hold: 'foreign',
     effect: { kind: 'assignmentAdd', row: memberRow(userId) },
     sendable: () => {
       const row = rowSendable(groupId, unrestricted)
-      return row !== null && showAssignDialog.value && selectedGroup.value?.id === groupId && assignUserId.value === userId
+      return row !== null && showAssignDialog.value && assignSeen.value?.id === groupId && assignUserId.value === userId
         ? `${row}:${userId}`
         : null
     },
@@ -622,7 +630,7 @@ watch(editable, (now) => {
   if (!now) resolving.cancel()
 })
 
-watch([showAssignDialog, selectedGroup], () => assignSync.cancel(), { flush: 'sync' })
+watch([showAssignDialog, assignSeen], () => assignSync.cancel(), { flush: 'sync' })
 // スコープの切替は利用者の操作なので、知らせずに閉じる(操作可否や取り直しの監視より先に閉じる)。
 watch([apiScopeType, apiScopeId], () => {
   // 切替前のスコープの通信は、切替先の操作を止めない。

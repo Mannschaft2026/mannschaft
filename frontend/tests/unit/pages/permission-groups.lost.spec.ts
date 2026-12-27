@@ -16,6 +16,7 @@ import { resetViewWriteLocks } from '~/composables/useViewWriteOperations'
 import { primeStubs } from '../components/organization/member-teams/stubs'
 import type { FakeRequest } from '../helpers/extendedScopeApi'
 import { createPermissionGroupServer } from '../helpers/permissionGroupServer'
+import { permissionLabel } from '~/utils/permissionLabel'
 import { ID_CASES } from '../helpers/idCases'
 
 const server = createPermissionGroupServer()
@@ -244,6 +245,69 @@ describe('管理画面の利用者 ID の入力', () => {
     await settle()
     const assigned = server.writes.map(write => write.url.split('/assign/')[1])
     expect(assigned).toEqual(expected === null ? [] : [String(expected)])
+  })
+})
+
+describe('管理画面の割当ダイアログ: 表示は今の一覧の内容、同意の基準は開いたときの内容', () => {
+  const label = (code: string) => permissionLabel(useNuxtApp().$i18n.t as Parameters<typeof permissionLabel>[0], code)
+  const STATES = ['割当禁止', '読み取り専用', '削除', '変わらない'] as const
+  const CHANGES = ['変更なし', '名前と権限の変更'] as const
+
+  async function openAssign() {
+    const w = await mountSuspended(AdminPermissionGroupsPage, { global: { stubs } })
+    await settle()
+    await w.find('[data-testid="permission-group-assign-3"]').trigger('click')
+    await settle()
+    await w.find('#admin-pg-assign-user').setValue('42')
+    await settle()
+    const vm = w.vm as unknown as { load: () => Promise<unknown> }
+    return { w, reload: async () => {
+      await vm.load()
+      await settle()
+    } }
+  }
+  function apply(state: (typeof STATES)[number], change: (typeof CHANGES)[number]) {
+    const group = server.stored[2]!
+    if (change === '名前と権限の変更') {
+      group.name = '改名後'
+      group.permissions = ['MANAGE_POSTS']
+    }
+    if (state === '割当禁止') {
+      server.view = 'CLOSED'
+      server.closedPermissions = [...server.closedPermissions, group.permissions[0]!]
+    }
+    if (state === '読み取り専用') server.canGrant = false
+    if (state === '削除') server.stored = server.stored.filter(g => g.id !== 3)
+  }
+
+  it.each(STATES.flatMap(state => CHANGES.map(change => [state, change] as const)))(
+    '%s × %s', async (state, change) => {
+      const { w, reload } = await openAssign()
+      apply(state, change)
+      await reload()
+      const content = w.find('[data-testid="pg-content-3"]')
+      const stays = state === '割当禁止' || (state === '変わらない' && change === '変更なし')
+      expect(w.find('#admin-pg-assign-user').exists()).toBe(stays)
+      if (!stays) return
+      const changed = change === '名前と権限の変更'
+      expect(content.find('summary').text()).toContain(changed ? '改名後' : '予定')
+      expect(content.find('[data-testid="pg-content-current-3"]').text()).toContain(label(changed ? 'MANAGE_POSTS' : 'MANAGE_SCHEDULES'))
+      if (changed) expect(content.text()).not.toContain(label('MANAGE_SCHEDULES'))
+      expect((w.find('#admin-pg-assign-submit').element as HTMLButtonElement).disabled).toBe(state === '割当禁止')
+    })
+
+  it.each(CHANGES)('割当禁止が解けたとき（%s）: 開いたときの内容と比べる', async (change) => {
+    const { w, reload } = await openAssign()
+    apply('割当禁止', change)
+    await reload()
+    server.view = 'OPEN'
+    server.closedPermissions = ['MANAGE_FILES']
+    await reload()
+    expect(w.find('#admin-pg-assign-user').exists()).toBe(change === '変更なし')
+    if (change !== '変更なし') return
+    await w.find('#admin-pg-assign-submit').trigger('click')
+    await settle()
+    expect(server.writes.map(write => write.url.split('/assign/')[1])).toEqual(['42'])
   })
 })
 
