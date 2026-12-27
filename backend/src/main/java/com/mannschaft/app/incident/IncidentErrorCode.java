@@ -16,7 +16,8 @@ public enum IncidentErrorCode implements ErrorCode {
     INCIDENT_007("INCIDENT_007", "コメントが見つかりません", Severity.WARN),
     INCIDENT_008("INCIDENT_008", "担当者が見つかりません", Severity.WARN),
     INCIDENT_009("INCIDENT_009", "メンテナンススケジュールが見つかりません", Severity.WARN),
-    INCIDENT_010("INCIDENT_010", "無効なCRON式です", Severity.WARN);
+    INCIDENT_010("INCIDENT_010", "無効なCRON式です", Severity.WARN),
+    INCIDENT_011("INCIDENT_011", "この利用者は既に担当者です", Severity.WARN);
 
     private final String code;
     private final String message;

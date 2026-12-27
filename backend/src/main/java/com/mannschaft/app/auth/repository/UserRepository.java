@@ -4,9 +4,11 @@ import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.entity.UserEntity.UserStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -495,4 +497,52 @@ public interface UserRepository extends JpaRepository<UserEntity, Long>, UserEma
     @Query("SELECT u FROM UserEntity u WHERE u.birthYear IS NULL AND u.birthDate IS NOT NULL "
             + "AND u.id > :cursor ORDER BY u.id ASC")
     List<UserEntity> findBirthYearBackfillCandidates(@Param("cursor") Long cursor, Pageable pageable);
+
+    /**
+     * 地域コードのバックフィル用: 郵便番号か地域コードを持つユーザーの id を昇順キーセットで取得する
+     * （郵便番号が無いのに地域が残る行は null に戻すため。CMP-261216-1824）。
+     */
+    @Query("SELECT u.id FROM UserEntity u WHERE (u.postalCode IS NOT NULL OR u.prefectureCodeHash IS NOT NULL "
+            + "OR u.cityCodeHash IS NOT NULL) AND u.id > :cursor ORDER BY u.id ASC")
+    List<Long> findRegionCodeBackfillCandidateIds(@Param("cursor") Long cursor, Limit limit);
+
+    /**
+     * 地域コードの書き込み用: 対象行を主キーで排他ロックし、郵便番号を暗号文のまま返す（CMP-261216-1824）。
+     * 暗号文で受けるのは、1 行の復号失敗で問い合わせ全体が失敗しないようにするため。
+     */
+    @Query(value = "SELECT id AS id, postal_code AS postalCode, country_code AS countryCode, locale AS locale, "
+            + "prefecture_code_hash AS prefectureCodeHash, city_code_hash AS cityCodeHash "
+            + "FROM users WHERE id IN (:ids) AND deleted_at IS NULL ORDER BY id FOR UPDATE", nativeQuery = true)
+    List<RegionCodeSourceRow> lockRegionCodeSourceRows(@Param("ids") Collection<Long> ids);
+
+    /** {@link #lockRegionCodeSourceRows} のロックしない版（割り出しの元の値を読む）。 */
+    @Query(value = "SELECT id AS id, postal_code AS postalCode, country_code AS countryCode, locale AS locale, "
+            + "prefecture_code_hash AS prefectureCodeHash, city_code_hash AS cityCodeHash "
+            + "FROM users WHERE id IN (:ids) AND deleted_at IS NULL", nativeQuery = true)
+    List<RegionCodeSourceRow> findRegionCodeSourceRows(@Param("ids") Collection<Long> ids);
+
+    /** 地域4列だけを更新する。値は暗号化済みのものを渡す（CMP-261216-1824）。 */
+    @Modifying
+    @Query(value = "UPDATE users SET prefecture_code = :prefectureCode, prefecture_code_hash = :prefectureCodeHash, "
+            + "city_code = :cityCode, city_code_hash = :cityCodeHash WHERE id = :id", nativeQuery = true)
+    int updateRegionCodeColumns(@Param("id") Long id,
+                                @Param("prefectureCode") String prefectureCode,
+                                @Param("prefectureCodeHash") String prefectureCodeHash,
+                                @Param("cityCode") String cityCode,
+                                @Param("cityCodeHash") String cityCodeHash);
+
+    /** {@link #lockRegionCodeSourceRows} の行。 */
+    interface RegionCodeSourceRow {
+        Long getId();
+
+        String getPostalCode();
+
+        String getCountryCode();
+
+        String getLocale();
+
+        String getPrefectureCodeHash();
+
+        String getCityCodeHash();
+    }
 }

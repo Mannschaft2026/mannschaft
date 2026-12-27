@@ -118,7 +118,8 @@
       "reservations": {
         "pending": "待审批",
         "today": "今日预约",
-        "fetchFailed": "无法获取预约摘要"
+        "fetchFailed": "无法获取预约摘要",
+        "noPermission": "您没有查看预约数量的权限"
       },
       "budget": {
         "allocation": "分配",

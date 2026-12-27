@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261212-1027",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 5695,
+    "sha": "e7063befbb4cb18b82204c72de337fe1082214b8"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "名前付き Async が専用プールで実行されたことを実行側で確かめ、対象テストと必須検査が成功する。",
+      "tests": [
+        {
+          "name": "明示Qualifierと名前付きAsyncは候補除外後も専用poolへ届く",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moduleevent/ModuleEventExecutorWiringTest.java"
+        },
+        {
+          "name": "Backend CI のシャードと集約検査",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/48913128853"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48913128853
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261212-1027-review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テスト内の非同期実行の観測方法だけを変更しており、画面や API の動作には変更がない。"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テスト内の非同期実行の観測方法だけを変更しており、画面や API の動作には変更がない。"
+    }
+  },
+  "regressions": []
+}

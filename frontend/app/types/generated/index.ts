@@ -2623,6 +2623,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/storage-plans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** ストレージプランの名前と容量の変更 */
+        put: operations["updateSystemAdminStoragePlan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/receipt-settings": {
         parameters: {
             query?: never;
@@ -39060,6 +39077,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/storage-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 全スコープのストレージ使用状況 */
+        get: operations["getSystemAdminStorageUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/storage-plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ストレージプラン一覧 */
+        get: operations["getPlans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/storage-migration/status": {
         parameters: {
             query?: never;
@@ -47223,6 +47274,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/incidents/{id}/assignee-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAssigneeCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inbox": {
         parameters: {
             query?: never;
@@ -47836,7 +47903,7 @@ export interface paths {
         };
         /**
          * チーム 予約サマリ（管理者レンズ）
-         * @description ADMIN/DEPUTY 向け。承認待ち(PENDING)件数と本日(JST)の有効予約(CONFIRMED/PENDING)件数を返す
+         * @description ADMIN/DEPUTY 向け。承認待ち(PENDING)件数と本日(JST)の有効予約(CONFIRMED/PENDING)件数を返す。予約を管理できない人（MANAGE_RESERVATIONS を持たない DEPUTY 等）には両方の件数を省く
          */
         get: operations["getTeamReservationSummary"];
         put?: never;
@@ -52381,6 +52448,7 @@ export interface components {
         UpdateFormTemplateRequest: {
             allowEditAfterSubmit?: boolean;
             autoFillEnabled?: boolean;
+            clearDeadline?: boolean;
             color?: string;
             /** Format: date-time */
             deadline?: string;
@@ -52495,6 +52563,18 @@ export interface components {
             submitImmediately?: boolean;
             values?: components["schemas"]["SubmissionValueRequest"][];
         };
+        CommonErrorDetail: {
+            code?: string;
+            fieldErrors?: components["schemas"]["FieldError"][];
+            message?: string;
+        };
+        ErrorResponse: {
+            error?: components["schemas"]["CommonErrorDetail"];
+        };
+        FieldError: {
+            field?: string;
+            message?: string;
+        };
         ApiResponseFormSubmissionResponse: {
             data?: components["schemas"]["FormSubmissionResponse"];
         };
@@ -52511,6 +52591,7 @@ export interface components {
             submittedBy?: number;
             /** Format: int64 */
             templateId?: number;
+            templateName?: string;
             /** Format: int64 */
             version?: number;
             /** Format: int64 */
@@ -56593,6 +56674,32 @@ export interface components {
             name?: string;
             parentId?: string;
         };
+        UpdateStoragePlanRequest: {
+            /** Format: int64 */
+            expectedIncludedBytes: number;
+            expectedName: string;
+            /** Format: int64 */
+            includedBytes: number;
+            name: string;
+        };
+        ApiResponseStoragePlanAdminResponse: {
+            data?: components["schemas"]["StoragePlanAdminResponse"];
+        };
+        /** @description 運営向けストレージプラン */
+        StoragePlanAdminResponse: {
+            /** Format: int64 */
+            id?: number;
+            /** Format: int64 */
+            includedBytes?: number;
+            isDefault?: boolean;
+            /** Format: int64 */
+            maxBytes?: number;
+            name?: string;
+            /** @enum {string} */
+            scopeLevel?: "ORGANIZATION" | "TEAM" | "PERSONAL";
+            /** Format: int32 */
+            sortOrder?: number;
+        };
         UpdateIssuerSettingsRequest: {
             address?: string;
             autoResetNumber?: boolean;
@@ -59294,7 +59401,13 @@ export interface components {
         ApiResponseIncidentResponse: {
             data?: components["schemas"]["IncidentResponse"];
         };
+        IncidentAssigneeResponse: {
+            displayName?: string;
+            /** Format: int64 */
+            userId?: number;
+        };
         IncidentResponse: {
+            assignees?: components["schemas"]["IncidentAssigneeResponse"][];
             /** Format: int64 */
             categoryId?: number;
             /** Format: date-time */
@@ -62480,10 +62593,6 @@ export interface components {
             /** @description エラーメッセージ */
             message?: string;
         };
-        FieldError: {
-            field?: string;
-            message?: string;
-        };
         DeclineOrgInviteRequest: {
             block?: boolean;
         };
@@ -63580,14 +63689,6 @@ export interface components {
             /** @example 14:30:00 */
             startTime: string;
             title?: string;
-        };
-        CommonErrorDetail: {
-            code?: string;
-            fieldErrors?: components["schemas"]["FieldError"][];
-            message?: string;
-        };
-        ErrorResponse: {
-            error?: components["schemas"]["CommonErrorDetail"];
         };
         ApiResponseReservationSlotResponse: {
             data?: components["schemas"]["ReservationSlotResponse"];
@@ -69296,6 +69397,12 @@ export interface components {
         ApiResponseSafetyCheckResponse: {
             data?: components["schemas"]["SafetyCheckResponse"];
         };
+        MySafetyResponse: {
+            message?: string;
+            /** Format: date-time */
+            respondedAt?: string;
+            status?: string;
+        };
         SafetyCheckResponse: {
             /** Format: date-time */
             closedAt?: string;
@@ -69309,8 +69416,11 @@ export interface components {
             id?: number;
             isDrill?: boolean;
             message?: string;
+            myResponse?: components["schemas"]["MySafetyResponse"];
             /** Format: int32 */
             reminderIntervalMinutes?: number;
+            /** Format: int64 */
+            respondedCount?: number;
             /** Format: int64 */
             scopeId?: number;
             scopeType?: string;
@@ -73058,8 +73168,11 @@ export interface components {
             scopeId?: number;
             scopeType?: string;
             status?: string;
-            /** Format: int64 */
-            submittedBy?: number;
+            /**
+             * Format: int64
+             * @description 匿名投稿では常に null
+             */
+            submittedBy?: number | null;
             title?: string;
             /** Format: date-time */
             updatedAt?: string;
@@ -82199,6 +82312,7 @@ export interface components {
         EffectivePermissionsResponse: {
             canCreateVoteSession?: boolean;
             canGrantAdminOnlyPermissions?: boolean;
+            canManageReservations?: boolean;
             permissions?: string[];
             roleName?: string;
             scopeAdmin?: boolean;
@@ -82553,6 +82667,32 @@ export interface components {
             /** Format: int64 */
             sizeBytes?: number;
             type?: string;
+        };
+        PagedResponseSystemStorageUsageResponse: {
+            data?: components["schemas"]["SystemStorageUsageResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
+        /** @description 運営向けストレージ使用量 */
+        SystemStorageUsageResponse: {
+            /** Format: int32 */
+            fileCount?: number;
+            /** Format: int64 */
+            includedBytes?: number;
+            /** Format: int64 */
+            planId?: number;
+            planName?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeName?: string;
+            /** @enum {string} */
+            scopeType?: "PERSONAL" | "TEAM" | "ORGANIZATION";
+            /** Format: double */
+            usagePercent?: number;
+            /** Format: int64 */
+            usedBytes?: number;
+        };
+        ApiResponseListStoragePlanAdminResponse: {
+            data?: components["schemas"]["StoragePlanAdminResponse"][];
         };
         ApiResponseStorageMigrationStatus: {
             data?: components["schemas"]["StorageMigrationStatus"];
@@ -84838,12 +84978,31 @@ export interface components {
             data?: components["schemas"]["UnrespondedUserResponse"][];
         };
         UnrespondedUserResponse: {
+            avatarUrl?: string;
             displayName?: string;
             /** Format: int64 */
             userId?: number;
         };
         ApiResponseSafetyCheckResultsResponse: {
             data?: components["schemas"]["SafetyCheckResultsResponse"];
+        };
+        SafetyCheckResultItemResponse: {
+            avatarUrl?: string;
+            displayName?: string;
+            gpsLatitude?: number;
+            gpsLongitude?: number;
+            gpsShared?: boolean;
+            /** Format: int64 */
+            id?: number;
+            message?: string;
+            messageSource?: string;
+            /** Format: date-time */
+            respondedAt?: string;
+            /** Format: int64 */
+            safetyCheckId?: number;
+            status?: string;
+            /** Format: int64 */
+            userId?: number;
         };
         SafetyCheckResultsResponse: {
             /** Format: int64 */
@@ -84852,7 +85011,7 @@ export interface components {
             otherCount?: number;
             /** Format: int64 */
             respondedCount?: number;
-            responses?: components["schemas"]["SafetyResponseResponse"][];
+            responses?: components["schemas"]["SafetyCheckResultItemResponse"][];
             /** Format: int64 */
             safeCount?: number;
             /** Format: int64 */
@@ -88763,6 +88922,9 @@ export interface components {
             /** Format: int64 */
             id?: number;
         };
+        ApiResponseListIncidentAssigneeResponse: {
+            data?: components["schemas"]["IncidentAssigneeResponse"][];
+        };
         ApiResponseListIncidentCategoryResponse: {
             data?: components["schemas"]["IncidentCategoryResponse"][];
         };
@@ -89146,9 +89308,15 @@ export interface components {
             placeName?: string;
         };
         AdminReservationSummaryResponse: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 承認待ち件数（status=PENDING）。予約を管理できない人には省略する（CMP-261225-0240）
+             */
             pending_count?: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 本日の予約数（本日 JST に予約された CONFIRMED/PENDING）。予約を管理できない人には省略する（CMP-261225-0240）
+             */
             today_count?: number;
         };
         ApiResponseAdminReservationSummaryResponse: {
@@ -91383,6 +91551,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseFormSubmissionResponse"];
                 };
             };
+            /** @description 承認・却下の後（FORM_005）、または提出後の編集を許可していないフォームの提出済み（FORM_008）。即時提出（submitImmediately）のときは、未公開（FORM_006）・提出回数の上限（FORM_007）・締切超過（FORM_012）も */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     deleteSubmission: {
@@ -91404,6 +91581,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description 下書きでない提出は削除できない（FORM_005） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -98703,6 +98889,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    updateSystemAdminStoragePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateStoragePlanRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseStoragePlanAdminResponse"];
+                };
             };
         };
     };
@@ -162344,6 +162556,8 @@ export interface operations {
     listMySubmissions: {
         parameters: {
             query?: {
+                templateId?: number;
+                status?: string[];
                 page?: number;
                 size?: number;
             };
@@ -169843,6 +170057,52 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListSystemLogFileResponse"];
+                };
+            };
+        };
+    };
+    getSystemAdminStorageUsage: {
+        parameters: {
+            query?: {
+                scopeType?: "ORGANIZATION" | "TEAM" | "PERSONAL";
+                overOnly?: boolean;
+                sort?: "USAGE_RATE" | "USED_BYTES";
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseSystemStorageUsageResponse"];
+                };
+            };
+        };
+    };
+    getPlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListStoragePlanAdminResponse"];
                 };
             };
         };
@@ -181254,6 +181514,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListIncidentCommentResponse"];
+                };
+            };
+        };
+    };
+    listAssigneeCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListIncidentAssigneeResponse"];
                 };
             };
         };

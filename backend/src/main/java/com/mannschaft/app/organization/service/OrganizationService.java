@@ -1,5 +1,7 @@
 package com.mannschaft.app.organization.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.duplicatename.DuplicateNameCandidate;
 import com.mannschaft.app.common.duplicatename.DuplicateNameGuardService;
 import com.mannschaft.app.common.duplicatename.DuplicateNameNormalizer;
@@ -8,6 +10,7 @@ import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.storage.MediaUrlResolver;
 import com.mannschaft.app.common.util.SlugAllocator;
 import com.mannschaft.app.common.util.SlugGenerator;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import com.mannschaft.app.common.util.SlugValidator;
 import com.mannschaft.app.membership.domain.MembershipBasisErrorCode;
@@ -91,6 +94,10 @@ public class OrganizationService {
     private final DuplicateNameGuardService duplicateNameGuardService;
     private final OrgTeamGroupRepository orgTeamGroupRepository;
     private final java.time.Clock clock;
+
+    /** 既存の越境依存が凍結されているコンストラクタ署名を維持する。 */
+    @Autowired
+    private ScopeLifecycleLockService scopeLifecycleLockService;
 
     /**
      * 組織 ID 群の表示名とアイコン URL をまとめて返す（SQL 1 本・CMP-261103-1225 の N+1 解消用）。
@@ -858,6 +865,7 @@ public class OrganizationService {
     @Transactional
     @CacheEvict(value = "org-detail", allEntries = true)
     public void deleteOrganization(Long orgId, Long userId) {
+        scopeLifecycleLockService.advanceGeneration(ScopeLifecycleKind.ORGANIZATION, orgId);
         // F01.2.1 §4.5: 閉鎖の世代番号（closure_generation）を組織行のロックの下で進める。申請の作成（チーム行 → 組織行）・
         // 招待のコミット後の読み直し（組織行の共有ロック）と直列化され、削除より前に作られた PENDING は必ず古い世代を持つ
         OrganizationEntity org = organizationRepository.findByIdForUpdate(orgId)

@@ -7,7 +7,7 @@ definePageMeta({
 const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
-const { loadPermissions } = useRoleAccess('team', teamSlug)
+const { isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
 
 const showCreateDialog = ref(false)
 const listRef = ref<{ refresh: () => void } | null>(null)
@@ -32,10 +32,10 @@ onGateOk(() => loadPermissions())
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
       <div>
-        <div class="mb-4 flex items-center justify-between">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
           <PageHeader :title="$t('workflow.list.heading')" />
           <div class="flex gap-2">
-            <NuxtLink :to="`/teams/${teamSlug}/workflows/templates`">
+            <NuxtLink v-if="isAdminOrDeputy" :to="`/teams/${teamSlug}/workflows/templates`">
               <Button :label="$t('workflow.list.manage_templates')" icon="pi pi-cog" outlined />
             </NuxtLink>
             <Button :label="$t('workflow.common.new_request')" icon="pi pi-plus" @click="showCreateDialog = true" />

@@ -3,6 +3,7 @@ package com.mannschaft.app.admin.service;
 import com.mannschaft.app.admin.FeedbackStatus;
 import com.mannschaft.app.admin.MaintenanceStatus;
 import com.mannschaft.app.admin.dto.SystemAdminDashboardResponse;
+import com.mannschaft.app.admin.entity.FeedbackSubmissionEntity;
 import com.mannschaft.app.admin.repository.FeedbackSubmissionRepository;
 import com.mannschaft.app.admin.repository.AdminMaintenanceScheduleRepository;
 import com.mannschaft.app.auth.repository.UserRepository;
@@ -44,7 +45,7 @@ public class SystemAdminDashboardService {
      */
     public SystemAdminDashboardResponse getDashboard() {
         long openFeedbacks = feedbackRepository.countByScopeTypeAndScopeIdIsNullAndStatus(
-                "PLATFORM", FeedbackStatus.OPEN);
+                FeedbackSubmissionEntity.GENERAL_SCOPE_TYPE, FeedbackStatus.OPEN);
 
         long totalOrganizations = organizationRepository.count();
         long totalTeams = teamRepository.count();

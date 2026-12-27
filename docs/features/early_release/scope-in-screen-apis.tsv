@@ -57,6 +57,7 @@ GET	/api/v1/system-admin/batch/{name}/status	in	admin	SystemAdminBatchController
 POST	/api/v1/system-admin/batch/{name}/trigger	in	admin	SystemAdminBatchController		1
 GET	/api/v1/system-admin/beta-restriction	in	admin	SystemAdminBetaRestrictionController		10
 PUT	/api/v1/system-admin/beta-restriction	in	admin	SystemAdminBetaRestrictionController		10
+GET	/api/v1/system-admin/dashboard	in	admin	SystemAdminDashboardController		1
 GET	/api/v1/system-admin/dashboard/organizations	in	admin	SystemAdminDashboardController		10
 PATCH	/api/v1/system-admin/dashboard/organizations/{organizationId}/freeze	in	admin	SystemAdminDashboardController		10
 PATCH	/api/v1/system-admin/dashboard/organizations/{organizationId}/unfreeze	in	admin	SystemAdminDashboardController		10
@@ -701,9 +702,12 @@ POST	/api/v1/teams/{slug}/transfer-ownership-offers/{offerId}/accept	in	role	Own
 POST	/api/v1/teams/{slug}/transfer-ownership-offers/{offerId}/decline	in	role	OwnershipTransferOfferController		2
 GET	/api/v1/safety-checks	in	safetycheck	SafetyCheckController		2
 POST	/api/v1/safety-checks	in	safetycheck	SafetyCheckController		2
+GET	/api/v1/safety-checks/{safetyCheckId}	in	safetycheck	SafetyCheckController		2
 POST	/api/v1/safety-checks/{safetyCheckId}/close	in	safetycheck	SafetyCheckController		2
 POST	/api/v1/safety-checks/{safetyCheckId}/remind	in	safetycheck	SafetyCheckController		2
+POST	/api/v1/safety-checks/{safetyCheckId}/respond	in	safetycheck	SafetyCheckController		2
 GET	/api/v1/safety-checks/{safetyCheckId}/results	in	safetycheck	SafetyCheckController		2
+GET	/api/v1/safety-checks/{safetyCheckId}/unresponded	in	safetycheck	SafetyCheckController		2
 GET	/api/v1/system-admin/safety-checks/presets	in	safetycheck	SafetyAdminController		10
 POST	/api/v1/system-admin/safety-checks/presets	in	safetycheck	SafetyAdminController		10
 DELETE	/api/v1/system-admin/safety-checks/presets/{presetId}	in	safetycheck	SafetyAdminController		10

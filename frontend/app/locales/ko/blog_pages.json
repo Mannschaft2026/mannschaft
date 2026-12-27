@@ -1,0 +1,57 @@
+{
+  "blog_pages": {
+    "create": {
+      "title": "블로그 게시글 작성",
+      "title_placeholder": "게시글 제목",
+      "scope": "게시 위치",
+      "scope_personal": "개인",
+      "scope_team": "팀: {name}",
+      "scope_organization": "조직: {name}",
+      "draft_note": "※ 임시 저장 상태로 만들어집니다. 공개는 블로그 편집 페이지에서 할 수 있습니다.",
+      "submit": "만들고 편집으로",
+      "retry_later": "잠시 후 다시 시도해 주세요"
+    },
+    "detail": {
+      "series_order": "{order}화",
+      "related_failed": "관련 게시글을 불러오지 못했습니다",
+      "series_failed": "시리즈 게시글을 불러오지 못했습니다",
+      "previous": "이전 게시글",
+      "next": "다음 게시글",
+      "fallback_title": "블로그 게시글"
+    },
+    "edit": {
+      "title": "블로그 편집",
+      "save_shortcut": "Ctrl+S로 저장",
+      "saved": "저장했습니다",
+      "publish_now": "지금 공개",
+      "published": "게시글을 공개했습니다",
+      "publish_failed": "공개하지 못했습니다",
+      "announcement_failed": "공지에 등록하지 못했습니다. 나중에 직접 등록해 주세요.",
+      "rejection_reason": "■ 반려 사유",
+      "self_review_note": "작성자 본인의 최종 확인이 필요합니다.",
+      "submit": "공개 신청하기",
+      "submitted": "공개를 신청했습니다",
+      "submit_failed": "공개를 신청하지 못했습니다",
+      "to_draft": "임시 저장으로 되돌리기",
+      "reverted": "임시 저장으로 되돌렸습니다",
+      "operation_failed": "작업에 실패했습니다",
+      "delete": "삭제",
+      "delete_confirm": "이 게시글을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+      "deleted": "게시글을 삭제했습니다",
+      "title_placeholder": "제목을 입력해 주세요",
+      "announcement_note": "※ ‘지금 공개’ 버튼을 누르면 등록됩니다"
+    },
+    "settings": {
+      "display_name": "표시 이름",
+      "display_name_placeholder": "블로그에 표시할 이름",
+      "bio": "자기소개",
+      "bio_placeholder": "블로그 자기소개 글",
+      "avatar_url": "아바타 URL",
+      "avatar_preview": "아바타 미리보기",
+      "self_review_enable": "셀프 리뷰 사용",
+      "review_hours": "검토 시간(시간)",
+      "hours_unit": "시간",
+      "review_hours_note": "공개 신청 후 이 시간이 지나면 자동으로 공개됩니다(최대 7일)"
+    }
+  }
+}

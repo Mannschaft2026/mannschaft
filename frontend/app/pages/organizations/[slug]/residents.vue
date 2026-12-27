@@ -1,39 +1,13 @@
 <script setup lang="ts">
-import type { DwellingUnit } from '~/types/resident'
-
 definePageMeta({ layout: 'organization', middleware: 'auth' })
 const { t } = useI18n()
 const route = useRoute()
 const orgSlug = String(route.params.slug)
-const { getUnits } = useResidentApi()
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgSlug)
-const units = ref<DwellingUnit[]>([])
-const loading = ref(true)
-const loadFailed = ref(false)
+// 管理者・副管理者と確定するまで、居室の一覧を読み込まない
+const { accessState, accessError, loadAccess, units, unitsLoading, unitsError, loadUnits } = useDwellingUnitRegistry('organization', orgSlug)
 const createDialogVisible = ref(false)
 
-async function load() {
-  loading.value = true
-  loadFailed.value = false
-  try {
-    const res = await getUnits('organization', orgSlug)
-    units.value = res.data ?? []
-  } catch {
-    units.value = []
-    loadFailed.value = true
-  } finally {
-    loading.value = false
-  }
-}
-
-async function onCreated() {
-  await load()
-}
-
-onMounted(async () => {
-  await loadPermissions()
-  await load()
-})
+onMounted(loadAccess)
 </script>
 
 <template>
@@ -41,15 +15,35 @@ onMounted(async () => {
     <div class="mb-4 flex items-center justify-between">
       <PageHeader :title="t('property.residents.title')" />
       <Button
-        v-if="isAdminOrDeputy"
+        v-if="accessState === 'allowed'"
         :label="t('property.residents.create')"
         icon="pi pi-plus"
         data-testid="dwelling-unit-create-button"
         @click="createDialogVisible = true"
       />
     </div>
-    <PageLoading v-if="loading" size="40px" />
-    <DashboardErrorState v-else-if="loadFailed" testid="dwelling-units-error-state" @retry="load" />
+    <PageLoading
+      v-if="accessState === 'loading' || accessState === 'outsider' || unitsLoading"
+      size="40px"
+      data-testid="residents-loading"
+    />
+    <DashboardErrorState
+      v-else-if="accessState === 'error'"
+      :error="accessError ?? undefined"
+      testid="residents-access-error"
+      @retry="loadAccess"
+    />
+    <DashboardErrorState
+      v-else-if="accessState === 'denied'"
+      kind="forbidden"
+      testid="residents-access-denied"
+    />
+    <DashboardErrorState
+      v-else-if="unitsError"
+      :error="unitsError"
+      testid="dwelling-units-error-state"
+      @retry="loadUnits"
+    />
     <div v-else-if="units.length > 0" class="flex flex-col gap-2">
       <div
         v-for="u in units"
@@ -86,11 +80,11 @@ onMounted(async () => {
     </div>
     <DashboardEmptyState v-else icon="pi pi-building" :message="t('property.residents.empty')" />
     <DwellingUnitCreateDialog
-      v-if="isAdminOrDeputy"
+      v-if="accessState === 'allowed'"
       v-model:visible="createDialogVisible"
       scope-type="organization"
       :scope-id="orgSlug"
-      @created="onCreated"
+      @created="loadUnits"
     />
   </div>
 </template>

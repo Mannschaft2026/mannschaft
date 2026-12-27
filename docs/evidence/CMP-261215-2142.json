@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261215-2142",
+  "scope": "app",
+  "implementation": {
+    "pr": 5842,
+    "sha": "a43aeecb7ecf1b6132c39602339d158ea196b837"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "作成ダイアログのタイトル、入力ラベル、操作名を選択ロケールで表示する。英語実機で確認する",
+      "tests": [
+        {
+          "name": "作成フォームの翻訳と操作名",
+          "evidence": "frontend/app/components/EntityCreateDialog.spec.ts"
+        },
+        {
+          "name": "英語での表示と利用者別の探索",
+          "evidence": "docs/evidence/observations/alicization-preview-fix214x/verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49630308002
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261215-2142-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/observations/alicization-preview-fix214x/verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/observations/alicization-preview-fix214x/verification.md"
+    }
+  },
+  "regressions": []
+}

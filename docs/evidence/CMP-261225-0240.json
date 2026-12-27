@@ -1,0 +1,229 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261225-0240",
+  "scope": "app",
+  "implementation": {
+    "pr": 6399,
+    "sha": "73df049f7f8d7dc90136d85597cdfb5732e792fe"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "予約の管理 API は、ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN なら成功する（実装: ReservationManageAccessGate・11 コントローラ）",
+      "tests": [
+        {
+          "name": "ReservationManagePermissionContractIT AC-1（2xx で DB に反映）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationManagePermissionContractIT.java"
+        },
+        {
+          "name": "実機E2E 1: 許可側 2 人 × 41 操作が全件 2xx",
+          "evidence": "docs/evidence/CMP-261225-0240/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "権限のない DEPUTY・MEMBER・他チーム ADMIN・SYSTEM_ADMIN・脱退者・他チームの権限の DEPUTY には 403 COMMON_002 を返し、DB は変わらない",
+      "tests": [
+        {
+          "name": "ReservationManagePermissionContractIT AC-2（役割だけ残る ADMIN を含む）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationManagePermissionContractIT.java"
+        },
+        {
+          "name": "実機E2E 1: 拒否側 7 人 × 31 操作",
+          "evidence": "docs/evidence/CMP-261225-0240/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "権限のない人には、存在する ID と存在しない ID で同じ応答を返す",
+      "tests": [
+        {
+          "name": "ReservationManagePermissionContractIT AC-3",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationManagePermissionContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "権限のある人が存在しない ID や他チームの ID を指定したら、各ドメインの 404 を返す",
+      "tests": [
+        {
+          "name": "ReservationManagePermissionContractIT AC-4",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationManagePermissionContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "他人の予約詳細とグループの秘匿の決まりを保つ（権限のない DEPUTY は 403 RESERVATION_021 と 404、本人は従来どおり）",
+      "tests": [
+        {
+          "name": "ReservationManagePermissionContractIT$DetailAndGroup",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationManagePermissionContractIT.java"
+        },
+        {
+          "name": "ReservationDetailFacadeTest（非メンバーの SYSTEM_ADMIN は部外者と同じ 404）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/service/ReservationDetailFacadeTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "無効メニュー・緊急休業の確認状況（WebSocket）・管理者レンズの新規予約数と予約サマリは、予約を管理できる人にだけ見せる",
+      "tests": [
+        {
+          "name": "ReservationManagePermissionContractIT$ManagerOnlyViews",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationManagePermissionContractIT.java"
+        },
+        {
+          "name": "AdminLensSummaryFacadeTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/service/AdminLensSummaryFacadeTest.java"
+        },
+        {
+          "name": "EmergencyClosureSubscriptionInterceptorTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ws/EmergencyClosureSubscriptionInterceptorTest.java"
+        },
+        {
+          "name": "DashboardAdminReservationSummaryWidget.omitted.spec.ts",
+          "evidence": "frontend/tests/unit/components/dashboard/DashboardAdminReservationSummaryWidget.omitted.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "予約通知とテンプレ警告の宛先は、管理の門と同じ基準で決まる（Q3 の役割だけ残る人を含めて CI の IT で検証。実機では API で作れず未実施）",
+      "tests": [
+        {
+          "name": "ReservationManageRecipientConsistencyIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationManageRecipientConsistencyIT.java"
+        },
+        {
+          "name": "ReservationManageAccessGateTest（真理値表）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/service/ReservationManageAccessGateTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "本人・会員の操作（閲覧・予約・自分のキャンセルなど）は、どのロールでも結果が変わらない",
+      "tests": [
+        {
+          "name": "ReservationManagePermissionContractIT$MemberOperations",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationManagePermissionContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "権限のない DEPUTY は呼び方の項目だけなら PATCH でき、他の項目を 1 つでも含めると 403（Q1）",
+      "tests": [
+        {
+          "name": "ReservationManagePermissionContractIT$SettingsPatch",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationManagePermissionContractIT.java"
+        },
+        {
+          "name": "実機E2E 2",
+          "evidence": "docs/evidence/CMP-261225-0240/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "権限のある DEPUTY には ADMIN と同じ管理操作が出て、権限のない DEPUTY には呼び方の設定と案内文だけが出る。権限の取得に失敗したら権限なし。/me/permissions は canManageReservations を返す（FE は PR #6373）",
+      "tests": [
+        {
+          "name": "useReservationPermission.spec.ts",
+          "evidence": "frontend/app/composables/useReservationPermission.spec.ts"
+        },
+        {
+          "name": "TeamReservationsPanel.spec.ts",
+          "evidence": "frontend/tests/unit/components/reservation/TeamReservationsPanel.spec.ts"
+        },
+        {
+          "name": "ReservationManagePermissionGating.spec.ts",
+          "evidence": "frontend/tests/unit/components/reservation/ReservationManagePermissionGating.spec.ts"
+        },
+        {
+          "name": "MyPermissionsCanManageReservationsIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/MyPermissionsCanManageReservationsIT.java"
+        },
+        {
+          "name": "実機E2E 6・7",
+          "evidence": "docs/evidence/CMP-261225-0240/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "新しい案内文のキー deputy_hint が 6 言語すべてにあり、i18n の番人が緑",
+      "tests": [
+        {
+          "name": "locale-no-japanese-residue.spec.ts",
+          "evidence": "frontend/tests/unit/i18n/locale-no-japanese-residue.spec.ts"
+        },
+        {
+          "name": "TeamReservationsPanel.spec.ts（案内文の表示）",
+          "evidence": "frontend/tests/unit/components/reservation/TeamReservationsPanel.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "管理 API の認可宣言が予約管理の門に揃い、予約ドメインにロールだけの判定が残らない（呼び方の腕を除く）",
+      "tests": [
+        {
+          "name": "ReservationManagePermissionDeclarationTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/controller/ReservationManagePermissionDeclarationTest.java"
+        },
+        {
+          "name": "ReservationManageGateReplacementArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ReservationManageGateReplacementArchTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "設計書の権限の記述が実装と一致し、「権限フラグ不問」は改めた旨の変更履歴にだけ残る",
+      "tests": [
+        {
+          "name": "F03.4_reservation.md の §2・§4・§6 と変更履歴（検分で確認）",
+          "evidence": "docs/features/F03.4_reservation.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51919456347
+    },
+    {
+      "runId": 51919456352
+    },
+    {
+      "runId": 51919456346
+    },
+    {
+      "runId": 51919456401
+    },
+    {
+      "runId": 51919456402
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-0240/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-0240/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-0240/exploratory.md"
+    }
+  },
+  "regressions": []
+}

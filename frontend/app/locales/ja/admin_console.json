@@ -118,7 +118,8 @@
       "reservations": {
         "pending": "承認待ち",
         "today": "本日の予約",
-        "fetchFailed": "予約サマリを取得できませんでした"
+        "fetchFailed": "予約サマリを取得できませんでした",
+        "noPermission": "予約の件数を見る権限がありません"
       },
       "budget": {
         "allocation": "配分",
