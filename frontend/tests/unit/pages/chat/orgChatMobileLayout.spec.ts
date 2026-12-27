@@ -107,8 +107,8 @@ const backButton = (w: Page) => w.find(`button[aria-label="${t('chat.mobile.back
 const emptyText = (w: Page) => w.findAll('p').find((p) => p.text() === t('chat.mobile.noChannels'))
 const createButton = (w: Page) => w.findAll('button').find((b) => b.text() === t('chat.mobile.createChannel'))
 
-async function emitFromList(w: Page, event: 'select' | 'loaded', payload: ChatChannelResponse | number) {
-  list(w).vm.$emit(event, payload)
+async function emitFromList(w: Page, event: 'select' | 'loaded' | 'create', ...payload: unknown[]) {
+  list(w).vm.$emit(event, ...payload)
   await flushPromises()
 }
 
@@ -183,6 +183,45 @@ describe('組織のチャット（768px 未満）: 一覧と会話を1列で切�
 
     expect(list(wrapper).isVisible()).toBe(true)
     expect(emptyText(wrapper)?.isVisible() ?? false).toBe(false)
+  })
+
+  it('最初の取得に失敗しても空状態にせず、一覧（作成ボタンを含む）を出す', async () => {
+    const wrapper = await mountPage()
+    await emitFromList(wrapper, 'loaded', 0, true)
+
+    expect(list(wrapper).isVisible()).toBe(true)
+    expect(emptyText(wrapper)?.isVisible() ?? false).toBe(false)
+  })
+
+  it('1件以上を表示した後の取り直しに失敗しても、一覧を出したままにする', async () => {
+    const wrapper = await mountPage()
+    await emitFromList(wrapper, 'loaded', 2)
+    await emitFromList(wrapper, 'loaded', 0, true)
+
+    expect(list(wrapper).isVisible()).toBe(true)
+    expect(emptyText(wrapper)?.isVisible() ?? false).toBe(false)
+  })
+
+  it('一覧の作成ボタン（create）で作成ダイアログが開く', async () => {
+    const wrapper = await mountPage()
+    await emitFromList(wrapper, 'create')
+
+    expect(wrapper.findComponent(ChatCreateDialog).props('visible')).toBe(true)
+  })
+
+  it('会話の表示中に幅が 狭→広→狭 と変わっても、選んだ会話を保つ', async () => {
+    const wrapper = await mountPage()
+    await emitFromList(wrapper, 'select', channel(1))
+
+    mocks.isDesktop!.value = true
+    await flushPromises()
+    expect(panel(wrapper).props('channel')).toEqual(channel(1))
+    expect(list(wrapper).isVisible()).toBe(true)
+
+    mocks.isDesktop!.value = false
+    await flushPromises()
+    expect(panel(wrapper).props('channel')).toEqual(channel(1))
+    expect(list(wrapper).exists()).toBe(false)
   })
 
   it('0件から会話を開いて戻ったとき、一覧を読み直す間は前回の0件で空状態を出さない', async () => {
