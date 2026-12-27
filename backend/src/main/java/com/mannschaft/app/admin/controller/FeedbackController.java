@@ -3,6 +3,7 @@ package com.mannschaft.app.admin.controller;
 import com.mannschaft.app.admin.dto.CreateFeedbackRequest;
 import com.mannschaft.app.admin.dto.FeedbackResponse;
 import com.mannschaft.app.admin.service.FeedbackService;
+import com.mannschaft.app.admin.service.FeedbackVoteService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -34,6 +35,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
 public class FeedbackController {
 
     private final FeedbackService feedbackService;
+    private final FeedbackVoteService feedbackVoteService;
 
 
     /**
@@ -71,15 +73,15 @@ public class FeedbackController {
     /**
      * フィードバックに投票する。
      *
-     * <p>FeedbackService#vote は existsById で対象フィードバックの実在を検証し、
-     * SecurityUtils.getCurrentUserId() 単位の重複投票を existsByFeedbackIdAndUserId で防ぐ。</p>
+     * <p>FeedbackVoteService#vote は、SecurityUtils.getCurrentUserId() がその意見を見られることを検証し、
+     * 見られない場合は存在しない ID と同じ 404（ADMIN_FB_003）を返す。重複投票はその後に防ぐ。</p>
      */
     @AuthorizedInService
     @PostMapping("/{id}/votes")
     @Operation(summary = "フィードバック投票")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "投票成功")
     public ResponseEntity<Void> vote(@PathVariable Long id) {
-        feedbackService.vote(id, SecurityUtils.getCurrentUserId());
+        feedbackVoteService.vote(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 

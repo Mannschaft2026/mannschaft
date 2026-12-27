@@ -1,5 +1,9 @@
 package com.mannschaft.app.recruitment.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
@@ -63,6 +67,9 @@ public class RecruitmentMoneyFacade {
     private final ConnectChargeService connectChargeService;
     /** 在籍・存在を知り得る者の判定に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
+    private final TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
+    private final OrganizationWaiverScopeLifecycleQuery organizationLifecycleQuery;
 
     // ===========================================
     // キャンセル料の免除
@@ -203,9 +210,11 @@ public class RecruitmentMoneyFacade {
      */
     public CancellationPolicyResponse updatePolicy(
             Long policyId, Long userId, UpdateCancellationPolicyRequest request) {
-        RecruitmentCancellationPolicyService.PolicyScope scope = policyService.resolvePolicyScope(policyId);
+        PolicyMutationScope mutation = readPolicyMutationScope(policyId);
+        var scope = mutation.scope();
         requireScopeAdmin(userId, scope.scopeType(), scope.scopeId(), RecruitmentErrorCode.LISTING_NOT_FOUND);
-        return policyService.updatePolicy(policyId, request);
+        requirePolicyScopeAlive(scope);
+        return policyService.updatePolicy(policyId, request, scope, mutation.generation());
     }
 
     /**
@@ -215,9 +224,35 @@ public class RecruitmentMoneyFacade {
      * @param userId   操作者
      */
     public void archivePolicy(Long policyId, Long userId) {
-        RecruitmentCancellationPolicyService.PolicyScope scope = policyService.resolvePolicyScope(policyId);
+        PolicyMutationScope mutation = readPolicyMutationScope(policyId);
+        var scope = mutation.scope();
         requireScopeAdmin(userId, scope.scopeType(), scope.scopeId(), RecruitmentErrorCode.LISTING_NOT_FOUND);
-        policyService.archivePolicy(policyId);
+        requirePolicyScopeAlive(scope);
+        policyService.archivePolicy(policyId, scope, mutation.generation());
+    }
+
+    /** 対応スコープの論理削除世代を認可より先に記録する。 */
+    private PolicyMutationScope readPolicyMutationScope(Long policyId) {
+        RecruitmentCancellationPolicyService.PolicyScope scope = policyService.resolvePolicyScope(policyId);
+        long generation = accessScopeName(scope.scopeType()) == null ? 0L
+                : scopeLifecycleLockService.readGeneration(lifecycleKind(scope.scopeType()), scope.scopeId());
+        return new PolicyMutationScope(scope, generation);
+    }
+
+    /** 認可後、所有ドメインの PRIMARY で親スコープの生存を確かめる。 */
+    private void requirePolicyScopeAlive(RecruitmentCancellationPolicyService.PolicyScope scope) {
+        ScopeLifecycleKind kind = lifecycleKind(scope.scopeType());
+        boolean alive = (kind == ScopeLifecycleKind.TEAM
+                ? teamLifecycleQuery.readCommittedState(scope.scopeId())
+                : organizationLifecycleQuery.readCommittedState(scope.scopeId()))
+                .filter(state -> !state.deleted()).isPresent();
+        if (!alive) {
+            throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
+        }
+    }
+
+    /** ポリシーのスコープと認可前の論理削除世代。 */
+    private record PolicyMutationScope(RecruitmentCancellationPolicyService.PolicyScope scope, long generation) {
     }
 
     // ===========================================
@@ -244,6 +279,17 @@ public class RecruitmentMoneyFacade {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         throw new BusinessException(notFoundCode);
+    }
+
+    /** 論理削除の世代を持つスコープに限る。非対応の種別は従来と同じ不在応答。 */
+    private static ScopeLifecycleKind lifecycleKind(RecruitmentScopeType scopeType) {
+        if (scopeType == RecruitmentScopeType.TEAM) {
+            return ScopeLifecycleKind.TEAM;
+        }
+        if (scopeType == RecruitmentScopeType.ORGANIZATION) {
+            return ScopeLifecycleKind.ORGANIZATION;
+        }
+        throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
     }
 
     /** AccessControlService に渡せるスコープ名。TEAM/ORGANIZATION 以外は null。 */

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import type { AnnualViewMonth, EventCategory, CopyPreviewItem } from '~/types/annual-plan'
+import { annualPlanShiftNote } from '~/utils/annualPlanShiftNote'
 
 definePageMeta({ layout: 'organization', middleware: 'auth' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const orgSlug = computed(() => String(route.params.slug))
 const annualPlanApi = useAnnualPlanApi()
@@ -107,9 +108,9 @@ onMounted(loadData)
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <div class="mb-6 flex items-center justify-between">
+    <div class="mb-6 flex flex-wrap items-center justify-between gap-2">
       <PageHeader :title="$t('annual_plan.title')" />
-      <div class="flex items-center gap-3">
+      <div class="flex flex-wrap items-center gap-3">
         <Select
           v-model="selectedYear"
           :options="yearOptions"
@@ -169,7 +170,7 @@ onMounted(loadData)
             />
             <Badge
               v-if="event.sourceScheduleId"
-              :value="$t('annual_plan.copied_badge')"
+              :value="$t('scope_pages.annual_plan.copied_badge')"
               severity="info"
               class="text-xs"
             />
@@ -196,7 +197,7 @@ onMounted(loadData)
           @click="showCopyDialog = false"
         />
         <Button
-          :label="$t('annual_plan.copy_execute')"
+          :label="$t('annual_plan.copy_preview')"
           icon="pi pi-eye"
           :loading="previewLoading"
           @click="loadPreview"
@@ -227,10 +228,10 @@ onMounted(loadData)
             <p class="text-sm font-medium truncate">{{ item.title }}</p>
             <p class="text-xs text-surface-400">
               {{ formatDate(item.suggestedStartAt) }}
-              <span v-if="item.dateShiftNote" class="ml-1 text-surface-300">（{{ item.dateShiftNote }}）</span>
+              <span v-if="item.dateShiftNote" class="ml-1 text-surface-300">{{ $t('scope_pages.annual_plan.shift_note', { note: annualPlanShiftNote(item.dateShiftNote, locale, t) }) }}</span>
             </p>
             <p v-if="item.conflict" class="text-xs text-red-500">
-              {{ item.conflict.existingTitle }} と重複
+              {{ $t('annual_plan.conflict_with', { title: item.conflict.existingTitle }) }}
             </p>
           </div>
         </div>

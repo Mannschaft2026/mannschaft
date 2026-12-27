@@ -25,7 +25,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * システム管理者向けプラットフォーム全体の目安箱管理コントローラー（F10.1）。
- * GENERAL スコープ（scopeId IS NULL）のフィードバックのみ扱う。
+ * GENERAL スコープ（scopeId IS NULL）のフィードバックのみ扱う。チーム・組織宛ての ID を指定した
+ * 回答・状態変更は、存在しない ID と同じ 404（ADMIN_FB_003）になる。
  */
 @RestController
 @RequestMapping("/api/v1/system-admin/feedbacks")
@@ -54,7 +55,7 @@ public class SystemAdminFeedbackController {
     public ResponseEntity<ApiResponse<FeedbackResponse>> respondToFeedback(
             @PathVariable Long id,
             @Valid @RequestBody FeedbackRespondRequest request) {
-        FeedbackResponse response = feedbackService.respondToFeedback(id, request, SecurityUtils.getCurrentUserId());
+        FeedbackResponse response = feedbackService.respondToGeneralFeedback(id, request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -64,7 +65,7 @@ public class SystemAdminFeedbackController {
     public ResponseEntity<ApiResponse<FeedbackResponse>> updateFeedbackStatus(
             @PathVariable Long id,
             @Valid @RequestBody FeedbackStatusRequest request) {
-        FeedbackResponse response = feedbackService.updateFeedbackStatus(id, request);
+        FeedbackResponse response = feedbackService.updateGeneralFeedbackStatus(id, request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

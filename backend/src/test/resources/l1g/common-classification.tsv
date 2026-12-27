@@ -156,6 +156,9 @@ com.mannschaft.app.common.security.IntentionallyPublic	kernel
 com.mannschaft.app.common.security.PrivateSelfAccessGuard	業務返却
 com.mannschaft.app.common.security.SelfScopedEndpoint	kernel
 com.mannschaft.app.common.security.VerifiedAccessToken	kernel
+com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind	kernel
+com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockEntity	kernel
+com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService	kernel
 com.mannschaft.app.common.storage.CachePolicy	kernel
 com.mannschaft.app.common.storage.CdnProperties	kernel
 com.mannschaft.app.common.storage.FileTypeValidator	kernel

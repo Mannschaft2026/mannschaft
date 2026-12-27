@@ -5,7 +5,9 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.shift.dto.CreateShiftScheduleRequest;
 import com.mannschaft.app.shift.dto.ShiftScheduleResponse;
-import com.mannschaft.app.team.service.TeamService;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
+import com.mannschaft.app.common.ScopeClosureState;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,11 +46,13 @@ class ShiftScheduleCreateTeamExistenceFacadeTest {
     private static final CreateShiftScheduleRequest REQUEST = new CreateShiftScheduleRequest(
             "親存在契約", "WEEKLY", LocalDate.of(2030, 4, 1), LocalDate.of(2030, 4, 7), null, null);
 
+    @Mock private ScopeLifecycleLockService scopeLifecycleLockService;
+
     @Mock private ShiftScheduleService scheduleService;
     @Mock private ShiftPreferenceReminderBatchService reminderService;
     @Mock private ShiftManageAccessGate manageGate;
     @Mock private AccessControlService accessControlService;
-    @Mock private TeamService teamService;
+    @Mock private TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
     @InjectMocks private ShiftScheduleFacade facade;
 
     @Test
@@ -62,7 +66,7 @@ class ShiftScheduleCreateTeamExistenceFacadeTest {
                     assertThat(failure).isInstanceOf(BusinessException.class);
                     assertThat(((BusinessException) failure).getErrorCode()).isEqualTo(CommonErrorCode.COMMON_002);
                 },
-                () -> verify(teamService).findTeamSummary(TEAM_ID),
+                () -> verify(teamLifecycleQuery).readCommittedState(TEAM_ID),
                 () -> verifyNoInteractions(scheduleService));
     }
 
@@ -70,13 +74,13 @@ class ShiftScheduleCreateTeamExistenceFacadeTest {
     @DisplayName("AC-08 親照会の例外は伝播し書込まない")
     void 親照会失敗を握りつぶさず書込まない() {
         RuntimeException lookupFailure = new IllegalStateException("親照会失敗の試験");
-        lenient().when(teamService.findTeamSummary(TEAM_ID)).thenThrow(lookupFailure);
+        lenient().when(teamLifecycleQuery.readCommittedState(TEAM_ID)).thenThrow(lookupFailure);
 
         Throwable failure = catchThrowable(() -> facade.createSchedule(TEAM_ID, REQUEST, USER_ID));
 
         assertAll(
                 () -> assertThat(failure).isSameAs(lookupFailure),
-                () -> verify(teamService).findTeamSummary(TEAM_ID),
+                () -> verify(teamLifecycleQuery).readCommittedState(TEAM_ID),
                 () -> verifyNoInteractions(scheduleService));
     }
 
@@ -84,17 +88,17 @@ class ShiftScheduleCreateTeamExistenceFacadeTest {
     @DisplayName("AC-09 現行認可と一回の親照会の後だけ書込む")
     void 認可と一回の親照会の後だけ書込む() {
         ShiftScheduleResponse response = ShiftScheduleResponse.builder().id(100L).teamId(TEAM_ID).build();
-        lenient().when(teamService.findTeamSummary(TEAM_ID))
-                .thenReturn(Optional.of(new TeamService.TeamSummary("存在するチーム", false)));
-        given(scheduleService.createSchedule(TEAM_ID, REQUEST, USER_ID)).willReturn(response);
+        lenient().when(teamLifecycleQuery.readCommittedState(TEAM_ID))
+                .thenReturn(Optional.of(new ScopeClosureState(false, 0L)));
+        given(scheduleService.createSchedule(TEAM_ID, REQUEST, USER_ID, 0L)).willReturn(response);
 
         assertThat(facade.createSchedule(TEAM_ID, REQUEST, USER_ID)).isSameAs(response);
 
-        var order = inOrder(manageGate, teamService, scheduleService);
+        var order = inOrder(manageGate, teamLifecycleQuery, scheduleService);
         order.verify(manageGate).requireManage(USER_ID, TEAM_ID);
-        order.verify(teamService).findTeamSummary(TEAM_ID);
-        order.verify(scheduleService).createSchedule(TEAM_ID, REQUEST, USER_ID);
-        verifyNoMoreInteractions(teamService, scheduleService);
+        order.verify(teamLifecycleQuery).readCommittedState(TEAM_ID);
+        order.verify(scheduleService).createSchedule(TEAM_ID, REQUEST, USER_ID, 0L);
+        verifyNoMoreInteractions(teamLifecycleQuery, scheduleService);
     }
 
     @Test
@@ -107,6 +111,6 @@ class ShiftScheduleCreateTeamExistenceFacadeTest {
 
         assertThat(failure).isInstanceOf(BusinessException.class);
         assertThat(((BusinessException) failure).getErrorCode()).isEqualTo(CommonErrorCode.COMMON_002);
-        verifyNoInteractions(teamService, scheduleService);
+        verifyNoInteractions(teamLifecycleQuery, scheduleService);
     }
 }

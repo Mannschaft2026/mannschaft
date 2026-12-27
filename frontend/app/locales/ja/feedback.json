@@ -34,6 +34,10 @@
       "RESPONDED": "回答済み",
       "CLOSED": "クローズ"
     },
+    "kpi": {
+      "title": "目安箱",
+      "open": "未対応の意見"
+    },
     "inbox": {
       "title": "目安箱（全体）",
       "description": "GENERAL スコープの全フィードバックを確認・対応します",

@@ -57,6 +57,7 @@ GET	/api/v1/system-admin/batch/{name}/status	in	admin	SystemAdminBatchController
 POST	/api/v1/system-admin/batch/{name}/trigger	in	admin	SystemAdminBatchController		1
 GET	/api/v1/system-admin/beta-restriction	in	admin	SystemAdminBetaRestrictionController		10
 PUT	/api/v1/system-admin/beta-restriction	in	admin	SystemAdminBetaRestrictionController		10
+GET	/api/v1/system-admin/dashboard	in	admin	SystemAdminDashboardController		1
 GET	/api/v1/system-admin/dashboard/organizations	in	admin	SystemAdminDashboardController		10
 PATCH	/api/v1/system-admin/dashboard/organizations/{organizationId}/freeze	in	admin	SystemAdminDashboardController		10
 PATCH	/api/v1/system-admin/dashboard/organizations/{organizationId}/unfreeze	in	admin	SystemAdminDashboardController		10

@@ -34,9 +34,6 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class FeedbackService {
 
-    /** 運営（プラットフォーム全体）宛ての宛先種別。scopeId を持たない。 */
-    private static final String GENERAL_SCOPE_TYPE = "GENERAL";
-
     /** 在籍メンバーだけが投稿できる宛先種別。 */
     private static final Set<String> MEMBER_SCOPE_TYPES = Set.of("TEAM", "ORGANIZATION");
 
@@ -64,7 +61,8 @@ public class FeedbackService {
      *
      * <p>本メソッドは per-scope 管理者向けの {@code AdminFeedbackController} 専用。
      * {@code SystemAdminFeedbackController}（GENERAL スコープ担当・
-     * {@code @PreAuthorize("hasRole('SYSTEM_ADMIN')")}）は scope 認可の対象外のため呼ばない。</p>
+     * {@code @PreAuthorize("hasRole('SYSTEM_ADMIN')")}）は {@link #respondToGeneralFeedback} /
+     * {@link #updateGeneralFeedbackStatus} を使い、宛先が運営であることを本クラスで検証する。</p>
      *
      * @param id フィードバックID
      * @return 所属スコープ
@@ -110,7 +108,12 @@ public class FeedbackService {
                 .build();
 
         entity = feedbackRepository.save(entity);
-        log.info("フィードバック投稿: id={}, scopeType={}, userId={}", entity.getId(), entity.getScopeType(), userId);
+        // 匿名の投稿者は応答だけでなくログからも結び付けられないようにする（追跡は DB の submitted_by で行う）
+        if (visibleSubmitter(entity) != null) {
+            log.info("フィードバック投稿: id={}, scopeType={}, userId={}", entity.getId(), entity.getScopeType(), userId);
+        } else {
+            log.info("フィードバック投稿（匿名）: id={}, scopeType={}", entity.getId(), entity.getScopeType());
+        }
         return toResponseWithVoteCount(entity);
     }
 
@@ -147,9 +150,10 @@ public class FeedbackService {
         Page<FeedbackSubmissionEntity> page;
         if (status != null && !status.isBlank()) {
             page = feedbackRepository.findByScopeTypeAndScopeIdIsNullAndStatusOrderByCreatedAtDesc(
-                    GENERAL_SCOPE_TYPE, parseFeedbackStatus(status), pageable);
+                    FeedbackSubmissionEntity.GENERAL_SCOPE_TYPE, parseFeedbackStatus(status), pageable);
         } else {
-            page = feedbackRepository.findByScopeTypeAndScopeIdIsNullOrderByCreatedAtDesc(GENERAL_SCOPE_TYPE, pageable);
+            page = feedbackRepository.findByScopeTypeAndScopeIdIsNullOrderByCreatedAtDesc(
+                    FeedbackSubmissionEntity.GENERAL_SCOPE_TYPE, pageable);
         }
         return toResponsePageWithVoteCounts(page);
     }
@@ -176,9 +180,25 @@ public class FeedbackService {
      */
     @Transactional
     public FeedbackResponse respondToFeedback(Long id, FeedbackRespondRequest req, Long adminId) {
-        FeedbackSubmissionEntity entity = feedbackRepository.findById(id)
-                .orElseThrow(() -> new BusinessException(AdminFeedbackErrorCode.FEEDBACK_NOT_FOUND));
+        return respond(findFeedback(id), req, adminId);
+    }
 
+    /**
+     * 運営が運営宛て（GENERAL）のフィードバックに回答する。
+     * それ以外の宛先は、既回答（409）の判定より先に不在と同じ応答にする。
+     *
+     * @param id      フィードバックID
+     * @param req     回答リクエスト
+     * @param adminId 運営のユーザーID
+     * @return 回答後のフィードバック
+     * @throws BusinessException {@code ADMIN_FB_003}: 存在しない、または運営宛てではない
+     */
+    @Transactional
+    public FeedbackResponse respondToGeneralFeedback(Long id, FeedbackRespondRequest req, Long adminId) {
+        return respond(findGeneralFeedback(id), req, adminId);
+    }
+
+    private FeedbackResponse respond(FeedbackSubmissionEntity entity, FeedbackRespondRequest req, Long adminId) {
         if (entity.getStatus() == FeedbackStatus.RESPONDED) {
             throw new BusinessException(AdminFeedbackErrorCode.FEEDBACK_ALREADY_RESPONDED);
         }
@@ -189,7 +209,7 @@ public class FeedbackService {
                 req.getIsPublicResponse() != null ? req.getIsPublicResponse() : false
         );
         entity = feedbackRepository.save(entity);
-        log.info("フィードバック回答: id={}, adminId={}", id, adminId);
+        log.info("フィードバック回答: id={}, adminId={}", entity.getId(), adminId);
         return toResponseWithVoteCount(entity);
     }
 
@@ -202,24 +222,47 @@ public class FeedbackService {
      */
     @Transactional
     public FeedbackResponse updateFeedbackStatus(Long id, FeedbackStatusRequest req) {
-        FeedbackSubmissionEntity entity = feedbackRepository.findById(id)
-                .orElseThrow(() -> new BusinessException(AdminFeedbackErrorCode.FEEDBACK_NOT_FOUND));
+        return changeStatus(findFeedback(id), req);
+    }
 
+    /**
+     * 運営が運営宛て（GENERAL）のフィードバックのステータスを変更する。
+     * それ以外の宛先は、ステータス値の検証より先に不在と同じ応答にする。
+     *
+     * @param id  フィードバックID
+     * @param req ステータス変更リクエスト
+     * @return 更新後のフィードバック
+     * @throws BusinessException {@code ADMIN_FB_003}: 存在しない、または運営宛てではない
+     */
+    @Transactional
+    public FeedbackResponse updateGeneralFeedbackStatus(Long id, FeedbackStatusRequest req) {
+        return changeStatus(findGeneralFeedback(id), req);
+    }
+
+    private FeedbackResponse changeStatus(FeedbackSubmissionEntity entity, FeedbackStatusRequest req) {
         entity.changeStatus(parseFeedbackStatus(req.getStatus()));
         entity = feedbackRepository.save(entity);
-        log.info("フィードバックステータス変更: id={}, status={}", id, req.getStatus());
+        log.info("フィードバックステータス変更: id={}, status={}", entity.getId(), req.getStatus());
         return toResponseWithVoteCount(entity);
     }
 
     /**
-     * フィードバックに投票する。
+     * フィードバックへの投票を保存する（書き込みだけ）。投票してよい人かは判定しない。
+     * 利用者の要求は必ず {@link FeedbackVoteService#vote} を通す。
+     *
+     * <p>ログに利用者 ID を出さない。非公開の意見に投票できる非管理者は投稿者本人だけなので、
+     * 匿名の投稿者が投票のログから結び付くため（誰の票かは feedback_votes にある）。取消も同じ。</p>
      *
      * @param feedbackId フィードバックID
      * @param userId     ユーザーID
+     * @throws BusinessException {@code ADMIN_FB_003}: 存在しない /
+     *                           {@code ADMIN_FB_005}: 投票済み
      */
     @Transactional
     public void vote(Long feedbackId, Long userId) {
-        if (!feedbackRepository.existsById(feedbackId)) {
+        // 取引の最初の読み取りを行ロックにする。REPEATABLE READ のスナップショットはロック取得後の exists で作られるので、
+        // 待たされた 2 件目は先にコミットされた票を見て 409 になり、一意制約違反（500・ログに利用者 ID）へ進まない
+        if (feedbackRepository.findByIdForUpdate(feedbackId).isEmpty()) {
             throw new BusinessException(AdminFeedbackErrorCode.FEEDBACK_NOT_FOUND);
         }
         if (voteRepository.existsByFeedbackIdAndUserId(feedbackId, userId)) {
@@ -231,11 +274,12 @@ public class FeedbackService {
                 .userId(userId)
                 .build();
         voteRepository.save(vote);
-        log.info("フィードバック投票: feedbackId={}, userId={}", feedbackId, userId);
+        log.info("フィードバック投票: feedbackId={}", feedbackId);
     }
 
     /**
-     * フィードバックの投票を取り消す。
+     * フィードバックの投票を取り消す。自分の票があれば、脱退や非公開化で意見を見られなくなった後でも取り消せる。
+     * 票が無ければ意見の有無によらず同じ応答にする。
      *
      * @param feedbackId フィードバックID
      * @param userId     ユーザーID
@@ -246,7 +290,27 @@ public class FeedbackService {
             throw new BusinessException(AdminFeedbackErrorCode.FEEDBACK_VOTE_NOT_FOUND);
         }
         voteRepository.deleteByFeedbackIdAndUserId(feedbackId, userId);
-        log.info("フィードバック投票取消: feedbackId={}, userId={}", feedbackId, userId);
+        log.info("フィードバック投票取消: feedbackId={}", feedbackId);
+    }
+
+    private FeedbackSubmissionEntity findFeedback(Long id) {
+        return feedbackRepository.findById(id)
+                .orElseThrow(() -> new BusinessException(AdminFeedbackErrorCode.FEEDBACK_NOT_FOUND));
+    }
+
+    /** 運営宛てのフィードバックを取得する。チーム・組織宛ては SYSTEM_ADMIN にも不在と同じ応答にする。 */
+    private FeedbackSubmissionEntity findGeneralFeedback(Long id) {
+        FeedbackSubmissionEntity entity = findFeedback(id);
+        if (!entity.isGeneral()) {
+            throw new BusinessException(AdminFeedbackErrorCode.FEEDBACK_NOT_FOUND);
+        }
+        return entity;
+    }
+
+    /** 応答・ログに出してよい投稿者 ID。明確に非匿名のときだけ返し、それ以外（不明を含む）は null。 */
+    @Nullable
+    private static Long visibleSubmitter(FeedbackSubmissionEntity entity) {
+        return Boolean.FALSE.equals(entity.getIsAnonymous()) ? entity.getSubmittedBy() : null;
     }
 
     /**
@@ -256,7 +320,7 @@ public class FeedbackService {
      * @throws BusinessException {@code ADMIN_FB_011}: 宛先の組み合わせが不正
      */
     private boolean requiresMembership(String scopeType, @Nullable Long scopeId) {
-        if (GENERAL_SCOPE_TYPE.equals(scopeType)) {
+        if (FeedbackSubmissionEntity.GENERAL_SCOPE_TYPE.equals(scopeType)) {
             if (scopeId != null) {
                 throw new BusinessException(AdminFeedbackErrorCode.INVALID_FEEDBACK_DESTINATION);
             }
@@ -308,7 +372,7 @@ public class FeedbackService {
                 entity.getTitle(),
                 entity.getBody(),
                 entity.getIsAnonymous(),
-                entity.getSubmittedBy(),
+                visibleSubmitter(entity),
                 entity.getStatus().name(),
                 entity.getAdminResponse(),
                 entity.getRespondedBy(),

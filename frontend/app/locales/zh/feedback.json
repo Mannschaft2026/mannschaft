@@ -34,6 +34,10 @@
       "RESPONDED": "已回复",
       "CLOSED": "已关闭"
     },
+    "kpi": {
+      "title": "意见箱",
+      "open": "未处理的意见"
+    },
     "inbox": {
       "title": "意见箱（全体）",
       "description": "查看并回复所有 GENERAL 范围的反馈",
