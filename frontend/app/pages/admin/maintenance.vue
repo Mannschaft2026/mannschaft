@@ -37,7 +37,14 @@ const saving = ref(false)
 // 欄のエラーは、一度送ろうとしてから出す
 const submitted = ref(false)
 
-const modeOptions = computed(() => MAINTENANCE_MODES.map((value) => ({ label: modeLabel(value), value })))
+const modeOptions = computed(() => MAINTENANCE_MODES.map((value) => ({
+  label: modeLabel(value),
+  value,
+  description: t(`admin_platform.maintenance.mode_${value.toLowerCase()}_description`),
+})))
+const selectedModeDescription = computed(
+  () => modeOptions.value.find((option) => option.value === form.value.mode)?.description,
+)
 
 // BE が知らない値を返したときは生の値を出す
 function modeLabel(mode: string) {
@@ -339,7 +346,19 @@ onMounted(load)
             option-label="label"
             option-value="value"
             class="w-full"
-          />
+            :pt="{ label: { 'aria-describedby': selectedModeDescription ? 'maintenance-mode-description' : undefined } }"
+          >
+            <template #option="{ option }">
+              <!-- 説明の長さで選択肢の枠が欄より広がらないよう、幅の計算から外して折り返す -->
+              <div class="flex w-full flex-col">
+                <span>{{ option.label }}</span>
+                <span class="w-0 min-w-full whitespace-normal text-xs opacity-75">{{ option.description }}</span>
+              </div>
+            </template>
+          </Select>
+          <p v-if="selectedModeDescription" id="maintenance-mode-description" class="mt-1 text-xs text-surface-500">
+            {{ selectedModeDescription }}
+          </p>
         </div>
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>

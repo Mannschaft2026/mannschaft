@@ -91,8 +91,14 @@ test('SYSTEM_ADMIN: 予定を画面から作成・編集・削除できる', asy
       await expect(dialog.locator('.p-select')).toContainText(ja.mode_maintenance!)
       if (mode === 'READ_ONLY') {
         await dialog.locator('.p-select').click()
-        await expect(page.getByRole('option')).toHaveText([ja.mode_read_only!, ja.mode_maintenance!])
+        // 選択肢ごとに、利用者に何が起きるかの説明が付く
+        await expect(page.getByRole('option')).toHaveText([
+          `${ja.mode_read_only}${ja.mode_read_only_description}`,
+          `${ja.mode_maintenance}${ja.mode_maintenance_description}`,
+        ])
+        await shot(page, info, 'mode-options')
         await page.getByRole('option', { name: ja.mode_read_only!, exact: true }).click()
+        await expect(dialog.getByText(ja.mode_read_only_description!, { exact: true })).toBeVisible()
       }
       await dialog.getByLabel(ja.field_title!, { exact: true }).fill(title)
       await dialog.getByLabel(ja.field_starts_at!, { exact: true }).fill(STARTS_AT)
