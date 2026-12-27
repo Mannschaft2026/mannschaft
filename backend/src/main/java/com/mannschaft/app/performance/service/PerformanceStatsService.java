@@ -2,6 +2,8 @@ package com.mannschaft.app.performance.service;
 
 import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.performance.AggregationType;
@@ -62,8 +64,8 @@ public class PerformanceStatsService {
      */
     public TeamStatsResponse getTeamStats(Long teamId, Long actorUserId, Long metricId,
                                            LocalDate dateFrom, LocalDate dateTo) {
-        // 閲覧系: checkMembership。他チームの統計・ランキング越境を防ぐ。
-        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
+        // 閲覧系: 正式メンバー以上。他チームの統計・ランキング越境を防ぐ。
+        scopeContentAccessGate.checkRegularMemberContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
         List<PerformanceMetricEntity> metrics;
         if (metricId != null) {
@@ -142,13 +144,17 @@ public class PerformanceStatsService {
      */
     public MemberPerformanceResponse getMemberPerformance(Long teamId, Long userId, Long actorUserId,
                                                            LocalDate dateFrom, LocalDate dateTo) {
-        // 閲覧系: checkMembership。特定メンバー（userIdパス）の成績・健康関連データの越境を防ぐ。
-        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
+        // 閲覧系: 正式メンバー以上。特定メンバー（userIdパス）の成績・健康関連データの越境を防ぐ。
+        scopeContentAccessGate.checkRegularMemberContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
-        // 本人と管理者以外には、メンバー非公開の指標を含めない
-        List<PerformanceMetricEntity> metrics = PerformanceMetricViewScope
-                .resolveForMember(scopeContentAccessGate, actorUserId, teamId, userId)
-                .filter(metricService.getActiveMetrics(teamId));
+        // 他人の成績は管理者だけ。対象者を調べる前に拒む（対象者の在籍・存在で応答を変えない）
+        if (!PerformanceMetricViewScope.resolve(scopeContentAccessGate, actorUserId, teamId)
+                .canViewRecordsOf(userId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+
+        // 本人と管理者は非公開の指標も含めて見られる
+        List<PerformanceMetricEntity> metrics = metricService.getActiveMetrics(teamId);
         LocalDate from = dateFrom != null ? dateFrom : LocalDate.now().minusMonths(3);
         LocalDate to = dateTo != null ? dateTo : LocalDate.now();
 
@@ -235,7 +241,7 @@ public class PerformanceStatsService {
             if (!scopeContentAccessGate.isSystemAdmin(currentUserId)
                     && !scopeContentAccessGate.isScopeAdminOrAbove(currentUserId, teamId, SCOPE_TEAM)
                     && !scopeContentAccessGate.canAccessScopeContent(currentUserId, teamId, SCOPE_TEAM)) {
-                throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
+                throw new BusinessException(CommonErrorCode.COMMON_002);
             }
             teamIds = List.of(teamId);
         } else {
@@ -339,13 +345,13 @@ public class PerformanceStatsService {
      * @return スケジュールパフォーマンスレスポンス
      */
     public SchedulePerformanceResponse getSchedulePerformance(Long teamId, Long scheduleId, Long actorUserId) {
-        // 閲覧系: checkMembership。
-        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
+        // 閲覧系: 正式メンバー以上。
+        scopeContentAccessGate.checkRegularMemberContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
-        // 管理者以外には、メンバー非公開の指標の記録を含めない（下の metricMap による絞り込みで記録ごと落ちる）
-        List<PerformanceMetricEntity> metrics = PerformanceMetricViewScope
-                .resolve(scopeContentAccessGate, actorUserId, teamId)
-                .filter(metricService.getActiveMetrics(teamId));
+        // 管理者以外には、公開の指標の自分の記録だけを返す（指標は下の metricMap、人は canViewRecordsOf で記録ごと落とす）
+        PerformanceMetricViewScope viewScope = PerformanceMetricViewScope
+                .resolve(scopeContentAccessGate, actorUserId, teamId);
+        List<PerformanceMetricEntity> metrics = viewScope.filter(metricService.getActiveMetrics(teamId));
         Map<Long, PerformanceMetricEntity> metricMap = metrics.stream()
                 .collect(Collectors.toMap(PerformanceMetricEntity::getId, m -> m));
 
@@ -354,6 +360,7 @@ public class PerformanceStatsService {
         List<PerformanceRecordEntity> records = recordRepository.findByScheduleIdOrderByUserIdAscMetricIdAsc(scheduleId)
                 .stream()
                 .filter(r -> metricMap.containsKey(r.getMetricId()))
+                .filter(r -> viewScope.canViewRecordsOf(r.getUserId()))
                 .toList();
 
         Map<Long, List<PerformanceRecordEntity>> byUser = records.stream()
@@ -390,13 +397,13 @@ public class PerformanceStatsService {
      * @return スケジュールパフォーマンスレスポンス（同じフォーマットを再利用）
      */
     public SchedulePerformanceResponse getActivityPerformance(Long teamId, Long activityId, Long actorUserId) {
-        // 閲覧系: checkMembership。
-        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
+        // 閲覧系: 正式メンバー以上。
+        scopeContentAccessGate.checkRegularMemberContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
-        // 管理者以外には、メンバー非公開の指標の記録を含めない（下の metricMap による絞り込みで記録ごと落ちる）
-        List<PerformanceMetricEntity> metrics = PerformanceMetricViewScope
-                .resolve(scopeContentAccessGate, actorUserId, teamId)
-                .filter(metricService.getActiveMetrics(teamId));
+        // 管理者以外には、公開の指標の自分の記録だけを返す（指標は下の metricMap、人は canViewRecordsOf で記録ごと落とす）
+        PerformanceMetricViewScope viewScope = PerformanceMetricViewScope
+                .resolve(scopeContentAccessGate, actorUserId, teamId);
+        List<PerformanceMetricEntity> metrics = viewScope.filter(metricService.getActiveMetrics(teamId));
         Map<Long, PerformanceMetricEntity> metricMap = metrics.stream()
                 .collect(Collectors.toMap(PerformanceMetricEntity::getId, m -> m));
 
@@ -405,6 +412,7 @@ public class PerformanceStatsService {
         List<PerformanceRecordEntity> records = recordRepository.findByActivityResultIdOrderByUserIdAscMetricIdAsc(activityId)
                 .stream()
                 .filter(r -> metricMap.containsKey(r.getMetricId()))
+                .filter(r -> viewScope.canViewRecordsOf(r.getUserId()))
                 .toList();
 
         Map<Long, List<PerformanceRecordEntity>> byUser = records.stream()
