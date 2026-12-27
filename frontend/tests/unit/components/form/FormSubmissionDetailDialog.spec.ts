@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import FormSubmissionDetailDialog from '~/components/form/FormSubmissionDetailDialog.vue'
+import type { FormTemplateResponse, FormTemplateStatus } from '~/types/form'
 
 /**
  * CMP-261226-0551: 差戻しの確認文。受付が終わったフォーム（締切超過・公開終了）は
@@ -22,11 +23,26 @@ const stubs = {
 }
 const NOW = new Date('2026-12-01T12:00:00Z')
 
-async function pressReturn(status: string, deadline: string | null, beforePress?: () => void) {
+function templateOf(status: FormTemplateStatus, deadline: string | null): FormTemplateResponse {
+  return {
+    id: 1,
+    status,
+    scope: { scopeType: 'teams', scopeId: 7 },
+    content: { name: '申請書', description: null, icon: null, color: null, sortOrder: 0 },
+    workflow: { requiresApproval: true, workflowTemplateId: null, isSealOnPdf: false },
+    editPolicy: { allowEditAfterSubmit: false, autoFillEnabled: false, maxSubmissionsPerUser: 0 },
+    stats: { submissionCount: 1, targetCount: 0, presetId: null },
+    timeline: { deadline, publishedAt: NOW.toISOString(), closedAt: status === 'CLOSED' ? NOW.toISOString() : null },
+    audit: { version: 0, createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(), createdBy: 3 },
+    fields: [],
+  }
+}
+
+async function pressReturn(status: FormTemplateStatus, deadline: string | null, beforePress?: () => void) {
   const wrapper = await mountSuspended(FormSubmissionDetailDialog, {
     props: {
       scopeType: 'team', scopeId: 7, submissionId: 5, visible: true,
-      template: { id: 1, status, timeline: { deadline }, workflow: { requiresApproval: true }, fields: [] },
+      template: templateOf(status, deadline),
     },
     global: { stubs },
   })
