@@ -212,6 +212,7 @@ class SystemAdminTemplateContractIT extends AbstractMySqlIntegrationTest {
     void 作成の検証() throws Exception {
         create(Map.of("name", "x")).andExpect(status().isBadRequest());
         create(Map.of("slug", "it-v0")).andExpect(status().isBadRequest());
+        create(Map.of("name", "\u3000", "slug", "it-v4")).andExpect(status().isBadRequest());
         create(Map.of("name", "x", "slug", "Bad Slug")).andExpect(status().isBadRequest());
         create(Map.of("name", "x", "slug", "a".repeat(51))).andExpect(status().isBadRequest());
         create(Map.of("name", "a".repeat(101), "slug", "it-v1")).andExpect(status().isBadRequest());
@@ -228,6 +229,7 @@ class SystemAdminTemplateContractIT extends AbstractMySqlIntegrationTest {
         long id = createdId(Map.of("name", "元の名前", "slug", "it-patch"));
         update(id, Map.of("name", "")).andExpect(status().isBadRequest());
         update(id, Map.of("name", "   ")).andExpect(status().isBadRequest());
+        update(id, Map.of("name", "\u3000")).andExpect(status().isBadRequest());
         update(id, Map.of("name", "a".repeat(101))).andExpect(status().isBadRequest());
         update(id, Map.of("description", "a".repeat(501))).andExpect(status().isBadRequest());
         update(id, Map.of("category", "a".repeat(51))).andExpect(status().isBadRequest());
