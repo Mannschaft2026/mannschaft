@@ -185,8 +185,8 @@ export function useRoleAccess(
 
   /**
    * 対象スコープの管理者（ADMIN/DEPUTY_ADMIN）か。管理者 UI（活動統計の管理操作など）の出し分けに使う。
-   * roleName は SYSTEM_ADMIN が優先されるため、SYSTEM_ADMIN 兼任者の判定には BE の scopeAdminOrDeputy を使う。
-   * 返さない旧 BE では roleName が ADMIN/DEPUTY_ADMIN のときだけ true（SYSTEM_ADMIN 単独は不可）。
+   * BE の scopeAdminOrDeputy（対象スコープの権限ロール割当）を使う。roleName は SYSTEM_ADMIN を返さない。
+   * scopeAdminOrDeputy を返さない旧 BE では roleName が ADMIN/DEPUTY_ADMIN のときだけ true。
    */
   const canManageScope = computed(() =>
     scopeAdminOrDeputyFromApi.value ?? (roleName.value === 'ADMIN' || roleName.value === 'DEPUTY_ADMIN'),

@@ -11,7 +11,8 @@ import type {
  * - 受付を off にするときは確認を挟む（受付済みの申請件数を表示。設計書 §4.3）
  * - REQUIRED のまま全グループを削除すると実効 OPTIONAL に落ちる。その旨を警告表示する（AC-G112 の画面側）
  *
- * アクセス制御は `org-role-guard`（ADMIN でなければトースト＋組織トップへ。AC-K01）。BE も ADMIN 専用で 403 を返す。
+ * アクセス制御は `org-role-guard`（ADMIN でなければ URL はそのままで本文が「見つかりません」になる。AC-K01）。
+ * BE も ADMIN 専用で、見える組織は 403、見えない組織は 404 を返す。
  * 設計書: docs/features/F01.2.1_org_team_groups.md §13
  */
 definePageMeta({

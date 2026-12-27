@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260930-1537",
+  "scope": "app",
+  "implementation": {
+    "pr": 4733,
+    "sha": "25d6b0ea96591b674fc152d659bb632e9264571b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "回覧の取り消し・DRAFT/CANCELLED の削除が画面から実行できること",
+      "tests": [
+        {
+          "name": "CirculationListActions",
+          "evidence": "frontend/tests/unit/components/circulation/CirculationListActions.spec.ts"
+        },
+        {
+          "name": "circulation-cancel-delete-real",
+          "evidence": "frontend/tests/e2e/real/circulation-cancel-delete-real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 44968828720
+    },
+    {
+      "runId": 44968828734
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-1537-exploratory.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-1537-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-1537-exploratory.md"
+    }
+  },
+  "regressions": []
+}
