@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 # --- 設定（環境変数で上書き可）-------------------------------------------------
-# Flyway: アプリが使う版（Spring Boot 3.5.13 BOM 管理 = 11.7.2）に合わせる。
+# Flyway: アプリが使う版（Spring Boot 3.5.16 BOM 管理 = 11.7.2）に合わせる。
 # 版は `./gradlew dependencyInsight --dependency flyway-core --configuration runtimeClasspath` で確認。
 FLYWAY_IMAGE="${FLYWAY_IMAGE:-flyway/flyway:11.7.2}"
 MYSQL_IMAGE="${MYSQL_IMAGE:-mysql:8.0}"
@@ -77,8 +77,8 @@ flyway_migrate() {
 
 # MySQL Connector/J（アプリと同じドライバ）。Flyway CLI イメージは MariaDB ドライバしか同梱せず、
 # それだと接続照合順序が utf8mb4_unicode_ci になり V215 等が "Illegal mix of collations" で落ちる（アプリと挙動が異なる）。
-# 版は Spring Boot 3.5.13 BOM 管理（./gradlew dependencyInsight --dependency mysql-connector-j で確認）。
-CONNECTOR_VERSION="${CONNECTOR_VERSION:-9.6.0}"
+# 版は Spring Boot 3.5.16 BOM 管理（./gradlew dependencyInsight --dependency mysql-connector-j で確認）。
+CONNECTOR_VERSION="${CONNECTOR_VERSION:-9.7.0}"
 ensure_driver() {
   local dir="$OUT_DIR/drivers" jar="mysql-connector-j-$CONNECTOR_VERSION.jar" base
   mkdir -p "$dir"
