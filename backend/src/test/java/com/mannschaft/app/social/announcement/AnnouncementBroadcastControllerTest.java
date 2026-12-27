@@ -60,6 +60,9 @@ class AnnouncementBroadcastControllerTest {
     private AnnouncementBroadcastService broadcastService;
 
     @MockitoBean
+    private com.mannschaft.app.todo.service.TodoWriteLifecycleService todoWriteLifecycleService;
+
+    @MockitoBean
     private com.mannschaft.app.social.announcement.audience.BroadcastAudienceResolver audienceResolver;
 
     // フィルタ/メソッドセキュリティ コンテキストの依存解決用
