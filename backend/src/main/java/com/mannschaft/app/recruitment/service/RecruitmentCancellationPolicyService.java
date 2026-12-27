@@ -1,5 +1,7 @@
 package com.mannschaft.app.recruitment.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.recruitment.CancellationFeeType;
@@ -54,6 +56,7 @@ public class RecruitmentCancellationPolicyService {
     private final RecruitmentCancellationPolicyTierRepository tierRepository;
     private final AccessControlService accessControlService;
     private final RecruitmentMapper mapper;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
 
     // ===========================================
     // CRUD
@@ -154,9 +157,9 @@ public class RecruitmentCancellationPolicyService {
      * テンプレートでないポリシーの 400 は認可の後（状態を越境者に見せない）。
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public CancellationPolicyResponse updatePolicy(Long policyId, UpdateCancellationPolicyRequest request) {
-        RecruitmentCancellationPolicyEntity policy = policyRepository.findByIdForUpdate(policyId)
-                .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
+    public CancellationPolicyResponse updatePolicy(Long policyId, UpdateCancellationPolicyRequest request,
+            PolicyScope expectedScope, long expectedGeneration) {
+        RecruitmentCancellationPolicyEntity policy = lockScopedPolicy(policyId, expectedScope, expectedGeneration);
 
         requireUnused(policyId);
         // テンプレートポリシーのみ編集可
@@ -205,14 +208,27 @@ public class RecruitmentCancellationPolicyService {
      * 認可の後にポリシーを読み直し、不在（先に論理削除された）なら {@code LISTING_NOT_FOUND}(404)。
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void archivePolicy(Long policyId) {
-        RecruitmentCancellationPolicyEntity policy = policyRepository.findByIdForUpdate(policyId)
-                .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
+    public void archivePolicy(Long policyId, PolicyScope expectedScope, long expectedGeneration) {
+        RecruitmentCancellationPolicyEntity policy = lockScopedPolicy(policyId, expectedScope, expectedGeneration);
 
         requireUnused(policyId);
         policy.softDelete();
         policyRepository.save(policy);
         log.info("F03.11 キャンセルポリシー削除: id={}", policyId);
+    }
+
+    /** 認可時と同じスコープを、共通ロック→ポリシー行の順で固定する。 */
+    private RecruitmentCancellationPolicyEntity lockScopedPolicy(
+            Long policyId, PolicyScope expectedScope, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.valueOf(expectedScope.scopeType().name()),
+                expectedScope.scopeId(), expectedGeneration, RecruitmentErrorCode.LISTING_NOT_FOUND);
+        RecruitmentCancellationPolicyEntity policy = policyRepository.findByIdForUpdate(policyId)
+                .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
+        if (policy.getScopeType() != expectedScope.scopeType()
+                || !java.util.Objects.equals(policy.getScopeId(), expectedScope.scopeId())) {
+            throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
+        }
+        return policy;
     }
 
     /**

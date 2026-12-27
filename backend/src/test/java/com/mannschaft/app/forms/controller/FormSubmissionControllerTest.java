@@ -68,12 +68,12 @@ class FormSubmissionControllerTest {
         FormSubmissionResponse stub = FormSubmissionResponse.builder()
                 .id(SUBMISSION_ID).status("SUBMITTED")
                 .scope(new FormSubmissionResponse.FormScopeDto(SCOPE_TYPE, SCOPE_ID))
-                .meta(new FormSubmissionResponse.FormSubmissionMetaDto(100L, USER_ID, null, 1, 0L))
+                .meta(new FormSubmissionResponse.FormSubmissionMetaDto(100L, USER_ID, null, 1, 0L, null))
                 .pdf(new FormSubmissionResponse.FormSubmissionPdfDto(null))
                 .audit(new FormSubmissionResponse.FormSubmissionAuditDto(null, null))
                 .values(List.of())
                 .build();
-        given(submissionService.submit(SUBMISSION_ID, USER_ID)).willReturn(stub);
+        given(submissionService.submit(SCOPE_TYPE, SCOPE_ID, SUBMISSION_ID, USER_ID)).willReturn(stub);
 
         ResponseEntity<ApiResponse<FormSubmissionResponse>> response =
                 submissionController.submit(SCOPE_TYPE, SCOPE_ID, SUBMISSION_ID);
@@ -87,7 +87,7 @@ class FormSubmissionControllerTest {
     @DisplayName("POST submit 異常系: 提出未存在で FORM_002")
     void submit_notFound() {
         willThrow(new BusinessException(FormErrorCode.SUBMISSION_NOT_FOUND))
-                .given(submissionService).submit(SUBMISSION_ID, USER_ID);
+                .given(submissionService).submit(SCOPE_TYPE, SCOPE_ID, SUBMISSION_ID, USER_ID);
 
         assertThatThrownBy(() -> submissionController.submit(SCOPE_TYPE, SCOPE_ID, SUBMISSION_ID))
                 .isInstanceOf(BusinessException.class)
@@ -99,7 +99,7 @@ class FormSubmissionControllerTest {
     @DisplayName("POST submit 異常系: 二重 submit で FORM_005")
     void submit_invalidStatus() {
         willThrow(new BusinessException(FormErrorCode.INVALID_SUBMISSION_STATUS))
-                .given(submissionService).submit(SUBMISSION_ID, USER_ID);
+                .given(submissionService).submit(SCOPE_TYPE, SCOPE_ID, SUBMISSION_ID, USER_ID);
 
         assertThatThrownBy(() -> submissionController.submit(SCOPE_TYPE, SCOPE_ID, SUBMISSION_ID))
                 .isInstanceOf(BusinessException.class)
@@ -114,7 +114,7 @@ class FormSubmissionControllerTest {
 
         submissionController.updateSubmission(SCOPE_TYPE, SCOPE_ID, SUBMISSION_ID, request);
 
-        verify(submissionService).updateSubmission(SUBMISSION_ID, USER_ID, request);
+        verify(submissionService).updateSubmission(SCOPE_TYPE, SCOPE_ID, SUBMISSION_ID, USER_ID, request);
     }
 
     @Test
@@ -122,7 +122,7 @@ class FormSubmissionControllerTest {
     void updateSubmission_notOwner_notFound() {
         UpdateFormSubmissionRequest request = new UpdateFormSubmissionRequest(false, null);
         willThrow(new BusinessException(FormErrorCode.SUBMISSION_NOT_FOUND))
-                .given(submissionService).updateSubmission(SUBMISSION_ID, USER_ID, request);
+                .given(submissionService).updateSubmission(SCOPE_TYPE, SCOPE_ID, SUBMISSION_ID, USER_ID, request);
 
         assertThatThrownBy(() ->
                 submissionController.updateSubmission(SCOPE_TYPE, SCOPE_ID, SUBMISSION_ID, request))
@@ -150,14 +150,14 @@ class FormSubmissionControllerTest {
     void deleteSubmission_ownershipCheckedAgainstCurrentUser() {
         submissionController.deleteSubmission(SCOPE_TYPE, SCOPE_ID, SUBMISSION_ID);
 
-        verify(submissionService).deleteSubmission(SUBMISSION_ID, USER_ID);
+        verify(submissionService).deleteSubmission(SCOPE_TYPE, SCOPE_ID, SUBMISSION_ID, USER_ID);
     }
 
     @Test
     @DisplayName("deleteSubmission 異常系: 他人の提出は FORM_002（所有者不一致は404で存在秘匿）")
     void deleteSubmission_notOwner_notFound() {
         willThrow(new BusinessException(FormErrorCode.SUBMISSION_NOT_FOUND))
-                .given(submissionService).deleteSubmission(SUBMISSION_ID, USER_ID);
+                .given(submissionService).deleteSubmission(SCOPE_TYPE, SCOPE_ID, SUBMISSION_ID, USER_ID);
 
         assertThatThrownBy(() ->
                 submissionController.deleteSubmission(SCOPE_TYPE, SCOPE_ID, SUBMISSION_ID))

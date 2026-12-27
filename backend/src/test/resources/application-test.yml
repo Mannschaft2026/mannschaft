@@ -80,10 +80,6 @@ mannschaft:
   auth:
     mfa:
       email-method-enabled: true
-  # F09.4 §6: test / openapi-gen は off。署名検証の単体試験は各モードを明示して検査する。
-  line:
-    signature-verify:
-      mode: "off"
   # main の test プロファイルと同じ試験専用ダミー鍵。本物の秘密鍵は使用しない。
   security:
     internal-signing-key: test-internal-pdf-signing-key-fixed-32bytes-xxxxx

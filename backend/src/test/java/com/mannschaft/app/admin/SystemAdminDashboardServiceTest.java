@@ -91,7 +91,7 @@ class SystemAdminDashboardServiceTest {
         @DisplayName("正常系: システム管理者ダッシュボード情報が返却される")
         void 取得_正常_ダッシュボード返却() {
             // Given
-            given(feedbackRepository.countByScopeTypeAndScopeIdIsNullAndStatus("PLATFORM", FeedbackStatus.OPEN))
+            given(feedbackRepository.countByScopeTypeAndScopeIdIsNullAndStatus("GENERAL", FeedbackStatus.OPEN))
                     .willReturn(5L);
             given(organizationRepository.count()).willReturn(10L);
             given(teamRepository.count()).willReturn(50L);
@@ -118,7 +118,7 @@ class SystemAdminDashboardServiceTest {
         @DisplayName("正常系: 全カウントがゼロの場合でも正常に返却される")
         void 取得_全カウントゼロ_正常返却() {
             // Given
-            given(feedbackRepository.countByScopeTypeAndScopeIdIsNullAndStatus("PLATFORM", FeedbackStatus.OPEN))
+            given(feedbackRepository.countByScopeTypeAndScopeIdIsNullAndStatus("GENERAL", FeedbackStatus.OPEN))
                     .willReturn(0L);
             given(organizationRepository.count()).willReturn(0L);
             given(teamRepository.count()).willReturn(0L);

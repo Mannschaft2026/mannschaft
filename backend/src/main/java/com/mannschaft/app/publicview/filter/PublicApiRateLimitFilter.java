@@ -547,6 +547,8 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
         normalized = normalized.replaceAll(
                 "/api/v1/public/blog-posts/preview/[^/]+",
                 "/api/v1/public/blog-posts/preview/*");
+        // CMP-261224-1347: Webhook の URL の合言葉（LINE・Incoming）も同じ理由で載せない。
+        normalized = normalized.replaceAll("^(/api/v1/line/webhook|/incoming)/[^/]+", "$1/*");
         // 数値（Long range）を * に置換
         return normalized.replaceAll("/[0-9]+", "/*");
     }

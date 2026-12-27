@@ -24,7 +24,8 @@ public class FormSubmissionResponse {
     public record FormScopeDto(String scopeType, Long scopeId) {}
 
     public record FormSubmissionMetaDto(Long templateId, Long submittedBy, Long workflowRequestId,
-                                        Integer submissionCountForUser, Long version) {}
+                                        Integer submissionCountForUser, Long version,
+                                        String templateName) {}
 
     public record FormSubmissionPdfDto(String pdfFileKey) {}
 

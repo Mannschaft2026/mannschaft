@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -19,7 +20,8 @@ import java.time.LocalDateTime;
  * BaseEntityを継承せず独自のIDとcreatedAtを持つ（updatedAtなし）。
  */
 @Entity
-@Table(name = "feedback_votes")
+@Table(name = "feedback_votes", uniqueConstraints = @UniqueConstraint(
+        name = "uq_fv_feedback_user", columnNames = {"feedback_id", "user_id"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @SuperBuilder(toBuilder = true)

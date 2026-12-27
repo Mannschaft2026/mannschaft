@@ -555,6 +555,7 @@ public class SecurityConfig {
                 // JWT を持たない外部システムが叩くため deny-by-default 反転後も permitAll が必須。
                 // 各 Controller が署名/トークンを検証する（Stripe-Signature /
                 // X-Line-Signature + パスシークレット / パストークン DB 照合）。
+                // LINE は常に署名を検証し、正しくなければ 400（LINE_003）で拒否する。
                 // ※ SES バウンス/苦情通知は F09.6 Phase 8a で SQS リスナー方式へ移行済み。
                 //    HTTP 受け口（/api/v1/webhooks/ses）を廃止したため permitAll 行も撤去した
                 //    （SQS は AWS 内部認証のため公開 HTTP エンドポイント不要・deny-by-default に戻す）。

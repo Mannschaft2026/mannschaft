@@ -43,7 +43,7 @@ afterEach(() => { wrapper?.unmount(); wrapper = undefined })
 
 describe.each([{ name: 'TEAM', component: TeamTimeline }, { name: 'ORGANIZATION', component: OrgTimeline }])('$name timeline の composer 境界', ({ name, component }) => {
   function render() {
-    wrapper = mount(component, { global: { stubs: { TimelineFeed: Feed, TimelinePostForm: Form, PageLoading: true, PageHeader: true } } })
+    wrapper = mount(component, { global: { mocks: { $t: (key: string) => key }, stubs: { TimelineFeed: Feed, TimelinePostForm: Form, PageLoading: true, PageHeader: true } } })
     return wrapper
   }
   it('初回read未成立ではformなし、内部IDの空200後にだけ既存formを表示する', async () => {
