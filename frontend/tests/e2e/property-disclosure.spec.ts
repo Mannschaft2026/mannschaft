@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test'
-import { mockExtendedScopeOpen } from './helpers/feature-flags'
+import { mockFeatureFlags } from './helpers/feature-flags'
 import { waitForHydration } from './helpers/wait'
 
 /**
@@ -585,7 +585,7 @@ async function setupAllMocks(
   roleName: 'ADMIN' | 'MEMBER' = 'ADMIN',
 ): Promise<void> {
   await setupAuthMock(page)
-  await mockExtendedScopeOpen(page)
+  await mockFeatureFlags(page, ['FEATURE_PROPERTY_REPAIRPLAN_ENABLED'])
   await setupAccessMock(page, roleName)
   await setupTemplateMock(page, state)
   // ※ disclosure-drafts と disclosure-exports は URL パスが似ているため、
@@ -594,6 +594,10 @@ async function setupAllMocks(
   //   より具体的な glob (`disclosure-exports`) を後に登録する。
   await setupDraftMock(page, state)
   await setupExportMock(page, state)
+  // 別タブで開くファイル本体。実在しないホストへ出ないよう、タブをまたぐ context でモックする
+  await page.context().route('https://example.r2.test/**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'text/plain', body: 'mock file' })
+  })
 }
 
 test.describe('F09.14 重要事項説明書（参考） E2E', () => {
@@ -671,7 +675,7 @@ test.describe('F09.14 重要事項説明書（参考） E2E', () => {
       .first()
       .click()
     const popup = await popupPromise
-    expect(popup.url()).toContain('disclosure/mock-export.pdf')
+    await expect(popup).toHaveURL(/disclosure\/mock-export\.pdf/)
 
     // === 7. ステータス → EXPORTED + 編集禁止バナー ===
     await expect(
@@ -782,7 +786,7 @@ test.describe('F09.14 重要事項説明書（参考） E2E', () => {
       .locator(`[data-testid="disclosure-download-${EXPORT_ID}"]`)
       .click()
     const popup = await popupPromise
-    expect(popup.url()).toContain('redownload.pdf')
+    await expect(popup).toHaveURL(/redownload\.pdf/)
 
     // === SHA-256 不一致 → エラートースト ===
     state.forceTamperOnDownload = true
