@@ -21,6 +21,11 @@ public interface IncidentAssignmentRepository extends JpaRepository<IncidentAssi
      */
     Optional<IncidentAssignmentEntity> findByIncidentIdAndUserId(Long incidentId, Long userId);
 
+    /**
+     * インシデントの担当者を種別で絞り、割当順（ID の昇順）で取得する。
+     */
+    List<IncidentAssignmentEntity> findByIncidentIdAndAssigneeTypeOrderByIdAsc(Long incidentId, String assigneeType);
+
     /** USER 担当として割り当てられているかを返す。外部業者レコードは可視性に使わない。 */
     boolean existsByIncidentIdAndUserIdAndAssigneeType(Long incidentId, Long userId, String assigneeType);
 }

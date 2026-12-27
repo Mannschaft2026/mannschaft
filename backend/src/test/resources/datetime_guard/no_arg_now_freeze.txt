@@ -214,7 +214,7 @@ NO_ARG_NOW|com.mannschaft.app.disclosure.service.DisclosureFormDraftService|1
 NO_ARG_NOW|com.mannschaft.app.disclosure.service.WordGeneratorService|1
 NO_ARG_NOW|com.mannschaft.app.equipment.entity.EquipmentAssignmentEntity|2
 NO_ARG_NOW|com.mannschaft.app.equipment.entity.EquipmentItemEntity|1
-NO_ARG_NOW|com.mannschaft.app.equipment.service.EquipmentAssignmentService|6
+NO_ARG_NOW|com.mannschaft.app.equipment.service.EquipmentAssignmentService|2
 NO_ARG_NOW|com.mannschaft.app.errorreport.batch.ErrorReportSlaOverdueAlertBatch|1
 NO_ARG_NOW|com.mannschaft.app.errorreport.entity.ErrorReportActivityEntity|1
 NO_ARG_NOW|com.mannschaft.app.errorreport.entity.ErrorReportAiAnalysisEntity|1

@@ -14,6 +14,7 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.BoundSqlCapture;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.workflow.dto.CreateWorkflowRequestRequest;
 import com.mannschaft.app.workflow.service.WorkflowRequestService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -816,6 +817,265 @@ class WorkflowApprovalFlowContractIT extends AbstractMySqlIntegrationTest {
             Map<String, Object> body = templateBody(false, List.of(step(1, "ALL", outsider)));
             assertStatus(call(requester, json(post(templates()), body)), 403);
             assertStatus(call(outsider, json(post(templates()), body)), 403);
+        }
+    }
+
+    // ═══════════════ 申請の可視性 ═══════════════
+
+    /** 申請を見られるのは申請者本人・承認者に指定された在籍者・管理者だけ（F05.6 §5「申請の可視性」）。 */
+    @Nested
+    @DisplayName("申請の可視性（申請者本人・承認者・管理者だけ）")
+    class Visibility {
+
+        private static final long MISSING_ID = 987_654_321L;
+
+        private Long stranger;
+        private Long deputy;
+
+        /** チームと組織の両方に同じ顔ぶれを置く。outsider と systemAdmin はどちらにも居ない。 */
+        @BeforeEach
+        void joinBothScopes() {
+            stranger = insertUser("wfflow-stranger@example.com", "無関", "係");
+            deputy = insertUser("wfflow-deputy@example.com", "副管", "理者");
+            joinTeam(stranger, teamId);
+            joinTeam(deputy, teamId);
+            MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", teamId, null);
+            for (Long member : List.of(admin, requester, approverA, approverB, stranger, deputy)) {
+                MembershipTestHelper.insertMembership(em, member, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+            }
+            MembershipTestHelper.insertUserRole(em, admin, "ADMIN", null, orgId);
+            MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", null, orgId);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"teams", "organizations"})
+        void 無関係の一般メンバーには存在しない番号と同じ404を返す(String scope) throws Exception {
+            long id = submittedIn(scope, requester, step(1, "ALL", approverA), step(2, "ALL", approverB));
+            long commentId = data(assertStatus(comment(requester, id), 201)).path("id").asLong();
+            JsonNode missing = tree(assertStatus(call(stranger, get(url(scope) + "/" + MISSING_ID)), 404)).path("error");
+            assertThat(missing.path("code").asText()).isEqualTo("WORKFLOW_002");
+
+            List<MockHttpServletRequestBuilder> calls = List.of(
+                    get(url(scope) + "/" + id),
+                    get(flat(id) + "/comments"),
+                    json(post(flat(id) + "/comments"), Map.of("body", "割り込み")),
+                    json(put(flat(id) + "/comments/" + commentId), Map.of("body", "割り込み")),
+                    delete(flat(id) + "/comments/" + commentId),
+                    get(flat(id) + "/attachments"),
+                    json(post(flat(id) + "/upload-url"), Map.of("contentType", "image/png", "fileSize", 1024)),
+                    json(post(flat(id) + "/attachments"), Map.of("fileKey", "workflow-attachments/" + id + "/a.png",
+                            "originalFilename", "a.png", "fileSize", 1024)),
+                    delete(flat(id) + "/attachments/1"));
+            for (MockHttpServletRequestBuilder call : calls) {
+                JsonNode error = tree(assertStatus(call(stranger, call), 404)).path("error");
+                assertThat(error.path("code")).isEqualTo(missing.path("code"));
+                assertThat(error.path("message")).isEqualTo(missing.path("message"));
+            }
+            assertThat(data(ok(call(requester, get(flat(id) + "/comments"))))).hasSize(1);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"teams", "organizations"})
+        void 無関係の一般メンバーの一覧と総件数に他人の申請が入らない(String scope) throws Exception {
+            submittedIn(scope, requester, step(1, "ALL", approverA));
+            draftIn(scope, requester, step(1, "ALL", approverA));
+            assertPage(list(stranger, scope, 0, 20, null), 0, 0);
+            long own = draftIn(scope, stranger, step(1, "ALL", approverA));
+            assertPage(list(stranger, scope, 0, 20, null), 1, 1, own);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"teams", "organizations"})
+        void 申請者本人は詳細と一覧とコメントと添付を見られる(String scope) throws Exception {
+            long draft = draftIn(scope, requester, step(1, "ALL", approverA));
+            long id = submittedIn(scope, requester, step(1, "ALL", approverA));
+            assertSees(requester, scope, id);
+            assertSees(requester, scope, draft);
+            assertStatus(comment(requester, id), 201);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"teams", "organizations"})
+        void 承認者はどの段でも判断の前後を問わず見られて承認できる(String scope) throws Exception {
+            long id = submittedIn(scope, requester, step(1, "ALL", approverA), step(2, "ALL", approverB));
+            assertSees(approverA, scope, id);
+            assertSees(approverB, scope, id); // 自分の番の前
+            ok(decide(approverA, id, "APPROVED", null));
+            assertSees(approverA, scope, id); // 自分の判断の後
+            assertStatus(comment(approverB, id), 201);
+            assertThat(data(ok(decide(approverB, id, "APPROVED", null))).path("status").asText()).isEqualTo("APPROVED");
+            assertSees(approverA, scope, id);
+            assertSees(approverB, scope, id);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"teams", "organizations"})
+        void 下書きは承認者になる予定の人にもまだ見えない(String scope) throws Exception {
+            long id = draftIn(scope, requester, step(1, "ALL", approverA));
+            assertHidden(approverA, scope, id);
+            assertPage(list(approverA, scope, 0, 20, null), 0, 0);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"teams", "organizations"})
+        void 管理者と副管理者は他人の申請も見られる(String scope) throws Exception {
+            long draft = draftIn(scope, requester, step(1, "ALL", approverA));
+            long id = submittedIn(scope, approverA, step(1, "ALL", approverB));
+            for (Long manager : List.of(admin, deputy)) {
+                assertSees(manager, scope, draft);
+                assertSees(manager, scope, id);
+                assertThat(list(manager, scope, 0, 20, null).path("meta").path("total").asInt()).isEqualTo(2);
+            }
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"teams", "organizations"})
+        void 離脱した承認者と部外者と所属しない運営には見えない(String scope) throws Exception {
+            long id = submittedIn(scope, requester, step(1, "ALL", approverA), step(2, "ALL", approverB));
+            ok(decide(approverA, id, "APPROVED", null));
+            for (Long approver : List.of(approverA, approverB)) {
+                sql("UPDATE memberships SET left_at = NOW() WHERE user_id = " + approver);
+            }
+            for (Long actor : List.of(approverA, approverB, outsider, systemAdmin)) {
+                assertHidden(actor, scope, id);
+                assertError(call(actor, get(url(scope))), 403, "COMMON_002");
+            }
+        }
+
+        @Test
+        void 非公開チームのサポーターは承認者の行があっても見えない() throws Exception {
+            Long supporter = insertUser("wfflow-visibility-supporter@example.com", "応援", "者");
+            MembershipTestHelper.insertMembership(em, supporter, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
+            long id = submittedIn("teams", requester, step(1, "ALL", supporter));
+            assertSees(supporter, "teams", id);
+            sql("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = " + teamId);
+            assertHidden(supporter, "teams", id);
+            assertError(call(supporter, get(url("teams"))), 403, "COMMON_002");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"teams", "organizations"})
+        void 絞った後の件数でページングし作成日時の降順で重複なく並ぶ(String scope) throws Exception {
+            List<Long> mine = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                // 自分の申請と、自分が2つの段で承認者の申請を混ぜ、間に見えない申請を挟む
+                mine.add(i % 2 == 0
+                        ? submittedIn(scope, requester, step(1, "ALL", approverA, approverB), step(2, "ALL", approverA))
+                        : submittedIn(scope, approverA, step(1, "ALL", approverA)));
+                submittedIn(scope, requester, step(1, "ALL", approverB));
+            }
+            long draft = draftIn(scope, approverA, step(1, "ALL", approverB));
+            // 登録順と逆の作成日時にする。先頭の2件は同じ日時（番号の降順で決まる）
+            for (int i = 0; i < 5; i++) {
+                sql("UPDATE workflow_requests SET created_at = '2026-01-0" + (9 - Math.max(i, 1)) + " 00:00:00' WHERE id = "
+                        + mine.get(i));
+            }
+            sql("UPDATE workflow_requests SET created_at = '2026-01-01 00:00:00' WHERE id = " + draft);
+
+            assertPage(list(approverA, scope, 0, 3, null), 6, 2, mine.get(1), mine.get(0), mine.get(2));
+            assertPage(list(approverA, scope, 1, 3, null), 6, 2, mine.get(3), mine.get(4), draft);
+            assertPage(list(approverA, scope, 0, 3, "IN_PROGRESS"), 5, 2, mine.get(1), mine.get(0), mine.get(2));
+            assertPage(list(approverA, scope, 1, 3, "IN_PROGRESS"), 5, 2, mine.get(3), mine.get(4));
+            assertPage(list(approverA, scope, 0, 3, "DRAFT"), 1, 1, draft);
+            assertPage(list(approverA, scope, 0, 3, "APPROVED"), 0, 0);
+            assertThat(list(admin, scope, 0, 3, null).path("meta").path("total").asInt()).isEqualTo(11);
+            assertThat(list(admin, scope, 0, 3, "IN_PROGRESS").path("meta").path("totalPages").asInt()).isEqualTo(4);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"teams", "organizations"})
+        void 一覧の照会の本数は件数で増えない(String scope) throws Exception {
+            submittedIn(scope, requester, step(1, "ALL", approverA));
+            Map<Long, Integer> single = new LinkedHashMap<>();
+            for (Long actor : List.of(requester, approverA, admin)) {
+                list(actor, scope, 0, 20, null); // キャッシュの初期化を計測から除く
+                single.put(actor, countStatements(() -> list(actor, scope, 0, 20, null)).size());
+            }
+            for (int i = 0; i < 4; i++) {
+                submittedIn(scope, requester, step(1, "ALL", approverA));
+            }
+            for (Map.Entry<Long, Integer> entry : single.entrySet()) {
+                Long actor = entry.getKey();
+                assertThat(list(actor, scope, 0, 20, null).path("data")).hasSize(5);
+                assertThat(countStatements(() -> list(actor, scope, 0, 20, null))).hasSize(entry.getValue());
+            }
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"teams", "organizations"})
+        void システム起票の申請は管理者と承認者にだけ見える(String scope) throws Exception {
+            long templateId = templateIn(scope, step(1, "ALL", approverA));
+            long id = requestService.createRequest(scope, scopeId(scope), null,
+                    new CreateWorkflowRequestRequest(templateId, "自動起票", null, null, null)).getId();
+            requestService.submitRequest(scope, scopeId(scope), id);
+            assertHidden(stranger, scope, id);
+            assertHidden(requester, scope, id);
+            assertPage(list(stranger, scope, 0, 20, null), 0, 0);
+            for (Long actor : List.of(admin, deputy, approverA)) {
+                assertSees(actor, scope, id);
+            }
+        }
+
+        private void assertSees(Long actor, String scope, long id) throws Exception {
+            assertThat(data(ok(call(actor, get(url(scope) + "/" + id)))).path("id").asLong()).isEqualTo(id);
+            assertThat(ids(ok(call(actor, get(url(scope)))))).containsOnlyOnce(id);
+            ok(call(actor, get(flat(id) + "/comments")));
+            ok(call(actor, get(flat(id) + "/attachments")));
+        }
+
+        private void assertHidden(Long actor, String scope, long id) throws Exception {
+            assertError(call(actor, get(url(scope) + "/" + id)), 404, "WORKFLOW_002");
+            assertError(call(actor, get(flat(id) + "/comments")), 404, "WORKFLOW_002");
+            assertError(call(actor, get(flat(id) + "/attachments")), 404, "WORKFLOW_002");
+        }
+
+        private void assertPage(JsonNode page, int total, int totalPages, Long... expectedIds) {
+            List<Long> actual = new ArrayList<>();
+            page.path("data").forEach(n -> actual.add(n.path("id").asLong()));
+            assertThat(actual).containsExactly(expectedIds);
+            assertThat(page.path("meta").path("total").asInt()).isEqualTo(total);
+            assertThat(page.path("meta").path("totalPages").asInt()).isEqualTo(totalPages);
+        }
+
+        private JsonNode list(Long actor, String scope, int page, int size, String status) throws Exception {
+            MockHttpServletRequestBuilder builder = get(url(scope)).param("page", "" + page).param("size", "" + size);
+            return tree(ok(call(actor, status == null ? builder : builder.param("status", status))));
+        }
+
+        private MvcResult comment(Long actor, long id) throws Exception {
+            return call(actor, json(post(flat(id) + "/comments"), Map.of("body", "コメント")));
+        }
+
+        @SafeVarargs
+        private long templateIn(String scope, Map<String, Object>... steps) throws Exception {
+            return data(assertStatus(call(admin, json(
+                    post("/api/v1/" + scope + "/" + scopeId(scope) + "/workflow-templates"),
+                    templateBody(false, List.of(steps)))), 201)).path("id").asLong();
+        }
+
+        @SafeVarargs
+        private long draftIn(String scope, Long owner, Map<String, Object>... steps) throws Exception {
+            return data(assertStatus(call(owner, json(post(url(scope)),
+                    Map.of("templateId", templateIn(scope, steps), "title", "申請"))), 201)).path("id").asLong();
+        }
+
+        @SafeVarargs
+        private long submittedIn(String scope, Long owner, Map<String, Object>... steps) throws Exception {
+            long id = draftIn(scope, owner, steps);
+            ok(call(owner, post(url(scope) + "/" + id + "/submit")));
+            return id;
+        }
+
+        private String url(String scope) {
+            return "/api/v1/" + scope + "/" + scopeId(scope) + "/workflow-requests";
+        }
+
+        private String flat(long id) {
+            return "/api/v1/workflow-requests/" + id;
+        }
+
+        private Long scopeId(String scope) {
+            return "teams".equals(scope) ? teamId : orgId;
         }
     }
 

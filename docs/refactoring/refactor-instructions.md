@@ -218,7 +218,7 @@ pwd && git status --short | head -20 && git log --oneline -1
 | `npm ci` | lockfile どおりの導入 | lockfile を更新しない |
 | `npm run lint` | ESLint（握りつぶし catch の番人を含む） | `eslint-suppressions.json` が効く。件数がずれると終了コード2で落ちる |
 | `npm run lint:prune` | 不要になった抑止の削除 | 全ファイルが対象。実行後に `git diff frontend/eslint-suppressions.json` で、消えたのが自分の分だけかを確かめる |
-| `NODE_OPTIONS=--max-old-space-size=8192 npm run typecheck` | `nuxt typecheck` | 既定のヒープでは落ちる。`vue-tsc` 単体では代わりにならない |
+| `npm run typecheck` | 分割した `vue-tsc`（番人 → 全分割） | 分割ごとの上限 8192MB はスクリプトが指定する。`vue-tsc` を直接流しても代わりにならない。並列は `TYPECHECK_JOBS` |
 | `npx vitest run <対象 spec>` | 対象の単体テスト | 結果が0件で終了コード0なら、実行されていない。件数を見る |
 | `npm run test:unit` | 牧場の検証を含む単体テスト全量 | 重い。PR 前に1回 |
 | `npx playwright test --config <config> --list` | E2E の収集対象 | サーバ無しで動くかは config による（`globalSetup` を持つものは未確認）。R2 で確かめる |

@@ -1,6 +1,6 @@
 // @vitest-environment nuxt
 // CMP-261202-1739 検分6: ブログ編集画面（edit.vue）の version 配線を、画面を実際に動かして検査する。
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
@@ -59,6 +59,11 @@ const patchTo = (suffix: string) => calls.filter(c => c.method === 'PATCH' && c.
 function pressSave(wrapper: VueWrapper) {
   return wrapper.find('div').trigger('keydown', { key: 's', ctrlKey: true })
 }
+
+// 文言を日本語で確かめるため、表示言語を固定する
+beforeAll(async () => {
+  await useNuxtApp().$i18n.setLocale('ja')
+})
 
 beforeEach(() => {
   calls.length = 0

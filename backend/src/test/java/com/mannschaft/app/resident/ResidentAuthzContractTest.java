@@ -58,6 +58,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * （居住者/書類は「居住者→居室」を辿った entity 由来スコープで検証。path の teamId/orgId は信用しない）が効き、
  * 非メンバー/非ADMIN/別スコープADMIN が叩くと 403（COMMON_002）になることを実 MySQL に対して検証する。</p>
  *
+ * <p>読み取りの開示範囲（管理者・自室の会員・投稿者の可否と、返す項目）の全マスは
+ * {@code ResidentDisclosureContractTest}（CMP-261226-0545）で固定する。</p>
+ *
  * <h2>攻撃者と被害者スコープは別 ID（userID==teamID すり抜けの排除）</h2>
  * <ul>
  *   <li>ADMIN_A(923000001): teamA の ADMIN（正当な管理者・被害者側の管理者）</li>
@@ -216,7 +219,7 @@ class ResidentAuthzContractTest extends AbstractMySqlIntegrationTest {
                 .joinedAt(LocalDateTime.now()).build());
     }
 
-    // ───────────────────────────── AC-R1: 居室一覧（listByTeam） checkMembership ─────────────────────────────
+    // ───────────────────────────── AC-R1: 居室一覧（listByTeam） 管理者のみ ─────────────────────────────
 
     @Test
     @WithMockUser(username = "923000099")
@@ -229,10 +232,11 @@ class ResidentAuthzContractTest extends AbstractMySqlIntegrationTest {
 
     @Test
     @WithMockUser(username = "923000002")
-    @DisplayName("AC-R1b(正常系): teamAの非ADMINメンバーは居室一覧を閲覧できる → 200")
-    void listDwellingUnits_byMember_ok() throws Exception {
+    @DisplayName("AC-R1b: teamAの非ADMINメンバーが居室一覧を閲覧 → 403")
+    void listDwellingUnits_byMember_forbidden() throws Exception {
         mockMvc.perform(get("/api/v1/teams/{teamId}/dwelling-units", teamAId))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("COMMON_002"));
     }
 
     // ───────────────────────────── AC-R2: 居室作成（createForTeam） checkAdminOrAbove ─────────────────────────────
@@ -269,7 +273,7 @@ class ResidentAuthzContractTest extends AbstractMySqlIntegrationTest {
                 .andExpect(status().isCreated());
     }
 
-    // ───────────────────────────── AC-R3: 居住者一覧（listByUnit） checkMembership（居室由来スコープ） ─────────────────────────────
+    // ───────────────────────────── AC-R3: 居住者一覧（listByTeamUnit） 管理者と自室の会員のみ ─────────────────────────────
 
     @Test
     @WithMockUser(username = "923000099")
@@ -282,10 +286,11 @@ class ResidentAuthzContractTest extends AbstractMySqlIntegrationTest {
 
     @Test
     @WithMockUser(username = "923000002")
-    @DisplayName("AC-R3b(正常系): teamAの非ADMINメンバーは居住者一覧を閲覧できる → 200")
-    void listResidents_byMember_ok() throws Exception {
+    @DisplayName("AC-R3b: teamAの非ADMINメンバーが居住者一覧を閲覧（自室ではない） → 403")
+    void listResidents_byMember_forbidden() throws Exception {
         mockMvc.perform(get("/api/v1/teams/{teamId}/dwelling-units/{unitId}/residents", teamAId, unitAId))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("COMMON_002"));
     }
 
     // ───────────────────────────── AC-R4: 居住者登録（create） checkAdminOrAbove（居室由来スコープ） ─────────────────────────────
@@ -394,10 +399,11 @@ class ResidentAuthzContractTest extends AbstractMySqlIntegrationTest {
 
     @Test
     @WithMockUser(username = "923000002")
-    @DisplayName("AC-R6b(正常系): teamAの非ADMINメンバーは書類一覧を閲覧できる → 200")
-    void listDocuments_byMember_ok() throws Exception {
+    @DisplayName("AC-R6b: teamAの非ADMINメンバーが書類一覧を閲覧 → 403")
+    void listDocuments_byMember_forbidden() throws Exception {
         mockMvc.perform(get("/api/v1/teams/{teamId}/residents/{residentId}/documents", teamAId, residentAId))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("COMMON_002"));
     }
 
     @Test

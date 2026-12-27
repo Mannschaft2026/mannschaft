@@ -9,6 +9,8 @@ const MOCK_WORKFLOW_REQUESTS = [
     templateName: '備品購入申請',
     title: 'プロジェクター購入',
     status: 'PENDING',
+    requestedBy: 1,
+    steps: [],
     applicantName: 'テストユーザー',
     createdAt: '2026-03-01T10:00:00Z',
   },
@@ -66,7 +68,8 @@ test.describe('ORG-005〜006: ワークフロー申請', () => {
       timeout: 10_000,
     })
     await expect(page.getByRole('button', { name: '新規申請' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'テンプレート管理' })).toBeVisible()
+    // テンプレート管理は管理者だけに出る（このモックのロールは MEMBER）
+    await expect(page.getByRole('button', { name: 'テンプレート管理' })).toHaveCount(0)
   })
 
   test('ORG-006: 新規申請ボタンクリックでダイアログが表示される', async ({ page }) => {

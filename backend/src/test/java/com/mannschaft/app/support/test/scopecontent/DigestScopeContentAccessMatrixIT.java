@@ -25,7 +25,7 @@ import java.util.stream.Stream;
  * （F00 §20.5.2 digest 行）。
  *
  * <p>非公開チームでは ADMIN / DEPUTY_ADMIN / MEMBER だけがダイジェストを読める。在籍サポーター（是正前データ）・
- * ゲスト・部外者・他チーム・他組織は部外者と同一の 403（COMMON_002）。</p>
+ * ゲスト・部外者・他チーム・他組織は部外者と同一の応答（一覧・設定は 403 COMMON_002、詳細は不在と同じ 404 DIGEST_011）。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261124-0159 PR-D4 digest の親チーム上限 Matrix IT")

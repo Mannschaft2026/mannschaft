@@ -119,7 +119,6 @@ class ReservationCreateRateLimitPathTest {
                 viewAccessGuard,
                 mock(ReservationPolicyService.class),
                 new ReservationUnavailabilityChecker(),
-                mock(com.mannschaft.app.common.AccessControlService.class),
                 mock(org.springframework.context.ApplicationEventPublisher.class),
                 mock(com.mannschaft.app.auth.service.AuditLogService.class),
                 mock(ReservationWaitlistService.class),

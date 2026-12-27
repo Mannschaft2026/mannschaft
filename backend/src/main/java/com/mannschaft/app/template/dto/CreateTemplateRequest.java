@@ -18,6 +18,8 @@ public class CreateTemplateRequest {
 
     @NotBlank
     @Size(max = 100)
+    // @NotBlank は全角空白を空白とみなさないため、更新と同じ条件で補う
+    @Pattern(regexp = "(?Us).*\\S.*", message = "名前を空にすることはできません")
     private final String name;
 
     @NotBlank

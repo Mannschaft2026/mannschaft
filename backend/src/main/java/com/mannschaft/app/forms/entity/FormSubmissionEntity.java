@@ -118,6 +118,13 @@ public class FormSubmissionEntity extends BaseEntity {
     }
 
     /**
+     * 回答値だけを変えたときに、提出の更新日時も進める（下書きの続きを選ぶ並びに使う）。
+     */
+    public void touch() {
+        markUpdated();
+    }
+
+    /**
      * PDFファイルキーを設定する。
      *
      * @param fileKey PDFファイルキー

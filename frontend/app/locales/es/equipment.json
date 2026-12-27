@@ -21,6 +21,32 @@
       "opt_in_confirm": "Reanudar compartir datos",
       "opt_in_success": "Se reanudó el compartir datos.",
       "opt_out_error": "Error al actualizar la configuración."
+    },
+    "detail": {
+      "title": "Detalle del material",
+      "refresh_failed": "No se pudo actualizar el inventario y el historial.",
+      "verify_result": "El resultado es desconocido. Comprueba el inventario y el historial.",
+      "refresh": "Actualizar",
+      "confirm_checked": "He comprobado el resultado",
+      "member": "Destinatario",
+      "select_member": "Selecciona un miembro",
+      "quantity": "Cantidad",
+      "due": "Fecha prevista de devolución",
+      "note": "Nota",
+      "assign": "Prestar",
+      "history": "Historial",
+      "loading": "Cargando",
+      "empty": "No hay historial",
+      "unknown_member": "Miembro desconocido",
+      "assigned_at": "Fecha de préstamo",
+      "returned": "Devuelto",
+      "return": "Devolver",
+      "previous": "Anterior",
+      "next": "Siguiente",
+      "return_note": "Nota de devolución",
+      "members_failed": "No se pudieron cargar los miembros.",
+      "save_failed": "No se pudo guardar. Comprueba los datos.",
+      "unknown_result": "El resultado es desconocido. Actualiza y compruébalo."
     }
   }
 }

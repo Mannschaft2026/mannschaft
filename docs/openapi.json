@@ -3266,6 +3266,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "承認・却下の後（FORM_005）、または提出後の編集を許可していないフォームの提出済み（FORM_008）。即時提出（submitImmediately）のときは、未公開（FORM_006）・提出回数の上限（FORM_007）・締切超過（FORM_012）も",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       },
@@ -3306,6 +3316,16 @@
         "responses": {
           "204": {
             "description": "削除成功"
+          },
+          "409": {
+            "description": "下書きでない提出は削除できない（FORM_005）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -15287,6 +15307,48 @@
         "responses": {
           "200": {
             "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/storage-plans/{id}": {
+      "put": {
+        "tags": [
+          "システム管理 - ストレージプラン"
+        ],
+        "summary": "ストレージプランの名前と容量の変更",
+        "operationId": "updateSystemAdminStoragePlan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStoragePlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseStoragePlanAdminResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -125214,6 +125276,26 @@
             }
           },
           {
+            "name": "templateId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -138889,6 +138971,105 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListSystemLogFileResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/storage-usage": {
+      "get": {
+        "tags": [
+          "システム管理 - ストレージプラン"
+        ],
+        "summary": "全スコープのストレージ使用状況",
+        "operationId": "getSystemAdminStorageUsage",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ORGANIZATION",
+                "TEAM",
+                "PERSONAL"
+              ]
+            }
+          },
+          {
+            "name": "overOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "USAGE_RATE",
+              "enum": [
+                "USAGE_RATE",
+                "USED_BYTES"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResponseSystemStorageUsageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/storage-plans": {
+      "get": {
+        "tags": [
+          "システム管理 - ストレージプラン"
+        ],
+        "summary": "ストレージプラン一覧",
+        "operationId": "getPlans",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListStoragePlanAdminResponse"
                 }
               }
             }
@@ -158978,6 +159159,37 @@
         }
       }
     },
+    "/api/v1/incidents/{id}/assignee-candidates": {
+      "get": {
+        "tags": [
+          "incident-controller"
+        ],
+        "operationId": "listAssigneeCandidates",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListIncidentAssigneeResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/inbox": {
       "get": {
         "tags": [
@@ -160391,7 +160603,7 @@
           "ダッシュボード（管理者レンズサマリ）"
         ],
         "summary": "チーム 予約サマリ（管理者レンズ）",
-        "description": "ADMIN/DEPUTY 向け。承認待ち(PENDING)件数と本日(JST)の有効予約(CONFIRMED/PENDING)件数を返す",
+        "description": "ADMIN/DEPUTY 向け。承認待ち(PENDING)件数と本日(JST)の有効予約(CONFIRMED/PENDING)件数を返す。予約を管理できない人（MANAGE_RESERVATIONS を持たない DEPUTY 等）には両方の件数を省く",
         "operationId": "getTeamReservationSummary",
         "parameters": [
           {
@@ -170429,6 +170641,9 @@
           "autoFillEnabled": {
             "type": "boolean"
           },
+          "clearDeadline": {
+            "type": "boolean"
+          },
           "color": {
             "type": "string",
             "maxLength": 7,
@@ -170459,7 +170674,8 @@
           },
           "maxSubmissionsPerUser": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "minimum": 0
           },
           "name": {
             "type": "string",
@@ -170475,7 +170691,8 @@
           },
           "targetCount": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "minimum": 0
           },
           "workflowTemplateId": {
             "type": "integer",
@@ -170733,6 +170950,42 @@
           }
         }
       },
+      "CommonErrorDetail": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "fieldErrors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            }
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/CommonErrorDetail"
+          }
+        }
+      },
+      "FieldError": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponseFormSubmissionResponse": {
         "type": "object",
         "properties": {
@@ -170768,6 +171021,9 @@
           "templateId": {
             "type": "integer",
             "format": "int64"
+          },
+          "templateName": {
+            "type": "string"
           },
           "version": {
             "type": "integer",
@@ -181715,6 +181971,80 @@
           }
         }
       },
+      "UpdateStoragePlanRequest": {
+        "type": "object",
+        "properties": {
+          "expectedIncludedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expectedName": {
+            "type": "string"
+          },
+          "includedBytes": {
+            "type": "integer",
+            "format": "int64",
+            "maximum": 1125899906842624,
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0,
+            "pattern": "(?Us).*\\S.*"
+          }
+        },
+        "required": [
+          "expectedIncludedBytes",
+          "expectedName",
+          "includedBytes",
+          "name"
+        ]
+      },
+      "ApiResponseStoragePlanAdminResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StoragePlanAdminResponse"
+          }
+        }
+      },
+      "StoragePlanAdminResponse": {
+        "type": "object",
+        "description": "運営向けストレージプラン",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "includedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "maxBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scopeLevel": {
+            "type": "string",
+            "enum": [
+              "ORGANIZATION",
+              "TEAM",
+              "PERSONAL"
+            ]
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "UpdateIssuerSettingsRequest": {
         "type": "object",
         "properties": {
@@ -188890,9 +189220,27 @@
           }
         }
       },
+      "IncidentAssigneeResponse": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "IncidentResponse": {
         "type": "object",
         "properties": {
+          "assignees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncidentAssigneeResponse"
+            }
+          },
           "categoryId": {
             "type": "integer",
             "format": "int64"
@@ -193074,7 +193422,8 @@
           },
           "maxSubmissionsPerUser": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "minimum": 0
           },
           "name": {
             "type": "string",
@@ -193094,7 +193443,8 @@
           },
           "targetCount": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "minimum": 0
           },
           "workflowTemplateId": {
             "type": "integer",
@@ -197936,17 +198286,6 @@
           }
         }
       },
-      "FieldError": {
-        "type": "object",
-        "properties": {
-          "field": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          }
-        }
-      },
       "DeclineOrgInviteRequest": {
         "type": "object",
         "properties": {
@@ -201002,31 +201341,6 @@
           "slotDate",
           "startTime"
         ]
-      },
-      "CommonErrorDetail": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "fieldErrors": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FieldError"
-            }
-          },
-          "message": {
-            "type": "string"
-          }
-        }
-      },
-      "ErrorResponse": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "$ref": "#/components/schemas/CommonErrorDetail"
-          }
-        }
       },
       "ApiResponseReservationSlotResponse": {
         "type": "object",
@@ -216606,6 +216920,21 @@
           }
         }
       },
+      "MySafetyResponse": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "respondedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "SafetyCheckResponse": {
         "type": "object",
         "properties": {
@@ -216635,9 +216964,16 @@
           "message": {
             "type": "string"
           },
+          "myResponse": {
+            "$ref": "#/components/schemas/MySafetyResponse"
+          },
           "reminderIntervalMinutes": {
             "type": "integer",
             "format": "int32"
+          },
+          "respondedCount": {
+            "type": "integer",
+            "format": "int64"
           },
           "scopeId": {
             "type": "integer",
@@ -227660,8 +227996,12 @@
             "type": "string"
           },
           "submittedBy": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "匿名投稿では常に null"
           },
           "title": {
             "type": "string"
@@ -252687,6 +253027,9 @@
           "canGrantAdminOnlyPermissions": {
             "type": "boolean"
           },
+          "canManageReservations": {
+            "type": "boolean"
+          },
           "permissions": {
             "type": "array",
             "items": {
@@ -253713,6 +254056,75 @@
           },
           "type": {
             "type": "string"
+          }
+        }
+      },
+      "PagedResponseSystemStorageUsageResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SystemStorageUsageResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "SystemStorageUsageResponse": {
+        "type": "object",
+        "description": "運営向けストレージ使用量",
+        "properties": {
+          "fileCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "includedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "planId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "planName": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeName": {
+            "type": "string"
+          },
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "PERSONAL",
+              "TEAM",
+              "ORGANIZATION"
+            ]
+          },
+          "usagePercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "usedBytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ApiResponseListStoragePlanAdminResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoragePlanAdminResponse"
+            }
           }
         }
       },
@@ -259810,6 +260222,9 @@
       "UnrespondedUserResponse": {
         "type": "object",
         "properties": {
+          "avatarUrl": {
+            "type": "string"
+          },
           "displayName": {
             "type": "string"
           },
@@ -259824,6 +260239,51 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/SafetyCheckResultsResponse"
+          }
+        }
+      },
+      "SafetyCheckResultItemResponse": {
+        "type": "object",
+        "properties": {
+          "avatarUrl": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "gpsLatitude": {
+            "type": "number"
+          },
+          "gpsLongitude": {
+            "type": "number"
+          },
+          "gpsShared": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "message": {
+            "type": "string"
+          },
+          "messageSource": {
+            "type": "string"
+          },
+          "respondedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "safetyCheckId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -259845,7 +260305,7 @@
           "responses": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/SafetyResponseResponse"
+              "$ref": "#/components/schemas/SafetyCheckResultItemResponse"
             }
           },
           "safeCount": {
@@ -269793,6 +270253,17 @@
           }
         }
       },
+      "ApiResponseListIncidentAssigneeResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncidentAssigneeResponse"
+            }
+          }
+        }
+      },
       "ApiResponseListIncidentCategoryResponse": {
         "type": "object",
         "properties": {
@@ -270865,11 +271336,13 @@
         "properties": {
           "pending_count": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "承認待ち件数（status\u003dPENDING）。予約を管理できない人には省略する（CMP-261225-0240）"
           },
           "today_count": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "本日の予約数（本日 JST に予約された CONFIRMED/PENDING）。予約を管理できない人には省略する（CMP-261225-0240）"
           }
         }
       },

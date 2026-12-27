@@ -13,6 +13,7 @@ import com.mannschaft.app.equipment.entity.EquipmentItemEntity;
 import com.mannschaft.app.equipment.repository.EquipmentAssignmentRepository;
 import com.mannschaft.app.equipment.repository.EquipmentItemRepository;
 import com.mannschaft.app.equipment.service.EquipmentAssignmentService;
+import com.mannschaft.app.equipment.service.EquipmentAssignmentWriter;
 import com.mannschaft.app.equipment.service.EquipmentItemService;
 import com.mannschaft.app.equipment.util.QrCodeGenerator;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,7 +25,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,8 +60,10 @@ class EquipmentAssignmentServiceTest {
         itemService = new EquipmentItemService(
                 itemRepository, assignmentRepository, equipmentMapper,
                 qrCodeGenerator, storageService, eventPublisher, accessControlService, scopeContentAccessGate);
+        EquipmentAssignmentWriter writer = new EquipmentAssignmentWriter(
+                itemService, assignmentRepository, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
         service = new EquipmentAssignmentService(
-                itemRepository, assignmentRepository, itemService, equipmentMapper, accessControlService, scopeContentAccessGate);
+                assignmentRepository, itemService, writer, equipmentMapper, accessControlService, scopeContentAccessGate);
     }
 
     private EquipmentItemEntity createItem(EquipmentStatus status, int quantity, int assigned) {
@@ -75,6 +81,9 @@ class EquipmentAssignmentServiceTest {
         void 貸出_メンテナンス中_例外() {
             EquipmentItemEntity item = createItem(EquipmentStatus.MAINTENANCE, 10, 0);
             given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(item));
+            given(itemRepository.findForUpdateByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(item));
+            given(accessControlService.isActiveUser(USER_ID)).willReturn(true);
+            given(accessControlService.isRegularMemberOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             AssignEquipmentRequest request = new AssignEquipmentRequest(USER_ID, 1, null, null);
 
             assertThatThrownBy(() -> service.assignForTeam(TEAM_ID, ITEM_ID, USER_ID, request))
@@ -88,6 +97,9 @@ class EquipmentAssignmentServiceTest {
         void 貸出_在庫不足_例外() {
             EquipmentItemEntity item = createItem(EquipmentStatus.AVAILABLE, 5, 5);
             given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(item));
+            given(itemRepository.findForUpdateByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(item));
+            given(accessControlService.isActiveUser(USER_ID)).willReturn(true);
+            given(accessControlService.isRegularMemberOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             AssignEquipmentRequest request = new AssignEquipmentRequest(USER_ID, 1, null, null);
 
             assertThatThrownBy(() -> service.assignForTeam(TEAM_ID, ITEM_ID, USER_ID, request))
@@ -105,6 +117,8 @@ class EquipmentAssignmentServiceTest {
         void 返却_貸出記録不在_例外() {
             EquipmentItemEntity item = createItem(EquipmentStatus.AVAILABLE, 10, 1);
             given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(item));
+            given(itemRepository.findForUpdateByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(item));
+            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(assignmentRepository.findById(99L)).willReturn(Optional.empty());
             ReturnEquipmentRequest request = new ReturnEquipmentRequest(99L, null);
 
@@ -120,6 +134,8 @@ class EquipmentAssignmentServiceTest {
             EquipmentItemEntity item = createItem(EquipmentStatus.AVAILABLE, 10, 1);
             ReflectionTestUtils.setField(item, "id", ITEM_ID);
             given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(item));
+            given(itemRepository.findForUpdateByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(item));
+            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             EquipmentAssignmentEntity assignment = EquipmentAssignmentEntity.builder()
                     .equipmentItemId(ITEM_ID).quantity(1).returnedAt(LocalDateTime.now()).build();
             given(assignmentRepository.findById(1L)).willReturn(Optional.of(assignment));
@@ -140,6 +156,7 @@ class EquipmentAssignmentServiceTest {
         void 消費_消耗品でない_例外() {
             EquipmentItemEntity item = createItem(EquipmentStatus.AVAILABLE, 10, 0);
             given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(item));
+            given(itemRepository.findForUpdateByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(item));
             ConsumeEquipmentRequest request = new ConsumeEquipmentRequest(1, USER_ID, null);
 
             assertThatThrownBy(() -> service.consumeForTeam(TEAM_ID, ITEM_ID, USER_ID, request))

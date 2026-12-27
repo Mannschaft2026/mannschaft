@@ -136,6 +136,8 @@ class EmergencyClosureIdempotencyIT extends AbstractMySqlIntegrationTest {
             MembershipTestHelper.insertUserRole(em, adminA, "ADMIN", teamA, null);
             MembershipTestHelper.insertMembership(em, deputyA, ScopeType.TEAM, teamA, RoleKind.MEMBER);
             MembershipTestHelper.insertUserRole(em, deputyA, "DEPUTY_ADMIN", teamA, null);
+            // CMP-261225-0240: 臨時休業の送信は予約の管理。同チームの別管理者として送れるよう MANAGE_RESERVATIONS を付ける
+            MembershipTestHelper.grantTeamDeputyPermission(em, deputyA, teamA, "MANAGE_RESERVATIONS");
             MembershipTestHelper.insertMembership(em, memberA, ScopeType.TEAM, teamA, RoleKind.MEMBER);
             MembershipTestHelper.insertMembership(em, adminB, ScopeType.TEAM, teamB, RoleKind.MEMBER);
             MembershipTestHelper.insertUserRole(em, adminB, "ADMIN", teamB, null);

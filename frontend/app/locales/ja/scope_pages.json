@@ -1,0 +1,22 @@
+{
+  "scope_pages": {
+    "annual_plan": {
+      "copied_badge": "コピー済み",
+      "shift_note": "（{note}）",
+      "nth_weekday": {
+        "1": "第1{weekday}曜日",
+        "2": "第2{weekday}曜日",
+        "3": "第3{weekday}曜日",
+        "4": "第4{weekday}曜日",
+        "5": "第5{weekday}曜日"
+      },
+      "moved_to_last": "{note}（最終{weekday}曜日にフォールバック）"
+    },
+    "budget": {
+      "load_error": "予算情報の取得に失敗しました",
+      "total_income": "収入合計",
+      "total_expense": "支出合計",
+      "empty": "予算データがありません"
+    }
+  }
+}

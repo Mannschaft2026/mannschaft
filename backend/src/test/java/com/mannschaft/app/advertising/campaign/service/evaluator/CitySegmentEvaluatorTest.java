@@ -8,6 +8,8 @@ import com.mannschaft.app.advertising.campaign.exception.AdCampaignErrorCode;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EncryptionService;
+import com.mannschaft.app.postal.PostalRegionCodeService;
+import com.mannschaft.app.postal.repository.PostalCodeRegionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,11 +42,15 @@ class CitySegmentEvaluatorTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private PostalCodeRegionRepository postalCodeRegionRepository;
+
     private CitySegmentEvaluator evaluator;
 
     @BeforeEach
     void setUp() {
-        evaluator = new CitySegmentEvaluator(new ObjectMapper(), encryptionService, userRepository);
+        evaluator = new CitySegmentEvaluator(new ObjectMapper(), encryptionService, userRepository,
+                new PostalRegionCodeService(postalCodeRegionRepository));
     }
 
     @Test

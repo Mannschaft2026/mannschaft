@@ -3,7 +3,7 @@
 // DEPUTY_ADMIN の MANAGE_CONTENT は所属一覧に無いため、既存の /me/permissions で確かめる。
 // /me/permissions は BE 上 `/{slug}/me/permissions` で、slug でしか解決できない（数値 ID だと 404 TEAM_001 / ORG_001）。
 // モックも実 API と同じく slug の URL だけに応答し、数値 ID の URL は 404 にする（CMP-261210-2021）。
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { defineComponent, h } from 'vue'
@@ -40,6 +40,11 @@ const PERMISSIONS: Record<string, string[] | Error> = {
 function notFound(path: string) {
   return Object.assign(new Error(`404 ${path}`), { statusCode: 404, data: { error: { code: 'TEAM_001' } } })
 }
+
+// 文言を日本語で確かめるため、表示言語を固定する
+beforeAll(async () => {
+  await useNuxtApp().$i18n.setLocale('ja')
+})
 
 beforeEach(() => {
   external.api.mockReset()

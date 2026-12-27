@@ -203,7 +203,7 @@ class ShiftPublicationReservedMutationIT extends AbstractMySqlIntegrationTest {
 
     private void change(long schedule, String change) {
         // 認可自体は既存スコープ契約試験の責務。ここは認可後の実TXと競合応答に絞る。
-        var facade = new ShiftScheduleFacade(scheduleService, null, mock(ShiftManageAccessGate.class), null, null, null, null);
+        var facade = new ShiftScheduleFacade(scheduleService, null, mock(ShiftManageAccessGate.class), null, null, null, null, null);
         if (change.equals("DELETE")) {
             facade.deleteSchedule(schedule, ACTOR);
         } else if (change.equals("UNARCHIVE")) {

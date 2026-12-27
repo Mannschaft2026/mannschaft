@@ -1,3 +1,4 @@
+import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
 /**
  * スケジュール出欠 / クロス招待 / スケジュール統計（個別）。
  *
@@ -38,10 +39,6 @@ export type AttendanceTeamBreakdownResponse =
 
 export function useScheduleAttendance() {
   const api = useApi()
-
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team' ? `/api/v1/teams/${scopeId}` : `/api/v1/organizations/${scopeId}`
-  }
 
   // === Attendance ===
   async function getAttendances(

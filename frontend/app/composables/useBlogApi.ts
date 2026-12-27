@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type { BlogPostResponse, BlogReactionResponse, BlogTag, BlogSeries, BlogRevision } from '~/types/cms'
 import type { components } from '~/types/generated'
 import { parseBlogPostReadQuery } from '~/utils/blogPostReadQuery'
@@ -75,14 +76,6 @@ interface BlogSettings {
 export function useBlogApi() {
   const api = useApi()
 
-  function buildQuery(params: Record<string, unknown>): string {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null) query.set(key, String(value))
-    }
-    return query.toString()
-  }
-
   /**
    * FE の `scope_type`/`scope_id`（snake_case）を BE の `teamId`/`organizationId` へ写像する。
    * `getPosts` で確立した作法（scope_type/scope_id → teamId/organizationId）を
@@ -103,7 +96,7 @@ export function useBlogApi() {
   // === Public / Admin Blog Posts ===
   async function getPosts(params: Record<string, unknown>) {
     const mapped = mapScopeParams(params)
-    const qs = buildQuery(mapped)
+    const qs = buildApiQuery(mapped)
     return api<{
       data: BlogPostResponse[]
       meta: { page: number; size: number; total: number; totalPages: number }
@@ -117,7 +110,7 @@ export function useBlogApi() {
   }
 
   async function getFeed(params?: Record<string, unknown>) {
-    const qs = buildQuery(params || {})
+    const qs = buildApiQuery(params || {})
     return api<{ data: BlogPostResponse[]; meta: Record<string, unknown> }>(
       `/api/v1/blog/feed?${qs}`,
     )
@@ -188,7 +181,7 @@ export function useBlogApi() {
    */
   async function getTags(params?: Record<string, unknown>) {
     const mapped = mapScopeParams(params || {})
-    const qs = buildQuery(mapped)
+    const qs = buildApiQuery(mapped)
     return api<{ data: BlogTag[] }>(`/api/v1/blog/tags?${qs}`)
   }
 
@@ -217,7 +210,7 @@ export function useBlogApi() {
 
   // === Series ===
   async function getSeries(params?: Record<string, unknown>) {
-    const qs = buildQuery(params || {})
+    const qs = buildApiQuery(params || {})
     return api<{ data: BlogSeries[] }>(`/api/v1/blog/series?${qs}`)
   }
 
@@ -235,7 +228,7 @@ export function useBlogApi() {
 
   // === User Blog (me) ===
   async function getMyPosts(params?: Record<string, unknown>) {
-    const qs = buildQuery(params || {})
+    const qs = buildApiQuery(params || {})
     return api<{ data: BlogPostResponse[]; meta: Record<string, unknown> }>(
       `/api/v1/users/me/blog/posts?${qs}`,
     )
@@ -307,7 +300,7 @@ export function useBlogApi() {
 
   // === User Blog Posts (public) ===
   async function getUserPosts(userId: number, params?: Record<string, unknown>) {
-    const qs = buildQuery(params || {})
+    const qs = buildApiQuery(params || {})
     return api<{ data: BlogPostResponse[]; meta: Record<string, unknown> }>(
       `/api/v1/users/${userId}/blog/posts?${qs}`,
     )

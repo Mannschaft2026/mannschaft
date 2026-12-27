@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261225-0906",
+  "scope": "app",
+  "implementation": {
+    "pr": 6357,
+    "sha": "42f03311287ccb9a914b053905c842a510f0291c"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "確定消化の解除の監査ログに解除額が残らない",
+      "tests": [
+        {
+          "name": "ShiftBudgetConfirmedConsumptionReleaseIT#解除すると割当を削除できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConfirmedConsumptionReleaseIT.java"
+        },
+        {
+          "name": "ShiftBudgetConfirmedConsumptionServiceTest#解除成功で監査ログを記録する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/ShiftBudgetConfirmedConsumptionServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "割当・件数・対象の明細番号・理由は従来どおり残る",
+      "tests": [
+        {
+          "name": "ShiftBudgetConfirmedConsumptionReleaseIT#解除すると割当を削除できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConfirmedConsumptionReleaseIT.java"
+        },
+        {
+          "name": "ShiftBudgetConfirmedConsumptionServiceTest#解除成功で監査ログを記録する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/ShiftBudgetConfirmedConsumptionServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "解除 API の応答は変わらず、権限の無い利用者と他組織は従来どおり拒否される",
+      "tests": [
+        {
+          "name": "ShiftBudgetConfirmedConsumptionReleaseIT#解除すると割当を削除できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConfirmedConsumptionReleaseIT.java"
+        },
+        {
+          "name": "ShiftBudgetConfirmedConsumptionReleaseIT#閲覧権限だけなら403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConfirmedConsumptionReleaseIT.java"
+        },
+        {
+          "name": "ShiftBudgetConfirmedConsumptionReleaseIT#他組織の割当は404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConfirmedConsumptionReleaseIT.java"
+        },
+        {
+          "name": "ShiftBudgetConfirmedConsumptionReleaseIT#未認証は401",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConfirmedConsumptionReleaseIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51736713669
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-0906/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-0906/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-0906/exploratory.md"
+    }
+  },
+  "regressions": []
+}
