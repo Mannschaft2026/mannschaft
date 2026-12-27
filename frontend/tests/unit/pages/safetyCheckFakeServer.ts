@@ -12,9 +12,10 @@ import type { SafetyCheck, SafetyCheckResults, SafetyResponder, SafetyUnresponde
  *  - 退会して氏名を消した回答者の displayName は空文字
  *  - 未回答者は「発動時点の在籍者」のうち未回答の人。発動後の加入者（targets に居ない回答者）は含めない
  *  - 前回のリマインドから5分以内の再送は 409 SAFETY_011。他スコープの一覧は 403
- *  - GUEST（在籍行が残っていても）は一覧 403 SAFETY_010・詳細と回答 404 SAFETY_001
- *  - 閲覧者が入っていないスコープの安否確認は、詳細と回答が 404 SAFETY_001、results / unresponded / remind / close は 403 COMMON_002
- *  - 一般メンバーの results / unresponded / remind / close / 発動は 403
+ *  - GUEST（在籍行が残っていても）は一覧 403 SAFETY_010・個別の安否確認への操作はすべて 404 SAFETY_001
+ *  - 閲覧者が入っていないスコープの安否確認は、詳細・回答・results / unresponded / respond/bulk / remind / close のすべてが
+ *    404 SAFETY_001（存在しない ID と同じ応答。CMP-261226-0028）
+ *  - 同じスコープの一般メンバーの results / unresponded / remind / close / 発動は 403
  */
 export type FakeStatus = 'SAFE' | 'NEED_SUPPORT' | 'OTHER'
 export interface FakeAnswer { userId: number, status: FakeStatus, message: string | null }
@@ -142,11 +143,10 @@ export function createSafetyCheckServer() {
       return { data, meta: { page: 0, size: 20, total: data.length, totalPages: 1 } }
     }
 
-    const matched = path.match(/^\/api\/v1\/safety-checks\/(\d+)(?:\/(\w+))?$/)
+    const matched = path.match(/^\/api\/v1\/safety-checks\/(\d+)(?:\/([\w/]+))?$/)
     if (!matched) throw new Error(`想定外の API: ${method} ${path}`)
     const check = find(Number(matched[1]))
-    if ((state.guest || check.foreign) && [undefined, 'respond'].includes(matched[2])) throw new FakeApiError(404, 'SAFETY_001')
-    if (check.foreign) throw new FakeApiError(403, 'COMMON_002')
+    if (state.guest || check.foreign) throw new FakeApiError(404, 'SAFETY_001')
     switch (matched[2]) {
       case undefined: return { data: toResponse(check) }
       case 'results': requireAdmin(); return { data: toResults(check) }

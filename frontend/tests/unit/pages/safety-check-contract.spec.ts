@@ -212,10 +212,21 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
       server.state.checks = [check(scopeType, { scopeId: NUMERIC_SCOPE_ID + 1, foreign: true })]
       const failure = (path: string, method = 'GET') => server.api(`/api/v1/safety-checks/5${path}`, { method, body: { status: 'SAFE' } })
         .then(() => 'ok', (e: FakeApiError) => `${e.statusCode} ${e.data.error.code}`)
-      expect(await failure('')).toBe('404 SAFETY_001')
-      expect(await failure('/respond', 'POST')).toBe('404 SAFETY_001')
-      expect(await failure('/results')).toBe('403 COMMON_002')
-      expect(await failure('/unresponded')).toBe('403 COMMON_002')
+      const operations = [['', 'GET'], ['/respond', 'POST'], ['/results', 'GET'], ['/unresponded', 'GET'], ['/respond/bulk', 'POST'], ['/remind', 'POST'], ['/close', 'POST']] as const
+      for (const [path, method] of operations) {
+        expect(await failure(path, method), `他スコープ ${method} ${path}`).toBe('404 SAFETY_001')
+      }
+      server.state.checks = [check(scopeType)]
+      server.state.guest = true
+      for (const [path, method] of operations) {
+        expect(await failure(path, method), `GUEST ${method} ${path}`).toBe('404 SAFETY_001')
+      }
+      server.state.guest = false
+      server.state.role = 'MEMBER'
+      for (const [path, method] of [['/results', 'GET'], ['/unresponded', 'GET'], ['/remind', 'POST'], ['/close', 'POST']] as const) {
+        expect(await failure(path, method), `一般メンバー ${method} ${path}`).toBe('403 COMMON_002')
+      }
+      expect(server.state.checks[0]).toMatchObject({ status: 'ACTIVE', answers: check(scopeType).answers })
     })
 
     it('他のスコープの ID では、詳細の 404 が遅れて届いても「見つからない」と案内し、結果は取りに行かない', async () => {
