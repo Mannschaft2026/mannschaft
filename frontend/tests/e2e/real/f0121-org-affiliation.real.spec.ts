@@ -249,13 +249,17 @@ test.describe('F01.2.1 加盟の実機E2E', () => {
     }
   })
 
-  test('ORGAFF-02 [AC-A03/A04/K01] XD・XM は設定画面を直打ちすると組織トップへ戻され、未ログインはログインへ。API も 403/401', async ({ browser }) => {
+  test('ORGAFF-02 [AC-A03/A04/K01・CMP-261020-1558 AC-7] XD・XM は設定画面を直打ちすると URL はそのままで「見つかりません」、未ログインはログインへ。API も 403/401', async ({ browser }) => {
     test.setTimeout(600_000)
+    const settingsApiPath = `/api/v1/organizations/${w.X.slug}/team-affiliation-settings`
     for (const actor of [w.XD, w.XM]) {
-      const s = await openAs(browser, actor, `/organizations/${w.X.slug}/settings/team-affiliation`)
+      const s = await openAs(browser, actor, `/organizations/${w.X.slug}/settings/team-affiliation`, undefined, [settingsApiPath])
       try {
-        await expect(s.page).toHaveURL(new RegExp(`/organizations/${w.X.slug}$`), { timeout: 30_000 })
+        await expect(s.page.getByTestId('scope-not-found'), actor.label).toBeVisible({ timeout: 30_000 })
+        await expect(s.page).toHaveURL(new RegExp(`/organizations/${w.X.slug}/settings/team-affiliation$`))
         await expect(s.page.getByTestId('team-affiliation-settings-form')).toHaveCount(0)
+        await expect(s.page.locator('.p-toast-message'), `${actor.label}: トーストなし`).toHaveCount(0)
+        expect(s.watched, `${actor.label}: 設定 GET は 0 回`).toHaveLength(0)
         // 組織トップの所属チーム画面に「加盟の設定」導線が出ない
         await s.page.goto(`/organizations/${w.X.slug}/member-teams`)
         await expect(s.page.getByTestId('team-affiliation-settings-link')).toHaveCount(0)
