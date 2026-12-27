@@ -212,7 +212,9 @@ const created = await api<ApiResponse<TeamDetailResponse>>(
 
 ### APIクエリ文字列の共通化
 
-通常APIのクエリは `utils/apiQuery.ts` の `buildApiQuery` を使う（`Record<string, unknown>`、null/undefinedのみ省略、空文字・0・falseを保持、`?`なし）。完成URLに空時の `?` を付けるかは各APIの既存契約を保つ。チャットの `chatQuery.buildQuery` は同関数の再公開。村APIは `composables/village/villageQuery.ts` の `buildVillageApiQuery` を使う（空文字も省略、引数省略/null可、非空時のみ `?` 付き）。配列は既存どおり `String` 変換し、変換失敗は伝搬する。異なる省略・配列規則のAPIへ一律適用しない。
+通常APIのクエリは `utils/apiQuery.ts` の `buildApiQuery` を使う（`Record<string, unknown>`、null/undefinedのみ省略、空文字・0・falseを保持、`?`なし）。引数省略可のAPIは呼び出し側で `params ?? {}` を渡す。完成URLに空時の `?` を付けるかは各APIの既存契約を保つ。チャットの `chatQuery.buildQuery` は同関数の再公開。
+
+フレンドAPIのように空文字を保持し非空時のみ `?` を付ける場合は `buildApiQuerySuffix` を使う。村・翻訳APIのように空文字も省略し非空時のみ `?` を付ける場合は `buildNonEmptyApiQuerySuffix` を使う（引数省略/null可）。村の `composables/village/villageQuery.ts` は既存名 `buildVillageApiQuery` で再公開する。配列は既存どおり `String` 変換し、変換失敗は伝搬する。Inboxの配列appendなど、異なる省略・配列規則のAPIへ一律適用しない。
 
 ### 表示版（`X-Extended-Scope-View`）を持つ API **【必須】**（CMP-261217-2355）
 
