@@ -24,6 +24,22 @@ repositories {
 
 val mapstructVersion = "1.6.3"
 
+// -----------------------------------------------------------------------------
+// Spring Boot BOM の版の個別上書き（CMP-261225-2113）
+// -----------------------------------------------------------------------------
+// io.spring.dependency-management は BOM のプロパティ（tomcat.version など）を依存の解決時にプロジェクトの
+// プロパティから読むので、ここで extra に置けば root の Spring Boot BOM（3.5.16）の既定版を上書きできる。
+// いずれも Boot 3.5.16 の BOM の版に残る CVE を消すための一時的な上書きで、Boot 4（Framework 7）へ移行して
+// BOM の既定版が追いついたら不要になる。そのときにここを消すこと（消し忘れると古い版に固定され続ける）。
+//
+// Tomcat: BOM 既定 10.1.55 → 10.1.57。10.1.55 以前に残る Tomcat の CVE（OWASP Dependency-Check の報告）を消す。
+//   10.1.57 でも残る CVE（10.1.58 で修正）のうち到達しないものは owasp-suppression.xml に理由付きで抑制してある。
+extra["tomcat.version"] = "10.1.57"
+// Netty: BOM 既定 4.1.135.Final → 4.1.137.Final。WebClient（reactor-netty）経由で使う netty の CVE を消す。
+extra["netty.version"] = "4.1.137.Final"
+// Log4j2: BOM 既定 2.24.3 → 2.25.4。log4j-api / log4j-to-slf4j（ログは Logback へ橋渡し）の 2.24.3 に残る CVE を消す。
+extra["log4j2.version"] = "2.25.4"
+
 dependencies {
     // F12.3: 新規GDPR ZIPのWinZip AES-256保護（標準ZIP暗号は使わない）
     implementation("net.lingala.zip4j:zip4j:2.11.6")
@@ -39,6 +55,29 @@ dependencies {
     constraints {
         implementation("com.tngtech.archunit:archunit") {
             version { strictly("1.3.0") }
+        }
+        // web-push 5.1.1（最終版）の推移依存の CVE を消すための上書き（CMP-261225-2113）。
+        // jose4j: web-push が VAPID の JWT（ES256）の署名に使う。0.7.0 には CVE-2023-31582・CVE-2023-51775・
+        //   CVE-2024-29371 が残る。署名に使う API（JsonWebSignature / JwtClaims）は 0.9.6 でも同じ。
+        implementation("org.bitbucket.b_c:jose4j") {
+            version { require("0.9.6") }
+            because("web-push 5.1.1 が持ち込む jose4j 0.7.0 の CVE を消す（CMP-261225-2113）")
+        }
+        // async-http-client: web-push の PushAsyncService だけが使う（このアプリは PushService を使い、
+        //   送信は Apache HttpAsyncClient で行う）。2.10.4 には CVE-2026-45300（Cookie の別オリジン漏れ）が残るので
+        //   2.x の最新へ上げる。web-push を更新するか置き換えたら見直す。
+        implementation("org.asynchttpclient:async-http-client") {
+            version { require("2.16.1") }
+            because("web-push 5.1.1 が持ち込む async-http-client 2.10.4 の CVE-2026-45300 を消す（CMP-261225-2113）")
+        }
+        // swagger-ui の webjar: springdoc 2.8.17 が持ち込む 5.32.2 は DOMPurify 3.3.2 を同梱しており、
+        //   CVE-2026-65898（3.4.11 未満）などが残る。DOMPurify 3.4.17 を同梱する 5.36.0 に上げる
+        //   （npm の swagger-ui-dist 5.36.0 の swagger-ui-bundle.js で DOMPurify.version="3.4.17" を確認）。
+        //   本番（application-prod.yml）は swagger-ui を無効にしているが、開発・検証の環境で配るので上げる。
+        //   springdoc を DOMPurify 3.4.11 以上の swagger-ui を持ち込む版に上げたら消す。
+        implementation("org.webjars:swagger-ui") {
+            version { require("5.36.0") }
+            because("swagger-ui 5.32.2 同梱の DOMPurify 3.3.2 の CVE-2026-65898 などを消す（CMP-261225-2113）")
         }
     }
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
@@ -72,7 +111,7 @@ dependencies {
     annotationProcessor("org.projectlombok:lombok-mapstruct-binding:0.2.0")
 
     // OpenAPI / Swagger UI
-    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.6")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.17")
 
     // JSON ログ出力（本番用）
     implementation("net.logstash.logback:logstash-logback-encoder:8.0")
@@ -112,8 +151,15 @@ dependencies {
     // MySQL
     runtimeOnly("com.mysql:mysql-connector-j")
 
-    // H2: openapi-gen プロファイルで MySQL なしの generateOpenApiDocs タスクを実行するためのインメモリDB
-    runtimeOnly("com.h2database:h2")
+    // H2: openapi-gen プロファイルで MySQL なしの generateOpenApiDocs タスクを実行するためのインメモリDB。
+    // 本番の bootJar（productionRuntimeClasspath）には入れない（CMP-261225-2113）。
+    // developmentOnly は Spring Boot プラグインの構成で、runtimeClasspath（= sourceSets.main.runtimeClasspath。
+    // generateOpenApiDocs のフォークと bootRun が使う）には入るが productionRuntimeClasspath には入らない。
+    // この convention には Boot プラグインの型付きアクセサが無いので構成名の文字列で宣言する。
+    "developmentOnly"("com.h2database:h2")
+    // H2 を使うテスト（@BillingRepositoryJpaTest を付けた DataJpaTest 群・ErrorReportAsyncExecutorAsyncIntegrationTest）用。
+    // developmentOnly はテストのクラスパスに入らないので別に宣言する。
+    testRuntimeOnly("com.h2database:h2")
 
     // Test
     testImplementation("org.springframework.boot:spring-boot-starter-test")
