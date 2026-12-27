@@ -44,9 +44,11 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3876);   // 3876 = 3873 + CMP-261224-2207 稼働モードの取得・切替と公開状態の3本
+                .isEqualTo(3877);   // 3877 = 3874 + CMP-261224-2207 稼働モードの取得・切替と公開状態の3本
                                     //   （SystemAdminMaintenanceModeController 0|2・PublicMaintenanceStatusController 0|1。
                                     //   3本とも @AlwaysReachable(GATE_CONTROL_PLANE) で宣言済み、未宣言増加 0）。
+                                    // 3874 = 3873 + CMP-261225-2346 インシデントの担当者候補 GET /incidents/{id}/assignee-candidates 1本
+                                    //   （IncidentController はクラス単位の閉鎖キーで宣言済み。0|8 → 0|9）。
                                     // 3873 = 3870 + CMP-261224-1648 運営のストレージプラン一覧・変更・使用状況の3本
                                     //   （SystemAdminStoragePlanController。全て @AlwaysReachable(PLATFORM_INFRA) で宣言済み、新規 0|3）。
                                     // 3870 = 3868 + CMP-261224-1648 壁紙のアップロード URL 発行・公開切替の2本

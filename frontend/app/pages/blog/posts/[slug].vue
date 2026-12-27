@@ -5,6 +5,7 @@ import { isBlogPostReadQueryInvalid } from '~/utils/blogPostReadQuery'
 import { getApiErrorCode, isScopeNotFound } from '~/utils/loadError'
 
 definePageMeta({ key: route => route.fullPath })
+const { t } = useI18n()
 const route = useRoute()
 
 const { getPost, addMitayo, removeMitayo } = useBlogApi()
@@ -110,9 +111,9 @@ const paywallScopeLink = computed<string | null>(() => {
 // タイトル非表示（titleHidden=true）のときは OGP でも非表示にする
 const effectiveTitle = computed<string>(() => {
   if (gateResult.value?.titleHidden && !gateResult.value?.accessible) {
-    return 'ブログ記事'
+    return t('blog_pages.detail.fallback_title')
   }
-  return post.value?.content?.title ?? 'ブログ記事'
+  return post.value?.content?.title ?? t('blog_pages.detail.fallback_title')
 })
 
 useHead(() => ({

@@ -1,0 +1,57 @@
+{
+  "blog_pages": {
+    "create": {
+      "title": "Blogbeitrag erstellen",
+      "title_placeholder": "Titel des Beitrags",
+      "scope": "Veröffentlichen in",
+      "scope_personal": "Persönlich",
+      "scope_team": "Team: {name}",
+      "scope_organization": "Organisation: {name}",
+      "draft_note": "* Wird als Entwurf gespeichert. Veröffentlichen können Sie ihn auf der Blog-Bearbeitungsseite.",
+      "submit": "Erstellen und Bearbeiten",
+      "retry_later": "Bitte versuchen Sie es später erneut"
+    },
+    "detail": {
+      "series_order": "Teil {order}",
+      "related_failed": "Ähnliche Beiträge konnten nicht geladen werden",
+      "series_failed": "Beiträge der Serie konnten nicht geladen werden",
+      "previous": "Vorheriger Beitrag",
+      "next": "Nächster Beitrag",
+      "fallback_title": "Blogbeitrag"
+    },
+    "edit": {
+      "title": "Blogbeitrag bearbeiten",
+      "save_shortcut": "Strg+S zum Speichern",
+      "saved": "Gespeichert",
+      "publish_now": "Jetzt veröffentlichen",
+      "published": "Beitrag veröffentlicht",
+      "publish_failed": "Veröffentlichen fehlgeschlagen",
+      "announcement_failed": "Der Beitrag konnte nicht zu den Ankündigungen hinzugefügt werden. Bitte fügen Sie ihn später manuell hinzu.",
+      "rejection_reason": "■ Ablehnungsgrund",
+      "self_review_note": "Eine abschließende Prüfung durch den Verfasser ist erforderlich.",
+      "submit": "Veröffentlichung beantragen",
+      "submitted": "Veröffentlichung beantragt",
+      "submit_failed": "Veröffentlichung konnte nicht beantragt werden",
+      "to_draft": "Zurück zum Entwurf",
+      "reverted": "In den Entwurf zurückgesetzt",
+      "operation_failed": "Der Vorgang ist fehlgeschlagen",
+      "delete": "Löschen",
+      "delete_confirm": "Diesen Beitrag löschen? Dies kann nicht rückgängig gemacht werden.",
+      "deleted": "Beitrag gelöscht",
+      "title_placeholder": "Titel eingeben",
+      "announcement_note": "* Wird beim Klick auf „Jetzt veröffentlichen“ hinzugefügt"
+    },
+    "settings": {
+      "display_name": "Anzeigename",
+      "display_name_placeholder": "Im Blog angezeigter Name",
+      "bio": "Biografie",
+      "bio_placeholder": "Stellen Sie sich in Ihrem Blog vor",
+      "avatar_url": "Avatar-URL",
+      "avatar_preview": "Avatar-Vorschau",
+      "self_review_enable": "Selbstüberprüfung aktivieren",
+      "review_hours": "Überprüfungszeitraum (Stunden)",
+      "hours_unit": "Std.",
+      "review_hours_note": "Nach dem Antrag wird der Beitrag automatisch veröffentlicht, sobald diese Zeit verstrichen ist (höchstens 7 Tage)"
+    }
+  }
+}
