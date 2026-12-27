@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.common.security.VerifiedAccessToken;
 import com.mannschaft.app.mail.outbox.EmailOutboxRepository;
@@ -29,6 +30,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.test.context.transaction.TestTransaction;
@@ -42,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -581,18 +584,52 @@ class PaymentScopeContractIT extends AbstractMySqlIntegrationTest {
     record RefundFixture(MockMvc mvc, ObjectMapper mapper, TransactionTemplate transactions, EntityManager em,
                          PaymentItemRepository items, MemberPaymentRepository payments, EmailOutboxRepository outbox,
                          EncryptionService encryption, StripePaymentProvider stripe, StringRedisTemplate redis) {
-        private record RefundTarget(ScopeContentFixture fixture, String path, Long actor, Long item, Long payment) { }
+        private record RefundActor(Long userId, Long permissionGroupId) { }
+        private record RefundTarget(ScopeContentFixture fixture, String path, RefundActor refundActor,
+                                    Long item, Long payment) {
+            Long actor() {
+                return refundActor.userId();
+            }
+        }
+
+        @FunctionalInterface
+        private interface RefundRequest {
+            ResultActions send(String path, Map<String, String> body) throws Exception;
+        }
 
         void assertApprovedRefund(ScopeType scope) throws Exception {
+            assertApprovedRefund(scope, fixture -> new RefundActor(fixture.user(scope == ScopeType.TEAM
+                            ? ScopeContentFixture.Actor.ADMIN : ScopeContentFixture.Actor.PARENT_ORG_ADMIN), null),
+                    this::verifiedRequest);
+        }
+
+        void assertApprovedOrganizationDeputyRefund(boolean delegated, MockMvc secureMvc, AuthTokenService tokens)
+                throws Exception {
+            assertApprovedRefund(ScopeType.ORGANIZATION, fixture -> {
+                Long actor = fixture.user(ScopeContentFixture.Actor.DEPUTY_ADMIN);
+                MembershipTestHelper.insertMembership(em, actor, ScopeType.ORGANIZATION, fixture.parentOrgId, RoleKind.MEMBER);
+                MembershipTestHelper.insertUserRole(em, actor, "DEPUTY_ADMIN", null, fixture.parentOrgId);
+                Long group = delegated ? MembershipTestHelper.assignPermissionGroup(em, actor, null, fixture.parentOrgId,
+                        "DEPUTY_ADMIN", "MANAGE_CONTENT") : null;
+                return new RefundActor(actor, group);
+            }, actor -> {
+                String bearer = "Bearer " + tokens.issueAccessToken(actor, List.of("USER"));
+                return (path, body) -> secureMvc.perform(post(path).header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(body)));
+            });
+        }
+
+        private void assertApprovedRefund(ScopeType scope, Function<ScopeContentFixture, RefundActor> actorFactory,
+                                          Function<Long, RefundRequest> requestFactory) throws Exception {
             // 返金予約と送信は独立TXなので、認可マトリクス用のrollback前提データを破棄し、専用fixtureをcommitする。
             TestTransaction.flagForRollback();
             TestTransaction.end();
             String intent = "pi_scope_refund_" + UUID.randomUUID();
             try (var valkey = PaymentApprovalValkeyFixture.start()) {
                 valkey.installOn(redis);
-                RefundTarget target = seedRefund(scope, intent);
+                RefundTarget target = seedRefund(scope, intent, actorFactory);
                 try {
-                    assertApprovedRefund(target, intent);
+                    assertApprovedRefund(target, intent, requestFactory.apply(target.actor()));
                 } finally {
                     SecurityContextHolder.clearContext();
                     cleanRefund(target);
@@ -600,20 +637,21 @@ class PaymentScopeContractIT extends AbstractMySqlIntegrationTest {
             }
         }
 
-        private RefundTarget seedRefund(ScopeType scope, String intent) {
+        private RefundTarget seedRefund(ScopeType scope, String intent,
+                                        Function<ScopeContentFixture, RefundActor> actorFactory) {
             return transactions.execute(tx -> {
                 var fixture = ScopeContentFixture.create(em);
                 boolean team = scope == ScopeType.TEAM;
-                Long actor = fixture.user(team ? ScopeContentFixture.Actor.ADMIN : ScopeContentFixture.Actor.PARENT_ORG_ADMIN);
+                RefundActor actor = actorFactory.apply(fixture);
                 em.createNativeQuery("UPDATE users SET email_verified_at = NOW(6) WHERE id = :id")
-                        .setParameter("id", actor).executeUpdate();
+                        .setParameter("id", actor.userId()).executeUpdate();
                 var item = PaymentItemEntity.builder().name("返金対象の年会費").type(PaymentItemType.ANNUAL_FEE)
                         .amount(new BigDecimal("3000.00")).currency("JPY");
                 Long scopeId = team ? fixture.teamId : fixture.parentOrgId;
                 if (team) item.teamId(scopeId);
                 else item.organizationId(scopeId);
                 Long itemId = items.saveAndFlush(item.build()).getId();
-                Long paymentId = payments.saveAndFlush(MemberPaymentEntity.builder().userId(actor).paymentItemId(itemId)
+                Long paymentId = payments.saveAndFlush(MemberPaymentEntity.builder().userId(actor.userId()).paymentItemId(itemId)
                         .amountPaid(new BigDecimal("3000.00")).currency("JPY").paymentMethod(PaymentMethod.STRIPE)
                         .status(PaymentStatus.PAID).stripePaymentIntentId(intent).paidAt(LocalDateTime.now()).build()).getId();
                 String path = "/api/v1/" + (team ? "teams" : "organizations") + "/" + scopeId
@@ -622,14 +660,18 @@ class PaymentScopeContractIT extends AbstractMySqlIntegrationTest {
             });
         }
 
-        private void assertApprovedRefund(RefundTarget target, String intent) throws Exception {
+        private RefundRequest verifiedRequest(Long actor) {
             String jti = UUID.randomUUID().toString();
-            var authentication = new UsernamePasswordAuthenticationToken(target.actor().toString(), null, List.of());
+            var authentication = new UsernamePasswordAuthenticationToken(actor.toString(), null, List.of());
             authentication.setDetails(Map.of("jti", jti));
             SecurityContextHolder.getContext().setAuthentication(authentication);
-            var verified = new VerifiedAccessToken(target.actor(), jti, Long.MAX_VALUE);
+            var verified = new VerifiedAccessToken(actor, jti, Long.MAX_VALUE);
+            return (path, body) -> mvc.perform(post(path).requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verified)
+                    .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(body)));
+        }
 
-            send(target.path(), verified, Map.of()).andExpect(status().isConflict())
+        private void assertApprovedRefund(RefundTarget target, String intent, RefundRequest request) throws Exception {
+            request.send(target.path(), Map.of()).andExpect(status().isConflict())
                     .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
             verifyNoInteractions(stripe);
 
@@ -647,18 +689,18 @@ class PaymentScopeContractIT extends AbstractMySqlIntegrationTest {
             given(stripe.retrieveExplicitRefund(refund)).willAnswer(call -> confirmed.get());
 
             String root = target.path() + "/approvals";
-            var prepared = send(root + "/prepare", verified, Map.of()).andExpect(status().isOk())
+            var prepared = request.send(root + "/prepare", Map.of()).andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.amountMinor").value(3000)).andReturn().getResponse();
             String approval = mapper.readTree(prepared.getContentAsString()).path("data").path("transactionId").asText();
             assertThat(approval).isNotBlank();
-            send(root + "/email/send", verified, Map.of("transactionId", approval)).andExpect(status().isOk());
+            request.send(root + "/email/send", Map.of("transactionId", approval)).andExpect(status().isOk());
             var otp = outbox.findAll().stream().filter(row -> target.actor().equals(row.getUserId()))
                     .filter(row -> "MFA_EMAIL_OTP".equals(row.getTemplateKind())).findFirst().orElseThrow();
             String code = mapper.readTree(encryption.decryptBytes(otp.getPayloadJson())).path("code").asText();
-            send(root + "/email/verify", verified, Map.of("transactionId", approval, "code", code))
+            request.send(root + "/email/verify", Map.of("transactionId", approval, "code", code))
                     .andExpect(status().isOk());
 
-            var response = send(target.path(), verified, Map.of("transactionId", approval)).andExpect(status().isOk())
+            var response = request.send(target.path(), Map.of("transactionId", approval)).andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.status").value("SUCCEEDED")).andReturn().getResponse();
             String attempt = mapper.readTree(response.getContentAsString()).path("data").path("attemptId").asText();
             assertThat(attempt).isNotBlank();
@@ -666,12 +708,6 @@ class PaymentScopeContractIT extends AbstractMySqlIntegrationTest {
             var payment = payments.findById(target.payment()).orElseThrow();
             assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
             assertThat(payment.getStripeRefundId()).isEqualTo(refund);
-        }
-
-        private org.springframework.test.web.servlet.ResultActions send(String path, VerifiedAccessToken token,
-                                                                        Map<String, String> body) throws Exception {
-            return mvc.perform(post(path).requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, token)
-                    .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(body)));
         }
 
         private void cleanRefund(RefundTarget target) {
@@ -684,6 +720,15 @@ class PaymentScopeContractIT extends AbstractMySqlIntegrationTest {
                 payments.flush();
                 items.deleteById(target.item());
                 items.flush();
+                Long group = target.refundActor().permissionGroupId();
+                if (group != null) {
+                    for (String table : List.of("user_permission_groups", "permission_group_permissions")) {
+                        em.createNativeQuery("DELETE FROM " + table + " WHERE group_id = :id")
+                                .setParameter("id", group).executeUpdate();
+                    }
+                    em.createNativeQuery("DELETE FROM permission_groups WHERE id = :id")
+                            .setParameter("id", group).executeUpdate();
+                }
                 target.fixture().delete(em);
             });
         }

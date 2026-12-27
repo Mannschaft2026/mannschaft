@@ -3,7 +3,7 @@ export interface SidebarItem {
   icon: string
   /**
    * スコープ基点からの相対パス（`/organizations/{id}/` または `/teams/{id}/` に連結される）。
-   * 空文字はタブ遷移アイテム（`tabNavigate` を emit する）を表す。
+   * 遷移先を `absolutePath` で指定する項目は空文字にする。
    * `absolutePath` を持つ項目ではこの値は使われない（慣例として空文字を入れる）。
    */
   path: string

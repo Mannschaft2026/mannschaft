@@ -6,7 +6,7 @@
       "absolutePath": "/admin/bulletin-categories?scope=teams&scopeId=1",
       "moduleSlug": "bulletin",
       "requiredRole": "DEPUTY_ADMIN",
-      "access": null
+      "access": "content-manage"
     },
     "faq-settings": {
       "labelKey": "faq.settings.title",
@@ -104,7 +104,7 @@
       "absolutePath": "/admin/bulletin-categories?scope=organizations&scopeId=1",
       "moduleSlug": "bulletin",
       "requiredRole": "DEPUTY_ADMIN",
-      "access": null
+      "access": "content-manage"
     },
     "faq-settings": {
       "labelKey": "faq.settings.title",
