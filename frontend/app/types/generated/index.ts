@@ -53627,23 +53627,14 @@ export interface components {
             title?: string;
         };
         TodoHierarchyDto: {
-            /**
-             * Format: int32
-             * @deprecated
-             */
+            /** Format: int32 */
             childCount?: number;
             children?: components["schemas"]["TodoResponse"][];
             /** Format: int32 */
             depth?: number;
-            /**
-             * Format: int32
-             * @deprecated
-             */
+            /** Format: int32 */
             descendantCompletedCount?: number;
-            /**
-             * Format: int32
-             * @deprecated
-             */
+            /** Format: int32 */
             descendantTotalCount?: number;
             /** Format: int64 */
             parentId?: number;
@@ -53656,17 +53647,32 @@ export interface components {
              * @deprecated
              */
             childCount?: number;
+            /** @deprecated */
             children?: components["schemas"]["TodoResponse"][];
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @deprecated
+             */
             completedAt?: string;
+            /** @deprecated */
             completedBy?: components["schemas"]["UserInfo"];
             content?: components["schemas"]["TodoContentDto"];
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @deprecated
+             */
             createdAt?: string;
+            /** @deprecated */
             createdBy?: components["schemas"]["UserInfo"];
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @deprecated
+             */
             daysRemaining?: number;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @deprecated
+             */
             depth?: number;
             /**
              * Format: int32
@@ -53678,38 +53684,73 @@ export interface components {
              * @deprecated
              */
             descendantTotalCount?: number;
+            /** @deprecated */
             description?: string;
-            /** Format: date */
+            /**
+             * Format: date
+             * @deprecated
+             */
             dueDate?: string;
+            /** @deprecated */
             dueTime?: string;
             hierarchy?: components["schemas"]["TodoHierarchyDto"];
             /** Format: int64 */
             id?: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @deprecated
+             */
             linkedScheduleId?: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @deprecated
+             */
             milestoneId?: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @deprecated
+             */
             parentId?: number;
+            /** @deprecated */
             priority?: string;
+            /** @deprecated */
             progressManual?: boolean;
+            /** @deprecated */
             progressRate?: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @deprecated
+             */
             projectId?: number;
             schedule?: components["schemas"]["TodoScheduleDto"];
             scope?: components["schemas"]["TodoScopeDto"];
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @deprecated
+             */
             scopeId?: number;
+            /** @deprecated */
             scopeType?: string;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @deprecated
+             */
             sortOrder?: number;
-            /** Format: date */
+            /**
+             * Format: date
+             * @deprecated
+             */
             startDate?: string;
+            /** @deprecated */
             status?: string;
             /** @deprecated */
             statusLabel?: components["schemas"]["TodoStatusLabelInfo"];
+            /** @deprecated */
             title?: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @deprecated
+             */
             updatedAt?: string;
         };
         TodoScheduleDto: {
@@ -54880,7 +54921,7 @@ export interface components {
             prefectureCode?: string;
         };
         LoyaltyUpdateProgramRequest: {
-            expectedVersion: (number | null) | null;
+            expectedVersion: number | null;
             isEnabled: boolean;
             /** @enum {string} */
             selfAwardMode: "STAFF_APPROVAL" | "AUTO";
@@ -54891,7 +54932,7 @@ export interface components {
             data?: components["schemas"]["LoyaltyProgramSettings"];
         };
         LoyaltyProgramSettings: {
-            id: (string | null) | null;
+            id: string | null;
             isEnabled: boolean;
             rewards: components["schemas"]["LoyaltyRewardResponse"][];
             rules: components["schemas"]["LoyaltyRuleResponse"][];
@@ -54901,10 +54942,10 @@ export interface components {
             targetAudience: "ALL_AUTHENTICATED" | "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE";
             /** Format: int64 */
             teamId: number;
-            version: (number | null) | null;
+            version: number | null;
         };
         LoyaltyRewardResponse: {
-            description: (string | null) | null;
+            description: string | null;
             /** Format: uuid */
             id: string;
             isActive: boolean;
@@ -54942,7 +54983,7 @@ export interface components {
             data?: components["schemas"]["LoyaltyRuleResponse"];
         };
         LoyaltyUpdateRewardRequest: {
-            description: (string | null) | null;
+            description: string | null;
             /** Format: int64 */
             expectedVersion: number;
             isActive: boolean;
@@ -64959,7 +65000,7 @@ export interface components {
             awardOn: string;
             canApprove: boolean;
             canCancel: boolean;
-            closedAt: (string | null) | null;
+            closedAt: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -64969,14 +65010,14 @@ export interface components {
             locationName: string;
             /** Format: int32 */
             points: number;
-            reason: ("USER_CANCELLED" | "STAFF_REJECTED" | "TTL_EXPIRED" | "DAY_CHANGED" | "VERSION_CHANGED" | "LOCATION_INACTIVE" | "TEAM_INACTIVE" | "USER_INACTIVE" | "INELIGIBLE" | "DAILY_AWARDED" | "POINT_LIMIT" | null) | null;
+            reason: ("USER_CANCELLED" | "STAFF_REJECTED" | "TTL_EXPIRED" | "DAY_CHANGED" | "VERSION_CHANGED" | "LOCATION_INACTIVE" | "TEAM_INACTIVE" | "USER_INACTIVE" | "INELIGIBLE" | "DAILY_AWARDED" | "POINT_LIMIT") | null;
             ruleName: string;
             /** @enum {string} */
             status: "PENDING" | "APPROVED" | "CANCELLED" | "REJECTED" | "EXPIRED" | "INVALIDATED" | "SUPERSEDED";
             /** Format: int64 */
             teamId: number;
             teamName: string;
-            transactionId: (string | null) | null;
+            transactionId: string | null;
             verificationCode: string;
             /** Format: int64 */
             version: number;
@@ -64988,7 +65029,7 @@ export interface components {
             transaction: components["schemas"]["LoyaltyTransactionResponse"] | null;
         };
         LoyaltyTransactionResponse: {
-            awardOn: (string | null) | null;
+            awardOn: string | null;
             /** Format: int32 */
             balanceAfter: number;
             /** @enum {string} */
@@ -65002,8 +65043,8 @@ export interface components {
             /** @enum {string} */
             kind: "AWARD" | "REDEEM";
             label: string;
-            rewardId: (string | null) | null;
-            ruleId: (string | null) | null;
+            rewardId: string | null;
+            ruleId: string | null;
             /** Format: int64 */
             teamId: number;
         };
@@ -65055,7 +65096,7 @@ export interface components {
             points: number;
         };
         LoyaltyCreateRewardRequest: {
-            description: (string | null) | null;
+            description: string | null;
             name: string;
             /** Format: int32 */
             requiredPoints: number;
@@ -67736,7 +67777,7 @@ export interface components {
              */
             betaPhase?: number;
             /** @description 付与時の実測値/閾値の焼き付け（JSON 相当） */
-            criteriaSnapshot?: string | null;
+            criteriaSnapshot?: Record<string, never> | null;
             /** @description 付与された機能キー集合 */
             featureKeys?: string[];
             /** @description 付与 ID（UUID） */
@@ -72382,7 +72423,7 @@ export interface components {
             data?: components["schemas"]["LoyaltySelfAwardBootstrap"];
         };
         LoyaltyAccountDetail: {
-            accountId: (string | null) | null;
+            accountId: string | null;
             /** Format: int32 */
             balance: number;
             isEligibleForAward: boolean;
@@ -72396,7 +72437,7 @@ export interface components {
         };
         LoyaltyRewardProgress: {
             canRedeem: boolean;
-            description: (string | null) | null;
+            description: string | null;
             /** Format: uuid */
             id: string;
             isActive: boolean;
@@ -78477,29 +78518,49 @@ export interface components {
         };
         ProjectDetailResponse: {
             audit?: components["schemas"]["ProjectAuditDto"];
+            /** @deprecated */
             color?: string;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @deprecated
+             */
             completedTodos?: number;
             content?: components["schemas"]["ProjectContentDto"];
+            /** @deprecated */
             createdBy?: components["schemas"]["UserInfo"];
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @deprecated
+             */
             daysRemaining?: number;
+            /** @deprecated */
             description?: string;
-            /** Format: date */
+            /**
+             * Format: date
+             * @deprecated
+             */
             dueDate?: string;
+            /** @deprecated */
             emoji?: string;
             /** Format: int64 */
             id?: number;
             meta?: components["schemas"]["ProjectMetaDto"];
             milestones?: components["schemas"]["MilestoneDetail"][];
             progress?: components["schemas"]["ProjectProgressDto"];
+            /** @deprecated */
             progressRate?: number;
             schedule?: components["schemas"]["ProjectScheduleDto"];
+            /** @deprecated */
             status?: string;
+            /** @deprecated */
             title?: string;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @deprecated
+             */
             totalTodos?: number;
             unassignedTodos?: components["schemas"]["UnassignedTodos"];
+            /** @deprecated */
             visibility?: string;
         };
         ProjectMetaDto: {
@@ -80378,7 +80439,7 @@ export interface components {
         };
         LoyaltyOperationCatalog: {
             isEnabled: boolean;
-            programVersion: (number | null) | null;
+            programVersion: number | null;
             rewards: components["schemas"]["LoyaltyRewardResponse"][];
             rule: components["schemas"]["LoyaltyRuleResponse"] | null;
             /** @enum {string} */
@@ -81518,9 +81579,9 @@ export interface components {
             total: number;
         };
         PeriodStartCandidate: {
-            dailyStatus: ("ATTENDING" | "PARTIAL" | "ABSENT" | "UNDECIDED" | null) | null;
+            dailyStatus: ("ATTENDING" | "PARTIAL" | "ABSENT" | "UNDECIDED") | null;
             displayName: string | null;
-            previousPeriodStatus: ("ATTENDING" | "PARTIAL" | "ABSENT" | "UNDECIDED" | null) | null;
+            previousPeriodStatus: ("ATTENDING" | "PARTIAL" | "ABSENT" | "UNDECIDED") | null;
             record: components["schemas"]["PeriodAttendanceResponse"] | null;
             /** Format: int64 */
             studentUserId: number;
@@ -82213,9 +82274,9 @@ export interface components {
             scopeId: number;
             /** @enum {string} */
             scopeType: "TEAM" | "ORGANIZATION";
-            sourceId: (number | null) | null;
-            sourceType: ("BLOG_POST" | "BULLETIN_THREAD" | null) | null;
-            sourceUrl: (string | null) | null;
+            sourceId: number | null;
+            sourceType: ("BLOG_POST" | "BULLETIN_THREAD") | null;
+            sourceUrl: string | null;
         };
         ApiResponseAnnouncementPreviewResponse: {
             data?: components["schemas"]["AnnouncementPreviewResponse"];
@@ -89471,7 +89532,7 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
             /** @description 変更差分（SCHEDULE系のみ非null） */
-            detail?: string | null;
+            detail?: Record<string, never> | null;
             /** Format: int64 */
             id?: number;
             /** Format: int64 */

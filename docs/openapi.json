@@ -168372,8 +168372,7 @@
         "properties": {
           "childCount": {
             "type": "integer",
-            "format": "int32",
-            "deprecated": true
+            "format": "int32"
           },
           "children": {
             "type": "array",
@@ -168387,13 +168386,11 @@
           },
           "descendantCompletedCount": {
             "type": "integer",
-            "format": "int32",
-            "deprecated": true
+            "format": "int32"
           },
           "descendantTotalCount": {
             "type": "integer",
-            "format": "int32",
-            "deprecated": true
+            "format": "int32"
           },
           "parentId": {
             "type": "integer",
@@ -168420,34 +168417,41 @@
           },
           "children": {
             "type": "array",
+            "deprecated": true,
             "items": {
               "$ref": "#/components/schemas/TodoResponse"
             }
           },
           "completedAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "deprecated": true
           },
           "completedBy": {
-            "$ref": "#/components/schemas/UserInfo"
+            "$ref": "#/components/schemas/UserInfo",
+            "deprecated": true
           },
           "content": {
             "$ref": "#/components/schemas/TodoContentDto"
           },
           "createdAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "deprecated": true
           },
           "createdBy": {
-            "$ref": "#/components/schemas/UserInfo"
+            "$ref": "#/components/schemas/UserInfo",
+            "deprecated": true
           },
           "daysRemaining": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "deprecated": true
           },
           "depth": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "deprecated": true
           },
           "descendantCompletedCount": {
             "type": "integer",
@@ -168460,14 +168464,17 @@
             "deprecated": true
           },
           "description": {
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           },
           "dueDate": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "deprecated": true
           },
           "dueTime": {
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           },
           "hierarchy": {
             "$ref": "#/components/schemas/TodoHierarchyDto"
@@ -168478,28 +168485,35 @@
           },
           "linkedScheduleId": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "deprecated": true
           },
           "milestoneId": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "deprecated": true
           },
           "parentId": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "deprecated": true
           },
           "priority": {
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           },
           "progressManual": {
-            "type": "boolean"
+            "type": "boolean",
+            "deprecated": true
           },
           "progressRate": {
-            "type": "number"
+            "type": "number",
+            "deprecated": true
           },
           "projectId": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "deprecated": true
           },
           "schedule": {
             "$ref": "#/components/schemas/TodoScheduleDto"
@@ -168509,32 +168523,39 @@
           },
           "scopeId": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "deprecated": true
           },
           "scopeType": {
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           },
           "sortOrder": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "deprecated": true
           },
           "startDate": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "deprecated": true
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           },
           "statusLabel": {
             "$ref": "#/components/schemas/TodoStatusLabelInfo",
             "deprecated": true
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           },
           "updatedAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "deprecated": true
           }
         }
       },
@@ -171755,10 +171776,7 @@
           "expectedVersion": {
             "anyOf": [
               {
-                "type": [
-                  "integer",
-                  "null"
-                ],
+                "type": "integer",
                 "format": "int64"
               },
               {
@@ -171806,10 +171824,7 @@
           "id": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "format": "uuid"
               },
               {
@@ -171854,10 +171869,7 @@
           "version": {
             "anyOf": [
               {
-                "type": [
-                  "integer",
-                  "null"
-                ],
+                "type": "integer",
                 "format": "int64"
               },
               {
@@ -171883,10 +171895,7 @@
           "description": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": "string"
               },
               {
                 "type": "null"
@@ -172018,10 +172027,7 @@
           "description": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "maxLength": 500,
                 "minLength": 0
               },
@@ -199826,10 +199832,7 @@
           "closedAt": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "format": "date-time"
               },
               {
@@ -199859,10 +199862,7 @@
           "reason": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "enum": [
                   "USER_CANCELLED",
                   "STAFF_REJECTED",
@@ -199907,10 +199907,7 @@
           "transactionId": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "format": "uuid"
               },
               {
@@ -199990,10 +199987,7 @@
           "awardOn": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "format": "date"
               },
               {
@@ -200038,10 +200032,7 @@
           "rewardId": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "format": "uuid"
               },
               {
@@ -200052,10 +200043,7 @@
           "ruleId": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "format": "uuid"
               },
               {
@@ -200247,10 +200235,7 @@
           "description": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "maxLength": 500,
                 "minLength": 0
               },
@@ -207918,7 +207903,7 @@
           },
           "criteriaSnapshot": {
             "type": [
-              "string",
+              "object",
               "null"
             ],
             "description": "付与時の実測値/閾値の焼き付け（JSON 相当）"
@@ -221028,10 +221013,7 @@
           "accountId": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "format": "uuid"
               },
               {
@@ -221087,10 +221069,7 @@
           "description": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": "string"
               },
               {
                 "type": "null"
@@ -238521,31 +238500,38 @@
             "$ref": "#/components/schemas/ProjectAuditDto"
           },
           "color": {
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           },
           "completedTodos": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "deprecated": true
           },
           "content": {
             "$ref": "#/components/schemas/ProjectContentDto"
           },
           "createdBy": {
-            "$ref": "#/components/schemas/UserInfo"
+            "$ref": "#/components/schemas/UserInfo",
+            "deprecated": true
           },
           "daysRemaining": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "deprecated": true
           },
           "description": {
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           },
           "dueDate": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "deprecated": true
           },
           "emoji": {
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           },
           "id": {
             "type": "integer",
@@ -238564,26 +238550,31 @@
             "$ref": "#/components/schemas/ProjectProgressDto"
           },
           "progressRate": {
-            "type": "number"
+            "type": "number",
+            "deprecated": true
           },
           "schedule": {
             "$ref": "#/components/schemas/ProjectScheduleDto"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           },
           "totalTodos": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "deprecated": true
           },
           "unassignedTodos": {
             "$ref": "#/components/schemas/UnassignedTodos"
           },
           "visibility": {
-            "type": "string"
+            "type": "string",
+            "deprecated": true
           }
         }
       },
@@ -243699,10 +243690,7 @@
           "programVersion": {
             "anyOf": [
               {
-                "type": [
-                  "integer",
-                  "null"
-                ],
+                "type": "integer",
                 "format": "int64"
               },
               {
@@ -246680,10 +246668,7 @@
           "dailyStatus": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "description": "対象日の日次状態。未記録なら null",
                 "enum": [
                   "ATTENDING",
@@ -246710,10 +246695,7 @@
           "previousPeriodStatus": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "description": "直前時限の状態。第1時限または未記録なら null",
                 "enum": [
                   "ATTENDING",
@@ -248598,10 +248580,7 @@
           "sourceId": {
             "anyOf": [
               {
-                "type": [
-                  "integer",
-                  "null"
-                ],
+                "type": "integer",
                 "format": "int64"
               },
               {
@@ -248612,10 +248591,7 @@
           "sourceType": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "enum": [
                   "BLOG_POST",
                   "BULLETIN_THREAD"
@@ -248629,10 +248605,7 @@
           "sourceUrl": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": "string"
               },
               {
                 "type": "null"
@@ -267591,7 +267564,7 @@
           },
           "detail": {
             "type": [
-              "string",
+              "object",
               "null"
             ],
             "description": "変更差分（SCHEDULE系のみ非null）"
