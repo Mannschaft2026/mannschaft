@@ -35,13 +35,17 @@ export interface KbPageResponse {
   version: number
   createdAt: string
   updatedAt: string
+  /** 詳細の取得でだけ使う。ほかの操作の応答では null のことがある。 */
+  pinned?: boolean | null
+  favorited?: boolean | null
 }
 
+/** 更新履歴の 1 件（更新前の内容。現行版は含まれない）。 */
 export interface KbPageRevisionSummaryResponse {
   id: number
-  pageId: number
-  version: number
-  editedBy: number | null
+  revisionNumber: number
+  editorId: number | null
+  changeSummary: string | null
   createdAt: string
 }
 
