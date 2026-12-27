@@ -58,6 +58,14 @@ tasks.named("archTest") {
     inputs.file(rootProject.layout.projectDirectory.file("../docs/features/early_release/scope-in.txt"))
     finalizedBy(modulithVerificationReport)
 }
+// 生成 OpenAPI の契約番人（ReferenceNullTypeOpenApiContractTest・LocalTimeOpenApiContractTest・
+// ErrorResponseOpenApiContractTest など）は正規生成物 docs/openapi.json を直接読む。
+// 再生成したら前回結果（up-to-date・build cache）を再利用しない（CMP-261225-2113）。
+tasks.named<Test>("test") {
+    inputs.file(rootProject.layout.projectDirectory.file("../docs/openapi.json"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+        .withPropertyName("openApiJson")
+}
 
 // L1-M 実機E2E: 通常の本番クラスパスに、試験用の検体（moduleevent/e2e パッケージ）だけを足して起動する。
 // test の出力全体を載せると他の試験用 bean・application-test.yml が混入するため、検体パッケージだけを JAR に切り出す。
