@@ -1,0 +1,181 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261225-2346",
+  "scope": "app",
+  "implementation": {
+    "pr": 6416,
+    "sha": "e669af09df7b4d13fbfca3f09dafddce616d499e"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "MEMBER は「報告」が見えて画面から報告でき、「カテゴリ管理」は管理者だけに出る。SUPPORTER にはどちらも出ない",
+      "tests": [
+        {
+          "name": "報告とカテゴリ管理の出し分け",
+          "evidence": "frontend/tests/unit/components/incident/incident-fixes.spec.ts"
+        },
+        {
+          "name": "CMP-261225-2346: 報告・担当者の割当・削除の確認と、ロール横断の秘匿",
+          "evidence": "frontend/tests/e2e/real/cmp-261225-2346-incident-fixes.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "7状態（OPEN なし）が6言語で表示され、絞り込みと変更ができる。報告直後のものは「報告済み」で絞り込める",
+      "tests": [
+        {
+          "name": "状態: 絞り込みと変更の選択肢は7状態（OPEN なし）で、6言語の訳が出る",
+          "evidence": "frontend/tests/unit/components/incident/incident-fixes.spec.ts"
+        },
+        {
+          "name": "一覧の status の検証: REPORTED は報告済みだけに当たり、省略・空白は全件",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentInputContractIT.java"
+        },
+        {
+          "name": "組織の ADMIN: 6言語でカテゴリとインシデントの操作の文言が訳で出る",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-incidents-i18n.real.spec.ts"
+        },
+        {
+          "name": "CMP-261225-2346: 報告・担当者の割当・削除の確認と、ロール横断の秘匿",
+          "evidence": "frontend/tests/e2e/real/cmp-261225-2346-incident-fixes.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "不正な scopeType は、認可の判定より前に 400 COMMON_001 になる",
+      "tests": [
+        {
+          "name": "scopeType の検証: TEAM / ORGANIZATION 以外は、どの利用者でも認可より前に 400 COMMON_001（行は増えない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentInputContractIT.java"
+        },
+        {
+          "name": "実機 API",
+          "evidence": "docs/evidence/CMP-261225-2346-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "担当者になれない利用者への割当は 404 INCIDENT_008 で行は増えない。二重割当は 409 INCIDENT_011",
+      "tests": [
+        {
+          "name": "担当者の割当: 担当者になれない利用者は一律 404 INCIDENT_008 で行は増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentInputContractIT.java"
+        },
+        {
+          "name": "同じ利用者を同時に割り当てると、成功は 1 回だけで残りは 409、行は 1 行",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentAssignConcurrencyIT.java"
+        },
+        {
+          "name": "実機 API",
+          "evidence": "docs/evidence/CMP-261225-2346-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "担当者を名前で選べ、割当結果が表示される。候補 API は一般メンバーに 403、部外者に 404。表示名はまとめて取得する",
+      "tests": [
+        {
+          "name": "担当者の割当: 候補を名前で選び、割当結果がすぐ本体に出る",
+          "evidence": "frontend/tests/unit/components/incident/incident-fixes.spec.ts"
+        },
+        {
+          "name": "担当者候補: 一般メンバーは 403、部外者・無所属 SYSTEM_ADMIN・不在 ID は 404 INCIDENT_002",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentInputContractIT.java"
+        },
+        {
+          "name": "担当者候補・応答の assignees: 2人でも12人でも SQL 本数が同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentAssigneeQueryCountIT.java"
+        },
+        {
+          "name": "CMP-261225-2346: 報告・担当者の割当・削除の確認と、ロール横断の秘匿",
+          "evidence": "frontend/tests/e2e/real/cmp-261225-2346-incident-fixes.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "他スコープ・削除済み・無効・不在のカテゴリでの報告は 404 INCIDENT_001 で保存されない。カテゴリなしの報告は 201",
+      "tests": [
+        {
+          "name": "categoryId の検証",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentInputContractIT.java"
+        },
+        {
+          "name": "実機 API",
+          "evidence": "docs/evidence/CMP-261225-2346-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "SYSTEM_ADMIN と部外者の応答は、一覧 403・詳細 404 のまま",
+      "tests": [
+        {
+          "name": "IncidentScopeContractIT.SystemAdminIsOutsider",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentScopeContractIT.java"
+        },
+        {
+          "name": "一般メンバーには報告だけが出て管理の操作は出ず、部外者・所属しない SYSTEM_ADMIN・未ログインはインシデントの情報を得られない",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-incidents-i18n.real.spec.ts"
+        },
+        {
+          "name": "実機 API",
+          "evidence": "docs/evidence/CMP-261225-2346-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "インシデントとカテゴリの削除は確認してから行う。二度押しで二重に走らず、画面を離れると確認が閉じる",
+      "tests": [
+        {
+          "name": "削除の確認／削除の確認を出したまま画面を離れたとき",
+          "evidence": "frontend/tests/unit/components/incident/incident-fixes.spec.ts"
+        },
+        {
+          "name": "useConfirmDialog",
+          "evidence": "frontend/tests/unit/composables/useConfirmDialog.spec.ts"
+        },
+        {
+          "name": "探索 1・2",
+          "evidence": "docs/evidence/CMP-261225-2346-exploratory.md"
+        },
+        {
+          "name": "CMP-261225-2346: 報告・担当者の割当・削除の確認と、ロール横断の秘匿",
+          "evidence": "frontend/tests/e2e/real/cmp-261225-2346-incident-fixes.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52008532178
+    },
+    {
+      "runId": 52008532065
+    },
+    {
+      "runId": 52008532082
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6416"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-2346-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-2346-exploratory.md"
+    }
+  },
+  "regressions": []
+}

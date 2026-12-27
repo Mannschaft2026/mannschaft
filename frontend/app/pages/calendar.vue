@@ -790,13 +790,13 @@ onMounted(async () => {
     </PageHeader>
 
     <!-- Issue #2637: TODO レイヤの取得失敗を明示（カレンダー本体は継続表示） -->
-    <Message v-if="todosFailed" severity="warn" :closable="false" class="mb-4">
+    <Message v-if="todosFailed && !loadError && !loading" severity="warn" :closable="false" class="mb-4">
       <span class="font-medium">{{ t('schedule.todo_load_error.summary') }}</span>
       <span class="ml-2">{{ t('schedule.todo_load_error.detail') }}</span>
     </Message>
 
     <!-- F03.19 P2修繕: レイヤー一覧の取得失敗を明示（予定本体は独立取得のため継続表示） -->
-    <Message v-if="layersFailed" severity="warn" :closable="false" class="mb-4">
+    <Message v-if="layersFailed && !loadError && !loading" severity="warn" :closable="false" class="mb-4">
       <span class="font-medium">{{ t('schedule.calendar.layer.loadError.summary') }}</span>
       <span class="ml-2">{{ t('schedule.calendar.layer.loadError.detail') }}</span>
     </Message>
@@ -846,7 +846,7 @@ onMounted(async () => {
     <DashboardErrorState
       v-else-if="activeTab === 'calendar' && loadError && !loading"
       testid="calendar-load-error-state"
-      @retry="refresh"
+      @retry="layersFailed ? initialize() : refresh()"
     />
 
     <div v-show="activeTab === 'calendar' && !loadError" data-testid="calendar-body">

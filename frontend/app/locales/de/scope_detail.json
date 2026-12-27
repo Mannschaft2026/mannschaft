@@ -1,0 +1,34 @@
+{
+  "scope_detail": {
+    "supporters": {
+      "approval_settings": "Genehmigungseinstellungen",
+      "auto_approve_note": "Wenn aktiviert, werden Unterstützeranträge automatisch genehmigt",
+      "auto_approve_on": "Automatische Genehmigung aktiviert",
+      "auto_approve_off": "Automatische Genehmigung deaktiviert",
+      "pending_title": "Ausstehende Anträge",
+      "pending_empty": "Keine ausstehenden Anträge",
+      "bulk_approve": "Ausgewählte genehmigen",
+      "select_all": "Alle auswählen ({count})",
+      "applied_on": "Beantragt am: {date}",
+      "approved": "Antrag genehmigt",
+      "rejected": "Antrag abgelehnt",
+      "bulk_approved": "{count} Antrag genehmigt | {count} Anträge genehmigt",
+      "list_title": "Unterstützerliste",
+      "list_count": "({count})",
+      "list_empty": "Noch keine Unterstützer",
+      "since": "Seit {date}"
+    },
+    "disclosure": {
+      "switch_to_display_name": "Es wird zu „Mit Anzeigename anzeigen“ gewechselt."
+    },
+    "sns_feed": {
+      "title": "SNS-Feed",
+      "refresh": "Aktualisieren",
+      "empty": "Es ist noch kein SNS-Feed verbunden",
+      "x_label": "X (ehemals Twitter)",
+      "image_alt": "Beitrag von {'@'}{name}",
+      "no_text": "(Kein Text)",
+      "view_post": "Beitrag ansehen"
+    }
+  }
+}
