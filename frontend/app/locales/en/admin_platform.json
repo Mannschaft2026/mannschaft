@@ -26,7 +26,7 @@
       "mode_read_only": "Read-only",
       "mode_maintenance": "Full maintenance",
       "mode_read_only_description": "Users can view content but cannot add or change anything.",
-      "mode_maintenance_description": "Users cannot use the service. The system admin screens stay available.",
+      "mode_maintenance_description": "Users cannot use the service. Most system admin screens stay available.",
       "status_scheduled": "Scheduled",
       "status_active": "In progress",
       "status_completed": "Completed",

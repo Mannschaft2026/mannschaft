@@ -8,6 +8,7 @@
  *   - 作成と削除の承諾をダブルクリックしても、要求は1回しか飛ばない
  *   - スマートフォンの幅で、日時欄が縦に並んで値が切れず、一覧のボタンなどが折れない
  *   - 一覧が6言語とも、PC とスマートフォンの幅でモード名を1行に収め、PC の幅でタイトル列が潰れない
+ *   - モードの選択肢に説明が付き、説明が長い言語でも選択肢の枠が欄からはみ出さない
  *   - 入力が足りないと送られず、欄のそばに理由が出る
  *   - ロール横断: 一般ユーザー・チーム ADMIN・未ログインは URL 直打ちで入れない
  *
@@ -296,6 +297,40 @@ test('SYSTEM_ADMIN: 一覧は6言語とも、モード名が1行に収まり、P
       await page.setViewportSize({ width: 1280, height: 720 })
       if (current !== 'ja') await switchLanguage(page, current, 'ja')
     }
+  }
+})
+
+test('SYSTEM_ADMIN: モードの説明が長い言語でも、選択肢の枠が欄からはみ出さない', async ({ page }) => {
+  await loginAsOperator(page)
+  let current: Lang = 'ja'
+  try {
+    for (const lang of ['es', 'de'] as const) {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await switchLanguage(page, current, lang)
+      current = lang
+      await open(page, '/admin/maintenance', lang)
+      const w = messages(lang, 'admin_platform').maintenance!
+      await page.getByRole('button', { name: w.create_new!, exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: w.dialog_create_title! })
+      await settled(dialog)
+      for (const [width, height] of [[1280, 800], [360, 800]] as const) {
+        await page.setViewportSize({ width, height })
+        await dialog.locator('.p-select').click()
+        const overlay = page.locator('.p-select-overlay')
+        await settled(overlay)
+        const field = (await dialog.locator('.p-select').boundingBox())!
+        const box = (await overlay.boundingBox())!
+        expect.soft(box.width, `${lang} ${width}px 選択肢の枠の幅`).toBeLessThanOrEqual(field.width + 1)
+        for (const option of await page.getByRole('option').all()) {
+          expect.soft(await option.evaluate((el) => el.scrollWidth - el.clientWidth), `${lang} ${width}px 切れ`).toBe(0)
+        }
+        await dialog.locator('.p-select').click()
+        await expect(overlay).toBeHidden()
+      }
+    }
+  } finally {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    if (current !== 'ja') await switchLanguage(page, current, 'ja')
   }
 })
 

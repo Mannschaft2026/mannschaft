@@ -40,12 +40,12 @@ const LABELS = {
 }
 /** モードの説明（列挙の順）。 */
 const DESCRIPTIONS = {
-  ja: ['利用者は閲覧だけでき、登録や変更はできません。', '利用者はサービスを使えません。運営の管理画面は使えます。'],
-  en: ['Users can view content but cannot add or change anything.', 'Users cannot use the service. The system admin screens stay available.'],
-  zh: ['用户只能浏览，无法新增或更改内容。', '用户无法使用服务。运营管理页面仍可使用。'],
-  ko: ['이용자는 열람만 할 수 있고 등록이나 변경은 할 수 없습니다.', '이용자는 서비스를 사용할 수 없습니다. 운영 관리 화면은 사용할 수 있습니다.'],
-  es: ['Los usuarios pueden consultar el contenido, pero no añadir ni cambiar nada.', 'Los usuarios no pueden usar el servicio. Las pantallas de administración del sistema siguen disponibles.'],
-  de: ['Nutzer können Inhalte ansehen, aber nichts hinzufügen oder ändern.', 'Nutzer können den Dienst nicht verwenden. Die Systemverwaltung bleibt verfügbar.'],
+  ja: ['利用者は閲覧だけでき、登録や変更はできません。', '利用者はサービスを使えません。運営の管理画面は、一部を除いて使えます。'],
+  en: ['Users can view content but cannot add or change anything.', 'Users cannot use the service. Most system admin screens stay available.'],
+  zh: ['用户只能浏览，无法新增或更改内容。', '用户无法使用服务。大部分系统管理页面仍可使用。'],
+  ko: ['이용자는 열람만 할 수 있고 등록이나 변경은 할 수 없습니다.', '이용자는 서비스를 사용할 수 없습니다. 시스템 관리 화면은 일부를 제외하고 사용할 수 있습니다.'],
+  es: ['Los usuarios pueden consultar el contenido, pero no añadir ni cambiar nada.', 'Los usuarios no pueden usar el servicio. La mayoría de las pantallas de administración del sistema siguen disponibles.'],
+  de: ['Nutzer können Inhalte ansehen, aber nichts hinzufügen oder ändern.', 'Nutzer können den Dienst nicht verwenden. Die meisten Seiten der Systemverwaltung bleiben verfügbar.'],
 }
 const BASE = {
   id: 1, title: '定期メンテナンス', message: '本文', mode: 'READ_ONLY', status: 'SCHEDULED',
@@ -166,6 +166,11 @@ describe('運営のメンテナンス予定', () => {
       ['完全メンテナンス', DESCRIPTIONS.ja[1]],
     ])
 
+    // 名前は短いまま、説明は補足として読み上げられる
+    expect(options.map((o) => o.getAttribute('aria-label'))).toEqual(['読み取り専用', '完全メンテナンス'])
+    expect(options.map((o) => document.getElementById(o.getAttribute('aria-describedby') ?? '')?.textContent?.trim()))
+      .toEqual(DESCRIPTIONS.ja)
+
     wrapper.findComponent(Select).vm.$emit('update:modelValue', 'READ_ONLY')
     await flushPromises()
     expect(hint()).toBe(DESCRIPTIONS.ja[0])
@@ -174,6 +179,7 @@ describe('運営のメンテナンス予定', () => {
   it('画面が知らないモードの予定を編集しても、訳のキーを説明として出さない', async () => {
     await openEdit({ ...BASE, mode: 'PARTIAL' })
     expect(document.querySelector('#maintenance-mode-description')).toBeNull()
+    expect(document.querySelector('[role="dialog"] [role="combobox"]')!.hasAttribute('aria-describedby')).toBe(false)
   })
 
   // 全言語を画面で切り替えると読み込みが重く、並走する他のテストを時間切れにするため、画面は ja / en で見て残りは訳の表で見る

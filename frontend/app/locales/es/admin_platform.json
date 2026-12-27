@@ -26,7 +26,7 @@
       "mode_read_only": "Solo lectura",
       "mode_maintenance": "Mantenimiento total",
       "mode_read_only_description": "Los usuarios pueden consultar el contenido, pero no añadir ni cambiar nada.",
-      "mode_maintenance_description": "Los usuarios no pueden usar el servicio. Las pantallas de administración del sistema siguen disponibles.",
+      "mode_maintenance_description": "Los usuarios no pueden usar el servicio. La mayoría de las pantallas de administración del sistema siguen disponibles.",
       "status_scheduled": "Programado",
       "status_active": "En curso",
       "status_completed": "Completado",

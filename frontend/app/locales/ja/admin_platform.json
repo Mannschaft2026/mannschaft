@@ -26,7 +26,7 @@
       "mode_read_only": "読み取り専用",
       "mode_maintenance": "完全メンテナンス",
       "mode_read_only_description": "利用者は閲覧だけでき、登録や変更はできません。",
-      "mode_maintenance_description": "利用者はサービスを使えません。運営の管理画面は使えます。",
+      "mode_maintenance_description": "利用者はサービスを使えません。運営の管理画面は、一部を除いて使えます。",
       "status_scheduled": "予定",
       "status_active": "実施中",
       "status_completed": "完了",
