@@ -12,4 +12,7 @@ public class UnrespondedUserResponse {
 
     private final Long userId;
     private final String displayName;
+
+    /** アバターの表示用 URL。未設定なら null。 */
+    private final String avatarUrl;
 }
