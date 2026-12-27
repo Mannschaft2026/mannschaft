@@ -704,6 +704,19 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * {@link #filterActiveMemberKindMembers} の組織版（CMP-261217-1436。募集管理の門の在籍確認をチームと同じ基準に揃える）。
+     * 在籍条件は同じ（在籍中・在籍のアーカイブなし・SUPPORTER 行なし・未削除かつ ACTIVE）。
+     * {@link TeamRecipientAccessQuery#findActiveMemberKindOrganizationMembers} へ 1 回で委譲する。
+     * 組織 ID が null・利用者が空なら照会せずに空集合。トランザクションを開かない。
+     */
+    public Set<Long> filterActiveMemberKindOrganizationMembers(Long organizationId, Collection<Long> userIds) {
+        if (organizationId == null || userIds == null || userIds.isEmpty()) {
+            return Set.of();
+        }
+        return teamRecipientAccessQuery.findActiveMemberKindOrganizationMembers(organizationId, userIds);
+    }
+
+    /**
      * 利用者がスコープ（TEAM / ORGANIZATION）の<b>有効な正式メンバー</b>か（CMP-261225-2346。インシデントの担当者の検証用）。
      *
      * <p>{@link #canAccessScopeContentWithoutExemption} が真で、SUPPORTER の在籍が無く、本人が未削除かつ ACTIVE の人。

@@ -425,6 +425,47 @@ class RecruitmentManagePermissionContractIT extends AbstractMySqlIntegrationTest
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // 在籍の基準をチームと組織で揃える（検分指摘 2）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("在籍の基準: SUPPORTER 種別の在籍しか無い ADMIN は管理者扱いしない（チーム・組織とも同じ基準）")
+    class SupporterOnlyAdmin {
+
+        /**
+         * チームの在籍は「MEMBER 種別・SUPPORTER 行なし・アーカイブなし」（予約の門と同じ）。組織も同じ基準で判定する。
+         * 組織で isMember（SUPPORTER を含む）を使うと、SUPPORTER 種別の在籍とロールの ADMIN だけの人が管理者になってしまう。
+         */
+        @Test
+        @DisplayName("ロールは ADMIN でも在籍が SUPPORTER 種別だけなら、門は偽・me/permissions は false・PATCH は 403 COMMON_002 で DB 不変")
+        void SUPPORTER種別だけのADMINは拒否() throws Exception {
+            for (Fx f : fx.values()) {
+                ScopeType st = f.kind() == Kind.TEAM ? ScopeType.TEAM : ScopeType.ORGANIZATION;
+                Long supporterAdmin = insertUser("mrperm-" + f.kind().name().toLowerCase() + "-supadmin@example.com");
+                MembershipTestHelper.insertMembership(em, supporterAdmin, st, f.scopeId(), RoleKind.SUPPORTER);
+                MembershipTestHelper.insertUserRole(em, supporterAdmin, "ADMIN",
+                        f.kind() == Kind.TEAM ? f.scopeId() : null, f.kind() == Kind.ORGANIZATION ? f.scopeId() : null);
+                em.flush();
+                em.clear();
+
+                assertThat(manageAccessGate.canManage(supporterAdmin, f.scopeType(), f.scopeId()))
+                        .as("%s: SUPPORTER 種別だけの ADMIN は門が偽", f.kind()).isFalse();
+
+                setAuth(supporterAdmin);
+                MvcResult result = mockMvc.perform(
+                        get("/api/v1/" + f.path() + "/{slug}/me/permissions", f.slug())).andReturn();
+                assertThat(objectMapper.readTree(result.getResponse().getContentAsString())
+                        .path("data").path("canManageRecruitments").asBoolean(true))
+                        .as("%s: me/permissions も false", f.kind()).isFalse();
+
+                String before = listingFootprint(f.privateListing().id());
+                expectError(listingEp(ListingEp.UPDATE, f.privateListing()), 403, C002, f.kind() + " SUPPORTER 種別の ADMIN");
+                assertThat(listingFootprint(f.privateListing().id())).isEqualTo(before);
+            }
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // リクエスト
     // ═════════════════════════════════════════════════════════════════════
 

@@ -20,8 +20,8 @@ import java.util.List;
  *   <li><b>在籍を要求する</b>。ADMIN の判定（{@code AccessControlService#hasAdminOrPermissionInScope}）は user_roles だけを見て
  *       在籍を問わないため、チームは {@link ScopeContentAccessGate#filterActiveMemberKindMembers}（在籍中・MEMBER 種別・在籍の
  *       アーカイブなし・SUPPORTER 行なし・利用者が未削除かつ ACTIVE。予約の門と同じ）、組織は
- *       {@link ScopeContentAccessGate#canAccessScopeContentWithoutExemption}（在籍中。SYSTEM_ADMIN の閲覧免除なしの区分 (b)。
- *       組織に親チーム上限は無いので判定は {@code isMember} と同じ。直呼び禁止の番人に従い共通の門を通す）を AND する。在籍を失ってロールだけ残った ADMIN は管理者として扱わない。</li>
+ *       {@link ScopeContentAccessGate#filterActiveMemberKindOrganizationMembers}（チームと同じ基準の組織版）を AND する。
+ *       SUPPORTER 種別の在籍しか無い人は、ロールが ADMIN でも管理者として扱わない（チーム・組織とも）。在籍を失ってロールだけ残った ADMIN は管理者として扱わない。</li>
  *   <li><b>SYSTEM_ADMIN を特別扱いしない</b>（docs/security/03_role_authority_model.md §3.6）。スコープの ADMIN でも権限付きの
  *       DEPUTY_ADMIN でもない SYSTEM_ADMIN は、他の部外者と同じに拒否する（SYSTEM_ADMIN の判定そのものを呼ばない）。</li>
  *   <li>個人札（PERSONAL）・GLOBAL は在籍の概念が無いので常に false。個人札の本人判定は呼び出し側の従来の判定に委ねる。</li>
@@ -65,7 +65,8 @@ public class RecruitmentManageAccessGate {
         if (scopeType == RecruitmentScopeType.ORGANIZATION) {
             return accessControlService.hasAdminOrPermissionInScope(
                     userId, scopeId, "ORGANIZATION", MANAGE_RECRUITMENTS)
-                    && scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, "ORGANIZATION");
+                    && scopeContentAccessGate.filterActiveMemberKindOrganizationMembers(scopeId, List.of(userId))
+                    .contains(userId);
         }
         return false;
     }

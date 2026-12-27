@@ -35,7 +35,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
  * {@code AccessControlService#hasAdminOrPermissionInScope(u, s, scopeType, MANAGE_RECRUITMENTS)}（ADMIN、または
  * 権限グループで MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN）<b>かつ</b>在籍中（TEAM は
  * {@code ScopeContentAccessGate#filterActiveMemberKindMembers}、ORGANIZATION は
- * {@code ScopeContentAccessGate#canAccessScopeContentWithoutExemption}。isMember の直呼びは番人が禁じる）。
+ * {@code ScopeContentAccessGate#filterActiveMemberKindOrganizationMembers}。チームと同じ在籍の基準）。
  * 在籍を失ってロールだけ残った ADMIN・非所属の SYSTEM_ADMIN は管理者として扱わない（SYSTEM_ADMIN の判定を呼ばない）。
  * PERSONAL・GLOBAL は在籍の概念が無いので常に false。門は {@code @Transactional} を持たない（D-3T）。</p>
  */
@@ -83,8 +83,8 @@ class RecruitmentManageAccessGateTest {
     void 組織の真理値表(boolean adminOrPermission, boolean member, boolean expected) {
         lenient().when(accessControlService.hasAdminOrPermissionInScope(USER_ID, ORG_ID, "ORGANIZATION",
                 "MANAGE_RECRUITMENTS")).thenReturn(adminOrPermission);
-        lenient().when(scopeContentAccessGate.canAccessScopeContentWithoutExemption(USER_ID, ORG_ID, "ORGANIZATION"))
-                .thenReturn(member);
+        lenient().when(scopeContentAccessGate.filterActiveMemberKindOrganizationMembers(ORG_ID, List.of(USER_ID)))
+                .thenReturn(member ? Set.of(USER_ID) : Set.of());
 
         assertThat(gate.canManage(USER_ID, RecruitmentScopeType.ORGANIZATION, ORG_ID)).isEqualTo(expected);
         verify(accessControlService, never()).isSystemAdmin(anyLong());
@@ -114,7 +114,7 @@ class RecruitmentManageAccessGateTest {
 
         assertThat(gate.canManage(USER_ID, RecruitmentScopeType.TEAM, TEAM_ID)).isFalse();
         verify(scopeContentAccessGate, never()).filterActiveMemberKindMembers(anyLong(), anyCollection());
-        verify(scopeContentAccessGate, never()).canAccessScopeContentWithoutExemption(anyLong(), anyLong(), anyString());
+        verify(scopeContentAccessGate, never()).filterActiveMemberKindOrganizationMembers(anyLong(), anyCollection());
         verify(accessControlService, never()).isMember(anyLong(), anyLong(), anyString());
     }
 

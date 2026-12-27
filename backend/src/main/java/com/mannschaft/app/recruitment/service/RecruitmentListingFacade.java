@@ -58,7 +58,8 @@ import java.util.Objects;
  * 非メンバー SYSTEM_ADMIN             404 R001                  403 C002                     404 R001         404 R313       404 R313                403 C002
  * 対象不在・論理削除・親だけ不在      404 R001                  404 R001                     404 R001         404 R313       404 R313                -
  * PERSONAL 募集（本人）               404 R001（publish・配信対象は是正前どおり tx 本体の判定）
- * PERSONAL 募集（部外者・SYSTEM_ADMIN）404 R001
+ * PERSONAL 募集（部外者・SYSTEM_ADMIN）404 R001（戦役 Z-C1 で publish・配信対象の SYSTEM_ADMIN だけ 403 だった特別扱いを除去済み。
+ *                                    RecruitmentListingTemplateScopeContractIT#PERSONAL募集のSYSTEM_ADMIN が全 EP の 404 を固定）
  * ※1 書込 9EP = PATCH・publish・cancel・archive・配信対象 GET/PUT・参加者一覧・出席（本クラス）＋申込確定（{@link RecruitmentMoneyFacade}）。
  *     作成 3EP = 募集の作成・テンプレートからの作成・テンプレートの作成（CMP-261217-1436 で tx 本体から認可を移した）。
  * ※2 下書きの閲覧・テンプレート詳細の判定は CMP-261217-1435（PR-2）の範囲で、ここでは変えていない。
