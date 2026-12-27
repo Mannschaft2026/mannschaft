@@ -17,6 +17,13 @@
 #   - localStorage(scope-dashboard) 保存・リロード復元
 #   ※ touch スワイプ慣性・多数シードのページ送り・要対応の実データ依存シナリオは
 #     フレーキー/重シードのため CI から意図的に除外（夜間ジョブ候補）。
+#
+# 分割実行（CMP-261226-0351）:
+#   - 1台では直近25回の job が 18〜29分で上限30分に近く、別の遅れが重なった回は打ち切られた。大半は直列の
+#     「Run smoke E2E」（949〜1554秒）で、同じ149件が runner の当たり外れで 17.0〜25.8分に振れる。
+#     重さは特定の spec に偏っていないため、--shard で2台に分ける。
+#   - workers は dev サーバの負荷で不安定になるため増やさない。
+#   - 台数を増やすときは matrix.shard の配列だけを直せばよい。
 # =============================================================================
 
 name: Frontend — E2E (PR Check)
@@ -38,10 +45,14 @@ env:
 
 jobs:
   e2e:
-    name: Smoke E2E (F15.4 + F22.1 + 拡大予定)
+    name: Smoke E2E (F15.4 + F22.1 + 拡大予定) ${{ matrix.shard }}/${{ strategy.job-total }}
     # Playwright 1.60.0 は Ubuntu 26.04 非対応のため、対応済み OS に固定する。
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     defaults:
       run:
         working-directory: ./frontend
@@ -86,7 +97,7 @@ jobs:
             echo '{"cookies":[],"origins":[]}' > tests/e2e/.auth/user.json
           fi
 
-      # 共通UIを含む smoke spec を 1 回の dev サーバ起動で実行する。
+      # 共通UIを含む smoke spec を、1台につき 1 回の dev サーバ起動で実行する。
       # 各 spec は page.route() で API 境界をモックするためバックエンド非依存。
       - name: Run smoke E2E (F15.4 + F22.1 + common UI)
         # SmokeのSSR worker用にheap余裕を与え、本番・通常dev設定へ広げない。
@@ -115,23 +126,25 @@ jobs:
             })
           })().catch(error => { console.error(error); process.exitCode = 1 })
           NODE
-          npx playwright test F15.4-org-team-search f221-swipe-dashboard F15.4-slug-navigation mobile/insight-ui-regressions mobile/common-controls mobile/calendar-layout mobile/emergency-closure-layout mobile/my-shift-touch-targets mobile/lp-under-construction-layout early-release-closed-links-patrol auth/2fa.spec.ts --project=chromium --workers=1 --timeout=120000 --trace=retain-on-failure --output=test-results/smoke
+          npx playwright test F15.4-org-team-search f221-swipe-dashboard F15.4-slug-navigation mobile/insight-ui-regressions mobile/common-controls mobile/calendar-layout mobile/emergency-closure-layout mobile/my-shift-touch-targets mobile/lp-under-construction-layout early-release-closed-links-patrol auth/2fa.spec.ts --project=chromium --workers=1 --timeout=120000 --trace=retain-on-failure --output=test-results/smoke --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: smoke E2Eの失敗時証跡を保存
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: smoke-e2e-first-failure-evidence
+          name: smoke-e2e-first-failure-evidence-${{ matrix.shard }}
           path: frontend/test-results/smoke/
           retention-days: 14
 
+      # I18N-004 は1回でよいので、重複実行を避けて最後の shard だけで走らせる。
       - name: I18N-004 の SSR・Cookie 保持を確認
+        if: matrix.shard == strategy.job-total
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: build/i18n004-ci/actual.json
         run: npx playwright test tests/e2e/i18n/locale-switch.spec.ts --grep I18N-004 --project=chromium --workers=1 --retries=0 --timeout=120000 --reporter=list,json --trace=on --output=test-results/i18n004-ci
 
       - name: I18N-004 の実結果と出力を保存
-        if: always()
+        if: always() && matrix.shard == strategy.job-total
         uses: actions/upload-artifact@v7
         with:
           name: i18n004-ci-results
@@ -144,6 +157,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report-smoke
+          name: playwright-report-smoke-${{ matrix.shard }}
           path: frontend/playwright-report/
           retention-days: 14
