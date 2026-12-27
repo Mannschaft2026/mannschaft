@@ -22,7 +22,6 @@ import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceUtils;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -60,9 +59,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * 観測窓は各workerのfinallyで閉じる。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@TestPropertySource(properties = "feature.shift-budget.enabled=true")
 @DisplayName("0718 親ロックと割当・消化の共通取得順（実DB）")
 public class ShiftBudgetPublicationLockOrderIT extends AbstractMySqlIntegrationTest {
+    @Autowired private ShiftBudgetProperties shiftBudgetProperties;
     private static final long GENERATION = 1L;
     private static final long ACTOR_ID = 9173L;
     private static final long LIMIT_SECONDS = 30L;
@@ -88,6 +87,9 @@ public class ShiftBudgetPublicationLockOrderIT extends AbstractMySqlIntegrationT
 
     @BeforeEach
     void setUp() {
+        assertThat(shiftBudgetProperties.isEnabled())
+                .as("シフト予算機能は test プロファイルで有効")
+                .isTrue();
         assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
         String nonce = UUID.randomUUID().toString().replace("-", "").substring(0, 28);
         transactionTemplate.executeWithoutResult(tx -> {

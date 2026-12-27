@@ -704,6 +704,28 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 利用者がスコープ（TEAM / ORGANIZATION）の<b>有効な正式メンバー</b>か（CMP-261225-2346。インシデントの担当者の検証用）。
+     *
+     * <p>{@link #canAccessScopeContentWithoutExemption} が真で、SUPPORTER の在籍が無く、本人が未削除かつ ACTIVE の人。
+     * 条件は {@link TeamRecipientAccessQuery#findActiveRegularMemberIds} の 1 か所にあり、候補一覧
+     * {@link #listActiveRegularMemberIds} と共有する。ID が null なら照会せずに false。トランザクションを開かない。</p>
+     */
+    public boolean isActiveRegularMember(Long userId, Long scopeId, String scopeType) {
+        if (userId == null || scopeId == null) {
+            return false;
+        }
+        return !teamRecipientAccessQuery.findActiveRegularMemberIds(scopeType, scopeId, userId).isEmpty();
+    }
+
+    /** {@link #isActiveRegularMember} が真になる利用者 ID の一覧（昇順。照会は 1 本）。 */
+    public List<Long> listActiveRegularMemberIds(Long scopeId, String scopeType) {
+        if (scopeId == null) {
+            return List.of();
+        }
+        return teamRecipientAccessQuery.findActiveRegularMemberIds(scopeType, scopeId, null);
+    }
+
+    /**
      * {@link #filterActiveMemberKindMembers} の向きを変えたもの: 指定したチーム群のうち、利用者が MEMBER 種別で在籍する有効なチーム
      * （CMP-261225-0240。在籍条件は同じ）。{@link TeamRecipientAccessQuery#findActiveMemberKindTeams} へ 1 回で委譲する。
      * 利用者が null・チームが空なら照会せずに空集合。トランザクションを開かない。

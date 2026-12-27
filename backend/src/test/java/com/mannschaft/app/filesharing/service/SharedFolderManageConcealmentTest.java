@@ -177,7 +177,7 @@ class SharedFolderManageConcealmentTest {
             SharedFileRepository fileRepository = mock(SharedFileRepository.class);
             SharedFolderAccessGuard guard = mock(SharedFolderAccessGuard.class);
             SharedFolderQueryService service = new SharedFolderQueryService(folderRepository, fileRepository,
-                    null, null, guard, null, null, null, null);
+                    null, null, guard, null, null, null, null, null);
             SharedFolderEntity folder = teamFolder();
             given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(fileIn(folder)));
             given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.of(folder));

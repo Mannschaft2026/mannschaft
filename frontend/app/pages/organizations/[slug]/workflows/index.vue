@@ -5,7 +5,7 @@ definePageMeta({
 
 const route = useRoute()
 const orgSlug = String(route.params.slug)
-const { loadPermissions } = useRoleAccess('organization', orgSlug)
+const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgSlug)
 
 const showCreateDialog = ref(false)
 const listRef = ref<{ refresh: () => void } | null>(null)
@@ -23,10 +23,10 @@ onMounted(() => loadPermissions())
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <PageHeader :title="$t('workflow.list.heading')" />
       <div class="flex gap-2">
-        <NuxtLink :to="`/organizations/${orgSlug}/workflows/templates`">
+        <NuxtLink v-if="isAdminOrDeputy" :to="`/organizations/${orgSlug}/workflows/templates`">
           <Button :label="$t('workflow.list.manage_templates')" icon="pi pi-cog" outlined />
         </NuxtLink>
         <Button :label="$t('workflow.common.new_request')" icon="pi pi-plus" @click="showCreateDialog = true" />

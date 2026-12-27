@@ -4,7 +4,8 @@
 実行（リポジトリルートで）:
     python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_*.py'
 
-PR 軽量検査（.github/workflows/pr-light-checks.yml）で走る。ページを足した・消したのに正本を再生成していない、
+PR 軽量検査は `python3 docs/features/early_release/scripts/run_light_tests.py` で自動発見し、
+必須チェックで実行する test_screen_api_deps.py のみ除く。ページを足した・消したのに正本を再生成していない、
 1 ページが両方に載る・どちらにも載らない、範囲外パターンが範囲内パターンの前置きになる、を赤にする。
 """
 import os

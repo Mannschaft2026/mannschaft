@@ -47274,6 +47274,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/incidents/{id}/assignee-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAssigneeCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inbox": {
         parameters: {
             query?: never;
@@ -59371,7 +59387,13 @@ export interface components {
         ApiResponseIncidentResponse: {
             data?: components["schemas"]["IncidentResponse"];
         };
+        IncidentAssigneeResponse: {
+            displayName?: string;
+            /** Format: int64 */
+            userId?: number;
+        };
         IncidentResponse: {
+            assignees?: components["schemas"]["IncidentAssigneeResponse"][];
             /** Format: int64 */
             categoryId?: number;
             /** Format: date-time */
@@ -88894,6 +88916,9 @@ export interface components {
             displayName?: string;
             /** Format: int64 */
             id?: number;
+        };
+        ApiResponseListIncidentAssigneeResponse: {
+            data?: components["schemas"]["IncidentAssigneeResponse"][];
         };
         ApiResponseListIncidentCategoryResponse: {
             data?: components["schemas"]["IncidentCategoryResponse"][];
@@ -181464,6 +181489,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListIncidentCommentResponse"];
+                };
+            };
+        };
+    };
+    listAssigneeCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListIncidentAssigneeResponse"];
                 };
             };
         };
