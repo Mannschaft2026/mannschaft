@@ -5,6 +5,7 @@ import com.mannschaft.app.common.storage.StorageErrorCode;
 import com.mannschaft.app.common.storage.StorageService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
@@ -15,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * CONTENT_BOUND ACL を唯一の入口として保護ダウンロード URL を発行するサービス。
@@ -39,16 +41,35 @@ public class StorageAccessService {
                                       StorageAclContentReference expectedParent,
                                       StorageAclAttachmentBinding expectedBinding,
                                       Duration requestedTtl) {
-        StorageAclDownloadRequest request = new StorageAclDownloadRequest(
-                fileKey, expectedScope, expectedParent, expectedBinding);
-        if (!hasCompleteRequest(request)) {
-            throw notFound();
-        }
-        StorageAclEntity acl = repository.findByFileKey(fileKey).orElseThrow(this::notFound);
-        if (!matchesClaimedContentBoundAcl(acl, request)) {
-            throw notFound();
-        }
+        requireClaimedContentBound(new StorageAclDownloadRequest(
+                fileKey, expectedScope, expectedParent, expectedBinding));
         return storageService.generateDownloadUrl(fileKey, requestedTtl);
+    }
+
+    /**
+     * 単一 attachment 向けの厳格 API の保存名つき版（CMP-261225-1536）。
+     *
+     * <p>ACL 照合 → 実体の存在確認 → 署名の順に行う。照合に失敗した場合と実体が無い場合は、同じ 404 相当で失敗する。
+     * 存在確認の通信障害は呼び出し元へそのまま伝える。</p>
+     *
+     * <p>存在確認は外部の保存先への通信なので、このメソッドは自分ではトランザクションを開かない
+     * （呼び出し側にトランザクションが無ければ、ACL の照会だけが個別のトランザクションになる）。</p>
+     *
+     * @param downloadFileName 保存名
+     * @param objectExists     保存先に実体があるかの確認
+     */
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
+    public String generateDownloadUrl(String fileKey, StorageAclScope expectedScope,
+                                      StorageAclContentReference expectedParent,
+                                      StorageAclAttachmentBinding expectedBinding,
+                                      Duration requestedTtl, String downloadFileName,
+                                      Predicate<String> objectExists) {
+        requireClaimedContentBound(new StorageAclDownloadRequest(
+                fileKey, expectedScope, expectedParent, expectedBinding));
+        if (!objectExists.test(fileKey)) {
+            throw notFound();
+        }
+        return storageService.generateDownloadUrl(fileKey, requestedTtl, downloadFileName);
     }
 
     /**
@@ -162,6 +183,16 @@ public class StorageAccessService {
             }
         }
         return matched;
+    }
+
+    private void requireClaimedContentBound(StorageAclDownloadRequest request) {
+        if (!hasCompleteRequest(request)) {
+            throw notFound();
+        }
+        StorageAclEntity acl = repository.findByFileKey(request.fileKey()).orElseThrow(this::notFound);
+        if (!matchesClaimedContentBoundAcl(acl, request)) {
+            throw notFound();
+        }
     }
 
     private boolean matchesClaimedContentBoundAcl(StorageAclEntity acl, StorageAclDownloadRequest request) {

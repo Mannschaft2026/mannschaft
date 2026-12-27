@@ -147,6 +147,19 @@ class StorageDownloadFileNamePresignTest {
 
     @ParameterizedTest(name = "[{0}]")
     @MethodSource("implementationsOnly")
+    @DisplayName("名前が null・空でも失敗せず、固定名の attachment になる")
+    void 名前が無い(Function<S3Presigner, StorageService> factory) {
+        try (S3Presigner presigner = presigner()) {
+            for (String fileName : new String[] {null, ""}) {
+                String url = factory.apply(presigner).generateDownloadUrl(KEY, TTL, fileName);
+                assertThat(query(url)).containsEntry("response-content-disposition",
+                        "attachment; filename=\"download\"");
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @MethodSource("implementationsOnly")
     @DisplayName("AC-16: 署名の X-Amz-Expires は指定した TTL（300 秒）になる")
     void 署名の有効期限(Function<S3Presigner, StorageService> factory) {
         try (S3Presigner presigner = presigner()) {
