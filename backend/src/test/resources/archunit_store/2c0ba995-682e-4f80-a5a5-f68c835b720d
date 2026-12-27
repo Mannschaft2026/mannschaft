@@ -307,6 +307,7 @@ Class <com.mannschaft.app.pointcard.entity.PointCardProviderSynonymEntity> is no
 Class <com.mannschaft.app.pointcard.entity.PointCardStampEventEntity> is not assignable to com.mannschaft.app.common.entity.UuidV7Entity in (PointCardStampEventEntity.java:0)
 Class <com.mannschaft.app.pointcard.entity.PointCardUserSettingsEntity> is not assignable to com.mannschaft.app.common.entity.UuidV7Entity in (PointCardUserSettingsEntity.java:0)
 Class <com.mannschaft.app.pointcard.entity.UserPointCardEntity> is not assignable to com.mannschaft.app.common.entity.UuidV7Entity in (UserPointCardEntity.java:0)
+Class <com.mannschaft.app.postal.entity.PostalCodeRegionEntity> is not assignable to com.mannschaft.app.common.entity.UuidV7Entity in (PostalCodeRegionEntity.java:0)
 Class <com.mannschaft.app.promotion.entity.CouponDistributionEntity> is not assignable to com.mannschaft.app.common.entity.UuidV7Entity in (CouponDistributionEntity.java:0)
 Class <com.mannschaft.app.promotion.entity.CouponEntity> is not assignable to com.mannschaft.app.common.entity.UuidV7Entity in (CouponEntity.java:0)
 Class <com.mannschaft.app.promotion.entity.CouponRedemptionEntity> is not assignable to com.mannschaft.app.common.entity.UuidV7Entity in (CouponRedemptionEntity.java:0)
