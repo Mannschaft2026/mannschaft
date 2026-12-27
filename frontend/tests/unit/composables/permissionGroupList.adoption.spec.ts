@@ -43,7 +43,7 @@ async function mountList() {
         reloading: () => false, reloadSince: async () => 'failed', scope: () => scope, listScopes: scopes,
       })
       duplicate = () => writes.run({
-        target: viewTargetKeys.duplicate(scope, 1), hold: 'write', effect: { kind: 'groupDuplicate', content: { name: 'g', targetRole: 'MEMBER', permissions: [], knownIds: null } }, sendable: () => 'target',
+        target: viewTargetKeys.duplicate(scope, 1), hold: 'write', effect: { kind: 'groupDuplicate', content: { name: 'g', targetRole: 'MEMBER', permissions: [] } }, sendable: () => 'target',
         write: async () => { throw apiError(503, 'COMMON_999') }, onSuccess: () => {}, onFailure: () => {},
       })
       return () => h('div')

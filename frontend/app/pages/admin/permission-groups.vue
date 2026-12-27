@@ -574,7 +574,6 @@ async function duplicate(group: AdminPermissionGroup) {
     targetRole: shown.targetRole ?? '',
     permissions: shown.permissions ?? [],
     sourceId: group.id,
-    knownIds: new Set(groups.value.map(item => item.id)),
   }
   /** この送信が反映されたか分からなかった場合の記録。 */
   let unknown: UnknownCreation | null = null

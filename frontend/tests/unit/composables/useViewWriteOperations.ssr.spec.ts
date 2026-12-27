@@ -27,7 +27,7 @@ describe('SSR 相当: モジュール共有の状態へ登録しない', () => {
         subscribeScopeWrites(() => ['team#1:groups'], () => {})
         const writes = useViewWriteOperations({ reloading: () => false, reloadSince: async () => 'applied', scope: () => ({ type: 'team', id: 1 }) })
         run = () => writes.run({
-          target: viewTargetKeys.group({ type: 'team', id: 1 }, 1), hold: 'refetch', effect: { kind: 'groupCreate', content: { name: 'g', targetRole: 'MEMBER', permissions: [], knownIds: null } }, sendable: () => 'target', write, onSuccess: () => {}, onFailure: () => {},
+          target: viewTargetKeys.group({ type: 'team', id: 1 }, 1), hold: 'refetch', effect: { kind: 'groupCreate', content: { name: 'g', targetRole: 'MEMBER', permissions: [] } }, sendable: () => 'target', write, onSuccess: () => {}, onFailure: () => {},
         })
         return () => h('div')
       },

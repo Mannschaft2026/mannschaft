@@ -69,7 +69,7 @@ async function mountWriter() {
       })
       api = {
         start: verify => whileSaving(() => writes.run({
-          target: viewTargetKeys.group(scope.value, 1), hold: 'refetch', effect: { kind: 'groupCreate', content: { name: 'g', targetRole: 'MEMBER', permissions: [], knownIds: null } }, sendable: () => sendable.value,
+          target: viewTargetKeys.group(scope.value, 1), hold: 'refetch', effect: { kind: 'groupCreate', content: { name: 'g', targetRole: 'MEMBER', permissions: [] } }, sendable: () => sendable.value,
           verify, write, onSuccess, onFailure,
         })),
         busy: () => flight.busy,

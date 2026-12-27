@@ -22,6 +22,8 @@ export async function fetchWithView<T>(
   api: ViewApi,
   url: string,
   options: FetchOptions<'json'> = {},
+  /** 応答本文を受け取る。呼び出し側へ返すまでの段を増やさずに、取得した内容を控える。 */
+  onData?: (data: T) => void,
 ): Promise<Viewed<T>> {
   let view: ExtendedScopeView | null = null
   const data = await api<T>(url, {
@@ -31,6 +33,7 @@ export async function fetchWithView<T>(
       view = value === 'OPEN' || value === 'CLOSED' ? value : null
     },
   })
+  onData?.(data)
   return { data, view }
 }
 

@@ -51,7 +51,7 @@ function request(hold: ViewWriteRequest['hold'], outcome: Outcome): ViewWriteReq
   return {
     target: target(),
     hold,
-    effect: { kind: 'groupCreate', content: { name: 'g', targetRole: 'MEMBER', permissions: [], knownIds: null } },
+    effect: { kind: 'groupCreate', content: { name: 'g', targetRole: 'MEMBER', permissions: [] } },
     sendable: () => 'target',
     verify: outcome === 'notSent' ? async () => { throw new Error('verify failed') } : undefined,
     write: async () => {
@@ -224,7 +224,7 @@ describe('結果待ちの印は、書き込みより後に始めた取得の応�
     const early = startedBefore ? nextLoadTick() : null
     await writes.run(request('write', 'unknown'))
     await settle()
-    confirmAdopted([...fetched], early ?? nextLoadTick())
+    confirmAdopted([...fetched], early ?? nextLoadTick(), [])
     await writes.run(request('write', 'success'))
     expect(sent).toHaveBeenCalledTimes(writesSent)
   })

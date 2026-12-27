@@ -2,15 +2,19 @@
  * 陣 A4-7 T8a（CMP-261217-2355）: 送り直すと重複ができる書き込み（作成・複製）の結果が分からないときは、拒否の確定と
  * 同じ文言・同じ再送導線にしない。再送は利用者が明示的に選んだときだけ。
  */
-import { computed, ref } from 'vue'
+import { computed, defineComponent, ref } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import TeamPermissionGroupsPage from '~/pages/teams/[slug]/permission-groups.vue'
 import OrgPermissionGroupsPage from '~/pages/organizations/[slug]/permission-groups.vue'
 import AdminPermissionGroupsPage from '~/pages/admin/permission-groups.vue'
-import { recordUnknownCreation, unknownCreationSession } from '~/composables/unknownCreations'
-import { resetViewWriteLocks } from '~/composables/useViewWriteOperations'
+import TeamMemberPermissionGroupsDialog from '~/components/team/TeamMemberPermissionGroupsDialog.vue'
+import { useTeamMembers } from '~/composables/team/useTeamMembers'
+import { useAdminPermissionGroupApi } from '~/composables/useAdminPermissionGroupApi'
+import { useOrganizationApi } from '~/composables/useOrganizationApi'
+import { recordUnknownCreation, unknownCreationSession, unknownCreationsOf } from '~/composables/unknownCreations'
+import { nextLoadTick, resetViewWriteLocks } from '~/composables/useViewWriteOperations'
 import { primeStubs } from '../components/organization/member-teams/stubs'
 import type { FakeRequest } from '../helpers/extendedScopeApi'
 import { createPermissionGroupServer } from '../helpers/permissionGroupServer'
@@ -447,6 +451,72 @@ describe.each([
   })
 })
 
+/** 画面が採用しないグループ一覧の取得（割当の照合など）。画面を開く前に用意して、開いた後に呼ぶ。 */
+const OTHER_GETS = [
+  ['チーム', async () => {
+    const api = useTeamMembers()
+    return () => api.getPermissionGroupsWithView('team-1')
+  }],
+  ['組織', async () => {
+    // `useOrganizationApi` は setup の中でしか作れない。
+    let api!: ReturnType<typeof useOrganizationApi>
+    await mountSuspended(defineComponent({ setup: () => {
+      api = useOrganizationApi()
+      return () => null
+    } }))
+    return () => api.getPermissionGroupsWithView('team-1')
+  }],
+  ['管理', async () => {
+    const api = useAdminPermissionGroupApi()
+    return () => api.getPermissionGroupsWithView({ scopeType: 'TEAM', scopeId: 7 })
+  }],
+] as const
+
+describe.each(PAGES)('%sの画面: 送る前に一度でも見えたグループは、作成の確認に使わない', (_, page) => {
+  it.each(OTHER_GETS)('画面の一覧より後の%sの取得にだけ現れた、他人の同じ内容のグループ', async (_, prepare) => {
+    const get = await prepare()
+    const w = await mountPage(page)
+    applyLate()
+    await get()
+    await failBeforeApplied(w)
+    await reload(w)
+    expect(records(w)).toHaveLength(1)
+    expect(find(w, 'pf-saved').exists()).toBe(false)
+  })
+})
+
+describe('割当ダイアログが一覧を採用しても、記録を照合する', () => {
+  const member = { userId: 42, displayName: '利用者42', roleName: 'MEMBER', permissionGroups: [] }
+  const mountDialog = () => mountSuspended(TeamMemberPermissionGroupsDialog, {
+    props: { visible: true, scopeType: 'team' as const, teamSlug: 'team-1', scopeId: 7, canGrantAdminOnly: true, member },
+    global: { stubs: primeStubs },
+  })
+  const record = () => recordUnknownCreation({
+    kind: 'groupCreate', scope: 'team:7', lists: ['team#7:groups'], tick: nextLoadTick(), name: '新しいグループ',
+    targetRole: 'MEMBER', permissions: ['MANAGE_SCHEDULES'], knownIds: new Set([1, 2, 3]),
+  }, unknownCreationSession())
+
+  it.each([
+    ['開いたときの取得', async () => {
+      record()
+      applyLate()
+      await mountDialog()
+      await settle()
+    }],
+    ['開いている間の取り直し', async () => {
+      const w = await mountDialog()
+      await settle()
+      record()
+      applyLate()
+      await (w.vm as unknown as { applyGroupList: (mark: number) => Promise<void> }).applyGroupList(Number.MAX_SAFE_INTEGER)
+      await settle()
+    }],
+  ] as const)('%s', async (_, adopt) => {
+    await adopt()
+    expect(unknownCreationsOf('team:7', 'groupCreate')).toHaveLength(0)
+  })
+})
+
 describe('記録は、そのスコープの画面にだけ出す', () => {
   it('管理画面でスコープを切り替えると出ず、戻ると出る', async () => {
     const w = await mountPage(AdminPermissionGroupsPage)
@@ -568,5 +638,17 @@ describe('管理画面の複製の結果が分からない', () => {
     await reload(w)
     expect(find(w, 'admin-pg-duplicate-unknown').exists()).toBe(false)
     expect(boundary.success).toHaveBeenCalledWith(i18nWith('confirmed', `${source.name} (コピー)`))
+  })
+
+  it('送る直前の照合にだけ現れた、他の管理者の複製を、今回の成功と取り違えない', async () => {
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const source = server.stored.find(group => group.id === 3)!
+    server.stored.push({ ...source, id: 90, name: `${source.name} (コピー)` })
+    server.rejectOnce = [503, 'COMMON_999']
+    boundary.success.mockClear()
+    await duplicate(w)
+    await reload(w)
+    expect(find(w, 'admin-pg-duplicate-unknown').exists()).toBe(true)
+    expect(boundary.success).not.toHaveBeenCalled()
   })
 })

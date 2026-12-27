@@ -500,7 +500,7 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
       // 今回取らなければ、前に取った行を(親が渡し直していない間は)引き継ぐ。
       read: read.kind === 'unread' ? currentRead.value : { target: read, parentGeneration: generation.value },
     }
-    confirmAdopted(listScopes(), fetched.data.listStarted)
+    confirmAdopted(listScopes(), fetched.data.listStarted, fetchedGroups)
     if (read.kind === 'present') notifyIfParentStale(read.row, context.userId, parentNotified)
     baselineKey = baselineOf(context.roleName, basis)
     // 割当が分からない（null）のは「割当なし」ではない。分かるときだけ基準の選択を作る。
@@ -595,7 +595,7 @@ async function adoptGroupList(context: MemberContext, seq: number, superseded: (
     snapshot.value = { ...previous, view: response.view, groups: response.data.data, assigned: kept }
     baselineKey = baselineOf(context.roleName, kept)
     removedNames.value = [...removedNames.value, ...gone]
-    confirmAdopted(listScopes(), started)
+    confirmAdopted(listScopes(), started, response.data.data)
   }
   catch (error) {
     if (superseded()) return

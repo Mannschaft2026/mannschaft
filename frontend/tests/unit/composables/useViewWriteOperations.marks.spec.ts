@@ -47,7 +47,7 @@ function request(hold: Hold, outcome: Outcome, userId = 42): ViewWriteRequest {
   return {
     target: member(userId),
     hold,
-    effect: { kind: 'groupCreate', content: { name: 'g', targetRole: 'MEMBER', permissions: [], knownIds: null } },
+    effect: { kind: 'groupCreate', content: { name: 'g', targetRole: 'MEMBER', permissions: [] } },
     sendable: () => 'target',
     verify: outcome === 'notSent'
       ? async () => { throw new Error('verify failed') }

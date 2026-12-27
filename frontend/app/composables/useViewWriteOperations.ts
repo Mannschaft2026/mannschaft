@@ -30,7 +30,7 @@
 import { LAPSED, useGenerationActivity } from '~/composables/useGenerationActivity'
 import { beginMemberRowWrite, beginMemberScopeWrite, memberWriteBusy, resetMemberRowWrites } from '~/composables/useMemberRowWrites'
 import { WRITE_CREATES, WRITE_RESYNC, type PermissionWrite } from '~/composables/writeResync'
-import { claimCreatedGroup, clearUnknownCreations, confirmUnknownCreations, dismissUnknownCreation, recordUnknownCreation, unknownCreationSession, unknownCreationsOf, type UnknownCreation } from '~/composables/unknownCreations'
+import { claimCreatedGroup, confirmUnknownCreations, dismissUnknownCreation, knownGroupIds, recordUnknownCreation, resetUnknownCreations, unknownCreationSession, unknownCreationsOf, type UnknownCreation } from '~/composables/unknownCreations'
 import { isUnknownWriteOutcome } from '~/utils/loadError'
 import type { StaleKind } from '~/utils/classifyStaleBaseline'
 import { computed, inject, provide, ref, type InjectionKey, type Ref } from 'vue'
@@ -254,8 +254,8 @@ function sweep(key: string): void {
  * 一時的な失敗で残ったロックは、ここ（次の取得の成功）で必ず解ける。画面ごとの値の変化の監視に解消を頼らない。
  * 一覧が値を持たないロック（メンバーの割当）と `foreign` のロックは、値を持つ画面の `fetchLatest` が解く（`hold` の契約）。
  */
-export function confirmAdopted(scopes: string[], started: number, groups?: Parameters<typeof confirmUnknownCreations>[2]): void {
-  if (groups) confirmUnknownCreations(scopes, started, groups)
+export function confirmAdopted(scopes: string[], started: number, groups: Parameters<typeof confirmUnknownCreations>[2]): void {
+  confirmUnknownCreations(scopes, started, groups)
   for (const [key, lock] of [...locks]) {
     if (writingKeys.has(key) || started <= lock.mark || !lock.lists.some(scope => scopes.includes(scope))) continue
     if (lock.listHeld && !lock.foreign) {
@@ -362,7 +362,7 @@ export function resetViewWriteLocks(): void {
   unconfirmedKeys.clear()
   resetMemberRowWrites()
   locks.clear()
-  clearUnknownCreations()
+  resetUnknownCreations()
   writingKeys.clear()
   unsettledKeys.clear()
   openInputs.clear()
@@ -872,6 +872,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     const startedView = currentScope()
     const startedLists = options.listScopes?.() ?? []
     let sentTick = 0
+    let sentKnownIds: ReturnType<typeof knownGroupIds> = null
     const startedSession = unknownCreationSession()
     /** スコープを切り替えた後の結果は、切替先の通知・入力に出さない。 */
     const sameScope = () => {
@@ -908,6 +909,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       sent = true
       advance('sent')
       sentTick = loadTick
+      sentKnownIds = knownGroupIds()
       const writing = request.write()
       track(writing)
       const response = await writing as { data?: { id?: unknown } } | null | undefined
@@ -925,7 +927,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         const startedScope = startedView
         if (unknown && startedScope !== null && (request.effect.kind === 'groupCreate' || request.effect.kind === 'groupDuplicate')) {
           const record = recordUnknownCreation({
-            ...request.effect.content, kind: request.effect.kind, scope: startedScope, lists: startedLists, tick: sentTick,
+            ...request.effect.content, kind: request.effect.kind, scope: startedScope, lists: startedLists, tick: sentTick, knownIds: sentKnownIds,
           }, startedSession)
           if (record) request.onUnknown?.(record)
         }

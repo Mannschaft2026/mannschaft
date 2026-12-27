@@ -1,3 +1,4 @@
+import { observeGroupList } from '~/composables/unknownCreations'
 import { extendedScopeViewHeaders, fetchWithView, type ExtendedScopeView } from '~/constants/extendedScopeView'
 import type { components } from '~/types/generated'
 import type { MemberResponse } from '~/types/member'
@@ -331,7 +332,7 @@ export function useOrganizationApi() {
   // === 権限グループ管理 ===
   /** 版付き（陣 A4-7 T8a）。表示版は一覧と一緒に持ち、割当・更新の保存に添える。 */
   async function getPermissionGroupsWithView(orgSlug: string) {
-    return fetchWithView<{ data: PermissionGroupResponse[] }>(api, `/api/v1/organizations/${orgSlug}/permission-groups`)
+    return fetchWithView<{ data: PermissionGroupResponse[] }>(api, `/api/v1/organizations/${orgSlug}/permission-groups`, {}, observeGroupList)
   }
 
   async function createPermissionGroup(

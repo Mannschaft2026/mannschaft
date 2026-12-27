@@ -19,11 +19,14 @@ export interface CreatedContent {
   readonly permissions: readonly string[]
   /** 複製元。 */
   readonly sourceId?: number
-  /** 送る前の一覧にあったグループ。分からなければ null（一覧では確認できたことにしない）。 */
-  readonly knownIds: ReadonlySet<number> | null
 }
 
 export interface UnknownCreation extends CreatedContent {
+  /**
+   * 送信を始める時点までに一度でも見えたグループ（`knownGroupIds`）。一覧を一度も見ていなければ null
+   * （一覧では確認できたことにしない）。
+   */
+  readonly knownIds: ReadonlySet<number> | null
   readonly id: number
   readonly kind: 'groupCreate' | 'groupDuplicate'
   /** `team:7` の形。 */
@@ -76,6 +79,29 @@ const claimedGroupIds = new Set<number>()
 export const claimCreatedGroup = (groupId: number): void => {
   claimedGroupIds.add(groupId)
 }
+/**
+ * これまでに取得したどれかの一覧にあったグループ。画面に出した一覧だけでなく、送る直前の照合など採用しない取得も
+ * 含める（`useTeamMembers` などの一覧の取得がここを通す）。ID だけなので、利用者が変わっても持ち続ける。
+ */
+const seenGroupIds = new Set<number>()
+let listSeen = false
+export function observeGroups(groups: readonly { id: number }[]): void {
+  listSeen = true
+  for (const group of groups) seenGroupIds.add(group.id)
+}
+/** グループ一覧の取得は、すべて応答をこれに渡す（`fetchWithView` の `onData`）。 */
+export function observeGroupList(body: { data?: readonly { id: number }[] } | null | undefined): void {
+  if (body?.data) observeGroups(body.data)
+}
+/** 送る前から存在したと分かるグループ。記録の `knownIds` はこれだけで作る。 */
+export const knownGroupIds = (): ReadonlySet<number> | null => listSeen ? new Set(seenGroupIds) : null
+
+/** テストで、前の試行の記録と見えたグループを持ち越さないためのもの。 */
+export function resetUnknownCreations(): void {
+  clearUnknownCreations()
+  seenGroupIds.clear()
+  listSeen = false
+}
 export function clearUnknownCreations(): void {
   session++
   claimedGroupIds.clear()
@@ -91,6 +117,7 @@ function isCreated(record: UnknownCreation, group: ListedGroup): boolean {
 
 /** 画面が採用した一覧（`started` に取得を始めた）で、作られたと確認できた記録を解消する。 */
 export function confirmUnknownCreations(scopes: readonly string[], started: number, groups: readonly ListedGroup[]): void {
+  observeGroups(groups)
   const listed = [...groups].sort((a, b) => a.id - b.id)
   // 記録は古い順に並んでいる。先に対応付けを決めてから解消する。
   const confirmed = new Set<UnknownCreation>()

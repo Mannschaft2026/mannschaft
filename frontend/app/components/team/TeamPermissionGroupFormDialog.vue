@@ -597,12 +597,11 @@ async function save() {
   /** この送信が反映されたか分からなかった場合の記録。 */
   let unknown: UnknownCreation | null = null
   const sentNames = catalog.value.filter(item => body.permissionIds.includes(item.id)).map(item => item.name)
-  const knownIds = props.groups ? new Set(props.groups.map(item => item.id)) : null
   await whileSaving(() => writes.run({
     target,
     hold: 'refetch',
     effect: groupId === null
-      ? { kind: 'groupCreate', content: { name: body.name, targetRole: body.targetRole, permissions: sentNames, knownIds } }
+      ? { kind: 'groupCreate', content: { name: body.name, targetRole: body.targetRole, permissions: sentNames } }
       : { kind: 'groupUpdate', members },
     onUnknown: (record) => {
       unknown = record

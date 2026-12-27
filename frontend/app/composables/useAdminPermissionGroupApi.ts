@@ -4,6 +4,7 @@
  * 同じファイルに範囲外の機能（通報など）の API があると、先行リリースのページ棚卸しがこの画面を「範囲内と範囲外が混在」と
  * 判定するため、権限グループだけを持つ。版付き（表示版を一覧と一緒に持ち、保存に添える）の扱いは `useExtendedScopeView` を参照。
  */
+import { observeGroupList } from '~/composables/unknownCreations'
 import { extendedScopeViewHeaders, fetchWithView, type ExtendedScopeView } from '~/constants/extendedScopeView'
 import type { AdminApiScope } from '~/composables/useAdminReportApi'
 
@@ -35,7 +36,7 @@ export function useAdminPermissionGroupApi() {
   async function getPermissionGroupsWithView(scope: AdminApiScope) {
     return fetchWithView<{ data: AdminPermissionGroup[] }>(api, '/api/v1/admin/permission-groups', {
       query: scope,
-    })
+    }, observeGroupList)
   }
 
   async function createPermissionGroup(

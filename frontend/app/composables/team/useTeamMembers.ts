@@ -1,3 +1,4 @@
+import { observeGroupList } from '~/composables/unknownCreations'
 import { extendedScopeViewHeaders, fetchWithView, type ExtendedScopeView } from '~/constants/extendedScopeView'
 import type { components } from '~/types/generated'
 import type { MemberResponse } from '~/types/member'
@@ -108,7 +109,7 @@ export function useTeamMembers() {
   /** BE（PermissionGroupRequest）は権限名ではなく permissionIds と targetRole を受け取る。 */
   /** 版付き（陣 A4-7 T8a）。表示版は一覧と一緒に持ち、割当・更新の保存に添える。 */
   async function getPermissionGroupsWithView(teamSlug: string) {
-    return fetchWithView<{ data: TeamPermissionGroup[] }>(api, `/api/v1/teams/${teamSlug}/permission-groups`)
+    return fetchWithView<{ data: TeamPermissionGroup[] }>(api, `/api/v1/teams/${teamSlug}/permission-groups`, {}, observeGroupList)
   }
 
   async function createPermissionGroup(
