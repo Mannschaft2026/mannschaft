@@ -23,6 +23,8 @@ import { captureScope } from '~/utils/captureScope'
 import { useDialogRetention, useRetainedRow } from '~/composables/useDialogRetention'
 import PermissionGroupContent from '~/components/team/PermissionGroupContent.vue'
 import { useConsentBasis } from '~/composables/useConsentBasis'
+import { parseIdText } from '~/utils/digitText'
+import { joinFetches } from '~/utils/joinFetches'
 import { classifyGroupStaleness, STALE_MESSAGE_KEYS } from '~/utils/classifyStaleBaseline'
 import { LAPSED, useGenerationActivity, liveRequest, SupersededError } from '~/composables/useGenerationActivity'
 import { isReadableFingerprint, permissionCountSummary, permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
@@ -130,10 +132,9 @@ async function fetchGroupsWithEditable(isSuperseded: () => boolean) {
   const scope = scopeKey()
   // 一覧の取得は操作可否も取り直す。先に始めた再確認は役目を引き継がれたので失効させる（進行中の表示も解く）。
   editableRetry.cancel()
-  const [response, state] = await Promise.all([
-    groupApi.getPermissionGroupsWithView(apiScope.value),
-    resolveEditable(isSuperseded),
-  ])
+  const [response, state] = await joinFetches<[Awaited<ReturnType<typeof groupApi.getPermissionGroupsWithView>>, Exclude<EditableState, 'checking'>]>(
+    [groupApi.getPermissionGroupsWithView(apiScope.value), resolveEditable(isSuperseded)],
+    value => value === 'readonly')
   return { view: response.view, data: { data: response.data.data, extra: { scope, state } } }
 }
 
@@ -228,15 +229,13 @@ const selectedGroup = ref<AdminPermissionGroup | null>(null)
  * blur・Enter まで遅れる部品は使わない）。
  */
 const assignInput = ref('')
-/** 入力が利用者 ID（全角数字を含む数字）として読めるときの値。 */
+/** 入力が利用者 ID（半角・全角の数字だけ）として読めるときの値。 */
 const assignUserId = computed<number | null>({
-  get: () => {
-    const text = assignInput.value.normalize('NFKC').trim()
-    const value = /^\d+$/.test(text) ? Number(text) : 0
-    return Number.isSafeInteger(value) && value > 0 ? value : null
-  },
+  get: () => parseIdText(assignInput.value),
   set: (value) => { assignInput.value = value === null ? '' : String(value) },
 })
+/** 打ち込んだ内容が ID として読めない（理由を出して、送らせない）。 */
+const assignInputInvalid = computed(() => assignInput.value !== '' && assignUserId.value === null)
 /** 割当の対象の今の内容を確かめられていない（照合で判定できなかった）。 */
 const assignUnverified = ref(false)
 
@@ -804,7 +803,8 @@ whenAdminGuardReady(ready, () => {
       <div class="flex flex-col gap-4">
         <div>
           <label for="admin-pg-assign-user" class="mb-1 block text-sm font-medium">{{ t('adminConsole.permissionGroups.userId') }}</label>
-          <InputText id="admin-pg-assign-user" v-model="assignInput" inputmode="numeric" autocomplete="off" class="w-full" :disabled="inputsLocked" />
+          <InputText id="admin-pg-assign-user" v-model="assignInput" inputmode="numeric" autocomplete="off" class="w-full" :disabled="inputsLocked" :invalid="assignInputInvalid" />
+          <small v-if="assignInputInvalid" class="mt-1 block text-red-500" data-testid="admin-pg-assign-user-invalid">{{ t('adminConsole.permissionGroups.userIdInvalid') }}</small>
         </div>
         <!-- 割り当てると同意になるので、付く権限をその場で見せる -->
         <PermissionGroupContent

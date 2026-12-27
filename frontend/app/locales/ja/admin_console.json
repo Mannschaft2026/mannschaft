@@ -184,7 +184,8 @@
       "delete": "削除",
       "cancel": "キャンセル",
       "assignTitle": "ユーザー割り当て: {name}",
-      "userId": "ユーザーID"
+      "userId": "ユーザーID",
+      "userIdInvalid": "ユーザーIDは数字だけで入力してください（1以上の整数）"
     },
     "personReports": {
     "destination": "送信先",

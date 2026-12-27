@@ -7,6 +7,7 @@
  * 権限喪失・対象消失（403・404）は一時的な失敗と必ず区別する（`loadError` は省けない）。
  */
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
+import { AccessLostError } from '~/utils/joinFetches'
 import type { GrantState } from '~/composables/usePermissionGroupList'
 
 export function useDialogRetention(input: {
@@ -27,17 +28,18 @@ export function useDialogRetention(input: {
     interrupted.value = false
     input.onLost(explained)
   }
-  watch([input.loadFailed, input.grant, input.generation, () => input.revoked?.() === true], () => {
+  watch([input.loadFailed, input.loadError, input.grant, input.generation, () => input.revoked?.() === true], () => {
     const failed = input.loadFailed.value
     if (input.revoked?.()) return lost(failed)
+    const grant = input.grant()
+    // 操作不可の確定は、一覧の一時的な失敗より優先する（一覧と同じ取得でも、再確認だけでも）。
+    if (grant === 'readonly' || input.loadError.value instanceof AccessLostError) return lost(false)
     if (failed) {
       const status = getLoadErrorHttpStatus(input.loadError.value)
       if (status === 403 || status === 404) return lost(true)
       interrupted.value = true
       return
     }
-    const grant = input.grant()
-    if (grant === 'readonly') return lost(false)
     if (grant === 'failed') interrupted.value = true
     else if (grant === 'editable') {
       interrupted.value = false

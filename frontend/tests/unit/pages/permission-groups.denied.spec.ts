@@ -228,7 +228,7 @@ describe('静的検査: 権限グループの画面の GET は入口を通る', 
   ])('%s', (file) => {
     const lines = readFileSync(resolve(process.cwd(), file), 'utf8').split('\n')
     /** 一覧の取得（`usePermissionGroupList` へ渡すもの・照合で入口に渡すもの）。 */
-    const LIST = /fetchGroupsWithGrant|fetch-groups=|const fetchGroups =|getPermissionGroupsWithView\(apiScope\.value\),$|typeof |useTeamMembers\(\)|listPermissionCatalogWithView \}/
+    const LIST = /fetchGroupsWithGrant|fetch-groups=|const fetchGroups =|getPermissionGroupsWithView\(apiScope\.value\), resolveEditable|typeof |useTeamMembers\(\)|listPermissionCatalogWithView \}/
     const outside = lines.filter((line, at) => /\b(getPermissionGroupsWithView|getMembers|listPermissionCatalogWithView)\b/.test(line)
       && !LIST.test(line)
       && !lines.slice(Math.max(0, at - 2), at + 1).some(near => near.includes('scopeFetch')))

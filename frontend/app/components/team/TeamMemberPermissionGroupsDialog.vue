@@ -11,7 +11,8 @@ import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { memberWriteBusy, type MemberRow } from '~/composables/useMemberRowWrites'
 import { useGenerationActivity, useLatestRequest, liveRequest } from '~/composables/useGenerationActivity'
 import { isReadableFingerprint, permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
-import { isTransientLoadError } from '~/utils/loadError'
+import { isTransientLoadError, isScopeNotFound } from '~/utils/loadError'
+import { joinFetches } from '~/utils/joinFetches'
 import { useConsentBasis } from '~/composables/useConsentBasis'
 import { assignmentKey, classifyGroupStaleness, classifyStaleness, STALE_MESSAGE_KEYS, withoutGroups, type Staleness } from '~/utils/classifyStaleBaseline'
 
@@ -244,11 +245,16 @@ function notifyIfParentStale(row: TargetRow, userId: number, alreadyNotified = f
  * （置き換え保存をさせない。親の一覧が更新されれば、開き直しで新しいページを取る）。
  */
 /** `isSuperseded` は、この取得を使う読み込み・操作が失効したか（失効後の失敗は、画面に反映しない）。 */
-async function fetchMemberRow({ scopeType, teamSlug, userId, listPage }: MemberContext, isSuperseded: () => boolean) {
+async function fetchMemberRow(
+  { scopeType, teamSlug, userId, listPage }: MemberContext,
+  isSuperseded: () => boolean,
+  marksPage?: () => boolean,
+) {
   const scopeApi = scopeType === 'organization' ? orgApi : teamApi
   const res = await scopeFetch(
     () => scopeApi.getMembers(teamSlug, { page: listPage.page, size: listPage.size }),
-    () => isSuperseded() || leftScope(scopeType, teamSlug)())
+    () => isSuperseded() || leftScope(scopeType, teamSlug)(),
+    marksPage)
   return res.data.find(m => m.userId === userId) ?? null
 }
 /**
@@ -803,11 +809,22 @@ async function save() {
     // 全置換なので、選択の前提（ロール・割当・選んだグループの属性）が編集を始めたままであることを送る直前に確かめる
     // （読めなければ送らない）。
     verify: async (isLapsed) => {
-      const [row, list] = await Promise.all([
-        fetchMemberRow(context, isLapsed),
-        scopeFetch<Awaited<ReturnType<typeof scopeApi.getPermissionGroupsWithView>>>(
+      // 片方の一時的な失敗で照合を終えると、後から届く 403・404 が失効扱いになる。両方を待つ。
+      /** 片方が一時的に失敗した（後の 403・404 は、ページ全体の判定を親に任せる）。 */
+      let broken = false
+      const marksPage = () => !broken
+      function noting<T>(work: Promise<T>): Promise<T> {
+        return work.catch((error: unknown) => {
+          broken ||= !isScopeNotFound(error)
+          throw error
+        })
+      }
+      const [row, list] = await joinFetches<[Awaited<ReturnType<typeof fetchMemberRow>>, Awaited<ReturnType<typeof scopeApi.getPermissionGroupsWithView>>]>([
+        noting(fetchMemberRow(context, isLapsed, marksPage)),
+        noting(scopeFetch<Awaited<ReturnType<typeof scopeApi.getPermissionGroupsWithView>>>(
           () => scopeApi.getPermissionGroupsWithView(context.teamSlug),
-          () => isLapsed() || leftScope(context.scopeType, context.teamSlug)()),
+          () => isLapsed() || leftScope(context.scopeType, context.teamSlug)(),
+          marksPage)),
       ])
       // 対象を切り替えた後は、今の対象の状態を書き換えない。
       if (isLapsed()) return

@@ -184,7 +184,8 @@
       "delete": "Eliminar",
       "cancel": "Cancelar",
       "assignTitle": "Asignar a usuario: {name}",
-      "userId": "ID de usuario"
+      "userId": "ID de usuario",
+      "userIdInvalid": "Introduce el ID de usuario solo con cifras (un número entero de 1 o más)"
     },
     "personReports": {
     "destination": "Destino",

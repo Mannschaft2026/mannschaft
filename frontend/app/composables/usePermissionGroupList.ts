@@ -10,7 +10,8 @@
  * - `load`・`refresh`・`reloadSince` は、呼び出しの応答を反映できたか（`ReloadResult`）を返す。画面の破棄の後は取りに行かない。
  * - `generation` は取得に成功するたびに進む。開いているダイアログはこれを見て選択を初期化する。
  */
-import { getLoadErrorHttpStatus } from '~/utils/loadError'
+import { getLoadErrorHttpStatus, isScopeNotFound } from '~/utils/loadError'
+import { AccessLostError, joinFetches } from '~/utils/joinFetches'
 import { useLatestRequest } from '~/composables/useGenerationActivity'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { confirmAdopted, nextLoadTick, subscribeScopeWrites, type ReloadResult } from '~/composables/useViewWriteOperations'
@@ -40,7 +41,8 @@ export async function fetchGroupsWithGrant<T>(
       return status === 403 || status === 404 ? 'readonly' : 'failed'
     }
   }
-  const [response, state] = await Promise.all([list(), grant()])
+  const [response, state] = await joinFetches<[Viewed<{ data: T[] }>, GrantState]>(
+    [list(), grant()], value => value === 'readonly')
   return { view: response.view, data: { data: response.data.data, extra: { slug, state } } }
 }
 
@@ -115,14 +117,20 @@ export function usePermissionGroupList<T, E = never>(
     }
     if (!keepShown) loading.value = true
     reloading.value = true
+    let lost = false
     try {
       const listed = scopes()
       /** 採用する応答の取得を始めた番号。 */
       let started = 0
       const superseded = () => seq !== requestSeq || disposed
+      /** 最後の取得で操作不可が確定した（表示版の食い違いで採用できなくても、喪失は残す）。 */
       const response = await fetchConsistent(() => {
         started = nextLoadTick()
-        return fetcher(superseded)
+        lost = false
+        return fetcher(superseded).then((response) => {
+          lost = (response.data.extra as { state?: GrantState } | undefined)?.state === 'readonly'
+          return response
+        })
       }, superseded)
       // 取得の中の確認からここまでに、後の取得や破棄が入りうる。反映の直前に同期して確かめる。
       if (!response || superseded()) return 'discarded'
@@ -138,7 +146,7 @@ export function usePermissionGroupList<T, E = never>(
       groups.value = []
       extra.value = undefined
       loadFailed.value = true
-      loadError.value = error
+      loadError.value = lost && !isScopeNotFound(error) ? new AccessLostError(error) : error
     }
     if (seq !== requestSeq) return 'discarded'
     loading.value = false
