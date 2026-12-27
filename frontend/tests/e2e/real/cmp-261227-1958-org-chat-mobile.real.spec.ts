@@ -37,7 +37,7 @@ const TEXT = {
 const softExpect = expect.configure({ soft: true, timeout: 3_000 })
 const PHONE = { isMobile: true, hasTouch: true, deviceScaleFactor: 2 }
 
-type Channel = { id: number, name: string, longBody: string }
+type Channel = { id: number, name: string, longBody: string, postId: number }
 type User = { id: number, name: string }
 
 // 押せない部品があるときは、テスト全体の制限時間を待たずに落とす
@@ -75,8 +75,8 @@ async function createChannelWithPost(prefix: string, body: string): Promise<Chan
     channelType: 'ORG_PUBLIC', organizationId: org.data.numericId, name, memberUserIds: [partner.id],
   })
   createdChannelIds.push(id)
-  await postData(admin, `/chat/channels/${id}/messages`, { body })
-  return { id, name, longBody: body }
+  const post = await postData<{ id: number }>(admin, `/chat/channels/${id}/messages`, { body })
+  return { id, name, longBody: body, postId: post.id }
 }
 
 /** 招待リンクで組織に参加し、利用者を返す。 */
@@ -126,6 +126,10 @@ const input = (page: Page) => page.getByTestId('team-chat-input')
 const sendButton = (page: Page) => page.getByTestId('chat-send-btn')
 const backButton = (page: Page) => page.getByRole('button', { name: TEXT.back })
 const message = (page: Page, body: string) => page.getByTestId('chat-message').getByText(body, { exact: true })
+const threadPanel = (page: Page) => page.getByTestId('chat-thread-panel')
+const threadInput = (page: Page) => page.getByTestId('thread-reply-input')
+const threadSendButton = (page: Page) => page.getByTestId('thread-reply-send')
+const threadCloseButton = (page: Page) => threadPanel(page).getByRole('button').first()
 const conversationTitle = (page: Page, name: string) => frame(page).getByRole('heading', { level: 3, name, exact: true })
 
 async function openChat(page: Page, email: string): Promise<void> {
@@ -171,6 +175,20 @@ async function expectFullyVisible(page: Page, target: Locator, name: string): Pr
   await frame(page).scrollIntoViewIfNeeded()
   softExpect(await clippedBy(target), `${name} が枠内に収まる`).toEqual([])
   await softExpect(target, `${name} が画面内に全部見える`).toBeInViewport({ ratio: 1 })
+}
+
+/** 枠内に見えていて、中心と左端を押したとき他の部品に取られない。 */
+async function expectOnTop(page: Page, target: Locator, name: string): Promise<void> {
+  await expectFullyVisible(page, target, name)
+  const covered = await target.evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    const y = box.top + box.height / 2
+    return ([['中心', box.left + box.width / 2], ['左端', box.left + 4]] as const).flatMap(([place, x]) => {
+      const hit = document.elementFromPoint(x, y)
+      return hit && el.contains(hit) ? [] : [`${place}(${Math.round(x)}, ${Math.round(y)}) は ${hit?.closest('[data-testid]')?.getAttribute('data-testid') ?? hit?.className} が受け取る`]
+    })
+  })
+  softExpect(covered, `${name} に他の部品が重ならない`).toEqual([])
 }
 
 async function expectNoSidewaysScroll(page: Page): Promise<void> {
@@ -223,6 +241,26 @@ async function send(page: Page): Promise<string> {
   expect(saved.status()).toBe(200)
   expect(await saved.text(), 'BE に保存されている').toContain(body)
   return body
+}
+
+/** 投稿のメニューから返信（スレッド）を開く。 */
+async function openThread(page: Page): Promise<void> {
+  await message(page, channel.longBody).click({ button: 'right' })
+  await page.locator('[data-testid="context-menu-item"][data-key="reply"]').click()
+  await expect(threadPanel(page).getByText(channel.longBody, { exact: true })).toBeVisible({ timeout: 15_000 })
+  // 右から滑り込む動きが終わってから位置を測る
+  await threadPanel(page).evaluate((el) => Promise.all((el.parentElement ?? el).getAnimations().map((a) => a.finished)))
+}
+
+/** 返信を送り、スレッドの画面と BE の両方に入ったことを確かめる。 */
+async function sendReply(page: Page): Promise<void> {
+  const body = `スレッドへの返信 ${Date.now()}`
+  await threadInput(page).fill(body)
+  await threadSendButton(page).click()
+  await expect(threadPanel(page).getByText(body, { exact: true })).toBeVisible({ timeout: 15_000 })
+  const saved = await page.request.get(`${API}/chat/messages/${channel.postId}/thread`)
+  expect(saved.status()).toBe(200)
+  expect(await saved.text(), 'BE に返信として保存されている').toContain(body)
 }
 
 /** 開いたダイアログで操作し、作られた会話の ID を後始末に載せる。 */
@@ -278,6 +316,32 @@ for (const viewport of [{ width: 360, height: 800 }, { width: 390, height: 844 }
       await channelRow(page).click()
       await expectConversationOnly(page, channel.name)
       await expect(message(page, body)).toBeVisible()
+    })
+
+    test('ADMIN: 書きかけを残して返信を開く → 返信を送る → 閉じると書きかけが残っている', async ({ page }) => {
+      await openChat(page, ADMIN)
+      await channelRow(page).click({ timeout: 30_000 })
+      await expect(message(page, channel.longBody)).toBeVisible({ timeout: 15_000 })
+      const draft = '本体の書きかけ'
+      await input(page).fill(draft)
+
+      await openThread(page)
+      await expectOnTop(page, threadPanel(page), 'スレッド欄')
+      await expectOnTop(page, threadInput(page), '返信の入力欄')
+      await expectOnTop(page, threadSendButton(page), '返信の送信ボタン')
+      await expectOnTop(page, threadCloseButton(page), '閉じるボタン')
+      await expectNoSidewaysScroll(page)
+      await input(page).evaluate((el: HTMLElement) => el.focus())
+      await softExpect(input(page), '覆われた本体の入力欄にフォーカスが入らない').not.toBeFocused()
+
+      await sendReply(page)
+
+      await threadCloseButton(page).click()
+      await expect(threadPanel(page)).toHaveCount(0)
+      await expectConversationOnly(page, channel.name)
+      await expect(input(page)).toHaveValue(draft)
+      const posts = await page.request.get(`${API}/chat/channels/${channel.id}/messages`)
+      expect(await posts.text(), '書きかけを送っていない').not.toContain(draft)
     })
 
     test('ADMIN: 途中で折り返せない長い URL の投稿があっても、入力欄と送信ボタンが見える', async ({ page }) => {
@@ -386,6 +450,22 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 768, height: 1024
 
 test.describe('1280px', () => {
   test.use({ viewport: { width: 1280, height: 720 } })
+
+  test('ADMIN: 返信を開くと、会話の横に幅 320px のスレッドが並び、両方に書ける', async ({ page }) => {
+    await openChat(page, ADMIN)
+    await channelRow(page).click({ timeout: 30_000 })
+    await expect(message(page, channel.longBody)).toBeVisible({ timeout: 15_000 })
+    await openThread(page)
+
+    expect(await widthOf(threadPanel(page))).toBeCloseTo(320, 0)
+    await expectOnTop(page, input(page), '本体の入力欄')
+    await expectOnTop(page, sendButton(page), '本体の送信ボタン')
+    await expectOnTop(page, threadInput(page), '返信の入力欄')
+    await expectOnTop(page, threadSendButton(page), '返信の送信ボタン')
+    await expectOnTop(page, threadCloseButton(page), '閉じるボタン')
+    await sendReply(page)
+    await send(page)
+  })
 
   test('ADMIN: DM・Zimmer を作ると、一覧の横にその会話が開く', async ({ page }) => {
     await openChat(page, ADMIN)
