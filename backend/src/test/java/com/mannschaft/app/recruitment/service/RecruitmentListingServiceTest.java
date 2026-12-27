@@ -1,5 +1,6 @@
 package com.mannschaft.app.recruitment.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -33,10 +34,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Optional;
 import java.lang.reflect.Field;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -61,6 +62,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("RecruitmentListingService 単体テスト")
 class RecruitmentListingServiceTest {
+
+    @Mock private ScopeLifecycleLockService scopeLifecycleLockService;
 
     @Mock
     private RecruitmentListingRepository listingRepository;
@@ -355,7 +358,8 @@ class RecruitmentListingServiceTest {
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
             assertThatThrownBy(() -> service.update(
-                    LISTING_ID, USER_ID, personalUpdateWithVisibility(RecruitmentVisibility.PUBLIC)))
+                    LISTING_ID, USER_ID, personalUpdateWithVisibility(RecruitmentVisibility.PUBLIC),
+                            new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
@@ -387,7 +391,8 @@ class RecruitmentListingServiceTest {
                     .build();
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
-            assertThatThrownBy(() -> service.publish(LISTING_ID, USER_ID))
+            assertThatThrownBy(() -> service.publish(LISTING_ID, USER_ID,
+                    new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(MarketErrorCode.PERSONAL_VISIBILITY_NOT_ALLOWED);
@@ -516,7 +521,8 @@ class RecruitmentListingServiceTest {
 
             assertThatThrownBy(() -> service.update(LISTING_ID, USER_ID,
                     new UpdateRecruitmentListingRequest(null, null, null, null, null, null, null,
-                            null, null, null, null, null, null, null, null, null, null, null, null, null, null)))
+                            null, null, null, null, null, null, null, null, null, null, null, null, null, null),
+                                    new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
@@ -598,7 +604,8 @@ class RecruitmentListingServiceTest {
                     null, null, null,
                     null, null); // F22.1 prefectureCode, cityCode, regions, payeeKind, payeeUserId
 
-            assertThatThrownBy(() -> service.update(LISTING_ID, USER_ID, request))
+            assertThatThrownBy(() -> service.update(LISTING_ID, USER_ID, request,
+                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.CAPACITY_BELOW_CONFIRMED);
@@ -613,7 +620,7 @@ class RecruitmentListingServiceTest {
                     new UpdateRecruitmentListingRequest(null, null, null, null, null, null, null,
                             null, null, null, null, null, null, null, null, null,
                             null, null, null,
-                            null, null)))
+                            null, null), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
@@ -662,7 +669,8 @@ class RecruitmentListingServiceTest {
                     .willReturn(Optional.of(personalListing(RecruitmentListingStatus.DRAFT)));
 
             assertThatThrownBy(() -> service.cancelByAdmin(LISTING_ID, USER_ID,
-                    new CancelRecruitmentListingRequest("test")))
+                    new CancelRecruitmentListingRequest("test"),
+                            new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L)))
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
         }
@@ -754,7 +762,8 @@ class RecruitmentListingServiceTest {
             RecruitmentListingEntity listing = personalListing(RecruitmentListingStatus.DRAFT);
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
-            assertThatThrownBy(() -> service.archive(LISTING_ID, USER_ID))
+            assertThatThrownBy(() -> service.archive(LISTING_ID, USER_ID,
+                    new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L)))
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
 
@@ -910,7 +919,7 @@ class RecruitmentListingServiceTest {
             RecruitmentListingEntity listing = buildListingWithConfirmed(0);
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
-            service.archive(LISTING_ID, USER_ID);
+            service.archive(LISTING_ID, USER_ID, new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
 
             assertThat(listing.getDeletedAt())
                     .as("論理削除自体は従来どおり行われること")
@@ -951,7 +960,8 @@ class RecruitmentListingServiceTest {
             given(participantRepository.findByIdForUpdate(participantId)).willReturn(Optional.of(participant));
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
-            service.confirmApplication(participantId, USER_ID);
+            service.confirmApplication(LISTING_ID, participantId, USER_ID,
+                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
 
             verify(eventPublisher).publishEvent(org.mockito.ArgumentMatchers.argThat((Object event) ->
                     event instanceof com.mannschaft.app.recruitment.event.RecruitmentNotificationEvent e

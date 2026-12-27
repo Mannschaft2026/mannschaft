@@ -119,7 +119,8 @@ class MarketFinalizeIntegrationTest extends AbstractMySqlIntegrationTest {
 
         ApplyToRecruitmentRequest request = new ApplyToRecruitmentRequest(
                 RecruitmentParticipantType.USER, null, null);
-        participantService.apply(id, APPLICANT_USER_ID, request);
+        participantService.apply(id, APPLICANT_USER_ID, request,
+                new RecruitmentMutationScope(RecruitmentScopeType.TEAM, OWNER_TEAM_ID, 0L));
 
         assertThat(applicationEvents.stream(MarketListingReachedFullEvent.class))
                 .as("OPEN→FULL 境界を検知し、最終認証通知のイベントを publish する")
@@ -135,7 +136,8 @@ class MarketFinalizeIntegrationTest extends AbstractMySqlIntegrationTest {
 
         ApplyToRecruitmentRequest request = new ApplyToRecruitmentRequest(
                 RecruitmentParticipantType.USER, null, null);
-        participantService.apply(id, APPLICANT_USER_ID, request);
+        participantService.apply(id, APPLICANT_USER_ID, request,
+                new RecruitmentMutationScope(RecruitmentScopeType.TEAM, OWNER_TEAM_ID, 0L));
 
         assertThat(applicationEvents.stream(MarketListingReachedFullEvent.class)).isEmpty();
     }

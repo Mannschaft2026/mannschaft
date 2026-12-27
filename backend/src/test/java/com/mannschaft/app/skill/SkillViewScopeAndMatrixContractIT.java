@@ -32,6 +32,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -110,6 +114,9 @@ class SkillViewScopeAndMatrixContractIT extends AbstractMySqlIntegrationTest {
 
     @MockitoBean
     private R2StorageService r2StorageService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @PersistenceContext
     private EntityManager em;
@@ -811,7 +818,33 @@ class SkillViewScopeAndMatrixContractIT extends AbstractMySqlIntegrationTest {
         return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
+    /** 所有側のPRIMARY独立照会から見える親だけをcommitし、資格・利用者は従来どおりrollbackする。 */
     private Long insertTeam(String name) {
+        return fixtureTransaction().execute(status -> insertCommittedTeam(name));
+    }
+
+    private TransactionTemplate fixtureTransaction() {
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return tx;
+    }
+
+    @AfterTransaction
+    void cleanupCommittedParents() {
+        SecurityContextHolder.clearContext();
+        List<Long> teams = java.util.stream.Stream.of(teamAId, teamBId)
+                .filter(java.util.Objects::nonNull).toList();
+        if (!teams.isEmpty()) {
+            fixtureTransaction().executeWithoutResult(status -> {
+                em.createNativeQuery("DELETE FROM scope_lifecycle_locks WHERE scope_kind = 'TEAM' AND scope_id IN (:ids)")
+                        .setParameter("ids", teams).executeUpdate();
+                em.createNativeQuery("DELETE FROM teams WHERE id IN (:ids)")
+                        .setParameter("ids", teams).executeUpdate();
+            });
+        }
+    }
+
+    private Long insertCommittedTeam(String name) {
         em.createNativeQuery(
                         "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                                 + "created_at, updated_at) "

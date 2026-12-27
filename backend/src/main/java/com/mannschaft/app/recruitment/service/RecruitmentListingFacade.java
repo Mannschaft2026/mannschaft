@@ -4,6 +4,9 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.recruitment.RecruitmentDistributionTargetType;
@@ -20,6 +23,7 @@ import com.mannschaft.app.recruitment.dto.RecruitmentTemplateUpdateRequest;
 import com.mannschaft.app.recruitment.dto.UpdateRecruitmentListingRequest;
 import com.mannschaft.app.recruitment.service.RecruitmentListingService.ListingAccessScope;
 import com.mannschaft.app.recruitment.service.RecruitmentTemplateService.TemplateAccessScope;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -70,6 +74,9 @@ public class RecruitmentListingFacade {
     private final ContentVisibilityChecker visibilityChecker;
     /** 在籍・存在を知り得る者の判定に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
+    private final TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
+    private final OrganizationWaiverScopeLifecycleQuery organizationLifecycleQuery;
 
     // ===========================================
     // 募集の書込系
@@ -84,8 +91,11 @@ public class RecruitmentListingFacade {
      * @return 更新後の募集
      */
     public RecruitmentListingResponse update(Long listingId, Long userId, UpdateRecruitmentListingRequest request) {
-        requireListingAdmin(userId, listingService.resolveListingScope(listingId), false);
-        return listingService.update(listingId, userId, request);
+        ListingAccessScope scope = listingService.resolveListingScope(listingId);
+        RecruitmentMutationScope mutation = readMutationScope(scope.scopeType(), scope.scopeId());
+        requireListingAdmin(userId, scope, false);
+        requireScopeAlive(mutation, RecruitmentErrorCode.LISTING_NOT_FOUND);
+        return listingService.update(listingId, userId, request, mutation);
     }
 
     /**
@@ -96,8 +106,11 @@ public class RecruitmentListingFacade {
      * @return 公開後の募集
      */
     public RecruitmentListingResponse publish(Long listingId, Long userId) {
-        requireListingAdmin(userId, listingService.resolveListingScope(listingId), true);
-        return listingService.publish(listingId, userId);
+        ListingAccessScope scope = listingService.resolveListingScope(listingId);
+        RecruitmentMutationScope mutation = readMutationScope(scope.scopeType(), scope.scopeId());
+        requireListingAdmin(userId, scope, true);
+        requireScopeAlive(mutation, RecruitmentErrorCode.LISTING_NOT_FOUND);
+        return listingService.publish(listingId, userId, mutation);
     }
 
     /**
@@ -109,8 +122,11 @@ public class RecruitmentListingFacade {
      * @return 中止後の募集
      */
     public RecruitmentListingResponse cancel(Long listingId, Long userId, CancelRecruitmentListingRequest request) {
-        requireListingAdmin(userId, listingService.resolveListingScope(listingId), false);
-        return listingService.cancelByAdmin(listingId, userId, request);
+        ListingAccessScope scope = listingService.resolveListingScope(listingId);
+        RecruitmentMutationScope mutation = readMutationScope(scope.scopeType(), scope.scopeId());
+        requireListingAdmin(userId, scope, false);
+        requireScopeAlive(mutation, RecruitmentErrorCode.LISTING_NOT_FOUND);
+        return listingService.cancelByAdmin(listingId, userId, request, mutation);
     }
 
     /**
@@ -120,8 +136,11 @@ public class RecruitmentListingFacade {
      * @param userId    操作者
      */
     public void archive(Long listingId, Long userId) {
-        requireListingAdmin(userId, listingService.resolveListingScope(listingId), false);
-        listingService.archive(listingId, userId);
+        ListingAccessScope scope = listingService.resolveListingScope(listingId);
+        RecruitmentMutationScope mutation = readMutationScope(scope.scopeType(), scope.scopeId());
+        requireListingAdmin(userId, scope, false);
+        requireScopeAlive(mutation, RecruitmentErrorCode.LISTING_NOT_FOUND);
+        listingService.archive(listingId, userId, mutation);
     }
 
     /**
@@ -146,8 +165,11 @@ public class RecruitmentListingFacade {
      */
     public List<RecruitmentDistributionTargetResponse> setDistributionTargets(
             Long listingId, Long userId, List<RecruitmentDistributionTargetType> targetTypes) {
-        requireListingAdmin(userId, listingService.resolveListingScope(listingId), true);
-        return listingService.setDistributionTargets(listingId, targetTypes);
+        ListingAccessScope scope = listingService.resolveListingScope(listingId);
+        RecruitmentMutationScope mutation = readMutationScope(scope.scopeType(), scope.scopeId());
+        requireListingAdmin(userId, scope, true);
+        requireScopeAlive(mutation, RecruitmentErrorCode.LISTING_NOT_FOUND);
+        return listingService.setDistributionTargets(listingId, targetTypes, mutation);
     }
 
     /**
@@ -172,8 +194,11 @@ public class RecruitmentListingFacade {
      * @return 更新後の参加者
      */
     public RecruitmentParticipantResponse markAttended(Long listingId, Long participantId, Long userId) {
-        requireListingAdmin(userId, listingService.resolveListingScope(listingId), false);
-        return participantService.markAttended(listingId, participantId, userId);
+        ListingAccessScope scope = listingService.resolveListingScope(listingId);
+        RecruitmentMutationScope mutation = readMutationScope(scope.scopeType(), scope.scopeId());
+        requireListingAdmin(userId, scope, false);
+        requireScopeAlive(mutation, RecruitmentErrorCode.LISTING_NOT_FOUND);
+        return participantService.markAttended(listingId, participantId, userId, mutation);
     }
 
     // ===========================================
@@ -222,6 +247,7 @@ public class RecruitmentListingFacade {
      */
     public RecruitmentParticipantResponse apply(Long listingId, Long userId, ApplyToRecruitmentRequest request) {
         ListingAccessScope scope = listingService.resolveListingScope(listingId);
+        RecruitmentMutationScope mutation = readMutationScope(scope.scopeType(), scope.scopeId());
         boolean ownPersonalListing = scope.scopeType() == RecruitmentScopeType.PERSONAL
                 && Objects.equals(scope.scopeId(), userId);
         if (!ownPersonalListing && !visibilityChecker.canView(ReferenceType.RECRUITMENT_LISTING, listingId, userId)) {
@@ -236,7 +262,8 @@ public class RecruitmentListingFacade {
             // 是正前と同じ拒否（assertCanView: deny は VISIBILITY_001 の 403、不在は VISIBILITY_004 の 404）。
             visibilityChecker.assertCanView(ReferenceType.RECRUITMENT_LISTING, listingId, userId);
         }
-        return participantService.apply(listingId, userId, request);
+        requireScopeAlive(mutation, RecruitmentErrorCode.LISTING_NOT_FOUND);
+        return participantService.apply(listingId, userId, request, mutation);
     }
 
     // ===========================================
@@ -276,8 +303,11 @@ public class RecruitmentListingFacade {
      */
     public RecruitmentTemplateResponse updateTemplate(
             Long templateId, Long userId, RecruitmentTemplateUpdateRequest request) {
-        requireTemplateAdmin(userId, templateService.resolveTemplateScope(templateId));
-        return templateService.update(templateId, request);
+        TemplateAccessScope scope = templateService.resolveTemplateScope(templateId);
+        RecruitmentMutationScope mutation = readMutationScope(scope.scopeType(), scope.scopeId());
+        requireTemplateAdmin(userId, scope);
+        requireScopeAlive(mutation, RecruitmentErrorCode.TEMPLATE_NOT_FOUND);
+        return templateService.update(templateId, request, mutation);
     }
 
     /**
@@ -287,13 +317,37 @@ public class RecruitmentListingFacade {
      * @param userId     操作者
      */
     public void archiveTemplate(Long templateId, Long userId) {
-        requireTemplateAdmin(userId, templateService.resolveTemplateScope(templateId));
-        templateService.archive(templateId);
+        TemplateAccessScope scope = templateService.resolveTemplateScope(templateId);
+        RecruitmentMutationScope mutation = readMutationScope(scope.scopeType(), scope.scopeId());
+        requireTemplateAdmin(userId, scope);
+        requireScopeAlive(mutation, RecruitmentErrorCode.TEMPLATE_NOT_FOUND);
+        templateService.archive(templateId, mutation);
     }
 
     // ===========================================
     // 共通
     // ===========================================
+
+    private RecruitmentMutationScope readMutationScope(RecruitmentScopeType type, Long id) {
+        ScopeLifecycleKind kind = RecruitmentMutationScope.lifecycleKind(type);
+        long generation = kind == null ? 0L : scopeLifecycleLockService.readGeneration(kind, id);
+        return new RecruitmentMutationScope(type, id, generation);
+    }
+
+    private void requireScopeAlive(RecruitmentMutationScope mutation, RecruitmentErrorCode notFound) {
+        ScopeLifecycleKind kind = RecruitmentMutationScope.lifecycleKind(mutation.type());
+        if (kind == null) {
+            return;
+        }
+        boolean alive = (kind == ScopeLifecycleKind.TEAM
+                ? teamLifecycleQuery.readCommittedState(mutation.id())
+                : organizationLifecycleQuery.readCommittedState(mutation.id()))
+                .filter(state -> !state.deleted())
+                .isPresent();
+        if (!alive) {
+            throw new BusinessException(notFound);
+        }
+    }
 
     /**
      * 募集スコープの ADMIN/DEPUTY_ADMIN（user_roles）を要求する。是正前の {@code checkAdminOrAbove} と同じ判定

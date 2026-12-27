@@ -1,5 +1,8 @@
 package com.mannschaft.app.school.service;
 
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.school.dto.LocationChangeResponse;
 import com.mannschaft.app.school.entity.AttendanceLocation;
@@ -32,6 +35,8 @@ import java.util.Set;
 @RequiredArgsConstructor
 @Slf4j
 public class AttendanceLocationService {
+
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
 
     private final DailyAttendanceRecordRepository dailyAttendanceRecordRepository;
     private final PeriodAttendanceRecordRepository periodAttendanceRecordRepository;
@@ -72,7 +77,9 @@ public class AttendanceLocationService {
             Long teamId, Long studentUserId, LocalDate attendanceDate,
             AttendanceLocation fromLocation, AttendanceLocation toLocation,
             Integer changedAtPeriod, LocalTime changedAtTime,
-            AttendanceLocationChangeReason reason, String note, Long operatorUserId) {
+            AttendanceLocationChangeReason reason, String note, Long operatorUserId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(
+                ScopeLifecycleKind.TEAM, teamId, expectedGeneration, CommonErrorCode.COMMON_002);
 
         // 認可（AC-13: 日次登録権 R）と対象生徒の在籍確認は、トランザクションの外の
         // AttendanceLocationFacade で済ませてから呼ばれる（本メソッドは認可を持たない）。

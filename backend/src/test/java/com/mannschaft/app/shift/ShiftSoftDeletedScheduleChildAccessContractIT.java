@@ -211,7 +211,7 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
         orphanRequestId = orphanRequest.getId();
 
         // 親を論理削除する（@SQLRestriction により以降 findById 等は見えなくなる）。
-        scheduleService.deleteSchedule(deletedScheduleId, adminId);
+        scheduleService.deleteSchedule(deletedScheduleId, adminId, teamId, 0L);
 
         em.flush();
         em.clear();
@@ -487,7 +487,7 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
         willThrow(new RuntimeException("AC-3 枠更新失敗"))
                 .given(slotRepository).softDeleteByScheduleId(liveScheduleId);
         TestTransaction.start();
-        assertThatThrownBy(() -> scheduleService.deleteSchedule(liveScheduleId, adminId))
+        assertThatThrownBy(() -> scheduleService.deleteSchedule(liveScheduleId, adminId, teamId, 0L))
                 .isInstanceOf(RuntimeException.class)
                 .hasMessage("AC-3 枠更新失敗");
         TestTransaction.end();
@@ -523,7 +523,7 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
                     Thread.currentThread().interrupt();
                     throw new IllegalStateException(e);
                 }
-                scheduleService.deleteSchedule(liveScheduleId, adminId);
+                scheduleService.deleteSchedule(liveScheduleId, adminId, teamId, 0L);
             }));
             Future<?> creation = executor.submit(() -> {
                 assertThat(parentLocked.await(5, TimeUnit.SECONDS)).isTrue();
@@ -735,14 +735,14 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
         Statistics statistics = em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
         statistics.setStatisticsEnabled(true);
         statistics.clear();
-        scheduleService.deleteSchedule(oneChildSchedule, systemAdminId);
+        scheduleService.deleteSchedule(oneChildSchedule, systemAdminId, teamId, 0L);
         em.flush();
         long oneChildStatements = statistics.getPrepareStatementCount();
 
         em.clear();
         statistics.clear();
         clearInvocations(scheduleRepository, assignmentRepository, requestRepository, slotRepository);
-        scheduleService.deleteSchedule(twoHundredChildSchedule, systemAdminId);
+        scheduleService.deleteSchedule(twoHundredChildSchedule, systemAdminId, teamId, 0L);
         em.flush();
         long twoHundredChildStatements = statistics.getPrepareStatementCount();
 
@@ -790,7 +790,7 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
         TestTransaction.end();
 
         new TransactionTemplate(transactionManager).executeWithoutResult(
-                status -> scheduleService.deleteSchedule(liveScheduleId, adminId));
+                status -> scheduleService.deleteSchedule(liveScheduleId, adminId, teamId, 0L));
 
         assertThatThrownBy(() -> new TransactionTemplate(transactionManager).executeWithoutResult(
                 status -> slotRepository.saveAndFlush(staleSlot)))

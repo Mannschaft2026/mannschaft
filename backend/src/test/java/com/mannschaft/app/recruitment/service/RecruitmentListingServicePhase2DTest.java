@@ -1,5 +1,6 @@
 package com.mannschaft.app.recruitment.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.notification.service.NotificationHelper;
 import com.mannschaft.app.recruitment.RecruitmentMapper;
@@ -24,9 +25,9 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Optional;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -54,6 +55,8 @@ import static org.mockito.Mockito.verify;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("RecruitmentListingService Phase2-D 複数地域募集（N:N）")
 class RecruitmentListingServicePhase2DTest {
+
+    @Mock private ScopeLifecycleLockService scopeLifecycleLockService;
 
     @Mock
     private RecruitmentListingRepository listingRepository;
@@ -196,7 +199,8 @@ class RecruitmentListingServicePhase2DTest {
 
         // regions=null・prefecture/city とも null → 地域変更なし。
         UpdateRecruitmentListingRequest request = updateRequest(null, null, null);
-        service.update(LISTING_ID, USER_ID, request);
+        service.update(LISTING_ID, USER_ID, request,
+                new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
 
         // 地域は一切触らない。
         verify(listingRegionRepository, never()).deleteByListingId(any());
@@ -213,7 +217,8 @@ class RecruitmentListingServicePhase2DTest {
         stubResponse(entity);
 
         UpdateRecruitmentListingRequest request = updateRequest(null, null, List.of());
-        service.update(LISTING_ID, USER_ID, request);
+        service.update(LISTING_ID, USER_ID, request,
+                new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
 
         // 全削除のみ・save は呼ばない。
         verify(listingRegionRepository).deleteByListingId(LISTING_ID);
@@ -238,7 +243,8 @@ class RecruitmentListingServicePhase2DTest {
         UpdateRecruitmentListingRequest request = updateRequest(null, null, List.of(
                 new CreateRecruitmentListingRequest.RegionInput("13", null),
                 new CreateRecruitmentListingRequest.RegionInput("14", "14100")));
-        service.update(LISTING_ID, USER_ID, request);
+        service.update(LISTING_ID, USER_ID, request,
+                new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
 
         // 全置換: delete 1 回 + save 2 件。
         verify(listingRegionRepository).deleteByListingId(LISTING_ID);

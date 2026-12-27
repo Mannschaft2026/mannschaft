@@ -1,6 +1,7 @@
 package com.mannschaft.app.recruitment.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.recruitment.CancellationPaymentStatus;
@@ -80,13 +81,16 @@ public class RecruitmentParticipantService {
      * payment.escrow リスナが購読する（クロスドメイン FK を作らず ID のみ受け渡す疎結合・README §7）。
      */
     private final ApplicationEventPublisher eventPublisher;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
 
     // ===========================================
     // §5.2 参加申込
     // ===========================================
 
     @Transactional
-    public RecruitmentParticipantResponse apply(Long listingId, Long userId, ApplyToRecruitmentRequest request) {
+    public RecruitmentParticipantResponse apply(Long listingId, Long userId, ApplyToRecruitmentRequest request,
+            RecruitmentMutationScope mutation) {
+        mutation.lock(scopeLifecycleLockService, RecruitmentErrorCode.LISTING_NOT_FOUND);
         // §Phase4 レート制限: 1分間に5件以上の申込は拒否
         long recentCount = participantRepository.countRecentApplicationsByUser(userId, LocalDateTime.now().minusMinutes(1));
         if (recentCount >= 5) {
@@ -95,6 +99,7 @@ public class RecruitmentParticipantService {
 
         RecruitmentListingEntity listing = listingRepository.findByIdForUpdate(listingId)
                 .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
+        mutation.checkTarget(listing.getScopeType(), listing.getScopeId(), RecruitmentErrorCode.LISTING_NOT_FOUND);
         // 自己応募は個人札が将来公開された後も不変の禁止契約であり、汚染行の存在秘匿より優先する。
         if (listing.getScopeType() == com.mannschaft.app.recruitment.RecruitmentScopeType.PERSONAL
                 && listing.getScopeId().equals(userId)) {
@@ -375,8 +380,12 @@ public class RecruitmentParticipantService {
      * @return 更新後の参加者
      */
     @Transactional
-    public RecruitmentParticipantResponse markAttended(Long listingId, Long participantId, Long userId) {
-        RecruitmentListingEntity listing = listingService.findOrThrow(listingId);
+    public RecruitmentParticipantResponse markAttended(Long listingId, Long participantId, Long userId,
+            RecruitmentMutationScope mutation) {
+        mutation.lock(scopeLifecycleLockService, RecruitmentErrorCode.LISTING_NOT_FOUND);
+        RecruitmentListingEntity listing = listingRepository.findByIdForUpdate(listingId)
+                .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
+        mutation.checkTarget(listing.getScopeType(), listing.getScopeId(), RecruitmentErrorCode.LISTING_NOT_FOUND);
         RecruitmentOperationalScopeGuard.requireTeamOrOrganizationOrNotFound(listing);
 
         RecruitmentParticipantEntity participant = participantRepository.findByIdAndListingId(participantId, listingId)

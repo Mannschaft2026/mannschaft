@@ -1,5 +1,9 @@
 package com.mannschaft.app.school.service;
 
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.school.dto.LocationChangeResponse;
 import com.mannschaft.app.school.entity.AttendanceLocation;
@@ -29,6 +33,8 @@ public class AttendanceLocationFacade {
 
     private final AttendanceLocationService locationService;
     private final SchoolAttendanceAccessPolicy policy;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
+    private final TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
 
     /** 登校場所変更を記録する。認可（AC-13）: 日次登録権（R）。対象生徒は当該クラスの在籍メンバーであること。 */
     public AttendanceLocationChangeEntity recordLocationChange(
@@ -36,13 +42,15 @@ public class AttendanceLocationFacade {
             AttendanceLocation fromLocation, AttendanceLocation toLocation,
             Integer changedAtPeriod, LocalTime changedAtTime,
             AttendanceLocationChangeReason reason, String note, Long operatorUserId) {
+        long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, teamId);
         policy.checkCanRecordDaily(operatorUserId, teamId);
         if (!policy.isEnrolledStudent(teamId, studentUserId)) {
             throw new BusinessException(SchoolErrorCode.DAILY_RECORD_NOT_FOUND);
         }
+        requireLiveTeam(teamId);
         return locationService.recordLocationChange(
                 teamId, studentUserId, attendanceDate, fromLocation, toLocation,
-                changedAtPeriod, changedAtTime, reason, note, operatorUserId);
+                changedAtPeriod, changedAtTime, reason, note, operatorUserId, generation);
     }
 
     /** 個別生徒のタイムラインを取得する。認可（AC-4）: 本人・保護者は全クラス分、教職員は閲覧権のあるクラス分。 */
@@ -57,5 +65,12 @@ public class AttendanceLocationFacade {
             Long teamId, LocalDate attendanceDate, Long currentUserId) {
         policy.checkCanView(currentUserId, teamId);
         return locationService.getTeamLocationMap(teamId, attendanceDate);
+    }
+
+    /** 認可後・業務TX前に、レプリカへ逃がさず所有ドメインの現在の削除状態を確かめる。 */
+    private void requireLiveTeam(Long teamId) {
+        if (teamLifecycleQuery.readCommittedState(teamId).filter(state -> !state.deleted()).isEmpty()) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

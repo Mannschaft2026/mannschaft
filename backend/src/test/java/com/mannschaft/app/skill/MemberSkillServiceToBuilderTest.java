@@ -1,6 +1,7 @@
 package com.mannschaft.app.skill;
 
 import com.mannschaft.app.common.DomainEventPublisher;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.skill.entity.MemberSkillEntity;
 import com.mannschaft.app.skill.repository.MemberSkillQueryRepository;
 import com.mannschaft.app.skill.repository.MemberSkillRepository;
@@ -41,6 +42,9 @@ class MemberSkillServiceToBuilderTest {
     @Mock
     private DomainEventPublisher eventPublisher;
 
+    @Mock
+    private ScopeLifecycleLockService scopeLifecycleLockService;
+
     @InjectMocks
     private MemberSkillService memberSkillService;
 
@@ -65,7 +69,7 @@ class MemberSkillServiceToBuilderTest {
 
         // シグネチャ: updateSkill(id, scopeType, scopeId, name, issuer, credentialNumber, acquiredOn, expiresAt, version)
         memberSkillService.updateSkill(SKILL_ID, "TEAM", 1L,
-                "更新スキル", null, null, LocalDate.of(2020, 1, 1), null, 0L);
+                "更新スキル", null, null, LocalDate.of(2020, 1, 1), null, 0L, 0L);
 
         ArgumentCaptor<MemberSkillEntity> captor = ArgumentCaptor.forClass(MemberSkillEntity.class);
         verify(memberSkillRepository).save(captor.capture());

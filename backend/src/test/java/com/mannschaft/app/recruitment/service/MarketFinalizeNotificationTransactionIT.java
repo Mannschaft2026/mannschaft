@@ -172,7 +172,7 @@ class MarketFinalizeNotificationTransactionIT extends AbstractMySqlIntegrationTe
         Long freeUsedBefore = freeUsedThisMonth();
         Long listingId = createPublicListing(RecruitmentScopeType.ORGANIZATION, organizationId, ownerId);
 
-        Throwable thrown = catchThrowable(() -> participantService.apply(listingId, applicantId, userRequest()));
+        Throwable thrown = catchThrowable(() -> participantService.apply(listingId, applicantId, userRequest(), new RecruitmentMutationScope(RecruitmentScopeType.ORGANIZATION, organizationId, 0L)));
 
         assertThat(thrown)
                 .as("AC-7: 定員到達の申込は通知クレジットの状態にかかわらず確定する"
@@ -209,7 +209,7 @@ class MarketFinalizeNotificationTransactionIT extends AbstractMySqlIntegrationTe
         // 札主を実在しない利用者にする → ADMIN 不在のフォールバック受信者行が FK 違反で失敗する。
         Long listingId = createPublicListing(RecruitmentScopeType.TEAM, teamId, GHOST_USER_ID);
 
-        Throwable thrown = catchThrowable(() -> participantService.apply(listingId, applicantId, userRequest()));
+        Throwable thrown = catchThrowable(() -> participantService.apply(listingId, applicantId, userRequest(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, teamId, 0L)));
 
         assertThat(thrown)
                 .as("AC-8: 通知の失敗は申込の業務TXへ伝播しない（現状は同期送信の失敗で申込ごと失敗する）")
@@ -240,7 +240,7 @@ class MarketFinalizeNotificationTransactionIT extends AbstractMySqlIntegrationTe
         Long listingId = createPublicListing(RecruitmentScopeType.TEAM, teamId, users.get(0));
 
         Throwable thrown = catchThrowable(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
-            participantService.apply(listingId, users.get(1), userRequest());
+            participantService.apply(listingId, users.get(1), userRequest(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, teamId, 0L));
             throw new IllegalStateException("強制ロールバック（AC-8 検証用）");
         }));
 
@@ -259,7 +259,7 @@ class MarketFinalizeNotificationTransactionIT extends AbstractMySqlIntegrationTe
         Long listingId = createPublicListing(RecruitmentScopeType.TEAM, teamId, users.get(0));
 
         Throwable thrown = catchThrowable(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
-            participantService.apply(listingId, users.get(1), userRequest());
+            participantService.apply(listingId, users.get(1), userRequest(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, teamId, 0L));
             // 同一の業務TX内で（例: 直後の取消で）札が OPEN に戻った状態を作り、そのまま commit する。
             jdbc.update("UPDATE recruitment_listings SET status = 'OPEN' WHERE id = ?", listingId);
         }));

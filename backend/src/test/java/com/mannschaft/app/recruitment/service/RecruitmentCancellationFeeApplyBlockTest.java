@@ -1,5 +1,6 @@
 package com.mannschaft.app.recruitment.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
@@ -27,12 +28,12 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
+import java.util.Optional;
 import java.lang.reflect.Field;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -55,6 +56,8 @@ import static org.mockito.BDDMockito.given;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("F03.11.1 未払いキャンセル料による申込ブロック 試練")
 class RecruitmentCancellationFeeApplyBlockTest {
+
+    @Mock private ScopeLifecycleLockService scopeLifecycleLockService;
 
     @Mock private RecruitmentParticipantRepository participantRepository;
     @Mock private RecruitmentListingRepository listingRepository;
@@ -80,7 +83,7 @@ class RecruitmentCancellationFeeApplyBlockTest {
                 participantRepository, listingRepository, historyRepository, cancellationRecordRepository,
                 penaltyRepository,
                 policyService, listingService, mapper,
-                visibilityChecker, eventPublisher);
+                visibilityChecker, eventPublisher, scopeLifecycleLockService);
     }
 
     private RecruitmentCancellationFeeWaiveService waiveService() {
@@ -116,7 +119,8 @@ class RecruitmentCancellationFeeApplyBlockTest {
     private boolean blockedByUnpaidFee(RecruitmentParticipantService service) {
         try {
             service.apply(LISTING_ID, USER_ID,
-                    new ApplyToRecruitmentRequest(RecruitmentParticipantType.USER, null, null));
+                    new ApplyToRecruitmentRequest(RecruitmentParticipantType.USER, null, null),
+                            new RecruitmentMutationScope(RecruitmentScopeType.TEAM, 10L, 0L));
             return false;
         } catch (BusinessException e) {
             return e.getErrorCode() == RecruitmentErrorCode.CANCELLATION_PAYMENT_FAILED;

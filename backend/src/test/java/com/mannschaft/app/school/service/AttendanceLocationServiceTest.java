@@ -1,5 +1,6 @@
 package com.mannschaft.app.school.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.school.dto.LocationChangeResponse;
 import com.mannschaft.app.school.entity.AttendanceLocation;
 import com.mannschaft.app.school.entity.AttendanceLocationChangeEntity;
@@ -37,6 +38,9 @@ import static org.mockito.Mockito.verify;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("AttendanceLocationService 業務ロジックテスト")
 class AttendanceLocationServiceTest {
+
+    @Mock
+    private ScopeLifecycleLockService scopeLifecycleLockService;
 
     @Mock
     private DailyAttendanceRecordRepository dailyAttendanceRecordRepository;
@@ -92,7 +96,7 @@ class AttendanceLocationServiceTest {
             AttendanceLocationChangeEntity result = attendanceLocationService.recordLocationChange(
                     TEAM_ID, STUDENT_USER_ID, ATTENDANCE_DATE,
                     AttendanceLocation.CLASSROOM, AttendanceLocation.SICK_BAY,
-                    null, null, AttendanceLocationChangeReason.FELT_SICK, null, OPERATOR_USER_ID);
+                    null, null, AttendanceLocationChangeReason.FELT_SICK, null, OPERATOR_USER_ID, 0L);
 
             assertThat(result.getToLocation()).isEqualTo(AttendanceLocation.SICK_BAY);
         }
@@ -113,7 +117,7 @@ class AttendanceLocationServiceTest {
             attendanceLocationService.recordLocationChange(
                     TEAM_ID, STUDENT_USER_ID, ATTENDANCE_DATE,
                     AttendanceLocation.CLASSROOM, AttendanceLocation.SICK_BAY,
-                    1, null, AttendanceLocationChangeReason.FELT_SICK, null, OPERATOR_USER_ID);
+                    1, null, AttendanceLocationChangeReason.FELT_SICK, null, OPERATOR_USER_ID, 0L);
 
             verify(periodAttendanceRecordRepository).findByTeamIdAndStudentUserIdAndAttendanceDateOrderByPeriodNumberAsc(
                     TEAM_ID, STUDENT_USER_ID, ATTENDANCE_DATE);

@@ -1,5 +1,6 @@
 package com.mannschaft.app.recruitment.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.market.MarketErrorCode;
@@ -30,11 +31,11 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Optional;
 import java.lang.reflect.Field;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,6 +55,8 @@ import static org.mockito.Mockito.verify;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("RecruitmentParticipantService 単体テスト")
 class RecruitmentParticipantServiceTest {
+
+    @Mock private ScopeLifecycleLockService scopeLifecycleLockService;
 
     @Mock
     private RecruitmentParticipantRepository participantRepository;
@@ -169,7 +172,8 @@ class RecruitmentParticipantServiceTest {
             ApplyToRecruitmentRequest request = new ApplyToRecruitmentRequest(
                     RecruitmentParticipantType.USER, null, null);
 
-            assertThatThrownBy(() -> service.apply(LISTING_ID, USER_ID, request))
+            assertThatThrownBy(() -> service.apply(LISTING_ID, USER_ID, request,
+                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, 10L, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.DRAFT_NOT_APPLICABLE);
@@ -189,7 +193,8 @@ class RecruitmentParticipantServiceTest {
                     .willAnswer(invocation -> invocation.getArgument(0));
 
             service.apply(LISTING_ID, USER_ID + 1,
-                    new ApplyToRecruitmentRequest(RecruitmentParticipantType.USER, null, null));
+                    new ApplyToRecruitmentRequest(RecruitmentParticipantType.USER, null, null),
+                            new RecruitmentMutationScope(RecruitmentScopeType.TEAM, 10L, 0L));
 
             verify(eventPublisher).publishEvent(
                     new com.mannschaft.app.recruitment.event.MarketListingReachedFullEvent(LISTING_ID));
@@ -207,7 +212,8 @@ class RecruitmentParticipantServiceTest {
                     .willAnswer(invocation -> invocation.getArgument(0));
 
             service.apply(LISTING_ID, USER_ID + 1,
-                    new ApplyToRecruitmentRequest(RecruitmentParticipantType.USER, null, null));
+                    new ApplyToRecruitmentRequest(RecruitmentParticipantType.USER, null, null),
+                            new RecruitmentMutationScope(RecruitmentScopeType.TEAM, 10L, 0L));
 
             verify(eventPublisher, org.mockito.Mockito.never()).publishEvent(
                     any(com.mannschaft.app.recruitment.event.MarketListingReachedFullEvent.class));
@@ -226,7 +232,8 @@ class RecruitmentParticipantServiceTest {
                     .willAnswer(invocation -> invocation.getArgument(0));
 
             assertThatCode(() -> service.apply(LISTING_ID, USER_ID + 1,
-                    new ApplyToRecruitmentRequest(RecruitmentParticipantType.USER, null, null)))
+                    new ApplyToRecruitmentRequest(RecruitmentParticipantType.USER, null, null),
+                            new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L)))
                     .doesNotThrowAnyException();
 
             verify(visibilityChecker).assertCanView(
@@ -244,7 +251,8 @@ class RecruitmentParticipantServiceTest {
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
             assertThatThrownBy(() -> service.apply(LISTING_ID, USER_ID,
-                    new ApplyToRecruitmentRequest(RecruitmentParticipantType.USER, null, null)))
+                    new ApplyToRecruitmentRequest(RecruitmentParticipantType.USER, null, null),
+                            new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(MarketErrorCode.SELF_APPLICATION_FORBIDDEN);
@@ -262,7 +270,8 @@ class RecruitmentParticipantServiceTest {
             ApplyToRecruitmentRequest request = new ApplyToRecruitmentRequest(
                     RecruitmentParticipantType.USER, null, null);
 
-            assertThatThrownBy(() -> service.apply(LISTING_ID, USER_ID, request))
+            assertThatThrownBy(() -> service.apply(LISTING_ID, USER_ID, request,
+                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, 10L, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.DEADLINE_EXCEEDED);
@@ -279,7 +288,8 @@ class RecruitmentParticipantServiceTest {
                     any(LocalDateTime.class))).willReturn(expiresAt);
 
             assertThatThrownBy(() -> service.apply(LISTING_ID, USER_ID,
-                    new ApplyToRecruitmentRequest(RecruitmentParticipantType.USER, null, null)))
+                    new ApplyToRecruitmentRequest(RecruitmentParticipantType.USER, null, null),
+                            new RecruitmentMutationScope(RecruitmentScopeType.TEAM, 10L, 0L)))
                     .isInstanceOfSatisfying(RecruitmentPenaltyActiveException.class, ex -> {
                         assertThat(ex.getErrorCode()).isEqualTo(RecruitmentErrorCode.PENALTY_ACTIVE);
                         assertThat(ex.getExpiresAt()).isEqualTo(expiresAt.atZone(
@@ -297,7 +307,8 @@ class RecruitmentParticipantServiceTest {
             ApplyToRecruitmentRequest request = new ApplyToRecruitmentRequest(
                     RecruitmentParticipantType.TEAM, 99L, null);
 
-            assertThatThrownBy(() -> service.apply(LISTING_ID, USER_ID, request))
+            assertThatThrownBy(() -> service.apply(LISTING_ID, USER_ID, request,
+                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, 10L, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.PARTICIPATION_TYPE_MISMATCH);
@@ -314,7 +325,8 @@ class RecruitmentParticipantServiceTest {
             ApplyToRecruitmentRequest request = new ApplyToRecruitmentRequest(
                     RecruitmentParticipantType.USER, null, null);
 
-            assertThatThrownBy(() -> service.apply(LISTING_ID, USER_ID, request))
+            assertThatThrownBy(() -> service.apply(LISTING_ID, USER_ID, request,
+                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, 10L, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.CANCELLATION_PAYMENT_FAILED);
@@ -367,9 +379,10 @@ class RecruitmentParticipantServiceTest {
         void markAttended_personal_doesNotQueryParticipant() throws Exception {
             RecruitmentListingEntity listing = buildOpenListing();
             setField(listing, "scopeType", RecruitmentScopeType.PERSONAL);
-            given(listingService.findOrThrow(LISTING_ID)).willReturn(listing);
+            given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
-            assertThatThrownBy(() -> service.markAttended(LISTING_ID, 999L, USER_ID))
+            assertThatThrownBy(() -> service.markAttended(LISTING_ID, 999L, USER_ID,
+                    new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, 10L, 0L)))
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
 

@@ -3,6 +3,8 @@ package com.mannschaft.app.skill.service;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.skill.SkillErrorCode;
 import com.mannschaft.app.skill.SkillStatus;
 import com.mannschaft.app.skill.entity.MemberSkillEntity;
@@ -33,6 +35,7 @@ public class MemberSkillService {
     private final MemberSkillQueryRepository memberSkillQueryRepository;
     private final SkillCategoryService skillCategoryService;
     private final DomainEventPublisher eventPublisher;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
 
     /**
      * ユーザー自身の資格一覧を取得する。
@@ -182,7 +185,10 @@ public class MemberSkillService {
     public ApiResponse<MemberSkillEntity> updateSkill(
             Long id, String scopeType, Long scopeId,
             String name, String issuer, String credentialNumber,
-            LocalDate acquiredOn, LocalDate expiresAt, Long version) {
+            LocalDate acquiredOn, LocalDate expiresAt, Long version, long expectedGeneration) {
+
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, scopeId,
+                expectedGeneration, SkillErrorCode.SKILL_002);
 
         MemberSkillEntity skill = findSkillOrThrow(id);
         checkScopeOrThrow(skill, scopeType, scopeId);
@@ -216,7 +222,9 @@ public class MemberSkillService {
      * @param scopeId       リクエスト元のスコープID
      */
     @Transactional
-    public void deleteSkill(Long id, Long requestUserId, String scopeType, Long scopeId) {
+    public void deleteSkill(Long id, Long requestUserId, String scopeType, Long scopeId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, scopeId,
+                expectedGeneration, SkillErrorCode.SKILL_002);
         MemberSkillEntity skill = findSkillOrThrow(id);
         checkScopeOrThrow(skill, scopeType, scopeId);
 

@@ -1,5 +1,6 @@
 package com.mannschaft.app.school.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.schedule.AttendanceStatus;
 import com.mannschaft.app.school.dto.AttendanceHistoryItem;
@@ -53,6 +54,9 @@ import org.mockito.ArgumentCaptor;
  */
 @ExtendWith(MockitoExtension.class)
 class DailyAttendanceServiceTest {
+
+    @Mock
+    private ScopeLifecycleLockService scopeLifecycleLockService;
 
     @Mock
     private DailyAttendanceRecordRepository dailyAttendanceRecordRepository;
@@ -127,7 +131,7 @@ class DailyAttendanceServiceTest {
 
             // Act
             DailyRollCallSummary summary = dailyAttendanceService.submitDailyRollCall(
-                    TEAM_ID, request, OPERATOR_USER_ID);
+                    TEAM_ID, request, OPERATOR_USER_ID, 0L);
 
             // Assert
             assertThat(summary.getAttendanceDate()).isEqualTo(ATTENDANCE_DATE);
@@ -165,7 +169,7 @@ class DailyAttendanceServiceTest {
 
             // Act
             DailyRollCallSummary summary = dailyAttendanceService.submitDailyRollCall(
-                    TEAM_ID, request, OPERATOR_USER_ID);
+                    TEAM_ID, request, OPERATOR_USER_ID, 0L);
 
             // Assert
             assertThat(summary.getTotalCount()).isEqualTo(1);
@@ -194,7 +198,7 @@ class DailyAttendanceServiceTest {
 
             // Act
             DailyRollCallSummary summary = dailyAttendanceService.submitDailyRollCall(
-                    TEAM_ID, request, OPERATOR_USER_ID);
+                    TEAM_ID, request, OPERATOR_USER_ID, 0L);
 
             // Assert
             assertThat(summary.getPresentCount()).isEqualTo(1);
@@ -228,7 +232,7 @@ class DailyAttendanceServiceTest {
             given(familyAttendanceNoticeRepository.findAllById(any())).willReturn(List.of(notice));
 
             assertThatThrownBy(() -> dailyAttendanceService.submitDailyRollCall(
-                    TEAM_ID, requestOf(entry), OPERATOR_USER_ID))
+                    TEAM_ID, requestOf(entry), OPERATOR_USER_ID, 0L))
                     .isInstanceOfSatisfying(BusinessException.class, ex ->
                             assertThat(ex.getErrorCode()).isEqualTo(SchoolErrorCode.FAMILY_NOTICE_MISMATCH));
 
@@ -243,7 +247,7 @@ class DailyAttendanceServiceTest {
             given(familyAttendanceNoticeRepository.findAllById(any())).willReturn(List.of());
 
             assertThatThrownBy(() -> dailyAttendanceService.submitDailyRollCall(
-                    TEAM_ID, requestOf(entry), OPERATOR_USER_ID))
+                    TEAM_ID, requestOf(entry), OPERATOR_USER_ID, 0L))
                     .isInstanceOfSatisfying(BusinessException.class, ex ->
                             assertThat(ex.getErrorCode()).isEqualTo(SchoolErrorCode.FAMILY_NOTICE_MISMATCH));
         }
