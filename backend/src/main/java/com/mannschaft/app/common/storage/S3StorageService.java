@@ -100,10 +100,10 @@ public class S3StorageService implements StorageService {
                     .build();
 
             String url = s3Presigner.presignGetObject(presignRequest).url().toString();
-            log.debug("Pre-signed download URL生成（保存名つき）: key={}", s3Key);
+            log.debug("Pre-signed download URL生成（保存名つき）");
             return url;
         } catch (Exception e) {
-            log.error("Pre-signed download URL生成失敗（保存名つき）: key={}", s3Key, e);
+            log.error("Pre-signed download URL生成失敗（保存名つき）", e);
             throw new BusinessException(StorageErrorCode.PRESIGNED_URL_FAILED, e);
         }
     }

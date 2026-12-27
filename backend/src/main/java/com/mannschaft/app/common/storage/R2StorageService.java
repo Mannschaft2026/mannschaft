@@ -113,10 +113,10 @@ public class R2StorageService implements StorageService {
                     .build();
 
             String url = s3Presigner.presignGetObject(presignRequest).url().toString();
-            log.debug("R2 Pre-signed download URL生成（保存名つき）: key={}", r2Key);
+            log.debug("R2 Pre-signed download URL生成（保存名つき）");
             return url;
         } catch (Exception e) {
-            log.error("R2 Pre-signed download URL生成失敗（保存名つき）: key={}", r2Key, e);
+            log.error("R2 Pre-signed download URL生成失敗（保存名つき）", e);
             throw new BusinessException(StorageErrorCode.PRESIGNED_URL_FAILED, e);
         }
     }

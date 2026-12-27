@@ -18,6 +18,9 @@ import esCirculation from '~/locales/es/circulation.json'
 import deCirculation from '~/locales/de/circulation.json'
 
 const mocks = vi.hoisted(() => ({
+  getScopedCirculation: vi.fn(),
+  getRecipients: vi.fn(),
+  getComments: vi.fn(),
   getAttachments: vi.fn(),
   getCirculationAttachmentDownloadUrl: vi.fn(),
   stampDocument: vi.fn(),
@@ -25,13 +28,9 @@ const mocks = vi.hoisted(() => ({
 }))
 
 mockNuxtImport('useCirculationApi', () => () => ({
-  getScopedCirculation: vi.fn(async (_type: string, _scope: string, id: number) => ({
-    data: { id, title: `回覧${id}`, status: 'ACTIVE', createdAt: '2026-12-01T00:00:00' },
-  })),
-  getRecipients: vi.fn().mockResolvedValue({
-    data: [{ id: 1, userId: 9, status: 'PENDING', stampedAt: null }],
-  }),
-  getComments: vi.fn().mockResolvedValue({ data: [] }),
+  getScopedCirculation: mocks.getScopedCirculation,
+  getRecipients: mocks.getRecipients,
+  getComments: mocks.getComments,
   createComment: vi.fn(),
   getAttachments: mocks.getAttachments,
   getCirculationAttachmentDownloadUrl: mocks.getCirculationAttachmentDownloadUrl,
@@ -51,6 +50,10 @@ vi.mock('~/composables/team/useTeamMembers', () => ({
     loading: ref(false),
   }),
 }))
+
+const detailResponse = (id: number) => ({
+  data: { id, title: `回覧${id}`, status: 'ACTIVE', createdAt: '2026-12-01T00:00:00' },
+})
 
 const SIGNED_URL = 'https://storage.invalid/circulation/a?X-Amz-Signature=secret'
 const urlResponse = (url = SIGNED_URL) => ({ data: { downloadUrl: url, expiresInSeconds: 300 } })
@@ -117,6 +120,13 @@ const item = (w: VueWrapper, id: number) => w.get(`[data-testid="attachment-down
 beforeEach(() => {
   vi.clearAllMocks()
   clicks = []
+  mocks.getScopedCirculation.mockImplementation(async (_type: string, _scope: string, id: number) =>
+    detailResponse(id),
+  )
+  mocks.getRecipients.mockResolvedValue({
+    data: [{ id: 1, userId: 9, status: 'PENDING', stampedAt: null }],
+  })
+  mocks.getComments.mockResolvedValue({ data: [] })
   mocks.getAttachments.mockResolvedValue({
     data: [attachment(1, '議事録.pdf'), attachment(2, '予算.xlsx')],
   })
@@ -235,6 +245,36 @@ describe('回覧詳細モーダル: 添付の保存', () => {
     },
   )
 
+  it.each([
+    ['本文なし', undefined],
+    ['code の無い本文', { error: 'Too many requests' }],
+  ])(
+    '10a: 基盤のレート制限の 429（%s）は共通トースト（useApi）に任せ、重ねて出さない',
+    async (_label, data) => {
+      mocks.getCirculationAttachmentDownloadUrl.mockRejectedValueOnce({ statusCode: 429, data })
+      const w = await mountModal()
+
+      await item(w, 1).trigger('click')
+      await flushPromises()
+
+      expect(mocks.showError).not.toHaveBeenCalled()
+      expect(item(w, 1).attributes('aria-busy')).toBe('false')
+    },
+  )
+
+  it('10a: 業務コード付きの 429 はこの画面でエラーを出す', async () => {
+    mocks.getCirculationAttachmentDownloadUrl.mockRejectedValueOnce({
+      statusCode: 429,
+      data: { error: { code: 'CIRCULATION_999' } },
+    })
+    const w = await mountModal()
+
+    await item(w, 1).trigger('click')
+    await flushPromises()
+
+    expect(mocks.showError).toHaveBeenCalledTimes(1)
+  })
+
   it('10a: 5xx は共通トースト（useApi）に任せ、重ねて出さない', async () => {
     mocks.getCirculationAttachmentDownloadUrl.mockRejectedValueOnce({
       statusCode: 500,
@@ -308,6 +348,92 @@ describe('回覧詳細モーダル: 添付の保存', () => {
 
     expect(w.text()).toContain('新しい回覧の添付.pdf')
     expect(w.text()).not.toContain('古い回覧の添付.pdf')
+  })
+})
+
+describe('回覧詳細モーダル: 切り替え前の読み込みが遅れて終わる', () => {
+  /** 回覧55の詳細取得だけを保留したまま、回覧56へ切り替える。 */
+  async function switchWhileLoadingDetail() {
+    const stale = deferred<ReturnType<typeof detailResponse>>()
+    mocks.getScopedCirculation.mockReturnValueOnce(stale.promise)
+    mocks.getAttachments.mockImplementation(async (id: number) => ({
+      data: [attachment(id, `回覧${id}の添付.pdf`)],
+    }))
+    const w = await mountModal()
+    return { w, stale }
+  }
+
+  it('詳細の成功が後から届いても、表示中の回覧の本体と添付を書き換えない', async () => {
+    const { w, stale } = await switchWhileLoadingDetail()
+    await w.setProps({ documentId: 56 })
+    await flushPromises()
+
+    stale.resolve(detailResponse(55))
+    await flushPromises()
+
+    expect(w.text()).toContain('回覧56の添付.pdf')
+    expect(w.text()).not.toContain('回覧55')
+    expect(mocks.getAttachments).not.toHaveBeenCalledWith(55)
+  })
+
+  it.each([404, 500])(
+    '詳細の失敗（status=%i）が後から届いても、表示中の回覧を隠さずエラーも出さない',
+    async (status) => {
+      const { w, stale } = await switchWhileLoadingDetail()
+      await w.setProps({ documentId: 56 })
+      await flushPromises()
+
+      stale.reject({ statusCode: status })
+      await flushPromises()
+
+      expect(w.find('[data-testid="circulation-detail-not-found"]').exists()).toBe(false)
+      expect(w.text()).toContain('回覧56の添付.pdf')
+      expect(mocks.showError).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(['成功', '失敗'])(
+    '古い詳細の%sは、読み込み中の新しい表示の loading を消さない',
+    async (outcome) => {
+      const { w, stale } = await switchWhileLoadingDetail()
+      const next = deferred<ReturnType<typeof detailResponse>>()
+      mocks.getScopedCirculation.mockReturnValueOnce(next.promise)
+      await w.setProps({ documentId: 56 })
+
+      if (outcome === '成功') stale.resolve(detailResponse(55))
+      else stale.reject({ statusCode: 500 })
+      await flushPromises()
+
+      expect(w.find('loading-bounce-stub').exists()).toBe(true)
+      expect(w.text()).not.toContain('回覧55')
+
+      next.resolve(detailResponse(56))
+      await flushPromises()
+      expect(w.text()).toContain('回覧56の添付.pdf')
+    },
+  )
+
+  it('古いあて先・コメントが後から届いても反映せず、新しい表示の loading も消さない', async () => {
+    const recipients = deferred<{ data: unknown[] }>()
+    const comments = deferred<{ data: unknown[] }>()
+    mocks.getRecipients.mockReturnValueOnce(recipients.promise)
+    mocks.getComments.mockReturnValueOnce(comments.promise)
+    const w = await mountModal()
+    const next = deferred<ReturnType<typeof detailResponse>>()
+    mocks.getScopedCirculation.mockReturnValueOnce(next.promise)
+    await w.setProps({ documentId: 56 })
+
+    recipients.resolve({ data: [] })
+    comments.resolve({
+      data: [{ id: 1, userId: 9, body: '古いコメント', createdAt: '2026-12-01T00:00:00' }],
+    })
+    await flushPromises()
+    expect(w.find('loading-bounce-stub').exists()).toBe(true)
+
+    next.resolve(detailResponse(56))
+    await flushPromises()
+    expect(w.text()).not.toContain('古いコメント')
+    expect(w.find('[data-testid="stamp-open"]').exists()).toBe(true)
   })
 })
 

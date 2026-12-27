@@ -7,6 +7,7 @@ import type {
 } from '~/types/circulation'
 import type { ElectronicSeal } from '~/types/seal'
 import { useTeamMembers } from '~/composables/team/useTeamMembers'
+import { isInfrastructureRateLimit } from '~/composables/useApi'
 
 /**
  * 回覧板 詳細モーダル（③ 詳細モーダル＋押印UI）。
@@ -180,10 +181,12 @@ async function downloadAttachment(attachmentId: number) {
     // モーダルを閉じた・別の回覧に切り替えた後の応答では保存を始めない。
     if (generation === displayGeneration) startDownload(res.data.downloadUrl)
   } catch (err) {
-    // 5xx のトーストは useApi が一元的に出す（CMP-261125-1951）。ここでは重ねない。
-    const error = err as { statusCode?: number, response?: { status?: number } }
+    // 5xx（CMP-261125-1951）と基盤のレート制限 429 のトーストは useApi が一元的に出す。ここでは重ねない。
+    const error = err as { statusCode?: number, response?: { status?: number }, data?: unknown }
     const status = error.statusCode ?? error.response?.status
-    if (generation === displayGeneration && !(status !== undefined && status >= 500)) {
+    const notified = status !== undefined
+      && (status >= 500 || (status === 429 && isInfrastructureRateLimit(error.data)))
+    if (generation === displayGeneration && !notified) {
       showError(t('circulation.detail.attachment.download_failed'))
     }
   } finally {
@@ -252,7 +255,7 @@ function recipientStatusLabel(status: string): string {
 }
 
 /** 表示名マップをメンバー一覧から構築する（ベストエフォート・失敗しても致命的でない）。 */
-async function loadDisplayNames() {
+async function loadDisplayNames(isCurrent: () => boolean) {
   try {
     const getMembers = props.scopeType === 'team' ? getTeamMembers : getOrganizationMembers
     const res = await getMembers(props.scopeSlug, { size: 200 })
@@ -260,10 +263,10 @@ async function loadDisplayNames() {
     for (const m of res.data) {
       map[m.userId] = m.displayName
     }
-    displayNames.value = map
+    if (isCurrent()) displayNames.value = map
   } catch {
     // 表示名解決は補助情報。失敗時は「不明なユーザー」で代替する。
-    displayNames.value = {}
+    if (isCurrent()) displayNames.value = {}
   }
 }
 
@@ -273,16 +276,18 @@ async function loadDisplayNames() {
  * 先行リリース A4-5 T9（CMP-261201-2347）: 印鑑の一覧は範囲内（マスター裁可 2026-12-17 Q1）なので閉鎖中も取る。
  * 失敗は印鑑 0 件と区別して表示する（押印は不可、スキップは可）。
  */
-async function loadSeals() {
+async function loadSeals(isCurrent: () => boolean) {
   if (currentUserId.value === null) return
   sealLoadFailed.value = false
   try {
     const list = await getSeals(currentUserId.value)
+    if (!isCurrent()) return
     seals.value = list
     if (list.length === 1) {
       selectedSealId.value = list[0]!.sealId
     }
   } catch {
+    if (!isCurrent()) return
     seals.value = []
     sealLoadFailed.value = true
   }
@@ -290,6 +295,9 @@ async function loadSeals() {
 
 async function loadAll() {
   if (props.documentId === null) return
+  // この読み込みの世代。表示が切り替わった後に届いた結果は、loading の解除も含めて何も反映しない。
+  const generation = displayGeneration
+  const isCurrent = () => generation === displayGeneration
   loading.value = true
   notFound.value = false
   document.value = null
@@ -306,8 +314,10 @@ async function loadAll() {
   try {
     // 本体取得。読めない回覧は不在と同一の 404（一覧に出る回覧と同じ定義）。
     const detail = await getScopedCirculation(props.scopeType, props.scopeId, docId)
+    if (!isCurrent()) return
     document.value = detail.data
   } catch (err) {
+    if (!isCurrent()) return
     if (isNotFoundError(err)) {
       notFound.value = true
       loading.value = false
@@ -321,27 +331,27 @@ async function loadAll() {
   // 以降は本体取得に成功した（＝閲覧権あり）あとの付随情報。個別失敗は握りつぶさず
   // ベストエフォートで空表示にとどめる（本体が見えていれば致命的でない）。
   await Promise.all([
-    loadDisplayNames(),
-    loadSeals(),
+    loadDisplayNames(isCurrent),
+    loadSeals(isCurrent),
     (async () => {
       try {
         const res = await getRecipients(docId)
-        recipients.value = res.data
+        if (isCurrent()) recipients.value = res.data
       } catch {
-        recipients.value = []
+        if (isCurrent()) recipients.value = []
       }
     })(),
     (async () => {
       try {
         const res = await getComments(docId)
-        comments.value = res.data
+        if (isCurrent()) comments.value = res.data
       } catch {
-        comments.value = []
+        if (isCurrent()) comments.value = []
       }
     })(),
     loadAttachments(docId),
   ])
-  loading.value = false
+  if (isCurrent()) loading.value = false
 }
 
 async function submitStamp() {
