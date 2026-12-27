@@ -42,7 +42,7 @@ watch(() => route.path, () => {
       <!-- 全画面用 Drawer サイドバー（固定 <aside> 撤去・ScopePageShell と同一パターン） -->
       <Drawer v-if="canShowSidebar" v-model:visible="showSidebar" position="left" class="!w-72">
         <template #header>
-          <span class="font-semibold">メニュー</span>
+          <span class="font-semibold">{{ $t('common.menu') }}</span>
         </template>
         <OrganizationSidebar v-if="orgId" :org-id="orgId" />
       </Drawer>

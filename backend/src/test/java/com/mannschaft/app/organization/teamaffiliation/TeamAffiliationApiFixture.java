@@ -48,6 +48,8 @@ final class TeamAffiliationApiFixture {
     static final Long YA = 930260108L;
     static final Long N = 930260109L;
     static final Long SA = 930260110L;
+    /** 組織の DEPUTY_ADMIN で権限グループの割当を持つ人（XD+。CMP-261020-1558 §4.0）。XD は割当なし（XD−）。 */
+    static final Long XDP = 930260112L;
 
     private static final AtomicInteger SEQ = new AtomicInteger();
 
@@ -144,6 +146,47 @@ final class TeamAffiliationApiFixture {
         em.persist(team);
         em.flush();
         return team.getId();
+    }
+
+    /**
+     * CMP-261020-1558 §4.0: 権限なしの所属者と部外者を非公開組織でも区別できるようにする拡張。
+     * XD+（{@link #XDP}。権限グループあり）を組織X に作り、非公開組織P に XA・XD+・XD−・XM を所属させる。
+     * {@link #seed()} の「P には誰も所属しない」前提を使う他の IT があるため、呼んだ試験だけに効かせる。
+     */
+    void seedDeputiesAndPrivateOrgMembers() {
+        MembershipTestHelper.insertActiveUser(em, XDP);
+        MembershipTestHelper.insertMembership(em, XDP, ScopeType.ORGANIZATION, orgXId, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, XDP, "DEPUTY_ADMIN", null, orgXId);
+        grantOrgDeputyPermissionGroup(XDP, orgXId);
+
+        for (Long userId : new Long[] {XA, XDP, XD, XM}) {
+            MembershipTestHelper.insertMembership(em, userId, ScopeType.ORGANIZATION, orgPId, RoleKind.MEMBER);
+        }
+        MembershipTestHelper.insertUserRole(em, XA, "ADMIN", null, orgPId);
+        MembershipTestHelper.insertUserRole(em, XDP, "DEPUTY_ADMIN", null, orgPId);
+        MembershipTestHelper.insertUserRole(em, XD, "DEPUTY_ADMIN", null, orgPId);
+        grantOrgDeputyPermissionGroup(XDP, orgPId);
+        em.flush();
+        em.clear();
+    }
+
+    private void grantOrgDeputyPermissionGroup(Long userId, Long orgId) {
+        Long permissionId = ensurePermission("MANAGE_CONTENT", "コンテンツ管理");
+        PermissionGroupEntity group = PermissionGroupEntity.builder()
+                .organizationId(orgId)
+                .name("副管理者向け" + nonce + SEQ.incrementAndGet())
+                .targetRole(PermissionGroupEntity.TargetRole.DEPUTY_ADMIN)
+                .build();
+        em.persist(group);
+        em.persist(PermissionGroupPermissionEntity.builder()
+                .groupId(group.getId())
+                .permissionId(permissionId)
+                .build());
+        em.persist(UserPermissionGroupEntity.builder()
+                .userId(userId)
+                .groupId(group.getId())
+                .build());
+        em.flush();
     }
 
     /** 無効なチーム（アーカイブ済み・論理削除済み・承諾前 PROVISIONED）の ADMIN だけを務める利用者。 */
