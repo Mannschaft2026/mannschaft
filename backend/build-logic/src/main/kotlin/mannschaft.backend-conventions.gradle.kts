@@ -39,6 +39,13 @@ extra["tomcat.version"] = "10.1.57"
 extra["netty.version"] = "4.1.137.Final"
 // Log4j2: BOM 既定 2.24.3 → 2.25.4。log4j-api / log4j-to-slf4j（ログは Logback へ橋渡し）の 2.24.3 に残る CVE を消す。
 extra["log4j2.version"] = "2.25.4"
+// MySQL Connector/J: BOM 既定 9.7.0 → 9.6.0（上げるのではなく戻す。これだけは Boot 4 移行でなく修正版の公開で外す）。
+//   9.7.0 には Oracle CPU 2026-07 の CVE-2026-60586（7.7）・CVE-2026-60623（7.1）・CVE-2026-60624（6.5）・
+//   CVE-2026-61082（6.5）が残る。影響範囲は 9.7.0〜9.7.1 で、Boot 3.5.13 まで使っていた 9.6.0 は範囲外。
+//   Maven Central の最新が 9.7.0 で修正版がまだ無いため、範囲外の 9.6.0 に戻す。
+//   解除条件: 9.7.2 以上か 9.8 系の修正版が Maven Central に出たら、この行を消して BOM の版（か修正版）へ戻す。
+//   migration-baseline（backend/scripts/migration-baseline/lib.sh の CONNECTOR_VERSION）も同じ版にそろえること。
+extra["mysql.version"] = "9.6.0"
 
 dependencies {
     // F12.3: 新規GDPR ZIPのWinZip AES-256保護（標準ZIP暗号は使わない）
@@ -75,6 +82,8 @@ dependencies {
         //   （npm の swagger-ui-dist 5.36.0 の swagger-ui-bundle.js で DOMPurify.version="3.4.17" を確認）。
         //   本番（application-prod.yml）は swagger-ui を無効にしているが、開発・検証の環境で配るので上げる。
         //   springdoc を DOMPurify 3.4.11 以上の swagger-ui を持ち込む版に上げたら消す。
+        //   5.36.0（webjar の最新）同梱の DOMPurify 3.4.17 に残る CVE-2026-144292・CVE-2026-140391（SAFE_FOR_TEMPLATES の回避。
+        //   3.4.18 で修正）は、swagger-ui が SAFE_FOR_TEMPLATES を使わず本番で配信しないため owasp-suppression.xml に抑制してある。
         implementation("org.webjars:swagger-ui") {
             version { require("5.36.0") }
             because("swagger-ui 5.32.2 同梱の DOMPurify 3.3.2 の CVE-2026-65898 などを消す（CMP-261225-2113）")

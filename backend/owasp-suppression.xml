@@ -269,4 +269,38 @@
         <packageUrl regex="true">^pkg:maven/org\.apache\.tomcat\.embed/tomcat-embed-[a-z]+@10\.1\.57$</packageUrl>
         <cve>CVE-2026-68763</cve>
     </suppress>
+    <!-- ===================================================================== -->
+    <!-- DOMPurify 3.4.17（webjar swagger-ui 5.36.0 の swagger-ui-bundle.js・      -->
+    <!-- swagger-ui-es-bundle.js に同梱。webjar の最新が 5.36.0 で上げて消せない） -->
+    <!-- ===================================================================== -->
+    <suppress>
+        <notes><![CDATA[
+        ① CVE-2026-144292: DOMPurify 3.4.18 未満（3.5.0 で修正）で、SAFE_FOR_TEMPLATES を有効にしたとき入れ子の <form> を使うと、
+           サニタイズ後の出力を再パースした時点でテンプレート式（{{ }} 等）が組み上がり、テンプレートエンジン経由の XSS に至る。
+        ② SAFE_FOR_TEMPLATES を有効にしたときだけの欠陥だが、swagger-ui は DOMPurify をその設定で呼ばない。
+           webjar swagger-ui-5.36.0.jar を展開して grep した結果、sanitize の呼び出しは swagger-ui-bundle.js・swagger-ui-es-bundle.js・
+           swagger-ui-es-bundle-core.js・swagger-ui.js の各 1 箇所（Markdown の sanitizer）だけで、オプションは
+           {ADD_ATTR:["target"],FORBID_TAGS:["style","form"],ALLOW_DATA_ATTR,FORBID_ATTR} のみ。setConfig の呼び出しは 0 件。
+           SAFE_FOR_TEMPLATES の出現は DOMPurify 本体の設定読み取り（s.SAFE_FOR_TEMPLATES||!1、既定 false）の 1 箇所だけ。
+           加えて本番（application-prod.yml）は springdoc.swagger-ui.enabled=false・springdoc.api-docs.enabled=false で配信しない（開発・CI だけ）。
+           アプリ自身は DOMPurify を JS として配っていない（swagger-ui の webjar 同梱分だけ）。
+        ③ 解除条件: swagger-ui の webjar が DOMPurify 3.4.18 以上を同梱したら（webjar を上げたら）消す。
+           本番で swagger-ui を有効にするとき、または swagger-ui が SAFE_FOR_TEMPLATES を使うようになったときは抑制を外す。
+        ]]></notes>
+        <packageUrl regex="true">^pkg:javascript/DOMPurify@3\.4\.17$</packageUrl>
+        <cve>CVE-2026-144292</cve>
+    </suppress>
+    <suppress>
+        <notes><![CDATA[
+        ① CVE-2026-140391: DOMPurify で、SAFE_FOR_TEMPLATES を有効にしたとき入れ子の <form> や孤立した終了タグを使うと、
+           サニタイズ後の出力を再パースした時点でテンプレート式が組み上がる（CVE-2026-144292 と同系）。
+        ② CVE-2026-144292 と同じ。swagger-ui の sanitize の呼び出しは webjar の各 bundle で 1 箇所ずつ、オプションは
+           {ADD_ATTR:["target"],FORBID_TAGS:["style","form"],ALLOW_DATA_ATTR,FORBID_ATTR} のみで SAFE_FOR_TEMPLATES を使わない（setConfig の呼び出しも 0 件）。
+           本番（application-prod.yml）は swagger-ui・api-docs を無効にしていて配信しない。
+        ③ 解除条件: swagger-ui の webjar が DOMPurify 3.4.18 以上を同梱したら（webjar を上げたら）消す。
+           本番で swagger-ui を有効にするとき、または swagger-ui が SAFE_FOR_TEMPLATES を使うようになったときは抑制を外す。
+        ]]></notes>
+        <packageUrl regex="true">^pkg:javascript/DOMPurify@3\.4\.17$</packageUrl>
+        <cve>CVE-2026-140391</cve>
+    </suppress>
 </suppressions>

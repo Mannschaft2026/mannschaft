@@ -77,8 +77,9 @@ flyway_migrate() {
 
 # MySQL Connector/J（アプリと同じドライバ）。Flyway CLI イメージは MariaDB ドライバしか同梱せず、
 # それだと接続照合順序が utf8mb4_unicode_ci になり V215 等が "Illegal mix of collations" で落ちる（アプリと挙動が異なる）。
-# 版は Spring Boot 3.5.16 BOM 管理（./gradlew dependencyInsight --dependency mysql-connector-j で確認）。
-CONNECTOR_VERSION="${CONNECTOR_VERSION:-9.7.0}"
+# 版はアプリと同じ 9.6.0（Boot 3.5.16 の BOM 既定 9.7.0 は CVE のため backend-conventions の extra["mysql.version"] で戻している。
+# ./gradlew dependencyInsight --dependency mysql-connector-j --configuration runtimeClasspath で確認）。
+CONNECTOR_VERSION="${CONNECTOR_VERSION:-9.6.0}"
 ensure_driver() {
   local dir="$OUT_DIR/drivers" jar="mysql-connector-j-$CONNECTOR_VERSION.jar" base
   mkdir -p "$dir"
