@@ -1,0 +1,22 @@
+{
+  "scope_pages": {
+    "annual_plan": {
+      "copied_badge": "Kopiert",
+      "shift_note": "({note})",
+      "nth_weekday": {
+        "1": "1. {weekday} im Monat",
+        "2": "2. {weekday} im Monat",
+        "3": "3. {weekday} im Monat",
+        "4": "4. {weekday} im Monat",
+        "5": "5. {weekday} im Monat"
+      },
+      "moved_to_last": "{note}, auf den letzten {weekday} verschoben"
+    },
+    "budget": {
+      "load_error": "Die Budgetdaten konnten nicht geladen werden",
+      "total_income": "Einnahmen gesamt",
+      "total_expense": "Ausgaben gesamt",
+      "empty": "Keine Budgetdaten vorhanden"
+    }
+  }
+}
