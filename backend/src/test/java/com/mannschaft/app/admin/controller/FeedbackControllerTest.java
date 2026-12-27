@@ -2,6 +2,7 @@ package com.mannschaft.app.admin.controller;
 
 import com.mannschaft.app.admin.dto.CreateFeedbackRequest;
 import com.mannschaft.app.admin.service.FeedbackService;
+import com.mannschaft.app.admin.service.FeedbackVoteService;
 import com.mannschaft.app.common.SecurityUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,8 +27,8 @@ import static org.mockito.Mockito.verify;
  * <p>FeedbackController#createFeedback / #getMyFeedbacks の自己スコープ性、
  * および #vote / #unvote の存在検証（AuthorizedInService）委譲を固定する契約テスト。
  * {@code FeedbackService} は {@code SecurityUtils.getCurrentUserId()} を主体として使用し、
- * vote/unvote は feedbackId の実在チェック（existsById）と本人の投票行（userId 単位）のみを
- * 操作する（他人の投票を代理で取り消す経路が構造的に無い）。</p>
+ * vote は本人がその意見を見られるかの判定、unvote は本人の投票行（userId 単位）だけを根拠に
+ * 本人の票を操作する（他人の投票を代理で取り消す経路が構造的に無い）。</p>
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("FeedbackController 単体テスト")
@@ -35,6 +36,9 @@ class FeedbackControllerTest {
 
     @Mock
     private FeedbackService feedbackService;
+
+    @Mock
+    private FeedbackVoteService feedbackVoteService;
 
     @InjectMocks
     private FeedbackController controller;
@@ -83,7 +87,7 @@ class FeedbackControllerTest {
     void vote_boundToCurrentUserOnly() {
         controller.vote(FEEDBACK_ID);
 
-        verify(feedbackService).vote(FEEDBACK_ID, USER_ID);
+        verify(feedbackVoteService).vote(FEEDBACK_ID, USER_ID);
     }
 
     @Test

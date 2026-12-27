@@ -58,11 +58,6 @@ class ReservationForceCancelNotificationEventListenerContextTest {
         }
 
         @Bean
-        TeamService teamService() {
-            return Mockito.mock(TeamService.class);
-        }
-
-        @Bean
         MessageSource messageSource() {
             return new StaticMessageSource();
         }
@@ -80,8 +75,11 @@ class ReservationForceCancelNotificationEventListenerContextTest {
     @DisplayName("@Async+@TransactionalEventListener(AFTER_COMMIT) リスナーで context が起動する")
     void contextロード成功() {
         assertThatCode(() -> {
-            try (AnnotationConfigApplicationContext ctx =
-                         new AnnotationConfigApplicationContext(ListenerSliceConfig.class)) {
+            try (var ctx = new AnnotationConfigApplicationContext()) {
+                // 外部サービスの代替には、実サービス内部の依存注入を適用しない。
+                ctx.getBeanFactory().registerSingleton("teamService", Mockito.mock(TeamService.class));
+                ctx.register(ListenerSliceConfig.class);
+                ctx.refresh();
                 assertThat(ctx.getBean(ReservationForceCancelNotificationEventListener.class)).isNotNull();
             }
         }).doesNotThrowAnyException();

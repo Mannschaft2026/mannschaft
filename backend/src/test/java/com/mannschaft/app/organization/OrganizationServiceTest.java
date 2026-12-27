@@ -78,6 +78,8 @@ class OrganizationServiceTest {
     private static final String ORG_SLUG = "test-org";
     private static final Long ADMIN_ROLE_ID = 100L;
 
+    @Mock private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+
     @Mock
     private OrganizationRepository organizationRepository;
 
@@ -123,9 +125,10 @@ class OrganizationServiceTest {
     private OrganizationService organizationService;
 
     @BeforeEach
-    void injectClock() {
+    void injectClockAndScopeLifecycleLock() {
         // Clock は Mockito で作れない（abstract の JDK 型を spy しない）ので、実時計を差し込む
         ReflectionTestUtils.setField(organizationService, "clock", java.time.Clock.systemUTC());
+        ReflectionTestUtils.setField(organizationService, "scopeLifecycleLockService", scopeLifecycleLockService);
     }
 
     /**

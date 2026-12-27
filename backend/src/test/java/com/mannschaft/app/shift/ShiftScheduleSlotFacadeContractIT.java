@@ -33,10 +33,14 @@ import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.test.context.transaction.BeforeTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.LocalDate;
@@ -113,6 +117,8 @@ class ShiftScheduleSlotFacadeContractIT extends AbstractMySqlIntegrationTest {
     private FeatureFlagRepository featureFlagRepository;
     @Autowired
     private CacheManager cacheManager;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
     @PersistenceContext
     private EntityManager em;
 
@@ -260,13 +266,26 @@ class ShiftScheduleSlotFacadeContractIT extends AbstractMySqlIntegrationTest {
     // セットアップ
     // ═════════════════════════════════════════════════════════════════════
 
+    @BeforeTransaction
+    void commitParentTeams() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            teamAId = insertTeam("W6A 契約 チームA");
+            teamBId = insertTeam("W6A 契約 チームB");
+        });
+    }
+
+    @AfterTransaction
+    void deleteParentTeams() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                em.createNativeQuery("DELETE FROM teams WHERE id IN (:teamA, :teamB)")
+                        .setParameter("teamA", teamAId).setParameter("teamB", teamBId).executeUpdate());
+    }
+
     @BeforeEach
     void setUp() {
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_SHIFT_ENABLED");
         stubValkey();
 
-        teamAId = insertTeam("W6A 契約 チームA");
-        teamBId = insertTeam("W6A 契約 チームB");
         for (Actor actor : Actor.values()) {
             actorIds.put(actor, insertUser("w6a-contract-" + actor.name().toLowerCase() + "@example.com"));
         }
@@ -854,15 +873,16 @@ class ShiftScheduleSlotFacadeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name) {
+        String slug = "w6a-" + java.util.UUID.randomUUID().toString().substring(0, 22);
         em.createNativeQuery(
                         "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
+                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
                 .setParameter("name", name)
+                .setParameter("slug", slug)
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
+        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
+                .setParameter("slug", slug)
                 .getSingleResult()).longValue();
     }
 }
