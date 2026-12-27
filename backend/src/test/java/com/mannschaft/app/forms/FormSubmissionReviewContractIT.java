@@ -1,5 +1,7 @@
 package com.mannschaft.app.forms;
 
+import com.mannschaft.app.common.storage.PresignedUploadResult;
+import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.forms.FormSubmissionTestData.Res;
 import com.mannschaft.app.forms.FormSubmissionTestData.Scope;
 import org.junit.jupiter.api.DisplayName;
@@ -10,7 +12,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.HttpMethod;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,6 +27,9 @@ import static com.mannschaft.app.forms.FormSubmissionTestData.field;
 import static com.mannschaft.app.forms.FormSubmissionTestData.storedText;
 import static com.mannschaft.app.forms.FormSubmissionTestData.text;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
 
 /**
  * CMP-261226-0551 検分の指摘への決着 E1・E2・E4・E5・E6。
@@ -33,6 +40,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("フォーム提出の検分指摘の契約（E1・E2・E4〜E6）")
 class FormSubmissionReviewContractIT extends AbstractFormSubmissionContractIT {
+
+    /**
+     * 外部ストレージ（R2）の署名だけを差し替える（CI には保管先の鍵が無い）。認可・DB は実物のまま。
+     * 型はインターフェースではなく {@link R2StorageService} にする。{@code StorageService} は S3 の実装もあり、
+     * 本体へ注入されるのは R2 の Bean だから（PublicFileLinkContractIT と同じ構成）。
+     */
+    @MockitoBean
+    private R2StorageService r2StorageService;
 
     // ── E1 ──
 
@@ -205,6 +220,9 @@ class FormSubmissionReviewContractIT extends AbstractFormSubmissionContractIT {
     void E5_回帰ガード_在籍する本人は通る(Scope scope) {
         Long templateId = answerTemplate(scope, false);
         Long draft = data.submission(scope, templateId, SubmissionStatus.DRAFT);
+        given(r2StorageService.generateUploadUrl(anyString(), anyString(), any(Duration.class)))
+                .willAnswer(inv -> new PresignedUploadResult(
+                        "https://r2.example.test/signed", inv.getArgument(0), 600));
 
         Res res = uploadUrl(scope, draft);
 
