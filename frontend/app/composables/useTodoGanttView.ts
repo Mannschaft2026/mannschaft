@@ -17,6 +17,7 @@ export function useTodoGanttView() {
   const ganttApi = useTodoGantt()
   const teamStore = useTeamStore()
   const orgStore = useOrganizationStore()
+  const { t } = useI18n()
 
   const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -36,12 +37,12 @@ export function useTodoGanttView() {
 
   // スコープ選択肢（個人 + 所属チーム + 所属組織）
   const scopeOptions = computed<GanttScopeOption[]>(() => [
-    { label: '個人', value: 'personal', scopeType: 'personal', scopeId: '' },
-    ...teamStore.myTeams.map(t => ({
-      label: t.nickname1 || t.name,
-      value: `team:${t.id}`,
+    { label: t('todo_page.scope.personal'), value: 'personal', scopeType: 'personal', scopeId: '' },
+    ...teamStore.myTeams.map(team => ({
+      label: team.nickname1 || team.name,
+      value: `team:${team.id}`,
       scopeType: 'team' as const,
-      scopeId: String(t.id),
+      scopeId: String(team.id),
     })),
     ...orgStore.myOrganizations.map(o => ({
       label: o.nickname1 || o.name,

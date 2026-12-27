@@ -1,3 +1,4 @@
+import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
 import type {
   EventRsvpResponseItem,
   EventRsvpSummary,
@@ -6,10 +7,6 @@ import type {
 
 export function useEventRsvpApi() {
   const api = useApi()
-
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team' ? `/api/v1/teams/${scopeId}` : `/api/v1/organizations/${scopeId}`
-  }
 
   async function submitRsvp(
     scopeType: 'team' | 'organization',

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
 import type { SharedMemoEntry } from '~/types/todo'
+import { formatTodoPostedAt } from '~/utils/todoDate'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { userTimezone } = useDatetime()
 
 const props = defineProps<{
@@ -124,7 +124,7 @@ async function confirmDelete() {
 }
 
 function formatDateTime(dateStr: string): string {
-  return dayjs(dateStr).tz(userTimezone.value).format('M月D日 HH:mm')
+  return formatTodoPostedAt(dateStr, locale.value, userTimezone.value)
 }
 
 function goPage(page: number) {
