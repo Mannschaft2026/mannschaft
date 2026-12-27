@@ -12,6 +12,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -1167,6 +1169,48 @@ class PublicApiRateLimitFilterTest {
     @DisplayName("(是正) LINE Webhook POST はレート対象（WEBHOOK zone）")
     void gap_lineWebhook_isRateLimited() throws Exception {
         assertWebhookRateLimited("/api/v1/line/webhook/channel1", "198.51.100.245");
+    }
+
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource({
+            "/api/v1/line/webhook/3f9a0c1d2e4b5a69788796a5b4c3d2e13f9a0c1d2e4b5a69788796a5b4c3d2e1, /api/v1/line/webhook/*",
+            "/api/v1/line/webhook/af9a0c1d2e4b5a69788796a5b4c3d2e13f9a0c1d2e4b5a69788796a5b4c3d2e1, /api/v1/line/webhook/*",
+            "/incoming/7c1e5d2a-0b34-4f6e-9a7d-112233445566, /incoming/*",
+            "/incoming/ac1e5d2a-0b34-4f6e-9a7d-112233445566, /incoming/*"
+    })
+    @DisplayName("CMP-261224-1347: Webhook のパスの合言葉は、通過・超過どちらのメトリクスのタグにも残らない")
+    void webhookSecret_isMaskedInMetricTags(String path, String expectedTag) throws Exception {
+        SecurityContextHolder.clearContext();
+        FilterChain chain = mock(FilterChain.class);
+        int last = 0;
+        for (int i = 0; i < 121; i++) {
+            MockHttpServletRequest request = buildRequest(path, "POST");
+            request.setRemoteAddr("198.51.100.247");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(request, response, chain);
+            last = response.getStatus();
+        }
+        assertThat(last).isEqualTo(429);
+
+        assertThat(meterRegistry.get("public.api.requests").tag("path", expectedTag).counter().count())
+                .isEqualTo(120);
+        assertThat(meterRegistry.get("public.api.rate_limit.exceeded").tag("path", expectedTag).counter().count())
+                .isEqualTo(1);
+        assertThat(meterRegistry.getMeters()).extracting(m -> m.getId().getTag("path"))
+                .containsOnly(expectedTag);
+    }
+
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource({
+            "/api/v1/webhooks/stripe/connect, /api/v1/webhooks/stripe/connect",
+            "/api/v1/webhooks/google-calendar, /api/v1/webhooks/google-calendar",
+            "/api/v1/public/teams/123/posts/456, /api/v1/public/teams/*/posts/*",
+            "/api/v1/public/blog-posts/preview/abc-token, /api/v1/public/blog-posts/preview/*",
+            "/api/v1/public/file-links/abc-token/access, /api/v1/public/file-links/*/access"
+    })
+    @DisplayName("合言葉を含まないパスと、既存のトークンのパスの正規化は変わらない")
+    void normalizePath_existingResultsAreUnchanged(String path, String expected) {
+        assertThat(PublicApiRateLimitFilter.normalizePath(path)).isEqualTo(expected);
     }
 
     @Test
