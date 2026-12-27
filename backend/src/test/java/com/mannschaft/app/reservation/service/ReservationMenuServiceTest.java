@@ -1,7 +1,6 @@
 package com.mannschaft.app.reservation.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.reservation.ReservationErrorCode;
@@ -63,8 +62,6 @@ class ReservationMenuServiceTest {
     private ReservationLineRepository lineRepository;
     @Mock
     private ReservationViewAccessGuard viewAccessGuard;
-    @Mock
-    private AccessControlService accessControlService;
     @Mock
     private AuditLogService auditLogService;
 
@@ -494,17 +491,16 @@ class ReservationMenuServiceTest {
     class Visibility {
 
         @Test
-        @DisplayName("E-7: 非管理者の一覧は is_active=TRUE のみ")
+        @DisplayName("E-7: 予約を管理できない人（includeInactive=false）の一覧は is_active=TRUE のみ")
         void 一覧_非管理者は有効メニューのみ() {
             UUID activeId = UUID.randomUUID();
             UUID inactiveId = UUID.randomUUID();
             given(menuRepository.findByTeamIdAndDeletedAtIsNullOrderByDisplayOrderAscCreatedAtAscIdAsc(TEAM_ID))
                     .willReturn(List.of(menu(activeId, "カット", 60, true), menu(inactiveId, "旧メニュー", 30, false)));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
             given(menuLineRepository.findByMenuIdIn(anyCollection())).willReturn(List.of());
             given(lineRepository.findByTeamIdOrderByDisplayOrderAsc(TEAM_ID)).willReturn(List.of());
 
-            List<ReservationMenuResponse> result = service.listMenus(TEAM_ID, USER_ID);
+            List<ReservationMenuResponse> result = service.listMenus(TEAM_ID, USER_ID, false);
 
             verify(viewAccessGuard).assertCanView(TEAM_ID, USER_ID);
             assertThat(result).hasSize(1);
@@ -512,17 +508,16 @@ class ReservationMenuServiceTest {
         }
 
         @Test
-        @DisplayName("E-7: 管理者（ADMIN+）の一覧は無効メニューも含む全件")
+        @DisplayName("E-7: 予約を管理できる人（Controller が門で評価して includeInactive=true）の一覧は無効メニューも含む全件")
         void 一覧_管理者は無効メニューも含む() {
             given(menuRepository.findByTeamIdAndDeletedAtIsNullOrderByDisplayOrderAscCreatedAtAscIdAsc(TEAM_ID))
                     .willReturn(List.of(
                             menu(UUID.randomUUID(), "カット", 60, true),
                             menu(UUID.randomUUID(), "旧メニュー", 30, false)));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(menuLineRepository.findByMenuIdIn(anyCollection())).willReturn(List.of());
             given(lineRepository.findByTeamIdOrderByDisplayOrderAsc(TEAM_ID)).willReturn(List.of());
 
-            List<ReservationMenuResponse> result = service.listMenus(TEAM_ID, USER_ID);
+            List<ReservationMenuResponse> result = service.listMenus(TEAM_ID, USER_ID, true);
 
             assertThat(result).hasSize(2);
         }
@@ -533,7 +528,7 @@ class ReservationMenuServiceTest {
             doThrow(new BusinessException(ReservationErrorCode.RESERVATION_PERMISSION_DENIED))
                     .when(viewAccessGuard).assertCanView(TEAM_ID, USER_ID);
 
-            assertThatThrownBy(() -> service.listMenus(TEAM_ID, USER_ID))
+            assertThatThrownBy(() -> service.listMenus(TEAM_ID, USER_ID, false))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ReservationErrorCode.RESERVATION_PERMISSION_DENIED);
@@ -545,13 +540,12 @@ class ReservationMenuServiceTest {
             UUID menuId = UUID.randomUUID();
             given(menuRepository.findByTeamIdAndDeletedAtIsNullOrderByDisplayOrderAscCreatedAtAscIdAsc(TEAM_ID))
                     .willReturn(List.of(menu(menuId, "カット", 60, true)));
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
             // 提供可否行は [1, 99] だが、active なラインは [1] のみ（99 は論理削除済み）。
             given(menuLineRepository.findByMenuIdIn(anyCollection()))
                     .willReturn(List.of(menuLine(menuId, 1L), menuLine(menuId, 99L)));
             given(lineRepository.findByTeamIdOrderByDisplayOrderAsc(TEAM_ID)).willReturn(List.of(line(1L)));
 
-            List<ReservationMenuResponse> result = service.listMenus(TEAM_ID, USER_ID);
+            List<ReservationMenuResponse> result = service.listMenus(TEAM_ID, USER_ID, false);
 
             assertThat(result.get(0).getLineIds()).containsExactly(1L);
         }

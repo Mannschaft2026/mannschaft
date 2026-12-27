@@ -4,7 +4,6 @@ import com.mannschaft.app.admin.service.FeatureFlagService;
 import com.mannschaft.app.chat.service.ChatChannelAccessGuard;
 import com.mannschaft.app.chat.ws.ChatChannelStompAccess;
 import com.mannschaft.app.chat.ws.ChatChannelSubscriptionInterceptor;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.websocket.StompDestinationPolicyInterceptor;
 import com.mannschaft.app.config.WebSocketAuthChannelInterceptor;
 import com.mannschaft.app.config.WebSocketConfig;
@@ -74,7 +73,7 @@ class MatchLiveSubscriptionInterceptorContextTest {
         @Bean
         EmergencyClosureSubscriptionInterceptor emergencyClosureSubscriptionInterceptor() {
             return new EmergencyClosureSubscriptionInterceptor(new com.mannschaft.app.reservation.ws.EmergencyClosureStompAccess(
-                Mockito.mock(AccessControlService.class), Mockito.mock(com.mannschaft.app.common.ScopeContentAccessGate.class)));
+                Mockito.mock(com.mannschaft.app.reservation.service.ReservationManageAccessGate.class)));
         }
 
         @Bean
@@ -153,7 +152,7 @@ class MatchLiveSubscriptionInterceptorContextTest {
                 new MatchLiveSubscriptionInterceptor(Mockito.mock(MatchAccessService.class));
         EmergencyClosureSubscriptionInterceptor closureSub =
                 new EmergencyClosureSubscriptionInterceptor(new com.mannschaft.app.reservation.ws.EmergencyClosureStompAccess(
-                Mockito.mock(AccessControlService.class), Mockito.mock(com.mannschaft.app.common.ScopeContentAccessGate.class)));
+                Mockito.mock(com.mannschaft.app.reservation.service.ReservationManageAccessGate.class)));
         ChatChannelSubscriptionInterceptor chatSub =
                 new ChatChannelSubscriptionInterceptor(new ChatChannelStompAccess(
                         Mockito.mock(ChatChannelAccessGuard.class)));
@@ -200,7 +199,7 @@ class MatchLiveSubscriptionInterceptorContextTest {
                 new StompDestinationPolicyInterceptor(),
                 extendedScope, new MatchLiveSubscriptionInterceptor(Mockito.mock(MatchAccessService.class)),
                 new EmergencyClosureSubscriptionInterceptor(new com.mannschaft.app.reservation.ws.EmergencyClosureStompAccess(
-                Mockito.mock(AccessControlService.class), Mockito.mock(com.mannschaft.app.common.ScopeContentAccessGate.class))),
+                Mockito.mock(com.mannschaft.app.reservation.service.ReservationManageAccessGate.class))),
                 Mockito.mock(ChatChannelSubscriptionInterceptor.class),
                 Mockito.mock(com.mannschaft.app.corkboard.ws.CorkboardSubscriptionInterceptor.class),
                 Mockito.mock(com.mannschaft.app.websocket.access.StompSubscriptionLedger.class), guard,

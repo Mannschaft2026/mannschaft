@@ -1,3 +1,4 @@
+import { buildVillageApiQuery } from './villageQuery'
 import type { components } from '~/types/generated'
 import type {
   PinListResponse,
@@ -28,17 +29,6 @@ type VillageMonshoResponse = components['schemas']['VillageMonshoResponse']
  */
 export function useVillageFeatureApi() {
   const api = useApi()
-
-  // クエリ文字列ヘルパー
-  function qs(params?: object | null): string {
-    if (!params) return ''
-    const u = new URLSearchParams()
-    for (const [k, v] of Object.entries(params as Record<string, unknown>)) {
-      if (v !== undefined && v !== null && v !== '') u.set(k, String(v))
-    }
-    const s = u.toString()
-    return s ? `?${s}` : ''
-  }
 
   // =====================================================================
   // ニックネーム (VillageNicknameController) — /api/v1/me/village-nickname
@@ -115,7 +105,7 @@ export function useVillageFeatureApi() {
   /** §4.11.2 通報一覧（村長/長老/運営向け） */
   async function listReports(villageId: string, params?: ReportListParams) {
     const res = await api<{ data: ReportResponse[] }>(
-      `/api/v1/villages/${villageId}/reports${qs(params)}`,
+      `/api/v1/villages/${villageId}/reports${buildVillageApiQuery(params)}`,
     )
     return res.data
   }

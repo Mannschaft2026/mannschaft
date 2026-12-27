@@ -76,10 +76,10 @@ export interface AdminMemberStats {
  * 対応 EP: GET /api/v1/dashboard/team/{teamSlug}/admin-reservation-summary
  */
 export interface AdminReservationSummary {
-  /** 承認待ち件数（pending_count・status=PENDING）。 */
-  pendingCount: number
-  /** 本日の予約数（today_count・本日 JST の CONFIRMED/PENDING）。 */
-  todayCount: number
+  /** 承認待ち件数（pending_count・status=PENDING）。予約を管理できない人には省略（undefined。CMP-261225-0240）。 */
+  pendingCount?: number
+  /** 本日の予約数（today_count・本日 JST の CONFIRMED/PENDING）。省略の扱いは pendingCount と同じ。 */
+  todayCount?: number
 }
 
 /**

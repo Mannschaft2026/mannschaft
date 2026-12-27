@@ -47,7 +47,6 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
@@ -84,9 +83,9 @@ import static org.junit.jupiter.api.Assertions.assertAll;
  * コンパイル・起動・fixture・同期点の失敗は業務assertionのredとは区別する。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@TestPropertySource(properties = "feature.shift-budget.enabled=true")
 @DisplayName("0718 公開世代・取消履歴の受け入れ試練（実DB）")
 class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
+    @Autowired private ShiftBudgetProperties shiftBudgetProperties;
     private static final BigDecimal FIRST_RATE = new BigDecimal("1250.00");
     private static final BigDecimal SECOND_RATE = new BigDecimal("2000.00");
     private static final BigDecimal FIRST_AMOUNT = new BigDecimal("10000.00");
@@ -154,6 +153,9 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        assertThat(shiftBudgetProperties.isEnabled())
+                .as("シフト予算機能は test プロファイルで有効")
+                .isTrue();
         // 待機中のcloseとは別の実workerで再公開が進む構成を前提として検査する。
         assertThat(eventExecutor.getCorePoolSize()).as("実event-poolの並行worker数").isGreaterThanOrEqualTo(2);
         assertThat(applicationContext.getBean(TaskExecutor.class)).as("無指定Asyncも同じ実event-poolを使う前提")
