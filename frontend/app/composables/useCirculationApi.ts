@@ -6,6 +6,7 @@ import type {
   CirculationStampRequest,
   CirculationStatsResponse,
   CirculationAttachment,
+  CirculationAttachmentDownloadUrl,
   AddRecipientsRequest,
   CirculationRecipient,
   CirculationAttachmentPresignRequest,
@@ -112,6 +113,12 @@ export function useCirculationApi() {
     return api<{ data: CirculationAttachment[] }>(`/api/v1/circulations/${documentId}/attachments`)
   }
 
+  async function getAttachmentDownloadUrl(documentId: number, attachmentId: number) {
+    return api<{ data: CirculationAttachmentDownloadUrl }>(
+      `/api/v1/circulations/${documentId}/attachments/${attachmentId}/download-url`,
+    )
+  }
+
   async function createAttachment(documentId: number, body: Record<string, unknown>) {
     return api<{ data: CirculationAttachment }>(`/api/v1/circulations/${documentId}/attachments`, {
       method: 'POST',
@@ -189,6 +196,7 @@ export function useCirculationApi() {
     getCirculationStats,
     getMyCreatedCirculations,
     getAttachments,
+    getAttachmentDownloadUrl,
     createAttachment,
     presignAttachmentUpload,
     getComments,

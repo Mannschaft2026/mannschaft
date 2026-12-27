@@ -25,6 +25,15 @@
       "recipients": "收件人",
       "no_recipients": "没有收件人",
       "attachments": "附件",
+      "attachment": {
+        "unnamed": "未命名附件",
+        "download_label": "保存 {name}",
+        "preparing": "准备中…",
+        "preparing_label": "正在准备保存 {name}",
+        "download_failed": "无法保存附件，请重试。",
+        "list_failed": "无法获取附件。",
+        "retry": "重试"
+      },
       "comments": "评论",
       "no_comments": "暂无评论",
       "stamp": {
