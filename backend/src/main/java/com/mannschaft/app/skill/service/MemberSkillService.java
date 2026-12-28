@@ -182,7 +182,8 @@ public class MemberSkillService {
      * @return 更新後資格エンティティ
      */
     @Transactional
-    public ApiResponse<MemberSkillEntity> updateSkill(
+    // Entityを返す更新窓口は同packageの認可Facadeに限定する。Springのclass proxyは非publicの@Transactionalも処理する。
+    ApiResponse<MemberSkillEntity> updateSkill(
             Long id, String scopeType, Long scopeId,
             String name, String issuer, String credentialNumber,
             LocalDate acquiredOn, LocalDate expiresAt, Long version, long expectedGeneration) {
