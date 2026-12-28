@@ -21,7 +21,7 @@ class TodoMutationScopeJsonTest {
         String json = """
                 {"title":"契約試験","mutationScope":{"scopeType":"PERSONAL","scopeId":777,"generation":0}}
                 """;
-        Object request = mapper.readValue(json, create ? CreateTodoRequest.class : UpdateTodoRequest.class);
+        Object request = readRequest(create, json);
         assertThatThrownBy(() -> scope(request)).isInstanceOfSatisfying(BusinessException.class,
                 error -> assertThat(error.getErrorCode()).isEqualTo(CommonErrorCode.COMMON_002));
     }
@@ -29,8 +29,7 @@ class TodoMutationScopeJsonTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void 内部contextはサーバーからだけ設定されJSONへ出ない(boolean create) throws Exception {
-        Object request = mapper.readValue("{\"title\":\"契約試験\"}",
-                create ? CreateTodoRequest.class : UpdateTodoRequest.class);
+        Object request = readRequest(create, "{\"title\":\"契約試験\"}");
         TodoMutationScope expected = new TodoMutationScope(TodoScopeType.TEAM, 12L, 3L);
         if (request instanceof CreateTodoRequest value) {
             value.withMutationScope(expected);
@@ -41,6 +40,10 @@ class TodoMutationScopeJsonTest {
         var json = mapper.readTree(mapper.writeValueAsString(request));
         assertThat(json.has("mutationScope")).isFalse();
         assertThat(json.path("title").asText()).isEqualTo("契約試験");
+    }
+
+    private Object readRequest(boolean create, String json) throws Exception {
+        return create ? mapper.readValue(json, CreateTodoRequest.class) : mapper.readValue(json, UpdateTodoRequest.class);
     }
 
     private TodoMutationScope scope(Object request) {
