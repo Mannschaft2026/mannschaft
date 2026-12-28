@@ -37,6 +37,7 @@ const showSchoolAttendance = computed(
 const {
   team,
   displayName,
+  roleName,
   effectiveViewerRole,
   roleResolved,
   roleLoadFailed,
@@ -48,6 +49,16 @@ const {
 const canViewBilling = computed(() =>
   roleResolved.value && !roleLoadFailed.value
   && ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER'].includes(effectiveViewerRole.value),
+)
+
+const announcementRole = computed(() => {
+  if (gateState.value !== 'ok' || !roleResolved.value || roleLoadFailed.value) return null
+  const role = roleName.value
+  return role === 'ADMIN' || role === 'DEPUTY_ADMIN' || role === 'MEMBER' ? role : null
+})
+const featureVisibility = useScopeFeatureVisibility('team', teamSlug, announcementRole, () => !adminLens.value)
+const canViewAnnouncements = computed(() =>
+  announcementRole.value !== null && featureVisibility.isVisible('announcements'),
 )
 
 // F09.19.10: Spotlight 掲載面用の数値スコープ ID。team.id は URL 識別子（slug）で数値化できないため
@@ -70,6 +81,15 @@ watch([teamSlug, () => auth.user?.id, familyCareEnabled, gateState, extendedScop
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
   <div class="mt-4">
+    <GuardedLink
+      v-if="canViewAnnouncements"
+      :to="`/teams/${teamSlug}/announcements`"
+      class="mb-3 mr-4 inline-flex min-h-11 items-center gap-2 text-sm text-primary hover:underline"
+      data-testid="team-dashboard-announcements-link"
+    >
+      <i class="pi pi-megaphone" aria-hidden="true" />
+      {{ t('teamSidebar.item.announcements') }}
+    </GuardedLink>
     <GuardedLink
       v-if="canViewBilling"
       :to="`/teams/${teamSlug}/settings/billing`"
