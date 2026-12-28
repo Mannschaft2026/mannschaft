@@ -87,6 +87,8 @@ export interface TeamShellContext {
    * スコープ ADMIN 本人以外は false（画面は読み取り専用で出し、理由を注記する）。
    */
   canGrantAdminOnlyPermissions: ComputedRef<boolean>
+  /** 権限（`/me/permissions`）を取り直している間。表示中の権限に基づく書き込みは送らない。 */
+  permissionsLoading: ComputedRef<boolean>
   /**
    * ScopeDashboard に渡す実効 viewerRole。
    * 管理者レンズ OFF 時は 'MEMBER'、ON 時は roleName（未確定は 'PUBLIC'）。

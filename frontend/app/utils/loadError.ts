@@ -73,6 +73,54 @@ export function classifyLoadError(error: unknown): LoadErrorKind {
 }
 
 /**
+ * `useApi` が認証の段階で投げる例外のうち、401 の後（再送していない）にしか出ないもの。サーバーは要求を処理していない。
+ */
+const REJECTED_AUTH_MESSAGES = ['token_refresh_failed', 'token_refresh_transient', 'not_authenticated']
+
+/**
+ * サーバーが要求を処理していないと分かる例外を作る（同じ文言が、処理したかもしれない場面でも出る場合に区別する印）。
+ */
+export function unprocessedRequestError(message: string): Error {
+  return Object.assign(new Error(message), { unprocessed: true })
+}
+
+/**
+ * 送った書き込みの結果が分からないか（サーバーが受け付けたかもしれないか）。応答が無い・タイムアウト・408・5xx・
+ * HTTP 応答を持たない例外が当てはまる。4xx は確定した拒否、401 の後の認証更新の失敗と `unprocessedRequestError` は
+ * 未処理で、どちらも反映されていない。読み込みの失敗の判定（`isTransientLoadError`）とは目的が違うので、流用しない。
+ */
+export function isUnknownWriteOutcome(error: unknown): boolean {
+  if (error && typeof error === 'object') {
+    const { message, unprocessed } = error as { message?: string, unprocessed?: boolean }
+    if (unprocessed || REJECTED_AUTH_MESSAGES.includes(message ?? '')) return false
+  }
+  const status = getLoadErrorHttpStatus(error)
+  return status === undefined || status === 408 || status >= 500
+}
+
+/** ブラウザ・実行環境の fetch が通信できないときに投げる TypeError のメッセージ。 */
+const FETCH_NETWORK_MESSAGE = /failed to fetch|fetch failed|networkerror|load failed/i
+
+/**
+ * 一時的な失敗か（取得済みの内容を保ってよいのはこのときだけ）。許可リスト方式で、次に当てはまるものだけを一時的とする。
+ * - HTTP 408・429・5xx
+ * - 応答の無い通信エラー（ofetch の FetchError、fetch の TypeError）とタイムアウト。呼び出し側の中断は含めない
+ * - `useApi` の `token_refresh_transient`（認証の更新が通信エラー・5xx 等で終わらなかった）
+ * それ以外（`useApi` の `AUTH_SESSION_CHANGED`・`token_refresh_failed`・`not_authenticated`、未知の例外を含む）は
+ * 一時的ではない。認証の例外の誘導は `useApi` 側の処理に任せる。
+ */
+export function isTransientLoadError(error: unknown): boolean {
+  const status = getLoadErrorHttpStatus(error)
+  if (status !== undefined) return status === 408 || status === 429 || status >= 500
+  if (!error || typeof error !== 'object') return false
+  const { name, message, cause } = error as { name?: string, message?: string, cause?: { name?: string } }
+  if (name === 'FetchError') return cause?.name !== 'AbortError'
+  if (name === 'TimeoutError') return true
+  if (name === 'TypeError') return FETCH_NETWORK_MESSAGE.test(message ?? '')
+  return message === 'token_refresh_transient'
+}
+
+/**
  * 主 API の失敗を共通の「見つかりません」表示へ置き換えるか（CMP-261125-1108）。
  * 403/404（非所属・権限なし・不存在）だけ true。ただし閉鎖の 403（FEATURE_GATE_001）は false。5xx・通信断・ステータス無しは従来の汎用エラーへ残す。
  */
