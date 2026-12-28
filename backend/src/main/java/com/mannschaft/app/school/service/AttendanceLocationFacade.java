@@ -7,7 +7,6 @@ import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.school.dto.LocationChangeResponse;
 import com.mannschaft.app.school.entity.AttendanceLocation;
-import com.mannschaft.app.school.entity.AttendanceLocationChangeEntity;
 import com.mannschaft.app.school.entity.AttendanceLocationChangeReason;
 import com.mannschaft.app.school.error.SchoolErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -37,7 +36,7 @@ public class AttendanceLocationFacade {
     private final TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
 
     /** 登校場所変更を記録する。認可（AC-13）: 日次登録権（R）。対象生徒は当該クラスの在籍メンバーであること。 */
-    public AttendanceLocationChangeEntity recordLocationChange(
+    public LocationChangeResponse recordLocationChange(
             Long teamId, Long studentUserId, LocalDate attendanceDate,
             AttendanceLocation fromLocation, AttendanceLocation toLocation,
             Integer changedAtPeriod, LocalTime changedAtTime,

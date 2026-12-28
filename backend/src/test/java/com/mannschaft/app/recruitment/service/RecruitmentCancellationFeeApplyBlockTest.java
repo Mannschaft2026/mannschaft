@@ -119,8 +119,8 @@ class RecruitmentCancellationFeeApplyBlockTest {
     private boolean blockedByUnpaidFee(RecruitmentParticipantService service) {
         try {
             service.apply(LISTING_ID, USER_ID,
-                    new ApplyToRecruitmentRequest(RecruitmentParticipantType.USER, null, null),
-                            new RecruitmentMutationScope(RecruitmentScopeType.TEAM, 10L, 0L));
+                    new ApplyToRecruitmentRequest(RecruitmentParticipantType.USER, null, null)
+                            .withMutationScope(new RecruitmentMutationScope(RecruitmentScopeType.TEAM, 10L, 0L)));
             return false;
         } catch (BusinessException e) {
             return e.getErrorCode() == RecruitmentErrorCode.CANCELLATION_PAYMENT_FAILED;

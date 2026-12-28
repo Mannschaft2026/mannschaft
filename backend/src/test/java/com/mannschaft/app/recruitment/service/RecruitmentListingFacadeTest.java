@@ -159,7 +159,7 @@ class RecruitmentListingFacadeTest {
             assertThatThrownBy(() -> facade().update(LISTING_ID, OUTSIDER_ID, null))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
 
-            verify(listingService, never()).update(anyLong(), anyLong(), any(), any());
+            verify(listingService, never()).update(anyLong(), anyLong(), any());
         }
 
         @Test
@@ -210,7 +210,7 @@ class RecruitmentListingFacadeTest {
             }
 
             verifyNoInteractions(accessControlService);
-            verify(listingService, never()).update(anyLong(), anyLong(), any(), any());
+            verify(listingService, never()).update(anyLong(), anyLong(), any());
         }
 
         @Test
@@ -352,8 +352,8 @@ class RecruitmentListingFacadeTest {
 
             facade().apply(LISTING_ID, OUTSIDER_ID, request);
 
-            verify(participantService).apply(LISTING_ID, OUTSIDER_ID, request,
-                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
+            verify(request).withMutationScope(new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
+            verify(participantService).apply(LISTING_ID, OUTSIDER_ID, request);
             verifyNoInteractions(accessControlService);
         }
 
@@ -366,8 +366,8 @@ class RecruitmentListingFacadeTest {
 
             facade().apply(LISTING_ID, OWNER_ID, request);
 
-            verify(participantService).apply(LISTING_ID, OWNER_ID, request,
-                    new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, OWNER_ID, 0L));
+            verify(request).withMutationScope(new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, OWNER_ID, 0L));
+            verify(participantService).apply(LISTING_ID, OWNER_ID, request);
             verifyNoInteractions(visibilityChecker, accessControlService);
         }
     }

@@ -358,8 +358,8 @@ class RecruitmentListingServiceTest {
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
             assertThatThrownBy(() -> service.update(
-                    LISTING_ID, USER_ID, personalUpdateWithVisibility(RecruitmentVisibility.PUBLIC),
-                            new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L)))
+                    LISTING_ID, USER_ID, personalUpdateWithVisibility(RecruitmentVisibility.PUBLIC)
+                            .withMutationScope(new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L))))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
@@ -521,8 +521,8 @@ class RecruitmentListingServiceTest {
 
             assertThatThrownBy(() -> service.update(LISTING_ID, USER_ID,
                     new UpdateRecruitmentListingRequest(null, null, null, null, null, null, null,
-                            null, null, null, null, null, null, null, null, null, null, null, null, null, null),
-                                    new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L)))
+                            null, null, null, null, null, null, null, null, null, null, null, null, null, null)
+                                    .withMutationScope(new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L))))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
@@ -604,8 +604,8 @@ class RecruitmentListingServiceTest {
                     null, null, null,
                     null, null); // F22.1 prefectureCode, cityCode, regions, payeeKind, payeeUserId
 
-            assertThatThrownBy(() -> service.update(LISTING_ID, USER_ID, request,
-                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L)))
+            assertThatThrownBy(() -> service.update(LISTING_ID, USER_ID, request
+                    .withMutationScope(new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L))))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.CAPACITY_BELOW_CONFIRMED);
@@ -620,7 +620,8 @@ class RecruitmentListingServiceTest {
                     new UpdateRecruitmentListingRequest(null, null, null, null, null, null, null,
                             null, null, null, null, null, null, null, null, null,
                             null, null, null,
-                            null, null), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L)))
+                            null, null)
+                                    .withMutationScope(new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L))))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);

@@ -88,8 +88,8 @@ public class RecruitmentParticipantService {
     // ===========================================
 
     @Transactional
-    public RecruitmentParticipantResponse apply(Long listingId, Long userId, ApplyToRecruitmentRequest request,
-            RecruitmentMutationScope mutation) {
+    public RecruitmentParticipantResponse apply(Long listingId, Long userId, ApplyToRecruitmentRequest request) {
+        RecruitmentMutationScope mutation = request.getMutationScope();
         mutation.lock(scopeLifecycleLockService, RecruitmentErrorCode.LISTING_NOT_FOUND);
         // §Phase4 レート制限: 1分間に5件以上の申込は拒否
         long recentCount = participantRepository.countRecentApplicationsByUser(userId, LocalDateTime.now().minusMinutes(1));

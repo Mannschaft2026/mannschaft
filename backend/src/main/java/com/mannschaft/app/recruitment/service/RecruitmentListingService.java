@@ -470,11 +470,9 @@ public class RecruitmentListingService {
      * 募集のスコープ列は不変という前提。</p>
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public RecruitmentListingResponse update(Long listingId, Long userId, UpdateRecruitmentListingRequest request,
-            RecruitmentMutationScope mutation) {
-        mutation.lock(scopeLifecycleLockService, RecruitmentErrorCode.LISTING_NOT_FOUND);
-        RecruitmentListingEntity entity = findAuthorizedWriteTarget(listingId, mutation);
-        return updateInternal(listingId, entity, userId, request, false);
+    public RecruitmentListingResponse update(Long listingId, Long userId, UpdateRecruitmentListingRequest request) {
+        request.getMutationScope().lock(scopeLifecycleLockService, RecruitmentErrorCode.LISTING_NOT_FOUND);
+        return updateInternal(listingId, userId, request, false);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -486,11 +484,18 @@ public class RecruitmentListingService {
                 .orElseThrow(() -> new BusinessException(
                         com.mannschaft.app.market.MarketErrorCode.LISTING_NOT_FOUND));
         checkListingManagementAccess(owned.getScopeType(), owned.getScopeId(), userId, owned.getCreatedBy());
-        return updateInternal(listingId, owned, userId, request, true);
+        return updateInternal(listingId, userId, request, true);
     }
 
-    private RecruitmentListingResponse updateInternal(Long listingId, RecruitmentListingEntity entity, Long userId,
+    private RecruitmentListingResponse updateInternal(Long listingId, Long userId,
             UpdateRecruitmentListingRequest request, boolean personalRoute) {
+        // §5.7 編集時の制約 — PESSIMISTIC_WRITE で行ロック取得（認可の後にだけ取る）
+        RecruitmentListingEntity entity = personalRoute
+                ? listingRepository.findByIdAndScopeTypeAndScopeIdForUpdate(
+                        listingId, RecruitmentScopeType.PERSONAL, userId)
+                        .orElseThrow(() -> new BusinessException(
+                                com.mannschaft.app.market.MarketErrorCode.LISTING_NOT_FOUND))
+                : findAuthorizedWriteTarget(listingId, request.getMutationScope());
         if (!personalRoute && entity.getScopeType() == RecruitmentScopeType.PERSONAL) {
             // 汎用編集 EP は個人札を扱わない。不在と同じコードで隠す（認可ファサードが先に弾くため通常は到達しない）。
             throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);

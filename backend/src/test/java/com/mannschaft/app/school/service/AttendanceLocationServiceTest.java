@@ -90,15 +90,32 @@ class AttendanceLocationServiceTest {
             given(dailyAttendanceRecordRepository
                     .findByTeamIdAndStudentUserIdAndAttendanceDate(TEAM_ID, STUDENT_USER_ID, ATTENDANCE_DATE))
                     .willReturn(Optional.of(dailyRecord()));
+            var recordedAt = java.time.LocalDateTime.of(2026, 7, 1, 10, 15);
             given(attendanceLocationChangeRepository.save(any()))
-                    .willAnswer(invocation -> invocation.getArgument(0));
+                    .willAnswer(invocation -> {
+                        AttendanceLocationChangeEntity saved = invocation.getArgument(0);
+                        org.springframework.test.util.ReflectionTestUtils.setField(saved, "id", 98L);
+                        org.springframework.test.util.ReflectionTestUtils.setField(saved, "recordedAt", recordedAt);
+                        return saved;
+                    });
 
-            AttendanceLocationChangeEntity result = attendanceLocationService.recordLocationChange(
+            LocationChangeResponse result = attendanceLocationService.recordLocationChange(
                     TEAM_ID, STUDENT_USER_ID, ATTENDANCE_DATE,
                     AttendanceLocation.CLASSROOM, AttendanceLocation.SICK_BAY,
                     null, null, AttendanceLocationChangeReason.FELT_SICK, null, OPERATOR_USER_ID, 0L);
 
             assertThat(result.getToLocation()).isEqualTo(AttendanceLocation.SICK_BAY);
+            assertThat(result.getId()).isEqualTo(98L);
+            assertThat(result.getTeamId()).isEqualTo(TEAM_ID);
+            assertThat(result.getStudentUserId()).isEqualTo(STUDENT_USER_ID);
+            assertThat(result.getAttendanceDate()).isEqualTo(ATTENDANCE_DATE);
+            assertThat(result.getFromLocation()).isEqualTo(AttendanceLocation.CLASSROOM);
+            assertThat(result.getChangedAtPeriod()).isNull();
+            assertThat(result.getChangedAtTime()).isNull();
+            assertThat(result.getReason()).isEqualTo(AttendanceLocationChangeReason.FELT_SICK);
+            assertThat(result.getNote()).isNull();
+            assertThat(result.getRecordedBy()).isEqualTo(OPERATOR_USER_ID);
+            assertThat(result.getRecordedAt()).isEqualTo(recordedAt);
         }
 
         @Test

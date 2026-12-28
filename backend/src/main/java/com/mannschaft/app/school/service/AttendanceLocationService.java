@@ -70,10 +70,10 @@ public class AttendanceLocationService {
      * @param reason           変更理由
      * @param note             備考（任意）
      * @param operatorUserId   記録者のユーザーID
-     * @return 保存された場所変更履歴エンティティ
+     * @return 保存された場所変更履歴レスポンス
      */
     @Transactional
-    public AttendanceLocationChangeEntity recordLocationChange(
+    public LocationChangeResponse recordLocationChange(
             Long teamId, Long studentUserId, LocalDate attendanceDate,
             AttendanceLocation fromLocation, AttendanceLocation toLocation,
             Integer changedAtPeriod, LocalTime changedAtTime,
@@ -133,7 +133,7 @@ public class AttendanceLocationService {
                     studentUserId, attendanceDate, fromLocation, toLocation);
         }
 
-        return saved;
+        return LocationChangeResponse.from(saved);
     }
 
     // ========================================

@@ -199,8 +199,8 @@ class RecruitmentListingServicePhase2DTest {
 
         // regions=null・prefecture/city とも null → 地域変更なし。
         UpdateRecruitmentListingRequest request = updateRequest(null, null, null);
-        service.update(LISTING_ID, USER_ID, request,
-                new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
+        service.update(LISTING_ID, USER_ID, request
+                .withMutationScope(new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L)));
 
         // 地域は一切触らない。
         verify(listingRegionRepository, never()).deleteByListingId(any());
@@ -217,8 +217,8 @@ class RecruitmentListingServicePhase2DTest {
         stubResponse(entity);
 
         UpdateRecruitmentListingRequest request = updateRequest(null, null, List.of());
-        service.update(LISTING_ID, USER_ID, request,
-                new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
+        service.update(LISTING_ID, USER_ID, request
+                .withMutationScope(new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L)));
 
         // 全削除のみ・save は呼ばない。
         verify(listingRegionRepository).deleteByListingId(LISTING_ID);
@@ -243,8 +243,8 @@ class RecruitmentListingServicePhase2DTest {
         UpdateRecruitmentListingRequest request = updateRequest(null, null, List.of(
                 new CreateRecruitmentListingRequest.RegionInput("13", null),
                 new CreateRecruitmentListingRequest.RegionInput("14", "14100")));
-        service.update(LISTING_ID, USER_ID, request,
-                new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
+        service.update(LISTING_ID, USER_ID, request
+                .withMutationScope(new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L)));
 
         // 全置換: delete 1 回 + save 2 件。
         verify(listingRegionRepository).deleteByListingId(LISTING_ID);

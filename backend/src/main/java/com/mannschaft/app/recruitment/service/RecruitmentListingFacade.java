@@ -95,7 +95,8 @@ public class RecruitmentListingFacade {
         RecruitmentMutationScope mutation = readMutationScope(scope.scopeType(), scope.scopeId());
         requireListingAdmin(userId, scope, false);
         requireScopeAlive(mutation, RecruitmentErrorCode.LISTING_NOT_FOUND);
-        return listingService.update(listingId, userId, request, mutation);
+        request.withMutationScope(mutation);
+        return listingService.update(listingId, userId, request);
     }
 
     /**
@@ -263,7 +264,8 @@ public class RecruitmentListingFacade {
             visibilityChecker.assertCanView(ReferenceType.RECRUITMENT_LISTING, listingId, userId);
         }
         requireScopeAlive(mutation, RecruitmentErrorCode.LISTING_NOT_FOUND);
-        return participantService.apply(listingId, userId, request, mutation);
+        request.withMutationScope(mutation);
+        return participantService.apply(listingId, userId, request);
     }
 
     // ===========================================
