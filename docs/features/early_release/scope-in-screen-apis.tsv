@@ -932,7 +932,7 @@ GET	/api/v1/system-admin/templates	in	template	SystemAdminTemplateController		10
 POST	/api/v1/system-admin/templates	in	template	SystemAdminTemplateController		10
 DELETE	/api/v1/system-admin/templates/{id}	in	template	SystemAdminTemplateController		10
 PATCH	/api/v1/system-admin/templates/{id}	in	template	SystemAdminTemplateController		10
-GET	/api/v1/teams/{slug}/modules	in	template	TeamModuleController		7
+GET	/api/v1/teams/{slug}/modules	in	template	TeamModuleController		9
 POST	/api/v1/timeline/attachments/upload-image-url	in	timeline	TimelineAttachmentController		2
 POST	/api/v1/timeline/attachments/upload-url	in	timeline	TimelineAttachmentController		2
 GET	/api/v1/timeline/bookmarks	in	timeline	TimelineBookmarkController		1
