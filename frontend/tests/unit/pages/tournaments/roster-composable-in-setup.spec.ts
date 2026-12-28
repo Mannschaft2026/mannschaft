@@ -273,14 +273,14 @@ describe('メンバー表の試合選択', () => {
   })
 
   it('締切更新中に試合が変わったら元の試合を再選択しない', async () => {
-    const patch = deferred<void>()
+    const patch = deferred<undefined>()
     api.mockResolvedValueOnce({ data: [] }).mockReturnValueOnce(patch.promise).mockResolvedValueOnce({ data: [] })
     const wrapper = await mountSuspended(RostersPage)
     const vm = wrapper.vm as unknown as View
     vm.matchIdInput = '1'; await vm.selectMatch()
     const updating = vm.updateDeadline()
     vm.matchIdInput = '2'; await vm.selectMatch()
-    patch.resolve(); await updating
+    patch.resolve(undefined); await updating
     expect(vm.selectedMatchId).toBe(2)
     expect(api.mock.calls.filter(([url]) => url === '/api/v1/tournaments/7/matches/2/rosters')).toHaveLength(1)
     wrapper.unmount()
