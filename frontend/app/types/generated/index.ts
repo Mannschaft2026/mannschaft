@@ -107780,9 +107780,9 @@ export interface operations {
     updatePermissionGroup: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
-                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            header: {
+                /** @description 取得時に受け取った範囲外機能の表示版（必須。無ければ 400）。現在と違えば 409。必須の要求ヘッダは破壊的な契約変更（ヘッダを送らない旧クライアントやネイティブアプリの保存は 400 になる） */
+                "X-Extended-Scope-View": "OPEN" | "CLOSED";
             };
             path: {
                 id: number;
@@ -107806,7 +107806,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponsePermissionGroupResponse"];
                 };
             };
-            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダが無い、または形式が不正（OPEN／CLOSED 以外）） */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -154057,9 +154057,9 @@ export interface operations {
     updatePermissionGroup_1: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
-                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            header: {
+                /** @description 取得時に受け取った範囲外機能の表示版（必須。無ければ 400）。現在と違えば 409。必須の要求ヘッダは破壊的な契約変更（ヘッダを送らない旧クライアントやネイティブアプリの保存は 400 になる） */
+                "X-Extended-Scope-View": "OPEN" | "CLOSED";
             };
             path: {
                 slug: string;
@@ -154084,7 +154084,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponsePermissionGroupResponse"];
                 };
             };
-            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダが無い、または形式が不正（OPEN／CLOSED 以外）） */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -157179,9 +157179,9 @@ export interface operations {
     updatePermissionGroup_2: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
-                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            header: {
+                /** @description 取得時に受け取った範囲外機能の表示版（必須。無ければ 400）。現在と違えば 409。必須の要求ヘッダは破壊的な契約変更（ヘッダを送らない旧クライアントやネイティブアプリの保存は 400 になる） */
+                "X-Extended-Scope-View": "OPEN" | "CLOSED";
             };
             path: {
                 slug: string;
@@ -157206,7 +157206,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponsePermissionGroupResponse"];
                 };
             };
-            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダが無い、または形式が不正（OPEN／CLOSED 以外）） */
             400: {
                 headers: {
                     [name: string]: unknown;
