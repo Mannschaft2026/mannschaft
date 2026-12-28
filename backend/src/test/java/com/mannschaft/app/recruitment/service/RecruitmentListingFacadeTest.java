@@ -117,16 +117,14 @@ class RecruitmentListingFacadeTest {
                     .willReturn(teamListing(RecruitmentListingStatus.OPEN, RecruitmentVisibility.SCOPE_ONLY));
             given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
             RecruitmentListingResponse response = mock(RecruitmentListingResponse.class);
-            given(listingService.publish(LISTING_ID, ADMIN_ID,
-                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L))).willReturn(response);
+            given(listingService.publish(LISTING_ID, ADMIN_ID)).willReturn(response);
 
             assertThat(facade().publish(LISTING_ID, ADMIN_ID)).isSameAs(response);
 
             InOrder order = Mockito.inOrder(listingService, accessControlService);
             order.verify(listingService).resolveListingScope(LISTING_ID);
             order.verify(accessControlService).isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM");
-            order.verify(listingService).publish(LISTING_ID, ADMIN_ID,
-                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
+            order.verify(listingService).publish(LISTING_ID, ADMIN_ID);
             verify(accessControlService, never()).isSystemAdmin(anyLong());
             verify(scopeContentAccessGate, never()).canAccessScopeContent(anyLong(), anyLong(), anyString());
         }
@@ -141,7 +139,7 @@ class RecruitmentListingFacadeTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
 
-            verify(listingService, never()).archive(anyLong(), anyLong(), any());
+            verify(listingService, never()).archive(anyLong(), anyLong());
         }
 
         @Test
@@ -228,7 +226,7 @@ class RecruitmentListingFacadeTest {
                     List.of(RecruitmentDistributionTargetType.MEMBERS)))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
 
-            verify(listingService, never()).publish(anyLong(), anyLong(), any());
+            verify(listingService, never()).publish(anyLong(), anyLong());
             verify(listingService, never()).setDistributionTargets(anyLong(), any(), any());
         }
 

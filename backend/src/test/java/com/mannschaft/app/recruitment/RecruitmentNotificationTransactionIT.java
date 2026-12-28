@@ -98,7 +98,7 @@ class RecruitmentNotificationTransactionIT extends AbstractMySqlIntegrationTest 
         Long listingId = insertListing(f, RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY);
         insertMembersTarget(listingId);
 
-        listingService.publish(listingId, f.adminId(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, f.teamId(), 0L));
+        com.mannschaft.app.support.test.RecruitmentListingMutationTestSupport.publish(listingService, listingId, f.adminId(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, f.teamId(), 0L));
 
         awaitNotificationRow(f.adminId(), "RECRUITMENT_PUBLISHED", listingId);
         awaitNotificationRow(f.admin2Id(), "RECRUITMENT_PUBLISHED", listingId);
@@ -112,7 +112,7 @@ class RecruitmentNotificationTransactionIT extends AbstractMySqlIntegrationTest 
         insertMembersTarget(listingId);
 
         assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(tx -> {
-            listingService.publish(listingId, f.adminId(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, f.teamId(), 0L));
+            com.mannschaft.app.support.test.RecruitmentListingMutationTestSupport.publish(listingService, listingId, f.adminId(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, f.teamId(), 0L));
             throw new RuntimeException("強制ロールバック（AC-A検証用）");
         })).isInstanceOf(RuntimeException.class);
 
@@ -128,7 +128,7 @@ class RecruitmentNotificationTransactionIT extends AbstractMySqlIntegrationTest 
         insertMembersTarget(listingId);
         failNotificationPersistence();
 
-        listingService.publish(listingId, f.adminId(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, f.teamId(), 0L));
+        com.mannschaft.app.support.test.RecruitmentListingMutationTestSupport.publish(listingService, listingId, f.adminId(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, f.teamId(), 0L));
 
         assertThat(listingStatus(listingId)).isEqualTo(RecruitmentListingStatus.OPEN);
         await().atMost(5, TimeUnit.SECONDS).untilAsserted(() -> assertThat(createNotificationCalls()).isPositive());
@@ -142,7 +142,7 @@ class RecruitmentNotificationTransactionIT extends AbstractMySqlIntegrationTest 
         insertMembersTarget(listingId);
         failNotificationPersistenceFor(f.adminId());
 
-        listingService.publish(listingId, f.adminId(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, f.teamId(), 0L));
+        com.mannschaft.app.support.test.RecruitmentListingMutationTestSupport.publish(listingService, listingId, f.adminId(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, f.teamId(), 0L));
 
         assertThat(listingStatus(listingId)).isEqualTo(RecruitmentListingStatus.OPEN);
         // 失敗させた受信者の配送が実際に試みられたことを待つ（待たないと「行が無い」が未配送のせいで緑になる）。
@@ -163,7 +163,7 @@ class RecruitmentNotificationTransactionIT extends AbstractMySqlIntegrationTest 
         TeamFixture friend = teamFixture("fr-a2-frd");
         Long listingId = insertFriendListing(owner, friend);
 
-        listingService.publish(listingId, owner.adminId(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, owner.teamId(), 0L));
+        com.mannschaft.app.support.test.RecruitmentListingMutationTestSupport.publish(listingService, listingId, owner.adminId(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, owner.teamId(), 0L));
 
         awaitNotificationRow(friend.adminId(), "MARKET_FRIEND_LISTING", listingId);
         awaitNotificationRow(friend.admin2Id(), "MARKET_FRIEND_LISTING", listingId);
@@ -177,7 +177,7 @@ class RecruitmentNotificationTransactionIT extends AbstractMySqlIntegrationTest 
         Long listingId = insertFriendListing(owner, friend);
 
         assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(tx -> {
-            listingService.publish(listingId, owner.adminId(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, owner.teamId(), 0L));
+            com.mannschaft.app.support.test.RecruitmentListingMutationTestSupport.publish(listingService, listingId, owner.adminId(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, owner.teamId(), 0L));
             throw new RuntimeException("強制ロールバック（AC-A検証用）");
         })).isInstanceOf(RuntimeException.class);
 
@@ -193,7 +193,7 @@ class RecruitmentNotificationTransactionIT extends AbstractMySqlIntegrationTest 
         Long listingId = insertFriendListing(owner, friend);
         failNotificationPersistence();
 
-        listingService.publish(listingId, owner.adminId(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, owner.teamId(), 0L));
+        com.mannschaft.app.support.test.RecruitmentListingMutationTestSupport.publish(listingService, listingId, owner.adminId(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, owner.teamId(), 0L));
 
         assertThat(listingStatus(listingId)).isEqualTo(RecruitmentListingStatus.OPEN);
         await().atMost(5, TimeUnit.SECONDS).untilAsserted(() -> assertThat(createNotificationCalls()).isPositive());
@@ -207,7 +207,7 @@ class RecruitmentNotificationTransactionIT extends AbstractMySqlIntegrationTest 
         Long listingId = insertFriendListing(owner, friend);
         failNotificationPersistenceFor(friend.adminId());
 
-        listingService.publish(listingId, owner.adminId(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, owner.teamId(), 0L));
+        com.mannschaft.app.support.test.RecruitmentListingMutationTestSupport.publish(listingService, listingId, owner.adminId(), new RecruitmentMutationScope(RecruitmentScopeType.TEAM, owner.teamId(), 0L));
 
         assertThat(listingStatus(listingId)).isEqualTo(RecruitmentListingStatus.OPEN);
         awaitCreateNotification(friend.adminId(), "MARKET_FRIEND_LISTING");

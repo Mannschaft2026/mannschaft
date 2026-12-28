@@ -587,7 +587,8 @@ public class RecruitmentListingService {
      * FOR UPDATE で読み直し（論理削除済みなら 404・DB 不変）、状態・公開範囲の判定もここで行う。</p>
      */
     @Transactional
-    public RecruitmentListingResponse publish(Long listingId, Long userId, RecruitmentMutationScope mutation) {
+    public RecruitmentListingResponse publish(Long listingId, Long userId) {
+        RecruitmentMutationScope mutation = RecruitmentListingAuthorizedMutation.requirePublish(listingId, userId);
         mutation.lock(scopeLifecycleLockService, RecruitmentErrorCode.LISTING_NOT_FOUND);
         RecruitmentListingEntity entity = findAuthorizedWriteTarget(listingId, mutation);
         RecruitmentOperationalScopeGuard.requireVisibilityConfigurable(entity);
@@ -950,7 +951,8 @@ public class RecruitmentListingService {
      * @param userId    実行ユーザー ID（スコープ管理者以上。認可済み）
      */
     @Transactional
-    public void archive(Long listingId, Long userId, RecruitmentMutationScope mutation) {
+    public void archive(Long listingId, Long userId) {
+        RecruitmentMutationScope mutation = RecruitmentListingAuthorizedMutation.requireArchive(listingId, userId);
         mutation.lock(scopeLifecycleLockService, RecruitmentErrorCode.LISTING_NOT_FOUND);
         RecruitmentListingEntity entity = findAuthorizedWriteTarget(listingId, mutation);
         RecruitmentOperationalScopeGuard.requireTeamOrOrganizationOrNotFound(entity);

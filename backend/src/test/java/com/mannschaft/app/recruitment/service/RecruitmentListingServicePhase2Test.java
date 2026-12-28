@@ -131,8 +131,7 @@ class RecruitmentListingServicePhase2Test {
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
             given(distributionTargetRepository.countByListingId(LISTING_ID)).willReturn(0);
 
-            assertThatThrownBy(() -> service.publish(LISTING_ID, ADMIN_ID,
-                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L)))
+            assertThatThrownBy(() -> com.mannschaft.app.support.test.RecruitmentListingMutationTestSupport.publish(service, LISTING_ID, ADMIN_ID, new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.EMPTY_DISTRIBUTION_TARGETS);
@@ -147,8 +146,7 @@ class RecruitmentListingServicePhase2Test {
             given(distributionTargetRepository.findByListingId(LISTING_ID))
                     .willReturn(List.of(buildTarget(RecruitmentDistributionTargetType.MEMBERS)));
 
-            assertThatThrownBy(() -> service.publish(LISTING_ID, ADMIN_ID,
-                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L)))
+            assertThatThrownBy(() -> com.mannschaft.app.support.test.RecruitmentListingMutationTestSupport.publish(service, LISTING_ID, ADMIN_ID, new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.VISIBILITY_TARGETS_INCONSISTENT);
@@ -170,7 +168,7 @@ class RecruitmentListingServicePhase2Test {
             given(roleService.restrictToTeamContentAudience(anyString(), anyLong(), any())).willReturn(List.of(5L, 6L));
             given(mapper.toListingResponse(any())).willReturn(null);
 
-            service.publish(LISTING_ID, ADMIN_ID, new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
+            com.mannschaft.app.support.test.RecruitmentListingMutationTestSupport.publish(service, LISTING_ID, ADMIN_ID, new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
 
             verify(listingRepository).save(any());
         }
@@ -195,7 +193,7 @@ class RecruitmentListingServicePhase2Test {
             given(roleService.restrictToTeamContentAudience(anyString(), anyLong(), any())).willReturn(List.of(5L, 6L));
             given(mapper.toListingResponse(any())).willReturn(null);
 
-            service.publish(LISTING_ID, ADMIN_ID, new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
+            com.mannschaft.app.support.test.RecruitmentListingMutationTestSupport.publish(service, LISTING_ID, ADMIN_ID, new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
 
             verify(eventPublisher).publishEvent(argThat((Object event) ->
                     event instanceof RecruitmentNotificationEvent e
