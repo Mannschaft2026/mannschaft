@@ -34,6 +34,13 @@ import { GATE_ROUTE_MAP, matchesExtendedScopeClosure } from '../../app/constants
  *    （既定・個別取得・押印履歴・運営の一括操作）を要求しない。開放中はタブが出て既定・押印履歴を取りに行く（対照）。
  *  - `/activities/{id}`（添付 2 件）: どの状態でも添付名が出て、添付は活動記録の口（一括 1 本・download-url）だけを呼び、
  *    汎用のファイル共有 API（`/api/v1/files`）を 1 本も要求しない。
+ *
+ * 陣 A4-7 T10（S17。CMP-261217-2355）で、管理・案内の画面の直打ちを足した:
+ *  - 機能設定（チーム・組織の `/modules`）・ご利用ガイド（`/guide`）・通知設定（`/settings/notifications`）・
+ *    ダッシュボード（`/dashboard`）・組織の翻訳管理（`/organizations/{slug}/translations`。範囲外にした画面）。
+ *  - 状態は開放・閉鎖・取得失敗に加え、「BE は開放・FE は失敗」（GET の応答は表示版 `OPEN` の開放版なのに、
+ *    FE の公開フラグの取得だけが失敗する）。範囲の絞り込みは BE が持つので、BE の一覧はそのまま表示し、
+ *    FE 側の出し分け（有料の案内・容量カード・翻訳管理の画面）は閉鎖側に倒れることを確かめる。
  */
 
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -183,6 +190,10 @@ interface OpenOptions {
    * 再読込の有無そのものを確かめるテスト（AC-8p）では false にし、待ちの再読込で判定が緩まないようにする。
    */
   reloadOnTimeout?: boolean
+  /** 応答ヘッダ `X-Extended-Scope-View` を付けるパス → BE が返す表示版。 */
+  viewHeaders?: Record<string, 'OPEN' | 'CLOSED'>
+  /** `{ data }` で包まずにそのまま返す応答（パス → 本文）。 */
+  rawBodies?: Record<string, unknown>
 }
 
 interface OpenedPage {
@@ -231,7 +242,12 @@ async function openPage(context: BrowserContext, options: OpenOptions): Promise<
       return
     }
     // 未指定の読み取りは空配列（一覧系の形）。画面固有に必要な形は fixtures で与える。
-    await route.fulfill({ json: { data: path in known ? known[path] : [] } })
+    const view = options.viewHeaders?.[path]
+    const headers: Record<string, string> = view
+      ? { 'X-Extended-Scope-View': view, 'Access-Control-Expose-Headers': 'X-Extended-Scope-View' }
+      : {}
+    const raw = options.rawBodies?.[path]
+    await route.fulfill({ headers, json: raw ?? { data: path in known ? known[path] : [] } })
   })
   await mockClosure(page, options.mode)
   const flagsSettled = page.waitForResponse(res => new URL(res.url()).pathname === '/api/v1/public/feature-flags')
@@ -494,6 +510,185 @@ test.describe('先行リリース動的番人: 活動記録の添付は閉鎖中
       // 一括 1 本（AC-4h。ファイルごとに取りに行かない）
       expect(apiCalls().filter(c => c === ACTIVITY_ATTACHMENTS_API), '添付は一括 1 本で取る').toHaveLength(1)
       expect(apiCalls().filter(c => / \/api\/v1\/files(\/|$)/.test(c)), '汎用のファイル共有 API（/api/v1/files）を要求しない').toEqual([])
+      await page.close()
+    })
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 陣 A4-7 T10（S17）: 管理・案内の画面の直打ち（機能設定・ご利用ガイド・通知設定・ダッシュボード・翻訳管理）
+// ---------------------------------------------------------------------------
+
+/**
+ * BE の版（表示版と中身）と FE の公開フラグの取得結果の組。
+ * `beOpenFeFail` は BE が開放版を返すのに、FE の公開フラグの取得だけが失敗する場合。
+ */
+const STATES = [
+  { id: 'open', title: '開放', be: 'OPEN', fe: 'open' },
+  { id: 'closed', title: '閉鎖', be: 'CLOSED', fe: 'closed' },
+  { id: 'fail', title: '取得失敗', be: 'CLOSED', fe: 'fail' },
+  { id: 'beOpenFeFail', title: 'BE は開放・FE は失敗', be: 'OPEN', fe: 'fail' },
+] as const
+
+const SCOPES = [
+  { label: 'チーム', scopeType: 'team', slug: 'midori', base: '/teams/midori', api: '/api/v1/teams/midori' },
+  { label: '組織', scopeType: 'organization', slug: 'org1', base: '/organizations/org1', api: '/api/v1/organizations/org1' },
+] as const
+
+const ADMIN_ACTOR = { id: 1, systemRole: null }
+const FLAGS_API = 'GET /api/v1/public/feature-flags'
+const STORAGE_API = 'GET /api/v1/me/storage/usage'
+
+/** `dataApi` を要求した後に、公開フラグを取り直した回数。 */
+function flagsRefetchedAfter(calls: string[], dataApi: string): number {
+  const at = calls.indexOf(`GET ${dataApi}`)
+  return at < 0 ? 0 : calls.slice(at + 1).filter(c => c === FLAGS_API).length
+}
+
+/** BE の絞り込みを再現する。開放版だけが範囲外の項目を含む。 */
+function catalog(be: 'OPEN' | 'CLOSED') {
+  const inScope = { moduleId: 1, slug: 'patrol_in_scope', name: '巡回範囲内の機能', isEnabled: false, requiresPaidPlan: true, levelAvailable: true }
+  const outOfScope = { moduleId: 2, slug: 'patrol_out_of_scope', name: '巡回範囲外の機能', isEnabled: false, requiresPaidPlan: false, levelAvailable: true }
+  return { modules: be === 'OPEN' ? [inScope, outOfScope] : [inScope], planLimit: 10, enabledCount: 0, hasPaidPlan: false }
+}
+
+const STORAGE_USAGES = [
+  { scopeType: 'PERSONAL', scopeId: 1, scopeName: '個人', slug: null, usedBytes: 1024, fileCount: 1, includedBytes: 1048576, maxBytes: 2097152, usagePercent: 1 },
+]
+
+test.describe('先行リリース動的番人: 機能設定の直打ち（CMP-261217-2355 陣 A4-7 T10）', () => {
+  for (const scope of SCOPES) {
+    for (const state of STATES) {
+      test(`${scope.label}の機能設定（${state.title}）: BE の表示版の一覧と有料の文言を出す`, async ({ context }) => {
+        const catalogApi = `${scope.api}/modules/catalog`
+        const policyApi = `${scope.api}/feature-display-policies`
+        const { page, apiCalls } = await openPage(context, {
+          path: `${scope.base}/modules`, mode: state.fe, actor: ADMIN_ACTOR,
+          extraFixtures: { [catalogApi]: catalog(state.be), [policyApi]: { features: [] } },
+          viewHeaders: { [catalogApi]: state.be, [policyApi]: state.be },
+        })
+        const main = page.locator('main')
+        await expect(main.getByText('巡回範囲内の機能'), '一覧が描画されること').toBeVisible()
+        await page.waitForLoadState('networkidle')
+        await expect(main.getByText('巡回範囲外の機能'), '範囲外の機能は BE が開放版を返すときだけ出る')
+          .toHaveCount(state.be === 'OPEN' ? 1 : 0)
+        await expect(main.getByText('有料プラン', { exact: true }), '有料の札は開放版だけ').toHaveCount(state.be === 'OPEN' ? 1 : 0)
+        await expect(main.getByText('利用できません', { exact: true }), '閉鎖版は閉鎖中の文言').toHaveCount(state.be === 'OPEN' ? 0 : 1)
+        if (state.fe === 'fail') {
+          // 公開フラグが未確定のまま表示版を受け取ったら、公開フラグを取り直す。
+          await expect.poll(() => flagsRefetchedAfter(apiCalls(), catalogApi), { message: '公開フラグの取り直し' })
+            .toBeGreaterThan(0)
+        }
+        await page.close()
+      })
+    }
+  }
+})
+
+test.describe('先行リリース動的番人: ご利用ガイドの直打ち（CMP-261217-2355 陣 A4-7 T10）', () => {
+  for (const scope of SCOPES) {
+    for (const state of STATES) {
+      test(`${scope.label}のご利用ガイド（${state.title}）: 有料の案内とプランへの導線は両方が開放のときだけ`, async ({ context }) => {
+        const catalogApi = `${scope.api}/modules/catalog`
+        const { page } = await openPage(context, {
+          path: `${scope.base}/guide`, mode: state.fe, actor: ADMIN_ACTOR,
+          extraFixtures: { [catalogApi]: catalog(state.be) },
+          viewHeaders: { [catalogApi]: state.be },
+          rawBodies: { '/api/v1/me/storage/usage': STORAGE_USAGES },
+        })
+        const guide = page.locator('main').getByTestId('scope-guide')
+        await expect(guide.getByRole('link', { name: '使用量を確認' }),
+          '容量の画面への導線はどの状態でも出る').toBeVisible()
+        await page.waitForLoadState('networkidle')
+        const guideOpen = state.id === 'open'
+        const unavailable = state.id === 'beOpenFeFail'
+        await expect(guide.getByTestId('scope-guide-features-unavailable')).toHaveCount(unavailable ? 1 : 0)
+        await expect(guide.getByText('巡回範囲内の機能')).toHaveCount(unavailable ? 0 : 1)
+        await expect(guide.getByText('巡回範囲外の機能'), '範囲外の機能').toHaveCount(guideOpen ? 1 : 0)
+        await expect(guide.getByText('有料プランが必要', { exact: true }), '有料の札').toHaveCount(guideOpen ? 1 : 0)
+        await expect(guide.getByText('有料になるのはどんなときですか？'), '料金の Q&A').toHaveCount(guideOpen ? 1 : 0)
+        await expect.poll(async () => closedPaths(await renderedPaths(page, '[data-testid="scope-guide"] a[href]')), { message: '閉鎖先（プラン）への導線' })
+          .toEqual(guideOpen ? ['/billing/plans'] : [])
+        await page.close()
+      })
+    }
+  }
+})
+
+const NOTIFICATION_TYPES_API = '/api/v1/notification-type-preferences'
+
+function notificationType(notificationTypeName: string, label: string) {
+  return { notificationType: notificationTypeName, label, priority: 'NORMAL', isEnabled: true, channelOverride: false, inAppEnabled: true, pushEnabled: true, isLocked: false }
+}
+
+test.describe('先行リリース動的番人: 通知設定の直打ち（CMP-261217-2355 陣 A4-7 T10）', () => {
+  for (const state of STATES) {
+    test(`/settings/notifications（${state.title}）: BE の表示版の種別を出し、同じ版を添えて保存する`, async ({ context }) => {
+      expect(matchesExtendedScopeClosure('/settings/notifications'), '通知設定は範囲内').toBe(false)
+      const inScope = notificationType('SCHEDULE_REMINDER', '巡回の予定通知')
+      const outOfScope = notificationType('RESERVATION_CONFIRMED', '巡回の予約通知')
+      const { page, apiCalls } = await openPage(context, {
+        path: '/settings/notifications', mode: state.fe, actor: ADMIN_ACTOR,
+        extraFixtures: {
+          [NOTIFICATION_TYPES_API]: state.be === 'OPEN' ? [inScope, outOfScope] : [inScope],
+          '/api/v1/notification-settings': { priorityAutoDelivery: true },
+        },
+        viewHeaders: { [NOTIFICATION_TYPES_API]: state.be },
+      })
+      const main = page.locator('main')
+      await expect(main.getByText('巡回の予定通知'), '一覧が描画されること').toBeVisible()
+      await page.waitForLoadState('networkidle')
+      await expect(main.getByText('巡回の予約通知'), '範囲外の種別は BE が開放版を返すときだけ出る')
+        .toHaveCount(state.be === 'OPEN' ? 1 : 0)
+      const saved = page.waitForRequest(req => req.method() === 'PUT' && new URL(req.url()).pathname === NOTIFICATION_TYPES_API)
+      await main.getByRole('button', { name: '設定を保存' }).click()
+      expect((await saved).headers()['x-extended-scope-view'], '取得時の表示版を添える').toBe(state.be)
+      if (state.fe === 'fail') {
+        expect(flagsRefetchedAfter(apiCalls(), NOTIFICATION_TYPES_API), '公開フラグの取り直し').toBeGreaterThan(0)
+      }
+      await page.close()
+    })
+  }
+})
+
+test.describe('先行リリース動的番人: ダッシュボードの直打ち（CMP-261217-2355 陣 A4-7 T10）', () => {
+  for (const state of STATES) {
+    test(`/dashboard（${state.title}）: 容量カードと使用量 API は開放が確定したときだけ`, async ({ context }) => {
+      const { page, apiCalls } = await openPage(context, {
+        path: '/dashboard', mode: state.fe, actor: ADMIN_ACTOR,
+        rawBodies: { '/api/v1/me/storage/usage': STORAGE_USAGES },
+      })
+      await expect(page.locator('main').getByTestId('scope-carousel'), '画面本体が描画されること').toBeVisible()
+      await expect(page.locator('main').getByRole('button', { name: 'チームを探す' }), '個人パネルが描画されること').toBeVisible()
+      await page.waitForLoadState('networkidle')
+      const open = state.id === 'open'
+      await expect(page.getByTestId('dashboard-storage-summary'), '容量カード').toHaveCount(open ? 1 : 0)
+      expect(apiCalls().includes(STORAGE_API), '使用量 API の呼び出し').toBe(open)
+      await page.close()
+    })
+  }
+})
+
+const TRANSLATIONS_PATH = '/organizations/org1/translations'
+
+test.describe('先行リリース動的番人: 組織の翻訳管理の直打ち（CMP-261217-2355 陣 A4-7 T10）', () => {
+  // BE の翻訳 API は範囲内のまま（画面だけを範囲外にした）ので、「BE は開放・FE は失敗」は取得失敗と同じ扱いになる。
+  for (const state of STATES) {
+    test(`${TRANSLATIONS_PATH}（${state.title}）: 画面と翻訳 API は開放のときだけ`, async ({ context }) => {
+      expect(matchesExtendedScopeClosure(TRANSLATIONS_PATH), '翻訳管理は範囲外').toBe(true)
+      const { page, apiCalls } = await openPage(context, { path: TRANSLATIONS_PATH, mode: state.fe, actor: ADMIN_ACTOR })
+      // 翻訳一覧の表で画面本体の描画を見る（見出しの文言には依存しない）。
+      const screenBody = page.locator('main').getByRole('table')
+      const closedPage = page.getByText('現在この機能は提供していません')
+      if (state.fe === 'open') await expect(screenBody).toBeVisible()
+      else if (state.fe === 'closed') await expect(closedPage).toBeVisible()
+      // 取得失敗は閉鎖にも素通しにも倒さず、503 のエラー画面にする（feature-gate ミドルウェア）。
+      else await expect(page.getByText('エラーが発生しました')).toBeVisible()
+      await page.waitForLoadState('networkidle')
+      await expect(screenBody).toHaveCount(state.fe === 'open' ? 1 : 0)
+      const translationCalls = apiCalls().filter(c => / \/api\/v1\/.*translations/.test(c))
+      if (state.fe === 'open') expect(translationCalls.length, '開放中は翻訳 API を呼ぶ').toBeGreaterThan(0)
+      else expect(translationCalls, '翻訳 API を要求しない').toEqual([])
       await page.close()
     })
   }
