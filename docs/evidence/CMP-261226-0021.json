@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-0021",
+  "scope": "app",
+  "implementation": {
+    "pr": 6434,
+    "sha": "1acf5e3decf5fb37a16f95b99ae781b06243b00d"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "slug の URL から、チームと組織の両方で、テンプレートの作成・申請の作成・提出・取下げ・承認・却下まで画面で完了できる",
+      "tests": [
+        {
+          "name": "組織の ADMIN: 6言語でテンプレートと申請の操作を画面だけで通せる",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-workflows-i18n.real.spec.ts"
+        },
+        {
+          "name": "チームの ADMIN: テンプレートと申請の操作を画面だけで通せる（ja）",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-workflows-i18n.real.spec.ts"
+        },
+        {
+          "name": "順番の承認者だけが承認でき、2段目で完了する",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-workflows-i18n.real.spec.ts"
+        },
+        {
+          "name": "slug を数値 ID へ解決して呼ぶ",
+          "evidence": "frontend/tests/unit/composables/useWorkflowApi.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "フォームとアンケートも slug の URL で一覧と作成ができる",
+      "tests": [
+        {
+          "name": "ADMIN が作成・公開し、メンバーが最初の1回目から回答して提出できる（チーム・組織）",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0021-forms.real.spec.ts"
+        },
+        {
+          "name": "アンケート API が slug を数値 ID へ解決して呼ぶ",
+          "evidence": "frontend/tests/unit/composables/useSurveyApiScopeNumericId.spec.ts"
+        },
+        {
+          "name": "アンケートの実機記録",
+          "evidence": "docs/evidence/CMP-261226-0021-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "テンプレートを編集しても承認ステップと入力項目が消えず、進行中の申請が止まらない",
+      "tests": [
+        {
+          "name": "F-6 編集で既存の内容を保つ",
+          "evidence": "frontend/tests/unit/components/workflow/workflow-screens.spec.ts"
+        },
+        {
+          "name": "AC-4 テンプレートの更新 / AC-6・AC-7 提出後のテンプレートの変更と削除",
+          "evidence": "backend/src/test/java/com/mannschaft/app/workflow/WorkflowApprovalFlowContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "押印は本人の印鑑だけを受け付ける",
+      "tests": [
+        {
+          "name": "AC-10 押印",
+          "evidence": "backend/src/test/java/com/mannschaft/app/workflow/WorkflowApprovalFlowContractIT.java"
+        },
+        {
+          "name": "押印必須の申請は印鑑を選んで承認でき、印鑑の無い人には作成画面への導線が出る",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-workflows-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "部外者・未ログイン・SYSTEM_ADMIN は URL 直打ちでも中身を見られない",
+      "tests": [
+        {
+          "name": "一般メンバーに管理の操作は出ず、部外者・SYSTEM_ADMIN・未ログインは申請の情報を得られない",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-workflows-i18n.real.spec.ts"
+        },
+        {
+          "name": "部外者・SYSTEM_ADMIN・未ログインは URL を直打ちしても中身を見られない",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0021-forms.real.spec.ts"
+        },
+        {
+          "name": "AC-12 権限",
+          "evidence": "backend/src/test/java/com/mannschaft/app/workflow/WorkflowApprovalFlowContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "申請を見られるのは申請者本人・承認者・管理者だけ（2026-12-26 マスター御裁可で追加）",
+      "tests": [
+        {
+          "name": "申請の可視性（申請者本人・承認者・管理者だけ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/workflow/WorkflowApprovalFlowContractIT.java"
+        },
+        {
+          "name": "申請者でも承認者でもない一般メンバーには申請が見えず、承認者は番が来る前でも見られる",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-workflows-i18n.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52029526269
+    },
+    {
+      "runId": 52029526168
+    },
+    {
+      "runId": 52029526178
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6434"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0021-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0021-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "申請者でも承認者でもない一般メンバーが他人の申請を見られた",
+      "test": "backend/src/test/java/com/mannschaft/app/workflow/WorkflowApprovalFlowContractIT.java",
+      "redEvidence": "docs/evidence/CMP-261226-0021-exploratory.md",
+      "greenEvidence": "docs/evidence/CMP-261226-0021-exploratory.md"
+    },
+    {
+      "description": "作成ボタンの連打で同じテンプレートが複数できた",
+      "test": "frontend/tests/unit/components/workflow/workflow-screens.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261226-0021-exploratory.md",
+      "greenEvidence": "docs/evidence/CMP-261226-0021-exploratory.md"
+    },
+    {
+      "description": "長い題名などでページが横に広がり、360px 幅で操作が画面の外へ出た",
+      "test": "frontend/tests/e2e/real/cmp-260905-2214-workflows-i18n.real.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261226-0021-real.md",
+      "greenEvidence": "docs/evidence/CMP-261226-0021-real.md"
+    }
+  ]
+}

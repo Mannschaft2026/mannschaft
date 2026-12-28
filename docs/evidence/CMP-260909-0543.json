@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260909-0543",
+  "scope": "app",
+  "implementation": {
+    "pr": 4738,
+    "sha": "a1e1a7751fa4a61218cea8ed6a2ec1dbef0cead2"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "`/admin/shift-budget/allocations` の一覧取得が失敗したとき、画面が「データが無い」と読める表示に落ちないこと（エラー状態を保持し、失敗した旨と再試行手段を画面上に残すこと）。トーストは時間で消えるため画面内の恒久表示であること。同型の「catch でトーストだけ出して空配列のまま描画する」パターンが同ディレクトリの他画面にも無いか確認し、範囲を確定すること",
+      "tests": [
+        {
+          "name": "alerts.loadError",
+          "evidence": "frontend/app/pages/admin/shift-budget/alerts.loadError.spec.ts"
+        },
+        {
+          "name": "allocations.loadError",
+          "evidence": "frontend/app/pages/admin/shift-budget/allocations.loadError.spec.ts"
+        },
+        {
+          "name": "dashboard.loadError",
+          "evidence": "frontend/app/pages/admin/shift-budget/dashboard.loadError.spec.ts"
+        },
+        {
+          "name": "cmp-260909-0543-load-error-state.real",
+          "evidence": "frontend/tests/e2e/real/cmp-260909-0543-load-error-state.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 44903206000
+    },
+    {
+      "runId": 44903206109
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260909-0543-exploratory.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260909-0543-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260909-0543-exploratory.md"
+    }
+  },
+  "regressions": []
+}

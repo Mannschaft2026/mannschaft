@@ -22,10 +22,14 @@ export interface EquipmentResponse {
 }
 
 export interface EquipmentHistory {
-  id: number
-  action: 'ASSIGNED' | 'RETURNED' | 'CONSUMED' | 'MAINTAINED'
-  user: { id: number; displayName: string }
+  assignmentId: number
+  equipmentItemId: number
+  equipmentName: string
+  assignedToUserId: number
+  assignedToDisplayName: string | null
   quantity: number
+  assignedAt: string
+  expectedReturnAt: string | null
+  returnedAt: string | null
   note: string | null
-  createdAt: string
 }

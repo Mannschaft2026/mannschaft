@@ -129,7 +129,7 @@ class EquipmentItemServiceTest {
         void 削除_貸出中_例外() {
             EquipmentItemEntity entity = EquipmentItemEntity.builder()
                     .teamId(TEAM_ID).name("ボール").build();
-            given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
+            given(itemRepository.findForUpdateByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
             given(assignmentRepository.existsByEquipmentItemIdAndReturnedAtIsNull(any())).willReturn(true);
 
             assertThatThrownBy(() -> service.deleteForTeam(TEAM_ID, ITEM_ID, ACTOR_USER_ID))
@@ -147,7 +147,7 @@ class EquipmentItemServiceTest {
         void 画像削除_正常_イベント発行() {
             EquipmentItemEntity entity = EquipmentItemEntity.builder()
                     .teamId(TEAM_ID).name("ボール").s3Key("old-key").build();
-            given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
+            given(itemRepository.findForUpdateByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
             given(itemRepository.save(entity)).willReturn(entity);
 
             service.deleteImageForTeam(TEAM_ID, ITEM_ID, ACTOR_USER_ID);
@@ -164,7 +164,7 @@ class EquipmentItemServiceTest {
         void プレサイン_不正タイプ_例外() {
             EquipmentItemEntity entity = EquipmentItemEntity.builder()
                     .teamId(TEAM_ID).name("ボール").build();
-            given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
+            given(itemRepository.findForUpdateByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
             PresignedUrlRequest request = new PresignedUrlRequest("text/plain", 1000L);
 
             assertThatThrownBy(() -> service.getPresignedUrlForTeam(TEAM_ID, ITEM_ID, ACTOR_USER_ID, request))
@@ -178,7 +178,7 @@ class EquipmentItemServiceTest {
         void プレサイン_サイズ超過_例外() {
             EquipmentItemEntity entity = EquipmentItemEntity.builder()
                     .teamId(TEAM_ID).name("ボール").build();
-            given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
+            given(itemRepository.findForUpdateByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
             PresignedUrlRequest request = new PresignedUrlRequest("image/jpeg", 6 * 1024 * 1024L);
 
             assertThatThrownBy(() -> service.getPresignedUrlForTeam(TEAM_ID, ITEM_ID, ACTOR_USER_ID, request))

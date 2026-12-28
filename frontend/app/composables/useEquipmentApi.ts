@@ -63,12 +63,11 @@ export function useEquipmentApi() {
     scopeType: 'team' | 'organization',
     scopeId: string,
     equipId: number,
-    userId: number,
-    returnDueDate?: string,
+    body: { assignedToUserId: number; quantity: number; expectedReturnAt?: string; note?: string },
   ) {
     return api(`${buildBase(scopeType, scopeId)}/equipment/${equipId}/assign`, {
       method: 'POST',
-      body: { userId, returnDueDate },
+      body,
     })
   }
 
@@ -88,8 +87,9 @@ export function useEquipmentApi() {
     scopeType: 'team' | 'organization',
     scopeId: string,
     equipId: number,
+    body: { assignmentId: number; note?: string },
   ) {
-    return api(`${buildBase(scopeType, scopeId)}/equipment/${equipId}/return`, { method: 'PATCH' })
+    return api(`${buildBase(scopeType, scopeId)}/equipment/${equipId}/return`, { method: 'PATCH', body })
   }
 
   async function bulkReturnEquipment(
@@ -116,9 +116,9 @@ export function useEquipmentApi() {
     })
   }
 
-  async function getHistory(scopeType: 'team' | 'organization', scopeId: string, equipId: number) {
-    return api<{ data: EquipmentHistory[] }>(
-      `${buildBase(scopeType, scopeId)}/equipment/${equipId}/history`,
+  async function getHistory(scopeType: 'team' | 'organization', scopeId: string, equipId: number, page = 0, size = 20) {
+    return api<{ data: EquipmentHistory[]; meta: { total: number; page: number; size: number; totalPages: number } }>(
+      `${buildBase(scopeType, scopeId)}/equipment/${equipId}/history?page=${page}&size=${size}`,
     )
   }
 
