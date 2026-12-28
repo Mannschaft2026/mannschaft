@@ -25,6 +25,15 @@
       "recipients": "Destinatarios",
       "no_recipients": "No hay destinatarios",
       "attachments": "Adjuntos",
+      "attachment": {
+        "unnamed": "Archivo adjunto sin nombre",
+        "download_label": "Guardar {name}",
+        "preparing": "Preparando…",
+        "preparing_label": "Preparando para guardar {name}",
+        "download_failed": "No se pudo guardar el archivo adjunto. Inténtalo de nuevo.",
+        "list_failed": "No se pudieron cargar los archivos adjuntos.",
+        "retry": "Reintentar"
+      },
       "comments": "Comentarios",
       "no_comments": "Aún no hay comentarios",
       "stamp": {
