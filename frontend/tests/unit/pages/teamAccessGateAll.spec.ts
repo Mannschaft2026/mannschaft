@@ -262,6 +262,7 @@ async function mountPage(file: string) {
         ScopeDeniedEntry: DeniedEntry,
         ...(file === 'shifts.vue' ? { Tabs: PassThrough, TabPanels: PassThrough, TabPanel: PassThrough } : {}),
         ...(file === 'facilities.vue' ? { FacilityWorkspace: false } : {}),
+        ...(file === 'kb.vue' ? { KbWorkspace: false } : {}),
       },
       config: { errorHandler: (e: unknown) => { errors.push(e) } },
     },

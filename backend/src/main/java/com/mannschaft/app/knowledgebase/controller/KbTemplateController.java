@@ -1,6 +1,5 @@
 package com.mannschaft.app.knowledgebase.controller;
 
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
@@ -8,6 +7,7 @@ import com.mannschaft.app.knowledgebase.KnowledgeBaseMapper;
 import com.mannschaft.app.knowledgebase.dto.CreateKbTemplateRequest;
 import com.mannschaft.app.knowledgebase.dto.KbTemplateResponse;
 import com.mannschaft.app.knowledgebase.dto.UpdateKbTemplateRequest;
+import com.mannschaft.app.knowledgebase.service.KbAccessGuard;
 import com.mannschaft.app.knowledgebase.service.KbTemplateService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -38,7 +38,7 @@ public class KbTemplateController {
 
     private final KbTemplateService kbTemplateService;
     private final KnowledgeBaseMapper mapper;
-    private final ScopeContentAccessGate scopeContentAccessGate;
+    private final KbAccessGuard kbAccessGuard;
 
     /**
      * テンプレート一覧を取得する。
@@ -50,7 +50,7 @@ public class KbTemplateController {
     @GetMapping("/teams/{teamId}/knowledge-base/templates")
     public ApiResponse<List<KbTemplateResponse>> getTemplates(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE);
+        kbAccessGuard.requireReader(userId, teamId, SCOPE_TYPE);
 
         List<KbTemplateResponse> result = kbTemplateService
                 .getTemplates(SCOPE_TYPE, teamId)
@@ -73,7 +73,7 @@ public class KbTemplateController {
     public ApiResponse<KbTemplateResponse> createTemplate(@PathVariable Long teamId,
                                                            @Valid @RequestBody CreateKbTemplateRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, SCOPE_TYPE);
+        kbAccessGuard.requireAdmin(userId, teamId, SCOPE_TYPE);
 
         KbTemplateService.CreateKbTemplateRequest serviceReq = new KbTemplateService.CreateKbTemplateRequest(
                 request.name(),
@@ -101,7 +101,7 @@ public class KbTemplateController {
                                                            @PathVariable Long templateId,
                                                            @Valid @RequestBody UpdateKbTemplateRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE);
+        kbAccessGuard.requireAdmin(userId, teamId, SCOPE_TYPE);
 
         KbTemplateService.UpdateKbTemplateRequest serviceReq = new KbTemplateService.UpdateKbTemplateRequest(
                 request.name(),
@@ -128,7 +128,7 @@ public class KbTemplateController {
     public void deleteTemplate(@PathVariable Long teamId,
                                @PathVariable Long templateId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, SCOPE_TYPE);
+        kbAccessGuard.requireAdmin(userId, teamId, SCOPE_TYPE);
 
         kbTemplateService.deleteTemplate(templateId, SCOPE_TYPE, teamId);
     }

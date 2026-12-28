@@ -8,7 +8,7 @@ import { navigationSupersededChecker } from '~/utils/navigationGeneration'
  * トースト・リダイレクト・全画面エラーを出さず `setRouteDenied` でルートを拒否する（CMP-261124-0159 PR-F2d）。
  * チーム／組織シェルがそのパスで子ページを描画せず、共通の ScopeNotFound を出す。
  *  - 権限情報の 403/404（非所属の非公開スコープ・不存在 slug）→ 拒否
- *  - 権限なし（canManageConfirmable でない＝ADMIN でも SEND_NOTIFICATION 保有者でもない）→ 拒否
+ *  - 権限なし（canManageConfirmable でない。値は BE の /me/permissions.canManageConfirmable〔送信の門と同じ〕、旧 BE は代用の式。CMP-261020-1531）→ 拒否
  *  - 取得失敗（5xx・通信断）→ 従来どおり 503 のフルページエラー（権限なしに誤倒さない）
  *  - 許可 → 同じパスの以前の拒否を解除
  *  - 応答待ちの間に別の遷移が始まった → 何もしない（失効した判定で共有の拒否状態を書き換えない・503 を出さない）

@@ -4,6 +4,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.MembersOnlyTeamQuery;
+import com.mannschaft.app.common.ScopeConcealingAccessGate;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.safetycheck.dto.FollowupUpdateRequest;
 import com.mannschaft.app.safetycheck.dto.RespondRequest;
@@ -24,6 +25,9 @@ import com.mannschaft.app.safetycheck.service.SafetyTemplateService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.Optional;
 import java.util.Set;
@@ -76,7 +80,8 @@ class SafetyCheckScopeContentCapTest {
         SafetyCheckMapper mapper = mock(SafetyCheckMapper.class);
         SafetyCheckAudienceResolver audienceResolver = mock(SafetyCheckAudienceResolver.class);
 
-        readGate = new SafetyCheckReadGate(checkRepository, gate, audienceResolver);
+        readGate = new SafetyCheckReadGate(checkRepository, templateRepository, gate,
+                new ScopeConcealingAccessGate(access, gate), audienceResolver);
         responseService = new SafetyResponseService(checkRepository, responseRepository, followupRepository, mapper,
                 access, gate, audienceResolver);
         followupService = new SafetyFollowupService(followupRepository, responseRepository, checkRepository, mapper,
@@ -125,14 +130,33 @@ class SafetyCheckScopeContentCapTest {
     }
 
     @Test
-    @DisplayName("結果集計・未回答者: 在籍を失って ADMIN ロールだけ残る人は、非公開チームでは 403（COMMON_002）")
+    @DisplayName("管理操作: 非公開チームの正式な ADMIN だけ通る。上限を越える在籍者・部外者は 404（SAFETY_001）、正式メンバーは 403")
+    void 管理操作は正式な管理者だけ通る() {
+        for (Long viewer : new Long[]{CAPPED_MEMBER, OUTSIDER}) {
+            assertThatThrownBy(() -> readGate.requireManageable(viewer, CHECK_ID))
+                    .satisfies(t -> assertCode(t, SafetyCheckErrorCode.SAFETY_CHECK_NOT_FOUND));
+        }
+        assertThatThrownBy(() -> readGate.requireManageable(REGULAR_MEMBER, CHECK_ID))
+                .satisfies(t -> assertCode(t, CommonErrorCode.COMMON_002));
+        readGate.requireManageable(REGULAR_ADMIN, CHECK_ID);
+    }
+
+    @Test
+    @DisplayName("管理操作: 在籍を失って ADMIN ロールだけ残る人は、非公開チームでは読み取りが 404（SAFETY_001）、書き込みは通る")
     void 在籍なしロール残存の管理者は結果を読めない() {
-        assertThatThrownBy(() -> readGate.requireWithinContentCap(FORMER_ADMIN, CHECK_ID))
-                .satisfies(t -> assertCode(t, CommonErrorCode.COMMON_002));
-        assertThatThrownBy(() -> readGate.requireWithinContentCap(FORMER_ADMIN, CHECK_ID))
-                .satisfies(t -> assertCode(t, CommonErrorCode.COMMON_002));
-        // 正式メンバーの ADMIN は従来どおり
-        readGate.requireWithinContentCap(REGULAR_ADMIN, CHECK_ID);
+        withRequest("GET", () -> assertThatThrownBy(() -> readGate.requireManageable(FORMER_ADMIN, CHECK_ID))
+                .satisfies(t -> assertCode(t, SafetyCheckErrorCode.SAFETY_CHECK_NOT_FOUND)));
+        withRequest("POST", () -> readGate.requireManageable(FORMER_ADMIN, CHECK_ID));
+    }
+
+    private static void withRequest(String method, Runnable action) {
+        RequestContextHolder.setRequestAttributes(
+                new ServletRequestAttributes(new MockHttpServletRequest(method, "/api/v1/safety-checks")));
+        try {
+            action.run();
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
     }
 
     @Test

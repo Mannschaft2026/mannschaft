@@ -1,4 +1,9 @@
-import type { TodoStatusLabelInfo } from '~/types/todoStatusLabel'
+import {
+  BUCKET_DEFAULT_COLOR,
+  SYSTEM_LABEL_ID,
+  type TodoStatusLabelBucket,
+  type TodoStatusLabelInfo,
+} from '~/types/todoStatusLabel'
 
 /** Wave 1 DTO刷新: MyTodo はネスト構造の TodoResponse を反映 */
 export interface MyTodo {
@@ -65,6 +70,13 @@ export interface KanbanCol {
   todos: MyTodo[]
 }
 
+/** ステータス変更の要求。statusLabel は選んだラベルの表示用で、API には送らない。 */
+export interface TodoStatusChange {
+  status?: string
+  statusLabelId?: number
+  statusLabel?: TodoStatusLabelInfo
+}
+
 export const priorityBorder: Record<string, string> = {
   URGENT: 'border-l-4 border-l-red-600',
   HIGH: 'border-l-4 border-l-red-400',
@@ -83,17 +95,30 @@ export const priorityClass: Record<string, string> = {
   LOW: 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400',
 }
 
+const BUCKETS = Object.keys(SYSTEM_LABEL_ID) as TodoStatusLabelBucket[]
+/** SYSTEM 既定ラベル。表示名は todoStatusLabelName が id から訳すので name は使われない。 */
+function systemLabel(bucket: TodoStatusLabelBucket): TodoStatusLabelInfo {
+  return { id: SYSTEM_LABEL_ID[bucket], name: bucket, bucket, color: BUCKET_DEFAULT_COLOR[bucket] }
+}
+
 export function useTodoList() {
   const todoApi = useTodoApi()
   const teamStore = useTeamStore()
   const orgStore = useOrganizationStore()
   const notification = useNotification()
+  const errorReport = useErrorReport()
   const { showUndoToast } = useUndoToast()
   const { t } = useI18n()
   const { formatDate } = useDatetime()
 
   const todos = ref<MyTodo[]>([])
   const loading = ref(true)
+  const loadError = ref<unknown>(null)
+  /** 取得の通し番号と、一覧へ反映済みの取得の番号。新しい取得を反映した後に届いた古い応答は捨てる。 */
+  let loadSeq = 0
+  let appliedSeq = 0
+  /** 状態変更・削除の回数。取得の間に増えていたら、その応答は変更前の内容かもしれないので取り直す。 */
+  let mutations = 0
   const scopeTab = ref<'all' | 'personal' | 'team' | 'organization'>('all')
 
   // localStorage で状態を永続化（ブラウザ再起動後も維持）
@@ -261,6 +286,33 @@ export function useTodoList() {
     },
   ])
 
+  /** 一覧を取得して反映する。取得の間に状態変更・削除があれば、その変更を含む内容になるまで取り直す。 */
+  async function fetchTodos(seq: number) {
+    let readAt: number
+    let items: MyTodo[]
+    do {
+      readAt = mutations
+      items = (await todoApi.getMyTodos()).data as unknown as MyTodo[]
+      if (seq < appliedSeq) return
+    } while (readAt !== mutations)
+    appliedSeq = seq
+    loadError.value = null
+    // Wave 1 DTO刷新: ネスト構造から旧フラットフィールドへ正規化マッピング（後方互換）
+    // slug 根治: scope.scopeSlug を scopeSlug フラットフィールドに引き継ぐ
+    todos.value = items.map((item) => ({
+      ...item,
+      scopeType: item.scope?.scopeType ?? item.scopeType ?? '',
+      scopeId: item.scope?.scopeId ?? item.scopeId ?? null,
+      scopeSlug: item.scope?.scopeSlug ?? item.scopeSlug ?? null,
+      status: item.status ?? '',
+      priority: item.priority ?? '',
+      statusLabel: item.statusLabel ?? null,
+      dueDate: item.schedule?.dueDate ?? item.dueDate ?? null,
+      daysRemaining: item.schedule?.daysRemaining ?? item.daysRemaining ?? null,
+      startDate: item.content?.startDate ?? item.startDate ?? null,
+    }))
+  }
+
   /**
    * TODO 一覧を取得する。
    *
@@ -270,33 +322,27 @@ export function useTodoList() {
    */
   async function load(options: { silent?: boolean } = {}) {
     const silent = options.silent === true
+    const seq = ++loadSeq
     if (!silent) {
       loading.value = true
+      loadError.value = null
     }
     try {
-      const [todosRes] = await Promise.all([
-        todoApi.getMyTodos(),
+      await Promise.all([
+        fetchTodos(seq),
         teamStore.myTeams.length === 0 ? teamStore.fetchMyTeams() : Promise.resolve(),
         orgStore.myOrganizations.length === 0 ? orgStore.fetchMyOrganizations() : Promise.resolve(),
       ])
-      // Wave 1 DTO刷新: ネスト構造から旧フラットフィールドへ正規化マッピング（後方互換）
-      // slug 根治: scope.scopeSlug を scopeSlug フラットフィールドに引き継ぐ
-      todos.value = (todosRes.data as unknown as MyTodo[]).map((item) => ({
-        ...item,
-        scopeType: item.scope?.scopeType ?? item.scopeType ?? '',
-        scopeId: item.scope?.scopeId ?? item.scopeId ?? null,
-        scopeSlug: item.scope?.scopeSlug ?? item.scopeSlug ?? null,
-        status: item.status ?? '',
-        priority: item.priority ?? '',
-        statusLabel: item.statusLabel ?? null,
-        dueDate: item.schedule?.dueDate ?? item.dueDate ?? null,
-        daysRemaining: item.schedule?.daysRemaining ?? item.daysRemaining ?? null,
-        startDate: item.content?.startDate ?? item.startDate ?? null,
-      }))
-    } catch {
-      // silent モードのときは既存の todos を維持し、画面のちらつきを避ける
-      if (!silent) {
+    } catch (error) {
+      errorReport.captureQuiet(error, { context: 'todos.load' })
+      // より新しい取得が反映済みか、これから結果を出すなら、古い取得の失敗は画面に影響しない
+      if (seq < appliedSeq || (silent && seq !== loadSeq)) return
+      // silent モードのときは既存の todos を維持し、最新でないことだけ知らせる
+      if (silent) {
+        notification.error(t('todo_page.notice.refresh_failed'))
+      } else {
         todos.value = []
+        loadError.value = error
       }
     } finally {
       if (!silent) {
@@ -311,28 +357,33 @@ export function useTodoList() {
    * F02.3.1: status または statusLabelId（あるいは両方）で更新できる。
    * 後方互換のため文字列を受け取った場合は status として扱う。
    *
-   * マイ TODO 一覧 UX 補強: statusLabelId 指定時は完全な statusLabel オブジェクトを
-   * 即時に楽観更新できないため、API 成功後にリストを再取得して同期する。
+   * 成功したら、再取得を待たずに状態と札を一緒に反映する。
    */
-  async function changeStatus(
-    todo: MyTodo,
-    payload: string | { status?: string; statusLabelId?: number },
-  ) {
+  async function changeStatus(todo: MyTodo, payload: string | TodoStatusChange) {
+    const { statusLabel, ...body } = typeof payload === 'string' ? { status: payload } as TodoStatusChange : payload
     try {
-      const body = typeof payload === 'string' ? { status: payload } : payload
-      await todoApi.changeTodoStatusById(todo.scopeType, todo.scopeId, todo.id, body)
-      // 楽観更新: ローカル状態を即時更新（厳密な statusLabel 同期はリロード時）
-      if (body.status) {
-        todo.status = body.status
-      }
-      // statusLabelId 指定時はラベル情報を新しく取り直す必要があるため再ロード。
-      // silent=true で再取得することで PageLoading が発動せず、行単位の差し替えになる。
-      if (body.statusLabelId !== undefined) {
-        await load({ silent: true })
-      }
+      await todoApi.changeTodoStatusById(todo.scopeType, todo.scopeSlug, todo.id, body)
     } catch {
       notification.error(t('todo_page.notice.status_update_failed'))
+      return
     }
+    mutations++
+    // 待っている間に再取得で差し替わっていても、いま表示している行へ反映する
+    const row = todos.value.find(item => item.id === todo.id) ?? todo
+    const systemBucket = BUCKETS.find(bucket => SYSTEM_LABEL_ID[bucket] === body.statusLabelId)
+    const label = statusLabel ?? (systemBucket && systemLabel(systemBucket))
+    if (label) {
+      row.status = label.bucket
+      row.statusLabel = label
+    } else if (body.status) {
+      const status = body.status
+      const bucket = BUCKETS.find(item => item === status)
+      row.status = status
+      // BE と同じく、同じバケットの独自ラベルは保ち、食い違うときだけ SYSTEM 既定に戻す
+      if (row.statusLabel?.bucket !== status) row.statusLabel = bucket ? systemLabel(bucket) : null
+    }
+    // ラベル変更は背後で一覧を取り直して BE と揃える（失敗は load が知らせる）
+    if (body.statusLabelId !== undefined) await load({ silent: true })
   }
 
   function nextStatus(current: string): string {
@@ -359,9 +410,9 @@ export function useTodoList() {
       notification.error(t('todo_page.notice.delete_from_detail'))
       return
     }
-    const snapshot = todos.value
     try {
       await todoApi.deletePersonalTodo(todo.id)
+      mutations++
       // 楽観更新: ローカルから即時除去
       todos.value = todos.value.filter((t) => t.id !== todo.id)
       showUndoToast({
@@ -379,8 +430,7 @@ export function useTodoList() {
         },
       })
     } catch {
-      // 失敗時は楽観更新を巻き戻す（対処療法でなく状態整合を保つ）
-      todos.value = snapshot
+      // 一覧から除くのは成功した後なので、失敗時に戻すものは無い
       notification.error(t('todo.list.deleteFailed'))
     }
   }
@@ -388,6 +438,7 @@ export function useTodoList() {
   return {
     todos,
     loading,
+    loadError,
     scopeTab,
     showCompleted,
     progress,
