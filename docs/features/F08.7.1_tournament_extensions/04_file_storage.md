@@ -78,6 +78,7 @@
 
 - フォルダ/ファイル個別操作（`GET/PUT/DELETE /folders/{id}`、`/files/{id}` 系）は **既存 F05.5 のエンドポイントをそのまま使い**、`scope_type`/`scope_ref_id` の帰属検証だけ tournament 用に追加する（パスは大会文脈ルートからのリダイレクトでも、folderId 直叩きでも可。実装時に F05.5 既存ルーティングと整合させる）。
 - **IDOR 検証チェーン**（Service 層必須）: `tId → orgId`（主催組織帰属）→（ディビジョンなら）`divId → tId` → `folderId → (scope_type, scope_ref_id)` 帰属。
+  - 作成時の `parentId` も同じチェーンに入れる: 親フォルダの `scope_type`・`scope_ref_id` が作成先（大会なら `TOURNAMENT`＋`tId`、ディビジョンなら `TOURNAMENT_DIVISION`＋`divId`）と一致しなければ、不在・論理削除済みの親と同一の 404 `FILE_SHARING_001`（大会全体と部門の置き場をまたぐ親子、別ディビジョン・別大会、チーム／組織／個人のフォルダは親にできない）。判定は投稿の認可の後、名前の重複判定と保存の前（CMP-261226-2317）。
 
 ### 3.1 R2 パス prefix
 

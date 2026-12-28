@@ -344,6 +344,23 @@ const isScopeAdmin = computed(
 - 旧「管理者変身」（承認なし・書換可・権限を引き継ぐ）は本機能に置き換えて廃止した。詳細は [F10.9 サポート閲覧](../features/F10.9_support_access.md)。
 - 番人 `SysAdminBypassGuardTest` の扱い（2026-12-15 マスター承認）: 本機能の入口確認・拒否型の SYSTEM_ADMIN 判定を持つ 4 クラス（`SupportAccessFilter`・`SupportAccessGrantService`・`SupportAccessGrantValidator`・`SupportAccessUserDirectoryAdapter`）は、基準線ではなく **allowlist（`backend/src/test/resources/sysadmin_bypass/allowlist.txt`）に理由付きで載せた恒久例外**とする。いずれも「運営者が SYSTEM_ADMIN であること（入口確認）」「対象者・保護者が運営アカウントでないこと（拒否型）」の判定とその材料の取得だけで、本人の明示許可（取り消し可・監査記録あり）なしにチーム・組織のデータへ入る分岐ではない。旧 `AdminImpersonationFilter` の基準線行は、同クラスの廃止に伴い削除した（縮小のみ）。
 
+### 3.6.1 除名・降格・ブロックの可否（規則 B。CMP-261225-1332・2026-12-25 マスター裁定）
+
+副管理者（DEPUTY_ADMIN）は、管理者（ADMIN）と、自分以外の副管理者を、**除名も降格もできない**。チーム・組織とも同じで、判定は `RoleService#requireActorMayRevokePrivilegedTarget` の 1 か所（除名 `removeMember`・ロール変更 `changeRole`・既存ロールの上書き付与 `assignRole` の 3 経路。チーム・組織の PATCH／DELETE と旧管理画面の `PATCH /api/v1/admin/dashboard/users/{userId}/role` はすべてここを通る）。拒否は 403 `ROLE_022`（「管理者・副管理者の除名・降格は、管理者だけが行えます」）。副管理者はメンバー一覧で対象とそのロールを見られるので、存在を隠す 404 にはしない。是正前は除名が対象のロールを見ておらず、ADMIN が 2 人いると副管理者がもう 1 人の ADMIN を除名でき（204）、1 人のときは 409 `ROLE_004` で止まって ADMIN の人数が漏れていた。
+
+| 操作者 ＼ 対象 | ADMIN（別人） | DEPUTY_ADMIN（別人） | 一般（MEMBER・GUEST・SUPPORTER） | 自分自身 |
+|---|---|---|---|---|
+| ADMIN | 除名: 可（最後の管理者は 409 `ROLE_004`）／降格: 可（同）／ブロック: 不可（403 `ROLE_005`。今回は変えない） | 除名・降格・ブロック: 可 | 除名・降格・ブロック: 可 | 降格・除名: 可（最後の管理者は 409 `ROLE_004`）／自主退会: 可（同） |
+| DEPUTY_ADMIN | 除名・降格: 不可（403 `ROLE_022`）／ブロック: 不可（403 `ROLE_005`） | 除名・降格: 不可（403 `ROLE_022`）／ブロック: 不可（403 `ROLE_005`） | 除名・降格・ブロック: 可（MEMBER→DEPUTY_ADMIN の昇格も可。別の戦役 CMP-261212-1112 で扱う） | 降格・除名・自主退会: 可（退会と同じ扱い） |
+| MEMBER・部外者・他テナントの ADMIN・所属の無い SYSTEM_ADMIN | 403 `COMMON_002` | 403 `COMMON_002` | 403 `COMMON_002` | 自主退会だけ可 |
+
+- **判定の順**（除名・ロール変更）: 操作者の認可（部外者・他テナントは 403 `COMMON_002`）→ 変更先のロールの存在（404 `ROLE_001`）→ ADMIN への昇格の拒否（403 `COMMON_002`。対象を守る判定とは別の責務で、規則 B より先）→ 対象の在籍（除名は user_roles 行が無ければ 404 `ROLE_001`）→ **割当を持つ対象は 403 `ROLE_021` を優先**（CMP-261211-1354。ADMIN の対象でも同じ）→ **規則 B（403 `ROLE_022`）** → 公開範囲の関所（TEAM の GUEST・SUPPORTER への変更は 403 `TEAM_073`）・閉鎖（403 `FEATURE_GATE_001`）→ 最後の管理者（409 `ROLE_004`）。規則 B は最後の管理者の判定より前に置き、副管理者に ADMIN の人数を漏らさない。
+- **自分自身**: 自分の降格・管理操作による自分の除名・自主退会（`DELETE /{teams|organizations}/{slug}/me`）は規則 B の対象外（退会と同じ扱い）。自分の ADMIN への昇格は従来どおり 403 `COMMON_002`。割当を持つ副管理者の自分の降格は従来どおり 403 `ROLE_021`（割当は ADMIN だけが外せる）。
+- **assignRole**: 既存のロール行が ADMIN・別の DEPUTY_ADMIN なら上書きは 403 `ROLE_022`。新しく付ける場合・在籍だけ（user_roles 行なし）の場合は対象外。
+- **SYSTEM_ADMIN**: 見分ける分岐を新しく足さない（`sysadmin_bypass/baseline.txt` は増やさない）。兼任は §3.6 のとおり運用上発生しない前提で（所属は全経路で禁止）、兼任向けの分岐を新設しない。仮に user_roles にスコープのロールが残っていても、そのスコープのロールで判定する（兼任の ADMIN は ADMIN として、兼任の DEPUTY_ADMIN は DEPUTY_ADMIN として。SYSTEM_ADMIN であることは判定に使わない）。割当を持つ対象への操作が兼任時に `COMMON_002` になる既存の契約は変えない。サポート用アクセス（F10.9）の代理中も本人のロールで判定し、代理中は閲覧のみなので除名・降格・ブロックはできない。
+- **変えないこと**: ADMIN 同士の扱い（除名はできるがブロックはできない）、DEPUTY_ADMIN による MEMBER→DEPUTY_ADMIN の昇格（CMP-261212-1112）、管理者の移管（打診・承諾・退会時の強制委譲）。
+- 固定するテスト: `DeputyCannotRemovePeersContractIT`（チーム・組織 × 管理者 1 人／2 人 × 除名・降格・上書き・旧管理画面・公開範囲・自分自身・兼任）・`PermissionGroupAdminOnlyMutationContractIT`・`RoleAdminGrantAuthzContractIT`・`RoleServiceTest`。
+
 ### 3.7 テナント管理画面 4 系統（フィードバック・ダッシュボード・権限グループ・MEMBER 既定権限）の最低ロール（CMP-261121-2126）
 
 `/api/v1/admin/**` のうちテナント（チーム・組織）単位で動く 4 系統の最低ロールを次のとおり定める。強制は Controller／Service 内の `AccessControlService`（`checkAdminOrAbove`・`checkScopeAdminOnly`）で行う（`@PreAuthorize` ではなく明示呼出。認可番人 `AuthzControllerGuardArchTest` の白名簿・`@AuthorizedInService` の対象）。
@@ -669,6 +686,7 @@ tournament ドメインに `TournamentContactAccessService` を新設し、read�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-25 | §3.6.1 を新設（CMP-261225-1332、マスター裁定「規則 B」）。副管理者は ADMIN と自分以外の副管理者を除名・降格できない（403 `ROLE_022`）。チーム・組織共通で `RoleService` の 1 か所で判定し、従来の ADMIN の降格の拒否（`COMMON_002`）も `ROLE_022` にそろえた。誰が誰を除名・降格・ブロックできるかの表と判定の順を記載。 |
 | 2026-12-25 | §3.6 に「インシデントへの適用」を追記（CMP-261225-1240）。インシデントの一覧・詳細・コメントと、カテゴリ・保守予定の一覧から SYSTEM_ADMIN の素通しを撤去し、部外者と同一の応答にした。 |
 | 2026-12-24 | §3.6 に「お知らせへの適用」（CMP-261224-0723）を追加 |
 | 2026-12-23 | 担当スタッフの権限（`SERVE_AS_STAFF`）の付与者を、権限グループの規則（CMP-261211-1354。含む権限にかかわらず ADMIN だけ）に揃えた（マスター裁定。裁定 A「DEPUTY_ADMIN も割り当てられる」を置き換え）。 |

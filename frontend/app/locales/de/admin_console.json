@@ -185,7 +185,8 @@
       "delete": "Löschen",
       "cancel": "Abbrechen",
       "assignTitle": "Benutzer zuweisen: {name}",
-      "userId": "Benutzer-ID"
+      "userId": "Benutzer-ID",
+      "userIdInvalid": "Geben Sie die Benutzer-ID nur mit Ziffern ein (ganze Zahl ab 1)"
     },
     "personReports": {
     "destination": "Empfänger",
