@@ -4,6 +4,7 @@ import type { ContactRequestResponse } from '~/types/contact'
 const contactApi = useContactApi()
 const { captureQuiet } = useErrorReport()
 const notification = useNotification()
+const { t } = useI18n()
 
 const received = ref<ContactRequestResponse[]>([])
 const sent = ref<ContactRequestResponse[]>([])
@@ -30,10 +31,10 @@ async function accept(id: number) {
   try {
     await contactApi.acceptRequest(id)
     received.value = received.value.filter((r) => r.id !== id)
-    notification.success('連絡先に追加しました')
+    notification.success(t('contact_pages.requests.added'))
   } catch (e) {
     captureQuiet(e, { context: 'ContactRequestList: 申請承認' })
-    notification.error('承認に失敗しました')
+    notification.error(t('contact_pages.requests.accept_failed'))
   }
 }
 
@@ -43,7 +44,7 @@ async function reject(id: number) {
     received.value = received.value.filter((r) => r.id !== id)
   } catch (e) {
     captureQuiet(e, { context: 'ContactRequestList: 申請拒否' })
-    notification.error('操作に失敗しました')
+    notification.error(t('contact_pages.requests.reject_failed'))
   }
 }
 
@@ -51,10 +52,10 @@ async function cancel(id: number) {
   try {
     await contactApi.cancelRequest(id)
     sent.value = sent.value.filter((r) => r.id !== id)
-    notification.success('申請を取り消しました')
+    notification.success(t('contact_pages.requests.canceled'))
   } catch (e) {
     captureQuiet(e, { context: 'ContactRequestList: 申請取り消し' })
-    notification.error('取り消しに失敗しました')
+    notification.error(t('contact_pages.requests.cancel_failed'))
   }
 }
 
@@ -71,7 +72,7 @@ onMounted(fetchRequests)
         "
         @click="activeTab = 'received'"
       >
-        受信
+        {{ $t('contact_pages.requests.received') }}
         <Badge v-if="received.length > 0" :value="received.length" class="ml-1" />
       </button>
       <button
@@ -79,7 +80,7 @@ onMounted(fetchRequests)
         :class="activeTab === 'sent' ? 'bg-white shadow-sm' : 'text-gray-500 hover:text-gray-700'"
         @click="activeTab = 'sent'"
       >
-        送信済み
+        {{ $t('contact_pages.requests.sent') }}
       </button>
     </div>
 
@@ -87,7 +88,7 @@ onMounted(fetchRequests)
 
     <template v-else-if="activeTab === 'received'">
       <div v-if="received.length === 0" class="py-6 text-center text-sm text-gray-400">
-        受信中の申請はありません
+        {{ $t('contact_pages.requests.received_empty') }}
       </div>
       <ContactRequestItem
         v-for="req in received"
@@ -101,7 +102,7 @@ onMounted(fetchRequests)
 
     <template v-else>
       <div v-if="sent.length === 0" class="py-6 text-center text-sm text-gray-400">
-        送信済みの申請はありません
+        {{ $t('contact_pages.requests.sent_empty') }}
       </div>
       <ContactRequestItem
         v-for="req in sent"

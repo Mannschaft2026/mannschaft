@@ -150,5 +150,75 @@
   },
   "contact_handle_search": {
     "not_found": "No user found"
+  },
+  "contact_pages": {
+    "list": {
+      "search_placeholder": "Search contacts...",
+      "total": "{count} contact | {count} contacts",
+      "no_match": "No contacts match “{query}”",
+      "empty": "No contacts",
+      "deleted": "Contact deleted",
+      "delete_failed": "Failed to delete",
+      "open_dm": "Open DM"
+    },
+    "requests": {
+      "received": "Received",
+      "sent": "Sent",
+      "received_empty": "No received requests",
+      "sent_empty": "No sent requests",
+      "accept": "Approve",
+      "reject": "Reject",
+      "cancel": "Withdraw request",
+      "accept_failed": "Failed to approve",
+      "reject_failed": "The operation failed",
+      "canceled": "Request withdrawn",
+      "cancel_failed": "Failed to withdraw the request",
+      "send_success": "Request sent",
+      "send_failed": "Failed to send the request",
+      "pending": "Requested",
+      "added": "Added to your contacts"
+    },
+    "blocks": {
+      "description": "Contact requests from users on your pre-blocked request list are ignored automatically. They are not notified.",
+      "page_description": "Contact requests from users on this list are ignored automatically.",
+      "empty": "You have not pre-blocked requests from anyone",
+      "set_on": "Set on {date}",
+      "remove": "Unblock",
+      "removed": "Unblocked",
+      "remove_failed": "Failed to unblock"
+    },
+    "search": {
+      "title": "Add a contact by {'@'}handle",
+      "label": "Search by {'@'}handle",
+      "message_label": "Short message (optional)",
+      "message_placeholder": "Nice to meet you!",
+      "approval_note": "Approval is required. They will be added to your contacts once they approve.",
+      "add": "Add to contacts",
+      "member_title": "Send contact requests to members",
+      "name_placeholder": "Search by name...",
+      "member_empty": "No matching members found",
+      "already_contact": "Already a contact",
+      "contact_tag": "Contact"
+    },
+    "handle": {
+      "invalid": "Use only 3–30 lowercase letters, numbers, _ and -",
+      "reserved": "This name cannot be used",
+      "available": "Available",
+      "taken": "This handle is already taken",
+      "hint": "You can use 3–30 lowercase letters, numbers, _ and -"
+    },
+    "invite": {
+      "invalid_title": "This invite URL is not valid",
+      "expired": "It has expired.",
+      "unusable": "It may have reached its usage limit or been revoked.",
+      "added_detail": "{name} is now in your contacts",
+      "add_failed": "Failed to add",
+      "heading": "Invitation to connect",
+      "expires": "Valid until: {date}",
+      "no_expiry": "No expiration",
+      "accept": "Add to contacts",
+      "login_accept": "Log in and add",
+      "note": "Once added, you can exchange DMs with {name}"
+    }
   }
 }

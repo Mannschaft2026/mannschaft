@@ -55,7 +55,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>DigestConfigService getConfig（閲覧系）=checkMembership、
  *       createOrUpdateConfig/deleteConfig（変更系）=checkAdminOrAbove</li>
  *   <li>DIGEST_011/DIGEST_014 の 404 マッピング（GlobalExceptionHandler・存在秘匿）</li>
- *   <li>ID 直指定の操作は、所属外には実在 ID でも不在と同じ 404 DIGEST_011（CMP-261226-0124）</li>
+ *   <li>ID 直指定の操作は、所属外には実在 ID でも不在と同じ 404 DIGEST_011（CMP-261226-0124）。
+ *       非公開チームのロールだけの元管理者も所属外（F00 §20.2 規則 9）</li>
  *   <li>DigestAdminController(/api/v1/system-admin/**) は SecurityConfig の
  *       hasRole("SYSTEM_ADMIN") 包括ルールが既に適用済みのため本 IT の対象外</li>
  * </ul>
@@ -459,7 +460,72 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("在籍行を持たずロールだけの管理者は所属外扱いにしない（詳細は403のまま・破棄は従来どおり200）")
+        @DisplayName("非公開チームで在籍行が無くロールだけの元管理者は所属外（詳細・公開・破棄・再生成・編集が不在と一致しDB不変）")
+        void 非公開チームのロールだけの元管理者は所属外() throws Exception {
+            Long privateTeamId = insertTeam("DG認可契約 非公開チーム", "MEMBERS_AND_ABOVE");
+            Long formerAdmin = insertUser("dg-authz-former-admin@example.com");
+            MembershipTestHelper.insertUserRole(em, formerAdmin, "ADMIN", privateTeamId, null);
+            Long digestId = insertDigest(privateTeamId, "GENERATED");
+            em.flush();
+            List<Object> before = digestRow(digestId);
+            long digestsBefore = digestCount(privateTeamId);
+
+            setAuthentication(formerAdmin);
+            for (LongFunction<MockHttpServletRequestBuilder> request : idOperations()) {
+                assertConcealed(request, digestId);
+            }
+
+            em.flush();
+            em.clear();
+            assertThat(digestRow(digestId)).isEqualTo(before);
+            assertThat(digestCount(privateTeamId)).isEqualTo(digestsBefore);
+        }
+
+        @Test
+        @DisplayName("非公開チームの在籍ADMINは従来どおり詳細・編集・公開・破棄ができる")
+        void 非公開チームの在籍ADMINは成功() throws Exception {
+            Long privateTeamId = insertTeam("DG認可契約 非公開チーム", "MEMBERS_AND_ABOVE");
+            Long admin = insertUser("dg-authz-private-admin@example.com");
+            MembershipTestHelper.insertUserRole(em, admin, "ADMIN", privateTeamId, null);
+            MembershipTestHelper.insertMembership(em, admin, ScopeType.TEAM, privateTeamId, RoleKind.MEMBER);
+            Long digestId = insertDigest(privateTeamId, "GENERATED");
+            em.flush();
+
+            setAuthentication(admin);
+            mockMvc.perform(get("/api/v1/timeline-digest/{id}", digestId))
+                    .andExpect(status().isOk());
+            mockMvc.perform(patch("/api/v1/timeline-digest/{id}", digestId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"generatedTitle\":\"書換\"}"))
+                    .andExpect(status().isOk());
+            mockMvc.perform(post("/api/v1/timeline-digest/{id}/publish", digestId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .andExpect(status().isCreated());
+            Long discardTargetId = insertDigest(privateTeamId, "GENERATED");
+            mockMvc.perform(delete("/api/v1/timeline-digest/{id}", discardTargetId))
+                    .andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("組織スコープでも部外者には実在IDと不在IDが同じ応答になる")
+        void 組織スコープの部外者は実在と不在が一致() throws Exception {
+            Long digestId = insertDigest("ORGANIZATION", 999_999L, "GENERATED");
+            em.flush();
+            List<Object> before = digestRow(digestId);
+
+            setAuthentication(outsiderId);
+            for (LongFunction<MockHttpServletRequestBuilder> request : idOperations()) {
+                assertConcealed(request, digestId);
+            }
+
+            em.flush();
+            em.clear();
+            assertThat(digestRow(digestId)).isEqualTo(before);
+        }
+
+        @Test
+        @DisplayName("公開チームでは在籍行を持たずロールだけの管理者は所属外扱いにしない（詳細は403のまま・破棄は従来どおり200）")
         void ロールだけの管理者は所属外にしない() throws Exception {
             Long roleOnlyAdmin = insertUser("dg-authz-role-only-admin@example.com");
             MembershipTestHelper.insertUserRole(em, roleOnlyAdmin, "ADMIN", teamAId, null);
@@ -474,18 +540,57 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isOk());
         }
 
+        /** ID 直指定の 5 経路。 */
+        private List<LongFunction<MockHttpServletRequestBuilder>> idOperations() {
+            return List.of(
+                    id -> get("/api/v1/timeline-digest/{id}", id),
+                    id -> post("/api/v1/timeline-digest/{id}/publish", id)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"),
+                    id -> delete("/api/v1/timeline-digest/{id}", id),
+                    id -> post("/api/v1/timeline-digest/{id}/regenerate", id)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"digestStyle\":\"TEMPLATE\"}"),
+                    id -> patch("/api/v1/timeline-digest/{id}", id)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"generatedTitle\":\"書換\"}"));
+        }
+
+        /** 現在の認証利用者に、実在IDが不在IDと同じ 404 DIGEST_011 になる。 */
+        private void assertConcealed(LongFunction<MockHttpServletRequestBuilder> request, Long digestId)
+                throws Exception {
+            List<Object> existing = errorResponse(request.apply(digestId));
+            List<Object> absent = errorResponse(request.apply(ABSENT_ID));
+
+            assertThat(absent.get(0)).isEqualTo(404);
+            assertThat(absent.get(1)).isEqualTo("DIGEST_011");
+            assertThat(existing).isEqualTo(absent);
+        }
+
+        /** 公開・破棄・編集で変わる列。 */
+        private List<Object> digestRow(Long digestId) {
+            Object[] row = (Object[]) em.createNativeQuery(
+                            "SELECT status, blog_post_id, generated_title, generated_body "
+                                    + "FROM timeline_digests WHERE id = :id")
+                    .setParameter("id", digestId)
+                    .getSingleResult();
+            return java.util.Arrays.asList(row);
+        }
+
+        private long digestCount(Long teamId) {
+            return ((Number) em.createNativeQuery(
+                            "SELECT COUNT(*) FROM timeline_digests WHERE scope_type = 'TEAM' AND scope_id = :id")
+                    .setParameter("id", teamId)
+                    .getSingleResult()).longValue();
+        }
+
         /** 部外者と他チームADMINで、実在IDと不在IDの status・code・message が一致する。 */
         private void assertSameAsAbsent(LongFunction<MockHttpServletRequestBuilder> request) throws Exception {
             Long digestId = insertDigest(teamAId, "GENERATED");
 
             for (Long actor : List.of(outsiderId, adminBId)) {
                 setAuthentication(actor);
-                List<Object> existing = errorResponse(request.apply(digestId));
-                List<Object> absent = errorResponse(request.apply(ABSENT_ID));
-
-                assertThat(absent.get(0)).isEqualTo(404);
-                assertThat(absent.get(1)).isEqualTo("DIGEST_011");
-                assertThat(existing).isEqualTo(absent);
+                assertConcealed(request, digestId);
             }
         }
 
@@ -686,12 +791,17 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name) {
+        return insertTeam(name, "PUBLIC");
+    }
+
+    private Long insertTeam(String name, String visibility) {
         em.createNativeQuery(
                         "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
+                                + "VALUES (:name, :visibility, 1, 0, 0, "
                                 + "CONCAT('dg-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
                 .setParameter("name", name)
+                .setParameter("visibility", visibility)
                 .executeUpdate();
         return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
                 .setParameter("name", name)
@@ -704,14 +814,19 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
      * すべて明示する（@Builder.Default は DDL デフォルトを生成しないため省略不可）。
      */
     private Long insertDigest(Long teamId, String status) {
+        return insertDigest("TEAM", teamId, status);
+    }
+
+    private Long insertDigest(String scopeType, Long scopeId, String status) {
         em.createNativeQuery(
                         "INSERT INTO timeline_digests (scope_type, scope_id, period_start, period_end, "
                                 + "digest_style, status, generated_title, generated_body, generated_excerpt, "
                                 + "triggered_by, created_at) "
-                                + "VALUES ('TEAM', :sid, '2026-06-01 00:00:00', '2026-06-07 23:59:59', "
+                                + "VALUES (:scopeType, :sid, '2026-06-01 00:00:00', '2026-06-07 23:59:59', "
                                 + "'TEMPLATE', :status, 'テストダイジェスト', '本文', '抜粋', "
                                 + ":triggeredBy, NOW())")
-                .setParameter("sid", teamId)
+                .setParameter("scopeType", scopeType)
+                .setParameter("sid", scopeId)
                 .setParameter("status", status)
                 .setParameter("triggeredBy", adminAId)
                 .executeUpdate();
