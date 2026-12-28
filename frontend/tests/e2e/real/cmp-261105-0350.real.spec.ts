@@ -35,6 +35,25 @@ async function visit(page: Page, path: string) {
   await waitForHydration(page)
 }
 
+async function dismissPermissionSetup(page: Page) {
+  await page.addLocatorHandler(
+    page.getByRole('button', { name: 'あとで決める', exact: true }),
+    async (later) => {
+      await later.click()
+    },
+  )
+}
+
+async function openScopeSidebar(page: Page) {
+  const toggle = page.getByTestId('scope-sidebar-toggle')
+  const drawer = page.getByRole('dialog').filter({ has: page.getByRole('navigation') })
+  await expect(async () => {
+    if (!(await drawer.isVisible())) await toggle.click()
+    await expect(drawer.getByRole('button', { name: 'ホーム' })).toBeVisible()
+  }).toPass({ timeout: 25_000 })
+  return drawer
+}
+
 test('開放: 作成・スコープ導線・共有一覧と越境拒否', async ({ browser }) => {
   test.skip(mode !== 'open', '開放状態で実行')
   const contextOptions = { baseURL, locale: 'ja-JP' }
@@ -50,6 +69,7 @@ test('開放: 作成・スコープ導線・共有一覧と越境拒否', async 
     orgName = `${tag} org`,
     personalName = `${tag} personal`
   try {
+    await dismissPermissionSetup(a)
     await loginViaApi(a, admin, { apiBaseUrl: api })
     await loginViaApi(m, member, { apiBaseUrl: api })
     await loginViaApi(o, outsider, { apiBaseUrl: api })
@@ -71,8 +91,9 @@ test('開放: 作成・スコープ導線・共有一覧と越境拒否', async 
       for (const { path, category, name } of scopes) {
         await test.step(`${role} ${path} のナビから一覧と詳細を開く`, async () => {
           await visit(page, path)
-          await page.getByRole('button', { name: category, exact: true }).click()
-          await page.getByRole('link', { name: 'コルクボード', exact: true }).click()
+          const drawer = await openScopeSidebar(page)
+          await drawer.getByRole('button', { name: category }).click()
+          await drawer.getByRole('link', { name: 'コルクボード' }).click()
           await expect(page).toHaveURL(new RegExp(`${path}/corkboards`))
           await page.getByRole('link', { name }).click()
           await expect(page.getByText(name, { exact: true }).first()).toBeVisible()
@@ -122,7 +143,8 @@ test('閉鎖: 入口と直URLから名前を漏らさない', async ({ page }) =
   await loginViaApi(page, member, { apiBaseUrl: api })
   for (const path of [teamPath, orgPath]) {
     await visit(page, path)
-    await expect(page.locator(`a[href="${path}/corkboards"]`)).toHaveCount(0)
+    const drawer = await openScopeSidebar(page)
+    await expect(drawer.locator(`a[href="${path}/corkboards"]`)).toHaveCount(0)
     await visit(page, `${path}/corkboards`)
     await expect(page.getByText(name, { exact: true })).toHaveCount(0)
   }
