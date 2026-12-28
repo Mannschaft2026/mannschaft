@@ -150,5 +150,75 @@
   },
   "contact_handle_search": {
     "not_found": "見つかりませんでした"
+  },
+  "contact_pages": {
+    "list": {
+      "search_placeholder": "連絡先を検索...",
+      "total": "{count}人",
+      "no_match": "「{query}」に一致する連絡先がありません",
+      "empty": "連絡先がありません",
+      "deleted": "連絡先を削除しました",
+      "delete_failed": "削除に失敗しました",
+      "open_dm": "DMを開く"
+    },
+    "requests": {
+      "received": "受信",
+      "sent": "送信済み",
+      "received_empty": "受信中の申請はありません",
+      "sent_empty": "送信済みの申請はありません",
+      "accept": "承認",
+      "reject": "拒否",
+      "cancel": "申請を取り消す",
+      "accept_failed": "承認に失敗しました",
+      "reject_failed": "操作に失敗しました",
+      "canceled": "申請を取り消しました",
+      "cancel_failed": "取り消しに失敗しました",
+      "send_success": "申請を送信しました",
+      "send_failed": "申請に失敗しました",
+      "pending": "申請中",
+      "added": "連絡先に追加しました"
+    },
+    "blocks": {
+      "description": "申請事前拒否リストに登録したユーザーからの連絡先追加申請は、自動的に無視されます。相手には通知されません。",
+      "page_description": "リストに登録したユーザーからの連絡先追加申請を自動的に無視します。",
+      "empty": "申請を事前拒否しているユーザーはいません",
+      "set_on": "{date}に設定",
+      "remove": "解除",
+      "removed": "拒否設定を解除しました",
+      "remove_failed": "解除に失敗しました"
+    },
+    "search": {
+      "title": "{'@'}ハンドルで連絡先を追加",
+      "label": "{'@'}ハンドルで検索",
+      "message_label": "一言メッセージ（任意）",
+      "message_placeholder": "よろしくお願いします",
+      "approval_note": "承認制のため、相手が承認すると連絡先に追加されます",
+      "add": "連絡先に追加",
+      "member_title": "メンバーに連絡先を申請",
+      "name_placeholder": "名前で検索...",
+      "member_empty": "該当するメンバーが見つかりません",
+      "already_contact": "連絡先済み",
+      "contact_tag": "連絡先"
+    },
+    "handle": {
+      "invalid": "3〜30文字の英小文字・数字・_・- のみ使用できます",
+      "reserved": "この名前は使用できません",
+      "available": "使用できます",
+      "taken": "このハンドルは既に使用されています",
+      "hint": "3〜30文字の英小文字・数字・_・- が使用できます"
+    },
+    "invite": {
+      "invalid_title": "この招待URLは無効です",
+      "expired": "有効期限が切れています。",
+      "unusable": "利用回数を超えているか、取り消された可能性があります。",
+      "added_detail": "{name} さんとの連絡先が追加されました",
+      "add_failed": "追加に失敗しました",
+      "heading": "連絡先追加の招待",
+      "expires": "有効期限: {date}",
+      "no_expiry": "有効期限: 無期限",
+      "accept": "連絡先に追加する",
+      "login_accept": "ログインして追加する",
+      "note": "追加すると{name}さんとDMができるようになります"
+    }
   }
 }
