@@ -158,6 +158,7 @@ erDiagram
 | [admin](admin.md) | `feedback_submissions` | `responded_by` | ID参照 | `users` |
 | [admin](admin.md) | `feedback_submissions` | `submitted_by` | ID参照 | `users` |
 | [admin](admin.md) | `feedback_votes` | `user_id` | ID参照 | `users` |
+| [admin](admin.md) | `maintenance_mode_state` | `changed_by` | ID参照 | `users` |
 | [admin](admin.md) | `maintenance_schedules` | `created_by` | ID参照 | `users` |
 | [admin](admin.md) | `platform_announcements` | `created_by` | ID参照 | `users` |
 | [advertising](advertising.md) | `ad_announcement_deliveries` | `user_id` | ID参照 | `users` |
