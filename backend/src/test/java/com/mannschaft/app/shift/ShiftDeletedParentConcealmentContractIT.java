@@ -23,7 +23,6 @@ import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.repository.ShiftSwapRequestRepository;
 import com.mannschaft.app.shift.service.ShiftAutoAssignService;
 import com.mannschaft.app.shift.service.ShiftScheduleService;
-import com.mannschaft.app.shift.service.ShiftSlotService;
 import com.mannschaft.app.shift.service.ShiftSwapService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
@@ -91,7 +90,6 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
     @Autowired private ShiftSwapRequestRepository swaps;
     @Autowired private ShiftAssignmentRunRepository runs;
     @Autowired private ShiftScheduleService scheduleService;
-    @Autowired private ShiftSlotService slotService;
     @Autowired private ShiftSwapService swapService;
     @Autowired private ShiftAutoAssignService autoAssignService;
     @Autowired private FeatureFlagRepository flags;
@@ -411,7 +409,8 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
         if (deletion.equals("SCHEDULE")) {
             scheduleService.deleteSchedule(scheduleId, actors.get("ADMIN"));
         } else if (deletion.equals("SLOT")) {
-            slotService.deleteSlot(slotId);
+            // 公開済みの親表に枠だけが論理削除された旧データを再現する。
+            assertThat(inTx(() -> slots.softDeleteById(slotId))).isOne();
         } else {
             inTx(() -> { schedules.findById(scheduleId).orElseThrow().softDelete(LocalDateTime.now()); return null; });
         }
