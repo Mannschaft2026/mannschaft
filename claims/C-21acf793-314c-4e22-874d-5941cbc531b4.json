@@ -1,0 +1,12 @@
+{
+  "id": "C-21acf793-314c-4e22-874d-5941cbc531b4",
+  "cmp": "CMP-260905-2214",
+  "owner": "8730c7d9-9004-4829-b6e9-4b002fbe97f7",
+  "paths": [
+    "frontend/app/types/seal.ts",
+    "frontend/tests/e2e/seals/seals.spec.ts"
+  ],
+  "summary": "押印履歴の型と E2E の見本データ",
+  "claimedAt": "2026-12-28T04:38:51.796Z",
+  "reviewAt": "2026-12-29T04:38:51.796Z"
+}
