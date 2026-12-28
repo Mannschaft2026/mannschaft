@@ -150,8 +150,8 @@ public class TodoService {
      */
     @Transactional
     public ApiResponse<TodoResponse> createTodo(TodoScopeType scopeType, Long scopeId,
-                                                 CreateTodoRequest request, Long userId,
-                                                 TodoMutationScope mutationScope) {
+                                                 CreateTodoRequest request, Long userId) {
+        TodoMutationScope mutationScope = request.getMutationScope();
         lockMutationScope(mutationScope);
         requireSameMutationScope(scopeType, scopeId, mutationScope);
         // 親TODO処理
@@ -264,7 +264,8 @@ public class TodoService {
      * @return 更新されたTODO
      */
     @Transactional
-    public ApiResponse<TodoResponse> updateTodo(Long todoId, UpdateTodoRequest request, TodoMutationScope mutationScope) {
+    public ApiResponse<TodoResponse> updateTodo(Long todoId, UpdateTodoRequest request) {
+        TodoMutationScope mutationScope = request.getMutationScope();
         lockMutationScope(mutationScope);
         TodoEntity todo = todoRepository.findByIdForUpdate(todoId)
                 .orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));

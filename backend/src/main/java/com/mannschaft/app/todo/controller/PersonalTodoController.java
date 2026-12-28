@@ -116,8 +116,7 @@ public class PersonalTodoController {
                 request.getStartDate(), request.getLinkedScheduleId(),
                 request.getProgressRate(), request.getCreateLinkedSchedule());
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(todoService.createTodo(TodoScopeType.PERSONAL, userId, enriched, userId,
-                        new TodoMutationScope(TodoScopeType.PERSONAL, userId, 0L)));
+                .body(todoService.createTodo(TodoScopeType.PERSONAL, userId, enriched.withMutationScope(new TodoMutationScope(TodoScopeType.PERSONAL, userId, 0L)), userId));
     }
 
     /**
@@ -186,7 +185,7 @@ public class PersonalTodoController {
                 actualScope.scopeType(), actualScope.scopeId(), TodoErrorCode.TODO_NOT_FOUND);
         todoAccessGuard.verifyPersonalAssignee(id, userId);
         writeLifecycleService.requireLiveScope(mutationScope, TodoErrorCode.TODO_NOT_FOUND);
-        return ResponseEntity.ok(todoService.updateTodo(id, request, mutationScope));
+        return ResponseEntity.ok(todoService.updateTodo(id, request.withMutationScope(mutationScope)));
     }
 
     /**

@@ -122,7 +122,7 @@ public class OrgTodoController {
         todoAccessGuard.requireScopeMember(TodoScopeType.ORGANIZATION, orgId, userId);
         writeLifecycleService.requireLiveScope(mutationScope, CommonErrorCode.COMMON_002);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(todoService.createTodo(TodoScopeType.ORGANIZATION, orgId, request, userId, mutationScope));
+                .body(todoService.createTodo(TodoScopeType.ORGANIZATION, orgId, request.withMutationScope(mutationScope), userId));
     }
 
     /**
@@ -167,7 +167,7 @@ public class OrgTodoController {
         // 認可根治（Wave5 todo硬化A）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
         todoAccessGuard.verifyScopeAndMembership(id, TodoScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId());
         writeLifecycleService.requireLiveScope(mutationScope, CommonErrorCode.COMMON_002);
-        return ResponseEntity.ok(todoService.updateTodo(id, request, mutationScope));
+        return ResponseEntity.ok(todoService.updateTodo(id, request.withMutationScope(mutationScope)));
     }
 
     /**

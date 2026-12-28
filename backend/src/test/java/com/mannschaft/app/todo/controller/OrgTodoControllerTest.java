@@ -195,7 +195,7 @@ class OrgTodoControllerTest {
             try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
                 mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
 
-                given(todoService.createTodo(eq(TodoScopeType.ORGANIZATION), eq(ORG_ID), any(CreateTodoRequest.class), eq(USER_ID), any(TodoMutationScope.class)))
+                given(todoService.createTodo(eq(TodoScopeType.ORGANIZATION), eq(ORG_ID), any(CreateTodoRequest.class), eq(USER_ID)))
                         .willReturn(ApiResponse.of(sampleTodo()));
 
                 String json = "{\"title\":\"テスト組織TODO\"}";
@@ -206,7 +206,7 @@ class OrgTodoControllerTest {
                         .andExpect(status().isCreated())
                         .andExpect(jsonPath("$.data.id").value(TODO_ID));
 
-                verify(todoService).createTodo(eq(TodoScopeType.ORGANIZATION), eq(ORG_ID), any(CreateTodoRequest.class), eq(USER_ID), any(TodoMutationScope.class));
+                verify(todoService).createTodo(eq(TodoScopeType.ORGANIZATION), eq(ORG_ID), any(CreateTodoRequest.class), eq(USER_ID));
             }
         }
 

@@ -62,8 +62,7 @@ public class TodoAnnouncementAdapter implements AnnouncementChannelAdapter {
                 false                // createLinkedSchedule
         );
 
-        ApiResponse<TodoResponse> response = todoService.createTodo(
-                todoScopeType, scopeId, request, userId, mutationScope);
+        ApiResponse<TodoResponse> response = todoService.createTodo(todoScopeType, scopeId, request.withMutationScope(mutationScope), userId);
 
         Long todoId = response.getData().getId();
         log.info("TODO作成完了 todoId={}, scopeType={}, scopeId={}", todoId, scopeType, scopeId);

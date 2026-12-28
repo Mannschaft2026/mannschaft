@@ -353,8 +353,7 @@ class TodoServiceTest {
                     });
 
             // When
-            ApiResponse<TodoResponse> response = todoService.createTodo(
-                    SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L));
+            ApiResponse<TodoResponse> response = todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID);
 
             // Then
             assertThat(response.getData().getTitle()).isEqualTo("新規TODO");
@@ -383,8 +382,7 @@ class TodoServiceTest {
                     });
 
             // When
-            ApiResponse<TodoResponse> response = todoService.createTodo(
-                    SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L));
+            ApiResponse<TodoResponse> response = todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID);
 
             // Then
             assertThat(response.getData().getTitle()).isEqualTo("プロジェクトTODO");
@@ -411,7 +409,7 @@ class TodoServiceTest {
                     .willAnswer(invocation -> invocation.getArgument(0));
 
             // When
-            todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L));
+            todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID);
 
             // Then
             verify(assigneeRepository).save(any(TodoAssigneeEntity.class));
@@ -441,7 +439,7 @@ class TodoServiceTest {
             given(projectService.findProjectOrThrow(PROJECT_ID)).willReturn(project);
 
             // When / Then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_011"));
@@ -457,7 +455,7 @@ class TodoServiceTest {
                     null, null, null, null);
 
             // When / Then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_013"));
@@ -477,7 +475,7 @@ class TodoServiceTest {
                     .willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_012"));
@@ -501,8 +499,7 @@ class TodoServiceTest {
                     });
 
             // When
-            ApiResponse<TodoResponse> response = todoService.createTodo(
-                    SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L));
+            ApiResponse<TodoResponse> response = todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID);
 
             // Then
             assertThat(response.getData().getPriority()).isEqualTo("MEDIUM");
@@ -536,7 +533,7 @@ class TodoServiceTest {
                     });
 
             // When
-            ApiResponse<TodoResponse> response = todoService.updateTodo(TODO_ID, request, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L));
+            ApiResponse<TodoResponse> response = todoService.updateTodo(TODO_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)));
 
             // Then
             assertThat(response.getData().getTitle()).isEqualTo("更新タイトル");
@@ -567,7 +564,7 @@ class TodoServiceTest {
             given(projectService.findProjectOrThrow(PROJECT_ID)).willReturn(wrongScopeProject);
 
             // When / Then
-            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
+            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L))))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_011"));
@@ -582,7 +579,7 @@ class TodoServiceTest {
             given(todoRepository.findByIdForUpdate(TODO_ID)).willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
+            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L))))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_010"));
@@ -859,8 +856,7 @@ class TodoServiceTest {
             });
 
             // when
-            ApiResponse<TodoResponse> result = todoService.createTodo(
-                    SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L));
+            ApiResponse<TodoResponse> result = todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID);
 
             // then
             assertThat(result.getData().getDepth()).isEqualTo(1);
@@ -887,8 +883,7 @@ class TodoServiceTest {
             });
 
             // when
-            ApiResponse<TodoResponse> result = todoService.createTodo(
-                    SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L));
+            ApiResponse<TodoResponse> result = todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID);
 
             // then
             assertThat(result.getData().getDepth()).isEqualTo(2);
@@ -906,7 +901,7 @@ class TodoServiceTest {
                     .willReturn(Optional.of(grandChild));
 
             // when / then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_020"));
@@ -935,7 +930,7 @@ class TodoServiceTest {
                     .willReturn(Optional.of(otherScopeParent));
 
             // when / then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_010"));
@@ -954,7 +949,7 @@ class TodoServiceTest {
             given(todoRepository.countByParentIdAndDeletedAtIsNull(PARENT_TODO_ID)).willReturn(50L);
 
             // when / then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_022"));
@@ -971,7 +966,7 @@ class TodoServiceTest {
                     .willReturn(Optional.empty());
 
             // when / then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_010"));
@@ -988,7 +983,7 @@ class TodoServiceTest {
             given(todoRepository.countByParentIdAndDeletedAtIsNull(TODO_ID)).willReturn(3L);
 
             // when / then
-            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
+            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L))))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_011"));
