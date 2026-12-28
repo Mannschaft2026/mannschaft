@@ -67,12 +67,19 @@ public class TodoStatusService {
     public ApiResponse<TodoStatusChangeResponse> changeStatus(Long todoId,
                                                                TodoStatusChangeRequest request, Long userId) {
         TodoMutationScope mutationScope = request.getMutationScope();
-        if (mutationScope != null) {
+        if (request.getAuthorizationScope() != null) {
+            if (mutationScope == null) {
+                throw new BusinessException(CommonErrorCode.COMMON_002);
+            }
+            todoService.lockMutationScopes(request.getAuthorizationScope(), mutationScope);
+        } else if (mutationScope != null) {
             todoService.lockMutationScope(mutationScope);
         }
         TodoEntity todo = todoService.findTodoOrThrow(todoId);
         if (mutationScope != null) {
             todoService.requireSameMutationScope(todo.getScopeType(), todo.getScopeId(), mutationScope);
+        } else if (todo.getScopeType() != TodoScopeType.PERSONAL) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         // CMP-261202-1548 ALZ-1: シフト側で取り消されたシフト ToDo の状態変更は 409（status / toggle / ラベル指定の共通入口）
         todoService.assertNotCancelledShiftTodo(todo);

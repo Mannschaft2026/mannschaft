@@ -34,6 +34,24 @@ public class TodoStatusChangeRequest {
         return mutationScope;
     }
 
+    @JsonIgnore
+    @Schema(hidden = true)
+    private TodoMutationScope authorizationScope;
+
+    /** TODO の親と別のスコープで認可したとき、その親の削除も直列化する。 */
+    @JsonIgnore
+    @Schema(hidden = true)
+    public TodoStatusChangeRequest withAuthorizationScope(TodoMutationScope scope) {
+        this.authorizationScope = java.util.Objects.requireNonNull(scope);
+        return this;
+    }
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    public TodoMutationScope getAuthorizationScope() {
+        return authorizationScope;
+    }
+
     /**
      * 直接指定するステータス（後方互換）。
      * NULL の場合は {@code statusLabelId} からバケット経由で導出する。

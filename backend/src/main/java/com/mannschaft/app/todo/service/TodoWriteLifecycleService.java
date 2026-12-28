@@ -33,14 +33,18 @@ public class TodoWriteLifecycleService {
 
     /** 既存認可の後・保存TX前にPRIMARYで現在の削除状態を確認する。 */
     public void requireLiveScope(TodoMutationScope scope, ErrorCode rejectionCode) {
-        if (scope.scopeType() == TodoScopeType.PERSONAL) {
-            return;
-        }
-        boolean alive = (scope.scopeType() == TodoScopeType.TEAM
-                ? teams.readCommittedState(scope.scopeId()) : organizations.readCommittedState(scope.scopeId()))
-                .filter(state -> !state.deleted()).isPresent();
-        if (!alive) {
+        if (!isLiveScope(scope)) {
             throw new BusinessException(rejectionCode);
         }
+    }
+
+    /** PRIMARY で親の生存を確認する。拒否を返すのは各操作の認可後に限る。 */
+    public boolean isLiveScope(TodoMutationScope scope) {
+        if (scope.scopeType() == TodoScopeType.PERSONAL) {
+            return true;
+        }
+        return (scope.scopeType() == TodoScopeType.TEAM
+                ? teams.readCommittedState(scope.scopeId()) : organizations.readCommittedState(scope.scopeId()))
+                .filter(state -> !state.deleted()).isPresent();
     }
 }
