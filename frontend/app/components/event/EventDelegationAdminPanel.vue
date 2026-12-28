@@ -22,16 +22,22 @@ const size = 20
 const delegations = ref<EventDelegationResponse[]>([])
 const total = ref(0)
 const loading = ref(false)
+const loadError = shallowRef<unknown>()
 const checkingIn = ref<string | null>(null)
 const errorMessage = ref<string | null>(null)
 
 async function load(): Promise<void> {
   loading.value = true
+  loadError.value = undefined
   errorMessage.value = null
   try {
     const res = await fetchDelegations(props.eventId, page.value, size)
     delegations.value = res.data.delegations
     total.value = res.data.total
+  } catch (error) {
+    delegations.value = []
+    total.value = 0
+    loadError.value = error ?? null
   } finally {
     loading.value = false
   }
@@ -59,6 +65,7 @@ watch(() => page.value, load)
     <div v-if="loading" class="py-4 text-center text-sm text-surface-500">
       {{ $t('button.loading') }}
     </div>
+    <DashboardErrorState v-else-if="loadError !== undefined" :error="loadError" @retry="load" />
     <div
       v-else-if="delegations.length === 0"
       class="py-4 text-center text-sm text-surface-500"

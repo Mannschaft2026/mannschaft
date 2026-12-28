@@ -103,6 +103,36 @@ describe('イベント詳細の代理出席（CMP-261123-1822）', () => {
     expect(wrapper.findComponent({ name: 'Paginator' }).exists()).toBe(false)
   })
 
+  it('初回の通信失敗では空表示や自動報告にせず再試行を案内する', async () => {
+    fetchDelegations.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const wrapper = await mountDetail()
+    expect(wrapper.find('[data-testid="load-error-state-retry"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain(useNuxtApp().$i18n.t('proxy.delegation.admin.empty'))
+  })
+
+  it('改ページに失敗したら前の行を消し、再試行で失敗したページを表示する', async () => {
+    fetchDelegations
+      .mockResolvedValueOnce({ data: { delegations: [item], total: 21, page: 0, size: 20 } })
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({
+        data: { delegations: [{ ...item, delegateName: '代理人C' }], total: 21, page: 1, size: 20 },
+      })
+    const wrapper = await mountDetail()
+    wrapper.getComponent({ name: 'Paginator' }).vm.$emit('page', { page: 1 })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain(item.delegateName)
+    expect(wrapper.text()).not.toContain(useNuxtApp().$i18n.t('proxy.delegation.admin.empty'))
+    expect(wrapper.findComponent({ name: 'Paginator' }).exists()).toBe(false)
+
+    await wrapper.get('[data-testid="load-error-state-retry"]').trigger('click')
+    await flushPromises()
+    expect(fetchDelegations).toHaveBeenCalledTimes(3)
+    expect(fetchDelegations).toHaveBeenLastCalledWith(9, 1, 20)
+    expect(wrapper.getComponent({ name: 'Paginator' }).props('first')).toBe(20)
+    expect(wrapper.text()).toContain('代理人C')
+    expect(wrapper.find('[data-testid="load-error-state"]').exists()).toBe(false)
+  })
+
   it('編集権限がなければ一覧を取得しない', async () => {
     await mountDetail(false)
     expect(fetchDelegations).not.toHaveBeenCalled()
