@@ -11,6 +11,7 @@ import com.mannschaft.app.todo.TodoErrorCode;
 import com.mannschaft.app.todo.TodoPriority;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.TodoStatus;
+import com.mannschaft.app.todo.dto.TodoStatusTarget;
 import com.mannschaft.app.todo.dto.CreateTodoRequest;
 import com.mannschaft.app.todo.dto.PatchTodoRequest;
 import com.mannschaft.app.todo.dto.TodoResponse;
@@ -34,6 +35,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * TODOサービス。TODOのCRUD・取得・進捗管理を担当する。
@@ -674,18 +676,40 @@ public class TodoService {
     }
     /** 認可前のスコープ解決。所有ドメインの照会は業務TX外の呼出元へ任せる。 */
     public TodoMutationScope resolveMutationScope(Long todoId) {
-        TodoEntity todo = findTodoOrThrow(todoId);
-        return new TodoMutationScope(todo.getScopeType(), todo.getScopeId(), 0L);
+        return findMutationScope(todoId).orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
     }
 
-    private void lockMutationScope(TodoMutationScope scope) {
+    /** 関連先が消えた場合に既存の省略動作を保つため、見つからなければ空で返す。 */
+    public Optional<TodoMutationScope> findMutationScope(Long todoId) {
+        return todoRepository.findByIdAndDeletedAtIsNull(todoId)
+                .map(todo -> new TodoMutationScope(todo.getScopeType(), todo.getScopeId(), 0L));
+    }
+
+    /** 関連ドメインに対象の状態とスコープを返す。 */
+    public Optional<TodoStatusTarget> findStatusTarget(Long todoId) {
+        return todoRepository.findByIdAndDeletedAtIsNull(todoId)
+                .map(todo -> new TodoStatusTarget(todo.getScopeType(), todo.getScopeId(), todo.getStatus()));
+    }
+
+    /** 認可と親の生存確認を終えたスコープを、書込側の業務トランザクションで保護する。 */
+    public void lockMutationScope(TodoMutationScope scope) {
         if (scope.scopeType() != TodoScopeType.PERSONAL) {
             scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.valueOf(scope.scopeType().name()),
                     scope.scopeId(), scope.generation(), scope.rejectionCode());
         }
     }
 
-    private void requireSameMutationScope(TodoScopeType type, Long id, TodoMutationScope scope) {
+    void lockMutationScopes(TodoMutationScope authorizationScope, TodoMutationScope todoScope) {
+        List<ScopeLifecycleLockService.ExpectedGeneration> expected = List.of(authorizationScope, todoScope).stream()
+                .filter(scope -> scope.scopeType() != TodoScopeType.PERSONAL)
+                .map(scope -> new ScopeLifecycleLockService.ExpectedGeneration(
+                        ScopeLifecycleKind.valueOf(scope.scopeType().name()), scope.scopeId(),
+                        scope.generation(), scope.rejectionCode()))
+                .toList();
+        scopeLifecycleLockService.lockAndCheckGenerations(expected);
+    }
+
+    void requireSameMutationScope(TodoScopeType type, Long id, TodoMutationScope scope) {
         if (type != scope.scopeType() || !java.util.Objects.equals(id, scope.scopeId())) {
             throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
         }
