@@ -1,0 +1,58 @@
+{
+  "personal_pages": {
+    "account_restore": {
+      "title": "Ihre Kontokündigung wurde zurückgenommen",
+      "reason": "Sie haben sich angemeldet, während Ihre Kontokündigung bearbeitet wurde. Die Kündigung wurde daher automatisch zurückgenommen.",
+      "continue": "Sie können Ihr Konto weiterhin nutzen.",
+      "home": "Zur Startseite",
+      "again": "Wenn Sie Ihr Konto weiterhin kündigen möchten, können Sie dies in den Kontoeinstellungen tun."
+    },
+    "performance": {
+      "load_error": "Leistungsdaten konnten nicht geladen werden",
+      "empty": "Keine Leistungsdaten vorhanden"
+    },
+    "service_records": {
+      "load_error": "Serviceverlauf konnte nicht geladen werden",
+      "empty": "Kein Serviceverlauf vorhanden"
+    },
+    "mentions": {
+      "type_post": "Beitrag",
+      "type_message": "Nachricht",
+      "type_thread": "Thread",
+      "type_comment": "Kommentar",
+      "load_error": "Erwähnungen konnten nicht geladen werden",
+      "empty": "Keine Erwähnungen"
+    },
+    "favorite_edit": {
+      "village_unsupported": "Dörfer können nach der Umsetzung von F17.1 bearbeitet werden",
+      "icon_url": "Symbol-URL",
+      "village_wait": "Bitte warten Sie, bis die Dorffunktion (F17.1) fertiggestellt ist."
+    },
+    "widget_config": {
+      "hint": "Ziehen Sie, um die Reihenfolge zu ändern, und blenden Sie Elemente mit den Schaltern ein oder aus.",
+      "no_managed": "In diesem Bereich gibt es keine Widgets mit rollenbasierter Sichtbarkeit",
+      "default_role": "Standard: {role}",
+      "reset": "Auf Standard zurücksetzen"
+    },
+    "error_report": {
+      "title": "Fehlerbericht",
+      "sending": "Wird an die Entwickler gesendet...",
+      "sent": "Der Fehler wurde den Entwicklern gemeldet",
+      "comment_placeholder": "Beschreiben Sie, was Sie gerade getan haben (optional)",
+      "send": "Weitere Informationen senden",
+      "thanks": "Vielen Dank für Ihre Hilfe!"
+    },
+    "poll": {
+      "title": "Umfrage erstellen",
+      "question": "Frage",
+      "question_placeholder": "Frage der Umfrage eingeben",
+      "options": "Optionen (2 bis 4)",
+      "option": "Option {n}",
+      "no_deadline": "Keine Frist"
+    },
+    "attendance": {
+      "with_comment": "Mit Kommentar antworten",
+      "total": "{count} insgesamt"
+    }
+  }
+}

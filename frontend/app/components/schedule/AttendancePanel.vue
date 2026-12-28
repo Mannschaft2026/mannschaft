@@ -19,6 +19,7 @@ const { responding, respond: respondAttendance } = useAttendanceResponder(
   props.scopeId,
 )
 const comment = ref('')
+const { t } = useI18n()
 const showCommentInput = ref(false)
 
 async function respond(status: string) {
@@ -31,19 +32,19 @@ async function respond(status: string) {
 }
 
 // status は BE 正準（ATTENDING/ABSENT/UNDECIDED）と完全一致させる。ラベルは不変。
-const attendanceButtons = [
-  { status: 'ATTENDING', label: '出席', icon: 'pi pi-check', severity: 'success' as const },
-  { status: 'ABSENT', label: '欠席', icon: 'pi pi-times', severity: 'danger' as const },
-  { status: 'UNDECIDED', label: '未定', icon: 'pi pi-question', severity: 'warn' as const },
-]
+const attendanceButtons = computed(() => [
+  { status: 'ATTENDING', label: t('schedule.attendance.yes'), icon: 'pi pi-check', severity: 'success' as const },
+  { status: 'ABSENT', label: t('schedule.attendance.no'), icon: 'pi pi-times', severity: 'danger' as const },
+  { status: 'UNDECIDED', label: t('schedule.attendance.maybe'), icon: 'pi pi-question', severity: 'warn' as const },
+])
 </script>
 
 <template>
   <SectionCard>
-    <h3 class="mb-3 text-sm font-semibold">出欠回答</h3>
+    <h3 class="mb-3 text-sm font-semibold">{{ $t('swipeWidgets.preview.attendance') }}</h3>
 
     <!-- 回答ボタン -->
-    <div class="mb-3 flex gap-2">
+    <div class="mb-3 flex flex-wrap gap-2">
       <Button
         v-for="btn in attendanceButtons"
         :key="btn.status"
@@ -57,7 +58,7 @@ const attendanceButtons = [
       />
       <Button
         v-if="!showCommentInput"
-        v-tooltip="'コメント付きで回答'"
+        v-tooltip="$t('personal_pages.attendance.with_comment')"
         icon="pi pi-comment"
         text
         rounded
@@ -68,16 +69,16 @@ const attendanceButtons = [
 
     <!-- コメント入力 -->
     <div v-if="showCommentInput" class="mb-3">
-      <InputText v-model="comment" class="w-full" placeholder="コメント（任意）" />
+      <InputText v-model="comment" class="w-full" :placeholder="$t('event.rsvp.comment')" />
     </div>
 
     <!-- 統計 -->
-    <div v-if="stats" class="flex gap-4 text-sm">
+    <div v-if="stats" class="flex flex-wrap gap-x-4 text-sm">
       <span class="text-green-600"><i class="pi pi-check mr-1" />{{ stats.yes }}</span>
       <span class="text-red-600"><i class="pi pi-times mr-1" />{{ stats.no }}</span>
       <span class="text-yellow-600"><i class="pi pi-question mr-1" />{{ stats.maybe }}</span>
       <span class="text-surface-400"><i class="pi pi-clock mr-1" />{{ stats.pending }}</span>
-      <span class="text-surface-500">/ {{ stats.total }}名</span>
+      <span class="text-surface-500">/ {{ $t('personal_pages.attendance.total', { count: stats.total }) }}</span>
     </div>
   </SectionCard>
 </template>
