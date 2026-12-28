@@ -26,18 +26,15 @@
  *   can: (permission: string) => boolean
  *   enabledModuleSlugs: ReadonlySet<string>
  *   memberLensActive: boolean
- *   // 運営（SYSTEM_ADMIN）の素通し。サイドバーの既存挙動を保つためだけの入力で、
- *   // BaseSidebar が自分の isItemVisible 内で `roleName === 'SYSTEM_ADMIN' && !memberLensActive` を渡す。
- *   // 本ファイル自身は 'SYSTEM_ADMIN' の文字列を持たない（番人 sysadmin-bypass-guard の基準線を増やさない）。
- *   // 管理メニューは常に false（docs/security/03_role_authority_model.md §3.6）。
- *   operatorBypass: boolean
+ *   // 運営（SYSTEM_ADMIN）の素通し入力 operatorBypass は撤去した（CMP-261020-1531 PR-A1。本番では常に false だった。
+ *   // docs/security/03_role_authority_model.md §3.6）。roleName は MEMBER・DEPUTY_ADMIN・ADMIN の許可リストで判定する。
  *   deputyHourlyRateViewEnabled: boolean
  *   loyaltyAllowed: boolean
  *   // featureForSidebar(item.path, scopeType) の結果を受けて表示ポリシーで見せてよいか
  *   isFeatureVisible: (feature: string | undefined) => boolean
  *   // useRouteAvailability().isRouteAvailable
  *   isRouteAvailable: (to: string) => boolean
- *   // 項目のリンク先（absolutePath ?? `${base}/${path}`）。タブ遷移項目（リンクでない）は null
+ *   // 項目のリンク先（absolutePath ?? `${base}/${path}`）。リンク先が無ければ null
  *   linkTo: (item: SidebarItem) => string | null
  * }
  *
@@ -62,10 +59,10 @@ function ctx(overrides: Partial<SidebarItemVisibilityContext> = {}): SidebarItem
     isAdmin: true,
     isAdminOrDeputy: true,
     canManageScope: true,
+    canManageConfirmable: true,
     can: () => false,
     enabledModuleSlugs: new Set(['bulletin', 'payment', 'repair_longterm_plan']),
     memberLensActive: false,
-    operatorBypass: false,
     deputyHourlyRateViewEnabled: false,
     loyaltyAllowed: false,
     isFeatureVisible: () => true,
@@ -82,18 +79,22 @@ const receipts: SidebarItem = { labelKey: 'x', icon: '', path: '', absolutePath:
 const hourlyRate: SidebarItem = { labelKey: 'x', icon: '', path: 'settings/hourly-rate', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'shift-hourly-rate' }
 
 describe('isSidebarItemVisible（BaseSidebar.isItemVisible の純関数化）', () => {
-  it('AC-4: SYSTEM_ADMIN 単独（所属ロールなし）は operatorBypass=false なら管理項目を一切見せない', () => {
+  it('AC-4: SYSTEM_ADMIN 単独（所属ロールなし）には管理項目を一切見せない', () => {
     const sysadmin = ctx({ roleName: 'SYSTEM_ADMIN', isScopeAdmin: false, isAdmin: false, isAdminOrDeputy: false })
     for (const item of [lineSettings, bulletin, memberPermissions, receipts]) {
       expect(isSidebarItemVisible(item, sysadmin)).toBe(false)
     }
   })
 
-  it('AC-4: サイドバーの既存挙動（operatorBypass=true）は抽出後も変えない（領収書は SYSTEM_ADMIN でも出さない）', () => {
-    const sysadmin = ctx({ roleName: 'SYSTEM_ADMIN', isScopeAdmin: false, isAdmin: true, isAdminOrDeputy: true, operatorBypass: true, enabledModuleSlugs: new Set() })
-    expect(isSidebarItemVisible(lineSettings, sysadmin)).toBe(true)
-    expect(isSidebarItemVisible(bulletin, sysadmin)).toBe(true)
-    expect(isSidebarItemVisible(receipts, sysadmin)).toBe(false)
+  it('CMP-261020-1531 AC-01: SYSTEM_ADMIN 単独は判定材料がすべて真でも常に false（素通し入力 operatorBypass の撤去）', () => {
+    // 旧テスト「operatorBypass=true なら SYSTEM_ADMIN に出す」の置き換え（§6。入力の撤去）。
+    const sysadmin = ctx({
+      roleName: 'SYSTEM_ADMIN', isScopeAdmin: true, isAdmin: true, isAdminOrDeputy: true, canManageScope: true,
+      can: () => true, loyaltyAllowed: true, deputyHourlyRateViewEnabled: true,
+    })
+    for (const item of [lineSettings, bulletin, memberPermissions, receipts, hourlyRate]) {
+      expect(isSidebarItemVisible(item, sysadmin)).toBe(false)
+    }
   })
 
   it('AC-5: DEPUTY_ADMIN には ADMIN 限定（member-permissions）を出さず、DEPUTY 項目は出す', () => {
@@ -126,11 +127,11 @@ describe('isSidebarItemVisible（BaseSidebar.isItemVisible の純関数化）', 
     expect(isSidebarItemVisible(lineSettings, noModules)).toBe(true)
   })
 
-  it('AC-8: isRouteAvailable=false の項目は ADMIN にも operatorBypass にも出さない（access 判定より先に見る）', () => {
+  it('AC-8: isRouteAvailable=false の項目は ADMIN にも DEPUTY_ADMIN にも出さない（access 判定より先に見る）', () => {
     const closed = (to: string) => to !== '/admin/line-settings' && to !== '/admin/receipts'
     expect(isSidebarItemVisible(lineSettings, ctx({ isRouteAvailable: closed }))).toBe(false)
     expect(isSidebarItemVisible(receipts, ctx({ isRouteAvailable: closed }))).toBe(false)
-    expect(isSidebarItemVisible(lineSettings, ctx({ isRouteAvailable: closed, operatorBypass: true }))).toBe(false)
+    expect(isSidebarItemVisible(lineSettings, ctx({ roleName: 'DEPUTY_ADMIN', isScopeAdmin: false, isAdmin: false, isRouteAvailable: closed }))).toBe(false)
     expect(isSidebarItemVisible(memberPermissions, ctx({ isRouteAvailable: closed }))).toBe(true)
   })
 
@@ -150,8 +151,19 @@ describe('isSidebarItemVisible（BaseSidebar.isItemVisible の純関数化）', 
     const deputy = { roleName: 'DEPUTY_ADMIN', isScopeAdmin: false, isAdmin: false, isAdminOrDeputy: true }
     expect(isSidebarItemVisible(permissionGroups, ctx({ ...deputy, canManageScope: true }))).toBe(true)
     expect(isSidebarItemVisible(permissionGroups, ctx({ ...deputy, canManageScope: false }))).toBe(false)
-    // 運営ロール単独（スコープ割当なし）は素通しが立っていても出さない
-    expect(isSidebarItemVisible(permissionGroups, ctx({ roleName: 'SYSTEM_ADMIN', isScopeAdmin: false, isAdmin: true, isAdminOrDeputy: true, canManageScope: false, operatorBypass: true }))).toBe(false)
+    // 運営ロール単独（スコープ割当なし）には出さない
+    expect(isSidebarItemVisible(permissionGroups, ctx({ roleName: 'SYSTEM_ADMIN', isScopeAdmin: false, isAdmin: true, isAdminOrDeputy: true, canManageScope: false }))).toBe(false)
     expect(isSidebarItemVisible(permissionGroups, ctx({ canManageScope: true, memberLensActive: true }))).toBe(false)
+  })
+
+  it('CMP-261226-0545: scope-admin-or-deputy でもモジュールを持つ項目は、そのモジュールが有効なときだけ出す', () => {
+    const residents: SidebarItem = { labelKey: 'x', icon: '', path: 'residents', moduleSlug: 'resident_register', requiredRole: 'DEPUTY_ADMIN', access: 'scope-admin-or-deputy' }
+    const enabled = new Set(['resident_register'])
+    expect(isSidebarItemVisible(residents, ctx({ canManageScope: true, enabledModuleSlugs: enabled }))).toBe(true)
+    expect(isSidebarItemVisible(residents, ctx({ canManageScope: true, enabledModuleSlugs: new Set(['other']) }))).toBe(false)
+    expect(isSidebarItemVisible(residents, ctx({ canManageScope: true, enabledModuleSlugs: new Set() }))).toBe(false)
+    expect(isSidebarItemVisible(residents, ctx({ roleName: 'SYSTEM_ADMIN', canManageScope: true, enabledModuleSlugs: enabled }))).toBe(false)
+    expect(isSidebarItemVisible(residents, ctx({ canManageScope: false, enabledModuleSlugs: enabled }))).toBe(false)
+    expect(isSidebarItemVisible(residents, ctx({ canManageScope: true, enabledModuleSlugs: enabled, memberLensActive: true }))).toBe(false)
   })
 })

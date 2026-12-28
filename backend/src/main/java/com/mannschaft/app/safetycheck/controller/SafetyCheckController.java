@@ -10,6 +10,7 @@ import com.mannschaft.app.safetycheck.dto.SafetyCheckResultsResponse;
 import com.mannschaft.app.safetycheck.dto.SafetyPresetResponse;
 import com.mannschaft.app.safetycheck.dto.SafetyResponseResponse;
 import com.mannschaft.app.safetycheck.dto.UnrespondedUserResponse;
+import com.mannschaft.app.safetycheck.service.SafetyCheckProfileAssembler;
 import com.mannschaft.app.safetycheck.service.SafetyCheckReadGate;
 import com.mannschaft.app.safetycheck.service.SafetyCheckService;
 import com.mannschaft.app.safetycheck.service.SafetyPresetService;
@@ -44,10 +45,11 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 public class SafetyCheckController {
 
     private final SafetyCheckService safetyCheckService;
-    /** 非公開チームの親チーム上限（Service の凍結済み署名を変えず、門の判定を Controller 層に置く）。 */
+    /** 親チーム上限・GUEST の除外・存在の秘匿（トランザクションの外で判定する）。 */
     private final SafetyCheckReadGate readGate;
     private final SafetyResponseService responseService;
     private final SafetyPresetService presetService;
+    private final SafetyCheckProfileAssembler profileAssembler;
 
 
     /**
@@ -104,6 +106,7 @@ public class SafetyCheckController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "クローズ成功")
     public ResponseEntity<ApiResponse<SafetyCheckResponse>> closeSafetyCheck(
             @PathVariable Long safetyCheckId) {
+        readGate.requireManageable(SecurityUtils.getCurrentUserId(), safetyCheckId);
         SafetyCheckResponse response = safetyCheckService.closeSafetyCheck(safetyCheckId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -120,6 +123,7 @@ public class SafetyCheckController {
     public ResponseEntity<ApiResponse<SafetyResponseResponse>> respond(
             @PathVariable Long safetyCheckId,
             @Valid @RequestBody RespondRequest request) {
+        readGate.requireRespondable(SecurityUtils.getCurrentUserId(), safetyCheckId);
         SafetyResponseResponse response = responseService.respond(
                 safetyCheckId, request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
@@ -134,6 +138,7 @@ public class SafetyCheckController {
     public ResponseEntity<ApiResponse<List<SafetyResponseResponse>>> bulkRespond(
             @PathVariable Long safetyCheckId,
             @Valid @RequestBody BulkRespondRequest request) {
+        readGate.requireManageable(SecurityUtils.getCurrentUserId(), safetyCheckId);
         List<SafetyResponseResponse> responses = responseService.bulkRespond(
                 safetyCheckId, request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(responses));
@@ -147,10 +152,10 @@ public class SafetyCheckController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<SafetyCheckResultsResponse>> getResults(
             @PathVariable Long safetyCheckId) {
-        readGate.requireWithinContentCap(SecurityUtils.getCurrentUserId(), safetyCheckId);
+        readGate.requireManageable(SecurityUtils.getCurrentUserId(), safetyCheckId);
         SafetyCheckResultsResponse response = safetyCheckService.getResults(
                 safetyCheckId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.ok(ApiResponse.of(response));
+        return ResponseEntity.ok(ApiResponse.of(profileAssembler.withRespondentProfiles(response)));
     }
 
     /**
@@ -161,7 +166,7 @@ public class SafetyCheckController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<UnrespondedUserResponse>>> getUnrespondedUsers(
             @PathVariable Long safetyCheckId) {
-        readGate.requireWithinContentCap(SecurityUtils.getCurrentUserId(), safetyCheckId);
+        readGate.requireManageable(SecurityUtils.getCurrentUserId(), safetyCheckId);
         List<UnrespondedUserResponse> responses = safetyCheckService.getUnrespondedUsers(
                 safetyCheckId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(responses));
@@ -207,6 +212,7 @@ public class SafetyCheckController {
     @Operation(summary = "リマインド送信")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "送信成功")
     public ResponseEntity<Void> sendReminder(@PathVariable Long safetyCheckId) {
+        readGate.requireManageable(SecurityUtils.getCurrentUserId(), safetyCheckId);
         safetyCheckService.sendReminder(safetyCheckId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }

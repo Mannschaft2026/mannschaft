@@ -4,7 +4,6 @@ import com.mannschaft.app.incident.entity.IncidentCategoryEntity;
 import com.mannschaft.app.incident.entity.IncidentEntity;
 import com.mannschaft.app.incident.entity.MaintenanceScheduleEntity;
 import com.mannschaft.app.incident.service.IncidentCategoryService.IncidentCategoryResponse;
-import com.mannschaft.app.incident.service.IncidentService.IncidentResponse;
 import com.mannschaft.app.incident.service.IncidentService.IncidentSummaryResponse;
 import com.mannschaft.app.incident.service.MaintenanceScheduleService.MaintenanceScheduleResponse;
 import org.mapstruct.Mapper;
@@ -14,32 +13,10 @@ import org.mapstruct.Mapping;
 /**
  * インシデントドメインのエンティティ → DTO 変換マッパー（MapStruct 自動生成）。
  * componentModel="spring" により Spring Bean として注入可能。
+ * IncidentResponse は呼び出した人の立場（allowedTransitions / canEdit）が要るため、IncidentService が組み立てる。
  */
 @Mapper(componentModel = "spring")
 public interface IncidentMapper {
-
-    // ========================================
-    // IncidentEntity → IncidentResponse
-    // ========================================
-
-    /**
-     * IncidentEntity をフル詳細レスポンスに変換する。
-     */
-    @Mapping(target = "id",               source = "id")
-    @Mapping(target = "scopeType",        source = "scopeType")
-    @Mapping(target = "scopeId",          source = "scopeId")
-    @Mapping(target = "categoryId",       source = "categoryId")
-    @Mapping(target = "title",            source = "title")
-    @Mapping(target = "description",      source = "description")
-    @Mapping(target = "status",           source = "status")
-    @Mapping(target = "priority",         source = "priority")
-    @Mapping(target = "slaDeadline",      source = "slaDeadline")
-    @Mapping(target = "isSlaBreached",    source = "isSlaBreached")
-    @Mapping(target = "reportedBy",       source = "reportedBy")
-    @Mapping(target = "workflowRequestId", source = "workflowRequestId")
-    @Mapping(target = "createdAt",        source = "createdAt")
-    @Mapping(target = "updatedAt",        source = "updatedAt")
-    IncidentResponse toIncidentResponse(IncidentEntity entity);
 
     // ========================================
     // IncidentEntity → IncidentSummaryResponse
@@ -64,18 +41,17 @@ public interface IncidentMapper {
 
     /**
      * IncidentCategoryEntity をカテゴリレスポンスに変換する。
-     * description / icon / color / sortOrder はエンティティに未定義のため null 固定。
      */
     @Mapping(target = "id",          source = "id")
     @Mapping(target = "scopeType",   source = "scopeType")
     @Mapping(target = "scopeId",     source = "scopeId")
     @Mapping(target = "name",        source = "name")
-    @Mapping(target = "description", expression = "java((String) null)")
-    @Mapping(target = "icon",        expression = "java((String) null)")
-    @Mapping(target = "color",       expression = "java((String) null)")
+    @Mapping(target = "description", source = "description")
+    @Mapping(target = "icon",        source = "icon")
+    @Mapping(target = "color",       source = "color")
     @Mapping(target = "slaHours",    source = "slaHours")
     @Mapping(target = "isActive",    source = "isActive")
-    @Mapping(target = "sortOrder",   expression = "java((Integer) null)")
+    @Mapping(target = "sortOrder",   source = "sortOrder")
     @Mapping(target = "createdAt",   source = "createdAt")
     IncidentCategoryResponse toIncidentCategoryResponse(IncidentCategoryEntity entity);
 

@@ -12,7 +12,9 @@ import com.mannschaft.app.shift.dto.ManualRemindResponse;
 import com.mannschaft.app.shift.dto.ShiftScheduleResponse;
 import com.mannschaft.app.shift.dto.ShiftScheduleSummaryResponse;
 import com.mannschaft.app.shift.dto.UpdateShiftScheduleRequest;
-import com.mannschaft.app.team.service.TeamService;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
+import com.mannschaft.app.common.ScopeClosureState;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -54,6 +56,8 @@ class ShiftScheduleFacadeTest {
     private static final Long SCHEDULE_ID = 100L;
     private static final Long USER_ID = 10L;
 
+    @Mock private ScopeLifecycleLockService scopeLifecycleLockService;
+
     @Mock
     private ShiftScheduleService scheduleService;
     @Mock
@@ -66,7 +70,7 @@ class ShiftScheduleFacadeTest {
     private com.mannschaft.app.team.service.TeamShiftSettingsService teamShiftSettingsService;
 
     @Mock
-    private TeamService teamService;
+    private TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
     @Mock
     private com.mannschaft.app.todo.service.ShiftScheduleTodoArchiveService todoArchiveService;
 
@@ -74,10 +78,12 @@ class ShiftScheduleFacadeTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(teamLifecycleQuery.readCommittedState(TEAM_ID))
+                .thenReturn(Optional.of(new ScopeClosureState(false, 0L)));
         facade = new ShiftScheduleFacade(scheduleService, reminderService,
                 new ShiftManageAccessGate(accessControlService, teamShiftSettingsService,
                         new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of())), accessControlService,
-                teamService, publicationBudgetContextPort, todoArchiveService);
+                scopeLifecycleLockService, teamLifecycleQuery, publicationBudgetContextPort, todoArchiveService);
     }
 
     /**
@@ -365,9 +371,9 @@ class ShiftScheduleFacadeTest {
         void ADMINは作成できる() {
             ShiftScheduleResponse response = ShiftScheduleResponse.builder().id(SCHEDULE_ID).build();
             stubManager();
-            given(teamService.findTeamSummary(TEAM_ID))
-                    .willReturn(Optional.of(new TeamService.TeamSummary("実在チーム", false)));
-            given(scheduleService.createSchedule(TEAM_ID, req, USER_ID)).willReturn(response);
+            given(teamLifecycleQuery.readCommittedState(TEAM_ID))
+                    .willReturn(Optional.of(new ScopeClosureState(false, 0L)));
+            given(scheduleService.createSchedule(TEAM_ID, req, USER_ID, 0L)).willReturn(response);
 
             assertThat(facade.createSchedule(TEAM_ID, req, USER_ID)).isSameAs(response);
             verify(accessControlService).hasAdminOrPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_SHIFTS");
@@ -421,7 +427,7 @@ class ShiftScheduleFacadeTest {
             verify(scheduleService, never()).deleteSchedule(anyLong(), anyLong());
             verify(scheduleService, never()).transitionStatus(anyLong(), any(), anyLong());
             verify(scheduleService, never()).getScheduleSummary(anyLong());
-            verify(scheduleService, never()).duplicateSchedule(anyLong(), anyLong());
+            verify(scheduleService, never()).duplicateSchedule(anyLong(), anyLong(), anyLong(), anyLong());
         }
 
         @Test
@@ -453,7 +459,7 @@ class ShiftScheduleFacadeTest {
             given(scheduleService.updateSchedule(SCHEDULE_ID, updateReq)).willReturn(response);
             given(scheduleService.transitionStatus(SCHEDULE_ID, "COLLECTING", USER_ID)).willReturn(response);
             given(scheduleService.getScheduleSummary(SCHEDULE_ID)).willReturn(summary);
-            given(scheduleService.duplicateSchedule(SCHEDULE_ID, USER_ID)).willReturn(response);
+            given(scheduleService.duplicateSchedule(SCHEDULE_ID, USER_ID, TEAM_ID, 0L)).willReturn(response);
             given(reminderService.triggerManualReminder(SCHEDULE_ID, USER_ID)).willReturn(remind);
 
             assertThat(facade.updateSchedule(SCHEDULE_ID, updateReq, USER_ID)).isSameAs(response);

@@ -5,8 +5,13 @@ import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.DomainEventPublisher;
+import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.ErrorResponse;
+import com.mannschaft.app.incident.AssigneeType;
 import com.mannschaft.app.incident.IncidentErrorCode;
+import com.mannschaft.app.incident.IncidentScopeType;
 import com.mannschaft.app.incident.IncidentStatus;
+import com.mannschaft.app.incident.IncidentTransitionPolicy;
 import com.mannschaft.app.incident.entity.IncidentAssignmentEntity;
 import com.mannschaft.app.incident.entity.IncidentCategoryEntity;
 import com.mannschaft.app.incident.entity.IncidentEntity;
@@ -17,6 +22,7 @@ import com.mannschaft.app.incident.repository.IncidentAssignmentRepository;
 import com.mannschaft.app.incident.repository.IncidentCategoryRepository;
 import com.mannschaft.app.incident.repository.IncidentRepository;
 import com.mannschaft.app.incident.repository.IncidentStatusHistoryRepository;
+import com.mannschaft.app.incident.service.IncidentAccessGuard.IncidentActor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -25,6 +31,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * インシデント管理サービス。
@@ -79,7 +86,15 @@ public class IncidentService {
             String assigneeType
     ) {}
 
-    /** インシデントレスポンス（主要フィールドすべて含む） */
+    /** 担当者（USER）の表示情報。担当者候補の応答にも使う。{@code displayName} は名前を引けないとき null。 */
+    public record IncidentAssigneeResponse(Long userId, String displayName) {}
+
+    /**
+     * インシデントレスポンス（主要フィールドすべて含む）。
+     *
+     * <p>{@code assignees} は表示名の解決が要るため、このサービスは空で返し、
+     * Controller が {@link IncidentAssigneeFacade#withAssignees} で埋める。</p>
+     */
     public record IncidentResponse(
             Long id,
             String scopeType,
@@ -94,9 +109,18 @@ public class IncidentService {
             Long reportedBy,
             Long workflowRequestId,
             LocalDateTime createdAt,
-            LocalDateTime updatedAt
+            LocalDateTime updatedAt,
+            /* 呼び出した人が今選べる遷移先（IncidentStatus の宣言順）。無ければ空 */
+            List<String> allowedTransitions,
+            /* 呼び出した人がタイトル・説明・優先度を更新できるか */
+            boolean canEdit,
+            List<IncidentAssigneeResponse> assignees
     ) {
-        public static IncidentResponse from(IncidentEntity entity) {
+        static IncidentResponse from(IncidentEntity entity, IncidentActor actor) {
+            List<String> allowedTransitions = IncidentStatus.parse(entity.getStatus())
+                    .map(from -> IncidentTransitionPolicy.allowedTransitions(from, actor.transitionRoles()))
+                    .orElse(List.of())
+                    .stream().map(IncidentStatus::name).toList();
             return new IncidentResponse(
                     entity.getId(),
                     entity.getScopeType(),
@@ -111,8 +135,17 @@ public class IncidentService {
                     entity.getReportedBy(),
                     entity.getWorkflowRequestId(),
                     entity.getCreatedAt(),
-                    entity.getUpdatedAt()
+                    entity.getUpdatedAt(),
+                    allowedTransitions,
+                    actor.canEdit(),
+                    List.of()
             );
+        }
+
+        IncidentResponse withAssignees(List<IncidentAssigneeResponse> newAssignees) {
+            return new IncidentResponse(id, scopeType, scopeId, categoryId, title, description, status, priority,
+                    slaDeadline, isSlaBreached, reportedBy, workflowRequestId, createdAt, updatedAt,
+                    allowedTransitions, canEdit, newAssignees);
         }
     }
 
@@ -156,14 +189,17 @@ public class IncidentService {
      */
     @Transactional
     public IncidentResponse reportIncident(Long reportedBy, ReportIncidentRequest req) {
+        IncidentScopeType.requireValid(req.scopeType());
         // 認可: MEMBER以上（scopeId/scopeTypeはリクエスト由来。BOLA対象IDが無いため通常の在籍確認）。
         // 他人の中身を返さず、報告者自身の入力だけを保存して返す書き込みなので checkMembershipForWrite（403 COMMON_002 のまま）。
         scopeContentAccessGate.checkMembershipForWrite(reportedBy, req.scopeId(), req.scopeType());
 
-        // カテゴリ存在確認とSLA期限算出
+        // カテゴリ確認（同じスコープの有効なものだけ。理由は区別させない）とSLA期限算出
         LocalDateTime slaDeadline = null;
         if (req.categoryId() != null) {
-            IncidentCategoryEntity category = categoryRepository.findById(req.categoryId())
+            IncidentCategoryEntity category = categoryRepository
+                    .findByIdAndScopeTypeAndScopeIdAndIsActiveTrueAndDeletedAtIsNull(
+                            req.categoryId(), req.scopeType(), req.scopeId())
                     .orElseThrow(() -> new BusinessException(IncidentErrorCode.INCIDENT_001));
             slaDeadline = LocalDateTime.now().plusHours(category.getSlaHours());
         }
@@ -203,7 +239,7 @@ public class IncidentService {
                 saved.getReportedBy()
         ));
 
-        return IncidentResponse.from(saved);
+        return toResponse(saved, reportedBy);
     }
 
     /**
@@ -219,7 +255,7 @@ public class IncidentService {
     public IncidentResponse getIncident(Long id, Long userId) {
         IncidentEntity incident = findIncidentOrThrow(id);
         incidentAccessGuard.requireVisibleOrConceal(incident, userId);
-        return IncidentResponse.from(incident);
+        return toResponse(incident, userId);
     }
 
     /**
@@ -230,18 +266,22 @@ public class IncidentService {
      *
      * @param scopeType スコープ種別
      * @param scopeId   スコープID
-     * @param status    ステータスフィルタ（nullの場合は全件）
+     * @param status    ステータスフィルタ（null・空白の場合は全件。{@link IncidentStatus} に無い値は 400）
      * @param pageable  ページング情報
      * @param userId    呼び出しユーザーID
      * @return インシデントサマリーレスポンスのページ
      */
     public Page<IncidentSummaryResponse> listIncidents(
             String scopeType, Long scopeId, String status, Pageable pageable, Long userId) {
+        IncidentScopeType.requireValid(scopeType);
         boolean canViewAll = incidentAccessGuard.requireListVisibility(userId, scopeId, scopeType);
 
         // CMP-028 Phase D: 全件ロード＋メモリページングを撤去し、status絞り込みも含めて
         // DB に Pageable を渡してページング・総件数算出させる。
         String normalizedStatus = (status != null && !status.isBlank()) ? status : null;
+        if (normalizedStatus != null) {
+            EnumInputParser.parse(IncidentStatus.class, normalizedStatus, "status");
+        }
         Page<IncidentEntity> page = incidentRepository.findVisibleByScopeTypeAndScopeIdAndStatus(
                 scopeType, scopeId, normalizedStatus, userId, canViewAll, pageable);
 
@@ -252,7 +292,7 @@ public class IncidentService {
      * インシデントのtitle/description/priorityを更新する。
      *
      * <p>認可: ADMIN または報告者本人。entity 由来 scope に非所属なら存在秘匿のため 404、
-     * 所属しているが報告者でも ADMIN でもない場合は 403（{@code checkOwnerOrAdmin}）。</p>
+     * 所属しているが報告者でも ADMIN でもない場合は 403。可否は応答の {@code canEdit} と同じ判定。</p>
      *
      * @param id     インシデントID
      * @param userId 操作者ユーザーID
@@ -262,9 +302,9 @@ public class IncidentService {
     @Transactional
     public IncidentResponse updateIncident(Long id, Long userId, UpdateIncidentRequest req) {
         IncidentEntity incident = findIncidentOrThrow(id);
-        requireMemberOrConceal(incident, userId);
-        accessControlService.checkOwnerOrAdmin(
-                userId, incident.getReportedBy(), incident.getScopeId(), incident.getScopeType());
+        if (!requireActorOrConceal(incident, userId).canEdit()) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
 
         if (req.title() != null || req.description() != null) {
             incident.updateDetails(
@@ -283,43 +323,34 @@ public class IncidentService {
 
         IncidentEntity saved = incidentRepository.save(incident);
         log.info("インシデント更新: id={}, userId={}", id, userId);
-        return IncidentResponse.from(saved);
+        return toResponse(saved, userId);
     }
 
     /**
      * インシデントのステータスを変更する。
      * IncidentStatusHistoryEntityを保存し、IncidentStatusChangedEventを発行する。
-     * RESOLVEDへの変更時にresolvedAtをセットする（IncidentEntityにフィールドがあれば）。
      *
-     * <p>認可: ADMIN または担当者。entity 由来 scope に非所属なら存在秘匿のため 404、
-     * 所属しているが ADMIN でも担当者でもない場合は 403。</p>
+     * <p>可否は {@link IncidentTransitionPolicy} の遷移表で決まる。判定の順序は次のとおり。</p>
+     * <ol>
+     *   <li>不在・entity 由来 scope に非所属: 存在秘匿のため 404（INCIDENT_002）</li>
+     *   <li>管理者・担当者・報告者のいずれでもない（SUPPORTER を含む）: 403（COMMON_002）</li>
+     *   <li>未知の値、または遷移表に無い遷移: 409（INCIDENT_004）</li>
+     *   <li>遷移表にはあるが、操作者の役割では実行できない: 403（COMMON_002）</li>
+     *   <li>REOPENED で理由（comment）が空白: 400（COMMON_001）</li>
+     * </ol>
      *
      * @param id        インシデントID
      * @param changedBy 変更者ユーザーID
      * @param newStatus 新ステータス文字列
+     * @param comment   変更コメント（任意。空白だけなら null として保存する）
      * @return 更新後インシデントレスポンス
      */
     @Transactional
-    public IncidentResponse changeStatus(Long id, Long changedBy, String newStatus) {
+    public IncidentResponse changeStatus(Long id, Long changedBy, String newStatus, String comment) {
         IncidentEntity incident = findIncidentOrThrow(id);
-        requireMemberOrConceal(incident, changedBy);
-
-        boolean isAdmin = accessControlService.isAdminOrAbove(
-                changedBy, incident.getScopeId(), incident.getScopeType());
-        boolean isAssignee = assignmentRepository.existsByIncidentIdAndUserIdAndAssigneeType(
-                id, changedBy, "USER");
-        if (!isAdmin && !isAssignee) {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
-
-        // ステータスのバリデーション
-        try {
-            IncidentStatus.valueOf(newStatus);
-        } catch (IllegalArgumentException e) {
-            throw new BusinessException(IncidentErrorCode.INCIDENT_004);
-        }
-
         String oldStatus = incident.getStatus();
+        String reason = comment == null || comment.isBlank() ? null : comment;
+        checkTransition(incident, newStatus, reason, requireActorOrConceal(incident, changedBy));
 
         // ステータス変更
         incident.changeStatus(newStatus);
@@ -331,6 +362,7 @@ public class IncidentService {
                 .fromStatus(oldStatus)
                 .toStatus(newStatus)
                 .changedBy(changedBy)
+                .comment(reason)
                 .build();
         statusHistoryRepository.save(history);
 
@@ -347,7 +379,7 @@ public class IncidentService {
                 changedBy
         ));
 
-        return IncidentResponse.from(saved);
+        return toResponse(saved, changedBy);
     }
 
     /**
@@ -357,17 +389,39 @@ public class IncidentService {
      * <p>認可: ADMIN相当。entity 由来 scope に非所属なら存在秘匿のため 404、
      * 所属しているが ADMIN でない場合は 403。</p>
      *
+     * <p>EXTERNAL（外部業者）は、業者名を受け取る項目がリクエストに無く、名前の無い壊れた行になるため、対応するまで
+     * 400 で拒否する。担当者になれるのは、そのスコープのインシデントを見られる正式な在籍者
+     * （{@link ScopeContentAccessGate#isActiveRegularMember}。候補一覧と同じ条件）だけで、それ以外は不在の ID と同じ
+     * 404（INCIDENT_008）にする。既に担当なら 409（INCIDENT_011）。</p>
+     *
      * @param id           インシデントID
      * @param assigneeId   担当者ID
-     * @param assigneeType 担当者種別（USER / EXTERNAL）
+     * @param assigneeType 担当者種別（USER のみ）
      * @param userId       操作者ユーザーID
      * @return 更新後インシデントレスポンス
      */
     @Transactional
     public IncidentResponse assignIncident(Long id, Long assigneeId, String assigneeType, Long userId) {
-        IncidentEntity incident = findIncidentOrThrow(id);
+        // 同時割当で同じ担当者が 2 行にならないよう、二重割当の確認から保存までをインシデントの行ロックで直列化する。
+        // 先に普通の読み取りをすると、ロック待ちの間に確定した割当がスナップショットに見えないため、必ず最初に取る。
+        IncidentEntity incident = incidentRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(IncidentErrorCode.INCIDENT_002));
         requireMemberOrConceal(incident, userId);
         accessControlService.checkAdminOrAbove(userId, incident.getScopeId(), incident.getScopeType());
+
+        if (!AssigneeType.USER.name().equals(assigneeType)) {
+            throw invalidInput("assigneeType", EnumInputParser.INVALID_ENUM_KEY, EnumInputParser.INVALID_ENUM_MESSAGE);
+        }
+        if (assigneeId == null) {
+            throw invalidInput("assigneeId", "validation.field.required", "必須項目です");
+        }
+        if (!scopeContentAccessGate.isActiveRegularMember(
+                assigneeId, incident.getScopeId(), incident.getScopeType())) {
+            throw new BusinessException(IncidentErrorCode.INCIDENT_008);
+        }
+        if (assignmentRepository.existsByIncidentIdAndUserIdAndAssigneeType(id, assigneeId, assigneeType)) {
+            throw new BusinessException(IncidentErrorCode.INCIDENT_011);
+        }
 
         IncidentAssignmentEntity assignment = IncidentAssignmentEntity.builder()
                 .incidentId(id)
@@ -378,7 +432,7 @@ public class IncidentService {
 
         log.info("インシデント担当者アサイン: incidentId={}, assigneeId={}, type={}",
                 id, assigneeId, assigneeType);
-        return IncidentResponse.from(incident);
+        return toResponse(incident, userId);
     }
 
     /**
@@ -405,12 +459,51 @@ public class IncidentService {
     // 内部メソッド
     // ========================================
 
+    private static BusinessException invalidInput(String field, String messageKey, String jaMessage) {
+        return new BusinessException(CommonErrorCode.COMMON_001,
+                List.of(ErrorResponse.FieldError.ofKey(field, messageKey, jaMessage)));
+    }
+
     /**
      * IDでインシデントを取得する。見つからない場合は INCIDENT_002 例外をスロー。
      */
     public IncidentEntity findIncidentOrThrow(Long id) {
         return incidentRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new BusinessException(IncidentErrorCode.INCIDENT_002));
+    }
+
+    /** 状態変更の可否を {@link #changeStatus} の Javadoc に書いた順序で判定する。 */
+    private void checkTransition(IncidentEntity incident, String newStatus, String reason, IncidentActor actor) {
+        if (actor.transitionRoles().isEmpty()) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        IncidentStatus from = IncidentStatus.parse(incident.getStatus())
+                .orElseThrow(() -> new BusinessException(IncidentErrorCode.INCIDENT_004));
+        IncidentStatus to = IncidentStatus.parse(newStatus)
+                .orElseThrow(() -> new BusinessException(IncidentErrorCode.INCIDENT_004));
+        if (!IncidentTransitionPolicy.isDefined(from, to)) {
+            throw new BusinessException(IncidentErrorCode.INCIDENT_004);
+        }
+        if (!IncidentTransitionPolicy.isPermitted(from, to, actor.transitionRoles())) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        if (to == IncidentStatus.REOPENED && reason == null) {
+            throw new BusinessException(CommonErrorCode.COMMON_001);
+        }
+    }
+
+    /** 呼び出した人の立場に応じた {@code allowedTransitions} / {@code canEdit} を付けて応答に変換する。 */
+    private IncidentResponse toResponse(IncidentEntity incident, Long userId) {
+        return IncidentResponse.from(incident, incidentAccessGuard.resolveActor(incident, userId));
+    }
+
+    /** 操作者の立場を解決する。entity 由来 scope に非所属なら存在秘匿のため 404。 */
+    private IncidentActor requireActorOrConceal(IncidentEntity incident, Long userId) {
+        IncidentActor actor = incidentAccessGuard.resolveActor(incident, userId);
+        if (!actor.belongs()) {
+            throw new BusinessException(IncidentErrorCode.INCIDENT_002);
+        }
+        return actor;
     }
 
     /**

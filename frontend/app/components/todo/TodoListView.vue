@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { MyTodo, ListGroup } from '~/composables/useTodoList'
-import { priorityBorder, priorityLabel, priorityClass } from '~/composables/useTodoList'
+import type { MyTodo, ListGroup, TodoStatusChange } from '~/composables/useTodoList'
+import { priorityBorder, priorityClass, todoPriorityLabel } from '~/composables/useTodoList'
 import type { TodoStatusLabel, TodoStatusLabelInfo } from '~/types/todoStatusLabel'
 
 /**
@@ -29,16 +29,14 @@ const emit = defineEmits<{
    * ステータス変更要求。bucket 指定の場合は SYSTEM 既定ラベルへフォールバック更新。
    * statusLabelId 指定の場合はそのカスタムラベルへ直接更新。
    */
-  'change-status': [
-    todo: MyTodo,
-    payload: { status?: string; statusLabelId?: number },
-  ]
+  'change-status': [todo: MyTodo, payload: TodoStatusChange]
   /** TODO 削除要求 */
   'delete-todo': [todo: MyTodo]
 }>()
 
 const { t } = useI18n()
 const labelApi = useTodoStatusLabelApi()
+const errorReport = useErrorReport()
 const router = useRouter()
 
 function todoLink(todo: MyTodo): string {
@@ -82,14 +80,22 @@ const popover = ref<{ show: (ev: Event) => void; hide: () => void } | null>(null
 const popoverTodo = ref<MyTodo | null>(null)
 const popoverLabels = ref<TodoStatusLabel[]>([])
 const popoverLoading = ref(false)
+const popoverError = ref<unknown>(null)
+let popoverSeq = 0
 
 async function openLabelPopover(todo: MyTodo, ev: Event) {
   ev.stopPropagation()
   ev.preventDefault()
   popoverTodo.value = todo
-  popoverLabels.value = []
-  popoverLoading.value = true
   popover.value?.show(ev)
+  await loadPopoverLabels(todo)
+}
+
+async function loadPopoverLabels(todo: MyTodo) {
+  const seq = ++popoverSeq
+  popoverLabels.value = []
+  popoverError.value = null
+  popoverLoading.value = true
   try {
     const scope =
       todo.scopeType === 'PERSONAL'
@@ -97,20 +103,23 @@ async function openLabelPopover(todo: MyTodo, ev: Event) {
         : todo.scopeType === 'TEAM'
           ? 'team'
           : 'organization'
-    const res = await labelApi.listLabels(
-      scope,
-      todo.scopeType === 'PERSONAL' ? undefined : todo.scopeId ?? undefined,
-    )
-    popoverLabels.value = res.data
+    // slug が無い（削除済みのチームなど）ときは listLabels が投げ、失敗表示になる
+    const res = await labelApi.listLabels(scope, todo.scopeSlug ?? undefined)
+    // 別の TODO のラベルを開いた後に届いた応答は捨てる
+    if (seq === popoverSeq) popoverLabels.value = res.data
+  } catch (error) {
+    if (seq !== popoverSeq) return
+    popoverError.value = error
+    errorReport.captureQuiet(error, { context: 'todos.loadStatusLabels' })
   } finally {
-    popoverLoading.value = false
+    if (seq === popoverSeq) popoverLoading.value = false
   }
 }
 
 function selectLabel(label: TodoStatusLabel) {
   const todo = popoverTodo.value
   if (!todo) return
-  emit('change-status', todo, { statusLabelId: label.id })
+  emit('change-status', todo, { statusLabelId: label.id, statusLabel: label })
   popover.value?.hide()
   popoverTodo.value = null
 }
@@ -231,7 +240,7 @@ void props
                   />
                 </button>
               </div>
-              <div class="mt-1 flex items-center gap-3">
+              <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span v-if="todo.startDate || todo.dueDate" class="text-xs text-surface-400">
                   <i class="pi pi-calendar mr-0.5" />
                   <span v-if="todo.startDate">{{ formatDate(todo.startDate) }}</span>
@@ -256,7 +265,7 @@ void props
               class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold"
               :class="priorityClass[todo.priority]"
             >
-              {{ priorityLabel[todo.priority] }}
+              {{ todoPriorityLabel(todo.priority, t) }}
             </span>
             <!-- 削除ボタン -->
             <button
@@ -284,6 +293,13 @@ void props
         <div v-if="popoverLoading" class="px-2 py-2 text-xs text-surface-400">
           {{ t('todo.list.popoverLoading') }}
         </div>
+        <DashboardErrorState
+          v-else-if="popoverError && popoverTodo"
+          :error="popoverError"
+          show-retry
+          testid="todo-label-load-error"
+          @retry="loadPopoverLabels(popoverTodo)"
+        />
         <div v-else-if="popoverLabels.length === 0" class="px-2 py-2 text-xs text-surface-400">
           {{ t('todo.list.popoverEmpty') }}
         </div>
@@ -300,7 +316,7 @@ void props
             class="inline-block h-2.5 w-2.5 rounded-full"
             :style="{ backgroundColor: colorOfLabel(label) }"
           />
-          <span class="flex-1">{{ label.name }}</span>
+          <span class="flex-1">{{ todoStatusLabelName(label, t) }}</span>
           <i v-if="isCurrentLabel(label)" class="pi pi-check text-xs text-primary" />
         </button>
       </div>

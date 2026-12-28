@@ -77,7 +77,8 @@ const confirmDialogVisible = ref(false)
 const changing = ref(false)
 
 async function loadTodo() {
-  loading.value = true
+  // 骨組みは初回だけ出す。編集・状態変更の後の再取得で出すと、メモの書きかけごと画面が作り直される
+  loading.value = !todo.value
   try {
     const res = await todoApi.getTodo('team', teamSlug, todoId)
     // progressRate / progressManual が存在しない場合はデフォルト値を設定
@@ -102,7 +103,7 @@ async function loadTodo() {
   }
 }
 
-const fromLabelName = computed(() => todo.value?.statusLabel?.name ?? '')
+const fromLabelName = computed(() => todoStatusLabelName(todo.value?.statusLabel, t))
 const toLabelName = ref('')
 
 async function openConfirmDialog() {
@@ -112,7 +113,7 @@ async function openConfirmDialog() {
   try {
     const res = await labelApi.listLabels('team', teamSlug)
     const target = res.data.find((l) => l.id === newLabelId.value)
-    toLabelName.value = target?.name ?? ''
+    toLabelName.value = todoStatusLabelName(target, t)
     confirmDialogVisible.value = true
   } catch (e) {
     errorHandler.handleApiError(e, 'team-todo:status-confirm')
@@ -129,7 +130,7 @@ async function applyStatusChange() {
     confirmDialogVisible.value = false
     await loadTodo()
     notification.success(
-      t('todo.statusChange.success', { name: todo.value?.statusLabel?.name ?? '' }),
+      t('todo.statusChange.success', { name: todoStatusLabelName(todo.value?.statusLabel, t) }),
     )
   } catch (e) {
     errorHandler.handleApiError(e, 'team-todo:status')
@@ -184,9 +185,9 @@ onMounted(async () => {
   <div v-else-if="todo" class="mx-auto max-w-3xl">
     <!-- ヘッダー -->
     <div class="mb-6">
-      <div class="flex items-start justify-between">
+      <div class="flex flex-wrap items-start justify-between gap-2">
         <PageHeader :title="todo.content?.title ?? ''" :back-to="`/teams/${teamSlug}/todos`" :back-label="t('todo.backToList')" />
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
           <Button
             :label="t('handoff.button.passToOther')"
             icon="pi pi-send"
@@ -201,7 +202,7 @@ onMounted(async () => {
     </div>
 
     <!-- メタ情報 -->
-    <div class="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
+    <div class="mb-6 grid grid-cols-1 gap-4 min-[400px]:grid-cols-2 md:grid-cols-4">
       <div class="rounded-lg border border-surface-400 p-3 dark:border-surface-600">
         <p class="text-xs text-surface-500">{{ t('todo.field.status') }}</p>
         <div class="mt-1">
@@ -236,7 +237,7 @@ onMounted(async () => {
 
     <!-- ステータス変更（Select + 「変更」ボタン、確認ダイアログ付き） -->
     <SectionCard :title="t('todo.statusChange.section')" class="mb-6">
-      <div class="flex items-center gap-3">
+      <div class="flex flex-wrap items-center gap-3">
         <div class="max-w-xs flex-1">
           <TodoStatusLabelSelect
             v-model="newLabelId"
@@ -284,7 +285,7 @@ onMounted(async () => {
     <!-- 拡張タブ（進捗 / 共有メモ / 個人メモ） -->
     <SectionCard class="mb-6">
       <!-- タブヘッダー -->
-      <div class="mb-4 flex gap-1 rounded-lg border border-surface-300 bg-surface-100 p-1 dark:border-surface-600 dark:bg-surface-700 w-fit">
+      <div class="mb-4 flex max-w-full flex-wrap gap-1 rounded-lg border border-surface-300 bg-surface-100 p-1 dark:border-surface-600 dark:bg-surface-700 w-fit">
         <button
           type="button"
           class="rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
@@ -327,21 +328,21 @@ onMounted(async () => {
         />
       </div>
 
-      <div v-else-if="activeDetailTab === 'shared_memo'">
+      <!-- 別のタブを見ている間も、書きかけ・保存に失敗した本文を保つ -->
+      <KeepAlive>
         <TodoSharedMemo
+          v-if="activeDetailTab === 'shared_memo'"
           scope-type="team"
           :scope-id="teamSlug"
           :todo-id="todoId"
         />
-      </div>
-
-      <div v-else-if="activeDetailTab === 'personal_memo'">
         <TodoPersonalMemo
+          v-else-if="activeDetailTab === 'personal_memo'"
           scope-type="team"
           :scope-id="teamSlug"
           :todo-id="todoId"
         />
-      </div>
+      </KeepAlive>
     </SectionCard>
 
     <!-- コメント -->

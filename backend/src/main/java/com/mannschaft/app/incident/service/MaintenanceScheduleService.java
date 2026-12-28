@@ -6,10 +6,12 @@ import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.incident.IncidentErrorCode;
+import com.mannschaft.app.incident.IncidentScopeType;
 import com.mannschaft.app.incident.IncidentStatus;
 import com.mannschaft.app.incident.entity.IncidentEntity;
 import com.mannschaft.app.incident.entity.MaintenanceScheduleEntity;
 import com.mannschaft.app.incident.event.IncidentReportedEvent;
+import com.mannschaft.app.incident.repository.IncidentCategoryRepository;
 import com.mannschaft.app.incident.repository.IncidentRepository;
 import com.mannschaft.app.incident.repository.MaintenanceScheduleRepository;
 import lombok.RequiredArgsConstructor;
@@ -36,6 +38,7 @@ public class MaintenanceScheduleService {
 
     private final MaintenanceScheduleRepository scheduleRepository;
     private final IncidentRepository incidentRepository;
+    private final IncidentCategoryRepository categoryRepository;
     private final DomainEventPublisher eventPublisher;
 
     /** 認可根治戦役 Wave3-B3: メンテナンススケジュール管理への認可敷設で使用する。 */
@@ -43,6 +46,9 @@ public class MaintenanceScheduleService {
 
     /** 在籍確認の入口。非公開チームの上限（F00 §20）を含む共通の門。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
+
+    /** 生成したインシデントの応答に付ける、操作者から見た操作可否の解決に使う。 */
+    private final IncidentAccessGuard incidentAccessGuard;
 
     // ========================================
     // DTOクラス定義
@@ -108,8 +114,16 @@ public class MaintenanceScheduleService {
      */
     @Transactional
     public MaintenanceScheduleResponse createSchedule(Long createdBy, CreateMaintenanceScheduleRequest req) {
+        IncidentScopeType.requireValid(req.scopeType());
         // 認可: ADMIN相当（scopeId/scopeTypeはリクエスト由来）
         accessControlService.checkAdminOrAbove(createdBy, req.scopeId(), req.scopeType());
+
+        // カテゴリは同じスコープの有効なものだけ。理由（他スコープ・削除済み・無効・不在）は区別させない
+        if (req.categoryId() != null) {
+            categoryRepository.findByIdAndScopeTypeAndScopeIdAndIsActiveTrueAndDeletedAtIsNull(
+                            req.categoryId(), req.scopeType(), req.scopeId())
+                    .orElseThrow(() -> new BusinessException(IncidentErrorCode.INCIDENT_001));
+        }
 
         // CRON式のバリデーション
         validateCronExpression(req.cronExpression());
@@ -146,6 +160,7 @@ public class MaintenanceScheduleService {
      * @return スケジュールレスポンス一覧
      */
     public List<MaintenanceScheduleResponse> listSchedules(String scopeType, Long scopeId, Long userId) {
+        IncidentScopeType.requireValid(scopeType);
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
         // ロールだけで通る経路（在籍を失って user_roles に ADMIN だけ残った人）にも親チーム上限を掛ける。
         // SYSTEM_ADMIN も免除しない（docs/security/03 §3.6）。拒否は同じ 403 COMMON_002。
@@ -267,7 +282,7 @@ public class MaintenanceScheduleService {
                 saved.getReportedBy()
         ));
 
-        return IncidentService.IncidentResponse.from(saved);
+        return IncidentService.IncidentResponse.from(saved, incidentAccessGuard.resolveActor(saved, userId));
     }
 
     // ========================================

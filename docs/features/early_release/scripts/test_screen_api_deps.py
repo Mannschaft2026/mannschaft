@@ -21,7 +21,7 @@ REGEN = "python3 docs/features/early_release/scripts/extract_screen_api_deps.py 
 
 class ScreenApiDepsTsvTest(unittest.TestCase):
     def test_正本が抽出結果と一致する_画面やControllerの変更での再生成漏れ(self):
-        generated = deps.emit_tsv(deps.analyze())
+        generated = deps.emit_tsv(analyzed())
         with open(TSV, encoding="utf-8") as f:
             committed = f.read()
         if generated != committed:
@@ -53,7 +53,7 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
     def test_範囲外ウィジェットの部品表は範囲内画面から静的に到達しない(self):
         """陣 A3-3: 部品表の部品は BE のウィジェット一覧に載ったときだけ遅延読み込みで描画する。範囲内画面から
         タグ・静的 import で届くと、閉鎖中も読み込まれて範囲外 API を叩き得る（上の表から黙って消えるだけになる）。"""
-        gated = deps.analyze()["gated"]
+        gated = analyzed()["gated"]
         self.assertGreater(len(gated), 0, "部品表が読めない: " + deps.GATED_WIDGET_REGISTRY)
         reached = [g["comp"] for g in gated if g["static"]]
         self.assertEqual(reached, [], "範囲内画面から静的に到達する部品表の部品")
@@ -63,7 +63,7 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
     def test_管理者レンズの範囲外単品APIは範囲内画面から静的に到達せず部品からだけ届く(self):
         """陣 A3-3: 管理者レンズの支払・通報・予約サマリ・予算の単品 API は閉鎖中 403 FEATURE_GATE_001。範囲内画面から
         静的に届くと巡回 IT が範囲内の API の閉鎖 403 として観測する。部品表経由でだけ届くこと（抽出が辿れていること）を確かめる。"""
-        d = deps.analyze()
+        d = analyzed()
         gated_only = {p for g in d["gated"] for (_, p) in g["only"]}
         for path in ("/api/v1/dashboard/organization/{orgSlug}/admin-payment-summary",
                      "/api/v1/dashboard/team/{teamSlug}/admin-report-stats",
@@ -79,7 +79,7 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
             self.assertIn(("GET", path), d["api"], "範囲内画面から辿れない（抽出の盲点）: " + path)
 
     def test_プロフィールは範囲内だが通報APIは閉鎖中に読み込まない部品に限る(self):
-        d = deps.analyze()
+        d = analyzed()
         self.assertIn(("GET", "/api/v1/public/users/{userId}"), d["api"])
         operations = {
             ("GET", "/api/v1/person-reports/eligible-scopes"),
@@ -172,6 +172,17 @@ def analyzed():
     if not _ANALYZED:
         _ANALYZED.append(deps.analyze())
     return _ANALYZED[0]
+
+
+class AnalysisReuseTest(unittest.TestCase):
+    def test_実解析は1回だけ行い結果を共用する(self):
+        from unittest.mock import patch
+        result = {}
+        with patch.object(sys.modules[__name__], "_ANALYZED", []), \
+             patch.object(deps, "analyze", return_value=result) as analyze:
+            self.assertIs(analyzed(), result)
+            self.assertIs(analyzed(), result)
+            analyze.assert_called_once_with()
 
 
 def _ep(method, path, in_scope=False, pkg="x"):

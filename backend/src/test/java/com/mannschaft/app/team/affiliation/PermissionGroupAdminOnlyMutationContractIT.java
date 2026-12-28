@@ -981,6 +981,13 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
             assertThat(blocked(f, f.groupedMember())).isFalse();
             // 再加入（招待の受諾等と同じく、在籍が無ければ MEMBER として在籍を作り直す）
             if (activeRoleKind(f, f.groupedMember()) == null) {
+                // ブロックで終えた在籍は setUp と同じ秒に作られていることがある。再加入の行と同じ (user, scope, joined_at)
+                // にならないよう、加入・脱退の時刻を過去へずらす（本番の一意索引 uq_memberships_history。CMP-261226-2306）。
+                em.createNativeQuery("UPDATE memberships SET joined_at = joined_at - INTERVAL 1 MINUTE, "
+                                + "left_at = left_at - INTERVAL 1 MINUTE "
+                                + "WHERE user_id = :u AND scope_type = :t AND scope_id = :s AND left_at IS NOT NULL")
+                        .setParameter("u", f.groupedMember()).setParameter("t", f.scopeType())
+                        .setParameter("s", f.scopeId()).executeUpdate();
                 join(f.groupedMember(), f.scope(), f.scopeId(), null);
             }
             assertThat(assignmentsOf(f, f.groupedMember())).as("再加入で古い割当は戻らない").isEmpty();

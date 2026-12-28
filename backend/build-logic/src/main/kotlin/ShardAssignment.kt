@@ -185,6 +185,7 @@ object ShardAssignment {
     //   乗っており、割り当てが変わると読み込みの乗る位置も変わるため、重み合計を均しても実時間は均されなかった。
     // 【どうするか】同じ構成キーのクラスを 1 つの塊にまとめて LPT する。塊の重さ =
     //   Σ（クラスの重み − そのクラスで観測した読み込み秒）＋ 構成の読み込み 1 回分（cost）。
+    //   単一 run で全クラスに読み込みが観測された、CI の並列ワーカー2個より大きい構成は、各クラスを単独で配る。
     //   1 shard の目安（全体 / shardTotal）の [GROUP_CHUNK_FRACTION] を超える大きな構成（全 IT 共通の基底など）は、
     //   塊を複数に分けて複数 shard へ配る（各塊が読み込みを 1 回ずつ払う）。構成キーの無いクラス（Spring 非使用・
     //   複数構成・未計測）は 1 クラス 1 塊で従来どおり参加する。
@@ -205,12 +206,13 @@ object ShardAssignment {
     /**
      * shard-context-groups.properties の内容（backend/scripts/regen-shard-context-groups.py が生成）。
      * classKey: トップレベル FQCN → 構成キー、classLoadSeconds: そのクラスで観測した読み込み秒（重みから差し引く）、
-     * keyCost: 構成キー → 読み込み 1 回の秒。
+     * keyCost: 構成キー → 読み込み 1 回の秒、singleRun: 来歴が単一 run と確認できるか。
      */
     data class ContextGroups(
         val classKey: Map<String, String>,
         val classLoadSeconds: Map<String, Double>,
-        val keyCost: Map<String, Double>
+        val keyCost: Map<String, Double>,
+        val singleRun: Boolean = false
     ) {
         fun isEmpty(): Boolean = classKey.isEmpty()
 
@@ -227,7 +229,9 @@ object ShardAssignment {
         val classKey = LinkedHashMap<String, String>()
         val load = LinkedHashMap<String, Double>()
         val cost = LinkedHashMap<String, Double>()
-        file.readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.forEach { line ->
+        val lines = file.readLines().map { it.trim() }
+        val singleRun = lines.count { it.startsWith("# run=") } == 1
+        lines.filter { it.isNotEmpty() && !it.startsWith("#") }.forEach { line ->
             val idx = line.indexOf('=')
             require(idx > 0) { "shard-context-groups の行が不正です: $line (${file.name})" }
             val name = line.substring(0, idx).trim()
@@ -254,7 +258,7 @@ object ShardAssignment {
         }
         val missing = classKey.values.toSortedSet().filter { it !in cost }
         require(missing.isEmpty()) { "shard-context-groups に cost の無い構成キーがあります: ${missing.take(5)} (${file.name})" }
-        return ContextGroups(classKey, load, cost)
+        return ContextGroups(classKey, load, cost, singleRun)
     }
 
     /**
@@ -270,6 +274,18 @@ object ShardAssignment {
         val standaloneSeconds: Double get() = netSeconds + cost
     }
 
+    // CI の並列ワーカー2個を超え、全クラスで読み込みが観測された構成はクラスごとに費用を持たせる。
+    // 実行プロファイルによる誤判定を避けるため、実行対象ではなく対応表全体で判定する。
+    private fun repeatedlyLoadedKeys(contextGroups: ContextGroups): Set<String> =
+        if (!contextGroups.singleRun) emptySet() else contextGroups.classKey.entries.groupBy({ it.value }, { it.key })
+            .filter { (_, members) -> members.size > 2 && members.all { (contextGroups.classLoadSeconds[it] ?: 0.0) > 0.0 } }
+            .keys
+
+    private fun estimatedNetSeconds(fqcn: String, weights: Map<String, Double>, fallback: Double,
+                                    contextGroups: ContextGroups, repeatedKeys: Set<String>): Double =
+        netSeconds(fqcn, weights, fallback, contextGroups) +
+            if (contextGroups.classKey[fqcn] in repeatedKeys) contextGroups.classLoadSeconds.getValue(fqcn) else 0.0
+
     private fun assignShardsByContextGroups(
         classes: Set<String>,
         weights: Map<String, Double>,
@@ -277,9 +293,12 @@ object ShardAssignment {
         contextGroups: ContextGroups
     ): Map<String, Int> {
         val fallback = defaultWeight(weights)
-        val net = classes.associateWith { netSeconds(it, weights, fallback, contextGroups) }
+        val repeatedKeys = repeatedlyLoadedKeys(contextGroups)
+        val net = classes.associateWith { estimatedNetSeconds(it, weights, fallback, contextGroups, repeatedKeys) }
         // 構成キーごとの塊（キーの無いクラスは自分だけの塊）。キーは "ctx:" / "solo:" で衝突させない。
-        val groups = classes.groupBy { fqcn -> contextGroups.classKey[fqcn]?.let { "ctx:$it" } ?: "solo:$fqcn" }
+        val groups = classes.groupBy { fqcn ->
+            contextGroups.classKey[fqcn]?.takeUnless { it in repeatedKeys }?.let { "ctx:$it" } ?: "solo:$fqcn"
+        }
         fun costOf(groupId: String): Double =
             if (groupId.startsWith("ctx:")) contextGroups.keyCost.getValue(groupId.removePrefix("ctx:")) else 0.0
         val total = net.values.sum() + groups.keys.sumOf { costOf(it) }
@@ -323,7 +342,7 @@ object ShardAssignment {
 
     /**
      * 割り当て結果の shard 別予測秒。構成対応なし（[ContextGroups.EMPTY]）なら従来どおり重みの合計。
-     * 構成対応ありなら Σ 正味秒 ＋ その shard に載った構成キーごとの読み込み 1 回分。
+     * 構成対応ありなら Σ 正味秒 ＋ 共有構成の shard ごとの読み込み 1 回分、または個別扱い構成のクラス別読み込み。
      * verifyShardCoverage のログと [ShardBalanceGuard] の偏り比はこの関数で求める（二重実装の禁止）。
      */
     fun predictedShardSeconds(
@@ -339,9 +358,12 @@ object ShardAssignment {
             return totals
         }
         val keysPerShard = List(shardTotal) { HashSet<String>() }
+        val repeatedKeys = repeatedlyLoadedKeys(contextGroups)
         assignment.forEach { (fqcn, idx) ->
-            totals[idx] += netSeconds(fqcn, weights, fallback, contextGroups)
-            contextGroups.classKey[fqcn]?.let { keysPerShard[idx] += it }
+            totals[idx] += estimatedNetSeconds(fqcn, weights, fallback, contextGroups, repeatedKeys)
+            contextGroups.classKey[fqcn]?.let {
+                if (it !in repeatedKeys) keysPerShard[idx] += it
+            }
         }
         keysPerShard.forEachIndexed { idx, keys -> keys.forEach { totals[idx] += contextGroups.keyCost.getValue(it) } }
         return totals

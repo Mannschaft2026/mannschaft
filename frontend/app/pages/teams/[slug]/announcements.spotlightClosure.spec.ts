@@ -19,7 +19,7 @@ const feed = ref([
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 't' } }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
-mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: computed(() => state.admin), loadPermissions: vi.fn() }))
+mockNuxtImport('useRoleAccess', () => () => ({ isScopeAdmin: computed(() => state.admin), roleName: computed(() => null), can: () => false, loadPermissions: vi.fn() }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
 mockNuxtImport('useConfirm', () => () => ({ require: vi.fn() }))
 mockNuxtImport('useContentGateApi', () => () => ({ checkAccess: vi.fn() }))

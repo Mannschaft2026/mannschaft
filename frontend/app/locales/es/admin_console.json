@@ -118,7 +118,8 @@
       "reservations": {
         "pending": "Pendientes de aprobación",
         "today": "Reservas de hoy",
-        "fetchFailed": "No se pudo cargar el resumen de reservas"
+        "fetchFailed": "No se pudo cargar el resumen de reservas",
+        "noPermission": "No tiene permiso para ver el número de reservas"
       },
       "budget": {
         "allocation": "Asignado",
@@ -184,7 +185,8 @@
       "delete": "Eliminar",
       "cancel": "Cancelar",
       "assignTitle": "Asignar a usuario: {name}",
-      "userId": "ID de usuario"
+      "userId": "ID de usuario",
+      "userIdInvalid": "Introduce el ID de usuario solo con cifras (un número entero de 1 o más)"
     },
     "personReports": {
     "destination": "Destino",

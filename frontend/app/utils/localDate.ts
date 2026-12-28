@@ -145,6 +145,12 @@ export function formatInstantDate(date: Date, locale: string, timeZone: string):
   return new Intl.DateTimeFormat(toIntlLocale(locale), { ...DATE_OPTS, timeZone }).format(date)
 }
 
+/** 瞬間を timeZone の月名入りの日付へ整形する。不正な Date は ''。 @example ja "2026年5月22日" / en "May 22, 2026" */
+export function formatInstantLongDate(date: Date, locale: string, timeZone: string): string {
+  if (!isValidInstant(date)) return ''
+  return new Intl.DateTimeFormat(toIntlLocale(locale), { year: 'numeric', month: 'long', day: 'numeric', timeZone }).format(date)
+}
+
 /** 瞬間を timeZone の `HH:mm`（24時間・秒なし）へ整形する。不正な Date は ''。 */
 export function formatInstantTime(date: Date, locale: string, timeZone: string): string {
   if (!isValidInstant(date)) return ''

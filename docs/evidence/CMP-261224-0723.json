@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-0723",
+  "scope": "app",
+  "implementation": {
+    "pr": 6285,
+    "sha": "f85fe413dd86708eb9957b3c6b3183876e4a2b48"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "他人のお知らせの解除 DELETE は、ADMIN と MANAGE_CONTENT を実効権限で持つ DEPUTY_ADMIN だけが通る",
+      "tests": [
+        {
+          "name": "AC1 他人のお知らせの解除 DELETE",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementManageContentAuthorizationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "自分が登録したお知らせは本人資格で解除できる（現行挙動の固定）",
+      "tests": [
+        {
+          "name": "AC2 自分のお知らせの解除 DELETE（本人資格）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementManageContentAuthorizationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "ピン留め PATCH は管理資格者だけが通り、権限不足はピン上限より先に判定する",
+      "tests": [
+        {
+          "name": "AC3 ピン留め PATCH /{id}/pin",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementManageContentAuthorizationIT.java"
+        },
+        {
+          "name": "判定順: 権限不足（403/404）はピン上限（409）・重複（409）より先",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementManageContentDecisionOrderTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "他人の元コンテンツのお知らせ化 POST は管理資格者だけが通り、資格なしは不在と同一の 404",
+      "tests": [
+        {
+          "name": "AC4 他人の元コンテンツのお知らせ化 POST",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementManageContentAuthorizationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "自分の元コンテンツのお知らせ化は本人資格で通る",
+      "tests": [
+        {
+          "name": "AC5 自分の元コンテンツのお知らせ化 POST（本人資格）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementManageContentAuthorizationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "SUPPORTER・他テナント ADMIN・非所属 SYSTEM_ADMIN・URL 直打ち・未認証は通らない",
+      "tests": [
+        {
+          "name": "AC6 SUPPORTER・他テナント ADMIN・非所属 SYSTEM_ADMIN・URL 直打ち・未認証",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementManageContentAuthorizationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "権限グループの割当・剥奪が直後に反映される",
+      "tests": [
+        {
+          "name": "AC7 権限変化の即時反映",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementManageContentAuthorizationIT.java"
+        },
+        {
+          "name": "途中失敗: 事前判定を通った後に MANAGE_CONTENT を剥奪されたら取引の中で拒否し何も書かない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementManageContentDecisionOrderTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "非公開チームを脱退してロールと権限グループだけ残った者は管理できない",
+      "tests": [
+        {
+          "name": "AC8 非公開チームの親チーム上限",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementManageContentAuthorizationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "委員会スコープは判定を変えない（単体試験のみ。実機は未実施）",
+      "tests": [
+        {
+          "name": "AC9 委員会スコープ（開放中）は委員会メンバーかどうかだけで判定し、MANAGE_CONTENT を照会しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementManageContentDecisionOrderTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51931830921
+    },
+    {
+      "runId": 51931830898
+    },
+    {
+      "runId": 51931830960
+    },
+    {
+      "runId": 51931830980
+    },
+    {
+      "runId": 51931830949
+    },
+    {
+      "runId": 51931831033
+    },
+    {
+      "runId": 51931830902
+    },
+    {
+      "runId": 51931830917
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6285"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-0723-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-0723-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "MANAGE_CONTENT の無い DEPUTY_ADMIN が他人のお知らせを解除・ピン留め・お知らせ化できた。実装前の試験で 62 件の失敗を確認し、実装後に成功した（PR #6285 本文の記録）。",
+      "test": "AnnouncementManageContentAuthorizationIT",
+      "redEvidence": "docs/evidence/CMP-261224-0723-real.md",
+      "greenEvidence": "docs/evidence/CMP-261224-0723-real.md"
+    }
+  ]
+}

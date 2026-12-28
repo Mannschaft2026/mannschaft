@@ -118,7 +118,8 @@
       "reservations": {
         "pending": "待审批",
         "today": "今日预约",
-        "fetchFailed": "无法获取预约摘要"
+        "fetchFailed": "无法获取预约摘要",
+        "noPermission": "您没有查看预约数量的权限"
       },
       "budget": {
         "allocation": "分配",
@@ -184,7 +185,8 @@
       "delete": "删除",
       "cancel": "取消",
       "assignTitle": "分配给用户：{name}",
-      "userId": "用户 ID"
+      "userId": "用户 ID",
+      "userIdInvalid": "用户ID只能输入数字（1以上的整数）"
     },
     "personReports": {
     "destination": "发送对象",

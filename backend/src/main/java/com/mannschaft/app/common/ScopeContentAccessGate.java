@@ -90,6 +90,21 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 正式メンバー以上として中身を読むことを要求する（サポーターに見せない中身の入口）。
+     *
+     * <p>{@link #canAccessScopeContent} と {@link AccessControlService#isRegularMemberOrAbove} の両方が真であること。
+     * 結果を決めるのは後者（在籍を要するので、在籍を失ってロールだけが残った元管理者も通らない）。前者は他の入口と同じ門を
+     * 必ず通すための多層防御。
+     * SYSTEM_ADMIN を特別扱いしない。違反時は 403（COMMON_002。非所属拒否と同一）。</p>
+     */
+    public void checkRegularMemberContentAccess(Long userId, Long scopeId, String scopeType) {
+        if (!canAccessScopeContent(userId, scopeId, scopeType)
+                || !accessControlService.isRegularMemberOrAbove(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    /**
      * 組織配下ツリー（応答母集団）まで含めた読み取りの要求（アンケートの一覧・詳細・集計など、組織発コンテンツの入口用）。
      * 在籍の判定は {@link AccessControlService#checkMembershipOrDescendant(Long, Long, String, boolean)} と同一で、
      * TEAM の非公開チームでは正式メンバー以上であることを AND する（親チーム上限。ORGANIZATION は上限の対象外）。
@@ -350,6 +365,15 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 当該スコープの正式な会員以上か（{@link AccessControlService#isRegularMemberOrAbove} への委譲。判定は同一）。
+     * 在籍だけで通すサポーターを除き、本人の持ち物（自室・自分の掲示など）を会員にだけ見せる読み取りで使う
+     * （CMP-261226-0545）。SYSTEM_ADMIN を特別扱いしない。
+     */
+    public boolean isScopeRegularMemberOrAbove(Long userId, Long scopeId, String scopeType) {
+        return accessControlService.isRegularMemberOrAbove(userId, scopeId, scopeType);
+    }
+
+    /**
      * {@link #isScopeAdminOrAbove} の区分 (b)（SYSTEM_ADMIN の免除なし。CMP-261224-2206）。管理操作の管理者判定用。
      *
      * <p>当該スコープの ADMIN / DEPUTY_ADMIN（{@link AccessControlService#isAdminOrAbove}）で、かつ TEAM の非公開チームでは
@@ -359,7 +383,7 @@ public class ScopeContentAccessGate {
      * {@code isAdminOrAbove} と同一（在籍行を持たない管理者の既存契約を変えない）。</p>
      *
      * <p>使う所: 中身の書き込み・管理操作（ファイル共有のファイルの作成・更新・移動・版の追加・削除、フォルダの更新・削除、
-     * 公開リンクの一覧・作成・削除）。閲覧者本人の読み取りで既存の SYSTEM_ADMIN の許可を回復する所は
+     * 公開リンクの一覧・作成・削除）、ダイジェストの ID 指定操作の所属外判定（CMP-261226-0124）。閲覧者本人の読み取りで既存の SYSTEM_ADMIN の許可を回復する所は
      * {@link #isScopeAdminOrAbove}（区分 (a)）を使う。</p>
      */
     public boolean isScopeAdminOrAboveWithoutExemption(Long userId, Long scopeId, String scopeType) {
@@ -476,6 +500,15 @@ public class ScopeContentAccessGate {
      */
     public boolean isSystemAdmin(Long userId) {
         return userId != null && accessControlService.isSystemAdmin(userId);
+    }
+
+    /**
+     * 当該スコープに SUPPORTER として在籍するか（{@link AccessControlService#isSupporter} への委譲。判定は同一）。
+     * サポーターを対象外とする書き込み（インシデントの状態変更）の資格判定用。{@code @Transactional} 入口から
+     * membership の Repository へ推移的に届かせないよう本部品を経由する（D-3T の境界）。
+     */
+    public boolean isScopeSupporter(Long userId, Long scopeId, String scopeType) {
+        return accessControlService.isSupporter(userId, scopeId, scopeType);
     }
 
     /**
@@ -692,6 +725,40 @@ public class ScopeContentAccessGate {
             return Set.of();
         }
         return teamRecipientAccessQuery.findActiveMemberKindMembers(teamId, userIds);
+    }
+
+    /**
+     * 利用者がスコープ（TEAM / ORGANIZATION）の<b>有効な正式メンバー</b>か（CMP-261225-2346。インシデントの担当者の検証用）。
+     *
+     * <p>{@link #canAccessScopeContentWithoutExemption} が真で、SUPPORTER の在籍が無く、本人が未削除かつ ACTIVE の人。
+     * 条件は {@link TeamRecipientAccessQuery#findActiveRegularMemberIds} の 1 か所にあり、候補一覧
+     * {@link #listActiveRegularMemberIds} と共有する。ID が null なら照会せずに false。トランザクションを開かない。</p>
+     */
+    public boolean isActiveRegularMember(Long userId, Long scopeId, String scopeType) {
+        if (userId == null || scopeId == null) {
+            return false;
+        }
+        return !teamRecipientAccessQuery.findActiveRegularMemberIds(scopeType, scopeId, userId).isEmpty();
+    }
+
+    /** {@link #isActiveRegularMember} が真になる利用者 ID の一覧（昇順。照会は 1 本）。 */
+    public List<Long> listActiveRegularMemberIds(Long scopeId, String scopeType) {
+        if (scopeId == null) {
+            return List.of();
+        }
+        return teamRecipientAccessQuery.findActiveRegularMemberIds(scopeType, scopeId, null);
+    }
+
+    /**
+     * {@link #filterActiveMemberKindMembers} の向きを変えたもの: 指定したチーム群のうち、利用者が MEMBER 種別で在籍する有効なチーム
+     * （CMP-261225-0240。在籍条件は同じ）。{@link TeamRecipientAccessQuery#findActiveMemberKindTeams} へ 1 回で委譲する。
+     * 利用者が null・チームが空なら照会せずに空集合。トランザクションを開かない。
+     */
+    public Set<Long> filterTeamsWithActiveMemberKindMembership(Long userId, Collection<Long> teamIds) {
+        if (userId == null || teamIds == null || teamIds.isEmpty()) {
+            return Set.of();
+        }
+        return teamRecipientAccessQuery.findActiveMemberKindTeams(userId, teamIds);
     }
 
     /**

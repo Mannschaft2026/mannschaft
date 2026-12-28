@@ -118,7 +118,8 @@
       "reservations": {
         "pending": "Pending approval",
         "today": "Today's reservations",
-        "fetchFailed": "Could not load reservation summary"
+        "fetchFailed": "Could not load reservation summary",
+        "noPermission": "You do not have permission to view reservation counts"
       },
       "budget": {
         "allocation": "Allocated",
@@ -184,7 +185,8 @@
       "delete": "Delete",
       "cancel": "Cancel",
       "assignTitle": "Assign to user: {name}",
-      "userId": "User ID"
+      "userId": "User ID",
+      "userIdInvalid": "Enter the user ID using digits only (a whole number of 1 or more)"
     },
     "personReports": {
     "destination": "Destination",

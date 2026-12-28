@@ -1,10 +1,8 @@
 package com.mannschaft.app.repairplan.controller;
 
 import com.mannschaft.app.common.ApiResponse;
-import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
-import com.mannschaft.app.repairplan.RepairPlanErrorCode;
 import com.mannschaft.app.repairplan.dto.GenerateHandoverPackRequest;
 import com.mannschaft.app.repairplan.dto.HandoverPackDownloadResponse;
 import com.mannschaft.app.repairplan.dto.HandoverPackDto;
@@ -26,8 +24,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
+
+import static com.mannschaft.app.repairplan.controller.RepairPlanScopeNormalizer.normalizeScope;
 
 /**
  * 申し送りパック コントローラ（F08.8 Phase 5）。
@@ -110,23 +109,5 @@ public class BoardHandoverPackController {
         Long userId = SecurityUtils.getCurrentUserId();
         service.deletePack(packId, organizationId, userId);
         return ResponseEntity.noContent().build();
-    }
-
-    /**
-     * URL の {@code {scopeType}} を正規化する。
-     */
-    private static String normalizeScope(String raw) {
-        if (raw == null) {
-            throw new BusinessException(RepairPlanErrorCode.INVALID_SCOPE);
-        }
-        String upper = raw.toUpperCase(Locale.ROOT);
-        if (upper.equals("TEAM") || upper.equals("TEAMS")) {
-            return "TEAM";
-        }
-        if (upper.equals("ORGANIZATION") || upper.equals("ORGANIZATIONS")
-                || upper.equals("ORG") || upper.equals("ORGS")) {
-            return "ORGANIZATION";
-        }
-        throw new BusinessException(RepairPlanErrorCode.INVALID_SCOPE);
     }
 }

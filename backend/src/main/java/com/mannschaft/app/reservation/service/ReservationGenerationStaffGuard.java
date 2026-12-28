@@ -41,7 +41,7 @@ import java.util.UUID;
 public class ReservationGenerationStaffGuard {
 
     /** 通知の宛先の DEPUTY_ADMIN に要る権限（予約通知の宛先と同じ）。 */
-    static final String RECIPIENT_PERMISSION = "MANAGE_RESERVATIONS";
+    static final String RECIPIENT_PERMISSION = ReservationManageAccessGate.MANAGE_RESERVATIONS;
 
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final ReservationTemplateStaffWarningService warningService;

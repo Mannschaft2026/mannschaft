@@ -19,10 +19,6 @@
       "search_placeholder": "페이지 검색...",
       "filter_open": "필터▲",
       "filter_closed": "필터▼",
-      "author": "작성자",
-      "author_placeholder": "사용자 이름으로 필터링",
-      "period_from": "기간 시작",
-      "period_to": "기간 종료",
       "clear_filter": "필터 초기화",
       "tab_tree": "페이지 트리",
       "tab_recent": "최근",
@@ -44,7 +40,9 @@
       "custom_notice": "사용자 지정 접근 제어는 현재 준비 중입니다. 선택한 동안에는 “관리자만”과 동일한 제한이 적용됩니다.",
       "parent": "상위 페이지",
       "body": "본문",
-      "body_placeholder": "페이지 내용을 입력하세요..."
+      "body_placeholder": "페이지 내용을 입력하세요...",
+      "move_failed": "내용은 저장했지만 페이지 이동에 실패했습니다",
+      "version_conflict": "다른 사용자가 이 페이지를 업데이트했습니다. 닫고 최신 내용을 확인한 후 다시 편집해 주세요"
     },
     "detail": {
       "publish": "공개",
@@ -72,7 +70,10 @@
       "no_body": "아직 내용이 없습니다",
       "history_heading": "업데이트 기록",
       "restore": "복원",
-      "no_history": "기록이 없습니다"
+      "no_history": "기록이 없습니다",
+      "current_version": "현재 버전",
+      "delete_confirm_title": "페이지 삭제",
+      "delete_confirm_message": "이 페이지를 삭제하시겠습니까? 모든 하위 페이지도 함께 삭제됩니다."
     }
   }
 }

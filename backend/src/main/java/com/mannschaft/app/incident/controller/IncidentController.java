@@ -6,12 +6,18 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.incident.service.IncidentCommentService;
 import com.mannschaft.app.incident.service.IncidentCommentService.IncidentCommentResponse;
+import com.mannschaft.app.incident.service.IncidentAssigneeFacade;
 import com.mannschaft.app.incident.service.IncidentService;
 import com.mannschaft.app.incident.service.IncidentService.AssignIncidentRequest;
+import com.mannschaft.app.incident.service.IncidentService.IncidentAssigneeResponse;
 import com.mannschaft.app.incident.service.IncidentService.IncidentResponse;
 import com.mannschaft.app.incident.service.IncidentService.IncidentSummaryResponse;
 import com.mannschaft.app.incident.service.IncidentService.ReportIncidentRequest;
 import com.mannschaft.app.incident.service.IncidentService.UpdateIncidentRequest;
+import com.mannschaft.app.incident.service.IncidentStatusHistoryService;
+import com.mannschaft.app.incident.service.IncidentStatusHistoryService.IncidentStatusHistoryResponse;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -43,14 +49,20 @@ import java.util.List;
 public class IncidentController {
 
     private final IncidentService incidentService;
+    private final IncidentAssigneeFacade incidentAssigneeFacade;
     private final IncidentCommentService incidentCommentService;
+    private final IncidentStatusHistoryService incidentStatusHistoryService;
 
     // ========================================
     // 内部DTO定義（ステータス変更リクエスト）
     // ========================================
 
-    /** ステータス変更リクエスト */
-    public record ChangeStatusRequest(String status) {}
+    /** ステータス変更リクエスト（他ドメインの同名 DTO と OpenAPI のスキーマ名が衝突しないよう、ドメイン名を含める） */
+    public record ChangeIncidentStatusRequest(
+            @NotNull String status,
+            /* 変更コメント。REOPENED では必須（理由） */
+            @Size(max = 500) String comment
+    ) {}
 
     // ========================================
     // エンドポイント
@@ -76,7 +88,7 @@ public class IncidentController {
     public ApiResponse<IncidentResponse> getIncident(@PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
         IncidentResponse response = incidentService.getIncident(id, userId);
-        return ApiResponse.of(response);
+        return ApiResponse.of(incidentAssigneeFacade.withAssignees(response, userId));
     }
 
     /**
@@ -113,20 +125,21 @@ public class IncidentController {
             @Validated @RequestBody UpdateIncidentRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
         IncidentResponse response = incidentService.updateIncident(id, userId, request);
-        return ApiResponse.of(response);
+        return ApiResponse.of(incidentAssigneeFacade.withAssignees(response, userId));
     }
 
     /**
      * インシデントのステータスを変更する。
-     * 認可: ADMIN または担当者
+     * 認可: 遷移ごとに管理者・担当者・報告者（{@link com.mannschaft.app.incident.IncidentTransitionPolicy}）
      */
     @PatchMapping("/{id}/status")
     public ApiResponse<IncidentResponse> changeStatus(
             @PathVariable Long id,
-            @Validated @RequestBody ChangeStatusRequest request) {
+            @Validated @RequestBody ChangeIncidentStatusRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        IncidentResponse response = incidentService.changeStatus(id, userId, request.status());
-        return ApiResponse.of(response);
+        IncidentResponse response =
+                incidentService.changeStatus(id, userId, request.status(), request.comment());
+        return ApiResponse.of(incidentAssigneeFacade.withAssignees(response, userId));
     }
 
     /**
@@ -140,7 +153,17 @@ public class IncidentController {
         Long userId = SecurityUtils.getCurrentUserId();
         IncidentResponse response =
                 incidentService.assignIncident(id, request.assigneeId(), request.assigneeType(), userId);
-        return ApiResponse.of(response);
+        return ApiResponse.of(incidentAssigneeFacade.withAssignees(response, userId));
+    }
+
+    /**
+     * インシデントの担当者候補（担当者になれる人から、既に担当の人を除いたもの）を取得する。
+     * 認可: ADMIN 相当
+     */
+    @GetMapping("/{id}/assignee-candidates")
+    public ApiResponse<List<IncidentAssigneeResponse>> listAssigneeCandidates(@PathVariable Long id) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        return ApiResponse.of(incidentAssigneeFacade.listCandidates(id, userId));
     }
 
     /**
@@ -152,6 +175,13 @@ public class IncidentController {
         Long userId = SecurityUtils.getCurrentUserId();
         incidentService.deleteIncident(id, userId);
         return ResponseEntity.noContent().build();
+    }
+
+    /** インシデントのステータス変更履歴を古い順で取得する。閲覧できる人は詳細と同じ。 */
+    @GetMapping("/{id}/status-histories")
+    public ResponseEntity<ApiResponse<List<IncidentStatusHistoryResponse>>> listStatusHistories(@PathVariable Long id) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        return ResponseEntity.ok(ApiResponse.of(incidentStatusHistoryService.listStatusHistories(id, userId)));
     }
 
     /** インシデントの可視コメントを取得する。 */

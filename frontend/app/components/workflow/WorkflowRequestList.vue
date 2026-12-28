@@ -13,6 +13,8 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const workflowApi = useWorkflowApi()
 const { formatDate } = useDatetime()
+const { statusLabel, statusSeverity } = useWorkflowStatus()
+const { handleApiError } = useErrorHandler()
 
 const requests = ref<WorkflowRequestResponse[]>([])
 const totalRecords = ref(0)
@@ -20,63 +22,32 @@ const loading = ref(true)
 const page = ref(0)
 const rows = ref(20)
 
-const statusFilter = ref('')
+// PrimeVue の Select は空文字を「未選択」扱いにするため、「全て」は専用の値にする
+const filterId = useId()
+const ALL = 'ALL'
+const statusFilter = ref<string>(ALL)
 
 const statusOptions = computed(() => [
-  { label: t('workflow.list.all'), value: '' },
-  { label: t('workflow.common.status_draft'), value: 'DRAFT' },
-  { label: t('workflow.common.status_submitted'), value: 'SUBMITTED' },
-  { label: t('workflow.common.status_approved'), value: 'APPROVED' },
-  { label: t('workflow.common.status_rejected'), value: 'REJECTED' },
-  { label: t('workflow.common.status_withdrawn'), value: 'WITHDRAWN' },
+  { label: t('workflow.list.all'), value: ALL },
+  ...WORKFLOW_REQUEST_STATUSES.map((value) => ({ label: statusLabel(value), value })),
 ])
 
-function statusSeverity(status: string) {
-  switch (status) {
-    case 'DRAFT':
-      return 'secondary'
-    case 'SUBMITTED':
-      return 'info'
-    case 'APPROVED':
-      return 'success'
-    case 'REJECTED':
-      return 'danger'
-    case 'WITHDRAWN':
-      return 'warn'
-    default:
-      return 'info'
-  }
-}
-
-function statusLabel(status: string) {
-  switch (status) {
-    case 'DRAFT':
-      return t('workflow.common.status_draft')
-    case 'SUBMITTED':
-      return t('workflow.common.status_submitted')
-    case 'APPROVED':
-      return t('workflow.common.status_approved')
-    case 'REJECTED':
-      return t('workflow.common.status_rejected')
-    case 'WITHDRAWN':
-      return t('workflow.common.status_withdrawn')
-    default:
-      return status
-  }
-}
+const loadError = ref<unknown>(null)
 
 async function loadRequests() {
   loading.value = true
+  loadError.value = null
   try {
     const res = await workflowApi.listRequests(props.scopeType, props.scopeId, {
-      status: statusFilter.value || undefined,
+      status: statusFilter.value === ALL ? undefined : statusFilter.value,
       page: page.value,
       size: rows.value,
     })
     requests.value = res.data
     totalRecords.value = res.meta.total
-  } catch {
-    requests.value = []
+  } catch (error) {
+    loadError.value = error
+    handleApiError(error, 'ワークフロー申請一覧の取得')
   } finally {
     loading.value = false
   }
@@ -108,9 +79,10 @@ defineExpose({ refresh: loadRequests })
     <!-- フィルター -->
     <div class="mb-4 flex flex-wrap items-end gap-3">
       <div class="w-40">
-        <label class="mb-1 block text-xs font-medium">{{ $t('label.status') }}</label>
+        <label :for="filterId" class="mb-1 block text-xs font-medium">{{ $t('label.status') }}</label>
         <Select
           v-model="statusFilter"
+          :label-id="filterId"
           :options="statusOptions"
           option-label="label"
           option-value="value"
@@ -119,7 +91,9 @@ defineExpose({ refresh: loadRequests })
       </div>
     </div>
 
+    <DashboardErrorState v-if="loadError" :error="loadError" show-retry @retry="loadRequests" />
     <DataTable
+      v-else
       :value="requests"
       :loading="loading"
       lazy
@@ -129,13 +103,14 @@ defineExpose({ refresh: loadRequests })
       :rows-per-page-options="[10, 20, 50]"
       data-key="id"
       row-hover
+      :pt="{ thead: { class: 'whitespace-nowrap' } }"
       @page="onPage"
     >
       <Column :header="$t('workflow.common.title')" field="title" style="min-width: 200px">
         <template #body="{ data }">
           <NuxtLink
             :to="`/${props.scopeType === 'team' ? 'teams' : 'organizations'}/${props.scopeId}/workflows/${data.id}`"
-            class="font-medium hover:text-primary"
+            class="block min-w-48 font-medium [overflow-wrap:anywhere] hover:text-primary"
             @click.prevent="emit('select', data.id)"
           >
             {{ data.title || $t('workflow.common.request_fallback', { id: data.id }) }}
@@ -144,7 +119,7 @@ defineExpose({ refresh: loadRequests })
       </Column>
       <Column :header="$t('label.status')" field="status" style="width: 120px">
         <template #body="{ data }">
-          <Tag :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
+          <Tag :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" class="whitespace-nowrap" />
         </template>
       </Column>
       <Column :header="$t('workflow.list.step')" style="width: 100px">
@@ -164,7 +139,7 @@ defineExpose({ refresh: loadRequests })
       </Column>
       <Column :header="$t('label.actions')" style="width: 80px">
         <template #body="{ data }">
-          <Button icon="pi pi-eye" text rounded size="small" @click="emit('select', data.id)" />
+          <Button icon="pi pi-eye" text rounded size="small" :aria-label="$t('workflow.list.view')" @click="emit('select', data.id)" />
         </template>
       </Column>
       <template #empty>

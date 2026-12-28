@@ -43,15 +43,15 @@ onMounted(init)
 <template>
   <div class="space-y-6">
     <div class="rounded-lg border p-4">
-      <h3 class="mb-3 font-semibold">承認設定</h3>
+      <h3 class="mb-3 font-semibold">{{ $t('scope_detail.supporters.approval_settings') }}</h3>
       <div v-if="settingsLoading" class="flex items-center gap-2 text-gray-500">
         <i class="pi pi-spin pi-spinner" />
         <span class="text-sm">{{ $t('button.loading') }}</span>
       </div>
-      <div v-else class="flex items-center justify-between">
+      <div v-else class="flex items-center justify-between gap-3">
         <div>
-          <p class="font-medium">自動承認</p>
-          <p class="text-sm text-gray-500">ONにするとサポーター申請を自動で承認します</p>
+          <p class="font-medium">{{ $t('facilityBooking.autoApprove') }}</p>
+          <p class="text-sm text-gray-500">{{ $t('scope_detail.supporters.auto_approve_note') }}</p>
           <p
             v-if="restrictedVisibility"
             class="mt-1 text-sm text-amber-700 dark:text-amber-300"

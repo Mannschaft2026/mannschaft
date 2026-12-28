@@ -18,6 +18,7 @@ import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.reservation.service.ReservationManageAccessGate;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
@@ -113,6 +114,8 @@ public class TeamController {
     private final ContentVisibilityChecker contentVisibilityChecker;
     private final TeamVisibilityTransitionFacade teamVisibilityTransitionFacade;
     private final ScopeContentAccessGate scopeContentAccessGate;
+    /** 予約管理の門（CMP-261225-0240。me/permissions の canManageReservations を門と同じ値にする）。 */
+    private final ReservationManageAccessGate reservationManageAccessGate;
 
 
     // ========================================
@@ -753,7 +756,7 @@ public class TeamController {
         // §3.6 により SYSTEM_ADMIN も免除しない）を越えるチームでは、部外者が受け取るのと同じ形（ロールなし・権限なし・管理者でない）を返す。
         if (scopeContentAccessGate.isBeyondTeamContentCap(userId, id, SCOPE_TYPE)) {
             return ResponseEntity.ok(ApiResponse.of(
-                    new EffectivePermissionsResponse(null, List.of(), false, false, false, false)));
+                    new EffectivePermissionsResponse(null, List.of(), false, false, false, false, false, false)));
         }
         List<String> permissions = roleService.resolveEffectivePermissions(userId, id, SCOPE_TYPE);
         String roleName = accessControlService.getRoleName(userId, id, SCOPE_TYPE);
@@ -762,9 +765,14 @@ public class TeamController {
         boolean canCreateVoteSession = accessControlService.hasAdminOrPermissionInScope(
                 userId, id, SCOPE_TYPE, "MANAGE_VOTES");
         boolean scopeAdminOrDeputy = accessControlService.isAdminOrAbove(userId, id, SCOPE_TYPE);
+        // CMP-261225-0240: 予約管理の可否は門と同じ判定（ADMIN か MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN、かつ在籍中）
+        boolean canManageReservations = reservationManageAccessGate.canManage(userId, id);
+        // CMP-261020-1531: クイック確認の管理可否は送信・宛先プレビューの門と同じ判定
+        boolean canManageConfirmable = accessControlService.hasAdminOrPermissionInScope(
+                userId, id, SCOPE_TYPE, "SEND_NOTIFICATION");
         return ResponseEntity.ok(ApiResponse.of(
                 new EffectivePermissionsResponse(roleName, permissions, scopeAdmin, canGrantAdminOnly,
-                        canCreateVoteSession, scopeAdminOrDeputy)));
+                        canCreateVoteSession, scopeAdminOrDeputy, canManageReservations, canManageConfirmable)));
     }
 
     /**

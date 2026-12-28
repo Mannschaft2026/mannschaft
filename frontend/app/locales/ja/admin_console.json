@@ -118,7 +118,8 @@
       "reservations": {
         "pending": "承認待ち",
         "today": "本日の予約",
-        "fetchFailed": "予約サマリを取得できませんでした"
+        "fetchFailed": "予約サマリを取得できませんでした",
+        "noPermission": "予約の件数を見る権限がありません"
       },
       "budget": {
         "allocation": "配分",
@@ -184,7 +185,8 @@
       "delete": "削除",
       "cancel": "キャンセル",
       "assignTitle": "ユーザー割り当て: {name}",
-      "userId": "ユーザーID"
+      "userId": "ユーザーID",
+      "userIdInvalid": "ユーザーIDは数字だけで入力してください（1以上の整数）"
     },
     "personReports": {
     "destination": "送信先",

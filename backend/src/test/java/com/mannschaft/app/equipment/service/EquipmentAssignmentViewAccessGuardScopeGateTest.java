@@ -1,5 +1,6 @@
 package com.mannschaft.app.equipment.service;
 
+import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.equipment.entity.EquipmentItemEntity;
@@ -14,6 +15,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -31,6 +33,7 @@ class EquipmentAssignmentViewAccessGuardScopeGateTest {
     @Mock private EquipmentItemRepository itemRepository;
     @Mock private EquipmentAssignmentRepository assignmentRepository;
     @Mock private ScopeContentAccessGate scopeContentAccessGate;
+    @Mock private AccessControlService accessControlService;
 
     @InjectMocks private EquipmentAssignmentViewAccessGuard guard;
 
@@ -60,7 +63,9 @@ class EquipmentAssignmentViewAccessGuardScopeGateTest {
     void 門許可は見えない記録を不在にする() {
         given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(item()));
         given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-        given(assignmentRepository.findById(999L)).willReturn(Optional.empty());
+        given(accessControlService.isActiveUser(USER_ID)).willReturn(true);
+        given(accessControlService.isRegularMemberOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(assignmentRepository.countByEquipmentItemIdAndIdIn(ITEM_ID, Set.of(999L))).willReturn(0L);
 
         assertThatThrownBy(() -> guard.requireTeamItemAssignments(TEAM_ID, ITEM_ID, List.of(999L), USER_ID))
                 .isInstanceOf(BusinessException.class)

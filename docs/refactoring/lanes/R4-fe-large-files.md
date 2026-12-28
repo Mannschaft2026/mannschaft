@@ -87,7 +87,7 @@
 
 ## 検証
 
-- `npm run lint`、`NODE_OPTIONS=--max-old-space-size=8192 npm run typecheck`
+- `npm run lint`、`npm run typecheck`
 - 対象の spec と、足した特性テスト（件数が0でないこと）。PR 前に `npm run test:unit`
 - `.nuxt/imports.d.ts` と `.nuxt/components.d.ts` の、分割の前後の差分
 - 親文書 §9-3 の完了ゲート（`app`）。実機では、対象の画面を開いて主な操作を踏む。ブラウザは `localhost` で開く

@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => ({ api: vi.fn(), success: vi.fn(), error: vi.fn()
 // 操作者の判定（自分の行か）は認証ストアを読む。この検証には関係しないので未ログイン扱いで固定する（CMP-261225-1332）。
 mockNuxtImport('useAuthStore', () => () => ({ user: null }))
 mockNuxtImport('useExtendedScopeOpen', () => () => ({ value: false }))
+// nuxt アプリの無い mount なので、共通の「見つかりません」状態は代役にする（このスペックの取得は失敗しない）。
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => mocks.api }))
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => mocks }))
 vi.mock('~/composables/useDatetime', () => ({ useDatetime: () => ({ formatDate: (v: string) => v }) }))

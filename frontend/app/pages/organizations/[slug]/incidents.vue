@@ -4,7 +4,7 @@ definePageMeta({ layout: 'organization', middleware: 'auth' })
 const route = useRoute()
 const router = useRouter()
 const orgSlug = String(route.params.slug)
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgSlug)
+const { isAdminOrDeputy, isMember, loadPermissions } = useRoleAccess('organization', orgSlug)
 const { resolveOrganizationNumericId } = useOrganizationNumericId()
 
 const scopeId = ref<string | null>(null)
@@ -15,6 +15,7 @@ const showEditDialog = ref(false)
 const showCategoryManager = ref(false)
 const editId = ref<number | undefined>(undefined)
 const listRef = ref<{ refresh: () => void } | null>(null)
+const detailRef = ref<{ refresh: () => void } | null>(null)
 
 const selectedIncidentId = computed(() => parseIncidentId(route.query.incidentId))
 
@@ -40,11 +41,28 @@ function onSaved() {
   listRef.value?.refresh()
 }
 
+// 「戻る/進む」で表示中の件が変わったら、前の件の編集ダイアログを残さない
+watch(selectedIncidentId, () => {
+  showEditDialog.value = false
+})
+
+function onEdit() {
+  editId.value = selectedIncidentId.value ?? undefined
+  showEditDialog.value = true
+}
+
+function onEdited() {
+  listRef.value?.refresh()
+  detailRef.value?.refresh()
+}
+
 async function onSelect(incidentId: number) {
   await router.push({ path: route.path, query: { ...route.query, incidentId: String(incidentId) } })
 }
 
 async function onBack() {
+  // 次のページの準備中はこのページがまだ残っている。移った先から引き戻さない
+  if (router.currentRoute.value.path !== route.path) return
   const query = { ...route.query }
   delete query.incidentId
   await router.replace({ path: route.path, query })
@@ -72,10 +90,13 @@ onMounted(async () => {
     <template v-else-if="scopeId">
       <div v-if="selectedIncidentId" class="mx-auto max-w-3xl">
         <IncidentDetail
+          :key="selectedIncidentId"
+          ref="detailRef"
           :incident-id="selectedIncidentId"
           :can-manage="isAdminOrDeputy"
           @back="onBack"
           @updated="onSaved"
+          @edit="onEdit"
         />
       </div>
 
@@ -85,6 +106,7 @@ onMounted(async () => {
           scope-type="ORGANIZATION"
           :scope-id="scopeId"
           :can-manage="isAdminOrDeputy"
+          :can-report="isMember"
           @select="onSelect($event.id)"
           @create="showCreateDialog = true"
           @manage-categories="showCategoryManager = true"
@@ -103,7 +125,7 @@ onMounted(async () => {
         scope-type="ORGANIZATION"
         :scope-id="scopeId"
         :edit-id="editId"
-        @saved="onSaved"
+        @saved="onEdited"
       />
 
       <IncidentCategoryManager

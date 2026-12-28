@@ -3,7 +3,7 @@ export interface SidebarItem {
   icon: string
   /**
    * スコープ基点からの相対パス（`/organizations/{id}/` または `/teams/{id}/` に連結される）。
-   * 空文字はタブ遷移アイテム（`tabNavigate` を emit する）を表す。
+   * 遷移先を `absolutePath` で指定する項目は空文字にする。
    * `absolutePath` を持つ項目ではこの値は使われない（慣例として空文字を入れる）。
    */
   path: string
@@ -17,9 +17,11 @@ export interface SidebarItem {
   /**
    * 個別の可視判定。`receipt-manage` は領収書（CMP-261208-1107）: ADMIN、または RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ
    * （moduleSlug の判定は残す）。`scope-admin-or-deputy` は対象スコープの ADMIN・DEPUTY_ADMIN 割当（BE の scopeAdminOrDeputy。
-   * SYSTEM_ADMIN 単独は不可）。権限グループ一覧（CMP-261211-1354）のように副管理者も閲覧できる画面用。
+   * SYSTEM_ADMIN 単独は不可。moduleSlug の判定は残す）。権限グループ一覧（CMP-261211-1354）・住民台帳（CMP-261226-0545）のように
+   * 副管理者も閲覧できる画面用。
+   * `confirmable-manage` はクイック確認（CMP-261020-1531）: BE の /me/permissions.canManageConfirmable（送信・宛先プレビューの門と同じ値）。
    */
-  access?: 'loyalty-operate' | 'scope-admin' | 'scope-admin-or-deputy' | 'shift-manage' | 'shift-hourly-rate' | 'content-manage' | 'receipt-manage' | 'shift-budget-view'
+  access?: 'loyalty-operate' | 'scope-admin' | 'scope-admin-or-deputy' | 'confirmable-manage' | 'shift-manage' | 'shift-hourly-rate' | 'content-manage' | 'receipt-manage' | 'shift-budget-view'
 }
 
 export interface SidebarCategory {

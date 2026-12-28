@@ -118,7 +118,8 @@
       "reservations": {
         "pending": "승인 대기",
         "today": "오늘 예약",
-        "fetchFailed": "예약 요약을 가져오지 못했습니다"
+        "fetchFailed": "예약 요약을 가져오지 못했습니다",
+        "noPermission": "예약 건수를 볼 권한이 없습니다"
       },
       "budget": {
         "allocation": "배분",
@@ -184,7 +185,8 @@
       "delete": "삭제",
       "cancel": "취소",
       "assignTitle": "사용자 할당: {name}",
-      "userId": "사용자 ID"
+      "userId": "사용자 ID",
+      "userIdInvalid": "사용자 ID는 숫자만 입력해 주세요(1 이상의 정수)"
     },
     "personReports": {
     "destination": "신고 대상",

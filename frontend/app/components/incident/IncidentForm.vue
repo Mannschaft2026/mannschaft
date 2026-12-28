@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { IncidentCategoryResponse, IncidentPriority } from '~/types/incident'
+import { parseApiError } from '~/utils/apiError'
 
 const visible = defineModel<boolean>('visible', { default: false })
 
@@ -25,13 +26,10 @@ const priority = ref<IncidentPriority>('MEDIUM')
 const categories = ref<IncidentCategoryResponse[]>([])
 const submitting = ref(false)
 const isEdit = computed(() => !!props.editId)
+/** 編集対象を読み込めるまでは保存させない（空の値で上書きしないため）。 */
+const loaded = ref(false)
 
-const priorityOptions = computed(() => [
-  { label: t('incident.page.priority_low'), value: 'LOW' },
-  { label: t('incident.page.priority_medium'), value: 'MEDIUM' },
-  { label: t('incident.page.priority_high'), value: 'HIGH' },
-  { label: t('incident.page.priority_critical'), value: 'CRITICAL' },
-])
+const { priorityOptions } = useIncidentLabels()
 
 async function loadCategories() {
   try {
@@ -40,27 +38,36 @@ async function loadCategories() {
   } catch { /* silent */ }
 }
 
+/** フォームを初期化するたびに進め、それより前に出した読込の応答を捨てる。 */
+let loadSequence = 0
+
 async function loadExisting() {
   if (!props.editId) return
+  const sequence = loadSequence
   try {
     const res = await getIncident(props.editId)
+    if (sequence !== loadSequence) return
     title.value = res.data.title
     description.value = res.data.description || ''
     categoryId.value = res.data.categoryId ?? undefined
     priority.value = res.data.priority
+    loaded.value = true
   } catch {
+    if (sequence !== loadSequence) return
     showError(t('incident.page.load_failed'))
   }
 }
 
 async function onSubmit() {
-  if (!title.value.trim() || submitting.value) return
+  // 閉じる途中のダイアログにもボタンは残るので、閉じ始めた後は送らない
+  if (!visible.value || !title.value.trim() || submitting.value || (isEdit.value && !loaded.value)) return
   submitting.value = true
   try {
     if (isEdit.value && props.editId) {
       await updateIncident(props.editId, {
         title: title.value.trim(),
-        description: description.value.trim() || undefined,
+        // 空文字は「空にする」（未指定は変更なし）
+        description: description.value.trim(),
         priority: priority.value,
       })
       showSuccess(t('incident.form.updated'))
@@ -78,25 +85,36 @@ async function onSubmit() {
     visible.value = false
     resetForm()
     emit('saved')
-  } catch {
-    showError(isEdit.value ? t('incident.page.update_failed') : t('incident.form.report_failed'))
+  } catch (error) {
+    if (!isEdit.value && parseApiError(error).code === 'INCIDENT_001') onCategoryUnavailable()
+    else showError(isEdit.value ? t('incident.page.update_failed') : t('incident.form.report_failed'))
   } finally {
     submitting.value = false
   }
 }
 
+/** 開いている間にカテゴリが削除・無効化された。選択だけを外して候補を取り直し、入力済みの件名・本文は残す。 */
+function onCategoryUnavailable() {
+  showError(t('incident.form.category_unavailable'))
+  categories.value = categories.value.filter((c) => c.id !== categoryId.value)
+  categoryId.value = undefined
+  void loadCategories()
+}
+
 function resetForm() {
+  loadSequence++
   title.value = ''
   description.value = ''
   categoryId.value = undefined
   priority.value = 'MEDIUM'
+  loaded.value = false
 }
 
 watch(visible, (v) => {
   if (v) {
     loadCategories()
+    resetForm()
     if (props.editId) loadExisting()
-    else resetForm()
   }
 })
 </script>
@@ -113,8 +131,8 @@ watch(visible, (v) => {
         <label class="mb-1 block text-sm font-medium">{{ $t('incident.form.title') }}</label>
         <InputText v-model="title" class="w-full" :placeholder="$t('incident.form.title_placeholder')" />
       </div>
-      <div class="flex gap-4">
-        <div class="flex-1">
+      <div class="flex flex-col gap-4 sm:flex-row">
+        <div class="min-w-0 flex-1">
           <label class="mb-1 block text-sm font-medium">{{ $t('incident.form.category') }}</label>
           <Select
             v-model="categoryId"
@@ -126,7 +144,7 @@ watch(visible, (v) => {
             :disabled="isEdit"
           />
         </div>
-        <div class="flex-1">
+        <div class="min-w-0 flex-1">
           <label class="mb-1 block text-sm font-medium">{{ $t('incident.form.priority') }}</label>
           <Select
             v-model="priority"
@@ -153,7 +171,7 @@ watch(visible, (v) => {
       <Button
         :label="isEdit ? $t('button.update') : $t('incident.list.report')"
         :loading="submitting"
-        :disabled="!title.trim()"
+        :disabled="!title.trim() || (isEdit && !loaded)"
         @click="onSubmit"
       />
     </template>

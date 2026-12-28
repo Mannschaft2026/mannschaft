@@ -5,7 +5,7 @@ const route = useRoute()
 const router = useRouter()
 const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
+const { isAdminOrDeputy, isMember, loadPermissions } = useRoleAccess('team', teamSlug)
 const teamApi = useTeamApi()
 
 const scopeId = ref<string | null>(null)
@@ -16,6 +16,7 @@ const showEditDialog = ref(false)
 const showCategoryManager = ref(false)
 const editId = ref<number | undefined>(undefined)
 const listRef = ref<{ refresh: () => void } | null>(null)
+const detailRef = ref<{ refresh: () => void } | null>(null)
 
 const selectedIncidentId = computed(() => parseIncidentId(route.query.incidentId))
 
@@ -44,11 +45,28 @@ function onSaved() {
   listRef.value?.refresh()
 }
 
+// 「戻る/進む」で表示中の件が変わったら、前の件の編集ダイアログを残さない
+watch(selectedIncidentId, () => {
+  showEditDialog.value = false
+})
+
+function onEdit() {
+  editId.value = selectedIncidentId.value ?? undefined
+  showEditDialog.value = true
+}
+
+function onEdited() {
+  listRef.value?.refresh()
+  detailRef.value?.refresh()
+}
+
 async function onSelect(incidentId: number) {
   await router.push({ path: route.path, query: { ...route.query, incidentId: String(incidentId) } })
 }
 
 async function onBack() {
+  // 次のページの準備中はこのページがまだ残っている。移った先から引き戻さない
+  if (router.currentRoute.value.path !== route.path) return
   const query = { ...route.query }
   delete query.incidentId
   await router.replace({ path: route.path, query })
@@ -85,10 +103,13 @@ onGateOk(async () => {
         <template v-else-if="scopeId">
           <div v-if="selectedIncidentId" class="mx-auto max-w-3xl">
             <IncidentDetail
+              :key="selectedIncidentId"
+              ref="detailRef"
               :incident-id="selectedIncidentId"
               :can-manage="isAdminOrDeputy"
               @back="onBack"
               @updated="onSaved"
+              @edit="onEdit"
             />
           </div>
 
@@ -98,6 +119,7 @@ onGateOk(async () => {
               scope-type="TEAM"
               :scope-id="scopeId"
               :can-manage="isAdminOrDeputy"
+              :can-report="isMember"
               @select="onSelect($event.id)"
               @create="showCreateDialog = true"
               @manage-categories="showCategoryManager = true"
@@ -116,7 +138,7 @@ onGateOk(async () => {
             scope-type="TEAM"
             :scope-id="scopeId"
             :edit-id="editId"
-            @saved="onSaved"
+            @saved="onEdited"
           />
 
           <IncidentCategoryManager

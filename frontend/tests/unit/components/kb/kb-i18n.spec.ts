@@ -23,6 +23,8 @@ const { api, notice } = vi.hoisted(() => {
 })
 mockNuxtImport('useKnowledgeBaseApi', () => () => api)
 mockNuxtImport('useNotification', () => () => notice)
+// 削除は確認を挟むので、確認ダイアログは「実行」を押したものとする
+mockNuxtImport('useConfirmDialog', () => () => ({ confirmAction: (o: { onAccept: () => void }) => o.onAccept() }))
 
 const AT = '2026-12-01T00:00:00'
 const kbPage = {
@@ -61,6 +63,7 @@ beforeAll(async () => {
 })
 beforeEach(() => {
   vi.resetAllMocks()
+  api.getPages.mockResolvedValue({ data: [] })
   api.getPage.mockResolvedValue({ data: kbPage })
   api.getRevisions.mockResolvedValue({ data: [] })
 })
@@ -70,6 +73,7 @@ afterEach(() => {
 })
 
 describe('ページの一覧', () => {
+  // 表示言語の切替は毎回、その言語のファイル一式の読み込みを伴う。混んだ環境では既定の5秒を超えるため、上限を延ばす
   it('ツリーと一覧の状態・公開範囲・タブを日本語で出し、表示言語の切替に追従する', async () => {
     const pages = [
       { ...kbPage, status: 'DRAFT' },
@@ -92,13 +96,14 @@ describe('ページの一覧', () => {
     } finally {
       await $i18n.setLocale('ja')
     }
-  })
+  }, 60_000)
 
   it('取得の失敗を知らせる', async () => {
     api.getPages.mockImplementation(failing)
     await mount(KbPageTree)
     expect(notice.error).toHaveBeenLastCalledWith('ページの取得に失敗しました')
-    expect(text()).toContain('ページがありません')
+    expect(wrapper!.find('[data-testid="load-error-state"]').exists()).toBe(true)
+    expect(text()).not.toContain('ページがありません')
   })
 })
 
@@ -133,7 +138,7 @@ describe('ページの詳細', () => {
     expect(notice.error).toHaveBeenLastCalledWith('履歴の取得に失敗しました')
     expect(text()).toMatch(/更新履歴 ?履歴がありません/)
     await click('履歴')
-    api.getRevisions.mockResolvedValue({ data: [{ id: 9, pageId: 1, version: 1, editedBy: 1, createdAt: AT }] })
+    api.getRevisions.mockResolvedValue({ data: [{ id: 9, revisionNumber: 1, editorId: 1, changeSummary: null, createdAt: AT }] })
     await click('履歴')
     await click('復元')
     expect(notice.error).toHaveBeenLastCalledWith('復元に失敗しました')

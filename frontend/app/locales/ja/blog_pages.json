@@ -1,0 +1,57 @@
+{
+  "blog_pages": {
+    "create": {
+      "title": "ブログ記事を作成",
+      "title_placeholder": "記事のタイトル",
+      "scope": "投稿先",
+      "scope_personal": "個人",
+      "scope_team": "チーム: {name}",
+      "scope_organization": "組織: {name}",
+      "draft_note": "※ 下書きとして保存されます。公開はブログ編集ページから行えます。",
+      "submit": "作成して編集へ",
+      "retry_later": "時間をおいて再試行してください"
+    },
+    "detail": {
+      "series_order": "{order}話目",
+      "related_failed": "関連記事の取得に失敗しました",
+      "series_failed": "シリーズ記事の取得に失敗しました",
+      "previous": "前の記事",
+      "next": "次の記事",
+      "fallback_title": "ブログ記事"
+    },
+    "edit": {
+      "title": "ブログ編集",
+      "save_shortcut": "Ctrl+S で保存",
+      "saved": "保存しました",
+      "publish_now": "今すぐ公開",
+      "published": "記事を公開しました",
+      "publish_failed": "公開に失敗しました",
+      "announcement_failed": "お知らせへの登録に失敗しました。後から手動で登録してください。",
+      "rejection_reason": "■ 却下理由",
+      "self_review_note": "投稿者本人による最終確認が必要です。",
+      "submit": "公開申請する",
+      "submitted": "公開申請しました",
+      "submit_failed": "公開申請に失敗しました",
+      "to_draft": "下書きに戻す",
+      "reverted": "下書きに戻しました",
+      "operation_failed": "操作に失敗しました",
+      "delete": "削除する",
+      "delete_confirm": "この投稿を削除してよろしいですか？この操作は取り消せません。",
+      "deleted": "投稿を削除しました",
+      "title_placeholder": "タイトルを入力してください",
+      "announcement_note": "※「公開する」ボタン押下時に登録されます"
+    },
+    "settings": {
+      "display_name": "表示名",
+      "display_name_placeholder": "ブログ上での表示名",
+      "bio": "自己紹介",
+      "bio_placeholder": "ブログの自己紹介文",
+      "avatar_url": "アバターURL",
+      "avatar_preview": "アバタープレビュー",
+      "self_review_enable": "セルフレビューを有効にする",
+      "review_hours": "見直し時間（時間）",
+      "hours_unit": "時間",
+      "review_hours_note": "公開申請後、この時間が経過してから自動公開されます（最大7日）"
+    }
+  }
+}

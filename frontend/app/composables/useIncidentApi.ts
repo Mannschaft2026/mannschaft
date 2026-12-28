@@ -1,8 +1,10 @@
 import type {
   IncidentSummaryResponse,
   IncidentResponse,
+  IncidentAssignee,
   IncidentCategoryResponse,
   IncidentCommentResponse,
+  IncidentStatusHistoryResponse,
   ReportIncidentRequest,
   UpdateIncidentRequest,
   ChangeStatusRequest,
@@ -60,16 +62,29 @@ export function useIncidentApi() {
     return api<{ data: IncidentResponse }>(`${BASE}/${id}/assign`, { method: 'POST', body })
   }
 
+  async function listAssigneeCandidates(id: number) {
+    return api<{ data: IncidentAssignee[] }>(`${BASE}/${id}/assignee-candidates`)
+  }
+
   async function getComments(id: number) {
     return api<{ data: IncidentCommentResponse[] }>(`${BASE}/${id}/comments`)
   }
 
+  async function getStatusHistories(id: number) {
+    return api<{ data: IncidentStatusHistoryResponse[] }>(`${BASE}/${id}/status-histories`)
+  }
+
   // === Categories ===
 
-  async function listCategories(scopeType: string, scopeId: number) {
+  async function listCategories(
+    scopeType: string,
+    scopeId: number,
+    options?: { includeInactive?: boolean },
+  ) {
     const query = new URLSearchParams()
     query.set('scopeType', scopeType)
     query.set('scopeId', String(scopeId))
+    if (options?.includeInactive) query.set('includeInactive', 'true')
     return api<{ data: IncidentCategoryResponse[] }>(`${BASE}/categories?${query}`)
   }
 
@@ -96,7 +111,9 @@ export function useIncidentApi() {
     deleteIncident,
     changeStatus,
     assignIncident,
+    listAssigneeCandidates,
     getComments,
+    getStatusHistories,
     listCategories,
     createCategory,
     updateCategory,

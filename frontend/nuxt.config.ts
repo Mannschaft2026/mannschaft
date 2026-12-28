@@ -1,6 +1,9 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { buildGateRouteRules } from './app/constants/featureGates'
+import { removeUnusedPageMetaImports } from './scripts/remove-unused-page-meta.mjs'
+
+const wrappedRoutesTemplates = new WeakSet<object>()
 
 // ──────────────────────────────────────────────────────────────────────────
 // セキュリティヘッダー / CSP（nuxt-security）
@@ -602,6 +605,9 @@ export default defineNuxtConfig({
           'ja/queue.json',
           'ja/direct_mail.json',
           'ja/forms.json',
+          'ja/todo_page.json',
+          'ja/scope_pages.json',
+          'ja/scope_detail.json',
           'ja/succession.json',
           'ja/wallet.json',
           'ja/village.json',
@@ -636,6 +642,9 @@ export default defineNuxtConfig({
           'ja/webhook.json',
           'ja/workflow.json',
           'ja/kb.json',
+          'ja/system_admin_dashboard.json',
+          'ja/blog_pages.json',
+          'ja/markdown_editor.json',
           'ja/incident.json',
           'ja/beta_restriction.json',
           'ja/feedback.json',
@@ -711,6 +720,9 @@ export default defineNuxtConfig({
           'en/queue.json',
           'en/direct_mail.json',
           'en/forms.json',
+          'en/todo_page.json',
+          'en/scope_pages.json',
+          'en/scope_detail.json',
           'en/succession.json',
           'en/wallet.json',
           'en/village.json',
@@ -745,6 +757,9 @@ export default defineNuxtConfig({
           'en/webhook.json',
           'en/workflow.json',
           'en/kb.json',
+          'en/system_admin_dashboard.json',
+          'en/blog_pages.json',
+          'en/markdown_editor.json',
           'en/incident.json',
           'en/beta_restriction.json',
           'en/feedback.json',
@@ -820,6 +835,9 @@ export default defineNuxtConfig({
           'zh/queue.json',
           'zh/direct_mail.json',
           'zh/forms.json',
+          'zh/todo_page.json',
+          'zh/scope_pages.json',
+          'zh/scope_detail.json',
           'zh/succession.json',
           'zh/wallet.json',
           'zh/village.json',
@@ -854,6 +872,9 @@ export default defineNuxtConfig({
           'zh/webhook.json',
           'zh/workflow.json',
           'zh/kb.json',
+          'zh/system_admin_dashboard.json',
+          'zh/blog_pages.json',
+          'zh/markdown_editor.json',
           'zh/incident.json',
           'zh/beta_restriction.json',
           'zh/feedback.json',
@@ -929,6 +950,9 @@ export default defineNuxtConfig({
           'ko/queue.json',
           'ko/direct_mail.json',
           'ko/forms.json',
+          'ko/todo_page.json',
+          'ko/scope_pages.json',
+          'ko/scope_detail.json',
           'ko/succession.json',
           'ko/wallet.json',
           'ko/village.json',
@@ -963,6 +987,9 @@ export default defineNuxtConfig({
           'ko/webhook.json',
           'ko/workflow.json',
           'ko/kb.json',
+          'ko/system_admin_dashboard.json',
+          'ko/blog_pages.json',
+          'ko/markdown_editor.json',
           'ko/incident.json',
           'ko/beta_restriction.json',
           'ko/feedback.json',
@@ -1038,6 +1065,9 @@ export default defineNuxtConfig({
           'es/queue.json',
           'es/direct_mail.json',
           'es/forms.json',
+          'es/todo_page.json',
+          'es/scope_pages.json',
+          'es/scope_detail.json',
           'es/succession.json',
           'es/wallet.json',
           'es/village.json',
@@ -1072,6 +1102,9 @@ export default defineNuxtConfig({
           'es/webhook.json',
           'es/workflow.json',
           'es/kb.json',
+          'es/system_admin_dashboard.json',
+          'es/blog_pages.json',
+          'es/markdown_editor.json',
           'es/incident.json',
           'es/beta_restriction.json',
           'es/feedback.json',
@@ -1147,6 +1180,9 @@ export default defineNuxtConfig({
           'de/queue.json',
           'de/direct_mail.json',
           'de/forms.json',
+          'de/todo_page.json',
+          'de/scope_pages.json',
+          'de/scope_detail.json',
           'de/succession.json',
           'de/wallet.json',
           'de/village.json',
@@ -1181,6 +1217,9 @@ export default defineNuxtConfig({
           'de/webhook.json',
           'de/workflow.json',
           'de/kb.json',
+          'de/system_admin_dashboard.json',
+          'de/blog_pages.json',
+          'de/markdown_editor.json',
           'de/incident.json',
           'de/beta_restriction.json',
           'de/feedback.json',
@@ -1285,7 +1324,19 @@ export default defineNuxtConfig({
   },
 
   $development: {
+    experimental: {
+      // 静的 layout をルートへ含め、動的なメタは Nuxt の macro に委ねる。
+      extraPageMetaExtractionKeys: ['layout'],
+    },
     hooks: {
+      'app:templates'(app) {
+        // 再生成のたびに Nuxt の出力を検査し、不要な macro だけを取り除く。
+        const routes = app.templates.find(template => template.filename === 'routes.mjs')
+        if (!routes || wrappedRoutesTemplates.has(routes) || typeof routes.getContents !== 'function') return
+        const getContents = routes.getContents
+        routes.getContents = async (context) => removeUnusedPageMetaImports(await getContents(context))
+        wrappedRoutesTemplates.add(routes)
+      },
       'vite:extendConfig'(config, { isServer }) {
         if (!isServer) return
         if (!config.plugins) throw new Error('SSR Vite plugins are missing')
