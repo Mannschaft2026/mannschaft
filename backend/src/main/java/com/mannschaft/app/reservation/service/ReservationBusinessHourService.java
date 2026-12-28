@@ -3,6 +3,8 @@ package com.mannschaft.app.reservation.service;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.reservation.ReservationBlockedResourceType;
 import com.mannschaft.app.reservation.ReservationDayOfWeek;
 import com.mannschaft.app.reservation.ReservationErrorCode;
@@ -65,6 +67,7 @@ public class ReservationBusinessHourService {
     private final ReservationMapper reservationMapper;
     /** 予約閲覧の view ゲート（会員 or 公開）。予約作成・グリッドと同一述語（§6 単一述語）。 */
     private final ReservationViewAccessGuard viewAccessGuard;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
 
     /**
      * チームの営業時間設定を取得する。
@@ -207,6 +210,7 @@ public class ReservationBusinessHourService {
      */
     @Transactional
     public BlockedTimeResponse createBlockedTime(Long teamId, BlockedTimeRequest request, Long createdBy) {
+        lockBlockedTimeScope(teamId, request.getAuthorizedTeam());
         validateTimeRange(request.getStartTime(), request.getEndTime(), Boolean.TRUE.equals(request.getEndsNextDay()));
         ReservationBlockedResourceType resourceType = resolveResourceType(request.getResourceType());
         Long resourceId = resolveResourceId(resourceType, request.getResourceId());
@@ -243,6 +247,7 @@ public class ReservationBusinessHourService {
      */
     @Transactional
     public BlockedTimeResponse updateBlockedTime(Long teamId, Long blockedId, BlockedTimeRequest request) {
+        lockBlockedTimeScope(teamId, request.getAuthorizedTeam());
         ReservationBlockedTimeEntity entity = blockedTimeRepository.findByIdAndTeamId(blockedId, teamId)
                 .orElseThrow(() -> new BusinessException(ReservationErrorCode.BLOCKED_TIME_NOT_FOUND));
 
@@ -271,13 +276,24 @@ public class ReservationBusinessHourService {
      *
      * @param teamId    チームID
      * @param blockedId ブロック時間ID
+     * @param expectedGeneration 認可前に取得したチーム削除世代
      */
     @Transactional
-    public void deleteBlockedTime(Long teamId, Long blockedId) {
+    public void deleteBlockedTime(Long teamId, Long blockedId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(
+                ScopeLifecycleKind.TEAM, teamId, expectedGeneration, CommonErrorCode.COMMON_002);
         ReservationBlockedTimeEntity entity = blockedTimeRepository.findByIdAndTeamId(blockedId, teamId)
                 .orElseThrow(() -> new BusinessException(ReservationErrorCode.BLOCKED_TIME_NOT_FOUND));
         blockedTimeRepository.delete(entity);
         log.info("予約不可枠削除: teamId={}, blockedId={}", teamId, blockedId);
+    }
+
+    private void lockBlockedTimeScope(Long teamId, BlockedTimeRequest.AuthorizedTeam authorizedTeam) {
+        if (authorizedTeam == null || !teamId.equals(authorizedTeam.teamId())) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        scopeLifecycleLockService.lockAndCheckGeneration(
+                ScopeLifecycleKind.TEAM, teamId, authorizedTeam.generation(), CommonErrorCode.COMMON_002);
     }
 
     /**

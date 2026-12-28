@@ -64,6 +64,8 @@ class ReservationBusinessHourServiceTest {
     @Mock
     private com.mannschaft.app.reservation.service.ReservationViewAccessGuard viewAccessGuard;
 
+    @Mock private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+
     @InjectMocks
     private ReservationBusinessHourService service;
 
@@ -378,7 +380,7 @@ class ReservationBusinessHourServiceTest {
             given(reservationMapper.toBlockedTimeResponse(savedEntity)).willReturn(response);
 
             // When
-            BlockedTimeResponse result = service.createBlockedTime(TEAM_ID, request, CREATED_BY);
+            BlockedTimeResponse result = service.createBlockedTime(TEAM_ID, request.authorizedFor(TEAM_ID, 0), CREATED_BY);
 
             // Then
             assertThat(result).isNotNull();
@@ -394,7 +396,7 @@ class ReservationBusinessHourServiceTest {
                     LocalDate.of(2026, 4, 2), LocalTime.of(15, 0), LocalTime.of(12, 0), "理由", null, null);
 
             // When / Then
-            assertThatThrownBy(() -> service.createBlockedTime(TEAM_ID, request, CREATED_BY))
+            assertThatThrownBy(() -> service.createBlockedTime(TEAM_ID, request.authorizedFor(TEAM_ID, 0), CREATED_BY))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ReservationErrorCode.INVALID_TIME_RANGE);
@@ -413,7 +415,7 @@ class ReservationBusinessHourServiceTest {
             given(reservationMapper.toBlockedTimeResponse(savedEntity)).willReturn(response);
 
             // When
-            BlockedTimeResponse result = service.createBlockedTime(TEAM_ID, request, CREATED_BY);
+            BlockedTimeResponse result = service.createBlockedTime(TEAM_ID, request.authorizedFor(TEAM_ID, 0), CREATED_BY);
 
             // Then
             assertThat(result).isNotNull();
@@ -432,7 +434,7 @@ class ReservationBusinessHourServiceTest {
             given(blockedTimeRepository.save(any())).willReturn(saved);
             given(reservationMapper.toBlockedTimeResponse(saved)).willReturn(response);
 
-            assertThat(service.createBlockedTime(TEAM_ID, request, CREATED_BY).getEndsNextDay()).isTrue();
+            assertThat(service.createBlockedTime(TEAM_ID, request.authorizedFor(TEAM_ID, 0), CREATED_BY).getEndsNextDay()).isTrue();
             assertThat(saved.getEndsNextDay()).isTrue();
         }
     }
@@ -460,7 +462,7 @@ class ReservationBusinessHourServiceTest {
             given(reservationMapper.toBlockedTimeResponse(entity)).willReturn(response);
 
             // When
-            BlockedTimeResponse result = service.updateBlockedTime(TEAM_ID, BLOCKED_ID, request);
+            BlockedTimeResponse result = service.updateBlockedTime(TEAM_ID, BLOCKED_ID, request.authorizedFor(TEAM_ID, 0));
 
             // Then
             assertThat(result).isNotNull();
@@ -477,7 +479,7 @@ class ReservationBusinessHourServiceTest {
                     .willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> service.updateBlockedTime(TEAM_ID, BLOCKED_ID, request))
+            assertThatThrownBy(() -> service.updateBlockedTime(TEAM_ID, BLOCKED_ID, request.authorizedFor(TEAM_ID, 0)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ReservationErrorCode.BLOCKED_TIME_NOT_FOUND);
@@ -494,7 +496,7 @@ class ReservationBusinessHourServiceTest {
                     .willReturn(Optional.of(entity));
 
             // When / Then
-            assertThatThrownBy(() -> service.updateBlockedTime(TEAM_ID, BLOCKED_ID, request))
+            assertThatThrownBy(() -> service.updateBlockedTime(TEAM_ID, BLOCKED_ID, request.authorizedFor(TEAM_ID, 0)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ReservationErrorCode.INVALID_TIME_RANGE);
@@ -512,7 +514,7 @@ class ReservationBusinessHourServiceTest {
             given(reservationMapper.toBlockedTimeResponse(entity))
                     .willReturn(BlockedTimeResponse.builder().endsNextDay(true).build());
 
-            assertThat(service.updateBlockedTime(TEAM_ID, BLOCKED_ID, request).getEndsNextDay()).isTrue();
+            assertThat(service.updateBlockedTime(TEAM_ID, BLOCKED_ID, request.authorizedFor(TEAM_ID, 0)).getEndsNextDay()).isTrue();
             assertThat(entity.getEndsNextDay()).isTrue();
         }
     }
@@ -533,7 +535,7 @@ class ReservationBusinessHourServiceTest {
                     .willReturn(Optional.of(entity));
 
             // When
-            service.deleteBlockedTime(TEAM_ID, BLOCKED_ID);
+            service.deleteBlockedTime(TEAM_ID, BLOCKED_ID, 0);
 
             // Then
             verify(blockedTimeRepository).delete(entity);
@@ -547,7 +549,7 @@ class ReservationBusinessHourServiceTest {
                     .willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> service.deleteBlockedTime(TEAM_ID, BLOCKED_ID))
+            assertThatThrownBy(() -> service.deleteBlockedTime(TEAM_ID, BLOCKED_ID, 0))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ReservationErrorCode.BLOCKED_TIME_NOT_FOUND);
@@ -623,7 +625,7 @@ class ReservationBusinessHourServiceTest {
                     .willReturn(List.of(reservation(10L, 1L, 789L, ReservationStatus.CONFIRMED)));
 
             // When / Then
-            assertThatThrownBy(() -> service.createBlockedTime(TEAM_ID, request, CREATED_BY))
+            assertThatThrownBy(() -> service.createBlockedTime(TEAM_ID, request.authorizedFor(TEAM_ID, 0), CREATED_BY))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ReservationErrorCode.UNAVAILABILITY_HAS_ACTIVE_RESERVATIONS);
@@ -645,7 +647,7 @@ class ReservationBusinessHourServiceTest {
             given(blockedTimeRepository.save(any(ReservationBlockedTimeEntity.class))).willReturn(saved);
             given(reservationMapper.toBlockedTimeResponse(saved)).willReturn(createBlockedTimeResponse());
 
-            BlockedTimeResponse result = service.createBlockedTime(TEAM_ID, request, CREATED_BY);
+            BlockedTimeResponse result = service.createBlockedTime(TEAM_ID, request.authorizedFor(TEAM_ID, 0), CREATED_BY);
 
             assertThat(result).isNotNull();
             verify(blockedTimeRepository).save(any(ReservationBlockedTimeEntity.class));
@@ -707,7 +709,7 @@ class ReservationBusinessHourServiceTest {
             BlockedTimeRequest request = new BlockedTimeRequest(
                     LocalDate.of(2026, 4, 2), null, null, "終日", null, null, true);
 
-            assertThatThrownBy(() -> service.createBlockedTime(TEAM_ID, request, CREATED_BY))
+            assertThatThrownBy(() -> service.createBlockedTime(TEAM_ID, request.authorizedFor(TEAM_ID, 0), CREATED_BY))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ReservationErrorCode.INVALID_TIME_RANGE);
@@ -721,7 +723,7 @@ class ReservationBusinessHourServiceTest {
                     LocalDate.of(2026, 4, 2), null, null, "スタッフ研修",
                     com.mannschaft.app.reservation.ReservationBlockedResourceType.STAFF, null);
 
-            assertThatThrownBy(() -> service.createBlockedTime(TEAM_ID, request, CREATED_BY))
+            assertThatThrownBy(() -> service.createBlockedTime(TEAM_ID, request.authorizedFor(TEAM_ID, 0), CREATED_BY))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_001);

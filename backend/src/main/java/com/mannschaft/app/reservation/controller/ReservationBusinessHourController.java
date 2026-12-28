@@ -2,7 +2,11 @@ package com.mannschaft.app.reservation.controller;
 
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.reservation.ReservationBlockedResourceType;
 import com.mannschaft.app.reservation.dto.BlockedTimeImpactResponse;
 import com.mannschaft.app.reservation.dto.BlockedTimeRequest;
@@ -24,6 +28,7 @@ import com.mannschaft.app.reservation.service.ReservationSlotTemplateService;
 import com.mannschaft.app.reservation.service.ReservationTeamSettingService;
 import com.mannschaft.app.reservation.service.ReservationViewAccessGuard;
 import com.mannschaft.app.reservation.service.SlotGenerationPartialException;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -77,6 +82,8 @@ public class ReservationBusinessHourController {
 
     /** 予約管理の門（CMP-261225-0240。PATCH 設定の呼び方以外の項目の判定）。 */
     private final ReservationManageAccessGate reservationManageAccessGate;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
+    private final TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
 
 
     /**
@@ -164,7 +171,10 @@ public class ReservationBusinessHourController {
     public ResponseEntity<ApiResponse<BlockedTimeResponse>> createBlockedTime(
             @PathVariable Long teamId,
             @Valid @RequestBody BlockedTimeRequest request) {
-        BlockedTimeResponse response = businessHourService.createBlockedTime(teamId, request, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        long generation = authorizeBlockedTimeWrite(teamId, userId);
+        BlockedTimeResponse response =
+                businessHourService.createBlockedTime(teamId, request.authorizedFor(teamId, generation), userId);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -179,7 +189,9 @@ public class ReservationBusinessHourController {
             @PathVariable Long teamId,
             @PathVariable Long blockedId,
             @Valid @RequestBody BlockedTimeRequest request) {
-        BlockedTimeResponse response = businessHourService.updateBlockedTime(teamId, blockedId, request);
+        long generation = authorizeBlockedTimeWrite(teamId, SecurityUtils.getCurrentUserId());
+        BlockedTimeResponse response =
+                businessHourService.updateBlockedTime(teamId, blockedId, request.authorizedFor(teamId, generation));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -216,8 +228,19 @@ public class ReservationBusinessHourController {
     public ResponseEntity<Void> deleteBlockedTime(
             @PathVariable Long teamId,
             @PathVariable Long blockedId) {
-        businessHourService.deleteBlockedTime(teamId, blockedId);
+        long generation = authorizeBlockedTimeWrite(teamId, SecurityUtils.getCurrentUserId());
+        businessHourService.deleteBlockedTime(teamId, blockedId, generation);
         return ResponseEntity.noContent().build();
+    }
+
+    private long authorizeBlockedTimeWrite(Long teamId, Long userId) {
+        // @PreAuthorize は入力検証より先に拒否するため維持し、保存の認可は取得した世代に結び直す。
+        long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, teamId);
+        reservationManageAccessGate.requireManage(userId, teamId);
+        if (teamLifecycleQuery.readCommittedState(teamId).filter(state -> !state.deleted()).isEmpty()) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        return generation;
     }
 
     /**

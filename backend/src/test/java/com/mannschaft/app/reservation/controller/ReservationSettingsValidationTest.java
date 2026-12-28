@@ -74,6 +74,9 @@ class ReservationSettingsValidationTest {
     @Mock
     private com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate;
 
+    @Mock private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+    @Mock private com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
+
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -101,7 +104,7 @@ class ReservationSettingsValidationTest {
         MessageSource ms = new StaticMessageSource();
         ReservationBusinessHourController controller = new ReservationBusinessHourController(
                 businessHourService, teamSettingService, policyService, templateService,
-                auditLogService, viewAccessGuard, reservationManageAccessGate);
+                auditLogService, viewAccessGuard, reservationManageAccessGate, scopeLifecycleLockService, teamLifecycleQuery);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))

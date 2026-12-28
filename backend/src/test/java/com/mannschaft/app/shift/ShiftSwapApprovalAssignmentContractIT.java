@@ -561,7 +561,15 @@ abstract class ShiftSwapApprovalTestSupport extends AbstractMySqlIntegrationTest
             em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)").setParameter("ids", userIds).executeUpdate();
             em.createNativeQuery("DELETE FROM team_org_memberships WHERE team_id IN (:ids)")
                     .setParameter("ids", teamIds).executeUpdate();
-            teams.deleteAllById(teamIds);
+            if (!teamIds.isEmpty()) {
+                for (Long ownedTeam : teamIds) {
+                    com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport
+                            .deleteOwnedLockIfPresent(em, "TEAM", ownedTeam);
+                }
+                // 新試練は実TEAM論理削除をcommitする。RepositoryのSQLRestrictionで所有行を取りこぼさない。
+                em.createNativeQuery("DELETE FROM teams WHERE id IN (:ids)")
+                        .setParameter("ids", teamIds).executeUpdate();
+            }
             organizations.deleteAllById(organizationIds);
             return null;
         });
