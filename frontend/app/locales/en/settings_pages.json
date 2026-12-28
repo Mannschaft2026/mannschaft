@@ -1,0 +1,45 @@
+{
+  "settings_pages": {
+    "appearance": {
+      "title": "Appearance settings",
+      "preview": "Preview",
+      "card_preview": "Card preview",
+      "card_preview_note": "The selected background color and theme are applied",
+      "tag": "Tag {n}",
+      "save": "Save settings"
+    },
+    "email": {
+      "sent_description": "A confirmation email has been sent to {email}. Click the link in the email to complete the change."
+    },
+    "login_history": {
+      "load_error": "Failed to load login history",
+      "webauthn_login": "WebAuthn login",
+      "webauthn_login_failed": "WebAuthn login failure",
+      "logout_session": "Session logout",
+      "logout_all_sessions": "Logout of all sessions",
+      "token_reuse": "Token reuse detected",
+      "device_changed": "Device change detected",
+      "new_device": "Login from a new device",
+      "from": "From",
+      "to": "To",
+      "clear": "Clear"
+    },
+    "profile": {
+      "handle_saved": "{'@'}handle set",
+      "handle_error": "Failed to set handle",
+      "title": "Profile settings",
+      "email_note": "To change your email address, please contact support",
+      "handle_section": "{'@'}handle",
+      "handle_description": "Set an {'@'}handle so that other users can find you and add you to their contacts."
+    },
+    "security": {
+      "load_error": "Failed to load security information"
+    },
+    "social_profiles": {
+      "load_error": "Failed to load profiles",
+      "visibility_saved": "Follow list visibility updated",
+      "visibility_error": "Failed to update visibility",
+      "visibility_description": "Choose who can see your following and followers lists"
+    }
+  }
+}
