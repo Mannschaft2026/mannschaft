@@ -454,6 +454,8 @@ class ActionMemoServiceProgressTest {
             TodoEntity openTodo = ownPersonalTodo(42L, USER_ID, "作業", TodoStatus.OPEN);
             given(todoRepository.findByIdAndDeletedAtIsNull(42L))
                     .willReturn(Optional.of(openTodo));
+            given(todoService.findStatusTarget(42L))
+                    .willReturn(Optional.of(new TodoStatusTarget(TodoScopeType.PERSONAL, USER_ID, TodoStatus.OPEN)));
             // memo.save は id をセットして返す
             given(memoRepository.save(any(ActionMemoEntity.class)))
                     .willAnswer(inv -> {
