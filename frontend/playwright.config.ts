@@ -101,6 +101,8 @@ export default defineConfig({
       // CMP-261105-1507 の既存不具合修正の実機E2E も前提データを専用の globalSetup で作るため、専用設定 playwright-cmp1507.config.ts で実行する。
       // CMP-261113-0110 の GROUP_DM 導出名実機E2E は専用設定 playwright-gdm.config.ts で実行する。
       testIgnore: [
+        // 求人の公開データを作るため、廃棄専用 DB を使う専用設定でのみ実行する。
+        '**/real/cmp-261127-1119-job-draft.real.spec.ts',
         '**/real/team-restore-ui.spec.ts',
         '**/real/password-generator.real.spec.ts',
         '**/real/f0121-*.real.spec.ts',
