@@ -5,6 +5,7 @@ import { waitForHydration } from './helpers/wait'
 import { mockExtendedScopeOpen } from './helpers/feature-flags'
 // 閉鎖先の判定は、実装と同じ生成定数（正本 scope-out-routes.txt から生成）と判定関数をそのまま使う。
 // パターンをこの spec に手書きで写すと、閉鎖表が変わったときに番人だけが古いままになるため。
+import type { components } from '../../app/types/generated'
 import { GATE_ROUTE_MAP, matchesExtendedScopeClosure } from '../../app/constants/featureGates'
 
 /**
@@ -593,8 +594,12 @@ function catalog(be: 'OPEN' | 'CLOSED') {
   return { modules, planLimit: 10, enabledCount: 0, hasPaidPlan: false }
 }
 
-const STORAGE_USAGES = [
-  { scopeType: 'PERSONAL', scopeId: 1, scopeName: '個人', slug: null, usedBytes: 1024, fileCount: 1, includedBytes: 1048576, maxBytes: 2097152, usagePercent: 1 },
+type Schemas = components['schemas']
+
+const STORAGE_USAGES: Schemas['StorageScopeUsage'][] = [
+  { scopeType: 'PERSONAL', scopeId: 1, scopeName: '個人', slug: undefined, usedBytes: 1024, fileCount: 1, includedBytes: 1048576, maxBytes: 2097152, usagePercent: 0.1 },
+  { scopeType: 'TEAM', scopeId: 11, scopeName: 'みどりFC', slug: 'midori', usedBytes: 2048, fileCount: 2, includedBytes: 1048576, maxBytes: 2097152, usagePercent: 0.2 },
+  { scopeType: 'ORGANIZATION', scopeId: 21, scopeName: '巡回組織', slug: 'org1', usedBytes: 3072, fileCount: 3, includedBytes: 1048576, maxBytes: 2097152, usagePercent: 0.3 },
 ]
 
 test.describe('先行リリース動的番人: 機能設定の直打ち（CMP-261217-2355 陣 A4-7 T10）', () => {
@@ -615,6 +620,7 @@ test.describe('先行リリース動的番人: 機能設定の直打ち（CMP-26
         const refetched = held ? await releaseAfterFlagsSettled(opened, catalogApi, held.release) : null
         const main = page.locator('main')
         await expect(main.getByText(IN_SCOPE_MODULE.name, { exact: true }), '一覧が描画されること').toBeVisible()
+        expect(opened.apiCalls(), 'モジュールカタログを要求する').toContain(`GET ${catalogApi}`)
         await page.waitForLoadState('networkidle')
         await expect(main.getByText(OUT_OF_SCOPE_MODULE.name, { exact: true }), '範囲外の機能は BE が開放版を返すときだけ出る')
           .toHaveCount(state.be === 'OPEN' ? 1 : 0)
@@ -633,7 +639,7 @@ test.describe('先行リリース動的番人: ご利用ガイドの直打ち（
     for (const state of STATES) {
       test(`${scope.label}のご利用ガイド（${state.title}）: 有料の案内とプランへの導線は両方が開放のときだけ`, async ({ context }) => {
         const catalogApi = `${scope.api}/modules/catalog`
-        const { page } = await openPage(context, {
+        const { page, apiCalls } = await openPage(context, {
           path: `${scope.base}/guide`, mode: state.fe, actor: ADMIN_ACTOR,
           extraFixtures: { [catalogApi]: catalog(state.be) },
           viewHeaders: { [catalogApi]: state.be },
@@ -645,6 +651,12 @@ test.describe('先行リリース動的番人: ご利用ガイドの直打ち（
         await page.waitForLoadState('networkidle')
         const guideOpen = state.id === 'open'
         const unavailable = state.id === 'beOpenFeFail'
+        expect(apiCalls(), 'モジュールカタログを要求する').toContain(`GET ${catalogApi}`)
+        expect(apiCalls(), '使用量を要求する').toContain(STORAGE_API)
+        // 表示中のチーム・組織の使用量（ほかのスコープのものではない）が本文に出る。
+        const used = scope.scopeType === 'team' ? '2.0 KB' : '3.0 KB'
+        await expect(guide, '使用量の描画').toContainText(`現在の使用量は ${used}`)
+        await expect(guide, '最大容量の描画').toContainText('現在の最大容量は 2.0 MB です。')
         await expect(guide.getByTestId('scope-guide-features-unavailable')).toHaveCount(unavailable ? 1 : 0)
         await expect(guide.getByText(IN_SCOPE_MODULE.name, { exact: true })).toHaveCount(unavailable ? 0 : 1)
         await expect(guide.getByText(OUT_OF_SCOPE_MODULE.name, { exact: true }), '範囲外の機能').toHaveCount(guideOpen ? 1 : 0)
@@ -700,6 +712,12 @@ test.describe('先行リリース動的番人: モックの値と BE の契約�
   })
 })
 
+const NOTIFICATION_SCOPE_PREFERENCE: Schemas['PreferenceResponse'] = {
+  id: 1, userId: 1, scope: { scopeType: 'TEAM', scopeId: 11 }, scopeName: '巡回の受信設定チーム', isEnabled: false,
+}
+const NOTIFICATION_PREFERENCES_API = '/api/v1/notification-preferences'
+const NOTIFICATION_SETTINGS_API = '/api/v1/notification-settings'
+
 test.describe('先行リリース動的番人: 通知設定の直打ち（CMP-261217-2355 陣 A4-7 T10）', () => {
   for (const state of STATES) {
     test(`/settings/notifications（${state.title}）: BE の表示版の種別を出し、同じ版を添えて保存する`, async ({ context }) => {
@@ -711,18 +729,25 @@ test.describe('先行リリース動的番人: 通知設定の直打ち（CMP-26
         holds: held ? { [NOTIFICATION_TYPES_API]: held.promise } : {},
         extraFixtures: {
           [NOTIFICATION_TYPES_API]: shown,
-          '/api/v1/notification-settings': { priorityAutoDelivery: true },
+          [NOTIFICATION_PREFERENCES_API]: [NOTIFICATION_SCOPE_PREFERENCE],
+          // 画面の初期値（ON）と違う値を返して、応答が反映されることを見る。
+          [NOTIFICATION_SETTINGS_API]: { priorityAutoDelivery: false },
         },
         viewHeaders: { [NOTIFICATION_TYPES_API]: state.be },
         writeFixtures: { [NOTIFICATION_TYPES_API]: { updatedCount: shown.length, ignoredLockedCount: 0 } },
       })
-      const { page } = opened
+      const { page, apiCalls } = opened
       const refetched = held ? await releaseAfterFlagsSettled(opened, NOTIFICATION_TYPES_API, held.release) : null
       const main = page.locator('main')
       await expect(main.getByText(IN_SCOPE_NOTIFICATION.label, { exact: true }), '一覧が描画されること').toBeVisible()
       await page.waitForLoadState('networkidle')
       await expect(main.getByText(OUT_OF_SCOPE_NOTIFICATION.label, { exact: true }), '範囲外の種別は BE が開放版を返すときだけ出る')
         .toHaveCount(state.be === 'OPEN' ? 1 : 0)
+      for (const api of [NOTIFICATION_TYPES_API, NOTIFICATION_PREFERENCES_API, NOTIFICATION_SETTINGS_API]) {
+        expect(apiCalls(), '画面の取得').toContain(`GET ${api}`)
+      }
+      await expect(main.getByText('巡回の受信設定チーム'), 'スコープ別の受信設定の描画').toBeVisible()
+      await expect(main.getByRole('switch').first(), '優先度による自動配信の値の描画').not.toBeChecked()
       const saved = page.waitForRequest(req => req.method() === 'PUT' && new URL(req.url()).pathname === NOTIFICATION_TYPES_API)
       await main.getByRole('button', { name: '設定を保存' }).click()
       const request = await saved
@@ -749,19 +774,38 @@ test.describe('先行リリース動的番人: ダッシュボードの直打ち
       const open = state.id === 'open'
       await expect(page.getByTestId('dashboard-storage-summary'), '容量カード').toHaveCount(open ? 1 : 0)
       expect(apiCalls().includes(STORAGE_API), '使用量 API の呼び出し').toBe(open)
+      if (open) {
+        const personal = page.getByTestId('storage-card-0')
+        await expect(personal, '個人の使用率の描画').toContainText('0.1%')
+        await expect(personal, '個人の使用量の描画').toContainText('1.0 KB / 1.0 MB')
+      }
       await page.close()
     })
   }
 })
 
 const TRANSLATIONS_PATH = '/organizations/org1/translations'
+const TRANSLATIONS_API = '/api/v1/organizations/org1/translations'
+const TRANSLATION_DASHBOARD_API = `${TRANSLATIONS_API}/dashboard`
+
+// BE の実際の応答の形。画面（`types/translation.ts`）は別の形を読むため、行と件数は描画されない
+// （範囲外にする前からある不具合）。この巡回では 2 本の要求と画面本体の描画までを見る。
+const TRANSLATION_LIST: Schemas['PagedResponseTranslationSummaryResponse'] = {
+  data: [{ id: 1, contentType: 'BLOG_POST', contentId: 31, language: 'en', translatedTitle: 'Patrol translation', status: 'DRAFT', translatorId: 1, updatedAt: '2026-12-01T00:00:00Z' }],
+  meta: { page: 0, size: 20, total: 1, totalPages: 1 },
+}
+const TRANSLATION_DASHBOARD: Schemas['TranslationDashboardResponse'] = { totalTranslations: 1, draft: 1, inReview: 0, published: 0, needsUpdate: 0 }
 
 test.describe('先行リリース動的番人: 組織の翻訳管理の直打ち（CMP-261217-2355 陣 A4-7 T10）', () => {
   // BE の翻訳 API は範囲内のまま（画面だけを範囲外にした）ので、「BE は開放・FE は失敗」は取得失敗と同じ扱いになる。
   for (const state of STATES) {
     test(`${TRANSLATIONS_PATH}（${state.title}）: 画面と翻訳 API は開放のときだけ`, async ({ context }) => {
       expect(matchesExtendedScopeClosure(TRANSLATIONS_PATH), '翻訳管理は範囲外').toBe(true)
-      const { page, apiCalls } = await openPage(context, { path: TRANSLATIONS_PATH, mode: state.fe, actor: ADMIN_ACTOR })
+      const { page, apiCalls } = await openPage(context, {
+        path: TRANSLATIONS_PATH, mode: state.fe, actor: ADMIN_ACTOR,
+        rawBodies: { [TRANSLATIONS_API]: TRANSLATION_LIST },
+        extraFixtures: { [TRANSLATION_DASHBOARD_API]: TRANSLATION_DASHBOARD },
+      })
       // 翻訳一覧の表で画面本体の描画を見る（見出しの文言には依存しない）。
       const screenBody = page.locator('main').getByRole('table')
       const closedPage = page.getByText('現在この機能は提供していません')
@@ -772,7 +816,10 @@ test.describe('先行リリース動的番人: 組織の翻訳管理の直打ち
       await page.waitForLoadState('networkidle')
       await expect(screenBody).toHaveCount(state.fe === 'open' ? 1 : 0)
       const translationCalls = apiCalls().filter(c => / \/api\/v1\/.*translations/.test(c))
-      if (state.fe === 'open') expect(translationCalls.length, '開放中は翻訳 API を呼ぶ').toBeGreaterThan(0)
+      if (state.fe === 'open') {
+        expect(translationCalls, '一覧を要求する').toContain(`GET ${TRANSLATIONS_API}`)
+        expect(translationCalls, 'ダッシュボードの集計を要求する').toContain(`GET ${TRANSLATION_DASHBOARD_API}`)
+      }
       else expect(translationCalls, '翻訳 API を要求しない').toEqual([])
       await page.close()
     })
