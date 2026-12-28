@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
-import { defineComponent, reactive, ref } from 'vue'
+import { computed, defineComponent, reactive, ref } from 'vue'
 
 interface Result {
   data: { id: number; title: string }[]
@@ -21,6 +21,7 @@ function deferred<T>() {
 const pending: ReturnType<typeof deferred<Result>>[] = []
 const route = reactive({ params: { slug: '11' } })
 const gateState = ref<'ok' | 'loading' | 'notFound' | 'error'>('ok')
+const team = computed(() => ({ id: route.params.slug, slug: route.params.slug, numericId: Number(route.params.slug) }))
 let onOk: (() => unknown) | undefined
 const notifyError = vi.fn()
 const searchJobs = vi.fn((_query: { teamId: number; status: string | null; page: number; size: number }) => {
@@ -34,7 +35,7 @@ mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useJobPostingApi', () => () => ({ searchJobs }))
 mockNuxtImport('useNotification', () => () => ({ error: notifyError }))
 mockNuxtImport('useTeamAccessGate', () => () => ({
-  state: gateState, error: ref(null), load: vi.fn(),
+  team, state: gateState, error: ref(null), load: vi.fn(),
   onOk: (fn: () => unknown) => { onOk = fn; void fn() },
 }))
 

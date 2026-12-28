@@ -23,7 +23,7 @@ const api = useJobPostingApi()
 const { error } = useNotification()
 
 const teamSlug = computed(() => String(route.params.slug))
-const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
+const { team, state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 
 const PAGE_SIZE = 20
 
@@ -37,6 +37,10 @@ const currentPage = ref(0)
 /** 取得失敗は「求人なし」ではない。空状態へフォールバックせずエラー状態を出す。 */
 const loadFailed = ref(false)
 const latestLoad = createLatestGuard()
+// ゲートが ok になった瞬間のURLを記録し、遅れた onOk が新URLを承認しないようにする。
+let approvedSlug: string | null = null
+watch(gateState, (state) => { approvedSlug = state === 'ok' ? teamSlug.value : null }, { flush: 'sync', immediate: true })
+watch(teamSlug, () => { approvedSlug = null }, { flush: 'sync' })
 
 // チーム切替・入口の再判定では、次の一覧取得を待たず前の要求と表示を失効する。
 watch([teamSlug, gateState], () => {
@@ -58,13 +62,25 @@ const statusOptions = computed(() => [
 ])
 
 async function load(page = 0) {
+  if (gateState.value !== 'ok' || approvedSlug !== teamSlug.value) return
+  const currentTeam = team.value
+  // 保存済みslugはDBの照合で大文字小文字が異なり得る。旧応答はidを使う。
+  if (currentTeam && (currentTeam.slug ?? currentTeam.id).toLowerCase() !== teamSlug.value.toLowerCase()) return
   const isLatest = latestLoad.next()
   loading.value = true
   loadFailed.value = false
   currentPage.value = page
   try {
+    const teamId = currentTeam?.numericId
+    if (teamId == null || !Number.isSafeInteger(teamId) || teamId <= 0) {
+      jobs.value = []
+      meta.value = { total: 0, page: 0, size: PAGE_SIZE, totalPages: 0 }
+      loadFailed.value = true
+      error(t('jobmatching.error.loadFailed'))
+      return
+    }
     const res = await api.searchJobs({
-      teamId: Number(teamSlug.value),
+      teamId,
       status: statusFilter.value === 'ALL' ? null : statusFilter.value,
       page,
       size: PAGE_SIZE,
@@ -86,6 +102,11 @@ async function load(page = 0) {
 }
 
 function retryLoad() {
+  const teamId = team.value?.numericId
+  if (teamId == null || !Number.isSafeInteger(teamId) || teamId <= 0) {
+    void reloadGate()
+    return
+  }
   load(currentPage.value)
 }
 
