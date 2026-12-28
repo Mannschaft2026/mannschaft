@@ -198,12 +198,16 @@ interface OpenOptions {
   rawBodies?: Record<string, unknown>
   /** 書き込み（GET 以外）の応答（パス → data）。指定の無いパスは `data: null`。 */
   writeFixtures?: Record<string, unknown>
+  /** 応答を保留するパス → 解けたら応答する Promise。 */
+  holds?: Record<string, Promise<void>>
 }
 
 interface OpenedPage {
   page: Page
   /** ブラウザが要求した API（`METHOD /api/v1/...`。クエリは落とす）。 */
   apiCalls: () => string[]
+  /** 応答待ちの公開フラグの要求の数。 */
+  pendingFlagRequests: () => number
   /** 最初の文書応答（SSR の HTML）。 */
   ssrHtml: string
   /** 最初の goto を含む、主フレームの文書遷移の回数（goto の前から数える。1 なら再読込していない）。 */
@@ -238,6 +242,12 @@ async function openPage(context: BrowserContext, options: OpenOptions): Promise<
     const url = new URL(request.url())
     if (url.pathname.startsWith('/api/v1/')) calls.push(`${request.method()} ${url.pathname}`)
   })
+  const pendingFlags = new Set<unknown>()
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/v1/public/feature-flags') pendingFlags.add(request)
+  })
+  page.on('requestfinished', request => pendingFlags.delete(request))
+  page.on('requestfailed', request => pendingFlags.delete(request))
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -251,6 +261,7 @@ async function openPage(context: BrowserContext, options: OpenOptions): Promise<
       ? { 'X-Extended-Scope-View': view, 'Access-Control-Expose-Headers': 'X-Extended-Scope-View' }
       : {}
     const raw = options.rawBodies?.[path]
+    await options.holds?.[path]
     await route.fulfill({ headers, json: raw ?? { data: path in known ? known[path] : [] } })
   })
   await mockClosure(page, options.mode)
@@ -259,7 +270,7 @@ async function openPage(context: BrowserContext, options: OpenOptions): Promise<
   const ssrHtml = (await response?.text()) ?? ''
   await waitForHydration(page, { reloadOnTimeout: options.reloadOnTimeout ?? true })
   await flagsSettled
-  return { page, apiCalls: () => [...calls], ssrHtml, documentNavigations: () => documentNavigations }
+  return { page, apiCalls: () => [...calls], pendingFlagRequests: () => pendingFlags.size, ssrHtml, documentNavigations: () => documentNavigations }
 }
 
 async function openScreen(context: BrowserContext, screen: PatrolScreen, mode: ClosureMode): Promise<Page> {
@@ -543,10 +554,30 @@ const ADMIN_ACTOR = { id: 1, systemRole: null }
 const FLAGS_API = 'GET /api/v1/public/feature-flags'
 const STORAGE_API = 'GET /api/v1/me/storage/usage'
 
-/** `dataApi` を要求した後に、公開フラグを取り直した回数。 */
-function flagsRefetchedAfter(calls: string[], dataApi: string): number {
-  const at = calls.indexOf(`GET ${dataApi}`)
-  return at < 0 ? 0 : calls.slice(at + 1).filter(c => c === FLAGS_API).length
+/** 応答の保留と、その解除。 */
+function deferred(): { promise: Promise<void>, release: () => void } {
+  let release = () => {}
+  const promise = new Promise<void>((done) => { release = done })
+  return { promise, release }
+}
+
+/**
+ * 保留している表示版付きの一覧の応答を、公開フラグの初回の取得と自動の再試行が終わってから返し、
+ * 返した後に始まった公開フラグの要求を数える関数を返す（起動時の取得や再試行を「取り直し」に数えない）。
+ */
+async function releaseAfterFlagsSettled(opened: OpenedPage, listApi: string, release: () => void): Promise<() => number> {
+  let seen = -1
+  await expect.poll(() => {
+    const calls = opened.apiCalls()
+    const count = calls.filter(c => c === FLAGS_API).length
+    // 一覧を要求済みで、公開フラグの応答待ちが無く、前回の確認（500ms 前）から要求が増えていないこと。
+    const settled = calls.includes(`GET ${listApi}`) && count > 0 && count === seen && opened.pendingFlagRequests() === 0
+    seen = count
+    return settled
+  }, { message: '公開フラグの初回の取得と再試行の完了', intervals: [500] }).toBe(true)
+  const releasedAt = opened.apiCalls().length
+  release()
+  return () => opened.apiCalls().slice(releasedAt).filter(c => c === FLAGS_API).length
 }
 
 /**
@@ -572,11 +603,16 @@ test.describe('先行リリース動的番人: 機能設定の直打ち（CMP-26
       test(`${scope.label}の機能設定（${state.title}）: BE の表示版の一覧と有料の文言を出す`, async ({ context }) => {
         const catalogApi = `${scope.api}/modules/catalog`
         const policyApi = `${scope.api}/feature-display-policies`
-        const { page, apiCalls } = await openPage(context, {
+        // 公開フラグが取れない状態では、一覧の応答を保留して「受け取った後の取り直し」だけを数える。
+        const held = state.fe === 'fail' ? deferred() : null
+        const opened = await openPage(context, {
           path: `${scope.base}/modules`, mode: state.fe, actor: ADMIN_ACTOR,
+          holds: held ? { [catalogApi]: held.promise } : {},
           extraFixtures: { [catalogApi]: catalog(state.be), [policyApi]: { features: [] } },
           viewHeaders: { [catalogApi]: state.be, [policyApi]: state.be },
         })
+        const { page } = opened
+        const refetched = held ? await releaseAfterFlagsSettled(opened, catalogApi, held.release) : null
         const main = page.locator('main')
         await expect(main.getByText(IN_SCOPE_MODULE.name, { exact: true }), '一覧が描画されること').toBeVisible()
         await page.waitForLoadState('networkidle')
@@ -584,11 +620,8 @@ test.describe('先行リリース動的番人: 機能設定の直打ち（CMP-26
           .toHaveCount(state.be === 'OPEN' ? 1 : 0)
         await expect(main.getByText('有料プラン', { exact: true }), '有料の札は開放版だけ').toHaveCount(state.be === 'OPEN' ? 1 : 0)
         await expect(main.getByText('利用できません', { exact: true }), '閉鎖版は閉鎖中の文言').toHaveCount(state.be === 'OPEN' ? 0 : 1)
-        if (state.fe === 'fail') {
-          // 公開フラグが未確定のまま表示版を受け取ったら、公開フラグを取り直す。
-          await expect.poll(() => flagsRefetchedAfter(apiCalls(), catalogApi), { message: '公開フラグの取り直し' })
-            .toBeGreaterThan(0)
-        }
+        // 公開フラグが未確定のまま表示版を受け取ったら、公開フラグを取り直す。
+        if (refetched) await expect.poll(refetched, { message: '公開フラグの取り直し' }).toBeGreaterThan(0)
         await page.close()
       })
     }
@@ -672,8 +705,10 @@ test.describe('先行リリース動的番人: 通知設定の直打ち（CMP-26
     test(`/settings/notifications（${state.title}）: BE の表示版の種別を出し、同じ版を添えて保存する`, async ({ context }) => {
       expect(matchesExtendedScopeClosure('/settings/notifications'), '通知設定は範囲内').toBe(false)
       const shown = state.be === 'OPEN' ? [IN_SCOPE_NOTIFICATION, OUT_OF_SCOPE_NOTIFICATION] : [IN_SCOPE_NOTIFICATION]
-      const { page, apiCalls } = await openPage(context, {
+      const held = state.fe === 'fail' ? deferred() : null
+      const opened = await openPage(context, {
         path: '/settings/notifications', mode: state.fe, actor: ADMIN_ACTOR,
+        holds: held ? { [NOTIFICATION_TYPES_API]: held.promise } : {},
         extraFixtures: {
           [NOTIFICATION_TYPES_API]: shown,
           '/api/v1/notification-settings': { priorityAutoDelivery: true },
@@ -681,6 +716,8 @@ test.describe('先行リリース動的番人: 通知設定の直打ち（CMP-26
         viewHeaders: { [NOTIFICATION_TYPES_API]: state.be },
         writeFixtures: { [NOTIFICATION_TYPES_API]: { updatedCount: shown.length, ignoredLockedCount: 0 } },
       })
+      const { page } = opened
+      const refetched = held ? await releaseAfterFlagsSettled(opened, NOTIFICATION_TYPES_API, held.release) : null
       const main = page.locator('main')
       await expect(main.getByText(IN_SCOPE_NOTIFICATION.label, { exact: true }), '一覧が描画されること').toBeVisible()
       await page.waitForLoadState('networkidle')
@@ -693,9 +730,7 @@ test.describe('先行リリース動的番人: 通知設定の直打ち（CMP-26
       expect(request.postDataJSON(), '表示している種別だけを送る').toEqual({
         preferences: shown.map(n => ({ notificationType: n.notificationType, channelOverride: false, isEnabled: true })),
       })
-      if (state.fe === 'fail') {
-        expect(flagsRefetchedAfter(apiCalls(), NOTIFICATION_TYPES_API), '公開フラグの取り直し').toBeGreaterThan(0)
-      }
+      if (refetched) await expect.poll(refetched, { message: '公開フラグの取り直し' }).toBeGreaterThan(0)
       await page.close()
     })
   }
