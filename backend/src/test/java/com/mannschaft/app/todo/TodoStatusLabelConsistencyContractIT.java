@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -28,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -62,6 +64,8 @@ class TodoStatusLabelConsistencyContractIT extends AbstractMySqlIntegrationTest 
     private TodoAssigneeRepository assigneeRepository;
     @Autowired
     private TodoStatusLabelRepository labelRepository;
+    @Autowired
+    private CacheManager cacheManager;
     @PersistenceContext
     private EntityManager em;
 
@@ -87,12 +91,20 @@ class TodoStatusLabelConsistencyContractIT extends AbstractMySqlIntegrationTest 
             saveSystemLabel("着手中", TodoStatusBucket.IN_PROGRESS, 1);
             saveSystemLabel("完了", TodoStatusBucket.COMPLETED, 2);
         }
+        // 同じ context を使う他の IT（seed 無し）が、既定ラベルの空の Map を先にキャッシュしていることがある。
+        clearSystemDefaultLabelCache();
         setAuth(userId);
     }
 
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+        // このテストのラベルはロールバックで消えるため、消えた ID を指すキャッシュを後続の IT へ残さない。
+        clearSystemDefaultLabelCache();
+    }
+
+    private void clearSystemDefaultLabelCache() {
+        Objects.requireNonNull(cacheManager.getCache("systemDefaultLabels")).clear();
     }
 
     @Test
