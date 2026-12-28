@@ -314,26 +314,29 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private enum StatusMutation {
-        TEAM_SINGLE("TEAM", false), TEAM_BULK("TEAM", true),
-        ORG_SINGLE("ORGANIZATION", false), ORG_BULK("ORGANIZATION", true);
+        TEAM_SINGLE("TEAM"), TEAM_BULK("TEAM"),
+        ORG_SINGLE("ORGANIZATION"), ORG_BULK("ORGANIZATION"),
+        ASSIGNEE_STATUS("TEAM"), ASSIGNEE_TOGGLE("ORGANIZATION");
 
         private final String kind;
-        private final boolean bulk;
 
-        StatusMutation(String kind, boolean bulk) {
+        StatusMutation(String kind) {
             this.kind = kind;
-            this.bulk = bulk;
+        }
+
+        private boolean throughAssignee() {
+            return this == ASSIGNEE_STATUS || this == ASSIGNEE_TOGGLE;
         }
     }
 
     @ParameterizedTest
     @org.junit.jupiter.params.provider.EnumSource(StatusMutation.class)
-    @DisplayName("TODO状態変更の認可後・書込前に親削除がcommitしたら403で状態不変")
+    @DisplayName("TODO状態変更の認可後・書込前に親削除がcommitしたら既存の拒否コードで状態不変")
     void scopeLifecycleStatus_削除先行の状態変更は保存しない(StatusMutation mutation) throws Exception {
         LifecycleTodoFixture fixture = committedLifecycleTodoFixture(mutation.kind);
         AtomicBoolean deleted = new AtomicBoolean();
         try {
-            Long todoId = seedStatusTodo(fixture);
+            Long todoId = seedStatusTodo(fixture, mutation);
             MvcResult result;
             try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
                 String normalized = sql.toLowerCase(Locale.ROOT).stripLeading();
@@ -344,13 +347,14 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
                     deletion.executeWithoutResult(status -> deleteLifecycleScope(fixture));
                 }
             })) {
-                result = changeLifecycleTodoStatus(fixture, todoId, mutation.bulk);
+                result = changeLifecycleTodoStatus(fixture, todoId, mutation);
             }
             assertThat(deleted).as("実認可後、状態更新前に親削除を確定した").isTrue();
             assertLifecycleScopeDeleted(fixture);
-            assertThat(result.getResponse().getStatus()).isEqualTo(403);
+            assertThat(result.getResponse().getStatus()).isEqualTo(mutation.throughAssignee() ? 404 : 403);
             assertThat(objectMapper.readTree(result.getResponse().getContentAsString())
-                    .path("error").path("code").asText()).isEqualTo("COMMON_002");
+                    .path("error").path("code").asText())
+                    .isEqualTo(mutation.throughAssignee() ? TodoErrorCode.TODO_NOT_FOUND.getCode() : "COMMON_002");
             assertThat(readLifecycleTodoStatus(todoId)).isEqualTo("OPEN");
         } finally {
             cleanLifecycleTodoFixture(fixture);
@@ -363,34 +367,51 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
     void scopeLifecycleStatus_状態変更が先なら親削除を待たせる(StatusMutation mutation) throws Exception {
         LifecycleTodoFixture fixture = committedLifecycleTodoFixture(mutation.kind);
         try (var executor = Executors.newFixedThreadPool(2)) {
-            Long todoId = seedStatusTodo(fixture);
+            Long todoId = seedStatusTodo(fixture, mutation);
             MvcResult result = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor,
                     lifecycleTransactionManager, em, sql -> sql.stripLeading().startsWith("update todos"),
-                    () -> changeLifecycleTodoStatus(fixture, todoId, mutation.bulk), () -> deleteLifecycleScope(fixture));
+                    () -> changeLifecycleTodoStatus(fixture, todoId, mutation), () -> deleteLifecycleScope(fixture));
             assertThat(result.getResponse().getStatus()).isEqualTo(200);
-            assertThat(readLifecycleTodoStatus(todoId)).isEqualTo("IN_PROGRESS");
+            assertThat(readLifecycleTodoStatus(todoId)).isEqualTo(mutation == StatusMutation.ASSIGNEE_TOGGLE ? "COMPLETED" : "IN_PROGRESS");
             assertLifecycleScopeDeleted(fixture);
         } finally {
             cleanLifecycleTodoFixture(fixture);
         }
     }
 
-    private Long seedStatusTodo(LifecycleTodoFixture fixture) throws Exception {
+    private Long seedStatusTodo(LifecycleTodoFixture fixture, StatusMutation mutation) throws Exception {
         MvcResult result = createLifecycleTodo(fixture);
         assertThat(result.getResponse().getStatus()).isEqualTo(201);
-        return objectMapper.readTree(result.getResponse().getContentAsString()).path("data").path("id").longValue();
+        Long todoId = objectMapper.readTree(result.getResponse().getContentAsString()).path("data").path("id").longValue();
+        if (mutation.throughAssignee()) {
+            new TransactionTemplate(lifecycleTransactionManager).executeWithoutResult(status ->
+                    em.createNativeQuery("""
+                            INSERT INTO todo_assignees (todo_id, user_id, assigned_by, created_at)
+                            VALUES (:todoId, :actor, :actor, CURRENT_TIMESTAMP)
+                            """).setParameter("todoId", todoId).setParameter("actor", fixture.actor()).executeUpdate());
+        }
+        return todoId;
     }
 
-    private MvcResult changeLifecycleTodoStatus(LifecycleTodoFixture fixture, Long todoId, boolean bulk) {
-        String path = fixture.kind().equals("TEAM")
+    private MvcResult changeLifecycleTodoStatus(LifecycleTodoFixture fixture, Long todoId, StatusMutation mutation) {
+        String scopePath = fixture.kind().equals("TEAM")
                 ? "/api/v1/teams/" + fixture.slug() + "/todos"
                 : "/api/v1/organizations/" + fixture.scopeId() + "/todos";
+        String path = switch (mutation) {
+            case TEAM_BULK, ORG_BULK -> scopePath + "/bulk-status";
+            case TEAM_SINGLE, ORG_SINGLE -> scopePath + "/" + todoId + "/status";
+            case ASSIGNEE_STATUS -> "/api/v1/todos/" + todoId + "/status";
+            case ASSIGNEE_TOGGLE -> "/api/v1/todos/" + todoId + "/toggle";
+        };
+        Map<String, ?> request = switch (mutation) {
+            case TEAM_BULK, ORG_BULK -> Map.of("todoIds", List.of(todoId), "status", "IN_PROGRESS");
+            case ASSIGNEE_TOGGLE -> Map.of("completed", true);
+            default -> Map.of("status", "IN_PROGRESS");
+        };
         setAuth(fixture.actor());
         try {
-            return mockMvc.perform(patch(path + (bulk ? "/bulk-status" : "/" + todoId + "/status"))
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(json(bulk ? Map.of("todoIds", List.of(todoId), "status", "IN_PROGRESS")
-                            : Map.of("status", "IN_PROGRESS")))).andReturn();
+            return mockMvc.perform(patch(path)
+                    .contentType(MediaType.APPLICATION_JSON).content(json(request))).andReturn();
         } catch (Exception failure) {
             throw new IllegalStateException("実HTTPでTODO状態を変更する試験に失敗", failure);
         } finally {

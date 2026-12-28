@@ -678,14 +678,14 @@ public class TodoService {
         return new TodoMutationScope(todo.getScopeType(), todo.getScopeId(), 0L);
     }
 
-    private void lockMutationScope(TodoMutationScope scope) {
+    void lockMutationScope(TodoMutationScope scope) {
         if (scope.scopeType() != TodoScopeType.PERSONAL) {
             scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.valueOf(scope.scopeType().name()),
                     scope.scopeId(), scope.generation(), scope.rejectionCode());
         }
     }
 
-    private void requireSameMutationScope(TodoScopeType type, Long id, TodoMutationScope scope) {
+    void requireSameMutationScope(TodoScopeType type, Long id, TodoMutationScope scope) {
         if (type != scope.scopeType() || !java.util.Objects.equals(id, scope.scopeId())) {
             throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
         }

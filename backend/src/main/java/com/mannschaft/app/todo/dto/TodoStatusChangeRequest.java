@@ -2,6 +2,9 @@ package com.mannschaft.app.todo.dto;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.mannschaft.app.todo.service.TodoMutationScope;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
 import lombok.Getter;
 
@@ -13,6 +16,23 @@ import lombok.Getter;
  */
 @Getter
 public class TodoStatusChangeRequest {
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    private TodoMutationScope mutationScope;
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    public TodoStatusChangeRequest withMutationScope(TodoMutationScope scope) {
+        this.mutationScope = java.util.Objects.requireNonNull(scope);
+        return this;
+    }
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    public TodoMutationScope getMutationScope() {
+        return mutationScope;
+    }
 
     /**
      * 直接指定するステータス（後方互換）。
