@@ -9,3 +9,4 @@ ALTER TABLE chat_messages ADD FULLTEXT INDEX ft_msg_body (body) WITH PARSER ngra
 ALTER TABLE bulletin_threads ADD FULLTEXT INDEX ft_bulletin_threads_title_body (title, body) WITH PARSER ngram;
 ALTER TABLE blog_posts ADD FULLTEXT INDEX ft_bp_title_body (title, body) WITH PARSER ngram;
 ALTER TABLE shared_files ADD FULLTEXT INDEX ft_shared_files_name_description (name, description) WITH PARSER ngram;
+ALTER TABLE kb_pages ADD FULLTEXT INDEX ft_kbp_search (title, body) WITH PARSER ngram;

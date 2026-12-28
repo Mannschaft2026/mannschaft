@@ -20198,6 +20198,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrganizationKbPageTree"];
+        put?: never;
+        post: operations["createOrganizationKbPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/revisions/{revisionId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["restoreOrganizationKbRevision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["pinOrganizationKbPage"];
+        delete: operations["unpinOrganizationKbPage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/favorite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addOrganizationKbFavorite"];
+        delete: operations["removeOrganizationKbFavorite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{orgId}/events": {
         parameters: {
             query?: never;
@@ -31830,6 +31894,70 @@ export interface paths {
         head?: never;
         /** イベント更新 */
         patch: operations["updateEvent_2"];
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrganizationKbPage"];
+        put?: never;
+        post?: never;
+        delete: operations["deleteOrganizationKbPage"];
+        options?: never;
+        head?: never;
+        patch: operations["updateOrganizationKbPage"];
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["publishOrganizationKbPage"];
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["moveOrganizationKbPage"];
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["archiveOrganizationKbPage"];
         trace?: never;
     };
     "/api/v1/organizations/{orgId}/events/{eventId}": {
@@ -44670,6 +44798,102 @@ export interface paths {
             cookie?: never;
         };
         get: operations["logsForOrg"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["searchOrganizationKb"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrganizationKbRecentPages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrganizationKbPinnedPages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrganizationKbRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/revisions/{revisionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrganizationKbRevision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/favorites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrganizationKbFavorites"];
         put?: never;
         post?: never;
         delete?: never;
@@ -65391,6 +65615,7 @@ export interface components {
             createdBy?: number;
             /** Format: int32 */
             depth?: number;
+            favorited?: boolean;
             icon?: string;
             /** Format: int64 */
             id?: number;
@@ -65399,6 +65624,7 @@ export interface components {
             /** Format: int64 */
             parentId?: number;
             path?: string;
+            pinned?: boolean;
             /** Format: int64 */
             scopeId?: number;
             scopeType?: string;
@@ -82386,6 +82612,7 @@ export interface components {
         EffectivePermissionsResponse: {
             canCreateVoteSession?: boolean;
             canGrantAdminOnlyPermissions?: boolean;
+            canManageConfirmable?: boolean;
             canManageReservations?: boolean;
             permissions?: string[];
             roleName?: string;
@@ -136656,6 +136883,166 @@ export interface operations {
             };
         };
     };
+    getOrganizationKbPageTree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListKbPageSummaryResponse"];
+                };
+            };
+        };
+    };
+    createOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateKbPageRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseKbPageResponse"];
+                };
+            };
+        };
+    };
+    restoreOrganizationKbRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+                revisionId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseKbPageResponse"];
+                };
+            };
+        };
+    };
+    pinOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+        };
+    };
+    unpinOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    addOrganizationKbFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+        };
+    };
+    removeOrganizationKbFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listEvents_3: {
         parameters: {
             query?: {
@@ -158529,6 +158916,148 @@ export interface operations {
             };
         };
     };
+    getOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseKbPageResponse"];
+                };
+            };
+        };
+    };
+    deleteOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateKbPageRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseKbPageResponse"];
+                };
+            };
+        };
+    };
+    publishOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseKbPageResponse"];
+                };
+            };
+        };
+    };
+    moveOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveKbPageRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    archiveOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseKbPageResponse"];
+                };
+            };
+        };
+    };
     getEvent_1: {
         parameters: {
             query?: never;
@@ -178014,6 +178543,143 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponseLineMessageLogResponse"];
+                };
+            };
+        };
+    };
+    searchOrganizationKb: {
+        parameters: {
+            query: {
+                keyword: string;
+            };
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListKbPageSummaryResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationKbRecentPages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListKbPageSummaryResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationKbPinnedPages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListKbPageSummaryResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationKbRevisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListKbPageRevisionSummaryResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationKbRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+                revisionId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseKbPageRevisionResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationKbFavorites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListKbPageSummaryResponse"];
                 };
             };
         };

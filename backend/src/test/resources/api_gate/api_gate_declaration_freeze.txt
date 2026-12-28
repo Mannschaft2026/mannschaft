@@ -305,6 +305,10 @@ HTTP|com.mannschaft.app.knowledgebase.controller.KbPageController|0|12
 HTTP|com.mannschaft.app.knowledgebase.controller.KbRevisionController|0|3
 HTTP|com.mannschaft.app.knowledgebase.controller.KbSearchController|0|2
 HTTP|com.mannschaft.app.knowledgebase.controller.KbTemplateController|0|4
+HTTP|com.mannschaft.app.knowledgebase.controller.OrganizationKbFavoriteController|0|3
+HTTP|com.mannschaft.app.knowledgebase.controller.OrganizationKbPageController|0|12
+HTTP|com.mannschaft.app.knowledgebase.controller.OrganizationKbRevisionController|0|3
+HTTP|com.mannschaft.app.knowledgebase.controller.OrganizationKbSearchController|0|1
 HTTP|com.mannschaft.app.landing.controller.PublicStatsController|1|1
 HTTP|com.mannschaft.app.line.controller.LineBotConfigController|0|12
 HTTP|com.mannschaft.app.line.controller.LineWebhookController|0|1

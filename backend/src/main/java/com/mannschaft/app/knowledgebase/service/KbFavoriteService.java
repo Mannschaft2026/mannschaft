@@ -1,8 +1,9 @@
 package com.mannschaft.app.knowledgebase.service;
 
-import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.knowledgebase.KnowledgeBaseErrorCode;
+import com.mannschaft.app.knowledgebase.KnowledgeBaseMapper;
+import com.mannschaft.app.knowledgebase.dto.KbPageSummaryResponse;
 import com.mannschaft.app.knowledgebase.entity.KbPageEntity;
 import com.mannschaft.app.knowledgebase.entity.KbPageFavoriteEntity;
 import com.mannschaft.app.knowledgebase.repository.KbPageFavoriteRepository;
@@ -29,35 +30,32 @@ public class KbFavoriteService {
 
     private final KbPageRepository pageRepository;
     private final KbPageFavoriteRepository favoriteRepository;
+    private final KnowledgeBaseMapper mapper;
 
     /**
-     * ユーザーのお気に入りページ一覧を取得する。
+     * 自分のお気に入りのうち、指定スコープの閲覧できるページを、登録の新しい順に取得する。
      */
-    public ApiResponse<List<KbPageEntity>> getFavorites(Long userId, String scopeType, Long scopeId) {
-        List<KbPageFavoriteEntity> favorites =
-                favoriteRepository.findByUserIdOrderByCreatedAtDesc(userId);
-
-        List<Long> pageIds = favorites.stream()
+    public List<KbPageSummaryResponse> getFavorites(Long userId, String scopeType, Long scopeId, boolean admin) {
+        List<Long> pageIds = favoriteRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
                 .map(KbPageFavoriteEntity::getKbPageId)
                 .toList();
-
-        List<KbPageEntity> pages = pageRepository.findAllById(pageIds).stream()
+        return pageRepository.findAllInOrder(pageIds).stream()
                 .filter(p -> p.getScopeType().equals(scopeType) && p.getScopeId().equals(scopeId))
-                .filter(p -> p.getDeletedAt() == null)
+                .filter(p -> KbAccessGuard.isVisible(p, admin))
+                .map(mapper::toSummaryResponse)
                 .toList();
-
-        return ApiResponse.of(pages);
     }
 
     /**
-     * お気に入りを追加する。
-     * ページ存在確認・重複確認・上限確認を行う。
+     * お気に入りを追加する。同じスコープの閲覧できるページだけを受ける（別スコープは KB_001、閲覧不可は KB_002）。
      */
     @Transactional
-    public void addFavorite(Long pageId, Long userId) {
-        // ページ存在確認
-        pageRepository.findByIdAndDeletedAtIsNull(pageId)
+    public void addFavorite(Long pageId, String scopeType, Long scopeId, Long userId, boolean admin) {
+        KbPageEntity page = pageRepository.findByIdAndScopeTypeAndScopeIdAndDeletedAtIsNull(pageId, scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(KnowledgeBaseErrorCode.KB_001));
+        if (!KbAccessGuard.isVisible(page, admin)) {
+            throw new BusinessException(KnowledgeBaseErrorCode.KB_002);
+        }
 
         // 重複確認
         if (favoriteRepository.findByKbPageIdAndUserId(pageId, userId).isPresent()) {
@@ -80,10 +78,17 @@ public class KbFavoriteService {
     }
 
     /**
-     * お気に入りを削除する（物理削除）。
+     * お気に入りを削除する（物理削除）。登録後に見えなくなった・削除されたページも、自分の登録は外せる。
+     *
+     * <p>別スコープのページ（論理削除済みを含む）の登録は消さない。ページ番号の有無を推測させないため、
+     * 別スコープ・不在・未登録のいずれもエラーにせず何もしない（応答は常に同じ）。</p>
      */
     @Transactional
-    public void removeFavorite(Long pageId, Long userId) {
+    public void removeFavorite(Long pageId, String scopeType, Long scopeId, Long userId) {
+        if (pageRepository.countInOtherScope(pageId, scopeType, scopeId) > 0) {
+            return;
+        }
+
         favoriteRepository.findByKbPageIdAndUserId(pageId, userId)
                 .ifPresent(favorite -> {
                     favoriteRepository.delete(favorite);

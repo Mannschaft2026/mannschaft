@@ -28,6 +28,11 @@ interface EffectivePermissions {
    * 返さない旧 BE・組織スコープでは undefined。
    */
   canManageReservations?: boolean
+  /**
+   * クイック確認（確認通知）を管理できるか（CMP-261020-1531。BE の hasAdminOrPermissionInScope(…, SEND_NOTIFICATION)、
+   * 送信・宛先プレビューの門と同じ値）。チームと組織の両方で返す。返さない旧 BE では undefined。
+   */
+  canManageConfirmable?: boolean
 }
 
 export function useRoleAccess(
@@ -45,6 +50,17 @@ export function useRoleAccess(
   const scopeAdminOrDeputyFromApi = ref<boolean | null>(null)
   /** 予約の管理可否（BE の門の値）。取得したスコープと組で持ち、別スコープの値を使わない。 */
   const manageReservationsAccess = shallowRef<{ scopeId: string; allowed: boolean | null } | null>(null)
+  /**
+   * クイック確認の管理可否（BE の判定値）と、その取得元スコープ。返さない旧 BE は allowed=null、未取得・取得失敗は null。
+   * 反映のたびに新しい値か null で必ず上書きし、旧い true を残さない（CMP-261020-1531 AC-05(c)）。
+   * 取得元スコープを持つのは、異なるスコープの資格を使用しないための一致確認（資格は取得元と現在のスコープが一致する間だけ使う）。
+   */
+  const confirmableAccess = shallowRef<{ scopeId: string; allowed: boolean | null } | null>(null)
+  /**
+   * クイック確認の資格の世代。スコープが変わるたびに進め、切替前に出した要求の応答では資格を復元しない。
+   * watchScope:false では requestSeq を進めない（他の権限値の手動取得の契約を変えない）ため、資格の失効だけ別に数える。
+   */
+  let confirmableEpoch = 0
   const loading = ref(false)
   /**
    * ロール解決が完了したか（成功・失敗いずれでも true）。roleName=null は「読込中」「未所属」
@@ -90,6 +106,7 @@ export function useRoleAccess(
 
   async function runLoad(seq: number, requestedId: string): Promise<LoadResult> {
     const isCurrent = () => seq === requestSeq && resolvedId.value === requestedId
+    const epoch = confirmableEpoch
     loading.value = true
     let result: LoadResult
     try {
@@ -113,6 +130,13 @@ export function useRoleAccess(
           scopeId: requestedId,
           allowed: typeof response.data.canManageReservations === 'boolean' ? response.data.canManageReservations : null,
         }
+        // 要求後にスコープが変わっていたら（元のスコープへ戻った場合を含む）資格は復元しない
+        confirmableAccess.value = epoch === confirmableEpoch
+          ? {
+              scopeId: requestedId,
+              allowed: typeof response.data.canManageConfirmable === 'boolean' ? response.data.canManageConfirmable : null,
+            }
+          : null
       }
       result = { ok: true }
     }
@@ -128,6 +152,7 @@ export function useRoleAccess(
         voteCreationAccess.value = null
         scopeAdminOrDeputyFromApi.value = null
         manageReservationsAccess.value = null
+        confirmableAccess.value = null
       }
       result = { ok: false, error }
     }
@@ -193,13 +218,21 @@ export function useRoleAccess(
   )
 
   /**
-   * 確認通知（クイック確認）の管理画面に入れるか。BE の ConfirmableScopeAuthorizer と同じく
-   * ADMIN、または SEND_NOTIFICATION 権限を持つ者。画面ガード（confirmable-notification-guard）と
-   * 導線（ConfirmableCirculationGuide の表示）の双方がここを参照し、判定を二重定義しない。
+   * 確認通知（クイック確認）を管理できるか（CMP-261020-1531）。BE が返す判定値
+   * {@code canManageConfirmable}（送信・宛先プレビューの門 hasAdminOrPermissionInScope(…, SEND_NOTIFICATION) と同じ値）を
+   * そのまま使い、明示的な false を代用の式で上書きしない。値を返さない旧 BE だけ
+   * isScopeAdmin || (DEPUTY_ADMIN && SEND_NOTIFICATION) で代用する（委任なしの DEPUTY_ADMIN は false になる既知の制約）。
+   * 未取得・取得失敗、または取得元スコープが現在のスコープと一致しない間（watchScope:false でのスコープ変更後、再取得前）は、
+   * API の値も代用の式も使わず false にする。
+   * サイドバー（access 'confirmable-manage'）・画面ガード（confirmable-notification-guard）・
+   * 導線（ConfirmableCirculationGuide の表示）がここを参照し、判定を二重定義しない。
    */
-  const canManageConfirmable = computed(() =>
-    isAdmin.value || can('SEND_NOTIFICATION'),
-  )
+  const canManageConfirmable = computed(() => {
+    const access = confirmableAccess.value
+    if (access === null || access.scopeId !== resolvedId.value) return false
+    return access.allowed
+      ?? (isScopeAdmin.value || (roleName.value === 'DEPUTY_ADMIN' && can('SEND_NOTIFICATION')))
+  })
 
   /** ADMIN/DEPUTY_ADMIN/MEMBER は書き込み可（SUPPORTER/GUEST は不可） */
   const isMember = computed(() =>
@@ -217,9 +250,18 @@ export function useRoleAccess(
     voteCreationAccess.value = null
     scopeAdminOrDeputyFromApi.value = null
     manageReservationsAccess.value = null
+    confirmableAccess.value = null
     roleResolved.value = false
     roleLoadFailed.value = false
     loading.value = false
+  }
+  if (isRef(scopeId)) {
+    // 自動の再取得の有無（watchScope）とは分離して、スコープが変わったらクイック確認の資格を必ず失効させる
+    // （watchScope:false で A → B → A と戻っても、再取得するまで A の資格を復活させない）。
+    watch(scopeId, () => {
+      ++confirmableEpoch
+      confirmableAccess.value = null
+    }, { flush: 'sync' })
   }
   if (isRef(scopeId) && options.watchScope !== false) {
     watch(scopeId, (newId) => {
