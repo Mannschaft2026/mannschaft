@@ -25,6 +25,15 @@
       "recipients": "Recipients",
       "no_recipients": "No recipients",
       "attachments": "Attachments",
+      "attachment": {
+        "unnamed": "Untitled attachment",
+        "download_label": "Save {name}",
+        "preparing": "Preparing…",
+        "preparing_label": "Preparing to save {name}",
+        "download_failed": "Could not save the attachment. Please try again.",
+        "list_failed": "Could not load the attachments.",
+        "retry": "Retry"
+      },
       "comments": "Comments",
       "no_comments": "No comments yet",
       "stamp": {

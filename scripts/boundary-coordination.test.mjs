@@ -351,3 +351,170 @@ test('計測免除AC4: status APIと実CLI全体・gradleに裁可と基準計�
     assert.match(status.dependencyWaivers[0].measurement, /基準計測未完了.*性能未実証/);
   }
 });
+
+const limitedEvidence = 'PR #5000 / BoundaryFreezeの対象辺 / 返済後の実測で削除可能';
+const limitedOptions = { resource: 'limited-edit', acquire: true, kind: 'freeze-delete', evidence: limitedEvidence };
+function limitedReady(lanes = ['L2-actionmemo']) {
+  let s = claim(readyState(lanes), 'repayment-a');
+  return update(s, 'L2-actionmemo', { state: 'working' });
+}
+test('限定編集: L2 working ownerが2資源を原子的に予約し既存形式へ監査を追記する', () => {
+  const before = limitedReady();
+  for (const kind of ['freeze-delete', 'regenerate', 'count-decrease']) {
+    const s = update(before, 'L2-actionmemo', { ...limitedOptions, kind, ...(kind === 'count-decrease' ? { before: '50', after: '49', measured: '49' } : {}) });
+    assert.deepEqual(s.lanes['L2-actionmemo'].held, ['architecture', 'freeze-constants']);
+    assert.match(s.lanes['L2-actionmemo'].note, new RegExp(kind));
+    assert.ok(s.lanes['L2-actionmemo'].note.includes(owner));
+    assert.ok(s.lanes['L2-actionmemo'].note.includes(limitedEvidence));
+    assert.equal(s.schema, before.schema); assert.equal(s.manifest, before.manifest);
+    assert.deepEqual(Object.keys(s), Object.keys(before));
+    assert.throws(() => update(s, 'L2-actionmemo', limitedOptions), /予約済み/);
+  }
+});
+test('限定編集: 非owner・非L2・未working・入口未充足・無根拠と混在を拒否する', () => {
+  const s = limitedReady();
+  assert.throws(() => update(s, 'L2-actionmemo', { ...limitedOptions, owner: other }), /ownerではない/);
+  const foundation = claim(readyState(['L1-G']), 'foundation');
+  assert.throws(() => update(foundation, 'L1-G', limitedOptions), /L2/);
+  assert.throws(() => update(update(s, 'L2-actionmemo', { state: 'paused' }), 'L2-actionmemo', limitedOptions), /working/);
+  const blocked = structuredClone(s); blocked.gates['wave-actionmemo'] = '';
+  assert.throws(() => update(blocked, 'L2-actionmemo', limitedOptions), /入口/);
+  for (const options of [{ evidence: '' }, { evidence: 'PR #5000' }, { kind: 'unknown' }, { state: 'working' }, { free: true }, { before: 50 }, { note: '混在' }, { gate: 'wave-actionmemo' }]) {
+    assert.throws(() => update(s, 'L2-actionmemo', { ...limitedOptions, ...options }));
+  }
+  assert.throws(() => update(s, 'L2-actionmemo', { kind: 'freeze-delete', note: '資源なし' }), /limited-edit/);
+});
+test('限定編集: count-decreaseは厳格な非負整数と実測一致の減少だけを許す', () => {
+  const s = limitedReady(); const args = { ...limitedOptions, kind: 'count-decrease', before: 50, after: 49, measured: 49 };
+  assert.deepEqual(update(s, 'L2-actionmemo', { ...args, before: 1, after: 0, measured: 0 }).lanes['L2-actionmemo'].held, ['architecture', 'freeze-constants']);
+  for (const value of [undefined, '', ' ', '-1', -1, 1.5, '49.0', '5e1', '+50', '050', '49x', NaN, Infinity, true, null, '9007199254740992']) {
+    for (const field of ['before', 'after', 'measured']) assert.throws(() => update(s, 'L2-actionmemo', { ...args, [field]: value }), /非負整数|減少|実測/);
+  }
+  for (const options of [{ after: 50, measured: 50 }, { after: 51, measured: 51 }, { measured: 48 }]) assert.throws(() => update(s, 'L2-actionmemo', { ...args, ...options }), /減少|実測/);
+});
+test('限定編集: 他保持者の片側との衝突でも入力stateを変更せず個別経路と片側stateを拒否する', () => {
+  let s = limitedReady(['L2-actionmemo', 'L-SHIME']); s = claim(s, 'closure', other);
+  s = transition(s, manifest, 'update', { owner: other, lane: 'L-SHIME', state: 'working' });
+  const before = structuredClone(s);
+  assert.throws(() => update(s, 'L2-actionmemo', limitedOptions), /共有resource/);
+  assert.deepEqual(s, before);
+  for (const resource of ['architecture', 'freeze-constants']) {
+    assert.throws(() => update(limitedReady(), 'L2-actionmemo', { resource, acquire: true }), /limited-edit/);
+    const broken = limitedReady(); broken.lanes['L2-actionmemo'].held = [resource];
+    assert.throws(() => validateState(broken, manifest), /一括/);
+  }
+});
+test('限定編集: 明示停止・証拠の一括解放とdone・領地release・handoffの整合を保つ', () => {
+  const s = update(limitedReady(), 'L2-actionmemo', limitedOptions);
+  assert.throws(() => update(s, 'L2-actionmemo', { resource: 'limited-edit', free: true, evidence: limitedEvidence }), /停止/);
+  assert.throws(() => update(s, 'L2-actionmemo', { resource: 'architecture', free: true, confirmedStopped: true, evidence: limitedEvidence }), /limited-edit/);
+  const options = { resource: 'limited-edit', free: true, confirmedStopped: true, evidence: limitedEvidence };
+  const freed = update(s, 'L2-actionmemo', options);
+  assert.deepEqual(freed.lanes['L2-actionmemo'].held, []); assert.match(freed.lanes['L2-actionmemo'].note, /限定編集解放/);
+  assert.throws(() => update(freed, 'L2-actionmemo', options), /未予約/);
+  const done = update(s, 'L2-actionmemo', { state: 'done', evidence }); assert.deepEqual(done.lanes['L2-actionmemo'].held, []);
+  assert.ok(done.lanes['L2-actionmemo'].note.includes(limitedEvidence));
+  const released = transition(s, manifest, 'release', { owner, territory: 'repayment-a', evidence, confirmedStopped: true });
+  assert.deepEqual(released.lanes['L2-actionmemo'].held, []);
+  const handed = transition(s, manifest, 'handoff', { owner, territory: 'repayment-a', to: other, evidence, confirmedStopped: true });
+  assert.equal(handed.lanes['L2-actionmemo'].state, 'paused');
+  assert.deepEqual(handed.lanes['L2-actionmemo'].held, ['architecture', 'freeze-constants']);
+});
+
+test('関白AC1: 7領地の進捗・依存先・最新依頼・保持・候補・終結を読取集約する', async () => {
+  const { kanpaku } = await import('./boundary-coordination.mjs');
+  let s = claim(initialState(manifest), 'common-core');
+  s = update(s, 'L1-R', { state: 'blocked', note: '前の依頼\nfoundationへ最新依頼' });
+  s = update(s, 'L4-auth', { state: 'blocked' });
+  s.territories['common-core'].note = '前の領地依頼\n最新の領地依頼';
+  const before = structuredClone(s);
+  const report = kanpaku({ state: s, head: 'snapshot-head' }, manifest);
+  assert.equal(report.head, 'snapshot-head');
+  assert.equal(Object.keys(report.territories).length, 7);
+  assert.equal(report.territories['common-core'].progress.blocked, 2);
+  assert.equal(report.territories['common-core'].latestRequests.territory, '最新の領地依頼');
+  assert.deepEqual(report.territories['common-core'].latestRequests.lanes, [{ lane: 'L1-R', note: 'foundationへ最新依頼' }]);
+  const dependency = report.territories['common-core'].blockers.find(item => item.reason === '依存:L1-A');
+  assert.equal(dependency.territory, 'common-core');
+  assert.equal(dependency.existingOwner, 'existing:L1-A');
+  assert.ok(dependency.lanes.includes('L4-auth'));
+  assert.ok(report.sharedHolds.some(item => item.lane === 'L0-M' && item.existingOwner === 'existing:L0-M'));
+  assert.ok(report.territories.gradle.candidates.some(item => item.lane === 'L1-B'));
+  assert.ok(!report.territories['common-core'].candidates.some(item => item.lane === 'L1-R'));
+  assert.equal(report.closure.state, 'todo');
+  assert.ok(report.closure.blockers.length > 0);
+  assert.match(report.territories['common-core'].next, /status --territory common-core/);
+  assert.deepEqual(report.dependencyWaivers[0].lane, 'L1-B');
+  assert.deepEqual(s, before);
+});
+
+test('関白AC4: 終結resource保持中は他候補を隠し準備レーンの制限を示す', async () => {
+  const { kanpaku } = await import('./boundary-coordination.mjs');
+  let s = claim(readyState([]), 'closure');
+  s = update(s, 'L5-I', { state: 'working' });
+  s = update(s, 'L5-I', { state: 'paused' });
+  s.lanes['L1-B'].state = 'todo';
+  let report = kanpaku({ state: s, head: 'head' }, manifest);
+  assert.equal(report.territories.gradle.candidateCount, 0);
+  s = readyState(['L5-PRE-D']);
+  report = kanpaku({ state: s, head: 'head' }, manifest);
+  assert.match(report.territories.closure.candidates.find(item => item.lane === 'L5-PRE-D').action, /証拠準備のみ/);
+});
+
+test('関白AC2: 完了・作業中・blockedを候補にせず終結済みでは次の着手を示さない', async () => {
+  const { kanpaku } = await import('./boundary-coordination.mjs');
+  let s = claim(readyState(['L1-R', 'L1-B', 'L-SHIME']), 'gradle');
+  s = update(s, 'L1-B', { state: 'working' });
+  s.lanes['L1-R'].state = 'blocked';
+  let report = kanpaku({ state: s, head: 'head' }, manifest);
+  assert.ok(!Object.values(report.territories).flatMap(item => item.candidates).some(item => ['L1-R', 'L1-B'].includes(item.lane)));
+  s = claim(readyState([]), 'closure');
+  s = update(s, 'L5-I', { state: 'done', evidence });
+  report = kanpaku({ state: s, head: 'closed' }, manifest);
+  assert.equal(report.closure.closed, true);
+  assert.equal(Object.values(report.territories).flatMap(item => item.candidates).length, 0);
+  assert.match(report.next, /終結済み/);
+});
+
+test('関白AC3: 実CLIはowner不要で読み取り、台帳ref・作業木・indexを変更しない', async t => {
+  const { c, repo } = await fixture(t);
+  const before = await c.remoteHead();
+  const worktree = await git(repo, ['status', '--porcelain']);
+  const head = await git(repo, ['rev-parse', 'HEAD']);
+  const run = (...args) => exec(process.execPath, [join(repo, script), 'kanpaku', ...args], { cwd: repo, maxBuffer: 2000000 });
+  const result = await run();
+  const report = JSON.parse(result.stdout);
+  assert.equal(Object.keys(report.territories).length, 7);
+  assert.equal(report.head, before);
+  assert.equal(result.stderr, '');
+  for (const args of [['--owner', owner], ['--note', '書込禁止'], ['--state', 'working']]) {
+    await assert.rejects(run(...args), error => error.code === 1 && /kanpaku.*読取専用/.test(error.stderr));
+  }
+  assert.equal(await c.remoteHead(), before);
+  assert.equal(await git(repo, ['rev-parse', 'HEAD']), head);
+  assert.equal(await git(repo, ['status', '--porcelain']), worktree);
+});
+test('限定編集: 別L2の二重予約を拒否し解放後に移管できる', () => {
+  let s = limitedReady(['L2-actionmemo', 'L2-activity']); s = claim(s, 'repayment-b', other);
+  s = transition(s, manifest, 'update', { owner: other, lane: 'L2-activity', state: 'working' });
+  s = update(s, 'L2-actionmemo', limitedOptions);
+  assert.throws(() => update(s, 'L2-activity', { ...limitedOptions, owner: other }), /共有resource/);
+  s = update(s, 'L2-actionmemo', { resource: 'limited-edit', free: true, confirmedStopped: true, evidence: limitedEvidence });
+  s = update(s, 'L2-activity', { ...limitedOptions, owner: other });
+  assert.deepEqual(s.lanes['L2-activity'].held, ['architecture', 'freeze-constants']);
+});
+test('限定編集: 実CLIのkind/count引数と一括解放を一時Git台帳で検証する', async t => {
+  const { c, repo } = await fixture(t);
+  const base = await c.read(); const s = limitedReady();
+  const head = await c.commit(s, base.head); await git(repo, ['push', 'origin', `${head}:${REF}`]);
+  const run = (...args) => exec(process.execPath, [join(repo, script), 'update', '--owner', owner, '--lane', 'L2-actionmemo', '--resource', 'limited-edit', ...args], { cwd: repo, maxBuffer: 2000000 });
+  const before = await c.read();
+  await assert.rejects(run('--acquire', '--kind', 'count-decrease', '--before', '50x', '--after', '49', '--measured', '49', '--evidence', limitedEvidence), error => /非負整数/.test(error.stderr));
+  assert.equal((await c.read()).head, before.head);
+  await run('--acquire', '--kind', 'count-decrease', '--before', '50', '--after', '49', '--measured', '49', '--evidence', 'PR #5001 / backend/src/Boundary.java / 実測で減少');
+  const acquired = (await c.read()).state;
+  assert.deepEqual(acquired.lanes['L2-actionmemo'].held, ['architecture', 'freeze-constants']);
+  assert.match(acquired.lanes['L2-actionmemo'].note, /before: 50 \/ after: 49 \/ measured: 49/);
+  await run('--free', '--confirmed-stopped', '--evidence', limitedEvidence);
+  assert.deepEqual((await c.read()).state.lanes['L2-actionmemo'].held, []);
+});

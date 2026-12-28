@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261120-1051",
+  "scope": "app",
+  "implementation": {
+    "pr": 6553,
+    "sha": "e3f4fb31975d9352d619d7bf331dad42c5cd8c1e"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "既存の提出済み希望を初期値として表示し、未入力日で既存希望を上書きしない",
+      "tests": [
+        {
+          "name": "shift-request.spec.ts",
+          "evidence": "frontend/app/pages/my/shift-request.spec.ts"
+        },
+        {
+          "name": "shiftRequestPlan.spec.ts",
+          "evidence": "frontend/app/utils/shiftRequestPlan.spec.ts"
+        },
+        {
+          "name": "cmp-261120-1051-shift-request-preserve.real.spec.ts",
+          "evidence": "frontend/tests/e2e/real/cmp-261120-1051-shift-request-preserve.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52117094218
+    },
+    {
+      "runId": 52117094265
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261120-1051-exploratory.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261120-1051-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261120-1051-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "再送時に別端末の希望とメモを保持する",
+      "test": "frontend/app/pages/my/shift-request.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261120-1051-exploratory.md",
+      "greenEvidence": "docs/evidence/CMP-261120-1051-exploratory.md"
+    }
+  ]
+}

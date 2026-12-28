@@ -27,6 +27,14 @@
 
 必須チェック5本（Compile & Test / OpenAPI Drift Check / Task-List PR Gate / ER Diagram Drift Check / Secret Scan (gitleaks)）は `merge_group` イベントに対応済み。Secret Scan (gitleaks) は `.github/workflows/pr-light-checks.yml` のジョブ `secret-scan`（2026-12-16 に必須化。PR 軽量検査の他の検査は非必須のまま）。Task-List PR Gate の merge_group 経路は `.github/workflows/task-list-pr-gate-merge-group.yml`（合成コミットの `docs/task-list.md` 構造検査）。merge group の差分は「そのエントリ自身の変更」で判定する（先行エントリは各自の group で検証済み。失敗時は queue が再構築する）。
 
+## 差分の重複を調べるとき（queue 有効・無効共通）
+
+旧 `wait-merge.sh` は比較失敗を `overlap=[]` と誤認するため使わない（CMP-261108-1105）。
+
+1. 予約前に PR の head と比較対象（main など）の ref を `git fetch` し、取得した各コミットの SHA を GitHub 上の最新の SHA（PR は `headRefOid`）と照合する。
+2. 照合した SHA を固定して双方の変更パスを調べる。**差分取得と重複抽出の全工程が成功し、重複が 0 件のときだけ「重複なし」**と判定する。出力が空でも各コマンドの終了コードを確認する。
+3. 予約・投入・マージの直前に両 SHA を再確認する。取得・照合・比較・抽出の失敗や SHA の変化があれば、**auto-merge の予約・queue 投入・マージを止める**。原因を解消し、fetch からやり直す。
+
 ## 投入とマージ（queue 有効時）
 
 ```bash

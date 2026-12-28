@@ -28,6 +28,11 @@ mockNuxtImport('useDisclosureApi', () => () => ({
   }),
   updateDraft,
 }))
+// 画面は管理者・副管理者と確定してから下書きを読む（CMP-261226-1810）
+mockNuxtImport('useApi', () => () => async (url: string) =>
+  url.split('?')[0] === '/api/v1/me/organizations'
+    ? { data: [{ id: 7, slug: 'org-seven' }] }
+    : { data: { roleName: 'ADMIN', permissions: [], scopeAdmin: true, scopeAdminOrDeputy: true } })
 mockNuxtImport('useRoute', () => () => ({ params: { id: '42' }, query: { organizationId: '7' } }))
 
 applyDatePickerManualInputFix(DatePicker)
