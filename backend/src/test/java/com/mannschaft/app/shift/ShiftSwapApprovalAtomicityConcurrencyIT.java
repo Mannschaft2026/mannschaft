@@ -241,7 +241,8 @@ class ShiftSwapApprovalAtomicityConcurrencyIT extends ShiftSwapApprovalTestSuppo
                     new SlotAssignmentMoveRequest(extra, a, 0L, 0L), admin);
             case UPDATE_SLOT -> slotService.updateSlot(slot, new UpdateShiftSlotRequest(null,
                     LocalTime.of(10, 0), null, null, null, List.of(c, a, d), "先行編集"), admin, ids -> { });
-            case DELETE_SLOT -> slotService.deleteSlot(slot);
+            // 公開中の親表に削除済みの枠が残る旧データを同じ競合順で再現する。
+            case DELETE_SLOT -> assertThat(slots.softDeleteById(slot)).isOne();
             case DELETE_PARENT -> scheduleService.deleteSchedule(scheduleOf(slot), admin);
             case THIRD_DUPLICATE -> slotService.patchSlotAssignments(extra,
                     new SlotAssignmentPatchRequest(List.of(b), List.of(), 0L), admin);

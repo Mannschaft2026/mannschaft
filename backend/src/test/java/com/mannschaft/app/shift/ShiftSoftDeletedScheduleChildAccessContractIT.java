@@ -349,6 +349,16 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
     @Test
     @DisplayName("枠DELETEは行を残し割当と枠指定希望だけを論理削除する")
     void 枠単体削除は対象の子だけへ連鎖する() throws Exception {
+        scheduleRepository.findById(liveScheduleId).orElseThrow().startAdjusting();
+        ShiftSlotEntity otherSlot = slotRepository.save(ShiftSlotEntity.builder()
+                .scheduleId(liveScheduleId).slotDate(LocalDate.of(2026, 4, 2))
+                .startTime(LocalTime.of(18, 0)).endTime(LocalTime.of(20, 0)).requiredCount(1).build());
+        ShiftRequestEntity otherRequest = requestRepository.save(ShiftRequestEntity.builder()
+                .scheduleId(liveScheduleId).slotId(otherSlot.getId()).userId(memberId)
+                .slotDate(otherSlot.getSlotDate()).preference(ShiftPreference.PREFERRED).build());
+        ShiftAssignmentEntity otherAssignment = assignmentRepository.save(ShiftAssignmentEntity.builder()
+                .slotId(otherSlot.getId()).userId(memberId).assignedBy(adminId)
+                .status(ShiftAssignmentStatus.CONFIRMED).build());
         ShiftRequestEntity slotRequest = requestRepository.save(ShiftRequestEntity.builder()
                 .scheduleId(liveScheduleId).userId(memberId).slotId(liveSlotId)
                 .slotDate(LocalDate.of(2026, 4, 2)).preference(ShiftPreference.PREFERRED).build());
@@ -375,10 +385,20 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
                 .setParameter("id", liveSlotId).getSingleResult()).isEqualTo(1L);
         assertThat(em.createNativeQuery("SELECT delete_reason FROM shift_requests WHERE id = :id")
                 .setParameter("id", slotRequestId).getSingleResult()).isEqualTo("SLOT_DELETED");
-        assertThat(em.createNativeQuery("SELECT deleted_at FROM shift_assignments WHERE id = :id")
-                .setParameter("id", assignmentId).getSingleResult()).isNotNull();
+        Object slotDeletedAt = deletedAt("shift_slots", liveSlotId);
+        assertThat(slotDeletedAt).isNotNull();
+        assertThat(deletedAt("shift_assignments", assignmentId)).isEqualTo(slotDeletedAt);
+        assertThat(deletedAt("shift_requests", slotRequestId)).isEqualTo(slotDeletedAt);
+        assertThat(deletedAt("shift_slots", otherSlot.getId())).isNull();
+        assertThat(deletedAt("shift_requests", otherRequest.getId())).isNull();
+        assertThat(deletedAt("shift_assignments", otherAssignment.getId())).isNull();
         assertThat(em.createNativeQuery("SELECT deleted_at FROM shift_requests WHERE id = :id")
                 .setParameter("id", dayRequestId).getSingleResult()).isNull();
+    }
+
+    private Object deletedAt(String table, Long id) {
+        return em.createNativeQuery("SELECT deleted_at FROM " + table + " WHERE id = :id")
+                .setParameter("id", id).getSingleResult();
     }
 
     @Test

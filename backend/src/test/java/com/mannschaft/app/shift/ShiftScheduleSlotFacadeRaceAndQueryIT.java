@@ -478,6 +478,9 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
     @EnumSource(value = LockedOp.class, mode = EnumSource.Mode.EXCLUDE, names = {"REMIND", "DELETE_SCHEDULE"})
     @DisplayName("K6: 許可された管理者は認可の後に FOR UPDATE へ進む（FOR UPDATE の中で塞がれ、解放後に完了。remind・スケジュール削除は対象外）")
     void 管理者は認可の後に行ロックを取りに行く(LockedOp op) throws Exception {
+        if (op == LockedOp.DELETE_SLOT) {
+            prepareUnpublishedParent();
+        }
         MockHttpServletRequestBuilder request = lockedOpRequest(op);
         CountDownLatch locked = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -552,8 +555,7 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
     @Test
     @DisplayName("AC-1709-4 公開が親行を先に更新したら行ロックを待つ枠削除は409 SHIFT_012")
     void 親の公開が先にコミットされたら枠削除を拒否する() throws Exception {
-        tx.executeWithoutResult(status -> scheduleRepository.findByIdForUpdate(scheduleId)
-                .orElseThrow().startAdjusting());
+        prepareUnpublishedParent();
         var deletion = tx.execute(status -> {
             scheduleRepository.findByIdForUpdate(scheduleId).orElseThrow().publish(adminId);
             em.flush();
@@ -632,6 +634,11 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
                 jdbc.queryForMap("SELECT deleted_at, delete_reason, updated_at FROM shift_requests WHERE id = ?", requestId));
     }
 
+    private void prepareUnpublishedParent() {
+        tx.executeWithoutResult(status -> scheduleRepository.findByIdForUpdate(scheduleId)
+                .orElseThrow().startAdjusting());
+    }
+
     /** スレッドが今、名前に {@code ForUpdate} を含むメソッド（行ロック付きの読み取り）の中にいるか。 */
     private static boolean isInsideForUpdate(Thread thread) {
         return thread != null && Arrays.stream(thread.getStackTrace())
@@ -703,6 +710,9 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
     }
 
     private void assertMeasuredWrite(MeasuredWrite w, boolean injectForeignSql) throws Exception {
+        if (w == MeasuredWrite.DELETE_SLOT) {
+            prepareUnpublishedParent();
+        }
         long baseline = adminCheckBaseline();
         Measured m = measure(adminId, measuredRequest(w), injectForeignSql);
         if (!injectForeignSql) {
