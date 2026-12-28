@@ -86,6 +86,29 @@ public class S3StorageService implements StorageService {
     }
 
     @Override
+    public String generateDownloadUrl(String s3Key, Duration ttl, String downloadFileName) {
+        try {
+            GetObjectRequest objectRequest = GetObjectRequest.builder()
+                    .bucket(storageProperties.getBucket())
+                    .key(s3Key)
+                    .responseContentDisposition(DownloadContentDisposition.attachment(downloadFileName))
+                    .build();
+
+            GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
+                    .signatureDuration(ttl)
+                    .getObjectRequest(objectRequest)
+                    .build();
+
+            String url = s3Presigner.presignGetObject(presignRequest).url().toString();
+            log.debug("Pre-signed download URL生成（保存名つき）");
+            return url;
+        } catch (Exception e) {
+            log.error("Pre-signed download URL生成失敗（保存名つき）", e);
+            throw new BusinessException(StorageErrorCode.PRESIGNED_URL_FAILED, e);
+        }
+    }
+
+    @Override
     public void upload(String s3Key, byte[] data, String contentType) {
         try {
             PutObjectRequest request = PutObjectRequest.builder()
