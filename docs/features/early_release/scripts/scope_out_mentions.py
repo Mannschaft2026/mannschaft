@@ -221,7 +221,8 @@ def load_messages(root):
 #     先頭が解けないテンプレートは数えない（その値が翻訳関数に届くなら、届いた先の呼び出しで解くか台帳へ送る）。
 #   照合: 解けた型の `*` は `.` を含む任意の文字列。tm() は型の下の部分木も含む。
 
-T_CALLS = {"t", "$t", "te", "tm", "tc", "rt"}
+T_CALLS = {"t", "$t", "te", "$te", "tm", "$tm", "tc", "$tc", "rt", "$rt"}
+CALL_RE = re.compile(r"(?<![\w$])([A-Za-z_$][\w$]*)\s*(?:<[^<>()]*>)?\s*(?:\?\.\s*)?\(")
 SUBTREE_CALLS = {"tm"}
 KEYPATH = "keypath"
 MUSTACHE_RE = re.compile(r"\{\{(.*?)\}\}", re.S)
@@ -253,26 +254,39 @@ def seg_of(text):
 
 
 def code_segments(sf):
-    """[(本文, 種類, 属性名)]。種類は "code"（スクリプト・束縛属性の式・{{ }}）、"static"（静的な属性値）、
+    """[(本文, 種類, 属性名, ファイルの中の位置)]。種類は "code"（スクリプト・束縛属性の式・{{ }}）、"static"（静的な属性値）、
     "keypath"（静的な keypath）、"keypath-bound"（束縛した keypath の式）、"script"（スクリプト）。"""
     if not sf.is_vue:
-        return [(sf.text, "script", None)]
-    out = [(body, "script", None) for _off, body in sf.scripts]
+        return [(sf.text, "script", None, 0)]
+    out = [(body, "script", None, off) for off, body in sf.scripts]
     tpl = sf.template
     for tm in scl.TAG_OPEN_RE.finditer(tpl):
         for am in scl.ATTR_RE.finditer(tm.group(2)):
             name = am.group(1)
-            val = am.group(2) if am.group(2) is not None else am.group(3)
+            gi = 2 if am.group(2) is not None else 3
+            val = am.group(gi)
             if val is None:
                 continue
+            off = tm.start(2) + am.start(gi)
             bound = name.startswith((":", "@", "v-", "#"))
             attr = name.split(":", 1)[-1] if bound and ":" in name else name
             if attr == KEYPATH:
-                out.append((val, "keypath-bound" if bound else "keypath", name))
+                out.append((val, "keypath-bound" if bound else "keypath", name, off))
             else:
-                out.append((val, "code" if bound else "static", name))
+                out.append((val, "code" if bound else "static", name, off))
     masked_tags = scl.TAG_OPEN_RE.sub(lambda m: " " * len(m.group(0)), tpl)
-    out += [(m.group(1), "code", None) for m in MUSTACHE_RE.finditer(masked_tags)]
+    out += [(m.group(1), "code", None, m.start(1)) for m in MUSTACHE_RE.finditer(masked_tags)]
+    return out
+
+
+def bracket_pairs(masked):
+    """{開き括弧の位置: 閉じ括弧の位置}（括弧の種類は区別しない。伏せた本文が前提）。"""
+    out, stack = {}, []
+    for k, ch in enumerate(masked):
+        if ch in "([{":
+            stack.append(k)
+        elif ch in ")]}" and stack:
+            out[stack.pop()] = k
     return out
 
 
@@ -310,7 +324,7 @@ def top_level_split(masked, start, end, sep_re):
     return parts
 
 
-CANONICAL = {"$t": "t", "tc": "t"}
+CANONICAL = {"$t": "t", "tc": "t", "$tc": "t", "$te": "te", "$tm": "tm", "$rt": "rt"}
 ARRAY_METHODS = r"map|flatMap|forEach|filter|find|findLast|some|every|sort|reduce"
 
 
@@ -377,8 +391,9 @@ def blank_type_decls(masked, text):
 class Binder:
     """名前の束縛 1 件。kind は decl（右辺を持つ宣言・代入）・param（関数の引数）・loop（配列の要素）・other（辿らない）。"""
 
-    def __init__(self, kind, seg_id, span=None, rhs=None, func=None, index=0, arr=None, template_only=False):
+    def __init__(self, kind, seg_id, span=None, rhs=None, func=None, index=0, arr=None, template_only=False, const=False):
         self.kind = kind
+        self.const = const
         self.seg_id = seg_id
         self.span = span
         self.rhs = rhs
@@ -397,27 +412,36 @@ class FileIndex:
     def __init__(self, sf, rel):
         self.rel = rel
         self.is_vue = sf.is_vue
-        self.segs = []  # [(Seg, kind, attr, parent_id, pos_in_parent)]
-        for text, kind, attr in code_segments(sf):
-            self._add_seg(text, kind, attr, None, None)
+        self.segs = []  # [(Seg, kind, attr, parent_id, pos_in_parent, ファイルの中の位置)]
+        for text, kind, attr, off in code_segments(sf):
+            self._add_seg(text, kind, attr, None, None, off)
         scripts = "\n".join(s.masked for s, kind, *_ in self.segs if kind == "script")
         self.aliases = {n: canonical(n) for n in T_CALLS}
         self.aliases.update(i18n_aliases(scripts))
+        # 直接代入の別名（`const msgs = tm`）。別名の別名も辿る
+        for _ in range(6):
+            grown = False
+            for m in re.finditer(r"\b(?:const|let|var)\s+(%s)\s*(?::[^=\n]{0,80})?=\s*(%s)\s*(?=[;\n),}]|$)" % (IDENT, IDENT), scripts):
+                if m.group(2) in self.aliases and self.aliases.get(m.group(1)) != self.aliases[m.group(2)]:
+                    self.aliases[m.group(1)] = self.aliases[m.group(2)]
+                    grown = True
+            if not grown:
+                break
         self.exported = set(re.findall(r"\bexport\s+(?:default\s+)?(?:async\s+)?(?:function\s*\*?|const|let|var)\s+(%s)"
                                        % IDENT, scripts))
         self.calls = {}        # 関数名 → [引数の本文の一覧]
         self.value_refs = set()
         self.binders = {}      # 名前 → [Binder]
         self.functions = {}    # 関数名 → [(seg_id, span)]
-        self.t_args = []       # [(第 1 引数の本文, 元の翻訳関数名, seg_id, 位置)]
-        for i, (s, kind, attr, _p, _q) in enumerate(self.segs):
+        self.t_args = []       # [(第 1 引数の本文, 元の翻訳関数名, seg_id, 位置, ファイルの中の位置)]
+        for i, (s, kind, attr, _p, _q, off) in enumerate(self.segs):
             if kind == "static":
                 continue
             if kind == "keypath":
-                self.t_args.append((json.dumps(s.text), KEYPATH, i, 0))
+                self.t_args.append((json.dumps(s.text), KEYPATH, i, 0, off))
                 continue
             if kind == "keypath-bound":
-                self.t_args.append((s.text, KEYPATH, i, 0))
+                self.t_args.append((s.text, KEYPATH, i, 0, off))
             if attr is not None and (attr == "v-for"):
                 self._vfor(s.text, i)  # 元の式の中の呼び出しは下の _index で拾う
             if attr is not None and (attr.startswith("#") or attr.startswith("v-slot") or attr == "slot-scope"):
@@ -438,26 +462,97 @@ class FileIndex:
                     continue
                 self.value_refs.add(m.group(1))
 
+    # --- 変更の可能性 -------------------------------------------------------------------------
+
+    READ_METHODS = {"map", "flatMap", "forEach", "filter", "find", "findIndex", "findLast", "findLastIndex", "some",
+                    "every", "includes", "indexOf", "lastIndexOf", "slice", "concat", "join", "at", "reduce", "entries",
+                    "keys", "values", "toString", "length"}
+
+    def may_mutate(self, name, loop=False):
+        """ファイルの中で name の指すものが変わりうるか。参照が全て読むだけだと示せなければ True。
+        loop は配列のメソッドの引数（ループ変数）で、引数の位置そのものも読むだけとみなす。"""
+        rx = re.compile(r"(?<![\w$.])%s(?![\w$])" % re.escape(name))
+        for s, kind, attr, *_rest in self.segs:
+            if kind in ("static", "keypath"):
+                continue
+            m_text = blank_type_decls(s.masked, s.text)
+            for m in rx.finditer(m_text):
+                if attr is not None and attr.startswith("v-model"):
+                    return True
+                before = m_text[max(0, m.start() - 20):m.start()]
+                rest = m_text[m.end():m.end() + 200]
+                if re.search(r"\b(?:const|let|var)\s+$", before) and re.match(r"\s*(?::[^=\n]{0,80})?=(?![=>])", rest):
+                    continue  # 宣言そのもの
+                if re.search(r"\b(?:in|of)\s+$", before):
+                    continue  # v-for / for-of の元
+                if loop and re.match(r"\s*(?:,[^)]*\))?\s*(?:in|of)\b", rest):
+                    continue  # v-for の変数そのもの
+                if loop and (re.match(r"\s*(?:[,)]|=>|:)", rest) and re.search(r"[(,]\s*$|^\s*$", before)
+                             or re.match(r"\s*=>", rest)):
+                    continue  # ループ変数の引数の位置
+                if re.search(r"(?:\+\+|--)\s*$", before):
+                    return True
+                k = 0
+                ok = False
+                while True:
+                    mm = re.match(r"\s*\??\.\s*(%s)" % IDENT, rest[k:])
+                    if not mm:
+                        break
+                    member = mm.group(1)
+                    k += mm.end()
+                    tail = rest[k:]
+                    if re.match(r"\s*(?:=(?![=>])|\+\+|--|(?:\*\*|<<|>>>?|\?\?|\|\||&&|[-+*/%&|^])=)", tail):
+                        return True
+                    if re.match(r"\s*(?:\?\.\s*)?\(", tail):
+                        if member in self.READ_METHODS:
+                            ok = True
+                            break
+                        return True
+                    if member == "value":
+                        continue
+                    # 宣言でない分割代入の的（`({ k: x.k } = y)`）
+                    if re.match(r"\s*[,}\]]", tail) and re.search(r"[}\]]\s*\)?\s*=(?![=>])", tail.split("\n")[0]):
+                        return True
+                    ok = True
+                    break
+                if not ok:
+                    return True  # 値として渡す・返す・添字・再代入など
+        return False
+
+    def prop_assigned(self, prop):
+        """ファイルの中に `.prop = ...`・`['prop'] = ...` などの代入があるか（どのオブジェクトかは問わない）。"""
+        rx = re.compile(r"\.\s*%s\s*(?:=(?![=>])|\+\+|--|(?:\*\*|<<|>>>?|\?\?|\|\||&&|[-+*/%%&|^])=)" % re.escape(prop))
+        for s, kind, *_rest in self.segs:
+            if kind in ("static", "keypath"):
+                continue
+            if rx.search(s.masked):
+                return True
+            for la, lb, v in s.lits:
+                if v == prop and re.match(r"\s*\]\s*=(?![=>])", s.masked[lb:lb + 20]):
+                    return True
+        return False
+
     # --- 片 -----------------------------------------------------------------------------------
 
-    def _add_seg(self, text, kind, attr, parent, pos):
+    def _add_seg(self, text, kind, attr, parent, pos, off):
         sid = len(self.segs)
         s = seg_of(text)
-        self.segs.append((s, kind, attr, parent, pos))
+        self.segs.append((s, kind, attr, parent, pos, off))
         if kind in ("static", "keypath"):
             return
         # テンプレート文字列の補間の中も、別の片として同じ規則で調べる（入れ子も）
         for la, _lb, v in s.lits:
             for expr in re.findall(r"\x00([^\x01]*)\x01", v):
                 if expr.strip():
-                    self._add_seg(expr, "code", None, sid, la)
+                    at = s.text.find(expr, la)
+                    self._add_seg(expr, "code", None, sid, la, off + at if off is not None and at >= 0 else None)
 
     def root_pos(self, seg_id, pos):
         """[(seg_id, 位置)]: 片から親へ辿った位置の列。"""
         out = []
         while seg_id is not None:
             out.append((seg_id, pos))
-            _s, _k, _a, parent, ppos = self.segs[seg_id]
+            parent, ppos = self.segs[seg_id][3], self.segs[seg_id][4]
             seg_id, pos = parent, ppos
         return out
 
@@ -496,7 +591,8 @@ class FileIndex:
     def _index(self, s, sid):
         masked, text = blank_type_decls(s.masked, s.text), s.text
         # 呼び出し
-        for m in re.finditer(r"(?<![\w$])(%s)\s*(?:<[^<>()]*>)?\s*\(" % IDENT, masked):
+        off = self.segs[sid][5]
+        for m in CALL_RE.finditer(masked):
             name = m.group(1)
             member = re.search(r"\.\s*$", masked[max(0, m.start() - 40):m.start()]) is not None
             before = masked[max(0, m.start() - 12):m.start()]
@@ -508,7 +604,8 @@ class FileIndex:
             args = [] if len(args) == 1 and not args[0].strip() else args
             if name in self.aliases:
                 if args:
-                    self.t_args.append((args[0], self.aliases[name], sid, m.start(1)))
+                    self.t_args.append((args[0], self.aliases[name], sid, m.start(1),
+                                        off + m.start(1) if off is not None else None))
                 continue
             if not member:
                 self.calls.setdefault(name, []).append(args)
@@ -555,7 +652,19 @@ class FileIndex:
                     or re.match(r"\s*(?:async\s+)?function\b", masked[a:end]):
                 self._bind(name, Binder("other", sid))  # 関数の名前は値として辿らない
                 continue
-            self._bind(name, Binder("decl", sid, rhs=rhs))
+            self._bind(name, Binder("decl", sid, rhs=rhs, const=m.group(1) == "const"))
+        # 複合代入・増減（`x += ...`・`x++`）は右辺を辿れない
+        for m in re.finditer(r"(?<![\w$.])(%s)\s*(?:\*\*|<<|>>>?|\?\?|\|\||&&|[-+*/%%&|^])=(?!=)|(?<![\w$.])(%s)\s*(?:\+\+|--)|(?:\+\+|--)\s*(%s)"
+                             % (IDENT, IDENT, IDENT), masked):
+            self._bind(m.group(1) or m.group(2) or m.group(3), Binder("other", sid))
+        # 宣言でない分割代入（`({ k: x.k } = y)`・`[a, b] = y`）の中の名前は辿らない
+        pairs = bracket_pairs(masked)
+        for m in re.finditer(r"[{\[]", masked):
+            close = pairs.get(m.start(), len(masked))
+            if re.match(r"\s*\)?\s*=(?![=>])", masked[close + 1:close + 20]) \
+                    and not re.search(r"\b(?:const|let|var)\s*$", masked[max(0, m.start() - 8):m.start()]):
+                for n in ident_names(text[m.start():close + 1]):
+                    self._bind(n, Binder("other", sid))
         for m in re.finditer(r"\b(?:const|let|var)\s*([{\[])", masked):
             close = close_paren(masked, m.start(1))
             if re.match(r"\s*(?::[^=\n]{0,80})?=", masked[close + 1:close + 100]):
@@ -658,8 +767,7 @@ def unwrap(text):
 
 
 def literal_object(text):
-    """オブジェクトのリテラルの {プロパティ: 値の本文}。リテラルでなければ None。展開（...）があれば、
-    書かれていないプロパティは分からないので、その名前は入れない（呼び出し側で未解決になる）。"""
+    """オブジェクトのリテラルの {プロパティ: 値の本文}。リテラルでない・展開（...）を含むなら None。"""
     t = unwrap(text)
     s = seg_of(t)
     m = s.masked
@@ -668,8 +776,10 @@ def literal_object(text):
     out = {}
     for a, b in top_level_split(m, 1, len(m.rstrip()) - 1, re.compile(r",")):
         part = t[a:b].strip()
-        if not part or part.startswith("..."):
+        if not part:
             continue
+        if part.startswith("..."):
+            return None  # 展開があれば、どのプロパティも上書きされうる
         pm = s.masked[a:b]
         mm = re.match(r"\s*(?:(%s)|(['\"])([^'\"]*)\2)\s*:" % IDENT, t[a:b])
         if mm and ":" in pm:
@@ -810,18 +920,7 @@ class Resolver:
             return self.name_values(parts[0], depth, seen)
         if len(parts) == 2:
             objs = self.object_sources(parts[0], depth, seen)
-            if objs is None:
-                return None
-            out = set()
-            for o in objs:
-                props = literal_object(o)
-                if props is None or parts[1] not in props:
-                    return None
-                r = self.text(props[parts[1]], depth + 1, seen)
-                if r is None:
-                    return None
-                out |= set(r)
-            return sorted(out)
+            return None if objs is None else self.prop_values(objs, parts[1], depth, seen)
         return None
 
     def usable(self, b, depth):
@@ -869,27 +968,42 @@ class Resolver:
             return None
         return [b.rhs for b in bs]
 
-    def array_elements(self, name, seen):
-        rhs = self.decl_values(name)
-        if rhs is None:
+    def frozen_rhs(self, name):
+        """変更の可能性が無いと示せる束縛の右辺: 束縛がちょうど 1 つの const の宣言で、ファイルの中の参照が全て
+        読むだけ（`x.prop` の読み出し・読むだけの配列のメソッド・`in x` / `of x`）のとき。そうでなければ None。"""
+        bs = self.idx.binders.get(name) or []
+        if len(bs) != 1 or bs[0].kind != "decl" or not bs[0].const or self.idx.may_mutate(name):
             return None
-        out = []
-        for r in rhs:
-            items = literal_array(r)
-            if items is None:
-                return None
-            out += items
-        return out
+        return bs[0].rhs
+
+    def array_elements(self, name, seen):
+        rhs = self.frozen_rhs(name)
+        return None if rhs is None else literal_array(rhs)
 
     def object_sources(self, name, depth, seen):
-        """`name.prop` の name が指すオブジェクトのリテラルの一覧。同じ束縛だと示せなければ None。"""
-        rhs = self.decl_values(name)
+        """`name.prop` の name が指すオブジェクトのリテラルの一覧。同じ束縛で、変更の可能性が無いと示せなければ None。"""
+        rhs = self.frozen_rhs(name)
         if rhs is not None:
-            return [unwrap(r) for r in rhs]
+            return [unwrap(rhs)]
         bs = self.idx.binders.get(name) or []
-        if len(bs) == 1 and bs[0].kind == "loop" and bs[0].arr and self.usable(bs[0], depth):
+        if len(bs) == 1 and bs[0].kind == "loop" and bs[0].arr and self.usable(bs[0], depth) \
+                and not self.idx.may_mutate(name, loop=True):
             return self.array_elements(bs[0].arr, seen)
         return None
+
+    def prop_values(self, objs, prop, depth, seen):
+        if self.idx.prop_assigned(prop):
+            return None
+        out = set()
+        for o in objs:
+            props = literal_object(o)
+            if props is None or prop not in props:
+                return None
+            r = self.text(props[prop], depth + 1, seen)
+            if r is None:
+                return None
+            out |= set(r)
+        return sorted(out)
 
 
 def display_of(text):
@@ -932,17 +1046,34 @@ class Ctx:
 
 
 # ---------------------------------------------------------------------------------------------
-# 数え合わせ: 翻訳関数の呼び出しを、番人の索引とは別の素朴な走査で数える
+# 数え合わせ: 翻訳関数への参照を、番人の索引とは独立した素朴な走査で数える
 # ---------------------------------------------------------------------------------------------
 #
-# 番人の索引（片の切り出し・字句の伏せ・呼び出しの取り出し）のどこかに穴があっても、ここで数えた件数と合わなければ
-# 動的キーの行として台帳へ送る。黙って消える経路を構造上作れないようにするための検査。
+# 番人の索引（片の切り出し・字句の伏せ・別名の解決・呼び出しの取り出し）の部品は一つも使わない。ここでは
+# useI18n() などの戻り値の関数（t・tm・te・rt・tc・d・n）と、その別名・`$t` などの全体の関数・`$i18n` などの
+# オブジェクトへの参照を字句の上で全て数え、参照ごとに「番人が照合した」と説明できるかを確かめる。
+#   呼び出し（`f(`・`f?.(`・`f<T>(`・`obj.f(`・`obj.f?.(`）: 同じ位置の呼び出しが番人の索引にあること
+#   別名を作る（`const m = tm`・`const m = i18n.tm`・分割代入の別名）: 番人も同じ元の関数の別名として追えていること
+#   値として使う（引数・戻り値・オブジェクトの値など、上のどれでもない参照）: 番人には説明できないので常に「要対応」
+#   書式の関数（d・n）はメッセージのキーを取らないので数えるだけ
+# 番人の索引にある呼び出しが、ここで数えた参照より多いのはかまわない（番人は名前だけで翻訳関数とみなす分、広い）。
+
+NAIVE_FUNCS = {"t": "t", "tc": "t", "tm": "tm", "te": "te", "rt": "rt", "d": "d", "n": "n"}
+NAIVE_GLOBALS = {"$t": "t", "$tc": "t", "$tm": "tm", "$te": "te", "$rt": "rt", "$d": "d", "$n": "n"}
+NAIVE_FORMAT = {"d", "n"}
+NAIVE_ID = r"[A-Za-z_$][\w$]*"
+NAIVE_ID_RE = re.compile(NAIVE_ID)
 
 
-def naive_code(text):
-    """コメントを消し、文字列の中身を "" に置き換え、テンプレート文字列の補間の中の式だけを残した本文。"""
+def naive_clean(text):
+    """同じ長さの本文。コメントと文字列の中身（テンプレート文字列の地の部分を含む）を空白にし、補間の中の式は残す。"""
+    out = list(text)
     n = len(text)
-    buf = []
+
+    def blank(a, b):
+        for k in range(a, min(b, n)):
+            if out[k] != "\n":
+                out[k] = " "
 
     def code(i, interp):
         depth = 0
@@ -950,118 +1081,448 @@ def naive_code(text):
             c = text[i]
             if text.startswith("//", i):
                 j = text.find("\n", i)
-                i = n if j < 0 else j
+                j = n if j < 0 else j
+                blank(i, j)
+                i = j
                 continue
             if text.startswith("/*", i):
                 j = text.find("*/", i + 2)
-                i = n if j < 0 else j + 2
-                buf.append(" ")
+                j = n if j < 0 else j + 2
+                blank(i, j)
+                i = j
                 continue
             if c in "'\"":
                 j = i + 1
                 while j < n and text[j] != c and text[j] != "\n":
                     j += 2 if text[j] == "\\" else 1
-                buf.append('""')
+                blank(i, j + 1)
                 i = j + 1
                 continue
             if c == "`":
-                i = template(i + 1)
-                buf.append('""')
+                i = template(i)
                 continue
             if interp:
                 if c == "{":
                     depth += 1
                 elif c == "}":
                     if depth == 0:
+                        blank(i, i + 1)
                         return i + 1
                     depth -= 1
-            buf.append(c)
             i += 1
         return i
 
     def template(i):
+        blank(i, i + 1)
+        i += 1
         while i < n and text[i] != "`":
             if text[i] == "\\":
+                blank(i, i + 2)
                 i += 2
                 continue
             if text.startswith("${", i):
-                buf.append(" ; ")
+                blank(i, i + 2)
                 i = code(i + 2, True)
-                buf.append(" ; ")
                 continue
+            blank(i, i + 1)
             i += 1
+        blank(i, i + 1)
         return i + 1
 
     code(0, False)
-    return "".join(buf)
+    return "".join(out)
 
 
-def naive_aliases(code):
-    names = {n: canonical(n) for n in T_CALLS}
-    names.update(i18n_aliases(naive_code(code)))
-    return names
+def _naive_skip_ws(s, i):
+    while i < len(s) and s[i].isspace():
+        i += 1
+    return i
 
 
-def naive_count_code(code, aliases):
-    """スクリプト・式の中の翻訳関数（別名を含む）の、引数のある呼び出しの数 {元の名前: 件数}。関数の定義は数えない。"""
-    out = collections.Counter()
-    cleaned = naive_code(code)
-    for m in re.finditer(r"(?<![\w$])(%s)\s*(?:<[^<>()]*>)?\s*\((?!\s*\))" % IDENT, cleaned):
-        name = m.group(1)
-        if name not in aliases:
+def _naive_prev(s, i):
+    """i より前の空白でない文字の位置（無ければ -1）。"""
+    i -= 1
+    while i >= 0 and s[i].isspace():
+        i -= 1
+    return i
+
+
+def _naive_parens_end(s, i):
+    """s[i] == '(' の対応する閉じ括弧の次の位置。"""
+    depth = 0
+    for k in range(i, len(s)):
+        if s[k] in "([{":
+            depth += 1
+        elif s[k] in ")]}":
+            depth -= 1
+            if depth == 0:
+                return k + 1
+    return len(s)
+
+
+def _naive_expr_end(s, i):
+    """矢印関数の本体（i から）の終わり。`{` なら対応する `}` の次、式なら深さ 0 の `,` `;` か外側の閉じ括弧まで。"""
+    k = _naive_skip_ws(s, i)
+    if k < len(s) and s[k] == "{":
+        return _naive_parens_end(s, k)
+    depth = 0
+    while k < len(s):
+        c = s[k]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                return k
+            depth -= 1
+        elif depth == 0 and c in ",;":
+            return k
+        k += 1
+    return len(s)
+
+
+def _naive_block_end(s, i):
+    """i を囲むブロック（`{ ... }`）の終わり。囲むブロックが無ければ本文の終わり。"""
+    depth = 0
+    for k in range(i - 1, -1, -1):
+        c = s[k]
+        if c in ")]}":
+            depth += 1
+        elif c in "([{":
+            if depth == 0:
+                return _naive_parens_end(s, k) if c == "{" else len(s)
+            depth -= 1
+    return len(s)
+
+
+def _naive_after_callee(s, i):
+    """関数の名前の直後 i からの、呼び出しの開き括弧の位置（`?.(`・`<T>(` を含む）。呼び出しでなければ None。"""
+    k = _naive_skip_ws(s, i)
+    if s.startswith("?.", k):
+        k = _naive_skip_ws(s, k + 2)
+    elif k < len(s) and s[k] == "<":
+        depth, j = 0, k
+        while j < len(s):
+            if s[j] == "<":
+                depth += 1
+            elif s[j] == ">":
+                depth -= 1
+                if depth == 0:
+                    break
+            elif s[j] in ";\n{}":
+                return None
+            j += 1
+        k = _naive_skip_ws(s, j + 1)
+    return k if k < len(s) and s[k] == "(" else None
+
+
+def _naive_member(s, i):
+    """オブジェクトの名前の直後 i からの `.名前` / `?.名前`（`.global` は飛ばす）。(名前, 名前の位置, 名前の後) か None。"""
+    while True:
+        k = _naive_skip_ws(s, i)
+        if s.startswith("?.", k):
+            k += 2
+        elif k < len(s) and s[k] == ".":
+            k += 1
+        else:
+            return None
+        k = _naive_skip_ws(s, k)
+        m = NAIVE_ID_RE.match(s, k)
+        if not m:
+            return None
+        if m.group(0) == "global":
+            i = m.end()
             continue
-        if re.search(r"\bfunction\s*\*?\s*$", cleaned[max(0, m.start() - 12):m.start()]):
-            continue
-        out[aliases[name]] += 1
-    return out
+        return m.group(0), m.start(), m.end()
+
+
+class NaiveScope:
+    """1 つのファイルの素朴な束縛: 翻訳関数の名前 {名前: 元の関数}・オブジェクトの名前・束縛の位置・別名の右辺の位置。"""
+
+    def __init__(self):
+        self.funcs = dict(NAIVE_GLOBALS)
+        self.objs = {"$i18n"}
+        self.sites = set()       # 束縛する名前の位置（参照として数えない）
+        self.sources = []        # [(a, b)]: 束縛の右辺の useI18n() などの範囲（参照として数えない）
+        self.alias_rhs = {}      # 右辺の参照の位置 → 別名
+        self.alias_sites = {}    # 分割代入の別名の位置 → 別名（`{ tm: m }` の m）
+        self.shadows = []        # [(名前, a, b)]: 同じ名前を別の値に束縛し直した範囲（`(t) => t.id` など）
+
+    def obj_expr(self, s, i):
+        """s[i:] が useI18n(...) / ...$i18n / オブジェクトの名前で始まるなら、その終わり。"""
+        m = NAIVE_ID_RE.match(s, i)
+        if not m:
+            return None
+        k = m.end()
+        name = m.group(0)
+        if name == "await":
+            return self.obj_expr(s, _naive_skip_ws(s, k))
+        if name == "useI18n":
+            p = _naive_skip_ws(s, k)
+            return _naive_parens_end(s, p) if p < len(s) and s[p] == "(" else None
+        if name in self.objs:
+            end = k
+            while True:
+                mem = _naive_member(s, end)
+                if mem is None or mem[0] in NAIVE_FUNCS:
+                    return end
+                if mem[0] in self.objs:
+                    end = mem[2]
+                    continue
+                return end
+        # useNuxtApp().$i18n / nuxtApp.$i18n
+        end = k
+        while True:
+            p = _naive_skip_ws(s, end)
+            if p < len(s) and s[p] == "(":
+                end = _naive_parens_end(s, p)
+                continue
+            mem = _naive_member(s, end)
+            if mem is None:
+                return None
+            if mem[0] == "$i18n":
+                return mem[2]
+            end = mem[2]
+
+    def learn(self, s, base):
+        changed = False
+        for m in re.finditer(r"\b(?:const|let|var)\s+", s):
+            k = m.end()
+            if k < len(s) and s[k] == "{":
+                close = s.find("}", k)
+                if close < 0:
+                    continue
+                eq = _naive_skip_ws(s, close + 1)
+                if eq < len(s) and s[eq] == ":":
+                    tm_ = re.compile(r":[^=;\n]{0,120}").match(s, eq)
+                    eq = tm_.end() if tm_ else -1
+                if eq < 0 or eq >= len(s) or s[eq] != "=" or s[eq + 1:eq + 2] in ("=", ">"):
+                    continue
+                src = _naive_skip_ws(s, eq + 1)
+                for dm in re.finditer(r"(?<![\w$])\$i18n(?![\w$])(?!\s*:)", s[k + 1:close]):
+                    self.sites.add(base + k + 1 + dm.start())
+                    if "$i18n" not in self.objs:
+                        self.objs.add("$i18n")
+                end = self.obj_expr(s, src)
+                if end is None:
+                    continue
+                self.sources.append((base + src, base + end))
+                for em in re.finditer(r"(%s)\s*(?::\s*(%s))?" % (NAIVE_ID, NAIVE_ID), s[k + 1:close]):
+                    key, alias = em.group(1), em.group(2) or em.group(1)
+                    pos = base + k + 1 + (em.start(2) if em.group(2) else em.start(1))
+                    self.sites.add(base + k + 1 + em.start(1))
+                    self.sites.add(pos)
+                    if key in NAIVE_FUNCS and alias != key and NAIVE_FUNCS[key] not in NAIVE_FORMAT:
+                        self.alias_sites[pos] = alias
+                    if key in NAIVE_FUNCS and self.funcs.get(alias) != NAIVE_FUNCS[key]:
+                        self.funcs[alias] = NAIVE_FUNCS[key]
+                        changed = True
+                continue
+            nm = NAIVE_ID_RE.match(s, k)
+            if not nm:
+                continue
+            eq = _naive_skip_ws(s, nm.end())
+            if eq < len(s) and s[eq] == ":":
+                tm_ = re.compile(r":[^=;\n]{0,120}").match(s, eq)
+                eq = tm_.end() if tm_ else -1
+            if eq < 0 or eq >= len(s) or s[eq] != "=" or s[eq + 1:eq + 2] in ("=", ">"):
+                continue
+            src = _naive_skip_ws(s, eq + 1)
+            name = nm.group(0)
+            rm = NAIVE_ID_RE.match(s, src)
+            # const m = tm（翻訳関数の別名）
+            if rm and rm.group(0) in self.funcs and self._ends(s, rm.end()):
+                self.sites.add(base + nm.start())
+                self.alias_rhs[base + rm.start()] = name
+                if self.funcs.get(name) != self.funcs[rm.group(0)]:
+                    self.funcs[name] = self.funcs[rm.group(0)]
+                    changed = True
+                continue
+            end = self.obj_expr(s, src)
+            if end is None:
+                continue
+            mem = _naive_member(s, end)
+            # const m = i18n.tm（オブジェクトの翻訳関数の別名）
+            if mem and mem[0] in NAIVE_FUNCS and self._ends(s, mem[2]):
+                self.sites.add(base + nm.start())
+                self.sources.append((base + src, base + end))
+                self.alias_rhs[base + mem[1]] = name
+                if self.funcs.get(name) != NAIVE_FUNCS[mem[0]]:
+                    self.funcs[name] = NAIVE_FUNCS[mem[0]]
+                    changed = True
+                continue
+            # const i18n = useI18n()（オブジェクト）
+            if self._ends(s, end):
+                self.sites.add(base + nm.start())
+                self.sources.append((base + src, base + end))
+                if name not in self.objs:
+                    self.objs.add(name)
+                    changed = True
+        return changed
+
+    def learn_shadows(self, s, base):
+        """翻訳関数・オブジェクトと同じ名前を、関数の引数や入れ子の宣言で束縛し直した範囲を集める。"""
+        names = {n for n in self.funcs if not n.startswith("$")} | {n for n in self.objs if not n.startswith("$")}
+        if not names:
+            return
+        alt = "|".join(re.escape(n) for n in sorted(names))
+        for m in re.finditer(r"(?<![\w$.])(%s)\s*=>" % alt, s):
+            if base + m.start() not in self.sites:
+                self.shadows.append((m.group(1), base + m.start(), base + _naive_expr_end(s, m.end())))
+        for m in re.finditer(r"\(([^()]*)\)\s*(?::[^=;()]{0,120})?=>", s):
+            for pm in re.finditer(r"(?<![\w$.:])(%s)(?![\w$])" % alt, m.group(1)):
+                self.shadows.append((pm.group(1), base + m.start(), base + _naive_expr_end(s, m.end())))
+        for m in re.finditer(r"\bfunction\b[^(]*\(([^()]*)\)", s):
+            brace = s.find("{", m.end())
+            end = _naive_parens_end(s, brace) if brace >= 0 else len(s)
+            for pm in re.finditer(r"(?<![\w$.:])(%s)(?![\w$])" % alt, m.group(1)):
+                self.shadows.append((pm.group(1), base + m.start(), base + end))
+        for m in re.finditer(r"\b(?:const|let|var)\s+(%s)(?![\w$])|\bcatch\s*\(\s*(%s)(?![\w$])" % (alt, alt), s):
+            g = 1 if m.group(1) else 2
+            if base + m.start(g) in self.sites:
+                continue
+            self.shadows.append((m.group(g), base + m.start(), base + _naive_block_end(s, m.start())))
+
+    def shadowed(self, name, p):
+        return any(n == name and a <= p < b for n, a, b in self.shadows)
+
+    @staticmethod
+    def _ends(s, i):
+        k = i
+        while k < len(s) and s[k] in " \t\r!":
+            k += 1
+        if re.match(r"(?:as|satisfies)\b", s[k:k + 10]):
+            return True  # 型の注釈（値は変わらない）
+        return k >= len(s) or s[k] in ";\n),}"
+
+    def events(self, s, base):
+        """[(位置, 種類, 名前)]。"""
+        out = []
+        for m in NAIVE_ID_RE.finditer(s):
+            name, p = m.group(0), base + m.start()
+            if p in self.alias_sites:
+                out.append((p, "alias", self.alias_sites[p]))
+                continue
+            if p in self.alias_rhs:
+                out.append((p, "alias", self.alias_rhs[p]))
+                continue
+            if p in self.sites or any(a <= p < b for a, b in self.sources) or self.shadowed(name, p):
+                continue
+            if re.search(r"\btypeof\s+$", s[max(0, m.start() - 10):m.start()]):
+                continue  # 型の問い合わせ（関数を渡さない）
+            prev = _naive_prev(s, m.start())
+            if prev >= 0 and s[prev] == "." and name not in ("$i18n",):
+                continue
+            nxt = _naive_skip_ws(s, m.end())
+            if prev >= 0 and s[prev] in "{," and nxt < len(s) and s[nxt] == ":" and not s.startswith("::", nxt):
+                continue  # オブジェクトのキー
+            if name in self.funcs:
+                c = self.funcs[name]
+                if _naive_after_callee(s, m.end()) is not None:
+                    out.append((p, "format" if c in NAIVE_FORMAT else "call", c))
+                elif p in self.alias_rhs:
+                    out.append((p, "alias", self.alias_rhs[p]))
+                elif c not in NAIVE_FORMAT:
+                    out.append((p, "value", name))
+                continue
+            if name in self.objs or name == "useI18n":
+                end = m.end()
+                if name == "useI18n":
+                    q = _naive_skip_ws(s, end)
+                    if q >= len(s) or s[q] != "(":
+                        continue  # import の名前など
+                    end = _naive_parens_end(s, q)
+                mem = _naive_member(s, end)
+                while mem is not None and mem[0] in self.objs:
+                    mem = _naive_member(s, mem[2])
+                if mem is not None:
+                    if mem[0] in NAIVE_FUNCS:
+                        c = NAIVE_FUNCS[mem[0]]
+                        mp = base + mem[1]
+                        if _naive_after_callee(s, mem[2]) is not None:
+                            out.append((mp, "format" if c in NAIVE_FORMAT else "call", c))
+                        elif mp in self.alias_rhs:
+                            out.append((mp, "alias", self.alias_rhs[mp]))
+                        elif c not in NAIVE_FORMAT:
+                            out.append((mp, "value", name + "." + mem[0]))
+                    continue  # locale など翻訳関数でないプロパティ
+                out.append((p, "value", name))
+        return out
+
+
+def naive_script_events(code, scope=None, base=0):
+    """スクリプト 1 つの参照の一覧（試験用の入口。scope を渡せばファイルの束縛を共有する）。"""
+    scope = scope or NaiveScope()
+    s = naive_clean(code)
+    for _ in range(6):
+        if not scope.learn(s, base):
+            break
+    scope.learn_shadows(s, base)
+    return scope.events(s, base)
 
 
 NAIVE_TAG_RE = re.compile(r"""<[A-Za-z][\w\-.:]*((?:[^>"']|"[^"]*"|'[^']*')*)>""")
 NAIVE_ATTR_RE = re.compile(r"""([^\s=/>"']+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 
 
-def naive_count_template(tpl, aliases):
-    """テンプレートの翻訳関数の呼び出しと keypath の数。HTML のコメント・静的な属性値・地の文は数えない。"""
-    out = collections.Counter()
+def naive_template_events(tpl, funcs, objs, scope=None):
+    """テンプレートの参照の一覧。HTML のコメント・静的な属性値（keypath を除く）・地の文は数えない。"""
+    scope = scope or NaiveScope()
+    scope.funcs.update(funcs)
+    scope.objs.update(objs)
+    out = []
     tpl = re.sub(r"<!--.*?-->", lambda m: " " * len(m.group(0)), tpl, flags=re.S)
     for tm in NAIVE_TAG_RE.finditer(tpl):
         for am in NAIVE_ATTR_RE.finditer(tm.group(1)):
             name = am.group(1)
-            value = am.group(2) if am.group(2) is not None else am.group(3)
-            bound = name.startswith((":", "@", "#", "v-"))
-            base = re.sub(r"^(?::|v-bind:)", "", name)
-            if base == KEYPATH:
-                out[KEYPATH] += 1
-            if bound:
-                out += naive_count_code(value, aliases)
+            gi = 2 if am.group(2) is not None else 3
+            value, vpos = am.group(gi), tm.start(1) + am.start(gi)
+            if re.sub(r"^(?::|v-bind:)", "", name) == KEYPATH:
+                out.append((vpos, "keypath", KEYPATH))
+            if name.startswith((":", "@", "#", "v-")):
+                c = naive_clean(value)
+                scope.learn_shadows(c, vpos)
+                out += scope.events(c, vpos)
     rest = NAIVE_TAG_RE.sub(lambda m: " " * len(m.group(0)), tpl)
     for mm in re.finditer(r"\{\{(.*?)\}\}", rest, re.S):
-        out += naive_count_code(mm.group(1), aliases)
+        c = naive_clean(mm.group(1))
+        scope.learn_shadows(c, mm.start(1))
+        out += scope.events(c, mm.start(1))
     return out
 
 
-def naive_count(sf, aliases):
-    if not sf.is_vue:
-        return naive_count_code(sf.text, aliases)
-    out = collections.Counter()
-    for _off, body in sf.scripts:
-        out += naive_count_code(body, aliases)
-    out += naive_count_template(sf.template, aliases)
-    return out
+def naive_file_events(sf):
+    scope = NaiveScope()
+    chunks = [(naive_clean(body), off) for off, body in sf.scripts]
+    for _ in range(6):
+        if not any([scope.learn(s, off) for s, off in chunks]):
+            break
+    for s, off in chunks:
+        scope.learn_shadows(s, off)
+    out = []
+    for s, off in chunks:
+        out += scope.events(s, off)
+    if sf.is_vue:
+        out += naive_template_events(sf.template, {}, set(), scope)
+    return out, scope
 
 
 def reconcile(rel, idx, sf):
-    """{(ファイル, 対象): 件数}: 素朴な走査と番人の索引で、翻訳関数の呼び出しの数が合わないもの。"""
-    guard = collections.Counter(name for _arg, name, _sid, _pos in idx.t_args)
-    scripts = sf.text if not sf.is_vue else "\n".join(body for _off, body in sf.scripts)
-    naive = naive_count(sf, naive_aliases(scripts))
+    """{(ファイル, 対象): 件数}: 素朴な走査で数えた参照のうち、番人が照合したと説明できないもの。"""
+    guard = {a[4] for a in idx.t_args if a[4] is not None}
+    events, _scope = naive_file_events(sf)
     out = {}
-    for name in sorted(set(guard) | set(naive)):
-        diff = naive[name] - guard[name]
-        if diff > 0:
-            out[(rel, f"<数え合わせ {name}: 番人が取りこぼした呼び出し>")] = diff
-        elif diff < 0:
-            out[(rel, f"<数え合わせ {name}: 素朴な走査に無い呼び出し>")] = -diff
+
+    def add(target):
+        out[(rel, target)] = out.get((rel, target), 0) + 1
+    for pos, kind, name in events:
+        if kind in ("call", "keypath"):
+            if pos not in guard:
+                add(f"<数え合わせ {name}: 番人が取りこぼした呼び出し>")
+        elif kind == "alias":
+            if idx.aliases.get(name) != canonical(_scope.funcs.get(name, "")):
+                add(f"<数え合わせ 別名 {name}: 番人が追えない>")
+        elif kind == "value":
+            add(f"<数え合わせ 参照 {name}: 値として使う>")
     return out
 
 
@@ -1092,7 +1553,7 @@ def scan_fe(root, ctx):
         res = Resolver(idx, ctx)
         keys = set()
         # 翻訳関数・keypath: 解けたら照合、解けなければ動的キー
-        for arg, name, sid, pos in idx.t_args:
+        for arg, name, sid, pos, _abs in idx.t_args:
             res.site = (sid, pos)
             if is_passthrough(idx, arg, sid, pos):
                 continue  # 翻訳関数の包みの中の素通し（包みの呼び出し側を翻訳関数の呼び出しとして照合している）
@@ -1513,8 +1974,13 @@ def default_reason(kind, target, msgs_keys=frozenset()):
 def dynamic_reason(expr):
     """展開できない動的キーの式の形ごとの理由（キー文字列そのものが到達ファイルに書かれていれば、文言として別に数えている）。"""
     tail = "（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）"
+    if expr.startswith("<数え合わせ") and "値として使う" in expr:
+        return ("要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、"
+                "その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）")
+    if expr.startswith("<数え合わせ") and "別名" in expr:
+        return "要対応: 素朴な走査は翻訳関数の別名と認めたが、番人の索引が同じ元の関数の別名として追えない"
     if expr.startswith("<数え合わせ"):
-        return "要対応: 素朴な走査と番人の索引で翻訳関数の呼び出しの数が合わない（番人の索引の穴。直すまで台帳に載せる）"
+        return "要対応: 素朴な走査で数えた翻訳関数の呼び出しが番人の索引に無い（番人の索引の穴。直すまで台帳に載せる）"
     if "asParameters<typeofrt>" in expr:
         return "tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）"
     if re.search(r"(?i)error|errors\.|failure|STALE_MESSAGE_KEYS|UNKNOWN_OUTCOME_KEYS|OUTCOME_KEYS|REASON_KEYS", expr):

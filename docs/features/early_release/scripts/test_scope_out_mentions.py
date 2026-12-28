@@ -9,8 +9,10 @@
 PR 軽量検査（.github/workflows/pr-light-checks.yml）で走る。範囲内ページから届く文言に範囲外の語を足すと赤（凍結台帳に無い）、
 直したのに台帳から行を消さないと赤（陳腐化）。BE カタログの印の漏れ・範囲内が参照する範囲外の権限名（S5d の凍結表）も同じ台帳で数える。
 """
+import collections
 import json
 import os
+import re
 import sys
 import tempfile
 import textwrap
@@ -511,6 +513,37 @@ COLLECTION_CASES = [
     ("関数の外で同じ名前を使っても引数で確定しない",
      "function label(k: string) { return k }\nlabel('guide.title')\nconst v = t(k)\n",
      {}, ["${k}"]),
+    # --- Codex 検分 3 回目（#6697）---
+    ("P2-1 展開（...）のあるオブジェクトのリテラルは確定しない",
+     "const cfg = { k: 'guide.title', ...props }\nconst v = t(cfg.k)\n", {}, ["${cfg.k}"]),
+    ("P2-1 プロパティへの再代入があれば確定しない",
+     "const cfg = { k: 'guide.title' }\ncfg.k = props.k\nconst v = t(cfg.k)\n", {}, ["${cfg.k}"]),
+    ("P2-1 添字での代入があれば確定しない",
+     "const cfg = { k: 'guide.title' }\ncfg['k'] = props.k\nconst v = t(cfg.k)\n", {}, ["${cfg.k}"]),
+    ("P2-1 Object.assign があれば確定しない",
+     "const cfg = { k: 'guide.title' }\nObject.assign(cfg, props)\nconst v = t(cfg.k)\n", {}, ["${cfg.k}"]),
+    ("P2-1 値として渡していれば確定しない（変更の可能性）",
+     "const cfg = { k: 'guide.title' }\nmutate(cfg)\nconst v = t(cfg.k)\n", {}, ["${cfg.k}"]),
+    ("P2-1 分割代入での上書きがあれば確定しない",
+     "const cfg = { k: 'guide.title' }\n;({ k: cfg.k } = props)\nconst v = t(cfg.k)\n", {}, ["${cfg.k}"]),
+    ("P2-1 let の束縛は確定しない",
+     "let cfg = { k: 'guide.title' }\nconst v = t(cfg.k)\n", {}, ["${cfg.k}"]),
+    ("P2-1 配列に push があればループ変数のプロパティを確定しない",
+     "const items = [{ k: 'guide.title' }]\nitems.push(props.item)\nconst v = items.map((i) => t(i.k))\n", {}, ["${i.k}"]),
+    ("P2-1 ループ変数のプロパティへの代入があれば確定しない",
+     "const items = [{ k: 'guide.title' }]\nitems.forEach((i) => { i.k = props.k })\nconst v = items.map((i) => t(i.k))\n",
+     {}, ["${i.k}"]),
+    ("P2-1 変数への複合代入があれば確定しない",
+     "let key = 'guide.'\nkey += props.k\nconst v = t(key)\n", {}, ["${key}"]),
+    ("P2-2 任意呼び出しの翻訳関数",
+     "const v = tm?.('guide')\nconst w = t?.(props.k)\n",
+     {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, ["${props.k}"]),
+    ("P2-3 直接代入の別名",
+     "const msgs = tm\nconst v = msgs('guide')\n",
+     {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
+    ("翻訳関数を値として渡すのは要対応の行",
+     "const v = resolveApiErrorMessage({ t, te }, code)\n",
+     {}, ["<数え合わせ 参照 t: 値として使う>", "<数え合わせ 参照 te: 値として使う>"]),
     ("te・rt・$t も翻訳関数",
      "const v = te(`${p}.x`) && rt(`${q}.y`) && $t(`${r}.z`)\n",
      {}, ["${p}.x", "${q}.y", "${r}.z"]),
@@ -539,35 +572,57 @@ TEMPLATE_CASES = [
 
 
 NAIVE_CASES = [
-    # (名前, 本文, 翻訳関数の名前, 期待する {正規化した名前: 件数})
+    # (名前, 本文, 期待する {(種類, 名前): 件数})。種類は call（呼び出し）・alias（別名を作る）・value（値として使う）・format（書式）
     ("コメントと文字列の中は数えない",
-     "// t('a.b')\n/* t('c') */ const s = \"t('x')\" + 't(y)'\n", {"t"}, {}),
+     "const { t } = useI18n()\n// t('a.b')\n/* t('c') */ const s = \"t('x')\" + 't(y)'\n", {}),
     ("補間の中は数える（入れ子も）",
-     "const v = `${t('a.b')} ${`${tm('c')}`}`\n", {"t", "tm"}, {"t": 1, "tm": 1}),
-    ("メンバー呼び出し・$t・型引数",
-     "i18n.global.t('a'); useNuxtApp().$i18n.te('b'); $t('c'); t<string>('d')\n", {"t", "te", "$t"},
-     {"t": 3, "te": 1}),
-    ("関数の定義は数えない",
-     "function t(key: string) { return key }\nconst x = { t: 1 }\nt('a')\n", {"t"}, {"t": 1}),
-    ("別名は元の関数の名前で数える",
-     "const { tm: m, t: tr } = useI18n()\nm('a'); tr('b')\n", None, {"tm": 1, "t": 1}),
+     "const { t, tm } = useI18n()\nconst v = `${t('a.b')} ${`${tm('c')}`}`\n", {("call", "t"): 1, ("call", "tm"): 1}),
+    ("メンバー・任意呼び出し・$t・型引数",
+     "const i18n = useI18n()\ni18n.t('a'); useNuxtApp().$i18n.te('b'); $t('c'); i18n.tm?.('d'); useI18n().rt(x)\n",
+     {("call", "t"): 2, ("call", "te"): 1, ("call", "tm"): 1, ("call", "rt"): 1}),
+    ("任意呼び出し（関数そのもの）",
+     "const { tm } = useI18n()\ntm?.('guide'); tm<string>('x')\n", {("call", "tm"): 2}),
+    ("別名は元の関数の名前で数え、別名を作る参照も数える",
+     "const { tm: m, t: tr } = useI18n()\nm('a'); tr('b')\nconst msgs = m\nmsgs('c')\nconst te2 = useI18n().te\n",
+     {("call", "tm"): 2, ("call", "t"): 1, ("alias", "m"): 1, ("alias", "tr"): 1, ("alias", "msgs"): 1,
+      ("alias", "te2"): 1}),
+    ("値としての参照（引数・戻り値・オブジェクトの値）",
+     "const { t } = useI18n()\nconst i18n = useI18n()\nfoo(t)\nreturn { t }\nbar({ tr: t, i18n })\n",
+     {("value", "t"): 3, ("value", "i18n"): 1}),
+    ("書式の関数（キーを取らない）とプロパティ",
+     "const { d, n, locale } = useI18n()\nd(date); n(1); locale.value\nconst i18n = useI18n()\ni18n.locale.value = 'ja'\n",
+     {("format", "d"): 1, ("format", "n"): 1}),
+    ("引数や入れ子の宣言で束縛し直した同じ名前は数えない・typeof は数えない",
+     "const { t, rt } = useI18n()\nconst a = items.map((t) => t.id)\nconst b = xs.find(t => t.ok)\n"
+     "function f() { const t = new Date(); return t.getTime() }\nconst c = rt(x as Parameters<typeof rt>[0])\nfoo(t)\n",
+     {("call", "rt"): 1, ("value", "t"): 1}),
+    ("useI18n と無関係な同じ名前の変数は数えない",
+     "const t = 1\nfoo(t)\nconst x = { t: 2 }.t\n", {}),
 ]
 
 
 class NaiveCountTest(unittest.TestCase):
-    """数え合わせの素朴な走査（番人の索引とは別の実装）。"""
+    """数え合わせの素朴な走査（番人の索引の部品を使わない別の実装）。"""
 
     def test_スクリプトの素朴な数え上げ(self):
-        for name, code, names, want in NAIVE_CASES:
+        for name, code, want in NAIVE_CASES:
             with self.subTest(name=name):
-                aliases = som.naive_aliases(code) if names is None else {n: som.canonical(n) for n in names}
-                self.assertEqual(dict(som.naive_count_code(code, aliases)), want)
+                got = collections.Counter((kind, nm) for _pos, kind, nm in som.naive_script_events(code))
+                self.assertEqual(dict(got), want)
 
     def test_テンプレートの素朴な数え上げ(self):
         tpl = ('<!-- {{ t(\'z\') }} --><i18n-t keypath="a.b" /><i18n-t :keypath="k" />'
-               '<p :title="t(\'c\')" title="t(\'not\')">{{ $t(`${t(\'d\')}`) }} t(\'text\')</p>')
-        self.assertEqual(dict(som.naive_count_template(tpl, {"t": "t", "$t": "t"})),
-                         {"keypath": 2, "t": 3})
+               '<p :title="t(\'c\')" title="t(\'not\')">{{ $t(`${t(\'d\')}`) }} t(\'text\') {{ $tm?.(\'e\') }}</p>')
+        got = collections.Counter((kind, nm) for _pos, kind, nm in som.naive_template_events(tpl, {"t": "t"}, set()))
+        self.assertEqual(dict(got), {("keypath", "keypath"): 2, ("call", "t"): 3, ("call", "tm"): 1})
+
+    def test_数え合わせは番人の索引の部品を使わない(self):
+        code = "const { tm: messages } = useI18n()\nconst msgs = messages\nmsgs?.('guide')\n"
+        want = collections.Counter((k, n) for _p, k, n in som.naive_script_events(code))
+        for part in ("i18n_aliases", "seg_of", "top_level_split", "close_paren", "statement_end"):
+            with self.subTest(part=part), mock.patch.object(som, part, side_effect=AssertionError(part)):
+                got = collections.Counter((k, n) for _p, k, n in som.naive_script_events(code))
+                self.assertEqual(got, want)
 
 
 class CollectionPathTest(FixtureTest):
@@ -603,17 +658,30 @@ class CollectionPathTest(FixtureTest):
         # 穴が無ければ行は出ない
         self.assertEqual([t for (k, t) in self.scan() if k == som.KIND_DYNAMIC], [])
 
-    def test_数え合わせ_素朴な走査より多い呼び出しも行になる(self):
-        self.page('<script setup lang="ts">\nconst { t } = useI18n()\nconst a = t(\'guide.title\')\n</script>\n')
-        original = som.FileIndex.__init__
-
-        def extra(this, sf, rel):
-            original(this, sf, rel)
-            if rel == F:
-                this.t_args = this.t_args + [this.t_args[0]]
-        with mock.patch.object(som.FileIndex, "__init__", extra):
+    def test_数え合わせ_番人の別名の解決を壊しても赤になる(self):
+        self.page('<script setup lang="ts">\nconst { tm: messages } = useI18n()\nconst msgs = messages\nconst v = msgs(\'guide\')\n</script>\n')
+        # 壊さなければ数え合わせの行は出ない
+        self.assertEqual([t for (k, t) in self.scan() if k == som.KIND_DYNAMIC], [])
+        with mock.patch.object(som, "i18n_aliases", return_value={}):
             found = self.scan()
-        self.assertIn((som.KIND_DYNAMIC, F + " <数え合わせ t: 素朴な走査に無い呼び出し>"), found)
+        rows = sorted(t for (k, t) in found if k == som.KIND_DYNAMIC)
+        self.assertEqual(rows, [F + " <数え合わせ tm: 番人が取りこぼした呼び出し>",
+                                F + " <数え合わせ 別名 messages: 番人が追えない>",
+                                F + " <数え合わせ 別名 msgs: 番人が追えない>"])
+
+    def test_数え合わせ_番人の呼び出しの取り出しを壊しても赤になる(self):
+        self.page('<script setup lang="ts">\nconst { t } = useI18n()\nconst a = t?.(\'guide.title\')\n</script>\n')
+        self.assertEqual([t for (k, t) in self.scan() if k == som.KIND_DYNAMIC], [])
+        with mock.patch.object(som, "CALL_RE", re.compile(r"(?!)")):
+            found = self.scan()
+        self.assertIn((som.KIND_DYNAMIC, F + " <数え合わせ t: 番人が取りこぼした呼び出し>"), found)
+
+    def test_数え合わせ_値として渡す参照は要対応の行になる(self):
+        self.page('<script setup lang="ts">\nconst { t } = useI18n()\nconst v = resolve({ t }, code)\n</script>\n')
+        found = self.scan()
+        key = (som.KIND_DYNAMIC, F + " <数え合わせ 参照 t: 値として使う>")
+        self.assertIn(key, found)
+        self.assertTrue(som.default_reason(*key).startswith("要対応"))
 
     def test_テンプレートの経路(self):
         for name, body, want_text, want_dynamic in TEMPLATE_CASES:
