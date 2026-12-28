@@ -410,6 +410,12 @@ class FileIndex:
     有効範囲だと示せるときだけ（示せなければ未解決）。"""
 
     def __init__(self, sf, rel):
+        aliases = self._build(sf, rel, None)
+        if aliases is not None:
+            # 包みの名前が翻訳関数の別名になったので、索引を作り直す（包みの呼び出しを翻訳関数の呼び出しとして拾う）
+            self._build(sf, rel, aliases)
+
+    def _build(self, sf, rel, extra):
         self.rel = rel
         self.is_vue = sf.is_vue
         self.segs = []  # [(Seg, kind, attr, parent_id, pos_in_parent, ファイルの中の位置)]
@@ -418,6 +424,7 @@ class FileIndex:
         scripts = "\n".join(s.masked for s, kind, *_ in self.segs if kind == "script")
         self.aliases = {n: canonical(n) for n in T_CALLS}
         self.aliases.update(i18n_aliases(scripts))
+        self.aliases.update(extra or {})
         # 直接代入の別名（`const msgs = tm`）。別名の別名も辿る
         for _ in range(6):
             grown = False
@@ -434,6 +441,7 @@ class FileIndex:
         self.binders = {}      # 名前 → [Binder]
         self.functions = {}    # 関数名 → [(seg_id, span)]
         self.t_args = []       # [(第 1 引数の本文, 元の翻訳関数名, seg_id, 位置, ファイルの中の位置)]
+        self.t_callee = {}     # (seg_id, 位置) → 呼び出した名前
         for i, (s, kind, attr, _p, _q, off) in enumerate(self.segs):
             if kind == "static":
                 continue
@@ -461,6 +469,47 @@ class FileIndex:
                         or re.search(r"\b(?:function|const|let|var)\s*$", before):
                     continue
                 self.value_refs.add(m.group(1))
+        self.passthrough = set()
+        before = dict(self.aliases)
+        self._wrappers()
+        if self.aliases != before and extra is None:
+            return {k: v for k, v in self.aliases.items() if before.get(k) != v}
+        # 包みの呼び出しは、中の翻訳関数の照合規則で照合する
+        self.t_args = [(a, self.aliases.get(self.t_callee.get((sid, pos)), name), sid, pos, ab)
+                       for a, name, sid, pos, ab in self.t_args]
+        return None
+
+    # --- 翻訳関数の包み -----------------------------------------------------------------------
+
+    # 素通しにしてよい包みの形（許可リスト）。表に無い形の包みの中の呼び出しは、ふつうの呼び出しとして解く
+    # （引数の束縛は関数の引数なので、包みの呼び出しの引数が全て解けなければ動的キー）。
+    #   const W = (P[: 型][, 他の引数...]) => 翻訳関数(P[, 他の引数...])
+    #   function W(P[: 型][, ...]) { return 翻訳関数(P[, ...]) }
+    #   翻訳関数は別名・メンバー呼び出し（`useNuxtApp().$i18n.t`）を含む。呼び出しの後ろの `as 型` は許す（値は変わらない）。
+    #   W は export も値渡しもせず、定義は 1 つ。
+    # 包みの呼び出し W(...) は、中の翻訳関数の照合規則（tm なら部分木）で照合する。
+    WRAP_CALL = r"(?:%s\s*(?:\(\s*\))?\s*\??\.\s*)*(%s)\s*(?:\?\.\s*)?\(\s*(%s)\s*(?:,[^()]*)?\)" % (IDENT, IDENT, IDENT)
+
+    def _wrappers(self):
+        forms = (
+            re.compile(r"\b(?:const|let|var)\s+(%s)\s*=\s*(?:async\s*)?\(\s*(%s)\s*(?::[^,()=]{0,80})?(?:,[^()]*)?\)\s*"
+                       r"(?::[^=;{}()]{0,80})?=>\s*(?P<call>%s)(?:\s+as\s+[\w$<>\[\]| ]+?)?\s*(?=[;\n]|$)" % (IDENT, IDENT, self.WRAP_CALL)),
+            re.compile(r"\bfunction\s+(%s)\s*\(\s*(%s)\s*(?::[^,()]{0,80})?(?:,[^()]*)?\)\s*(?::[^{]{0,80})?\{\s*"
+                       r"return\s+(?P<call>%s)(?:\s+as\s+[\w$<>\[\]| ]+?)?\s*;?\s*\}" % (IDENT, IDENT, self.WRAP_CALL)),
+        )
+        for sid, (s, kind, *_rest) in enumerate(self.segs):
+            if kind != "script":
+                continue
+            masked = blank_type_decls(s.masked, s.text)
+            for rx in forms:
+                for m in rx.finditer(masked):
+                    w, p, inner, arg = m.group(1), m.group(2), m.group(4), m.group(5)  # 3 は call の全体
+                    member = re.match(r"\s*%s\s*\(" % re.escape(inner), m.group("call")) is None
+                    if arg != p or inner not in self.aliases or (w == inner and not member) or w in self.exported \
+                            or w in self.value_refs or len(self.functions.get(w, ())) != 1:
+                        continue
+                    self.aliases[w] = self.aliases[inner]
+                    self.passthrough.add((sid, m.start(4)))
 
     # --- 変更の可能性 -------------------------------------------------------------------------
 
@@ -604,6 +653,7 @@ class FileIndex:
             args = [] if len(args) == 1 and not args[0].strip() else args
             if name in self.aliases:
                 if args:
+                    self.t_callee[(sid, m.start(1))] = name
                     self.t_args.append((args[0], self.aliases[name], sid, m.start(1),
                                         off + m.start(1) if off is not None else None))
                 continue
@@ -766,46 +816,79 @@ def unwrap(text):
     return t
 
 
-def literal_object(text):
-    """オブジェクトのリテラルの {プロパティ: 値の本文}。リテラルでない・展開（...）を含むなら None。"""
+# オブジェクト・配列のリテラルで値を確定してよい形（許可リスト）。表に無い形が 1 つでも混ざれば確定しない。
+#   プロパティ: `識別子: リテラルの値` / `'文字列': リテラルの値` / `"文字列": リテラルの値`
+#     （計算プロパティ・展開・短縮形・getter / setter・メソッド・async / ジェネレータは表に無い）
+#   リテラルの値: 文字列（補間の無いテンプレート文字列を含む）・数・true / false / null / undefined・
+#     この表の形のオブジェクト・配列のリテラル
+#   配列の要素: リテラルの値（展開・穴は表に無い）
+LITERAL_SCALAR_RE = re.compile(r"-?\d+(?:\.\d+)?|true|false|null|undefined")
+LITERAL_KEY_RE = re.compile(r"\s*(?:(%s)|'([^'\\]*)'|\"([^\"\\]*)\")\s*:(?!:)" % IDENT)
+
+
+def literal_parts(text, opener):
+    """`{...}` / `[...]` のリテラルの、深さ 0 のカンマで分けた (本文, Seg, a, b) の一覧。リテラルでなければ None。"""
     t = unwrap(text)
     s = seg_of(t)
     m = s.masked
-    if not t.startswith("{") or close_paren(m, 0) != len(m.rstrip()) - 1:
+    end = len(m.rstrip()) - 1
+    if not t.startswith(opener) or close_paren(m, 0) != end:
+        return None
+    parts = []
+    spans = top_level_split(m, 1, end, re.compile(r","))
+    for k, (a, b) in enumerate(spans):
+        if not t[a:b].strip():
+            if k == len(spans) - 1 and k > 0:
+                continue  # 末尾のカンマ
+            if len(spans) == 1:
+                continue  # 空のリテラル
+            return None  # 配列の穴
+        parts.append((t, s, a, b))
+    return parts
+
+
+def is_literal_value(text):
+    v = text.strip()
+    if LITERAL_SCALAR_RE.fullmatch(v):
+        return True
+    s = seg_of(v)
+    if len(s.lits) == 1 and s.lits[0][0] == 0 and s.lits[0][1] == len(v):
+        return "\x00" not in s.lits[0][2]
+    if v.startswith("{"):
+        return literal_object(v) is not None
+    if v.startswith("["):
+        return literal_array(v) is not None
+    return False
+
+
+def literal_object(text):
+    """許可リストの形のオブジェクトのリテラルの {プロパティ: 値の本文}。表に無い形なら None。"""
+    parts = literal_parts(text, "{")
+    if parts is None:
         return None
     out = {}
-    for a, b in top_level_split(m, 1, len(m.rstrip()) - 1, re.compile(r",")):
-        part = t[a:b].strip()
-        if not part:
-            continue
-        if part.startswith("..."):
-            return None  # 展開があれば、どのプロパティも上書きされうる
-        pm = s.masked[a:b]
-        mm = re.match(r"\s*(?:(%s)|(['\"])([^'\"]*)\2)\s*:" % IDENT, t[a:b])
-        if mm and ":" in pm:
-            key = mm.group(1) or mm.group(3)
-            out[key] = t[a + mm.end():b]
-        elif re.fullmatch(IDENT, part):
-            out[part] = part
-        # メソッド・計算したキー（[k]: v）などは入れない（その名前は呼び出し側で未解決になる）
+    for t, _s, a, b in parts:
+        mm = LITERAL_KEY_RE.match(t, a, b)
+        if not mm:
+            return None
+        key = mm.group(1) or mm.group(2) or mm.group(3)
+        value = t[mm.end():b]
+        if key in out or not is_literal_value(value):
+            return None
+        out[key] = value
     return out
 
 
 def literal_array(text):
-    """配列のリテラルの要素の本文の一覧。リテラルでない・展開（...）を含むなら None。"""
-    t = unwrap(text)
-    s = seg_of(t)
-    m = s.masked
-    if not t.startswith("[") or close_paren(m, 0) != len(m.rstrip()) - 1:
+    """許可リストの形の配列のリテラルの要素の本文の一覧。表に無い形なら None。"""
+    parts = literal_parts(text, "[")
+    if parts is None:
         return None
     out = []
-    for a, b in top_level_split(m, 1, len(m.rstrip()) - 1, re.compile(r",")):
-        part = t[a:b].strip()
-        if not part:
-            continue
-        if part.startswith("..."):
+    for t, _s, a, b in parts:
+        if not is_literal_value(t[a:b]):
             return None
-        out.append(part)
+        out.append(t[a:b].strip())
     return out
 
 
@@ -1527,15 +1610,8 @@ def reconcile(rel, idx, sf):
 
 
 def is_passthrough(idx, arg, sid, pos):
-    """`const t = (key) => $i18n.t(key)` の中の `key` か。その名前の束縛が全て翻訳関数の名前の包みの素の引数で、
-    呼び出しの位置がそのどれかの中だと示せるときだけ。"""
-    name = arg.strip()
-    bs = idx.binders.get(name)
-    if not re.fullmatch(IDENT, name) or not bs:
-        return False
-    if not all(b.kind == "param" and b.func in idx.aliases and b.index == 0 for b in bs):
-        return False
-    return any(idx.inside(b, sid, pos) for b in bs)
+    """許可リストの形の包み（下の FileIndex._wrappers）の中の、引数をそのまま渡す呼び出しか。"""
+    return (sid, pos) in idx.passthrough
 
 
 def scan_fe(root, ctx):
@@ -1604,135 +1680,396 @@ def read_rel(root, rel):
         return f.read()
 
 
-def java_decl(text, name, rel):
-    """`name =` から `;` までの宣言（コメントを除く。文字列の中の `;` では切らない）。"""
-    code = JAVA_COMMENT_RE.sub("", text)
-    masked, _ = deps.lex(code)
-    m = re.search(r"\b%s\s*=" % re.escape(name), masked)
-    if not m:
-        raise SystemExit(f"BE の分類表に {name} が無い: {rel}")
-    end = masked.find(";", m.end())
-    return code[m.end():end]
+# Java の分類表は、解釈できる宣言の形を表にする（許可リスト）。表に無い形なら検査を止める。
+#   Set.of("a", ...) / List.of("a", ...) / Stream.of("a", ...)                       → 文字列の集合
+#   Map.ofEntries(Map.entry(キー, "値"), ...) / Map.of("キー", "値", ...)           → キーの集合（キーは文字列か enum 定数）
+#   EnumSet.of(定数, ...)                                                             → enum 定数の集合
+#   Stream.concat(同じファイルの定数.stream(), 上のどれか).toList()                   → 両方の和集合
+#   enum の定数の並び: `定数`・`定数(引数)`・`定数 { 本体 }` をカンマで並べ、`;` で終わる
+JAVA_TOKEN_RE = re.compile(r'"""(?:.|\n)*?"""|"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|//[^\n]*|/\*.*?\*/'
+                           r'|[A-Za-z_$][\w$]*|\d[\w.]*|\S', re.S)
+
+
+class JavaShapeError(Exception):
+    pass
+
+
+def java_tokens(text):
+    return [t for t in JAVA_TOKEN_RE.findall(text) if not t.startswith(("//", "/*"))]
+
+
+def java_string(tok):
+    if len(tok) >= 2 and tok[0] == '"' and tok[-1] == '"' and not tok.startswith('"""'):
+        return re.sub(r"\\(.)", r"\1", tok[1:-1])
+    return None
+
+
+def java_expect(toks, i, *words):
+    for k, w in enumerate(words):
+        if i + k >= len(toks) or toks[i + k] != w:
+            raise JavaShapeError(f"{' '.join(words)} の形でない: {' '.join(toks[i:i + 6])}")
+    return i + len(words)
+
+
+def java_args(toks, i):
+    """toks[i] == '(' の引数を深さ 0 のカンマで分けた [[字句]] と、閉じ括弧の次の位置。"""
+    i = java_expect(toks, i, "(")
+    items, cur, depth = [], [], 0
+    while i < len(toks):
+        tok = toks[i]
+        if tok in "([{":
+            depth += 1
+        elif tok in ")]}":
+            if depth == 0:
+                if cur or items:
+                    items.append(cur)
+                return items, i + 1
+            depth -= 1
+        if tok == "," and depth == 0:
+            items.append(cur)
+            cur = []
+        else:
+            cur.append(tok)
+        i += 1
+    raise JavaShapeError("括弧が閉じていない")
+
+
+def java_atom(item, allow_ident):
+    if len(item) == 1 and java_string(item[0]) is not None:
+        return java_string(item[0])
+    if allow_ident and len(item) == 1 and re.fullmatch(r"[A-Z][A-Z0-9_]*", item[0]):
+        return item[0]
+    raise JavaShapeError(f"文字列{'か定数' if allow_ident else ''}でない: {' '.join(item)}")
+
+
+def java_expr(toks, i):
+    """(値の集合, 参照する同じファイルの定数の集合, 次の位置)。"""
+    head = toks[i:i + 3]
+    if head in (["Set", ".", "of"], ["List", ".", "of"], ["Stream", ".", "of"]):
+        items, i = java_args(toks, i + 3)
+        return {java_atom(x, False) for x in items}, set(), i
+    if head == ["EnumSet", ".", "of"]:
+        items, i = java_args(toks, i + 3)
+        return {java_atom(x, True) for x in items if not java_string(x[0] if x else "")}, set(), i
+    if head == ["Map", ".", "ofEntries"]:
+        items, i = java_args(toks, i + 3)
+        keys = set()
+        for x in items:
+            if x[:3] != ["Map", ".", "entry"]:
+                raise JavaShapeError("Map.entry でない要素")
+            pair, k = java_args(x, 3)
+            if k != len(x) or len(pair) != 2:
+                raise JavaShapeError("Map.entry(キー, 値) の形でない")
+            keys.add(java_atom(pair[0], True))
+            java_atom(pair[1], False)
+        return keys, set(), i
+    if head == ["Map", ".", "of"]:
+        items, i = java_args(toks, i + 3)
+        if len(items) % 2:
+            raise JavaShapeError("Map.of の引数が対になっていない")
+        for x in items[1::2]:
+            java_atom(x, False)
+        return {java_atom(x, True) for x in items[0::2]}, set(), i
+    if head == ["Stream", ".", "concat"]:
+        items, k = java_args(toks, i + 3)
+        if len(items) != 2 or len(items[0]) != 5 or items[0][1:] != [".", "stream", "(", ")"]:
+            raise JavaShapeError("Stream.concat(定数.stream(), ...) の形でない")
+        values, refs, j = java_expr(items[1], 0)
+        if j != len(items[1]):
+            raise JavaShapeError("Stream.concat の 2 つ目を読めない")
+        k = java_expect(toks, k, ".", "toList", "(", ")")
+        return values, refs | {items[0][0]}, k
+    raise JavaShapeError(f"表に無い宣言の形: {' '.join(toks[i:i + 6])}")
+
+
+def java_values(text, name, rel, seen=frozenset()):
+    """宣言 `name = ...;` の値（同じファイルの定数の参照は辿る）。表に無い形なら止まる。"""
+    toks = java_tokens(text)
+    assigns = [k for k in range(len(toks) - 1) if toks[k] == name and toks[k + 1] == "="]
+    if len(assigns) > 1:
+        raise SystemExit(f"BE の分類表の {name} に代入が 2 つ以上ある（解釈できない）: {rel}")
+    for k in assigns:
+            try:
+                values, refs, j = java_expr(toks, k + 2)
+                if j >= len(toks) or toks[j] != ";":
+                    raise JavaShapeError("宣言が ; で終わらない")
+            except JavaShapeError as e:
+                raise SystemExit(f"解釈できない BE の分類表の形: {rel} の {name}: {e}。"
+                                 "scope_out_mentions.py の Java の許可リストに形を足すこと")
+            for r in refs:
+                if r in seen:
+                    raise SystemExit(f"BE の分類表の参照が循環している: {rel} の {name}")
+                values |= java_values(text, r, rel, seen | {name})
+            return values
+    raise SystemExit(f"BE の分類表に {name} が無い: {rel}")
 
 
 def java_strings(text, name, rel, keys_only=False):
-    """宣言の文字列リテラル。keys_only は Map.entry("k", ..) / Map.of("k", "v", ..) のキーだけ。"""
-    decl = java_decl(text, name, rel)
-    if keys_only:
-        entries = re.findall(r'Map\.entry\(\s*"((?:[^"\\]|\\.)*)"', decl)
-        if entries:
-            return set(entries)
-        return set(JAVA_STRING_RE.findall(decl)[0::2])
-    return set(JAVA_STRING_RE.findall(decl))
+    """宣言の文字列（Map はキー）。keys_only は呼び出し側の意図の印（Map 以外でも同じ値を返す）。"""
+    return java_values(text, name, rel)
 
 
 def java_idents(text, name, rel):
     """宣言の中の enum 定数（EnumSet.of(A, B) / Map.entry(A, "x")）。"""
-    decl = JAVA_STRING_RE.sub("", java_decl(text, name, rel))
-    return {x for x in re.findall(r"\b([A-Z][A-Z0-9_]+)\b", decl)}
+    return java_values(text, name, rel)
 
 
 def enum_constants(text):
-    """enum の定数（本体の先頭から最初の `;` まで。引数の括弧の中身は除く）。"""
-    masked, _ = deps.lex(JAVA_COMMENT_RE.sub("", text))
-    body = masked[masked.index("{", masked.index("enum ")) + 1:]
-    flat, depth = [], 0
-    for ch in body:
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-        elif depth == 0:
-            if ch == ";":
-                break
-            flat.append(ch)
-    return [x.strip() for x in "".join(flat).split(",") if re.fullmatch(r"\s*[A-Z][A-Z0-9_]*\s*", x)]
-
-
-SQL_INSERT_RE = re.compile(r"INSERT\s+(?:IGNORE\s+)?INTO\s+`?(\w+)`?\s*\(([^)]*)\)\s*(VALUES|SELECT)\b\s*", re.I)
-SQL_SELECT_END_RE = re.compile(r"\b(?:FROM|WHERE|UNION|ON\s+DUPLICATE)\b|;", re.I)
-
-
-def sql_tuples(text, start):
-    """VALUES の後ろの (..), (..) をセミコロンまで読む。各タプルは値（文字列は中身、それ以外は素の字句）の一覧。"""
-    out, i, n = [], start, len(text)
-    while i < n:
-        while i < n and text[i] in " \t\r\n,":
-            i += 1
-        if i < n and text[i] == "-" and text.startswith("--", i):
-            i = text.find("\n", i)
-            i = n if i < 0 else i
-            continue
-        if i >= n or text[i] != "(":
-            break
-        vals, cur, depth, i = [], "", 0, i + 1
-        while i < n:
-            ch = text[i]
-            if ch == "'":
-                j, buf = i + 1, []
-                while j < n:
-                    if text[j] == "'" and j + 1 < n and text[j + 1] == "'":
-                        buf.append("'")
-                        j += 2
-                        continue
-                    if text[j] == "\\" and j + 1 < n:
-                        buf.append(text[j + 1])
-                        j += 2
-                        continue
-                    if text[j] == "'":
-                        break
-                    buf.append(text[j])
-                    j += 1
-                cur = "\x02" + "".join(buf)
-                i = j + 1
-                continue
-            if ch == "(":
-                depth += 1
-            elif ch == ")":
+    """enum の定数の並び。表に無い形（注釈の付いた定数など）なら止まる。"""
+    toks = java_tokens(text)
+    try:
+        k = toks.index("enum")
+        k = toks.index("{", k) + 1
+    except ValueError:
+        raise SystemExit("enum の宣言が無い")
+    out = []
+    while k < len(toks) and toks[k] != ";":
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]*", toks[k]):
+            raise SystemExit(f"解釈できない enum の定数の形: {' '.join(toks[k:k + 6])}")
+        out.append(toks[k])
+        k += 1
+        if k < len(toks) and toks[k] == "(":
+            _items, k = java_args(toks, k)
+        if k < len(toks) and toks[k] == "{":
+            depth = 0
+            while k < len(toks):
+                depth += toks[k] == "{"
+                depth -= toks[k] == "}"
+                k += 1
                 if depth == 0:
-                    vals.append(cur.strip())
-                    i += 1
                     break
-                depth -= 1
-            elif ch == "," and depth == 0:
-                vals.append(cur.strip())
-                cur = ""
-                i += 1
-                continue
-            if not cur.startswith("\x02"):
-                cur += ch
-            i += 1
-        out.append([v[1:] if v.startswith("\x02") else v for v in vals])
+        if k < len(toks) and toks[k] == ",":
+            k += 1
+            continue
+        if k < len(toks) and toks[k] in (";", "}"):
+            break
+        raise SystemExit(f"解釈できない enum の定数の形: {' '.join(toks[k:k + 6])}")
     return out
 
 
+# SQL は解釈できる形を表にする（許可リスト）。表に無い形で対象の表を書き換える文があれば、検査を止める。
+#   INSERT [IGNORE] INTO 表 (列, ...) VALUES (値, ...)[, (値, ...)]* [ON DUPLICATE KEY UPDATE 対象の列以外 = ...]
+#   INSERT [IGNORE] INTO 表 (列, ...) SELECT 値, ... [FROM DUAL] [WHERE [NOT] EXISTS (...)]
+#                                    [UNION [ALL] SELECT 値, ... [FROM DUAL] [WHERE [NOT] EXISTS (...)]]*
+#   UPDATE 表 SET 対象の列以外 = ... [WHERE ...]（対象の列の値は変わらない）
+#   対象の列の値は文字列のリテラルであること。値の数は列の数と同じであること。
+SQL_TOKEN_RE = re.compile(r"'(?:[^'\\]|''|\\.)*'|`[^`]*`|[A-Za-z_][\w$]*|\d+(?:\.\d+)?|\S")
+SQL_COMMENT_RE = re.compile(r"('(?:[^'\\]|''|\\.)*')|--[^\n]*|#[^\n]*|/\*.*?\*/", re.S)
+
+
+def sql_statements(text):
+    """コメントを除いた字句の列を文ごとに分ける。"""
+    code = SQL_COMMENT_RE.sub(lambda m: m.group(1) or " ", text)
+    out, cur = [], []
+    for tok in SQL_TOKEN_RE.findall(code):
+        if tok == ";":
+            if cur:
+                out.append(cur)
+            cur = []
+        else:
+            cur.append(tok)
+    if cur:
+        out.append(cur)
+    return out
+
+
+def sql_name(tok):
+    return tok.strip("`").lower()
+
+
+def sql_string(tok):
+    if len(tok) >= 2 and tok[0] == "'" and tok[-1] == "'":
+        return re.sub(r"''", "'", re.sub(r"\\(.)", r"\1", tok[1:-1]))
+    return None
+
+
+class SqlShapeError(Exception):
+    pass
+
+
+def sql_group(toks, i):
+    """toks[i] == '(' の括弧の中を、深さ 0 のカンマで分けた [[字句]] と、閉じ括弧の次の位置。"""
+    if i >= len(toks) or toks[i] != "(":
+        raise SqlShapeError("括弧が無い")
+    items, cur, depth, k = [], [], 0, i + 1
+    while k < len(toks):
+        tok = toks[k]
+        if tok == "(":
+            depth += 1
+        elif tok == ")":
+            if depth == 0:
+                items.append(cur)
+                return items, k + 1
+            depth -= 1
+        elif tok == "," and depth == 0:
+            items.append(cur)
+            cur = []
+            k += 1
+            continue
+        cur.append(tok)
+        k += 1
+    raise SqlShapeError("括弧が閉じていない")
+
+
+def sql_assigned(toks, i, keyword):
+    """toks[i:] の `[SET] 列 = 式, 列 = 式, ...`（WHERE まで）で書き換える列の名前の一覧。"""
+    if keyword is not None:
+        i = sql_kw(toks, i, keyword)
+        if i is None:
+            raise SqlShapeError(f"{keyword} が無い")
+    names, depth, start = [], 0, True
+    for k in range(i, len(toks)):
+        tok = toks[k]
+        if depth == 0 and tok.upper() == "WHERE":
+            break
+        if start:
+            if k + 1 >= len(toks) or toks[k + 1] != "=":
+                raise SqlShapeError("代入の形でない")
+            names.append(sql_name(tok))
+            start = False
+        if tok == "(":
+            depth += 1
+        elif tok == ")":
+            depth -= 1
+        elif tok == "," and depth == 0:
+            start = True
+    return names
+
+
+def sql_kw(toks, i, *words):
+    if i + len(words) <= len(toks) and all(toks[i + k].upper() == w for k, w in enumerate(words)):
+        return i + len(words)
+    return None
+
+
+def sql_value(item, what):
+    if len(item) != 1 or sql_string(item[0]) is None:
+        raise SqlShapeError(f"{what}が文字列のリテラルでない: {' '.join(item)}")
+    return sql_string(item[0])
+
+
+def sql_select_list(toks, i, ncols, idx):
+    """SELECT の後ろの選択リストを、深さ 0 の FROM / WHERE / UNION / 文の終わりまで読む。"""
+    items, cur, depth, k = [], [], 0, i
+    while k < len(toks):
+        tok = toks[k]
+        if depth == 0 and tok.upper() in ("FROM", "WHERE", "UNION"):
+            break
+        if tok == "(":
+            depth += 1
+        elif tok == ")":
+            depth -= 1
+        if tok == "," and depth == 0:
+            items.append(cur)
+            cur = []
+        else:
+            cur.append(tok)
+        k += 1
+    items.append(cur)
+    if len(items) != ncols:
+        raise SqlShapeError("選択リストの数が列の数と合わない")
+    value = sql_value(items[idx], "対象の列の値")
+    if (j := sql_kw(toks, k, "FROM")) is not None:
+        if j >= len(toks) or sql_name(toks[j]) != "dual":
+            raise SqlShapeError("FROM DUAL 以外の SELECT（別の表から写す）")
+        k = j + 1
+    if (j := sql_kw(toks, k, "WHERE")) is not None:
+        j2 = sql_kw(toks, j, "NOT")
+        j = j2 if j2 is not None else j
+        j = sql_kw(toks, j, "EXISTS")
+        if j is None:
+            raise SqlShapeError("WHERE [NOT] EXISTS (...) 以外の条件")
+        _items, k = sql_group(toks, j)
+    return value, k
+
+
+def sql_insert_values(toks, column):
+    """INSERT 文の字句 → 対象の列の値の一覧（対象の列が無ければ空）。表に無い形は SqlShapeError。"""
+    k = sql_kw(toks, 0, "INSERT")
+    k = sql_kw(toks, k, "IGNORE") or k
+    k = sql_kw(toks, k, "INTO")
+    if k is None:
+        raise SqlShapeError("INSERT INTO の形でない")
+    k += 1
+    if k + 1 < len(toks) and toks[k] == ".":
+        k += 2  # スキーマ名.表
+    cols_items, k = sql_group(toks, k)
+    cols = [sql_name(c[0]) if len(c) == 1 else None for c in cols_items]
+    if None in cols:
+        raise SqlShapeError("列の並びを読めない")
+    if column not in cols:
+        return []
+    idx = cols.index(column)
+    values = []
+    if (j := sql_kw(toks, k, "VALUES")) is not None:
+        k = j
+        while True:
+            items, k = sql_group(toks, k)
+            if len(items) != len(cols):
+                raise SqlShapeError("値の数が列の数と合わない")
+            values.append(sql_value(items[idx], "対象の列の値"))
+            if k < len(toks) and toks[k] == ",":
+                k += 1
+                continue
+            break
+        if (j := sql_kw(toks, k, "ON", "DUPLICATE", "KEY", "UPDATE")) is not None:
+            if column in sql_assigned(toks, j, None):
+                raise SqlShapeError("ON DUPLICATE KEY UPDATE で対象の列を書き換える")
+            k = len(toks)
+    elif sql_kw(toks, k, "SELECT") is not None:
+        while True:
+            k = sql_kw(toks, k, "SELECT")
+            value, k = sql_select_list(toks, k, len(cols), idx)
+            values.append(value)
+            j = sql_kw(toks, k, "UNION")
+            if j is None:
+                break
+            k = sql_kw(toks, j, "ALL") or j
+            if sql_kw(toks, k, "SELECT") is None:
+                raise SqlShapeError("UNION の後ろが SELECT でない")
+    else:
+        raise SqlShapeError("VALUES でも SELECT でもない")
+    if k != len(toks):
+        raise SqlShapeError(f"解釈できない続き: {' '.join(toks[k:k + 6])}")
+    return values
+
+
+def sql_column_values(text, table, column, rel):
+    """1 つの migration の、表 table の列 column に入る値の集合。表に無い形で table を書き換える文があれば止まる。"""
+    values = set()
+    for toks in sql_statements(text):
+        head = [t.upper() for t in toks[:4]]
+        try:
+            if head[:1] == ["INSERT"]:
+                k = 2 if len(head) > 1 and head[1] == "IGNORE" else 1
+                if k < len(toks) and sql_kw(toks, k, "INTO") is not None:
+                    name_at = k + 1
+                    if name_at + 2 < len(toks) and toks[name_at + 1] == ".":
+                        name_at += 2
+                    if name_at < len(toks) and sql_name(toks[name_at]) == table:
+                        values.update(sql_insert_values(toks, column))
+            elif head[:1] == ["REPLACE"] and any(sql_name(t) == table for t in toks[1:4]):
+                raise SqlShapeError("REPLACE INTO")
+            elif head[:2] == ["DELETE", "FROM"] and len(toks) > 2 and sql_name(toks[2]) == table:
+                raise SqlShapeError("DELETE（行を消す）")
+            elif head[:1] == ["UPDATE"] and len(toks) > 1 and sql_name(toks[1]) == table:
+                if column in sql_assigned(toks, 2, "SET"):
+                    raise SqlShapeError("UPDATE で対象の列を書き換える")
+        except SqlShapeError as e:
+            raise SystemExit(f"解釈できない SQL の形（{table}.{column}）: {rel}: {e}。"
+                             "scope_out_mentions.py の SQL の許可リストに形を足すか、migration を表の形で書くこと")
+    return values
+
+
 def migration_column(root, table, column):
-    """Flyway の migration の `INSERT INTO table (..) VALUES` の column の値の集合。"""
+    """Flyway の migration で table.column に入る値の集合（SQL の形は上の許可リストのとおり）。"""
     d = os.path.join(root, MIGRATION_REL)
     values = set()
     for name in sorted(os.listdir(d)):
         if not name.endswith(".sql"):
             continue
         with open(os.path.join(d, name), encoding="utf-8") as f:
-            text = f.read()
-        for m in SQL_INSERT_RE.finditer(text):
-            if m.group(1).lower() != table:
-                continue
-            cols = [c.strip().strip("`").lower() for c in m.group(2).split(",")]
-            if column not in cols:
-                continue
-            idx = cols.index(column)
-            if m.group(3).upper() == "VALUES":
-                tuples = sql_tuples(text, m.end())
-            else:
-                # INSERT .. SELECT 'a', 'b' FROM DUAL WHERE NOT EXISTS (..) の選択リスト（1 行）
-                masked, _ = deps.lex(text[m.end():])
-                masked = masked.replace("'", " ")
-                end = SQL_SELECT_END_RE.search(masked)
-                tuples = sql_tuples("(" + text[m.end():m.end() + (end.start() if end else len(masked))] + ")", 0)
-            for t in tuples:
-                if idx < len(t):
-                    values.add(t[idx])
+            values |= sql_column_values(f.read(), table, column, name)
     return values
 
 
@@ -1779,9 +2116,7 @@ def feature_display_marks(root):
     for scope, prefix, keys_name, ext_name, routeless_name in (
             ("TEAM", "/teams/*/", "TEAM", "EXTENDED_TEAM", None),
             ("ORGANIZATION", "/organizations/*/", "ORGANIZATION", "EXTENDED_ORGANIZATION", "ROUTELESS_ORGANIZATION")):
-        keys = java_strings(text, keys_name, rel)
-        if "COMMON.stream()" in java_decl(text, keys_name, rel):
-            keys |= common
+        keys = java_strings(text, keys_name, rel)  # Stream.concat(COMMON.stream(), ...) は COMMON を含む
         extended = java_strings(text, ext_name, rel)
         routeless = java_strings(text, routeless_name, rel, keys_only=True) if routeless_name else set()
         for key in sorted(keys | extended):

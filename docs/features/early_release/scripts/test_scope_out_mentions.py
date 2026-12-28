@@ -424,6 +424,80 @@ class FixtureTest(unittest.TestCase):
             "PermissionExtendedScope MANAGE_PARKING",
         ])
 
+    def test_SQL_UNION_の連なりの全ての行を読む(self):
+        build(self.root, {
+            "backend/src/main/resources/db/migration/V1.003__more.sql":
+                "INSERT INTO permissions (name, display_name) SELECT 'NEW1', 'a' UNION ALL SELECT 'NEW2', 'b'\n"
+                "  UNION SELECT 'NEW3', 'c' FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE name = 'NEW3');\n",
+        })
+        marks = sorted(t for (k, t) in self.scan() if k == som.KIND_MARK)
+        self.assertEqual(marks, ["PermissionExtendedScope NEW1", "PermissionExtendedScope NEW2",
+                                 "PermissionExtendedScope NEW3"])
+
+    def test_SQL_解釈できる形の表(self):
+        ok = [
+            ("VALUES の複数行と ON DUPLICATE KEY UPDATE（対象の列を書き換えない）",
+             "INSERT INTO permissions (name, scope) VALUES ('A', 'x'), ('B', CONCAT('y', 'z')) "
+             "ON DUPLICATE KEY UPDATE scope = VALUES(scope);", {"A", "B"}),
+            ("INSERT IGNORE とコメント", "-- c\nINSERT IGNORE INTO `permissions` (`name`) /* x */ VALUES ('A');", {"A"}),
+            ("SELECT ... WHERE EXISTS", "INSERT INTO permissions (name) SELECT 'A' WHERE EXISTS (SELECT 1 FROM t);", {"A"}),
+            ("対象の列を書き換えない UPDATE", "UPDATE permissions SET display_name = 'x' WHERE name = 'A';", set()),
+            ("別の表", "INSERT INTO roles (name) SELECT name FROM permissions;", set()),
+        ]
+        for name, sql, want in ok:
+            with self.subTest(name=name):
+                self.assertEqual(som.sql_column_values(sql, "permissions", "name", "x.sql"), want)
+        bad = [
+            ("列の並びが無い", "INSERT INTO permissions VALUES ('A', 'x');"),
+            ("SET の形", "INSERT INTO permissions SET name = 'A';"),
+            ("別の表から写す SELECT", "INSERT INTO permissions (name) SELECT name FROM old_permissions;"),
+            ("対象の列が文字列でない", "INSERT INTO permissions (name) VALUES (CONCAT('A', 'B'));"),
+            ("対象の列が文字列でない SELECT", "INSERT INTO permissions (name) SELECT UPPER('a');"),
+            ("WHERE が EXISTS でない", "INSERT INTO permissions (name) SELECT 'A' FROM DUAL WHERE 1 = 1;"),
+            ("ON DUPLICATE KEY UPDATE で対象の列を書き換える",
+             "INSERT INTO permissions (name) VALUES ('A') ON DUPLICATE KEY UPDATE name = 'B';"),
+            ("対象の列を書き換える UPDATE", "UPDATE permissions SET name = 'B' WHERE name = 'A';"),
+            ("DELETE", "DELETE FROM permissions WHERE name = 'A';"),
+            ("REPLACE", "REPLACE INTO permissions (name) VALUES ('A');"),
+            ("列の数と値の数が合わない", "INSERT INTO permissions (name, scope) VALUES ('A');"),
+        ]
+        for name, sql in bad:
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                som.sql_column_values(sql, "permissions", "name", "x.sql")
+
+    def test_Javaの分類表_解釈できる形の表(self):
+        ok = [
+            ('static final Set<String> X = Set.of("a", "b");', {"a", "b"}),
+            ('static final Map<String, String> X = Map.ofEntries(Map.entry("a", "理由"), Map.entry("b", "c"));', {"a", "b"}),
+            ('static final Map<String, String> X = Map.of("a", "理由", "b", "c");', {"a", "b"}),
+            ('static final Set<T> X = EnumSet.of(A_B, C);', {"A_B", "C"}),
+            ('static final List<String> C = List.of("a");\n'
+             'static final List<String> X = Stream.concat(C.stream(), Stream.of("b")).toList();', {"a", "b"}),
+            ('// X = Set.of("z");\nstatic final Set<String> X = Set.of("a" /* , "z" */);', {"a"}),
+        ]
+        for code, want in ok:
+            with self.subTest(code=code):
+                self.assertEqual(som.java_values(code, "X", "x.java"), want)
+        bad = [
+            'static final Set<String> X = Set.of("a", PREFIX + "b");',
+            'static final Set<String> X = Set.copyOf(OTHER);',
+            'static final Set<String> X = Y;',
+            'static Set<String> X = Set.of("a");\nstatic { X = Set.of("b"); }',
+            'static final Set<String> X = new HashSet<>(Set.of("a"));\nstatic { X.add("b"); }',
+            'static final Map<String, String> X = Map.ofEntries(entry("a", "b"));',
+            'static final Map<String, String> X = Map.of("a");',
+            'static final List<String> X = Stream.concat(Set.of("a").stream(), Stream.of("b")).toList();',
+        ]
+        for code in bad:
+            with self.subTest(code=code), self.assertRaises(SystemExit):
+                som.java_values(code, "X", "x.java")
+
+    def test_Javaのenumの定数_解釈できない形は止まる(self):
+        self.assertEqual(som.enum_constants('enum E { A, B_C("x", 1), D { void f() {} }; void g() {} }'),
+                         ["A", "B_C", "D"])
+        with self.assertRaises(SystemExit):
+            som.enum_constants("enum E { @Deprecated A, B; }")
+
     def test_BEカタログを読めなければ止まる(self):
         os.remove(os.path.join(self.root, "backend/src/main/java/com/mannschaft/app/dashboard/WidgetKey.java"))
         with self.assertRaises(SystemExit):
@@ -441,7 +515,7 @@ COLLECTION_CASES = [
      "const label = (k: string) => t(`guide.${k}`)\nlabel('title')\nlabel(props.k)\n",
      {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
     ("P2-1 解けない引数の呼び出しが 1 件でもあれば動的キー（先頭の変数）",
-     "const f = (k: string) => t(k)\nf('guide.title')\nf(props.k)\n",
+     "const f = (k: string) => t(k) + '!'\nf('guide.title')\nf(props.k)\n",
      {}, ["${k}"]),
     ("P2-1 関数を値として渡すと呼び出しが見えないので既定の展開に戻す",
      "const g = (k: string) => t(`guide.${k}`)\ng('title')\nconst ys = keys.map(g)\n",
@@ -476,9 +550,6 @@ COLLECTION_CASES = [
     ("三項演算子と既定値の枝",
      "const v = t(ok ? 'guide.title' : 'guide.intro') + t(a ?? 'plain.ok')\n",
      {"guide.intro": "試合"}, ["${a??'plain.ok'}"]),
-    ("翻訳関数の包みの中の素通しは呼び出し側で照合する",
-     "const tt = useNuxtApp().$i18n\nconst t = (key: string) => tt.t(key)\nconst v = t('guide.intro') + t(props.k)\n",
-     {"guide.intro": "試合"}, ["${props.k}"]),
     ("包みの引数と同じ名前を別の呼び出しにも渡していれば素通しとみなさない",
      "const t = (key: string) => useNuxtApp().$i18n.t(key)\nconst w = keys.map((key) => te(key))\n",
      {}, ["${key}"]),
@@ -544,9 +615,50 @@ COLLECTION_CASES = [
     ("翻訳関数を値として渡すのは要対応の行",
      "const v = resolveApiErrorMessage({ t, te }, code)\n",
      {}, ["<数え合わせ 参照 t: 値として使う>", "<数え合わせ 参照 te: 値として使う>"]),
+    # --- Codex 検分 4 回目（#6697）: 許可リストに無い形は未解決 ---
+    ("P2-2 tm を包む関数の呼び出しは tm の規則（部分木）で照合する",
+     "const msgs = (key: string) => tm(key)\nconst v = msgs('guide.steps')\n",
+     {"guide.steps.step2": "共有ファイル"}, []),
+    ("P2-2 引数をそのまま渡さない包みは素通しにしない",
+     "const t = (key: string) => tm(key + '.title')\nconst v = t('guide')\n",
+     {}, ["${key}.title"]),
+    ("包みを値として渡すなら素通しにしない",
+     "const tr = (key: string) => tm(key)\nconst v = tr('guide.title')\nuse(tr)\n",
+     {}, ["${key}"]),
+    ("P2-3 計算プロパティのあるオブジェクトは確定しない",
+     "const cfg = { key: 'plain.ok', [k]: 'empty' }\nconst v = t(cfg.key)\n", {}, ["${cfg.key}"]),
+    ("getter のあるオブジェクトは確定しない",
+     "const cfg = { get key() { return props.k } }\nconst v = t(cfg.key)\n", {}, ["${cfg.key}"]),
+    ("メソッドのあるオブジェクトは確定しない",
+     "const cfg = { key: 'guide.title', reset() { return 1 } }\nconst v = t(cfg.key)\n", {}, ["${cfg.key}"]),
+    ("短縮形のプロパティのあるオブジェクトは確定しない",
+     # 'guide.intro' は翻訳関数に渡さない文字列として数える。cfg.key は短縮形なので確定しない
+     "const key = 'guide.intro'\nconst cfg = { key }\nconst v = t(cfg.key)\n", {"guide.intro": "試合"}, ["${cfg.key}"]),
+    ("let の再代入があれば確定しない",
+     "let k = 'guide.intro'\nk = props.k\nconst v = t(k)\n", {"guide.intro": "試合"}, ["${k}"]),
+    ("分割代入での再代入があれば確定しない",
+     "let k = 'guide.intro'\n;({ k } = props)\nconst v = t(k)\n", {"guide.intro": "試合"}, ["${k}"]),
+    ("値が式のプロパティのあるオブジェクトは確定しない",
+     "const cfg = { key: 'guide.title', other: props.k }\nconst v = t(cfg.key)\n", {}, ["${cfg.key}"]),
+    ("要素が式の配列は確定しない",
+     "const keys = ['guide.title', props.k]\nfor (const k of keys) t(k)\n", {}, ["${k}"]),
+    ("文字列のキーとリテラルの値だけのオブジェクトは確定する",
+     "const cfg = { 'key': 'guide.intro', n: 1 }\nconst v = t(cfg.key)\n", {"guide.intro": "試合"}, []),
     ("te・rt・$t も翻訳関数",
      "const v = te(`${p}.x`) && rt(`${q}.y`) && $t(`${r}.z`)\n",
      {}, ["${p}.x", "${q}.y", "${r}.z"]),
+]
+# 分割代入の t と衝突しないよう、前置きの `const { t, te, tm, rt } = useI18n()` を付けずに流す包みの形
+WRAPPER_CASES = [
+    ("翻訳関数の包みの中の素通しは呼び出し側で照合する",
+     "const tt = useNuxtApp().$i18n\nconst t = (key: string) => tt.t(key)\nconst v = t('guide.intro') + t(props.k)\n",
+     {"guide.intro": "試合"}, ["${props.k}"]),
+    ("型の注釈の付いた包み",
+     "const t = (key: string, p?: object) => useNuxtApp().$i18n.t(key, p as never) as string\nconst v = t('guide.intro')\n",
+     {"guide.intro": "試合"}, []),
+    ("P2-2 翻訳関数の名前で tm を包む（Codex の例）",
+     "const { tm } = useI18n()\nconst t = (key: string) => tm(key)\nconst v = t('guide.steps')\n",
+     {"guide.steps.step2": "共有ファイル"}, []),
 ]
 TEMPLATE_CASES = [
     ("i18n-t の静的な keypath（1 語を含む）",
@@ -682,6 +794,11 @@ class CollectionPathTest(FixtureTest):
         key = (som.KIND_DYNAMIC, F + " <数え合わせ 参照 t: 値として使う>")
         self.assertIn(key, found)
         self.assertTrue(som.default_reason(*key).startswith("要対応"))
+
+    def test_包みの経路(self):
+        for name, code, want_text, want_dynamic in WRAPPER_CASES:
+            with self.subTest(name=name):
+                self.run_case('<script setup lang="ts">\n' + code + "</script>\n", want_text, want_dynamic)
 
     def test_テンプレートの経路(self):
         for name, body, want_text, want_dynamic in TEMPLATE_CASES:
