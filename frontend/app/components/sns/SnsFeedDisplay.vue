@@ -6,6 +6,7 @@ const props = defineProps<{
   scopeId: string
 }>()
 
+const { t } = useI18n()
 const { listFeeds, previewFeed } = useSnsFeedApi()
 
 interface FeedItemWithMeta extends FeedItem {
@@ -28,7 +29,7 @@ function providerIcon(provider: string) {
 const { formatDateTime } = useDatetime()
 
 function providerLabel(provider: string) {
-  return provider === 'INSTAGRAM' ? 'Instagram' : 'X（旧Twitter）'
+  return provider === 'INSTAGRAM' ? 'Instagram' : t('scope_detail.sns_feed.x_label')
 }
 
 function formatDate(dateStr: string): string {
@@ -91,9 +92,9 @@ onMounted(() => {
 <template>
   <div>
     <div class="mb-4 flex items-center justify-between">
-      <h2 class="text-lg font-semibold">SNSフィード</h2>
+      <h2 class="text-lg font-semibold">{{ $t('scope_detail.sns_feed.title') }}</h2>
       <Button
-        label="更新"
+        :label="$t('scope_detail.sns_feed.refresh')"
         icon="pi pi-refresh"
         size="small"
         text
@@ -120,7 +121,7 @@ onMounted(() => {
     <DashboardEmptyState
       v-else-if="displayItems.length === 0"
       icon="pi pi-share-alt"
-      message="SNSフィードはまだ接続されていません"
+      :message="$t('scope_detail.sns_feed.empty')"
     />
 
     <!-- 投稿一覧 -->
@@ -143,7 +144,7 @@ onMounted(() => {
           >
             <img
               :src="item.imageUrl"
-              :alt="`@${item.accountUsername}の投稿`"
+              :alt="$t('scope_detail.sns_feed.image_alt', { name: item.accountUsername })"
               class="h-full w-full object-cover"
             >
             <div
@@ -167,7 +168,7 @@ onMounted(() => {
           >
             {{ truncateCaption(item.caption) }}
           </p>
-          <p v-else class="mb-3 text-sm italic text-surface-400">（テキストなし）</p>
+          <p v-else class="mb-3 text-sm italic text-surface-400">{{ $t('scope_detail.sns_feed.no_text') }}</p>
 
           <div class="flex items-center justify-between">
             <span class="text-xs text-surface-400">{{ formatDate(item.postedAt) }}</span>
@@ -178,7 +179,7 @@ onMounted(() => {
               rel="noopener noreferrer"
               class="flex items-center gap-1 text-xs text-primary hover:underline"
             >
-              投稿を見る
+              {{ $t('scope_detail.sns_feed.view_post') }}
               <i class="pi pi-external-link text-[10px]" />
             </a>
           </div>

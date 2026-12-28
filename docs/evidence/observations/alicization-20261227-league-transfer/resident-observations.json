@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "registrationSource": "アリシゼーションテスト",
+  "trusted": false,
+  "sourceHead": "635a4182",
+  "campaign": "CMP-261224-1215",
+  "note": "verification は殿の裏取り結果。confirmed-* だけが実証済みで、observed-unverified は気づきのまま。画像は使い捨ての検証環境のもので、コミットしない。累積 overlay とボードへの取り込みは未実施。",
+  "runs": [
+    {
+      "runId": "alicization-league-transfer-20261227",
+      "date": "2026-12-27",
+      "scope": "リーグ移籍画面（組織の送り出し・受信箱）。#6482 の変更後の再探索",
+      "personas": [
+        {
+          "personaId": "ALIC-LT2-S1",
+          "personaArchetype": "ADHD傾向×中断・放棄",
+          "viewportLocale": "1280x800 / ja",
+          "journeyId": "ALIC-LT2-S1-J1",
+          "goal": "昇格・降格の送り出し、配属、却下、通信断からの復帰"
+        },
+        {
+          "personaId": "ALIC-LT2-S2",
+          "personaArchetype": "スマホ片手・多言語（独語）×表示崩れ",
+          "viewportLocale": "390x844・360x800 / de",
+          "journeyId": "ALIC-LT2-S2-J1",
+          "goal": "同じ流れを独語のスマホで行い、表示崩れを観測"
+        }
+      ],
+      "observations": [
+        {
+          "id": "ALIC-LT-20261227-I001",
+          "originalObservationId": "resend-after-sent",
+          "personaId": "ALIC-LT2-S1",
+          "journeyId": "ALIC-LT2-S1-J1",
+          "title": "送り出し済みのチームが候補に残って印も無く、再送すると理由の無い失敗通知だけが出る",
+          "verification": "confirmed-open",
+          "detail": "住民2名とも再送で 409。2026-12-25 の I007 と同じ。",
+          "evidence": "s1/13-resend.png"
+        },
+        {
+          "id": "ALIC-LT-20261227-I002",
+          "originalObservationId": "history-empty",
+          "personaId": "ALIC-LT2-S1",
+          "journeyId": "ALIC-LT2-S1-J1",
+          "title": "承認・却下の後も移籍履歴が空のまま",
+          "verification": "confirmed-open",
+          "detail": "2026-12-25 の I006 と同じ（CMP-261225-1535）。",
+          "evidence": "s1/29-reloaded.png"
+        },
+        {
+          "id": "ALIC-LT-20261227-I003",
+          "originalObservationId": "team-id-only",
+          "personaId": "ALIC-LT2-S2",
+          "journeyId": "ALIC-LT2-S2-J1",
+          "title": "候補・受信箱がチーム名でなく番号で表示される",
+          "verification": "confirmed-open",
+          "detail": "360px の画像で「Team #19」を確認。2026-12-25 の I003 と同じ（CMP-261225-2034）。",
+          "evidence": "s2/j-cand360.png"
+        },
+        {
+          "id": "ALIC-LT-20261227-I004",
+          "originalObservationId": "target-field-label",
+          "personaId": "ALIC-LT2-S2",
+          "journeyId": "ALIC-LT2-S2-J1",
+          "title": "昇格ダイアログの送り先欄が組織 ID を求め、何を入れるか分からない",
+          "verification": "confirmed-open",
+          "detail": "「配属先ディビジョン (送り先組織ID)」の表示を確認。空欄で送れる。2026-12-25 の I008 と同じ（CMP-261225-2035）。",
+          "evidence": "s2/k-confirm360.png"
+        },
+        {
+          "id": "ALIC-LT-20261227-I005",
+          "originalObservationId": "decline-no-confirm",
+          "personaId": "ALIC-LT2-S1",
+          "journeyId": "ALIC-LT2-S1-J1",
+          "title": "却下が確認なしで即実行される",
+          "verification": "observed-unverified",
+          "detail": "仕様か漏れかは未確定。2026-12-25 の I011 と同じ。",
+          "evidence": "s1/28-reject.png"
+        },
+        {
+          "id": "ALIC-LT-20261227-I006",
+          "originalObservationId": "tournament-hard-to-find",
+          "personaId": "ALIC-LT2-S1",
+          "journeyId": "ALIC-LT2-S1-J1",
+          "title": "大会が30件を超えると、検索も並べ替えも無く目当てを探しにくい",
+          "verification": "observed-unverified",
+          "detail": "住民2名が指摘。検証データは作成日時がほぼ同じで、並び順の乱れはデータの影響を含む。",
+          "evidence": "s1/05-dd.png"
+        },
+        {
+          "id": "ALIC-LT-20261227-I007",
+          "originalObservationId": "offline-reason",
+          "personaId": "ALIC-LT2-S2",
+          "journeyId": "ALIC-LT2-S2-J1",
+          "title": "通信断で送り出しに失敗したとき、通知に理由が出ない",
+          "verification": "observed-unverified",
+          "detail": "失敗であることは分かる。上部の帯は「Offline-Modus — Daten werden lokal gespeichert」と表示される。",
+          "evidence": "s2/y-offline.png"
+        },
+        {
+          "id": "ALIC-LT-20261227-I008",
+          "originalObservationId": "tab-after-send",
+          "personaId": "ALIC-LT2-S1",
+          "journeyId": "ALIC-LT2-S1-J1",
+          "title": "送信直後に受信箱タブへ切り替わらず、成功通知も見えない",
+          "verification": "rejected",
+          "detail": "誤報。同じ操作で POST 201 が1回、成功通知が表示され、受信箱へ切り替わることを確認。",
+          "evidence": "s1/v2-tab.png"
+        }
+      ]
+    }
+  ]
+}

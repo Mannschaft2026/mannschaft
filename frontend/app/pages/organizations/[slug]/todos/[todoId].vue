@@ -80,7 +80,8 @@ const toLabelName = ref('')
 const fromLabelName = computed(() => todoStatusLabelName(todo.value?.statusLabel, t))
 
 async function loadTodo() {
-  loading.value = true
+  // 骨組みは初回だけ出す。編集・状態変更の後の再取得で出すと、メモの書きかけごと画面が作り直される
+  loading.value = !todo.value
   try {
     const res = await todoApi.getTodo('organization', orgSlug, todoId)
     const data = res.data as unknown as TodoDetail & {
@@ -344,13 +345,21 @@ onMounted(async () => {
         />
       </div>
 
-      <div v-else-if="activeDetailTab === 'shared_memo'">
-        <TodoSharedMemo scope-type="organization" :scope-id="orgSlug" :todo-id="todoId" />
-      </div>
-
-      <div v-else-if="activeDetailTab === 'personal_memo'">
-        <TodoPersonalMemo scope-type="organization" :scope-id="orgSlug" :todo-id="todoId" />
-      </div>
+      <!-- 別のタブを見ている間も、書きかけ・保存に失敗した本文を保つ -->
+      <KeepAlive>
+        <TodoSharedMemo
+          v-if="activeDetailTab === 'shared_memo'"
+          scope-type="organization"
+          :scope-id="orgSlug"
+          :todo-id="todoId"
+        />
+        <TodoPersonalMemo
+          v-else-if="activeDetailTab === 'personal_memo'"
+          scope-type="organization"
+          :scope-id="orgSlug"
+          :todo-id="todoId"
+        />
+      </KeepAlive>
     </SectionCard>
 
     <!-- コメント -->

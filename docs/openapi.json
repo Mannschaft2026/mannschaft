@@ -18524,7 +18524,7 @@
         "tags": [
           "チーム加盟（F01.2.1）"
         ],
-        "summary": "チーム加盟の申請受付・グループ設定の取得（組織 ADMIN。SYSTEM_ADMIN は閲覧のみ）",
+        "summary": "チーム加盟の申請受付・グループ設定の取得（組織 ADMIN）",
         "operationId": "getSettings_10",
         "parameters": [
           {
@@ -18617,7 +18617,7 @@
             }
           },
           "403": {
-            "description": "組織は見えるが ADMIN ではない（SYSTEM_ADMIN を含む。COMMON_002）",
+            "description": "組織は見えるが ADMIN ではない（所属の無い SYSTEM_ADMIN を含む。COMMON_002）",
             "content": {
               "*/*": {
                 "schema": {
@@ -86140,6 +86140,15 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "includeInactive",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -115090,7 +115099,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ChangeStatusRequest"
+                "$ref": "#/components/schemas/ChangeIncidentStatusRequest"
               }
             }
           },
@@ -153641,6 +153650,37 @@
         }
       }
     },
+    "/api/v1/incidents/{id}/status-histories": {
+      "get": {
+        "tags": [
+          "incident-controller"
+        ],
+        "operationId": "listStatusHistories",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListIncidentStatusHistoryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/incidents/{id}/comments": {
       "get": {
         "tags": [
@@ -183759,11 +183799,20 @@
       "IncidentResponse": {
         "type": "object",
         "properties": {
+          "allowedTransitions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "assignees": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/IncidentAssigneeResponse"
             }
+          },
+          "canEdit": {
+            "type": "boolean"
           },
           "categoryId": {
             "type": "integer",
@@ -183821,19 +183870,27 @@
         "type": "object",
         "properties": {
           "color": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^(#[0-9A-Fa-f]{6})?$"
           },
           "description": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
           },
           "icon": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 0
           },
           "isActive": {
             "type": "boolean"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0,
+            "pattern": "[\\s\\S]*\\S[\\s\\S]*"
           },
           "slaHours": {
             "type": "integer",
@@ -220572,16 +220629,23 @@
         "type": "object",
         "properties": {
           "color": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^(#[0-9A-Fa-f]{6})?$"
           },
           "description": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
           },
           "icon": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 0
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0
           },
           "scopeId": {
             "type": "integer",
@@ -233396,6 +233460,22 @@
             "format": "date-time"
           }
         }
+      },
+      "ChangeIncidentStatusRequest": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ]
       },
       "UpdateFileRequest": {
         "type": "object",
@@ -246854,6 +246934,9 @@
             "type": "boolean"
           },
           "canGrantAdminOnlyPermissions": {
+            "type": "boolean"
+          },
+          "canManageConfirmable": {
             "type": "boolean"
           },
           "canManageReservations": {
@@ -264014,6 +264097,54 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "ApiResponseListIncidentStatusHistoryResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncidentStatusHistoryResponse"
+            }
+          }
+        }
+      },
+      "IncidentStatusHistoryResponse": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fromStatus": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "toStatus": {
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/IncidentStatusHistoryUserResponse"
+          }
+        }
+      },
+      "IncidentStatusHistoryUserResponse": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

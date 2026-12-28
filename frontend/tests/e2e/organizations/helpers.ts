@@ -43,7 +43,14 @@ export async function mockOrg(page: Page) {
 export async function mockOrgFeatureApis(page: Page) {
   await page.route(`**/api/v1/organizations/${ORG_ID}/**`, async (route) => {
     const url = route.request().url()
-    if (url.includes('/me/permissions')) {
+    if (url.includes('/feature-display-policies')) {
+      // 機能の表示設定は data.features を読む（useScopeFeatureVisibility）
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { features: [] } }),
+      })
+    } else if (url.includes('/me/permissions')) {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
