@@ -9,7 +9,6 @@
  *
  * ソーシャルプロフィールの作成・削除（削除しても無効のまま行が残り、API では元に戻せない）、メールアドレスの
  * 変更の送信、画像の差し替え、全デバイスからのログアウト、失敗の通知は、検証用の利用者を変えてしまうため単体テスト（settings-i18n.spec.ts）で確かめる。
- * @ハンドルの入力欄（UserHandleInput）は別の PR（#6571）で i18n 化するため、日本語が残らないことの確認から除く。
  *
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
  *   tests/e2e/real/cmp-260905-2214-settings-i18n.real.spec.ts -c playwright-real.config.ts --project chromium-real
@@ -33,8 +32,8 @@ const TITLES: Record<string, string> = {
 }
 const PATHS = Object.keys(TITLES)
 
-async function expectTranslated(page: Page, target: Locator, lang: Lang, names: string[] = []) {
-  await expectNoJapanese(page, target, lang, names)
+async function expectTranslated(page: Page, target: Locator, lang: Lang) {
+  await expectNoJapanese(page, target, lang)
   await expect(target).not.toContainText(/settings(_pages)?\.[a-z_]+\./)
 }
 const toast = (page: Page, text: string) =>
@@ -102,10 +101,7 @@ test('6言語で個人設定の6画面の文言と通知が訳で出る', async 
       await expect(main).toContainText(at(own.profile!.handle_description!))
       await named(main, b.save!).first().click()
       await toast(page, (s.profile as unknown as Texts).toast!.save_success!)
-      const handleInput = main.getByText(at(own.profile!.handle_description!)).locator('xpath=following-sibling::*[1]')
-      const skip = (await handleInput.innerText()).split('\n').map((l) => l.trim()).filter(Boolean)
-      const placeholder = await handleInput.locator('input').getAttribute('placeholder')
-      await expectTranslated(page, main, lang, [...skip, ...(placeholder ? [placeholder] : [])])
+      await expectTranslated(page, main, lang)
       await shot(page, info, `${lang}-profile`)
 
       await open(page, '/settings/security', lang)
