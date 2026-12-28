@@ -25,39 +25,52 @@ const loading = ref(false)
 const loadError = shallowRef<unknown>()
 const checkingIn = ref<string | null>(null)
 const errorMessage = ref<string | null>(null)
+let loadVersion = 0
+let eventVersion = 0
 
 async function load(): Promise<void> {
+  const version = ++loadVersion
   loading.value = true
   loadError.value = undefined
   errorMessage.value = null
   try {
     const res = await fetchDelegations(props.eventId, page.value, size)
+    if (version !== loadVersion) return
     delegations.value = res.data.delegations
     total.value = res.data.total
   } catch (error) {
+    if (version !== loadVersion) return
     delegations.value = []
     total.value = 0
     loadError.value = error ?? null
   } finally {
-    loading.value = false
+    if (version === loadVersion) loading.value = false
   }
 }
 
 async function handleProxyCheckin(delegation: EventDelegationResponse): Promise<void> {
+  const eventId = props.eventId
+  const version = eventVersion
   checkingIn.value = delegation.id
   errorMessage.value = null
   try {
-    await proxyCheckin(props.eventId, delegation.id)
-    await load()
+    await proxyCheckin(eventId, delegation.id)
+    if (version === eventVersion) await load()
   } catch {
-    errorMessage.value = t('error.unknown')
+    if (version === eventVersion) errorMessage.value = t('error.unknown')
   } finally {
-    checkingIn.value = null
+    if (version === eventVersion) checkingIn.value = null
   }
 }
 
 onMounted(load)
-watch(() => page.value, load)
+watch(() => props.eventId, () => {
+  loadVersion++
+  eventVersion++
+  page.value = 0
+  checkingIn.value = null
+}, { flush: 'sync' })
+watch([() => props.eventId, page], load)
 </script>
 
 <template>
