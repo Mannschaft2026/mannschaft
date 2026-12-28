@@ -11,6 +11,8 @@ import ja from '~/locales/ja/common.json'
 // 閉鎖・未取得・取得失敗ではメンバー表の帰省の列を描かず、一括取得（GET .../members/return-stay-plans）を 0 件にする。
 const h2 = vi.hoisted(() => ({ open: null as unknown as { value: boolean }, api: vi.fn(), memberCount: 1 }))
 mockNuxtImport('useExtendedScopeOpen', () => () => h2.open)
+// nuxt アプリの無い mount なので、共通の「見つかりません」状態は代役にする（このスペックの取得は失敗しない）。
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => h2.api }))
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ success: vi.fn(), error: vi.fn() }) }))
 vi.mock('~/composables/useDatetime', () => ({ useDatetime: () => ({ formatDate: (v: string) => v }) }))

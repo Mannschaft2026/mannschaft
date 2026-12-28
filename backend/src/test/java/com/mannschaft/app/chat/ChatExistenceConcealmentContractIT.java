@@ -8,6 +8,17 @@ import com.mannschaft.app.chat.entity.ChatMessageEntity;
 import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.chat.repository.ChatMessageRepository;
+import com.mannschaft.app.chat.service.ChatChannelFacade;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceProbe;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import com.mannschaft.app.team.service.TeamService;
+import com.mannschaft.app.organization.service.OrganizationService;
+import com.mannschaft.app.organization.entity.OrganizationEntity;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -22,19 +33,27 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.function.LongFunction;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -81,6 +100,12 @@ class ChatExistenceConcealmentContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private ChatMessageRepository messageRepository;
+
+    @Autowired private ChatChannelFacade channelFacade;
+    @Autowired private TeamService teamService;
+    @Autowired private OrganizationService organizationService;
+    @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private JdbcTemplate jdbc;
 
     @PersistenceContext
     private EntityManager em;
@@ -560,6 +585,147 @@ class ChatExistenceConcealmentContractIT extends AbstractMySqlIntegrationTest {
             return objectMapper.writeValueAsString(value);
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new IllegalStateException("リクエスト本文の JSON 化に失敗", e);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ScopeLifecycleKind.class)
+    @DisplayName("CMP-261004-1821 chat更新: 実認可後に親削除が先行commitしたら404でチャンネル不変")
+    void scopeLifecycle_削除先行の単一親更新は保存しない(ScopeLifecycleKind kind) throws Exception {
+        TestTransaction.end(); // 通常fixtureはrollbackし、この試験専用の小さいfixtureだけをcommitする。
+        RaceChannel fixture = raceChannel(kind);
+        Map<String, Object> before = channelSnapshot(fixture);
+        try (var interception = ScopeLifecycleRaceProbe.afterCall(channelFacade, "channelAccessGuard",
+                "requireChannelAdminAccess", args -> ((ChatChannelEntity) args[0]).getId().equals(fixture.channel()),
+                () -> {
+                    assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                    deleteRaceParent(fixture);
+                })) {
+            setAuthentication(fixture.admin());
+            var response = mockMvc.perform(patch("/api/v1/chat/channels/{id}", fixture.channel())
+                            .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("name", "削除後更新禁止"))))
+                    .andReturn().getResponse();
+            assertAll(
+                    () -> assertThat(interception.invoked()).isTrue(),
+                    () -> assertThat(response.getStatus()).isEqualTo(404),
+                    () -> assertThat(objectMapper.readTree(response.getContentAsString(StandardCharsets.UTF_8))
+                            .path("error").path("code").asText()).isEqualTo("CHAT_001"),
+                    () -> assertThat(channelSnapshot(fixture)).isEqualTo(before),
+                    () -> assertThat(deletedRaceParents(fixture)).isEqualTo(1L));
+        } finally {
+            cleanupRaceChannel(fixture);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ScopeLifecycleKind.class)
+    @DisplayName("CMP-261004-1821 chat更新: 保存先行なら実親削除は保存commitまで共通行で待機する")
+    void scopeLifecycle_保存先行の単一親更新は削除を待たせる(ScopeLifecycleKind kind) throws Exception {
+        TestTransaction.end();
+        RaceChannel fixture = raceChannel(kind);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var response = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor, transactionManager, em,
+                    sql -> sql.startsWith("update chat_channels "), () -> {
+                        try {
+                            setAuthentication(fixture.admin());
+                            return mockMvc.perform(patch("/api/v1/chat/channels/{id}", fixture.channel())
+                                            .contentType(MediaType.APPLICATION_JSON)
+                                            .content(json(Map.of("name", "保存先行更新"))))
+                                    .andReturn().getResponse();
+                        } catch (Exception failure) {
+                            throw new IllegalStateException(failure);
+                        } finally {
+                            SecurityContextHolder.clearContext();
+                        }
+                    }, () -> deleteRaceParent(fixture));
+            assertThat(response.getStatus()).isEqualTo(200);
+            assertThat(channelSnapshot(fixture).get("name")).isEqualTo("保存先行更新");
+        } finally {
+            executor.shutdownNow();
+            try {
+                assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+            } finally {
+                cleanupRaceChannel(fixture);
+            }
+        }
+    }
+
+    private record RaceChannel(Long parent, ScopeLifecycleKind kind, Long admin, Long channel) {
+        String parentTable() { return kind == ScopeLifecycleKind.TEAM ? "teams" : "organizations"; }
+        String parentColumn() { return kind == ScopeLifecycleKind.TEAM ? "team_id" : "organization_id"; }
+        String deletedEvent() { return kind == ScopeLifecycleKind.TEAM ? "TEAM_DELETED" : "ORGANIZATION_DELETED"; }
+    }
+
+    private RaceChannel raceChannel(ScopeLifecycleKind kind) {
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            String suffix = java.util.UUID.randomUUID().toString();
+            Long parent;
+            if (kind == ScopeLifecycleKind.TEAM) {
+                parent = insertTeam("ライフサイクル競合-" + suffix);
+            } else {
+                OrganizationEntity org = OrganizationEntity.builder().name("ライフサイクル競合-" + suffix)
+                        .slug("race-" + suffix.substring(0, 8)).orgType(OrganizationEntity.OrgType.OTHER)
+                        .visibility(OrganizationEntity.Visibility.PUBLIC)
+                        .hierarchyVisibility(OrganizationEntity.HierarchyVisibility.NONE)
+                        .supporterEnabled(true).lifecycleStatus(OrganizationEntity.LifecycleStatus.ACTIVE).build();
+                em.persist(org);
+                em.flush();
+                parent = org.getId();
+            }
+            Long admin = insertUser("chat-lifecycle-" + suffix + "@example.com");
+            MembershipTestHelper.insertMembership(em, admin, ScopeType.valueOf(kind.name()), parent, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, admin, "ADMIN",
+                    kind == ScopeLifecycleKind.TEAM ? parent : null,
+                    kind == ScopeLifecycleKind.ORGANIZATION ? parent : null);
+            Long channel = channelRepository.saveAndFlush(ChatChannelEntity.builder()
+                    .channelType(kind == ScopeLifecycleKind.TEAM ? ChannelType.TEAM_PUBLIC : ChannelType.ORG_PUBLIC)
+                    .teamId(kind == ScopeLifecycleKind.TEAM ? parent : null)
+                    .organizationId(kind == ScopeLifecycleKind.ORGANIZATION ? parent : null)
+                    .name("競合前").isPrivate(false).createdBy(admin).build()).getId();
+            return new RaceChannel(parent, kind, admin, channel);
+        });
+    }
+
+    private void deleteRaceParent(RaceChannel fixture) {
+        if (fixture.kind() == ScopeLifecycleKind.TEAM) {
+            teamService.deleteTeam(fixture.parent(), fixture.admin());
+        } else {
+            organizationService.deleteOrganization(fixture.parent(), fixture.admin());
+        }
+    }
+
+    private Map<String, Object> channelSnapshot(RaceChannel fixture) {
+        return jdbc.queryForMap("SELECT name, version, updated_at FROM chat_channels WHERE id = ?", fixture.channel());
+    }
+
+    private long deletedRaceParents(RaceChannel fixture) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + fixture.parentTable()
+                + " WHERE id = ? AND deleted_at IS NOT NULL", Long.class, fixture.parent());
+    }
+
+    private void cleanupRaceChannel(RaceChannel fixture) {
+        SecurityContextHolder.clearContext();
+        try {
+            if (deletedRaceParents(fixture) > 0) {
+                await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM audit_logs WHERE " + fixture.parentColumn() + " = ? AND event_type = ?",
+                        Long.class, fixture.parent(), fixture.deletedEvent())).isPositive());
+            }
+        } finally {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                jdbc.update("DELETE FROM chat_channel_members WHERE channel_id = ?", fixture.channel());
+                jdbc.update("DELETE FROM chat_channels WHERE id = ?", fixture.channel());
+                jdbc.update("DELETE FROM user_roles WHERE user_id = ? AND " + fixture.parentColumn() + " = ?",
+                        fixture.admin(), fixture.parent());
+                jdbc.update("DELETE FROM memberships WHERE user_id = ? AND scope_type = ? AND scope_id = ?",
+                        fixture.admin(), fixture.kind().name(), fixture.parent());
+                jdbc.update("DELETE FROM audit_logs WHERE " + fixture.parentColumn() + " = ?", fixture.parent());
+                jdbc.update("DELETE FROM scope_lifecycle_locks WHERE scope_kind = ? AND scope_id = ?",
+                        fixture.kind().name(), fixture.parent());
+                jdbc.update("DELETE FROM " + fixture.parentTable() + " WHERE id = ?", fixture.parent());
+                jdbc.update("DELETE FROM users WHERE id = ?", fixture.admin());
+            });
         }
     }
 

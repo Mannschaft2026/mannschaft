@@ -4,6 +4,7 @@ definePageMeta({
 })
 
 const notification = useNotification()
+const { t } = useI18n()
 const { getProfile, changeEmail } = useUserSettingsApi()
 
 const loading = ref(true)
@@ -21,7 +22,7 @@ onMounted(async () => {
     const res = await getProfile()
     currentEmail.value = res.data.email
   } catch {
-    notification.error('プロフィール情報の取得に失敗しました')
+    notification.error(t('settings.password.load_error'))
   } finally {
     loading.value = false
   }
@@ -41,9 +42,9 @@ async function handleSubmit() {
       currentPassword: form.value.currentPassword,
     })
     sent.value = true
-    notification.success('確認メールを送信しました')
+    notification.success(t('settings.email.toast.send_success'))
   } catch {
-    notification.error('メールアドレスの変更リクエストに失敗しました')
+    notification.error(t('settings.email.toast.send_error'))
   } finally {
     submitting.value = false
   }
@@ -52,7 +53,7 @@ async function handleSubmit() {
 
 <template>
   <div class="mx-auto max-w-2xl">
-    <PageHeader title="メールアドレス変更" />
+    <PageHeader :title="$t('settings.email.section_title')" />
 
     <PageLoading v-if="loading" />
 
@@ -60,12 +61,12 @@ async function handleSubmit() {
       <template v-if="!sent">
         <div class="space-y-4">
           <div>
-            <label class="mb-1 block text-sm font-medium">現在のメールアドレス</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('settings.email.current_email') }}</label>
             <InputText :model-value="currentEmail" class="w-full" disabled />
           </div>
 
           <div>
-            <label class="mb-1 block text-sm font-medium">新しいメールアドレス</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('settings.email.new_email') }}</label>
             <InputText
               v-model="form.newEmail"
               type="email"
@@ -75,7 +76,7 @@ async function handleSubmit() {
           </div>
 
           <div>
-            <label class="mb-1 block text-sm font-medium">現在のパスワード</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('settings.email.current_password') }}</label>
             <Password
               v-model="form.currentPassword"
               :feedback="false"
@@ -87,7 +88,7 @@ async function handleSubmit() {
 
           <div class="flex justify-end">
             <Button
-              label="確認メールを送信"
+              :label="$t('settings.email.send_confirmation')"
               icon="pi pi-envelope"
               :loading="submitting"
               :disabled="!canSubmit"
@@ -100,10 +101,9 @@ async function handleSubmit() {
       <template v-else>
         <div class="py-8 text-center">
           <i class="pi pi-check-circle mb-4 text-5xl text-green-500" />
-          <h2 class="mb-2 text-lg font-semibold">確認メールを送信しました</h2>
+          <h2 class="mb-2 text-lg font-semibold">{{ $t('settings.email.sent_title') }}</h2>
           <p class="text-sm text-surface-500">
-            {{ form.newEmail }}
-            に確認メールを送信しました。メール内のリンクをクリックして変更を完了してください。
+            {{ $t('settings_pages.email.sent_description', { email: form.newEmail }) }}
           </p>
         </div>
       </template>

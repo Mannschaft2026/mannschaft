@@ -1,5 +1,7 @@
 package com.mannschaft.app.todo.repository;
 
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.TodoStatus;
 import com.mannschaft.app.todo.entity.TodoEntity;
@@ -23,6 +25,11 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
      * IDで論理削除されていないTODOを取得する。
      */
     Optional<TodoEntity> findByIdAndDeletedAtIsNull(Long id);
+
+    /** 保存用。共通scopeロックの後に最新の対象行を取り、削除・scope不一致を再確認する。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM TodoEntity t WHERE t.id = :id AND t.deletedAt IS NULL")
+    Optional<TodoEntity> findByIdForUpdate(@Param("id") Long id);
 
     /**
      * IDで論理削除済み（deleted_at IS NOT NULL）のTODOを取得する。

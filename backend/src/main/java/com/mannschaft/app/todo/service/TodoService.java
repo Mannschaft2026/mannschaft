@@ -1,5 +1,7 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
@@ -48,6 +50,7 @@ public class TodoService {
     private static final int MAX_CHILD_SIZE = 50;
 
     private final TodoRepository todoRepository;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
     private final TodoAssigneeRepository assigneeRepository;
     private final ProjectRepository projectRepository;
     private final ProjectMilestoneRepository milestoneRepository;
@@ -148,6 +151,9 @@ public class TodoService {
     @Transactional
     public ApiResponse<TodoResponse> createTodo(TodoScopeType scopeType, Long scopeId,
                                                  CreateTodoRequest request, Long userId) {
+        TodoMutationScope mutationScope = request.getMutationScope();
+        lockMutationScope(mutationScope);
+        requireSameMutationScope(scopeType, scopeId, mutationScope);
         // 親TODO処理
         Integer depth = 0;
         Long parentId = request.getParentId();
@@ -259,7 +265,11 @@ public class TodoService {
      */
     @Transactional
     public ApiResponse<TodoResponse> updateTodo(Long todoId, UpdateTodoRequest request) {
-        TodoEntity todo = findTodoOrThrow(todoId);
+        TodoMutationScope mutationScope = request.getMutationScope();
+        lockMutationScope(mutationScope);
+        TodoEntity todo = todoRepository.findByIdForUpdate(todoId)
+                .orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
+        requireSameMutationScope(todo.getScopeType(), todo.getScopeId(), mutationScope);
         // CMP-261202-1548 後続: 取り消し済みのシフト ToDo は内容も更新させない（システムが取り消した記録）
         assertNotCancelledShiftTodo(todo);
         // F02.7: ロック中 TODO の編集（タイトル・説明・期限・優先度）は 423 Locked
@@ -662,4 +672,23 @@ public class TodoService {
         }
         throw new MilestoneLockedException(milestoneId, blockingTitle);
     }
+    /** 認可前のスコープ解決。所有ドメインの照会は業務TX外の呼出元へ任せる。 */
+    public TodoMutationScope resolveMutationScope(Long todoId) {
+        TodoEntity todo = findTodoOrThrow(todoId);
+        return new TodoMutationScope(todo.getScopeType(), todo.getScopeId(), 0L);
+    }
+
+    private void lockMutationScope(TodoMutationScope scope) {
+        if (scope.scopeType() != TodoScopeType.PERSONAL) {
+            scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.valueOf(scope.scopeType().name()),
+                    scope.scopeId(), scope.generation(), scope.rejectionCode());
+        }
+    }
+
+    private void requireSameMutationScope(TodoScopeType type, Long id, TodoMutationScope scope) {
+        if (type != scope.scopeType() || !java.util.Objects.equals(id, scope.scopeId())) {
+            throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
+        }
+    }
+
 }

@@ -2,6 +2,7 @@ package com.mannschaft.app.disclosure.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.disclosure.DisclosureErrorCode;
 import com.mannschaft.app.disclosure.dto.DisclosureExportRequest;
 import com.mannschaft.app.disclosure.dto.DisclosureExportResponse;
@@ -54,7 +55,7 @@ import static org.mockito.Mockito.lenient;
  *   <li>過去日時 → DISCLOSURE_011 (422)</li>
  *   <li>本日から 7 年超 → DISCLOSURE_011 (422)</li>
  *   <li>null → DISCLOSURE_011 (422)（サービス内ガード経路。BeanValidation で先に弾かれる場合は例外で OK）</li>
- *   <li>IDOR: 他組織 → DISCLOSURE_002 (403)</li>
+ *   <li>IDOR: 他組織 → DISCLOSURE_001 (404)</li>
  *   <li>不在 export → DISCLOSURE_001 (404)</li>
  * </ul>
  *
@@ -187,16 +188,27 @@ class DisclosureExpiryControllerIntegrationTest extends AbstractDisclosureIntegr
     }
 
     @Test
-    @DisplayName("IDOR: 他組織 ID から exportId に対する PATCH → DISCLOSURE_002")
+    @DisplayName("IDOR: 他組織 ID から exportId に対する PATCH → DISCLOSURE_001")
     void extendExpiry_otherOrg_throwsDisclosure002() {
         Long exportId = createExportedRecord();
         LocalDateTime newExpiresAt = LocalDateTime.now().plusDays(30);
 
+        // URL の組織の管理者でなければ、番号の有無によらず 403（CMP-261226-1810）
         assertThatThrownBy(() -> controller.extendExpiry(
                 ORG_OTHER_ID, exportId, new ExtendExpiryRequest(newExpiresAt)))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                .isEqualTo(CommonErrorCode.COMMON_002);
+
+        // URL の組織に在籍する管理者なら、別組織の番号として断る
+        MembershipTestHelper.insertMembership(em, userId, ScopeType.ORGANIZATION, ORG_OTHER_ID, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, userId, "ADMIN", null, ORG_OTHER_ID);
+        em.flush();
+        assertThatThrownBy(() -> controller.extendExpiry(
+                ORG_OTHER_ID, exportId, new ExtendExpiryRequest(newExpiresAt)))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
     }
 
     @Test
