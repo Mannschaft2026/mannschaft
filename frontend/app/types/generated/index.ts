@@ -48905,6 +48905,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 添付ファイルのダウンロード URL 取得 */
+        get: operations["getAttachmentDownloadUrl"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/circulation-documents/{documentId}/status": {
         parameters: {
             query?: never;
@@ -90202,6 +90219,14 @@ export interface components {
             requestedAt?: string;
             status?: string;
             url?: string;
+        };
+        ApiResponseCirculationAttachmentDownloadUrlResponse: {
+            data?: components["schemas"]["CirculationAttachmentDownloadUrlResponse"];
+        };
+        CirculationAttachmentDownloadUrlResponse: {
+            downloadUrl?: string;
+            /** Format: int64 */
+            expiresInSeconds?: number;
         };
         ApiResponseDocumentStatusResponse: {
             data?: components["schemas"]["DocumentStatusResponse"];
@@ -184142,6 +184167,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseExportStatusResponse"];
+                };
+            };
+        };
+    };
+    getAttachmentDownloadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                documentId: number;
+                attachmentId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 発行成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCirculationAttachmentDownloadUrlResponse"];
                 };
             };
         };
