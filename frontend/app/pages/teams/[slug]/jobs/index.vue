@@ -37,6 +37,10 @@ const currentPage = ref(0)
 /** 取得失敗は「求人なし」ではない。空状態へフォールバックせずエラー状態を出す。 */
 const loadFailed = ref(false)
 const latestLoad = createLatestGuard()
+// ゲートが ok になった瞬間のURLを記録し、遅れた onOk が新URLを承認しないようにする。
+let approvedSlug: string | null = null
+watch(gateState, (state) => { approvedSlug = state === 'ok' ? teamSlug.value : null }, { flush: 'sync', immediate: true })
+watch(teamSlug, () => { approvedSlug = null }, { flush: 'sync' })
 
 // チーム切替・入口の再判定では、次の一覧取得を待たず前の要求と表示を失効する。
 watch([teamSlug, gateState], () => {
@@ -58,10 +62,10 @@ const statusOptions = computed(() => [
 ])
 
 async function load(page = 0) {
-  if (gateState.value !== 'ok') return
+  if (gateState.value !== 'ok' || approvedSlug !== teamSlug.value) return
   const currentTeam = team.value
-  // ゲート再判定前には旧teamが残る。slugの無い旧応答もURL識別子idで同じチームか確かめる。
-  if (currentTeam && (currentTeam.slug ?? currentTeam.id) !== teamSlug.value) return
+  // 保存済みslugはDBの照合で大文字小文字が異なり得る。旧応答はidを使う。
+  if (currentTeam && (currentTeam.slug ?? currentTeam.id).toLowerCase() !== teamSlug.value.toLowerCase()) return
   const isLatest = latestLoad.next()
   loading.value = true
   loadFailed.value = false

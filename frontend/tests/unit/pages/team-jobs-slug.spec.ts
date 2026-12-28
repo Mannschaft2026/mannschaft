@@ -80,6 +80,68 @@ describe('CMP-261123-1830 求人検索にはチーム詳細の数値IDを使う'
     expect(searchJobs).toHaveBeenLastCalledWith(expect.objectContaining({ teamId: 42 }))
   })
 
+  it.each([true, false])('大文字URLでも解決済みチームを検索する（slugあり=%s）', async (hasSlug) => {
+    route.params.slug = 'ALPHA-TEAM'
+    team.value = hasSlug ? { id: 'alpha-team', slug: 'alpha-team', numericId: 42 } : { id: 'alpha-team', numericId: 42 }
+    const wrapper = await render()
+    expect(searchJobs).toHaveBeenCalledWith({ teamId: 42, status: null, page: 0, size: 20 })
+    expect(wrapper.find('[data-testid="job-card"]').text()).toBe('team job')
+  })
+
+  it('大文字小文字だけのURL切替でもゲート再判定前は旧チームを使わない', async () => {
+    const wrapper = await render()
+    searchJobs.mockClear()
+    route.params.slug = 'ALPHA-TEAM'
+    wrapper.findComponent(SelectButton).vm.$emit('change')
+    await flushPromises()
+    expect(searchJobs).not.toHaveBeenCalled()
+    gateState.value = 'loading'
+    await wrapper.vm.$nextTick()
+    team.value = { id: 'alpha-team', slug: 'alpha-team', numericId: 42 }
+    gateState.value = 'ok'
+    void onOk?.()
+    await flushPromises()
+    expect(searchJobs).toHaveBeenCalledTimes(1)
+    expect(searchJobs).toHaveBeenCalledWith({ teamId: 42, status: null, page: 0, size: 20 })
+  })
+
+  it('旧ゲートがokになった同じflushでURLが変わると、遅れた旧onOkは新URLを承認しない', async () => {
+    gateState.value = 'loading'
+    const wrapper = await render()
+    const stop = wrapper.vm.$watch(() => gateState.value, (state) => {
+      if (state === 'ok') void onOk?.()
+    })
+    gateState.value = 'ok'
+    route.params.slug = 'ALPHA-TEAM'
+    await wrapper.vm.$nextTick()
+    await flushPromises()
+    expect(searchJobs).not.toHaveBeenCalled()
+    gateState.value = 'loading'
+    await wrapper.vm.$nextTick()
+    gateState.value = 'ok'
+    await wrapper.vm.$nextTick()
+    await flushPromises()
+    expect(searchJobs).toHaveBeenCalledTimes(1)
+    expect(searchJobs).toHaveBeenCalledWith({ teamId: 42, status: null, page: 0, size: 20 })
+    stop()
+  })
+
+  it('大文字小文字のURL切替後に旧検索が返っても新しい一覧を上書きしない', async () => {
+    let resolveOld!: (value: { data: { id: number; title: string }[]; meta: { total: number; page: number; size: number; totalPages: number } }) => void
+    searchJobs.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve }))
+    const wrapper = await render()
+    route.params.slug = 'ALPHA-TEAM'
+    gateState.value = 'loading'
+    await wrapper.vm.$nextTick()
+    gateState.value = 'ok'
+    void onOk?.()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="job-card"]').text()).toBe('team job')
+    resolveOld({ data: [{ id: 9, title: 'old job' }], meta: { total: 1, page: 0, size: 20, totalPages: 1 } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="job-card"]').text()).toBe('team job')
+  })
+
   it('URLが数字でもnumericIdを唯一の数値IDの根拠にする', async () => {
     route.params.slug = '123'
     team.value = { id: '123', slug: '123', numericId: 42 }
