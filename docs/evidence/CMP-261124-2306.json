@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261124-2306",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 4847,
+    "sha": "bd755aadd2466646ccce89f85b8e697ea2a65da0"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "修正中を含む4状態を扱い、ファイルを優先し、新しい変更を区別する",
+      "tests": [
+        {
+          "name": "AC1〜AC4、R1、R4、R5",
+          "evidence": "docs/prototypes/test-insight-status.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "同じ形式で書き出して読み戻せる",
+      "tests": [
+        {
+          "name": "AC5〜AC8、R2、R3",
+          "evidence": "docs/prototypes/test-insight-status.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "未知状態、不正日時、版不一致、変数未定義を拒否する",
+      "tests": [
+        {
+          "name": "AC7 validate-beta-inventory-board.mjs が状態ファイルを検証する",
+          "evidence": "docs/prototypes/test-insight-status.mjs"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 45420310489
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261124-insight-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4847"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "開発者専用の静的な棚卸しボードだけを変更し、製品画面・APIや利用者の導線に変更がないため。"
+    }
+  },
+  "regressions": []
+}
