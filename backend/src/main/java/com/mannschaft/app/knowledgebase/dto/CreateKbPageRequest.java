@@ -6,13 +6,13 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
- * ナレッジベースページ作成リクエスト。
+ * ナレッジベースページ作成リクエスト。slug を省略すると題名から自動採番する。
  */
 public record CreateKbPageRequest(
         @NotBlank @Size(max = 200) String title,
-        @NotBlank @Pattern(regexp = "[a-z0-9-]+") @Size(max = 200) String slug,
+        @Pattern(regexp = "[a-z0-9-]+") @Size(max = 200) String slug,
         String body,
-        String icon,
+        @Size(max = 50) String icon,
         PageAccessLevel accessLevel,
         Long parentId,
         Long templateId

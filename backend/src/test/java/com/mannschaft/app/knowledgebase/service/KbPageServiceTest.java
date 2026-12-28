@@ -2,6 +2,7 @@ package com.mannschaft.app.knowledgebase.service;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.knowledgebase.KnowledgeBaseErrorCode;
+import com.mannschaft.app.knowledgebase.KnowledgeBaseMapper;
 import com.mannschaft.app.knowledgebase.PageAccessLevel;
 import com.mannschaft.app.knowledgebase.PageStatus;
 import com.mannschaft.app.knowledgebase.entity.KbPageEntity;
@@ -10,6 +11,7 @@ import com.mannschaft.app.knowledgebase.repository.KbPagePinRepository;
 import com.mannschaft.app.knowledgebase.repository.KbPageQueryRepository;
 import com.mannschaft.app.knowledgebase.repository.KbPageRepository;
 import com.mannschaft.app.knowledgebase.repository.KbPageRevisionRepository;
+import com.mannschaft.app.knowledgebase.repository.KbScopeLockRepository;
 import com.mannschaft.app.knowledgebase.repository.KbTemplateRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -18,6 +20,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -48,7 +51,6 @@ class KbPageServiceTest {
     private static final Long SCOPE_ID = 1L;
     private static final String SCOPE_TYPE = "TEAM";
     private static final Long USER_ID = 100L;
-    private static final String USER_ROLE = "MEMBER";
 
     @Mock
     private KbPageRepository pageRepository;
@@ -66,6 +68,11 @@ class KbPageServiceTest {
     private StringRedisTemplate stringRedisTemplate;
     @Mock
     private ValueOperations<String, String> valueOperations;
+
+    @Mock
+    private KbScopeLockRepository scopeLockRepository;
+    @Spy
+    private KnowledgeBaseMapper mapper = new KnowledgeBaseMapper();
 
     @InjectMocks
     private KbPageService service;
@@ -108,7 +115,7 @@ class KbPageServiceTest {
 
             KbPageService.UpdateKbPageRequest req = new KbPageService.UpdateKbPageRequest(
                     "新タイトル", "新本文", null, PageAccessLevel.ADMIN_ONLY, 0L);
-            service.updatePage(PAGE_ID, SCOPE_TYPE, SCOPE_ID, USER_ID, USER_ROLE, req);
+            service.updatePage(PAGE_ID, SCOPE_TYPE, SCOPE_ID, USER_ID, req);
 
             ArgumentCaptor<KbPageEntity> captor = ArgumentCaptor.forClass(KbPageEntity.class);
             verify(pageRepository).save(captor.capture());
@@ -134,7 +141,7 @@ class KbPageServiceTest {
             KbPageService.UpdateKbPageRequest req = new KbPageService.UpdateKbPageRequest(
                     "新タイトル", null, null, null, 99L); // version 不一致
 
-            assertThatThrownBy(() -> service.updatePage(PAGE_ID, SCOPE_TYPE, SCOPE_ID, USER_ID, USER_ROLE, req))
+            assertThatThrownBy(() -> service.updatePage(PAGE_ID, SCOPE_TYPE, SCOPE_ID, USER_ID, req))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(KnowledgeBaseErrorCode.KB_006);
@@ -153,7 +160,7 @@ class KbPageServiceTest {
 
             KbPageService.UpdateKbPageRequest req = new KbPageService.UpdateKbPageRequest(
                     "更新タイトル", null, null, null, 0L);
-            service.updatePage(PAGE_ID, SCOPE_TYPE, SCOPE_ID, USER_ID, USER_ROLE, req);
+            service.updatePage(PAGE_ID, SCOPE_TYPE, SCOPE_ID, USER_ID, req);
 
             // リビジョン保存が呼ばれたことを確認
             verify(revisionRepository).save(any());
@@ -252,6 +259,7 @@ class KbPageServiceTest {
         void 正常系_path更新でも同一インスタンスかつid保持() {
             // 初回 save（id なし）に渡るエンティティと、その戻り値（id あり）を分離してモック
             KbPageEntity savedWithId = pageWithId(PAGE_ID);
+            given(scopeLockRepository.lockUntilTransactionEnds(SCOPE_TYPE, SCOPE_ID)).willReturn(true);
             given(pageQueryRepository.existsBySlugAndScope(anyString(), anyString(), anyLong(), any()))
                     .willReturn(false);
             given(pageRepository.save(any()))
@@ -273,6 +281,20 @@ class KbPageServiceTest {
             assertThat(secondSave.getId()).isEqualTo(PAGE_ID);
             // path が "/" + id で設定されること
             assertThat(secondSave.getPath()).isEqualTo("/" + PAGE_ID);
+        }
+
+        @Test
+        @DisplayName("AC-23: スコープの占有を待ち切れなければ KB_013 で、何も保存しない")
+        void 占有できない_KB_013() {
+            given(scopeLockRepository.lockUntilTransactionEnds(SCOPE_TYPE, SCOPE_ID)).willReturn(false);
+            KbPageService.CreateKbPageRequest req = new KbPageService.CreateKbPageRequest(
+                    "新ページ", null, null, null, null, null, null);
+
+            assertThatThrownBy(() -> service.createPage(SCOPE_TYPE, SCOPE_ID, USER_ID, req))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(KnowledgeBaseErrorCode.KB_013);
+            verify(pageRepository, org.mockito.Mockito.never()).save(any());
         }
     }
 }

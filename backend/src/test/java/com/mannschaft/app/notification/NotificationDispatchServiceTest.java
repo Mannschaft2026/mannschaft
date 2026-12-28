@@ -6,6 +6,9 @@ import com.mannschaft.app.notification.dto.NotificationResponse;
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.entity.PushSubscriptionEntity;
 import com.mannschaft.app.notification.service.NotificationDispatchService;
+import com.mannschaft.app.notification.service.NotificationDispatchService.ReminderPushNotification;
+import com.mannschaft.app.notification.service.NotificationDispatchService.ReminderPushSubscription;
+import com.mannschaft.app.notification.service.NotificationDispatchService.ReminderWebSocketMessage;
 import com.mannschaft.app.notification.service.NotificationPreferenceService;
 import com.mannschaft.app.notification.service.PushSubscriptionService;
 import com.mannschaft.app.notification.service.WebPushPayloadFactory;
@@ -24,12 +27,17 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * {@link NotificationDispatchService} の単体テスト。
@@ -73,6 +81,50 @@ class NotificationDispatchServiceTest {
 
     @InjectMocks
     private NotificationDispatchService dispatchService;
+
+    @Test
+    void dispatchesReminderChunkOnlyToWebSocket() {
+        NotificationEntity reminder = createNotification().toBuilder()
+                .sourceType("CONFIRMABLE_NOTIFICATION").notificationType("CONFIRMABLE_NOTIFICATION_REMINDER_1")
+                .createdAt(java.time.LocalDateTime.of(2026, 12, 26, 18, 0)).build();
+        NotificationResponse response = mock(NotificationResponse.class);
+        given(notificationMapper.toNotificationResponse(argThat(snapshot -> snapshot != null
+                && reminder.getUserId().equals(snapshot.getUserId())
+                && reminder.getNotificationType().equals(snapshot.getNotificationType())
+                && reminder.getCreatedAt().equals(snapshot.getCreatedAt())))).willReturn(response);
+
+        dispatchService.dispatchReminderWebSocketBatch(List.of(ReminderWebSocketMessage.from(reminder)));
+
+        verify(messagingTemplate).convertAndSendToUser(USER_ID.toString(), "/queue/notifications", response);
+        verifyNoInteractions(webPushService, webPushPayloadFactory, pushSubscriptionService, preferenceService);
+    }
+
+    @Test
+    void rejectsSubscriptionOfAnotherUserBeforeBuildingPushPayload() {
+        NotificationEntity reminder = createNotification().toBuilder().id(19L)
+                .sourceType("CONFIRMABLE_NOTIFICATION")
+                .notificationType("CONFIRMABLE_NOTIFICATION_REMINDER_1").build();
+        PushSubscriptionEntity subscription = PushSubscriptionEntity.builder().id(31L).userId(2L).build();
+
+        var result = dispatchService.sendReminderPushOnce(ReminderPushNotification.from(reminder),
+                ReminderPushSubscription.from(subscription));
+
+        assertEquals(WebPushService.PushStatus.PERMANENT_FAILURE, result.status());
+        verifyNoInteractions(webPushService, webPushPayloadFactory, messagingTemplate);
+    }
+
+    @Test
+    void suppressesReminderWebSocketBeyondTeamContentCap() {
+        NotificationEntity reminder = createNotification().toBuilder()
+                .sourceType("CONFIRMABLE_NOTIFICATION")
+                .notificationType("CONFIRMABLE_NOTIFICATION_REMINDER_1").build();
+        given(scopeContentAccessGate.findUserIdsBeyondTeamContentCap(reminder.getScopeId(), List.of(USER_ID)))
+                .willReturn(Set.of(USER_ID));
+
+        dispatchService.dispatchReminderWebSocketBatch(List.of(ReminderWebSocketMessage.from(reminder)));
+
+        verifyNoInteractions(messagingTemplate, webPushService);
+    }
 
     @BeforeEach
     void setUpVisibilityCheckerDefaults() {

@@ -39,11 +39,11 @@ function isDisabled(btn: ToolbarBtn): boolean {
       type="button"
       class="toc-toggle mr-1 flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition-all"
       :class="showToc ? 'toc-toggle--active' : ''"
-      title="目次を表示/非表示"
+      :title="$t('markdown_editor.toolbar.toggle_toc')"
       @click="$emit('update:showToc', !showToc)"
     >
       <i class="pi pi-list" />
-      <span class="hidden sm:inline">目次</span>
+      <span class="hidden sm:inline">{{ $t('markdown_editor.toc.title') }}</span>
     </button>
     <div class="divider mr-1.5 h-5 w-px rounded-full" />
 
@@ -65,25 +65,25 @@ function isDisabled(btn: ToolbarBtn): boolean {
 
     <div class="ml-auto flex items-center gap-1.5">
       <span class="hidden text-xs text-surface-400 lg:block"
-        >{{ charCount }} 文字 · {{ lineCount }} 行</span
+        >{{ $t('markdown_editor.toolbar.counts', { chars: charCount, lines: lineCount }) }}</span
       >
 
       <button
         v-if="hasTocBlock"
         type="button"
         class="gen-btn flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition-all"
-        title="目次ブロックのリストから見出しを生成"
+        :title="$t('markdown_editor.toolbar.generate_hint')"
         @click="$emit('generateHeadings')"
       >
         <i class="pi pi-bolt" />
-        <span class="hidden sm:inline">構成を生成</span>
+        <span class="hidden sm:inline">{{ $t('markdown_editor.toolbar.generate') }}</span>
       </button>
 
       <button
         type="button"
         class="help-btn flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold transition-all"
         :class="showHelp ? 'help-btn--active' : ''"
-        title="使い方ガイド"
+        :title="$t('markdown_editor.help.title')"
         @click="$emit('update:showHelp', !showHelp)"
       >
         ?
@@ -93,11 +93,11 @@ function isDisabled(btn: ToolbarBtn): boolean {
         type="button"
         class="preview-toggle flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-all"
         :class="showPreview ? 'preview-toggle--active' : ''"
-        :title="showPreview ? 'プレビューを閉じる' : 'プレビューを表示'"
+        :title="showPreview ? $t('markdown_editor.preview.close') : $t('markdown_editor.toolbar.show_preview')"
         @click="$emit('update:showPreview', !showPreview)"
       >
         <i :class="showPreview ? 'pi pi-times' : 'pi pi-eye'" />
-        <span class="hidden sm:inline">{{ showPreview ? '閉じる' : 'プレビュー' }}</span>
+        <span class="hidden sm:inline">{{ showPreview ? $t('markdown_editor.toolbar.close') : $t('markdown_editor.preview.title') }}</span>
       </button>
     </div>
   </div>
