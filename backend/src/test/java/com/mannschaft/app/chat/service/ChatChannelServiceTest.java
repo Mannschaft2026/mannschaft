@@ -66,6 +66,8 @@ class ChatChannelServiceTest {
     /** CMP-261124-0159: 親チーム上限の一括除外は本テストの関心外のため、受け取ったチャンネル群をそのまま返す。 */
     @org.junit.jupiter.api.BeforeEach
     void passThroughContentCapFilter() {
+        // Mockitoのconstructor injectionでは非finalな追加依存は入らないため、Springのfield injectionと揃える。
+        ReflectionTestUtils.setField(chatChannelService, "scopeLifecycleLockService", scopeLifecycleLockService);
         org.mockito.Mockito.lenient().when(channelAccessGuard.filterContentReadable(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .thenAnswer(invocation -> invocation.getArgument(0));
