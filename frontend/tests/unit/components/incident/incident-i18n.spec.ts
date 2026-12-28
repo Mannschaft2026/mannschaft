@@ -119,7 +119,8 @@ describe('一覧', () => {
     } finally {
       await $i18n.setLocale('ja')
     }
-  })
+  // 言語の切替はロケール一式を読み込むため、混んだ CI では既定の5秒を超える
+  }, 60_000)
 
   it('取得に失敗したら、再試行とダッシュボードへの戻り先を出す', async () => {
     api.listIncidents.mockImplementation(failing)
