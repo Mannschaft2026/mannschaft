@@ -1,0 +1,11 @@
+{
+  "id": "C-07e352c1-edcb-4517-8a69-fb9890c533ad",
+  "cmp": "CMP-260905-2214",
+  "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1",
+  "paths": [
+    "frontend/tests/unit/components/TeamSidebarKb.spec.ts"
+  ],
+  "summary": "main の Frontend CI の赤（モックに canManageConfirmable が無い）の修正。#6603 に含める",
+  "claimedAt": "2026-12-28T04:32:29.411Z",
+  "reviewAt": "2026-12-29T04:32:29.411Z"
+}
