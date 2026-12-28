@@ -1,6 +1,9 @@
 package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
 import com.mannschaft.app.shiftbudget.UuidBytes;
@@ -32,6 +35,7 @@ public class ShiftBudgetClosingSettingService {
     private final ShiftBudgetClosingDayChangeRepository changeRepository;
     private final ShiftBudgetClosePeriodResolver periodResolver;
     private final ShiftBudgetBusinessDateProvider dateProvider;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
 
     /**
      * 締め日設定の参照ビュー。
@@ -61,7 +65,9 @@ public class ShiftBudgetClosingSettingService {
     /** 締め日を変更する（履歴を1行追記し revision を +1）。 */
     @Transactional
     public ClosingSettingView change(Long organizationId, Long actorUserId, long expectedRevision, int closingDay,
-                                     YearMonth effectiveKey, String reason) {
+                                     YearMonth effectiveKey, String reason, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.ORGANIZATION, organizationId,
+                expectedGeneration, CommonErrorCode.COMMON_005);
         // FOR UPDATE を先に取る（既にあれば INSERT IGNORE の共有ロックを経由しない）。無ければ作ってからロックし直す
         if (settingRepository.findByOrganizationIdForUpdate(organizationId).isEmpty()) {
             settingRepository.insertIgnore(UuidBytes.toBytes(UuidV7.generate()), organizationId);

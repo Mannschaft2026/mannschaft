@@ -108,7 +108,7 @@ class ShiftW5ScopeContentCapTest {
         @Mock private ShiftMapper shiftMapper;
 
         private MemberWorkConstraintService service(ShiftManageAccessGate gate) {
-            return new MemberWorkConstraintService(constraintRepository, shiftMapper, gate);
+            return new MemberWorkConstraintService(constraintRepository, null, shiftMapper, gate);
         }
 
         @Test

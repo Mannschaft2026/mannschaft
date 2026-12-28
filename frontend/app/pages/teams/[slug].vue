@@ -834,6 +834,7 @@ provideTeamShellContext({
   canViewPermissionGroups,
   canManagePermissionGroups,
   canGrantAdminOnlyPermissions,
+  permissionsLoading: computed(() => roleLoading.value),
   effectiveViewerRole,
   adminLens,
   widgetVisibilitySettings,
