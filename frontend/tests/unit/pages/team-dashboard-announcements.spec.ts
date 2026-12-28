@@ -7,7 +7,7 @@ import GuardedLink from '../../../app/components/GuardedLink.vue'
 
 const state = vi.hoisted(() => ({ role: 'MEMBER', resolved: true, failed: false, gate: 'ok', slug: 'team-a', adminLens: true, visible: true, available: true }))
 const visibility = vi.hoisted(() => ({ use: vi.fn() }))
-vi.mock('~/composables/useScopeFeatureVisibility', () => ({ useScopeFeatureVisibility: visibility.use }))
+mockNuxtImport('useScopeFeatureVisibility', () => visibility.use)
 mockNuxtImport('useRouteAvailability', () => () => ({ isRouteAvailable: () => state.available }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: state.slug } }))
 mockNuxtImport('useAuthStore', () => () => ({ user: { id: 'self' } }))
