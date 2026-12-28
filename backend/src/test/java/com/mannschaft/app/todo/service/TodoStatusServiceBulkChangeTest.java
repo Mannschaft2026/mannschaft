@@ -4,9 +4,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.TodoStatus;
+import com.mannschaft.app.todo.TodoStatusBucket;
+import com.mannschaft.app.todo.TodoStatusLabelScope;
 import com.mannschaft.app.todo.dto.BulkStatusChangeRequest;
 import com.mannschaft.app.todo.dto.BulkStatusChangeResponse;
 import com.mannschaft.app.todo.entity.TodoEntity;
+import com.mannschaft.app.todo.entity.TodoStatusLabelEntity;
 import com.mannschaft.app.todo.repository.ProjectRepository;
 import com.mannschaft.app.todo.repository.TodoRepository;
 import org.junit.jupiter.api.Test;
@@ -87,6 +90,34 @@ class TodoStatusServiceBulkChangeTest {
         assertThat(locked.getStatus()).isEqualTo(TodoStatus.OPEN);
         verify(todoRepository, never()).save(org.mockito.ArgumentMatchers.any());
         verifyNoInteractions(eventPublisher, projectRepository, milestoneGateService, todoProgressService);
+    }
+
+    @Test
+    void 現ラベルのバケットが食い違うTODOだけラベルが外れ_ラベル取得は1回で済む() {
+        TodoEntity mismatched = todo(1L, 10L, false).toBuilder().statusLabelId(51L).build();
+        TodoEntity matched = todo(2L, 10L, false).toBuilder().statusLabelId(52L).build();
+        TodoEntity mismatched2 = todo(3L, 10L, false).toBuilder().statusLabelId(51L).build();
+        TodoEntity unlabeled = todo(4L, 10L, false);
+        List<Long> ids = List.of(1L, 2L, 3L, 4L);
+        when(todoRepository.findByIdInAndDeletedAtIsNull(ids))
+                .thenReturn(List.of(mismatched, matched, mismatched2, unlabeled));
+        org.mockito.Mockito.lenient().when(todoStatusLabelService.findActiveByIds(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of(label(51L, TodoStatusBucket.OPEN), label(52L, TodoStatusBucket.IN_PROGRESS)));
+
+        change(ids);
+
+        assertThat(mismatched.getStatusLabelId()).isNull();
+        assertThat(mismatched2.getStatusLabelId()).isNull();
+        assertThat(matched.getStatusLabelId()).isEqualTo(52L);
+        assertThat(unlabeled.getStatusLabelId()).isNull();
+        verify(todoStatusLabelService).findActiveByIds(java.util.Set.of(51L, 52L));
+        org.mockito.Mockito.verifyNoMoreInteractions(todoStatusLabelService);
+    }
+
+    private static TodoStatusLabelEntity label(Long id, TodoStatusBucket bucket) {
+        return TodoStatusLabelEntity.builder()
+                .id(id).scopeType(TodoStatusLabelScope.TEAM).scopeId(10L)
+                .name("独自" + id).bucket(bucket).build();
     }
 
     private BulkStatusChangeResponse change(List<Long> ids) {

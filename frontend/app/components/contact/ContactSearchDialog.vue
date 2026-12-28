@@ -13,6 +13,7 @@ const emit = defineEmits<{
 const contactApi = useContactApi()
 const { captureQuiet } = useErrorReport()
 const notification = useNotification()
+const { t } = useI18n()
 
 const handle = ref('')
 const searching = ref(false)
@@ -63,12 +64,12 @@ async function sendRequest() {
       message: message.value || undefined,
       sourceType: 'HANDLE_SEARCH',
     })
-    notification.success('申請を送信しました')
+    notification.success(t('contact_pages.requests.send_success'))
     emit('update:visible', false)
     emit('added')
   } catch (e) {
     captureQuiet(e, { context: 'ContactSearchDialog: 申請送信' })
-    notification.error('申請に失敗しました')
+    notification.error(t('contact_pages.requests.send_failed'))
   } finally {
     sending.value = false
   }
@@ -85,15 +86,15 @@ function onHide() {
 <template>
   <Dialog
     :visible="visible"
-    header="@ハンドルで連絡先を追加"
-    :style="{ width: '400px' }"
+    :header="$t('contact_pages.search.title')"
+    :style="{ width: 'min(400px, calc(100vw - 2rem))' }"
     modal
     @update:visible="emit('update:visible', $event)"
     @hide="onHide"
   >
     <div class="flex flex-col gap-4">
       <div>
-        <label class="mb-1 block text-sm font-medium">@ハンドルで検索</label>
+        <label class="mb-1 block text-sm font-medium">{{ $t('contact_pages.search.label') }}</label>
         <div class="relative flex items-center">
           <span class="pointer-events-none absolute left-3 text-gray-400">@</span>
           <InputText v-model="handle" class="w-full pl-7" placeholder="handle_name" autofocus />
@@ -119,28 +120,38 @@ function onHide() {
             <div class="font-medium">{{ result.fullName }}</div>
             <div class="text-xs text-gray-400">@{{ result.contactHandle }}</div>
           </div>
-          <Tag v-if="result.isContact" value="連絡先" severity="success" />
-          <Tag v-else-if="result.hasPendingRequest" value="申請中" severity="info" />
+          <Tag
+            v-if="result.isContact"
+            :value="$t('contact_pages.search.contact_tag')"
+            severity="success"
+          />
+          <Tag
+            v-else-if="result.hasPendingRequest"
+            :value="$t('contact_pages.requests.pending')"
+            severity="info"
+          />
         </div>
 
         <template v-if="!result.isContact && !result.hasPendingRequest">
           <div>
-            <label class="mb-1 block text-sm font-medium">一言メッセージ（任意）</label>
+            <label class="mb-1 block text-sm font-medium">{{
+              $t('contact_pages.search.message_label')
+            }}</label>
             <Textarea
               v-model="message"
               rows="2"
               maxlength="200"
-              placeholder="よろしくお願いします"
+              :placeholder="$t('contact_pages.search.message_placeholder')"
               class="w-full"
               auto-resize
             />
             <small class="text-gray-400">{{ message.length }}/200</small>
           </div>
           <div v-if="result.contactApprovalRequired" class="text-xs text-gray-400">
-            <i class="pi pi-info-circle mr-1" />承認制のため、相手が承認すると連絡先に追加されます
+            <i class="pi pi-info-circle mr-1" />{{ $t('contact_pages.search.approval_note') }}
           </div>
           <Button
-            label="連絡先に追加"
+            :label="$t('contact_pages.search.add')"
             icon="pi pi-user-plus"
             class="w-full"
             :loading="sending"

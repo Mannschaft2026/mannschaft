@@ -14,6 +14,9 @@ import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorCode;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
@@ -81,6 +84,10 @@ class ChatChannelFacadeTest {
     @Mock
     private PostingIdentityService postingIdentityService;
 
+    @Mock private ScopeLifecycleLockService scopeLifecycleLockService;
+    @Mock private TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
+    @Mock private OrganizationWaiverScopeLifecycleQuery organizationLifecycleQuery;
+
     private ChatChannelFacade facade;
 
     @BeforeEach
@@ -94,7 +101,8 @@ class ChatChannelFacadeTest {
         given(derivedNameResolver.withDerivedName(any(), any())).willAnswer(inv -> inv.getArgument(0));
         given(derivedNameResolver.withDerivedName(any(), any(), any())).willAnswer(inv -> inv.getArgument(0));
         given(derivedNameResolver.prefetchParticipantNames(any(), any(), any())).willReturn(java.util.Map.of());
-        facade = new ChatChannelFacade(channelService, memberService, guard, derivedNameResolver);
+        facade = new ChatChannelFacade(channelService, memberService, guard, derivedNameResolver,
+                scopeLifecycleLockService, teamLifecycleQuery, organizationLifecycleQuery);
     }
 
     private ChatChannelEntity channel(ChannelType type, Long teamId) {
@@ -150,7 +158,18 @@ class ChatChannelFacadeTest {
 
             assertDenied(() -> facade.updateChannel(CHANNEL_ID, new UpdateChannelRequest("新しい名前", null, null), USER_ID),
                     CommonErrorCode.COMMON_002);
-            verify(channelService, never()).updateChannel(any(), any(), any());
+            verify(channelService, never()).updateChannel(any(), any(), any(), any(), anyLong());
+        }
+
+        @Test
+        @DisplayName("DM更新は既存OWNER認可のまま、親スコープの照会・ロックを追加しない")
+        void DM更新は親スコープに依存しない() {
+            ChatChannelEntity channel = channel(ChannelType.DM, null);
+            memberRow(USER_ID, ChannelMemberRole.OWNER);
+            UpdateChannelRequest request = new UpdateChannelRequest("DM名", null, null);
+            facade.updateChannel(CHANNEL_ID, request, USER_ID);
+            verify(channelService).updateChannel(CHANNEL_ID, request, USER_ID, ChatChannelMutationScope.of(channel), 0L);
+            verifyNoInteractions(scopeLifecycleLockService, teamLifecycleQuery, organizationLifecycleQuery);
         }
 
         @Test
