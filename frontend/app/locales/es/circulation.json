@@ -106,6 +106,14 @@
       }
     },
     "list": {
+      "activate": {
+        "button": "Iniciar circular",
+        "confirm_title": "Iniciar circular",
+        "confirm_message": "¿Iniciar la distribución de «{title}»?",
+        "accept": "Iniciar distribución",
+        "success": "Distribución iniciada",
+        "failed": "No se pudo iniciar la distribución"
+      },
       "back": "Volver",
       "cancel": {
         "button": "Anular",

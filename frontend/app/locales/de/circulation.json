@@ -106,6 +106,14 @@
       }
     },
     "list": {
+      "activate": {
+        "button": "Umlauf starten",
+        "confirm_title": "Umlauf starten",
+        "confirm_message": "Den Umlauf von „{title}“ starten?",
+        "accept": "Umlauf starten",
+        "success": "Umlauf gestartet",
+        "failed": "Der Umlauf konnte nicht gestartet werden"
+      },
       "back": "Zurück",
       "cancel": {
         "button": "Widerrufen",
