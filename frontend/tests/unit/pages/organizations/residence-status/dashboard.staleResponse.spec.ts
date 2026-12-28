@@ -139,7 +139,7 @@ describe('CMP-261121-2131 ダッシュボード訪問記録の最新応答', () 
     const wrapper = await setup()
     const input = wrapper.findAll('input').at(-1)!.element
     input.value = '2'; input.dispatchEvent(new Event('input', { bubbles: true }))
-    wrapper.get('[data-label="button.search"]').element.click()
+    wrapper.get('[data-label="button.search"]').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await flushPromises()
     expect(api.listVisits).toHaveBeenCalledExactlyOnceWith('org-a', 2)
     expect(loading(wrapper)).toBe(true)
