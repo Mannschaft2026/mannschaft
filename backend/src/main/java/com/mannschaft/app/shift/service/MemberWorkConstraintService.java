@@ -1,6 +1,8 @@
 package com.mannschaft.app.shift.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.ShiftMapper;
 import com.mannschaft.app.shift.dto.MemberWorkConstraintRequest;
@@ -39,6 +41,7 @@ import java.util.Optional;
 public class MemberWorkConstraintService {
 
     private final MemberWorkConstraintRepository constraintRepository;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
     private final ShiftMapper shiftMapper;
     private final ShiftManageAccessGate manageGate;
 
@@ -135,7 +138,9 @@ public class MemberWorkConstraintService {
      */
     @Transactional
     public MemberWorkConstraintResponse upsertConstraint(
-            Long teamId, Long userId, MemberWorkConstraintRequest req, Long currentUserId) {
+            Long teamId, Long userId, MemberWorkConstraintRequest req, Long currentUserId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, teamId,
+                expectedGeneration, ShiftErrorCode.WORK_CONSTRAINT_FORBIDDEN);
         validateNotAllNull(req);
 
         MemberWorkConstraintEntity entity = constraintRepository
@@ -175,7 +180,9 @@ public class MemberWorkConstraintService {
      */
     @Transactional
     public MemberWorkConstraintResponse upsertTeamDefault(
-            Long teamId, MemberWorkConstraintRequest req, Long currentUserId) {
+            Long teamId, MemberWorkConstraintRequest req, Long currentUserId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, teamId,
+                expectedGeneration, ShiftErrorCode.WORK_CONSTRAINT_FORBIDDEN);
         validateNotAllNull(req);
 
         MemberWorkConstraintEntity entity = constraintRepository.findTeamDefault(teamId)
@@ -216,7 +223,9 @@ public class MemberWorkConstraintService {
      *                           ({@link ShiftErrorCode#WORK_CONSTRAINT_NOT_FOUND})
      */
     @Transactional
-    public void deleteConstraint(Long teamId, Long userId, Long currentUserId) {
+    public void deleteConstraint(Long teamId, Long userId, Long currentUserId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, teamId,
+                expectedGeneration, ShiftErrorCode.WORK_CONSTRAINT_FORBIDDEN);
         MemberWorkConstraintEntity entity = constraintRepository
                 .findByUserIdAndTeamId(userId, teamId)
                 .orElseThrow(() -> new BusinessException(ShiftErrorCode.WORK_CONSTRAINT_NOT_FOUND));
@@ -228,7 +237,9 @@ public class MemberWorkConstraintService {
      * チームデフォルトを削除する。ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN のみ。
      */
     @Transactional
-    public void deleteTeamDefault(Long teamId, Long currentUserId) {
+    public void deleteTeamDefault(Long teamId, Long currentUserId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, teamId,
+                expectedGeneration, ShiftErrorCode.WORK_CONSTRAINT_FORBIDDEN);
         MemberWorkConstraintEntity entity = constraintRepository.findTeamDefault(teamId)
                 .orElseThrow(() -> new BusinessException(ShiftErrorCode.WORK_CONSTRAINT_NOT_FOUND));
         constraintRepository.delete(entity);
