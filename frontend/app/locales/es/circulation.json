@@ -56,7 +56,7 @@
       }
     },
     "create": {
-      "title": "Crear circulación",
+      "title": "Crear circular",
       "cancel": "Cancelar",
       "submit": "Crear e iniciar",
       "success": "Circulación creada e iniciada",
@@ -122,7 +122,11 @@
         "accept": "Eliminar",
         "success": "La circular se ha eliminado",
         "failed": "No se pudo eliminar la circular"
-      }
+      },
+      "all": "Todas",
+      "status": "Estado",
+      "create": "Crear circular",
+      "empty": "No hay circulares"
     }
   }
 }
