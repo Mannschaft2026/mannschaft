@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -33,6 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -68,6 +70,8 @@ class TodoStatusLabelConsistencyContractIT extends AbstractMySqlIntegrationTest 
     private TodoAssigneeRepository assigneeRepository;
     @Autowired
     private TodoStatusLabelRepository labelRepository;
+    @Autowired
+    private CacheManager cacheManager;
     @PersistenceContext
     private EntityManager em;
 
@@ -101,12 +105,15 @@ class TodoStatusLabelConsistencyContractIT extends AbstractMySqlIntegrationTest 
             saveSystemLabel("着手中", TodoStatusBucket.IN_PROGRESS, 1);
             saveSystemLabel("完了", TodoStatusBucket.COMPLETED, 2);
         }
+        // 共有コンテキストのキャッシュを、今回のトランザクション内で用意したラベルから読み直す。
+        clearSystemDefaultLabelCache();
         setAuth(userId);
     }
 
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+        clearSystemDefaultLabelCache();
         if (committedTeam != null) {
             committedTeam.rollbackAndDelete(fixtureTransactionManager, em);
         }
@@ -119,6 +126,10 @@ class TodoStatusLabelConsistencyContractIT extends AbstractMySqlIntegrationTest 
                         .setParameter("id", orgId).setParameter("slug", orgSlug).executeUpdate();
             });
         }
+    }
+
+    private void clearSystemDefaultLabelCache() {
+        Objects.requireNonNull(cacheManager.getCache("systemDefaultLabels")).clear();
     }
 
     @Test

@@ -674,7 +674,7 @@ test('記録 0 件と管理者 1 人だけのチームで崩れず、発動か�
 })
 
 test('管理者が他チームの ID を開いたとき、詳細の応答が結果より遅くても「見つからない」と案内する', async ({ browser }) => {
-  // 他スコープの ID では詳細が 404、結果・未回答者が 403 を返す。403 に引きずられて案内が変わらないこと
+  // 他スコープの ID では詳細・結果・未回答者がどれも 404 を返す。詳細が遅くても案内は1つで、結果・未回答者は呼ばないこと
   const title = `Foreign-${RUN}`
   const id = await seedCheck(world.outsider, world.otherTeam, title)
   const session = await signIn(browser, world.admin)

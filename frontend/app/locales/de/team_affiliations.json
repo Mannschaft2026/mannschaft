@@ -1,5 +1,17 @@
 {
   "teamAffiliations": {
+    "unknown_outcome": {
+      "create": "Es ist unklar, ob die Gruppe erstellt wurde: Die Verbindung wurde unterbrochen oder der Server hatte einen Fehler. Prüfen Sie die Liste.",
+      "duplicate": "Es ist unklar, ob die Gruppe dupliziert wurde. Prüfen Sie die Liste.",
+      "same_name": "Die Liste enthält eine Gruppe mit demselben Namen. Prüfen Sie, ob es die gerade erstellte ist.",
+      "resend": "Liste geprüft, erneut erstellen",
+      "duplicate_confirm": "Es ist unklar, ob das vorige Duplizieren von „{name}“ erfolgreich war. Möchten Sie es nach Prüfung der Liste erneut duplizieren?",
+      "record": "Erstellen von „{name}“",
+      "dismiss": "Liste geprüft, diesen Eintrag entfernen",
+      "duplicate_record": "Es ist unklar, ob „{name}“ erstellt wurde.",
+      "confirmed": "Das zuvor gesendete „{name}“ wurde erstellt.",
+      "record_unconfirmed": "Noch nicht in der Liste bestätigt"
+    },
     "title": "Zugehörige Organisationen verwalten",
     "discover": "Organisationen zum Beitreten finden",
     "switcher_label": "Ansicht wechseln",
@@ -94,7 +106,10 @@
       "count": "{count} Berechtigungen",
       "target_role": "Ziel: {role}",
       "affiliation_mark": "Organisationsbeitritt verwalten",
-      "edit": "{name} bearbeiten"
+      "edit": "{name} bearbeiten",
+      "count_partial": "{count} Berechtigungen (es gibt weitere, die nicht angezeigt werden können)",
+      "count_hidden": "Hat Berechtigungen, die nicht angezeigt werden können",
+      "count_unknown": "Die Anzahl der Berechtigungen konnte nicht bestätigt werden"
     },
     "member_menu": {
       "permission_groups": "Berechtigungsgruppen",
@@ -108,13 +123,23 @@
       "save_error": "Speichern nicht möglich. Bitte später erneut versuchen.",
       "diff_add": "Hinzufügen: {groups}",
       "diff_remove": "Entfernen: {groups}",
+      "assigned_changed": "Die Zuweisung dieses Mitglieds wurde aktualisiert. Bitte neu laden und die Änderungen erneut vornehmen",
+      "groups_changed_reload": "Die ausgewählten Gruppen haben sich geändert. Laden Sie neu, um nur die geänderten erneut auszuwählen",
+      "removed_groups": "Gelöschte Gruppen wurden aus der Auswahl entfernt: {groups}",
+      "changed_groups": "Diese Gruppen wurden geändert: {groups}. Bitte prüfen und erneut auswählen",
+      "unassignable_groups": "Diese Gruppen wurden geändert und können nicht mehr zugewiesen werden. Die Auswahl wurde aufgehoben: {groups}",
       "current_unknown": "Die aktuelle Zuweisung konnte nicht geladen werden; Speichern ist deaktiviert, damit keine bestehenden Zuweisungen gelöscht werden. Laden Sie die Mitgliederliste neu und versuchen Sie es erneut.",
       "admin_only_locked": "Berechtigungsgruppen zuweisen oder entfernen kann nur der Team-Admin selbst (stellvertretende Admins können sie nur ansehen)",
       "role_mismatch": "Zielrolle stimmt nicht überein (dieses Mitglied ist {role})",
       "role_mismatch_remove": "Es sind noch Gruppen zugewiesen, deren Zielrolle nicht mehr passt ({groups}). Entfernen Sie die Markierung vor dem Speichern (sie kann nicht erneut gesetzt werden)",
       "assigned_admin_only": "Mitglieder mit zugewiesenen Berechtigungsgruppen können nur von einem Administrator entfernt oder in ihrer Rolle geändert werden",
       "assigned_admin_only_short": "Nur Admin",
-      "assigned_admin_only_forbidden": "Nur ein Administrator kann dies tun. Das Entfernen, die Rollenänderung oder das Blockieren eines Mitglieds mit zugewiesenen Berechtigungsgruppen ist dem Administrator selbst vorbehalten"
+      "assigned_admin_only_forbidden": "Nur ein Administrator kann dies tun. Das Entfernen, die Rollenänderung oder das Blockieren eines Mitglieds mit zugewiesenen Berechtigungsgruppen ist dem Administrator selbst vorbehalten",
+      "peer_admin_only": "Nur ein Administrator kann Administratoren oder stellvertretende Administratoren entfernen oder ihre Rolle ändern",
+      "peer_admin_only_forbidden": "Nur ein Administrator kann dies tun. Das Entfernen oder Herabstufen eines Administrators oder stellvertretenden Administrators ist dem Administrator selbst vorbehalten",
+      "last_admin_forbidden": "Der letzte Administrator kann nicht entfernt und seine Rolle nicht geändert werden. Stelle sicher, dass mindestens ein Administrator bleibt",
+      "higher_role_forbidden": "Das ist nicht möglich. Mitglieder auf derselben oder einer höheren Ebene als du können nicht ausgewählt werden",
+      "target_missing": "Dieser Eintrag ist nicht mehr in der Liste."
     },
     "group_form": {
       "create_title": "Berechtigungsgruppe erstellen",
@@ -134,6 +159,7 @@
       "admin_only_locked": "Berechtigungsgruppen erstellen oder ändern kann nur der Team-Admin selbst (stellvertretende Admins können sie nur ansehen)",
       "role_reason": "Für diese Zielrolle nicht vergebbar (Abrechnungsberechtigungen nur für stellvertretende Leitung)",
       "role_conflict": "Diese Gruppe enthält Berechtigungen, die der gewählten Zielrolle nicht zugewiesen werden können, und wäre daher niemandem zuweisbar. Prüfen Sie Zielrolle oder Berechtigungen",
+      "extended_scope_restricted": "Diese Gruppe enthält Berechtigungen für derzeit nicht angebotene Funktionen. Sie kann nicht neu zugewiesen und ihre Zielrolle nicht geändert werden (bestehende Zuweisungen können entfernt werden).",
       "retained_reason": "Diese Berechtigung gehört zu einer derzeit nicht angebotenen Funktion und kann momentan nicht entfernt werden",
       "retained_notice": "Berechtigungen für derzeit nicht angebotene Funktionen bleiben in dieser Gruppe und können momentan nicht entfernt werden. Sie können sie entfernen, sobald die Funktion verfügbar ist.",
       "retained_role_reason": "Diese Gruppe enthält Berechtigungen für derzeit nicht angebotene Funktionen, daher kann ihre Zielrolle momentan nicht geändert werden",
@@ -141,7 +167,30 @@
       "chart_role_notice": "„Karteikarten verwalten“ ist eine Berechtigung für stellvertretende Administratoren. In einer Gruppe mit der Zielrolle Mitglied ermöglicht sie keine Karteiverwaltung; sie wirkt nur in Gruppen für Stellvertreter.",
       "member_group_notice": "Wenn Sie eine Gruppe für Mitglieder zuweisen, gelten für dieses Mitglied statt der Standardberechtigungen für Mitglieder nur die Berechtigungen der zugewiesenen Gruppen. Werden auch die Standardberechtigungen (z. B. Verwaltung von Terminen, Dateien und Beiträgen) benötigt, nehmen Sie sie in diese Gruppe auf.",
       "staff_deputy_notice": "Stellvertretende Admins können auch ohne diese Berechtigung als zuständige Person zugewiesen werden.",
-      "staff_org_notice": "Die Berechtigung für zuständige Personen gilt nur in Berechtigungsgruppen des Teams."
+      "staff_org_notice": "Die Berechtigung für zuständige Personen gilt nur in Berechtigungsgruppen des Teams.",
+      "closed_deleted": "Geschlossen, weil die Berechtigungsgruppe gelöscht wurde",
+      "refreshed_changed": "Diese Berechtigungsgruppe wurde an anderer Stelle geändert. Ihre Eingaben wurden verworfen und der neueste Stand wird angezeigt",
+      "closed_reloaded": "Geschlossen, weil die Liste der Berechtigungsgruppen neu geladen wurde. Bitte versuchen Sie es erneut",
+      "closed_not_editable": "Geschlossen, weil nicht mehr bestätigt werden konnte, dass Sie diese Aktion ausführen dürfen",
+      "pruned_selection": "Einige Ihrer Auswahlen wurden entfernt, weil sich der verfügbare Inhalt geändert hat. Bitte prüfen Sie diese",
+      "role_reverted": "Zielrolle und Berechtigungsauswahl wurden zurückgesetzt, da einige Berechtigungen derzeit nicht entfernt werden können. Bitte prüfen Sie diese",
+      "input_restored": "Ihre Änderungen wurden wiederhergestellt, da die Funktion nun als verfügbar bestätigt ist",
+      "held_shown": "Berechtigungen, die diese Gruppe bereits hat, werden jetzt angezeigt und wurden Ihrer Auswahl hinzugefügt. Bitte prüfen Sie diese",
+      "unverified_reload": "Der aktuelle Inhalt konnte nicht geprüft werden, daher wurde nichts gesendet. Bitte laden Sie neu und versuchen Sie es erneut",
+      "changed_elsewhere": "Diese Berechtigungsgruppe wurde an anderer Stelle geändert. Bitte neu laden und erneut versuchen.",
+      "reload": "Neu laden"
+    },
+    "group_content": {
+      "title": "Inhalt von „{name}“",
+      "name_changed": "Name: {before} → {after}",
+      "role_changed": "Zielrolle: {before} → {after}",
+      "added": "Hinzugefügte Berechtigungen: {permissions}",
+      "removed": "Entfernte Berechtigungen: {permissions}",
+      "current": "Berechtigungen: {permissions}",
+      "none": "Keine Berechtigungen",
+      "unknown": "Die Berechtigungen konnten nicht abgerufen werden",
+      "hidden": "Enthält auch Berechtigungen für derzeit nicht angebotene Funktionen (sie können nicht angezeigt werden)",
+      "hidden_unconfirmed": "Enthält auch Berechtigungen, die nicht angezeigt werden können"
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "Mitgliederrollen ändern",
@@ -198,6 +247,11 @@
       "PROXY_CONSENT_APPROVE": "Vertretungs-Einwilligungen genehmigen",
       "PROXY_INPUT_EXECUTE": "Stellvertretende Eingaben ausführen",
       "VIEW_OWN_HOURLY_RATE": "Eigenen Stundenlohn einsehen"
+    },
+    "member_write_busy": {
+      "same_member": "Eine Aktion für dieses Mitglied wird gerade gesendet. Bitte versuchen Sie es nach Abschluss erneut",
+      "member_writing": "Berechtigungsgruppen können nicht gespeichert oder gelöscht werden, während eine Mitgliederaktion gesendet wird. Bitte versuchen Sie es nach Abschluss erneut",
+      "group_writing": "Mitglieder können nicht bearbeitet werden, während eine Berechtigungsgruppe gespeichert oder gelöscht wird. Bitte versuchen Sie es nach Abschluss erneut"
     }
   }
 }

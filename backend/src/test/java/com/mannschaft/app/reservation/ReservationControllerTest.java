@@ -578,7 +578,7 @@ class ReservationControllerTest {
         private com.mannschaft.app.reservation.service.ReservationPolicyService policyService;
 
         @Mock
-        private com.mannschaft.app.reservation.service.ReservationSlotTemplateService templateService;
+        private com.mannschaft.app.reservation.service.ReservationSlotGenerationService slotGenerationService;
 
         @Mock
         private com.mannschaft.app.reservation.service.ReservationViewAccessGuard viewAccessGuard;
@@ -590,6 +590,9 @@ class ReservationControllerTest {
         /** CMP-261225-0240 Q1: 呼び方以外の項目の予約管理の門（@InjectMocks の供給漏れ防止）。 */
         @Mock
         private com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate;
+
+        @Mock private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+        @Mock private com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
 
         @InjectMocks
         private ReservationBusinessHourController controller;
@@ -622,13 +625,12 @@ class ReservationControllerTest {
             try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
                 mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 BusinessHoursUpdateRequest request = new BusinessHoursUpdateRequest(List.of());
-                given(businessHourService.updateBusinessHours(TEAM_ID, request))
+                givenLiveTeam();
+                given(businessHourService.updateBusinessHours(TEAM_ID, request, 0L))
                         .willReturn(new com.mannschaft.app.reservation.dto.BusinessHoursUpdateOutcome(
                                 List.of(createBusinessHourResponse()),
                                 java.util.Set.of(com.mannschaft.app.reservation.ReservationDayOfWeek.MON)));
-                given(templateService.generateForDaysOfWeek(
-                        org.mockito.ArgumentMatchers.eq(TEAM_ID), org.mockito.ArgumentMatchers.any(),
-                        org.mockito.ArgumentMatchers.any()))
+                given(slotGenerationService.generateForDaysOfWeek(eq(TEAM_ID), any(), eq(USER_ID), eq(0L)))
                         .willReturn(com.mannschaft.app.reservation.dto.GenerateSlotsResponse.builder()
                                 .generatedCount(12).build());
 
@@ -648,14 +650,13 @@ class ReservationControllerTest {
             try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
                 mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 BusinessHoursUpdateRequest request = new BusinessHoursUpdateRequest(List.of());
-                given(businessHourService.updateBusinessHours(TEAM_ID, request))
+                givenLiveTeam();
+                given(businessHourService.updateBusinessHours(TEAM_ID, request, 0L))
                         .willReturn(new com.mannschaft.app.reservation.dto.BusinessHoursUpdateOutcome(
                                 List.of(createBusinessHourResponse()),
                                 java.util.Set.of(com.mannschaft.app.reservation.ReservationDayOfWeek.MON)));
                 // 生成が 8 件コミット後に失敗（真の 0 ではない）
-                given(templateService.generateForDaysOfWeek(
-                        org.mockito.ArgumentMatchers.eq(TEAM_ID), org.mockito.ArgumentMatchers.any(),
-                        org.mockito.ArgumentMatchers.any()))
+                given(slotGenerationService.generateForDaysOfWeek(eq(TEAM_ID), any(), eq(USER_ID), eq(0L)))
                         .willThrow(new com.mannschaft.app.reservation.service.SlotGenerationPartialException(
                                 com.mannschaft.app.reservation.dto.GenerateSlotsResponse.builder()
                                         .generatedCount(8).build(),
@@ -696,7 +697,10 @@ class ReservationControllerTest {
                 mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 BlockedTimeRequest request = new BlockedTimeRequest(
                         LocalDate.now(), LocalTime.of(12, 0), LocalTime.of(13, 0), "昼休憩", null, null);
-                given(businessHourService.createBlockedTime(TEAM_ID, request, USER_ID))
+                givenLiveTeam();
+                given(businessHourService.createBlockedTime(eq(TEAM_ID),
+                        org.mockito.ArgumentMatchers.argThat(value -> value.getAuthorizedTeam().teamId().equals(TEAM_ID)),
+                        eq(USER_ID)))
                         .willReturn(createBlockedTimeResponse());
 
                 ResponseEntity<ApiResponse<BlockedTimeResponse>> result =
@@ -712,13 +716,18 @@ class ReservationControllerTest {
             Long blockedId = 1L;
             BlockedTimeRequest request = new BlockedTimeRequest(
                     LocalDate.now(), LocalTime.of(12, 0), LocalTime.of(13, 0), "変更理由", null, null);
-            given(businessHourService.updateBlockedTime(TEAM_ID, blockedId, request))
-                    .willReturn(createBlockedTimeResponse());
+            try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
+                mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
+                givenLiveTeam();
+                given(businessHourService.updateBlockedTime(eq(TEAM_ID), eq(blockedId),
+                        org.mockito.ArgumentMatchers.argThat(value -> value.getAuthorizedTeam().teamId().equals(TEAM_ID))))
+                        .willReturn(createBlockedTimeResponse());
 
-            ResponseEntity<ApiResponse<BlockedTimeResponse>> result =
-                    controller.updateBlockedTime(TEAM_ID, blockedId, request);
+                ResponseEntity<ApiResponse<BlockedTimeResponse>> result =
+                        controller.updateBlockedTime(TEAM_ID, blockedId, request);
 
-            assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
+                assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
+            }
         }
 
         @Test
@@ -726,10 +735,31 @@ class ReservationControllerTest {
         void ブロック時間削除_正常_204返却() {
             Long blockedId = 1L;
 
-            ResponseEntity<Void> result = controller.deleteBlockedTime(TEAM_ID, blockedId);
+            try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
+                mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
+                givenLiveTeam();
+                ResponseEntity<Void> result = controller.deleteBlockedTime(TEAM_ID, blockedId);
 
-            assertThat(result.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-            verify(businessHourService).deleteBlockedTime(TEAM_ID, blockedId);
+                assertThat(result.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+                verify(businessHourService).deleteBlockedTime(TEAM_ID, blockedId, 0);
+            }
+        }
+
+        @Test
+        @DisplayName("ブロック時間の認可済みチームと削除世代はJSONで受け渡さない")
+        void ブロック時間の削除世代はサーバー内だけで伝える() throws Exception {
+            var mapper = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+            BlockedTimeRequest request = mapper.readValue("""
+                    {"blockedDate":"2026-12-28","reason":"休業","authorizedTeam":{"teamId":1,"generation":99}}
+                    """, BlockedTimeRequest.class);
+
+            assertThat(request.getAuthorizedTeam()).isNull();
+            assertThat(mapper.valueToTree(request.authorizedFor(TEAM_ID, 2)).has("authorizedTeam")).isFalse();
+        }
+
+        private void givenLiveTeam() {
+            given(teamLifecycleQuery.readCommittedState(TEAM_ID))
+                    .willReturn(java.util.Optional.of(new com.mannschaft.app.common.ScopeClosureState(false, 0)));
         }
 
         /** テスト用の team_setting 既定値エンティティ（allowPublicReservation=false / resourceNameType=DEFAULT）。 */

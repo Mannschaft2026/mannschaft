@@ -161,13 +161,13 @@ class ShiftW5ScopeContentCapTest {
         @DisplayName("非公開チームの在籍サポーターは 403・一覧を読まない。正式メンバーは読める。公開チームのサポーターは従来どおり 403（SUPPORTER 不可）")
         void 一覧() {
             givenEnrolledSupporter(USER_ID);
-            assertForbidden(() -> new ShiftPositionFacade(positionService, cappedGate, accessControlService)
+            assertForbidden(() -> new ShiftPositionFacade(null, null, positionService, cappedGate, accessControlService)
                     .listPositions(TEAM_ID, USER_ID));
             verify(positionService, never()).listPositions(anyLong());
 
             givenRegularMember(TARGET_ID);
             when(positionService.listPositions(TEAM_ID)).thenReturn(List.of());
-            assertThat(new ShiftPositionFacade(positionService, cappedGate, accessControlService)
+            assertThat(new ShiftPositionFacade(null, null, positionService, cappedGate, accessControlService)
                     .listPositions(TEAM_ID, TARGET_ID)).isEmpty();
         }
     }
@@ -335,10 +335,13 @@ class ShiftW5ScopeContentCapTest {
         @Mock private UserStatusLookupService userStatusLookupService;
 
         private ShiftSwapFacade facade(ShiftManageAccessGate gate) {
+            var lifecycleLock = org.mockito.Mockito.mock(
+                    com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.class);
             ShiftSwapService service = new ShiftSwapService(swapRepository, slotRepository, scheduleRepository,
-                    shiftMapper, new com.fasterxml.jackson.databind.ObjectMapper(), entityManager, slotService);
+                    shiftMapper, new com.fasterxml.jackson.databind.ObjectMapper(), entityManager, slotService, lifecycleLock);
             return new ShiftSwapFacade(service, gate, accessControlService, userStatusLookupService,
-                    org.mockito.Mockito.mock(com.mannschaft.app.common.NameResolverService.class));
+                    org.mockito.Mockito.mock(com.mannschaft.app.common.NameResolverService.class), lifecycleLock,
+                    org.mockito.Mockito.mock(com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery.class));
         }
 
         private void givenOwnSwap() {
