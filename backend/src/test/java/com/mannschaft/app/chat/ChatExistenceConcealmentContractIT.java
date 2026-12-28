@@ -9,10 +9,12 @@ import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.chat.repository.ChatMessageRepository;
 import com.mannschaft.app.chat.service.ChatChannelFacade;
+import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.support.test.ScopeLifecycleRaceProbe;
 import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.organization.entity.OrganizationEntity;
@@ -40,6 +42,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -647,6 +650,111 @@ class ChatExistenceConcealmentContractIT extends AbstractMySqlIntegrationTest {
                 assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
             } finally {
                 cleanupRaceChannel(fixture);
+            }
+        }
+    }
+
+    private enum ForwardParent { SOURCE, TARGET }
+
+    @ParameterizedTest
+    @EnumSource(ForwardParent.class)
+    @DisplayName("CMP-261004-1821 転送元・先の実認可後に親削除が先行すると転送は保存しない")
+    void scopeLifecycleForward_削除先行では元先に保存しない(ForwardParent deleted) throws Exception {
+        TestTransaction.end();
+        RaceChannel source = raceChannel(ScopeLifecycleKind.TEAM);
+        RaceChannel target = raceChannel(ScopeLifecycleKind.ORGANIZATION);
+        try {
+            Long message = seedForwardRace(source, target);
+            RaceChannel parent = deleted == ForwardParent.SOURCE ? source : target;
+            AtomicBoolean parentDeleted = new AtomicBoolean();
+            MockHttpServletResponse response;
+            try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+                String normalized = sql.toLowerCase(java.util.Locale.ROOT).stripLeading();
+                if ((normalized.startsWith("insert into chat_messages")
+                        || normalized.startsWith("insert into scope_lifecycle_locks"))
+                        && parentDeleted.compareAndSet(false, true)) {
+                    TransactionTemplate tx = new TransactionTemplate(transactionManager);
+                    tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                    tx.executeWithoutResult(status -> deleteRaceParent(parent));
+                }
+            })) {
+                response = forwardRace(source, target, message);
+            }
+            String expected = deleted == ForwardParent.SOURCE ? "CHAT_002" : "CHAT_001";
+            assertAll(
+                    () -> assertThat(parentDeleted).as("認可後の業務TX中に親削除を確定").isTrue(),
+                    () -> assertThat(deletedRaceParents(parent)).isEqualTo(1),
+                    () -> assertThat(response.getStatus()).isEqualTo(404),
+                    () -> assertThat(summarize(response).path("code").asText()).isEqualTo(expected),
+                    () -> assertThat(forwardRaceBodies(target, message)).isEmpty());
+        } finally {
+            cleanForwardRace(source, target);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ForwardParent.class)
+    @DisplayName("CMP-261004-1821 転送の保存先行では元先どちらの親削除も共通行を待つ")
+    void scopeLifecycleForward_保存先行では元先の削除を待たせる(ForwardParent deleted) throws Exception {
+        TestTransaction.end();
+        RaceChannel source = raceChannel(ScopeLifecycleKind.TEAM);
+        RaceChannel target = raceChannel(ScopeLifecycleKind.ORGANIZATION);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Long message = seedForwardRace(source, target);
+            RaceChannel parent = deleted == ForwardParent.SOURCE ? source : target;
+            var response = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor, transactionManager, em,
+                    sql -> sql.stripLeading().startsWith("insert into chat_messages"),
+                    () -> forwardRace(source, target, message), () -> deleteRaceParent(parent));
+            assertThat(response.getStatus()).isEqualTo(201);
+            assertThat(forwardRaceBodies(target, message)).containsExactly("転送コメント\n\n転送元の本文");
+            assertThat(deletedRaceParents(parent)).isEqualTo(1);
+        } finally {
+            cleanForwardRace(source, target);
+        }
+    }
+
+    private Long seedForwardRace(RaceChannel source, RaceChannel target) {
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            MembershipTestHelper.insertMembership(em, source.admin(), ScopeType.valueOf(target.kind().name()),
+                    target.parent(), RoleKind.MEMBER);
+            saveMember(source.channel(), source.admin(), ChannelMemberRole.OWNER);
+            saveMember(target.channel(), source.admin(), ChannelMemberRole.MEMBER);
+            return saveMessage(source.channel(), source.admin(), "転送元の本文");
+        });
+    }
+
+    private MockHttpServletResponse forwardRace(RaceChannel source, RaceChannel target, Long message) {
+        try {
+            setAuthentication(source.admin());
+            return mockMvc.perform(post("/api/v1/chat/messages/{id}/forward", message)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("targetChannelId", target.channel(), "additionalComment", "転送コメント"))))
+                    .andReturn().getResponse();
+        } catch (Exception failure) {
+            throw new IllegalStateException("実HTTPのチャット転送に失敗", failure);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private List<String> forwardRaceBodies(RaceChannel target, Long sourceMessage) {
+        return jdbc.queryForList("SELECT body FROM chat_messages WHERE channel_id=? AND forwarded_from_id=?",
+                String.class, target.channel(), sourceMessage);
+    }
+
+    private void cleanForwardRace(RaceChannel source, RaceChannel target) {
+        try {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                jdbc.update("DELETE FROM chat_messages WHERE channel_id = ?", target.channel());
+                jdbc.update("DELETE FROM chat_messages WHERE channel_id = ?", source.channel());
+                jdbc.update("DELETE FROM memberships WHERE user_id=? AND scope_type=? AND scope_id=?",
+                        source.admin(), target.kind().name(), target.parent());
+            });
+        } finally {
+            try {
+                cleanupRaceChannel(target);
+            } finally {
+                cleanupRaceChannel(source);
             }
         }
     }

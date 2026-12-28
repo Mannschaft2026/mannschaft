@@ -102,7 +102,7 @@ class ChatChannelFacadeTest {
         given(derivedNameResolver.withDerivedName(any(), any(), any())).willAnswer(inv -> inv.getArgument(0));
         given(derivedNameResolver.prefetchParticipantNames(any(), any(), any())).willReturn(java.util.Map.of());
         facade = new ChatChannelFacade(channelService, memberService, guard, derivedNameResolver,
-                scopeLifecycleLockService, teamLifecycleQuery, organizationLifecycleQuery);
+                new ChatChannelLifecycleAccess(scopeLifecycleLockService, teamLifecycleQuery, organizationLifecycleQuery));
     }
 
     private ChatChannelEntity channel(ChannelType type, Long teamId) {
