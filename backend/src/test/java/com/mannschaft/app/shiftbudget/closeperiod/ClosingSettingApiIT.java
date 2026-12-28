@@ -1,14 +1,26 @@
 package com.mannschaft.app.shiftbudget.closeperiod;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.mannschaft.app.organization.service.OrganizationService;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetClosingSettingFacade;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceProbe;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -26,6 +38,103 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-260909-2152 α 締め日設定 API（実DB・実HTTP）")
 class ClosingSettingApiIT extends ClosePeriodTestBase {
+
+    @Autowired private ShiftBudgetClosingSettingFacade settingFacade;
+    @Autowired private OrganizationService organizationService;
+
+    @Test
+    @DisplayName("CMP-261004-1821 締め日設定: 実認可後の組織削除先行で設定・履歴・成功監査を残さない")
+    void scopeLifecycle_削除先行は設定を保存しない() throws Exception {
+        try (var interception = ScopeLifecycleRaceProbe.afterCall(settingFacade, "policy", "requireBudgetAdmin",
+                args -> orgId.equals(args[1]), () -> {
+                    assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                    organizationService.deleteOrganization(orgId, adminId);
+                })) {
+            var response = changeClosingDay(adminId, orgId, 0, 15, "2026-11", "削除競合の試練")
+                    .andReturn().getResponse();
+            assertAll(
+                    () -> assertThat(interception.invoked()).isTrue(),
+                    () -> assertThat(response.getStatus()).isEqualTo(404),
+                    () -> assertThat(objectMapper.readTree(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
+                            .path("error").path("code").asText()).isEqualTo("COMMON_005"),
+                    () -> assertThat(changeRows()).isZero(),
+                    () -> assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shift_budget_closing_settings "
+                            + "WHERE organization_id = ?", Long.class, orgId)).isZero(),
+                    () -> assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE organization_id = ? "
+                            + "AND event_type = 'SHIFT_BUDGET_CLOSING_DAY_CHANGED'", Long.class, orgId)).isZero(),
+                    () -> assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM organizations "
+                            + "WHERE id = ? AND deleted_at IS NOT NULL", Long.class, orgId)).isEqualTo(1L));
+        } finally {
+            cleanupLifecycleFixture();
+        }
+    }
+
+    @Test
+    @DisplayName("CMP-261004-1821 締め日設定: 保存先行なら組織削除は設定commitまで共通行で待つ")
+    void scopeLifecycle_保存先行は組織削除を待たせる() throws Exception {
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var response = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor, tx.getTransactionManager(), em,
+                    sql -> sql.startsWith("update shift_budget_closing_settings "), () -> {
+                        try {
+                            return changeClosingDay(adminId, orgId, 0, 15, "2026-11", "保存先行の試練")
+                                    .andReturn().getResponse();
+                        } catch (Exception failure) {
+                            throw new IllegalStateException(failure);
+                        } finally {
+                            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+                        }
+                    }, () -> organizationService.deleteOrganization(orgId, adminId));
+            assertThat(response.getStatus()).isBetween(200, 299);
+            assertThat(changeRows()).isEqualTo(1L);
+            assertThat(jdbc.queryForObject("SELECT revision FROM shift_budget_closing_settings "
+                    + "WHERE organization_id = ?", Integer.class, orgId)).isEqualTo(1);
+        } finally {
+            executor.shutdownNow();
+            try {
+                assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+            } finally {
+                cleanupLifecycleFixture();
+            }
+        }
+    }
+
+    /** この2件のbase fixtureだけを後始末する。共通permissions・feature flagには触れない。 */
+    private void cleanupLifecycleFixture() {
+        try {
+            if (jdbc.queryForObject("SELECT COUNT(*) FROM organizations WHERE id = ? AND deleted_at IS NOT NULL",
+                    Long.class, orgId) > 0) {
+                await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM audit_logs WHERE organization_id = ? AND event_type = 'ORGANIZATION_DELETED'",
+                        Long.class, orgId)).isPositive());
+            }
+        } finally {
+            tx.executeWithoutResult(status -> {
+                jdbc.update("DELETE FROM shift_budget_closing_day_changes WHERE organization_id = ?", orgId);
+                jdbc.update("DELETE FROM shift_budget_closing_settings WHERE organization_id = ?", orgId);
+                jdbc.update("DELETE FROM shift_hourly_rates WHERE team_id = ? AND user_id = ?", teamId, workerId);
+                jdbc.update("DELETE FROM team_org_memberships WHERE team_id = ? AND organization_id = ?", teamId, orgId);
+                jdbc.update("DELETE FROM budget_categories WHERE id = ?", categoryId);
+                jdbc.update("DELETE FROM budget_fiscal_years WHERE id = ?", fiscalYearId);
+                jdbc.update("DELETE FROM user_permission_groups WHERE group_id IN "
+                        + "(SELECT id FROM permission_groups WHERE organization_id = ?)", orgId);
+                jdbc.update("DELETE FROM permission_group_permissions WHERE group_id IN "
+                        + "(SELECT id FROM permission_groups WHERE organization_id = ?)", orgId);
+                jdbc.update("DELETE FROM permission_groups WHERE organization_id = ?", orgId);
+                jdbc.update("DELETE FROM user_roles WHERE user_id IN (?, ?, ?) AND organization_id = ?",
+                        adminId, viewerId, workerId, orgId);
+                jdbc.update("DELETE FROM memberships WHERE user_id IN (?, ?, ?) AND "
+                                + "((scope_type = 'ORGANIZATION' AND scope_id = ?) OR (scope_type = 'TEAM' AND scope_id = ?))",
+                        adminId, viewerId, workerId, orgId, teamId);
+                jdbc.update("DELETE FROM audit_logs WHERE organization_id = ? OR team_id = ?", orgId, teamId);
+                jdbc.update("DELETE FROM scope_lifecycle_locks WHERE (scope_kind = 'TEAM' AND scope_id = ?) "
+                        + "OR (scope_kind = 'ORGANIZATION' AND scope_id = ?)", teamId, orgId);
+                jdbc.update("DELETE FROM teams WHERE id = ?", teamId);
+                jdbc.update("DELETE FROM organizations WHERE id = ?", orgId);
+                jdbc.update("DELETE FROM users WHERE id IN (?, ?, ?)", adminId, viewerId, workerId);
+            });
+        }
+    }
 
     private long changeRows() {
         Long n = jdbc.queryForObject("SELECT COUNT(*) FROM shift_budget_closing_day_changes WHERE organization_id = ?",

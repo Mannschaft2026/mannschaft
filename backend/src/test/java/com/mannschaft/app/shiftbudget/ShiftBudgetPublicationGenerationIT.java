@@ -335,6 +335,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         jdbc.update("DELETE FROM memberships WHERE scope_type = 'TEAM' AND scope_id = ?", teamId);
         jdbc.update("DELETE FROM user_roles WHERE team_id = ?", teamId);
         jdbc.update("DELETE FROM team_org_memberships WHERE team_id = ?", teamId);
+        jdbc.update("DELETE FROM scope_lifecycle_locks WHERE scope_kind = 'TEAM' AND scope_id = ?", teamId);
         jdbc.update("DELETE FROM teams WHERE id = ?", teamId);
         jdbc.update("DELETE FROM organizations WHERE id = ?", organizationId);
         jdbc.update("DELETE FROM users WHERE id IN (?, ?)", firstUserId, secondUserId);
@@ -497,7 +498,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         historicalClose();
         ShiftScheduleClosedEvent held = required(enteredCloses, "旧closeを保留");
         Long oldSlotId = slotId;
-        slotService.deleteSlot(oldSlotId);
+        slotService.deleteSlot(oldSlotId, teamId, 0L);
         transactionTemplate.executeWithoutResult(tx -> slotId = slots.save(
                 ShiftBudgetPublicationGenerationTestFixture.slot(scheduleId, secondUserId)).getId());
         publishAndAwait();
