@@ -1,0 +1,45 @@
+{
+  "settings_pages": {
+    "appearance": {
+      "title": "외관 설정",
+      "preview": "미리보기",
+      "card_preview": "카드 미리보기",
+      "card_preview_note": "선택한 배경색과 테마가 적용됩니다",
+      "tag": "태그 {n}",
+      "save": "설정 저장"
+    },
+    "email": {
+      "sent_description": "{email}(으)로 확인 이메일을 보냈습니다. 이메일의 링크를 클릭하여 변경을 완료하세요."
+    },
+    "login_history": {
+      "load_error": "로그인 내역을 불러오지 못했습니다",
+      "webauthn_login": "WebAuthn 로그인",
+      "webauthn_login_failed": "WebAuthn 로그인 실패",
+      "logout_session": "세션 로그아웃",
+      "logout_all_sessions": "모든 세션 로그아웃",
+      "token_reuse": "토큰 재사용 감지",
+      "device_changed": "기기 변경 감지",
+      "new_device": "새 기기 로그인",
+      "from": "시작일",
+      "to": "종료일",
+      "clear": "초기화"
+    },
+    "profile": {
+      "handle_saved": "{'@'}핸들을 설정했습니다",
+      "handle_error": "핸들 설정에 실패했습니다",
+      "title": "프로필 설정",
+      "email_note": "이메일 주소 변경은 고객 지원에 문의해 주세요",
+      "handle_section": "{'@'}핸들",
+      "handle_description": "{'@'}핸들을 설정하면 다른 사용자가 나를 검색해 연락처에 추가할 수 있습니다."
+    },
+    "security": {
+      "load_error": "보안 정보를 불러오지 못했습니다"
+    },
+    "social_profiles": {
+      "load_error": "프로필을 불러오지 못했습니다",
+      "visibility_saved": "팔로우 목록 공개 설정을 업데이트했습니다",
+      "visibility_error": "공개 설정을 업데이트하지 못했습니다",
+      "visibility_description": "팔로잉·팔로워 목록을 누구에게 보여 줄지 설정합니다"
+    }
+  }
+}

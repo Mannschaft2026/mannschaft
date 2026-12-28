@@ -1,0 +1,45 @@
+{
+  "settings_pages": {
+    "appearance": {
+      "title": "外観設定",
+      "preview": "プレビュー",
+      "card_preview": "カードプレビュー",
+      "card_preview_note": "選択した背景色とテーマが適用されます",
+      "tag": "タグ{n}",
+      "save": "設定を保存"
+    },
+    "email": {
+      "sent_description": "{email} に確認メールを送信しました。メール内のリンクをクリックして変更を完了してください。"
+    },
+    "login_history": {
+      "load_error": "ログイン履歴の取得に失敗しました",
+      "webauthn_login": "WebAuthn ログイン",
+      "webauthn_login_failed": "WebAuthn ログイン失敗",
+      "logout_session": "セッションログアウト",
+      "logout_all_sessions": "全セッションログアウト",
+      "token_reuse": "トークン再利用検知",
+      "device_changed": "デバイス変更検知",
+      "new_device": "新規デバイスログイン",
+      "from": "開始日",
+      "to": "終了日",
+      "clear": "クリア"
+    },
+    "profile": {
+      "handle_saved": "{'@'}ハンドルを設定しました",
+      "handle_error": "ハンドルの設定に失敗しました",
+      "title": "プロフィール設定",
+      "email_note": "メールアドレスの変更はサポートにお問い合わせください",
+      "handle_section": "{'@'}ハンドル",
+      "handle_description": "{'@'}ハンドルを設定すると、他のユーザーがあなたを検索して連絡先に追加できます。"
+    },
+    "security": {
+      "load_error": "セキュリティ情報の取得に失敗しました"
+    },
+    "social_profiles": {
+      "load_error": "プロフィールの取得に失敗しました",
+      "visibility_saved": "フォロー一覧の公開設定を更新しました",
+      "visibility_error": "公開設定の更新に失敗しました",
+      "visibility_description": "フォロー中・フォロワー 一覧を誰に見せるか設定します"
+    }
+  }
+}
