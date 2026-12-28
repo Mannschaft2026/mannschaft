@@ -422,7 +422,9 @@ const isItemDisabled = (item: PermissionCatalogItem) =>
 
 /**
  * 陣 A4-7 T3a: 範囲外機能の閉鎖中に、このグループが保持している範囲外の権限（BE の retainedByExtendedScope）。
- * 閉鎖中は外す保存を BE が 409 ROLE_020 で拒否するため、チェックを外せないようにして理由を出す（開放中は空）。
+ * 閉鎖中は外しても BE が保存済みの範囲外を合成して残す（T3b＋T11）ため、外せたと誤認させないようチェックを外せないようにして
+ * 理由を出す（開放中は空）。T3b＋T11 以降の BE は閉鎖中に範囲外の名前を返さない（retainedByExtendedScope も空）ので、
+ * 名前が見える場合（取り直し前の応答など）だけが対象になる。
  */
 const retainedNames = computed(() => new Set([
   ...(props.group?.retainedByExtendedScope ?? []),
@@ -433,7 +435,7 @@ const isRetainedByExtendedScope = (item: PermissionCatalogItem) =>
 const hasRetainedItems = computed(() => catalog.value.some(isRetainedByExtendedScope))
 /**
  * 保持対象があるグループは対象ロールを変えられない（BE は閉鎖中のロール変更を 403 にする）。
- * 変えられると下の watch が保持対象を選択から外し、保存が 409 ROLE_020 になるため、Select ごと止めて理由を出す。
+ * 変えられると下の watch が保持対象を選択から外すため、Select ごと止めて理由を出す。
  */
 const roleLockedByRetained = computed(() => retainedNames.value.size > 0)
 
@@ -450,7 +452,7 @@ const roleConflict = computed(() => conflictItems.value.length > 0)
 watch(targetRole, () => {
   if (!roleConflict.value) return
   const next = new Set(selected.value)
-  // 閉鎖中に保持される範囲外の権限は外さない（外すと保存が 409 ROLE_020 になる）。
+  // 閉鎖中に保持される範囲外の権限は外さない（外しても BE の合成で残るので、外せたと誤認させない）。
   for (const item of conflictItems.value) {
     if (!retainedNames.value.has(item.name)) next.delete(item.id)
   }

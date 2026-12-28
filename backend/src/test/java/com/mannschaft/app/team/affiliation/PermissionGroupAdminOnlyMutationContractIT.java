@@ -1,5 +1,6 @@
 package com.mannschaft.app.team.affiliation;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.membership.domain.RoleKind;
@@ -321,13 +322,13 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
 
     private MvcResult update(Fx f, long actor, long groupId, String targetRole, List<Long> permissionIds)
             throws Exception {
-        return call(patch(f.base() + "/permission-groups/{id}", groupId).contentType(MediaType.APPLICATION_JSON)
+        return call(patch(f.base() + "/permission-groups/{id}", groupId).header(ExtendedScopeView.HEADER_NAME, "OPEN").contentType(MediaType.APPLICATION_JSON)
                 .content(body(Map.of("name", "upd-" + System.nanoTime(), "targetRole", targetRole,
                         "permissionIds", permissionIds))), actor);
     }
 
     private MvcResult adminUpdate(long actor, long groupId, List<Long> permissionIds) throws Exception {
-        return call(put("/api/v1/admin/permission-groups/{id}", groupId).contentType(MediaType.APPLICATION_JSON)
+        return call(put("/api/v1/admin/permission-groups/{id}", groupId).header(ExtendedScopeView.HEADER_NAME, "OPEN").contentType(MediaType.APPLICATION_JSON)
                 .content(body(Map.of("name", "aupd-" + System.nanoTime(), "targetRole", "DEPUTY_ADMIN",
                         "permissionIds", permissionIds))), actor);
     }

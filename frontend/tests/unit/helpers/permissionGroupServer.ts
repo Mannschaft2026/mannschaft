@@ -218,7 +218,13 @@ export function createPermissionGroupServer() {
           const body = options?.body as { name: string, targetRole: string, permissionIds: number[] }
           updated.name = body.name
           updated.targetRole = body.targetRole
-          updated.permissions = ALL_CATALOG.filter(c => body.permissionIds.includes(c.id)).map(c => c.name)
+          const sent = ALL_CATALOG.filter(c => body.permissionIds.includes(c.id)).map(c => c.name)
+          // T3b＋T11 後の BE（PermissionGroupService#updatePermissionGroup）と同じく、閉鎖の版で一致した更新は
+          // 保存済みの範囲外の権限（名前が隠れて送れないもの）を合成して残す。
+          const retained = server.namesHidden && server.view === 'CLOSED'
+            ? updated.permissions.filter(name => server.closedPermissions.includes(name) && !sent.includes(name))
+            : []
+          updated.permissions = [...sent, ...retained]
         }
         if (server.applyThenFail !== null) {
           const status = server.applyThenFail

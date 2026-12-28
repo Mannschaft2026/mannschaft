@@ -62,7 +62,7 @@ class ExtendedScopeViewTargetsTest {
     }
 
     @Test
-    @DisplayName("区分 OPTIONAL: 範囲外を保存する書き込み（作成・複製・割当・既定権限・通知種別・表示設定・グループ更新）")
+    @DisplayName("区分 OPTIONAL: 範囲外を保存する書き込み（作成・複製・割当・既定権限・通知種別・表示設定）。グループ更新は REQUIRED（T3b＋T11）")
     void 任意の区分() {
         assertThat(patternsOf(HeaderKind.OPTIONAL, "POST")).containsExactlyInAnyOrder(
                 "/api/v1/teams/{}/permission-groups",
@@ -75,23 +75,25 @@ class ExtendedScopeViewTargetsTest {
                 "/api/v1/admin/member-permissions",
                 "/api/v1/notification-type-preferences",
                 "/api/v1/teams/{}/feature-display-policies",
-                "/api/v1/organizations/{}/feature-display-policies",
-                // 権限グループの更新: T3b＋T11 までの間は OPTIONAL（その時点で REQUIRED に変える）
-                "/api/v1/admin/permission-groups/{}");
+                "/api/v1/organizations/{}/feature-display-policies");
         assertThat(patternsOf(HeaderKind.OPTIONAL, "PATCH")).containsExactlyInAnyOrder(
                 "/api/v1/admin/permission-groups/{}/assign/{}",
-                "/api/v1/admin/permission-groups/{}/unassign/{}",
-                // 権限グループの更新（team・org）: 同上
-                "/api/v1/teams/{}/permission-groups/{}",
-                "/api/v1/organizations/{}/permission-groups/{}");
+                "/api/v1/admin/permission-groups/{}/unassign/{}");
     }
 
     @Test
-    @DisplayName("T0 時点では REQUIRED を有効にしない（必須化は T3b＋T11 が同じ PR で行う。そのとき本試験の期待値を移す）")
-    void T0では必須化しない() {
-        assertThat(ExtendedScopeViewTargets.all())
-                .as("T0 では REQUIRED の対象を作らない。必須化は名前の絞り込み（T3b）と同時（T11）でなければならない")
-                .noneMatch(t -> t.kind() == HeaderKind.REQUIRED);
+    @DisplayName("区分 REQUIRED は権限グループの更新（team PATCH・org PATCH・admin PUT）の 3 経路だけ（T3b＋T11。名前の絞り込みと同時に有効にする）")
+    void 必須の区分は権限グループの更新だけ() {
+        assertThat(ExtendedScopeViewTargets.all().stream().filter(t -> t.kind() == HeaderKind.REQUIRED)
+                .map(t -> t.method() + " " + t.pathPattern()).toList())
+                .as("必須化は名前の絞り込み（T3b）と同時（T11）。既定権限の PUT（S5e-2）は OPTIONAL のまま")
+                .containsExactlyInAnyOrder(
+                        "PATCH /api/v1/teams/{}/permission-groups/{}",
+                        "PATCH /api/v1/organizations/{}/permission-groups/{}",
+                        "PUT /api/v1/admin/permission-groups/{}");
+        assertThat(ExtendedScopeViewTargets.all()).filteredOn(t -> t.kind() == HeaderKind.REQUIRED)
+                .as("必須の区分は照合を導入済みの操作だけ（契約と動作を一致させる）")
+                .allMatch(Target::matchWired);
     }
 
     @Test
