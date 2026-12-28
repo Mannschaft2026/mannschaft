@@ -60,19 +60,23 @@ test('開放: 作成・スコープ導線・共有一覧と越境拒否', async 
     }
     teamBoard = await create(`/api/v1/teams/${teamId}/corkboards`, teamName)
     await create(`/api/v1/organizations/${orgId}/corkboards`, orgName)
-    for (const p of [a, m]) {
-      for (const [path, name] of [
-        [teamPath, teamName],
-        [orgPath, orgName],
-      ]) {
-        await visit(p, path)
-        await p
-          .getByRole('link', { name: /コルクボード/ })
-          .first()
-          .click()
-        await expect(p).toHaveURL(new RegExp(`${path}/corkboards`))
-        await p.getByRole('link', { name: new RegExp(name) }).click()
-        await expect(p.getByText(name, { exact: true }).first()).toBeVisible()
+    for (const [page, role] of [
+      [a, 'ADMIN'],
+      [m, 'MEMBER'],
+    ] as const) {
+      const scopes = [
+        { path: teamPath, category: 'タスク・進行', name: teamName },
+        { path: orgPath, category: '業務・運用', name: orgName },
+      ]
+      for (const { path, category, name } of scopes) {
+        await test.step(`${role} ${path} のナビから一覧と詳細を開く`, async () => {
+          await visit(page, path)
+          await page.getByRole('button', { name: category, exact: true }).click()
+          await page.getByRole('link', { name: 'コルクボード', exact: true }).click()
+          await expect(page).toHaveURL(new RegExp(`${path}/corkboards`))
+          await page.getByRole('link', { name }).click()
+          await expect(page.getByText(name, { exact: true }).first()).toBeVisible()
+        })
       }
     }
     await visit(m, '/corkboard')
@@ -118,7 +122,7 @@ test('閉鎖: 入口と直URLから名前を漏らさない', async ({ page }) =
   await loginViaApi(page, member, { apiBaseUrl: api })
   for (const path of [teamPath, orgPath]) {
     await visit(page, path)
-    await expect(page.getByRole('link', { name: /コルクボード/ })).toHaveCount(0)
+    await expect(page.locator(`a[href="${path}/corkboards"]`)).toHaveCount(0)
     await visit(page, `${path}/corkboards`)
     await expect(page.getByText(name, { exact: true })).toHaveCount(0)
   }

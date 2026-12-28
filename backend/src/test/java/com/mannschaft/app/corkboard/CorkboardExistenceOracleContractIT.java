@@ -115,6 +115,7 @@ class CorkboardExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
 
     private Long teamAId;
     private Long orgOId;
+    private Long adminAId;
     private Long adminBId;
     private Long memberAId;
     private Long orgPMemberId;
@@ -145,7 +146,7 @@ class CorkboardExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
             orgOId = saveOrganization("コルク契約組織O");
             Long orgPId = saveOrganization("コルク契約組織P");
 
-            Long adminAId = saveUser("admin-a");
+            adminAId = saveUser("admin-a");
             adminBId = saveUser("admin-b");
             memberAId = saveUser("member-a");
             Long orgOMemberId = saveUser("org-o");
@@ -423,6 +424,10 @@ class CorkboardExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
                 .containsExactlyInAnyOrder(String.valueOf(teamBoardId), String.valueOf(teamAllMembersBoardId));
         assertThat(data.path("content").get(0).path("teamName").asText()).isNotBlank();
         assertThat(json(perform(outsiderId, get("/api/v1/users/me/corkboards/shared-teams")))
+                .path("data").path("content").size()).isZero();
+        assertThat(json(perform(adminAId, get("/api/v1/users/me/corkboards/shared-teams")))
+                .path("data").path("content").size()).isEqualTo(2);
+        assertThat(json(perform(adminBId, get("/api/v1/users/me/corkboards/shared-teams")))
                 .path("data").path("content").size()).isZero();
         assertThat(perform(null, get("/api/v1/users/me/corkboards/shared-teams"))
                 .getResponse().getStatus()).isEqualTo(401);
