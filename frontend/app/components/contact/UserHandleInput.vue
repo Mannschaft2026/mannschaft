@@ -32,18 +32,23 @@ const HANDLE_RE = /^[a-z0-9_-]{3,30}$/
 
 const checking = ref(false)
 const available = ref<boolean | null>(null)
+/** 入力エラーの文言キー（言語の切替に追従するよう、訳は表示のときに引く） */
 const validationError = ref<string | null>(null)
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
 function validate(val: string): string | null {
   if (!val) return null
-  if (!HANDLE_RE.test(val)) return '3〜30文字の英小文字・数字・_・- のみ使用できます'
-  if (RESERVED.has(val)) return 'この名前は使用できません'
+  if (!HANDLE_RE.test(val)) return 'contact_pages.handle.invalid'
+  if (RESERVED.has(val)) return 'contact_pages.handle.reserved'
   return null
 }
 
+/** 確認の世代。入力が変わったあとに届いた古い応答を捨てる */
+let checkSeq = 0
+
 async function checkAvailability(handle: string) {
+  const seq = ++checkSeq
   validationError.value = validate(handle)
   if (validationError.value || !handle) {
     available.value = null
@@ -52,22 +57,28 @@ async function checkAvailability(handle: string) {
   }
   checking.value = true
   try {
-    const result = await contactApi.checkHandleAvailability(handle)
+    const { data: result } = await contactApi.checkHandleAvailability(handle)
+    if (seq !== checkSeq) return
     available.value = result.available
     emit('availability-change', result.available)
   } catch (e) {
     captureQuiet(e, { context: 'UserHandleInput: 重複チェック' })
+    if (seq !== checkSeq) return
     available.value = null
     emit('availability-change', null)
   } finally {
-    checking.value = false
+    if (seq === checkSeq) checking.value = false
   }
 }
 
 function onInput(event: Event) {
   const raw = (event.target as HTMLInputElement).value.toLowerCase()
   emit('update:modelValue', raw)
+  // 入力が変わった時点で前の結果は無効。親（保存ボタン）にも伝える
+  checkSeq++
+  checking.value = false
   available.value = null
+  emit('availability-change', null)
   if (debounceTimer) clearTimeout(debounceTimer)
   debounceTimer = setTimeout(() => checkAvailability(raw), 500)
 }
@@ -95,11 +106,13 @@ onUnmounted(() => {
         <i v-else-if="available === false" class="pi pi-times-circle text-red-500" />
       </span>
     </div>
-    <small v-if="validationError" class="text-red-500">{{ validationError }}</small>
-    <small v-else-if="available === true" class="text-green-600">使用できます</small>
-    <small v-else-if="available === false" class="text-red-500"
-      >このハンドルは既に使用されています</small
-    >
-    <small v-else class="text-gray-400">3〜30文字の英小文字・数字・_・- が使用できます</small>
+    <small v-if="validationError" class="text-red-500">{{ $t(validationError) }}</small>
+    <small v-else-if="available === true" class="text-green-600">{{
+      $t('contact_pages.handle.available')
+    }}</small>
+    <small v-else-if="available === false" class="text-red-500">{{
+      $t('contact_pages.handle.taken')
+    }}</small>
+    <small v-else class="text-gray-400">{{ $t('contact_pages.handle.hint') }}</small>
   </div>
 </template>

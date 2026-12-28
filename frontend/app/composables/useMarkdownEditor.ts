@@ -22,6 +22,7 @@ export function useMarkdownEditor(
   modelValue: Ref<string>,
   emit: (event: 'update:modelValue', value: string) => void,
 ) {
+  const { t } = useI18n()
   const textareaRef = ref<HTMLTextAreaElement | null>(null)
   const previewPaneRef = ref<HTMLElement | null>(null)
 
@@ -73,13 +74,13 @@ export function useMarkdownEditor(
   const previewHtml = computed(() => {
     const val = modelValue.value
     if (!val || val === '.') {
-      return '<p class="empty-msg">✍️ まだ本文がありません。左のエディタで書いてみましょう！</p>'
+      return `<p class="empty-msg">${t('markdown_editor.preview.empty')}</p>`
     }
     return sanitizeHtml(addHeadingIds(marked(val) as string))
   })
 
   // ──────────────── テキスト挿入ヘルパー ────────────────
-  function wrap(prefix: string, suffix: string, placeholder = 'テキスト') {
+  function wrap(prefix: string, suffix: string, placeholder: string) {
     const el = textareaRef.value
     if (!el) return
     const start = el.selectionStart
@@ -133,11 +134,11 @@ export function useMarkdownEditor(
   function insertTocBlock() {
     if (hasTocBlock.value) return
     const items = headings.value
+    const summary = `<details>\n<summary>${t('markdown_editor.toc.title')}</summary>\n\n`
     let block: string
 
     if (items.length === 0) {
-      block =
-        '<details>\n<summary>目次</summary>\n\n- 見出しを追加すると自動で目次が入ります\n\n</details>\n'
+      block = `${summary}- ${t('markdown_editor.sample.toc_empty')}\n\n</details>\n`
     } else {
       const lines = items
         .map((h) => {
@@ -145,7 +146,7 @@ export function useMarkdownEditor(
           return `${indent}- [${h.text}](#${h.id})`
         })
         .join('\n')
-      block = `<details>\n<summary>目次</summary>\n\n${lines}\n\n</details>\n`
+      block = `${summary}${lines}\n\n</details>\n`
     }
 
     insertBlock(block)
@@ -219,7 +220,7 @@ export function useMarkdownEditor(
     const orphans =
       orphanSections.length > 0
         ? [
-            '---\n\n**── 削除(退避) ──**\n\n> 目次から削除されたセクションです。内容を確認して不要であれば削除してください。\n',
+            `---\n\n**── ${t('markdown_editor.sample.removed')} ──**\n\n> ${t('markdown_editor.sample.removed_note')}\n`,
             ...orphanSections.map((s) => s.headingLine + '\n' + s.body.replace(/^\n/, '')),
           ]
         : []
@@ -237,10 +238,10 @@ export function useMarkdownEditor(
   function onKeydown(e: KeyboardEvent) {
     if ((e.ctrlKey || e.metaKey) && e.key === 'b') {
       e.preventDefault()
-      wrap('**', '**', '太字テキスト')
+      wrap('**', '**', t('markdown_editor.sample.bold_text'))
     } else if ((e.ctrlKey || e.metaKey) && e.key === 'i') {
       e.preventDefault()
-      wrap('*', '*', '斜体テキスト')
+      wrap('*', '*', t('markdown_editor.sample.italic_text'))
     }
   }
 

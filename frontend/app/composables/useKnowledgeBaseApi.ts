@@ -56,21 +56,21 @@ export function useKnowledgeBaseApi(scopeType: KbScopeType = 'teams') {
   async function publishPage(scopeId: string, pageId: number) {
     return api<{ data: KbPageResponse }>(
       `${base(scopeId)}/pages/${pageId}/publish`,
-      { method: 'POST' },
+      { method: 'PATCH' },
     )
   }
 
   async function archivePage(scopeId: string, pageId: number) {
     return api<{ data: KbPageResponse }>(
       `${base(scopeId)}/pages/${pageId}/archive`,
-      { method: 'POST' },
+      { method: 'PATCH' },
     )
   }
 
   async function movePage(scopeId: string, pageId: number, body: MoveKbPageRequest) {
     return api(
       `${base(scopeId)}/pages/${pageId}/move`,
-      { method: 'POST', body },
+      { method: 'PATCH', body },
     )
   }
 
@@ -99,8 +99,8 @@ export function useKnowledgeBaseApi(scopeType: KbScopeType = 'teams') {
   }
 
   // === Search / Discovery ===
-  async function searchPages(scopeId: string, params: Record<string, string>) {
-    const qs = new URLSearchParams(params).toString()
+  async function searchPages(scopeId: string, keyword: string) {
+    const qs = new URLSearchParams({ keyword }).toString()
     return api<{ data: KbPageSummaryResponse[] }>(
       `${base(scopeId)}/search?${qs}`,
     )

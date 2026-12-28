@@ -518,8 +518,9 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
      * {@code @PreUpdate} の代わりに呼び出し側の時刻で更新する（一括 UPDATE ではエンティティのコールバックが走らない）。
      * 時刻はパラメータで渡し、Entity 経由の保存と同じ格納基準（{@code hibernate.jdbc.time_zone}）で書く。</p>
      *
-     * <p>CMP-261203-1211: COMPLETED へ移すので、{@link TodoEntity#changeStatus} と同じくシステム取消の理由
-     * （{@code cancel_reason}）を NULL にする（対象は未完了なので通常は元から NULL。不変条件を一括 UPDATE でも崩さないため）。</p>
+     * <p>CMP-261203-1211: COMPLETED へ移すので、{@link TodoEntity#changeStatus(TodoStatus, Long)} と同じくシステム取消の理由
+     * （{@code cancel_reason}）を NULL にする（対象は未完了なので通常は元から NULL。不変条件を一括 UPDATE でも崩さないため）。
+     * ステータスラベルも同じ理由で外す（未完了の TODO に付いたラベルは COMPLETED と食い違う。F02.3.1 §5.1）。</p>
      *
      * @return 更新した件数（0 または 1）
      */
@@ -528,6 +529,7 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
             UPDATE TodoEntity t
             SET t.status = com.mannschaft.app.todo.TodoStatus.COMPLETED,
                 t.cancelReason = NULL,
+                t.statusLabelId = NULL,
                 t.completedAt = :now,
                 t.completedBy = NULL,
                 t.updatedAt = :now
