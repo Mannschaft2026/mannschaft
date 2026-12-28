@@ -7,7 +7,7 @@ description = "求人実機テストの旧コメントにある環境変数名�
 condition = "AND"
 regexTarget = "line"
 paths = ['''^frontend/tests/e2e/real/cmp-261127-1119-job-draft\.real\.spec\.ts$''']
-regexes = ['''^ \* E2E_JOB_ADMIN_PASSWORD, E2E_DISPOSABLE_DB=1$''']
+regexes = ['''^\n \* E2E_JOB_ADMIN_PASSWORD, E2E_DISPOSABLE_DB=1$''']
 
 # =============================================================================
 # gitleaks 設定 — 秘密情報混入の機械的防止
