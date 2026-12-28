@@ -57,6 +57,7 @@ resume/service/ResumeExportService.java|NONE|書出しは PathPolicy（export）
 
 # --- NONE（Valkey 書込の再走査で追加）: GET から到達しない／本人のデータを変えない ---
 admin/service/AdminBusinessAlertService.java|NONE|Valkey 書込は業務アラート集計の応答キャッシュ（TTL 付き）だけで、閲覧結果と同値。本人のデータを変えない
+admin/service/MaintenanceModeStateHolder.java|NONE|Valkey 書込は全体共通の稼働モードの写し（DB と同値・TTL 付き）だけで本人のデータを変えない。読込はサポート閲覧フィルターより前段のメンテナンスモードフィルター、上書きは運営者の切替（書込メソッド）からだけ
 advertising/campaign/service/AdFrequencyCapService.java|NONE|週次頻度上限の INCR は配信ディスパッチャ・状態遷移スケジューラ（バッチ）からだけ呼ばれ GET から到達しない
 auth/service/AuthRegistrationService.java|NONE|Valkey 書込は登録・確認フロー（/auth/**）。/auth/** は PathPolicy で 004
 auth/service/AuthService.java|NONE|Valkey 書込はログイン失敗回数・ロック（POST /auth/login）。/auth/** は PathPolicy で 004
