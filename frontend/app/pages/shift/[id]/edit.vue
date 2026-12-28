@@ -39,6 +39,7 @@ const permissionTeamSlug = computed(
   () => teamStore.myTeams.find(tm => tm.id === schedule.value?.teamId)?.slug ?? null,
 )
 const { canManageShift: canManage, isDeputyWithoutManage, loadPermissions } = useShiftPermission(permissionTeamSlug, { autoLoad: false })
+const canDeleteSlot = computed(() => canManage.value && ['DRAFT', 'COLLECTING', 'ADJUSTING'].includes(schedule.value?.status?.status ?? ''))
 
 /** 取得失敗（空状態へ倒さず DashboardErrorState で出す。AC-E1〜E3） */
 const loadError = ref<unknown>(null)
@@ -175,7 +176,7 @@ async function buildDeleteConfirmMessage(slot: ShiftSlotResponse): Promise<strin
 }
 
 async function confirmDeleteSlot(slotId: number) {
-  if (!canManage.value || deletingSlotId.value !== null || checkingSlotId.value !== null) return
+  if (!canDeleteSlot.value || deletingSlotId.value !== null || checkingSlotId.value !== null) return
   const slot = slots.value.find((s) => s.id === slotId)
   if (!slot) return
   checkingSlotId.value = slotId
@@ -185,6 +186,7 @@ async function confirmDeleteSlot(slotId: number) {
   } finally {
     checkingSlotId.value = null
   }
+  if (!canDeleteSlot.value) return
   confirm.require({
     message,
     header: t('shift.slot.deleteTitle'),
@@ -197,7 +199,7 @@ async function confirmDeleteSlot(slotId: number) {
 }
 
 async function handleDeleteSlot(slotId: number) {
-  if (!canManage.value || deletingSlotId.value !== null) return
+  if (!canDeleteSlot.value || deletingSlotId.value !== null) return
   deletingSlotId.value = slotId
   try {
     await deleteSlot(slotId)
@@ -412,6 +414,7 @@ function formatDate(dateStr: string): string {
               @click="openEditSlot(slot)"
             />
             <Button
+              v-if="canDeleteSlot"
               icon="pi pi-trash"
               :aria-label="t('shift.slot.deleteAria', slotAriaParams(slot))"
               text
