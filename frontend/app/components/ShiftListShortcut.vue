@@ -9,8 +9,7 @@ const { isRouteAvailable } = useRouteAvailability()
 const { isDesktop } = useIsDesktop()
 const enabled = ref(false)
 const loadError = ref<{ error: unknown } | null>(null)
-const path = computed(() => props.slug ? `/teams/${props.slug}/shifts` : '')
-const eligible = computed(() => !isDesktop.value && !!props.slug && props.visible && ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER'].includes(props.role ?? '') && isRouteAvailable(path.value))
+const eligible = computed(() => !isDesktop.value && !!props.slug && props.visible && ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER'].includes(props.role ?? '') && isRouteAvailable(`/teams/${props.slug}/shifts`))
 let sequence = 0
 async function load(slug: string | null | undefined, allowed: boolean) {
   const request = ++sequence
@@ -30,7 +29,7 @@ onUnmounted(() => { sequence++ })
 
 <template>
   <DashboardErrorState v-if="eligible && loadError" :error="loadError.error" :show-retry="true" class="md:hidden" @retry="load(slug, eligible)" />
-  <GuardedLink v-if="eligible && enabled" :to="path" class="inline-flex min-h-11 items-center rounded-lg px-4 md:hidden">
+  <GuardedLink v-if="eligible && enabled" :to="`/teams/${slug}/shifts`" class="inline-flex min-h-11 items-center rounded-lg px-4 md:hidden">
     {{ $t('teamSidebar.item.shifts') }}
   </GuardedLink>
 </template>
