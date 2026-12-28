@@ -185,7 +185,8 @@
       "delete": "删除",
       "cancel": "取消",
       "assignTitle": "分配给用户：{name}",
-      "userId": "用户 ID"
+      "userId": "用户 ID",
+      "userIdInvalid": "用户ID只能输入数字（1以上的整数）"
     },
     "personReports": {
     "destination": "发送对象",
