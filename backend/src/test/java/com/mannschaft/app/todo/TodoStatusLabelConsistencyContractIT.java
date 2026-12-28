@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -28,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -62,6 +64,8 @@ class TodoStatusLabelConsistencyContractIT extends AbstractMySqlIntegrationTest 
     private TodoAssigneeRepository assigneeRepository;
     @Autowired
     private TodoStatusLabelRepository labelRepository;
+    @Autowired
+    private CacheManager cacheManager;
     @PersistenceContext
     private EntityManager em;
 
@@ -87,12 +91,20 @@ class TodoStatusLabelConsistencyContractIT extends AbstractMySqlIntegrationTest 
             saveSystemLabel("着手中", TodoStatusBucket.IN_PROGRESS, 1);
             saveSystemLabel("完了", TodoStatusBucket.COMPLETED, 2);
         }
+        em.flush();
+        // 共有コンテキストのキャッシュに先行試験の空の結果が残るため、投入した既定ラベルを読み直す。
+        clearSystemLabelCache();
         setAuth(userId);
     }
 
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+        clearSystemLabelCache();
+    }
+
+    private void clearSystemLabelCache() {
+        Objects.requireNonNull(cacheManager.getCache("systemDefaultLabels")).clear();
     }
 
     @Test
