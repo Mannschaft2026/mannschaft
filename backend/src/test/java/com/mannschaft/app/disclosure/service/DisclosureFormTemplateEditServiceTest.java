@@ -265,7 +265,7 @@ class DisclosureFormTemplateEditServiceTest {
         }
 
         @Test
-        @DisplayName("別組織のテンプレは更新不可: DISCLOSURE_002")
+        @DisplayName("別組織のテンプレは更新不可: DISCLOSURE_001")
         void update_crossTenant() {
             when(repository.findByIdAndDeletedAtIsNull(20L))
                     .thenReturn(Optional.of(buildCustom(20L, OTHER_ORG_ID, "ORG_CUSTOM_X", "1.0", 0L)));
@@ -275,7 +275,7 @@ class DisclosureFormTemplateEditServiceTest {
                             updateRequest("ORG_CUSTOM_X", "2.0", 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
-                    .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                    .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
         }
 
         @Test
@@ -369,7 +369,7 @@ class DisclosureFormTemplateEditServiceTest {
         }
 
         @Test
-        @DisplayName("別組織のテンプレ削除拒否: DISCLOSURE_002")
+        @DisplayName("別組織のテンプレ削除拒否: DISCLOSURE_001")
         void delete_crossTenant() {
             when(repository.findByIdAndDeletedAtIsNull(20L))
                     .thenReturn(Optional.of(buildCustom(20L, OTHER_ORG_ID, "X", "1.0", 0L)));
@@ -377,7 +377,7 @@ class DisclosureFormTemplateEditServiceTest {
             assertThatThrownBy(() -> service.deleteCustomTemplate(ORG_ID, 1L, 20L))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
-                    .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                    .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
         }
 
         @Test
