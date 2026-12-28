@@ -2058,7 +2058,7 @@ def enum_constants(text):
 #   DELETE FROM 別の表 ... / DELETE 別名[, ...] FROM ...（消す先に対象の表・その別名を含まないこと）
 # 字句の許可リスト（SQL）:
 #   消してよいコメントは `--`・`#`・`/* */` のうち `/*!`（実行されるコメント）と `/*+`（ヒント）で始まらないものだけ。
-#   `/*!` / `/*+` は中に対象の表名があれば止め、無ければ読み飛ばす。
+#   `/*!` / `/*+` は、中に対象の表名があるか、対象の表に触れる文の中にあれば止める。それ以外は読み飛ばす。
 #   文字列は `'...'`（値として読むのは中身が SQL_VALUE_RE の文字だけのもの。`\`・`''` があれば止める）。
 #   `"..."` は値として読まない。文字列の中に対象の表名があれば、information_schema の `table_name = '表'` の形でなければ止める。
 #   識別子の引用は `` `...` ``（中の `` `` `` も含める）。Flyway のプレースホルダ `${...}` が本文にあれば止める。
@@ -2472,7 +2472,9 @@ def sql_column_values(text, table, column, rel):
                     raise SqlShapeError(f"文字列の中に対象の表名がある（動的 SQL を番人は読めない）: {tok[:40]}")
             if not sql_mentions(toks, table):
                 continue
-            toks = [t for t in toks if not t.startswith(("/*!", "/*+"))]
+            if any(t.startswith(("/*!", "/*+")) for t in toks):
+                # 対象の表に触れる文の実行されるコメント・ヒントは、中身にかかわらず読まない（行や句を足せる）
+                raise SqlShapeError("対象の表に触れる文に実行されるコメント・ヒント（/*! /*+）がある")
             values.update(sql_statement_values(toks, table, column))
     except SqlShapeError as e:
         raise SystemExit(f"解釈できない SQL の形（{table}.{column}）: {rel}: {e}。"

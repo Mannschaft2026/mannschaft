@@ -528,6 +528,10 @@ class FixtureTest(unittest.TestCase):
             ("カンマで並べた FROM", "INSERT INTO x (a) SELECT p.id FROM roles r, permissions p;"),
             # --- Codex 検分 6 回目 ---
             ("実行されるコメントの中の INSERT（Codex の例）", "/*!80000 INSERT INTO permissions (name) VALUES ('A') */;"),
+            # --- Codex 検分 7 回目: 対象の表に触れる文に実行されるコメントがあれば、中身にかかわらず止める ---
+            ("表名の無い実行されるコメントの中の追加の行（Codex の例）",
+             "INSERT INTO permissions(name) VALUES ('A') /*!80000 ,('B') */;"),
+            ("対象の表に触れる文のヒント", "INSERT INTO permissions (name) SELECT /*+ NO_ICP() */ 'A';"),
             ("オプティマイザのヒントの中の表名", "INSERT INTO x (a) SELECT /*+ BKA(permissions) */ 1;"),
             ("DELETE ... USING（Codex の例）", "DELETE FROM p USING role_permissions rp JOIN permissions p "
                                             "ON p.id = rp.permission_id WHERE p.name = 'A';"),
@@ -556,7 +560,8 @@ class FixtureTest(unittest.TestCase):
         build(self.root, {
             "backend/src/main/resources/db/migration-baseline/B2.000__baseline.sql":
                 "/*!40101 SET NAMES utf8mb4 */;\n"
-                "CREATE TABLE `permissions` (`id` bigint, `name` varchar(64)) ENGINE=InnoDB /*!50100 x */;\n"
+                "CREATE TABLE `permissions` (`id` bigint, `name` varchar(64)) ENGINE=InnoDB;\n"
+                "CREATE TABLE `other` (`id` bigint) ENGINE=InnoDB /*!50100 WITH PARSER `ngram` */;\n"
                 "INSERT INTO `permissions` (`id`, `name`) VALUES (1, 'BASELINE_ONLY');\n",
         })
         marks = sorted(t for (k, t) in self.scan() if k == som.KIND_MARK)
