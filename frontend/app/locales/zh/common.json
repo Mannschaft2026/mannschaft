@@ -414,6 +414,7 @@
     "term_name_placeholder": "例: 第1学期",
     "term_academic_year_range": "请输入 {min} 至 {max} 之间的学年",
     "term_end_before_start": "结束日期必须晚于开始日期",
+    "term_name_duplicate": "同一学年已存在同名学期",
     "term_date_overlap": "该学期的期间与其他学期重叠。请检查开始日期和结束日期",
     "term_delete_confirm": "要删除学期“{name}”吗？此操作无法撤销。",
     "term_delete_success": "已删除学期",
