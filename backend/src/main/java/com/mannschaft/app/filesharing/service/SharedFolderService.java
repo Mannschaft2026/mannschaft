@@ -252,6 +252,9 @@ public class SharedFolderService {
      * <p>クォータ帰属は主催組織に集約するため {@code organizationId}（主催組織）を保持し、
      * 大会／ディビジョンの実 ID は {@code scopeRefId} に保持する。</p>
      *
+     * <p>親は同じ大会・ディビジョンのフォルダに限る（大会全体と部門の置き場をまたぐ親子も不可）。
+     * 違えば不在と同一の 404 FILE_SHARING_001 とし、名前判定・保存より前に拒否する（CMP-261226-2317）。</p>
+     *
      * @param scopeType      フォルダスコープ種別（TOURNAMENT / TOURNAMENT_DIVISION）
      * @param organizationId 主催組織 ID（クォータ帰属）
      * @param scopeRefId     大会 ID / ディビジョン ID
@@ -262,6 +265,7 @@ public class SharedFolderService {
     @Transactional
     public FolderResponse createTournamentScopedFolder(FileScopeType scopeType, Long organizationId,
                                                        Long scopeRefId, Long userId, CreateFolderRequest request) {
+        checkParentWithinScope(request.getParentId(), scopeType, scopeRefId);
         SharedFolderEntity entity = SharedFolderEntity.builder()
                 .scopeType(scopeType)
                 .organizationId(organizationId)
@@ -486,7 +490,4 @@ public class SharedFolderService {
             case TOURNAMENT, TOURNAMENT_DIVISION -> folder.getScopeRefId();
         };
     }
-
-    /**
-     * 同一親配下のフォルダ名重複をチェックする。
-     */}
+}

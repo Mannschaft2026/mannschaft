@@ -19,6 +19,8 @@ const messages = { ja, en, zh, ko, es, de }
 const mocks = vi.hoisted(() => ({ api: vi.fn(), success: vi.fn(), error: vi.fn() }))
 // 帰省は範囲外（A4-5 T5）。ロール変更の検証には関係しないので閉鎖側（列なし）で固定する。
 mockNuxtImport('useExtendedScopeOpen', () => () => ({ value: false }))
+// nuxt アプリの無い mount なので、共通の「見つかりません」状態は代役にする（このスペックの取得は失敗しない）。
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => mocks.api }))
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => mocks }))
 vi.mock('~/composables/useDatetime', () => ({ useDatetime: () => ({ formatDate: (v: string) => v }) }))
