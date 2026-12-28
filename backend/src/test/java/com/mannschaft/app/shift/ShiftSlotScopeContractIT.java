@@ -3,6 +3,8 @@ package com.mannschaft.app.shift;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.shift.entity.ShiftAssignmentEntity;
+import com.mannschaft.app.shift.entity.ShiftRequestEntity;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
@@ -16,6 +18,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -30,6 +35,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -431,12 +437,65 @@ class ShiftSlotScopeContractIT extends AbstractMySqlIntegrationTest {
             org.assertj.core.api.Assertions.assertThat(realBody).isEqualTo(missingBody);
         }
 
-        @Test
-        @DisplayName("正当ADMINは204")
-        void 正当ADMINは204() throws Exception {
+        @ParameterizedTest
+        @CsvSource({"PUBLISHED,true", "ARCHIVED,true", "ARCHIVED,false"})
+        @DisplayName("AC-1709-1 公開済みとアーカイブ済みの枠は409 SHIFT_012で削除されない")
+        void 公開済みとアーカイブ済みの枠は削除されない(ShiftScheduleStatus parentStatus, boolean wasPublished)
+                throws Exception {
+            prepareParentStatus(parentStatus, wasPublished);
+            ShiftRequestEntity request = ShiftRequestEntity.builder()
+                    .scheduleId(scheduleAId).slotId(slotAId).userId(memberTeamAId)
+                    .slotDate(LocalDate.of(2026, 3, 2)).preference(ShiftPreference.PREFERRED).build();
+            ShiftAssignmentEntity assignment = ShiftAssignmentEntity.builder()
+                    .slotId(slotAId).userId(memberTeamAId).assignedBy(adminTeamAId)
+                    .status(ShiftAssignmentStatus.CONFIRMED).build();
+            em.persist(request);
+            em.persist(assignment);
+            em.flush();
+            em.clear();
+
+            setAuth(adminTeamAId);
+            mockMvc.perform(delete("/api/v1/shifts/slots/{id}", slotAId))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_012"));
+            assertThat(deletedAt("shift_slots", slotAId)).isNull();
+            assertThat(deletedAt("shift_requests", request.getId())).isNull();
+            assertThat(deletedAt("shift_assignments", assignment.getId())).isNull();
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = ShiftScheduleStatus.class, names = {"DRAFT", "COLLECTING", "ADJUSTING"})
+        @DisplayName("AC-1709-2・4 許可状態なら関連行のない枠は204、再削除は404 SHIFT_002")
+        void 許可状態だけ枠を削除できる(ShiftScheduleStatus parentStatus) throws Exception {
+            // 調整中は公開取消後と同じように公開履歴を残す。
+            prepareParentStatus(parentStatus, parentStatus == ShiftScheduleStatus.ADJUSTING);
             setAuth(adminTeamAId);
             mockMvc.perform(delete("/api/v1/shifts/slots/{id}", slotAId))
                     .andExpect(status().isNoContent());
+            assertThat(deletedAt("shift_slots", slotAId)).isNotNull();
+            mockMvc.perform(delete("/api/v1/shifts/slots/{id}", slotAId))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_002"));
+        }
+
+        private void prepareParentStatus(ShiftScheduleStatus parentStatus, boolean wasPublished) {
+            em.createNativeQuery("""
+                    UPDATE shift_schedules
+                    SET status = :status,
+                        published_at = CASE WHEN :wasPublished THEN published_at ELSE NULL END
+                    WHERE id = :id
+                    """)
+                    .setParameter("status", parentStatus.name())
+                    .setParameter("wasPublished", wasPublished)
+                    .setParameter("id", scheduleAId)
+                    .executeUpdate();
+            em.clear();
+        }
+
+        private Object deletedAt(String table, Long id) {
+            return em.createNativeQuery("SELECT deleted_at FROM " + table + " WHERE id = :id")
+                    .setParameter("id", id)
+                    .getSingleResult();
         }
     }
 
