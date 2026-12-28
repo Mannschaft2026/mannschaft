@@ -45,6 +45,7 @@ import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -362,6 +363,7 @@ class ReservationManagePermissionContractIT extends AbstractMySqlIntegrationTest
     private UUID otherTemplate;
     private Long blockedTime;
     private Long otherBlockedTime;
+    private String committedTeamName;
     private UUID rule;
     private UUID otherRule;
     private UUID recipient;
@@ -376,7 +378,11 @@ class ReservationManagePermissionContractIT extends AbstractMySqlIntegrationTest
     void setUp() {
         FeatureFlagTestSupport.enable(featureFlags, caches, "FEATURE_EXTENDED_SCOPE_ENABLED");
         String suffix = UUID.randomUUID().toString().substring(0, 8);
-        team = insertTeam("RSVMANAGE A " + suffix);
+        committedTeamName = "RSVMANAGE A " + suffix;
+        // 所有ドメインのPRIMARY照会は独立TXで生存を読む。親だけ先に確定し、認可用の子fixtureは従来通りrollbackする。
+        TransactionTemplate parentTx = new TransactionTemplate(lifecycleTransactionManager);
+        parentTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        team = parentTx.execute(status -> insertTeam(committedTeamName));
         otherTeam = insertTeam("RSVMANAGE B " + suffix);
         teamSlug = (String) em.createNativeQuery("SELECT slug FROM teams WHERE id = :id")
                 .setParameter("id", team).getSingleResult();
@@ -1433,6 +1439,25 @@ class ReservationManagePermissionContractIT extends AbstractMySqlIntegrationTest
                 .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
         return MembershipTestHelper.findUserIdByEmail(em, email);
+    }
+
+    @AfterEach
+    void removeCommittedTeam() {
+        if (team == null || committedTeamName == null) {
+            return;
+        }
+        if (TestTransaction.isActive()) {
+            TestTransaction.flagForRollback();
+            TestTransaction.end();
+        }
+        new TransactionTemplate(lifecycleTransactionManager).executeWithoutResult(status -> {
+            var owned = em.createNativeQuery("SELECT id FROM teams WHERE id=:id AND name=:name")
+                    .setParameter("id", team).setParameter("name", committedTeamName).getResultList();
+            assertThat(owned).as("試験で確定したチームだけを片付ける").hasSize(1);
+            ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", team);
+            em.createNativeQuery("DELETE FROM teams WHERE id=:id AND name=:name")
+                    .setParameter("id", team).setParameter("name", committedTeamName).executeUpdate();
+        });
     }
 
     private Long insertTeam(String name) {
