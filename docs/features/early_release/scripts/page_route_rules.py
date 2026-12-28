@@ -107,6 +107,8 @@ ROUTE_RULES = [
     ("/teams/*/settings/shift", OUT, "シフト設定（shift）は範囲外"),
     ("/teams/*/kb", OUT, "ナレッジベース（knowledgebase）は範囲外"),
     ("/organizations/*/kb", OUT, "ナレッジベース（knowledgebase）は範囲外"),
+    ("/teams/*/corkboards", OUT, "コルクボード（corkboard）は範囲外"),
+    ("/organizations/*/corkboards", OUT, "コルクボード（corkboard）は範囲外"),
     ("/teams/*/matches/**", OUT, "試合（match）は範囲外"),
     ("/teams/*/match-analytics", OUT, "試合分析（match）は範囲外"),
     ("/teams/*/members/*/match-analytics", OUT, "試合分析（match）は範囲外"),

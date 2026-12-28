@@ -1636,6 +1636,20 @@
     "readOnlyNotice": "Diese Einstellungen können Administratoren und stellvertretende Administratoren mit der Berechtigung „Schichten verwalten“ ändern. Die Einsicht in Stundenlöhne können nur Administratoren ändern."
   },
   "corkboard": {
+    "openCreated": "Erstellte Pinnwand öffnen",
+    "listTitle": "Pinnwände",
+    "boardName": "Name der Pinnwand",
+    "createBoard": "Pinnwand erstellen",
+    "nameTooLong": "Der Name darf höchstens 100 Zeichen enthalten",
+    "createError": "Pinnwand konnte nicht erstellt werden",
+    "personalBoards": "Persönliche Pinnwände",
+    "sharedTeams": "Geteilte Team-Pinnwände",
+    "emptyBoards": "Keine Pinnwände",
+    "retryList": "Erneut versuchen",
+    "previousPage": "Zurück",
+    "nextPage": "Weiter",
+    "refreshList": "Von Anfang aktualisieren",
+
     "pin": "Anheften",
     "unpin": "Abheften",
     "pinned": "Angeheftet",

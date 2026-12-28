@@ -309,6 +309,7 @@ const SEGMENT_TO_TAB: Record<string, string> = {
  *     組織に実在する 13 セグメント。member-info / match-analytics は組織に無いため対象外）。
  */
 const SHELL_SEGMENTS = new Set([
+  'corkboards',
   // --- 8 タブ ---
   'info',
   'members',
