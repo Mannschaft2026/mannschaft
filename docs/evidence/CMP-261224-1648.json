@@ -1,0 +1,281 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-1648",
+  "scope": "app",
+  "implementation": {
+    "pr": 6478,
+    "sha": "91ca6faf69579812a0aa1fa72987c5feceea5f0e"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "消費税の画面を廃止し、直打ちしても開かない。運営画面の一覧と入口ガードの対象からも外れる",
+      "tests": [
+        {
+          "name": "全ページが想定ロールで分類されている（新規ページは分類表への追加が必須）",
+          "evidence": "frontend/tests/unit/middleware/admin-pages-guard.spec.ts"
+        },
+        {
+          "name": "住民4: /admin/tax-settings は404画面",
+          "evidence": "docs/evidence/CMP-261224-1648-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "テンプレートの一覧 API が、無効なものも含めて返す",
+      "tests": [
+        {
+          "name": "一覧・空一覧・一覧はNプラス1を起こさない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/template/SystemAdminTemplateContractIT.java"
+        },
+        {
+          "name": "一覧に名前・slug・カテゴリ・モジュール数・有効/無効を出す",
+          "evidence": "frontend/tests/unit/pages/admin/templates.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "テンプレートの slug の重複は、削除済みの再利用も含めて 409 になる",
+      "tests": [
+        {
+          "name": "slug重複・一意制約名",
+          "evidence": "backend/src/test/java/com/mannschaft/app/template/SystemAdminTemplateContractIT.java"
+        },
+        {
+          "name": "slug 重複(409)は専用の文言を出し、ダイアログを閉じない",
+          "evidence": "frontend/tests/unit/pages/admin/templates.spec.ts"
+        },
+        {
+          "name": "実機 テンプレート",
+          "evidence": "docs/evidence/CMP-261224-1648-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "テンプレートの作成・編集・有効/無効の切り替え・削除が画面からでき、再読込しても残る",
+      "tests": [
+        {
+          "name": "作成の検証・更新の検証・モジュールの重複と再送",
+          "evidence": "backend/src/test/java/com/mannschaft/app/template/SystemAdminTemplateContractIT.java"
+        },
+        {
+          "name": "作成・編集・切替・削除の各テスト",
+          "evidence": "frontend/tests/unit/pages/admin/templates.spec.ts"
+        },
+        {
+          "name": "実機 テンプレート",
+          "evidence": "docs/evidence/CMP-261224-1648-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "壁紙の画像をストレージへ直接アップロードし、普通の大きさの画像で登録できる",
+      "tests": [
+        {
+          "name": "uploadUrlIsIssued・uploadUrlRejectsInvalidFile・createWithUploadedKey・createRejectsMissingObject・createRejectsOversizedObject",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/SystemAdminWallpaperContractIT.java"
+        },
+        {
+          "name": "画像をアップロードし、採番されたキーで作成する",
+          "evidence": "frontend/tests/unit/pages/admin/seasonal-wallpapers.spec.ts"
+        },
+        {
+          "name": "実機 季節壁紙",
+          "evidence": "docs/evidence/CMP-261224-1648-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "壁紙を非公開にしても行は消えず再公開でき、削除は確認付きの別操作になる",
+      "tests": [
+        {
+          "name": "toggleKeepsRow・deleteRemovesRow",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/SystemAdminWallpaperContractIT.java"
+        },
+        {
+          "name": "削除ボタンは確認ダイアログを経るまで削除しない",
+          "evidence": "frontend/tests/unit/pages/admin/seasonal-wallpapers.spec.ts"
+        },
+        {
+          "name": "実機 季節壁紙",
+          "evidence": "docs/evidence/CMP-261224-1648-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "壁紙のカテゴリは BE の3種、slug は必須の選択式で、公開期間の欄は無い",
+      "tests": [
+        {
+          "name": "createRequiresSlug",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/SystemAdminWallpaperContractIT.java"
+        },
+        {
+          "name": "カテゴリは BE の3種で、開始日・終了日の欄は無い・slug は共通・family・テンプレート一覧から選ぶ",
+          "evidence": "frontend/tests/unit/pages/admin/seasonal-wallpapers.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "先行リリースの閉鎖中は、壁紙とストレージの画面とリンクを閉じる",
+      "tests": [
+        {
+          "name": "closedDuringEarlyRelease",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/SystemAdminWallpaperContractIT.java"
+        },
+        {
+          "name": "管理メニューのリンクの表示",
+          "evidence": "frontend/tests/unit/components/AdminLinksPhase3.spec.ts"
+        },
+        {
+          "name": "実機 季節壁紙（閉鎖中）",
+          "evidence": "docs/evidence/CMP-261224-1648-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "ストレージプランの一覧と、名前・容量の編集ができる。作成・削除・料金の操作は無く、料金は変わらない",
+      "tests": [
+        {
+          "name": "一覧・編集・料金は変わらない・上限が無料枠を下回らない・不正は400・境界値・不在は404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/SystemAdminStoragePlanContractIT.java"
+        },
+        {
+          "name": "一覧は名前・対象種別・無料枠・既定を出し、作成・削除・料金の操作は無い",
+          "evidence": "frontend/tests/unit/pages/admin/storage-plans.spec.ts"
+        },
+        {
+          "name": "実機 ストレージプラン",
+          "evidence": "docs/evidence/CMP-261224-1648-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "古い画面からの保存は 409 で断り、他の人の変更を戻さない",
+      "tests": [
+        {
+          "name": "競合は409・編集前の値は必須",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/SystemAdminStoragePlanContractIT.java"
+        },
+        {
+          "name": "他の人が先に変えていたら（409）、その旨を出して一覧を取り直す",
+          "evidence": "frontend/tests/unit/pages/admin/storage-plans.spec.ts"
+        },
+        {
+          "name": "実機 ストレージプラン",
+          "evidence": "docs/evidence/CMP-261224-1648-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "全体の使用状況を、絞り込みとページ送り付きで見られる",
+      "tests": [
+        {
+          "name": "使用状況・無料枠ゼロ・ページ送り・使用状況の不正は400・SQL本数は行数に依らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/SystemAdminStoragePlanContractIT.java"
+        },
+        {
+          "name": "使用状況は対象の名前と使用率を出し、個人と削除済みは ID で示す・超過のみの絞り込みとページ送りを API へ渡す",
+          "evidence": "frontend/tests/unit/pages/admin/storage-plans.spec.ts"
+        },
+        {
+          "name": "実機 ストレージプラン",
+          "evidence": "docs/evidence/CMP-261224-1648-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "運営以外（一般・チーム管理者・未ログイン）は、画面も API も使えない",
+      "tests": [
+        {
+          "name": "権限なし・未認証",
+          "evidence": "backend/src/test/java/com/mannschaft/app/template/SystemAdminTemplateContractIT.java"
+        },
+        {
+          "name": "nonSystemAdminIsForbidden・unauthenticatedIsUnauthorized",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/SystemAdminWallpaperContractIT.java"
+        },
+        {
+          "name": "認可",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/SystemAdminStoragePlanContractIT.java"
+        },
+        {
+          "name": "実機 入口ガードとロール別",
+          "evidence": "docs/evidence/CMP-261224-1648-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "文言が6言語すべてで訳で出る",
+      "tests": [
+        {
+          "name": "壁紙の公開状態の切替・作成の文言（各言語）",
+          "evidence": "frontend/tests/unit/pages/admin/catalog-i18n.spec.ts"
+        },
+        {
+          "name": "実機 6言語",
+          "evidence": "docs/evidence/CMP-261224-1648-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51995125416
+    },
+    {
+      "runId": 51995125478
+    },
+    {
+      "runId": 51995125502
+    },
+    {
+      "runId": 51995125586
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1648-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1648-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1648-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "テンプレートの slug の重複が 500、一覧が 405 になる不具合。着手前の main で再現し、修正後は重複が 409、一覧が 200 になった。",
+      "test": "SystemAdminTemplateContractIT",
+      "redEvidence": "docs/evidence/CMP-261224-1648-real.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51995125416"
+    },
+    {
+      "description": "壁紙の画像が大きさの上限で 400 になり、「非公開」で行が消える不具合。着手前の main で再現し、修正後は登録と再公開ができる。",
+      "test": "SystemAdminWallpaperContractIT",
+      "redEvidence": "docs/evidence/CMP-261224-1648-real.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51995125416"
+    },
+    {
+      "description": "ストレージプランと使用状況の API が 404 になる不具合。着手前の main で再現し、修正後は一覧・編集・使用状況が使える。",
+      "test": "SystemAdminStoragePlanContractIT",
+      "redEvidence": "docs/evidence/CMP-261224-1648-real.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51995125416"
+    }
+  ]
+}

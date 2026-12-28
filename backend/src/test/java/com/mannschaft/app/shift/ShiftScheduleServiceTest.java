@@ -64,6 +64,8 @@ import static org.mockito.Mockito.verify;
 @DisplayName("ShiftScheduleService 単体テスト")
 class ShiftScheduleServiceTest {
 
+    @Mock private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+
     @Mock
     private ShiftScheduleRepository scheduleRepository;
 
@@ -367,7 +369,7 @@ class ShiftScheduleServiceTest {
             given(shiftMapper.toScheduleResponse(savedEntity)).willReturn(response);
 
             // When
-            ShiftScheduleResponse result = shiftScheduleService.createSchedule(TEAM_ID, req, USER_ID);
+            ShiftScheduleResponse result = shiftScheduleService.createSchedule(TEAM_ID, req, USER_ID, 0L);
 
             // Then
             assertThat(result.getContent().title()).isEqualTo("3月第1週シフト");
@@ -384,7 +386,7 @@ class ShiftScheduleServiceTest {
                     null, null);
 
             // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.createSchedule(TEAM_ID, req, USER_ID))
+            assertThatThrownBy(() -> shiftScheduleService.createSchedule(TEAM_ID, req, USER_ID, 0L))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(ShiftErrorCode.INVALID_DATE_RANGE));
@@ -404,7 +406,7 @@ class ShiftScheduleServiceTest {
             given(shiftMapper.toScheduleResponse(savedEntity)).willReturn(response);
 
             // When
-            ShiftScheduleResponse result = shiftScheduleService.createSchedule(TEAM_ID, req, USER_ID);
+            ShiftScheduleResponse result = shiftScheduleService.createSchedule(TEAM_ID, req, USER_ID, 0L);
 
             // Then
             assertThat(result).isNotNull();
@@ -848,7 +850,7 @@ class ShiftScheduleServiceTest {
             given(shiftMapper.toScheduleResponse(duplicate)).willReturn(response);
 
             // When
-            ShiftScheduleResponse result = shiftScheduleService.duplicateSchedule(SCHEDULE_ID, USER_ID);
+            ShiftScheduleResponse result = shiftScheduleService.duplicateSchedule(SCHEDULE_ID, USER_ID, TEAM_ID, 0L);
 
             // Then
             assertThat(result).isNotNull();
@@ -862,7 +864,7 @@ class ShiftScheduleServiceTest {
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.empty());
 
             // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.duplicateSchedule(SCHEDULE_ID, USER_ID))
+            assertThatThrownBy(() -> shiftScheduleService.duplicateSchedule(SCHEDULE_ID, USER_ID, TEAM_ID, 0L))
                     .isInstanceOf(BusinessException.class);
         }
     }

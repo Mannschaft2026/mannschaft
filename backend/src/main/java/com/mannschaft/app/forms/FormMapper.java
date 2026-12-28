@@ -48,14 +48,14 @@ public interface FormMapper {
 
     List<FormFieldResponse> toFieldResponseList(List<FormTemplateFieldEntity> entities);
 
-    default FormSubmissionResponse toSubmissionResponse(FormSubmissionEntity entity) {
+    default FormSubmissionResponse toSubmissionResponse(FormSubmissionEntity entity, String templateName) {
         return FormSubmissionResponse.builder()
                 .id(entity.getId())
                 .status(entity.getStatus().name())
                 .scope(new FormSubmissionResponse.FormScopeDto(entity.getScopeType(), entity.getScopeId()))
                 .meta(new FormSubmissionResponse.FormSubmissionMetaDto(
                         entity.getTemplateId(), entity.getSubmittedBy(), entity.getWorkflowRequestId(),
-                        entity.getSubmissionCountForUser(), entity.getVersion()))
+                        entity.getSubmissionCountForUser(), entity.getVersion(), templateName))
                 .pdf(new FormSubmissionResponse.FormSubmissionPdfDto(entity.getPdfFileKey()))
                 .audit(new FormSubmissionResponse.FormSubmissionAuditDto(entity.getCreatedAt(), entity.getUpdatedAt()))
                 .values(null)
@@ -83,10 +83,12 @@ public interface FormMapper {
 
     /**
      * 提出エンティティと値リストを組み合わせてレスポンスを生成する。
+     *
+     * @param templateName テンプレート名（論理削除されたテンプレートは null）
      */
     default FormSubmissionResponse toSubmissionResponseWithValues(
-            FormSubmissionEntity entity, List<FormSubmissionValueEntity> values) {
-        return toSubmissionResponse(entity).toBuilder()
+            FormSubmissionEntity entity, List<FormSubmissionValueEntity> values, String templateName) {
+        return toSubmissionResponse(entity, templateName).toBuilder()
                 .values(toValueResponseList(values))
                 .build();
     }

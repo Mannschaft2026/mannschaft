@@ -45,6 +45,8 @@ class FormSubmissionAclLifecycleTest {
     @Mock private AccessControlService accessControlService;
 
     @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+    @Mock private com.mannschaft.app.forms.repository.FormTemplateRepository templateRepository;
+    @Mock private com.mannschaft.app.forms.repository.FormTemplateFieldRepository fieldRepository;
     @InjectMocks private FormSubmissionService service;
 
     private FormSubmissionEntity submission;
@@ -72,7 +74,7 @@ class FormSubmissionAclLifecycleTest {
             return values;
         });
 
-        service.updateSubmission(200L, 10L, new UpdateFormSubmissionRequest(false,
+        service.updateSubmission("TEAM", 1L, 200L, 10L, new UpdateFormSubmissionRequest(false,
                 List.of(request("renamed", "kept"))));
 
         verify(storageAclService).claimPending("kept", 10L, StorageAclScope.team(1L),
@@ -91,7 +93,7 @@ class FormSubmissionAclLifecycleTest {
         given(valueRepository.findBySubmissionIdForUpdate(200L)).willReturn(List.of(removed));
         given(valueRepository.saveAll(any())).willReturn(List.of());
 
-        service.updateSubmission(200L, 10L, new UpdateFormSubmissionRequest(false, List.of()));
+        service.updateSubmission("TEAM", 1L, 200L, 10L, new UpdateFormSubmissionRequest(false, List.of()));
 
         verify(storageAclService).releaseClaimed("removed", binding("301"));
         verify(valueRepository).deleteAll(List.of(removed));
@@ -102,7 +104,7 @@ class FormSubmissionAclLifecycleTest {
         given(submissionRepository.save(submission)).willReturn(submission);
         given(valueRepository.findBySubmissionId(200L)).willReturn(List.of(value(301L, "kept", FormFieldType.FILE)));
 
-        service.updateSubmission(200L, 10L, new UpdateFormSubmissionRequest(false, null));
+        service.updateSubmission("TEAM", 1L, 200L, 10L, new UpdateFormSubmissionRequest(false, null));
 
         verifyNoInteractions(storageAclService);
         verify(valueRepository, never()).saveAll(any());
@@ -114,7 +116,7 @@ class FormSubmissionAclLifecycleTest {
         given(submissionRepository.save(submission)).willReturn(submission);
         given(valueRepository.findBySubmissionIdForUpdate(200L)).willReturn(List.of(value(301L, "kept", FormFieldType.FILE)));
 
-        assertThatThrownBy(() -> service.updateSubmission(200L, 10L,
+        assertThatThrownBy(() -> service.updateSubmission("TEAM", 1L, 200L, 10L,
                 new UpdateFormSubmissionRequest(false, List.of(request("a", "kept"), request("b", "kept")))))
                 .isInstanceOf(BusinessException.class);
 
@@ -127,7 +129,7 @@ class FormSubmissionAclLifecycleTest {
     void 提出削除は添付ごとに解放してから論理削除する() {
         given(valueRepository.findBySubmissionIdForUpdate(200L)).willReturn(List.of(value(301L, "removed", FormFieldType.FILE)));
 
-        service.deleteSubmission(200L, 10L);
+        service.deleteSubmission("TEAM", 1L, 200L, 10L);
 
         verify(storageAclService).releaseClaimed("removed", binding("301"));
         assertThat(submission.getDeletedAt()).isNotNull();
@@ -139,12 +141,28 @@ class FormSubmissionAclLifecycleTest {
         submission.setPdfFileKey("forms/submissions/200.pdf");
         given(valueRepository.findBySubmissionIdForUpdate(200L)).willReturn(List.of());
 
-        service.deleteSubmission(200L, 10L);
+        service.deleteSubmission("TEAM", 1L, 200L, 10L);
 
         verify(storageAclService).releaseClaimed("forms/submissions/200.pdf",
                 new StorageAclAttachmentBinding("FORM_SUBMISSION_PDF", "200"));
         assertThat(submission.getDeletedAt()).isNotNull();
         verifyNoInteractions(storageService);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = SubmissionStatus.class,
+            mode = org.junit.jupiter.params.provider.EnumSource.Mode.EXCLUDE, names = "DRAFT")
+    void 下書き以外の削除は添付を解放せず提出を消さない(SubmissionStatus status) {
+        submission = submission.toBuilder().status(status).build();
+        given(submissionRepository.findByIdAndSubmittedBy(200L, 10L)).willReturn(Optional.of(submission));
+
+        assertThatThrownBy(() -> service.deleteSubmission("TEAM", 1L, 200L, 10L))
+                .isInstanceOfSatisfying(BusinessException.class, ex -> assertThat(ex.getErrorCode())
+                        .isEqualTo(FormErrorCode.INVALID_SUBMISSION_STATUS));
+
+        assertThat(submission.getDeletedAt()).isNull();
+        verifyNoInteractions(storageAclService, valueRepository);
+        verify(submissionRepository, never()).save(any());
     }
 
     @Test
@@ -153,7 +171,7 @@ class FormSubmissionAclLifecycleTest {
         org.mockito.Mockito.doThrow(new BusinessException(com.mannschaft.app.common.storage.StorageErrorCode.ACL_NOT_FOUND))
                 .when(storageAclService).releaseClaimed("removed", binding("301"));
 
-        assertThatThrownBy(() -> service.deleteSubmission(200L, 10L)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.deleteSubmission("TEAM", 1L, 200L, 10L)).isInstanceOf(BusinessException.class);
 
         assertThat(submission.getDeletedAt()).isNull();
         verify(submissionRepository, never()).save(any());
@@ -168,7 +186,7 @@ class FormSubmissionAclLifecycleTest {
                 com.mannschaft.app.forms.entity.FormTemplateEntity.builder()
                         .scopeType("TEAM").scopeId(1L).name("大会書類").createdBy(10L).build();
         template.publish();
-        given(templateService.getTemplateEntity(100L)).willReturn(template);
+        given(templateRepository.findByIdForUpdate(100L)).willReturn(Optional.of(template));
         given(submissionRepository.findByTournamentSubmissionRequirementIdAndScopeTypeAndScopeId(
                 requirementId, "TEAM", 1L)).willReturn(Optional.of(submission));
         given(submissionRepository.save(submission)).willReturn(submission);

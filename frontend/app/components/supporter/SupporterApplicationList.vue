@@ -39,9 +39,9 @@ const { formatDate } = useDatetime()
 
 <template>
   <div class="rounded-lg border p-4">
-    <div class="mb-3 flex items-center justify-between">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-semibold">
-        承認待ちの申請
+        {{ $t('scope_detail.supporters.pending_title') }}
         <Badge
           v-if="applications.length > 0"
           :value="applications.length"
@@ -51,7 +51,7 @@ const { formatDate } = useDatetime()
       </h3>
       <Button
         v-if="applications.length > 0"
-        label="一括承認"
+        :label="$t('scope_detail.supporters.bulk_approve')"
         icon="pi pi-check-circle"
         size="small"
         :disabled="bulkDisabled"
@@ -69,7 +69,7 @@ const { formatDate } = useDatetime()
       class="rounded-lg border border-dashed border-gray-300 py-8 text-center text-sm text-gray-500"
     >
       <i class="pi pi-inbox mb-2 text-2xl" />
-      <p>承認待ちの申請はありません</p>
+      <p>{{ $t('scope_detail.supporters.pending_empty') }}</p>
     </div>
     <div v-else class="space-y-2">
       <div class="flex items-center gap-2 border-b pb-2">
@@ -79,7 +79,7 @@ const { formatDate } = useDatetime()
           :disabled="bulkApproving"
           @change="emit('toggleSelectAll')"
         />
-        <span class="text-sm text-gray-500">すべて選択（{{ applications.length }}件）</span>
+        <span class="text-sm text-gray-500">{{ $t('scope_detail.supporters.select_all', { count: applications.length }) }}</span>
         <span
           v-if="applications.length > BULK_APPROVE_MAX || overBulkLimit"
           class="text-xs text-amber-700 dark:text-amber-300"
@@ -91,7 +91,7 @@ const { formatDate } = useDatetime()
       <div
         v-for="app in applications"
         :key="app.id"
-        class="flex items-center gap-3 rounded-lg border p-3"
+        class="flex flex-wrap items-center gap-3 rounded-lg border p-3"
       >
         <Checkbox
           :model-value="selectedIds.includes(app.id)"
@@ -105,14 +105,14 @@ const { formatDate } = useDatetime()
           shape="circle"
           size="normal"
         />
-        <div class="min-w-0 flex-1">
+        <div class="min-w-32 flex-1">
           <p class="font-medium">{{ app.fullName }}</p>
           <p v-if="app.message" class="truncate text-sm text-gray-500">{{ app.message }}</p>
-          <p class="text-xs text-gray-400">申請日: {{ formatDate(app.createdAt) }}</p>
+          <p class="text-xs text-gray-400">{{ $t('scope_detail.supporters.applied_on', { date: formatDate(app.createdAt) }) }}</p>
         </div>
-        <div class="flex shrink-0 gap-2">
+        <div class="ml-auto flex shrink-0 gap-2">
           <Button
-            label="承認"
+            :label="$t('joinRequest.admin.approve')"
             icon="pi pi-check"
             size="small"
             severity="success"
@@ -121,7 +121,7 @@ const { formatDate } = useDatetime()
             @click="emit('approve', app.id)"
           />
           <Button
-            label="却下"
+            :label="$t('joinRequest.admin.reject')"
             icon="pi pi-times"
             size="small"
             severity="danger"
