@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-1450",
+  "scope": "app",
+  "implementation": {
+    "pr": 6348,
+    "sha": "6653e3359eda2a829a65f1a1fc58d2a46bdb5695"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "メンバー非公開の指標が、一般メンバーのチーム統計・指標一覧・他人の成績に出ず、管理者には出る",
+      "tests": [
+        {
+          "name": "メンバー別成績: 管理者と本人には全指標、それ以外の閲覧者は 403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceHiddenMetricVisibilityIT.java"
+        },
+        {
+          "name": "F07.2 メンバー非公開の指標を管理者以外へ出さない（全閲覧経路）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceHiddenMetricVisibilityIT.java"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261216-2253/real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51816700308
+    },
+    {
+      "runId": 51816700410
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-2253/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-2253/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-2253/exploratory.md"
+    }
+  },
+  "regressions": []
+}

@@ -45,7 +45,8 @@
       "status_update_failed": "No se pudo actualizar el estado",
       "bulk_failed": "No se pudo realizar el cambio en lote",
       "delete_from_detail": "Elimina los TODO de equipos y organizaciones desde su página de detalles",
-      "created": "TODO creado"
+      "created": "TODO creado",
+      "refresh_failed": "No se pudo actualizar la lista de TODO"
     },
     "comment": {
       "title": "Comentarios",
@@ -59,6 +60,15 @@
     },
     "create_title": "Crear TODO",
     "title_placeholder": "Título del TODO",
-    "filter_all_priority": "Todas"
+    "filter_all_priority": "Todas",
+    "memo": {
+      "save_failed": "No se pudo guardar. El texto sigue en este campo.",
+      "leave_save_failed": "No se pudo guardar tu nota personal. Los últimos cambios no se han guardado.",
+      "hidden_save_failed": "No se pudo guardar tu nota personal. El texto sigue en la pestaña de la nota personal.",
+      "refresh_failed": "No se pudieron cargar las notas compartidas más recientes"
+    },
+    "gantt": {
+      "scopes_failed": "No se pudieron cargar tus equipos y organizaciones"
+    }
   }
 }

@@ -164,7 +164,6 @@ com.mannschaft.app.ticket.repository.TicketPaymentRepository#findByTeamIdOrderBy
 com.mannschaft.app.timeline.repository.TimelinePostRepository#findPublicByOrganizationId×1
 com.mannschaft.app.timeline.repository.TimelinePostRepository#findPublicByTeamId×1
 com.mannschaft.app.todo.repository.TodoCommentRepository#findByTodoIdOrderByCreatedAtAsc×1
-com.mannschaft.app.todo.repository.TodoSharedMemoEntryRepository#findByTodoIdOrderByCreatedAtAsc×1
 com.mannschaft.app.tournament.repository.SystemTournamentPresetRepository#findAllByOrderBySortOrderAsc×1
 com.mannschaft.app.tournament.repository.SystemTournamentPresetRepository#findBySportCategoryOrderBySortOrderAsc×1
 com.mannschaft.app.tournament.repository.TournamentIndividualRankingRepository#findByTournamentIdAndStatKeyOrderByRankAsc×1

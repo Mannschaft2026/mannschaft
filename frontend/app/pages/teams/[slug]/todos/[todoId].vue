@@ -77,7 +77,8 @@ const confirmDialogVisible = ref(false)
 const changing = ref(false)
 
 async function loadTodo() {
-  loading.value = true
+  // 骨組みは初回だけ出す。編集・状態変更の後の再取得で出すと、メモの書きかけごと画面が作り直される
+  loading.value = !todo.value
   try {
     const res = await todoApi.getTodo('team', teamSlug, todoId)
     // progressRate / progressManual が存在しない場合はデフォルト値を設定
@@ -327,21 +328,21 @@ onMounted(async () => {
         />
       </div>
 
-      <div v-else-if="activeDetailTab === 'shared_memo'">
+      <!-- 別のタブを見ている間も、書きかけ・保存に失敗した本文を保つ -->
+      <KeepAlive>
         <TodoSharedMemo
+          v-if="activeDetailTab === 'shared_memo'"
           scope-type="team"
           :scope-id="teamSlug"
           :todo-id="todoId"
         />
-      </div>
-
-      <div v-else-if="activeDetailTab === 'personal_memo'">
         <TodoPersonalMemo
+          v-else-if="activeDetailTab === 'personal_memo'"
           scope-type="team"
           :scope-id="teamSlug"
           :todo-id="todoId"
         />
-      </div>
+      </KeepAlive>
     </SectionCard>
 
     <!-- コメント -->
