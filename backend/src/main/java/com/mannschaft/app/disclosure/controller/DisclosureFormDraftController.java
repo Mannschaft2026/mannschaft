@@ -31,7 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>設計書 §4 ドラフト API に対応。組織スコープのみ提供（{@code /api/v1/organizations/{id}/disclosure-drafts}）。</p>
  *
  * <p><strong>権限制御</strong>（認可根治戦役 Wave3-B4 で実装）: 閲覧系（一覧・詳細）は
- * {@code AccessControlService.checkMembership}、変更系（作成・更新・自動引用更新・削除）は
+ * 在籍する管理者・副管理者（{@code ScopeContentAccessGate}。CMP-261226-1810）、変更系（作成・更新・自動引用更新・削除）は
  * {@code checkAdminOrAbove} を {@link DisclosureFormDraftService} 側で検証する。
  * DEPUTY_ADMIN の Permission 単位（DISCLOSURE_VIEW）細分化は引き続き Phase 2-β-5 以降の課題として残す。</p>
  */
