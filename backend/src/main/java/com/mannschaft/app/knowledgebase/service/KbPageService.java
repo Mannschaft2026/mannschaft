@@ -1,11 +1,13 @@
 package com.mannschaft.app.knowledgebase.service;
 
 import com.mannschaft.app.supportaccess.context.SupportAccessContextHolder;
-import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.knowledgebase.KnowledgeBaseErrorCode;
+import com.mannschaft.app.knowledgebase.KnowledgeBaseMapper;
 import com.mannschaft.app.knowledgebase.PageAccessLevel;
 import com.mannschaft.app.knowledgebase.PageStatus;
+import com.mannschaft.app.knowledgebase.dto.KbPageResponse;
+import com.mannschaft.app.knowledgebase.dto.KbPageSummaryResponse;
 import com.mannschaft.app.knowledgebase.entity.KbPageEntity;
 import com.mannschaft.app.knowledgebase.entity.KbPagePinEntity;
 import com.mannschaft.app.knowledgebase.entity.KbPageRevisionEntity;
@@ -15,6 +17,7 @@ import com.mannschaft.app.knowledgebase.repository.KbPagePinRepository;
 import com.mannschaft.app.knowledgebase.repository.KbPageQueryRepository;
 import com.mannschaft.app.knowledgebase.repository.KbPageRepository;
 import com.mannschaft.app.knowledgebase.repository.KbPageRevisionRepository;
+import com.mannschaft.app.knowledgebase.repository.KbScopeLockRepository;
 import com.mannschaft.app.knowledgebase.repository.KbTemplateRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -23,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -35,9 +39,6 @@ import java.util.Set;
 @Transactional(readOnly = true)
 @RequiredArgsConstructor
 public class KbPageService {
-
-    /** 管理者ロール名 */
-    private static final Set<String> ADMIN_ROLES = Set.of("ADMIN", "DEPUTY_ADMIN");
 
     /** Valkeyビューカウント重複除外TTL（5分） */
     private static final Duration VIEW_DEDUP_TTL = Duration.ofMinutes(5);
@@ -58,6 +59,8 @@ public class KbPageService {
     private final KbPageFavoriteRepository pageFavoriteRepository;
     private final KbTemplateRepository templateRepository;
     private final StringRedisTemplate stringRedisTemplate;
+    private final KbScopeLockRepository scopeLockRepository;
+    private final KnowledgeBaseMapper mapper;
 
     // ========================================
     // Request レコード型
@@ -86,45 +89,40 @@ public class KbPageService {
     // ========================================
 
     /**
-     * ページツリーを取得する。
-     * ADMIN_ONLYページは管理者のみ閲覧可能。
+     * ページツリーを取得する（閲覧できるページだけ。親が見えない子も返す）。
      */
-    public ApiResponse<List<KbPageEntity>> getPageTree(String scopeType, Long scopeId,
-                                                        Long userId, String userRole) {
-        List<KbPageEntity> pages = pageRepository
-                .findByScopeTypeAndScopeIdAndDeletedAtIsNullOrderByPathAsc(scopeType, scopeId);
-
-        boolean isAdmin = ADMIN_ROLES.contains(userRole);
-        List<KbPageEntity> filtered = pages.stream()
-                .filter(p -> p.getAccessLevel() != PageAccessLevel.ADMIN_ONLY || isAdmin)
+    public List<KbPageSummaryResponse> getPageTree(String scopeType, Long scopeId, boolean admin) {
+        return pageRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNullOrderByPathAsc(scopeType, scopeId).stream()
+                .filter(p -> KbAccessGuard.isVisible(p, admin))
+                .map(mapper::toSummaryResponse)
                 .toList();
-
-        return ApiResponse.of(filtered);
     }
 
     /**
-     * ページを取得する。
-     * アクセスレベルを確認し、ビューカウントを重複除外で加算する。
+     * ページを取得する。閲覧できないページは KB_002。閲覧数は同じ人の 5 分以内の再閲覧を除いて加算する。
      */
     @Transactional
-    public ApiResponse<KbPageEntity> getPage(Long pageId, String scopeType, Long scopeId,
-                                              Long userId, String userRole) {
+    public KbPageResponse getPage(Long pageId, String scopeType, Long scopeId, Long userId, boolean admin) {
         KbPageEntity page = findPageByIdAndScope(pageId, scopeType, scopeId);
+        if (!KbAccessGuard.isVisible(page, admin)) {
+            throw new BusinessException(KnowledgeBaseErrorCode.KB_002);
+        }
 
-        checkAccessLevel(page, userRole);
-
+        int viewCount = page.getViewCount();
         // F10.9 サポート閲覧中は、閲覧数の加算（DB・Valkey の重複除外キーとも）を行わない（本人の統計を汚さない）。
         if (!SupportAccessContextHolder.isActive()) {
             // Valkeyで5分間重複除外
             String viewKey = VIEW_KEY_PREFIX + pageId + ":" + userId;
             Boolean isNew = stringRedisTemplate.opsForValue().setIfAbsent(viewKey, "1", VIEW_DEDUP_TTL);
             if (Boolean.TRUE.equals(isNew)) {
-                page.incrementViewCount();
-                pageRepository.save(page);
+                pageRepository.incrementViewCount(pageId);
+                viewCount++;
             }
         }
 
-        return ApiResponse.of(page);
+        return mapper.toResponse(page, viewCount,
+                pagePinRepository.findByKbPageIdAndScopeTypeAndScopeId(pageId, scopeType, scopeId).isPresent(),
+                pageFavoriteRepository.findByKbPageIdAndUserId(pageId, userId).isPresent());
     }
 
     // ========================================
@@ -132,15 +130,15 @@ public class KbPageService {
     // ========================================
 
     /**
-     * ページを作成する。
+     * ページを作成する。slug を省略すると題名から採番する（F06.5 §3）。
      */
     @Transactional
-    public ApiResponse<KbPageEntity> createPage(String scopeType, Long scopeId, Long createdBy,
-                                                 CreateKbPageRequest req) {
-        // slug一意性チェック
-        if (pageQueryRepository.existsBySlugAndScope(req.slug(), scopeType, scopeId, null)) {
-            throw new BusinessException(KnowledgeBaseErrorCode.KB_003);
+    public KbPageResponse createPage(String scopeType, Long scopeId, Long createdBy, CreateKbPageRequest req) {
+        // slug の「確認 → 保存」を同じスコープで直列化する（ほかの読み取りより先に取ること）
+        if (!scopeLockRepository.lockUntilTransactionEnds(scopeType, scopeId)) {
+            throw new BusinessException(KnowledgeBaseErrorCode.KB_013);
         }
+        String slug = resolveSlug(req, scopeType, scopeId);
 
         // 親ページの存在確認と深さ計算（BOLA是正: 親IDは同一scope内でのみ解決する。
         // findByIdAndDeletedAtIsNull のみだと他team/orgの親ページIDにぶら下げられてしまう）
@@ -177,9 +175,9 @@ public class KbPageService {
                 .parent(parentPage)
                 .depth(depth)
                 .title(req.title())
-                .slug(req.slug())
+                .slug(slug)
                 .body(body)
-                .icon(req.icon())
+                .icon(req.icon() == null || req.icon().isEmpty() ? null : req.icon())
                 .accessLevel(req.accessLevel() != null ? req.accessLevel() : PageAccessLevel.ALL_MEMBERS)
                 .status(PageStatus.DRAFT)
                 .createdBy(createdBy)
@@ -197,10 +195,10 @@ public class KbPageService {
 
         // save 後にIDが確定するので managed entity のままミューテートして UPDATE する
         saved.updatePath(path);
-        KbPageEntity result = pageRepository.save(saved);
+        KbPageResponse response = saveAndRespond(saved);
 
-        log.info("KBページを作成しました: id={}, slug={}, scope={}/{}", result.getId(), req.slug(), scopeType, scopeId);
-        return ApiResponse.of(result);
+        log.info("KBページを作成しました: id={}, slug={}, scope={}/{}", response.id(), slug, scopeType, scopeId);
+        return response;
     }
 
     /**
@@ -208,9 +206,8 @@ public class KbPageService {
      * PUBLISHEDの場合はリビジョン保存、版数30超過時は最古版を削除する。
      */
     @Transactional
-    public ApiResponse<KbPageEntity> updatePage(Long pageId, String scopeType, Long scopeId,
-                                                 Long userId, String userRole,
-                                                 UpdateKbPageRequest req) {
+    public KbPageResponse updatePage(Long pageId, String scopeType, Long scopeId, Long userId,
+                                     UpdateKbPageRequest req) {
         KbPageEntity page = findPageByIdAndScope(pageId, scopeType, scopeId);
 
         // 楽観的ロック確認
@@ -227,9 +224,9 @@ public class KbPageService {
         // （toBuilder().build() は BaseEntity の id を引き継がず INSERT 化する欠陥があるため使用禁止）
         page.applyUpdate(req.title(), req.body(), req.icon(), req.accessLevel(), userId);
 
-        KbPageEntity saved = pageRepository.save(page);
+        KbPageResponse response = saveAndRespond(page);
         log.info("KBページを更新しました: id={}", pageId);
-        return ApiResponse.of(saved);
+        return response;
     }
 
     /**
@@ -255,15 +252,14 @@ public class KbPageService {
         }
 
         // 対象 + 子孫のピン留めを物理削除
-        descendantIds.add(pageId);
-        for (Long id : descendantIds) {
-            pagePinRepository.findByScopeTypeAndScopeIdOrderBySortOrderAsc(scopeType, scopeId)
-                    .stream()
-                    .filter(pin -> pin.getKbPageId().equals(id))
-                    .forEach(pagePinRepository::delete);
-        }
+        Set<Long> deletedIds = new HashSet<>(descendantIds);
+        deletedIds.add(pageId);
+        pagePinRepository.deleteAll(
+                pagePinRepository.findByScopeTypeAndScopeIdOrderBySortOrderAsc(scopeType, scopeId).stream()
+                        .filter(pin -> deletedIds.contains(pin.getKbPageId()))
+                        .toList());
 
-        log.info("KBページを論理削除しました: id={}, 子孫件数={}", pageId, descendantIds.size() - 1);
+        log.info("KBページを論理削除しました: id={}, 子孫件数={}", pageId, descendantIds.size());
     }
 
     /**
@@ -335,36 +331,36 @@ public class KbPageService {
      * ページを公開する。DRAFT or ARCHIVEDからPUBLISHEDに変更する。
      */
     @Transactional
-    public ApiResponse<KbPageEntity> publishPage(Long pageId, String scopeType, Long scopeId) {
+    public KbPageResponse publishPage(Long pageId, String scopeType, Long scopeId) {
         KbPageEntity page = findPageByIdAndScope(pageId, scopeType, scopeId);
 
         if (page.getStatus() == PageStatus.PUBLISHED) {
-            return ApiResponse.of(page);
+            return mapper.toResponse(page);
         }
 
         page.applyStatus(PageStatus.PUBLISHED);
-        KbPageEntity saved = pageRepository.save(page);
+        KbPageResponse response = saveAndRespond(page);
 
         log.info("KBページを公開しました: id={}", pageId);
-        return ApiResponse.of(saved);
+        return response;
     }
 
     /**
      * ページをアーカイブする。PUBLISHEDからARCHIVEDに変更する。
      */
     @Transactional
-    public ApiResponse<KbPageEntity> archivePage(Long pageId, String scopeType, Long scopeId) {
+    public KbPageResponse archivePage(Long pageId, String scopeType, Long scopeId) {
         KbPageEntity page = findPageByIdAndScope(pageId, scopeType, scopeId);
 
         if (page.getStatus() != PageStatus.PUBLISHED) {
-            return ApiResponse.of(page);
+            return mapper.toResponse(page);
         }
 
         page.applyStatus(PageStatus.ARCHIVED);
-        KbPageEntity saved = pageRepository.save(page);
+        KbPageResponse response = saveAndRespond(page);
 
         log.info("KBページをアーカイブしました: id={}", pageId);
-        return ApiResponse.of(saved);
+        return response;
     }
 
     // ========================================
@@ -372,21 +368,17 @@ public class KbPageService {
     // ========================================
 
     /**
-     * スコープのピン留めページ一覧を取得する。
+     * スコープのピン留めページ一覧を、留めた順に取得する（閲覧できるページだけ）。
      */
-    public ApiResponse<List<KbPageEntity>> getPinnedPages(String scopeType, Long scopeId) {
-        List<KbPagePinEntity> pins =
-                pagePinRepository.findByScopeTypeAndScopeIdOrderBySortOrderAsc(scopeType, scopeId);
-
-        List<Long> pageIds = pins.stream()
+    public List<KbPageSummaryResponse> getPinnedPages(String scopeType, Long scopeId, boolean admin) {
+        List<Long> pageIds = pagePinRepository
+                .findByScopeTypeAndScopeIdOrderBySortOrderAsc(scopeType, scopeId).stream()
                 .map(KbPagePinEntity::getKbPageId)
                 .toList();
-
-        List<KbPageEntity> pages = pageRepository.findAllById(pageIds).stream()
-                .filter(p -> p.getDeletedAt() == null)
+        return pageRepository.findAllInOrder(pageIds).stream()
+                .filter(p -> KbAccessGuard.isVisible(p, admin))
+                .map(mapper::toSummaryResponse)
                 .toList();
-
-        return ApiResponse.of(pages);
     }
 
     /**
@@ -424,6 +416,8 @@ public class KbPageService {
      */
     @Transactional
     public void unpinPage(Long pageId, String scopeType, Long scopeId) {
+        findPageByIdAndScope(pageId, scopeType, scopeId);
+
         pagePinRepository.findByKbPageIdAndScopeTypeAndScopeId(pageId, scopeType, scopeId)
                 .ifPresent(pin -> {
                     pagePinRepository.delete(pin);
@@ -434,13 +428,11 @@ public class KbPageService {
     /**
      * スコープの最近更新されたページ一覧を取得する（最大20件）。
      */
-    public ApiResponse<List<KbPageEntity>> getRecentPages(String scopeType, Long scopeId,
-                                                           String userRole) {
-        boolean isAdmin = ADMIN_ROLES.contains(userRole);
-        List<KbPageEntity> pages = pageRepository
+    public List<KbPageSummaryResponse> getRecentPages(String scopeType, Long scopeId, boolean admin) {
+        return pageRepository
                 .findByScopeTypeAndScopeIdAndDeletedAtIsNullOrderByPathAsc(scopeType, scopeId)
                 .stream()
-                .filter(p -> isAdmin || p.getAccessLevel() != PageAccessLevel.ADMIN_ONLY)
+                .filter(p -> KbAccessGuard.isVisible(p, admin))
                 .sorted((a, b) -> {
                     if (a.getUpdatedAt() == null && b.getUpdatedAt() == null) return 0;
                     if (a.getUpdatedAt() == null) return 1;
@@ -448,9 +440,8 @@ public class KbPageService {
                     return b.getUpdatedAt().compareTo(a.getUpdatedAt());
                 })
                 .limit(20)
+                .map(mapper::toSummaryResponse)
                 .toList();
-
-        return ApiResponse.of(pages);
     }
 
     // ========================================
@@ -470,14 +461,23 @@ public class KbPageService {
         return page;
     }
 
-    /**
-     * アクセスレベルを確認する。
-     */
-    private void checkAccessLevel(KbPageEntity page, String userRole) {
-        if (page.getAccessLevel() == PageAccessLevel.ADMIN_ONLY
-                && !ADMIN_ROLES.contains(userRole)) {
-            throw new BusinessException(KnowledgeBaseErrorCode.KB_002);
+    /** 明示された slug は重複なら KB_003。省略なら題名から採番し、使用済みなら連番を付ける。 */
+    private String resolveSlug(CreateKbPageRequest req, String scopeType, Long scopeId) {
+        if (req.slug() != null) {
+            if (pageQueryRepository.existsBySlugAndScope(req.slug(), scopeType, scopeId, null)) {
+                throw new BusinessException(KnowledgeBaseErrorCode.KB_003);
+            }
+            return req.slug();
         }
+        String base = KbSlugGenerator.baseOf(req.title());
+        return KbSlugGenerator.unique(base, pageQueryRepository.findUsedSlugs(base, scopeType, scopeId));
+    }
+
+    /** 保存して応答にする。version と updatedAt は反映時に決まるので、応答を作る前に反映する。 */
+    private KbPageResponse saveAndRespond(KbPageEntity page) {
+        KbPageEntity saved = pageRepository.save(page);
+        pageRepository.flush();
+        return mapper.toResponse(saved);
     }
 
     /**

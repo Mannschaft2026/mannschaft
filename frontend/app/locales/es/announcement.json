@@ -17,6 +17,7 @@
     "all_announcements": "Todos los anuncios",
     "display_in_announcement": "Mostrar en el widget de anuncios",
     "display_in_announcement_hint": "Se mostrará en un lugar destacado en la parte superior del panel.",
+    "toggle_offline": "No se puede configurar sin conexión",
     "pin": "Fijar",
     "unpin": "Desfijar",
     "pin_titled": "Fijar \"{title}\"",

@@ -19,10 +19,6 @@
       "search_placeholder": "Seiten suchen...",
       "filter_open": "Filter ▲",
       "filter_closed": "Filter ▼",
-      "author": "Verfasst von",
-      "author_placeholder": "Nach Benutzername filtern",
-      "period_from": "Zeitraum von",
-      "period_to": "Zeitraum bis",
       "clear_filter": "Filter zurücksetzen",
       "tab_tree": "Seitenbaum",
       "tab_recent": "Zuletzt",
@@ -44,7 +40,9 @@
       "custom_notice": "Die benutzerdefinierte Zugriffssteuerung ist noch nicht verfügbar. Solange sie ausgewählt ist, gelten dieselben Einschränkungen wie bei „Nur Administratoren“.",
       "parent": "Übergeordnete Seite",
       "body": "Inhalt",
-      "body_placeholder": "Seiteninhalt eingeben..."
+      "body_placeholder": "Seiteninhalt eingeben...",
+      "move_failed": "Die Änderungen wurden gespeichert, aber die Seite konnte nicht verschoben werden",
+      "version_conflict": "Jemand anderes hat diese Seite aktualisiert. Schließen Sie den Dialog, prüfen Sie den neuesten Inhalt und bearbeiten Sie die Seite erneut"
     },
     "detail": {
       "publish": "Veröffentlichen",
@@ -72,7 +70,10 @@
       "no_body": "Noch kein Inhalt",
       "history_heading": "Änderungsverlauf",
       "restore": "Wiederherstellen",
-      "no_history": "Kein Verlauf"
+      "no_history": "Kein Verlauf",
+      "current_version": "Aktuelle Version",
+      "delete_confirm_title": "Seite löschen",
+      "delete_confirm_message": "Diese Seite löschen? Alle Unterseiten werden ebenfalls gelöscht."
     }
   }
 }

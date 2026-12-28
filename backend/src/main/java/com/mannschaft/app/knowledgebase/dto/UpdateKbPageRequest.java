@@ -6,12 +6,12 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 /**
- * ナレッジベースページ更新リクエスト。
+ * ナレッジベースページ更新リクエスト。body と icon は、省略・null なら変更なし、空文字なら空にする。
  */
 public record UpdateKbPageRequest(
         @NotBlank @Size(max = 200) String title,
         String body,
-        String icon,
+        @Size(max = 50) String icon,
         PageAccessLevel accessLevel,
         @NotNull Long version
 ) {}
