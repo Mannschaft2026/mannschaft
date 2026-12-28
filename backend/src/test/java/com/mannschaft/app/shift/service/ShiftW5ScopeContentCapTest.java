@@ -335,10 +335,13 @@ class ShiftW5ScopeContentCapTest {
         @Mock private UserStatusLookupService userStatusLookupService;
 
         private ShiftSwapFacade facade(ShiftManageAccessGate gate) {
+            var lifecycleLock = org.mockito.Mockito.mock(
+                    com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.class);
             ShiftSwapService service = new ShiftSwapService(swapRepository, slotRepository, scheduleRepository,
-                    shiftMapper, new com.fasterxml.jackson.databind.ObjectMapper(), entityManager, slotService);
+                    shiftMapper, new com.fasterxml.jackson.databind.ObjectMapper(), entityManager, slotService, lifecycleLock);
             return new ShiftSwapFacade(service, gate, accessControlService, userStatusLookupService,
-                    org.mockito.Mockito.mock(com.mannschaft.app.common.NameResolverService.class));
+                    org.mockito.Mockito.mock(com.mannschaft.app.common.NameResolverService.class), lifecycleLock,
+                    org.mockito.Mockito.mock(com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery.class));
         }
 
         private void givenOwnSwap() {

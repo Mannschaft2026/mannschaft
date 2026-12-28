@@ -269,6 +269,9 @@ class ReservationAuthorizationEnforcementTest {
     private com.mannschaft.app.reservation.service.ReservationSlotTemplateService reservationSlotTemplateService;
 
     @MockitoBean
+    private com.mannschaft.app.reservation.service.ReservationSlotGenerationService reservationSlotGenerationService;
+
+    @MockitoBean
     private com.mannschaft.app.auth.service.AuditLogService auditLogService;
 
     /**
@@ -281,6 +284,12 @@ class ReservationAuthorizationEnforcementTest {
      */
     @MockitoBean
     private com.mannschaft.app.reservation.service.ReservationViewAccessGuard reservationViewAccessGuard;
+
+    @MockitoBean
+    private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+
+    @MockitoBean
+    private com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
 
     /** ProxyInputContextFilter 依存の JPA ロード防止（AuthorizationIntegrationTest と同様）。 */
     @MockitoBean
