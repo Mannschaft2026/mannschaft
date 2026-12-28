@@ -17,6 +17,7 @@ import { permissionLabel } from '~/utils/permissionLabel'
 import { permissionGroupFingerprint, refreshedBaseline, sameGroupContent } from '~/utils/permissionGroupFingerprint'
 import { classifyGroupStaleness, STALE_MESSAGE_KEYS, type StaleKind } from '~/utils/classifyStaleBaseline'
 import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
+import { createAutoHiddenSelection } from '~/utils/autoHiddenSelection'
 
 /**
  * F01.2.1 8-D — チーム・組織の権限グループ 作成・編集ダイアログ（設計書 §3.2・AC-P03/P04/P10）。
@@ -145,6 +146,11 @@ interface Suspended {
 let suspended: Suspended | null = null
 /** 入力を始めてから、一度でもカタログに出た権限（利用者が付け外しを選べたもの）。 */
 let offeredIds = new Set<number>()
+/**
+ * 表示版の絞り込みで自動的に選択から外れた権限（利用者が外したものではない）。閉鎖中に何を編集しても、再び選べるように
+ * なったら選択へ戻す（`adjustInput`）。開放版の更新は BE が合成しないので、戻さないと既存の範囲外の権限が保存で消える。
+ */
+const autoHidden = createAutoHiddenSelection()
 
 const roleOptions = computed(() => [
   { value: 'DEPUTY_ADMIN', label: t('teamAffiliations.group_form.target_role_deputy') },
@@ -251,6 +257,7 @@ async function init(keep = false, quiet = false) {
     catalogView.value = null
     selected.value = new Set()
     suspended = null
+    autoHidden.clear()
     outdated.value = false
     baseline = null
     entered = false
@@ -398,6 +405,7 @@ function toggle(id: number, checked: boolean) {
   const next = new Set(selected.value)
   if (checked) next.add(id)
   else next.delete(id)
+  autoHidden.userChanged(id)
   selected.value = next
 }
 
@@ -524,7 +532,7 @@ function adjustInput(quiet: boolean) {
   targetRole.value = role
   const held = new Set(props.group?.permissions ?? [])
   const choosable = new Map(visibleCatalog.value.map(item => [item.id, item]))
-  const next = new Set([...ids].filter((id) => {
+  const pruned = new Set([...ids].filter((id) => {
     const item = catalog.value.find(i => i.id === id)
     if (!item) return false
     if (held.has(item.name)) return true
@@ -532,8 +540,14 @@ function adjustInput(quiet: boolean) {
     return !!shown && roleAllows(shown)
   }))
   for (const item of catalog.value) {
-    if (held.has(item.name) && retainedNames.value.has(item.name)) next.add(item.id)
+    if (held.has(item.name) && retainedNames.value.has(item.name)) pruned.add(item.id)
   }
+  // 自動で外した分を記録し、再び選べるようになった記録済みの分を戻す（利用者が外した分は記録に無いので戻らない）。
+  const { ids: next, restored: shownAgain } = autoHidden.reconcile(ids, pruned, (id) => {
+    const shown = choosable.get(id)
+    return !!shown && roleAllows(shown)
+  })
+  if (shownAgain.length > 0) restored = true
   selected.value = next
   const roleChanged = role !== before.role
   if (!roleChanged && sameIds(next, before.ids)) return
