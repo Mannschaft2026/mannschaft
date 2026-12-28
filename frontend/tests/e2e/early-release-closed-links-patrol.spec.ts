@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { waitForHydration } from './helpers/wait'
 import { mockExtendedScopeOpen } from './helpers/feature-flags'
@@ -194,6 +196,8 @@ interface OpenOptions {
   viewHeaders?: Record<string, 'OPEN' | 'CLOSED'>
   /** `{ data }` で包まずにそのまま返す応答（パス → 本文）。 */
   rawBodies?: Record<string, unknown>
+  /** 書き込み（GET 以外）の応答（パス → data）。指定の無いパスは `data: null`。 */
+  writeFixtures?: Record<string, unknown>
 }
 
 interface OpenedPage {
@@ -238,7 +242,7 @@ async function openPage(context: BrowserContext, options: OpenOptions): Promise<
     const request = route.request()
     const path = new URL(request.url()).pathname
     if (request.method() !== 'GET') {
-      await route.fulfill({ json: { data: null } })
+      await route.fulfill({ json: { data: options.writeFixtures?.[path] ?? null } })
       return
     }
     // 未指定の読み取りは空配列（一覧系の形）。画面固有に必要な形は fixtures で与える。
@@ -545,11 +549,17 @@ function flagsRefetchedAfter(calls: string[], dataApi: string): number {
   return at < 0 ? 0 : calls.slice(at + 1).filter(c => c === FLAGS_API).length
 }
 
+/**
+ * モックが返すモジュール。slug・名前・説明・番号は BE の実在するカタログの値（下の契約の試験で突き合わせる）。
+ * 既定の範囲内モジュールに有料のものは無いが、有料の指定は SYSTEM_ADMIN が変更できるので、札の出し分けを見るために有料にする。
+ */
+const IN_SCOPE_MODULE = { moduleId: 1, slug: 'gallery', name: 'ギャラリー', description: '写真・動画ギャラリー', moduleNumber: 34, isEnabled: false, requiresPaidPlan: true, levelAvailable: true }
+const OUT_OF_SCOPE_MODULE = { moduleId: 2, slug: 'equipment', name: '備品管理', description: '備品・設備管理', moduleNumber: 33, isEnabled: false, requiresPaidPlan: false, levelAvailable: true }
+
 /** BE の絞り込みを再現する。開放版だけが範囲外の項目を含む。 */
 function catalog(be: 'OPEN' | 'CLOSED') {
-  const inScope = { moduleId: 1, slug: 'patrol_in_scope', name: '巡回範囲内の機能', isEnabled: false, requiresPaidPlan: true, levelAvailable: true }
-  const outOfScope = { moduleId: 2, slug: 'patrol_out_of_scope', name: '巡回範囲外の機能', isEnabled: false, requiresPaidPlan: false, levelAvailable: true }
-  return { modules: be === 'OPEN' ? [inScope, outOfScope] : [inScope], planLimit: 10, enabledCount: 0, hasPaidPlan: false }
+  const modules = be === 'OPEN' ? [IN_SCOPE_MODULE, OUT_OF_SCOPE_MODULE] : [IN_SCOPE_MODULE]
+  return { modules, planLimit: 10, enabledCount: 0, hasPaidPlan: false }
 }
 
 const STORAGE_USAGES = [
@@ -568,9 +578,9 @@ test.describe('先行リリース動的番人: 機能設定の直打ち（CMP-26
           viewHeaders: { [catalogApi]: state.be, [policyApi]: state.be },
         })
         const main = page.locator('main')
-        await expect(main.getByText('巡回範囲内の機能'), '一覧が描画されること').toBeVisible()
+        await expect(main.getByText(IN_SCOPE_MODULE.name, { exact: true }), '一覧が描画されること').toBeVisible()
         await page.waitForLoadState('networkidle')
-        await expect(main.getByText('巡回範囲外の機能'), '範囲外の機能は BE が開放版を返すときだけ出る')
+        await expect(main.getByText(OUT_OF_SCOPE_MODULE.name, { exact: true }), '範囲外の機能は BE が開放版を返すときだけ出る')
           .toHaveCount(state.be === 'OPEN' ? 1 : 0)
         await expect(main.getByText('有料プラン', { exact: true }), '有料の札は開放版だけ').toHaveCount(state.be === 'OPEN' ? 1 : 0)
         await expect(main.getByText('利用できません', { exact: true }), '閉鎖版は閉鎖中の文言').toHaveCount(state.be === 'OPEN' ? 0 : 1)
@@ -603,8 +613,8 @@ test.describe('先行リリース動的番人: ご利用ガイドの直打ち（
         const guideOpen = state.id === 'open'
         const unavailable = state.id === 'beOpenFeFail'
         await expect(guide.getByTestId('scope-guide-features-unavailable')).toHaveCount(unavailable ? 1 : 0)
-        await expect(guide.getByText('巡回範囲内の機能')).toHaveCount(unavailable ? 0 : 1)
-        await expect(guide.getByText('巡回範囲外の機能'), '範囲外の機能').toHaveCount(guideOpen ? 1 : 0)
+        await expect(guide.getByText(IN_SCOPE_MODULE.name, { exact: true })).toHaveCount(unavailable ? 0 : 1)
+        await expect(guide.getByText(OUT_OF_SCOPE_MODULE.name, { exact: true }), '範囲外の機能').toHaveCount(guideOpen ? 1 : 0)
         await expect(guide.getByText('有料プランが必要', { exact: true }), '有料の札').toHaveCount(guideOpen ? 1 : 0)
         await expect(guide.getByText('有料になるのはどんなときですか？'), '料金の Q&A').toHaveCount(guideOpen ? 1 : 0)
         await expect.poll(async () => closedPaths(await renderedPaths(page, '[data-testid="scope-guide"] a[href]')), { message: '閉鎖先（プラン）への導線' })
@@ -617,32 +627,72 @@ test.describe('先行リリース動的番人: ご利用ガイドの直打ち（
 
 const NOTIFICATION_TYPES_API = '/api/v1/notification-type-preferences'
 
-function notificationType(notificationTypeName: string, label: string) {
-  return { notificationType: notificationTypeName, label, priority: 'NORMAL', isEnabled: true, channelOverride: false, inAppEnabled: true, pushEnabled: true, isLocked: false }
+function notificationType(type: string, label: string) {
+  return { notificationType: type, label, priority: 'NORMAL', isEnabled: true, channelOverride: false, inAppEnabled: true, pushEnabled: true, isLocked: false }
 }
+
+/** 通知種別は BE の `NotificationType` の値、表示名は `messages_ja.properties` の値（下の契約の試験で突き合わせる）。 */
+const IN_SCOPE_NOTIFICATION = notificationType('SCHEDULE_CREATED', 'スケジュール作成通知')
+const OUT_OF_SCOPE_NOTIFICATION = notificationType('RESERVATION_CONFIRMED', '予約確定通知')
+
+test.describe('先行リリース動的番人: モックの値と BE の契約（CMP-261217-2355 陣 A4-7 T10）', () => {
+  const backend = (path: string) => readFileSync(resolve(process.cwd(), '../backend/src/main', path), 'utf8')
+
+  /** `name = Map.ofEntries(...)` の中の slug。 */
+  function scopeSlugs(source: string, name: 'IN_SCOPE' | 'OUT_OF_SCOPE'): string[] {
+    const block = source.match(new RegExp(`> ${name} = Map\\.ofEntries\\(([\\s\\S]*?)\\);`))?.[1] ?? ''
+    return [...block.matchAll(/Map\.entry\("([a-z_]+)"/g)].map(m => m[1]!)
+  }
+
+  test('モジュールの slug は BE の範囲内・範囲外の表とシードに実在する', () => {
+    const scope = backend('java/com/mannschaft/app/template/ModuleExtendedScope.java')
+    expect(scopeSlugs(scope, 'IN_SCOPE')).toContain(IN_SCOPE_MODULE.slug)
+    expect(scopeSlugs(scope, 'OUT_OF_SCOPE')).toContain(OUT_OF_SCOPE_MODULE.slug)
+    const seed = backend('resources/db/migration/V2.024__seed_module_definitions.sql')
+    for (const m of [IN_SCOPE_MODULE, OUT_OF_SCOPE_MODULE]) {
+      expect(seed).toContain(`('${m.name}', '${m.slug}', '${m.description}', 'OPTIONAL', ${m.moduleNumber},`)
+    }
+  })
+
+  test('通知種別と表示名は BE に実在し、範囲内・範囲外の印が一致する', () => {
+    const source = backend('java/com/mannschaft/app/notification/NotificationType.java')
+    const types = [...source.matchAll(/^ {4}([A-Z0-9_]+)\(NotificationPriority\.([A-Z]+)/gm)]
+    const extended = source.match(/EXTENDED_SCOPE = EnumSet\.of\(([\s\S]*?)\);/)?.[1] ?? ''
+    const labels = backend('resources/messages_ja.properties').split(/\r?\n/)
+    for (const [n, outOfScope] of [[IN_SCOPE_NOTIFICATION, false], [OUT_OF_SCOPE_NOTIFICATION, true]] as const) {
+      expect(types.map(t => `${t[1]} ${t[2]}`)).toContain(`${n.notificationType} ${n.priority}`)
+      expect(new RegExp(`\\b${n.notificationType}\\b`).test(extended), `${n.notificationType} の範囲外の印`).toBe(outOfScope)
+      expect(labels).toContain(`notification.type.${n.notificationType}.label=${n.label}`)
+    }
+  })
+})
 
 test.describe('先行リリース動的番人: 通知設定の直打ち（CMP-261217-2355 陣 A4-7 T10）', () => {
   for (const state of STATES) {
     test(`/settings/notifications（${state.title}）: BE の表示版の種別を出し、同じ版を添えて保存する`, async ({ context }) => {
       expect(matchesExtendedScopeClosure('/settings/notifications'), '通知設定は範囲内').toBe(false)
-      const inScope = notificationType('SCHEDULE_REMINDER', '巡回の予定通知')
-      const outOfScope = notificationType('RESERVATION_CONFIRMED', '巡回の予約通知')
+      const shown = state.be === 'OPEN' ? [IN_SCOPE_NOTIFICATION, OUT_OF_SCOPE_NOTIFICATION] : [IN_SCOPE_NOTIFICATION]
       const { page, apiCalls } = await openPage(context, {
         path: '/settings/notifications', mode: state.fe, actor: ADMIN_ACTOR,
         extraFixtures: {
-          [NOTIFICATION_TYPES_API]: state.be === 'OPEN' ? [inScope, outOfScope] : [inScope],
+          [NOTIFICATION_TYPES_API]: shown,
           '/api/v1/notification-settings': { priorityAutoDelivery: true },
         },
         viewHeaders: { [NOTIFICATION_TYPES_API]: state.be },
+        writeFixtures: { [NOTIFICATION_TYPES_API]: { updatedCount: shown.length, ignoredLockedCount: 0 } },
       })
       const main = page.locator('main')
-      await expect(main.getByText('巡回の予定通知'), '一覧が描画されること').toBeVisible()
+      await expect(main.getByText(IN_SCOPE_NOTIFICATION.label, { exact: true }), '一覧が描画されること').toBeVisible()
       await page.waitForLoadState('networkidle')
-      await expect(main.getByText('巡回の予約通知'), '範囲外の種別は BE が開放版を返すときだけ出る')
+      await expect(main.getByText(OUT_OF_SCOPE_NOTIFICATION.label, { exact: true }), '範囲外の種別は BE が開放版を返すときだけ出る')
         .toHaveCount(state.be === 'OPEN' ? 1 : 0)
       const saved = page.waitForRequest(req => req.method() === 'PUT' && new URL(req.url()).pathname === NOTIFICATION_TYPES_API)
       await main.getByRole('button', { name: '設定を保存' }).click()
-      expect((await saved).headers()['x-extended-scope-view'], '取得時の表示版を添える').toBe(state.be)
+      const request = await saved
+      expect(request.headers()['x-extended-scope-view'], '取得時の表示版を添える').toBe(state.be)
+      expect(request.postDataJSON(), '表示している種別だけを送る').toEqual({
+        preferences: shown.map(n => ({ notificationType: n.notificationType, channelOverride: false, isEnabled: true })),
+      })
       if (state.fe === 'fail') {
         expect(flagsRefetchedAfter(apiCalls(), NOTIFICATION_TYPES_API), '公開フラグの取り直し').toBeGreaterThan(0)
       }
