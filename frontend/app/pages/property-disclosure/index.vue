@@ -10,6 +10,7 @@
  * - ドラフト件数 50 件上限警告（45 件超で表示）
  */
 import dayjs from 'dayjs'
+import { createLatestGuard } from '~/utils/latestRequest'
 import type {
   DisclosureFormDraft,
   DisclosureFormTemplate,
@@ -27,8 +28,9 @@ const organizationId = computed<string>(() => {
   return raw ? String(Array.isArray(raw) ? raw[0] : raw) : ''
 })
 
-const { numericOrgId, resolve: resolveOrgId } = useDisclosureOrgScope(organizationId)
-// 解決前は 0（load / 操作側で numericOrgId が null のときは API を呼ばない）
+// 管理者・副管理者と確定するまで、disclosure の API を呼ばない（CMP-261226-1810）
+const { accessState, accessError, numericOrgId, loadAccess, captureAccess } = useDisclosureAccess(organizationId)
+// 確定前は 0（load は allowed のときだけ API を呼び、操作の部品も allowed のときだけ出す）
 const api = computed(() => useDisclosureApi(numericOrgId.value ?? 0))
 
 const drafts = ref<DisclosureFormDraft[]>([])
@@ -40,29 +42,27 @@ const size = ref(20)
 const DRAFT_LIMIT = 50
 const DRAFT_LIMIT_WARN_THRESHOLD = 45
 
+const loadGuard = createLatestGuard()
+
 async function load() {
-  if (!organizationId.value) return
+  if (accessState.value !== 'allowed') return
+  const isLatest = loadGuard.next()
   loading.value = true
   try {
-    if ((await resolveOrgId()) === null) throw new Error('organizationId unresolved')
     const res = await api.value.listDrafts({ page: page.value, size: size.value })
+    if (!isLatest()) return
     drafts.value = res.data
     totalElements.value = res.meta?.total ?? res.data.length
   } catch {
-    showError(t('disclosure.errors.loadFailed'))
+    if (isLatest()) showError(t('disclosure.errors.loadFailed'))
   } finally {
-    loading.value = false
+    if (isLatest()) loading.value = false
   }
 }
 
-watch(() => organizationId.value, () => {
-  page.value = 0
-  load()
-})
-
 watch(page, () => load())
 
-onMounted(load)
+onMounted(loadAccess)
 
 // === テンプレート選択 → タイトル入力モーダル → 作成 ===
 const showTemplatePicker = ref(false)
@@ -72,8 +72,23 @@ const selectedTemplate = ref<DisclosureFormTemplate | null>(null)
 const newDraftTitle = ref('')
 const newTargetDwellingUnitId = ref<number | null>(null)
 
+// 権限を失った・組織や利用者が替わったら、読み込み済みの内容と応答待ちをその場で捨てる
+watch(accessState, (state) => {
+  loadGuard.next()
+  drafts.value = []
+  totalElements.value = 0
+  page.value = 0
+  loading.value = false
+  showTemplatePicker.value = false
+  showCreateDialog.value = false
+  creating.value = false
+  selectedTemplate.value = null
+  newDraftTitle.value = ''
+  newTargetDwellingUnitId.value = null
+  if (state === 'allowed') void load()
+}, { flush: 'sync' })
+
 function openTemplatePicker() {
-  if (!organizationId.value) return
   if (totalElements.value >= DRAFT_LIMIT) {
     showError(t('disclosure.limit.exceeded'))
     return
@@ -94,6 +109,7 @@ async function saveCreate() {
     showError(t('disclosure.validation.title'))
     return
   }
+  const isCurrent = captureAccess()
   creating.value = true
   try {
     const created = await api.value.createDraft({
@@ -101,6 +117,7 @@ async function saveCreate() {
       title: newDraftTitle.value.trim(),
       targetDwellingUnitId: newTargetDwellingUnitId.value,
     })
+    if (!isCurrent()) return
     showSuccess(t('disclosure.saved'))
     showCreateDialog.value = false
     selectedTemplate.value = null
@@ -110,9 +127,9 @@ async function saveCreate() {
       query: { organizationId: String(organizationId.value) },
     })
   } catch {
-    showError(t('disclosure.errors.saveFailed'))
+    if (isCurrent()) showError(t('disclosure.errors.saveFailed'))
   } finally {
-    creating.value = false
+    if (isCurrent()) creating.value = false
   }
 }
 
@@ -132,12 +149,14 @@ function gotoExports() {
 
 async function deleteDraft(draftId: number) {
   if (!confirm(t('disclosure.deleteConfirm'))) return
+  const isCurrent = captureAccess()
   try {
     await api.value.deleteDraft(draftId)
+    if (!isCurrent()) return
     showSuccess(t('disclosure.deleted'))
     await load()
   } catch {
-    showError(t('disclosure.errors.deleteFailed'))
+    if (isCurrent()) showError(t('disclosure.errors.deleteFailed'))
   }
 }
 
@@ -170,14 +189,13 @@ function statusSeverity(status: string): 'info' | 'success' | 'warn' | 'secondar
           {{ t('disclosure.subtitle') }}
         </p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
+      <div v-if="accessState === 'allowed'" class="flex flex-wrap items-center gap-2">
         <Button
           icon="pi pi-history"
           :label="t('disclosure.actions.viewExports')"
           severity="secondary"
           text
           data-testid="disclosure-exports-link"
-          :disabled="!organizationId"
           @click="gotoExports"
         />
         <Button
@@ -185,18 +203,34 @@ function statusSeverity(status: string): 'info' | 'success' | 'warn' | 'secondar
           :label="t('disclosure.newDraft')"
           severity="primary"
           data-testid="disclosure-new-draft-btn"
-          :disabled="!organizationId"
           @click="openTemplatePicker"
         />
       </div>
     </header>
 
     <p
-      v-if="!organizationId"
+      v-if="accessState === 'unspecified'"
       class="rounded-md border border-dashed border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-700 dark:border-yellow-800 dark:bg-yellow-950 dark:text-yellow-200"
     >
       ?organizationId=N
     </p>
+
+    <PageLoading
+      v-else-if="accessState === 'loading'"
+      size="40px"
+      data-testid="disclosure-access-loading"
+    />
+    <DashboardErrorState
+      v-else-if="accessState === 'error'"
+      :error="accessError ?? undefined"
+      testid="disclosure-access-error"
+      @retry="loadAccess"
+    />
+    <DashboardErrorState
+      v-else-if="accessState === 'denied'"
+      kind="forbidden"
+      testid="disclosure-access-denied"
+    />
 
     <section v-else class="space-y-4">
       <!-- 50件上限警告 -->
@@ -302,6 +336,7 @@ function statusSeverity(status: string): 'info' | 'success' | 'warn' | 'secondar
 
     <!-- 様式選択モーダル -->
     <DisclosureTemplatePicker
+      v-if="accessState === 'allowed'"
       v-model:visible="showTemplatePicker"
       :organization-id="numericOrgId ?? 0"
       @select="onTemplateSelected"
@@ -309,6 +344,7 @@ function statusSeverity(status: string): 'info' | 'success' | 'warn' | 'secondar
 
     <!-- タイトル入力モーダル -->
     <Dialog
+      v-if="accessState === 'allowed'"
       v-model:visible="showCreateDialog"
       :header="t('disclosure.newDraft')"
       modal

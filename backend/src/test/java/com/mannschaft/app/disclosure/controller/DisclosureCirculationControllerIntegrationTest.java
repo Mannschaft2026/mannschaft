@@ -3,6 +3,7 @@ package com.mannschaft.app.disclosure.controller;
 import com.mannschaft.app.circulation.CirculationStatus;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.disclosure.DisclosureErrorCode;
 import com.mannschaft.app.disclosure.dto.DisclosureCirculationStartRequest;
 import com.mannschaft.app.disclosure.dto.DisclosureCirculationStartResponse;
@@ -55,7 +56,7 @@ import static org.mockito.Mockito.lenient;
  *   <li>POST 受信者重複指定 → 重複排除して 1 名分のみで成功（{@link com.mannschaft.app.disclosure.service.DisclosureCirculationService}
  *       のサービス層仕様）</li>
  *   <li>POST 不在 export → DISCLOSURE_001</li>
- *   <li>POST IDOR: 他組織 export → DISCLOSURE_002</li>
+ *   <li>POST IDOR: 他組織 export → DISCLOSURE_001</li>
  *   <li>POST 受信者空 → DISCLOSURE_004（DTO バリデーションは BeanValidation で弾かれるため、
  *       サービス内のフォールバックチェックを直接叩く形で検証）</li>
  * </ul>
@@ -213,17 +214,27 @@ class DisclosureCirculationControllerIntegrationTest extends AbstractDisclosureI
     }
 
     @Test
-    @DisplayName("IDOR: 他組織 ID から exportId に対する POST → DISCLOSURE_002")
+    @DisplayName("IDOR: 他組織 ID から exportId に対する POST → DISCLOSURE_001")
     void startCirculation_otherOrg_throwsDisclosure002() {
         Long exportId = createExportedRecord();
 
         DisclosureCirculationStartRequest req = new DisclosureCirculationStartRequest(
                 List.of(recipientUserId1), "SIMULTANEOUS", null);
 
+        // URL の組織の管理者でなければ、番号の有無によらず 403（CMP-261226-1810）
         assertThatThrownBy(() -> controller.startCirculation(ORG_OTHER_ID, exportId, req))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                .isEqualTo(CommonErrorCode.COMMON_002);
+
+        // URL の組織に在籍する管理者なら、別組織の番号として断る
+        MembershipTestHelper.insertMembership(em, userId, ScopeType.ORGANIZATION, ORG_OTHER_ID, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, userId, "ADMIN", null, ORG_OTHER_ID);
+        em.flush();
+        assertThatThrownBy(() -> controller.startCirculation(ORG_OTHER_ID, exportId, req))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
     }
 
     @Test

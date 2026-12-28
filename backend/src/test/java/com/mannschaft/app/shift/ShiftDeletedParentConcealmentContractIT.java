@@ -254,9 +254,9 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
         Map<String, String> before = snapshot();
         assertCode(() -> swapService.acceptSwapRequest(swapId, actors.get("ADMIN")), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         assertCode(() -> swapService.resolveSwapRequest(swapId,
-                new ResolveSwapRequestRequest("APPROVE", null), actors.get("ADMIN"), null), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+                new ResolveSwapRequestRequest("APPROVE", null), actors.get("ADMIN"), null, teamId, 0), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         assertCode(() -> swapService.resolveSwapRequest(swapId,
-                new ResolveSwapRequestRequest("REJECT", null), actors.get("ADMIN"), null), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+                new ResolveSwapRequestRequest("REJECT", null), actors.get("ADMIN"), null, teamId, 0), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         assertCode(() -> swapService.cancelSwapRequest(swapId, actors.get("ADMIN")), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         assertCode(() -> autoAssignService.confirmAutoAssign(scheduleId,
                 new ConfirmAutoAssignRequest(runId, List.of(Long.MAX_VALUE), 0)), ShiftErrorCode.ASSIGNMENT_RUN_NOT_FOUND);
