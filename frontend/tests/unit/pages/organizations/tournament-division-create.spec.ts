@@ -10,6 +10,7 @@ const canManage = ref(true)
 const createDivision = vi.fn()
 const error = vi.fn()
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'org', tId: '4' } }))
+mockNuxtImport('useOrganizationApi', () => () => ({ getTeamsInOrg: vi.fn() }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: allowed, canManageScope: canManage, roleResolved: resolved, loadPermissions: vi.fn() }))
 mockNuxtImport('useTournamentApi', () => () => ({
   getTournament: vi.fn().mockResolvedValue({ data: { content: { name: '大会' }, structure: {} } }),
@@ -73,9 +74,9 @@ describe('大会詳細の部門追加', () => {
     const wrapper = await mountPage()
     await open(wrapper)
     await submit()
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe('required')
-    const buttons = Array.from(document.querySelectorAll('button'))
-    buttons.find(b => b.textContent?.includes('common.cancel'))!.click()
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe('This field is required')
+    const form = document.querySelector('[data-testid="division-name"]')!.closest('form')!
+    form.querySelector<HTMLButtonElement>('button[type="button"]')!.click()
     await flushPromises()
     await open(wrapper)
     expect(document.querySelector('[role="alert"]')).toBeNull()
