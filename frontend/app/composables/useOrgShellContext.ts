@@ -6,7 +6,6 @@ import type {
   AncestorOrganization,
   ChildOrganization,
   OrgTeam,
-  OrgPermissionGroup,
 } from '~/types/organization'
 
 /**
@@ -54,6 +53,8 @@ export interface OrgShellContext {
   /** 対象組織の ADMIN 割当があるか。組織 ADMIN 専用の操作の出し分け用。 */
   isScopeAdmin: ComputedRef<boolean>
   canGrantAdminOnlyPermissions: ComputedRef<boolean>
+  /** 権限（`/me/permissions`）を取り直している間。表示中の権限に基づく書き込みは送らない。 */
+  permissionsLoading: ComputedRef<boolean>
   /**
    * 権限グループの画面（一覧）を出してよいか（CMP-261211-1354。チーム画面と同じ基準）。組織の ADMIN・DEPUTY_ADMIN 割当があり
    * 管理レンズ ON。副管理者は閲覧だけ（操作は canGrantAdminOnlyPermissions）。SYSTEM_ADMIN 単独は一覧 API が 403 なので出さない。
@@ -89,7 +90,6 @@ export interface OrgShellContext {
   /** 子組織を読み込む（reset=false で追加読み込み）。 */
   fetchChildren: (reset?: boolean) => Promise<void>
   /** 権限グループ一覧（権限グループタブ用）。 */
-  permissionGroups: Ref<OrgPermissionGroup[]>
   /** 下位組織タブを表示するか（子 0 件かつ非 ADMIN なら隠す）。 */
   showChildrenTab: ComputedRef<boolean>
   /** 組織内チーム検索ページへの導線を表示するか。 */

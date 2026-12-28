@@ -215,6 +215,34 @@ public class SharedFolderAccessGuard {
     }
 
     /**
+     * <b>既存ファイル起点</b>の書き込み（更新・移動・版の追加・削除）の認可（CMP-261226-1810）。
+     *
+     * <p>{@link #authorizeFileWrite} の判定（中身を見られない者は {@code FILE_NOT_FOUND}、権限の無い在籍者は
+     * {@code INSUFFICIENT_PERMISSION}）に加え、MANAGE_FILES で通る MEMBER には実効最低可視ロール
+     * （{@link #effectiveMinRole}。ファイル優先・フォルダ継承）も求め、満たさなければ 403 {@code COMMON_002}。
+     * これが無いと、自分に見えないファイルの最低可視ロールを引き下げて読める。ADMIN・DEPUTY_ADMIN は最低可視ロールに
+     * よらず従来どおり通す（DEPUTY_ADMIN は {@code ADMINS_AND_ABOVE} の段に届かないため、段の判定より先に見る）。
+     * PERSONAL・大会系は {@link #authorizeFileWrite} と同じ。</p>
+     *
+     * <p>フォルダ起点の作成・アップロードと、移動先フォルダの判定には {@link #authorizeFileWrite} を使う。
+     * Entity を引数に取るため同一パッケージ内からのみ使う（D-1 API 境界）。</p>
+     *
+     * @param folder ファイルの属するフォルダ
+     * @param file   書き込む対象のファイル
+     * @param userId 操作者
+     */
+    void authorizeExistingFileWrite(SharedFolderEntity folder, SharedFileEntity file, Long userId) {
+        authorizeFileWrite(folder, userId, FileSharingErrorCode.FILE_NOT_FOUND);
+        FileVisibilityRole minRole = effectiveMinRole(file, folder);
+        if (minRole == null || folder.getScopeType() == FileScopeType.PERSONAL || isTournamentScope(folder)
+                || scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(userId, writeScopeId(folder),
+                        folder.getScopeType().name())) {
+            return;
+        }
+        applyMinVisibleRole(folder, minRole, userId);
+    }
+
+    /**
      * 共有ファイルを書ける人（管理者）か（CMP-261222-1602。{@link #authorizeFileWrite} の判定本体）。
      *
      * <ul>

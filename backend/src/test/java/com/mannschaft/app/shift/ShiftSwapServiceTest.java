@@ -89,6 +89,9 @@ class ShiftSwapServiceTest {
     @Mock
     private com.mannschaft.app.team.service.TeamShiftSettingsService teamShiftSettingsService;
 
+    @Mock private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+    @Mock private com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
+
     @Spy
     private ObjectMapper objectMapper = new ObjectMapper();
 
@@ -104,14 +107,16 @@ class ShiftSwapServiceTest {
     @org.junit.jupiter.api.BeforeEach
     void setUpService() {
         shiftSwapService = new ShiftSwapService(swapRepository, slotRepository, scheduleRepository,
-                shiftMapper, objectMapper, entityManager, slotService);
+                shiftMapper, objectMapper, entityManager, slotService, scopeLifecycleLockService);
         // 認可は Facade（tx の外）が行う。応答の契約は Facade→tx 本体の合成で検証する。
         swapFacade = new ShiftSwapFacade(shiftSwapService,
                 new com.mannschaft.app.shift.service.ShiftManageAccessGate(accessControlService,
                         teamShiftSettingsService,
                         new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService,
                                 teamIds -> java.util.Set.of())),
-                accessControlService, userStatusLookupService, nameResolverService);
+                accessControlService, userStatusLookupService, nameResolverService, scopeLifecycleLockService, teamLifecycleQuery);
+        org.mockito.Mockito.lenient().when(teamLifecycleQuery.readCommittedState(TEAM_ID))
+                .thenReturn(java.util.Optional.of(new com.mannschaft.app.common.ScopeClosureState(false, 0)));
     }
 
     // ========================================
