@@ -37,6 +37,7 @@ const BE_SPORT_PATTERN = /^(SOCCER|FUTSAL|BASKETBALL|VOLLEYBALL|SHOGI|GO|FIGURE_
 const BE_VISIBILITY_PATTERN =
   /^(PUBLIC|SUPPORTERS_AND_ABOVE|MEMBERS_AND_ABOVE|ADMINS_AND_ABOVE|SCOPE_AFFILIATED|PARTICIPANTS_ONLY)$/
 
+const canManageScope = ref(true)
 const getTournaments = vi.fn()
 const createTournament = vi.fn()
 const notifySuccess = vi.fn()
@@ -46,7 +47,12 @@ mockNuxtImport('useRoute', () => () => ({ params: { slug: 'org-1' } }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useTournamentApi', () => () => ({ getTournaments, createTournament }))
 mockNuxtImport('useNotification', () => () => ({ success: notifySuccess, error: notifyError }))
-mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(true), loadPermissions: vi.fn() }))
+mockNuxtImport('useRoleAccess', () => () => ({
+  canManageScope,
+  isAdminOrDeputy: ref(true),
+  roleResolved: ref(true),
+  loadPermissions: vi.fn(),
+}))
 mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
 
 function setNativeInput(el: Element, value: string) {
@@ -85,10 +91,21 @@ function inputNumber(wrapper: VueWrapper, testid: string) {
 
 describe('大会作成モーダル — BE CreateTournamentRequest との契約', () => {
   beforeEach(() => {
+    canManageScope.value = true
     getTournaments.mockReset().mockResolvedValue({ data: [] })
     createTournament.mockReset().mockResolvedValue({ data: { id: 1 } })
     notifySuccess.mockReset()
     notifyError.mockReset()
+  })
+
+  it('CMP-261124-1032: 対象組織の管理権限がなければ、作成ボタンもダイアログも出ない', async () => {
+    canManageScope.value = false
+    const wrapper = await mountSuspended(TournamentsPage)
+    await flushPromises()
+    expect(wrapper.get('[data-testid="tournament-list-header"]').attributes('aria-busy')).toBe('false')
+    expect(wrapper.find('[data-testid="create-open"]').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'Dialog' }).exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('CONTRACT-001/002: 送信ボディは BE スキーマのキーのみで name・format を含む', async () => {

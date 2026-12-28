@@ -18,7 +18,7 @@ const { t } = useI18n()
 const notification = useNotification()
 const { markIfDenied } = useScopeNotFound()
 const { getTournaments, createTournament } = useTournamentApi()
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgId)
+const { canManageScope, isAdminOrDeputy, loadPermissions, roleResolved } = useRoleAccess('organization', orgId)
 const { userTimezone } = useDatetime()
 
 /** 競技 8 種のセレクタ選択肢（生成型 TournamentSport から導出・ラベルは i18n）。 */
@@ -113,6 +113,7 @@ function openCreateDialog() {
 }
 
 async function handleCreate() {
+  if (!canManageScope.value) return
   const errs: Record<string, string> = {}
   if (!form.value.name.trim()) errs.name = t('tournament.create.nameRequired')
   if (form.value.seasonYear == null) errs.season = t('tournament.create.seasonRequired')
@@ -163,9 +164,16 @@ onMounted(() => {
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
+    <div class="mb-4 flex items-center justify-between" data-testid="tournament-list-header" :aria-busy="loading || !roleResolved">
       <PageHeader :title="$t('tournament.list.title')" />
-      <Button :label="$t('tournament.create.openButton')" icon="pi pi-plus" size="small" data-testid="create-open" @click="openCreateDialog" />
+      <Button
+        v-if="canManageScope"
+        :label="$t('tournament.create.openButton')"
+        icon="pi pi-plus"
+        size="small"
+        data-testid="create-open"
+        @click="openCreateDialog"
+      />
     </div>
     <PageLoading v-if="loading" size="40px" />
     <div v-else class="grid gap-4 sm:grid-cols-2">
@@ -198,7 +206,7 @@ onMounted(() => {
       <DashboardEmptyState v-if="tournaments.length === 0" class="col-span-full" icon="pi pi-trophy" :message="$t('tournament.list.empty')" />
     </div>
 
-    <Dialog v-model:visible="showCreateDialog" modal :header="$t('tournament.create.title')" :style="{ width: '30rem', maxWidth: '95vw' }">
+    <Dialog v-if="canManageScope" v-model:visible="showCreateDialog" modal :header="$t('tournament.create.title')" :style="{ width: '30rem', maxWidth: '95vw' }">
       <div class="flex flex-col gap-4 py-2">
         <div class="flex flex-col gap-1">
           <label class="text-sm font-medium">{{ $t('tournament.create.fields.name') }} <span class="text-red-500">*</span></label>

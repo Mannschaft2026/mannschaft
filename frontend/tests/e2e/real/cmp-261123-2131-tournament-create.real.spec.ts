@@ -294,6 +294,14 @@ test('VIS 見える範囲: ADMIN は全て、MEMBER は公開+メンバー以上
   }
 })
 
+/** 一覧と作成権限の両方が反映される前に、ボタンなしで合格しないようにする。 */
+async function openListAfterPermissions(page: Page) {
+  await gotoAndHydrate(page, listUrl(W.orgA.slug))
+  const header = page.getByTestId('tournament-list-header')
+  await expect(header).toBeVisible({ timeout: 60_000 })
+  await expect(header).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 })
+}
+
 const deniedViews: Array<{ key: 'member' | 'outsider' | 'foreign'; label: string }> = [
   { key: 'member', label: '同組織の一般 MEMBER' },
   { key: 'outsider', label: '組織に属さない部外者' },
@@ -302,13 +310,8 @@ const deniedViews: Array<{ key: 'member' | 'outsider' | 'foreign'; label: string
 for (const view of deniedViews) {
   test(`ROLE ${view.label}: 作成ボタンが出ない`, async ({ browser }) => {
     test.setTimeout(300_000)
-    // 既知の欠陥の固定: index.vue の「大会を作成」ボタン(create-open)に権限による v-if が無く、
-    // 作成権の無い者にも表示される（押して送ると BE が 403 で拒否するため作成はできない）。FE が出し分けたら本 fail を外す。
-    test.fail(true, 'DEFECT: 権限なしでも「大会を作成」ボタンが表示される（index.vue の create-open に v-if 無し）')
     const page = await sessionOf(browser, W[view.key])
-    await gotoAndHydrate(page, listUrl(W.orgA.slug))
-    await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 60_000 })
-    await page.waitForTimeout(1_500)
+    await openListAfterPermissions(page)
     await expect(page.getByTestId('create-open')).toHaveCount(0)
   })
 
@@ -316,9 +319,7 @@ for (const view of deniedViews) {
     test.setTimeout(300_000)
     const actor = W[view.key]
     const page = await sessionOf(browser, actor)
-    await gotoAndHydrate(page, listUrl(W.orgA.slug))
-    await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 60_000 })
-    await page.waitForTimeout(3_000) // 描画（権限読込み）が落ち着くのを待ってからボタン有無を判定する
+    await openListAfterPermissions(page)
     const open = page.getByTestId('create-open')
     // ボタンが無ければ作成導線が無い（それで合格）。有る場合は実際に送って 403 と作成されないことを確かめる。
     if ((await open.count()) === 0) return
