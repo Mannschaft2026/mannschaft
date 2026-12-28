@@ -2,6 +2,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import BudgetPage from '~/pages/organizations/[slug]/budget.vue'
 
+vi.mock('~/composables/shift/useShiftBudgetAdminAccess', async () => {
+  const { ref } = await import('vue')
+  return { useShiftBudgetAdminAccess: () => ({ organizationSlug: ref(null), canViewBudget: ref(false), ensureLoaded: async () => {} }) }
+})
+vi.mock('~/composables/useOrgShellContext', async () => {
+  const { ref } = await import('vue')
+  return { useOrgShellContext: () => ({ adminLens: ref(true) }) }
+})
+mockNuxtImport('useScopeStore', () => () => ({ current: { type: 'organization', id: '1' } }))
+mockNuxtImport('useAuthStore', () => () => ({ user: { id: 1 } }))
+mockNuxtImport('useRouteAvailability', () => () => ({ isRouteAvailable: () => true }))
 const state = vi.hoisted(() => ({ slug: 'a', years: vi.fn(), summary: vi.fn(), error: vi.fn() }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: state.slug } }))
 mockNuxtImport('useBudgetApi', () => () => ({ getFiscalYears: state.years, getSummary: state.summary }))
