@@ -642,6 +642,23 @@ async function changeFilter(wrapper: VueWrapper, value: FailedEventStatus | null
 describe('CMP-260909-2152 一覧を取得できなかったとき', () => {
   beforeEach(resetScreen)
 
+  it('CMP-261123-1831: 入口通過後の一覧403は権限エラー、成功0件は空一覧として表示する', async () => {
+    state.list.mockRejectedValue({ status: 403, message: 'internal detail' })
+    const wrapper = await mountPage()
+    expect(state.list.mock.calls[0]?.slice(0, 4)).toEqual([42, null, 0, 20])
+    expectLoadErrorScreen(wrapper)
+    expect(wrapper.find(LOAD_ERROR).text()).toContain('loadErrorState.states.forbidden.message')
+    expect(wrapper.text()).not.toContain('internal detail')
+    expect(wrapper.findAll('tbody button')).toHaveLength(0)
+
+    state.events = []
+    state.list.mockResolvedValue([])
+    await wrapper.find(`${LOAD_ERROR.slice(0, -2)}-retry"]`).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(LOAD_ERROR).exists()).toBe(false)
+    expect(wrapper.text()).toContain(`${KEY}.empty`)
+  })
+
   it('最初の表示で失敗したら画面内に案内と再読み込みを出し、成功したら消える', async () => {
     state.list.mockRejectedValue({ status: 500 })
     const wrapper = await mountPage()
