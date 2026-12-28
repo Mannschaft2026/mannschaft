@@ -657,7 +657,7 @@ defineExpose({ loading, loadFailed, refresh: loadMembers, changeRole: onChangeRo
           <Button text size="small" :label="$t('loadErrorState.retry')" @click="loadReturnStayPlans" />
         </div>
         <div v-else class="flex flex-wrap gap-1">
-          <button v-for="plan in returnStayPlans.get(data.userId) ?? []" :key="plan.id" type="button" class="rounded focus:outline-none focus:ring-2 focus:ring-primary" :aria-label="$t('returnStayPlan.memberPill.title')" @click="openReturnStayDetail(plan)">
+          <button v-for="plan in returnStayPlans.get(data.userId) ?? []" :key="plan.id" :data-testid="`return-stay-member-plan-${plan.id}`" type="button" class="rounded focus:outline-none focus:ring-2 focus:ring-primary" :aria-label="$t('returnStayPlan.memberPill.title')" @click="openReturnStayDetail(plan)">
             <Tag :severity="plan.status === 'ACTIVE' ? 'success' : 'info'" :value="plan.status === 'ACTIVE' ? $t(`returnStayPlan.status.${plan.planType}`) : `${plan.startDate}–${plan.endDate}`" />
           </button>
         </div>
