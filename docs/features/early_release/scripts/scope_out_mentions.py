@@ -204,69 +204,422 @@ def load_messages(root):
 # ---------------------------------------------------------------------------------------------
 # FE: キーの参照
 # ---------------------------------------------------------------------------------------------
+#
+# 鍵を集める経路の棚卸し（どの経路も「展開した」か「動的キーとして台帳へ送った」かのどちらかになる。黙って捨てない）:
+#   翻訳関数の呼び出し（t / $t / te / tm / tc / rt、`i18n.t` などの末尾が翻訳関数の名前のもの、`const { t: x } = useI18n()`
+#     の別名、`.t` を代入した変数、型が Translate / ComposerTranslation の引数）の第 1 引数の式を resolve_text で解く。
+#     解けたら照合し、解けなければ動的キーとして台帳へ送る。
+#   i18n-t の keypath: 静的な値は翻訳関数の 1 語のキーと同じ扱い、束縛した値は第 1 引数の式と同じ扱い。
+#   式の形: 文字列（1 語も可）・テンプレート文字列・`+` の連結・三項演算子の枝・`??` `||` の両辺・`computed(() => 式)`・
+#     `as` の型注釈・`.value`・`!`。変数は (1) 展開規則の表、(2) 同じファイルの名前付き関数の第 1 引数なら全ての呼び出しの引数
+#     （呼び出しの引数が 1 件でも解けない、関数を値として渡している、export している、のいずれかなら解けない）、
+#     (3) 同じファイルの束縛（const / let / var と再代入。1 つでも解けなければ解けない）、(4) `x.prop` は同じファイルの
+#     オブジェクトの `prop:` の値（1 つでも解けなければ解けない。型注釈の `prop: string` は除く）で解く。
+#     先頭の変数が解けなければ全体が解けない（動的キー）。先頭以外の変数が解けなければ任意の文字列（`.` を含む）に展開する。
+#   翻訳関数に渡さない文字列: `.` を含み実在のキーに一致すれば数える（対応表の labelKey など）。1 語・実在しないもの・
+#     先頭が解けないテンプレートは数えない（その値が翻訳関数に届くなら、届いた先の呼び出しで解くか台帳へ送る）。
+#   照合: 解けた型の `*` は `.` を含む任意の文字列。tm() は型の下の部分木も含む。
 
 T_CALLS = {"t", "$t", "te", "tm", "tc", "rt"}
-CALL_BEFORE_RE = re.compile(r"([A-Za-z_$][\w$.]*)\s*(?:<[^<>()]*>)?\s*\(\s*$")
-PH_RE = re.compile(r"\x00([^\x01]*)\x01")
+SUBTREE_CALLS = {"tm"}
+KEYPATH = "keypath"
 MUSTACHE_RE = re.compile(r"\{\{(.*?)\}\}", re.S)
-KEY_HEAD_RE = re.compile(r"^[A-Za-z_][\w-]*\.")
+WILD = "\x03"
+IDENT = r"[A-Za-z_$][\w$]*"
+MEMBER_RE = re.compile(r"^%s(?:\s*\??\.\s*%s)*$" % (IDENT, IDENT))
+TYPE_ONLY_RE = re.compile(r"^(?:string|number|boolean|unknown|any|null|undefined|never|void)\b")
+MAX_COMBOS = 2000
 
 
-def call_before(masked, start):
-    """masked[start] の文字列がある関数呼び出しの第 1 引数なら、その関数名（`a.b.t` は末尾の `t`）。"""
-    m = CALL_BEFORE_RE.search(masked[max(0, start - 200):start])
-    return m.group(1).split(".")[-1] if m else None
+class Seg:
+    """コード片（本文・伏せた本文・文字列の一覧）。"""
+
+    def __init__(self, text):
+        self.text = text
+        self.masked, self.lits = deps.lex(text)
 
 
-def segments(sf):
-    """ファイルのコード片 [(本文, 静的属性値か)]。.ts は全体、.vue はスクリプト・テンプレートの束縛属性と {{ }}・静的属性値。"""
+_SEG_CACHE = {}
+
+
+def seg_of(text):
+    s = _SEG_CACHE.get(text)
+    if s is None:
+        if len(_SEG_CACHE) > 20000:
+            _SEG_CACHE.clear()
+        s = _SEG_CACHE[text] = Seg(text)
+    return s
+
+
+def code_segments(sf):
+    """[(本文, 種類)]。種類は "code"（スクリプト・束縛属性の式・{{ }}）、"static"（静的な属性値）、"keypath"（静的な keypath）、
+    "keypath-bound"（束縛した keypath の式）。"""
     if not sf.is_vue:
-        return [(sf.text, False)]
-    out = [(body, False) for _off, body in sf.scripts]
+        return [(sf.text, "code")]
+    out = [(body, "code") for _off, body in sf.scripts]
     tpl = sf.template
     for tm in scl.TAG_OPEN_RE.finditer(tpl):
         for am in scl.ATTR_RE.finditer(tm.group(2)):
+            name = am.group(1)
             val = am.group(2) if am.group(2) is not None else am.group(3)
             if val is None:
                 continue
-            out.append((val, not am.group(1).startswith((":", "@", "v-", "#"))))
+            bound = name.startswith((":", "@", "v-", "#"))
+            attr = name.split(":", 1)[-1] if bound and ":" in name else name
+            if attr == KEYPATH:
+                out.append((val, "keypath-bound" if bound else "keypath"))
+            else:
+                out.append((val, "code" if bound else "static"))
     masked_tags = scl.TAG_OPEN_RE.sub(lambda m: " " * len(m.group(0)), tpl)
-    out += [(m.group(1), False) for m in MUSTACHE_RE.finditer(masked_tags)]
+    out += [(m.group(1), "code") for m in MUSTACHE_RE.finditer(masked_tags)]
     return out
 
 
-def file_literals(sf):
-    """[(値, 呼び出し名)]。静的な属性値は呼び出し名 None の値として返す。"""
+def close_paren(masked, i):
+    """masked[i] の開き括弧に対応する閉じ括弧の位置（無ければ末尾）。"""
+    depth = 0
+    for k in range(i, len(masked)):
+        ch = masked[k]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+            if depth == 0:
+                return k
+    return len(masked)
+
+
+def top_level_split(masked, start, end, sep_re):
+    """[start, end) を深さ 0 の区切り（正規表現）で分けた [(a, b)]。"""
+    parts, depth, last, k = [], 0, start, start
+    while k < end:
+        ch = masked[k]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif depth == 0:
+            m = sep_re.match(masked, k, end)
+            if m:
+                parts.append((last, k))
+                last = k = m.end()
+                continue
+        k += 1
+    parts.append((last, end))
+    return parts
+
+
+def first_arg(masked, text, open_idx):
+    """呼び出しの開き括弧の位置から、第 1 引数の範囲 (a, b)。引数が無ければ None。"""
+    end = close_paren(masked, open_idx)
+    a, b = top_level_split(masked, open_idx + 1, end, re.compile(r","))[0]
+    return (a, b) if text[a:b].strip() else None
+
+
+class FileIndex:
+    """1 つのファイルの、翻訳関数の呼び出し・関数の呼び出し・束縛・プロパティの索引。"""
+
+    def __init__(self, sf, rel):
+        self.rel = rel
+        self.segs = [(seg_of(text), kind) for text, kind in code_segments(sf)]
+        code = [s for s, kind in self.segs if kind == "code"]
+        script = "\n".join(s.masked for s in code[:len(sf.scripts)] if sf.is_vue) if sf.is_vue else code[0].masked
+        self.t_names = set(T_CALLS) | self._aliases(script)
+        self.params = {}
+        self.exported = set(re.findall(r"\bexport\s+(?:default\s+)?(?:async\s+)?(?:function\s*\*?|const|let|var)\s+(%s)" % IDENT,
+                                       script))
+        for rx in (r"\bfunction\s+(%s)\s*(?:<[^<>()]*>)?\(\s*(%s)" % (IDENT, IDENT),
+                   r"\b(?:const|let|var)\s+(%s)\s*(?::[^=\n]{0,80})?=\s*(?:async\s*)?\(\s*(%s)" % (IDENT, IDENT),
+                   r"\b(?:const|let|var)\s+(%s)\s*=\s*(?:async\s+)?(%s)\s*=>" % (IDENT, IDENT)):
+            for m in re.finditer(rx, script):
+                self.params.setdefault(m.group(2), set()).add(m.group(1))
+        self.functions = {f for fs in self.params.values() for f in fs}
+        # 翻訳関数の包み（`const t = (key) => $i18n.t(key)`）の中の呼び出しは、包みの呼び出し側が翻訳関数の呼び出しとして
+        # それぞれ照合されるので数えない。包みの定義の数と、その引数そのものを渡す翻訳関数の呼び出しの数が一致するときだけ。
+        self.wrappers = {}
+        for rx in (r"\b(?:const|let|var)\s+(%s)\s*(?::[^=\n]{0,80})?=\s*(?:async\s*)?\(\s*(%s)" % (IDENT, IDENT),
+                   r"\bfunction\s+(%s)\s*\(\s*(%s)" % (IDENT, IDENT)):
+            for m in re.finditer(rx, script):
+                if m.group(1) in T_CALLS:
+                    self.wrappers[m.group(2)] = self.wrappers.get(m.group(2), 0) + 1
+        self.calls = {}       # 関数名 → [第 1 引数の本文（無ければ None）]
+        self.value_refs = set()  # 呼び出し以外で名前が現れる関数（値として渡している）
+        self.bindings = {}    # 変数名 → [右辺の本文]
+        self.props = {}       # プロパティ名 → [値の本文]
+        self.t_args = []      # [(第 1 引数の本文, 翻訳関数名)]。静的な keypath は文字列として入れる
+        for s, kind in self.segs:
+            if kind == "static":
+                continue
+            if kind == "keypath":
+                self.t_args.append((json.dumps(s.text), KEYPATH))
+                continue
+            if kind == "keypath-bound":
+                self.t_args.append((s.text, KEYPATH))
+                continue
+            self._index(s)
+
+    def _aliases(self, script):
+        names = set()
+        for m in re.finditer(r"\{([^{}]*)\}\s*=\s*(?:await\s+)?(?:useI18n|useNuxtApp\(\)\s*\.\s*\$i18n)", script):
+            names.update(re.findall(r"\bt\s*:\s*(%s)" % IDENT, m.group(1)))
+        for m in re.finditer(r"\b(%s)\s*(?::[^=\n]{0,80})?=(?!=)[^;\n]*\.\s*t\b(?!\s*\()" % IDENT, script):
+            names.add(m.group(1))
+        names.update(re.findall(r"\b(%s)\s*\??\s*:\s*(?:Translate|ComposerTranslation)\b" % IDENT, script))
+        return names
+
+    def _index(self, s):
+        masked, text = s.masked, s.text
+        for m in re.finditer(r"(?<![\w$])((?:%s\s*\??\.\s*)*)(%s)\s*(?:<[^<>()]*>)?\s*\(" % (IDENT, IDENT), masked):
+            name = m.group(2)
+            before = masked[max(0, m.start() - 12):m.start()]
+            if re.search(r"\bfunction\s*$", before):
+                continue
+            open_idx = m.end() - 1
+            arg = first_arg(masked, text, open_idx)
+            arg_text = text[arg[0]:arg[1]] if arg else None
+            if name in self.t_names:
+                if arg_text is not None:
+                    self.t_args.append((arg_text, name))
+                continue
+            if not m.group(1):
+                self.calls.setdefault(name, []).append(arg_text)
+        for name in self.functions:
+            for m in re.finditer(r"(?<![\w$.])%s(?![\w$])" % re.escape(name), masked):
+                rest = masked[m.end():m.end() + 40]
+                before = masked[max(0, m.start() - 12):m.start()]
+                if re.match(r"\s*(?:<[^<>()]*>)?\s*\(", rest) or re.match(r"\s*(?::[^=\n]{0,80})?=(?!=)", rest) \
+                        or re.search(r"\b(?:function|const|let|var)\s*$", before):
+                    continue
+                self.value_refs.add(name)
+        for m in re.finditer(r"(?<![\w$.])(?:(?:const|let|var)\s+)?(%s)\s*(?::[^=\n;]{0,80})?=(?![=>])" % IDENT, masked):
+            name = m.group(1)
+            if name in ("const", "let", "var"):
+                continue
+            a = m.end()
+            end = statement_end(masked, a, text=text)
+            self.bindings.setdefault(name, []).append(text[a:end])
+        for m in re.finditer(r"(?:(?<=[{,])|(?<=[{,]\s)|^)\s*['\"]?(%s)['\"]?\s*(\??):(?!:)" % IDENT, masked, re.M):
+            if m.group(2):
+                continue  # `prop?: 型` は型注釈
+            a = m.end()
+            b = top_level_split(masked, a, statement_end(masked, a, stop_at_close=True, text=text), re.compile(r","))[0][1]
+            value = text[a:b].strip()
+            if TYPE_ONLY_RE.match(value):
+                continue
+            self.props.setdefault(m.group(1), []).append(value)
+
+
+def statement_end(masked, a, stop_at_close=False, text=None):
+    """a から始まる式の終わり（深さ 0 の `;`・改行の後に続かない行末、または外側の閉じ括弧）。"""
+    depth, k, n = 0, a, len(masked)
+    while k < n:
+        ch = masked[k]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            if depth == 0:
+                return k
+            depth -= 1
+        elif depth == 0 and ch == ";":
+            return k
+        elif depth == 0 and ch == "\n":
+            nxt = masked[k + 1:k + 200].lstrip()
+            prev = (text if text is not None else masked)[a:k].rstrip()
+            if prev and not (nxt[:1] in ("?", ":", "+", ".", "|", "&") or prev[-1:] in ("?", ":", "+", "=", "(", ",", "|", "&")):
+                return k
+        elif stop_at_close and depth == 0 and ch == ",":
+            return k
+        k += 1
+    return n
+
+
+def ternary_split(masked, a, b):
+    """深さ 0 の最初の三項演算子の (真の枝, 偽の枝)。無ければ None。"""
+    depth, k, q = 0, a, None
+    nested = 0
+    while k < b:
+        ch = masked[k]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif depth == 0 and ch == "?":
+            nxt = masked[k + 1:k + 2]
+            prev = masked[k - 1:k] if k > a else ""
+            if nxt in (".", "?") or prev == "?" or nxt == "=" :
+                k += 2 if nxt in (".", "?", "=") else 1
+                continue
+            if q is None:
+                q = k
+            else:
+                nested += 1
+        elif depth == 0 and ch == ":" and q is not None:
+            if nested == 0:
+                return (q + 1, k), (k + 1, b)
+            nested -= 1
+        k += 1
+    return None
+
+
+class Resolver:
+    """式 → 照合の型の一覧（WILD は任意の文字列）か、解けなければ None。"""
+
+    def __init__(self, idx, ctx):
+        self.idx = idx
+        self.ctx = ctx
+
+    def text(self, text, depth=0, seen=frozenset()):
+        if text is None or depth > 8:
+            return None
+        s = seg_of(text.strip())
+        return self.expr(s, 0, len(s.masked), depth, seen)
+
+    def expr(self, s, a, b, depth, seen):
+        m, t = s.masked, s.text
+        while a < b and t[a].isspace():
+            a += 1
+        while b > a and t[b - 1].isspace():
+            b -= 1
+        if a >= b:
+            return None
+        # 型注釈・非 null・括弧
+        for part in top_level_split(m, a, b, re.compile(r"\s+as\s+|\s+satisfies\s+"))[:1]:
+            if part != (a, b):
+                return self.expr(s, part[0], part[1], depth, seen)
+        if m[b - 1] == "!":
+            return self.expr(s, a, b - 1, depth, seen)
+        if m[a] == "(" and close_paren(m, a) == b - 1:
+            return self.expr(s, a + 1, b - 1, depth, seen)
+        # 三項演算子（入れ子は右の枝で再帰する）
+        split = ternary_split(m, a, b)
+        if split is not None:
+            (x1, y1), (x2, y2) = split
+            left = self.expr(s, x1, y1, depth, seen)
+            right = self.expr(s, x2, y2, depth, seen)
+            return None if left is None or right is None else sorted(set(left) | set(right))
+        # 既定値の両辺
+        alt = top_level_split(m, a, b, re.compile(r"\?\?|\|\|"))
+        if len(alt) > 1:
+            out = set()
+            for x, y in alt:
+                r = self.expr(s, x, y, depth, seen)
+                if r is None:
+                    return None
+                out |= set(r)
+            return sorted(out)
+        # 連結
+        plus = top_level_split(m, a, b, re.compile(r"\+(?![+=])"))
+        if len(plus) > 1:
+            return self.concat([self.piece(s, x, y) for x, y in plus], depth, seen)
+        # computed(() => 式) / () => 式
+        mm = re.match(r"(?:computed\s*(?:<[^<>()]*>)?\s*\(\s*)?\(\s*\)\s*=>\s*", t[a:b])
+        if mm and mm.end() <= len(m[a:b].rstrip()):
+            inner_end = b - 1 if t[a:b].startswith("computed") and m[b - 1] == ")" else b
+            return self.expr(s, a + mm.end(), inner_end, depth, seen)
+        return self.concat([self.piece(s, a, b)], depth, seen)
+
+    def piece(self, s, a, b):
+        """("lit", 値) か ("expr", 本文)。"""
+        for la, lb, v in s.lits:
+            if la == a and lb == b:
+                return ("lit", v)
+        return ("expr", re.sub(r"\s+", "", s.text[a:b]))
+
+    def concat(self, pieces, depth, seen):
+        """断片の列（文字列・テンプレート・式）を型の一覧にする。先頭の式が解けなければ None。"""
+        alts = []
+        first = True
+        for kind, v in pieces:
+            parts = re.split(r"(\x00[^\x01]*\x01)", v) if kind == "lit" else ["\x00" + v + "\x01"]
+            for part in (p for p in parts if p != ""):
+                if not part.startswith("\x00"):
+                    alts.append([part])
+                    first = False
+                    continue
+                expr = re.sub(r"\s+", "", part[1:-1])
+                values = self.placeholder(expr, depth, seen)
+                if values is None:
+                    if first:
+                        return None
+                    values = [WILD]
+                alts.append(values)
+                first = False
+        total = 1
+        for x in alts:
+            total *= max(1, len(x))
+        if total > MAX_COMBOS:
+            alts = [x if len(x) == 1 else [WILD] for x in alts]
+        return sorted({"".join(c) for c in itertools.product(*alts)})
+
+    def placeholder(self, expr, depth, seen):
+        """${式} の値の一覧。解けなければ None。"""
+        ctx, idx = self.ctx, self.idx
+        rule = ctx.rules.get((idx.rel, expr))
+        if rule is not None:
+            ctx.used_rules.add((idx.rel, expr))
+            return [str(v) for v in rule.resolve(ctx.catalogs)]
+        if expr in seen:
+            return None
+        seen = seen | {expr}
+        if re.fullmatch(r"\x00[^\x01]*\x01|['\"`].*", expr):
+            return self.text(expr, depth + 1, seen)
+        if not MEMBER_RE.match(expr.replace("?.", ".")):
+            # 呼び出し・演算などの式は、その場で解ける形（文字列の組み合わせ）なら解く
+            return self.text(expr, depth + 1, seen) if any(c in expr for c in "'\"`") else None
+        name = re.sub(r"\.value$", "", expr.replace("?.", "."))
+        if "." not in name:
+            out = set()
+            fns = idx.params.get(name, set())
+            if fns:
+                for fn in fns:
+                    args = idx.calls.get(fn, [])
+                    if fn in idx.exported or fn in idx.value_refs or not args:
+                        return None
+                    for arg in args:
+                        r = self.text(arg, depth + 1, seen)
+                        if r is None:
+                            return None
+                        out |= set(r)
+                return sorted(out)
+            values = idx.bindings.get(name)
+            if not values:
+                return None
+            for v in values:
+                r = self.text(v, depth + 1, seen)
+                if r is None:
+                    return None
+                out |= set(r)
+            return sorted(out)
+        prop = name.rsplit(".", 1)[1]
+        values = idx.props.get(prop)
+        if not values:
+            return None
+        out = set()
+        for v in values:
+            r = self.text(v, depth + 1, seen)
+            if r is None:
+                return None
+            out |= set(r)
+        return sorted(out)
+
+
+def display_of(text):
+    """翻訳関数の引数の式を台帳に載せる形（文字列は中身、テンプレートは ${..}、それ以外の断片は ${式}）にする。"""
+    s = seg_of(text.strip())
+    m, t = s.masked, s.text
     out = []
-    for code, static_attr in segments(sf):
-        if static_attr:
-            out.append((code, None))
-            continue
-        masked, lits = deps.lex(code)
-        for s, _e, v in lits:
-            out.append((v, call_before(masked, s)))
-    return out
+    for a, b in top_level_split(m, 0, len(m), re.compile(r"\+(?![+=])")):
+        while a < b and t[a].isspace():
+            a += 1
+        while b > a and t[b - 1].isspace():
+            b -= 1
+        lit = [v for la, lb, v in s.lits if (la, lb) == (a, b)]
+        out.append(display(lit[0]) if lit else "${" + re.sub(r"\s+", "", t[a:b]) + "}")
+    return "".join(out)
 
 
-def function_params(sf):
-    """名前付き関数の第 1 引数 → 関数名の集合（`function f(x` / `const f = (x` / `const f = x =>`）。"""
-    text = "\n".join(body for _off, body in sf.scripts) if sf.is_vue else sf.text
-    params = {}
-    for rx in (r"\bfunction\s+([A-Za-z_$][\w$]*)\s*(?:<[^<>()]*>)?\(\s*([A-Za-z_$][\w$]*)",
-               r"\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]{0,80})?=\s*(?:async\s*)?\(\s*([A-Za-z_$][\w$]*)",
-               r"\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>"):
-        for m in re.finditer(rx, text):
-            params.setdefault(m.group(2), set()).add(m.group(1))
-    return params
-
-
-def as_pattern(v):
-    """テンプレート文字列の値を照合用の型にする（${} を * に）。"""
-    return PH_RE.sub("*", v)
-
-
-def pattern_regex(pat):
-    return re.compile("^" + re.escape(pat).replace(r"\*", "[^.]*") + "$")
+def display(v):
+    return v.replace("\x00", "${").replace("\x01", "}")
 
 
 class Ctx:
@@ -275,56 +628,22 @@ class Ctx:
         self.catalogs = catalogs
         self.rules = rules
         self.used_rules = set()
+        self.keys = sorted(msgs)
         self.by_top = {}
-        for k in sorted(msgs):
+        for k in self.keys:
             self.by_top.setdefault(k.split(".")[0], []).append(k)
 
     def match(self, pat, subtree=False):
-        """照合の型 pat（* は `.` を含まない任意の文字列）に当たる実在のキー。subtree は tm() の部分木（pat の下の全キー）も含む。"""
+        """照合の型 pat（WILD は `.` を含む任意の文字列）に当たる実在のキー。subtree は pat の下の全キーも含む。"""
+        body = re.escape(pat).replace(re.escape(WILD), ".*")
+        rx = re.compile("^" + body + (r"(?:\..*)?$" if subtree else "$"), re.S)
         top = pat.split(".")[0]
-        if "*" in top or top not in self.by_top:
-            return []
-        body = re.escape(pat).replace(r"\*", "[^.]*")
-        rx = re.compile("^" + body + "$")
-        sub = re.compile("^" + body + r"\.") if subtree else None
-        return [k for k in self.by_top[top] if rx.match(k) or (sub is not None and sub.match(k))]
-
-
-def expand_template(v, rel, sf_params, call_args, ctx):
-    """テンプレート文字列 v の展開。[照合の型] か、先頭が解けなければ None。"""
-    parts = re.split(r"(\x00[^\x01]*\x01)", v)
-    alts = []
-    for i, part in enumerate(p for p in parts if p != ""):
-        if not part.startswith("\x00"):
-            alts.append([part])
-            continue
-        expr = re.sub(r"\s+", "", part[1:-1])
-        rule = ctx.rules.get((rel, expr))
-        if rule is not None:
-            ctx.used_rules.add((rel, expr))
-            alts.append(rule.resolve(ctx.catalogs))
-            continue
-        values = []
-        for fn in sorted(sf_params.get(expr, ())):
-            values += [as_pattern(x) for x in call_args.get(fn, ())]
-        if values:
-            alts.append(sorted(set(values)))
-        elif i == 0:
-            return None
-        else:
-            alts.append(["*"])
-    combos = list(itertools.product(*alts))
-    if len(combos) > 2000:
-        raise SystemExit(f"動的キーの展開が多すぎる（{len(combos)} 通り）: {rel} {display(v)}。展開規則を見直すこと")
-    return sorted({"".join(c) for c in combos})
-
-
-def display(v):
-    return v.replace("\x00", "${").replace("\x01", "}")
+        pool = self.by_top.get(top, []) if WILD not in top else self.keys
+        return [k for k in pool if rx.match(k)]
 
 
 def scan_fe(root, ctx):
-    """({キー: 参照する到達ファイルの集合}, {(ファイル, テンプレート): 件数})。"""
+    """({キー: 参照する到達ファイルの集合}, {(ファイル, 式): 件数})。"""
     fe = os.path.normpath(os.path.join(root, FE_REL))
     files = scl.load_files(fe)
     widgets = os.path.join(root, WIDGETS_REL)
@@ -334,28 +653,38 @@ def scan_fe(root, ctx):
     for p in sorted(scl.reached_files(fe, files, entries, skip)):
         sf = files[p]
         rel = os.path.relpath(p, fe).replace(os.sep, "/")
-        lits = file_literals(sf)
-        params = function_params(sf)
-        call_args = {}
-        for v, call in lits:
-            if call:
-                call_args.setdefault(call, []).append(v)
+        idx = FileIndex(sf, rel)
+        res = Resolver(idx, ctx)
         keys = set()
-        for v, call in lits:
-            subtree = call == "tm"
-            if "\x00" not in v:
-                # `.` を含まない 1 語の文字列（'empty' など）は一般語と区別できないので数えない
-                keys.update(ctx.match(v, subtree=subtree) if KEY_HEAD_RE.match(v) else [])
+        # 翻訳関数・keypath: 解けたら照合、解けなければ動的キー（翻訳関数の包みの中の素通しは呼び出し側で照合済み）
+        bare = {}
+        for arg, _name in idx.t_args:
+            bare[arg.strip()] = bare.get(arg.strip(), 0) + 1
+        passthrough = {p for p, n in idx.wrappers.items() if p not in idx.bindings and bare.get(p) == n}
+        for arg, name in idx.t_args:
+            if arg.strip() in passthrough:
                 continue
-            pats = expand_template(v, rel, params, call_args, ctx)
+            pats = res.text(arg)
             if pats is None:
-                if call in T_CALLS:
-                    k = (rel, display(v))
-                    dynamic[k] = dynamic.get(k, 0) + 1
+                k = (rel, display_of(arg))
+                dynamic[k] = dynamic.get(k, 0) + 1
                 continue
             for pat in pats:
-                if "." in pat:
-                    keys.update(ctx.match(pat, subtree=subtree))
+                keys.update(ctx.match(pat, subtree=name in SUBTREE_CALLS))
+        # 翻訳関数に渡さない文字列: `.` を含み実在のキーに当たるもの（テンプレートは解けたものだけ）
+        for s, kind in idx.segs:
+            if kind in ("keypath", "keypath-bound"):
+                continue
+            lits = [(0, len(s.text), s.text)] if kind == "static" else s.lits
+            for _a, _b, v in lits:
+                if "\x00" not in v:
+                    if "." in v and v in ctx.msgs:
+                        keys.add(v)
+                    continue
+                pats = res.concat([("lit", v)], 0, frozenset())
+                for pat in pats or ():
+                    if "." in pat.split(WILD)[0] or ("." in pat and WILD not in pat.split(".")[0]):
+                        keys.update(ctx.match(pat))
         for k in keys:
             refs.setdefault(k, set()).add(rel)
     return refs, dynamic
@@ -737,10 +1066,24 @@ def default_reason(kind, target, msgs_keys=frozenset()):
             return "要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認）"
         return "要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）"
     if kind == KIND_DYNAMIC:
-        return "要確認: 先頭の変数が解けない動的キー（展開規則を足すか、展開できない理由を書く）"
+        return "要確認: 展開できない。" + dynamic_reason(target.split(" ", 1)[1] if " " in target else target)
     if kind == KIND_MARK:
         return "要確認: BE の分類表の印を確かめる"
     return "要確認: 範囲内での参照の実効を確かめる（S5d の凍結表と同じ）"
+
+
+def dynamic_reason(expr):
+    """展開できない動的キーの式の形ごとの理由（キー文字列そのものが到達ファイルに書かれていれば、文言として別に数えている）。"""
+    tail = "（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）"
+    if "asParameters<typeofrt>" in expr:
+        return "tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）"
+    if re.search(r"(?i)error|errors\.|failure|STALE_MESSAGE_KEYS|UNKNOWN_OUTCOME_KEYS|OUTCOME_KEYS|REASON_KEYS", expr):
+        return "検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）" + tail
+    if "(" in expr:
+        return "関数の戻り値（別ファイルの関数や引数ごとの分岐）" + tail
+    if re.search(r"\.(?:labelKey|descriptionKey|noteKey|scopeNameKey|key|path)\}$|\[", expr):
+        return "対応表の要素（ループ変数・props・別ファイルの表）" + tail
+    return "変数（props・ref・引数・別ファイルの値）" + tail
 
 
 def render_ledger(found, ledger, msgs_keys=frozenset()):

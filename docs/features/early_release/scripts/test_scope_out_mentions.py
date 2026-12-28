@@ -292,7 +292,7 @@ class FixtureTest(unittest.TestCase):
 
     # --- 動的キーの展開 -----------------------------------------------------------------------
 
-    def test_動的キーは既定で実在するキーの1段に展開する(self):
+    def test_動的キーは既定で実在するキーの下の全てに展開する(self):
         self.page("""\
             <script setup lang="ts">
             const { t } = useI18n()
@@ -324,9 +324,10 @@ class FixtureTest(unittest.TestCase):
             const c = () => t(`guide.${part}`)
             </script>
             """)
-        # 規則が無ければ 1 段の全キーに展開する（範囲外の MANAGE_FILES・shift・reservation、guide.intro も届く）
+        # 規則が無ければ下の全キーに展開する（範囲外の MANAGE_FILES・shift・reservation、guide の下の全キーも届く）
         self.assertEqual(self.mentions(), {"perm.MANAGE_FILES": "ファイル管理", "mod.shift": "シフト",
-                                           "mod.reservation": "予約・店舗", "guide.intro": "試合"})
+                                           "mod.reservation": "予約・店舗", "guide.intro": "試合",
+                                           "guide.steps.step2": "共有ファイル"})
         self.rules = {
             ("components/my/MyCard.vue", "p.name"): som.Catalog("permission"),
             ("components/my/MyCard.vue", "m.slug"): som.Catalog("module"),
@@ -379,8 +380,9 @@ class FixtureTest(unittest.TestCase):
             """)
         found = self.scan()
         rows = {t: r for (k, t), r in found.items() if k == som.KIND_DYNAMIC}
-        # 先頭が解けないテンプレートを翻訳関数に渡したものだけ（変数そのもの・翻訳関数に渡さない文字列は数えない）
-        self.assertEqual(list(rows), ["components/my/MyCard.vue ${prefix.value}.title"])
+        # 翻訳関数に渡した式のうち先頭が解けないもの（テンプレート・変数そのもの）。翻訳関数に渡さない文字列は数えない
+        self.assertEqual(sorted(rows), ["components/my/MyCard.vue ${prefix.value}.title",
+                                        "components/my/MyCard.vue ${someKey}"])
         self.assertEqual(rows["components/my/MyCard.vue ${prefix.value}.title"]["count"], 1)
         new, _ = self.check()
         self.assertIn((som.KIND_DYNAMIC, "components/my/MyCard.vue ${prefix.value}.title"), [(k, t) for k, t, *_ in new])
@@ -423,6 +425,98 @@ class FixtureTest(unittest.TestCase):
         os.remove(os.path.join(self.root, "backend/src/main/java/com/mannschaft/app/dashboard/WidgetKey.java"))
         with self.assertRaises(SystemExit):
             self.scan()
+
+
+# 鍵を集める全経路の表（Codex 検分 #6697 P2-1〜3 と不変条件「判断できないキーは必ず動的キーとして台帳へ。黙って捨てない」）。
+# (名前, ページの本文, 期待する文言 {キー: 内容}, 期待する動的キーの式の一覧)
+F = "components/my/MyCard.vue"
+COLLECTION_CASES = [
+    ("P2-1 リテラルと束縛した変数を渡す呼び出しの両方を展開する",
+     "const label = (k: string) => t(`guide.${k}`)\nlabel('title')\nconst x = 'intro'\nlabel(x)\n",
+     {"guide.intro": "試合"}, []),
+    ("P2-1 解けない引数の呼び出しが 1 件でもあれば既定の展開に戻す（先頭でない変数）",
+     "const label = (k: string) => t(`guide.${k}`)\nlabel('title')\nlabel(props.k)\n",
+     {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
+    ("P2-1 解けない引数の呼び出しが 1 件でもあれば動的キー（先頭の変数）",
+     "const f = (k: string) => t(k)\nf('guide.title')\nf(props.k)\n",
+     {}, ["${k}"]),
+    ("P2-1 関数を値として渡すと呼び出しが見えないので既定の展開に戻す",
+     "const g = (k: string) => t(`guide.${k}`)\ng('title')\nconst ys = keys.map(g)\n",
+     {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
+    ("P2-1 export した関数は他のファイルから呼ばれるので先頭が解けない",
+     "export function g(k: string) { return t(`${k}.intro`) }\ng('guide')\n",
+     {}, ["${k}.intro"]),
+    ("P2-2 tm に最上位の名前空間を渡すと部分木を辿る",
+     "const all = tm('guide')\n",
+     {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
+    ("P2-2 t に 1 語のキー",
+     "const v = t('empty')\n",
+     {"empty": "有料"}, []),
+    ("P2-3 先頭の階層に固定文字と変数が混ざるテンプレート",
+     "const v = t(`gui${suffix}.intro`)\n",
+     {"guide.intro": "試合"}, []),
+    ("文字列の連結",
+     "const v = t('guide.' + part)\n",
+     {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
+    ("先頭が変数の連結は動的キー",
+     "const v = t(prefix + '.intro')\n",
+     {}, ["${prefix}.intro"]),
+    ("変数そのものは束縛を辿る（const・computed・as）",
+     "const k = 'guide.intro'\nconst c = computed(() => 'guide.steps.step2')\nconst v = t(k) + t(c.value as string)\n",
+     {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
+    ("束縛を辿れない変数は動的キー",
+     "const v = t(props.labelKey)\n",
+     {}, ["${props.labelKey}"]),
+    ("同じファイルの対応表のプロパティを辿る",
+     "const items = [{ labelKey: 'guide.title' }, { labelKey: 'guide.intro' }]\nconst v = items.map((i) => t(i.labelKey))\n",
+     {"guide.intro": "試合"}, []),
+    ("三項演算子と既定値の枝",
+     "const v = t(ok ? 'guide.title' : 'guide.intro') + t(a ?? 'plain.ok')\n",
+     {"guide.intro": "試合"}, ["${a??'plain.ok'}"]),
+    ("翻訳関数の包みの中の素通しは呼び出し側で照合する",
+     "const tt = useNuxtApp().$i18n\nconst t = (key: string) => tt.t(key)\nconst v = t('guide.intro') + t(props.k)\n",
+     {"guide.intro": "試合"}, ["${props.k}"]),
+    ("包みの引数と同じ名前を別の呼び出しにも渡していれば素通しとみなさない",
+     "const t = (key: string) => useNuxtApp().$i18n.t(key)\nconst w = keys.map((key) => te(key))\n",
+     {}, ["${key}"]),
+    ("te・rt・$t も翻訳関数",
+     "const v = te(`${p}.x`) && rt(`${q}.y`) && $t(`${r}.z`)\n",
+     {}, ["${p}.x", "${q}.y", "${r}.z"]),
+]
+TEMPLATE_CASES = [
+    ("i18n-t の静的な keypath（1 語を含む）",
+     '<template><i18n-t keypath="guide.intro" /><i18n-t keypath="empty" /></template>\n',
+     {"guide.intro": "試合", "empty": "有料"}, []),
+    ("i18n-t の束縛した keypath が解けなければ動的キー",
+     '<template><i18n-t :keypath="props.k" /></template>\n',
+     {}, ["${props.k}"]),
+    ("テンプレートの式の中の翻訳関数",
+     '<template><span :title="t(`gui${s}.intro`)">{{ $t(x.y) }}</span></template>\n',
+     {"guide.intro": "試合"}, ["${x.y}"]),
+]
+
+
+class CollectionPathTest(FixtureTest):
+    """鍵を集める経路ごとに「展開した」か「動的キーとして台帳へ送った」かのどちらかになる（黙って捨てない）。"""
+
+    def run_case(self, body, want_text, want_dynamic):
+        self.page(body)
+        found = self.scan()
+        text = {t: r["content"] for (k, t), r in found.items() if k == som.KIND_TEXT}
+        dynamic = sorted(t[len(F) + 1:] for (k, t) in found if k == som.KIND_DYNAMIC and t.startswith(F + " "))
+        self.assertEqual(text, want_text)
+        self.assertEqual(dynamic, sorted(want_dynamic))
+
+    def test_スクリプトの経路(self):
+        for name, code, want_text, want_dynamic in COLLECTION_CASES:
+            with self.subTest(name=name):
+                self.run_case('<script setup lang="ts">\nconst { t, te, tm, rt } = useI18n()\n' + code + "</script>\n",
+                              want_text, want_dynamic)
+
+    def test_テンプレートの経路(self):
+        for name, body, want_text, want_dynamic in TEMPLATE_CASES:
+            with self.subTest(name=name):
+                self.run_case(body, want_text, want_dynamic)
 
 
 class RepositoryLedgerTest(unittest.TestCase):
