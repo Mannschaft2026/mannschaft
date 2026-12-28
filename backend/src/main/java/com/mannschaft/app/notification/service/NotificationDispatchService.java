@@ -1,9 +1,11 @@
 package com.mannschaft.app.notification.service;
 
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.NotificationSourceTypeMapper;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.notification.NotificationMapper;
+import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.NotificationType;
 import com.mannschaft.app.notification.dto.NotificationResponse;
@@ -20,6 +22,7 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
+import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -227,6 +230,102 @@ public class NotificationDispatchService {
         }
         log.debug("チャンク配信完了: type={}, scopeType={}, chunkSize={}, delivered={}",
                 type, scopeType, chunk.size(), delivered);
+    }
+
+    /** 確定済みの自動リマインドの WebSocket 用スナップショット。 */
+    public record ReminderWebSocketMessage(ReminderPushNotification notification) {
+        public static ReminderWebSocketMessage from(NotificationEntity notification) {
+            return new ReminderWebSocketMessage(ReminderPushNotification.from(notification));
+        }
+    }
+
+    /** 自動リマインドの本文と受信者情報。受信箱から読み取った値で構成する。 */
+    public record ReminderPushNotification(Long id, Long userId, String notificationType,
+                                           NotificationPriority priority, String title, String body,
+                                           String sourceType, Long sourceId, NotificationScopeType scopeType,
+                                           Long scopeId, String actionUrl, Boolean isRead, OffsetDateTime createdAt) {
+        public static ReminderPushNotification from(NotificationEntity n) {
+            return new ReminderPushNotification(n.getId(), n.getUserId(), n.getNotificationType(),
+                    n.getPriority(), n.getTitle(), n.getBody(), n.getSourceType(), n.getSourceId(),
+                    n.getScopeType(), n.getScopeId(), n.getActionUrl(), n.getIsRead(),
+                    n.getCreatedAt() == null ? null : n.getCreatedAt()
+                            .atZone(UserZoneLocalDateTimeParser.SERVER_ZONE)
+                            .toOffsetDateTime());
+        }
+
+        // 既存の経路と同じマッパー・ペイロード生成を使うための非永続スナップショット。
+        private NotificationEntity toNotificationSnapshot() {
+            return NotificationEntity.builder()
+                    .id(id).userId(userId).notificationType(notificationType).priority(priority)
+                    .title(title).body(body).sourceType(sourceType).sourceId(sourceId)
+                    .scopeType(scopeType).scopeId(scopeId).actionUrl(actionUrl).isRead(isRead)
+                    .createdAt(createdAt == null ? null : createdAt.toLocalDateTime()).build();
+        }
+
+        @Override
+        public String toString() {
+            return "ReminderPushNotification[id=" + id + "]";
+        }
+    }
+
+    /** 送信時に確認済みの購読情報。鍵とエンドポイントをログに出さない。 */
+    public record ReminderPushSubscription(Long id, Long userId, String endpoint, String p256dhKey, String authKey) {
+        public static ReminderPushSubscription from(PushSubscriptionEntity subscription) {
+            return new ReminderPushSubscription(subscription.getId(), subscription.getUserId(),
+                    subscription.getEndpoint(), subscription.getP256dhKey(), subscription.getAuthKey());
+        }
+
+        private PushSubscriptionEntity toSubscriptionSnapshot() {
+            return PushSubscriptionEntity.builder().id(id).userId(userId).endpoint(endpoint)
+                    .p256dhKey(p256dhKey).authKey(authKey).build();
+        }
+
+        @Override
+        public String toString() {
+            return "ReminderPushSubscription[id=" + id + "]";
+        }
+    }
+
+    /**
+     * 確定済みの自動リマインドを WebSocket へ通知する。
+     * プッシュは同じ取引で作成された送信予約から処理するため、ここでは購読を取得しない。
+     */
+    @Async("notification-fanout-pool")
+    public void dispatchReminderWebSocketBatch(List<ReminderWebSocketMessage> chunk) {
+        if (chunk == null || chunk.isEmpty()) {
+            return;
+        }
+        ReminderPushNotification first = chunk.getFirst().notification();
+        NotificationEntity sample = first.toNotificationSnapshot();
+        Set<Long> beyondCap = first.scopeType() == NotificationScopeType.TEAM
+                ? scopeContentAccessGate.findUserIdsBeyondTeamContentCap(first.scopeId(), chunk.stream()
+                        .map(message -> message.notification().userId()).distinct().toList())
+                : Set.of();
+        for (ReminderWebSocketMessage message : chunk) {
+            NotificationEntity reminder = message.notification().toNotificationSnapshot();
+            try {
+                if (!isOutsideChunkTeamCap(reminder, sample, beyondCap) && isAccessibleForRecipient(reminder)) {
+                    sendViaWebSocket(reminder);
+                }
+            } catch (RuntimeException failure) {
+                log.warn("リマインドのWebSocket配信判定に失敗: notificationId={}", reminder.getId(), failure);
+            }
+        }
+    }
+
+    /**
+     * 送信予約ワーカーが現在の受信資格と既読を照合したあとに、指定された一購読に送信する。
+     * 購読先の所有者は送出境界でも照合する。
+     */
+    public WebPushService.PushAttempt sendReminderPushOnce(
+            ReminderPushNotification notification, ReminderPushSubscription subscription) {
+        if (notification.userId() == null || !notification.userId().equals(subscription.userId())) {
+            log.warn("購読先の所有者不一致でリマインドのWebPushを抑止: notificationId={}, subscriptionId={}",
+                    notification.id(), subscription.id());
+            return new WebPushService.PushAttempt(WebPushService.PushStatus.PERMANENT_FAILURE, null);
+        }
+        return webPushService.sendPushOnce(subscription.toSubscriptionSnapshot(),
+                webPushPayloadFactory.build(notification.toNotificationSnapshot()));
     }
 
     /**
