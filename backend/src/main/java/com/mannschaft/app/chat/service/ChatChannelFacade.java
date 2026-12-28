@@ -1,11 +1,5 @@
 package com.mannschaft.app.chat.service;
 
-import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
-import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
-import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
-import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
-
 import com.mannschaft.app.chat.ChatErrorCode;
 import com.mannschaft.app.chat.dto.AddMemberRequest;
 import com.mannschaft.app.chat.dto.ChangeRoleRequest;
@@ -42,9 +36,7 @@ public class ChatChannelFacade {
     private final ChatMemberService memberService;
     private final ChatChannelAccessGuard channelAccessGuard;
     private final ChatGroupDmDerivedNameResolver derivedNameResolver;
-    private final ScopeLifecycleLockService scopeLifecycleLockService;
-    private final TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
-    private final OrganizationWaiverScopeLifecycleQuery organizationLifecycleQuery;
+    private final ChatChannelLifecycleAccess channelLifecycleAccess;
 
     /**
      * チャンネル詳細を取得する。メンバーシップ管理種別ではチャンネルメンバーであることを要求する
@@ -59,23 +51,10 @@ public class ChatChannelFacade {
     /** チャンネルを更新する（スコープ ADMIN 以上、DM / GROUP_DM はチャンネル OWNER）。 */
     public ChannelResponse updateChannel(Long channelId, UpdateChannelRequest request, Long userId) {
         ChatChannelEntity channel = channelService.findChannelOrThrow(channelId);
-        ChatChannelMutationScope scope = ChatChannelMutationScope.of(channel);
-        long generation = scope.lifecycleKind() == null || !scope.hasValidParent() ? 0L
-                : scopeLifecycleLockService.readGeneration(scope.lifecycleKind(), scope.lifecycleId());
+        ChatChannelMutationScope.Snapshot snapshot = channelLifecycleAccess.capture(channel);
         channelAccessGuard.requireChannelAdminAccess(channel, userId);
-        if (!scope.hasValidParent()) {
-            throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
-        }
-        if (scope.lifecycleKind() != null) {
-            boolean alive = (scope.lifecycleKind() == ScopeLifecycleKind.TEAM
-                    ? teamLifecycleQuery.readCommittedState(scope.lifecycleId())
-                    : organizationLifecycleQuery.readCommittedState(scope.lifecycleId()))
-                    .filter(state -> !state.deleted()).isPresent();
-            if (!alive) {
-                throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
-            }
-        }
-        return channelService.updateChannel(channelId, request, userId, scope, generation);
+        channelLifecycleAccess.requireParentPresent(snapshot, ChatErrorCode.CHANNEL_NOT_FOUND);
+        return channelService.updateChannel(channelId, request, userId, snapshot.scope(), snapshot.generation());
     }
 
     /** チャンネルを削除する（論理削除。権限は更新と同じ）。 */
