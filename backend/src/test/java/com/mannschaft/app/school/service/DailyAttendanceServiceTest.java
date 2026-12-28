@@ -1,5 +1,6 @@
 package com.mannschaft.app.school.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.schedule.AttendanceStatus;
 import com.mannschaft.app.school.dto.AttendanceHistoryItem;
@@ -53,6 +54,9 @@ import org.mockito.ArgumentCaptor;
  */
 @ExtendWith(MockitoExtension.class)
 class DailyAttendanceServiceTest {
+
+    @Mock
+    private ScopeLifecycleLockService scopeLifecycleLockService;
 
     @Mock
     private DailyAttendanceRecordRepository dailyAttendanceRecordRepository;
@@ -122,12 +126,12 @@ class DailyAttendanceServiceTest {
             ReflectionTestUtils.setField(request, "entries", List.of(entry1, entry2, entry3));
 
 
-            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID))
+            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID, List.of()))
                     .willReturn(List.of(1001L, 1002L, 1003L));
 
             // Act
             DailyRollCallSummary summary = dailyAttendanceService.submitDailyRollCall(
-                    TEAM_ID, request, OPERATOR_USER_ID);
+                    TEAM_ID, request, OPERATOR_USER_ID, 0L);
 
             // Assert
             assertThat(summary.getAttendanceDate()).isEqualTo(ATTENDANCE_DATE);
@@ -160,12 +164,12 @@ class DailyAttendanceServiceTest {
             ReflectionTestUtils.setField(request, "entries", List.of(entry));
 
 
-            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID))
+            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID, List.of()))
                     .willReturn(List.of(10L));
 
             // Act
             DailyRollCallSummary summary = dailyAttendanceService.submitDailyRollCall(
-                    TEAM_ID, request, OPERATOR_USER_ID);
+                    TEAM_ID, request, OPERATOR_USER_ID, 0L);
 
             // Assert
             assertThat(summary.getTotalCount()).isEqualTo(1);
@@ -189,12 +193,12 @@ class DailyAttendanceServiceTest {
             ReflectionTestUtils.setField(request, "attendanceDate", ATTENDANCE_DATE);
             ReflectionTestUtils.setField(request, "entries", List.of(entry));
 
-            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID))
+            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID, List.of()))
                     .willReturn(List.of(2001L));
 
             // Act
             DailyRollCallSummary summary = dailyAttendanceService.submitDailyRollCall(
-                    TEAM_ID, request, OPERATOR_USER_ID);
+                    TEAM_ID, request, OPERATOR_USER_ID, 0L);
 
             // Assert
             assertThat(summary.getPresentCount()).isEqualTo(1);
@@ -228,11 +232,11 @@ class DailyAttendanceServiceTest {
             given(familyAttendanceNoticeRepository.findAllById(any())).willReturn(List.of(notice));
 
             assertThatThrownBy(() -> dailyAttendanceService.submitDailyRollCall(
-                    TEAM_ID, requestOf(entry), OPERATOR_USER_ID))
+                    TEAM_ID, requestOf(entry), OPERATOR_USER_ID, 0L))
                     .isInstanceOfSatisfying(BusinessException.class, ex ->
                             assertThat(ex.getErrorCode()).isEqualTo(SchoolErrorCode.FAMILY_NOTICE_MISMATCH));
 
-            verify(dailyRollCallBatchWriter, never()).save(any(), any(), any(), any());
+            verify(dailyRollCallBatchWriter, never()).save(any(), any(), any(), any(), any());
         }
 
         @Test
@@ -243,7 +247,7 @@ class DailyAttendanceServiceTest {
             given(familyAttendanceNoticeRepository.findAllById(any())).willReturn(List.of());
 
             assertThatThrownBy(() -> dailyAttendanceService.submitDailyRollCall(
-                    TEAM_ID, requestOf(entry), OPERATOR_USER_ID))
+                    TEAM_ID, requestOf(entry), OPERATOR_USER_ID, 0L))
                     .isInstanceOfSatisfying(BusinessException.class, ex ->
                             assertThat(ex.getErrorCode()).isEqualTo(SchoolErrorCode.FAMILY_NOTICE_MISMATCH));
         }
