@@ -17,7 +17,7 @@ const props = defineProps<{
 const { fetchDelegations, proxyCheckin } = useEventDelegationApi()
 const { t } = useI18n()
 
-const page = ref(1)
+const page = ref(0)
 const size = 20
 const delegations = ref<EventDelegationResponse[]>([])
 const total = ref(0)
@@ -30,8 +30,8 @@ async function load(): Promise<void> {
   errorMessage.value = null
   try {
     const res = await fetchDelegations(props.eventId, page.value, size)
-    delegations.value = res.data ?? []
-    total.value = res.total ?? 0
+    delegations.value = res.data.delegations
+    total.value = res.data.total
   } finally {
     loading.value = false
   }
@@ -96,11 +96,11 @@ watch(() => page.value, load)
       <!-- ページネーション -->
       <div v-if="total > size" class="mt-4 flex justify-center">
         <Paginator
-          :first="(page - 1) * size"
+          :first="page * size"
           :rows="size"
           :total-records="total"
           :rows-per-page-options="[]"
-          @page="(e: { page: number }) => { page = e.page + 1 }"
+          @page="(e: { page: number }) => { page = e.page }"
         />
       </div>
     </template>
