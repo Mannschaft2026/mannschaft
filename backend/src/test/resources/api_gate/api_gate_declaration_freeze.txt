@@ -151,7 +151,7 @@ HTTP|com.mannschaft.app.chat.controller.ChatReactionController|2|2
 HTTP|com.mannschaft.app.chat.controller.ChatReadController|1|1
 HTTP|com.mannschaft.app.chat.controller.ChatUploadController|2|2
 HTTP|com.mannschaft.app.circulation.controller.CirculationAdminController|5|5
-HTTP|com.mannschaft.app.circulation.controller.CirculationAttachmentController|4|4
+HTTP|com.mannschaft.app.circulation.controller.CirculationAttachmentController|5|5
 HTTP|com.mannschaft.app.circulation.controller.CirculationCommentController|3|3
 HTTP|com.mannschaft.app.circulation.controller.CirculationExportController|2|2
 HTTP|com.mannschaft.app.circulation.controller.CirculationRecipientController|4|4

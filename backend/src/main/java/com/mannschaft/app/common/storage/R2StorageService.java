@@ -99,6 +99,29 @@ public class R2StorageService implements StorageService {
     }
 
     @Override
+    public String generateDownloadUrl(String r2Key, Duration ttl, String downloadFileName) {
+        try {
+            GetObjectRequest objectRequest = GetObjectRequest.builder()
+                    .bucket(storageProperties.getBucket())
+                    .key(r2Key)
+                    .responseContentDisposition(DownloadContentDisposition.attachment(downloadFileName))
+                    .build();
+
+            GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
+                    .signatureDuration(ttl)
+                    .getObjectRequest(objectRequest)
+                    .build();
+
+            String url = s3Presigner.presignGetObject(presignRequest).url().toString();
+            log.debug("R2 Pre-signed download URL生成（保存名つき）");
+            return url;
+        } catch (Exception e) {
+            log.error("R2 Pre-signed download URL生成失敗（保存名つき）", e);
+            throw new BusinessException(StorageErrorCode.PRESIGNED_URL_FAILED, e);
+        }
+    }
+
+    @Override
     public void upload(String r2Key, byte[] data, String contentType) {
         try {
             PutObjectRequest request = PutObjectRequest.builder()

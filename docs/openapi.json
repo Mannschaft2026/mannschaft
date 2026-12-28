@@ -157596,6 +157596,47 @@
         }
       }
     },
+    "/api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url": {
+      "get": {
+        "tags": [
+          "回覧添付ファイル"
+        ],
+        "summary": "添付ファイルのダウンロード URL 取得",
+        "operationId": "getAttachmentDownloadUrl",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "attachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "発行成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCirculationAttachmentDownloadUrlResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/circulation-documents/{documentId}/status": {
       "get": {
         "tags": [
@@ -268120,6 +268161,26 @@
           },
           "url": {
             "type": "string"
+          }
+        }
+      },
+      "ApiResponseCirculationAttachmentDownloadUrlResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CirculationAttachmentDownloadUrlResponse"
+          }
+        }
+      },
+      "CirculationAttachmentDownloadUrlResponse": {
+        "type": "object",
+        "properties": {
+          "downloadUrl": {
+            "type": "string"
+          },
+          "expiresInSeconds": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

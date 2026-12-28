@@ -259,6 +259,7 @@ DELETE	/api/v1/chat/messages/{messageId}/reactions	in	chat	ChatReactionControlle
 POST	/api/v1/chat/messages/{messageId}/reactions	in	chat	ChatReactionController		7
 GET	/api/v1/chat/messages/{messageId}/thread	in	chat	ChatMessageController		7
 GET	/api/v1/circulations/{documentId}/attachments	in	circulation	CirculationAttachmentController		2
+GET	/api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url	in	circulation	CirculationAttachmentController		2
 GET	/api/v1/circulations/{documentId}/comments	in	circulation	CirculationCommentController		2
 POST	/api/v1/circulations/{documentId}/comments	in	circulation	CirculationCommentController		3
 GET	/api/v1/circulations/{documentId}/recipients	in	circulation	CirculationRecipientController		2
