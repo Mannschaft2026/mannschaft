@@ -578,7 +578,7 @@ class ReservationControllerTest {
         private com.mannschaft.app.reservation.service.ReservationPolicyService policyService;
 
         @Mock
-        private com.mannschaft.app.reservation.service.ReservationSlotTemplateService templateService;
+        private com.mannschaft.app.reservation.service.ReservationSlotGenerationService slotGenerationService;
 
         @Mock
         private com.mannschaft.app.reservation.service.ReservationViewAccessGuard viewAccessGuard;
@@ -625,13 +625,12 @@ class ReservationControllerTest {
             try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
                 mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 BusinessHoursUpdateRequest request = new BusinessHoursUpdateRequest(List.of());
-                given(businessHourService.updateBusinessHours(TEAM_ID, request))
+                givenLiveTeam();
+                given(businessHourService.updateBusinessHours(TEAM_ID, request, 0L))
                         .willReturn(new com.mannschaft.app.reservation.dto.BusinessHoursUpdateOutcome(
                                 List.of(createBusinessHourResponse()),
                                 java.util.Set.of(com.mannschaft.app.reservation.ReservationDayOfWeek.MON)));
-                given(templateService.generateForDaysOfWeek(
-                        org.mockito.ArgumentMatchers.eq(TEAM_ID), org.mockito.ArgumentMatchers.any(),
-                        org.mockito.ArgumentMatchers.any()))
+                given(slotGenerationService.generateForDaysOfWeek(eq(TEAM_ID), any(), eq(USER_ID), eq(0L)))
                         .willReturn(com.mannschaft.app.reservation.dto.GenerateSlotsResponse.builder()
                                 .generatedCount(12).build());
 
@@ -651,14 +650,13 @@ class ReservationControllerTest {
             try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
                 mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 BusinessHoursUpdateRequest request = new BusinessHoursUpdateRequest(List.of());
-                given(businessHourService.updateBusinessHours(TEAM_ID, request))
+                givenLiveTeam();
+                given(businessHourService.updateBusinessHours(TEAM_ID, request, 0L))
                         .willReturn(new com.mannschaft.app.reservation.dto.BusinessHoursUpdateOutcome(
                                 List.of(createBusinessHourResponse()),
                                 java.util.Set.of(com.mannschaft.app.reservation.ReservationDayOfWeek.MON)));
                 // 生成が 8 件コミット後に失敗（真の 0 ではない）
-                given(templateService.generateForDaysOfWeek(
-                        org.mockito.ArgumentMatchers.eq(TEAM_ID), org.mockito.ArgumentMatchers.any(),
-                        org.mockito.ArgumentMatchers.any()))
+                given(slotGenerationService.generateForDaysOfWeek(eq(TEAM_ID), any(), eq(USER_ID), eq(0L)))
                         .willThrow(new com.mannschaft.app.reservation.service.SlotGenerationPartialException(
                                 com.mannschaft.app.reservation.dto.GenerateSlotsResponse.builder()
                                         .generatedCount(8).build(),

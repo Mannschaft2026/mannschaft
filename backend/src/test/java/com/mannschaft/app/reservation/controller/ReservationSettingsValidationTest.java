@@ -62,7 +62,7 @@ class ReservationSettingsValidationTest {
     @Mock
     private ReservationPolicyService policyService;
     @Mock
-    private com.mannschaft.app.reservation.service.ReservationSlotTemplateService templateService;
+    private com.mannschaft.app.reservation.service.ReservationSlotGenerationService slotGenerationService;
     /** F03.4.5 §6.3: pending_expire 設定変更の監査ログ記録用。 */
     @Mock
     private com.mannschaft.app.auth.service.AuditLogService auditLogService;
@@ -103,7 +103,7 @@ class ReservationSettingsValidationTest {
         objectMapper.findAndRegisterModules();
         MessageSource ms = new StaticMessageSource();
         ReservationBusinessHourController controller = new ReservationBusinessHourController(
-                businessHourService, teamSettingService, policyService, templateService,
+                businessHourService, teamSettingService, policyService, slotGenerationService,
                 auditLogService, viewAccessGuard, reservationManageAccessGate, scopeLifecycleLockService, teamLifecycleQuery);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))

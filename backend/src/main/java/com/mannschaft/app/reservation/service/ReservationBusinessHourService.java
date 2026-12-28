@@ -96,10 +96,14 @@ public class ReservationBusinessHourService {
      *
      * @param teamId  チームID
      * @param request 更新リクエスト
+     * @param expectedGeneration 認可前に取得したチーム削除世代
      * @return 更新後の営業時間一覧＋変更曜日集合
      */
     @Transactional
-    public BusinessHoursUpdateOutcome updateBusinessHours(Long teamId, BusinessHoursUpdateRequest request) {
+    public BusinessHoursUpdateOutcome updateBusinessHours(
+            Long teamId, BusinessHoursUpdateRequest request, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(
+                ScopeLifecycleKind.TEAM, teamId, expectedGeneration, CommonErrorCode.COMMON_002);
         List<ReservationBusinessHourEntity> result = new ArrayList<>();
         Set<ReservationDayOfWeek> changedDays = new LinkedHashSet<>();
 

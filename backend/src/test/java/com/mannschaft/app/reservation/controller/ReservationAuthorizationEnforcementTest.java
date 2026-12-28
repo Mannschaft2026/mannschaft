@@ -264,6 +264,9 @@ class ReservationAuthorizationEnforcementTest {
     private com.mannschaft.app.reservation.service.ReservationSlotTemplateService reservationSlotTemplateService;
 
     @MockitoBean
+    private com.mannschaft.app.reservation.service.ReservationSlotGenerationService reservationSlotGenerationService;
+
+    @MockitoBean
     private com.mannschaft.app.auth.service.AuditLogService auditLogService;
 
     /**

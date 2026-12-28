@@ -166,7 +166,7 @@ class ReservationBusinessHourServiceTest {
             given(reservationMapper.toBusinessHourResponseList(any())).willReturn(List.of(response));
 
             // When
-            BusinessHoursUpdateOutcome result = service.updateBusinessHours(TEAM_ID, request);
+            BusinessHoursUpdateOutcome result = service.updateBusinessHours(TEAM_ID, request, 0L);
 
             // Then
             assertThat(result.hours()).hasSize(1);
@@ -199,7 +199,7 @@ class ReservationBusinessHourServiceTest {
             given(reservationMapper.toBusinessHourResponseList(any())).willReturn(List.of(response));
 
             // When
-            BusinessHoursUpdateOutcome result = service.updateBusinessHours(TEAM_ID, request);
+            BusinessHoursUpdateOutcome result = service.updateBusinessHours(TEAM_ID, request, 0L);
 
             // Then: 新規行は変更扱い（生成対象）。TUE が changedDays に含まれる。
             assertThat(result.hours()).hasSize(1);
@@ -216,7 +216,7 @@ class ReservationBusinessHourServiceTest {
             BusinessHoursUpdateRequest request = new BusinessHoursUpdateRequest(List.of(entry));
 
             // When / Then
-            assertThatThrownBy(() -> service.updateBusinessHours(TEAM_ID, request))
+            assertThatThrownBy(() -> service.updateBusinessHours(TEAM_ID, request, 0L))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ReservationErrorCode.INVALID_TIME_RANGE);
@@ -245,7 +245,7 @@ class ReservationBusinessHourServiceTest {
             given(reservationMapper.toBusinessHourResponseList(any())).willReturn(List.of(response));
 
             // When
-            BusinessHoursUpdateOutcome result = service.updateBusinessHours(TEAM_ID, request);
+            BusinessHoursUpdateOutcome result = service.updateBusinessHours(TEAM_ID, request, 0L);
 
             // Then
             assertThat(result.hours()).hasSize(1);
@@ -269,7 +269,7 @@ class ReservationBusinessHourServiceTest {
                     .willReturn(List.of(createBusinessHourResponse()));
 
             // When
-            BusinessHoursUpdateOutcome result = service.updateBusinessHours(TEAM_ID, request);
+            BusinessHoursUpdateOutcome result = service.updateBusinessHours(TEAM_ID, request, 0L);
 
             // Then: 差分なし → changedDays 空（当該曜日の生成は走らない）
             assertThat(result.changedDays()).isEmpty();
@@ -292,7 +292,7 @@ class ReservationBusinessHourServiceTest {
                     .willReturn(List.of(createBusinessHourResponse()));
 
             // When
-            BusinessHoursUpdateOutcome result = service.updateBusinessHours(TEAM_ID, request);
+            BusinessHoursUpdateOutcome result = service.updateBusinessHours(TEAM_ID, request, 0L);
 
             // Then
             assertThat(result.changedDays()).containsExactly(ReservationDayOfWeek.MON);
