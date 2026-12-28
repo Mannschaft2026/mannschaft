@@ -145,13 +145,21 @@ interrupt_command() {
 trap finish_diagnostics EXIT
 trap 'interrupt_command 130' INT
 trap 'interrupt_command 143' TERM
-# 元shard3の数値ps監視だけを維持する（全環境・全引数を出さない）。
+# shard3/5の低頻度観測ではDocker集計を最大23回追加し、集計行だけ標準出力にも残す。
+# 生のDocker出力やコンテナ識別子は記録しない。
 if [ "${CI_SHARD_INDEX:-}" = '3' ]; then
-  python3 -u - > "$CI_DIAGNOSTIC_DIR/worker-resources.log" 2>&1 <<'PYTHON' &
-import datetime, subprocess, time
+  python3 -u - "$(dirname "${BASH_SOURCE[0]}")" 3>&1 > "$CI_DIAGNOSTIC_DIR/worker-resources.log" 2>&1 <<'PYTHON' &
+import datetime, signal, subprocess, sys, time
+sys.path.insert(0, sys.argv[1])
+from container_memory_sample import emit
+signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
+samples = 0
 while True:
     print(datetime.datetime.now(datetime.timezone.utc).isoformat(), flush=True)
     subprocess.run(['ps', '-C', 'java', '-o', 'pid,ppid,etimes,time,pcpu,rss,comm'], check=False)
+    if samples < 23:
+        emit()
+        samples += 1
     time.sleep(300)
 PYTHON
   MONITOR_PID=$!
@@ -201,9 +209,11 @@ print("[ci-resource-monitor-limit] ticks=6000 fastSamples=%d caseBytes=%d" % (fa
 PYTHON
   MONITOR_PID=$!
 elif [ "${CI_SHARD_INDEX:-}" = '5' ]; then
-  # C5の不足観測だけを追加する。待機/ps timeoutの合計は最大6715秒。
-  python3 -u - > "$CI_DIAGNOSTIC_DIR/worker-resources.log" 2>&1 <<'PYTHON' &
-import datetime, signal, subprocess, time
+  # psとDockerを合わせて各回5秒以内とし、待機との合計上限6715秒を維持する。
+  python3 -u - "$(dirname "${BASH_SOURCE[0]}")" 3>&1 > "$CI_DIAGNOSTIC_DIR/worker-resources.log" 2>&1 <<'PYTHON' &
+import datetime, signal, subprocess, sys, time
+sys.path.insert(0, sys.argv[1])
+from container_memory_sample import emit
 
 # runの例外経路で実行中のpsをkill/waitし、親のowned-monitor停止に従う。
 def stop_monitor(signum, frame):
@@ -212,6 +222,7 @@ def stop_monitor(signum, frame):
 signal.signal(signal.SIGTERM, stop_monitor)
 for sample in range(23):
     print(datetime.datetime.now(datetime.timezone.utc).isoformat(), flush=True)
+    deadline = time.monotonic() + 5
     try:
         result = subprocess.run(['ps', '-C', 'java', '-o', 'pid,ppid,etimes,time,pcpu,rss,comm'],
                                 check=False, timeout=5, stderr=subprocess.DEVNULL)
@@ -223,6 +234,7 @@ for sample in range(23):
         print('[ci-resource-ps] outcome=timeout exitCode=-1', flush=True)
     except OSError:
         print('[ci-resource-ps] outcome=unavailable exitCode=-1', flush=True)
+    emit(max(0, deadline - time.monotonic()))
     if sample < 22:
         time.sleep(300)
 print('[ci-resource-monitor-limit] attempts=23', flush=True)
