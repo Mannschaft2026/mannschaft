@@ -498,7 +498,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         historicalClose();
         ShiftScheduleClosedEvent held = required(enteredCloses, "旧closeを保留");
         Long oldSlotId = slotId;
-        slotService.deleteSlot(oldSlotId);
+        slotService.deleteSlot(oldSlotId, teamId, 0L);
         transactionTemplate.executeWithoutResult(tx -> slotId = slots.save(
                 ShiftBudgetPublicationGenerationTestFixture.slot(scheduleId, secondUserId)).getId());
         publishAndAwait();

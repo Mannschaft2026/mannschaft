@@ -546,7 +546,7 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
                     return new TransactionTemplate(transactionManager).execute(tx ->
                             slotService.createSlot(liveScheduleId,
                                     new CreateShiftSlotRequest(LocalDate.of(2026, 4, 3),
-                                            LocalTime.of(10, 0), LocalTime.of(12, 0), null, 1, "競合作成")));
+                                            LocalTime.of(10, 0), LocalTime.of(12, 0), null, 1, "競合作成"), teamId, 0L));
                 } catch (BusinessException | org.springframework.transaction.UnexpectedRollbackException expected) {
                     return null;
                 }

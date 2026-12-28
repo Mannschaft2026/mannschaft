@@ -109,7 +109,15 @@ public enum RoleErrorCode implements ErrorCode {
      * スコープの ADMIN 本人だけ。ADMIN 以外（DEPUTY_ADMIN・SYSTEM_ADMIN 兼任者）が試みたとき。→ 403。
      * 他の権限不足（COMMON_002）と区別し、FE が理由（割当を持つメンバーは管理者だけが操作できる）を出せるようにする。
      */
-    ROLE_021("ROLE_021", "権限グループの割当を持つメンバーの除名・ロール変更・ブロックは管理者だけが行えます", Severity.WARN);
+    ROLE_021("ROLE_021", "権限グループの割当を持つメンバーの除名・ロール変更・ブロックは管理者だけが行えます", Severity.WARN),
+
+    /**
+     * CMP-261225-1332（マスター裁定 2026-12-25・規則 B）: ADMIN と、自分以外の DEPUTY_ADMIN の除名・降格（ロール変更・
+     * 既存ロールの上書き付与）は、スコープの ADMIN だけ。DEPUTY_ADMIN が試みたとき。→ 403。
+     * 対象とそのロールはメンバー一覧で見えるので、存在は隠さない（404 にしない）。ADMIN の人数を漏らさないよう、
+     * 最後の管理者の判定（ROLE_004）より前に返す。割当を持つ対象は ROLE_021 を優先する。
+     */
+    ROLE_022("ROLE_022", "管理者・副管理者の除名・降格は、管理者だけが行えます", Severity.WARN);
 
     private final String code;
     private final String message;

@@ -150,5 +150,75 @@
   },
   "contact_handle_search": {
     "not_found": "Kein Benutzer gefunden"
+  },
+  "contact_pages": {
+    "list": {
+      "search_placeholder": "Kontakte suchen...",
+      "total": "{count} Kontakt | {count} Kontakte",
+      "no_match": "Keine Kontakte zu „{query}“ gefunden",
+      "empty": "Keine Kontakte",
+      "deleted": "Kontakt gelöscht",
+      "delete_failed": "Löschen fehlgeschlagen",
+      "open_dm": "DM öffnen"
+    },
+    "requests": {
+      "received": "Erhalten",
+      "sent": "Gesendet",
+      "received_empty": "Keine erhaltenen Anfragen",
+      "sent_empty": "Keine gesendeten Anfragen",
+      "accept": "Genehmigen",
+      "reject": "Ablehnen",
+      "cancel": "Anfrage zurückziehen",
+      "accept_failed": "Genehmigung fehlgeschlagen",
+      "reject_failed": "Der Vorgang ist fehlgeschlagen",
+      "canceled": "Anfrage zurückgezogen",
+      "cancel_failed": "Zurückziehen fehlgeschlagen",
+      "send_success": "Anfrage gesendet",
+      "send_failed": "Anfrage konnte nicht gesendet werden",
+      "pending": "Angefragt",
+      "added": "Zu deinen Kontakten hinzugefügt"
+    },
+    "blocks": {
+      "description": "Kontaktanfragen von Personen auf deiner Liste vorab abgelehnter Anfragen werden automatisch ignoriert. Die betreffenden Personen werden nicht benachrichtigt.",
+      "page_description": "Kontaktanfragen von Personen auf dieser Liste werden automatisch ignoriert.",
+      "empty": "Du hast von niemandem Anfragen vorab abgelehnt",
+      "set_on": "Eingestellt am {date}",
+      "remove": "Entsperren",
+      "removed": "Entsperrt",
+      "remove_failed": "Entsperren fehlgeschlagen"
+    },
+    "search": {
+      "title": "Kontakt per {'@'}Handle hinzufügen",
+      "label": "Per {'@'}Handle suchen",
+      "message_label": "Kurze Nachricht (optional)",
+      "message_placeholder": "Ich freue mich auf den Kontakt!",
+      "approval_note": "Genehmigung erforderlich: Der Kontakt wird hinzugefügt, sobald die andere Person zustimmt",
+      "add": "Zu Kontakten hinzufügen",
+      "member_title": "Kontaktanfragen an Mitglieder senden",
+      "name_placeholder": "Nach Namen suchen...",
+      "member_empty": "Keine passenden Mitglieder gefunden",
+      "already_contact": "Bereits ein Kontakt",
+      "contact_tag": "Kontakt"
+    },
+    "handle": {
+      "invalid": "Nur 3–30 Kleinbuchstaben, Ziffern, _ und - sind erlaubt",
+      "reserved": "Dieser Name kann nicht verwendet werden",
+      "available": "Verfügbar",
+      "taken": "Dieses Handle ist bereits vergeben",
+      "hint": "3–30 Kleinbuchstaben, Ziffern, _ und - sind möglich"
+    },
+    "invite": {
+      "invalid_title": "Dieser Einladungslink ist ungültig",
+      "expired": "Er ist abgelaufen.",
+      "unusable": "Möglicherweise wurde das Nutzungslimit erreicht oder der Link widerrufen.",
+      "added_detail": "{name} ist jetzt in deinen Kontakten",
+      "add_failed": "Hinzufügen fehlgeschlagen",
+      "heading": "Einladung zum Hinzufügen als Kontakt",
+      "expires": "Gültig bis: {date}",
+      "no_expiry": "Kein Ablauf",
+      "accept": "Zu Kontakten hinzufügen",
+      "login_accept": "Anmelden und hinzufügen",
+      "note": "Nach dem Hinzufügen kannst du mit {name} DMs austauschen"
+    }
   }
 }

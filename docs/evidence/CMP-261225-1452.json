@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261225-1452",
+  "scope": "app",
+  "implementation": {
+    "pr": 6516,
+    "sha": "188bf82fa3b371e9071367086832e67bbdc28307"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "匿名の意見では、全経路の応答と投稿時のログに投稿者の利用者 ID が出ない",
+      "tests": [
+        {
+          "name": "FeedbackVisibilityContractIT#投稿者IDは非匿名のときだけ出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/FeedbackVisibilityContractIT.java"
+        },
+        {
+          "name": "FeedbackServiceTest.Anonymity#匿名の投稿ログにIDが出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/FeedbackServiceTest.java"
+        },
+        {
+          "name": "実機 spec: 匿名の投稿者 ID は応答にも BE ログにも出ない（チーム・組織・運営宛て）",
+          "evidence": "frontend/tests/e2e/real/feedback-anonymity-vote-authz.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "匿名でない意見では従来どおり投稿者の利用者 ID が返る",
+      "tests": [
+        {
+          "name": "FeedbackVisibilityContractIT#投稿者IDは非匿名のときだけ出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/FeedbackVisibilityContractIT.java"
+        },
+        {
+          "name": "FeedbackServiceTest.Anonymity#応答の投稿者ID",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/FeedbackServiceTest.java"
+        },
+        {
+          "name": "実機 spec: 運営宛て: 記名は従来どおり",
+          "evidence": "frontend/tests/e2e/real/feedback-anonymity-vote-authz.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "投票できるのはその意見を見られる人だけで、それ以外は存在しない番号と同じ 404",
+      "tests": [
+        {
+          "name": "FeedbackVisibilityContractIT#投票できる人・公開回答付きの判定・宛先が壊れた行は404・可視性の判定は重複の判定より先",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/FeedbackVisibilityContractIT.java"
+        },
+        {
+          "name": "FeedbackVoteServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/service/FeedbackVoteServiceTest.java"
+        },
+        {
+          "name": "FeedbackVoteConcurrencyIT#同時投票は片方だけ成功する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/FeedbackVoteConcurrencyIT.java"
+        },
+        {
+          "name": "実機 spec: チーム・組織・運営宛ての投票、同時投票、未ログイン",
+          "evidence": "frontend/tests/e2e/real/feedback-anonymity-vote-authz.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "自分の票は脱退後も取り消せる。票が無いときは意見の有無によらず同じ 404",
+      "tests": [
+        {
+          "name": "FeedbackVisibilityContractIT#脱退後も取り消せる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/FeedbackVisibilityContractIT.java"
+        },
+        {
+          "name": "実機 spec: 脱退後も自分の票は取り消せる",
+          "evidence": "frontend/tests/e2e/real/feedback-anonymity-vote-authz.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "運営用の回答・状態変更 API は運営宛て以外を 404 にする",
+      "tests": [
+        {
+          "name": "FeedbackVisibilityContractIT#運営用APIは運営宛てだけを扱う・運営宛ては従来どおり操作できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/FeedbackVisibilityContractIT.java"
+        },
+        {
+          "name": "実機 spec: 運営用の回答・状態変更は、チーム・組織宛ての番号では 404 で DB は変わらない",
+          "evidence": "frontend/tests/e2e/real/feedback-anonymity-vote-authz.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "運営ダッシュボードに運営宛ての未対応件数が出る",
+      "tests": [
+        {
+          "name": "FeedbackVisibilityContractIT#未対応件数は運営宛てのOPENと一致する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/FeedbackVisibilityContractIT.java"
+        },
+        {
+          "name": "dashboard-feedback-kpi.spec",
+          "evidence": "frontend/tests/unit/pages/system-admin/dashboard-feedback-kpi.spec.ts"
+        },
+        {
+          "name": "実機 spec: 未対応件数のカードは DB と一致し、画面で1件回答すると1減る",
+          "evidence": "frontend/tests/e2e/real/feedback-anonymity-vote-authz.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "OpenAPI・生成型・設計書がそろい、2つの管理画面が従来どおり動く",
+      "tests": [
+        {
+          "name": "appeal-feedback-contract.spec",
+          "evidence": "frontend/tests/unit/pages/admin/appeal-feedback-contract.spec.ts"
+        },
+        {
+          "name": "実機 spec: 既存の異議申立て・フィードバックの契約",
+          "evidence": "frontend/tests/e2e/real/admin-appeals-feedbacks-contract.real.spec.ts"
+        },
+        {
+          "name": "実機 spec cmp-260905-2214-admin-support-i18n（6言語の表示）",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-admin-support-i18n.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52031653138
+    },
+    {
+      "runId": 52031653158
+    },
+    {
+      "runId": 52031653186
+    },
+    {
+      "runId": 52031653196
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6516"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1452/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1452/exploratory.md"
+    }
+  },
+  "regressions": []
+}

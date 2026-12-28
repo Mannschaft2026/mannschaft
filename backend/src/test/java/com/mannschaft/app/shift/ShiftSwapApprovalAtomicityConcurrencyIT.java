@@ -236,15 +236,15 @@ class ShiftSwapApprovalAtomicityConcurrencyIT extends ShiftSwapApprovalTestSuppo
     private void applyChange(Change change, Long slot, Long extra) {
         switch (change) {
             case PATCH_KEEP_SOURCE -> slotService.patchSlotAssignments(slot,
-                    new SlotAssignmentPatchRequest(List.of(d), List.of(), 0L), admin);
+                    new SlotAssignmentPatchRequest(List.of(d), List.of(), 0L), admin, slotService.resolveSlotTeamId(slot), 0L);
             case MOVE_SOURCE -> slotService.moveAssignment(slot,
-                    new SlotAssignmentMoveRequest(extra, a, 0L, 0L), admin);
+                    new SlotAssignmentMoveRequest(extra, a, 0L, 0L), admin, slotService.resolveSlotTeamId(slot), 0L);
             case UPDATE_SLOT -> slotService.updateSlot(slot, new UpdateShiftSlotRequest(null,
-                    LocalTime.of(10, 0), null, null, null, List.of(c, a, d), "先行編集"), admin, ids -> { });
-            case DELETE_SLOT -> slotService.deleteSlot(slot);
+                    LocalTime.of(10, 0), null, null, null, List.of(c, a, d), "先行編集"), admin, ids -> { }, slotService.resolveSlotTeamId(slot), 0L);
+            case DELETE_SLOT -> slotService.deleteSlot(slot, slotService.resolveSlotTeamId(slot), 0L);
             case DELETE_PARENT -> scheduleService.deleteSchedule(scheduleOf(slot), admin, scheduleService.resolveScope(scheduleOf(slot)).teamId(), 0L);
             case THIRD_DUPLICATE -> slotService.patchSlotAssignments(extra,
-                    new SlotAssignmentPatchRequest(List.of(b), List.of(), 0L), admin);
+                    new SlotAssignmentPatchRequest(List.of(b), List.of(), 0L), admin, slotService.resolveSlotTeamId(extra), 0L);
             default -> throw new IllegalStateException();
         }
     }

@@ -1,5 +1,8 @@
 package com.mannschaft.app.chat.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import org.springframework.beans.factory.annotation.Autowired;
+
 import com.mannschaft.app.auth.DmReceiveFrom;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
@@ -57,6 +60,10 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ChatChannelService {
+
+    /** D-3/D-5の凍結キーに含まれる既存コンストラクタ署名を維持する（TeamServiceと同じ限定注入）。 */
+    @Autowired
+    private ScopeLifecycleLockService scopeLifecycleLockService;
 
     private final ChatChannelRepository channelRepository;
     private final ChatChannelMemberRepository memberRepository;
@@ -372,8 +379,19 @@ public class ChatChannelService {
      * @return 更新されたチャンネルレスポンス
      */
     @Transactional
-    public ChannelResponse updateChannel(Long channelId, UpdateChannelRequest request, Long userId) {
+    public ChannelResponse updateChannel(Long channelId, UpdateChannelRequest request, Long userId,
+            ChatChannelMutationScope expectedScope, long expectedGeneration) {
+        if (!expectedScope.hasValidParent()) {
+            throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
+        }
+        if (expectedScope.lifecycleKind() != null) {
+            scopeLifecycleLockService.lockAndCheckGeneration(expectedScope.lifecycleKind(), expectedScope.lifecycleId(),
+                    expectedGeneration, ChatErrorCode.CHANNEL_NOT_FOUND);
+        }
         ChatChannelEntity channel = findChannelOrThrow(channelId);
+        if (!expectedScope.matches(channel)) {
+            throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
+        }
         validateNotArchived(channel);
         boolean iconChanged = request.getIconKey() != null && !request.getIconKey().equals(channel.getIconKey());
 

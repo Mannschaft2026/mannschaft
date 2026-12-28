@@ -9,6 +9,9 @@
  *   陰性条件（モジュール無効・レンズ・URL の利用不可・数値 ID 未解決）はそれぞれ独立に検証する。全体の closed では表示する（既存維持）。
  * - AC-1531-06: 組織の支払い管理は ADMIN にだけ出す。payment が無効なら出さない。
  * - AC-1531-17: サイドバー 1 部品の mount あたりの API 回数が変更前と同じ。表示項目の数で回数が変わらない（維持の検査）。
+ * - AC-1531-05（PR-A2）: クイック確認の資格は /me/permissions の canManageConfirmable（BE の判定値）。チーム・組織のサイドバーで
+ *   新 BE は D-=true・M+N=false・A=true・X=false、旧 BE（値なし）は D-=false。明示的な false は代用の式で上書きしない。
+ *   サイドバーだけ最終の表示にメンバーレンズを加える。判定値を足しても /me/permissions の回数は増えない（AC-1531-17）。
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
@@ -31,7 +34,7 @@ const { useTeamStore } = await import('~/stores/useTeamStore')
 const { useOrganizationStore } = await import('~/stores/useOrganizationStore')
 
 type Scope = 'team' | 'organization'
-interface PermissionResponse { roleName: string | null, permissions?: string[], scopeAdmin?: boolean, scopeAdminOrDeputy?: boolean }
+interface PermissionResponse { roleName: string | null, permissions?: string[], scopeAdmin?: boolean, scopeAdminOrDeputy?: boolean, canManageConfirmable?: boolean }
 
 /** サイドバーの項目が参照する全モジュール */
 const ALL_MODULES = [
@@ -209,6 +212,7 @@ describe('AC-1531-04: 掲示板カテゴリの資格は ADMIN と MANAGE_CONTENT
       isAdmin: false,
       isAdminOrDeputy: true,
       canManageScope: true,
+      canManageConfirmable: true,
       can: (permission: string) => permission === 'MANAGE_CONTENT',
       enabledModuleSlugs: new Set(['bulletin']),
       memberLensActive: false,
@@ -316,5 +320,61 @@ describe('AC-1531-17: サイドバー 1 部品の mount あたりの API 回数�
     const few = await mountSidebar(scope)
     expect(hrefs(few).length).toBeLessThan(manyLinks)
     expect(callCounts()).toEqual(withAllModules)
+  })
+})
+
+const confirmableLink = (scope: Scope) => `/${scope === 'team' ? 'teams' : 'organizations'}/sample/settings/confirmable-notifications`
+
+describe('AC-1531-05: クイック確認の資格は /me/permissions の canManageConfirmable（チーム・組織のサイドバー）', () => {
+  it.each([
+    { label: '新 BE の ADMIN', perm: { roleName: 'ADMIN', scopeAdmin: true, scopeAdminOrDeputy: true, canManageConfirmable: true }, expected: true },
+    { label: '新 BE の委任なしの DEPUTY_ADMIN（V216 の既定付与で true）', perm: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, scopeAdminOrDeputy: true, canManageConfirmable: true }, expected: true },
+    { label: '新 BE の SEND_NOTIFICATION 付き MEMBER（false。BE の送信は 403）', perm: { roleName: 'MEMBER', permissions: ['SEND_NOTIFICATION'], scopeAdmin: false, scopeAdminOrDeputy: false, canManageConfirmable: false }, expected: false },
+    { label: '新 BE の非所属', perm: { roleName: null, scopeAdmin: false, scopeAdminOrDeputy: false, canManageConfirmable: false }, expected: false },
+    { label: '新 BE の明示 false の DEPUTY_ADMIN（SEND_NOTIFICATION があっても代用の式で上書きしない）', perm: { roleName: 'DEPUTY_ADMIN', permissions: ['SEND_NOTIFICATION'], scopeAdmin: false, scopeAdminOrDeputy: true, canManageConfirmable: false }, expected: false },
+    { label: '旧 BE の ADMIN', perm: { roleName: 'ADMIN' }, expected: true },
+    { label: '旧 BE の SEND_NOTIFICATION を持つ DEPUTY_ADMIN', perm: { roleName: 'DEPUTY_ADMIN', permissions: ['SEND_NOTIFICATION'] }, expected: true },
+    { label: '旧 BE の委任なしの DEPUTY_ADMIN（既知の制約）', perm: { roleName: 'DEPUTY_ADMIN' }, expected: false },
+    { label: '旧 BE の SEND_NOTIFICATION 付き MEMBER', perm: { roleName: 'MEMBER', permissions: ['SEND_NOTIFICATION'] }, expected: false },
+  ])('AC-1531-05: $label → チームと組織のサイドバーのクイック確認 $expected', async ({ perm, expected }) => {
+    permission = perm
+    const team = hrefs(await mountSidebar('team')).includes(confirmableLink('team'))
+    const organization = hrefs(await mountSidebar('organization')).includes(confirmableLink('organization'))
+    expect({ team, organization }).toEqual({ team: expected, organization: expected })
+  })
+
+  it('AC-1531-05: サイドバーはメンバーレンズ中、資格のある人にもクイック確認を出さない（最終の表示でレンズを加えるのはサイドバーだけ）', async () => {
+    permission = { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, scopeAdminOrDeputy: true, canManageConfirmable: true }
+    expect(hrefs(await mountSidebar('team', { memberLensActive: true })).includes(confirmableLink('team'))).toBe(false)
+    expect(hrefs(await mountSidebar('organization', { memberLensActive: true })).includes(confirmableLink('organization'))).toBe(false)
+  })
+
+  it('AC-1531-05(c): 権限の取得に失敗したら（5xx）クイック確認を出さない', async () => {
+    permission = Object.assign(new Error('server error'), { statusCode: 500 })
+    expect(hrefs(await mountSidebar('team')).includes(confirmableLink('team'))).toBe(false)
+  })
+})
+
+describe('AC-1531-17（PR-A2）: 判定値 canManageConfirmable を足しても /me/permissions の回数は増えない', () => {
+  // A2 の前（canManageConfirmable を返さない旧 BE の応答）と後（返す新 BE の応答）で、同じロール・同じキャッシュ状態の回数を比べる。
+  it.each([
+    { label: 'チーム 委任なしの DEPUTY_ADMIN', scope: 'team' as const, before: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, scopeAdminOrDeputy: true }, after: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, scopeAdminOrDeputy: true, canManageConfirmable: true } },
+    { label: 'チーム ADMIN', scope: 'team' as const, before: { roleName: 'ADMIN', scopeAdmin: true, scopeAdminOrDeputy: true }, after: { roleName: 'ADMIN', scopeAdmin: true, scopeAdminOrDeputy: true, canManageConfirmable: true } },
+    { label: '組織 委任なしの DEPUTY_ADMIN', scope: 'organization' as const, before: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, scopeAdminOrDeputy: true }, after: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, scopeAdminOrDeputy: true, canManageConfirmable: true } },
+    { label: '組織 SEND_NOTIFICATION 付き MEMBER', scope: 'organization' as const, before: { roleName: 'MEMBER', permissions: ['SEND_NOTIFICATION'], scopeAdmin: false, scopeAdminOrDeputy: false }, after: { roleName: 'MEMBER', permissions: ['SEND_NOTIFICATION'], scopeAdmin: false, scopeAdminOrDeputy: false, canManageConfirmable: false } },
+  ])('AC-1531-17: $label', async ({ scope, before, after }) => {
+    permission = before
+    const first = await mountSidebar(scope)
+    const beforeCounts = callCounts()
+    first.unmount()
+    installApi()
+    useTeamStore().$reset()
+    useOrganizationStore().$reset()
+    clearNuxtState('scope-feature-display-policies')
+    permission = after
+    await mountSidebar(scope)
+    const afterCounts = callCounts()
+    expect(afterCounts.permissions).toBe(1)
+    expect({ ...afterCounts, total: undefined }).toEqual({ ...beforeCounts, total: undefined })
   })
 })

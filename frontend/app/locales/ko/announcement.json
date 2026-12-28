@@ -17,6 +17,7 @@
     "all_announcements": "모든 공지사항",
     "display_in_announcement": "공지 위젯에 표시",
     "display_in_announcement_hint": "대시보드 상단의 눈에 띄는 위치에 표시됩니다.",
+    "toggle_offline": "오프라인 상태에서는 설정할 수 없습니다",
     "pin": "고정",
     "unpin": "고정 해제",
     "pin_titled": "\"{title}\" 고정",

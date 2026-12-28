@@ -412,7 +412,7 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
         if (deletion.equals("SCHEDULE")) {
             scheduleService.deleteSchedule(scheduleId, actors.get("ADMIN"), teamId, 0L);
         } else if (deletion.equals("SLOT")) {
-            slotService.deleteSlot(slotId);
+            slotService.deleteSlot(slotId, teamId, 0L);
         } else {
             inTx(() -> { schedules.findById(scheduleId).orElseThrow().softDelete(LocalDateTime.now()); return null; });
         }

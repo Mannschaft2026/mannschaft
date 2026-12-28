@@ -28,9 +28,8 @@
  */
 import { nextTick } from 'vue'
 import type { DatePickerBlurEvent } from 'primevue/datepicker'
+import { toHalfWidthDigits } from '~/utils/digitText'
 
-/** 全角数字 → 半角数字。 */
-const FULLWIDTH_DIGIT = /[０-９]/g
 /** 日付の区切りとして利用者が打ちうる文字（時刻のコロンは含めない）。 */
 const SEPARATOR_CANDIDATE = /[-./／・－‐]/g
 /** 和暦表記でない「年月日」区切り。 */
@@ -79,9 +78,7 @@ const VALUE_SEPARATOR: Record<string, string> = {
 
 /** 1つの日付として解釈されるべき部分文字列だけを正規化する。 */
 function normalizeSingleDate(text: string, separator: string | null): string {
-  let normalized = text.replace(FULLWIDTH_DIGIT, (char) =>
-    String.fromCharCode(char.charCodeAt(0) - 0xfee0),
-  )
+  let normalized = toHalfWidthDigits(text)
 
   if (separator === null) return normalized
 
