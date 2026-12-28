@@ -44,8 +44,11 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3906);   // 3906 = 3894 (main) + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側
+                .isEqualTo(3907);   // 3907 = 3895 (main) + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側
                                     //   MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
+                                                    // 3895 = 3894 + CMP-261225-1536 回覧の添付のダウンロード URL
+                                    //   GET /circulations/{documentId}/attachments/{attachmentId}/download-url 1本
+                                    //   （CirculationAttachmentController は同クラスの既存 API と同じく feature gate 未宣言。4|4 → 5|5）。
                                     // 3894 = 3875 + CMP-261227-1423 組織のナレッジベース API 19本
                                     //   （OrganizationKb{Page,Revision,Favorite,Search}Controller。クラス単位の閉鎖キーで宣言済み）。
                                     // 3875 = 3874 + CMP-261226-0548 インシデントのステータス変更履歴 GET /incidents/{id}/status-histories 1本

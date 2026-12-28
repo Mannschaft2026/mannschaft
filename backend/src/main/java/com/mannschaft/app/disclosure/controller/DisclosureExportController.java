@@ -2,7 +2,6 @@ package com.mannschaft.app.disclosure.controller;
 
 import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.common.ApiResponse;
-import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
@@ -46,7 +45,7 @@ import org.springframework.web.bind.annotation.RestController;
  * </p>
  *
  * <p><strong>権限制御</strong>（認可根治戦役 Wave3-B4 で実装）: 閲覧系（一覧・詳細）は
- * {@code AccessControlService.checkMembership}、出力実行・ダウンロード・期限延長は
+ * 在籍する管理者・副管理者（{@code ScopeContentAccessGate}。CMP-261226-1810）、出力実行・ダウンロード・期限延長は
  * {@code checkAdminOrAbove} を {@link DisclosureExportService} 側で検証する。
  * DEPUTY_ADMIN の Permission 単位（DISCLOSURE_EXPORT/DISCLOSURE_VIEW）細分化は
  * 引き続き Phase 2-β-5 以降の課題として残す。</p>
@@ -159,15 +158,16 @@ public class DisclosureExportController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
+    /**
+     * 出力形式を解釈する。未対応の形式は {@code null} を返し、権限を確かめた後に Service が
+     * {@link DisclosureErrorCode#DISCLOSURE_004} で断る（権限の無い人には常に 403。CMP-261226-1810）。
+     */
     private DisclosureOutputFormat parseFormat(String format) {
-        if (format == null) {
-            throw new BusinessException(DisclosureErrorCode.DISCLOSURE_004);
-        }
         return switch (format.toLowerCase()) {
             case "pdf" -> DisclosureOutputFormat.PDF;
             case "xlsx", "excel" -> DisclosureOutputFormat.EXCEL;
             case "docx", "word" -> DisclosureOutputFormat.WORD; // Phase 3 以降
-            default -> throw new BusinessException(DisclosureErrorCode.DISCLOSURE_004);
+            default -> null;
         };
     }
 }
