@@ -1,5 +1,21 @@
 package com.mannschaft.app.reservation;
 
+import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceProbe;
+import com.mannschaft.app.reservation.controller.ReservationBusinessHourController;
+import com.mannschaft.app.reservation.service.ReservationSlotGenerationService;
+import com.mannschaft.app.team.service.TeamService;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.context.transaction.TestTransaction;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
+import java.util.Locale;
+import java.time.LocalDateTime;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
@@ -32,15 +48,16 @@ import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
@@ -92,10 +109,310 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   <li>AC-9: 権限のない DEPUTY が呼び方の項目だけを PATCH すると 200、それ以外の項目を 1 つでも含めると 403 COMMON_002。</li>
  * </ul>
  */
+@Isolated
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261225-0240 予約管理の MANAGE_RESERVATIONS 認可契約（試練）")
 class ReservationManagePermissionContractIT extends AbstractMySqlIntegrationTest {
+
+    @Autowired private PlatformTransactionManager lifecycleTransactionManager;
+    @Autowired private TeamService lifecycleTeamService;
+    @Autowired private ReservationBusinessHourController lifecycleBusinessHourController;
+    @Autowired private ReservationSlotGenerationService lifecycleSlotGenerationService;
+
+    private enum BlockMutation {
+        CREATE("insert into reservation_blocked_times", 201),
+        UPDATE("update reservation_blocked_times", 200),
+        DELETE("delete from reservation_blocked_times", 204);
+
+        private final String dml;
+        private final int status;
+
+        BlockMutation(String dml, int status) {
+            this.dml = dml;
+            this.status = status;
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(BlockMutation.class)
+    @DisplayName("CMP-261004-1821 ブロック時間の認可後に親削除がcommitしたら403でDB不変")
+    void scopeLifecycle_ブロック時間の削除先行を拒否する(BlockMutation mutation) throws Exception {
+        BlockLifecycleFixture fixture = committedBlockFixture();
+        AtomicBoolean deleted = new AtomicBoolean();
+        try {
+            Long blockId = seedLifecycleBlock(fixture, mutation);
+            String before = lifecycleBlockSnapshot(fixture);
+            MvcResult result;
+            try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+                String normalized = sql.toLowerCase(Locale.ROOT).stripLeading();
+                if ((normalized.startsWith(mutation.dml)
+                        || normalized.startsWith("insert into scope_lifecycle_locks"))
+                        && deleted.compareAndSet(false, true)) {
+                    TransactionTemplate deletion = new TransactionTemplate(lifecycleTransactionManager);
+                    deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                    deletion.executeWithoutResult(status -> lifecycleTeamService.deleteTeam(fixture.team(), fixture.actor()));
+                }
+            })) {
+                result = changeLifecycleBlock(fixture, mutation, blockId, "変更");
+            }
+            assertThat(deleted).as("管理認可を通過した実保存SQL前に親削除をcommitした").isTrue();
+            assertForbidden(result, "削除済みチームへのブロック時間操作");
+            assertThat(lifecycleBlockSnapshot(fixture)).isEqualTo(before);
+            assertLifecycleParentDeleted(fixture);
+        } finally {
+            cleanBlockFixture(fixture);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(BlockMutation.class)
+    @DisplayName("CMP-261004-1821 ブロック時間保存先行では実削除接続が共通行をcommitまで待つ")
+    void scopeLifecycle_ブロック時間の保存先行では親削除を待たせる(BlockMutation mutation) throws Exception {
+        BlockLifecycleFixture fixture = committedBlockFixture();
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Long blockId = seedLifecycleBlock(fixture, mutation);
+            MvcResult result = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor,
+                    lifecycleTransactionManager, em,
+                    sql -> sql.stripLeading().startsWith(mutation.dml),
+                    () -> changeLifecycleBlock(fixture, mutation, blockId, "変更"),
+                    () -> lifecycleTeamService.deleteTeam(fixture.team(), fixture.actor()));
+            assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(mutation.status);
+            assertThat(lifecycleBlockReasons(fixture))
+                    .isEqualTo(mutation == BlockMutation.DELETE ? List.of() : List.of("変更"));
+            assertLifecycleParentDeleted(fixture);
+        } finally {
+            cleanBlockFixture(fixture);
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("営業時間の認可後に親削除が先行した場合は保存を403で拒否する")
+    void scopeLifecycleHours_親削除先行では営業時間を保存しない() throws Exception {
+        BlockLifecycleFixture fixture = committedBlockFixture();
+        AtomicBoolean deleted = new AtomicBoolean();
+        try {
+            MvcResult result;
+            try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+                String normalized = sql.toLowerCase(Locale.ROOT).stripLeading();
+                if ((normalized.startsWith("insert into reservation_business_hours")
+                        || normalized.startsWith("insert into scope_lifecycle_locks"))
+                        && deleted.compareAndSet(false, true)) {
+                    deleteHoursParentInIndependentTx(fixture);
+                }
+            })) {
+                result = saveLifecycleHours(fixture);
+            }
+            assertThat(deleted).isTrue();
+            assertLifecycleParentDeleted(fixture);
+            assertForbidden(result, "親削除後の営業時間一括保存");
+            assertThat(lifecycleHoursCount(fixture)).isZero();
+        } finally {
+            cleanBlockFixture(fixture);
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("営業時間保存先行時は実削除接続が営業時間のコミットを共通行で待つ")
+    void scopeLifecycleHours_営業時間の保存先行では親削除を待たせる() throws Exception {
+        BlockLifecycleFixture fixture = committedBlockFixture();
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            MvcResult result = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor,
+                    lifecycleTransactionManager, em,
+                    sql -> sql.stripLeading().startsWith("insert into reservation_business_hours"),
+                    () -> saveLifecycleHours(fixture), () -> lifecycleTeamService.deleteTeam(fixture.team(), fixture.actor()));
+            assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
+            assertThat(lifecycleHoursCount(fixture)).isEqualTo(1L);
+            assertLifecycleParentDeleted(fixture);
+        } finally {
+            cleanBlockFixture(fixture);
+        }
+    }
+
+    @ParameterizedTest(name = "生成の事前確認後に削除={0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("営業時間のコミット後・枠生成の前に親削除が入ると枠を作らず生成結果に失敗を返す")
+    void scopeLifecycleHours_営業時間確定後の親削除では枠を生成しない(boolean afterPreflight) throws Exception {
+        BlockLifecycleFixture fixture = committedBlockFixture();
+        try {
+            new TransactionTemplate(lifecycleTransactionManager).executeWithoutResult(status -> {
+                Long lineId = lineRepository.save(ReservationLineEntity.builder()
+                        .teamId(fixture.team()).name("競合試験ライン").build()).getId();
+                templateRepository.save(ReservationSlotTemplateEntity.builder().teamId(fixture.team()).lineId(lineId)
+                        .dayOfWeek(ReservationDayOfWeek.MON).startTime(LocalTime.of(10, 0)).endTime(LocalTime.of(11, 0))
+                        .title("営業時間競合試験").build());
+            });
+            MvcResult result;
+            Runnable deleteParent = () -> {
+                assertThat(lifecycleHoursCount(fixture)).as("先行する営業時間保存はすでにcommitしている").isEqualTo(1L);
+                deleteHoursParentInIndependentTx(fixture);
+            };
+            try (var interception = afterPreflight
+                    ? ScopeLifecycleRaceProbe.afterCall(lifecycleSlotGenerationService,
+                            "scopeLifecycleLockService", "readGeneration", args -> fixture.team().equals(args[1]), deleteParent)
+                    : ScopeLifecycleRaceProbe.afterCall(lifecycleBusinessHourController,
+                            "businessHourService", "updateBusinessHours", args -> fixture.team().equals(args[0]), deleteParent)) {
+                result = saveLifecycleHours(fixture);
+                assertThat(interception.invoked()).as("営業時間保存が戻ってから親削除を確定した").isTrue();
+            }
+            assertLifecycleParentDeleted(fixture);
+            assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
+            assertThat(lifecycleHoursCount(fixture)).isEqualTo(1L);
+            assertThat(json(result).path("data").path("generation").path("failed").asBoolean()).as(body(result)).isTrue();
+            Long generated = new TransactionTemplate(lifecycleTransactionManager).execute(status -> ((Number)
+                    em.createNativeQuery("SELECT COUNT(*) FROM reservation_slots WHERE team_id=:id")
+                            .setParameter("id", fixture.team()).getSingleResult()).longValue());
+            assertThat(generated).isZero();
+        } finally {
+            cleanBlockFixture(fixture);
+        }
+    }
+
+    private MvcResult saveLifecycleHours(BlockLifecycleFixture fixture) {
+        try {
+            return mockMvc.perform(json(put("/api/v1/teams/" + fixture.team() + "/reservation-settings/business-hours"),
+                            """
+                            {"hours":[{"dayOfWeek":"MON","isOpen":true,"openTime":"09:00","closeTime":"18:00"}]}
+                            """)
+                    .with(authentication(new UsernamePasswordAuthenticationToken(
+                            fixture.actor().toString(), null, List.of())))).andReturn();
+        } catch (Exception failure) {
+            throw new IllegalStateException("実HTTPで営業時間を保存する試験に失敗", failure);
+        }
+    }
+
+    private long lifecycleHoursCount(BlockLifecycleFixture fixture) {
+        return new TransactionTemplate(lifecycleTransactionManager).execute(status -> ((Number)
+                em.createNativeQuery("SELECT COUNT(*) FROM reservation_business_hours WHERE team_id=:id")
+                        .setParameter("id", fixture.team()).getSingleResult()).longValue());
+    }
+
+    private void deleteHoursParentInIndependentTx(BlockLifecycleFixture fixture) {
+        TransactionTemplate deletion = new TransactionTemplate(lifecycleTransactionManager);
+        deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        deletion.executeWithoutResult(status -> lifecycleTeamService.deleteTeam(fixture.team(), fixture.actor()));
+    }
+
+    /** 元の未commit fixtureはrollbackし、この2接続の試練が使う親・管理者・在籍だけcommitする。 */
+    private BlockLifecycleFixture committedBlockFixture() {
+        TestTransaction.flagForRollback();
+        TestTransaction.end();
+        return new TransactionTemplate(lifecycleTransactionManager).execute(status -> {
+            String key = "c1821-block-" + UUID.randomUUID().toString().substring(0, 8);
+            Long id = insertTeam(key);
+            String slug = (String) em.createNativeQuery("SELECT slug FROM teams WHERE id=:id")
+                    .setParameter("id", id).getSingleResult();
+            Long actor = insertUser(key);
+            MembershipTestHelper.insertMembership(em, actor, ScopeType.TEAM, id, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, actor, "ADMIN", id, null);
+            // HTTPの既存feature gateを実際に通す。共有フラグはIsolated内で旧状態を保存して戻す。
+            BlockFlagSnapshot previous = featureFlags.findByFlagKey("FEATURE_EXTENDED_SCOPE_ENABLED")
+                    .map(flag -> new BlockFlagSnapshot(flag.getId(), true, flag.getIsEnabled(),
+                            flag.getUpdatedBy(), flag.getUpdatedAt())).orElse(null);
+            FeatureFlagTestSupport.enable(featureFlags, caches, "FEATURE_EXTENDED_SCOPE_ENABLED");
+            BlockFlagSnapshot flag = previous != null ? previous : new BlockFlagSnapshot(
+                    featureFlags.findByFlagKey("FEATURE_EXTENDED_SCOPE_ENABLED").orElseThrow().getId(), false, null, null, null);
+            return new BlockLifecycleFixture(id, slug, actor, LocalDate.now().plusDays(47), flag);
+        });
+    }
+
+    private Long seedLifecycleBlock(BlockLifecycleFixture fixture, BlockMutation mutation) throws Exception {
+        if (mutation == BlockMutation.CREATE) {
+            return null;
+        }
+        MvcResult result = changeLifecycleBlock(fixture, BlockMutation.CREATE, null, "変更前");
+        assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(201);
+        return objectMapper.readTree(body(result)).path("data").path("id").longValue();
+    }
+
+    private MvcResult changeLifecycleBlock(BlockLifecycleFixture fixture, BlockMutation mutation, Long blockId,
+                                           String reason) {
+        String path = "/api/v1/teams/" + fixture.team() + "/reservation-settings/blocked-times";
+        String payload = "{\"blockedDate\":\"" + fixture.day() + "\",\"reason\":\"" + reason + "\"}";
+        MockHttpServletRequestBuilder request = switch (mutation) {
+            case CREATE -> json(post(path), payload);
+            case UPDATE -> json(patch(path + "/" + blockId), payload);
+            case DELETE -> delete(path + "/" + blockId);
+        };
+        try {
+            return mockMvc.perform(request.with(authentication(new UsernamePasswordAuthenticationToken(
+                            fixture.actor().toString(), null, List.of())))).andReturn();
+        } catch (Exception failure) {
+            throw new IllegalStateException("実HTTPのブロック時間操作に失敗", failure);
+        }
+    }
+
+    private String lifecycleBlockSnapshot(BlockLifecycleFixture fixture) {
+        return new TransactionTemplate(lifecycleTransactionManager).execute(status -> java.util.Arrays.deepToString(
+                em.createNativeQuery("SELECT * FROM reservation_blocked_times WHERE team_id=:id ORDER BY id")
+                        .setParameter("id", fixture.team()).getResultList().toArray()));
+    }
+
+    private List<String> lifecycleBlockReasons(BlockLifecycleFixture fixture) {
+        return new TransactionTemplate(lifecycleTransactionManager).execute(status -> {
+            List<?> rows = em.createNativeQuery("SELECT reason FROM reservation_blocked_times WHERE team_id=:id ORDER BY id")
+                    .setParameter("id", fixture.team()).getResultList();
+            return rows.stream().map(String.class::cast).toList();
+        });
+    }
+
+    private void assertLifecycleParentDeleted(BlockLifecycleFixture fixture) {
+        Long deleted = new TransactionTemplate(lifecycleTransactionManager).execute(status -> ((Number) em.createNativeQuery(
+                        "SELECT COUNT(*) FROM teams WHERE id=:id AND slug=:slug AND deleted_at IS NOT NULL")
+                .setParameter("id", fixture.team()).setParameter("slug", fixture.slug()).getSingleResult()).longValue());
+        assertThat(deleted).isEqualTo(1);
+    }
+
+    private void cleanBlockFixture(BlockLifecycleFixture fixture) {
+        try {
+            new TransactionTemplate(lifecycleTransactionManager).executeWithoutResult(status -> {
+                long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM teams WHERE id=:id AND slug=:slug")
+                        .setParameter("id", fixture.team()).setParameter("slug", fixture.slug()).getSingleResult()).longValue();
+                assertThat(owned).as("自作チームのIDとslugを確認").isEqualTo(1);
+                em.createNativeQuery("DELETE FROM reservation_slots WHERE team_id=:id")
+                        .setParameter("id", fixture.team()).executeUpdate();
+                em.createNativeQuery("DELETE FROM reservation_slot_templates WHERE team_id=:id")
+                        .setParameter("id", fixture.team()).executeUpdate();
+                em.createNativeQuery("DELETE FROM reservation_lines WHERE team_id=:id")
+                        .setParameter("id", fixture.team()).executeUpdate();
+                em.createNativeQuery("DELETE FROM reservation_business_hours WHERE team_id=:id")
+                        .setParameter("id", fixture.team()).executeUpdate();
+                em.createNativeQuery("DELETE FROM reservation_blocked_times WHERE team_id=:id AND created_by=:actor")
+                        .setParameter("id", fixture.team()).setParameter("actor", fixture.actor()).executeUpdate();
+                em.createNativeQuery("DELETE FROM user_roles WHERE user_id=:actor AND team_id=:id")
+                        .setParameter("actor", fixture.actor()).setParameter("id", fixture.team()).executeUpdate();
+                em.createNativeQuery("DELETE FROM memberships WHERE user_id=:actor AND scope_type='TEAM' AND scope_id=:id")
+                        .setParameter("actor", fixture.actor()).setParameter("id", fixture.team()).executeUpdate();
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", fixture.team());
+                em.createNativeQuery("DELETE FROM teams WHERE id=:id AND slug=:slug")
+                        .setParameter("id", fixture.team()).setParameter("slug", fixture.slug()).executeUpdate();
+                em.createNativeQuery("DELETE FROM users WHERE id=:actor").setParameter("actor", fixture.actor()).executeUpdate();
+            });
+        } finally {
+            try {
+                new TransactionTemplate(lifecycleTransactionManager).executeWithoutResult(status -> {
+                    BlockFlagSnapshot flag = fixture.flag();
+                    if (flag.existed()) {
+                        em.createNativeQuery("UPDATE feature_flags SET is_enabled=:enabled, updated_by=:actor, updated_at=:at "
+                                        + "WHERE id=:id AND flag_key='FEATURE_EXTENDED_SCOPE_ENABLED'")
+                                .setParameter("enabled", flag.enabled()).setParameter("actor", flag.updatedBy())
+                                .setParameter("at", flag.updatedAt()).setParameter("id", flag.id()).executeUpdate();
+                    } else {
+                        em.createNativeQuery("DELETE FROM feature_flags WHERE id=:id AND flag_key='FEATURE_EXTENDED_SCOPE_ENABLED'")
+                                .setParameter("id", flag.id()).executeUpdate();
+                    }
+                });
+            } finally {
+                FeatureFlagTestSupport.clearFlagCaches(caches);
+            }
+        }
+    }
+
+    private record BlockLifecycleFixture(Long team, String slug, Long actor, LocalDate day, BlockFlagSnapshot flag) {
+    }
+
+    private record BlockFlagSnapshot(Long id, boolean existed, Boolean enabled, Long updatedBy, LocalDateTime updatedAt) {
+    }
 
     private static final String MANAGE_RESERVATIONS = "MANAGE_RESERVATIONS";
     private static final long MISSING_ID = 987_654_321L;
@@ -167,6 +484,7 @@ class ReservationManagePermissionContractIT extends AbstractMySqlIntegrationTest
     private UUID otherTemplate;
     private Long blockedTime;
     private Long otherBlockedTime;
+    private String committedTeamName;
     private UUID rule;
     private UUID otherRule;
     private UUID recipient;
@@ -179,9 +497,13 @@ class ReservationManagePermissionContractIT extends AbstractMySqlIntegrationTest
 
     @BeforeEach
     void setUp() {
-        FeatureFlagTestSupport.enable(featureFlags, caches, "FEATURE_EXTENDED_SCOPE_ENABLED");
         String suffix = UUID.randomUUID().toString().substring(0, 8);
-        team = insertTeam("RSVMANAGE A " + suffix);
+        committedTeamName = "RSVMANAGE A " + suffix;
+        // 所有ドメインのPRIMARY照会は独立TXで生存を読む。親だけ先に確定し、認可用の子fixtureは従来通りrollbackする。
+        TransactionTemplate parentTx = new TransactionTemplate(lifecycleTransactionManager);
+        parentTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        team = parentTx.execute(status -> insertTeam(committedTeamName));
+        FeatureFlagTestSupport.enable(featureFlags, caches, "FEATURE_EXTENDED_SCOPE_ENABLED");
         otherTeam = insertTeam("RSVMANAGE B " + suffix);
         teamSlug = (String) em.createNativeQuery("SELECT slug FROM teams WHERE id = :id")
                 .setParameter("id", team).getSingleResult();
@@ -1238,6 +1560,25 @@ class ReservationManagePermissionContractIT extends AbstractMySqlIntegrationTest
                 .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
         return MembershipTestHelper.findUserIdByEmail(em, email);
+    }
+
+    @AfterEach
+    void removeCommittedTeam() {
+        if (team == null || committedTeamName == null) {
+            return;
+        }
+        if (TestTransaction.isActive()) {
+            TestTransaction.flagForRollback();
+            TestTransaction.end();
+        }
+        new TransactionTemplate(lifecycleTransactionManager).executeWithoutResult(status -> {
+            var owned = em.createNativeQuery("SELECT id FROM teams WHERE id=:id AND name=:name")
+                    .setParameter("id", team).setParameter("name", committedTeamName).getResultList();
+            assertThat(owned).as("試験で確定したチームだけを片付ける").hasSize(1);
+            ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", team);
+            em.createNativeQuery("DELETE FROM teams WHERE id=:id AND name=:name")
+                    .setParameter("id", team).setParameter("name", committedTeamName).executeUpdate();
+        });
     }
 
     private Long insertTeam(String name) {
