@@ -25,7 +25,7 @@ const api = useJobPostingApi()
 const { success, error } = useNotification()
 
 const teamSlug = computed(() => String(route.params.slug))
-const { state: gateState, error: gateError, load: reloadGate } = useTeamAccessGate(teamSlug)
+const { team, state: gateState, error: gateError, load: reloadGate } = useTeamAccessGate(teamSlug)
 
 // デフォルト値（未来の日時を入れて Future バリデータを通しやすくする）
 function createDefaultForm(): JobPostingFormState {
@@ -82,16 +82,23 @@ function validate(): string | null {
 }
 
 async function submitDraft() {
+  if (submitting.value || gateState.value !== 'ok') return
+  const teamId = team.value?.numericId
+  if (teamId == null || !Number.isSafeInteger(teamId) || teamId <= 0) {
+    error(t('jobmatching.create.failed'), t('jobmatching.error.loadFailed'))
+    return
+  }
   const err = validate()
   if (err) {
     error(t('jobmatching.validation.failed'), err)
     return
   }
+  const slug = teamSlug.value
   submitting.value = true
   try {
     const f = form.value
     const body: CreateJobPostingRequest = {
-      teamId: teamSlug.value,
+      teamId,
       title: f.title.trim(),
       description: f.description.trim(),
       category: f.category.trim() || null,
@@ -106,8 +113,9 @@ async function submitDraft() {
       visibilityScope: f.visibilityScope,
     }
     const res = await api.createJob(body)
+    if (teamSlug.value !== slug) return
     success(t('jobmatching.create.draftSaved'))
-    router.push(`/teams/${teamSlug.value}/jobs/${res.data.id}`)
+    await router.push(`/teams/${slug}/jobs/${res.data.id}`)
   }
   catch (e) {
     error(t('jobmatching.create.failed'), String(e))
