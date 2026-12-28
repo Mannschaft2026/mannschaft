@@ -62,7 +62,7 @@ class ReservationSettingsValidationTest {
     @Mock
     private ReservationPolicyService policyService;
     @Mock
-    private com.mannschaft.app.reservation.service.ReservationSlotTemplateService templateService;
+    private com.mannschaft.app.reservation.service.ReservationSlotGenerationService slotGenerationService;
     /** F03.4.5 §6.3: pending_expire 設定変更の監査ログ記録用。 */
     @Mock
     private com.mannschaft.app.auth.service.AuditLogService auditLogService;
@@ -73,6 +73,9 @@ class ReservationSettingsValidationTest {
     /** CMP-261225-0240 Q1: 呼び方以外の項目の予約管理の門（本テストは入力検証が対象なので素通しの mock）。 */
     @Mock
     private com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate;
+
+    @Mock private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+    @Mock private com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
 
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -100,8 +103,8 @@ class ReservationSettingsValidationTest {
         objectMapper.findAndRegisterModules();
         MessageSource ms = new StaticMessageSource();
         ReservationBusinessHourController controller = new ReservationBusinessHourController(
-                businessHourService, teamSettingService, policyService, templateService,
-                auditLogService, viewAccessGuard, reservationManageAccessGate);
+                businessHourService, teamSettingService, policyService, slotGenerationService,
+                auditLogService, viewAccessGuard, reservationManageAccessGate, scopeLifecycleLockService, teamLifecycleQuery);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))

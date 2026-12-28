@@ -14,6 +14,8 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -25,6 +27,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.jayway.jsonpath.JsonPath;
@@ -89,6 +92,9 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
     @PersistenceContext
     private EntityManager em;
 
+    @Autowired private PlatformTransactionManager fixtureTransactionManager;
+    private TeamOrgFixtureHelper.CommittedTeam committedTeam;
+
     private Long teamAId;
     private Long teamBId;
 
@@ -109,9 +115,17 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long openCallSwapAId;  // TEAM A の指名なし（OPEN_CALL）申請（誰でも承諾できる）
     private Long specificSwapAId;  // TEAM A の member2 を指名した申請
 
+    @AfterEach
+    void removeCommittedTeam() {
+        if (committedTeam != null) {
+            committedTeam.rollbackAndDelete(fixtureTransactionManager, em);
+        }
+    }
+
     @BeforeEach
     void setUp() {
-        teamAId = insertTeam("WAVE6SWAP チームA");
+        committedTeam = TeamOrgFixtureHelper.commitTeam(fixtureTransactionManager, em, "WAVE6SWAP チームA");
+        teamAId = committedTeam.id();
         teamBId = insertTeam("WAVE6SWAP チームB");
 
         adminTeamAId = insertUser("wave6-swap-admin-team-a@example.com");
