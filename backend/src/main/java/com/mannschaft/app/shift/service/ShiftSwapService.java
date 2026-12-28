@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.shift.ShiftAssignedUserIds;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.ShiftMapper;
@@ -73,6 +75,7 @@ public class ShiftSwapService {
     private final ObjectMapper objectMapper;
     private final EntityManager entityManager;
     private final ShiftSlotService slotService;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
 
     /**
      * 指定チームの交代リクエスト一覧を取得する。
@@ -263,16 +266,24 @@ public class ShiftSwapService {
      * @param req     承認・却下リクエスト
      * @param adminId 管理者ID
      * @param expectedAccepterId Facadeが現在資格を確認した受諾者（却下時はnull）
+     * @param expectedTeamId 認可したチームID
+     * @param expectedGeneration 認可前に取得したチーム削除世代
      * @return 更新された交代リクエスト
      */
     @Transactional
     public SwapRequestResponse resolveSwapRequest(
-            Long swapId, ResolveSwapRequestRequest req, Long adminId, Long expectedAccepterId) {
+            Long swapId, ResolveSwapRequestRequest req, Long adminId, Long expectedAccepterId,
+            Long expectedTeamId, long expectedGeneration) {
         // 認可は Facade 済み。入力の action は状態の読取・更新より前に検証する（不正値は 400 COMMON_001）。
         EnumInputParser.parse(ResolveAction.class, req.getAction(), "action");
+        // チーム→シフト表→枠→依頼の順に取得し、チーム削除と承認・却下の確定を直列化する。
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, expectedTeamId,
+                expectedGeneration, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         ShiftSwapRequestEntity entity = findSwapOrThrow(swapId);
         // 認可は Facade 済み。認可の後に親（枠・スケジュール）が消えた競合を 404 にするため読み直す。
-        resolveTeamIdBySwap(entity);
+        if (!expectedTeamId.equals(resolveTeamIdBySwap(entity))) {
+            throw new BusinessException(ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+        }
 
         ShiftSlotEntity approvalSlot = null;
         ShiftScheduleEntity approvalSchedule = null;
