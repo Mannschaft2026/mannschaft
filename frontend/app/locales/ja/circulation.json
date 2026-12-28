@@ -115,6 +115,14 @@
       }
     },
     "list": {
+      "activate": {
+        "button": "配布開始",
+        "confirm_title": "回覧の配布開始",
+        "confirm_message": "「{title}」の配布を開始しますか？",
+        "accept": "配布を開始する",
+        "success": "配布を開始しました",
+        "failed": "配布の開始に失敗しました"
+      },
       "back": "戻る",
       "cancel": {
         "button": "取消",
