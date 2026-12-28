@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { BudgetSummary } from '~/types/budget'
-definePageMeta({ layout: 'organization', middleware: ['auth', 'org-role-guard'] })
+definePageMeta({ layout: 'organization', middleware: ['auth', 'org-role-guard'], orgBudgetView: true, key: route => route.path })
 const route = useRoute()
 const orgSlug = String(route.params.slug)
 const { getSummary, getFiscalYears } = useBudgetApi()
@@ -8,19 +8,22 @@ const { showError } = useNotification()
 const { t, locale } = useI18n()
 const summary = ref<BudgetSummary | null>(null)
 const loading = ref(false)
+let active = true
+onBeforeUnmount(() => { active = false })
 async function load() {
   loading.value = true
   try {
     // まず最新の会計年度を取得してから集計を取得する
     const fyRes = await getFiscalYears('organization', orgSlug)
+    if (!active) return
     const latestFY = fyRes.data[0]
     if (!latestFY) return
     const res = await getSummary('organization', orgSlug, latestFY.id)
-    summary.value = res.data
+    if (active) summary.value = res.data
   } catch {
-    showError(t('scope_pages.budget.load_error'))
+    if (active) showError(t('scope_pages.budget.load_error'))
   } finally {
-    loading.value = false
+    if (active) loading.value = false
   }
 }
 onMounted(() => load())
