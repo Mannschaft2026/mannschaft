@@ -43,6 +43,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.test.context.transaction.BeforeTransaction;
+import org.springframework.test.context.transaction.AfterTransaction;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -127,6 +130,10 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
     @PersistenceContext
     private EntityManager em;
 
+    @Autowired
+    private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+    private final java.util.Map<Long, String> committedLifecycleTeams = new java.util.LinkedHashMap<>();
+
     private Long teamId;
 
     private Long systemAdminId;   // プラットフォーム級 SYSTEM_ADMIN（当該チームの非メンバー）
@@ -140,11 +147,15 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
     private Long orphanSlotId;
     private Long orphanRequestId;
 
+    @BeforeTransaction
+    void createCommittedLifecycleParents() {
+        teamId = insertCommittedLifecycleTeam("CMP-260917-1136 チーム-" + java.util.UUID.randomUUID());
+    }
+
     @BeforeEach
     void setUp() {
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_SHIFT_ENABLED");
         String fixtureSuffix = Long.toUnsignedString(System.nanoTime(), Character.MAX_RADIX);
-        teamId = insertTeam("CMP-260917-1136 チーム-" + fixtureSuffix);
 
         systemAdminId = insertUser("cmp260917-system-admin-" + fixtureSuffix + "@example.com");
         adminId = insertUser("cmp260917-admin-" + fixtureSuffix + "@example.com");
@@ -223,7 +234,7 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
 
     @Nested
     @DisplayName("PATCH /shifts/slots/{slotId}（親削除済み・SYSTEM_ADMIN）")
-    class UpdateOrphanSlotAsSystemAdmin {
+    class UpdateOrphanSlotAsSystemAdmin extends CommittedParentCleanup {
 
         @Test
         @DisplayName("SYSTEM_ADMINでも親削除済みなら404（案A本体）")
@@ -268,7 +279,7 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
 
     @Nested
     @DisplayName("DELETE /shifts/slots/{slotId}（親削除済み・SYSTEM_ADMIN）")
-    class DeleteOrphanSlotAsSystemAdmin {
+    class DeleteOrphanSlotAsSystemAdmin extends CommittedParentCleanup {
 
         @Test
         @DisplayName("SYSTEM_ADMINでも親削除済みなら404（案A本体）")
@@ -285,7 +296,7 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
 
     @Nested
     @DisplayName("DELETE /shifts/requests/{requestId}（親削除済み・本人）")
-    class DeleteOrphanRequestAsOwner {
+    class DeleteOrphanRequestAsOwner extends CommittedParentCleanup {
 
         @Test
         @DisplayName("本人でも親削除済みの希望を削除しようとすると404")
@@ -307,7 +318,7 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
 
     @Nested
     @DisplayName("GET /shifts/my/requests（案C）")
-    class ListMyRequests {
+    class ListMyRequests extends CommittedParentCleanup {
 
         @Test
         @DisplayName("親削除済みの希望も一覧からは消えず、scheduleDeleted=trueが立つ")
@@ -513,6 +524,9 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
         var executor = Executors.newFixedThreadPool(2);
         try {
             Future<?> deletion = executor.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                scopeLifecycleLockService.lockAndCheckGeneration(
+                        com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind.TEAM, teamId, 0L,
+                        ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
                 scheduleRepository.findByIdForUpdate(liveScheduleId).orElseThrow();
                 parentLocked.countDown();
                 try {
@@ -888,4 +902,52 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
                 .setParameter("name", name)
                 .getSingleResult()).longValue();
     }
+    /** PRIMARYの生存照会に必要なメインTEAMだけを独立commitする。 */
+    private Long insertCommittedLifecycleTeam(String name) {
+        String slug = "c1821-t-" + java.util.UUID.randomUUID().toString().substring(0, 22);
+        Long id = committedLifecycleFixture().execute(status -> {
+            em.createNativeQuery("""
+                    INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, created_at, updated_at)
+                    VALUES (:name, :visibility, 1, 0, 0, :slug, NOW(), NOW())
+                    """).setParameter("name", name).setParameter("visibility", "PUBLIC").setParameter("slug", slug).executeUpdate();
+            return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
+                    .setParameter("slug", slug).getSingleResult()).longValue();
+        });
+        committedLifecycleTeams.put(id, slug);
+        return id;
+    }
+    abstract class CommittedParentCleanup {
+        @BeforeTransaction
+        void createCommittedParentsBeforeNestedTransaction() {
+            ShiftSoftDeletedScheduleChildAccessContractIT.this.createCommittedLifecycleParents();
+        }
+        @AfterTransaction
+        void cleanupCommittedParentsAfterNestedRollback() {
+            ShiftSoftDeletedScheduleChildAccessContractIT.this.cleanCommittedLifecycleParents();
+        }
+    }
+
+    /** PRIMARYの独立照会から見える親だけをcommitする。ユーザー・業務行は従来どおりテストTXでrollbackする。 */
+    private TransactionTemplate committedLifecycleFixture() {
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return template;
+    }
+
+    @AfterTransaction
+    void cleanCommittedLifecycleParents() {
+        committedLifecycleFixture().executeWithoutResult(status -> {
+            for (var entry : committedLifecycleTeams.entrySet()) {
+                long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).getSingleResult()).longValue();
+                assertThat(owned).as("この試験がcommitしたチームのIDとslugが一致する").isEqualTo(1L);
+                em.createNativeQuery("DELETE FROM scope_lifecycle_locks WHERE scope_kind = 'TEAM' AND scope_id = :id")
+                        .setParameter("id", entry.getKey()).executeUpdate();
+                em.createNativeQuery("DELETE FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).executeUpdate();
+            }
+        });
+        committedLifecycleTeams.clear();
+    }
+
 }
