@@ -6,12 +6,20 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { createI18n } from 'vue-i18n'
 import CirculationList from './CirculationList.vue'
 import type { CirculationDocumentListItem } from '~/types/circulation'
-import ja from '~/locales/ja/circulation.json'
-import en from '~/locales/en/circulation.json'
-import zh from '~/locales/zh/circulation.json'
-import ko from '~/locales/ko/circulation.json'
-import es from '~/locales/es/circulation.json'
-import de from '~/locales/de/circulation.json'
+import jaRaw from '~/locales/ja/circulation.json?raw'
+import enRaw from '~/locales/en/circulation.json?raw'
+import zhRaw from '~/locales/zh/circulation.json?raw'
+import koRaw from '~/locales/ko/circulation.json?raw'
+import esRaw from '~/locales/es/circulation.json?raw'
+import deRaw from '~/locales/de/circulation.json?raw'
+
+// Nuxt i18n のコンパイル前の辞書を比較対象にする。
+const ja = JSON.parse(jaRaw) as typeof import('~/locales/ja/circulation.json')
+const en = JSON.parse(enRaw) as typeof import('~/locales/en/circulation.json')
+const zh = JSON.parse(zhRaw) as typeof import('~/locales/zh/circulation.json')
+const ko = JSON.parse(koRaw) as typeof import('~/locales/ko/circulation.json')
+const es = JSON.parse(esRaw) as typeof import('~/locales/es/circulation.json')
+const de = JSON.parse(deRaw) as typeof import('~/locales/de/circulation.json')
 
 const api = vi.hoisted(() => ({ list: vi.fn(), activate: vi.fn(), success: vi.fn(), error: vi.fn(), confirm: vi.fn() }))
 mockNuxtImport('useCirculationApi', () => () => ({ listScopedCirculations: api.list, activateCirculation: api.activate, cancelScopedCirculation: vi.fn(), deleteScopedCirculation: vi.fn() }))
