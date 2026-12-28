@@ -200,6 +200,18 @@ jobs:
           python3 docs/features/early_release/scripts/scope_in_closed_links.py --check
           python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_scope_in_closed_links.py' -v
 
+      # 先行リリース戦役（陣 A4-7 T9 / AC-14）: 範囲外の機能への言及（範囲内ページから届く i18n キーの訳に範囲外の語、
+      # 展開できない動的キー、BE カタログの印の漏れ、範囲内が参照する範囲外の権限名＝S5d の凍結表）が、凍結台帳
+      # scope-out-mentions.tsv と完全一致することを検査する（新しい言及も、直したのに台帳から消さない陳腐化も赤）。
+      # 台帳は現状を写したもので、上限・基準線で緩める仕組みは持たない。単体テストは「ページ棚卸しの整合」の discover でも
+      # 走るが、失敗箇所を分けるため明示する。
+      - name: "[Harness] 先行リリースの範囲外の言及の凍結台帳"
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        timeout-minutes: 5
+        run: |
+          python3 docs/features/early_release/scripts/scope_out_mentions.py --check
+          python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_scope_out_mentions.py' -v
+
       # 秘密情報スキャン（gitleaks）は必須チェック化のため独立ジョブ secret-scan（「Secret Scan (gitleaks)」）へ移した（下）。
 
       # -----------------------------------------------------------------------
