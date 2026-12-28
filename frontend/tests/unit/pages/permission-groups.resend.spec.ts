@@ -652,3 +652,86 @@ describe('管理画面の複製の結果が分からない', () => {
     expect(boundary.success).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * 範囲外の名前が隠れた行（`restrictedByExtendedScope`）は、権限の集合が完全に一致すると確かめられないので、結果不明の
+ * 作成・複製の記録を解消する候補にしない（別物と判定して消すこともしない）。隠れていない一致行があれば、それで解消する。
+ */
+describe('名前が隠れた行を、結果不明の作成・複製が成功した証拠と取り違えない', () => {
+  /** 別の管理者が開放中に作った、同じ名前・同じロールで範囲外も持つグループ。 */
+  const otherAdmin = (name: string) => server.stored.push({ id: 50, name, targetRole: 'MEMBER', permissions: ['MANAGE_SCHEDULES', 'MANAGE_FILES'] })
+  const exact = (name: string) => server.stored.push({ id: 51, name, targetRole: 'MEMBER', permissions: ['MANAGE_SCHEDULES'] })
+  const reloadIn = async (w: Page, view: 'OPEN' | 'CLOSED') => {
+    server.view = view
+    useFeatureFlagStore().closureState = 'unknown'
+    await reload(w)
+    await reload(w)
+  }
+
+  /** [場合, 一覧に置くもの, 取り直す表示版の順, 記録が残るか] */
+  const CASES = [
+    ['隠れた同名同ロールの行だけ', (name: string) => otherAdmin(name), ['CLOSED'], true],
+    ['隠れた行と、隠れていない一致行', (name: string) => { otherAdmin(name); exact(name) }, ['CLOSED'], false],
+    ['隠れた行を、開放してから見直す（範囲外も見えて別物）', (name: string) => otherAdmin(name), ['CLOSED', 'OPEN'], true],
+    ['隠れた行を見た後、開放中に一致行が現れる', (name: string) => otherAdmin(name), ['CLOSED', 'OPEN+exact'], false],
+  ] as const
+
+  describe.each(PAGES)('%sの画面: 閉鎖中の作成', (_, page) => {
+    it.each(CASES)('%s', async (_, arrange, views, remains) => {
+      server.namesHidden = true
+      server.view = 'CLOSED'
+      const w = await mountPage(page)
+      await failBeforeApplied(w)
+      expect(records(w)).toHaveLength(1)
+      arrange('新しいグループ')
+      for (const view of views) {
+        if (view === 'OPEN+exact') exact('新しいグループ')
+        await reloadIn(w, view === 'CLOSED' ? 'CLOSED' : 'OPEN')
+        // 取り直しのたびに、隠れた行では解消していない。
+        if (view === 'CLOSED' && remains) expect(records(w)).toHaveLength(1)
+      }
+      expect(records(w)).toHaveLength(remains ? 1 : 0)
+      expect(find(w, 'pf-saved').exists()).toBe(!remains)
+    })
+  })
+
+  describe.each(PAGES)('%sの画面: 開放中に範囲外も選んだ作成', (_, page) => {
+    it('閉鎖中の一覧では、作られた行が隠れて確かめられないので残し、開放して見えたら解消する', async () => {
+      server.namesHidden = true
+      server.view = 'OPEN'
+      const w = await mountPage(page)
+      server.rejectOnce = [503, 'COMMON_999']
+      await fillCreate(w)
+      await w.find('[data-testid="pf-perm-5"]').setValue(true)
+      await settle()
+      await save(w)
+      expect(records(w)).toHaveLength(1)
+      otherAdmin('新しいグループ')
+      await reloadIn(w, 'CLOSED')
+      expect(records(w)).toHaveLength(1)
+      await reloadIn(w, 'OPEN')
+      expect(records(w)).toHaveLength(0)
+    })
+  })
+
+  describe('管理画面の複製', () => {
+    it.each(CASES)('%s', async (_, arrange, views, remains) => {
+      server.namesHidden = true
+      server.view = 'CLOSED'
+      const w = await mountPage(AdminPermissionGroupsPage)
+      server.rejectOnce = [503, 'COMMON_999']
+      await find(w, 'permission-group-duplicate-3').trigger('click')
+      await settle()
+      expect(find(w, 'admin-pg-duplicate-unknown').exists()).toBe(true)
+      boundary.success.mockClear()
+      arrange('予定 (コピー)')
+      for (const view of views) {
+        if (view === 'OPEN+exact') exact('予定 (コピー)')
+        await reloadIn(w, view === 'CLOSED' ? 'CLOSED' : 'OPEN')
+        if (view === 'CLOSED' && remains) expect(find(w, 'admin-pg-duplicate-unknown').exists()).toBe(true)
+      }
+      expect(find(w, 'admin-pg-duplicate-unknown').exists()).toBe(remains)
+      expect(boundary.success.mock.calls.flat().includes(i18nWith('confirmed', '予定 (コピー)'))).toBe(!remains)
+    })
+  })
+})

@@ -213,8 +213,10 @@ public class ShiftScheduleService {
      * @return 更新されたシフトスケジュール
      */
     @Transactional
-    public ShiftScheduleResponse updateSchedule(Long id, UpdateShiftScheduleRequest req) {
+    public ShiftScheduleResponse updateSchedule(Long id, UpdateShiftScheduleRequest req, Long expectedTeamId, long expectedGeneration) {
+        lockScheduleScope(expectedTeamId, expectedGeneration);
         ShiftScheduleEntity entity = findScheduleOrThrow(id);
+        requireExpectedScheduleTeam(entity, expectedTeamId);
 
         // 日付整合性検証（更新後の組み合わせで確認）
         LocalDate startDate = req.getStartDate() != null ? req.getStartDate() : entity.getStartDate();
@@ -246,9 +248,11 @@ public class ShiftScheduleService {
      * @param id スケジュールID
      */
     @Transactional
-    public void deleteSchedule(Long id, Long userId) {
+    public void deleteSchedule(Long id, Long userId, Long expectedTeamId, long expectedGeneration) {
+        lockScheduleScope(expectedTeamId, expectedGeneration);
         // 認可は Facade が済ませている。親行のロックは認可の後（部外者に他チームの行を掴ませない＝K6）。
         ShiftScheduleEntity entity = findPublicationMutationParent(id);
+        requireExpectedScheduleTeam(entity, expectedTeamId);
         requireNoPublicationReservation(id);
         boolean wasLive = entity.getDeletedAt() == null;
         LocalDateTime deletedAt = LocalDateTime.now(wallClock)
@@ -293,7 +297,7 @@ public class ShiftScheduleService {
      * シフトスケジュールのステータスを遷移する（公開以外）。
      *
      * <p>公開（PUBLISHED）は予算連動判定の context が必要なため
-     * {@link #transitionStatus(Long, String, Long, ShiftPublicationBudgetContext)} を使う。</p>
+     * {@link #transitionStatus(Long, String, Long, ShiftPublicationBudgetContext, Long, long)} を使う。</p>
      *
      * @param id     スケジュールID
      * @param status 遷移先ステータス
@@ -301,8 +305,8 @@ public class ShiftScheduleService {
      * @return 更新されたシフトスケジュール
      */
     @Transactional
-    public ShiftScheduleResponse transitionStatus(Long id, String status, Long userId) {
-        return transitionStatus(id, status, userId, null);
+    public ShiftScheduleResponse transitionStatus(Long id, String status, Long userId, Long expectedTeamId, long expectedGeneration) {
+        return transitionStatus(id, status, userId, null, expectedTeamId, expectedGeneration);
     }
 
     /**
@@ -320,7 +324,8 @@ public class ShiftScheduleService {
      */
     @Transactional
     public ShiftScheduleResponse transitionStatus(Long id, String status, Long userId,
-                                                  ShiftPublicationBudgetContext budgetContext) {
+                                                  ShiftPublicationBudgetContext budgetContext, Long expectedTeamId, long expectedGeneration) {
+        lockScheduleScope(expectedTeamId, expectedGeneration);
         ShiftScheduleStatus targetStatus = EnumInputParser.parse(ShiftScheduleStatus.class, status, "status");
         if (targetStatus == ShiftScheduleStatus.PUBLISHED && budgetContext == null) {
             throw new IllegalStateException("公開には予算連動判定の context が必要です: scheduleId=" + id);
@@ -330,6 +335,7 @@ public class ShiftScheduleService {
                 || targetStatus == ShiftScheduleStatus.ARCHIVED || targetStatus == ShiftScheduleStatus.ADJUSTING;
         ShiftScheduleEntity entity = mayChangePublication
                 ? findPublicationMutationParent(id) : findScheduleForUpdateOrThrow(id);
+        requireExpectedScheduleTeam(entity, expectedTeamId);
         ShiftScheduleStatus previousStatus = entity.getStatus();
 
         // 遷移表（ShiftScheduleStatus#canTransitionTo。CMP-260910-1812）に無い遷移は、
@@ -421,8 +427,10 @@ public class ShiftScheduleService {
      * @return 更新されたシフトスケジュール
      */
     @Transactional
-    public ShiftScheduleResponse unarchiveSchedule(Long id, Long userId, ShiftPublicationBudgetContext budgetContext) {
+    public ShiftScheduleResponse unarchiveSchedule(Long id, Long userId, ShiftPublicationBudgetContext budgetContext, Long expectedTeamId, long expectedGeneration) {
+        lockScheduleScope(expectedTeamId, expectedGeneration);
         ShiftScheduleEntity entity = findPublicationMutationParent(id);
+        requireExpectedScheduleTeam(entity, expectedTeamId);
         if (entity.getStatus() != ShiftScheduleStatus.ARCHIVED) {
             throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
         }
@@ -733,4 +741,15 @@ public class ShiftScheduleService {
             throw new BusinessException(ShiftErrorCode.INVALID_DATE_RANGE);
         }
     }
+    private void lockScheduleScope(Long teamId, long generation) {
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, teamId,
+                generation, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+    }
+
+    private void requireExpectedScheduleTeam(ShiftScheduleEntity entity, Long expectedTeamId) {
+        if (!java.util.Objects.equals(entity.getTeamId(), expectedTeamId)) {
+            throw new BusinessException(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        }
+    }
+
 }
