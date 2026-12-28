@@ -1,12 +1,12 @@
 package com.mannschaft.app.todo;
 
 import org.springframework.test.context.transaction.AfterTransaction;
-import org.springframework.transaction.TransactionDefinition;
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.organization.service.OrganizationService;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MvcResult;
@@ -276,7 +276,9 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
                 if ((normalized.startsWith("insert into todos")
                         || normalized.startsWith("insert into scope_lifecycle_locks"))
                         && deleted.compareAndSet(false, true)) {
-                    deleteLifecycleScope(fixture);
+                    var deletion = new TransactionTemplate(lifecycleTransactionManager);
+                    deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                    deletion.executeWithoutResult(status -> deleteLifecycleScope(fixture));
                 }
             })) {
                 result = createLifecycleTodo(fixture);
