@@ -116,8 +116,6 @@ class CirculationServiceAdditionalTest {
         org.mockito.Mockito.lenient().when(contentVisibilityChecker.canView(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(true);
-        org.mockito.Mockito.lenient().when(storageAccessService.generateDownloadUrlsForList(
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(java.util.Map.of());
     }
 
     @org.junit.jupiter.api.AfterEach
@@ -480,8 +478,8 @@ class CirculationServiceAdditionalTest {
             given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(createDraft()));
             given(attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(DOCUMENT_ID))
                     .willReturn(List.of(entity));
-            given(storageAccessService.generateDownloadUrlsForList(any(), any()))
-                    .willReturn(java.util.Map.of("k", "https://storage.example/k"));
+            given(storageAccessService.filterClaimedContentBound(any()))
+                    .willReturn(java.util.Set.of("k"));
             given(circulationMapper.toAttachmentResponse(entity)).willReturn(response);
 
             List<AttachmentResponse> result = service.listAttachments(DOCUMENT_ID);

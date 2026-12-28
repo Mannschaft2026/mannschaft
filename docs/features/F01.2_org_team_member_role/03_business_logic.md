@@ -541,6 +541,8 @@ ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN（承諾では `ROLE_009`＝`UNAVAILABLE` 
 > **手順 3 の実装（CMP-261212-2146）**: 変更先ロールは名前の許可リスト **ADMIN・DEPUTY_ADMIN・MEMBER・SUPPORTER・GUEST** に限る（`RoleService#changeRole` の、操作者の認可〔手順 2〕と変更先ロールの存在確認の直後。完全一致で判定する）。SYSTEM_ADMIN・その他の登録外ロールを指定すると、存在しない roleId と同じ **404 `ROLE_001`** で拒否し、user_roles・memberships・権限グループは何も変えない。チーム（`PATCH /teams/{slug}/members/{userId}/role`）・組織（`PATCH /organizations/{slug}/members/{userId}/role`）・管理ダッシュボード（`PATCH /admin/dashboard/users/{userId}/role`）の 3 経路とも同じ `changeRole` を通る。権限のない利用者・他テナントの管理者には、この判定より前に従来どおり 403 `COMMON_002` を返す（変更先の可否を教えない）。ADMIN への昇格は当該スコープの ADMIN だけができる（DEPUTY_ADMIN は 403。手順 3 の「SYSTEM_ADMIN のみ」は旧記述で、実装は ADMIN 限定ガード）。
 > 修正前は ADMIN・DEPUTY_ADMIN が自分や部員を SYSTEM_ADMIN の roleId に変えられ、team_id / organization_id 付きの SYSTEM_ADMIN 行（スコープ付き SYSTEM_ADMIN）ができて、そのスコープで有効ロールが最強（`hasRoleOrAbove(ADMIN)` が真）になっていた。既にできた行は是正 migration `V297.20261212125109__fix_scoped_system_admin_user_roles.sql` が、同じスコープに MEMBER の在籍があれば暫定の MEMBER 行へ、無ければ行の削除へ直す（権限グループ割当の後始末と認可キャッシュ世代の更新を含む。冪等）。
 
+> **ADMIN・別の DEPUTY_ADMIN の降格（CMP-261225-1332・規則 B）**: 手順 2 の後、DEPUTY_ADMIN が ADMIN または自分以外の DEPUTY_ADMIN のロールを変えようとすると 403 `ROLE_022` で、user_roles・memberships・権限グループは何も変えない（ADMIN の人数に依らず、手順 5 の最後の管理者の判定より前。公開範囲の関所 `TEAM_073`・閉鎖 `FEATURE_GATE_001` より前）。ADMIN への昇格の拒否は別の判定で `COMMON_002` のまま、割当を持つ対象は `ROLE_021` を優先する。自分自身の降格は対象外。従来の「ADMIN の降格は ADMIN だけ（`COMMON_002`）」もこの判定（`ROLE_022`）にそろえた。上書き付与（`assignRole`）も同じ。可否の表は `docs/security/03_role_authority_model.md` §3.6.1。
+
 ### メンバー除名フロー
 
 ```
@@ -554,6 +556,8 @@ ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN（承諾では `ROLE_009`＝`UNAVAILABLE` 
 6. audit_logs に TEAM_MEMBER_REMOVED を記録（target_user_id = 対象ユーザー）
 7. 204 No Content を返す
 ```
+
+> **規則 B（CMP-261225-1332）**: 手順 2 の後・手順 3 の前に、対象が当該スコープの ADMIN または自分以外の DEPUTY_ADMIN で、操作者が ADMIN でなければ 403 `ROLE_022`（ADMIN が 1 人でも 2 人でも同じ。最後の管理者の判定より先に返し、ADMIN の人数を漏らさない）。対象が権限グループの割当を持つなら `ROLE_021` を優先する。自分自身の除名は退会と同じ扱いで対象外。実装の最後の管理者の応答は 409 `ROLE_004`（本フローの 422 は旧記述。CMP-261004-1940）。
 
 ### 権限解決ロジック
 

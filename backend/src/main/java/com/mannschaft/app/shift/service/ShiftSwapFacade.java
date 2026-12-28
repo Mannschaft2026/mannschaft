@@ -5,10 +5,13 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.dto.CreateSwapRequestRequest;
 import com.mannschaft.app.shift.dto.ResolveSwapRequestRequest;
 import com.mannschaft.app.shift.dto.SwapRequestResponse;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -88,6 +91,8 @@ public class ShiftSwapFacade {
     private final AccessControlService accessControlService;
     private final UserStatusLookupService userStatusLookupService;
     private final NameResolverService nameResolverService;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
+    private final TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
 
     /**
      * 指定チームの交代リクエスト一覧を取得する。
@@ -177,6 +182,7 @@ public class ShiftSwapFacade {
      */
     public SwapRequestResponse resolveSwapRequest(Long swapId, ResolveSwapRequestRequest req, Long adminId) {
         ShiftSwapService.SwapScope scope = swapService.resolveSwapScope(swapId);
+        long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, scope.teamId());
         ShiftManageAccessGate.ViewAccess access = ShiftManageAccessGate.ViewAccess.UNCHECKED;
         if (!adminId.equals(scope.requesterId())) {
             // CMP-260903-0701: 親シフト表が未公開なら、閲覧権限の無い申請者以外には不在の依頼と同じ 404（承認/却下の 403 との
@@ -185,6 +191,9 @@ public class ShiftSwapFacade {
                     adminId, scope.schedule(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         }
         manageGate.requireManageOrConceal(adminId, scope.teamId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, access);
+        if (teamLifecycleQuery.readCommittedState(scope.teamId()).filter(state -> !state.deleted()).isEmpty()) {
+            throw new BusinessException(ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+        }
         Long expectedAccepterId = null;
         if ("APPROVE".equals(req.getAction())) {
             expectedAccepterId = swapService.resolveApprovalAccepterId(swapId);
@@ -200,7 +209,7 @@ public class ShiftSwapFacade {
                 throw new BusinessException(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT);
             }
         }
-        return swapService.resolveSwapRequest(swapId, req, adminId, expectedAccepterId);
+        return swapService.resolveSwapRequest(swapId, req, adminId, expectedAccepterId, scope.teamId(), generation);
     }
 
     /**

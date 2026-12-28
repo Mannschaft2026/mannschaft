@@ -1,5 +1,7 @@
 package com.mannschaft.app.todo.controller;
 
+import com.mannschaft.app.todo.service.TodoMutationScope;
+import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
@@ -73,6 +75,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @MockitoSettings(strictness = Strictness.LENIENT)
 @DisplayName("OrgTodoController 単体テスト")
 class OrgTodoControllerTest {
+    @Mock private TodoWriteLifecycleService writeLifecycleService;
 
     @Mock
     private TodoService todoService;
@@ -116,6 +119,8 @@ class OrgTodoControllerTest {
 
     @BeforeEach
     void setUp() {
+        given(writeLifecycleService.readGeneration(TodoScopeType.ORGANIZATION, ORG_ID))
+                .willReturn(new TodoMutationScope(TodoScopeType.ORGANIZATION, ORG_ID, 0L));
         objectMapper = new ObjectMapper();
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler(messageSource))
