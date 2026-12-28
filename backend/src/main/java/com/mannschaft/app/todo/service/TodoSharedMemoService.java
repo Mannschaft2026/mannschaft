@@ -19,7 +19,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.util.HtmlUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -30,6 +29,9 @@ import java.util.stream.Collectors;
 /**
  * TODO共有メモサービス。
  * チームメンバー全員が参照・投稿可能なスレッド形式のメモ管理を担当する。
+ *
+ * <p>本文はプレーンテキストの原文を保存する。HTML エスケープは表示側（Vue の {@code {{ }}}）が行うので、
+ * ここで逃がすと記号が二重に逃げて化ける（docs/security/05・F02.3.1 §6.4）。</p>
  */
 @Slf4j
 @Service
@@ -47,7 +49,7 @@ public class TodoSharedMemoService {
     private final TodoAccessGuard todoAccessGuard;
 
     /**
-     * 共有メモ一覧を取得する（時系列昇順、ページネーション）。
+     * 共有メモ一覧を取得する（時系列昇順・同時刻は id 昇順、ページネーション）。
      *
      * @param todoId        対象TODO ID
      * @param scopeType     path スコープ種別（TEAM / ORGANIZATION）
@@ -64,7 +66,7 @@ public class TodoSharedMemoService {
         // 認可根治（Wave5 todo硬化B）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
         todoAccessGuard.verifyScopeAndMembership(todoId, scopeType, scopeId, currentUserId);
         Page<TodoSharedMemoEntryEntity> pageResult = sharedMemoRepository
-                .findByTodoIdOrderByCreatedAtAsc(todoId, PageRequests.of(page, perPage));
+                .findByTodoIdOrderByCreatedAtAscIdAsc(todoId, PageRequests.of(page, perPage));
 
         // 全投稿者IDを一括収集して名前解決（N+1防止）
         Set<Long> userIds = pageResult.getContent().stream()
@@ -128,13 +130,10 @@ public class TodoSharedMemoService {
             }
         }
 
-        // XSSエスケープ
-        String escapedMemo = HtmlUtils.htmlEscape(request.getMemo());
-
         TodoSharedMemoEntryEntity entry = TodoSharedMemoEntryEntity.builder()
                 .todoId(todoId)
                 .userId(userId)
-                .memo(escapedMemo)
+                .memo(request.getMemo())
                 .quotedEntryId(quotedEntryId)
                 .build();
 
@@ -181,10 +180,7 @@ public class TodoSharedMemoService {
             throw new BusinessException(TodoErrorCode.SHARED_MEMO_EDIT_EXPIRED);
         }
 
-        // XSSエスケープ
-        String escapedMemo = HtmlUtils.htmlEscape(request.getMemo());
-
-        entry.updateMemo(escapedMemo);
+        entry.updateMemo(request.getMemo());
         entry = sharedMemoRepository.save(entry);
 
         Map<Long, String> nameMap = nameResolverService.resolveUserDisplayNames(Set.of(entry.getUserId()));
