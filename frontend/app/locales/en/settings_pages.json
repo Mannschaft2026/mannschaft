@@ -1,25 +1,25 @@
 {
   "settings_pages": {
     "appearance": {
-      "title": "Appearance settings",
+      "title": "Appearance Settings",
       "preview": "Preview",
-      "card_preview": "Card preview",
+      "card_preview": "Card Preview",
       "card_preview_note": "The selected background color and theme are applied",
       "tag": "Tag {n}",
-      "save": "Save settings"
+      "save": "Save Settings"
     },
     "email": {
       "sent_description": "A confirmation email has been sent to {email}. Click the link in the email to complete the change."
     },
     "login_history": {
       "load_error": "Failed to load login history",
-      "webauthn_login": "WebAuthn login",
-      "webauthn_login_failed": "WebAuthn login failure",
-      "logout_session": "Session logout",
-      "logout_all_sessions": "Logout of all sessions",
-      "token_reuse": "Token reuse detected",
-      "device_changed": "Device change detected",
-      "new_device": "Login from a new device",
+      "webauthn_login": "WebAuthn Login",
+      "webauthn_login_failed": "WebAuthn Login Failure",
+      "logout_session": "Session Logout",
+      "logout_all_sessions": "Logout of All Sessions",
+      "token_reuse": "Token Reuse Detected",
+      "device_changed": "Device Change Detected",
+      "new_device": "Login from a New Device",
       "from": "From",
       "to": "To",
       "clear": "Clear"
@@ -27,9 +27,9 @@
     "profile": {
       "handle_saved": "{'@'}handle set",
       "handle_error": "Failed to set handle",
-      "title": "Profile settings",
+      "title": "Profile Settings",
       "email_note": "To change your email address, please contact support",
-      "handle_section": "{'@'}handle",
+      "handle_section": "{'@'}Handle",
       "handle_description": "Set an {'@'}handle so that other users can find you and add you to their contacts."
     },
     "security": {

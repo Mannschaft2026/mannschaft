@@ -25,12 +25,12 @@
       "clear": "Borrar"
     },
     "profile": {
-      "handle_saved": "Se ha configurado el {'@'}nombre de usuario",
-      "handle_error": "No se pudo configurar el nombre de usuario",
+      "handle_saved": "Se ha configurado el {'@'}identificador",
+      "handle_error": "No se pudo configurar el identificador",
       "title": "Configuración del perfil",
       "email_note": "Para cambiar su dirección de correo, póngase en contacto con el servicio de asistencia",
-      "handle_section": "{'@'}nombre de usuario",
-      "handle_description": "Si configura un {'@'}nombre de usuario, otros usuarios podrán encontrarle y añadirle a sus contactos."
+      "handle_section": "{'@'}identificador",
+      "handle_description": "Si configura un {'@'}identificador, otros usuarios podrán encontrarle y añadirle a sus contactos."
     },
     "security": {
       "load_error": "No se pudo cargar la información de seguridad"

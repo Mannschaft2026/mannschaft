@@ -4,8 +4,8 @@
  *
  * API モックなし。実 BE・実 FE・実ブラウザで次を確かめる。
  *   - 6言語それぞれで、6画面の文言と通知が訳で出る。ja 以外に日本語が残らず、未解決のキーが出ない
- *   - ロール横断: 未ログインは URL を直打ちしても入れない。一般ユーザー・別チームの利用者・SYSTEM_ADMIN が
- *     同じ URL を開いても、出るのは自分の情報だけ（個人設定なので権限による出し分けは無い）
+ *   - ロール横断: 未ログインは6画面とも URL を直打ちしても入れない。一般ユーザー・別チームの利用者・SYSTEM_ADMIN は
+ *     6画面とも開け、メールアドレスとプロフィールの画面には本人のメールアドレスが出る（個人設定なので権限による出し分けは無い）
  *
  * ソーシャルプロフィールの作成・削除（削除しても無効のまま行が残り、API では元に戻せない）、メールアドレスの
  * 変更の送信、画像の差し替え、全デバイスからのログアウト、失敗の通知は、検証用の利用者を変えてしまうため単体テスト（settings-i18n.spec.ts）で確かめる。
@@ -26,7 +26,12 @@ test.describe.configure({ mode: 'serial' })
 test.setTimeout(600_000)
 
 type Texts = Record<string, Record<string, string>>
-const PATHS = ['appearance', 'email', 'login-history', 'profile', 'security', 'social-profiles'].map((p) => `/settings/${p}`)
+const VISIBILITY = `${BE}/api/v1/users/me/follow-list-visibility`
+const TITLES: Record<string, string> = {
+  '/settings/appearance': '外観設定', '/settings/email': 'メールアドレス変更', '/settings/login-history': 'ログイン履歴',
+  '/settings/profile': 'プロフィール設定', '/settings/security': 'セキュリティ', '/settings/social-profiles': 'ソーシャルプロフィール',
+}
+const PATHS = Object.keys(TITLES)
 
 async function expectTranslated(page: Page, target: Locator, lang: Lang, names: string[] = []) {
   await expectNoJapanese(page, target, lang, names)
@@ -49,6 +54,8 @@ test('6言語で個人設定の6画面の文言と通知が訳で出る', async 
   const before = await page.request.get(`${BE}/api/v1/social/profiles/me`)
   expect(before.ok()).toBe(true)
   expect(((await before.json()) as { data: unknown }).data ?? null, '既存のソーシャルプロフィールが無い').toBeNull()
+  const { visibility } = ((await (await page.request.get(VISIBILITY)).json()) as { data: { visibility: string } }).data
+  expect(visibility).toBe('PUBLIC')
   let current: Lang = 'ja'
   try {
     for (const lang of LANGS) {
@@ -119,8 +126,9 @@ test('6言語で個人設定の6画面の文言と通知が訳で出る', async 
       await expectTranslated(page, dialog, lang)
       await shot(page, info, `${lang}-social-create`)
       await named(dialog, b.cancel!).click()
-      // 公開設定を一度変え、通知を確かめて元（全員に公開）へ戻す
       for (const option of [common.visibilityPrivate!, common.visibilityPublic!]) {
+        // 前の成功の通知が残っていると、次の通知を確かめたことにならない
+        await expect(page.locator('.p-toast').getByText(own.social_profiles!.visibility_saved!, { exact: true })).toHaveCount(0)
         await main.locator('.p-select').click()
         const [saved] = await Promise.all([
           page.waitForResponse((r) => r.url().includes('/follow-list-visibility') && r.request().method() !== 'GET'),
@@ -131,12 +139,14 @@ test('6言語で個人設定の6画面の文言と通知が訳で出る', async 
       }
     }
   } finally {
+    const restored = await page.request.put(VISIBILITY, { data: { visibility } })
+    expect(restored.ok(), 'フォロー一覧の公開設定を元へ戻す').toBe(true)
     await switchLanguage(page, current, 'ja')
   }
   expect((await me(page)).nickname).toBe(nickname)
 })
 
-test('未ログインは入れず、ほかの利用者が同じ URL を開いても自分の情報だけが出る', async ({ page, browser }) => {
+test('未ログインは入れず、ほかの利用者は6画面を開け、メールアドレスとプロフィールには本人のものが出る', async ({ page, browser }) => {
   for (const path of PATHS) {
     await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 180_000 })
     await page.waitForURL(/\/login/, { timeout: 60_000 })
@@ -145,8 +155,10 @@ test('未ログインは入れず、ほかの利用者が同じ URL を開いて
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
     const other = await context.newPage()
     await loginViaApi(other, { email, password: PASSWORD }, { apiBaseUrl: BE })
-    for (const path of ['/settings/email', '/settings/profile']) {
+    for (const path of PATHS) {
       await open(other, path, 'ja')
+      await expect(other.getByRole('main').last().getByRole('heading', { name: TITLES[path]!, exact: true }), path).toBeVisible({ timeout: 60_000 })
+      if (!['/settings/email', '/settings/profile'].includes(path)) continue
       await expect(other.getByRole('main').last().locator('input[disabled]').first(), path).toHaveValue(email, { timeout: 60_000 })
     }
     await context.close()

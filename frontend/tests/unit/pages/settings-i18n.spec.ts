@@ -91,7 +91,7 @@ describe('個人設定の文言', () => {
     await setLocale('en')
     await flushPromises()
     expect(wrapper!.text()).toContain('Tag 3')
-    await click('Save settings')
+    await click('Save Settings')
     expect(notice.success).toHaveBeenLastCalledWith('Appearance settings saved')
   }, SLOW)
 
