@@ -1,5 +1,8 @@
 package com.mannschaft.app.chat.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+
 import com.mannschaft.app.auth.DmReceiveFrom;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
@@ -63,6 +66,8 @@ class ChatChannelServiceTest {
     /** CMP-261124-0159: 親チーム上限の一括除外は本テストの関心外のため、受け取ったチャンネル群をそのまま返す。 */
     @org.junit.jupiter.api.BeforeEach
     void passThroughContentCapFilter() {
+        // Mockitoのconstructor injectionでは非finalな追加依存は入らないため、Springのfield injectionと揃える。
+        ReflectionTestUtils.setField(chatChannelService, "scopeLifecycleLockService", scopeLifecycleLockService);
         org.mockito.Mockito.lenient().when(channelAccessGuard.filterContentReadable(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -70,6 +75,9 @@ class ChatChannelServiceTest {
 
     @Mock
     private ChatChannelRepository channelRepository;
+
+    @Mock
+    private ScopeLifecycleLockService scopeLifecycleLockService;
 
     @Mock
     private ChatChannelMemberRepository memberRepository;
@@ -374,10 +382,23 @@ class ChatChannelServiceTest {
             given(chatMapper.toChannelResponse(any(ChatChannelEntity.class))).willReturn(expected);
 
             // when
-            ChannelResponse result = chatChannelService.updateChannel(CHANNEL_ID, req, USER_ID);
+            ChannelResponse result = chatChannelService.updateChannel(CHANNEL_ID, req, USER_ID, ChatChannelMutationScope.of(channel), 0L);
 
             // then
             assertThat(result.getMeta().name()).isEqualTo("更新名");
+        }
+
+        @Test
+        @DisplayName("親削除世代が変わった更新はアイコン・ファイル・チャンネルを変更しない")
+        void 親削除競合では副作用を起こさない() {
+            ChatChannelEntity channel = createChannel();
+            UpdateChannelRequest request = new UpdateChannelRequest("更新名", null, "new/icon.png");
+            willThrow(new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND)).given(scopeLifecycleLockService)
+                    .lockAndCheckGeneration(ScopeLifecycleKind.TEAM, TEAM_ID, 0L, ChatErrorCode.CHANNEL_NOT_FOUND);
+            assertThatThrownBy(() -> chatChannelService.updateChannel(
+                    CHANNEL_ID, request, USER_ID, ChatChannelMutationScope.of(channel), 0L))
+                    .isInstanceOf(BusinessException.class);
+            org.mockito.Mockito.verifyNoInteractions(channelRepository, chatAttachmentService, domainEventPublisher);
         }
 
         @Test
@@ -391,7 +412,7 @@ class ChatChannelServiceTest {
             given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(channel));
 
             // when & then
-            assertThatThrownBy(() -> chatChannelService.updateChannel(CHANNEL_ID, req, USER_ID))
+            assertThatThrownBy(() -> chatChannelService.updateChannel(CHANNEL_ID, req, USER_ID, ChatChannelMutationScope.of(channel), 0L))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(ChatErrorCode.CHANNEL_ARCHIVED));
@@ -1107,7 +1128,7 @@ class ChatChannelServiceTest {
                     .willReturn(ChannelResponse.builder().id(CHANNEL_ID).build());
 
             // when
-            chatChannelService.updateChannel(CHANNEL_ID, request, USER_ID);
+            chatChannelService.updateChannel(CHANNEL_ID, request, USER_ID, ChatChannelMutationScope.of(channel), 0L);
 
             // then
             ArgumentCaptor<com.mannschaft.app.common.storage.S3ObjectDeleteEvent> deleteEventCaptor =
