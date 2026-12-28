@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { providePageFlight } from '~/composables/useViewWriteOperations'
+import { usePermissionGroupTarget, type MemberListSource, type PermissionGroupTarget } from '~/composables/usePermissionGroupTarget'
 /**
  * 組織詳細「メンバー」タブ（永続シェル配下の子ルート）。
  * ヘッダ・タブは親 `pages/organizations/[slug].vue`（ScopePageShell）が常駐描画する。
  */
+import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { useOrgShellContext } from '~/composables/useOrgShellContext'
 
 definePageMeta({
@@ -14,13 +17,22 @@ const route = useRoute()
 const router = useRouter()
 const orgSlug = computed(() => String(route.params.slug))
 
-const { org, isAdmin, isAdminOrDeputy, displayName, refresh, adminLens, canGrantAdminOnlyPermissions } = useOrgShellContext()
-type PermissionGroupTarget = { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null }
-const permissionGroupTarget = ref<PermissionGroupTarget | null>(null)
-const memberTable = ref<{ refresh: () => Promise<void> } | null>(null)
+const { permissionsLoading, org, isAdmin, isAdminOrDeputy, displayName, refresh, adminLens, canGrantAdminOnlyPermissions } = useOrgShellContext()
+/** このページの単一進行（割当ダイアログの保存中は、ほかの割当を始めさせない）。 */
+const permissionGroupFlight = providePageFlight()
+/** クリックした行。開いている間の対象は、この ID で一覧の今の行を引く。 */
+const clickedTarget = ref<PermissionGroupTarget | null>(null)
+const memberTable = ref<MemberListSource | null>(null)
+const { target: permissionGroupTarget, missing: permissionGroupTargetMissing, sourceFailed: permissionGroupSourceFailed }
+  = usePermissionGroupTarget(memberTable, clickedTarget)
 const showPermissionGroups = ref(false)
-function openPermissionGroups(member: PermissionGroupTarget) { permissionGroupTarget.value = member; showPermissionGroups.value = true }
-watch(orgSlug, () => { showPermissionGroups.value = false; permissionGroupTarget.value = null }, { flush: 'sync' })
+const dismiss = useDialogDismissal()
+// 操作できなくなるとダイアログは外れるので、黙って消さずに理由を知らせる。
+watch(() => isAdmin.value && adminLens.value, (now) => {
+  if (!now) dismiss('forbidden', showPermissionGroups.value, () => { showPermissionGroups.value = false })
+})
+function openPermissionGroups(member: PermissionGroupTarget) { if (permissionGroupFlight.busy) return; clickedTarget.value = member; showPermissionGroups.value = true }
+watch(orgSlug, () => { showPermissionGroups.value = false; clickedTarget.value = null }, { flush: 'sync' })
 
 /**
  * オーナー委譲オファーの承諾/辞退カードを表示するための offerId（`?offerId=` クエリ由来）。
@@ -62,9 +74,9 @@ async function onOfferResolved() {
       :can-remove="isAdminOrDeputy"
       :can-assign-permission-groups="isAdmin && adminLens"
       :can-manage-assigned-members="canGrantAdminOnlyPermissions"
-      @assign-permission-groups="openPermissionGroups"
+      :permission-groups-busy="permissionGroupFlight.busy" @assign-permission-groups="openPermissionGroups"
     />
-    <TeamMemberPermissionGroupsDialog v-if="isAdmin && adminLens" v-model:visible="showPermissionGroups" scope-type="organization" :team-slug="orgSlug" :member="permissionGroupTarget" :can-grant-admin-only="canGrantAdminOnlyPermissions" @assigned="memberTable?.refresh()" />
+    <TeamMemberPermissionGroupsDialog v-if="isAdmin && adminLens" v-model:visible="showPermissionGroups" scope-type="organization" :team-slug="orgSlug" :scope-id="org?.numericId ?? null" :member="permissionGroupTarget" :target-missing="permissionGroupTargetMissing" :source-failed="permissionGroupSourceFailed" :source-reloading="!!(memberTable?.loading || permissionsLoading)" :can-grant-admin-only="canGrantAdminOnlyPermissions" @reload-target="memberTable?.refresh()" />
     <!-- オーナー委譲の打診は ADMIN 本人のみ。権限変更は相手の承諾時に行う。 -->
     <TransferOwnershipPanel
       v-if="isAdmin"

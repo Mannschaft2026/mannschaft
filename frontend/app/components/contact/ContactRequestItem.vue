@@ -42,16 +42,16 @@ function formatShortDate(iso: string): string {
       </div>
       <div v-if="request.message" class="mt-1 text-sm text-gray-600">{{ request.message }}</div>
       <div class="mt-1 text-xs text-gray-400">{{ formatShortDate(request.createdAt) }}</div>
-      <div class="mt-2 flex gap-2">
+      <div class="mt-2 flex flex-wrap gap-2">
         <template v-if="type === 'received'">
           <Button
-            label="承認"
+            :label="$t('contact_pages.requests.accept')"
             icon="pi pi-check"
             size="small"
             @click="emit('accept', request.id)"
           />
           <Button
-            label="拒否"
+            :label="$t('contact_pages.requests.reject')"
             icon="pi pi-times"
             size="small"
             severity="secondary"
@@ -61,7 +61,7 @@ function formatShortDate(iso: string): string {
         </template>
         <template v-else>
           <Button
-            label="申請を取り消す"
+            :label="$t('contact_pages.requests.cancel')"
             icon="pi pi-times"
             size="small"
             severity="secondary"

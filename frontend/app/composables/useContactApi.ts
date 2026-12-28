@@ -125,7 +125,7 @@ export function useContactApi() {
   }
 
   async function checkHandleAvailability(handle: string) {
-    return api<{ available: boolean }>(
+    return api<{ data: { available: boolean } }>(
       `/api/v1/users/contact-handle-check?handle=${encodeURIComponent(handle)}`,
     )
   }
