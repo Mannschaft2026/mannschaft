@@ -1,12 +1,9 @@
 package com.mannschaft.app.knowledgebase.controller;
 
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
-import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
-import com.mannschaft.app.knowledgebase.KnowledgeBaseMapper;
 import com.mannschaft.app.knowledgebase.dto.KbPageSummaryResponse;
-import com.mannschaft.app.knowledgebase.service.KbFavoriteService;
+import com.mannschaft.app.knowledgebase.service.KbScopeFacade;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -20,8 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * ナレッジベースお気に入りコントローラー。
- * お気に入りの一覧取得・追加・削除APIを提供する。
+ * チームのナレッジベースのお気に入り API。認可と処理は {@link KbScopeFacade} が組織と共通に持つ。
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
@@ -31,60 +27,25 @@ public class KbFavoriteController {
 
     private static final String SCOPE_TYPE = "TEAM";
 
-    private final KbFavoriteService kbFavoriteService;
-    private final KnowledgeBaseMapper mapper;
-    private final ScopeContentAccessGate scopeContentAccessGate;
+    private final KbScopeFacade kbScopeFacade;
 
-    /**
-     * お気に入りページ一覧を取得する。
-     *
-     * @param teamId チームID
-     * @return お気に入りページのサマリー一覧
-     */
+    /** 自分のお気に入りのうち、このスコープの閲覧できるページを取得する。 */
     @GetMapping("/teams/{teamId}/knowledge-base/favorites")
     public ApiResponse<List<KbPageSummaryResponse>> getFavorites(@PathVariable Long teamId) {
-        Long userId = SecurityUtils.getCurrentUserId();
-        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE);
-
-        List<KbPageSummaryResponse> result = kbFavoriteService
-                .getFavorites(userId, SCOPE_TYPE, teamId)
-                .getData()
-                .stream()
-                .map(mapper::toSummaryResponse)
-                .toList();
-        return ApiResponse.of(result);
+        return ApiResponse.of(kbScopeFacade.getFavorites(SCOPE_TYPE, teamId));
     }
 
-    /**
-     * ページをお気に入りに追加する。
-     *
-     * @param teamId チームID
-     * @param pageId ページID
-     * @return 空レスポンス
-     */
+    /** ページをお気に入りに追加する（閲覧できるページだけ）。 */
     @PostMapping("/teams/{teamId}/knowledge-base/pages/{pageId}/favorite")
-    public ApiResponse<Void> addFavorite(@PathVariable Long teamId,
-                                          @PathVariable Long pageId) {
-        Long userId = SecurityUtils.getCurrentUserId();
-        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, SCOPE_TYPE);
-
-        kbFavoriteService.addFavorite(pageId, userId);
+    public ApiResponse<Void> addFavorite(@PathVariable Long teamId, @PathVariable Long pageId) {
+        kbScopeFacade.addFavorite(SCOPE_TYPE, teamId, pageId);
         return ApiResponse.of(null);
     }
 
-    /**
-     * ページをお気に入りから削除する。
-     *
-     * @param teamId チームID
-     * @param pageId ページID
-     */
+    /** ページをお気に入りから削除する。 */
     @DeleteMapping("/teams/{teamId}/knowledge-base/pages/{pageId}/favorite")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void removeFavorite(@PathVariable Long teamId,
-                               @PathVariable Long pageId) {
-        Long userId = SecurityUtils.getCurrentUserId();
-        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, SCOPE_TYPE);
-
-        kbFavoriteService.removeFavorite(pageId, userId);
+    public void removeFavorite(@PathVariable Long teamId, @PathVariable Long pageId) {
+        kbScopeFacade.removeFavorite(SCOPE_TYPE, teamId, pageId);
     }
 }

@@ -10,13 +10,15 @@ GitHub Actions のキャッシュは ref ごとに区切られ、ある実行が
 
 | 実行 | 書き込む場所 | 読める場所 |
 |---|---|---|
-| PR（`refs/pull/N/merge`） | その PR の ref（shard 0 だけが書く） | その PR の ref と main |
-| merge queue（`gh-readonly-queue/main/pr-N-…`） | その列の ref（列ごとに一意で、他から読まれない） | その列の ref と main |
+| PR（`refs/pull/N/merge`） | その PR の ref（detect だけが書く） | その PR の ref と main |
+| merge queue（`gh-readonly-queue/main/pr-N-…`） | その列の ref（detect だけが書く。列ごとに一意で、他から読まれない） | その列の ref と main |
 | main への push | main | main |
 
 Backend CI は main への push では起動しないので、**main に shard のキャッシュは無い**。main のキャッシュを書くのは push で走る ER Diagram Drift Check（`cache-read-only: ${{ github.event_name != 'push' }}`）だけである。
 
-この書き手は、push の実行を取り消さない（`cancel-in-progress` は push と workflow_dispatch のとき false。main での workflow_dispatch も同じ concurrency group に入り、実行中の push を取り消せてしまうため除く。CMP-261224-0936）。以前は続けて push されると実行中のものが取り消され、2026-12-23〜24 は push の実行の約 3 割が取り消されていた。その間は、依存を上げた直後のキャッシュが main に書かれないまま残る。保留中の実行は GitHub の concurrency により最新の 1 件にまとめられるので、実行が溜まり続けることはない。したがって merge queue の shard は、毎回 OS だけ一致する restore-key で「main の ER drift-check のキャッシュ」を復元する。shard 0 だけが書き込める設定（`cache-read-only: ${{ matrix.shard != 0 }}`）は、同じ PR の再実行には効くが、他の PR や列には効かない。
+この書き手は、push の実行を取り消さない（`cancel-in-progress` は push と workflow_dispatch のとき false。main での workflow_dispatch も同じ concurrency group に入り、実行中の push を取り消せてしまうため除く。CMP-261224-0936）。以前は続けて push されると実行中のものが取り消され、2026-12-23〜24 は push の実行の約 3 割が取り消されていた。その間は、依存を上げた直後のキャッシュが main に書かれないまま残る。保留中の実行は GitHub の concurrency により最新の 1 件にまとめられるので、実行が溜まり続けることはない。
+
+detect は main や同じ ref のキャッシュを復元し、依存整合性検証、build-logic のテスト、`verifyShardCoverage --build-cache`（コンパイルを含む）の後に setup-gradle の post で保存する。`needs: detect` の shard・ArchUnit・Non-JST 等はその ref のキャッシュを復元できる。ただし移行期に以前の shard キャッシュが残る場合や再実行時は、同一ジョブのキャッシュが優先されるため、detect の成果の復元は保証されない。各ジョブは引き続き依存を検証し、コンパイル結果が無い場合は再コンパイルする。別の PR や列には共有されない。`workflow_dispatch` は読み取り専用である。
 
 ## 検証スクリプトの手順
 
@@ -74,7 +76,7 @@ Backend CI は main への push では起動しないので、**main に shard �
 ## 採らなかった案
 
 - **Gradle の版をキャッシュキーに含める**: 版を上げた直後に、どのジョブも古いキャッシュを一切復元できなくなり、全ジョブが空の状態から全依存を取りに行く。429 を招く同時取得をむしろ確実に起こすので採らない。古いキャッシュを復元して差分だけ取る方が、取得量がはるかに少ない。
-- **shard より前に依存を一度だけ取得するジョブを置く**: 列の ref に書いたキャッシュは同じ実行の shard から読めるが、毎回の実行で直列のジョブとキャッシュのアップロード（約 1.2GB）が増え、壁時計が延びる。差分だけを取る手順 2 で、取得量は一度だけ取る場合と同程度まで減るので採らない。
+- **依存取得専用の新しいジョブを置く**: 既存の detect が後続ジョブより先に検査とコンパイルを行うため、新しいランナー枠を増やさず detect の終了時に保存する。キャッシュのアップロード時間は detect の完了まで加算される。
 
 ## 確かめ方
 

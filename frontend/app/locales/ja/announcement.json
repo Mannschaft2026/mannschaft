@@ -17,6 +17,7 @@
     "all_announcements": "すべてのお知らせ",
     "display_in_announcement": "お知らせウィジェットに表示する",
     "display_in_announcement_hint": "ダッシュボード上部で目立つ位置に表示されます",
+    "toggle_offline": "オフラインのため設定できません",
     "pin": "ピン留めする",
     "unpin": "ピン留め解除",
     "pin_titled": "「{title}」をピン留めする",

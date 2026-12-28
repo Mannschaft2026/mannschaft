@@ -4,6 +4,13 @@ import com.mannschaft.app.notification.config.VapidConfig;
 import com.mannschaft.app.notification.entity.PushSubscriptionEntity;
 import com.mannschaft.app.notification.repository.PushSubscriptionRepository;
 import nl.martijndwars.webpush.PushService;
+import nl.martijndwars.webpush.Utils;
+import org.apache.http.HttpResponse;
+import org.apache.http.HttpVersion;
+import org.apache.http.message.BasicHttpResponse;
+import org.bouncycastle.jce.interfaces.ECPrivateKey;
+import org.bouncycastle.jce.interfaces.ECPublicKey;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,6 +23,16 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.test.util.ReflectionTestUtils;
+
+import java.security.KeyPairGenerator;
+import java.security.Security;
+import java.security.spec.ECGenParameterSpec;
+import java.time.Duration;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Base64;
+import java.util.concurrent.TimeoutException;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -66,6 +83,113 @@ class WebPushServiceTest {
         ReflectionTestUtils.setField(WebPushService.class, "REQUEST_TIMEOUT_MS", 10_000L);
         ReflectionTestUtils.setField(WebPushService.class, "TOTAL_BUDGET_MS", 30_000L);
         ReflectionTestUtils.setField(WebPushService.class, "BACKOFF_DELAYS_MS", new long[]{1_000L, 4_000L, 16_000L});
+    }
+
+    @Test
+    void initializesConfiguredVapidKeysWithoutAPreRegisteredProvider() throws Exception {
+        var generator = KeyPairGenerator.getInstance("EC", new BouncyCastleProvider());
+        generator.initialize(new ECGenParameterSpec("secp256r1"));
+        var pair = generator.generateKeyPair();
+        var encoder = Base64.getUrlEncoder().withoutPadding();
+        when(vapidConfig.getPublicKey()).thenReturn(encoder.encodeToString(Utils.encode((ECPublicKey) pair.getPublic())));
+        when(vapidConfig.getPrivateKey()).thenReturn(encoder.encodeToString(Utils.encode((ECPrivateKey) pair.getPrivate())));
+        var configured = new WebPushService(vapidConfig, pushSubscriptionRepository);
+        boolean providerWasAbsent = Security.getProvider(BouncyCastleProvider.PROVIDER_NAME) == null;
+
+        try {
+            configured.init();
+
+            Assertions.assertNotNull(ReflectionTestUtils.getField(configured, "pushService"));
+        } finally {
+            if (providerWasAbsent) {
+                Security.removeProvider(BouncyCastleProvider.PROVIDER_NAME);
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("永続再送用の単発送信")
+    class SingleAttemptCase {
+
+        @Test
+        void acceptsSuccess() throws Exception {
+            PushSubscriptionEntity subscription = buildSubscription();
+            doReturn(response(201)).when(webPushService).doSendForResponse(subscription, "{}");
+
+            var result = webPushService.sendPushOnce(subscription, "{}");
+
+            Assertions.assertEquals(WebPushService.PushStatus.ACCEPTED, result.status());
+            verify(webPushService).doSendForResponse(subscription, "{}");
+            verifyNoInteractions(pushSubscriptionRepository);
+        }
+
+        @Test
+        void deletesOnlyTheAttemptedSubscriptionOnExpiration() throws Exception {
+            PushSubscriptionEntity subscription = buildSubscription().toBuilder().id(31L).build();
+            doReturn(response(410)).when(webPushService).doSendForResponse(subscription, "{}");
+
+            var result = webPushService.sendPushOnce(subscription, "{}");
+
+            Assertions.assertEquals(WebPushService.PushStatus.EXPIRED_SUBSCRIPTION, result.status());
+            verify(pushSubscriptionRepository).deleteById(31L);
+            verifyNoMoreInteractions(pushSubscriptionRepository);
+        }
+
+        @Test
+        void returnsRetryAfterWithoutResending() throws Exception {
+            PushSubscriptionEntity subscription = buildSubscription();
+            HttpResponse response = response(429);
+            response.addHeader("Retry-After", "120");
+            doReturn(response).when(webPushService).doSendForResponse(subscription, "{}");
+
+            var result = webPushService.sendPushOnce(subscription, "{}");
+
+            Assertions.assertEquals(WebPushService.PushStatus.RETRYABLE, result.status());
+            Assertions.assertEquals(Duration.ofMinutes(2), result.retryAfter());
+            verify(webPushService).doSendForResponse(subscription, "{}");
+        }
+
+        @Test
+        void returnsDelayFromHttpDateOnTemporaryServerFailure() throws Exception {
+            PushSubscriptionEntity subscription = buildSubscription();
+            HttpResponse response = response(503);
+            String retryAfterDate = ZonedDateTime.now(ZoneOffset.UTC).plusMinutes(3)
+                    .format(DateTimeFormatter.RFC_1123_DATE_TIME);
+            response.addHeader("Retry-After", retryAfterDate);
+            doReturn(response).when(webPushService).doSendForResponse(subscription, "{}");
+
+            var result = webPushService.sendPushOnce(subscription, "{}");
+
+            Assertions.assertEquals(WebPushService.PushStatus.RETRYABLE, result.status());
+            Assertions.assertTrue(result.retryAfter().compareTo(Duration.ofSeconds(150)) > 0);
+            Assertions.assertTrue(result.retryAfter().compareTo(Duration.ofMinutes(3)) <= 0);
+        }
+
+        @Test
+        void returnsRetryableOnTimeoutWithoutResending() throws Exception {
+            PushSubscriptionEntity subscription = buildSubscription();
+            doThrow(new TimeoutException()).when(webPushService).doSendForResponse(subscription, "{}");
+
+            var result = webPushService.sendPushOnce(subscription, "{}");
+
+            Assertions.assertEquals(WebPushService.PushStatus.RETRYABLE, result.status());
+            verify(webPushService).doSendForResponse(subscription, "{}");
+        }
+
+        @Test
+        void returnsPermanentFailureOnBadRequest() throws Exception {
+            PushSubscriptionEntity subscription = buildSubscription();
+            doReturn(response(400)).when(webPushService).doSendForResponse(subscription, "{}");
+
+            var result = webPushService.sendPushOnce(subscription, "{}");
+
+            Assertions.assertEquals(WebPushService.PushStatus.PERMANENT_FAILURE, result.status());
+            verifyNoInteractions(pushSubscriptionRepository);
+        }
+
+        private HttpResponse response(int status) {
+            return new BasicHttpResponse(HttpVersion.HTTP_1_1, status, null);
+        }
     }
 
     @Nested
