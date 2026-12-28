@@ -313,6 +313,97 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    private enum StatusMutation {
+        TEAM_SINGLE("TEAM", false), TEAM_BULK("TEAM", true),
+        ORG_SINGLE("ORGANIZATION", false), ORG_BULK("ORGANIZATION", true);
+
+        private final String kind;
+        private final boolean bulk;
+
+        StatusMutation(String kind, boolean bulk) {
+            this.kind = kind;
+            this.bulk = bulk;
+        }
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(StatusMutation.class)
+    @DisplayName("TODO状態変更の認可後・書込前に親削除がcommitしたら403で状態不変")
+    void scopeLifecycleStatus_削除先行の状態変更は保存しない(StatusMutation mutation) throws Exception {
+        LifecycleTodoFixture fixture = committedLifecycleTodoFixture(mutation.kind);
+        AtomicBoolean deleted = new AtomicBoolean();
+        try {
+            Long todoId = seedStatusTodo(fixture);
+            MvcResult result;
+            try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+                String normalized = sql.toLowerCase(Locale.ROOT).stripLeading();
+                if ((normalized.startsWith("update todos") || normalized.startsWith("insert into scope_lifecycle_locks"))
+                        && deleted.compareAndSet(false, true)) {
+                    var deletion = new TransactionTemplate(lifecycleTransactionManager);
+                    deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                    deletion.executeWithoutResult(status -> deleteLifecycleScope(fixture));
+                }
+            })) {
+                result = changeLifecycleTodoStatus(fixture, todoId, mutation.bulk);
+            }
+            assertThat(deleted).as("実認可後、状態更新前に親削除を確定した").isTrue();
+            assertLifecycleScopeDeleted(fixture);
+            assertThat(result.getResponse().getStatus()).isEqualTo(403);
+            assertThat(objectMapper.readTree(result.getResponse().getContentAsString())
+                    .path("error").path("code").asText()).isEqualTo("COMMON_002");
+            assertThat(readLifecycleTodoStatus(todoId)).isEqualTo("OPEN");
+        } finally {
+            cleanLifecycleTodoFixture(fixture);
+        }
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(StatusMutation.class)
+    @DisplayName("TODO状態変更が先行したとき、親削除が共通行の実ロックを待つ")
+    void scopeLifecycleStatus_状態変更が先なら親削除を待たせる(StatusMutation mutation) throws Exception {
+        LifecycleTodoFixture fixture = committedLifecycleTodoFixture(mutation.kind);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Long todoId = seedStatusTodo(fixture);
+            MvcResult result = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor,
+                    lifecycleTransactionManager, em, sql -> sql.stripLeading().startsWith("update todos"),
+                    () -> changeLifecycleTodoStatus(fixture, todoId, mutation.bulk), () -> deleteLifecycleScope(fixture));
+            assertThat(result.getResponse().getStatus()).isEqualTo(200);
+            assertThat(readLifecycleTodoStatus(todoId)).isEqualTo("IN_PROGRESS");
+            assertLifecycleScopeDeleted(fixture);
+        } finally {
+            cleanLifecycleTodoFixture(fixture);
+        }
+    }
+
+    private Long seedStatusTodo(LifecycleTodoFixture fixture) throws Exception {
+        MvcResult result = createLifecycleTodo(fixture);
+        assertThat(result.getResponse().getStatus()).isEqualTo(201);
+        return objectMapper.readTree(result.getResponse().getContentAsString()).path("data").path("id").longValue();
+    }
+
+    private MvcResult changeLifecycleTodoStatus(LifecycleTodoFixture fixture, Long todoId, boolean bulk) {
+        String path = fixture.kind().equals("TEAM")
+                ? "/api/v1/teams/" + fixture.slug() + "/todos"
+                : "/api/v1/organizations/" + fixture.scopeId() + "/todos";
+        setAuth(fixture.actor());
+        try {
+            return mockMvc.perform(patch(path + (bulk ? "/bulk-status" : "/" + todoId + "/status"))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(json(bulk ? Map.of("todoIds", List.of(todoId), "status", "IN_PROGRESS")
+                            : Map.of("status", "IN_PROGRESS")))).andReturn();
+        } catch (Exception failure) {
+            throw new IllegalStateException("実HTTPでTODO状態を変更する試験に失敗", failure);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private String readLifecycleTodoStatus(Long todoId) {
+        return new TransactionTemplate(lifecycleTransactionManager).execute(status -> (String) em.createNativeQuery(
+                        "SELECT status FROM todos WHERE id=:id")
+                .setParameter("id", todoId).getSingleResult());
+    }
+
     /** 既存fixtureをrollbackしてから、この試験が必要とする親・操作者・在籍だけcommitする。 */
     private LifecycleTodoFixture committedLifecycleTodoFixture(String kind) {
         assertThat(TestTransaction.isActive()).isTrue();
