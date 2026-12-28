@@ -793,15 +793,90 @@ def ternary_split(masked, a, b):
     return None
 
 
+# 型の演算子（値を変えない）を外してよい形（許可リスト）。`式 as 型` / `式 satisfies 型` の型は、次の形の並びを
+# `|` でつないだものとして読む: `const`・識別子（`.` でつないだ名前・`<...>` の型引数・`[]` を含む）・文字列の型。
+# 型の後ろは式の終わりか、式を続ける演算子（`+`・`??`・`||`・`?`・`:`・次の `as` / `satisfies`）でなければならない。
+# 読み切れなければ None（呼び出し側は未解決にする）。`as` から後ろを切り捨てることはしない。
+TYPE_ATOM_RE = re.compile(r"const\b|%s(?:\s*\.\s*%s)*" % (IDENT, IDENT))
+TYPE_OP_RE = re.compile(r"\s+(?:as|satisfies)\s+")
+TYPE_FOLLOW_RE = re.compile(r"\+(?![+=])|\?\?|\|\||\?|:|(?:as|satisfies)\s")
+
+
+def type_end(s, q, b):
+    """s.text[q:b] の先頭の型の終わりの位置。表の形で読めなければ None。"""
+    m = s.masked
+    k = q
+    while True:
+        while k < b and m[k].isspace():
+            k += 1
+        lit = next((lb for la, lb, _v in s.lits if la == k), None)
+        if lit is not None:
+            k = lit
+        else:
+            mm = TYPE_ATOM_RE.match(m, k, b)
+            if not mm:
+                return None
+            k = mm.end()
+            j = k
+            while j < b and m[j].isspace():
+                j += 1
+            if j < b and m[j] == "<":
+                depth = 0
+                while j < b:
+                    depth += m[j] == "<"
+                    depth -= m[j] == ">"
+                    if m[j] in ";{}()=" and not (m[j] == "=" and j + 1 < b and m[j + 1] == ">"):
+                        return None
+                    j += 1
+                    if depth == 0:
+                        break
+                if depth:
+                    return None
+                k = j
+        while True:
+            mm = re.compile(r"\s*\[\s*\]").match(m, k, b)
+            if not mm:
+                break
+            k = mm.end()
+        j = k
+        while j < b and m[j].isspace():
+            j += 1
+        if j < b and m[j] == "|" and not (j + 1 < b and m[j + 1] == "|"):
+            k = j + 1
+            continue
+        return k
+
+
+def strip_type_ops(text):
+    """深さ 0 の `as 型` / `satisfies 型` を全て外した本文。型が表の形で読み切れなければ None。"""
+    for _ in range(16):
+        s = seg_of(text)
+        m = s.masked
+        parts = top_level_split(m, 0, len(m), TYPE_OP_RE)
+        if len(parts) == 1:
+            return text
+        op_start, q = parts[0][1], parts[1][0]
+        e = type_end(s, q, len(m))
+        if e is None:
+            return None
+        rest = m[e:].lstrip()
+        if rest and not TYPE_FOLLOW_RE.match(rest):
+            return None
+        text = text[:op_start] + " " + text[e:]
+    return None
+
+
 def unwrap(text):
     """右辺から `as const`・`satisfies`・`as 型`・括弧・computed(() => X)・ref(X) を外した本文。"""
     t = text.strip()
     for _ in range(6):
         s = seg_of(t)
         m = s.masked
-        parts = top_level_split(m, 0, len(m), re.compile(r"\s+as\s+|\s+satisfies\s+"))
-        if len(parts) > 1:
-            t = t[:parts[0][1]].strip()
+        if len(top_level_split(m, 0, len(m), TYPE_OP_RE)) > 1:
+            stripped = strip_type_ops(t)
+            if stripped is None:
+                return t  # 読み切れない型は外さない（呼び出し側のリテラルの判定で確定しない）
+            t = stripped.strip()
             continue
         mm = re.match(r"(?:computed|ref|shallowRef|readonly|reactive)\s*(?:<[^<>()]*>)?\s*\(", m)
         if mm and close_paren(m, mm.end() - 1) == len(m.rstrip()) - 1:
@@ -915,9 +990,9 @@ class Resolver:
         if a >= b:
             return None
         # 型注釈・非 null・括弧
-        for part in top_level_split(m, a, b, re.compile(r"\s+as\s+|\s+satisfies\s+"))[:1]:
-            if part != (a, b):
-                return self.expr(s, part[0], part[1], depth, seen)
+        if len(top_level_split(m, a, b, TYPE_OP_RE)) > 1:
+            stripped = strip_type_ops(t[a:b])
+            return None if stripped is None else self.text(stripped, depth, seen)
         if m[b - 1] == "!":
             return self.expr(s, a, b - 1, depth, seen)
         if m[a] == "(" and close_paren(m, a) == b - 1:
@@ -944,10 +1019,14 @@ class Resolver:
         if len(plus) > 1:
             return self.concat([self.piece(s, x, y) for x, y in plus], depth, seen)
         # computed(() => 式) / () => 式
-        mm = re.match(r"(?:computed\s*(?:<[^<>()]*>)?\s*\(\s*)?\(\s*\)\s*=>\s*", t[a:b])
-        if mm and mm.end() <= len(m[a:b].rstrip()):
-            inner_end = b - 1 if t[a:b].startswith("computed") and m[b - 1] == ")" else b
-            return self.expr(s, a + mm.end(), inner_end, depth, seen)
+        mm = re.match(r"(computed\s*(?:<[^<>()]*>)?\s*\(\s*)?\(\s*\)\s*=>\s*", t[a:b])
+        if mm and m[a:a + mm.end()] == t[a:a + mm.end()]:  # 文字列の中ではない
+            if mm.group(1):
+                # computed( の括弧が式の末尾で閉じること（途中で閉じるなら `computed(...)(...)` などで、表に無い）
+                if close_paren(m, a + mm.group(1).rstrip().rindex("(")) != b - 1:
+                    return None
+                return self.expr(s, a + mm.end(), b - 1, depth, seen)
+            return self.expr(s, a + mm.end(), b, depth, seen)
         return self.concat([self.piece(s, a, b)], depth, seen)
 
     def piece(self, s, a, b):
@@ -955,7 +1034,7 @@ class Resolver:
         for la, lb, v in s.lits:
             if la == a and lb == b:
                 return ("lit", v)
-        return ("expr", re.sub(r"\s+", "", s.text[a:b]))
+        return ("expr", s.text[a:b].strip())
 
     def concat(self, pieces, depth, seen):
         """断片の列（文字列・テンプレート・式）を型の一覧にする。先頭の式が解けなければ None。"""
@@ -968,8 +1047,7 @@ class Resolver:
                     alts.append([part])
                     first = False
                     continue
-                expr = re.sub(r"\s+", "", part[1:-1])
-                values = self.placeholder(expr, depth, seen)
+                values = self.placeholder(part[1:-1], depth, seen)
                 if values is None:
                     if first:
                         return None
@@ -983,9 +1061,11 @@ class Resolver:
             alts = [x if len(x) == 1 else [WILD] for x in alts]
         return sorted({"".join(c) for c in itertools.product(*alts)})
 
-    def placeholder(self, expr, depth, seen):
-        """${式} の値の一覧。解けなければ None。"""
+    def placeholder(self, raw, depth, seen):
+        """${式} の値の一覧。解けなければ None。名前・`名前.プロパティ` でなければ、式として読み直す（読み切れなければ None）。"""
         ctx, idx = self.ctx, self.idx
+        raw = raw.strip()
+        expr = re.sub(r"\s+", "", raw)  # 展開規則の表・台帳の表示と同じ、空白を除いた形
         rule = ctx.rules.get((idx.rel, expr))
         if rule is not None:
             ctx.used_rules.add((idx.rel, expr))
@@ -993,11 +1073,9 @@ class Resolver:
         if expr in seen:
             return None
         seen = seen | {expr}
-        if re.fullmatch(r"\x00[^\x01]*\x01|['\"`].*", expr):
-            return self.text(expr, depth + 1, seen)
-        if not MEMBER_RE.match(expr.replace("?.", ".")):
-            # 呼び出し・演算などの式は、その場で解ける形（文字列の組み合わせ）なら解く
-            return self.text(expr, depth + 1, seen) if any(c in expr for c in "'\"`") else None
+        if not MEMBER_RE.match(raw):
+            # 名前でない式（文字列・テンプレート・型の演算子・非 null・連結など）は、式の許可リストで読み直す
+            return self.text(raw, depth + 1, seen)
         parts = re.sub(r"\.value$", "", expr.replace("?.", ".")).split(".")
         if len(parts) == 1:
             return self.name_values(parts[0], depth, seen)
@@ -1847,12 +1925,21 @@ def enum_constants(text):
     return out
 
 
-# SQL は解釈できる形を表にする（許可リスト）。表に無い形で対象の表を書き換える文があれば、検査を止める。
-#   INSERT [IGNORE] INTO 表 (列, ...) VALUES (値, ...)[, (値, ...)]* [ON DUPLICATE KEY UPDATE 対象の列以外 = ...]
-#   INSERT [IGNORE] INTO 表 (列, ...) SELECT 値, ... [FROM DUAL] [WHERE [NOT] EXISTS (...)]
-#                                    [UNION [ALL] SELECT 値, ... [FROM DUAL] [WHERE [NOT] EXISTS (...)]]*
-#   UPDATE 表 SET 対象の列以外 = ... [WHERE ...]（対象の列の値は変わらない）
+# SQL は解釈できる形を表にする（許可リスト）。文の識別は文の種類ではなく対象の表名で行う: 対象の表名
+# （大文字小文字・バッククォート・スキーマ名の修飾を問わない）が字句として出てくる文を全て拾い、下の表の形として
+# 解釈できた文だけを通す。それ以外は検査を止める。拾った文の数は、別の数え方（コメントと文字列を伏せて `;` で
+# 分けた塊のうち表名が出てくるもの）と数え合わせる。
+# 対象の表へ書く文:
+#   INSERT [IGNORE] [INTO] 表 (列, ...) VALUES (値, ...)[, (値, ...)]* [ON DUPLICATE KEY UPDATE 対象の列以外 = ...]
+#   INSERT [IGNORE] [INTO] 表 (列, ...) SELECT 値, ... [FROM DUAL] [WHERE [NOT] EXISTS (...)]
+#                                      [UNION [ALL] SELECT 値, ... [FROM DUAL] [WHERE [NOT] EXISTS (...)]]*
+#   UPDATE 表 SET 対象の列以外 = ... [WHERE ...]（別名・JOIN の無い単表の UPDATE だけ）
+#   CREATE TABLE [IF NOT EXISTS] 表 (定義) [表の設定]（行は入らない。SELECT・LIKE・AS を含むものは表に無い）
 #   対象の列の値は文字列のリテラルであること。値の数は列の数と同じであること。
+# 対象の表を読むだけの文（表名は FROM / JOIN / REFERENCES の直後か、`表.列` の修飾としてだけ出てくること）:
+#   INSERT / REPLACE [INTO] 別の表 ...、CREATE TABLE 別の表 ...、ALTER TABLE 別の表 ...、SELECT ...、SET ...
+#   UPDATE 別の表 [別名] JOIN 表 ... SET 別名.列 = ...（代入は全て、対象の表以外の別名で修飾すること）
+#   DELETE FROM 別の表 ... / DELETE 別名[, ...] FROM ...（消す先に対象の表・その別名を含まないこと）
 SQL_TOKEN_RE = re.compile(r"'(?:[^'\\]|''|\\.)*'|`[^`]*`|[A-Za-z_][\w$]*|\d+(?:\.\d+)?|\S")
 SQL_COMMENT_RE = re.compile(r"('(?:[^'\\]|''|\\.)*')|--[^\n]*|#[^\n]*|/\*.*?\*/", re.S)
 
@@ -1912,7 +1999,7 @@ def sql_group(toks, i):
 
 
 def sql_assigned(toks, i, keyword):
-    """toks[i:] の `[SET] 列 = 式, 列 = 式, ...`（WHERE まで）で書き換える列の名前の一覧。"""
+    """toks[i:] の `[SET] [修飾.]列 = 式, ...`（WHERE まで）で書き換える (修飾か None, 列) の一覧。"""
     if keyword is not None:
         i = sql_kw(toks, i, keyword)
         if i is None:
@@ -1923,9 +2010,12 @@ def sql_assigned(toks, i, keyword):
         if depth == 0 and tok.upper() == "WHERE":
             break
         if start:
-            if k + 1 >= len(toks) or toks[k + 1] != "=":
+            if k + 3 < len(toks) and toks[k + 1] == "." and toks[k + 3] == "=":
+                names.append((sql_name(tok), sql_name(toks[k + 2])))
+            elif k + 1 < len(toks) and toks[k + 1] == "=":
+                names.append((None, sql_name(tok)))
+            else:
                 raise SqlShapeError("代入の形でない")
-            names.append(sql_name(tok))
             start = False
         if tok == "(":
             depth += 1
@@ -1986,13 +2076,11 @@ def sql_select_list(toks, i, ncols, idx):
 def sql_insert_values(toks, column):
     """INSERT 文の字句 → 対象の列の値の一覧（対象の列が無ければ空）。表に無い形は SqlShapeError。"""
     k = sql_kw(toks, 0, "INSERT")
-    k = sql_kw(toks, k, "IGNORE") or k
-    k = sql_kw(toks, k, "INTO")
     if k is None:
-        raise SqlShapeError("INSERT INTO の形でない")
-    k += 1
-    if k + 1 < len(toks) and toks[k] == ".":
-        k += 2  # スキーマ名.表
+        raise SqlShapeError("INSERT の形でない")
+    k = sql_kw(toks, k, "IGNORE") or k
+    k = sql_kw(toks, k, "INTO") or k
+    _name, k, _pos = sql_table_ref(toks, k)
     cols_items, k = sql_group(toks, k)
     cols = [sql_name(c[0]) if len(c) == 1 else None for c in cols_items]
     if None in cols:
@@ -2013,7 +2101,9 @@ def sql_insert_values(toks, column):
                 continue
             break
         if (j := sql_kw(toks, k, "ON", "DUPLICATE", "KEY", "UPDATE")) is not None:
-            if column in sql_assigned(toks, j, None):
+            if sql_depth0(toks, j, {"WHERE"}):
+                raise SqlShapeError("ON DUPLICATE KEY UPDATE の後ろに WHERE がある")
+            if column in {c for _q, c in sql_assigned(toks, j, None)}:
                 raise SqlShapeError("ON DUPLICATE KEY UPDATE で対象の列を書き換える")
             k = len(toks)
     elif sql_kw(toks, k, "SELECT") is not None:
@@ -2034,30 +2124,149 @@ def sql_insert_values(toks, column):
     return values
 
 
+SQL_IDENT_RE = re.compile(r"`[^`]*`|[A-Za-z_][\w$]*")
+SQL_KEYWORDS = {"ON", "JOIN", "INNER", "LEFT", "RIGHT", "CROSS", "STRAIGHT_JOIN", "NATURAL", "SET", "WHERE", "USING",
+                "FROM", "GROUP", "ORDER", "LIMIT", "UNION", "SELECT", "VALUES", "PARTITION", "USE", "FORCE", "IGNORE"}
+
+
+def sql_table_ref(toks, i):
+    """toks[i:] の `[スキーマ.]表` → (表名, 次の位置, 表名の字句の位置)。"""
+    if i >= len(toks) or not SQL_IDENT_RE.fullmatch(toks[i]):
+        raise SqlShapeError("表名が無い")
+    if i + 2 < len(toks) and toks[i + 1] == "." and SQL_IDENT_RE.fullmatch(toks[i + 2]):
+        return sql_name(toks[i + 2]), i + 3, i + 2
+    return sql_name(toks[i]), i + 1, i
+
+
+def sql_mentions(toks, table):
+    """表名として出てくる字句の位置（文字列・`別名.表名` の列ではない識別子）。"""
+    return [k for k, tok in enumerate(toks) if SQL_IDENT_RE.fullmatch(tok) and sql_name(tok) == table]
+
+
+def sql_is_read(toks, k):
+    """位置 k の表名が読むだけの位置か: FROM / JOIN / REFERENCES の直後（スキーマ名の修飾を含む）か、`表.列` の修飾。"""
+    if k + 1 < len(toks) and toks[k + 1] == ".":
+        return True
+    h = k - 2 if k >= 2 and toks[k - 1] == "." else k
+    return h >= 1 and toks[h - 1].upper() in ("FROM", "JOIN", "REFERENCES")
+
+
+def sql_aliases(toks, table, mentions):
+    """対象の表の名前と別名の集合（`表 [AS] 別名`）。"""
+    out = {table}
+    for k in mentions:
+        j = k + 1
+        if j < len(toks) and toks[j].upper() == "AS":
+            j += 1
+        if j < len(toks) and SQL_IDENT_RE.fullmatch(toks[j]) and toks[j].upper() not in SQL_KEYWORDS:
+            out.add(sql_name(toks[j]))
+    return out
+
+
+def sql_depth0(toks, start, words):
+    """toks[start:] の深さ 0 に words のどれかがあるか。"""
+    depth = 0
+    for tok in toks[start:]:
+        depth += tok == "("
+        depth -= tok == ")"
+        if depth == 0 and tok.upper() in words:
+            return True
+    return False
+
+
+def sql_statement_values(toks, table, column):
+    """対象の表名が出てくる 1 つの文 → 対象の列に入る値の一覧。表に無い形は SqlShapeError。"""
+    mentions = sql_mentions(toks, table)
+    head = toks[0].upper()
+    targets = set()  # 対象の表へ書く位置として解釈した表名の位置
+    values = []
+    if head in ("INSERT", "REPLACE"):
+        k = 1
+        if head == "INSERT":
+            k = sql_kw(toks, k, "IGNORE") or k
+        k = sql_kw(toks, k, "INTO") or k
+        name, _next, pos = sql_table_ref(toks, k)
+        if name == table:
+            if head == "REPLACE":
+                raise SqlShapeError("REPLACE で対象の表へ書く")
+            values = sql_insert_values(toks, column)
+            targets.add(pos)
+    elif head == "UPDATE":
+        name, k, pos = sql_table_ref(toks, 1)
+        set_at = next((p for p in range(k, len(toks)) if toks[p].upper() == "SET"), None)
+        if set_at is None:
+            raise SqlShapeError("UPDATE に SET が無い")
+        assigned = sql_assigned(toks, set_at, "SET")
+        if name == table:
+            if set_at != k:
+                raise SqlShapeError("対象の表の UPDATE に別名・JOIN がある")
+            if column in {c for _q, c in assigned}:
+                raise SqlShapeError("UPDATE で対象の列を書き換える")
+            targets.add(pos)
+        elif any(m < set_at for m in mentions):
+            aliases = sql_aliases(toks, table, [m for m in mentions if m < set_at])
+            for q, _c in assigned:
+                if q is None:
+                    raise SqlShapeError("対象の表を JOIN した UPDATE に修飾の無い代入がある")
+                if q in aliases:
+                    raise SqlShapeError("UPDATE で対象の表を書き換える")
+    elif head == "DELETE":
+        if sql_kw(toks, 1, "FROM") is not None:
+            name, _k, _pos = sql_table_ref(toks, 2)
+            if name == table:
+                raise SqlShapeError("DELETE で対象の表から消す")
+        else:
+            from_at = next((p for p in range(1, len(toks)) if toks[p].upper() == "FROM"), None)
+            if from_at is None:
+                raise SqlShapeError("DELETE に FROM が無い")
+            doomed = {sql_name(t) for t in toks[1:from_at] if SQL_IDENT_RE.fullmatch(t)}
+            if doomed & sql_aliases(toks, table, mentions):
+                raise SqlShapeError("DELETE で対象の表から消す")
+    elif head in ("CREATE", "ALTER") and len(toks) > 1 and toks[1].upper() == "TABLE":
+        k = 2
+        if head == "CREATE":
+            k = sql_kw(toks, k, "IF", "NOT", "EXISTS") or k
+        name, k, pos = sql_table_ref(toks, k)
+        if name == table:
+            if head == "ALTER":
+                raise SqlShapeError("ALTER TABLE で対象の表を変える")
+            _items, j = sql_group(toks, k)
+            if sql_depth0(toks, j, {"SELECT", "AS", "LIKE"}):
+                raise SqlShapeError("CREATE TABLE ... SELECT / AS / LIKE")
+            targets.add(pos)
+    elif head not in ("SELECT", "SET"):
+        raise SqlShapeError(f"表に無い文の種類 {head}")
+    for k in mentions:
+        if k not in targets and not sql_is_read(toks, k):
+            raise SqlShapeError(f"対象の表名が読むだけの位置に無い: {' '.join(toks[max(0, k - 3):k + 3])}")
+    return values
+
+
+def sql_naive_mentions(text, table):
+    """数え合わせの側: コメントと文字列を伏せ、`;` で分けた塊のうち対象の表名が出てくるものの数。"""
+    code = SQL_COMMENT_RE.sub(lambda m: "''" if m.group(1) else " ", text)
+    code = re.sub(r"'(?:[^'\\]|''|\\.)*'", "''", code)
+    rx = re.compile(r"(?<![\w$])`?%s`?(?![\w$])" % re.escape(table), re.I)
+    return sum(1 for chunk in code.split(";") if rx.search(chunk))
+
+
 def sql_column_values(text, table, column, rel):
-    """1 つの migration の、表 table の列 column に入る値の集合。表に無い形で table を書き換える文があれば止まる。"""
+    """1 つの migration の、表 table の列 column に入る値の集合。対象の表名が出てくる文が表に無い形なら止まる。"""
     values = set()
-    for toks in sql_statements(text):
-        head = [t.upper() for t in toks[:4]]
-        try:
-            if head[:1] == ["INSERT"]:
-                k = 2 if len(head) > 1 and head[1] == "IGNORE" else 1
-                if k < len(toks) and sql_kw(toks, k, "INTO") is not None:
-                    name_at = k + 1
-                    if name_at + 2 < len(toks) and toks[name_at + 1] == ".":
-                        name_at += 2
-                    if name_at < len(toks) and sql_name(toks[name_at]) == table:
-                        values.update(sql_insert_values(toks, column))
-            elif head[:1] == ["REPLACE"] and any(sql_name(t) == table for t in toks[1:4]):
-                raise SqlShapeError("REPLACE INTO")
-            elif head[:2] == ["DELETE", "FROM"] and len(toks) > 2 and sql_name(toks[2]) == table:
-                raise SqlShapeError("DELETE（行を消す）")
-            elif head[:1] == ["UPDATE"] and len(toks) > 1 and sql_name(toks[1]) == table:
-                if column in sql_assigned(toks, 2, "SET"):
-                    raise SqlShapeError("UPDATE で対象の列を書き換える")
-        except SqlShapeError as e:
-            raise SystemExit(f"解釈できない SQL の形（{table}.{column}）: {rel}: {e}。"
-                             "scope_out_mentions.py の SQL の許可リストに形を足すか、migration を表の形で書くこと")
+    interpreted = 0
+    try:
+        for toks in sql_statements(text):
+            if not sql_mentions(toks, table):
+                continue
+            values.update(sql_statement_values(toks, table, column))
+            interpreted += 1
+    except SqlShapeError as e:
+        raise SystemExit(f"解釈できない SQL の形（{table}.{column}）: {rel}: {e}。"
+                         "scope_out_mentions.py の SQL の許可リストに形を足すか、migration を表の形で書くこと")
+    naive = sql_naive_mentions(text, table)
+    if naive != interpreted:
+        raise SystemExit(f"SQL の数え合わせが合わない（{table}）: {rel}: 表名が出てくる文 {naive} 件のうち、"
+                         f"解釈した文は {interpreted} 件")
     return values
 
 

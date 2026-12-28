@@ -443,6 +443,24 @@ class FixtureTest(unittest.TestCase):
             ("SELECT ... WHERE EXISTS", "INSERT INTO permissions (name) SELECT 'A' WHERE EXISTS (SELECT 1 FROM t);", {"A"}),
             ("対象の列を書き換えない UPDATE", "UPDATE permissions SET display_name = 'x' WHERE name = 'A';", set()),
             ("別の表", "INSERT INTO roles (name) SELECT name FROM permissions;", set()),
+            # --- Codex 検分 5 回目: 識別は文の種類ではなく対象の表名で拾う ---
+            ("INTO の省略（Codex の例）", "INSERT permissions (name) VALUES ('new');", {"new"}),
+            ("INSERT IGNORE で INTO の省略", "INSERT IGNORE permissions (name) VALUES ('A');", {"A"}),
+            ("スキーマ名の修飾・バッククォート・大文字", "INSERT INTO `app`.`PERMISSIONS` (`name`) VALUES ('A');", {"A"}),
+            ("別の表へ写す（読むだけ）", "INSERT INTO permissions_backup SELECT * FROM permissions;", set()),
+            ("別の表へ JOIN で写す", "INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id "
+                                   "FROM roles r CROSS JOIN permissions p WHERE p.name = 'A';", set()),
+            ("値の副問い合わせで読む", "INSERT INTO x (a) VALUES ((SELECT id FROM app.permissions WHERE name = 'A'));", set()),
+            ("対象の表の定義", "CREATE TABLE IF NOT EXISTS permissions (id BIGINT, name VARCHAR(64)) ENGINE=InnoDB;", set()),
+            ("外部キーで参照する", "CREATE TABLE rp (pid BIGINT, FOREIGN KEY (pid) REFERENCES permissions (id));", set()),
+            ("ALTER TABLE で外部キーを足す", "ALTER TABLE rp ADD CONSTRAINT fk FOREIGN KEY (pid) REFERENCES `permissions`(id);", set()),
+            ("多表の UPDATE で別の表を書き換える", "UPDATE role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
+                                             "SET rp.is_default = 0 WHERE p.name = 'A';", set()),
+            ("多表の DELETE で別の表から消す", "DELETE rp FROM role_permissions rp JOIN permissions AS p "
+                                          "ON p.id = rp.permission_id WHERE p.name = 'A';", set()),
+            ("列の修飾として読む", "DELETE FROM role_permissions WHERE permission_id IN "
+                                "(SELECT id FROM permissions WHERE permissions.name = 'A');", set()),
+            ("対象の表名を含む別の表名・文字列", "INSERT INTO role_permissions (x) VALUES ('permissions');", set()),
         ]
         for name, sql, want in ok:
             with self.subTest(name=name):
@@ -460,10 +478,35 @@ class FixtureTest(unittest.TestCase):
             ("DELETE", "DELETE FROM permissions WHERE name = 'A';"),
             ("REPLACE", "REPLACE INTO permissions (name) VALUES ('A');"),
             ("列の数と値の数が合わない", "INSERT INTO permissions (name, scope) VALUES ('A');"),
+            # --- Codex 検分 5 回目 ---
+            ("REPLACE で INTO の省略", "REPLACE permissions (name) VALUES ('A');"),
+            ("修飾付きの表の UPDATE", "UPDATE `app`.permissions SET name = 'B';"),
+            ("別名を付けた対象の表の UPDATE", "UPDATE permissions p SET p.name = 'B';"),
+            ("多表の UPDATE で対象の表を書き換える", "UPDATE role_permissions rp JOIN permissions p "
+                                               "ON p.id = rp.permission_id SET p.name = 'B';"),
+            ("多表の UPDATE で修飾の無い代入", "UPDATE role_permissions rp JOIN permissions p "
+                                         "ON p.id = rp.permission_id SET name = 'B';"),
+            ("多表の DELETE で対象の表から消す", "DELETE p FROM permissions p WHERE p.name = 'A';"),
+            ("修飾付きの表の DELETE", "DELETE FROM app.permissions;"),
+            ("LOAD DATA", "LOAD DATA INFILE 'x.csv' INTO TABLE permissions (name);"),
+            ("CREATE TABLE ... AS SELECT", "CREATE TABLE permissions AS SELECT 'A' AS name;"),
+            ("CREATE TABLE ... SELECT", "CREATE TABLE permissions (name VARCHAR(64)) SELECT 'A' AS name;"),
+            ("CREATE TABLE ... LIKE", "CREATE TABLE permissions LIKE old_permissions;"),
+            ("TRUNCATE", "TRUNCATE TABLE permissions;"),
+            ("RENAME TABLE", "RENAME TABLE old_permissions TO permissions;"),
+            ("ALTER TABLE で対象の表を変える", "ALTER TABLE permissions RENAME COLUMN name TO code;"),
+            ("トリガー", "CREATE TRIGGER trg BEFORE INSERT ON permissions FOR EACH ROW SET NEW.name = 'B';"),
+            ("WITH で始まる文", "WITH s AS (SELECT 1) INSERT INTO permissions (name) VALUES ('A');"),
+            ("カンマで並べた FROM", "INSERT INTO x (a) SELECT p.id FROM roles r, permissions p;"),
         ]
         for name, sql in bad:
             with self.subTest(name=name), self.assertRaises(SystemExit):
                 som.sql_column_values(sql, "permissions", "name", "x.sql")
+
+    def test_SQL_対象の表に触れる文の数え合わせ(self):
+        # 字句の解析が文を落としても、独立に数えた「対象の表名が出てくる文」の数と食い違えば止まる
+        with mock.patch.object(som, "sql_statements", lambda text: []), self.assertRaises(SystemExit):
+            som.sql_column_values("INSERT INTO permissions (name) VALUES ('A');", "permissions", "name", "x.sql")
 
     def test_Javaの分類表_解釈できる形の表(self):
         ok = [
@@ -634,6 +677,32 @@ COLLECTION_CASES = [
     ("短縮形のプロパティのあるオブジェクトは確定しない",
      # 'guide.intro' は翻訳関数に渡さない文字列として数える。cfg.key は短縮形なので確定しない
      "const key = 'guide.intro'\nconst cfg = { key }\nconst v = t(cfg.key)\n", {"guide.intro": "試合"}, ["${cfg.key}"]),
+    # --- Codex 検分 5 回目: 型の演算子は優先順位どおりに外し、残りを許可リストで確かめる ---
+    ("P2-2 as の後ろの連結を切り捨てない（Codex の例）",
+     "const prefix = 'guide.'\nconst v = t(prefix as string + 'intro')\n", {"guide.intro": "試合"}, []),
+    ("括弧の中の as",
+     "const prefix = 'guide.'\nconst v = t((prefix as string) + 'intro')\n", {"guide.intro": "試合"}, []),
+    ("satisfies の後ろの連結",
+     "const prefix = 'guide.'\nconst v = t(prefix satisfies string + 'intro')\n", {"guide.intro": "試合"}, []),
+    ("as の連鎖",
+     "const prefix = 'guide.'\nconst v = t(prefix as unknown as string + 'intro')\n", {"guide.intro": "試合"}, []),
+    ("合併型の as",
+     "const prefix = 'guide.'\nconst v = t(prefix as string | undefined + 'intro')\n", {"guide.intro": "試合"}, []),
+    ("総称型の as",
+     "const prefix = 'guide.'\nconst v = t(prefix as Lower<string> + 'intro')\n", {"guide.intro": "試合"}, []),
+    ("後置の非 null",
+     "const prefix = 'guide.'\nconst v = t(prefix! + 'intro')\n", {"guide.intro": "試合"}, []),
+    ("テンプレートの中の as",
+     "const prefix = 'guide.'\nconst v = t(`${prefix as string}intro`)\n", {"guide.intro": "試合"}, []),
+    ("computed の括弧が途中で閉じる式は確定しない",
+     "const v = t(computed(() => 'guide.title')(x))\n", {}, ["${computed(()=>'guide.title')(x)}"]),
+    ("computed の中の連結",
+     "const prefix = 'guide.'\nconst v = t(computed(() => prefix as string + 'intro'))\n", {"guide.intro": "試合"}, []),
+    ("読み切れない型の後ろは未解決",
+     "const prefix = 'guide.'\nconst v = t(prefix as Foo & Bar + 'intro')\n", {}, ["${prefixasFoo&Bar}intro"]),
+    ("右辺の as の後ろを切り捨ててオブジェクトを確定しない",
+     # 'guide.intro' は翻訳関数に渡さない文字列として数える。cfg.key は確定しない
+     "const cfg = { key: 'guide.intro' } as Cfg || other\nconst v = t(cfg.key)\n", {"guide.intro": "試合"}, ["${cfg.key}"]),
     ("let の再代入があれば確定しない",
      "let k = 'guide.intro'\nk = props.k\nconst v = t(k)\n", {"guide.intro": "試合"}, ["${k}"]),
     ("分割代入での再代入があれば確定しない",
