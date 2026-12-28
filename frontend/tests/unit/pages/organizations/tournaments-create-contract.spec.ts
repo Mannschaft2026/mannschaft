@@ -139,6 +139,23 @@ describe('大会作成モーダル — BE CreateTournamentRequest との契約',
     expect(notifyError.mock.calls[0]![1]).toBe('tournament.create.createFailedHint')
   })
 
+  it.each([
+    ['season', 'create-season'],
+    ['winPoints', 'create-win-points'],
+    ['drawPoints', 'create-draw-points'],
+    ['lossPoints', 'create-loss-points'],
+  ])('年度・勝点のラベル %s は対応する入力欄に関連付く', async (field, testid) => {
+    const wrapper = await open()
+    const input = document.querySelector<HTMLInputElement>(`[data-testid="${testid}"] input`)
+    const label = Array.from(document.querySelectorAll('label')).find((el) =>
+      el.textContent?.includes(`tournament.create.fields.${field}`),
+    )
+    expect(input).toBeTruthy()
+    expect(label).toBeTruthy()
+    expect(label!.control).toBe(input)
+    wrapper.unmount()
+  })
+
   it('CONTRACT-005: 年度入力は桁区切り無し', async () => {
     await openAndFill('大会')
     const season = document.querySelector<HTMLInputElement>('[data-testid="create-season"] input')
