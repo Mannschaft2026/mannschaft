@@ -327,29 +327,6 @@ public class ReservationSlotTemplateService {
     }
 
     /**
-     * 営業時間 PUT の変更曜日差分生成の外側ファサード（F03.4.5 §3.2）。
-     *
-     * <p>指定曜日の active テンプレのみを対象に horizon 28 日を生成する（INSERT 量を全テンプレ方式の
-     * 約 1/7〜2/7 に抑える）。tx 境界は {@link #generateForTemplate} と同一規約（SUPPORTS・保存 tx 外側）。</p>
-     *
-     * @param teamId チームID
-     * @param days   変更のあった曜日集合（空なら生成なし）
-     * @param userId 実行者
-     * @return 生成結果カウント
-     */
-    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
-    public GenerateSlotsResponse generateForDaysOfWeek(Long teamId, Set<ReservationDayOfWeek> days, Long userId) {
-        if (days == null || days.isEmpty()) {
-            return generationService.generateForTemplates(teamId, List.of(), userId);
-        }
-        List<ReservationSlotTemplateEntity> templates = templateRepository.findByTeamIdAndIsActiveTrue(teamId)
-                .stream()
-                .filter(t -> days.contains(t.getDayOfWeek()))
-                .toList();
-        return generationService.generateForTemplates(teamId, templates, userId);
-    }
-
-    /**
      * 臨時営業（単日テンプレ適用・F03.4.5 §3.3.2 generate-single-day）。
      *
      * <p>既存 generate と同一 zone のレートリミット（1 チーム 2 回/分・RESERVATION_044 再利用）を共有する

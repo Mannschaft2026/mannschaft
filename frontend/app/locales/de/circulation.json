@@ -25,6 +25,15 @@
       "recipients": "Empfänger",
       "no_recipients": "Keine Empfänger",
       "attachments": "Anhänge",
+      "attachment": {
+        "unnamed": "Unbenannter Anhang",
+        "download_label": "{name} speichern",
+        "preparing": "Wird vorbereitet…",
+        "preparing_label": "{name} wird zum Speichern vorbereitet",
+        "download_failed": "Der Anhang konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.",
+        "list_failed": "Die Anhänge konnten nicht geladen werden.",
+        "retry": "Erneut versuchen"
+      },
       "comments": "Kommentare",
       "no_comments": "Noch keine Kommentare",
       "stamp": {
