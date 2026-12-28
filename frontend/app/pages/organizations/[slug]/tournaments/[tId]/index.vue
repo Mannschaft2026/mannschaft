@@ -5,6 +5,7 @@ import type {
   EntryMemberSummary,
   TournamentResponse,
 } from '~/types/tournament'
+import type { OrgTeam } from '~/types/organization'
 import {
   TOURNAMENT_VISIBILITY_LEVELS,
   isTournamentVisibility,
@@ -18,9 +19,10 @@ const route = useRoute()
 const orgId = String(route.params.slug)
 const tId = Number(route.params.tId)
 
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgId)
-const { getTournament, getDivisions, getParticipants, getEntrySummary, updateTournament } =
+const { isAdminOrDeputy, canManageScope, roleResolved, loadPermissions } = useRoleAccess('organization', orgId)
+const { getTournament, getDivisions, getParticipants, getEntrySummary, updateTournament, createDivision, addParticipant } =
   useTournamentApi()
+const { getTeamsInOrg } = useOrganizationApi()
 const notification = useNotification()
 
 const tournament = ref<TournamentResponse | null>(null)
@@ -33,13 +35,104 @@ const divisionsLoadError = ref<unknown>(undefined)
 const activeDivisionId = ref<number | null>(null)
 
 // ディビジョン別の参加チーム・エントリーサマリーをキャッシュ
-const participantsMap = ref<Record<number, TournamentParticipant[]>>({})
-const entrySummaryMap = ref<Record<number, EntryMemberSummary>>({})
+const participantsMap = ref<Partial<Record<number, TournamentParticipant[]>>>({})
+const entrySummaryMap = ref<Partial<Record<number, EntryMemberSummary>>>({})
 const participantsLoading = ref<Record<number, boolean>>({})
+const participantsLoadError = ref<Partial<Record<number, unknown>>>({})
 
 // エントリーモーダル制御
 const selectedParticipant = ref<TournamentParticipant | null>(null)
 const selectedDivisionId = ref<number>(0)
+
+// 部門の追加は対象組織の権限が確定した管理者に限る。
+const showDivisionDialog = ref(false)
+const divisionName = ref('')
+const divisionNameError = ref('')
+const savingDivision = ref(false)
+
+function openDivisionDialog() {
+  divisionNameError.value = ''
+  showDivisionDialog.value = true
+}
+
+async function saveDivision() {
+  if (savingDivision.value || !roleResolved.value || !canManageScope.value) return
+  const name = divisionName.value.trim()
+  divisionNameError.value = !name
+    ? t('required')
+    : name.length > 100 ? t('max_length', { max: 100 }) : ''
+  if (divisionNameError.value) return
+  savingDivision.value = true
+  try {
+    const { data } = await createDivision(orgId, tId, { name })
+    divisions.value = [...divisions.value, data]
+    onTabChange(data.id)
+    showDivisionDialog.value = false
+    divisionName.value = ''
+    notification.success(t('common.resume.saved'))
+  } catch {
+    notification.error(t('common.resume.saveError'))
+  } finally {
+    savingDivision.value = false
+  }
+}
+
+// 追加対象は選択中の部門で未参加の加盟チームに限る。
+const showParticipantDialog = ref(false)
+const participantDivisionId = ref<number | null>(null)
+const orgTeams = ref<OrgTeam[]>([])
+const selectedTeamId = ref<number | null>(null)
+const teamsLoading = ref(false)
+const teamsLoadFailed = ref(false)
+const savingParticipant = ref(false)
+let teamsRequest = 0
+const availableTeams = computed(() => {
+  const registered = new Set((participantsMap.value[participantDivisionId.value ?? 0] ?? []).map(p => p.teamId))
+  return orgTeams.value.filter(team => team.numericId != null && !registered.has(team.numericId))
+})
+
+async function loadParticipantTeams() {
+  if (!roleResolved.value || !canManageScope.value || !showParticipantDialog.value) return
+  const request = ++teamsRequest
+  teamsLoading.value = true
+  teamsLoadFailed.value = false
+  orgTeams.value = []
+  try {
+    const { data } = await getTeamsInOrg(orgId)
+    if (request === teamsRequest && roleResolved.value && canManageScope.value) orgTeams.value = data
+  } catch {
+    if (request === teamsRequest) teamsLoadFailed.value = true
+  } finally {
+    if (request === teamsRequest) teamsLoading.value = false
+  }
+}
+
+function openParticipantDialog(divId: number) {
+  if (savingParticipant.value || !roleResolved.value || !canManageScope.value || participantsMap.value[divId] === undefined) return
+  participantDivisionId.value = divId
+  selectedTeamId.value = null
+  showParticipantDialog.value = true
+  loadParticipantTeams()
+}
+
+async function saveParticipant() {
+  const divId = participantDivisionId.value
+  const teamId = selectedTeamId.value
+  if (savingParticipant.value || !roleResolved.value || !canManageScope.value || !showParticipantDialog.value ||
+      divId == null || divId !== activeDivisionId.value || teamId == null || teamsLoading.value || teamsLoadFailed.value ||
+      !availableTeams.value.some(team => team.numericId === teamId)) return
+  savingParticipant.value = true
+  try {
+    await addParticipant(orgId, tId, divId, { teamId })
+    showParticipantDialog.value = false
+    participantsMap.value[divId] = undefined
+    if (await loadParticipantsForDivision(divId)) notification.success(t('common.resume.saved'))
+  } catch {
+    notification.error(t('common.resume.saveError'))
+  } finally {
+    savingParticipant.value = false
+  }
+}
 
 // ===== ステータス表示ヘルパー =====
 
@@ -78,8 +171,10 @@ function getEntryCount(divId: number, participantId: number): string {
 // ===== データ取得 =====
 
 async function loadParticipantsForDivision(divId: number) {
-  if (participantsMap.value[divId] !== undefined) return
+  if (participantsMap.value[divId] !== undefined) return true
+  if (participantsLoading.value[divId]) return false
   participantsLoading.value[divId] = true
+  participantsLoadError.value[divId] = undefined
   try {
     const res = await getParticipants(orgId, tId, divId)
     participantsMap.value[divId] = res.data
@@ -88,14 +183,26 @@ async function loadParticipantsForDivision(divId: number) {
       const { data: summary } = await getEntrySummary(orgId, tId, divId)
       entrySummaryMap.value[divId] = summary
     }
-  } catch {
+    return true
+  } catch (e) {
+    participantsMap.value[divId] = undefined
+    entrySummaryMap.value[divId] = undefined
+    participantsLoadError.value[divId] = e ?? new Error('participants load failed')
     notification.error(t('tournament.detail.participantsLoadError'))
+    return false
   } finally {
     participantsLoading.value[divId] = false
   }
 }
 
 function onTabChange(divId: number) {
+  if (activeDivisionId.value !== divId) {
+    ++teamsRequest
+    showParticipantDialog.value = false
+    orgTeams.value = []
+    selectedTeamId.value = null
+    teamsLoading.value = false
+  }
   activeDivisionId.value = divId
   loadParticipantsForDivision(divId)
 }
@@ -295,6 +402,7 @@ onMounted(async () => {
           >
             {{ getStatusLabel(tournament.structure?.status ?? '') }}
           </span>
+          <TournamentOpenButton :org-id="orgId" :tournament-id="tId" :tournament="tournament" :role-resolved="roleResolved" :can-manage-scope="canManageScope" @updated="tournament = $event" />
           <span class="rounded bg-surface-100 px-1.5 py-0.5 text-xs">
             {{ getFormatLabel(tournament.content?.format ?? '') }}
           </span>
@@ -314,6 +422,15 @@ onMounted(async () => {
           {{ tournament.content.description }}
         </p>
       </div>
+
+      <Button
+        v-if="roleResolved && canManageScope && !divisionsLoadFailed"
+        :label="`${t('tournament.communication.division_space')} ${t('common.resume.addRow')}`"
+        icon="pi pi-plus"
+        class="mb-4"
+        data-testid="division-create-open"
+        @click="openDivisionDialog"
+      />
 
       <!-- 部門一覧の取得に失敗した場合は空表示ではなくエラーを出す -->
       <DashboardErrorState
@@ -351,7 +468,15 @@ onMounted(async () => {
         <TabPanels>
           <TabPanel v-for="div in divisions" :key="div.id" :value="div.id">
             <div class="mt-4">
+              <Button
+                v-if="roleResolved && canManageScope && activeDivisionId === div.id && !participantsLoading[div.id] && participantsMap[div.id] !== undefined"
+                :label="`${t('tournament.detail.teamName')} ${t('common.resume.addRow')}`"
+                class="mb-4" data-testid="participant-add-open" @click="openParticipantDialog(div.id)"
+              />
               <PageLoading v-if="participantsLoading[div.id]" size="32px" />
+              <DashboardErrorState v-else-if="participantsLoadError[div.id]"
+                :error="participantsLoadError[div.id]" :message="t('tournament.detail.participantsLoadError')"
+                :testid="`participant-load-error-${div.id}`" @retry="loadParticipantsForDivision(div.id)" />
               <template v-else>
                 <DashboardEmptyState
                   v-if="!participantsMap[div.id] || participantsMap[div.id]!.length === 0"
@@ -388,6 +513,50 @@ onMounted(async () => {
         </TabPanels>
       </Tabs>
     </template>
+
+    <Dialog
+      v-if="roleResolved && canManageScope"
+      v-model:visible="showDivisionDialog"
+      modal
+      :header="`${t('tournament.communication.division_space')} ${t('common.resume.addRow')}`"
+      :closable="!savingDivision"
+      :close-on-escape="!savingDivision"
+      :dismissable-mask="false"
+    >
+      <form @submit.prevent="saveDivision">
+        <label for="division-name">{{ t('tournament.entry.name') }}</label>
+        <InputText id="division-name" v-model="divisionName" data-testid="division-name" :maxlength="100" :disabled="savingDivision" :invalid="!!divisionNameError" class="w-full" />
+        <small v-if="divisionNameError" class="text-red-500" role="alert">{{ divisionNameError }}</small>
+        <div class="mt-4 flex justify-end gap-2">
+          <Button type="button" :label="t('common.cancel')" text :disabled="savingDivision" @click="showDivisionDialog = false" />
+          <Button type="submit" :label="t('common.resume.addRow')" :loading="savingDivision" :disabled="savingDivision" data-testid="division-create-submit" />
+        </div>
+      </form>
+    </Dialog>
+
+    <Dialog v-if="roleResolved && canManageScope" v-model:visible="showParticipantDialog" modal
+      :header="`${t('tournament.detail.teamName')} ${t('common.resume.addRow')}`"
+      :closable="!savingParticipant" :close-on-escape="!savingParticipant" :dismissable-mask="false">
+      <form data-testid="participant-add-form" @submit.prevent="saveParticipant">
+        <PageLoading v-if="teamsLoading" size="32px" />
+        <div v-else-if="teamsLoadFailed">
+          <p role="alert">{{ t('tournament.detail.participantsLoadError') }}</p>
+          <Button type="button" :label="t('loadErrorState.retry')" data-testid="participant-teams-retry" @click="loadParticipantTeams" />
+        </div>
+        <template v-else>
+          <p v-if="availableTeams.length === 0" data-testid="participant-teams-empty">{{ t('teamHub.noSearchResults') }}</p>
+          <label for="participant-team">{{ t('tournament.detail.teamName') }}</label>
+          <select id="participant-team" v-model="selectedTeamId" data-testid="participant-team" :disabled="savingParticipant" class="w-full">
+            <option :value="null">{{ t('entity_create.select') }}</option>
+            <option v-for="team in availableTeams" :key="team.numericId" :value="team.numericId">{{ team.name }}</option>
+          </select>
+        </template>
+        <div class="mt-4 flex justify-end gap-2">
+          <Button type="button" :label="t('common.cancel')" text :disabled="savingParticipant" @click="showParticipantDialog = false" />
+          <Button type="submit" :label="t('common.resume.addRow')" :disabled="savingParticipant || teamsLoading || teamsLoadFailed || selectedTeamId == null" :loading="savingParticipant" />
+        </div>
+      </form>
+    </Dialog>
 
     <!-- エントリー管理モーダル -->
     <TournamentEntryModal

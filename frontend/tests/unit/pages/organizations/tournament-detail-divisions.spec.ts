@@ -24,6 +24,7 @@ const updateTournament = vi.fn()
 const notifyError = vi.fn()
 
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'org-000009', tId: '12' } }))
+mockNuxtImport('useOrganizationApi', () => () => ({ getTeamsInOrg: vi.fn() }))
 mockNuxtImport('useI18n', () => () => ({
   t: (key: string, params?: { count?: number }) => (params?.count === undefined ? key : `${key}:${params.count}`),
 }))
@@ -37,6 +38,8 @@ mockNuxtImport('useTournamentApi', () => () => ({
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: notifyError }))
 mockNuxtImport('useRoleAccess', () => () => ({
   isAdminOrDeputy: ref(true),
+  canManageScope: ref(true),
+  roleResolved: ref(true),
   loadPermissions: vi.fn(),
 }))
 
