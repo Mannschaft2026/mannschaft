@@ -92,10 +92,10 @@ public class ActionMemoAdminService {
         if (!roles.hasExplicitTeamAdminRole(callerUserId, postedTeamId)) {
             throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TODO_REVERT_NOT_ALLOWED);
         }
-        lifecycle.requireLiveScope(postedTeam, postedTeam.rejectionCode());
         if (!completesTodo || todoId == null) {
             throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TODO_NOT_COMPLETED_BY_MEMO);
         }
+        lifecycle.requireLiveScope(postedTeam, postedTeam.rejectionCode());
 
         if (todo != null && todo.status() != TodoStatus.OPEN) {
             lifecycle.requireLiveScope(todoScope, todoScope.rejectionCode());
