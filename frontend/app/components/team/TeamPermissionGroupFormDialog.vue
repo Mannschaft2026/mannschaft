@@ -141,16 +141,23 @@ let deferred = false
 interface Suspended {
   readonly role: string
   readonly ids: ReadonlySet<number>
+  /** 退避した時点の「自動で外れた」記録（`autoHidden`）。入力を戻すときに一緒に戻す。 */
+  readonly hidden: ReadonlySet<number>
   applied: { role: string, ids: ReadonlySet<number> }
 }
 let suspended: Suspended | null = null
 /** 入力を始めてから、一度でもカタログに出た権限（利用者が付け外しを選べたもの）。 */
 let offeredIds = new Set<number>()
 /**
- * 表示版の絞り込みで自動的に選択から外れた権限（利用者が外したものではない）。閉鎖中に何を編集しても、再び選べるように
- * なったら選択へ戻す（`adjustInput`）。開放版の更新は BE が合成しないので、戻さないと既存の範囲外の権限が保存で消える。
+ * 選べるかを左右する入力（表示版・対象ロール・カタログ）で自動的に選択から外れた権限（利用者が外したものではない）。
+ * 閉鎖中に何を編集しても、どの理由で再び選べるようになっても、その時点で選択へ戻す（`adjustInput`）。開放版の更新は BE が合成しないので、戻さないと既存の範囲外の権限が保存で消える。
  */
 const autoHidden = createAutoHiddenSelection()
+/**
+ * 最後の自動調整を終えた時点の対象ロール。調整の入口で今の値と違えば、利用者が対象ロールを変えた（そのロールに付与できない
+ * 選択を外す。外した分も `autoHidden` に記録し、付与できるロールへ戻したら選択へ戻す）。
+ */
+let adjustedRole = 'MEMBER'
 
 const roleOptions = computed(() => [
   { value: 'DEPUTY_ADMIN', label: t('teamAffiliations.group_form.target_role_deputy') },
@@ -236,6 +243,7 @@ function selectFirstShown(items: PermissionCatalogItem[]): boolean {
     suspended = {
       role: suspended.role,
       ids: new Set([...suspended.ids, ...added]),
+      hidden: suspended.hidden,
       applied: { role: suspended.applied.role, ids: new Set([...suspended.applied.ids, ...added]) },
     }
   }
@@ -286,6 +294,7 @@ async function init(keep = false, quiet = false) {
     name.value = props.group?.name ?? ''
     baseline = props.group ? permissionGroupFingerprint(props.group) : null
     targetRole.value = props.group?.targetRole ?? 'MEMBER'
+    adjustedRole = targetRole.value
   }
   if (props.teamId === null) {
     loadFailed.value = true
@@ -456,16 +465,8 @@ const roleAllows = (item: PermissionCatalogItem) =>
 const conflictItems = computed(() => catalog.value.filter(i => selected.value.has(i.id) && !roleAllows(i)))
 const roleConflict = computed(() => conflictItems.value.length > 0)
 
-// 対象ロールを切り替えたら、そのロールに付与できなくなった権限の選択を外す。
-watch(targetRole, () => {
-  if (!roleConflict.value) return
-  const next = new Set(selected.value)
-  // 閉鎖中に保持される範囲外の権限は外さない（外しても BE の合成で残るので、外せたと誤認させない）。
-  for (const item of conflictItems.value) {
-    if (!retainedNames.value.has(item.name)) next.delete(item.id)
-  }
-  selected.value = next
-})
+// 対象ロールの切替えで付与できなくなった権限の除外と、付与できるロールへ戻したときの復元は `adjustInput` が行う
+// （選べるかを左右する入力の監視は下の 1 つの watch にまとめる）。
 
 /**
  * 「シフトの管理」を対象ロールがメンバーのグループに含めたとき。BE の ShiftManageAccessGate は MEMBER に MANAGE_SHIFTS が
@@ -518,12 +519,16 @@ function adjustInput(quiet: boolean) {
   // 取得に失敗している間は照合できるカタログが無い（入力は残し、保存はさせない）。
   if (loadFailed.value) return
   const before = { role: targetRole.value, ids: selected.value }
+  /** 前回の調整の後に、利用者が対象ロールを変えた。 */
+  const roleChosen = before.role !== adjustedRole
+  const hiddenBefore = autoHidden.hidden
   if (suspended && !(suspended.applied.role === before.role && sameIds(suspended.applied.ids, before.ids))) suspended = null
   let restored = false
   let role = before.role
   let ids: ReadonlySet<number> = before.ids
   if (suspended && extendedScopeConfirmedOpen.value) {
     ({ role, ids } = suspended)
+    autoHidden.restore(suspended.hidden)
     suspended = null
     restored = true
   }
@@ -541,6 +546,9 @@ function adjustInput(quiet: boolean) {
   }))
   for (const item of catalog.value) {
     if (held.has(item.name) && retainedNames.value.has(item.name)) pruned.add(item.id)
+    // 利用者が対象ロールを変えたら、そのロールに付与できない選択を外す（持ち分でも外す。既存の不適合を開いた時点では外さない）。
+    // 閉鎖中に保持される範囲外の権限は外さない（外しても BE の合成で残るので、外せたと誤認させない）。
+    else if (roleChosen && role === before.role && !roleAllows(item)) pruned.delete(item.id)
   }
   // 自動で外した分を記録し、再び選べるようになった記録済みの分を戻す（利用者が外した分は記録に無いので戻らない）。
   const { ids: next, restored: shownAgain } = autoHidden.reconcile(ids, pruned, (id) => {
@@ -549,18 +557,22 @@ function adjustInput(quiet: boolean) {
   })
   if (shownAgain.length > 0) restored = true
   selected.value = next
+  adjustedRole = role
   const roleChanged = role !== before.role
   if (!roleChanged && sameIds(next, before.ids)) return
+  // 利用者のロールの変更に伴って外しただけなら、利用者の操作の結果なので知らせず、開閉の退避も作らない。
+  if (roleChosen && !restored && !roleChanged) return
   if (!extendedScopeConfirmedOpen.value) {
     const applied = { role, ids: next }
     if (suspended) suspended.applied = applied
-    else suspended = { ...before, applied }
+    else suspended = { ...before, hidden: hiddenBefore, applied }
   }
   dismiss(restored ? 'inputRestored' : roleChanged ? 'roleReverted' : 'pruned', !quiet)
 }
 
 // 取り直し・保存を伴わずに開閉の確認状態だけが変わった場合も、同じ調整を通す。
-watch([extendedScopeConfirmedOpen, loading, saving, () => !!props.groupsLoading, () => !!props.groupsReloading], () => {
+// 選べるかを左右する入力（開閉・対象ロール・カタログ）の変化は、すべてこの watch から `adjustInput` を通す。
+watch([extendedScopeConfirmedOpen, targetRole, visibleCatalog, loading, saving, () => !!props.groupsLoading, () => !!props.groupsReloading], () => {
   if (!visible.value || !entered || savedOk.value || loading.value || saving.value || outdated.value
     || props.interrupted || props.groupsLoading || props.groupsReloading) return
   adjustInput(false)

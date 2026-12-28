@@ -1,7 +1,7 @@
 /**
- * 表示版の絞り込みで<b>自動的に</b>選択から外れた ID の記録（陣 A4-7 T3b＋T11、CMP-261217-2355）。
+ * 表示版の絞り込み・対象ロールの変更などで<b>自動的に</b>選択から外れた ID の記録（陣 A4-7 T3b＋T11、CMP-261217-2355）。
  *
- * 不変条件: 利用者が自分で外した ID だけが、保存で消えてよい。表示版の絞り込み（閉鎖中に範囲外の権限がカタログから消える等）で
+ * 不変条件: 利用者が自分で外した ID だけが、保存で消えてよい。表示版の絞り込み（閉鎖中に範囲外の権限がカタログから消える等）や対象ロールの変更（課金権限は副管理者向けだけ等）で
  * 自動的に選べなくなって外れた ID は、閉鎖中に何を編集しても、再び選べるようになったときに選択へ戻す。
  * 「自動で外れた」（本記録）と「利用者が外した」（記録しない。{@link AutoHiddenSelection.userChanged} で記録から消す）を区別する。
  *
@@ -23,6 +23,11 @@ export interface AutoHiddenSelection {
   userChanged(id: number): void
   /** 入力を捨てた（開き直し・対象の変更）。 */
   clear(): void
+  /**
+   * 退避していた入力へ戻した（開放を確認できない間の自動調整を取り消した）。退避した時点の記録を、今の記録に足す
+   * （退避の後に自動で外れた分も、退避の前に自動で外れていた分も失わない）。
+   */
+  restore(saved: ReadonlySet<number>): void
   /** 記録中の ID（試験・診断用）。 */
   readonly hidden: ReadonlySet<number>
 }
@@ -43,6 +48,9 @@ export function createAutoHiddenSelection(): AutoHiddenSelection {
     },
     clear() {
       hidden = new Set()
+    },
+    restore(saved) {
+      hidden = new Set([...hidden, ...saved])
     },
     get hidden() {
       return hidden

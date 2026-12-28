@@ -197,3 +197,79 @@ describe('表示版の切替えで自動で外れた権限の扱い（作成）'
     expect((write.body as { permissionIds: number[] }).permissionIds).toEqual(sent)
   })
 })
+
+/**
+ * Codex 検分 3 回目 P2: 選べるかどうかを左右する入力（表示版・対象ロール・カタログ）のどれで自動で外れた権限も、どの理由で
+ * 選べるようになっても、その時点で選択へ戻す。対象ロールの変更で外れた課金権限（`MANAGE_TEAM_BILLING`。副管理者向けだけ）も
+ * 「自動で外れた」と記録し、利用者が自分で外したものとは区別する。
+ */
+describe('対象ロールの変更で自動で外れた権限の扱い', () => {
+  type RoleStep = Step | { role: 'MEMBER' | 'DEPUTY_ADMIN' }
+  const BILLING = { id: 8, name: 'MANAGE_TEAM_BILLING', displayName: '課金', scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: ['DEPUTY_ADMIN'] }
+  beforeEach(() => {
+    server.extraCatalog = [BILLING]
+    server.stored = [...server.stored, { id: 9, name: '課金係', targetRole: 'DEPUTY_ADMIN', permissions: ['MANAGE_SCHEDULES', 'MANAGE_TEAM_BILLING'] }]
+  })
+  async function runRole(w: Page, steps: readonly RoleStep[]) {
+    for (const step of steps) {
+      if ('role' in step) {
+        await w.find('[data-testid="pf-target-role"]').setValue(step.role)
+        await settle()
+      }
+      else await run(w, [step])
+    }
+  }
+  const role = (value: 'MEMBER' | 'DEPUTY_ADMIN') => ({ role: value }) as const
+
+  /** [場合, 開始の表示版, 手順, 8 の選択, 6 の選択（null は確かめない）, 送る ID] */
+  const CREATE: ReadonlyArray<readonly [string, View, readonly RoleStep[], boolean, boolean | null, number[]]> = [
+    ['開放中に MEMBER → DEPUTY_ADMIN', 'OPEN', [role('MEMBER'), role('DEPUTY_ADMIN')], true, null, [2, 8]],
+    ['閉鎖中に MEMBER → 再開放 → DEPUTY_ADMIN（指摘の手順）', 'OPEN', [{ to: 'CLOSED' }, role('MEMBER'), { to: 'OPEN' }, role('DEPUTY_ADMIN')], true, null, [2, 8]],
+    ['MEMBER → 閉鎖 → 閉鎖中に DEPUTY_ADMIN → 再開放', 'OPEN', [role('MEMBER'), { to: 'CLOSED' }, role('DEPUTY_ADMIN'), { to: 'OPEN' }], true, null, [2, 8]],
+    ['閉鎖中に MEMBER → DEPUTY_ADMIN → 再開放', 'OPEN', [{ to: 'CLOSED' }, role('MEMBER'), role('DEPUTY_ADMIN'), { to: 'OPEN' }], true, null, [2, 8]],
+    ['再開放の後に MEMBER → DEPUTY_ADMIN', 'OPEN', [{ to: 'CLOSED' }, { to: 'OPEN' }, role('MEMBER'), role('DEPUTY_ADMIN')], true, null, [2, 8]],
+    ['範囲外 6 と課金 8: 閉鎖 → MEMBER → 再開放 → DEPUTY_ADMIN で両方戻る', 'OPEN',
+      [{ check: 6, value: true }, { to: 'CLOSED' }, role('MEMBER'), { to: 'OPEN' }, role('DEPUTY_ADMIN')], true, true, [2, 6, 8]],
+    ['範囲外 6 と課金 8: MEMBER のまま再開放すると 6 だけ戻る', 'OPEN',
+      [{ check: 6, value: true }, { to: 'CLOSED' }, role('MEMBER'), { to: 'OPEN' }], false, true, [2, 6]],
+    ['利用者が 8 を外してから MEMBER → DEPUTY_ADMIN: 戻らない', 'OPEN', [{ check: 8, value: false }, role('MEMBER'), role('DEPUTY_ADMIN')], false, null, [2]],
+    ['MEMBER の間に利用者が付け外しした範囲内 4 は利用者の選択どおり', 'OPEN', [role('MEMBER'), { check: 4, value: true }, role('DEPUTY_ADMIN')], true, null, [2, 4, 8]],
+  ]
+
+  it.each(CREATE)('作成: %s', async (_, start, steps, billing, shifts, sent) => {
+    server.view = start
+    useFeatureFlagStore().closureState = start === 'OPEN' ? 'open' : 'closed'
+    const w = await mountPage()
+    await w.find('[data-testid="permission-group-create"]').trigger('click')
+    await settle()
+    await w.find('[data-testid="pf-name"]').setValue('新規')
+    await runRole(w, [role('DEPUTY_ADMIN'), { check: 2, value: true }, { check: 8, value: true }, ...steps])
+    expect(checked(w, 8), 'pf-perm-8').toBe(billing)
+    if (shifts !== null) expect(checked(w, 6), 'pf-perm-6').toBe(shifts)
+    const write = await save(w)
+    expect(write.method).toBe('POST')
+    expect((write.body as { permissionIds: number[] }).permissionIds).toEqual(sent)
+  })
+
+  /** [場合, 開始の表示版, 手順, 8 の選択, 送る ID, 保存後の権限] */
+  const EDIT: ReadonlyArray<readonly [string, View, readonly RoleStep[], boolean, number[], string[]]> = [
+    ['開放中に MEMBER → DEPUTY_ADMIN', 'OPEN', [role('MEMBER'), role('DEPUTY_ADMIN')], true, [2, 8], ['MANAGE_SCHEDULES', 'MANAGE_TEAM_BILLING']],
+    ['開放中に MEMBER → 閉鎖 → 再開放 → DEPUTY_ADMIN', 'OPEN', [role('MEMBER'), { to: 'CLOSED' }, { to: 'OPEN' }, role('DEPUTY_ADMIN')], true, [2, 8], ['MANAGE_SCHEDULES', 'MANAGE_TEAM_BILLING']],
+    ['閉鎖中に MEMBER → DEPUTY_ADMIN', 'CLOSED', [role('MEMBER'), role('DEPUTY_ADMIN')], true, [2, 8], ['MANAGE_SCHEDULES', 'MANAGE_TEAM_BILLING']],
+    ['閉鎖中に MEMBER → 再開放 → DEPUTY_ADMIN', 'CLOSED', [role('MEMBER'), { to: 'OPEN' }, role('DEPUTY_ADMIN')], true, [2, 8], ['MANAGE_SCHEDULES', 'MANAGE_TEAM_BILLING']],
+    ['利用者が 8 を外してから MEMBER → DEPUTY_ADMIN: 戻らない', 'OPEN', [{ check: 8, value: false }, role('MEMBER'), role('DEPUTY_ADMIN')], false, [2], ['MANAGE_SCHEDULES']],
+  ]
+
+  it.each(EDIT)('編集: %s', async (_, start, steps, billing, sent, stored) => {
+    server.view = start
+    useFeatureFlagStore().closureState = start === 'OPEN' ? 'open' : 'closed'
+    const w = await mountPage()
+    await w.find('[data-testid="group-edit-9"]').trigger('click')
+    await settle()
+    await runRole(w, steps)
+    expect(checked(w, 8), 'pf-perm-8').toBe(billing)
+    const write = await save(w)
+    expect((write.body as { permissionIds: number[] }).permissionIds).toEqual(sent)
+    expect(server.stored.find(group => group.id === 9)!.permissions.slice().sort()).toEqual(stored)
+  })
+})

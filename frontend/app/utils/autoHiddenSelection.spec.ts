@@ -37,4 +37,15 @@ describe('createAutoHiddenSelection', () => {
     retention.clear()
     expect(retention.reconcile(set(), set(), only(7)).restored).toEqual([])
   })
+
+  it('退避した記録を戻すと、退避の前と後に自動で外れた分の両方が戻せる', () => {
+    const retention = createAutoHiddenSelection()
+    retention.reconcile(set(8), set(), only())
+    const saved = retention.hidden
+    // 退避の後の自動調整で 8 が選び直され、記録から消えた。
+    retention.reconcile(set(), set(8), only(8))
+    retention.reconcile(set(6), set(), only())
+    retention.restore(saved)
+    expect(retention.reconcile(set(), set(), only(6, 8)).restored.sort()).toEqual([6, 8])
+  })
 })
