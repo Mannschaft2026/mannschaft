@@ -44,7 +44,7 @@ export function useTournamentBase() {
     )
   }
   async function updateTournamentStatus(orgId: string, id: number, body: Record<string, unknown>) {
-    return api(`${b(orgId)}/tournaments/${id}/status`, { method: 'PATCH', body })
+    return api<{ data: TournamentResponse }>(`${b(orgId)}/tournaments/${id}/status`, { method: 'PATCH', body })
   }
 
   // === Divisions ===
