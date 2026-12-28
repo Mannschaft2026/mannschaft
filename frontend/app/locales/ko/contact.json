@@ -162,6 +162,7 @@
       "open_dm": "DM 열기"
     },
     "requests": {
+      "title": "연락처 추가 신청",
       "received": "받은 신청",
       "sent": "보낸 신청",
       "received_empty": "받은 신청이 없습니다",
