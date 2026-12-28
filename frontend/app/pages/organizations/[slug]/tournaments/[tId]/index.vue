@@ -18,8 +18,8 @@ const route = useRoute()
 const orgId = String(route.params.slug)
 const tId = Number(route.params.tId)
 
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgId)
-const { getTournament, getDivisions, getParticipants, getEntrySummary, updateTournament } =
+const { isAdminOrDeputy, canManageScope, roleResolved, loadPermissions } = useRoleAccess('organization', orgId)
+const { getTournament, getDivisions, getParticipants, getEntrySummary, updateTournament, createDivision } =
   useTournamentApi()
 const notification = useNotification()
 
@@ -40,6 +40,39 @@ const participantsLoading = ref<Record<number, boolean>>({})
 // エントリーモーダル制御
 const selectedParticipant = ref<TournamentParticipant | null>(null)
 const selectedDivisionId = ref<number>(0)
+
+// 部門の追加は対象組織の権限が確定した管理者に限る。
+const showDivisionDialog = ref(false)
+const divisionName = ref('')
+const divisionNameError = ref('')
+const savingDivision = ref(false)
+
+function openDivisionDialog() {
+  divisionNameError.value = ''
+  showDivisionDialog.value = true
+}
+
+async function saveDivision() {
+  if (savingDivision.value || !roleResolved.value || !canManageScope.value) return
+  const name = divisionName.value.trim()
+  divisionNameError.value = !name
+    ? t('required')
+    : name.length > 100 ? t('max_length', { max: 100 }) : ''
+  if (divisionNameError.value) return
+  savingDivision.value = true
+  try {
+    const { data } = await createDivision(orgId, tId, { name })
+    divisions.value = [...divisions.value, data]
+    onTabChange(data.id)
+    showDivisionDialog.value = false
+    divisionName.value = ''
+    notification.success(t('common.resume.saved'))
+  } catch {
+    notification.error(t('common.resume.saveError'))
+  } finally {
+    savingDivision.value = false
+  }
+}
 
 // ===== ステータス表示ヘルパー =====
 
@@ -315,6 +348,15 @@ onMounted(async () => {
         </p>
       </div>
 
+      <Button
+        v-if="roleResolved && canManageScope && !divisionsLoadFailed"
+        :label="`${t('tournament.communication.division_space')} ${t('common.resume.addRow')}`"
+        icon="pi pi-plus"
+        class="mb-4"
+        data-testid="division-create-open"
+        @click="openDivisionDialog"
+      />
+
       <!-- 部門一覧の取得に失敗した場合は空表示ではなくエラーを出す -->
       <DashboardErrorState
         v-if="divisionsLoadFailed"
@@ -388,6 +430,26 @@ onMounted(async () => {
         </TabPanels>
       </Tabs>
     </template>
+
+    <Dialog
+      v-if="roleResolved && canManageScope"
+      v-model:visible="showDivisionDialog"
+      modal
+      :header="`${t('tournament.communication.division_space')} ${t('common.resume.addRow')}`"
+      :closable="!savingDivision"
+      :close-on-escape="!savingDivision"
+      :dismissable-mask="false"
+    >
+      <form @submit.prevent="saveDivision">
+        <label for="division-name">{{ t('tournament.entry.name') }}</label>
+        <InputText id="division-name" v-model="divisionName" data-testid="division-name" :maxlength="100" :disabled="savingDivision" :invalid="!!divisionNameError" class="w-full" />
+        <small v-if="divisionNameError" class="text-red-500" role="alert">{{ divisionNameError }}</small>
+        <div class="mt-4 flex justify-end gap-2">
+          <Button type="button" :label="t('common.cancel')" text :disabled="savingDivision" @click="showDivisionDialog = false" />
+          <Button type="submit" :label="t('common.resume.addRow')" :loading="savingDivision" :disabled="savingDivision" data-testid="division-create-submit" />
+        </div>
+      </form>
+    </Dialog>
 
     <!-- エントリー管理モーダル -->
     <TournamentEntryModal
