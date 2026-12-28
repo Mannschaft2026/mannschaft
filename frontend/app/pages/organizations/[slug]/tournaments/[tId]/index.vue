@@ -35,10 +35,10 @@ const divisionsLoadError = ref<unknown>(undefined)
 const activeDivisionId = ref<number | null>(null)
 
 // ディビジョン別の参加チーム・エントリーサマリーをキャッシュ
-const participantsMap = ref<Record<number, TournamentParticipant[]>>({})
-const entrySummaryMap = ref<Record<number, EntryMemberSummary>>({})
+const participantsMap = ref<Partial<Record<number, TournamentParticipant[]>>>({})
+const entrySummaryMap = ref<Partial<Record<number, EntryMemberSummary>>>({})
 const participantsLoading = ref<Record<number, boolean>>({})
-const participantsLoadError = ref<Record<number, unknown>>({})
+const participantsLoadError = ref<Partial<Record<number, unknown>>>({})
 
 // エントリーモーダル制御
 const selectedParticipant = ref<TournamentParticipant | null>(null)
@@ -125,7 +125,7 @@ async function saveParticipant() {
   try {
     await addParticipant(orgId, tId, divId, { teamId })
     showParticipantDialog.value = false
-    delete participantsMap.value[divId]
+    participantsMap.value[divId] = undefined
     if (await loadParticipantsForDivision(divId)) notification.success(t('common.resume.saved'))
   } catch {
     notification.error(t('common.resume.saveError'))
@@ -174,7 +174,7 @@ async function loadParticipantsForDivision(divId: number) {
   if (participantsMap.value[divId] !== undefined) return true
   if (participantsLoading.value[divId]) return false
   participantsLoading.value[divId] = true
-  delete participantsLoadError.value[divId]
+  participantsLoadError.value[divId] = undefined
   try {
     const res = await getParticipants(orgId, tId, divId)
     participantsMap.value[divId] = res.data
@@ -185,8 +185,8 @@ async function loadParticipantsForDivision(divId: number) {
     }
     return true
   } catch (e) {
-    delete participantsMap.value[divId]
-    delete entrySummaryMap.value[divId]
+    participantsMap.value[divId] = undefined
+    entrySummaryMap.value[divId] = undefined
     participantsLoadError.value[divId] = e ?? new Error('participants load failed')
     notification.error(t('tournament.detail.participantsLoadError'))
     return false
