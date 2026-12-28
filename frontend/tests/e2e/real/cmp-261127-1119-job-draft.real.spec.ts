@@ -5,8 +5,12 @@ import { waitForHydration } from '../helpers/wait'
 /**
  * CMP-261127-1119: 画面から下書き保存・公開。API の応答は実 BE のまま使う。
  * 実行前に隔離 FE / BE と廃棄専用 DB を用意し、以下を設定する。
- * BASE_URL, API_BASE_URL, E2E_JOB_TEAM_SLUG, E2E_JOB_ADMIN_EMAIL,
- * E2E_JOB_ADMIN_PASSWORD, E2E_DISPOSABLE_DB=1
+ * BASE_URL
+ * API_BASE_URL
+ * E2E_JOB_TEAM_SLUG
+ * E2E_JOB_ADMIN_EMAIL
+ * E2E_JOB_ADMIN_PASSWORD
+ * E2E_DISPOSABLE_DB=1
  * npx playwright test --config playwright-cmp-261127-1119.config.ts
  * FE の API 接続先と BE の DB 接続先が専用環境であることを起動時に確認する。
  * 作成求人は失敗時も残るため、実行後は専用 DB を廃棄する。
