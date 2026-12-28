@@ -148,7 +148,7 @@ describe('大会作成モーダル — BE CreateTournamentRequest との契約',
     const wrapper = await open()
     const input = document.querySelector<HTMLInputElement>(`[data-testid="${testid}"] input`)
     const label = Array.from(document.querySelectorAll('label')).find((el) =>
-      el.textContent?.includes(`tournament.create.fields.${field}`),
+      el.textContent?.includes(wrapper.vm.$t(`tournament.create.fields.${field}`)),
     )
     expect(input).toBeTruthy()
     expect(label).toBeTruthy()
