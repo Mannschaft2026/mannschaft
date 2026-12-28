@@ -45,7 +45,8 @@
       "status_update_failed": "Status konnte nicht aktualisiert werden",
       "bulk_failed": "Sammeländerung fehlgeschlagen",
       "delete_from_detail": "TODOs von Teams und Organisationen bitte auf der Detailseite löschen",
-      "created": "TODO erstellt"
+      "created": "TODO erstellt",
+      "refresh_failed": "Die TODO-Liste konnte nicht aktualisiert werden"
     },
     "comment": {
       "title": "Kommentare",
@@ -59,6 +60,15 @@
     },
     "create_title": "TODO erstellen",
     "title_placeholder": "TODO-Titel",
-    "filter_all_priority": "Alle"
+    "filter_all_priority": "Alle",
+    "memo": {
+      "save_failed": "Speichern fehlgeschlagen. Dein Text steht weiterhin in diesem Feld.",
+      "leave_save_failed": "Deine persönliche Notiz konnte nicht gespeichert werden. Die letzten Änderungen sind nicht gespeichert.",
+      "hidden_save_failed": "Deine persönliche Notiz konnte nicht gespeichert werden. Dein Text steht weiterhin im Tab „Persönliche Notiz“.",
+      "refresh_failed": "Die neuesten gemeinsamen Notizen konnten nicht geladen werden"
+    },
+    "gantt": {
+      "scopes_failed": "Deine Teams und Organisationen konnten nicht geladen werden"
+    }
   }
 }
