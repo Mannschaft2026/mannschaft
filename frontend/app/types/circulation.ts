@@ -65,6 +65,15 @@ export interface CirculationAttachment {
   createdAt: string
 }
 
+/**
+ * 回覧添付の保存用 URL（`GET /api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url`）。
+ * downloadUrl は短命の署名付き URL のため、保持・ログ出力をしない。
+ */
+export interface CirculationAttachmentDownloadUrl {
+  downloadUrl: string
+  expiresInSeconds: number
+}
+
 export interface CirculationResponse {
   id: number
   scopeType: 'TEAM' | 'ORGANIZATION'

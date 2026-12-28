@@ -125,8 +125,6 @@ class CirculationServiceTest {
         org.mockito.Mockito.lenient().when(contentVisibilityChecker.canView(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(true);
-        org.mockito.Mockito.lenient().when(storageAccessService.generateDownloadUrlsForList(
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(java.util.Map.of());
     }
 
     @org.junit.jupiter.api.AfterEach
