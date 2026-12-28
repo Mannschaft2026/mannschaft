@@ -2,6 +2,7 @@ package com.mannschaft.app.filesharing.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.storage.R2StorageService;
@@ -9,6 +10,7 @@ import com.mannschaft.app.common.storage.acl.StorageAccessService;
 import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.filesharing.FileScopeType;
 import com.mannschaft.app.filesharing.FileSharingErrorCode;
+import com.mannschaft.app.filesharing.FileVisibilityRole;
 import com.mannschaft.app.filesharing.FileSharingMapper;
 import com.mannschaft.app.filesharing.dto.CreateFileRequest;
 import com.mannschaft.app.filesharing.dto.CreateVersionRequest;
@@ -189,6 +191,93 @@ class SharedFileWritePermissionTest {
         }
     }
 
+    // ── 既存ファイル起点の判定（CMP-261226-1810） ─────────────────────────
+
+    @Nested
+    @DisplayName("SharedFolderAccessGuard#authorizeExistingFileWrite")
+    class ExistingFileDecision {
+
+        @Mock private AccessControlService accessControlService;
+        @Mock private ScopeContentAccessGate scopeContentAccessGate;
+        @Mock private FolderScopeAccessGuard folderScopeAccessGuard;
+
+        @InjectMocks
+        private SharedFolderAccessGuard guard;
+
+        private SharedFolderEntity folder(FileVisibilityRole minRole) {
+            return SharedFolderEntity.builder().id(1L).scopeType(FileScopeType.TEAM).teamId(TEAM_ID).name("f")
+                    .minVisibleRole(minRole).build();
+        }
+
+        private SharedFileEntity file(FileVisibilityRole minRole) {
+            return SharedFileEntity.builder().folderId(1L).name("a.pdf").minVisibleRole(minRole).build();
+        }
+
+        private void memberWithManageFiles() {
+            given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContentWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(accessControlService.resolveEffectiveRoleName(USER_ID, TEAM_ID, "TEAM")).willReturn("MEMBER");
+            given(accessControlService.hasPermission(USER_ID, TEAM_ID, "TEAM", "MANAGE_FILES")).willReturn(true);
+        }
+
+        @Test
+        @DisplayName("ADMIN・DEPUTY_ADMIN は最低可視ロールの段を見ずに許可（DEPUTY_ADMIN は ADMINS_AND_ABOVE に届かないため）")
+        void adminIgnoresMinRole() {
+            given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+
+            assertThatCode(() -> guard.authorizeExistingFileWrite(folder(null),
+                    file(FileVisibilityRole.ADMINS_AND_ABOVE), USER_ID)).doesNotThrowAnyException();
+            verifyNoInteractions(accessControlService);
+        }
+
+        @Test
+        @DisplayName("MANAGE_FILES を持つ MEMBER: ファイルの値を満たさなければ COMMON_002。ファイルに値が無ければフォルダの値を継ぐ")
+        void memberMustSatisfyEffectiveMinRole() {
+            memberWithManageFiles();
+            given(accessControlService.hasRoleOrAbove(USER_ID, TEAM_ID, "TEAM", "ADMIN")).willReturn(false);
+
+            for (SharedFileEntity file : new SharedFileEntity[]{file(FileVisibilityRole.ADMINS_AND_ABOVE), file(null)}) {
+                assertThatThrownBy(() -> guard.authorizeExistingFileWrite(
+                        folder(FileVisibilityRole.ADMINS_AND_ABOVE), file, USER_ID))
+                        .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
+                                .isEqualTo(CommonErrorCode.COMMON_002));
+            }
+        }
+
+        @Test
+        @DisplayName("MANAGE_FILES を持つ MEMBER: 満たせば許可（ファイルの値がフォルダより優先）。どちらにも値が無ければ段を照会しない")
+        void memberIsAllowedWhenVisible() {
+            memberWithManageFiles();
+            assertThatCode(() -> guard.authorizeExistingFileWrite(folder(null), file(null), USER_ID))
+                    .doesNotThrowAnyException();
+            verify(accessControlService, never()).hasRoleOrAbove(anyLong(), anyLong(), anyString(), anyString());
+
+            given(accessControlService.hasRoleOrAbove(USER_ID, TEAM_ID, "TEAM", "MEMBER")).willReturn(true);
+            assertThatCode(() -> guard.authorizeExistingFileWrite(folder(FileVisibilityRole.ADMINS_AND_ABOVE),
+                    file(FileVisibilityRole.MEMBERS_AND_ABOVE), USER_ID)).doesNotThrowAnyException();
+        }
+
+        @Test
+        @DisplayName("PERSONAL の所有者は最低可視ロールを見ない。他人は FILE_NOT_FOUND")
+        void personalIgnoresMinRole() {
+            SharedFileEntity file = file(FileVisibilityRole.ADMINS_AND_ABOVE);
+            assertThatCode(() -> guard.authorizeExistingFileWrite(personal(), file, OWNER_ID)).doesNotThrowAnyException();
+            assertThatThrownBy(() -> guard.authorizeExistingFileWrite(personal(), file, USER_ID))
+                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(FileSharingErrorCode.FILE_NOT_FOUND));
+            verifyNoInteractions(accessControlService, scopeContentAccessGate);
+        }
+
+        @Test
+        @DisplayName("大会スコープは呼び出し側に任せ、最低可視ロールも見ない")
+        void tournamentIsDelegated() {
+            SharedFolderEntity folder = SharedFolderEntity.builder().id(4L).scopeType(FileScopeType.TOURNAMENT)
+                    .scopeRefId(99L).organizationId(ORG_ID).name("f").build();
+            assertThatCode(() -> guard.authorizeExistingFileWrite(folder, file(FileVisibilityRole.ADMINS_AND_ABOVE),
+                    USER_ID)).doesNotThrowAnyException();
+            verifyNoInteractions(accessControlService, scopeContentAccessGate);
+        }
+    }
+
     // ── 各入口が判定を通ること ────────────────────────────────────────────
 
     @Nested
@@ -217,6 +306,12 @@ class SharedFileWritePermissionTest {
         private void deny(SharedFolderEntity folder, FileSharingErrorCode concealCode) {
             willThrow(new BusinessException(concealCode))
                     .given(folderAccessGuard).authorizeFileWrite(folder, USER_ID, concealCode);
+        }
+
+        /** 既存ファイル起点の入口（CMP-261226-1810）の拒否。 */
+        private void denyExisting(SharedFolderEntity folder, SharedFileEntity file) {
+            willThrow(new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND))
+                    .given(folderAccessGuard).authorizeExistingFileWrite(folder, file, USER_ID);
         }
 
         @Test
@@ -253,7 +348,7 @@ class SharedFileWritePermissionTest {
             SharedFolderEntity folder = team(1L);
             given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(file));
             given(folderService.findFolderOrThrow(1L)).willReturn(folder);
-            deny(folder, FileSharingErrorCode.FILE_NOT_FOUND);
+            denyExisting(folder, file);
 
             try (MockedStatic<SecurityUtils> security = Mockito.mockStatic(SecurityUtils.class)) {
                 security.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(USER_ID);
@@ -274,7 +369,7 @@ class SharedFileWritePermissionTest {
             given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(file));
             given(folderService.findFolderOrThrow(1L)).willReturn(source);
             given(folderService.findFolderOrThrow(2L)).willReturn(target);
-            willDoNothing().given(folderAccessGuard).authorizeFileWrite(source, USER_ID, FileSharingErrorCode.FILE_NOT_FOUND);
+            willDoNothing().given(folderAccessGuard).authorizeExistingFileWrite(source, file, USER_ID);
             deny(target, FileSharingErrorCode.FOLDER_NOT_FOUND);
 
             try (MockedStatic<SecurityUtils> security = Mockito.mockStatic(SecurityUtils.class)) {
@@ -282,7 +377,7 @@ class SharedFileWritePermissionTest {
                 assertThatThrownBy(() -> service.updateFile(FILE_ID, new UpdateFileRequest(null, null, 2L, null, null)))
                         .satisfies(e -> assertThat(codeOf(e)).isEqualTo(FileSharingErrorCode.FOLDER_NOT_FOUND));
             }
-            verify(folderAccessGuard).authorizeFileWrite(source, USER_ID, FileSharingErrorCode.FILE_NOT_FOUND);
+            verify(folderAccessGuard).authorizeExistingFileWrite(source, file, USER_ID);
             assertThat(file.getFolderId()).isEqualTo(1L);
             verify(fileRepository, never()).save(any());
         }
@@ -295,7 +390,7 @@ class SharedFileWritePermissionTest {
             given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(file));
             given(folderRepository.findByIdForShare(1L)).willReturn(Optional.of(folder));
             given(fileRepository.findByIdForUpdate(FILE_ID)).willReturn(Optional.of(file));
-            deny(folder, FileSharingErrorCode.FILE_NOT_FOUND);
+            denyExisting(folder, file);
 
             assertThatThrownBy(() -> service.deleteFile(FILE_ID, USER_ID))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(FileSharingErrorCode.FILE_NOT_FOUND));
@@ -333,7 +428,7 @@ class SharedFileWritePermissionTest {
             given(folderRepository.findByIdForShare(1L)).willReturn(Optional.of(folder));
             given(fileRepository.findByIdForUpdate(FILE_ID)).willReturn(Optional.of(file));
             willThrow(new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND))
-                    .given(folderAccessGuard).authorizeFileWrite(folder, USER_ID, FileSharingErrorCode.FILE_NOT_FOUND);
+                    .given(folderAccessGuard).authorizeExistingFileWrite(folder, file, USER_ID);
 
             assertThatThrownBy(() -> versionService.createVersion(FILE_ID, USER_ID,
                     new CreateVersionRequest("files/x.pdf", 10L, "application/pdf", null)))

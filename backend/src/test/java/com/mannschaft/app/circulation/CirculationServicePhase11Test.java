@@ -120,8 +120,6 @@ class CirculationServicePhase11Test {
                 anyLong(), anyLong(), anyString(), org.mockito.ArgumentMatchers.anyBoolean());
         org.mockito.Mockito.lenient().doNothing().when(contentVisibilityChecker).assertCanView(
                 any(), anyLong(), any());
-        org.mockito.Mockito.lenient().when(storageAccessService.generateDownloadUrlsForList(any(), any()))
-                .thenReturn(java.util.Map.of());
     }
 
     private static final Long DOCUMENT_ID = 100L;

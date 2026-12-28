@@ -85,3 +85,5 @@ com.mannschaft.app.common.storage.quota.repository.StorageSubscriptionRepository
 # CMP-261004-1821: 複数スコープの取得順と削除世代を表す共通値型。JDK と既存 kernel 型のみに依存する。
 com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService$ExpectedGeneration	kernel
 com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService$ScopeKey	kernel
+# CMP-261225-1536: 保存名つき署名 URL の Content-Disposition 組み立て。業務を知らない保存先の汎用基盤（同パッケージの CachePolicy と同じ分類）。
+com.mannschaft.app.common.storage.DownloadContentDisposition	kernel

@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-0124",
+  "scope": "app",
+  "implementation": {
+    "pr": 6493,
+    "sha": "5d2efcdc7fb261256e72fe58284aa03773ed4172"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "所属外の利用者が他スコープのダイジェストに詳細取得・公開・破棄・再生成・編集をしたとき、実在 ID でも存在しない ID と同じ 404（DIGEST_011）を返す",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT 詳細取得は実在と不在が一致・公開は実在と不在が一致・破棄は実在と不在が一致・再生成は実在と不在が一致・編集は実在と不在が一致",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        },
+        {
+          "name": "実機 「所属外への応答（実在 ID と不在 ID 99999）」ダイジェスト FC・FC 2件目・組織",
+          "evidence": "docs/evidence/CMP-261226-0124/real.md"
+        },
+        {
+          "name": "アリシゼーション 「0124・0221 の範囲」",
+          "evidence": "docs/evidence/CMP-261226-0124/exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "所属者の応答は変えない（所属者の権限不足は 403 のまま、権限のある利用者は操作できる）",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT 非ADMINメンバーの公開は403・非ADMINメンバーの破棄は403・非ADMINメンバーの再生成は403・非ADMINメンバーの編集は403・正当メンバーの詳細は200・正当ADMINの破棄は200・正当ADMINの編集は200・ロールだけの管理者は所属外にしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        },
+        {
+          "name": "実機 「所属者の権限不足」「所属者の成功系と権限不足」",
+          "evidence": "docs/evidence/CMP-261226-0124/real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51969800862
+    },
+    {
+      "runId": 51969800858
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0124/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0124/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0124/exploratory.md"
+    }
+  },
+  "regressions": [],
+  "note": "検分の中の指摘（非公開チームでロールだけが残った元管理者）の是正は追補 #6554（head 39f350e7a）。本証拠の作成時点では未マージ。実機・探索の記録は 0221 と共通"
+}
