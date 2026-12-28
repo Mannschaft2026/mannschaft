@@ -24,6 +24,7 @@ import static com.mannschaft.app.organization.teamaffiliation.TeamAffiliationApi
 import static com.mannschaft.app.organization.teamaffiliation.TeamAffiliationApiFixture.TA;
 import static com.mannschaft.app.organization.teamaffiliation.TeamAffiliationApiFixture.XA;
 import static com.mannschaft.app.organization.teamaffiliation.TeamAffiliationApiFixture.XD;
+import static com.mannschaft.app.organization.teamaffiliation.TeamAffiliationApiFixture.XDP;
 import static com.mannschaft.app.organization.teamaffiliation.TeamAffiliationApiFixture.XM;
 import static com.mannschaft.app.organization.teamaffiliation.TeamAffiliationApiFixture.YA;
 import static com.mannschaft.app.organization.teamaffiliation.TeamAffiliationApiFixture.normalize;
@@ -43,7 +44,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * DB・認可・自分の Bean はモックしない。</p>
  *
  * <p>担当 AC: A01〜A06・A02（{@code GET /organizations/X} の {@code teamApplication}）・G112（REQUIRED の実効格下げ）・
- * G133（入力検証）・G139（SYSTEM_ADMIN は閲覧のみ）・G111（グループ off なら実効 OFF）。
+ * G133（入力検証）・G111（グループ off なら実効 OFF）。CMP-261020-1558: SYSTEM_ADMIN は部外者と同じ扱い
+ * （{@code docs/security/03_role_authority_model.md} §3.6）。
  * 加えて、存在オラクル（非公開組織・存在しない slug が同じステータス・同じエラーコード・同じ本文）を固定する。</p>
  */
 @AutoConfigureMockMvc
@@ -167,11 +169,11 @@ class TeamAffiliationSettingsApiIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // AC-A03 / AC-A04 / AC-G139
+    // AC-A03 / AC-A04 / CMP-261020-1558 AC-1・AC-4
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
-    @DisplayName("AC-A03/A04/G139 認可")
+    @DisplayName("AC-A03/A04・CMP-261020-1558 AC-1/AC-4 認可")
     class Authorization {
 
         @Test
@@ -209,21 +211,50 @@ class TeamAffiliationSettingsApiIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-G139: SYSTEM_ADMIN は設定を GET できる（200）が PUT は 403 で、設定は変わらない")
-        void systemAdminReadOnly() throws Exception {
+        @DisplayName("CMP-261020-1558 AC-1: SYSTEM_ADMIN の公開組織 GET は部外者と同じ 403 COMMON_002")
+        void systemAdminGetPublicOrgForbidden() throws Exception {
             getAs(SA, fx.orgXSlug)
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.teamApplicationEnabled").value(false));
-            putAs(SA, fx.orgXSlug, body(true, false, "OFF", null))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.error.code").value("COMMON_002"));
-            assertThat(storedSettings(fx.orgXId)).containsEntry("enabled", false);
         }
 
         @Test
-        @DisplayName("AC-G139: SYSTEM_ADMIN は非公開組織の設定も GET できる（監査用）")
-        void systemAdminCanReadPrivateOrg() throws Exception {
-            getAs(SA, fx.orgPSlug).andExpect(status().isOk());
+        @DisplayName("CMP-261020-1558 AC-4: 非公開組織の所属者を含む期待表（XA 200・XD+/XD−/XM 403・部外者は公開 403／非公開 404・匿名 401）")
+        void expectationTableWithPrivateOrgMembers() throws Exception {
+            fx.seedDeputiesAndPrivateOrgMembers();
+            for (String slug : new String[] {fx.orgXSlug, fx.orgPSlug}) {
+                getAs(XA, slug).andExpect(status().isOk());
+                putAs(XA, slug, body(false, false, "OFF", null)).andExpect(status().isOk());
+                for (Long actor : new Long[] {XDP, XD, XM}) {
+                    getAs(actor, slug)
+                            .andExpect(status().isForbidden())
+                            .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                    putAs(actor, slug, body(true, true, "OPTIONAL", "x"))
+                            .andExpect(status().isForbidden())
+                            .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                }
+                mockMvc.perform(get(PATH, slug)).andExpect(status().isUnauthorized());
+                mockMvc.perform(put(PATH, slug)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body(true, false, "OFF", null)))
+                        .andExpect(status().isUnauthorized());
+            }
+            for (Long actor : new Long[] {TA, YA, N}) {
+                getAs(actor, fx.orgXSlug)
+                        .andExpect(status().isForbidden())
+                        .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                putAs(actor, fx.orgXSlug, body(true, true, "OPTIONAL", "x"))
+                        .andExpect(status().isForbidden())
+                        .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                getAs(actor, fx.orgPSlug)
+                        .andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.error.code").value("ORG_001"));
+                putAs(actor, fx.orgPSlug, body(true, true, "OPTIONAL", "x"))
+                        .andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.error.code").value("ORG_001"));
+            }
+            assertThat(storedSettings(fx.orgXId)).containsEntry("enabled", false);
+            assertThat(storedSettings(fx.orgPId)).containsEntry("enabled", false);
         }
     }
 
@@ -258,6 +289,41 @@ class TeamAffiliationSettingsApiIT extends AbstractMySqlIntegrationTest {
             MvcResult absent = putAs(YA, fx.absentSlug, "{}").andExpect(status().isNotFound()).andReturn();
             MvcResult priv = putAs(YA, fx.orgPSlug, "{}").andExpect(status().isNotFound()).andReturn();
             assertSameNotFound(absent, priv);
+        }
+
+        @Test
+        @DisplayName("CMP-261020-1558 AC-2: SYSTEM_ADMIN の非公開組織 GET は、存在しない slug と同じ 404 ORG_001・同じ本文")
+        void systemAdminGetPrivateOrgIsIndistinguishableFromAbsent() throws Exception {
+            MvcResult absent = getAs(SA, fx.absentSlug).andExpect(status().isNotFound()).andReturn();
+            MvcResult priv = getAs(SA, fx.orgPSlug).andExpect(status().isNotFound()).andReturn();
+            assertSameNotFound(absent, priv);
+        }
+
+        @Test
+        @DisplayName("CMP-261020-1558 AC-3: SYSTEM_ADMIN の PUT は非公開・不存在とも同じ 404（不正本文 {} でも）、公開は 403 で、設定の全項目は変わらない")
+        void systemAdminPutChangesNothing() throws Exception {
+            fx.insertTeamGroup(fx.orgPId, "2024年度卒", null, 1);
+            fx.insertTeamGroup(fx.orgXId, "2024年度卒", null, 1);
+            fx.setOrgSettings(fx.orgPId, true, true, "OPTIONAL");
+            fx.setGuidance(fx.orgPId, "非公開の案内文");
+            fx.setOrgSettings(fx.orgXId, true, true, "OPTIONAL");
+            fx.setGuidance(fx.orgXId, "公開の案内文");
+            Map<String, Object> privateBefore = storedSettings(fx.orgPId);
+            Map<String, Object> publicBefore = storedSettings(fx.orgXId);
+
+            for (String requestBody : new String[] {body(false, false, "OFF", "書き換え"), "{}"}) {
+                MvcResult absent = putAs(SA, fx.absentSlug, requestBody)
+                        .andExpect(status().isNotFound()).andReturn();
+                MvcResult priv = putAs(SA, fx.orgPSlug, requestBody)
+                        .andExpect(status().isNotFound()).andReturn();
+                assertSameNotFound(absent, priv);
+            }
+            putAs(SA, fx.orgXSlug, body(false, false, "OFF", "書き換え"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+
+            assertThat(storedSettings(fx.orgPId)).isEqualTo(privateBefore);
+            assertThat(storedSettings(fx.orgXId)).isEqualTo(publicBefore);
         }
 
         private void assertSameNotFound(MvcResult absent, MvcResult priv) throws Exception {

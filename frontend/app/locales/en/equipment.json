@@ -21,6 +21,32 @@
       "opt_in_confirm": "Resume Data Sharing",
       "opt_in_success": "Data sharing resumed.",
       "opt_out_error": "Failed to update settings."
+    },
+    "detail": {
+      "title": "Equipment details",
+      "refresh_failed": "Could not refresh stock and history.",
+      "verify_result": "The result is unknown. Check stock and history.",
+      "refresh": "Refresh",
+      "confirm_checked": "I checked the result",
+      "member": "Borrower",
+      "select_member": "Select a member",
+      "quantity": "Quantity",
+      "due": "Expected return date",
+      "note": "Note",
+      "assign": "Assign",
+      "history": "History",
+      "loading": "Loading",
+      "empty": "No history",
+      "unknown_member": "Unknown member",
+      "assigned_at": "Assigned at",
+      "returned": "Returned",
+      "return": "Return",
+      "previous": "Previous",
+      "next": "Next",
+      "return_note": "Return note",
+      "members_failed": "Could not load members.",
+      "save_failed": "Save failed. Check your input.",
+      "unknown_result": "The save result is unknown. Refresh and check it."
     }
   }
 }

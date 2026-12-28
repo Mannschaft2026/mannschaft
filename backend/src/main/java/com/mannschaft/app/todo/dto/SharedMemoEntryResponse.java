@@ -26,7 +26,7 @@ public class SharedMemoEntryResponse {
     /** 投稿者表示名。 */
     private final String userDisplayName;
 
-    /** メモ本文（XSSエスケープ済み）。 */
+    /** メモ本文（投稿された原文のプレーンテキスト。HTML エスケープは表示側で行う）。 */
     private final String memo;
 
     /** 引用元エントリID（nullの場合は引用なし）。 */

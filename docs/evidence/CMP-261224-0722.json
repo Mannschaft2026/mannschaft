@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-0722",
+  "scope": "app",
+  "implementation": {
+    "pr": 6286,
+    "sha": "e0eb0d172815ffc7e9c8ad51801503245d3a98c9"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "ダッシュボード応答の mine は閲覧者が登録者の項目だけ true で、作者 ID は返さない",
+      "tests": [
+        {
+          "name": "チーム・組織ダッシュボード: 自分が登録者の項目だけ mine=true、他人・作者なしは false、作者 ID は返さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementDashboardMineIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "×とピンは ADMIN と MANAGE_CONTENT を持つ DEPUTY_ADMIN に出て、×は本人にも出る",
+      "tests": [
+        {
+          "name": "canManageAnnouncements（AC10 管理可否）／canUnflagAnnouncement（AC10 ×ボタンの真偽表）",
+          "evidence": "frontend/tests/unit/utils/announcementPermissions.spec.ts"
+        },
+        {
+          "name": "WidgetAnnouncements: ピン留め/解除の出し分け（CMP-261224-0722 AC10）",
+          "evidence": "frontend/app/components/announcement/WidgetAnnouncementsControls.spec.ts"
+        },
+        {
+          "name": "非管理者は mine の項目だけ×が出る（ピンは出ない）／MC を持つ DEPUTY_ADMIN は全項目に×とピンが出る",
+          "evidence": "frontend/app/components/announcement/DashboardAnnouncementsMine.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "チームのお知らせ画面とウィジェットの出し分けが一致する",
+      "tests": [
+        {
+          "name": "D-3: チームお知らせ一覧のピン留め/解除の出し分け",
+          "evidence": "frontend/app/pages/teams/[slug]/announcements.controls.spec.ts"
+        },
+        {
+          "name": "WidgetAnnouncements: ピン留め/解除の出し分け（CMP-261224-0722 AC10）",
+          "evidence": "frontend/app/components/announcement/WidgetAnnouncementsControls.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "権限の取得前と取得失敗時は管理系のボタンを出さない",
+      "tests": [
+        {
+          "name": "権限の取得前は管理系のボタンを出さない（本人の×は出る）／権限の取得に失敗したら管理系のボタンを出さない（本人の×は出る）",
+          "evidence": "frontend/app/components/announcement/WidgetAnnouncementsControls.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "解除・ピン・既読の結果が親パネルへ反映される",
+      "tests": [
+        {
+          "name": "解除した項目は再表示されない／ピン留めと解除は元に戻らない／既読にした項目は未読に戻らない（いずれも別の項目が閲覧不能になった場合）",
+          "evidence": "frontend/app/components/dashboard/DashboardAnnouncementSync.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "×は確認ダイアログを挟み、外した後のフォーカスは次の行・前の行・見出しへ移る",
+      "tests": [
+        {
+          "name": "×を押すと確認が出て、承認しなければ API を呼ばない／承認すると解除し、親へ反映する",
+          "evidence": "frontend/app/components/announcement/WidgetAnnouncementsControls.spec.ts"
+        },
+        {
+          "name": "WidgetAnnouncements: 解除後のフォーカス",
+          "evidence": "frontend/app/components/announcement/WidgetAnnouncementsRemoveFocus.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "組織のウィジェットはピン枠を5件まで出し、チームは3件のまま",
+      "tests": [
+        {
+          "name": "WidgetAnnouncements: ピン留め枠の上限（CMP-261224-0722）",
+          "evidence": "frontend/app/components/announcement/WidgetAnnouncementsPinLimit.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51983469198
+    },
+    {
+      "runId": 51983469130
+    },
+    {
+      "runId": 51983469101
+    },
+    {
+      "runId": 51983469166
+    },
+    {
+      "runId": 51983469111
+    },
+    {
+      "runId": 51983469175
+    },
+    {
+      "runId": 51983469106
+    },
+    {
+      "runId": 51983469112
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6286"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-0722-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-0722-exploratory.md"
+    }
+  },
+  "regressions": []
+}

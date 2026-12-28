@@ -3270,6 +3270,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "承認・却下の後（FORM_005）、または提出後の編集を許可していないフォームの提出済み（FORM_008）。即時提出（submitImmediately）のときは、未公開（FORM_006）・提出回数の上限（FORM_007）・締切超過（FORM_012）も",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       },
@@ -3310,6 +3320,16 @@
         "responses": {
           "204": {
             "description": "削除成功"
+          },
+          "409": {
+            "description": "下書きでない提出は削除できない（FORM_005）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -18504,7 +18524,7 @@
         "tags": [
           "チーム加盟（F01.2.1）"
         ],
-        "summary": "チーム加盟の申請受付・グループ設定の取得（組織 ADMIN。SYSTEM_ADMIN は閲覧のみ）",
+        "summary": "チーム加盟の申請受付・グループ設定の取得（組織 ADMIN）",
         "operationId": "getSettings_10",
         "parameters": [
           {
@@ -18597,7 +18617,7 @@
             }
           },
           "403": {
-            "description": "組織は見えるが ADMIN ではない（SYSTEM_ADMIN を含む。COMMON_002）",
+            "description": "組織は見えるが ADMIN ではない（所属の無い SYSTEM_ADMIN を含む。COMMON_002）",
             "content": {
               "*/*": {
                 "schema": {
@@ -77949,6 +77969,267 @@
         }
       }
     },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages": {
+      "get": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "getOrganizationKbPageTree",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListKbPageSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "createOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateKbPageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseKbPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/revisions/{revisionId}/restore": {
+      "post": {
+        "tags": [
+          "organization-kb-revision-controller"
+        ],
+        "operationId": "restoreOrganizationKbRevision",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "revisionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseKbPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/pin": {
+      "post": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "pinOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "unpinOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/favorite": {
+      "post": {
+        "tags": [
+          "organization-kb-favorite-controller"
+        ],
+        "operationId": "addOrganizationKbFavorite",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "organization-kb-favorite-controller"
+        ],
+        "operationId": "removeOrganizationKbFavorite",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/v1/organizations/{orgId}/events": {
       "get": {
         "tags": [
@@ -86119,6 +86400,15 @@
             "schema": {
               "type": "integer",
               "format": "int64"
+            }
+          },
+          {
+            "name": "includeInactive",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ],
@@ -113185,6 +113475,248 @@
         }
       }
     },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}": {
+      "get": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "getOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseKbPageResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "deleteOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "updateOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateKbPageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseKbPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/publish": {
+      "patch": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "publishOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseKbPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/move": {
+      "patch": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "moveOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveKbPageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/archive": {
+      "patch": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "archiveOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseKbPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/organizations/{orgId}/events/{eventId}": {
       "get": {
         "tags": [
@@ -115070,7 +115602,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ChangeStatusRequest"
+                "$ref": "#/components/schemas/ChangeIncidentStatusRequest"
               }
             }
           },
@@ -119921,6 +120453,26 @@
             "schema": {
               "type": "integer",
               "format": "int64"
+            }
+          },
+          {
+            "name": "templateId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           {
@@ -147765,6 +148317,227 @@
         }
       }
     },
+    "/api/v1/organizations/{orgId}/knowledge-base/search": {
+      "get": {
+        "tags": [
+          "organization-kb-search-controller"
+        ],
+        "operationId": "searchOrganizationKb",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListKbPageSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/recent": {
+      "get": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "getOrganizationKbRecentPages",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListKbPageSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pins": {
+      "get": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "getOrganizationKbPinnedPages",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListKbPageSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/revisions": {
+      "get": {
+        "tags": [
+          "organization-kb-revision-controller"
+        ],
+        "operationId": "getOrganizationKbRevisions",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListKbPageRevisionSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/revisions/{revisionId}": {
+      "get": {
+        "tags": [
+          "organization-kb-revision-controller"
+        ],
+        "operationId": "getOrganizationKbRevision",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "revisionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseKbPageRevisionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/favorites": {
+      "get": {
+        "tags": [
+          "organization-kb-favorite-controller"
+        ],
+        "operationId": "getOrganizationKbFavorites",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListKbPageSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/organizations/{orgId}/inbound-transfers": {
       "get": {
         "tags": [
@@ -153594,6 +154367,37 @@
                 "schema": {
                   "type": "string",
                   "format": "byte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/incidents/{id}/status-histories": {
+      "get": {
+        "tags": [
+          "incident-controller"
+        ],
+        "operationId": "listStatusHistories",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListIncidentStatusHistoryResponse"
                 }
               }
             }
@@ -165114,6 +165918,9 @@
           "autoFillEnabled": {
             "type": "boolean"
           },
+          "clearDeadline": {
+            "type": "boolean"
+          },
           "color": {
             "type": "string",
             "maxLength": 7,
@@ -165144,7 +165951,8 @@
           },
           "maxSubmissionsPerUser": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "minimum": 0
           },
           "name": {
             "type": "string",
@@ -165160,7 +165968,8 @@
           },
           "targetCount": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "minimum": 0
           },
           "workflowTemplateId": {
             "type": "integer",
@@ -165418,6 +166227,42 @@
           }
         }
       },
+      "CommonErrorDetail": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "fieldErrors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            }
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/CommonErrorDetail"
+          }
+        }
+      },
+      "FieldError": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponseFormSubmissionResponse": {
         "type": "object",
         "properties": {
@@ -165453,6 +166298,9 @@
           "templateId": {
             "type": "integer",
             "format": "int64"
+          },
+          "templateName": {
+            "type": "string"
           },
           "version": {
             "type": "integer",
@@ -183664,11 +184512,20 @@
       "IncidentResponse": {
         "type": "object",
         "properties": {
+          "allowedTransitions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "assignees": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/IncidentAssigneeResponse"
             }
+          },
+          "canEdit": {
+            "type": "boolean"
           },
           "categoryId": {
             "type": "integer",
@@ -183726,19 +184583,27 @@
         "type": "object",
         "properties": {
           "color": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^(#[0-9A-Fa-f]{6})?$"
           },
           "description": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
           },
           "icon": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 0
           },
           "isActive": {
             "type": "boolean"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0,
+            "pattern": "[\\s\\S]*\\S[\\s\\S]*"
           },
           "slaHours": {
             "type": "integer",
@@ -187648,7 +188513,8 @@
           },
           "maxSubmissionsPerUser": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "minimum": 0
           },
           "name": {
             "type": "string",
@@ -187668,7 +188534,8 @@
           },
           "targetCount": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "minimum": 0
           },
           "workflowTemplateId": {
             "type": "integer",
@@ -192425,17 +193292,6 @@
           }
         }
       },
-      "FieldError": {
-        "type": "object",
-        "properties": {
-          "field": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          }
-        }
-      },
       "DeclineOrgInviteRequest": {
         "type": "object",
         "properties": {
@@ -195491,31 +196347,6 @@
           "slotDate",
           "startTime"
         ]
-      },
-      "CommonErrorDetail": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "fieldErrors": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FieldError"
-            }
-          },
-          "message": {
-            "type": "string"
-          }
-        }
-      },
-      "ErrorResponse": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "$ref": "#/components/schemas/CommonErrorDetail"
-          }
-        }
       },
       "ApiResponseReservationSlotResponse": {
         "type": "object",
@@ -199970,7 +200801,9 @@
             "type": "string"
           },
           "icon": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 0
           },
           "parentId": {
             "type": "integer",
@@ -200027,6 +200860,9 @@
             "type": "integer",
             "format": "int32"
           },
+          "favorited": {
+            "type": "boolean"
+          },
           "icon": {
             "type": "string"
           },
@@ -200044,6 +200880,9 @@
           },
           "path": {
             "type": "string"
+          },
+          "pinned": {
+            "type": "boolean"
           },
           "scopeId": {
             "type": "integer",
@@ -220495,16 +221334,23 @@
         "type": "object",
         "properties": {
           "color": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^(#[0-9A-Fa-f]{6})?$"
           },
           "description": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
           },
           "icon": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 0
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0
           },
           "scopeId": {
             "type": "integer",
@@ -229405,7 +230251,9 @@
             "type": "string"
           },
           "icon": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 0
           },
           "title": {
             "type": "string",
@@ -233315,6 +234163,22 @@
             "format": "date-time"
           }
         }
+      },
+      "ChangeIncidentStatusRequest": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ]
       },
       "UpdateFileRequest": {
         "type": "object",
@@ -246748,6 +247612,9 @@
             "type": "boolean"
           },
           "canGrantAdminOnlyPermissions": {
+            "type": "boolean"
+          },
+          "canManageConfirmable": {
             "type": "boolean"
           },
           "canManageReservations": {
@@ -263908,6 +264775,54 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "ApiResponseListIncidentStatusHistoryResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncidentStatusHistoryResponse"
+            }
+          }
+        }
+      },
+      "IncidentStatusHistoryResponse": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fromStatus": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "toStatus": {
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/IncidentStatusHistoryUserResponse"
+          }
+        }
+      },
+      "IncidentStatusHistoryUserResponse": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

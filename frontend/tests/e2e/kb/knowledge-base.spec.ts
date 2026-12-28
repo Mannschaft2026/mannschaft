@@ -315,39 +315,27 @@ test.describe('KB-001〜007: ナレッジベース', () => {
       timeout: 10_000,
     })
 
-    // 記事を選択して削除ボタンを押す
-    const articleLink = page.getByText('活動マニュアル')
-    const linkVisible = await articleLink.isVisible({ timeout: 3_000 }).catch(() => false)
-    if (linkVisible) {
-      await articleLink.click()
-      await page.waitForTimeout(500)
-
-      const deleteBtn = page.getByRole('button', { name: /削除/ })
-      const deleteBtnVisible = await deleteBtn.isVisible({ timeout: 2_000 }).catch(() => false)
-      if (deleteBtnVisible) {
-        await deleteBtn.click()
-        // 確認ダイアログが出る場合
-        const confirmBtn = page.getByRole('button', { name: /削除する|OK|はい/ })
-        const confirmVisible = await confirmBtn.isVisible({ timeout: 2_000 }).catch(() => false)
-        if (confirmVisible) {
-          await confirmBtn.click()
-        }
-        await page.waitForTimeout(500)
-        expect(deleteCalled).toBe(true)
-      }
-    } else {
-      expect(true).toBe(true)
-    }
+    // 確認を取り消すと送らず、実行すると削除する
+    await page.getByText('活動マニュアル').click()
+    const confirm = page.getByRole('alertdialog')
+    await page.getByRole('button', { name: '削除', exact: true }).click()
+    await expect(confirm).toBeVisible()
+    await confirm.locator('.p-confirmdialog-reject-button').click()
+    await expect(confirm).toHaveCount(0)
+    expect(deleteCalled).toBe(false)
+    await page.getByRole('button', { name: '削除', exact: true }).click()
+    await confirm.locator('.p-confirmdialog-accept-button').click()
+    await expect.poll(() => deleteCalled).toBe(true)
   })
 
-  test('KB-007: 記事を検索できる（GET /search?q=）', async ({ page }) => {
+  test('KB-007: 記事を検索できる（GET /search?keyword=）', async ({ page }) => {
     await mockTeam(page)
     await mockTeamFeatureApis(page)
 
-    let searchCalled = false
+    let keyword: string | null = null
     await page.route(`**/api/v1/teams/${TEAM_ID}/knowledge-base/search**`, async (route) => {
       if (route.request().method() === 'GET') {
-        searchCalled = true
+        keyword = new URL(route.request().url()).searchParams.get('keyword')
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -376,24 +364,9 @@ test.describe('KB-001〜007: ナレッジベース', () => {
       timeout: 10_000,
     })
 
-    // 検索フォームが存在する場合は検索を試みる
-    const searchInput = page.getByRole('searchbox').or(page.locator('input[type="search"]'))
-    const inputVisible = await searchInput.isVisible({ timeout: 2_000 }).catch(() => false)
-    if (inputVisible) {
-      await searchInput.fill('活動')
-      await searchInput.press('Enter')
-      await page.waitForTimeout(500)
-      expect(searchCalled).toBe(true)
-    } else {
-      const searchBtn = page.getByRole('button', { name: /検索/ })
-      const btnVisible = await searchBtn.isVisible({ timeout: 2_000 }).catch(() => false)
-      if (btnVisible) {
-        await searchBtn.click()
-        await page.waitForTimeout(500)
-        expect(true).toBe(true)
-      } else {
-        expect(true).toBe(true)
-      }
-    }
+    await page.getByPlaceholder('ページを検索...').fill('活動')
+    await expect.poll(() => keyword).toBe('活動')
+    await expect(page.getByText('チームルール')).toHaveCount(0)
+    await expect(page.getByText('活動マニュアル')).toBeVisible()
   })
 })

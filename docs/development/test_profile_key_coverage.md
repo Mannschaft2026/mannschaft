@@ -11,11 +11,13 @@
 | `feature.shift-budget.retry-batch-enabled` | 共通設定の `false` | `false` を明示。定期 retry を自動起動しない |
 | `spring.datasource.url` | IT の `@DynamicPropertySource` が供給 | 同期しない。main の JDBC Testcontainers URL と実 MySQL の動的接続を混ぜない |
 | `spring.datasource.driver-class-name` | 実 JDBC URL から MySQL driver を解決 | 同期しない。main の `ContainerDatabaseDriver` は上記 URL 用である |
-| `mannschaft.line.signature-verify.mode` | 共通設定の `log-only` | test 用の `off` を明示。署名検証自体の試験は個別に設定して担う |
 | `mannschaft.security.internal-signing-key` | 共通設定の空文字（環境変数未指定時） | main test と同じダミー固定鍵を宣言。実秘密鍵は使用しない |
 | `mannschaft.error-monitoring.aggregation.enabled` | 共通設定の `true` | `false` を明示。試験中の外部 Slack 集約を自動起動しない |
 | `mannschaft.error-monitoring.health-polling.enabled` | 共通設定の `true` | `false` を明示。試験中の Health 監視を自動起動しない |
 | `pointcard.rematch-batch.enabled` | 共通設定の `true` | `false` を明示。定期再マッチ用 Bean を試験で自動登録しない |
+
+是正時は LINE Webhook の署名検証モードのキーも対象だったが、モードの廃止（CMP-261224-1347）に伴い
+表から外した。下記「設定同期前の実行結果」の欠落8件には、このキーを含む。
 
 ## 既存試験が実際に検査している範囲
 
@@ -61,7 +63,7 @@ test プロファイルの scheduler も無効のまま、実 Bean の直接呼�
 `scripts/gradle-turnstile.sh ./gradlew test --tests com.mannschaft.app.config.TestProfileKeyCoverageGuardTest --console=plain`
 を backend ディレクトリから実行した。
 `:test FAILED` と原 JUnit XML で6件中、自己検体5件成功・実差分1件失敗・error/skip 0件を確認した。
-意図した失敗の欠落キーは上表の DataSource 2件を除く8件と完全一致した。
+意図した失敗の欠落キーは、上表の DataSource 2件を除く7件と、廃止した LINE のキーの計8件に完全一致した。
 原 XML の SHA-256 は `05036981aa5f94af57c8025684679c84b3d2a1ca827f7bf6e3b9714abd2caaa9`。
 この RED は test タスクの結果である。後処理 JaCoCo の完了後、Gradle 全体も
 `:test` の意図した失敗を理由に exit 1（`BUILD FAILED in 3h 47m 4s`）で自然終了した。

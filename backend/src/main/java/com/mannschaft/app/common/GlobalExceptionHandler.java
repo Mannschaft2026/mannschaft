@@ -247,6 +247,8 @@ public class GlobalExceptionHandler {
             Map.entry("ROLE_020", HttpStatus.CONFLICT),
             // CMP-261211-1354: 割当を持つメンバーの除名・ロール変更・ブロックを ADMIN 以外が試みた（割当起因の 403）
             Map.entry("ROLE_021", HttpStatus.FORBIDDEN),
+            // CMP-261225-1332: ADMIN・別の DEPUTY_ADMIN の除名・降格を DEPUTY_ADMIN が試みた（規則 B。存在は隠さない 403）
+            Map.entry("ROLE_022", HttpStatus.FORBIDDEN),
             // F15.4 Phase 5-α: 店舗詳細 Public API（IDOR対策で 404）
             Map.entry("TEAM_001", HttpStatus.NOT_FOUND),
             // 組織不在は 404（Severity.WARN 既定の 400 を上書き）。兄弟の TEAM_001 と流儀を揃える。
@@ -1703,13 +1705,16 @@ public class GlobalExceptionHandler {
             Map.entry("FORM_001", HttpStatus.NOT_FOUND),                 // TEMPLATE_NOT_FOUND（IDOR 秘匿 → 404）
             Map.entry("FORM_002", HttpStatus.NOT_FOUND),                 // SUBMISSION_NOT_FOUND（IDOR 秘匿 → 404）
             Map.entry("FORM_003", HttpStatus.NOT_FOUND),                 // PRESET_NOT_FOUND → 404
+            Map.entry("FORM_023", HttpStatus.BAD_REQUEST),               // INVALID_FIELD_OPTIONS
             Map.entry("FORM_014", HttpStatus.FORBIDDEN),                 // PDF_ACCESS_DENIED → 403
             // ロットD追補: forms の残り未登録分。テンプレート/提出の状態競合系（ステータス不正・
             // 未公開・締切超過・提出後編集不可・PDF未生成/生成不可）は 409。
             Map.entry("FORM_004", HttpStatus.CONFLICT),                  // INVALID_TEMPLATE_STATUS
             Map.entry("FORM_005", HttpStatus.CONFLICT),                  // INVALID_SUBMISSION_STATUS
             Map.entry("FORM_006", HttpStatus.CONFLICT),                  // TEMPLATE_NOT_PUBLISHED
+            Map.entry("FORM_007", HttpStatus.CONFLICT),                  // MAX_SUBMISSIONS_EXCEEDED
             Map.entry("FORM_008", HttpStatus.CONFLICT),                  // EDIT_AFTER_SUBMIT_NOT_ALLOWED
+            Map.entry("FORM_010", HttpStatus.BAD_REQUEST),               // REQUIRED_FIELD_MISSING
             Map.entry("FORM_012", HttpStatus.CONFLICT),                  // TEMPLATE_DEADLINE_PASSED
             Map.entry("FORM_013", HttpStatus.CONFLICT),                  // PDF_NOT_GENERATED（前提未達 → 409）
             Map.entry("FORM_015", HttpStatus.CONFLICT),                  // PDF_GENERATION_NOT_ALLOWED（ステータス前提未達 → 409）
@@ -1816,6 +1821,7 @@ public class GlobalExceptionHandler {
             Map.entry("KB_003", HttpStatus.CONFLICT),                    // スラッグ重複 → 409
             Map.entry("KB_006", HttpStatus.CONFLICT),                    // バージョン不一致（楽観排他） → 409
             Map.entry("KB_011", HttpStatus.FORBIDDEN),                   // システムテンプレート変更不可 → 403
+            Map.entry("KB_013", HttpStatus.CONFLICT),                    // ページ作成の混雑（待ち時間超過） → 409
             // 認可根治戦役 Wave3-B10: translation（content/assignment）の *_NOT_FOUND は
             // 対象ID直指定（translationId/assignmentId）に対する scope 束縛不一致（BOLA）を含む
             // 存在秘匿のため 404（Severity.WARN 既定の 400 を上書き）。
@@ -2467,8 +2473,10 @@ public class GlobalExceptionHandler {
             Map.entry("EQUIPMENT_003", HttpStatus.CONFLICT),             // INSUFFICIENT_STOCK
             Map.entry("EQUIPMENT_004", HttpStatus.CONFLICT),             // ALREADY_RETURNED
             Map.entry("EQUIPMENT_005", HttpStatus.CONFLICT),             // NOT_CONSUMABLE（備品種別と操作の不整合）
+            Map.entry("EQUIPMENT_007", HttpStatus.UNPROCESSABLE_ENTITY), // USER_NOT_IN_SCOPE
             Map.entry("EQUIPMENT_008", HttpStatus.CONFLICT),             // HAS_ACTIVE_ASSIGNMENTS
             Map.entry("EQUIPMENT_014", HttpStatus.CONFLICT),             // ITEM_NOT_AVAILABLE
+            Map.entry("EQUIPMENT_015", HttpStatus.FORBIDDEN),            // NOT_OWN_ASSIGNMENT
 
             // ErrorCode ステータス写像是正ロットH: 残り未登録 enum の一括是正。
             // throw 元の実コードを確認し、not-found/存在秘匿は 404、状態競合は 409、

@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -55,10 +56,55 @@ public interface FormSubmissionRepository extends JpaRepository<FormSubmissionEn
             Long submittedBy, String scopeType, Long scopeId, Pageable pageable);
 
     /**
+     * ユーザーのスコープ内提出一覧をテンプレートで絞って取得する。
+     */
+    Page<FormSubmissionEntity> findBySubmittedByAndScopeTypeAndScopeIdAndTemplateIdOrderByCreatedAtDescIdDesc(
+            Long submittedBy, String scopeType, Long scopeId, Long templateId, Pageable pageable);
+
+    /**
+     * ユーザーのスコープ内提出一覧を状態（と任意でテンプレート）で絞り、最後に更新した順に取得する。
+     */
+    @Query("SELECT s FROM FormSubmissionEntity s WHERE s.submittedBy = :submittedBy "
+            + "AND s.scopeType = :scopeType AND s.scopeId = :scopeId AND s.status IN :statuses "
+            + "AND (:templateId IS NULL OR s.templateId = :templateId) "
+            + "ORDER BY s.updatedAt DESC, s.id DESC")
+    Page<FormSubmissionEntity> findMineByStatuses(
+            @Param("submittedBy") Long submittedBy, @Param("scopeType") String scopeType,
+            @Param("scopeId") Long scopeId, @Param("templateId") Long templateId,
+            @Param("statuses") Collection<SubmissionStatus> statuses, Pageable pageable);
+
+    /**
      * IDと提出者IDで編集対象を取得し、添付更新・削除の並行実行を直列化する。
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<FormSubmissionEntity> findByIdAndSubmittedBy(Long id, Long submittedBy);
+
+    /**
+     * テンプレート行を提出行より先にロックするための、提出の不変項目だけの取得（ロックもエンティティ読込もしない）。
+     */
+    @Query("SELECT s.templateId AS templateId, s.scopeType AS scopeType, s.scopeId AS scopeId "
+            + "FROM FormSubmissionEntity s WHERE s.id = :id AND s.submittedBy = :submittedBy")
+    Optional<SubmissionTarget> findTargetByIdAndSubmittedBy(
+            @Param("id") Long id, @Param("submittedBy") Long submittedBy);
+
+    /** {@link #findTargetByIdAndSubmittedBy} の射影。 */
+    interface SubmissionTarget {
+        Long getTemplateId();
+
+        String getScopeType();
+
+        Long getScopeId();
+    }
+
+    /**
+     * 提出上限の件数に入る提出（下書き・大会の提出・論理削除を除く）を数える。テンプレート行のロックを取った後に、
+     * READ COMMITTED で呼ぶ。提出行はロックしない（別フォームの提出や PDF 生成中の行を待たないため）。
+     */
+    @Query("SELECT COUNT(s) FROM FormSubmissionEntity s WHERE s.templateId = :templateId "
+            + "AND s.submittedBy = :submittedBy "
+            + "AND s.status <> com.mannschaft.app.forms.SubmissionStatus.DRAFT "
+            + "AND s.tournamentSubmissionRequirementId IS NULL")
+    long countForLimit(@Param("templateId") Long templateId, @Param("submittedBy") Long submittedBy);
 
     /**
      * 同一提出物の派生 PDF 再生成を直列化するため、提出行を排他取得する。

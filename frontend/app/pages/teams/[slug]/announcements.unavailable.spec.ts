@@ -1,4 +1,4 @@
-import { defineComponent, h, ref } from 'vue'
+import { computed, defineComponent, h, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import AnnouncementsPage from '~/pages/teams/[slug]/announcements.vue'
@@ -21,7 +21,7 @@ const state = vi.hoisted(() => ({
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'hidden-team' } }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
-mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: ref(false), loadPermissions: vi.fn().mockResolvedValue({ ok: true }) }))
+mockNuxtImport('useRoleAccess', () => () => ({ isScopeAdmin: computed(() => false), roleName: computed(() => null), can: () => false, loadPermissions: vi.fn().mockResolvedValue({ ok: true }) }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
 mockNuxtImport('useConfirm', () => () => ({ require: vi.fn() }))
 mockNuxtImport('useContentGateApi', () => () => ({ checkAccess: vi.fn() }))

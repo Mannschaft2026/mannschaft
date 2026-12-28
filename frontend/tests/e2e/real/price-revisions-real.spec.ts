@@ -3,7 +3,7 @@
  *
  * このテストは API モックを使わない実機テストです。実 BE（既定 :8080）と実 FE（BASE_URL）を
  * 実ブラウザで操作します。価格・税コードは必ず画面の正規経路（クリック・入力・送信）で登録し、
- * API の直接呼び出しはログイン・後始末の確認・権限の素通り検査（ロール横断）に限ります。
+ * API の直接呼び出しはログイン・前提データの確認・後始末の確認・権限の素通り検査（ロール横断）に限ります。
  * DB への直接投入は行いません。
  *
  * ロール:
@@ -36,6 +36,7 @@ import {
   type Response,
   type TestInfo,
 } from '@playwright/test'
+import type { components } from '../../../app/types/generated'
 import { loginViaApi } from '../fixtures/auth'
 import { waitForHydration } from '../helpers/wait'
 import {
@@ -509,8 +510,7 @@ test('PR-05 activate: 開始前に確認ダイアログを経て SCHEDULED に�
 // Codex 検分（P2）指摘: 旧 PR-06 は下流全体を test.fail() していたため、既知の欠陥に
 // 無関係な失敗（ログイン・API 応答形式・Billing Center への到達・画面の描画）まで
 // 「期待どおりの失敗」として success 扱いになり、回帰を検出できなかった。
-// → 既知の欠陥に依存しない検証は PR-06a（通常テスト）に残し、既知の欠陥に直接・必然的に
-//   依存する検証だけを PR-06b（test.fail、CMP-260930-1931）に切り出す。
+// → カタログと課金設定画面への到達は PR-06a、契約が必要な変更見積りは PR-06b で検証する。
 test('PR-06a 下流: 開始時刻後にカタログが新価格を返し、Billing Center が表示される', async ({ browser }, testInfo) => {
   test.setTimeout(900_000)
   const state = readState()
@@ -573,38 +573,76 @@ test('PR-06a 下流: 開始時刻後にカタログが新価格を返し、Billi
   }
 })
 
-// カタログ API の新価格（税込 3630）は CMP-260930-1931 で解消し、PR-06a が通常テストとして検証する。
-// 以下の画面側（プラン変更ダイアログのプレビュー）は、組織 e2e に契約中プランが無い（seed に billing_contracts が
-// 無く、契約は Stripe Checkout の完了＝Webhook でしか作れない）ため「プラン変更」ボタンが出ず、現状は価格とは
-// 無関係にここで落ちる。契約を用意できる環境（Webhook 受信可）が整うまで test.fail を維持する。
-// （元の注記）既知の欠陥（CMP-260930-1931）に直接・必然的に依存する検証のみをここに置く。マスター裁可により
-// 別戦役として切り出し済みのため、test.fail() で「失敗する」ことを明示する
-// （直った場合は逆に緑→赤の反転で気付ける。skip にはしない）。
-test.fail('PR-06b 下流: Billing Center のプラン変更プレビューに新価格が出る（既知の欠陥 CMP-260930-1931）', async ({ browser }, testInfo) => {
-  const state = readState()
-  const { context, page } = await newLoggedInPage(browser, USER)
-  try {
-    // 下流の一次証拠: テナント側が読むプランカタログ API に、適用した新価格（税込）が出ているか
-    const catalog = await page.request.get(`${BE}/api/v1/billing/plans`)
-    const catalogJson = (await catalog.json()) as { data: { plans: { planKey: string; priceBands: { scopeKind: string; bandNo: number; monthlyPriceJpy: number | null }[] }[] } }
-    const fullTeam = catalogJson.data.plans.find((p) => p.planKey === PRODUCT_KEY)?.priceBands.filter((b) => b.scopeKind === SCOPE_KIND)
-    await note(testInfo, `GET /billing/plans ${PRODUCT_KEY}/${SCOPE_KIND} バンド`, { status: catalog.status(), revisionBStatus: state.revisionBStatus, bands: fullTeam })
-    expect(fullTeam?.find((b) => b.bandNo === 1)?.monthlyPriceJpy, 'カタログのバンド1に新価格（税込 3630）が出る').toBe(3630)
+// CMP-260930-1931 の実機検証には、専用組織の Stripe テスト Checkout を完了し、
+// BASIC 契約を有効化して、組織用 FULL の帯1の改定価格を適用しておく。
+// `--grep PR-06b` と PR_06B_RUN=1 を指定し、組織 slug、新税込月額、
+// 同じ契約で改定前に取得した税抜見積額を環境変数で渡す。
+test('PR-06b 下流: 組織のプラン変更プレビューに改定した FULL 価格が反映される', async ({ browser }, testInfo) => {
+  test.skip(process.env.PR_06B_RUN === undefined, 'Stripe テスト契約を用意したときに PR_06B_RUN=1 で実行する')
+  expect(process.env.PR_06B_RUN, 'PR_06B_RUN=1 を指定してください').toBe('1')
+  const orgSlug = process.env.PR_06B_ORG_SLUG?.trim()
+  const monthlyPrice = Number(process.env.PR_06B_FULL_MONTHLY_JPY?.trim() || NaN)
+  const previousPreview = Number(process.env.PR_06B_PREVIOUS_PREVIEW_JPY?.trim() || NaN)
+  if (!orgSlug || !Number.isSafeInteger(monthlyPrice) || monthlyPrice <= 0
+    || !Number.isSafeInteger(previousPreview) || previousPreview < 0) {
+    throw new Error('PR_06B_ORG_SLUG、PR_06B_FULL_MONTHLY_JPY（正の整数）、PR_06B_PREVIOUS_PREVIEW_JPY（0 以上の整数）を指定してください')
+  }
 
-    await gotoAndSettle(page, `/organizations/${USER_ORG_SLUG}/settings/billing`)
-    await page.waitForTimeout(2_000)
-    await shot(page, testInfo, 'tenant-billing-center-preview')
-    const changeButtons = page.getByRole('button', { name: /プラン.*変更|変更/ })
-    await note(testInfo, 'プラン変更ボタン数', await changeButtons.count())
-    // カタログのバンド価格が null のままだと、契約中プランが「フリー」表示になりボタンが0件になる
-    // （実機E2E 2026-09-30 実測）。この可視性検証は新価格反映に必然的に依存する。
-    await expect(changeButtons.first(), 'プラン変更の導線がある').toBeVisible({ timeout: 5_000 })
-    await changeButtons.first().click()
+  const { context, page } = await newLoggedInPage(browser, {
+    email: process.env.TEST_ADMIN_EMAIL ?? 'e2e-admin@test.mannschaft.local',
+    password: process.env.TEST_ADMIN_PASSWORD ?? USER.password,
+  })
+  try {
+    const orgPath = `/organizations/${encodeURIComponent(orgSlug)}`
+    const billingPath = `${orgPath}/settings/billing`
+    await gotoAndSettle(page, billingPath)
+    expect(new URL(page.url()).pathname).toBe(billingPath)
+    const entitlements = await page.request.get(`${BE}/api/v1${orgPath}/entitlements`)
+    expect(entitlements.status(), '専用組織の契約を取得できる').toBe(200)
+    const { data: summary } = await entitlements.json() as components['schemas']['ApiResponseBillingEntitlementSummaryResponse']
+    expect(summary?.scopeKind).toBe('ORG')
+    expect(summary?.activePlan).toMatchObject({ planKey: 'BASIC', status: 'ACTIVE' })
+    expect(summary?.activePlan?.priceJpySnapshot, 'BASIC は Stripe で決済済みの有償契約').toBeGreaterThan(0)
+    expect(summary?.activePlan?.changeablePlanKeys).toContain('FULL')
+    const contractId = summary?.activePlan?.contractId
+    if (!contractId) throw new Error('有効な BASIC 契約の ID がありません')
+
+    const [catalog] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname === '/api/v1/billing/plans'),
+      page.getByTestId('billing-change-plan').click(),
+    ])
+    expect(catalog.status()).toBe(200)
+    const { data: plans } = await catalog.json() as components['schemas']['ApiResponseBillingPlanCatalogResponse']
+    const fullBand = plans?.plans?.find(plan => plan.planKey === 'FULL')?.priceBands
+      ?.find(band => band.scopeKind === 'ORG' && band.bandNo === 1)
+    expect(fullBand?.monthlyPriceJpy, '組織用 FULL 帯1の税込月額が改定後の価格').toBe(monthlyPrice)
+
     const dialog = page.getByTestId('billing-plan-change-dialog')
     await expect(dialog).toBeVisible()
-    await page.getByTestId('plan-change-target-select').selectOption(PRODUCT_KEY)
-    await expect(page.getByTestId('plan-change-amount-excl-tax')).toContainText(String(NEW_AMOUNT))
+    const [preview] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === 'POST'
+        && new URL(r.url()).pathname === `/api/v1/me/billing/contracts/${contractId}/change-previews`),
+      dialog.getByTestId('plan-change-target-select').selectOption('FULL'),
+    ])
+    expect(preview.request().postDataJSON()).toMatchObject({ toProductKind: 'PLAN', toProductKey: 'FULL' })
+    expect(preview.status(), 'Stripe 見積りを取得できる').toBe(201)
+    const { data: change } = await preview.json() as components['schemas']['ApiResponseBillingChangePreviewResponse']
+    expect(change?.kind).toBe('UPGRADE')
+    expect(change?.previewId).toBeTruthy()
+    const { amountExcludingTax, amountIncludingTax } = change?.amountDueNow ?? {}
+    expect(amountExcludingTax, '税抜見積額が同じ契約の改定前の金額を上回る').toBeGreaterThan(previousPreview)
+    expect(amountIncludingTax).toEqual(expect.any(Number))
+    await expect(dialog.getByTestId('plan-change-amount-excl-tax')).toHaveText(new RegExp(`:\\s*${amountExcludingTax}\\s*$`))
+    await expect(dialog.getByTestId('plan-change-amount-incl-tax')).toHaveText(new RegExp(`:\\s*${amountIncludingTax}\\s*$`))
+    await note(testInfo, '組織用 FULL の改定価格と税抜見積額', {
+      previewId: change?.previewId,
+      monthlyPrice,
+      previousPreview,
+      currentPreview: amountExcludingTax,
+    })
     await shot(page, testInfo, 'plan-change-preview')
+    await dialog.getByTestId('plan-change-dismiss-button').click()
+    await expect(dialog).toBeHidden()
   } finally {
     await context.close()
   }
