@@ -22,7 +22,7 @@ public class TodoStatusChangeRequest {
 
     /**
      * 指定するカスタムステータスラベル ID（F02.3.1）。
-     * NULL の場合は {@code status} のみで動作（ラベル更新なし）。
+     * NULL の場合は {@code status} のみで動作し、現ラベルは新 status と同じバケットなら保持、食い違えば外れる。
      */
     private final Long statusLabelId;
 

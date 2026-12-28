@@ -12,7 +12,7 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const slug = computed(() => props.slug)
-const { roleName, isScopeAdmin: isAdmin, can, loadPermissions } = useRoleAccess(props.scopeType, slug)
+const { roleName, isScopeAdmin: isAdmin, canManageConfirmable, can, loadPermissions } = useRoleAccess(props.scopeType, slug)
 const flags = useFeatureFlagStore()
 const { isRouteAvailable } = useRouteAvailability()
 const loading = ref(true)
@@ -90,6 +90,7 @@ const menuItems = computed<AdminMenuCardItem[]>(() => {
     isAdmin: isAdmin.value,
     isAdminOrDeputy: scopeManagerAccess.value,
     canManageScope: scopeManagerAccess.value,
+    canManageConfirmable: canManageConfirmable.value,
     can,
     enabledModuleSlugs: enabledModuleSlugs.value,
     memberLensActive: false,

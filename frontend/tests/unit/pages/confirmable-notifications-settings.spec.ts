@@ -29,6 +29,8 @@ vi.mock('~/composables/useRoleAccess', () => ({
     isAdmin: computed(() => roleName.value === 'ADMIN'),
     // スコープの ADMIN・DEPUTY_ADMIN 割当（BE の scopeAdminOrDeputy。組織メニューの権限グループ。CMP-261211-1354）
     canManageScope: computed(() => roleName.value === 'ADMIN' || roleName.value === 'DEPUTY_ADMIN'),
+    // クイック確認の資格（CMP-261020-1531）: 新 BE の canManageConfirmable（ADMIN と DEPUTY_ADMIN〔既定付与の SEND_NOTIFICATION〕は true、MEMBER は false）
+    canManageConfirmable: computed(() => roleName.value === 'ADMIN' || roleName.value === 'DEPUTY_ADMIN'),
     isAdminOrDeputy: computed(
       () => roleName.value === 'ADMIN' || roleName.value === 'DEPUTY_ADMIN',
     ),

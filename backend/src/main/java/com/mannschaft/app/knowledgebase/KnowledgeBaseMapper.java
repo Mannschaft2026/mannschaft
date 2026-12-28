@@ -42,13 +42,19 @@ public class KnowledgeBaseMapper {
         );
     }
 
-    /**
-     * KbPageEntity → KbPageResponse 変換（詳細用）。
-     *
-     * @param entity ページエンティティ
-     * @return ページ詳細レスポンス
-     */
+    /** KbPageEntity → KbPageResponse 変換（作成・更新など、ピン留めとブックマークの状態を持たない応答用）。 */
     public KbPageResponse toResponse(KbPageEntity entity) {
+        return toResponse(entity, entity.getViewCount(), null, null);
+    }
+
+    /**
+     * KbPageEntity → KbPageResponse 変換（詳細の取得用）。
+     *
+     * @param viewCount 今回の閲覧を加算した後の閲覧数
+     * @param pinned    スコープにピン留めされているか
+     * @param favorited 閲覧者がブックマークしているか
+     */
+    public KbPageResponse toResponse(KbPageEntity entity, int viewCount, Boolean pinned, Boolean favorited) {
         return new KbPageResponse(
                 entity.getId(),
                 entity.getScopeType(),
@@ -62,12 +68,14 @@ public class KnowledgeBaseMapper {
                 entity.getIcon(),
                 entity.getAccessLevel(),
                 entity.getStatus(),
-                entity.getViewCount(),
+                viewCount,
                 entity.getCreatedBy(),
                 entity.getLastEditedBy(),
                 entity.getVersion(),
                 entity.getCreatedAt(),
-                entity.getUpdatedAt()
+                entity.getUpdatedAt(),
+                pinned,
+                favorited
         );
     }
 

@@ -294,8 +294,11 @@ describe('ADMIN専用権限の確認済み判定', () => {
 })
 
 /**
- * 確認通知の管理画面（クイック確認）に入れる人の判定（CMP-261206-0225）。
- * BE の ConfirmableScopeAuthorizer（ADMIN、または SEND_NOTIFICATION を持つ DEPUTY_ADMIN）と一致させる。
+ * 確認通知の管理画面（クイック確認）に入れる人の判定（CMP-261206-0225 → CMP-261020-1531 PR-A2）。
+ * 資格は BE の判定値 /me/permissions.canManageConfirmable（hasAdminOrPermissionInScope(…, SEND_NOTIFICATION)。
+ * 送信・宛先プレビューの門 checkAdminOrHasPermissionInScope と同じ値）をそのまま使う。
+ * 値の無い旧 BE だけ isScopeAdmin || (DEPUTY_ADMIN && SEND_NOTIFICATION) で代用する（委任なしの DEPUTY は false の既知の制約）。
+ * MEMBER は SEND_NOTIFICATION を持っていても BE の送信が 403 なので、旧 BE でも false（AC-1531-05）。
  */
 describe('useRoleAccess.canManageConfirmable', () => {
   beforeEach(() => {
@@ -303,19 +306,160 @@ describe('useRoleAccess.canManageConfirmable', () => {
     apiMock.mockReset()
   })
 
+  // 旧 BE（canManageConfirmable を返さない）の代用の式
   it.each([
     ['ADMIN', [], true],
     // 戦役 Z-A PR5: 旧応答の SYSTEM_ADMIN は管理者扱いしない（実ロールのみ。tests/unit/composables/useRoleAccess.spec.ts ROLE-002）
     ['SYSTEM_ADMIN', [], false],
     ['DEPUTY_ADMIN', ['SEND_NOTIFICATION'], true],
     ['DEPUTY_ADMIN', ['MANAGE_MEMBERS'], false],
+    // 旧 BE の既知の制約: 委任なしの DEPUTY_ADMIN は BE（V216 の既定付与）では送れるが、FE は判定できず false
     ['DEPUTY_ADMIN', [], false],
-    ['MEMBER', ['SEND_NOTIFICATION'], true],
+    // CMP-261020-1531 PR-A2: BE の送信は MEMBER に 403 なので、SEND_NOTIFICATION 付きの MEMBER も false（旧: true）
+    ['MEMBER', ['SEND_NOTIFICATION'], false],
     ['MEMBER', [], false],
-  ])('%s・権限 %j のとき %s', async (roleName, permissions, expected) => {
+  ])('AC-1531-05 旧 BE: %s・権限 %j のとき %s', async (roleName, permissions, expected) => {
     apiMock.mockResolvedValue({ data: { roleName, permissions } })
     const { canManageConfirmable, loadPermissions } = useRoleAccess('team', 'team-a')
     await loadPermissions()
     expect(canManageConfirmable.value).toBe(expected)
+  })
+
+  it('AC-1531-05 旧 BE: scopeAdmin=true（roleName が ADMIN 以外）でも代用の式は isScopeAdmin で通す', async () => {
+    apiMock.mockResolvedValue({ data: { roleName: 'DEPUTY_ADMIN', permissions: [], scopeAdmin: true } })
+    const { canManageConfirmable, loadPermissions } = useRoleAccess('organization', 'org-a')
+    await loadPermissions()
+    expect(canManageConfirmable.value).toBe(true)
+  })
+
+  // 新 BE（canManageConfirmable を返す）: 値をそのまま使い、明示的な false を代用の式で上書きしない
+  it.each([
+    { label: '委任なしの DEPUTY_ADMIN（V216 の既定付与で true）', data: { roleName: 'DEPUTY_ADMIN', permissions: [], scopeAdmin: false, scopeAdminOrDeputy: true, canManageConfirmable: true }, expected: true },
+    { label: 'SEND_NOTIFICATION 付きの MEMBER（BE の送信は 403）', data: { roleName: 'MEMBER', permissions: ['SEND_NOTIFICATION'], scopeAdmin: false, scopeAdminOrDeputy: false, canManageConfirmable: false }, expected: false },
+    { label: 'ADMIN', data: { roleName: 'ADMIN', permissions: [], scopeAdmin: true, scopeAdminOrDeputy: true, canManageConfirmable: true }, expected: true },
+    { label: '非所属（roleName=null）', data: { roleName: null, permissions: [], scopeAdmin: false, scopeAdminOrDeputy: false, canManageConfirmable: false }, expected: false },
+    { label: '明示 false の DEPUTY_ADMIN（permissions に SEND_NOTIFICATION があっても代用しない）', data: { roleName: 'DEPUTY_ADMIN', permissions: ['SEND_NOTIFICATION'], scopeAdmin: false, scopeAdminOrDeputy: true, canManageConfirmable: false }, expected: false },
+    { label: '明示 false の ADMIN（roleName・scopeAdmin から代用しない）', data: { roleName: 'ADMIN', permissions: ['SEND_NOTIFICATION'], scopeAdmin: true, scopeAdminOrDeputy: true, canManageConfirmable: false }, expected: false },
+    { label: '明示 true の非所属（BE の判定をそのまま使う）', data: { roleName: null, permissions: [], scopeAdmin: false, scopeAdminOrDeputy: false, canManageConfirmable: true }, expected: true },
+  ])('AC-1531-05 新 BE: $label → $expected', async ({ data, expected }) => {
+    apiMock.mockResolvedValue({ data })
+    const { canManageConfirmable, loadPermissions } = useRoleAccess('team', 'team-a')
+    await loadPermissions()
+    expect(canManageConfirmable.value).toBe(expected)
+  })
+
+  const NEW_BE_DEPUTY = { roleName: 'DEPUTY_ADMIN', permissions: [], scopeAdmin: false, scopeAdminOrDeputy: true, canManageConfirmable: true }
+
+  it.each([
+    ['5xx', Object.assign(new Error('server error'), { statusCode: 500, response: { status: 500 } })],
+    ['通信断', new Error('fetch failed')],
+  ])('AC-1531-05(c): true を取得した後の再取得が %s なら false（旧い true を残さない）', async (_label, error) => {
+    apiMock.mockResolvedValueOnce({ data: NEW_BE_DEPUTY }).mockRejectedValueOnce(error)
+    const access = useRoleAccess('team', 'team-a')
+    await access.loadPermissions()
+    expect(access.canManageConfirmable.value).toBe(true)
+    await expect(access.loadPermissions()).resolves.toMatchObject({ ok: false })
+    expect(access.canManageConfirmable.value).toBe(false)
+  })
+
+  it('AC-1531-05(c): true を取得した後、値の無い旧 BE の応答に変わったら代用の式に戻る（旧い true を残さない）', async () => {
+    apiMock.mockResolvedValueOnce({ data: NEW_BE_DEPUTY }).mockResolvedValueOnce({ data: { roleName: 'DEPUTY_ADMIN', permissions: [] } })
+    const access = useRoleAccess('team', 'team-a')
+    await access.loadPermissions()
+    expect(access.canManageConfirmable.value).toBe(true)
+    await access.loadPermissions()
+    expect(access.canManageConfirmable.value).toBe(false)
+  })
+
+  it('AC-1531-05(c): スコープが変わったら、次の取得が終わるまで false（旧スコープの true を使わない）', async () => {
+    const next = deferred<{ data: typeof NEW_BE_DEPUTY }>()
+    apiMock.mockResolvedValueOnce({ data: NEW_BE_DEPUTY }).mockReturnValueOnce(next.promise)
+    const slug = ref('team-a')
+    const access = useRoleAccess('team', slug)
+    await access.loadPermissions()
+    expect(access.canManageConfirmable.value).toBe(true)
+    slug.value = 'team-b'
+    expect(access.canManageConfirmable.value).toBe(false)
+    next.resolve({ data: NEW_BE_DEPUTY })
+    await vi.waitFor(() => expect(access.canManageConfirmable.value).toBe(true))
+  })
+
+  it('AC-1531-05(c): 本人が変わったら、次の取得が終わるまで false（前の本人の true を使わない）', async () => {
+    const next = deferred<{ data: Record<string, unknown> }>()
+    auth.user = { id: 'u1' }
+    apiMock.mockResolvedValueOnce({ data: NEW_BE_DEPUTY }).mockReturnValueOnce(next.promise)
+    const access = useRoleAccess('team', 'team-a')
+    await access.loadPermissions()
+    expect(access.canManageConfirmable.value).toBe(true)
+    auth.user = { id: 'u2' }
+    await nextTick()
+    expect(access.canManageConfirmable.value).toBe(false)
+    next.resolve({ data: { roleName: 'MEMBER', permissions: ['SEND_NOTIFICATION'], scopeAdmin: false, scopeAdminOrDeputy: false, canManageConfirmable: false } })
+    await vi.waitFor(() => expect(access.roleName.value).toBe('MEMBER'))
+    expect(access.canManageConfirmable.value).toBe(false)
+  })
+
+  it('AC-1531-17: 判定値は同じ /me/permissions の応答に載り、資格を読むための追加の取得をしない', async () => {
+    apiMock.mockResolvedValue({ data: NEW_BE_DEPUTY })
+    const access = useRoleAccess('team', 'team-a')
+    await access.loadPermissions()
+    void access.canManageConfirmable.value
+    void access.canManageConfirmable.value
+    expect(apiMock).toHaveBeenCalledTimes(1)
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/teams/team-a/me/permissions')
+  })
+
+  // Codex 検分 中-2: watchScope:false（スコープ変更で自動の破棄・再取得をしない）でも、取得元スコープと現在のスコープが
+  // 一致しない間は、API の判定値も旧 BE の代用の式も使わず false にする（AC-1531-05(c)）。
+  it.each([
+    { label: '新 BE の副管理者（canManageConfirmable=true）', data: NEW_BE_DEPUTY },
+    { label: '旧 BE の ADMIN（代用の式で true）', data: { roleName: 'ADMIN', permissions: [] } },
+  ])('AC-1531-05(c) watchScope:false: $label でチーム A → B に切り替えたら、再取得前は false', async ({ data }) => {
+    apiMock.mockResolvedValue({ data })
+    const slug = ref('team-a')
+    const access = useRoleAccess('team', slug, { watchScope: false })
+    await access.loadPermissions()
+    expect(access.canManageConfirmable.value).toBe(true)
+    slug.value = 'team-b'
+    expect(access.canManageConfirmable.value).toBe(false)
+    await access.loadPermissions()
+    expect(access.canManageConfirmable.value).toBe(true)
+    expect(apiMock).toHaveBeenLastCalledWith('/api/v1/teams/team-b/me/permissions')
+  })
+
+  // Codex 第2回検分 中-2: watchScope:false でも、スコープが変わった時点で資格を失効させる（自動の再取得の有無とは分離）。
+  // 元のスコープへ戻っても、再取得するまで以前の資格を復活させない。切替前に出した要求の遅れた応答でも復元しない。
+  const WATCH_OFF_CASES = [
+    { label: '新 BE の副管理者（canManageConfirmable=true）', data: NEW_BE_DEPUTY },
+    { label: '旧 BE の ADMIN（代用の式で true）', data: { roleName: 'ADMIN', permissions: [] } },
+  ]
+
+  it.each(WATCH_OFF_CASES)('AC-1531-05(c) watchScope:false: $label で A → B → A と再取得なしで往復したら false（A の資格を復活させない）', async ({ data }) => {
+    apiMock.mockResolvedValue({ data })
+    const slug = ref('team-a')
+    const access = useRoleAccess('team', slug, { watchScope: false })
+    await access.loadPermissions()
+    expect(access.canManageConfirmable.value).toBe(true)
+    slug.value = 'team-b'
+    slug.value = 'team-a'
+    expect(access.canManageConfirmable.value).toBe(false)
+    await access.loadPermissions()
+    expect(access.canManageConfirmable.value).toBe(true)
+  })
+
+  it.each(WATCH_OFF_CASES)('AC-1531-05(c) watchScope:false: $label で A の要求中に B → A と往復し、切替前の応答が遅れて届いても false', async ({ data }) => {
+    const first = deferred<{ data: Record<string, unknown> }>()
+    apiMock.mockReturnValueOnce(first.promise).mockResolvedValue({ data })
+    const slug = ref('team-a')
+    const access = useRoleAccess('team', slug, { watchScope: false })
+    const pending = access.loadPermissions()
+    slug.value = 'team-b'
+    slug.value = 'team-a'
+    first.resolve({ data })
+    await pending
+    await nextTick()
+    expect(access.canManageConfirmable.value).toBe(false)
+    await access.loadPermissions()
+    expect(access.canManageConfirmable.value).toBe(true)
   })
 })

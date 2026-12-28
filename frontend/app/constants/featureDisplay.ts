@@ -142,7 +142,7 @@ export const FEATURE_DISPLAY_CATALOG = [
   },
   {
     key: 'kb',
-    scopes: ['O'],
+    scopes: ['T', 'O'],
   },
   {
     key: 'tournaments',

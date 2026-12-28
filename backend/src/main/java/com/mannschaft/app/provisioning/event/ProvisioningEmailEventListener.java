@@ -58,7 +58,7 @@ public class ProvisioningEmailEventListener {
             String acceptUrl = baseUrl + "/provisioning/accept#token=" + event.plaintextToken();
             String rawScopeName = event.scopeName() != null ? event.scopeName() : "";
             // 根治: 組織名/チーム名はユーザー入力であり、メール本文（HTML）へ生埋め込みすると
-            // XSS の温床になる（金型: TodoSharedMemoService の HtmlUtils.htmlEscape 運用）。
+            // XSS の温床になる（HTML を組み立てるのがここなので、ここでエスケープする）。
             // 件名はプレーンテキストとして扱われるためエスケープ不要だが、本文の HTML には必ず
             // エスケープ後の scopeName のみを使う。acceptUrl はサーバー側で組み立てた固定書式
             // （baseUrl + 固定パス + トークン）であり外部入力を含まないためエスケープ対象外。
