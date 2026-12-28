@@ -376,13 +376,13 @@ class ReservationManagePermissionContractIT extends AbstractMySqlIntegrationTest
 
     @BeforeEach
     void setUp() {
-        FeatureFlagTestSupport.enable(featureFlags, caches, "FEATURE_EXTENDED_SCOPE_ENABLED");
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         committedTeamName = "RSVMANAGE A " + suffix;
         // 所有ドメインのPRIMARY照会は独立TXで生存を読む。親だけ先に確定し、認可用の子fixtureは従来通りrollbackする。
         TransactionTemplate parentTx = new TransactionTemplate(lifecycleTransactionManager);
         parentTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         team = parentTx.execute(status -> insertTeam(committedTeamName));
+        FeatureFlagTestSupport.enable(featureFlags, caches, "FEATURE_EXTENDED_SCOPE_ENABLED");
         otherTeam = insertTeam("RSVMANAGE B " + suffix);
         teamSlug = (String) em.createNativeQuery("SELECT slug FROM teams WHERE id = :id")
                 .setParameter("id", team).getSingleResult();
