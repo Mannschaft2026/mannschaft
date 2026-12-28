@@ -23,7 +23,7 @@ const api = useJobPostingApi()
 const { error } = useNotification()
 
 const teamSlug = computed(() => String(route.params.slug))
-const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
+const { team, state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 
 const PAGE_SIZE = 20
 
@@ -58,13 +58,25 @@ const statusOptions = computed(() => [
 ])
 
 async function load(page = 0) {
+  if (gateState.value !== 'ok') return
+  const currentTeam = team.value
+  // ゲート再判定前には旧teamが残る。slugの無い旧応答もURL識別子idで同じチームか確かめる。
+  if (currentTeam && (currentTeam.slug ?? currentTeam.id) !== teamSlug.value) return
   const isLatest = latestLoad.next()
   loading.value = true
   loadFailed.value = false
   currentPage.value = page
   try {
+    const teamId = currentTeam?.numericId
+    if (teamId == null || !Number.isSafeInteger(teamId) || teamId <= 0) {
+      jobs.value = []
+      meta.value = { total: 0, page: 0, size: PAGE_SIZE, totalPages: 0 }
+      loadFailed.value = true
+      error(t('jobmatching.error.loadFailed'))
+      return
+    }
     const res = await api.searchJobs({
-      teamId: Number(teamSlug.value),
+      teamId,
       status: statusFilter.value === 'ALL' ? null : statusFilter.value,
       page,
       size: PAGE_SIZE,
@@ -86,6 +98,11 @@ async function load(page = 0) {
 }
 
 function retryLoad() {
+  const teamId = team.value?.numericId
+  if (teamId == null || !Number.isSafeInteger(teamId) || teamId <= 0) {
+    void reloadGate()
+    return
+  }
   load(currentPage.value)
 }
 
