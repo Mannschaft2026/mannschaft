@@ -171,11 +171,12 @@ async function deleteTerm(termId: number) {
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between gap-2">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <p class="text-sm text-surface-500">{{ hint }}</p>
       <Button
         v-if="canManage && loadState !== 'error'"
         :label="$t('timetable.add_term')"
+        class="max-w-full shrink-0"
         icon="pi pi-plus"
         size="small"
         data-testid="term-add-button"

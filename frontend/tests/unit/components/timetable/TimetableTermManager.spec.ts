@@ -105,6 +105,14 @@ describe('TimetableTermManager', () => {
     expect(wrapper.text()).toContain('1学期')
   })
 
+  it('学期の追加ボタンは説明文と折り返し、ボタン自体を縮めない', async () => {
+    const wrapper = await mountManager()
+    const button = wrapper.get('[data-testid="term-add-button"]')
+    expect(button.element.parentElement?.classList.contains('flex-wrap')).toBe(true)
+    expect(button.classes()).toContain('shrink-0')
+    expect(button.classes()).toContain('max-w-full')
+  })
+
   it('TTM-02: 削除は確認を挟み、承認後にだけ API を呼ぶ', async () => {
     deleteTerm.mockResolvedValue(undefined)
     const wrapper = await mountManager()

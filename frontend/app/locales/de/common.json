@@ -321,7 +321,7 @@
   },
   "timetable": {
     "title": "Stundenplanverwaltung",
-    "org_title": "Stundenplaneinstellungen (Organisationsvorlage)",
+    "org_title": "Stundenplan einstellen (Vorlage für die Organisation)",
     "tab_weekly": "Wochenansicht",
     "tab_list": "Stundenpläne",
     "tab_period": "Stundendefinitionen",
