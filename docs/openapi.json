@@ -253107,6 +253107,9 @@
           "canGrantAdminOnlyPermissions": {
             "type": "boolean"
           },
+          "canManageConfirmable": {
+            "type": "boolean"
+          },
           "canManageReservations": {
             "type": "boolean"
           },

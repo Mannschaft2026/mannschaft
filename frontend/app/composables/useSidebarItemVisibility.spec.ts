@@ -59,6 +59,7 @@ function ctx(overrides: Partial<SidebarItemVisibilityContext> = {}): SidebarItem
     isAdmin: true,
     isAdminOrDeputy: true,
     canManageScope: true,
+    canManageConfirmable: true,
     can: () => false,
     enabledModuleSlugs: new Set(['bulletin', 'payment', 'repair_longterm_plan']),
     memberLensActive: false,
