@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
 import { ref } from 'vue'
 import ShiftListShortcut from '~/components/ShiftListShortcut.vue'
 
@@ -9,7 +9,6 @@ vi.mock('~/composables/useRouteAvailability', () => ({ useRouteAvailability: () 
 vi.mock('~/composables/useIsDesktop', () => ({ useIsDesktop: () => ({ isDesktop: desktop }) }))
 
 const desktop = ref(false)
-enableAutoUnmount(afterEach)
 const options = { global: { stubs: { GuardedLink: { props: ['to'], template: '<a :href="to"><slot /></a>' }, DashboardErrorState: { props: ['error'], emits: ['retry'], template: '<button data-testid="retry" @click="$emit(\'retry\')">retry</button>' } }, mocks: { $t: (key: string) => key } } }
 describe('シフト一覧ショートカット', () => {
   beforeEach(() => {
