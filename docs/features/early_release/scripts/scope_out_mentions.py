@@ -38,6 +38,7 @@
 
 標準ライブラリのみ。出力は UTF-8・LF。
 """
+import collections
 import itertools
 import json
 import os
@@ -252,11 +253,11 @@ def seg_of(text):
 
 
 def code_segments(sf):
-    """[(本文, 種類)]。種類は "code"（スクリプト・束縛属性の式・{{ }}）、"static"（静的な属性値）、"keypath"（静的な keypath）、
-    "keypath-bound"（束縛した keypath の式）。"""
+    """[(本文, 種類, 属性名)]。種類は "code"（スクリプト・束縛属性の式・{{ }}）、"static"（静的な属性値）、
+    "keypath"（静的な keypath）、"keypath-bound"（束縛した keypath の式）、"script"（スクリプト）。"""
     if not sf.is_vue:
-        return [(sf.text, "code")]
-    out = [(body, "code") for _off, body in sf.scripts]
+        return [(sf.text, "script", None)]
+    out = [(body, "script", None) for _off, body in sf.scripts]
     tpl = sf.template
     for tm in scl.TAG_OPEN_RE.finditer(tpl):
         for am in scl.ATTR_RE.finditer(tm.group(2)):
@@ -267,11 +268,11 @@ def code_segments(sf):
             bound = name.startswith((":", "@", "v-", "#"))
             attr = name.split(":", 1)[-1] if bound and ":" in name else name
             if attr == KEYPATH:
-                out.append((val, "keypath-bound" if bound else "keypath"))
+                out.append((val, "keypath-bound" if bound else "keypath", name))
             else:
-                out.append((val, "code" if bound else "static"))
+                out.append((val, "code" if bound else "static", name))
     masked_tags = scl.TAG_OPEN_RE.sub(lambda m: " " * len(m.group(0)), tpl)
-    out += [(m.group(1), "code") for m in MUSTACHE_RE.finditer(masked_tags)]
+    out += [(m.group(1), "code", None) for m in MUSTACHE_RE.finditer(masked_tags)]
     return out
 
 
@@ -309,104 +310,276 @@ def top_level_split(masked, start, end, sep_re):
     return parts
 
 
-def first_arg(masked, text, open_idx):
-    """呼び出しの開き括弧の位置から、第 1 引数の範囲 (a, b)。引数が無ければ None。"""
-    end = close_paren(masked, open_idx)
-    a, b = top_level_split(masked, open_idx + 1, end, re.compile(r","))[0]
-    return (a, b) if text[a:b].strip() else None
+CANONICAL = {"$t": "t", "tc": "t"}
+ARRAY_METHODS = r"map|flatMap|forEach|filter|find|findLast|some|every|sort|reduce"
+
+
+def canonical(name):
+    """翻訳関数の名前 → 照合規則の元の名前（t / tm / te / rt）。"""
+    return CANONICAL.get(name, name)
+
+
+def i18n_aliases(code):
+    """伏せた本文から {別名: 元の名前}。分割代入（`const { tm: m } = useI18n()`）・メンバーの代入（`const m = i18n.tm`）・
+    型が Translate / ComposerTranslation の名前。番人の索引と数え合わせの素朴な走査の両方が使う。"""
+    names = {}
+    for m in re.finditer(r"\{([^{}]*)\}\s*(?::[^=\n]{0,80})?=\s*[^;\n]*?(?:useI18n|\$?i18n\b)", code):
+        for k, alias in re.findall(r"(?<![\w$])(%s)\s*:\s*(%s)" % ("|".join(re.escape(x) for x in sorted(T_CALLS)), IDENT),
+                                   m.group(1)):
+            names[alias] = canonical(k)
+    for m in re.finditer(r"\b(%s)\s*(?::[^=\n]{0,80})?=(?![=>])[^;\n]*\.\s*(%s)\b(?![\w$])(?!\s*\()"
+                         % (IDENT, "|".join(re.escape(x) for x in sorted(T_CALLS))), code):
+        names[m.group(1)] = canonical(m.group(2))
+    for n in re.findall(r"\b(%s)\s*\??\s*:\s*(?:Translate|ComposerTranslation)\b" % IDENT, code):
+        names[n] = "t"
+    return names
+
+
+def ident_names(text):
+    return set(re.findall(r"(?<![\w$.])(%s)" % IDENT, text))
+
+
+def param_names(masked, text, a, b):
+    """引数の並び [a, b) が束縛する名前 [(名前, 位置, 素の名前か)]。分割代入の中の名前は素の名前ではない
+    （型の名前などを拾いすぎても、未解決が増えるだけ）。"""
+    out = []
+    for k, (x, y) in enumerate(top_level_split(masked, a, b, re.compile(r","))):
+        part = text[x:y].strip()
+        if not part:
+            continue
+        part = re.sub(r"^\.\.\.", "", part)
+        if part[:1] in "{[":
+            out += [(n, k, False) for n in sorted(ident_names(part))]
+            continue
+        mm = re.match(r"(%s)(.*)$" % IDENT, part, re.S)
+        if mm:
+            plain = re.fullmatch(r"\??\s*(?::[^=]*)?", mm.group(2).strip(), re.S) is not None
+            out.append((mm.group(1), k, plain))
+    return out
+
+
+def blank_type_decls(masked, text):
+    """TypeScript の型の宣言（`type X = ...`・`interface X { ... }`）を伏せた本文（型の中の `(key: string) => string` を
+    関数の引数と取り違えないため。伏せ損ねても、束縛が増えて未解決になるだけ）。"""
+    out = list(masked)
+
+    def blank(a, b):
+        for k in range(a, b):
+            if out[k] != "\n":
+                out[k] = " "
+    for m in re.finditer(r"\b(?:export\s+)?type\s+%s\s*(?:<[^<>=]*>)?\s*=" % IDENT, masked):
+        blank(m.start(), statement_end(masked, m.end(), text=text))
+    for m in re.finditer(r"\b(?:export\s+)?interface\s+%s[^{]*\{" % IDENT, masked):
+        blank(m.start(), close_paren(masked, m.end() - 1) + 1)
+    return "".join(out)
+
+
+class Binder:
+    """名前の束縛 1 件。kind は decl（右辺を持つ宣言・代入）・param（関数の引数）・loop（配列の要素）・other（辿らない）。"""
+
+    def __init__(self, kind, seg_id, span=None, rhs=None, func=None, index=0, arr=None, template_only=False):
+        self.kind = kind
+        self.seg_id = seg_id
+        self.span = span
+        self.rhs = rhs
+        self.func = func
+        self.index = index
+        self.arr = arr
+        self.template_only = template_only
 
 
 class FileIndex:
-    """1 つのファイルの、翻訳関数の呼び出し・関数の呼び出し・束縛・プロパティの索引。"""
+    """1 つのファイルの翻訳関数の呼び出し・関数の呼び出し・名前の束縛の索引。
+
+    名前で値を確定するのは、そのファイルの中のその名前の束縛を全て把握でき、かつ呼び出しの位置がその束縛の
+    有効範囲だと示せるときだけ（示せなければ未解決）。"""
 
     def __init__(self, sf, rel):
         self.rel = rel
-        self.segs = [(seg_of(text), kind) for text, kind in code_segments(sf)]
-        code = [s for s, kind in self.segs if kind == "code"]
-        script = "\n".join(s.masked for s in code[:len(sf.scripts)] if sf.is_vue) if sf.is_vue else code[0].masked
-        self.t_names = set(T_CALLS) | self._aliases(script)
-        self.params = {}
-        self.exported = set(re.findall(r"\bexport\s+(?:default\s+)?(?:async\s+)?(?:function\s*\*?|const|let|var)\s+(%s)" % IDENT,
-                                       script))
-        for rx in (r"\bfunction\s+(%s)\s*(?:<[^<>()]*>)?\(\s*(%s)" % (IDENT, IDENT),
-                   r"\b(?:const|let|var)\s+(%s)\s*(?::[^=\n]{0,80})?=\s*(?:async\s*)?\(\s*(%s)" % (IDENT, IDENT),
-                   r"\b(?:const|let|var)\s+(%s)\s*=\s*(?:async\s+)?(%s)\s*=>" % (IDENT, IDENT)):
-            for m in re.finditer(rx, script):
-                self.params.setdefault(m.group(2), set()).add(m.group(1))
-        self.functions = {f for fs in self.params.values() for f in fs}
-        # 翻訳関数の包み（`const t = (key) => $i18n.t(key)`）の中の呼び出しは、包みの呼び出し側が翻訳関数の呼び出しとして
-        # それぞれ照合されるので数えない。包みの定義の数と、その引数そのものを渡す翻訳関数の呼び出しの数が一致するときだけ。
-        self.wrappers = {}
-        for rx in (r"\b(?:const|let|var)\s+(%s)\s*(?::[^=\n]{0,80})?=\s*(?:async\s*)?\(\s*(%s)" % (IDENT, IDENT),
-                   r"\bfunction\s+(%s)\s*\(\s*(%s)" % (IDENT, IDENT)):
-            for m in re.finditer(rx, script):
-                if m.group(1) in T_CALLS:
-                    self.wrappers[m.group(2)] = self.wrappers.get(m.group(2), 0) + 1
-        self.calls = {}       # 関数名 → [第 1 引数の本文（無ければ None）]
-        self.value_refs = set()  # 呼び出し以外で名前が現れる関数（値として渡している）
-        self.bindings = {}    # 変数名 → [右辺の本文]
-        self.props = {}       # プロパティ名 → [値の本文]
-        self.t_args = []      # [(第 1 引数の本文, 翻訳関数名)]。静的な keypath は文字列として入れる
-        for s, kind in self.segs:
+        self.is_vue = sf.is_vue
+        self.segs = []  # [(Seg, kind, attr, parent_id, pos_in_parent)]
+        for text, kind, attr in code_segments(sf):
+            self._add_seg(text, kind, attr, None, None)
+        scripts = "\n".join(s.masked for s, kind, *_ in self.segs if kind == "script")
+        self.aliases = {n: canonical(n) for n in T_CALLS}
+        self.aliases.update(i18n_aliases(scripts))
+        self.exported = set(re.findall(r"\bexport\s+(?:default\s+)?(?:async\s+)?(?:function\s*\*?|const|let|var)\s+(%s)"
+                                       % IDENT, scripts))
+        self.calls = {}        # 関数名 → [引数の本文の一覧]
+        self.value_refs = set()
+        self.binders = {}      # 名前 → [Binder]
+        self.functions = {}    # 関数名 → [(seg_id, span)]
+        self.t_args = []       # [(第 1 引数の本文, 元の翻訳関数名, seg_id, 位置)]
+        for i, (s, kind, attr, _p, _q) in enumerate(self.segs):
             if kind == "static":
                 continue
             if kind == "keypath":
-                self.t_args.append((json.dumps(s.text), KEYPATH))
+                self.t_args.append((json.dumps(s.text), KEYPATH, i, 0))
                 continue
             if kind == "keypath-bound":
-                self.t_args.append((s.text, KEYPATH))
+                self.t_args.append((s.text, KEYPATH, i, 0))
+            if attr is not None and (attr == "v-for"):
+                self._vfor(s.text, i)  # 元の式の中の呼び出しは下の _index で拾う
+            if attr is not None and (attr.startswith("#") or attr.startswith("v-slot") or attr == "slot-scope"):
+                for n in ident_names(s.text):
+                    self._bind(n, Binder("other", i, template_only=True))
                 continue
-            self._index(s)
-
-    def _aliases(self, script):
-        names = set()
-        for m in re.finditer(r"\{([^{}]*)\}\s*=\s*(?:await\s+)?(?:useI18n|useNuxtApp\(\)\s*\.\s*\$i18n)", script):
-            names.update(re.findall(r"\bt\s*:\s*(%s)" % IDENT, m.group(1)))
-        for m in re.finditer(r"\b(%s)\s*(?::[^=\n]{0,80})?=(?!=)[^;\n]*\.\s*t\b(?!\s*\()" % IDENT, script):
-            names.add(m.group(1))
-        names.update(re.findall(r"\b(%s)\s*\??\s*:\s*(?:Translate|ComposerTranslation)\b" % IDENT, script))
-        return names
-
-    def _index(self, s):
-        masked, text = s.masked, s.text
-        for m in re.finditer(r"(?<![\w$])((?:%s\s*\??\.\s*)*)(%s)\s*(?:<[^<>()]*>)?\s*\(" % (IDENT, IDENT), masked):
-            name = m.group(2)
-            before = masked[max(0, m.start() - 12):m.start()]
-            if re.search(r"\bfunction\s*$", before):
+            self._index(s, i)
+        names = set(self.functions)
+        for i, (s, kind, *_rest) in enumerate(self.segs):
+            if kind in ("static", "keypath"):
                 continue
-            open_idx = m.end() - 1
-            arg = first_arg(masked, text, open_idx)
-            arg_text = text[arg[0]:arg[1]] if arg else None
-            if name in self.t_names:
-                if arg_text is not None:
-                    self.t_args.append((arg_text, name))
-                continue
-            if not m.group(1):
-                self.calls.setdefault(name, []).append(arg_text)
-        for name in self.functions:
-            for m in re.finditer(r"(?<![\w$.])%s(?![\w$])" % re.escape(name), masked):
-                rest = masked[m.end():m.end() + 40]
-                before = masked[max(0, m.start() - 12):m.start()]
-                if re.match(r"\s*(?:<[^<>()]*>)?\s*\(", rest) or re.match(r"\s*(?::[^=\n]{0,80})?=(?!=)", rest) \
+            for m in re.finditer(r"(?<![\w$.])(%s)(?![\w$])" % "|".join(re.escape(n) for n in sorted(names)) if names else r"(?!)",
+                                 s.masked):
+                rest = s.masked[m.end():m.end() + 80]
+                before = s.masked[max(0, m.start() - 12):m.start()]
+                if re.match(r"\s*(?:<[^<>()]*>)?\s*\(", rest) or re.match(r"\s*(?::[^=\n]{0,80})?=(?![=>])", rest) \
                         or re.search(r"\b(?:function|const|let|var)\s*$", before):
                     continue
-                self.value_refs.add(name)
-        for m in re.finditer(r"(?<![\w$.])(?:(?:const|let|var)\s+)?(%s)\s*(?::[^=\n;]{0,80})?=(?![=>])" % IDENT, masked):
+                self.value_refs.add(m.group(1))
+
+    # --- 片 -----------------------------------------------------------------------------------
+
+    def _add_seg(self, text, kind, attr, parent, pos):
+        sid = len(self.segs)
+        s = seg_of(text)
+        self.segs.append((s, kind, attr, parent, pos))
+        if kind in ("static", "keypath"):
+            return
+        # テンプレート文字列の補間の中も、別の片として同じ規則で調べる（入れ子も）
+        for la, _lb, v in s.lits:
+            for expr in re.findall(r"\x00([^\x01]*)\x01", v):
+                if expr.strip():
+                    self._add_seg(expr, "code", None, sid, la)
+
+    def root_pos(self, seg_id, pos):
+        """[(seg_id, 位置)]: 片から親へ辿った位置の列。"""
+        out = []
+        while seg_id is not None:
+            out.append((seg_id, pos))
+            _s, _k, _a, parent, ppos = self.segs[seg_id]
+            seg_id, pos = parent, ppos
+        return out
+
+    def inside(self, binder, seg_id, pos):
+        if binder.span is None:
+            return False
+        a, b = binder.span
+        return any(sid == binder.seg_id and a <= p < b for sid, p in self.root_pos(seg_id, pos))
+
+    def in_template(self, seg_id):
+        root = self.root_pos(seg_id, 0)[-1][0]
+        return self.is_vue and self.segs[root][1] != "script"
+
+    def _bind(self, name, binder):
+        self.binders.setdefault(name, []).append(binder)
+
+    # --- 索引 ---------------------------------------------------------------------------------
+
+    def _vfor(self, text, sid):
+        m = re.match(r"^\s*(?:\(([^()]*)\)|(%s))\s+(?:in|of)\s+(.+?)\s*$" % IDENT, text, re.S)
+        if not m:
+            for n in ident_names(text):
+                self._bind(n, Binder("other", sid, template_only=True))
+            return
+        names = m.group(1) if m.group(1) is not None else m.group(2)
+        arr = m.group(3).strip()
+        arr = arr if re.fullmatch(r"%s(?:\.value)?" % IDENT, arr) else None
+        parts = [x.strip() for x in names.split(",")]
+        for k, part in enumerate(parts):
+            if k == 0 and re.fullmatch(IDENT, part):
+                self._bind(part, Binder("loop", sid, arr=arr and arr.split(".")[0], template_only=True))
+            else:
+                for n in ident_names(part):
+                    self._bind(n, Binder("other", sid, template_only=True))
+
+    def _index(self, s, sid):
+        masked, text = blank_type_decls(s.masked, s.text), s.text
+        # 呼び出し
+        for m in re.finditer(r"(?<![\w$])(%s)\s*(?:<[^<>()]*>)?\s*\(" % IDENT, masked):
             name = m.group(1)
+            member = re.search(r"\.\s*$", masked[max(0, m.start() - 40):m.start()]) is not None
+            before = masked[max(0, m.start() - 12):m.start()]
+            if re.search(r"\bfunction\s*\*?\s*$", before):
+                continue
+            open_idx = m.end() - 1
+            end = close_paren(masked, open_idx)
+            args = [text[x:y] for x, y in top_level_split(masked, open_idx + 1, end, re.compile(r","))]
+            args = [] if len(args) == 1 and not args[0].strip() else args
+            if name in self.aliases:
+                if args:
+                    self.t_args.append((args[0], self.aliases[name], sid, m.start(1)))
+                continue
+            if not member:
+                self.calls.setdefault(name, []).append(args)
+        # 関数の定義と引数
+        loops = set()
+        for m in re.finditer(r"(%s)(?:\s*\.\s*value)?\s*\??\.\s*(?:%s)\s*\(\s*(?:async\s*)?(?:\(([^()]*)\)|(%s))\s*(?::[^=]{0,80})?=>"
+                             % (IDENT, ARRAY_METHODS, IDENT), masked):
+            pstart = m.start(2) if m.group(2) is not None else m.start(3)
+            pend = m.end(2) if m.group(2) is not None else m.end(3)
+            body_end = self._arrow_end(masked, m.end())
+            for n, k, plain in param_names(masked, text, pstart, pend):
+                kind = "loop" if k == 0 and plain else "other"
+                self._bind(n, Binder(kind, sid, span=(pstart, body_end), arr=m.group(1) if kind == "loop" else None))
+            loops.add(pstart)
+        for m in re.finditer(r"\bfunction\s*\*?\s*(%s)?\s*(?:<[^<>()]*>)?\s*\(" % IDENT, masked):
+            open_idx = m.end() - 1
+            close = close_paren(masked, open_idx)
+            brace = masked.find("{", close)
+            body_end = close_paren(masked, brace) if brace >= 0 else len(masked)
+            self._params(masked, text, sid, m.group(1), open_idx + 1, close, (open_idx, body_end))
+            if m.group(1):
+                self.functions.setdefault(m.group(1), []).append((sid, (open_idx, body_end)))
+                self._bind(m.group(1), Binder("other", sid))
+        for m in re.finditer(r"(?:\b(?:const|let|var)\s+(%s)\s*(?::[^=\n]{0,80})?=\s*)?(?:async\s*)?(?:\(([^()]*)\)|(?<![\w$.])(%s))\s*(?::[^=;{}]{0,80})?=>"
+                             % (IDENT, IDENT), masked):
+            pstart = m.start(2) if m.group(2) is not None else m.start(3)
+            pend = m.end(2) if m.group(2) is not None else m.end(3)
+            if pstart in loops:
+                continue
+            body_end = self._arrow_end(masked, m.end())
+            fname = m.group(1)
+            self._params(masked, text, sid, fname, pstart, pend, (pstart, body_end))
+            if fname:
+                self.functions.setdefault(fname, []).append((sid, (pstart, body_end)))
+        # 宣言・代入
+        for m in re.finditer(r"(?<![\w$.])(?:(const|let|var)\s+)?(%s)\s*(?::[^=\n;]{0,80})?=(?![=>])" % IDENT, masked):
+            name = m.group(2)
             if name in ("const", "let", "var"):
                 continue
             a = m.end()
             end = statement_end(masked, a, text=text)
-            self.bindings.setdefault(name, []).append(text[a:end])
-        for m in re.finditer(r"(?:(?<=[{,])|(?<=[{,]\s)|^)\s*['\"]?(%s)['\"]?\s*(\??):(?!:)" % IDENT, masked, re.M):
-            if m.group(2):
-                continue  # `prop?: 型` は型注釈
-            a = m.end()
-            b = top_level_split(masked, a, statement_end(masked, a, stop_at_close=True, text=text), re.compile(r","))[0][1]
-            value = text[a:b].strip()
-            if TYPE_ONLY_RE.match(value):
+            rhs = text[a:end]
+            if re.match(r"\s*(?:async\s*)?(?:\([^()]*\)|%s)\s*(?::[^=;{}]{0,80})?=>" % IDENT, masked[a:end]) \
+                    or re.match(r"\s*(?:async\s+)?function\b", masked[a:end]):
+                self._bind(name, Binder("other", sid))  # 関数の名前は値として辿らない
                 continue
-            self.props.setdefault(m.group(1), []).append(value)
+            self._bind(name, Binder("decl", sid, rhs=rhs))
+        for m in re.finditer(r"\b(?:const|let|var)\s*([{\[])", masked):
+            close = close_paren(masked, m.start(1))
+            if re.match(r"\s*(?::[^=\n]{0,80})?=", masked[close + 1:close + 100]):
+                for n in ident_names(text[m.start(1):close + 1]):
+                    self._bind(n, Binder("other", sid))
+        for m in re.finditer(r"\b(?:const|let|var)\s+(%s)\s+(?:of|in)\b" % IDENT, masked):
+            self._bind(m.group(1), Binder("other", sid))
+        for m in re.finditer(r"\bcatch\s*\(\s*(%s)" % IDENT, masked):
+            self._bind(m.group(1), Binder("other", sid))
+        for m in re.finditer(r"\bimport\s+([^;]*?)\s+from\b", masked):
+            for n in ident_names(re.sub(r"\b\w+\s+as\b", "", m.group(1))):
+                self._bind(n, Binder("other", sid))
+
+    def _arrow_end(self, masked, after):
+        k = after
+        while k < len(masked) and masked[k].isspace():
+            k += 1
+        if k < len(masked) and masked[k] == "{":
+            return close_paren(masked, k) + 1
+        return statement_end(masked, k)
+
+    def _params(self, masked, text, sid, fname, a, b, span):
+        for n, k, plain in param_names(masked, text, a, b):
+            self._bind(n, Binder("param" if plain else "other", sid, span=span, func=fname, index=k))
 
 
 def statement_end(masked, a, stop_at_close=False, text=None):
@@ -461,12 +634,78 @@ def ternary_split(masked, a, b):
     return None
 
 
+def unwrap(text):
+    """右辺から `as const`・`satisfies`・`as 型`・括弧・computed(() => X)・ref(X) を外した本文。"""
+    t = text.strip()
+    for _ in range(6):
+        s = seg_of(t)
+        m = s.masked
+        parts = top_level_split(m, 0, len(m), re.compile(r"\s+as\s+|\s+satisfies\s+"))
+        if len(parts) > 1:
+            t = t[:parts[0][1]].strip()
+            continue
+        mm = re.match(r"(?:computed|ref|shallowRef|readonly|reactive)\s*(?:<[^<>()]*>)?\s*\(", m)
+        if mm and close_paren(m, mm.end() - 1) == len(m.rstrip()) - 1:
+            inner = t[mm.end():len(m.rstrip()) - 1].strip()
+            inner = re.sub(r"^\(\s*\)\s*=>\s*", "", inner)
+            t = inner
+            continue
+        if m[:1] == "(" and close_paren(m, 0) == len(m.rstrip()) - 1:
+            t = t[1:len(m.rstrip()) - 1].strip()
+            continue
+        break
+    return t
+
+
+def literal_object(text):
+    """オブジェクトのリテラルの {プロパティ: 値の本文}。リテラルでなければ None。展開（...）があれば、
+    書かれていないプロパティは分からないので、その名前は入れない（呼び出し側で未解決になる）。"""
+    t = unwrap(text)
+    s = seg_of(t)
+    m = s.masked
+    if not t.startswith("{") or close_paren(m, 0) != len(m.rstrip()) - 1:
+        return None
+    out = {}
+    for a, b in top_level_split(m, 1, len(m.rstrip()) - 1, re.compile(r",")):
+        part = t[a:b].strip()
+        if not part or part.startswith("..."):
+            continue
+        pm = s.masked[a:b]
+        mm = re.match(r"\s*(?:(%s)|(['\"])([^'\"]*)\2)\s*:" % IDENT, t[a:b])
+        if mm and ":" in pm:
+            key = mm.group(1) or mm.group(3)
+            out[key] = t[a + mm.end():b]
+        elif re.fullmatch(IDENT, part):
+            out[part] = part
+        # メソッド・計算したキー（[k]: v）などは入れない（その名前は呼び出し側で未解決になる）
+    return out
+
+
+def literal_array(text):
+    """配列のリテラルの要素の本文の一覧。リテラルでない・展開（...）を含むなら None。"""
+    t = unwrap(text)
+    s = seg_of(t)
+    m = s.masked
+    if not t.startswith("[") or close_paren(m, 0) != len(m.rstrip()) - 1:
+        return None
+    out = []
+    for a, b in top_level_split(m, 1, len(m.rstrip()) - 1, re.compile(r",")):
+        part = t[a:b].strip()
+        if not part:
+            continue
+        if part.startswith("..."):
+            return None
+        out.append(part)
+    return out
+
+
 class Resolver:
     """式 → 照合の型の一覧（WILD は任意の文字列）か、解けなければ None。"""
 
     def __init__(self, idx, ctx):
         self.idx = idx
         self.ctx = ctx
+        self.site = None  # 今解いている翻訳関数の呼び出しの (片, 位置)。位置で効く束縛の有効範囲の判定に使う
 
     def text(self, text, depth=0, seen=frozenset()):
         if text is None or depth > 8:
@@ -566,41 +805,91 @@ class Resolver:
         if not MEMBER_RE.match(expr.replace("?.", ".")):
             # 呼び出し・演算などの式は、その場で解ける形（文字列の組み合わせ）なら解く
             return self.text(expr, depth + 1, seen) if any(c in expr for c in "'\"`") else None
-        name = re.sub(r"\.value$", "", expr.replace("?.", "."))
-        if "." not in name:
-            out = set()
-            fns = idx.params.get(name, set())
-            if fns:
-                for fn in fns:
-                    args = idx.calls.get(fn, [])
-                    if fn in idx.exported or fn in idx.value_refs or not args:
-                        return None
-                    for arg in args:
-                        r = self.text(arg, depth + 1, seen)
-                        if r is None:
-                            return None
-                        out |= set(r)
-                return sorted(out)
-            values = idx.bindings.get(name)
-            if not values:
+        parts = re.sub(r"\.value$", "", expr.replace("?.", ".")).split(".")
+        if len(parts) == 1:
+            return self.name_values(parts[0], depth, seen)
+        if len(parts) == 2:
+            objs = self.object_sources(parts[0], depth, seen)
+            if objs is None:
                 return None
-            for v in values:
-                r = self.text(v, depth + 1, seen)
+            out = set()
+            for o in objs:
+                props = literal_object(o)
+                if props is None or parts[1] not in props:
+                    return None
+                r = self.text(props[parts[1]], depth + 1, seen)
                 if r is None:
                     return None
                 out |= set(r)
             return sorted(out)
-        prop = name.rsplit(".", 1)[1]
-        values = idx.props.get(prop)
-        if not values:
+        return None
+
+    def usable(self, b, depth):
+        """位置で効く束縛（引数・ループ変数）が、今の翻訳関数の呼び出しの位置で有効だと示せるか。"""
+        if depth != 0 or self.site is None:
+            return False
+        if b.template_only:
+            return self.idx.in_template(self.site[0])
+        return self.idx.inside(b, *self.site)
+
+    def name_values(self, name, depth, seen):
+        idx = self.idx
+        bs = idx.binders.get(name)
+        if not bs:
             return None
+        if all(b.kind == "decl" for b in bs):
+            return self.union([b.rhs for b in bs], depth, seen)
+        if len(bs) != 1:
+            return None
+        b = bs[0]
+        if b.kind == "param" and b.func and self.usable(b, depth) and b.func not in idx.exported \
+                and b.func not in idx.value_refs and len(idx.functions.get(b.func, ())) == 1:
+            calls = idx.calls.get(b.func)
+            if not calls or any(len(args) <= b.index for args in calls):
+                return None
+            return self.union([args[b.index] for args in calls], depth, seen)
+        if b.kind == "loop" and b.arr and self.usable(b, depth):
+            elements = self.array_elements(b.arr, seen)
+            return None if elements is None else self.union(elements, depth, seen)
+        return None
+
+    def union(self, texts, depth, seen):
         out = set()
-        for v in values:
-            r = self.text(v, depth + 1, seen)
+        for t in texts:
+            r = self.text(t, depth + 1, seen)
             if r is None:
                 return None
             out |= set(r)
         return sorted(out)
+
+    def decl_values(self, name):
+        """名前の束縛が全て右辺を持つ宣言なら右辺の一覧、そうでなければ None。"""
+        bs = self.idx.binders.get(name)
+        if not bs or not all(b.kind == "decl" for b in bs):
+            return None
+        return [b.rhs for b in bs]
+
+    def array_elements(self, name, seen):
+        rhs = self.decl_values(name)
+        if rhs is None:
+            return None
+        out = []
+        for r in rhs:
+            items = literal_array(r)
+            if items is None:
+                return None
+            out += items
+        return out
+
+    def object_sources(self, name, depth, seen):
+        """`name.prop` の name が指すオブジェクトのリテラルの一覧。同じ束縛だと示せなければ None。"""
+        rhs = self.decl_values(name)
+        if rhs is not None:
+            return [unwrap(r) for r in rhs]
+        bs = self.idx.binders.get(name) or []
+        if len(bs) == 1 and bs[0].kind == "loop" and bs[0].arr and self.usable(bs[0], depth):
+            return self.array_elements(bs[0].arr, seen)
+        return None
 
 
 def display_of(text):
@@ -642,6 +931,152 @@ class Ctx:
         return [k for k in pool if rx.match(k)]
 
 
+# ---------------------------------------------------------------------------------------------
+# 数え合わせ: 翻訳関数の呼び出しを、番人の索引とは別の素朴な走査で数える
+# ---------------------------------------------------------------------------------------------
+#
+# 番人の索引（片の切り出し・字句の伏せ・呼び出しの取り出し）のどこかに穴があっても、ここで数えた件数と合わなければ
+# 動的キーの行として台帳へ送る。黙って消える経路を構造上作れないようにするための検査。
+
+
+def naive_code(text):
+    """コメントを消し、文字列の中身を "" に置き換え、テンプレート文字列の補間の中の式だけを残した本文。"""
+    n = len(text)
+    buf = []
+
+    def code(i, interp):
+        depth = 0
+        while i < n:
+            c = text[i]
+            if text.startswith("//", i):
+                j = text.find("\n", i)
+                i = n if j < 0 else j
+                continue
+            if text.startswith("/*", i):
+                j = text.find("*/", i + 2)
+                i = n if j < 0 else j + 2
+                buf.append(" ")
+                continue
+            if c in "'\"":
+                j = i + 1
+                while j < n and text[j] != c and text[j] != "\n":
+                    j += 2 if text[j] == "\\" else 1
+                buf.append('""')
+                i = j + 1
+                continue
+            if c == "`":
+                i = template(i + 1)
+                buf.append('""')
+                continue
+            if interp:
+                if c == "{":
+                    depth += 1
+                elif c == "}":
+                    if depth == 0:
+                        return i + 1
+                    depth -= 1
+            buf.append(c)
+            i += 1
+        return i
+
+    def template(i):
+        while i < n and text[i] != "`":
+            if text[i] == "\\":
+                i += 2
+                continue
+            if text.startswith("${", i):
+                buf.append(" ; ")
+                i = code(i + 2, True)
+                buf.append(" ; ")
+                continue
+            i += 1
+        return i + 1
+
+    code(0, False)
+    return "".join(buf)
+
+
+def naive_aliases(code):
+    names = {n: canonical(n) for n in T_CALLS}
+    names.update(i18n_aliases(naive_code(code)))
+    return names
+
+
+def naive_count_code(code, aliases):
+    """スクリプト・式の中の翻訳関数（別名を含む）の、引数のある呼び出しの数 {元の名前: 件数}。関数の定義は数えない。"""
+    out = collections.Counter()
+    cleaned = naive_code(code)
+    for m in re.finditer(r"(?<![\w$])(%s)\s*(?:<[^<>()]*>)?\s*\((?!\s*\))" % IDENT, cleaned):
+        name = m.group(1)
+        if name not in aliases:
+            continue
+        if re.search(r"\bfunction\s*\*?\s*$", cleaned[max(0, m.start() - 12):m.start()]):
+            continue
+        out[aliases[name]] += 1
+    return out
+
+
+NAIVE_TAG_RE = re.compile(r"""<[A-Za-z][\w\-.:]*((?:[^>"']|"[^"]*"|'[^']*')*)>""")
+NAIVE_ATTR_RE = re.compile(r"""([^\s=/>"']+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+
+
+def naive_count_template(tpl, aliases):
+    """テンプレートの翻訳関数の呼び出しと keypath の数。HTML のコメント・静的な属性値・地の文は数えない。"""
+    out = collections.Counter()
+    tpl = re.sub(r"<!--.*?-->", lambda m: " " * len(m.group(0)), tpl, flags=re.S)
+    for tm in NAIVE_TAG_RE.finditer(tpl):
+        for am in NAIVE_ATTR_RE.finditer(tm.group(1)):
+            name = am.group(1)
+            value = am.group(2) if am.group(2) is not None else am.group(3)
+            bound = name.startswith((":", "@", "#", "v-"))
+            base = re.sub(r"^(?::|v-bind:)", "", name)
+            if base == KEYPATH:
+                out[KEYPATH] += 1
+            if bound:
+                out += naive_count_code(value, aliases)
+    rest = NAIVE_TAG_RE.sub(lambda m: " " * len(m.group(0)), tpl)
+    for mm in re.finditer(r"\{\{(.*?)\}\}", rest, re.S):
+        out += naive_count_code(mm.group(1), aliases)
+    return out
+
+
+def naive_count(sf, aliases):
+    if not sf.is_vue:
+        return naive_count_code(sf.text, aliases)
+    out = collections.Counter()
+    for _off, body in sf.scripts:
+        out += naive_count_code(body, aliases)
+    out += naive_count_template(sf.template, aliases)
+    return out
+
+
+def reconcile(rel, idx, sf):
+    """{(ファイル, 対象): 件数}: 素朴な走査と番人の索引で、翻訳関数の呼び出しの数が合わないもの。"""
+    guard = collections.Counter(name for _arg, name, _sid, _pos in idx.t_args)
+    scripts = sf.text if not sf.is_vue else "\n".join(body for _off, body in sf.scripts)
+    naive = naive_count(sf, naive_aliases(scripts))
+    out = {}
+    for name in sorted(set(guard) | set(naive)):
+        diff = naive[name] - guard[name]
+        if diff > 0:
+            out[(rel, f"<数え合わせ {name}: 番人が取りこぼした呼び出し>")] = diff
+        elif diff < 0:
+            out[(rel, f"<数え合わせ {name}: 素朴な走査に無い呼び出し>")] = -diff
+    return out
+
+
+def is_passthrough(idx, arg, sid, pos):
+    """`const t = (key) => $i18n.t(key)` の中の `key` か。その名前の束縛が全て翻訳関数の名前の包みの素の引数で、
+    呼び出しの位置がそのどれかの中だと示せるときだけ。"""
+    name = arg.strip()
+    bs = idx.binders.get(name)
+    if not re.fullmatch(IDENT, name) or not bs:
+        return False
+    if not all(b.kind == "param" and b.func in idx.aliases and b.index == 0 for b in bs):
+        return False
+    return any(idx.inside(b, sid, pos) for b in bs)
+
+
 def scan_fe(root, ctx):
     """({キー: 参照する到達ファイルの集合}, {(ファイル, 式): 件数})。"""
     fe = os.path.normpath(os.path.join(root, FE_REL))
@@ -656,14 +1091,11 @@ def scan_fe(root, ctx):
         idx = FileIndex(sf, rel)
         res = Resolver(idx, ctx)
         keys = set()
-        # 翻訳関数・keypath: 解けたら照合、解けなければ動的キー（翻訳関数の包みの中の素通しは呼び出し側で照合済み）
-        bare = {}
-        for arg, _name in idx.t_args:
-            bare[arg.strip()] = bare.get(arg.strip(), 0) + 1
-        passthrough = {p for p, n in idx.wrappers.items() if p not in idx.bindings and bare.get(p) == n}
-        for arg, name in idx.t_args:
-            if arg.strip() in passthrough:
-                continue
+        # 翻訳関数・keypath: 解けたら照合、解けなければ動的キー
+        for arg, name, sid, pos in idx.t_args:
+            res.site = (sid, pos)
+            if is_passthrough(idx, arg, sid, pos):
+                continue  # 翻訳関数の包みの中の素通し（包みの呼び出し側を翻訳関数の呼び出しとして照合している）
             pats = res.text(arg)
             if pats is None:
                 k = (rel, display_of(arg))
@@ -671,12 +1103,17 @@ def scan_fe(root, ctx):
                 continue
             for pat in pats:
                 keys.update(ctx.match(pat, subtree=name in SUBTREE_CALLS))
+        res.site = None
+        # 数え合わせ: 素朴な走査と件数が合わない呼び出しは、全て動的キーとして台帳へ
+        for k, n in reconcile(rel, idx, sf).items():
+            dynamic[k] = dynamic.get(k, 0) + n
         # 翻訳関数に渡さない文字列: `.` を含み実在のキーに当たるもの（テンプレートは解けたものだけ）
-        for s, kind in idx.segs:
+        for sid, (s, kind, *_rest) in enumerate(idx.segs):
             if kind in ("keypath", "keypath-bound"):
                 continue
             lits = [(0, len(s.text), s.text)] if kind == "static" else s.lits
-            for _a, _b, v in lits:
+            for la, _b, v in lits:
+                res.site = (sid, la)
                 if "\x00" not in v:
                     if "." in v and v in ctx.msgs:
                         keys.add(v)
@@ -1066,7 +1503,8 @@ def default_reason(kind, target, msgs_keys=frozenset()):
             return "要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認）"
         return "要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）"
     if kind == KIND_DYNAMIC:
-        return "要確認: 展開できない。" + dynamic_reason(target.split(" ", 1)[1] if " " in target else target)
+        why = dynamic_reason(target.split(" ", 1)[1] if " " in target else target)
+        return why if why.startswith("要対応") else "要確認: 展開できない。" + why
     if kind == KIND_MARK:
         return "要確認: BE の分類表の印を確かめる"
     return "要確認: 範囲内での参照の実効を確かめる（S5d の凍結表と同じ）"
@@ -1075,6 +1513,8 @@ def default_reason(kind, target, msgs_keys=frozenset()):
 def dynamic_reason(expr):
     """展開できない動的キーの式の形ごとの理由（キー文字列そのものが到達ファイルに書かれていれば、文言として別に数えている）。"""
     tail = "（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）"
+    if expr.startswith("<数え合わせ"):
+        return "要対応: 素朴な走査と番人の索引で翻訳関数の呼び出しの数が合わない（番人の索引の穴。直すまで台帳に載せる）"
     if "asParameters<typeofrt>" in expr:
         return "tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）"
     if re.search(r"(?i)error|errors\.|failure|STALE_MESSAGE_KEYS|UNKNOWN_OUTCOME_KEYS|OUTCOME_KEYS|REASON_KEYS", expr):

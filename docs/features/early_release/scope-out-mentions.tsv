@@ -354,6 +354,7 @@
 文言	tournament.entry.error.TOUR_020	大会	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
 文言	tournament.roster.error.TOUR_064	試合	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
 文言	tournamentFee.pageTitle	大会	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+動的キー	components/BackgroundColorPicker.vue ${color.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/BackgroundColorPicker.vue ${labelKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/BaseSidebar.vue ${category.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/BaseSidebar.vue ${item.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
@@ -377,11 +378,22 @@
 動的キー	components/ScopeGuideContent.vue ${guideKey('intro')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/ScopeGuideContent.vue ${guideKey(`qa${index}Answer`)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/action-memo/ActionMemoCard.vue ${key}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/action-memo/ActionMemoCard.vue ${moodInfo.i18nKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/action-memo/MoodChart.vue ${bar.i18nKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/admin/AdminMenuCardGroups.vue ${item.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/announcement/BroadcastStep2Channel.vue ${ch.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/contact/ContactPrivacyForm.vue ${opt.label}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/contact/UserHandleInput.vue ${validationError}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardAdminWidgetGrid.vue ${w.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/dashboard/DashboardOrgPanel.vue ${errorKey}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardPersonalAccordion.vue ${section.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardPersonalAccordion.vue ${widget.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/dashboard/DashboardPersonalWidgetGrid.vue ${widget.descriptionKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/dashboard/DashboardPersonalWidgetGrid.vue ${widget.labelKey}	展開できない	5	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardScopeAccordion.vue ${section.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardScopeAccordion.vue ${widget.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardScopeCarousel.vue ${p.labelKey}	展開できない	2	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardScopeCarousel.vue ${target.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/dashboard/DashboardScopePreviewModal.vue ${String(field.value)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/dashboard/DashboardTeamPanel.vue ${errorKey}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/dashboard/ScopeActionRequiredWidget.vue ${errorKey}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
@@ -393,16 +405,20 @@
 動的キー	components/effort/EffortSharePanel.vue ${o.labelKey}	展開できない	2	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/effort/EffortSharePanel.vue ${status.key}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/effort/EffortSharePanel.vue ${status.noteKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/event/advanceNotice/AbsenceNoticeDialog.vue ${opt.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/inbox/InboxList.vue ${preset.i18nKey}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/inbox/InboxList.vue ${priorityI18nKey(item.priority)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/inbox/InboxList.vue ${priorityI18nKey(priority)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/inbox/InboxList.vue ${sourceTypeI18nKey(item.sourceType)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/inbox/InboxList.vue ${sourceTypeI18nKey(sourceType)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/inbox/InboxList.vue ${suggestionKeyI18nKey(suggestion.suggestionKey)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/inbox/InboxList.vue ${tab.i18nKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/inbox/InboxSuggestionChip.vue ${suggestionKeyI18nKey(props.suggestion.suggestionKey)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/landing/v2/LpFeatureDialog.vue ${itemasParameters<typeofrt>[0]}	展開できない	3	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
 動的キー	components/landing/v2/LpFinalCta.vue ${faqAnswerKey(id)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/landing/v2/LpHero.vue ${segasParameters<typeofrt>[0]}	展開できない	1	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
 動的キー	components/landing/v2/LpPwaGuideModal.vue ${stepKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/landing/v2/LpPwaGuideModal.vue ${tab.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/landing/v2/LpPwaInstall.vue ${pasParameters<typeofrt>[0]}	展開できない	1	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
 動的キー	components/landing/v2/LpUseCaseDialog.vue ${itemasParameters<typeofrt>[0]}	展開できない	2	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
 動的キー	components/landing/v2/LpVisionDialog.vue ${itemasParameters<typeofrt>[0]}	展開できない	1	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
@@ -412,9 +428,10 @@
 動的キー	components/legal/CommerceDisclosureContent.vue ${e.valueasParameters<typeofrt>[0]}	展開できない	1	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
 動的キー	components/legal/TermsContent.vue ${casParameters<typeofrt>[0]}	展開できない	1	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
 動的キー	components/legal/TermsContent.vue ${s.titleasParameters<typeofrt>[0]}	展開できない	1	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
+動的キー	components/payment/NotificationCreditSavedCards.vue ${attestation.label}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/proxy/ProxyConsentListItem.vue ${consentMethodKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/proxy/ProxyConsentListItem.vue ${key}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
-動的キー	components/safety/SafetyCheckDetail.vue ${successKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/pwa/IosInstallGuideModal.vue ${step.labelKey}	展開できない	2	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/schedule-keep/ScheduleKeepCard.vue ${lockedHintKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/schedule-keep/ScheduleKeepCard.vue ${originHintKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/schedule-keep/ScheduleKeepCard.vue ${statusKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
@@ -437,7 +454,9 @@
 動的キー	composables/useAnnouncementFeed.ts ${key}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	composables/useApi.ts ${key}	展開できない	3	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	composables/useChatChannelEventListener.ts ${messageKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	composables/useDashboardWidgets.ts ${key}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	composables/useDialogDismissal.ts ${key}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	composables/useErrorHandler.ts ${matched.key}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	composables/useFollowSelfStatus.ts ${key}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	composables/useMyCalendarData.ts ${l.scopeNameKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	composables/useMyCalendarData.ts ${messageKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
@@ -456,15 +475,19 @@
 動的キー	pages/admin/permission-groups.vue ${STALE_MESSAGE_KEYS.group[error.kind]}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/admin/permission-groups.vue ${STALE_MESSAGE_KEYS.group[kind]}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/admin/permission-groups.vue ${UNKNOWN_OUTCOME_KEYS.groupDuplicate}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/admin/permission-groups.vue ${key}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/blog/posts/[id]/edit.vue ${autoSaveSuspendedMessageKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/blog/posts/[id]/edit.vue ${saveFailureMessageKey.value}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/blog/posts/[id]/edit.vue ${saveFailureMessageKey}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/calendar.vue ${opt.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/features/[slug].vue ${itemasParameters<typeofrt>[0]}	展開できない	2	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
 動的キー	pages/forgot-password.vue ${errors.email}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/my/effort-records.vue ${effortShareStatus(r.share)!.key}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/my/effort-records.vue ${f.labelKey}	展開できない	2	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/my/effort-records.vue ${key}	展開できない	4	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/my/effort-records.vue ${rangeErrorKey}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/organizations/[slug]/admin/index.vue ${card.descKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/organizations/[slug]/admin/index.vue ${card.titleKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/parental-consent/pending.vue ${inviteErrorKey}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/register.vue ${errors.birthDate}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/register.vue ${errors.displayName}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
@@ -478,9 +501,12 @@
 動的キー	pages/settings/navigation.vue ${element.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/settings/navigation.vue ${pinnedItem.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/settings/security.vue ${registerError.value}	展開できない	3	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/teams/[slug]/admin/index.vue ${card.descKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/teams/[slug]/admin/index.vue ${card.titleKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/use-cases/[slug].vue ${itemasParameters<typeofrt>[0]}	展開できない	4	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
 動的キー	pages/use-cases/[slug].vue ${legacyProseKey('desc')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/use-cases/[slug].vue ${legacyProseKey('detail')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	stores/useNavSettingsStore.ts ${key}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	utils/resolveApiErrorMessage.ts ${chartKey}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	utils/resolveApiErrorMessage.ts ${loyaltyKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	utils/resolveApiErrorMessage.ts ${tournamentKey}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）

@@ -15,6 +15,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scope_out_mentions as som  # noqa: E402
@@ -479,6 +480,37 @@ COLLECTION_CASES = [
     ("包みの引数と同じ名前を別の呼び出しにも渡していれば素通しとみなさない",
      "const t = (key: string) => useNuxtApp().$i18n.t(key)\nconst w = keys.map((key) => te(key))\n",
      {}, ["${key}"]),
+    # --- Codex 検分 2 回目（#6697）---
+    ("P1 テンプレート文字列の補間の中の翻訳関数",
+     "const v = `${t('guide.intro')}`\nconst w = `a ${`b ${tm('guide.steps')}`}`\n",
+     {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
+    ("P1 補間の中の解けない翻訳関数は動的キー",
+     "const v = `x ${t(props.k)}`\n",
+     {}, ["${props.k}"]),
+    ("P2 別のオブジェクトの同じ名前のプロパティでは確定しない",
+     "const items = [{ labelKey: 'guide.title' }]\nconst v = t(props.labelKey)\n",
+     {}, ["${props.labelKey}"]),
+    ("P2 同じ束縛のオブジェクトのプロパティは確定する",
+     "const cfg = { k: 'guide.intro', other: 1 }\nconst v = t(cfg.k)\n",
+     {"guide.intro": "試合"}, []),
+    ("P2 展開（...）のあるオブジェクトに無いプロパティは確定しない",
+     "const cfg = { ...base, j: 'guide.title' }\nconst v = t(cfg.k)\n",
+     {}, ["${cfg.k}"]),
+    ("P2 ループ変数の元が解けない配列なら確定しない",
+     "const v = rows.map((i) => t(i.labelKey))\nconst items = [{ labelKey: 'guide.title' }]\n",
+     {}, ["${i.labelKey}"]),
+    ("P2 tm の別名は部分木ごと照合する",
+     "const { tm: messages, te: has, rt: render } = useI18n()\nconst v = messages('guide')\nconst w = has(`${p}.x`) && render(q)\n",
+     {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, ["${p}.x", "${q}"]),
+    ("P2 tm を代入した別名も部分木ごと照合する",
+     "const i18n = useI18n()\nconst msgs = i18n.tm\nconst v = msgs('guide')\n",
+     {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
+    ("同じ名前の別の束縛があれば関数の引数で確定しない",
+     "const label = (k: string) => t(`guide.${k}`)\nlabel('title')\nconst w = list.map((k) => t(`guide.${k}`))\n",
+     {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
+    ("関数の外で同じ名前を使っても引数で確定しない",
+     "function label(k: string) { return k }\nlabel('guide.title')\nconst v = t(k)\n",
+     {}, ["${k}"]),
     ("te・rt・$t も翻訳関数",
      "const v = te(`${p}.x`) && rt(`${q}.y`) && $t(`${r}.z`)\n",
      {}, ["${p}.x", "${q}.y", "${r}.z"]),
@@ -490,10 +522,52 @@ TEMPLATE_CASES = [
     ("i18n-t の束縛した keypath が解けなければ動的キー",
      '<template><i18n-t :keypath="props.k" /></template>\n',
      {}, ["${props.k}"]),
+    ("P1 テンプレートの式の補間の中の翻訳関数",
+     '<template><span>{{ `${t(\'guide.intro\')}` }}</span></template>\n',
+     {"guide.intro": "試合"}, []),
+    ("v-for の元が同じファイルの配列なら要素のプロパティを辿る",
+     '<script setup lang="ts">\nconst items = [{ k: \'guide.intro\' }]\n</script>\n'
+     '<template><p v-for="it in items" :key="it.k">{{ t(it.k) }}</p></template>\n',
+     {"guide.intro": "試合"}, []),
+    ("スロットの引数は辿らない",
+     '<template><X #default="{ it }">{{ t(it.k) }}</X></template>\n',
+     {}, ["${it.k}"]),
     ("テンプレートの式の中の翻訳関数",
      '<template><span :title="t(`gui${s}.intro`)">{{ $t(x.y) }}</span></template>\n',
      {"guide.intro": "試合"}, ["${x.y}"]),
 ]
+
+
+NAIVE_CASES = [
+    # (名前, 本文, 翻訳関数の名前, 期待する {正規化した名前: 件数})
+    ("コメントと文字列の中は数えない",
+     "// t('a.b')\n/* t('c') */ const s = \"t('x')\" + 't(y)'\n", {"t"}, {}),
+    ("補間の中は数える（入れ子も）",
+     "const v = `${t('a.b')} ${`${tm('c')}`}`\n", {"t", "tm"}, {"t": 1, "tm": 1}),
+    ("メンバー呼び出し・$t・型引数",
+     "i18n.global.t('a'); useNuxtApp().$i18n.te('b'); $t('c'); t<string>('d')\n", {"t", "te", "$t"},
+     {"t": 3, "te": 1}),
+    ("関数の定義は数えない",
+     "function t(key: string) { return key }\nconst x = { t: 1 }\nt('a')\n", {"t"}, {"t": 1}),
+    ("別名は元の関数の名前で数える",
+     "const { tm: m, t: tr } = useI18n()\nm('a'); tr('b')\n", None, {"tm": 1, "t": 1}),
+]
+
+
+class NaiveCountTest(unittest.TestCase):
+    """数え合わせの素朴な走査（番人の索引とは別の実装）。"""
+
+    def test_スクリプトの素朴な数え上げ(self):
+        for name, code, names, want in NAIVE_CASES:
+            with self.subTest(name=name):
+                aliases = som.naive_aliases(code) if names is None else {n: som.canonical(n) for n in names}
+                self.assertEqual(dict(som.naive_count_code(code, aliases)), want)
+
+    def test_テンプレートの素朴な数え上げ(self):
+        tpl = ('<!-- {{ t(\'z\') }} --><i18n-t keypath="a.b" /><i18n-t :keypath="k" />'
+               '<p :title="t(\'c\')" title="t(\'not\')">{{ $t(`${t(\'d\')}`) }} t(\'text\')</p>')
+        self.assertEqual(dict(som.naive_count_template(tpl, {"t": "t", "$t": "t"})),
+                         {"keypath": 2, "t": 3})
 
 
 class CollectionPathTest(FixtureTest):
@@ -512,6 +586,34 @@ class CollectionPathTest(FixtureTest):
             with self.subTest(name=name):
                 self.run_case('<script setup lang="ts">\nconst { t, te, tm, rt } = useI18n()\n' + code + "</script>\n",
                               want_text, want_dynamic)
+
+    def test_数え合わせ_番人が取りこぼした呼び出しは動的キーになる(self):
+        self.page('<script setup lang="ts">\nconst { t } = useI18n()\nconst a = t(\'guide.title\')\nconst b = t(\'plain.ok\')\n</script>\n')
+        original = som.FileIndex.__init__
+
+        def lossy(this, sf, rel):
+            original(this, sf, rel)
+            if rel == F:
+                this.t_args = this.t_args[:-1]  # 番人の索引に穴がある状態を作る
+        with mock.patch.object(som.FileIndex, "__init__", lossy):
+            found = self.scan()
+        rows = {t: r for (k, t), r in found.items() if k == som.KIND_DYNAMIC}
+        self.assertEqual(list(rows), [F + " <数え合わせ t: 番人が取りこぼした呼び出し>"])
+        self.assertEqual(rows[F + " <数え合わせ t: 番人が取りこぼした呼び出し>"]["count"], 1)
+        # 穴が無ければ行は出ない
+        self.assertEqual([t for (k, t) in self.scan() if k == som.KIND_DYNAMIC], [])
+
+    def test_数え合わせ_素朴な走査より多い呼び出しも行になる(self):
+        self.page('<script setup lang="ts">\nconst { t } = useI18n()\nconst a = t(\'guide.title\')\n</script>\n')
+        original = som.FileIndex.__init__
+
+        def extra(this, sf, rel):
+            original(this, sf, rel)
+            if rel == F:
+                this.t_args = this.t_args + [this.t_args[0]]
+        with mock.patch.object(som.FileIndex, "__init__", extra):
+            found = self.scan()
+        self.assertIn((som.KIND_DYNAMIC, F + " <数え合わせ t: 素朴な走査に無い呼び出し>"), found)
 
     def test_テンプレートの経路(self):
         for name, body, want_text, want_dynamic in TEMPLATE_CASES:
