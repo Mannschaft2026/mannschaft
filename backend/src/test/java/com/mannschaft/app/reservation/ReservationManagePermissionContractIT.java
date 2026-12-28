@@ -218,7 +218,7 @@ class ReservationManagePermissionContractIT extends AbstractMySqlIntegrationTest
         MockHttpServletRequestBuilder request = switch (mutation) {
             case CREATE -> json(post(path), payload);
             case UPDATE -> json(patch(path + "/" + blockId), payload);
-            case DELETE -> delete(path + "/" + blockId).with(csrf());
+            case DELETE -> delete(path + "/" + blockId);
         };
         try {
             return mockMvc.perform(request.with(authentication(new UsernamePasswordAuthenticationToken(
@@ -235,9 +235,11 @@ class ReservationManagePermissionContractIT extends AbstractMySqlIntegrationTest
     }
 
     private List<String> lifecycleBlockReasons(BlockLifecycleFixture fixture) {
-        return new TransactionTemplate(lifecycleTransactionManager).execute(status -> em.createNativeQuery(
-                        "SELECT reason FROM reservation_blocked_times WHERE team_id=:id ORDER BY id", String.class)
-                .setParameter("id", fixture.team()).getResultList());
+        return new TransactionTemplate(lifecycleTransactionManager).execute(status -> {
+            List<?> rows = em.createNativeQuery("SELECT reason FROM reservation_blocked_times WHERE team_id=:id ORDER BY id")
+                    .setParameter("id", fixture.team()).getResultList();
+            return rows.stream().map(String.class::cast).toList();
+        });
     }
 
     private void assertLifecycleParentDeleted(BlockLifecycleFixture fixture) {
