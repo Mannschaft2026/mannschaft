@@ -26,10 +26,11 @@ const selectedMatchId = ref<number | null>(null)
 // （将来的には参加試合一覧 API から取得）
 onMounted(() => {
   const qMatch = route.query.matchId
-  if (qMatch) {
-    selectedMatchId.value = Number(qMatch)
-    loadRoster(Number(qMatch))
-  }
+  if (typeof qMatch !== 'string' || !/^[0-9]+$/.test(qMatch)) return
+  const matchId = Number(qMatch)
+  if (!Number.isSafeInteger(matchId) || matchId <= 0) return
+  selectedMatchId.value = matchId
+  void loadRoster(matchId)
 })
 
 // composable（内部で useToast を inject する）は setup で 1 回だけ取得し、試合 ID は実行時に ref から読む
