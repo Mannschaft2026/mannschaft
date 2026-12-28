@@ -149,6 +149,12 @@ BASE_FILES = {
     "backend/src/main/java/com/mannschaft/app/template/FeatureDisplayCatalog.java": FEATURE_DISPLAY,
     "backend/src/main/resources/db/migration/V1.001__modules.sql": MIGRATION_MODULES,
     "backend/src/main/resources/db/migration/V1.002__permissions.sql": MIGRATION_PERMISSIONS,
+    "backend/src/main/resources/application.yml":
+        "spring:\n  flyway:\n    enabled: true\n    locations: classpath:db/migration,classpath:db/migration-baseline\n",
+    "backend/src/main/resources/db/migration-baseline/README.txt": "B ファイルの置き場\n",
+    # Flyway の命名に合わない（適用されない）ファイルは読まない
+    "backend/src/main/resources/db/migration/rollback/V1.001_rollback.sql":
+        "INSERT INTO permissions (name) VALUES ('NOT_APPLIED');\n",
     # 範囲内のパッケージ（team）が範囲外の権限名を参照する（S5d の凍結表に当たる）。コメントの中は数えない
     "backend/src/main/java/com/mannschaft/app/team/TeamShiftSettingsController.java":
         'class A {\n  // "MANAGE_FILES" はコメント\n  String p = "MANAGE_SHIFTS";\n}\n',
@@ -225,6 +231,21 @@ class FixtureTest(unittest.TestCase):
         # S5d の凍結表: 範囲内の team パッケージの参照だけ（コメント・範囲外パッケージは数えない）
         refs = sorted(t for (k, t) in found if k == som.KIND_PERMISSION_REF)
         self.assertEqual(refs, ["team/TeamShiftSettingsController.java: MANAGE_SHIFTS"])
+
+    def test_権限名参照_字句の段で文字列とコメントを切り分ける(self):
+        # S5d の素朴な走査はコメントを先に消すので、文字列の中の `//`・`/*` の後ろを落とす。番人は同じ字句処理で切り分ける
+        build(self.root, {
+            "backend/src/main/java/com/mannschaft/app/team/TeamLexer.java":
+                'class C {\n  String u = "https://x"; String a = "MANAGE_SHIFTS";\n'
+                '  String c = "/*"; String d = "MANAGE_FILES"; // "*/"\n'
+                '  String b = "jobs\\u002emanage";\n}\n',
+            "backend/src/main/java/com/mannschaft/app/team/TeamBlock.java":
+                'class D {\n  String e = """\n      MANAGE_FILES""";\n}\n',
+        })
+        refs = sorted(t for (k, t) in self.scan() if k == som.KIND_PERMISSION_REF)
+        self.assertEqual(refs, ["team/TeamBlock.java: MANAGE_FILES", "team/TeamLexer.java: MANAGE_FILES",
+                                "team/TeamLexer.java: MANAGE_SHIFTS", "team/TeamLexer.java: jobs.manage",
+                                "team/TeamShiftSettingsController.java: MANAGE_SHIFTS"])
 
     def test_新しい言及を足すと赤_台帳に載せれば緑(self):
         self.write()
@@ -460,7 +481,14 @@ class FixtureTest(unittest.TestCase):
                                           "ON p.id = rp.permission_id WHERE p.name = 'A';", set()),
             ("列の修飾として読む", "DELETE FROM role_permissions WHERE permission_id IN "
                                 "(SELECT id FROM permissions WHERE permissions.name = 'A');", set()),
-            ("対象の表名を含む別の表名・文字列", "INSERT INTO role_permissions (x) VALUES ('permissions');", set()),
+            ("対象の表名を含む別の表名", "INSERT INTO role_permissions (x) VALUES ('perm');", set()),
+            # --- Codex 検分 6 回目: 字句の許可リスト ---
+            ("対象の表名の無い実行されるコメント", "/*!40101 SET NAMES utf8mb4 */;\nINSERT INTO permissions (name) VALUES ('A');",
+             {"A"}),
+            ("普通のコメントの中の表名", "-- permissions へ足す\n# permissions\n/* permissions */\n"
+                                     "INSERT INTO roles (name) VALUES ('x');", set()),
+            ("information_schema で表名を調べる", "SELECT COUNT(*) FROM information_schema.tables "
+                                              "WHERE table_schema = DATABASE() AND table_name = 'permissions';", set()),
         ]
         for name, sql, want in ok:
             with self.subTest(name=name):
@@ -498,6 +526,22 @@ class FixtureTest(unittest.TestCase):
             ("トリガー", "CREATE TRIGGER trg BEFORE INSERT ON permissions FOR EACH ROW SET NEW.name = 'B';"),
             ("WITH で始まる文", "WITH s AS (SELECT 1) INSERT INTO permissions (name) VALUES ('A');"),
             ("カンマで並べた FROM", "INSERT INTO x (a) SELECT p.id FROM roles r, permissions p;"),
+            # --- Codex 検分 6 回目 ---
+            ("実行されるコメントの中の INSERT（Codex の例）", "/*!80000 INSERT INTO permissions (name) VALUES ('A') */;"),
+            ("オプティマイザのヒントの中の表名", "INSERT INTO x (a) SELECT /*+ BKA(permissions) */ 1;"),
+            ("DELETE ... USING（Codex の例）", "DELETE FROM p USING role_permissions rp JOIN permissions p "
+                                            "ON p.id = rp.permission_id WHERE p.name = 'A';"),
+            ("DELETE ... USING で別の表から消す", "DELETE FROM rp USING role_permissions rp JOIN permissions p "
+                                              "ON p.id = rp.permission_id;"),
+            ("DELETE IGNORE", "DELETE IGNORE FROM permissions WHERE name = 'A';"),
+            ("DELETE LOW_PRIORITY の多表", "DELETE LOW_PRIORITY rp FROM role_permissions rp JOIN permissions p "
+                                         "ON p.id = rp.permission_id;"),
+            ("DELETE 別名.* の多表", "DELETE p.* FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id;"),
+            ("値の文字列にエスケープ", "INSERT INTO permissions (name) VALUES ('MANAGE\\_X');"),
+            ("値の文字列に引用符の重ね", "INSERT INTO permissions (name) VALUES ('MANAGE''X');"),
+            ("値が二重引用符", 'INSERT INTO permissions (name) VALUES ("A");'),
+            ("動的 SQL の文字列の中の表名", "SET @s = CONCAT('INSERT INTO ', 'permissions', ' (name) VALUES (1)');"),
+            ("Flyway のプレースホルダ", "INSERT INTO ${perm_table} (name) VALUES ('A');"),
         ]
         for name, sql in bad:
             with self.subTest(name=name), self.assertRaises(SystemExit):
@@ -507,6 +551,27 @@ class FixtureTest(unittest.TestCase):
         # 字句の解析が文を落としても、独立に数えた「対象の表名が出てくる文」の数と食い違えば止まる
         with mock.patch.object(som, "sql_statements", lambda text: []), self.assertRaises(SystemExit):
             som.sql_column_values("INSERT INTO permissions (name) VALUES ('A');", "permissions", "name", "x.sql")
+
+    def test_SQL_Flywayの全ての場所を読む(self):
+        build(self.root, {
+            "backend/src/main/resources/db/migration-baseline/B2.000__baseline.sql":
+                "/*!40101 SET NAMES utf8mb4 */;\n"
+                "CREATE TABLE `permissions` (`id` bigint, `name` varchar(64)) ENGINE=InnoDB /*!50100 x */;\n"
+                "INSERT INTO `permissions` (`id`, `name`) VALUES (1, 'BASELINE_ONLY');\n",
+        })
+        marks = sorted(t for (k, t) in self.scan() if k == som.KIND_MARK)
+        self.assertEqual(marks, ["PermissionExtendedScope BASELINE_ONLY"])
+
+    def test_SQL_Flywayの場所を読めなければ止まる(self):
+        os.remove(os.path.join(self.root, "backend/src/main/resources/application.yml"))
+        with self.assertRaises(SystemExit):
+            self.scan()
+
+    def test_SQL_数え合わせはコメントも含めて独立に数える(self):
+        # 番人の字句処理がコメントを丸ごと落としても、生の本文で数えた表名の出現と食い違えば止まる
+        lossy = re.compile(som.SQL_TOKEN_RE.pattern.replace(r"/\*[!+]", r"/\*(?!x)"), re.S)
+        with mock.patch.object(som, "SQL_TOKEN_RE", lossy), self.assertRaises(SystemExit):
+            som.sql_column_values("/*!80000 INSERT INTO permissions (name) VALUES ('A') */;", "permissions", "name", "x.sql")
 
     def test_Javaの分類表_解釈できる形の表(self):
         ok = [
@@ -530,6 +595,10 @@ class FixtureTest(unittest.TestCase):
             'static final Map<String, String> X = Map.ofEntries(entry("a", "b"));',
             'static final Map<String, String> X = Map.of("a");',
             'static final List<String> X = Stream.concat(Set.of("a").stream(), Stream.of("b")).toList();',
+            # --- Codex 検分 6 回目: エスケープは復号せず止める ---
+            'static final Set<String> X = Set.of("A\\u005fB");',
+            'static final Set<String> X = Set.of("A"\\u002c "B");',
+            'static final Set<String> X = Set.of("A\\tB");',
         ]
         for code in bad:
             with self.subTest(code=code), self.assertRaises(SystemExit):
@@ -703,6 +772,18 @@ COLLECTION_CASES = [
     ("右辺の as の後ろを切り捨ててオブジェクトを確定しない",
      # 'guide.intro' は翻訳関数に渡さない文字列として数える。cfg.key は確定しない
      "const cfg = { key: 'guide.intro' } as Cfg || other\nconst v = t(cfg.key)\n", {"guide.intro": "試合"}, ["${cfg.key}"]),
+    # --- Codex 検分 6 回目: 確定してよい文字列は許可リストの文字だけ（エスケープは復号せず未解決） ---
+    ("P2-3 \\u のエスケープ（Codex の例）", "const v = t('guide\\u002eintro')\n", {}, ["guide\\u002eintro"]),
+    ("\\x のエスケープ", "const v = t('guide\\x2eintro')\n", {}, ["guide\\x2eintro"]),
+    ("\\u{} のエスケープ", "const v = t('guide\\u{2e}intro')\n", {}, ["guide\\u{2e}intro"]),
+    ("行の継続", "const v = t('guide.\\\nintro')\n", {}, ["guide.\\\\nintro"]),
+    ("テンプレートの固定部分のエスケープ", "const v = t(`guide\\u002e${'intro'}`)\n", {}, ["guide\\u002e${'intro'}"]),
+    ("許可リストに無い文字", "const v = t('guide intro')\n", {}, ["guide intro"]),
+    ("翻訳関数に渡さない文字列のエスケープは、復号しないので動的キー",
+     "const k = 'guide\\u002eintro'\n", {}, ["<字句 復号しない文字列: guide\\u002eintro>"]),
+    ("キーになりえない文字を含む文字列は数えない", "const a = 'x\\n'\nconst b = '([\\\\d.]+)'\nconst c = 'guide.\\tintro'\n", {}, []),
+    ("識別子のエスケープ", "const v = \\u0074('guide.intro')\n", {"guide.intro": "試合"}, ["<字句 識別子のエスケープ>"]),
+    ("正規表現の中の \\u は数えない", "const r = /[\\u3040-\\u9fff]+/g\n", {}, []),
     ("let の再代入があれば確定しない",
      "let k = 'guide.intro'\nk = props.k\nconst v = t(k)\n", {"guide.intro": "試合"}, ["${k}"]),
     ("分割代入での再代入があれば確定しない",
@@ -733,6 +814,10 @@ TEMPLATE_CASES = [
     ("i18n-t の静的な keypath（1 語を含む）",
      '<template><i18n-t keypath="guide.intro" /><i18n-t keypath="empty" /></template>\n',
      {"guide.intro": "試合", "empty": "有料"}, []),
+    ("i18n-t の静的な keypath の文字参照は復号しない",
+     '<template><i18n-t keypath="guide&#46;intro" /></template>\n', {}, ["guide&#46;intro"]),
+    ("テンプレートの式の文字参照は復号しない",
+     '<template><p>{{ t(\'guide&#46;intro\') }}</p></template>\n', {}, ["guide&#46;intro"]),
     ("i18n-t の束縛した keypath が解けなければ動的キー",
      '<template><i18n-t :keypath="props.k" /></template>\n',
      {}, ["${props.k}"]),

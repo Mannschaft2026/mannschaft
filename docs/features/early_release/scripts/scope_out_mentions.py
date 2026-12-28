@@ -60,7 +60,6 @@ SCOPE_OUT_ROUTES_REL = "docs/features/early_release/scope-out-routes.txt"
 SCOPE_IN_REL = "docs/features/early_release/scope-in.txt"
 WIDGETS_REL = "frontend/app/utils/extendedScopeWidgets.ts"
 APP_REL = "backend/src/main/java/com/mannschaft/app"
-MIGRATION_REL = "backend/src/main/resources/db/migration"
 MODULE_SCOPE_REL = APP_REL + "/template/ModuleExtendedScope.java"
 PERMISSION_SCOPE_REL = APP_REL + "/role/PermissionExtendedScope.java"
 NOTIFICATION_TYPE_REL = APP_REL + "/notification/NotificationType.java"
@@ -967,6 +966,51 @@ def literal_array(text):
     return out
 
 
+# 字句の許可リスト（JS / TS / Vue のテンプレート）:
+#   確定してよい文字列・テンプレートの固定部分は、中身が KEY_TEXT_RE の文字（キーに使う英数字・`.`・`_`・`-`）だけのもの。
+#   エスケープ（`\`）・HTML の文字参照（テンプレートの中。Vue が戻す）は復号せず、確定しない。
+#   翻訳関数に渡さない文字列は、キーになりえない（エスケープの外にキーに使わない文字がある・改行などに戻るエスケープ
+#   がある）と字句だけで示せるもの以外で、復号しないと分からないものは動的キーの「要対応」にする。
+#   識別子のエスケープ（`\uXXXX`）は正規表現のリテラルの中のもの以外を動的キーの「要対応」にする。
+KEY_TEXT_RE = re.compile(r"[A-Za-z0-9_.\-]*")
+KEY_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")
+HTML_REF_RE = re.compile(r"&(?:#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]*);")
+
+
+def lexical_class(text, html):
+    """文字列の固定部分の字句の判定: "plain"（エスケープ無し）/ "nokey"（キーになりえない）/ "unknown"（復号しないと分からない）。"""
+    unknown = False
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == "\\":
+            nxt = text[i + 1:i + 2]
+            if nxt in ("n", "r", "t", "b", "f", "v") or (nxt and nxt not in KEY_CHARS and nxt not in "\r\n\u2028\u2029"):
+                return "nokey"  # 制御文字かキーに使わない文字に戻る
+            unknown = True  # \u・\x・数字・行の継続・キーの文字に戻るエスケープ
+            i += 2
+            continue
+        if html and c == "&":
+            m = HTML_REF_RE.match(text, i)
+            if m:
+                unknown = True
+                i = m.end()
+                continue
+        if c not in KEY_CHARS:
+            return "nokey"
+        i += 1
+    return "unknown" if unknown else "plain"
+
+
+def regex_literal_spans(masked):
+    """正規表現のリテラルらしい範囲（同じ行の中で、式の始まりの位置の `/` から閉じる `/` まで）。"""
+    spans = []
+    for m in re.finditer(r"(?:^|(?<=[(,=:\[!&|?{};\n])|(?<=return))\s*(/(?![/*])(?:\\.|\[(?:\\.|[^\]\n])*\]|[^/\\\n\[])+/[a-z]*)",
+                         masked):
+        spans.append((m.start(1), m.end(1)))
+    return spans
+
+
 class Resolver:
     """式 → 照合の型の一覧（WILD は任意の文字列）か、解けなければ None。"""
 
@@ -1037,13 +1081,16 @@ class Resolver:
         return ("expr", s.text[a:b].strip())
 
     def concat(self, pieces, depth, seen):
-        """断片の列（文字列・テンプレート・式）を型の一覧にする。先頭の式が解けなければ None。"""
+        """断片の列（文字列・テンプレート・式）を型の一覧にする。先頭の式が解けなければ None。
+        文字列・テンプレートの固定部分は、中身が許可リストの文字（KEY_TEXT_RE）だけのときに限って確定する。"""
         alts = []
         first = True
         for kind, v in pieces:
             parts = re.split(r"(\x00[^\x01]*\x01)", v) if kind == "lit" else ["\x00" + v + "\x01"]
             for part in (p for p in parts if p != ""):
                 if not part.startswith("\x00"):
+                    if not KEY_TEXT_RE.fullmatch(part):
+                        return None  # エスケープ・文字参照・許可リストに無い文字（復号しない）
                     alts.append([part])
                     first = False
                     continue
@@ -1183,7 +1230,7 @@ def display_of(text):
 
 
 def display(v):
-    return v.replace("\x00", "${").replace("\x01", "}")
+    return v.replace("\x00", "${").replace("\x01", "}").replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t")
 
 
 class Ctx:
@@ -1727,8 +1774,24 @@ def scan_fe(root, ctx):
             if kind in ("keypath", "keypath-bound"):
                 continue
             lits = [(0, len(s.text), s.text)] if kind == "static" else s.lits
+            html = kind == "static" or idx.in_template(sid)
+            if kind in ("script", "code"):
+                regexes = regex_literal_spans(s.masked)
+                for m in re.finditer(r"\\u", s.masked):
+                    if not any(a <= m.start() < b for a, b in regexes):
+                        k = (rel, "<字句 識別子のエスケープ>")
+                        dynamic[k] = dynamic.get(k, 0) + 1
             for la, _b, v in lits:
                 res.site = (sid, la)
+                classes = {lexical_class(part, html) for part in re.split(r"\x00[^\x01]*\x01", v)}
+                if "nokey" in classes:
+                    continue
+                if "unknown" in classes:
+                    if (rel, display(v)) in dynamic:
+                        continue  # 同じ文字列を翻訳関数の引数として動的キー（要対応）に載せている
+                    k = (rel, "<字句 復号しない文字列: " + display(v) + ">")
+                    dynamic[k] = dynamic.get(k, 0) + 1
+                    continue
                 if "\x00" not in v:
                     if "." in v and v in ctx.msgs:
                         keys.add(v)
@@ -1746,8 +1809,6 @@ def scan_fe(root, ctx):
 # BE: 分類表
 # ---------------------------------------------------------------------------------------------
 
-JAVA_COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
-JAVA_STRING_RE = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 
 
 def read_rel(root, rel):
@@ -1774,6 +1835,58 @@ class JavaShapeError(Exception):
 
 def java_tokens(text):
     return [t for t in JAVA_TOKEN_RE.findall(text) if not t.startswith(("//", "/*"))]
+
+
+JAVA_ESCAPES = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", "s": " ", '"': '"', "'": "'", "\\": "\\"}
+
+
+def java_unicode_pretranslate(text):
+    """JLS 3.3: 字句の前に `\\uXXXX`（直前の `\\` が偶数個のとき）を置き換える。"""
+    def sub(m):
+        if len(m.group(1)) % 2:
+            return m.group(0)
+        return m.group(1) + chr(int(m.group(2), 16))
+    return re.sub(r"(\\*)\\u+([0-9A-Fa-f]{4})", sub, text)
+
+
+def java_decode(body, rel):
+    """文字列の中身のエスケープを JLS 3.10.7 のとおり戻す。表に無いエスケープなら止める。"""
+    out, i = [], 0
+    while i < len(body):
+        c = body[i]
+        if c != "\\":
+            out.append(c)
+            i += 1
+            continue
+        nxt = body[i + 1:i + 2]
+        if nxt in JAVA_ESCAPES:
+            out.append(JAVA_ESCAPES[nxt])
+            i += 2
+            continue
+        m = re.match(r"[0-3][0-7]{0,2}|[0-7]{1,2}", body[i + 1:])
+        if m:
+            out.append(chr(int(m.group(0), 8)))
+            i += 1 + m.end()
+            continue
+        if nxt == "\n":  # テキストブロックの行の継続
+            i += 2
+            continue
+        raise SystemExit(f"解釈できない Java のエスケープ: {rel}: \\{nxt}")
+    return "".join(out)
+
+
+def java_string_values(text, rel):
+    """Java のソースの文字列リテラルの値（コメントの中は除く。文字列とコメントは同じ字句処理で切り分ける）。
+    テキストブロックは中身の前後の空白を除いた値も入れる（等しいかの判定を広く当てる側）。"""
+    out = []
+    for tok in JAVA_TOKEN_RE.findall(java_unicode_pretranslate(text)):
+        if tok.startswith('"""'):
+            body = tok[3:-3]
+            body = body[body.index("\n") + 1:] if "\n" in body else body
+            out.append(java_decode(body, rel).strip())
+        elif tok.startswith('"'):
+            out.append(java_decode(tok[1:-1], rel))
+    return out
 
 
 def java_string(tok):
@@ -1862,6 +1975,9 @@ def java_expr(toks, i):
 
 def java_values(text, name, rel, seen=frozenset()):
     """宣言 `name = ...;` の値（同じファイルの定数の参照は辿る）。表に無い形なら止まる。"""
+    if "\\" in text:
+        # 字句の許可リスト: 分類表にエスケープ（`\\uXXXX` は字句の前に置き換わる）があれば、復号せずに止める
+        raise SystemExit(f"BE の分類表にエスケープ（\\）がある（復号しない）: {rel}")
     toks = java_tokens(text)
     assigns = [k for k in range(len(toks) - 1) if toks[k] == name and toks[k + 1] == "="]
     if len(assigns) > 1:
@@ -1940,15 +2056,36 @@ def enum_constants(text):
 #   INSERT / REPLACE [INTO] 別の表 ...、CREATE TABLE 別の表 ...、ALTER TABLE 別の表 ...、SELECT ...、SET ...
 #   UPDATE 別の表 [別名] JOIN 表 ... SET 別名.列 = ...（代入は全て、対象の表以外の別名で修飾すること）
 #   DELETE FROM 別の表 ... / DELETE 別名[, ...] FROM ...（消す先に対象の表・その別名を含まないこと）
-SQL_TOKEN_RE = re.compile(r"'(?:[^'\\]|''|\\.)*'|`[^`]*`|[A-Za-z_][\w$]*|\d+(?:\.\d+)?|\S")
-SQL_COMMENT_RE = re.compile(r"('(?:[^'\\]|''|\\.)*')|--[^\n]*|#[^\n]*|/\*.*?\*/", re.S)
+# 字句の許可リスト（SQL）:
+#   消してよいコメントは `--`・`#`・`/* */` のうち `/*!`（実行されるコメント）と `/*+`（ヒント）で始まらないものだけ。
+#   `/*!` / `/*+` は中に対象の表名があれば止め、無ければ読み飛ばす。
+#   文字列は `'...'`（値として読むのは中身が SQL_VALUE_RE の文字だけのもの。`\`・`''` があれば止める）。
+#   `"..."` は値として読まない。文字列の中に対象の表名があれば、information_schema の `table_name = '表'` の形でなければ止める。
+#   識別子の引用は `` `...` ``（中の `` `` `` も含める）。Flyway のプレースホルダ `${...}` が本文にあれば止める。
+SQL_TOKEN_RE = re.compile(r"'(?:[^'\\]|''|\\.)*'|\"(?:[^\"\\]|\"\"|\\.)*\"|`(?:[^`]|``)*`"
+                          r"|/\*[!+].*?\*/|/\*.*?\*/|--[^\n]*|#[^\n]*|\$\{[^}]*\}"
+                          r"|[A-Za-z_][\w$]*|\d+(?:\.\d+)?|\S", re.S)
+SQL_VALUE_RE = re.compile(r"[A-Za-z0-9_.\-]*")
+
+
+def sql_tokens(text):
+    """全ての字句（コメントを含む）。"""
+    return SQL_TOKEN_RE.findall(text)
+
+
+def sql_is_comment(tok):
+    """消してよい普通のコメントか。"""
+    if tok.startswith(("/*!", "/*+")):
+        return False
+    return tok.startswith(("--", "#")) or (tok.startswith("/*") and tok.endswith("*/") and len(tok) >= 4)
 
 
 def sql_statements(text):
-    """コメントを除いた字句の列を文ごとに分ける。"""
-    code = SQL_COMMENT_RE.sub(lambda m: m.group(1) or " ", text)
+    """普通のコメントを除いた字句の列を文ごとに分ける（実行されるコメント・ヒントは字句として残す）。"""
     out, cur = [], []
-    for tok in SQL_TOKEN_RE.findall(code):
+    for tok in sql_tokens(text):
+        if sql_is_comment(tok):
+            continue
         if tok == ";":
             if cur:
                 out.append(cur)
@@ -1961,12 +2098,16 @@ def sql_statements(text):
 
 
 def sql_name(tok):
-    return tok.strip("`").lower()
+    """識別子の名前（`` `...` `` の引用を外し、中の `` `` `` を戻し、小文字にする）。"""
+    return tok[1:-1].replace("``", "`").lower() if tok.startswith("`") and len(tok) >= 2 else tok.lower()
 
 
 def sql_string(tok):
+    """`'...'` の中身。中身が許可リストの文字（SQL_VALUE_RE）でなければ（`\\`・`''` を含む）SqlShapeError。"""
     if len(tok) >= 2 and tok[0] == "'" and tok[-1] == "'":
-        return re.sub(r"''", "'", re.sub(r"\\(.)", r"\1", tok[1:-1]))
+        if not SQL_VALUE_RE.fullmatch(tok[1:-1]):
+            raise SqlShapeError(f"値の文字列が許可リストの文字でない（復号しない）: {tok[:40]}")
+        return tok[1:-1]
     return None
 
 
@@ -2124,7 +2265,7 @@ def sql_insert_values(toks, column):
     return values
 
 
-SQL_IDENT_RE = re.compile(r"`[^`]*`|[A-Za-z_][\w$]*")
+SQL_IDENT_RE = re.compile(r"`(?:[^`]|``)*`|[A-Za-z_][\w$]*")
 SQL_KEYWORDS = {"ON", "JOIN", "INNER", "LEFT", "RIGHT", "CROSS", "STRAIGHT_JOIN", "NATURAL", "SET", "WHERE", "USING",
                 "FROM", "GROUP", "ORDER", "LIMIT", "UNION", "SELECT", "VALUES", "PARTITION", "USE", "FORCE", "IGNORE"}
 
@@ -2211,15 +2352,38 @@ def sql_statement_values(toks, table, column):
                 if q in aliases:
                     raise SqlShapeError("UPDATE で対象の表を書き換える")
     elif head == "DELETE":
+        # 許すのは `DELETE FROM 別の表 [[AS] 別名] [WHERE ...]` と `DELETE 別名[, 別名]* FROM ... [WHERE ...]` だけ
+        if sql_depth0(toks, 1, {"USING"}):
+            raise SqlShapeError("DELETE ... USING（表に無い形）")
         if sql_kw(toks, 1, "FROM") is not None:
-            name, _k, _pos = sql_table_ref(toks, 2)
+            name, k, _pos = sql_table_ref(toks, 2)
             if name == table:
                 raise SqlShapeError("DELETE で対象の表から消す")
+            if k < len(toks) and toks[k].upper() == "AS":
+                k += 1
+            if k < len(toks) and toks[k].upper() != "WHERE":
+                if not SQL_IDENT_RE.fullmatch(toks[k]) or toks[k].upper() in SQL_KEYWORDS:
+                    raise SqlShapeError("DELETE FROM の後ろが表に無い形")
+                k += 1
+            if k < len(toks) and toks[k].upper() != "WHERE":
+                raise SqlShapeError("DELETE FROM 表 の後ろが WHERE でない（表に無い形）")
         else:
             from_at = next((p for p in range(1, len(toks)) if toks[p].upper() == "FROM"), None)
             if from_at is None:
                 raise SqlShapeError("DELETE に FROM が無い")
-            doomed = {sql_name(t) for t in toks[1:from_at] if SQL_IDENT_RE.fullmatch(t)}
+            doomed, expect_name = set(), True
+            for tok in toks[1:from_at]:
+                if expect_name:
+                    if not SQL_IDENT_RE.fullmatch(tok) or tok.upper() in SQL_KEYWORDS | {"LOW_PRIORITY", "QUICK"}:
+                        raise SqlShapeError(f"DELETE の消す先が表に無い形: {tok}")
+                    doomed.add(sql_name(tok))
+                    expect_name = False
+                elif tok == ",":
+                    expect_name = True
+                else:
+                    raise SqlShapeError(f"DELETE の消す先が表に無い形: {tok}")
+            if expect_name:
+                raise SqlShapeError("DELETE の消す先が無い")
             if doomed & sql_aliases(toks, table, mentions):
                 raise SqlShapeError("DELETE で対象の表から消す")
     elif head in ("CREATE", "ALTER") and len(toks) > 1 and toks[1].upper() == "TABLE":
@@ -2242,43 +2406,120 @@ def sql_statement_values(toks, table, column):
     return values
 
 
-def sql_naive_mentions(text, table):
-    """数え合わせの側: コメントと文字列を伏せ、`;` で分けた塊のうち対象の表名が出てくるものの数。"""
-    code = SQL_COMMENT_RE.sub(lambda m: "''" if m.group(1) else " ", text)
-    code = re.sub(r"'(?:[^'\\]|''|\\.)*'", "''", code)
-    rx = re.compile(r"(?<![\w$])`?%s`?(?![\w$])" % re.escape(table), re.I)
-    return sum(1 for chunk in code.split(";") if rx.search(chunk))
+def sql_naive_count(text, table):
+    """数え合わせの側（番人の字句処理と別の書き方）: 1 文字ずつ状態を追い、普通のコメントの外にある対象の表名の出現を数える。
+    文字列・識別子の引用・実行されるコメント（`/*!` / `/*+`）の中も数える。"""
+    rx = re.compile(r"(?<![\w$])%s(?![\w$])" % re.escape(table), re.I)
+    keep = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        two = text[i:i + 2]
+        if two == "--" or c == "#":
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+            keep.append(" ")
+            continue
+        if two == "/*" and text[i + 2:i + 3] not in ("!", "+"):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            keep.append(" ")
+            continue
+        if c in "'\"`":
+            j = i + 1
+            while j < n:
+                if text[j] == "\\" and c != "`":
+                    j += 2
+                    continue
+                if text[j] == c:
+                    if text[j + 1:j + 2] == c:
+                        j += 2
+                        continue
+                    break
+                j += 1
+            keep.append(" " + text[i:j + 1] + " ")
+            i = j + 1
+            continue
+        keep.append(c)
+        i += 1
+    return len(rx.findall("".join(keep)))
+
+
+def sql_string_mention_ok(toks, k, table):
+    """位置 k の文字列が対象の表名を含むとき、許してよい形か: information_schema の `[修飾.]table_name = '表'`。"""
+    if toks[k][1:-1].lower() != table or toks[k][0] != "'":
+        return False
+    return k >= 2 and toks[k - 1] == "=" and sql_name(toks[k - 2]) == "table_name"
 
 
 def sql_column_values(text, table, column, rel):
     """1 つの migration の、表 table の列 column に入る値の集合。対象の表名が出てくる文が表に無い形なら止まる。"""
+    rx = re.compile(r"(?<![\w$])%s(?![\w$])" % re.escape(table), re.I)
     values = set()
-    interpreted = 0
+    seen = 0  # 番人の側で数えた、普通のコメントの外の表名の出現
     try:
+        if "${" in text:
+            raise SqlShapeError("Flyway のプレースホルダ ${...} がある（置き換わった後の本文を番人は読めない）")
         for toks in sql_statements(text):
+            for k, tok in enumerate(toks):
+                hits = len(rx.findall(tok))
+                if not hits:
+                    continue
+                seen += hits
+                if tok.startswith(("/*!", "/*+")):
+                    raise SqlShapeError("実行されるコメント・ヒントの中に対象の表名がある")
+                if tok[0] in "'\"" and not sql_string_mention_ok(toks, k, table):
+                    raise SqlShapeError(f"文字列の中に対象の表名がある（動的 SQL を番人は読めない）: {tok[:40]}")
             if not sql_mentions(toks, table):
                 continue
+            toks = [t for t in toks if not t.startswith(("/*!", "/*+"))]
             values.update(sql_statement_values(toks, table, column))
-            interpreted += 1
     except SqlShapeError as e:
         raise SystemExit(f"解釈できない SQL の形（{table}.{column}）: {rel}: {e}。"
                          "scope_out_mentions.py の SQL の許可リストに形を足すか、migration を表の形で書くこと")
-    naive = sql_naive_mentions(text, table)
-    if naive != interpreted:
-        raise SystemExit(f"SQL の数え合わせが合わない（{table}）: {rel}: 表名が出てくる文 {naive} 件のうち、"
-                         f"解釈した文は {interpreted} 件")
+    naive = sql_naive_count(text, table)
+    if naive != seen:
+        raise SystemExit(f"SQL の数え合わせが合わない（{table}）: {rel}: 普通のコメントの外の表名 {naive} 件のうち、"
+                         f"番人の字句処理で見たのは {seen} 件")
     return values
 
 
+# Flyway が読む場所は application.yml の spring.flyway.locations の正本から取る（classpath: だけを許す）。
+# 場所の下は再帰で読み、Flyway の命名（V / B / R + `__`）に合う .sql だけを適用されるものとして読む。
+FLYWAY_CONFIG_REL = "backend/src/main/resources/application.yml"
+FLYWAY_RESOURCES_REL = "backend/src/main/resources"
+FLYWAY_NAME_RE = re.compile(r"(?:[VB][0-9][0-9A-Za-z._]*|R)__.+\.sql")
+
+
+def flyway_locations(root):
+    text = read_rel(root, FLYWAY_CONFIG_REL)
+    found = re.findall(r"(?m)^\s+locations:\s*(\S.*?)\s*$", text)
+    if len(found) != 1:
+        raise SystemExit(f"Flyway の locations を 1 つに決められない: {FLYWAY_CONFIG_REL}")
+    out = []
+    for item in found[0].split(","):
+        item = item.strip()
+        if not item.startswith("classpath:") or "$" in item or "*" in item:
+            raise SystemExit(f"解釈できない Flyway の location: {item}")
+        out.append(os.path.join(FLYWAY_RESOURCES_REL, item[len("classpath:"):].strip("/")))
+    return out
+
+
 def migration_column(root, table, column):
-    """Flyway の migration で table.column に入る値の集合（SQL の形は上の許可リストのとおり）。"""
-    d = os.path.join(root, MIGRATION_REL)
+    """Flyway が適用する migration で table.column に入る値の集合（SQL の形は上の許可リストのとおり）。"""
     values = set()
-    for name in sorted(os.listdir(d)):
-        if not name.endswith(".sql"):
-            continue
-        with open(os.path.join(d, name), encoding="utf-8") as f:
-            values |= sql_column_values(f.read(), table, column, name)
+    for loc in flyway_locations(root):
+        d = os.path.join(root, loc)
+        if not os.path.isdir(d):
+            raise SystemExit(f"Flyway の location が無い: {loc}")
+        for dp, ds, fs in os.walk(d):
+            ds.sort()
+            for name in sorted(fs):
+                if not name.endswith(".sql") or not FLYWAY_NAME_RE.fullmatch(name):
+                    continue  # Flyway の命名に合わないファイルは適用されない
+                with open(os.path.join(dp, name), encoding="utf-8") as f:
+                    rel = os.path.relpath(os.path.join(dp, name), root).replace(os.sep, "/")
+                    values |= sql_column_values(f.read(), table, column, rel)
     return values
 
 
@@ -2384,8 +2625,8 @@ def permission_refs(root, cats):
             if rel == table_itself or not (top in packages or rel in singles):
                 continue
             with open(os.path.join(dp, f), encoding="utf-8") as fh:
-                code = JAVA_COMMENT_RE.sub("", fh.read())
-            for name in sorted({s for s in JAVA_STRING_RE.findall(code) if s in out_names}):
+                strings = java_string_values(fh.read(), rel)
+            for name in sorted({s for s in strings if s in out_names}):
                 found.append(f"{rel}: {name}")
     return sorted(found)
 
@@ -2518,6 +2759,12 @@ def default_reason(kind, target, msgs_keys=frozenset()):
 def dynamic_reason(expr):
     """展開できない動的キーの式の形ごとの理由（キー文字列そのものが到達ファイルに書かれていれば、文言として別に数えている）。"""
     tail = "（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）"
+    if expr.startswith("<字句 識別子のエスケープ"):
+        return "要対応: 正規表現の外に識別子のエスケープ（\\u）がある。番人は復号しないので、翻訳関数の呼び出しかを示せない"
+    if expr.startswith("<字句"):
+        return "要対応: 復号しないと分からない文字列（エスケープ・文字参照）。番人は復号しないので、キーかを示せない"
+    if "${" not in expr and not KEY_TEXT_RE.fullmatch(expr):
+        return "要対応: 翻訳関数の引数の文字列にエスケープ・文字参照・許可リストに無い文字がある（番人は復号しないので確定しない）"
     if expr.startswith("<数え合わせ") and "値として使う" in expr:
         return ("要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、"
                 "その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）")
