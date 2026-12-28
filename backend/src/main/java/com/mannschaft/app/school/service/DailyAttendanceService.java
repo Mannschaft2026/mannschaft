@@ -1,5 +1,8 @@
 package com.mannschaft.app.school.service;
 
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.schedule.AttendanceStatus;
 import com.mannschaft.app.school.dto.AttendanceHistoryItem;
@@ -48,6 +51,8 @@ import java.util.stream.Collectors;
 @Slf4j
 public class DailyAttendanceService {
 
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
+
     private final DailyAttendanceRecordRepository dailyAttendanceRecordRepository;
     private final DailyRollCallBatchWriter dailyRollCallBatchWriter;
     private final FamilyAttendanceNoticeRepository familyAttendanceNoticeRepository;
@@ -69,13 +74,21 @@ public class DailyAttendanceService {
      * @param operatorUserId  操作者（担任）のユーザーID
      * @return 点呼登録結果サマリ
      */
-    public DailyRollCallSummary submitDailyRollCall(Long teamId, DailyRollCallRequest request, Long operatorUserId) {
+    public DailyRollCallSummary submitDailyRollCall(Long teamId, DailyRollCallRequest request, Long operatorUserId,
+            long expectedGeneration) {
         // 認可（R）と在籍確認は、トランザクションの外の DailyAttendanceFacade が最初に済ませてから呼ばれる
         // （拒否時は行を作らず・通知イベントも発行せず・何も走らせない）。
         validateEntries(teamId, request);
 
+        // 先に初回登録かどうかを確定し、同時の初回登録は従来どおり一意制約で競合にする。
+        var studentIds = request.getEntries().stream().map(entry -> entry.getStudentUserId()).toList();
+        var existing = studentIds.isEmpty() ? List.<DailyAttendanceRecordRepository.RollCallRow>of()
+                : dailyAttendanceRecordRepository.findRollCallRowsByTeamIdAndAttendanceDateAndStudentUserIdIn(
+                        teamId, request.getAttendanceDate(), studentIds);
+        scopeLifecycleLockService.lockAndCheckGeneration(
+                ScopeLifecycleKind.TEAM, teamId, expectedGeneration, CommonErrorCode.COMMON_002);
         var recordedIds = dailyRollCallBatchWriter.save(teamId, request.getAttendanceDate(),
-                request.getEntries(), operatorUserId);
+                request.getEntries(), operatorUserId, existing);
         int presentCount = 0;
         int absentCount = 0;
         int undecidedCount = 0;

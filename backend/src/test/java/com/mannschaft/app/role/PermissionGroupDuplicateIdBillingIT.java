@@ -1,5 +1,6 @@
 package com.mannschaft.app.role;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.membership.domain.ScopeType;
 import org.aopalliance.intercept.MethodInterceptor;
@@ -93,7 +94,7 @@ class PermissionGroupDuplicateIdBillingIT extends AbstractPermissionScopeIT {
     }
 
     private MvcResult update(Long groupId, Long actor, Long... permissionIds) throws Exception {
-        return mockMvc.perform(patch("/api/v1/teams/" + T + "/permission-groups/" + groupId)
+        return mockMvc.perform(patch("/api/v1/teams/" + T + "/permission-groups/" + groupId).header(ExtendedScopeView.HEADER_NAME, "OPEN")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(groupJson("課金", "DEPUTY_ADMIN", permissionIds))
                 .with(as(actor))).andReturn();

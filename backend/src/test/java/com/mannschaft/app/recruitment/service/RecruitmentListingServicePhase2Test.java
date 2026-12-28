@@ -1,5 +1,6 @@
 package com.mannschaft.app.recruitment.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.MembershipScopeQueryService;
@@ -38,10 +39,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
 
+import java.util.Optional;
 import java.lang.reflect.Field;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -61,6 +62,8 @@ import static org.mockito.Mockito.verify;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("RecruitmentListingService Phase 2 単体テスト")
 class RecruitmentListingServicePhase2Test {
+
+    @Mock private ScopeLifecycleLockService scopeLifecycleLockService;
 
     @Mock
     private RecruitmentListingRepository listingRepository;
@@ -128,7 +131,7 @@ class RecruitmentListingServicePhase2Test {
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
             given(distributionTargetRepository.countByListingId(LISTING_ID)).willReturn(0);
 
-            assertThatThrownBy(() -> service.publish(LISTING_ID, ADMIN_ID))
+            assertThatThrownBy(() -> com.mannschaft.app.recruitment.service.RecruitmentListingMutationTestSupport.publish(service, LISTING_ID, ADMIN_ID, new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.EMPTY_DISTRIBUTION_TARGETS);
@@ -143,7 +146,7 @@ class RecruitmentListingServicePhase2Test {
             given(distributionTargetRepository.findByListingId(LISTING_ID))
                     .willReturn(List.of(buildTarget(RecruitmentDistributionTargetType.MEMBERS)));
 
-            assertThatThrownBy(() -> service.publish(LISTING_ID, ADMIN_ID))
+            assertThatThrownBy(() -> com.mannschaft.app.recruitment.service.RecruitmentListingMutationTestSupport.publish(service, LISTING_ID, ADMIN_ID, new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.VISIBILITY_TARGETS_INCONSISTENT);
@@ -165,7 +168,7 @@ class RecruitmentListingServicePhase2Test {
             given(roleService.restrictToTeamContentAudience(anyString(), anyLong(), any())).willReturn(List.of(5L, 6L));
             given(mapper.toListingResponse(any())).willReturn(null);
 
-            service.publish(LISTING_ID, ADMIN_ID);
+            com.mannschaft.app.recruitment.service.RecruitmentListingMutationTestSupport.publish(service, LISTING_ID, ADMIN_ID, new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
 
             verify(listingRepository).save(any());
         }
@@ -190,7 +193,7 @@ class RecruitmentListingServicePhase2Test {
             given(roleService.restrictToTeamContentAudience(anyString(), anyLong(), any())).willReturn(List.of(5L, 6L));
             given(mapper.toListingResponse(any())).willReturn(null);
 
-            service.publish(LISTING_ID, ADMIN_ID);
+            com.mannschaft.app.recruitment.service.RecruitmentListingMutationTestSupport.publish(service, LISTING_ID, ADMIN_ID, new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
 
             verify(eventPublisher).publishEvent(argThat((Object event) ->
                     event instanceof RecruitmentNotificationEvent e
@@ -224,7 +227,8 @@ class RecruitmentListingServicePhase2Test {
             given(reminderRepository.save(any())).willReturn(null);
             given(mapper.toParticipantResponse(any())).willReturn(null);
 
-            service.confirmApplication(PARTICIPANT_ID, ADMIN_ID);
+            service.confirmApplication(LISTING_ID, PARTICIPANT_ID, ADMIN_ID,
+                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
 
             verify(participantRepository).save(any());
             verify(reminderRepository).save(any());
@@ -260,7 +264,8 @@ class RecruitmentListingServicePhase2Test {
             given(participantRepository.findByIdForUpdate(PARTICIPANT_ID)).willReturn(Optional.of(participant));
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
-            assertThatThrownBy(() -> service.confirmApplication(PARTICIPANT_ID, ADMIN_ID))
+            assertThatThrownBy(() -> service.confirmApplication(LISTING_ID, PARTICIPANT_ID, ADMIN_ID,
+                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.INVALID_STATE_TRANSITION);
@@ -271,7 +276,8 @@ class RecruitmentListingServicePhase2Test {
         void confirm_notFound_throws() {
             given(participantRepository.findByIdForUpdate(PARTICIPANT_ID)).willReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.confirmApplication(PARTICIPANT_ID, ADMIN_ID))
+            assertThatThrownBy(() -> service.confirmApplication(LISTING_ID, PARTICIPANT_ID, ADMIN_ID,
+                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
@@ -286,7 +292,8 @@ class RecruitmentListingServicePhase2Test {
             given(participantRepository.findByIdForUpdate(PARTICIPANT_ID)).willReturn(Optional.of(participant));
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
-            assertThatThrownBy(() -> service.confirmApplication(PARTICIPANT_ID, ADMIN_ID))
+            assertThatThrownBy(() -> service.confirmApplication(LISTING_ID, PARTICIPANT_ID, ADMIN_ID,
+                    new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, TEAM_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
@@ -300,7 +307,8 @@ class RecruitmentListingServicePhase2Test {
             given(participantRepository.findByIdForUpdate(PARTICIPANT_ID)).willReturn(Optional.of(participant));
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.confirmApplication(PARTICIPANT_ID, ADMIN_ID))
+            assertThatThrownBy(() -> service.confirmApplication(LISTING_ID, PARTICIPANT_ID, ADMIN_ID,
+                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);

@@ -414,6 +414,7 @@
     "term_name_placeholder": "예: 1학기",
     "term_academic_year_range": "학년도는 {min}~{max} 범위로 입력해 주세요",
     "term_end_before_start": "종료일은 시작일 이후 날짜로 지정해 주세요",
+    "term_name_duplicate": "같은 학년도에 같은 이름의 학기가 이미 있습니다",
     "term_date_overlap": "학기 기간이 다른 학기와 겹칩니다. 시작일과 종료일을 확인해 주세요",
     "term_delete_confirm": "학기 \"{name}\"을(를) 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
     "term_delete_success": "학기를 삭제했습니다",

@@ -414,6 +414,7 @@
     "term_name_placeholder": "e.g. 1st Term",
     "term_academic_year_range": "Enter an academic year between {min} and {max}",
     "term_end_before_start": "The end date must be after the start date",
+    "term_name_duplicate": "A term with this name already exists for this academic year",
     "term_date_overlap": "This term overlaps another term. Check the start and end dates",
     "term_delete_confirm": "Delete the term \"{name}\"? This cannot be undone.",
     "term_delete_success": "Term deleted",

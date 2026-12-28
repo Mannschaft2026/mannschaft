@@ -6,7 +6,7 @@ import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
 
 import java.util.Objects;
 
-/** チャンネル更新の認可前に固定する所属。認可クラスへ業務TXを依存させない値型。 */
+/** チャンネルへの書込認可前に固定する所属。認可クラスへ業務TXを依存させない値型。 */
 public record ChatChannelMutationScope(ChannelType channelType, Long teamId, Long organizationId) {
     public static ChatChannelMutationScope of(ChatChannelEntity channel) {
         return new ChatChannelMutationScope(channel.getChannelType(), channel.getTeamId(), channel.getOrganizationId());
@@ -32,6 +32,9 @@ public record ChatChannelMutationScope(ChannelType channelType, Long teamId, Lon
         return lifecycleKind() == null
                 || (lifecycleKind() == ScopeLifecycleKind.TEAM && teamId != null && organizationId == null)
                 || (lifecycleKind() == ScopeLifecycleKind.ORGANIZATION && organizationId != null && teamId == null);
+    }
+
+    public record Snapshot(Long channelId, ChatChannelMutationScope scope, long generation) {
     }
 
     public boolean matches(ChatChannelEntity channel) {

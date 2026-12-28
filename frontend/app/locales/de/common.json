@@ -320,8 +320,8 @@
     }
   },
   "timetable": {
-    "title": "Stundenplanverwaltung",
-    "org_title": "Stundenplaneinstellungen (Organisationsvorlage)",
+    "title": "Stundenplan verwalten",
+    "org_title": "Stundenplan einstellen (Vorlage für die Organisation)",
     "tab_weekly": "Wochenansicht",
     "tab_list": "Stundenpläne",
     "tab_period": "Stundendefinitionen",
@@ -414,6 +414,7 @@
     "term_name_placeholder": "z.B. 1. Quartal",
     "term_academic_year_range": "Bitte ein Schuljahr zwischen {min} und {max} eingeben",
     "term_end_before_start": "Das Enddatum muss nach dem Startdatum liegen",
+    "term_name_duplicate": "In diesem Schuljahr gibt es bereits ein Semester mit diesem Namen",
     "term_date_overlap": "Dieses Semester überschneidet sich mit einem anderen. Bitte Start- und Enddatum prüfen",
     "term_delete_confirm": "Semester „{name}“ löschen? Dies kann nicht rückgängig gemacht werden.",
     "term_delete_success": "Semester gelöscht",

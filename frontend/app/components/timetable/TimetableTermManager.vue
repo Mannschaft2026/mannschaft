@@ -15,6 +15,7 @@ import dayjs from 'dayjs'
 import type { TimetableTerm } from '~/types/timetable'
 import {
   TERM_DATE_OVERLAP_CODE,
+  TERM_DUPLICATE_NAME_CODE,
   TERM_HAS_TIMETABLES_CODE,
   parseTermApiError,
 } from '~/utils/timetableTermError'
@@ -128,7 +129,9 @@ async function submit() {
     if (Object.keys(parsed.fieldErrors).length > 0) {
       fieldErrors.value = parsed.fieldErrors
     }
-    if (parsed.code === TERM_DATE_OVERLAP_CODE) {
+    if (parsed.code === TERM_DUPLICATE_NAME_CODE) {
+      fieldErrors.value.name = t('timetable.term_name_duplicate')
+    } else if (parsed.code === TERM_DATE_OVERLAP_CODE) {
       formError.value = t('timetable.term_date_overlap')
       notification.error(formError.value)
     } else {
@@ -168,11 +171,12 @@ async function deleteTerm(termId: number) {
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between gap-2">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <p class="text-sm text-surface-500">{{ hint }}</p>
       <Button
         v-if="canManage && loadState !== 'error'"
         :label="$t('timetable.add_term')"
+        class="max-w-full shrink-0"
         icon="pi pi-plus"
         size="small"
         data-testid="term-add-button"
@@ -266,10 +270,12 @@ async function deleteTerm(termId: number) {
             class="w-full"
             :placeholder="$t('timetable.term_name_placeholder')"
             :invalid="!!fieldErrors.name"
+            :aria-describedby="fieldErrors.name ? 'term-name-error' : undefined"
             data-testid="term-name-input"
           />
           <small
             v-if="fieldErrors.name"
+            id="term-name-error"
             class="mt-1 block text-red-500"
             role="alert"
             data-testid="term-name-error"

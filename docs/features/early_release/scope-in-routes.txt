@@ -140,6 +140,7 @@
 /settings/contact-invite-tokens                                  # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/contact-privacy                                        # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/contact-request-blocks                                 # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/contact-requests                                       # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/dashboard-widgets                                      # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/email                                                  # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/language                                               # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる

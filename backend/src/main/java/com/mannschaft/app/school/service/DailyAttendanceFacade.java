@@ -1,5 +1,9 @@
 package com.mannschaft.app.school.service;
 
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.membership.query.ActiveMembershipPageQueryService;
@@ -32,6 +36,8 @@ public class DailyAttendanceFacade {
 
     private final DailyAttendanceService dailyAttendanceService;
     private final SchoolAttendanceAccessPolicy policy;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
+    private final TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
     private final NameResolverService nameResolverService;
     private final ActiveMembershipPageQueryService activeMembershipPageQueryService;
 
@@ -40,13 +46,15 @@ public class DailyAttendanceFacade {
      * （1 人でも不正なら 400 で全件登録しない）。
      */
     public DailyRollCallSummary submitDailyRollCall(Long teamId, DailyRollCallRequest request, Long operatorUserId) {
+        long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, teamId);
         policy.checkCanRecordDaily(operatorUserId, teamId);
         policy.requireNoDuplicateStudents(
                 request.getEntries().stream().map(e -> e.getStudentUserId()).toList());
         policy.requireEnrolledStudents(teamId,
                 request.getEntries().stream().map(e -> e.getStudentUserId()).collect(Collectors.toSet()));
+        requireLiveTeam(teamId);
         try {
-            return dailyAttendanceService.submitDailyRollCall(teamId, request, operatorUserId);
+            return dailyAttendanceService.submitDailyRollCall(teamId, request, operatorUserId, generation);
         } catch (RuntimeException exception) {
             // Service TX はここへ到達する前に rollback 済み。uq_dar/uq_par 以外は隠さない。
             if (SchoolAttendanceSaveConflictMapper.isUniqueConstraintViolation(exception, "uq_dar")) {
@@ -103,5 +111,12 @@ public class DailyAttendanceFacade {
             Long teamId, Long recordId, DailyAttendanceUpdateRequest request, Long operatorUserId) {
         policy.checkCanRecordDaily(operatorUserId, teamId);
         return dailyAttendanceService.updateDailyRecord(teamId, recordId, request, operatorUserId);
+    }
+
+    /** 認可後・業務TX前に、レプリカへ逃がさず所有ドメインの現在の削除状態を確かめる。 */
+    private void requireLiveTeam(Long teamId) {
+        if (teamLifecycleQuery.readCommittedState(teamId).filter(state -> !state.deleted()).isEmpty()) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

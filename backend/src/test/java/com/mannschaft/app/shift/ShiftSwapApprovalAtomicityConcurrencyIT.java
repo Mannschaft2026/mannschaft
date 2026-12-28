@@ -319,7 +319,7 @@ class ShiftSwapApprovalAtomicityConcurrencyIT extends ShiftSwapApprovalTestSuppo
             case UPDATE_SLOT -> slotService.updateSlot(slot, new UpdateShiftSlotRequest(null,
                     LocalTime.of(10, 0), null, null, null, List.of(c, a, d), "先行編集"), admin, ids -> { }, slotService.resolveSlotTeamId(slot), 0L);
             case DELETE_SLOT -> slotService.deleteSlot(slot, slotService.resolveSlotTeamId(slot), 0L);
-            case DELETE_PARENT -> scheduleService.deleteSchedule(scheduleOf(slot), admin);
+            case DELETE_PARENT -> scheduleService.deleteSchedule(scheduleOf(slot), admin, scheduleService.resolveScope(scheduleOf(slot)).teamId(), 0L);
             case THIRD_DUPLICATE -> slotService.patchSlotAssignments(extra,
                     new SlotAssignmentPatchRequest(List.of(b), List.of(), 0L), admin, slotService.resolveSlotTeamId(extra), 0L);
             default -> throw new IllegalStateException();

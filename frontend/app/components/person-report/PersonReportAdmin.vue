@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isAssignedMemberAdminOnlyError } from '~/utils/loadError'
+import { isAssignedMemberAdminOnlyError, isHigherRoleBlockError } from '~/utils/loadError'
 const props = defineProps<{ scope: 'teams' | 'organizations'; slug: string }>()
 type Item = { id: string; status: string; reason: string | null; description: string | null; targetUserId: string | null; targetDisplayName: string | null; createdAt: string; reviewedAt: string | null; targetAlreadyBlocked?: boolean }
 const api = useApi()
@@ -44,13 +44,14 @@ async function block() {
     await api(`${base.value}/blocks`, { method: 'POST', body: { userId: current.value.targetUserId } })
     blocked.value = true; confirmBlock.value = false
   } catch (blockError) {
-    // 対象が権限グループの割当を持つため ADMIN 本人だけがブロックできる（403 ROLE_021）ときは理由を出し、
+    // 対象が権限グループの割当を持つため ADMIN 本人だけがブロックできる（403 ROLE_021）とき、
+    // 対象が同じ立場以上の人のためブロックできない（403 ROLE_005。CMP-261225-1332）ときは理由を出し、
     // 再試行しても通らないので確認ダイアログを閉じる
-    const assignedAdminOnly = isAssignedMemberAdminOnlyError(blockError)
-    error.value = t(assignedAdminOnly
+    const reasonKey = isAssignedMemberAdminOnlyError(blockError)
       ? 'adminConsole.personReports.blockAssignedAdminOnly'
-      : 'adminConsole.personReports.blockFailed')
-    if (assignedAdminOnly) confirmBlock.value = false
+      : isHigherRoleBlockError(blockError) ? 'adminConsole.personReports.blockHigherRole' : null
+    error.value = t(reasonKey ?? 'adminConsole.personReports.blockFailed')
+    if (reasonKey) confirmBlock.value = false
     try {
       const result = await api<{ data: Item }>(`${base.value}/person-reports/${encodeURIComponent(current.value.id)}`)
       blocked.value = result.data.targetAlreadyBlocked === true

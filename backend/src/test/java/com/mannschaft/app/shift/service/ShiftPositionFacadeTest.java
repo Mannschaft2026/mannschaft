@@ -17,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -34,6 +35,15 @@ class ShiftPositionFacadeTest {
     private static final Long TEAM_ID = 1L;
     private static final Long POSITION_ID = 50L;
     private static final Long USER_ID = 900L;
+
+    @Mock private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+    @Mock private com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
+
+    @org.junit.jupiter.api.BeforeEach
+    void lifecycleParent() {
+        org.mockito.Mockito.lenient().when(teamLifecycleQuery.readCommittedState(TEAM_ID))
+                .thenReturn(java.util.Optional.of(new com.mannschaft.app.common.ScopeClosureState(false, 0L)));
+    }
 
     @Mock
     private ShiftPositionService positionService;
@@ -60,7 +70,7 @@ class ShiftPositionFacadeTest {
         InOrder order = inOrder(positionService, manageGate);
         order.verify(positionService).resolvePositionScope(POSITION_ID);
         order.verify(manageGate).requireManageOrConceal(USER_ID, TEAM_ID, ShiftErrorCode.SHIFT_POSITION_NOT_FOUND);
-        order.verify(positionService).updatePosition(POSITION_ID, req);
+        order.verify(positionService).updatePosition(POSITION_ID, req, TEAM_ID, 0L);
     }
 
     @Test
@@ -74,13 +84,13 @@ class ShiftPositionFacadeTest {
         InOrder order = inOrder(positionService, manageGate);
         order.verify(positionService).resolvePositionScope(POSITION_ID);
         order.verify(manageGate).requireManageOrConceal(USER_ID, TEAM_ID, ShiftErrorCode.SHIFT_POSITION_NOT_FOUND);
-        order.verify(positionService).deletePosition(POSITION_ID);
+        order.verify(positionService).deletePosition(POSITION_ID, TEAM_ID, 0L);
 
         org.mockito.Mockito.clearInvocations(positionService);
         doThrow(new BusinessException(ShiftErrorCode.SHIFT_POSITION_NOT_FOUND)).when(manageGate)
                 .requireManageOrConceal(any(), any(), any());
         assertThatThrownBy(() -> facade.deletePosition(POSITION_ID, USER_ID)).isInstanceOf(BusinessException.class);
-        verify(positionService, never()).deletePosition(any());
+        verify(positionService, never()).deletePosition(any(), anyLong(), anyLong());
     }
 
     @Test
@@ -90,14 +100,14 @@ class ShiftPositionFacadeTest {
         facade.createPosition(TEAM_ID, req, USER_ID);
         InOrder order = inOrder(manageGate, positionService);
         order.verify(manageGate).requireManage(USER_ID, TEAM_ID);
-        order.verify(positionService).createPosition(TEAM_ID, req);
+        order.verify(positionService).createPosition(TEAM_ID, req, 0L);
         verify(accessControlService, never()).isSystemAdmin(any());
 
         org.mockito.Mockito.clearInvocations(positionService);
         doThrow(new BusinessException(CommonErrorCode.COMMON_002)).when(manageGate)
                 .requireManage(USER_ID, TEAM_ID);
         assertThatThrownBy(() -> facade.createPosition(TEAM_ID, req, USER_ID)).isInstanceOf(BusinessException.class);
-        verify(positionService, never()).createPosition(any(), any());
+        verify(positionService, never()).createPosition(any(), any(), anyLong());
     }
 
     @Test

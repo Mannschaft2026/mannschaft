@@ -162,6 +162,7 @@
       "open_dm": "DMを開く"
     },
     "requests": {
+      "title": "連絡先申請",
       "received": "受信",
       "sent": "送信済み",
       "received_empty": "受信中の申請はありません",

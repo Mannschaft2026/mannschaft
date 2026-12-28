@@ -226,3 +226,40 @@ describe('管理の割当ダイアログ', () => {
     expect(boundary.error).toHaveBeenCalledWith(useNuxtApp().$i18n.t('teamAffiliations.group_form.unverified_reload'))
   })
 })
+
+/**
+ * 陣 A4-7 T3b＋T11（Codex 検分 P2）: 3 画面とも同じダイアログの同じ判定（`utils/autoHiddenSelection`）を通る。
+ * 表示版の絞り込みで自動で外れた既存の範囲外の権限は、閉鎖中に編集しても再開放で選択へ戻り、開放版の保存で消えない。
+ * 遷移の組合せの表は `teams/permission-groups.view-retention.spec.ts`。
+ */
+describe.each(PAGES)('%sの画面: 表示版の切替えで自動で外れた権限', (_, page) => {
+  async function switchTo(w: Page, view: 'OPEN' | 'CLOSED') {
+    server.view = view
+    useFeatureFlagStore().closureState = view === 'OPEN' ? 'open' : 'closed'
+    await reload(w)
+  }
+
+  it('OPEN→CLOSED（範囲内を足す）→OPEN: 既存の範囲外 5・6 が選択に戻り、開放版の保存で消えない', async () => {
+    server.namesHidden = true
+    server.closedPermissions = ['MANAGE_FILES', 'MANAGE_SHIFTS']
+    server.stored[0]!.permissions = ['MANAGE_SCHEDULES', 'MANAGE_FILES', 'MANAGE_SHIFTS']
+    useFeatureFlagStore().closureState = 'open'
+    const w = await mountPage(page)
+    vm(w).openEdit({ id: 1 })
+    await settle()
+    await switchTo(w, 'CLOSED')
+    expect(w.find('[data-testid="pf-perm-6"]').exists()).toBe(false)
+    await w.find('[data-testid="pf-perm-4"]').setValue(true)
+    await settle()
+    await switchTo(w, 'OPEN')
+    for (const id of [5, 6]) {
+      expect((w.find(`[data-testid="pf-perm-${id}"]`).element as HTMLInputElement).checked, `pf-perm-${id}`).toBe(true)
+    }
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    expect(server.writes).toHaveLength(1)
+    expect(server.writes[0]!.headers).toEqual({ 'X-Extended-Scope-View': 'OPEN' })
+    expect((server.writes[0]!.body as { permissionIds: number[] }).permissionIds).toEqual([2, 4, 5, 6])
+    expect(server.stored[0]!.permissions.slice().sort()).toEqual(['MANAGE_FILES', 'MANAGE_POSTS', 'MANAGE_SCHEDULES', 'MANAGE_SHIFTS'])
+  })
+})

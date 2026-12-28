@@ -414,6 +414,7 @@
     "term_name_placeholder": "例: 1学期",
     "term_academic_year_range": "年度は{min}〜{max}の範囲で入力してください",
     "term_end_before_start": "終了日は開始日より後の日付にしてください",
+    "term_name_duplicate": "同じ年度に同名の学期が既に存在します",
     "term_date_overlap": "学期の期間が他の学期と重なっています。開始日と終了日を見直してください",
     "term_delete_confirm": "学期「{name}」を削除しますか？この操作は取り消せません。",
     "term_delete_success": "学期を削除しました",

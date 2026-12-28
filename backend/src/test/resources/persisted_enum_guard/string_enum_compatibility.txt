@@ -64,6 +64,9 @@ com.mannschaft.app.admin.NotificationChannel#EMAIL
 com.mannschaft.app.admin.NotificationChannel#IN_APP
 com.mannschaft.app.admin.NotificationChannel#LINE
 com.mannschaft.app.admin.NotificationChannel#PUSH
+com.mannschaft.app.admin.SystemOperationMode#MAINTENANCE
+com.mannschaft.app.admin.SystemOperationMode#NORMAL
+com.mannschaft.app.admin.SystemOperationMode#READ_ONLY
 com.mannschaft.app.advertising.AdPlacement#BANNER_FOOTER
 com.mannschaft.app.advertising.AdPlacement#BANNER_HEADER
 com.mannschaft.app.advertising.AdPlacement#DASHBOARD_TILE
