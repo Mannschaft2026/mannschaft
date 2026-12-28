@@ -552,6 +552,11 @@ class TeamVisibilityTransitionIT extends AbstractMySqlIntegrationTest {
             // 後始末より前に 1 人が再加入し、招待制チャンネルへ再招待された状態を作る
             tx.executeWithoutResult(t -> {
                 ScopeContentFixture.setTeamVisibility(em, fixture.teamId, "SUPPORTERS_AND_ABOVE");
+                // 退出させた在籍は setUp と同じ秒に作られていることがある。再加入の行と同じ (user, scope, joined_at) に
+                // ならないよう、加入・退出の時刻を過去へずらす（本番の一意索引 uq_memberships_history。CMP-261226-2306）。
+                jdbc.update("UPDATE memberships SET joined_at = joined_at - INTERVAL 1 MINUTE, "
+                        + "left_at = left_at - INTERVAL 1 MINUTE WHERE user_id = ? AND scope_type = 'TEAM' "
+                        + "AND scope_id = ? AND left_at IS NOT NULL", rejoined, fixture.teamId);
                 MembershipTestHelper.insertMembership(em, rejoined, ScopeType.TEAM, fixture.teamId, RoleKind.SUPPORTER);
             });
             tx.executeWithoutResult(t -> chatChannelMemberRepository.saveAndFlush(ChatChannelMemberEntity.builder()

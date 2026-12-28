@@ -193,7 +193,6 @@ com/mannschaft/app/role/service/RoleService.java	"SYSTEM_ADMIN" @ rolePriority	1
 com/mannschaft/app/role/service/RoleService.java	existsSystemAdminByUserId( @ requireActorScopeAdminOnly	1
 com/mannschaft/app/role/service/RoleService.java	findSystemAdminUserIds( @ getSystemAdminUserIds	1
 com/mannschaft/app/role/service/RoleService.java	getSystemAdminUserIds( @ getSystemAdminUserIds	1
-com/mannschaft/app/safetycheck/service/SafetyCheckReadGate.java	isBeyondTeamContentCapUnlessSystemAdmin( @ requireWithinContentCap	1
 com/mannschaft/app/schedule/controller/EventCategoryCommonController.java	isSystemAdmin( @ checkCategoryScopeAdminAccess	1
 com/mannschaft/app/schedule/controller/ScheduleDelegationController.java	isSystemAdmin( @ requireAdmin	1
 com/mannschaft/app/schedule/controller/TeamAnnualScheduleController.java	isBeyondTeamContentCapUnlessSystemAdmin( @ getCopyLogs	1

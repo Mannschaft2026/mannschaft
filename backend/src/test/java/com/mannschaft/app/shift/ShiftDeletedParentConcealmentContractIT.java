@@ -187,6 +187,8 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
             users.deleteAllById(userIds);
             em.createNativeQuery("DELETE FROM team_org_memberships WHERE team_id IN (:ids)")
                     .setParameter("ids", teamIds).executeUpdate();
+            em.createNativeQuery("DELETE FROM scope_lifecycle_locks WHERE scope_kind = 'TEAM' AND scope_id IN (:ids)")
+                    .setParameter("ids", teamIds).executeUpdate();
             teams.deleteAllById(teamIds);
             organizations.deleteAllById(organizationIds);
             return null;
@@ -411,7 +413,7 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
         if (deletion.equals("SCHEDULE")) {
             scheduleService.deleteSchedule(scheduleId, actors.get("ADMIN"));
         } else if (deletion.equals("SLOT")) {
-            slotService.deleteSlot(slotId);
+            slotService.deleteSlot(slotId, teamId, 0L);
         } else {
             inTx(() -> { schedules.findById(scheduleId).orElseThrow().softDelete(LocalDateTime.now()); return null; });
         }
