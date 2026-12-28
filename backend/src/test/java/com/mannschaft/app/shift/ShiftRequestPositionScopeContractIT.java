@@ -30,6 +30,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.test.context.transaction.BeforeTransaction;
+
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -90,6 +96,9 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
     @Autowired
     private ShiftPositionRepository positionRepository;
 
+    @Autowired private PlatformTransactionManager lifecycleTransactionManager;
+    private final java.util.Map<Long, String> committedLifecycleTeams = new java.util.LinkedHashMap<>();
+
     @PersistenceContext
     private EntityManager em;
 
@@ -112,10 +121,14 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long deletedScheduleId;  // TEAM A の論理削除済みスケジュール
     private Long orphanRequestId;    // 論理削除済みスケジュールに属する希望（提出者 = memberTeamA）
 
-    @BeforeEach
-    void setUp() {
+    @BeforeTransaction
+    void createCommittedLifecycleParents() {
         teamAId = insertTeam("WAVE6REQ チームA");
         teamBId = insertTeam("WAVE6REQ チームB");
+    }
+
+    @BeforeEach
+    void setUp() {
 
         adminTeamAId = insertUser("wave6-req-admin-team-a@example.com");
         adminTeamBId = insertUser("wave6-req-admin-team-b@example.com");
@@ -176,7 +189,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("1. GET /shifts/requests?scheduleId=（希望一覧）")
-    class ListRequests {
+    class ListRequests extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-2: 非ADMINメンバー・SUPPORTERは403 COMMON_002")
@@ -287,7 +300,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("2. GET /shifts/requests/summary?scheduleId=（提出サマリー）")
-    class GetRequestSummary {
+    class GetRequestSummary extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-2: 非ADMINメンバー・SUPPORTERは403 COMMON_002")
@@ -354,7 +367,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("3. POST /shifts/requests（希望提出）")
-    class SubmitRequest {
+    class SubmitRequest extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-1: 別チームADMIN・部外者は、実在scheduleIdと不在scheduleIdで応答が一致（404 SHIFT_001）")
@@ -439,7 +452,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("4. PATCH /shifts/requests/{requestId}（希望更新）")
-    class UpdateRequest {
+    class UpdateRequest extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-2: 同じチームでも提出者でない一般メンバー・SUPPORTERは403 COMMON_002")
@@ -525,7 +538,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("5. DELETE /shifts/requests/{requestId}（希望削除）")
-    class DeleteRequest {
+    class DeleteRequest extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-2: 同じチームでも提出者でない一般メンバー・SUPPORTERは403 COMMON_002")
@@ -618,7 +631,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("6. GET /shifts/positions?teamId=（一覧）")
-    class ListPositions {
+    class ListPositions extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-6: 非メンバーには実在teamIdでも不在teamIdでも常に同一の403 COMMON_002")
@@ -671,7 +684,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("7. POST /shifts/positions?teamId=（作成）")
-    class CreatePosition {
+    class CreatePosition extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非ADMINメンバーは403")
@@ -707,7 +720,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("8. PATCH /shifts/positions/{positionId}（更新）")
-    class UpdatePosition {
+    class UpdatePosition extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-2: 非ADMINメンバー・SUPPORTERは403 COMMON_002")
@@ -777,7 +790,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("9. DELETE /shifts/positions/{positionId}（削除）")
-    class DeletePosition {
+    class DeletePosition extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-2: 非ADMINメンバー・SUPPORTERは403 COMMON_002")
@@ -848,7 +861,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("10. GET /shifts/my/requests（自分の希望一覧）")
-    class ListMyRequests {
+    class ListMyRequests extends CommittedParentCleanup {
 
         @Test
         @DisplayName("提出者本人には自分の希望が返る（正常系・親削除済みも含む）")
@@ -1002,15 +1015,49 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        String slug = "c1821-t-" + java.util.UUID.randomUUID().toString().substring(0, 22);
+        Long id = committedLifecycleFixture().execute(status -> {
+            em.createNativeQuery("""
+                    INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, created_at, updated_at)
+                    VALUES (:name, :visibility, 1, 0, 0, :slug, NOW(), NOW())
+                    """).setParameter("name", name).setParameter("visibility", "PUBLIC").setParameter("slug", slug).executeUpdate();
+            return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
+                    .setParameter("slug", slug).getSingleResult()).longValue();
+        });
+        committedLifecycleTeams.put(id, slug);
+        return id;
+    }    /** Springのトランザクション前後のコールバックをNestedに継承させる。 */
+    abstract class CommittedParentCleanup {
+        @BeforeTransaction
+        void createCommittedParentsBeforeNestedTransaction() {
+            ShiftRequestPositionScopeContractIT.this.createCommittedLifecycleParents();
+        }
+
+        @AfterTransaction
+        void cleanupCommittedParentsAfterNestedRollback() {
+            ShiftRequestPositionScopeContractIT.this.cleanCommittedLifecycleParents();
+        }
     }
+
+    /** PRIMARYの独立照会から見える親だけをcommitする。ユーザー・業務行は従来どおりテストTXでrollbackする。 */
+    private TransactionTemplate committedLifecycleFixture() {
+        TransactionTemplate template = new TransactionTemplate(lifecycleTransactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return template;
+    }
+
+    @AfterTransaction
+    void cleanCommittedLifecycleParents() {
+        committedLifecycleFixture().executeWithoutResult(status -> {
+            for (var entry : committedLifecycleTeams.entrySet()) {
+                long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).getSingleResult()).longValue();
+                assertThat(owned).as("この試験がcommitしたチームのIDとslugが一致する").isEqualTo(1L);
+                em.createNativeQuery("DELETE FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).executeUpdate();
+            }
+        });
+        committedLifecycleTeams.clear();
+    }
+
 }

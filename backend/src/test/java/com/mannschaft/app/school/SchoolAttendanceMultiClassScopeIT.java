@@ -56,7 +56,7 @@ class SchoolAttendanceMultiClassScopeIT extends SchoolAttendanceAuthzFixture {
 
     @BeforeEach
     void setUp() {
-        seedWorld();
+        seedWorldWithCommittedTeams();
         Long homeroomA = actors.get(Actor.HOMEROOM);
         // 兼籍の生徒 D（A・B の両方に所属）の A 側の日次・時限を足す（B 側は seedWorld が作成済み）。
         insertDaily(teamAId, dualStudentId, date, AttendanceStatus.ATTENDING, homeroomA);

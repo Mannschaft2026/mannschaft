@@ -161,13 +161,13 @@ class ShiftW5ScopeContentCapTest {
         @DisplayName("非公開チームの在籍サポーターは 403・一覧を読まない。正式メンバーは読める。公開チームのサポーターは従来どおり 403（SUPPORTER 不可）")
         void 一覧() {
             givenEnrolledSupporter(USER_ID);
-            assertForbidden(() -> new ShiftPositionFacade(positionService, cappedGate, accessControlService)
+            assertForbidden(() -> new ShiftPositionFacade(null, null, positionService, cappedGate, accessControlService)
                     .listPositions(TEAM_ID, USER_ID));
             verify(positionService, never()).listPositions(anyLong());
 
             givenRegularMember(TARGET_ID);
             when(positionService.listPositions(TEAM_ID)).thenReturn(List.of());
-            assertThat(new ShiftPositionFacade(positionService, cappedGate, accessControlService)
+            assertThat(new ShiftPositionFacade(null, null, positionService, cappedGate, accessControlService)
                     .listPositions(TEAM_ID, TARGET_ID)).isEmpty();
         }
     }

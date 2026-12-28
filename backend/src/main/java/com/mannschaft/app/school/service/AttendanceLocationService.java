@@ -1,5 +1,8 @@
 package com.mannschaft.app.school.service;
 
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.school.dto.LocationChangeResponse;
 import com.mannschaft.app.school.entity.AttendanceLocation;
@@ -33,6 +36,8 @@ import java.util.Set;
 @Slf4j
 public class AttendanceLocationService {
 
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
+
     private final DailyAttendanceRecordRepository dailyAttendanceRecordRepository;
     private final PeriodAttendanceRecordRepository periodAttendanceRecordRepository;
     private final AttendanceLocationChangeRepository attendanceLocationChangeRepository;
@@ -65,14 +70,16 @@ public class AttendanceLocationService {
      * @param reason           変更理由
      * @param note             備考（任意）
      * @param operatorUserId   記録者のユーザーID
-     * @return 保存された場所変更履歴エンティティ
+     * @return 保存された場所変更履歴レスポンス
      */
     @Transactional
-    public AttendanceLocationChangeEntity recordLocationChange(
+    public LocationChangeResponse recordLocationChange(
             Long teamId, Long studentUserId, LocalDate attendanceDate,
             AttendanceLocation fromLocation, AttendanceLocation toLocation,
             Integer changedAtPeriod, LocalTime changedAtTime,
-            AttendanceLocationChangeReason reason, String note, Long operatorUserId) {
+            AttendanceLocationChangeReason reason, String note, Long operatorUserId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(
+                ScopeLifecycleKind.TEAM, teamId, expectedGeneration, CommonErrorCode.COMMON_002);
 
         // 認可（AC-13: 日次登録権 R）と対象生徒の在籍確認は、トランザクションの外の
         // AttendanceLocationFacade で済ませてから呼ばれる（本メソッドは認可を持たない）。
@@ -126,7 +133,7 @@ public class AttendanceLocationService {
                     studentUserId, attendanceDate, fromLocation, toLocation);
         }
 
-        return saved;
+        return LocationChangeResponse.from(saved);
     }
 
     // ========================================

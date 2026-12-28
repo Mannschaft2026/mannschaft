@@ -28,13 +28,18 @@ import com.mannschaft.app.school.entity.RequirementCategory;
 import com.mannschaft.app.school.entity.StudentAttendanceSummaryEntity;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.transaction.AfterTransaction;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -152,6 +157,11 @@ abstract class SchoolAttendanceAuthzFixture extends AbstractMySqlIntegrationTest
     @PersistenceContext
     protected EntityManager em;
 
+    @Autowired
+    private PlatformTransactionManager fixtureTxManager;
+
+    private final List<Long> committedTeams = new ArrayList<>();
+
     // ---- 世界（seedWorld が埋める） ----
     protected LocalDate date;
     protected Long orgAId;
@@ -196,13 +206,27 @@ abstract class SchoolAttendanceAuthzFixture extends AbstractMySqlIntegrationTest
      * 非トランザクションのテストでは TransactionTemplate の内側から呼ぶこと。
      */
     protected void seedWorld() {
+        seedWorld(false);
+    }
+
+    /** 親だけを独立TXで確定し、保存のPRIMARY照会に見せる。出欠・権限などはテストTXで巻き戻す。 */
+    protected void seedWorldWithCommittedTeams() {
+        seedWorld(true);
+    }
+
+    private void seedWorld(boolean commitTeams) {
         date = LocalDate.now(SCHOOL_ZONE);
 
         orgAId = insertOrganization("SAZ組織A");
         orgBId = insertOrganization("SAZ組織B");
-        teamAId = insertTeam("SAZクラスA");
-        teamBId = insertTeam("SAZクラスB");
-        teamCId = insertTeam("SAZ別テナントC");
+        if (commitTeams) {
+            var tx = new TransactionTemplate(fixtureTxManager);
+            tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            tx.executeWithoutResult(status -> seedTeams());
+            committedTeams.addAll(List.of(teamAId, teamBId, teamCId));
+        } else {
+            seedTeams();
+        }
 
         for (Actor actor : Actor.values()) {
             actors.put(actor, insertUser(actor.name().toLowerCase().replace('_', '-')));
@@ -497,6 +521,27 @@ abstract class SchoolAttendanceAuthzFixture extends AbstractMySqlIntegrationTest
         Long id = com.mannschaft.app.support.test.MembershipTestHelper.findUserIdByEmail(em, email);
         createdUserIds.add(id);
         return id;
+    }
+
+    private void seedTeams() {
+        teamAId = insertTeam("SAZクラスA");
+        teamBId = insertTeam("SAZクラスB");
+        teamCId = insertTeam("SAZ別テナントC");
+    }
+
+    @AfterTransaction
+    void cleanupCommittedTeams() {
+        if (committedTeams.isEmpty()) {
+            return;
+        }
+        new TransactionTemplate(fixtureTxManager).executeWithoutResult(status -> {
+            for (Long teamId : committedTeams) {
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", teamId);
+                em.createNativeQuery("DELETE FROM teams WHERE id = :id")
+                        .setParameter("id", teamId).executeUpdate();
+            }
+        });
+        committedTeams.clear();
     }
 
     protected Long insertTeam(String label) {
