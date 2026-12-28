@@ -391,7 +391,7 @@ class RecruitmentListingServiceTest {
                     .build();
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
-            assertThatThrownBy(() -> com.mannschaft.app.support.test.RecruitmentListingMutationTestSupport.publish(service, LISTING_ID, USER_ID, new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L)))
+            assertThatThrownBy(() -> com.mannschaft.app.recruitment.service.RecruitmentListingMutationTestSupport.publish(service, LISTING_ID, USER_ID, new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(MarketErrorCode.PERSONAL_VISIBILITY_NOT_ALLOWED);
@@ -762,7 +762,7 @@ class RecruitmentListingServiceTest {
             RecruitmentListingEntity listing = personalListing(RecruitmentListingStatus.DRAFT);
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
-            assertThatThrownBy(() -> com.mannschaft.app.support.test.RecruitmentListingMutationTestSupport.archive(service, LISTING_ID, USER_ID, new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L)))
+            assertThatThrownBy(() -> com.mannschaft.app.recruitment.service.RecruitmentListingMutationTestSupport.archive(service, LISTING_ID, USER_ID, new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L)))
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
 
@@ -918,7 +918,7 @@ class RecruitmentListingServiceTest {
             RecruitmentListingEntity listing = buildListingWithConfirmed(0);
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
-            com.mannschaft.app.support.test.RecruitmentListingMutationTestSupport.archive(service, LISTING_ID, USER_ID, new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
+            com.mannschaft.app.recruitment.service.RecruitmentListingMutationTestSupport.archive(service, LISTING_ID, USER_ID, new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
 
             assertThat(listing.getDeletedAt())
                     .as("論理削除自体は従来どおり行われること")

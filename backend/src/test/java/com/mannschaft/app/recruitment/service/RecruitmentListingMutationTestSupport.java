@@ -1,9 +1,6 @@
-package com.mannschaft.app.support.test;
+package com.mannschaft.app.recruitment.service;
 
 import com.mannschaft.app.recruitment.dto.RecruitmentListingResponse;
-import com.mannschaft.app.recruitment.service.RecruitmentListingAuthorizedMutation;
-import com.mannschaft.app.recruitment.service.RecruitmentListingService;
-import com.mannschaft.app.recruitment.service.RecruitmentMutationScope;
 
 /** 認可が主眼でないService/通知試験も、本番と同じ必須ticket経路で既存TX入口を呼ぶ。 */
 public final class RecruitmentListingMutationTestSupport {
