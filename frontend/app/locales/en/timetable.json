@@ -174,7 +174,9 @@
       "weekly_back_to_list": "Back to list",
       "weekly_no_slots": "No slots this week",
       "weekly_period_label": "{label} ({start} – {end})",
-      "private_notice": "Personal notes, attachments, and team links are not shared"
-    }
+      "private_notice": "Personal notes, attachments, and team links are not shared",
+      "weekly_credits": "{count} credit | {count} credits"
+    },
+    "periods_default_label": "Period {n}"
   }
 }

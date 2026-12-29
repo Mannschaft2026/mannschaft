@@ -3,7 +3,9 @@ import {
   Chart as ChartJS,
   CategoryScale,
   LinearScale,
+  BarController,
   BarElement,
+  LineController,
   LineElement,
   PointElement,
   Title,
@@ -14,7 +16,7 @@ import {
 } from 'chart.js'
 import type { RepairPlanTimelineResponse, TimelineLayer } from '~/types/repairPlanTimeline'
 
-ChartJS.register(CategoryScale, LinearScale, BarElement, LineElement, PointElement, Title, Tooltip, Legend)
+ChartJS.register(CategoryScale, LinearScale, BarController, BarElement, LineController, LineElement, PointElement, Title, Tooltip, Legend)
 
 const props = defineProps<{
   data: RepairPlanTimelineResponse
@@ -114,7 +116,7 @@ function buildChartConfig(): ChartConfiguration {
           stacked: true,
           title: {
             display: true,
-            text: t('repair_plan.timeline.layer.amount') + '（円）',
+            text: t('repair_plan.timeline.amount_axis'),
           },
         },
         y1: {
@@ -175,7 +177,7 @@ onBeforeUnmount(() => {
     <!-- レイヤートグル -->
     <div class="flex flex-wrap items-center gap-4">
       <span class="text-sm font-medium text-surface-600 dark:text-surface-300">
-        {{ $t('repair_plan.timeline.layer.amount') }}表示:
+        {{ $t('repair_plan.timeline.layer_toggle_label') }}
       </span>
       <div
         v-for="layer in layerOptions"
@@ -195,7 +197,7 @@ onBeforeUnmount(() => {
           :class="layer.disabled ? 'text-surface-400 dark:text-surface-500' : 'text-surface-700 dark:text-surface-200'"
         >
           {{ $t(layer.labelKey) }}
-          <span v-if="layer.disabled" class="ml-1 text-xs text-surface-400">（準備中）</span>
+          <span v-if="layer.disabled" class="ml-1 text-xs text-surface-400">{{ $t('repair_plan.timeline.coming_soon') }}</span>
         </label>
       </div>
     </div>

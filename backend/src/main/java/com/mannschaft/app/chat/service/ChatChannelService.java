@@ -45,6 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -257,14 +258,11 @@ public class ChatChannelService {
      */
     // TODO: chatドメインがauthドメイン（UserRepository）・userドメイン（UserBlockRepository）・roleドメイン（UserRoleRepository）・dashboardドメイン（ChatContactFolderItemRepository）をまたいでいる。将来はそれぞれのQueryService/Eventで分離予定。Phase1-E: 2026-05-09
     @Transactional
-    public ChannelResponse createChannel(CreateChannelRequest request, Long createdBy) {
+    ChannelResponse createChannel(CreateChannelRequest request, Long createdBy) {
         ChannelType channelType = EnumInputParser.parse(ChannelType.class, request.getChannelType(), "channelType");
         boolean isPrivate = Boolean.TRUE.equals(request.getIsPrivate());
 
-        // チーム/組織チャンネルは当該スコープの内部資産である。作成者がそのスコープに属することを保証する
-        //（非公開チャンネルはスコープの ADMIN 以上に限定する）。
-        channelAccessGuard.requireChannelCreationScope(
-                channelType, request.getTeamId(), request.getOrganizationId(), isPrivate, createdBy);
+        // 作成者の認可と親スコープの共通ロックは ChatChannelFacade の呼出経路で済ませる。
 
         // CMP-261124-0159: 在籍で作成を認める種別（公開・自己参加型のスコープ連動チャンネル）は、作成者も指定メンバーと同じ集合で
         // 在籍行をロックして再確認する（作成者を集合に入れ、除外対象の作成者を null にして渡す）
@@ -710,8 +708,12 @@ public class ChatChannelService {
      * @return チャンネルエンティティ
      */
     public ChatChannelEntity findChannelOrThrow(Long channelId) {
-        return channelRepository.findById(channelId)
+        return findChannel(channelId)
                 .orElseThrow(() -> new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND));
+    }
+
+    Optional<ChatChannelEntity> findChannel(Long channelId) {
+        return channelRepository.findById(channelId);
     }
 
     private void validateNotArchived(ChatChannelEntity channel) {

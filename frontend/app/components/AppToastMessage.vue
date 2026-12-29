@@ -36,9 +36,13 @@ const undoData = computed<UndoToastData | null>(() => {
 
 const iconClass = computed(() => SEVERITY_ICON[props.message.severity ?? 'info'] ?? SEVERITY_ICON.info)
 
+let undone = false
+
 async function onUndoClick() {
+  // 閉じた後も、消えるアニメーションの間はボタンを押せてしまうため、2回目以降は受けない
+  if (undone) return
+  undone = true
   const data = undoData.value
-  // 先に Toast を閉じてからコールバックを発火する（多重押下防止）
   toast.remove(props.message)
   if (data) {
     await data.onUndo()
