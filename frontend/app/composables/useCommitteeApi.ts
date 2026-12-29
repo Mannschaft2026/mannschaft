@@ -9,6 +9,8 @@ import type {
 import type { SpringPage } from '~/types/api'
 import { toPagedResponse } from '~/utils/toPagedResponse'
 
+export type CommitteeStatusAction = 'ACTIVATE' | 'CLOSE' | 'ARCHIVE' | 'REOPEN'
+
 export type CommitteeListResponse = { data: SpringPage<CommitteeListItem> }
 export type CommitteeDistributionsResponse = { data: SpringPage<CommitteeDistributionLog> }
 
@@ -39,10 +41,10 @@ export function useCommitteeApi() {
     })
   }
 
-  async function transitionStatus(committeeId: number, to: string) {
+  async function transitionStatus(committeeId: number, action: CommitteeStatusAction) {
     return api<{ data: CommitteeDetail }>(`/api/v1/committees/${committeeId}/status`, {
-      method: 'PUT',
-      body: { to },
+      method: 'POST',
+      body: { action },
     })
   }
 
