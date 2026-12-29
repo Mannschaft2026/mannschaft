@@ -453,6 +453,22 @@
         "save_button": "Save",
         "cancel_button": "Cancel",
         "add_scope_button": "Add"
+      },
+      "history": {
+        "load_failed": "Failed to load the stamp history",
+        "load_more_failed": "Failed to load more",
+        "empty": "No stamp history",
+        "stamped_at": "Stamped at",
+        "variant": "Variant",
+        "target": "Target",
+        "status": "Status",
+        "revoked": "Revoked",
+        "valid": "Valid",
+        "target_types": {
+          "CIRCULATION": "Circulation",
+          "WORKFLOW": "Workflow",
+          "CHART": "Form"
+        }
       }
     },
     "login_history": {

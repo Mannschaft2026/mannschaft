@@ -105,6 +105,12 @@ vi.mock('~/composables/stomp/stompAuth', async (importOriginal) => {
       }),
   }
 })
+// 起動プラグイン（feature-flags / extended-scope-closure）が実 API（localhost:8080）へ fetch しないようにする。
+// 未モックだと失敗ログがテストファイル終了後に出て EnvironmentTeardownError の原因になる。
+mockNuxtImport('useFeatureFlagsApi', () => () => ({
+  getPublicFlags: vi.fn().mockResolvedValue([]),
+  getAnonymousFlags: vi.fn().mockResolvedValue([]),
+}))
 mockNuxtImport('useEmergencyClosureApi', () => () => ({
   getConfirmations: vi.fn().mockResolvedValue({ data: [] }),
 }))
