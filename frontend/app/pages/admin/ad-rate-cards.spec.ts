@@ -16,6 +16,13 @@ mockNuxtImport('useConfirm', () => () => ({ require: requireConfirm }))
 const ButtonStub = defineComponent({ props: ['icon'], template: '<button :data-icon="icon"><slot /></button>' })
 const ColumnStub = defineComponent({ template: '<div><slot name="body" :data="{ id: 7, minDailyBudget: 500 }" /></div>' })
 
+function confirmationOptions() {
+  expect(requireConfirm).toHaveBeenCalledOnce()
+  const options = requireConfirm.mock.calls[0]?.[0]
+  if (!options) throw new Error('削除確認が要求されていません')
+  return options
+}
+
 async function setup() {
   const wrapper = mount(RateCards, { global: { mocks: { $t: (key: string) => key }, stubs: {
     Button: ButtonStub, DataTable: { template: '<div><slot /></div>' }, Column: ColumnStub,
@@ -36,9 +43,8 @@ describe('料金カードの削除', () => {
   it('削除の確認を取り消すと削除要求を送らない', async () => {
     const wrapper = await setup()
     await wrapper.get('[data-icon="pi pi-trash"]').trigger('click')
-    expect(requireConfirm).toHaveBeenCalledOnce()
     expect(deleteCard).not.toHaveBeenCalled()
-    const options = requireConfirm.mock.calls[0][0]
+    const options = confirmationOptions()
     expect(options.message).toBe('dialog.confirm_delete')
     options.reject?.()
     await options.accept()
@@ -50,8 +56,9 @@ describe('料金カードの削除', () => {
     const wrapper = await setup()
     await wrapper.get('[data-icon="pi pi-trash"]').trigger('click')
     expect(deleteCard).not.toHaveBeenCalled()
-    await requireConfirm.mock.calls[0][0].accept()
-    await requireConfirm.mock.calls[0][0].accept()
+    const options = confirmationOptions()
+    await options.accept()
+    await options.accept()
     expect(deleteCard).toHaveBeenCalledOnce()
     expect(deleteCard).toHaveBeenCalledWith(7)
   })
