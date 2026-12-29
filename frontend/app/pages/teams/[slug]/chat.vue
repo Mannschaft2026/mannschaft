@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { ChatChannelResponse } from '~/types/chat'
-import { resolveChannelDisplayName } from '~/utils/chat/channelDisplayName'
 import { useChatCreatedChannel } from '~/composables/chat/useChatCreatedChannel'
 import { useChatOpenCreatedChannel } from '~/composables/chat/useChatOpenCreatedChannel'
 
@@ -8,7 +7,6 @@ definePageMeta({
   middleware: 'auth',
 })
 
-const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { isAdmin, isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
@@ -71,13 +69,6 @@ watch(
     list.selectIfPresent(channelId)
   },
 )
-
-// 会話ビューのヘッダーに出す選択中チャンネル名
-const selectedChannelName = computed(() => {
-  const ch = selectedChannel.value
-  if (!ch) return ''
-  return resolveChannelDisplayName(ch, t('chat.unnamedChannel'))
-})
 
 function onChannelSelect(ch: ChatChannelResponse) {
   selectedChannel.value = ch
@@ -171,17 +162,7 @@ onMounted(() => loadPermissions())
           class="flex min-w-0 flex-1 flex-col overflow-hidden bg-surface-0 dark:bg-surface-900"
         >
           <!-- チャット領域固有の「一覧へ戻る」導線（PageHeader の汎用戻るとは別物） -->
-          <div class="flex items-center gap-2 border-b border-surface-200 px-2 py-1.5 dark:border-surface-700">
-            <Button
-              icon="pi pi-arrow-left"
-              :aria-label="$t('chat.mobile.backToList')"
-              text
-              rounded
-              size="small"
-              @click="onBackToList"
-            />
-            <span class="min-w-0 truncate text-sm font-semibold">{{ selectedChannelName }}</span>
-          </div>
+          <ChatMobileConversationHeader :channel="selectedChannel" @back="onBackToList" />
           <div class="min-h-0 flex-1 overflow-hidden">
             <ChatMessagePanel
               :channel="selectedChannel"
@@ -212,20 +193,10 @@ onMounted(() => loadPermissions())
           </aside>
 
           <!-- 0件の場合は aside を出さず、作成導線つきの空状態を表示 -->
-          <div
+          <ChatMobileEmptyChannels
             v-show="mobileChannelCount === 0"
-            class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
-          >
-            <i class="pi pi-comments text-4xl text-surface-400" aria-hidden="true" />
-            <p class="text-sm text-surface-500">{{ $t('chat.mobile.noChannels') }}</p>
-            <Button
-              :label="$t('chat.mobile.createChannel')"
-              icon="pi pi-plus"
-              size="small"
-              outlined
-              @click="showCreateDialog = true"
-            />
-          </div>
+            @create="showCreateDialog = true"
+          />
         </template>
       </template>
     </div>

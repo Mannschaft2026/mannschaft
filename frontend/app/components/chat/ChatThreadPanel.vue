@@ -201,7 +201,7 @@ watch(() => props.rootMessageId, () => {
     <!-- ルートメッセージ -->
     <div v-if="rootMessage" class="border-b border-surface-200 bg-surface-0 px-4 py-3 dark:border-surface-700 dark:bg-surface-800">
       <span class="text-xs font-semibold text-surface-600 dark:text-surface-400">{{ rootMessage.sender?.displayName || $t('chat.message.unknownSender') }}</span>
-      <p class="mt-0.5 text-sm text-surface-700 dark:text-surface-300">{{ rootMessage.body }}</p>
+      <p class="mt-0.5 text-sm text-surface-700 [overflow-wrap:anywhere] dark:text-surface-300">{{ rootMessage.body }}</p>
       <span class="mt-1 text-xs text-surface-400">
         {{ $t('chat.thread.replyCount', { count: rootMessage.replyCount }) }}
       </span>

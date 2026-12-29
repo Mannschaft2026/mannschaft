@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const api = useApi()
 const notification = useNotification()
+const { t } = useI18n()
 const { formatRelative } = useRelativeTime()
 
 interface Mention {
@@ -20,7 +21,7 @@ const loading = ref(true)
 
 const contentTypeLabel = (type: string) => {
   const map: Record<string, string> = {
-    POST: '投稿', MESSAGE: 'メッセージ', THREAD: 'スレッド', COMMENT: 'コメント',
+    POST: t('personal_pages.mentions.type_post'), MESSAGE: t('personal_pages.mentions.type_message'), THREAD: t('personal_pages.mentions.type_thread'), COMMENT: t('personal_pages.mentions.type_comment'),
   }
   return map[type] ?? type
 }
@@ -31,7 +32,7 @@ async function loadMentions() {
     const res = await api<{ data: Mention[] }>('/api/v1/mentions')
     mentions.value = res.data
   } catch {
-    notification.error('メンション一覧の取得に失敗しました')
+    notification.error(t('personal_pages.mentions.load_error'))
   } finally {
     loading.value = false
   }
@@ -58,7 +59,7 @@ onMounted(loadMentions)
 
     <div v-else-if="mentions.length === 0" class="py-12 text-center text-surface-500">
       <i class="pi pi-at mb-2 text-4xl" />
-      <p>メンションはありません</p>
+      <p>{{ $t('personal_pages.mentions.empty') }}</p>
     </div>
 
     <div v-else class="space-y-3">
