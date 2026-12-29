@@ -58,7 +58,7 @@ class CirculationAttachmentUploadObjectLossIT extends AbstractCirculationAttachm
             assertError(second, 409, "CIRCULATION_005");
             assertDownloadedBytes(scope.recipient(), documentId, first.get(), file.content());
         } else {
-            assertThat(second).as("登録済みの添付を返す").isEqualTo(first.get());
+            assertSameAttachment(second, first.get());
         }
         assertThat(state(scope, documentId).attachmentIds()).hasSize(1);
         assertConfirmedObjects(Set.of(data(first.get()).path("fileKey").asText()));
@@ -81,7 +81,7 @@ class CirculationAttachmentUploadObjectLossIT extends AbstractCirculationAttachm
         Response second = register(scope.creator(), documentId, file);
 
         assertStatus(first.get(), 201);
-        assertThat(second).isEqualTo(first.get());
+        assertSameAttachment(second, first.get());
         assertDownloadedBytes(scope.creator(), documentId, second, file.content());
         assertConfirmedObjects(Set.of(data(second).path("fileKey").asText()));
     }
@@ -153,11 +153,19 @@ class CirculationAttachmentUploadObjectLossIT extends AbstractCirculationAttachm
         storage.recover();
         Response resent = register(scope.creator(), documentId, file);
 
-        assertThat(resentWhileDown).isEqualTo(registered);
-        assertThat(resent).isEqualTo(registered);
+        assertSameAttachment(resentWhileDown, registered);
+        assertSameAttachment(resent, registered);
         assertThat(state(scope, documentId)).as("二重に登録・計上しない").isEqualTo(after);
         assertDownloadedBytes(scope.creator(), documentId, resent, file.content());
         assertThat(storage.exists(file.fileKey())).as("残っていた一時側は再送で片付く").isFalse();
+    }
+
+    /** どちらも成功し、同じ添付（ID も確定キーも）を返していること。 */
+    private void assertSameAttachment(Response actual, Response expected) throws Exception {
+        assertStatus(expected, 201);
+        assertStatus(actual, 201);
+        assertThat(data(actual).path("id").asLong()).isEqualTo(data(expected).path("id").asLong());
+        assertThat(data(actual).path("fileKey").asText()).isEqualTo(data(expected).path("fileKey").asText());
     }
 
     private void assertDownloadedBytes(Long reader, Long documentId, Response registration, String expected)

@@ -11,18 +11,23 @@ import com.mannschaft.app.common.storage.quota.StorageQuotaService;
 import com.mannschaft.app.common.storage.quota.StorageScopeType;
 
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 回覧の添付が保存先・登録台帳（{@code storage_acls}）・容量の契約を指すときの<b>唯一の対応表</b>（CMP-261227-0758）。
  *
- * <p>キーは2つに分ける。署名付きアップロード URL が指すのは一時キー {@code tmp/circulation/…} で、登録時にサーバーが
- * 先頭の {@code tmp/} を除いた確定キー {@code circulation/…} へコピーする。利用者が書き込める URL が確定キーを指すことは
- * 無いので、登録後に同じ URL で上書きしても配布される中身は変わらない。</p>
+ * <p>キーは2つに分ける。署名付きアップロード URL が指すのは一時キー
+ * {@code tmp/circulation/{scopeType}/{scopeId}/{documentId}/{uuid}} で、登録時にサーバーが、先頭の {@code tmp/} を除いた
+ * 下に<b>登録の試行ごとの新しい UUID</b>を足した確定キーへコピーする。利用者が書き込める URL が確定キーを指すことは無く、
+ * 同じ一時キーの登録が重なっても互いのコピー先に触れないので、登録した後に中身が変わることは無い。</p>
  */
 final class CirculationAttachmentStorage {
 
     private static final String TEMPORARY_PREFIX = "tmp/";
     private static final String CONFIRMED_ROOT = "circulation/";
+    private static final Pattern TEMPORARY_KEY =
+            Pattern.compile(TEMPORARY_PREFIX + "(" + CONFIRMED_ROOT + "[^/]+/[^/]+/[^/]+/[^/]+)");
 
     /** 使用量ログの参照先テーブル名（docs/cross-cutting/storage_quota.md）。 */
     private static final String QUOTA_REFERENCE_TYPE = "circulation_attachments";
@@ -36,12 +41,18 @@ final class CirculationAttachmentStorage {
                 + document.getId() + "/" + UUID.randomUUID();
     }
 
-    /** 一時キーから一意に決まる確定キー。一時キーの形でなければ、台帳に無いキーと同じ扱いにする。 */
-    static String confirmedKeyOf(String temporaryKey) {
-        if (!temporaryKey.startsWith(TEMPORARY_PREFIX + CONFIRMED_ROOT)) {
+    /** この一時キーの確定キーがすべて入る階層（末尾は {@code /}）。一時キーの形でなければ、台帳に無いキーと同じ扱いにする。 */
+    static String confirmedFolderOf(String temporaryKey) {
+        Matcher matcher = TEMPORARY_KEY.matcher(temporaryKey);
+        if (!matcher.matches()) {
             throw new BusinessException(StorageErrorCode.ACL_NOT_FOUND);
         }
-        return temporaryKey.substring(TEMPORARY_PREFIX.length());
+        return matcher.group(1) + "/";
+    }
+
+    /** 登録の1回の試行だけが使う、新しい確定キー。 */
+    static String newConfirmedKey(String temporaryKey) {
+        return confirmedFolderOf(temporaryKey) + UUID.randomUUID();
     }
 
     static StorageAclScope aclScope(CirculationDocumentEntity document) {

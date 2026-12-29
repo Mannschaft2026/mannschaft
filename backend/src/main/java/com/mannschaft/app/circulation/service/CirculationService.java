@@ -348,7 +348,7 @@ public class CirculationService {
     @Transactional
     public DocumentResponse updateDocument(String scopeType, Long scopeId, Long documentId,
                                            UpdateDocumentRequest request) {
-        CirculationDocumentEntity entity = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
+        CirculationDocumentEntity entity = lockDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
 
         // 文書ライフサイクル管理（更新）は当該文書スコープの ADMIN/DEPUTY_ADMIN
         // （または SYSTEM_ADMIN）のみ許可する。scope は文書エンティティ由来で解決するため IDOR を防ぐ。
@@ -521,7 +521,7 @@ public class CirculationService {
     @Transactional
     public List<RecipientResponse> addRecipients(String scopeType, Long scopeId, Long documentId,
                                                  AddRecipientsRequest request) {
-        CirculationDocumentEntity document = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
+        CirculationDocumentEntity document = lockDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
 
         // per-scope 認可: あて先の追加は当該文書スコープの ADMIN/DEPUTY_ADMIN（または SYSTEM_ADMIN）のみ。
         // scopeType/scopeId は Controller が文書エンティティ由来で解決して渡すため IDOR を防ぐ。
@@ -550,11 +550,11 @@ public class CirculationService {
      */
     @Transactional
     public void removeRecipient(String scopeType, Long scopeId, Long documentId, Long recipientId) {
-        CirculationDocumentEntity targetDocument = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
+        CirculationDocumentEntity document = lockDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
 
         // per-scope 認可: あて先の削除は当該文書スコープの ADMIN/DEPUTY_ADMIN（または SYSTEM_ADMIN）のみ。
         // Bean 不在のテスト構成では accessControlService が null 注入されガードはスキップされる。
-        checkScopeAdminAccess(targetDocument, SecurityUtils.getCurrentUserId());
+        checkScopeAdminAccess(document, SecurityUtils.getCurrentUserId());
 
         CirculationRecipientEntity recipient = recipientRepository.findById(recipientId)
                 .filter(r -> r.getDocumentId().equals(documentId))
@@ -562,7 +562,6 @@ public class CirculationService {
 
         recipientRepository.delete(recipient);
 
-        CirculationDocumentEntity document = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
         long count = recipientRepository.countByDocumentId(documentId);
         document.updateRecipientCount((int) count);
         documentRepository.save(document);

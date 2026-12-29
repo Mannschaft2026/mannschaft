@@ -386,7 +386,7 @@ class CirculationServiceAdditionalTest {
         @DisplayName("正常系: 受信者が追加される")
         void 受信者追加_正常() {
             CirculationDocumentEntity document = createDraft();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(document));
             given(recipientRepository.existsByDocumentIdAndUserId(any(), eq(55L))).willReturn(false);
             given(recipientRepository.countByDocumentId(any())).willReturn(1L);
@@ -417,7 +417,7 @@ class CirculationServiceAdditionalTest {
         @DisplayName("正常系: 受信者が削除される")
         void 受信者削除_正常() {
             CirculationDocumentEntity document = createDraft();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(document));
             CirculationRecipientEntity recipient = CirculationRecipientEntity.builder()
                     .documentId(DOCUMENT_ID).userId(USER_ID).sortOrder(0).build();
@@ -435,7 +435,7 @@ class CirculationServiceAdditionalTest {
         @DisplayName("異常系: 受信者不在でRECIPIENT_NOT_FOUND例外")
         void 受信者削除_不在_例外() {
             CirculationDocumentEntity document = createDraft();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(document));
             given(recipientRepository.findById(RECIPIENT_ID))
                     .willReturn(Optional.empty());
