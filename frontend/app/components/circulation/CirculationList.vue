@@ -39,7 +39,11 @@ const statusOptions = computed(() => [
   ...STATUSES.map(value => ({ label: getStatusLabel(value), value })),
 ])
 
+// 取得が重なることがあるので、最後に始めた取得だけが表示を更新する。
+let latestLoad = 0
+
 async function loadItems() {
+  const load = ++latestLoad
   const scopeAtStart = currentScope.value
   loading.value = true
   error.value = false
@@ -49,15 +53,17 @@ async function loadItems() {
       props.scopeId,
       { status: statusFilter.value },
     )
+    if (load !== latestLoad) return
     items.value = res.data
     loadedScope.value = scopeAtStart
   } catch (e) {
+    if (load !== latestLoad) return
     // 非所属・権限なし（403/404）は共通の「見つかりません」へ（CMP-261125-1108）
     if (markIfDenied(e)) return
     // 失敗はインラインのエラー面（＋再試行）で可視化する。トーストは重複通知になるため出さない。
     error.value = true
   } finally {
-    loading.value = false
+    if (load === latestLoad) loading.value = false
   }
 }
 
