@@ -3,11 +3,13 @@
     "comingSoon": "Próximamente",
     "team": {
       "title": "Consola de administración del equipo",
-      "subtitle": "Gestiona las reservas, el presupuesto, las aprobaciones pendientes, los miembros y la configuración de tu equipo en un solo lugar"
+      "subtitle": "Gestiona las reservas, el presupuesto, las aprobaciones pendientes, los miembros y la configuración de tu equipo en un solo lugar",
+      "subtitle_closed": "Gestiona las aprobaciones pendientes, los miembros y la configuración de tu equipo en un solo lugar"
     },
     "organization": {
       "title": "Consola de administración de la organización",
-      "subtitle": "Gestiona el presupuesto, los pagos, las aprobaciones pendientes, los miembros y la configuración de tu organización en un solo lugar"
+      "subtitle": "Gestiona el presupuesto, los pagos, las aprobaciones pendientes, los miembros y la configuración de tu organización en un solo lugar",
+      "subtitle_closed": "Gestiona las aprobaciones pendientes, los miembros y la configuración de tu organización en un solo lugar"
     },
     "cards": {
       "teamAffiliation": {
@@ -24,7 +26,8 @@
       },
       "approvals": {
         "title": "Aprobaciones pendientes",
-        "desc": "Revisa en un solo lugar las aprobaciones pendientes de reservas, turnos y emparejamientos"
+        "desc": "Revisa en un solo lugar las aprobaciones pendientes de reservas, turnos y emparejamientos",
+        "desc_closed": "Revisa en un solo lugar las aprobaciones pendientes que deben atender los administradores"
       },
       "dashboard": {
         "title": "Panel de administración",
