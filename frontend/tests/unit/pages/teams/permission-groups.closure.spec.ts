@@ -112,13 +112,15 @@ describe('チームの権限グループ画面の表示版（S11b）', () => {
     expect(server.writes).toHaveLength(0)
   })
 
-  it('絞り込み後: 混在グループは範囲内の ID だけで保存できる', async () => {
+  it('絞り込み後: 混在グループは範囲内の ID だけで保存でき、範囲外の権限は BE の合成で残る', async () => {
     server.namesHidden = true
     const w = await mountPage()
     await openEdit(w, 1)
     await submit(w).trigger('click')
     await settle()
     expect((server.writes[0]!.body as { permissionIds: number[] }).permissionIds).toEqual([2])
+    expect(server.writes[0]!.headers).toEqual({ 'X-Extended-Scope-View': 'CLOSED' })
+    expect(server.stored.find(g => g.id === 1)!.permissions).toContain('MANAGE_FILES')
   })
 
   it('一覧とカタログの表示版が食い違えば両方を取り直し、揃えば保存できる', async () => {

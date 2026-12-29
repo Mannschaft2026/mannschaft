@@ -244,7 +244,6 @@ public class GlobalExceptionHandler {
             Map.entry("ROLE_017", HttpStatus.CONFLICT),
             Map.entry("ROLE_018", HttpStatus.CONFLICT),
             // 陣 A4-7 T3a: 閉鎖中に保存済みの範囲外の権限を権限グループから外そうとした（DB 不変）→ 409
-            Map.entry("ROLE_020", HttpStatus.CONFLICT),
             // CMP-261211-1354: 割当を持つメンバーの除名・ロール変更・ブロックを ADMIN 以外が試みた（割当起因の 403）
             Map.entry("ROLE_021", HttpStatus.FORBIDDEN),
             // CMP-261225-1332: ADMIN・別の DEPUTY_ADMIN の除名・降格を DEPUTY_ADMIN が試みた（規則 B。存在は隠さない 403）
@@ -2761,7 +2760,6 @@ public class GlobalExceptionHandler {
             // CMP-261113-1507: F02.7 マイルストーンロック（専用ハンドラ handleMilestoneLocked と同じ 423）。
             Map.entry("MILESTONE_LOCKED", HttpStatus.LOCKED),
             // CMP-261113-1507: 早期拒否フィルタの ErrorCode 化（フィルタが書くステータスと一致させる）。
-            Map.entry("ADMIN_007", HttpStatus.FORBIDDEN),        // 管理者変身はシステム管理者のみ
             Map.entry("ADMIN_010", HttpStatus.SERVICE_UNAVAILABLE), // SERVICE_READ_ONLY（閲覧のみのメンテナンス中）
             Map.entry("ADMIN_011", HttpStatus.SERVICE_UNAVAILABLE), // SERVICE_UNDER_MAINTENANCE（全面停止中）
             Map.entry("ADMIN_012", HttpStatus.CONFLICT),        // MAINTENANCE_PERIOD_OVERLAP（予定の期間の重なり）
@@ -2771,7 +2769,19 @@ public class GlobalExceptionHandler {
             Map.entry("PROXY_INPUT_007", HttpStatus.FORBIDDEN),
             Map.entry("PROXY_INPUT_009", HttpStatus.UNAUTHORIZED),
             Map.entry("PROXY_INPUT_010", HttpStatus.FORBIDDEN),
-            Map.entry("PROXY_INPUT_011", HttpStatus.FORBIDDEN)
+            Map.entry("PROXY_INPUT_011", HttpStatus.FORBIDDEN),
+            // F10.9 サポート閲覧（戦役Z-B）。フィルターの応答とも一致させる。
+            Map.entry("SUPPORT_ACCESS_001", HttpStatus.NOT_FOUND),
+            Map.entry("SUPPORT_ACCESS_002", HttpStatus.FORBIDDEN),
+            Map.entry("SUPPORT_ACCESS_003", HttpStatus.FORBIDDEN),
+            Map.entry("SUPPORT_ACCESS_004", HttpStatus.FORBIDDEN),
+            Map.entry("SUPPORT_ACCESS_005", HttpStatus.UNPROCESSABLE_ENTITY),
+            Map.entry("SUPPORT_ACCESS_006", HttpStatus.CONFLICT),
+            Map.entry("SUPPORT_ACCESS_007", HttpStatus.CONFLICT),
+            Map.entry("SUPPORT_ACCESS_010", HttpStatus.FORBIDDEN),
+            Map.entry("SUPPORT_ACCESS_011", HttpStatus.TOO_MANY_REQUESTS),
+            Map.entry("SUPPORT_ACCESS_014", HttpStatus.SERVICE_UNAVAILABLE),
+            Map.entry("SUPPORT_ACCESS_015", HttpStatus.FORBIDDEN)
     );
 
     /**

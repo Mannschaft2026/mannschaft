@@ -138,6 +138,7 @@ const categories = computed<SidebarCategory[]>(() => [
     labelKey: 'teamSidebar.category.ops_admin',
     icon: 'pi pi-wallet',
     items: [
+      { labelKey: 'jobmatching.list.teamTitle', icon: 'pi pi-briefcase', path: 'jobs', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'jobs-manage' },
       { labelKey: 'loyalty.scan.title', icon: 'pi pi-qrcode', path: 'loyalty', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'loyalty-operate' },
       { labelKey: 'teamSidebar.item.budget', icon: 'pi pi-wallet', path: 'budget', moduleSlug: 'budget', requiredRole: 'DEPUTY_ADMIN' },
       // CMP-260907-0851: 領収書はチームスコープでも発行できる（BE ReceiptScopeType に TEAM がある）ため、
