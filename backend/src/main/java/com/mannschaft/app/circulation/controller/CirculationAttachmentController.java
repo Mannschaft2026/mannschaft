@@ -8,6 +8,7 @@ import com.mannschaft.app.circulation.dto.CreateAttachmentRequest;
 import com.mannschaft.app.circulation.service.CirculationService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -54,7 +55,11 @@ public class CirculationAttachmentController {
 
     /**
      * 添付ファイル1件のダウンロード URL を取得する（CMP-261225-1536）。
+     *
+     * <p>応答の短期署名 URL は第三者がそのまま使える資格情報なので、サポート閲覧の代理中は拒否する
+     * （F10.9 戦役 Z-B。書出しは全禁止）。</p>
      */
+    @SupportAccessDenied
     @GetMapping("/{attachmentId}/download-url")
     @Operation(summary = "添付ファイルのダウンロード URL 取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "発行成功")

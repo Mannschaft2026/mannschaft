@@ -1,9 +1,11 @@
 package com.mannschaft.app.actionmemo.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.mannschaft.app.actionmemo.ActionMemoMood;
 import com.mannschaft.app.actionmemo.enums.ActionMemoCategory;
 import com.mannschaft.app.actionmemo.enums.OrgVisibility;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
@@ -35,6 +37,23 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 public class CreateActionMemoRequest {
+
+    /** HTTP や OpenAPI に公開しない、サーバー内の親確認結果。 */
+    @JsonIgnore
+    @Schema(hidden = true)
+    private ActionMemoTodoWriteScope todoWriteScope;
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    public ActionMemoTodoWriteScope getTodoWriteScope() {
+        return todoWriteScope;
+    }
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    public void setTodoWriteScope(ActionMemoTodoWriteScope scope) {
+        this.todoWriteScope = scope;
+    }
 
     @NotBlank(message = "メモ本文を入力してください")
     @Size(max = 5000, message = "メモ本文は5,000文字以内で入力してください")
