@@ -78,6 +78,9 @@
       "unauthenticated": "Anmeldung erforderlich"
     },
     "dialog": {
+      "template_title": "Vorlage anwenden",
+      "template_confirm": "Der eingegebene Grund, Betreff und Nachrichtentext werden überschrieben. Vorlage anwenden?",
+      "template_apply": "Anwenden",
       "duplicate_period_warning": "Für denselben Zeitraum wurde bereits eine Schließung versendet. Ein erneuter Versand benachrichtigt die Empfänger nochmals.",
       "title": "Versand bestätigen",
       "confirm_message": "Massenbenachrichtigung mit folgenden Details senden?",

@@ -78,6 +78,9 @@
       "unauthenticated": "Inicio de sesión requerido"
     },
     "dialog": {
+      "template_title": "Aplicar plantilla",
+      "template_confirm": "Se sobrescribirán el motivo, el asunto y el mensaje existentes. ¿Aplicar la plantilla?",
+      "template_apply": "Aplicar",
       "duplicate_period_warning": "Ya se ha enviado un cierre para el mismo período. Si lo envía de nuevo, los destinatarios recibirán otra notificación.",
       "title": "Confirmar envío",
       "confirm_message": "¿Desea enviar el mensaje masivo con los siguientes detalles?",

@@ -78,6 +78,9 @@
       "unauthenticated": "로그인이 필요합니다"
     },
     "dialog": {
+      "template_title": "템플릿 적용",
+      "template_confirm": "입력한 사유, 제목, 본문을 덮어씁니다. 템플릿을 적용하시겠습니까?",
+      "template_apply": "적용",
       "duplicate_period_warning": "같은 기간의 휴업 안내를 이미 발송했습니다. 다시 발송하면 대상자에게 알림이 다시 전송됩니다.",
       "title": "전송 확인",
       "confirm_message": "다음 내용으로 일괄 전송하시겠습니까?",

@@ -78,6 +78,9 @@
       "unauthenticated": "需要登录"
     },
     "dialog": {
+      "template_title": "应用模板",
+      "template_confirm": "已输入的原因、主题和正文将被覆盖。是否应用模板？",
+      "template_apply": "应用",
       "duplicate_period_warning": "同一时段的停业通知已发送。再次发送会再次通知收件人。",
       "title": "确认发送",
       "confirm_message": "是否以以下内容批量发送？",

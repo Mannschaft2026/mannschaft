@@ -78,6 +78,9 @@
       "unauthenticated": "Login required"
     },
     "dialog": {
+      "template_title": "Apply template",
+      "template_confirm": "The existing reason, subject, and message will be overwritten. Apply the template?",
+      "template_apply": "Apply",
       "duplicate_period_warning": "A closure for the same period has already been sent. Sending again will notify the recipients again.",
       "title": "Confirm Send",
       "confirm_message": "Send bulk notification with the following details?",

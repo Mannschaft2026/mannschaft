@@ -78,6 +78,9 @@
       "unauthenticated": "ログインが必要です"
     },
     "dialog": {
+      "template_title": "テンプレートの適用",
+      "template_confirm": "入力済みの理由・件名・本文を上書きします。適用しますか？",
+      "template_apply": "適用",
       "duplicate_period_warning": "同じ期間の休業を送信済みです。再度送信すると、対象者にもう一度通知が届きます。",
       "title": "送信確認",
       "confirm_message": "以下の内容で一括送信します。よろしいですか？",
