@@ -491,7 +491,7 @@ ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN（承諾では `ROLE_009`＝`UNAVAILABLE` 
    → 存在しない（2FA 未設定）であれば 422（「ADMIN ロールには2FA設定が必要です」）
 5. 【最後のADMIN保護】変更先ロールが ADMIN でない場合:
    user_roles WHERE team_id = X AND role_id = ADMIN の件数を確認
-   → 1件（対象ユーザーのみ）であれば 422（「最後の管理者は降格できません」）
+   → 1件（対象ユーザーのみ）であれば 409 `ROLE_004`（最後の管理者は降格できない）
 6. 変更先ロールが現在のロールと同一の場合: DB 更新・audit_logs 記録をスキップし 200 OK を返す（冪等処理）
 7. user_roles を付け替える（既存行を DELETE → flush → 新しい行を INSERT）。変更先が SUPPORTER のときは user_roles 行を作らない
    （SUPPORTER は memberships だけの所属ロール。V60.010）。対象は「user_roles 行がある」か「在籍中の memberships がある」利用者で、
@@ -550,14 +550,14 @@ ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN（承諾では `ROLE_009`＝`UNAVAILABLE` 
 2. 操作者が対象チームの ADMIN か確認
 3. 【最後のADMIN保護】対象ユーザーのロールが ADMIN の場合:
    user_roles WHERE team_id = X AND role_id = ADMIN の件数を確認
-   → 1件（対象ユーザーのみ）であれば 422（「最後の管理者は除名できません」）
+   → 1件（対象ユーザーのみ）であれば 409 `ROLE_004`（最後の管理者は除名できない）
 4. 対象ユーザーの user_roles（team_id スコープ）を DELETE
 5. user_permission_groups（当該チームのグループ）を DELETE
 6. audit_logs に TEAM_MEMBER_REMOVED を記録（target_user_id = 対象ユーザー）
 7. 204 No Content を返す
 ```
 
-> **規則 B（CMP-261225-1332）**: 手順 2 の後・手順 3 の前に、対象が当該スコープの ADMIN または自分以外の DEPUTY_ADMIN で、操作者が ADMIN でなければ 403 `ROLE_022`（ADMIN が 1 人でも 2 人でも同じ。最後の管理者の判定より先に返し、ADMIN の人数を漏らさない）。対象が権限グループの割当を持つなら `ROLE_021` を優先する。自分自身の除名は退会と同じ扱いで対象外。実装の最後の管理者の応答は 409 `ROLE_004`（本フローの 422 は旧記述。CMP-261004-1940）。
+> **規則 B（CMP-261225-1332）**: 手順 2 の後・手順 3 の前に、対象が当該スコープの ADMIN または自分以外の DEPUTY_ADMIN で、操作者が ADMIN でなければ 403 `ROLE_022`（ADMIN が 1 人でも 2 人でも同じ。最後の管理者の判定より先に返し、ADMIN の人数を漏らさない）。対象が権限グループの割当を持つなら `ROLE_021` を優先する。自分自身の除名は退会と同じ扱いで対象外。最後の管理者の応答は手順 3 のとおり 409 `ROLE_004`。
 
 ### 権限解決ロジック
 
@@ -738,8 +738,8 @@ ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN（承諾では `ROLE_009`＝`UNAVAILABLE` 
 
 組織メンバーのロール変更（`PATCH /organizations/{id}/members/{userId}/role`）および除名（`DELETE /organizations/{id}/members/{userId}`）は、チームフローと同一の手順を適用する。**2FA必須チェック・最後のADMIN保護チェックも同様に必須**:
 
-- ロール変更: ADMIN 昇格時は対象ユーザーの 2FA 有効状態を確認（未設定なら 422）。`user_roles WHERE organization_id = X AND role_id = ADMIN` が1件のみの場合、その ADMIN の降格を 422 で拒否
-- 除名: 対象ユーザーが唯一の ADMIN の場合、除名を 422 で拒否
+- ロール変更: ADMIN 昇格時は対象ユーザーの 2FA 有効状態を確認（未設定なら 422）。`user_roles WHERE organization_id = X AND role_id = ADMIN` が1件のみの場合、その ADMIN の降格を 409 `ROLE_004` で拒否
+- 除名: 対象ユーザーが唯一の ADMIN の場合、除名を 409 `ROLE_004` で拒否
 
 ---
 
@@ -803,7 +803,7 @@ ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN（承諾では `ROLE_009`＝`UNAVAILABLE` 
 3. ロールが SUPPORTER の場合 → 422（「SUPPORTER のフォロー解除は DELETE /api/v1/teams/{id}/follow を使用してください」）
 4. 【最後のADMIN保護】ロールが ADMIN の場合:
    user_roles WHERE team_id = X AND role_id = ADMIN の件数を確認（権限ロールは user_roles で管理）
-   → 1件（自分のみ）であれば 422（「最後の管理者のため退会できません。先に別のメンバーを ADMIN に昇格させるか、チームを削除してください」）
+   → 1件（自分のみ）であれば 409 `ROLE_004`（画面の案内: 「最後の管理者は退出・除名・ロール変更ができません。メンバー画面でオーナー委譲の状況を確認し、他のメンバーに引き継いでください。他にメンバーがいない場合は、先に招待してください。」）
 5. memberships を UPDATE SET left_at=NOW()（F00.5 Phase 2 以降）
 6. user_permission_groups（当該チームのグループに紐付く自ユーザーの割り当て）を DELETE
 7. audit_logs に TEAM_MEMBER_LEFT を記録（metadata: {"reason": "SELF_DEPARTURE"}）
@@ -822,7 +822,7 @@ ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN（承諾では `ROLE_009`＝`UNAVAILABLE` 
 3. ロールが SUPPORTER の場合 → 422（「SUPPORTER のフォロー解除は DELETE /api/v1/organizations/{id}/follow を使用してください」）
 4. 【最後のADMIN保護】ロールが ADMIN の場合:
    user_roles WHERE organization_id = X AND role_id = ADMIN の件数を確認（権限ロールは user_roles で管理）
-   → 1件（自分のみ）であれば 422（「最後の管理者のため退会できません。先に別のメンバーを ADMIN に昇格させるか、組織を削除してください」）
+   → 1件（自分のみ）であれば 409 `ROLE_004`（画面の案内: 「最後の管理者は退出・除名・ロール変更ができません。メンバー画面でオーナー委譲の状況を確認し、他のメンバーに引き継いでください。他にメンバーがいない場合は、先に招待してください。」）
 5. memberships を UPDATE SET left_at=NOW()（organization スコープ）（F00.5 Phase 2 以降）
 6. user_permission_groups（当該組織のグループに紐付く自ユーザーの割り当て）を DELETE
 7. audit_logs に ORGANIZATION_MEMBER_LEFT を記録（metadata: {"reason": "SELF_DEPARTURE"}）
@@ -839,7 +839,7 @@ ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN（承諾では `ROLE_009`＝`UNAVAILABLE` 
 | 401 | 未認証 |
 | 404 | 対象チーム/組織に所属していない |
 | 422 | SUPPORTER が `/me` を呼んだ（`/follow` を案内。エラーコード ROLE_015。所属・user_roles は変更しない）|
-| 422 | 唯一の ADMIN が退会しようとした（先に昇格または削除を促す）|
+| 409 | 唯一の ADMIN が退会しようとした（エラーコード ROLE_004。所属・user_roles・権限グループは変更しない。画面の案内: 「最後の管理者は退出・除名・ロール変更ができません。メンバー画面でオーナー委譲の状況を確認し、他のメンバーに引き継いでください。他にメンバーがいない場合は、先に招待してください。」）|
 
 ---
 

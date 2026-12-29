@@ -3361,6 +3361,31 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             @Param("limit") int limit);
 
     /**
+     * 在籍中・ACTIVE のチーム ADMIN を user_id 昇順のキーセットで返す（fan-out 受信者ソース {@code TEAM_ADMINS} 用。
+     * {@link #findOrganizationAdminUserIdsKeyset} のチーム版で、条件は同じ）。
+     *
+     * @return {@code [user_id, locale]} を昇順に最大 limit 件
+     */
+    @Query(value =
+            "SELECT DISTINCT CAST(u.id AS SIGNED) AS uid, u.locale AS locale " +
+            "FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "JOIN users u ON u.id = ur.user_id " +
+            "WHERE ur.team_id = :teamId AND r.name = 'ADMIN' " +
+            "  AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            "  AND ur.user_id > :cursor " +
+            "  AND EXISTS ( " +
+            "    SELECT 1 FROM memberships ms " +
+            "    WHERE ms.user_id = ur.user_id AND ms.scope_type = 'TEAM' " +
+            "      AND ms.scope_id = :teamId AND ms.left_at IS NULL ) " +
+            "ORDER BY uid ASC LIMIT :limit",
+            nativeQuery = true)
+    List<Object[]> findTeamAdminUserIdsKeyset(
+            @Param("teamId") long teamId,
+            @Param("cursor") long cursor,
+            @Param("limit") int limit);
+
+    /**
      * 時給未設定通知の宛先を user_id 昇順で返す。既存の組織管理者と予算管理権限の判定を共有する。
      */
     @Query(value = "SELECT CAST(u.id AS SIGNED) AS uid, u.locale AS locale FROM (" +

@@ -9,6 +9,7 @@ import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.role.service.AdminRoleMutationLockService;
 import com.mannschaft.app.membership.domain.LeaveReason;
 import com.mannschaft.app.membership.domain.MembershipBasisErrorCode;
+import com.mannschaft.app.membership.domain.MembershipJoinCause;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.dto.AssignPositionRequest;
@@ -20,6 +21,8 @@ import com.mannschaft.app.membership.dto.MembershipLeaveRequest;
 import com.mannschaft.app.membership.entity.MemberPositionEntity;
 import com.mannschaft.app.membership.entity.MembershipEntity;
 import com.mannschaft.app.membership.entity.PositionEntity;
+import com.mannschaft.app.membership.event.MemberJoinedReliableEvent;
+import com.mannschaft.app.membership.event.MemberLeftReliableEvent;
 import com.mannschaft.app.membership.repository.MemberPositionRepository;
 import com.mannschaft.app.membership.repository.MembershipRepository;
 import com.mannschaft.app.membership.repository.PositionRepository;
@@ -214,7 +217,11 @@ class MembershipServiceTest {
         void MEMBERと組織は判定しない() {
             given(membershipRepository.findActiveByUserAndScope(any(), any(), any())).willReturn(Optional.empty());
             given(membershipRepository.findHistoryByUserAndScope(any(), any(), any())).willReturn(List.of());
-            given(membershipRepository.save(any(MembershipEntity.class))).willAnswer(inv -> inv.getArgument(0));
+            given(membershipRepository.save(any(MembershipEntity.class))).willAnswer(inv -> {
+                MembershipEntity e = inv.getArgument(0);
+                ReflectionTestUtils.setField(e, "id", 555L);
+                return e;
+            });
 
             judged(general(99L), () -> service.join(req(99L, ScopeType.TEAM, 100L, RoleKind.MEMBER, null)));
             judged(general(99L), () -> service.join(req(99L, ScopeType.ORGANIZATION, 200L, RoleKind.SUPPORTER, null)));
@@ -755,6 +762,64 @@ class MembershipServiceTest {
             judged(general(req.getUserId()), () -> service.join(req));
 
             verify(userRoleRepository, never()).save(any());
+        }
+    }
+
+    // ========================================
+    // 外部へ知らせる参加・退出（送信 Webhook。F09.9）
+    // ========================================
+
+    @Nested
+    @DisplayName("MemberJoinedReliableEvent / MemberLeftReliableEvent の発行")
+    class ReliableEventTest {
+
+        @Test
+        @DisplayName("正式メンバーの新しい参加（NEW）だけが参加を発行し、役割変更・補填・サポーターは発行しない")
+        void joinedOnlyForNewMember() {
+            given(membershipRepository.findActiveByUserAndScope(any(), any(), any())).willReturn(Optional.empty());
+            given(membershipRepository.findHistoryByUserAndScope(any(), any(), any())).willReturn(List.of());
+            given(membershipRepository.save(any(MembershipEntity.class))).willAnswer(inv -> {
+                MembershipEntity e = inv.getArgument(0);
+                ReflectionTestUtils.setField(e, "id", 555L);
+                return e;
+            });
+
+            join(RoleKind.MEMBER, MembershipJoinCause.ROLE_KIND_CHANGE);
+            join(RoleKind.MEMBER, MembershipJoinCause.BACKFILL);
+            join(RoleKind.SUPPORTER, MembershipJoinCause.NEW);
+            verify(eventPublisher, never()).publishEvent(any(MemberJoinedReliableEvent.class));
+
+            join(RoleKind.MEMBER, MembershipJoinCause.NEW);
+            ArgumentCaptor<MemberJoinedReliableEvent> captor = ArgumentCaptor.forClass(MemberJoinedReliableEvent.class);
+            verify(eventPublisher).publishEvent(captor.capture());
+            assertThat(captor.getValue().membershipId()).isEqualTo(555L);
+            assertThat(captor.getValue().organizationId()).isEqualTo(200L);
+            assertThat(captor.getValue().teamId()).isNull();
+        }
+
+        @Test
+        @DisplayName("匿名化済み（userId が null）の在籍とサポーターの終了は退出を発行しない")
+        void leftNotPublishedForAnonymizedOrSupporter() {
+            leave(activeMembership(11L, null, ScopeType.TEAM, 100L, RoleKind.MEMBER));
+            leave(activeMembership(12L, 99L, ScopeType.TEAM, 100L, RoleKind.SUPPORTER));
+
+            verify(eventPublisher, never()).publishEvent(any(MemberLeftReliableEvent.class));
+        }
+
+        private void join(RoleKind roleKind, MembershipJoinCause cause) {
+            MembershipCreateRequest request = req(99L, ScopeType.ORGANIZATION, 200L, roleKind, null);
+            request.setJoinCause(cause);
+            judged(general(99L), () -> service.join(request));
+        }
+
+        private void leave(MembershipEntity entity) {
+            // 利用者のロックを待つ間に匿名化されると、ロック後に読み直した行の userId は null になる
+            given(membershipRepository.findUserIdById(entity.getId())).willReturn(Optional.of(99L));
+            given(membershipRepository.findByIdForUpdate(entity.getId())).willReturn(Optional.of(entity));
+            MembershipLeaveRequest request = new MembershipLeaveRequest();
+            request.setLeaveReason(LeaveReason.SELF);
+            service.leave(entity.getId(), request);
+            assertThat(entity.getLeftAt()).isNotNull();
         }
     }
 }

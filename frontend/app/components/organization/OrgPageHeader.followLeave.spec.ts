@@ -106,7 +106,7 @@ describe('OrgPageHeader フォロー解除・退出（CMP-261001-0835）', () =>
     expect(items.some(i => i.label === '組織から退出')).toBe(false)
   })
 
-  // AC-3: MEMBER(非ADMIN)は従来どおり退出が出てフォロー系は出ない。ADMIN は退出なし。
+  // AC-3: MEMBER(非ADMIN)は従来どおり退出が出てフォロー系は出ない。ADMIN の退出は CMP-261004-1940 で「出す」へ変えた（下記）。
   it('AC-3: MEMBER(非ADMIN) には退出が出る', async () => {
     const wrapper = await mountHeader({ roleName: 'MEMBER', isAdmin: false, followStatus: 'NONE' })
     expect(wrapper.find('[data-testid="org-leave-button"]').exists()).toBe(true)
@@ -118,9 +118,42 @@ describe('OrgPageHeader フォロー解除・退出（CMP-261001-0835）', () =>
     expect(wrapper.find('[data-testid="follow-unfollow-button"]').exists()).toBe(false)
   })
 
-  it('AC-3: ADMIN には退出が出ない', async () => {
+  // CMP-261004-1940（2026-12-28 マスター御裁可③）: 仕様（F01.2 02_api_design「自主退会（ADMIN / DEPUTY_ADMIN / MEMBER）」）どおり、
+  // ADMIN にも退出の導線を出す（旧契約「ADMIN には退出が出ない」を裁可により反転）。最後の ADMIN は BE が 409 ROLE_004 で断り、案内を出す。
+  it('CMP-261004-1940 AC-7: ADMIN にも退出ボタン（インライン）が出て、押すと確認を開く', async () => {
     const wrapper = await mountHeader({ roleName: 'ADMIN', isAdmin: true, followStatus: 'NONE' })
+    const button = wrapper.find('[data-testid="org-leave-button"]')
+    expect(button.exists()).toBe(true)
+    await button.trigger('click')
+    expect(wrapper.emitted('showLeaveConfirm')).toHaveLength(1)
+  })
+
+  it('CMP-261004-1940 AC-7: ADMIN には⋯メニュー（モバイル）にも退出項目が出る', async () => {
+    const wrapper = await mountHeader({ roleName: 'ADMIN', isAdmin: true, followStatus: 'NONE' })
+    const items = (wrapper.findComponent(MenuStub).props('model') ?? []) as { label: string, command?: () => void }[]
+    // 試験環境の既定ロケールに依らないよう、表示名は i18n から引く
+    const leaveLabel = (wrapper.vm as unknown as { $t: (key: string) => string }).$t('orgShell.action.leave_button')
+    expect(leaveLabel).not.toBe('orgShell.action.leave_button')
+    const leave = items.find(i => i.label === leaveLabel)
+    expect(leave).toBeDefined()
+    leave!.command?.()
+    expect(wrapper.emitted('showLeaveConfirm')).toHaveLength(1)
+  })
+
+  it('CMP-261004-1940 AC-7（守る契約）: ADMIN にもフォロー系ボタンは出ない', async () => {
+    const wrapper = await mountHeader({ roleName: 'ADMIN', isAdmin: true, followStatus: 'NONE', supporterEnabled: true })
+    expect(wrapper.find('[data-testid="follow-apply-button"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="follow-unfollow-button"]').exists()).toBe(false)
+  })
+
+  it('CMP-261004-1940 AC-7（守る契約）: 非所属者（roleName=null・URL 直打ち）には退出がインラインにも⋯メニューにも出ない', async () => {
+    const wrapper = await mountHeader({ roleName: null, isAdmin: false, followStatus: 'NONE', supporterEnabled: true })
     expect(wrapper.find('[data-testid="org-leave-button"]').exists()).toBe(false)
+    // ⋯メニューは項目が無ければ描画しない
+    const menu = wrapper.findComponent(MenuStub)
+    const items = (menu.exists() ? menu.props('model') ?? [] : []) as { label: string }[]
+    const leaveLabel = (wrapper.vm as unknown as { $t: (key: string) => string }).$t('orgShell.action.leave_button')
+    expect(items.some(i => i.label === leaveLabel)).toBe(false)
   })
 
   // AC-4: NONE の「フォローする」は supporterEnabled=true のときだけ。
