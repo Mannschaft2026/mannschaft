@@ -359,7 +359,7 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
   // V（閲覧できる）ロール: 4 画面がすべて開き、BE 判定（AC-23）と画面の出し分けが一致する。
   // ---------------------------------------------------------------------------------------------
   for (const { role, canRecord, label } of V_ROLES) {
-    test(`AC-1/2/3/18/23 V: ${label} は 4 画面を開け、登録ボタンは ${canRecord ? '有効' : '非活性'}（統計・CSV も可）`, async ({}, testInfo) => {
+    test(`AC-1/2/3/18/23 V: ${label} は 4 画面を開け、登録ボタンは ${canRecord ? '日次・時限とも有効' : '日次は非表示・時限は無効'}（統計・CSV も可）`, async ({}, testInfo) => {
       const { page } = await session(role)
 
       // 日次点呼
@@ -376,7 +376,7 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
         await expect(submit).toBeEnabled()
       } else {
         await expect(dailyStatus).toBeDisabled()
-        await expect(submit).toBeDisabled()
+        await expect(submit).toHaveCount(0)
       }
       await shot(page, testInfo, `${role}-daily`)
 
