@@ -59,7 +59,7 @@ function handleLogoClick() {
 </script>
 
 <template>
-  <header class="sticky top-0 z-50 h-[var(--app-header-h)] border-b border-surface bg-surface-0 shadow-sm dark:border-surface-700 dark:bg-surface-900">
+  <header class="sticky top-[var(--app-top-inset)] z-50 h-[var(--app-header-h)] border-b border-surface bg-surface-0 shadow-sm dark:border-surface-700 dark:bg-surface-900">
     <!-- 操作領域が収まる配置にし、横溢れを切り取りで隠さない。 -->
     <div class="flex h-full items-center gap-2 px-2 sm:px-4">
       <!-- パネル型トグル（デスクトップ: レール開閉） -->
