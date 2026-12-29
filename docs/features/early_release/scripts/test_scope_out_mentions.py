@@ -350,7 +350,7 @@ class FixtureTest(FixtureBase):
             const { t } = useI18n()
             const a = (p: Perm) => t(`perm.${p.name}`)
             const b = (m: Mod) => t(`mod.${m.slug}`)
-            const c = () => t(`guide.${part}`)
+            const c = (part: string) => t(`guide.${part}`)
             </script>
             """)
         # 規則が無ければ下の全キーに展開する（範囲外の MANAGE_FILES・shift・reservation、guide の下の全キーも届く）
@@ -358,22 +358,66 @@ class FixtureTest(FixtureBase):
                                            "mod.reservation": "予約・店舗", "guide.intro": "試合",
                                            "guide.steps.step2": "共有ファイル"})
         self.rules = {
-            ("components/my/MyCard.vue", "p.name"): som.Catalog("permission"),
-            ("components/my/MyCard.vue", "m.slug"): som.Catalog("module"),
-            ("components/my/MyCard.vue", "part"): som.Values("title", "intro_closed"),
+            ("components/my/MyCard.vue", "p.name"): som.Catalog("permission", decl=som.Decl("p", "param", "a")),
+            ("components/my/MyCard.vue", "m.slug"): som.Catalog("module", decl=som.Decl("m", "param", "b")),
+            ("components/my/MyCard.vue", "part"): som.Values("title", "intro_closed", decl=som.Decl("part", "param", "c")),
         }
         self.assertEqual(self.mentions(), {})
+
+    def test_展開規則は想定した記号への参照のときだけ当てる(self):
+        # Codex 検分 11 回目 P2-2: 同じファイル・同じ式の文字列でも、別の記号なら規則を当てずに普通に解く
+        self.page("""\
+            <script setup lang="ts">
+            const { t } = useI18n()
+            const a = (p: Perm) => t(`perm.${p.name}`)
+            const z = (p: Other) => t(`perm.${p.name}`)
+            </script>
+            """)
+        self.rules = {("components/my/MyCard.vue", "p.name"):
+                      som.Catalog("permission", decl=som.Decl("p", "param", "a"))}
+        self.assertEqual(self.mentions(), {"perm.MANAGE_FILES": "ファイル管理"})
+        found = self.scan()
+        self.assertEqual([t for (k, t) in found if k == som.KIND_STALE_RULE], [])
+
+    def test_展開規則の宣言が見つからなければ止める(self):
+        self.page("""\
+            <script setup lang="ts">
+            const { t } = useI18n()
+            const a = (q: Perm) => t(`perm.${p.name}`)
+            </script>
+            """)
+        for decl in [som.Decl("p", "param", "a"), som.Decl("p", "const"), som.Decl("q", "param", "b")]:
+            with self.subTest(decl=(decl.name, decl.kind, decl.scope)):
+                self.rules = {("components/my/MyCard.vue", "p.name"): som.Catalog("permission", decl=decl)}
+                found = self.scan()
+                self.assertIn((som.KIND_STALE_RULE, "components/my/MyCard.vue ${p.name}"), found)
+                with self.assertRaises(SystemExit):
+                    som.render_ledger(found, {})
+
+    def test_展開規則の宣言が1つに決まらなければ止める(self):
+        self.page("""\
+            <script setup lang="ts">
+            const { t } = useI18n()
+            function a(p: Perm) { return t(`perm.${p.name}`) }
+            const o = { a: (p: Perm) => t(`perm.${p.name}`) }
+            </script>
+            """)
+        self.rules = {("components/my/MyCard.vue", "p.name"):
+                      som.Catalog("permission", decl=som.Decl("p", "param", "a"))}
+        found = self.scan()
+        self.assertIn((som.KIND_STALE_RULE, "components/my/MyCard.vue ${p.name}"), found)
 
     def test_展開規則の変換_権限コードのドットをアンダースコアへ(self):
         build_ja(self.root, {"common.json": dict(JA["common.json"], names={"jobs_manage": "求人の管理"})})
         self.page("""\
             <script setup lang="ts">
+            function permissionKey(code: string) { return code }
             const label = (code: string) => t(`names.${permissionKey(code)}`)
             </script>
             """)
         self.assertEqual(self.mentions(), {"names.jobs_manage": "求人"})
-        self.rules = {("components/my/MyCard.vue", "permissionKey(code)"): som.Catalog("permission",
-                                                                                         dots_to_underscores=True)}
+        self.rules = {("components/my/MyCard.vue", "permissionKey(code)"): som.Catalog(
+            "permission", dots_to_underscores=True, decl=som.Decl("permissionKey", "function"))}
         self.assertEqual(self.mentions(), {})
 
     def test_tm_の部分木と_変数の部分木を辿る関数(self):
@@ -390,7 +434,8 @@ class FixtureTest(FixtureBase):
         self.assertEqual(self.mentions(), {"guide.steps.step2": "共有ファイル"})
 
     def test_使われない展開規則は赤(self):
-        self.rules = {("components/my/MyCard.vue", "gone"): som.Values("x")}
+        self.page('<script setup lang="ts">\nconst gone = 1\n</script>\n')
+        self.rules = {("components/my/MyCard.vue", "gone"): som.Values("x", decl=som.Decl("gone", "const"))}
         found = self.scan()
         self.assertIn((som.KIND_STALE_RULE, "components/my/MyCard.vue ${gone}"), found)
         with self.assertRaises(SystemExit):
@@ -402,6 +447,7 @@ class FixtureTest(FixtureBase):
         self.page("""\
             <script setup lang="ts">
             const { t } = useI18n()
+            const prefix = computed(() => props.p)
             const a = t(`${prefix.value}.title`)
             const b = t(someKey)
             const c = `${base}.csv`
@@ -418,7 +464,7 @@ class FixtureTest(FixtureBase):
         self.write()
         self.assertEqual(self.check(), ([], []))
         # 展開規則で先頭を解けば、展開できない行ではなくなる（台帳の行は陳腐化して赤）
-        self.rules = {("components/my/MyCard.vue", "prefix.value"): som.Values("guide")}
+        self.rules = {("components/my/MyCard.vue", "prefix.value"): som.Values("guide", decl=som.Decl("prefix", "const"))}
         new, stale = self.check()
         self.assertIn((som.KIND_DYNAMIC, "components/my/MyCard.vue ${prefix.value}.title"),
                       [(k, t) for k, t, *_ in stale])
@@ -642,9 +688,6 @@ COLLECTION_CASES = [
     ("P2-1 関数を値として渡すと呼び出しが見えないので既定の展開に戻す",
      "const g = (k: string) => t(`guide.${k}`)\ng('title')\nconst ys = keys.map(g)\n",
      {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
-    ("P2-1 export した関数は他のファイルから呼ばれるので先頭が解けない",
-     "export function g(k: string) { return t(`${k}.intro`) }\ng('guide')\n",
-     {}, ["${k}.intro"]),
     ("P2-2 tm に最上位の名前空間を渡すと部分木を辿る",
      "const all = tm('guide')\n",
      {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
@@ -841,12 +884,6 @@ COLLECTION_CASES = [
     ("添字で取り出した翻訳関数", "const i18n = useI18n()\nconst v = i18n['t']('guide.intro')\n", {"guide.intro": "試合"}, []),
     ("添字で取り出した翻訳関数の解けない呼び出しは動的キー", "const v = useI18n()['tm'](props.k)\n", {}, ["${props.k}"]),
     # --- Codex 検分 9 回目 P2-1: export は型検査器のモジュールの export の一覧で判定する ---
-    ("宣言と別に export した関数の引数は確定しない",
-     "function g(k: string) { return t(`${k}.intro`) }\ng('guide')\nexport { g }\n", {}, ["${k}.intro"]),
-    ("export default した関数の引数は確定しない",
-     "function g(k: string) { return t(`${k}.intro`) }\ng('guide')\nexport default g\n", {}, ["${k}.intro"]),
-    ("宣言と別に export したオブジェクトのプロパティは確定しない（他のファイルが中身を変えうる）",
-     "const cfg = { k: 'guide.title' }\nexport { cfg as config }\nconst v = t(cfg.k)\n", {}, ["${cfg.k}"]),
     # --- Codex 検分 10 回目: 値の確定は「参照の位置の許可リスト」（初期化子は const のリテラルだけ・参照は全て読むだけの位置） ---
     ("P2-3 名前付きの関数式の内部の名前での呼び出しも引数に数える（Codex の例）",
      "const f = function recurse(key: string) { t(key); if (deep) recurse(remoteKey) }\nf('guide.intro')\n", {"guide.intro": "試合"}, ["${key}"]),
@@ -889,10 +926,36 @@ COLLECTION_CASES = [
     ("読むだけの配列のメソッドの結果を読むだけの位置で使うなら確定する",
      "const items = [{ k: 'guide.title' }, { k: 'guide.intro' }]\nconst n = items.length\nconst v = items.map((i) => t(i.k)).join(', ')\n",
      {"guide.intro": "試合"}, []),
+    # --- Codex 検分 11 回目 P2-3: 配列のメソッドのコールバックは第 3 引数から元の配列を書き換えうる ---
+    ("P2-3 名前のコールバックを渡した配列は確定しない（Codex の例）",
+     "const keys = ['guide.intro']\nkeys.forEach(fn)\nconst v = keys.map((k) => t(k))\n", {"guide.intro": "試合"}, ["${k}"]),
+    ("値として渡したコールバックも確定しない",
+     "const keys = ['guide.intro']\nconst v = keys.map((k) => t(k))\nconst w = keys.some(handlers.check)\n", {"guide.intro": "試合"}, ["${k}"]),
+    ("展開で渡したコールバックも確定しない",
+     "const keys = ['guide.intro']\nconst v = keys.map((k) => t(k))\nkeys.forEach(...cbs)\n", {"guide.intro": "試合"}, ["${k}"]),
+    ("関数式の arguments から元の配列に届くコールバックは確定しない",
+     "const keys = ['guide.intro']\nkeys.forEach(function () { arguments[2].push(remoteKey) })\nconst v = keys.map((k) => t(k))\n", {"guide.intro": "試合"}, ["${k}"]),
+    ("第 3 引数で元の配列を書き換えるコールバックは確定しない",
+     "const keys = ['guide.intro']\nkeys.forEach((k, i, arr) => arr.push(remoteKey))\nconst v = keys.map((k) => t(k))\n", {"guide.intro": "試合"}, ["${k}"]),
+    ("第 3 引数を読むだけのコールバックなら確定する",
+     "const keys = ['guide.intro']\nkeys.forEach((k, i, arr) => log(arr.length))\nconst v = keys.map((k) => t(k))\n", {"guide.intro": "試合"}, []),
 ]
-# 分割代入の t と衝突しないよう、前置きの `const { t, te, tm, rt } = useI18n()` を付けずに流す包みの形
-WRAPPER_CASES = [
-    # --- Codex 検分 9 回目 P2-1〜3 ---
+# ES の export は普通の <script> に書く（<script setup> の ES の export は Vue がコンパイルで拒む。Codex 検分 11 回目 P2-1 の入れ子で、
+# setup の export はモジュールの範囲へ移し、要対応の行にする）。前置きを付けずに普通の <script> で流す
+MODULE_CASES = [
+    ("P2-1 export した関数は他のファイルから呼ばれるので先頭が解けない",
+     "const { t } = useI18n()\nexport function g(k: string) { return t(`${k}.intro`) }\ng('guide')\n",
+     {}, ["${k}.intro"]),
+    ("export した包み",
+     "const { t } = useI18n()\nexport const tr = (key: string) => t(key)\nconst v = tr('guide.intro')\n",
+     {"guide.intro": "試合"}, ["<包み tr: 素通しにできない（export）>"]),
+    # --- Codex 検分 9 回目 P2-1: export は型検査器のモジュールの export の一覧で判定する ---
+    ("宣言と別に export した関数の引数は確定しない",
+     "const { t } = useI18n()\nfunction g(k: string) { return t(`${k}.intro`) }\ng('guide')\nexport { g }\n", {}, ["${k}.intro"]),
+    ("export default した関数の引数は確定しない",
+     "const { t } = useI18n()\nfunction g(k: string) { return t(`${k}.intro`) }\ng('guide')\nexport default g\n", {}, ["${k}.intro"]),
+    ("宣言と別に export したオブジェクトのプロパティは確定しない（他のファイルが中身を変えうる）",
+     "const { t } = useI18n()\nconst cfg = { k: 'guide.title' }\nexport { cfg as config }\nconst v = t(cfg.k)\n", {}, ["${cfg.k}"]),
     ("P2-1 宣言と別に export した包み（Codex の例）",
      "const { t } = useI18n()\nconst tr = (key: string) => t(key)\nexport { tr }\nconst v = tr('guide.intro')\n",
      {"guide.intro": "試合"}, ["<包み tr: 素通しにできない（export）>"]),
@@ -902,6 +965,10 @@ WRAPPER_CASES = [
     ("別名で export した包み",
      "const { t } = useI18n()\nfunction tr(key: string) { return t(key) }\nexport { tr as translate }\nconst v = tr('guide.intro')\n",
      {"guide.intro": "試合"}, ["<包み tr: 素通しにできない（値として使う・export）>"]),
+]
+# 分割代入の t と衝突しないよう、前置きの `const { t, te, tm, rt } = useI18n()` を付けずに流す包みの形
+WRAPPER_CASES = [
+    # --- Codex 検分 9 回目 P2-1〜3 ---
     ("P2-2 文字列のプロパティ名の分割代入の別名（Codex の例）",
      "const { 'tm': msgs } = useI18n()\nconst v = msgs('guide')\n",
      {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
@@ -935,9 +1002,6 @@ WRAPPER_CASES = [
     ("残余の引数の包み",
      "const { t } = useI18n()\nconst tr = (...key: string[]) => t(key)\nconst v = tr('guide.intro')\n",
      {"guide.intro": "試合"}, ["<包み tr: 素通しにできない（残余の引数）>"]),
-    ("export した包み",
-     "const { t } = useI18n()\nexport const tr = (key: string) => t(key)\nconst v = tr('guide.intro')\n",
-     {"guide.intro": "試合"}, ["<包み tr: 素通しにできない（export）>"]),
     ("既定値は包みの他の引数でも素通しにしない",
      "const { t } = useI18n()\nconst tr = (key: string, p = {}) => t(key, p)\nconst v = tr('guide.intro')\n",
      {"guide.intro": "試合"}, ["<包み tr: 素通しにできない（既定値）>"]),
@@ -952,6 +1016,30 @@ WRAPPER_CASES = [
      {"guide.steps.step2": "共有ファイル"}, []),
 ]
 TEMPLATE_CASES = [
+    # --- Codex 検分 11 回目 P2-1: 普通の script・script setup・テンプレートの束縛の入れ子 ---
+    ("P2-1 普通の script の関数は setup の名前を見ない（Codex の例）",
+     '<script lang="ts">\nexport function label() { return t(k) }\n</script>\n'
+     '<script setup lang="ts">\nconst k = \'guide.intro\'\n</script>\n<template><p>{{ t(k) }}</p></template>\n',
+     {"guide.intro": "試合"}, ["${k}"]),
+    ("テンプレートは setup の名前を普通の script の同じ名前より先に見る",
+     '<script lang="ts">\nconst k = \'guide.intro\'\n</script>\n'
+     '<script setup lang="ts">\nconst k = props.k\n</script>\n<template><p>{{ t(k) }}</p></template>\n',
+     {"guide.intro": "試合"}, ["${k}"]),
+    ("setup とテンプレートは普通の script の名前を見る",
+     '<script lang="ts">\nconst K = \'guide.intro\'\n</script>\n'
+     '<script setup lang="ts">\nconst v = t(K)\n</script>\n<template><p>{{ t(K) }}</p></template>\n',
+     {"guide.intro": "試合"}, []),
+    ("setup の import・型の export・トップレベルの await があっても読める",
+     '<script setup lang="ts">\nimport X from \'./x\'\nexport interface P { a: string }\nconst data = await load()\n'
+     'const k = \'guide.intro\'\n</script>\n<template><X>{{ t(k) }}</X></template>\n',
+     {"guide.intro": "試合"}, []),
+    ("script setup の ES の export は要対応（Vue がコンパイルで拒む）",
+     '<script setup lang="ts">\nexport const k = \'guide.intro\'\n</script>\n<template><p>{{ t(k) }}</p></template>\n',
+     {"guide.intro": "試合"}, ["<読めない形: script setup の ES の export（Vue はコンパイルで拒む）>"]),
+    ("defineProps の分割代入の名前は確定しない（既定値があっても親が渡しうる）",
+     '<script setup lang="ts">\nconst { k = \'guide.intro\' } = defineProps<{ k?: string }>()\n</script>\n'
+     '<template><p>{{ t(k) }}</p></template>\n',
+     {"guide.intro": "試合"}, ["${k}"]),
     # --- Codex 検分 10 回目: v-model は書き込み・子へのプロパティは値渡し ---
     ("P2-1 ref の .value の先のメソッドで書き換える配列は確定しない（Codex の例）",
      '<script setup lang="ts">\nconst keys = ref([\'guide.intro\'])\nkeys.value.push(remoteKey)\n</script>\n'
@@ -1206,6 +1294,11 @@ class CollectionPathTest(FixtureBase):
         key = (som.KIND_DYNAMIC, F + " <数え合わせ 参照 t: 値として使う>")
         self.assertIn(key, found)
         self.assertTrue(som.default_reason(*key).startswith("要対応"))
+
+    def test_普通のscriptの経路(self):
+        for name, code, want_text, want_dynamic in MODULE_CASES:
+            with self.subTest(name=name):
+                self.run_case('<script lang="ts">\n' + code + "</script>\n", want_text, want_dynamic)
 
     def test_包みの経路(self):
         for name, code, want_text, want_dynamic in WRAPPER_CASES:

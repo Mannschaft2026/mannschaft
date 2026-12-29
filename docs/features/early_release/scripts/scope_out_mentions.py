@@ -22,6 +22,7 @@
 
 動的キーの展開（テンプレート文字列の ${式}。照合は実在する ja のキーに対して行う）:
 1. 展開規則の表 EXPANSION_RULES（(ファイル, 式) → 値の出所）。値の一覧（Values）か、BE の分類表の範囲内（Catalog）。
+   どの規則も、当てる記号の宣言（Decl: 名前・種類・関数やループの右辺）に結び付け、その記号への参照のときだけ当てる。
    閉鎖中に BE が範囲外を応答から除く一覧（モジュール・権限）は、範囲内の値だけに展開する。表の規則が使われなくなったら赤。
 2. 式が同じファイルの名前付き関数の第 1 引数なら、その関数の呼び出しの第 1 引数のリテラルに展開する
    （例: `sidebarKey('receipts')`、`resolveSteps('blog_guide.create.steps')`）。
@@ -135,11 +136,30 @@ def out_tokens(name):
 # 展開規則の表
 # ---------------------------------------------------------------------------------------------
 
+class Decl:
+    """展開規則を当てる記号の宣言（規則のファイルの中）。式の先頭の名前がこの宣言の記号を指すときだけ規則を当てる。
+
+    kind: "const"（const の変数）・"function"（関数宣言）・"param"（scope は関数の名前）・
+          "loop"（for...of・v-for のループ変数。scope はループの右辺の式）。
+    """
+
+    KINDS = ("const", "function", "param", "loop")
+
+    def __init__(self, name, kind, scope=None):
+        if kind not in self.KINDS or (kind in ("param", "loop")) != (scope is not None):
+            raise ValueError(f"展開規則の宣言の書き方が違う: {name} {kind} {scope}")
+        self.name, self.kind, self.scope = name, kind, scope
+
+    def to_json(self):
+        return {"name": self.name, "kind": self.kind, "scope": self.scope}
+
+
 class Values:
     """値の一覧で展開する。"""
 
-    def __init__(self, *values):
+    def __init__(self, *values, decl):
         self.values = values
+        self.decl = decl
 
     def resolve(self, cat):
         return list(self.values)
@@ -148,9 +168,10 @@ class Values:
 class Catalog:
     """BE の分類表の範囲内の値で展開する（閉鎖中に BE がその一覧から範囲外を除くもの）。"""
 
-    def __init__(self, name, dots_to_underscores=False):
+    def __init__(self, name, dots_to_underscores=False, *, decl):
         self.name = name
         self.dots_to_underscores = dots_to_underscores
+        self.decl = decl
 
     def resolve(self, cat):
         values = sorted(cat[self.name]["in"])
@@ -158,18 +179,22 @@ class Catalog:
 
 
 # (frontend/app からのファイル, ${} の式) → 値の出所。式は空白を除いて書く。
+# 規則は decl の記号に結び付ける（Codex 検分 11 回目 P2-2）。同じファイル・同じ式の文字列でも、式の先頭の名前が別の記号を
+# 指すなら規則を当てずに普通に解く。宣言がファイルに無い・1 つに決まらない規則は、古くなったとして検査を止める。
 EXPANSION_RULES = {
     # ガイド（陣立て書 §7「T9 の方法」の scopeGuide.${scopeKey}.*）。scopeKey は scopeType から team／organization を選ぶ computed
-    ("components/ScopeGuideContent.vue", "scopeKey"): Values("team", "organization"),
-    ("components/ScopeGuideContent.vue", "scopeKey.value"): Values("team", "organization"),
+    ("components/ScopeGuideContent.vue", "scopeKey"): Values("team", "organization", decl=Decl("scopeKey", "const")),
+    ("components/ScopeGuideContent.vue", "scopeKey.value"): Values("team", "organization", decl=Decl("scopeKey", "const")),
     # 既定権限（memberPermissions.permissions.${name}・scopeGuide.setup.${name}）。閉鎖中の GET は範囲内の 2 件だけ（T3a）
-    ("components/MemberPermissionSetupDialog.vue", "permission.name"): Catalog("permission"),
-    ("pages/admin/member-permissions.vue", "name"): Catalog("permission"),
+    ("components/MemberPermissionSetupDialog.vue", "permission.name"):
+        Catalog("permission", decl=Decl("permission", "loop", "permissions")),
+    ("pages/admin/member-permissions.vue", "name"): Catalog("permission", decl=Decl("name", "param", "permissionLabel")),
     # 権限カタログ・権限グループの名前。閉鎖中は BE が範囲外の名前を出さない（T3b）。キーは `.` を `_` に替える
-    ("utils/permissionLabel.ts", "permissionKey(code)"): Catalog("permission", dots_to_underscores=True),
+    ("utils/permissionLabel.ts", "permissionKey(code)"):
+        Catalog("permission", dots_to_underscores=True, decl=Decl("permissionKey", "function")),
     # モジュールの訳。閉鎖中は BE が範囲外のモジュールを一覧から除く（T1）。field は 'name' | 'description'
-    ("composables/useModuleCatalogI18n.ts", "item.slug"): Catalog("module"),
-    ("composables/useModuleCatalogI18n.ts", "field"): Values("name", "description"),
+    ("composables/useModuleCatalogI18n.ts", "item.slug"): Catalog("module", decl=Decl("item", "param", "translated")),
+    ("composables/useModuleCatalogI18n.ts", "field"): Values("name", "description", decl=Decl("field", "param", "translated")),
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -234,6 +259,7 @@ class Ctx:
         self.catalogs = catalogs
         self.rules = rules
         self.used_rules = set()
+        self.rule_problems = {}  # (ファイル, 式) → 宣言が見つからない・1 つに決まらない
         self.keys = sorted(msgs)
         self.by_top = {}
         for k in self.keys:
@@ -253,7 +279,7 @@ def extract(files, rules_values, fault=None):
     if not os.path.isdir(os.path.join(AST_DIR, "node_modules", "typescript")):
         raise SystemExit(f"構文解析の依存が無い。リポジトリルートで次を実行する: {AST_SETUP}")
     req = {"files": [{"path": p, "rel": r} for p, r in files],
-           "rules": {f"{rel}\x00{expr}": vals for (rel, expr), vals in rules_values.items()}}
+           "rules": {f"{rel}\x00{expr}": vals for (rel, expr), vals in rules_values.items()}}  # {values, decl}
     if fault:
         req["fault"] = fault  # 試験だけが使う（番人の索引に穴を開けて、数え合わせが赤になることを確かめる）
     with tempfile.TemporaryDirectory() as tmp:
@@ -274,11 +300,15 @@ def scan_fe(root, ctx, fault=None):
     skip = scl.widget_files(fe, scl._read(root, WIDGETS_REL)) if os.path.isfile(widgets) else set()
     entries = scl.entry_files(fe, scl._read(root, SCOPE_IN_ROUTES_REL))
     reached = [(p, os.path.relpath(p, fe).replace(os.sep, "/")) for p in sorted(scl.reached_files(fe, files, entries, skip))]
-    rules_values = {k: [str(v) for v in src.resolve(ctx.catalogs)] for k, src in ctx.rules.items()}
+    rules_values = {k: {"values": [str(v) for v in src.resolve(ctx.catalogs)], "decl": src.decl.to_json()}
+                    for k, src in ctx.rules.items()}
     out = extract(reached, rules_values, fault)
     for k in out["usedRules"]:
         rel, expr = k.split("\x00", 1)
         ctx.used_rules.add((rel, expr))
+    for k, reason in out["ruleProblems"].items():
+        rel, expr = k.split("\x00", 1)
+        ctx.rule_problems[(rel, expr)] = reason
     refs, dynamic = {}, {}
 
     def add(rel, target, n=1):
@@ -1169,7 +1199,8 @@ def scan(root=ROOT, rules=None, fault=None):
     for ref in permission_refs(root, cats):
         found[(KIND_PERMISSION_REF, ref)] = dict(content="範囲外の権限名", count=1, refs=[])
     for rel, expr in sorted(set(rules) - ctx.used_rules):
-        found[(KIND_STALE_RULE, f"{rel} ${{{expr}}}")] = dict(content="展開規則が使われていない", count=1, refs=[])
+        why = ctx.rule_problems.get((rel, expr), "展開規則が使われていない")
+        found[(KIND_STALE_RULE, f"{rel} ${{{expr}}}")] = dict(content=why, count=1, refs=[])
     return found
 
 
@@ -1308,7 +1339,7 @@ def dynamic_reason(expr):
 def render_ledger(found, ledger, msgs_keys=frozenset()):
     stale_rules = [t for (k, t) in found if k == KIND_STALE_RULE]
     if stale_rules:
-        raise SystemExit("使われていない展開規則がある（EXPANSION_RULES から消すこと）: " + ", ".join(stale_rules))
+        raise SystemExit("使われていない・宣言に結び付かない展開規則がある（EXPANSION_RULES を直すこと）: " + ", ".join(stale_rules))
     lines = [LEDGER_HEADER.rstrip("\n"), COLUMNS]
     order = {k: i for i, k in enumerate(KINDS)}
     for (kind, target) in sorted(found, key=lambda k: (order[k[0]], k[1])):

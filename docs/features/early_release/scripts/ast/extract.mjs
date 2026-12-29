@@ -4,8 +4,8 @@
 // 構文解析し、テンプレートの式は script setup と同じ仮想の TS ファイルに書き出して TypeScript で読む（v-for は for...of、
 // スロットの引数は関数の引数になるので、束縛とスコープは TypeScript の型検査器の記号で正確に取れる）。
 //
-// 入力（引数で渡すファイルの JSON）: {"files": [{"path": 絶対パス, "rel": frontend/app からのパス}], "rules": {"rel\u0000式": [値]}}
-// 出力（標準出力の JSON）: {"files": {rel: {calls, refs, census, keys}}, "usedRules": ["rel\u0000式"]}
+// 入力（引数で渡すファイルの JSON）: {"files": [{"path": 絶対パス, "rel": frontend/app からのパス}], "rules": {"rel\u0000式": {values: [値], decl: {name, kind, scope}}}}
+// 出力（標準出力の JSON）: {"files": {rel: {calls, refs, census, keys}}, "usedRules": ["rel\u0000式"], "ruleProblems": {"rel\u0000式": 理由}}
 //   calls:  翻訳関数の呼び出し [{pos, name, canon, pats|null, display, pass}]（pass は包みの中の素通し）
 //   refs:   数え合わせ用の参照 [{pos, name, kind: "call"|"value"}]（呼び出しの取り出しとは別の走査で、識別子の参照から数える）
 //   census: 翻訳関数に渡さない文字列 {strings: [値], pats: [型]}
@@ -45,8 +45,9 @@ const READ_METHODS = new Set(["map", "flatMap", "forEach", "filter", "find", "fi
   "includes", "indexOf", "slice", "concat", "join", "length", "at", "entries", "keys", "values", "reduce"]);
 
 const input = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-const rules = new Map(Object.entries(input.rules ?? {}));
+const rules = new Map(Object.entries(input.rules ?? {}));  // "rel\u0000式" → {values, decl: {name, kind, scope}}
 const usedRules = new Set();
+const ruleProblems = {};  // 宣言が見つからない・1 つに決まらない規則 → 理由
 
 // ---------------------------------------------------------------------------------------------
 // .vue → 仮想の TS ファイル
@@ -75,25 +76,52 @@ const unreadable = (what) => `${UNREADABLE}(${JSON.stringify(what)});`;
 function vueToTs(text, path) {
   const { descriptor, errors } = parseSfc(text, { filename: path, ignoreEmpty: false });
   if (errors.length) throw new Error(`SFC を構文解析できない: ${path}: ${errors[0].message ?? errors[0]}`);
-  const parts = [];
+  // Vue と同じ束縛の入れ子にする（Codex 検分 11 回目 P2-1）:
+  //   モジュール: 普通の <script> と、<script setup> の import・export（型の export を含む。ES の import / export は
+  //     モジュールの最上位にしか書けず、Vue でもモジュールの範囲）
+  //   その内側の関数 __setup__: <script setup> の残りの文（setup ごとに評価する。トップレベルの await があるので async）
+  //   さらに内側の関数 __template__: テンプレート（setup の名前を、普通の script の同じ名前より先に見る）
+  //   普通の <script> だけ（Options API）のテンプレートは、インスタンスの名前で束縛するので script の名前に結び付けられない
+  //   → 要対応。<template> は SFC に 1 つだけ（2 つ目は SFC の構文解析が拒む）。入れ子の <template> は要素として読む
+  const moduleParts = [];
+  const setupParts = [];
   const top = [];
-  for (const [kind, block] of [["script", descriptor.script], ["script", descriptor.scriptSetup]]) {
-    if (!block) continue;
-    if (block.src) top.push(unreadable(`外部ファイルの ${kind} src`));
-    parts.push(block.content);
+  const script = descriptor.script;
+  const setup = descriptor.scriptSetup;
+  if (script) {
+    if (script.src) top.push(unreadable("外部ファイルの script src"));
+    moduleParts.push(script.content);
+  }
+  if (setup) {
+    if (setup.src) top.push(unreadable("外部ファイルの script src"));
+    let setupExport = false;
+    const ssf = ts.createSourceFile(`${path}.setup.ts`, setup.content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    for (const st of ssf.statements) {
+      const hoist = ts.isImportDeclaration(st) || ts.isImportEqualsDeclaration(st) || ts.isExportDeclaration(st) ||
+        ts.isExportAssignment(st) || (ts.canHaveModifiers(st) && (ts.getModifiers(st) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword));
+      (hoist ? moduleParts : setupParts).push(st.getFullText(ssf));
+      const typeOnly = ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st) ||
+        (ts.isExportDeclaration(st) && st.isTypeOnly) || ts.isImportDeclaration(st) || ts.isImportEqualsDeclaration(st);
+      if (hoist && !typeOnly && !setupExport) { setupExport = true; top.push(unreadable("script setup の ES の export（Vue はコンパイルで拒む）")); }
+    }
+    // 文の間に無い末尾のコメントなど（構文解析に影響しない）は捨てる
   }
   const statics = [];
   const tpl = descriptor.template;
+  let template = "";
   if (tpl) {
     if (tpl.src) top.push(unreadable("外部ファイルの template src"));
     else if (tpl.lang && tpl.lang !== "html") top.push(unreadable(`テンプレートの lang=${tpl.lang}`));
     else if (!tpl.ast) throw new Error(`テンプレートを構文解析できない: ${path}`);
     else {
+      if (script && !setup) top.push(unreadable("script setup の無いテンプレート（Options API）は束縛の範囲を示せない"));
       const out = [];
       for (const child of tpl.ast.children) emitNode(child, out, statics);
-      parts.push(`\n;function __template__() {\n${out.join("\n")}\n}\n`);
+      template = `\n;function __template__() {\n${out.join("\n")}\n}\n`;
     }
   }
+  const parts = [...moduleParts];
+  parts.push(`\n;async function __setup__() {\n${setupParts.join("\n")}\n;${template}\n}\n`);
   if (top.length) parts.push(top.join("\n"));
   return { code: parts.join("\n;\n"), statics };
 }
@@ -286,6 +314,50 @@ function analyzeFile(sf, rel) {
 
   // --- 翻訳関数・i18n のオブジェクトの出所 -------------------------------------------------
   const funcs = new Map();  // symbol → canon
+  // --- 展開規則の宣言（Codex 検分 11 回目 P2-2: 規則は想定した記号に結び付ける） --------------------
+  const fnName = (fn) => {
+    if ((ts.isFunctionDeclaration(fn) || ts.isFunctionExpression(fn)) && fn.name) return fn.name.text;
+    const v = fn.parent;
+    if (v && (ts.isVariableDeclaration(v) || ts.isPropertyAssignment(v) || ts.isPropertyDeclaration(v)) &&
+        v.initializer === fn && ts.isIdentifier(v.name)) return v.name.text;
+    if (ts.isMethodDeclaration(fn) && ts.isIdentifier(fn.name)) return fn.name.text;
+    return null;
+  };
+  const loopSource = (loop) => {  // v-for の一時の const（__vsrcN）は、その初期化子の式
+    let e = strip(loop.expression);
+    if (ts.isIdentifier(e) && e.text.startsWith("__vsrc")) {
+      const d = declOf(symbolOf(e));
+      if (d && ts.isVariableDeclaration(d) && d.initializer) e = strip(d.initializer);
+    }
+    return e.getText(sf).replace(/\s+/g, "");
+  };
+  const declMatches = (n, d) => {
+    if (d.kind === "function") return ts.isFunctionDeclaration(n) && n.name && n.name.text === d.name;
+    if (d.kind === "param") return ts.isParameter(n) && ts.isIdentifier(n.name) && n.name.text === d.name && fnName(n.parent) === d.scope;
+    if (!ts.isVariableDeclaration(n) || !ts.isIdentifier(n.name) || n.name.text !== d.name) return false;
+    const loop = n.parent.parent;
+    const isLoop = ts.isForOfStatement(loop) && loop.initializer === n.parent;
+    if (d.kind === "loop") return isLoop && loopSource(loop) === d.scope;
+    return d.kind === "const" && !isLoop && ts.isVariableDeclarationList(n.parent) && !!(n.parent.flags & ts.NodeFlags.Const);
+  };
+  const ruleDecls = new Map();  // 規則 → 宣言のノード
+  for (const [rk, rule] of rules) {
+    if (!rk.startsWith(`${rel}\u0000`)) continue;
+    const found = [];
+    const walk = (n) => { if (declMatches(n, rule.decl)) found.push(n); ts.forEachChild(n, walk); };
+    walk(sf);
+    if (found.length === 1) ruleDecls.set(rk, found[0]);
+    else ruleProblems[rk] = found.length ? "展開規則の宣言が 1 つに決まらない" : "展開規則の宣言が見つからない（規則が古い）";
+  }
+  const anchorDecl = (expr) => {  // 式の先頭の名前（`a.b`・`a[0]`・`f(x)` の a・f）の宣言
+    let e = strip(expr);
+    for (;;) {
+      if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) e = strip(e.expression);
+      else if (ts.isCallExpression(e)) e = strip(e.expression);
+      else break;
+    }
+    return ts.isIdentifier(e) ? declOf(symbolOf(e)) : null;
+  };
   const objs = new Set();   // symbol
   const nuxts = new Set();  // useNuxtApp() の戻り値の symbol
   const passthrough = new Set();  // 包みの中の素通しの呼び出しの位置
@@ -474,7 +546,10 @@ function analyzeFile(sf, rel) {
   function placeholder(expr, seen) {
     const key = expr.getText(sf).replace(/\s+/g, "");
     const rk = `${rel}\u0000${key}`;
-    if (rules.has(rk)) { usedRules.add(rk); return rules.get(rk).map(String); }
+    if (rules.has(rk) && ruleDecls.has(rk) && anchorDecl(expr) === ruleDecls.get(rk)) {  // 想定した記号への参照のときだけ
+      usedRules.add(rk);
+      return rules.get(rk).values.map(String);
+    }
     if (seen.has(expr)) return null;
     seen = new Set(seen).add(expr);
     const e = strip(expr);
@@ -623,8 +698,12 @@ function analyzeFile(sf, rel) {
       const a = strip(call.arguments[i]);
       const callback = i === 0 && name !== "includes" && name !== "indexOf" && name !== "lastIndexOf" &&
         name !== "slice" && name !== "concat" && name !== "join" && name !== "at";
-      if (!callback) continue;  // 値を受け取るだけの引数（includes(x) など）
-      if (!(ts.isArrowFunction(a) || ts.isFunctionExpression(a))) { if (!allPrim(els)) return false; continue; }
+      if (!callback) { if (ts.isSpreadElement(a)) return false; continue; }  // 値を受け取るだけの引数（includes(x) など）
+      // コールバックは第 3 引数（reduce は第 4）で元の配列を受け取り、書き換えうる（Codex 検分 11 回目 P2-3）。その場の
+      // 矢印関数か関数式で、受け取る引数の参照が全て表に収まるときだけ可。名前の参照・値として渡したもの・展開は不可。
+      // 関数式の arguments は引数の名前を経ずに元の配列に届くので不可
+      if (!(ts.isArrowFunction(a) || ts.isFunctionExpression(a))) return false;
+      if (ts.isFunctionExpression(a) && usesArguments(a)) return false;
       for (let j = 0; j < a.parameters.length; j++) {
         if (!paramOk(a.parameters[j], roles[j] ?? [null], depth + 1)) return false;
       }
@@ -633,6 +712,17 @@ function analyzeFile(sf, rel) {
     const result = name === "find" || name === "findLast" || name === "at" ? els
       : name === "filter" || name === "slice" || name === "concat" ? shapes : [null];
     return readPos(call, result, depth + 1);
+  }
+  function usesArguments(fn) {  // 関数式の本体（入れ子の矢印関数を含み、入れ子の関数式・宣言は除く）の arguments
+    let found = false;
+    const walk = (n) => {
+      if (found) return;
+      if (n !== fn && (ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n))) return;
+      if (ts.isIdentifier(n) && n.text === "arguments") { found = true; return; }
+      ts.forEachChild(n, walk);
+    };
+    walk(fn);
+    return found;
   }
   function paramOk(param, shapes, depth) {  // 引数・分割代入で受け取った名前の参照が表に収まるか
     if (param.dotDotDotToken) return allPrim(shapes);
@@ -1066,7 +1156,7 @@ function isWriteTarget(n) {
 
 // ---------------------------------------------------------------------------------------------
 
-const result = { files: {}, usedRules: [] };
+const result = { files: {}, usedRules: [], ruleProblems: {} };
 try {
   for (const [name, entry] of sources) {
     const sf = program.getSourceFile(name);
@@ -1079,4 +1169,5 @@ try {
   process.exit(2);
 }
 result.usedRules = [...usedRules].sort();
+result.ruleProblems = ruleProblems;
 process.stdout.write(JSON.stringify(result));
