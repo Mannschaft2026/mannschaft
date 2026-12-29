@@ -24,7 +24,6 @@ const m = vi.hoisted(() => ({
   create: vi.fn(),
   activate: vi.fn(),
   detail: vi.fn(),
-  list: vi.fn(),
   del: vi.fn(),
   presign: vi.fn(),
   register: vi.fn(),
@@ -46,7 +45,6 @@ mockNuxtImport('useCirculationApi', () => () => ({
   createScopedCirculation: m.create,
   activateCirculation: m.activate,
   getScopedCirculation: m.detail,
-  getAttachments: m.list,
   deleteAttachment: m.del,
   presignAttachmentUpload: m.presign,
   createAttachment: m.register,
@@ -137,6 +135,23 @@ async function click(w: VueWrapper, id: string) {
   await tid(w, id).trigger('click')
   await flushPromises()
 }
+/**
+ * フォーカスしてキーを押す。ブラウザが button に対して行う「キー → click」は happy-dom に無いので、
+ * フォーカスできること・keydown が止められていないことを確かめたうえで click を起こす。
+ */
+async function press(w: VueWrapper, selector: string, key: 'Enter' | ' ') {
+  const el = w.get(selector).element as HTMLButtonElement
+  el.focus()
+  expect(document.activeElement).toBe(el)
+  expect(el.tagName).toBe('BUTTON')
+  expect(el.tabIndex).toBe(0)
+  const init = { key, bubbles: true, cancelable: true }
+  const down = el.dispatchEvent(new KeyboardEvent('keydown', init))
+  const up = el.dispatchEvent(new KeyboardEvent('keyup', init))
+  expect(down && up).toBe(true)
+  el.click()
+  await flushPromises()
+}
 const count = (name: string) => m.calls.filter((c) => c.startsWith(name)).length
 
 const serverError = (status?: number, code?: string) =>
@@ -172,8 +187,14 @@ beforeEach(() => {
   m.put.mockImplementation(async (url: string) => {
     m.calls.push(`put:${url.split('/').pop()}`)
   })
-  m.register.mockImplementation(async (_id: number, req: { originalFilename: string }) => {
-    m.calls.push(`register:${req.originalFilename}`)
+  m.register.mockImplementation(
+    async (_id: number, req: { originalFilename: string; fileKey: string }) => {
+      m.calls.push(`register:${req.originalFilename}`)
+      return { data: { id: 5, fileKey: `${req.fileKey.replace(/^tmp\//, '')}/attempt-1` } }
+    },
+  )
+  m.del.mockImplementation(async (_id: number, attachmentId: number) => {
+    m.calls.push(`delete:${attachmentId}`)
   })
   m.activate.mockImplementation(async () => {
     m.calls.push('activate')
@@ -223,6 +244,33 @@ describe('AC-9: 選択・取り外し・送信前の検査', () => {
   })
 })
 
+describe('AC-9: 境界ちょうど', () => {
+  it('合計ちょうど50MBは通り、1バイトでも超えると足さない', async () => {
+    const w = await open()
+    const mb = 1024 * 1024
+    await choose(
+      w,
+      file('a.pdf', 'application/pdf', 20 * mb),
+      file('b.pdf', 'application/pdf', 20 * mb),
+      file('c.pdf', 'application/pdf', 10 * mb),
+    )
+    expect(w.findAll('[data-testid^="circulation-upload-item-"]')).toHaveLength(3)
+    expect(w.text()).not.toContain('合計の上限')
+    await choose(w, file('d.pdf', 'application/pdf', 1))
+    expect(w.findAll('[data-testid^="circulation-upload-item-"]')).toHaveLength(3)
+    expect(w.text()).toContain('d.pdf：合計の上限（50MB）を超えます')
+  })
+
+  it('名前ちょうど255字は通り、256字は足さない', async () => {
+    const w = await open()
+    const name = `${'x'.repeat(251)}.pdf`
+    expect(name).toHaveLength(255)
+    await choose(w, file(name), file(`y${name}`))
+    expect(w.findAll('[data-testid^="circulation-upload-item-"]')).toHaveLength(1)
+    expect(w.text()).toContain(`y${name}：ファイル名は255文字以内にしてください`)
+  })
+})
+
 describe('AC-10: 全件成功', () => {
   it('作成 → 各ファイル(presign→PUT→登録) → 開始の順で呼び、成功表示と一覧更新をする', async () => {
     const w = await open()
@@ -266,6 +314,16 @@ describe('AC-10: 全件成功', () => {
     expect(w.emitted('created')).toHaveLength(1)
   })
 })
+
+/** 添付が失敗して止まった状態まで進める。 */
+async function openWithFailure(...names: string[]) {
+  const w = await open()
+  await fill(w)
+  await choose(w, ...(names.length > 0 ? names : ['a.pdf']).map((name) => file(name)))
+  await click(w, 'circulation-create-submit')
+  expect(tid(w, 'circulation-create-drop').exists()).toBe(true)
+  return w
+}
 
 describe('AC-11: 添付の途中失敗', () => {
   it.each(['presign', 'put', 'register'] as const)(
@@ -312,20 +370,124 @@ describe('AC-11: 添付の途中失敗', () => {
     expect(m.put).toHaveBeenCalledOnce()
   })
 
-  it('失敗したファイルを外して開始する。登録できていたかもしれない分はサーバーから消してから', async () => {
+  it('失敗したファイルを外して開始する。登録の結果が不明な分は、同じ一時キーで決着をつけて消してから', async () => {
     m.register.mockRejectedValueOnce(serverError())
-    m.list.mockResolvedValue({ data: [{ id: 5, fileKey: 'c/a.pdf' }, { id: 6, fileKey: 'c/b.pdf' }] })
-    m.del.mockImplementation(async () => {
-      m.calls.push('delete')
-    })
     const w = await open()
     await fill(w)
     await choose(w, file('a.pdf'), file('b.pdf'))
     await click(w, 'circulation-create-submit')
     m.calls.length = 0
     await click(w, 'circulation-create-drop')
+    expect(m.register).toHaveBeenLastCalledWith(77, expect.objectContaining({ fileKey: 'tmp/c/a.pdf' }))
     expect(m.del).toHaveBeenCalledExactlyOnceWith(77, 5)
-    expect(m.calls).toEqual(['delete', 'activate'])
+    expect(m.calls).toEqual(['register:a.pdf', 'delete:5', 'activate'])
+  })
+
+  it.each([
+    [404, 'STORAGE_005'],
+    [400, 'CIRCULATION_028'],
+    [409, 'STORAGE_QUOTA_001'],
+  ])('外すときの再登録が確定した拒否（%s %s）なら、登録されていないとみなして開始する', async (status, code) => {
+    m.register.mockRejectedValueOnce(serverError(502)).mockRejectedValueOnce(serverError(status, code))
+    const w = await openWithFailure()
+    await click(w, 'circulation-create-drop')
+    expect(m.register).toHaveBeenCalledTimes(2)
+    expect(m.del).not.toHaveBeenCalled()
+    expect(count('activate')).toBe(1)
+    expect(w.emitted('created')).toHaveLength(1)
+  })
+
+  it.each([
+    ['通信断', undefined],
+    ['5xx', 503],
+    ['未認証', 401],
+    ['レート制限', 429],
+  ])('外すときの再登録で決着がつかない（%s）なら開始せず、やり直せる', async (_label, status) => {
+    m.register.mockRejectedValueOnce(serverError(502)).mockRejectedValueOnce(serverError(status))
+    const w = await openWithFailure()
+    await click(w, 'circulation-create-drop')
+    expect(count('activate')).toBe(0)
+    expect(tid(w, 'circulation-create-stalled').text()).toContain('失敗したファイルを外せませんでした')
+    m.calls.length = 0
+    await click(w, 'circulation-create-drop')
+    expect(m.calls).toEqual(['register:a.pdf', 'delete:5', 'activate'])
+  })
+
+  it('登録の結果が不明なファイルを、個別には外せない（外すのは決着をつける「外して開始」だけ）', async () => {
+    m.register.mockRejectedValueOnce(serverError(502))
+    const w = await openWithFailure()
+    expect(w.findAll('[data-testid^="circulation-upload-item-"]')).toHaveLength(1)
+    expect(w.findAll('[data-testid^="circulation-upload-remove-"]')).toHaveLength(0)
+  })
+
+  it('削除に失敗したら開始せず、やり直せる', async () => {
+    m.register.mockRejectedValueOnce(serverError(502))
+    m.del.mockRejectedValueOnce(serverError(500))
+    const w = await openWithFailure()
+    await click(w, 'circulation-create-drop')
+    expect(m.del).toHaveBeenCalledOnce()
+    expect(count('activate')).toBe(0)
+    expect(tid(w, 'circulation-create-stalled').text()).toContain('失敗したファイルを外せませんでした')
+    expect(w.findAll('[data-testid^="circulation-upload-item-"]')).toHaveLength(1)
+    m.calls.length = 0
+    await click(w, 'circulation-create-drop')
+    expect(m.calls).toEqual(['register:a.pdf', 'delete:5', 'activate'])
+  })
+
+  it('一部だけ外せたときは、外せた分を残さず、残りだけをやり直す', async () => {
+    m.register.mockRejectedValueOnce(serverError(502)).mockRejectedValueOnce(serverError(502))
+    m.del.mockImplementationOnce(async () => {}).mockRejectedValueOnce(serverError(500))
+    const w = await openWithFailure('a.pdf', 'b.pdf')
+    await click(w, 'circulation-create-drop')
+    expect(count('activate')).toBe(0)
+    expect(w.findAll('[data-testid^="circulation-upload-item-"]')).toHaveLength(1)
+    expect(tid(w, 'circulation-create-stalled').text()).toContain('1件が未添付')
+    m.calls.length = 0
+    await click(w, 'circulation-create-drop')
+    expect(m.calls).toEqual(['register:b.pdf', 'delete:5', 'activate'])
+  })
+
+  it('外すときに回覧の状態が変わっていたら開始しない', async () => {
+    m.register
+      .mockRejectedValueOnce(serverError(502))
+      .mockRejectedValueOnce(serverError(409, 'CIRCULATION_005'))
+    const w = await openWithFailure()
+    await click(w, 'circulation-create-drop')
+    expect(count('activate')).toBe(0)
+    expect(tid(w, 'circulation-create-stalled').text()).toContain('ほかの操作で変わりました')
+    expect(w.emitted('draftSaved')).toHaveLength(1)
+  })
+
+  it.each(['presign', 'put'] as const)('登録に進んでいない失敗（%s）は、そのまま外して開始する', async (stage) => {
+    m[stage].mockRejectedValueOnce(serverError(502))
+    const w = await openWithFailure()
+    await click(w, 'circulation-create-drop')
+    expect(m.register).not.toHaveBeenCalled()
+    expect(m.del).not.toHaveBeenCalled()
+    expect(m.calls).toEqual(stage === 'put' ? ['create', 'presign:a.pdf', 'activate'] : ['create', 'activate'])
+  })
+
+  it('不明な登録の再試行が未認証・レート制限で断られても、不明のまま扱う', async () => {
+    m.register.mockRejectedValueOnce(serverError(502)).mockRejectedValueOnce(serverError(429))
+    const w = await openWithFailure()
+    await click(w, 'circulation-create-retry-upload')
+    m.calls.length = 0
+    await click(w, 'circulation-create-drop')
+    expect(m.calls).toEqual(['register:a.pdf', 'delete:5', 'activate'])
+  })
+
+  it.each([
+    [404, 'STORAGE_005'],
+    [403, 'STORAGE_006'],
+    [409, 'STORAGE_007'],
+    [400, 'STORAGE_008'],
+  ])('登録の %s %s は、再試行でアップロードからやり直す', async (status, code) => {
+    m.register.mockRejectedValueOnce(serverError(status, code))
+    const w = await openWithFailure()
+    expect(w.text()).toContain('再試行するとアップロードからやり直します')
+    m.calls.length = 0
+    await click(w, 'circulation-create-retry-upload')
+    expect(m.calls).toEqual(['presign:a.pdf', 'put:a.pdf', 'register:a.pdf', 'activate'])
   })
 
   it('下書きのまま閉じると、下書きを見せるよう親に知らせる', async () => {
@@ -364,6 +526,36 @@ describe('AC-11: 添付の途中失敗', () => {
     expect(tid(w, 'circulation-create-unknown').text()).toContain('先に一覧を確かめてください')
     expect(w.emitted('draftSaved')).toHaveLength(1)
   })
+
+  it.each([undefined, 503])('作成の結果が不明（status=%s）な間は作成ボタンを押せず、開き直せば作れる', async (status) => {
+    m.create.mockRejectedValueOnce(serverError(status))
+    const w = await open()
+    await fill(w)
+    await click(w, 'circulation-create-submit')
+    expect(tid(w, 'circulation-create-submit').attributes('disabled')).toBeDefined()
+    expect(tid(w, 'circulation-create-unknown').text()).toContain('閉じて開き直す')
+    await click(w, 'circulation-create-submit')
+    expect(m.create).toHaveBeenCalledOnce()
+
+    await w.setProps({ visible: false })
+    await w.setProps({ visible: true })
+    await flushPromises()
+    expect(tid(w, 'circulation-create-unknown').exists()).toBe(false)
+    await fill(w)
+    await click(w, 'circulation-create-submit')
+    expect(m.create).toHaveBeenCalledTimes(2)
+    expect(w.emitted('created')).toHaveLength(1)
+  })
+
+  it('作成が確定した拒否（4xx）なら、直して送り直せる', async () => {
+    m.create.mockRejectedValueOnce(serverError(400))
+    const w = await open()
+    await fill(w)
+    await click(w, 'circulation-create-submit')
+    expect(tid(w, 'circulation-create-unknown').exists()).toBe(false)
+    await click(w, 'circulation-create-submit')
+    expect(m.create).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('AC-12: 開始だけの失敗', () => {
@@ -393,6 +585,33 @@ describe('AC-12: 開始だけの失敗', () => {
     expect(w.emitted('created')).toHaveLength(1)
     expect(m.showError).not.toHaveBeenCalled()
   })
+
+  it('取り直し自体が失敗したら成功扱いにせず、開始だけを再試行できる', async () => {
+    m.activate.mockRejectedValueOnce(serverError())
+    m.detail.mockRejectedValue(serverError(500))
+    const w = await open()
+    await fill(w)
+    await click(w, 'circulation-create-submit')
+    expect(m.showSuccess).not.toHaveBeenCalled()
+    expect(tid(w, 'circulation-create-stalled').text()).toContain('回覧を開始できませんでした')
+    m.calls.length = 0
+    await click(w, 'circulation-create-retry-activate')
+    expect(m.calls).toEqual(['activate'])
+    expect(w.emitted('created')).toHaveLength(1)
+  })
+
+  it.each(['CANCELLED', 'COMPLETED'])('取り直して %s なら成功扱いにせず、再試行も出さない', async (status) => {
+    m.activate.mockRejectedValue(serverError(409, 'CIRCULATION_005'))
+    m.detail.mockResolvedValue({ data: { status } })
+    const w = await open()
+    await fill(w)
+    await click(w, 'circulation-create-submit')
+    expect(m.showSuccess).not.toHaveBeenCalled()
+    expect(w.emitted('created')).toBeUndefined()
+    expect(tid(w, 'circulation-create-stalled').text()).toContain('ほかの操作で変わりました')
+    expect(tid(w, 'circulation-create-retry-activate').exists()).toBe(false)
+    expect(tid(w, 'circulation-create-submit').exists()).toBe(false)
+  })
 })
 
 describe('AC-13: 二重送信・途中で閉じる', () => {
@@ -407,6 +626,71 @@ describe('AC-13: 二重送信・途中で閉じる', () => {
     await flushPromises()
     expect(m.create).toHaveBeenCalledOnce()
     expect(tid(w, 'circulation-create-submit').attributes('disabled')).toBeDefined()
+  })
+
+  it('再試行を続けて押しても1回だけ送る', async () => {
+    m.put.mockRejectedValueOnce(serverError())
+    const w = await openWithFailure()
+    m.calls.length = 0
+    const retry = tid(w, 'circulation-create-retry-upload')
+    void retry.trigger('click')
+    void retry.trigger('click')
+    await flushPromises()
+    expect(m.calls).toEqual(['presign:a.pdf', 'put:a.pdf', 'register:a.pdf', 'activate'])
+  })
+
+  it('外して開始を続けて押しても、再試行と同時に押しても1回だけ動く', async () => {
+    m.register.mockRejectedValueOnce(serverError(502))
+    const w = await openWithFailure()
+    m.calls.length = 0
+    const drop = tid(w, 'circulation-create-drop')
+    const retry = tid(w, 'circulation-create-retry-upload')
+    void drop.trigger('click')
+    void drop.trigger('click')
+    void retry.trigger('click')
+    await flushPromises()
+    expect(m.calls).toEqual(['register:a.pdf', 'delete:5', 'activate'])
+  })
+
+  it.each(['成功', '失敗'])('開始の応答待ちに閉じても、後から届いた%sが次のフォームに混ざらない', async (outcome) => {
+    const pending = deferred<undefined>()
+    m.activate.mockReturnValueOnce(pending.promise)
+    m.detail.mockResolvedValue({ data: { status: 'DRAFT' } })
+    const w = await open()
+    await fill(w)
+    await click(w, 'circulation-create-submit')
+    await w.setProps({ visible: false })
+    expect(w.emitted('draftSaved')).toHaveLength(1)
+    await w.setProps({ visible: true })
+    await flushPromises()
+    await fill(w)
+    if (outcome === '成功') pending.resolve(undefined)
+    else pending.reject(serverError(500))
+    await flushPromises()
+    // 開始できていれば一覧は取り直すが、開いているフォームは閉じず、入力も消さない。
+    expect(w.emitted('created') ?? []).toHaveLength(outcome === '成功' ? 1 : 0)
+    expect(w.emitted('update:visible')).toBeUndefined()
+    expect(tid(w, 'circulation-create-stalled').exists()).toBe(false)
+    expect((w.get('#circ-create-title').element as HTMLInputElement).value).toBe('会費改定')
+    expect(tid(w, 'circulation-create-submit').attributes('disabled')).toBeUndefined()
+  })
+
+  it('外す途中で閉じたら、登録できていた分は消すが開始はしない', async () => {
+    m.register.mockRejectedValueOnce(serverError(502))
+    const w = await openWithFailure()
+    const pending = deferred<{ data: { id: number } }>()
+    m.register.mockReturnValueOnce(pending.promise)
+    await click(w, 'circulation-create-drop')
+    await w.setProps({ visible: false })
+    await w.setProps({ visible: true })
+    await flushPromises()
+    await choose(w, file('b.zip', 'application/zip'))
+    pending.resolve({ data: { id: 5 } })
+    await flushPromises()
+    expect(m.del).toHaveBeenCalledExactlyOnceWith(77, 5)
+    expect(count('activate')).toBe(0)
+    // 開き直したフォームの表示には触らない。
+    expect(w.text()).toContain('b.zip：添付できない形式です')
   })
 
   it('送信中に閉じたら次の手順へ進まず、次に開いたフォームに混ざらない', async () => {
@@ -496,4 +780,26 @@ describe('AC-17: 6言語とキーボード', () => {
     await flushPromises()
     expect(tid(w, 'circulation-create-retry-upload').element.tagName).toBe('BUTTON')
   })
+  it.each([['Enter', 'Enter'], ['Space', ' ']] as const)(
+    '%s だけで追加・取り外し・再試行ができ、取り外した後のフォーカスは追加ボタンへ戻る',
+    async (_label, key) => {
+      m.put.mockRejectedValueOnce(serverError())
+      const w = await open()
+      await fill(w)
+      const inputClick = vi.spyOn(
+        tid(w, 'circulation-attachment-input').element as HTMLInputElement,
+        'click',
+      )
+      await press(w, '[data-testid="circulation-attachment-pick"]', key)
+      expect(inputClick).toHaveBeenCalledOnce()
+      await choose(w, file('a.pdf'), file('b.pdf'))
+      await press(w, '[data-testid^="circulation-upload-remove-"]', key)
+      expect(w.findAll('[data-testid^="circulation-upload-item-"]')).toHaveLength(1)
+      expect(document.activeElement).toBe(tid(w, 'circulation-attachment-pick').element)
+      await click(w, 'circulation-create-submit')
+      m.calls.length = 0
+      await press(w, '[data-testid="circulation-create-retry-upload"]', key)
+      expect(m.calls).toEqual(['presign:b.pdf', 'put:b.pdf', 'register:b.pdf', 'activate'])
+    },
+  )
 })

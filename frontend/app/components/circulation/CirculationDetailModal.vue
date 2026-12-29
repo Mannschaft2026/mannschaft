@@ -10,6 +10,7 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { isInfrastructureRateLimit } from '~/composables/useApi'
 import {
   circulationErrorCode,
+  isRegisteredKeyOf,
   useCirculationAttachmentUpload,
 } from '~/composables/circulation/useCirculationAttachmentUpload'
 import CirculationAttachmentPicker from './CirculationAttachmentPicker.vue'
@@ -100,8 +101,10 @@ const downloadingIds = ref(new Set<number>())
 /** 削除の確認中の添付 ID。 */
 const deleteTarget = ref<number | null>(null)
 const deleting = ref(false)
+/** 添付の追加・削除から一覧の取り直しが終わるまで。古い一覧を基に次の操作をさせない。 */
+const attachmentsBusy = ref(false)
 /** 添付の追加・削除が通らなかった理由（表示を合わせた後も残す）。 */
-const attachmentNotice = ref<'changed' | 'delete_failed' | null>(null)
+const attachmentNotice = ref<'changed' | 'delete_failed' | 'drop_failed' | null>(null)
 /** userId → displayName の解決マップ（スコープのメンバー一覧 EP で構築）。 */
 const displayNames = ref<Record<number, string>>({})
 
@@ -117,6 +120,8 @@ const skipTarget = ref<number | null>(null)
 const skipReason = ref('')
 const skipping = ref(false)
 let displayGeneration = 0
+/** 添付一覧の取得ごとに進める。最新の要求の結果だけを反映する。 */
+let attachmentsGeneration = 0
 const validSkipReason = computed(() => skipReason.value.trim().length > 0 && skipReason.value.trim().length <= 255)
 
 function openSkip(userId: number) {
@@ -152,16 +157,16 @@ async function submitSkip() {
 }
 
 // === 添付 ===
-/** 添付一覧を取得する。表示が切り替わった後に届いた応答は反映しない。 */
+/** 添付一覧を取得する。表示が切り替わった後や、後から始めた取得がある場合の応答は反映しない。 */
 async function loadAttachments(docId: number) {
-  const generation = displayGeneration
+  const generation = ++attachmentsGeneration
   try {
     const res = await getAttachments(docId)
-    if (generation !== displayGeneration) return
+    if (generation !== attachmentsGeneration) return
     attachments.value = res.data
     attachmentsLoadFailed.value = false
   } catch {
-    if (generation !== displayGeneration) return
+    if (generation !== attachmentsGeneration) return
     attachments.value = []
     attachmentsLoadFailed.value = true
   }
@@ -240,9 +245,18 @@ async function reloadAfterConflict(docId: number) {
 /** 選んだ（または再試行する）添付を送り、一覧を合わせる。 */
 async function sendAttachments() {
   const docId = props.documentId
-  if (docId === null || uploading.value || !canEditAttachments.value || unregistered.value.length === 0) return
+  if (docId === null || attachmentsBusy.value || !canEditAttachments.value || unregistered.value.length === 0) return
   const generation = displayGeneration
+  attachmentsBusy.value = true
   attachmentNotice.value = null
+  try {
+    await uploadAndReload(docId, generation)
+  } finally {
+    if (generation === displayGeneration) attachmentsBusy.value = false
+  }
+}
+
+async function uploadAndReload(docId: number, generation: number) {
   const result = await upload.uploadAll(docId)
   if (result.stale || generation !== displayGeneration) return
   for (const item of uploadItems.value.filter(i => i.status === 'registered')) upload.remove(item.key)
@@ -253,25 +267,53 @@ async function sendAttachments() {
   }
   await loadAttachments(docId)
   if (generation !== displayGeneration) return
-  // 応答が失われただけで登録できていた分は、送り直しの対象から外す（登録後のキーは tmp/ を除いたもの）。
-  const registeredKeys = new Set(attachments.value.map(a => a.fileKey))
+  // 応答が失われただけで登録できていた分は、送り直しの対象から外す。
   for (const item of [...uploadItems.value]) {
-    if (item.registrationUnknown && item.fileKey && registeredKeys.has(item.fileKey.replace(/^tmp\//, ''))) {
+    const uploadKey = item.fileKey
+    if (item.registrationUnknown && uploadKey && attachments.value.some(a => isRegisteredKeyOf(uploadKey, a.fileKey))) {
       upload.remove(item.key)
     }
   }
 }
 
 function addAttachments(files: File[]) {
-  if (uploading.value || !canEditAttachments.value) return
+  if (attachmentsBusy.value || !canEditAttachments.value) return
   upload.addFiles(files, attachments.value.map(a => ({ name: a.originalFilename ?? '', size: a.fileSize ?? 0 })))
   sendAttachments()
 }
 
+/** 選んだファイルを外す。登録の結果が不明な分は、決着をつけて消せるまで外さない。 */
+async function removeUpload(key: number) {
+  const docId = props.documentId
+  const item = uploadItems.value.find(i => i.key === key)
+  if (docId === null || !item || attachmentsBusy.value || !canEditAttachments.value) return
+  if (!item.registrationUnknown) {
+    upload.remove(key)
+    return
+  }
+  const generation = displayGeneration
+  attachmentsBusy.value = true
+  attachmentNotice.value = null
+  try {
+    const outcome = await upload.drop(docId, item)
+    if (generation !== displayGeneration) return
+    if (outcome === 'changed') {
+      upload.reset()
+      await reloadAfterConflict(docId)
+      return
+    }
+    if (outcome === 'failed') attachmentNotice.value = 'drop_failed'
+    await loadAttachments(docId)
+  } finally {
+    if (generation === displayGeneration) attachmentsBusy.value = false
+  }
+}
+
 async function confirmDelete(attachmentId: number) {
   const docId = props.documentId
-  if (docId === null || deleting.value || !canEditAttachments.value) return
+  if (docId === null || attachmentsBusy.value || !canEditAttachments.value) return
   const generation = displayGeneration
+  attachmentsBusy.value = true
   deleting.value = true
   attachmentNotice.value = null
   try {
@@ -288,6 +330,7 @@ async function confirmDelete(attachmentId: number) {
     else attachmentNotice.value = 'delete_failed'
   } finally {
     if (generation === displayGeneration) {
+      attachmentsBusy.value = false
       deleting.value = false
       deleteTarget.value = null
     }
@@ -559,12 +602,14 @@ watch(
   () => [props.visible, props.documentId, props.scopeType, props.scopeId, props.scopeSlug] as const,
   ([isVisible, docId]) => {
     displayGeneration++
+    attachmentsGeneration++
     // 取得中の表示状態は前の表示のもの。持ち越さない。
     downloadingIds.value.clear()
     attachmentsRetrying.value = false
     upload.reset()
     deleteTarget.value = null
     deleting.value = false
+    attachmentsBusy.value = false
     attachmentNotice.value = null
     if (isVisible && docId !== null) {
       loadAll()
@@ -575,6 +620,7 @@ watch(
 
 onBeforeUnmount(() => {
   displayGeneration++
+  attachmentsGeneration++
   upload.reset()
 })
 </script>
@@ -802,7 +848,8 @@ onBeforeUnmount(() => {
               type="button"
               :data-testid="`attachment-delete-${a.id}`"
               :aria-label="t('circulation.attachment.delete.label', { name: attachmentName(a) })"
-              class="min-h-11 min-w-11 shrink-0 rounded-lg border border-surface-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+              class="min-h-11 min-w-11 shrink-0 rounded-lg border border-surface-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+              :disabled="attachmentsBusy"
               @click="deleteTarget = a.id"
             >
               <i class="pi pi-trash" aria-hidden="true" />
@@ -812,7 +859,7 @@ onBeforeUnmount(() => {
               <p class="break-all">{{ t('circulation.attachment.delete.confirm', { name: attachmentName(a) }) }}</p>
               <div class="flex justify-end gap-2">
                 <Button :label="t('circulation.detail.cancel')" text :disabled="deleting" @click="deleteTarget = null" />
-                <Button data-testid="attachment-delete-accept" :label="t('circulation.attachment.delete.accept')" severity="danger" :loading="deleting" @click="confirmDelete(a.id)" />
+                <Button data-testid="attachment-delete-accept" :label="t('circulation.attachment.delete.accept')" severity="danger" :loading="deleting" :disabled="attachmentsBusy" @click="confirmDelete(a.id)" />
               </div>
             </div>
           </li>
@@ -826,13 +873,13 @@ onBeforeUnmount(() => {
             :items="uploadItems"
             :rejections="uploadRejections"
             :uploading="uploading"
-            :can-add="!uploading"
-            :can-remove="!uploading"
+            :can-add="!attachmentsBusy"
+            :can-remove="!attachmentsBusy"
             @add="addAttachments"
-            @remove="upload.remove($event)"
+            @remove="removeUpload"
           />
           <Button
-            v-if="!uploading && unregistered.length > 0"
+            v-if="!attachmentsBusy && unregistered.length > 0"
             data-testid="attachment-upload-retry"
             :label="t('circulation.attachment.retry')"
             icon="pi pi-refresh"

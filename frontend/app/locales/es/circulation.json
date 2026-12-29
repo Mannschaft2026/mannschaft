@@ -119,6 +119,7 @@
       "retry_upload": "Reintentar solo los fallidos",
       "retry_activate": "Reintentar el inicio de la circular",
       "unknown": "No se pudo confirmar si la circular se creó. Si la envía de nuevo podría duplicarse, así que revise primero la lista.",
+      "unknown_reopen": "Si no se creó, cierre y vuelva a abrir esta ventana para crear una nueva.",
       "stalled": {
         "upload": "El borrador está guardado. Faltan {count} archivo(s) por adjuntar, por lo que la circular aún no se ha iniciado.",
         "activate": "El borrador está guardado, pero no se pudo iniciar la circular.",
@@ -199,7 +200,8 @@
       },
       "notice": {
         "changed": "El estado de la circular cambió y se actualizó la vista",
-        "delete_failed": "No se pudo eliminar el archivo adjunto. Vuelva a intentarlo."
+        "delete_failed": "No se pudo eliminar el archivo adjunto. Vuelva a intentarlo.",
+        "drop_failed": "No se pudo quitar el archivo porque no se pudo confirmar o deshacer su carga. Inténtelo de nuevo."
       }
     }
   }
