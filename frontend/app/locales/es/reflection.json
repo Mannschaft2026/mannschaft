@@ -78,15 +78,17 @@
       "bulk_archive_button": "Archivar esta carpeta",
       "folder": {
         "title": "Carpetas de archivo",
-        "theme_count": "{n} temas",
+        "theme_count": "{n} tema | {n} temas",
         "no_subject": "Sin asignatura",
         "no_year": "Sin año",
         "no_term": "Sin período"
       },
       "search": {
         "placeholder": "Buscar por título o descripción",
-        "empty": "No se encontraron temas archivados"
-      }
+        "empty": "No se encontraron temas archivados",
+        "total": "{count} resultado | {count} resultados"
+      },
+      "bulk_archive_done": "Carpeta archivada ✓ ({count} tema) | Carpeta archivada ✓ ({count} temas)"
     },
     "source_type": {
       "SUBJECT": "Clase",

@@ -385,6 +385,33 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
         assertAllowed(result, op == Op.K_SCHEDULE_REMIND, actor + " × " + op);
     }
 
+    @Test
+    @DisplayName("AC-1709-3 未認証の枠削除は実認証フィルタで401になる")
+    void 未認証の枠削除は401() throws Exception {
+        assertStatus(mockMvc.perform(request(Op.B_SLOT_DELETE)).andReturn(), 401, "未認証の枠削除");
+    }
+
+    @Test
+    @DisplayName("AC-1709-3 MANAGE_SHIFTS 付きの副管理者は希望収集中の枠を削除できる")
+    void 権限付き副管理者の許可状態の枠削除は204() throws Exception {
+        assertStatus(perform(Actor.DEPUTY_WITH, request(Op.B_SLOT_DELETE)), 204, "委任された枠削除");
+    }
+
+    @Test
+    @DisplayName("AC-1709-3 公開枠でも認可が状態判定に先行する")
+    void 公開枠を削除する副管理者には認可に応じた結果を返す() throws Exception {
+        em.createNativeQuery("""
+                UPDATE shift_schedules SET status = 'PUBLISHED', published_at = NOW(), published_by = :admin
+                WHERE id = :id
+                """).setParameter("admin", id(Actor.ADMIN)).setParameter("id", scheduleId).executeUpdate();
+        em.clear();
+        String before = fingerprint();
+        assertStatus(perform(Actor.DEPUTY_WITHOUT, request(Op.B_SLOT_DELETE)), 403, "権限なし");
+        assertError(perform(Actor.OTHER_ADMIN, request(Op.B_SLOT_DELETE)), 404, "SHIFT_002", "他チーム");
+        assertError(perform(Actor.DEPUTY_WITH, request(Op.B_SLOT_DELETE)), 409, "SHIFT_012", "権限付き");
+        assertThat(fingerprint()).isEqualTo(before);
+    }
+
     static Stream<Arguments> ac1ViewCases() {
         return Stream.of(Actor.ADMIN, Actor.DEPUTY_WITH)
                 .flatMap(a -> Stream.of(View.values()).map(v -> Arguments.of(a, v)));

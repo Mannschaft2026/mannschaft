@@ -672,7 +672,7 @@ val archUnitTest = tasks.register<Test>("archUnitTest") {
 val freezeIntegrityClass = ShardAssignment.FREEZE_INTEGRITY_CLASS
 val archUnitFreezeStoreIntegrityTest = tasks.register<Test>("archUnitFreezeStoreIntegrityTest") {
     group = "verification"
-    description = "各runnerのArchUnit解析後に全7凍結ストアの対応と行数を検証する"
+    description = "各runnerのArchUnit解析後に全8凍結ストアの対応と行数を検証する"
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform { includeEngines("junit-jupiter") }
