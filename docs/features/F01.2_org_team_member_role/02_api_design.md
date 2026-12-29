@@ -1578,7 +1578,7 @@ officers と同じ仕様・エラーハンドリング（数値上限のみ 20 �
 | 403 | `ROLE_022` | DEPUTY_ADMIN が ADMIN・自分以外の DEPUTY_ADMIN を除名・降格しようとした（新設） |
 | 403 | `TEAM_073` | 非公開チームで GUEST・SUPPORTER へ変えようとした（`ROLE_022` より後） |
 | 404 | `ROLE_001` | 対象がスコープに所属していない（除名は user_roles 行が無い場合も）・変更先のロールが存在しない |
-| 409 | `ROLE_004` | 最後の管理者の除名・降格 |
+| 409 | `ROLE_004` | 最後の管理者の除名・降格・退会（`DELETE /api/v1/{teams\|organizations}/{slug}/me`） |
 
 ---
 

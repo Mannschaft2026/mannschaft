@@ -5,6 +5,7 @@
     "submission_count": "提出数: {count}",
     "submission_count_target": "提出数: {count} / {target}",
     "deadline_value": "期限: {date}",
+    "deadline_passed": "締切済み",
     "empty": "公開中のフォームはありません",
     "my_submissions": "自分の提出",
     "templates_title": "フォームテンプレート",
@@ -32,8 +33,27 @@
       "edit_title": "回答を編集",
       "submit_title": "回答を提出",
       "select": "選択してください",
-      "submit_now": "すぐに提出する",
-      "submit": "提出"
+      "submit": "提出",
+      "save_draft": "下書き保存",
+      "draft_saved": "下書きを保存しました",
+      "deadline_passed_new": "締切を過ぎたため、新しい回答はできません",
+      "deadline_closed": "締切を過ぎたため、保存も提出もできません。入力した内容はこの画面に残っています",
+      "deadline_closed_submit": "締切を過ぎたため提出できません。下書きは保存できます",
+      "publication_closed": "公開が終了したため、保存も提出もできません。入力した内容はこの画面に残っています",
+      "publication_closed_submit": "公開が終了したため提出できません。下書きは保存できます",
+      "draft_resumed": "保存してある下書きの続きを表示しています",
+      "draft_kept": "提出は完了していません。下書きは残っているので、もう一度お試しください",
+      "draft_search_failed": "下書きを確認できませんでした。もう一度お試しください",
+      "submission_limit_reached": "提出できる回数の上限に達しています",
+      "submit_unknown": "提出できたか確認できませんでした。自分の提出一覧で状態を確認してください",
+      "checkbox_required": "{label}にチェックを入れてください",
+      "multi_value_unreadable": "保存されている回答を読み取れません: {value}（選び直すと置き換わります）",
+      "options_unavailable": "この項目の選択肢を表示できません。フォームの管理者に連絡してください",
+      "already_submitted": "すでに提出されています。自分の提出一覧で内容を確認してください",
+      "update_locked": "承認または却下されたため、更新できません。入力した内容はこの画面に残っています",
+      "retry_unverified": "前の保存が届いたか確認できないため、保存していません。通信できる状態でもう一度お試しください",
+      "other_draft": "別の画面で作られた下書きがあります。一覧から開いてください",
+      "save_unverified": "下書きの状態を確認できなかったため、保存していません。入力した内容は残っています。もう一度お試しください"
     },
     "submission": {
       "user": "ユーザー #{id}",
@@ -48,7 +68,19 @@
       "approve": "承認",
       "reject": "却下",
       "return": "差戻し",
-      "empty": "提出はありません"
+      "empty": "提出はありません",
+      "list_title": "「{name}」の提出",
+      "detail_title": "提出内容",
+      "view_detail": "提出内容を見る",
+      "load_failed": "提出内容の取得に失敗しました",
+      "approve_confirm": "この提出を承認しますか？",
+      "reject_confirm": "この提出を却下しますか？却下は最終の状態で、元に戻せません。回答者にやり直してもらうときは「差戻し」を使ってください",
+      "return_confirm": "この提出を差し戻しますか？回答者は内容を直して再提出できます",
+      "return_confirm_closed": "この提出を差し戻しますか？受付が終わっているため、回答者は再提出できません",
+      "deleted_template": "削除されたフォーム",
+      "checked": "オン",
+      "unchecked": "オフ",
+      "delete_not_draft": "下書きではなくなったため、削除できません。一覧を読み直しました"
     },
     "submission_status": {
       "DRAFT": "下書き",
@@ -67,7 +99,12 @@
       "deleted": "テンプレートを削除しました",
       "publish": "公開",
       "close": "終了",
-      "empty": "フォームテンプレートはありません"
+      "empty": "フォームテンプレートはありません",
+      "publish_confirm": "このフォームを公開しますか？公開すると回答の受付が始まります。公開後は内容を編集できません（直すときは、新しく作り直してください）",
+      "close_confirm": "このフォームを終了しますか？終了すると新しい回答は受け付けません",
+      "view_submissions": "提出を見る",
+      "locked_note": "公開後は編集不可",
+      "publish_confirm_deadline_passed": "締切を過ぎているため、回答できません。"
     },
     "template_status": {
       "DRAFT": "下書き",
@@ -93,7 +130,22 @@
       "field_label": "ラベル",
       "required": "必須",
       "placeholder": "プレースホルダー",
-      "no_fields": "フィールドが追加されていません"
+      "no_fields": "フィールドが追加されていません",
+      "options": "選択肢",
+      "add_option": "選択肢を追加",
+      "option_label": "選択肢 {number}",
+      "remove_option": "選択肢 {number} を削除",
+      "options_empty": "選択肢を1件以上入力してください",
+      "options_blank": "空の選択肢があります",
+      "options_duplicate": "同じ選択肢が重複しています",
+      "options_broken": "保存されている選択肢を読み取れません。入力し直してください",
+      "remove_field": "フィールド {number} を削除",
+      "target_count_hint": "空欄は未設定",
+      "max_per_user_hint": "空欄は無制限",
+      "label_required": "ラベルを入力してください",
+      "key_required": "フィールドキーを入力してください",
+      "key_duplicate": "フィールドキーが重複しています",
+      "field_type": "項目の種類"
     },
     "field_type": {
       "TEXT": "テキスト",
@@ -102,7 +154,31 @@
       "DATE": "日付",
       "SELECT": "選択",
       "CHECKBOX": "チェックボックス",
-      "FILE": "ファイル"
+      "FILE": "ファイル",
+      "MULTI_SELECT": "複数選択",
+      "RADIO": "ラジオボタン",
+      "SIGNATURE": "署名",
+      "SEAL": "押印",
+      "LABEL": "見出し"
+    },
+    "back_to_templates": "テンプレート管理に戻る",
+    "file": {
+      "choose": "ファイルを選択",
+      "hint": "PDF・JPEG・PNG・GIF・WebP（10MBまで）",
+      "too_large": "ファイルは10MB以下にしてください",
+      "invalid_type": "PDF・JPEG・PNG・GIF・WebPのファイルを選んでください",
+      "signature_hint": "PNG（500KBまで）",
+      "signature_too_large": "署名の画像は500KB以下にしてください",
+      "signature_invalid_type": "署名の画像はPNGファイルを選んでください",
+      "empty": "空のファイル（0バイト）は添付できません。内容のあるファイルを選んでください",
+      "upload_failed": "ファイルのアップロードに失敗しました。もう一度お試しください",
+      "remove": "外す",
+      "replace": "差し替え",
+      "attached": "添付ファイル: {name}"
+    },
+    "network": {
+      "title": "通信できませんでした",
+      "detail": "入力した内容は残っています。通信の状態を確認して、もう一度お試しください"
     }
   }
 }

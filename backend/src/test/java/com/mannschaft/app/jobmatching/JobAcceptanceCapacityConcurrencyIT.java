@@ -15,6 +15,7 @@ import com.mannschaft.app.jobmatching.repository.JobApplicationRepository;
 import com.mannschaft.app.jobmatching.repository.JobPostingRepository;
 import com.mannschaft.app.jobmatching.service.JobApplicationService;
 import com.mannschaft.app.jobmatching.service.JobContractService;
+import com.mannschaft.app.jobmatching.service.JobPostingService;
 import com.mannschaft.app.jobmatching.service.command.ApplyCommand;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -41,6 +42,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -77,6 +79,7 @@ class JobAcceptanceCapacityConcurrencyIT extends AbstractMySqlIntegrationTest {
     private static final long WORKER_FINISH_SECONDS = 90L;
 
     @Autowired private JobContractService contractService;
+    @Autowired private JobPostingService postingService;
     @Autowired private JobApplicationService applicationService;
     @Autowired private JobApplicationRepository applicationRepository;
     @Autowired private JobPostingRepository postingRepository;
@@ -396,6 +399,86 @@ class JobAcceptanceCapacityConcurrencyIT extends AbstractMySqlIntegrationTest {
         assertThat(applicationCountOf(f.postingId(), f.worker(2))).isEqualTo(apply.success() ? 1 : 0);
         assertInvariants(f, List.of(accept));
         assertThat(postingStatus(f.postingId())).as("定員 3 に 1 件なので OPEN のまま").isEqualTo("OPEN");
+    }
+
+    // CMP-261125-2051: 手動の募集終了・求人取消と受諾の順序を実DBで固定する。
+    @Test
+    void 募集終了のコミット前から待機した受諾は終了後に拒否される() throws Exception {
+        assertTerminationBeforeAccept(false);
+    }
+
+    @Test
+    void 求人取消のコミット前から待機した受諾は取消後に拒否される() throws Exception {
+        assertTerminationBeforeAccept(true);
+    }
+
+    private void assertTerminationBeforeAccept(boolean cancel) throws Exception {
+        Fixture f = fixture(cancel ? "cancel-first" : "close-first", 2, 1);
+        Long appId = insertApplication(f, f.worker(0));
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        AtomicReference<Future<Outcome>> accept = new AtomicReference<>();
+        try {
+            transactionTemplate.executeWithoutResult(tx -> {
+                if (cancel) postingService.cancel(f.postingId(), f.requesterId());
+                else postingService.close(f.postingId(), f.requesterId());
+                // 未コミットの UPDATE が行ロックを保持している間に受諾を開始する。
+                em.flush();
+                accept.set(pool.submit(acceptTask(appId, f.requesterId())));
+                JobAcceptLockWaitObserver.awaitWaiters(MYSQL, f.postingId(), 1, List.of(accept.get()),
+                        "終了処理のコミット前に受諾が求人行で待つ");
+            });
+            Outcome result = accept.get().get(WORKER_FINISH_SECONDS, TimeUnit.SECONDS);
+            assertThat(result.label()).isEqualTo("JOB_NOT_OPEN");
+            assertThat(postingStatus(f.postingId())).isEqualTo(cancel ? "CANCELLED" : "CLOSED");
+            assertThat(applicationStatus(appId)).isEqualTo("APPLIED");
+            assertInvariants(f, List.of(result));
+        } finally {
+            shutdown(pool);
+        }
+    }
+
+    @Test
+    void 定員未達の受諾中に募集終了しても成立済み契約を保持する() throws Exception {
+        assertAcceptBeforeTermination(false, 2);
+    }
+
+    @Test
+    void 定員未達の受諾中に求人取消しても成立済み契約を保持する() throws Exception {
+        assertAcceptBeforeTermination(true, 2);
+    }
+
+    @Test
+    void 定員充足の受諾中の募集終了は終着状態として拒否される() throws Exception {
+        assertAcceptBeforeTermination(false, 1);
+    }
+
+    @Test
+    void 定員充足の受諾中の求人取消は終着状態として拒否される() throws Exception {
+        assertAcceptBeforeTermination(true, 1);
+    }
+
+    private void assertAcceptBeforeTermination(boolean cancel, int capacity) throws Exception {
+        Fixture f = fixture((cancel ? "accept-cancel-" : "accept-close-") + capacity, capacity, 1);
+        Long appId = insertApplication(f, f.worker(0));
+        Callable<Outcome> terminate = () -> run(() -> (cancel
+                ? postingService.cancel(f.postingId(), f.requesterId())
+                : postingService.close(f.postingId(), f.requesterId())).getId());
+        Outcome accepted;
+        Outcome terminated;
+        try (MatchedHook<Outcome> hook = new MatchedHook<>(applicationContext, MYSQL, f.postingId(), terminate)) {
+            accepted = run(() -> contractService.acceptApplication(appId, f.requesterId()).getId());
+            assertThat(hook.observation()).as("終了操作が先行する受諾のロックを待つこと: %s", hook.detail())
+                    .isEqualTo(FollowerObservation.WAITED_FOR_LEADER);
+            terminated = hook.follower().get(WORKER_FINISH_SECONDS, TimeUnit.SECONDS);
+        }
+        assertThat(accepted.label()).isEqualTo("SUCCESS");
+        assertThat(terminated.label()).isEqualTo(capacity == 1 ? "JOB_INVALID_STATE_TRANSITION" : "SUCCESS");
+        assertThat(postingStatus(f.postingId())).isEqualTo(capacity == 1 || !cancel ? "CLOSED" : "CANCELLED");
+        assertThat(applicationStatus(appId)).isEqualTo("ACCEPTED");
+        assertThat(count("SELECT COUNT(*) FROM job_contracts WHERE id = ? AND job_posting_id = ? AND status = 'MATCHED'",
+                accepted.contractId(), f.postingId()))
+                .as("受諾で成立した対象求人の契約は MATCHED のまま").isEqualTo(1);
+        assertInvariants(f, List.of(accepted));
     }
 
     // ═════════════════════════════════════════════════════════════════════

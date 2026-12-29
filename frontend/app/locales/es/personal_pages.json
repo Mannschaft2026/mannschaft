@@ -1,0 +1,58 @@
+{
+  "personal_pages": {
+    "account_restore": {
+      "title": "Se ha cancelado la baja de su cuenta",
+      "reason": "Ha iniciado sesión mientras se tramitaba la baja de su cuenta, por lo que la baja se ha cancelado automáticamente.",
+      "continue": "Puede seguir utilizando su cuenta.",
+      "home": "Ir al inicio",
+      "again": "Si aún desea darse de baja, hágalo desde Configuración de cuenta."
+    },
+    "performance": {
+      "load_error": "No se pudieron cargar los datos de rendimiento",
+      "empty": "No hay datos de rendimiento"
+    },
+    "service_records": {
+      "load_error": "No se pudo cargar el historial de servicios",
+      "empty": "No hay historial de servicios"
+    },
+    "mentions": {
+      "type_post": "Publicación",
+      "type_message": "Mensaje",
+      "type_thread": "Hilo",
+      "type_comment": "Comentario",
+      "load_error": "No se pudieron cargar las menciones",
+      "empty": "No hay menciones"
+    },
+    "favorite_edit": {
+      "village_unsupported": "Las aldeas se podrán editar cuando se implemente F17.1",
+      "icon_url": "URL del icono",
+      "village_wait": "Espera a que la función de aldeas (F17.1) esté lista."
+    },
+    "widget_config": {
+      "hint": "Arrastra para reordenar y usa los interruptores para mostrar u ocultar elementos.",
+      "no_managed": "No hay widgets con visibilidad por rol en este ámbito",
+      "default_role": "Predeterminado: {role}",
+      "reset": "Restablecer el valor predeterminado"
+    },
+    "error_report": {
+      "title": "Informe de error",
+      "sending": "Enviando a los desarrolladores...",
+      "sent": "Se ha informado del error a los desarrolladores",
+      "comment_placeholder": "Cuéntenos qué estaba haciendo (opcional)",
+      "send": "Enviar más información",
+      "thanks": "¡Gracias por su colaboración!"
+    },
+    "poll": {
+      "title": "Crear una encuesta",
+      "question": "Pregunta",
+      "question_placeholder": "Escriba la pregunta de la encuesta",
+      "options": "Opciones (de 2 a 4)",
+      "option": "Opción {n}",
+      "no_deadline": "Sin fecha límite"
+    },
+    "attendance": {
+      "with_comment": "Responder con un comentario",
+      "total": "{count} en total"
+    }
+  }
+}

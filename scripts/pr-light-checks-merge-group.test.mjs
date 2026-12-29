@@ -105,9 +105,10 @@ test('main 向け判定は github.base_ref 直参照をやめ、merge_group の 
   for (const line of ifs) {
     assert.doesNotMatch(line, /github\.base_ref/, `step の if が github.base_ref を直接見ている（merge_group では空になり skip で緑に化ける）: ${line}`);
   }
-  // 軽量検査に残る main 限定 step は従来の18件と閉鎖先直書きリンクの凍結台帳1件。
+  // 軽量検査に残る main 限定 step は従来の18件と、閉鎖先直書きリンクの凍結台帳1件・範囲外の言及の凍結台帳1件と
+  // その構文解析の依存の導入1件（陣 A4-7 T9）。
   // 範囲内画面→API 検査は Compile & Test へ移り、そちらで常時実行を検証する。
-  assert.equal(ifs.filter((line) => line.includes("env.TARGETS_MAIN == 'true'")).length, 19);
+  assert.equal(ifs.filter((line) => line.includes("env.TARGETS_MAIN == 'true'")).length, 21);
   // 秘密情報スキャンは従来どおり全イベントで走る
   for (const marker of ['        id: range', '        id: gitleaks']) {
     assert.ok(stepBlock(marker).includes('        if: ${{ !cancelled() }}'), marker);
