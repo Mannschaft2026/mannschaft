@@ -239,30 +239,6 @@ class SelfScopedEndpointScopeInputGuardTest {
                     "検索キーが (organizationId, requesterUserId=認証主体) で自分の申請行だけを返す。応答に組織の属性を含めない",
                     APPROVED_0925,
                     List.of("JoinRequestScopeContractIT#listMineForOrganization_自分の申請のみ返る")),
-            row("com.mannschaft.app.chat.controller.ChatChannelController#updateSettings",
-                    Set.of("PathVariable:channelId"),
-                    Set.of("chat.repository.ChatChannelMemberRepository#findByChannelIdAndUserId",
-                            "chat.repository.ChatChannelMemberRepository#save"),
-                    "キーが (channelId, userId=認証主体) で、更新は自分のメンバー行の通知・ピン留め・分類だけ。チャンネル本体は読み書きしない",
-                    APPROVED_0925,
-                    List.of("ChatAuthzScopeContractIT#非メンバーは弾かれ他人の設定は不変",
-                            "ChatAuthzScopeContractIT#メンバーは自分の設定のみ更新できる")),
-            row("com.mannschaft.app.chat.controller.ChatChannelController#updateMySettings",
-                    Set.of("PathVariable:channelId"),
-                    Set.of("chat.repository.ChatChannelMemberRepository#findByChannelIdAndUserId",
-                            "chat.repository.ChatChannelMemberRepository#save"),
-                    "キーが (channelId, userId=認証主体) で、更新は自分のメンバー行の設定だけ。チャンネル本体は読み書きしない",
-                    APPROVED_0925,
-                    List.of("ChatAuthzScopeContractIT#非メンバーは弾かれ他人の設定は不変",
-                            "ChatAuthzScopeContractIT#メンバーは自分の設定のみ更新できる")),
-            row("com.mannschaft.app.chat.controller.ChatReadController#markAsRead",
-                    Set.of("PathVariable:channelId"),
-                    Set.of("chat.repository.ChatChannelMemberRepository#findByChannelIdAndUserId",
-                            "chat.repository.ChatChannelMemberRepository#save"),
-                    "キーが (channelId, userId=認証主体) で、更新は自分のメンバー行の未読数だけ。他人の未読とチャンネル本体には触れない",
-                    APPROVED_0925,
-                    List.of("ChatAuthzScopeContractIT#非メンバーは弾かれ他人の未読は不変",
-                            "ChatAuthzScopeContractIT#メンバーは自分の未読のみリセットできる")),
             row("com.mannschaft.app.school.controller.AttendanceStatisticsController#getTermStatistics",
                     Set.of("RequestParam:teamId"),
                     Set.of("school.repository.DailyAttendanceRecordRepository#findByStudentUserIdAndTeamIdAndAttendanceDateBetweenOrderByAttendanceDateAsc",
@@ -285,7 +261,7 @@ class SelfScopedEndpointScopeInputGuardTest {
                             "ChartMyScopeContractIT#list_sameRequestUnderDifferentPrincipal_returnsEachOwnCharts")));
 
     /** 台帳の件数。足すときはこの値も書き換える（差分で増加が見えるように）。 */
-    static final int EXPECTED_LEDGER_SIZE = 10;
+    static final int EXPECTED_LEDGER_SIZE = 7;
 
     private static LedgerRow row(String key, Set<String> scopeInputs, Set<String> calls, String reason,
             String approval, List<String> contractTests) {

@@ -31,7 +31,35 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
     String SEARCH_COUNT_QUERY = "SELECT COUNT(*) FROM bulletin_threads t WHERE t.deleted_at IS NULL AND t.scope_type = :scopeType AND t.scope_id = :scopeId AND MATCH(t.title, t.body) AGAINST(:keyword IN BOOLEAN MODE)";
 
     /**
+     * 「下書きのまま削除されたアンケート」の定義（件数サブクエリ。{@code surveys} の行が該当すれば 1、しなければ 0）。
+     * 下の {@link #NOT_DELETED_SURVEY_DRAFT_JPQL} と {@link #NOT_DELETED_SURVEY_DRAFT_SQL} だけが使う。
+     * {@code status} の値と {@code id} を続けて組み立てる。
+     */
+    String DELETED_SURVEY_DRAFT_COUNT_STATUS =
+            "(SELECT COUNT(*) FROM surveys dsv WHERE dsv.deleted_at IS NOT NULL AND dsv.status = ";
+    /** {@link #DELETED_SURVEY_DRAFT_COUNT_STATUS} の続き（このあとに親アンケート ID と閉じ括弧を置く）。 */
+    String DELETED_SURVEY_DRAFT_COUNT_ID = " AND dsv.id = ";
+
+    /**
+     * 親のアンケートが下書きのまま削除されたスレッドを、<b>閲覧者によらず</b>除外する述語（JPQL・別名 {@code t}。F05.1 §6.10）。
+     *
+     * <p>公開後に削除されたアンケートのスレッドは除外しない（スレッドは残して見せる）。{@code SurveyEntity} は
+     * {@code @SQLRestriction} で削除済みの行が常に外れ、JPQL の条件では削除済みの親を読めないため、
+     * {@code sql()} で表を直接読む。</p>
+     */
+    String NOT_DELETED_SURVEY_DRAFT_JPQL = " AND NOT (t.sourceType = 'SURVEY' AND cast(sql('"
+            + DELETED_SURVEY_DRAFT_COUNT_STATUS + "?" + DELETED_SURVEY_DRAFT_COUNT_ID
+            + "?)', 'DRAFT', t.sourceId) as integer) > 0)";
+
+    /** {@link #NOT_DELETED_SURVEY_DRAFT_JPQL} のネイティブ SQL 版（別名 {@code t}）。 */
+    String NOT_DELETED_SURVEY_DRAFT_SQL = " AND NOT (t.source_type = 'SURVEY' AND "
+            + DELETED_SURVEY_DRAFT_COUNT_STATUS + "'DRAFT'" + DELETED_SURVEY_DRAFT_COUNT_ID + "t.source_id) > 0)";
+
+    /**
      * 親のアンケートが「閲覧者から見て隠れる下書き」であるスレッドを除外する述語（JPQL・別名 {@code t}）。
+     *
+     * <p>下書きのまま削除されたアンケートのスレッドは、作成者・管理権限者を含む全員から除く
+     * （{@link #NOT_DELETED_SURVEY_DRAFT_JPQL}。本述語に含む）。以下は削除されていない下書きの扱い。</p>
      *
      * <p>CMP-261126-2258（MC-261201-1917 論点1 (a)・論点3）: アンケートが下書きの間に生成された専用スレッドは削除せず残すが、
      * 親が下書きの間は<b>作成者本人と管理権限者以外</b>の一覧・検索・詳細・返信から隠す。親が公開されれば
@@ -47,13 +75,15 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
     String NOT_HIDDEN_SURVEY_DRAFT_JPQL = " AND NOT (t.sourceType = 'SURVEY' AND t.scopeId NOT IN :manageScopeIds AND EXISTS ("
             + "SELECT 1 FROM SurveyEntity sv WHERE sv.id = t.sourceId"
             + " AND sv.status = com.mannschaft.app.survey.SurveyStatus.DRAFT"
-            + " AND (sv.createdBy IS NULL OR sv.createdBy <> :viewerId)))";
+            + " AND (sv.createdBy IS NULL OR sv.createdBy <> :viewerId)))"
+            + NOT_DELETED_SURVEY_DRAFT_JPQL;
 
     /** {@link #NOT_HIDDEN_SURVEY_DRAFT_JPQL} のネイティブ SQL 版（別名 {@code t}・{@code :viewerId}）。 */
     String NOT_HIDDEN_SURVEY_DRAFT_SQL = " AND NOT (t.source_type = 'SURVEY' AND t.scope_id NOT IN (:manageScopeIds)"
             + " AND EXISTS ("
             + "SELECT 1 FROM surveys sv WHERE sv.id = t.source_id AND sv.deleted_at IS NULL"
-            + " AND sv.status = 'DRAFT' AND (sv.created_by IS NULL OR sv.created_by <> :viewerId)))";
+            + " AND sv.status = 'DRAFT' AND (sv.created_by IS NULL OR sv.created_by <> :viewerId)))"
+            + NOT_DELETED_SURVEY_DRAFT_SQL;
 
     /**
      * {@link #NOT_HIDDEN_SURVEY_DRAFT_SQL} の、チーム・組織の複数スコープを横断する検索用（別名 {@code t}）。
@@ -64,16 +94,20 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
             + " OR (t.scope_type = 'ORGANIZATION' AND t.scope_id IN (:manageOrgIds)))"
             + " AND EXISTS ("
             + "SELECT 1 FROM surveys sv WHERE sv.id = t.source_id AND sv.deleted_at IS NULL"
-            + " AND sv.status = 'DRAFT' AND (sv.created_by IS NULL OR sv.created_by <> :viewerId)))";
+            + " AND sv.status = 'DRAFT' AND (sv.created_by IS NULL OR sv.created_by <> :viewerId)))"
+            + NOT_DELETED_SURVEY_DRAFT_SQL;
 
     /**
-     * 指定アンケートが「閲覧者以外が作成した下書き」なら、そのスコープ（種別・ID）を返す（空 = 下書きでない・本人の下書き）。
-     * 詳細・返信・リアクション等の単件ガード用。管理権限者か否かは呼び出し側がスコープに対して判定する。
+     * 指定アンケートが「閲覧者以外が作成した下書き」または「下書きのまま削除されたもの」なら、
+     * {@code [スコープ種別, スコープ ID, 削除済みなら 1・未削除なら 0]} を返す（空 = 隠す対象でない）。
+     * 詳細・返信・リアクション等の単件ガード用。削除済みなら誰にも見せず、未削除なら管理権限者か否かを
+     * 呼び出し側がスコープに対して判定する。{@code SurveyEntity} は削除済みの行を読めないためネイティブ SQL で読む。
      */
-    @Query("SELECT sv.scopeType, sv.scopeId FROM SurveyEntity sv WHERE sv.id = :surveyId"
-            + " AND sv.status = com.mannschaft.app.survey.SurveyStatus.DRAFT"
-            + " AND (sv.createdBy IS NULL OR sv.createdBy <> :viewerId)")
-    List<Object[]> findOthersDraftSurveyScope(@Param("surveyId") Long surveyId, @Param("viewerId") Long viewerId);
+    @Query(value = "SELECT sv.scope_type, sv.scope_id, CASE WHEN sv.deleted_at IS NULL THEN 0 ELSE 1 END"
+            + " FROM surveys sv WHERE sv.id = :surveyId AND sv.status = 'DRAFT'"
+            + " AND (sv.deleted_at IS NOT NULL OR sv.created_by IS NULL OR sv.created_by <> :viewerId)",
+            nativeQuery = true)
+    List<Object[]> findHideableDraftSurvey(@Param("surveyId") Long surveyId, @Param("viewerId") Long viewerId);
 
     /**
      * 指定スレッドのうち、アンケートの専用スレッド（{@code source_type = 'SURVEY'}）の
@@ -205,7 +239,7 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
      * @param scopeType     スコープ種別名（例: {@code "TEAM"}）
      * @param scopeIds      対象スコープ ID 集合（空集合で呼ばないこと）
      * @param perScopeLimit スコープごとの走査上限
-     * @param userId        既読判定するユーザー ID
+     * @param viewerId      閲覧者（既読判定と、親が隠れる下書きのスレッドの除外に使う）
      * @return 未読スレッド数
      */
     @Query(value = "SELECT COUNT(*) FROM ( "
@@ -213,20 +247,17 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
             + "    PARTITION BY t.scope_id ORDER BY t.is_pinned DESC, t.updated_at DESC, t.id DESC) AS rn "
             + "  FROM bulletin_threads t "
             + "  WHERE t.deleted_at IS NULL AND t.scope_type = :scopeType AND t.scope_id IN (:scopeIds) "
-            + "  AND NOT (t.source_type = 'SURVEY' AND t.scope_id NOT IN (:manageScopeIds) "
-            + "    AND EXISTS (SELECT 1 FROM surveys sv WHERE sv.id = t.source_id "
-            + "    AND sv.deleted_at IS NULL AND sv.status = 'DRAFT' "
-            + "    AND (sv.created_by IS NULL OR sv.created_by <> :userId))) "
+            + NOT_HIDDEN_SURVEY_DRAFT_SQL
             + ") ranked "
             + "WHERE ranked.rn <= :perScopeLimit "
             + "AND NOT EXISTS (SELECT 1 FROM bulletin_read_status r "
-            + "                WHERE r.thread_id = ranked.id AND r.user_id = :userId)",
+            + "                WHERE r.thread_id = ranked.id AND r.user_id = :viewerId)",
             nativeQuery = true)
     long countUnreadInTopThreadsPerScope(
             @Param("scopeType") String scopeType,
             @Param("scopeIds") Collection<Long> scopeIds,
             @Param("perScopeLimit") int perScopeLimit,
-            @Param("userId") Long userId,
+            @Param("viewerId") Long viewerId,
             @Param("manageScopeIds") Collection<Long> manageScopeIds);
 
     /**
@@ -350,6 +381,8 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
      * {@code "PERSONAL"} は基底クラスの MEMBERS_ONLY 評価でメンバー判定に hit せず
      * fail-closed となる（§12.3.1 最小実装の安全側挙動）。</p>
      *
+     * <p>親アンケートが下書きのまま削除されたスレッドは誰にも見せないため、不在と同じく返さない（F05.1 §6.10）。</p>
+     *
      * @param ids 取得対象 bulletin_thread_id 集合（空の場合は空 List を返す）
      * @return 実存する bulletin_threads の Projection リスト
      */
@@ -366,7 +399,7 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
                 t.authorId)
             FROM BulletinThreadEntity t
             WHERE t.id IN :ids AND t.deletedAt IS NULL
-            """)
+            """ + NOT_DELETED_SURVEY_DRAFT_JPQL)
     List<BulletinThreadVisibilityProjection> findVisibilityProjectionsByIdIn(
             @Param("ids") Collection<Long> ids);
 

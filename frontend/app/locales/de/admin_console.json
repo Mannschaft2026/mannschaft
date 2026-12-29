@@ -3,11 +3,13 @@
     "comingSoon": "Demnächst verfügbar",
     "team": {
       "title": "Team-Administrationskonsole",
-      "subtitle": "Verwalte Reservierungen, Budget, ausstehende Genehmigungen, Mitglieder und Einstellungen deines Teams an einem Ort"
+      "subtitle": "Verwalte Reservierungen, Budget, ausstehende Genehmigungen, Mitglieder und Einstellungen deines Teams an einem Ort",
+      "subtitle_closed": "Verwalte ausstehende Genehmigungen, Mitglieder und Einstellungen deines Teams an einem Ort"
     },
     "organization": {
       "title": "Organisations-Administrationskonsole",
-      "subtitle": "Verwalte Budget, Zahlungen, ausstehende Genehmigungen, Mitglieder und Einstellungen deiner Organisation an einem Ort"
+      "subtitle": "Verwalte Budget, Zahlungen, ausstehende Genehmigungen, Mitglieder und Einstellungen deiner Organisation an einem Ort",
+      "subtitle_closed": "Verwalte ausstehende Genehmigungen, Mitglieder und Einstellungen deiner Organisation an einem Ort"
     },
     "cards": {
       "teamAffiliation": {
@@ -24,7 +26,8 @@
       },
       "approvals": {
         "title": "Ausstehende Genehmigungen",
-        "desc": "Prüfe ausstehende Genehmigungen für Reservierungen, Schichten und Matching an einem Ort"
+        "desc": "Prüfe ausstehende Genehmigungen für Reservierungen, Schichten und Matching an einem Ort",
+        "desc_closed": "Prüfe ausstehende Genehmigungen, um die sich Administratoren kümmern müssen, an einem Ort"
       },
       "dashboard": {
         "title": "Admin-Dashboard",

@@ -2,7 +2,7 @@ package com.mannschaft.app.chat.controller;
 
 import com.mannschaft.app.chat.dto.AddReactionRequest;
 import com.mannschaft.app.chat.dto.ReactionResponse;
-import com.mannschaft.app.chat.service.ChatReactionService;
+import com.mannschaft.app.chat.service.ChatMessageInteractionFacade;
 import com.mannschaft.app.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -28,7 +28,7 @@ import com.mannschaft.app.common.SecurityUtils;
 @RequiredArgsConstructor
 public class ChatReactionController {
 
-    private final ChatReactionService reactionService;
+    private final ChatMessageInteractionFacade interactionFacade;
 
 
     /**
@@ -40,7 +40,7 @@ public class ChatReactionController {
     public ResponseEntity<ApiResponse<ReactionResponse>> addReaction(
             @PathVariable Long messageId,
             @Valid @RequestBody AddReactionRequest request) {
-        ReactionResponse response = reactionService.addReaction(messageId, request, SecurityUtils.getCurrentUserId());
+        ReactionResponse response = interactionFacade.addReaction(messageId, request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -53,7 +53,7 @@ public class ChatReactionController {
     public ResponseEntity<Void> removeReaction(
             @PathVariable Long messageId,
             @RequestParam String emoji) {
-        reactionService.removeReaction(messageId, emoji, SecurityUtils.getCurrentUserId());
+        interactionFacade.removeReaction(messageId, emoji, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
 }

@@ -174,7 +174,9 @@
       "weekly_back_to_list": "返回列表",
       "weekly_no_slots": "本周没有课程格",
       "weekly_period_label": "{label}（{start} 〜 {end}）",
-      "private_notice": "个人笔记、附件和团队链接不共享"
-    }
+      "private_notice": "个人笔记、附件和团队链接不共享",
+      "weekly_credits": "{count} 学分"
+    },
+    "periods_default_label": "第{n}节"
   }
 }

@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { mockExtendedScopeOpen } from '../helpers/feature-flags'
 import { waitForHydration } from '../helpers/wait'
 import { TEAM_ID, mockTeam } from '../teams/helpers'
-import { serviceRecordWire } from '../../unit/pages/teams/teamBusinessWire'
+import { serviceRecordSettingsWire, serviceRecordWire } from '../../unit/pages/teams/teamBusinessWire'
 
 /**
  * F07.1 サービス履歴 — Playwright E2E テスト
@@ -59,6 +59,15 @@ async function mockServiceRecordApis(page: Page): Promise<void> {
     } else {
       await route.continue()
     }
+  })
+
+  // 機能設定（本人への共有）
+  await page.route(`**/api/v1/teams/${TEAM_ID}/service-records/settings`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data: serviceRecordSettingsWire }),
+    })
   })
 }
 
