@@ -14,7 +14,7 @@ import type { TodoStatusLabel, TodoStatusLabelInfo } from '~/types/todoStatusLab
  * - 行末の削除ボタンは、削除できる個人 TODO の行にだけ常に表示する。
  * - クリック競合は内側コントロールへの @click.stop で、キー操作の競合は行側の .self で処理。
  *
- * 設計書 §10 「マイ TODO 一覧 UX 補強」を参照。
+ * 設計書 §9 「マイ TODO 一覧 UX 補強」を参照。
  * 一覧での運用効率を優先し、詳細画面の Select+変更ボタン UI と二段構えで提供する。
  */
 const props = defineProps<{
@@ -141,9 +141,10 @@ function colorOfLabel(label: TodoStatusLabel | TodoStatusLabelInfo): string {
 
 // === TODO削除 ================================================================
 
-// ADHD 配慮 AC-16: 確認ダイアログを廃止し、即時削除 + Undo Toast に置換する。
-// Undo Toast の発行と restore は useTodoList.deleteTodo が担当する。
-/** チーム・組織の TODO はマイTODO から削除できない。 */
+/**
+ * チーム・組織の TODO はマイTODO から削除できないため、個人の行にだけ削除ボタンを出す。
+ * 押すと確認なしで削除する（ADHD 配慮 AC-16）。「元に戻す」は useTodoList.deleteTodo が出す。
+ */
 function canDelete(todo: MyTodo): boolean {
   return todo.scopeType === 'PERSONAL'
 }
