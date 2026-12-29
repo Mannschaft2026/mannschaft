@@ -80,15 +80,31 @@ class FreeFormObjectOpenApiContractTest {
         assertThat(typesOf(mapper.createObjectNode().put("type", "object"))).containsExactly("object");
     }
 
-    /** schema 自身の型と、anyOf / oneOf の各分岐（参照を除く）の型を集める。 */
+    /**
+     * schema 自身の型と、anyOf / oneOf の各分岐の型を集める。分岐が文書内の参照（{@code #/...}）なら参照先の型を見る。
+     * 自由形式だった {@code Object} が構造化 DTO（例: {@code ActivityFeedResponse.detail} → {@code ScheduleFeedDetail}）に
+     * 置き換わっても、参照先が object なら型は object のままなので化けたとは扱わない。
+     */
     private static Set<String> typesOf(JsonNode schema) {
+        return typesOf(schema, new LinkedHashSet<>());
+    }
+
+    private static Set<String> typesOf(JsonNode schema, Set<String> visitedRefs) {
         Set<String> types = new LinkedHashSet<>();
         JsonNode type = schema.path("type");
         if (type.isTextual()) types.add(type.asText());
         if (type.isArray()) type.forEach(t -> types.add(t.asText()));
         for (String union : List.of("anyOf", "oneOf")) {
             for (JsonNode branch : schema.path(union)) {
-                if (!branch.has("$ref")) types.addAll(typesOf(branch));
+                if (!branch.has("$ref")) {
+                    types.addAll(typesOf(branch, visitedRefs));
+                    continue;
+                }
+                String ref = branch.path("$ref").asText();
+                if (document != null && ref.startsWith("#/") && visitedRefs.add(ref)) {
+                    JsonNode target = document.at(ref.substring(1));
+                    if (!target.isMissingNode()) types.addAll(typesOf(target, visitedRefs));
+                }
             }
         }
         return types;

@@ -197,4 +197,3 @@
 /components/schemas/AdConversionSummaryResponse/properties/conversionsByType
 /components/schemas/MoodStatsResponse/properties/distribution
 /components/schemas/DeletionPreviewResponse/properties/dataSummary
-/components/schemas/ApiResponseListMapStringString/properties/data/items
