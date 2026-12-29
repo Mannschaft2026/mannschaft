@@ -162,6 +162,7 @@
       "open_dm": "Open DM"
     },
     "requests": {
+      "title": "Contact requests",
       "received": "Received",
       "sent": "Sent",
       "received_empty": "No received requests",

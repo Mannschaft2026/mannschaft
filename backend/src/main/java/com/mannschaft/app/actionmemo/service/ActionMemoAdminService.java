@@ -12,12 +12,15 @@ import com.mannschaft.app.actionmemo.repository.ActionMemoTagLinkRepository;
 import com.mannschaft.app.actionmemo.repository.ActionMemoTagRepository;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.role.repository.UserRoleRepository;
+import com.mannschaft.app.role.service.RoleService;
+import com.mannschaft.app.todo.TodoScopeType;
+import com.mannschaft.app.todo.TodoStatus;
 import com.mannschaft.app.todo.dto.TodoStatusChangeRequest;
-import com.mannschaft.app.todo.entity.TodoEntity;
-import com.mannschaft.app.todo.repository.TodoRepository;
+import com.mannschaft.app.todo.dto.TodoStatusTarget;
+import com.mannschaft.app.todo.service.TodoMutationScope;
 import com.mannschaft.app.todo.service.TodoService;
 import com.mannschaft.app.todo.service.TodoStatusService;
+import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
@@ -39,7 +42,6 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class ActionMemoAdminService {
 
     /** 1ページあたりのデフォルト/最大件数 */
@@ -49,10 +51,10 @@ public class ActionMemoAdminService {
     private final ActionMemoRepository memoRepository;
     private final ActionMemoTagRepository tagRepository;
     private final ActionMemoTagLinkRepository tagLinkRepository;
-    private final TodoRepository todoRepository;
     private final TodoService todoService;
     private final TodoStatusService todoStatusService;
-    private final UserRoleRepository userRoleRepository;
+    private final RoleService roles;
+    private final TodoWriteLifecycleService lifecycle;
     private final AuditLogService auditLogService;
 
     /**
@@ -61,7 +63,7 @@ public class ActionMemoAdminService {
      * <p>認可: callerUserId が memo.postedTeamId の ADMIN または DEPUTY_ADMIN であること。
      * completesTodo = false のメモは差し戻し対象外（400）。</p>
      *
-     * <p><b>判定順序</b>: メモ取得の直後に<b>認可判定を行い</b>、業務状態
+     * <p><b>判定順序</b>: メモと親の世代を取得し、認可判定を行う。業務状態
      * （{@code completesTodo} / {@code relatedTodoId}）の検証はその後に行う。
      * これは「スコープ外の利用者にはメモの状態を一切開示せず、一律 403 を返す」ことを
      * 保証するための順序である（業務状態に依存してレスポンスが分岐しないようにする）。
@@ -71,33 +73,35 @@ public class ActionMemoAdminService {
      * @param memoId        対象メモ ID
      * @param callerUserId  呼び出し者 ID（管理者）
      */
-    // TODO: actionmemoドメインがtodoドメイン(TodoRepository/TodoService)・roleドメイン(UserRoleRepository)・authドメイン(AuditLogService)をまたいでいる。将来はTodoRevertedByAdminEventで分離予定
-    @Transactional
     public void revertTodoCompletion(Long memoId, Long callerUserId) {
-        // メモ取得（@SQLRestriction で論理削除済みは除外）
         ActionMemoEntity memo = memoRepository.findById(memoId)
                 .orElseThrow(() -> new BusinessException(ActionMemoErrorCode.ACTION_MEMO_NOT_FOUND));
-
-        // 認可: entity 由来の postedTeamId チームの管理者のみ許可（業務状態の検証より前に判定する）
-        if (memo.getPostedTeamId() == null
-                || userRoleRepository.countTeamAdminByUserIdAndTeamId(callerUserId, memo.getPostedTeamId()) == 0) {
+        Long postedTeamId = memo.getPostedTeamId();
+        if (postedTeamId == null) {
             throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TODO_REVERT_NOT_ALLOWED);
         }
 
-        // completesTodo フラグ確認
-        if (!Boolean.TRUE.equals(memo.getCompletesTodo())) {
-            throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TODO_NOT_COMPLETED_BY_MEMO);
-        }
-
+        TodoMutationScope postedTeam = lifecycle.readGeneration(
+                TodoScopeType.TEAM, postedTeamId, ActionMemoErrorCode.ACTION_MEMO_TODO_REVERT_NOT_ALLOWED);
         Long todoId = memo.getRelatedTodoId();
-        if (todoId == null) {
+        boolean completesTodo = Boolean.TRUE.equals(memo.getCompletesTodo());
+        TodoStatusTarget todo = completesTodo && todoId != null ? todoService.findStatusTarget(todoId).orElse(null) : null;
+        TodoMutationScope todoScope = todo == null ? null : lifecycle.readGeneration(
+                todo.scopeType(), todo.scopeId(), ActionMemoErrorCode.ACTION_MEMO_TODO_NOT_FOUND);
+
+        if (!roles.hasExplicitTeamAdminRole(callerUserId, postedTeamId)) {
+            throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TODO_REVERT_NOT_ALLOWED);
+        }
+        if (!completesTodo || todoId == null) {
             throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TODO_NOT_COMPLETED_BY_MEMO);
         }
+        lifecycle.requireLiveScope(postedTeam, postedTeam.rejectionCode());
 
-        // TODO を OPEN に戻す（memo 所有者のIDで操作—TodoService の権限チェックをバイパスするため直接変更）
-        TodoEntity todo = todoRepository.findByIdAndDeletedAtIsNull(todoId).orElse(null);
-        if (todo != null && com.mannschaft.app.todo.TodoStatus.OPEN != todo.getStatus()) {
-            todoStatusService.changeStatus(todoId, new TodoStatusChangeRequest("OPEN", null), memo.getUserId());
+        if (todo != null && todo.status() != TodoStatus.OPEN) {
+            lifecycle.requireLiveScope(todoScope, todoScope.rejectionCode());
+            TodoStatusChangeRequest request = new TodoStatusChangeRequest("OPEN", null)
+                    .withMutationScope(todoScope).withAuthorizationScope(postedTeam);
+            todoStatusService.changeStatus(todoId, request, memo.getUserId());
         }
 
         // 監査ログ
@@ -130,10 +134,11 @@ public class ActionMemoAdminService {
      * @param limit        取得件数
      * @return メモ一覧レスポンス
      */
+    @Transactional(readOnly = true)
     public ActionMemoListResponse listTeamMemberMemos(
             Long teamId, Long memberId, Long callerUserId, Long cursorId, int limit) {
         // 管理者権限チェック
-        if (userRoleRepository.countTeamAdminByUserIdAndTeamId(callerUserId, teamId) == 0) {
+        if (!roles.hasExplicitTeamAdminRole(callerUserId, teamId)) {
             throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_DASHBOARD_FORBIDDEN);
         }
 

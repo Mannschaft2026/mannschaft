@@ -414,6 +414,7 @@
     "term_name_placeholder": "ej: 1er Trimestre",
     "term_academic_year_range": "Introduzca un año académico entre {min} y {max}",
     "term_end_before_start": "La fecha de fin debe ser posterior a la fecha de inicio",
+    "term_name_duplicate": "Ya existe un trimestre con este nombre en el mismo año académico",
     "term_date_overlap": "Este trimestre se superpone con otro. Revise las fechas de inicio y fin",
     "term_delete_confirm": "¿Eliminar el trimestre \"{name}\"? Esta acción no se puede deshacer.",
     "term_delete_success": "Trimestre eliminado",

@@ -115,6 +115,14 @@
       }
     },
     "list": {
+      "activate": {
+        "button": "Start circulation",
+        "confirm_title": "Start circulation",
+        "confirm_message": "Start circulating “{title}”?",
+        "accept": "Start circulation",
+        "success": "Circulation started",
+        "failed": "Failed to start circulation"
+      },
       "back": "Back",
       "cancel": {
         "button": "Cancel circulation",

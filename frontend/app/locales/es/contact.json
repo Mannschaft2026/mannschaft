@@ -162,6 +162,7 @@
       "open_dm": "Abrir DM"
     },
     "requests": {
+      "title": "Solicitudes de contacto",
       "received": "Recibidas",
       "sent": "Enviadas",
       "received_empty": "No hay solicitudes recibidas",

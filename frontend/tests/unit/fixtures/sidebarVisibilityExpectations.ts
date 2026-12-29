@@ -108,7 +108,7 @@ export interface SidebarExpectation {
   numeric?: true
 }
 
-/** チーム（学校テンプレートで最大 57 項目） */
+/** チーム（学校テンプレートで最大 58 項目） */
 export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   // 学校（資格がある場合だけ現れる）
   { labelKey: 'school.attendance.dailyRollCall.title', moduleSlug: null, visibleTo: 'MEMBER_UP', closedByScope: true },
@@ -147,6 +147,7 @@ export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   { labelKey: 'orgSidebar.voting', moduleSlug: 'voting', visibleTo: 'MEMBER_UP' },
   { labelKey: 'teamSidebar.item.projects', moduleSlug: null, visibleTo: 'MEMBER_UP' },
   // 運営・予算
+  { labelKey: 'jobmatching.list.teamTitle', moduleSlug: null, visibleTo: ['A'], closedByScope: true },
   { labelKey: 'loyalty.scan.title', moduleSlug: null, visibleTo: ['A', 'D+L'], closedByScope: true },
   { labelKey: 'teamSidebar.item.budget', moduleSlug: 'budget', visibleTo: 'DEPUTY_UP', closedByScope: true },
   { labelKey: 'teamSidebar.item.receipts', moduleSlug: 'payment', visibleTo: ['A', 'D+R'], numeric: true, closedByScope: true },

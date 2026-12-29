@@ -115,6 +115,14 @@
       }
     },
     "list": {
+      "activate": {
+        "button": "开始传阅",
+        "confirm_title": "开始传阅",
+        "confirm_message": "确定开始传阅“{title}”吗？",
+        "accept": "开始传阅",
+        "success": "已开始传阅",
+        "failed": "无法开始传阅"
+      },
       "back": "返回",
       "cancel": {
         "button": "撤销",
