@@ -652,12 +652,6 @@ public class BillingContractService {
         evictAfterCommit(contract.getScopeKind(), contract.getScopeId(), keys);
     }
 
-    /** 検証済み初回更新を既存契約へ結び、既存権利だけを延長する。 */
-    @Transactional
-    public void bindCampaignRenewal(UUID contractId, String customerRef, String subscriptionRef, Instant expiresAt) {
-        bindCampaignRenewal(contractId, customerRef, subscriptionRef, expiresAt, false);
-    }
-
     /** SYSTEM 停止後の延長は、呼出元が対象操作・停止と paid invoice を検証した場合に限る。 */
     @Transactional
     public void bindCampaignRenewal(UUID contractId, String customerRef, String subscriptionRef, Instant expiresAt,

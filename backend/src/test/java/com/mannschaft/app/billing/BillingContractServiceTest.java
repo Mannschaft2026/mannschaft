@@ -71,7 +71,8 @@ class BillingContractServiceTest {
         assertThat(contract.getCurrentPeriodEnd()).isEqualTo(initialEnd);
         assertThat(grant.getValidUntil()).isEqualTo(initialEnd);
         assertThat(contract.getCancelledAt()).isNotNull();
-        assertThatThrownBy(() -> service.bindCampaignRenewal(id, "cus", "sub", Instant.parse("2026-09-01T00:00:00Z")))
+        assertThatThrownBy(() -> service.bindCampaignRenewal(
+                id, "cus", "sub", Instant.parse("2026-09-01T00:00:00Z"), false))
                 .isInstanceOf(IllegalStateException.class);
         given(entitlementRepository.findBySourceKindAndSourceRefIdAndRevokedAtIsNull(EntitlementSourceKind.ADDON, id))
                 .willReturn(List.of(grant));
