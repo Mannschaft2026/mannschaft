@@ -486,6 +486,7 @@
     "SCHEDULE_KEEP_010": "Das Limit für Vormerkungen ist erreicht",
     "SCHEDULE_KEEP_012": "Die Angabe zur Sortierung ist ungültig",
     "TIMELINE_017": "Du hast das Limit von 200 Ausblendungen erreicht. Blende bitte etwas wieder ein.",
+    "ROLE_004": "Der letzte Administrator kann weder austreten noch entfernt werden und seine Rolle nicht ändern. Prüfe auf der Mitgliederseite den Status der Eigentumsübertragung und übergib an ein anderes Mitglied. Wenn es keine anderen Mitglieder gibt, lade zuerst jemanden ein.",
     "ROLE_009": "Dieses Angebot ist nicht an dich gerichtet",
     "ROLE_010": "Um Administrator zu werden, musst du die Zwei-Faktor-Authentifizierung einrichten",
     "ROLE_011": "Es besteht bereits ein aktives Übertragungsangebot",
@@ -2964,6 +2965,10 @@
         "paid": "„Kostenpflichtiger Tarif“: Diese Funktion kannst du nach dem Abschluss eines kostenpflichtigen Tarifs nutzen.",
         "limit": "„Limit (10) erreicht“: Die Zahl der im kostenlosen Tarif gleichzeitig eingeschalteten Funktionen hat das Limit erreicht. Schalte eine andere Funktion AUS, um eine neue einzuschalten.",
         "level": "„Auf dieser Ebene nicht verfügbar“: Diese Funktion kann für diese Art von Team bzw. Organisation nicht genutzt werden."
+      },
+      "closedItems": {
+        "paid": "„Nicht verfügbar“: Diese Funktion ist derzeit nicht verfügbar.",
+        "limit": "„Limit (10) erreicht“: Die Zahl der gleichzeitig eingeschalteten Funktionen hat das Limit erreicht. Schalte eine andere Funktion AUS, um eine neue einzuschalten."
       }
     },
     "empty": {

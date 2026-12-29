@@ -453,6 +453,22 @@
         "save_button": "Guardar",
         "cancel_button": "Cancelar",
         "add_scope_button": "Añadir"
+      },
+      "history": {
+        "load_failed": "No se pudo cargar el historial de sellos",
+        "load_more_failed": "No se pudieron cargar más datos",
+        "empty": "No hay historial de sellos",
+        "stamped_at": "Fecha y hora del sello",
+        "variant": "Variante",
+        "target": "Objetivo",
+        "status": "Estado",
+        "revoked": "Revocado",
+        "valid": "Válido",
+        "target_types": {
+          "CIRCULATION": "Circulación",
+          "WORKFLOW": "Flujo de trabajo",
+          "CHART": "Formulario"
+        }
       }
     },
     "login_history": {

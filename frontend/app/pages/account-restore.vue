@@ -10,22 +10,22 @@ definePageMeta({
     <i class="pi pi-check-circle text-5xl text-green-500" />
 
     <div class="flex flex-col gap-2">
-      <h2 class="text-xl font-bold">退会が取り消されました</h2>
+      <h2 class="text-xl font-bold">{{ $t('personal_pages.account_restore.title') }}</h2>
       <p class="text-surface-500">
-        退会処理中のアカウントでログインしたため、退会を自動的に取り消しました。<br >
-        引き続きご利用いただけます。
+        {{ $t('personal_pages.account_restore.reason') }}<br >
+        {{ $t('personal_pages.account_restore.continue') }}
       </p>
     </div>
 
     <div class="flex w-full flex-col gap-3">
       <Button
-        label="ホームへ"
+        :label="$t('personal_pages.account_restore.home')"
         icon="pi pi-home"
         class="w-full"
         @click="navigateTo('/')"
       />
       <Button
-        label="アカウント設定"
+        :label="$t('settings.account.page_title')"
         icon="pi pi-cog"
         severity="secondary"
         outlined
@@ -35,7 +35,7 @@ definePageMeta({
     </div>
 
     <p class="text-xs text-surface-400">
-      再度退会を希望する場合は、アカウント設定から手続きを行ってください。
+      {{ $t('personal_pages.account_restore.again') }}
     </p>
   </div>
 </template>

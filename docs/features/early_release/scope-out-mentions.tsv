@@ -1,0 +1,543 @@
+# 範囲外の機能への言及の凍結台帳（戦役 CMP-261201-2347・陣 A4-7 T9・試験 S16・受け入れ条件 AC-14）。
+#
+# 番人: docs/features/early_release/scripts/scope_out_mentions.py --check（PR 軽量検査）。現状をそのまま写した台帳で、
+# 台帳に無い言及（新しい行・内容や件数の増減）と、台帳にあるのに実体が無い行（陳腐化）はどちらも赤。上限・基準線で緩めない。
+# 種別: 文言（範囲内ページから届く i18n キーの ja の訳に範囲外の語。件数は参照する到達ファイル数）／動的キー（展開できない
+#   テンプレートのキー。件数は出現数）／BE印漏れ（BE の分類表の印の漏れ）／権限名参照（範囲内パッケージが参照する範囲外の
+#   権限名。S5d PermissionExtendedScopeUsageGuardTest#FROZEN と同じ走査）。
+# 言及を直したら行を消す。新しい言及を足すなら、閉鎖中に出ない理由（_closed 版・出し分け・BE の絞り込み）を理由欄に書く。
+# 再生成（既存行の理由は保つ。新しい行は既定の理由が入るので必ず書き直す）:
+#   python3 docs/features/early_release/scripts/scope_out_mentions.py --write
+# 照合キーは (種別, 対象)。理由欄は空にできない。
+種別	対象	内容	件数	理由
+文言	activity.guide.description	試合	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	admin.businessAlert.newReservations	予約	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	admin.quickLinks.adCreditLimitRequests	広告	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
+文言	admin.quickLinks.adRateCards	料金・広告	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
+文言	admin.quickLinks.advertisers	広告	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
+文言	admin.quickLinks.billing	課金	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
+文言	admin.quickLinks.pointCardSynonyms	ポイントカード	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
+文言	admin.quickLinks.shiftBudget	シフト・予算	2	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
+文言	admin.quickLinks.storagePlans	プラン	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
+文言	adminConsole.cards.approvals.desc	予約・シフト	2	開放中だけ使う文言（閉鎖中は adminConsole.cards.approvals.desc_closed を引く。陣 A4-7 T12）
+文言	adminConsole.cards.budget.desc	予算	2	管理コンソールの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	adminConsole.cards.budget.title	予算	2	管理コンソールの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	adminConsole.cards.payments.desc	請求・支払	1	管理コンソールの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	adminConsole.cards.payments.title	支払	1	管理コンソールの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	adminConsole.cards.pointCards.desc	ポイントカード	1	管理コンソールの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	adminConsole.cards.pointCards.title	ポイントカード	1	管理コンソールの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	adminConsole.cards.reservations.desc	予約	1	管理コンソールの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	adminConsole.cards.reservations.title	予約	1	管理コンソールの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	adminConsole.lens.alert.newReservations	予約	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	adminConsole.lens.approvals.domain.PAYMENT	支払	2	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	adminConsole.lens.approvals.domain.RESERVATION	予約	2	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	adminConsole.lens.approvals.domain.SHIFT_REQUEST	シフト	2	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	adminConsole.lens.widgets.pointCards	ポイントカード	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	adminConsole.organization.subtitle	支払・予算	1	開放中だけ使う文言（閉鎖中は adminConsole.organization.subtitle_closed を引く。陣 A4-7 T12）
+文言	adminConsole.settingsHub.groups.facility	施設	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	adminConsole.team.subtitle	予約・予算	1	開放中だけ使う文言（閉鎖中は adminConsole.team.subtitle_closed を引く。陣 A4-7 T12）
+文言	admin_platform.modules.column_paid_plan	有料・プラン	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
+文言	admin_platform.modules.paid_not_required	有料・プラン	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
+文言	admin_platform.modules.paid_required	有料・プラン	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
+文言	admin_platform.modules.paid_update_failed	有料・プラン	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
+文言	admin_system.nav_features.paid	課金	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
+文言	admin_system.nav_features.paid_required	課金	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
+文言	advertising.actions.stop_ads	広告	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	advertising.ad_label	広告	2	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	advertising.pages.settings_ad_preferences.description	広告	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	advertising.pages.settings_ad_preferences.title	広告	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	advertising.pages.system_admin_dashboard.quick_link_label	広告	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	advertising.report_dialog.title	広告	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	advertising.spotlight.hide_advertiser	広告	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	advertising.spotlight.hide_advertiser_done	広告	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	advertising.spotlight.upgrade_cta	広告	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	announcement.source_type.ADVERTISER_CAMPAIGN	広告	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	announcement.source_type.COMMITTEE_DECISION	委員会	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	announcement.source_type.COMMITTEE_MINUTES	委員会	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	billing.features.ads_hide.name	広告	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	billing.features.reservation_notification_recipients_extended.name	予約	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	billing.lp.betaNotice	プラン・料金	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	billing.lp.heading	プラン・料金	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	billing.lp.viewPlansCta	プラン	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	billing.manage.personalTitle	プラン・課金	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	billing.paywall.betaDescription	料金	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	billing.paywall.description	プラン	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	billing.paywall.planCta	プラン	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	billing.paywall.title	有料・プラン	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	billing.plans.alreadyActiveError	プラン・契約	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	blog.post.scheduled	予約	2	「予約」はブログの予約公開（範囲内）で、予約機能ではない
+文言	blog.post.status.scheduled	予約	1	「予約」はブログの予約公開（範囲内）で、予約機能ではない
+文言	chartRecord.error.CHART_022	カルテ	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	checkinLocationManager.autoComplete	予約	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	checkinLocationManager.autoCompleteHint	予約	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	common.supporterEntry.title	募集	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	dashboard.activity_feed.file_uploaded	ファイルを共有	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	dashboard.team_reservation_link	予約	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	dashboard.upcoming_events.kind_reservation	予約	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	dashboard.upcoming_events.kind_shift	シフト	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	dashboard.widget_descriptions.org-tournament-summary	大会	1	範囲外のウィジェットの説明。BE のウィジェット一覧（WidgetKey）が閉鎖中に除く（陣 A3-3）
+文言	dashboard.widget_descriptions.recruitment-feed	募集	1	範囲外のウィジェットの説明。BE のウィジェット一覧（WidgetKey）が閉鎖中に除く（陣 A3-3）
+文言	dashboard.widget_descriptions.team-match-summary	試合	1	範囲外のウィジェットの説明。BE のウィジェット一覧（WidgetKey）が閉鎖中に除く（陣 A3-3）
+文言	dashboard.widget_descriptions.team-standings-record	大会	1	範囲外のウィジェットの説明。BE のウィジェット一覧（WidgetKey）が閉鎖中に除く（陣 A3-3）
+文言	dashboard.widget_descriptions.timetable-today	時間割	1	範囲外のウィジェットの説明。BE のウィジェット一覧（WidgetKey）が閉鎖中に除く（陣 A3-3）
+文言	dashboard.widget_labels.org-tournament-summary	大会	1	範囲外のウィジェットの名前。BE のウィジェット一覧（WidgetKey）が閉鎖中に除く（陣 A3-3）
+文言	dashboard.widget_labels.recruitment-feed	募集	1	範囲外のウィジェットの名前。BE のウィジェット一覧（WidgetKey）が閉鎖中に除く（陣 A3-3）
+文言	dashboard.widget_labels.team-match-summary	試合	1	範囲外のウィジェットの名前。BE のウィジェット一覧（WidgetKey）が閉鎖中に除く（陣 A3-3）
+文言	dashboard.widget_labels.team-standings-record	大会	1	範囲外のウィジェットの名前。BE のウィジェット一覧（WidgetKey）が閉鎖中に除く（陣 A3-3）
+文言	dashboard.widget_labels.timetable-today	時間割	1	範囲外のウィジェットの名前。BE のウィジェット一覧（WidgetKey）が閉鎖中に除く（陣 A3-3）
+文言	dashboard.widgets.myBlog.status.scheduled	予約	1	「予約」はブログの予約公開（範囲内）で、予約機能ではない
+文言	entity_create.team_types.STORE	店舗	1	「店舗」はチームの種別（STORE・小売）の呼び名で、予約機能ではない
+文言	error.MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN	委員会	2	BE のエラーコードの訳（そのエラーを返す API の応答でだけ出る）
+文言	error.TODO_090	シフト	2	BE のエラーコードの訳（そのエラーを返す API の応答でだけ出る）
+文言	faq.fixed.business_access	駐車	2	公開ページの FAQ の定型質問（団体の業種ごとの一般的な質問。アプリの範囲外機能ではない）
+文言	faq.fixed.business_price	料金	2	公開ページの FAQ の定型質問（団体の業種ごとの一般的な質問。アプリの範囲外機能ではない）
+文言	faq.fixed.business_reserve	予約	2	公開ページの FAQ の定型質問（団体の業種ごとの一般的な質問。アプリの範囲外機能ではない）
+文言	faq.fixed.education_schedule	時間割	2	公開ページの FAQ の定型質問（団体の業種ごとの一般的な質問。アプリの範囲外機能ではない）
+文言	faq.fixed.health_access	駐車	2	公開ページの FAQ の定型質問（団体の業種ごとの一般的な質問。アプリの範囲外機能ではない）
+文言	faq.fixed.health_cost	料金	2	公開ページの FAQ の定型質問（団体の業種ごとの一般的な質問。アプリの範囲外機能ではない）
+文言	faq.fixed.health_reserve	予約	2	公開ページの FAQ の定型質問（団体の業種ごとの一般的な質問。アプリの範囲外機能ではない）
+文言	jobmatching.list.teamTitle	求人	1	閉鎖先のサイドバー項目（TeamSidebar の求人管理。/teams/*/jobs は範囲外）。BaseSidebar が isRouteAvailable で閉鎖中は出さない（陣 A4-2）。main の #6638 で入った参照
+文言	landing.features.items.1.useCases	試合	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.3.desc	シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.3.detail	シフト・時給	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.3.features	シフト・時給	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.3.title	シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.3.useCases	シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.5.features	ファイル管理	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.5.useCases	試合	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.6.desc	請求・支払	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.6.detail	支払	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.6.features	支払	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.6.title	決済	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.7.desc	トーナメント	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.7.detail	大会・募集	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.7.features	大会・トーナメント	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.7.title	大会	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.7.useCases	大会・トーナメント・リーグ	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.commerce.items.address.value	請求	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.commerce.items.contact.value	請求	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.commerce.items.extraFee.label	料金	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.commerce.items.manager.value	請求	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.commerce.items.paymentMethod.label	支払	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.commerce.items.paymentMethod.value	決済	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.commerce.items.paymentTiming.label	支払	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.commerce.items.paymentTiming.value	課金・サブスク・決済・支払	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.commerce.items.phone.value	請求	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.commerce.items.price.value	チケット	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.commerce.items.refund.value	決済・チケット	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.commerce.items.serviceTiming.value	決済	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.commerce.seo_description	支払	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.privacy.section11_content	広告	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.privacy.section12_content	契約	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.privacy.section13_content	支払・広告	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.privacy.section15_content	広告	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.privacy.section2_content	課金・決済・シフト・広告	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.privacy.section3_content	広告	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.privacy.section4_content	施設・広告	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.privacy.section4_title	広告	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.privacy.section5_content	契約・広告	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.privacy.section7_content	課金・決済	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.privacy.section8_content	広告	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.terms.language_note	翻訳	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.terms.sections	有料・プラン・料金・契約・課金・請求・決済・支払・カルテ・広告・翻訳	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.terms.seo_description	料金	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.seo.og_description	決済	1	開放中だけ使う文言（閉鎖中は landing.seo.og_description_closed を引く）
+文言	landing.useCases.items.0.benefits	試合	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.useCases.items.0.desc	試合・シフト	1	開放中だけ使う文言（閉鎖中は landing.useCases.items.0.desc_closed を引く）
+文言	landing.useCases.items.0.desc_closed	試合・シフト	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.useCases.items.0.detail	試合	1	開放中だけ使う文言（閉鎖中は landing.useCases.items.0.detail_closed を引く）
+文言	landing.useCases.items.0.detail_closed	試合	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.useCases.items.0.features_used	シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.useCases.items.2.benefits	シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.useCases.items.2.detail	シフト	1	開放中だけ使う文言（閉鎖中は landing.useCases.items.2.detail_closed を引く）
+文言	landing.useCases.items.2.detail_closed	シフト	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.useCases.items.2.features_used	シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.cta.faq.0.a	有料	1	開放中だけ使う文言（閉鎖中は landing.v2.cta.faq.0.a_closed を引く）
+文言	landing.v2.cta.faq.0.a_closed	有料・プラン	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.cta.faq.8.a	支払	1	開放中だけ使う文言（閉鎖中は landing.v2.cta.faq.8.a_closed を引く）
+文言	landing.v2.cta.faq.8.a_closed	支払	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.cta.pricing_link	プラン・料金	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.cta.pricing_prompt	料金	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.billing.desc	請求・支払	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.billing.points	請求・決済・支払	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.billing.title	決済	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.circulation.points	電子印鑑	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.circulation.title	電子印鑑	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.files.title	ファイル共有	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.karte.points	カルテ	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.karte.title	カルテ	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.matching.desc	大会・募集	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.matching.points	試合・大会	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.matching.title	大会	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.reservation.desc	予約	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.reservation.points	予約	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.reservation.title	予約	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.shift.desc	シフト	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.shift.points	シフト	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.shift.title	シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.village.points	募集	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.wallet.desc	ポイントカード	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.wallet.points	ポイントカード	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.wallet.title	ポイントカード	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.pricing_note_closed_segments	有料・プラン	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.pricing_note_segments	有料	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.scope.org.f1	電子印鑑	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.scope.org.f2	住民	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.scope.personal.f0	ポイントカード	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.scope.personal.tagline	予約	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.scope.team.f0	シフト	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.scope.team.f2	支払	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.alumni.chips	決済	3	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.alumni.story	決済	3	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.circle.chips	決済	3	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.circle.problem	予約	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.clinic.chips	予約・カルテ	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.clinic.problem	予約・カルテ	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.clinic.story	予約・カルテ	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.gym.chips	決済・予約・シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.gym.story	決済・予約・シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.mansion.chips	予約・駐車・施設・住民・電子印鑑	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.mansion.story	予約・駐車・施設・住民・電子印鑑	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.neighborhood.chips	決済	3	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.restaurant.chips	予約・シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.restaurant.problem	シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.restaurant.story	予約・店舗・シフト・時給	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.salon.chips	予約・シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.salon.problem	予約	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.salon.story	予約・シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.school.chips	決済・時間割	3	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.school.story	支払・時間割	3	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.sports_team.chips	大会・決済	3	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.usecase_pages.sports_team.story	試合・大会・リーグ・請求・募集	3	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	match.analytics.member_title	試合	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	match.analytics.my_title	試合	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	match.create.error.create_failed	試合	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	match.create.error.update_failed	試合	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	match.create.success	試合	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	match.create.update_success	試合	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	match.entry.no_org_for_record	試合	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	match.entry.record_from_schedule	試合	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	match.entry.record_from_schedule_hint	試合	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	match.list.delete_success	試合	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	match.list.error.delete_failed	試合	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	match.list.error.load_failed	試合	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	memberCardGuide.team.steps.step2	予約	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	module_settings.badge.paid_plan	有料・プラン	2	開放中だけ使う文言（閉鎖中は module_settings.badge.paid_plan_closed を引く）
+文言	module_settings.error.limit_reached	プラン	1	開放中だけ使う文言（閉鎖中は module_settings.error.limit_reached_closed を引く）
+文言	module_settings.error.paid_required	有料・プラン	1	開放中だけ使う文言（閉鎖中は module_settings.error.paid_required_closed を引く）
+文言	module_settings_guide.restrictions.items.limit	プラン	1	開放中だけ使う文言（閉鎖中は module_settings_guide.restrictions.closedItems.limit を引く。陣 A4-7 T12）
+文言	module_settings_guide.restrictions.items.paid	有料・プラン	1	開放中だけ使う文言（閉鎖中は module_settings_guide.restrictions.closedItems.paid を引く。陣 A4-7 T12）
+文言	myPage.cards.charts.label	カルテ	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	myPage.cards.receipts.description	支払・領収書	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	myPage.cards.reservations.description	予約	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	myPage.cards.reservations.label	予約	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	myPage.cards.shift.label	シフト	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	myPage.cards.tournamentFees.description	大会・支払	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	notificationCredit.cardContract	契約	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	notificationCredit.cardOrganizationHolder	契約	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	notificationCredit.checkPayment	決済	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	notificationCredit.checkoutFailed	決済	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	notificationCredit.paymentAccepted	決済	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	notificationCredit.paymentCheckNeeded	決済	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	notificationCredit.paymentDeclined	決済	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	notificationCredit.paymentMethod	支払	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	notificationCredit.status.paid	決済	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	notificationCredit.status.pending	決済	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	notificationCredit.table.paidAt	決済	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	orgSidebar.advertiser	広告	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.billing	プラン・課金	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.budget	予算	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.category.facility	設備・施設	1	要確認: サイドバーの分類見出し（項目は isRouteAvailable で閉鎖先を出さないが、見出しの出し分けは未確認）
+文言	orgSidebar.category.resident	住民	1	要確認: サイドバーの分類見出し（項目は isRouteAvailable で閉鎖先を出さないが、見出しの出し分けは未確認）
+文言	orgSidebar.committees	委員会	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.directMail	ダイレクトメール	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.equipment	設備・備品	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.facilities	施設	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.guide	料金	1	開放中だけ使う文言（閉鎖中は orgSidebar.guide_closed を引く。サイドバーは項目の closedLabelKey。陣 A4-7 T12）
+文言	orgSidebar.incidents	インシデント	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.kb	ナレッジ	3	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.leagueTransfers	リーグ・移籍	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.parking	駐車	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.payments	支払	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.receiptSettings	領収書	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.receipts	領収書	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.signage	サイネージ	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.timetable	時間割	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.tournaments	トーナメント	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.translations	翻訳	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.workflows	ワークフロー	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	organizationTeamSearch.empty	店舗	1	「店舗」は組織の傘下チーム（店舗・小売の種別）の呼び名で、予約機能ではない
+文言	organizationTeamSearch.keywordPlaceholder	店舗	1	「店舗」は組織の傘下チーム（店舗・小売の種別）の呼び名で、予約機能ではない
+文言	organizationTeamSearch.title	店舗	2	「店舗」は組織の傘下チーム（店舗・小売の種別）の呼び名で、予約機能ではない
+文言	payment.guardianBulkPayment.subtitle	決済	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	payment.membership.paymentRequest.adminDescription	請求	2	管理コンソールの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	payment.membership.paymentRequest.adminTitle	請求	2	管理コンソールの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	payment.membership.subscribe.genericError	決済	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	payment.membership.subscribe.keyMissing	決済	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	payment.membership.subscribe.loadFailed	決済	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	payment.membership.subscribe.noPaymentMethod	支払	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	payment.paywall.locked	支払	3	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	payment.paywall.notPayable	支払	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	payment.paywall.purchaseUnavailable	支払	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	payment.paywall.requiredItem	支払	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	payment.paywall.unlock	支払	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	payment.purchaseReauth.paymentMethod	支払	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	payment.receipt.title	領収書	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	proxy.consent.subjectUserId	住民	3	「住民」は代理入力（範囲内の proxy）の対象者の呼び名で、住民台帳の機能ではない
+文言	proxy.description	住民	1	「住民」は代理入力（範囲内の proxy）の対象者の呼び名で、住民台帳の機能ではない
+文言	proxy.desk.pinSubject	住民	1	「住民」は代理入力（範囲内の proxy）の対象者の呼び名で、住民台帳の機能ではない
+文言	proxy.scope.parking_application	駐車	3	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	proxy.scope.shift_request	シフト	3	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	reservation.tab.team_page	予約	2	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	schedule.calendar_guide.detail.item_match	試合	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	schedule.scheduled_attendance.label	予約	1	「予約」は日時を指定した作成（範囲内の予定の予約作成）で、予約機能ではない
+文言	schedule.scheduled_survey.label	予約	1	「予約」は日時を指定した作成（範囲内の予定の予約作成）で、予約機能ではない
+文言	schedule.scheduled_task.cancel_failed	予約	1	「予約」は日時を指定した作成（範囲内の予定の予約作成）で、予約機能ではない
+文言	schedule.scheduled_task.cancel_success	予約	1	「予約」は日時を指定した作成（範囲内の予定の予約作成）で、予約機能ではない
+文言	schedule.scheduled_task.label	予約	1	「予約」は日時を指定した作成（範囲内の予定の予約作成）で、予約機能ではない
+文言	schedule.scheduled_task.status_pending	予約	1	「予約」は日時を指定した作成（範囲内の予定の予約作成）で、予約機能ではない
+文言	schedule.scheduled_task.type_attendance	予約	1	「予約」は日時を指定した作成（範囲内の予定の予約作成）で、予約機能ではない
+文言	schedule.scheduled_task.type_survey	予約	1	「予約」は日時を指定した作成（範囲内の予定の予約作成）で、予約機能ではない
+文言	scopeDashboard.storageSummary.viewPlans	プラン	1	DashboardStorageSummary は閉鎖中・未取得・失敗では描画しない（T5・S7b。AC-13）
+文言	scopeDashboard.storageSummary.warningMessage	有料・プラン	1	DashboardStorageSummary は閉鎖中・未取得・失敗では描画しない（T5・S7b。AC-13）
+文言	scopeGuide.limitsTitle	料金	1	開放中だけ使う文言（閉鎖中は scopeGuide.limitsTitle_closed を引く）
+文言	scopeGuide.optionalLimitAnswer	プラン	1	開放中だけ使う文言（閉鎖中は scopeGuide.optionalLimitAnswer_closed を引く）
+文言	scopeGuide.optionalLimitQuestion	プラン	1	開放中だけ使う文言（閉鎖中は scopeGuide.optionalLimitQuestion_closed を引く）
+文言	scopeGuide.optionalLimitUnknown	プラン	1	開放中だけ使う文言（閉鎖中は scopeGuide.optionalLimitUnknown_closed を引く）
+文言	scopeGuide.paidAnswer	有料・プラン・料金	1	ScopeGuideContent が guideOpen（開放の表示版）のときだけ描く有料 Q&A（T5・S7。AC-10）
+文言	scopeGuide.paidQuestion	有料	1	ScopeGuideContent が guideOpen（開放の表示版）のときだけ描く有料 Q&A（T5・S7。AC-10）
+文言	scopeGuide.paidRequired	有料・プラン	1	ScopeGuideContent が guideOpen かつ requiresPaidPlan のときだけ描く有料札（T5・S7。AC-10）
+文言	scopeGuide.setup.note	料金	1	開放中だけ使う文言（閉鎖中は scopeGuide.setup.note_closed を引く。MemberPermissionSetupDialog は公開フラグが開で BE の表示版が CLOSED でないときだけ従来の注記。陣 A4-7 T12）
+文言	scopeGuide.storageDynamic	契約	1	開放中だけ使う文言（閉鎖中は scopeGuide.storageDynamic_closed を引く）
+文言	scopeGuide.storageUsage	プラン・契約	1	開放中だけ使う文言（閉鎖中は scopeGuide.storageUsage_closed を引く）
+文言	scopeGuide.team.intro	試合	1	開放中だけ使う文言（閉鎖中は scopeGuide.team.intro_closed を引く）
+文言	scopeGuide.team.qa3Answer	試合	1	開放中だけ使う文言（閉鎖中は scopeGuide.team.qa3Answer_closed を引く）
+文言	scopeGuide.viewPlans	プラン	1	ScopeGuideContent が guideOpen（開放の表示版）のときだけ描く有料 Q&A のリンク（T5・S7。AC-10）
+文言	scopeLabels.template.STORE	店舗	2	「店舗」はチームの種別（STORE・小売）の呼び名で、予約機能ではない
+文言	settings.hub.billing.description	プラン・契約	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	settings.seal.history.target_types.WORKFLOW	ワークフロー	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	settings.seal.section_title	電子印鑑	3	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	settings.seal_guide.description	電子印鑑	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	settings.seal_guide.preview.body	電子印鑑	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	settings.seal_guide.title	電子印鑑	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	shift.myShifts.description	シフト	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	shift.myShifts.title	シフト	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	shift.page.availability	シフト	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+文言	supportAccess.help.limits.body	決済	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	systemAdmin.gdpr.domain.payment	決済	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
+文言	team.timezone.helpReservation	予約	1	TeamDetailInfo が開放中だけ描く予約の補足（T8b・S9。AC-11）
+文言	teamAffiliations.group_form.chart_role_notice	カルテ	1	権限グループのダイアログで、範囲外の権限を選んだとき・付与できないときだけ出す注記。閉鎖中は BE が範囲外の名前を出さない（T3b）
+文言	teamAffiliations.group_form.role_reason	課金	1	権限グループのダイアログで、範囲外の権限を選んだとき・付与できないときだけ出す注記。閉鎖中は BE が範囲外の名前を出さない（T3b）
+文言	teamAffiliations.group_form.shift_role_notice	シフト	1	権限グループのダイアログで、範囲外の権限を選んだとき・付与できないときだけ出す注記。閉鎖中は BE が範囲外の名前を出さない（T3b）
+文言	teamShiftSettings.title	シフト	1	設定ハブのシフト設定の項目名。useScopeAdminMenuItems の settings 項目（閉鎖先 /teams/*/settings/shift）。出し分けは要確認
+文言	teamSidebar.category.facility	施設	1	要確認: サイドバーの分類見出し（項目は isRouteAvailable で閉鎖先を出さないが、見出しの出し分けは未確認）
+文言	teamSidebar.category.match	試合	1	要確認: サイドバーの分類見出し（項目は isRouteAvailable で閉鎖先を出さないが、見出しの出し分けは未確認）
+文言	teamSidebar.category.ops_admin	予算	1	要確認: サイドバーの分類見出し（項目は isRouteAvailable で閉鎖先を出さないが、見出しの出し分けは未確認）
+文言	teamSidebar.item.advertiser	広告	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.billing	プラン・課金	3	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.budget	予算	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.duties	当番	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.equipment	設備	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.guide	料金	2	開放中だけ使う文言（閉鎖中は teamSidebar.item.guide_closed を引く。サイドバーは項目の closedLabelKey、機能の表示設定は featureDisplayLabelKey。陣 A4-7 T12）
+文言	teamSidebar.item.hourlyRate	時給	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.incidents	インシデント	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.leagueTransfers	リーグ・移籍	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.matchAnalytics	試合	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.matches	試合	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.parking	駐車	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.receiptSettings	領収書	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.receipts	領収書	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.repair_plan	修繕	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.shiftSettings	シフト	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.shifts	シフト	3	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）。スマホのシフト一覧の入口 ShiftListShortcut も isRouteAvailable で閉鎖中は出さない
+文言	teamSidebar.item.signage	サイネージ	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.timetable	時間割	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.workflows	ワークフロー	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	team_visibility.confirmMembersOnly.tokensNotice	ファイル共有・サイネージ	1	閉鎖中・未取得・取得失敗は描画しない（TeamDetailInfo の公開範囲変更の確認ダイアログの注意書きは範囲外のファイル共有・サイネージだけの説明なので、useExtendedScopeOpen が開のときだけ出す。陣 A4-7 T12）
+文言	tournament.entry.error.TOUR_020	大会	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	tournament.roster.error.TOUR_064	試合	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	tournamentFee.pageTitle	大会	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
+動的キー	components/BackgroundColorPicker.vue ${color.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/BaseSidebar.vue ${category.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/BaseSidebar.vue ${itemLabelKey(item)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/DashboardConfigDialog.vue ${row.widget.descriptionKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/DashboardConfigDialog.vue ${row.widget.labelKey}	展開できない	2	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/DashboardConfigDialog.vue ${w.descriptionKey}	展開できない	2	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/DashboardConfigDialog.vue ${w.labelKey}	展開できない	2	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/DashboardWidgetList.vue ${w.descriptionKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/DashboardWidgetList.vue ${w.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/FeatureDisplaySettingsPanel.vue ${featureDisplayLabelKey(featureKey,extendedScopeOpen.value)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/ScopeDashboard.vue ${w.descriptionKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/ScopeDashboard.vue ${w.labelKey}	展開できない	2	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/ScopeDeniedEntry.vue ${errorKey??'common.supporterEntry.loadFailed'}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/ScopeDeniedEntry.vue ${messageKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/ScopeGuideContent.vue ${closable('scopeGuide.limitsTitle')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/ScopeGuideContent.vue ${closable('scopeGuide.optionalLimitAnswer')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/ScopeGuideContent.vue ${closable('scopeGuide.optionalLimitQuestion')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/ScopeGuideContent.vue ${closable('scopeGuide.optionalLimitUnknown')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/ScopeGuideContent.vue ${closable('scopeGuide.storageDynamic')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/ScopeGuideContent.vue ${closable('scopeGuide.storageUsage')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/ScopeGuideContent.vue ${guideKey('intro')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/ScopeGuideContent.vue ${guideKey(`qa${index}Answer`)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/action-memo/ActionMemoCard.vue ${key}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/action-memo/ActionMemoCard.vue ${moodInfo.i18nKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/action-memo/MoodChart.vue ${bar.i18nKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/admin/AdminMenuCardGroups.vue ${item.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/announcement/BroadcastAudienceSummary.vue <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	components/announcement/BroadcastStep2Channel.vue ${ch.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/contact/UserHandleInput.vue ${validationError}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardAdminWidgetGrid.vue ${w.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardOrgPanel.vue ${errorKey}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardPersonalAccordion.vue ${section.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardPersonalAccordion.vue ${widget.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardPersonalWidgetGrid.vue ${widget.descriptionKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardPersonalWidgetGrid.vue ${widget.labelKey}	展開できない	5	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardScopeAccordion.vue ${section.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardScopeAccordion.vue ${widget.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardScopeCarousel.vue ${target.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardScopePreviewModal.vue ${String(field.value)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/DashboardTeamPanel.vue ${errorKey}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/ScopeActionRequiredWidget.vue ${errorKey}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/dashboard/ScopeTabBar.vue ${errorMessage}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/effort/EffortSharePanel.vue ${f.labelKey}	展開できない	2	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/effort/EffortSharePanel.vue ${key}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/effort/EffortSharePanel.vue ${o.labelKey}	展開できない	2	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/effort/EffortSharePanel.vue ${status.key}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/effort/EffortSharePanel.vue ${status.noteKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/event/EventCheckinTable.vue <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	components/event/EventDetail.vue <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	components/event/EventRegistrationTable.vue <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	components/inbox/InboxList.vue ${priorityI18nKey(item.priority)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/inbox/InboxList.vue ${priorityI18nKey(priority)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/inbox/InboxList.vue ${sourceTypeI18nKey(item.sourceType)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/inbox/InboxList.vue ${sourceTypeI18nKey(sourceType)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/inbox/InboxList.vue ${suggestionKeyI18nKey(suggestion.suggestionKey)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/inbox/InboxList.vue ${tab.i18nKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/inbox/InboxSuggestionChip.vue ${suggestionKeyI18nKey(props.suggestion.suggestionKey)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/landing/v2/LpFeatureDialog.vue ${itemasParameters<typeofrt>[0]}	展開できない	3	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
+動的キー	components/landing/v2/LpFinalCta.vue ${faqAnswerKey(id)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/landing/v2/LpHero.vue ${segasParameters<typeofrt>[0]}	展開できない	1	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
+動的キー	components/landing/v2/LpPwaGuideModal.vue ${stepKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/landing/v2/LpPwaGuideModal.vue ${tab.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/landing/v2/LpPwaInstall.vue ${pasParameters<typeofrt>[0]}	展開できない	1	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
+動的キー	components/landing/v2/LpUseCaseDialog.vue ${itemasParameters<typeofrt>[0]}	展開できない	2	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
+動的キー	components/landing/v2/LpVisionDialog.vue ${itemasParameters<typeofrt>[0]}	展開できない	1	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
+動的キー	components/landing/v2/LpWrapText.vue ${props.path}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/landing/v2/LpWrapText.vue ${seg}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/legal/CommerceDisclosureContent.vue ${e.labelasParameters<typeofrt>[0]}	展開できない	1	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
+動的キー	components/legal/CommerceDisclosureContent.vue ${e.valueasParameters<typeofrt>[0]}	展開できない	1	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
+動的キー	components/legal/TermsContent.vue ${casParameters<typeofrt>[0]}	展開できない	1	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
+動的キー	components/legal/TermsContent.vue ${s.titleasParameters<typeofrt>[0]}	展開できない	1	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
+動的キー	components/organization/OrgPermissionGroupList.vue <数え合わせ 参照 t: 値として使う>	展開できない	2	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	components/proxy/ProxyConsentListItem.vue ${consentMethodKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/proxy/ProxyConsentListItem.vue ${key}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/schedule-keep/ScheduleKeepCard.vue ${lockedHintKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/schedule-keep/ScheduleKeepCard.vue ${originHintKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/schedule-keep/ScheduleKeepCard.vue ${statusKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/scope/ScopePageShell.vue ${memberNavigationLabelKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/scope/ScopePageShell.vue ${tab.labelKey}	展開できない	2	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/shell/GlobalNavItem.vue ${props.item.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/shell/GlobalSidebar.vue ${group.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/supporter/SupporterEntryCard.vue ${messageKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/supporter/SupporterPendingCancelCard.vue ${messageKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/team/PermissionGroupContent.vue <数え合わせ 参照 t: 値として使う>	展開できない	3	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	components/team/TeamMemberPermissionGroupsDialog.vue ${errorinstanceofStaleBaselineError?STALE_MESSAGE_KEYS.assignment[error.kind]:'teamAffiliations.member_menu.save_error'}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/team/TeamMemberPermissionGroupsDialog.vue ${staleMessageKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/team/TeamMemberPermissionGroupsDialog.vue <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	components/team/TeamPermissionGroupFormDialog.vue ${STALE_MESSAGE_KEYS.group[outdatedKind]}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/team/TeamPermissionGroupFormDialog.vue ${UNKNOWN_OUTCOME_KEYS.groupCreate}	展開できない	2	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/team/TeamPermissionGroupFormDialog.vue ${stale?STALE_MESSAGE_KEYS.group[stale]:'teamAffiliations.group_form.save_error'}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/team/TeamPermissionGroupFormDialog.vue <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	components/team/UnknownCreationRecord.vue <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	components/timeline/TimelinePostCard.vue ${key}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/todo/TodoHandoffDialog.vue <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	components/todo/TodoHandoffTimeline.vue <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	components/todo/TodoKanbanView.vue <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	components/todo/TodoListView.vue <数え合わせ 参照 t: 値として使う>	展開できない	2	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	components/todo/TodoStatusLabelBadge.vue ${SYSTEM_DEFAULT_LABEL_KEYS[props.fallbackBucket]}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/todo/TodoStatusLabelBadge.vue <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	components/todo/TodoStatusLabelManagement.vue ${userSectionKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/todo/TodoStatusLabelManagement.vue <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	components/todo/TodoStatusLabelSelect.vue <数え合わせ 参照 t: 値として使う>	展開できない	2	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	components/widgets/WidgetPersonalEffort.vue ${key}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	composables/useAccountSecurity.ts ${registerError.value}	展開できない	3	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	composables/useApi.ts ${key}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	composables/useApi.ts <包み t: 素通しにできない（値として使う）>	展開できない	1	要対応: 翻訳関数の包みを素通しにできない（値として使う・export・既定値・残余の引数・引数の無い呼び出し・展開の引数のどれか）。包みの中の呼び出しに届くキーを示せない
+動的キー	composables/useChatChannelEventListener.ts ${messageKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	composables/useDialogDismissal.ts ${key}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	composables/useErrorHandler.ts ${matched.key}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	composables/useErrorHandler.ts <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	composables/useErrorHandler.ts <数え合わせ 参照 te: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	composables/useFollowSelfStatus.ts <包み t: 素通しにできない（既定値）>	展開できない	1	要対応: 翻訳関数の包みを素通しにできない（値として使う・export・既定値・残余の引数・引数の無い呼び出し・展開の引数のどれか）。包みの中の呼び出しに届くキーを示せない
+動的キー	composables/useLocale.ts <数え合わせ 参照 i18n: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	composables/useMyCalendarData.ts ${l.scopeNameKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	composables/useMyCalendarData.ts ${messageKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	composables/useRelativeTime.ts <数え合わせ 参照 $i18n.t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	composables/useSafetyCheckFailure.ts ${OUTCOME_KEYS[code]}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	composables/useSafetyCheckFailure.ts ${REASON_KEYS[code]??fallbackKey}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	composables/useTimedMessage.ts ${pickedasParameters<typeofrt>[0]}	展開できない	1	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
+動的キー	composables/useUnsavedChangesGuard.ts <数え合わせ 参照 useI18n.t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	error.vue ${fullKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	error.vue <数え合わせ 参照 i18n.t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	pages/2fa-verify.vue ${METHOD_LABEL_KEYS[method]}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/2fa-verify.vue ${subtitleKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/action-memo/closing.vue ${store.error}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/action-memo/dashboard.vue ${error}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/action-memo/index.vue ${store.error}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/action-memo/settings.vue ${store.error}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/action-memo/tags.vue ${store.error}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/admin/permission-groups.vue ${STALE_MESSAGE_KEYS.group.unknown}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/admin/permission-groups.vue ${STALE_MESSAGE_KEYS.group[error.kind]}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/admin/permission-groups.vue ${STALE_MESSAGE_KEYS.group[kind]}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/admin/permission-groups.vue ${UNKNOWN_OUTCOME_KEYS.groupDuplicate}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/blog/posts/[id]/edit.vue ${autoSaveSuspendedMessageKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/blog/posts/[id]/edit.vue ${saveFailureMessageKey.value}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/blog/posts/[id]/edit.vue ${saveFailureMessageKey}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/features/[slug].vue ${itemasParameters<typeofrt>[0]}	展開できない	2	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
+動的キー	pages/forgot-password.vue ${errors.email}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/my/effort-records.vue ${effortShareStatus(r.share)!.key}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/my/effort-records.vue ${f.labelKey}	展開できない	2	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/my/effort-records.vue ${key}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/my/effort-records.vue ${rangeErrorKey}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/organizations/[slug]/admin/index.vue ${card.descKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/organizations/[slug]/admin/index.vue ${card.titleKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/organizations/[slug]/annual-plan.vue <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	pages/organizations/[slug]/todos/[todoId].vue <数え合わせ 参照 t: 値として使う>	展開できない	3	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	pages/parental-consent/pending.vue ${inviteErrorKey}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/register.vue ${errors.birthDate}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/register.vue ${errors.displayName}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/register.vue ${errors.email}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/register.vue ${errors.firstName}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/register.vue ${errors.lastName}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/register.vue ${errors.password}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/register.vue ${errors.postalCode}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/register.vue ${errors.privacyPolicyAccepted}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/register.vue ${errors.termsAccepted}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/settings/navigation.vue ${element.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/settings/navigation.vue ${pinnedItem.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/settings/security.vue ${registerError.value}	展開できない	3	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/teams/[slug]/admin/index.vue ${card.descKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/teams/[slug]/admin/index.vue ${card.titleKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/teams/[slug]/annual-plan.vue <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	pages/teams/[slug]/todos/[todoId].vue <数え合わせ 参照 t: 値として使う>	展開できない	3	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	pages/todos/[id].vue <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
+動的キー	pages/use-cases/[slug].vue ${itemasParameters<typeofrt>[0]}	展開できない	4	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
+動的キー	pages/use-cases/[slug].vue ${legacyProseKey('desc')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	pages/use-cases/[slug].vue ${legacyProseKey('detail')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	utils/formTemplateSchema.ts ${message}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	utils/resolveApiErrorMessage.ts ${chartKey}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	utils/resolveApiErrorMessage.ts ${loyaltyKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	utils/resolveApiErrorMessage.ts ${tournamentKey}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	utils/resolveApiErrorMessage.ts ${unresolvedKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+BE印漏れ	NotificationType ADMIN_SUCCESSION_FORCED	範囲内の印で名前に範囲外の語 SUCCESSION	1	管理者の強制交代（チーム・組織の管理者の後継。範囲内の USER 種別）で、範囲外の succession パッケージ（引継ぎの封印）とは別。NotificationTypeExtendedScopeTest でも範囲内
+BE印漏れ	WidgetKey TIMETABLE_NOTES	範囲内の印で名前に範囲外の語 TIMETABLE	1	名前に反して FE「クイックメモ」（範囲内の quickmemo）に対応するため範囲内（WidgetKey の注記・WidgetKeyExtendedScopeTest と同じ）
+権限名参照	admin/service/AdminBusinessAlertService.java: MANAGE_RESERVATIONS	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
+権限名参照	common/TeamRecipientAccessQuery.java: SERVE_AS_STAFF	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
+権限名参照	dashboard/service/AdminLensSummaryFacade.java: BUDGET_VIEW	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
+権限名参照	dashboard/service/AdminLensSummaryFacade.java: TEAM_BUDGET_VIEW	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
+権限名参照	role/api/ShiftBudgetThresholdRecipientsApi.java: BUDGET_ADMIN	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
+権限名参照	role/fanout/OrganizationBudgetAdminsFanoutRecipientSource.java: BUDGET_ADMIN	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
+権限名参照	role/security/BillingPermissionGroupGuard.java: MANAGE_ORGANIZATION_BILLING	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
+権限名参照	role/security/BillingPermissionGroupGuard.java: MANAGE_TEAM_BILLING	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
+権限名参照	role/service/MemberDefaultPermissionService.java: MANAGE_FILES	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
+権限名参照	team/controller/TeamShiftSettingsController.java: MANAGE_SHIFTS	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）

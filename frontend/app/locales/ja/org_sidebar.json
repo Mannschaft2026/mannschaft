@@ -61,6 +61,7 @@
     "confirmableNotifications": "クイック確認",
     "billing": "課金・プラン管理",
     "guide": "組織の使い方・料金・上限",
+    "guide_closed": "組織の使い方・上限",
     "leagueTransfers": "リーグ移籍",
     "adminConsole": "管理コンソール",
     "memberPermissions": "MEMBER既定権限",

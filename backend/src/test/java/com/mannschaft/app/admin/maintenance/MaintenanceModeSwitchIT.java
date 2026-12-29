@@ -190,10 +190,9 @@ class MaintenanceModeSwitchIT extends AbstractMaintenanceModeIT {
     @Test
     @DisplayName("AC-13: 予定に由来しない即時切替は、その予定の「完了」で解除されない")
     void AC13_由来しない予定の完了では戻さない() throws Exception {
-        MaintenanceScheduleEntity schedule = mode.schedule(MaintenanceMode.MAINTENANCE, MaintenanceStatus.SCHEDULED,
-                Duration.ofMinutes(5), Duration.ofMinutes(65));
-        assertThat(statusOf(activate(schedule))).isEqualTo(200);
-        assertThat(statusOf(put("{\"mode\":\"NORMAL\"}"))).as("いったん通常へ").isEqualTo(200);
+        // 予定の実施中の PUT NORMAL はその予定も完了にするため（AC-17）、由来の結び付きが無い実施中の予定を直接置く。
+        MaintenanceScheduleEntity schedule = mode.schedule(MaintenanceMode.MAINTENANCE, MaintenanceStatus.ACTIVE,
+                Duration.ofMinutes(-5), Duration.ofMinutes(55));
         assertThat(statusOf(put("{\"mode\":\"READ_ONLY\"}"))).as("予定と無関係の切替").isEqualTo(200);
 
         assertThat(statusOf(complete(schedule))).isEqualTo(200);
