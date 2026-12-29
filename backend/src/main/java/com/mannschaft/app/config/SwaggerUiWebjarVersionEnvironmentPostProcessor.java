@@ -24,8 +24,11 @@ import java.util.Map;
  * webjars-locator-lite（springdoc-openapi-starter-webmvc-ui の依存）でクラスパス上の webjar の
  * {@code pom.properties} から版を読むので、どの版の webjar が解決されても自動で追従する。</p>
  *
- * <p><b>優先順位:</b> 最後尾に足すので、springdoc の {@code @PropertySource}（後から最後尾に足される）にだけ勝ち、
- * {@code application.yml}・環境変数・起動引数で明示した {@code springdoc.swagger-ui.version} には負ける。
+ * <p><b>優先順位:</b> springdoc 2.8.17 の {@code SwaggerUiConfigProperties} は {@code afterPropertiesSet()} の中で、
+ * バインドした {@code springdoc.swagger-ui.version} が空のときだけ同梱の {@code springdoc.config.properties} を読んで
+ * 既定値を入れる。そのため Environment に値があれば、どの位置にあってもそちらが使われる。ここでは {@code addLast} で
+ * 足すので、{@code application.yml}・環境変数・起動引数で明示した値には負ける。ただし {@code SpringApplication} が
+ * 後から末尾へ移す {@code defaultProperties} には勝つ（このキーを {@code defaultProperties} で渡している箇所は無い）。
  * 本番は {@code application-prod.yml} で swagger-ui 自体を無効にしており、この版は使われない。</p>
  *
  * <p>番人: {@code SwaggerUiWebjarVersionTest}。</p>
