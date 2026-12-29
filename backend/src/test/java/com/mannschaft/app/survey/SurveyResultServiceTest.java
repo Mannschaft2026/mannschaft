@@ -959,7 +959,7 @@ class SurveyResultServiceTest {
             var a = com.mannschaft.app.survey.entity.SurveyOptionEntity.builder().id(11L).questionId(1L).optionText("赤,青").build();
             var b = com.mannschaft.app.survey.entity.SurveyOptionEntity.builder().id(12L).questionId(1L).optionText("\"緑\"").build();
             var responses = java.util.stream.Stream.of(12L, 11L, 12L, 99L)
-                    .map(id -> SurveyResponseEntity.builder().surveyId(SURVEY_ID).questionId(1L).userId(10L).optionId(id).build()).toList();
+                    .<SurveyResponseEntity>map(id -> SurveyResponseEntity.builder().surveyId(SURVEY_ID).questionId(1L).userId(10L).optionId(id).build()).toList();
             given(responseRepository.findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID)).willReturn(responses);
             given(userRepository.findAllById(org.mockito.ArgumentMatchers.any())).willReturn(List.of(buildUser(10L, "名")));
             given(optionRepository.findAllById(org.mockito.ArgumentMatchers.any())).willReturn(List.of(a, b));
