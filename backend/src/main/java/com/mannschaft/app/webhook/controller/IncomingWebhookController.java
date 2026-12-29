@@ -41,7 +41,7 @@ public class IncomingWebhookController {
 
     /**
      * Incoming Webhookトークンを作成する。
-     * 認可: ADMIN
+     * 認可: スコープの ADMIN 本人のみ（DEPUTY_ADMIN・SYSTEM_ADMIN は不可）
      * 外部サービスからのWebhook受信に使用するトークンを発行する。
      */
     @PostMapping("/api/webhooks/incoming")
@@ -56,7 +56,7 @@ public class IncomingWebhookController {
 
     /**
      * スコープに紐づくIncoming Webhookトークン一覧を取得する。
-     * 認可: ADMIN / DEPUTY_ADMIN（MANAGE_INTEGRATION権限）
+     * 認可: スコープの ADMIN 本人のみ（DEPUTY_ADMIN・SYSTEM_ADMIN は不可）
      *
      * @param scopeType スコープ種別（TEAM / ORGANIZATION）
      * @param scopeId   スコープID
@@ -72,7 +72,7 @@ public class IncomingWebhookController {
 
     /**
      * Incoming Webhookトークンを失効（論理削除）する。
-     * 認可: ADMIN
+     * 認可: スコープの ADMIN 本人のみ（DEPUTY_ADMIN・SYSTEM_ADMIN は不可）
      *
      * @param id 失効対象のトークンID
      */

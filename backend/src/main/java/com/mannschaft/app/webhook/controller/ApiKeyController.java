@@ -38,7 +38,7 @@ public class ApiKeyController {
 
     /**
      * APIキーを発行する。
-     * 認可: ADMIN
+     * 認可: スコープの ADMIN 本人のみ（DEPUTY_ADMIN・SYSTEM_ADMIN は不可）
      * rawKey は発行時のレスポンスにのみ含まれる（以降は取得不可）。
      */
     @PostMapping
@@ -52,7 +52,7 @@ public class ApiKeyController {
 
     /**
      * スコープに紐づくAPIキー一覧を取得する。
-     * 認可: ADMIN / DEPUTY_ADMIN（MANAGE_INTEGRATION権限）
+     * 認可: スコープの ADMIN 本人のみ（DEPUTY_ADMIN・SYSTEM_ADMIN は不可）
      *
      * @param scopeType スコープ種別（TEAM / ORGANIZATION）
      * @param scopeId   スコープID
@@ -67,7 +67,7 @@ public class ApiKeyController {
 
     /**
      * APIキーを失効（論理削除）する。
-     * 認可: ADMIN
+     * 認可: スコープの ADMIN 本人のみ（DEPUTY_ADMIN・SYSTEM_ADMIN は不可）
      *
      * @param id 失効対象のAPIキーID
      */

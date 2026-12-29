@@ -2248,6 +2248,7 @@ public class GlobalExceptionHandler {
             Map.entry("WEBHOOK_005", HttpStatus.UNAUTHORIZED),              // Incomingトークン認証失敗
             Map.entry("WEBHOOK_007", HttpStatus.UNAUTHORIZED),              // APIキー認証失敗（形式不正含む）
             Map.entry("WEBHOOK_011", HttpStatus.UNAUTHORIZED),              // APIキー有効期限切れ（認証失敗）
+            Map.entry("WEBHOOK_012", HttpStatus.TOO_MANY_REQUESTS),         // テスト送信の回数超過（宛先ごとに1分5回）
             Map.entry("WEBHOOK_013", HttpStatus.NOT_FOUND),                 // Incomingトークン不在（管理系CRUD）
             Map.entry("WEBHOOK_014", HttpStatus.NOT_FOUND),                 // APIキー不在（管理系CRUD）
             Map.entry("WEBHOOK_017", HttpStatus.CONFLICT),                  // 失敗以外の配信の再送

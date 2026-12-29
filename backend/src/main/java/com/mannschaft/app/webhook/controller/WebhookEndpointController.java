@@ -8,6 +8,8 @@ import com.mannschaft.app.webhook.service.WebhookEndpointService.CreateWebhookEn
 import com.mannschaft.app.webhook.service.WebhookEndpointService.UpdateWebhookEndpointRequest;
 import com.mannschaft.app.webhook.service.WebhookEndpointService.WebhookEndpointCreatedResponse;
 import com.mannschaft.app.webhook.service.WebhookEndpointService.WebhookEndpointResponse;
+import com.mannschaft.app.webhook.service.WebhookTestSendService;
+import com.mannschaft.app.webhook.service.WebhookTestSendService.WebhookTestSendResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -27,7 +29,7 @@ import java.util.List;
 
 /**
  * Webhookエンドポイント管理コントローラー。
- * Outgoing Webhook のエンドポイント登録・照会・更新・削除APIを提供する。
+ * Outgoing Webhook のエンドポイント登録・照会・更新・削除・テスト送信APIを提供する。
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
@@ -37,10 +39,11 @@ import java.util.List;
 public class WebhookEndpointController {
 
     private final WebhookEndpointService webhookEndpointService;
+    private final WebhookTestSendService webhookTestSendService;
 
     /**
      * Webhookエンドポイントを作成する。
-     * 認可: ADMIN
+     * 認可: スコープの ADMIN 本人のみ（DEPUTY_ADMIN・SYSTEM_ADMIN は不可）
      * signingSecret は作成時のレスポンスにのみ含まれる（以降は取得不可）。
      */
     @PostMapping
@@ -55,7 +58,7 @@ public class WebhookEndpointController {
 
     /**
      * スコープに紐づくWebhookエンドポイント一覧を取得する。
-     * 認可: ADMIN / DEPUTY_ADMIN（MANAGE_INTEGRATION権限）
+     * 認可: スコープの ADMIN 本人のみ（DEPUTY_ADMIN・SYSTEM_ADMIN は不可）
      *
      * @param scopeType スコープ種別（TEAM / ORGANIZATION）
      * @param scopeId   スコープID
@@ -71,7 +74,7 @@ public class WebhookEndpointController {
 
     /**
      * Webhookエンドポイントを取得する。
-     * 認可: ADMIN / DEPUTY_ADMIN（MANAGE_INTEGRATION権限）
+     * 認可: スコープの ADMIN 本人のみ（DEPUTY_ADMIN・SYSTEM_ADMIN は不可）
      *
      * @param id エンドポイントID
      */
@@ -84,7 +87,7 @@ public class WebhookEndpointController {
 
     /**
      * Webhookエンドポイントを更新する。
-     * 認可: ADMIN
+     * 認可: スコープの ADMIN 本人のみ（DEPUTY_ADMIN・SYSTEM_ADMIN は不可）
      *
      * @param id      エンドポイントID
      * @param request 更新リクエスト（nullフィールドは変更なし）
@@ -99,7 +102,7 @@ public class WebhookEndpointController {
 
     /**
      * Webhookエンドポイントを論理削除する。
-     * 認可: ADMIN
+     * 認可: スコープの ADMIN 本人のみ（DEPUTY_ADMIN・SYSTEM_ADMIN は不可）
      *
      * @param id エンドポイントID
      */
@@ -109,5 +112,20 @@ public class WebhookEndpointController {
         Long userId = SecurityUtils.getCurrentUserId();
         webhookEndpointService.deleteEndpoint(userId, id);
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * 宛先へテスト用の本文をその場で1回送り、結果を返す（届かなくても200）。記録も再送もしない。停止中の宛先にも送れる。
+     * 宛先ごとに1分5回まで（超過は429）。
+     * 認可: スコープの ADMIN 本人のみ（DEPUTY_ADMIN・SYSTEM_ADMIN は不可）
+     *
+     * @param id エンドポイントID
+     */
+    @PostMapping("/{id}/test")
+    @RequireFeature("FEATURE_WEBHOOK_SYNC_ENABLED")
+    public ApiResponse<WebhookTestSendResponse> sendTest(
+            @PathVariable Long id) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        return ApiResponse.of(webhookTestSendService.send(userId, id));
     }
 }

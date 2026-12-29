@@ -127,8 +127,8 @@ public class ApiKeyService {
      */
     @Transactional
     public ApiResponse<ApiKeyIssuedResponse> issueApiKey(Long createdBy, IssueApiKeyRequest req) {
-        // 認可: 作成先スコープの ADMIN/DEPUTY_ADMIN のみ発行可能
-        accessControlService.checkAdminOrAbove(createdBy, req.scopeId(), req.scopeType());
+        // 認可: 作成先スコープの ADMIN 本人のみ発行可能
+        accessControlService.checkScopeAdminOnly(createdBy, req.scopeId(), req.scopeType());
 
         // スコープ内APIキー数チェック
         int count = apiKeyRepository.countByScopeTypeAndScopeIdAndDeletedAtIsNull(req.scopeType(), req.scopeId());
@@ -179,8 +179,8 @@ public class ApiKeyService {
      * @return APIキー一覧
      */
     public ApiResponse<List<ApiKeyResponse>> listApiKeys(Long actorUserId, String scopeType, Long scopeId) {
-        // 認可: 一覧取得先スコープの ADMIN/DEPUTY_ADMIN のみ閲覧可能（クエリ引数のscopeがそのまま照会対象）
-        accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType);
+        // 認可: 一覧取得先スコープの ADMIN 本人のみ閲覧可能（クエリ引数のscopeがそのまま照会対象）
+        accessControlService.checkScopeAdminOnly(actorUserId, scopeId, scopeType);
 
         // スコープに紐づくAPIキー一覧を直接取得（論理削除済みを除く）
         List<ApiKeyEntity> entities = apiKeyRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNull(scopeType, scopeId);
@@ -200,7 +200,7 @@ public class ApiKeyService {
     public void revokeApiKey(Long actorUserId, Long id) {
         // ★BOLA対策: pathのidから対象entityを先にfetchし、entity由来のscopeで認可する
         ApiKeyEntity entity = findApiKeyOrThrow(id);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getScopeId(), entity.getScopeType());
+        accessControlService.checkScopeAdminOnly(actorUserId, entity.getScopeId(), entity.getScopeType());
 
         entity.softDelete();
         apiKeyRepository.save(entity);

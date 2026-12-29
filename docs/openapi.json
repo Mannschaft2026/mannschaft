@@ -29828,6 +29828,37 @@
         }
       }
     },
+    "/api/webhooks/endpoints/{id}/test": {
+      "post": {
+        "tags": [
+          "webhook-endpoint-controller"
+        ],
+        "operationId": "sendTest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebhookTestSendResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/webhooks/deliveries/{id}/retry": {
       "post": {
         "tags": [
@@ -165427,6 +165458,13 @@
       "UpdateWebhookEndpointRequest": {
         "type": "object",
         "properties": {
+          "deliveryFormat": {
+            "type": "string",
+            "enum": [
+              "GENERIC",
+              "SLACK"
+            ]
+          },
           "description": {
             "type": "string"
           },
@@ -165476,6 +165514,13 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "deliveryFormat": {
+            "type": "string",
+            "enum": [
+              "GENERIC",
+              "SLACK"
+            ]
           },
           "description": {
             "type": "string"
@@ -187493,6 +187538,13 @@
       "CreateWebhookEndpointRequest": {
         "type": "object",
         "properties": {
+          "deliveryFormat": {
+            "type": "string",
+            "enum": [
+              "GENERIC",
+              "SLACK"
+            ]
+          },
           "description": {
             "type": "string"
           },
@@ -187546,6 +187598,13 @@
             "type": "string",
             "format": "date-time"
           },
+          "deliveryFormat": {
+            "type": "string",
+            "enum": [
+              "GENERIC",
+              "SLACK"
+            ]
+          },
           "description": {
             "type": "string"
           },
@@ -187581,6 +187640,48 @@
           },
           "url": {
             "type": "string"
+          }
+        }
+      },
+      "ApiResponseWebhookTestSendResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WebhookTestSendResponse"
+          }
+        }
+      },
+      "WebhookTestSendResponse": {
+        "type": "object",
+        "properties": {
+          "deliveryFormat": {
+            "type": "string",
+            "enum": [
+              "GENERIC",
+              "SLACK"
+            ]
+          },
+          "failureReason": {
+            "type": "string",
+            "enum": [
+              "HTTP_STATUS",
+              "TIMEOUT",
+              "INVALID_URL",
+              "UNRESOLVED_HOST",
+              "BLOCKED_ADDRESS",
+              "TLS",
+              "CONNECTION",
+              "EXPIRED",
+              "ENDPOINT_STOPPED",
+              "NO_LONGER_DELIVERABLE"
+            ]
+          },
+          "statusCode": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "success": {
+            "type": "boolean"
           }
         }
       },

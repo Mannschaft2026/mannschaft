@@ -1,10 +1,13 @@
 package com.mannschaft.app.webhook.service;
 
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
+import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.common.event.ReliableEvent;
+import com.mannschaft.app.common.ratelimit.ValkeyRateLimiter;
 import com.mannschaft.app.event.EventScopeType;
 import com.mannschaft.app.event.EventStatus;
 import com.mannschaft.app.event.entity.EventVisibility;
@@ -25,6 +28,8 @@ import com.mannschaft.app.support.test.CommittedEventRecorder;
 import com.mannschaft.app.support.test.ExtendedScopeClosed;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
+import com.mannschaft.app.webhook.WebhookDeliveryFormat;
+import com.mannschaft.app.webhook.WebhookErrorCode;
 import com.mannschaft.app.webhook.WebhookEventType;
 import com.mannschaft.app.webhook.batch.WebhookDeliveryBatch;
 import com.mannschaft.app.webhook.entity.WebhookEndpointEntity;
@@ -36,6 +41,7 @@ import com.mannschaft.app.webhook.repository.WebhookDeliveryLogRepository;
 import com.mannschaft.app.webhook.repository.WebhookDeliveryQueueRepository;
 import com.mannschaft.app.webhook.repository.WebhookEndpointRepository;
 import com.mannschaft.app.webhook.repository.WebhookEventSubscriptionRepository;
+import com.mannschaft.app.webhook.service.WebhookTestSendService.WebhookTestSendResponse;
 import com.mannschaft.app.webhook.util.HmacSignatureUtil;
 import com.mannschaft.app.webhook.util.SsrfGuard;
 import jakarta.persistence.EntityManager;
@@ -44,9 +50,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.ApplicationContext;
@@ -60,6 +68,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.InetAddress;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -85,6 +94,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 出来事の発行 → 配信記録 → 送信 → 結果の反映を、実 MySQL・実 commit で通しで確かめる（CMP-261225-1649）。
@@ -122,6 +132,7 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
     @Autowired private WebhookDeliveryBatch batch;
     @Autowired private FeatureFlagRepository featureFlagRepository;
     @Autowired private CacheManager cacheManager;
+    @Autowired private ValkeyRateLimiter rateLimiter;
 
     private final MutableClock clock = new MutableClock(NOW);
     private final RecordingSender sender = new RecordingSender();
@@ -657,6 +668,105 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    // 本文の形式 ---------------------------------------------------------------
+
+    @Test
+    @DisplayName("SLACK の宛先へは Slack 形式を送り、署名は実際に送った本文と一致する。記録は共通形式のまま")
+    void Slack形式で送る(@TempDir Path directory) throws Exception {
+        LocalHttpsReceiver.Tls tls = LocalHttpsReceiver.Tls.create(directory);
+        try (LocalHttpsReceiver receiver = new LocalHttpsReceiver(tls)) {
+            Long endpoint = endpoint("TEAM", teamId);
+            pointTo(endpoint, receiver.url("/slack"), "SLACK");
+            Long event = event(EventVisibility.MEMBERS_ONLY);
+            UUID eventId = UUID.randomUUID();
+            listener.onEventPublished(new EventPublishedReliableEvent(eventId, event, teamId, null, OCCURRED_AT));
+
+            drainTo(tls);
+
+            String url = baseUrl() + "/teams/" + slug + "/events/" + event;
+            assertThat(receiver.received).singleElement().satisfies(request -> {
+                assertThat(request.body()).isEqualTo(slackEvent(url));
+                assertSigned(request);
+                assertThat(request.headers().getFirst("X-Mannschaft-Event-Id")).isEqualTo(eventId.toString());
+                assertThat(request.headers().getFirst("X-Mannschaft-Event-Type")).isEqualTo("team.event.created");
+            });
+            assertThat(row(endpoint)).containsEntry("delivery_status", "SUCCESS").containsEntry("request_payload",
+                    body(eventId, "team.event.created", "TEAM", "配信チーム", "{\"title\":\"夏祭り\"}", url));
+        }
+    }
+
+    @Test
+    @DisplayName("失敗の後に形式を変えると、同じ event_id の再送から新しい形式になる（元の形式へ戻しても同じ）")
+    void 形式を変えた後の再送は新しい形式(@TempDir Path directory) throws Exception {
+        LocalHttpsReceiver.Tls tls = LocalHttpsReceiver.Tls.create(directory);
+        try (LocalHttpsReceiver receiver = new LocalHttpsReceiver(tls)) {
+            receiver.handler = exchange -> exchange.sendResponseHeaders(500, -1);
+            Long endpoint = endpoint("TEAM", teamId);
+            Long event = event(EventVisibility.MEMBERS_ONLY);
+            listener.onEventPublished(new EventPublishedReliableEvent(UUID.randomUUID(), event, teamId, null,
+                    OCCURRED_AT));
+            String generic = payloads(endpoint).get(0);
+
+            pointTo(endpoint, receiver.url("/hook"), "GENERIC");
+            drainTo(tls);
+            pointTo(endpoint, receiver.url("/hook"), "SLACK");
+            clock.now = clock.now.plus(Duration.ofMinutes(1));
+            drainTo(tls);
+            pointTo(endpoint, receiver.url("/hook"), "GENERIC");
+            clock.now = clock.now.plus(Duration.ofMinutes(5));
+            drainTo(tls);
+
+            assertThat(receiver.received).extracting(LocalHttpsReceiver.Received::body).containsExactly(
+                    generic, slackEvent(baseUrl() + "/teams/" + slug + "/events/" + event), generic);
+            assertThat(receiver.received).allSatisfy(WebhookDeliveryFlowIT::assertSigned);
+            assertThat(receiver.received).extracting(r -> r.headers().getFirst("X-Mannschaft-Event-Id"))
+                    .containsOnly((String) row(endpoint).get("event_id"));
+        }
+    }
+
+    // テスト送信 ---------------------------------------------------------------
+
+    @ParameterizedTest
+    @CsvSource({"1,GENERIC", "0,SLACK"})
+    @DisplayName("テスト送信は、停止中でもその場で1回だけ送って結果を返し、記録・失敗回数・宛先の状態を変えない")
+    void テスト送信は何も変えない(int active, String format) {
+        Long endpoint = endpoint("TEAM", teamId);
+        jdbc.update("UPDATE webhook_endpoints SET is_active = ?, delivery_format = ?, consecutive_failure_count = 9, "
+                + "last_failure_at = ?, auto_disabled_at = ? WHERE id = ?", active, format, utc(NOW),
+                active == 1 ? null : utc(NOW), endpoint);
+        Map<String, Object> before = endpointRow(endpoint);
+
+        assertThat(testSender().send(1L, endpoint)).isEqualTo(new WebhookTestSendResponse(
+                true, 200, null, WebhookDeliveryFormat.valueOf(format)));
+        sender.result = delivery -> ERROR;
+        assertThat(testSender().send(1L, endpoint)).isEqualTo(new WebhookTestSendResponse(
+                false, 500, WebhookDeliveryFailure.HTTP_STATUS, WebhookDeliveryFormat.valueOf(format)));
+
+        assertThat(sender.sent).hasSize(2).allSatisfy(sent -> {
+            assertThat(sent.eventType()).isEqualTo("TEST");
+            assertThat(sent.deliveryFormat().name()).isEqualTo(format);
+            assertThat(sent.url()).isEqualTo("https://203.0.113.10/hook-secret");
+            assertThat(sent.signingSecret()).isEqualTo("signing-secret");
+            assertThat(sent.payload()).isEqualTo("{\"eventId\":\"" + sent.eventId() + "\",\"eventType\":\"TEST\","
+                    + "\"occurredAt\":\"" + NOW + "\",\"scope\":{\"type\":\"TEAM\",\"name\":\"配信チーム\"},"
+                    + "\"subject\":null,\"url\":\"" + baseUrl() + "/teams/" + slug + "\"}");
+        });
+        assertThat(sender.sent).extracting(ClaimedWebhookDelivery::eventId).doesNotHaveDuplicates();
+        assertThat(sender.sawTransaction).as("送信中にトランザクションを持たない").isFalse();
+        assertThat(rows(endpoint)).isEmpty();
+        assertThat(endpointRow(endpoint)).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("削除済みのチームの宛先へは、テスト送信もしない（404 と同じ扱い）")
+    void 削除済みのscopeへはテスト送信しない() {
+        Long endpoint = endpoint("TEAM", teamId);
+        jdbc.update("UPDATE teams SET deleted_at = UTC_TIMESTAMP() WHERE id = ?", teamId);
+        assertThatThrownBy(() -> testSender().send(1L, endpoint)).isInstanceOfSatisfying(BusinessException.class,
+                e -> assertThat(e.getErrorCode()).isEqualTo(WebhookErrorCode.WEBHOOK_001));
+        assertThat(sender.sent).isEmpty();
+    }
+
     // 秘密と閉鎖と掃除 -------------------------------------------------------------
 
     @Test
@@ -728,6 +838,35 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
     }
 
     // 補助 ------------------------------------------------------------------
+
+    /** 認可は {@code WebhookAuthzContractIT} が確かめるので、ここでは通す。 */
+    private WebhookTestSendService testSender() {
+        return new WebhookTestSendService(endpointRepository, Mockito.mock(AccessControlService.class),
+                nameResolverService, payloadFactory, sender, rateLimiter, clock);
+    }
+
+    /** 本物の送信部品で、手元の受信サーバーへ送る。 */
+    private void drainTo(LocalHttpsReceiver.Tls tls) {
+        new WebhookDeliveryWorker(store, subjectResolver, LocalHttpsReceiver.sender(tls, clock,
+                host -> new InetAddress[] {InetAddress.getLoopbackAddress()}), gate, clock).drain(() -> { });
+    }
+
+    private void pointTo(Long endpointId, String url, String format) {
+        jdbc.update("UPDATE webhook_endpoints SET url = ?, delivery_format = ? WHERE id = ?", url, format, endpointId);
+    }
+
+    private static String slackEvent(String url) {
+        return "{\"text\":\"[配信チーム] イベントの公開「夏祭り」\\n2001-02-03 13:05（日本時間）\\n<" + url + ">\"}";
+    }
+
+    private static void assertSigned(LocalHttpsReceiver.Received request) throws Exception {
+        assertThat(request.headers().getFirst("X-Mannschaft-Signature")).isEqualTo(LocalHttpsReceiver.signature(
+                "signing-secret", request.headers().getFirst("X-Mannschaft-Timestamp"), request.body()));
+    }
+
+    private Map<String, Object> endpointRow(Long endpointId) {
+        return jdbc.queryForMap("SELECT * FROM webhook_endpoints WHERE id = ?", endpointId);
+    }
 
     /** 送った内容と、送信中にトランザクションがあったかを残す送信役。 */
     private static final class RecordingSender implements WebhookSender {
