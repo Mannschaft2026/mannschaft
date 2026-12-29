@@ -613,4 +613,57 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
     expect(rows()).toHaveLength(1)
     expect(q('safety-check-start')).not.toBeNull()
   })
+
+  describe('チーム名・組織名の表示（CMP-261229-0547）', () => {
+    const [plural, kind] = scopeType === 'TEAM' ? ['teams', 'チーム'] as const : ['organizations', '組織'] as const
+    const name = () => server.state.scopeNames[plural]
+    const detailCalls = () => calls('GET', /\/(teams|organizations)\/scope-slug$/)
+
+    it.each(['ADMIN', 'MEMBER'] as const)('B-9: 見出しの下に種別と正式名が出る。一覧が0件でも出る（%s）', async (role) => {
+      server.state.role = role
+      await open(page)
+      expect(rows()).toHaveLength(0)
+      expect(text('safety-scope-name')).toBe(`${kind} ${name()}`)
+      expect(detailCalls()).toHaveLength(1)
+    })
+
+    it('B-10: お知らせのリンク（?check=）から開いた詳細にも種別と名前が出る。詳細 API の取得は1回のまま', async () => {
+      server.state.role = 'MEMBER'
+      server.state.checks = [check(scopeType)]
+      await open(page, { check: '5' })
+      expect(must('safety-check-detail').querySelector('[data-testid="safety-detail-scope-name"]')?.textContent?.replace(/\s+/g, ' ').trim())
+        .toBe(`${kind} ${name()}`)
+      expect(detailCalls()).toHaveLength(1)
+    })
+
+    it('B-11: チーム・組織を見られない人には名前を出さない', async () => {
+      server.state.scopeVisible = false
+      server.state.checks = [check(scopeType)]
+      await open(page, { check: '5' })
+      expect(q('safety-scope-name')).toBeNull()
+      expect(q('safety-detail-scope-name')).toBeNull()
+      expect(document.body.textContent).not.toContain(name())
+      expect(q(listErrorId)).not.toBeNull()
+    })
+
+    it('B-12: 100字の区切りのない名前でも折り返せる指定が付く', async () => {
+      server.state.scopeNames[plural] = 'W'.repeat(100)
+      server.state.checks = [check(scopeType)]
+      await open(page, { check: '5' })
+      for (const id of ['safety-scope-name', 'safety-detail-scope-name']) {
+        expect(text(id)).toContain('W'.repeat(100))
+        expect(must(id).closest('[class*="overflow-wrap:anywhere"]'), id).not.toBeNull()
+        expect(must(id).closest('.min-w-0'), id).not.toBeNull()
+      }
+    })
+
+    it.each([
+      ['en', 'Team', 'Organization'], ['de', 'Team', 'Organisation'], ['es', 'Equipo', 'Organización'],
+      ['ko', '팀', '조직'], ['zh', '团队', '组织'],
+    ] as const)('B-9: 種別は表示言語で出る（%s）', async (locale, team, org) => {
+      await useNuxtApp().$i18n.setLocale(locale)
+      await open(page)
+      expect(text('safety-scope-name')).toBe(`${scopeType === 'TEAM' ? team : org} ${name()}`)
+    })
+  })
 })
