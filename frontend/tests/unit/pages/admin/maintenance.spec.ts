@@ -38,6 +38,15 @@ const LABELS = {
   es: 'Solo lectura|Mantenimiento total|Programado|En curso|Completado|Cancelado',
   de: 'Nur Lesezugriff|Vollständige Wartung|Geplant|Läuft|Abgeschlossen|Abgebrochen',
 }
+/** モードの説明（列挙の順）。 */
+const DESCRIPTIONS = {
+  ja: ['利用者は閲覧だけでき、登録や変更はできません。', '利用者はサービスを使えません。運営の管理画面は、一部を除いて使えます。'],
+  en: ['Users can view content but cannot add or change anything.', 'Users cannot use the service. Most system admin screens stay available.'],
+  zh: ['用户只能浏览，无法新增或更改内容。', '用户无法使用服务。大部分系统管理页面仍可使用。'],
+  ko: ['이용자는 열람만 할 수 있고 등록이나 변경은 할 수 없습니다.', '이용자는 서비스를 사용할 수 없습니다. 시스템 관리 화면은 일부를 제외하고 사용할 수 있습니다.'],
+  es: ['Los usuarios pueden consultar el contenido, pero no añadir ni cambiar nada.', 'Los usuarios no pueden usar el servicio. La mayoría de las pantallas de administración del sistema siguen disponibles.'],
+  de: ['Nutzer können Inhalte ansehen, aber nichts hinzufügen oder ändern.', 'Nutzer können den Dienst nicht verwenden. Die meisten Seiten der Systemverwaltung bleiben verfügbar.'],
+}
 const BASE = {
   id: 1, title: '定期メンテナンス', message: '本文', mode: 'READ_ONLY', status: 'SCHEDULED',
   startsAt: '2026-12-24T10:00:00+09:00', endsAt: '2026-12-24T12:00:00+09:00',
@@ -116,8 +125,8 @@ describe('運営のメンテナンス予定', () => {
   it('選択肢は読み取り専用と完全メンテナンスで、初期値の完全メンテナンスがオフセット付きの日時とともに送られる', async () => {
     const wrapper = await openCreate()
     expect(wrapper.findComponent(Select).props('options')).toEqual([
-      { label: '読み取り専用', value: 'READ_ONLY' },
-      { label: '完全メンテナンス', value: 'MAINTENANCE' },
+      { label: '読み取り専用', value: 'READ_ONLY', description: DESCRIPTIONS.ja[0] },
+      { label: '完全メンテナンス', value: 'MAINTENANCE', description: DESCRIPTIONS.ja[1] },
     ])
     await fill({
       'maintenance-title': 'T', 'maintenance-starts-at': '2099-01-01T10:00', 'maintenance-ends-at': '2099-01-01T12:00',
@@ -142,14 +151,46 @@ describe('運営のメンテナンス予定', () => {
     expect(api.createMaintenanceSchedule.mock.calls[0]![0].mode).toBe('READ_ONLY')
   })
 
+  it('選択肢ごとに説明が出て、選んでいるモードの説明が欄の下に出る', async () => {
+    const wrapper = await openCreate()
+    const combobox = document.querySelector<HTMLElement>('[role="dialog"] [role="combobox"]')!
+    const hint = () => document.querySelector('#maintenance-mode-description')?.textContent?.trim()
+    expect(hint()).toBe(DESCRIPTIONS.ja[1])
+    expect(combobox.getAttribute('aria-describedby')).toBe('maintenance-mode-description')
+
+    combobox.click()
+    await flushPromises()
+    const options = [...document.querySelectorAll('[role="option"]')]
+    expect(options.map((o) => [...o.querySelectorAll('span')].map((e) => e.textContent?.trim()).filter(Boolean))).toEqual([
+      ['読み取り専用', DESCRIPTIONS.ja[0]],
+      ['完全メンテナンス', DESCRIPTIONS.ja[1]],
+    ])
+
+    // 名前は短いまま、説明は補足として読み上げられる
+    expect(options.map((o) => o.getAttribute('aria-label'))).toEqual(['読み取り専用', '完全メンテナンス'])
+    expect(options.map((o) => document.getElementById(o.getAttribute('aria-describedby') ?? '')?.textContent?.trim()))
+      .toEqual(DESCRIPTIONS.ja)
+
+    wrapper.findComponent(Select).vm.$emit('update:modelValue', 'READ_ONLY')
+    await flushPromises()
+    expect(hint()).toBe(DESCRIPTIONS.ja[0])
+  })
+
+  it('画面が知らないモードの予定を編集しても、訳のキーを説明として出さない', async () => {
+    await openEdit({ ...BASE, mode: 'PARTIAL' })
+    expect(document.querySelector('#maintenance-mode-description')).toBeNull()
+    expect(document.querySelector('[role="dialog"] [role="combobox"]')!.hasAttribute('aria-describedby')).toBe(false)
+  })
+
   // 全言語を画面で切り替えると読み込みが重く、並走する他のテストを時間切れにするため、画面は ja / en で見て残りは訳の表で見る
-  it.each(Object.entries(LABELS))('%s: モードと状態の訳がすべてある', (lang, labels) => {
+  it.each(Object.entries(LABELS))('%s: モードと状態の訳と、モードの説明がすべてある', (lang, labels) => {
     const path = resolve(__dirname, `../../../../app/locales/${lang}/admin_platform.json`)
     const m = JSON.parse(readFileSync(path, 'utf-8')).admin_platform.maintenance as Record<string, string>
     expect([
       ...MAINTENANCE_MODES.map((v) => m[`mode_${v.toLowerCase()}`]),
       ...MAINTENANCE_STATUSES.map((v) => m[`status_${v.toLowerCase()}`]),
     ].join('|')).toBe(labels)
+    expect(MAINTENANCE_MODES.map((v) => m[`mode_${v.toLowerCase()}_description`])).toEqual(DESCRIPTIONS[lang as keyof typeof DESCRIPTIONS])
   })
 
   it.each(['ja', 'en'] as const)('%s: 一覧のモードと状態が訳で出て、未知の値は生の値で出る', async (lang) => {
