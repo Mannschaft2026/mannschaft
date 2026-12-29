@@ -28,16 +28,10 @@ const loading = ref(false)
 const selectedPrefecture = ref<string | null>(null)
 
 /** JIS 都道府県コード一覧（簡易: 主要 8 件 + 全国共通）。Phase 3 で 47 件に拡張。 */
+const MAJOR_PREFECTURE_CODES = ['13', '27', '14', '23', '11', '12', '28', '40'] as const
 const prefectureOptions = computed(() => [
   { label: t('disclosure.templatePicker.allPrefectures'), value: null },
-  { label: '東京都 (13)', value: '13' },
-  { label: '大阪府 (27)', value: '27' },
-  { label: '神奈川県 (14)', value: '14' },
-  { label: '愛知県 (23)', value: '23' },
-  { label: '埼玉県 (11)', value: '11' },
-  { label: '千葉県 (12)', value: '12' },
-  { label: '兵庫県 (28)', value: '28' },
-  { label: '福岡県 (40)', value: '40' },
+  ...MAJOR_PREFECTURE_CODES.map((code) => ({ label: `${t(`prefecture.${code}`)} (${code})`, value: code })),
 ])
 
 const systemTemplates = computed(() => templates.value.filter((tpl) => tpl.isSystemTemplate))

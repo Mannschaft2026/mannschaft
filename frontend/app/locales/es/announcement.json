@@ -184,6 +184,7 @@
     "feed": {
       "unavailable": "No se pueden mostrar estos anuncios. Es posible que no existan o que no tengas permiso para verlos.",
       "load_failed": "No se pudieron cargar los anuncios"
-    }
+    },
+    "template_default_name": "{name} (predeterminada)"
   }
 }

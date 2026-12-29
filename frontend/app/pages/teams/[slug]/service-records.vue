@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import type { MemberResponse } from '~/types/member'
-import type { ServiceRecordResponse, ServiceRecordStatus } from '~/types/service'
+import type { ServiceRecordResponse, ServiceRecordSettings, ServiceRecordStatus } from '~/types/service'
 import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { getApiErrorCode } from '~/utils/loadError'
 
@@ -11,7 +11,7 @@ const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 
-const { getRecords, createRecord } = useServiceRecordApi()
+const { getRecords, createRecord, getSettings, isUpdatingSettings } = useServiceRecordApi()
 const { getAllMembers } = useTeamMembers()
 // 記録の作成は管理者（ADMIN / DEPUTY_ADMIN）だけができる（BE は他を 403 にする）
 const { canManageScope, loadPermissions } = useRoleAccess('team', teamSlug)
@@ -23,6 +23,24 @@ const records = ref<ServiceRecordResponse[]>([])
 const loading = ref(false)
 const failed = ref(false)
 const loadError = shallowRef<unknown>()
+
+/** 権限の取得が終わったか（成否を問わない）と、取得できたか。 */
+const accessSettled = ref(false)
+const accessLoaded = ref(false)
+
+/** 機能設定。未取得・取得失敗のあいだは null（「無効」とは区別する）。 */
+const settings = ref<ServiceRecordSettings | null>(null)
+const settingsFailed = ref(false)
+const settingsError = shallowRef<unknown>()
+const settingsSettled = computed(() => settings.value !== null || settingsFailed.value)
+
+/** 管理者でないと分かっている人（権限の取得に失敗したときは断定しない）。 */
+const isGeneralMember = computed(() => accessLoaded.value && !canManageScope.value)
+/** 0 件の理由が決まるまで（一覧・権限・設定がそろうまで）一覧を出さない。管理者は設定を待たない。 */
+const preparing = computed(() =>
+  loading.value || !accessSettled.value || (isGeneralMember.value && !settingsSettled.value))
+/** 共有が無効で見えないと断定できるとき。一覧と設定は並行に取るので、届いた記録があっても（有効だったときのもの）出さない。 */
+const notShared = computed(() => isGeneralMember.value && settings.value?.isDashboardEnabled === false)
 
 const showCreateDialog = ref(false)
 const saving = ref(false)
@@ -54,28 +72,100 @@ const membersLoading = ref(false)
 const membersFailed = ref(false)
 const membersError = shallowRef<unknown>()
 
+/** 後から始めた取得を優先する（遅れて届いた古い一覧で上書きしない）。 */
+let loadSeq = 0
+/** 今の一覧が、共有が有効だと分かってから取り始めたものか。そうでない 0 件は、無効だったときのものかもしれない。 */
+const loadedAsShared = ref(false)
+
 async function load() {
+  const seq = ++loadSeq
+  loadedAsShared.value = settings.value?.isDashboardEnabled === true
   loading.value = true
   failed.value = false
   try {
     const res = await getRecords(teamSlug)
-    records.value = res.data
+    if (seq === loadSeq) records.value = notShared.value ? [] : res.data
   } catch (e) {
+    if (seq !== loadSeq) return
     failed.value = true
     loadError.value = e
     // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
     if (markIfDenied(e)) return
     notification.error(t('teamBusiness.service_record.load_failed'))
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
+/** 共有が無効と分かったら、残っている記録と一覧の失敗を捨てる。有効に戻れば、下の監視が取り直す。 */
+watch(notShared, (value) => {
+  if (!value) return
+  records.value = []
+  failed.value = false
+  loadedAsShared.value = false
+})
+
+/** 一般メンバーの一覧が、有効だと分かる前に取り始めた 0 件のとき、1 回だけ取り直す。 */
+const emptyBeforeShared = computed(() =>
+  isGeneralMember.value && settings.value?.isDashboardEnabled === true
+  && !loading.value && !failed.value && records.value.length === 0 && !loadedAsShared.value)
+watch(emptyBeforeShared, (value) => { if (value) void load() })
+
 async function loadAccess() {
   const result = await loadPermissions()
+  accessLoaded.value = result.ok
+  accessSettled.value = true
   if (result.ok || markIfDenied(result.error)) return
   notification.error(t('teamBusiness.service_record.permission_load_failed'))
 }
+
+/** 設定の取得の世代。後から始めた取得・保存、画面の離脱で進み、それより前に始めた取得の結果は使わない。 */
+let settingsSeq = 0
+
+/**
+ * 設定を取る。今の表示は応答が届くまで変えず、値を持っていれば失敗しても残す。値が無いときの失敗は、一覧は使えるので
+ * この画面からは通知を出さず（5xx は useApi が共通で通知する）、管理者の共有設定の区画に失敗と再試行を出す。
+ * 戻り値は、応答を反映したか。
+ */
+async function fetchSettings(): Promise<boolean> {
+  const seq = ++settingsSeq
+  try {
+    const { data } = await getSettings(teamSlug)
+    if (seq !== settingsSeq) return false
+    settings.value = data
+    settingsFailed.value = false
+    return true
+  } catch (e) {
+    if (seq !== settingsSeq) return false
+    if (settings.value === null) {
+      settingsFailed.value = true
+      settingsError.value = e
+    }
+    markIfDenied(e)
+    return false
+  }
+}
+
+async function loadSettings() {
+  settings.value = null
+  settingsFailed.value = false
+  await fetchSettings()
+}
+
+/** 別のタブなどで変わっているかもしれないので、タブに戻ってきたら設定を取り直す。自分の保存中は、その応答が今の値を示す。 */
+async function refreshSettingsOnVisible() {
+  if (document.visibilityState !== 'visible' || gateState.value !== 'ok' || isUpdatingSettings(teamSlug)) return
+  const before = settings.value?.isDashboardEnabled
+  if (!(await fetchSettings())) return
+  // 管理者の一覧は共有設定で変わらない。一般メンバーの一覧は上の監視が合わせる。どちらか分からない人は一覧の応答に任せる
+  if (!accessLoaded.value && settings.value?.isDashboardEnabled !== before) await load()
+}
+
+onMounted(() => document.addEventListener('visibilitychange', refreshSettingsOnVisible))
+onUnmounted(() => {
+  settingsSeq++
+  document.removeEventListener('visibilitychange', refreshSettingsOnVisible)
+})
 
 /** 対象者の候補。対象にできるのは正式メンバーだけなので、サポーターとゲストは除く（BE は 422 にする） */
 async function loadMembers() {
@@ -101,11 +191,17 @@ function openCreateDialog() {
   void loadMembers()
 }
 
+/** 保存中は閉じない（閉じて次の入力を始めると、前の保存の完了で入力ごと閉じてしまう）。 */
+function onCreateDialogVisibleChange(visible: boolean) {
+  if (!saving.value) showCreateDialog.value = visible
+}
+
 async function handleCreate() {
   submitted.value = true
   const { memberUserId, serviceDate, status } = form.value
   const title = form.value.title.trim()
   if (memberUserId === null || !title || !serviceDate) return
+  let created = false
   saving.value = true
   try {
     await createRecord(teamSlug, {
@@ -117,7 +213,7 @@ async function handleCreate() {
     })
     notification.success(t('teamBusiness.service_record.created'))
     showCreateDialog.value = false
-    await load()
+    created = true
   } catch (e) {
     if (getApiErrorCode(e) === 'SERVICE_RECORD_024') {
       ineligibleUserId.value = memberUserId
@@ -127,9 +223,10 @@ async function handleCreate() {
   } finally {
     saving.value = false
   }
+  if (created) await load()
 }
 
-onGateOk(() => Promise.all([loadAccess(), load()]))
+onGateOk(() => Promise.all([loadAccess(), load(), loadSettings()]))
 </script>
 
 <template>
@@ -146,7 +243,26 @@ onGateOk(() => Promise.all([loadAccess(), load()]))
       <Button v-if="canManageScope" :label="$t('teamBusiness.service_record.add')" icon="pi pi-plus" size="small" class="shrink-0 whitespace-nowrap" @click="openCreateDialog" />
     </div>
 
-    <PageLoading v-if="loading" size="40px" />
+    <ServiceRecordShareSettings
+      v-if="canManageScope"
+      :team-slug="teamSlug"
+      :settings="settings"
+      :failed="settingsFailed"
+      :error="settingsError"
+      class="mb-4"
+      @reload="loadSettings"
+      @refresh="fetchSettings"
+      @saving="settingsSeq++"
+      @updated="settings = $event"
+    />
+
+    <PageLoading v-if="preparing" size="40px" />
+    <DashboardEmptyState
+      v-else-if="notShared"
+      icon="pi pi-lock"
+      :message="$t('teamBusiness.service_record.share.not_shared')"
+      data-testid="service-record-not-shared"
+    />
     <DashboardErrorState v-else-if="failed" :error="loadError" @retry="load" />
 
     <div v-else class="flex flex-col gap-2">
@@ -180,7 +296,15 @@ onGateOk(() => Promise.all([loadAccess(), load()]))
       />
     </div>
 
-    <Dialog v-model:visible="showCreateDialog" modal :header="$t('teamBusiness.service_record.form.title')" :style="{ width: '28rem' }">
+    <Dialog
+      :visible="showCreateDialog"
+      modal
+      :closable="!saving"
+      :close-on-escape="!saving"
+      :header="$t('teamBusiness.service_record.form.title')"
+      :style="{ width: '28rem' }"
+      @update:visible="onCreateDialogVisibleChange"
+    >
       <div class="flex flex-col gap-4 py-2">
         <div class="flex flex-col gap-1">
           <label for="service-record-member" class="text-sm font-medium">{{ $t('teamBusiness.service_record.form.member') }} <span class="text-red-500">*</span></label>
