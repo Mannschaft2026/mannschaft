@@ -1,7 +1,5 @@
 package com.mannschaft.app.knowledgebase.controller;
 
-import com.mannschaft.app.common.AccessControlService;
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
@@ -9,8 +7,9 @@ import com.mannschaft.app.knowledgebase.KnowledgeBaseMapper;
 import com.mannschaft.app.knowledgebase.dto.KbPageSummaryResponse;
 import com.mannschaft.app.knowledgebase.dto.KbUploadUrlRequest;
 import com.mannschaft.app.knowledgebase.dto.KbUploadUrlResponse;
+import com.mannschaft.app.knowledgebase.service.KbAccessGuard;
 import com.mannschaft.app.knowledgebase.service.KbImageService;
-import com.mannschaft.app.knowledgebase.service.KbSearchService;
+import com.mannschaft.app.knowledgebase.service.KbScopeFacade;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,33 +34,15 @@ public class KbSearchController {
 
     private static final String SCOPE_TYPE = "TEAM";
 
-    private final KbSearchService kbSearchService;
+    private final KbScopeFacade kbScopeFacade;
     private final KbImageService kbImageService;
     private final KnowledgeBaseMapper mapper;
-    private final AccessControlService accessControlService;
-    private final ScopeContentAccessGate scopeContentAccessGate;
+    private final KbAccessGuard kbAccessGuard;
 
-    /**
-     * ページを全文検索する。
-     *
-     * @param teamId  チームID
-     * @param keyword 検索キーワード
-     * @return 検索結果のページサマリー一覧
-     */
+    /** 公開ページを題名・本文で検索する（空白だけの検索語は 400）。 */
     @GetMapping("/teams/{teamId}/knowledge-base/search")
-    public ApiResponse<List<KbPageSummaryResponse>> search(@PathVariable Long teamId,
-                                                            @RequestParam String keyword) {
-        Long userId = SecurityUtils.getCurrentUserId();
-        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, SCOPE_TYPE);
-        String userRole = accessControlService.getRoleName(userId, teamId, SCOPE_TYPE);
-
-        List<KbPageSummaryResponse> result = kbSearchService
-                .search(keyword, SCOPE_TYPE, teamId, userRole)
-                .getData()
-                .stream()
-                .map(mapper::toSummaryResponse)
-                .toList();
-        return ApiResponse.of(result);
+    public ApiResponse<List<KbPageSummaryResponse>> search(@PathVariable Long teamId, @RequestParam String keyword) {
+        return ApiResponse.of(kbScopeFacade.search(SCOPE_TYPE, teamId, keyword));
     }
 
     /**
@@ -75,7 +56,7 @@ public class KbSearchController {
     public ApiResponse<KbUploadUrlResponse> getUploadUrl(@PathVariable Long teamId,
                                                           @Valid @RequestBody KbUploadUrlRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, SCOPE_TYPE);
+        kbAccessGuard.requireAdmin(userId, teamId, SCOPE_TYPE);
 
         KbImageService.ImageUploadUrlResult result = kbImageService
                 .generateUploadUrl(SCOPE_TYPE, teamId, userId, request.contentType(), request.fileSize())

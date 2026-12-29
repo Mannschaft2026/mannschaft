@@ -10,7 +10,6 @@ const props = defineProps<{
 }>()
 
 const { isRouteAvailable } = useRouteAvailability()
-const emit = defineEmits<{ tabNavigate: [item: SidebarItem] }>()
 const schoolId = computed(() => props.teamNumericId ? String(props.teamNumericId) : '')
 const schoolAccess = useAttendancePermissions(schoolId)
 const isSchool = computed(() => props.teamTemplate === 'SCHOOL' || props.teamTemplate === 'CLASS')
@@ -63,7 +62,8 @@ const categories = computed<SidebarCategory[]>(() => [
     labelKey: 'teamSidebar.category.home',
     icon: 'pi pi-home',
     items: [
-      { labelKey: 'teamSidebar.item.dashboard', icon: 'pi pi-th-large', path: '', moduleSlug: null, requiredRole: 'MEMBER' },
+      // ダッシュボードはスコープのトップへのリンク（CMP-261020-1531）。
+      { labelKey: 'teamSidebar.item.dashboard', icon: 'pi pi-th-large', path: '', absolutePath: `/teams/${props.teamId}`, moduleSlug: null, requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.announcements', icon: 'pi pi-megaphone', path: 'announcements', moduleSlug: null, requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.chat', icon: 'pi pi-comments', path: 'chat', moduleSlug: 'chat', requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.bulletin', icon: 'pi pi-clipboard', path: 'bulletin', moduleSlug: 'bulletin', requiredRole: 'MEMBER' },
@@ -113,7 +113,7 @@ const categories = computed<SidebarCategory[]>(() => [
       { labelKey: 'teamSidebar.item.circulation', icon: 'pi pi-envelope', path: 'circulation', moduleSlug: 'circular', requiredRole: 'MEMBER' },
       // クイック確認（F04.9）は日常の連絡手段として回覧板の隣に置く。
       // 既存URLと checkAdminOrAbove に合わせた権限は後方互換のため維持する。
-      { labelKey: 'teamSidebar.item.confirmableNotifications', icon: 'pi pi-verified', path: 'settings/confirmable-notifications', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
+      { labelKey: 'teamSidebar.item.confirmableNotifications', icon: 'pi pi-verified', path: 'settings/confirmable-notifications', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'confirmable-manage' },
       { labelKey: 'teamSidebar.item.safety_check', icon: 'pi pi-shield', path: 'safety', moduleSlug: 'safety_check', requiredRole: 'MEMBER' },
       // CMP-261224-1538: 組織サイドバー（orgSidebar.onboarding）と同じ条件の管理画面への入口。
       { labelKey: 'teamSidebar.item.onboarding', icon: 'pi pi-flag', path: 'onboarding', moduleSlug: null, requiredRole: 'ADMIN' },
@@ -138,6 +138,7 @@ const categories = computed<SidebarCategory[]>(() => [
     labelKey: 'teamSidebar.category.ops_admin',
     icon: 'pi pi-wallet',
     items: [
+      { labelKey: 'jobmatching.list.teamTitle', icon: 'pi pi-briefcase', path: 'jobs', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'jobs-manage' },
       { labelKey: 'loyalty.scan.title', icon: 'pi pi-qrcode', path: 'loyalty', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'loyalty-operate' },
       { labelKey: 'teamSidebar.item.budget', icon: 'pi pi-wallet', path: 'budget', moduleSlug: 'budget', requiredRole: 'DEPUTY_ADMIN' },
       // CMP-260907-0851: 領収書はチームスコープでも発行できる（BE ReceiptScopeType に TEAM がある）ため、
@@ -176,6 +177,8 @@ const categories = computed<SidebarCategory[]>(() => [
     icon: 'pi pi-database',
     items: [
       { labelKey: 'teamSidebar.item.files', icon: 'pi pi-folder-open', path: 'files', moduleSlug: 'file_sharing', requiredRole: 'MEMBER' },
+      // ナレッジベースは OPTIONAL モジュール。機能設定がオンのチームだけに出す（CMP-261227-0652）。
+      { labelKey: 'orgSidebar.kb', icon: 'pi pi-book', path: 'kb', moduleSlug: 'knowledge_base', requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.analytics', icon: 'pi pi-chart-bar', path: 'analytics', moduleSlug: 'analytics', requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.audit_logs', icon: 'pi pi-history', path: 'audit-logs', moduleSlug: 'audit_log', requiredRole: 'ADMIN' },
       { labelKey: 'teamSidebar.item.leagueTransfers', icon: 'pi pi-arrow-right-arrow-left', path: 'league-transfers', moduleSlug: null, requiredRole: 'MEMBER' },
@@ -215,8 +218,8 @@ const categories = computed<SidebarCategory[]>(() => [
       // カテゴリ管理自体はモジュール可否と無関係の設定画面なので他の設定項目と同じく null とする。
       ...adminItems('schedule-settings'),
       // BulletinCategoryService はカテゴリの作成・更新・削除で checkMembership に加えて
-      // requireManageContent を呼ぶ（BulletinAccessGuard:150）。この権限は DEPUTY_ADMIN 付与判定に
-      // 使われるものなので、一般 MEMBER に項目を出しても操作は 403 になる。
+      // requireManageContent を呼ぶ（BulletinAccessGuard）。共通定義の access 'content-manage' で、
+      // ADMIN と MANAGE_CONTENT を持つ DEPUTY_ADMIN にだけ出す（CMP-261020-1531）。
       ...adminItems('bulletin-categories'),
     ],
   },
@@ -239,7 +242,6 @@ const categories = computed<SidebarCategory[]>(() => [
       :scope-id="props.teamId"
       :categories="categories"
       :member-lens-active="props.memberLensActive"
-      @tab-navigate="emit('tabNavigate', $event)"
     >
       <template #notices>
         <DashboardErrorState

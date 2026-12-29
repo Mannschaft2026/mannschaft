@@ -591,11 +591,11 @@ async function deactivateTaxCode(row: BillingTaxCodeResponse) {
       v-model:visible="createDialogOpen"
       modal
       :header="t('billing.priceRevisions.createTitle')"
-      :style="{ width: '36rem' }"
+      :style="{ width: 'min(36rem, calc(100vw - 2rem))' }"
       :draggable="false"
       @keydown="onCreateDialogEsc"
     >
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label class="mb-1 block text-xs" for="pr-product-kind">{{ t('billing.priceRevisions.productKind') }}</label>
           <Dropdown id="pr-product-kind" v-model="form.productKind" :options="['PLAN', 'ADDON']" class="w-full" aria-label="product-kind" />
@@ -628,7 +628,7 @@ async function deactivateTaxCode(row: BillingTaxCodeResponse) {
             {{ t('billing.priceRevisions.errorNonexistentDstTime') }}
           </p>
         </div>
-        <div class="col-span-2">
+        <div class="sm:col-span-2">
           <label class="mb-1 block text-xs" for="pr-tax-mode">{{ t('billing.priceRevisions.taxBehavior') }}</label>
           <Dropdown
             id="pr-tax-mode"
@@ -641,7 +641,7 @@ async function deactivateTaxCode(row: BillingTaxCodeResponse) {
         </div>
         <div>
           <label class="mb-1 block text-xs" for="pr-input-amount">{{ t('billing.priceRevisions.inputAmount') }}</label>
-          <InputNumber id="pr-input-amount" v-model="bandForm.inputAmount" class="w-full" aria-label="input-amount" />
+          <InputNumber id="pr-input-amount" v-model="bandForm.inputAmount" class="w-full" input-class="min-w-0 w-full" aria-label="input-amount" />
         </div>
         <div>
           <label class="mb-1 block text-xs" for="pr-tax-code">{{ t('billing.priceRevisions.taxCode') }}</label>
@@ -689,10 +689,10 @@ async function deactivateTaxCode(row: BillingTaxCodeResponse) {
       v-model:visible="taxCodesDialogOpen"
       modal
       :header="t('billing.priceRevisions.taxCodesTitle')"
-      :style="{ width: '48rem' }"
+      :style="{ width: 'min(48rem, calc(100vw - 2rem))' }"
       :draggable="false"
     >
-      <div class="mb-4 grid grid-cols-2 items-start gap-2 md:grid-cols-3">
+      <div class="mb-4 grid grid-cols-1 items-start gap-2 sm:grid-cols-2 md:grid-cols-3">
         <InputText v-model="taxCodeForm.code" :placeholder="t('billing.priceRevisions.taxCode')" aria-label="new-tax-code-code" />
         <InputText v-model="taxCodeForm.displayName" :placeholder="t('billing.priceRevisions.taxCodeDisplayName')" aria-label="new-tax-code-display-name" />
         <div>
@@ -706,6 +706,7 @@ async function deactivateTaxCode(row: BillingTaxCodeResponse) {
             suffix="%"
             :invalid="taxRateInvalid"
             class="w-full"
+            input-class="min-w-0 w-full"
             aria-label="new-tax-code-rate"
           />
           <p

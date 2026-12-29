@@ -212,6 +212,7 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
             var userIds = java.util.stream.Stream.of(adminId, memberId, member2Id, outsiderId).filter(java.util.Objects::nonNull).toList();
             if (!userIds.isEmpty()) em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)")
                     .setParameter("ids", userIds).executeUpdate();
+            com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", teamId);
             em.createNativeQuery("DELETE FROM teams WHERE id = :tid").setParameter("tid", teamId).executeUpdate();
         });
     }
@@ -576,14 +577,14 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
         long gateQueries = countStatements(() ->
                 manageGate.requireManageOrConceal(adminId, teamId, ShiftErrorCode.SHIFT_POSITION_NOT_FOUND));
         long scopeQueries = countStatements(() -> positionService.resolvePositionScope(p1));
-        long bodyQueries = countStatements(() -> positionService.updatePosition(p2, req));
+        long bodyQueries = countStatements(() -> positionService.updatePosition(p2, req, teamId, 0L));
         long facadeQueries = countStatements(() -> positionFacade.updatePosition(p3, req, adminId));
         System.out.printf("[AC-18 position.update] gate=%d scope=%d body=%d facade=%d%n",
                 gateQueries, scopeQueries, bodyQueries, facadeQueries);
 
         assertThat(scopeQueries).as("scope 解決のクエリ数").isEqualTo(1L);
-        assertThat(bodyQueries).as("tx 本体のクエリ数（読み直し 1 本 + UPDATE 1 本）").isEqualTo(scopeQueries + 1);
-        assertThat(facadeQueries).as("Facade 全体").isEqualTo(scopeQueries + gateQueries + bodyQueries);
+        assertThat(bodyQueries).as("tx 本体: 共通行upsert/locking read + 読み直し + UPDATE").isEqualTo(scopeQueries + 3);
+        assertThat(facadeQueries).as("Facade: 世代採取とPRIMARY生存照会を各1本追加").isEqualTo(scopeQueries + gateQueries + bodyQueries + 2);
     }
 
     /**

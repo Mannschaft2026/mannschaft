@@ -1,0 +1,252 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261227-0056",
+  "scope": "app",
+  "implementation": {
+    "pr": 6520,
+    "sha": "5462c9ab1fc73ff8e85950993c1ac881414527f0"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "共有メモの4操作が /memos、個人メモが /my-memo を呼ぶ（チーム・組織）",
+      "tests": [
+        {
+          "name": "AC-1: メモの API は BE の /memos と /my-memo を呼ぶ",
+          "evidence": "frontend/tests/unit/components/todo/todo-memos.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "BE の項目名（ownMemo・editable）で編集・削除の出し分けが効き、編集の保存と削除は連打しても1回だけ送る",
+      "tests": [
+        {
+          "name": "Team: 他人のメモは ownMemo=false。24時間を過ぎた自分のメモは ownMemo=true・editable=false",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/TodoScopePartBContractIT.java"
+        },
+        {
+          "name": "共有メモの二重送信",
+          "evidence": "frontend/tests/unit/components/todo/todo-memos.spec.ts"
+        },
+        {
+          "name": "RL-1: 編集・削除は自分の共有メモにだけ出る",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0056-todo.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "共有メモの投稿後に自分の投稿が見える頁になり、並びに重複も抜けもない",
+      "tests": [
+        {
+          "name": "AC-3: 投稿後は自分の投稿が見える頁になる／最終頁の最後の1件を消すと前の頁に移る",
+          "evidence": "frontend/tests/unit/components/todo/todo-memos.spec.ts"
+        },
+        {
+          "name": "同じ秒の投稿が頁をまたいでも、id 昇順で重複も抜けもない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/TodoScopePartBContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "共有メモとマイTODO 一覧の取得失敗が、0件・すべて完了と区別され、再試行できる",
+      "tests": [
+        {
+          "name": "AC-4: 取得失敗は0件と区別し、再試行で一覧が出る",
+          "evidence": "frontend/tests/unit/components/todo/todo-memos.spec.ts"
+        },
+        {
+          "name": "AC-4: 取得失敗を「すべて完了」と見せず、再試行で一覧が出る",
+          "evidence": "frontend/tests/unit/pages/todos/my-todos-scope.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "個人メモの未作成は空の欄、それ以外の取得失敗は入力欄を出さず再試行できる",
+      "tests": [
+        {
+          "name": "AC-5: 保存済みのメモを出し、未作成（404 TODO_060）は空の欄にする／取得失敗は入力欄を出さず、再試行で戻る",
+          "evidence": "frontend/tests/unit/components/todo/todo-memos.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "個人メモの保存失敗が欄のそばに残り、入力を保って再試行できる。タブを切り替えてもメモの書きかけが残る",
+      "tests": [
+        {
+          "name": "AC-6: 保存失敗は欄のそばに残り、入力を保ち、再試行で保存できる",
+          "evidence": "frontend/tests/unit/components/todo/todo-memos.spec.ts"
+        },
+        {
+          "name": "AC-6: 共有メモの下書き・引用・編集中の文は、別のタブから戻っても残り、一覧は骨組みを出さずに取り直す",
+          "evidence": "frontend/tests/unit/components/todo/todo-memos.spec.ts"
+        },
+        {
+          "name": "PM-6: 通信断で保存に失敗したまま別のタブへ移っても、戻ると本文が残り、復帰後に再試行で保存できる",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0056-todo.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "個人メモを空にすると削除され、再読込後も空",
+      "tests": [
+        {
+          "name": "AC-7: 空（空白だけも含む）にすると DELETE を呼び、再読込後も空",
+          "evidence": "frontend/tests/unit/components/todo/todo-memos.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "個人メモは保存中の追加入力も最後に保存し、離脱時は未保存分を送り、タブを閉じるときは警告する",
+      "tests": [
+        {
+          "name": "AC-8: 保存は同時に走らせず、保存中の追加入力を最後に保存してから「保存しました」を出す／未保存・保存中・保存失敗中だけ、再読込やタブ閉じで警告し、離れたら警告しない",
+          "evidence": "frontend/tests/unit/components/todo/todo-memos.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "記号を含む共有メモが原文のまま保存・表示・編集・引用される",
+      "tests": [
+        {
+          "name": "Team／Org: 投稿・編集した本文が、再取得しても原文のまま。引用のプレビューも原文",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/TodoScopePartBContractIT.java"
+        },
+        {
+          "name": "AC-9: 記号を含むメモを原文のまま表示・編集・引用・送信する",
+          "evidence": "frontend/tests/unit/components/todo/todo-memos.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "マイTODO のガントでチーム・組織を選ぶと TODO が出る",
+      "tests": [
+        {
+          "name": "ガント（slug での取得）",
+          "evidence": "frontend/tests/unit/pages/todos/my-todos-scope.spec.ts"
+        },
+        {
+          "name": "GT-2: 選ぶと TODO が出て、担当でない TODO もスコープ別の詳細が開く。0件は「課題がありません」",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0056-todo.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "ガントの取得失敗と0件が区別され、古い応答で上書きされない",
+      "tests": [
+        {
+          "name": "AC-11: 取得失敗は0件と区別し、再試行で出る／切り替えた後に遅れて届いた古い応答で上書きしない",
+          "evidence": "frontend/tests/unit/pages/todos/my-todos-scope.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "ガントの行からスコープ別の詳細が開く",
+      "tests": [
+        {
+          "name": "GT-1 PERSONAL・GT-2 TEAM／ORGANIZATION",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0056-todo.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "チェックで完了・解除した直後も再読込後も、状態と札が揃う",
+      "tests": [
+        {
+          "name": "AC-13: チェックで完了・解除すると、直後も再読込後も状態と札が揃う",
+          "evidence": "frontend/tests/unit/pages/todos/my-todos-scope.spec.ts"
+        },
+        {
+          "name": "LS-1: チェックで完了・解除すると札がすぐ揃い、再読込後も同じ（ラベル無し・SYSTEM・独自ラベル）",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0056-todo.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "マイTODO からチーム・組織の TODO の状態変更とラベル一覧が使え、ラベルの取得失敗が分かる",
+      "tests": [
+        {
+          "name": "AC-14: ラベル一覧の取得失敗を「ラベルがありません」と見せず、再試行で出る",
+          "evidence": "frontend/tests/unit/pages/todos/my-todos-scope.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "新しい文言が6言語にあり、日本語の残りが無い",
+      "tests": [
+        {
+          "name": "ロケールの日本語残りの番人",
+          "evidence": "frontend/tests/unit/i18n/locale-no-japanese-residue.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "BE: status だけの変更で現ラベルの区分と食い違うときはラベルを外し、同じ区分なら保持する（単体・一括・toggle）",
+      "tests": [
+        {
+          "name": "TODO の status のみの変更とステータスラベルの整合（実DB）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/TodoStatusLabelConsistencyContractIT.java"
+        },
+        {
+          "name": "BK-1・DB-1・DB-2: 一括完了とダッシュボードの完了で、再読込後も札が「完了」になる",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0056-todo.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52117912674
+    },
+    {
+      "runId": 52117912693
+    },
+    {
+      "runId": 52117912630
+    },
+    {
+      "runId": 52117912740
+    },
+    {
+      "runId": 52117912658
+    },
+    {
+      "runId": 52117912620
+    },
+    {
+      "runId": 52117912619
+    },
+    {
+      "runId": 52117912618
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6520"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-0056-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-0056-exploratory.md"
+    }
+  },
+  "regressions": []
+}

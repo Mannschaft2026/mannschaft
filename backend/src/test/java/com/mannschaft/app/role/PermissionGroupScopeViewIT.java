@@ -22,18 +22,20 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /**
- * 陣 A4-7 T3a・S5e-1（AC-8 (10)・AC-19 の T3a 段階）: 権限グループの更新（team PATCH・org PATCH・admin PUT）で、
- * 取得した内容をそのまま送り返したとき。
+ * 陣 A4-7 S5e-1（AC-8 (10)・AC-19。T3a で作り、T3b＋T11 でヘッダなしの期待値を移した）: 権限グループの更新
+ * （team PATCH・org PATCH・admin PUT）で、取得した内容をそのまま送り返したとき。
  *
  * <table>
- *   <tr><th>操作</th><th>ヘッダなし（T3a 段階）</th><th>取得時の版あり</th></tr>
- *   <tr><td>閉鎖 GET → 開放 PATCH／PUT</td><td>200・範囲外の紐付けは残る</td><td>409 FEATURE_GATE_002・保存値不変</td></tr>
- *   <tr><td>開放 GET → 閉鎖 PATCH／PUT（既存 ID を保持）</td><td>200・範囲外の紐付けは残る</td><td>409 FEATURE_GATE_002・保存値不変</td></tr>
+ *   <tr><th>操作</th><th>ヘッダなし（T3b＋T11 以降）</th><th>取得時の版あり</th></tr>
+ *   <tr><td>閉鎖 GET → 開放 PATCH／PUT</td><td>400 FEATURE_GATE_003・保存値不変</td><td>409 FEATURE_GATE_002・保存値不変</td></tr>
+ *   <tr><td>開放 GET → 閉鎖 PATCH／PUT（既存 ID を保持）</td><td>400 FEATURE_GATE_003・保存値不変</td><td>409 FEATURE_GATE_002・保存値不変</td></tr>
+ *   <tr><td>閉鎖 GET → 閉鎖 PATCH／PUT（S18。名前が隠れた範囲内の ID だけ）</td><td>400 FEATURE_GATE_003・保存値不変</td><td>200・範囲外の紐付けは合成で残る</td></tr>
  * </table>
- * <p><b>T3b＋T11 でヘッダなしの期待値を 400 {@code FEATURE_GATE_003} に移す</b>（名前の絞り込みと必須化を同時に有効にする）。</p>
+ * <p>T3b＋T11 で、閉鎖中の GET は範囲外の名前を返さない（AC-8 (7)）。そのため閉鎖中に取得した本文には範囲外の ID が入らない。
+ * 必須化（T11）を同じ PR で有効にしているので、ヘッダの無い旧 FE の保存は 400 で拒否され、範囲外の紐付けは消えない。</p>
  */
 @Transactional
-@DisplayName("権限グループの更新の表示版（A4-7 T3a / S5e-1）")
+@DisplayName("権限グループの更新の表示版（A4-7 S5e-1・S18）")
 class PermissionGroupScopeViewIT extends AbstractPermissionScopeIT {
 
     private Long teamId;
@@ -85,10 +87,33 @@ class PermissionGroupScopeViewIT extends AbstractPermissionScopeIT {
         Map<String, Object> g = groups.get(0);
         @SuppressWarnings("unchecked")
         List<String> names = (List<String>) g.get("permissions");
-        assertThat(names).as("T3a 段階では GET が範囲外の名前も返す").contains("MANAGE_SHIFTS");
+        boolean open = "OPEN".equals(r.getResponse().getHeader(HEADER));
+        if (open) {
+            assertThat(names).as(route.label() + " 開放中の GET は範囲外の名前も返す")
+                    .containsExactlyInAnyOrder("MANAGE_SCHEDULES", "MANAGE_SHIFTS");
+        } else {
+            assertThat(names).as(route.label() + " 閉鎖中の GET は範囲外の名前を返さない（AC-8 (7)）")
+                    .containsExactly("MANAGE_SCHEDULES");
+            assertThat(g.get("restrictedByExtendedScope")).as(route.label()).isEqualTo(true);
+            assertThat((List<?>) g.get("retainedByExtendedScope")).as(route.label() + " 名前を返さない").isEmpty();
+        }
         Long[] ids = names.stream().map(this::permission).toArray(Long[]::new);
         return new String[]{r.getResponse().getHeader(HEADER),
                 groupJson(g.get("name").toString(), g.get("targetRole").toString(), ids)};
+    }
+
+    private void assertUnchanged(Route route) {
+        em.clear();
+        assertThat(groupPermissionNames(route.groupId())).as(route.label() + " 保存値不変")
+                .containsExactly("MANAGE_SCHEDULES", "MANAGE_SHIFTS");
+    }
+
+    private void assertMissingHeaderRejected(Route route, String body) throws Exception {
+        MvcResult noHeader = mockMvc.perform(route.update().apply(body).with(as(route.actor()))).andReturn();
+        assertThat(noHeader.getResponse().getStatus()).as(route.label() + " ヘッダなし " + noHeader.getResponse()
+                .getContentAsString()).isEqualTo(400);
+        assertThat(errorCode(noHeader)).isEqualTo("FEATURE_GATE_003");
+        assertUnchanged(route);
     }
 
     private void assertTransition(boolean fetchOpen) throws Exception {
@@ -102,28 +127,62 @@ class PermissionGroupScopeViewIT extends AbstractPermissionScopeIT {
                     .with(as(route.actor()))).andReturn();
             assertThat(withView.getResponse().getStatus()).as(route.label() + " 版あり").isEqualTo(409);
             assertThat(errorCode(withView)).isEqualTo("FEATURE_GATE_002");
-            em.clear();
-            assertThat(groupPermissionNames(route.groupId())).containsExactly("MANAGE_SCHEDULES", "MANAGE_SHIFTS");
+            assertUnchanged(route);
 
-            MvcResult noHeader = mockMvc.perform(route.update().apply(fetched[1]).with(as(route.actor()))).andReturn();
-            assertThat(noHeader.getResponse().getStatus()).as(route.label() + " ヘッダなし（T3a 段階）")
-                    .isEqualTo(200);
-            em.clear();
-            assertThat(groupPermissionNames(route.groupId())).as(route.label() + " 範囲外の紐付けが残る")
-                    .containsExactly("MANAGE_SCHEDULES", "MANAGE_SHIFTS");
+            assertMissingHeaderRejected(route, fetched[1]);
         }
     }
 
     @Test
     @ExtendedScopeClosed
-    @DisplayName("閉鎖 GET → 開放 PATCH／PUT（3 経路）: 版ありは 409、ヘッダなしは 200 で範囲外の紐付けが残る")
+    @DisplayName("閉鎖 GET → 開放 PATCH／PUT（3 経路）: 版ありは 409、ヘッダなしは 400 FEATURE_GATE_003。どちらも範囲外の紐付けが残る")
     void 閉鎖で取得して開放で保存() throws Exception {
         assertTransition(false);
     }
 
     @Test
-    @DisplayName("開放 GET → 閉鎖 PATCH／PUT（3 経路）: 版ありは 409、ヘッダなしは 200 で範囲外の紐付けが残る")
+    @DisplayName("開放 GET → 閉鎖 PATCH／PUT（3 経路）: 版ありは 409、ヘッダなしは 400 FEATURE_GATE_003。どちらも保存値不変")
     void 開放で取得して閉鎖で保存() throws Exception {
         assertTransition(true);
+    }
+
+    @Test
+    @ExtendedScopeClosed
+    @DisplayName("S18: 閉鎖 GET → 閉鎖 PATCH／PUT（3 経路）: 名前の隠れた範囲内の ID だけを版ありで送ると 200 で範囲外の紐付けが残り、応答にも範囲外の名前が無い。ヘッダなしは 400")
+    void 閉鎖で取得して閉鎖で保存() throws Exception {
+        for (Route route : routes()) {
+            String[] fetched = fetch(route);
+            assertThat(fetched[0]).isEqualTo("CLOSED");
+
+            assertMissingHeaderRejected(route, fetched[1]);
+
+            MvcResult saved = mockMvc.perform(route.update().apply(fetched[1]).header(HEADER, fetched[0])
+                    .with(as(route.actor()))).andReturn();
+            assertThat(saved.getResponse().getStatus()).as(route.label() + " 版あり "
+                    + saved.getResponse().getContentAsString()).isEqualTo(200);
+            assertThat(saved.getResponse().getHeader(HEADER)).isEqualTo("CLOSED");
+            List<String> returned = JsonPath.read(saved.getResponse().getContentAsString(), "$.data.permissions");
+            assertThat(returned).as(route.label() + " 応答に範囲外の名前が無い").containsExactly("MANAGE_SCHEDULES");
+            assertThat((Boolean) JsonPath.read(saved.getResponse().getContentAsString(),
+                    "$.data.restrictedByExtendedScope")).isTrue();
+            assertUnchanged(route);
+        }
+    }
+
+    @Test
+    @ExtendedScopeClosed
+    @DisplayName("S18: 更新の表示版ヘッダが OPEN／CLOSED 以外（小文字・空・複数）なら 400 FEATURE_GATE_003・保存値不変（3 経路）")
+    void 不正な値は400() throws Exception {
+        for (Route route : routes()) {
+            String[] fetched = fetch(route);
+            for (String[] values : List.of(new String[]{"closed"}, new String[]{""}, new String[]{"CLOSED", "CLOSED"})) {
+                MvcResult r = mockMvc.perform(route.update().apply(fetched[1]).header(HEADER, (Object[]) values)
+                        .with(as(route.actor()))).andReturn();
+                assertThat(r.getResponse().getStatus()).as(route.label() + " " + String.join(",", values))
+                        .isEqualTo(400);
+                assertThat(errorCode(r)).isEqualTo("FEATURE_GATE_003");
+                assertUnchanged(route);
+            }
+        }
     }
 }

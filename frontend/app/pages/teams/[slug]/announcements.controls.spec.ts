@@ -5,7 +5,7 @@ import AnnouncementsPage from '~/pages/teams/[slug]/announcements.vue'
 import { useAuthStore } from '~/stores/useAuthStore'
 import { toAnnouncementItem } from '~/utils/announcementAdapter'
 
-const state = vi.hoisted(() => ({ admin: false }))
+const state = vi.hoisted(() => ({ admin: false, role: null as string | null, permissions: [] as string[] }))
 // 実 BE 応答（authorId のみで author を持たない）を adapter に通した結果を一覧へ流す
 const raw = (id: number, title: string, authorId?: number) => ({
   id, scopeType: 'TEAM', scopeId: 10, sourceType: 'BLOG_POST', sourceId: id, isPinned: false, isRead: true, titleCache: title, authorId,
@@ -19,7 +19,10 @@ const feed = ref([
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 't' } }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
-mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: computed(() => state.admin), loadPermissions: vi.fn() }))
+mockNuxtImport('useRoleAccess', () => () => ({
+  isScopeAdmin: computed(() => state.admin), roleName: computed(() => state.role),
+  can: (permission: string) => state.permissions.includes(permission), loadPermissions: vi.fn(),
+}))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
 mockNuxtImport('useConfirm', () => () => ({ require: vi.fn() }))
 mockNuxtImport('useContentGateApi', () => () => ({ checkAccess: vi.fn() }))
@@ -66,6 +69,8 @@ function flags(id: number) {
 describe('D-3: チームお知らせ一覧のピン留め/解除の出し分け', () => {
   beforeEach(() => {
     state.admin = false
+    state.role = null
+    state.permissions = []
     useAuthStore().user = { id: 7, email: 'a@example.com', fullName: '私', profileImageUrl: null }
   })
   afterEach(() => { wrapper?.unmount(); wrapper = undefined })
@@ -82,6 +87,23 @@ describe('D-3: チームお知らせ一覧のピン留め/解除の出し分け'
     wrapper = await mountPage()
     for (const id of [1, 2, 3]) expect(flags(id)).toEqual({ pin: 'true', remove: 'true' })
   })
+
+  it('AC10 MANAGE_CONTENT を持つ DEPUTY_ADMIN は全項目でピン留めと解除ができる', async () => {
+    state.role = 'DEPUTY_ADMIN'
+    state.permissions = ['MANAGE_CONTENT']
+    wrapper = await mountPage()
+    for (const id of [1, 2, 3]) expect(flags(id)).toEqual({ pin: 'true', remove: 'true' })
+  })
+
+  it.each([['DEPUTY_ADMIN', []], ['MEMBER', ['MANAGE_CONTENT']]] as const)(
+    'AC10 %s（権限 %j）は管理できず、自分の項目の解除だけ', async (role, permissions) => {
+      state.role = role
+      state.permissions = [...permissions]
+      wrapper = await mountPage()
+      expect(flags(1)).toEqual({ pin: 'false', remove: 'true' })
+      expect(flags(2)).toEqual({ pin: 'false', remove: 'false' })
+      expect(flags(3)).toEqual({ pin: 'false', remove: 'false' })
+    })
 
   it('未ログイン（user なし）の非 ADMIN には何も出ない', async () => {
     useAuthStore().user = null

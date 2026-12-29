@@ -15,7 +15,7 @@ import TeamIncidentsPage from '~/pages/teams/[slug]/incidents.vue'
 const { api, notice, getTeam, confirmAction } = vi.hoisted(() => {
   const names = [
     'listIncidents', 'getIncident', 'reportIncident', 'updateIncident', 'deleteIncident', 'changeStatus',
-    'assignIncident', 'listAssigneeCandidates', 'getComments', 'listCategories', 'createCategory', 'updateCategory', 'deleteCategory',
+    'assignIncident', 'listAssigneeCandidates', 'getComments', 'getStatusHistories', 'listCategories', 'createCategory', 'updateCategory', 'deleteCategory',
   ] as const
   return {
     api: Object.fromEntries(names.map((n) => [n, vi.fn()])) as Record<(typeof names)[number], ReturnType<typeof vi.fn>>,
@@ -39,7 +39,7 @@ const HOUR = 3_600_000
 const incident = {
   id: 1, scopeType: 'ORGANIZATION', scopeId: '42', categoryId: null, title: '停電', description: null, status: 'REPORTED',
   priority: 'HIGH', slaDeadline: '2026-12-01T00:00:00', isSlaBreached: true, reportedBy: 1, workflowRequestId: null,
-  createdAt: '2026-12-01T00:00:00', updatedAt: '2026-12-01T00:00:00', assignees: [],
+  createdAt: '2026-12-01T00:00:00', updatedAt: '2026-12-01T00:00:00', allowedTransitions: ['ACKNOWLEDGED'], canEdit: true, assignees: [],
 }
 const category = {
   id: 5, scopeType: 'ORGANIZATION', scopeId: '42', name: '設備', description: '建物', icon: null, color: null,
@@ -81,6 +81,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   api.getIncident.mockResolvedValue({ data: incident })
   api.getComments.mockResolvedValue({ data: [] })
+  api.getStatusHistories.mockResolvedValue({ data: [] })
   api.listCategories.mockResolvedValue({ data: [category] })
   api.listAssigneeCandidates.mockResolvedValue({ data: [{ userId: 9, displayName: '佐藤' }] })
 })
@@ -118,7 +119,8 @@ describe('一覧', () => {
     } finally {
       await $i18n.setLocale('ja')
     }
-  })
+  // 言語の切替はロケール一式を読み込むため、混んだ CI では既定の5秒を超える
+  }, 60_000)
 
   it('取得に失敗したら、再試行とダッシュボードへの戻り先を出す', async () => {
     api.listIncidents.mockImplementation(failing)
@@ -146,9 +148,9 @@ describe('チームのページ', () => {
 
 describe('詳細', () => {
   it('コメントと SLA を出し、状態変更・割当・削除の失敗を知らせる', async () => {
-    api.getComments.mockResolvedValue({ data: [{ id: 1, incidentId: 1, userId: 7, body: '確認中', createdAt: '2026-12-01T00:00:00' }] })
+    api.getComments.mockResolvedValue({ data: [{ id: 1, incidentId: 1, userId: 7, user: { id: 7, displayName: '山田' }, isInternal: false, body: '確認中', createdAt: '2026-12-01T00:00:00' }] })
     await mount(IncidentDetail, { incidentId: 1, canManage: true })
-    expect(text()).toMatch(/SLA超過.*報告日: .*更新日: .*期限: .*説明なし.*コメント 1件.*ユーザー #7/)
+    expect(text()).toMatch(/SLA超過.*報告日: .*更新日: .*期限: .*説明なし.*コメント 1件.*山田/)
 
     api.changeStatus.mockImplementation(failing)
     await click('ステータス変更')

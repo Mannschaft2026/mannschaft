@@ -1,0 +1,304 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261020-1531",
+  "scope": "app",
+  "implementation": {
+    "pr": 6566,
+    "sha": "73ae17989cf582b16b05c92a32587192d9950c16",
+    "note": "本戦役は 3 本の PR で実装した（#6505、#6503、#6566 の順に並ぶ系譜は implementationLineage）。証拠の実装 PR は最後にマージした PR-A2 #6566 とする"
+  },
+  "implementationLineage": {
+    "prs": [
+      {
+        "pr": 6505,
+        "role": "PR-A1 サイドバーの表示条件・見えすぎ B〜D・番人",
+        "head": "e45374b5f5d29a9fc829f5a05aca1e8095067345",
+        "mergeCommit": "41eacf726a8b14528b210f8725ab91c9bc2a3ea4"
+      },
+      {
+        "pr": 6503,
+        "role": "PR-A3 認可の契約 IT",
+        "head": "6e999131207eaba82f3987b5b7b09cb0415b8d38",
+        "mergeCommit": "e087530e4e5c061172567610660aa1e53839f752"
+      },
+      {
+        "pr": 6566,
+        "role": "PR-A2 クイック確認の判定値（BE/FE）",
+        "head": "73ae17989cf582b16b05c92a32587192d9950c16",
+        "mergeCommit": "771403cc98deadf70a81c3273bc797f2c7130261"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1531-01",
+      "description": "FE: チーム（最大 56 項目）と組織（60 項目）の期待可視表と表示判定の結果が、入力の軸（ロール・委任・時給・学校権限・数値 ID・レンズ・機能の表示設定・閉鎖・モジュール）の総当たりで一致する。未知ロール・null・SA 単独は access の分岐より前で false",
+      "tests": [
+        {
+          "name": "SidebarVisibilityMatrix",
+          "evidence": "frontend/tests/unit/components/SidebarVisibilityMatrix.spec.ts"
+        },
+        {
+          "name": "期待可視表 fixture",
+          "evidence": "frontend/tests/unit/fixtures/sidebarVisibilityExpectations.ts"
+        },
+        {
+          "name": "useSidebarItemVisibility",
+          "evidence": "frontend/app/composables/useSidebarItemVisibility.spec.ts"
+        },
+        {
+          "name": "SidebarModuleReachabilityIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/template/SidebarModuleReachabilityIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1531-02",
+      "description": "FE: MEMBER の TeamSidebar を mount し、リンクと遷移ボタンが期待集合と一致する。MANAGE_CONTENT・SEND_NOTIFICATION 付きの MEMBER でも管理系の項目を出さない",
+      "tests": [
+        {
+          "name": "ScopeSidebarRoleMenus",
+          "evidence": "frontend/tests/unit/components/ScopeSidebarRoleMenus.spec.ts"
+        },
+        {
+          "name": "実機E2E（11 体のサイドバー全項目）",
+          "evidence": "docs/evidence/CMP-261020-1531-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1531-03",
+      "description": "BE: 対象 5 項目の操作ごとの許可と拒否（正当な許可を含む）をロール横断の契約 IT に固定する。確認通知は PR-A2、掲示板カテゴリ・組織の支払い・広告主・サイネージは PR-A3",
+      "tests": [
+        {
+          "name": "ScopeSidebarAuthzGapContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/ScopeSidebarAuthzGapContractIT.java"
+        },
+        {
+          "name": "OrganizationPaymentDeputyRefundContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/OrganizationPaymentDeputyRefundContractIT.java"
+        },
+        {
+          "name": "ConfirmableManageRoleMatrixContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/controller/ConfirmableManageRoleMatrixContractIT.java"
+        },
+        {
+          "name": "実機E2E（実 API 913 件）",
+          "evidence": "docs/evidence/CMP-261020-1531-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1531-04",
+      "description": "FE: 掲示板カテゴリの資格は ADMIN と MANAGE_CONTENT を持つ DEPUTY_ADMIN だけ。bulletin 無効・レンズ ON・URL 閉鎖・数値 ID 未解決では出さない。サイドバーと設定ハブの資格が一致する",
+      "tests": [
+        {
+          "name": "ScopeSidebarRoleMenus",
+          "evidence": "frontend/tests/unit/components/ScopeSidebarRoleMenus.spec.ts"
+        },
+        {
+          "name": "AdminLinksPhase3",
+          "evidence": "frontend/tests/unit/components/AdminLinksPhase3.spec.ts"
+        },
+        {
+          "name": "AdminSettingsHub.sidebar-parity",
+          "evidence": "frontend/app/components/admin/AdminSettingsHub.sidebar-parity.spec.ts"
+        },
+        {
+          "name": "AdminSettingsHub.menu",
+          "evidence": "frontend/app/components/admin/AdminSettingsHub.menu.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-1531-05",
+      "description": "BE/FE: クイック確認の資格は、サイドバー・middleware・回覧板の案内で /me/permissions の canManageConfirmable と一致する。明示の false を代用の式で上書きしない。再取得の失敗・スコープや本人の切替では false。例外: 閲覧上限超過（非公開チームで在籍を失いロールだけ残った人）は判定値 false だが、管理 API が在籍を確かめない差は CMP-261225-0301 で是正する",
+      "tests": [
+        {
+          "name": "MyPermissionsCanManageConfirmableIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/MyPermissionsCanManageConfirmableIT.java"
+        },
+        {
+          "name": "ConfirmableManageRoleMatrixContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/controller/ConfirmableManageRoleMatrixContractIT.java"
+        },
+        {
+          "name": "useRoleAccess",
+          "evidence": "frontend/app/composables/useRoleAccess.spec.ts"
+        },
+        {
+          "name": "confirmable-notification-guard-scope-not-found",
+          "evidence": "frontend/tests/unit/middleware/confirmable-notification-guard-scope-not-found.spec.ts"
+        },
+        {
+          "name": "teams circulation",
+          "evidence": "frontend/app/pages/teams/[slug]/circulation.spec.ts"
+        },
+        {
+          "name": "organizations circulation",
+          "evidence": "frontend/app/pages/organizations/[slug]/circulation.spec.ts"
+        },
+        {
+          "name": "ScopeSidebarRoleMenus",
+          "evidence": "frontend/tests/unit/components/ScopeSidebarRoleMenus.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-1531-06",
+      "description": "FE: 組織の支払い管理は ADMIN にだけ出す。payment が無効なら出さない",
+      "tests": [
+        {
+          "name": "ScopeSidebarRoleMenus",
+          "evidence": "frontend/tests/unit/components/ScopeSidebarRoleMenus.spec.ts"
+        },
+        {
+          "name": "org-sidebar ORG-SB-011〜013（CI の E2E 対象外。PR-A1 で手元実行）",
+          "evidence": "frontend/tests/e2e/organizations/org-sidebar.spec.ts"
+        },
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261020-1531-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1531-07a",
+      "description": "FE: permissions が空の MEMBER は access 項目 0、未知ロール・null は全項目 false、数値 ID が必要な項目は解決前と失敗時に 0（組織のシフト予算を除く）、権限グループが空の DEPUTY_ADMIN は委任なしと同じ",
+      "tests": [
+        {
+          "name": "SidebarVisibilityMatrix",
+          "evidence": "frontend/tests/unit/components/SidebarVisibilityMatrix.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-1531-12",
+      "description": "実機: 11 体 × チーム 2・組織 1 で、表示・直打ちの入口・画面操作 191 件・実 API 899 件・全項目の遷移 525 件をモックなしで確認し、不合格 0。基準との差は本行の意図した変更だけ",
+      "tests": [
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261020-1531-real.md"
+        },
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261020-1531-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1531-14",
+      "description": "FE: サイドバーの「ダッシュボード」を押すと、layout:team のページからもシェル配下からも /teams/{slug} へ遷移する",
+      "tests": [
+        {
+          "name": "TeamSidebarDashboardNavigation",
+          "evidence": "frontend/tests/unit/components/TeamSidebarDashboardNavigation.spec.ts"
+        },
+        {
+          "name": "実機E2E（子ページ 4 種 × 公開・非公開）",
+          "evidence": "docs/evidence/CMP-261020-1531-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1531-17",
+      "description": "性能: 表示項目の数を変えてもサイドバーの API 呼び出し回数は変わらず、判定値は /me/permissions の同じ応答に載せて呼び出しを増やさない",
+      "tests": [
+        {
+          "name": "ScopeSidebarRoleMenus",
+          "evidence": "frontend/tests/unit/components/ScopeSidebarRoleMenus.spec.ts"
+        },
+        {
+          "name": "useRoleAccess",
+          "evidence": "frontend/app/composables/useRoleAccess.spec.ts"
+        },
+        {
+          "name": "アリシゼーション（呼び出し回数の実測）",
+          "evidence": "docs/evidence/CMP-261020-1531-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52149735361,
+      "note": "PR #6566 head 73ae1798: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 52149735275,
+      "note": "PR #6566 head 73ae1798: Frontend — CI (PR Check) success"
+    },
+    {
+      "runId": 52149735224,
+      "note": "PR #6566 head 73ae1798: Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 52149735244,
+      "note": "PR #6566 head 73ae1798: PR 軽量検査 success"
+    },
+    {
+      "runId": 52149735255,
+      "note": "PR #6566 head 73ae1798: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 52149735367,
+      "note": "PR #6566 head 73ae1798: API Drift — Check (PR) success"
+    },
+    {
+      "runId": 52149735276,
+      "note": "PR #6566 head 73ae1798: 型定義自動生成チェック success"
+    },
+    {
+      "runId": 52149735237,
+      "note": "PR #6566 head 73ae1798: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 52149735238,
+      "note": "PR #6566 head 73ae1798: Lighthouse CI success"
+    },
+    {
+      "runId": 52149735371,
+      "note": "PR #6566 head 73ae1798: Task-List PR Gate (trigger) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6566"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261020-1531-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261020-1531-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "修正前は、クイック確認が委任なしの DEPUTY_ADMIN にメニューでは出るのに入口で拒否され、SEND_NOTIFICATION を持つ MEMBER は入口を通るのに送信が 403 だった",
+      "test": "useRoleAccess / MyPermissionsCanManageConfirmableIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6566",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/MyPermissionsCanManageConfirmableIT.java"
+    },
+    {
+      "description": "修正前は、掲示板カテゴリ管理が委任なしの DEPUTY_ADMIN にも出て、操作すると 403 だった",
+      "test": "ScopeSidebarRoleMenus / AdminLinksPhase3",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6505",
+      "greenEvidence": "frontend/tests/unit/components/ScopeSidebarRoleMenus.spec.ts"
+    },
+    {
+      "description": "修正前は、ADMIN 限定の組織の支払い管理が MEMBER・DEPUTY_ADMIN にも出ていた",
+      "test": "ScopeSidebarRoleMenus",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6505",
+      "greenEvidence": "frontend/tests/unit/components/ScopeSidebarRoleMenus.spec.ts"
+    },
+    {
+      "description": "修正前は、チームのサイドバーの「ダッシュボード」を押しても何も起きなかった",
+      "test": "TeamSidebarDashboardNavigation",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6505",
+      "greenEvidence": "frontend/tests/unit/components/TeamSidebarDashboardNavigation.spec.ts"
+    }
+  ]
+}

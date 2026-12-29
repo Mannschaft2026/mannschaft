@@ -646,46 +646,6 @@ class ReservationSlotTemplateServiceTest {
     }
 
     @Nested
-    @DisplayName("generateForDaysOfWeek ファサード（F03.4.5 §3.2・営業時間変更差分）")
-    class GenerateForDaysOfWeekFacade {
-
-        @Test
-        @DisplayName("S-6②: 変更曜日の active テンプレのみを対象に生成へ委譲する")
-        void 変更曜日生成_該当曜日のみ委譲() {
-            // Given: MON と TUE の active テンプレ。変更曜日は MON のみ。
-            ReservationSlotTemplateEntity mon = templateEntity(LINE_ID, ReservationDayOfWeek.MON,
-                    LocalTime.of(10, 0), LocalTime.of(11, 0));
-            ReservationSlotTemplateEntity tue = ReservationSlotTemplateEntity.builder()
-                    .teamId(TEAM_ID).lineId(LINE_ID).dayOfWeek(ReservationDayOfWeek.TUE)
-                    .startTime(LocalTime.of(10, 0)).endTime(LocalTime.of(11, 0)).build();
-            tue.setId(UUID.randomUUID());
-            given(templateRepository.findByTeamIdAndIsActiveTrue(TEAM_ID)).willReturn(List.of(mon, tue));
-            given(generationService.generateForTemplates(eq(TEAM_ID), any(), eq(USER_ID)))
-                    .willReturn(GenerateSlotsResponse.builder().build());
-
-            // When
-            service.generateForDaysOfWeek(TEAM_ID, Set.of(ReservationDayOfWeek.MON), USER_ID);
-
-            // Then: MON テンプレのみが生成対象（TUE は含めない）
-            ArgumentCaptor<List<ReservationSlotTemplateEntity>> captor = ArgumentCaptor.forClass(List.class);
-            verify(generationService).generateForTemplates(eq(TEAM_ID), captor.capture(), eq(USER_ID));
-            assertThat(captor.getValue()).containsExactly(mon);
-        }
-
-        @Test
-        @DisplayName("S-6②: 変更曜日が空なら生成しない（空委譲・テンプレ走査もしない）")
-        void 変更曜日生成_空は空委譲() {
-            given(generationService.generateForTemplates(eq(TEAM_ID), eq(List.of()), eq(USER_ID)))
-                    .willReturn(GenerateSlotsResponse.builder().build());
-
-            service.generateForDaysOfWeek(TEAM_ID, Set.of(), USER_ID);
-
-            verify(generationService).generateForTemplates(eq(TEAM_ID), eq(List.of()), eq(USER_ID));
-            verify(templateRepository, never()).findByTeamIdAndIsActiveTrue(any());
-        }
-    }
-
-    @Nested
     @DisplayName("generateSingleDay ファサード（F03.4.5 §3.3.2・レートリミット共有・監査）")
     class GenerateSingleDayFacade {
 

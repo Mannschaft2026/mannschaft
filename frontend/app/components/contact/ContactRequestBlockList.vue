@@ -4,6 +4,7 @@ import type { ContactRequestBlockResponse } from '~/types/contact'
 const contactApi = useContactApi()
 const { captureQuiet } = useErrorReport()
 const notification = useNotification()
+const { t } = useI18n()
 const { formatDate } = useDatetime()
 
 const blocks = ref<ContactRequestBlockResponse[]>([])
@@ -25,10 +26,10 @@ async function remove(blockedUserId: number) {
   try {
     await contactApi.removeRequestBlock(blockedUserId)
     blocks.value = blocks.value.filter((b) => b.blockedUser.id !== blockedUserId)
-    notification.success('拒否設定を解除しました')
+    notification.success(t('contact_pages.blocks.removed'))
   } catch (e) {
     captureQuiet(e, { context: 'ContactRequestBlockList: 拒否解除' })
-    notification.error('解除に失敗しました')
+    notification.error(t('contact_pages.blocks.remove_failed'))
   }
 }
 
@@ -42,13 +43,12 @@ onMounted(fetchBlocks)
 <template>
   <div class="flex flex-col gap-3">
     <p class="text-sm text-surface-500">
-      申請事前拒否リストに登録したユーザーからの連絡先追加申請は、自動的に無視されます。
-      相手には通知されません。
+      {{ $t('contact_pages.blocks.description') }}
     </p>
 
     <PageLoading v-if="loading" />
 
-    <DashboardEmptyState v-else-if="blocks.length === 0" message="申請を事前拒否しているユーザーはいません" />
+    <DashboardEmptyState v-else-if="blocks.length === 0" :message="$t('contact_pages.blocks.empty')" />
 
     <div v-else class="flex flex-col gap-2">
       <div
@@ -66,10 +66,10 @@ onMounted(fetchBlocks)
           <div v-if="block.blockedUser.contactHandle" class="text-xs text-surface-400">
             @{{ block.blockedUser.contactHandle }}
           </div>
-          <div class="text-xs text-surface-400">{{ formatBlockDate(block.createdAt) }}に設定</div>
+          <div class="text-xs text-surface-400">{{ $t('contact_pages.blocks.set_on', { date: formatBlockDate(block.createdAt) }) }}</div>
         </div>
         <Button
-          label="解除"
+          :label="$t('contact_pages.blocks.remove')"
           size="small"
           severity="secondary"
           outlined

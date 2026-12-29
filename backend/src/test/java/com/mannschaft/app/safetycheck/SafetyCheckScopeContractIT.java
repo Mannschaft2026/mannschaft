@@ -55,7 +55,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li><b>bare id EP</b>（詳細 / テンプレート詳細 / テンプレート更新 / フォローアップ更新）:
  *       entity を fetch し <b>entity 由来スコープ</b>で判定。<b>非メンバーは 404</b>（存在秘匿。
  *       部外者も別団体 ADMIN の越境も区別不能なため同一に収束）、
- *       <b>メンバーだが非 ADMIN の管理操作は 403</b>（当該メンバーは参照系で既に存在を知るため）。</li>
+ *       <b>メンバーだが非 ADMIN のテンプレート更新は 403</b>（当該メンバーは参照系で既に存在を知るため）。
+ *       フォローアップ更新は、メンバーにも存在を見せない（要支援者の有無が分かるため）ので 404。</li>
  * </ul>
  */
 @AutoConfigureMockMvc(addFilters = false)
@@ -537,13 +538,14 @@ class SafetyCheckScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("メンバーだが非ADMINは403")
-        void 非ADMINメンバーは403() throws Exception {
+        @DisplayName("メンバーでも非ADMINは404（要支援者の有無を見分けさせない）")
+        void 非ADMINメンバーは404() throws Exception {
             setAuth(memberAId);
             mockMvc.perform(patch("/api/v1/safety-checks/followups/{id}", followupAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(resolveBody())))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SAFETY_008"));
         }
 
         @Test

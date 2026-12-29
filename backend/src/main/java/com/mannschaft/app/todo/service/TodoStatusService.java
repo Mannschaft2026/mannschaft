@@ -2,11 +2,13 @@ package com.mannschaft.app.todo.service;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.todo.TodoErrorCode;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.TodoStatus;
+import com.mannschaft.app.todo.TodoStatusBucket;
 import com.mannschaft.app.todo.dto.BulkStatusChangeRequest;
 import com.mannschaft.app.todo.dto.BulkStatusChangeResponse;
 import com.mannschaft.app.todo.dto.ProjectResponse;
@@ -25,9 +27,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * TODOステータスサービス。ステータス遷移・一括変更を担当する。
@@ -61,7 +66,21 @@ public class TodoStatusService {
     @Transactional
     public ApiResponse<TodoStatusChangeResponse> changeStatus(Long todoId,
                                                                TodoStatusChangeRequest request, Long userId) {
+        TodoMutationScope mutationScope = request.getMutationScope();
+        if (request.getAuthorizationScope() != null) {
+            if (mutationScope == null) {
+                throw new BusinessException(CommonErrorCode.COMMON_002);
+            }
+            todoService.lockMutationScopes(request.getAuthorizationScope(), mutationScope);
+        } else if (mutationScope != null) {
+            todoService.lockMutationScope(mutationScope);
+        }
         TodoEntity todo = todoService.findTodoOrThrow(todoId);
+        if (mutationScope != null) {
+            todoService.requireSameMutationScope(todo.getScopeType(), todo.getScopeId(), mutationScope);
+        } else if (todo.getScopeType() != TodoScopeType.PERSONAL) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
         // CMP-261202-1548 ALZ-1: シフト側で取り消されたシフト ToDo の状態変更は 409（status / toggle / ラベル指定の共通入口）
         todoService.assertNotCancelledShiftTodo(todo);
         // F02.7: ロック中 TODO のステータス変更は 423 Locked
@@ -88,9 +107,9 @@ public class TodoStatusService {
             }
             todo.changeStatusWithLabel(newStatus, labelId, userId);
         } else {
-            // 後方互換: status のみ指定。ラベルは更新しない。
+            // status のみ指定: 現ラベルのバケットが新 status と食い違うときだけラベルを外す（F02.3.1 §5.1）
             newStatus = EnumInputParser.parse(TodoStatus.class, request.getStatus(), "status");
-            todo.changeStatus(newStatus, userId);
+            todo.changeStatus(newStatus, currentLabelBuckets(List.of(todo)).get(todo.getStatusLabelId()), userId);
         }
 
         todo = todoRepository.save(todo);
@@ -142,6 +161,12 @@ public class TodoStatusService {
     @Transactional
     public BulkStatusChangeResponse bulkChangeStatus(
             TodoScopeType scopeType, Long scopeId, BulkStatusChangeRequest request, Long userId) {
+        TodoMutationScope mutationScope = request.getMutationScope();
+        if (mutationScope == null) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        todoService.requireSameMutationScope(scopeType, scopeId, mutationScope);
+        todoService.lockMutationScope(mutationScope);
         if (request.getTodoIds().size() > MAX_BULK_SIZE) {
             throw new BusinessException(TodoErrorCode.BULK_SIZE_EXCEEDED);
         }
@@ -152,7 +177,7 @@ public class TodoStatusService {
         // 絞り込む。scopeType/scopeId 不一致（他チーム/組織の id 混入）は対象から除外し、越境変更を封じる。
         List<TodoEntity> todos = todoRepository.findByIdInAndDeletedAtIsNull(request.getTodoIds()).stream()
                 .filter(t -> t.getScopeType() == scopeType
-                        && java.util.Objects.equals(t.getScopeId(), scopeId))
+                        && Objects.equals(t.getScopeId(), scopeId))
                 .toList();
 
         // F02.7: ロック中 TODO をスキップする。
@@ -169,9 +194,12 @@ public class TodoStatusService {
             log.warn("bulkChangeStatus: ロック中TODOをスキップ skippedIds={}", skippedLockedIds);
         }
 
+        // ラベルは対象全件ぶんを1回で引く（N+1 防止）
+        Map<Long, TodoStatusBucket> labelBuckets = currentLabelBuckets(processable);
+
         List<TodoStatusChangeResponse> responses = processable.stream().map(todo -> {
             TodoStatus oldStatus = todo.getStatus();
-            todo.changeStatus(newStatus, userId);
+            todo.changeStatus(newStatus, labelBuckets.get(todo.getStatusLabelId()), userId);
             todoRepository.save(todo);
 
             TodoStatusChangeResponse.ProjectProgress projectProgress = null;
@@ -203,5 +231,23 @@ public class TodoStatusService {
         }).toList();
 
         return new BulkStatusChangeResponse(responses, skippedLockedIds);
+    }
+
+    /**
+     * TODO に付いている現ラベルのバケットを一括で引く（ラベル ID → バケット）。
+     * ラベル無し・削除済みラベルは含まない。ラベルを持つ TODO が無ければ問い合わせない。
+     */
+    private Map<Long, TodoStatusBucket> currentLabelBuckets(List<TodoEntity> todos) {
+        Set<Long> labelIds = todos.stream()
+                .map(TodoEntity::getStatusLabelId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        // NULL キーで引かれるため、NULL を許さない Map.of() ではなく HashMap を返す
+        Map<Long, TodoStatusBucket> buckets = new HashMap<>();
+        if (!labelIds.isEmpty()) {
+            todoStatusLabelService.findActiveByIds(labelIds)
+                    .forEach(label -> buckets.put(label.getId(), label.getBucket()));
+        }
+        return buckets;
     }
 }

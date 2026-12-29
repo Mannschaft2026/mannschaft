@@ -1,5 +1,7 @@
 package com.mannschaft.app.school;
 
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
+import org.junit.jupiter.api.AfterEach;
 import com.mannschaft.app.family.CareCategory;
 import com.mannschaft.app.family.CareLinkInvitedBy;
 import com.mannschaft.app.family.CareLinkStatus;
@@ -82,6 +84,16 @@ import static org.mockito.Mockito.verify;
 @DisplayName("Issue #2990 L6 school 出欠通知のトランザクション境界（実DB）")
 class SchoolAttendanceNotificationTransactionIT extends AbstractMySqlIntegrationTest {
 
+    private Long lifecycleFixtureTeamId;
+
+    @AfterEach
+    void clearOwnedLifecycleLock() {
+        if (lifecycleFixtureTeamId != null) {
+            transactionTemplate.executeWithoutResult(status ->
+                    ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", lifecycleFixtureTeamId));
+        }
+    }
+
     @Autowired
     private DailyAttendanceService dailyAttendanceService;
 
@@ -117,6 +129,7 @@ class SchoolAttendanceNotificationTransactionIT extends AbstractMySqlIntegration
         long student3 = teamId + 13L;
         LocalDate date = LocalDate.of(2026, 5, 11);
 
+        lifecycleFixtureTeamId = teamId;
         insertHomeroomOperatorAndStudents(teamId, operatorId, student1, student2, student3);
 
         // 生徒 1 人目の保護者通知から失敗させる。是正前はここで業務TXごと落ちる。
@@ -128,7 +141,7 @@ class SchoolAttendanceNotificationTransactionIT extends AbstractMySqlIntegration
                 entry(student2, AttendanceStatus.ABSENT),
                 entry(student3, AttendanceStatus.PARTIAL)));
 
-        assertThatCode(() -> dailyAttendanceService.submitDailyRollCall(teamId, request, operatorId))
+        assertThatCode(() -> dailyAttendanceService.submitDailyRollCall(teamId, request, operatorId, 0L))
                 .as("保護者通知の失敗が業務メソッドの外へ伝播してはならない")
                 .doesNotThrowAnyException();
 

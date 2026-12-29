@@ -25,6 +25,15 @@
       "recipients": "あて先",
       "no_recipients": "あて先がありません",
       "attachments": "添付ファイル",
+      "attachment": {
+        "unnamed": "名称未設定の添付ファイル",
+        "download_label": "{name} を保存",
+        "preparing": "準備中…",
+        "preparing_label": "{name} の保存を準備中",
+        "download_failed": "添付ファイルを保存できませんでした。もう一度お試しください。",
+        "list_failed": "添付ファイルを取得できませんでした。",
+        "retry": "再試行"
+      },
       "comments": "コメント",
       "no_comments": "コメントはまだありません",
       "stamp": {
@@ -106,6 +115,14 @@
       }
     },
     "list": {
+      "activate": {
+        "button": "配布開始",
+        "confirm_title": "回覧の配布開始",
+        "confirm_message": "「{title}」の配布を開始しますか？",
+        "accept": "配布を開始する",
+        "success": "配布を開始しました",
+        "failed": "配布の開始に失敗しました"
+      },
       "back": "戻る",
       "cancel": {
         "button": "取消",

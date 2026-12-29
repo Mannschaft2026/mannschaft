@@ -1,0 +1,45 @@
+{
+  "settings_pages": {
+    "appearance": {
+      "title": "Configuración de apariencia",
+      "preview": "Vista previa",
+      "card_preview": "Vista previa de la tarjeta",
+      "card_preview_note": "Se aplican el color de fondo y el tema seleccionados",
+      "tag": "Etiqueta {n}",
+      "save": "Guardar configuración"
+    },
+    "email": {
+      "sent_description": "Se ha enviado un correo de confirmación a {email}. Haga clic en el enlace del correo para completar el cambio."
+    },
+    "login_history": {
+      "load_error": "No se pudo cargar el historial de inicio de sesión",
+      "webauthn_login": "Inicio de sesión con WebAuthn",
+      "webauthn_login_failed": "Error de inicio de sesión con WebAuthn",
+      "logout_session": "Cierre de una sesión",
+      "logout_all_sessions": "Cierre de todas las sesiones",
+      "token_reuse": "Reutilización de token detectada",
+      "device_changed": "Cambio de dispositivo detectado",
+      "new_device": "Inicio de sesión desde un dispositivo nuevo",
+      "from": "Desde",
+      "to": "Hasta",
+      "clear": "Borrar"
+    },
+    "profile": {
+      "handle_saved": "Se ha configurado el {'@'}identificador",
+      "handle_error": "No se pudo configurar el identificador",
+      "title": "Configuración del perfil",
+      "email_note": "Para cambiar su dirección de correo, póngase en contacto con el servicio de asistencia",
+      "handle_section": "{'@'}identificador",
+      "handle_description": "Si configura un {'@'}identificador, otros usuarios podrán encontrarle y añadirle a sus contactos."
+    },
+    "security": {
+      "load_error": "No se pudo cargar la información de seguridad"
+    },
+    "social_profiles": {
+      "load_error": "No se pudieron cargar los perfiles",
+      "visibility_saved": "Visibilidad de la lista de seguidos actualizada",
+      "visibility_error": "No se pudo actualizar la visibilidad",
+      "visibility_description": "Elija quién puede ver sus listas de seguidos y seguidores"
+    }
+  }
+}

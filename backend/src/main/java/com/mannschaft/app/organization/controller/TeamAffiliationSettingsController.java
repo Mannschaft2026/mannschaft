@@ -37,7 +37,7 @@ public class TeamAffiliationSettingsController {
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "チーム加盟の申請受付設定の閲覧は中核の所属管理機能として常時提供する")
     @GetMapping("/team-affiliation-settings")
-    @Operation(summary = "チーム加盟の申請受付・グループ設定の取得（組織 ADMIN。SYSTEM_ADMIN は閲覧のみ）")
+    @Operation(summary = "チーム加盟の申請受付・グループ設定の取得（組織 ADMIN）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
             description = "組織は見えるが ADMIN ではない（COMMON_002）")
@@ -55,7 +55,7 @@ public class TeamAffiliationSettingsController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功（GET と同じ形）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "入力不備")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
-            description = "組織は見えるが ADMIN ではない（SYSTEM_ADMIN を含む。COMMON_002）")
+            description = "組織は見えるが ADMIN ではない（所属の無い SYSTEM_ADMIN を含む。COMMON_002）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
             description = "組織が存在しない・見えない（どちらも ORG_001。区別しない）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "422",

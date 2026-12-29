@@ -22,8 +22,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -141,6 +143,7 @@ public class PropertyWorkPackageService {
                                             WorkPackageRequest req) {
         validateScope(scopeType, scopeId);
         validateRequest(req);
+        SanitizedTexts texts = sanitizeTexts(req);
 
         // 業者割当: vendorId が指定されている場合は snapshot も同時保存
         // IDOR 防止: 同一 scope の vendor のみ参照可（VendorService 側で検証）
@@ -156,11 +159,11 @@ public class PropertyWorkPackageService {
                 .dwellingUnitId(req.dwellingUnitId())
                 .workType(req.workType())
                 .category(req.category())
-                .title(HtmlSanitizer.sanitizePlainText(req.title()))
-                .description(HtmlSanitizer.sanitizeBasic(req.description()))
+                .title(texts.title())
+                .description(texts.description())
                 .incidentId(req.incidentId())
                 .incidentDate(req.incidentDate())
-                .incidentNarrative(HtmlSanitizer.sanitizeBasic(req.incidentNarrative()))
+                .incidentNarrative(texts.incidentNarrative())
                 .plannedStartDate(req.plannedStartDate())
                 .plannedEndDate(req.plannedEndDate())
                 .actualStartDate(req.actualStartDate())
@@ -201,17 +204,14 @@ public class PropertyWorkPackageService {
     public PropertyWorkPackageEntity update(Long packageId, Long updatedBy, WorkPackageRequest req) {
         PropertyWorkPackageEntity entity = findPackageOrThrow(packageId);
         validateRequest(req);
+        SanitizedTexts texts = sanitizeTexts(req);
 
-        entity.updateBasicInfo(
-                HtmlSanitizer.sanitizePlainText(req.title()),
-                HtmlSanitizer.sanitizeBasic(req.description()),
-                req.category());
+        entity.updateBasicInfo(texts.title(), texts.description(), req.category());
         entity.updatePlannedDates(req.plannedStartDate(), req.plannedEndDate());
         entity.updateActualDates(req.actualStartDate(), req.actualEndDate());
         entity.updateAmounts(req.estimatedAmount(), req.contractAmount(), req.actualAmount());
         entity.updateWarrantyUntil(req.warrantyUntil());
-        entity.updateIncidentInfo(req.incidentId(), req.incidentDate(),
-                HtmlSanitizer.sanitizeBasic(req.incidentNarrative()));
+        entity.updateIncidentInfo(req.incidentId(), req.incidentDate(), texts.incidentNarrative());
         entity.updateTags(serializeTags(req.tags()));
         entity.recordUpdatedBy(updatedBy);
 
@@ -366,15 +366,20 @@ public class PropertyWorkPackageService {
      *
      * <p>設計書 §5.2 により、Incident 確定時に {@code workType=INCIDENT} の
      * パッケージを {@code status=PLANNED} で自動生成する。</p>
+     *
+     * <p>サニタイズで伸びたタイトル・経緯が列の上限を超えるときは、収まる長さに縮めて末尾に {@code …} を付ける
+     * （全文は Incident 側に残る）。</p>
+     *
+     * <p>発行元のコミット後（{@code AFTER_COMMIT}）に呼ばれるため、必ず {@code REQUIRES_NEW} で動かす。
+     * 既定の {@code REQUIRED} では完了済みのトランザクションに参加し、書き込みがコミットされない。</p>
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Optional<PropertyWorkPackageEntity> createFromIncident(
             Long incidentId, String scopeType, Long scopeId, Long createdBy,
             String title, LocalDate incidentDate, String incidentNarrative) {
         // 重複チェック: 既に同一 incidentId のパッケージがあればスキップ
-        Optional<PropertyWorkPackageEntity> existing =
-                packageRepository.findByIncidentIdAndDeletedAtIsNull(incidentId);
-        if (existing.isPresent()) {
+        // （一意制約は無く、パッケージ API からも同じ incidentId で作れるため、複数件ありうる）
+        if (packageRepository.existsByIncidentIdAndDeletedAtIsNull(incidentId)) {
             log.debug("F07.6 Incident 起点パッケージは既存のためスキップ: incidentId={}", incidentId);
             return Optional.empty();
         }
@@ -384,10 +389,11 @@ public class PropertyWorkPackageService {
                 .scopeType(scopeType)
                 .scopeId(scopeId)
                 .workType(WorkType.INCIDENT)
-                .title(HtmlSanitizer.sanitizePlainText(title))
+                .title(SanitizedTextLimiter.plainTextWithin(title, TITLE_MAX_LENGTH))
                 .incidentId(incidentId)
                 .incidentDate(incidentDate)
-                .incidentNarrative(HtmlSanitizer.sanitizeBasic(incidentNarrative))
+                .incidentNarrative(SanitizedTextLimiter.basicHtmlWithin(
+                        incidentNarrative, SanitizedTextLimiter.TEXT_MAX_BYTES))
                 .currency("JPY")
                 .isDisclosable(true)
                 .visibility(WorkPackageVisibility.ADMINS_ONLY)
@@ -585,6 +591,38 @@ public class PropertyWorkPackageService {
         if (req.currency() != null && !req.currency().matches("^[A-Z]{3}$")) {
             throw new BusinessException(PropertyHistoryErrorCode.PROPERTY_004);
         }
+    }
+
+    /** サニタイズ済みで、DB の列に収まることを確かめた文字列。 */
+    private record SanitizedTexts(String title, String description, String incidentNarrative) {}
+
+    /**
+     * 自由入力をサニタイズし、結果が DB の列に収まることを確かめる。
+     *
+     * <p>サニタイズは {@code &} を {@code &amp;} へ、閉じ忘れたタグを補完した形へ伸ばすため、
+     * {@link #validateRequest} の文字数上限を守った入力でも列を超えることがある。
+     * 手動入力なので黙って縮めず、入力エラーとして本人に直してもらう。</p>
+     *
+     * @throws BusinessException PROPERTY_004（サニタイズ後に列の上限を超える）
+     */
+    private SanitizedTexts sanitizeTexts(WorkPackageRequest req) {
+        String title = HtmlSanitizer.sanitizePlainText(req.title());
+        // VARCHAR(200) はコードポイント単位で数える
+        if (title.codePointCount(0, title.length()) > TITLE_MAX_LENGTH) {
+            throw new BusinessException(PropertyHistoryErrorCode.PROPERTY_004);
+        }
+        return new SanitizedTexts(title,
+                sanitizeForTextColumn(req.description()),
+                sanitizeForTextColumn(req.incidentNarrative()));
+    }
+
+    private String sanitizeForTextColumn(String input) {
+        String sanitized = HtmlSanitizer.sanitizeBasic(input);
+        if (sanitized != null && sanitized.getBytes(StandardCharsets.UTF_8).length
+                > SanitizedTextLimiter.TEXT_MAX_BYTES) {
+            throw new BusinessException(PropertyHistoryErrorCode.PROPERTY_004);
+        }
+        return sanitized;
     }
 
     private void validateAmount(Long amount) {

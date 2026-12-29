@@ -17,6 +17,7 @@
     "all_announcements": "All Announcements",
     "display_in_announcement": "Show in Announcement Widget",
     "display_in_announcement_hint": "Will be displayed prominently at the top of the dashboard.",
+    "toggle_offline": "You cannot change this while offline",
     "pin": "Pin",
     "unpin": "Unpin",
     "pin_titled": "Pin \"{title}\"",

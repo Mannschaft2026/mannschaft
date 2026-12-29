@@ -372,6 +372,8 @@ class ShiftTodoAssigneeCompletionContractIT extends AbstractMySqlIntegrationTest
         Long tEnded = insertShiftTodo(ended, aId, DAY, "OPEN");
         Long tEndedNow = insertShiftTodo(endedNow, bId, DAY, "OPEN");
         Long tEndedInProgress = insertShiftTodo(endedInProgress, bId, DAY, "IN_PROGRESS");
+        // CMP-261227-0056 AC-16: SYSTEM「着手中」の札を付けておく（自動完了で外れること）
+        jdbcTemplate.update("UPDATE todos SET status_label_id = 2 WHERE id = ?", tEndedInProgress);
 
         ShiftSlotTodoCompletionBatchService batch = completionBatch(NOW);
         runUntil(() -> batch.completeEndedShiftTodos(500),
@@ -379,6 +381,8 @@ class ShiftTodoAssigneeCompletionContractIT extends AbstractMySqlIntegrationTest
 
         assertThat(todoStatus(tEnded)).isEqualTo("COMPLETED");
         assertThat(todoStatus(tEndedInProgress)).isEqualTo("COMPLETED");
+        assertThat(jdbcTemplate.queryForObject("SELECT status_label_id FROM todos WHERE id = ?",
+                Long.class, tEndedInProgress)).as("完了したのに「着手中」の札を残さない").isNull();
         assertThat(todoStatus(tEndedNow)).as("終了時刻ちょうどは終了済み").isEqualTo("COMPLETED");
         assertThat(todoStatus(tLive)).as("終了前は OPEN のまま（生 SQL だと終了 06:00 に見えて誤って完了する）")
                 .isEqualTo("OPEN");
