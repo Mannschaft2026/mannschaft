@@ -1,0 +1,12 @@
+{
+  "id": "C-cb81e46a-c81f-4bad-b50e-9d62667ff23e",
+  "cmp": "CMP-260905-2214",
+  "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1",
+  "paths": [
+    "frontend/tests/unit/pages/shift/shift-detail-pages.spec.ts",
+    "frontend/tests/unit/utils/localDate.spec.ts"
+  ],
+  "summary": "シフト詳細の日付列を共通の書式にするのに合わせた既存テストの更新",
+  "claimedAt": "2026-12-29T04:16:14.289Z",
+  "reviewAt": "2026-12-30T04:16:14.289Z"
+}
