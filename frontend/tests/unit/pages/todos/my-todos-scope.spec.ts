@@ -488,4 +488,51 @@ describe('一覧', () => {
     expect(calls()).toHaveLength(before)
     expect(has(w, 'todo-label-load-error')).toBe(true)
   })
+
+  // CMP-261227-0843: ホバーの無い端末でも削除ボタンが見え、押しても消せないスコープには出さない
+  const deleteButton = (w: VueWrapper, id: number) => w.find(`[data-testid="todo-delete-${id}"]`)
+
+  it('CMP-261227-0843: 個人の行の削除ボタンはホバー前から見え、押すと1回だけ削除され、元に戻すと復活する', async () => {
+    rows = [row(1, 'PERSONAL'), row(2, 'PERSONAL', { status: 'COMPLETED' })]
+    const w = await render()
+    for (const id of [1, 2]) {
+      expect(deleteButton(w, id).classes().filter(name => /(^|:)(opacity-|invisible|hidden)/.test(name))).toEqual([])
+      expect(deleteButton(w, id).classes()).toEqual(expect.arrayContaining(['min-h-11', 'min-w-11']))
+    }
+    await remove(w, 1)
+    expect(calls().filter(c => c.method === 'DELETE').map(c => c.url)).toEqual(['/api/v1/todos/1'])
+    expect(shown(w)).toEqual(['T2'])
+    expect(push).not.toHaveBeenCalled()
+    await showUndoToast.mock.calls[0]![0].onUndo()
+    await flushPromises()
+    expect(shown(w)).toEqual(['T1', 'T2'])
+  })
+
+  it('CMP-261227-0843: チーム・組織の行には削除ボタンが無い', async () => {
+    rows = [row(1, 'PERSONAL'), row(2, 'TEAM'), row(3, 'ORGANIZATION'), row(4, 'TEAM', { scopeId: null, scopeSlug: null })]
+    const w = await render()
+    expect([1, 2, 3, 4].map(id => deleteButton(w, id).exists())).toEqual([true, false, false, false])
+  })
+
+  it.each([
+    ['削除ボタン', '[data-testid="todo-delete-1"]'],
+    ['ラベルの札', '[aria-label="ステータスラベルを変更"]'],
+    ['チェックボックス', 'input[type="checkbox"]'],
+  ])('CMP-261227-0843: %s の Enter・Space は行の遷移に取られず、ボタン本来の動きを止めない', async (_, selector) => {
+    rows = [row(1, 'PERSONAL')]
+    const w = await render()
+    for (const key of ['Enter', ' ']) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      card(w, 1).get(selector).element.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(false)
+    }
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('CMP-261227-0843: 行自身の Enter・Space では詳細へ移る', async () => {
+    rows = [row(1, 'PERSONAL')]
+    const w = await render()
+    for (const key of ['Enter', ' ']) await card(w, 1).trigger('keydown', { key })
+    expect(push.mock.calls).toEqual([['/todos/1'], ['/todos/1']])
+  })
 })
