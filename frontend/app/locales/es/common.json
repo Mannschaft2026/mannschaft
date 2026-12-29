@@ -492,7 +492,9 @@
     "ROLE_011": "Ya existe una oferta de transferencia activa",
     "ROLE_012": "La oferta de transferencia ya se ha resuelto o no es válida",
     "ROLE_013": "No se encontró el destino",
-    "ROLE_014": "No puedes transferirte la administración a ti mismo"
+    "ROLE_014": "No puedes transferirte la administración a ti mismo",
+    "ADMIN_010": "El servicio está en modo de solo lectura. Vuelva a intentar guardar o modificar cuando termine el mantenimiento.",
+    "ADMIN_011": "El servicio está en mantenimiento. Inténtelo de nuevo más tarde."
   },
   "annual_plan": {
     "title": "Plan anual de eventos",
@@ -4216,5 +4218,27 @@
     "reloaded": "Las funciones disponibles han cambiado, así que se ha vuelto a cargar la pantalla. Revise el contenido e inténtelo de nuevo.",
     "resynced_retry": "Se han vuelto a cargar los datos más recientes. Repita la operación.",
     "resync_failed": "No se han podido volver a cargar los datos más recientes, así que no se ha enviado nada. Espere un momento e inténtelo de nuevo."
+  },
+  "maintenance_mode": {
+    "screen": {
+      "title": "En mantenimiento",
+      "description": "Disculpe las molestias. Esta pantalla volverá automáticamente cuando termine el mantenimiento.",
+      "ends_at": "Fin previsto: {time}",
+      "admin_link": "Abrir el modo de funcionamiento",
+      "operator_login": "Acceso de operadores"
+    },
+    "banner": {
+      "read_only": "El servicio está en modo de solo lectura. No se puede guardar ni modificar.",
+      "upcoming": "Aviso de mantenimiento",
+      "period": "{start} – {end}",
+      "stopped": "El servicio no está disponible en este momento, salvo para las tareas del operador."
+    },
+    "mode": {
+      "read_only": "Solo lectura",
+      "maintenance": "Mantenimiento total"
+    },
+    "toast": {
+      "read_only": "No se pudo guardar"
+    }
   }
 }

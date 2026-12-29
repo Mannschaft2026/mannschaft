@@ -104,6 +104,8 @@ export default defineConfig({
         // 求人の公開データを作るため、廃棄専用 DB を使う専用設定でのみ実行する。
         '**/real/cmp-261127-1119-job-draft.real.spec.ts',
         '**/real/team-restore-ui.spec.ts',
+        // CMP-261224-2207 は稼働モードを切り替えてサービス全体を止めるため、専用サーバー・専用DB の専用設定 playwright-cmp261224-2207.config.ts でのみ実行する。
+        '**/real/cmp-261224-2207-maintenance-mode.real.spec.ts',
         '**/real/password-generator.real.spec.ts',
         '**/real/f0121-*.real.spec.ts',
         '**/real/n1p1-regression.real.spec.ts',
