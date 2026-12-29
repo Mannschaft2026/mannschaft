@@ -285,6 +285,13 @@ class CommitteeInvitationTokenHashTest {
                 CommitteeInvitationResolution.EXPIRED);
     }
 
+    @Test
+    @DisplayName("辞退済みの招集を受諾で上書きしない")
+    void 辞退済みの招集は受諾できない() {
+        assertLockedReadWins("declined-while-waiting", CommitteeInvitationEntity::markDeclined,
+                CommitteeInvitationResolution.DECLINED);
+    }
+
     /**
      * ロック前は招集状の射影（id・委員会・宛先）だけを読み、ロック後に DB から読み直した行（解決済み）で
      * 判定することを確かめる（ロック前に Entity を読まないので、読み直しが古い値に化けない）。
@@ -327,6 +334,29 @@ class CommitteeInvitationTokenHashTest {
         assertThatThrownBy(() -> service.declineInvitation(plaintext, INVITEE_ID))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(CommitteeErrorCode.INVITATION_EXPIRED));
+    }
+
+    @Test
+    @DisplayName("期限切れ受諾は失効と解決日時を設定し期限切れエラーを返す")
+    void 期限切れ受諾で失効を記録する() {
+        String plaintext = "expired-accept-token";
+        CommitteeInvitationEntity invitation = CommitteeInvitationEntity.builder().id(2L).committeeId(COMMITTEE_ID)
+                .inviteeUserId(INVITEE_ID).inviteTokenHash(vault.hash(plaintext))
+                .expiresAt(LocalDateTime.now().minusMinutes(1)).build();
+        given(committeeInvitationRepository.findRefByInviteTokenHash(vault.hash(plaintext)))
+                .willReturn(Optional.of(refOf(invitation)));
+        given(committeeRepository.findByIdForUpdate(COMMITTEE_ID)).willReturn(Optional.of(committee()));
+        given(committeeMemberRepository.findByCommitteeIdAndLeftAtIsNullOrderByJoinedAtAscIdAsc(COMMITTEE_ID))
+                .willReturn(List.of());
+        given(committeeInvitationRepository.findByIdForUpdate(2L)).willReturn(Optional.of(invitation));
+
+        assertThatThrownBy(() -> judged(general(INVITEE_ID), () -> service.acceptInvitation(plaintext, INVITEE_ID)))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(CommitteeErrorCode.INVITATION_EXPIRED));
+        assertThat(invitation.getResolution()).isEqualTo(CommitteeInvitationResolution.EXPIRED);
+        assertThat(invitation.getResolvedAt()).isNotNull();
+        verify(committeeInvitationRepository).save(invitation);
+        verify(committeeMemberRepository, never()).save(any());
     }
 
     // ---------------- 失効済みの招集は再招集を止めない ----------------

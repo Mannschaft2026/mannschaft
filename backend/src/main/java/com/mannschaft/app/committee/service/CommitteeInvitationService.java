@@ -201,14 +201,14 @@ public class CommitteeInvitationService {
     /**
      * 招集状をトークンで受諾する。
      * 冪等: 既に ACCEPTED 済みなら 200 で既存メンバーシップを返す。
-     * EXPIRED/CANCELLED なら 410 Gone に相当するエラーをスロー。
+     * DECLINED/EXPIRED/CANCELLED なら 410 Gone に相当するエラーをスロー。
      *
      * <p>分離レベルは READ COMMITTED にする。宛先判定（X5/X7）のためロック前にトークンで招集状を読むので、
      * 既定の REPEATABLE READ ではその読み取りで一貫性スナップショットが確定し、利用者行ロックを待つ間に
      * commit された組織脱退（memberships.left_at）がロック後の所属再検査から見えなくなる
      * （脱退済みの利用者が受諾できてしまう）。READ COMMITTED なら再検査はロック取得後の最新 commit を読む。</p>
      */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Transactional(isolation = Isolation.READ_COMMITTED, noRollbackFor = ExpiredPendingInvitationException.class)
     public CommitteeMemberEntity acceptInvitation(String inviteToken, Long currentUserId) {
         // 宛先でない利用者の有効トークンは、無効トークンと同じ応答にする。この判定はロックより前に置く
         // （他人のトークンで利用者行・委員会・招集状のロックを取らない。CMP-261125-2349 X5/X7）。
@@ -249,8 +249,9 @@ public class CommitteeInvitationService {
                     .orElseThrow(() -> new BusinessException(CommitteeErrorCode.NOT_MEMBER));
         }
 
-        // EXPIRED または CANCELLED の場合はエラー
-        if (invitation.getResolution() == CommitteeInvitationResolution.EXPIRED
+        // 解決済みの辞退・失効・取り下げは受諾できない
+        if (invitation.getResolution() == CommitteeInvitationResolution.DECLINED
+                || invitation.getResolution() == CommitteeInvitationResolution.EXPIRED
                 || invitation.getResolution() == CommitteeInvitationResolution.CANCELLED) {
             throw new BusinessException(CommitteeErrorCode.INVITATION_EXPIRED);
         }
@@ -259,7 +260,7 @@ public class CommitteeInvitationService {
         if (invitation.getResolvedAt() == null && invitation.getExpiresAt().isBefore(LocalDateTime.now())) {
             invitation.markExpired();
             committeeInvitationRepository.save(invitation);
-            throw new BusinessException(CommitteeErrorCode.INVITATION_EXPIRED);
+            throw new ExpiredPendingInvitationException();
         }
 
         // 既に現役メンバーの場合は ACCEPTED にして既存メンバーシップを返す
@@ -285,6 +286,13 @@ public class CommitteeInvitationService {
                 .build();
 
         return committeeMemberRepository.save(newMember);
+    }
+
+    /** 期限切れの状態更新だけをコミットし、既存のエラー契約を返す。 */
+    private static final class ExpiredPendingInvitationException extends BusinessException {
+        private ExpiredPendingInvitationException() {
+            super(CommitteeErrorCode.INVITATION_EXPIRED);
+        }
     }
 
     /**
