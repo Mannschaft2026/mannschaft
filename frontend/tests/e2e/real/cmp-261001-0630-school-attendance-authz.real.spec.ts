@@ -86,6 +86,8 @@ interface Session { page: Page; userId: number }
 const sessions = new Map<Role, Session>()
 const contexts: BrowserContext[] = []
 let lastLoginAt = 0
+let teamCreated = false
+let otherCreated = false
 let teamSlug = ''
 let teamNumericId = 0
 let otherSlug = ''
@@ -242,7 +244,8 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       }),
       'T 作成',
     )
-    teamSlug = String(created.data?.slug)
+    teamCreated = true
+    teamSlug = typeof created.data?.slug === 'string' ? created.data.slug : ''
     teamNumericId = Number(created.data?.numericId)
     const tok = await mustOk(
       await api(admin.page, 'POST', `/teams/${teamSlug}/invite-tokens`, { roleId: ROLE_ID_MEMBER, expiresIn: '7d', maxUses: 30 }),
@@ -309,7 +312,8 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       }),
       'O 作成',
     )
-    otherSlug = String(o.data?.slug)
+    otherCreated = true
+    otherSlug = typeof o.data?.slug === 'string' ? o.data.slug : ''
 
     // --- 画面に作成の入口が無い日次・時限レコードを、担任（R）の API で前提作成する ---
     const hrPage = (await session('homeroom')).page
@@ -331,9 +335,10 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
 
   test.afterAll(async () => {
     const errors: string[] = []
-    for (const [role, slug] of [['admin', teamSlug], ['otherAdmin', otherSlug]] as [Role, string][]) {
+    for (const [role, slug, created] of [['admin', teamSlug, teamCreated], ['otherAdmin', otherSlug, otherCreated]] as [Role, string, boolean][]) {
+      if (!created) continue
       const s = sessions.get(role)
-      if (!s || !slug || slug === 'undefined') {
+      if (!s || !slug.trim() || slug === 'undefined') {
         errors.push(`${role}: 後始末に必要なセッションまたは slug がない (${slug})`)
         continue
       }
