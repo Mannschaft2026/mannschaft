@@ -241,6 +241,12 @@ void props
                     :fallback-bucket="todo.status"
                   />
                 </button>
+                <span
+                  class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                  :class="priorityClass[todo.priority]"
+                >
+                  {{ todoPriorityLabel(todo.priority, t) }}
+                </span>
               </div>
               <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span v-if="todo.startDate || todo.dueDate" class="text-xs text-surface-400">
@@ -255,23 +261,17 @@ void props
                 </span>
                 <span
                   v-if="todo.assignees.length > 0"
-                  class="flex items-center gap-1 text-xs text-surface-400"
+                  class="flex min-w-0 items-center gap-1 text-xs text-surface-400"
                 >
                   <i class="pi pi-user" />
-                  {{ todo.assignees.map((a) => a.displayName).join(', ') }}
+                  <span class="min-w-0 break-words">{{ todo.assignees.map((a) => a.displayName).join(', ') }}</span>
                 </span>
               </div>
             </div>
 
-            <span
-              class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold"
-              :class="priorityClass[todo.priority]"
-            >
-              {{ todoPriorityLabel(todo.priority, t) }}
-            </span>
             <!--
               削除ボタン: 44px の操作領域は上下と右の負のマージンで吸収し、行の高さとアイコンの位置を変えない。
-              ブラウザはボタンの外側 約8px のタップもボタンへ寄せるため、隣の優先度との間隔（gap-3）は詰めない。
+              ブラウザはボタンの外側 約8px のタップもボタンへ寄せるため、左隣との間隔（gap-3）は詰めない。
             -->
             <button
               v-if="canDelete(todo)"
