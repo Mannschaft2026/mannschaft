@@ -12,29 +12,43 @@ const router = useRouter()
 const searchApi = useSearchApi()
 const notification = useNotification()
 /** 出してよい種別。閉鎖中・未取得は範囲外の種別（ファイル）を含まない（陣 A4-7 T14） */
-const { contentTypes, isAvailable } = useSearchContentTypes()
+const { isAvailable } = useSearchContentTypes()
+const extendedScopeOpen = useExtendedScopeOpen()
 
 type RequestedType = ContentType | 'ALL'
 
-/** 検索の条件。`requested` は利用者が求めた種別（URL へ書き戻す）、`type` は検索した実効の種別。 */
-interface SearchCondition {
+/** 利用者の要求（URL・送信・タブ・ページ送り）。`requested` は求めた種別で、URL へはこの値を書き戻す。 */
+interface SearchRequest {
   q: string
   requested: RequestedType
-  type: RequestedType
+  page: number
 }
 
 /**
- * 表示中の検索の状態（結果・件数・ページ送り・件数を取った検索語・その条件）。部分ごとに戻さず、
- * 検索の完了で丸ごと差し替え、破棄するときは {@link emptyView} へ丸ごと戻す（陣 A4-7 T14）。
+ * 検索の鍵（陣 A4-7 T14。Codex 検分 3 回目）。画面が今ほしい検索を表す。実効の種別は、求めた種別が出してよい種別で
+ * なければ全種別（閉鎖中・未取得の type=FILE は全種別）。概要ビューはページを持たない。
  */
+interface SearchKey {
+  q: string
+  type: RequestedType
+  page: number
+  id: string
+}
+
+function keyOf(request: SearchRequest, available: (type: ContentType) => boolean): SearchKey {
+  const type = request.requested !== 'ALL' && !available(request.requested) ? 'ALL' : request.requested
+  const page = type === 'ALL' ? 0 : request.page
+  return { q: request.q, type, page, id: `${request.q}|${type}|${page}` }
+}
+
+/** 表示中の検索の結果。`key` の検索の応答で、表示してよいのは今の鍵と一致するときだけ。 */
 interface SearchView {
-  /** 表示中の結果を出した条件。null は未検索（タブ・結果・空状態を出さない） */
-  condition: SearchCondition | null
+  key: SearchKey
   results: SearchResult[]
   /** 種別タブの件数。概要ビューの typeCounts を保持し、詳細ビューでは該当種別だけ更新する */
   typeCounts: Partial<Record<ContentType, number>>
-  /** typeCounts がどの検索語の概要件数か。検索語が変わったら概要を取り直し、別検索の件数を混在させない */
-  countsQuery: string
+  /** typeCounts を取った概要の条件（検索語と開閉）。違えば詳細ビューでも概要を取り直す */
+  countsKey: string
   timedOutTypes: ContentType[]
   zeroHelp: SearchResponse['data']['zeroResultsHelp']
   viewMode: SearchResponse['meta']['viewMode']
@@ -43,24 +57,8 @@ interface SearchView {
   totalPages: number
 }
 
-function emptyView(): SearchView {
-  return {
-    condition: null,
-    results: [],
-    typeCounts: {},
-    countsQuery: '',
-    timedOutTypes: [],
-    zeroHelp: null,
-    viewMode: 'OVERVIEW',
-    total: 0,
-    currentPage: 0,
-    totalPages: 0,
-  }
-}
-
 /**
  * URL の type（利用者が求めた種別）。閉鎖状態に関係なく、定義済みの種別ならそのまま受け取る。
- * 実際に検索・表示する種別は {@link effectiveType} で、閉鎖状態とこの値から常に導く（陣 A4-7 T14）。
  */
 function typeFromRoute(): RequestedType {
   const raw = route.query.type
@@ -69,93 +67,81 @@ function typeFromRoute(): RequestedType {
     : 'ALL'
 }
 
-/** 実効の種別。求めた種別が出してよい種別でなければ全種別（閉鎖中・未取得の type=FILE は全種別で検索する）。 */
-function effectiveType(requested: RequestedType): RequestedType {
-  return requested !== 'ALL' && !isAvailable(requested) ? 'ALL' : requested
+function requestFromRoute(): SearchRequest | null {
+  const q = typeof route.query.q === 'string' ? route.query.q.trim() : ''
+  return q.length >= 2 ? { q, requested: typeFromRoute(), page: 0 } : null
 }
 
 const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
-/** 利用者が求めた種別（URL・タブ選択）。URL へはこの値を書き戻す（閉鎖状態では書き換えない） */
-const requestedType = ref<RequestedType>(typeFromRoute())
-const activeType = computed<RequestedType>(() => effectiveType(requestedType.value))
-const view = ref<SearchView>(emptyView())
-/**
- * 画面が今求めている検索の条件（進行中の検索、無ければ表示中の条件、失敗した検索ならその条件）。
- * 閉鎖状態が変わったときは、この条件の実効の種別が変わるかで検索し直すかを決める。
- */
-let committed: SearchCondition | null = null
-const loading = ref(false)
+/** 画面が今ほしい検索の要求。null は検索しない（空・最小長未満の URL） */
+const request = ref<SearchRequest | null>(requestFromRoute())
+/** 今の鍵。要求と開閉から常に導く（URL・開閉・「戻る」・失敗後の遷移は、すべてこの値の変化として扱う） */
+const currentKey = computed<SearchKey | null>(() => request.value ? keyOf(request.value, isAvailable) : null)
+/** 最後に成功した検索の結果。今の鍵と一致するときだけ表示する */
+const lastView = ref<SearchView | null>(null)
+/** 進行中の検索（世代番号と鍵）。応答は、世代と鍵がともに今のものと一致するときだけ受け取る */
+const pending = ref<{ seq: number; key: SearchKey } | null>(null)
 let searchSeq = 0
 /** 画面自身の router.replace による URL 変化中か（ウォッチャが編集中の入力を上書きしないため） */
 let selfNavigating = false
 
-const searched = computed(() => view.value.condition !== null)
-const typeCounts = computed(() => view.value.typeCounts)
-const zeroHelp = computed(() => view.value.zeroHelp)
-const total = computed(() => view.value.total)
-const currentPage = computed(() => view.value.currentPage)
-const trimmedQuery = computed(() => query.value.trim())
-const showPaginator = computed(() => view.value.viewMode === 'DETAIL' && view.value.totalPages > 1)
+/** 表示する結果。今の鍵の結果でなければ表示しない（前の検索の結果・件数・ページ送りを出さない） */
+const view = computed<SearchView | null>(() =>
+  lastView.value && currentKey.value && lastView.value.key.id === currentKey.value.id ? lastView.value : null,
+)
+const loading = computed(() => pending.value !== null)
+const searched = computed(() => view.value !== null)
+const activeType = computed<RequestedType>(() => currentKey.value?.type ?? 'ALL')
+const typeCounts = computed(() => view.value?.typeCounts ?? {})
+const zeroHelp = computed(() => view.value?.zeroHelp ?? null)
+const total = computed(() => view.value?.total ?? 0)
+const currentPage = computed(() => view.value?.currentPage ?? 0)
+const showPaginator = computed(() => view.value?.viewMode === 'DETAIL' && view.value.totalPages > 1)
 /** 描画する結果とタイムアウト種別。範囲外の種別は開放が確かめられたときだけ出す（BE の応答の開閉を FE は確かめられない） */
-const visibleResults = computed(() => view.value.results.filter(result => isAvailable(result.type)))
-const visibleTimedOutTypes = computed(() => view.value.timedOutTypes.filter(type => isAvailable(type)))
+const visibleResults = computed(() => (view.value?.results ?? []).filter(result => isAvailable(result.type)))
+const visibleTimedOutTypes = computed(() => (view.value?.timedOutTypes ?? []).filter(type => isAvailable(type)))
 const timedOutLabel = computed(() =>
   visibleTimedOutTypes.value.map(type => t(`globalSearch.types.${type}`)).join(', '),
 )
 
-/** 進行中の検索を捨てる（応答は世代番号で無視）。画面が求める条件は表示中の条件へ戻す。 */
-function discardPending() {
-  searchSeq++
-  loading.value = false
-  committed = view.value.condition
+/** 件数を取った概要の条件（検索語と開閉。開閉で BE の件数の種別が変わるため）。 */
+function countsKeyOf(q: string): string {
+  return `${q}|${extendedScopeOpen.value ? 'open' : 'closed'}`
 }
 
-/** 進行中の検索と表示中の検索の状態をまとめて捨てる（件数・件数を取った検索語も含む）。 */
-function discardAll() {
-  discardPending()
-  view.value = emptyView()
-  committed = null
-}
-
-async function performSearch(page = 0, queryText = trimmedQuery.value) {
-  if (queryText.length < 2) {
-    notification.warn(t('globalSearch.tooShort'))
-    return
-  }
-  // URL へ書き戻すのは利用者が求めた種別（閉鎖中・未取得の type=FILE を消さない）
-  const requested = requestedType.value
-  const detailType = activeType.value === 'ALL' ? null : activeType.value
-  const q = queryText
-  const condition: SearchCondition = { q, requested, type: detailType ?? 'ALL' }
-  committed = condition
-  loading.value = true
-  // 世代番号。新しい検索を始めると、進行中の検索の応答は捨てる（閉鎖状態が変わった後の古い FILE の応答を含む）
+/** 鍵の検索を始める。進行中の別の検索の応答は世代番号で捨てる。 */
+async function startSearch(key: SearchKey) {
   const seq = ++searchSeq
+  pending.value = { seq, key }
+  // URL へ書き戻すのは利用者が求めた種別（閉鎖中・未取得の type=FILE を消さない）
+  const requested = request.value?.requested ?? key.type
+  const detailType = key.type === 'ALL' ? null : key.type
+  const base = lastView.value
+  const countsKey = countsKeyOf(key.q)
   try {
-    const base = view.value
-    // 詳細ビューで検索語が変わった場合は、他種別の件数が前の検索語のまま残らないよう概要も取り直す。
+    // 詳細ビューで件数を取った概要の条件が違う場合は、他種別の件数が別の検索のまま残らないよう概要も取り直す。
     // 詳細ビューの応答は選択種別の件数しか持たないため、他タブの件数には概要の 2 本目が設計上必要
     // （同じ q の 2 本同時送信になる）。BE は検索履歴を (user_id, query) の原子的 UPSERT で記録するため、
     // 並行でも履歴は 1 行に保たれ 500 にならない（F04.6 §5 search_histories）。
-    const needsOverview = detailType !== null && base.countsQuery !== q
+    const needsOverview = detailType !== null && base?.countsKey !== countsKey
     const [res, overview] = await Promise.all([
       searchApi.search({
-        q,
+        q: key.q,
         types: detailType ? [detailType] : undefined,
-        page: detailType ? page : undefined,
+        page: detailType ? key.page : undefined,
         size: detailType ? DETAIL_PAGE_SIZE : undefined,
       }),
-      needsOverview ? searchApi.search({ q }) : Promise.resolve(null),
+      needsOverview ? searchApi.search({ q: key.q }) : Promise.resolve(null),
     ])
-    if (seq !== searchSeq) return
+    if (seq !== searchSeq || currentKey.value?.id !== key.id) return
     const counts = detailType
-      ? { ...(overview ? overview.data.typeCounts : base.typeCounts), [detailType]: res.data.typeCounts[detailType] ?? 0 }
+      ? { ...(overview ? overview.data.typeCounts : base?.typeCounts), [detailType]: res.data.typeCounts[detailType] ?? 0 }
       : { ...res.data.typeCounts }
-    view.value = {
-      condition,
+    lastView.value = {
+      key,
       results: res.data.results,
       typeCounts: counts,
-      countsQuery: q,
+      countsKey,
       timedOutTypes: res.data.timedOutTypes,
       zeroHelp: res.data.zeroResultsHelp ?? null,
       viewMode: res.meta.viewMode,
@@ -163,88 +149,103 @@ async function performSearch(page = 0, queryText = trimmedQuery.value) {
       currentPage: res.meta.page,
       totalPages: res.meta.totalPages,
     }
-    // URL へ書き戻すのは検索開始時に確定した条件（応答待ち中に編集された入力値ではない）
+    pending.value = null
+    // URL へ書き戻すのは検索開始時に確定した要求（応答待ち中に編集された入力値ではない）
     selfNavigating = true
     try {
-      await router.replace({ query: requested !== 'ALL' ? { q, type: requested } : { q } })
+      await router.replace({ query: requested !== 'ALL' ? { q: key.q, type: requested } : { q: key.q } })
       await nextTick()
     } finally {
       selfNavigating = false
     }
   } catch (error: unknown) {
-    // 失敗は利用者へ通知し、結果表示は前回のまま残す（握りつぶさない）
+    if (seq !== searchSeq) return
+    // 失敗は利用者へ通知する（握りつぶさない）。この鍵の結果は無いので何も表示しない。鍵が変われば検索し直す
+    pending.value = null
     console.error('[globalSearch] 検索に失敗', error)
     notification.error(t('globalSearch.failed'))
-  } finally {
-    if (seq === searchSeq) loading.value = false
   }
 }
 
-function runSearch(page = 0) {
-  performSearch(page)
+/** 進行中の検索を捨てる（応答は世代番号で無視）。 */
+function discardPending() {
+  searchSeq++
+  pending.value = null
+}
+
+/**
+ * 今の鍵に表示を合わせる（唯一の入口）。表示中の結果が今の鍵のものなら進行中の別の検索を捨てるだけ、
+ * 今の鍵の検索が進行中なら待つ、どちらでもなければ今の鍵で検索する。`force` は送信による取り直し。
+ */
+function reconcile(force = false) {
+  const key = currentKey.value
+  if (!key) {
+    discardPending()
+    lastView.value = null
+    return
+  }
+  if (!force && lastView.value?.key.id === key.id) {
+    if (pending.value) discardPending()
+    return
+  }
+  if (!force && pending.value?.key.id === key.id) return
+  startSearch(key)
+}
+
+function setRequest(next: SearchRequest, force = false) {
+  const before = currentKey.value?.id
+  request.value = next
+  // 鍵が変われば監視が合わせる。鍵が同じ送信は取り直す
+  if (force && currentKey.value?.id === before) reconcile(true)
 }
 
 function submit() {
-  runSearch(0)
+  const q = query.value.trim()
+  if (q.length < 2) {
+    notification.warn(t('globalSearch.tooShort'))
+    return
+  }
+  setRequest({ q, requested: request.value?.requested ?? 'ALL', page: 0 }, true)
 }
 
 function handleTypeSelect(type: RequestedType) {
-  requestedType.value = type
-  runSearch(0)
+  const q = query.value.trim()
+  if (q.length < 2) {
+    notification.warn(t('globalSearch.tooShort'))
+    return
+  }
+  setRequest({ q, requested: type, page: 0 })
 }
 
 function handlePageChange(event: { page: number }) {
-  runSearch(event.page)
+  if (!request.value) return
+  setRequest({ ...request.value, page: event.page })
 }
 
 function useSuggestion(text: string) {
   query.value = text
-  requestedType.value = 'ALL'
-  runSearch(0)
+  setRequest({ q: text.trim(), requested: 'ALL', page: 0 })
 }
 
 onMounted(() => {
-  if (trimmedQuery.value.length >= 2) runSearch(0)
+  reconcile()
 })
 
-// 閉鎖状態が変わって、画面が求める条件の実効の種別が変わったら（未取得→開放で type=FILE が使える、開放→閉鎖で
-// 使えなくなる等）、その条件の検索語で検索し直す。前の種別の検索の状態（結果・件数・ページ送り・件数を取った検索語）は
-// まとめて捨て、進行中の検索の応答は世代番号で捨てる。実効の種別が変わらない遷移では検索し直さない
-// （表示は contentTypes で出し分ける）。
-watch(contentTypes, () => {
-  const target = committed
-  if (!target || target.type === effectiveType(target.requested)) return
-  discardAll()
-  requestedType.value = target.requested
-  performSearch(0, target.q)
-})
+// 今の鍵が変わったら（URL・送信・タブ・ページ送り・開閉・「戻る」のいずれでも）表示を合わせる
+watch(() => currentKey.value?.id ?? null, () => reconcile())
 
-// ヘッダー検索欄・サジェスト・戻る操作で URL の q / type が変わったら画面へ反映して再検索する。
-// 画面自身が router.replace で書き戻した URL（実際に検索した条件と同じ）では再検索しない。
+// ヘッダー検索欄・サジェスト・戻る操作で URL の q / type が変わったら、要求を URL に合わせる（入力欄も復元）。
+// 画面自身が router.replace で書き戻した URL では何もしない（応答待ち中に編集した入力を守る）。
 watch(
   () => [route.query.q, route.query.type] as const,
   () => {
-    const q = typeof route.query.q === 'string' ? route.query.q : ''
-    const type = typeFromRoute()
-    // 画面自身が書き戻した URL は入力欄・進行中検索に触れない（応答待ち中に編集した入力を守る）
     if (selfNavigating) return
-    const done = view.value.condition
-    if (done && q.trim() === done.q && type === done.requested) {
-      // 検索済み条件へ戻った（ブラウザの「戻る」等）。再検索はしないが、入力欄は URL に復元し、
-      // 進行中の別条件の検索は捨てる（完了後に結果と URL が書き換わるのを防ぐ。求める条件も表示中の条件へ戻る）
-      query.value = q
-      requestedType.value = type
-      if (loading.value) discardPending()
-      return
-    }
-    query.value = q
-    requestedType.value = type
-    // 空・最小長未満の URL は検索できない。進行中の検索を捨て、結果・件数・ページングを初期化する
-    if (q.trim().length < 2) {
-      discardAll()
-      return
-    }
-    runSearch(0)
+    query.value = typeof route.query.q === 'string' ? route.query.q : ''
+    const next = requestFromRoute()
+    const current = request.value
+    // URL の要求が今の要求と同じ（検索語と求めた種別）ならページは保つ
+    if (next && current && next.q === current.q && next.requested === current.requested) return
+    request.value = next
   },
 )
 </script>
