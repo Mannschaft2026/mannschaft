@@ -166,6 +166,7 @@
       "shift_role_notice": "\"Gestionar turnos\" es un permiso para administradores adjuntos. Incluirlo en un grupo cuyo rol de destino es miembro no permite gestionar turnos; solo surte efecto en grupos de adjuntos.",
       "chart_role_notice": "\"Gestionar fichas\" es un permiso para administradores adjuntos. Incluirlo en un grupo cuyo rol de destino es miembro no permite gestionar fichas; solo surte efecto en grupos de adjuntos.",
       "member_group_notice": "Al asignar un grupo para miembros, ese miembro solo tendrá los permisos de los grupos asignados en lugar de los permisos predeterminados de miembro. Si también necesita los permisos predeterminados (como gestionar calendarios, archivos y publicaciones), inclúyalos en este grupo.",
+      "member_group_notice_closed": "Al asignar un grupo para miembros, ese miembro solo tendrá los permisos de los grupos asignados en lugar de los permisos predeterminados de miembro. Si también necesita los permisos predeterminados (como gestionar calendarios y publicaciones), inclúyalos en este grupo.",
       "staff_deputy_notice": "Los administradores adjuntos pueden asignarse como personal a cargo aunque no tengan este permiso.",
       "staff_org_notice": "El permiso de personal a cargo solo es válido en los grupos de permisos del equipo.",
       "closed_deleted": "Se cerró porque el grupo de permisos se eliminó",
