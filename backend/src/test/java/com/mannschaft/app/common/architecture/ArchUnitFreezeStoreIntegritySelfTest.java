@@ -25,66 +25,75 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @Tag(ArchUnitTestTag.ARCHUNIT)
 class ArchUnitFreezeStoreIntegritySelfTest {
     private static final String SERVICE_API = "service API must not expose entities in signature (D-1 API boundary)";
-    private static final List<ArchUnitFreezeStoreIntegrityTest.FrozenStoreExpectation> SEVEN = List.of(
+    /** 第 8 ストア（CMP-261012-2337 金銭系 Service の認可経由の番人）のルール説明。 */
+    private static final String MONEY = "money service methods must not be callable without authorization (CMP-261012-2337)";
+    private static final List<ArchUnitFreezeStoreIntegrityTest.FrozenStoreExpectation> EIGHT = List.of(
         expectation("public controller endpoints must have an authorization signal (Wave4)", "authz", 0),
         expectation("no cross-domain entity dependency (D-1)", "entity", 1),
         expectation("transactional should not span other-domain repositories (D-3)", "tx", 1),
         expectation("transactional entry should not transitively reach other-domain repositories (D-3T)", "transitive", 1),
         expectation("entities should extend UuidV7Entity (D-2b)", "uuid", 1),
         expectation("no cross-domain repository dependency (D-5)", "repository", 1),
-        expectation(SERVICE_API, "service-api", 1));
+        expectation(SERVICE_API, "service-api", 1),
+        expectation(MONEY, "money-authz", 1));
 
     @TempDir
     Path storeDir;
 
     @Test
-    void 正本の期待登録はServiceAPIを含む七ルールである() {
+    void 正本の期待登録はServiceAPIと金銭系を含む八ルールである() {
         Set<String> actual = ArchUnitFreezeStoreIntegrityTest.EXPECTATIONS.stream()
             .map(ArchUnitFreezeStoreIntegrityTest.FrozenStoreExpectation::ruleDescription)
             .collect(Collectors.toSet());
-        Set<String> required = SEVEN.stream()
+        Set<String> required = EIGHT.stream()
             .map(ArchUnitFreezeStoreIntegrityTest.FrozenStoreExpectation::ruleDescription)
             .collect(Collectors.toSet());
         assertEquals(required, actual);
     }
 
     @Test
-    void 七登録と空Authzおよび日本語の正常ストアは通る() throws IOException {
-        writeFixture(SEVEN);
-        assertDoesNotThrow(() -> verifyStoreMapping(storeDir, SEVEN));
-        assertDoesNotThrow(() -> verifyStoreCounts(storeDir, SEVEN));
+    void 八登録と空Authzおよび日本語の正常ストアは通る() throws IOException {
+        writeFixture(EIGHT);
+        assertDoesNotThrow(() -> verifyStoreMapping(storeDir, EIGHT));
+        assertDoesNotThrow(() -> verifyStoreCounts(storeDir, EIGHT));
     }
 
     @Test
     void ServiceAPI登録がstoredRulesから欠落したら拒否する() throws IOException {
-        writeFixture(SEVEN);
-        List<ArchUnitFreezeStoreIntegrityTest.FrozenStoreExpectation> missing = SEVEN.subList(0, 6);
-        writeRules(missing);
-        assertThrows(AssertionError.class, () -> verifyStoreMapping(storeDir, SEVEN));
+        writeFixture(EIGHT);
+        writeRules(without(SERVICE_API));
+        assertThrows(AssertionError.class, () -> verifyStoreMapping(storeDir, EIGHT));
+    }
+
+    @Test
+    void 金銭系の登録がstoredRulesから欠落したら拒否する() throws IOException {
+        writeFixture(EIGHT);
+        writeRules(without(MONEY));
+        assertThrows(AssertionError.class, () -> verifyStoreMapping(storeDir, EIGHT));
     }
 
     @Test
     void 期待側の登録が欠落してもstoredRulesに残るルールを拒否する() throws IOException {
-        writeFixture(SEVEN);
-        assertThrows(AssertionError.class, () -> verifyStoreMapping(storeDir, SEVEN.subList(0, 6)));
+        writeFixture(EIGHT);
+        assertThrows(AssertionError.class, () -> verifyStoreMapping(storeDir, EIGHT.subList(0, 7)));
     }
 
     @Test
-    void 未知の八番目ルールを拒否する() throws IOException {
-        writeFixture(SEVEN);
-        List<ArchUnitFreezeStoreIntegrityTest.FrozenStoreExpectation> extra = new ArrayList<>(SEVEN);
+    void 未知の九番目ルールを拒否する() throws IOException {
+        writeFixture(EIGHT);
+        List<ArchUnitFreezeStoreIntegrityTest.FrozenStoreExpectation> extra = new ArrayList<>(EIGHT);
         extra.add(expectation("未承認のルール", "unknown", 0));
         writeRules(extra);
-        assertThrows(AssertionError.class, () -> verifyStoreMapping(storeDir, SEVEN));
+        assertThrows(AssertionError.class, () -> verifyStoreMapping(storeDir, EIGHT));
     }
 
     @Test
     void UUIDの取り違えを拒否する() throws IOException {
-        writeFixture(SEVEN);
-        List<ArchUnitFreezeStoreIntegrityTest.FrozenStoreExpectation> wrong = new ArrayList<>(SEVEN);
+        writeFixture(EIGHT);
+        List<ArchUnitFreezeStoreIntegrityTest.FrozenStoreExpectation> wrong = new ArrayList<>(EIGHT);
         wrong.set(6, expectation(SERVICE_API, "wrong-uuid", 1));
         writeRules(wrong);
-        assertThrows(AssertionError.class, () -> verifyStoreMapping(storeDir, SEVEN));
+        assertThrows(AssertionError.class, () -> verifyStoreMapping(storeDir, EIGHT));
     }
 
     @Test
@@ -97,30 +106,30 @@ class ArchUnitFreezeStoreIntegritySelfTest {
 
     @Test
     void storedRulesの欠損を拒否する() throws IOException {
-        writeFixture(SEVEN);
+        writeFixture(EIGHT);
         Files.delete(storeDir.resolve("stored.rules"));
-        assertThrows(AssertionError.class, () -> verifyStoreMapping(storeDir, SEVEN));
+        assertThrows(AssertionError.class, () -> verifyStoreMapping(storeDir, EIGHT));
     }
 
     @Test
     void ServiceAPI実ストアの欠損を拒否する() throws IOException {
-        writeFixture(SEVEN);
+        writeFixture(EIGHT);
         Files.delete(storeDir.resolve("service-api"));
-        assertThrows(AssertionError.class, () -> verifyStoreCounts(storeDir, SEVEN));
+        assertThrows(AssertionError.class, () -> verifyStoreCounts(storeDir, EIGHT));
     }
 
     @Test
     void 凍結行が一行増えたら拒否する() throws IOException {
-        writeFixture(SEVEN);
+        writeFixture(EIGHT);
         Files.write(storeDir.resolve("service-api"), List.of("元の違反", "新しい違反"), StandardCharsets.UTF_8);
-        assertThrows(AssertionError.class, () -> verifyStoreCounts(storeDir, SEVEN));
+        assertThrows(AssertionError.class, () -> verifyStoreCounts(storeDir, EIGHT));
     }
 
     @Test
     void 凍結行が一行減っても上限未満なので通る() throws IOException {
-        writeFixture(SEVEN);
+        writeFixture(EIGHT);
         Files.write(storeDir.resolve("service-api"), List.of(), StandardCharsets.UTF_8);
-        assertDoesNotThrow(() -> verifyStoreCounts(storeDir, SEVEN));
+        assertDoesNotThrow(() -> verifyStoreCounts(storeDir, EIGHT));
     }
 
     @Test
@@ -136,7 +145,7 @@ class ArchUnitFreezeStoreIntegritySelfTest {
     }
 
     @Test
-    void 全七ストアは上限ちょうどと一件未満と空で通り一件超過を拒否する() throws IOException {
+    void 全八ストアは上限ちょうどと一件未満と空で通り一件超過を拒否する() throws IOException {
         for (var e : ArchUnitFreezeStoreIntegrityTest.EXPECTATIONS) {
             var limit = expectation(e.ruleDescription(), e.storeFileName(), 2);
             for (int count : List.of(2, 1, 0)) {
@@ -154,7 +163,7 @@ class ArchUnitFreezeStoreIntegritySelfTest {
     }
 
     @Test
-    void 全七形式の重複と逆順と空白行と空行と別形式は拒否する() throws IOException {
+    void 全八形式の重複と逆順と空白行と空行と別形式は拒否する() throws IOException {
         for (var e : ArchUnitFreezeStoreIntegrityTest.EXPECTATIONS) {
             List<String> valid = fixtureLines(e.ruleDescription(), 2);
             int next = (ArchUnitFreezeStoreIntegrityTest.EXPECTATIONS.indexOf(e) + 1)
@@ -188,21 +197,103 @@ class ArchUnitFreezeStoreIntegritySelfTest {
 
     @Test
     void storedRulesの同じキー二重登録は同じ値でも拒否する() throws IOException {
-        writeFixture(SEVEN);
+        writeFixture(EIGHT);
         Properties duplicate = new Properties();
         duplicate.setProperty(SERVICE_API, "service-api");
         try (OutputStream out = Files.newOutputStream(storeDir.resolve("stored.rules"),
                 java.nio.file.StandardOpenOption.APPEND)) {
             duplicate.store(out, "二重登録");
         }
-        assertThrows(AssertionError.class, () -> verifyStoreMapping(storeDir, SEVEN));
+        assertThrows(AssertionError.class, () -> verifyStoreMapping(storeDir, EIGHT));
     }
 
     @Test
     void 余分な実ファイルを拒否する() throws IOException {
-        writeFixture(SEVEN);
+        writeFixture(EIGHT);
         Files.writeString(storeDir.resolve("unexpected-store"), "");
-        assertThrows(AssertionError.class, () -> verifyStoreMapping(storeDir, SEVEN));
+        assertThrows(AssertionError.class, () -> verifyStoreMapping(storeDir, EIGHT));
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // AC-6(i) 第 8 ストア（金銭系の番人）の行の形式
+    // ─────────────────────────────────────────────────────────────
+
+    /** 実際の γ の行（偵察 out22 の 22 件版）からプリミティブ型を含むもの（AC-5 中-1）と、両形式の代表。 */
+    private static final List<String> MONEY_VALID_ROWS = List.of(
+        moneyOrphan("com.mannschaft.app.billing.BillingContractPriceReconcileService.reconcile(java.util.UUID, long)"),
+        moneyOrphan("com.mannschaft.app.payment.service.PaymentGateService.resolveState("
+            + "boolean, com.mannschaft.app.payment.dto.GateCheckResponse)"),
+        moneyOrphan("com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.findOpen(int)"),
+        moneyOrphan("com.mannschaft.app.market.service.MarketQueryService.getSummary()"),
+        moneyOrphan("com.mannschaft.app.alpha.service.OuterService$Inner.settle(com.mannschaft.app.alpha.dto.Key$Part)"),
+        moneyEntry("com.mannschaft.app.payment.controller.TeamPaymentRequestController.detail(java.lang.Long, java.util.UUID)",
+            "com.mannschaft.app.payment.service.PaymentRequestService.requireRequestOfTeam(java.lang.Long, java.util.UUID)"),
+        moneyEntry("com.mannschaft.app.recruitment.controller.RecruitmentNoShowController.resolveDispute(java.lang.Long, long)",
+            "com.mannschaft.app.recruitment.service.RecruitmentNoShowService.getDisputeDeadlineAt(java.lang.Long)"));
+
+    @Test
+    void 金銭系の両形式とプリミティブ型と入れ子クラスの行は通る() throws IOException {
+        List<String> rows = MONEY_VALID_ROWS.stream().sorted().toList();
+        Files.write(storeDir.resolve("money-authz"), rows, StandardCharsets.UTF_8);
+        assertDoesNotThrow(() -> verifyStoreCounts(storeDir,
+            List.of(expectation(MONEY, "money-authz", rows.size()))));
+    }
+
+    @Test
+    void 金銭系の参照型のLongとプリミティブのlongは別の行として扱う() throws IOException {
+        List<String> rows = List.of(
+            moneyOrphan("com.mannschaft.app.alpha.service.QuoteService.quote(java.lang.Long)"),
+            moneyOrphan("com.mannschaft.app.alpha.service.QuoteService.quote(long)"));
+        assertEquals(rows, rows.stream().sorted().toList(), "自然順");
+        Files.write(storeDir.resolve("money-authz"), rows, StandardCharsets.UTF_8);
+        assertDoesNotThrow(() -> verifyStoreCounts(storeDir, List.of(expectation(MONEY, "money-authz", 2))),
+            "重複ではない 2 行として受け付ける");
+        assertThrows(AssertionError.class,
+            () -> verifyStoreCounts(storeDir, List.of(expectation(MONEY, "money-authz", 1))),
+            "2 行と数える（上限 1 を超える）");
+    }
+
+    @Test
+    void 金銭系の行番号つきと種類なしと参照型の単純名の行は拒否する() throws IOException {
+        String orphan = moneyOrphan("com.mannschaft.app.alpha.service.RefundService.refund(java.lang.Long)");
+        String entry = moneyEntry("com.mannschaft.app.alpha.controller.RefundController.refund(java.lang.Long)",
+            "com.mannschaft.app.alpha.service.RefundService.refund(java.lang.Long)");
+        List<String> invalid = List.of(
+            orphan + " at (RefundService.java:42)",
+            orphan.replace("refund(java.lang.Long)", "refund(java.lang.Long) (RefundService.java:42)"),
+            entry + " at (RefundController.java:7)",
+            orphan.replace(" [MONEY-ORPHAN]", ""),
+            entry.replace(" [MONEY-ENTRY]", ""),
+            orphan.replace("[MONEY-ORPHAN]", "[MONEY-ENTRY]"),
+            entry.replace("[MONEY-ENTRY]", "[MONEY-ORPHAN]"),
+            orphan.replace("(java.lang.Long)", "(Long)"),
+            moneyOrphan("com.mannschaft.app.billing.BillingContractPriceReconcileService.reconcile(UUID, long)"),
+            entry.replace("refund(java.lang.Long) [MONEY-ENTRY]", "refund(Long) [MONEY-ENTRY]"),
+            entry.replace("RefundService.refund(java.lang.Long)", "RefundService.refund(Long)"),
+            orphan.replace("(java.lang.Long)", "(java.lang.Long,long)"),
+            "RefundService.refund(java.lang.Long) [MONEY-ORPHAN] is a money service method without authorization "
+                + "and without production callers");
+        // 正しい行が通ること（形式が登録されていること）を同じ試験で先に確かめ、拒否が形式未登録による空振りでないことを示す。
+        Files.write(storeDir.resolve("money-authz"), List.of(entry, orphan).stream().sorted().toList());
+        assertDoesNotThrow(() -> verifyStoreCounts(storeDir, List.of(expectation(MONEY, "money-authz", 2))));
+        for (String line : invalid) {
+            Files.writeString(storeDir.resolve("money-authz"), line + "\n");
+            assertThrows(AssertionError.class,
+                () -> verifyStoreCounts(storeDir, List.of(expectation(MONEY, "money-authz", 1))), line);
+        }
+    }
+
+    private static String moneyOrphan(String signature) {
+        return signature + " [MONEY-ORPHAN] is a money service method without authorization and without production callers";
+    }
+
+    private static String moneyEntry(String endpoint, String target) {
+        return endpoint + " [MONEY-ENTRY] directly calls unauthorized money service method " + target
+            + " without local authorization";
+    }
+
+    private static List<ArchUnitFreezeStoreIntegrityTest.FrozenStoreExpectation> without(String rule) {
+        return EIGHT.stream().filter(e -> !e.ruleDescription().equals(rule)).toList();
     }
 
     private static List<String> fixtureLines(String rule, int count) {
@@ -232,6 +323,11 @@ class ArchUnitFreezeStoreIntegritySelfTest {
                 line = "Class <" + source + "> is not assignable to com.mannschaft.app.common.entity.UuidV7Entity in (Service.java:0)";
             } else if (rule.equals(SERVICE_API)) {
                 line = source + ".read() exposes @Entity class " + entity + " in its signature at (Service.java:1)";
+            } else if (rule.equals(MONEY)) {
+                // 奇数番は β1（MONEY-ENTRY）、偶数番は γ（MONEY-ORPHAN）。1 件だけでも両形式が交互に現れるよう番号で振り分ける。
+                line = i % 2 == 1 ? moneyEntry(source.replace("Service", "Controller") + ".read(java.lang.Long)",
+                        source + ".charge(java.lang.Long)")
+                    : moneyOrphan(source + ".refund(java.util.UUID, long)");
             } else {
                 throw new AssertionError("未知の検体ルール: " + rule);
             }
@@ -245,7 +341,7 @@ class ArchUnitFreezeStoreIntegritySelfTest {
         writeRules(expectations);
         for (var expectation : expectations) {
             Files.write(storeDir.resolve(expectation.storeFileName()),
-                !SEVEN.stream().anyMatch(e -> e.ruleDescription().equals(expectation.ruleDescription()))
+                !EIGHT.stream().anyMatch(e -> e.ruleDescription().equals(expectation.ruleDescription()))
                     ? java.util.Collections.nCopies(expectation.expectedLineCount(), "日本語の違反")
                     : fixtureLines(expectation.ruleDescription(), expectation.expectedLineCount()), StandardCharsets.UTF_8);
         }
