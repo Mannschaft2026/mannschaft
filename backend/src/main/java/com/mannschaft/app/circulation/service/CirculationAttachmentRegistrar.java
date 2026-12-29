@@ -43,13 +43,19 @@ class CirculationAttachmentRegistrar {
     private final StorageQuotaService storageQuotaService;
 
     /**
-     * ロックを取らずに一通り検査し、通らない要求で保存先のコピーをしないようにする。確定の判定は {@link #register}。
+     * 保存先のコピーの前に一通り検査し、通らない要求ではコピーしないようにする。確定の判定は {@link #register}。
+     *
+     * <p>最初の照会で文書の行をロックし、確定の途中の先行の登録の決着を待ってから検査する。ロックを取らないと、
+     * 先行が台帳を束縛して未コミットのまま期限を越えたとき、古い「保留・期限切れ」を読んで
+     * {@code STORAGE_007} で断り、呼び出し側が「登録されていない」とみなした添付が後から確定する。
+     * ここでは保存先と通信せず、ロックはこのメソッドのトランザクションが終わる（コピーを始める前）と外れる。
+     * ロックの順は {@link #register} と同じ。まだロックしていない（コピー中の）先行は待たない。</p>
      *
      * @return 同じ一時キーで登録済みの添付（無ければ空＝コピーして登録する）
      */
     @Transactional
     public Optional<AttachmentResponse> preflight(Long documentId, Long actorId, CreateAttachmentRequest request) {
-        CirculationDocumentEntity document = documentRepository.findById(documentId).orElse(null);
+        CirculationDocumentEntity document = documentRepository.findByIdForUpdate(documentId).orElse(null);
         CirculationAttachmentRules.requireManager(document, actorId, scopeContentAccessGate, contentVisibilityChecker);
         CirculationAttachmentRules.requireAddable(document);
         List<CirculationAttachmentEntity> attachments =
