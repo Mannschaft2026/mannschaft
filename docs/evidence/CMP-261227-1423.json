@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261227-1423",
+  "scope": "app",
+  "implementation": {
+    "pr": 6519,
+    "sha": "1c47737dfd45b0a5a91e56615208eff341ffe968"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チーム・組織の画面から、作成・編集・移動・公開・アーカイブ・検索・復元・削除ができる",
+      "tests": [
+        {
+          "name": "ADMIN: 6言語でナレッジベースの操作をすべて画面から行える（チーム・組織）",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-kb-i18n.real.spec.ts"
+        },
+        {
+          "name": "公開・アーカイブ・移動、検索、更新履歴、親ページと保存、削除",
+          "evidence": "frontend/tests/unit/components/kb/kb-contract.spec.ts"
+        },
+        {
+          "name": "slugなしで作成できる・移動の境界・記号を含む検索",
+          "evidence": "backend/src/test/java/com/mannschaft/app/knowledgebase/AbstractKbScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "書き込みは在籍する ADMIN / DEPUTY_ADMIN だけ",
+      "tests": [
+        {
+          "name": "一般メンバーは書き込めない・元管理者は書き込めない・副管理者は書き込める",
+          "evidence": "backend/src/test/java/com/mannschaft/app/knowledgebase/AbstractKbScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "それ以外の閲覧者には、公開中かつ全メンバー向けのページだけを、一覧・詳細・検索・版・お気に入りで返す",
+      "tests": [
+        {
+          "name": "閲覧できないページは出ない・閲覧できないページはブックマークできない・版の閲覧",
+          "evidence": "backend/src/test/java/com/mannschaft/app/knowledgebase/AbstractKbScopeContractIT.java"
+        },
+        {
+          "name": "一般メンバーは公開ページだけを読める（チーム・組織）",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-kb-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "SYSTEM_ADMIN は部外者と同一の応答になる",
+      "tests": [
+        {
+          "name": "部外者は全経路403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/knowledgebase/AbstractKbScopeContractIT.java"
+        },
+        {
+          "name": "部外者・SYSTEM_ADMIN・未ログインはページの情報を得られない",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-kb-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "実機 spec の回避を撤去し、ロール横断の実機とアリシゼーションを通す",
+      "tests": [
+        {
+          "name": "実機 E2E 8件",
+          "evidence": "docs/evidence/CMP-261227-1423/real.md"
+        },
+        {
+          "name": "住民3体の探索",
+          "evidence": "docs/evidence/CMP-261227-1423/exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52163394838
+    },
+    {
+      "runId": 52163394868
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6519"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-1423/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-1423/exploratory.md"
+    }
+  },
+  "regressions": []
+}

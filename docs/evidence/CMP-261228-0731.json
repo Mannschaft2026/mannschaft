@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261228-0731",
+  "scope": "app",
+  "implementation": {
+    "pr": 6511,
+    "sha": "834afeb4d70f8f0153644ed85e9bd594ea6e5be9"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "サニタイズ後に title（200文字）・description・incident_narrative（65,535バイト）の上限を超える入力は PROPERTY_004（400）で拒否し、何も保存しない",
+      "tests": [
+        {
+          "name": "作成で上限を超えたら入力エラーにして保存しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageSanitizedLengthIT.java"
+        },
+        {
+          "name": "更新で上限を超えたら入力エラーにして元の値を残す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageSanitizedLengthIT.java"
+        },
+        {
+          "name": "1-作成: & で 201 字に伸びる題名は拒否され、1 字減らすと保存できる",
+          "evidence": "frontend/tests/e2e/real/cmp-261228-0731-property-length.real.spec.ts"
+        },
+        {
+          "name": "3-更新: 超過は拒否されて元の値が残り、収まる題名なら他の項目を保ったまま更新できる",
+          "evidence": "frontend/tests/e2e/real/cmp-261228-0731-property-length.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "上限に収まる入力は欠けずに保存される",
+      "tests": [
+        {
+          "name": "上限に収まる値は欠けずに保存する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageSanitizedLengthIT.java"
+        },
+        {
+          "name": "2-作成: タグの補完で TEXT を超える説明は拒否され、上限いっぱいの日本語 10,000 字は全文が残る",
+          "evidence": "frontend/tests/e2e/real/cmp-261228-0731-property-length.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "設計書 F09.13 §6.6 に反映する",
+      "tests": [
+        {
+          "name": "§6.6 の記載（検分で実装との一致を確認）",
+          "evidence": "docs/features/F09.13_property_history.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52150591860
+    },
+    {
+      "runId": 52150591854
+    },
+    {
+      "runId": 52150591821
+    },
+    {
+      "runId": 52150591774
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-0731-real-exploratory.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-0731-real-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-0731-real-exploratory.md"
+    }
+  },
+  "regressions": []
+}

@@ -139,7 +139,11 @@
         "accept": "Delete",
         "success": "The circulation was deleted",
         "failed": "Failed to delete the circulation"
-      }
+      },
+      "all": "All",
+      "status": "Status",
+      "create": "Create circulation",
+      "empty": "No circulations"
     }
   }
 }

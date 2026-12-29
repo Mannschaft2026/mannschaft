@@ -85,6 +85,42 @@
       "deleteConfirmMessage": "Delete this thread? Its replies will no longer be shown. This cannot be undone.",
       "deleteAccept": "Delete",
       "deleteCancel": "Cancel"
+    },
+    "detail": {
+      "load_failed": "Failed to load the thread",
+      "back": "Back to list",
+      "pin": "Pin",
+      "unpin": "Unpin",
+      "lock": "Lock",
+      "unlock": "Unlock",
+      "pinned": "Pinned",
+      "unpinned": "Unpinned",
+      "locked": "Locked",
+      "unlocked": "Unlocked",
+      "operation_failed": "The operation failed",
+      "deleted": "Thread deleted",
+      "delete_failed": "Failed to delete",
+      "read_count": "Read by {count}",
+      "attachments": "Attachments",
+      "replies": "{count} reply | {count} replies",
+      "reply": "Reply",
+      "reply_placeholder": "Write a reply...",
+      "replied": "Reply posted",
+      "reply_failed": "Failed to post the reply",
+      "locked_notice": "This thread is locked"
+    },
+    "form": {
+      "title": "Title",
+      "title_placeholder": "Thread title",
+      "uncategorized": "Uncategorized",
+      "priority": "Priority",
+      "body": "Body",
+      "body_placeholder": "Enter the body...",
+      "draft_saving": "Draft is saved automatically",
+      "submit": "Post",
+      "created": "Thread created",
+      "create_failed": "Failed to create",
+      "announce_failed": "Failed to add it to announcements. Please add it manually later."
     }
   }
 }
