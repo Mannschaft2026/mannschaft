@@ -263,7 +263,7 @@ describe('受信Webhook', () => {
     const cells = wrapper!.findAll('tbody tr td')
     expect(cells[1]!.text()).toBe('7c1e5d2a****5566')
     expect(cells[1]!.find('button').exists()).toBe(false)
-    expect(text()).toContain('受け取った内容は、まだタイムラインなどに投稿されません')
+    expect(text()).toContain('受け取った内容は、まだタイムラインなどに投稿されず、この画面でも確認できません')
   })
 })
 
