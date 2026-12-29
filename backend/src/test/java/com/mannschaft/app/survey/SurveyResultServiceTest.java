@@ -91,6 +91,12 @@ class SurveyResultServiceTest {
     @InjectMocks
     private SurveyResultService surveyResultService;
 
+    @org.junit.jupiter.api.BeforeEach
+    void 回答者照会を注入する() {
+        org.springframework.test.util.ReflectionTestUtils.setField(surveyResultService, "respondentQueryService",
+                new com.mannschaft.app.auth.service.SurveyRespondentQueryService(userRepository));
+    }
+
     /**
      * 母集団解決（{@link com.mannschaft.app.survey.service.SurveyUniverseResolver}）は
      * <b>本物</b>を注入する。ここをモックにすると「どの母集団を数えるか」という本質が
@@ -985,6 +991,18 @@ class SurveyResultServiceTest {
             String csv = new String(surveyResultService.exportResultsCsv("TEAM", 1L, SURVEY_ID, CREATOR_USER_ID), java.nio.charset.StandardCharsets.UTF_8);
             assertThat(csv).isEqualTo("\ufeff回答日時,回答者\n,\n");
             org.mockito.Mockito.verifyNoInteractions(optionRepository);
+        }
+
+        @Test
+        void 姓名のnullを空文字にして前後の空白を除く() {
+            setup(false, 5);
+            given(responseRepository.findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID))
+                    .willReturn(List.of(buildResponse(SURVEY_ID, 10L, null)));
+            UserEntity user = UserEntity.builder().lastName(null).firstName("名").build();
+            org.springframework.test.util.ReflectionTestUtils.setField(user, "id", 10L);
+            given(userRepository.findAllById(org.mockito.ArgumentMatchers.any())).willReturn(List.of(user));
+            String csv = new String(surveyResultService.exportResultsCsv("TEAM", 1L, SURVEY_ID, CREATOR_USER_ID), java.nio.charset.StandardCharsets.UTF_8);
+            assertThat(csv).isEqualTo("\ufeff回答日時,回答者\n,名\n");
         }
 
         @Test

@@ -1,7 +1,7 @@
 package com.mannschaft.app.survey.service;
 
-import com.mannschaft.app.auth.entity.UserEntity;
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.SurveyRespondentQueryService;
+import com.mannschaft.app.auth.service.SurveyRespondentQueryService.Respondent;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -64,7 +64,7 @@ public class SurveyResultService {
     private final SurveyResultViewerRepository resultViewerRepository;
     private final SurveyService surveyService;
     private final AccessControlService accessControlService;
-    private final UserRepository userRepository;
+    private final SurveyRespondentQueryService respondentQueryService;
     /** 結果閲覧可否の唯一の判定点（詳細応答の viewerCanViewResults と共用）。 */
     private final SurveyResultAccessGuard resultAccessGuard;
     private final OrganizationMembershipService organizationMembershipService;
@@ -180,13 +180,13 @@ public class SurveyResultService {
 
         List<Long> universeUserIds = resolveUniverseUserIds(survey);
 
-        List<UserEntity> users = userRepository.findAllById(universeUserIds);
-        Map<Long, UserEntity> userById = users.stream()
-                .collect(Collectors.toMap(UserEntity::getId, u -> u));
+        List<Respondent> users = respondentQueryService.findByIds(universeUserIds, true);
+        Map<Long, Respondent> userById = users.stream()
+                .collect(Collectors.toMap(Respondent::id, u -> u));
 
         List<RespondentResponse> result = new ArrayList<>();
         for (Long uid : universeUserIds) {
-            UserEntity u = userById.get(uid);
+            Respondent u = userById.get(uid);
             if (u == null) {
                 continue;
             }
@@ -197,12 +197,12 @@ public class SurveyResultService {
                 if (hasResponded) {
                     continue;
                 }
-                result.add(new RespondentResponse(u.getId(), u.getLastName() + " " + u.getFirstName(), mediaUrlResolver.resolve(u.getAvatarUrl()), false, null));
+                result.add(new RespondentResponse(u.id(), u.lastName() + " " + u.firstName(), mediaUrlResolver.resolve(u.avatarUrl()), false, null));
             } else {
                 java.time.LocalDateTime respondedAt = hasResponded
                         ? firstResponseByUser.get(uid).getCreatedAt()
                         : null;
-                result.add(new RespondentResponse(u.getId(), u.getLastName() + " " + u.getFirstName(), mediaUrlResolver.resolve(u.getAvatarUrl()),
+                result.add(new RespondentResponse(u.id(), u.lastName() + " " + u.firstName(), mediaUrlResolver.resolve(u.avatarUrl()),
                         hasResponded, respondedAt));
             }
         }
@@ -277,10 +277,10 @@ public class SurveyResultService {
                 .collect(Collectors.groupingBy(SurveyResponseEntity::getUserId));
 
         // 匿名では個人情報を取得せず、非匿名でも回答者をまとめて取得する。
-        Map<Long, UserEntity> usersById = new HashMap<>();
+        Map<Long, Respondent> usersById = new HashMap<>();
         if (!isAnonymous && !byUser.isEmpty()) {
-            for (UserEntity user : userRepository.findAllById(byUser.keySet())) {
-                usersById.put(user.getId(), user);
+            for (Respondent user : respondentQueryService.findByIds(byUser.keySet(), false)) {
+                usersById.put(user.id(), user);
             }
         }
 
@@ -314,10 +314,10 @@ public class SurveyResultService {
             if (isAnonymous) {
                 sb.append("匿名");
             } else {
-                UserEntity u = usersById.get(uid);
+                Respondent u = usersById.get(uid);
                 String name = u != null
-                        ? ((u.getLastName() != null ? u.getLastName() : "") + " "
-                           + (u.getFirstName() != null ? u.getFirstName() : "")).trim()
+                        ? ((u.lastName() != null ? u.lastName() : "") + " "
+                           + (u.firstName() != null ? u.firstName() : "")).trim()
                         : "";
                 sb.append(escape(name));
             }
