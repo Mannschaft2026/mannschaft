@@ -58,8 +58,6 @@ const {
   createScopedCirculation,
   activateCirculation,
   getScopedCirculation,
-  getAttachments,
-  deleteAttachment,
 } = useCirculationApi()
 const errorReport = useErrorReport()
 const upload = useCirculationAttachmentUpload()
@@ -94,7 +92,7 @@ const submitting = ref(false)
 const draft = ref<{ documentId: number; scopeId: string } | null>(null)
 /** 下書きができた後の行き詰まり。 */
 const stalled = ref<'upload' | 'activate' | 'changed' | null>(null)
-/** 作成の応答が不明（通信断・5xx）。 */
+/** 作成の応答が不明（通信断・5xx）。二重にできないよう、開き直すまで作成させない。 */
 const createUnknown = ref(false)
 /** 失敗した添付を外せなかった。 */
 const dropFailed = ref(false)
@@ -165,6 +163,7 @@ const canSubmit = computed(
   () =>
     !submitting.value &&
     draft.value === null &&
+    !createUnknown.value &&
     titleError.value === null &&
     bodyError.value === null &&
     recipientsError.value === null &&
@@ -351,7 +350,6 @@ async function runStep(step: (started: number) => Promise<void>) {
 async function submit() {
   if (!canSubmit.value) return
   await runStep(async (started) => {
-    createUnknown.value = false
     const scope = props.scopeType
     const slug = props.scopeSlug
     const requestBody = buildRequestBody()
@@ -398,33 +396,23 @@ function retryActivate() {
   return runStep(activate)
 }
 
-/** 失敗した添付を外して開始する。登録できていたかもしれない分は、サーバーから消してから開始する。 */
+/** 失敗した添付を外して開始する。登録の結果が不明な分は、決着をつけて消せるまで開始しない。 */
 function dropFailedAndActivate() {
   return runStep(async (started) => {
     const target = draft.value
     if (!target) return
-    const uncertain = unregistered.value
-      .filter((i) => i.registrationUnknown && i.fileKey !== null)
-      // 登録後のキーは、一時キーから tmp/ を除いたもの。
-      .map((i) => i.fileKey!.replace(/^tmp\//, ''))
-    if (uncertain.length > 0) {
-      try {
-        const res = await getAttachments(target.documentId)
-        for (const attachment of res.data.filter((a) => uncertain.includes(a.fileKey))) {
-          if (started !== generation) return
-          await deleteAttachment(target.documentId, attachment.id)
-        }
-      } catch (error) {
-        errorReport.captureQuiet(error, { context: 'circulation-create' })
-        if (started === generation) {
-          dropFailed.value = true
-          stalled.value = 'upload'
-        }
-        return
-      }
-    }
+    const outcome = await upload.dropUnregistered(target.documentId)
     if (started !== generation) return
-    for (const item of [...unregistered.value]) upload.remove(item.key)
+    if (outcome === 'changed') {
+      stalled.value = 'changed'
+      emit('draftSaved')
+      return
+    }
+    if (outcome === 'failed') {
+      dropFailed.value = true
+      stalled.value = 'upload'
+      return
+    }
     await activate(started)
   })
 }
@@ -697,7 +685,8 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="createUnknown" role="alert" class="text-sm text-red-600" data-testid="circulation-create-unknown">
-        {{ t('circulation.create.unknown') }}
+        <p>{{ t('circulation.create.unknown') }}</p>
+        <p>{{ t('circulation.create.unknown_reopen') }}</p>
       </div>
 
       <div v-if="stalled" role="alert" class="flex flex-col gap-1 text-sm text-red-600" data-testid="circulation-create-stalled">

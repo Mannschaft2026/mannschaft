@@ -65,12 +65,13 @@ const Button = defineComponent({
 const doc = (status: string, createdBy: number, id = 55) => ({
   data: { id, title: `回覧${id}`, status, createdBy, createdAt: '2026-12-01T00:00:00' },
 })
-const attachment = (id: number, name: string) => ({
+const attachment = (id: number, name: string, fileSize = 10) => ({
   id,
   documentId: 55,
-  fileKey: `c/${name}`,
+  // 確定キーは、一時キーから tmp/ を除いたものに試行ごとの UUID が付く。
+  fileKey: `c/${name}/attempt-${id}`,
   originalFilename: name,
-  fileSize: 10,
+  fileSize,
   mimeType: 'application/pdf',
   createdAt: '2026-12-01T00:00:00',
 })
@@ -78,11 +79,12 @@ const apiError = (status: number, code: string) =>
   Object.assign(new Error('x'), { statusCode: status, data: { error: { code } } })
 
 let wrapper: VueWrapper | undefined
-async function open(canManage = false) {
+async function open(canManage = false, scopeType: 'team' | 'organization' = 'team') {
   wrapper = mount(CirculationDetailModal, {
+    attachTo: document.body,
     props: {
       documentId: 55,
-      scopeType: 'team',
+      scopeType,
       scopeId: '5',
       scopeSlug: 'team-a',
       visible: true,
@@ -97,10 +99,25 @@ async function open(canManage = false) {
   return wrapper
 }
 const tid = (w: VueWrapper, id: string) => w.find(`[data-testid="${id}"]`)
-async function choose(w: VueWrapper, name: string) {
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+type AttachmentList = { data: ReturnType<typeof attachment>[] }
+const disabled = (w: VueWrapper, id: string) =>
+  (tid(w, id).element as HTMLButtonElement).disabled
+
+async function choose(w: VueWrapper, name: string, size?: number) {
   const input = w.get('[data-testid="circulation-attachment-input"]')
+  const file = new File(['abc'], name, { type: 'application/pdf' })
+  if (size !== undefined) Object.defineProperty(file, 'size', { value: size })
   Object.defineProperty(input.element, 'files', {
-    value: [new File(['abc'], name, { type: 'application/pdf' })],
+    value: [file],
     configurable: true,
   })
   await input.trigger('change')
@@ -124,9 +141,14 @@ describe('AC-14: 追加・削除を出す相手', () => {
     ['下書きの管理者', 'DRAFT', 1, true, true],
     ['下書きの他人', 'DRAFT', 1, false, false],
     ['回覧中の作成者', 'ACTIVE', 9, true, false],
-  ] as const)('%s', async (_label, status, createdBy, canManage, shown) => {
+    ['完了の作成者', 'COMPLETED', 9, true, false],
+    ['取消の作成者', 'CANCELLED', 9, true, false],
+  ].flatMap(row => [['チーム', 'team', ...row], ['組織', 'organization', ...row]]) as Array<
+    [string, 'team' | 'organization', string, string, number, boolean, boolean]
+  >)('%s（%s）: %s', async (_scope, scopeType, _label, status, createdBy, canManage, shown) => {
     m.detail.mockResolvedValue(doc(status, createdBy))
-    const w = await open(canManage)
+    const w = await open(canManage, scopeType)
+    expect(m.detail).toHaveBeenCalledWith(scopeType, '5', 55)
     expect(tid(w, 'circulation-attachment-input').exists()).toBe(shown)
     expect(tid(w, 'attachment-delete-1').exists()).toBe(shown)
   })
@@ -183,6 +205,181 @@ describe('AC-14: 追加・削除を出す相手', () => {
     expect(m.put).not.toHaveBeenCalled()
     expect(m.register).not.toHaveBeenCalled()
     expect(w.findAll('[data-testid^="circulation-upload-item-"]')).toHaveLength(0)
+  })
+})
+
+describe('AC-14: 登録済みの分を足した事前検査', () => {
+  const MB = 1024 * 1024
+  it('登録済み10件なら11件目を足さず、9件なら10件目は通る', async () => {
+    const existing = Array.from({ length: 10 }, (_, i) => attachment(i + 1, `${i}.pdf`))
+    m.attachments.mockResolvedValue({ data: existing })
+    let w = await open()
+    await choose(w, '新.pdf')
+    expect(w.text()).toContain('新.pdf：添付は10件までです')
+    expect(m.presign).not.toHaveBeenCalled()
+    w.unmount()
+    m.attachments.mockResolvedValue({ data: existing.slice(0, 9) })
+    w = await open()
+    await choose(w, '新.pdf')
+    expect(m.register).toHaveBeenCalledOnce()
+  })
+
+  it('登録済みと合わせて50MBちょうどは通り、1バイト超えると足さない', async () => {
+    m.attachments.mockResolvedValue({
+      data: [attachment(1, 'a.pdf', 20 * MB), attachment(2, 'b.pdf', 20 * MB)],
+    })
+    const w = await open()
+    await choose(w, '新.pdf', 10 * MB + 1)
+    expect(w.text()).toContain('新.pdf：合計の上限（50MB）を超えます')
+    expect(m.presign).not.toHaveBeenCalled()
+    await choose(w, '新.pdf', 10 * MB)
+    expect(m.presign).toHaveBeenCalledOnce()
+  })
+
+  it('登録済みと同じ名前は足さない', async () => {
+    const w = await open()
+    await choose(w, '旧.pdf')
+    expect(w.text()).toContain('旧.pdf：同じ名前のファイルがあります')
+    expect(m.presign).not.toHaveBeenCalled()
+  })
+})
+
+describe('AC-14: 同じ回覧の一覧の取り直し', () => {
+  it('古い取得の結果が後から届いても、最新の一覧を上書きしない', async () => {
+    const w = await open()
+    // 操作は取り直しが終わるまで止まるので、取得を直接2回重ねて順序の逆転を作る。
+    const { loadAttachments } = w.vm as unknown as {
+      loadAttachments: (id: number) => Promise<void>
+    }
+    const older = deferred<AttachmentList>()
+    const failed = deferred<AttachmentList>()
+    m.attachments
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(failed.promise)
+      .mockResolvedValueOnce({ data: [attachment(3, '最新.pdf')] })
+    const loads = [loadAttachments(55), loadAttachments(55), loadAttachments(55)]
+    await flushPromises()
+    older.resolve({ data: [attachment(1, '旧.pdf')] })
+    failed.reject(new Error('network'))
+    await Promise.all(loads)
+    await flushPromises()
+    expect(tid(w, 'attachment-download-3').exists()).toBe(true)
+    expect(tid(w, 'attachment-download-1').exists()).toBe(false)
+    expect(tid(w, 'attachments-load-error').exists()).toBe(false)
+  })
+
+  it('追加の後の取り直しが終わるまで、追加も削除も押せない', async () => {
+    const w = await open()
+    await tid(w, 'attachment-delete-1').trigger('click')
+    const reload = deferred<AttachmentList>()
+    m.attachments.mockReturnValueOnce(reload.promise)
+    await choose(w, '新.pdf')
+    expect(m.register).toHaveBeenCalledOnce()
+    expect(tid(w, 'circulation-attachment-pick').exists()).toBe(false)
+    expect(disabled(w, 'attachment-delete-1')).toBe(true)
+    expect(disabled(w, 'attachment-delete-accept')).toBe(true)
+    await tid(w, 'attachment-delete-accept').trigger('click')
+    expect(m.del).not.toHaveBeenCalled()
+    reload.resolve({ data: [attachment(1, '旧.pdf'), attachment(2, '新.pdf')] })
+    await flushPromises()
+    expect(tid(w, 'circulation-attachment-pick').exists()).toBe(true)
+    expect(disabled(w, 'attachment-delete-1')).toBe(false)
+  })
+
+  it('削除の後の取り直しが終わるまで、追加も削除も押せない', async () => {
+    m.attachments.mockResolvedValueOnce({ data: [attachment(1, '旧.pdf'), attachment(2, '残.pdf')] })
+    const w = await open()
+    const reload = deferred<AttachmentList>()
+    m.attachments.mockReturnValueOnce(reload.promise)
+    await tid(w, 'attachment-delete-1').trigger('click')
+    await tid(w, 'attachment-delete-accept').trigger('click')
+    await flushPromises()
+    expect(m.del).toHaveBeenCalledOnce()
+    expect(tid(w, 'circulation-attachment-pick').exists()).toBe(false)
+    expect(disabled(w, 'attachment-delete-2')).toBe(true)
+    reload.resolve({ data: [attachment(2, '残.pdf')] })
+    await flushPromises()
+    expect(tid(w, 'circulation-attachment-pick').exists()).toBe(true)
+    expect(disabled(w, 'attachment-delete-2')).toBe(false)
+  })
+
+  it('取り直しの間は、失敗分の再試行も出さない', async () => {
+    m.put.mockRejectedValueOnce(new Error('network'))
+    const reload = deferred<AttachmentList>()
+    const w = await open()
+    m.attachments.mockReturnValueOnce(reload.promise)
+    await choose(w, '新.pdf')
+    expect(tid(w, 'attachment-upload-retry').exists()).toBe(false)
+    reload.resolve({ data: [attachment(1, '旧.pdf')] })
+    await flushPromises()
+    expect(tid(w, 'attachment-upload-retry').exists()).toBe(true)
+  })
+
+  it('登録の応答が失われても、取り直した一覧にあれば送り直しの対象から外す', async () => {
+    m.register.mockRejectedValueOnce(new Error('network'))
+    const w = await open()
+    m.attachments.mockResolvedValue({ data: [attachment(1, '旧.pdf'), attachment(2, '新.pdf')] })
+    await choose(w, '新.pdf')
+    expect(tid(w, 'attachment-download-2').exists()).toBe(true)
+    expect(tid(w, 'attachment-upload-retry').exists()).toBe(false)
+    expect(w.findAll('[data-testid^="circulation-upload-item-"]')).toHaveLength(0)
+  })
+
+  it('前の部分だけが似た別のキーは、登録できていたとみなさない', async () => {
+    m.register.mockRejectedValueOnce(new Error('network'))
+    const w = await open()
+    m.attachments.mockResolvedValue({
+      data: [{ ...attachment(2, '別.pdf'), fileKey: 'c/新.pdf2/attempt-2' }],
+    })
+    await choose(w, '新.pdf')
+    expect(tid(w, 'attachment-upload-retry').exists()).toBe(true)
+  })
+
+  it.each(['成功', '失敗'])('別の回覧に切り替えた後に届いた前の削除の%sは混ざらない', async (outcome) => {
+    const pending = deferred<undefined>()
+    m.del.mockReturnValueOnce(pending.promise)
+    const w = await open()
+    await tid(w, 'attachment-delete-1').trigger('click')
+    await tid(w, 'attachment-delete-accept').trigger('click')
+    m.detail.mockResolvedValue(doc('DRAFT', 9, 56))
+    m.attachments.mockResolvedValue({ data: [attachment(6, '次.pdf')] })
+    await w.setProps({ documentId: 56 })
+    await flushPromises()
+    m.attachments.mockClear()
+    m.detail.mockClear()
+    // 前の操作は、次の回覧の操作を止めない。次の回覧で操作中のとき、その排他も解かない。
+    expect(disabled(w, 'attachment-delete-6')).toBe(false)
+    const next = deferred<undefined>()
+    m.del.mockReturnValueOnce(next.promise)
+    await tid(w, 'attachment-delete-6').trigger('click')
+    await tid(w, 'attachment-delete-accept').trigger('click')
+    if (outcome === '成功') pending.resolve(undefined)
+    else pending.reject(apiError(409, 'CIRCULATION_020'))
+    await flushPromises()
+    expect(m.attachments).not.toHaveBeenCalled()
+    expect(m.detail).not.toHaveBeenCalled()
+    expect(tid(w, 'attachment-notice').exists()).toBe(false)
+    expect(tid(w, 'attachment-download-6').exists()).toBe(true)
+    expect(disabled(w, 'attachment-delete-accept')).toBe(true)
+    next.resolve(undefined)
+    await flushPromises()
+    expect(m.del).toHaveBeenLastCalledWith(56, 6)
+  })
+})
+
+describe('AC-17: キーボード', () => {
+  it.each([['Enter', 'Enter'], ['Space', ' ']] as const)('%s だけで失敗分を再試行できる', async (_label, key) => {
+    m.put.mockRejectedValueOnce(new Error('network'))
+    const w = await open()
+    await choose(w, '新.pdf')
+    const el = tid(w, 'attachment-upload-retry').element as HTMLButtonElement
+    el.focus()
+    expect(document.activeElement).toBe(el)
+    // happy-dom は button のキー操作を click に変えないので、止められていないことを見て click を起こす。
+    expect(el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))).toBe(true)
+    el.click()
+    await flushPromises()
+    expect(m.register).toHaveBeenCalledOnce()
   })
 })
 

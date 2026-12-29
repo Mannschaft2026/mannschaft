@@ -119,6 +119,7 @@
       "retry_upload": "Retry failed files only",
       "retry_activate": "Retry starting the circulation",
       "unknown": "Could not confirm whether the circulation was created. Sending again may create a duplicate, so check the list first.",
+      "unknown_reopen": "If it was not created, close and reopen this window to create a new one.",
       "stalled": {
         "upload": "The draft is saved. {count} file(s) are not attached, so the circulation has not started.",
         "activate": "The draft is saved, but the circulation could not be started.",

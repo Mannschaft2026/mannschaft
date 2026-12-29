@@ -104,6 +104,27 @@ export function isUnknownOutcome(error: unknown): boolean {
   return status === undefined || status >= 500
 }
 
+/**
+ * 「登録されていない」と言い切れる拒否か。未認証・権限・タイムアウト・レート制限は、登録済みかどうかを
+ * 見る前に断られるので、前の登録ができているかもしれない（キーの持ち主違いの STORAGE_006 だけは言い切れる）。
+ */
+function isSettledRefusal(error: unknown): boolean {
+  if (isUnknownOutcome(error)) return false
+  if (circulationErrorCode(error) === 'STORAGE_006') return true
+  return ![401, 403, 408, 429].includes(httpStatus(error)!)
+}
+
+/** 回覧が下書きでなくなった・見つからない。 */
+function isStateConflict(error: unknown): boolean {
+  const code = circulationErrorCode(error)
+  return code === 'CIRCULATION_001' || code === 'CIRCULATION_005' || code === 'CIRCULATION_020'
+}
+
+/** 登録済みの確定キーが、この一時キーのものか（確定キー = 一時キーから tmp/ を除いたもの + `/` + 試行ごとの UUID）。 */
+export function isRegisteredKeyOf(uploadKey: string, registeredKey: string): boolean {
+  return registeredKey.startsWith(`${uploadKey.replace(/^tmp\//, '')}/`)
+}
+
 function classify(error: unknown): AttachmentFailure {
   if (isUnknownOutcome(error)) return 'network'
   switch (circulationErrorCode(error)) {
@@ -133,7 +154,7 @@ function classify(error: unknown): AttachmentFailure {
 }
 
 export function useCirculationAttachmentUpload() {
-  const { presignAttachmentUpload, createAttachment } = useCirculationApi()
+  const { presignAttachmentUpload, createAttachment, deleteAttachment } = useCirculationApi()
 
   const items = ref<AttachmentUploadItem[]>([])
   const rejections = ref<AttachmentRejection[]>([])
@@ -203,6 +224,44 @@ export function useCirculationAttachmentUpload() {
     })
   }
 
+  function register(documentId: number, item: AttachmentUploadItem) {
+    return createAttachment(documentId, {
+      fileKey: item.fileKey!,
+      originalFilename: item.file.name,
+      fileSize: item.file.size,
+      mimeType: item.contentType,
+    })
+  }
+
+  /**
+   * 未登録のファイルを外す。登録の結果が不明な分は、同じ一時キーでもう一度登録して決着をつけ、
+   * 登録できていればサーバーから消す（消した一時キーは二度と登録できないので、遅れて届く登録も通らない）。
+   * @returns dropped=すべて外せた / failed=決着か削除ができなかった / changed=回覧の状態が変わっていた
+   */
+  async function dropUnregistered(documentId: number): Promise<'dropped' | 'failed' | 'changed'> {
+    const started = generation
+    for (const item of [...unregistered.value]) {
+      if (item.registrationUnknown && item.fileKey !== null) {
+        try {
+          let attachmentId: number | null = null
+          try {
+            attachmentId = (await register(documentId, item)).data.id
+          } catch (error) {
+            if (isStateConflict(error) || !isSettledRefusal(error)) throw error
+          }
+          if (attachmentId !== null) await deleteAttachment(documentId, attachmentId)
+        } catch (error) {
+          useErrorReport().captureQuiet(error, { context: 'circulation-attachment' })
+          return isStateConflict(error) ? 'changed' : 'failed'
+        }
+      }
+      // 途中で reset された。残りには進まず、今の表示にも触らない。
+      if (started !== generation) return 'failed'
+      remove(item.key)
+    }
+    return 'dropped'
+  }
+
   /**
    * 未登録のファイルを順に送る。
    * @returns stale=true は、途中で reset されたので呼び出し側も何もしないこと。
@@ -232,12 +291,7 @@ export function useCirculationAttachmentUpload() {
           if (stale()) break
         }
         stage = 'register'
-        await createAttachment(documentId, {
-          fileKey: item.fileKey!,
-          originalFilename: item.file.name,
-          fileSize: item.file.size,
-          mimeType: item.contentType,
-        })
+        await register(documentId, item)
         item.status = 'registered'
         item.registrationUnknown = false
       } catch (error) {
@@ -253,7 +307,9 @@ export function useCirculationAttachmentUpload() {
         }
         item.status = 'failed'
         item.failure = failure
-        item.registrationUnknown = stage === 'register' && isUnknownOutcome(error)
+        item.registrationUnknown =
+          stage === 'register' &&
+          (isUnknownOutcome(error) || (item.registrationUnknown && !isSettledRefusal(error)))
         if (!item.registrationUnknown) item.fileKey = null
         // 回覧そのものに足せなくなった場合は、残りを送らない。
         if (failure === 'state' || failure === 'notFound') break
@@ -267,5 +323,15 @@ export function useCirculationAttachmentUpload() {
     }
   }
 
-  return { items, rejections, uploading, unregistered, addFiles, remove, reset, uploadAll }
+  return {
+    items,
+    rejections,
+    uploading,
+    unregistered,
+    addFiles,
+    remove,
+    reset,
+    uploadAll,
+    dropUnregistered,
+  }
 }

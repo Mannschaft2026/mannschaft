@@ -119,6 +119,7 @@
       "retry_upload": "Nur fehlgeschlagene Dateien wiederholen",
       "retry_activate": "Start des Umlaufs wiederholen",
       "unknown": "Es konnte nicht bestätigt werden, ob der Umlauf erstellt wurde. Erneutes Senden kann zu Duplikaten führen. Bitte prüfen Sie zuerst die Liste.",
+      "unknown_reopen": "Falls er nicht erstellt wurde, schließen Sie dieses Fenster und öffnen Sie es erneut, um einen neuen zu erstellen.",
       "stalled": {
         "upload": "Der Entwurf ist gespeichert. {count} Datei(en) sind nicht angehängt, daher wurde der Umlauf noch nicht gestartet.",
         "activate": "Der Entwurf ist gespeichert, aber der Umlauf konnte nicht gestartet werden.",
