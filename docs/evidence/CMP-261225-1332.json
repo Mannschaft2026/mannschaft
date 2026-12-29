@@ -169,7 +169,7 @@
     {
       "description": "組織で ADMIN が 2 人いるとき、副管理者がもう 1 人の ADMIN を除名すると 204 で成功した",
       "test": "backend/src/test/java/com/mannschaft/app/role/DeputyCannotRemovePeersContractIT.java",
-      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6395",
+      "redEvidence": "docs/evidence/CMP-261225-1332/review.md",
       "greenEvidence": "docs/evidence/CMP-261225-1332-real.md"
     }
   ]
