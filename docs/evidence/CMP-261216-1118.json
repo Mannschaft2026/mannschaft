@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261216-1118",
+  "scope": "app",
+  "implementation": {
+    "pr": 6396,
+    "sha": "80cb306554dfcc8dc7dadc65f10dc3871a332943",
+    "note": "CMP-261225-1332 の画面の修正で合わせて直した。サーバー側は PR #6395、理由の文は PR #6808"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "副管理者のメンバー一覧で、ADMIN の行には除外ボタン（ごみ箱）を出さない",
+      "tests": [
+        {
+          "name": "MTPEER-01: 副管理者の画面では、管理者と別の副管理者の行にごみ箱とロールの選択を出さない",
+          "evidence": "frontend/app/components/MemberTable.peerAdminOnly.spec.ts"
+        },
+        {
+          "name": "UI-T1・UI-O1 ほか（画面の出し分け）",
+          "evidence": "docs/evidence/CMP-261225-1332-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "それでも拒否されたとき（古い一覧など）は、汎用の「失敗しました」ではなく理由を出す",
+      "tests": [
+        {
+          "name": "MTPEER-04〜04b: 拒否の理由",
+          "evidence": "frontend/app/components/MemberTable.peerAdminOnly.spec.ts"
+        },
+        {
+          "name": "OP-O1-deputy-stale-remove-role022 ほか",
+          "evidence": "docs/evidence/CMP-261225-1332-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52268342570
+    },
+    {
+      "runId": 52268342590
+    },
+    {
+      "runId": 52268342848
+    },
+    {
+      "runId": 52268342584
+    },
+    {
+      "runId": 52268342577
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1332/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1332-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1332-exploratory.md"
+    }
+  },
+  "regressions": []
+}
