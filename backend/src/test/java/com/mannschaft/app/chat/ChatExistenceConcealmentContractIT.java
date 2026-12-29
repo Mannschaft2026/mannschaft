@@ -1143,7 +1143,7 @@ class ChatExistenceConcealmentContractIT extends AbstractMySqlIntegrationTest {
             Long root = saveMessage(source.channel(), source.admin(), "掲示板移行元");
             var category = com.mannschaft.app.bulletin.entity.BulletinCategoryEntity.builder()
                     .scopeType(com.mannschaft.app.bulletin.ScopeType.valueOf(target.kind().name()))
-                    .scopeId(target.parent()).name("移行先カテゴリ").createdBy(source.admin()).build();
+                    .scopeId(target.parent()).name("移行先カテゴリ").postMinRole("MEMBER").createdBy(source.admin()).build();
             em.persist(category);
             em.flush();
             return new BoardRaceContent(root, category.getId());
