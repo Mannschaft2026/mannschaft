@@ -16,6 +16,7 @@ import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -112,6 +113,24 @@ class CirculationAttachmentRegistrar {
     public Optional<AttachmentResponse> findRegistered(Long documentId, String temporaryKey) {
         return documentRepository.findById(documentId).flatMap(document -> findByTemporaryKey(
                 attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(documentId), temporaryKey));
+    }
+
+    /**
+     * 登録の失敗の後始末のための確認。先行の登録が決着するのを待ってから、この確定キーが登録済みかを返す。
+     *
+     * <p>COMMIT の応答が失われた時点では、DB 側のトランザクションが未決着のことがある。通常の SELECT は待たずに
+     * 「未登録」を返すため、{@link #register} が最初にロックする文書の行を、同じく最初の照会でロックして待つ。
+     * ロックの後の SELECT には決着の結果が見える。ロック待ちの時間切れなどは例外になる（呼び出し側は実体を残す）。</p>
+     *
+     * <p>論理削除済みの回覧は空を返す。ロックの対象からは外れても、行は主キーで照合するので未決着の登録は待つ。
+     * 削除済みの回覧の添付の実体は回覧の削除が消すため、呼び出し側がコピー先を消してよい。</p>
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Optional<AttachmentResponse> findSettledRegistration(Long documentId, String confirmedKey) {
+        return documentRepository.findByIdForUpdate(documentId).flatMap(document ->
+                attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(documentId).stream()
+                        .filter(attachment -> attachment.getFileKey().equals(confirmedKey))
+                        .findFirst().map(circulationMapper::toAttachmentResponse));
     }
 
     private Optional<AttachmentResponse> findByTemporaryKey(List<CirculationAttachmentEntity> attachments,

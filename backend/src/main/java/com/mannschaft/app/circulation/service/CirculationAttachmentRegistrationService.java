@@ -66,7 +66,7 @@ public class CirculationAttachmentRegistrationService {
         try {
             registered = registrar.register(documentId, actorId, copiedKey, request);
         } catch (RuntimeException e) {
-            registered = settleFailedRegistration(documentId, temporaryKey, copiedKey, e);
+            registered = settleFailedRegistration(documentId, copiedKey, e);
         }
         if (!registered.getFileKey().equals(copiedKey)) {
             deleteQuietly(copiedKey, "同じ一時キーが先に登録されていたコピー先");
@@ -75,15 +75,15 @@ public class CirculationAttachmentRegistrationService {
     }
 
     /**
-     * 登録の失敗の後始末。コミットの応答だけが失われて実際には確定していることがあるので、自分のコピーが登録されて
-     * いないのを確かめてから消す。確かめられなければ、登録済みの実体を消さないよう残して記録する。
+     * 登録の失敗の後始末。コミットの応答だけが失われて実際には確定している（またはこれから確定する）ことがあるので、
+     * 先行の決着を待って、自分のコピーが登録されていないのを確かめてから消す。確かめられなければ（ロック待ちの
+     * 時間切れを含む）、登録済みの実体を消さないよう残して記録する。
      */
-    private AttachmentResponse settleFailedRegistration(Long documentId, String temporaryKey, String copiedKey,
+    private AttachmentResponse settleFailedRegistration(Long documentId, String copiedKey,
                                                         RuntimeException cause) {
         Optional<AttachmentResponse> committed;
         try {
-            committed = registrar.findRegistered(documentId, temporaryKey)
-                    .filter(attachment -> attachment.getFileKey().equals(copiedKey));
+            committed = registrar.findSettledRegistration(documentId, copiedKey);
         } catch (RuntimeException lookupFailure) {
             log.error("登録の成否を確かめられないためコピー先を残します: documentId={}, fileKey={}",
                     documentId, copiedKey, lookupFailure);
@@ -97,6 +97,10 @@ public class CirculationAttachmentRegistrationService {
         return committed.get();
     }
 
+    /**
+     * コピーに失敗したときの確認。ロックを待たない: ここで消すのは登録していない自分のコピー先だけで、空でも元の
+     * 失敗を返すにとどまる。別の要求が一時側を消すのは、登録の確定を確かめた後だけ。
+     */
     private Optional<AttachmentResponse> findRegistered(Long documentId, String temporaryKey, RuntimeException cause) {
         try {
             return registrar.findRegistered(documentId, temporaryKey);
