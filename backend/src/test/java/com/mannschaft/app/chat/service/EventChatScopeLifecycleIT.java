@@ -220,7 +220,7 @@ class EventChatScopeLifecycleIT extends AbstractMySqlIntegrationTest {
 
     private JsonNode responseBody(MockHttpServletResponse response) {
         try {
-            return objectMapper.readTree(response.getContentAsString(StandardCharsets.UTF_8));
+            return objectMapper.readTree(new String(response.getContentAsByteArray(), StandardCharsets.UTF_8));
         } catch (JsonProcessingException failure) {
             throw new IllegalStateException("イベントチャットの HTTP 応答を読み取れない", failure);
         }
