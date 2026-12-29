@@ -380,9 +380,10 @@ async function confirmDelete(attachmentId: number) {
   clearRejections()
   try {
     await deleteAttachment(docId, attachmentId)
+    // 応答待ちに閉じていても、一覧の件数は合わせる。
+    emit('stamped')
     if (generation !== displayGeneration) return
     showSuccess(t('circulation.attachment.delete.success'))
-    emit('stamped')
     await loadAttachments(docId)
   } catch (err) {
     if (generation !== displayGeneration) return

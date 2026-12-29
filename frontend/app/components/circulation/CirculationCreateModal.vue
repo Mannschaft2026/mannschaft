@@ -338,6 +338,11 @@ async function activateOrConfirm(started: number) {
     if (status === 'ACTIVE') complete(started)
     else if (started === generation) {
       stalled.value = status === null || status === 'DRAFT' ? 'activate' : 'changed'
+    } else {
+      // 閉じた後に、開始できていないと分かった。画面の案内は見えないので通知する。
+      emit('draftSaved')
+      if (status === 'DRAFT') showInfo(t('circulation.create.closed.draft_saved'))
+      else if (status === null) showWarn(t('circulation.create.stalled.activate'))
     }
     return
   }
@@ -398,7 +403,11 @@ async function submit() {
       showError(t('circulation.create.failed'))
       return
     }
-    if (started !== generation) return
+    if (started !== generation) {
+      // 作成要求を送る前に閉じた。何も作られていないことを知らせる。
+      showError(t('circulation.create.failed'))
+      return
+    }
     let documentId: number
     try {
       documentId = (await createScopedCirculation(scope, scopeId, requestBody)).data.id
