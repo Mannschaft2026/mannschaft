@@ -5,6 +5,7 @@
     "submission_count": "제출 수: {count}",
     "submission_count_target": "제출 수: {count} / {target}",
     "deadline_value": "기한: {date}",
+    "deadline_passed": "마감됨",
     "empty": "공개 중인 폼이 없습니다",
     "my_submissions": "내 제출",
     "templates_title": "폼 템플릿",
@@ -32,8 +33,27 @@
       "edit_title": "응답 편집",
       "submit_title": "응답 제출",
       "select": "선택하세요",
-      "submit_now": "바로 제출하기",
-      "submit": "제출"
+      "submit": "제출",
+      "save_draft": "임시 저장",
+      "draft_saved": "임시 저장했습니다",
+      "deadline_passed_new": "마감 시간이 지나 새로 응답할 수 없습니다",
+      "deadline_closed": "마감 시간이 지나 저장하거나 제출할 수 없습니다. 입력한 내용은 이 화면에 남아 있습니다",
+      "deadline_closed_submit": "마감 시간이 지나 제출할 수 없습니다. 임시 저장은 할 수 있습니다",
+      "publication_closed": "공개가 종료되어 저장하거나 제출할 수 없습니다. 입력한 내용은 이 화면에 남아 있습니다",
+      "publication_closed_submit": "공개가 종료되어 제출할 수 없습니다. 임시 저장은 할 수 있습니다",
+      "draft_resumed": "저장해 둔 응답을 열었습니다. 이어서 작성할 수 있습니다",
+      "draft_kept": "아직 제출되지 않았습니다. 임시 저장한 내용은 남아 있으니 다시 시도해 주세요",
+      "draft_search_failed": "임시 저장한 내용을 확인하지 못했습니다. 다시 시도해 주세요",
+      "submission_limit_reached": "제출할 수 있는 횟수의 한도에 도달했습니다",
+      "submit_unknown": "제출되었는지 확인하지 못했습니다. 내 제출에서 상태를 확인해 주세요",
+      "checkbox_required": "{label} 항목을 선택해 주세요",
+      "multi_value_unreadable": "저장된 응답을 읽을 수 없습니다: {value} (다시 선택하면 바뀝니다)",
+      "options_unavailable": "이 항목의 선택지를 표시할 수 없습니다. 폼 관리자에게 문의해 주세요",
+      "already_submitted": "이미 제출되었습니다. 내 제출 목록에서 확인하세요.",
+      "update_locked": "승인 또는 반려되어 수정할 수 없습니다. 입력한 내용은 이 화면에 남아 있습니다.",
+      "retry_unverified": "이전 저장이 전달되었는지 확인할 수 없어 저장하지 않았습니다. 통신이 되는 상태에서 다시 시도하세요.",
+      "other_draft": "다른 화면에서 만든 임시 저장이 있습니다. 목록에서 열어 주세요.",
+      "save_unverified": "임시 저장의 상태를 확인할 수 없어 저장하지 않았습니다. 입력한 내용은 남아 있습니다. 다시 시도하세요."
     },
     "submission": {
       "user": "사용자 #{id}",
@@ -48,7 +68,19 @@
       "approve": "승인",
       "reject": "반려",
       "return": "돌려보내기",
-      "empty": "제출이 없습니다"
+      "empty": "제출이 없습니다",
+      "list_title": "'{name}' 제출 내역",
+      "detail_title": "제출 내용",
+      "view_detail": "제출 내용 보기",
+      "load_failed": "제출 내용을 불러오지 못했습니다",
+      "approve_confirm": "이 제출을 승인하시겠습니까?",
+      "reject_confirm": "이 제출을 반려하시겠습니까? 반려는 최종 상태이며 되돌릴 수 없습니다. 응답자가 다시 작성하게 하려면 '돌려보내기'를 사용해 주세요",
+      "return_confirm": "이 제출을 돌려보내시겠습니까? 응답자는 내용을 고쳐 다시 제출할 수 있습니다",
+      "return_confirm_closed": "이 제출을 돌려보내시겠습니까? 접수가 종료되어 응답자는 다시 제출할 수 없습니다",
+      "deleted_template": "삭제된 폼",
+      "checked": "선택함",
+      "unchecked": "선택 안 함",
+      "delete_not_draft": "더 이상 임시저장 상태가 아니어서 삭제할 수 없습니다. 목록을 다시 불러왔습니다."
     },
     "submission_status": {
       "DRAFT": "초안",
@@ -67,7 +99,12 @@
       "deleted": "템플릿을 삭제했습니다",
       "publish": "공개",
       "close": "종료",
-      "empty": "폼 템플릿이 없습니다"
+      "empty": "폼 템플릿이 없습니다",
+      "publish_confirm": "이 양식을 공개할까요? 공개하면 응답 접수가 시작됩니다. 공개 후에는 내용을 편집할 수 없습니다(수정하려면 새로 만드세요).",
+      "close_confirm": "이 폼을 종료하시겠습니까? 종료하면 새 응답을 받지 않습니다",
+      "view_submissions": "제출 보기",
+      "locked_note": "공개 후 편집 불가",
+      "publish_confirm_deadline_passed": "마감일이 지나 응답할 수 없습니다."
     },
     "template_status": {
       "DRAFT": "초안",
@@ -93,7 +130,22 @@
       "field_label": "라벨",
       "required": "필수",
       "placeholder": "입력 안내 문구",
-      "no_fields": "추가된 필드가 없습니다"
+      "no_fields": "추가된 필드가 없습니다",
+      "options": "선택지",
+      "add_option": "선택지 추가",
+      "option_label": "선택지 {number}",
+      "remove_option": "선택지 {number} 삭제",
+      "options_empty": "선택지를 1개 이상 입력해 주세요",
+      "options_blank": "비어 있는 선택지가 있습니다",
+      "options_duplicate": "중복된 선택지가 있습니다",
+      "options_broken": "저장된 선택지를 읽을 수 없습니다. 다시 입력해 주세요",
+      "remove_field": "필드 {number} 삭제",
+      "target_count_hint": "비워 두면 설정하지 않습니다",
+      "max_per_user_hint": "비워 두면 제한이 없습니다",
+      "label_required": "라벨을 입력해 주세요",
+      "key_required": "필드 키를 입력해 주세요",
+      "key_duplicate": "필드 키가 중복됩니다",
+      "field_type": "항목 종류"
     },
     "field_type": {
       "TEXT": "텍스트",
@@ -102,7 +154,31 @@
       "DATE": "날짜",
       "SELECT": "선택",
       "CHECKBOX": "체크박스",
-      "FILE": "파일"
+      "FILE": "파일",
+      "MULTI_SELECT": "복수 선택",
+      "RADIO": "라디오 버튼",
+      "SIGNATURE": "서명",
+      "SEAL": "날인",
+      "LABEL": "제목"
+    },
+    "back_to_templates": "템플릿 관리로 돌아가기",
+    "file": {
+      "choose": "파일 선택",
+      "hint": "PDF, JPEG, PNG, GIF, WebP (최대 10MB)",
+      "too_large": "파일은 10MB 이하여야 합니다",
+      "invalid_type": "PDF, JPEG, PNG, GIF, WebP 파일을 선택해 주세요",
+      "signature_hint": "PNG (최대 500KB)",
+      "signature_too_large": "서명 이미지는 500KB 이하여야 합니다",
+      "signature_invalid_type": "서명 이미지는 PNG 파일을 선택해 주세요",
+      "empty": "빈 파일(0바이트)은 첨부할 수 없습니다. 내용이 있는 파일을 선택하세요",
+      "upload_failed": "파일을 업로드하지 못했습니다. 다시 시도해 주세요",
+      "remove": "제거",
+      "replace": "교체",
+      "attached": "첨부 파일: {name}"
+    },
+    "network": {
+      "title": "통신할 수 없었습니다",
+      "detail": "입력한 내용은 남아 있습니다. 통신 상태를 확인한 후 다시 시도하세요."
     }
   }
 }

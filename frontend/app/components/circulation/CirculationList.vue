@@ -33,13 +33,11 @@ const currentScope = computed(() => `${props.scopeType}:${props.scopeId}`)
 let active = true
 onBeforeUnmount(() => { active = false })
 
-const statusOptions = [
-  { label: 'すべて', value: undefined },
-  { label: '下書き', value: 'DRAFT' },
-  { label: '回覧中', value: 'ACTIVE' },
-  { label: '完了', value: 'COMPLETED' },
-  { label: 'キャンセル', value: 'CANCELLED' },
-]
+const STATUSES = ['DRAFT', 'ACTIVE', 'COMPLETED', 'CANCELLED']
+const statusOptions = computed(() => [
+  { label: t('circulation.list.all'), value: undefined },
+  ...STATUSES.map(value => ({ label: getStatusLabel(value), value })),
+])
 
 async function loadItems() {
   const scopeAtStart = currentScope.value
@@ -156,8 +154,7 @@ function getStatusClass(status: string): string {
 }
 
 function getStatusLabel(status: string): string {
-  const labels: Record<string, string> = { DRAFT: '下書き', ACTIVE: '回覧中', COMPLETED: '完了', CANCELLED: 'キャンセル' }
-  return labels[status] || status
+  return STATUSES.includes(status) ? t(`circulation.status.${status}`) : status
 }
 
 watch(statusFilter, () => loadItems())
@@ -168,9 +165,9 @@ defineExpose({ refresh: loadItems })
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
-      <Select v-model="statusFilter" :options="statusOptions" option-label="label" option-value="value" placeholder="ステータス" class="w-40" />
-      <Button v-if="canManage" label="回覧作成" icon="pi pi-plus" @click="emit('create')" />
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <Select v-model="statusFilter" :options="statusOptions" option-label="label" option-value="value" :placeholder="t('circulation.list.status')" class="w-48" />
+      <Button v-if="canManage" :label="t('circulation.list.create')" icon="pi pi-plus" @click="emit('create')" />
     </div>
 
     <div v-if="loading" class="flex justify-center py-8">
@@ -218,7 +215,7 @@ defineExpose({ refresh: loadItems })
         </div>
         <div data-testid="circulation-stamp" class="flex shrink-0 items-baseline gap-1 whitespace-nowrap text-sm sm:block sm:text-right">
           <div class="font-medium">{{ item.stampedCount }}/{{ item.totalRecipientCount }}</div>
-          <div class="text-xs text-surface-400">押印済み</div>
+          <div class="text-xs text-surface-400">{{ t('circulation.detail.progress') }}</div>
         </div>
       </button>
         <div v-if="canActivate(item) || canCancel(item) || canDelete(item)" class="flex shrink-0 flex-wrap gap-2 px-4 pb-4 sm:gap-1 sm:px-0 sm:pb-0 sm:pr-3">
@@ -261,7 +258,7 @@ defineExpose({ refresh: loadItems })
 
       <div v-if="items.length === 0" class="py-12 text-center">
         <i class="pi pi-file mb-3 text-4xl text-surface-300" />
-        <p class="text-surface-400">回覧がありません</p>
+        <p class="text-surface-400">{{ t('circulation.list.empty') }}</p>
       </div>
     </div>
   </div>
