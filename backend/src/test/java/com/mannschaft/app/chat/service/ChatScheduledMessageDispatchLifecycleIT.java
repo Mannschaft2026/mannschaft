@@ -196,8 +196,8 @@ class ChatScheduledMessageDispatchLifecycleIT extends AbstractMySqlIntegrationTe
     }
 
     private LocalDateTime sentAt(Fixture fixture) {
-        return jdbc.queryForObject("SELECT scheduled_sent_at FROM chat_messages WHERE id = ? AND channel_id = ?",
-                LocalDateTime.class, fixture.messageId(), fixture.channelId());
+        // Hibernate converts between server time and the UTC column when reading the committed marker.
+        return messages.findById(fixture.messageId()).orElseThrow().getScheduledSentAt();
     }
 
     private LocalDateTime parentDeletedAt(Fixture fixture) {
