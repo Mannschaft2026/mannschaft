@@ -7,6 +7,7 @@ const props = defineProps<{
 
 const authStore = useAuthStore()
 const { formatDateTime } = useDatetime()
+const { t } = useI18n()
 
 // SSR はログイン状態を知らないため、マウントまでは未ログインと同じ表示にする（ハイドレーションを崩さない）
 const mounted = ref(false)
@@ -24,10 +25,10 @@ useBlockBehindOverlay(overlay, heading)
 /** 案内画面からの導線。ログイン済みの運営者以外（一般の利用者・組織の管理者）には出さない。 */
 function recoveryLink() {
   if (!mounted.value || !authStore.isAuthenticated) {
-    return { to: '/login', label: 'maintenance_mode.screen.operator_login' }
+    return { to: '/login', label: t('maintenance_mode.screen.operator_login') }
   }
   return authStore.isSystemAdmin
-    ? { to: '/admin/maintenance', label: 'maintenance_mode.screen.admin_link' }
+    ? { to: '/admin/maintenance', label: t('maintenance_mode.screen.admin_link') }
     : null
 }
 const link = computed(recoveryLink)
@@ -65,7 +66,7 @@ const link = computed(recoveryLink)
             :external="externalLinks"
             class="inline-flex min-h-11 items-center text-sm text-primary underline"
           >
-            {{ $t(link.label) }}
+            {{ link.label }}
           </NuxtLink>
         </div>
       </SectionCard>

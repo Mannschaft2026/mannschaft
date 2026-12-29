@@ -158,19 +158,20 @@ async function switchMode(mode: SwitchTarget) {
 }
 
 /** 409 の理由は、画面の言語の文言で示す。 */
-const CONFLICT_KEYS: Record<string, string> = {
-  ADMIN_012: 'admin_platform.maintenance.error_overlap',
-  ADMIN_013: 'admin_platform.maintenance.error_start_conflict',
+function conflictMessage(code: string | undefined) {
+  if (code === 'ADMIN_012') return t('admin_platform.maintenance.error_overlap')
+  if (code === 'ADMIN_013') return t('admin_platform.maintenance.error_start_conflict')
+  return null
 }
 function showError(e: unknown, context: string, fallback: string) {
   const code = (e as { data?: { error?: { code?: string } } } | null)?.data?.error?.code
-  const key = code ? CONFLICT_KEYS[code] : undefined
-  if (!key) {
+  const conflict = conflictMessage(code)
+  if (conflict === null) {
     handleApiError(e, context, fallback)
     return
   }
   captureQuiet(e, { context })
-  notifyError(t('dialog.error'), t(key))
+  notifyError(t('dialog.error'), conflict)
 }
 
 /** 一覧を取り直す。失敗しても手元の一覧は消さず、取得失敗として示す。 */
