@@ -168,6 +168,7 @@ async function expectDeniedWrite(page: Page, method: 'POST' | 'PATCH', path: str
   const after = await savedRecord(kind)
   expect(res.status(), `${method} ${path}: ${text}`).toBe(403)
   expect(JSON.parse(text).error.code).toBe('COMMON_002')
+  expect(text, '403 本文に生徒情報が含まれてはならない').not.toContain(String(studentUserId) + ',')
   expect(after, `${method} ${path} の保存値`).toEqual(before)
 }
 
@@ -557,19 +558,19 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
         if (sub === 'daily-roll-call') await shot(page, testInfo, `${role}-forbidden`)
       }
 
-      // BE への直打ち: 閲覧 6 種と登録 3 種はすべて 403（COMMON_002）。
-      const probes: [string, string, unknown?][] = [
-        ['GET', `/teams/${teamSlug}/attendance/daily?date=${TODAY}`],
-        ['GET', `/teams/${teamSlug}/attendance/periods?date=${TODAY}&periodNumber=1`],
-        ['GET', `/teams/${teamSlug}/attendance/periods/1/candidates?date=${TODAY}`],
-        ['GET', `/teams/${teamSlug}/attendance/transition-alerts?date=${TODAY}`],
-        ['GET', `/teams/${teamSlug}/attendance/statistics/monthly?year=${TODAY.slice(0, 4)}&month=${Number(TODAY.slice(5, 7))}`],
-        ['GET', `/teams/${teamSlug}/attendance/export?from=${jstDate(-30)}&to=${TODAY}`],
+      // BE への直打ち: 閲覧 6 種と登録 2 種はすべて 403（COMMON_002）。
+      const probes = [
+        `/teams/${teamSlug}/attendance/daily?date=${TODAY}`,
+        `/teams/${teamSlug}/attendance/periods?date=${TODAY}&periodNumber=1`,
+        `/teams/${teamSlug}/attendance/periods/1/candidates?date=${TODAY}`,
+        `/teams/${teamSlug}/attendance/transition-alerts?date=${TODAY}`,
+        `/teams/${teamSlug}/attendance/statistics/monthly?year=${TODAY.slice(0, 4)}&month=${Number(TODAY.slice(5, 7))}`,
+        `/teams/${teamSlug}/attendance/export?from=${jstDate(-30)}&to=${TODAY}`,
       ]
-      for (const [method, path, data] of probes) {
-        const res = await api(page, method, path, data)
+      for (const path of probes) {
+        const res = await api(page, 'GET', path)
         const text = await res.text()
-        expect(res.status(), `${role} ${method} ${path}: ${text}`).toBe(403)
+        expect(res.status(), `${role} GET ${path}: ${text}`).toBe(403)
         expect(JSON.parse(text).error.code).toBe('COMMON_002')
         expect(text, '403 本文に生徒情報が含まれてはならない').not.toContain(String(studentUserId) + ',')
       }
