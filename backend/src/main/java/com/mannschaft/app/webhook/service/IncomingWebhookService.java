@@ -86,6 +86,7 @@ public class IncomingWebhookService {
     @Transactional
     public ApiResponse<IncomingWebhookTokenResponse> createToken(Long createdBy, CreateIncomingWebhookRequest req) {
         // 認可: 作成先スコープの ADMIN 本人のみ発行可能
+        WebhookScopeTypes.requireValidInput(req.scopeType());
         accessControlService.checkScopeAdminOnly(createdBy, req.scopeId(), req.scopeType());
 
         // スコープ内トークン数チェック（論理削除済みを除く）
@@ -124,11 +125,14 @@ public class IncomingWebhookService {
      */
     public ApiResponse<List<IncomingWebhookTokenResponse>> listTokens(Long actorUserId, String scopeType, Long scopeId) {
         // 認可: 一覧取得先スコープの ADMIN 本人のみ閲覧可能（クエリ引数のscopeがそのまま照会対象）
+        WebhookScopeTypes.requireValidInput(scopeType);
         accessControlService.checkScopeAdminOnly(actorUserId, scopeId, scopeType);
 
         // スコープに紐づくトークン一覧を直接取得（論理削除済みを除く）
         List<IncomingWebhookTokenEntity> entities = tokenRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNull(scopeType, scopeId);
         List<IncomingWebhookTokenResponse> responses = entities.stream()
+                // DB の照合は完全一致でないので、保存済みの表記の違う行を除く
+                .filter(e -> scopeType.equals(e.getScopeType()))
                 .map(e -> toMaskedResponse(e, null))
                 .collect(Collectors.toList());
         return ApiResponse.of(responses);
@@ -144,6 +148,7 @@ public class IncomingWebhookService {
     public void revokeToken(Long actorUserId, Long id) {
         // ★BOLA対策: pathのidから対象entityを先にfetchし、entity由来のscopeで認可する
         IncomingWebhookTokenEntity entity = findTokenOrThrow(id);
+        WebhookScopeTypes.requireValidStored(entity.getScopeType());
         accessControlService.checkScopeAdminOnly(actorUserId, entity.getScopeId(), entity.getScopeType());
 
         entity.softDelete();

@@ -1,6 +1,8 @@
 package com.mannschaft.app.webhook;
 
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.membership.domain.RoleKind;
@@ -9,8 +11,12 @@ import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.webhook.service.ApiKeyService;
+import com.mannschaft.app.webhook.service.IncomingWebhookService;
+import com.mannschaft.app.webhook.service.WebhookEndpointService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -18,6 +24,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -30,13 +39,17 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -79,6 +92,15 @@ class WebhookAuthzContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private CacheManager cacheManager;
+
+    @Autowired
+    private WebhookEndpointService endpointService;
+
+    @Autowired
+    private IncomingWebhookService incomingWebhookService;
+
+    @Autowired
+    private ApiKeyService apiKeyService;
 
     @PersistenceContext
     private EntityManager em;
@@ -724,14 +746,121 @@ class WebhookAuthzContractIT extends AbstractMySqlIntegrationTest {
             }
         }
 
+        @ParameterizedTest
+        @MethodSource("com.mannschaft.app.webhook.WebhookAuthzContractIT#inexactScopeTypes")
+        @DisplayName("作成と一覧: scopeType が TEAM・ORGANIZATION に完全一致しなければ400で、保存済みの内容を返さず、行も増えない")
+        void 完全一致しないscopeTypeは400(String stored, String requested) throws Exception {
+            Long scopeId = sharedScopeId();
+            fixture(stored, scopeId);
+            setAuthentication(insertAdmin("TEAM".equals(stored) ? "ORGANIZATION" : "TEAM", scopeId));
+            em.flush();
+            em.clear();
+            String before = snapshot();
+
+            Fixture request = new Fixture(requested, scopeId, 0L, 0L, 0L, 0L);
+            for (var operation : operations(request).entrySet()) {
+                if (isById(operation.getKey())) {
+                    continue;
+                }
+                var response = mockMvc.perform(operation.getValue()).andReturn().getResponse();
+                String body = response.getContentAsString(StandardCharsets.UTF_8);
+                assertThat(response.getStatus()).as(operation.getKey() + body).isEqualTo(400);
+                assertThat(objectMapper.readTree(body).at("/error/code").asText())
+                        .as(operation.getKey()).isEqualTo("COMMON_001");
+                assertThat(body).as(operation.getKey()).doesNotContain("宛先", "203.0.113.10", "受信", "鍵");
+            }
+            em.flush();
+            assertThat(snapshot()).isEqualTo(before);
+        }
+
+        @Test
+        @DisplayName("Service を直接呼んでも、scopeType が null なら COMMON_001")
+        void Serviceの一覧もnullを拒否する() {
+            for (ThrowingCallable call : List.<ThrowingCallable>of(
+                    () -> endpointService.listEndpoints(adminAId, null, teamAId),
+                    () -> incomingWebhookService.listTokens(adminAId, null, teamAId),
+                    () -> apiKeyService.listApiKeys(adminAId, null, teamAId))) {
+                assertThatThrownBy(call).isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(CommonErrorCode.COMMON_001));
+            }
+        }
+
+        @ParameterizedTest
+        @CsvSource({"TEAM, team", "ORGANIZATION, organization", "TEAM, UNKNOWN"})
+        @DisplayName("保存済みの scopeType が完全一致しない行: ID を指定する操作は誰にも403で、何も変わらず、一覧にも出ない")
+        void 保存済みの完全一致しない行は扱わない(String original, String stored) throws Exception {
+            Long scopeId = sharedScopeId();
+            Fixture fixture = fixture(original, scopeId);
+            for (String table : List.of("webhook_endpoints", "incoming_webhook_tokens", "api_keys")) {
+                em.createNativeQuery("UPDATE " + table + " SET scope_type = :type WHERE scope_id = :id")
+                        .setParameter("type", stored).setParameter("id", scopeId).executeUpdate();
+            }
+            Map<String, Long> admins = Map.of("TEAM", insertAdmin("TEAM", scopeId),
+                    "ORGANIZATION", insertAdmin("ORGANIZATION", scopeId));
+            em.flush();
+            em.clear();
+            String before = snapshot();
+
+            for (var admin : admins.entrySet()) {
+                setAuthentication(admin.getValue());
+                for (var operation : operations(fixture).entrySet()) {
+                    if (isById(operation.getKey())) {
+                        assertThat(mockMvc.perform(operation.getValue()).andReturn().getResponse().getStatus())
+                                .as(admin.getKey() + " " + operation.getKey()).isEqualTo(403);
+                    }
+                }
+                Fixture own = new Fixture(admin.getKey(), scopeId, 0L, 0L, 0L, 0L);
+                for (String path : List.of("/api/webhooks/endpoints", "/api/webhooks/incoming", "/api/api-keys")) {
+                    mockMvc.perform(list(path, own)).andExpect(status().isOk())
+                            .andExpect(jsonPath("$.data").isEmpty());
+                }
+            }
+            em.flush();
+            assertThat(snapshot()).isEqualTo(before);
+
+            em.createNativeQuery("UPDATE webhook_endpoints SET deleted_at = NOW() WHERE id = :id")
+                    .setParameter("id", fixture.endpointId()).executeUpdate();
+            for (Long admin : admins.values()) {
+                setAuthentication(admin);
+                mockMvc.perform(post("/api/webhooks/deliveries/{id}/retry", fixture.deliveryLogId()))
+                        .andExpect(status().isNotFound());
+            }
+        }
+
+        private boolean isById(String operation) {
+            return !operation.endsWith("作成") && !operation.endsWith("発行") && !operation.endsWith("一覧");
+        }
+
+        private Long insertAdmin(String scopeType, Long scopeId) {
+            Long userId = insertUser("w2webhook-admin-" + UUID.randomUUID() + "@example.com");
+            insertScopeRole(userId, "ADMIN", scopeType, scopeId);
+            return userId;
+        }
+
+        /** 同じ数値の ID を持つチームと組織を作る。採番の遅い方を、もう一方の ID に合わせる。 */
+        private Long sharedScopeId() {
+            String slug = "w2-" + UUID.randomUUID().toString().substring(0, 12);
+            Long team = TeamOrgFixtureHelper.insertTeam(em, "W2Webhook 同番チーム", slug);
+            Long organization = TeamOrgFixtureHelper.insertOrganization(em, "W2Webhook 同番組織", slug);
+            Long id = Math.max(team, organization);
+            em.createNativeQuery("UPDATE teams SET id = :id WHERE id = :old")
+                    .setParameter("id", id).setParameter("old", team).executeUpdate();
+            em.createNativeQuery("UPDATE organizations SET id = :id WHERE id = :old")
+                    .setParameter("id", id).setParameter("old", organization).executeUpdate();
+            return id;
+        }
+
         private record Fixture(String scopeType, Long scopeId, Long endpointId, Long deliveryLogId, Long tokenId,
                                Long apiKeyId) {
         }
 
         private Fixture fixture(String scopeType) {
+            return fixture(scopeType, "TEAM".equals(scopeType) ? teamAId : TeamOrgFixtureHelper.insertOrganization(em,
+                    "W2Webhook 組織", "w2-" + UUID.randomUUID().toString().substring(0, 12)));
+        }
+
+        private Fixture fixture(String scopeType, Long scopeId) {
             FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_WEBHOOK_SYNC_ENABLED");
-            Long scopeId = "TEAM".equals(scopeType) ? teamAId : TeamOrgFixtureHelper.insertOrganization(em,
-                    "W2Webhook 組織", "w2-" + UUID.randomUUID().toString().substring(0, 12));
             em.createNativeQuery("INSERT INTO webhook_endpoints (scope_type, scope_id, name, url, signing_secret, "
                             + "is_active, timeout_ms, consecutive_failure_count, delivery_format, created_by, version, "
                             + "created_at, updated_at) VALUES (:type, :id, '宛先', 'https://203.0.113.10/hook', "
@@ -781,7 +910,8 @@ class WebhookAuthzContractIT extends AbstractMySqlIntegrationTest {
         }
 
         private MockHttpServletRequestBuilder list(String path, Fixture f) {
-            return get(path).param("scopeType", f.scopeType()).param("scopeId", f.scopeId().toString());
+            MockHttpServletRequestBuilder request = get(path).param("scopeId", f.scopeId().toString());
+            return f.scopeType() == null ? request : request.param("scopeType", f.scopeType());
         }
 
         /** 4つの表の中身。拒否された操作が何も変えていないことの確認に使う。 */
@@ -799,6 +929,14 @@ class WebhookAuthzContractIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
     // 複数の Nested で使うヘルパー
     // ═════════════════════════════════════════════════════════════════════
+
+    /** 保存済みの行の scopeType と、リクエストで渡す完全一致しない値の組。 */
+    static Stream<Arguments> inexactScopeTypes() {
+        return Stream.of("TEAM", "ORGANIZATION").flatMap(stored -> Stream.of(
+                        stored.toLowerCase(Locale.ROOT), stored.charAt(0) + stored.substring(1).toLowerCase(Locale.ROOT),
+                        stored + " ", " " + stored, "", "UNKNOWN", null)
+                .map(requested -> Arguments.of(stored, requested)));
+    }
 
     private MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, Object body) throws Exception {
         return request.contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body));

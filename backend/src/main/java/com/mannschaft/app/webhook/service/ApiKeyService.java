@@ -128,6 +128,7 @@ public class ApiKeyService {
     @Transactional
     public ApiResponse<ApiKeyIssuedResponse> issueApiKey(Long createdBy, IssueApiKeyRequest req) {
         // 認可: 作成先スコープの ADMIN 本人のみ発行可能
+        WebhookScopeTypes.requireValidInput(req.scopeType());
         accessControlService.checkScopeAdminOnly(createdBy, req.scopeId(), req.scopeType());
 
         // スコープ内APIキー数チェック
@@ -180,11 +181,14 @@ public class ApiKeyService {
      */
     public ApiResponse<List<ApiKeyResponse>> listApiKeys(Long actorUserId, String scopeType, Long scopeId) {
         // 認可: 一覧取得先スコープの ADMIN 本人のみ閲覧可能（クエリ引数のscopeがそのまま照会対象）
+        WebhookScopeTypes.requireValidInput(scopeType);
         accessControlService.checkScopeAdminOnly(actorUserId, scopeId, scopeType);
 
         // スコープに紐づくAPIキー一覧を直接取得（論理削除済みを除く）
         List<ApiKeyEntity> entities = apiKeyRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNull(scopeType, scopeId);
         List<ApiKeyResponse> responses = entities.stream()
+                // DB の照合は完全一致でないので、保存済みの表記の違う行を除く
+                .filter(e -> scopeType.equals(e.getScopeType()))
                 .map(e -> toResponse(e, null))
                 .collect(Collectors.toList());
         return ApiResponse.of(responses);
@@ -200,6 +204,7 @@ public class ApiKeyService {
     public void revokeApiKey(Long actorUserId, Long id) {
         // ★BOLA対策: pathのidから対象entityを先にfetchし、entity由来のscopeで認可する
         ApiKeyEntity entity = findApiKeyOrThrow(id);
+        WebhookScopeTypes.requireValidStored(entity.getScopeType());
         accessControlService.checkScopeAdminOnly(actorUserId, entity.getScopeId(), entity.getScopeType());
 
         entity.softDelete();
