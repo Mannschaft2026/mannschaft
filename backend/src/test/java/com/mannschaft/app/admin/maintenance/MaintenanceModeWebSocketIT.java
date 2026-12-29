@@ -11,6 +11,9 @@ import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
 import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +37,7 @@ import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
@@ -81,6 +85,8 @@ class MaintenanceModeWebSocketIT extends AbstractMySqlIntegrationTest {
     @LocalServerPort private int port;
     @Autowired private ApplicationContext context;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private PlatformTransactionManager transactionManager;
+    @PersistenceContext private EntityManager em;
     @Autowired private AuthTokenService tokens;
     @Autowired private UserRepository users;
     @Autowired private ChatChannelRepository channels;
@@ -92,6 +98,7 @@ class MaintenanceModeWebSocketIT extends AbstractMySqlIntegrationTest {
     private final HttpClient http = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
     private final List<StompSession> sessions = new ArrayList<>();
     private MaintenanceModeFixture mode;
+    private TeamOrgFixtureHelper.CommittedTeam team;
     private WebSocketStompClient stomp;
     private long senderId;
     private long receiverId;
@@ -105,7 +112,8 @@ class MaintenanceModeWebSocketIT extends AbstractMySqlIntegrationTest {
         stomp.setMessageConverter(new MappingJackson2MessageConverter());
         senderId = createUser();
         receiverId = createUser();
-        channelId = channels.save(ChatChannelEntity.builder().channelType(ChannelType.TEAM_PRIVATE).teamId(990_779L)
+        team = TeamOrgFixtureHelper.commitTeam(transactionManager, em, "メンテナンス試験チーム");
+        channelId = channels.save(ChatChannelEntity.builder().channelType(ChannelType.TEAM_PRIVATE).teamId(team.id())
                 .name("maintenance-" + UUID.randomUUID()).isPrivate(true).createdBy(senderId).build()).getId();
         for (long userId : List.of(senderId, receiverId)) {
             channelMembers.save(ChatChannelMemberEntity.builder().channelId(channelId).userId(userId)
@@ -124,6 +132,9 @@ class MaintenanceModeWebSocketIT extends AbstractMySqlIntegrationTest {
         jdbc.update("DELETE FROM chat_channel_members WHERE channel_id = ?", channelId);
         jdbc.update("DELETE FROM chat_channels WHERE id = ?", channelId);
         jdbc.update("DELETE FROM users WHERE id IN (?, ?)", senderId, receiverId);
+        if (team != null) {
+            team.rollbackAndDelete(transactionManager, em);
+        }
     }
 
     @ParameterizedTest(name = "{0}")

@@ -1,5 +1,11 @@
 export interface SidebarItem {
+  /** 項目名の i18n キー。項目の識別（描画の key・可視判定の期待表）にも使うので、開閉で変えない。 */
   labelKey: string
+  /**
+   * 先行リリースの閉鎖中・未取得・取得失敗に表示する項目名の i18n キー（陣 A4-7 T12）。
+   * 従来の項目名が範囲外の機能（料金など）に触れる項目だけに置く。開放中は labelKey を表示する。
+   */
+  closedLabelKey?: string
   icon: string
   /**
    * スコープ基点からの相対パス（`/organizations/{id}/` または `/teams/{id}/` に連結される）。

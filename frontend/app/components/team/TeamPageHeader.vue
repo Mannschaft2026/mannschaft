@@ -69,6 +69,11 @@ const archiveLabel = computed(() => t(archived.value ? 'teamShell.archive.unarch
 
 // F02.8 告知ウィザード（ローカル管理）
 const showBroadcastWizard = ref(false)
+const broadcastWizardMounted = ref(false)
+function openBroadcastWizard() {
+  broadcastWizardMounted.value = true
+  showBroadcastWizard.value = true
+}
 
 /**
  * ヘッダ人数表示（CMP-261004-1943）。
@@ -124,11 +129,11 @@ const overflowMenuItems = computed(() => {
     items.push({
       label: t('announcement.broadcast_button_team'),
       icon: 'pi pi-megaphone',
-      command: () => { showBroadcastWizard.value = true },
+      command: openBroadcastWizard,
     })
   }
-  // AC-2/AC-3: 応援者(SUPPORTER)には退出を出さない（退出できるのは MEMBER 等の正規加入者のみ）。
-  if (!props.isAdmin && props.roleName && props.roleName !== 'SUPPORTER') {
+  // AC-2/AC-3: 応援者(SUPPORTER)には退出を出さない（退出できるのは ADMIN・MEMBER 等の正規加入者のみ）。
+  if (props.roleName && props.roleName !== 'SUPPORTER') {
     items.push({
       label: t('teamShell.action.leave_button'),
       icon: 'pi pi-sign-out',
@@ -326,11 +331,11 @@ defineExpose({ focusHeading: () => heading.value?.focus() })
           severity="secondary"
           size="small"
           class="hidden md:inline-flex"
-          @click="showBroadcastWizard = true"
+          @click="openBroadcastWizard"
         />
-        <!-- AC-2/AC-3: 応援者(SUPPORTER)には退出を出さない（退出できるのは MEMBER 等の正規加入者のみ）。 -->
+        <!-- AC-2/AC-3: 応援者(SUPPORTER)には退出を出さない（退出できるのは ADMIN・MEMBER 等の正規加入者のみ）。 -->
         <Button
-          v-if="!isAdmin && roleName && roleName !== 'SUPPORTER'"
+          v-if="roleName && roleName !== 'SUPPORTER'"
           :label="$t('teamShell.action.leave_button')"
           icon="pi pi-sign-out"
           severity="danger"
@@ -382,7 +387,8 @@ defineExpose({ focusHeading: () => heading.value?.focus() })
     </div>
   </ProfileHeader>
 
-  <BroadcastWizard
+  <LazyBroadcastWizard
+    v-if="broadcastWizardMounted"
     v-model:visible="showBroadcastWizard"
     scope-type="TEAM"
     :scope-id="String(team.id)"

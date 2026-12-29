@@ -136,6 +136,22 @@ class GlobalExceptionHandlerTest {
         }
 
         @Test
+        @DisplayName("正常系: 最後の管理者の拒否は ROLE_004・MEMBERSHIP_LAST_ADMIN_BLOCKED とも 409 Conflict（CMP-261004-1940 AC-5）")
+        void handleBusinessException_lastAdmin_409Conflict() {
+            // MEMBERSHIP_LAST_ADMIN_BLOCKED は在籍の終了（MembershipService#leave）の二重防御で、REST の入口を持たない
+            ResponseEntity<ErrorResponse> membership = globalExceptionHandler.handleBusinessException(
+                    new BusinessException(com.mannschaft.app.membership.domain.MembershipBasisErrorCode
+                            .MEMBERSHIP_LAST_ADMIN_BLOCKED));
+            ResponseEntity<ErrorResponse> role = globalExceptionHandler.handleBusinessException(
+                    new BusinessException(com.mannschaft.app.role.RoleErrorCode.ROLE_004));
+
+            assertThat(membership.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(membership.getBody().getError().getCode()).isEqualTo("MEMBERSHIP_LAST_ADMIN_BLOCKED");
+            assertThat(role.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(role.getBody().getError().getCode()).isEqualTo("ROLE_004");
+        }
+
+        @Test
         @DisplayName("正常系: CMS_030（公開中・アーカイブ済みの記事への自動保存）で409 Conflictが返る（CMP-261206-0729 AC-10）")
         void handleBusinessException_CMS030_409Conflict() {
             ResponseEntity<ErrorResponse> response = globalExceptionHandler.handleBusinessException(

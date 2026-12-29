@@ -215,13 +215,19 @@ class AuthzTxFacadeRegistryArchTest {
                 "getSkill", "updateSkill", "deleteSkill", "getCertificateUrl");
         // W8: チャット（CMP-261105-1507。チャンネル ID・メッセージ ID 指定の EP の存在秘匿と認可を tx の外へ出した）
         add(list, "W8", CHAT + "controller.ChatChannelController", CHAT + "service.ChatChannelFacade",
-                "getChannel", "updateChannel", "deleteChannel", "archiveChannel", "unarchiveChannel", "inviteToZimmer",
-                "convertToGroup", "updateInquiryChannel", "addMembers", "removeMember", "joinChannel", "changeRole");
+                "createChannel", "getChannel", "updateChannel", "deleteChannel", "archiveChannel", "unarchiveChannel", "inviteToZimmer",
+                "convertToGroup", "updateInquiryChannel", "addMembers", "removeMember", "joinChannel", "changeRole",
+                "updateSettings", "updateMySettings");
+        add(list, "W8", CHAT + "controller.ChatReadController", CHAT + "service.ChatChannelFacade", "markAsRead");
         add(list, "W8", CHAT + "controller.ChatChannelController", CHAT + "service.ChatMessageFacade",
                 "getActiveThreads");
         add(list, "W8", CHAT + "controller.ChatMessageController", CHAT + "service.ChatMessageFacade",
                 "listMessages", "sendMessage", "editMessage", "deleteMessage", "getThread", "togglePin",
                 "forwardMessage", "searchMessages");
+        add(list, "W8", CHAT + "controller.ChatReactionController", CHAT + "service.ChatMessageInteractionFacade",
+                "addReaction", "removeReaction");
+        add(list, "W8", CHAT + "controller.ChatBookmarkController", CHAT + "service.ChatMessageInteractionFacade",
+                "addBookmark");
         // WebSocket の投稿（/app/chat.send）も REST と同じ Facade を通す（経路で認可が抜ける非対称を作らない）
         add(list, "W8", CHAT + "controller.ChatWebSocketController", CHAT + "service.ChatMessageFacade",
                 "handleSendMessage");
@@ -288,13 +294,20 @@ class AuthzTxFacadeRegistryArchTest {
         map.put(SKL + "service.MemberSkillFacade", List.of(
                 cls(SKL + "service.MemberSkillService"),
                 cls(SKL + "service.SkillCategoryService")));
-        // W8: chat の tx 本体は、Facade を経ない EP（作成・会話開始・添付 URL 等）の認可が同じクラスに残るため METHOD
+        // W8: chat の tx 本体は、Facade を経ない EP（会話開始・添付 URL 等）の認可が同じクラスに残るため METHOD
         map.put(CHAT + "service.ChatChannelFacade", List.of(
+                cls(CHAT + "service.ChatChannelWriteTransaction"),
                 method(CHAT + "service.ChatChannelService"),
                 method(CHAT + "service.ChatMemberService")));
         map.put(CHAT + "service.ChatMessageFacade", List.of(
+                cls(CHAT + "service.ChatChannelWriteTransaction"),
                 method(CHAT + "service.ChatMessageService"),
                 method(CHAT + "service.ChatChannelService")));
+        map.put(CHAT + "service.ChatMessageInteractionFacade", List.of(
+                cls(CHAT + "service.ChatChannelWriteTransaction"),
+                method(CHAT + "service.ChatMessageService"),
+                cls(CHAT + "service.ChatReactionService"),
+                cls(CHAT + "service.ChatBookmarkService")));
         // CMP2152（α）: 段取り役と各段の TX は認可を持たない（認可は Facade が Policy で行う）。機能フラグ・監査も TX の外
         map.put(SBUDGET + "service.MonthlyShiftBudgetCloseFacade", List.of(
                 cls(SBUDGET + "service.MonthlyShiftBudgetCloseCoordinator"),
@@ -373,10 +386,10 @@ class AuthzTxFacadeRegistryArchTest {
                 Map.entry("W5周辺", 1L),
                 Map.entry("W6a", 19L), // CMP-261203-1211: アーカイブ解除・影響件数照会の 2 EP を追加
                 Map.entry("W7", 4L),
-                Map.entry("W8", 22L),
+                Map.entry("W8", 29L),
                 Map.entry("CMP1559", 1L))); // CMP1559: summary認可/TX分離で +1 / 2114: CMP-261125-2114 勤務制約 Facade の 5 メソッド / 2259: CMP-261204-2259 シフト希望の管理者入力 1 メソッド / CMP2152: シフト予算の締め期間 α / W6a: CMP-261010-1432 枠間移動で +1 / W8: CMP-261105-1507 chat
-        assertThat(ENTRIES).hasSize(110); // CMP1817 の +2、CMP1559 の +1。main の 105 に CMP-261203-1211（アーカイブ解除・影響件数照会）の +2。main の 99 に CMP2152 α の +6。 2155: CMP-260909-2155 休憩不足の警告で +1 / 2259: CMP-261204-2259 管理者入力で +1
-        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(110);
+        assertThat(ENTRIES).hasSize(117); // CMP-261004-1817 の募集詳細・試算を +2。チャット作成・個人設定・既読・リアクション・ブックマーク追加を +7。CMP1559 の +1。main の 105 に CMP-261203-1211（アーカイブ解除・影響件数照会）の +2。main の 99 に CMP2152 α の +6。 2155: CMP-260909-2155 休憩不足の警告で +1 / 2259: CMP-261204-2259 管理者入力で +1
+        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(117);
         assertThat(ENTRIES.stream().map(Entry::facade).collect(Collectors.toSet()))
                 .as("登録表の Facade と tx 本体の表の Facade が一致する").isEqualTo(TX_BODIES.keySet());
     }
