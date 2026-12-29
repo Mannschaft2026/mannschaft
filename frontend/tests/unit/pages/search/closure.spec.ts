@@ -98,3 +98,135 @@ describe('pages/search/index.vue — 範囲外の種別（FILE）の閉鎖', () 
     expect(search).toHaveBeenCalledWith({ q: '資料', types: ['FILE'], page: 0, size: 20 })
   })
 })
+
+/** FILE の詳細ビューの応答（開放中に BE が返す形）。 */
+const FILE_DETAIL: SearchResponse = {
+  data: {
+    results: [hit('FILE', 9)],
+    typeCounts: { FILE: 45 },
+    query: '資料',
+    timedOutTypes: [],
+    zeroResultsHelp: null,
+  },
+  meta: { viewMode: 'DETAIL', total: 45, page: 0, size: 20, totalPages: 3 },
+}
+
+type State = 'open' | 'closed' | 'unknown'
+
+/**
+ * 「URL の要求種別」と「実際に使える種別」を分ける（Codex 検分 P2-1・P2-2）。実効の種別は閉鎖状態と URL から常に導き、
+ * 閉鎖状態が変わったら、実効の種別が変わる場合だけ検索し直す。URL の type は利用者の要求として保ち、閉鎖状態では
+ * 書き換えない（閉鎖中・未取得でも type=FILE を消さない）。
+ */
+describe('pages/search/index.vue — 閉鎖状態の遷移と URL の type', () => {
+  let replace: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    search.mockReset().mockImplementation(async (params: { types?: string[] }) =>
+      params.types?.includes('FILE') ? FILE_DETAIL : OVERVIEW)
+    replace = vi.spyOn(useRouter(), 'replace').mockResolvedValue(undefined) as unknown as ReturnType<typeof vi.fn>
+    replace.mockClear()
+  })
+
+  /** 画面が URL へ書き戻した値（試験基盤のルート初期化 `'/'` は除く）。 */
+  function writtenQueries(): unknown[] {
+    const written = replace.mock.calls.map(call => call[0]).filter(arg => typeof arg === 'object')
+    expect(written.length).toBeGreaterThan(0)
+    return written
+  }
+
+  const OVERVIEW_CALL = { q: '資料', types: undefined, page: undefined, size: undefined }
+  const FILE_CALL = { q: '資料', types: ['FILE'], page: 0, size: 20 }
+  const TRANSITIONS: Array<[State, State]> = [['unknown', 'open'], ['unknown', 'closed'], ['open', 'closed'], ['closed', 'open']]
+
+  /**
+   * FILE の詳細で表示している。検索語が変わった詳細ビューは件数用の概要も同時に取る（既存仕様）ので、
+   * `since` 以降の呼び出しに FILE の詳細が含まれることで確かめる。
+   */
+  function expectFileDetail(wrapper: Awaited<ReturnType<typeof mountPage>>, since = 0) {
+    expect(search.mock.calls.slice(since).map(call => call[0])).toContainEqual(FILE_CALL)
+    expect(wrapper.find('[data-testid="global-search-tab-FILE"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-testid="global-search-result-FILE-9"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="global-search-paginator"]').exists()).toBe(true)
+  }
+
+  function expectOverviewWithoutFile(wrapper: Awaited<ReturnType<typeof mountPage>>) {
+    expect(search).toHaveBeenLastCalledWith(OVERVIEW_CALL)
+    expect(wrapper.find('[data-testid="global-search-tab-FILE"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="global-search-tab-ALL"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-testid="global-search-result-FILE-9"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="global-search-result-TEAM-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="global-search-paginator"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="global-search-empty"]').exists()).toBe(false)
+  }
+
+  it.each(TRANSITIONS)('URL に type=FILE: %s → %s で実効の種別を導き直し、URL の type=FILE は消さない', async (from, to) => {
+    useFeatureFlagStore().closureState = from
+    route.query = { q: '資料', type: 'FILE' }
+    const wrapper = await mountPage()
+    if (from === 'open') expectFileDetail(wrapper)
+    else expectOverviewWithoutFile(wrapper)
+
+    const before = search.mock.calls.length
+    useFeatureFlagStore().closureState = to
+    await flushPromises()
+    if (to === 'open') expectFileDetail(wrapper, before)
+    else expectOverviewWithoutFile(wrapper)
+    // 検索するたびに URL へ書き戻すのは利用者の要求（type=FILE）。閉鎖状態では書き換えない
+    for (const written of writtenQueries()) {
+      expect(written).toEqual({ query: { q: '資料', type: 'FILE' } })
+    }
+  })
+
+  it.each(TRANSITIONS)('URL に type 無し: %s → %s では概要のまま（検索し直さない）。FILE のタブは開放中だけ', async (from, to) => {
+    useFeatureFlagStore().closureState = from
+    route.query = { q: '資料' }
+    const wrapper = await mountPage()
+    expect(search).toHaveBeenCalledTimes(1)
+
+    useFeatureFlagStore().closureState = to
+    await flushPromises()
+    expect(search).toHaveBeenCalledTimes(1)
+    expect(search).toHaveBeenLastCalledWith(OVERVIEW_CALL)
+    expect(wrapper.find('[data-testid="global-search-tab-FILE"]').exists()).toBe(to === 'open')
+    expect(wrapper.find('[data-testid="global-search-result-FILE-2"]').exists()).toBe(to === 'open')
+    expect(wrapper.find('[data-testid="global-search-tab-ALL"]').text()).toContain(to === 'open' ? '(7)' : '(4)')
+    for (const written of writtenQueries()) {
+      expect(written).toEqual({ query: { q: '資料' } })
+    }
+  })
+
+  it.each(['closed', 'unknown'] as const)('開放中の FILE 検索の応答待ちに %s へ変わったら、その応答は捨てて概要に切り替える', async (to) => {
+    let resolveFile: (value: SearchResponse) => void = () => {}
+    search.mockImplementation((params: { types?: string[] }) => params.types?.includes('FILE')
+      ? new Promise<SearchResponse>((resolve) => { resolveFile = resolve })
+      : Promise.resolve(OVERVIEW))
+    useFeatureFlagStore().closureState = 'open'
+    route.query = { q: '資料', type: 'FILE' }
+    const wrapper = await mountSuspended(SearchPage)
+    await flushPromises()
+    expect(search).toHaveBeenCalledWith(FILE_CALL)
+
+    useFeatureFlagStore().closureState = to
+    await flushPromises()
+    resolveFile(FILE_DETAIL)
+    await flushPromises()
+    expectOverviewWithoutFile(wrapper)
+  })
+
+  it.each(['closed', 'unknown'] as const)('FILE の詳細表示中に %s へ変わったら、ページ送りの状態も概要に揃え、以後の操作で FILE を送らない', async (to) => {
+    useFeatureFlagStore().closureState = 'open'
+    route.query = { q: '資料', type: 'FILE' }
+    const wrapper = await mountPage()
+    expectFileDetail(wrapper)
+
+    useFeatureFlagStore().closureState = to
+    await flushPromises()
+    expectOverviewWithoutFile(wrapper)
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(search).toHaveBeenLastCalledWith(OVERVIEW_CALL)
+  })
+})
+

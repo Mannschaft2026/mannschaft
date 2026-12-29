@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ContentType, SearchResult, SearchResponse } from '~/types/search'
+import { CONTENT_TYPES } from '~/types/search'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -13,16 +14,27 @@ const notification = useNotification()
 /** 出してよい種別。閉鎖中・未取得は範囲外の種別（ファイル）を含まない（陣 A4-7 T14） */
 const { contentTypes, isAvailable } = useSearchContentTypes()
 
-/** URL の type。出してよい種別でなければ全種別（閉鎖中の type=FILE は全種別で検索する） */
+/**
+ * URL の type（利用者が求めた種別）。閉鎖状態に関係なく、定義済みの種別ならそのまま受け取る。
+ * 実際に検索・表示する種別は {@link activeType} で、閉鎖状態とこの値から常に導く（陣 A4-7 T14）。
+ */
 function typeFromRoute(): ContentType | 'ALL' {
   const raw = route.query.type
-  return typeof raw === 'string' && (contentTypes.value as readonly string[]).includes(raw)
+  return typeof raw === 'string' && (CONTENT_TYPES as readonly string[]).includes(raw)
     ? (raw as ContentType)
     : 'ALL'
 }
 
 const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
-const activeType = ref<ContentType | 'ALL'>(typeFromRoute())
+/** 利用者が求めた種別（URL・タブ選択）。URL へはこの値を書き戻す（閉鎖状態では書き換えない） */
+const requestedType = ref<ContentType | 'ALL'>(typeFromRoute())
+/**
+ * 実効の種別。求めた種別が出してよい種別でなければ全種別（閉鎖中・未取得の type=FILE は全種別で検索し、
+ * 開放が確かめられたら FILE の詳細で検索し直す）。
+ */
+const activeType = computed<ContentType | 'ALL'>(() =>
+  requestedType.value !== 'ALL' && !isAvailable(requestedType.value) ? 'ALL' : requestedType.value,
+)
 const results = ref<SearchResult[]>([])
 /** 種別タブの件数。概要ビューの typeCounts を保持し、詳細ビューでは該当種別だけ更新する */
 const typeCounts = ref<Partial<Record<ContentType, number>>>({})
@@ -38,6 +50,8 @@ const loading = ref(false)
 const searched = ref(false)
 /** 実際に検索した条件（URL 同期の二重検索抑止に使う。編集中の入力値とは別物） */
 const searchedCondition = ref<{ q: string; type: ContentType | 'ALL' } | null>(null)
+/** 最後に始めた検索の検索語と実効の種別（閉鎖状態が変わったとき、検索し直すかの判定に使う） */
+let lastStarted: { q: string; type: ContentType | 'ALL' } | null = null
 let searchSeq = 0
 /** 画面自身の router.replace による URL 変化中か（ウォッチャが編集中の入力を上書きしないため） */
 let selfNavigating = false
@@ -51,16 +65,20 @@ const timedOutLabel = computed(() =>
   visibleTimedOutTypes.value.map(type => t(`globalSearch.types.${type}`)).join(', '),
 )
 
-async function performSearch(page = 0) {
-  if (trimmedQuery.value.length < 2) {
+async function performSearch(page = 0, queryText = trimmedQuery.value) {
+  if (queryText.length < 2) {
     notification.warn(t('globalSearch.tooShort'))
     return
   }
   loading.value = true
+  // 世代番号。新しい検索を始めると、進行中の検索の応答は捨てる（閉鎖状態が変わった後の古い FILE の応答を含む）
   const seq = ++searchSeq
   try {
     const detailType = activeType.value === 'ALL' ? null : activeType.value
-    const q = trimmedQuery.value
+    // URL へ書き戻すのは利用者が求めた種別（閉鎖中・未取得の type=FILE を消さない）
+    const requested = requestedType.value
+    const q = queryText
+    lastStarted = { q, type: detailType ?? 'ALL' }
     // 詳細ビューで検索語が変わった場合は、他種別の件数が前の検索語のまま残らないよう概要も取り直す。
     // 詳細ビューの応答は選択種別の件数しか持たないため、他タブの件数には概要の 2 本目が設計上必要
     // （同じ q の 2 本同時送信になる）。BE は検索履歴を (user_id, query) の原子的 UPSERT で記録するため、
@@ -92,10 +110,10 @@ async function performSearch(page = 0) {
     countsQuery.value = q
     searched.value = true
     // URL へ書き戻すのは検索開始時に確定した条件（応答待ち中に編集された入力値ではない）
-    searchedCondition.value = { q, type: detailType ?? 'ALL' }
+    searchedCondition.value = { q, type: requested }
     selfNavigating = true
     try {
-      await router.replace({ query: detailType ? { q, type: detailType } : { q } })
+      await router.replace({ query: requested !== 'ALL' ? { q, type: requested } : { q } })
       await nextTick()
     } finally {
       selfNavigating = false
@@ -124,6 +142,18 @@ function resetSearchState() {
   loading.value = false
   searched.value = false
   searchedCondition.value = null
+  lastStarted = null
+}
+
+/** 表示中の結果・件数・ページ送りを捨てる（実効の種別が変わり、前の種別の表示を残さないため） */
+function clearShownResults() {
+  results.value = []
+  timedOutTypes.value = []
+  zeroHelp.value = null
+  viewMode.value = 'OVERVIEW'
+  total.value = 0
+  currentPage.value = 0
+  totalPages.value = 0
 }
 
 function runSearch(page = 0) {
@@ -135,7 +165,7 @@ function submit() {
 }
 
 function handleTypeSelect(type: ContentType | 'ALL') {
-  activeType.value = type
+  requestedType.value = type
   runSearch(0)
 }
 
@@ -145,12 +175,22 @@ function handlePageChange(event: { page: number }) {
 
 function useSuggestion(text: string) {
   query.value = text
-  activeType.value = 'ALL'
+  requestedType.value = 'ALL'
   runSearch(0)
 }
 
 onMounted(() => {
   if (trimmedQuery.value.length >= 2) runSearch(0)
+})
+
+// 閉鎖状態が変わって実効の種別が変わったら（未取得→開放で type=FILE が使える、開放→閉鎖で使えなくなる等）、
+// 最後に始めた検索と同じ検索語で検索し直す。進行中の検索の応答は世代番号で捨て、前の種別の結果・件数・
+// ページ送りは残さない。実効の種別が変わらない遷移では検索し直さない（表示は contentTypes で出し分ける）。
+watch(contentTypes, () => {
+  const started = lastStarted
+  if (!started || started.type === activeType.value) return
+  clearShownResults()
+  performSearch(0, started.q)
 })
 
 // ヘッダー検索欄・サジェスト・戻る操作で URL の q / type が変わったら画面へ反映して再検索する。
@@ -167,7 +207,7 @@ watch(
       // 検索済み条件へ戻った（ブラウザの「戻る」等）。再検索はしないが、入力欄は URL に復元し、
       // 進行中の別条件の検索は無効化する（完了後に結果と URL が書き換わるのを防ぐ）
       query.value = q
-      activeType.value = type
+      requestedType.value = type
       if (loading.value) {
         searchSeq++
         loading.value = false
@@ -175,7 +215,7 @@ watch(
       return
     }
     query.value = q
-    activeType.value = type
+    requestedType.value = type
     // 空・最小長未満の URL は検索できない。進行中の検索を無効化し、結果・件数・ページングを初期化する
     if (q.trim().length < 2) {
       resetSearchState()
