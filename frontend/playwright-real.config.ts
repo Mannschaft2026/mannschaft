@@ -96,6 +96,8 @@ export default defineConfig({
         '**/real/z-b-support-access.real.spec.ts',
         // 専用設定 playwright-cmp261227-0056.config.ts でのみ実行（検証用 DB へ docker exec して永続化確認・後始末をする）
         '**/real/cmp-261227-0056-todo.real.spec.ts',
+        // 専用設定 playwright-cmp261227-0843.config.ts でのみ実行（検証用 DB へ docker exec して永続化確認・後始末をする）
+        '**/real/cmp-261227-0843-todo-delete.real.spec.ts',
         ...(process.env.L1M_E2E === '1' ? [] : ['**/real/l1m-module-events.real.spec.ts']),
       ],
       dependencies: ['setup-real-user', 'setup-real-admin'],
