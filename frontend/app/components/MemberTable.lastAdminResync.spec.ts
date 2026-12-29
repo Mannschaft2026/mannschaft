@@ -85,12 +85,33 @@ describe('MemberTable — 最後の管理者の拒否の後の取り直し失敗
 
   it('AC-12: ロール変更が 409 ROLE_004 で、取り直しが 503 でも、行は確定済みのロールのまま（変更先の MEMBER を出さない）', async () => {
     const w = await mountTable()
-    rejectWriteThenFailResync('PATCH')
-    await (w.vm as unknown as { changeRole: (userId: number, roleId: number) => Promise<void> }).changeRole(21, 4)
+    const selected = () => w.get('[data-testid="member-role-select-21"] .p-select-label').text()
+    expect(selected()).toBe(tOf(w, 'role.DEPUTY_ADMIN'))
+
+    // PATCH を保留し、実物の Select を操作して MEMBER を選んだ状態を作ってから 409 で断る
+    let reject: () => void = () => {}
+    apiMock.mockReset()
+    apiMock.mockImplementation((_url: string, options?: { method?: string }) => {
+      if (options?.method === 'PATCH') return new Promise((_resolve, fail) => { reject = () => fail(lastAdmin) })
+      return Promise.reject(unavailable)
+    })
+    await w.get('[data-testid="member-role-select-21"]').trigger('click')
+    await flushPromises()
+    const option = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find(el => el.textContent?.trim() === tOf(w, 'role.MEMBER'))
+    expect(option, 'MEMBER の選択肢').toBeDefined()
+    option!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    option!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/teams/team-1/members/21/role', { method: 'PATCH', body: { roleId: 4 } })
+    expect(selected(), '断られる前は選んだ MEMBER が表示されている').toBe(tOf(w, 'role.MEMBER'))
+    reject()
     await flushPromises()
 
     expect(notificationMocks.error).toHaveBeenCalledWith(tOf(w, 'teamAffiliations.member_menu.last_admin_forbidden'))
     expect(notificationMocks.success).not.toHaveBeenCalled()
+    // RoleBadge ではなく Select 自体の選択表示が変更前のロールへ戻る
+    expect(selected()).toBe(tOf(w, 'role.DEPUTY_ADMIN'))
     const row = rowText(w, '副管理者')
     expect(row).toBeDefined()
     expect(row).toContain(tOf(w, 'role.DEPUTY_ADMIN'))
