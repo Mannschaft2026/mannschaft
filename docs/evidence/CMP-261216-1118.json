@@ -5,7 +5,35 @@
   "implementation": {
     "pr": 6396,
     "sha": "80cb306554dfcc8dc7dadc65f10dc3871a332943",
-    "note": "CMP-261225-1332 の画面の修正で合わせて直した。サーバー側は PR #6395、理由の文は PR #6808"
+    "note": "CMP-261225-1332 の画面の修正で合わせて直した。サーバー側は PR #6395、理由の文は PR #6808",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 52268342600,
+        "baseEvidenceRunIds": [
+          52266879954,
+          52270309943,
+          52270886098,
+          52272496318,
+          52278491003
+        ],
+        "fixPr": 6612,
+        "reason": "同じ時間帯の main で TeamSidebarKb.spec.ts の TEAM-SB-KB-001 が落ちていて（クイック確認の判定値が無い）、ほかのブランチの Frontend CI も同じジョブ・ステップで失敗していた。PR #6612 で修正済み。#6396 の差分はこのテストに触れていない"
+      },
+      {
+        "check": "Type check",
+        "failedRunId": 52268342600,
+        "baseEvidenceRunIds": [
+          52266879954,
+          52270309943,
+          52270886098,
+          52272496318,
+          52278491003
+        ],
+        "fixPr": 6612,
+        "reason": "同じ時間帯の main で TeamSidebarKb.spec.ts の TEAM-SB-KB-001 が落ちていて（クイック確認の判定値が無い）、ほかのブランチの Frontend CI も同じジョブ・ステップで失敗していた。PR #6612 で修正済み。#6396 の差分はこのテストに触れていない。Type check は Install の失敗を受けて止まっただけ"
+      }
+    ]
   },
   "acceptanceCriteria": [
     {
