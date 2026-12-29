@@ -1,6 +1,7 @@
 package com.mannschaft.app.recruitment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
@@ -28,6 +29,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * F03.11 Phase 5b: ペナルティ設定・管理 Controller (§9.5)。
@@ -127,6 +129,10 @@ public class RecruitmentPenaltyController {
         List<RecruitmentUserPenaltyResponse> responses = penalties.stream()
                 .map(this::toPenaltyResponse).toList();
         return ResponseEntity.ok(ApiResponse.of(responses));
+    }
+
+    private RecruitmentScopeType parseScopeType(String scopeType) {
+        return EnumInputParser.parse(RecruitmentScopeType.class, scopeType.toUpperCase(Locale.ROOT), "scopeType");
     }
 
     // ===========================================

@@ -1,6 +1,7 @@
 package com.mannschaft.app.recruitment.controller;
 
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.recruitment.service.RecruitmentPenaltyService;
 import com.mannschaft.app.recruitment.service.RecruitmentPenaltySettingService;
 import org.junit.jupiter.api.AfterEach;
@@ -16,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 
@@ -56,6 +58,14 @@ class RecruitmentPenaltyControllerTest {
     @AfterEach
     void tearDownSecurityUtils() {
         securityUtils.close();
+    }
+
+    @Test
+    @DisplayName("不正な scopeType は3つの管理者入口で入力エラーになる")
+    void invalidScopeTypeIsRejectedAtAllAdminEntrypoints() {
+        assertThrows(BusinessException.class, () -> controller.getSetting("not-a-scope", 1L));
+        assertThrows(BusinessException.class, () -> controller.upsertSetting("not-a-scope", 1L, null));
+        assertThrows(BusinessException.class, () -> controller.listPenalties("not-a-scope", 1L, 0, 20));
     }
 
     @Test
