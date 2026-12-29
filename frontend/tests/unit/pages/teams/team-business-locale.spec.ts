@@ -21,7 +21,7 @@ import SkillCategoryManager from '~/components/skill/SkillCategoryManager.vue'
 import SkillForm from '~/components/skill/SkillForm.vue'
 import SkillList from '~/components/skill/SkillList.vue'
 import SkillMatrix from '~/components/skill/SkillMatrix.vue'
-import { metricWire, pointSummaryWire, serviceRecordWire, teamStatsWire } from './teamBusinessWire'
+import { metricWire, pointSummaryWire, serviceRecordSettingsWire, serviceRecordWire, teamStatsWire } from './teamBusinessWire'
 
 /**
  * CMP-260905-2214: 回数券・サービス履歴・ポイント・備品・パフォーマンス・スキルの画面と部品を、本番の辞書（6言語）で描画して検証する。
@@ -52,7 +52,7 @@ mockNuxtImport('useRoleAccess', () => () => ({
 mockNuxtImport('useAuthStore', () => () => ({ currentUser: { id: 1 } }))
 mockNuxtImport('useDatetime', () => () => ({ formatDate: (v: string) => v, userTimezone: ref('Asia/Tokyo') }))
 mockNuxtImport('useTicketApi', () => () => pick(['getProducts', 'getBooks', 'createProduct']))
-mockNuxtImport('useServiceRecordApi', () => () => pick(['getRecords', 'createRecord']))
+mockNuxtImport('useServiceRecordApi', () => () => pick(['getRecords', 'createRecord', 'getSettings', 'updateSettings']))
 vi.mock('~/composables/team/useTeamMembers', () => ({ useTeamMembers: () => pick(['getAllMembers']) }))
 mockNuxtImport('useGamificationApi', () => () => pick(['getMyPoints', 'getMyBadges', 'getRankings']))
 mockNuxtImport('useEquipmentApi', () => () => pick(['getEquipmentList', 'createEquipment']))
@@ -127,6 +127,7 @@ beforeEach(() => {
   api.getProducts!.mockResolvedValue({ data: [{ id: 1, meta: { name: 'P', description: '', totalTickets: 10 }, pricing: { price: 1000, validityDays: 90 } }] })
   api.getBooks!.mockResolvedValue({ data: ['PENDING', 'ACTIVE', 'EXPIRED', 'EXHAUSTED', 'CANCELLED', 'NEW_CODE'].map((status, id) => ({ id, userName: 'U', productName: 'P', status: { status }, quantity: { remainingTickets: 3, totalTickets: 8 } })) })
   api.getRecords!.mockResolvedValue({ data: ['CONFIRMED', 'DRAFT'].map((status, id) => ({ ...serviceRecordWire, id, title: 'R', memberName: id === 0 ? 'U' : null, serviceDate: 'd', status })) })
+  api.getSettings!.mockResolvedValue({ data: serviceRecordSettingsWire })
   api.getAllMembers!.mockResolvedValue({ data: [{ userId: 9, displayName: 'U', avatarUrl: null, roleName: 'MEMBER', joinedAt: 'd' }] })
   api.getMyPoints!.mockResolvedValue({ ...pointSummaryWire, totalPoints: 11, monthlyPoints: 7, badgeCount: 3 })
   api.getMyBadges!.mockResolvedValue([])
@@ -159,13 +160,15 @@ describe.each(locales)('回数券・サービス履歴・ポイント・備品�
 
   it('サービス履歴', async () => {
     const { wrapper } = await render(ServiceRecords, locale)
-    expect(attr(wrapper, 'title')).toEqual([tx('service_record.title')])
-    expect(attr(wrapper, 'label')).toEqual([tx('service_record.add'), 'U', '?', tx('button.cancel'), tx('common.register')])
+    const share = (key: string) => tx(`service_record.share.${key}`)
+    expect(attr(wrapper, 'title')).toEqual([tx('service_record.title'), share('title')])
+    expect(wrapper.findAll('p').map(e => e.text())).toEqual([share('description'), share('confirm_message')])
+    expect(attr(wrapper, 'label')).toEqual([tx('service_record.add'), tx('button.cancel'), share('confirm_accept'), 'U', '?', tx('button.cancel'), tx('common.register')])
     expect(wrapper.text()).toContain(tx('service_record.member_unknown'))
     await click(wrapper, '[data-icon="pi pi-plus"]')
-    expect(attr(wrapper, 'header')).toEqual([tx('service_record.form.title')])
+    expect(attr(wrapper, 'header')).toEqual([share('confirm_title'), tx('service_record.form.title')])
     expect(wrapper.findAll('span.rounded').map(e => e.text())).toEqual([tx('service_record.confirmed'), tx('service_record.draft')])
-    expect(fields(wrapper)).toEqual(pairs('service_record.form', ['member', 'member_placeholder'], ['name', 'name_placeholder'], 'date', 'status', 'memo'))
+    expect(fields(wrapper)).toEqual(pairs('service_record.form', 'service_record.share.toggle', ['member', 'member_placeholder'], ['name', 'name_placeholder'], 'date', 'status', 'memo'))
     expect(options(wrapper).at(-1)).toEqual([tx('service_record.draft'), tx('service_record.confirmed')])
     await click(wrapper, '[data-icon="pi pi-check"]')
     expect(wrapper.findAll('[role="alert"]').map(e => e.text())).toEqual([tx('service_record.form.member_required'), tx('service_record.form.name_required')])
@@ -190,6 +193,24 @@ describe.each(locales)('回数券・サービス履歴・ポイント・備品�
     api.getAllMembers!.mockRejectedValue(new Error('x'))
     await click(wrapper, '[data-icon="pi pi-plus"]')
     expect(attr(wrapper, 'title')).toContain(tx('service_record.form.members_load_failed'))
+
+    const flip = async (enabled: boolean) => {
+      wrapper.findComponent({ name: 'ToggleSwitch' }).vm.$emit('update:modelValue', enabled)
+      await flushPromises()
+      if (enabled) await click(wrapper, `[data-label="${share('confirm_accept')}"]`)
+    }
+    for (const [enabled, message] of [[true, 'enabled'], [false, 'disabled']] as const) {
+      api.updateSettings!.mockResolvedValue({ data: { ...serviceRecordSettingsWire, isDashboardEnabled: enabled } })
+      await flip(enabled)
+      expect(lastSuccess()).toBe(share(message))
+    }
+    for (const [error, message] of [[{ statusCode: 403 }, 'update_failed'], [new Error('x'), 'update_unconfirmed']] as const) {
+      api.updateSettings!.mockRejectedValue(error)
+      await flip(true)
+      expect(lastError()).toBe(share(message))
+    }
+    api.getSettings!.mockRejectedValue(new Error('x'))
+    expect(attr((await render(ServiceRecords, locale)).wrapper, 'title')).toContain(share('load_failed'))
   })
 
   it('ポイント・バッジ', async () => {

@@ -35,7 +35,7 @@ const selectedTemplate = computed({
 
 const templateOptions = computed(() =>
   templates.value.map(tpl => ({
-    label: tpl.isDefault ? `${tpl.name}（デフォルト）` : tpl.name,
+    label: tpl.isDefault ? t('announcement.template_default_name', { name: tpl.name }) : tpl.name,
     value: tpl.id,
   })),
 )
