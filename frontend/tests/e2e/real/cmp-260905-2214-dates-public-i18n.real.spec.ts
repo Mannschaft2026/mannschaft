@@ -26,6 +26,11 @@ const MEMBER = 'e2e-user@test.mannschaft.local'
 /** 別のチームにだけ属する利用者（他テナント）。 */
 const OUTSIDER = 'e2e-dummy-10@test.mannschaft.local'
 const INTL: Record<Lang, string> = { ja: 'ja-JP', en: 'en-US', zh: 'zh-CN', ko: 'ko-KR', es: 'es-ES', de: 'de-DE' }
+/** 募集フィードの空の文言（recruitment のロケールは JSON ではなく .ts なので、共通の messages では読めない）。 */
+const NO_FEED: Record<Lang, string> = {
+  ja: '新着募集はありません', en: 'No new recruitments', zh: '暂无最新招募', ko: '새 모집이 없습니다',
+  es: 'No hay nuevas convocatorias', de: 'Keine neuen Ausschreibungen',
+}
 /** 2027-06-07 は月曜日。 */
 const SHIFT_DAY = '2027-06-07'
 const DAY: Record<Lang, RegExp> = {
@@ -108,7 +113,7 @@ test('6言語で見出しと日付がその言語の書き方で出る', async (
       await shot(page, info, `${lang}-shift`)
 
       await open(page, '/me/recruitment-feed', lang)
-      await expect(main).toContainText((messages(lang, 'recruitment').label as Record<string, string>).noFeedItems!, { timeout: 60_000 })
+      await expect(main).toContainText(NO_FEED[lang], { timeout: 60_000 })
       await expectTranslated(page, main, lang)
 
       const visitor = await guest(browser, baseURL!, lang)
