@@ -19,6 +19,10 @@
       "description": "F06.2 ページセクションCRUD"
     },
     {
+      "name": "システム管理 - 稼働モード",
+      "description": "F10.1 メンテナンスモードの参照と即時切替API"
+    },
+    {
       "name": "エラーレポート",
       "description": "F12.5 フロントエンドエラー追跡API"
     },
@@ -817,6 +821,10 @@
     {
       "name": "試合採点記録",
       "description": "F08.10 採点競技（フィギュア/体操）採点結果（合計点）"
+    },
+    {
+      "name": "システム管理 - サポート閲覧",
+      "description": "F10.9 本人承認制のサポート閲覧（代理ログイン）の運営側 API"
     },
     {
       "name": "時間割コマテンプレート管理",
@@ -1715,6 +1723,10 @@
       "description": "F04.1 ユーザー・チーム等のミュート管理"
     },
     {
+      "name": "メンテナンス状態（公開）",
+      "description": "未ログインでも読めるメンテナンスの状態と予告"
+    },
+    {
       "name": "対戦カード・結果管理",
       "description": "F08.7 対戦カード・結果・出場メンバーCRUD"
     },
@@ -1865,6 +1877,10 @@
     {
       "name": "管理 - フィードバック",
       "description": "F10.1 フィードバック管理API（管理者向け）"
+    },
+    {
+      "name": "マイページ - サポート閲覧",
+      "description": "F10.9 本人承認制のサポート閲覧（代理ログイン）の本人側 API"
     },
     {
       "name": "居住者書類（組織）",
@@ -15732,6 +15748,56 @@
         }
       }
     },
+    "/api/v1/system-admin/maintenance-mode": {
+      "get": {
+        "tags": [
+          "システム管理 - 稼働モード"
+        ],
+        "summary": "稼働モード取得",
+        "operationId": "getMode",
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMaintenanceModeResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "システム管理 - 稼働モード"
+        ],
+        "summary": "稼働モード即時切替",
+        "operationId": "updateMode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMaintenanceModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "切替成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMaintenanceModeResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system-admin/incident-banners/{id}": {
       "get": {
         "tags": [
@@ -18524,7 +18590,7 @@
         "tags": [
           "チーム加盟（F01.2.1）"
         ],
-        "summary": "チーム加盟の申請受付・グループ設定の取得（組織 ADMIN。SYSTEM_ADMIN は閲覧のみ）",
+        "summary": "チーム加盟の申請受付・グループ設定の取得（組織 ADMIN）",
         "operationId": "getSettings_10",
         "parameters": [
           {
@@ -18617,7 +18683,7 @@
             }
           },
           "403": {
-            "description": "組織は見えるが ADMIN ではない（SYSTEM_ADMIN を含む。COMMON_002）",
+            "description": "組織は見えるが ADMIN ではない（所属の無い SYSTEM_ADMIN を含む。COMMON_002）",
             "content": {
               "*/*": {
                 "schema": {
@@ -28647,8 +28713,8 @@
           {
             "name": "X-Extended-Scope-View",
             "in": "header",
-            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
-            "required": false,
+            "description": "取得時に受け取った範囲外機能の表示版（必須。無ければ 400）。現在と違えば 409。必須の要求ヘッダは破壊的な契約変更（ヘッダを送らない旧クライアントやネイティブアプリの保存は 400 になる）",
+            "required": true,
             "schema": {
               "type": "string",
               "enum": [
@@ -28692,7 +28758,7 @@
             }
           },
           "400": {
-            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダが無い、または形式が不正（OPEN／CLOSED 以外））"
           },
           "409": {
             "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
@@ -58345,6 +58411,186 @@
         }
       }
     },
+    "/api/v1/system-admin/support-access/grants": {
+      "get": {
+        "tags": [
+          "システム管理 - サポート閲覧"
+        ],
+        "summary": "自分の依頼一覧",
+        "description": "自分が出した依頼だけを新しい順に返す。cursor は直前ページ末尾の requestedAt。",
+        "operationId": "supportAccessAdminListGrants",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetUserId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPagedResponseSupportAccessGrantResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "システム管理 - サポート閲覧"
+        ],
+        "summary": "サポート閲覧の依頼",
+        "description": "対象・理由（10〜1000字）を指定して本人へ許可を依頼する。依頼は72時間で失効する。",
+        "operationId": "supportAccessAdminCreateGrant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSupportAccessGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSupportAccessGrantResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/support-access/grants/{id}/sessions": {
+      "post": {
+        "tags": [
+          "システム管理 - サポート閲覧"
+        ],
+        "summary": "代理閲覧の開始",
+        "description": "承認済みで期限内の許可で閲覧を開始する。開始記録を残し、本人へ通知する。以後 X-Support-Access-Grant-Id ヘッダーで本人の視点を閲覧のみできる。",
+        "operationId": "supportAccessAdminStartSession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSupportAccessSessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/support-access/grants/{id}/sessions/end": {
+      "post": {
+        "tags": [
+          "システム管理 - サポート閲覧"
+        ],
+        "summary": "代理閲覧の終了",
+        "operationId": "supportAccessAdminEndSession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/support-access/grants/{id}/cancel": {
+      "post": {
+        "tags": [
+          "システム管理 - サポート閲覧"
+        ],
+        "summary": "依頼・許可の撤回",
+        "description": "PENDING/APPROVED を CANCELLED にする。次のリクエストから代理閲覧は拒否される。",
+        "operationId": "supportAccessAdminCancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSupportAccessGrantResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system-admin/storage-migration/run": {
       "post": {
         "tags": [
@@ -77967,6 +78213,267 @@
         }
       }
     },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages": {
+      "get": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "getOrganizationKbPageTree",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListKbPageSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "createOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateKbPageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseKbPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/revisions/{revisionId}/restore": {
+      "post": {
+        "tags": [
+          "organization-kb-revision-controller"
+        ],
+        "operationId": "restoreOrganizationKbRevision",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "revisionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseKbPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/pin": {
+      "post": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "pinOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "unpinOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/favorite": {
+      "post": {
+        "tags": [
+          "organization-kb-favorite-controller"
+        ],
+        "operationId": "addOrganizationKbFavorite",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "organization-kb-favorite-controller"
+        ],
+        "operationId": "removeOrganizationKbFavorite",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/v1/organizations/{orgId}/events": {
       "get": {
         "tags": [
@@ -81991,6 +82498,122 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseTagResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/support-access/grants/{id}/revoke": {
+      "post": {
+        "tags": [
+          "マイページ - サポート閲覧"
+        ],
+        "summary": "サポート閲覧の許可の取消",
+        "description": "いつでも取り消せる。取消の次のリクエストから代理閲覧は拒否される。",
+        "operationId": "supportAccessMyRevoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMySupportAccessGrantResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/support-access/grants/{id}/deny": {
+      "post": {
+        "tags": [
+          "マイページ - サポート閲覧"
+        ],
+        "summary": "サポート閲覧の拒否",
+        "operationId": "supportAccessMyDeny",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportAccessDenyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMySupportAccessGrantResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/support-access/grants/{id}/approve": {
+      "post": {
+        "tags": [
+          "マイページ - サポート閲覧"
+        ],
+        "summary": "サポート閲覧の許可",
+        "description": "再認証（currentPassword か passkeyAssertionJson）が必須。期限は許可から24時間で固定・延長不可。未成年・後見下は本人と保護者の両方の許可で有効になる。",
+        "operationId": "supportAccessMyApprove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportAccessApproveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMySupportAccessGrantResponse"
                 }
               }
             }
@@ -105293,8 +105916,8 @@
           {
             "name": "X-Extended-Scope-View",
             "in": "header",
-            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
-            "required": false,
+            "description": "取得時に受け取った範囲外機能の表示版（必須。無ければ 400）。現在と違えば 409。必須の要求ヘッダは破壊的な契約変更（ヘッダを送らない旧クライアントやネイティブアプリの保存は 400 になる）",
+            "required": true,
             "schema": {
               "type": "string",
               "enum": [
@@ -105338,7 +105961,7 @@
             }
           },
           "400": {
-            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダが無い、または形式が不正（OPEN／CLOSED 以外））"
           },
           "409": {
             "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
@@ -110005,8 +110628,8 @@
           {
             "name": "X-Extended-Scope-View",
             "in": "header",
-            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
-            "required": false,
+            "description": "取得時に受け取った範囲外機能の表示版（必須。無ければ 400）。現在と違えば 409。必須の要求ヘッダは破壊的な契約変更（ヘッダを送らない旧クライアントやネイティブアプリの保存は 400 になる）",
+            "required": true,
             "schema": {
               "type": "string",
               "enum": [
@@ -110050,7 +110673,7 @@
             }
           },
           "400": {
-            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダが無い、または形式が不正（OPEN／CLOSED 以外））"
           },
           "409": {
             "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
@@ -113197,6 +113820,248 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseMatchEventResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}": {
+      "get": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "getOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseKbPageResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "deleteOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "updateOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateKbPageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseKbPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/publish": {
+      "patch": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "publishOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseKbPageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/move": {
+      "patch": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "moveOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveKbPageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/archive": {
+      "patch": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "archiveOrganizationKbPage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseKbPageResponse"
                 }
               }
             }
@@ -124371,7 +125236,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListMapStringObject"
+                  "$ref": "#/components/schemas/ApiResponseListSkillSearchItemResponse"
                 }
               }
             }
@@ -133545,6 +134410,89 @@
         }
       }
     },
+    "/api/v1/system-admin/support-access/grants/{id}": {
+      "get": {
+        "tags": [
+          "システム管理 - サポート閲覧"
+        ],
+        "summary": "依頼の詳細",
+        "operationId": "supportAccessAdminGetGrant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSupportAccessGrantResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/support-access/grants/{id}/logs": {
+      "get": {
+        "tags": [
+          "システム管理 - サポート閲覧"
+        ],
+        "summary": "閲覧記録",
+        "description": "この依頼の代理閲覧の記録を新しい順に返す。cursor は直前ページ末尾の occurredAt。",
+        "operationId": "supportAccessAdminListLogs",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPagedResponseSupportAccessLogView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system-admin/storage-usage": {
       "get": {
         "tags": [
@@ -141466,6 +142414,27 @@
         }
       }
     },
+    "/api/v1/public/maintenance-status": {
+      "get": {
+        "tags": [
+          "メンテナンス状態（公開）"
+        ],
+        "summary": "メンテナンスの状態と予告の取得",
+        "operationId": "getPublicMaintenanceStatus",
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePublicMaintenanceStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/public/feature-flags": {
       "get": {
         "tags": [
@@ -147799,6 +148768,227 @@
         }
       }
     },
+    "/api/v1/organizations/{orgId}/knowledge-base/search": {
+      "get": {
+        "tags": [
+          "organization-kb-search-controller"
+        ],
+        "operationId": "searchOrganizationKb",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListKbPageSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/recent": {
+      "get": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "getOrganizationKbRecentPages",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListKbPageSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pins": {
+      "get": {
+        "tags": [
+          "organization-kb-page-controller"
+        ],
+        "operationId": "getOrganizationKbPinnedPages",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListKbPageSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/revisions": {
+      "get": {
+        "tags": [
+          "organization-kb-revision-controller"
+        ],
+        "operationId": "getOrganizationKbRevisions",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListKbPageRevisionSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/revisions/{revisionId}": {
+      "get": {
+        "tags": [
+          "organization-kb-revision-controller"
+        ],
+        "operationId": "getOrganizationKbRevision",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "revisionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseKbPageRevisionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/knowledge-base/favorites": {
+      "get": {
+        "tags": [
+          "organization-kb-favorite-controller"
+        ],
+        "operationId": "getOrganizationKbFavorites",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListKbPageSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/organizations/{orgId}/inbound-transfers": {
       "get": {
         "tags": [
@@ -150120,6 +151310,107 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/PagedResponseTeamProjectSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/support-access/logs": {
+      "get": {
+        "tags": [
+          "マイページ - サポート閲覧"
+        ],
+        "summary": "自分の画面が閲覧された記録",
+        "description": "日時・運営者の表示名・画面（パス）・スコープを新しい順に返す。メールは含まない。",
+        "operationId": "supportAccessMyListLogs",
+        "parameters": [
+          {
+            "name": "grantId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPagedResponseSupportAccessLogView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/support-access/grants": {
+      "get": {
+        "tags": [
+          "マイページ - サポート閲覧"
+        ],
+        "summary": "自分宛のサポート閲覧の依頼・許可の一覧",
+        "description": "運営者は表示名のみ。依頼理由はプレーンテキストとして表示すること。",
+        "operationId": "supportAccessMyListGrants",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPagedResponseMySupportAccessGrantResponse"
                 }
               }
             }
@@ -156500,6 +157791,47 @@
         }
       }
     },
+    "/api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url": {
+      "get": {
+        "tags": [
+          "回覧添付ファイル"
+        ],
+        "summary": "添付ファイルのダウンロード URL 取得",
+        "operationId": "getAttachmentDownloadUrl",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "attachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "発行成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCirculationAttachmentDownloadUrlResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/circulation-documents/{documentId}/status": {
       "get": {
         "tags": [
@@ -160291,7 +161623,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListMapStringString"
+                  "$ref": "#/components/schemas/ApiResponseListSupportedLocaleResponse"
                 }
               }
             }
@@ -177313,6 +178645,50 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "UpdateMaintenanceModeRequest": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 0
+          },
+          "mode": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponseMaintenanceModeResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MaintenanceModeResponse"
+          }
+        }
+      },
+      "MaintenanceModeResponse": {
+        "type": "object",
+        "properties": {
+          "changedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "changedBy": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "message": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "scheduleId": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -200644,7 +202020,9 @@
             "type": "string"
           },
           "icon": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 0
           },
           "parentId": {
             "type": "integer",
@@ -200667,7 +202045,6 @@
           }
         },
         "required": [
-          "slug",
           "title"
         ]
       },
@@ -200705,6 +202082,9 @@
             "type": "integer",
             "format": "int32"
           },
+          "favorited": {
+            "type": "boolean"
+          },
           "icon": {
             "type": "string"
           },
@@ -200722,6 +202102,9 @@
           },
           "path": {
             "type": "string"
+          },
+          "pinned": {
+            "type": "boolean"
           },
           "scopeId": {
             "type": "integer",
@@ -206725,6 +208108,133 @@
           },
           "uploadUrl": {
             "type": "string"
+          }
+        }
+      },
+      "CreateSupportAccessGrantRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "referenceId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "referenceType": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 0
+          },
+          "targetUserId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "targetUserId"
+        ]
+      },
+      "ApiResponseSupportAccessGrantResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SupportAccessGrantResponse"
+          }
+        }
+      },
+      "SupportAccessGrantResponse": {
+        "type": "object",
+        "properties": {
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedReason": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "guardianApprovalRequired": {
+            "type": "boolean"
+          },
+          "guardianDecidedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "referenceId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "referenceType": {
+            "type": "string"
+          },
+          "requestExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requestReason": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revokedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sessionActive": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "targetDisplayName": {
+            "type": "string"
+          },
+          "targetUserId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ApiResponseSupportAccessSessionResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SupportAccessSessionResponse"
+          }
+        }
+      },
+      "SupportAccessSessionResponse": {
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "grantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "remainingSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "応答時点での許可の残り秒数（BE の時刻基準）。FE はこの値を基準に残り時間を表示する"
+          },
+          "targetDisplayName": {
+            "type": "string"
+          },
+          "targetUserId": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -218339,6 +219849,97 @@
           }
         }
       },
+      "ApiResponseMySupportAccessGrantResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MySupportAccessGrantResponse"
+          }
+        }
+      },
+      "MySupportAccessGrantResponse": {
+        "type": "object",
+        "properties": {
+          "canApprove": {
+            "type": "boolean"
+          },
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedReason": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "guardianApprovalRequired": {
+            "type": "boolean"
+          },
+          "guardianApproved": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operatorDisplayName": {
+            "type": "string"
+          },
+          "referenceType": {
+            "type": "string"
+          },
+          "requestExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requestReason": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revokedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "role": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "targetApproved": {
+            "type": "boolean"
+          },
+          "targetDisplayName": {
+            "type": "string"
+          }
+        }
+      },
+      "SupportAccessDenyRequest": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          }
+        }
+      },
+      "SupportAccessApproveRequest": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string"
+          },
+          "passkeyAssertionJson": {
+            "type": "string"
+          }
+        }
+      },
       "AddFolderItemRequest": {
         "type": "object",
         "properties": {
@@ -226188,6 +227789,7 @@
             "description": "再認証の用途（POINTCARD_PRESENT\u003dポイントカード提示モード / PASSKEY_MANAGE\u003dパスキーの登録・削除）",
             "enum": [
               "POINTCARD_PRESENT",
+              "SUPPORT_ACCESS_GRANT",
               "PASSKEY_MANAGE",
               "PASSKEY_REGISTER",
               "PAYMENT_APPROVAL"
@@ -230822,7 +232424,9 @@
             "type": "string"
           },
           "icon": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 0
           },
           "title": {
             "type": "string",
@@ -240935,15 +242539,61 @@
           }
         }
       },
-      "ApiResponseListMapStringObject": {
+      "ApiResponseListSkillSearchItemResponse": {
         "type": "object",
         "properties": {
           "data": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": {}
+              "$ref": "#/components/schemas/SkillSearchItemResponse"
             }
+          }
+        }
+      },
+      "SkillSearchItemResponse": {
+        "type": "object",
+        "properties": {
+          "acquiredOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "categoryId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date"
+          },
+          "expiringSoon": {
+            "type": "boolean"
+          },
+          "hasCertificate": {
+            "type": "boolean"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "memberSkillId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "skillName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -248303,6 +249953,9 @@
           "canGrantAdminOnlyPermissions": {
             "type": "boolean"
           },
+          "canManageConfirmable": {
+            "type": "boolean"
+          },
           "canManageReservations": {
             "type": "boolean"
           },
@@ -249334,6 +250987,63 @@
             "format": "int64"
           },
           "type": {
+            "type": "string"
+          }
+        }
+      },
+      "CursorPagedResponseSupportAccessGrantResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupportAccessGrantResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/CursorMeta"
+          }
+        }
+      },
+      "CursorPagedResponseSupportAccessLogView": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupportAccessLogView"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/CursorMeta"
+          }
+        }
+      },
+      "SupportAccessLogView": {
+        "type": "object",
+        "properties": {
+          "eventKind": {
+            "type": "string"
+          },
+          "grantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "operatorDisplayName": {
+            "type": "string"
+          },
+          "requestPath": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeType": {
             "type": "string"
           }
         }
@@ -257232,6 +258942,54 @@
           }
         }
       },
+      "ApiResponsePublicMaintenanceStatusResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PublicMaintenanceStatusResponse"
+          }
+        }
+      },
+      "PublicMaintenanceNoticeResponse": {
+        "type": "object",
+        "properties": {
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "message": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "PublicMaintenanceStatusResponse": {
+        "type": "object",
+        "properties": {
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "upcoming": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicMaintenanceNoticeResponse"
+            }
+          }
+        }
+      },
       "ApiResponseListPublicFeatureFlagResponse": {
         "type": "object",
         "properties": {
@@ -262082,6 +263840,20 @@
           }
         }
       },
+      "CursorPagedResponseMySupportAccessGrantResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MySupportAccessGrantResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/CursorMeta"
+          }
+        }
+      },
       "ApiResponseListObject": {
         "type": "object",
         "properties": {
@@ -264092,10 +265864,32 @@
           }
         }
       },
+      "TimetableTodayChange": {
+        "type": "object",
+        "properties": {
+          "change_type": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "room_name": {
+            "type": "string"
+          },
+          "subject_name": {
+            "type": "string"
+          },
+          "teacher_name": {
+            "type": "string"
+          }
+        }
+      },
       "TimetableTodayItem": {
         "type": "object",
         "properties": {
-          "change": {},
+          "change": {
+            "$ref": "#/components/schemas/TimetableTodayChange"
+          },
           "color": {
             "type": "string"
           },
@@ -266712,6 +268506,18 @@
           }
         }
       },
+      "ApiResponseListMapStringObject": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          }
+        }
+      },
       "AdminReservationSummaryResponse": {
         "type": "object",
         "properties": {
@@ -267694,11 +269500,15 @@
             "format": "date-time"
           },
           "detail": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "description": "変更差分（SCHEDULE系のみ非null）"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleFeedDetail",
+                "description": "変更差分（SCHEDULE系のみ非null）"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "integer",
@@ -267749,6 +269559,45 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/ActivityFeedPageResponse"
+          }
+        }
+      },
+      "FieldDiff": {
+        "type": "object",
+        "properties": {
+          "after": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "changed": {
+            "type": "boolean"
+          },
+          "field": {
+            "type": "string"
+          }
+        }
+      },
+      "ScheduleFeedDetail": {
+        "type": "object",
+        "properties": {
+          "affectedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldDiff"
+            }
+          },
+          "scheduleId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -268119,6 +269968,26 @@
           },
           "url": {
             "type": "string"
+          }
+        }
+      },
+      "ApiResponseCirculationAttachmentDownloadUrlResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CirculationAttachmentDownloadUrlResponse"
+          }
+        }
+      },
+      "CirculationAttachmentDownloadUrlResponse": {
+        "type": "object",
+        "properties": {
+          "downloadUrl": {
+            "type": "string"
+          },
+          "expiresInSeconds": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -270722,17 +272591,25 @@
           }
         }
       },
-      "ApiResponseListMapStringString": {
+      "ApiResponseListSupportedLocaleResponse": {
         "type": "object",
         "properties": {
           "data": {
             "type": "array",
             "items": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "string"
-              }
+              "$ref": "#/components/schemas/SupportedLocaleResponse"
             }
+          }
+        }
+      },
+      "SupportedLocaleResponse": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "nativeName": {
+            "type": "string"
           }
         }
       },

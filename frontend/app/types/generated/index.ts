@@ -2752,6 +2752,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/maintenance-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 稼働モード取得 */
+        get: operations["getMode"];
+        /** 稼働モード即時切替 */
+        put: operations["updateMode"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/incident-banners/{id}": {
         parameters: {
             query?: never;
@@ -3474,7 +3492,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** チーム加盟の申請受付・グループ設定の取得（組織 ADMIN。SYSTEM_ADMIN は閲覧のみ） */
+        /** チーム加盟の申請受付・グループ設定の取得（組織 ADMIN） */
         get: operations["getSettings_10"];
         /** チーム加盟の申請受付・グループ設定の更新（組織 ADMIN のみ。全項目の置き換え） */
         put: operations["updateSettings_10"];
@@ -14017,6 +14035,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/support-access/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 自分の依頼一覧
+         * @description 自分が出した依頼だけを新しい順に返す。cursor は直前ページ末尾の requestedAt。
+         */
+        get: operations["supportAccessAdminListGrants"];
+        put?: never;
+        /**
+         * サポート閲覧の依頼
+         * @description 対象・理由（10〜1000字）を指定して本人へ許可を依頼する。依頼は72時間で失効する。
+         */
+        post: operations["supportAccessAdminCreateGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/support-access/grants/{id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 代理閲覧の開始
+         * @description 承認済みで期限内の許可で閲覧を開始する。開始記録を残し、本人へ通知する。以後 X-Support-Access-Grant-Id ヘッダーで本人の視点を閲覧のみできる。
+         */
+        post: operations["supportAccessAdminStartSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/support-access/grants/{id}/sessions/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 代理閲覧の終了 */
+        post: operations["supportAccessAdminEndSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/support-access/grants/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 依頼・許可の撤回
+         * @description PENDING/APPROVED を CANCELLED にする。次のリクエストから代理閲覧は拒否される。
+         */
+        post: operations["supportAccessAdminCancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/storage-migration/run": {
         parameters: {
             query?: never;
@@ -20180,6 +20279,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrganizationKbPageTree"];
+        put?: never;
+        post: operations["createOrganizationKbPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/revisions/{revisionId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["restoreOrganizationKbRevision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["pinOrganizationKbPage"];
+        delete: operations["unpinOrganizationKbPage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/favorite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addOrganizationKbFavorite"];
+        delete: operations["removeOrganizationKbFavorite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{orgId}/events": {
         parameters: {
             query?: never;
@@ -21507,6 +21670,63 @@ export interface paths {
         put?: never;
         /** 個人タグ作成 */
         post: operations["createPersonalTag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/support-access/grants/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * サポート閲覧の許可の取消
+         * @description いつでも取り消せる。取消の次のリクエストから代理閲覧は拒否される。
+         */
+        post: operations["supportAccessMyRevoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/support-access/grants/{id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** サポート閲覧の拒否 */
+        post: operations["supportAccessMyDeny"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/support-access/grants/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * サポート閲覧の許可
+         * @description 再認証（currentPassword か passkeyAssertionJson）が必須。期限は許可から24時間で固定・延長不可。未成年・後見下は本人と保護者の両方の許可で有効になる。
+         */
+        post: operations["supportAccessMyApprove"];
         delete?: never;
         options?: never;
         head?: never;
@@ -31814,6 +32034,70 @@ export interface paths {
         patch: operations["updateEvent_2"];
         trace?: never;
     };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrganizationKbPage"];
+        put?: never;
+        post?: never;
+        delete: operations["deleteOrganizationKbPage"];
+        options?: never;
+        head?: never;
+        patch: operations["updateOrganizationKbPage"];
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["publishOrganizationKbPage"];
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["moveOrganizationKbPage"];
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["archiveOrganizationKbPage"];
+        trace?: never;
+    };
     "/api/v1/organizations/{orgId}/events/{eventId}": {
         parameters: {
             query?: never;
@@ -39077,6 +39361,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/support-access/grants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 依頼の詳細 */
+        get: operations["supportAccessAdminGetGrant"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/support-access/grants/{id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 閲覧記録
+         * @description この依頼の代理閲覧の記録を新しい順に返す。cursor は直前ページ末尾の occurredAt。
+         */
+        get: operations["supportAccessAdminListLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/storage-usage": {
         parameters: {
             query?: never;
@@ -42305,6 +42626,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/maintenance-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** メンテナンスの状態と予告の取得 */
+        get: operations["getPublicMaintenanceStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/feature-flags": {
         parameters: {
             query?: never;
@@ -44643,6 +44981,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{orgId}/knowledge-base/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["searchOrganizationKb"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrganizationKbRecentPages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrganizationKbPinnedPages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrganizationKbRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/pages/{pageId}/revisions/{revisionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrganizationKbRevision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{orgId}/knowledge-base/favorites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOrganizationKbFavorites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{orgId}/inbound-transfers": {
         parameters: {
             query?: never;
@@ -45633,6 +46067,46 @@ export interface paths {
         };
         /** 所属チームのプロジェクト集約 */
         get: operations["listMyTeamProjects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/support-access/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 自分の画面が閲覧された記録
+         * @description 日時・運営者の表示名・画面（パス）・スコープを新しい順に返す。メールは含まない。
+         */
+        get: operations["supportAccessMyListLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/support-access/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 自分宛のサポート閲覧の依頼・許可の一覧
+         * @description 運営者は表示名のみ。依頼理由はプレーンテキストとして表示すること。
+         */
+        get: operations["supportAccessMyListGrants"];
         put?: never;
         post?: never;
         delete?: never;
@@ -48638,6 +49112,23 @@ export interface paths {
          * @description 現在の生成状態（PENDING / COMPLETED / FAILED）を返却する。COMPLETED の場合は Pre-signed URL も含む
          */
         get: operations["getStatus_8"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 添付ファイルのダウンロード URL 取得 */
+        get: operations["getAttachmentDownloadUrl"];
         put?: never;
         post?: never;
         delete?: never;
@@ -56859,6 +57350,23 @@ export interface components {
             title?: string;
             /** Format: date-time */
             updatedAt?: string;
+        };
+        UpdateMaintenanceModeRequest: {
+            message?: string;
+            mode?: string;
+        };
+        ApiResponseMaintenanceModeResponse: {
+            data?: components["schemas"]["MaintenanceModeResponse"];
+        };
+        MaintenanceModeResponse: {
+            /** Format: date-time */
+            changedAt?: string;
+            /** Format: int64 */
+            changedBy?: number;
+            message?: string;
+            mode?: string;
+            /** Format: int64 */
+            scheduleId?: number;
         };
         IncidentBannerRequest: {
             /** Format: date-time */
@@ -65222,7 +65730,7 @@ export interface components {
             icon?: string;
             /** Format: int64 */
             parentId?: number;
-            slug: string;
+            slug?: string;
             /** Format: int64 */
             templateId?: number;
             title: string;
@@ -65240,6 +65748,7 @@ export interface components {
             createdBy?: number;
             /** Format: int32 */
             depth?: number;
+            favorited?: boolean;
             icon?: string;
             /** Format: int64 */
             id?: number;
@@ -65248,6 +65757,7 @@ export interface components {
             /** Format: int64 */
             parentId?: number;
             path?: string;
+            pinned?: boolean;
             /** Format: int64 */
             scopeId?: number;
             scopeType?: string;
@@ -67328,6 +67838,61 @@ export interface components {
             expiresIn?: number;
             r2Key?: string;
             uploadUrl?: string;
+        };
+        CreateSupportAccessGrantRequest: {
+            reason?: string;
+            /** Format: int64 */
+            referenceId?: number;
+            referenceType?: string;
+            /** Format: int64 */
+            targetUserId: number;
+        };
+        ApiResponseSupportAccessGrantResponse: {
+            data?: components["schemas"]["SupportAccessGrantResponse"];
+        };
+        SupportAccessGrantResponse: {
+            /** Format: date-time */
+            decidedAt?: string;
+            endedReason?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            guardianApprovalRequired?: boolean;
+            /** Format: date-time */
+            guardianDecidedAt?: string;
+            /** Format: uuid */
+            id?: string;
+            /** Format: int64 */
+            referenceId?: number;
+            referenceType?: string;
+            /** Format: date-time */
+            requestExpiresAt?: string;
+            requestReason?: string;
+            /** Format: date-time */
+            requestedAt?: string;
+            /** Format: date-time */
+            revokedAt?: string;
+            sessionActive?: boolean;
+            status?: string;
+            targetDisplayName?: string;
+            /** Format: int64 */
+            targetUserId?: number;
+        };
+        ApiResponseSupportAccessSessionResponse: {
+            data?: components["schemas"]["SupportAccessSessionResponse"];
+        };
+        SupportAccessSessionResponse: {
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: uuid */
+            grantId?: string;
+            /**
+             * Format: int64
+             * @description 応答時点での許可の残り秒数（BE の時刻基準）。FE はこの値を基準に残り時間を表示する
+             */
+            remainingSeconds?: number;
+            targetDisplayName?: string;
+            /** Format: int64 */
+            targetUserId?: number;
         };
         SecurityIncidentCreateRequest: {
             description?: string;
@@ -71528,6 +72093,41 @@ export interface components {
             /** Format: date-time */
             updatedAt?: string;
         };
+        ApiResponseMySupportAccessGrantResponse: {
+            data?: components["schemas"]["MySupportAccessGrantResponse"];
+        };
+        MySupportAccessGrantResponse: {
+            canApprove?: boolean;
+            /** Format: date-time */
+            decidedAt?: string;
+            endedReason?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            guardianApprovalRequired?: boolean;
+            guardianApproved?: boolean;
+            /** Format: uuid */
+            id?: string;
+            operatorDisplayName?: string;
+            referenceType?: string;
+            /** Format: date-time */
+            requestExpiresAt?: string;
+            requestReason?: string;
+            /** Format: date-time */
+            requestedAt?: string;
+            /** Format: date-time */
+            revokedAt?: string;
+            role?: string;
+            status?: string;
+            targetApproved?: boolean;
+            targetDisplayName?: string;
+        };
+        SupportAccessDenyRequest: {
+            comment?: string;
+        };
+        SupportAccessApproveRequest: {
+            currentPassword?: string;
+            passkeyAssertionJson?: string;
+        };
         AddFolderItemRequest: {
             /** Format: int64 */
             scopeId: number;
@@ -74225,7 +74825,7 @@ export interface components {
              * @description 再認証の用途（POINTCARD_PRESENT=ポイントカード提示モード / PASSKEY_MANAGE=パスキーの登録・削除）
              * @enum {string}
              */
-            purpose: "POINTCARD_PRESENT" | "PASSKEY_MANAGE" | "PASSKEY_REGISTER" | "PAYMENT_APPROVAL";
+            purpose: "POINTCARD_PRESENT" | "SUPPORT_ACCESS_GRANT" | "PASSKEY_MANAGE" | "PASSKEY_REGISTER" | "PAYMENT_APPROVAL";
         };
         WebAuthnLoginCompleteRequest: {
             authenticatorData: string;
@@ -79406,10 +80006,28 @@ export interface components {
             items?: components["schemas"]["FeedItem"][];
             provider?: string;
         };
-        ApiResponseListMapStringObject: {
-            data?: {
-                [key: string]: unknown;
-            }[];
+        ApiResponseListSkillSearchItemResponse: {
+            data?: components["schemas"]["SkillSearchItemResponse"][];
+        };
+        SkillSearchItemResponse: {
+            /** Format: date */
+            acquiredOn?: string;
+            /** Format: int64 */
+            categoryId?: number;
+            displayName?: string;
+            /** Format: date */
+            expiresAt?: string;
+            expiringSoon?: boolean;
+            hasCertificate?: boolean;
+            issuer?: string;
+            /** Format: int64 */
+            memberSkillId?: number;
+            skillName?: string;
+            status?: string;
+            /** Format: int64 */
+            userId?: number;
+            /** Format: date-time */
+            verifiedAt?: string;
         };
         ApiResponseListMemberSkillResponse: {
             data?: components["schemas"]["MemberSkillResponse"][];
@@ -82173,6 +82791,7 @@ export interface components {
         EffectivePermissionsResponse: {
             canCreateVoteSession?: boolean;
             canGrantAdminOnlyPermissions?: boolean;
+            canManageConfirmable?: boolean;
             canManageReservations?: boolean;
             permissions?: string[];
             roleName?: string;
@@ -82528,6 +83147,26 @@ export interface components {
             /** Format: int64 */
             sizeBytes?: number;
             type?: string;
+        };
+        CursorPagedResponseSupportAccessGrantResponse: {
+            data?: components["schemas"]["SupportAccessGrantResponse"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        CursorPagedResponseSupportAccessLogView: {
+            data?: components["schemas"]["SupportAccessLogView"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        SupportAccessLogView: {
+            eventKind?: string;
+            /** Format: uuid */
+            grantId?: string;
+            /** Format: date-time */
+            occurredAt?: string;
+            operatorDisplayName?: string;
+            requestPath?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeType?: string;
         };
         PagedResponseSystemStorageUsageResponse: {
             data?: components["schemas"]["SystemStorageUsageResponse"][];
@@ -85500,6 +86139,24 @@ export interface components {
         ApiResponseMarketListingResponse: {
             data?: components["schemas"]["MarketListingResponse"];
         };
+        ApiResponsePublicMaintenanceStatusResponse: {
+            data?: components["schemas"]["PublicMaintenanceStatusResponse"];
+        };
+        PublicMaintenanceNoticeResponse: {
+            /** Format: date-time */
+            endsAt?: string;
+            message?: string;
+            mode?: string;
+            /** Format: date-time */
+            startsAt?: string;
+            title?: string;
+        };
+        PublicMaintenanceStatusResponse: {
+            /** Format: date-time */
+            endsAt?: string;
+            mode?: string;
+            upcoming?: components["schemas"]["PublicMaintenanceNoticeResponse"][];
+        };
         ApiResponseListPublicFeatureFlagResponse: {
             data?: components["schemas"]["PublicFeatureFlagResponse"][];
         };
@@ -87337,6 +87994,10 @@ export interface components {
             /** Format: int32 */
             totalTodos?: number;
         };
+        CursorPagedResponseMySupportAccessGrantResponse: {
+            data?: components["schemas"]["MySupportAccessGrantResponse"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
         ApiResponseListObject: {
             data?: unknown[];
         };
@@ -88085,8 +88746,15 @@ export interface components {
             items?: components["schemas"]["TimetableTodayItem"][];
             week_pattern?: string;
         };
+        TimetableTodayChange: {
+            change_type?: string;
+            reason?: string;
+            room_name?: string;
+            subject_name?: string;
+            teacher_name?: string;
+        };
         TimetableTodayItem: {
-            change?: unknown;
+            change?: components["schemas"]["TimetableTodayChange"];
             color?: string;
             course_code?: string;
             credits?: number;
@@ -89171,6 +89839,11 @@ export interface components {
             isStale?: boolean;
             placeName?: string;
         };
+        ApiResponseListMapStringObject: {
+            data?: {
+                [key: string]: unknown;
+            }[];
+        };
         AdminReservationSummaryResponse: {
             /**
              * Format: int64
@@ -89571,8 +90244,7 @@ export interface components {
             actor?: components["schemas"]["ActorSummary"];
             /** Format: date-time */
             createdAt?: string;
-            /** @description 変更差分（SCHEDULE系のみ非null） */
-            detail?: Record<string, never> | null;
+            detail?: components["schemas"]["ScheduleFeedDetail"] | null;
             /** Format: int64 */
             id?: number;
             /** Format: int64 */
@@ -89593,6 +90265,20 @@ export interface components {
         };
         ApiResponseActivityFeedPageResponse: {
             data?: components["schemas"]["ActivityFeedPageResponse"];
+        };
+        FieldDiff: {
+            after?: string;
+            before?: string;
+            changed?: boolean;
+            field?: string;
+        };
+        ScheduleFeedDetail: {
+            /** Format: int32 */
+            affectedCount?: number;
+            fields?: components["schemas"]["FieldDiff"][];
+            /** Format: int64 */
+            scheduleId?: number;
+            title?: string;
         };
         ActionItem: {
             /** Format: date-time */
@@ -89729,6 +90415,14 @@ export interface components {
             requestedAt?: string;
             status?: string;
             url?: string;
+        };
+        ApiResponseCirculationAttachmentDownloadUrlResponse: {
+            data?: components["schemas"]["CirculationAttachmentDownloadUrlResponse"];
+        };
+        CirculationAttachmentDownloadUrlResponse: {
+            downloadUrl?: string;
+            /** Format: int64 */
+            expiresInSeconds?: number;
         };
         ApiResponseDocumentStatusResponse: {
             data?: components["schemas"]["DocumentStatusResponse"];
@@ -90777,10 +91471,12 @@ export interface components {
             scopeName?: string;
             scopeType?: string;
         };
-        ApiResponseListMapStringString: {
-            data?: {
-                [key: string]: string;
-            }[];
+        ApiResponseListSupportedLocaleResponse: {
+            data?: components["schemas"]["SupportedLocaleResponse"][];
+        };
+        SupportedLocaleResponse: {
+            code?: string;
+            nativeName?: string;
         };
         ApiKeyResponse: {
             /** Format: date-time */
@@ -99059,6 +99755,50 @@ export interface operations {
             };
         };
     };
+    getMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMaintenanceModeResponse"];
+                };
+            };
+        };
+    };
+    updateMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMaintenanceModeRequest"];
+            };
+        };
+        responses: {
+            /** @description 切替成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMaintenanceModeResponse"];
+                };
+            };
+        };
+    };
     get_8: {
         parameters: {
             query?: never;
@@ -101052,7 +101792,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseTeamAffiliationSettingsResponse"];
                 };
             };
-            /** @description 組織は見えるが ADMIN ではない（SYSTEM_ADMIN を含む。COMMON_002） */
+            /** @description 組織は見えるが ADMIN ではない（所属の無い SYSTEM_ADMIN を含む。COMMON_002） */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -107239,9 +107979,9 @@ export interface operations {
     updatePermissionGroup: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
-                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            header: {
+                /** @description 取得時に受け取った範囲外機能の表示版（必須。無ければ 400）。現在と違えば 409。必須の要求ヘッダは破壊的な契約変更（ヘッダを送らない旧クライアントやネイティブアプリの保存は 400 になる） */
+                "X-Extended-Scope-View": "OPEN" | "CLOSED";
             };
             path: {
                 id: number;
@@ -107265,7 +108005,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponsePermissionGroupResponse"];
                 };
             };
-            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダが無い、または形式が不正（OPEN／CLOSED 以外）） */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -124525,6 +125265,119 @@ export interface operations {
             };
         };
     };
+    supportAccessAdminListGrants: {
+        parameters: {
+            query?: {
+                status?: string;
+                targetUserId?: number;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseSupportAccessGrantResponse"];
+                };
+            };
+        };
+    };
+    supportAccessAdminCreateGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSupportAccessGrantRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSupportAccessGrantResponse"];
+                };
+            };
+        };
+    };
+    supportAccessAdminStartSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSupportAccessSessionResponse"];
+                };
+            };
+        };
+    };
+    supportAccessAdminEndSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    supportAccessAdminCancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSupportAccessGrantResponse"];
+                };
+            };
+        };
+    };
     runMigration: {
         parameters: {
             query?: never;
@@ -136367,6 +137220,166 @@ export interface operations {
             };
         };
     };
+    getOrganizationKbPageTree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListKbPageSummaryResponse"];
+                };
+            };
+        };
+    };
+    createOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateKbPageRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseKbPageResponse"];
+                };
+            };
+        };
+    };
+    restoreOrganizationKbRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+                revisionId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseKbPageResponse"];
+                };
+            };
+        };
+    };
+    pinOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+        };
+    };
+    unpinOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    addOrganizationKbFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+        };
+    };
+    removeOrganizationKbFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listEvents_3: {
         parameters: {
             query?: {
@@ -138793,6 +139806,80 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseTagResponse"];
+                };
+            };
+        };
+    };
+    supportAccessMyRevoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMySupportAccessGrantResponse"];
+                };
+            };
+        };
+    };
+    supportAccessMyDeny: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SupportAccessDenyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMySupportAccessGrantResponse"];
+                };
+            };
+        };
+    };
+    supportAccessMyApprove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SupportAccessApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMySupportAccessGrantResponse"];
                 };
             };
         };
@@ -153356,9 +154443,9 @@ export interface operations {
     updatePermissionGroup_1: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
-                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            header: {
+                /** @description 取得時に受け取った範囲外機能の表示版（必須。無ければ 400）。現在と違えば 409。必須の要求ヘッダは破壊的な契約変更（ヘッダを送らない旧クライアントやネイティブアプリの保存は 400 になる） */
+                "X-Extended-Scope-View": "OPEN" | "CLOSED";
             };
             path: {
                 slug: string;
@@ -153383,7 +154470,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponsePermissionGroupResponse"];
                 };
             };
-            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダが無い、または形式が不正（OPEN／CLOSED 以外）） */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -156478,9 +157565,9 @@ export interface operations {
     updatePermissionGroup_2: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
-                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            header: {
+                /** @description 取得時に受け取った範囲外機能の表示版（必須。無ければ 400）。現在と違えば 409。必須の要求ヘッダは破壊的な契約変更（ヘッダを送らない旧クライアントやネイティブアプリの保存は 400 になる） */
+                "X-Extended-Scope-View": "OPEN" | "CLOSED";
             };
             path: {
                 slug: string;
@@ -156505,7 +157592,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponsePermissionGroupResponse"];
                 };
             };
-            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダが無い、または形式が不正（OPEN／CLOSED 以外）） */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -158236,6 +159323,148 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMatchEventResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseKbPageResponse"];
+                };
+            };
+        };
+    };
+    deleteOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateKbPageRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseKbPageResponse"];
+                };
+            };
+        };
+    };
+    publishOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseKbPageResponse"];
+                };
+            };
+        };
+    };
+    moveOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveKbPageRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    archiveOrganizationKbPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseKbPageResponse"];
                 };
             };
         };
@@ -164950,7 +166179,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListMapStringObject"];
+                    "*/*": components["schemas"]["ApiResponseListSkillSearchItemResponse"];
                 };
             };
         };
@@ -169927,6 +171156,53 @@ export interface operations {
             };
         };
     };
+    supportAccessAdminGetGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSupportAccessGrantResponse"];
+                };
+            };
+        };
+    };
+    supportAccessAdminListLogs: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseSupportAccessLogView"];
+                };
+            };
+        };
+    };
     getSystemAdminStorageUsage: {
         parameters: {
             query?: {
@@ -174305,6 +175581,26 @@ export interface operations {
             };
         };
     };
+    getPublicMaintenanceStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicMaintenanceStatusResponse"];
+                };
+            };
+        };
+    };
     getAnonymousFlags: {
         parameters: {
             query?: never;
@@ -177709,6 +179005,143 @@ export interface operations {
             };
         };
     };
+    searchOrganizationKb: {
+        parameters: {
+            query: {
+                keyword: string;
+            };
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListKbPageSummaryResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationKbRecentPages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListKbPageSummaryResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationKbPinnedPages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListKbPageSummaryResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationKbRevisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListKbPageRevisionSummaryResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationKbRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                pageId: number;
+                revisionId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseKbPageRevisionResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationKbFavorites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListKbPageSummaryResponse"];
+                };
+            };
+        };
+    };
     listInbound: {
         parameters: {
             query?: {
@@ -179059,6 +180492,54 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponseTeamProjectSummaryResponse"];
+                };
+            };
+        };
+    };
+    supportAccessMyListLogs: {
+        parameters: {
+            query?: {
+                grantId?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseSupportAccessLogView"];
+                };
+            };
+        };
+    };
+    supportAccessMyListGrants: {
+        parameters: {
+            query?: {
+                status?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseMySupportAccessGrantResponse"];
                 };
             };
         };
@@ -183171,6 +184652,29 @@ export interface operations {
             };
         };
     };
+    getAttachmentDownloadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                documentId: number;
+                attachmentId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 発行成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCirculationAttachmentDownloadUrlResponse"];
+                };
+            };
+        };
+    };
     getStatus_9: {
         parameters: {
             query?: never;
@@ -185323,7 +186827,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListMapStringString"];
+                    "*/*": components["schemas"]["ApiResponseListSupportedLocaleResponse"];
                 };
             };
         };
