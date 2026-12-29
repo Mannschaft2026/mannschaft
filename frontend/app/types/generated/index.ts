@@ -52682,7 +52682,7 @@ export interface components {
             /** Format: date */
             plannedStartDate?: string;
             tags?: string[];
-            title?: string;
+            title: string;
             /** Format: int64 */
             vendorId?: number;
             /** Format: int64 */

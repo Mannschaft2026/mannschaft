@@ -4,7 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.security.HtmlSanitizer;
+import com.mannschaft.app.common.ErrorResponse;
 import com.mannschaft.app.property.PropertyHistoryErrorCode;
 import com.mannschaft.app.property.WorkPackageStatus;
 import com.mannschaft.app.property.WorkPackageVisibility;
@@ -19,15 +19,19 @@ import com.mannschaft.app.timeline.dto.PostResponse;
 import com.mannschaft.app.timeline.service.TimelinePostService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
+import org.jsoup.nodes.TextNode;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -42,7 +46,7 @@ import java.util.Set;
  * <ul>
  *   <li>パッケージ CRUD（論理削除）・業者割当・予算取引リンク・添付カウンタ増減</li>
  *   <li>入力バリデーション（設計書 §6.6）— 文字数・金額範囲・日付前後関係・work_type 必須項目</li>
- *   <li>HtmlSanitizer によるサニタイズ</li>
+ *   <li>題名・説明・経緯は平文のまま保存（XML 1.0 で使えない文字だけ除く。出力側でエスケープする）</li>
  *   <li>F07.6 Incident 起点パッケージ生成のサービスエントリ（リスナーから呼ばれる）</li>
  * </ul>
  *
@@ -143,7 +147,8 @@ public class PropertyWorkPackageService {
                                             WorkPackageRequest req) {
         validateScope(scopeType, scopeId);
         validateRequest(req);
-        SanitizedTexts texts = sanitizeTexts(req);
+        PlainTexts texts = plainTexts(req);
+        validateTexts(texts, null);
 
         // 業者割当: vendorId が指定されている場合は snapshot も同時保存
         // IDOR 防止: 同一 scope の vendor のみ参照可（VendorService 側で検証）
@@ -186,8 +191,8 @@ public class PropertyWorkPackageService {
                 .build();
 
         PropertyWorkPackageEntity saved = packageRepository.save(entity);
-        log.info("物件履歴パッケージ作成: id={}, scope={}/{}, workType={}, title={}",
-                saved.getId(), scopeType, scopeId, saved.getWorkType(), saved.getTitle());
+        log.info("物件履歴パッケージ作成: id={}, scope={}/{}, workType={}",
+                saved.getId(), scopeType, scopeId, saved.getWorkType());
 
         // F04.1 TimelinePost 自動投稿（1-δ で TimelinePostService 経由に差し替え予定）
         publishToTimeline(saved);
@@ -204,7 +209,8 @@ public class PropertyWorkPackageService {
     public PropertyWorkPackageEntity update(Long packageId, Long updatedBy, WorkPackageRequest req) {
         PropertyWorkPackageEntity entity = findPackageOrThrow(packageId);
         validateRequest(req);
-        SanitizedTexts texts = sanitizeTexts(req);
+        PlainTexts texts = plainTexts(req);
+        validateTexts(texts, entity);
 
         entity.updateBasicInfo(texts.title(), texts.description(), req.category());
         entity.updatePlannedDates(req.plannedStartDate(), req.plannedEndDate());
@@ -367,8 +373,7 @@ public class PropertyWorkPackageService {
      * <p>設計書 §5.2 により、Incident 確定時に {@code workType=INCIDENT} の
      * パッケージを {@code status=PLANNED} で自動生成する。</p>
      *
-     * <p>サニタイズで伸びたタイトル・経緯が列の上限を超えるときは、収まる長さに縮めて末尾に {@code …} を付ける
-     * （全文は Incident 側に残る）。</p>
+     * <p>Incident 側で受け付けた値なので、長さの検査も切り詰めもせず、XML 1.0 で使えない文字だけ除いて全文を保存する。</p>
      *
      * <p>発行元のコミット後（{@code AFTER_COMMIT}）に呼ばれるため、必ず {@code REQUIRES_NEW} で動かす。
      * 既定の {@code REQUIRED} では完了済みのトランザクションに参加し、書き込みがコミットされない。</p>
@@ -389,11 +394,10 @@ public class PropertyWorkPackageService {
                 .scopeType(scopeType)
                 .scopeId(scopeId)
                 .workType(WorkType.INCIDENT)
-                .title(SanitizedTextLimiter.plainTextWithin(title, TITLE_MAX_LENGTH))
+                .title(removeXmlInvalidChars(title))
                 .incidentId(incidentId)
                 .incidentDate(incidentDate)
-                .incidentNarrative(SanitizedTextLimiter.basicHtmlWithin(
-                        incidentNarrative, SanitizedTextLimiter.TEXT_MAX_BYTES))
+                .incidentNarrative(removeXmlInvalidChars(incidentNarrative))
                 .currency("JPY")
                 .isDisclosable(true)
                 .visibility(WorkPackageVisibility.ADMINS_ONLY)
@@ -537,26 +541,13 @@ public class PropertyWorkPackageService {
     }
 
     /**
-     * 設計書 §6.6 入力バリデーション全項目を一括チェックする。
+     * 設計書 §6.6 入力バリデーションのうち、題名・説明・経緯（{@link #validateTexts}）以外を一括チェックする。
      */
     private void validateRequest(WorkPackageRequest req) {
         if (req == null) {
             throw new BusinessException(PropertyHistoryErrorCode.PROPERTY_004);
         }
         if (req.workType() == null) {
-            throw new BusinessException(PropertyHistoryErrorCode.PROPERTY_004);
-        }
-        // title: 1-200 文字
-        if (req.title() == null || req.title().isBlank() || req.title().length() > TITLE_MAX_LENGTH) {
-            throw new BusinessException(PropertyHistoryErrorCode.PROPERTY_004);
-        }
-        // description: 0-10,000 文字
-        if (req.description() != null && req.description().length() > DESCRIPTION_MAX_LENGTH) {
-            throw new BusinessException(PropertyHistoryErrorCode.PROPERTY_004);
-        }
-        // incident_narrative: 0-5,000 文字
-        if (req.incidentNarrative() != null
-                && req.incidentNarrative().length() > INCIDENT_NARRATIVE_MAX_LENGTH) {
             throw new BusinessException(PropertyHistoryErrorCode.PROPERTY_004);
         }
         // tags: 上限 20 件 / 各要素 1-30 文字
@@ -593,36 +584,92 @@ public class PropertyWorkPackageService {
         }
     }
 
-    /** サニタイズ済みで、DB の列に収まることを確かめた文字列。 */
-    private record SanitizedTexts(String title, String description, String incidentNarrative) {}
+    /** 保存する形（XML 1.0 で使えない文字を除いた平文）の題名・説明・経緯。 */
+    private record PlainTexts(String title, String description, String incidentNarrative) {}
 
-    /**
-     * 自由入力をサニタイズし、結果が DB の列に収まることを確かめる。
-     *
-     * <p>サニタイズは {@code &} を {@code &amp;} へ、閉じ忘れたタグを補完した形へ伸ばすため、
-     * {@link #validateRequest} の文字数上限を守った入力でも列を超えることがある。
-     * 手動入力なので黙って縮めず、入力エラーとして本人に直してもらう。</p>
-     *
-     * @throws BusinessException PROPERTY_004（サニタイズ後に列の上限を超える）
-     */
-    private SanitizedTexts sanitizeTexts(WorkPackageRequest req) {
-        String title = HtmlSanitizer.sanitizePlainText(req.title());
-        // VARCHAR(200) はコードポイント単位で数える
-        if (title.codePointCount(0, title.length()) > TITLE_MAX_LENGTH) {
-            throw new BusinessException(PropertyHistoryErrorCode.PROPERTY_004);
-        }
-        return new SanitizedTexts(title,
-                sanitizeForTextColumn(req.description()),
-                sanitizeForTextColumn(req.incidentNarrative()));
+    private PlainTexts plainTexts(WorkPackageRequest req) {
+        return new PlainTexts(removeXmlInvalidChars(req.title()),
+                removeXmlInvalidChars(req.description()),
+                removeXmlInvalidChars(req.incidentNarrative()));
     }
 
-    private String sanitizeForTextColumn(String input) {
-        String sanitized = HtmlSanitizer.sanitizeBasic(input);
-        if (sanitized != null && sanitized.getBytes(StandardCharsets.UTF_8).length
-                > SanitizedTextLimiter.TEXT_MAX_BYTES) {
-            throw new BusinessException(PropertyHistoryErrorCode.PROPERTY_004);
+    /**
+     * XML 1.0 で使えない文字（タブ・LF・CR 以外の U+0020 未満、U+FFFE、U+FFFF、孤立サロゲート）だけを除く。
+     *
+     * <p>PDF は XHTML を XML として読んで作るため、これらが 1 文字でも残ると読み込みに失敗し、書き出せなくなる。</p>
+     */
+    static String removeXmlInvalidChars(String input) {
+        if (input == null) {
+            return null;
         }
-        return sanitized;
+        StringBuilder sb = new StringBuilder(input.length());
+        // codePoints() は対になったサロゲートを 1 つにまとめ、孤立したものだけ D800-DFFF のまま返す
+        input.codePoints()
+                .filter(c -> c == '\t' || c == '\n' || c == '\r'
+                        || (c >= 0x20 && c <= 0xD7FF) || (c >= 0xE000 && c <= 0xFFFD) || c >= 0x10000)
+                .forEach(sb::appendCodePoint);
+        return sb.toString();
+    }
+
+    /**
+     * 題名・説明・経緯を検査する（文字数は {@link #plainTexts} を通した後の {@link String#length()} で数える）。
+     *
+     * <p>更新では、保存済みの値と同じ項目は検査しない。事故起点で自動生成した長い経緯や過去のデータを持つ行が、
+     * 触っていない項目のせいで更新できなくなるのを防ぐ。</p>
+     *
+     * @param current 更新対象（作成時は null）
+     * @throws BusinessException PROPERTY_004（fieldErrors に該当の欄）
+     */
+    private void validateTexts(PlainTexts texts, PropertyWorkPackageEntity current) {
+        List<ErrorResponse.FieldError> errors = new ArrayList<>();
+        String title = texts.title();
+        if (title == null || (isChanged(title, current == null ? null : current.getTitle())
+                && !hasVisibleText(title))) {
+            errors.add(ErrorResponse.FieldError.ofKey(
+                    "title", "validation.property.title_required", "題名を入力してください"));
+        } else if (isChanged(title, current == null ? null : current.getTitle())
+                && title.length() > TITLE_MAX_LENGTH) {
+            errors.add(ErrorResponse.FieldError.ofKey(
+                    "title", "validation.property.title_too_long", "題名は200文字以内で入力してください"));
+        }
+        if (texts.description() != null && texts.description().length() > DESCRIPTION_MAX_LENGTH
+                && isChanged(texts.description(), current == null ? null : current.getDescription())) {
+            errors.add(ErrorResponse.FieldError.ofKey("description",
+                    "validation.property.description_too_long", "説明は10,000文字以内で入力してください"));
+        }
+        if (texts.incidentNarrative() != null
+                && texts.incidentNarrative().length() > INCIDENT_NARRATIVE_MAX_LENGTH
+                && isChanged(texts.incidentNarrative(),
+                        current == null ? null : current.getIncidentNarrative())) {
+            errors.add(ErrorResponse.FieldError.ofKey("incidentNarrative",
+                    "validation.property.incident_narrative_too_long", "経緯は5,000文字以内で入力してください"));
+        }
+        if (!errors.isEmpty()) {
+            throw new BusinessException(PropertyHistoryErrorCode.PROPERTY_004, errors);
+        }
+    }
+
+    private static boolean isChanged(String value, String stored) {
+        return !Objects.equals(value, removeXmlInvalidChars(stored));
+    }
+
+    /**
+     * 画面や帳票に文字が見えるか。空白・NBSP だけの値と、既知の HTML タグ・コメントだけの値（{@code <b></b>} 等）は
+     * 見える文字なしとする。{@code <A棟>} のような HTML に無い要素名は、利用者が書いた文字として扱う。
+     */
+    private static boolean hasVisibleText(String value) {
+        if (isBlankText(value)) {
+            return false;
+        }
+        Element body = Jsoup.parseBodyFragment(value).body();
+        // script / style の中身は TextNode にならないので、ここでは数えない
+        return body.nodeStream().anyMatch(node ->
+                (node instanceof TextNode text && !isBlankText(text.getWholeText()))
+                        || (node != body && node instanceof Element element && !element.tag().isKnownTag()));
+    }
+
+    private static boolean isBlankText(String value) {
+        return value.replace('\u00a0', ' ').isBlank();
     }
 
     private void validateAmount(Long amount) {
