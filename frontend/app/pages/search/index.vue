@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { ContentType, SearchResult, SearchResponse } from '~/types/search'
-import { CONTENT_TYPES } from '~/types/search'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -11,10 +10,13 @@ const route = useRoute()
 const router = useRouter()
 const searchApi = useSearchApi()
 const notification = useNotification()
+/** 出してよい種別。閉鎖中・未取得は範囲外の種別（ファイル）を含まない（陣 A4-7 T14） */
+const { contentTypes, isAvailable } = useSearchContentTypes()
 
+/** URL の type。出してよい種別でなければ全種別（閉鎖中の type=FILE は全種別で検索する） */
 function typeFromRoute(): ContentType | 'ALL' {
   const raw = route.query.type
-  return typeof raw === 'string' && (CONTENT_TYPES as readonly string[]).includes(raw)
+  return typeof raw === 'string' && (contentTypes.value as readonly string[]).includes(raw)
     ? (raw as ContentType)
     : 'ALL'
 }
@@ -42,8 +44,11 @@ let selfNavigating = false
 
 const trimmedQuery = computed(() => query.value.trim())
 const showPaginator = computed(() => viewMode.value === 'DETAIL' && totalPages.value > 1)
+/** 描画する結果とタイムアウト種別。範囲外の種別は開放が確かめられたときだけ出す（BE の応答の開閉を FE は確かめられない） */
+const visibleResults = computed(() => results.value.filter(result => isAvailable(result.type)))
+const visibleTimedOutTypes = computed(() => timedOutTypes.value.filter(type => isAvailable(type)))
 const timedOutLabel = computed(() =>
-  timedOutTypes.value.map(type => t(`globalSearch.types.${type}`)).join(', '),
+  visibleTimedOutTypes.value.map(type => t(`globalSearch.types.${type}`)).join(', '),
 )
 
 async function performSearch(page = 0) {
@@ -211,7 +216,7 @@ watch(
     </div>
 
     <div
-      v-if="timedOutTypes.length > 0"
+      v-if="visibleTimedOutTypes.length > 0"
       class="mb-4 rounded-lg border border-yellow-300 bg-yellow-50 p-3 text-sm text-yellow-800 dark:border-yellow-700 dark:bg-yellow-950 dark:text-yellow-200"
       data-testid="global-search-timeout"
     >
@@ -222,7 +227,7 @@ watch(
     <PageLoading v-if="loading" />
 
     <div
-      v-else-if="searched && results.length === 0"
+      v-else-if="searched && visibleResults.length === 0"
       class="py-12 text-center"
       data-testid="global-search-empty"
     >
@@ -254,7 +259,7 @@ watch(
 
     <div v-else class="space-y-3" data-testid="global-search-results">
       <SearchResultCard
-        v-for="result in results"
+        v-for="result in visibleResults"
         :key="`${result.type}-${result.id}`"
         :result="result"
       />
