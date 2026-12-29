@@ -143,7 +143,7 @@ export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   // タスク・進行
   { labelKey: 'teamSidebar.item.todos', moduleSlug: 'todo', visibleTo: 'MEMBER_UP' },
   { labelKey: 'teamSidebar.item.workflows', moduleSlug: 'workflow', visibleTo: 'MEMBER_UP', closedByScope: true },
-  { labelKey: 'teamSidebar.item.forms', moduleSlug: 'survey', visibleTo: 'MEMBER_UP', closedByScope: true },
+  { labelKey: 'teamSidebar.item.forms', moduleSlug: 'form', visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'orgSidebar.voting', moduleSlug: 'voting', visibleTo: 'MEMBER_UP' },
   { labelKey: 'teamSidebar.item.projects', moduleSlug: null, visibleTo: 'MEMBER_UP' },
   // 運営・予算
