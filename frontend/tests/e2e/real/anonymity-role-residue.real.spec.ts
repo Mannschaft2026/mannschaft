@@ -5,7 +5,8 @@
  *   - 運営が申請 → 本人が許可 → 閲覧開始、を画面で通す。閲覧中は、目安箱の自分の投稿と匿名アンケートの自分の回答が
  *     403 になり、ブラウザが受け取るどの応答にも匿名で書いた本文が載らない。記名アンケートは従来どおり
  *   - 閲覧中の匿名アンケートは、詳細・結果・回答者一覧の応答が、回答済みの人・未回答の人のどちらを見ていても同じ。
- *     作成者（チームの管理者）を見ていても結果と回答者一覧は 403。本人のログインと記名アンケートは従来どおり
+ *     作成者（チームの管理者）を見ていても結果と回答者一覧は 403。画面は、答えたかどうかによらず伏せている説明だけを出し、
+ *     拒否される API を呼ばない。本人のログインと記名アンケートは従来どおり
  *   - 閲覧中の投票は、投稿者本人として見ていても別人として見ていても同じ 403
  *   - 本人のログインでは、投稿一覧も匿名アンケートの回答も従来どおり
  *   - 非公開チームで在籍を失いロールだけが残った元管理者は、目安箱では部外者と同じ（一覧 403・番号指定は不在と同じ 404・DB 不変）
@@ -65,7 +66,7 @@ const ROLES = Object.keys(ACCOUNTS) as Role[]
 
 const fb = messages('ja', 'admin_support').feedbacks!
 const surveyText = (messages('ja', 'surveys') as unknown as {
-  detail: { answeredBadge: string; form: { alreadyResponded: string; submitNew: string; submitFailed: string } }
+  detail: { answeredBadge: string; form: { alreadyResponded: string; submitUpdate: string; submitFailed: string } }
 }).detail
 
 // ─── DB ─────────────────────────────────────────────────────────────────────
@@ -245,6 +246,11 @@ async function gotoReady(page: Page, path: string): Promise<void> {
 async function record(page: Page, info: TestInfo, name: string): Promise<string> {
   const text = await page.locator('main').last().innerText()
   await shot(page, info, name)
+  // スマホ幅でも撮る
+  const desktop = page.viewportSize()!
+  await page.setViewportSize({ width: 375, height: 812 })
+  await shot(page, info, `${name}-375`)
+  await page.setViewportSize(desktop)
   await info.attach(`${name}.txt`, { body: text, contentType: 'text/plain' })
   return text
 }
@@ -311,6 +317,31 @@ async function openSurveyInApp(page: Page, kind: SurveyKind, mode = 'response'):
   return mine.status()
 }
 
+/**
+ * サポート閲覧中に匿名アンケートを開く。伏せている説明だけが出て、回答・結果・内訳・回答者は出ず、
+ * 拒否される API（自分の回答・結果・内訳・回答者一覧）は1回も呼ばれない。
+ */
+async function openConcealedSurveyInApp(page: Page, kind: SurveyKind): Promise<void> {
+  const calls: string[] = []
+  const collect = (r: { url: () => string }) => {
+    if (new RegExp(`/surveys/${surveys[kind]}/(responses|results|respondents)`).test(r.url())) calls.push(r.url())
+  }
+  page.on('request', collect)
+  await page.getByTestId(`survey-item-${surveys[kind]}`).getByRole('button').first().click()
+  const detail = page.getByTestId('survey-detail-page')
+  await expect(detail.getByText(`${RUN_TAG} ${kind}`)).toBeVisible({ timeout: 30_000 })
+  await expect(detail.getByTestId('survey-support-access-concealed'))
+    .toHaveText('匿名アンケートのため、サポート閲覧中は回答・結果・回答者を表示しません')
+  await page.waitForLoadState('networkidle')
+  for (const id of ['survey-response-form', 'survey-already-responded', 'survey-results-panel',
+    'survey-mode-results-forbidden', 'survey-team-breakdown-section', 'survey-respondents-section']) {
+    await expect(page.getByTestId(id), id).toHaveCount(0)
+  }
+  await expect(detail.getByText(surveyText.answeredBadge, { exact: true })).toHaveCount(0)
+  page.off('request', collect)
+  expect(calls).toEqual([])
+}
+
 /** 閲覧中の人の立場で、アンケートの詳細・結果・内訳・回答者一覧を取る。 */
 async function surveyResponses(grantId: string, kind: SurveyKind): Promise<Record<string, { status: number; body: string }>> {
   const scoped = `${BE}/api/v1/teams/${publicTeam.slug}/surveys/${surveys[kind]}`
@@ -340,7 +371,7 @@ function expectConcealed(got: Record<string, { status: number; body: string }>):
 const errorCode = async (res: APIResponse) => ((await res.json()) as { error: { code: string } }).error.code
 
 // ─── サポート閲覧 ───────────────────────────────────────────────────────────
-test('サポート閲覧中: 匿名のものは 403 で、画面は壊れず、匿名で書いた文がブラウザに届かない。記名アンケートは見える', async ({ browserName: _ }, info) => {
+test('サポート閲覧中: 匿名のものは 403 で、画面には説明だけが出て、匿名で書いた文がブラウザに届かない。記名アンケートは見える', async ({ browserName: _ }, info) => {
   const feedbackId = await postFeedback('writer', null, SECRET_FEEDBACK)
   const { page, grantId } = await startViewing('writer', `${RUN_TAG} 表示の確認のため`)
 
@@ -356,45 +387,52 @@ test('サポート閲覧中: 匿名のものは 403 で、画面は壊れず、�
   await openSurveyListInApp(page)
   await record(page, info, 'viewing-survey-list')
   for (const kind of ['anonymousEditable', 'anonymousOnce', 'anonymousUnanswered', 'anonymousAfterResponse'] as const) {
-    expect(await openSurveyInApp(page, kind), kind).toBe(403)
-    // 回答済みでも未回答と同じ、空の回答欄が出る
-    await expect(page.getByTestId('survey-response-form').locator('textarea')).toHaveValue('')
-    await expect(page.getByTestId('survey-already-responded')).toHaveCount(0)
-    await expect(page.getByTestId('survey-detail-page').getByText(surveyText.answeredBadge, { exact: true })).toHaveCount(0)
+    await openConcealedSurveyInApp(page, kind)
     shown[kind] = await record(page, info, `viewing-${kind}`)
     expect(shown[kind]).not.toContain(SECRET)
     await page.goBack()
     await page.waitForURL(`**/teams/${publicTeam.slug}/surveys`)
   }
+  // 答えたアンケートも答えていないアンケートも、題名と回答数（他の人も含む数）のほかは同じ画面
+  const masked = (kind: SurveyKind) =>
+    shown[kind].replaceAll(`${RUN_TAG} ${kind}`, '(題名)').replace(/回答: \d+ \//, '回答: N /')
+  expect(masked('anonymousOnce')).toBe(masked('anonymousUnanswered'))
+  expect(masked('anonymousEditable')).toBe(masked('anonymousUnanswered'))
+  expect(masked('anonymousAfterResponse')).toBe(masked('anonymousUnanswered'))
+
   expect(await openSurveyInApp(page, 'named')).toBe(200)
   await expect(page.getByTestId('survey-response-form').locator('textarea')).toHaveValue(NAMED_ANSWER)
   await expect(page.getByTestId('survey-detail-page').getByText(surveyText.answeredBadge, { exact: true })).toBeVisible()
   await record(page, info, 'viewing-named')
   await page.goBack()
 
-  // 未回答に見えるので送信してみても、ボタンはマウスで押せず、キーで押しても要求を送らない。
-  // API を直接呼んでも拒まれ、本人の回答は変わらない
-  await openSurveyInApp(page, 'anonymousEditable')
-  const answers = () => mysql(`SELECT * FROM survey_responses WHERE survey_id = ${surveys.anonymousEditable}`)
+  // 回答欄が残る記名アンケートで送信してみても、ボタンはマウスで押せず、キーで押しても要求を送らない。
+  // API を直接呼んでも、記名・匿名とも拒まれ、本人の回答は変わらない
+  await openSurveyInApp(page, 'named')
+  const answers = (kind: SurveyKind = 'anonymousEditable') => mysql(`SELECT * FROM survey_responses WHERE survey_id = ${surveys[kind]}`)
+  const namedBefore = answers('named')
+  expect(namedBefore).toHaveLength(1)
   const before = answers()
   expect(before).toHaveLength(1)
   const writes: string[] = []
   page.on('request', (r) => { if (r.url().startsWith(BE) && r.method() !== 'GET') writes.push(`${r.method()} ${r.url()}`) })
   const form = page.getByTestId('survey-response-form')
   await form.locator('textarea').fill('運営が書いた回答')
-  const submit = form.getByRole('button', { name: surveyText.form.submitNew, exact: true })
+  const submit = form.getByRole('button', { name: surveyText.form.submitUpdate, exact: true })
   await expect(submit).toHaveCSS('pointer-events', 'none')
   await submit.press('Enter')
   await toast(page, '閲覧のみ（変更はできません）')
   await shot(page, info, 'viewing-submit-blocked')
   expect(writes).toEqual([])
   const headers = { [GRANT_HEADER]: grantId }
-  const direct = await contexts.operator.request.post(`${BE}/api/v1/surveys/${surveys.anonymousEditable}/responses`, {
-    headers, data: { answers: [{ questionId: Number(before[0]![2]), textResponse: '運営が書いた回答' }] },
-  })
-  expect(direct.status()).toBe(403)
-  expect(await errorCode(direct)).toBe('SUPPORT_ACCESS_003')
-  expect(answers()).toEqual(before)
+  for (const [kind, rows] of [['anonymousEditable', before], ['named', namedBefore]] as const) {
+    const direct = await contexts.operator.request.post(`${BE}/api/v1/surveys/${surveys[kind]}/responses`, {
+      headers, data: { answers: [{ questionId: Number(rows[0]![2]), textResponse: '運営が書いた回答' }] },
+    })
+    expect(direct.status(), kind).toBe(403)
+    expect(await errorCode(direct), kind).toBe('SUPPORT_ACCESS_003')
+    expect(answers(kind), kind).toEqual(rows)
+  }
 
   // 画面に無い API は、同じ許可の番号を付けて直接呼ぶ
   const get = (path: string) => contexts.operator.request.get(`${BE}${path}`, { headers })
@@ -423,7 +461,7 @@ test('サポート閲覧中: 匿名のものは 403 で、画面は壊れず、�
   const second = await startViewing('other', `${RUN_TAG} 別の人の表示の確認のため`)
   expect(await surveyResponses(second.grantId, 'anonymousAfterResponse')).toEqual(answeredResponses)
   await openSurveyListInApp(second.page)
-  expect(await openSurveyInApp(second.page, 'anonymousAfterResponse')).toBe(403)
+  await openConcealedSurveyInApp(second.page, 'anonymousAfterResponse')
   expect(await record(second.page, info, 'viewing-other-anonymousAfterResponse')).toBe(shown.anonymousAfterResponse)
   const asOther = await contexts.operator.request.post(`${BE}/api/v1/feedbacks/${feedbackId}/votes`, {
     headers: { [GRANT_HEADER]: second.grantId },
@@ -435,7 +473,7 @@ test('サポート閲覧中: 匿名のものは 403 で、画面は壊れず、�
   await endViewing(second.page)
 })
 
-test('サポート閲覧中（作成者・チームの管理者）: 匿名アンケートの結果と回答者一覧は 403 で画面は壊れず、記名アンケートは従来どおり', async ({ browserName: _ }, info) => {
+test('サポート閲覧中（作成者・チームの管理者）: 匿名アンケートの結果と回答者一覧は 403 で画面には説明だけが出て、記名アンケートは従来どおり', async ({ browserName: _ }, info) => {
   const { page, grantId } = await startViewing('creator', `${RUN_TAG} 管理者の表示の確認のため`)
   const pageErrors: string[] = []
   page.on('pageerror', (e) => pageErrors.push(e.message))
@@ -444,24 +482,10 @@ test('サポート閲覧中（作成者・チームの管理者）: 匿名アン
 
   await openSurveyListInApp(page)
   for (const kind of ['anonymousAfterResponse', 'anonymousEditable'] as const) {
-    respondentCalls.length = 0
     expectConcealed(await surveyResponses(grantId, kind))
-    expect(await openSurveyInApp(page, kind, 'results-forbidden')).toBe(403)
-    await expect(page.getByTestId('survey-results-panel')).toHaveCount(0)
+    await openConcealedSurveyInApp(page, kind)
+    await expect(page.getByText('管理者として管理中')).toBeVisible()
     await record(page, info, `viewing-creator-${kind}`)
-    // 管理者なので回答者の欄は出る。開くと取得に失敗した旨と再試行が出て、勝手には繰り返さない
-    await page.getByTestId('survey-respondents-toggle').click()
-    const list = page.getByTestId('survey-respondents-list')
-    await expect(list.getByText('回答者一覧を取得できませんでした')).toBeVisible()
-    await expect(list.locator('li')).toHaveCount(0)
-    await list.scrollIntoViewIfNeeded()
-    await record(page, info, `viewing-creator-${kind}-respondents`)
-    await page.waitForTimeout(3_000)
-    expect(respondentCalls).toEqual([403])
-    const again = page.waitForResponse((r) => r.url().endsWith('/respondents'))
-    await list.getByRole('button', { name: '再試行', exact: true }).click()
-    expect((await again).status()).toBe(403)
-    await expect(list.getByText('回答者一覧を取得できませんでした')).toBeVisible()
     await page.goBack()
     await page.waitForURL(`**/teams/${publicTeam.slug}/surveys`)
   }
