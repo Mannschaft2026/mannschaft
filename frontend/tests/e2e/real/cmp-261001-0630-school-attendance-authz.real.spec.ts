@@ -518,8 +518,8 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       const { page } = await session(role)
 
       for (const sub of ['daily-roll-call', 'period-attendance', 'transition-alerts', 'statistics']) {
-        // 非公開チームの別テナントには、出欠の権限照会より先にチーム詳細が閲覧不可となる。
-        if (role === 'otherAdmin') {
+        // 非所属ロールは、出欠の権限照会より先に非公開チームの詳細が閲覧不可となる。
+        if (['guardian', 'otherAdmin', 'outsider', 'sysAdmin'].includes(role)) {
           const attendanceRequests: string[] = []
           const recordAttendanceRequest = (req: Request) => {
             if (new URL(req.url()).pathname.startsWith(`/api/v1/teams/${teamSlug}/attendance/`)) {
