@@ -118,7 +118,6 @@ com/mannschaft/app/matching/service/MatchProposalService.java	isSystemAdmin( @ l
 com/mannschaft/app/member/service/TeamPageService.java	isSystemAdmin( @ checkPageMemberRoleOrNotFound	1
 com/mannschaft/app/membership/query/MemberQueryDispatcher.java	"SYSTEM_ADMIN" @ -	1
 com/mannschaft/app/membership/query/MemberQueryDispatcher.java	"SYSTEM_ADMIN" @ queryMemberIdentities	1
-com/mannschaft/app/membership/query/MemberQueryDispatcher.java	"SYSTEM_ADMIN" @ queryMembers	1
 com/mannschaft/app/moderation/entity/WarningReReviewEntity.java	systemAdminReview( @ systemAdminReview	1
 com/mannschaft/app/moderation/service/WarningReReviewService.java	systemAdminReview( @ systemAdminReview	2
 com/mannschaft/app/moduleevent/admin/ModuleEventAdminService.java	hasRole('SYSTEM_ADMIN') @ list	1
