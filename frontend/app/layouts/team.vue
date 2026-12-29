@@ -14,11 +14,9 @@ const schoolTeam = provideSchoolTeamContext(scopeId)
 onMounted(schoolTeam.load)
 watch(scopeId, schoolTeam.load)
 const { roleName, loadPermissions } = useRoleAccess('team', scopeId)
-const canShowSidebar = computed(() =>
-  roleName.value !== null
-  && roleName.value !== 'SUPPORTER'
-  && roleName.value !== 'GUEST',
-)
+// 学校チームの判定（チーム詳細の取得）はサポーターのメニューに関係しないので、読み込み中・取得失敗を出さない（CMP-261226-0029）。
+const isSupporter = computed(() => roleName.value === 'SUPPORTER')
+const canShowSidebar = computed(() => canOpenScopeSidebar(roleName.value))
 
 onMounted(() => {
   void loadPermissions()
@@ -47,9 +45,9 @@ watch(() => route.path, () => {
         <template #header>
           <span class="font-semibold">{{ $t('common.menu') }}</span>
         </template>
-        <DashboardErrorState v-if="schoolTeam.error.value" :error="schoolTeam.error.value" @retry="schoolTeam.load" />
-        <PageLoading v-else-if="schoolTeam.loading.value" />
-        <TeamSidebar v-if="teamId" :team-id="teamId" :team-template="schoolTeam.template.value" :team-numeric-id="schoolTeam.teamId.value" />
+        <DashboardErrorState v-if="!isSupporter && schoolTeam.error.value" :error="schoolTeam.error.value" @retry="schoolTeam.load" />
+        <PageLoading v-else-if="!isSupporter && schoolTeam.loading.value" />
+        <TeamSidebar v-if="teamId" :team-id="teamId" :role-name="roleName" :team-template="schoolTeam.template.value" :team-numeric-id="schoolTeam.teamId.value" />
       </Drawer>
 
       <!-- メインコンテンツ -->

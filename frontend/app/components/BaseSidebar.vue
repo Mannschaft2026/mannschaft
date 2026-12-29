@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SidebarCategory, SidebarItem } from '~/types/sidebar'
-import { isSidebarItemVisible } from '~/composables/useSidebarItemVisibility'
+import { canOpenScopeSidebar, isSidebarItemVisible } from '~/composables/useSidebarItemVisibility'
 
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -41,11 +41,10 @@ const featureVisibility = useScopeFeatureVisibility(() => props.scopeType, () =>
 
 const loyaltyAccess = useLoyaltyStaffAccess(computed(() => props.scopeType === 'team' ? roleName.value : null), isScopeAdmin, can)
 
-// MEMBER以上判定（SUPPORTER/GUEST/未加入は除外）。実ロールの列挙で判定し、未知の値はメンバー扱いにしない（fail-closed）。
-const MEMBER_OR_ABOVE_ROLES: readonly string[] = ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER']
-const isMember = computed(() =>
-  roleName.value !== null && MEMBER_OR_ABOVE_ROLES.includes(roleName.value),
-)
+// メニューを出すロールか（枠と共通の判定。GUEST・未加入・未知の値は出さない）。
+const canOpen = computed(() => canOpenScopeSidebar(roleName.value))
+// サポーターには許可した項目（supporterAccess）だけを、分類の見出しなしで直接並べる（CMP-261226-0029）。
+const isSupporter = computed(() => roleName.value === 'SUPPORTER')
 
 // モジュール有効スラッグセット
 const enabledSlugs = ref<Set<string>>(new Set())
@@ -90,6 +89,15 @@ function isCategoryVisible(category: SidebarCategory): boolean {
   return category.items.some(item => isItemVisible(item))
 }
 
+/** サポーターに出す項目（分類の開閉に関係なく並べる）。 */
+const supporterItems = computed<SidebarItem[]>(() =>
+  isSupporter.value ? props.categories.flatMap(category => category.items).filter(isItemVisible) : [],
+)
+/** 出せる項目が無いことが確定したか。表示設定の読み込み中・取得失敗でも項目は 0 件になるため、取得が済むまでは案内しない。 */
+const showSupporterEmpty = computed(() =>
+  isSupporter.value && featureVisibility.ready.value && supporterItems.value.length === 0,
+)
+
 // ベースパス
 const basePath = computed(() =>
   props.scopeType === 'organization'
@@ -133,9 +141,9 @@ async function loadSidebar() {
   try {
     const result = await loadPermissions()
     if (!result.ok) throw result.error
-    // メンバーでない人（未所属・SUPPORTER・GUEST・運営アカウント）には項目を出さないので、
-    // モジュールを取らない（取ると 403 でエラー面が出る）。権限取得の失敗は上で従来どおりエラー面へ送る。
-    if (!isMember.value) {
+    // メニューを出さない人（未所属・GUEST・運営アカウント）には、モジュールを取らない。
+    // 在籍中のサポーターはモジュール一覧を取得できる。権限取得の失敗は上で従来どおりエラー面へ送る。
+    if (!canOpen.value) {
       loadState.value = 'loaded'
       return
     }
@@ -211,12 +219,27 @@ function isItemActive(item: SidebarItem): boolean {
     class="[&_button]:min-h-11 [&_button]:min-w-11"
     @retry="loadSidebar"
   />
-  <nav v-else-if="isMember" class="flex flex-col gap-0.5 py-2 px-1">
+  <nav v-else-if="canOpen" class="flex flex-col gap-0.5 py-2 px-1">
     <PageLoading v-if="featureVisibility.loading.value" class="!min-h-0 py-4" />
     <DashboardErrorState v-if="featureVisibility.error.value" :error="featureVisibility.error.value" @retry="featureVisibility.refresh(true)" />
-    <!-- 呼び出し元（Team/OrganizationSidebar）固有の取得失敗（例: /admin/* 項目用の所属一覧）を箇所ごとに出す枠 -->
-    <slot name="notices" />
-    <template v-for="category in categories" :key="category.key">
+    <!-- 呼び出し元（Team/OrganizationSidebar）固有の取得失敗（例: /admin/* 項目用の所属一覧）を箇所ごとに出す枠。管理メニュー用なのでサポーターには出さない -->
+    <slot v-if="!isSupporter" name="notices" />
+    <template v-if="isSupporter">
+      <NuxtLink
+        v-for="item in supporterItems"
+        :key="item.labelKey"
+        :to="itemLinkTo(item)"
+        class="flex min-h-11 items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors hover:bg-surface-100 dark:hover:bg-surface-700"
+        :class="isItemActive(item) ? 'bg-primary/10 text-primary font-medium' : 'text-surface-600 dark:text-surface-300'"
+      >
+        <i :class="item.icon" class="text-sm w-4" />
+        {{ $t(itemLabelKey(item)) }}
+      </NuxtLink>
+      <p v-if="showSupporterEmpty" class="px-3 py-4 text-sm text-surface-500 dark:text-surface-400" data-testid="scope-sidebar-empty">
+        {{ $t('common.noAvailableMenu') }}
+      </p>
+    </template>
+    <template v-for="category in categories" v-else :key="category.key">
       <div v-if="isCategoryVisible(category)">
         <!-- カテゴリヘッダー（クリックで展開/折り畳み） -->
         <button

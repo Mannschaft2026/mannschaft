@@ -11,11 +11,7 @@ const orgId = computed(() => {
 
 const scopeId = computed(() => orgId.value ?? '')
 const { roleName, loadPermissions } = useRoleAccess('organization', scopeId)
-const canShowSidebar = computed(() =>
-  roleName.value !== null
-  && roleName.value !== 'SUPPORTER'
-  && roleName.value !== 'GUEST',
-)
+const canShowSidebar = computed(() => canOpenScopeSidebar(roleName.value))
 
 onMounted(() => {
   void loadPermissions()
@@ -53,6 +49,7 @@ watch(() => route.path, () => {
         <div v-if="canShowSidebar" class="px-4 pt-3">
           <Button
             icon="pi pi-bars"
+            class="min-h-11 min-w-11"
             text
             size="small"
             :aria-label="$t('common.openNavigation')"

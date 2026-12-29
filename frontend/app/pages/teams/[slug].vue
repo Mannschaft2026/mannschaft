@@ -206,13 +206,9 @@ const effectiveViewerRole = computed<ViewerRole>(() =>
   !adminLens.value && isAdminOrDeputy.value ? 'MEMBER' : ((roleName.value as ViewerRole | null) ?? 'PUBLIC'),
 )
 
-// SUPPORTER/GUEST/未所属は TeamSidebar が項目を表示しないため、
-// Drawer の起動アイコン自体を出さない。
-const showSidebar = computed(() =>
-  roleName.value !== null
-  && roleName.value !== 'SUPPORTER'
-  && roleName.value !== 'GUEST',
-)
+// GUEST/未所属は TeamSidebar が項目を表示しないため、Drawer の起動アイコン自体を出さない。
+// SUPPORTER には安否確認だけのメニューを出す（CMP-261226-0029）。
+const showSidebar = computed(() => canOpenScopeSidebar(roleName.value))
 
 const displayName = computed(
   () => team.value?.basicInfo?.nickname1 || team.value?.basicInfo?.name || '',
@@ -885,7 +881,7 @@ provideTeamShellContext({
         :member-tab-active="memberTabActive"
         member-navigation-label-key="teamShell.tab.members"
         :sidebar="TeamSidebar"
-        :sidebar-props="{ teamId: teamSlug, teamTemplate: team?.location?.template, teamNumericId: team?.numericId, memberLensActive: !adminLens && isAdminOrDeputy }"
+        :sidebar-props="{ teamId: teamSlug, roleName, teamTemplate: team?.location?.template, teamNumericId: team?.numericId, memberLensActive: !adminLens && isAdminOrDeputy }"
         :show-sidebar="showSidebar"
         :show-lens="isAdminOrDeputy"
         :lens="adminLens"
