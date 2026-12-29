@@ -328,7 +328,7 @@ defineExpose({ refresh: loadReservations })
     <div class="mb-4">
       <Select v-model="statusFilter" :options="statusOptions" option-label="label" option-value="value" class="w-40" />
     </div>
-    <DataTable :value="displayedReservations" :loading="loading" :lazy="mode === 'team'" paginator :rows="20" :total-records="mode === 'team' ? totalRecords : undefined" data-key="id" row-hover @page="onPage">
+    <DataTable :table-style="mode === 'mine' ? { minWidth: '570px' } : undefined" :class="{ 'my-reservations-table': mode === 'mine' }" :value="displayedReservations" :loading="loading" :lazy="mode === 'team'" paginator :rows="20" :total-records="mode === 'team' ? totalRecords : undefined" data-key="id" row-hover @page="onPage">
       <Column :header="t('reservation.column.datetime')" style="width: 200px">
         <template #body="{ data }">
           <div class="text-sm">
@@ -482,3 +482,12 @@ defineExpose({ refresh: loadReservations })
     </Dialog>
   </div>
 </template>
+
+<style scoped>
+.my-reservations-table :deep(th),
+.my-reservations-table :deep(.p-tag),
+.my-reservations-table :deep([data-testid="my-reservation-cancel"]),
+.my-reservations-table :deep([data-testid="my-reservation-cancel"] .p-button-label) {
+  white-space: nowrap;
+}
+</style>
