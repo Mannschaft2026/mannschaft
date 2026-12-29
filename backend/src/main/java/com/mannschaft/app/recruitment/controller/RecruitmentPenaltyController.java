@@ -54,7 +54,7 @@ public class RecruitmentPenaltyController {
     public ResponseEntity<ApiResponse<RecruitmentPenaltySettingResponse>> getSetting(
             @PathVariable String scopeType,
             @PathVariable Long scopeId) {
-        RecruitmentScopeType scope = RecruitmentScopeType.valueOf(scopeType.toUpperCase());
+        RecruitmentScopeType scope = parseScopeType(scopeType);
         // 在籍を失いロールだけが残った管理者に、非公開チーム（MEMBERS_AND_ABOVE）の中身を読ませない（拒否は従来と同じ 403 COMMON_002）。
         if (scopeContentAccessGate.isBeyondTeamContentCap(SecurityUtils.getCurrentUserId(), scopeId, scope.name())) {
             throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
@@ -73,7 +73,7 @@ public class RecruitmentPenaltyController {
             @PathVariable String scopeType,
             @PathVariable Long scopeId,
             @Valid @RequestBody UpsertPenaltySettingRequest request) {
-        RecruitmentScopeType scope = RecruitmentScopeType.valueOf(scopeType.toUpperCase());
+        RecruitmentScopeType scope = parseScopeType(scopeType);
         RecruitmentPenaltySettingEntity entity = settingService.upsertSetting(
                 scope, scopeId, SecurityUtils.getCurrentUserId(),
                 request.isEnabled(),
@@ -96,7 +96,7 @@ public class RecruitmentPenaltyController {
             @PathVariable Long scopeId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        RecruitmentScopeType scope = RecruitmentScopeType.valueOf(scopeType.toUpperCase());
+        RecruitmentScopeType scope = parseScopeType(scopeType);
         // 在籍を失いロールだけが残った管理者に、非公開チーム（MEMBERS_AND_ABOVE）の中身を読ませない（拒否は従来と同じ 403 COMMON_002）。
         if (scopeContentAccessGate.isBeyondTeamContentCap(SecurityUtils.getCurrentUserId(), scopeId, scope.name())) {
             throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
