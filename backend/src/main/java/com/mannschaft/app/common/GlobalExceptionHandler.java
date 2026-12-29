@@ -2255,6 +2255,8 @@ public class GlobalExceptionHandler {
             Map.entry("WEBHOOK_011", HttpStatus.UNAUTHORIZED),              // APIキー有効期限切れ（認証失敗）
             Map.entry("WEBHOOK_013", HttpStatus.NOT_FOUND),                 // Incomingトークン不在（管理系CRUD）
             Map.entry("WEBHOOK_014", HttpStatus.NOT_FOUND),                 // APIキー不在（管理系CRUD）
+            Map.entry("WEBHOOK_017", HttpStatus.CONFLICT),                  // 失敗以外の配信の再送
+            Map.entry("WEBHOOK_018", HttpStatus.CONFLICT),                  // 無効・削除済みの宛先への再送
 
             // F09.1 住民台帳: 不在は404、重複登録・退去済み・確認済み・編集不可等の状態競合は409。
             Map.entry("RESIDENT_001", HttpStatus.NOT_FOUND),                // DWELLING_UNIT_NOT_FOUND

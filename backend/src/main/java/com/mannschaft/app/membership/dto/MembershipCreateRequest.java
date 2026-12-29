@@ -1,5 +1,7 @@
 package com.mannschaft.app.membership.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.mannschaft.app.membership.domain.MembershipJoinCause;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import jakarta.validation.constraints.NotNull;
@@ -41,4 +43,13 @@ public class MembershipCreateRequest {
 
     /** 入会経路。INVITE_TOKEN / SUPPORTER_APPLICATION / SELF_SUPPORTER_REGISTRATION / ADMIN_DIRECT。 */
     private String source;
+
+    /**
+     * 在籍行を作る理由の区分。既定は新しい参加（NEW）。
+     *
+     * <p>役割変更・補填の内部経路（{@code RoleService}）だけが別の値を設定する。外部リクエストから指定させないため
+     * JSON では受け付けない。</p>
+     */
+    @JsonIgnore
+    private MembershipJoinCause joinCause = MembershipJoinCause.NEW;
 }
