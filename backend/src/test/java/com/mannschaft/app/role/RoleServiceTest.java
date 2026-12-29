@@ -7,6 +7,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.membership.domain.LeaveReason;
 import com.mannschaft.app.membership.domain.MembershipEndCause;
 import com.mannschaft.app.membership.dto.MembershipLeaveRequest;
+import com.mannschaft.app.membership.domain.MembershipJoinCause;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.dto.MembershipCreateRequest;
@@ -176,6 +177,8 @@ class RoleServiceTest {
             assertThat(joinReq.getScopeId()).isEqualTo(SCOPE_ID);
             assertThat(joinReq.getRoleKind()).isEqualTo(RoleKind.MEMBER);
             assertThat(joinReq.getSource()).isEqualTo("ROLE_ASSIGN");
+            assertThat(joinReq.getJoinCause()).as("ロールを持たない人への割当は新しい参加")
+                    .isEqualTo(MembershipJoinCause.NEW);
         }
 
         @Test
@@ -193,6 +196,10 @@ class RoleServiceTest {
 
             verify(userRoleRepository).delete(existing);
             verify(userRoleRepository).save(any(UserRoleEntity.class));
+            ArgumentCaptor<MembershipCreateRequest> captor = ArgumentCaptor.forClass(MembershipCreateRequest.class);
+            verify(membershipService).join(captor.capture());
+            assertThat(captor.getValue().getJoinCause()).as("既にロールを持つ人への上書きは新しい参加ではない")
+                    .isEqualTo(MembershipJoinCause.BACKFILL);
         }
 
         @Test
@@ -466,6 +473,7 @@ class RoleServiceTest {
                     TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, RoleKind.SUPPORTER, USER_ID);
             order.verify(membershipService).join(any(MembershipCreateRequest.class));
             assertThat(capturedJoin().getRoleKind()).isEqualTo(RoleKind.SUPPORTER);
+            assertThat(capturedJoin().getJoinCause()).isEqualTo(MembershipJoinCause.ROLE_KIND_CHANGE);
             verify(userRoleRepository, never()).save(any(UserRoleEntity.class));
             verify(membersOnlyTeamEntryGuard).assertSupporterEntryAllowed(SCOPE_ID);
             // D-3T: 役職の Repository へ届く退出の窓口（leave）は使わない
@@ -1202,6 +1210,7 @@ class RoleServiceTest {
                         assertThat(r.getScopeId()).isEqualTo(SCOPE_ID);
                         assertThat(r.getRoleKind()).isEqualTo(RoleKind.MEMBER);
                         assertThat(r.getSource()).isEqualTo("OWNERSHIP_TRANSFER");
+                        assertThat(r.getJoinCause()).isEqualTo(MembershipJoinCause.BACKFILL);
                     });
         }
 
