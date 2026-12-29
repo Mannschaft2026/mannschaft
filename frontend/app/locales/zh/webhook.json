@@ -37,6 +37,7 @@
       "issue_title": "签发 API 密钥",
       "name_placeholder": "例：外部对接系统",
       "expires_at_optional": "有效期（可选）",
+      "expires_at_past": "有效期限必须是今天或之后的日期",
       "issued_title": "API 密钥已签发",
       "issued_warning": "此密钥仅显示一次。请务必复制并保存在安全的地方。",
       "api_key": "API 密钥",
@@ -62,7 +63,7 @@
       "url": "接收 URL",
       "copy_url": "复制接收 URL",
       "url_warning": "此 URL 仅显示一次。请务必复制，并在发送方服务中进行设置。",
-      "not_posted_notice": "收到的内容目前还不会发布到时间线等处，仅记录接收时间。"
+      "not_posted_notice": "收到的内容目前还不会发布到时间线等处，也无法在此页面查看。"
     },
     "outgoing": {
       "event_member_joined": "成员加入",

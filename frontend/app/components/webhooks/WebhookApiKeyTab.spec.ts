@@ -75,4 +75,21 @@ describe('CMP-260910-1557 APIキーの有効期限', () => {
       vi.useRealTimers()
     }
   })
+
+  it('過去の日付を手入力したら、実在しない日付ではなく今日以降を求める', async () => {
+    const wrapper = await mountSuspended(WebhookApiKeyTab, {
+      props: { scopeType: 'TEAM', scopeId: '42' },
+      global: { stubs: { Dialog: { props: ['visible'], template: '<div v-if="visible"><slot /></div>' } } },
+    })
+    try {
+      await wrapper.findAll('button').find(button => button.text() === '発行')!.trigger('click')
+      const input = wrapper.getComponent(DatePicker).get('input')
+      await input.setValue('2020/01/01')
+      expect(wrapper.get('#webhook-key-expiry-error').text()).toBe('有効期限には今日以降の日付を指定してください')
+      await input.setValue('2027/13/45')
+      expect(wrapper.get('#webhook-key-expiry-error').text()).toBe('実在する日付を入力してください。')
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })

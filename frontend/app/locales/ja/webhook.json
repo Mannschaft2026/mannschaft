@@ -37,6 +37,7 @@
       "issue_title": "APIキー発行",
       "name_placeholder": "例: 外部連携システム",
       "expires_at_optional": "有効期限（任意）",
+      "expires_at_past": "有効期限には今日以降の日付を指定してください",
       "issued_title": "APIキーが発行されました",
       "issued_warning": "このキーは一度しか表示されません。必ずコピーして安全な場所に保管してください。",
       "api_key": "APIキー",
@@ -62,7 +63,7 @@
       "url": "受信URL",
       "copy_url": "受信URLをコピー",
       "url_warning": "このURLは一度しか表示されません。必ずコピーして、送信元のサービスに設定してください。",
-      "not_posted_notice": "受け取った内容は、まだタイムラインなどに投稿されません。受け取った日時だけを記録します。"
+      "not_posted_notice": "受け取った内容は、まだタイムラインなどに投稿されず、この画面でも確認できません。"
     },
     "outgoing": {
       "event_member_joined": "メンバー参加",

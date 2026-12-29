@@ -291,6 +291,9 @@ test('チームの ADMIN: メニューから入り、作成の連打・受信・
   await named(dialog(), b.create!).dblclick()
   const created = dialog().filter({ hasText: incoming.created! })
   const receiver = BE + RECEIVER_URL.exec((await created.locator('code').innerText()).trim())![1]!
+  // 一度しか見られない値なので、Esc では閉じない
+  await page.keyboard.press('Escape')
+  await expect(created).toBeVisible()
   await named(created, b.close!).click()
   await expect(panel(page).getByRole('row').filter({ hasText: name })).toHaveCount(1)
   expect(posts).toEqual(['/api/webhooks/incoming'])
@@ -310,6 +313,9 @@ test('チームの ADMIN: メニューから入り、作成の連打・受信・
   await expiry.press('Tab')
   await named(dialog(), apiKey.issue!).click()
   const issued = dialog().filter({ hasText: apiKey.issued_title! })
+  // 一度しか見られない値なので、Esc では閉じない
+  await page.keyboard.press('Escape')
+  await expect(issued).toBeVisible()
   await named(issued, b.close!).click()
   await expect(panel(page).getByRole('row').filter({ hasText: name })).toContainText(parts.join('/'))
   await expect(dialog()).toHaveCount(0)
@@ -323,13 +329,17 @@ test('スマホ幅: 見出し・ボタン・状態が縦に折れず、ダイア
   const b = button('ja')
   await open(page, `/teams/${await adminSlug(page, 'teams')}/webhooks`, 'ja')
   const name = `スマホ ${Date.now()}`
-  /** 文字の行の高さ2行分以上になっている（＝縦に折れた）見出し・ボタン・状態の文言。 */
+  /** 文字が2行以上に折れた見出し・ボタン・状態の文言。 */
   const wrapped = () => panel(page).locator('th, button, .p-tag').evaluateAll((nodes) => nodes
     .filter((n) => {
-      const range = document.createRange()
-      range.selectNodeContents(n)
-      const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top / 12)))
-      return (n.textContent ?? '').trim() !== '' && tops.size > 2
+      const texts = document.createTreeWalker(n, NodeFilter.SHOW_TEXT)
+      while (texts.nextNode()) {
+        const range = document.createRange()
+        range.selectNodeContents(texts.currentNode)
+        const lines = [...range.getClientRects()].filter((r) => r.width > 0)
+        if (lines.some((r) => r.top >= lines[0]!.bottom - 1)) return true
+      }
+      return false
     })
     .map((n) => n.textContent))
   for (const [tab, add, placeholder] of [

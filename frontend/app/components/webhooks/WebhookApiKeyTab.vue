@@ -71,6 +71,13 @@ const {
   listeners: expiresAtListeners,
   reset: resetExpiresAtValidation,
 } = useDatePickerManualValidation('yy/mm/dd')
+/** 手入力した日付が、実在はするが選べる最も早い日より前か */
+const expiresAtPast = ref(false)
+function onExpiresAtInput(event: Event) {
+  const [, y, m, d] = (event.target as HTMLInputElement).value.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/) ?? []
+  const typed = new Date(Number(y), Number(m) - 1, Number(d))
+  expiresAtPast.value = typed.getMonth() === Number(m) - 1 && minExpiresAt.value !== undefined && typed < minExpiresAt.value
+}
 
 async function loadApiKeys() {
   apiKeysLoading.value = true
@@ -171,10 +178,8 @@ const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expi
 
     <PageLoading v-if="apiKeysLoading" />
 
+    <div v-else-if="apiKeys.length === 0" class="py-8 text-center text-surface-500">{{ $t('webhook.api_key.empty') }}</div>
     <DataTable v-else :value="apiKeys" data-key="id" striped-rows table-class="whitespace-nowrap">
-      <template #empty>
-        <div class="py-8 text-center text-surface-500">{{ $t('webhook.api_key.empty') }}</div>
-      </template>
       <Column :header="$t('webhook.common.name')">
         <template #body="{ data }">
           <div class="min-w-40 whitespace-normal break-words">{{ data.name }}</div>
@@ -219,7 +224,9 @@ const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expi
       </Column>
       <Column :header="$t('label.actions')" style="width: 100px">
         <template #body="{ data }">
-          <Button :label="$t('button.delete')" size="small" severity="danger" text @click="confirmDeleteApiKey(data)" />
+          <div class="w-max">
+            <Button :label="$t('button.delete')" size="small" severity="danger" text @click="confirmDeleteApiKey(data)" />
+          </div>
         </template>
       </Column>
     </DataTable>
@@ -279,9 +286,10 @@ const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expi
             show-icon
             :min-date="minExpiresAt"
             v-on="expiresAtListeners"
+            @input="onExpiresAtInput"
           />
           <small v-if="expiresAtInvalid" id="webhook-key-expiry-error" class="text-sm text-red-600" role="alert">
-            {{ $t('common.dateInputInvalid') }}
+            {{ $t(expiresAtPast ? 'webhook.api_key.expires_at_past' : 'common.dateInputInvalid') }}
           </small>
         </div>
         <div class="flex justify-end gap-2">
@@ -299,6 +307,7 @@ const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expi
       :breakpoints="{ '640px': '92vw' }"
       modal
       :closable="false"
+      :close-on-escape="false"
     >
       <div class="flex flex-col gap-4">
         <Message severity="warn" :closable="false">

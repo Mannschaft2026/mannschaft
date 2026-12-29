@@ -318,10 +318,8 @@ onMounted(async () => {
 
     <PageLoading v-if="endpointsLoading" />
 
+    <div v-else-if="endpoints.length === 0" class="py-8 text-center text-surface-500">{{ $t('webhook.outgoing.empty') }}</div>
     <DataTable v-else :value="endpoints" data-key="id" striped-rows table-class="whitespace-nowrap">
-      <template #empty>
-        <div class="py-8 text-center text-surface-500">{{ $t('webhook.outgoing.empty') }}</div>
-      </template>
       <Column :header="$t('webhook.outgoing.name_url')">
         <template #body="{ data }">
           <div class="min-w-56 whitespace-normal">

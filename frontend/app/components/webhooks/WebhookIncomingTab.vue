@@ -150,10 +150,8 @@ onMounted(async () => {
 
     <PageLoading v-if="incomingLoading" />
 
+    <div v-else-if="incomingWebhooks.length === 0" class="py-8 text-center text-surface-500">{{ $t('webhook.incoming.empty') }}</div>
     <DataTable v-else :value="incomingWebhooks" data-key="id" striped-rows table-class="whitespace-nowrap">
-      <template #empty>
-        <div class="py-8 text-center text-surface-500">{{ $t('webhook.incoming.empty') }}</div>
-      </template>
       <Column :header="$t('webhook.common.name')">
         <template #body="{ data }">
           <div class="min-w-40 whitespace-normal break-words">{{ data.name }}</div>
@@ -179,7 +177,9 @@ onMounted(async () => {
       </Column>
       <Column :header="$t('label.actions')" style="width: 100px">
         <template #body="{ data }">
-          <Button :label="$t('button.delete')" size="small" severity="danger" text @click="confirmDeleteIncoming(data)" />
+          <div class="w-max">
+            <Button :label="$t('button.delete')" size="small" severity="danger" text @click="confirmDeleteIncoming(data)" />
+          </div>
         </template>
       </Column>
     </DataTable>
@@ -228,6 +228,7 @@ onMounted(async () => {
       :breakpoints="{ '640px': '92vw' }"
       modal
       :closable="false"
+      :close-on-escape="false"
     >
       <div class="flex flex-col gap-4">
         <Message severity="warn" :closable="false">

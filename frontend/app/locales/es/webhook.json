@@ -37,6 +37,7 @@
       "issue_title": "Emitir clave de API",
       "name_placeholder": "p. ej.: Sistema de integración externo",
       "expires_at_optional": "Fecha de caducidad (opcional)",
+      "expires_at_past": "La fecha de caducidad debe ser hoy o posterior",
       "issued_title": "Clave de API emitida",
       "issued_warning": "Esta clave se muestra una sola vez. Asegúrate de copiarla y guardarla en un lugar seguro.",
       "api_key": "Clave de API",
@@ -62,7 +63,7 @@
       "url": "URL de recepción",
       "copy_url": "Copiar la URL de recepción",
       "url_warning": "Esta URL solo se muestra una vez. Asegúrate de copiarla y configurarla en el servicio de origen.",
-      "not_posted_notice": "El contenido recibido todavía no se publica en la cronología ni en ningún otro lugar. Solo se registra la fecha y hora de recepción."
+      "not_posted_notice": "El contenido recibido todavía no se publica en la cronología ni en ningún otro lugar, y tampoco se puede ver en esta pantalla."
     },
     "outgoing": {
       "event_member_joined": "Alta de miembro",
