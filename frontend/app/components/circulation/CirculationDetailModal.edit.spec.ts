@@ -53,7 +53,8 @@ vi.mock('~/composables/team/useTeamMembers', () => ({
 
 const Dialog = defineComponent({
   props: { visible: Boolean },
-  template: '<div v-if="visible"><slot /></div>',
+  template: 
+    '<div v-if="visible"><div data-testid="dialog-content"><slot /></div><div v-if="$slots.footer" data-testid="dialog-footer"><slot name="footer" /></div></div>',
 })
 const Button = defineComponent({
   props: { label: String, loading: Boolean, disabled: Boolean },
@@ -531,5 +532,175 @@ describe('AC-15: 状態違いの 409', () => {
     expect(tid(w, 'attachment-delete-1').exists()).toBe(false)
     expect(tid(w, 'attachment-notice').text()).toContain('状態が変わった')
     expect(w.emitted('stamped')).toHaveLength(1)
+  })
+})
+
+describe('実機2: 一覧を取り直したら、登録済みのものを再試行の対象から外す', () => {
+  const items = (w: VueWrapper) => w.findAll('[data-testid^="circulation-upload-item-"]')
+  const registered = { data: [attachment(1, '旧.pdf'), attachment(2, '新.pdf')] }
+
+  it('登録の応答と直後の一覧取得が両方失われても、一覧の再試行で二重に出さない', async () => {
+    m.register.mockRejectedValueOnce(new Error('network'))
+    const w = await open()
+    m.attachments.mockRejectedValueOnce(new Error('network'))
+    await choose(w, '新.pdf')
+    expect(tid(w, 'attachments-load-error').exists()).toBe(true)
+    m.attachments.mockResolvedValue(registered)
+    await tid(w, 'attachments-retry').trigger('click')
+    await flushPromises()
+    expect(tid(w, 'attachment-download-2').exists()).toBe(true)
+    expect(items(w)).toHaveLength(0)
+    expect(tid(w, 'attachment-upload-retry').exists()).toBe(false)
+    expect(w.text()).not.toContain('通信できませんでした')
+  })
+
+  it('一覧の再試行で見つからなければ、再試行の対象に残す', async () => {
+    m.register.mockRejectedValueOnce(new Error('network'))
+    const w = await open()
+    m.attachments.mockRejectedValueOnce(new Error('network'))
+    await choose(w, '新.pdf')
+    await tid(w, 'attachments-retry').trigger('click')
+    await flushPromises()
+    expect(items(w)).toHaveLength(1)
+    expect(tid(w, 'attachment-upload-retry').exists()).toBe(true)
+  })
+
+  it('ほかの添付を削除した後の取り直しでも外す', async () => {
+    m.register.mockRejectedValueOnce(new Error('network'))
+    const w = await open()
+    await choose(w, '新.pdf')
+    expect(items(w)).toHaveLength(1)
+    m.attachments.mockResolvedValue({ data: [attachment(2, '新.pdf')] })
+    await tid(w, 'attachment-delete-1').trigger('click')
+    await tid(w, 'attachment-delete-accept').trigger('click')
+    await flushPromises()
+    expect(items(w)).toHaveLength(0)
+  })
+})
+
+describe('実機3: 操作の後のフォーカス', () => {
+  const pick = (w: VueWrapper) => tid(w, 'circulation-attachment-pick').element
+  const focus = (w: VueWrapper, selector: string) => {
+    const el = w.get(selector).element as HTMLElement
+    el.focus()
+    expect(document.activeElement).toBe(el)
+    return el
+  }
+
+  it.each(['成功', '失敗'])('追加が%sで終わると「ファイルを追加」へ戻す', async (outcome) => {
+    if (outcome === '失敗') m.put.mockRejectedValueOnce(new Error('network'))
+    const w = await open()
+    focus(w, '[data-testid="circulation-attachment-pick"]')
+    await choose(w, '新.pdf')
+    expect(document.activeElement).toBe(pick(w))
+  })
+
+  it.each(['成功', '失敗'])('削除が%sで終わると「ファイルを追加」へ戻す', async (outcome) => {
+    if (outcome === '失敗') m.del.mockRejectedValueOnce(new Error('network'))
+    const w = await open()
+    await tid(w, 'attachment-delete-1').trigger('click')
+    const accept = focus(w, '[data-testid="attachment-delete-accept"]')
+    m.attachments.mockResolvedValue({ data: [] })
+    accept.click()
+    await flushPromises()
+    expect(document.activeElement).toBe(pick(w))
+  })
+
+  it('削除の確認をやめると、押した削除ボタンへ戻す', async () => {
+    const w = await open()
+    await tid(w, 'attachment-delete-1').trigger('click')
+    focus(w, '[data-testid="attachment-delete-cancel"]').click()
+    await flushPromises()
+    expect(document.activeElement).toBe(tid(w, 'attachment-delete-1').element)
+  })
+
+  it('添付の再試行と、登録不明のファイルの × の後も「ファイルを追加」へ戻す', async () => {
+    m.register.mockRejectedValueOnce(new Error('network')).mockRejectedValueOnce(new Error('network'))
+    const w = await open()
+    await choose(w, '新.pdf')
+    focus(w, '[data-testid="attachment-upload-retry"]').click()
+    await flushPromises()
+    expect(document.activeElement).toBe(pick(w))
+    m.register.mockResolvedValueOnce({ data: attachment(2, '新.pdf') })
+    focus(w, '[data-testid^="circulation-upload-remove-"]').click()
+    await flushPromises()
+    expect(m.del).toHaveBeenCalledOnce()
+    expect(document.activeElement).toBe(pick(w))
+  })
+
+  it('一覧を取れなければ一覧の再試行へ、取れたら「ファイルを追加」へ戻す', async () => {
+    const w = await open()
+    focus(w, '[data-testid="circulation-attachment-pick"]')
+    m.attachments.mockRejectedValueOnce(new Error('network'))
+    await choose(w, '新.pdf')
+    const retry = tid(w, 'attachments-retry').element as HTMLElement
+    expect(document.activeElement).toBe(retry)
+    retry.click()
+    await flushPromises()
+    expect(document.activeElement).toBe(pick(w))
+  })
+
+  it('追加欄が無くなったときは、添付の見出しへ戻す', async () => {
+    const w = await open()
+    focus(w, '[data-testid="circulation-attachment-pick"]')
+    m.presign.mockRejectedValue(apiError(409, 'CIRCULATION_005'))
+    m.detail.mockResolvedValue(doc('ACTIVE', 9))
+    await choose(w, '新.pdf')
+    expect(document.activeElement).toBe(tid(w, 'attachments-heading').element)
+  })
+
+  it('処理中に利用者が移したフォーカスは奪わない', async () => {
+    const w = await open()
+    const reload = deferred<AttachmentList>()
+    m.attachments.mockReturnValueOnce(reload.promise)
+    focus(w, '[data-testid="circulation-attachment-pick"]')
+    await choose(w, '新.pdf')
+    const other = focus(w, '[data-testid="attachment-download-1"]')
+    reload.resolve({ data: [attachment(1, '旧.pdf')] })
+    await flushPromises()
+    expect(document.activeElement).toBe(other)
+  })
+})
+
+describe('実機1: 詳細の案内も、スクロールする本文の外に出す', () => {
+  const content = (w: VueWrapper) => tid(w, 'dialog-content')
+  const footer = (w: VueWrapper) => tid(w, 'dialog-footer')
+
+  it('案内が無ければ何も示さない。footer は出し入れしない（出し入れすると Dialog がフォーカスを移す）', async () => {
+    const w = await open()
+    expect(footer(w).exists()).toBe(true)
+    expect(footer(w).text()).toBe('')
+    expect(tid(w, 'circulation-notices').exists()).toBe(false)
+  })
+
+  it('検査で断ったファイルを、一緒に選んだファイルの送信が済んだ後も示す', async () => {
+    const w = await open()
+    const input = w.get('[data-testid="circulation-attachment-input"]')
+    Object.defineProperty(input.element, 'files', {
+      value: [
+        new File(['abc'], '新.pdf', { type: 'application/pdf' }),
+        new File(['abc'], 'b.zip', { type: 'application/zip' }),
+      ],
+      configurable: true,
+    })
+    m.attachments.mockResolvedValue({ data: [attachment(1, '旧.pdf'), attachment(2, '新.pdf')] })
+    await input.trigger('change')
+    await flushPromises()
+    expect(m.register).toHaveBeenCalledOnce()
+    expect(footer(w).text()).toContain('b.zip：添付できない形式です')
+    expect(content(w).text()).not.toContain('添付できない形式です')
+  })
+
+  it('送信・削除の失敗を示す', async () => {
+    m.put.mockRejectedValueOnce(new Error('network'))
+    m.del.mockRejectedValueOnce(new Error('network'))
+    const w = await open()
+    await choose(w, '新.pdf')
+    expect(footer(w).text()).toContain('保存先への送信に失敗しました')
+    await tid(w, 'attachment-delete-1').trigger('click')
+    await tid(w, 'attachment-delete-accept').trigger('click')
+    await flushPromises()
+    expect(content(w).find('[data-testid="attachment-notice"]').exists()).toBe(false)
+    expect(footer(w).get('[data-testid="attachment-notice"]').attributes('role')).toBe('alert')
   })
 })

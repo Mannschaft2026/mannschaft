@@ -68,7 +68,8 @@ vi.mock('~/composables/team/useTeamCrud', () => ({
 const Dialog = defineComponent({
   props: { visible: Boolean },
   emits: ['update:visible'],
-  template: '<div v-if="visible"><slot /><slot name="footer" /></div>',
+  template: 
+    '<div v-if="visible"><div data-testid="dialog-content"><slot /></div><div data-testid="dialog-footer"><slot name="footer" /></div></div>',
 })
 const Button = defineComponent({
   props: { label: String, disabled: Boolean, loading: Boolean },
@@ -852,4 +853,103 @@ describe('AC-17: 6言語とキーボード', () => {
       expect(m.calls).toEqual(['presign:b.pdf', 'put:b.pdf', 'register:b.pdf', 'activate'])
     },
   )
+})
+
+describe('実機1: 案内は、スクロールする本文の外（操作ボタンの上）に出す', () => {
+  const content = (w: VueWrapper) => tid(w, 'dialog-content')
+  const footer = (w: VueWrapper) => tid(w, 'dialog-footer')
+  /** 案内がフッターにだけあり、送信・再試行のボタンより前に並ぶ。 */
+  function expectAboveButtons(w: VueWrapper, text: string, button: string) {
+    expect(footer(w).text()).toContain(text)
+    const notices = footer(w).get('[data-testid="circulation-notices"]')
+    expect(notices.text()).toContain(text)
+    const order = notices.element.compareDocumentPosition(tid(w, button).element)
+    expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  }
+
+  it('途中失敗と、その理由（容量超過など。同じ理由は1回）を出す', async () => {
+    m.register.mockRejectedValue(serverError(409, 'STORAGE_QUOTA_001'))
+    const w = await open()
+    await fill(w)
+    await choose(w, file('a.pdf'), file('b.pdf'))
+    await click(w, 'circulation-create-submit')
+    expect(content(w).find('[data-testid="circulation-create-stalled"]').exists()).toBe(false)
+    expect(tid(w, 'circulation-create-stalled').attributes('role')).toBe('alert')
+    expectAboveButtons(w, '2件が未添付', 'circulation-create-retry-upload')
+    const reasons = tid(w, 'circulation-upload-failures')
+    expect(reasons.attributes('role')).toBe('alert')
+    expect(reasons.text().match(/ストレージの容量が足りません/g)).toHaveLength(1)
+    expectAboveButtons(w, 'ストレージの容量が足りません', 'circulation-create-drop')
+  })
+
+  it('再試行の間は、前の失敗の理由を残さない', async () => {
+    m.put.mockRejectedValueOnce(serverError(500))
+    const w = await open()
+    await fill(w)
+    await choose(w, file('a.pdf'))
+    await click(w, 'circulation-create-submit')
+    expect(tid(w, 'circulation-upload-failures').exists()).toBe(true)
+    m.put.mockReturnValueOnce(new Promise(() => {}))
+    await click(w, 'circulation-create-retry-upload')
+    expect(tid(w, 'circulation-upload-failures').exists()).toBe(false)
+  })
+
+  it('配布開始の失敗を出す', async () => {
+    m.activate.mockRejectedValue(serverError(500))
+    m.detail.mockResolvedValue({ data: { status: 'DRAFT' } })
+    const w = await open()
+    await fill(w)
+    await click(w, 'circulation-create-submit')
+    expect(content(w).find('[role="alert"]').exists()).toBe(false)
+    expectAboveButtons(w, '回覧を開始できませんでした', 'circulation-create-retry-activate')
+  })
+
+  it('作成の応答不明を出す', async () => {
+    m.create.mockRejectedValue(serverError())
+    const w = await open()
+    await fill(w)
+    await click(w, 'circulation-create-submit')
+    expect(content(w).find('[data-testid="circulation-create-unknown"]').exists()).toBe(false)
+    expect(tid(w, 'circulation-create-unknown').attributes('role')).toBe('alert')
+    expectAboveButtons(w, '回覧を作成できたか確認できませんでした', 'circulation-create-submit')
+  })
+
+  it('検査で断ったファイルと、入力の不足を出す', async () => {
+    const w = await open()
+    await choose(w, file('b.zip', 'application/zip'))
+    expect(content(w).text()).not.toContain('添付できない形式です')
+    expect(content(w).text()).not.toContain('タイトルを入力してください')
+    expectAboveButtons(w, 'b.zip：添付できない形式です', 'circulation-create-submit')
+    expectAboveButtons(w, 'タイトルを入力してください', 'circulation-create-submit')
+    expect(tid(w, 'circulation-attachment-rejections').attributes('role')).toBe('alert')
+  })
+
+  it('案内が長くても高さを限り、キーボードで読み進められる', async () => {
+    const w = await open()
+    const notices = tid(w, 'circulation-notices')
+    expect(notices.classes()).toEqual(expect.arrayContaining(['max-h-[25vh]', 'overflow-y-auto']))
+    expect(notices.attributes('tabindex')).toBe('0')
+    expect(notices.attributes('role')).toBe('region')
+    expect(notices.attributes('aria-label')).toBe('お知らせ')
+  })
+})
+
+describe('実機4: 下書きができた後に固定した選択肢は、無効に見せる', () => {
+  it('回覧方法・優先度・あて先に無効の見た目がある', async () => {
+    m.put.mockRejectedValue(serverError(500))
+    const w = await open()
+    await fill(w)
+    await choose(w, file('a.pdf'))
+    expect(w.get('checkbox-stub').attributes('disabled')).toBe('false')
+    await click(w, 'circulation-create-submit')
+    const fields = tid(w, 'circulation-create-fields')
+    expect((fields.element as HTMLFieldSetElement).disabled).toBe(true)
+    for (const label of ['一斉', '順番', 'ハイブリッド', '通常', '至急', '佐藤']) {
+      const button = fields.findAll('button').find((b) => b.text() === label)!
+      expect(button.classes(), label).toEqual(
+        expect.arrayContaining(['disabled:cursor-not-allowed', 'disabled:opacity-50']),
+      )
+    }
+    expect(w.get('checkbox-stub').attributes('disabled')).toBe('true')
+  })
 })

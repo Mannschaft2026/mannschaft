@@ -10,9 +10,9 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { isInfrastructureRateLimit } from '~/composables/useApi'
 import {
   circulationErrorCode,
-  isRegisteredKeyOf,
   useCirculationAttachmentUpload,
 } from '~/composables/circulation/useCirculationAttachmentUpload'
+import CirculationAttachmentNotices from './CirculationAttachmentNotices.vue'
 import CirculationAttachmentPicker from './CirculationAttachmentPicker.vue'
 
 /**
@@ -74,6 +74,7 @@ const {
   rejections: uploadRejections,
   uploading,
   unregistered,
+  failureReasons,
 } = upload
 const { getSeals } = useSealApi()
 const { getMembers: getTeamMembers } = useTeamMembers()
@@ -157,6 +158,39 @@ async function submitSkip() {
 }
 
 // === 添付 ===
+const attachmentsSection = ref<HTMLElement | null>(null)
+
+/**
+ * 操作に使ったボタンが消えてフォーカスが行き場を失ったら、近い操作へ戻す。
+ * 利用者がほかの要素へ移したフォーカスは奪わない。
+ */
+async function restoreFocus(...testIds: string[]) {
+  const generation = displayGeneration
+  await nextTick()
+  // この画面の `document` は回覧の ref なので、ブラウザの方は window から取る。
+  const active = window.document.activeElement
+  if (generation !== displayGeneration || (active !== null && active !== window.document.body)) return
+  for (const testId of [...testIds, 'attachments-retry', 'circulation-attachment-pick', 'attachments-heading']) {
+    const target = attachmentsSection.value?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
+    if (target) {
+      target.focus()
+      return
+    }
+  }
+}
+
+/** 添付の追加・削除・取り外しを終える。 */
+async function finishAttachments(generation: number) {
+  if (generation !== displayGeneration) return
+  attachmentsBusy.value = false
+  await restoreFocus()
+}
+
+async function cancelDelete(attachmentId: number) {
+  deleteTarget.value = null
+  await restoreFocus(`attachment-delete-${attachmentId}`)
+}
+
 /** 添付一覧を取得する。表示が切り替わった後や、後から始めた取得がある場合の応答は反映しない。 */
 async function loadAttachments(docId: number) {
   const generation = ++attachmentsGeneration
@@ -165,6 +199,8 @@ async function loadAttachments(docId: number) {
     if (generation !== attachmentsGeneration) return
     attachments.value = res.data
     attachmentsLoadFailed.value = false
+    // どの経路で取り直しても、登録済みのものを再試行の対象に残さない。
+    upload.forgetRegistered(res.data.map(a => a.fileKey))
   } catch {
     if (generation !== attachmentsGeneration) return
     attachments.value = []
@@ -177,7 +213,9 @@ async function retryAttachments() {
   const generation = displayGeneration
   attachmentsRetrying.value = true
   await loadAttachments(props.documentId)
-  if (generation === displayGeneration) attachmentsRetrying.value = false
+  if (generation !== displayGeneration) return
+  attachmentsRetrying.value = false
+  await restoreFocus()
 }
 
 function attachmentName(attachment: CirculationAttachment): string {
@@ -224,6 +262,16 @@ const canEditAttachments = computed(
     && (props.canManage === true || (currentUserId.value !== null && document.value.createdBy === currentUserId.value)),
 )
 
+/** 一覧を取れていない間は、登録できたか確かめられないので、失敗とは示さない。 */
+const shownFailures = computed(() => (attachmentsLoadFailed.value ? [] : failureReasons.value))
+const hasNotices = computed(
+  () =>
+    document.value !== null
+    && !loading.value
+    && !notFound.value
+    && (attachmentNotice.value !== null || uploadRejections.value.length > 0 || shownFailures.value.length > 0),
+)
+
 /** ほかの画面で状態が変わった。本体と添付を取り直して表示を合わせる。 */
 async function reloadAfterConflict(docId: number) {
   const generation = displayGeneration
@@ -252,28 +300,19 @@ async function sendAttachments() {
   try {
     await uploadAndReload(docId, generation)
   } finally {
-    if (generation === displayGeneration) attachmentsBusy.value = false
+    await finishAttachments(generation)
   }
 }
 
 async function uploadAndReload(docId: number, generation: number) {
   const result = await upload.uploadAll(docId)
   if (result.stale || generation !== displayGeneration) return
-  for (const item of uploadItems.value.filter(i => i.status === 'registered')) upload.remove(item.key)
   if (result.stateConflict) {
     upload.reset()
     await reloadAfterConflict(docId)
     return
   }
   await loadAttachments(docId)
-  if (generation !== displayGeneration) return
-  // 応答が失われただけで登録できていた分は、送り直しの対象から外す。
-  for (const item of [...uploadItems.value]) {
-    const uploadKey = item.fileKey
-    if (item.registrationUnknown && uploadKey && attachments.value.some(a => isRegisteredKeyOf(uploadKey, a.fileKey))) {
-      upload.remove(item.key)
-    }
-  }
 }
 
 function addAttachments(files: File[]) {
@@ -305,7 +344,7 @@ async function removeUpload(key: number) {
     if (outcome === 'failed') attachmentNotice.value = 'drop_failed'
     await loadAttachments(docId)
   } finally {
-    if (generation === displayGeneration) attachmentsBusy.value = false
+    await finishAttachments(generation)
   }
 }
 
@@ -330,10 +369,10 @@ async function confirmDelete(attachmentId: number) {
     else attachmentNotice.value = 'delete_failed'
   } finally {
     if (generation === displayGeneration) {
-      attachmentsBusy.value = false
       deleting.value = false
       deleteTarget.value = null
     }
+    await finishAttachments(generation)
   }
 }
 
@@ -633,6 +672,7 @@ onBeforeUnmount(() => {
     :closable="true"
     :style="{ width: '640px', maxWidth: '95vw' }"
     :draggable="false"
+    :pt="{ footer: { class: hasNotices ? '' : '!hidden' } }"
     @update:visible="close"
   >
     <!-- 404: 不在・読めない回覧（BE は同一応答）。 -->
@@ -809,8 +849,8 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 添付 -->
-      <div v-if="attachments.length > 0 || attachmentsLoadFailed || canEditAttachments || attachmentNotice">
-        <h3 class="mb-2 text-sm font-semibold">{{ t('circulation.detail.attachments') }}</h3>
+      <div v-if="attachments.length > 0 || attachmentsLoadFailed || canEditAttachments || attachmentNotice" ref="attachmentsSection">
+        <h3 tabindex="-1" data-testid="attachments-heading" class="mb-2 text-sm font-semibold">{{ t('circulation.detail.attachments') }}</h3>
         <div v-if="attachmentsLoadFailed" data-testid="attachments-load-error" role="alert" class="flex flex-wrap items-center gap-2 text-sm text-red-600">
           <span>{{ t('circulation.detail.attachment.list_failed') }}</span>
           <Button
@@ -858,20 +898,16 @@ onBeforeUnmount(() => {
             <div v-if="canEditAttachments && deleteTarget === a.id" class="rounded-lg border border-surface-300 p-3 text-sm" data-testid="attachment-delete-confirm">
               <p class="break-all">{{ t('circulation.attachment.delete.confirm', { name: attachmentName(a) }) }}</p>
               <div class="flex justify-end gap-2">
-                <Button :label="t('circulation.detail.cancel')" text :disabled="deleting" @click="deleteTarget = null" />
+                <Button :label="t('circulation.detail.cancel')" text data-testid="attachment-delete-cancel" :disabled="deleting" @click="cancelDelete(a.id)" />
                 <Button data-testid="attachment-delete-accept" :label="t('circulation.attachment.delete.accept')" severity="danger" :loading="deleting" :disabled="attachmentsBusy" @click="confirmDelete(a.id)" />
               </div>
             </div>
           </li>
         </ul>
-        <p v-if="attachmentNotice" role="alert" class="mt-1 text-sm text-red-600" data-testid="attachment-notice">
-          {{ t(`circulation.attachment.notice.${attachmentNotice}`) }}
-        </p>
         <!-- 一覧を取れていない間は、件数や同名を確かめられないので足させない。 -->
         <div v-if="canEditAttachments && !attachmentsLoadFailed" class="mt-2 flex flex-col gap-2">
           <CirculationAttachmentPicker
             :items="uploadItems"
-            :rejections="uploadRejections"
             :uploading="uploading"
             :can-add="!attachmentsBusy"
             :can-remove="!attachmentsBusy"
@@ -932,5 +968,17 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+
+    <!--
+      本文をスクロールしていても見えるよう、添付の案内はスクロール領域の外に出す。
+      footer 自体を出し入れすると、Dialog のフォーカストラップが閉じるボタンへフォーカスを移すので、中身だけを切り替える。
+    -->
+    <template #footer>
+      <CirculationAttachmentNotices v-if="hasNotices" :failures="shownFailures" :rejections="uploadRejections">
+        <p v-if="attachmentNotice" role="alert" data-testid="attachment-notice">
+          {{ t(`circulation.attachment.notice.${attachmentNotice}`) }}
+        </p>
+      </CirculationAttachmentNotices>
+    </template>
   </Dialog>
 </template>

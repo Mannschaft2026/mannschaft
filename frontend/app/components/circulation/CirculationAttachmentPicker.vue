@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import {
   CIRCULATION_ATTACHMENT_ACCEPT,
-  type AttachmentRejection,
   type AttachmentUploadItem,
 } from '~/composables/circulation/useCirculationAttachmentUpload'
 
-/** 回覧の添付の選択・取り外し・送信状況（CMP-261227-0758）。作成・詳細の両モーダルで使う。 */
+/**
+ * 回覧の添付の選択・取り外し・送信状況（CMP-261227-0758）。作成・詳細の両モーダルで使う。
+ * 断ったファイルと失敗の案内は、スクロールで隠れないよう CirculationAttachmentNotices が出す。
+ */
 const props = defineProps<{
   items: AttachmentUploadItem[]
-  rejections: AttachmentRejection[]
   uploading: boolean
   /** ファイルを足せるか。 */
   canAdd: boolean
@@ -74,12 +75,6 @@ function formatSize(bytes: number): string {
       <p class="text-xs text-surface-400">{{ t('circulation.attachment.hint') }}</p>
     </div>
 
-    <ul v-if="rejections.length > 0" role="alert" class="flex flex-col gap-1 text-xs text-red-600">
-      <li v-for="(r, index) in rejections" :key="index" class="break-all">
-        {{ t(`circulation.attachment.rejected.${r.reason}`, { name: r.name }) }}
-      </li>
-    </ul>
-
     <ul v-if="items.length > 0" class="flex flex-col gap-1">
       <li
         v-for="item in items"
@@ -89,7 +84,7 @@ function formatSize(bytes: number): string {
       >
         <span class="min-w-0 flex-1">
           <span class="block break-all">{{ item.file.name }}</span>
-          <span class="block text-xs" :class="item.status === 'failed' ? 'text-red-600' : 'text-surface-400'">
+          <span class="block text-xs" :class="item.status === 'failed' ? 'text-red-600 dark:text-red-400' : 'text-surface-400'">
             {{ formatSize(item.file.size) }}
             ・
             {{ item.status === 'failed' && item.failure

@@ -158,6 +158,7 @@
       "create": "회람 작성",
       "empty": "회람이 없습니다"
     },
+    "notices_label": "안내",
     "attachment": {
       "add": "파일 추가",
       "hint": "최대 10개, 파일당 20MB, 합계 50MB까지(이미지, PDF, 텍스트, CSV, Office 문서)",

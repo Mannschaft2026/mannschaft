@@ -6,6 +6,7 @@ import {
   isUnknownOutcome,
   useCirculationAttachmentUpload,
 } from '~/composables/circulation/useCirculationAttachmentUpload'
+import CirculationAttachmentNotices from './CirculationAttachmentNotices.vue'
 import CirculationAttachmentPicker from './CirculationAttachmentPicker.vue'
 
 /**
@@ -66,6 +67,7 @@ const {
   rejections: uploadRejections,
   uploading,
   unregistered,
+  failureReasons,
 } = upload
 
 type CirculationMode = 'SIMULTANEOUS' | 'SEQUENTIAL' | 'HYBRID'
@@ -158,6 +160,18 @@ const bodyError = computed(() =>
 )
 const recipientsError = computed(() =>
   selectedUserIds.value.length === 0 ? t('circulation.create.error.recipients_required') : null,
+)
+const validationErrors = computed(() =>
+  [titleError.value, bodyError.value, recipientsError.value, sequentialCountError.value]
+    .filter((message): message is string => message !== null),
+)
+const shownFailures = computed(() => (stalled.value === 'upload' ? failureReasons.value : []))
+const hasNotices = computed(
+  () =>
+    createUnknown.value
+    || stalled.value !== null
+    || uploadRejections.value.length > 0
+    || validationErrors.value.length > 0,
 )
 const canSubmit = computed(
   () =>
@@ -499,10 +513,10 @@ onBeforeUnmount(() => {
             v-for="opt in modeOptions"
             :key="opt.value"
             type="button"
-            class="rounded-lg border px-3 py-1.5 text-sm transition-colors"
+            class="rounded-lg border px-3 py-1.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50"
             :class="circulationMode === opt.value
               ? 'border-primary-500 bg-primary-100 text-primary-700'
-              : 'border-surface-300 bg-surface-0 hover:border-primary-300'"
+              : 'border-surface-300 bg-surface-0 enabled:hover:border-primary-300 dark:border-surface-600 dark:bg-surface-800'"
             @click="circulationMode = opt.value"
           >
             {{ opt.label }}
@@ -565,12 +579,13 @@ onBeforeUnmount(() => {
             v-for="m in members"
             :key="m.userId"
             type="button"
-            class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-colors hover:bg-surface-50"
+            class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-colors enabled:hover:bg-surface-50 dark:enabled:hover:bg-surface-800 disabled:cursor-not-allowed disabled:opacity-50"
             @click="toggleMember(m.userId)"
           >
             <Checkbox
               :model-value="isSelected(m.userId)"
               :binary="true"
+              :disabled="locked"
               readonly
               @click.stop="toggleMember(m.userId)"
             />
@@ -645,10 +660,10 @@ onBeforeUnmount(() => {
               v-for="opt in priorityOptions"
               :key="opt.value"
               type="button"
-              class="rounded-lg border px-3 py-1.5 text-sm transition-colors"
+              class="rounded-lg border px-3 py-1.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50"
               :class="priority === opt.value
                 ? 'border-primary-500 bg-primary-100 text-primary-700'
-                : 'border-surface-300 bg-surface-0 hover:border-primary-300'"
+                : 'border-surface-300 bg-surface-0 enabled:hover:border-primary-300 dark:border-surface-600 dark:bg-surface-800'"
               @click="priority = opt.value"
             >
               {{ opt.label }}
@@ -675,7 +690,6 @@ onBeforeUnmount(() => {
         <span class="text-sm font-medium">{{ t('circulation.create.field.attachments') }}</span>
         <CirculationAttachmentPicker
           :items="uploadItems"
-          :rejections="uploadRejections"
           :uploading="uploading"
           :can-add="!locked"
           :can-remove="!locked"
@@ -683,29 +697,33 @@ onBeforeUnmount(() => {
           @remove="upload.remove($event)"
         />
       </div>
-
-      <div v-if="createUnknown" role="alert" class="text-sm text-red-600" data-testid="circulation-create-unknown">
-        <p>{{ t('circulation.create.unknown') }}</p>
-        <p>{{ t('circulation.create.unknown_reopen') }}</p>
-      </div>
-
-      <div v-if="stalled" role="alert" class="flex flex-col gap-1 text-sm text-red-600" data-testid="circulation-create-stalled">
-        <p v-if="stalled === 'upload'">{{ t('circulation.create.stalled.upload', { count: unregistered.length }) }}</p>
-        <p v-else-if="stalled === 'activate'">{{ t('circulation.create.stalled.activate') }}</p>
-        <p v-else>{{ t('circulation.create.stalled.changed', { count: unregistered.length }) }}</p>
-        <p v-if="dropFailed">{{ t('circulation.create.stalled.drop_failed') }}</p>
-      </div>
-
-      <!-- バリデーションメッセージ -->
-      <div v-if="titleError || bodyError || recipientsError || sequentialCountError" class="flex flex-col gap-1">
-        <p v-if="titleError" class="text-xs text-red-500">{{ titleError }}</p>
-        <p v-if="bodyError" class="text-xs text-red-500">{{ bodyError }}</p>
-        <p v-if="recipientsError" class="text-xs text-red-500">{{ recipientsError }}</p>
-        <p v-if="sequentialCountError" class="text-xs text-red-500">{{ sequentialCountError }}</p>
-      </div>
     </div>
 
     <template #footer>
+      <div class="flex w-full min-w-0 flex-col gap-3">
+      <!-- 本文をスクロールしていても見えるよう、案内はすべてここに出す。 -->
+      <CirculationAttachmentNotices
+        v-if="hasNotices"
+        :failures="shownFailures"
+        :rejections="uploadRejections"
+      >
+        <div v-if="createUnknown" role="alert" data-testid="circulation-create-unknown">
+          <p>{{ t('circulation.create.unknown') }}</p>
+          <p>{{ t('circulation.create.unknown_reopen') }}</p>
+        </div>
+        <div v-if="stalled" role="alert" class="flex flex-col gap-1" data-testid="circulation-create-stalled">
+          <p v-if="stalled === 'upload'">{{ t('circulation.create.stalled.upload', { count: unregistered.length }) }}</p>
+          <p v-else-if="stalled === 'activate'">{{ t('circulation.create.stalled.activate') }}</p>
+          <p v-else>{{ t('circulation.create.stalled.changed', { count: unregistered.length }) }}</p>
+          <p v-if="dropFailed">{{ t('circulation.create.stalled.drop_failed') }}</p>
+        </div>
+        <!-- 入力の不足（送信ボタンを押せない理由） -->
+        <template #after>
+          <div v-if="validationErrors.length > 0" class="flex flex-col gap-1 text-xs">
+            <p v-for="message in validationErrors" :key="message">{{ message }}</p>
+          </div>
+        </template>
+      </CirculationAttachmentNotices>
       <div class="flex flex-wrap justify-end gap-2">
         <Button
           data-testid="circulation-create-close"
@@ -744,6 +762,7 @@ onBeforeUnmount(() => {
           :disabled="!canSubmit"
           @click="submit"
         />
+      </div>
       </div>
     </template>
   </Dialog>
