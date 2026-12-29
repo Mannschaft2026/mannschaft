@@ -333,6 +333,65 @@ class StorageAclServiceTest {
                 .isEqualTo(StorageErrorCode.ACL_NOT_FOUND);
     }
 
+    @Test
+    void 保留ACLの照合は持ち主とスコープと親が同じ期限内のPENDINGのコンテンツ種別を返す() {
+        StorageAclService service = new StorageAclService(repository, CLOCK);
+        StorageAclScope scope = StorageAclScope.team(3L);
+        given(repository.findByFileKey("key")).willReturn(Optional.of(
+                pending("key", 7L, scope, NOW.plusSeconds(1), StorageAclStatus.PENDING)));
+
+        assertThat(service.requirePendingContentType("key", 7L, scope, PARENT)).isEqualTo("image/png");
+        // 他人・別スコープ・別の親は、台帳に無いのと同じ応答にする
+        assertPendingRejected(service, "key", 8L, scope, PARENT, StorageErrorCode.ACL_NOT_FOUND);
+        assertPendingRejected(service, "key", 7L, StorageAclScope.team(4L), PARENT, StorageErrorCode.ACL_NOT_FOUND);
+        assertPendingRejected(service, "key", 7L, scope, new StorageAclContentReference("WORKFLOW_REQUEST", "18"),
+                StorageErrorCode.ACL_NOT_FOUND);
+    }
+
+    @Test
+    void 保留ACLの照合は不在とキーの大文字小文字違いを404で期限切れと束縛済みを409で拒否する() {
+        StorageAclService service = new StorageAclService(repository, CLOCK);
+        StorageAclScope scope = StorageAclScope.team(3L);
+        given(repository.findByFileKey("missing")).willReturn(Optional.empty());
+        assertPendingRejected(service, "missing", 7L, scope, PARENT, StorageErrorCode.ACL_NOT_FOUND);
+        given(repository.findByFileKey("KEY")).willReturn(Optional.of(
+                pending("key", 7L, scope, NOW.plusSeconds(1), StorageAclStatus.PENDING)));
+        assertPendingRejected(service, "KEY", 7L, scope, PARENT, StorageErrorCode.ACL_NOT_FOUND);
+        given(repository.findByFileKey("key")).willReturn(Optional.of(
+                pending("key", 7L, scope, NOW, StorageAclStatus.PENDING)));
+        assertPendingRejected(service, "key", 7L, scope, PARENT, StorageErrorCode.ACL_CLAIM_CONFLICT);
+        given(repository.findByFileKey("key")).willReturn(Optional.of(
+                claimed("key", 7L, scope, new StorageAclAttachmentBinding("BULLETIN_ATTACHMENT", "11"))));
+        assertPendingRejected(service, "key", 7L, scope, PARENT, StorageErrorCode.ACL_CLAIM_CONFLICT);
+    }
+
+    @Test
+    void 一時キーの保留ACLを束縛して確定キーへ付け替え付け替えられなければ409で拒否する() {
+        StorageAclService service = new StorageAclService(repository, CLOCK);
+        StorageAclScope scope = StorageAclScope.team(3L);
+        StorageAclAttachmentBinding binding = new StorageAclAttachmentBinding("BULLETIN_ATTACHMENT", "11");
+        given(repository.claimPending("tmp/key", 7L, scope.type().name(), scope.scopeKey(),
+                PARENT.type(), PARENT.key(), binding.type(), binding.key())).willReturn(1);
+        given(repository.moveFileKey("tmp/key", "key", binding.type(), java.util.List.of(binding.key())))
+                .willReturn(1, 0);
+
+        service.claimPendingAs("tmp/key", "key", 7L, scope, PARENT, binding);
+
+        assertThatThrownBy(() -> service.claimPendingAs("tmp/key", "key", 7L, scope, PARENT, binding))
+                .isInstanceOf(BusinessException.class)
+                .extracting(exception -> ((BusinessException) exception).getErrorCode())
+                .isEqualTo(StorageErrorCode.ACL_CLAIM_CONFLICT);
+    }
+
+    private static void assertPendingRejected(StorageAclService service, String fileKey, Long ownerId,
+                                              StorageAclScope scope, StorageAclContentReference parent,
+                                              StorageErrorCode expected) {
+        assertThatThrownBy(() -> service.requirePendingContentType(fileKey, ownerId, scope, parent))
+                .isInstanceOf(BusinessException.class)
+                .extracting(exception -> ((BusinessException) exception).getErrorCode())
+                .isEqualTo(expected);
+    }
+
     private StorageAclEntity claimed(String fileKey, Long ownerId, StorageAclScope scope,
                                      StorageAclAttachmentBinding binding) {
         return StorageAclEntity.builder().fileKey(fileKey).ownerId(ownerId).scopeType(scope.type())

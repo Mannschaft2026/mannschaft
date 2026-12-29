@@ -51,6 +51,8 @@ final class InMemoryObjectStorage {
     private final Map<Op, StorageErrorCode> failures = new ConcurrentHashMap<>();
     private volatile Runnable beforeCopy = () -> { };
     private volatile Runnable afterCopy = () -> { };
+    private volatile Runnable afterConfirmedSizeCheck = () -> { };
+    private volatile Runnable beforeConfirmedExistenceCheck = () -> { };
 
     void install(R2StorageService mock) {
         given(mock.generateUploadUrl(anyString(), anyString(), any(Duration.class))).willAnswer(inv -> {
@@ -65,6 +67,9 @@ final class InMemoryObjectStorage {
                 .willAnswer(inv -> GET_URL + inv.getArgument(0));
         given(mock.objectExists(anyString())).willAnswer(inv -> {
             String key = inv.getArgument(0);
+            if (!key.startsWith("tmp/")) {
+                beforeConfirmedExistenceCheck.run();
+            }
             record(Op.HEAD, key);
             return objects.containsKey(key);
         });
@@ -74,6 +79,9 @@ final class InMemoryObjectStorage {
             StoredObject object = objects.get(key);
             if (object == null) {
                 throw new BusinessException(StorageErrorCode.DOWNLOAD_FAILED);
+            }
+            if (!key.startsWith("tmp/")) {
+                afterConfirmedSizeCheck.run();
             }
             return object.size();
         });
@@ -126,6 +134,26 @@ final class InMemoryObjectStorage {
 
     void afterCopy(Runnable action) {
         afterCopy = action;
+    }
+
+    /** 確定キーの大きさを確かめた直後（コピーの確認と DB への登録の間）に割り込む。 */
+    void afterConfirmedSizeCheck(Runnable action) {
+        afterConfirmedSizeCheck = action;
+    }
+
+    /** 確定キーの有無を確かめる直前（DB への登録が確定した後）に割り込む。 */
+    void beforeConfirmedExistenceCheck(Runnable action) {
+        beforeConfirmedExistenceCheck = action;
+    }
+
+    /** 実体が失われた状態を作る（操作の記録には残さない）。 */
+    void remove(String key) {
+        objects.remove(key);
+    }
+
+    /** {@link #failOn} の障害を直す。 */
+    void recover() {
+        failures.clear();
     }
 
     void put(String key, String content, long size) {

@@ -33,7 +33,6 @@ com/mannschaft/app/chat/service/ChatChannelAccessGuard.java	isSystemAdmin( @ req
 com/mannschaft/app/chat/service/ChatChannelAccessGuard.java	isSystemAdmin( @ requireInquiryChannelAdmin	1
 com/mannschaft/app/chat/service/ChatChannelAccessGuard.java	isSystemAdmin( @ teamIdsBeyondContentCap	1
 com/mannschaft/app/circulation/service/CirculationExportService.java	isSystemAdmin( @ assertCanAccessExport	1
-com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ checkAttachmentManageAccess	1
 com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ checkScopeAdminAccess	2
 com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ createDocument	1
 com/mannschaft/app/circulation/service/CirculationStampService.java	isSystemAdmin( @ checkScopeAdminAccess	1

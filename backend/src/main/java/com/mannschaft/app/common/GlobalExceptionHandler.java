@@ -2102,6 +2102,11 @@ public class GlobalExceptionHandler {
             Map.entry("CIRCULATION_021", HttpStatus.CONFLICT),           // EXPORT_NOT_AVAILABLE_NON_COMPLETED
             Map.entry("CIRCULATION_022", HttpStatus.CONFLICT),           // EXPORT_NOT_REQUESTED
             Map.entry("CIRCULATION_023", HttpStatus.BAD_REQUEST),        // INVALID_SEAL（他人・不在・削除済みを畳む。A4-5 T9）
+            Map.entry("CIRCULATION_024", HttpStatus.BAD_REQUEST),        // ATTACHMENT_LIMIT_EXCEEDED（CMP-261227-0758）
+            Map.entry("CIRCULATION_025", HttpStatus.PAYLOAD_TOO_LARGE),  // ATTACHMENT_SIZE_EXCEEDED
+            Map.entry("CIRCULATION_026", HttpStatus.PAYLOAD_TOO_LARGE),  // ATTACHMENT_TOTAL_SIZE_EXCEEDED
+            Map.entry("CIRCULATION_027", HttpStatus.BAD_REQUEST),        // ATTACHMENT_INVALID_CONTENT_TYPE
+            Map.entry("CIRCULATION_028", HttpStatus.BAD_REQUEST),        // ATTACHMENT_OBJECT_MISMATCH
 
             // ─────────────────────────────────────────────────────────────
             // 認可監査 Wave6 ロットB（ErrorCode HTTP ステータス写像是正）

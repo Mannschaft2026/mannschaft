@@ -4,7 +4,6 @@ import com.mannschaft.app.circulation.CirculationMode;
 import com.mannschaft.app.circulation.CirculationStatus;
 import com.mannschaft.app.circulation.dto.DocumentResponse;
 import com.mannschaft.app.circulation.dto.DocumentStatsResponse;
-import com.mannschaft.app.circulation.dto.CreateAttachmentRequest;
 import com.mannschaft.app.circulation.dto.UpdateDocumentRequest;
 import com.mannschaft.app.circulation.entity.CirculationDocumentEntity;
 import com.mannschaft.app.circulation.entity.CirculationAttachmentEntity;
@@ -15,11 +14,11 @@ import com.mannschaft.app.circulation.repository.CirculationRecipientRepository;
 import com.mannschaft.app.circulation.service.CirculationService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.AccessControlService;
-import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
-import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
-import com.mannschaft.app.common.storage.acl.StorageAclScope;
+import com.mannschaft.app.common.storage.quota.StorageFeatureType;
+import com.mannschaft.app.common.storage.quota.StorageQuotaService;
+import com.mannschaft.app.common.storage.quota.StorageScopeType;
 import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.common.storage.acl.StorageAccessService;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
@@ -30,7 +29,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.MessageSource;
 import org.springframework.context.ApplicationEventPublisher;
@@ -45,7 +43,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -76,6 +73,8 @@ class CirculationServiceTest {
     private StorageAclService storageAclService;
 
     @Mock private StorageAccessService storageAccessService;
+    @Mock private StorageQuotaService storageQuotaService;
+    @Mock private com.mannschaft.app.auth.service.UserStatusLookupService userStatusLookupService;
     @Mock private AccessControlService accessControlService;
 
     @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
@@ -250,7 +249,7 @@ class CirculationServiceTest {
             CirculationDocumentEntity entity = createDraftDocument();
             DocumentResponse response = createDocumentResponse();
 
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(entity));
             given(recipientRepository.countByDocumentId(DOCUMENT_ID)).willReturn(3L);
             given(documentRepository.save(any(CirculationDocumentEntity.class))).willReturn(entity);
@@ -269,7 +268,7 @@ class CirculationServiceTest {
             // Given
             CirculationDocumentEntity entity = createDraftDocument();
 
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(entity));
             given(recipientRepository.countByDocumentId(DOCUMENT_ID)).willReturn(0L);
 
@@ -292,7 +291,7 @@ class CirculationServiceTest {
             CirculationDocumentEntity entity = createActiveDocument();
             DocumentResponse response = createDocumentResponse();
 
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(entity));
             given(documentRepository.save(entity)).willReturn(entity);
             given(circulationMapper.toDocumentResponse(entity)).willReturn(response);
@@ -314,7 +313,7 @@ class CirculationServiceTest {
         void 文書削除_正常_論理削除実行() {
             // Given
             CirculationDocumentEntity entity = createDraftDocument();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(entity));
 
             // When
@@ -331,7 +330,7 @@ class CirculationServiceTest {
             CirculationDocumentEntity entity = createDraftDocument();
             ReflectionTestUtils.setField(entity, "id", DOCUMENT_ID);
             entity.markExportCompleted("circulation/exports/100/export.pdf");
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(entity));
 
             circulationService.deleteDocument(SCOPE_TYPE, SCOPE_ID, DOCUMENT_ID);
@@ -349,7 +348,7 @@ class CirculationServiceTest {
             CirculationAttachmentEntity attachment = org.mockito.Mockito.mock(CirculationAttachmentEntity.class);
             given(attachment.getId()).willReturn(501L);
             given(attachment.getFileKey()).willReturn("circulation/attachments/100/minutes.pdf");
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(entity));
             given(attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(DOCUMENT_ID))
                     .willReturn(List.of(attachment));
@@ -361,6 +360,8 @@ class CirculationServiceTest {
             verify(domainEventPublisher).publish(deleteEventCaptor.capture());
             assertThat(deleteEventCaptor.getValue().s3Keys()).containsExactly(
                     "circulation/attachments/100/minutes.pdf", "circulation/exports/100/export.pdf");
+            verify(storageQuotaService).recordDeletionIfCounted(StorageScopeType.TEAM, SCOPE_ID,
+                    StorageFeatureType.CIRCULATION, "circulation_attachments", 501L, USER_ID);
         }
 
         @Test
@@ -368,7 +369,7 @@ class CirculationServiceTest {
         void 文書削除_正常_イベント発行() {
             // Given
             CirculationDocumentEntity entity = createDraftDocument();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(entity));
 
             // When
@@ -425,7 +426,7 @@ class CirculationServiceTest {
             idField.set(entity, DOCUMENT_ID);
 
             DocumentResponse response = createDocumentResponse();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(entity));
             given(recipientRepository.countByDocumentId(DOCUMENT_ID)).willReturn(3L);
             given(documentRepository.save(any())).willReturn(entity);
@@ -457,40 +458,6 @@ class CirculationServiceTest {
     }
 
     @Nested
-    @DisplayName("addAttachment ACL")
-    class AddAttachmentAcl {
-
-        @Test
-        @DisplayName("正常系: 文書スコープと添付バインディングで保留 ACL を claim する")
-        void 添付追加時に正準scope_parent_bindingでACLをclaimする() {
-            CirculationDocumentEntity document = CirculationDocumentEntity.builder()
-                    .id(DOCUMENT_ID)
-                    .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).createdBy(USER_ID)
-                    .title("文書").body("本文").build();
-            CirculationAttachmentEntity saved = CirculationAttachmentEntity.builder()
-                    .id(501L).documentId(DOCUMENT_ID)
-                    .fileKey("circulation/TEAM/1/100/file.pdf")
-                    .originalFilename("file.pdf").fileSize(1024L).mimeType("application/pdf")
-                    .build();
-            CreateAttachmentRequest request = new CreateAttachmentRequest(
-                    saved.getFileKey(), "file.pdf", 1024L, "application/pdf");
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
-                    .willReturn(Optional.of(document));
-            given(attachmentRepository.save(any(CirculationAttachmentEntity.class))).willReturn(saved);
-
-            try (MockedStatic<SecurityUtils> securityUtils = mockStatic(SecurityUtils.class)) {
-                securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
-
-                circulationService.addAttachment(SCOPE_TYPE, SCOPE_ID, DOCUMENT_ID, request);
-            }
-
-            verify(storageAclService).claimPending(
-                    saved.getFileKey(), USER_ID, StorageAclScope.team(SCOPE_ID),
-                    new StorageAclContentReference("CIRCULATION_DOCUMENT", DOCUMENT_ID.toString()),
-                    new StorageAclAttachmentBinding("CIRCULATION_ATTACHMENT", saved.getId().toString()));
-        }
-    }
-    @Nested
     @DisplayName("添付削除のストレージライフサイクル")
     class AttachmentDeletionStorageLifecycle {
 
@@ -504,7 +471,7 @@ class CirculationServiceTest {
             CirculationAttachmentEntity attachment = CirculationAttachmentEntity.builder()
                     .id(501L).documentId(DOCUMENT_ID).fileKey("circulation/TEAM/1/100/file.pdf")
                     .originalFilename("file.pdf").fileSize(1024L).mimeType("application/pdf").build();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(document));
             given(attachmentRepository.findByIdAndDocumentId(501L, DOCUMENT_ID)).willReturn(Optional.of(attachment));
 
@@ -517,6 +484,8 @@ class CirculationServiceTest {
             verify(domainEventPublisher).publish(deleteEventCaptor.capture());
             assertThat(deleteEventCaptor.getValue().s3Keys()).containsExactly("circulation/TEAM/1/100/file.pdf");
             verify(r2StorageService, org.mockito.Mockito.never()).delete(org.mockito.ArgumentMatchers.anyString());
+            verify(storageQuotaService).recordDeletionIfCounted(StorageScopeType.TEAM, SCOPE_ID,
+                    StorageFeatureType.CIRCULATION, "circulation_attachments", 501L, USER_ID);
         }
     }
 
