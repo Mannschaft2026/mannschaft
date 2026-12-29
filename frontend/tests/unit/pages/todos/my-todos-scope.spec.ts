@@ -24,7 +24,7 @@ const server = vi.hoisted(() => ({
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn() }))
 const captureQuiet = vi.hoisted(() => vi.fn())
 const push = vi.hoisted(() => vi.fn())
-const showUndoToast = vi.hoisted(() => vi.fn<(options: { onUndo: () => Promise<void> }) => void>())
+const showUndoToast = vi.hoisted(() => vi.fn<(options: { summary: string, detail?: string, onUndo: () => Promise<void> }) => void>())
 
 mockNuxtImport('useApi', () => () => async (url: string, options: { method?: string, body?: unknown } = {}) => {
   const method = options.method ?? 'GET'
@@ -503,9 +503,44 @@ describe('一覧', () => {
     expect(calls().filter(c => c.method === 'DELETE').map(c => c.url)).toEqual(['/api/v1/todos/1'])
     expect(shown(w)).toEqual(['T2'])
     expect(push).not.toHaveBeenCalled()
+    expect(showUndoToast.mock.calls[0]![0].detail, '続けて消しても、どれを戻すのか分かる').toBe('T1')
     await showUndoToast.mock.calls[0]![0].onUndo()
     await flushPromises()
     expect(shown(w)).toEqual(['T1', 'T2'])
+  })
+
+  it('CMP-261227-0843: 元に戻すのに失敗したら、もう一度「元に戻す」を出し、やり直すと復活する', async () => {
+    rows = [row(1, 'PERSONAL')]
+    const w = await render()
+    await remove(w, 1)
+    intercept = () => { throw httpError(503) }
+    await showUndoToast.mock.calls[0]![0].onUndo()
+    intercept = null
+    expect(showUndoToast).toHaveBeenCalledTimes(2)
+    expect(showUndoToast.mock.calls[1]![0]).toMatchObject({ summary: '元に戻せませんでした', detail: 'T1' })
+    expect(notify.success).not.toHaveBeenCalled()
+    await showUndoToast.mock.calls[1]![0].onUndo()
+    await flushPromises()
+    expect(shown(w)).toEqual(['T1'])
+  })
+
+  it('CMP-261227-0843: 削除の送信中に押し直しても、要求は1回だけで失敗は出ない。失敗した後は押し直せる', async () => {
+    rows = [row(1, 'PERSONAL')]
+    const w = await render()
+    const slow = deferred()
+    intercept = () => slow.promise.then(() => { throw httpError(503) })
+    const deletes = () => calls().filter(c => c.method === 'DELETE').length
+    await remove(w, 1)
+    await remove(w, 1)
+    expect(deletes()).toBe(1)
+    intercept = null
+    slow.release()
+    await flushPromises()
+    expect(notify.error).toHaveBeenCalledTimes(1)
+    await remove(w, 1)
+    expect(deletes()).toBe(2)
+    expect(notify.error).toHaveBeenCalledTimes(1)
+    expect(shown(w)).toEqual([])
   })
 
   it('CMP-261227-0843: チーム・組織の行には削除ボタンが無い', async () => {

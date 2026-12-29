@@ -149,6 +149,7 @@ test.describe('タッチ端末（390px・ホバー無し）', () => {
     await during(page, 'DELETE', personalApi(todo), 204, () => deleteButton(page, todo).tap())
     await expect(myRow(page, todo)).toHaveCount(0)
     await expect(undoButton(page)).toBeVisible()
+    await expect(page.locator('.p-toast-message').filter({ hasText: todo.title }), '消した TODO の題名が通知に出る').toBeVisible()
     expect(isDeleted(todo), '削除後の deleted_at').toBe(true)
     await shot(page, 'd1-touch-undo')
 
@@ -193,6 +194,53 @@ test.describe('タッチ端末（390px・ホバー無し）', () => {
   })
 })
 
+test.describe('復元を妨げる操作（タッチ端末）', () => {
+  test('D-7: 通信が切れて元に戻せなくても、つながればやり直せる', async ({ browser }) => {
+    const todo = await seedPersonal('圏外で元に戻す')
+    const page = await openMyTodos(browser, world.admin, 'touch')
+    await during(page, 'DELETE', personalApi(todo), 204, () => deleteButton(page, todo).tap())
+    await page.context().setOffline(true)
+    try {
+      await undoButton(page).tap()
+      const failed = page.locator('.p-toast-message').filter({ hasText: '元に戻せませんでした' })
+      await expect(failed).toContainText(todo.title)
+      expect(isDeleted(todo)).toBe(true)
+      await page.context().setOffline(false)
+      await during(page, 'POST', `${personalApi(todo)}/restore`, 200, () => failed.getByTestId('undo-toast-button').tap())
+    }
+    finally {
+      await page.context().setOffline(false)
+    }
+    await loadMyTodos(page)
+    await expect(myRow(page, todo)).toBeVisible()
+    expect(isDeleted(todo)).toBe(false)
+  })
+
+  test('D-8: 削除ボタンと「元に戻す」を連打しても、要求は1回ずつで、失敗の通知は出ない', async ({ browser }) => {
+    const todo = await seedPersonal('連打')
+    const page = await openMyTodos(browser, world.admin, 'touch')
+    const restores: string[] = []
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().endsWith('/restore')) restores.push(request.url())
+    })
+    await page.route(`**${personalApi(todo)}`, async (route) => {
+      await new Promise(resolve => setTimeout(resolve, 1_000))
+      await route.continue()
+    })
+    const twice = (button: Locator) => button.evaluate(async (element: HTMLElement) => {
+      element.click()
+      await new Promise(resolve => setTimeout(resolve, 60))
+      element.click()
+    })
+    await during(page, 'DELETE', personalApi(todo), 204, () => twice(deleteButton(page, todo)))
+    await during(page, 'POST', `${personalApi(todo)}/restore`, 200, () => twice(undoButton(page)))
+    await expect(myRow(page, todo)).toBeVisible()
+    await expect(page.locator('.p-toast-message-error')).toHaveCount(0)
+    expect([deletes.length, restores.length]).toEqual([1, 1])
+    expect(isDeleted(todo)).toBe(false)
+  })
+})
+
 test.describe('PC', () => {
   test('D-4a: ホバー前から見えていて、押すと削除できる', async ({ browser }) => {
     const todo = await seedPersonal('PCで削除')
@@ -207,6 +255,33 @@ test.describe('PC', () => {
     await expect(myRow(page, todo)).toHaveCount(0)
     await expect(page).toHaveURL(`${FE}/todos`)
     expect(isDeleted(todo)).toBe(true)
+  })
+
+  test('D-6: 4列に並ぶ狭いカードでも、札・担当者・削除ボタンが重ならず、カードからはみ出さない', async ({ browser }) => {
+    const todos = [
+      await seedTodo(world.admin, null, '期限切れの用事', { dueDate: day(-1) }),
+      await seedPersonal('今日の用事'),
+    ]
+    const page = await openMyTodos(browser, world.admin, 'pc')
+    for (const todo of todos) {
+      const row = myRow(page, todo)
+      const parts: [string, Locator][] = [
+        ['状態の札', row.getByRole('button', { name: 'ステータスラベルを変更' })],
+        ['優先度の札', row.getByText('中', { exact: true })],
+        ['担当者', row.getByText(world.admin.nickname)],
+        ['削除ボタン', deleteButton(page, todo)],
+      ]
+      const card = (await row.boundingBox())!
+      const boxes = await Promise.all(parts.map(async ([name, part]) => ({ name, ...(await part.boundingBox())! })))
+      for (const [i, a] of boxes.entries()) {
+        expect(a.x + a.width, `${a.name}がカードに収まる`).toBeLessThanOrEqual(card.x + card.width)
+        for (const b of boxes.slice(i + 1)) {
+          const apart = a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
+          expect(apart, `${a.name}と${b.name}が重ならない`).toBe(true)
+        }
+      }
+    }
+    await shot(page, 'd6-pc-narrow')
   })
 
   for (const key of ['Enter', 'Space']) {
