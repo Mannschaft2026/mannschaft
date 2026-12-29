@@ -773,6 +773,23 @@ class WebhookAuthzContractIT extends AbstractMySqlIntegrationTest {
             assertThat(snapshot()).isEqualTo(before);
         }
 
+        @ParameterizedTest
+        @ValueSource(strings = {"/api/webhooks/endpoints", "/api/webhooks/incoming", "/api/api-keys"})
+        @DisplayName("作成: scopeId が無ければ、権限の確認より前に400で、行も増えない")
+        void 作成のscopeIdは必須(String path) throws Exception {
+            Map<String, Object> body = switch (path) {
+                case "/api/webhooks/endpoints" -> createEndpointBody(null);
+                case "/api/webhooks/incoming" -> createTokenBody(null);
+                default -> issueApiKeyBody(null);
+            };
+            String before = snapshot();
+            setAuthentication(adminAId);
+            mockMvc.perform(json(post(path), body)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_001"));
+            em.flush();
+            assertThat(snapshot()).isEqualTo(before);
+        }
+
         @Test
         @DisplayName("Service を直接呼んでも、scopeType が null なら COMMON_001")
         void Serviceの一覧もnullを拒否する() {

@@ -67,6 +67,14 @@ class WebhookSlackBodyTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"\u200E", "\u200F", "\u061C", "\u202A", "\u202E", "\u2066", "\u2069"})
+    @DisplayName("文字の向きを変える記号は、目に見えない単独の記号も空白にする")
+    void 向きを変える記号は空白(String mark) throws Exception {
+        assertThat(slack(WebhookEventType.EVENT_CREATED, "TEAM", "青" + mark + "組", "夏" + mark + "祭り"))
+                .startsWith("[青 組] イベントの公開「夏 祭り」\n");
+    }
+
+    @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"", " ", "\n"})
     @DisplayName("題名が無い・空のときは、かぎ括弧ごと出さない")

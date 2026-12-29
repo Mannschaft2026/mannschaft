@@ -269,6 +269,19 @@ class SupportAccessHttpIT extends AbstractFlywaySchemaIntegrationTest {
     }
 
     @Test
+    @DisplayName("S4 代理中は送信 Webhook の一覧・取得・配信ログ（宛先の URL は資格情報に当たる）を GET でも 004 で拒否する")
+    void S4_送信Webhookは代理中GETでも拒否() throws Exception {
+        UUID grantId = approvedStartedGrant(operatorId, targetId);
+
+        for (String path : new String[]{"/api/webhooks/endpoints?scopeType=TEAM&scopeId=1",
+                "/api/webhooks/endpoints/1", "/api/webhooks/endpoints/1/deliveries"}) {
+            MvcResult r = mvc.perform(get(path).with(operator()).header(HEADER, grantId.toString())).andReturn();
+            assertThat(r.getResponse().getStatus()).as(path).isEqualTo(403);
+            assertThat(errorCode(r)).as(path).contains("SUPPORT_ACCESS_004");
+        }
+    }
+
+    @Test
     @DisplayName("S5 本人が保護者同意待ち・凍結なら、許可が有効でも代理閲覧は 403（本人の状態ゲートが毎回効く）")
     void S5_本人の状態ゲート() throws Exception {
         for (UserEntity.UserStatus status : new UserEntity.UserStatus[]{
