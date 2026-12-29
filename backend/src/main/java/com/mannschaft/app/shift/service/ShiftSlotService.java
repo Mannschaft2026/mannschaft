@@ -634,8 +634,12 @@ public class ShiftSlotService {
         scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, expectedTeamId,
                 expectedGeneration, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
         ShiftSlotEntity entity = findSlotOrThrow(slotId);
-        lockExpectedParentForUpdate(entity.getScheduleId(), expectedTeamId, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+        ShiftScheduleEntity parent = lockExpectedParentForUpdate(
+                entity.getScheduleId(), expectedTeamId, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
         publicationReservations.requireNoActiveReservationForSlotMutation(entity.getScheduleId());
+        if (parent.getStatus() == ShiftScheduleStatus.PUBLISHED || parent.getStatus() == ShiftScheduleStatus.ARCHIVED) {
+            throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
+        }
         // 枠で削除日時を一度だけ確定し、配下の希望・割当へ同じDB値をコピーする。
         if (slotRepository.softDeleteById(slotId) != 1) {
             throw new BusinessException(ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
