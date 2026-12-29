@@ -7,11 +7,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.http.MediaType;
 
 import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
  * CMP-261227-0758 試練: 回覧の添付の presign・登録・削除を、誰が・いつできるか（AC-1・AC-2・AC-3）。
@@ -63,8 +65,7 @@ class CirculationAttachmentUploadPermissionIT extends AbstractCirculationAttachm
 
         Response registered = register(actor, documentId, temporaryKey, PDF, 1234L);
         assertStatus(registered, 201);
-        assertThat(data(registered).path("fileKey").asText()).as("登録後は確定キー")
-                .isEqualTo(confirmedKey(temporaryKey));
+        assertConfirmedKeyOf(temporaryKey, data(registered).path("fileKey").asText());
         Long attachmentId = data(registered).path("id").asLong();
         DbState after = state(scope, documentId);
         assertThat(after.attachmentIds()).containsExactly(attachmentId);
@@ -169,6 +170,42 @@ class CirculationAttachmentUploadPermissionIT extends AbstractCirculationAttachm
         assertError(performInvalid(op, scope, scope.recipient(), active), 403, "COMMON_002");
         assertError(performInvalid(op, scope, scope.admin(), active), 409, "CIRCULATION_005");
         assertError(performInvalid(op, scope, scope.admin(), newDraft(scope)), 400, "CIRCULATION_027");
+    }
+
+    @ParameterizedTest(name = "{displayName} [{0} の {1}]")
+    @MethodSource("malformed")
+    @DisplayName("判定順: 形の検証（1バイト未満・名前なし）は先に 400。存在しない回覧・読めない回覧・回覧中・下書きで応答が同じ")
+    void 形の検証の応答は回覧の有無や状態を漏らさない(Op op, String body) throws Exception {
+        Scope scope = newScope("TEAM");
+        Long outsider = newScope("TEAM").admin();
+        Long active = newDocument(scope, CirculationStatus.ACTIVE, scope.creator(), scope.recipient());
+        Long draft = newDraft(scope);
+
+        Response absent = sendRaw(op, scope.admin(), ABSENT_DOCUMENT_ID, body);
+
+        assertStatus(absent, 400);
+        assertThat(sendRaw(op, outsider, active, body)).as("他テナントから見た回覧中").isEqualTo(absent);
+        assertThat(sendRaw(op, outsider, draft, body)).as("他テナントから見た下書き").isEqualTo(absent);
+        assertThat(sendRaw(op, scope.member(), draft, body)).as("あて先外から見た下書き").isEqualTo(absent);
+        assertThat(sendRaw(op, scope.admin(), active, body)).as("管理者から見た回覧中").isEqualTo(absent);
+        assertThat(sendRaw(op, scope.admin(), draft, body)).as("管理者から見た下書き").isEqualTo(absent);
+        assertThat(state(scope, draft).acls()).isEmpty();
+    }
+
+    static Stream<Arguments> malformed() {
+        String presign = "{\"fileName\":%s,\"contentType\":\"application/pdf\",\"fileSize\":%d}";
+        String register = "{\"fileKey\":\"tmp/circulation/TEAM/1/2/x\",\"originalFilename\":%s,"
+                + "\"mimeType\":\"application/pdf\",\"fileSize\":%d}";
+        return Stream.of(
+                Arguments.of(Op.PRESIGN, presign.formatted("\"議事録.pdf\"", 0)),
+                Arguments.of(Op.PRESIGN, presign.formatted("null", 1)),
+                Arguments.of(Op.REGISTER, register.formatted("\"議事録.pdf\"", 0)),
+                Arguments.of(Op.REGISTER, register.formatted("null", 1)));
+    }
+
+    private Response sendRaw(Op op, Long actor, Long documentId, String body) throws Exception {
+        String path = "/api/v1/circulations/{documentId}/attachments" + (op == Op.PRESIGN ? "/upload-url" : "");
+        return call(actor, post(path, documentId).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     /** 許可外の形式で、容量も超えている要求。 */

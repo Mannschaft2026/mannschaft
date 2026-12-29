@@ -14,23 +14,20 @@ import java.util.Optional;
 /**
  * 回覧の添付の登録（presign → PUT の後の確定。CMP-261227-0758）。
  *
- * <p>保存先への問い合わせ・コピーの間に DB の接続とロックを握らないよう、このクラスはトランザクションを開かず、
+ * <p>保存先への問い合わせ・コピー・削除の間に DB の接続とロックを握らないよう、このクラスはトランザクションを開かず、
  * DB の手順だけを {@link CirculationAttachmentRegistrar} の短いトランザクションに任せる。トランザクションの中から
  * 呼ばないこと。</p>
  *
  * <ol>
  *   <li>権限・状態・上限・台帳・容量を検査する（通らない要求ではコピーしない）</li>
- *   <li>一時側の実体の大きさを確かめ、確定キーへコピーし、コピー後の大きさも確かめる</li>
- *   <li>文書の行のロックの下で検査し直し、登録を確定する。確定できなければコピー先を消す</li>
- *   <li>確定した後に確定キーの実体を確かめ、無ければ一時側からコピーし直す（{@link #ensureConfirmedObject}）</li>
- *   <li>最後に一時側を消す</li>
+ *   <li>一時側の実体の大きさを確かめ、<b>この試行だけの確定キー</b>へコピーし、コピー後の大きさも確かめる</li>
+ *   <li>文書の行のロックの下で検査し直し、登録を確定する。同じ一時キーが登録済みなら、その添付を返す</li>
+ *   <li>自分のコピーが登録されなければ消す。登録できたら一時側を消す</li>
  * </ol>
  *
- * <p>4 と 5 の順が、同じ fileKey の同時登録で実体を失わないための要。2つの要求 A・B は同じ確定キーへコピーするので、
- * A が登録に失敗して後始末でコピー先を消した後に、B が登録を確定し得る。A の後始末と B の確定は文書の行のロックで
- * 直列になり、登録済みの行があれば後始末は消さない。よって B の確定より後に確定キーが消えることは無く、確定後に一度
- * 確かめれば足りる。一時側はその確認まで残っているので、コピーし直せる。確認の前に落ちた場合も、同じ fileKey の再送が
- * 登録済みの添付を見つけて 4 からやり直す。</p>
+ * <p>どの要求も自分だけのキーに書き、自分だけのキーを消すので、同じ一時キーの要求が何件重なっても、登録済みの実体は
+ * 上書きも削除もされない。登録を確定した後に行うのは不要な実体の削除だけで、その失敗は登録の結果を変えない
+ * （残った実体は配布には使われない）。</p>
  */
 @Slf4j
 @Service
@@ -49,93 +46,88 @@ public class CirculationAttachmentRegistrationService {
      * @return 登録した添付（fileKey は確定キー）
      */
     public AttachmentResponse register(Long documentId, Long actorId, CreateAttachmentRequest request) {
-        String temporaryKey = request.getFileKey();
-        CirculationAttachmentRegistrar.Preflight preflight = registrar.preflight(documentId, actorId, request);
-        AttachmentResponse registered = preflight.registered().orElseGet(() ->
-                copyAndRegister(documentId, actorId, preflight.confirmedKey(), request));
-        ensureConfirmedObject(documentId, temporaryKey, registered);
-        deleteTemporaryObject(temporaryKey);
+        AttachmentResponse registered = registrar.preflight(documentId, actorId, request)
+                .orElseGet(() -> copyAndRegister(documentId, actorId, request));
+        deleteQuietly(request.getFileKey(), "登録済みの添付の一時側");
         return registered;
     }
 
-    private AttachmentResponse copyAndRegister(Long documentId, Long actorId, String confirmedKey,
-                                               CreateAttachmentRequest request) {
+    private AttachmentResponse copyAndRegister(Long documentId, Long actorId, CreateAttachmentRequest request) {
         String temporaryKey = request.getFileKey();
-        long fileSize = request.getFileSize();
+        String copiedKey = CirculationAttachmentStorage.newConfirmedKey(temporaryKey);
         try {
-            requireUploadedObject(temporaryKey, fileSize);
+            copyVerified(temporaryKey, copiedKey, request.getFileSize());
         } catch (RuntimeException e) {
-            // 同じキーの別の要求が登録を終えて一時側を消した直後なら、その添付を返す
-            return registrar.findRegistered(documentId, confirmedKey).orElseThrow(() -> e);
+            deleteQuietly(copiedKey, "コピーを終えられなかったコピー先");
+            // 同じ一時キーの別の要求が登録を終えて一時側を消した後なら、その添付を返す
+            return findRegistered(documentId, temporaryKey, e).orElseThrow(() -> e);
         }
+        AttachmentResponse registered;
         try {
-            copyToConfirmed(temporaryKey, confirmedKey, fileSize);
+            registered = registrar.register(documentId, actorId, copiedKey, request);
         } catch (RuntimeException e) {
-            return discardCopy(documentId, confirmedKey, e).orElseThrow(() -> e);
+            registered = settleFailedRegistration(documentId, temporaryKey, copiedKey, e);
         }
+        if (!registered.getFileKey().equals(copiedKey)) {
+            deleteQuietly(copiedKey, "同じ一時キーが先に登録されていたコピー先");
+        }
+        return registered;
+    }
+
+    /**
+     * 登録の失敗の後始末。コミットの応答だけが失われて実際には確定していることがあるので、自分のコピーが登録されて
+     * いないのを確かめてから消す。確かめられなければ、登録済みの実体を消さないよう残して記録する。
+     */
+    private AttachmentResponse settleFailedRegistration(Long documentId, String temporaryKey, String copiedKey,
+                                                        RuntimeException cause) {
+        Optional<AttachmentResponse> committed;
         try {
-            return registrar.register(documentId, actorId, confirmedKey, request);
-        } catch (RuntimeException e) {
-            discardCopy(documentId, confirmedKey, e);
-            throw e;
+            committed = registrar.findRegistered(documentId, temporaryKey)
+                    .filter(attachment -> attachment.getFileKey().equals(copiedKey));
+        } catch (RuntimeException lookupFailure) {
+            log.error("登録の成否を確かめられないためコピー先を残します: documentId={}, fileKey={}",
+                    documentId, copiedKey, lookupFailure);
+            cause.addSuppressed(lookupFailure);
+            throw cause;
+        }
+        if (committed.isEmpty()) {
+            deleteQuietly(copiedKey, "登録できなかったコピー先");
+            throw cause;
+        }
+        return committed.get();
+    }
+
+    private Optional<AttachmentResponse> findRegistered(Long documentId, String temporaryKey, RuntimeException cause) {
+        try {
+            return registrar.findRegistered(documentId, temporaryKey);
+        } catch (RuntimeException lookupFailure) {
+            cause.addSuppressed(lookupFailure);
+            throw cause;
         }
     }
 
-    /** 登録が確定した添付の実体が確定キーにあることを確かめ、無ければ一時側から戻す。 */
-    private void ensureConfirmedObject(Long documentId, String temporaryKey, AttachmentResponse registered) {
-        String confirmedKey = registered.getFileKey();
-        if (r2StorageService.objectExists(confirmedKey)) {
-            return;
-        }
-        log.warn("登録した添付の実体が無いためコピーし直す: documentId={}, attachmentId={}",
-                documentId, registered.getId());
-        try {
-            requireUploadedObject(temporaryKey, registered.getFileSize());
-            copyToConfirmed(temporaryKey, confirmedKey, registered.getFileSize());
-        } catch (RuntimeException e) {
-            // 同時に来た同じ要求がコピーし直して一時側を消した場合は、実体がそろっているので成功とする
-            if (!r2StorageService.objectExists(confirmedKey)
-                    || r2StorageService.getObjectSize(confirmedKey) != registered.getFileSize()) {
-                throw e;
-            }
-        }
-        // 欠けていた理由が添付や回覧の削除だったなら、戻した実体を残さない
-        registrar.discardUnlessRegistered(documentId, confirmedKey);
-    }
-
-    private void requireUploadedObject(String temporaryKey, long expectedSize) {
-        if (!r2StorageService.objectExists(temporaryKey)
-                || r2StorageService.getObjectSize(temporaryKey) != expectedSize) {
+    private void copyVerified(String temporaryKey, String copiedKey, long expectedSize) {
+        if (!r2StorageService.objectExists(temporaryKey)) {
             throw new BusinessException(CirculationErrorCode.ATTACHMENT_OBJECT_MISMATCH);
         }
-    }
-
-    private void copyToConfirmed(String temporaryKey, String confirmedKey, long expectedSize) {
-        r2StorageService.copyObject(temporaryKey, confirmedKey);
+        requireSize(temporaryKey, expectedSize);
+        r2StorageService.copyObject(temporaryKey, copiedKey);
         // 一時側は確認の後でも同じ URL で上書きできるので、コピーした後の実体でも確かめる
-        if (r2StorageService.getObjectSize(confirmedKey) != expectedSize) {
+        requireSize(copiedKey, expectedSize);
+    }
+
+    private void requireSize(String key, long expectedSize) {
+        if (r2StorageService.getObjectSize(key) != expectedSize) {
             throw new BusinessException(CirculationErrorCode.ATTACHMENT_OBJECT_MISMATCH);
         }
     }
 
-    /** コピー先の後始末。後始末の失敗は記録し、呼び出し元には元の失敗を返す。 */
-    private Optional<AttachmentResponse> discardCopy(Long documentId, String confirmedKey, RuntimeException cause) {
+    /** 不要になった実体を消す。消せなくても、登録の結果（成功・元の失敗）は変えない。 */
+    private void deleteQuietly(String key, String description) {
         try {
-            return registrar.discardUnlessRegistered(documentId, confirmedKey);
-        } catch (RuntimeException cleanupFailure) {
-            log.error("登録できなかった添付のコピー先を消せませんでした: documentId={}, fileKey={}",
-                    documentId, confirmedKey, cleanupFailure);
-            cause.addSuppressed(cleanupFailure);
-            return Optional.empty();
-        }
-    }
-
-    /** 登録は済んでいるので、一時側を消せなくても登録は成功とする（残っても配布には使われず、使用量にも数えない）。 */
-    private void deleteTemporaryObject(String temporaryKey) {
-        try {
-            r2StorageService.delete(temporaryKey);
+            r2StorageService.delete(key);
         } catch (RuntimeException e) {
-            log.warn("登録済みの添付の一時側を消せませんでした: fileKey={}", temporaryKey, e);
+            log.warn("不要になった実体を消せませんでした（{}）: fileKey={}", description, key, e);
         }
     }
 }

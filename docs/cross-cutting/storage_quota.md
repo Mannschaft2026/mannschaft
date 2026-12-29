@@ -371,7 +371,7 @@ POST /api/v1/circulations/{documentId}/attachments/upload-url
   → storageQuotaService.checkQuota(TEAM, teamId, fileSize)  // 事前チェック
   → 一時キー（tmp/circulation/...。計量しない）への Presigned URL を発行
 POST /api/v1/circulations/{documentId}/attachments
-  → R2 で実体の大きさを確かめ、確定キー（circulation/...）へコピー（トランザクションの外）
+  → R2 で実体の大きさを確かめ、試行ごとの確定キー（circulation/.../{uuid}/{試行の uuid}）へコピー（トランザクションの外）
   → 文書の行をロックし、circulation_attachments に INSERT
   → storageQuotaService.recordUploadWithinQuota(TEAM, teamId, fileSize, CIRCULATION,
                                       "circulation_attachments", attachmentId, userId)  // 契約行のロックの下で判定と加算
@@ -778,7 +778,7 @@ Phase 8 でチーム・組織ごとの GB 課金を実施するには、ドリ�
 - **対象クラス**（以下を修正）:
   - `ChatUploadController`: `"chat/" + UUID` → `"chat/" + scopeType + "/" + scopeId + "/" + UUID`
   - `SharedFileService`: presign API をサーバー生成に変更（OQ-4 決定）。`"files/" + UUID` → `"files/" + scopeType + "/" + scopeId + "/" + UUID`。フロントエンドは返却された `fileKey` をそのまま使う
-  - `CirculationAttachmentService`: `"circulation/{documentId}/{uuid}"` → `"circulation/{scopeType}/{scopeId}/{documentId}/{uuid}"`（CMP-261227-0758 以降、アップロード先は先頭に `tmp/` を付けた一時キーで、登録時にこのキーへコピーする。命名は `CirculationAttachmentStorage`）
+  - `CirculationAttachmentService`: `"circulation/{documentId}/{uuid}"` → `"circulation/{scopeType}/{scopeId}/{documentId}/{uuid}"`（CMP-261227-0758 以降、アップロード先は先頭に `tmp/` を付けた一時キーで、登録時に、このキーの下へ試行ごとの UUID を足した `circulation/{scopeType}/{scopeId}/{documentId}/{uuid}/{試行の uuid}` へコピーする。スコープの位置は変わらないので、移行の旧パス判定とドリフト検出の走査はそのまま使える。命名は `CirculationAttachmentStorage`）
   - `ScheduleMediaService`: `"schedules/{scheduleId}/{uuid}"` → `"schedules/{scopeType}/{scopeId}/{scheduleId}/{uuid}"`
   - `TimetableSlotUserNoteAttachmentService`: `"user/{userId}/timetable-notes/"` → `"user/PERSONAL/{userId}/timetable-notes/"`
   - `BulletinAttachmentService`（未実装）: 実装時から `"bulletin/{scopeType}/{scopeId}/{uuid}"` で作成

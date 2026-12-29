@@ -7,6 +7,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Connection;
@@ -30,6 +34,9 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
  * CMP-261227-0758 試練: 添付の登録・削除と、配布開始・取消・回覧の削除・別の登録との競合（AC-7・AC-20）と、
@@ -44,6 +51,8 @@ import static org.awaitility.Awaitility.await;
 class CirculationAttachmentUploadConcurrencyIT extends AbstractCirculationAttachmentFlowIT {
 
     private static final long WAIT_SECONDS = 60;
+    private static final String RECIPIENTS = "/api/v1/circulations/{documentId}/recipients";
+    private static final String STAMP = "/api/v1/circulations/{documentId}/stamp";
 
     private final ExecutorService pool = Executors.newFixedThreadPool(3);
 
@@ -311,7 +320,155 @@ class CirculationAttachmentUploadConcurrencyIT extends AbstractCirculationAttach
         await("一時側の実体が消える").atMost(Duration.ofSeconds(5)).pollInterval(Duration.ofMillis(50))
                 .until(() -> !storage.exists(file.fileKey()));
         await("確定側の実体は消えないまま").during(Duration.ofMillis(500)).atMost(Duration.ofSeconds(5))
-                .until(() -> storage.exists(confirmedKey(file.fileKey())));
+                .until(() -> storage.confirmedKeys().equals(
+                        Set.of(data(responses.get(0)).path("fileKey").asText())));
+    }
+
+    // ─── 文書を書き換えるほかの操作と、添付の登録・配布開始・回覧の削除 ───────
+
+    /** 文書の行を書き換える、添付以外の操作。 */
+    enum Edit {
+        UPDATE, ADD_RECIPIENT, REMOVE_RECIPIENT, COMMENT;
+
+        int successStatus() {
+            return switch (this) {
+                case UPDATE -> 200;
+                case REMOVE_RECIPIENT -> 204;
+                case ADD_RECIPIENT, COMMENT -> 201;
+            };
+        }
+    }
+
+    @ParameterizedTest(name = "{displayName} [{0}]")
+    @EnumSource(Edit.class)
+    @DisplayName("AC-1/AC-7 登録の確定の途中に来た本文更新・あて先の増減・コメントは、添付の件数を古い値へ戻さない")
+    void 登録と交差した編集は件数を戻さない(Edit edit) throws Exception {
+        Scope scope = newScope("TEAM");
+        Long documentId = newDocument(scope, CirculationStatus.DRAFT, scope.creator(), scope.recipient(),
+                scope.deputy());
+        Pending file = uploaded(scope, documentId, scope.creator(), PDF, 100L);
+
+        MidRegistration result = duringRegistration(scope, documentId, file, () -> edit(edit, scope, documentId));
+
+        assertStatus(result.registration(), 201);
+        assertStatus(result.rival(), edit.successStatus());
+        DbState after = state(scope, documentId);
+        assertThat(after.attachmentIds()).hasSize(1);
+        assertThat(after.attachmentCount()).as("attachment_count と行数").isEqualTo(1);
+        assertThat(after.status()).isEqualTo("DRAFT");
+        assertEdited(edit, documentId);
+    }
+
+    @ParameterizedTest(name = "{displayName} [{0}]")
+    @EnumSource(Edit.class)
+    @DisplayName("AC-7 配布開始が確定する直前に来た本文更新は 409、あて先の増減・コメントは通り、どれも下書きへ戻さない")
+    void 配布開始と交差した編集は状態を戻さない(Edit edit) throws Exception {
+        Scope scope = newScope("TEAM");
+        Long documentId = newDocument(scope, CirculationStatus.DRAFT, scope.creator(), scope.recipient(),
+                scope.deputy());
+        seedLegacyAttachment(scope, documentId, 10L);
+
+        Race race = race(documentId, () -> documentAction(scope, scope.admin(), documentId, "activate"),
+                () -> edit(edit, scope, documentId));
+
+        assertStatus(race.first(), 200);
+        DbState after = state(scope, documentId);
+        assertThat(after.status()).as("配布開始が巻き戻らない").isEqualTo("ACTIVE");
+        assertThat(after.attachmentCount()).isEqualTo(1);
+        if (edit == Edit.UPDATE) {
+            assertError(race.second(), 409, "CIRCULATION_005");
+            assertThat(column(documentId, "title")).isEqualTo("0758 回覧");
+        } else {
+            assertStatus(race.second(), edit.successStatus());
+            assertEdited(edit, documentId);
+        }
+    }
+
+    @ParameterizedTest(name = "{displayName} [{0}]")
+    @EnumSource(Edit.class)
+    @DisplayName("AC-7 回覧の削除が確定する直前に来た本文更新・あて先の増減・コメントは、削除した回覧を復活させない")
+    void 削除と交差した編集は回覧を復活させない(Edit edit) throws Exception {
+        Scope scope = newScope("TEAM");
+        Long documentId = newDocument(scope, CirculationStatus.DRAFT, scope.creator(), scope.recipient(),
+                scope.deputy());
+
+        Race race = race(documentId, () -> deleteDocument(scope, scope.admin(), documentId),
+                () -> edit(edit, scope, documentId));
+
+        assertStatus(race.first(), 204);
+        assertThat(state(scope, documentId).deleted()).as("削除した回覧が復活しない").isTrue();
+        if (edit != Edit.COMMENT) {
+            assertError(race.second(), 404, "CIRCULATION_001");
+        }
+    }
+
+    @ParameterizedTest(name = "{displayName} [{0}]")
+    @ValueSource(strings = {"skip", "adminSkip", "correct"})
+    @DisplayName("あて先の削除と、同じあて先のスキップ・強制スキップ・押印訂正は、どちらも文書の行から順にロックする（逆順で止まらない）")
+    void あて先の削除と受信者の操作のロック順(String action) throws Exception {
+        Scope scope = newScope("TEAM");
+        Long documentId = newDocument(scope, CirculationStatus.ACTIVE, scope.creator(), scope.recipient());
+        if ("correct".equals(action)) {
+            jdbc.update("UPDATE circulation_recipients SET status = 'STAMPED', stamped_at = NOW() "
+                    + "WHERE document_id = ?", documentId);
+            jdbc.update("UPDATE circulation_documents SET stamped_count = 1 WHERE id = ?", documentId);
+        }
+
+        // 後続が文書より先にあて先の行を取りに行くと、文書の行のロック待ちが観測できず、ここで時間切れになる
+        Race race = race(documentId,
+                () -> call(scope.admin(), delete(RECIPIENTS + "/{recipientId}", documentId,
+                        recipientId(documentId, scope.recipient()))),
+                () -> switch (action) {
+                    case "skip" -> call(scope.recipient(), post(STAMP + "/skip", documentId));
+                    case "adminSkip" -> call(scope.admin(), jsonBody(
+                            post(RECIPIENTS + "/{userId}/skip", documentId, scope.recipient()),
+                            "{\"reason\":\"退会したため\"}"));
+                    default -> call(scope.recipient(), jsonBody(post(STAMP + "/correct", documentId),
+                            "{\"reason\":\"押し間違い\"}"));
+                });
+
+        assertStatus(race.first(), 204);
+        assertThat(race.second().status()).as(race.second().body()).isEqualTo(404);
+        assertThat(state(scope, documentId).status()).isEqualTo("ACTIVE");
+        assertThat(column(documentId, "total_recipient_count")).isEqualTo("0");
+    }
+
+    private Response edit(Edit edit, Scope scope, Long documentId) throws Exception {
+        return switch (edit) {
+            case UPDATE -> call(scope.admin(), jsonBody(
+                    patch("/api/v1/teams/{teamId}/circulations/{documentId}", scope.id(), documentId),
+                    "{\"title\":\"改題\"}"));
+            case ADD_RECIPIENT -> call(scope.admin(), jsonBody(post(RECIPIENTS, documentId),
+                    "{\"recipients\":[{\"userId\":" + scope.member() + ",\"sortOrder\":2}]}"));
+            case REMOVE_RECIPIENT -> call(scope.admin(), delete(RECIPIENTS + "/{recipientId}", documentId,
+                    recipientId(documentId, scope.deputy())));
+            case COMMENT -> call(scope.creator(), jsonBody(
+                    post("/api/v1/circulations/{documentId}/comments", documentId), "{\"body\":\"確認お願いします\"}"));
+        };
+    }
+
+    private void assertEdited(Edit edit, Long documentId) {
+        assertThat(column(documentId, "title")).isEqualTo(edit == Edit.UPDATE ? "改題" : "0758 回覧");
+        assertThat(column(documentId, "comment_count")).isEqualTo(edit == Edit.COMMENT ? "1" : "0");
+        assertThat(column(documentId, "total_recipient_count")).isEqualTo(switch (edit) {
+            case ADD_RECIPIENT -> "3";
+            case REMOVE_RECIPIENT -> "1";
+            default -> "2";
+        });
+    }
+
+    private String column(Long documentId, String name) {
+        return jdbc.queryForObject("SELECT " + name + " FROM circulation_documents WHERE id = ?", String.class,
+                documentId);
+    }
+
+    private Long recipientId(Long documentId, Long userId) {
+        return jdbc.queryForObject("SELECT id FROM circulation_recipients WHERE document_id = ? AND user_id = ?",
+                Long.class, documentId, userId);
+    }
+
+    private static MockHttpServletRequestBuilder jsonBody(MockHttpServletRequestBuilder request, String body) {
+        return request.contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
     // ─── 走らせ方 ─────────────────────────────────

@@ -78,9 +78,9 @@ public interface CirculationDocumentRepository extends JpaRepository<Circulation
     /**
      * 文書の行を悲観ロックして取得する（CMP-261227-0758）。
      *
-     * <p>配布開始・取消・文書削除・添付の登録・添付削除は、トランザクションの<b>最初の照会</b>として呼ぶこと。
-     * 先に同じトランザクションで文書を読んでいると、待機中に確定した変更が永続化コンテキストの古い値に隠れる。
-     * ロックの順は 文書 → 添付 → storage_acls → 容量の契約行。</p>
+     * <p>本文更新・配布開始・取消・文書削除・あて先の増減・添付の登録と削除・押印のスキップと訂正は、トランザクションの
+     * <b>最初の照会</b>として呼ぶこと。先に同じトランザクションで文書を読んでいると、待機中に確定した変更が
+     * 永続化コンテキストの古い値に隠れる。ロックの順は 文書 → あて先・添付 → storage_acls → 容量の契約行。</p>
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT d FROM CirculationDocumentEntity d WHERE d.id = :id")

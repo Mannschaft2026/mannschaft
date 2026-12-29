@@ -44,6 +44,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -273,10 +274,11 @@ abstract class AbstractCirculationAttachmentFlowIT extends AbstractMySqlIntegrat
         return new StorageAclContentReference("CIRCULATION_DOCUMENT", documentId.toString());
     }
 
-    /** 一時キーから決まる確定キー（{@code tmp/} を除いたもの）。 */
-    protected static String confirmedKey(String temporaryKey) {
+    /** 確定キーが、この一時キーの {@code tmp/} を除いた下の、試行ごとの UUID であること。 */
+    protected static void assertConfirmedKeyOf(String temporaryKey, String confirmedKey) {
         assertThat(temporaryKey).startsWith("tmp/");
-        return temporaryKey.substring("tmp/".length());
+        assertThat(confirmedKey).matches(
+                Pattern.quote(temporaryKey.substring("tmp/".length()) + "/") + "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
     }
 
     protected void setPlanBytes(Scope scope, long includedBytes) {
@@ -366,7 +368,7 @@ abstract class AbstractCirculationAttachmentFlowIT extends AbstractMySqlIntegrat
     }
 
     /** {@code userId} が null なら未ログイン。 */
-    private Response call(Long userId, MockHttpServletRequestBuilder request) throws Exception {
+    protected Response call(Long userId, MockHttpServletRequestBuilder request) throws Exception {
         MvcResult result = mockMvc.perform(userId == null ? request : request.with(user(userId.toString())))
                 .andReturn();
         return new Response(result.getResponse().getStatus(),

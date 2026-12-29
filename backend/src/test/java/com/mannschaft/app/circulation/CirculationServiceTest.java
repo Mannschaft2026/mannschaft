@@ -207,7 +207,7 @@ class CirculationServiceTest {
             CirculationDocumentEntity entity = createDraftDocument();
             DocumentResponse response = createDocumentResponse();
 
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(entity));
             given(documentRepository.save(entity)).willReturn(entity);
             given(circulationMapper.toDocumentResponse(entity)).willReturn(response);
@@ -227,7 +227,7 @@ class CirculationServiceTest {
 
             CirculationDocumentEntity entity = createActiveDocument();
 
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(entity));
 
             // When & Then

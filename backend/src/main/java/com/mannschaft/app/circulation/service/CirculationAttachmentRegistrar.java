@@ -10,7 +10,6 @@ import com.mannschaft.app.circulation.repository.CirculationAttachmentRepository
 import com.mannschaft.app.circulation.repository.CirculationDocumentRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
-import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.common.storage.quota.StorageQuotaService;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
@@ -41,30 +40,23 @@ class CirculationAttachmentRegistrar {
     private final ContentVisibilityChecker contentVisibilityChecker;
     private final StorageAclService storageAclService;
     private final StorageQuotaService storageQuotaService;
-    private final R2StorageService r2StorageService;
 
     /**
-     * コピーの前の検査の結果。
+     * ロックを取らずに一通り検査し、通らない要求で保存先のコピーをしないようにする。確定の判定は {@link #register}。
      *
-     * @param confirmedKey 確定キー
-     * @param registered   同じキーで登録済みの添付（無ければ空＝コピーして登録する）
+     * @return 同じ一時キーで登録済みの添付（無ければ空＝コピーして登録する）
      */
-    record Preflight(String confirmedKey, Optional<AttachmentResponse> registered) {
-    }
-
-    /** ロックを取らずに一通り検査し、通らない要求で保存先のコピーをしないようにする。確定の判定は {@link #register}。 */
     @Transactional
-    public Preflight preflight(Long documentId, Long actorId, CreateAttachmentRequest request) {
+    public Optional<AttachmentResponse> preflight(Long documentId, Long actorId, CreateAttachmentRequest request) {
         CirculationDocumentEntity document = documentRepository.findById(documentId).orElse(null);
         CirculationAttachmentRules.requireManager(document, actorId, scopeContentAccessGate, contentVisibilityChecker);
         CirculationAttachmentRules.requireAddable(document);
         List<CirculationAttachmentEntity> attachments =
                 attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(documentId);
         String temporaryKey = request.getFileKey();
-        String confirmedKey = CirculationAttachmentStorage.confirmedKeyOf(temporaryKey);
-        Optional<AttachmentResponse> registered = findByKey(attachments, confirmedKey);
+        Optional<AttachmentResponse> registered = findByTemporaryKey(attachments, temporaryKey);
         if (registered.isPresent()) {
-            return new Preflight(confirmedKey, registered);
+            return registered;
         }
         CirculationAttachmentRules.requireWithinLimits(attachments, request.getMimeType(), request.getFileSize());
         String presignedType = storageAclService.requirePendingContentType(temporaryKey, actorId,
@@ -73,12 +65,14 @@ class CirculationAttachmentRegistrar {
             throw new BusinessException(CirculationErrorCode.ATTACHMENT_OBJECT_MISMATCH);
         }
         CirculationAttachmentStorage.checkQuota(storageQuotaService, document, request.getFileSize());
-        return new Preflight(confirmedKey, Optional.empty());
+        return Optional.empty();
     }
 
     /**
      * 文書の行をロックし、最新の状態で検査し直してから、添付の行・台帳の束縛・使用量・件数を1つの取引で確定する。
-     * 同じキーが先に登録されていれば、その添付を返す（再送に冪等）。
+     * 同じ一時キーが先に登録されていれば、その添付を返す（再送に冪等）。
+     *
+     * @param confirmedKey この試行がコピーした確定キー（{@link CirculationAttachmentStorage#newConfirmedKey}）
      */
     @Transactional
     public AttachmentResponse register(Long documentId, Long actorId, String confirmedKey,
@@ -88,7 +82,7 @@ class CirculationAttachmentRegistrar {
         CirculationAttachmentRules.requireAddable(document);
         List<CirculationAttachmentEntity> attachments =
                 attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(documentId);
-        Optional<AttachmentResponse> registered = findByKey(attachments, confirmedKey);
+        Optional<AttachmentResponse> registered = findByTemporaryKey(attachments, request.getFileKey());
         if (registered.isPresent()) {
             return registered.get();
         }
@@ -113,33 +107,17 @@ class CirculationAttachmentRegistrar {
         return circulationMapper.toAttachmentResponse(saved);
     }
 
-    /** 未削除の回覧に、このキーで登録済みの添付があれば返す。 */
+    /** 未削除の回覧に、この一時キーから登録済みの添付があれば返す。 */
     @Transactional
-    public Optional<AttachmentResponse> findRegistered(Long documentId, String confirmedKey) {
-        return documentRepository.findById(documentId).flatMap(document -> findByKey(
-                attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(documentId), confirmedKey));
+    public Optional<AttachmentResponse> findRegistered(Long documentId, String temporaryKey) {
+        return documentRepository.findById(documentId).flatMap(document -> findByTemporaryKey(
+                attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(documentId), temporaryKey));
     }
 
-    /**
-     * 登録に至らなかったコピー先を消す。登録済みの添付（同じキーを別の要求が登録した）があれば消さずに返す。
-     *
-     * <p><b>保存先の削除を、文書の行のロックを持ったまま行う</b>（保存先とのやり取りはトランザクションの外、の唯一の例外）。
-     * 確かめてからロックを放すと、消すまでの間に同じキーの別の要求が登録を確定し、登録済みの添付の実体を消し得る。
-     * ロックの中で消せば、後から登録する要求は必ず削除の後にコミットし、コミット後の実体の確認で欠けに気づける。</p>
-     */
-    @Transactional
-    public Optional<AttachmentResponse> discardUnlessRegistered(Long documentId, String confirmedKey) {
-        Optional<AttachmentResponse> registered = documentRepository.findByIdForUpdate(documentId)
-                .flatMap(document -> findByKey(
-                        attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(documentId), confirmedKey));
-        if (registered.isEmpty()) {
-            r2StorageService.delete(confirmedKey);
-        }
-        return registered;
-    }
-
-    private Optional<AttachmentResponse> findByKey(List<CirculationAttachmentEntity> attachments, String fileKey) {
-        return attachments.stream().filter(attachment -> attachment.getFileKey().equals(fileKey)).findFirst()
-                .map(circulationMapper::toAttachmentResponse);
+    private Optional<AttachmentResponse> findByTemporaryKey(List<CirculationAttachmentEntity> attachments,
+                                                            String temporaryKey) {
+        String confirmedFolder = CirculationAttachmentStorage.confirmedFolderOf(temporaryKey);
+        return attachments.stream().filter(attachment -> attachment.getFileKey().startsWith(confirmedFolder))
+                .findFirst().map(circulationMapper::toAttachmentResponse);
     }
 }

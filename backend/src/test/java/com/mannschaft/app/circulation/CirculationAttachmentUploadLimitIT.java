@@ -424,14 +424,55 @@ class CirculationAttachmentUploadLimitIT extends AbstractCirculationAttachmentFl
         assertStatus(register(scope.creator(), documentId, file), 201);
 
         assertThat(storage.calls(InMemoryObjectStorage.Op.COPY)).singleElement().satisfies(copy -> {
-            assertThat(copy.key()).isEqualTo(confirmedKey(file.fileKey()));
+            assertConfirmedKeyOf(file.fileKey(), copy.key());
             assertThat(copy.inTransaction()).as("コピー中のトランザクション").isFalse();
         });
         List<InMemoryObjectStorage.Call> heads = storage.calls(InMemoryObjectStorage.Op.HEAD);
         assertThat(heads).as("問い合わせ中のトランザクション").allSatisfy(head ->
                 assertThat(head.inTransaction()).isFalse());
         assertThat(heads).extracting(InMemoryObjectStorage.Call::key).as("コピー先の実体を確かめる")
-                .contains(confirmedKey(file.fileKey()));
+                .contains(storage.calls(InMemoryObjectStorage.Op.COPY).get(0).key());
+        assertThat(storage.calls(InMemoryObjectStorage.Op.DELETE)).as("一時側の削除中のトランザクション").isNotEmpty()
+                .allSatisfy(delete -> assertThat(delete.inTransaction()).isFalse());
+    }
+
+    @Test
+    @DisplayName("AC-8 登録に失敗したときのコピー先の削除も、実トランザクションの外")
+    void 失敗時の後始末もトランザクションの外() throws Exception {
+        Scope scope = newScope("TEAM");
+        Long documentId = newDraft(scope);
+        Pending file = uploaded(scope, documentId, scope.creator(), PDF, 100L);
+        storage.beforeCopy(() -> setPlanBytes(scope, 0));
+
+        assertError(register(scope.creator(), documentId, file), 409, "STORAGE_QUOTA_001");
+
+        String copied = storage.calls(InMemoryObjectStorage.Op.COPY).get(0).key();
+        assertThat(storage.calls(InMemoryObjectStorage.Op.DELETE)).singleElement().satisfies(delete -> {
+            assertThat(delete.key()).as("自分のコピー先だけを消す").isEqualTo(copied);
+            assertThat(delete.inTransaction()).as("削除中のトランザクション").isFalse();
+        });
+        assertThat(storage.exists(file.fileKey())).as("再送できるよう一時側は残す").isTrue();
+    }
+
+    @Test
+    @DisplayName("一時キーの形でない fileKey は台帳に無いキーと同じ 404。上の階層を指しても登録済みの添付に当たらない")
+    void 一時キーの形でないキーは拒否() throws Exception {
+        Scope scope = newScope("TEAM");
+        Long documentId = newDraft(scope);
+        seedLegacyAttachment(scope, documentId, 10L);
+        Pending file = uploaded(scope, documentId, scope.creator(), PDF, 100L);
+        Response registered = register(scope.creator(), documentId, file);
+        assertStatus(registered, 201);
+        String confirmedKey = data(registered).path("fileKey").asText();
+        String documentFolder = file.fileKey().substring(0, file.fileKey().lastIndexOf('/'));
+        DbState before = state(scope, documentId);
+        Set<String> confirmed = storage.confirmedKeys();
+
+        for (String fileKey : List.of(documentFolder, documentFolder + "/", file.fileKey() + "/", confirmedKey,
+                "tmp/" + confirmedKey)) {
+            assertError(register(scope.creator(), documentId, fileKey, PDF, 100L), 404, "STORAGE_005");
+        }
+        assertNothingChanged(scope, documentId, before, confirmed);
     }
 
     // ─── AC-19 登録後の差し替え ────────────────────────
@@ -465,9 +506,10 @@ class CirculationAttachmentUploadLimitIT extends AbstractCirculationAttachmentFl
         Scope scope = newScope("TEAM");
         Long documentId = newDraft(scope);
         Pending file = uploaded(scope, documentId, scope.creator(), PDF, 100L);
-        assertStatus(register(scope.creator(), documentId, file), 201);
+        Response registered = register(scope.creator(), documentId, file);
+        assertStatus(registered, 201);
         awaitTemporaryRemoved(file);
-        assertThat(storage.confirmedKeys()).containsExactly(confirmedKey(file.fileKey()));
+        assertThat(storage.confirmedKeys()).containsExactly(data(registered).path("fileKey").asText());
     }
 
     private void awaitTemporaryRemoved(Pending file) {
@@ -493,7 +535,8 @@ class CirculationAttachmentUploadLimitIT extends AbstractCirculationAttachmentFl
 
         assertThat(second.status()).as(second.body()).isBetween(200, 299);
         assertThat(data(second).path("id").asLong()).isEqualTo(data(first).path("id").asLong());
-        assertThat(data(second).path("fileKey").asText()).isEqualTo(confirmedKey(file.fileKey()));
-        assertNothingChanged(scope, documentId, after, Set.of(confirmedKey(file.fileKey())));
+        String confirmedKey = data(first).path("fileKey").asText();
+        assertThat(data(second).path("fileKey").asText()).isEqualTo(confirmedKey);
+        assertNothingChanged(scope, documentId, after, Set.of(confirmedKey));
     }
 }

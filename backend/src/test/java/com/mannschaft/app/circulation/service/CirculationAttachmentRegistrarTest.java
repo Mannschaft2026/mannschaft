@@ -11,7 +11,6 @@ import com.mannschaft.app.circulation.repository.CirculationDocumentRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
-import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
 import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
 import com.mannschaft.app.common.storage.acl.StorageAclScope;
@@ -34,7 +33,6 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -49,8 +47,9 @@ class CirculationAttachmentRegistrarTest {
     private static final Long SCOPE_ID = 1L;
     private static final Long USER_ID = 10L;
     private static final Long ATTACHMENT_ID = 501L;
-    private static final String CONFIRMED_KEY = "circulation/TEAM/1/100/uuid";
-    private static final String TEMPORARY_KEY = "tmp/" + CONFIRMED_KEY;
+    private static final String CONFIRMED_FOLDER = "circulation/TEAM/1/100/uuid";
+    private static final String CONFIRMED_KEY = CONFIRMED_FOLDER + "/attempt";
+    private static final String TEMPORARY_KEY = "tmp/" + CONFIRMED_FOLDER;
 
     @Mock private CirculationDocumentRepository documentRepository;
     @Mock private CirculationAttachmentRepository attachmentRepository;
@@ -59,7 +58,6 @@ class CirculationAttachmentRegistrarTest {
     @Mock private ContentVisibilityChecker contentVisibilityChecker;
     @Mock private StorageAclService storageAclService;
     @Mock private StorageQuotaService storageQuotaService;
-    @Mock private R2StorageService r2StorageService;
     @InjectMocks private CirculationAttachmentRegistrar registrar;
 
     @Test
@@ -129,24 +127,29 @@ class CirculationAttachmentRegistrarTest {
     }
 
     @Test
-    @DisplayName("後始末は、同じキーの登録済みの添付があれば実体を消さずにそれを返す")
-    void 登録済みなら消さない() {
+    @DisplayName("同じ一時キーの別の試行が登録済みなら、その添付を返し、行・台帳・使用量を増やさない")
+    void 登録済みの添付を返す() {
         AttachmentResponse response = response();
         given(documentRepository.findByIdForUpdate(DOCUMENT_ID)).willReturn(Optional.of(document("TEAM", USER_ID)));
+        given(contentVisibilityChecker.canView(ReferenceType.CIRCULATION_DOCUMENT, DOCUMENT_ID, USER_ID))
+                .willReturn(true);
         given(attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(DOCUMENT_ID)).willReturn(List.of(attachment()));
         given(circulationMapper.toAttachmentResponse(any(CirculationAttachmentEntity.class))).willReturn(response);
 
-        assertThat(registrar.discardUnlessRegistered(DOCUMENT_ID, CONFIRMED_KEY)).containsSame(response);
-        verify(r2StorageService, never()).delete(anyString());
+        assertThat(registrar.register(DOCUMENT_ID, USER_ID, CONFIRMED_FOLDER + "/another-attempt", request()))
+                .isSameAs(response);
+        verify(attachmentRepository, never()).save(any());
+        verifyNoInteractions(storageAclService, storageQuotaService);
     }
 
     @Test
-    @DisplayName("後始末は、登録済みの添付が無ければコピー先を消す（回覧が削除済みのときも）")
-    void 未登録なら消す() {
-        given(documentRepository.findByIdForUpdate(DOCUMENT_ID)).willReturn(Optional.empty());
+    @DisplayName("登録済みの照合は一時キーの階層で区切る（別の一時キーの登録を取り違えない）")
+    void 別の一時キーの登録は返さない() {
+        given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(document("TEAM", USER_ID)));
+        given(attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(DOCUMENT_ID)).willReturn(List.of(attachment()));
 
-        assertThat(registrar.discardUnlessRegistered(DOCUMENT_ID, CONFIRMED_KEY)).isEmpty();
-        verify(r2StorageService).delete(CONFIRMED_KEY);
+        assertThat(registrar.findRegistered(DOCUMENT_ID, TEMPORARY_KEY.substring(0, TEMPORARY_KEY.length() - 1)))
+                .isEmpty();
     }
 
     private static CirculationDocumentEntity document(String scopeType, Long createdBy) {
