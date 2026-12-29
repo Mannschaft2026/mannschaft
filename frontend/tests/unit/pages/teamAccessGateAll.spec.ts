@@ -95,8 +95,9 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "extended-profile.vue": { api: ["/teams/a/me/permissions","/teams/a/profile","/teams/a/officers","/teams/a/custom-fields"], ui: ["textarea-stub"] },
   "facilities.vue": { api: ["/teams/a/me/permissions", "/teams/42/facilities"] },
   "files.vue": { ui: ["file-browser-stub"] },
-  "forms/index.vue": { api: ["/teams/a/me/permissions","/teams/42/form-templates"], ui: ["form-submission-list-stub"] },
-  "forms/templates.vue": { api: ["/teams/a/me/permissions"], ui: ["form-template-list-stub","form-template-editor-stub"] },
+  "forms/index.vue": { api: ["/teams/a/me/permissions"], ui: ["form-answer-workspace-stub","scopeid=\"42\""] },
+  "forms/templates.vue": { api: ["/teams/a/me/permissions"], ui: ["form-template-list-stub","scopeid=\"42\"","form-template-editor-stub"] },
+  "forms/submissions/[templateId].vue": { api: ["/teams/a/me/permissions"], ui: ["form-submission-review-stub","scopeid=\"42\""] },
   "friend-feed.vue": { api: ["/teams/a/me/permissions"], ui: ["friend-feed-post-list-stub","friend-forward-modal-stub"] },
   "friend-folders.vue": { api: ["/teams/a/me/permissions"], ui: ["friend-folder-list-stub","friend-folder-form-dialog-stub"] },
   "friend-forward-exports.vue": { api: ["/teams/a/me/permissions"], ui: ["section-card-stub"] },
@@ -437,8 +438,8 @@ const openingTags = (src: string, tag: string): string[] => src.match(new RegExp
 
 describe('台帳 gate 全件のテンプレート照合（CMP-261010-1128 AC-1128-40）', () => {
   it.each(GATE_FILES)('%s: ゲート拒否の表示が ScopeDeniedEntry（scope-type="TEAM"・slug を渡す）で、ScopeNotFound をゲート拒否に使っていない', (file) => {
-    // 台帳の gate は 117 件（直下 52・下位ディレクトリ 65。陣立て書 E12）
-    expect(GATE_FILES).toHaveLength(117)
+    // 台帳の gate は 118 件（直下 52・下位ディレクトリ 66。陣立て書 E12 の 117 件 + CMP-261226-0551 の提出の画面）
+    expect(GATE_FILES).toHaveLength(118)
     const src = sourceOf(file)
     const denied = openingTags(src, 'ScopeDeniedEntry').filter(t => GATE_DENIED_CONDITION.test(t))
     expect(denied, 'ゲート拒否の条件で描く ScopeDeniedEntry がちょうど 1 つ').toHaveLength(1)

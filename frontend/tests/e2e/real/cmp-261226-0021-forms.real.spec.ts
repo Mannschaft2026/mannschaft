@@ -61,7 +61,10 @@ test.afterAll(async () => {
     if (!scopes[kind] || !member) continue
     const mine = await apiAs(member, 'GET', `${apiBase(kind)}/form-submissions/my?size=100`)
     if (mine.status !== 200) failed.push(`${kind} の回答一覧 -> ${mine.status}`)
-    else for (const s of mine.body.data as { id: number }[]) await remove(member, `${apiBase(kind)}/form-submissions/${s.id}`, 204)
+    // 削除できるのは下書きだけ（提出済みは 409）。残りはスコープと利用者の削除で片づける
+    else for (const s of mine.body.data as { id: number, status: string }[]) {
+      if (s.status === 'DRAFT') await remove(member, `${apiBase(kind)}/form-submissions/${s.id}`, 204)
+    }
   }
   for (const { kind, template } of created) await remove(owner!, `${apiBase(kind)}/form-templates/${template}`, 204)
   for (const kind of KINDS) if (scopes[kind]) await remove(owner!, `/api/v1/${kind}/${scopes[kind]!.slug}`, 204)
@@ -97,7 +100,8 @@ async function createAndPublish(page: Page, kind: Kind, name: string, label: str
   const row = page.getByRole('row').filter({ hasText: name })
   await expect(row).toContainText('下書き')
   const published = respond(page, 'POST', `${path}/${id}/publish`)
-  await row.getByTitle('公開', { exact: true }).click()
+  await row.getByRole('button', { name: '公開', exact: true }).click()
+  await page.getByRole('alertdialog').locator('.p-confirmdialog-accept-button').click()
   expect((await published).status()).toBe(200)
   await expect(row).toContainText('公開')
   expect(new URL(page.url()).pathname).toBe(`${pageBase(kind)}/templates`)
@@ -136,7 +140,6 @@ for (const kind of KINDS) {
       await shows('項目A', '項目B')
 
       await dialog.getByPlaceholder('項目Aを入力').first().fill('回答です')
-      await dialog.locator('#submitNow').check()
       const submitted = respond(page, 'POST', `${apiBase(kind)}/form-submissions`)
       await dialog.getByRole('button', { name: '提出', exact: true }).click()
       const response = await submitted
@@ -147,13 +150,18 @@ for (const kind of KINDS) {
       await expect(page.getByRole('row').filter({ hasText: '提出済' })).toHaveCount(1)
       expect(new URL(page.url()).pathname).toBe(pageBase(kind))
 
-      // 権限のないメンバー: 作成ボタンは出ず、API も 403
+      // 権限のないメンバー: 管理画面は「ご利用いただけません」になり管理の API を呼ばない。作成ボタンは出ず、API も 403
       const permissions = page.waitForResponse((r) => r.url().endsWith('/me/permissions'), { timeout: 120_000 })
-      const listed = respond(page, 'GET', `${apiBase(kind)}/form-templates`)
+      const adminCalls: string[] = []
+      page.on('request', (r) => {
+        if (/\/form-(templates|submissions)/.test(r.url()) && r.method() !== 'OPTIONS') adminCalls.push(r.url())
+      })
       await gotoAndHydrate(page, `${pageBase(kind)}/templates`)
       await permissions
-      expect((await listed).status()).toBe(200)
+      await expect(page.getByTestId('load-error-state')).toContainText('この画面をご利用いただけません')
       await expect(named(page, 'テンプレート作成')).toHaveCount(0)
+      expect(adminCalls).toEqual([])
+      expect((await apiAs(member!, 'GET', `${apiBase(kind)}/form-templates`)).status).toBe(200)
       const denied = await apiAs(member!, 'POST', `${apiBase(kind)}/form-templates`, { name: '権限なし' })
       expect(denied.status).toBe(403)
     } finally {
@@ -177,7 +185,7 @@ for (const kind of KINDS) {
         if (!actor) await page.waitForURL(/\/login/, { timeout: 120_000 })
         else {
           // 画面ごと「見つかりません」になるか、取得の失敗が空一覧と区別して出る
-          await expect(page.getByTestId('scope-not-found').or(page.getByTestId(/^form.*-error-state$/)).first())
+          await expect(page.getByTestId('scope-not-found').or(page.getByTestId(/^(form.*|load)-error-state$/)).first())
             .toBeVisible({ timeout: 120_000 })
         }
         for (const name of names(kind)) await expect(page.getByText(name)).toHaveCount(0)
