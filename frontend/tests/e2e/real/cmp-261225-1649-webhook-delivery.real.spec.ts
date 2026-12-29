@@ -2,11 +2,15 @@
  * 送信 Webhook の実配信 — 実機 E2E（CMP-261225-1649）
  *
  * API モックなし。実 BE・実 FE・実際の HTTPS 受信先（helpers/webhook-receiver.mjs）で次を確かめる。
- *   1. チーム・組織で、画面から登録した宛先へ4種類の出来事が届く。署名を生バイトから検算し、本文は決めた項目だけを持つ
+ *   1. チーム・組織で、画面から登録した汎用・Slack の宛先へ4種類の出来事が届く。署名を生バイトから検算し、本文は決めた項目だけを持つ
+ *      署名用の鍵は作成直後に1度だけ画面に出る。Slack の本文では、題名の記法が無害になる
  *   2. 送らないもの（下書き・管理者限定・対象者限定・個人・中身の変わらない保存・役割の変更・別のチーム・購読外）は届かない
  *   3. 失敗は同じ event_id で再送され、画面に状態・理由・回数・次の時刻が出る。使い切ると失敗になり、画面から再送できる
  *      見せられなくなった分は送らずに終え、その理由が出る
- *   4. ロール横断: ADMIN 以外は画面を開けず、権限の無い利用者は一覧・配信ログ・再送の API も拒否される
+ *   4. テスト送信は結果を画面に出し、配信ログ・失敗回数・宛先の状態を変えない。停止中も送れ、回数の上限がある
+ *   5. 形式を変えると、前の出来事の再送も新しい形式で届く。形式に触れない編集では変わらない
+ *   6. 一時停止の間の出来事と送信待ちの分は、再開しても届かない
+ *   7. ロール横断: チーム・組織の ADMIN 以外は画面を開けず、送信・受信 Webhook と API キーの API もすべて拒否される
  *
  * 対象の操作は画面から行う。API はログイン、前提の作成（既存の予定など）、画面に入口の無い公開範囲の指定、後始末に使う。
  * 再送の間隔（1分・5分・30分）は待たず、検証用 DB の next_attempt_at を手前へずらす。
@@ -46,7 +50,8 @@ const run = Date.now()
 type Kind = 'teams' | 'organizations'
 type Scope = { id: number; slug: string; name: string; role: string }
 type Received = { path: string; headers: Record<string, string>; bodyBase64: string; answered: number }
-type Endpoint = { id: number; path: string; name: string; secret: string }
+type Format = 'GENERIC' | 'SLACK'
+type Endpoint = { id: number; path: string; name: string; secret: string; format: Format }
 
 // ===== 受信先・DB =====
 const received = async (path: string): Promise<Received[]> =>
@@ -72,13 +77,20 @@ async function waitForCount(path: string, count: number): Promise<Received[]> {
   return received(path)
 }
 
-/** 4つのヘッダーと本文を確かめる。署名は受けた生バイトから計算し直す。 */
-function verify(r: Received, endpoint: Endpoint, expected: { type: string; scope: object; title: string | null; path: string }) {
+/** 4つのヘッダーを確かめる。署名は受けた生バイトから計算し直す。 */
+function verifyHeaders(r: Received, endpoint: Endpoint, type: string) {
   const raw = Buffer.from(r.bodyBase64, 'base64')
   const timestamp = r.headers['x-mannschaft-timestamp']!
   expect(Math.abs(Date.now() / 1000 - Number(timestamp))).toBeLessThan(300)
   expect(r.headers['x-mannschaft-signature']).toBe(
     `sha256=${createHmac('sha256', endpoint.secret).update(`${timestamp}.`).update(raw).digest('hex')}`)
+  expect(r.headers['x-mannschaft-event-type']).toBe(type)
+  expect(r.headers['content-type']).toBe('application/json; charset=UTF-8')
+}
+
+/** 共通形式の配信を確かめる。 */
+function verify(r: Received, endpoint: Endpoint, expected: { type: string; scope: object; title: string | null; path: string }) {
+  verifyHeaders(r, endpoint, expected.type)
   const body = bodyOf(r)
   // 決めた項目だけを持つ（氏名・メール・説明文・金額・利用者 ID・scope の ID が入る余地が無い）
   expect(body).toEqual({
@@ -89,13 +101,25 @@ function verify(r: Received, endpoint: Endpoint, expected: { type: string; scope
     subject: expected.title === null ? null : { title: expected.title },
     url: new URL(expected.path, process.env.BASE_URL).href,
   })
-  expect(r.headers['x-mannschaft-event-type']).toBe(expected.type)
-  expect(r.headers['content-type']).toBe('application/json; charset=UTF-8')
 }
+
+/** Slack 形式の配信を確かめる。本文は text だけで、日時は日本時間。 */
+function verifySlack(r: Received, endpoint: Endpoint, expected: { type: string; headline: string; occurredAt: string; path: string }) {
+  verifyHeaders(r, endpoint, expected.type)
+  const jst = new Date(Date.parse(expected.occurredAt) + 9 * 3_600_000).toISOString().slice(0, 16).replace('T', ' ')
+  expect(bodyOf(r)).toEqual({
+    text: `${expected.headline}\n${jst}（日本時間）\n<${new URL(expected.path, process.env.BASE_URL).href}>`,
+  })
+}
+/** Slack の記法・リンク・行の区切りを仕込んだ題名と、Slack の本文に入る無害な形。 */
+const TRICKY = `<!channel> & <https://evil.example|押す>\u2028偽の行 ${run}`
+const TRICKY_IN_SLACK = `&lt;!channel&gt; &amp; &lt;https://evil.example|押す&gt; 偽の行 ${run}`
 
 // ===== 画面 =====
 async function login(browser: Browser, email: string | null): Promise<Page> {
-  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+  const context = await browser.newContext({
+    storageState: { cookies: [], origins: [] }, permissions: ['clipboard-read', 'clipboard-write'],
+  })
   const page = await context.newPage()
   if (email) await loginViaApi(page, { email, password: PASSWORD }, { apiBaseUrl: BE })
   // 初めて開いた管理者に出る案内は、出たときに「あとで決める」で閉じる
@@ -120,8 +144,13 @@ async function adminScope(page: Page, kind: Kind): Promise<Scope> {
   return scope!
 }
 
-/** 画面から宛先を登録する。署名の鍵は作成応答にだけ含まれる。 */
-async function register(page: Page, kind: Kind, slug: string, label: string, events: string[]): Promise<Endpoint> {
+const formatRadio = (dialog: Locator, format: Format) =>
+  dialog.getByRole('radio', { name: format === 'SLACK' ? outgoing.format_slack! : outgoing.format_generic!, exact: true })
+
+/** 画面から宛先を登録し、作成直後にだけ出る署名用の鍵をコピーして閉じる。 */
+async function register(
+  page: Page, kind: Kind, slug: string, label: string, events: string[], format: Format = 'GENERIC',
+): Promise<Endpoint> {
   const name = `配信 ${label} ${run}`
   const path = `/${label}-${run}`
   await open(page, `/${kind}/${slug}/webhooks`, 'ja')
@@ -129,6 +158,8 @@ async function register(page: Page, kind: Kind, slug: string, label: string, eve
   const dialog = page.getByRole('dialog')
   await dialog.getByPlaceholder(outgoing.name_placeholder!, { exact: true }).fill(name)
   await dialog.locator('input[placeholder="https://example.com/webhook"]').fill(`${env('WEBHOOK_RECEIVER_URL')}${path}`)
+  await expect(formatRadio(dialog, 'GENERIC')).toBeChecked()
+  if (format === 'SLACK') await formatRadio(dialog, format).check()
   for (const event of events) await dialog.getByRole('checkbox', { name: event, exact: true }).check()
   const [created] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith('/api/webhooks/endpoints') && r.request().method() === 'POST'),
@@ -136,9 +167,29 @@ async function register(page: Page, kind: Kind, slug: string, label: string, eve
   ])
   expect(created.status()).toBe(201)
   await toast(page, outgoing.created!)
-  await named(page.getByRole('dialog').filter({ hasText: outgoing.secret_warning! }), b.close!).click()
-  const { id, signingSecret } = ((await created.json()) as { data: { id: number; signingSecret: string } }).data
-  return { id, path, name, secret: signingSecret }
+  const { id, deliveryFormat } = ((await created.json()) as { data: { id: number; deliveryFormat: Format } }).data
+  expect(deliveryFormat).toBe(format)
+  const issued = page.getByRole('dialog').filter({ hasText: outgoing.secret_warning! })
+  await named(issued, outgoing.secret_copy!).click()
+  await toast(page, outgoing.secret_copied!)
+  const secret = await page.evaluate(() => navigator.clipboard.readText())
+  expect(secret).not.toBe('')
+  await expect(issued.locator('code')).toHaveText(secret)
+  await named(issued, b.close!).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(await page.content()).not.toContain(secret)
+  return { id, path, name, secret, format }
+}
+const endpointRow = (page: Page, endpoint: Endpoint) => page.getByRole('row').filter({ hasText: endpoint.name })
+/** 宛先の状態。テスト送信の前後で変わらないことを見る。 */
+const stateOf = (endpoint: Endpoint) => sql(`SELECT is_active, consecutive_failure_count, last_failure_at, auto_disabled_at,
+  delivery_format, updated_at FROM webhook_endpoints WHERE id = ${endpoint.id}`)[0]!
+
+/** 一時停止を画面から行う。 */
+async function pause(page: Page, endpoint: Endpoint) {
+  await named(endpointRow(page, endpoint), outgoing.pause!).click()
+  await named(page.getByRole('alertdialog'), outgoing.pause!).click()
+  await toast(page, outgoing.paused!)
 }
 
 /** 画面から招待リンクを作り、別の利用者がそのリンクを開いて参加する。 */
@@ -242,6 +293,17 @@ for (const [kind, prefix] of [['teams', 'team'], ['organizations', 'organization
     }
     const [[name]] = sql(`SELECT name FROM ${kind} WHERE id = ${id}`) as [[string]]
     const endpoint = await register(admin, kind, slug, prefix, ALL_EVENTS)
+    const slack = await register(admin, kind, slug, `${prefix}-slack`, ALL_EVENTS, 'SLACK')
+    // 署名用の鍵は、開き直した画面にも、一覧・取得の応答にも無い
+    await open(admin, `/${kind}/${slug}/webhooks`, 'ja')
+    await expect(endpointRow(admin, slack).getByText(outgoing.format_slack!, { exact: true })).toBeVisible()
+    expect(await admin.content()).not.toContain(slack.secret)
+    for (const path of [`/${slack.id}`, `?scopeType=${prefix.toUpperCase()}&scopeId=${id}`]) {
+      const text = await (await admin.request.get(`${BE}/api/webhooks/endpoints${path}`)).text()
+      expect(text).toContain(slack.name)
+      expect(text).not.toContain('signingSecret')
+      expect(text).not.toContain(slack.secret)
+    }
     const expected = { scope: { type: prefix.toUpperCase(), name } }
     const base = `/${kind}/${encodeURIComponent(slug)}`
 
@@ -251,7 +313,7 @@ for (const [kind, prefix] of [['teams', 'team'], ['organizations', 'organization
     })
 
     // 下書きでは届かず、公開すると届く
-    const eventTitle = `公開する催し ${run}`
+    const eventTitle = `公開する催し ${TRICKY}`
     const eventId = await createDraftEvent(admin, kind, slug, eventTitle)
     await admin.waitForTimeout(8_000)
     expect(await received(endpoint.path)).toHaveLength(1)
@@ -260,7 +322,7 @@ for (const [kind, prefix] of [['teams', 'team'], ['organizations', 'organization
       ...expected, type: `${prefix}.event.created`, title: eventTitle, path: `${base}/events/${eventId}`,
     })
 
-    const scheduleTitle = `変更後の予定 ${run}`
+    const scheduleTitle = `変更後の予定 ${TRICKY}`
     const scheduleId = await createSchedule(admin, kind, slug, `変更前の予定 ${run}`)
     await saveSchedule(admin, kind, slug, scheduleId, scheduleTitle)
     verify((await waitForCount(endpoint.path, 3))[2]!, endpoint, {
@@ -271,6 +333,21 @@ for (const [kind, prefix] of [['teams', 'team'], ['organizations', 'organization
     const all = await waitForCount(endpoint.path, 4)
     verify(all[3]!, endpoint, { ...expected, type: `${prefix}.member.left`, title: null, path: `${base}/members` })
     expect(logs(endpoint.id).map((l) => [l.eventId, l.status])).toEqual(all.map((r) => [bodyOf(r).eventId, 'SUCCESS']))
+
+    // Slack の宛先にも、同じ4つの出来事が1回ずつ届く
+    const slackAll = await waitForCount(slack.path, 4)
+    for (const [index, [type, label, path]] of ([
+      ['member.joined', 'メンバーの参加', `${base}/members`],
+      ['event.created', `イベントの公開「公開する催し ${TRICKY_IN_SLACK}」`, `${base}/events/${eventId}`],
+      ['schedule.updated', `予定の更新「変更後の予定 ${TRICKY_IN_SLACK}」`, `${base}/schedule?eventId=${scheduleId}`],
+      ['member.left', 'メンバーの退出', `${base}/members`],
+    ] as const).entries()) {
+      expect(slackAll[index]!.headers['x-mannschaft-event-id']).toBe(bodyOf(all[index]!).eventId)
+      verifySlack(slackAll[index]!, slack, {
+        type: `${prefix}.${type}`, headline: `[${name}] ${label}`, occurredAt: bodyOf(all[index]!).occurredAt as string, path,
+      })
+    }
+    expect(logs(slack.id).map((l) => l.status)).toEqual(Array(4).fill('SUCCESS'))
 
     // 本文の url を開くと、その画面が出る
     const urls = all.map((r) => bodyOf(r).url as string)
@@ -286,7 +363,7 @@ for (const [kind, prefix] of [['teams', 'team'], ['organizations', 'organization
     await expect(entries).toHaveCount(4)
     await expect(entries.filter({ hasText: outgoing.succeeded! })).toHaveCount(4)
     await shot(admin, info, `${prefix}-logs`)
-    await cleanup(admin, [endpoint])
+    await cleanup(admin, [endpoint, slack])
     await admin.context().close()
     await joiner.context().close()
   })
@@ -426,47 +503,281 @@ test('失敗は同じ event_id で再送され、使い切ると失敗になり�
   await admin.context().close()
 })
 
-test('ロール横断: ADMIN 以外は画面を開けず、権限の無い利用者は API も拒否される', async ({ browser }) => {
+test('テスト送信は結果を画面に出し、配信ログ・失敗回数・宛先の状態を変えない', async ({ browser }, info) => {
   const admin = await login(browser, TEAM_ADMIN)
-  const team = await adminScope(admin, 'teams')
-  const endpoint = await register(admin, 'teams', team.slug, 'roles', [outgoing.event_schedule_updated!])
-  const id = await createSchedule(admin, 'teams', team.slug, `権限の予定 ${run}`)
-  await saveSchedule(admin, 'teams', team.slug, id, `権限の予定（変更） ${run}`)
-  await waitForCount(endpoint.path, 1)
+  const { slug } = await adminScope(admin, 'teams')
+  const [[name]] = sql(`SELECT name FROM teams WHERE slug = '${slug}'`) as [[string]]
+  const slack = await register(admin, 'teams', slug, 'test-slack', [outgoing.event_schedule_updated!], 'SLACK')
+  const generic = await register(admin, 'teams', slug, 'test-generic', [outgoing.event_schedule_updated!])
+  // 失敗の回数が、成功で消えることも失敗で増えることも無いのを見るため、途中の値にしておく
+  sql(`UPDATE webhook_endpoints SET consecutive_failure_count = 3, timeout_ms = 2000 WHERE id IN (${slack.id}, ${generic.id})`)
+  await open(admin, `/teams/${slug}/webhooks`, 'ja')
+  const send = (endpoint: Endpoint) => named(endpointRow(admin, endpoint), outgoing.test!).click()
+  const failed = async (endpoint: Endpoint, detail: string) => {
+    const shown = admin.locator('.p-toast-message').filter({ hasText: detail })
+    await expect(shown).toContainText(outgoing.test_failed!.replace('{name}', endpoint.name), { timeout: 30_000 })
+  }
+  let before = stateOf(slack)
+
+  await send(slack)
+  await toast(admin, outgoing.test_succeeded!.replace('{name}', slack.name))
+  await shot(admin, info, 'test-succeeded')
+  const [tested] = await waitForCount(slack.path, 1)
+  verifySlack(tested!, slack, {
+    type: 'TEST', headline: `[${name}] テスト送信`, path: `/teams/${slug}`,
+    occurredAt: new Date(Number(tested!.headers['x-mannschaft-timestamp']) * 1000).toISOString(),
+  })
+  await respondWith(slack.path, { status: 500 })
+  await send(slack)
+  await failed(slack, `HTTP 500: ${reasons.http_status}`)
+  await shot(admin, info, 'test-failed')
+  await respondWith(slack.path, { status: 200, delayMs: 5_000 })
+  await send(slack)
+  await failed(slack, reasons.timeout!)
+  expect(stateOf(slack)).toEqual(before)
+
+  // 登録した後で内部のアドレスに変わった宛先（登録時の検査を通らないので DB を書き換える）
+  sql(`UPDATE webhook_endpoints SET url = 'https://127.0.0.1/${run}' WHERE id = ${generic.id}`)
+  before = stateOf(generic)
+  await send(generic)
+  await failed(generic, reasons.blocked_address!)
+  expect(stateOf(generic)).toEqual(before)
+  sql(`UPDATE webhook_endpoints SET url = '${env('WEBHOOK_RECEIVER_URL')}${generic.path}' WHERE id = ${generic.id}`)
+
+  // 停止中でも送れる。1分に5回までで、6回目は案内が出て送られない（回数は時計の1分ごとなので、次の分の頭まで待つ）
+  await pause(admin, generic)
+  before = stateOf(generic)
+  const minute = () => Math.floor(Date.now() / 60_000)
+  const tried = minute()
+  await expect.poll(minute, { timeout: 70_000 }).toBeGreaterThan(tried)
+  for (let count = 1; count <= 5; count++) {
+    await send(generic)
+    await waitForCount(generic.path, count)
+    await expect(named(endpointRow(admin, generic), outgoing.test!)).toBeEnabled()
+  }
+  await send(generic)
+  await toast(admin, outgoing.test_rate_limited!)
+  await shot(admin, info, 'test-rate-limited')
+  await admin.waitForTimeout(3_000)
+  const all = await received(generic.path)
+  expect(all).toHaveLength(5)
+  for (const r of all) {
+    verify(r, generic, { type: 'TEST', scope: { type: 'TEAM', name }, title: null, path: `/teams/${slug}` })
+  }
+  expect(new Set(all.map((r) => r.headers['x-mannschaft-event-id'])).size).toBe(5)
+  expect(stateOf(generic)).toEqual(before)
+  expect([...logs(slack.id), ...logs(generic.id)]).toEqual([])
+  await cleanup(admin, [slack, generic])
+  await admin.context().close()
+})
+
+test('形式を変えると失敗した配信の再送も新しい形式になり、形式に触れない編集では変わらない', async ({ browser }) => {
+  const admin = await login(browser, TEAM_ADMIN)
+  const { slug } = await adminScope(admin, 'teams')
+  const [[name]] = sql(`SELECT name FROM teams WHERE slug = '${slug}'`) as [[string]]
+  const endpoint = await register(admin, 'teams', slug, 'reformat', [outgoing.event_schedule_updated!])
+  const title = `形式の予定（変更） ${run}`
+  const id = await createSchedule(admin, 'teams', slug, `形式の予定 ${run}`)
+  await respondWith(endpoint.path, { status: 500 })
+  await saveSchedule(admin, 'teams', slug, id, title)
+  for (let count = 1; count <= 3; count++) {
+    await waitForCount(endpoint.path, count)
+    await expect.poll(() => logs(endpoint.id).map((l) => [l.status, l.retryCount])).toEqual([['RETRYING', count]])
+    sql(`UPDATE webhook_delivery_logs SET next_attempt_at = UTC_TIMESTAMP(6) WHERE endpoint_id = ${endpoint.id}`)
+  }
+  await waitForCount(endpoint.path, 4)
+  await expect.poll(() => logs(endpoint.id)[0]!.status).toBe('FAILED')
+  await respondWith(endpoint.path, { status: 200 })
+
+  const dialog = admin.getByRole('dialog')
+  const edit = async (change: () => Promise<void>) => {
+    await named(endpointRow(admin, endpoint), b.edit!).click()
+    await change()
+    const [updated] = await Promise.all([
+      admin.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/endpoints/${endpoint.id}`)),
+      named(dialog, b.update!).click(),
+    ])
+    expect(updated.ok()).toBe(true)
+    await expect(dialog).toHaveCount(0)
+  }
+  await open(admin, `/teams/${slug}/webhooks`, 'ja')
+  await edit(async () => {
+    await expect(formatRadio(dialog, 'GENERIC')).toBeChecked()
+    await formatRadio(dialog, 'SLACK').check()
+  })
+  await expect(endpointRow(admin, endpoint).getByText(outgoing.format_slack!, { exact: true })).toBeVisible()
+  // 説明だけの編集、形式を省いた API の更新では変わらない
+  await edit(async () => {
+    await expect(formatRadio(dialog, 'SLACK')).toBeChecked()
+    await dialog.locator('textarea').fill('形式には触れない')
+  })
+  await api(admin, 'PUT', `/api/webhooks/endpoints/${endpoint.id}`, { timeoutMs: 9000 })
+  expect(sql(`SELECT delivery_format, timeout_ms FROM webhook_endpoints WHERE id = ${endpoint.id}`)).toEqual([['SLACK', '9000']])
+
+  const entries = await openLogs(admin, 'teams', slug, endpoint)
+  await named(entries.first(), outgoing.retry!).click()
+  const all = await waitForCount(endpoint.path, 5)
+  const path = `/teams/${slug}/schedule?eventId=${id}`
+  for (const r of all.slice(0, 4)) {
+    verify(r, endpoint, { type: 'team.schedule.updated', scope: { type: 'TEAM', name }, title, path })
+  }
+  verifySlack(all[4]!, endpoint, {
+    type: 'team.schedule.updated', headline: `[${name}] 予定の更新「${title}」`, path,
+    occurredAt: bodyOf(all[0]!).occurredAt as string,
+  })
+  expect(new Set(all.map((r) => r.headers['x-mannschaft-event-id'])).size).toBe(1)
   await expect.poll(() => logs(endpoint.id)[0]!.status).toBe('SUCCESS')
-  const calls = [
-    ['GET', `/api/webhooks/endpoints?scopeType=TEAM&scopeId=${team.id}`],
-    ['GET', `/api/webhooks/endpoints/${endpoint.id}`],
-    ['GET', `/api/webhooks/endpoints/${endpoint.id}/deliveries`],
-    ['POST', `/api/webhooks/deliveries/${logs(endpoint.id)[0]!.id}/retry`],
-  ] as const
-  const [[deputy]] = sql("SELECT id FROM users WHERE display_name = '佐藤花子'") as [[string]]
-  await api(admin, 'PATCH', `/api/v1/teams/${team.slug}/members/${deputy}/role`, { roleId: 3 })
-  try {
-    for (const [email, status] of [
-      [DEPUTY, null], [MEMBER, 403], [SUPPORTER, 403], [OTHER_TEAM_ADMIN, 403], [OPERATOR, 403], [null, 401],
-    ] as const) {
+  await cleanup(admin, [endpoint])
+  await admin.context().close()
+})
+
+test('一時停止の間の出来事と送信待ちの分は、再開しても届かない', async ({ browser }, info) => {
+  const admin = await login(browser, TEAM_ADMIN)
+  const { slug } = await adminScope(admin, 'teams')
+  const endpoint = await register(admin, 'teams', slug, 'pause', [outgoing.event_schedule_updated!], 'SLACK')
+  const id = await createSchedule(admin, 'teams', slug, `停止の予定 ${run}`)
+  await respondWith(endpoint.path, { status: 500 })
+  await saveSchedule(admin, 'teams', slug, id, `停止の予定（停止前） ${run}`)
+  await waitForCount(endpoint.path, 1)
+  await expect.poll(() => logs(endpoint.id)[0]!.status).toBe('RETRYING')
+  await respondWith(endpoint.path, { status: 200 })
+
+  // 確認でやめると止まらない
+  await open(admin, `/teams/${slug}/webhooks`, 'ja')
+  const row = endpointRow(admin, endpoint)
+  await named(row, outgoing.pause!).click()
+  const asked = admin.getByRole('alertdialog')
+  await expect(asked).toContainText(outgoing.pause_confirm!.replace('{name}', endpoint.name))
+  await shot(admin, info, 'pause-confirm')
+  await named(asked, b.cancel!).click()
+  await expect(asked).toHaveCount(0)
+  expect(stateOf(endpoint)[0]).toBe('1')
+
+  await pause(admin, endpoint)
+  await expect(row.getByText(messages('ja', 'webhook').common!.inactive!, { exact: true })).toBeVisible()
+  await expect(row).not.toContainText(outgoing.auto_disabled!)
+  await expect(named(row, outgoing.resume!)).toBeVisible()
+  const [active, , , autoDisabledAt] = stateOf(endpoint)
+  expect([active, autoDisabledAt]).toEqual(['0', 'NULL'])
+  await shot(admin, info, 'paused')
+  expect(logs(endpoint.id).map((l) => l.status)).toEqual(['FAILED'])
+  const entries = await openLogs(admin, 'teams', slug, endpoint)
+  await expect(entries.first()).toContainText(reasons.endpoint_stopped!)
+  await expect(named(entries.first(), outgoing.retry!)).toBeDisabled()
+
+  await saveSchedule(admin, 'teams', slug, id, `停止の予定（停止中） ${run}`)
+  await admin.waitForTimeout(8_000)
+  expect(logs(endpoint.id)).toHaveLength(1)
+  await open(admin, `/teams/${slug}/webhooks`, 'ja')
+  await named(row, outgoing.resume!).click()
+  await toast(admin, outgoing.resumed!)
+  await expect(row.getByText(messages('ja', 'webhook').common!.active!, { exact: true })).toBeVisible()
+  await admin.waitForTimeout(8_000)
+  expect(await received(endpoint.path)).toHaveLength(1)
+
+  await saveSchedule(admin, 'teams', slug, id, `停止の予定（再開後） ${run}`)
+  const all = await waitForCount(endpoint.path, 2)
+  expect(bodyOf(all[1]!).text).toContain(`「停止の予定（再開後） ${run}」`)
+  await expect.poll(() => logs(endpoint.id).map((l) => l.status)).toEqual(['FAILED', 'SUCCESS'])
+  await cleanup(admin, [endpoint])
+  await admin.context().close()
+})
+
+for (const [kind, scopeType] of [['teams', 'TEAM'], ['organizations', 'ORGANIZATION']] as const) {
+  test(`ロール横断（${kind}）: ADMIN 以外は画面を開けず、管理の API もすべて拒否される`, async ({ browser }) => {
+    const admin = await login(browser, TEAM_ADMIN)
+    const { id: scopeId, slug } = await adminScope(admin, kind)
+    const endpoint = await register(admin, kind, slug, `roles-${kind}`, [outgoing.event_schedule_updated!])
+    const id = await createSchedule(admin, kind, slug, `権限の予定 ${run}`)
+    await saveSchedule(admin, kind, slug, id, `権限の予定（変更） ${run}`)
+    await waitForCount(endpoint.path, 1)
+    await expect.poll(() => logs(endpoint.id)[0]!.status).toBe('SUCCESS')
+    const scope = { scopeType, scopeId }
+    const target = { ...scope, name: `権限 ${run}` }
+    const incoming = await api<{ id: number }>(admin, 'POST', '/api/webhooks/incoming', target)
+    const apiKey = await api<{ id: number }>(admin, 'POST', '/api/api-keys', { ...target, scopePermission: 'READ_ONLY' })
+    const query = `scopeType=${scopeType}&scopeId=${scopeId}`
+    const calls: [string, string, object?][] = [
+      ['GET', `/api/webhooks/endpoints?${query}`],
+      ['POST', '/api/webhooks/endpoints', { ...target, url: `${env('WEBHOOK_RECEIVER_URL')}/denied-${run}`, eventTypes: [] }],
+      ['GET', `/api/webhooks/endpoints/${endpoint.id}`],
+      ['PUT', `/api/webhooks/endpoints/${endpoint.id}`, { isActive: false }],
+      ['DELETE', `/api/webhooks/endpoints/${endpoint.id}`],
+      ['POST', `/api/webhooks/endpoints/${endpoint.id}/test`],
+      ['GET', `/api/webhooks/endpoints/${endpoint.id}/deliveries`],
+      ['POST', `/api/webhooks/deliveries/${logs(endpoint.id)[0]!.id}/retry`],
+      ['GET', `/api/webhooks/incoming?${query}`],
+      ['POST', '/api/webhooks/incoming', target],
+      ['DELETE', `/api/webhooks/incoming/${incoming.id}`],
+      ['GET', `/api/api-keys?${query}`],
+      ['POST', '/api/api-keys', { ...target, scopePermission: 'READ_ONLY' }],
+      ['DELETE', `/api/api-keys/${apiKey.id}`],
+    ]
+    const rows = () => sql(`SELECT
+      (SELECT COUNT(*) FROM webhook_endpoints WHERE scope_type = '${scopeType}' AND scope_id = ${scopeId} AND deleted_at IS NULL),
+      (SELECT COUNT(*) FROM incoming_webhook_tokens WHERE scope_type = '${scopeType}' AND scope_id = ${scopeId} AND deleted_at IS NULL),
+      (SELECT COUNT(*) FROM api_keys WHERE scope_type = '${scopeType}' AND scope_id = ${scopeId} AND deleted_at IS NULL)`)
+    const before = [rows(), stateOf(endpoint)]
+    const denied = async (role: string, email: string | null, status: number) => {
       const page = await login(browser, email)
       const webhookCalls: string[] = []
       page.on('request', (r) => {
         if (/\/api\/(webhooks|api-keys)/.test(r.url())) webhookCalls.push(r.url())
       })
-      await page.goto(`/teams/${team.slug}/webhooks`, { waitUntil: 'domcontentloaded', timeout: 180_000 })
-      if (email) await expect(page.getByTestId('scope-not-found'), `${email} の画面`).toBeVisible({ timeout: 60_000 })
+      await page.goto(`/${kind}/${slug}/webhooks`, { waitUntil: 'domcontentloaded', timeout: 180_000 })
+      if (email) await expect(page.getByTestId('scope-not-found'), `${role} の画面`).toBeVisible({ timeout: 60_000 })
       else await page.waitForURL(/\/login/, { timeout: 60_000 })
-      expect(webhookCalls, `${email} の画面が呼んだ API`).toEqual([])
-      // 副管理者の API の可否は権限の設計が決まるまで固定しない（検証記録に現在の応答を書く）
-      if (status) {
-        for (const [method, path] of calls) {
-          expect((await page.request.fetch(`${BE}${path}`, { method })).status(), `${email} ${method} ${path}`).toBe(status)
-        }
+      expect(webhookCalls, `${role} の画面が呼んだ API`).toEqual([])
+      for (const [method, path, data] of calls) {
+        expect((await page.request.fetch(`${BE}${path}`, { method, data })).status(), `${role} ${method} ${path}`).toBe(status)
       }
       await page.context().close()
     }
-  } finally {
-    await api(admin, 'PATCH', `/api/v1/teams/${team.slug}/members/${deputy}/role`, { roleId: 4 })
-  }
-  expect(await received(endpoint.path)).toHaveLength(1)
-  await cleanup(admin, [endpoint])
-  await admin.context().close()
-})
+
+    await denied('別のチームの ADMIN', OTHER_TEAM_ADMIN, 403)
+    await denied('SYSTEM_ADMIN', OPERATOR, 403)
+    await denied('未ログイン', null, 401)
+    const setRole = (user: string, roleId: number) =>
+      api(admin, 'PATCH', `/api/v1/${kind}/${slug}/members/${user}/role`, { roleId })
+    if (kind === 'teams') {
+      await denied('部外者', JOINER, 403)
+      await denied('一般', MEMBER, 403)
+      await denied('サポーター', SUPPORTER, 403)
+      const [[deputy]] = sql("SELECT id FROM users WHERE display_name = '佐藤花子'") as [[string]]
+      await setRole(deputy, 3)
+      try {
+        await denied('DEPUTY_ADMIN', DEPUTY, 403)
+      } finally {
+        await setRole(deputy, 4)
+      }
+    } else {
+      // 組織には seed の一般・副管理者がいないので、参加してもらって役割を変える
+      await denied('部外者', MEMBER, 403)
+      const joiner = await login(browser, JOINER)
+      const { id: joinerId } = await api<{ id: number }>(joiner, 'GET', '/api/v1/users/me')
+      await inviteAndJoin(admin, joiner, kind, slug)
+      try {
+        await denied('一般', JOINER, 403)
+        await admin.waitForTimeout(2_000)
+        await setRole(String(joinerId), 5)
+        await denied('サポーター', JOINER, 403)
+        await admin.waitForTimeout(2_000)
+        await setRole(String(joinerId), 3)
+        await denied('DEPUTY_ADMIN', JOINER, 403)
+      } finally {
+        await api(joiner, 'DELETE', `/api/v1/${kind}/${slug}/me`)
+        await joiner.context().close()
+      }
+    }
+    expect([rows(), stateOf(endpoint)]).toEqual(before)
+    expect(await received(endpoint.path)).toHaveLength(1)
+    // ADMIN は同じ操作ができる
+    for (const path of [`/api/webhooks/endpoints/${endpoint.id}/deliveries`, `/api/webhooks/incoming?${query}`, `/api/api-keys?${query}`]) {
+      await api(admin, 'GET', path)
+    }
+    await api(admin, 'DELETE', `/api/webhooks/incoming/${incoming.id}`)
+    await api(admin, 'DELETE', `/api/api-keys/${apiKey.id}`)
+    await cleanup(admin, [endpoint])
+    await admin.context().close()
+  })
+}
