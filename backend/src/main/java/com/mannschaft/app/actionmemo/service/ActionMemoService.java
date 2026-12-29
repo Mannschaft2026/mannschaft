@@ -5,6 +5,7 @@ import com.mannschaft.app.actionmemo.ActionMemoMetrics;
 import com.mannschaft.app.actionmemo.ActionMemoMood;
 import com.mannschaft.app.actionmemo.dto.ActionMemoListResponse;
 import com.mannschaft.app.actionmemo.dto.ActionMemoResponse;
+import com.mannschaft.app.actionmemo.dto.ActionMemoTodoWriteScope;
 import com.mannschaft.app.actionmemo.dto.ActionMemoTagSummary;
 import com.mannschaft.app.actionmemo.dto.CreateActionMemoRequest;
 import com.mannschaft.app.actionmemo.dto.LinkTodoRequest;
@@ -21,9 +22,12 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.timezone.TimezoneContextHolder;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.todo.TodoScopeType;
+import com.mannschaft.app.todo.TodoStatus;
 import com.mannschaft.app.todo.dto.TodoStatusChangeRequest;
+import com.mannschaft.app.todo.dto.TodoStatusTarget;
 import com.mannschaft.app.todo.entity.TodoEntity;
 import com.mannschaft.app.todo.repository.TodoRepository;
+import com.mannschaft.app.todo.service.TodoMutationScope;
 import com.mannschaft.app.todo.service.TodoService;
 import com.mannschaft.app.todo.service.TodoStatusService;
 import lombok.RequiredArgsConstructor;
@@ -157,6 +161,14 @@ public class ActionMemoService {
                                 ? com.mannschaft.app.actionmemo.enums.OrgVisibility.TEAM_ONLY
                                 : null);
 
+        boolean writesTodo = request.isCompletesTodo() || request.getProgressRate() != null;
+        Long relatedTodoId = request.getRelatedTodoId();
+        TodoMutationScope todoMutation = null;
+        if (writesTodo && relatedTodoId != null) {
+            TodoStatusTarget target = todoService.findStatusTarget(relatedTodoId).orElse(null);
+            todoMutation = lockRelatedTodoWrite(relatedTodoId, target, request.getTodoWriteScope());
+        }
+
         // 7. エンティティ保存
         ActionMemoEntity entity = ActionMemoEntity.builder()
                 .userId(userId)
@@ -189,8 +201,11 @@ public class ActionMemoService {
         }
 
         // Phase 3: completes_todo → TODO を COMPLETED に遷移（同一トランザクション内）
-        if (request.isCompletesTodo() && request.getRelatedTodoId() != null) {
-            completeTodoFromMemo(saved.getId(), request.getRelatedTodoId(), userId);
+        if (request.isCompletesTodo() && relatedTodoId != null
+                && todoService.findStatusTarget(relatedTodoId).filter(todo -> todo.status() != TodoStatus.COMPLETED).isPresent()) {
+            todoStatusService.changeStatus(relatedTodoId, completionRequest(todoMutation), userId);
+            auditLogService.record("AUDIT_LOG_TODO_STATUS_CHANGED", userId, null, null, null,
+                    null, null, null, completionAuditMetadata(saved.getId(), relatedTodoId));
         }
 
         // 9. メトリクス + ログ（content マスキング）
@@ -324,7 +339,6 @@ public class ActionMemoService {
             if (request.getContent().length() > 5000) {
                 throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_CONTENT_TOO_LONG);
             }
-            memo.setContent(request.getContent());
         }
 
         if (request.getMemoDate() != null) {
@@ -332,6 +346,27 @@ public class ActionMemoService {
             if (request.getMemoDate().isAfter(today)) {
                 throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_FUTURE_DATE);
             }
+        }
+        if (request.getRelatedTodoId() != null) {
+            validateTodoScope(request.getRelatedTodoId(), userId);
+        }
+        Long effectiveTodoId = request.getRelatedTodoId() != null
+                ? request.getRelatedTodoId() : memo.getRelatedTodoId();
+        boolean effectiveCompletesTodo = request.getCompletesTodo() != null
+                ? request.getCompletesTodo() : Boolean.TRUE.equals(memo.getCompletesTodo());
+        validatePhase3Fields(request.getProgressRate(), effectiveCompletesTodo, effectiveTodoId);
+
+        boolean writesTodo = Boolean.TRUE.equals(request.getCompletesTodo()) || request.getProgressRate() != null;
+        TodoMutationScope todoMutation = null;
+        if (writesTodo && effectiveTodoId != null) {
+            TodoStatusTarget target = todoService.findStatusTarget(effectiveTodoId).orElse(null);
+            todoMutation = lockRelatedTodoWrite(effectiveTodoId, target, request.getTodoWriteScope());
+        }
+
+        if (request.getContent() != null) {
+            memo.setContent(request.getContent());
+        }
+        if (request.getMemoDate() != null) {
             // 個人投稿（timeline_post_id）は元の日の全メモをまとめた1日分の投稿を指す。
             // 別の日へ動かしたメモに旧投稿IDを持ち越すと、移動先の日に旧日の投稿（再公開で削除済みになりうる）へのリンクが出るため外す。
             // team_timeline_post_id / posted_team_id は日付に依存しない独立したチーム投稿の記録なので維持する（CMP-261123-1201）
@@ -346,7 +381,6 @@ public class ActionMemoService {
         }
 
         if (request.getRelatedTodoId() != null) {
-            validateTodoScope(request.getRelatedTodoId(), userId);
             memo.setRelatedTodoId(request.getRelatedTodoId());
         }
 
@@ -359,14 +393,6 @@ public class ActionMemoService {
         if (request.getDurationMinutes() != null) {
             memo.setDurationMinutes(request.getDurationMinutes());
         }
-
-        // Phase 3: progress_rate バリデーション（更新後の relatedTodoId を参照）
-        Long effectiveTodoId = request.getRelatedTodoId() != null
-                ? request.getRelatedTodoId() : memo.getRelatedTodoId();
-        boolean effectiveCompletesTodo = request.getCompletesTodo() != null
-                ? request.getCompletesTodo() : (memo.getCompletesTodo() != null && memo.getCompletesTodo());
-
-        validatePhase3Fields(request.getProgressRate(), effectiveCompletesTodo, effectiveTodoId);
 
         if (request.getProgressRate() != null) {
             memo.setProgressRate(request.getProgressRate());
@@ -416,8 +442,11 @@ public class ActionMemoService {
         }
 
         // Phase 3: completes_todo → TODO を COMPLETED に遷移（同一トランザクション内）
-        if (Boolean.TRUE.equals(request.getCompletesTodo()) && effectiveTodoId != null) {
-            completeTodoFromMemo(saved.getId(), effectiveTodoId, userId);
+        if (Boolean.TRUE.equals(request.getCompletesTodo()) && effectiveTodoId != null
+                && todoService.findStatusTarget(effectiveTodoId).filter(todo -> todo.status() != TodoStatus.COMPLETED).isPresent()) {
+            todoStatusService.changeStatus(effectiveTodoId, completionRequest(todoMutation), userId);
+            auditLogService.record("AUDIT_LOG_TODO_STATUS_CHANGED", userId, null, null, null,
+                    null, null, null, completionAuditMetadata(saved.getId(), effectiveTodoId));
         }
 
         log.info("行動メモ更新: memoId={}, userId={}, length={}, category={}",
@@ -558,36 +587,37 @@ public class ActionMemoService {
         }
     }
 
-    /**
-     * メモ起因の TODO 完了遷移と監査ログ記録を行う。
-     *
-     * @param memoId   起因メモ ID（監査ログ用）
-     * @param todoId   完了させる TODO ID
-     * @param userId   操作ユーザー ID
-     */
-    private void completeTodoFromMemo(Long memoId, Long todoId, Long userId) {
-        TodoEntity todo = todoRepository.findByIdAndDeletedAtIsNull(todoId).orElse(null);
-        if (todo == null) {
-            return;
-        }
-        // 既に COMPLETED なら skip
-        if (com.mannschaft.app.todo.TodoStatus.COMPLETED == todo.getStatus()) {
-            return;
-        }
-        todoStatusService.changeStatus(todoId, new TodoStatusChangeRequest("COMPLETED", null), userId);
+    Long findOwnRelatedTodoId(Long memoId, Long userId) {
+        return findOwnMemoOrThrow(memoId, userId).getRelatedTodoId();
+    }
 
-        // 監査ログ: source = "ACTION_MEMO", source_id = memoId
-        auditLogService.record(
-                "AUDIT_LOG_TODO_STATUS_CHANGED",
-                userId,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                String.format("{\"source\":\"ACTION_MEMO\",\"source_id\":%d,\"todo_id\":%d}", memoId, todoId)
-        );
+    private TodoMutationScope lockRelatedTodoWrite(
+            Long todoId, TodoStatusTarget target, ActionMemoTodoWriteScope expected) {
+        if (target == null && expected != null && expected.scope().scopeType() != TodoScopeType.PERSONAL) {
+            throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TODO_NOT_FOUND);
+        }
+        if (target == null || target.scopeType() == TodoScopeType.PERSONAL) {
+            return null;
+        }
+        if (expected == null || !expected.live() || !Objects.equals(expected.todoId(), todoId)
+                || expected.scope().scopeType() != target.scopeType()
+                || !Objects.equals(expected.scope().scopeId(), target.scopeId())) {
+            throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TODO_NOT_FOUND);
+        }
+        todoService.lockMutationScope(expected.scope());
+        return expected.scope();
+    }
+
+    private TodoStatusChangeRequest completionRequest(TodoMutationScope mutationScope) {
+        TodoStatusChangeRequest request = new TodoStatusChangeRequest("COMPLETED", null);
+        if (mutationScope != null) {
+            request.withMutationScope(mutationScope);
+        }
+        return request;
+    }
+
+    private String completionAuditMetadata(Long memoId, Long todoId) {
+        return String.format("{\"source\":\"ACTION_MEMO\",\"source_id\":%d,\"todo_id\":%d}", memoId, todoId);
     }
 
     /**

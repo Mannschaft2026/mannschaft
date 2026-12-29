@@ -180,6 +180,7 @@ watch(() => auth.user?.id, () => {
     />
 
     <template v-else-if="data">
+      <ShiftListShortcut v-if="hasResolvedSlug && loadedScopeId === selectedTeamId && ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER'].includes(data.viewerRole ?? '')" :slug="selectedTeamId" :role="data.viewerRole" :visible="featureVisibility.ready.value && featureVisibility.isVisible('shifts')" />
       <DashboardAnnouncements
         v-if="featureVisibility.ready.value && featureVisibility.isVisible('announcements') && data.teamNotices != null && announcementScopeId && selectedTeamId"
         :key="selectedTeamId"

@@ -1,6 +1,23 @@
 package com.mannschaft.app.school;
 
 import com.mannschaft.app.schedule.AttendanceStatus;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
+import com.mannschaft.app.school.dto.DailyRollCallRequest;
+import com.mannschaft.app.school.dto.PeriodAttendanceRequest;
+import com.mannschaft.app.school.entity.AttendanceLocation;
+import com.mannschaft.app.school.entity.AttendanceLocationChangeReason;
+import com.mannschaft.app.school.service.AttendanceLocationFacade;
+import com.mannschaft.app.school.service.DailyAttendanceFacade;
+import com.mannschaft.app.school.service.PeriodAttendanceFacade;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
+import com.mannschaft.app.team.service.TeamService;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import com.mannschaft.app.school.repository.DailyAttendanceRecordRepository;
 import com.mannschaft.app.school.repository.DailyAttendanceRecordRepository.RollCallRow;
 import com.mannschaft.app.school.repository.PeriodAttendanceRecordRepository;
@@ -9,9 +26,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.Executors;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -31,6 +48,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -52,6 +70,12 @@ class SchoolAttendanceInitialSaveConflictIT extends SchoolAttendanceAuthzFixture
     private DailyAttendanceRecordRepository daily;
     @Autowired
     private PeriodAttendanceRecordRepository periods;
+
+    @Autowired private AttendanceLocationFacade locationFacade;
+    @Autowired private DailyAttendanceFacade dailyFacade;
+    @Autowired private PeriodAttendanceFacade periodFacade;
+    @Autowired private TeamService teamService;
+    @Autowired private PlatformTransactionManager transactionManager;
 
     @BeforeAll
     static void prepareProductionUniqueKeys(@Autowired JdbcTemplate jdbc) {
@@ -78,7 +102,102 @@ class SchoolAttendanceInitialSaveConflictIT extends SchoolAttendanceAuthzFixture
     @BeforeEach
     void setUp() { tx.executeWithoutResult(s -> seedWorld()); }
     @AfterEach
-    void tearDown() { tx.executeWithoutResult(s -> purgeWorld()); }
+    void tearDown() {
+        tx.executeWithoutResult(s -> {
+            ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", teamAId);
+            purgeWorld();
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"location", "daily", "period"})
+    @DisplayName("CMP-261004-1821 学校保存TX入口で削除が確定したら403で学校行を作らない")
+    void scopeLifecycle_削除先行は学校保存を拒否する(String operation) {
+        seedLocationDailyRecord(operation);
+        long before = lifecycleRows(operation);
+        AtomicBoolean deleted = new AtomicBoolean();
+        try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+            String normalized = sql.toLowerCase(Locale.ROOT);
+            if ((lifecycleDml(operation, normalized) || normalized.startsWith("insert into scope_lifecycle_locks"))
+                    && deleted.compareAndSet(false, true)) {
+                TransactionTemplate deletion = new TransactionTemplate(transactionManager);
+                deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                deletion.executeWithoutResult(status -> teamService.deleteTeam(teamAId, actors.get(Actor.ADMIN)));
+            }
+        })) {
+            assertThatThrownBy(() -> lifecycleSave(operation))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            error -> assertThat(error.getErrorCode()).isEqualTo(CommonErrorCode.COMMON_002));
+        }
+        assertThat(deleted).as("認可後・学校DML前に実削除をcommitした").isTrue();
+        assertThat(lifecycleRows(operation)).isEqualTo(before);
+        assertLifecycleTeamDeleted();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"location", "daily", "period"})
+    @DisplayName("CMP-261004-1821 学校保存先行では実削除接続が共通ロックを待つ")
+    void scopeLifecycle_学校保存先行は削除をcommitまで待たせる(String operation) throws Exception {
+        seedLocationDailyRecord(operation);
+        long before = lifecycleRows(operation);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor, transactionManager, em,
+                    sql -> lifecycleDml(operation, sql), () -> lifecycleSave(operation),
+                    () -> teamService.deleteTeam(teamAId, actors.get(Actor.ADMIN)));
+            assertThat(lifecycleRows(operation)).isEqualTo(before + 1);
+            assertLifecycleTeamDeleted();
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private void seedLocationDailyRecord(String operation) {
+        if ("location".equals(operation)) {
+            tx.executeWithoutResult(status -> insertDaily(teamAId, studentAId, date.plusDays(19),
+                    AttendanceStatus.ATTENDING, actors.get(Actor.HOMEROOM)));
+        }
+    }
+
+    private Object lifecycleSave(String operation) {
+        LocalDate day = date.plusDays(19);
+        Long teacher = actors.get(Actor.HOMEROOM);
+        Map<String, Object> request = Map.of("attendanceDate", day.toString(), "entries",
+                List.of(Map.of("studentUserId", studentAId, "status", "ATTENDING")));
+        return switch (operation) {
+            case "daily" -> dailyFacade.submitDailyRollCall(teamAId,
+                    objectMapper.convertValue(request, DailyRollCallRequest.class), teacher);
+            case "period" -> periodFacade.submitPeriodAttendance(teamAId, 1,
+                    objectMapper.convertValue(request, PeriodAttendanceRequest.class), teacher);
+            case "location" -> locationFacade.recordLocationChange(teamAId, studentAId, day,
+                    AttendanceLocation.CLASSROOM, AttendanceLocation.SICK_BAY, null,
+                    java.time.LocalTime.of(10, 0), AttendanceLocationChangeReason.FELT_SICK, "競合試験", teacher);
+            default -> throw new IllegalArgumentException(operation);
+        };
+    }
+
+    private boolean lifecycleDml(String operation, String sql) {
+        return sql.startsWith("insert into " + lifecycleTable(operation));
+    }
+
+    private String lifecycleTable(String operation) {
+        return switch (operation) {
+            case "daily" -> "daily_attendance_records";
+            case "period" -> "period_attendance_records";
+            case "location" -> "attendance_location_changes";
+            default -> throw new IllegalArgumentException(operation);
+        };
+    }
+
+    private long lifecycleRows(String operation) {
+        return tx.<Long>execute(status -> count("SELECT COUNT(*) FROM " + lifecycleTable(operation)
+                + " WHERE team_id=?1 AND attendance_date=?2", teamAId, date.plusDays(19)));
+    }
+
+    private void assertLifecycleTeamDeleted() {
+        assertThat(tx.<Long>execute(status -> count(
+                "SELECT COUNT(*) FROM teams WHERE id=?1 AND deleted_at IS NOT NULL", teamAId))).isEqualTo(1);
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"daily", "periods/1"})

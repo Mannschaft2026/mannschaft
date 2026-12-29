@@ -35,4 +35,24 @@ describe('useChatMessages.searchMessages の BE 窓口整合', () => {
     expect(params.get('keyword')).toBe('abc')
     expect(params.get('limit')).toBe('20')
   })
+
+  it('検索結果の本文と送信者を画面向けに変換して返す', async () => {
+    api.mockResolvedValue({
+      data: [{
+        id: 42,
+        channelId: 7,
+        senderId: 9,
+        sender: { id: 9, displayName: '田中', avatarUrl: null },
+        thread: null,
+        content: { body: '会議資料はこちら', forwardedFromId: null, isEdited: false, isSystem: false, scheduledAt: null },
+        engagement: null,
+        audit: null,
+      }],
+    })
+
+    const result = await useChatMessages().searchMessages(7, '会議')
+    expect(result.data).toHaveLength(1)
+    expect(result.data[0]).toMatchObject({ id: 42, channelId: 7, body: '会議資料はこちら', sender: { id: 9, displayName: '田中' } })
+    expect(result.meta).toMatchObject({ nextCursor: null, hasMore: false })
+  })
 })

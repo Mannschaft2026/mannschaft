@@ -9,6 +9,8 @@ import com.mannschaft.app.webhook.entity.ApiKeyEntity;
 import com.mannschaft.app.webhook.repository.ApiKeyRepository;
 import com.mannschaft.app.webhook.util.WebhookInstants;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -54,7 +56,8 @@ public class ApiKeyService {
     public record IssueApiKeyRequest(
             String scopeType,
             Long scopeId,
-            String name,
+            @NotNull @Pattern(regexp = WebhookInputLimits.NOT_BLANK, message = "名前を空にすることはできません")
+            @Size(max = WebhookInputLimits.NAME_MAX) String name,
             String description,
             @NotNull ApiKeyScopePermission scopePermission,
             LocalDate expiresAt

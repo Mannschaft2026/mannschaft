@@ -1316,7 +1316,7 @@ LOCAL_DATE_TIME_FIELD|com.mannschaft.app.weather.entity.UserWeatherLocationEntit
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.weather.entity.WeatherLocationBootstrapJobEntity|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.webhook.entity.ApiKeyEntity|3
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.webhook.entity.IncomingWebhookTokenEntity|2
-LOCAL_DATE_TIME_FIELD|com.mannschaft.app.webhook.entity.WebhookEndpointEntity|2
+LOCAL_DATE_TIME_FIELD|com.mannschaft.app.webhook.entity.WebhookEndpointEntity|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.webhook.service.ApiKeyService|2
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.webhook.service.IncomingWebhookService|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.webhook.service.WebhookDeliveryService|1

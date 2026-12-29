@@ -1,6 +1,8 @@
 package com.mannschaft.app.shift.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.shift.ShiftAssignedUserIds;
 import com.mannschaft.app.shift.ShiftScheduleStatus;
@@ -66,6 +68,7 @@ import java.util.function.Consumer;
 public class ShiftSlotService {
 
     private final ShiftSlotRepository slotRepository;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
     private final ShiftPositionRepository positionRepository;
     private final ShiftScheduleRepository scheduleRepository;
     private final ShiftPublicationReservationService publicationReservations;
@@ -151,8 +154,10 @@ public class ShiftSlotService {
      * @return 作成されたシフト枠
      */
     @Transactional
-    public ShiftSlotResponse createSlot(Long scheduleId, CreateShiftSlotRequest req) {
-        ShiftScheduleEntity parent = lockParentForUpdate(scheduleId, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+    public ShiftSlotResponse createSlot(Long scheduleId, CreateShiftSlotRequest req, Long expectedTeamId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, expectedTeamId,
+                expectedGeneration, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        ShiftScheduleEntity parent = lockExpectedParentForUpdate(scheduleId, expectedTeamId, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
         // 枠時刻の検証（設計 F03.5 §11.2.5・単一の検証点）。
         ShiftSlotTimeValidator.validateTimeRange(
                 req.getStartTime(), req.getEndTime(), req.endsNextDayOrFalse());
@@ -181,8 +186,10 @@ public class ShiftSlotService {
      * @return 作成されたシフト枠一覧
      */
     @Transactional
-    public List<ShiftSlotResponse> bulkCreateSlots(Long scheduleId, BulkCreateShiftSlotRequest req) {
-        ShiftScheduleEntity parent = lockParentForUpdate(scheduleId, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+    public List<ShiftSlotResponse> bulkCreateSlots(Long scheduleId, BulkCreateShiftSlotRequest req, Long expectedTeamId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, expectedTeamId,
+                expectedGeneration, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        ShiftScheduleEntity parent = lockExpectedParentForUpdate(scheduleId, expectedTeamId, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
         // 一括作成も単体作成と同じ検証点を通す（1 件でも不正ならトランザクションごと拒否）。
         req.getSlots().forEach(slotReq -> ShiftSlotTimeValidator.validateTimeRange(
                 slotReq.getStartTime(), slotReq.getEndTime(), slotReq.endsNextDayOrFalse()));
@@ -222,10 +229,12 @@ public class ShiftSlotService {
      */
     @Transactional
     public ShiftSlotResponse updateSlot(Long slotId, UpdateShiftSlotRequest req, Long userId,
-                                        Consumer<List<Long>> newAssigneeGuard) {
+                                        Consumer<List<Long>> newAssigneeGuard, Long expectedTeamId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, expectedTeamId,
+                expectedGeneration, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
         ShiftSlotEntity entity = findSlotOrThrow(slotId);
         Long scheduleId = entity.getScheduleId();
-        ShiftScheduleEntity parent = lockParentForUpdate(scheduleId, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+        ShiftScheduleEntity parent = lockExpectedParentForUpdate(scheduleId, expectedTeamId, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
         // 先読みした managed entity は親ロック待機中に古くなる。ロック順は親→枠で統一する。
         try {
             entityManager.refresh(entity, LockModeType.PESSIMISTIC_WRITE);
@@ -306,9 +315,11 @@ public class ShiftSlotService {
      * @return 更新後のシフト枠レスポンス
      */
     @Transactional
-    public ShiftSlotResponse patchSlotAssignments(Long slotId, SlotAssignmentPatchRequest request, Long userId) {
+    public ShiftSlotResponse patchSlotAssignments(Long slotId, SlotAssignmentPatchRequest request, Long userId, Long expectedTeamId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, expectedTeamId,
+                expectedGeneration, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
         ShiftSlotEntity entity = findSlotOrThrow(slotId);
-        ShiftScheduleEntity parent = lockParentForUpdate(entity.getScheduleId(), ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+        ShiftScheduleEntity parent = lockExpectedParentForUpdate(entity.getScheduleId(), expectedTeamId, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
         // 先読みした managed entity は親ロック待機中に古くなる（version・割当の比較を古い値で行ってしまう）。
         // ロック順は親→枠で統一し、親ロックの後に枠を現在値へ読み直す。
         try {
@@ -546,10 +557,12 @@ public class ShiftSlotService {
      */
     @Transactional
     public SlotAssignmentMoveResponse moveAssignment(
-            Long sourceSlotId, SlotAssignmentMoveRequest request, Long operatorId) {
+            Long sourceSlotId, SlotAssignmentMoveRequest request, Long operatorId, Long expectedTeamId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, expectedTeamId,
+                expectedGeneration, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
         Long scheduleId = slotRepository.findScheduleIdById(sourceSlotId)
                 .orElseThrow(() -> new BusinessException(ShiftErrorCode.SHIFT_SLOT_NOT_FOUND));
-        ShiftScheduleEntity parent = lockParentForUpdate(scheduleId, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+        ShiftScheduleEntity parent = lockExpectedParentForUpdate(scheduleId, expectedTeamId, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
 
         Long targetSlotId = request.targetSlotId();
         if (sourceSlotId.equals(targetSlotId)) {
@@ -617,9 +630,11 @@ public class ShiftSlotService {
      * @param slotId シフト枠ID
      */
     @Transactional
-    public void deleteSlot(Long slotId) {
+    public void deleteSlot(Long slotId, Long expectedTeamId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, expectedTeamId,
+                expectedGeneration, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
         ShiftSlotEntity entity = findSlotOrThrow(slotId);
-        lockParentForUpdate(entity.getScheduleId(), ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+        lockExpectedParentForUpdate(entity.getScheduleId(), expectedTeamId, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
         publicationReservations.requireNoActiveReservationForSlotMutation(entity.getScheduleId());
         // 枠で削除日時を一度だけ確定し、配下の希望・割当へ同じDB値をコピーする。
         if (slotRepository.softDeleteById(slotId) != 1) {
@@ -636,6 +651,16 @@ public class ShiftSlotService {
     ShiftSlotEntity findSlotOrThrow(Long id) {
         return slotRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(ShiftErrorCode.SHIFT_SLOT_NOT_FOUND));
+    }
+
+    /** 共通スコープ行→親→枠の順を守り、認可したチームと TX 内の実所属を照合する。 */
+    private ShiftScheduleEntity lockExpectedParentForUpdate(
+            Long scheduleId, Long expectedTeamId, ShiftErrorCode notFoundCode) {
+        ShiftScheduleEntity parent = lockParentForUpdate(scheduleId, notFoundCode);
+        if (!expectedTeamId.equals(parent.getTeamId())) {
+            throw new BusinessException(notFoundCode);
+        }
+        return parent;
     }
 
     /**

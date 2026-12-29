@@ -44,7 +44,16 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3895);   // CMP-261105-0350 所属チームの共有コルクボード一覧を追加
+                .isEqualTo(3911);   // 3911 = 3910 + CMP-261105-0350 所属チームの共有コルクボード一覧1本。
+                                    // 3910 = 3898 (main) + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側
+                                    //   MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
+                                    // 3898 = 3895 + CMP-261224-2207 稼働モードの取得・切替と公開状態の3本
+                                    //   （SystemAdminMaintenanceModeController 0|2・PublicMaintenanceStatusController 0|1。
+                                    //   3本とも @AlwaysReachable(GATE_CONTROL_PLANE) で宣言済み、未宣言増加 0）。
+                                    // 3895 = 3894 + CMP-261225-1536 回覧の添付のダウンロード URL
+                                    //   GET /circulations/{documentId}/attachments/{attachmentId}/download-url 1本
+                                    //   （CirculationAttachmentController は同クラスの既存 API と同じく feature gate 未宣言。4|4 → 5|5）。
+                                    // 3894 = 3875 + CMP-261227-1423 組織のナレッジベース API 19本
                                     //   （OrganizationKb{Page,Revision,Favorite,Search}Controller。クラス単位の閉鎖キーで宣言済み）。
                                     // 3875 = 3874 + CMP-261226-0548 インシデントのステータス変更履歴 GET /incidents/{id}/status-histories 1本
                                     //   （IncidentController はクラス単位の閉鎖キーで宣言済み。0|9 → 0|10）。
@@ -110,6 +119,7 @@ class ApiGateDeclarationGuardTest {
                                     // 3802 = 3800 (main) + CMP-261203-1211 PR-2 シフト表のアーカイブ解除 POST /{scheduleId}/unarchive と影響件数 GET /{scheduleId}/status-impact の2本
                                     //   （ShiftScheduleController。どちらもメソッドの @RequireFeature("FEATURE_SHIFT_ENABLED") で宣言済み、未宣言増加0。0|9 → 0|11）。
                                     // 3800 = 3795 (main) + CMP-260909-2152 α 5本（ShiftBudgetClosePeriodController 3本・ShiftBudgetClosingSettingController 2本）。main 取り込み（14回目）。3795 = 3794 + CMP-261204-2259 シフト希望の管理者入力 POST /api/v1/shifts/requests/admin-input 1本
+                                    // 3795 = 3794 + CMP-261204-2259 シフト希望の管理者入力 POST /api/v1/shifts/requests/admin-input 1本
                                     //   （ShiftRequestController。先行リリースの閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED のクラス単位
                                     //   @RequireFeature で既存6本と同じく閉じられ、未宣言増加0で 0|6 → 0|7。
                                     //   認可は ShiftRequestFacade → ShiftManageAccessGate）。

@@ -153,12 +153,23 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
     const labels = items.map(item => item.labelKey)
     expect(new Set(labels).size, `labelKey の重複: ${labels.join(', ')}`).toBe(labels.length)
     expect([...labels].sort()).toEqual(EXPECTATIONS[scope].map(e => e.labelKey).sort())
-    expect(items).toHaveLength(scope === 'team' ? 57 : 60)
+    expect(items).toHaveLength(scope === 'team' ? 59 : 61)
     const defs = byLabel(items)
     const moduleMismatches = EXPECTATIONS[scope]
       .filter(e => defs.get(e.labelKey) !== undefined && defs.get(e.labelKey)!.moduleSlug !== e.moduleSlug)
       .map(e => `${e.labelKey}: 定義=${defs.get(e.labelKey)!.moduleSlug} 期待=${e.moduleSlug}`)
     expect(moduleMismatches).toEqual([])
+  })
+
+  it('求人管理はチーム管理者と権限を持つ副管理者だけに表示する', async () => {
+    if (scope !== 'team') return
+    const item = byLabel(await definitions(scope)).get('jobmatching.list.teamTitle')!
+    expect(item).toBeDefined()
+    for (const persona of ALL_PERSONAS) {
+      const can = (permission: string) => permission === 'jobs.manage'
+      expect(isSidebarItemVisible(item, sidebarContext(scope, persona, { can })), persona)
+        .toBe(persona === 'A' || PERSONAS[persona].roleName === 'DEPUTY_ADMIN')
+    }
   })
 
   it('AC-1531-05: クイック確認の項目は access \'confirmable-manage\'（BE の判定値で出す）で、モジュールを持たない', async () => {
@@ -250,7 +261,7 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
 
   it("AC-1531-01: 全体が閉鎖中（closureState='closed'）なら、範囲外の画面の項目は全類型で出さず、範囲内の項目は基準のまま（全項目）", async () => {
     const all = await definitions(scope)
-    expect(all).toHaveLength(scope === 'team' ? 57 : 60)
+    expect(all).toHaveLength(scope === 'team' ? 59 : 61)
     closure.value = 'closed'
     const defs = byLabel(all)
     // 閉鎖中に描画した定義（共通定義の /admin/* は定義の段階でも絞られる）

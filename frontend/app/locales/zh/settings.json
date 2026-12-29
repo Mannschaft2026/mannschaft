@@ -453,6 +453,22 @@
         "save_button": "保存",
         "cancel_button": "取消",
         "add_scope_button": "添加"
+      },
+      "history": {
+        "load_failed": "获取盖章历史失败",
+        "load_more_failed": "加载更多失败",
+        "empty": "暂无盖章历史",
+        "stamped_at": "盖章时间",
+        "variant": "样式",
+        "target": "对象",
+        "status": "状态",
+        "revoked": "已撤销",
+        "valid": "有效",
+        "target_types": {
+          "CIRCULATION": "传阅",
+          "WORKFLOW": "工作流",
+          "CHART": "表单"
+        }
       }
     },
     "login_history": {

@@ -25,6 +25,15 @@
       "recipients": "Empfänger",
       "no_recipients": "Keine Empfänger",
       "attachments": "Anhänge",
+      "attachment": {
+        "unnamed": "Unbenannter Anhang",
+        "download_label": "{name} speichern",
+        "preparing": "Wird vorbereitet…",
+        "preparing_label": "{name} wird zum Speichern vorbereitet",
+        "download_failed": "Der Anhang konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.",
+        "list_failed": "Die Anhänge konnten nicht geladen werden.",
+        "retry": "Erneut versuchen"
+      },
       "comments": "Kommentare",
       "no_comments": "Noch keine Kommentare",
       "stamp": {
@@ -106,6 +115,14 @@
       }
     },
     "list": {
+      "activate": {
+        "button": "Umlauf starten",
+        "confirm_title": "Umlauf starten",
+        "confirm_message": "Den Umlauf von „{title}“ starten?",
+        "accept": "Umlauf starten",
+        "success": "Umlauf gestartet",
+        "failed": "Der Umlauf konnte nicht gestartet werden"
+      },
       "back": "Zurück",
       "cancel": {
         "button": "Widerrufen",
@@ -122,7 +139,11 @@
         "accept": "Löschen",
         "success": "Der Umlauf wurde gelöscht",
         "failed": "Der Umlauf konnte nicht gelöscht werden"
-      }
+      },
+      "all": "Alle",
+      "status": "Status",
+      "create": "Umlauf erstellen",
+      "empty": "Keine Umläufe"
     }
   }
 }

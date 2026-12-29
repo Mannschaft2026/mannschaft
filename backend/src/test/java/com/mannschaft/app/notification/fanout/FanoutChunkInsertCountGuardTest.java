@@ -47,7 +47,7 @@ import static org.mockito.Mockito.verify;
 class FanoutChunkInsertCountGuardTest {
 
     @ParameterizedTest
-    @CsvSource({"TEAM_AFFILIATION_OPS,TEAM", "ORGANIZATION_ADMINS,ORGANIZATION"})
+    @CsvSource({"TEAM_AFFILIATION_OPS,TEAM", "TEAM_ADMINS,TEAM", "ORGANIZATION_ADMINS,ORGANIZATION"})
     @DisplayName("#3894 AC12: 2keyの保存scopeは500件境界を跨いでも各bulkへ同じ値を渡す")
     @SuppressWarnings("unchecked")
     void 加盟通知scopeは複数チャンクでも同一でINSERT回数を増やさない(String strategy, String storedScope) {

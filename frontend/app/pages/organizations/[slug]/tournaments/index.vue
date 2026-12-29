@@ -18,7 +18,7 @@ const { t } = useI18n()
 const notification = useNotification()
 const { markIfDenied } = useScopeNotFound()
 const { getTournaments, createTournament } = useTournamentApi()
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgId)
+const { canManageScope, isAdminOrDeputy, loadPermissions, roleResolved } = useRoleAccess('organization', orgId)
 const { userTimezone } = useDatetime()
 
 /** 競技 8 種のセレクタ選択肢（生成型 TournamentSport から導出・ラベルは i18n）。 */
@@ -113,6 +113,7 @@ function openCreateDialog() {
 }
 
 async function handleCreate() {
+  if (!canManageScope.value) return
   const errs: Record<string, string> = {}
   if (!form.value.name.trim()) errs.name = t('tournament.create.nameRequired')
   if (form.value.seasonYear == null) errs.season = t('tournament.create.seasonRequired')
@@ -163,9 +164,16 @@ onMounted(() => {
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
+    <div class="mb-4 flex items-center justify-between" data-testid="tournament-list-header" :aria-busy="loading || !roleResolved">
       <PageHeader :title="$t('tournament.list.title')" />
-      <Button :label="$t('tournament.create.openButton')" icon="pi pi-plus" size="small" data-testid="create-open" @click="openCreateDialog" />
+      <Button
+        v-if="canManageScope"
+        :label="$t('tournament.create.openButton')"
+        icon="pi pi-plus"
+        size="small"
+        data-testid="create-open"
+        @click="openCreateDialog"
+      />
     </div>
     <PageLoading v-if="loading" size="40px" />
     <div v-else class="grid gap-4 sm:grid-cols-2">
@@ -198,7 +206,7 @@ onMounted(() => {
       <DashboardEmptyState v-if="tournaments.length === 0" class="col-span-full" icon="pi pi-trophy" :message="$t('tournament.list.empty')" />
     </div>
 
-    <Dialog v-model:visible="showCreateDialog" modal :header="$t('tournament.create.title')" :style="{ width: '30rem', maxWidth: '95vw' }">
+    <Dialog v-if="canManageScope" v-model:visible="showCreateDialog" modal :header="$t('tournament.create.title')" :style="{ width: '30rem', maxWidth: '95vw' }">
       <div class="flex flex-col gap-4 py-2">
         <div class="flex flex-col gap-1">
           <label class="text-sm font-medium">{{ $t('tournament.create.fields.name') }} <span class="text-red-500">*</span></label>
@@ -206,9 +214,10 @@ onMounted(() => {
           <small v-if="fieldErrors.name" class="text-xs text-red-600" data-testid="create-error-name">{{ fieldErrors.name }}</small>
         </div>
         <div class="flex flex-col gap-1">
-          <label class="text-sm font-medium">{{ $t('tournament.create.fields.season') }} <span class="text-red-500">*</span></label>
+          <label for="tournament-season" class="text-sm font-medium">{{ $t('tournament.create.fields.season') }} <span class="text-red-500">*</span></label>
           <InputNumber
             v-model="form.seasonYear"
+            input-id="tournament-season"
             :min="2000"
             :max="2100"
             :use-grouping="false"
@@ -272,18 +281,18 @@ onMounted(() => {
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3 [&>*]:min-w-0">
           <div class="flex flex-col gap-1">
-            <label class="text-sm font-medium">{{ $t('tournament.create.fields.winPoints') }}</label>
-            <InputNumber v-model="form.winPoints" :min="0" :max="255" :invalid="!!fieldErrors.winPoints" class="w-full" input-class="w-full min-w-0" data-testid="create-win-points" />
+            <label for="tournament-win-points" class="text-sm font-medium">{{ $t('tournament.create.fields.winPoints') }}</label>
+            <InputNumber v-model="form.winPoints" input-id="tournament-win-points" :min="0" :max="255" :invalid="!!fieldErrors.winPoints" class="w-full" input-class="w-full min-w-0" data-testid="create-win-points" />
             <small v-if="fieldErrors.winPoints" class="text-xs text-red-600" :data-testid="'create-error-winPoints'">{{ fieldErrors.winPoints }}</small>
           </div>
           <div class="flex flex-col gap-1">
-            <label class="text-sm font-medium">{{ $t('tournament.create.fields.drawPoints') }}</label>
-            <InputNumber v-model="form.drawPoints" :min="0" :max="255" :invalid="!!fieldErrors.drawPoints" class="w-full" input-class="w-full min-w-0" data-testid="create-draw-points" />
+            <label for="tournament-draw-points" class="text-sm font-medium">{{ $t('tournament.create.fields.drawPoints') }}</label>
+            <InputNumber v-model="form.drawPoints" input-id="tournament-draw-points" :min="0" :max="255" :invalid="!!fieldErrors.drawPoints" class="w-full" input-class="w-full min-w-0" data-testid="create-draw-points" />
             <small v-if="fieldErrors.drawPoints" class="text-xs text-red-600" :data-testid="'create-error-drawPoints'">{{ fieldErrors.drawPoints }}</small>
           </div>
           <div class="flex flex-col gap-1">
-            <label class="text-sm font-medium">{{ $t('tournament.create.fields.lossPoints') }}</label>
-            <InputNumber v-model="form.lossPoints" :min="0" :max="255" :invalid="!!fieldErrors.lossPoints" class="w-full" input-class="w-full min-w-0" data-testid="create-loss-points" />
+            <label for="tournament-loss-points" class="text-sm font-medium">{{ $t('tournament.create.fields.lossPoints') }}</label>
+            <InputNumber v-model="form.lossPoints" input-id="tournament-loss-points" :min="0" :max="255" :invalid="!!fieldErrors.lossPoints" class="w-full" input-class="w-full min-w-0" data-testid="create-loss-points" />
             <small v-if="fieldErrors.lossPoints" class="text-xs text-red-600" :data-testid="'create-error-lossPoints'">{{ fieldErrors.lossPoints }}</small>
           </div>
         </div>

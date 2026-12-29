@@ -49,6 +49,9 @@ import static org.mockito.Mockito.verify;
 @DisplayName("ShiftSlotService 枠時刻バリデーション結線テスト")
 class ShiftSlotTimeValidationServiceTest {
 
+    @org.mockito.Mock
+    private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+
     @Mock
     private ShiftSlotRepository slotRepository;
 
@@ -110,7 +113,7 @@ class ShiftSlotTimeValidationServiceTest {
                     null, null, null);
 
             // When & Then
-            assertThatThrownBy(() -> shiftSlotService.createSlot(SCHEDULE_ID, req))
+            assertThatThrownBy(() -> shiftSlotService.createSlot(SCHEDULE_ID, req, 1L, 0L))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ShiftErrorCode.INVALID_TIME_RANGE);
@@ -134,7 +137,7 @@ class ShiftSlotTimeValidationServiceTest {
                     null, LocalTime.of(18, 0), null, null, null, null, null);
 
             // When & Then
-            assertThatThrownBy(() -> shiftSlotService.updateSlot(SLOT_ID, req, ACTOR, ids -> { }))
+            assertThatThrownBy(() -> shiftSlotService.updateSlot(SLOT_ID, req, ACTOR, ids -> { }, 1L, 0L))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ShiftErrorCode.INVALID_TIME_RANGE);
@@ -154,7 +157,7 @@ class ShiftSlotTimeValidationServiceTest {
                     null, null, null, null, null, null, "メモ更新のみ");
 
             // When & Then
-            assertThatCode(() -> shiftSlotService.updateSlot(SLOT_ID, req, ACTOR, ids -> { }))
+            assertThatCode(() -> shiftSlotService.updateSlot(SLOT_ID, req, ACTOR, ids -> { }, 1L, 0L))
                     .doesNotThrowAnyException();
             verify(slotRepository).save(any());
             assertThat(existing.getNote()).isEqualTo("メモ更新のみ");

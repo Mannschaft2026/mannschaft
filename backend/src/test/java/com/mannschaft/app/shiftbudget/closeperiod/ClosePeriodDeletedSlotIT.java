@@ -47,7 +47,7 @@ class ClosePeriodDeletedSlotIT extends ClosePeriodTestBase {
 
     /** 本番と同じ経路（ShiftSlotService.deleteSlot）で勤務枠を論理削除する。担当者 JSON は残る。 */
     private void deleteSlot(long slotId) {
-        slotService.deleteSlot(slotId);
+        slotService.deleteSlot(slotId, teamId, 0L);
         assertThat(jdbc.queryForObject("SELECT assigned_user_ids IS NOT NULL AND deleted_at IS NOT NULL FROM shift_slots WHERE id = ?",
                 Boolean.class, slotId)).as("前提: 担当者 JSON を残したまま論理削除されている").isTrue();
     }

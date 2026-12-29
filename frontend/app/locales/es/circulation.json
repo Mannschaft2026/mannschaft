@@ -25,6 +25,15 @@
       "recipients": "Destinatarios",
       "no_recipients": "No hay destinatarios",
       "attachments": "Adjuntos",
+      "attachment": {
+        "unnamed": "Archivo adjunto sin nombre",
+        "download_label": "Guardar {name}",
+        "preparing": "Preparando…",
+        "preparing_label": "Preparando para guardar {name}",
+        "download_failed": "No se pudo guardar el archivo adjunto. Inténtalo de nuevo.",
+        "list_failed": "No se pudieron cargar los archivos adjuntos.",
+        "retry": "Reintentar"
+      },
       "comments": "Comentarios",
       "no_comments": "Aún no hay comentarios",
       "stamp": {
@@ -56,7 +65,7 @@
       }
     },
     "create": {
-      "title": "Crear circulación",
+      "title": "Crear circular",
       "cancel": "Cancelar",
       "submit": "Crear e iniciar",
       "success": "Circulación creada e iniciada",
@@ -106,6 +115,14 @@
       }
     },
     "list": {
+      "activate": {
+        "button": "Iniciar circular",
+        "confirm_title": "Iniciar circular",
+        "confirm_message": "¿Iniciar la distribución de «{title}»?",
+        "accept": "Iniciar distribución",
+        "success": "Distribución iniciada",
+        "failed": "No se pudo iniciar la distribución"
+      },
       "back": "Volver",
       "cancel": {
         "button": "Anular",
@@ -122,7 +139,11 @@
         "accept": "Eliminar",
         "success": "La circular se ha eliminado",
         "failed": "No se pudo eliminar la circular"
-      }
+      },
+      "all": "Todas",
+      "status": "Estado",
+      "create": "Crear circular",
+      "empty": "No hay circulares"
     }
   }
 }

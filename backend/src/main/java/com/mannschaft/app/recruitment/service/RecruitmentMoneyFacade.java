@@ -179,8 +179,12 @@ public class RecruitmentMoneyFacade {
      */
     public RecruitmentParticipantResponse confirmApplication(Long listingId, Long participantId, Long adminId) {
         RecruitmentListingService.ConfirmScope scope = listingService.resolveConfirmScope(listingId, participantId);
+        ScopeLifecycleKind kind = lifecycleKind(scope.scopeType());
+        long generation = scopeLifecycleLockService.readGeneration(kind, scope.scopeId());
         requireScopeAdmin(adminId, scope.scopeType(), scope.scopeId(), RecruitmentErrorCode.LISTING_NOT_FOUND);
-        return listingService.confirmApplication(participantId, adminId);
+        requireScopeAlive(scope.scopeType(), scope.scopeId());
+        return listingService.confirmApplication(listingId, participantId, adminId,
+                new RecruitmentMutationScope(scope.scopeType(), scope.scopeId(), generation));
     }
 
     // ===========================================
@@ -213,7 +217,7 @@ public class RecruitmentMoneyFacade {
         PolicyMutationScope mutation = readPolicyMutationScope(policyId);
         var scope = mutation.scope();
         requireScopeAdmin(userId, scope.scopeType(), scope.scopeId(), RecruitmentErrorCode.LISTING_NOT_FOUND);
-        requirePolicyScopeAlive(scope);
+        requireScopeAlive(scope.scopeType(), scope.scopeId());
         return policyService.updatePolicy(policyId, request, scope, mutation.generation());
     }
 
@@ -227,7 +231,7 @@ public class RecruitmentMoneyFacade {
         PolicyMutationScope mutation = readPolicyMutationScope(policyId);
         var scope = mutation.scope();
         requireScopeAdmin(userId, scope.scopeType(), scope.scopeId(), RecruitmentErrorCode.LISTING_NOT_FOUND);
-        requirePolicyScopeAlive(scope);
+        requireScopeAlive(scope.scopeType(), scope.scopeId());
         policyService.archivePolicy(policyId, scope, mutation.generation());
     }
 
@@ -240,11 +244,11 @@ public class RecruitmentMoneyFacade {
     }
 
     /** 認可後、所有ドメインの PRIMARY で親スコープの生存を確かめる。 */
-    private void requirePolicyScopeAlive(RecruitmentCancellationPolicyService.PolicyScope scope) {
-        ScopeLifecycleKind kind = lifecycleKind(scope.scopeType());
+    private void requireScopeAlive(RecruitmentScopeType scopeType, Long scopeId) {
+        ScopeLifecycleKind kind = lifecycleKind(scopeType);
         boolean alive = (kind == ScopeLifecycleKind.TEAM
-                ? teamLifecycleQuery.readCommittedState(scope.scopeId())
-                : organizationLifecycleQuery.readCommittedState(scope.scopeId()))
+                ? teamLifecycleQuery.readCommittedState(scopeId)
+                : organizationLifecycleQuery.readCommittedState(scopeId))
                 .filter(state -> !state.deleted()).isPresent();
         if (!alive) {
             throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);

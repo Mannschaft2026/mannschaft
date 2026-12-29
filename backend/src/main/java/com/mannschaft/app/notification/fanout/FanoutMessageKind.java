@@ -116,7 +116,11 @@ public enum FanoutMessageKind {
 
     /** チームが組織から除名された（TEAM_ORG_MEMBERSHIP_REMOVED）。{@code arg0} = チーム名、{@code arg1} = 組織名。 */
     TEAM_ORG_MEMBERSHIP_REMOVED("notification.teamAffiliation.membershipRemoved.title",
-            "notification.teamAffiliation.membershipRemoved.body", 2);
+            "notification.teamAffiliation.membershipRemoved.body", 2),
+
+    /** 送信 Webhook の宛先が失敗の連続で自動停止した（WEBHOOK_ENDPOINT_DISABLED）。{@code arg0} = 宛先の名前。 */
+    WEBHOOK_ENDPOINT_DISABLED("notification.webhook.endpointDisabled.title",
+            "notification.webhook.endpointDisabled.body", 1);
 
     private final String titleKey;
     private final String bodyKey;

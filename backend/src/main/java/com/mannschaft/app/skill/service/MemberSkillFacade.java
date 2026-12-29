@@ -2,6 +2,8 @@ package com.mannschaft.app.skill.service;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeConcealingAccessGate;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.storage.StorageService;
 import com.mannschaft.app.skill.SkillErrorCode;
 import com.mannschaft.app.skill.SkillMapper;
@@ -9,6 +11,7 @@ import com.mannschaft.app.skill.dto.MemberSkillResponse;
 import com.mannschaft.app.skill.dto.UpdateSkillRequest;
 import com.mannschaft.app.skill.entity.MemberSkillEntity;
 import com.mannschaft.app.team.service.TeamService;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -48,6 +51,8 @@ public class MemberSkillFacade {
     private final TeamService teamService;
     private final ScopeConcealingAccessGate accessGate;
     private final StorageService storageService;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
+    private final TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
 
     /**
      * 資格詳細を取得する（本人、または当該チームの ADMIN 以上・SYSTEM_ADMIN）。
@@ -73,11 +78,11 @@ public class MemberSkillFacade {
      * @return 更新後の資格
      */
     public MemberSkillResponse updateSkill(Long id, Long userId, Long teamId, UpdateSkillRequest request) {
-        authorize(id, userId, teamId);
+        long generation = authorizeMutation(id, userId, teamId);
         MemberSkillEntity entity = memberSkillService.updateSkill(
                 id, TEAM, teamId,
                 request.name(), request.issuer(), request.credentialNumber(),
-                request.acquiredOn(), request.expiresAt(), request.version()
+                request.acquiredOn(), request.expiresAt(), request.version(), generation
         ).getData();
         return skillMapper.toResponse(entity, resolveCategoryName(entity.getSkillCategoryId(), teamId));
     }
@@ -90,8 +95,8 @@ public class MemberSkillFacade {
      * @param teamId path の teamId
      */
     public void deleteSkill(Long id, Long userId, Long teamId) {
-        authorize(id, userId, teamId);
-        memberSkillService.deleteSkill(id, userId, TEAM, teamId);
+        long generation = authorizeMutation(id, userId, teamId);
+        memberSkillService.deleteSkill(id, userId, TEAM, teamId, generation);
     }
 
     /**
@@ -124,6 +129,18 @@ public class MemberSkillFacade {
         accessGate.requireOwnerOrAdminOrConceal(
                 userId, scope.scopeId(), TEAM, scope.ownerUserId(), SkillErrorCode.SKILL_002);
         return scope;
+    }
+
+    /** 親不在→認可の既存順序を保ち、削除・復元をまたがない世代を業務TXへ渡す。 */
+    private long authorizeMutation(Long id, Long userId, Long teamId) {
+        MemberSkillService.SkillAccessScope scope = memberSkillService.resolveAccessScope(id, TEAM, teamId);
+        long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, scope.scopeId());
+        if (teamLifecycleQuery.readCommittedState(scope.scopeId()).filter(state -> !state.deleted()).isEmpty()) {
+            throw new BusinessException(SkillErrorCode.SKILL_002);
+        }
+        accessGate.requireOwnerOrAdminOrConceal(
+                userId, scope.scopeId(), TEAM, scope.ownerUserId(), SkillErrorCode.SKILL_002);
+        return generation;
     }
 
     private String resolveCategoryName(Long categoryId, Long teamId) {

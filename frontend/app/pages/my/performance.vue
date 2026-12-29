@@ -5,6 +5,7 @@ definePageMeta({ middleware: 'auth' })
 
 const { getMyPerformance } = usePerformanceApi()
 const { showError } = useNotification()
+const { t } = useI18n()
 
 const data = ref<MemberPerformance | null>(null)
 const loading = ref(false)
@@ -15,7 +16,7 @@ async function load() {
     const res = await getMyPerformance()
     data.value = res.data
   } catch {
-    showError('パフォーマンスデータの取得に失敗しました')
+    showError(t('personal_pages.performance.load_error'))
   } finally {
     loading.value = false
   }
@@ -26,7 +27,7 @@ onMounted(() => load())
 
 <template>
   <div class="mx-auto max-w-3xl">
-    <PageHeader title="マイパフォーマンス" back-to="/my" />
+    <PageHeader :title="$t('myPage.cards.performance.label')" back-to="/my" />
     <PageLoading v-if="loading" size="40px" />
     <template v-else-if="data">
       <div class="grid gap-4 md:grid-cols-3">
@@ -40,6 +41,6 @@ onMounted(() => load())
         </SectionCard>
       </div>
     </template>
-    <DashboardEmptyState v-else icon="pi-chart-bar" message="パフォーマンスデータがありません" />
+    <DashboardEmptyState v-else icon="pi-chart-bar" :message="$t('personal_pages.performance.empty')" />
   </div>
 </template>

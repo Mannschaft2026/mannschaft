@@ -1,5 +1,11 @@
 export interface SidebarItem {
+  /** 項目名の i18n キー。項目の識別（描画の key・可視判定の期待表）にも使うので、開閉で変えない。 */
   labelKey: string
+  /**
+   * 先行リリースの閉鎖中・未取得・取得失敗に表示する項目名の i18n キー（陣 A4-7 T12）。
+   * 従来の項目名が範囲外の機能（料金など）に触れる項目だけに置く。開放中は labelKey を表示する。
+   */
+  closedLabelKey?: string
   icon: string
   /**
    * スコープ基点からの相対パス（`/organizations/{id}/` または `/teams/{id}/` に連結される）。
@@ -21,7 +27,7 @@ export interface SidebarItem {
    * 副管理者も閲覧できる画面用。
    * `confirmable-manage` はクイック確認（CMP-261020-1531）: BE の /me/permissions.canManageConfirmable（送信・宛先プレビューの門と同じ値）。
    */
-  access?: 'loyalty-operate' | 'scope-admin' | 'scope-admin-or-deputy' | 'confirmable-manage' | 'shift-manage' | 'shift-hourly-rate' | 'content-manage' | 'receipt-manage' | 'shift-budget-view'
+  access?: 'loyalty-operate' | 'scope-admin' | 'scope-admin-or-deputy' | 'confirmable-manage' | 'shift-manage' | 'shift-hourly-rate' | 'content-manage' | 'receipt-manage' | 'shift-budget-view' | 'jobs-manage'
 }
 
 export interface SidebarCategory {
