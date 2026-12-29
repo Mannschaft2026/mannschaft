@@ -402,37 +402,59 @@ export function useTodoList() {
     return !!todo.dueDate && (todo.daysRemaining ?? 0) < 0 && todo.status !== 'COMPLETED'
   }
 
+  /** 削除の応答を待っている TODO。 */
+  const deleting = new Set<number>()
+
   // ADHD 配慮 AC-16: 確認ダイアログを廃止し、即時削除 + Undo Toast に置換する。
   // 個人 TODO は論理削除なので、Undo で restore EP を叩けば一覧に復活する。
+  // 個人 TODO 専用。チーム・組織の行には TodoListView が削除ボタンを出さない。
   async function deleteTodo(todo: MyTodo) {
-    if (todo.scopeType !== 'PERSONAL' && todo.scopeId) {
-      // チーム・組織TODOの削除はスコープ別APIを使用（現状は個人のみ対応）
-      notification.error(t('todo_page.notice.delete_from_detail'))
-      return
-    }
+    // 応答を待つ間の連打で同じ TODO を二重に消しに行くと、消えたのに失敗と出る
+    if (deleting.has(todo.id)) return
+    deleting.add(todo.id)
     try {
-      await todoApi.deletePersonalTodo(todo.id)
+      await todoApi.deletePersonalTodo(todo.id).catch((error: unknown) => {
+        // 404 はもう消えている（前回の応答だけが届かなかった場合を含む）ので、削除できたものとして扱う
+        if (getLoadErrorHttpStatus(error) !== 404) throw error
+      })
       mutations++
       // 楽観更新: ローカルから即時除去
       todos.value = todos.value.filter((t) => t.id !== todo.id)
-      showUndoToast({
-        summary: t('todo.list.deletedToast'),
-        undoLabel: t('button.undo'),
-        severity: 'info',
-        onUndo: async () => {
-          try {
-            await todoApi.restorePersonalTodo(todo.id)
-            notification.success(t('todo.list.restoredToast'))
-            await load({ silent: true })
-          } catch {
-            notification.error(t('todo.list.restoreFailed'))
-          }
-        },
-      })
+      offerUndo(todo, t('todo.list.deletedToast'), 'info')
     } catch {
       // 一覧から除くのは成功した後なので、失敗時に戻すものは無い
       notification.error(t('todo.list.deleteFailed'))
+    } finally {
+      deleting.delete(todo.id)
     }
+  }
+
+  function offerUndo(todo: MyTodo, summary: string, severity: 'info' | 'error') {
+    showUndoToast({
+      summary,
+      // 続けて消したときに、どの通知がどの TODO を戻すのか分かるようにする
+      detail: todo.content?.title,
+      undoLabel: t('button.undo'),
+      severity,
+      onUndo: async () => {
+        try {
+          await todoApi.restorePersonalTodo(todo.id)
+        } catch (error) {
+          if (getLoadErrorHttpStatus(error) !== 404) {
+            // 戻す手段はこの通知だけなので、失敗したらやり直せるように出し直す
+            offerUndo(todo, t('todo.list.restoreFailed'), 'error')
+            return
+          }
+          // 404 は、前回の応答だけが届かず既に戻っているか、戻す対象がもう無い。一覧を取り直して見分ける
+          await load({ silent: true })
+          if (todos.value.some((row) => row.id === todo.id)) notification.success(t('todo.list.restoredToast'))
+          else notification.error(t('todo.list.restoreFailed'))
+          return
+        }
+        notification.success(t('todo.list.restoredToast'))
+        await load({ silent: true })
+      },
+    })
   }
 
   return {
