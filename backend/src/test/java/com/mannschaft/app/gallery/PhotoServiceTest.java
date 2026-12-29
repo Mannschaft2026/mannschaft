@@ -84,8 +84,8 @@ class PhotoServiceTest {
 
     /** 保存先台帳に発行済みのキーがあり、実体も置かれている状態。 */
     private void givenIssuedAndStored(String key) {
-        given(storageAclService.findByExactFileKey(key)).willReturn(Optional.of(
-                new StorageAclService.IssuedKey(key, USER_ID, "image/jpeg")));
+        given(storageAclService.requireIssued(eq(key), eq(USER_ID), any(), any())).willReturn(
+                new StorageAclService.IssuedKey(key, USER_ID, "image/jpeg"));
         given(r2StorageService.objectExists(key)).willReturn(true);
     }
 
@@ -190,7 +190,7 @@ class PhotoServiceTest {
             PhotoEntity entity = PhotoEntity.builder()
                     .id(PHOTO_ID).albumId(ALBUM_ID).r2Key("gallery/TEAM/1/album-1/photo-uuid.jpg")
                     .originalFilename("test.jpg").build();
-            given(photoRepository.findById(PHOTO_ID)).willReturn(Optional.of(entity));
+            given(photoRepository.findByIdForUpdate(PHOTO_ID)).willReturn(Optional.of(entity));
             given(albumRepository.findById(ALBUM_ID)).willReturn(
                     Optional.of(PhotoAlbumEntity.builder().id(ALBUM_ID).teamId(1L).title("a").photoCount(1).build()));
             // 本体のキーが台帳と一致する写真
@@ -207,7 +207,7 @@ class PhotoServiceTest {
         @Test
         @DisplayName("異常系: 写真不在でGALLERY_002例外")
         void 削除_不在_例外() {
-            given(photoRepository.findById(PHOTO_ID)).willReturn(Optional.empty());
+            given(photoRepository.findByIdForUpdate(PHOTO_ID)).willReturn(Optional.empty());
             assertThatThrownBy(() -> service.deletePhoto(PHOTO_ID, USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
@@ -276,7 +276,7 @@ class PhotoServiceTest {
                     .id(PHOTO_ID).albumId(ALBUM_ID).r2Key("gallery/TEAM/1/album-1/photo-uuid.jpg")
                     .originalFilename("test.jpg").fileSize(1024L * 1024)
                     .uploadedBy(USER_ID).build();
-            given(photoRepository.findById(PHOTO_ID)).willReturn(Optional.of(entity));
+            given(photoRepository.findByIdForUpdate(PHOTO_ID)).willReturn(Optional.of(entity));
             given(albumRepository.findById(ALBUM_ID)).willReturn(
                     Optional.of(PhotoAlbumEntity.builder().id(ALBUM_ID).teamId(1L).title("a").photoCount(1).build()));
 
@@ -294,7 +294,7 @@ class PhotoServiceTest {
                     .id(PHOTO_ID).albumId(ALBUM_ID).r2Key("gallery/ORGANIZATION/2/album-1/photo-uuid.jpg")
                     .originalFilename("test.jpg").fileSize(2048L * 1024)
                     .uploadedBy(USER_ID).build();
-            given(photoRepository.findById(PHOTO_ID)).willReturn(Optional.of(entity));
+            given(photoRepository.findByIdForUpdate(PHOTO_ID)).willReturn(Optional.of(entity));
             given(albumRepository.findById(ALBUM_ID)).willReturn(
                     Optional.of(PhotoAlbumEntity.builder().id(ALBUM_ID).organizationId(2L).title("a").photoCount(1).build()));
 

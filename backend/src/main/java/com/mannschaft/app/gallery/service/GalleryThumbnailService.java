@@ -66,19 +66,20 @@ public class GalleryThumbnailService {
      * 写真1枚のサムネイルを作って付け替える。動画・台帳と一致しない写真・読めない画像は何もしない。
      *
      * @param photoId 写真ID
+     * @return サムネイルを作って付け替えたら true、対象外で何もしなかったら false
      */
-    public void generate(Long photoId) {
+    public boolean generate(Long photoId) {
         PhotoEntity photo = findPhoto(photoId);
         if (photo.getMediaType() == GalleryMediaType.VIDEO) {
             log.debug("動画ファイルのためサムネイル生成をスキップ: photoId={}", photoId);
-            return;
+            return false;
         }
         PhotoAlbumEntity album = albumRepository.findById(photo.getAlbumId())
                 .orElseThrow(() -> new IllegalStateException("アルバムが見つかりません: photoId=" + photoId));
         if (storageAccessService
                 .filterClaimedContentBoundRequests(List.of(galleryStorageAcl.body(album, photo))).isEmpty()) {
             log.warn("保存先台帳と一致しないためサムネイル生成の対象外: photoId={}", photoId);
-            return;
+            return false;
         }
         // 投稿者（photos.uploaded_by）は NULL になり得るので、所有者は原本の台帳の行から引き継ぐ。
         Long ownerId = storageAclService.findByExactFileKey(photo.getR2Key())
@@ -92,7 +93,7 @@ public class GalleryThumbnailService {
             original = ImageIO.read(new ByteArrayInputStream(originalBytes));
             if (original == null) {
                 log.warn("画像の読み込み失敗（非画像ファイル）: photoId={}", photoId);
-                return;
+                return false;
             }
             // WebP形式でサムネイル生成（失敗時はJPEGフォールバック）
             result = ImageConverter.createThumbnailWebP(originalBytes, THUMBNAIL_MAX_SIZE);
@@ -110,11 +111,14 @@ public class GalleryThumbnailService {
             throw failure;
         }
         log.debug("サムネイル生成完了: photoId={}, thumbKey={}", photoId, thumbnailKey);
+        return true;
     }
 
     private void attach(PhotoAlbumEntity album, Long photoId, Long ownerId, String thumbnailKey,
                         String contentType, BufferedImage original) {
-        PhotoEntity photo = findPhoto(photoId);
+        // 最初に写真の行をロックし、削除・他の生成と直列にする（その間に消えた写真には付けない）。
+        PhotoEntity photo = photoRepository.findByIdForUpdate(photoId)
+                .orElseThrow(() -> new IllegalStateException("生成中に写真が削除されました: photoId=" + photoId));
         List<String> released = galleryStorageAcl.release(List.of(galleryStorageAcl.thumbnail(album, photo)));
         storageAclService.registerClaimed(List.of(new StorageAclService.ClaimedRegistration(
                 thumbnailKey, ownerId, galleryStorageAcl.scope(album), contentType,

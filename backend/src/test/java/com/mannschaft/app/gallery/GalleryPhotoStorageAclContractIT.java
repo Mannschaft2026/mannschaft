@@ -19,6 +19,7 @@ import com.mannschaft.app.gallery.event.PhotoUploadEvent;
 import com.mannschaft.app.gallery.event.ThumbnailRegenerateEvent;
 import com.mannschaft.app.gallery.repository.PhotoAlbumRepository;
 import com.mannschaft.app.gallery.repository.PhotoRepository;
+import com.mannschaft.app.gallery.service.GalleryThumbnailService;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -68,6 +69,10 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -84,6 +89,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /**
  * CMP-261227-2202 試練: 写真ギャラリーのオブジェクトキーを共通の保存先台帳（storage_acls）で守る契約（AC-1〜AC-12）。
@@ -117,6 +123,7 @@ class GalleryPhotoStorageAclContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private PhotoRepository photos;
     @Autowired private StorageAclRepository acls;
     @Autowired private DomainEventPublisher events;
+    @Autowired private GalleryThumbnailService thumbnailService;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired @Qualifier("event-pool") private Executor eventPool;
     @PersistenceContext private EntityManager em;
@@ -304,6 +311,83 @@ class GalleryPhotoStorageAclContractIT extends AbstractMySqlIntegrationTest {
         assertNothingRegistered();
         assertStatus(video, StorageAclStatus.PENDING);
         assertStatus(foreignThumbnail, StorageAclStatus.PENDING);
+    }
+
+    /** 写真の行の content_type（50文字）に入らない、他機能が台帳へ記録し得る型。 */
+    private static final String LONG_CONTENT_TYPE =
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+    @ParameterizedTest(name = "{0} のキーを {1} に使う")
+    @CsvSource({
+            "OTHER_OWNER,本体", "OTHER_ALBUM,本体", "OTHER_USAGE,本体", "OTHER_FEATURE,本体",
+            "OTHER_OWNER,サムネイル", "OTHER_ALBUM,サムネイル", "OTHER_USAGE,サムネイル", "OTHER_FEATURE,サムネイル"})
+    @DisplayName("AC-2: 使えないキーの台帳の型が写真の行に入らない長さでも、未発行のキーと同じ 404 で区別できない")
+    void AC02_長い型の台帳のキーも未発行と区別できない(String kind, String position) throws Exception {
+        boolean body = "本体".equals(position);
+        String usage = body ? PARENT_VIDEO : PARENT_THUMBNAIL;
+        String foreign = key("video", "mp4");
+        switch (kind) {
+            case "OTHER_OWNER" -> pending(foreign, member, StorageAclScopeType.TEAM, teamA, usage, album, LONG_CONTENT_TYPE);
+            case "OTHER_ALBUM" -> pending(foreign, admin, StorageAclScopeType.TEAM, teamA, usage,
+                    album(teamA, null, true), LONG_CONTENT_TYPE);
+            case "OTHER_USAGE" -> pending(foreign, admin, StorageAclScopeType.TEAM, teamA, PARENT_PHOTO, album, LONG_CONTENT_TYPE);
+            default -> pending(foreign, admin, StorageAclScopeType.TEAM, teamA, "BULLETIN_THREAD", album, LONG_CONTENT_TYPE);
+        }
+        String own = seedPending(admin, "VIDEO");
+
+        MvcResult issued = register(album, admin, body ? item(foreign, "VIDEO", null) : item(own, "VIDEO", foreign));
+        MvcResult unissued = register(album, admin,
+                body ? item(key("video", "mp4"), "VIDEO", null) : item(own, "VIDEO", key("video", "mp4")));
+
+        assertError(issued, 404, ACL_NOT_FOUND);
+        assertSameResponse(issued, unissued);
+        assertNothingRegistered();
+        assertStatus(foreign, StorageAclStatus.PENDING);
+        assertStatus(own, StorageAclStatus.PENDING);
+        assertThat(storage.existsChecks).doesNotContain(foreign);
+    }
+
+    @ParameterizedTest(name = "{0}={1}")
+    @CsvSource({"originalFilename,256", "caption,301", "fileSize,0", "fileSize,-1"})
+    @DisplayName("AC-2・AC-7: 範囲外の入力は、キーが自分のものでも他人のものでも未発行でも同じ 400 で、何も残らない")
+    void AC02_範囲外の入力はキーによらず同じ400(String field, int value) throws Exception {
+        String own = seedPending(admin, "VIDEO");
+        String foreign = seedPending(member, "VIDEO");
+        String ownThumbnail = seedPending(admin, "THUMBNAIL");
+        String foreignThumbnail = seedPending(member, "THUMBNAIL");
+
+        List<MvcResult> results = new ArrayList<>();
+        for (Map<String, Object> item : List.of(
+                item(own, "VIDEO", ownThumbnail), item(foreign, "VIDEO", null), item(key("video", "mp4"), "VIDEO", null),
+                item(own, "VIDEO", foreignThumbnail), item(own, "VIDEO", key("thumbnails/t", "jpg")))) {
+            results.add(register(album, admin, with(item, field, value)));
+        }
+
+        assertThat(results).extracting(result -> result.getResponse().getStatus()).as("応答の一覧").containsOnly(400);
+        for (MvcResult result : results) {
+            assertSameResponse(result, results.get(0));
+        }
+        assertNothingRegistered();
+        for (String key : List.of(own, foreign, ownThumbnail, foreignThumbnail)) {
+            assertStatus(key, StorageAclStatus.PENDING);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}={1}")
+    @CsvSource({"originalFilename,255", "caption,300", "fileSize,1"})
+    @DisplayName("AC-7（回帰の守り）: 上限・下限ちょうどの入力は登録できる")
+    void AC07_境界ちょうどの入力は登録できる(String field, int value) throws Exception {
+        String key = seedPending(admin, "PHOTO");
+
+        data(register(album, admin, with(item(key, "PHOTO", null), field, value)), 201);
+
+        assertStatus(key, StorageAclStatus.CLAIMED);
+    }
+
+    /** 文字列の項目は value 文字、fileSize は value そのものにする。 */
+    private static Map<String, Object> with(Map<String, Object> item, String field, int value) {
+        item.put(field, "fileSize".equals(field) ? (Object) value : "あ".repeat(value));
+        return item;
     }
 
     // ═══════════════════════════ AC-3 用途違い ═══════════════════════════
@@ -683,6 +767,174 @@ class GalleryPhotoStorageAclContractIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("AC-11: 再生成ジョブの処理件数は実際に作った件数だけ（動画・台帳と一致しない写真・画像でないものは数えない）")
+    void AC11_再生成の処理件数は作った件数だけ() {
+        PhotoEntity made = validPhoto(album, admin, "jpg");
+        validVideo(album, admin);
+        brokenPhoto(BrokenLedger.NO_ACL);
+        PhotoEntity notImage = validPhoto(album, admin, "jpg");
+        storage.put(notImage.getR2Key(), new byte[] {1, 2, 3});
+
+        regenerate();
+
+        assertThat(storage.uploads).hasSize(1);
+        assertThat(thumbnailKeyOf(made.getId())).isEqualTo(storage.uploads.get(0));
+        assertThat(jdbc.queryForObject("SELECT processed_count FROM batch_job_logs WHERE job_name = ?", Integer.class,
+                "regenerate-thumbnails:" + jobIds.get(0))).isEqualTo(1);
+    }
+
+    // ═══════════════════════════ 削除・生成・編集の重なり（AC-10・AC-11） ═══════════════════════════
+    // 順序は時間でなく行ロックで作る。検体の行を別の取引で押さえ、各処理がその行（または直列化のための写真の行）を
+    // 待っていることを performance_schema で確かめてから放す。
+
+    @Test
+    @DisplayName("AC-10: 削除が写真を読んだ後にサムネイルの生成が重なっても、実体も有効な台帳も残らない")
+    void AC10_削除の途中に生成が重なっても何も残らない() throws Exception {
+        PhotoEntity photo = validPhoto(album, admin, "jpg");
+        String oldThumbnail = attachThumbnail(photo, admin);
+
+        whileLocked("SELECT id FROM storage_acls WHERE file_key = ? FOR UPDATE", photo.getR2Key(), pool -> {
+            Future<Integer> deletion = pool.submit(() -> deleteStatus(photo.getId()));
+            awaitRowLockWaiters(1);
+            Future<?> generation = pool.submit(() -> generateQuietly(photo.getId()));
+            awaitRowLockWaitersOrDone(2, generation);
+            return List.of(deletion, generation);
+        });
+
+        assertNothingLeftOf(photo, oldThumbnail);
+    }
+
+    @Test
+    @DisplayName("AC-10: 生成の確定中に削除が重なっても、確定した新しいサムネイルまで消える")
+    void AC10_生成の確定中に削除が重なっても何も残らない() throws Exception {
+        PhotoEntity photo = validPhoto(album, admin, "jpg");
+        String oldThumbnail = attachThumbnail(photo, admin);
+
+        whileLocked("SELECT id FROM storage_acls WHERE file_key = ? FOR UPDATE", oldThumbnail, pool -> {
+            Future<?> generation = pool.submit(() -> generateQuietly(photo.getId()));
+            awaitRowLockWaiters(1);
+            Future<Integer> deletion = pool.submit(() -> deleteStatus(photo.getId()));
+            awaitRowLockWaiters(2);
+            return List.of(generation, deletion);
+        });
+
+        assertNothingLeftOf(photo, oldThumbnail);
+    }
+
+    @ParameterizedTest(name = "旧サムネイルあり={0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("AC-11: 同じ写真の生成が2つ重なっても、残るサムネイルの実体と有効な台帳は1つだけ")
+    void AC11_同じ写真の生成が重なっても残るサムネイルは1つ(boolean hasOld) throws Exception {
+        PhotoEntity photo = validPhoto(album, admin, "jpg");
+        if (hasOld) {
+            attachThumbnail(photo, admin);
+        }
+
+        whileLocked("SELECT id FROM photos WHERE id = ? FOR UPDATE", photo.getId(), pool -> {
+            Future<?> first = pool.submit(() -> generateQuietly(photo.getId()));
+            awaitRowLockWaiters(1);
+            Future<?> second = pool.submit(() -> generateQuietly(photo.getId()));
+            awaitRowLockWaiters(2);
+            return List.of(first, second);
+        });
+
+        assertThat(storage.uploads).as("前提: 2つとも書いた").hasSize(2);
+        assertOnlyCurrentThumbnailRemains(photo);
+    }
+
+    @Test
+    @DisplayName("AC-11: 生成と写真の編集が重なっても、編集は新しいサムネイルを古いキーへ戻さず、生成は編集を消さない")
+    void AC11_生成と編集が重なっても互いの変更を消さない() throws Exception {
+        PhotoEntity photo = validPhoto(album, admin, "jpg");
+        attachThumbnail(photo, admin);
+
+        whileLocked("SELECT id FROM photos WHERE id = ? FOR UPDATE", photo.getId(), pool -> {
+            Future<?> generation = pool.submit(() -> generateQuietly(photo.getId()));
+            awaitRowLockWaiters(1);
+            Future<Integer> edit = pool.submit(() -> perform(
+                    put("/api/v1/gallery/photos/{id}", photo.getId()).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"caption\":\"編集後\"}"), admin).getResponse().getStatus());
+            awaitRowLockWaiters(2);
+            return List.of(generation, edit);
+        });
+
+        assertOnlyCurrentThumbnailRemains(photo);
+        assertThat(jdbc.queryForObject("SELECT caption FROM photos WHERE id = ?", String.class, photo.getId()))
+                .isEqualTo("編集後");
+    }
+
+    /** 行を1つ押さえた取引の中で処理を始め、取引を終えて行を放してから、始めた処理がすべて終わるのを待つ。 */
+    private void whileLocked(String lockSql, Object key, OverlapStarter starter) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<?>> started = tx.execute(status -> {
+                jdbc.queryForList(lockSql, key);
+                try {
+                    return starter.start(pool);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            for (Future<?> future : started) {
+                Object result = future.get(30, TimeUnit.SECONDS);
+                if (result instanceof Integer status) {
+                    assertThat(status).as("HTTP 応答").isBetween(200, 299);
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        awaitAsyncIdle();
+    }
+
+    private interface OverlapStarter {
+        List<Future<?>> start(ExecutorService pool) throws Exception;
+    }
+
+    private int deleteStatus(Long photoId) throws Exception {
+        return perform(delete("/api/v1/gallery/photos/{id}", photoId), admin).getResponse().getStatus();
+    }
+
+    /** リスナーと同じく、1枚の失敗（生成中に写真が消えた等）は外へ出さない。 */
+    private void generateQuietly(Long photoId) {
+        try {
+            thumbnailService.generate(photoId);
+        } catch (RuntimeException expected) {
+            // 結果は残った実体・台帳・写真の行で確かめる
+        }
+    }
+
+    private void awaitRowLockWaiters(int expected) {
+        awaitRowLockWaitersOrDone(expected, null);
+    }
+
+    private void awaitRowLockWaitersOrDone(int expected, Future<?> orDone) {
+        await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(20)).until(() ->
+                (orDone != null && orDone.isDone()) || jdbc.queryForObject("""
+                        SELECT COUNT(DISTINCT w.REQUESTING_ENGINE_TRANSACTION_ID)
+                          FROM performance_schema.data_lock_waits w
+                          JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
+                         WHERE l.OBJECT_SCHEMA = DATABASE() AND l.OBJECT_NAME IN ('photos', 'storage_acls')
+                        """, Integer.class) >= expected);
+    }
+
+    private void assertNothingLeftOf(PhotoEntity photo, String oldThumbnail) {
+        assertThat(storage.uploads).as("前提: 新しいサムネイルを書いた").hasSize(1);
+        assertThat(photos.existsById(photo.getId())).isFalse();
+        assertThat(storage.objects).as("残った実体").isEmpty();
+        assertThat(claimedKeys()).as("有効なまま残った台帳").isEmpty();
+        assertStatus(photo.getR2Key(), StorageAclStatus.REVOKED);
+        assertStatus(oldThumbnail, StorageAclStatus.REVOKED);
+    }
+
+    private void assertOnlyCurrentThumbnailRemains(PhotoEntity photo) {
+        String current = thumbnailKeyOf(photo.getId());
+        assertThat(storage.objects.keySet()).as("残った実体").containsExactlyInAnyOrder(photo.getR2Key(), current);
+        assertThat(claimedKeys()).as("有効な台帳").containsExactlyInAnyOrder(photo.getR2Key(), current);
+        assertClaimed(current, BIND_THUMBNAIL, photo.getId());
+    }
+
     // ═══════════════════════════ AC-12 認可（回帰の守り） ═══════════════════════════
 
     @ParameterizedTest(name = "{0}")
@@ -1011,6 +1263,13 @@ class GalleryPhotoStorageAclContractIT extends AbstractMySqlIntegrationTest {
         String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
         assertThat(result.getResponse().getStatus()).as(body).isEqualTo(status);
         assertThat(json.readTree(body).path("error").path("code").asText()).isEqualTo(code);
+    }
+
+    /** 利用者から見て区別できない（状態コードと本文が同じ）。 */
+    private void assertSameResponse(MvcResult actual, MvcResult expected) throws Exception {
+        assertThat(actual.getResponse().getStatus()).isEqualTo(expected.getResponse().getStatus());
+        assertThat(json.readTree(actual.getResponse().getContentAsString(StandardCharsets.UTF_8)))
+                .isEqualTo(json.readTree(expected.getResponse().getContentAsString(StandardCharsets.UTF_8)));
     }
 
     /** チームAのアルバムに、写真・枚数・容量のどれも残っていない。 */

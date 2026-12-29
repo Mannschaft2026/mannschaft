@@ -44,19 +44,25 @@ public class ThumbnailRegenerateEventListener {
 
         try {
             List<PhotoEntity> photos = resolveTargetPhotos(event);
+            // 処理件数は実際に作った件数。動画・台帳と一致しない写真などの対象外は数えず、ログにだけ出す。
             int processedCount = 0;
+            int skippedCount = 0;
 
             for (PhotoEntity photo : photos) {
                 try {
-                    thumbnailService.generate(photo.getId());
-                    processedCount++;
+                    if (thumbnailService.generate(photo.getId())) {
+                        processedCount++;
+                    } else {
+                        skippedCount++;
+                    }
                 } catch (Exception e) {
                     log.warn("サムネイル再生成失敗: photoId={}", photo.getId(), e);
                 }
             }
 
             batchJobLogService.completeJob(jobLog, processedCount);
-            log.info("サムネイル再生成ジョブ完了: jobId={}, processed={}/{}", event.jobId(), processedCount, photos.size());
+            log.info("サムネイル再生成ジョブ完了: jobId={}, processed={}, skipped={}, total={}",
+                    event.jobId(), processedCount, skippedCount, photos.size());
 
         } catch (Exception e) {
             log.error("サムネイル再生成ジョブ失敗: jobId={}", event.jobId(), e);

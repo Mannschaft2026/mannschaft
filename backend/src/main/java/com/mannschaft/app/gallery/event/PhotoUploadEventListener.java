@@ -30,16 +30,21 @@ public class PhotoUploadEventListener {
         log.info("サムネイル自動生成開始: photoIds={}", event.photoIds());
 
         // トランザクションは写真1枚ごとに GalleryThumbnailService が開く（1枚の失敗が他の写真を巻き込まない）。
-        int successCount = 0;
+        int createdCount = 0;
+        int skippedCount = 0;
         for (Long photoId : event.photoIds()) {
             try {
-                thumbnailService.generate(photoId);
-                successCount++;
+                if (thumbnailService.generate(photoId)) {
+                    createdCount++;
+                } else {
+                    skippedCount++;
+                }
             } catch (Exception e) {
                 log.warn("サムネイル生成失敗: photoId={}", photoId, e);
             }
         }
 
-        log.info("サムネイル自動生成完了: {}/{}", successCount, event.photoIds().size());
+        log.info("サムネイル自動生成完了: created={}, skipped={}, total={}",
+                createdCount, skippedCount, event.photoIds().size());
     }
 }

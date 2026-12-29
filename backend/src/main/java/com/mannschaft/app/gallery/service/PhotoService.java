@@ -10,7 +10,9 @@ import com.mannschaft.app.common.storage.S3ObjectDeleteEvent;
 import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.common.storage.StorageErrorCode;
 import com.mannschaft.app.common.storage.acl.StorageAccessService;
+import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
 import com.mannschaft.app.common.storage.acl.StorageAclDownloadRequest;
+import com.mannschaft.app.common.storage.acl.StorageAclScope;
 import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.common.storage.quota.StorageFeatureType;
 import com.mannschaft.app.common.storage.quota.StorageQuotaService;
@@ -165,15 +167,24 @@ public class PhotoService {
                 ? StorageScopeType.TEAM : StorageScopeType.ORGANIZATION;
         Long scopeId = album.getTeamId() != null ? album.getTeamId() : album.getOrganizationId();
 
+        StorageAclScope aclScope = galleryStorageAcl.scope(album);
+        StorageAclContentReference thumbnailParent =
+                galleryStorageAcl.parent(album, GalleryStorageAcl.Usage.THUMBNAIL);
+
         List<UploadPhotosResponse.UploadedPhotoInfo> uploadedPhotos = new ArrayList<>();
         List<Long> savedPhotoIds = new ArrayList<>();
 
         for (UploadPhotosRequest.PhotoItem item : request.getPhotos()) {
             GalleryMediaType mediaType = resolveMediaType(item);
+            StorageAclContentReference bodyParent =
+                    galleryStorageAcl.parent(album, GalleryStorageAcl.Usage.of(mediaType));
+            // 行を保存する前に、本人・スコープ・用途・アルバムまで照合する（使えないキーは未発行と同じ 404）。
             // キーと contentType は要求の値ではなく発行時に台帳へ記録した値を保存する。
-            StorageAclService.IssuedKey body = requireIssuedKey(item.getR2Key());
+            StorageAclService.IssuedKey body =
+                    storageAclService.requireIssued(item.getR2Key(), userId, aclScope, bodyParent);
             String thumbnailKey = thumbnailKeyOf(item);
-            StorageAclService.IssuedKey thumbnail = thumbnailKey != null ? requireIssuedKey(thumbnailKey) : null;
+            StorageAclService.IssuedKey thumbnail = thumbnailKey != null
+                    ? storageAclService.requireIssued(thumbnailKey, userId, aclScope, thumbnailParent) : null;
 
             // processingStatus を決定
             GalleryProcessingStatus processingStatus;
@@ -199,12 +210,10 @@ public class PhotoService {
                     .build();
 
             PhotoEntity saved = photoRepository.save(entity);
-            storageAclService.claimPending(body.fileKey(), userId, galleryStorageAcl.scope(album),
-                    galleryStorageAcl.parent(album, GalleryStorageAcl.Usage.of(mediaType)),
+            storageAclService.claimPending(body.fileKey(), userId, aclScope, bodyParent,
                     galleryStorageAcl.photoBinding(saved.getId()));
             if (thumbnail != null) {
-                storageAclService.claimPending(thumbnail.fileKey(), userId, galleryStorageAcl.scope(album),
-                        galleryStorageAcl.parent(album, GalleryStorageAcl.Usage.THUMBNAIL),
+                storageAclService.claimPending(thumbnail.fileKey(), userId, aclScope, thumbnailParent,
                         galleryStorageAcl.thumbnailBinding(saved.getId()));
             }
             requireStoredObject(body.fileKey());
@@ -243,10 +252,12 @@ public class PhotoService {
      * <p><b>認可根治戦役 Wave3-B5</b>: 写真が属するアルバムの entity 由来 scope で
      * ADMIN/DEPUTY_ADMIN のみ更新可（id 指定エンドポイントのため digest 等と同じ手本で
      * 写真 → アルバムの順に fetch して scope を解決する）。</p>
+     *
+     * <p>写真の行をロックして読み、並行するサムネイルの付け替えを古いキーで上書きしない。</p>
      */
     @Transactional
     public PhotoResponse updatePhoto(Long photoId, Long userId, UpdatePhotoRequest request) {
-        PhotoEntity entity = findPhotoOrThrow(photoId);
+        PhotoEntity entity = lockPhotoOrThrow(photoId);
         PhotoAlbumEntity album = albumService.findAlbumOrThrow(entity.getAlbumId());
         accessControlService.checkAdminOrAbove(userId,
                 PhotoAlbumService.resolveScopeId(album.getTeamId(), album.getOrganizationId()),
@@ -270,10 +281,12 @@ public class PhotoService {
      *
      * <p>実体は、この写真に束縛された台帳と一致するキー（本体・サムネイルをそれぞれ判定）だけを失効させて
      * commit 後に消す。一致しないキーは DB の行だけを消し、実体に触らない。投稿者かどうかは照合しない。</p>
+     *
+     * <p>先に写真の行をロックし、サムネイル生成の付け替えと直列にする。ロックの順は写真 → 台帳 → アルバム → 容量。</p>
      */
     @Transactional
     public void deletePhoto(Long photoId, Long userId) {
-        PhotoEntity entity = findPhotoOrThrow(photoId);
+        PhotoEntity entity = lockPhotoOrThrow(photoId);
         PhotoAlbumEntity ownerAlbum = albumService.findAlbumOrThrow(entity.getAlbumId());
         accessControlService.checkAdminOrAbove(userId,
                 PhotoAlbumService.resolveScopeId(ownerAlbum.getTeamId(), ownerAlbum.getOrganizationId()),
@@ -416,12 +429,6 @@ public class PhotoService {
         return key == null || key.isBlank() ? null : key;
     }
 
-    /** 台帳にそのとおりのキーが無ければ 404（所有者・用途などの照合は束縛の確定時に行う）。 */
-    private StorageAclService.IssuedKey requireIssuedKey(String key) {
-        return storageAclService.findByExactFileKey(key)
-                .orElseThrow(() -> new BusinessException(StorageErrorCode.ACL_NOT_FOUND));
-    }
-
     private void requireStoredObject(String key) {
         if (!r2StorageService.objectExists(key)) {
             throw new BusinessException(GalleryErrorCode.MEDIA_NOT_FOUND_IN_STORAGE);
@@ -433,6 +440,12 @@ public class PhotoService {
      */
     private PhotoEntity findPhotoOrThrow(Long photoId) {
         return photoRepository.findById(photoId)
+                .orElseThrow(() -> new BusinessException(GalleryErrorCode.PHOTO_NOT_FOUND));
+    }
+
+    /** 写真の行をロックして取得する。トランザクションの最初の読み取りとして呼ぶ。 */
+    private PhotoEntity lockPhotoOrThrow(Long photoId) {
+        return photoRepository.findByIdForUpdate(photoId)
                 .orElseThrow(() -> new BusinessException(GalleryErrorCode.PHOTO_NOT_FOUND));
     }
 }

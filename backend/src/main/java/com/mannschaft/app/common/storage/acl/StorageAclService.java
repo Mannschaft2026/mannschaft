@@ -30,7 +30,23 @@ public class StorageAclService {
                 .map(acl -> new IssuedKey(acl.getFileKey(), acl.getOwnerId(), acl.getContentType()));
     }
 
-    /** {@link #findByExactFileKey} の結果（台帳に記録した key・所有者・contentType）。 */
+    /**
+     * 要求されたキーが、この所有者・スコープ・親参照（用途）向けに発行されたものかを照合し、台帳の行を返す。
+     *
+     * <p>一致しなければ、未発行のキーと同じ {@link StorageErrorCode#ACL_NOT_FOUND} で断る。台帳の値を使って
+     * 何かを保存する前に呼ぶこと（他人のキーの有無が、保存の失敗の違いから分からないようにする）。
+     * 期限と使用済みの判定はここではせず、{@link #claimPending} が行う。</p>
+     */
+    public IssuedKey requireIssued(String fileKey, Long ownerId, StorageAclScope scope,
+                                   StorageAclContentReference parentContentReference) {
+        return repository.findByFileKey(fileKey)
+                .filter(acl -> acl.getFileKey().equals(fileKey))
+                .filter(acl -> isIssuedFor(acl, ownerId, scope, parentContentReference))
+                .map(acl -> new IssuedKey(acl.getFileKey(), acl.getOwnerId(), acl.getContentType()))
+                .orElseThrow(() -> new BusinessException(StorageErrorCode.ACL_NOT_FOUND));
+    }
+
+    /** {@link #findByExactFileKey}・{@link #requireIssued} の結果（台帳に記録した key・所有者・contentType）。 */
     public record IssuedKey(String fileKey, Long ownerId, String contentType) {
     }
 
@@ -140,10 +156,7 @@ public class StorageAclService {
         }
         StorageAclEntity acl = repository.findByFileKey(fileKey)
                 .orElseThrow(() -> new BusinessException(StorageErrorCode.ACL_NOT_FOUND));
-        if (!ownerId.equals(acl.getOwnerId()) || scope.type() != acl.getScopeType()
-                || !scope.scopeKey().equals(acl.getScopeKey())
-                || !parentContentReference.type().equals(acl.getParentContentReferenceType())
-                || !parentContentReference.key().equals(acl.getParentContentReferenceKey())) {
+        if (!isIssuedFor(acl, ownerId, scope, parentContentReference)) {
             throw new BusinessException(StorageErrorCode.ACL_NOT_FOUND);
         }
         if (isSameClaim(acl, parentContentReference, binding)) {
@@ -172,6 +185,14 @@ public class StorageAclService {
             return;
         }
         throw new BusinessException(StorageErrorCode.ACL_NOT_FOUND);
+    }
+
+    private boolean isIssuedFor(StorageAclEntity acl, Long ownerId, StorageAclScope scope,
+                                StorageAclContentReference parentContentReference) {
+        return ownerId.equals(acl.getOwnerId()) && scope.type() == acl.getScopeType()
+                && scope.scopeKey().equals(acl.getScopeKey())
+                && parentContentReference.type().equals(acl.getParentContentReferenceType())
+                && parentContentReference.key().equals(acl.getParentContentReferenceKey());
     }
 
     private boolean isSameClaim(StorageAclEntity acl, StorageAclContentReference parentContentReference,
