@@ -18,6 +18,9 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   states: new Map<string, unknown>(),
   role: { ref: null as unknown as Ref<string | null> },
+  loadFailed: { ref: null as unknown as Ref<boolean> },
+  loadError: { value: undefined as unknown },
+  loadPermissions: vi.fn(),
   gateOpen: { value: true },
 }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
@@ -37,7 +40,8 @@ mockNuxtImport('useScopeLabels', () => () => ({ templateLabel: {}, visibilityLab
 mockNuxtImport('useRoleAccess', () => () => ({
   roleName: mocks.role.ref,
   roleResolved: ref(true),
-  roleLoadFailed: ref(false),
+  roleLoadFailed: mocks.loadFailed.ref,
+  roleLoadError: computed(() => mocks.loadFailed.ref.value ? mocks.loadError.value : undefined),
   permissions: ref([]),
   loading: ref(false),
   isAdmin: computed(() => mocks.role.ref.value === 'ADMIN'),
@@ -47,7 +51,7 @@ mockNuxtImport('useRoleAccess', () => () => ({
   isAdminOrDeputy: computed(() => ['ADMIN', 'DEPUTY_ADMIN'].includes(mocks.role.ref.value ?? '')),
   canManageScope: ref(false),
   can: () => false,
-  loadPermissions: async () => ({ ok: true }),
+  loadPermissions: mocks.loadPermissions,
 }))
 mockNuxtImport('useDashboardWidgetVisibility', () => () => ({ settings: ref([]), fetch: async () => {} }))
 mockNuxtImport('useScopeFeatureVisibility', () => () => ({ error: ref(null), isVisible: () => true }))
@@ -64,7 +68,10 @@ mockNuxtImport('useScopeFollowWiring', () => () => ({
   showCancelSupporterConfirm: ref(false),
   fetchFollowStatus: vi.fn(async () => ({ data: [] })),
 }))
-mockNuxtImport('useJoinRequestSelfStatus', () => () => ({ joinRequestStatus: ref('NONE'), joinRequestLoading: ref(false) }))
+mockNuxtImport('useJoinRequestSelfStatus', () => () => ({
+  joinRequestStatus: ref('NONE'), joinRequestLoading: ref(false), withdrawLoading: ref(false),
+  fetchJoinRequestStatus: async () => {}, applyJoinRequest: async () => {}, withdrawPendingJoinRequest: async () => {},
+}))
 mockNuxtImport('useModuleApi', () => () => ({ getTeamModules: vi.fn(async () => ({ data: [] })) }))
 
 const captured: { showSidebar?: boolean, sidebarProps?: Record<string, unknown> } = {}
@@ -73,7 +80,7 @@ const Shell = defineComponent({
   setup: (props, { slots }) => () => {
     captured.showSidebar = props.showSidebar
     captured.sidebarProps = props.sidebarProps
-    return h('section', [slots.header?.(), slots.default?.()])
+    return h('section', [slots.header?.(), slots.notice?.(), slots.default?.()])
   },
 })
 
@@ -115,6 +122,8 @@ beforeEach(() => {
   mocks.getTeam.mockResolvedValue(teamBody())
   mocks.resolve.mockResolvedValue({ status: 'NOT_FOUND' })
   mocks.role.ref = ref<string | null>('SUPPORTER')
+  mocks.loadFailed.ref = ref(false)
+  mocks.loadPermissions.mockResolvedValue({ ok: true })
   mocks.gateOpen.value = true
 })
 
@@ -150,5 +159,38 @@ describe('CMP-261226-0029: トップなどの枠のメニュー', () => {
     mocks.role.ref.value = null
     await settle()
     expect(captured.showSidebar).toBe(false)
+  })
+
+  it('A-9: 権限の取得に失敗したら（5xx）、枠にエラーと再試行を出し、再試行に成功したらメニューが出る', async () => {
+    mocks.loadFailed.ref.value = true
+    mocks.loadError.value = { response: { status: 503 } }
+    const wrapper = await mounted(null)
+    expect(captured.showSidebar).toBe(false)
+    const error = wrapper.getComponent({ name: 'ScopeMenuLoadError' })
+    expect(error.find('[data-testid="scope-menu-load-error"]').exists()).toBe(true)
+    mocks.loadPermissions.mockImplementation(async () => {
+      mocks.role.ref.value = 'SUPPORTER'
+      mocks.loadFailed.ref.value = false
+      return { ok: true }
+    })
+    error.vm.$emit('retry')
+    await settle()
+    expect(captured.showSidebar).toBe(true)
+    expect(wrapper.find('[data-testid="scope-menu-load-error"]').exists()).toBe(false)
+  })
+
+  it.each([401, 403, 404])('A-9: 権限の取得が %s なら、枠にエラーを出さない', async (status) => {
+    mocks.loadFailed.ref.value = true
+    mocks.loadError.value = { response: { status } }
+    const wrapper = await mounted(null)
+    expect(wrapper.find('[data-testid="scope-menu-load-error"]').exists()).toBe(false)
+  })
+
+  it('A-9: 自分でエラーと再試行を出す「つながり」タブでは、枠のエラーを重ねない', async () => {
+    Object.assign(mocks.route.current, { path: '/teams/a/nav', fullPath: '/teams/a/nav' })
+    mocks.loadFailed.ref.value = true
+    mocks.loadError.value = { response: { status: 503 } }
+    const wrapper = await mounted(null)
+    expect(wrapper.find('[data-testid="scope-menu-load-error"]').exists()).toBe(false)
   })
 })

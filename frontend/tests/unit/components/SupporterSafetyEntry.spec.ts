@@ -98,6 +98,7 @@ type Wrapper = Awaited<ReturnType<typeof mountSuspended>>
 const links = (wrapper: Wrapper) => wrapper.findAll('nav a[href]').map((a: DOMWrapper<Element>) => a.attributes('href'))
 const errors = (wrapper: Wrapper) => wrapper.findAllComponents({ name: 'DashboardErrorState' })
 const EMPTY = '[data-testid="scope-sidebar-empty"]'
+const MENU_ERROR = '[data-testid="scope-menu-load-error"]'
 const TOGGLE = '[data-testid="scope-sidebar-toggle"]'
 
 describe.each(SCOPES)('CMP-261226-0029: %s のサポーターのメニュー', (scope) => {
@@ -245,6 +246,36 @@ describe.each(SCOPES)('CMP-261226-0029: 個別ページの枠（layouts、%s）'
   it.each(['ADMIN', 'DEPUTY_ADMIN', 'MEMBER'])('A-7: %s には従来どおりハンバーガーを出す', async (role) => {
     roleName = role
     expect((await mountLayout(scope)).find(TOGGLE).exists()).toBe(true)
+  })
+
+  it.each(['SUPPORTER', 'MEMBER', 'ADMIN'])('A-9: %s の権限の取得に失敗したら、枠にエラーと再試行を出し、再試行に成功したらハンバーガーが出る', async (role) => {
+    roleName = role
+    const ok = replies.permissions
+    replies.permissions = fail(503)
+    const wrapper = await mountLayout(scope)
+    expect(wrapper.find(TOGGLE).exists()).toBe(false)
+    expect(wrapper.get(MENU_ERROR).text()).toContain(useNuxtApp().$i18n.t('common.menuLoadFailed'))
+    // 失敗が続く間はエラーを残す
+    await wrapper.get(`${MENU_ERROR} button`).trigger('click')
+    await settle()
+    expect(wrapper.find(MENU_ERROR).exists()).toBe(true)
+    replies.permissions = ok
+    await wrapper.get(`${MENU_ERROR} button`).trigger('click')
+    await settle()
+    expect(wrapper.find(TOGGLE).exists()).toBe(true)
+    expect(wrapper.find(MENU_ERROR).exists()).toBe(false)
+  })
+
+  it.each([401, 403, 404])('A-9 / A-11: 権限の取得が %s のスコープでは、エラーもハンバーガーも出さない（存在を漏らさない）', async (status) => {
+    replies.permissions = fail(status)
+    const wrapper = await mountLayout(scope)
+    expect(wrapper.find(MENU_ERROR).exists()).toBe(false)
+    expect(wrapper.find(TOGGLE).exists()).toBe(false)
+  })
+
+  it('A-9: 正常な未所属（roleName=null）ではエラーを出さない', async () => {
+    roleName = null
+    expect((await mountLayout(scope)).find(MENU_ERROR).exists()).toBe(false)
   })
 })
 
