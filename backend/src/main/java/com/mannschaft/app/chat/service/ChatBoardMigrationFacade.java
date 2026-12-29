@@ -1,7 +1,7 @@
 package com.mannschaft.app.chat.service;
 
 import com.mannschaft.app.bulletin.ScopeType;
-import com.mannschaft.app.bulletin.service.BulletinThreadService;
+import com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck;
 import com.mannschaft.app.chat.ChatErrorCode;
 import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.entity.ChatMessageEntity;
@@ -23,7 +23,7 @@ public class ChatBoardMigrationFacade {
     private final ChatMessageRepository messageRepository;
     private final ChatChannelAccessGuard channelAccessGuard;
     private final ChatChannelLifecycleAccess channelLifecycleAccess;
-    private final BulletinThreadService bulletinThreadService;
+    private final BulletinThreadWritePrecheck bulletinPrecheck;
     private final ChatChannelWriteTransaction channelWriteTransaction;
     private final ChatBoardMigrationService migrationService;
 
@@ -62,7 +62,7 @@ public class ChatBoardMigrationFacade {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         long generation = channelLifecycleAccess.captureGeneration(targetKind, scopeId);
-        bulletinThreadService.requireStandardThreadCreationAccess(scopeType, scopeId, requesterId, categoryId);
+        bulletinPrecheck.requireCreate(scopeType, scopeId, requesterId, categoryId);
         channelLifecycleAccess.requireParentPresent(targetKind, scopeId, CommonErrorCode.COMMON_002);
         return List.of(new ExpectedGeneration(targetKind, scopeId, generation, CommonErrorCode.COMMON_002));
     }
