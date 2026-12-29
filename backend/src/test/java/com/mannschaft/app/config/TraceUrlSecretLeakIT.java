@@ -159,7 +159,7 @@ class TraceUrlSecretLeakIT extends AbstractMySqlIntegrationTest {
                 Arguments.of("LINE Webhook", "POST", "/api/v1/line/webhook/{t}", "*/*", false, 400,
                         "/api/v1/line/webhook/{webhookSecret}"),
                 Arguments.of("Incoming Webhook", "POST", "/incoming/{t}", "*/*", false, 401, "/incoming/{token}"),
-                Arguments.of("招待の QR（無効なトークン・Accept: image/png）", "GET", "/api/v1/invite/{t}/qr",
+                Arguments.of("招待の QR のエラー応答（GlobalExceptionHandler で処理される・Accept: image/png）", "GET", "/api/v1/invite/{t}/qr",
                         "image/png", true, 404, "/api/v1/invite/{token}/qr"));
     }
 
@@ -177,6 +177,28 @@ class TraceUrlSecretLeakIT extends AbstractMySqlIntegrationTest {
         assertNoSecret(traceId, secret);
         assertThat(response.statusCode()).as("狙った応答の経路を通ったこと").isEqualTo(expectedStatus);
         assertThat(server.getAttributes().get(PATH_IDS)).as("数字の ID が無いので path.ids は付かない").isNull();
+    }
+
+    @Test
+    @DisplayName("例外が observation まで届く要求（HttpFirewall が拒否）: 例外の event にも平文が載らない")
+    void 例外のeventに平文が載らない() throws Exception {
+        String secret = newSecret();
+        String traceId = newTraceId();
+
+        // 「//」を含むパスは StrictHttpFirewall が RequestRejectedException で拒否し、例外が span の event になる。
+        HttpResponse<byte[]> response = send("GET", "/api/v1//invite/" + secret, "*/*", null, traceId);
+
+        SpanData server = awaitServerSpan(traceId, "/{segment}/{segment}/{segment}/{segment}");
+        assertThat(server.getEvents()).as("例外の event が届くこと（空検証の防止）")
+                .filteredOn(event -> "exception".equals(event.getName()))
+                .isNotEmpty()
+                .allSatisfy(event -> {
+                    assertThat(event.getAttributes().get(AttributeKey.stringKey("exception.message"))).contains("//");
+                    assertThat(event.getAttributes().get(AttributeKey.stringKey("exception.stacktrace")))
+                            .contains("RequestRejectedException");
+                });
+        assertNoSecret(traceId, secret);
+        assertThat(response.statusCode()).isEqualTo(401);
     }
 
     @Test

@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
  *
  * <p>既定の実装は生の URI を入れるため、LINE Webhook の合言葉や招待トークンが平文で外へ送られる。
  * ひな形が無いとき（要求の開始時、405 など）は、{@link RequestLoggingFilter} のログと同じく
- * 全セグメントを固定記号に置き換える。キー名は既定と同じ {@code http.url} のままにする（変えると開始時の値が span に残る）。</p>
+ * 全セグメントを固定記号に置き換える。属性名は既定と同じ {@code http.url} を保ち、生の URI が入る既定の属性を置き換える。</p>
  *
  * <p>秘密 URL の表 {@link com.mannschaft.app.common.security.CapabilityUrlPaths} は使わない。
  * 表は FE のページのルートだけで API を含まず、足し忘れた URL がそのまま漏れるため。</p>
