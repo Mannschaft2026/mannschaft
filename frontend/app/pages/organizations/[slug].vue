@@ -818,9 +818,9 @@ provideOrgShellContext({
           />
         </template>
 
-        <!-- メニューの判定に使う権限の取得失敗 -->
+        <!-- メニューの判定に使う権限の取得失敗。解除直後はヘッダー（followPermissionSyncError）が同じ失敗を出すので重ねない -->
         <template #notice>
-          <ScopeMenuLoadError :failed="roleLoadFailed" :error="roleLoadError" @retry="retryShellData" />
+          <ScopeMenuLoadError v-if="!followPermissionSyncError" :failed="roleLoadFailed" :error="roleLoadError" @retry="retryShellData" />
         </template>
 
         <!-- タブ本体（子）— 永続シェル下で差し替え -->

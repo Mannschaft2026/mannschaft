@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   states: new Map<string, unknown>(),
   role: { ref: null as unknown as Ref<string | null> },
   loadFailed: { ref: null as unknown as Ref<boolean> },
+  followSyncError: { ref: null as unknown as Ref<boolean> },
   loadError: { value: undefined as unknown },
   loadPermissions: vi.fn(),
   gateOpen: { value: true },
@@ -64,7 +65,7 @@ mockNuxtImport('useRouteAvailability', () => () => ({
 mockNuxtImport('useScopeFollowWiring', () => () => ({
   followStatus: ref('NONE'),
   followLoading: ref(false),
-  followPermissionSyncError: ref(false),
+  followPermissionSyncError: mocks.followSyncError.ref,
   showCancelSupporterConfirm: ref(false),
   fetchFollowStatus: vi.fn(async () => ({ data: [] })),
 }))
@@ -124,6 +125,7 @@ beforeEach(() => {
   mocks.resolve.mockResolvedValue({ status: 'NOT_FOUND' })
   mocks.role.ref = ref<string | null>('SUPPORTER')
   mocks.loadFailed.ref = ref(false)
+  mocks.followSyncError.ref = ref(false)
   mocks.loadPermissions.mockResolvedValue({ ok: true })
   mocks.gateOpen.value = true
 })
@@ -193,5 +195,16 @@ describe('CMP-261226-0029: トップなどの枠のメニュー', () => {
     mocks.loadError.value = { response: { status: 503 } }
     const wrapper = await mounted(null)
     expect(wrapper.find('[data-testid="scope-menu-load-error"]').exists()).toBe(false)
+  })
+
+  it('A-9: 解除直後の権限の取り直しの失敗をヘッダーが出している間は、枠のエラーを重ねない（消えたら出す）', async () => {
+    mocks.loadFailed.ref.value = true
+    mocks.loadError.value = { response: { status: 503 } }
+    mocks.followSyncError.ref.value = true
+    const wrapper = await mounted(null)
+    expect(wrapper.find('[data-testid="scope-menu-load-error"]').exists()).toBe(false)
+    mocks.followSyncError.ref.value = false
+    await settle()
+    expect(wrapper.find('[data-testid="scope-menu-load-error"]').exists()).toBe(true)
   })
 })
