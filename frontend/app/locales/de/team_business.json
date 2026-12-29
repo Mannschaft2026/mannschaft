@@ -44,9 +44,9 @@
       "member_unknown": "Unbekanntes Mitglied",
       "share": {
         "title": "Freigabeeinstellungen",
-        "toggle": "Einträge dem betreffenden Mitglied anzeigen",
+        "toggle": "Mitgliedern ihre eigenen Einträge anzeigen",
         "description": "Wenn aktiviert, sehen Mitglieder ihre eigenen bestätigten Einträge. Entwürfe und Einträge anderer Personen bleiben verborgen",
-        "confirm_title": "Einträge den Mitgliedern anzeigen?",
+        "confirm_title": "Mitgliedern ihre eigenen Einträge anzeigen?",
         "confirm_message": "Nach dem Aktivieren sehen Mitglieder auch ihre früheren bestätigten Einträge, einschließlich Notizen und Anhängen.",
         "confirm_accept": "Anzeigen",
         "enabled": "Mitglieder können jetzt ihre eigenen Einträge sehen",

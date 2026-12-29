@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ServiceRecordSettings } from '~/types/service'
+import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
 /** サービス履歴の共有設定（本人に記録を見せるか）の区画。設定の取得は画面側が行う。 */
 const props = defineProps<{
@@ -10,7 +11,8 @@ const props = defineProps<{
   error?: unknown
 }>()
 const emit = defineEmits<{
-  retry: []
+  /** 設定を取り直してほしい（再試行のとき・保存の成否が分からないとき） */
+  reload: []
   updated: [settings: ServiceRecordSettings]
 }>()
 
@@ -25,6 +27,24 @@ watch(savedValue, (value) => { shown.value = value })
 
 const confirmVisible = ref(false)
 const saving = ref(false)
+
+const TOGGLE_ID = 'service-record-share-toggle'
+const DESCRIPTION_ID = 'service-record-share-description'
+/** 設定の取り直しでスイッチが作り直された後、フォーカスをスイッチへ戻すか。 */
+let restoreFocus = false
+watch(() => props.settings, (settings) => {
+  if (settings === null || !restoreFocus) return
+  restoreFocus = false
+  // 取り直す間に利用者が別の場所へ移っていたら、引き戻さない（閉じかけの確認ダイアログに残っている分は除く）
+  const active = document.activeElement
+  if (active && active !== document.body && !active.closest('[data-testid="service-record-share-confirm"]')) return
+  document.getElementById(TOGGLE_ID)?.focus()
+}, { flush: 'post' })
+
+/** 送信中の操作を止める。disabled にするとフォーカスが外れるため使わない。 */
+function blockWhileSaving(event: Event) {
+  if (saving.value) event.preventDefault()
+}
 
 function onToggle(enabled: boolean) {
   if (saving.value) return
@@ -46,9 +66,15 @@ async function save(isDashboardEnabled: boolean) {
     const res = await updateSettings(props.teamSlug, { isDashboardEnabled })
     emit('updated', res.data)
     notification.success(t(isDashboardEnabled ? 'teamBusiness.service_record.share.enabled' : 'teamBusiness.service_record.share.disabled'))
-  } catch {
+  } catch (e) {
     shown.value = savedValue.value
     notification.error(t('teamBusiness.service_record.share.update_failed'))
+    // 4xx 以外（5xx・通信断・時間切れ）は、サーバーでは保存が済んでいるかもしれないので実際の値を取り直す
+    const status = getLoadErrorHttpStatus(e)
+    if (status === undefined || status < 400 || status >= 500) {
+      restoreFocus = true
+      emit('reload')
+    }
   } finally {
     confirmVisible.value = false
     saving.value = false
@@ -64,26 +90,30 @@ async function save(isDashboardEnabled: boolean) {
       :title="$t('teamBusiness.service_record.share.load_failed')"
       show-retry
       testid="service-record-share-error"
-      @retry="emit('retry')"
+      @retry="emit('reload')"
     />
     <div v-else-if="settings === null" class="flex justify-center py-2">
       <LoadingBounce />
     </div>
     <template v-else>
       <div class="flex items-center justify-between gap-4">
-        <label for="service-record-share-toggle" class="flex min-h-11 min-w-0 flex-1 items-center text-sm font-medium">
+        <label :for="TOGGLE_ID" class="flex min-h-11 min-w-0 flex-1 items-center text-sm font-medium">
           {{ $t('teamBusiness.service_record.share.toggle') }}
         </label>
+        <i v-if="saving" class="pi pi-spin pi-spinner text-surface-400" aria-hidden="true" data-testid="service-record-share-saving" />
         <ToggleSwitch
           :model-value="shown"
-          input-id="service-record-share-toggle"
-          :disabled="saving"
+          :input-id="TOGGLE_ID"
+          :readonly="saving"
+          :pt="{ input: { 'aria-describedby': DESCRIPTION_ID, 'aria-disabled': saving } }"
           class="shrink-0"
+          :class="{ 'opacity-60': saving }"
           data-testid="service-record-share-toggle"
+          @click.capture="blockWhileSaving"
           @update:model-value="onToggle"
         />
       </div>
-      <p class="text-xs text-surface-500 dark:text-surface-400">{{ $t('teamBusiness.service_record.share.description') }}</p>
+      <p :id="DESCRIPTION_ID" class="text-xs text-surface-500 dark:text-surface-400">{{ $t('teamBusiness.service_record.share.description') }}</p>
     </template>
 
     <Dialog

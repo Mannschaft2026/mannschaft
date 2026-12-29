@@ -67,8 +67,8 @@ function shareText(locale: string, key: string): string {
   return found
 }
 
-async function open(component: Parameters<typeof mountSuspended>[0], props: Record<string, unknown> = {}) {
-  const wrapper = await mountSuspended(component, { props, global: { stubs: { Dialog: DialogStub } } })
+async function open(component: Parameters<typeof mountSuspended>[0], props: Record<string, unknown> = {}, attachTo?: HTMLElement) {
+  const wrapper = await mountSuspended(component, { props, attachTo, global: { stubs: { Dialog: DialogStub } } })
   await flushPromises()
   await flushPromises()
   return wrapper
@@ -389,6 +389,123 @@ describe('サービス履歴の共有設定', () => {
     expect(notify.error).toHaveBeenCalledWith(shareText('ja', 'update_failed'))
     expect(notify.success).not.toHaveBeenCalled()
     expect(isOn(wrapper)).toBe(enabled)
+    expect(wrapper.find(CONFIRM).exists()).toBe(false)
+  })
+
+  it.each([true, false])('AC-7: 4xx で拒否されたら、設定を取り直さずに元の値（%s）へ戻し、確認も閉じる', async (enabled) => {
+    serveSettings(enabled)
+    routes[PUT_SETTINGS] = fail(403)
+    const wrapper = await open(ServiceRecordsPage)
+    await flip(wrapper)
+    if (!enabled) await accept(wrapper)
+    expect(notify.error).toHaveBeenCalledWith(shareText('ja', 'update_failed'))
+    expect(calls('GET', '/teams/s/service-records/settings')).toHaveLength(1)
+    expect(wrapper.find(CONFIRM).exists()).toBe(false)
+    expect(isOn(wrapper)).toBe(enabled)
+  })
+
+  /** 保存は済んだのに、応答が失敗で届く（5xx・通信断・時間切れ）。 */
+  const failAfterSaving = (error: unknown) => {
+    const saveSettings = routes[PUT_SETTINGS] as (options?: Options) => unknown
+    routes[PUT_SETTINGS] = async (options?: Options) => {
+      saveSettings(options)
+      throw error
+    }
+  }
+  const lostResponses: [string, unknown][] = [
+    ['500', fail(500)],
+    ['通信断', new TypeError('Failed to fetch')],
+    ['時間切れ', Object.assign(new Error('timeout'), { name: 'TimeoutError' })],
+  ]
+
+  it.each(lostResponses)('AC-7: %s で失敗しても保存が済んでいたら、設定を取り直して実際の値を出す', async (_label, error) => {
+    serveSettings(false)
+    failAfterSaving(error)
+    const wrapper = await open(ServiceRecordsPage)
+    await flip(wrapper)
+    await accept(wrapper)
+    expect(puts()).toEqual([{ isDashboardEnabled: true }])
+    expect(calls('GET', '/teams/s/service-records/settings')).toHaveLength(2)
+    expect(wrapper.find(CONFIRM).exists()).toBe(false)
+    expect(isOn(wrapper)).toBe(true)
+  })
+
+  it('AC-7: 失敗の後の取り直しにも失敗したら、スイッチを出さず、失敗と再試行を出す', async () => {
+    serveSettings(false)
+    const readSettings = routes[GET_SETTINGS]
+    failAfterSaving(fail(500))
+    const wrapper = await open(ServiceRecordsPage)
+    await flip(wrapper)
+    routes[GET_SETTINGS] = fail(500)
+    await accept(wrapper)
+    expect(wrapper.find(TOGGLE).exists()).toBe(false)
+    expect(wrapper.get(SHARE).text()).toContain(shareText('ja', 'load_failed'))
+    routes[GET_SETTINGS] = readSettings
+    await wrapper.get(SHARE).get('button').trigger('click')
+    await flushPromises()
+    expect(isOn(wrapper)).toBe(true)
+  })
+
+  it.each([
+    ['成功したとき', undefined, false],
+    ['拒否されたとき（4xx）', fail(403), true],
+    ['5xx で設定を取り直したとき', fail(500), true],
+  ])('フォーカス: 有効→無効の保存が%s、送信中も終わった後もスイッチから外れない', async (_label, failure, after) => {
+    serveSettings(true)
+    const saveSettings = routes[PUT_SETTINGS] as (options?: Options) => unknown
+    let finish = () => {}
+    routes[PUT_SETTINGS] = (options?: Options) => new Promise((resolve, reject) => {
+      finish = () => (failure ? reject(failure) : resolve(saveSettings(options)))
+    })
+    const wrapper = await open(ServiceRecordsPage, {}, document.body)
+    const input = () => switchInput(wrapper).element as HTMLInputElement
+    input().focus()
+    input().click()
+    await flushPromises()
+    // 送信中: disabled にするとブラウザはフォーカスを外すので、使えないことは aria と表示で伝える
+    expect(input().disabled).toBe(false)
+    expect(input().getAttribute('aria-disabled')).toBe('true')
+    expect(wrapper.find('[data-testid="service-record-share-saving"]').exists()).toBe(true)
+    expect(document.activeElement).toBe(input())
+    input().click()
+    await flushPromises()
+    expect(puts()).toHaveLength(1)
+    expect(isOn(wrapper)).toBe(false)
+    expect(input().checked).toBe(false)
+    finish()
+    await flushPromises()
+    expect(isOn(wrapper)).toBe(after)
+    expect(input().checked).toBe(after)
+    expect(input().getAttribute('aria-disabled')).not.toBe('true')
+    expect(wrapper.find('[data-testid="service-record-share-saving"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(input())
+    wrapper.unmount()
+  })
+
+  it('フォーカス: 設定を取り直す間に利用者が別の場所へ移っていたら、スイッチへ引き戻さない', async () => {
+    serveSettings(true)
+    const readSettings = routes[GET_SETTINGS] as () => unknown
+    routes[PUT_SETTINGS] = fail(500)
+    const wrapper = await open(ServiceRecordsPage, {}, document.body)
+    let release = () => {}
+    routes[GET_SETTINGS] = () => new Promise((resolve) => { release = () => resolve(readSettings()) })
+    ;(switchInput(wrapper).element as HTMLInputElement).focus()
+    await flip(wrapper)
+    expect(wrapper.find(TOGGLE).exists()).toBe(false)
+    const elsewhere = button(wrapper, '記録を追加')!.element as HTMLButtonElement
+    elsewhere.focus()
+    release()
+    await flushPromises()
+    expect(isOn(wrapper)).toBe(true)
+    expect(document.activeElement).toBe(elsewhere)
+    wrapper.unmount()
+  })
+
+  it('スイッチの説明を aria-describedby で結ぶ', async () => {
+    const wrapper = await open(ServiceRecordsPage)
+    const id = switchInput(wrapper).attributes('aria-describedby')
+    expect(id).toBeTruthy()
+    expect(wrapper.get(`#${id}`).text()).toBe(shareText('ja', 'description'))
   })
 
   it('AC-7: 無効にする送信中にもう一度操作しても、二重に送らず確認も出さない', async () => {
@@ -518,10 +635,16 @@ describe('サービス履歴の共有設定', () => {
   it.each(['ja', 'en', 'zh', 'ko', 'es', 'de'])('文言: %s の辞書に共有設定の文言がすべてある', (locale) => {
     const keys = ['title', 'toggle', 'description', 'confirm_title', 'confirm_message', 'confirm_accept', 'enabled', 'disabled', 'update_failed', 'load_failed', 'not_shared']
     expect(keys.filter(key => !lookupShareText(locale, key))).toEqual([])
-    if (locale === 'ja') {
-      // 有効にすると何が見えるようになるかを、確認の文に書く
-      for (const word of ['過去', '確定', 'メモ', '添付']) expect(shareText('ja', 'confirm_message')).toContain(word)
+    // 有効にすると何が見えるようになるか（過去の確定済みの記録・メモ・添付）を、確認の文に書く
+    const words: Record<string, string[]> = {
+      ja: ['過去', '確定', 'メモ', '添付'],
+      en: ['past', 'confirmed', 'notes', 'attachments'],
+      zh: ['过去', '已确认', '备注', '附件'],
+      ko: ['과거', '확정', '메모', '첨부'],
+      es: ['anteriores', 'confirmados', 'notas', 'adjuntos'],
+      de: ['früheren', 'bestätigten', 'Notizen', 'Anhängen'],
     }
+    for (const word of words[locale]!) expect(shareText(locale, 'confirm_message')).toContain(word)
   })
 })
 

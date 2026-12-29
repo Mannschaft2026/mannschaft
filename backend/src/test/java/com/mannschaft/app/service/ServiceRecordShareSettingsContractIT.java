@@ -155,10 +155,10 @@ class ServiceRecordShareSettingsContractIT extends AbstractMySqlIntegrationTest 
     }
 
     @Test
-    @DisplayName("AC-3: 設定の GET は正式メンバーが読め、部外者・他チームの ADMIN・無所属の SYSTEM_ADMIN は 403 COMMON_002")
-    void ac3_get_readableByMembersOnly() throws Exception {
+    @DisplayName("AC-3: 設定の GET は在籍する人が読め、部外者・他チームの ADMIN・無所属の SYSTEM_ADMIN は 403 COMMON_002")
+    void ac3_get_readableByEnrolledOnly() throws Exception {
         insertSettings(true, false);
-        for (Long actor : List.of(fx.admin, deputy, fx.member)) {
+        for (Long actor : List.of(fx.admin, deputy, fx.member, fx.supporter, fx.systemAdminMember)) {
             assertSettings(call(actor, get(SETTINGS, fx.teamA), 200), true, false);
         }
         for (Long actor : List.of(outsider, fx.teamBAdmin, fx.systemAdmin)) {

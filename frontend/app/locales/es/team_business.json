@@ -44,9 +44,9 @@
       "member_unknown": "Miembro desconocido",
       "share": {
         "title": "Configuración de uso compartido",
-        "toggle": "Mostrar los registros a cada miembro",
+        "toggle": "Mostrar a cada miembro sus propios registros",
         "description": "Si se activa, cada miembro puede ver sus propios registros confirmados. Los borradores y los registros de otras personas no se muestran",
-        "confirm_title": "¿Mostrar los registros a los miembros?",
+        "confirm_title": "¿Mostrar a cada miembro sus propios registros?",
         "confirm_message": "Al activarlo, cada miembro también podrá ver sus registros confirmados anteriores, incluidas las notas y los archivos adjuntos.",
         "confirm_accept": "Mostrar",
         "enabled": "Ahora los miembros pueden ver sus propios registros",

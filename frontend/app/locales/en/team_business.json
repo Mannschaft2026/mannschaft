@@ -44,9 +44,9 @@
       "member_unknown": "Unknown member",
       "share": {
         "title": "Sharing settings",
-        "toggle": "Show records to the member they are about",
+        "toggle": "Show members their own records",
         "description": "When on, members can see their own confirmed records. Drafts and other people’s records stay hidden",
-        "confirm_title": "Show records to members?",
+        "confirm_title": "Show members their own records?",
         "confirm_message": "Once this is on, members can also see their past confirmed records, including notes and attachments.",
         "confirm_accept": "Show records",
         "enabled": "Members can now see their own records",

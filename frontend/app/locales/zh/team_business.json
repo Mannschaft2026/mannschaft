@@ -44,13 +44,13 @@
       "member_unknown": "未知成员",
       "share": {
         "title": "共享设置",
-        "toggle": "向本人显示记录",
+        "toggle": "向成员显示其本人的记录",
         "description": "开启后，成员可以查看自己的已确认记录。草稿和他人的记录不会显示",
-        "confirm_title": "要向本人显示记录吗？",
-        "confirm_message": "开启后，过去已确认的记录也会对本人可见，包括备注和附件。",
+        "confirm_title": "要向成员显示其本人的记录吗？",
+        "confirm_message": "开启后，成员也能看到自己过去已确认的记录，包括备注和附件。",
         "confirm_accept": "显示",
-        "enabled": "已开始向本人显示记录",
-        "disabled": "已停止向本人显示记录",
+        "enabled": "已开始向成员显示其本人的记录",
+        "disabled": "已停止向成员显示其本人的记录",
         "update_failed": "无法更改共享设置",
         "load_failed": "无法获取共享设置",
         "not_shared": "此团队未共享记录"

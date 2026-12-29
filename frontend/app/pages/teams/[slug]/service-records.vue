@@ -98,7 +98,7 @@ async function loadAccess() {
   notification.error(t('teamBusiness.service_record.permission_load_failed'))
 }
 
-/** 失敗しても一覧は使えるので、通知はせず、管理者の共有設定の区画に失敗と再試行を出す。 */
+/** 失敗しても一覧は使えるので、この画面からは通知を出さず（5xx は useApi が共通で通知する）、管理者の共有設定の区画に失敗と再試行を出す。 */
 async function loadSettings() {
   settings.value = null
   settingsFailed.value = false
@@ -187,7 +187,7 @@ onGateOk(() => Promise.all([loadAccess(), load(), loadSettings()]))
       :failed="settingsFailed"
       :error="settingsError"
       class="mb-4"
-      @retry="loadSettings"
+      @reload="loadSettings"
       @updated="settings = $event"
     />
 
