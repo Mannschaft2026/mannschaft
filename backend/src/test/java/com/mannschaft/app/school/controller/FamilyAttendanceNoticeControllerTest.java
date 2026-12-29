@@ -20,6 +20,8 @@ import com.mannschaft.app.school.error.SchoolErrorCode;
 import com.mannschaft.app.school.service.FamilyAttendanceNoticeFacade;
 import com.mannschaft.app.school.service.FamilyAttendanceNoticeService;
 import com.mannschaft.app.school.service.GuardianSchoolAttendanceFacade;
+import com.mannschaft.app.supportaccess.context.SupportAccessContext;
+import com.mannschaft.app.supportaccess.context.SupportAccessContextHolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -35,8 +37,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -105,6 +109,13 @@ class FamilyAttendanceNoticeControllerTest {
     @AfterEach
     void tearDownSecurityContext() {
         SecurityContextHolder.clearContext();
+        SupportAccessContextHolder.clear();
+    }
+
+    /** SupportAccessFilter が設定するサポート閲覧（代理）の文脈を再現する。 */
+    private static void enterSupportAccess() {
+        SupportAccessContextHolder.set(new SupportAccessContext(
+                UUID.randomUUID(), 99L, 1L, Instant.now().plusSeconds(600)));
     }
 
     private FamilyAttendanceNoticeResponse buildNoticeResponse(String status) {
@@ -158,9 +169,10 @@ class FamilyAttendanceNoticeControllerTest {
     }
 
     @Test
-    @DisplayName("管理者変身では認可ファサードに進まない")
-    void refusesTimelineImpersonation() throws Exception {
-        mockMvc.perform(get(CHILD_TIMELINE_PATH).param("date", CHILD_TIMELINE_DATE.toString()).requestAttr("originalAdminId", 99L))
+    @DisplayName("サポート閲覧（代理）では認可ファサードに進まない")
+    void refusesTimelineSupportAccess() throws Exception {
+        enterSupportAccess();
+        mockMvc.perform(get(CHILD_TIMELINE_PATH).param("date", CHILD_TIMELINE_DATE.toString()))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(guardianAttendanceFacade);
     }
@@ -197,13 +209,13 @@ class FamilyAttendanceNoticeControllerTest {
         }
 
         @Test
-        @DisplayName("管理者変身からの連絡は保存に進まない")
-        void refusesImpersonation() throws Exception {
+        @DisplayName("サポート閲覧（代理）からの連絡は保存に進まない")
+        void refusesSupportAccess() throws Exception {
             String body = """
                     {"teamId":100,"studentUserId":10,"attendanceDate":"2026-05-01","noticeType":"ABSENCE"}
                     """;
+            enterSupportAccess();
             mockMvc.perform(post("/api/v1/me/attendance/notices")
-                            .requestAttr("originalAdminId", 99L)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(body))
                     .andExpect(status().isForbidden());
