@@ -267,6 +267,40 @@ class TestCollectArchunitDebt(unittest.TestCase):
                 self.assertIn(uuid, result.stderr)
                 self.assertIn(":2", result.stderr)
 
+    def test_money_accepts_array_parameter_types_in_getname_form(self) -> None:
+        """配列の引数型を JavaClass#getName() の表記（[I・[Ljava.lang.String;・[[J）で受け付ける（陣立て書 AC-5・検分 中-1）。"""
+        self.write_fixture({"MONEY_AUTHZ": sorted([
+            money_orphan("com.mannschaft.app.payment.service.SplitService.split([I)"),
+            money_orphan("com.mannschaft.app.payment.service.SplitService.split([J, [Ljava.lang.String;, [[J)"),
+            money_orphan("com.mannschaft.app.billing.SplitService.split([[Lcom.mannschaft.app.billing.Key$Part;, long)"),
+            money_orphan("com.mannschaft.app.payment.service.SplitService.split([Z, [B, [C, [S, [F, [D)"),
+            money_entry("com.mannschaft.app.team.controller.SplitController.split([Ljava.lang.Long;)",
+                        "com.mannschaft.app.payment.service.SplitService.split([I)"),
+        ])})
+
+        data = self.successful_json(self.run_cli(self.store))
+
+        self.assertEqual(data["MONEY_AUTHZ"], {"total": 5, "domains": {"billing": 1, "payment": 3, "team": 1}})
+
+    def test_money_rejects_malformed_array_parameter_types(self) -> None:
+        """配列のソース表記・セミコロン欠落・単純名・未知の要素型などを拒否する（検分 中-1）。"""
+        uuid = RULES["MONEY_AUTHZ"][1]
+        valid = money_orphan("com.mannschaft.app.payment.service.SplitService.split([Ljava.lang.String;)")
+        self.write_fixture({key: [violation(key)] for key in RULES})
+        (self.store / uuid).write_text(valid + "\n", encoding="utf-8")
+        self.successful_json(self.run_cli(self.store))
+        for bad in ("java.lang.String[]", "long[]", "[Ljava.lang.String", "[LString;", "[Ljava.lang.String;;",
+                    "[", "[Q", "[II", "[I;", "[L;", "I", "[long"):
+            bad_line = valid.replace("([Ljava.lang.String;)", f"({bad})")
+            with self.subTest(line=bad_line):
+                self.write_fixture({key: [violation(key)] for key in RULES})
+                (self.store / uuid).write_text(violation("MONEY_AUTHZ") + "\n" + bad_line + "\n", encoding="utf-8")
+                result = self.run_cli(self.store)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(uuid, result.stderr)
+                self.assertIn(":2", result.stderr)
+
     def test_ac5_help_describes_usage_output_and_d2b_scope(self) -> None:
         result = self.run_cli(help_only=True)
 

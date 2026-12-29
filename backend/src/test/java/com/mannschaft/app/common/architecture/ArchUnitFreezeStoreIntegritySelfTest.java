@@ -283,6 +283,49 @@ class ArchUnitFreezeStoreIntegritySelfTest {
         }
     }
 
+    /** 配列の引数型（{@code JavaClass#getName()} の表記・陣立て書 AC-5・検分 中-1）。プリミティブ・参照型・多次元。 */
+    private static final List<String> MONEY_ARRAY_ROWS = List.of(
+        moneyOrphan("com.mannschaft.app.alpha.service.SplitService.split([I)"),
+        moneyOrphan("com.mannschaft.app.alpha.service.SplitService.split([J, [Ljava.lang.String;, [[J)"),
+        moneyOrphan("com.mannschaft.app.alpha.service.SplitService.split([[Lcom.mannschaft.app.alpha.dto.Key$Part;, long)"),
+        moneyOrphan("com.mannschaft.app.alpha.service.SplitService.split([Z, [B, [C, [S, [F, [D)"),
+        moneyEntry("com.mannschaft.app.alpha.controller.SplitController.split([Ljava.lang.Long;)",
+            "com.mannschaft.app.alpha.service.SplitService.split([I)"));
+
+    @Test
+    void 金銭系の配列の引数型のgetName表記の行は通る() throws IOException {
+        List<String> rows = MONEY_ARRAY_ROWS.stream().sorted().toList();
+        Files.write(storeDir.resolve("money-authz"), rows, StandardCharsets.UTF_8);
+        assertDoesNotThrow(() -> verifyStoreCounts(storeDir,
+            List.of(expectation(MONEY, "money-authz", rows.size()))));
+    }
+
+    @Test
+    void 金銭系の不正な配列表記の行は拒否する() throws IOException {
+        String valid = moneyOrphan("com.mannschaft.app.alpha.service.SplitService.split([Ljava.lang.String;)");
+        List<String> invalid = List.of(
+            valid.replace("([Ljava.lang.String;)", "(java.lang.String[])"),
+            valid.replace("([Ljava.lang.String;)", "(long[])"),
+            valid.replace("([Ljava.lang.String;)", "([Ljava.lang.String)"),
+            valid.replace("([Ljava.lang.String;)", "([LString;)"),
+            valid.replace("([Ljava.lang.String;)", "([Ljava.lang.String;;)"),
+            valid.replace("([Ljava.lang.String;)", "([)"),
+            valid.replace("([Ljava.lang.String;)", "([Q)"),
+            valid.replace("([Ljava.lang.String;)", "([II)"),
+            valid.replace("([Ljava.lang.String;)", "([I;)"),
+            valid.replace("([Ljava.lang.String;)", "([L;)"),
+            valid.replace("([Ljava.lang.String;)", "(I)"),
+            valid.replace("([Ljava.lang.String;)", "([long)"));
+        // 正しい配列の行が通ること（拒否が形式未対応による空振りでないこと）を先に確かめる。
+        Files.writeString(storeDir.resolve("money-authz"), valid + "\n");
+        assertDoesNotThrow(() -> verifyStoreCounts(storeDir, List.of(expectation(MONEY, "money-authz", 1))));
+        for (String line : invalid) {
+            Files.writeString(storeDir.resolve("money-authz"), line + "\n");
+            assertThrows(AssertionError.class,
+                () -> verifyStoreCounts(storeDir, List.of(expectation(MONEY, "money-authz", 1))), line);
+        }
+    }
+
     private static String moneyOrphan(String signature) {
         return signature + " [MONEY-ORPHAN] is a money service method without authorization and without production callers";
     }

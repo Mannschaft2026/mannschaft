@@ -6,7 +6,9 @@ import com.mannschaft.app.common.batch.PodLocalScheduled;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.context.event.EventListener;
+import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -52,6 +54,19 @@ public class LaunchEntryService {
     /** 起動注釈 {@code @EventListener} → 違反にしない。 */
     @EventListener
     public void onEvent(MoneyFixtureEvent event) {
+    }
+
+    /**
+     * 起動注釈 {@code @KafkaListener} → 違反にしない。spring-kafka は依存に無いので、試験のソースに置いた同名の FQN の代役
+     * （{@code org.springframework.kafka.annotation.KafkaListener}）を付ける（検分 中-3）。
+     */
+    @KafkaListener
+    public void onKafkaMessage(MoneyFixtureEvent event) {
+    }
+
+    /** 起動注釈 {@code @RabbitListener} → 違反にしない（同じく試験のソースに置いた同名の FQN の代役・検分 中-3）。 */
+    @RabbitListener
+    public void onRabbitMessage(MoneyFixtureEvent event) {
     }
 
     /** 起動注釈 {@code @PostConstruct} → 違反にしない。 */

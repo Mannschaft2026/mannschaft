@@ -9,14 +9,22 @@ import com.mannschaft.app.common.architecture.fixtures.moneyauthz.MoneyFixtureLe
 import com.mannschaft.app.common.architecture.fixtures.moneyauthz.MoneyWave4ContrastController;
 import com.mannschaft.moneyauthzfixture.client.QuoteBoxedClient;
 import com.mannschaft.moneyauthzfixture.client.QuotePrimitiveClient;
+import com.mannschaft.moneyauthzfixture.client.RateBookClient;
+import com.mannschaft.moneyauthzfixture.client.SettlerClient;
 import com.mannschaft.moneyauthzfixture.pay.EntryTargetService;
 import com.mannschaft.moneyauthzfixture.pay.FeePolicy;
 import com.mannschaft.moneyauthzfixture.pay.FeePolicyService;
 import com.mannschaft.moneyauthzfixture.pay.FormatService;
 import com.mannschaft.moneyauthzfixture.pay.Handler;
+import com.mannschaft.moneyauthzfixture.pay.InheritedSettlerService;
+import com.mannschaft.moneyauthzfixture.pay.LaunchEntryService;
+import com.mannschaft.moneyauthzfixture.pay.LongSettlerSupport;
 import com.mannschaft.moneyauthzfixture.pay.LongHandlerService;
 import com.mannschaft.moneyauthzfixture.pay.OrphanCandidateService;
 import com.mannschaft.moneyauthzfixture.pay.QuoteService;
+import com.mannschaft.moneyauthzfixture.pay.RateBook;
+import com.mannschaft.moneyauthzfixture.pay.RateBookService;
+import com.mannschaft.moneyauthzfixture.pay.Settler;
 import com.tngtech.archunit.ArchConfiguration;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethod;
@@ -188,12 +196,36 @@ class MoneyServiceAuthzEntryConditionTest {
     class Negatives {
 
         @Test
-        @DisplayName("起動注釈（@Scheduled・@BatchEndpoint・@TransactionalEventListener・@EventListener・@PostConstruct・@PreDestroy）は付随注釈の有無によらず違反にしない")
+        @DisplayName("起動注釈（@Scheduled・@BatchEndpoint・@TransactionalEventListener・@EventListener・@KafkaListener・@RabbitListener・@PostConstruct・@PreDestroy）は付随注釈の有無によらず違反にしない")
         void 起動注釈は違反にしない() {
             for (String method : List.of("scheduledSweep(", "scheduledWithLock(", "batchSweep(", "batchWithLock(",
-                    "onCommitted(", "onEvent(", "warmUp(", "shutDown(")) {
+                    "onCommitted(", "onEvent(", "onKafkaMessage(", "onRabbitMessage(", "warmUp(", "shutDown(")) {
                 assertThat(linesAbout(PAY + ".LaunchEntryService." + method)).as(method).isEmpty();
             }
+        }
+
+        @Test
+        @DisplayName("起動注釈は 8 種類の FQN を固定の優先順で持つ（Kafka・RabbitMQ の FQN の削除・誤記を検知する）")
+        void 起動注釈の8種類のFQNと固定順() {
+            assertThat(MoneyServiceAuthzEntryArchTest.LAUNCH_ANNOTATIONS).containsExactly(
+                "org.springframework.scheduling.annotation.Scheduled",
+                "com.mannschaft.app.admin.batch.BatchEndpoint",
+                "org.springframework.transaction.event.TransactionalEventListener",
+                "org.springframework.context.event.EventListener",
+                "org.springframework.kafka.annotation.KafkaListener",
+                "org.springframework.amqp.rabbit.annotation.RabbitListener",
+                "jakarta.annotation.PostConstruct",
+                "jakarta.annotation.PreDestroy");
+        }
+
+        @Test
+        @DisplayName("@KafkaListener・@RabbitListener（試験のソースの同名 FQN の代役）を起動入口として扱う")
+        void KafkaとRabbitは起動入口() {
+            JavaClasses launch = new ClassFileImporter().importClasses(LaunchEntryService.class);
+            List<String> lines = MoneyServiceAuthzEntryArchTest.violations(launch, BASE);
+            assertThat(lines).noneMatch(line -> line.contains(".onKafkaMessage(") || line.contains(".onRabbitMessage("));
+            assertThat(lines).as("同じ取り込みで付随注釈だけのものは違反になる（空振りでない）")
+                .contains(orphan(PAY + ".LaunchEntryService", "lockOnly"));
         }
 
         @Test
@@ -373,6 +405,50 @@ class MoneyServiceAuthzEntryConditionTest {
             List<String> lines = MoneyServiceAuthzEntryArchTest.violations(withoutCaller, BASE);
             assertThat(lines).contains(orphan(PAY + ".LongHandlerService", "handle", LONG));
             assertThat(lines).noneMatch(line -> line.contains("handle(java.lang.Object)"));
+        }
+
+        @Test
+        @DisplayName("実装先 interface の static と同名・同引数のインスタンスメソッドは、static への呼び出しで救済しない（検分 高-1）")
+        void interfaceのstaticと同じ署名のインスタンスメソッド() {
+            assertThat(violations()).contains(orphan(PAY + ".RateBookService", "rate", LONG));
+            assertThat(violations()).noneMatch(line -> line.startsWith(PAY + ".RateBook.rate("));
+            JavaClasses withClient = new ClassFileImporter()
+                .importClasses(RateBookService.class, RateBook.class, RateBookClient.class);
+            assertThat(MoneyServiceAuthzEntryArchTest.violations(withClient, BASE))
+                .as("static だけを呼ぶ部品があっても γ のまま")
+                .contains(orphan(PAY + ".RateBookService", "rate", LONG));
+        }
+
+        @Test
+        @DisplayName("親クラスが具体化した総称 override を継承する金銭 Service は、親の bridge が覆う上位型の宣言経由の呼び出しで救済する（検分 高-2）")
+        void 継承した総称overrideのbridgeで救済する() {
+            String support = PAY + ".LongSettlerSupport";
+            assertThat(violations()).noneMatch(line -> line.startsWith(support + ".settle(")
+                && line.contains(MoneyServiceAuthzEntryArchTest.ORPHAN_TAG));
+            assertThat(violations()).noneMatch(line -> line.contains("settle(java.lang.Object)"));
+            JavaClasses withClient = new ClassFileImporter().importClasses(
+                InheritedSettlerService.class, LongSettlerSupport.class, Settler.class, SettlerClient.class);
+            assertThat(MoneyServiceAuthzEntryArchTest.violations(withClient, BASE))
+                .as("上位型経由の本番の呼び出しがあれば γ にしない").isEmpty();
+            JavaClasses withoutCaller = new ClassFileImporter().importClasses(
+                InheritedSettlerService.class, LongSettlerSupport.class, Settler.class);
+            assertThat(MoneyServiceAuthzEntryArchTest.violations(withoutCaller, BASE))
+                .as("呼び出し元を外すと γ になる（対照）")
+                .containsExactly(orphan(support, "settle", LONG));
+        }
+
+        @Test
+        @DisplayName("親クラスの bridge が覆う上位型の宣言を Controller が局所の認可なしに呼ぶと β1 違反にする（検分 高-2）")
+        void 継承した総称overrideのbridgeをβ1の照合に反映する() {
+            assertThat(violations()).contains(entry(WEB + ".SettlerEntryController", "settleViaInterface",
+                List.of(LONG), PAY + ".LongSettlerSupport", "settle", List.of(LONG)));
+        }
+
+        @Test
+        @DisplayName("配列の引数型は JavaClass#getName() の表記でキーにする（[J・[Ljava.lang.String;・[[I。検分 中-1・AC-5）")
+        void 配列の引数型はgetNameの表記() {
+            assertThat(violations()).contains(orphan(PAY + ".ArrayParameterService", "split",
+                "[J", "[Ljava.lang.String;", "[[I"));
         }
 
         @Test
@@ -687,12 +763,14 @@ class MoneyServiceAuthzEntryConditionTest {
     // 補助
     // ─────────────────────────────────────────────────────────────
 
+    /** 引数型の参照型の FQN（入れ子は {@code $}）。 */
+    private static final String QUALIFIED = "(?:[a-z][\\p{javaJavaIdentifierPart}$]*\\.)+[\\p{javaJavaIdentifierPart}$]+";
+    /** 引数型: 参照型の FQN・プリミティブ型・配列（{@code JavaClass#getName()} の表記。例 {@code [J}・{@code [Ljava.lang.String;}）。 */
+    private static final String PARAMETER = "(?:" + QUALIFIED + "|boolean|byte|char|short|int|long|float|double"
+        + "|\\[+(?:[ZBCSIJFD]|L" + QUALIFIED + ";))";
     /** γ の凍結キーの形式（AC-5）。 */
     static final String SIGNATURE = "[\\p{javaJavaIdentifierPart}.$]+\\.[\\p{javaJavaIdentifierPart}$]+"
-        + "\\((?:(?:[a-z][\\p{javaJavaIdentifierPart}$]*\\.)+[\\p{javaJavaIdentifierPart}$]+"
-        + "|boolean|byte|char|short|int|long|float|double)?"
-        + "(?:, (?:(?:[a-z][\\p{javaJavaIdentifierPart}$]*\\.)+[\\p{javaJavaIdentifierPart}$]+"
-        + "|boolean|byte|char|short|int|long|float|double))*\\)";
+        + "\\((?:" + PARAMETER + "(?:, " + PARAMETER + ")*)?\\)";
     static final String ORPHAN_ROW = SIGNATURE
         + " \\[MONEY-ORPHAN] is a money service method without authorization and without production callers";
     static final String ENTRY_ROW = SIGNATURE + " \\[MONEY-ENTRY] directly calls unauthorized money service method "
