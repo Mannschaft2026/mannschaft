@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 
 /** Presigned upload の ACL 登録と、添付先への原子的 claim を担う共通サービス。 */
 @Service
@@ -18,6 +19,20 @@ public class StorageAclService {
     private final StorageAclRepository repository;
     @org.springframework.beans.factory.annotation.Qualifier("utcClock")
     private final Clock clock;
+
+    /**
+     * 渡された key と大文字小文字まで一致する台帳の行を返す。台帳の照合順序は大文字小文字を区別しないことがあるため、
+     * Java 側で厳密に一致させる。所有者・用途などの認可は行わないので、呼び出し側が照合すること。
+     */
+    public Optional<IssuedKey> findByExactFileKey(String fileKey) {
+        return repository.findByFileKey(fileKey)
+                .filter(acl -> acl.getFileKey().equals(fileKey))
+                .map(acl -> new IssuedKey(acl.getFileKey(), acl.getOwnerId(), acl.getContentType()));
+    }
+
+    /** {@link #findByExactFileKey} の結果（台帳に記録した key・所有者・contentType）。 */
+    public record IssuedKey(String fileKey, Long ownerId, String contentType) {
+    }
 
     /** CONTENT_BOUND の PENDING ACL を登録する。親コンテンツ参照は添付束縛先に使わない。 */
     @Transactional

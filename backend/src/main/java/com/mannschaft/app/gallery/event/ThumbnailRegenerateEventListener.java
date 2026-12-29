@@ -4,13 +4,11 @@ import com.mannschaft.app.admin.entity.BatchJobLogEntity;
 import com.mannschaft.app.admin.service.BatchJobLogService;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
-import com.mannschaft.app.common.storage.ImageConverter;
-import com.mannschaft.app.common.storage.R2StorageService;
-import com.mannschaft.app.gallery.GalleryMediaType;
 import com.mannschaft.app.gallery.entity.PhotoAlbumEntity;
 import com.mannschaft.app.gallery.entity.PhotoEntity;
 import com.mannschaft.app.gallery.repository.PhotoAlbumRepository;
 import com.mannschaft.app.gallery.repository.PhotoRepository;
+import com.mannschaft.app.gallery.service.GalleryThumbnailService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -18,9 +16,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.util.List;
 
 /**
@@ -33,11 +28,9 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ThumbnailRegenerateEventListener {
 
-    private static final int THUMBNAIL_MAX_SIZE = 400;
-
     private final PhotoRepository photoRepository;
     private final PhotoAlbumRepository albumRepository;
-    private final R2StorageService r2StorageService;
+    private final GalleryThumbnailService thumbnailService;
     private final BatchJobLogService batchJobLogService;
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
@@ -55,7 +48,7 @@ public class ThumbnailRegenerateEventListener {
 
             for (PhotoEntity photo : photos) {
                 try {
-                    regenerateThumbnail(photo);
+                    thumbnailService.generate(photo.getId());
                     processedCount++;
                 } catch (Exception e) {
                     log.warn("サムネイル再生成失敗: photoId={}", photo.getId(), e);
@@ -86,40 +79,5 @@ public class ThumbnailRegenerateEventListener {
         return albumIds.stream()
                 .flatMap(albumId -> photoRepository.findByAlbumIdOrderBySortOrder(albumId).stream())
                 .toList();
-    }
-
-    private void regenerateThumbnail(PhotoEntity photo) {
-        // 動画ファイルはサムネイル再生成をスキップ
-        if (photo.getMediaType() == GalleryMediaType.VIDEO) {
-            log.debug("動画ファイルのためサムネイル再生成をスキップ: photoId={}", photo.getId());
-            return;
-        }
-
-        try {
-            byte[] originalBytes = r2StorageService.download(photo.getR2Key());
-
-            BufferedImage original = ImageIO.read(new ByteArrayInputStream(originalBytes));
-            if (original == null) {
-                log.warn("画像の読み込み失敗（非画像ファイル）: photoId={}", photo.getId());
-                return;
-            }
-
-            // WebP形式でサムネイル生成（失敗時はJPEGフォールバック）
-            ImageConverter.ConversionResult result =
-                    ImageConverter.createThumbnailWebP(originalBytes, THUMBNAIL_MAX_SIZE);
-
-            String thumbExtension = result.converted() ? ".webp" : ".jpg";
-            String thumbKey = photo.getR2Key()
-                    .replaceFirst("gallery/", "gallery/thumbs/")
-                    .replaceFirst("\\.[^.]+$", thumbExtension);
-            r2StorageService.upload(thumbKey, result.data(), result.contentType());
-
-            photo.updateThumbnailAndExif(thumbKey, original.getWidth(), original.getHeight(),
-                    photo.getTakenAt(), photo.getContentType());
-            photoRepository.save(photo);
-
-        } catch (Exception e) {
-            throw new RuntimeException("サムネイル生成失敗: photoId=" + photo.getId(), e);
-        }
     }
 }
