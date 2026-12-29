@@ -1,14 +1,20 @@
 package com.mannschaft.app.admin.service;
 
+import com.mannschaft.app.admin.AdminErrorCode;
+import com.mannschaft.app.admin.MaintenanceStatus;
 import com.mannschaft.app.admin.SystemOperationMode;
 import com.mannschaft.app.admin.dto.MaintenanceModeResponse;
 import com.mannschaft.app.admin.entity.MaintenanceModeStateEntity;
 import com.mannschaft.app.admin.event.MaintenanceModeChangedEvent;
+import com.mannschaft.app.admin.repository.AdminMaintenanceScheduleRepository;
 import com.mannschaft.app.admin.repository.MaintenanceModeStateRepository;
+import com.mannschaft.app.common.BusinessException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -30,6 +36,7 @@ import java.time.temporal.ChronoUnit;
 public class MaintenanceModeSwitchService {
 
     private final MaintenanceModeStateRepository stateRepository;
+    private final AdminMaintenanceScheduleRepository scheduleRepository;
     private final MaintenanceModeStateHolder stateHolder;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
@@ -41,27 +48,53 @@ public class MaintenanceModeSwitchService {
     }
 
     /**
+     * 状態の行をロックし、現在の稼働モードを返す。予定を読み書きする取引は、予定を読む前に必ずこれを呼ぶ。
+     *
+     * <p>予定の操作・切替・自動遷移をここで直列化する。先に予定を読むと、REPEATABLE READ の読み取り時点と
+     * 永続化コンテキストのために、ロックを得た後も古い内容で判断してしまう。</p>
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public SystemOperationMode lockMode() {
+        return lockState().getMode();
+    }
+
+    /**
      * 運営者が即時に切り替える。現在と同じモードなら何もしない（監査ログも増やさない）。
      *
-     * <p>予定の実施中に別のモードへ変えるときは、モードだけを変えて由来の予定を残す（予定の完了で通常へ戻す）。</p>
+     * <p>予定の実施中に別のモードへ変えるときは、モードだけを変えて由来の予定を残す（予定の完了で通常へ戻す）。
+     * 通常へ戻すときは、由来の予定も完了にする（期間内に自動で再び始まらないように）。</p>
      *
      * @param mode    切替先
      * @param message 任意のメッセージ（運営向け。公開 API には出さない）
      * @param actorId 実行した運営者
      */
     @Transactional
+    @CacheEvict(value = "maintenanceSchedules", allEntries = true)
     public MaintenanceModeResponse switchMode(SystemOperationMode mode, String message, Long actorId) {
         MaintenanceModeStateEntity state = lockState();
         if (state.getMode() != mode) {
-            change(state, mode, mode == SystemOperationMode.NORMAL ? null : state.getScheduleId(), message, actorId);
+            Long scheduleId = state.getScheduleId();
+            if (mode == SystemOperationMode.NORMAL && scheduleId != null) {
+                completeOrigin(scheduleId);
+                scheduleId = null;
+            }
+            change(state, mode, scheduleId, message, actorId);
         }
         return toResponse(state);
     }
 
-    /** 予定の開始に合わせて、その予定のモードへ切り替える。{@code actorId} は自動遷移では null。 */
+    /**
+     * 予定の開始に合わせて、その予定のモードへ切り替える。{@code actorId} は自動遷移では null。
+     *
+     * <p>通常稼働でないとき（別の予定の実施中・即時切替中）は、その停止を上書きしないよう拒否する。</p>
+     */
     @Transactional
     public void startSchedule(Long scheduleId, SystemOperationMode mode, Long actorId) {
-        change(lockState(), mode, scheduleId, null, actorId);
+        MaintenanceModeStateEntity state = lockState();
+        if (state.getMode() != SystemOperationMode.NORMAL) {
+            throw new BusinessException(AdminErrorCode.MAINTENANCE_ALREADY_IN_EFFECT);
+        }
+        change(state, mode, scheduleId, null, actorId);
     }
 
     /**
@@ -75,6 +108,15 @@ public class MaintenanceModeSwitchService {
         if (scheduleId.equals(state.getScheduleId())) {
             change(state, SystemOperationMode.NORMAL, null, null, actorId);
         }
+    }
+
+    private void completeOrigin(Long scheduleId) {
+        scheduleRepository.findById(scheduleId)
+                .filter(schedule -> schedule.getStatus() == MaintenanceStatus.ACTIVE)
+                .ifPresent(schedule -> {
+                    schedule.changeStatus(MaintenanceStatus.COMPLETED);
+                    log.info("通常稼働へ戻したため、実施中の予定を完了: id={}", scheduleId);
+                });
     }
 
     private void change(MaintenanceModeStateEntity state, SystemOperationMode mode, Long scheduleId, String message,

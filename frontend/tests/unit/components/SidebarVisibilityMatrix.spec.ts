@@ -153,7 +153,7 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
     const labels = items.map(item => item.labelKey)
     expect(new Set(labels).size, `labelKey の重複: ${labels.join(', ')}`).toBe(labels.length)
     expect([...labels].sort()).toEqual(EXPECTATIONS[scope].map(e => e.labelKey).sort())
-    expect(items).toHaveLength(scope === 'team' ? 59 : 61)
+    expect(items).toHaveLength(scope === 'team' ? 60 : 61)
     const defs = byLabel(items)
     const moduleMismatches = EXPECTATIONS[scope]
       .filter(e => defs.get(e.labelKey) !== undefined && defs.get(e.labelKey)!.moduleSlug !== e.moduleSlug)
@@ -261,7 +261,7 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
 
   it("AC-1531-01: 全体が閉鎖中（closureState='closed'）なら、範囲外の画面の項目は全類型で出さず、範囲内の項目は基準のまま（全項目）", async () => {
     const all = await definitions(scope)
-    expect(all).toHaveLength(scope === 'team' ? 59 : 61)
+    expect(all).toHaveLength(scope === 'team' ? 60 : 61)
     closure.value = 'closed'
     const defs = byLabel(all)
     // 閉鎖中に描画した定義（共通定義の /admin/* は定義の段階でも絞られる）

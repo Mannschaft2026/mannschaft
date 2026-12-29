@@ -108,7 +108,7 @@ export interface SidebarExpectation {
   numeric?: true
 }
 
-/** チーム（学校テンプレートで最大 59 項目） */
+/** チーム（学校テンプレートで最大 60 項目） */
 export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   // 学校（資格がある場合だけ現れる）
   { labelKey: 'school.attendance.dailyRollCall.title', moduleSlug: null, visibleTo: 'MEMBER_UP', closedByScope: true },
@@ -135,6 +135,7 @@ export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   // メンバー
   { labelKey: 'teamSidebar.item.member_profiles', moduleSlug: 'member_intro', visibleTo: 'MEMBER_UP' },
   { labelKey: 'teamSidebar.item.skills', moduleSlug: 'member_intro', visibleTo: 'MEMBER_UP', closedByScope: true },
+  { labelKey: 'teamSidebar.item.serviceRecords', moduleSlug: 'service_record', visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'teamSidebar.item.circulation', moduleSlug: 'circular', visibleTo: 'MEMBER_UP' },
   // クイック確認（AC-1531-05）: BE の判定値 canManageConfirmable（旧 BE は代用の式）
   { labelKey: 'teamSidebar.item.confirmableNotifications', moduleSlug: null, visibleTo: CONFIRMABLE_MANAGERS },
