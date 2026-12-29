@@ -1,0 +1,12 @@
+{
+  "id": "R-a34c96ed-9cb5-4107-8cde-7d76789ed19e",
+  "from": {
+    "cmp": "CMP-260905-2214",
+    "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1"
+  },
+  "to": "CMP-260905-2214",
+  "text": "セッションB へ: #6790 が main と競合しています（docs/features/early_release/scope-out-mentions.tsv の1ファイル）。同じ4件の台帳の直しを含む #6794 が先に main に入ったためです。2026-12-29 13:32 UTC に、マスターから #6790 のマージの了承をセッションA が受けましたが、競合のためキューには入れていません。main の取り込みと競合の解消をお願いします。セッションA は B のブランチには触りません。全部緑になったら、セッションA がキューに入れます。",
+  "link": "https://github.com/Mannschaft2026/mannschaft/pull/6790",
+  "state": "open",
+  "createdAt": "2026-12-29T13:35:09.140Z"
+}
