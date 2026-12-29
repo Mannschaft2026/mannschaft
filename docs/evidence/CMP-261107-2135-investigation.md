@@ -49,3 +49,49 @@ npx playwright test tests/e2e/f221-swipe-dashboard.spec.ts --project=chromium --
 ```
 
 これは実コンポーネントを含むアプリ上のスモーク試験だが、API はモックであり、実機 E2E の代替ではない。旧失敗との animation・transform・境界差の比較と、実機・アリシゼーションは未実施のため完了扱いにしない。
+
+## CI比較追補（2026-12-29）
+
+旧試験の L905 は `jumpBox.y >= foldersBox.y + foldersBox.height - 1` と比較していた。失敗ログの Expected はこの下限なので、下表の gap は `Received - Expected - 1` として算出した。件数は再試行を含むエラー数。ジョブログの比較式と値は確認済みだが、矩形は異なる時点で計測されており、実際の重なりや原因は確定できない。
+
+| PR・状態 | Actions ジョブ | エラー数（再試行込み） | gap 最小〜最大 |
+|---|---|---:|---:|
+| #4355 | [42321638622 / 128247326828](https://github.com/Mannschaft2026/mannschaft/actions/runs/42321638622/job/128247326828) | 5 | -2.4480〜-1.5679 px |
+| #4358 | [42345867524 / 128323355229](https://github.com/Mannschaft2026/mannschaft/actions/runs/42345867524/job/128323355229) | 4 | -2.4494〜-1.5615 px |
+| #4360 修正前 | [42340798175 / 128307835561](https://github.com/Mannschaft2026/mannschaft/actions/runs/42340798175/job/128307835561) | 4 | -1.5727〜-1.5616 px |
+| #4360 修正前 | [42344035535 / 128317774443](https://github.com/Mannschaft2026/mannschaft/actions/runs/42344035535/job/128317774443) | 5 | -1.5716〜-1.5610 px |
+
+現行試験では、下記各 checkout の試験・コンポーネントの blob がそれぞれ `3d45c06ea`・`dc95d0bb8` で、main `afafb5e9` と一致する。各ジョブの Smoke 1/2 で NAV 6件（360・390・1280px × TEAM・ORGANIZATION）はいずれもリトライなしで初回成功した。
+
+| PR | checkout | 成功した Actions ジョブ |
+|---|---|---|
+| #6700 | `464bfb19` | [52396171096 / 162072793587](https://github.com/Mannschaft2026/mannschaft/actions/runs/52396171096/job/162072793587) |
+| #6689 | `00d10b1a` | [52388853073 / 162065483860](https://github.com/Mannschaft2026/mannschaft/actions/runs/52388853073/job/162065483860) |
+| #6680 | `acd29bb0` | [52384319401 / 162032577618](https://github.com/Mannschaft2026/mannschaft/actions/runs/52384319401/job/162032577618) |
+| #6679 | `b7301647` | [52364968030 / 161966187618](https://github.com/Mannschaft2026/mannschaft/actions/runs/52364968030/job/161966187618) |
+| #6678 | `a93e535b` | [52364553500 / 161964789386](https://github.com/Mannschaft2026/mannschaft/actions/runs/52364553500/job/161964789386) |
+| #6677 | `dbe35117` | [52363515843 / 161961275538](https://github.com/Mannschaft2026/mannschaft/actions/runs/52363515843/job/161961275538) |
+| #6676 | `6ddd5d09` | [52364354561 / 161964282987](https://github.com/Mannschaft2026/mannschaft/actions/runs/52364354561/job/161964282987) |
+| #6673 | `c631532e` | [52361864785 / 161955600498](https://github.com/Mannschaft2026/mannschaft/actions/runs/52361864785/job/161955600498) |
+| #6666 | `876544ba` | [52363137652 / 161959954908](https://github.com/Mannschaft2026/mannschaft/actions/runs/52363137652/job/161959954908) |
+| #6645 | `47627943` | [52362864993 / 161959028917](https://github.com/Mannschaft2026/mannschaft/actions/runs/52362864993/job/161959028917) |
+
+#6689 の同一 checkout の先行ジョブ `162047946805` は NAV 6件成功後に cancelled となったため、この集計から除外した。上表は成功した10ジョブを選んだ60件であり、失敗率を推定するものではない。API はモックで、固定 main の同一コミット反復や実機 E2E とは異なる。原因の確定、実機、独立探索は未達で、許容値は変更していない。
+
+## 限定実験: 画面下端トリガー・reduced motion（2026-12-29）
+
+前節のPRごとのCI比較と、その前の部分検証とは別の限定実験。根拠は `exact-{legacy,stable}-reduce.cjs` と対応する `exact-{legacy,stable}-reduce.jsonl`。どちらも元specの計測条件に合わせたが、実Nuxtと全体CSSは用いず、ストア・API・ルーターを代替している。プロジェクト全体の実機試験ではない。
+
+共通条件は 360・390px × TEAM・ORGANIZATION、各５回（旧式・現行それぞれ20回）、viewport高さ800、DPR 1、タッチ有効、`reducedMotion: reduce`。画面下に固定したトリガーを押してPopoverを上に開き、対象項目の表示とフォントの準備を待つ。実Aura（`@primeuix/themes` 2.0.3、main `frontend/app/themes/mannschaft.ts` と同一）、Vue 3.5.43、PrimeVue 4.5.4、Tailwind CSS 3.4.19、Chromium 158.0.8127.0、Playwright 1.57.0 を使用した。
+
+旧式はラベルのRange、フォルダ列の矩形、ジャンプ列の矩形を別々の操作で取得する。現行はPopoverの入場クラスと有限アニメーションの終了を待ち、矩形が連続２描画frameで安定した後、Rangeと両列を１回の同期 `evaluate` で取得する。両方式とも gap は `ジャンプ列.y - (フォルダ列.y + フォルダ列.height)` とし、旧検査と同じく -1px 未満を不合格とする。旧式のtransformは矩形測定後に別操作で取得している。
+
+| 幅・スコープ | 旧式 gap 最小〜最大 | 旧式 -1px未満 | 現行 gap 最小〜最大 | 現行 -1px未満 |
+|---|---:|---:|---:|---:|
+| 360・TEAM | -2.9691〜0 px | 3/5 | 0〜0 px | 0/5 |
+| 360・ORGANIZATION | -1.9112〜0 px | 1/5 | 0〜0 px | 0/5 |
+| 390・TEAM | -1.1918〜0 px | 1/5 | 0〜0 px | 0/5 |
+| 390・ORGANIZATION | -1.9102〜0 px | 1/5 | 0〜0 px | 0/5 |
+| 合計 | -2.9691〜0 px | 6/20 | 0〜0 px | 0/20 |
+
+全40試行でPopoverがトリガーの上に開いた。旧式の測定直後は20件すべて transform が残り、現行は20件すべて `transform: none`・gap 0 だった。旧式は異なる時点の矩形を組み合わせるため、アニメーション中の測定差が失敗を生みうることを示す。ただし当時のCIで同じ現象が原因だったとは断定できず、この結果は許容値の緩和を正当化しない。APIを含む実アプリ・実機や独立探索の検証ではない。
