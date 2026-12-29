@@ -71,7 +71,7 @@ public class CommitteeService {
     public CommitteeEntity createCommittee(Long organizationId, CommitteeCreateRequest request, Long currentUserId) {
         // 組織離脱と直列化し、離脱済みユーザーを初期委員長として再登録しない。
         userRowLockService.lockAll(request.getInitialChairUserId());
-        accessControlService.checkMembership(
+        accessControlService.checkRegularMemberOrAbove(
                 request.getInitialChairUserId(), organizationId, "ORGANIZATION");
 
         // 認可チェック: ORG_ADMIN または MANAGE_COMMITTEE 権限
