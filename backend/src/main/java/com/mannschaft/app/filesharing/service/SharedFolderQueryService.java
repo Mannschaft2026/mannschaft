@@ -291,19 +291,20 @@ public class SharedFolderQueryService {
         // 配下のファイルはロックを掛けた読み取りで取り直す（素の SELECT だと、フォルダのロックを待つ間にコミットされた
         // 新しいファイルがスナップショットに見えず、生きたファイルが削除済みフォルダに残って減算も漏れる）。
         int deletedFiles = 0;
-        for (SharedFileEntity file : fileRepository.findByFolderIdInForUpdate(lockedById.keySet())) {
+        List<SharedFileEntity> files = fileRepository.findByFolderIdInForUpdate(lockedById.keySet());
+        for (SharedFileEntity file : files) {
             SharedFolderEntity folder = lockedById.get(file.getFolderId());
             releaseAllVersions(file);
             file.softDelete();
-            fileRepository.save(file);
             // フォルダ自身のスコープで容量を戻す
             sharedFileQuotaService.recordFileDeletion(folder, file.getId(), file.getFileSize(), userId);
             deletedFiles++;
         }
+        fileRepository.saveAll(files);
         for (SharedFolderEntity folder : locked) {
             folder.softDelete();
-            folderRepository.save(folder);
         }
+        folderRepository.saveAll(locked);
         log.info("フォルダ削除(カスケード): folderId={}, scopeType={}, deletedFolders={}, deletedFiles={}, userId={}",
                 folderId, root.getScopeType(), subtree.size(), deletedFiles, userId);
     }

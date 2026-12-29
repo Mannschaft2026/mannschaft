@@ -229,6 +229,13 @@ public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEn
             @Param("userId") Long userId,
             @Param("manageScopeIds") Collection<Long> manageScopeIds);
 
+    /** 未削除スレッドの既読数と更新日時を一括更新する。空集合では呼ばない。 */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE BulletinThreadEntity t SET t.readCount = t.readCount + 1, t.updatedAt = :updatedAt "
+            + "WHERE t.id IN :ids AND t.deletedAt IS NULL")
+    int incrementReadCounts(@Param("ids") Collection<Long> ids,
+                            @Param("updatedAt") java.time.LocalDateTime updatedAt);
+
     /**
      * 村スコープ内の全スレッド ID を取得する（一括既読の対象抽出用）。
      *

@@ -338,4 +338,37 @@ class BulletinReadStatusServiceTest {
             verify(accessGuard).checkScopeContentAccess(USER_ID, SCOPE_TYPE, SCOPE_ID);
         }
     }
+    @Test
+    @DisplayName("一括既読は未読だけ保存し件数を一括更新する")
+    void 一括既読は未読だけ保存して一括更新() {
+        given(threadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(any(), any(), any(), any()))
+                .willReturn(List.of(1L, 2L, 3L));
+        given(readStatusRepository.findReadThreadIds(List.of(1L, 2L, 3L), USER_ID)).willReturn(List.of(2L));
+
+        assertThat(bulletinReadStatusService.markAllAsReadGlobal(SCOPE_TYPE, SCOPE_ID, null, USER_ID)).isEqualTo(2);
+        verify(readStatusRepository).saveAll(org.mockito.ArgumentMatchers.argThat(statuses -> {
+            List<BulletinReadStatusEntity> list = new java.util.ArrayList<>();
+            statuses.forEach(list::add);
+            return list.size() == 2 && list.get(0).getThreadId().equals(1L)
+                    && list.get(1).getThreadId().equals(3L)
+                    && list.stream().allMatch(status -> status.getUserId().equals(USER_ID));
+        }));
+        verify(threadRepository).incrementReadCounts(org.mockito.ArgumentMatchers.eq(List.of(1L, 3L)), any());
+        verify(threadRepository, never()).findById(any());
+        verify(readStatusRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("対象なしと全既読では空集合の更新をしない")
+    void 対象なしと全既読は更新しない() {
+        given(threadRepository.findVisibleIdsByScopeTypeAndScopeIdIn(any(), any(), any(), any()))
+                .willReturn(List.of(), List.of(1L));
+        given(readStatusRepository.findReadThreadIds(List.of(1L), USER_ID)).willReturn(List.of(1L));
+
+        assertThat(bulletinReadStatusService.markAllAsReadGlobal(SCOPE_TYPE, SCOPE_ID, null, USER_ID)).isZero();
+        assertThat(bulletinReadStatusService.markAllAsReadGlobal(SCOPE_TYPE, SCOPE_ID, null, USER_ID)).isZero();
+        verify(readStatusRepository, never()).saveAll(any());
+        verify(threadRepository, never()).incrementReadCounts(any(), any());
+    }
+
 }

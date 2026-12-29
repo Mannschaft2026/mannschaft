@@ -10,12 +10,14 @@ import com.mannschaft.app.bulletin.repository.BulletinReadStatusRepository;
 import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.village.service.VillageBulletinAccessService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -198,21 +200,15 @@ public class BulletinReadStatusService {
 
         // 既読済みを 1 クエリで差し引き、未読のみを既読化（N+1 回避・件数二重計上防止）
         Set<Long> alreadyRead = new HashSet<>(readStatusRepository.findReadThreadIds(threadIds, userId));
-        int marked = 0;
-        for (Long threadId : threadIds) {
-            if (alreadyRead.contains(threadId)) {
-                continue;
-            }
-            readStatusRepository.save(BulletinReadStatusEntity.builder()
-                    .threadId(threadId)
-                    .userId(userId)
-                    .build());
-            threadRepository.findById(threadId).ifPresent(t -> {
-                t.incrementReadCount();
-                threadRepository.save(t);
-            });
-            marked++;
+        List<Long> unreadIds = threadIds.stream().filter(id -> !alreadyRead.contains(id)).toList();
+        if (!unreadIds.isEmpty()) {
+            List<BulletinReadStatusEntity> statuses = unreadIds.stream()
+                    .map(id -> BulletinReadStatusEntity.builder().threadId(id).userId(userId).build())
+                    .toList();
+            readStatusRepository.saveAll(statuses);
+            threadRepository.incrementReadCounts(unreadIds, LocalDateTime.now(UserZoneLocalDateTimeParser.SERVER_ZONE));
         }
+        int marked = unreadIds.size();
         log.info("一括既読: scopeType={}, scopeId={}, villageId={}, userId={}, marked={}",
                 scopeType, scopeId, scopeVillageId, userId, marked);
         return marked;

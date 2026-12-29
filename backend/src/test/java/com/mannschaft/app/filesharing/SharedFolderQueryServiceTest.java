@@ -713,6 +713,8 @@ class SharedFolderQueryServiceTest {
                             .isEqualTo(FileSharingErrorCode.FOLDER_NOT_FOUND));
             verify(folderRepository, never()).save(any());
             verify(fileRepository, never()).save(any());
+            verify(folderRepository, never()).saveAll(any());
+            verify(fileRepository, never()).saveAll(any());
             verify(sharedFileQuotaService, never()).recordFileDeletion(any(), anyLong(), anyLong(), anyLong());
         }
 
@@ -756,8 +758,10 @@ class SharedFolderQueryServiceTest {
             assertThat(subFolder.getDeletedAt()).isNotNull();
             assertThat(f1.getDeletedAt()).isNotNull();
             assertThat(f2.getDeletedAt()).isNotNull();
-            verify(folderRepository, times(2)).save(any(SharedFolderEntity.class)); // root + sub
-            verify(fileRepository, times(2)).save(any(SharedFileEntity.class));     // f1 + f2
+            verify(folderRepository).saveAll(List.of(root, subFolder));
+            verify(folderRepository, never()).save(any(SharedFolderEntity.class));
+            verify(fileRepository).saveAll(List.of(f1, f2));
+            verify(fileRepository, never()).save(any(SharedFileEntity.class));
             // 容量戻しはファイル数分・正しい fileSize で（root スコープ解決は recordFileDeletion 内部）
             verify(sharedFileQuotaService).recordFileDeletion(root, 201L, 10L, USER_ID);
             verify(sharedFileQuotaService).recordFileDeletion(root, 202L, 20L, USER_ID);
@@ -799,6 +803,8 @@ class SharedFolderQueryServiceTest {
 
             verify(folderRepository, never()).save(any());
             verify(fileRepository, never()).save(any());
+            verify(folderRepository, never()).saveAll(any());
+            verify(fileRepository, never()).saveAll(any());
             verify(sharedFileQuotaService, never())
                     .recordFileDeletion(any(), anyLong(), anyLong(), anyLong());
         }
@@ -817,6 +823,8 @@ class SharedFolderQueryServiceTest {
 
             verify(folderRepository, never()).save(any());
             verify(fileRepository, never()).save(any());
+            verify(folderRepository, never()).saveAll(any());
+            verify(fileRepository, never()).saveAll(any());
             verify(sharedFileQuotaService, never())
                     .recordFileDeletion(any(), anyLong(), anyLong(), anyLong());
         }
