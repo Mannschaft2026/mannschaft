@@ -47,7 +47,7 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>パッケージ CRUD（論理削除）・業者割当・予算取引リンク・添付カウンタ増減</li>
  *   <li>入力バリデーション（設計書 §6.6）— 文字数・金額範囲・日付前後関係・work_type 必須項目</li>
- *   <li>題名・説明・経緯は平文のまま保存（XML 1.0 で使えない文字だけ除く。出力側でエスケープする）</li>
+ *   <li>題名・説明・経緯は平文のまま保存（XML 1.0 で使えない文字だけ直す。出力側でエスケープする）</li>
  *   <li>F07.6 Incident 起点パッケージ生成のサービスエントリ（リスナーから呼ばれる）</li>
  * </ul>
  *
@@ -379,7 +379,7 @@ public class PropertyWorkPackageService {
      * <p>設計書 §5.2 により、Incident 確定時に {@code workType=INCIDENT} の
      * パッケージを {@code status=PLANNED} で自動生成する。</p>
      *
-     * <p>Incident 側で受け付けた値なので、長さの検査も切り詰めもせず、XML 1.0 で使えない文字だけ除いて全文を保存する。</p>
+     * <p>Incident 側で受け付けた値なので、長さの検査も切り詰めもせず、XML 1.0 で使えない文字を直すだけで全文を保存する。</p>
      *
      * <p>発行元のコミット後（{@code AFTER_COMMIT}）に呼ばれるため、必ず {@code REQUIRES_NEW} で動かす。
      * 既定の {@code REQUIRED} では完了済みのトランザクションに参加し、書き込みがコミットされない。</p>
@@ -400,10 +400,10 @@ public class PropertyWorkPackageService {
                 .scopeType(scopeType)
                 .scopeId(scopeId)
                 .workType(WorkType.INCIDENT)
-                .title(removeXmlInvalidChars(title))
+                .title(toXmlSafeText(title))
                 .incidentId(incidentId)
                 .incidentDate(incidentDate)
-                .incidentNarrative(removeXmlInvalidChars(incidentNarrative))
+                .incidentNarrative(toXmlSafeText(incidentNarrative))
                 .currency("JPY")
                 .isDisclosable(true)
                 .visibility(WorkPackageVisibility.ADMINS_ONLY)
@@ -590,27 +590,31 @@ public class PropertyWorkPackageService {
         }
     }
 
-    /** 保存する形（XML 1.0 で使えない文字を除いた平文）の題名・説明・経緯。 */
+    /** 保存する形（XML 1.0 で使えない文字を直した平文）の題名・説明・経緯。 */
     private record PlainTexts(String title, String description, String incidentNarrative) {}
 
     private PlainTexts plainTexts(WorkPackageRequest req) {
-        return new PlainTexts(removeXmlInvalidChars(req.title()),
-                removeXmlInvalidChars(req.description()),
-                removeXmlInvalidChars(req.incidentNarrative()));
+        return new PlainTexts(toXmlSafeText(req.title()),
+                toXmlSafeText(req.description()),
+                toXmlSafeText(req.incidentNarrative()));
     }
 
     /**
-     * XML 1.0 で使えない文字（タブ・LF・CR 以外の U+0020 未満、U+FFFE、U+FFFF、孤立サロゲート）だけを除く。
+     * XML 1.0 で使えない文字を直す。垂直タブ（U+000B）と改ページ（U+000C）は LF に置き換え、残り（タブ・LF・CR 以外の
+     * U+0020 未満、U+FFFE、U+FFFF、孤立サロゲート）は除く。
+     *
+     * <p>Word の段落内改行（Shift+Enter）は貼り付けると U+000B になるため、除くと前後の行がつながってしまう。</p>
      *
      * <p>PDF は XHTML を XML として読んで作るため、これらが 1 文字でも残ると読み込みに失敗し、書き出せなくなる。</p>
      */
-    static String removeXmlInvalidChars(String input) {
+    static String toXmlSafeText(String input) {
         if (input == null) {
             return null;
         }
         StringBuilder sb = new StringBuilder(input.length());
         // codePoints() は対になったサロゲートを 1 つにまとめ、孤立したものだけ D800-DFFF のまま返す
         input.codePoints()
+                .map(c -> c == 0x0B || c == 0x0C ? '\n' : c)
                 .filter(c -> c == '\t' || c == '\n' || c == '\r'
                         || (c >= 0x20 && c <= 0xD7FF) || (c >= 0xE000 && c <= 0xFFFD) || c >= 0x10000)
                 .forEach(sb::appendCodePoint);
@@ -657,7 +661,7 @@ public class PropertyWorkPackageService {
     }
 
     private static boolean isChanged(String value, String stored) {
-        return !Objects.equals(value, removeXmlInvalidChars(stored));
+        return !Objects.equals(value, toXmlSafeText(stored));
     }
 
     /**

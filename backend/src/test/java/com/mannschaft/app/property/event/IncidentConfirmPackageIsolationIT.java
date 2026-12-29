@@ -118,6 +118,17 @@ class IncidentConfirmPackageIsolationIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("AC-6: 説明の垂直タブ・改ページは LF にしてパッケージに入る")
+    void 垂直タブと改ページはLFになる() throws Exception {
+        insertIncident("水漏れ", "一行目\u000b二行目\u000c三行目");
+
+        confirm();
+
+        assertConfirmedWithHistory();
+        assertThat(packageNarratives()).containsExactly("一行目\n二行目\n三行目");
+    }
+
+    @Test
     @DisplayName("AC-5: 上限ちょうど（& だけ 200字）のタイトルが切り詰められず入る")
     void 上限ちょうどのタイトル() throws Exception {
         insertIncident("&".repeat(200), "洗面所で漏水");

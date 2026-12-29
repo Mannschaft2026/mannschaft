@@ -191,6 +191,15 @@ for (const scope of [TEAM, ORG]) {
   })
 }
 
+test('1b-Word の段落内改行（U+000B）を貼り付けても、2行がつながらない', async ({ browser }) => {
+  const page = await openAs(browser, 'e2e-admin')
+  const id = await createViaUi(page, TEAM, `${RUN} 縦タブ`, '理事会決定事項\u000B（第3回）')
+  expect(stored(id).description).toBe('理事会決定事項\n（第3回）')
+  await page.getByTestId(`property-package-card-${id}`).click()
+  expect(await descriptionBody(page).innerText()).toBe('理事会決定事項\n（第3回）')
+  await close(page, 'e2e-admin')
+})
+
 test('2-& 200字の題名と & 2,001個の説明が保存でき、題名だけ直せる', async ({ browser }) => {
   const page = await openAs(browser, 'e2e-admin')
   const title = RUN + '&'.repeat(200 - RUN.length)

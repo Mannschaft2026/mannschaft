@@ -283,23 +283,26 @@ class PropertyWorkPackagePlainTextIT extends AbstractMySqlIntegrationTest {
 
     // ── AC-6 XML 1.0 で使えない文字 ────────────────────────────
 
-    /** 除く文字（垂直タブ・NUL・U+001F・U+FFFE・U+FFFF・孤立サロゲート上位／下位）と、残す文字（タブ・LF・CR・絵文字）。 */
+    /**
+     * 除く文字（NUL・U+001F・U+FFFE・U+FFFF・孤立サロゲート上位／下位）、LF に置き換える文字（垂直タブ・改ページ。
+     * Word の段落内改行は U+000B で貼り付けられる）、残す文字（タブ・LF・CR・絵文字）。
+     */
     private static final String WITH_CONTROLS =
-            "水\u000b漏\u0000れ\u001f\uFFFE\uFFFF\t\n\r😀\uD83D-\uDE00終";
-    private static final String CONTROLS_REMOVED = "水漏れ\t\n\r😀-終";
+            "水\u000b漏\u0000れ\u000cて\u001f\uFFFE\uFFFF\t\n\r😀\uD83D-\uDE00終";
+    private static final String CONTROLS_REMOVED = "水\n漏れ\nて\t\n\r😀-終";
 
     @Test
-    @DisplayName("AC-6: 使えない制御文字だけ除いて保存し、単票 PDF と一覧 PDF を作れる")
+    @DisplayName("AC-6: 使えない制御文字を除き（垂直タブ・改ページは LF）保存し、単票 PDF と一覧 PDF を作れる")
     void 制御文字を除いて保存しPDFを作れる() throws Exception {
         Long id = createdId(create(allTexts(WITH_CONTROLS)));
 
         assertTexts(id, CONTROLS_REMOVED);
-        assertThat(pdfText(export(singlePath(id), "pdf"))).contains("水漏れ");
-        assertThat(pdfText(export(listPath(), "pdf"))).contains("水漏れ");
+        assertThat(pdfText(export(singlePath(id), "pdf"))).contains("漏れて");
+        assertThat(pdfText(export(listPath(), "pdf"))).contains("漏れて");
     }
 
     @Test
-    @DisplayName("AC-6: 更新でも使えない制御文字だけ除いて保存する")
+    @DisplayName("AC-6: 更新でも使えない制御文字を除き、垂直タブ・改ページは LF にする")
     void 更新でも制御文字を除く() throws Exception {
         Long id = createdId(create(allTexts("元の値")));
 
@@ -308,9 +311,22 @@ class PropertyWorkPackagePlainTextIT extends AbstractMySqlIntegrationTest {
         assertTexts(id, CONTROLS_REMOVED);
     }
 
+    @Test
+    @DisplayName("AC-6: 垂直タブ・改ページで区切った説明は、PDF で別の行になる")
+    void 垂直タブで区切った説明はPDFで改行される() throws Exception {
+        Long id = createdId(create(Map.of("description", "一行目\u000b二行目\u000c三行目")));
+
+        assertThat(stored(id, "description")).isEqualTo("一行目\n二行目\n三行目");
+        try (PDDocument document = Loader.loadPDF(export(singlePath(id), "pdf"))) {
+            assertThat(new PDFTextStripper().getText(document).lines().map(String::strip))
+                    .contains("一行目", "二行目", "三行目");
+        }
+    }
+
     static Stream<Arguments> controlOnlyTitles() {
         return Stream.of(
                 Arguments.of("U+000B", "\u000b"),
+                Arguments.of("U+000C", "\u000c"),
                 Arguments.of("U+FFFE U+FFFF", "\uFFFE\uFFFF"),
                 Arguments.of("孤立サロゲート", "\uD83D"),
                 Arguments.of("空白と U+0001", " \u0001 "));

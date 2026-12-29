@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>旧実装（jsoup）は {@code &} {@code <} {@code >} NBSP と、タブ・LF・CR 以外の U+0020 未満の文字と孤立サロゲートを
  * それぞれ {@code &amp;} {@code &lt;} {@code &gt;} {@code &nbsp;} {@code &#x..;} にしていた。
- * 戻すのは 1 段だけで、利用者が書いた {@code &lt;} などの文字列（旧値 {@code &amp;lt;}）は残す。</p>
+ * 垂直タブ・改ページ（{@code &#xb;} {@code &#xc;}）は LF にし、他の数値参照は除く。戻すのは 1 段だけで、利用者が書いた {@code &lt;} などの文字列（旧値 {@code &amp;lt;}）は残す。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("Flyway 既存データ: 物件履歴の題名・説明・経緯を平文へ戻す")
@@ -59,7 +59,8 @@ class FlywayExistingDataPropertyWorkPackagePlainTextMigrationTest {
     void 実体参照を1段だけ平文へ戻す() throws Exception {
         // 旧値 → 期待値
         Map<String, String> cases = new LinkedHashMap<>();
-        cases.put("C &amp; D &lt;E&gt;&nbsp;F&#xb;", "C & D <E>\u00a0F");
+        cases.put("C &amp; D &lt;E&gt;&nbsp;F&#xb;", "C & D <E>\u00a0F\n");
+        cases.put("一&#xb;二&#xc;三", "一\n二\n三");
         cases.put("&amp;lt;", "&lt;");
         cases.put("&amp;amp;", "&amp;");
         cases.put("&amp;nbsp;", "&nbsp;");
