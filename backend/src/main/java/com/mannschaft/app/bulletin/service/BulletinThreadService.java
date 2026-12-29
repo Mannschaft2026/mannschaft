@@ -284,6 +284,24 @@ public class BulletinThreadService {
     }
 
     /**
+     * 大会連絡以外のスレッド作成で、本文に依存しない認可を既存の順序で検証する。
+     * チャットからチーム・組織の掲示板へ移行する場合は、親ロックの取得前にもこの判定を行う。
+     * 村の投稿資格はこれに加え、作成時に村ドメインの投稿主体検証で確認する。
+     */
+    public void requireStandardThreadCreationAccess(ScopeType scopeType, Long scopeId, Long userId, Long categoryId) {
+        if (scopeType != ScopeType.VILLAGE) {
+            accessGuard.checkMembershipForWrite(userId, scopeType, scopeId);
+        }
+
+        // 分類がないスレッドは、カテゴリの最低投稿ロールを MEMBER として扱う。
+        String postMinRole = null;
+        if (categoryId != null) {
+            postMinRole = categoryService.findCategoryOrThrow(scopeType, scopeId, categoryId).getPostMinRole();
+        }
+        accessGuard.requireCanCreateThread(userId, scopeType, scopeId, postMinRole);
+    }
+
+    /**
      * スレッドを作成する。
      *
      * @param scopeType スコープ種別
@@ -322,24 +340,7 @@ public class BulletinThreadService {
             return enrichSingle(savedTournament, userId);
         }
 
-        // 村スコープの資格検証は村ドメインが担う（本メソッド下方の
-        // PostingIdentityService#validatePostingIdentity が村メンバーであることを検証する）。
-        // BulletinAccessGuard#checkMembershipForWrite は村を判定できず fail-closed で拒否するため、
-        // ここで村分岐を明示し、村側の検証へ委譲する。
-        if (scopeType != ScopeType.VILLAGE) {
-            accessGuard.checkMembershipForWrite(userId, scopeType, scopeId);
-        }
-
-        // カテゴリの存在確認 + post_min_role の取得（未分類=null の場合はデフォルト MEMBER 扱い）
-        String postMinRole = null;
-        if (request.getCategoryId() != null) {
-            BulletinCategoryEntity category =
-                    categoryService.findCategoryOrThrow(scopeType, scopeId, request.getCategoryId());
-            postMinRole = category.getPostMinRole();
-        }
-
-        // スレッド作成権限の検証（SUPPORTER 不可 + カテゴリ post_min_role 充足）
-        accessGuard.requireCanCreateThread(userId, scopeType, scopeId, postMinRole);
+        requireStandardThreadCreationAccess(scopeType, scopeId, userId, request.getCategoryId());
 
         Priority priority = request.getPriority() != null
                 ? EnumInputParser.parse(Priority.class, request.getPriority(), "priority") : Priority.INFO;

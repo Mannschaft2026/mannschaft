@@ -1047,6 +1047,153 @@ class ChatExistenceConcealmentContractIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    private enum BoardRaceCase {
+        SAME_TEAM(ScopeLifecycleKind.TEAM, ScopeLifecycleKind.TEAM, true, true),
+        OTHER_TEAM_SOURCE(ScopeLifecycleKind.TEAM, ScopeLifecycleKind.TEAM, false, true),
+        OTHER_TEAM_TARGET(ScopeLifecycleKind.TEAM, ScopeLifecycleKind.TEAM, false, false),
+        TEAM_TO_ORG_SOURCE(ScopeLifecycleKind.TEAM, ScopeLifecycleKind.ORGANIZATION, false, true),
+        TEAM_TO_ORG_TARGET(ScopeLifecycleKind.TEAM, ScopeLifecycleKind.ORGANIZATION, false, false),
+        ORG_TO_TEAM_SOURCE(ScopeLifecycleKind.ORGANIZATION, ScopeLifecycleKind.TEAM, false, true);
+
+        private final ScopeLifecycleKind source;
+        private final ScopeLifecycleKind target;
+        private final boolean sharedParent;
+        private final boolean deleteSource;
+
+        BoardRaceCase(ScopeLifecycleKind source, ScopeLifecycleKind target, boolean sharedParent, boolean deleteSource) {
+            this.source = source;
+            this.target = target;
+            this.sharedParent = sharedParent;
+            this.deleteSource = deleteSource;
+        }
+    }
+
+    private record BoardRaceContent(Long rootMessage, Long category) {}
+
+    @ParameterizedTest
+    @EnumSource(BoardRaceCase.class)
+    @DisplayName("掲示板移行は元または先の親削除が先に確定したら掲示板・チャットの両方を保存しない")
+    void boardLifecycle_deletionFirst(BoardRaceCase scenario) throws Exception {
+        TestTransaction.end();
+        RaceChannel source = raceChannel(scenario.source);
+        RaceChannel target = scenario.sharedParent ? source : raceChannel(scenario.target);
+        BoardRaceContent content = null;
+        try {
+            content = seedBoardRace(source, target);
+            RaceChannel parent = scenario.deleteSource ? source : target;
+            AtomicBoolean parentDeleted = new AtomicBoolean();
+            MockHttpServletResponse response;
+            try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+                String normalized = sql.toLowerCase(Locale.ROOT).stripLeading();
+                if ((normalized.startsWith("insert into scope_lifecycle_locks")
+                        || normalized.startsWith("insert into bulletin_threads"))
+                        && parentDeleted.compareAndSet(false, true)) {
+                    TransactionTemplate tx = new TransactionTemplate(transactionManager);
+                    tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                    tx.executeWithoutResult(status -> deleteRaceParent(parent));
+                }
+            })) {
+                response = runBoardRace(source, target, content);
+            }
+            assertThat(parentDeleted).isTrue();
+            assertThat(deletedRaceParents(parent)).isEqualTo(1);
+            assertThat(response.getStatus()).isEqualTo(scenario.deleteSource ? 404 : 403);
+            assertThat(summarize(response).path("code").asText()).isEqualTo(scenario.deleteSource ? "CHAT_002" : "COMMON_002");
+            assertThat(boardRaceThreadIds(content)).isEmpty();
+            assertThat(boardRaceNotices(source, content)).isZero();
+        } finally {
+            cleanupBoardRace(source, target, content);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(BoardRaceCase.class)
+    @DisplayName("掲示板移行の保存が先なら元・先の親削除が共通行を待ち、移行と通知がともに確定する")
+    void boardLifecycle_writeFirst(BoardRaceCase scenario) throws Exception {
+        TestTransaction.end();
+        RaceChannel source = raceChannel(scenario.source);
+        RaceChannel target = scenario.sharedParent ? source : raceChannel(scenario.target);
+        BoardRaceContent content = null;
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            BoardRaceContent seeded = seedBoardRace(source, target);
+            content = seeded;
+            RaceChannel parent = scenario.deleteSource ? source : target;
+            var response = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor, transactionManager, em,
+                    sql -> sql.stripLeading().startsWith("insert into bulletin_threads"),
+                    () -> runBoardRace(source, target, seeded), () -> deleteRaceParent(parent));
+            assertThat(response.getStatus()).isEqualTo(201);
+            assertThat(boardRaceThreadIds(seeded)).hasSize(1);
+            assertThat(boardRaceNotices(source, seeded)).isEqualTo(1);
+            assertThat(deletedRaceParents(parent)).isEqualTo(1);
+        } finally {
+            cleanupBoardRace(source, target, content);
+        }
+    }
+
+    private BoardRaceContent seedBoardRace(RaceChannel source, RaceChannel target) {
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            if (!source.equals(target)) {
+                MembershipTestHelper.insertMembership(em, source.admin(), ScopeType.valueOf(target.kind().name()),
+                        target.parent(), RoleKind.MEMBER);
+                MembershipTestHelper.insertUserRole(em, source.admin(), "ADMIN",
+                        target.kind() == ScopeLifecycleKind.TEAM ? target.parent() : null,
+                        target.kind() == ScopeLifecycleKind.ORGANIZATION ? target.parent() : null);
+            }
+            saveMember(source.channel(), source.admin(), ChannelMemberRole.OWNER);
+            Long root = saveMessage(source.channel(), source.admin(), "掲示板移行元");
+            var category = com.mannschaft.app.bulletin.entity.BulletinCategoryEntity.builder()
+                    .scopeType(com.mannschaft.app.bulletin.ScopeType.valueOf(target.kind().name()))
+                    .scopeId(target.parent()).name("移行先カテゴリ").createdBy(source.admin()).build();
+            em.persist(category);
+            em.flush();
+            return new BoardRaceContent(root, category.getId());
+        });
+    }
+
+    private MockHttpServletResponse runBoardRace(RaceChannel source, RaceChannel target, BoardRaceContent content) {
+        return performRaceWrite(post("/api/v1/chat/messages/{id}/migrate-to-board", content.rootMessage())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json(Map.of("boardScopeId", target.parent(), "scopeType", target.kind().name(),
+                        "categoryId", content.category(), "title", "移行先スレッド", "copyHistory", false))),
+                source.admin());
+    }
+
+    private List<Long> boardRaceThreadIds(BoardRaceContent content) {
+        return jdbc.queryForList("SELECT id FROM bulletin_threads WHERE source_type='CHAT_MIGRATION' AND source_id=?",
+                Long.class, content.rootMessage());
+    }
+
+    private long boardRaceNotices(RaceChannel source, BoardRaceContent content) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM chat_messages WHERE channel_id=? AND root_id=? AND is_system=1",
+                Long.class, source.channel(), content.rootMessage());
+    }
+
+    private void cleanupBoardRace(RaceChannel source, RaceChannel target, BoardRaceContent content) {
+        try {
+            if (content != null) {
+                new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                    jdbc.update("DELETE FROM bulletin_threads WHERE source_type='CHAT_MIGRATION' AND source_id=?",
+                            content.rootMessage());
+                    jdbc.update("DELETE FROM bulletin_categories WHERE id=?", content.category());
+                    if (!source.equals(target)) {
+                        jdbc.update("DELETE FROM memberships WHERE user_id=? AND scope_type=? AND scope_id=?",
+                                source.admin(), target.kind().name(), target.parent());
+                        jdbc.update("DELETE FROM user_roles WHERE user_id=? AND " + target.parentColumn() + "=?",
+                                source.admin(), target.parent());
+                    }
+                });
+            }
+        } finally {
+            try {
+                cleanupRaceChannel(source);
+            } finally {
+                if (!source.equals(target)) {
+                    cleanupRaceChannel(target);
+                }
+            }
+        }
+    }
+
     private enum ForwardParent { SOURCE, TARGET }
 
     @ParameterizedTest
