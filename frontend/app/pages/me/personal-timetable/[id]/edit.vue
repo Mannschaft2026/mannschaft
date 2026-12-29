@@ -52,6 +52,12 @@ const isShareLimitReached = computed(() => shareTargets.value.length >= SHARE_LI
 const DAY_KEYS: DayOfWeekKey[] = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
 const WEEK_PATTERNS: WeekPatternType[] = ['EVERY', 'A', 'B']
 
+const weekPatternLabels = computed<Record<string, string>>(() => ({
+  EVERY: t('personalTimetable.edit_week_pattern_every'),
+  A: t('personalTimetable.edit_week_pattern_a'),
+  B: t('personalTimetable.edit_week_pattern_b'),
+}))
+
 const dayLabels = computed(() => ({
   MON: t('personalTimetable.day_mon'),
   TUE: t('personalTimetable.day_tue'),
@@ -188,7 +194,7 @@ function addPeriod() {
   const next = periods.value.length === 0 ? 1 : Math.max(...periods.value.map((p) => p.period_number)) + 1
   periods.value.push({
     period_number: next,
-    label: `${next}限`,
+    label: t('personalTimetable.periods_default_label', { n: next }),
     start_time: '09:00',
     end_time: '10:00',
     is_break: false,
@@ -245,13 +251,14 @@ onMounted(load)
     </div>
 
     <div v-else>
-      <header class="flex items-center justify-between mb-4">
+      <header class="flex flex-wrap items-center justify-between gap-2 mb-4">
         <h1 class="text-2xl font-bold">
           {{ t('personalTimetable.edit_title') }}
         </h1>
         <Button
           :label="t('personalTimetable.btn_save')"
           icon="pi pi-save"
+          class="shrink-0"
           :loading="saving"
           :disabled="!isEditable"
           @click="save"
@@ -264,60 +271,63 @@ onMounted(load)
 
       <Card class="mb-6">
         <template #title>
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <span>{{ t('personalTimetable.periods_title') }}</span>
             <Button
               :label="t('personalTimetable.edit_btn_add_slot')"
               icon="pi pi-plus"
               size="small"
               outlined
+              class="shrink-0"
               :disabled="!isEditable || periods.length >= 15"
               @click="addPeriod"
             />
           </div>
         </template>
         <template #content>
-          <table class="w-full border-collapse text-sm">
-            <thead>
-              <tr>
-                <th class="border p-2">{{ t('personalTimetable.periods_period_number') }}</th>
-                <th class="border p-2">{{ t('personalTimetable.periods_label') }}</th>
-                <th class="border p-2">{{ t('personalTimetable.periods_start_time') }}</th>
-                <th class="border p-2">{{ t('personalTimetable.periods_end_time') }}</th>
-                <th class="border p-2">{{ t('personalTimetable.periods_is_break') }}</th>
-                <th class="border p-2 w-20" />
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(p, i) in periods" :key="i">
-                <td class="border p-1">
-                  <InputNumber v-model="p.period_number" :min="1" :max="15" :disabled="!isEditable" :show-buttons="false" />
-                </td>
-                <td class="border p-1">
-                  <InputText v-model="p.label" class="w-full" :disabled="!isEditable" />
-                </td>
-                <td class="border p-1">
-                  <InputText v-model="p.start_time" type="time" class="w-full" :disabled="!isEditable" />
-                </td>
-                <td class="border p-1">
-                  <InputText v-model="p.end_time" type="time" class="w-full" :disabled="!isEditable" />
-                </td>
-                <td class="border p-1 text-center">
-                  <Checkbox v-model="p.is_break" :binary="true" :disabled="!isEditable" />
-                </td>
-                <td class="border p-1 text-center">
-                  <Button
-                    icon="pi pi-trash"
-                    size="small"
-                    severity="danger"
-                    text
-                    :disabled="!isEditable"
-                    @click="removePeriod(i)"
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-sm">
+              <thead>
+                <tr>
+                  <th class="border p-2">{{ t('personalTimetable.periods_period_number') }}</th>
+                  <th class="border p-2">{{ t('personalTimetable.periods_label') }}</th>
+                  <th class="border p-2">{{ t('personalTimetable.periods_start_time') }}</th>
+                  <th class="border p-2">{{ t('personalTimetable.periods_end_time') }}</th>
+                  <th class="border p-2">{{ t('personalTimetable.periods_is_break') }}</th>
+                  <th class="border p-2 w-20" />
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(p, i) in periods" :key="i">
+                  <td class="border p-1">
+                    <InputNumber v-model="p.period_number" :min="1" :max="15" :disabled="!isEditable" :show-buttons="false" />
+                  </td>
+                  <td class="border p-1">
+                    <InputText v-model="p.label" class="w-full" :disabled="!isEditable" />
+                  </td>
+                  <td class="border p-1">
+                    <InputText v-model="p.start_time" type="time" class="w-full" :disabled="!isEditable" />
+                  </td>
+                  <td class="border p-1">
+                    <InputText v-model="p.end_time" type="time" class="w-full" :disabled="!isEditable" />
+                  </td>
+                  <td class="border p-1 text-center">
+                    <Checkbox v-model="p.is_break" :binary="true" :disabled="!isEditable" />
+                  </td>
+                  <td class="border p-1 text-center">
+                    <Button
+                      icon="pi pi-trash"
+                      size="small"
+                      severity="danger"
+                      text
+                      :disabled="!isEditable"
+                      @click="removePeriod(i)"
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </template>
       </Card>
 
@@ -375,7 +385,7 @@ onMounted(load)
                   ? t('personalTimetable.share.limit_reached')
                   : t('personalTimetable.share.no_family_teams') }}
               </div>
-              <div v-else class="flex items-center gap-2">
+              <div v-else class="flex flex-wrap items-center gap-2">
                 <Select
                   v-model="selectedFamilyTeamId"
                   :options="availableFamilyTeams"
@@ -383,11 +393,12 @@ onMounted(load)
                   option-label="label"
                   :placeholder="t('personalTimetable.share.select_family_team')"
                   :disabled="shareSubmitting || isShareLimitReached"
-                  class="flex-1"
+                  class="min-w-48 flex-1"
                 />
                 <Button
                   :label="t('personalTimetable.share.btn_add')"
                   icon="pi pi-plus"
+                  class="shrink-0"
                   :disabled="selectedFamilyTeamId == null || isShareLimitReached"
                   :loading="shareSubmitting"
                   @click="addShareTarget"
@@ -400,82 +411,88 @@ onMounted(load)
 
       <Card>
         <template #title>
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <span>{{ t('personalTimetable.edit_title') }}</span>
             <Button
               :label="t('personalTimetable.edit_btn_add_slot')"
               icon="pi pi-plus"
               size="small"
               outlined
+              class="shrink-0"
               :disabled="!isEditable || slots.length >= 100"
               @click="addSlot"
             />
           </div>
         </template>
         <template #content>
-          <table class="w-full border-collapse text-sm">
-            <thead>
-              <tr>
-                <th class="border p-2">{{ t('personalTimetable.day_mon') }}/{{ t('personalTimetable.day_sun') }}</th>
-                <th class="border p-2">{{ t('personalTimetable.periods_period_number') }}</th>
-                <th class="border p-2">{{ t('personalTimetable.edit_field_week_pattern') }}</th>
-                <th class="border p-2">{{ t('personalTimetable.edit_field_subject') }}</th>
-                <th class="border p-2">{{ t('personalTimetable.edit_field_teacher') }}</th>
-                <th class="border p-2">{{ t('personalTimetable.edit_field_room') }}</th>
-                <th class="border p-2 w-20" />
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(s, i) in slots" :key="i">
-                <td class="border p-1">
-                  <Select
-                    v-model="s.day_of_week"
-                    :options="DAY_KEYS"
-                    :disabled="!isEditable"
-                    class="w-full"
-                  >
-                    <template #value="{ value }">{{ dayLabels[value as DayOfWeekKey] ?? value }}</template>
-                    <template #option="{ option }">{{ dayLabels[option as DayOfWeekKey] }}</template>
-                  </Select>
-                </td>
-                <td class="border p-1">
-                  <Select
-                    v-model="s.period_number"
-                    :options="periods.filter((p) => !p.is_break).map((p) => p.period_number)"
-                    :disabled="!isEditable"
-                    class="w-full"
-                  />
-                </td>
-                <td class="border p-1">
-                  <Select
-                    v-model="s.week_pattern"
-                    :options="WEEK_PATTERNS"
-                    :disabled="!isEditable || !detail?.week_pattern_enabled"
-                    class="w-full"
-                  />
-                </td>
-                <td class="border p-1">
-                  <InputText v-model="s.subject_name" class="w-full" :disabled="!isEditable" />
-                </td>
-                <td class="border p-1">
-                  <InputText v-model="s.teacher_name" class="w-full" :disabled="!isEditable" />
-                </td>
-                <td class="border p-1">
-                  <InputText v-model="s.room_name" class="w-full" :disabled="!isEditable" />
-                </td>
-                <td class="border p-1 text-center">
-                  <Button
-                    icon="pi pi-trash"
-                    size="small"
-                    severity="danger"
-                    text
-                    :disabled="!isEditable"
-                    @click="removeSlot(i)"
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-sm">
+              <thead>
+                <tr>
+                  <th class="border p-2">{{ t('personalTimetable.day_mon') }}/{{ t('personalTimetable.day_sun') }}</th>
+                  <th class="border p-2">{{ t('personalTimetable.periods_period_number') }}</th>
+                  <th class="border p-2">{{ t('personalTimetable.edit_field_week_pattern') }}</th>
+                  <th class="border p-2">{{ t('personalTimetable.edit_field_subject') }}</th>
+                  <th class="border p-2">{{ t('personalTimetable.edit_field_teacher') }}</th>
+                  <th class="border p-2">{{ t('personalTimetable.edit_field_room') }}</th>
+                  <th class="border p-2 w-20" />
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(s, i) in slots" :key="i">
+                  <td class="border p-1">
+                    <Select
+                      v-model="s.day_of_week"
+                      :options="DAY_KEYS"
+                      :disabled="!isEditable"
+                      class="w-full"
+                    >
+                      <template #value="{ value }">{{ dayLabels[value as DayOfWeekKey] ?? value }}</template>
+                      <template #option="{ option }">{{ dayLabels[option as DayOfWeekKey] }}</template>
+                    </Select>
+                  </td>
+                  <td class="border p-1">
+                    <Select
+                      v-model="s.period_number"
+                      :options="periods.filter((p) => !p.is_break).map((p) => p.period_number)"
+                      :disabled="!isEditable"
+                      class="w-full"
+                    />
+                  </td>
+                  <td class="border p-1">
+                    <Select
+                      v-model="s.week_pattern"
+                      :options="WEEK_PATTERNS"
+                      :disabled="!isEditable || !detail?.week_pattern_enabled"
+                      class="w-full"
+                    >
+                      <template #value="{ value }">{{ weekPatternLabels[value] ?? value }}</template>
+                      <template #option="{ option }">{{ weekPatternLabels[option] ?? option }}</template>
+                    </Select>
+                  </td>
+                  <td class="border p-1">
+                    <InputText v-model="s.subject_name" class="w-full min-w-32" :disabled="!isEditable" />
+                  </td>
+                  <td class="border p-1">
+                    <InputText v-model="s.teacher_name" class="w-full min-w-32" :disabled="!isEditable" />
+                  </td>
+                  <td class="border p-1">
+                    <InputText v-model="s.room_name" class="w-full min-w-32" :disabled="!isEditable" />
+                  </td>
+                  <td class="border p-1 text-center">
+                    <Button
+                      icon="pi pi-trash"
+                      size="small"
+                      severity="danger"
+                      text
+                      :disabled="!isEditable"
+                      @click="removeSlot(i)"
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </template>
       </Card>
     </div>
