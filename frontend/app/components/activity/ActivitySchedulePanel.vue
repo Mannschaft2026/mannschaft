@@ -41,7 +41,7 @@ async function createDraft(): Promise<void> {
   try {
     const scopeType = props.scopeType === 'team' ? 'TEAM' : 'ORGANIZATION'
     const scopeId = await resolveScopeId(scopeType, props.scopeId)
-    if (scopeId === null) throw new Error('活動記録のスコープを解決できません')
+    if (scopeId === null) throw new Error('Failed to resolve the scope id for the activity record')
     const result = await api<{ data: ActivityRecordResponse }>(
       `/api/v1/activities/draft-from-schedule?scope_type=${scopeType}&scope_id=${scopeId}`,
       { method: 'POST', body: { scheduleId: props.scheduleId } },
