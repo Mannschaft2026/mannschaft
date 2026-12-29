@@ -1,5 +1,7 @@
 import dayjs from 'dayjs'
 import { defineStore } from 'pinia'
+import { classifyLoadError } from '~/utils/loadError'
+import type { LoadErrorKind } from '~/utils/loadError'
 import type {
   CreateLabelPayload,
   InboxBulkAction,
@@ -52,6 +54,11 @@ interface InboxStoreState {
   totalEstimated: number
   /** 一覧取得中フラグ。 */
   loading: boolean
+  /** 一覧と追加ページの取得失敗。 */
+  listError: LoadErrorKind | null
+  moreError: LoadErrorKind | null
+  /** 古い一覧応答を破棄するための世代。 */
+  listRequestId: number
   /** サマリ取得中フラグ。 */
   summaryLoading: boolean
   /** 直近のエラー（表示用 i18n キー or メッセージ）。 */
@@ -73,6 +80,14 @@ function isCountMap(value: unknown): value is Record<string, number> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function inboxErrorKey(error: unknown): string {
+  const err = error as { status?: number, response?: { status?: number } }
+  const status = err?.status ?? err?.response?.status
+  if (status === 401 || status === 403) return 'error.unauthorized'
+  if (status === 404) return 'error.notFound'
+  return 'error.unknown'
+}
+
 export const useInboxStore = defineStore('inbox', {
   state: (): InboxStoreState => ({
     items: [],
@@ -87,6 +102,9 @@ export const useInboxStore = defineStore('inbox', {
     hasMore: false,
     totalEstimated: 0,
     loading: false,
+    listError: null,
+    moreError: null,
+    listRequestId: 0,
     summaryLoading: false,
     error: null,
     // Phase 2
@@ -115,8 +133,14 @@ export const useInboxStore = defineStore('inbox', {
      * page=0 でリセット。
      */
     async fetchInbox(params?: Partial<InboxListParams>): Promise<void> {
+      const requestId = ++this.listRequestId
       this.loading = true
       this.error = null
+      this.listError = null
+      this.moreError = null
+      this.items = []
+      this.hasMore = false
+      this.totalEstimated = 0
       this.page = 0
       try {
         const api = useInboxApi()
@@ -129,14 +153,18 @@ export const useInboxStore = defineStore('inbox', {
           size: 20,
           ...params,
         })
+        if (requestId !== this.listRequestId) return
         this.items = res.data.items
         this.page = res.data.page
         this.hasMore = res.data.hasMore
         this.totalEstimated = res.data.totalEstimated
       } catch (error) {
-        this._handleError(error)
+        if (requestId === this.listRequestId) {
+          this.listError = classifyLoadError(error)
+          this._handleError(error)
+        }
       } finally {
-        this.loading = false
+        if (requestId === this.listRequestId) this.loading = false
       }
     },
 
@@ -145,8 +173,10 @@ export const useInboxStore = defineStore('inbox', {
      */
     async fetchMore(): Promise<void> {
       if (!this.hasMore || this.loading) return
+      const requestId = this.listRequestId
       this.loading = true
       this.error = null
+      this.moreError = null
       const nextPage = this.page + 1
       try {
         const api = useInboxApi()
@@ -158,14 +188,18 @@ export const useInboxStore = defineStore('inbox', {
           page: nextPage,
           size: 20,
         })
+        if (requestId !== this.listRequestId) return
         this.items.push(...res.data.items)
         this.page = res.data.page
         this.hasMore = res.data.hasMore
         this.totalEstimated = res.data.totalEstimated
       } catch (error) {
-        this._handleError(error)
+        if (requestId === this.listRequestId) {
+          this.moreError = classifyLoadError(error)
+          this._handleError(error)
+        }
       } finally {
-        this.loading = false
+        if (requestId === this.listRequestId) this.loading = false
       }
     },
 
@@ -813,18 +847,7 @@ export const useInboxStore = defineStore('inbox', {
      * エラーメッセージは汎用 i18n キーを使用。
      */
     _handleError(error: unknown): void {
-      const err = error as {
-        status?: number
-        response?: { status?: number }
-      }
-      const status = err?.status ?? err?.response?.status
-      if (status === 401 || status === 403) {
-        this.error = 'error.unauthorized'
-      } else if (status === 404) {
-        this.error = 'error.notFound'
-      } else {
-        this.error = 'error.unknown'
-      }
+      this.error = inboxErrorKey(error)
     },
   },
 })
