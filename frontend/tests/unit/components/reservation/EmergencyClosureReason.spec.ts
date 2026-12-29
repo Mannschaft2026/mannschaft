@@ -13,6 +13,8 @@ import EmergencyClosureHistory from '~/components/reservation/emergency-closure/
  *   AC-6a フィールドエラー表示 / AC-6b send_failed / AC-6c 失敗後の保持
  *   AC-7 POST 成功後の履歴取得失敗を握りつぶさない
  */
+mockNuxtImport('useReservationPermission', () => () => ({ canManageReservation: computed(() => true), loadPermissions: vi.fn() }))
+
 const mockApi = vi.fn()
 mockNuxtImport('useApi', () => () => mockApi)
 
@@ -43,7 +45,7 @@ const closureResponse = {
 }
 
 interface FormVm {
-  openConfirm: () => void
+  openConfirm: () => Promise<void>
   confirmSend: () => Promise<void>
   applyTemplate: (i: number) => void
   showConfirm: boolean
@@ -100,7 +102,7 @@ describe('EmergencyClosureForm 休業理由 (CMP-261030-0649)', () => {
     const vm = wrapper.vm as unknown as FormVm
     vm.applyTemplate(3)
     await fill(wrapper, { reason: '手入力の理由', subject: '件名', body: '本文' })
-    vm.openConfirm()
+    await vm.openConfirm()
     expect(vm.showConfirm).toBe(true)
     await vm.confirmSend()
     const posts = postCalls()
@@ -114,7 +116,7 @@ describe('EmergencyClosureForm 休業理由 (CMP-261030-0649)', () => {
     const wrapper = await mountSuspended(EmergencyClosureForm, { props: { teamId: 'team-slug' } })
     const vm = wrapper.vm as unknown as FormVm
     await fill(wrapper, { reason: '理由A', subject: '件名', body: '本文' })
-    vm.openConfirm()
+    await vm.openConfirm()
     await vm.confirmSend()
     expect(postCalls()).toHaveLength(1)
     expect(postCalls()[0]![1].body).toMatchObject({ reason: '理由A' })
@@ -125,7 +127,7 @@ describe('EmergencyClosureForm 休業理由 (CMP-261030-0649)', () => {
     const wrapper = await mountSuspended(EmergencyClosureForm, { props: { teamId: 'team-slug' } })
     const vm = wrapper.vm as unknown as FormVm
     await fill(wrapper, { reason, subject: '件名', body: '本文' })
-    vm.openConfirm()
+    await vm.openConfirm()
     expect(vm.showConfirm).toBe(false)
     expect(mockNotifyWarn).toHaveBeenCalledTimes(1)
     expect(String(mockNotifyWarn.mock.calls[0]![0])).toContain(tr('emergency_closure.error.reason_required'))
@@ -139,7 +141,7 @@ describe('EmergencyClosureForm 休業理由 (CMP-261030-0649)', () => {
     await fill(wrapper, { reason: 'あ'.repeat(200), subject: 'い'.repeat(200), body: '本文' })
     expect(wrapper.find('[data-testid="closure-reason"]').attributes('maxlength')).toBe('200')
     expect(wrapper.find('[data-testid="closure-subject"]').attributes('maxlength')).toBe('200')
-    vm.openConfirm()
+    await vm.openConfirm()
     await vm.confirmSend()
     const body = postCalls()[0]![1].body as Record<string, string>
     expect(body.reason).toHaveLength(200)
@@ -168,7 +170,7 @@ describe('EmergencyClosureForm 休業理由 (CMP-261030-0649)', () => {
     const wrapper = await mountSuspended(EmergencyClosureForm, { props: { teamId: 'team-slug' } })
     const vm = wrapper.vm as unknown as FormVm
     await fill(wrapper, { reason: 'r', subject: 's', body: 'b' })
-    vm.openConfirm()
+    await vm.openConfirm()
     await vm.confirmSend()
     await wrapper.vm.$nextTick()
     // useErrorHandler.getFieldErrors が 'must not be blank' → required、'too long' → max_length に解決する。
@@ -192,7 +194,7 @@ describe('EmergencyClosureForm 休業理由 (CMP-261030-0649)', () => {
     const wrapper = await mountSuspended(EmergencyClosureForm, { props: { teamId: 'team-slug' } })
     const vm = wrapper.vm as unknown as FormVm
     await fill(wrapper, { reason: 'r', subject: 's', body: 'b' })
-    vm.openConfirm()
+    await vm.openConfirm()
     await vm.confirmSend()
     await wrapper.vm.$nextTick()
     expect(wrapper.find('[data-testid="closure-reason-error"]').text()).toBe(tr('required'))
@@ -237,7 +239,7 @@ describe('EmergencyClosureForm 休業理由 (CMP-261030-0649)', () => {
     const wrapper = await mountSuspended(EmergencyClosureForm, { props: { teamId: 'team-slug' } })
     const vm = wrapper.vm as unknown as FormVm
     await fill(wrapper, { reason: '理由B', subject: '件名B', body: '本文B' })
-    vm.openConfirm()
+    await vm.openConfirm()
     await vm.confirmSend()
     await wrapper.vm.$nextTick()
     expect(mockNotifyError).toHaveBeenCalledTimes(1)
@@ -269,7 +271,7 @@ describe('EmergencyClosureForm 休業理由 (CMP-261030-0649)', () => {
     const wrapper = await mountSuspended(EmergencyClosureForm, { props: { teamId: 'team-slug' } })
     const vm = wrapper.vm as unknown as FormVm
     await fill(wrapper, { reason: '理由', subject: '件名', body: '本文' })
-    vm.openConfirm()
+    await vm.openConfirm()
     await vm.confirmSend()
     await wrapper.vm.$nextTick()
     expect(vm.sendResult).toBe(3)

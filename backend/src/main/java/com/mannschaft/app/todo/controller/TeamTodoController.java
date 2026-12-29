@@ -215,9 +215,12 @@ public class TeamTodoController {
             @PathVariable Long id,
             @Valid @RequestBody TodoStatusChangeRequest request) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
+        TodoMutationScope mutationScope = writeLifecycleService.readGeneration(TodoScopeType.TEAM, internalTeamId);
         // 認可根治（Wave5 todo硬化A）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
         todoAccessGuard.verifyScopeAndMembership(id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.ok(todoStatusService.changeStatus(id, request, SecurityUtils.getCurrentUserId()));
+        writeLifecycleService.requireLiveScope(mutationScope, CommonErrorCode.COMMON_002);
+        return ResponseEntity.ok(todoStatusService.changeStatus(
+                id, request.withMutationScope(mutationScope), SecurityUtils.getCurrentUserId()));
     }
 
     /**
@@ -231,11 +234,13 @@ public class TeamTodoController {
             @Valid @RequestBody BulkStatusChangeRequest request) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
         Long userId = SecurityUtils.getCurrentUserId();
+        TodoMutationScope mutationScope = writeLifecycleService.readGeneration(TodoScopeType.TEAM, internalTeamId);
         // 認可根治（Wave5 todo硬化A）: scope 級 membership 検証（非メンバー 403）。
         // 越境 id 混入は Service 側の scope 絞りで対象外にする（BOLA 根治）。
         todoAccessGuard.requireScopeMember(TodoScopeType.TEAM, internalTeamId, userId);
+        writeLifecycleService.requireLiveScope(mutationScope, CommonErrorCode.COMMON_002);
         return ResponseEntity.ok(todoStatusService.bulkChangeStatus(
-                TodoScopeType.TEAM, internalTeamId, request, userId));
+                TodoScopeType.TEAM, internalTeamId, request.withMutationScope(mutationScope), userId));
     }
 
     // --- 担当者 ---

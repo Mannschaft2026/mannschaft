@@ -1,5 +1,6 @@
 package com.mannschaft.app.proxy.controller;
 
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
@@ -177,6 +178,7 @@ public class ProxyInputConsentController {
      * 権限: ADMIN以上 or 本人（subjectUserId）。
      */
     @Operation(summary = "スキャン文書ダウンロードURL発行")
+    @SupportAccessDenied
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "Guardianship の代理操作（代理入力の同意・記録）。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @GetMapping("/api/v1/proxy-input-consents/{id}/scan-download-url")

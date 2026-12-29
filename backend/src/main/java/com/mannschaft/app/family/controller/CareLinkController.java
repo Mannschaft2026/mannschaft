@@ -18,7 +18,6 @@ import com.mannschaft.app.family.dto.InviteWatcherRequest;
 import com.mannschaft.app.family.service.CareLinkService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
@@ -89,11 +88,11 @@ public class CareLinkController {
             reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @GetMapping("/recipients")
     @Operation(summary = "ケア対象者一覧取得（見守り者視点）")
-    public ResponseEntity<ApiResponse<List<CareLinkResponse>>> getActiveRecipients(HttpServletRequest request) {
+    public ResponseEntity<ApiResponse<List<CareLinkResponse>>> getActiveRecipients() {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         List<CareLinkResponse> links = careLinkService.getActiveLinksForWatcher(currentUserId);
-        // 変身時は従来のリンク情報を維持し、新たな児童名を照会しない。
-        if (!privateSelfAccessGuard.isAdminImpersonation(request)) {
+        // サポート閲覧（代理）中は従来のリンク情報を維持し、新たな児童名を照会しない。
+        if (!privateSelfAccessGuard.isSupportAccess()) {
             links = withActiveMinorDisplayNames(currentUserId, links);
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.of(links));

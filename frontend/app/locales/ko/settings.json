@@ -453,6 +453,22 @@
         "save_button": "저장",
         "cancel_button": "취소",
         "add_scope_button": "추가"
+      },
+      "history": {
+        "load_failed": "날인 내역을 불러오지 못했습니다",
+        "load_more_failed": "추가 데이터를 불러오지 못했습니다",
+        "empty": "날인 내역이 없습니다",
+        "stamped_at": "날인 일시",
+        "variant": "종류",
+        "target": "대상",
+        "status": "상태",
+        "revoked": "취소됨",
+        "valid": "유효",
+        "target_types": {
+          "CIRCULATION": "회람",
+          "WORKFLOW": "워크플로",
+          "CHART": "서식"
+        }
       }
     },
     "login_history": {

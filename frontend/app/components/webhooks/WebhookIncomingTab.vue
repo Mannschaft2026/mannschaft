@@ -27,6 +27,7 @@ const deletingIncoming = ref<IncomingWebhook | null>(null)
 const incomingSchema = z.object({
   name: z
     .string({ error: () => t('webhook.common.name_required') })
+    .trim()
     .min(1, { error: () => t('webhook.common.name_required') })
     .max(100, { error: () => t('webhook.common.max_100') }),
   description: z.string().max(500, { error: () => t('webhook.common.max_500') }).optional(),

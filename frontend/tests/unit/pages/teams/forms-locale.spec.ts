@@ -24,16 +24,88 @@ const api = vi.hoisted(() => new Proxy({} as Record<string, Mock<(...args: unkno
   get: (target, name: string) => (target[name] ??= vi.fn()),
 }))
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+const handled = vi.hoisted(() => vi.fn())
+const confirmed = vi.hoisted(() => vi.fn((o: { onAccept: () => void }) => o.onAccept()))
 
+mockNuxtImport('useErrorReport', () => () => ({ capture: vi.fn(), captureQuiet: vi.fn() }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 's' }, query: {}, path: '/' }))
 mockNuxtImport('useNotification', () => () => notify)
-mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn(), getFieldErrors: () => ({}) }))
-mockNuxtImport('useTeamAccessGate', () => () => ({ state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (fn: () => void) => fn() }))
-mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: computed(() => true), loadPermissions: async () => ({ ok: true }) }))
-mockNuxtImport('useDatetime', () => () => ({ formatDate: (v: string) => v }))
+mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: handled, getFieldErrors: () => ({}) }))
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
+mockNuxtImport('useScopeNumericId', () => () => ({ resolveTeamNumericId: async () => 1, resolveOrgNumericId: async () => 1 }))
+mockNuxtImport('useTeamAccessGate', () => () => ({ team: ref(null), state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (fn: () => void) => fn() }))
+mockNuxtImport('useConfirmDialog', () => () => ({ confirmAction: (o: { message: string, header: string, onAccept: () => void }) => confirmed(o) }))
+mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: computed(() => true), canManageScope: computed(() => true), roleName: ref('ADMIN'), loadPermissions: async () => ({ ok: true }) }))
+mockNuxtImport('useDatetime', () => () => ({ formatDate: (v: string) => v, formatDateTime: (v: string) => v }))
 mockNuxtImport('useFormApi', () => () => Object.fromEntries(['listTemplates', 'getTemplate', 'createTemplate', 'updateTemplate', 'publishTemplate', 'closeTemplate', 'deleteTemplate',
-  'listMySubmissions', 'listTemplateSubmissions', 'getSubmission', 'createSubmission', 'updateSubmission', 'deleteSubmission', 'approveSubmission', 'rejectSubmission', 'returnSubmission']
+  'listMySubmissions', 'listTemplateSubmissions', 'getSubmission', 'createSubmission', 'updateSubmission', 'submitSubmission', 'uploadSubmissionFile', 'deleteSubmission', 'approveSubmission', 'rejectSubmission', 'returnSubmission']
   .map(n => [n, (...a: unknown[]) => api[n]!(...a)])))
+
+const ADDED = [
+  'back_to_templates',
+  'answer.save_draft',
+  'answer.draft_saved',
+  'answer.draft_resumed',
+  'answer.deadline_passed_new',
+  'answer.deadline_closed',
+  'answer.deadline_closed_submit',
+  'answer.publication_closed',
+  'answer.publication_closed_submit',
+  'deadline_passed',
+  'answer.draft_kept',
+  'answer.draft_search_failed',
+  'answer.submit_unknown',
+  'answer.checkbox_required',
+  'answer.options_unavailable',
+  'answer.other_draft',
+  'answer.save_unverified',
+  'answer.multi_value_unreadable',
+  'file.empty',
+  'file.choose',
+  'file.hint',
+  'file.signature_hint',
+  'file.signature_too_large',
+  'file.signature_invalid_type',
+  'file.too_large',
+  'file.invalid_type',
+  'file.upload_failed',
+  'file.remove',
+  'file.replace',
+  'file.attached',
+  'editor.options',
+  'editor.add_option',
+  'editor.option_label',
+  'editor.remove_option',
+  'editor.options_empty',
+  'editor.options_blank',
+  'editor.options_duplicate',
+  'editor.options_broken',
+  'editor.remove_field',
+  'editor.target_count_hint',
+  'editor.max_per_user_hint',
+  'template.publish_confirm',
+  'template.close_confirm',
+  'template.view_submissions',
+  'submission.list_title',
+  'submission.detail_title',
+  'submission.view_detail',
+  'submission.load_failed',
+  'submission.approve_confirm',
+  'submission.reject_confirm',
+  'submission.return_confirm',
+  'submission.return_confirm_closed',
+  'submission.deleted_template',
+  'submission.checked',
+  'submission.unchecked',
+  'editor.label_required',
+  'editor.key_required',
+  'editor.key_duplicate',
+  'field_type.MULTI_SELECT',
+  'field_type.RADIO',
+  'field_type.SIGNATURE',
+  'field_type.SEAL',
+  'field_type.LABEL',
+]
 
 type Tree = { [key: string]: string | Tree }
 const locales = ['ja', 'en', 'zh', 'ko', 'es', 'de'] as const
@@ -58,7 +130,7 @@ const passthrough = (name: string) => defineComponent({
     'onClick': attrs.onClick,
   }, [slots.default?.(), slots.footer?.()]),
 })
-const NAMES = ['PageHeader', 'Button', 'Tag', 'Dialog', 'InputText', 'InputNumber', 'Textarea', 'Select', 'Checkbox', 'DatePicker', 'PageLoading', 'LoadingBounce', 'DashboardEmptyState', 'DashboardErrorState', 'ScopeDeniedEntry', 'NuxtLink']
+const NAMES = ['PageHeader', 'Button', 'Tag', 'Dialog', 'InputText', 'InputNumber', 'Textarea', 'Select', 'Checkbox', 'DatePicker', 'PageLoading', 'LoadingBounce', 'DashboardEmptyState', 'DashboardErrorState', 'ScopeDeniedEntry', 'NuxtLink', 'FormSubmissionDetailDialog']
 /** 列見出しと、行ごとの本文スロットを描く表。 */
 const DataTable = defineComponent({
   name: 'DataTable', inheritAttrs: false, props: { value: { type: Array, default: () => [] } },
@@ -67,11 +139,13 @@ const DataTable = defineComponent({
     return () => h('div', [slots.default?.(), props.value.length === 0 ? slots.empty?.() : null])
   },
 })
+/** PrimeVue の Column と同じく、field の `a.b` は入れ子をたどる。 */
+const fieldOf = (data: unknown, path: string) => path.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], data)
 const Column = defineComponent({
   name: 'ColumnStub', inheritAttrs: false,
   setup(_, { attrs, slots }) {
     const rows = inject<Ref<Record<string, unknown>[]>>('rows')!
-    return () => h('div', { 'data-column': attrs.header }, rows.value.map(data => h('div', { class: 'cell' }, slots.body ? slots.body({ data }) : String(data[attrs.field as string]))))
+    return () => h('div', { 'data-column': attrs.header }, rows.value.map(data => h('div', { class: 'cell' }, slots.body ? slots.body({ data }) : String(fieldOf(data, attrs.field as string)))))
   },
 })
 const Card = defineComponent({ name: 'CardStub', setup: (_, { slots, attrs }) => () => h('div', { ...attrs, class: 'card' }, [slots.title?.(), slots.content?.()]) })
@@ -103,26 +177,43 @@ const options = (w: Wrapper, index = 0) => {
 const click = async (w: Wrapper, selector: string) => {
   await w.findAll(selector).at(-1)!.trigger('click')
   await flushPromises()
+  // VeeValidate の検証はまとめて遅れて走る。
+  await new Promise(resolve => setTimeout(resolve, 20))
+  await flushPromises()
 }
 const last = (kind: 'success' | 'error') => notify[kind].mock.lastCall?.[0]
 
 const SCOPE = { scopeType: 'team', scopeId: 's' }
+const ADMIN_SCOPE = { scopeType: 'team', scopeId: 1 }
 const TYPES = ['TEXT', 'TEXTAREA', 'NUMBER', 'DATE', 'SELECT', 'CHECKBOX', 'FILE']
 const SUBMISSION = ['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'RETURNED']
 const TEMPLATE = ['DRAFT', 'PUBLISHED', 'CLOSED']
-const template = (id: number, status: string, targetCount: number | null = null) => ({
-  id, status, content: { name: `N${id}`, description: null }, stats: { submissionCount: 3, targetCount }, timeline: { deadline: targetCount ? 'D' : null }, createdAt: 'C',
-  fields: ['TEXT', 'NUMBER', 'DATE', 'SELECT'].map((fieldType, i) => ({ id: i, fieldKey: `k${i}`, fieldLabel: `L${i}`, fieldType, isRequired: true, sortOrder: i, optionsJson: '["a"]', placeholder: null })),
+const template = (id: number, status: string, targetCount: number | null = 0) => ({
+  id, status, scope: { scopeType: 'team', scopeId: 1 },
+  content: { name: `N${id}`, description: null, icon: null, color: null, sortOrder: 0 },
+  workflow: { requiresApproval: true, workflowTemplateId: null, isSealOnPdf: false },
+  editPolicy: { allowEditAfterSubmit: false, autoFillEnabled: false, maxSubmissionsPerUser: 0 },
+  stats: { submissionCount: 3, targetCount, presetId: null },
+  timeline: { deadline: targetCount ? 'D' : null, publishedAt: null, closedAt: null },
+  audit: { version: 0, createdBy: 7, createdAt: 'C', updatedAt: 'U' },
+  fields: ['TEXT', 'NUMBER', 'DATE', 'SELECT'].map((fieldType, i) => ({ id: i, templateId: id, fieldKey: `k${i}`, fieldLabel: `L${i}`, fieldType, isRequired: true, sortOrder: i, autoFillKey: null, optionsJson: fieldType === 'SELECT' ? '["a"]' : null, placeholder: null })),
 })
-const page = (data: unknown[]) => ({ data, meta: { total: data.length } })
+const submission = (id: number, status: string) => ({
+  id, status, scope: { scopeType: 'team', scopeId: 1 },
+  meta: { templateId: 1, submittedBy: 7, workflowRequestId: null, submissionCountForUser: 2, version: 0, templateName: 'N1' },
+  pdf: { pdfFileKey: null }, audit: { createdAt: 'C', updatedAt: 'U' }, values: [],
+})
+const page = (data: unknown[]) => ({ data, meta: { total: data.length, page: 0, size: 20, totalPages: 1 } })
 
 beforeEach(() => {
   vi.resetAllMocks()
   vi.stubGlobal('confirm', vi.fn(() => true))
   api.listTemplates!.mockResolvedValue(page([...TEMPLATE, 'NEW_CODE'].map((s, i) => template(i + 1, s, i === 0 ? 8 : null))))
   api.getTemplate!.mockResolvedValue({ data: template(1, 'PUBLISHED') })
-  api.getSubmission!.mockResolvedValue({ data: { values: [] } })
-  const rows = page([...SUBMISSION, 'NEW_CODE'].map((status, i) => ({ id: i + 1, status, submittedBy: 7, submissionCountForUser: 2, createdAt: 'C', updatedAt: 'U' })))
+  api.getSubmission!.mockResolvedValue({ data: submission(5, 'DRAFT') })
+  api.createSubmission!.mockResolvedValue({ data: submission(5, 'DRAFT') })
+  api.submitSubmission!.mockResolvedValue({ data: submission(5, 'SUBMITTED') })
+  const rows = page([...SUBMISSION, 'NEW_CODE'].map((status, i) => submission(i + 1, status)))
   api.listMySubmissions!.mockResolvedValue(rows)
   api.listTemplateSubmissions!.mockResolvedValue(rows)
 })
@@ -134,8 +225,8 @@ describe.each(locales)('フォーム（%s）', (locale) => {
 
   it.each([['チーム', TeamForms], ['組織', OrgForms]] as const)('%sのフォーム一覧', async (_, component) => {
     const { wrapper } = await render(component, locale)
-    expect(attr(wrapper, 'title')).toEqual([f('title')])
-    expect(attr(wrapper, 'label')).toEqual([f('manage_templates')])
+    expect(wrapper.findComponent({ name: 'PageHeader' }).vm.$attrs.title).toBe(f('title'))
+    expect(attr(wrapper, 'label')[0]).toBe(f('manage_templates'))
     expect(wrapper.findAll('.card').slice(0, 2).map(c => c.findAll('.justify-between > span').map(s => s.text()))).toEqual([
       [f('submission_count_target', { count: 3, target: 8 }), f('deadline_value', { date: 'D' })], [f('submission_count', { count: 3 })],
     ])
@@ -152,42 +243,54 @@ describe.each(locales)('フォーム（%s）', (locale) => {
   })
 
   it('テンプレートの表', async () => {
-    const { wrapper } = await render(FormTemplateList, locale, { ...SCOPE, canEdit: true })
+    const { wrapper } = await render(FormTemplateList, locale, { ...ADMIN_SCOPE, canEdit: true })
     expect(attr(wrapper, 'column')).toEqual(['name', 'description', 'status', 'submissions', 'deadline', 'created', 'actions'].map(k => f(`column.${k}`)))
     expect(labels(wrapper)).toEqual([f('column.status')])
-    expect(options(wrapper)).toEqual([[f('template.all'), ''], ...TEMPLATE.map(s => [f(`template_status.${s}`), s])])
+    expect(options(wrapper)).toEqual([[f('template.all'), 'ALL'], ...TEMPLATE.map(s => [f(`template_status.${s}`), s])])
     expect(tags(wrapper)).toEqual([...TEMPLATE.map(s => f(`template_status.${s}`)), 'NEW_CODE'])
     expect(column(wrapper, f('column.submissions')).slice(0, 2).map(c => squash(c.text()))).toEqual(['3 / 8', '3'])
-    expect(attr(wrapper, 'title')).toEqual([f('template.publish'), f('template.close')])
-    for (const [icon, method, ok, ng] of [['send', 'publishTemplate', 'template.published', 'template.publish_failed'], ['lock', 'closeTemplate', 'template.closed', 'template.close_failed'], ['trash', 'deleteTemplate', 'template.deleted', 'delete_failed']] as const) {
+    expect(column(wrapper, f('column.created'))[0]!.text()).toBe('C')
+    expect([...new Set(attr(wrapper, 'label'))].sort()).toEqual([b('edit'), f('template.publish'), f('template.close'), f('template.view_submissions'), b('delete')].sort())
+    for (const [icon, method, ok, ng, confirm] of [['send', 'publishTemplate', 'template.published', 'template.publish_failed', 'template.publish_confirm'],
+      ['lock', 'closeTemplate', 'template.closed', 'template.close_failed', 'template.close_confirm'], ['trash', 'deleteTemplate', 'template.deleted', 'delete_failed', 'template.delete_confirm']] as const) {
       await click(wrapper, `[data-icon="pi pi-${icon}"]`)
+      expect(confirmed.mock.lastCall?.[0]).toMatchObject({ message: f(confirm) })
       expect(last('success')).toBe(f(ok))
       api[method]!.mockRejectedValue(new Error('x'))
       await click(wrapper, `[data-icon="pi pi-${icon}"]`)
-      expect(last('error')).toBe(f(ng))
+      expect(handled.mock.lastCall?.[2]).toBe(f(ng))
     }
-    expect(globalThis.confirm).toHaveBeenLastCalledWith(f('template.delete_confirm'))
     api.listTemplates!.mockResolvedValue(page([]))
-    expect(attr((await render(FormTemplateList, locale, { ...SCOPE, canEdit: false })).wrapper, 'message')).toEqual([f('template.empty')])
+    expect(attr((await render(FormTemplateList, locale, { ...ADMIN_SCOPE, canEdit: false })).wrapper, 'message')).toEqual([f('template.empty')])
   })
 
-  it('提出の表', async () => {
-    const { wrapper } = await render(FormSubmissionList, locale, { ...SCOPE, templateId: 1, canManage: true })
-    expect(attr(wrapper, 'column')).toEqual(['ID', ...['submitter', 'status', 'attempts', 'created', 'updated', 'actions'].map(k => f(`column.${k}`))])
+  it('提出の表（管理者）', async () => {
+    const { wrapper } = await render(FormSubmissionList, locale, { ...SCOPE, templateId: 1 })
+    expect(attr(wrapper, 'column')).toEqual(['submitter', 'status', 'attempts', 'created', 'updated', 'actions'].map(k => f(`column.${k}`)))
     expect(column(wrapper, f('column.submitter'))[0]!.text()).toBe(f('submission.user', { id: 7 }))
+    expect(['attempts', 'created', 'updated'].map(k => column(wrapper, f(`column.${k}`))[0]!.text())).toEqual(['—', 'C', 'U'])
+    expect(column(wrapper, f('column.attempts'))[1]!.text()).toBe('2')
     expect(tags(wrapper)).toEqual([...SUBMISSION.map(s => f(`submission_status.${s}`)), 'NEW_CODE'])
-    expect(attr(wrapper, 'title')).toEqual(['approve', 'reject', 'return'].map(k => f(`submission.${k}`)))
-    for (const [icon, method, ok, ng] of [['check', 'approveSubmission', 'submission.approved', 'submission.approve_failed'], ['times', 'rejectSubmission', 'submission.rejected', 'submission.reject_failed'],
-      ['replay', 'returnSubmission', 'submission.returned', 'submission.return_failed'], ['trash', 'deleteSubmission', 'submission.deleted', 'delete_failed']] as const) {
-      await click(wrapper, `[data-icon="pi pi-${icon}"]`)
-      expect(last('success')).toBe(f(ok))
-      api[method]!.mockRejectedValue(new Error('x'))
-      await click(wrapper, `[data-icon="pi pi-${icon}"]`)
-      expect(last('error')).toBe(f(ng))
-    }
-    expect(globalThis.confirm).toHaveBeenLastCalledWith(f('submission.delete_confirm'))
+    expect(attr(wrapper, 'label')[0]).toBe(f('submission.view_detail'))
+  })
+
+  it('提出の表（自分）', async () => {
+    const { wrapper } = await render(FormSubmissionList, locale, SCOPE)
+    expect(attr(wrapper, 'column')).toEqual(['name', 'status', 'attempts', 'created', 'updated', 'actions'].map(k => f(`column.${k}`)))
+    expect(column(wrapper, f('column.name'))[0]!.text()).toBe('N1')
+    expect(attr(wrapper, 'label')).toEqual([b('open'), f('answer.submit'), b('delete'), ...Array<string>(3).fill(f('submission.view_detail')), b('open'), f('answer.submit')])
+    await click(wrapper, '[data-icon="pi pi-trash"]')
+    const options = confirmed.mock.lastCall![0] as unknown as { header: string, message: string, onAccept: () => Promise<void> }
+    expect([options.header, options.message]).toEqual([text(locale, 'dialog.confirm_title'), f('submission.delete_confirm')])
+    await options.onAccept()
+    expect(last('success')).toBe(f('submission.deleted'))
+    api.deleteSubmission!.mockRejectedValue(new Error('x'))
+    // 確認1回につき実行は1回なので、確認し直す。
+    await click(wrapper, '[data-icon="pi pi-trash"]')
+    await (confirmed.mock.lastCall![0] as unknown as { onAccept: () => Promise<void> }).onAccept()
+    expect(handled.mock.lastCall?.[2]).toBe(f('delete_failed'))
     api.listMySubmissions!.mockResolvedValue(page([]))
-    expect(attr((await render(FormSubmissionList, locale, { ...SCOPE, myOnly: true })).wrapper, 'message')).toEqual([f('submission.empty')])
+    expect(attr((await render(FormSubmissionList, locale, SCOPE)).wrapper, 'message')).toEqual([f('submission.empty')])
   })
 
   it('回答のダイアログ', async () => {
@@ -199,10 +302,10 @@ describe.each(locales)('フォーム（%s）', (locale) => {
     }
     await open()
     expect(attr(wrapper, 'header')).toEqual([f('answer.submit_title')])
-    expect(labels(wrapper)).toEqual(['L0 *', 'L1 *', 'L2 *', 'L3 *', f('answer.submit_now')])
+    expect(labels(wrapper)).toEqual(['L0 *', 'L1 *', 'L2 *', 'L3 *'])
     expect(wrapper.findComponent({ name: 'Select' }).attributes('data-placeholder')).toBe(f('answer.select'))
-    expect(attr(wrapper, 'label')).toEqual([b('cancel'), f('answer.submit')])
-    // 未入力の数値と日付は null で渡る。zod の英語の既定文ではなく、必須の案内が出ること。
+    expect(attr(wrapper, 'label')).toEqual([b('cancel'), f('answer.save_draft'), f('answer.submit')])
+    // 未入力の数値と日付は null で渡る。必須の案内が各言語で出ること。
     await click(wrapper, '[data-icon="pi pi-check"]')
     expect(wrapper.findAll('small').map(e => e.text())).toEqual([0, 1, 2, 3].map(i => f('answer.required', { label: `L${i}` })))
     const fill = async () => {
@@ -217,9 +320,9 @@ describe.each(locales)('フォーム（%s）', (locale) => {
     expect(last('success')).toBe(f('answer.submitted'))
     await open({ submissionId: 5 })
     expect(attr(wrapper, 'header')).toEqual([f('answer.edit_title')])
-    expect(attr(wrapper, 'label')).toEqual([b('cancel'), b('update')])
-    await fill()
-    expect(last('success')).toBe(f('answer.updated'))
+    expect(attr(wrapper, 'label')).toEqual([b('cancel'), f('answer.save_draft'), f('answer.submit')])
+    await click(wrapper, '[data-icon="pi pi-save"]')
+    expect(last('success')).toBe(f('answer.draft_saved'))
     api.getTemplate!.mockRejectedValue(new Error('x'))
     await open()
     expect(last('error')).toBe(f('load_template_failed'))
@@ -227,14 +330,17 @@ describe.each(locales)('フォーム（%s）', (locale) => {
 
   it('テンプレートの編集', async () => {
     const e = (key: string, values?: Record<string, string | number>) => f(`editor.${key}`, values)
-    const { wrapper } = await render(FormTemplateEditor, locale, { ...SCOPE, visible: true })
+    const { wrapper } = await render(FormTemplateEditor, locale, { ...ADMIN_SCOPE, visible: true })
     expect(attr(wrapper, 'header')).toEqual([e('create_title')])
-    expect(labels(wrapper)).toEqual([`${f('column.name')} *`, f('column.description'), f('column.deadline'), e('target_count'), e('max_per_user'), e('requires_approval'), e('allow_edit'), e('fields')])
+    expect(labels(wrapper)).toEqual([`${f('column.name')} *`, f('column.description'), f('column.deadline'), e('target_count'), e('max_per_user'), e('requires_approval'), e('allow_edit')])
+    expect(wrapper.text()).toContain(e('fields'))
     expect(attr(wrapper, 'placeholder')).toEqual([f('column.name'), e('description_placeholder')])
     expect(squash(wrapper.find('p').text())).toBe(e('no_fields'))
+    expect(wrapper.text()).toContain(e('target_count_hint'))
+    expect(wrapper.text()).toContain(e('max_per_user_hint'))
     expect(attr(wrapper, 'label')).toEqual([e('add_field'), b('cancel'), b('create')])
     await click(wrapper, '[data-icon="pi pi-check"]')
-    await vi.waitFor(() => expect(wrapper.findAll('small').map(x => x.text())).toContain(e('name_required')))
+    expect(wrapper.findAll('small').map(x => x.text())).toContain(e('name_required'))
     await click(wrapper, '[data-icon="pi pi-plus"]')
     expect(attr(wrapper, 'placeholder').slice(2)).toEqual([e('field_key'), e('field_label'), e('placeholder')])
     expect(wrapper.text()).toContain(e('field_number', { number: 1 }))
@@ -242,23 +348,23 @@ describe.each(locales)('フォーム（%s）', (locale) => {
     expect(options(wrapper)).toEqual(TYPES.map(v => [f(`field_type.${v}`), v]))
     assertClean(wrapper, locale)
     const save = async () => {
-      wrapper.findComponent({ name: 'InputText' }).vm.$emit('update:modelValue', 'X')
+      for (const input of wrapper.findAllComponents({ name: 'InputText' })) input.vm.$emit('update:modelValue', 'X')
       for (const input of wrapper.findAllComponents({ name: 'InputNumber' })) input.vm.$emit('update:modelValue', 2)
       await flushPromises()
       await click(wrapper, '[data-icon="pi pi-check"]')
     }
     await save()
-    await vi.waitFor(() => expect(last('success')).toBe(e('created')))
+    expect(last('success')).toBe(e('created'))
     await wrapper.setProps({ templateId: 1 } as never)
     await flushPromises()
     expect(attr(wrapper, 'header')).toEqual([e('edit_title')])
-    expect(attr(wrapper, 'label')).toEqual([e('add_field'), b('cancel'), b('update')])
-    await save()
-    await vi.waitFor(() => expect(last('success')).toBe(e('updated')))
+    expect(attr(wrapper, 'label')).toContain(e('add_option'))
+    expect(attr(wrapper, 'label').slice(-2)).toEqual([b('cancel'), b('update')])
+    assertClean(wrapper, locale)
     api.getTemplate!.mockRejectedValue(new Error('x'))
     await wrapper.setProps({ templateId: 2 } as never)
     await flushPromises()
-    expect(last('error')).toBe(f('load_template_failed'))
+    expect(handled.mock.lastCall?.[2]).toBe(f('load_template_failed'))
   })
 
   it('署名欄', async () => {
@@ -267,8 +373,8 @@ describe.each(locales)('フォーム（%s）', (locale) => {
 })
 
 it('表示中に言語を変えると、選択肢と状態も切り替わる', async () => {
-  const list = await render(FormTemplateList, 'ja', { ...SCOPE, canEdit: true })
-  const editor = await render(FormTemplateEditor, 'ja', { ...SCOPE, visible: true })
+  const list = await render(FormTemplateList, 'ja', { ...ADMIN_SCOPE, canEdit: true })
+  const editor = await render(FormTemplateEditor, 'ja', { ...ADMIN_SCOPE, visible: true })
   await click(editor.wrapper, '[data-icon="pi pi-plus"]')
   for (const r of [list, editor]) (r.i18n.global.locale as unknown as Ref<string>).value = 'de'
   await flushPromises()
@@ -296,7 +402,7 @@ it('日本語の文言は置き換え前と同じ', () => {
     'create_template': 'テンプレート作成', 'load_template_failed': 'テンプレート情報の取得に失敗しました', 'delete_failed': '削除に失敗しました', 'signature_clear': 'クリア', 'column.name': 'フォーム名',
     'column.description': '説明', 'column.status': 'ステータス', 'column.submissions': '提出数', 'column.deadline': '期限', 'column.created': '作成日', 'column.updated': '更新日',
     'column.actions': '操作', 'column.submitter': '提出者', 'column.attempts': '提出回数', 'answer.required': '{label}は必須です', 'answer.updated': '回答を更新しました',
-    'answer.submitted': '回答を提出しました', 'answer.edit_title': '回答を編集', 'answer.submit_title': '回答を提出', 'answer.select': '選択してください', 'answer.submit_now': 'すぐに提出する',
+    'answer.submitted': '回答を提出しました', 'answer.edit_title': '回答を編集', 'answer.submission_limit_reached': '提出できる回数の上限に達しています', 'answer.submit_title': '回答を提出', 'answer.select': '選択してください',
     'answer.submit': '提出', 'submission.user': 'ユーザー #{id}', 'submission.approved': '提出を承認しました', 'submission.approve_failed': '承認に失敗しました',
     'submission.rejected': '提出を却下しました', 'submission.reject_failed': '却下に失敗しました', 'submission.returned': '提出を差し戻しました', 'submission.return_failed': '差戻しに失敗しました',
     'submission.delete_confirm': 'この提出を削除しますか？', 'submission.deleted': '提出を削除しました', 'submission.approve': '承認', 'submission.reject': '却下', 'submission.return': '差戻し',
@@ -311,5 +417,87 @@ it('日本語の文言は置き換え前と同じ', () => {
     'editor.field_label': 'ラベル', 'editor.required': '必須', 'editor.placeholder': 'プレースホルダー', 'editor.no_fields': 'フィールドが追加されていません', 'field_type.TEXT': 'テキスト',
     'field_type.TEXTAREA': 'テキストエリア', 'field_type.NUMBER': '数値', 'field_type.DATE': '日付', 'field_type.SELECT': '選択', 'field_type.CHECKBOX': 'チェックボックス',
     'field_type.FILE': 'ファイル',
+    // CMP-261226-0551（画面の根治）で増えた文言
+    'answer.already_submitted': 'すでに提出されています。自分の提出一覧で内容を確認してください',
+    'answer.update_locked': '承認または却下されたため、更新できません。入力した内容はこの画面に残っています',
+    'answer.retry_unverified': '前の保存が届いたか確認できないため、保存していません。通信できる状態でもう一度お試しください',
+    'answer.other_draft': '別の画面で作られた下書きがあります。一覧から開いてください',
+    'answer.save_unverified': '下書きの状態を確認できなかったため、保存していません。入力した内容は残っています。もう一度お試しください',
+    'network.title': '通信できませんでした',
+    'network.detail': '入力した内容は残っています。通信の状態を確認して、もう一度お試しください',
+    'submission.delete_not_draft': '下書きではなくなったため、削除できません。一覧を読み直しました',
+    'template.locked_note': '公開後は編集不可',
+    'template.publish_confirm_deadline_passed': '締切を過ぎているため、回答できません。',
+    'editor.field_type': '項目の種類',
+    'back_to_templates': 'テンプレート管理に戻る',
+    'answer.save_draft': '下書き保存',
+    'answer.draft_saved': '下書きを保存しました',
+    'answer.draft_resumed': '保存してある下書きの続きを表示しています',
+    'deadline_passed': '締切済み',
+    'answer.deadline_passed_new': '締切を過ぎたため、新しい回答はできません',
+    'answer.deadline_closed': '締切を過ぎたため、保存も提出もできません。入力した内容はこの画面に残っています',
+    'answer.deadline_closed_submit': '締切を過ぎたため提出できません。下書きは保存できます',
+    'answer.publication_closed': '公開が終了したため、保存も提出もできません。入力した内容はこの画面に残っています',
+    'answer.publication_closed_submit': '公開が終了したため提出できません。下書きは保存できます',
+    'answer.draft_kept': '提出は完了していません。下書きは残っているので、もう一度お試しください',
+    'answer.draft_search_failed': '下書きを確認できませんでした。もう一度お試しください',
+    'answer.submit_unknown': '提出できたか確認できませんでした。自分の提出一覧で状態を確認してください',
+    'answer.checkbox_required': '{label}にチェックを入れてください',
+    'answer.options_unavailable': 'この項目の選択肢を表示できません。フォームの管理者に連絡してください',
+    'file.choose': 'ファイルを選択',
+    'file.hint': 'PDF・JPEG・PNG・GIF・WebP（10MBまで）',
+    'file.too_large': 'ファイルは10MB以下にしてください',
+    'file.invalid_type': 'PDF・JPEG・PNG・GIF・WebPのファイルを選んでください',
+    'file.signature_hint': 'PNG（500KBまで）', 'file.signature_too_large': '署名の画像は500KB以下にしてください', 'file.empty': '空のファイル（0バイト）は添付できません。内容のあるファイルを選んでください',
+    'answer.multi_value_unreadable': '保存されている回答を読み取れません: {value}（選び直すと置き換わります）',
+    'file.signature_invalid_type': '署名の画像はPNGファイルを選んでください', 'file.upload_failed': 'ファイルのアップロードに失敗しました。もう一度お試しください',
+    'file.remove': '外す',
+    'file.replace': '差し替え',
+    'file.attached': '添付ファイル: {name}',
+    'editor.options': '選択肢',
+    'editor.add_option': '選択肢を追加',
+    'editor.option_label': '選択肢 {number}',
+    'editor.remove_option': '選択肢 {number} を削除',
+    'editor.options_empty': '選択肢を1件以上入力してください',
+    'editor.options_blank': '空の選択肢があります',
+    'editor.options_duplicate': '同じ選択肢が重複しています',
+    'editor.options_broken': '保存されている選択肢を読み取れません。入力し直してください',
+    'editor.remove_field': 'フィールド {number} を削除',
+    'editor.target_count_hint': '空欄は未設定',
+    'editor.max_per_user_hint': '空欄は無制限',
+    'template.publish_confirm': 'このフォームを公開しますか？公開すると回答の受付が始まります。公開後は内容を編集できません（直すときは、新しく作り直してください）',
+    'template.close_confirm': 'このフォームを終了しますか？終了すると新しい回答は受け付けません',
+    'template.view_submissions': '提出を見る',
+    'submission.list_title': '「{name}」の提出',
+    'submission.detail_title': '提出内容',
+    'submission.view_detail': '提出内容を見る',
+    'submission.load_failed': '提出内容の取得に失敗しました',
+    'submission.approve_confirm': 'この提出を承認しますか？',
+    'submission.reject_confirm': 'この提出を却下しますか？却下は最終の状態で、元に戻せません。回答者にやり直してもらうときは「差戻し」を使ってください',
+    'submission.return_confirm': 'この提出を差し戻しますか？回答者は内容を直して再提出できます',
+    'submission.return_confirm_closed': 'この提出を差し戻しますか？受付が終わっているため、回答者は再提出できません',
+    'submission.deleted_template': '削除されたフォーム',
+    'submission.checked': 'オン',
+    'submission.unchecked': 'オフ',
+    'editor.label_required': 'ラベルを入力してください',
+    'editor.key_required': 'フィールドキーを入力してください',
+    'editor.key_duplicate': 'フィールドキーが重複しています',
+    'field_type.MULTI_SELECT': '複数選択',
+    'field_type.RADIO': 'ラジオボタン',
+    'field_type.SIGNATURE': '署名',
+    'field_type.SEAL': '押印',
+    'field_type.LABEL': '見出し',
   })
+})
+
+// 画面の根治で増えた文言は6言語すべてに、同じ埋め込み名で入っていること。
+it.each(locales)('画面の根治で増えた文言（%s）', (locale) => {
+  const slots = (value: string) => (value.match(/\{[a-zA-Z_]+\}/g) ?? []).sort()
+  for (const key of ADDED) {
+    const value = text(locale, `forms.${key}`)
+    expect(value.trim(), key).not.toBe('')
+    expect(slots(value), key).toEqual(slots(text('ja', `forms.${key}`)))
+  }
+  // 却下の確認は、最終の状態であることと、やり直しには差戻しを使うことを案内する。
+  expect(text(locale, 'forms.submission.reject_confirm')).toContain(text(locale, 'forms.submission.return'))
 })

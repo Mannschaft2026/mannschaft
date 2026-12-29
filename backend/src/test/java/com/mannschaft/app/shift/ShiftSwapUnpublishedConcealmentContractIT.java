@@ -17,6 +17,7 @@ import com.mannschaft.app.shift.repository.ShiftSwapRequestRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
 import jakarta.persistence.EntityManager;
@@ -38,6 +39,7 @@ import org.springframework.test.context.transaction.AfterTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -142,6 +144,7 @@ class ShiftSwapUnpublishedConcealmentContractIT extends AbstractMySqlIntegration
     @Autowired private ShiftSwapRequestRepository swapRepository;
     @Autowired private FeatureFlagRepository featureFlagRepository;
     @Autowired private CacheManager cacheManager;
+    @Autowired private PlatformTransactionManager fixtureTransactionManager;
     @PersistenceContext private EntityManager em;
 
     private final Map<Actor, Long> actors = new EnumMap<>(Actor.class);
@@ -150,14 +153,16 @@ class ShiftSwapUnpublishedConcealmentContractIT extends AbstractMySqlIntegration
     private final Map<Fixture, Long> pendingSwaps = new EnumMap<>(Fixture.class);
     /** 既存データ: MEMBER の依頼を MEMBER2 が承諾済み（ACCEPTED）。承認・却下の対象。 */
     private final Map<Fixture, Long> acceptedSwaps = new EnumMap<>(Fixture.class);
+    private TeamOrgFixtureHelper.CommittedTeam committedTeam;
     private Long teamId;
     private String teamSlug;
 
     @BeforeEach
     void setUp() {
+        committedTeam = TeamOrgFixtureHelper.commitTeam(fixtureTransactionManager, em, "交代秘匿チーム");
+        teamId = committedTeam.id();
+        teamSlug = committedTeam.slug();
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_SHIFT_ENABLED");
-        teamId = saveTeam();
-        teamSlug = teamRepository.findById(teamId).orElseThrow().getSlug();
         Long otherTeamId = saveTeam();
         for (Actor actor : Actor.values()) {
             long id = UUID.randomUUID().getMostSignificantBits() & Long.MAX_VALUE;
@@ -204,6 +209,9 @@ class ShiftSwapUnpublishedConcealmentContractIT extends AbstractMySqlIntegration
     @AfterTransaction
     void 機能フラグのキャッシュをrollback後に戻す() {
         FeatureFlagTestSupport.clearFlagCaches(cacheManager);
+        if (committedTeam != null) {
+            committedTeam.rollbackAndDelete(fixtureTransactionManager, em);
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════

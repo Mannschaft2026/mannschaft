@@ -392,9 +392,12 @@ class ShiftUnpublishedReadConcealmentFacadeTest {
         @Mock private com.mannschaft.app.auth.service.UserStatusLookupService userStatusLookupService;
         @Mock private NameResolverService nameResolverService;
 
+        @Mock private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+        @Mock private com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
+
         private ShiftSwapFacade facade() {
             return new ShiftSwapFacade(swapService, gate, accessControlService, userStatusLookupService,
-                    nameResolverService);
+                    nameResolverService, scopeLifecycleLockService, teamLifecycleQuery);
         }
 
         private com.mannschaft.app.shift.dto.CreateSwapRequestRequest createRequest() {

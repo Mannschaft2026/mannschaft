@@ -122,7 +122,8 @@ class TodoStatusServiceBulkChangeTest {
 
     private BulkStatusChangeResponse change(List<Long> ids) {
         return service.bulkChangeStatus(TodoScopeType.TEAM, 10L,
-                new BulkStatusChangeRequest(ids, "IN_PROGRESS"), 100L);
+                new BulkStatusChangeRequest(ids, "IN_PROGRESS")
+                        .withMutationScope(new TodoMutationScope(TodoScopeType.TEAM, 10L, 0L)), 100L);
     }
 
     private TodoEntity todo(Long id, Long scopeId, boolean locked) {

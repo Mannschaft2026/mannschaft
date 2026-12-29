@@ -377,7 +377,7 @@ export interface CreateEventDelegationRequest {
 }
 
 export interface EventDelegationListResponse {
-  data: EventDelegationResponse[]
+  delegations: EventDelegationResponse[]
   total: number
   page: number
   size: number
