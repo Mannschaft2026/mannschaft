@@ -165440,14 +165440,21 @@
             "type": "boolean"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0,
+            "pattern": "(?sU).*\\S.*"
           },
           "timeoutMs": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 30000,
+            "minimum": 1000
           },
           "url": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 0
           }
         }
       },
@@ -165462,6 +165469,10 @@
       "WebhookEndpointResponse": {
         "type": "object",
         "properties": {
+          "autoDisabledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -187422,7 +187433,10 @@
             "type": "string"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0,
+            "pattern": "(?sU).*\\S.*"
           },
           "scopeId": {
             "type": "integer",
@@ -187431,7 +187445,10 @@
           "scopeType": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "name"
+        ]
       },
       "ApiResponseIncomingWebhookTokenResponse": {
         "type": "object",
@@ -187486,7 +187503,10 @@
             }
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0,
+            "pattern": "(?sU).*\\S.*"
           },
           "scopeId": {
             "type": "integer",
@@ -187497,12 +187517,19 @@
           },
           "timeoutMs": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 30000,
+            "minimum": 1000
           },
           "url": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 0
           }
-        }
+        },
+        "required": [
+          "name"
+        ]
       },
       "ApiResponseWebhookEndpointCreatedResponse": {
         "type": "object",
@@ -229036,7 +229063,10 @@
             "format": "date"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0,
+            "pattern": "(?sU).*\\S.*"
           },
           "scopeId": {
             "type": "integer",
@@ -229054,6 +229084,7 @@
           }
         },
         "required": [
+          "name",
           "scopePermission"
         ]
       },
@@ -236230,9 +236261,32 @@
           "eventType": {
             "type": "string"
           },
+          "failureReason": {
+            "type": "string",
+            "enum": [
+              "HTTP_STATUS",
+              "TIMEOUT",
+              "INVALID_URL",
+              "UNRESOLVED_HOST",
+              "BLOCKED_ADDRESS",
+              "TLS",
+              "CONNECTION",
+              "EXPIRED",
+              "ENDPOINT_STOPPED",
+              "NO_LONGER_DELIVERABLE"
+            ]
+          },
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "nextAttemptAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "retryCount": {
+            "type": "integer",
+            "format": "int32"
           },
           "sentAt": {
             "type": "string",
@@ -236241,6 +236295,8 @@
           "status": {
             "type": "string",
             "enum": [
+              "PENDING",
+              "SENDING",
               "SUCCESS",
               "FAILED",
               "RETRYING"

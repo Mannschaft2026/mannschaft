@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-0028",
+  "scope": "app",
+  "implementation": {
+    "pr": 6584,
+    "sha": "c98bcc753325898b8ac976ff91cf43e22293f534"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "結果・未回答者・代理一括回答・リマインド・終了が、安否確認を読めない利用者（部外者・他スコープの管理者・GUEST・退会者・所属なし SYSTEM_ADMIN）に、実在 ID と不在 ID で同じ応答を返す。状態も変わらない",
+      "tests": [
+        {
+          "name": "SafetyCheckLifecycleContractIT#管理操作は実在と不在を見分けさせない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "実機E2E: 見せない相手には、実在する安否確認も存在しない ID と同じ応答・同じ画面になり、状態も変わらない",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0028-safety-conceal.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "読める一般メンバーの管理操作は 403 のまま",
+      "tests": [
+        {
+          "name": "SafetyCheckLifecycleContractIT#在籍する非管理者は403のまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "実機E2E: 一般メンバーは管理操作が 403 のままで、フォローアップは有無が分からず、テンプレートは読めるが書けない",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0028-safety-conceal.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "今使えている管理者はそのまま使える。非公開チームで在籍を失った元管理者の閲覧だけが 404 に変わる",
+      "tests": [
+        {
+          "name": "SafetyCheckLifecycleContractIT#在籍行の無い管理者は通る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "SafetyCheckLifecycleContractIT#非公開チームの元管理者は結果を読めない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "実機E2E: 管理者は画面から結果の閲覧・リマインド・終了ができ、在籍行の無い ADMIN も管理 5 操作は通る",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0028-safety-conceal.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "フォローアップ更新は、管理者以外の全員に不在と同じ応答を返す",
+      "tests": [
+        {
+          "name": "SafetyCheckLifecycleContractIT#フォローアップは管理者以外に存在を見せない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "SafetyCheckScopeContractIT#非ADMINメンバーは404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckScopeContractIT.java"
+        },
+        {
+          "name": "実機E2E: 一般メンバーは管理操作が 403 のままで、フォローアップは有無が分からず、テンプレートは読めるが書けない",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0028-safety-conceal.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "グループ宛ての発動を拒否し、残っているグループ宛ての安否確認への回答は全員に不在と同じ応答を返す",
+      "tests": [
+        {
+          "name": "SafetyCheckLifecycleContractIT#GROUPは発動できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "SafetyCheckLifecycleContractIT#GROUPの安否確認は管理も回答もできない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "実機E2E: 残っている scopeType=GROUP の安否確認へは誰も回答できず、存在しない ID と同じ応答になる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0028-safety-conceal.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "在籍行の残る GUEST が、テンプレートの一覧・詳細を読めない。一般メンバーは読める",
+      "tests": [
+        {
+          "name": "SafetyCheckLifecycleContractIT#在籍行が残るGUESTはテンプレートを扱えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "実機E2E: 一般メンバーは管理操作が 403 のままで、フォローアップは有無が分からず、テンプレートは読めるが書けない",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0028-safety-conceal.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52187549958
+    },
+    {
+      "runId": 52187549948
+    },
+    {
+      "runId": 52187549979
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0028-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0028-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0028-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "管理操作とフォローアップ更新の応答の違いから、安否確認と要支援者の有無が分かる",
+      "test": "SafetyCheckLifecycleContractIT#管理操作は実在と不在を見分けさせない",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/97da378a8ed92c1bef71443ac501b869161b84ff",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52187549958"
+    },
+    {
+      "description": "グループ宛ての安否確認への回答が、実在で 500、不在で 404 に割れる（検分で発見）",
+      "test": "SafetyCheckLifecycleContractIT#GROUPの安否確認は管理も回答もできない",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/3992a34ad687c0e940e05654d8a95144f1e31b6c",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52187549958"
+    }
+  ]
+}
