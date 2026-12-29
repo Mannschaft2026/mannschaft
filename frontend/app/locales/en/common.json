@@ -486,6 +486,7 @@
     "SCHEDULE_KEEP_010": "Keep limit reached",
     "SCHEDULE_KEEP_012": "Invalid reorder request",
     "TIMELINE_017": "You have reached the mute limit of 200. Please unhide something you no longer need.",
+    "ROLE_004": "The last admin cannot leave, be removed, or have their role changed. Check the status of the ownership transfer on the members page and hand over to another member. If there are no other members, invite someone first.",
     "ROLE_009": "This offer is not addressed to you",
     "ROLE_010": "Two-factor authentication is required to become an administrator",
     "ROLE_011": "An active transfer offer already exists",
