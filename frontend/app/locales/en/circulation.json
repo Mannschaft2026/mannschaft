@@ -158,6 +158,7 @@
       "create": "Create circulation",
       "empty": "No circulations"
     },
+    "notices_label": "Notices",
     "attachment": {
       "add": "Add files",
       "hint": "Up to 10 files, 20MB each, 50MB in total (images, PDF, text, CSV, Office documents)",

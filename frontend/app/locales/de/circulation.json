@@ -158,6 +158,7 @@
       "create": "Umlauf erstellen",
       "empty": "Keine Umläufe"
     },
+    "notices_label": "Hinweise",
     "attachment": {
       "add": "Dateien hinzufügen",
       "hint": "Bis zu 10 Dateien, je 20MB, insgesamt 50MB (Bilder, PDF, Text, CSV, Office-Dokumente)",

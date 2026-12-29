@@ -158,6 +158,7 @@
       "create": "回覧作成",
       "empty": "回覧がありません"
     },
+    "notices_label": "お知らせ",
     "attachment": {
       "add": "ファイルを追加",
       "hint": "10件まで・1件20MBまで・合計50MBまで（画像・PDF・テキスト・CSV・Office文書）",

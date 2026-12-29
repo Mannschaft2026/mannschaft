@@ -54,7 +54,7 @@ vi.mock('~/composables/team/useTeamMembers', () => ({
 const Dialog = defineComponent({
   props: { visible: Boolean },
   template: 
-    '<div v-if="visible"><div data-testid="dialog-content"><slot /></div><div data-testid="dialog-footer"><slot name="footer" /></div></div>',
+    '<div v-if="visible"><div data-testid="dialog-content"><slot /></div><div v-if="$slots.footer" data-testid="dialog-footer"><slot name="footer" /></div></div>',
 })
 const Button = defineComponent({
   props: { label: String, loading: Boolean, disabled: Boolean },
@@ -666,8 +666,9 @@ describe('実機1: 詳細の案内も、スクロールする本文の外に出�
   const content = (w: VueWrapper) => tid(w, 'dialog-content')
   const footer = (w: VueWrapper) => tid(w, 'dialog-footer')
 
-  it('案内が無ければ何も足さない', async () => {
+  it('案内が無ければ何も示さない。footer は出し入れしない（出し入れすると Dialog がフォーカスを移す）', async () => {
     const w = await open()
+    expect(footer(w).exists()).toBe(true)
     expect(footer(w).text()).toBe('')
     expect(tid(w, 'circulation-notices').exists()).toBe(false)
   })

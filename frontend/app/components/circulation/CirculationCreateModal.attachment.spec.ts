@@ -911,7 +911,7 @@ describe('実機1: 案内は、スクロールする本文の外（操作ボタ�
     await click(w, 'circulation-create-submit')
     expect(content(w).find('[data-testid="circulation-create-unknown"]').exists()).toBe(false)
     expect(tid(w, 'circulation-create-unknown').attributes('role')).toBe('alert')
-    expectAboveButtons(w, ja.circulation.create.unknown, 'circulation-create-submit')
+    expectAboveButtons(w, '回覧を作成できたか確認できませんでした', 'circulation-create-submit')
   })
 
   it('検査で断ったファイルと、入力の不足を出す', async () => {

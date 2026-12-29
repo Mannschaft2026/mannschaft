@@ -130,7 +130,7 @@ function isStateConflict(error: unknown): boolean {
 }
 
 /** 登録済みの確定キーが、この一時キーのものか（確定キー = 一時キーから tmp/ を除いたもの + `/` + 試行ごとの UUID）。 */
-export function isRegisteredKeyOf(uploadKey: string, registeredKey: string): boolean {
+function isRegisteredKeyOf(uploadKey: string, registeredKey: string): boolean {
   return registeredKey.startsWith(`${uploadKey.replace(/^tmp\//, '')}/`)
 }
 
@@ -169,6 +169,12 @@ export function useCirculationAttachmentUpload() {
   const rejections = ref<AttachmentRejection[]>([])
   const uploading = ref(false)
   const unregistered = computed(() => items.value.filter((i) => i.status !== 'registered'))
+  /** 送信に失敗した理由（重複なし）。送信中は、前の結果を出さない。 */
+  const failureReasons = computed<AttachmentFailure[]>(() =>
+    uploading.value
+      ? []
+      : [...new Set(items.value.flatMap((i) => (i.failure === null ? [] : [i.failure])))],
+  )
   let nextKey = 0
   // reset のたびに進める。前の表示で始めた送信は、次の手順に進まない。
   let generation = 0
@@ -215,6 +221,18 @@ export function useCirculationAttachmentUpload() {
   function remove(key: number) {
     items.value = items.value.filter((i) => i.key !== key)
     rejections.value = []
+  }
+
+  /**
+   * 取り直した添付一覧に合わせて、登録済みのものを送り直しの対象から外す。
+   * 応答が失われただけで登録できていた分も、確定キーで見分けて外す。断ったファイルの案内は残す。
+   */
+  function forgetRegistered(registeredKeys: string[]) {
+    items.value = items.value.filter((item) => {
+      if (item.status === 'registered') return false
+      const uploadKey = item.registrationUnknown ? item.fileKey : null
+      return uploadKey === null || !registeredKeys.some((key) => isRegisteredKeyOf(uploadKey, key))
+    })
   }
 
   function reset() {
@@ -344,8 +362,10 @@ export function useCirculationAttachmentUpload() {
     rejections,
     uploading,
     unregistered,
+    failureReasons,
     addFiles,
     remove,
+    forgetRegistered,
     reset,
     uploadAll,
     drop,

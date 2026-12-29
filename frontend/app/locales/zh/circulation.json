@@ -158,6 +158,7 @@
       "create": "创建传阅",
       "empty": "暂无传阅"
     },
+    "notices_label": "提示信息",
     "attachment": {
       "add": "添加文件",
       "hint": "最多10个文件，单个不超过20MB，合计不超过50MB（图片、PDF、文本、CSV、Office文档）",
