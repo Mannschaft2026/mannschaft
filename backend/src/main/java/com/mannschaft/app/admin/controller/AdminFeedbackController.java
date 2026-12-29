@@ -5,10 +5,10 @@ import com.mannschaft.app.admin.dto.FeedbackResponse;
 import com.mannschaft.app.admin.dto.FeedbackStatusRequest;
 import com.mannschaft.app.admin.AdminFeedbackErrorCode;
 import com.mannschaft.app.admin.service.FeedbackService;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -27,6 +27,9 @@ import com.mannschaft.app.common.SecurityUtils;
 
 /**
  * 管理者向けフィードバック管理コントローラー。
+ *
+ * <p>扱えるのは対象スコープの ADMIN / DEPUTY_ADMIN。非公開チームでは在籍も要り、在籍を失ってロールだけが
+ * 残った元管理者は部外者と同じ応答になる（F00 §20.2 規則 9。CMP-261228-0549）。</p>
  */
 @RestController
 @RequestMapping("/api/v1/admin/feedbacks")
@@ -35,10 +38,10 @@ import com.mannschaft.app.common.SecurityUtils;
 public class AdminFeedbackController {
 
     private final FeedbackService feedbackService;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
-     * フィードバック一覧を取得する。
+     * フィードバック一覧を取得する。権限が無ければ 403（COMMON_002）。
      */
     @GetMapping
     @Operation(summary = "フィードバック一覧取得（管理者向け）")
@@ -52,7 +55,8 @@ public class AdminFeedbackController {
         // 追込: 認可の前に scopeType を検証し、不正値による ScopeType.valueOf の
         // IllegalArgumentException（未処理 500）を 400 へ正規化する。
         AdminScopeTypeValidator.requireSupportedScopeType(scopeType);
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(
+                SecurityUtils.getCurrentUserId(), scopeId, scopeType);
         Page<FeedbackResponse> page = feedbackService.getFeedbacks(scopeType, scopeId, status, pageable);
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 page.getTotalElements(), page.getNumber(), page.getSize(), page.getTotalPages());
@@ -104,12 +108,12 @@ public class AdminFeedbackController {
     private void authorizeByEntityScope(Long id) {
         FeedbackService.FeedbackScopeRef scope = feedbackService.getFeedbackScope(id);
         // GENERAL 等 per-scope でない種別・scopeId 欠落は本 Controller の管轄外。
-        // isAdminOrAbove へ渡すと ScopeType.valueOf が例外になるため、先に 404 で秘匿する。
+        // 管理者判定へ渡すと ScopeType.valueOf が例外になるため、先に 404 で秘匿する。
         // 追込: ホワイトリストのベタ書きを共通ヘルパーへ集約（ScopeType enum と常に一致させる）。
         boolean perScope = scope.scopeId() != null
                 && AdminScopeTypeValidator.isSupportedScopeType(scope.scopeType());
         if (!perScope
-                || !accessControlService.isAdminOrAbove(
+                || !scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(
                         SecurityUtils.getCurrentUserId(), scope.scopeId(), scope.scopeType())) {
             throw new BusinessException(AdminFeedbackErrorCode.FEEDBACK_NOT_FOUND);
         }
