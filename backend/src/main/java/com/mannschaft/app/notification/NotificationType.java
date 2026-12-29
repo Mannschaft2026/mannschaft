@@ -68,6 +68,8 @@ public enum NotificationType {
      * 同じテンプレについて直るまで 1 回だけ送る（最大 1 回）。枠は担当なしで作られ、予約受付は止まらないため HIGH にしない。
      */
     RESERVATION_TEMPLATE_STAFF_UNASSIGNABLE(NotificationPriority.NORMAL, "RESERVATION"),
+    /** F09.9: 送信 Webhook の宛先が、最終失敗の連続で自動停止したことの ADMIN 向け通知。 */
+    WEBHOOK_ENDPOINT_DISABLED(NotificationPriority.HIGH, "WEBHOOK_ENDPOINT"),
     INQUIRY_RECEIVED(NotificationPriority.HIGH, "CHAT_MESSAGE"),
     /** 日次ダイジェスト。opt-in 方式のため既定 OFF。 */
     DAILY_DIGEST(NotificationPriority.LOW, "SYSTEM", false),
@@ -133,7 +135,7 @@ public enum NotificationType {
             RESERVATION_PENDING_EXPIRED, RESERVATION_TEMPLATE_STAFF_UNASSIGNABLE,
             BETA_PERK_GRANTED, BETA_PERK_REVOKED, BETA_PERK_EXTENDED, BETA_PERK_REVIEW_FLAGGED,
             RECRUITMENT_PENALTY_LIFTED, RECRUITMENT_WAIVER_RESULT, RECRUITMENT_WAIVER_REPEAT_ALERT,
-            RECRUITMENT_PENALTY_APPLIED);
+            RECRUITMENT_PENALTY_APPLIED, WEBHOOK_ENDPOINT_DISABLED);
 
     private final NotificationPriority priority;
     private final String sourceType;
@@ -171,7 +173,7 @@ public enum NotificationType {
     }
 
     /**
-     * 範囲外の機能（予約・ベータ特典・募集）に属する種別か（陣 A4-7 T2。先行リリース 戦役 CMP-261201-2347）。
+     * 範囲外の機能（予約・ベータ特典・募集・送信 Webhook）に属する種別か（陣 A4-7 T2。先行リリース 戦役 CMP-261201-2347）。
      *
      * <p>範囲外が閉じている間は、通知種別設定の一覧から外し、更新も拒否する（配信と保存値は変えない）。
      * 種別を足すときは、{@code NotificationTypeExtendedScopeTest} でも範囲内・範囲外のどちらかに分類する。</p>

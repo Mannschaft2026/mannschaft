@@ -26,12 +26,4 @@ public interface WebhookEventSubscriptionRepository extends JpaRepository<Webhoo
      * @return サブスクリプションリスト
      */
     List<WebhookEventSubscriptionEntity> findByEndpointIdIn(Collection<Long> endpointIds);
-
-    /**
-     * 指定イベント種別をサブスクライブしているサブスクリプション一覧を返す（配信対象エンドポイント検索用）。
-     *
-     * @param eventType イベント種別
-     * @return サブスクリプションリスト
-     */
-    List<WebhookEventSubscriptionEntity> findByEventType(String eventType);
 }
