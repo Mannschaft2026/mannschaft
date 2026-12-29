@@ -223,7 +223,7 @@ watch(
       <TabPanels>
         <TabPanel :value="0">
           <p class="mb-4 text-sm text-surface-500">
-            ドラッグで並び替え、スイッチで表示・非表示を切り替えられます。
+            {{ $t('personal_pages.widget_config.hint') }}
           </p>
           <div class="space-y-1">
             <div
@@ -268,7 +268,7 @@ watch(
           </div>
 
           <div v-else-if="managedRows.length === 0" class="py-6 text-center text-sm text-surface-500">
-            このスコープでロール別管理対象のウィジェットがありません
+            {{ $t('personal_pages.widget_config.no_managed') }}
           </div>
 
           <div v-else class="space-y-2">
@@ -292,9 +292,9 @@ watch(
               />
               <button
                 v-if="!row.isDefault"
-                v-tooltip.top="`デフォルト: ${row.defaultMinRole}`"
+                v-tooltip.top="$t('personal_pages.widget_config.default_role', { role: row.defaultMinRole })"
                 class="text-primary"
-                aria-label="デフォルトに戻す"
+                :aria-label="$t('personal_pages.widget_config.reset')"
                 @click="resetRow(row)"
               >
                 <i class="pi pi-refresh text-xs" />
@@ -331,7 +331,7 @@ watch(
 
     <template v-else>
       <p class="mb-4 text-sm text-surface-500">
-        ドラッグで並び替え、スイッチで表示・非表示を切り替えられます。
+        {{ $t('personal_pages.widget_config.hint') }}
       </p>
       <div class="space-y-1">
         <div
@@ -377,7 +377,7 @@ watch(
         }}
       </p>
       <template #footer>
-        <Button label="キャンセル" text @click="cancelDowngrade" />
+        <Button :label="$t('button.cancel')" text @click="cancelDowngrade" />
         <Button
           :label="$t('dashboard.widget_visibility.downgrade_confirm')"
           severity="danger"
