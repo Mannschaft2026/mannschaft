@@ -367,6 +367,135 @@ describe('AC-14: 同じ回覧の一覧の取り直し', () => {
   })
 })
 
+describe('AC-14: 失敗したファイルを外す', () => {
+  const removeButton = '[data-testid^="circulation-upload-remove-"]'
+  const items = (w: VueWrapper) => w.findAll('[data-testid^="circulation-upload-item-"]')
+  /** 登録の応答が失われ、取り直した一覧にもまだ無い状態まで進める。 */
+  async function openWithUnknown() {
+    m.register.mockRejectedValueOnce(new Error('network'))
+    const w = await open()
+    await choose(w, '新.pdf')
+    expect(items(w)).toHaveLength(1)
+    m.register.mockClear()
+    m.presign.mockClear()
+    m.attachments.mockClear()
+    m.detail.mockClear()
+    return w
+  }
+
+  it('登録の結果が不明なら、同じ一時キーで登録し直して消してから外し、一覧を取り直すまで操作を止める', async () => {
+    const w = await openWithUnknown()
+    // 遅れて登録が確定していた。同じ一時キーの再送には、その添付が返る。
+    m.register.mockResolvedValueOnce({ data: attachment(2, '新.pdf') })
+    const del = deferred<undefined>()
+    m.del.mockReturnValueOnce(del.promise)
+    const reload = deferred<AttachmentList>()
+    m.attachments.mockReturnValueOnce(reload.promise)
+    void w.get(removeButton).trigger('click')
+    void w.get(removeButton).trigger('click')
+    await flushPromises()
+    expect(m.register).toHaveBeenCalledExactlyOnceWith(
+      55,
+      expect.objectContaining({ fileKey: 'tmp/c/新.pdf' }),
+    )
+    expect(m.presign).not.toHaveBeenCalled()
+    expect(m.del).toHaveBeenCalledExactlyOnceWith(55, 2)
+    expect(items(w)).toHaveLength(1)
+    const expectLocked = () => {
+      expect(tid(w, 'circulation-attachment-pick').exists()).toBe(false)
+      expect(tid(w, 'attachment-upload-retry').exists()).toBe(false)
+      expect(disabled(w, 'attachment-delete-1')).toBe(true)
+    }
+    expectLocked()
+    del.resolve(undefined)
+    await flushPromises()
+    expect(m.attachments).toHaveBeenCalledOnce()
+    expectLocked()
+    reload.resolve({ data: [attachment(1, '旧.pdf')] })
+    await flushPromises()
+    expect(items(w)).toHaveLength(0)
+    expect(tid(w, 'attachment-download-2').exists()).toBe(false)
+    expect(tid(w, 'attachment-notice').exists()).toBe(false)
+    expect(tid(w, 'circulation-attachment-pick').exists()).toBe(true)
+  })
+
+  it('再登録が確定した拒否なら、消すものは無いのでそのまま外す', async () => {
+    const w = await openWithUnknown()
+    m.register.mockRejectedValueOnce(apiError(404, 'STORAGE_005'))
+    await w.get(removeButton).trigger('click')
+    await flushPromises()
+    expect(m.register).toHaveBeenCalledOnce()
+    expect(m.del).not.toHaveBeenCalled()
+    expect(items(w)).toHaveLength(0)
+  })
+
+  it.each(['決着がつかない', '削除に失敗'])('%sと外さずに理由を示し、もう一度押せば外せる', async (reason) => {
+    const w = await openWithUnknown()
+    m.register.mockResolvedValue({ data: attachment(2, '新.pdf') })
+    if (reason === '削除に失敗') m.del.mockRejectedValueOnce(new Error('network'))
+    else m.register.mockRejectedValueOnce(new Error('network'))
+    await w.get(removeButton).trigger('click')
+    await flushPromises()
+    expect(items(w)).toHaveLength(1)
+    expect(tid(w, 'attachment-notice').text()).toContain('外せませんでした')
+    expect(m.attachments).toHaveBeenCalledOnce()
+    await w.get(removeButton).trigger('click')
+    await flushPromises()
+    expect(m.del).toHaveBeenLastCalledWith(55, 2)
+    expect(items(w)).toHaveLength(0)
+    expect(tid(w, 'attachment-notice').exists()).toBe(false)
+  })
+
+  it('回覧の状態が変わっていたら、取り直して表示を合わせる', async () => {
+    const w = await openWithUnknown()
+    m.register.mockRejectedValueOnce(apiError(409, 'CIRCULATION_005'))
+    m.detail.mockResolvedValue(doc('ACTIVE', 9))
+    await w.get(removeButton).trigger('click')
+    await flushPromises()
+    expect(m.detail).toHaveBeenCalledOnce()
+    expect(m.attachments).toHaveBeenCalledOnce()
+    expect(tid(w, 'attachment-notice').text()).toContain('状態が変わった')
+    expect(tid(w, 'circulation-attachment-input').exists()).toBe(false)
+    expect(w.emitted('stamped')).toHaveLength(1)
+  })
+
+  it.each(['成功', '失敗'])('別の回覧に切り替えた後に届いた再登録の%sは混ざらない', async (outcome) => {
+    const w = await openWithUnknown()
+    const pending = deferred<{ data: ReturnType<typeof attachment> }>()
+    m.register.mockReturnValueOnce(pending.promise)
+    await w.get(removeButton).trigger('click')
+    m.detail.mockResolvedValue(doc('DRAFT', 9, 56))
+    m.attachments.mockResolvedValue({ data: [attachment(6, '次.pdf')] })
+    await w.setProps({ documentId: 56 })
+    await flushPromises()
+    m.detail.mockClear()
+    m.attachments.mockClear()
+    if (outcome === '成功') pending.resolve({ data: attachment(2, '新.pdf') })
+    else pending.reject(apiError(409, 'CIRCULATION_005'))
+    await flushPromises()
+    // 前の回覧に登録できていた分は消すが、今の表示には触らない。
+    if (outcome === '成功') expect(m.del).toHaveBeenCalledExactlyOnceWith(55, 2)
+    else expect(m.del).not.toHaveBeenCalled()
+    expect(m.detail).not.toHaveBeenCalled()
+    expect(m.attachments).not.toHaveBeenCalled()
+    expect(tid(w, 'attachment-notice').exists()).toBe(false)
+    expect(tid(w, 'attachment-download-6').exists()).toBe(true)
+    expect(disabled(w, 'attachment-delete-6')).toBe(false)
+  })
+
+  it('登録に進んでいない失敗は、通信せずすぐに外す', async () => {
+    m.put.mockRejectedValueOnce(new Error('network'))
+    const w = await open()
+    await choose(w, '新.pdf')
+    m.attachments.mockClear()
+    await w.get(removeButton).trigger('click')
+    expect(items(w)).toHaveLength(0)
+    expect(m.register).not.toHaveBeenCalled()
+    expect(m.del).not.toHaveBeenCalled()
+    expect(m.attachments).not.toHaveBeenCalled()
+  })
+})
+
 describe('AC-17: キーボード', () => {
   it.each([['Enter', 'Enter'], ['Space', ' ']] as const)('%s だけで失敗分を再試行できる', async (_label, key) => {
     m.put.mockRejectedValueOnce(new Error('network'))

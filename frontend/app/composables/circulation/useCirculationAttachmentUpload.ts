@@ -74,6 +74,8 @@ export interface AttachmentUploadItem {
   registrationUnknown: boolean
 }
 
+export type DropOutcome = 'dropped' | 'failed' | 'changed'
+
 export interface AttachmentRejection {
   name: string
   reason: AttachmentRejectReason
@@ -234,30 +236,37 @@ export function useCirculationAttachmentUpload() {
   }
 
   /**
-   * 未登録のファイルを外す。登録の結果が不明な分は、同じ一時キーでもう一度登録して決着をつけ、
+   * 未登録のファイルを1件外す。登録の結果が不明なら、同じ一時キーでもう一度登録して決着をつけ、
    * 登録できていればサーバーから消す（消した一時キーは二度と登録できないので、遅れて届く登録も通らない）。
-   * @returns dropped=すべて外せた / failed=決着か削除ができなかった / changed=回覧の状態が変わっていた
+   * @returns dropped=外せた / failed=決着か削除ができなかった（途中で reset された場合も） / changed=回覧の状態が変わっていた
    */
-  async function dropUnregistered(documentId: number): Promise<'dropped' | 'failed' | 'changed'> {
+  async function drop(documentId: number, item: AttachmentUploadItem): Promise<DropOutcome> {
     const started = generation
-    for (const item of [...unregistered.value]) {
-      if (item.registrationUnknown && item.fileKey !== null) {
+    if (item.registrationUnknown && item.fileKey !== null) {
+      try {
+        let attachmentId: number | null = null
         try {
-          let attachmentId: number | null = null
-          try {
-            attachmentId = (await register(documentId, item)).data.id
-          } catch (error) {
-            if (isStateConflict(error) || !isSettledRefusal(error)) throw error
-          }
-          if (attachmentId !== null) await deleteAttachment(documentId, attachmentId)
+          attachmentId = (await register(documentId, item)).data.id
         } catch (error) {
-          useErrorReport().captureQuiet(error, { context: 'circulation-attachment' })
-          return isStateConflict(error) ? 'changed' : 'failed'
+          if (isStateConflict(error) || !isSettledRefusal(error)) throw error
         }
+        if (attachmentId !== null) await deleteAttachment(documentId, attachmentId)
+      } catch (error) {
+        useErrorReport().captureQuiet(error, { context: 'circulation-attachment' })
+        return isStateConflict(error) ? 'changed' : 'failed'
       }
-      // 途中で reset された。残りには進まず、今の表示にも触らない。
+      // 途中で reset された。今の表示には触らない。
       if (started !== generation) return 'failed'
-      remove(item.key)
+    }
+    remove(item.key)
+    return 'dropped'
+  }
+
+  /** 未登録のファイルを順にすべて外す。外せないものがあれば、そこで止める。 */
+  async function dropUnregistered(documentId: number): Promise<DropOutcome> {
+    for (const item of [...unregistered.value]) {
+      const outcome = await drop(documentId, item)
+      if (outcome !== 'dropped') return outcome
     }
     return 'dropped'
   }
@@ -332,6 +341,7 @@ export function useCirculationAttachmentUpload() {
     remove,
     reset,
     uploadAll,
+    drop,
     dropUnregistered,
   }
 }

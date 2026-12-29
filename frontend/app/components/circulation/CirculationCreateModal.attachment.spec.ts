@@ -413,6 +413,13 @@ describe('AC-11: 添付の途中失敗', () => {
     expect(m.calls).toEqual(['register:a.pdf', 'delete:5', 'activate'])
   })
 
+  it('登録の結果が不明なファイルを、個別には外せない（外すのは決着をつける「外して開始」だけ）', async () => {
+    m.register.mockRejectedValueOnce(serverError(502))
+    const w = await openWithFailure()
+    expect(w.findAll('[data-testid^="circulation-upload-item-"]')).toHaveLength(1)
+    expect(w.findAll('[data-testid^="circulation-upload-remove-"]')).toHaveLength(0)
+  })
+
   it('削除に失敗したら開始せず、やり直せる', async () => {
     m.register.mockRejectedValueOnce(serverError(502))
     m.del.mockRejectedValueOnce(serverError(500))

@@ -200,7 +200,8 @@
       },
       "notice": {
         "changed": "El estado de la circular cambió y se actualizó la vista",
-        "delete_failed": "No se pudo eliminar el archivo adjunto. Vuelva a intentarlo."
+        "delete_failed": "No se pudo eliminar el archivo adjunto. Vuelva a intentarlo.",
+        "drop_failed": "No se pudo quitar el archivo porque no se pudo confirmar o deshacer su carga. Inténtelo de nuevo."
       }
     }
   }

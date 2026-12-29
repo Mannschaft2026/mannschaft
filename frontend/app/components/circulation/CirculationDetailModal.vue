@@ -104,7 +104,7 @@ const deleting = ref(false)
 /** 添付の追加・削除から一覧の取り直しが終わるまで。古い一覧を基に次の操作をさせない。 */
 const attachmentsBusy = ref(false)
 /** 添付の追加・削除が通らなかった理由（表示を合わせた後も残す）。 */
-const attachmentNotice = ref<'changed' | 'delete_failed' | null>(null)
+const attachmentNotice = ref<'changed' | 'delete_failed' | 'drop_failed' | null>(null)
 /** userId → displayName の解決マップ（スコープのメンバー一覧 EP で構築）。 */
 const displayNames = ref<Record<number, string>>({})
 
@@ -280,6 +280,33 @@ function addAttachments(files: File[]) {
   if (attachmentsBusy.value || !canEditAttachments.value) return
   upload.addFiles(files, attachments.value.map(a => ({ name: a.originalFilename ?? '', size: a.fileSize ?? 0 })))
   sendAttachments()
+}
+
+/** 選んだファイルを外す。登録の結果が不明な分は、決着をつけて消せるまで外さない。 */
+async function removeUpload(key: number) {
+  const docId = props.documentId
+  const item = uploadItems.value.find(i => i.key === key)
+  if (docId === null || !item || attachmentsBusy.value || !canEditAttachments.value) return
+  if (!item.registrationUnknown) {
+    upload.remove(key)
+    return
+  }
+  const generation = displayGeneration
+  attachmentsBusy.value = true
+  attachmentNotice.value = null
+  try {
+    const outcome = await upload.drop(docId, item)
+    if (generation !== displayGeneration) return
+    if (outcome === 'changed') {
+      upload.reset()
+      await reloadAfterConflict(docId)
+      return
+    }
+    if (outcome === 'failed') attachmentNotice.value = 'drop_failed'
+    await loadAttachments(docId)
+  } finally {
+    if (generation === displayGeneration) attachmentsBusy.value = false
+  }
 }
 
 async function confirmDelete(attachmentId: number) {
@@ -849,7 +876,7 @@ onBeforeUnmount(() => {
             :can-add="!attachmentsBusy"
             :can-remove="!attachmentsBusy"
             @add="addAttachments"
-            @remove="upload.remove($event)"
+            @remove="removeUpload"
           />
           <Button
             v-if="!attachmentsBusy && unregistered.length > 0"

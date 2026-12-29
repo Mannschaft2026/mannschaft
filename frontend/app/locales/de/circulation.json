@@ -200,7 +200,8 @@
       },
       "notice": {
         "changed": "Der Status des Umlaufs hat sich geändert, die Ansicht wurde aktualisiert",
-        "delete_failed": "Der Anhang konnte nicht gelöscht werden. Bitte erneut versuchen."
+        "delete_failed": "Der Anhang konnte nicht gelöscht werden. Bitte erneut versuchen.",
+        "drop_failed": "Die Datei konnte nicht entfernt werden, weil der Upload nicht bestätigt oder rückgängig gemacht werden konnte. Bitte versuchen Sie es erneut."
       }
     }
   }

@@ -200,7 +200,8 @@
       },
       "notice": {
         "changed": "The circulation status changed, so the view was updated",
-        "delete_failed": "Could not delete the attachment. Please try again."
+        "delete_failed": "Could not delete the attachment. Please try again.",
+        "drop_failed": "The file could not be removed because its upload could not be confirmed or undone. Please try again."
       }
     }
   }
