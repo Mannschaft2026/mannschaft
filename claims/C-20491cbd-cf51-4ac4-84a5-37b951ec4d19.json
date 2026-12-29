@@ -1,0 +1,11 @@
+{
+  "id": "C-20491cbd-cf51-4ac4-84a5-37b951ec4d19",
+  "cmp": "CMP-260905-2214",
+  "owner": "8730c7d9-9004-4829-b6e9-4b002fbe97f7",
+  "paths": [
+    "frontend/app/components/MemberTable.vue"
+  ],
+  "summary": "メンバー表の帰省先の県名表示（15本目に追加）",
+  "claimedAt": "2026-12-29T07:16:53.048Z",
+  "reviewAt": "2026-12-30T07:16:53.048Z"
+}
