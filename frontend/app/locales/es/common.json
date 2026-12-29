@@ -486,6 +486,7 @@
     "SCHEDULE_KEEP_010": "Se alcanzó el límite de planes en espera",
     "SCHEDULE_KEEP_012": "La indicación de ordenación no es válida",
     "TIMELINE_017": "Has alcanzado el límite de 200 elementos ocultos. Muestra de nuevo alguno que ya no necesites.",
+    "ROLE_004": "El último administrador no puede salir, ser expulsado ni cambiar de rol. Comprueba el estado de la transferencia de propiedad en la página de miembros y cede la administración a otro miembro. Si no hay más miembros, invita primero a alguien.",
     "ROLE_009": "Esta oferta no está dirigida a ti",
     "ROLE_010": "Para ser administrador debes configurar la autenticación en dos pasos",
     "ROLE_011": "Ya existe una oferta de transferencia activa",
@@ -2964,6 +2965,10 @@
         "paid": "«Plan de pago»: una función que puedes usar al contratar un plan de pago.",
         "limit": "«Se alcanzó el límite (10)»: el número de funciones que se pueden tener activadas a la vez en el plan gratuito ha llegado al máximo. Desactiva otra función para poder activar una nueva.",
         "level": "«No disponible en este nivel»: una función que no se puede usar con este tipo de equipo u organización."
+      },
+      "closedItems": {
+        "paid": "«No disponible»: una función que no está disponible por ahora.",
+        "limit": "«Se alcanzó el límite (10)»: el número de funciones que se pueden tener activadas a la vez ha llegado al máximo. Desactiva otra función para poder activar una nueva."
       }
     },
     "empty": {
