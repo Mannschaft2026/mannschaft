@@ -4114,7 +4114,8 @@
       },
       "limits": {
         "title": "Qué puede y qué no puede hacer el operador",
-        "body": "Durante 24 horas tras permitirlo, el operador solo puede mirar su pantalla. No puede cambiar, publicar, eliminar ni enviar, tocar contraseñas o pagos, ni exportar datos. Los menores y personas bajo tutela necesitan además la aprobación de un tutor."
+        "body": "Durante 24 horas tras permitirlo, el operador solo puede mirar su pantalla. No puede cambiar, publicar, eliminar ni enviar, tocar contraseñas o pagos, ni exportar datos. Los menores y personas bajo tutela necesitan además la aprobación de un tutor.",
+        "body_closed": "Durante 24 horas tras permitirlo, el operador solo puede mirar su pantalla. No puede cambiar, publicar, eliminar ni enviar, tocar contraseñas ni exportar datos. Los menores y personas bajo tutela necesitan además la aprobación de un tutor."
       },
       "revoke": {
         "title": "Cómo revocar",

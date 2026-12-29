@@ -83,12 +83,16 @@ KINDS = (KIND_TEXT, KIND_DYNAMIC, KIND_MARK, KIND_PERMISSION_REF)
 
 # 語 → 範囲外の機能（scope-in.txt に載らないパッケージ・scope-out-routes.txt のルート）。
 # 陣立て書 AC-10（試合・有料・プラン・料金・契約）と AC-11（予約・店舗）を含む。並び順が「内容」列の順になる。
-# 「ファイル」はファイル共有（filesharing）を指す複合語に限る（添付ファイルは範囲内の files パッケージ。AC-10 のガイドの
-# 「ファイル」は T5 の試験 ScopeGuideContent.closure.spec.ts が見る）。
+# 「ファイル」は単独でもファイル共有（filesharing）を指す（「スケジュール・ファイル・投稿の管理」のような機能名の列挙・
+# サイドバーの項目名）。範囲内の files パッケージ（添付ファイル）などの複合語は WORD_EXCLUSIONS で先に取り除く。
+# 複合語（ファイル共有 など）に含まれる「ファイル」は重ねて数えない（words_in）。
+# 陣 A4-7 T13: 当初は「ファイル」を複合語に限っていたため、権限グループ作成ダイアログの注記
+# teamAffiliations.group_form.member_group_notice（「スケジュール・ファイル・投稿の管理など」）を取りこぼし、
+# 閉鎖中に範囲外の語が出た（実機 E2E A47R-09a）。
 WORDS = {
     "試合": "match", "大会": "tournament", "トーナメント": "tournament", "リーグ": "league-transfers", "移籍": "league-transfers",
     "ファイル共有": "filesharing", "共有ファイル": "filesharing", "ファイルを共有": "filesharing", "ファイル管理": "filesharing",
-    "マイファイル": "filesharing",
+    "マイファイル": "filesharing", "ファイル": "filesharing",
     "有料": "billing", "プラン": "billing", "料金": "billing", "契約": "billing", "課金": "billing", "請求": "billing",
     "サブスク": "billing", "決済": "payment", "支払": "payment", "領収書": "receipt",
     "予約": "reservation", "店舗": "reservation",
@@ -106,16 +110,31 @@ WORDS = {
 #   予約語・予約済み: スラッグの使用禁止語（予約機能ではない）
 #   出欠募集: 予定の出欠の回収（範囲内の schedule。募集機能 recruitment ではない）
 #   解決済: 「決済」の誤検出（解・決済 ではなく 解決・済）
-WORD_EXCLUSIONS = ("予約投稿", "予約配信", "予約送信", "予約公開", "予約日時", "予約語", "予約済み", "出欠募集", "解決済")
+#   添付ファイル・ファイル添付・画像ファイル・動画ファイル・ファイルを選択・ファイル名・ファイル形式・ファイルサイズ:
+#     投稿・回覧板・掲示板・活動記録の添付とアップロード（範囲内の files パッケージ。ファイル共有ではない）
+#   ログファイル・関連ファイル: 運営のログ・エラー報告の解析（ファイル共有ではない）
+#   プロファイル: 「ファイル」の誤検出（行動プロファイル）
+WORD_EXCLUSIONS = ("予約投稿", "予約配信", "予約送信", "予約公開", "予約日時", "予約語", "予約済み", "出欠募集", "解決済",
+                   "添付ファイル", "ファイル添付", "画像ファイル", "動画ファイル", "ファイルを選択", "ファイル名", "ファイル形式",
+                   "ファイルサイズ", "ログファイル", "関連ファイル", "プロファイル")
 # 採らなかった語（範囲内の機能と区別できない）: 申請（参加申請は範囲内）・イベント（予定の総称）・フォーム（入力欄）・
 # 家族（CareLink は範囲内）・分析・振り返り（行動メモの振り返りは範囲内）・スキル（入力の一般語）・
-# 押印（回覧板の押印は範囲内）・ファイル単独（添付ファイルは範囲内）。
+# 押印（回覧板の押印は範囲内）。
 
 
 def words_in(text):
+    """text に含まれる範囲外の語（WORDS の順）。範囲内の複合語を除いてから照合し、長い語に含まれる短い語（ファイル共有 の
+    ファイル など）は、長い語の外に現れたときだけ数える。"""
     for x in WORD_EXCLUSIONS:
         text = text.replace(x, "")
-    return [w for w in WORDS if w in text]
+    found = []
+    for w in WORDS:
+        rest = text
+        for longer in sorted((v for v in WORDS if w in v and v != w), key=len, reverse=True):
+            rest = rest.replace(longer, "")
+        if w in rest:
+            found.append(w)
+    return found
 
 
 # BE の分類表の識別子（slug・権限名・enum 定数）に含まれていれば範囲外を疑う語（`_` `-` `.` 区切りの語単位で照合）。
