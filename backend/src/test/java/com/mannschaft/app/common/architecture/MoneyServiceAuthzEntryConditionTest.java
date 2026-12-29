@@ -764,10 +764,11 @@ class MoneyServiceAuthzEntryConditionTest {
     // ─────────────────────────────────────────────────────────────
 
     /** 引数型の参照型の FQN（入れ子は {@code $}）。 */
-    private static final String QUALIFIED = "(?:[a-z][\\p{javaJavaIdentifierPart}$]*\\.)+[\\p{javaJavaIdentifierPart}$]+";
+    private static final String QUALIFIED = "(?:[a-z][\\p{javaJavaIdentifierPart}$]*\\.)+"
+        + "[\\p{javaJavaIdentifierStart}$][\\p{javaJavaIdentifierPart}$]*";
     /** 引数型: 参照型の FQN・プリミティブ型・配列（{@code JavaClass#getName()} の表記。例 {@code [J}・{@code [Ljava.lang.String;}）。 */
     private static final String PARAMETER = "(?:" + QUALIFIED + "|boolean|byte|char|short|int|long|float|double"
-        + "|\\[+(?:[ZBCSIJFD]|L" + QUALIFIED + ";))";
+        + "|\\[{1,255}(?:[ZBCSIJFD]|L" + QUALIFIED + ";))";
     /** γ の凍結キーの形式（AC-5）。 */
     static final String SIGNATURE = "[\\p{javaJavaIdentifierPart}.$]+\\.[\\p{javaJavaIdentifierPart}$]+"
         + "\\((?:" + PARAMETER + "(?:, " + PARAMETER + ")*)?\\)";

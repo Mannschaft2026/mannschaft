@@ -37,7 +37,8 @@ SOURCE = rf"com\.mannschaft\.app\.([a-z][a-z0-9_]*)\.{IDENTIFIER}(?:\.{IDENTIFIE
 # 第8ストア（MONEY_AUTHZ）の引数型: 参照型は FQN（入れ子は $）、プリミティブ型は Java の型名、
 # 配列は JavaClass#getName() の表記（[I・[Ljava.lang.String;・[[J）。参照型の単純名・配列のソース表記は拒否する。
 QUALIFIED = rf"(?:[a-z][A-Za-z0-9_$]*\.)+{IDENTIFIER}"
-ARRAY = rf"\[+(?:[ZBCSIJFD]|L{QUALIFIED};)"
+# 配列の次元数は JVM の上限の 255 まで。
+ARRAY = rf"\[{{1,255}}(?:[ZBCSIJFD]|L{QUALIFIED};)"
 PARAM = rf"(?:{QUALIFIED}|boolean|byte|char|short|int|long|float|double|{ARRAY})"
 PARAMS = rf"(?:{PARAM}(?:, {PARAM})*)?"
 # 行頭の発生元と番人固有の識別部分だけを読む。target は集計しない。

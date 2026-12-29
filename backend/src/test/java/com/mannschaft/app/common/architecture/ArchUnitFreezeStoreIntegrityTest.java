@@ -171,8 +171,9 @@ class ArchUnitFreezeStoreIntegrityTest {
      * 参照型の単純名・配列のソース表記（{@code long[]}）は拒否する。
      */
     private static final String MONEY_QUALIFIED =
-        "(?:[a-z][\\p{javaJavaIdentifierPart}$]*\\.)+[\\p{javaJavaIdentifierPart}$]+";
-    private static final String MONEY_ARRAY = "\\[+(?:[ZBCSIJFD]|L" + MONEY_QUALIFIED + ";)";
+        "(?:[a-z][\\p{javaJavaIdentifierPart}$]*\\.)+[\\p{javaJavaIdentifierStart}$][\\p{javaJavaIdentifierPart}$]*";
+    /** 配列（次元数は JVM の上限の 255 まで）。クラス名の先頭は JavaIdentifierStart に限る（再検分 中-1・低-1）。 */
+    private static final String MONEY_ARRAY = "\\[{1,255}(?:[ZBCSIJFD]|L" + MONEY_QUALIFIED + ";)";
     private static final String MONEY_PARAMETER =
         "(?:" + MONEY_QUALIFIED + "|boolean|byte|char|short|int|long|float|double|" + MONEY_ARRAY + ")";
     private static final String MONEY_SIGNATURE = MONEY_QUALIFIED + "\\.[\\p{javaJavaIdentifierPart}$]+\\((?:"
