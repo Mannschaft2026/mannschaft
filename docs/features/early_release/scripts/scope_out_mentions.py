@@ -302,6 +302,8 @@ def scan_fe(root, ctx, fault=None):
                 add(rel, f"<数え合わせ {r['name']}: 番人が取りこぼした呼び出し>")
             elif r["kind"] == "value":
                 add(rel, f"<数え合わせ 参照 {r['name']}: 値として使う>")
+            elif r["kind"] == "computed":
+                add(rel, f"<数え合わせ 計算されたメンバー {r['name']}: 番人が照合できない>")
             elif r["kind"] == "alias" and r["guard"] != r["canon"]:
                 add(rel, f"<数え合わせ 別名 {r['name']}: 番人が追えない>")
         # 翻訳関数に渡さない文字列: `.` を含み実在のキーに当たるもの（テンプレートは解けたものだけ）
@@ -1282,6 +1284,9 @@ def dynamic_reason(expr):
         return "要対応: 翻訳関数の呼び出しの第 1 引数が無いか展開で、キーを示せない"
     if "${" not in expr and not KEY_TEXT_RE.fullmatch(expr):
         return "要対応: 翻訳関数の引数の文字列に、キーに使わない文字（許可リスト [A-Za-z0-9_.-] の外）がある"
+    if expr.startswith("<数え合わせ 計算されたメンバー"):
+        return ("要対応: i18n のオブジェクトのメンバーを、名前を示せない計算（`i18n[method]` など）で取り出している。"
+                "どの翻訳関数を呼ぶか・どのキーを渡すかを番人は示せない")
     if expr.startswith("<数え合わせ") and "値として使う" in expr:
         return ("要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、"
                 "その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）")

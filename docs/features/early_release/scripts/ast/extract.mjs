@@ -94,7 +94,8 @@ function emitNode(node, out, statics) {
   // 1: 要素, 5: {{ }}。2: 文字・3: コメントは読むものが無い
   if (node.type === 5) { out.push(`(${node.content.content});`); return; }
   if (node.type !== 1) return;
-  const inner = [];
+  const inner = [];  // 要素ごとに評価する式（v-for のループの内側・v-slot の外側）
+  const before = [];  // v-for より先に評価する式（同じ要素の v-if・v-else-if）
   const isI18nT = I18N_T_TAGS.has(node.tag);
   let vfor = null;
   let slot = null;
@@ -130,23 +131,30 @@ function emitNode(node, out, statics) {
     }
     if (p.name === "bind" && staticArg === "keypath") inner.push(`${KEYPATH}(${exp});`);
     else if (p.name === "on") inner.push(`(($event: any) => { ${exp}\n});`);
+    else if (p.name === "if" || p.name === "else-if") before.push(`(${exp});`);  // Vue 3 は v-if を v-for より先に評価する
     else inner.push(`(${exp});`);
   }
-  for (const c of node.children) emitNode(c, inner, statics);
-  let body = inner.join("\n");
-  if (slot) {
-    body = `((${slot.exp ? slot.exp.content : ""}) => {\n${body}\n});`;  // 動的なスロットの名前は上で読んだ
-  }
+  // Vue の評価のスコープに合わせて置く:
+  //   v-if・v-else-if → v-for の外（ループの束縛は見えない）
+  //   v-for の右辺 → ループの束縛の外（`for (const v of v.items)` の TDZ で内側に束縛されないよう、先に一時の const に置く）
+  //   要素の属性・イベント・v-show・v-model など → ループの内側、v-slot の外
+  //   v-slot の引数 → 子の範囲だけ
+  const kids = [];
+  for (const c of node.children) emitNode(c, kids, statics);
+  let children = kids.join("\n");
+  if (slot) children = `((${slot.exp ? slot.exp.content : ""}) => {\n${children}\n});`;  // 動的なスロットの名前は上で読んだ
+  let body = [...inner, children].join("\n");
   if (vfor) {
     const r = vfor.forParseResult;
-    const src = r.source.content;
+    const src = `__vsrc${++vforCounter}`;
     const value = r.value?.content;
     const rest = [r.key?.content, r.index?.content].filter(Boolean);
-    const head = value ? `for (const ${value} of (${src})) {` : `for (const __v of (${src})) {`;
-    body = `${head}\n${rest.map((n) => `let ${n}: any;`).join("\n")}\n${body}\n}`;
+    const head = value ? `for (const ${value} of ${src}) {` : `for (const __v of ${src}) {`;
+    body = `const ${src} = (${r.source.content});\n${head}\n${rest.map((n) => `let ${n}: any;`).join("\n")}\n${body}\n}`;
   }
-  out.push(body);
+  out.push(`${before.join("\n")}\n{\n${body}\n}`);
 }
+let vforCounter = 0;
 
 // ---------------------------------------------------------------------------------------------
 // TypeScript のプログラム（1 回で全ファイル。型の解決はしない: noLib・noResolve）
@@ -236,12 +244,32 @@ function analyzeFile(sf, rel) {
       ts.isEnumDeclaration(p) || ts.isEnumMember(p) || ts.isGetAccessor(p) || ts.isSetAccessor(p))) ||
       (ts.isBindingElement(p) && p.propertyName === id) || (ts.isImportSpecifier(p) && p.propertyName === id);
   };
-  const writesOf = (s) => (refs.get(s) ?? []).filter((id) => !isDeclName(id) && isWriteTarget(id));
-  const exported = (decl) => {
-    let n = decl;
-    while (n && !ts.isVariableStatement(n) && !ts.isFunctionDeclaration(n) && !ts.isSourceFile(n)) n = n.parent;
-    return !!(n && n.modifiers && n.modifiers.some((m) => m.kind === ts.SyntaxKind.ExportKeyword));
+  const COMPUTED = Symbol("computed");
+  const staticName = (node) => {  // プロパティ名の値。示せなければ COMPUTED
+    if (!node) return null;
+    if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) return node.text;
+    if (ts.isStringLiteralLike(node) || ts.isNumericLiteral(node)) return node.text;
+    if (ts.isComputedPropertyName(node)) return literalName(node.expression);
+    return COMPUTED;
   };
+  const literalName = (e) => {  // 計算の中・添字の式の値。リテラルでなければ COMPUTED
+    e = strip(e);
+    return ts.isStringLiteralLike(e) || ts.isNumericLiteral(e) ? e.text : COMPUTED;
+  };
+  const writesOf = (s) => (refs.get(s) ?? []).filter((id) => !isDeclName(id) && isWriteTarget(id));
+  // export された記号（`export const`・`export function`・宣言と別の `export { x }`・別名の `export { x as y }`・
+  // `export default x`）。型検査器のモジュールの export の一覧から、別名を元の記号まで辿って集める
+  const exportedSyms = new Set();
+  const moduleSym = checker.getSymbolAtLocation(sf);
+  for (const e of moduleSym ? checker.getExportsOfModule(moduleSym) : []) {
+    exportedSyms.add(e);
+    let a = e;
+    for (let i = 0; i < 8 && a && a.flags & ts.SymbolFlags.Alias; i++) {
+      a = checker.getImmediateAliasedSymbol(a);
+      if (a) exportedSyms.add(a);
+    }
+  }
+  const isExported = (s) => !!s && exportedSyms.has(s);
 
   // --- 翻訳関数・i18n のオブジェクトの出所 -------------------------------------------------
   const funcs = new Map();  // symbol → canon
@@ -303,7 +331,7 @@ function analyzeFile(sf, rel) {
             (ts.isIdentifier(strip(init)) && nuxts.has(symbolOf(strip(init))));
           for (const el of n.name.elements) {
             if (!ts.isIdentifier(el.name) || el.dotDotDotToken) continue;
-            const prop = el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.name.text;
+            const prop = staticName(el.propertyName ?? el.name);  // 識別子・文字列・数・計算の中のリテラル
             if (fromObj && I18N_PROPS.has(prop)) add(el.name, canonical(prop));
             if (fromNuxt && prop === "$i18n") addObj(el.name);
           }
@@ -327,7 +355,7 @@ function analyzeFile(sf, rel) {
         const callOf = (id) => (ts.isCallExpression(id.parent) && id.parent.expression === id ? id.parent : null);
         const reasons = [];
         if (!uses.every(callOf)) reasons.push("値として使う");
-        if (exported(nameId.parent)) reasons.push("export");
+        if (isExported(s)) reasons.push("export");
         if (!s || s.declarations.length !== 1) reasons.push("宣言が複数");
         const sites = uses.map(callOf).filter(Boolean);
         if (sites.some((c) => !c.arguments.length)) reasons.push("引数の無い呼び出し");
@@ -505,7 +533,7 @@ function analyzeFile(sf, rel) {
              fn.parent.initializer === fn && ts.isIdentifier(fn.parent.name)) nameId = fn.parent.name;
     if (!nameId) return null;
     const s = symbolOf(nameId);
-    if (!s || s.declarations.length !== 1 || exported(nameId.parent) || writesOf(s).length) return null;
+    if (!s || s.declarations.length !== 1 || isExported(s) || writesOf(s).length) return null;
     const out = [];
     for (const id of refs.get(s) ?? []) {
       if (id === nameId) continue;
@@ -514,18 +542,19 @@ function analyzeFile(sf, rel) {
     }
     return out;
   }
-  function frozenConst(id) {  // 変更の可能性が無いと示せる const の初期化子
+  function frozenConst(id, depth = 0) {  // 変更の可能性が無いと示せる const の初期化子
     const s = symbolOf(id);
     const d = declOf(s);
     if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || !d.initializer) return null;
     if (!(d.parent.flags & ts.NodeFlags.Const)) return null;
+    if (isExported(s)) return null;  // 他のファイルがオブジェクト・配列の中身を変えうる
     for (const r of refs.get(s) ?? []) {
       if (r === d.name) continue;
-      if (!readOnlyRef(r)) return null;
+      if (!readOnlyRef(r, depth)) return null;
     }
     return d.initializer;
   }
-  function readOnlyRef(r) {
+  function readOnlyRef(r, depth = 0) {
     while (ts.isParenthesizedExpression(r.parent) || ts.isAsExpression(r.parent) || ts.isSatisfiesExpression(r.parent) ||
            ts.isNonNullExpression(r.parent)) r = r.parent;
     const p = r.parent;
@@ -537,6 +566,10 @@ function analyzeFile(sf, rel) {
     }
     if (ts.isElementAccessExpression(p) && p.expression === r) return !isWriteTarget(p);
     if (ts.isForOfStatement(p) && p.expression === r) return true;
+    // 別の const の初期化子（v-for の右辺の一時の const など）: その const も読み出しだけなら読み出し
+    if (ts.isVariableDeclaration(p) && p.initializer === r && ts.isIdentifier(p.name) && depth < 4) {
+      return frozenConst(p.name, depth + 1) !== null;
+    }
     if (ts.isSpreadElement(p)) return true;
     return false;
   }
@@ -584,10 +617,14 @@ function analyzeFile(sf, rel) {
     }
     return out;
   }
-  function arrayElements(expr) {
+  function arrayElements(expr, depth = 0) {
     expr = strip(expr);
     if (ts.isArrayLiteralExpression(expr)) return literalArray(expr);
-    if (ts.isIdentifier(expr)) { const init = frozenConst(expr); return init ? literalArray(init) : null; }
+    if (ts.isIdentifier(expr)) {  // const の連鎖（v-for の右辺の一時の const を含む）
+      const init = frozenConst(expr);
+      if (!init) return null;
+      return ts.isIdentifier(strip(init)) && depth < 4 ? arrayElements(strip(init), depth + 1) : literalArray(init);
+    }
     return null;
   }
   function objectSources(id, seen) {
@@ -660,51 +697,79 @@ function analyzeFile(sf, rel) {
   };
   collect(sf);
 
-  // --- 数え合わせ（取り出しとは別の走査） ---------------------------------------------------
-  // 翻訳関数の出所を、上の funcs / objs とは別に素朴に追う（taint）: 翻訳関数の名前・`x.t` などの末尾が翻訳関数の名前の
-  // メンバー・分割代入で翻訳関数の名前のプロパティを受け取った名前・それらを代入した名前・型が Translate の名前。
-  // i18n のオブジェクト: useI18n() の戻り値・`$i18n`・それを代入した名前。参照ごとに、呼び出し（同じ位置の calls が要る）・
-  // 別名（番人の funcs が同じ元の関数として追えていること）・値として使う（常に要対応）に分ける。
-  const fTaint = new Map();  // symbol → 元の名前
-  const oTaint = new Set();
-  const isI18nObjNaive = (e) => {
-    e = strip(e);
-    if (ts.isCallExpression(e) && ts.isIdentifier(strip(e.expression)) && strip(e.expression).text === "useI18n") return true;
-    if (ts.isPropertyAccessExpression(e) && e.name.text === "$i18n") return true;
-    if (ts.isIdentifier(e)) { const s = symbolOf(e); return e.text === "$i18n" || (!!s && oTaint.has(s)); }
-    return false;
-  };
-  const fSource = (e) => {  // 式が翻訳関数への参照なら元の名前
+  // --- 数え合わせ（取り出しとは別の走査。記号で数える） --------------------------------------
+  // 形の判定（funcOf・isObjExpr）は使わない。種の記号を型検査器の記号で追い、その参照を全て拾う:
+  //   種: useI18n() の戻り値・`$i18n`（どのオブジェクトのメンバーでも、分割代入の名前でも）・束縛の無い翻訳関数の名前
+  //     （テンプレートの $t など）・`$t` などの `$` 付きのメンバー・型が Translate の名前
+  //   i18n のオブジェクトの記号のメンバー: 名前（識別子・文字列・数・計算の中のリテラル。書き方は問わない）が翻訳関数なら
+  //     翻訳関数、`$i18n`・`global` なら i18n のオブジェクト、それ以外（locale・d・n など）はキーを取らない。名前が計算で
+  //     示せないメンバーは、その位置で要対応
+  //   分割代入: 翻訳関数の名前のプロパティは、どこからでも翻訳関数とみなす（保守側）。i18n のオブジェクトから取った
+  //     名前を示せないプロパティは要対応、残余（...rest）は i18n のオブジェクト
+  // 拾った参照のうち、済みにするのは、同じ位置の呼び出しが取り出し（calls）にあるものと、別名を作る参照で番人も同じ元の
+  // 関数として追えているものだけ。値として渡す・返す・export する・計算されたメンバーなどは、どの形でも要対応の行。
+  const DOLLAR_CALLS = new Set([...T_CALLS].filter((n) => n.startsWith("$")));
+  const OBJ_MEMBERS = new Set(["$i18n", "global"]);
+  const memberName = (e) => (ts.isPropertyAccessExpression(e) ? e.name.text : literalName(e.argumentExpression));
+  const fT = new Map();  // 記号 → 元の翻訳関数の名前
+  const oT = new Set();  // i18n のオブジェクトの記号
+  const isUseI18n = (e) => ts.isCallExpression(e) && ts.isIdentifier(strip(e.expression)) && strip(e.expression).text === "useI18n";
+  const kindOf = (e) => {  // {kind: "func", src} | {kind: "obj"} | {kind: "computed"} | null
     e = strip(e);
     if (ts.isIdentifier(e)) {
       const s = symbolOf(e);
-      if (s && s.declarations && s.declarations.length) return fTaint.get(s) ?? null;
-      return T_CALLS.has(e.text) ? e.text : null;
+      if (s && s.declarations && s.declarations.length) {
+        if (fT.has(s)) return { kind: "func", src: fT.get(s) };
+        return oT.has(s) ? { kind: "obj" } : null;
+      }
+      if (T_CALLS.has(e.text) || e.text === KEYPATH) return { kind: "func", src: e.text };
+      return e.text === "$i18n" ? { kind: "obj" } : null;
     }
-    if (ts.isPropertyAccessExpression(e) && T_CALLS.has(e.name.text)) return e.name.text;
-    if (ts.isElementAccessExpression(e) && ts.isStringLiteralLike(e.argumentExpression) &&
-        T_CALLS.has(e.argumentExpression.text)) return e.argumentExpression.text;
+    if (isUseI18n(e)) return { kind: "obj" };
+    if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) {
+      const name = memberName(e);
+      if (name === "$i18n") return { kind: "obj" };
+      if (DOLLAR_CALLS.has(name)) return { kind: "func", src: name };
+      const o = kindOf(e.expression);
+      if (!o || o.kind !== "obj") return null;
+      if (name === COMPUTED) return { kind: "computed" };
+      if (T_CALLS.has(name)) return { kind: "func", src: name };
+      return OBJ_MEMBERS.has(name) ? { kind: "obj" } : null;
+    }
     return null;
   };
   for (let changed = true, round = 0; changed && round < 8; round++) {
     changed = false;
-    const mark = (id, name) => { const s = symbolOf(id); if (s && fTaint.get(s) !== name) { fTaint.set(s, name); changed = true; } };
+    const taint = (id, k) => {
+      const s = symbolOf(id);
+      if (!s || !k) return;
+      if (k.kind === "func" && fT.get(s) !== k.src) { fT.set(s, k.src); changed = true; }
+      if (k.kind === "obj" && !oT.has(s)) { oT.add(s); changed = true; }
+    };
+    const bindPattern = (pat, fromObj) => {
+      for (const el of pat.elements) {
+        if (ts.isOmittedExpression(el)) continue;
+        if (ts.isArrayBindingPattern(pat)) continue;  // 配列の分割代入は下の参照で要対応
+        const name = el.dotDotDotToken ? null : staticName(el.propertyName ?? el.name);
+        let k = null;
+        if (el.dotDotDotToken) k = fromObj ? { kind: "obj" } : null;
+        else if (T_CALLS.has(name)) k = { kind: "func", src: name };
+        else if (name === "$i18n" || (fromObj && OBJ_MEMBERS.has(name))) k = { kind: "obj" };
+        if (ts.isIdentifier(el.name)) taint(el.name, k);
+        else if (k && k.kind === "obj") bindPattern(el.name, true);
+      }
+    };
     const walk = (n) => {
-      if (ts.isVariableDeclaration(n) && n.initializer) {
-        if (ts.isIdentifier(n.name)) {
-          const src = fSource(n.initializer);
-          if (src) mark(n.name, src);
-          if (isI18nObjNaive(n.initializer)) { const s = symbolOf(n.name); if (s && !oTaint.has(s)) { oTaint.add(s); changed = true; } }
-        }
+      if ((ts.isVariableDeclaration(n) || ts.isParameter(n)) && ts.isIdentifier(n.name)) {
+        if (ts.isVariableDeclaration(n) && n.initializer) taint(n.name, kindOf(n.initializer));
+        if (typedI18n(n)) taint(n.name, { kind: "func", src: "t" });
       }
-      if (ts.isBindingElement(n) && ts.isIdentifier(n.name) && !n.dotDotDotToken) {
-        const prop = n.propertyName && ts.isIdentifier(n.propertyName) ? n.propertyName.text : n.name.text;
-        if (T_CALLS.has(prop) && ts.isObjectBindingPattern(n.parent)) mark(n.name, prop);
+      if ((ts.isVariableDeclaration(n) || ts.isParameter(n) || ts.isBindingElement(n)) && ts.isObjectBindingPattern(n.name)) {
+        const k = n.initializer ? kindOf(n.initializer) : null;
+        bindPattern(n.name, !!(k && k.kind === "obj"));
       }
-      if ((ts.isParameter(n) || ts.isVariableDeclaration(n)) && ts.isIdentifier(n.name) && typedI18n(n)) mark(n.name, "t");
       if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left)) {
-        const src = fSource(n.right);
-        if (src) mark(n.left, src);
+        taint(n.left, kindOf(n.right));
       }
       ts.forEachChild(n, walk);
     };
@@ -717,32 +782,52 @@ function analyzeFile(sf, rel) {
     if (ts.isIdentifier(e)) return e.text;
     if (e.kind === ts.SyntaxKind.ThisKeyword) return "this";
     if (ts.isPropertyAccessExpression(e)) return e.name.text;
+    if (ts.isElementAccessExpression(e)) return exprName(e.expression);
     return "式";
   };
-  const classify = (ref, name, canonName) => {  // ref は識別子かメンバーの式
+  const refName = (e) => {
+    e = strip(e);
+    if (ts.isIdentifier(e)) return e.text;
+    if (ts.isPropertyAccessExpression(e)) return `${exprName(e.expression)}.${e.name.text}`;
+    if (ts.isElementAccessExpression(e)) {
+      const name = memberName(e);
+      return name === COMPUTED ? `${exprName(e.expression)}[${e.argumentExpression.getText(sf).replace(/\s+/g, "")}]`
+        : `${exprName(e.expression)}.${name}`;
+    }
+    return exprName(e);
+  };
+  const outer = (ref) => {
     let c = ref;
     while (ts.isParenthesizedExpression(c.parent) || ts.isNonNullExpression(c.parent) || ts.isAsExpression(c.parent) ||
-           ts.isSatisfiesExpression(c.parent)) c = c.parent;
+           ts.isSatisfiesExpression(c.parent) || ts.isTypeAssertionExpression(c.parent)) c = c.parent;
+    return c;
+  };
+  const benign = (c) => {  // 型・有無を確かめるだけ（typeof・!・if や三項演算子の条件・&& の左辺）と、代入の左辺
     const p = c.parent;
-    if (ts.isCallExpression(p) && p.expression === c) {
-      refRows.push({ pos: p.getStart(sf), name: canonical(canonName), kind: "call" });
-      return;
-    }
-    // 型・有無を確かめるだけ（typeof・!・if や三項演算子の条件・&& の左辺）と、代入の左辺
-    if (ts.isTypeOfExpression(p)) return;
-    if (ts.isPrefixUnaryExpression(p) && p.operator === ts.SyntaxKind.ExclamationToken) return;
-    if ((ts.isIfStatement(p) || ts.isWhileStatement(p) || ts.isConditionalExpression(p)) &&
-        (p.expression === c || p.condition === c)) return;
-    if (ts.isBinaryExpression(p) && p.left === c && (p.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
-        p.operatorToken.kind === ts.SyntaxKind.EqualsToken)) return;
-    if (ts.isBinaryExpression(p) && p.right === c && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(p.left)) {
-      refRows.push({ pos: p.left.getStart(sf), name: p.left.text, kind: "alias", canon: canonical(canonName), guard: funcOf(p.left) });
-      return;
-    }
-    if (ts.isVariableDeclaration(p) && p.initializer === c && ts.isIdentifier(p.name)) {
-      refRows.push({ pos: p.name.getStart(sf), name: p.name.text, kind: "alias", canon: canonical(canonName), guard: funcOf(p.name) });
-      return;
-    }
+    if (ts.isTypeOfExpression(p)) return true;
+    if (ts.isPrefixUnaryExpression(p) && p.operator === ts.SyntaxKind.ExclamationToken) return true;
+    if ((ts.isIfStatement(p) || ts.isWhileStatement(p) || ts.isConditionalExpression(p)) && (p.expression === c || p.condition === c)) return true;
+    return ts.isBinaryExpression(p) && p.left === c && (p.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
+      p.operatorToken.kind === ts.SyntaxKind.EqualsToken);
+  };
+  const isMemberObject = (c) => (ts.isPropertyAccessExpression(c.parent) || ts.isElementAccessExpression(c.parent)) && c.parent.expression === c;
+  const onFunc = (ref, name, src) => {
+    const c = outer(ref);
+    const p = c.parent;
+    if (ts.isCallExpression(p) && p.expression === c) { refRows.push({ pos: p.getStart(sf), name: canonical(src), kind: "call" }); return; }
+    if (benign(c)) return;
+    const target = ts.isVariableDeclaration(p) && p.initializer === c && ts.isIdentifier(p.name) ? p.name
+      : ts.isBinaryExpression(p) && p.right === c && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(p.left) ? p.left : null;
+    if (target) { refRows.push({ pos: target.getStart(sf), name: target.text, kind: "alias", canon: canonical(src), guard: funcOf(target) }); return; }
+    refRows.push({ pos: ref.getStart(sf), name, kind: "value" });
+  };
+  const onObj = (ref, name) => {
+    const c = outer(ref);
+    if (isMemberObject(c)) return;  // メンバーは、そのメンバーの式で数える
+    if (benign(c)) return;
+    const p = c.parent;
+    if (ts.isVariableDeclaration(p) && p.initializer === c && (ts.isIdentifier(p.name) || ts.isObjectBindingPattern(p.name))) return;  // 記号を追う
+    if (ts.isBinaryExpression(p) && p.right === c && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(p.left)) return;
     refRows.push({ pos: ref.getStart(sf), name, kind: "value" });
   };
   const isPropName = (id) => {
@@ -751,28 +836,21 @@ function analyzeFile(sf, rel) {
       ts.isTypeReferenceNode(p) || ts.isTypeQueryNode(p);
   };
   const refWalk = (n) => {
-    if (ts.isBindingElement(n) && ts.isIdentifier(n.name) && fTaint.has(symbolOf(n.name))) {
-      const s = symbolOf(n.name);
-      refRows.push({ pos: n.name.getStart(sf), name: n.name.text, kind: "alias", canon: canonical(fTaint.get(s)), guard: funcOf(n.name) });
+    if (ts.isBindingElement(n) && ts.isIdentifier(n.name) && fT.has(symbolOf(n.name))) {
+      refRows.push({ pos: n.name.getStart(sf), name: n.name.text, kind: "alias", canon: canonical(fT.get(symbolOf(n.name))), guard: funcOf(n.name) });
     }
-    if (ts.isPropertyAccessExpression(n) && T_CALLS.has(n.name.text)) {
-      classify(n, `${exprName(n.expression)}.${n.name.text}`, n.name.text);
-    } else if (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) &&
-               T_CALLS.has(n.argumentExpression.text)) {
-      classify(n, `${exprName(n.expression)}.${n.argumentExpression.text}`, n.argumentExpression.text);
-    } else if (ts.isIdentifier(n) && !isPropName(n) && !isDeclName(n)) {
-      const s = symbolOf(n);
-      // 束縛のある名前は taint で追えたものだけ。束縛の無い名前（テンプレートの $t など）は名前で判る
-      const bound = !!(s && s.declarations && s.declarations.length);
-      const src = bound ? fTaint.get(s) ?? null : T_CALLS.has(n.text) || n.text === KEYPATH ? n.text : null;
-      if (src) classify(n, n.text === KEYPATH ? "keypath" : n.text, src === KEYPATH ? "keypath" : src);
-      else if (n.text === "$i18n" || (s && oTaint.has(s))) {
-        const p = n.parent;
-        const bindsOnly = ts.isVariableDeclaration(p) && p.initializer === n;  // 分割代入・代入は上の taint で追う
-        const member = (ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === n;  // `$i18n.t` は上、`$i18n.locale` は数えない
-        if (!bindsOnly && !member) refRows.push({ pos: n.getStart(sf), name: n.text, kind: "value" });
-      }
+    if (ts.isBindingElement(n) && ts.isObjectBindingPattern(n.parent) && !n.dotDotDotToken &&
+        staticName(n.propertyName ?? n.name) === COMPUTED) {
+      const d = n.parent.parent;
+      const k = d && d.initializer ? kindOf(d.initializer) : null;
+      if (k && k.kind === "obj") refRows.push({ pos: n.getStart(sf), name: n.getText(sf).replace(/\s+/g, ""), kind: "computed" });
     }
+    let k = null;
+    if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n) || isUseI18n(n)) k = kindOf(n);
+    else if (ts.isIdentifier(n) && !isPropName(n) && !isDeclName(n)) k = kindOf(n);
+    if (k && k.kind === "func") onFunc(n, ts.isIdentifier(n) && n.text === KEYPATH ? "keypath" : refName(n), k.src === KEYPATH ? "keypath" : k.src);
+    else if (k && k.kind === "obj") onObj(n, refName(n));
+    else if (k && k.kind === "computed") refRows.push({ pos: n.getStart(sf), name: refName(n), kind: "computed" });
     ts.forEachChild(n, refWalk);
   };
   refWalk(sf);

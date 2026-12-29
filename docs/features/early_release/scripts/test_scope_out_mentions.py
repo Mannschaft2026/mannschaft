@@ -840,9 +840,47 @@ COLLECTION_CASES = [
     ("先頭が展開の翻訳関数の呼び出しは要対応の行", "const v = t(...args)\n", {}, ["<展開の引数 t(...args)>"]),
     ("添字で取り出した翻訳関数", "const i18n = useI18n()\nconst v = i18n['t']('guide.intro')\n", {"guide.intro": "試合"}, []),
     ("添字で取り出した翻訳関数の解けない呼び出しは動的キー", "const v = useI18n()['tm'](props.k)\n", {}, ["${props.k}"]),
+    # --- Codex 検分 9 回目 P2-1: export は型検査器のモジュールの export の一覧で判定する ---
+    ("宣言と別に export した関数の引数は確定しない",
+     "function g(k: string) { return t(`${k}.intro`) }\ng('guide')\nexport { g }\n", {}, ["${k}.intro"]),
+    ("export default した関数の引数は確定しない",
+     "function g(k: string) { return t(`${k}.intro`) }\ng('guide')\nexport default g\n", {}, ["${k}.intro"]),
+    ("宣言と別に export したオブジェクトのプロパティは確定しない（他のファイルが中身を変えうる）",
+     "const cfg = { k: 'guide.title' }\nexport { cfg as config }\nconst v = t(cfg.k)\n", {}, ["${cfg.k}"]),
 ]
 # 分割代入の t と衝突しないよう、前置きの `const { t, te, tm, rt } = useI18n()` を付けずに流す包みの形
 WRAPPER_CASES = [
+    # --- Codex 検分 9 回目 P2-1〜3 ---
+    ("P2-1 宣言と別に export した包み（Codex の例）",
+     "const { t } = useI18n()\nconst tr = (key: string) => t(key)\nexport { tr }\nconst v = tr('guide.intro')\n",
+     {"guide.intro": "試合"}, ["<包み tr: 素通しにできない（export）>"]),
+    ("export default した包み",
+     "const { t } = useI18n()\nconst tr = (key: string) => t(key)\nexport default tr\nconst v = tr('guide.intro')\n",
+     {"guide.intro": "試合"}, ["<包み tr: 素通しにできない（値として使う・export）>"]),
+    ("別名で export した包み",
+     "const { t } = useI18n()\nfunction tr(key: string) { return t(key) }\nexport { tr as translate }\nconst v = tr('guide.intro')\n",
+     {"guide.intro": "試合"}, ["<包み tr: 素通しにできない（値として使う・export）>"]),
+    ("P2-2 文字列のプロパティ名の分割代入の別名（Codex の例）",
+     "const { 'tm': msgs } = useI18n()\nconst v = msgs('guide')\n",
+     {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
+    ("計算されたリテラルのプロパティ名の分割代入の別名",
+     "const { ['tm']: msgs } = useI18n()\nconst v = msgs('guide')\n",
+     {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
+    ("名前を示せない計算のプロパティ名の分割代入は要対応",
+     "const { [name]: f } = useI18n()\nconst v = f('guide.intro')\n",
+     {"guide.intro": "試合"}, ["<数え合わせ 計算されたメンバー [name]:f: 番人が照合できない>"]),
+    ("P2-3 計算されたメンバーの呼び出しは要対応（Codex の例）",
+     "const i18n = useI18n()\nconst v = i18n[method]('guide.intro')\n",
+     {"guide.intro": "試合"}, ["<数え合わせ 計算されたメンバー i18n[method]: 番人が照合できない>"]),
+    ("計算されたメンバーを値として取り出すのも要対応",
+     "const f = useNuxtApp().$i18n[name]\n", {}, ["<数え合わせ 計算されたメンバー $i18n[name]: 番人が照合できない>"]),
+    ("as any を挟んでも記号で追う",
+     "const x = useI18n() as any\nconst v = x.t('guide.intro')\n", {"guide.intro": "試合"}, []),
+    ("i18n のオブジェクトを値として渡すのは要対応",
+     "const v = foo(useI18n())\n", {}, ["<数え合わせ 参照 useI18n: 値として使う>"]),
+    ("i18n のオブジェクトの残余を受け取った名前も追う",
+     "const { locale, ...rest } = useI18n()\nconst v = rest.t('guide.intro')\nuse(rest)\n",
+     {"guide.intro": "試合"}, ["<数え合わせ 参照 rest: 値として使う>"]),
     # --- Codex 検分 8 回目 P2-2: 素通しにする条件（全ての参照が呼び出し・第 1 引数が実際にあり展開でない・既定値も残余も無い・
     #     export しない）。1 つでも欠ければ、包みの中の呼び出しを要対応の行にする。呼び出し側に書いた 'guide.intro' は
     #     翻訳関数に渡さない文字列として数える ---
@@ -872,6 +910,25 @@ WRAPPER_CASES = [
      {"guide.steps.step2": "共有ファイル"}, []),
 ]
 TEMPLATE_CASES = [
+    # --- Codex 検分 9 回目 P2-4: Vue の評価のスコープ ---
+    ("P2-4 同じ要素の v-if は v-for のループの外で評価する（Codex の例）",
+     '<script setup lang="ts">\nconst it = { k: \'guide.intro\' }\n</script>\n'
+     '<template><p v-for="it in rows" v-if="t(it.k)" /></template>\n',
+     {"guide.intro": "試合"}, []),
+    ("同じ要素の v-else-if も v-for のループの外",
+     '<script setup lang="ts">\nconst it = { k: \'guide.intro\' }\n</script>\n'
+     '<template><p v-if="a" /><p v-for="it in rows" v-else-if="t(it.k)" /></template>\n',
+     {"guide.intro": "試合"}, []),
+    ("v-for の右辺はループの束縛の外",
+     '<script setup lang="ts">\nconst it = [{ k: \'guide.intro\' }]\n</script>\n'
+     '<template><p v-for="it in it">{{ t(it.k) }}</p></template>\n',
+     {"guide.intro": "試合"}, []),
+    ("v-slot の引数は子の範囲だけで束縛する（要素の属性は外）",
+     '<script setup lang="ts">\nconst it = { k: \'guide.intro\' }\n</script>\n'
+     '<template><X v-slot="{ it }" :title="t(it.k)">{{ t(it.j) }}</X></template>\n',
+     {"guide.intro": "試合"}, ["${it.j}"]),
+    ("v-show は要素ごと（ループの内側）",
+     '<template><p v-for="it in rows" v-show="t(it.k)" /></template>\n', {}, ["${it.k}"]),
     # --- Codex 検分 8 回目 P2-1: ディレクティブを @vue/compiler-sfc の正規化どおりの意味の形にそろえる ---
     ("P2-1 属性名だけの :keypath は同じ名前の式（Codex の例）",
      # 連結にして、文字列の数え上げ（census）では拾えないようにする
@@ -967,8 +1024,8 @@ REF_CASES = [
      "const { t, rt } = useI18n()\nconst a = items.map((t) => t.id)\nconst b = xs.find(t => t.ok)\n"
      "function f() { const t = new Date(); return t.getTime() }\nconst c = rt(x as Parameters<typeof rt>[0])\nfoo(t)\n",
      {("alias", "t"): 1, ("alias", "rt"): 1, ("call", "rt"): 1, ("value", "t"): 1}),
-    ("useI18n と無関係な同じ名前の変数は数えない（末尾が翻訳関数の名前のメンバーは名前で別名とみなす。番人と同じく保守側）",
-     "const t = 1\nfoo(t)\nconst x = { t: 2 }.t\n", {("alias", "x"): 1}),
+    ("useI18n と無関係な同じ名前の変数は数えない（i18n のオブジェクトでない値の `.t` も記号で区別する）",
+     "const t = 1\nfoo(t)\nconst x = { t: 2 }.t\n", {}),
     ("有無を確かめるだけの参照と代入の左辺は値として使わない",
      "let translate: Translate | undefined\nconst i18n = useI18n()\ntranslate = i18n.t\nif (!translate) f()\n"
      "if (translate) translate('a')\nconst ok = translate && translate('b')\n",
@@ -1056,6 +1113,21 @@ class CollectionPathTest(FixtureBase):
         rows = sorted(t for (k, t) in found if k == som.KIND_DYNAMIC)
         self.assertEqual(rows, [F + " <数え合わせ keypath: 番人が取りこぼした呼び出し>",
                                 F + " <数え合わせ t: 番人が取りこぼした呼び出し>"])
+
+    def test_数え合わせ_文字列のプロパティ名の別名で番人の別名の解決を壊しても赤になる(self):
+        self.page('<script setup lang="ts">\nconst { \'tm\': msgs } = useI18n()\nconst v = msgs(\'guide\')\n</script>\n')
+        self.assertEqual([t for (k, t) in self.scan() if k == som.KIND_DYNAMIC], [])
+        found = som.scan(self.root, rules=self.rules, fault={"rel": F, "kind": "no-aliases"})
+        rows = sorted(t for (k, t) in found if k == som.KIND_DYNAMIC)
+        self.assertEqual(rows, [F + " <数え合わせ tm: 番人が取りこぼした呼び出し>",
+                                F + " <数え合わせ 別名 msgs: 番人が追えない>"])
+
+    def test_数え合わせ_添字のメンバーで番人の取り出しを壊しても赤になる(self):
+        self.page('<script setup lang="ts">\nconst i18n = useI18n()\nconst v = i18n[\'t\'](\'guide.title\')\n</script>\n')
+        self.assertEqual([t for (k, t) in self.scan() if k == som.KIND_DYNAMIC], [])
+        found = som.scan(self.root, rules=self.rules, fault={"rel": F, "kind": "no-calls"})
+        rows = sorted(t for (k, t) in found if k == som.KIND_DYNAMIC)
+        self.assertEqual(rows, [F + " <数え合わせ t: 番人が取りこぼした呼び出し>"])
 
     def test_数え合わせ_値として渡す参照は要対応の行になる(self):
         self.page('<script setup lang="ts">\nconst { t } = useI18n()\nconst v = resolve({ t }, code)\n</script>\n')
