@@ -15,6 +15,7 @@ let componentActive = true
 const { t } = useI18n()
 const closureApi = useEmergencyClosureApi()
 const notification = useNotification()
+const { confirmAction, closeConfirm } = useConfirmDialog()
 const { getFieldErrors } = useErrorHandler()
 const { userTimezone, formatCalendarDay, formatCalendarDayRange, formatTimeRange } = useDatetime()
 // 多重防御（defense-in-depth）: 親タブの v-if に加え、一括送信ボタンを本コンポーネントでも
@@ -145,8 +146,22 @@ const TEMPLATES = computed((): Template[] => [
 ])
 
 const selectedTemplateIndex = ref<number | null>(null)
-
 function applyTemplate(index: number) {
+  if (!TEMPLATES.value[index]) return
+  if (subject.value || reason.value || messageBody.value) {
+    confirmAction({
+      header: t('emergency_closure.dialog.template_title'),
+      message: t('emergency_closure.dialog.template_confirm'),
+      acceptLabel: t('emergency_closure.dialog.template_apply'),
+      rejectLabel: t('button.cancel'),
+      onAccept: () => { if (componentActive) setTemplate(index) },
+    })
+    return
+  }
+  setTemplate(index)
+}
+
+function setTemplate(index: number) {
   selectedTemplateIndex.value = index
   const tmpl = TEMPLATES.value[index]
   if (!tmpl) return
@@ -543,6 +558,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   componentActive = false
+  closeConfirm()
   ++previewRequest
   window.removeEventListener('online', onOnline)
   window.removeEventListener('offline', onOffline)
@@ -573,6 +589,7 @@ onUnmounted(() => {
         <Button
           v-for="(tmpl, idx) in TEMPLATES"
           :key="idx"
+          :data-testid="`closure-template-${idx}`"
           :label="tmpl.label"
           size="small"
           :severity="selectedTemplateIndex === idx ? 'primary' : 'secondary'"
