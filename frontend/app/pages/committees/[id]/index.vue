@@ -7,6 +7,7 @@ import type {
   CommitteeInvitation,
   CommitteeRole,
 } from '~/types/committee'
+import type { CommitteeStatusAction } from '~/composables/useCommitteeApi'
 import { getLoadErrorHttpStatus, isScopeNotFound } from '~/utils/loadError'
 
 definePageMeta({ middleware: 'auth' })
@@ -198,11 +199,11 @@ async function loadData() {
   }
 }
 
-async function onTransitionStatus(to: string) {
+async function onTransitionStatus(action: CommitteeStatusAction) {
   transitioning.value = true
   try {
-    const res = await committeeApi.transitionStatus(committeeId, to)
-    committee.value = res.data
+    await committeeApi.transitionStatus(committeeId, action)
+    await loadData()
     notification.success(t('committee.label'))
   } catch (err) {
     handleApiError(err, 'transitionStatus')
@@ -354,7 +355,7 @@ onMounted(async () => {
             icon="pi pi-play"
             severity="success"
             :loading="transitioning"
-            @click="onTransitionStatus('ACTIVE')"
+            @click="onTransitionStatus('ACTIVATE')"
           />
           <Button
             v-if="fullView.status === 'ACTIVE'"
@@ -362,7 +363,7 @@ onMounted(async () => {
             icon="pi pi-stop"
             severity="warning"
             :loading="transitioning"
-            @click="onTransitionStatus('CLOSED')"
+            @click="onTransitionStatus('CLOSE')"
           />
           <Button
             v-if="fullView.status === 'CLOSED'"
@@ -370,7 +371,7 @@ onMounted(async () => {
             icon="pi pi-inbox"
             severity="secondary"
             :loading="transitioning"
-            @click="onTransitionStatus('ARCHIVED')"
+            @click="onTransitionStatus('ARCHIVE')"
           />
         </template>
       </div>
