@@ -1376,7 +1376,7 @@ const bodyRun = (overrides = {}) => ({
   ...overrides,
 });
 const bodyJob = (overrides = {}) => ({
-  run_id: 51184671279, run_attempt: 1, head_sha: 'e7f63d76d2c276c6acc7166648fd20c42b048106', name: 'Task-List PR Gate (evaluate)', conclusion: 'failure',
+  id: 158087967352, run_id: 51184671279, run_attempt: 1, head_sha: 'e7f63d76d2c276c6acc7166648fd20c42b048106', name: 'Task-List PR Gate (evaluate)', conclusion: 'failure',
   steps: [
     { name: 'Start check run', conclusion: 'success', started_at: '2026-12-22T22:19:06Z', completed_at: '2026-12-22T22:19:06Z' },
     { name: 'Validate registration and completion evidence', conclusion: 'failure', started_at: '2026-12-22T22:19:24Z', completed_at: '2026-12-22T22:19:28Z' },
@@ -1385,14 +1385,21 @@ const bodyJob = (overrides = {}) => ({
   ...overrides,
 });
 const bodyWaiver = (overrides = {}) => ({ reason: 'マージ直前に本文へ CMP-ID が2つ入った。検分・実機・探索は済んでいる', checkRunId: 158088064421, ...overrides });
-const verifyBody = ({ waiver = bodyWaiver(), checkRuns = [...bodyOtherChecks(), bodyGateCheck()], statuses = [], run = bodyRun(), jobs = [bodyJob()], prNumber = 6161 } = {}) =>
+// 公式ジョブ（158087967352）の annotation。core.setFailed の文言が failure で残る（実データ）。
+const bodyAnnotations = (message = BODY_REASON) => [
+  { annotation_level: 'warning', message: 'Node.js 20 is deprecated.' },
+  { annotation_level: 'failure', message },
+];
+const verifyBody = ({ waiver = bodyWaiver(), checkRuns = [...bodyOtherChecks(), bodyGateCheck()], statuses = [], run = bodyRun(), jobs = [bodyJob()], prNumber = 6161, annotations = bodyAnnotations() } = {}) =>
   validator.verifyTaskListGateBodyWaiver({
     waiver, checkRuns, statuses, repository: BODY_REPO, prNumber, headSha: BODY_HEAD, mergedAt: BODY_MERGED_AT,
     getRun: async (id) => { assert.equal(id, 51184671279); return run; },
     listJobs: async (id) => { assert.equal(id, 51184671279); return jobs; },
+    listAnnotations: async (id) => { assert.equal(id, 158087967352); return annotations; },
   });
 const bodyEvidence = (waiver = bodyWaiver()) => ({ ...evidence, implementation: { ...evidence.implementation, taskListGateBodyWaiver: waiver } });
-const withBodyChecks = (checks) => ({ ...validationOptions, implementation: { ...validationOptions.implementation, checks } });
+const withBodyChecks = (checks, waivedTaskListGateFailure = { checkRunId: 158088064421 }) =>
+  ({ ...validationOptions, implementation: { ...validationOptions.implementation, checks, waivedTaskListGateFailure } });
 
 test('CMP-261229-2235 正: #6161 型（理由が CMP-ID の数だけの failure）を申告すれば、照合して判定から除き、完了証拠が合格する', async () => {
   const checkRuns = [...bodyOtherChecks(), bodyGateCheck()];
@@ -1413,27 +1420,35 @@ test('CMP-261229-2235 正: 現行の commit status（公式ゲート・不合格
     id: 4401, context: 'Task-List PR Gate', state: 'failure', created_at: '2026-12-22T22:19:29Z', target_url: BODY_RUN_URL,
     description: `不合格: ${BODY_REASON}`, creator: { login: 'github-actions[bot]', type: 'Bot' },
   };
-  const pending = { ...status, id: 4400, state: 'pending', created_at: '2026-12-22T22:19:06Z', description: 'PR #6161 の台帳登録・完了証拠を検査している' };
+  const pending = { ...status, id: 4400, state: 'pending', created_at: '2026-12-22T22:19:06Z', description: '検査中: PR #6161 の台帳登録・完了証拠を検査している' };
+  // 直前の公式の結果（別の run の success）
+  const earlier = { ...status, id: 4300, state: 'success', created_at: '2026-12-22T19:07:36Z', target_url: `https://github.com/${BODY_REPO}/actions/runs/51144603262`, description: 'PR #6161 の台帳登録・完了証拠の検査に合格した' };
   const statusJob = bodyJob({ steps: [
     { name: 'Report pending status', conclusion: 'success', started_at: '2026-12-22T22:19:06Z', completed_at: '2026-12-22T22:19:06Z' },
     { name: 'Validate registration and completion evidence', conclusion: 'failure', started_at: '2026-12-22T22:19:24Z', completed_at: '2026-12-22T22:19:28Z' },
     { name: 'Report result status', conclusion: 'success', started_at: '2026-12-22T22:19:28Z', completed_at: '2026-12-22T22:19:30Z' },
   ] });
   const checkRuns = bodyOtherChecks().filter(check => check.name !== 'Task-List PR Gate');
-  const statuses = [pending, status];
+  const statuses = [earlier, pending, status];
   const waiver = { reason: '本文に CMP-ID が2つ入った', statusId: 4401 };
   const waived = await verifyBody({ waiver, checkRuns, statuses, jobs: [statusJob] });
   assert.deepEqual(waived, { statusId: 4401 });
   const checks = summarizeChecks({ checkRuns, statuses, mergedAt: BODY_MERGED_AT, waivedTaskListGateFailure: waived });
   assert.ok(!checks.includes('failure'));
-  assert.doesNotThrow(() => validateEvidence(bodyEvidence(waiver), 'CMP-260101-0101', withBodyChecks(checks)));
+  assert.doesNotThrow(() => validateEvidence(bodyEvidence(waiver), 'CMP-260101-0101', withBodyChecks(checks, waived)));
+  // 同じ run の pending が別PRの検査（同じ head SHA から開き直した PR など）なら除かない
+  await assert.rejects(verifyBody({ waiver, checkRuns, statuses: [earlier, { ...pending, description: '検査中: PR #9999 の台帳登録・完了証拠を検査している' }, status], jobs: [statusJob] }), /taskListGateBodyWaiver/);
+  await assert.rejects(verifyBody({ waiver, checkRuns, statuses: [earlier, status], jobs: [statusJob] }), /taskListGateBodyWaiver/);
+  // 直前の公式の結果が無い・登録の不合格なら除かない
+  await assert.rejects(verifyBody({ waiver, checkRuns, statuses: [pending, status], jobs: [statusJob] }), /taskListGateBodyWaiver/);
+  await assert.rejects(verifyBody({ waiver, checkRuns, statuses: [{ ...earlier, state: 'failure', description: '不合格: CMP-X must be registered as 実装中 on main (state: 未着手).' }, pending, status], jobs: [statusJob] }), /taskListGateBodyWaiver/);
   // 説明が別の理由・作成者が公式でない・状態が error なら除かない
   for (const rejected of [
     { ...status, description: '不合格: CMP-261216-1823 must be registered as 実装中 on main (state: 完了).' },
     { ...status, creator: { login: 'someone', type: 'User' } },
     { ...status, state: 'error' },
   ]) {
-    await assert.rejects(verifyBody({ waiver, checkRuns, statuses: [pending, rejected], jobs: [statusJob] }));
+    await assert.rejects(verifyBody({ waiver, checkRuns, statuses: [earlier, pending, rejected], jobs: [statusJob] }));
   }
   // 申告した status がマージ時点の最新でない（後に別の failure がある）なら除かない
   const later = { ...status, id: 4402, created_at: '2026-12-22T23:00:00Z', description: '不合格: 検査中に例外が起きた: boom' };
@@ -1536,11 +1551,82 @@ test('CMP-261229-2235 負: 申告の形（理由が空・ID が無い・両方�
 
 test('CMP-261229-2235 W: ゲートの workflow は申告があるときだけ公式 run・ジョブを取得して照合し、照合結果だけを要約に渡す', () => {
   const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /const declaredGateBodyWaiver = item\.implementation\?\.taskListGateBodyWaiver;/);
   assert.match(workflow, /if \(declaredGateBodyWaiver !== undefined && implementationPr\.merged_at\) \{/);
   assert.match(workflow, /waivedTaskListGateFailure = await trustedValidator\.verifyTaskListGateBodyWaiver\(\{/);
   assert.match(workflow, /waiver: declaredGateBodyWaiver, checkRuns, statuses, repository: `\$\{owner\}\/\$\{repo\}`, prNumber,/);
   assert.match(workflow, /listJobs: run_id => github\.paginate\(github\.rest\.actions\.listJobsForWorkflowRun, \{ owner, repo, run_id, filter: 'latest', per_page: 100 \}\)/);
   // 申告が無ければ null のまま要約に渡す（除かない）
   assert.match(workflow, /let waivedTaskListGateFailure = null;/);
+});
+
+test('CMP-261229-2235 検分1: 先に出ていた別の理由の不合格を、CMP-ID の数の不合格で隠させない（直前の公式の結果が success であることを求める）', async () => {
+  const [success, cancelled, ...others] = bodyOtherChecks();
+  const registration = { ...success, id: 157949049783, conclusion: 'failure',
+    output: { summary: `PR #6161 の検査に失敗した。\n\nCMP-261216-1823 must be registered as 実装中 on main (state: 未着手).\n\n詳細: ${BODY_RUN_URL}` } };
+  // A: 直前が登録の不合格（cancelled を挟んでも）なら拒否
+  await assert.rejects(verifyBody({ checkRuns: [registration, cancelled, ...others, bodyGateCheck()] }), /taskListGateBodyWaiver/);
+  // A2: 過去の Gate の結果が1件も無ければ拒否
+  await assert.rejects(verifyBody({ checkRuns: [...others, bodyGateCheck()] }), /taskListGateBodyWaiver/);
+  // 取り消ししか無い場合も拒否
+  await assert.rejects(verifyBody({ checkRuns: [cancelled, ...others, bodyGateCheck()] }), /taskListGateBodyWaiver/);
+  // success の後の CMP-ID の数だけの不合格（found 0）は飛ばして、その前の success を根拠にできる
+  const bodyZero = bodyGateCheck({ id: 158087000000, started_at: '2026-12-22T20:00:00Z', completed_at: '2026-12-22T20:00:20Z',
+    output: { summary: `PR #6161 の検査に失敗した。\n\nCode PR must contain exactly one CMP-ID in its title or body; found 0.\n\n詳細: ${BODY_RUN_URL}` } });
+  assert.deepEqual(await verifyBody({ checkRuns: [success, bodyZero, cancelled, ...others, bodyGateCheck()] }), { checkRunId: 158088064421 });
+  // 同時刻に success と別の理由の不合格が並ぶなら根拠にしない
+  await assert.rejects(verifyBody({ checkRuns: [success, { ...registration, completed_at: success.completed_at }, ...others, bodyGateCheck()] }), /taskListGateBodyWaiver/);
+});
+
+test('CMP-261229-2235 検分2: 公式ジョブの failure の annotation が記録の理由と一致しなければ除かない（理由だけを書き換えた記録の偽造）', async () => {
+  for (const annotations of [
+    bodyAnnotations('CMP-261216-1823 must be registered as 実装中 on main (state: 未着手).'),
+    [{ annotation_level: 'warning', message: BODY_REASON }],
+    [],
+    [...bodyAnnotations(), { annotation_level: 'failure', message: 'Process completed with exit code 1.' }],
+  ]) {
+    await assert.rejects(verifyBody({ annotations }), /taskListGateBodyWaiver/, JSON.stringify(annotations));
+  }
+  await assert.rejects(validator.verifyTaskListGateBodyWaiver({
+    waiver: bodyWaiver(), checkRuns: [...bodyOtherChecks(), bodyGateCheck()], statuses: [], repository: BODY_REPO, prNumber: 6161,
+    headSha: BODY_HEAD, mergedAt: BODY_MERGED_AT, getRun: async () => bodyRun(), listJobs: async () => [bodyJob()],
+  }), /annotation/);
+});
+
+test('CMP-261229-2235 検分3: 申告した ID がゲートの照合した記録と違う証拠は、同じ実装PRでも受け付けない', () => {
+  const checkRuns = [...bodyOtherChecks(), bodyGateCheck()];
+  const waived = { checkRunId: 158088064421 };
+  const checks = summarizeChecks({ checkRuns, statuses: [], mergedAt: BODY_MERGED_AT, waivedTaskListGateFailure: waived });
+  assert.doesNotThrow(() => validateEvidence(bodyEvidence(), 'CMP-260101-0101', withBodyChecks(checks, waived)));
+  assert.throws(() => validateEvidence(bodyEvidence(bodyWaiver({ checkRunId: 1 })), 'CMP-260101-0101', withBodyChecks(checks, waived)), /taskListGateBodyWaiver/);
+  assert.throws(() => validateEvidence(bodyEvidence({ reason: '理由', statusId: 158088064421 }), 'CMP-260101-0101', withBodyChecks(checks, waived)), /taskListGateBodyWaiver/);
+  // ゲートが照合していない（照合結果が無い）申告は受け付けない
+  assert.throws(() => validateEvidence(bodyEvidence(), 'CMP-260101-0101', withBodyChecks(checks, null)), /taskListGateBodyWaiver/);
+});
+
+test('CMP-261229-2235 検分6: 例外が照合する文言を workflow が出している（文言の同期）', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
+  assert.ok(workflow.includes('fail(`Code PR must contain exactly one CMP-ID in its title or body; found ${references.length}.`);'));
+  assert.ok(workflow.includes(': `不合格: ${reason}`);'));
+  assert.ok(workflow.includes('description: `検査中: PR #${process.env.PULL_NUMBER} の台帳登録・完了証拠を検査している`,'));
+  assert.match(workflow, /listAnnotations: check_run_id => github\.paginate\(github\.rest\.checks\.listAnnotations, \{ owner, repo, check_run_id, per_page: 100 \}\)/);
+  assert.match(workflow, /const declaredGateBodyWaiver = evidenceObjects\.find\(other => other\.implementation\?\.pr === prNumber && other\.implementation\?\.taskListGateBodyWaiver !== undefined\)/);
+  assert.match(workflow, /\n {20}waivedTaskListGateFailure,\n/);
+});
+
+test('CMP-261229-2235 検分7: 境界（status と check run の両方が failure、マージ時点で実行中の後続の failure、found 0）', async () => {
+  const checkRuns = [...bodyOtherChecks(), bodyGateCheck()];
+  const waived = await verifyBody();
+  // 同名の公式 status も failure なら、check run だけを申告しても status の failure が残り拒否される
+  const status = { id: 4401, context: 'Task-List PR Gate', state: 'failure', created_at: '2026-12-22T23:00:00Z', target_url: BODY_RUN_URL,
+    description: `不合格: ${BODY_REASON}`, creator: { login: 'github-actions[bot]', type: 'Bot' } };
+  const withStatus = summarizeChecks({ checkRuns, statuses: [status], mergedAt: BODY_MERGED_AT, waivedTaskListGateFailure: waived });
+  assert.ok(withStatus.includes('failure'));
+  assert.throws(() => validateEvidence(bodyEvidence(), 'CMP-260101-0101', withBodyChecks(withStatus, waived)), /check/);
+  // マージ時点で実行中で、マージ後に failure で終わった後続の起動は除かない
+  const inflight = bodyGateCheck({ id: 158100000001, started_at: '2026-12-22T23:34:00Z', completed_at: '2026-12-22T23:35:30Z' });
+  const withInflight = summarizeChecks({ checkRuns: [...checkRuns, inflight], statuses: [], mergedAt: BODY_MERGED_AT, waivedTaskListGateFailure: waived });
+  assert.ok(withInflight.includes('failure'));
+  // found 0（CMP-ID が1つも無い）も CMP-ID の数だけの不合格として除く
+  const zero = `Code PR must contain exactly one CMP-ID in its title or body; found 0.`;
+  assert.deepEqual(await verifyBody({ checkRuns: [...bodyOtherChecks(), bodyGateCheck({ output: { summary: `PR #6161 の検査に失敗した。\n\n${zero}\n\n詳細: ${BODY_RUN_URL}` } })], annotations: bodyAnnotations(zero) }), waived);
 });
