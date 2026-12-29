@@ -230,10 +230,10 @@ describe('作成・発行の連打と失敗の理由', () => {
 })
 
 describe('受信Webhook', () => {
-  const TOKEN = '7c1e5d2a-0b34-4f6e-9a7d-112233445566'
+  const TOKEN = '00000000-0000-4000-8000-000000005566'
   const URL = `https://mannschaft.example/api/v1/webhooks/incoming/${TOKEN}`
   const row = {
-    id: 2, scopeType: 'TEAM', scopeId: 42, name: '受け口', token: '7c1e5d2a****5566', isActive: true, description: null, createdAt,
+    id: 2, scopeType: 'TEAM', scopeId: 42, name: '受け口', token: '00000000****5566', isActive: true, description: null, createdAt,
   }
 
   it('作成した直後だけ受信 URL を表示・コピーでき、閉じると画面から消える', async () => {
@@ -261,7 +261,7 @@ describe('受信Webhook', () => {
     lists.incoming = [row]
     await mount(WebhookIncomingTab)
     const cells = wrapper!.findAll('tbody tr td')
-    expect(cells[1]!.text()).toBe('7c1e5d2a****5566')
+    expect(cells[1]!.text()).toBe('00000000****5566')
     expect(cells[1]!.find('button').exists()).toBe(false)
     expect(text()).toContain('受け取った内容は、まだタイムラインなどに投稿されず、この画面でも確認できません')
   })
