@@ -62,11 +62,8 @@
     "outgoing": {
       "event_member_joined": "Member joined",
       "event_member_left": "Member left",
-      "event_event_created": "Event created",
+      "event_event_created": "Event published",
       "event_schedule_updated": "Schedule updated",
-      "event_payment_received": "Payment received",
-      "event_post_published": "Post published",
-      "event_form_submitted": "Form submitted",
       "url_invalid": "Enter a valid URL",
       "timeout_required": "Enter a timeout",
       "timeout_min": "Specify 1000 ms or more",
@@ -78,7 +75,7 @@
       "delete_confirm": "Delete “{name}”?",
       "deleted": "Webhook endpoint deleted",
       "deliveries_load_failed": "Failed to load the delivery log",
-      "retried": "Delivery retried",
+      "retried": "Retry request accepted",
       "retry_failed": "Failed to retry",
       "intro": "Manage the webhook endpoints that notify external services of events.",
       "empty": "No endpoints",
@@ -99,7 +96,33 @@
       "create_title": "Add webhook endpoint",
       "name_placeholder": "e.g. Slack notifications",
       "timeout_ms": "Timeout (ms)",
-      "event_types": "Event types"
+      "event_types": "Event types",
+      "pending": "Waiting to send",
+      "retry_waiting": "Waiting to retry",
+      "retry_count": "Automatic retries completed: {count}",
+      "next_attempt": "Next attempt: {date}",
+      "retry_not_failed": "Only failed deliveries can be retried. Showing the latest status",
+      "retry_endpoint_inactive": "Deliveries to an inactive or deleted endpoint cannot be retried",
+      "retry_disabled": "This endpoint is inactive, so deliveries cannot be retried. Resume it first.",
+      "auto_disabled": "Auto-stopped",
+      "auto_disabled_at": "Stopped automatically on {date} after repeated failures",
+      "resume": "Resume",
+      "resumed": "Webhook endpoint resumed",
+      "resume_failed": "Failed to resume",
+      "url_max": "Enter no more than 1000 characters",
+      "refresh_deliveries": "Refresh delivery log",
+      "failure_reason": {
+        "http_status": "The endpoint returned a response other than success (2xx)",
+        "timeout": "The endpoint did not respond in time",
+        "invalid_url": "The endpoint URL is not valid",
+        "unresolved_host": "The host name of the endpoint could not be found",
+        "blocked_address": "The endpoint could not be reached because its address is not allowed, such as an internal network address",
+        "tls": "A secure connection to the endpoint could not be established. Check the endpoint’s certificate",
+        "connection": "Could not connect to the endpoint, or the connection was interrupted",
+        "expired": "Delivery was canceled because it could not be sent within 24 hours",
+        "endpoint_stopped": "Delivery was canceled because the endpoint was stopped or deleted",
+        "no_longer_deliverable": "Delivery was canceled because the visibility changed or the item was deleted"
+      }
     }
   }
 }

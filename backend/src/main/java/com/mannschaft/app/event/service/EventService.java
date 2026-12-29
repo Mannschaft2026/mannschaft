@@ -19,6 +19,7 @@ import com.mannschaft.app.event.entity.EventAttendanceMode;
 import com.mannschaft.app.event.entity.EventEntity;
 import com.mannschaft.app.event.entity.EventVisibility;
 import com.mannschaft.app.event.event.EventCreatedEvent;
+import com.mannschaft.app.event.event.EventPublishedReliableEvent;
 import com.mannschaft.app.event.event.EventStatusChangedEvent;
 import com.mannschaft.app.event.repository.EventCheckinRepository;
 import com.mannschaft.app.event.repository.EventRegistrationRepository;
@@ -34,6 +35,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
 
 /**
  * イベントサービス。イベントのCRUD・ステータス遷移・統計を担当する。
@@ -241,6 +244,14 @@ public class EventService {
         entity.publish();
         EventEntity saved = eventRepository.save(entity);
         log.info("イベント公開: eventId={}", eventId);
+
+        // 外部へ知らせる「イベントの公開」（送信 Webhook。F09.9）。公開範囲による可否は受け手が送る直前に
+        // EventWebhookViewService で判定する（発行後に範囲が変わるため、ここでは絞らない）。
+        domainEventPublisher.publish(EventPublishedReliableEvent.of(saved.getId(),
+                saved.getScopeType() == EventScopeType.TEAM ? saved.getScopeId() : null,
+                saved.getScopeType() == EventScopeType.ORGANIZATION ? saved.getScopeId() : null,
+                Instant.now()));
+
         return toDetailResponseWithRsvp(saved);
     }
 
