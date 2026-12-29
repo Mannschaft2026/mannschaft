@@ -124,9 +124,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', mocks.rawFetch)
 })
 
-describe('F2b の対象画面が台帳どおり 28 件ある', () => {
-  it('台帳から 28 件を拾える', () => {
-    expect(F2B_FILES).toHaveLength(28)
+describe('F2b の対象画面が台帳どおり 29 件ある（CMP-261226-0551 で提出の画面が増えた）', () => {
+  it('台帳から 29 件を拾える', () => {
+    expect(F2B_FILES).toHaveLength(29)
   })
 })
 
