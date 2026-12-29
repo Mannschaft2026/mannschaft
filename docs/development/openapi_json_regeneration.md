@@ -31,6 +31,15 @@ queue では event base の `docs/openapi.json` と checkout 済み head を HTT
 番人は `docs/openapi.json` をタスク入力として宣言しているので（`backend/build.gradle.kts` の `tasks.named<Test>("test")`）、
 再生成すれば前回結果は再利用されない。
 
+### Swagger UI の版（swagger-ui webjar を上げるとき）
+
+swagger-ui の webjar は build-logic（`backend/build-logic/src/main/kotlin/mannschaft.backend-conventions.gradle.kts` の constraints）で
+springdoc の既定より新しい版に上げている。springdoc 2.8.17 は同梱の `springdoc.config.properties` の
+`springdoc.swagger-ui.version` で webjar の場所を探すため、webjar だけを上げると開発環境の `/swagger-ui/index.html` が 404 になる。
+`config/SwaggerUiWebjarVersionEnvironmentPostProcessor` が起動時にクラスパス上の webjar の版をこの設定に入れるので、
+webjar を上げ下げするときは build-logic の版だけを変えればよい（`application.yml` に版を書かない）。
+番人は `SwaggerUiWebjarVersionTest`。本番は `application-prod.yml` で swagger-ui を無効にしている。
+
 ## 手順
 
 ```bash

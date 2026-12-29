@@ -84,6 +84,9 @@ dependencies {
         //   springdoc を DOMPurify 3.4.11 以上の swagger-ui を持ち込む版に上げたら消す。
         //   5.36.0（webjar の最新）同梱の DOMPurify 3.4.17 に残る CVE-2026-144292・CVE-2026-140391（SAFE_FOR_TEMPLATES の回避。
         //   3.4.18 で修正）は、swagger-ui が SAFE_FOR_TEMPLATES を使わず本番で配信しないため owasp-suppression.xml に抑制してある。
+        //   springdoc は同梱の springdoc.config.properties の springdoc.swagger-ui.version（5.32.2）で webjar を探すが、
+        //   SwaggerUiWebjarVersionEnvironmentPostProcessor がクラスパス上の webjar の版をその設定へ入れるので、版はここ1か所で足りる
+        //   （application.yml に版を書かない。番人は SwaggerUiWebjarVersionTest）。
         implementation("org.webjars:swagger-ui") {
             version { require("5.36.0") }
             because("swagger-ui 5.32.2 同梱の DOMPurify 3.3.2 の CVE-2026-65898 などを消す（CMP-261225-2113）")
