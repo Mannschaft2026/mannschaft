@@ -204,3 +204,21 @@ describe('CMP-261227-0758 一覧の取得が重なったときは、最後の取
     expect(wrapper.findComponent({ name: 'LoadingBounce' }).exists()).toBe(false)
   })
 })
+
+describe('CMP-261227-0758 F2: 配布開始の確認に添付の件数を出す', () => {
+  async function message(attachmentCount: number | null | undefined) {
+    api.list.mockResolvedValue({ data: [{ ...item(1, 'DRAFT'), attachmentCount }] })
+    const wrapper = await setup()
+    return (await open(wrapper)).message
+  }
+  const base = '「Draft title」の配布を開始しますか？'
+
+  it('件数があれば出し、0件なら添付なしと出す', async () => {
+    expect(await message(2)).toBe(`${base}（添付ファイル2件）`)
+    expect(await message(0)).toBe(`${base}（添付ファイルなし）`)
+  })
+
+  it.each([null, undefined])('件数が%sなら件数の文を出さない', async (count) => {
+    expect(await message(count)).toBe(base)
+  })
+})

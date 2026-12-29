@@ -33,6 +33,8 @@ const m = vi.hoisted(() => ({
   orgMembers: vi.fn(),
   showError: vi.fn(),
   showSuccess: vi.fn(),
+  showWarn: vi.fn(),
+  showInfo: vi.fn(),
 }))
 
 vi.mock('ofetch', async (importOriginal) => ({
@@ -56,6 +58,8 @@ mockNuxtImport('useOrganizationApi', () => () => ({
 mockNuxtImport('useNotification', () => () => ({
   showError: m.showError,
   showSuccess: m.showSuccess,
+  showWarn: m.showWarn,
+  showInfo: m.showInfo,
 }))
 mockNuxtImport('useErrorReport', () => () => ({ captureQuiet: vi.fn() }))
 vi.mock('~/composables/team/useTeamMembers', () => ({
@@ -951,5 +955,152 @@ describe('実機4: 下書きができた後に固定した選択肢は、無効�
       )
     }
     expect(w.get('checkbox-stub').attributes('disabled')).toBe('true')
+  })
+})
+
+describe('F1: 途中で閉じたときは、残ったことを1回だけ知らせる', () => {
+  const unattached = (n: number) =>
+    `下書きは保存済みです。添付が終わっていないファイルが${n}件あります。下書きを開いて確かめてください`
+  const draftOnly = '下書きとして保存しました（まだ回覧していません）'
+  const unknownText = ja.circulation.create.unknown
+  async function close(w: VueWrapper) {
+    await w.setProps({ visible: false })
+    await flushPromises()
+  }
+  function expectNoNotice() {
+    expect(m.showWarn).not.toHaveBeenCalled()
+    expect(m.showInfo).not.toHaveBeenCalled()
+  }
+
+  it('未登録の添付が残るまま閉じたら、件数つきの警告を1回出す', async () => {
+    m.put.mockRejectedValue(serverError(500))
+    const w = await openWithFailure('a.pdf', 'b.pdf')
+    await click(w, 'circulation-create-close')
+    await close(w)
+    expect(m.showWarn).toHaveBeenCalledExactlyOnceWith(unattached(2))
+    expect(m.showInfo).not.toHaveBeenCalled()
+  })
+
+  it('送信中に閉じても、件数つきの警告を出す', async () => {
+    m.presign.mockReturnValueOnce(new Promise(() => {}))
+    const w = await open()
+    await fill(w)
+    await choose(w, file('a.pdf'))
+    await click(w, 'circulation-create-submit')
+    await close(w)
+    expect(m.showWarn).toHaveBeenCalledExactlyOnceWith(unattached(1))
+  })
+
+  it('未登録が0件で配布開始前に閉じたら、下書き保存を知らせる', async () => {
+    m.activate.mockRejectedValue(serverError(500))
+    m.detail.mockResolvedValue({ data: { status: 'DRAFT' } })
+    const w = await open()
+    await fill(w)
+    await click(w, 'circulation-create-submit')
+    await close(w)
+    expect(m.showInfo).toHaveBeenCalledExactlyOnceWith(draftOnly)
+    expect(m.showWarn).not.toHaveBeenCalled()
+  })
+
+  it('配布開始の応答待ちに閉じたときは、下書きとは知らせない', async () => {
+    const pending = deferred<undefined>()
+    m.activate.mockReturnValueOnce(pending.promise)
+    const w = await open()
+    await fill(w)
+    await click(w, 'circulation-create-submit')
+    await close(w)
+    expectNoNotice()
+    pending.resolve(undefined)
+    await flushPromises()
+    expectNoNotice()
+    expect(m.showSuccess).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    [2, ['a.pdf', 'b.pdf']],
+    [0, []],
+  ] as const)('作成の応答待ちに閉じ、後で下書きができたら知らせる（添付%s件）', async (n, names) => {
+    const pending = deferred<{ data: { id: number } }>()
+    m.create.mockReturnValue(pending.promise)
+    const w = await open()
+    await fill(w)
+    if (names.length > 0) await choose(w, ...names.map((name) => file(name)))
+    await click(w, 'circulation-create-submit')
+    await close(w)
+    expectNoNotice()
+    pending.resolve({ data: { id: 77 } })
+    await flushPromises()
+    if (n > 0) expect(m.showWarn).toHaveBeenCalledExactlyOnceWith(unattached(n))
+    else expect(m.showInfo).toHaveBeenCalledExactlyOnceWith(draftOnly)
+  })
+
+  it.each([
+    [400, ja.circulation.create.failed],
+    [503, unknownText],
+  ])('閉じた後で作成の失敗（%s）が分かったら知らせる', async (status, message) => {
+    const pending = deferred<{ data: { id: number } }>()
+    m.create.mockReturnValue(pending.promise)
+    const w = await open()
+    await fill(w)
+    await click(w, 'circulation-create-submit')
+    await close(w)
+    pending.reject(serverError(status))
+    await flushPromises()
+    expect(m.showError).toHaveBeenCalledExactlyOnceWith(message)
+    expectNoNotice()
+  })
+
+  it('下書きができていなければ、閉じても何も知らせない', async () => {
+    const w = await open()
+    await fill(w)
+    await choose(w, file('a.pdf'))
+    await close(w)
+    expectNoNotice()
+  })
+})
+
+describe('F5: 高さの低い画面では全体を1つのスクロールにし、新しい案内を見える位置にする', () => {
+  const scroll = vi.fn()
+  let short = true
+  beforeEach(() => {
+    short = true
+    scroll.mockReset()
+    HTMLElement.prototype.scrollIntoView = scroll
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) => ({ matches: short && query === '(max-height: 500px)' }) as MediaQueryList,
+    )
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('案内の高さ制限は、低い画面では外す', async () => {
+    const w = await open()
+    expect(tid(w, 'circulation-notices').classes()).toEqual(
+      expect.arrayContaining(['[@media(max-height:500px)]:max-h-none', '[@media(max-height:500px)]:overflow-visible']),
+    )
+  })
+
+  it('入力の不足の増減ではスクロールせず、新しい失敗の案内でスクロールする', async () => {
+    m.put.mockRejectedValue(serverError(500))
+    const w = await open()
+    await fill(w)
+    await choose(w, file('a.pdf'))
+    expect(scroll).not.toHaveBeenCalled()
+    await click(w, 'circulation-create-submit')
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
+  })
+
+  it('断ったファイルの案内でもスクロールする', async () => {
+    const w = await open()
+    await choose(w, file('b.zip', 'application/zip'))
+    await flushPromises()
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
+  })
+
+  it('通常の高さではスクロールしない', async () => {
+    short = false
+    const w = await open()
+    await choose(w, file('b.zip', 'application/zip'))
+    await flushPromises()
+    expect(scroll).not.toHaveBeenCalled()
   })
 })

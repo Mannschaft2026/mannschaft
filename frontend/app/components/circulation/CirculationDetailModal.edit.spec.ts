@@ -22,6 +22,7 @@ const m = vi.hoisted(() => ({
   presign: vi.fn(),
   register: vi.fn(),
   put: vi.fn(),
+  warn: vi.fn(),
 }))
 
 vi.mock('ofetch', async (importOriginal) => ({
@@ -43,7 +44,11 @@ mockNuxtImport('useOrganizationApi', () => () => ({
   getMembers: vi.fn().mockResolvedValue({ data: [] }),
 }))
 mockNuxtImport('useSealApi', () => () => ({ getSeals: vi.fn().mockResolvedValue([]) }))
-mockNuxtImport('useNotification', () => () => ({ showError: vi.fn(), showSuccess: vi.fn() }))
+mockNuxtImport('useNotification', () => () => ({
+  showError: vi.fn(),
+  showSuccess: vi.fn(),
+  showWarn: m.warn,
+}))
 mockNuxtImport('useRelativeTime', () => () => ({ relativeTime: () => '' }))
 mockNuxtImport('useAuthStore', () => () => ({ currentUser: { id: 9 } }))
 mockNuxtImport('useErrorReport', () => () => ({ captureQuiet: vi.fn() }))
@@ -702,5 +707,113 @@ describe('実機1: 詳細の案内も、スクロールする本文の外に出�
     await flushPromises()
     expect(content(w).find('[data-testid="attachment-notice"]').exists()).toBe(false)
     expect(footer(w).get('[data-testid="attachment-notice"]').attributes('role')).toBe('alert')
+  })
+})
+
+describe('F1: 添付が終わらないまま閉じたら知らせる', () => {
+  const message = (n: number) =>
+    `添付が終わっていないファイルが${n}件あります。下書きを開いて確かめてください`
+
+  it.each(['送信中', '失敗後'])('%sに閉じたら、件数つきの警告を1回出す', async (state) => {
+    if (state === '送信中') m.presign.mockReturnValueOnce(new Promise(() => {}))
+    else m.put.mockRejectedValueOnce(new Error('network'))
+    const w = await open()
+    await choose(w, '新.pdf')
+    await w.setProps({ visible: false })
+    expect(m.warn).toHaveBeenCalledExactlyOnceWith(message(1))
+  })
+
+  it('残っていなければ、閉じても知らせない', async () => {
+    const w = await open()
+    await choose(w, '新.pdf')
+    await w.setProps({ visible: false })
+    expect(m.warn).not.toHaveBeenCalled()
+  })
+})
+
+describe('F2: 一覧の件数が古くならないよう、添付を変えたら親に知らせる', () => {
+  it('追加と削除の成功で stamped を出す', async () => {
+    const w = await open()
+    await choose(w, '新.pdf')
+    expect(w.emitted('stamped')).toHaveLength(1)
+    await tid(w, 'attachment-delete-1').trigger('click')
+    await tid(w, 'attachment-delete-accept').trigger('click')
+    await flushPromises()
+    expect(w.emitted('stamped')).toHaveLength(2)
+  })
+})
+
+describe('F3: 一覧を取れなくても、送信の状況は見える', () => {
+  it('失敗したファイル・理由・再試行・× を残し、新しい追加はさせない', async () => {
+    m.put.mockRejectedValueOnce(new Error('network'))
+    const w = await open()
+    m.attachments.mockRejectedValueOnce(new Error('network'))
+    await choose(w, '新.pdf')
+    expect(tid(w, 'attachments-load-error').exists()).toBe(true)
+    expect(w.findAll('[data-testid^="circulation-upload-item-"]')).toHaveLength(1)
+    expect(tid(w, 'circulation-upload-failures').text()).toContain('保存先への送信に失敗しました')
+    expect(tid(w, 'attachment-upload-retry').exists()).toBe(true)
+    expect(w.findAll('[data-testid^="circulation-upload-remove-"]')).toHaveLength(1)
+    expect(tid(w, 'circulation-attachment-input').exists()).toBe(false)
+    await tid(w, 'attachment-upload-retry').trigger('click')
+    await flushPromises()
+    expect(m.register).toHaveBeenCalledOnce()
+    expect(tid(w, 'circulation-attachment-input').exists()).toBe(true)
+  })
+})
+
+describe('F4: 削除のときに回覧が無くなっていた', () => {
+  it('追加と同じく「この回覧は見つからない」を出し、やり直しは勧めない', async () => {
+    const w = await open()
+    m.del.mockRejectedValueOnce(apiError(404, 'CIRCULATION_001'))
+    m.detail.mockRejectedValue(apiError(404, 'CIRCULATION_001'))
+    await tid(w, 'attachment-delete-1').trigger('click')
+    await tid(w, 'attachment-delete-accept').trigger('click')
+    await flushPromises()
+    expect(tid(w, 'circulation-detail-not-found').exists()).toBe(true)
+    expect(w.text()).not.toContain('もう一度お試しください')
+  })
+})
+
+describe('F6: 次の操作を始めたら、選べなかったファイルの案内を消す', () => {
+  const rejected = (w: VueWrapper) => tid(w, 'circulation-attachment-rejections')
+
+  it('削除を始めたら消す', async () => {
+    const w = await open()
+    await choose(w, '旧.pdf')
+    expect(rejected(w).exists()).toBe(true)
+    await tid(w, 'attachment-delete-1').trigger('click')
+    expect(rejected(w).exists()).toBe(false)
+  })
+
+  it('再試行を始めたら消す', async () => {
+    m.put.mockRejectedValueOnce(new Error('network'))
+    const w = await open()
+    await choose(w, '新.pdf')
+    await choose(w, '旧.pdf')
+    expect(rejected(w).exists()).toBe(true)
+    await tid(w, 'attachment-upload-retry').trigger('click')
+    expect(rejected(w).exists()).toBe(false)
+    await flushPromises()
+  })
+
+  it('一覧の再試行を始めたら消す', async () => {
+    const w = await open()
+    m.attachments.mockRejectedValueOnce(new Error('network'))
+    const input = w.get('[data-testid="circulation-attachment-input"]')
+    Object.defineProperty(input.element, 'files', {
+      value: [
+        new File(['abc'], '新.pdf', { type: 'application/pdf' }),
+        new File(['abc'], 'b.zip', { type: 'application/zip' }),
+      ],
+      configurable: true,
+    })
+    await input.trigger('change')
+    await flushPromises()
+    expect(tid(w, 'attachments-load-error').exists()).toBe(true)
+    expect(rejected(w).exists()).toBe(true)
+    await tid(w, 'attachments-retry').trigger('click')
+    await flushPromises()
+    expect(rejected(w).exists()).toBe(false)
   })
 })
