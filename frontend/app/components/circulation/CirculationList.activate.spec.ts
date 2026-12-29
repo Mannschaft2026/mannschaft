@@ -140,3 +140,19 @@ describe('CMP-261127-0607 下書き回覧の配布開始', () => {
     await options.accept(); expect(api.success).toHaveBeenCalledWith(dictionary.success)
   })
 })
+
+describe('CMP-261227-0758 作成途中で残った下書きを見せる', () => {
+  it.each([
+    ['COMPLETED', undefined],
+    ['DRAFT', 'DRAFT'],
+    [undefined, undefined],
+  ] as const)('絞り込み %s からは %s で取り直す', async (current, expected) => {
+    const wrapper = await setup()
+    wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', current)
+    await flushPromises()
+    api.list.mockClear()
+    await (wrapper.vm as unknown as { showDrafts: () => Promise<void> | void }).showDrafts()
+    await flushPromises()
+    expect(api.list).toHaveBeenCalledExactlyOnceWith('team', 'scope-slug', { status: expected })
+  })
+})

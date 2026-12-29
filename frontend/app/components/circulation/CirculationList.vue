@@ -160,7 +160,17 @@ function getStatusLabel(status: string): string {
 watch(statusFilter, () => loadItems())
 onMounted(() => loadItems())
 
-defineExpose({ refresh: loadItems })
+/** 作成の途中で残った下書きが必ず見える絞り込みにして、取り直す。 */
+function showDrafts() {
+  if (statusFilter.value !== undefined && statusFilter.value !== 'DRAFT') {
+    // 取り直しは絞り込みの watch が行う。
+    statusFilter.value = undefined
+    return
+  }
+  return loadItems()
+}
+
+defineExpose({ refresh: loadItems, showDrafts })
 </script>
 
 <template>

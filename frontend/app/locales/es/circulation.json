@@ -85,7 +85,8 @@
         "priority": "Prioridad",
         "due_date": "Fecha límite (opcional)",
         "sequential_count": "Número de destinatarios secuenciales (primeros N)",
-        "sequential_count_placeholder": "Introduce el número"
+        "sequential_count_placeholder": "Introduce el número",
+        "attachments": "Archivos adjuntos (opcional)"
       },
       "mode": {
         "SIMULTANEOUS": "Simultánea",
@@ -112,6 +113,17 @@
         "members_load_failed": "No se pudo cargar la lista de miembros",
         "hybrid_needs_two_or_more": "El modo híbrido requiere al menos 2 destinatarios",
         "sequential_count_range": "El número secuencial debe ser al menos 1 y menor que el número de destinatarios (máx. {max})"
+      },
+      "close_as_draft": "Cerrar y conservar como borrador",
+      "drop_and_start": "Quitar los archivos fallidos e iniciar",
+      "retry_upload": "Reintentar solo los fallidos",
+      "retry_activate": "Reintentar el inicio de la circular",
+      "unknown": "No se pudo confirmar si la circular se creó. Si la envía de nuevo podría duplicarse, así que revise primero la lista.",
+      "stalled": {
+        "upload": "El borrador está guardado. Faltan {count} archivo(s) por adjuntar, por lo que la circular aún no se ha iniciado.",
+        "activate": "El borrador está guardado, pero no se pudo iniciar la circular.",
+        "changed": "Otra operación cambió el estado de la circular. Archivos sin adjuntar: {count}. Revise la lista.",
+        "drop_failed": "No se pudieron quitar los archivos fallidos. Vuelva a intentarlo."
       }
     },
     "list": {
@@ -144,6 +156,51 @@
       "status": "Estado",
       "create": "Crear circular",
       "empty": "No hay circulares"
+    },
+    "attachment": {
+      "add": "Añadir archivos",
+      "hint": "Hasta 10 archivos, 20MB cada uno y 50MB en total (imágenes, PDF, texto, CSV y documentos de Office)",
+      "remove_label": "Quitar {name}",
+      "progress": "{done} de {total} archivos adjuntados",
+      "retry": "Reintentar adjuntar",
+      "state": {
+        "pending": "En espera",
+        "uploading": "Subiendo",
+        "registered": "Adjuntado",
+        "failed": "Error"
+      },
+      "rejected": {
+        "count": "{name}: solo puede adjuntar hasta 10 archivos",
+        "size": "{name}: supera el límite de 20MB por archivo",
+        "total": "{name}: supera el límite total de 50MB",
+        "empty": "{name}: no se pueden adjuntar archivos vacíos",
+        "type": "{name}: este tipo de archivo no se puede adjuntar",
+        "duplicate": "{name}: ya existe un archivo con el mismo nombre",
+        "nameTooLong": "{name}: el nombre debe tener 255 caracteres como máximo"
+      },
+      "failure": {
+        "network": "No se pudo conectar. Vuelva a intentarlo.",
+        "storage": "No se pudo enviar el archivo al almacenamiento",
+        "quota": "No hay suficiente espacio. Elimine archivos innecesarios y vuelva a intentarlo.",
+        "restart": "La subida caducó o hubo un conflicto. Al reintentar se volverá a subir.",
+        "state": "El estado de la circular cambió y no se puede adjuntar el archivo",
+        "count": "Demasiados archivos adjuntos",
+        "size": "Supera el tamaño máximo por archivo",
+        "total": "Supera el tamaño total máximo de adjuntos",
+        "type": "Este tipo de archivo no se puede adjuntar",
+        "notFound": "No se encontró la circular y no se puede adjuntar el archivo",
+        "rejected": "No se pudo adjuntar el archivo"
+      },
+      "delete": {
+        "label": "Eliminar {name}",
+        "confirm": "¿Eliminar \"{name}\"? Esta acción no se puede deshacer.",
+        "accept": "Eliminar",
+        "success": "Archivo adjunto eliminado"
+      },
+      "notice": {
+        "changed": "El estado de la circular cambió y se actualizó la vista",
+        "delete_failed": "No se pudo eliminar el archivo adjunto. Vuelva a intentarlo."
+      }
     }
   }
 }

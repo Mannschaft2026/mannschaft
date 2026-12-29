@@ -8,6 +8,11 @@ import type {
 import type { ElectronicSeal } from '~/types/seal'
 import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { isInfrastructureRateLimit } from '~/composables/useApi'
+import {
+  circulationErrorCode,
+  useCirculationAttachmentUpload,
+} from '~/composables/circulation/useCirculationAttachmentUpload'
+import CirculationAttachmentPicker from './CirculationAttachmentPicker.vue'
 
 /**
  * 回覧板 詳細モーダル（③ 詳細モーダル＋押印UI）。
@@ -22,6 +27,7 @@ import { isInfrastructureRateLimit } from '~/composables/useApi'
  *   <li>あて先: `GET /api/v1/circulations/{documentId}/recipients`（表示名なし → メンバー一覧で補完）</li>
  *   <li>コメント: `GET/POST /api/v1/circulations/{documentId}/comments`</li>
  *   <li>添付: `GET /api/v1/circulations/{documentId}/attachments`</li>
+ *   <li>添付の追加・削除（下書きの作成者・管理者）: `POST .../attachments/upload-url`・`POST .../attachments`・`DELETE .../attachments/{attachmentId}`</li>
  *   <li>添付の保存: `GET /api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url`</li>
  *   <li>押印: `POST /api/v1/circulations/{documentId}/stamp`（StampRequest = {sealId, sealVariant?, tiltAngle?, isFlipped?}）</li>
  * </ul>
@@ -59,7 +65,15 @@ const {
   stampDocument,
   skipStamp,
   adminSkipRecipient,
+  deleteAttachment,
 } = useCirculationApi()
+const upload = useCirculationAttachmentUpload()
+const {
+  items: uploadItems,
+  rejections: uploadRejections,
+  uploading,
+  unregistered,
+} = upload
 const { getSeals } = useSealApi()
 const { getMembers: getTeamMembers } = useTeamMembers()
 const { getMembers: getOrganizationMembers } = useOrganizationApi()
@@ -83,6 +97,11 @@ const attachmentsLoadFailed = ref(false)
 const attachmentsRetrying = ref(false)
 /** 保存用 URL を取得中の添付 ID（添付ごとに二重呼び出しを防ぐ）。 */
 const downloadingIds = ref(new Set<number>())
+/** 削除の確認中の添付 ID。 */
+const deleteTarget = ref<number | null>(null)
+const deleting = ref(false)
+/** 添付の追加・削除が通らなかった理由（表示を合わせた後も残す）。 */
+const attachmentNotice = ref<'changed' | 'delete_failed' | null>(null)
 /** userId → displayName の解決マップ（スコープのメンバー一覧 EP で構築）。 */
 const displayNames = ref<Record<number, string>>({})
 
@@ -191,6 +210,87 @@ async function downloadAttachment(attachmentId: number) {
     }
   } finally {
     if (generation === displayGeneration) downloadingIds.value.delete(attachmentId)
+  }
+}
+
+/** 添付の追加・削除は、下書きの作成者本人かスコープの管理者だけ（BE と同じ）。 */
+const canEditAttachments = computed(
+  () => document.value?.status === 'DRAFT'
+    && (props.canManage === true || (currentUserId.value !== null && document.value.createdBy === currentUserId.value)),
+)
+
+/** ほかの画面で状態が変わった。本体と添付を取り直して表示を合わせる。 */
+async function reloadAfterConflict(docId: number) {
+  const generation = displayGeneration
+  attachmentNotice.value = 'changed'
+  emit('stamped')
+  try {
+    const detail = await getScopedCirculation(props.scopeType, props.scopeId, docId)
+    if (generation !== displayGeneration) return
+    document.value = detail.data
+  } catch (err) {
+    if (generation !== displayGeneration) return
+    if (isNotFoundError(err)) notFound.value = true
+    else showError(t('circulation.detail.load_failed'))
+    return
+  }
+  await loadAttachments(docId)
+}
+
+/** 選んだ（または再試行する）添付を送り、一覧を合わせる。 */
+async function sendAttachments() {
+  const docId = props.documentId
+  if (docId === null || uploading.value || !canEditAttachments.value || unregistered.value.length === 0) return
+  const generation = displayGeneration
+  attachmentNotice.value = null
+  const result = await upload.uploadAll(docId)
+  if (result.stale || generation !== displayGeneration) return
+  for (const item of uploadItems.value.filter(i => i.status === 'registered')) upload.remove(item.key)
+  if (result.stateConflict) {
+    upload.reset()
+    await reloadAfterConflict(docId)
+    return
+  }
+  await loadAttachments(docId)
+  if (generation !== displayGeneration) return
+  // 応答が失われただけで登録できていた分は、送り直しの対象から外す（登録後のキーは tmp/ を除いたもの）。
+  const registeredKeys = new Set(attachments.value.map(a => a.fileKey))
+  for (const item of [...uploadItems.value]) {
+    if (item.registrationUnknown && item.fileKey && registeredKeys.has(item.fileKey.replace(/^tmp\//, ''))) {
+      upload.remove(item.key)
+    }
+  }
+}
+
+function addAttachments(files: File[]) {
+  if (uploading.value || !canEditAttachments.value) return
+  upload.addFiles(files, attachments.value.map(a => ({ name: a.originalFilename ?? '', size: a.fileSize ?? 0 })))
+  sendAttachments()
+}
+
+async function confirmDelete(attachmentId: number) {
+  const docId = props.documentId
+  if (docId === null || deleting.value || !canEditAttachments.value) return
+  const generation = displayGeneration
+  deleting.value = true
+  attachmentNotice.value = null
+  try {
+    await deleteAttachment(docId, attachmentId)
+    if (generation !== displayGeneration) return
+    showSuccess(t('circulation.attachment.delete.success'))
+    await loadAttachments(docId)
+  } catch (err) {
+    if (generation !== displayGeneration) return
+    const code = circulationErrorCode(err)
+    if (code === 'CIRCULATION_005' || code === 'CIRCULATION_020') await reloadAfterConflict(docId)
+    // すでに消えていた。一覧を合わせるだけでよい。
+    else if (code === 'CIRCULATION_003') await loadAttachments(docId)
+    else attachmentNotice.value = 'delete_failed'
+  } finally {
+    if (generation === displayGeneration) {
+      deleting.value = false
+      deleteTarget.value = null
+    }
   }
 }
 
@@ -462,6 +562,10 @@ watch(
     // 取得中の表示状態は前の表示のもの。持ち越さない。
     downloadingIds.value.clear()
     attachmentsRetrying.value = false
+    upload.reset()
+    deleteTarget.value = null
+    deleting.value = false
+    attachmentNotice.value = null
     if (isVisible && docId !== null) {
       loadAll()
     }
@@ -471,6 +575,7 @@ watch(
 
 onBeforeUnmount(() => {
   displayGeneration++
+  upload.reset()
 })
 </script>
 
@@ -658,7 +763,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 添付 -->
-      <div v-if="attachments.length > 0 || attachmentsLoadFailed">
+      <div v-if="attachments.length > 0 || attachmentsLoadFailed || canEditAttachments || attachmentNotice">
         <h3 class="mb-2 text-sm font-semibold">{{ t('circulation.detail.attachments') }}</h3>
         <div v-if="attachmentsLoadFailed" data-testid="attachments-load-error" role="alert" class="flex flex-wrap items-center gap-2 text-sm text-red-600">
           <span>{{ t('circulation.detail.attachment.list_failed') }}</span>
@@ -672,7 +777,8 @@ onBeforeUnmount(() => {
           />
         </div>
         <ul v-else class="flex flex-col gap-1">
-          <li v-for="a in attachments" :key="a.id">
+          <li v-for="a in attachments" :key="a.id" class="flex flex-col gap-1">
+            <div class="flex items-center gap-2">
             <!-- 処理中も disabled にしない（キーボードのフォーカスを失わせない）。二重呼び出しは関数側で止める。 -->
             <button
               type="button"
@@ -691,8 +797,50 @@ onBeforeUnmount(() => {
               </span>
               <i v-else class="pi pi-download shrink-0 text-surface-400" aria-hidden="true" />
             </button>
+            <button
+              v-if="canEditAttachments"
+              type="button"
+              :data-testid="`attachment-delete-${a.id}`"
+              :aria-label="t('circulation.attachment.delete.label', { name: attachmentName(a) })"
+              class="min-h-11 min-w-11 shrink-0 rounded-lg border border-surface-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+              @click="deleteTarget = a.id"
+            >
+              <i class="pi pi-trash" aria-hidden="true" />
+            </button>
+            </div>
+            <div v-if="canEditAttachments && deleteTarget === a.id" class="rounded-lg border border-surface-300 p-3 text-sm" data-testid="attachment-delete-confirm">
+              <p class="break-all">{{ t('circulation.attachment.delete.confirm', { name: attachmentName(a) }) }}</p>
+              <div class="flex justify-end gap-2">
+                <Button :label="t('circulation.detail.cancel')" text :disabled="deleting" @click="deleteTarget = null" />
+                <Button data-testid="attachment-delete-accept" :label="t('circulation.attachment.delete.accept')" severity="danger" :loading="deleting" @click="confirmDelete(a.id)" />
+              </div>
+            </div>
           </li>
         </ul>
+        <p v-if="attachmentNotice" role="alert" class="mt-1 text-sm text-red-600" data-testid="attachment-notice">
+          {{ t(`circulation.attachment.notice.${attachmentNotice}`) }}
+        </p>
+        <!-- 一覧を取れていない間は、件数や同名を確かめられないので足させない。 -->
+        <div v-if="canEditAttachments && !attachmentsLoadFailed" class="mt-2 flex flex-col gap-2">
+          <CirculationAttachmentPicker
+            :items="uploadItems"
+            :rejections="uploadRejections"
+            :uploading="uploading"
+            :can-add="!uploading"
+            :can-remove="!uploading"
+            @add="addAttachments"
+            @remove="upload.remove($event)"
+          />
+          <Button
+            v-if="!uploading && unregistered.length > 0"
+            data-testid="attachment-upload-retry"
+            :label="t('circulation.attachment.retry')"
+            icon="pi pi-refresh"
+            class="min-h-11 self-start"
+            outlined
+            @click="sendAttachments"
+          />
+        </div>
       </div>
 
       <!-- コメント -->

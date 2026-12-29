@@ -85,7 +85,8 @@
         "priority": "Priority",
         "due_date": "Due date (optional)",
         "sequential_count": "Number of sequential recipients (first N)",
-        "sequential_count_placeholder": "Enter count"
+        "sequential_count_placeholder": "Enter count",
+        "attachments": "Attachments (optional)"
       },
       "mode": {
         "SIMULTANEOUS": "Simultaneous",
@@ -112,6 +113,17 @@
         "members_load_failed": "Failed to load the member list",
         "hybrid_needs_two_or_more": "Hybrid mode requires at least 2 recipients",
         "sequential_count_range": "Sequential count must be at least 1 and less than the recipient count (max {max})"
+      },
+      "close_as_draft": "Close and keep as draft",
+      "drop_and_start": "Remove failed files and start",
+      "retry_upload": "Retry failed files only",
+      "retry_activate": "Retry starting the circulation",
+      "unknown": "Could not confirm whether the circulation was created. Sending again may create a duplicate, so check the list first.",
+      "stalled": {
+        "upload": "The draft is saved. {count} file(s) are not attached, so the circulation has not started.",
+        "activate": "The draft is saved, but the circulation could not be started.",
+        "changed": "The circulation status was changed by another operation. {count} file(s) are not attached. Check the list.",
+        "drop_failed": "Could not remove the failed files. Please try again."
       }
     },
     "list": {
@@ -144,6 +156,51 @@
       "status": "Status",
       "create": "Create circulation",
       "empty": "No circulations"
+    },
+    "attachment": {
+      "add": "Add files",
+      "hint": "Up to 10 files, 20MB each, 50MB in total (images, PDF, text, CSV, Office documents)",
+      "remove_label": "Remove {name}",
+      "progress": "{done} of {total} files attached",
+      "retry": "Retry attaching",
+      "state": {
+        "pending": "Waiting",
+        "uploading": "Uploading",
+        "registered": "Attached",
+        "failed": "Failed"
+      },
+      "rejected": {
+        "count": "{name}: you can attach up to 10 files",
+        "size": "{name}: exceeds the 20MB per-file limit",
+        "total": "{name}: exceeds the 50MB total limit",
+        "empty": "{name}: empty files cannot be attached",
+        "type": "{name}: this file type cannot be attached",
+        "duplicate": "{name}: a file with the same name already exists",
+        "nameTooLong": "{name}: the file name must be 255 characters or fewer"
+      },
+      "failure": {
+        "network": "Could not connect. Please retry.",
+        "storage": "Failed to send the file to storage",
+        "quota": "Not enough storage space. Delete unneeded files and retry.",
+        "restart": "The upload expired or conflicted. Retrying will upload it again.",
+        "state": "The circulation status changed, so the file cannot be attached",
+        "count": "Too many attachments",
+        "size": "Exceeds the per-file size limit",
+        "total": "Exceeds the total attachment size limit",
+        "type": "This file type cannot be attached",
+        "notFound": "The circulation was not found, so the file cannot be attached",
+        "rejected": "Could not attach the file"
+      },
+      "delete": {
+        "label": "Delete {name}",
+        "confirm": "Delete \"{name}\"? This cannot be undone.",
+        "accept": "Delete",
+        "success": "Attachment deleted"
+      },
+      "notice": {
+        "changed": "The circulation status changed, so the view was updated",
+        "delete_failed": "Could not delete the attachment. Please try again."
+      }
     }
   }
 }

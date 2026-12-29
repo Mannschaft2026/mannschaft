@@ -85,7 +85,8 @@
         "priority": "우선순위",
         "due_date": "마감일 (선택)",
         "sequential_count": "순번 회람 인원수 (첫 N 명)",
-        "sequential_count_placeholder": "인원수 입력"
+        "sequential_count_placeholder": "인원수 입력",
+        "attachments": "첨부파일(선택)"
       },
       "mode": {
         "SIMULTANEOUS": "동시",
@@ -112,6 +113,17 @@
         "members_load_failed": "멤버 목록을 불러오지 못했습니다",
         "hybrid_needs_two_or_more": "하이브리드 모드는 수신자를 2명 이상 선택하세요",
         "sequential_count_range": "순번 회람 인원수는 1 이상 수신자 수 미만이어야 합니다 (최대 {max})"
+      },
+      "close_as_draft": "초안으로 두고 닫기",
+      "drop_and_start": "실패한 파일을 빼고 회람 시작",
+      "retry_upload": "실패한 파일만 다시 시도",
+      "retry_activate": "회람 시작 다시 시도",
+      "unknown": "회람이 생성되었는지 확인할 수 없습니다. 다시 보내면 중복될 수 있으니 먼저 목록을 확인해 주세요.",
+      "stalled": {
+        "upload": "초안은 저장되었습니다. {count}개가 첨부되지 않아 회람은 아직 시작하지 않았습니다.",
+        "activate": "초안은 저장되었지만 회람을 시작하지 못했습니다.",
+        "changed": "다른 작업으로 회람 상태가 바뀌었습니다. 미첨부는 {count}개입니다. 목록에서 확인해 주세요.",
+        "drop_failed": "실패한 파일을 제외하지 못했습니다. 다시 시도해 주세요."
       }
     },
     "list": {
@@ -144,6 +156,51 @@
       "status": "상태",
       "create": "회람 작성",
       "empty": "회람이 없습니다"
+    },
+    "attachment": {
+      "add": "파일 추가",
+      "hint": "최대 10개, 파일당 20MB, 합계 50MB까지(이미지, PDF, 텍스트, CSV, Office 문서)",
+      "remove_label": "{name} 제외",
+      "progress": "{total}개 중 {done}개를 첨부했습니다",
+      "retry": "첨부 다시 시도",
+      "state": {
+        "pending": "전송 대기",
+        "uploading": "전송 중",
+        "registered": "첨부 완료",
+        "failed": "실패"
+      },
+      "rejected": {
+        "count": "{name}: 첨부는 10개까지 가능합니다",
+        "size": "{name}: 파일당 상한(20MB)을 초과합니다",
+        "total": "{name}: 합계 상한(50MB)을 초과합니다",
+        "empty": "{name}: 빈 파일은 첨부할 수 없습니다",
+        "type": "{name}: 첨부할 수 없는 형식입니다",
+        "duplicate": "{name}: 같은 이름의 파일이 있습니다",
+        "nameTooLong": "{name}: 파일 이름은 255자 이내여야 합니다"
+      },
+      "failure": {
+        "network": "통신할 수 없습니다. 다시 시도해 주세요",
+        "storage": "저장소로 전송하지 못했습니다",
+        "quota": "저장 용량이 부족합니다. 불필요한 파일을 삭제한 뒤 다시 시도해 주세요",
+        "restart": "업로드가 만료되었거나 충돌했습니다. 다시 시도하면 업로드부터 다시 합니다",
+        "state": "회람 상태가 바뀌어 첨부할 수 없습니다",
+        "count": "첨부 개수 상한을 초과했습니다",
+        "size": "파일당 용량 상한을 초과했습니다",
+        "total": "첨부 합계 용량 상한을 초과했습니다",
+        "type": "첨부할 수 없는 형식입니다",
+        "notFound": "회람을 찾을 수 없어 첨부할 수 없습니다",
+        "rejected": "첨부하지 못했습니다"
+      },
+      "delete": {
+        "label": "{name} 삭제",
+        "confirm": "\"{name}\"을(를) 삭제할까요? 되돌릴 수 없습니다.",
+        "accept": "삭제",
+        "success": "첨부파일을 삭제했습니다"
+      },
+      "notice": {
+        "changed": "회람 상태가 바뀌어 화면을 갱신했습니다",
+        "delete_failed": "첨부파일을 삭제하지 못했습니다. 다시 시도해 주세요."
+      }
     }
   }
 }

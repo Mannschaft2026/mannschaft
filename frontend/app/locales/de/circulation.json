@@ -85,7 +85,8 @@
         "priority": "Priorität",
         "due_date": "Fälligkeitsdatum (optional)",
         "sequential_count": "Anzahl sequenzieller Empfänger (erste N)",
-        "sequential_count_placeholder": "Anzahl eingeben"
+        "sequential_count_placeholder": "Anzahl eingeben",
+        "attachments": "Anhänge (optional)"
       },
       "mode": {
         "SIMULTANEOUS": "Gleichzeitig",
@@ -112,6 +113,17 @@
         "members_load_failed": "Mitgliederliste konnte nicht geladen werden",
         "hybrid_needs_two_or_more": "Der Hybridmodus erfordert mindestens 2 Empfänger",
         "sequential_count_range": "Die sequenzielle Anzahl muss mindestens 1 und kleiner als die Empfängeranzahl sein (max. {max})"
+      },
+      "close_as_draft": "Schließen und als Entwurf behalten",
+      "drop_and_start": "Fehlgeschlagene Dateien entfernen und starten",
+      "retry_upload": "Nur fehlgeschlagene Dateien wiederholen",
+      "retry_activate": "Start des Umlaufs wiederholen",
+      "unknown": "Es konnte nicht bestätigt werden, ob der Umlauf erstellt wurde. Erneutes Senden kann zu Duplikaten führen. Bitte prüfen Sie zuerst die Liste.",
+      "stalled": {
+        "upload": "Der Entwurf ist gespeichert. {count} Datei(en) sind nicht angehängt, daher wurde der Umlauf noch nicht gestartet.",
+        "activate": "Der Entwurf ist gespeichert, aber der Umlauf konnte nicht gestartet werden.",
+        "changed": "Der Status des Umlaufs wurde durch einen anderen Vorgang geändert. Nicht angehängt: {count}. Bitte prüfen Sie die Liste.",
+        "drop_failed": "Die fehlgeschlagenen Dateien konnten nicht entfernt werden. Bitte erneut versuchen."
       }
     },
     "list": {
@@ -144,6 +156,51 @@
       "status": "Status",
       "create": "Umlauf erstellen",
       "empty": "Keine Umläufe"
+    },
+    "attachment": {
+      "add": "Dateien hinzufügen",
+      "hint": "Bis zu 10 Dateien, je 20MB, insgesamt 50MB (Bilder, PDF, Text, CSV, Office-Dokumente)",
+      "remove_label": "{name} entfernen",
+      "progress": "{done} von {total} Dateien angehängt",
+      "retry": "Anhängen wiederholen",
+      "state": {
+        "pending": "Wartet",
+        "uploading": "Wird hochgeladen",
+        "registered": "Angehängt",
+        "failed": "Fehlgeschlagen"
+      },
+      "rejected": {
+        "count": "{name}: Es sind höchstens 10 Anhänge möglich",
+        "size": "{name}: überschreitet das Limit von 20MB pro Datei",
+        "total": "{name}: überschreitet das Gesamtlimit von 50MB",
+        "empty": "{name}: Leere Dateien können nicht angehängt werden",
+        "type": "{name}: Dieser Dateityp kann nicht angehängt werden",
+        "duplicate": "{name}: Eine Datei mit diesem Namen ist bereits vorhanden",
+        "nameTooLong": "{name}: Der Dateiname darf höchstens 255 Zeichen lang sein"
+      },
+      "failure": {
+        "network": "Keine Verbindung. Bitte erneut versuchen.",
+        "storage": "Die Datei konnte nicht an den Speicher gesendet werden",
+        "quota": "Nicht genügend Speicherplatz. Löschen Sie nicht benötigte Dateien und versuchen Sie es erneut.",
+        "restart": "Der Upload ist abgelaufen oder es gab einen Konflikt. Beim Wiederholen wird neu hochgeladen.",
+        "state": "Der Status des Umlaufs hat sich geändert, die Datei kann nicht angehängt werden",
+        "count": "Zu viele Anhänge",
+        "size": "Überschreitet die maximale Größe pro Datei",
+        "total": "Überschreitet die maximale Gesamtgröße der Anhänge",
+        "type": "Dieser Dateityp kann nicht angehängt werden",
+        "notFound": "Der Umlauf wurde nicht gefunden, die Datei kann nicht angehängt werden",
+        "rejected": "Die Datei konnte nicht angehängt werden"
+      },
+      "delete": {
+        "label": "{name} löschen",
+        "confirm": "„{name}“ löschen? Dies kann nicht rückgängig gemacht werden.",
+        "accept": "Löschen",
+        "success": "Anhang gelöscht"
+      },
+      "notice": {
+        "changed": "Der Status des Umlaufs hat sich geändert, die Ansicht wurde aktualisiert",
+        "delete_failed": "Der Anhang konnte nicht gelöscht werden. Bitte erneut versuchen."
+      }
     }
   }
 }
