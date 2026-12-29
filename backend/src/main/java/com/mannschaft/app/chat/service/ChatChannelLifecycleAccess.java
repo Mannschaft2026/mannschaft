@@ -21,13 +21,19 @@ class ChatChannelLifecycleAccess {
 
     ChatChannelMutationScope.Snapshot capture(ChatChannelEntity channel) {
         ChatChannelMutationScope scope = ChatChannelMutationScope.of(channel);
-        long generation = scope.lifecycleKind() == null || !scope.hasValidParent() ? 0L
+        return new ChatChannelMutationScope.Snapshot(channel.getId(), scope, captureGeneration(scope));
+    }
+
+    long captureGeneration(ChatChannelMutationScope scope) {
+        return scope.lifecycleKind() == null || !scope.hasValidParent() ? 0L
                 : lifecycleLockService.readGeneration(scope.lifecycleKind(), scope.lifecycleId());
-        return new ChatChannelMutationScope.Snapshot(channel.getId(), scope, generation);
     }
 
     void requireParentPresent(ChatChannelMutationScope.Snapshot snapshot, ErrorCode notFound) {
-        ChatChannelMutationScope scope = snapshot.scope();
+        requireParentPresent(snapshot.scope(), notFound);
+    }
+
+    void requireParentPresent(ChatChannelMutationScope scope, ErrorCode notFound) {
         if (!scope.hasValidParent()) {
             throw new BusinessException(notFound);
         }

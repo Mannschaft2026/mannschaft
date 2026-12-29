@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { EXTENDED_SCOPE_PROFILE_COMPONENTS } from '~/utils/extendedScopeWidgets'
 import dayjs from 'dayjs'
+import { formatCalendarMonth, formatInstantDate } from '~/utils/localDate'
 import type { FetchError } from 'ofetch'
 import type { PublicUserPostSummary, PublicUserProfile, SpringPage } from '~/types/public'
 
@@ -22,7 +23,7 @@ const authStore = useAuthStore()
 const extendedScopeOpen = useExtendedScopeOpen()
 const ExtendedPersonReportDialog = EXTENDED_SCOPE_PROFILE_COMPONENTS['person-report-dialog']
 const route = useRoute()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { fetchPublicUserProfile, fetchPublicUserPosts } = usePublicApi()
 const { userTimezone } = useDatetime()
 
@@ -119,13 +120,10 @@ function postDetailHref(post: PublicUserPostSummary): string | null {
     : null
 }
 
-/** "YYYY-MM-DD" 形式の日付を年月表示に変換する（例: "2024年3月"）。 */
+/** "YYYY-MM-DD" 形式の日付を表示言語の年月に変換する（例: "2024年3月" / "March 2024"）。 */
 function formatMemberSince(dateStr: string): string {
-  const d = dayjs.tz(dateStr, userTimezone.value)
-  if (!d.isValid()) return dateStr
-  return t('public.userProfile.memberSince', {
-    date: `${d.year()}年${d.month() + 1}月`,
-  })
+  const date = formatCalendarMonth(dateStr, locale.value)
+  return date ? t('public.userProfile.memberSince', { date }) : dateStr
 }
 </script>
 
@@ -183,7 +181,7 @@ function formatMemberSince(dateStr: string): string {
             <p class="text-xs text-surface-500">
               {{ post.scopeName }}
               &middot;
-              {{ dayjs.tz(post.createdAt, userTimezone).format('YYYY/MM/DD') }}
+              {{ formatInstantDate(dayjs.tz(post.createdAt, userTimezone).toDate(), locale, userTimezone) }}
             </p>
           </NuxtLink>
           <!-- 公開ページへ辿れない投稿（非公開組織の投稿など）はリンクを張らない -->
@@ -192,7 +190,7 @@ function formatMemberSince(dateStr: string): string {
             <p class="text-xs text-surface-500">
               {{ post.scopeName }}
               &middot;
-              {{ dayjs.tz(post.createdAt, userTimezone).format('YYYY/MM/DD') }}
+              {{ formatInstantDate(dayjs.tz(post.createdAt, userTimezone).toDate(), locale, userTimezone) }}
             </p>
           </div>
         </li>

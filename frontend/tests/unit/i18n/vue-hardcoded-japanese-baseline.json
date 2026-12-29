@@ -22,16 +22,6 @@
   "pages/activities/[id].vue": { "template": 0, "script": 1 },
   "pages/committees/[id]/index.vue": { "template": 1, "script": 1 },
   "pages/corkboard/index.vue": { "template": 3, "script": 1 },
-  "pages/me/recruitment-feed.vue": { "template": 0, "script": 1 },
   "pages/my/school-attendance/[studentUserId].vue": { "template": 0, "script": 1 },
-  "pages/product.vue": { "template": 1, "script": 0 },
-  "pages/public/organizations/[slug]/posts/[postId].vue": { "template": 0, "script": 1 },
-  "pages/public/teams/[slug]/posts/[postId].vue": { "template": 0, "script": 1 },
-  "pages/public/users/[id].vue": { "template": 0, "script": 1 },
-  "pages/shift/[id]/edit.vue": { "template": 0, "script": 8 },
-  "pages/shift/[id]/index.vue": { "template": 0, "script": 7 },
-  "pages/timeline/index.vue": { "template": 1, "script": 0 },
-  "pages/villages/[id]/calendar.vue": { "template": 0, "script": 1 },
-  "pages/villages/[id]/lobby.vue": { "template": 0, "script": 1 },
-  "pages/villages/index.vue": { "template": 0, "script": 1 }
+  "pages/shift/[id]/edit.vue": { "template": 0, "script": 8 }
 }

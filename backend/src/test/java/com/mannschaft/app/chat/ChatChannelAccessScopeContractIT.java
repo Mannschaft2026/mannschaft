@@ -18,6 +18,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import com.mannschaft.app.village.entity.VillageEntity;
 import com.mannschaft.app.village.entity.VillageMembershipEntity;
 import com.mannschaft.app.village.entity.enums.VillageBulletinVisibility;
@@ -30,6 +31,7 @@ import com.mannschaft.app.village.repository.VillageMembershipRepository;
 import com.mannschaft.app.village.repository.VillageRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -43,6 +45,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -115,6 +118,9 @@ class ChatChannelAccessScopeContractIT extends AbstractMySqlIntegrationTest {
     @Autowired
     private ChatChannelStompAccess chatChannelStompAccess;
 
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
     @PersistenceContext
     private EntityManager em;
 
@@ -143,9 +149,12 @@ class ChatChannelAccessScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long eventId;
     private Long eventChatChannelId;
 
+    private TeamOrgFixtureHelper.CommittedTeam committedTeam;
+
     @BeforeEach
     void setUp() {
-        teamAId = insertTeam("認可契約チャットチームA");
+        committedTeam = TeamOrgFixtureHelper.commitTeam(transactionManager, em, "認可契約チャットチームA");
+        teamAId = committedTeam.id();
 
         channelMemberId = insertUser("chat-authz-channel-member@example.com");
         teamOnlyMemberId = insertUser("chat-authz-team-only@example.com");
@@ -273,6 +282,14 @@ class ChatChannelAccessScopeContractIT extends AbstractMySqlIntegrationTest {
         messageRepository.save(ChatMessageEntity.builder()
                 .channelId(eventChatChannelId).senderId(eventScopeMemberId)
                 .body("イベントチャットの本文").build());
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+        if (committedTeam != null) {
+            committedTeam.rollbackAndDelete(transactionManager, em);
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
