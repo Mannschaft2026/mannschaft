@@ -103,6 +103,8 @@ export default defineConfig({
       testIgnore: [
         // 求人の公開データを作るため、廃棄専用 DB を使う専用設定でのみ実行する。
         '**/real/cmp-261127-1119-job-draft.real.spec.ts',
+        // 専用の破棄可能DBを使うコルクボード実機は専用設定で実行する。
+        '**/real/cmp-261105-0350.real.spec.ts',
         '**/real/team-restore-ui.spec.ts',
         // CMP-261224-2207 は稼働モードを切り替えてサービス全体を止めるため、専用サーバー・専用DB の専用設定 playwright-cmp261224-2207.config.ts でのみ実行する。
         '**/real/cmp-261224-2207-maintenance-mode.real.spec.ts',

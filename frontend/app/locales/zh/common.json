@@ -1640,6 +1640,20 @@
     "readOnlyNotice": "管理员和拥有“管理排班”权限的副管理员可以更改这些设置。时薪的查看权限只有管理员可以更改。"
   },
   "corkboard": {
+    "openCreated": "打开已创建的板",
+    "listTitle": "软木板",
+    "boardName": "板名称",
+    "createBoard": "创建板",
+    "nameTooLong": "板名称最多为100个字符",
+    "createError": "无法创建板",
+    "personalBoards": "个人板",
+    "sharedTeams": "团队共享板",
+    "emptyBoards": "没有板",
+    "retryList": "重试",
+    "previousPage": "上一页",
+    "nextPage": "下一页",
+    "refreshList": "从头刷新",
+
     "pin": "固定",
     "unpin": "取消固定",
     "pinned": "已固定",

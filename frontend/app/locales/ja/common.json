@@ -1640,6 +1640,20 @@
     "readOnlyNotice": "この設定は管理者と「シフトの管理」権限を持つ副管理者が変更できます。時給の閲覧許可は管理者だけが変更できます。"
   },
   "corkboard": {
+    "openCreated": "作成したボードを開く",
+    "listTitle": "コルクボード",
+    "boardName": "ボード名",
+    "createBoard": "ボードを作成",
+    "nameTooLong": "ボード名は100文字以内で入力してください",
+    "createError": "ボードの作成に失敗しました",
+    "personalBoards": "個人ボード",
+    "sharedTeams": "所属チームの共有ボード",
+    "emptyBoards": "ボードがありません",
+    "retryList": "再試行",
+    "previousPage": "前へ",
+    "nextPage": "次へ",
+    "refreshList": "先頭から更新",
+
     "pin": "ピン止めする",
     "unpin": "ピン止めを外す",
     "pinned": "ピン止め済み",

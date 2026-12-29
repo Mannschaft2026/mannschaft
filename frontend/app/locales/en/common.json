@@ -1640,6 +1640,20 @@
     "readOnlyNotice": "Administrators and deputy administrators with the \"Manage shifts\" permission can change these settings. Only administrators can change the permission to view hourly rates."
   },
   "corkboard": {
+    "openCreated": "Open created board",
+    "listTitle": "Corkboards",
+    "boardName": "Board name",
+    "createBoard": "Create board",
+    "nameTooLong": "Board name must be at most 100 characters",
+    "createError": "Could not create board",
+    "personalBoards": "Personal boards",
+    "sharedTeams": "Shared team boards",
+    "emptyBoards": "No boards",
+    "retryList": "Retry",
+    "previousPage": "Previous",
+    "nextPage": "Next",
+    "refreshList": "Refresh from start",
+
     "pin": "Pin",
     "unpin": "Unpin",
     "pinned": "Pinned",
