@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261212-0237",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 5699,
+    "sha": "5d6a777736355d1481df4485a6b356d8fa4dff98",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48944942448,
+        "baseEvidenceRunIds": [
+          48945322016
+        ],
+        "fixPr": 5706,
+        "reason": "先行リリースのページ棚卸しと画面→API正本の2ステップが別ブランチと同時期に失敗。#5699 は並行試験のみを変更。#5602 後の一覧の差分は #5706 で再生成済み。"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "11ファイルで待機観測前に対象行を読み直す",
+      "tests": [
+        {
+          "name": "BirthProfileLockWaitObserver",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/BirthProfileLockWaitObserver.java"
+        },
+        {
+          "name": "CommitteeLockWaitObserver",
+          "evidence": "backend/src/test/java/com/mannschaft/app/committee/event/CommitteeLockWaitObserver.java"
+        },
+        {
+          "name": "ConfirmableNotificationLockOrderingConcurrentIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationLockOrderingConcurrentIT.java"
+        },
+        {
+          "name": "ModuleEventNoticeFanoutChunkSinkIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/moduleevent/ModuleEventNoticeFanoutChunkSinkIT.java"
+        },
+        {
+          "name": "RanchDevelopmentPolicyIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/ranch/RanchDevelopmentPolicyIT.java"
+        },
+        {
+          "name": "MarketFinalizeNotificationTransactionIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/service/MarketFinalizeNotificationTransactionIT.java"
+        },
+        {
+          "name": "InviteGenerationConsistencyIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/InviteGenerationConsistencyIT.java"
+        },
+        {
+          "name": "ShiftPublicationReservationIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftPublicationReservationIT.java"
+        },
+        {
+          "name": "ShiftBudgetConsumptionCancelRaceIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConsumptionCancelRaceIT.java"
+        },
+        {
+          "name": "ShiftBudgetFailedEventRetryContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetFailedEventRetryContractIT.java"
+        },
+        {
+          "name": "ShiftBudgetPublicationGenerationIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetPublicationGenerationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "同一メソッド内の読み直しがない観測を検出する",
+      "tests": [
+        {
+          "name": "LockDataObservationGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/LockDataObservationGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "期待値と待機上限を維持し Backend CI を通す",
+      "tests": [
+        {
+          "name": "CMP-261212-0237-review",
+          "evidence": "docs/evidence/CMP-261212-0237-review.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48944942463
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261212-0237-review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テストコードのみの変更で画面とAPIの挙動が変わらない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "並行試験の観測だけを変更し、利用者の操作や導線に変更がない"
+    }
+  },
+  "regressions": [
+    {
+      "description": "対象行を読み直さないロック待ち観測を検出する",
+      "test": "backend/src/test/java/com/mannschaft/app/common/architecture/LockDataObservationGuardTest.java",
+      "redEvidence": "docs/evidence/CMP-261212-0237-review.md",
+      "greenEvidence": "docs/evidence/CMP-261212-0237-review.md"
+    }
+  ]
+}
