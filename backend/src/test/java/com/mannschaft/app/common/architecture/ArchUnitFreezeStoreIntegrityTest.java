@@ -165,11 +165,16 @@ class ArchUnitFreezeStoreIntegrityTest {
     private static final String TYPE = "[\\p{javaJavaIdentifierPart}.$]+";
     private static final String LOCATION = "\\([^\\r\\n]+\\.java:[0-9]+\\)";
     private static final String DEPENDENCY = " \\| dependency: .+ \\[occurrence=[1-9][0-9]*]";
-    /** 第 8 ストアの署名の部品: 参照型は FQN（入れ子は {@code $}）、プリミティブ型は Java の型名。参照型の単純名は拒否する。 */
+    /**
+     * 第 8 ストアの署名の部品: 参照型は FQN（入れ子は {@code $}）、プリミティブ型は Java の型名、配列は
+     * {@code JavaClass#getName()} の表記（{@code [I}・{@code [Ljava.lang.String;}・{@code [[J}。陣立て書 AC-5）。
+     * 参照型の単純名・配列のソース表記（{@code long[]}）は拒否する。
+     */
     private static final String MONEY_QUALIFIED =
         "(?:[a-z][\\p{javaJavaIdentifierPart}$]*\\.)+[\\p{javaJavaIdentifierPart}$]+";
+    private static final String MONEY_ARRAY = "\\[+(?:[ZBCSIJFD]|L" + MONEY_QUALIFIED + ";)";
     private static final String MONEY_PARAMETER =
-        "(?:" + MONEY_QUALIFIED + "|boolean|byte|char|short|int|long|float|double)";
+        "(?:" + MONEY_QUALIFIED + "|boolean|byte|char|short|int|long|float|double|" + MONEY_ARRAY + ")";
     private static final String MONEY_SIGNATURE = MONEY_QUALIFIED + "\\.[\\p{javaJavaIdentifierPart}$]+\\((?:"
         + MONEY_PARAMETER + "(?:, " + MONEY_PARAMETER + ")*)?\\)";
     /** γ の形式（{@code [MONEY-ORPHAN]}）。 */

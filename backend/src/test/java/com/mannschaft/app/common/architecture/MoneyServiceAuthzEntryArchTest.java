@@ -579,18 +579,32 @@ class MoneyServiceAuthzEntryArchTest {
         return result;
     }
 
-    /** 宣言の集合: 自分自身・同じ署名を持つ上位型の宣言・bridge が覆う上位型の宣言。 */
+    /**
+     * 宣言の集合: 自分自身・同じ署名を持つ上位型の宣言・bridge が覆う上位型の宣言。
+     *
+     * <ul>
+     *   <li>static メソッドは継承・上書きの関係に無い独立したメソッドなので、同じ署名でも集合に入れない（検分 高-1）。</li>
+     *   <li>bridge は、対象メソッドの範囲（{@link AuthzTxFacadeRegistryArchTest#effectivePublicMethods}）と同じく
+     *       金銭系 Service 自身とその上位クラスのすべてから探す。親クラスが総称 interface を具体化し、子がそれを継承する場合、
+     *       bridge は親クラスにある（検分 高-2）。</li>
+     * </ul>
+     */
     private static Set<JavaMethod> declarations(JavaClass service, JavaMethod method) {
         Set<JavaMethod> result = new LinkedHashSet<>();
         result.add(method);
         List<JavaClass> supertypes = new ArrayList<>(service.getAllRawInterfaces());
         supertypes.addAll(service.getAllRawSuperclasses());
         addSameSignature(result, supertypes, erasedSignature(method));
-        for (JavaMethod bridge : service.getMethods()) {
-            if (bridge.getModifiers().contains(JavaModifier.BRIDGE) && bridge.getName().equals(method.getName())
-                    && bridge.getMethodCallsFromSelf().stream()
-                        .anyMatch(call -> call.getTarget().resolveMember().map(method::equals).orElse(false))) {
-                addSameSignature(result, supertypes, erasedSignature(bridge));
+        List<JavaClass> bridgeOwners = new ArrayList<>();
+        bridgeOwners.add(service);
+        bridgeOwners.addAll(service.getAllRawSuperclasses());
+        for (JavaClass owner : bridgeOwners) {
+            for (JavaMethod bridge : owner.getMethods()) {
+                if (bridge.getModifiers().contains(JavaModifier.BRIDGE) && bridge.getName().equals(method.getName())
+                        && bridge.getMethodCallsFromSelf().stream()
+                            .anyMatch(call -> call.getTarget().resolveMember().map(method::equals).orElse(false))) {
+                    addSameSignature(result, supertypes, erasedSignature(bridge));
+                }
             }
         }
         return result;
@@ -599,7 +613,8 @@ class MoneyServiceAuthzEntryArchTest {
     private static void addSameSignature(Set<JavaMethod> result, List<JavaClass> supertypes, String signature) {
         for (JavaClass supertype : supertypes) {
             for (JavaMethod candidate : supertype.getMethods()) {
-                if (erasedSignature(candidate).equals(signature)) {
+                if (!candidate.getModifiers().contains(JavaModifier.STATIC)
+                        && erasedSignature(candidate).equals(signature)) {
                     result.add(candidate);
                 }
             }

@@ -119,7 +119,7 @@ API を使うのは現在 Web の FE だけである。スマートフォンに�
 ### 3-5. 機械的なゲート
 
 - 必須チェックのジョブ名「**Compile & Test**」と「**OpenAPI Drift Check**」。改名しない。これらの workflow に `on.pull_request.paths` やジョブ単位の `if:` を足さない
-- ArchUnit の凍結ストア（`backend/src/test/resources/archunit_store/` の8本と `stored.rules`、約13,800行）
+- ArchUnit の凍結ストア（`backend/src/test/resources/archunit_store/` の8本と `stored.rules`、計11,738行・2026-12-29 実測）
 - そのほかの凍結物: 各 `*_freeze.txt`、`# CENSUS_FLOOR`・`# CLASSIFIED_FLOOR`・`# REMOVED` の下限、`DECLARATION_EXCEPTIONS`、`KNOWN_UNPAID_DRIFT`、`FlywayLegacyMigrationBaseline`、上限の定数 `EXPECTED_LINES_*`
 - テストの shard の割当
 
