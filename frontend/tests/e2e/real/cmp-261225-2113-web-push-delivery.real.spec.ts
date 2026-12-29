@@ -3,8 +3,8 @@
  *
  * 画面のログイン（新しい端末からのログイン）で BE が本人へ NEW_DEVICE_LOGIN 通知を作り、
  * NotificationDispatchService → WebPushService が登録済みの購読へ VAPID 署名付きの暗号化 push を送ることを、
- * ローカルの push サービス役（受け手）で確かめる。受け手は本文を購読の鍵で復号し（RFC 8291 aes128gcm）、
- * Authorization の VAPID JWT（RFC 8292・ES256）を VAPID 公開鍵で検証して、結果を received.jsonl に書く。
+ * spec 自身が立てるローカルの push サービス役（helpers/web-push-receiver.ts）で確かめる。受け手は本文を購読の鍵で
+ * 復号し（RFC 8291 aes128gcm）、Authorization の VAPID JWT（RFC 8292・ES256）を BE の VAPID 公開鍵で検証する。
  *
  * - 外の push サービス（FCM 等）には届かない環境を前提に、購読の endpoint をローカルの受け手へ向ける。
  * - FE には購読導線（PushManager.subscribe）が無い（cmp-261029-0620-web-push.real.spec.ts 参照）ので、
@@ -12,21 +12,27 @@
  * - API を使うのは、前提（既知端末のセッションを1つ作るログイン・購読の登録）と後始末だけ。
  *   対象操作（ログイン画面での入力・送信）と結果の確認（通知一覧の表示）は画面で行う。
  *
- * 必要な環境変数（未設定なら skip）:
- *   PUSH_RECEIVER_URL  受け手の URL（例 http://127.0.0.1:18999）。BE から届くこと
- *   PUSH_RECEIVER_DIR  受け手の鍵（keys.json: ua_public / auth / vapid_public）と received.jsonl を置くディレクトリ
+ * 必要な環境変数（未設定なら理由を出して skip）:
+ *   E2E_VAPID_PUBLIC_KEY（無ければ VAPID_PUBLIC_KEY）  BE を起動したときの VAPID_PUBLIC_KEY と同じ値。
+ *     BE に VAPID 鍵が無いと WebPushService は送信しない（警告ログのみ）ので、この spec では確かめられない。
+ *     鍵の組は例えば次で作り、BE に VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY として渡す:
+ *     node -e "const e=require('node:crypto').createECDH('prime256v1');e.generateKeys();console.log('VAPID_PUBLIC_KEY='+e.getPublicKey('base64url','uncompressed')+' VAPID_PRIVATE_KEY='+e.getPrivateKey('base64url'))"
  *   E2E_MYSQL_USER / E2E_MYSQL_PASSWORD  後始末（今回作った通知・refresh token の削除）用
- *   BE は VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY に keys.json の vapid_public / vapid_private を設定して起動しておく。
+ * 任意:
+ *   PUSH_RECEIVER_BIND_HOST  受け手が待ち受けるアドレス（既定 127.0.0.1）
+ *   PUSH_RECEIVER_HOST       購読の endpoint に載せるホスト名（既定は PUSH_RECEIVER_BIND_HOST）。BE がコンテナ内なら
+ *                            BE から届く名前（例 host.docker.internal）にし、BIND_HOST を 0.0.0.0 にする
  */
 import { execSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
+import { startWebPushReceiver, type WebPushReceiver } from './helpers/web-push-receiver'
 
 const BE = process.env.API_BASE_URL ?? 'http://localhost:8080'
-const RECEIVER_URL = process.env.PUSH_RECEIVER_URL ?? ''
-const RECEIVER_DIR = process.env.PUSH_RECEIVER_DIR ?? ''
+const VAPID_PUBLIC_KEY = process.env.E2E_VAPID_PUBLIC_KEY ?? process.env.VAPID_PUBLIC_KEY ?? ''
+const RECEIVER_BIND_HOST = process.env.PUSH_RECEIVER_BIND_HOST ?? '127.0.0.1'
+const RECEIVER_HOST = process.env.PUSH_RECEIVER_HOST ?? RECEIVER_BIND_HOST
 const MYSQL_USER = process.env.E2E_MYSQL_USER ?? ''
 const MYSQL_PASSWORD = process.env.E2E_MYSQL_PASSWORD ?? ''
 const VALKEY_CONTAINER = process.env.E2E_VALKEY_CONTAINER ?? 'mannschaft-valkey'
@@ -38,18 +44,6 @@ const USER = {
 const RUN_TAG = `cmp2113_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
 const KNOWN_FINGERPRINT = `cmp2113-known-${RUN_TAG}`
 const NEW_DEVICE_TITLE = '新しいデバイスからのログイン'
-
-interface ReceivedPush {
-  path: string
-  content_encoding: string | null
-  jwt_ok: boolean
-  jwt_header?: { alg?: string }
-  jwt_claims?: { aud?: string; exp?: number; sub?: string }
-  jwt_error?: string
-  decrypt_ok: boolean
-  plaintext?: string
-  decrypt_error?: string
-}
 
 interface PushPayload {
   title: string
@@ -71,16 +65,6 @@ function deleteNewDeviceRateKey(userId: number): void {
   })
 }
 
-function receivedFor(path: string): ReceivedPush[] {
-  const file = join(RECEIVER_DIR, 'received.jsonl')
-  if (!existsSync(file)) return []
-  return readFileSync(file, 'utf8')
-    .split('\n')
-    .filter((line) => line.trim() !== '')
-    .map((line) => JSON.parse(line) as ReceivedPush)
-    .filter((row) => row.path === path)
-}
-
 async function apiLogin(request: APIRequestContext, deviceFingerprint: string): Promise<{ token: string; userId: number }> {
   const res = await request.post(`${BE}/api/v1/auth/login`, { data: { ...USER, deviceFingerprint } })
   expect(res.status(), '前提: 既知端末のログイン').toBe(200)
@@ -93,27 +77,41 @@ async function apiLogin(request: APIRequestContext, deviceFingerprint: string): 
 test.describe('CMP-261225-2113 AC-4: Web Push の実送信（ローカルの push サービス役で受ける）', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
   test.setTimeout(180_000)
+  test.skip(
+    !VAPID_PUBLIC_KEY,
+    'E2E_VAPID_PUBLIC_KEY（または VAPID_PUBLIC_KEY）が未設定: BE の VAPID 鍵が設定されていない環境では WebPushService が送信しないため、' +
+      '実送信を確かめられない。BE を VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY 付きで起動し、同じ公開鍵を渡すこと',
+  )
+
+  let receiver: WebPushReceiver
+
+  test.beforeAll(async () => {
+    receiver = await startWebPushReceiver({
+      vapidPublicKey: VAPID_PUBLIC_KEY,
+      bindHost: RECEIVER_BIND_HOST,
+      advertisedHost: RECEIVER_HOST,
+    })
+  })
+
+  test.afterAll(async () => {
+    await receiver?.close()
+  })
 
   test('画面から新しい端末でログインすると、暗号化された push が VAPID 署名付きで届き、復号した本文が画面の通知と一致する', async ({
     page,
     request,
   }) => {
-    test.skip(!RECEIVER_URL || !RECEIVER_DIR, 'PUSH_RECEIVER_URL / PUSH_RECEIVER_DIR が未設定（ローカルの push 受け手が要る）')
     test.skip(!MYSQL_USER || !MYSQL_PASSWORD, '後始末用の E2E_MYSQL_USER / E2E_MYSQL_PASSWORD が未設定')
-    const keys = JSON.parse(readFileSync(join(RECEIVER_DIR, 'keys.json'), 'utf8')) as {
-      ua_public: string
-      auth: string
-      vapid_public: string
-    }
     const pushPath = `/push/${RUN_TAG}`
-    const endpoint = `${RECEIVER_URL}${pushPath}`
+    const endpoint = `${receiver.baseUrl}${pushPath}`
+    const receiverUrl = new URL(receiver.baseUrl)
 
     // 前提: 既知端末のセッションを1つ作り（新しい端末の判定は既存セッションがあるときだけ働く）、購読を登録する。
     const known = await apiLogin(request, KNOWN_FINGERPRINT)
     deleteNewDeviceRateKey(known.userId)
     const sub = await request.post(`${BE}/api/v1/push-subscriptions`, {
       headers: { Authorization: `Bearer ${known.token}` },
-      data: { endpoint, p256dhKey: keys.ua_public, authKey: keys.auth, userAgent: `jikki ${RUN_TAG}` },
+      data: { endpoint, p256dhKey: receiver.keys.p256dh, authKey: receiver.keys.auth, userAgent: `jikki ${RUN_TAG}` },
     })
     expect(sub.status(), '前提: 購読の登録').toBeLessThan(300)
 
@@ -127,15 +125,17 @@ test.describe('CMP-261225-2113 AC-4: Web Push の実送信（ローカルの pus
       await page.waitForURL(/\/(my|dashboard)/, { timeout: 30_000 })
 
       // 受け手に届いた push を確かめる。
-      await expect.poll(() => receivedFor(pushPath).length, { timeout: 60_000, intervals: [500, 1_000, 2_000] }).toBeGreaterThan(0)
-      const [push] = receivedFor(pushPath)
-      expect(push!.content_encoding, 'RFC 8291 の aes128gcm').toBe('aes128gcm')
-      expect(push!.jwt_ok, `VAPID JWT が VAPID 公開鍵で検証できる: ${push!.jwt_error ?? ''}`).toBe(true)
-      expect(push!.jwt_header?.alg).toBe('ES256')
-      expect(push!.jwt_claims?.aud, 'aud は endpoint のオリジン（web-push はポートを含めない）').toBe(
-        `${new URL(RECEIVER_URL).protocol}//${new URL(RECEIVER_URL).hostname}`,
+      await expect
+        .poll(() => receiver.received(pushPath).length, { timeout: 60_000, intervals: [500, 1_000, 2_000] })
+        .toBeGreaterThan(0)
+      const [push] = receiver.received(pushPath)
+      expect(push!.contentEncoding, 'RFC 8291 の aes128gcm').toBe('aes128gcm')
+      expect(push!.jwtOk, `VAPID JWT が VAPID 公開鍵で検証できる: ${push!.jwtError ?? ''}`).toBe(true)
+      expect(push!.jwtHeader?.alg).toBe('ES256')
+      expect(push!.jwtClaims?.aud, 'aud は endpoint のオリジン（web-push はポートを含めない）').toBe(
+        `${receiverUrl.protocol}//${receiverUrl.hostname}`,
       )
-      expect(push!.decrypt_ok, `購読の鍵で本文を復号できる: ${push!.decrypt_error ?? ''}`).toBe(true)
+      expect(push!.decryptOk, `購読の鍵で本文を復号できる: ${push!.decryptError ?? ''}`).toBe(true)
       const payload = JSON.parse(push!.plaintext!) as PushPayload
       expect(payload.title).toBe(NEW_DEVICE_TITLE)
       expect(payload.data.action_url).toBe('/settings/security')
