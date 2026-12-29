@@ -570,6 +570,18 @@ describe('送信Webhook', () => {
     expect((formatRadio('GENERIC').element as HTMLInputElement).checked).toBe(true)
   })
 
+  it('編集した後の追加に、前の宛先の値を残さない', async () => {
+    await mount(WebhookOutgoingTab)
+    await click('編集')
+    await click('キャンセル')
+    await click('追加')
+    const inputs = wrapper!.get('form').findAll('input:not([type="radio"]):not([type="checkbox"]), textarea')
+    expect(inputs.map((i) => (i.element as HTMLInputElement).value)).toEqual(['', '', '', ''])
+    await submit()
+    await vi.waitFor(() => expect(text()).toContain('名前は必須です'))
+    expect(posted()).toEqual([])
+  })
+
   describe('署名用の鍵', () => {
     async function create() {
       await mount(WebhookOutgoingTab)
@@ -740,6 +752,15 @@ describe('送信Webhook', () => {
       expect(rowButton(0, '再開')).toBeDefined()
       expect(rowButton(0, '一時停止')).toBeUndefined()
       expect(text()).not.toContain('自動停止')
+    })
+
+    it('確認の窓が閉じきる前に続けて押しても、止めるのは1回だけ', async () => {
+      await mount(WebhookOutgoingTab)
+      await click('一時停止')
+      await asked().accept()
+      await asked().accept()
+      expect(put()).toHaveLength(1)
+      expect(notice.success).toHaveBeenCalledTimes(1)
     })
 
     it('失敗したら知らせ、有効の表示のまま残す', async () => {

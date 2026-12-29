@@ -35,7 +35,7 @@ class WebhookSlackBodyTest {
     @DisplayName("4種類とも、項目は text だけで、名前・種類・題名・日本時間・リンク以外を含まない")
     void 四種類(WebhookEventType type, String scopeType, String title, String headline, String path) throws Exception {
         assertThat(slack(type, scopeType, "青組", title)).isEqualTo(
-                "[青組] " + headline + "\n2026-12-27 00:02（日本時間）\n<https://app.example.test" + path + ">");
+                "[青組] " + headline + "\n発生日時: 2026-12-27 00:02（日本時間）\n<https://app.example.test" + path + ">");
     }
 
     @ParameterizedTest
@@ -79,7 +79,7 @@ class WebhookSlackBodyTest {
     @DisplayName("テスト送信の本文は、テストと分かる")
     void テスト送信() throws Exception {
         assertThat(textOf(factory.createTest("TEAM", "青組", "s", EVENT_ID, AT)))
-                .isEqualTo("[青組] テスト送信\n2026-12-27 00:02（日本時間）\n<https://app.example.test/teams/s>");
+                .isEqualTo("[青組] テスト送信\n発生日時: 2026-12-27 00:02（日本時間）\n<https://app.example.test/teams/s>");
     }
 
     private String slack(WebhookEventType type, String scopeType, String scopeName, String title) throws Exception {

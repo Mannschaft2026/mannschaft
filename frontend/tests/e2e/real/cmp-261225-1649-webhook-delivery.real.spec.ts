@@ -108,7 +108,7 @@ function verifySlack(r: Received, endpoint: Endpoint, expected: { type: string; 
   verifyHeaders(r, endpoint, expected.type)
   const jst = new Date(Date.parse(expected.occurredAt) + 9 * 3_600_000).toISOString().slice(0, 16).replace('T', ' ')
   expect(bodyOf(r)).toEqual({
-    text: `${expected.headline}\n${jst}（日本時間）\n<${new URL(expected.path, process.env.BASE_URL).href}>`,
+    text: `${expected.headline}\n発生日時: ${jst}（日本時間）\n<${new URL(expected.path, process.env.BASE_URL).href}>`,
   })
 }
 /** Slack の記法・リンク・行の区切りを仕込んだ題名と、Slack の本文に入る無害な形。 */

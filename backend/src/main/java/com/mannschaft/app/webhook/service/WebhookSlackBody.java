@@ -41,7 +41,7 @@ final class WebhookSlackBody {
             String text = "[" + plainText(scope.path("name").asText()) + "] "
                     + label(scope.path("type").asText(), body.path("eventType").asText())
                     + (title.isEmpty() ? "" : "「" + title + "」")
-                    + "\n" + OCCURRED_AT.format(Instant.parse(body.path("occurredAt").asText()))
+                    + "\n発生日時: " + OCCURRED_AT.format(Instant.parse(body.path("occurredAt").asText()))
                     + "\n<" + escape(body.path("url").asText()) + ">";
             return JSON.writeValueAsString(Map.of("text", text));
         } catch (JsonProcessingException e) {

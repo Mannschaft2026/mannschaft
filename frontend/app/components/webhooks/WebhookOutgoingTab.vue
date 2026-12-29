@@ -20,7 +20,7 @@ const { t } = useI18n()
 const webhookApi = useWebhookApi()
 const { resolveScopeNumericId } = useScopeNumericId()
 const { success, warn, error: showError } = useNotification()
-const confirmDialog = useConfirm()
+const { confirmAction } = useConfirmDialog()
 const { formatDateTime } = useDatetime()
 
 const scopePrefix = computed(() => props.scopeType === 'TEAM' ? 'team' : 'organization')
@@ -180,7 +180,8 @@ function openCreateEndpoint() {
   editingEndpoint.value = null
   selectedEventTypes.value = []
   selectedFormat.value = 'GENERIC'
-  resetEndpointForm()
+  // 編集で入れた値が初期値として残るので、空で置き換える
+  resetEndpointForm({ values: {} }, { force: true })
   showEndpointDialog.value = true
 }
 
@@ -286,13 +287,12 @@ async function setEndpointActive(ep: WebhookEndpointResponse, isActive: boolean)
 }
 
 function confirmPause(ep: WebhookEndpointResponse) {
-  confirmDialog.require({
+  confirmAction({
     header: t('webhook.outgoing.pause_title'),
     message: t('webhook.outgoing.pause_confirm', { name: ep.name }),
-    icon: 'pi pi-exclamation-triangle',
-    rejectProps: { label: t('button.cancel'), severity: 'secondary', text: true },
-    acceptProps: { label: t('webhook.outgoing.pause'), severity: 'warn' },
-    accept: () => setEndpointActive(ep, false),
+    acceptLabel: t('webhook.outgoing.pause'),
+    rejectLabel: t('button.cancel'),
+    onAccept: () => setEndpointActive(ep, false),
   })
 }
 

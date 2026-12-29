@@ -856,7 +856,7 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
     }
 
     private static String slackEvent(String url) {
-        return "{\"text\":\"[配信チーム] イベントの公開「夏祭り」\\n2001-02-03 13:05（日本時間）\\n<" + url + ">\"}";
+        return "{\"text\":\"[配信チーム] イベントの公開「夏祭り」\\n発生日時: 2001-02-03 13:05（日本時間）\\n<" + url + ">\"}";
     }
 
     private static void assertSigned(LocalHttpsReceiver.Received request) throws Exception {
