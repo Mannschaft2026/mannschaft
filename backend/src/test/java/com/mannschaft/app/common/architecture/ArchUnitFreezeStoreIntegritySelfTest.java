@@ -289,6 +289,9 @@ class ArchUnitFreezeStoreIntegritySelfTest {
         moneyOrphan("com.mannschaft.app.alpha.service.SplitService.split([J, [Ljava.lang.String;, [[J)"),
         moneyOrphan("com.mannschaft.app.alpha.service.SplitService.split([[Lcom.mannschaft.app.alpha.dto.Key$Part;, long)"),
         moneyOrphan("com.mannschaft.app.alpha.service.SplitService.split([Z, [B, [C, [S, [F, [D)"),
+        // 次元数の上限（JVM の 255 次元）ちょうど。
+        moneyOrphan("com.mannschaft.app.alpha.service.SplitService.split(" + "[".repeat(255) + "I)"),
+        moneyOrphan("com.mannschaft.app.alpha.service.SplitService.split(" + "[".repeat(255) + "Ljava.lang.String;)"),
         moneyEntry("com.mannschaft.app.alpha.controller.SplitController.split([Ljava.lang.Long;)",
             "com.mannschaft.app.alpha.service.SplitService.split([I)"));
 
@@ -315,7 +318,14 @@ class ArchUnitFreezeStoreIntegritySelfTest {
             valid.replace("([Ljava.lang.String;)", "([I;)"),
             valid.replace("([Ljava.lang.String;)", "([L;)"),
             valid.replace("([Ljava.lang.String;)", "(I)"),
-            valid.replace("([Ljava.lang.String;)", "([long)"));
+            valid.replace("([Ljava.lang.String;)", "([long)"),
+            // クラス名の先頭が数字（JavaIdentifierStart でない）の参照型配列と通常の FQN（再検分 中-1）。
+            valid.replace("([Ljava.lang.String;)", "([Ljava.lang.0Bad;)"),
+            valid.replace("([Ljava.lang.String;)", "(java.lang.0Bad)"),
+            valid.replace("([Ljava.lang.String;)", "(java.0lang.String)"),
+            // 次元数の上限超え（256 次元。再検分 低-1）。
+            valid.replace("([Ljava.lang.String;)", "(" + "[".repeat(256) + "I)"),
+            valid.replace("([Ljava.lang.String;)", "(" + "[".repeat(256) + "Ljava.lang.String;)"));
         // 正しい配列の行が通ること（拒否が形式未対応による空振りでないこと）を先に確かめる。
         Files.writeString(storeDir.resolve("money-authz"), valid + "\n");
         assertDoesNotThrow(() -> verifyStoreCounts(storeDir, List.of(expectation(MONEY, "money-authz", 1))));

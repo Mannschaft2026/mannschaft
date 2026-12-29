@@ -274,13 +274,16 @@ class TestCollectArchunitDebt(unittest.TestCase):
             money_orphan("com.mannschaft.app.payment.service.SplitService.split([J, [Ljava.lang.String;, [[J)"),
             money_orphan("com.mannschaft.app.billing.SplitService.split([[Lcom.mannschaft.app.billing.Key$Part;, long)"),
             money_orphan("com.mannschaft.app.payment.service.SplitService.split([Z, [B, [C, [S, [F, [D)"),
+            # 次元数の上限（JVM の 255 次元）ちょうど。
+            money_orphan("com.mannschaft.app.payment.service.SplitService.split(" + "[" * 255 + "I)"),
+            money_orphan("com.mannschaft.app.payment.service.SplitService.split(" + "[" * 255 + "Ljava.lang.String;)"),
             money_entry("com.mannschaft.app.team.controller.SplitController.split([Ljava.lang.Long;)",
                         "com.mannschaft.app.payment.service.SplitService.split([I)"),
         ])})
 
         data = self.successful_json(self.run_cli(self.store))
 
-        self.assertEqual(data["MONEY_AUTHZ"], {"total": 5, "domains": {"billing": 1, "payment": 3, "team": 1}})
+        self.assertEqual(data["MONEY_AUTHZ"], {"total": 7, "domains": {"billing": 1, "payment": 5, "team": 1}})
 
     def test_money_rejects_malformed_array_parameter_types(self) -> None:
         """配列のソース表記・セミコロン欠落・単純名・未知の要素型などを拒否する（検分 中-1）。"""
@@ -290,7 +293,11 @@ class TestCollectArchunitDebt(unittest.TestCase):
         (self.store / uuid).write_text(valid + "\n", encoding="utf-8")
         self.successful_json(self.run_cli(self.store))
         for bad in ("java.lang.String[]", "long[]", "[Ljava.lang.String", "[LString;", "[Ljava.lang.String;;",
-                    "[", "[Q", "[II", "[I;", "[L;", "I", "[long"):
+                    "[", "[Q", "[II", "[I;", "[L;", "I", "[long",
+                    # クラス名の先頭が数字の参照型配列と通常の FQN（再検分 中-1）。
+                    "[Ljava.lang.0Bad;", "java.lang.0Bad", "java.0lang.String",
+                    # 次元数の上限超え（256 次元。再検分 低-1）。
+                    "[" * 256 + "I", "[" * 256 + "Ljava.lang.String;"):
             bad_line = valid.replace("([Ljava.lang.String;)", f"({bad})")
             with self.subTest(line=bad_line):
                 self.write_fixture({key: [violation(key)] for key in RULES})
