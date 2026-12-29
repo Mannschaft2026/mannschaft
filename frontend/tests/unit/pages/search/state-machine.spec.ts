@@ -20,7 +20,8 @@ import { useFeatureFlagStore } from '~/stores/featureFlags'
  *   I6 API に最小文字数未満の語を送らない
  *   I7 利用者が指定した種別は、語の有無にかかわらず保たれる（q 無しの URL の type も、送信で使う）
  * 操作は、URL の語の変更・同じ語で種別だけ外す URL・「戻る」・開閉の各遷移・送信・q 無し URL からの送信・
- * 種別タブ・ページ送り・検索候補の選択（有効な語／最小文字数未満の語）。
+ * 種別タブ・ページ送り・検索候補の選択（有効な語／最小文字数未満の語）・入力欄での最初の語の再送信（失敗の後に以前の条件へ戻す）。
+ * I5 は応答の有無にかかわらず各手順の後に確かめる（検分 5 回目 P2-1）。文字数はコードポイントで数える（検分 5 回目 P3）。
  */
 
 interface Pending {
@@ -41,7 +42,16 @@ const search = vi.fn((params: SearchParams) => new Promise<SearchResponse>((reso
 }))
 const route = reactive({ params: {}, query: {} as Record<string, string> })
 
-vi.mock('~/composables/useSearchApi', () => ({ useSearchApi: () => ({ search }) }))
+vi.mock('~/composables/useSearchApi', () => ({
+  useSearchApi: () => ({
+    search,
+    // 表示版は要求した時点の画面の開閉と同じ（BE と FE の開閉が一致する場合。食い違いは view-sync.spec.ts）
+    searchWithView: (params: SearchParams) => {
+      const view = useFeatureFlagStore().closureState === 'open' ? 'OPEN' : 'CLOSED'
+      return Promise.resolve(search(params)).then((data: unknown) => ({ data, view }))
+    },
+  }),
+}))
 mockNuxtImport('useRoute', () => () => route)
 mockNuxtImport('useNotification', () => () => ({ error: vi.fn(), warn: vi.fn(), success: vi.fn(), info: vi.fn() }))
 
@@ -120,14 +130,19 @@ function effective(model: Model, requested: Requested): Requested {
   return requested === 'FILE' && model.closure !== 'open' ? 'ALL' : requested
 }
 
+/** 文字数はコードポイントで数える（BE の codePointCount と同じ） */
+function codePoints(text: string): number {
+  return Array.from(text).length
+}
+
 function keyOf(model: Model): string | null {
-  if (!model.desired || model.desired.q.length < 2) return null
+  if (!model.desired || codePoints(model.desired.q) < 2) return null
   const type = effective(model, model.desired.requested)
   return `${model.desired.q}|${type}|${type === 'ALL' ? 0 : model.desired.page}`
 }
 
 function expectedUrl(model: Model): Record<string, string> | null {
-  if (!model.desired || model.desired.q.length < 2) return null
+  if (!model.desired || codePoints(model.desired.q) < 2) return null
   return model.desired.requested === 'ALL'
     ? { q: model.desired.q }
     : { q: model.desired.q, type: model.desired.requested }
@@ -257,6 +272,21 @@ const noQueryUrlSubmit: Step = {
   },
 }
 
+/**
+ * 入力欄に最初の語（アルファ）を入れ直して送信する（検分 5 回目 P2-1）。表示中の結果と同じ鍵になる場合も、URL は最新の
+ * 要求へ同期する（例: A 表示中にヘッダーから B へ移って B が失敗 → 入力欄で A を再送信）。求めた種別は保つ。
+ */
+const resubmitInitial: Step = {
+  name: '入力欄でアルファを再送信',
+  run: async (ctx) => {
+    if (!ctx.model.desired) return
+    await ctx.wrapper.find('[data-testid="global-search-input"]').setValue('アルファ')
+    ctx.model.desired = { q: 'アルファ', requested: ctx.model.desired.requested, page: 0 }
+    ctx.model.failedKey = null
+    await ctx.wrapper.find('form').trigger('submit')
+  },
+}
+
 function candidateButton(wrapper: Wrapper, text: string) {
   const empty = wrapper.find('[data-testid="global-search-empty"]')
   return empty.exists() ? empty.findAll('button').find((b: DOMWrapper<Element>) => b.text() === text) : undefined
@@ -333,11 +363,12 @@ function checkInvariants(ctx: Ctx, label: string, writes: unknown[], settled: bo
   if (settled && key !== null && model.failedKey !== key) {
     expect(displayed, `${label}: I4 応答を返した後は今の key を表示する`).toBe(true)
   }
-  if (settled && displayed) {
+  // I5 は応答の有無にかかわらず確かめる（利用者の操作は応答を待たずに URL へ同期する。検分 5 回目 P2-1）
+  if (displayed) {
     expect({ ...route.query }, `${label}: I5 URL は最新の利用者の要求`).toEqual(expected)
   }
   for (const call of search.mock.calls) {
-    expect((call[0] as SearchParams).q.length, `${label}: I6 最小文字数未満の語を API に送った`).toBeGreaterThanOrEqual(2)
+    expect(codePoints((call[0] as SearchParams).q), `${label}: I6 最小文字数未満の語を API に送った`).toBeGreaterThanOrEqual(2)
   }
   if (settled && displayed && model.desired!.requested === 'FILE' && open) {
     expect(wrapper.find('[data-testid="global-search-tab-FILE"]').attributes('aria-selected'), `${label}: I7 指定した FILE の詳細`).toBe('true')
@@ -394,7 +425,7 @@ function back(initial: { type?: ContentType }): Step {
 
 const TRANSITIONS = (initial: { type?: ContentType }): Step[] => [
   back(initial), url('チャーリー'), url('チャーリー', 'FILE'), url(ZERO_Q), urlDropType, noQueryUrlSubmit,
-  closure('open'), closure('closed'), closure('unknown'), submit, tabTeam,
+  closure('open'), closure('closed'), closure('unknown'), submit, tabTeam, resubmitInitial,
 ]
 const SECOND = (initial: { type?: ContentType }): Step[] => [
   back(initial), closure('closed'), closure('open'), urlDropType, suggestValid, suggestShort,
@@ -440,6 +471,16 @@ describe('pages/search/index.vue — 検索の状態の総当たり', () => {
     await runScenario({ closure: 'open' }, [noQueryUrlSubmit])
     expect(search).toHaveBeenCalledWith({ q: 'チャーリー', types: ['FILE'], page: 0, size: 20 })
     expect({ ...route.query }).toEqual({ q: 'チャーリー', type: 'FILE' })
+  })
+
+  it('検分 5 回目 P2-1: A 表示中にヘッダーから B へ移って B が失敗 → 入力欄で A を再送信すると、URL は A に戻る', async () => {
+    await runScenario({ closure: 'open' }, [url('ブラボー'), failLatest, resubmitInitial])
+    expect({ ...route.query }).toEqual({ q: 'アルファ' })
+  })
+
+  it('検分 5 回目 P2-1: 閉鎖中の FILE 指定でも同じ（求めた種別は URL に保つ）', async () => {
+    await runScenario({ closure: 'closed', type: 'FILE' }, [url('ブラボー', 'FILE'), failLatest, resubmitInitial])
+    expect({ ...route.query }).toEqual({ q: 'アルファ', type: 'FILE' })
   })
 
   it.each(CASES)('$name', async ({ initial, steps }) => {

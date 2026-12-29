@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import type { ContentType, SearchResult, SearchResponse } from '~/types/search'
 import { CONTENT_TYPES } from '~/types/search'
+import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
 
 definePageMeta({ middleware: 'auth' })
 
 const DETAIL_PAGE_SIZE = 20
-/** 検索語の最小文字数（BE の `GlobalSearchRequest.MIN_QUERY_LENGTH` と同じ） */
+/** 検索語の最小文字数（BE の `GlobalSearchRequest.MIN_QUERY_LENGTH` と同じ。コードポイントで数える） */
 const MIN_QUERY_LENGTH = 2
+/** 表示版の食い違いで検索し直す回数の上限（公開フラグを取り直しても食い違いが続くときは失敗として知らせる） */
+const MAX_VIEW_RETRIES = 1
 
 const { t } = useI18n()
 const route = useRoute()
@@ -16,6 +19,7 @@ const notification = useNotification()
 /** 出してよい種別。閉鎖中・未取得は範囲外の種別（ファイル）を含まない（陣 A4-7 T14） */
 const { isAvailable } = useSearchContentTypes()
 const extendedScopeOpen = useExtendedScopeOpen()
+const { syncClosure } = useExtendedScopeView()
 
 type RequestedType = ContentType | 'ALL'
 
@@ -75,11 +79,13 @@ function typeFromRoute(): RequestedType {
 /**
  * 検索を実行できる語か（唯一の検証。URL 直打ち・送信・タブ・候補選択・候補一覧の表示のすべてがこれを通す）。
  *
+ * 文字数は BE（`codePointCount`）と同じくコードポイントで数える（UTF-16 の長さでは絵文字 1 字が 2 字になる）。
+ *
  * @returns 前後の空白を除いた語。未入力・最小文字数未満は null
  */
 function searchableQuery(text: string | null | undefined): string | null {
   const q = (text ?? '').trim()
-  return q.length >= MIN_QUERY_LENGTH ? q : null
+  return Array.from(q).length >= MIN_QUERY_LENGTH ? q : null
 }
 
 function requestFromRoute(): SearchRequest {
@@ -99,8 +105,8 @@ const lastView = ref<SearchView | null>(null)
 /** 進行中の検索（世代番号と鍵）。応答は、世代と鍵がともに今のものと一致するときだけ受け取る */
 const pending = ref<{ seq: number; key: SearchKey } | null>(null)
 let searchSeq = 0
-/** 画面自身の router.replace による URL 変化中か（ウォッチャが編集中の入力を上書きしないため） */
-let selfNavigating = false
+/** 画面自身の router.replace による URL 変化の数（0 でなければ、ウォッチャは編集中の入力を上書きしない） */
+let selfNavigations = 0
 
 /** 表示する結果。今の鍵の結果でなければ表示しない（前の検索の結果・件数・ページ送りを出さない） */
 const view = computed<SearchView | null>(() =>
@@ -133,29 +139,85 @@ function countsKeyOf(q: string): string {
   return `${q}|${extendedScopeOpen.value ? 'open' : 'closed'}`
 }
 
-/** 鍵の検索を始める。進行中の別の検索の応答は世代番号で捨てる。 */
-async function startSearch(key: SearchKey) {
+function urlQueryOf(target: SearchRequest): Record<string, string> {
+  return target.requested !== 'ALL' ? { q: target.q, type: target.requested } : { q: target.q }
+}
+
+/** URL を要求に書き換える。求めた種別は閉鎖中・未取得でも書き戻す（type=FILE を消さない）。編集中の入力値は使わない */
+async function writeUrl(target: SearchRequest) {
+  selfNavigations++
+  try {
+    await router.replace({ query: urlQueryOf(target) })
+    await nextTick()
+  } finally {
+    selfNavigations--
+  }
+}
+
+/**
+ * 利用者の操作（送信・タブ・候補選択・ページ送り）の後に、URL を最新の要求へ同期する（Codex 検分 5 回目 P2-1）。
+ * 鍵が変わったか・表示中の結果をそのまま使うか・検索が進行中かにかかわらず呼ぶ（例: A 表示中にヘッダーから B へ移って
+ * B が失敗した後、入力欄で A を再送信すると、表示中の A の結果を使うので検索は走らないが、URL は B から A へ戻す）。
+ */
+function syncUrlToRequest() {
+  const latest = request.value
+  if (searchableQuery(latest.q) === null) return
+  const wanted = urlQueryOf(latest)
+  if (route.query.q === wanted.q && (route.query.type ?? undefined) === wanted.type) return
+  writeUrl(latest).catch((error: unknown) => {
+    // URL の更新の失敗は検索の結果に影響しないが、握りつぶさずに残す
+    console.error('[globalSearch] URL の更新に失敗', error)
+  })
+}
+
+/** 表示版の食い違い（BE が絞り込みに使った開閉と、検索を始めたときの画面の開閉）。一致すれば null */
+function viewMismatch(expected: ExtendedScopeView, views: Array<ExtendedScopeView | null>): ExtendedScopeView | 'missing' | null {
+  for (const view of views) {
+    if (view === null) return 'missing'
+    if (view !== expected) return view
+  }
+  return null
+}
+
+/**
+ * 鍵の検索を始める。進行中の別の検索の応答は世代番号で捨てる。
+ *
+ * 応答の表示版（`X-Extended-Scope-View`）が検索を始めたときの画面の開閉と食い違えば、その応答は表示せずに捨て、
+ * 公開フラグを取り直して（`syncClosure`）検索し直す（陣 A4-7 T14。Codex 検分 5 回目 P2-2）。取り直しで鍵が変われば
+ * 監視が新しい鍵で検索し、鍵が同じ（全種別・範囲内の種別）なら取り直した開閉でここから検索し直す。
+ *
+ * @param retries 表示版の食い違いで検索し直した回数
+ */
+async function startSearch(key: SearchKey, retries = 0) {
   const seq = ++searchSeq
   pending.value = { seq, key }
   const detailType = key.type === 'ALL' ? null : key.type
   const base = lastView.value
   const countsKey = countsKeyOf(key.q)
+  const expectedView: ExtendedScopeView = extendedScopeOpen.value ? 'OPEN' : 'CLOSED'
   try {
     // 詳細ビューで件数を取った概要の条件が違う場合は、他種別の件数が別の検索のまま残らないよう概要も取り直す。
     // 詳細ビューの応答は選択種別の件数しか持たないため、他タブの件数には概要の 2 本目が設計上必要
     // （同じ q の 2 本同時送信になる）。BE は検索履歴を (user_id, query) の原子的 UPSERT で記録するため、
     // 並行でも履歴は 1 行に保たれ 500 にならない（F04.6 §5 search_histories）。
     const needsOverview = detailType !== null && base?.countsKey !== countsKey
-    const [res, overview] = await Promise.all([
-      searchApi.search({
+    const [main, overviewViewed] = await Promise.all([
+      searchApi.searchWithView({
         q: key.q,
         types: detailType ? [detailType] : undefined,
         page: detailType ? key.page : undefined,
         size: detailType ? DETAIL_PAGE_SIZE : undefined,
       }),
-      needsOverview ? searchApi.search({ q: key.q }) : Promise.resolve(null),
+      needsOverview ? searchApi.searchWithView({ q: key.q }) : Promise.resolve(null),
     ])
     if (seq !== searchSeq || currentKey.value?.id !== key.id) return
+    const mismatch = viewMismatch(expectedView, overviewViewed ? [main.view, overviewViewed.view] : [main.view])
+    if (mismatch !== null) {
+      await handleViewMismatch(seq, key, mismatch, retries)
+      return
+    }
+    const res = main.data
+    const overview = overviewViewed?.data ?? null
     const counts = detailType
       ? { ...(overview ? overview.data.typeCounts : base?.typeCounts), [detailType]: res.data.typeCounts[detailType] ?? 0 }
       : { ...res.data.typeCounts }
@@ -173,16 +235,8 @@ async function startSearch(key: SearchKey) {
     }
     pending.value = null
     // URL へ書き戻すのは、応答の到着時点で最新の利用者の要求（応答の鍵と今の鍵の一致は上で確かめた）。検索を始めたときの
-    // 要求は使わない（応答待ちに同じ語で種別だけ外した URL へ移っても、外した type を戻さない）。編集中の入力値も使わない。
-    // 求めた種別は閉鎖中・未取得でも書き戻す（type=FILE を消さない）
-    const latest = request.value
-    selfNavigating = true
-    try {
-      await router.replace({ query: latest.requested !== 'ALL' ? { q: latest.q, type: latest.requested } : { q: latest.q } })
-      await nextTick()
-    } finally {
-      selfNavigating = false
-    }
+    // 要求は使わない（応答待ちに同じ語で種別だけ外した URL へ移っても、外した type を戻さない）
+    await writeUrl(request.value)
   } catch (error: unknown) {
     if (seq !== searchSeq) return
     // 失敗は利用者へ通知する（握りつぶさない）。この鍵の結果は無いので何も表示しない。鍵が変われば検索し直す
@@ -190,6 +244,28 @@ async function startSearch(key: SearchKey) {
     console.error('[globalSearch] 検索に失敗', error)
     notification.error(t('globalSearch.failed'))
   }
+}
+
+/**
+ * 表示版が食い違った応答の後始末。応答は表示しない。公開フラグを取り直し、鍵が変わらなければ回数を限って検索し直す。
+ * 表示版が無い応答（契約違反）と、取り直しても食い違いが続く場合は失敗として知らせる（何も表示しない）。
+ */
+async function handleViewMismatch(seq: number, key: SearchKey, mismatch: ExtendedScopeView | 'missing', retries: number) {
+  if (mismatch === 'missing') {
+    console.error('[globalSearch] 検索の応答に表示版（X-Extended-Scope-View）がありません')
+  } else if (retries < MAX_VIEW_RETRIES) {
+    await syncClosure(mismatch)
+    // 取り直した開閉による鍵の変化を監視に反映させてから確かめる（鍵が変われば監視が新しい鍵で検索を始めている）
+    await nextTick()
+    if (seq !== searchSeq || currentKey.value?.id !== key.id) return
+    startSearch(key, retries + 1)
+    return
+  } else {
+    console.error('[globalSearch] 公開フラグを取り直しても検索の表示版が食い違います', mismatch)
+  }
+  if (seq !== searchSeq) return
+  pending.value = null
+  notification.error(t('globalSearch.failed'))
 }
 
 /** 進行中の検索を捨てる（応答は世代番号で無視）。 */
@@ -232,6 +308,7 @@ function requestWith(text: string, requested: RequestedType, force: boolean) {
     return
   }
   setRequest({ q, requested, page: 0 }, force)
+  syncUrlToRequest()
 }
 
 /** 送信。求めた種別は保つ（q 無しの `?type=FILE` で語を入れて送信しても FILE で検索する）。1 ページ目から取り直す */
@@ -245,6 +322,7 @@ function handleTypeSelect(type: RequestedType) {
 
 function handlePageChange(event: { page: number }) {
   setRequest({ ...request.value, page: event.page })
+  syncUrlToRequest()
 }
 
 function useSuggestion(text: string) {
@@ -264,7 +342,7 @@ watch(() => currentKey.value?.id ?? null, () => reconcile())
 watch(
   () => [route.query.q, route.query.type] as const,
   () => {
-    if (selfNavigating) return
+    if (selfNavigations > 0) return
     query.value = typeof route.query.q === 'string' ? route.query.q : ''
     const next = requestFromRoute()
     const current = request.value

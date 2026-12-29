@@ -15,7 +15,14 @@ const search = vi.fn()
 const route = { params: {}, query: {} as Record<string, string> }
 
 vi.mock('~/composables/useSearchApi', () => ({
-  useSearchApi: () => ({ search }),
+  useSearchApi: () => ({
+    search,
+    // 表示版は要求した時点の画面の開閉と同じ（BE と FE の開閉が一致する場合。食い違いは view-sync.spec.ts）
+    searchWithView: (params: unknown) => {
+      const view = useFeatureFlagStore().closureState === 'open' ? 'OPEN' : 'CLOSED'
+      return Promise.resolve(search(params)).then((data: unknown) => ({ data, view }))
+    },
+  }),
 }))
 mockNuxtImport('useRoute', () => () => route)
 mockNuxtImport('useNotification', () => () => ({ error: vi.fn(), warn: vi.fn(), success: vi.fn(), info: vi.fn() }))

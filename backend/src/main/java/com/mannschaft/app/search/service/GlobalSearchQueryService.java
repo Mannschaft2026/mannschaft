@@ -1,6 +1,6 @@
 package com.mannschaft.app.search.service;
 
-import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import com.mannschaft.app.supportaccess.context.SupportAccessContextHolder;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.search.SearchContributor;
@@ -47,7 +47,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *       その種別だけを {@code timedOutTypes} に入れて 0 件扱いにし、他種別の結果と件数は返す。</li>
  *   <li>{@code typeCounts} と結果は同じ Contributor の同一述語から出す（取得後フィルタで件数を作らない）。</li>
  *   <li><b>範囲外の閉鎖</b>（先行リリース 戦役 CMP-261201-2347 陣 A4-7 T14）: 範囲外が閉じている間
- *       （{@link ExtendedScopeGate#isOpen()} が false）は、範囲外の種別（{@link SearchType#isExtendedScope()}。FILE）の
+ *       （{@link ExtendedScopeView#current()} が CLOSED。応答ヘッダ {@code X-Extended-Scope-View} と同じ判定）は、範囲外の種別（{@link SearchType#isExtendedScope()}。FILE）の
  *       Contributor を呼ばず、結果・件数・{@code typeCounts} のキー・{@code meta.total}・サジェストのどれにも出さない。
  *       {@code type} で範囲外の種別を指定されても 400 にはせず、該当なし（0 件）として扱う。判定は要求ごとに 1 回だけ行い、
  *       Contributor ごとには書かない（範囲外の印は {@link SearchType} の 1 か所。番人 {@code SearchTypeExtendedScopeTest}）。</li>
@@ -78,13 +78,13 @@ public class GlobalSearchQueryService {
     private final Map<SearchType, SearchContributor> contributors;
     private final SearchViewerResolver viewerResolver;
     private final SearchHistoryService searchHistoryService;
-    private final ExtendedScopeGate extendedScopeGate;
+    private final ExtendedScopeView extendedScopeView;
     private final ThreadPoolExecutor executor;
 
     public GlobalSearchQueryService(List<SearchContributor> contributorBeans,
                                     SearchViewerResolver viewerResolver,
                                     SearchHistoryService searchHistoryService,
-                                    ExtendedScopeGate extendedScopeGate) {
+                                    ExtendedScopeView extendedScopeView) {
         Map<SearchType, SearchContributor> byType = new EnumMap<>(SearchType.class);
         for (SearchContributor contributor : contributorBeans) {
             SearchContributor previous = byType.put(contributor.type(), contributor);
@@ -95,7 +95,7 @@ public class GlobalSearchQueryService {
         this.contributors = byType;
         this.viewerResolver = viewerResolver;
         this.searchHistoryService = searchHistoryService;
-        this.extendedScopeGate = extendedScopeGate;
+        this.extendedScopeView = extendedScopeView;
         this.executor = new ThreadPoolExecutor(8, 64, 60L, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(512), new SearchThreadFactory(), new ThreadPoolExecutor.AbortPolicy());
     }
@@ -123,8 +123,10 @@ public class GlobalSearchQueryService {
         SearchViewer viewer = viewerResolver.resolve(userId);
         boolean scopeVisible = criteria.scopeType() == null
                 || viewer.hasScope(criteria.scopeType(), criteria.scopeId());
-        // 範囲外の開閉は要求ごとに 1 回だけ読み、件数・結果・種別一覧を同じ判定で絞る（途中で切り替わっても混ざらない）
-        boolean extendedScopeOpen = extendedScopeGate.isOpen();
+        // 範囲外の開閉は要求ごとに 1 回だけ読み、件数・結果・種別一覧を同じ判定で絞る（途中で切り替わっても混ざらない）。
+        // 表示版（ExtendedScopeView）から読むので、応答ヘッダ X-Extended-Scope-View と絞り込みは同じ判定になる
+        // （FE は食い違いを知って公開フラグを取り直す。陣 A4-7 T14）
+        boolean extendedScopeOpen = extendedScopeView.current().isOpen();
         List<SearchType> availableTypes = request.orderedTypes().stream()
                 .filter(type -> type.isAvailable(extendedScopeOpen))
                 .toList();
@@ -203,7 +205,7 @@ public class GlobalSearchQueryService {
         }
         if (items.size() < limit) {
             SearchViewer viewer = viewerResolver.resolve(userId);
-            boolean extendedScopeOpen = extendedScopeGate.isOpen();
+            boolean extendedScopeOpen = extendedScopeView.current().isOpen();
             SearchCriteria criteria = new SearchCriteria(prefix, List.of(prefix), null, null, null, null, null,
                     UserZoneLocalDateTimeParser.requestZone());
             Map<SearchType, Future<List<SearchHit>>> futures = new EnumMap<>(SearchType.class);

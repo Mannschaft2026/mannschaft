@@ -50,7 +50,7 @@ public enum SearchType {
     /**
      * 範囲外の開閉に照らして、この種別を検索の結果・件数・種別一覧・サジェストに出してよいか。
      *
-     * @param extendedScopeOpen {@code ExtendedScopeGate#isOpen()} の値
+     * @param extendedScopeOpen {@code ExtendedScopeView#current().isOpen()} の値（要求ごとに 1 回評価した開閉）
      * @return 範囲内の種別、または範囲外が開いているなら true
      */
     public boolean isAvailable(boolean extendedScopeOpen) {

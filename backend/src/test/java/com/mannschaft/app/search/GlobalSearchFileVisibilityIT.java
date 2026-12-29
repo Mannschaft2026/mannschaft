@@ -1,6 +1,7 @@
 package com.mannschaft.app.search;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import com.mannschaft.app.filesharing.FileScopeType;
 import com.mannschaft.app.filesharing.FileVisibilityRole;
 import com.mannschaft.app.filesharing.PermissionTargetType;
@@ -23,6 +24,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -999,6 +1001,17 @@ class GlobalSearchFileVisibilityIT extends AbstractGlobalSearchIT {
                 assertThat(item.path("text").asText()).isNotEqualTo(fileName);
             }
         }
+
+        @Test
+        @DisplayName("表示版: 概要・詳細ビューの応答に X-Extended-Scope-View: CLOSED と Cache-Control: private, no-store を付ける（FE が開閉の食い違いを知る）")
+        void 閉鎖中の応答の表示版はCLOSED() throws Exception {
+            Long me = viewer("cv-me");
+            for (Map<String, String> params : List.of(Map.of("q", kw), Map.of("q", kw, "type", FILE))) {
+                MockHttpServletResponse response = searchResponse(me, params);
+                assertThat(response.getHeader(ExtendedScopeView.HEADER_NAME)).as("%s の表示版", params).isEqualTo("CLOSED");
+                assertThat(response.getHeader("Cache-Control")).as("%s の Cache-Control", params).isEqualTo("private, no-store");
+            }
+        }
     }
 
     /** 開放中（自動テストの既定）は従来どおり FILE を返す（閉鎖の対照）。 */
@@ -1020,6 +1033,17 @@ class GlobalSearchFileVisibilityIT extends AbstractGlobalSearchIT {
             JsonNode detail = search(me, kw, FILE);
             assertVisible(detail, FILE, file, 1);
             assertThat(detail.path("meta").path("total").asLong()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("表示版: 概要・詳細ビューの応答に X-Extended-Scope-View: OPEN を付ける")
+        void 開放中の応答の表示版はOPEN() throws Exception {
+            Long me = viewer("ov-me");
+            for (Map<String, String> params : List.of(Map.of("q", kw), Map.of("q", kw, "type", FILE))) {
+                MockHttpServletResponse response = searchResponse(me, params);
+                assertThat(response.getHeader(ExtendedScopeView.HEADER_NAME)).as("%s の表示版", params).isEqualTo("OPEN");
+                assertThat(response.getHeader("Cache-Control")).as("%s の Cache-Control", params).isEqualTo("private, no-store");
+            }
         }
     }
 

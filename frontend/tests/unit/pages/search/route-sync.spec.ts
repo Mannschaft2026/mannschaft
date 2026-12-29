@@ -16,7 +16,16 @@ import { useFeatureFlagStore } from '~/stores/featureFlags'
 const search = vi.fn()
 const route = reactive({ params: {}, query: {} as Record<string, string> })
 
-vi.mock('~/composables/useSearchApi', () => ({ useSearchApi: () => ({ search }) }))
+vi.mock('~/composables/useSearchApi', () => ({
+  useSearchApi: () => ({
+    search,
+    // 表示版は要求した時点の画面の開閉と同じ（BE と FE の開閉が一致する場合。食い違いは view-sync.spec.ts）
+    searchWithView: (params: unknown) => {
+      const view = useFeatureFlagStore().closureState === 'open' ? 'OPEN' : 'CLOSED'
+      return Promise.resolve(search(params)).then((data: unknown) => ({ data, view }))
+    },
+  }),
+}))
 mockNuxtImport('useRoute', () => () => route)
 mockNuxtImport('useNotification', () => () => ({
   error: vi.fn(),
@@ -256,5 +265,34 @@ describe('pages/search/index.vue — URL 同期', () => {
     expect(wrapper.find('[data-testid="global-search-tab-ALL"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="global-search-empty"]').exists()).toBe(false)
     expect((wrapper.find('[data-testid="global-search-input"]').element as HTMLInputElement).value).toBe('')
+  })
+  describe('最小文字数はコードポイントで数える（BE の codePointCount と同じ。検分 5 回目 P3）', () => {
+    const cases: { name: string; q: string; searchable: boolean }[] = [
+      { name: '絵文字 1 字（UTF-16 では 2 単位）', q: '😀', searchable: false },
+      { name: '絵文字＋英字（2 コードポイント）', q: '😀a', searchable: true },
+      { name: '結合文字（e＋結合アクセント。2 コードポイント）', q: 'e\u0301', searchable: true },
+      { name: '合成済みの 1 字（が）', q: 'が', searchable: false },
+      { name: '前後の空白は数えない', q: ' 😀 ', searchable: false },
+    ]
+
+    it.each(cases)('URL 直打ち: $name', async ({ q, searchable }) => {
+      route.query = { q }
+      await mountSuspended(SearchPage)
+      await flushPromises()
+      if (searchable) expect(search).toHaveBeenCalledWith({ q: q.trim(), types: undefined, page: undefined, size: undefined })
+      else expect(search).not.toHaveBeenCalled()
+    })
+
+    it.each(cases)('送信: $name', async ({ q, searchable }) => {
+      route.query = {}
+      const wrapper = await mountSuspended(SearchPage)
+      await flushPromises()
+      search.mockClear()
+      await wrapper.find('[data-testid="global-search-input"]').setValue(q)
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      if (searchable) expect(search).toHaveBeenCalledWith({ q: q.trim(), types: undefined, page: undefined, size: undefined })
+      else expect(search).not.toHaveBeenCalled()
+    })
   })
 })

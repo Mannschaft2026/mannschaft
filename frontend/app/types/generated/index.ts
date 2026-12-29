@@ -174156,6 +174156,8 @@ export interface operations {
             /** @description 検索成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
