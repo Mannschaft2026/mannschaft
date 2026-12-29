@@ -60,6 +60,7 @@ beforeEach(() => {
       if (!approved) throw httpError(403)
       return { data: { numericId: 42, slug: 'sample', basicInfo: { name: 'サンプル' } } }
     }
+    if (url.endsWith('/feature-display-policies')) return { data: { features: [] } }
     return { data: [] }
   })
   const flags = useFeatureFlagStore()

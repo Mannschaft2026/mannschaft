@@ -90,6 +90,7 @@ function teamBody() {
 function mountShell() {
   return mount(TeamShell, {
     global: {
+      mocks: { $t: (key: string) => key },
       stubs: {
         ScopePageShell: Shell,
         TeamPageHeader: true,

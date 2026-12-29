@@ -2136,6 +2136,7 @@
     "moreActions": "More actions",
     "openNavigation": "Open navigation",
     "noAvailableMenu": "No menu items are available",
+    "menuLoadFailed": "The menu couldn't be loaded",
     "scopeNotFound": {
       "title": "Not found",
       "body": "The page you are looking for cannot be displayed."

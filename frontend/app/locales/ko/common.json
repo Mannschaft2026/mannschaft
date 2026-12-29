@@ -2169,6 +2169,7 @@
     "moreActions": "더 많은 작업",
     "openNavigation": "탐색 열기",
     "noAvailableMenu": "이용할 수 있는 메뉴가 없습니다",
+    "menuLoadFailed": "메뉴를 불러오지 못했습니다",
     "supporterEntry": {
       "title": "서포터 모집 중",
       "description": "서포터가 되면 이 페이지를 볼 수 있습니다. 신청에는 관리자의 승인이 필요합니다.",

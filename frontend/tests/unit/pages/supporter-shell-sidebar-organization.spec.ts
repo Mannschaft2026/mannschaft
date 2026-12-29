@@ -31,17 +31,21 @@ mockNuxtImport('useState', () => <T>(key: string, init?: () => T) => {
 })
 mockNuxtImport('navigateTo', () => mocks.navigate)
 mockNuxtImport('useSlugRedirect', () => () => ({ resolveSlug: mocks.resolve }))
-mockNuxtImport('useOrgDetail', () => () => ({
+mockNuxtImport('useOrgDetail', () => () => {
   // サポーター受け入れ OFF・サポーター 0 人（タブ・子ページの条件に supporterEnabled と人数を使わないことの確認）
-  org: ref({ id: 'a', slug: 'a', numericId: 1, basicInfo: { name: 'A' }, visibility: { visibility: 'PUBLIC', supporterEnabled: false }, metadata: { version: 3 }, social: { supporterCount: 0 } }),
+  const body = () => ({ id: 'a', slug: 'a', numericId: 1, basicInfo: { name: 'A' }, visibility: { visibility: 'PUBLIC', supporterEnabled: false }, metadata: { version: 3 }, social: { supporterCount: 0 } })
+  const org = ref<ReturnType<typeof body> | null>(body())
+  return {
+  org,
   orgTeams: ref([]), orgTeamsError: ref(null), orgTeamsLoading: ref(false), permissionGroups: ref([]),
   loading: ref(false), detailDenied: ref(false),
   joinRequestStatus: ref('NONE'), joinRequestLoading: ref(false), joinRequestWithdrawLoading: ref(false),
   showLeaveConfirm: ref(false),
-  fetchOrg: mocks.fetchOrg, fetchOrgTeams: async () => {}, fetchPermissionGroups: async () => {},
+  fetchOrg: async () => { org.value = body(); return mocks.fetchOrg() }, fetchOrgTeams: async () => {}, fetchPermissionGroups: async () => {},
   fetchJoinRequestStatus: async () => {}, applyJoinRequest: async () => {}, withdrawJoinRequest: async () => {},
   leaveOrganization: async () => {},
-}))
+  }
+})
 mockNuxtImport('useOrgHierarchy', () => () => ({
   ancestors: ref([]), children: ref([]), loading: ref(false), childrenHasNext: ref(false),
   fetchAncestors: async () => {}, fetchChildren: async () => {},
@@ -103,6 +107,7 @@ const Shell = defineComponent({
 function mountShell() {
   return mount(OrgShell, {
     global: {
+      mocks: { $t: (key: string) => key },
       stubs: {
         ScopePageShell: Shell,
         OrgPageHeader: true,

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { SCOPE_FRAME_ROLE_RELOAD } from '~/composables/scopeFrameRole'
+
 const route = useRoute()
 const showSidebar = ref(false)
 
@@ -13,7 +15,8 @@ const scopeId = computed(() => teamId.value ?? '')
 const schoolTeam = provideSchoolTeamContext(scopeId)
 onMounted(schoolTeam.load)
 watch(scopeId, schoolTeam.load)
-const { roleName, loadPermissions } = useRoleAccess('team', scopeId)
+const { roleName, roleLoadFailed, roleLoadError, loadPermissions } = useRoleAccess('team', scopeId)
+provide(SCOPE_FRAME_ROLE_RELOAD, loadPermissions)
 // 学校チームの判定（チーム詳細の取得）はサポーターのメニューに関係しないので、読み込み中・取得失敗を出さない（CMP-261226-0029）。
 const isSupporter = computed(() => roleName.value === 'SUPPORTER')
 const canShowSidebar = computed(() => canOpenScopeSidebar(roleName.value))
@@ -64,6 +67,7 @@ watch(() => route.path, () => {
             @click="showSidebar = true"
           />
         </div>
+        <ScopeMenuLoadError :failed="roleLoadFailed" :error="roleLoadError" @retry="loadPermissions" />
         <slot />
       </div>
     </div>

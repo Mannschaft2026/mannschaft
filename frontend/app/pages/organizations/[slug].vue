@@ -45,6 +45,7 @@ const {
   roleName,
   roleResolved,
   roleLoadFailed,
+  roleLoadError,
   loading: roleLoading,
   loadPermissions,
   isAdmin,
@@ -452,6 +453,14 @@ function cancelChildFocusHandover(): number {
   return ++childFocusHandoverSeq
 }
 
+/** シェルの読み込みを最初からやり直す（サポーターの承認後・権限の取得失敗の再試行）。 */
+function retryShellData(): Promise<void> {
+  detailDenied.value = false
+  orgLoaded.value = false
+  org.value = null
+  return loadShellData()
+}
+
 const shellHeader = ref<{ focusHeading: () => void } | null>(null)
 
 /**
@@ -460,10 +469,7 @@ const shellHeader = ref<{ focusHeading: () => void } | null>(null)
  */
 async function reloadShellAfterApproval() {
   const slug = orgSlug.value
-  detailDenied.value = false
-  orgLoaded.value = false
-  org.value = null
-  await loadShellData()
+  await retryShellData()
   await nextTick()
   if (orgSlug.value === slug && isFocusLost()) shellHeader.value?.focusHeading?.()
 }
@@ -810,6 +816,11 @@ provideOrgShellContext({
             @icon-updated="orgMutators.updateOrgIcon"
             @banner-updated="orgMutators.updateOrgBanner"
           />
+        </template>
+
+        <!-- メニューの判定に使う権限の取得失敗 -->
+        <template #notice>
+          <ScopeMenuLoadError :failed="roleLoadFailed" :error="roleLoadError" @retry="retryShellData" />
         </template>
 
         <!-- タブ本体（子）— 永続シェル下で差し替え -->

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { SCOPE_FRAME_ROLE_RELOAD } from '~/composables/scopeFrameRole'
+
 const route = useRoute()
 const showSidebar = ref(false)
 
@@ -10,7 +12,8 @@ const orgId = computed(() => {
 })
 
 const scopeId = computed(() => orgId.value ?? '')
-const { roleName, loadPermissions } = useRoleAccess('organization', scopeId)
+const { roleName, roleLoadFailed, roleLoadError, loadPermissions } = useRoleAccess('organization', scopeId)
+provide(SCOPE_FRAME_ROLE_RELOAD, loadPermissions)
 const canShowSidebar = computed(() => canOpenScopeSidebar(roleName.value))
 
 onMounted(() => {
@@ -57,6 +60,7 @@ watch(() => route.path, () => {
             @click="showSidebar = true"
           />
         </div>
+        <ScopeMenuLoadError :failed="roleLoadFailed" :error="roleLoadError" @retry="loadPermissions" />
         <slot />
       </div>
     </div>

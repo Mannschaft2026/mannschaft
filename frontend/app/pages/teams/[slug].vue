@@ -77,6 +77,7 @@ const {
   roleName,
   roleResolved,
   roleLoadFailed,
+  roleLoadError,
   permissions,
   loading: roleLoading,
   loadPermissions,
@@ -917,6 +918,11 @@ provideTeamShellContext({
             @icon-updated="teamMutators.updateTeamIcon"
             @banner-updated="teamMutators.updateTeamBanner"
           />
+        </template>
+
+        <!-- メニューの判定に使う権限の取得失敗。「つながり」タブは同じ失敗を自分で出すので重ねない -->
+        <template #notice>
+          <ScopeMenuLoadError v-if="activeTab !== 'nav'" :failed="roleLoadFailed" :error="roleLoadError" @retry="retryShellData" />
         </template>
 
         <!-- タブ本体（子）— 永続シェル下で差し替え -->
