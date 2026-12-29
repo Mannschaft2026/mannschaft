@@ -19,9 +19,7 @@ import com.mannschaft.app.timeline.dto.PostResponse;
 import com.mannschaft.app.timeline.service.TimelinePostService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.jsoup.Jsoup;
-import org.jsoup.nodes.Element;
-import org.jsoup.nodes.TextNode;
+import org.jsoup.parser.Tag;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -31,9 +29,12 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 物件履歴パッケージ管理サービス（集約ルート）。
@@ -91,6 +92,11 @@ public class PropertyWorkPackageService {
     /** {@code work_type IN ('INCIDENT','DISASTER')} で incident_date 必須。 */
     private static final Set<WorkType> INCIDENT_DATE_REQUIRED_TYPES =
             Set.of(WorkType.INCIDENT, WorkType.DISASTER);
+
+    /** HTML コメント、または {@code <名前 …>} {@code </名前>} {@code <名前/>} の形のタグ（グループ 1 がタグ名）。 */
+    private static final Pattern COMMENT_OR_TAG = Pattern.compile(
+            "<!--.*?-->|</?([A-Za-z][^\\s/<>]*+)(?:[\\s/](?:[^<>\"']++|\"[^\"]*+\"|'[^']*+')*+)?>",
+            Pattern.DOTALL);
 
     private final PropertyWorkPackageRepository packageRepository;
     private final VendorService vendorService;
@@ -623,14 +629,15 @@ public class PropertyWorkPackageService {
     private void validateTexts(PlainTexts texts, PropertyWorkPackageEntity current) {
         List<ErrorResponse.FieldError> errors = new ArrayList<>();
         String title = texts.title();
-        if (title == null || (isChanged(title, current == null ? null : current.getTitle())
-                && !hasVisibleText(title))) {
-            errors.add(ErrorResponse.FieldError.ofKey(
-                    "title", "validation.property.title_required", "題名を入力してください"));
-        } else if (isChanged(title, current == null ? null : current.getTitle())
-                && title.length() > TITLE_MAX_LENGTH) {
+        boolean titleChanged = title != null
+                && isChanged(title, current == null ? null : current.getTitle());
+        // 長さを先に見て、超過した値はタグの判定へ回さない（巨大な入力を解析しないため）
+        if (titleChanged && title.length() > TITLE_MAX_LENGTH) {
             errors.add(ErrorResponse.FieldError.ofKey(
                     "title", "validation.property.title_too_long", "題名は200文字以内で入力してください"));
+        } else if (title == null || (titleChanged && !hasVisibleText(title))) {
+            errors.add(ErrorResponse.FieldError.ofKey(
+                    "title", "validation.property.title_required", "題名を入力してください"));
         }
         if (texts.description() != null && texts.description().length() > DESCRIPTION_MAX_LENGTH
                 && isChanged(texts.description(), current == null ? null : current.getDescription())) {
@@ -654,18 +661,19 @@ public class PropertyWorkPackageService {
     }
 
     /**
-     * 画面や帳票に文字が見えるか。空白・NBSP だけの値と、既知の HTML タグ・コメントだけの値（{@code <b></b>} 等）は
-     * 見える文字なしとする。{@code <A棟>} のような HTML に無い要素名は、利用者が書いた文字として扱う。
+     * 画面や帳票に文字が見えるか。HTML コメントと、既知の HTML タグ名を持つ完全な形のタグ（{@code <b>} 等）を除いた残りが
+     * 空白・NBSP だけなら、見える文字なしとする。
+     *
+     * <p>値は平文なので HTML としては解析せず、実体参照も復号しない。閉じていないタグ（{@code <B1F}）や
+     * HTML に無い名前（{@code <A棟>}）、{@code &nbsp;} は、利用者が書いた文字として残る。</p>
      */
     private static boolean hasVisibleText(String value) {
-        if (isBlankText(value)) {
-            return false;
-        }
-        Element body = Jsoup.parseBodyFragment(value).body();
-        // script / style の中身は TextNode にならないので、ここでは数えない
-        return body.nodeStream().anyMatch(node ->
-                (node instanceof TextNode text && !isBlankText(text.getWholeText()))
-                        || (node != body && node instanceof Element element && !element.tag().isKnownTag()));
+        String rest = COMMENT_OR_TAG.matcher(value).replaceAll(match -> {
+            String tagName = match.group(1);
+            return tagName == null || Tag.isKnownTag(tagName.toLowerCase(Locale.ROOT))
+                    ? "" : Matcher.quoteReplacement(match.group());
+        });
+        return !isBlankText(rest);
     }
 
     private static boolean isBlankText(String value) {

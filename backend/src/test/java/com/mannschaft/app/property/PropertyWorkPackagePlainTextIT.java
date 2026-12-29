@@ -176,7 +176,7 @@ class PropertyWorkPackagePlainTextIT extends AbstractMySqlIntegrationTest {
     @ParameterizedTest(name = "AC-2: 作成 {0} は 400 で行が増えない")
     @MethodSource("overLimit")
     void 上限を超える作成は入力エラー(String label, String field, String value) throws Exception {
-        assertPropertyInputError(create(Map.of(field, value)));
+        assertPropertyInputError(create(Map.of(field, value)), field);
 
         assertThat(packageCount(teamId)).isZero();
     }
@@ -186,7 +186,7 @@ class PropertyWorkPackagePlainTextIT extends AbstractMySqlIntegrationTest {
     void 上限を超える更新は入力エラー(String label, String field, String value) throws Exception {
         Long id = createdId(create(allTexts("元の値")));
 
-        assertPropertyInputError(update(id, Map.of(field, value)));
+        assertPropertyInputError(update(id, Map.of(field, value)), field);
 
         assertTexts(id, "元の値");
     }
@@ -194,18 +194,34 @@ class PropertyWorkPackagePlainTextIT extends AbstractMySqlIntegrationTest {
     // ── AC-3 見える文字の無い題名 ─────────────────────────────
 
     @ParameterizedTest(name = "AC-3: 題名「{0}」は作成・更新とも 400")
-    @ValueSource(strings = {"<b></b>", "   ", "\u3000", "<!-- x -->", "<script>1</script>"})
+    @ValueSource(strings = {"<b></b>", "   ", "\u3000", "<!-- x -->", "<script></script>",
+            "<br/>", "<div class=\"a>b\"> </div>"})
     void 見える文字の無い題名は保存しない(String title) throws Exception {
-        assertThat(create(Map.of("title", title)).getStatus()).isEqualTo(400);
+        assertPropertyInputError(create(Map.of("title", title)), "title");
         assertThat(packageCount(teamId)).isZero();
 
         Long id = createdId(create(allTexts("元の値")));
-        assertThat(update(id, Map.of("title", title)).getStatus()).isEqualTo(400);
+        assertPropertyInputError(update(id, Map.of("title", title)), "title");
         assertTexts(id, "元の値");
     }
 
+    @Test
+    @DisplayName("AC-3: 題名が null の作成は 400 で行が増えない")
+    void 題名がnullの作成は入力エラー() throws Exception {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("title", null);
+
+        MockHttpServletResponse response = create(fields);
+
+        assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(errorCode(response)).isEqualTo("COMMON_001");
+        assertThat(errorFields(response)).containsExactly("title");
+        assertThat(packageCount(teamId)).isZero();
+    }
+
     @ParameterizedTest(name = "AC-3: 題名「{0}」は作成・更新とも通る")
-    @ValueSource(strings = {"<A棟>", "<B1F>", "<3", "a < b"})
+    @ValueSource(strings = {"<A棟>", "<B1F>", "<3", "a < b", "<A棟 外壁塗装", "<B1F", "</A棟>", "<!重要>",
+            "&nbsp;", "&#32;", "<script>1</script>"})
     void 山括弧を含む題名はそのまま保存する(String title) throws Exception {
         Long created = createdId(create(Map.of("title", title)));
         assertThat(stored(created, "title")).isEqualTo(title);
@@ -259,7 +275,7 @@ class PropertyWorkPackagePlainTextIT extends AbstractMySqlIntegrationTest {
         body.put(field, after);
         body.put("category", "給排水");
 
-        assertPropertyInputError(update(id, body));
+        assertPropertyInputError(update(id, body), field);
 
         assertThat(stored(id, field)).isEqualTo(before);
         assertThat(stored(id, "category")).isNull();
@@ -303,11 +319,11 @@ class PropertyWorkPackagePlainTextIT extends AbstractMySqlIntegrationTest {
     @ParameterizedTest(name = "AC-6: 制御文字を除くと空になる題名（{0}）は 400")
     @MethodSource("controlOnlyTitles")
     void 制御文字だけの題名は保存しない(String label, String title) throws Exception {
-        assertThat(create(Map.of("title", title)).getStatus()).isEqualTo(400);
+        assertPropertyInputError(create(Map.of("title", title)), "title");
         assertThat(packageCount(teamId)).isZero();
 
         Long id = createdId(create(allTexts("元の値")));
-        assertThat(update(id, Map.of("title", title)).getStatus()).isEqualTo(400);
+        assertPropertyInputError(update(id, Map.of("title", title)), "title");
         assertTexts(id, "元の値");
     }
 
@@ -383,9 +399,14 @@ class PropertyWorkPackagePlainTextIT extends AbstractMySqlIntegrationTest {
         }
     }
 
-    private void assertPropertyInputError(MockHttpServletResponse response) throws Exception {
+    private void assertPropertyInputError(MockHttpServletResponse response, String field) throws Exception {
         assertThat(response.getStatus()).isEqualTo(400);
         assertThat(errorCode(response)).isEqualTo("PROPERTY_004");
+        assertThat(errorFields(response)).containsExactly(field);
+    }
+
+    private List<String> errorFields(MockHttpServletResponse response) throws Exception {
+        return json(response).at("/error/fieldErrors").findValuesAsText("field");
     }
 
     private JsonNode json(MockHttpServletResponse response) throws Exception {

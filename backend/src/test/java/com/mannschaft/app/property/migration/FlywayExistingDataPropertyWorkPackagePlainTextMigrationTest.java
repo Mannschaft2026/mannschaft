@@ -98,7 +98,11 @@ class FlywayExistingDataPropertyWorkPackagePlainTextMigrationTest {
             insert(c, id, "A &amp; B", null, null, null);
             expected.put(id++, java.util.Arrays.asList("A & B", null, null));
             insert(c, id, "", "", "", null);
-            expected.put(id, List.of("", "", ""));
+            expected.put(id++, List.of("", "", ""));
+            // TEXT の上限（65,535 バイト）いっぱいまで実体参照が並ぶ行
+            String longest = "&amp;".repeat(13_107);
+            insert(c, id, "題名", longest, "経緯", null);
+            expected.put(id, List.of("題名", "&".repeat(13_107), "経緯"));
             for (Long key : expected.keySet()) {
                 before.put(key, row(c, key));
             }
