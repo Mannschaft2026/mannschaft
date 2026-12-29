@@ -22,6 +22,5 @@
   "pages/activities/[id].vue": { "template": 0, "script": 1 },
   "pages/committees/[id]/index.vue": { "template": 1, "script": 1 },
   "pages/corkboard/index.vue": { "template": 3, "script": 1 },
-  "pages/my/school-attendance/[studentUserId].vue": { "template": 0, "script": 1 },
-  "pages/shift/[id]/edit.vue": { "template": 0, "script": 8 }
+  "pages/my/school-attendance/[studentUserId].vue": { "template": 0, "script": 1 }
 }
