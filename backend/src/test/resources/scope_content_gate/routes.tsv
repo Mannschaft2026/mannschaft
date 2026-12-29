@@ -296,6 +296,7 @@ R-public-38	HTTP	GET /api/v1/public/organizations/{orgId}/tournaments	com.mannsc
 R-public-39	HTTP	GET /api/v1/newsletter/public/{issueId}	com.mannschaft.app.village.controller.VillageNewsletterPublicController#getPublicIssue	対象外	PR-Z3	VillageNewsletterPublicControllerTest	移行済み
 R-public-40	HTTP	GET /api/v1/public/feature-flags	com.mannschaft.app.admin.controller.PublicFeatureFlagController#getAnonymousFlags	対象外	PR-Z3	PublicFeatureFlagControllerIT	移行済み
 R-public-41	HTTP	GET /api/v1/public/blog-posts/preview/{token}	com.mannschaft.app.cms.controller.BlogPreviewController#getBlogPostPreview	門	PR-Z	ClosingScopeContentAccessMatrixIT	移行済み
+R-public-42	HTTP	GET /api/v1/public/maintenance-status	com.mannschaft.app.admin.controller.PublicMaintenanceStatusController#getStatus	対象外	PR-P	PublicMaintenanceStatusIT#AC27_内部IDと作成者を含まない	移行済み
 R-publicview-1	HTTP	GET /api/v1/admin/teams/{teamId}/public-settings	com.mannschaft.app.publicview.controller.AdminPublicSettingsController#getTeamPublicSettings	対象外	PR-Z4	AdminPublicSettingsReadTest	移行済み
 R-publicview-2	HTTP	GET /api/v1/admin/teams/{teamId}/supporter-name-disclosure/history	com.mannschaft.app.publicview.controller.AdminSupporterNameDisclosureController#getTeamDisclosureHistory	対象外	PR-Z4	SupporterNameDisclosureServiceAuthzTest	移行済み
 R-queue-1	HTTP	GET /api/v1/teams/{teamId}/queue/categories/{categoryId}	com.mannschaft.app.queue.controller.QueueCategoryController#getCategory	門	PR-W2	QueueScopeContentAccessMatrixIT	移行済み
@@ -529,3 +530,4 @@ R-ws-8	WS	convertAndSend	com.mannschaft.app.signage.websocket.SignageWebSocketPu
 R-ws-9	WS	convertAndSend	com.mannschaft.app.signage.websocket.SignageWebSocketPublisher#publishSlideUpdate	WS	PR-WS	SignageWebSocketAuthorizationIT	移行済み
 R-ws-10	WS	convertAndSend	com.mannschaft.app.village.service.VillageLobbyPresenceService#broadcast	対象外	PR-WS	WebSocketTeamDestinationCoverageTest#宛先の網羅	移行済み
 R-ws-11	WS	convertAndSendToUser	com.mannschaft.app.websocket.relay.WebSocketRelaySubscriber#reinjectUser	対象外	PR-WS	WebSocketRelayMultiNodeIntegrationTest	移行済み
+R-ws-12	WS	convertAndSendToUser	com.mannschaft.app.admin.websocket.MaintenanceStompSendInterceptor#notifySender	対象外	PR-WS	WebSocketTeamDestinationCoverageTest#宛先の網羅	移行済み

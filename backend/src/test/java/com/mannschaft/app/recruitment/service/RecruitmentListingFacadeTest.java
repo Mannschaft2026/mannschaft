@@ -1,5 +1,9 @@
 package com.mannschaft.app.recruitment.service;
 
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.common.ScopeClosureState;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -27,6 +31,7 @@ import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
 
+import java.util.Optional;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -55,6 +60,12 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 @DisplayName("RecruitmentListingFacade 単体テスト（認可の外出し）")
 class RecruitmentListingFacadeTest {
 
+    @Mock private OrganizationWaiverScopeLifecycleQuery organizationLifecycleQuery;
+
+    @Mock private TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
+
+    @Mock private ScopeLifecycleLockService scopeLifecycleLockService;
+
     @Mock private RecruitmentListingService listingService;
     @Mock private RecruitmentParticipantService participantService;
     @Mock private RecruitmentTemplateService templateService;
@@ -73,7 +84,8 @@ class RecruitmentListingFacadeTest {
 
     private RecruitmentListingFacade facade() {
         return new RecruitmentListingFacade(listingService, participantService, templateService,
-                accessControlService, visibilityChecker, scopeContentAccessGate);
+                accessControlService, visibilityChecker, scopeContentAccessGate,
+                scopeLifecycleLockService, teamLifecycleQuery, organizationLifecycleQuery);
     }
 
     private static ListingAccessScope teamListing(RecruitmentListingStatus status, RecruitmentVisibility visibility) {
@@ -100,6 +112,7 @@ class RecruitmentListingFacadeTest {
         @Test
         @DisplayName("管理者は許可。判定は isAdminOrAbove 1 本だけで、SYSTEM_ADMIN・在籍の判定は足さない。認可の後に tx 本体が呼ばれる")
         void admin_isAllowedWithSingleQuery() {
+            given(teamLifecycleQuery.readCommittedState(TEAM_ID)).willReturn(Optional.of(new ScopeClosureState(false, 0L)));
             given(listingService.resolveListingScope(LISTING_ID))
                     .willReturn(teamListing(RecruitmentListingStatus.OPEN, RecruitmentVisibility.SCOPE_ONLY));
             given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
@@ -156,7 +169,7 @@ class RecruitmentListingFacadeTest {
             assertThatThrownBy(() -> facade().cancel(LISTING_ID, OUTSIDER_ID, null))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(CommonErrorCode.COMMON_002));
 
-            verify(listingService, never()).cancelByAdmin(anyLong(), anyLong(), any());
+            verify(listingService, never()).cancelByAdmin(anyLong(), anyLong(), any(), any());
         }
 
         @Test
@@ -214,7 +227,7 @@ class RecruitmentListingFacadeTest {
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
 
             verify(listingService, never()).publish(anyLong(), anyLong());
-            verify(listingService, never()).setDistributionTargets(anyLong(), any());
+            verify(listingService, never()).setDistributionTargets(anyLong(), any(), any());
         }
 
         @Test
@@ -328,6 +341,7 @@ class RecruitmentListingFacadeTest {
         @Test
         @DisplayName("申込: 閲覧できる者（公開物の部外者）は在籍の判定なしで tx 本体へ進む")
         void apply_viewerSkipsInsiderCheck() {
+            given(teamLifecycleQuery.readCommittedState(TEAM_ID)).willReturn(Optional.of(new ScopeClosureState(false, 0L)));
             given(listingService.resolveListingScope(LISTING_ID))
                     .willReturn(teamListing(RecruitmentListingStatus.OPEN, RecruitmentVisibility.PUBLIC));
             given(visibilityChecker.canView(ReferenceType.RECRUITMENT_LISTING, LISTING_ID, OUTSIDER_ID))
@@ -336,6 +350,7 @@ class RecruitmentListingFacadeTest {
 
             facade().apply(LISTING_ID, OUTSIDER_ID, request);
 
+            verify(request).withMutationScope(new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
             verify(participantService).apply(LISTING_ID, OUTSIDER_ID, request);
             verifyNoInteractions(accessControlService);
         }
@@ -349,6 +364,7 @@ class RecruitmentListingFacadeTest {
 
             facade().apply(LISTING_ID, OWNER_ID, request);
 
+            verify(request).withMutationScope(new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, OWNER_ID, 0L));
             verify(participantService).apply(LISTING_ID, OWNER_ID, request);
             verifyNoInteractions(visibilityChecker, accessControlService);
         }
@@ -402,6 +418,7 @@ class RecruitmentListingFacadeTest {
         @Test
         @DisplayName("PATCH・archive: 管理者は許可（isAdminOrAbove 1 本）、メンバーは 403、部外者・SYSTEM_ADMIN（Z-C1）は 404。tx 本体は許可時のみ")
         void write_splitsByKnowledge() {
+            given(teamLifecycleQuery.readCommittedState(TEAM_ID)).willReturn(Optional.of(new ScopeClosureState(false, 0L)));
             givenTemplate();
             given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(scopeContentAccessGate.canAccessScopeContent(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
@@ -416,8 +433,9 @@ class RecruitmentListingFacadeTest {
             assertThatThrownBy(() -> facade().updateTemplate(TEMPLATE_ID, 77L, null))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.TEMPLATE_NOT_FOUND));
 
-            verify(templateService, Mockito.times(1)).archive(TEMPLATE_ID);
-            verify(templateService, never()).update(anyLong(), any());
+            verify(templateService, Mockito.times(1)).archive(TEMPLATE_ID,
+                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
+            verify(templateService, never()).update(anyLong(), any(), any());
         }
     }
 

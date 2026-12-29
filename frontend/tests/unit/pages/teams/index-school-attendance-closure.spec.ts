@@ -12,6 +12,8 @@ import type { ClosureState } from '~/constants/featureGates'
  */
 const loadAttendancePermissions = vi.fn()
 
+mockNuxtImport('useAuthStore', () => () => ({ user: { id: 'self' } }))
+mockNuxtImport('useScopeFeatureVisibility', () => () => ({ isVisible: () => true }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 't1' } }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useTeamAccessGate', () => () => ({
@@ -30,6 +32,7 @@ vi.mock('~/composables/useTeamShellContext', () => ({
     team: ref({ numericId: 1, location: {} }),
     displayName: ref('T'),
     effectiveViewerRole: ref('MEMBER'),
+    roleName: ref('MEMBER'),
     roleResolved: ref(true),
     roleLoadFailed: ref(false),
     adminLens: ref(false),

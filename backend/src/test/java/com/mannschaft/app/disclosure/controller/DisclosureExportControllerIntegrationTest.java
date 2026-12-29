@@ -2,6 +2,7 @@ package com.mannschaft.app.disclosure.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.disclosure.DisclosureErrorCode;
 import com.mannschaft.app.disclosure.DisclosureOutputFormat;
 import com.mannschaft.app.disclosure.DraftStatus;
@@ -278,16 +279,26 @@ class DisclosureExportControllerIntegrationTest extends AbstractDisclosureIntegr
     }
 
     @Test
-    @DisplayName("IDOR: 他組織から exportId アクセス → DISCLOSURE_002")
+    @DisplayName("IDOR: 他組織から exportId アクセス → DISCLOSURE_001")
     void getExport_otherOrg_throwsDisclosure002() {
         Long draftId = createDraft();
         DisclosureExportResponse exported = controller.exportDraft(ORG_ID, draftId, "pdf",
                 new DisclosureExportRequest(null, null)).getBody().getData();
 
+        // URL の組織の管理者でなければ、番号の有無によらず 403（CMP-261226-1810）
         assertThatThrownBy(() -> controller.getExport(ORG_OTHER_ID, exported.exportId()))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                .isEqualTo(CommonErrorCode.COMMON_002);
+
+        // URL の組織に在籍する管理者なら、別組織の番号として断る
+        MembershipTestHelper.insertMembership(em, userId, ScopeType.ORGANIZATION, ORG_OTHER_ID, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, userId, "ADMIN", null, ORG_OTHER_ID);
+        em.flush();
+        assertThatThrownBy(() -> controller.getExport(ORG_OTHER_ID, exported.exportId()))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
     }
 
     // =========================================================================

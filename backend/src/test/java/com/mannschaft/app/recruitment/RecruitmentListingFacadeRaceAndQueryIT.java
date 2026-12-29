@@ -23,6 +23,8 @@ import com.mannschaft.app.recruitment.repository.RecruitmentParticipantRepositor
 import com.mannschaft.app.recruitment.repository.RecruitmentTemplateRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
+import com.mannschaft.app.team.service.TeamService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -54,6 +56,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -112,6 +116,8 @@ class RecruitmentListingFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTes
     private RecruitmentTemplateRepository templateRepository;
     @Autowired
     private RecruitmentNoShowRecordRepository noShowRepository;
+    @Autowired
+    private TeamService teamService;
 
     /** 認可の「後」に割り込み、認可のクエリを数えるための spy（実処理は必ず呼ぶ）。 */
     @MockitoSpyBean
@@ -208,8 +214,82 @@ class RecruitmentListingFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTes
             for (Long userId : createdUserIds) {
                 exec("DELETE FROM users WHERE id = :id", userId);
             }
+            ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", teamId);
             exec("DELETE FROM teams WHERE id = :id", teamId);
         });
+    }
+
+    enum ScopeLifecycleWrite {
+        LISTING("recruitment_listings", RecruitmentErrorCode.LISTING_NOT_FOUND),
+        TEMPLATE("recruitment_templates", RecruitmentErrorCode.TEMPLATE_NOT_FOUND);
+
+        private final String updateSqlPrefix;
+        private final RecruitmentErrorCode rejection;
+
+        ScopeLifecycleWrite(String table, RecruitmentErrorCode rejection) {
+            updateSqlPrefix = "update " + table + " ";
+            this.rejection = rejection;
+        }
+    }
+
+    @ParameterizedTest(name = "親チーム削除が先なら {0} を変更しない")
+    @EnumSource(ScopeLifecycleWrite.class)
+    void scopeLifecycle_親削除先行は更新を拒否する(ScopeLifecycleWrite write) throws Exception {
+        String before = snapshot();
+        AtomicBoolean deleted = new AtomicBoolean();
+        setAuth(adminId);
+        try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+            String normalized = sql.toLowerCase(Locale.ROOT);
+            if ((normalized.startsWith(write.updateSqlPrefix)
+                    || normalized.startsWith("insert into scope_lifecycle_locks"))
+                    && deleted.compareAndSet(false, true)) {
+                TransactionTemplate deletion = new TransactionTemplate(transactionManager);
+                deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                deletion.executeWithoutResult(status -> teamService.deleteTeam(teamId, adminId));
+            }
+        })) {
+            assertNotFound(mockMvc.perform(scopeLifecycleUpdateRequest(write)).andReturn(), write.rejection);
+        }
+        assertThat(deleted).isTrue();
+        assertThat(snapshot()).isEqualTo(before);
+        assertParentDeletionCommitted();
+    }
+
+    @ParameterizedTest(name = "{0} の更新が先なら親チーム削除は実ロック待ちになる")
+    @EnumSource(ScopeLifecycleWrite.class)
+    void scopeLifecycle_更新先行は親削除を待たせる(ScopeLifecycleWrite write) throws Exception {
+        String before = snapshot();
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            MvcResult response = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor,
+                    transactionManager, em, sql -> sql.startsWith(write.updateSqlPrefix),
+                    () -> {
+                        setAuth(adminId);
+                        try {
+                            return mockMvc.perform(scopeLifecycleUpdateRequest(write)).andReturn();
+                        } catch (Exception failure) {
+                            throw new IllegalStateException(failure);
+                        } finally {
+                            SecurityContextHolder.clearContext();
+                        }
+                    }, () -> teamService.deleteTeam(teamId, adminId));
+            assertThat(response.getResponse().getStatus()).isEqualTo(200);
+        }
+        assertThat(snapshot()).isNotEqualTo(before);
+        assertParentDeletionCommitted();
+    }
+
+    private void assertParentDeletionCommitted() {
+        long count = tx.execute(status -> ((Number) em.createNativeQuery("""
+                SELECT COUNT(*)
+                FROM teams t
+                JOIN scope_lifecycle_locks l ON l.scope_kind = 'TEAM' AND l.scope_id = t.id
+                WHERE t.id = :id AND t.deleted_at IS NOT NULL AND l.generation = 1
+                """).setParameter("id", teamId).getSingleResult()).longValue());
+        assertThat(count).isEqualTo(1L);
+    }
+
+    private MockHttpServletRequestBuilder scopeLifecycleUpdateRequest(ScopeLifecycleWrite write) {
+        return write == ScopeLifecycleWrite.LISTING ? updateRequest(listingId) : templatePatchRequest();
     }
 
     private void exec(String sql, Object id) {

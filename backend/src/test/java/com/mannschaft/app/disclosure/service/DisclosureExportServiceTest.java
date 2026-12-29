@@ -192,7 +192,7 @@ class DisclosureExportServiceTest {
     }
 
     @Test
-    @DisplayName("exportDraft(): スコープ不一致は DISCLOSURE_002")
+    @DisplayName("exportDraft(): スコープ不一致は DISCLOSURE_001")
     void exportDraft_scopeMismatch() {
         DisclosureFormDraftEntity draft = draft(999L, 1L, "v1", "{}"); // 別組織
         when(draftService.findDraftOrThrow(10L)).thenReturn(draft);
@@ -201,7 +201,7 @@ class DisclosureExportServiceTest {
                 100L, 10L, DisclosureOutputFormat.PDF, 200L, null, false))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
     }
 
     @Test
@@ -342,7 +342,7 @@ class DisclosureExportServiceTest {
     }
 
     @Test
-    @DisplayName("extendExpiry(): スコープ不一致は DISCLOSURE_002")
+    @DisplayName("extendExpiry(): スコープ不一致は DISCLOSURE_001")
     void extendExpiry_scopeMismatch() throws Exception {
         DisclosureExportEntity e = DisclosureExportEntity.builder()
                 .scopeType("ORGANIZATION").scopeId(999L)  // 別組織
@@ -357,7 +357,7 @@ class DisclosureExportServiceTest {
         assertThatThrownBy(() -> service.extendExpiry(100L, 1L, 7L, newExpiresAt))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
     }
 
     @Test

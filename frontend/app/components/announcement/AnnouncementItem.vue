@@ -113,7 +113,7 @@ function handleClick(event: MouseEvent | KeyboardEvent) {
 <template>
   <div
     role="listitem"
-    class="group flex cursor-pointer items-start gap-3 rounded-lg p-3 transition-colors hover:bg-surface-50 dark:hover:bg-surface-800"
+    class="group flex flex-wrap cursor-pointer items-start gap-3 sm:flex-nowrap rounded-lg p-3 transition-colors hover:bg-surface-50 dark:hover:bg-surface-800"
     :class="{ 'opacity-60': item.isRead }"
     tabindex="0"
     data-announcement-item
@@ -197,7 +197,7 @@ function handleClick(event: MouseEvent | KeyboardEvent) {
     <div
       v-if="showActions"
       data-testid="announcement-actions"
-      class="flex-shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+      class="order-last flex w-full flex-shrink-0 justify-end transition-opacity sm:order-none sm:w-auto [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
     >
       <Button
         v-if="showPinControl"

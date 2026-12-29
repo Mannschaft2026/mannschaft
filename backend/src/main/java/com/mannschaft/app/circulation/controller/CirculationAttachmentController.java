@@ -1,12 +1,14 @@
 package com.mannschaft.app.circulation.controller;
 
 import com.mannschaft.app.circulation.dto.AttachmentResponse;
+import com.mannschaft.app.circulation.dto.CirculationAttachmentDownloadUrlResponse;
 import com.mannschaft.app.circulation.dto.CirculationAttachmentPresignRequest;
 import com.mannschaft.app.circulation.dto.CirculationAttachmentPresignResponse;
 import com.mannschaft.app.circulation.dto.CreateAttachmentRequest;
 import com.mannschaft.app.circulation.service.CirculationService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -49,6 +51,27 @@ public class CirculationAttachmentController {
                 com.mannschaft.app.circulation.CirculationErrorCode.DOCUMENT_NOT_FOUND);
         List<AttachmentResponse> attachments = circulationService.listAttachments(documentId);
         return ResponseEntity.ok(ApiResponse.of(attachments));
+    }
+
+    /**
+     * 添付ファイル1件のダウンロード URL を取得する（CMP-261225-1536）。
+     *
+     * <p>応答の短期署名 URL は第三者がそのまま使える資格情報なので、サポート閲覧の代理中は拒否する
+     * （F10.9 戦役 Z-B。書出しは全禁止）。</p>
+     */
+    @SupportAccessDenied
+    @GetMapping("/{attachmentId}/download-url")
+    @Operation(summary = "添付ファイルのダウンロード URL 取得")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "発行成功")
+    public ResponseEntity<ApiResponse<CirculationAttachmentDownloadUrlResponse>> getAttachmentDownloadUrl(
+            @PathVariable Long documentId,
+            @PathVariable Long attachmentId) {
+        // CMP-261206-0222: 文書のスコープの中身を読めない相手は不在と同一応答
+        scopeAccessGuard.requireReadableDocumentScopeOrNotFound(SecurityUtils.getCurrentUserIdOrNull(),
+                circulationService.findDocumentScope(documentId),
+                com.mannschaft.app.circulation.CirculationErrorCode.DOCUMENT_NOT_FOUND);
+        return ResponseEntity.ok(ApiResponse.of(
+                circulationService.generateAttachmentDownloadUrl(documentId, attachmentId)));
     }
 
     /**

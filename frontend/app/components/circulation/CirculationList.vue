@@ -13,7 +13,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { listScopedCirculations, cancelScopedCirculation, deleteScopedCirculation } = useCirculationApi()
+const { listScopedCirculations, activateCirculation, cancelScopedCirculation, deleteScopedCirculation } = useCirculationApi()
 const confirm = useConfirm()
 const { success } = useNotification()
 const { handleApiError } = useErrorHandler()
@@ -26,6 +26,12 @@ const loading = ref(false)
 // エラー面＋再試行を出して可視化する（症状を隠さない）。
 const error = ref(false)
 const statusFilter = ref<string | undefined>(undefined)
+const activatingIds = ref(new Set<number>())
+// 一覧を取得したスコープと現在の props が一致する間だけ配布開始を許す。
+const loadedScope = ref<string | null>(null)
+const currentScope = computed(() => `${props.scopeType}:${props.scopeId}`)
+let active = true
+onBeforeUnmount(() => { active = false })
 
 const statusOptions = [
   { label: 'すべて', value: undefined },
@@ -36,6 +42,7 @@ const statusOptions = [
 ]
 
 async function loadItems() {
+  const scopeAtStart = currentScope.value
   loading.value = true
   error.value = false
   try {
@@ -45,6 +52,7 @@ async function loadItems() {
       { status: statusFilter.value },
     )
     items.value = res.data
+    loadedScope.value = scopeAtStart
   } catch (e) {
     // 非所属・権限なし（403/404）は共通の「見つかりません」へ（CMP-261125-1108）
     if (markIfDenied(e)) return
@@ -66,6 +74,48 @@ function canDelete(item: CirculationDocumentListItem): boolean {
 }
 
 const apiScope = computed(() => (props.scopeType === 'TEAM' ? 'team' : 'organization'))
+
+/** 既存の管理操作と同じ権限で、下書きだけを配布開始できる。 */
+function canActivate(item: CirculationDocumentListItem): boolean {
+  return active && !!props.canManage && loadedScope.value === currentScope.value
+    && item.status === 'DRAFT' && items.value.some(current => current.id === item.id && current.status === 'DRAFT')
+}
+
+function confirmActivate(item: CirculationDocumentListItem) {
+  if (!canActivate(item) || activatingIds.value.has(item.id)) return
+  const scope = apiScope.value
+  const scopeSlug = props.scopeId
+  const isCurrent = () => active && scope === apiScope.value && scopeSlug === props.scopeId
+  let accepted = false
+  confirm.require({
+    header: t('circulation.list.activate.confirm_title'),
+    message: t('circulation.list.activate.confirm_message', { title: item.title }),
+    icon: 'pi pi-send',
+    acceptLabel: t('circulation.list.activate.accept'),
+    rejectLabel: t('circulation.list.back'),
+    accept: async () => {
+      if (accepted || !isCurrent() || !canActivate(item) || activatingIds.value.has(item.id)) return
+      accepted = true
+      activatingIds.value.add(item.id)
+      try {
+        try {
+          // 一覧取得は slug、配布開始は詳細 API と同じ数値スコープ ID を使う。
+          await activateCirculation(scope, String(item.scopeId), item.id)
+        } catch (err) {
+          if (isCurrent()) handleApiError(err, t('circulation.list.activate.failed'))
+          return
+        }
+        if (!isCurrent()) return
+        // 開始は確定済み。後続の一覧取得失敗は取得エラー面で扱い、開始を再送しない。
+        item.status = 'ACTIVE'
+        success(t('circulation.list.activate.success'))
+        await loadItems()
+      } finally {
+        activatingIds.value.delete(item.id)
+      }
+    },
+  })
+}
 
 /** 確認ダイアログ → API → 一覧再取得。失敗は握りつぶさず利用者へ表示する。 */
 function confirmAndRun(
@@ -171,7 +221,19 @@ defineExpose({ refresh: loadItems })
           <div class="text-xs text-surface-400">押印済み</div>
         </div>
       </button>
-        <div v-if="canCancel(item) || canDelete(item)" class="flex shrink-0 flex-wrap gap-2 px-4 pb-4 sm:gap-1 sm:px-0 sm:pb-0 sm:pr-3">
+        <div v-if="canActivate(item) || canCancel(item) || canDelete(item)" class="flex shrink-0 flex-wrap gap-2 px-4 pb-4 sm:gap-1 sm:px-0 sm:pb-0 sm:pr-3">
+          <Button
+            v-if="canActivate(item)"
+            :data-testid="`circulation-activate-${item.id}`"
+            :label="t('circulation.list.activate.button')"
+            :loading="activatingIds.has(item.id)"
+            :disabled="activatingIds.has(item.id)"
+            icon="pi pi-send"
+            class="min-h-11 whitespace-nowrap sm:min-h-0"
+            size="small"
+            outlined
+            @click="confirmActivate(item)"
+          />
           <Button
             v-if="canCancel(item)"
             :data-testid="`circulation-cancel-${item.id}`"

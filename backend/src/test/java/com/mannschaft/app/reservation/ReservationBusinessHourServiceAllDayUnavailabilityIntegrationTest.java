@@ -130,7 +130,7 @@ class ReservationBusinessHourServiceAllDayUnavailabilityIntegrationTest extends 
                 BLOCKED_DATE, null, null, "全日休業結合テスト", null, null);
 
         // When / Then: 全日ブロックの登録は 409 で拒否される（実MySQLでのガード）
-        assertThatThrownBy(() -> service.createBlockedTime(TEAM_ID, request, CREATED_BY))
+        assertThatThrownBy(() -> service.createBlockedTime(TEAM_ID, request.authorizedFor(TEAM_ID, 0), CREATED_BY))
                 .as("全日ブロックのPOSTはactive予約を実DBで検出し409拒否すること（根治の本丸）")
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())

@@ -3,7 +3,9 @@
  *
  * 排他のロック（対象ごと。`useViewWriteOperations`）とは別に、作った内容ごとに持つ。別の作成の成功・拒否・結果不明で
  * 消えない。消えるのは次の場合だけ。
- * - その内容が、送った後に取得した一覧で確認できた（送る前から一覧にあったグループは数えない）。一覧の 1 グループ
+ * - その内容が、送った後に取得した一覧で確認できた（送る前から一覧にあったグループは数えない）。確認に使えるのは、
+ *   権限の集合が完全に一致すると確かめられた行だけ。範囲外の名前が隠れた行（`restrictedByExtendedScope`）は候補に
+ *   しない（別の管理者が開放中に作った、範囲外も持つ同名のグループと取り違える）。隠れた行で別物とも判定しない。一覧の 1 グループ
  *   （ID）で解消できる記録は 1 件だけで、古い記録から対応付ける。応答で作成できたと分かったグループは対応付けない。
  * - 利用者がその記録を消した。
  * - 利用者のセッションが終わった（ログアウト・強制ログアウト・別の利用者への切替。`useAuthStore`）。記録は
@@ -12,6 +14,7 @@
  * ページを読み込み直すと消える（FE だけの対応の限界）。
  */
 import { reactive, shallowReactive, watch } from 'vue'
+import { fullPermissionNames } from '~/utils/permissionGroupFingerprint'
 
 export interface CreatedContent {
   readonly name: string
@@ -44,6 +47,9 @@ interface ListedGroup {
   name: string
   targetRole?: string
   permissions?: readonly string[]
+  /** 閉鎖中に範囲外を含む（名前が隠れていることがある）。 */
+  restrictedByExtendedScope?: boolean
+  retainedByExtendedScope?: readonly string[]
 }
 
 const records = shallowReactive<UnknownCreation[]>([])
@@ -110,7 +116,10 @@ export function clearUnknownCreations(): void {
 
 function isCreated(record: UnknownCreation, group: ListedGroup): boolean {
   if (!record.knownIds || record.knownIds.has(group.id)) return false
-  const permissions = new Set(group.permissions)
+  // 権限の集合が完全に分からない行（範囲外の名前が隠れている）は、一致とも別物とも言えないので候補にしない。
+  const names = fullPermissionNames(group)
+  if (names === null) return false
+  const permissions = new Set(names)
   return group.name === record.name && group.targetRole === record.targetRole
     && permissions.size === record.permissions.length && record.permissions.every(name => permissions.has(name))
 }
