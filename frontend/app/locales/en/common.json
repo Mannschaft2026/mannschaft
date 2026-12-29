@@ -2965,6 +2965,10 @@
         "paid": "“Paid plan”: a feature you can use after subscribing to a paid plan.",
         "limit": "“Limit (10) reached”: the number of features that can be ON at the same time on the free plan has reached its limit. Turn another feature OFF to turn a new one ON.",
         "level": "“Not available at this level”: a feature that cannot be used with this type of team or organization."
+      },
+      "closedItems": {
+        "paid": "“Not available”: a feature that is not available at the moment.",
+        "limit": "“Limit (10) reached”: the number of features that can be ON at the same time has reached its limit. Turn another feature OFF to turn a new one ON."
       }
     },
     "empty": {
