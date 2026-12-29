@@ -121,6 +121,8 @@ class ShiftSwapServiceTest {
         // （null）を本番と同じ既定（閲覧切替 OFF）にそろえる（CMP-261224-1608: 申請者以外の管理操作の拒否で切替を読む）。
         org.mockito.Mockito.lenient().when(teamShiftSettingsService.findDeputyViewToggles(TEAM_ID))
                 .thenReturn(com.mannschaft.app.team.dto.DeputyShiftViewToggles.OFF);
+        // CMP-261224-1608: 1 回の読み取りでまとめて返す API を、各テストが与える個別の判定から本番と同じ対応で導く。
+        ShiftAccessControlMockSupport.deriveCombinedReads(accessControlService);
     }
 
     // ========================================
