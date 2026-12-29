@@ -58,6 +58,21 @@ async function adminSlug(page: Page, kind: 'teams' | 'organizations'): Promise<s
   return scope!.slug
 }
 
+/** チームの画面で「メニュー」を開き、すべての項目を出す。管理者に出る権限の初期設定の案内は閉じる。 */
+async function openTeamMenu(page: Page): Promise<Locator> {
+  const trigger = named(page, 'メニュー')
+  const later = named(page, 'あとで決める')
+  // 案内は遅れて重なることがあるので、操作を遮ったときに閉じる
+  await page.addLocatorHandler(later, () => later.click())
+  await trigger.click({ timeout: 60_000 })
+  // 項目は分類ごとに畳まれているので、すべて開く
+  const menu = page.locator('.p-drawer')
+  const closed = menu.locator('button:has(.pi-chevron-right)')
+  await expect(closed.first()).toBeVisible()
+  while (await closed.count()) await closed.first().click()
+  return menu
+}
+
 /** 開いている Webhook 画面で、3つのタブの作成・編集・コピー・削除を画面から行う。 */
 async function operate(page: Page, info: TestInfo, lang: Lang, scope: string) {
   const { common, outgoing, incoming, api_key: apiKey } = webhookMessages(lang)
@@ -244,7 +259,8 @@ test('チームの ADMIN: メニューから入り、作成の連打・受信・
   }
 
   await open(page, `/teams/${team}`, 'ja')
-  await page.locator(`a[href="/teams/${team}/webhooks"]:visible`).first().click()
+  const menu = await openTeamMenu(page)
+  await menu.getByRole('link', { name: 'Webhook' }).click()
   await expect(page.getByRole('heading', { name: common.title!, exact: true })).toBeVisible({ timeout: 60_000 })
   await shot(page, info, 'team-menu')
 
@@ -379,8 +395,9 @@ test('管理者でない利用者・SYSTEM_ADMIN・未ログイン: URL を直�
     }
     // このチームの一般メンバーのメニューにも、Webhook の入口が無い
     if (email?.startsWith('e2e-user')) {
-      await visit(team.replace(/\/webhooks$/, ''))
-      await expect(other.locator(`a[href^="${team.replace(/webhooks$/, '')}"]`).first()).toBeAttached({ timeout: 60_000 })
+      await open(other, team.replace(/\/webhooks$/, ''), 'ja')
+      const menu = await openTeamMenu(other)
+      await expect(menu.getByRole('link').first()).toBeVisible()
       await expect(other.locator('a[href$="/webhooks"]')).toHaveCount(0)
     }
     expect(calls).toEqual([])
