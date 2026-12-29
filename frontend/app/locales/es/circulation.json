@@ -65,7 +65,7 @@
       }
     },
     "create": {
-      "title": "Crear circulación",
+      "title": "Crear circular",
       "cancel": "Cancelar",
       "submit": "Crear e iniciar",
       "success": "Circulación creada e iniciada",
@@ -115,6 +115,14 @@
       }
     },
     "list": {
+      "activate": {
+        "button": "Iniciar circular",
+        "confirm_title": "Iniciar circular",
+        "confirm_message": "¿Iniciar la distribución de «{title}»?",
+        "accept": "Iniciar distribución",
+        "success": "Distribución iniciada",
+        "failed": "No se pudo iniciar la distribución"
+      },
       "back": "Volver",
       "cancel": {
         "button": "Anular",
@@ -131,7 +139,11 @@
         "accept": "Eliminar",
         "success": "La circular se ha eliminado",
         "failed": "No se pudo eliminar la circular"
-      }
+      },
+      "all": "Todas",
+      "status": "Estado",
+      "create": "Crear circular",
+      "empty": "No hay circulares"
     }
   }
 }

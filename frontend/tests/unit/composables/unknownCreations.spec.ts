@@ -57,3 +57,31 @@ describe.each(KINDS)('%s: 数えないグループ', (kind) => {
     expect(remaining(kind)).toEqual([made.id])
   })
 })
+
+/**
+ * 権限の集合が完全に一致すると確かめられた行でだけ解消する。範囲外の名前が隠れた行（`restrictedByExtendedScope`）は
+ * 候補にしない（一致とも別物とも言わず、記録を残す）。
+ */
+describe.each(KINDS)('%s: 範囲外の名前が隠れた行', (kind) => {
+  const hidden = (id: number, permissions: string[]) => ({ ...group(id, permissions), restrictedByExtendedScope: true })
+  /** [場合, 記録の権限, 一覧, 残るか] */
+  it.each([
+    ['隠れた行の見えている分が記録と同じ', ['A'], [hidden(10, ['A'])], true],
+    ['記録が範囲外を含み、隠れた行は範囲内だけ見える', ['A', 'MANAGE_FILES'], [hidden(10, ['A'])], true],
+    ['隠れた行と、隠れていない一致行（隠れた行が先）', ['A'], [hidden(10, ['A']), group(11, ['A'])], false],
+    ['範囲外まで見えている閉鎖中の行（旧い応答の形）は確かめられる', ['A', 'MANAGE_FILES'], [{ ...hidden(10, ['A', 'MANAGE_FILES']) }], false],
+    ['隠れていない行で、範囲外まで一致', ['A', 'MANAGE_FILES'], [group(10, ['A', 'MANAGE_FILES'])], false],
+  ] as const)('%s', (_, permissions, listed, remains) => {
+    const made = record(kind, [...permissions])
+    confirmUnknownCreations(LISTS, 2, listed)
+    expect(remaining(kind)).toEqual(remains ? [made.id] : [])
+  })
+
+  it('隠れた行で残した記録は、同じ ID が後で見えたときに確かめて解消できる（隠れた行は ID を使わない）', () => {
+    const made = record(kind, ['A', 'MANAGE_FILES'])
+    confirmUnknownCreations(LISTS, 2, [hidden(10, ['A'])])
+    expect(remaining(kind)).toEqual([made.id])
+    confirmUnknownCreations(LISTS, 3, [group(10, ['A', 'MANAGE_FILES'])])
+    expect(remaining(kind)).toEqual([])
+  })
+})

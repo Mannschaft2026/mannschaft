@@ -115,6 +115,14 @@
       }
     },
     "list": {
+      "activate": {
+        "button": "회람 시작",
+        "confirm_title": "회람 시작",
+        "confirm_message": "“{title}” 회람을 시작하시겠습니까?",
+        "accept": "회람 시작",
+        "success": "회람을 시작했습니다",
+        "failed": "회람을 시작하지 못했습니다"
+      },
       "back": "돌아가기",
       "cancel": {
         "button": "취소 처리",
@@ -131,7 +139,11 @@
         "accept": "삭제",
         "success": "회람을 삭제했습니다",
         "failed": "회람 삭제에 실패했습니다"
-      }
+      },
+      "all": "전체",
+      "status": "상태",
+      "create": "회람 작성",
+      "empty": "회람이 없습니다"
     }
   }
 }

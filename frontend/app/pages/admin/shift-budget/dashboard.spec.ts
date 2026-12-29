@@ -10,11 +10,13 @@ const scope = reactive({
 })
 const canManageBudget = ref(true)
 const canViewBudget = ref(true)
+const historyRouteAvailable = ref(true)
 const getConsumptionSummary = vi.fn()
 const listAllocations = vi.fn()
 const ensureLoaded = vi.fn(async () => {})
 
 mockNuxtImport('useScopeStore', () => () => scope)
+mockNuxtImport('useRouteAvailability', () => () => ({ isRouteAvailable: () => historyRouteAvailable.value }))
 mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
 mockNuxtImport('useNotification', () => () => ({ error: vi.fn(), success: vi.fn(), info: vi.fn() }))
 mockNuxtImport('useShiftBudgetApi', () => () => ({
@@ -63,6 +65,7 @@ beforeEach(async () => {
   scope.current = { type: 'organization', id: '10' }
   canManageBudget.value = true
   canViewBudget.value = true
+  historyRouteAvailable.value = true
   getConsumptionSummary.mockReset().mockResolvedValue(summary())
   listAllocations.mockReset().mockResolvedValue({
     items: [1, 2].map(id => ({
@@ -298,5 +301,57 @@ describe('記録時給別の消化内訳', () => {
     await flushPromises()
     expect(getConsumptionSummary).toHaveBeenCalledTimes(1)
     expect(wrapper.find('[data-testid="consumption-summary-user-6"]').exists()).toBe(false)
+  })
+})
+
+describe('消化サマリから締め後訂正履歴へ', () => {
+  const link = '[data-testid="consumption-corrections-link"]'
+
+  it('遷移先が閉鎖中は導線を出さない', async () => {
+    historyRouteAvailable.value = false
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="consumption-summary-open-1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find(link).exists()).toBe(false)
+  })
+
+  it('選択中の割当 ID と既存の文言で履歴へ進み、別の割当を開けば ID が変わる', async () => {
+    const wrapper = await mountPage()
+    expect(wrapper.find(link).exists()).toBe(false)
+    await wrapper.get('[data-testid="consumption-summary-open-1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get(link).attributes('href')).toBe('/admin/shift-budget/close-corrections?allocationId=1')
+    expect(wrapper.get(link).text()).toBe('締めと訂正の履歴')
+    await wrapper.get('[data-testid="consumption-summary-open-2"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get(link).attributes('href')).toBe('/admin/shift-budget/close-corrections?allocationId=2')
+  })
+
+  it.each(['empty', 'failed', 'hidden'])('内訳が %s でも閲覧権限があれば履歴へ進める', async state => {
+    canManageBudget.value = false
+    if (state === 'failed') getConsumptionSummary.mockRejectedValueOnce(new Error('load failed'))
+    else getConsumptionSummary.mockResolvedValueOnce({ ...summary(), by_user: [], flags: state === 'hidden' ? ['BY_USER_HIDDEN'] : [] })
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="consumption-summary-open-1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get(link).attributes('href')).toBe('/admin/shift-budget/close-corrections?allocationId=1')
+  })
+
+  it('組織切替と閲覧権限喪失で古い選択へのリンクを消す', async () => {
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="consumption-summary-open-1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find(link).exists()).toBe(true)
+    scope.current = { type: 'organization', id: '20' }
+    await flushPromises()
+    expect(wrapper.find(link).exists()).toBe(false)
+    await wrapper.get('[data-testid="consumption-summary-open-2"]').trigger('click')
+    await flushPromises()
+    canViewBudget.value = false
+    await flushPromises()
+    expect(wrapper.find(link).exists()).toBe(false)
+    canViewBudget.value = true
+    await flushPromises()
+    expect(wrapper.find(link).exists()).toBe(false)
   })
 })

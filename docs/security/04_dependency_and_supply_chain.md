@@ -20,6 +20,7 @@ OSS ライブラリの既知脆弱性（OWASP A06）への対応方針を定義�
 | OWASP Dependency-Check（Gradle プラグイン `org.owasp.dependencycheck`） | 導入済み | バックエンド依存の CVE スキャン |
 | `.github/workflows/security-scan.yml` | 存在 | CI でのセキュリティスキャン |
 | Dependabot（`.github/dependabot.yml`） | **未導入** ★本 Phase で追加 | 自動更新 PR |
+| 番人専用の npm マニフェスト（`docs/features/early_release/scripts/ast/`）の `npm audit` | **導入済み（ブロッキング）** | §4 参照。PR 軽量検査（`pr-light-checks.yml`）で `--audit-level=high` を実行。導入時 0 件（2026-12-29）|
 | フロント `npm audit` の CI 組み込み | **導入済み（ブロッキング）** | §4 参照。`frontend-ci.yml` に `--audit-level=high` を `continue-on-error` なしで実行。high/critical 0 件達成済み（2026-06-13）|
 
 ---
@@ -38,6 +39,11 @@ updates:
     open-pull-requests-limit: 5
   - package-ecosystem: "npm"
     directory: "/frontend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "npm"
+    directory: "/docs/features/early_release/scripts/ast"  # 番人専用（§4）。frontend と同じ版に揃えて取り込む
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
@@ -63,7 +69,9 @@ updates:
   - **経緯**: 2026-05-26 の初回スキャンでは high 11 件（moderate 14・low 1・total 26）が存在したため、段階導入方針に従い当初は警告のみ（`continue-on-error: true`）で導入した。その後 Nuxt 系の更新で high が全て解消され、2026-06-02 に `continue-on-error` を削除してブロッキング化した
   - **現状（2026-06-13）**: high/critical のみならず moderate も含め `npm audit` は **0 件**。`--audit-level` を `critical` 等へ安易に緩めて症状を隠すことは引き続き禁止
 - 既知の誤検知・修正不可能な transitive 依存は `package.json` の `overrides` で管理し、理由をコメントで残す（audit の個別除外は現在ゼロ。§4.3）
+- **overrides: i18n 配下の pluginutils（CMP-261228-1542）**: `@intlify/unplugin-vue-i18n@11.2.8` 配下のみ `@rollup/pluginutils` を 5.5.1 に固定する。辞書照合の glob を一度だけコンパイルし、開発 SSR の反復照合を高速化するため。他の利用側は変更しない。上流依存の更新で同等の高速な実装が通常解決され、互換性を確認できたら固定を撤去する。
 - **overrides: svgo 配下の css-select / css-what（2026-12-22、CMP-261223-0714）**: 経路 nuxt → @nuxt/vite-builder → cssnano → cssnano-preset-default → postcss-svgo → svgo@4.1.0 → css-select@6.0.0 → domutils@3.2.2 に domutils の high advisory（GHSA-42h4-gpjh-8xhf / qx47-vpjg-465w / f3vc-4w2g-4762 / 5pwf-qwq7-cwxj / pvqx-4ghw-x6gp / 67qx-9g9r-35qr、範囲 <=4.0.2）と css-what（<8.1.0）の moderate が公開された。domutils 4.x は domhandler 6 を要求し css-select 6 の宣言範囲（domutils ^3.2.2）の外のため、`overrides` の `svgo` 配下で css-select を ^7.0.0（domutils ^4.0.2・css-what ^8 を宣言）、css-what を ^8.1.0 に上げ、domutils 4.1.2 を解決させた。svgo 本体は 4.1.0 のまま（ビルド時の CSS 圧縮のみで使用）。免除（`EXEMPT_ADVISORY_URLS`）は追加していない。上流の svgo が css-select 7 に追従したら本 override を撤去する。
+- **番人専用の npm マニフェスト（`docs/features/early_release/scripts/ast/`、2026-12-29、陣 A4-7 T9）**: 先行リリースの範囲外の言及の番人（`scope_out_mentions.py`）が FE の `.vue` / `.ts` を構文解析するための `typescript`・`@vue/compiler-sfc` だけを置く（推移的依存を含め 18 パッケージ。実行時の配布物には入らない）。版は `frontend/package-lock.json` と同じに固定し、`check_versions.mjs` が食い違いを PR 軽量検査で赤にする。導入は `npm ci --ignore-scripts --no-audit --no-fund`（lockfile と食い違えば赤・install スクリプトは走らせない）。`npm audit --audit-level=high` も同じ手順で門番として実行し、high/critical は frontend と同じく無条件で落とす（個別除外なし。導入時の監査は全レベル 0 件）。更新は frontend の同じ依存の更新と同じ PR で行う（手順は `docs/features/early_release/README.md`「機械抽出について」）
 - Dependabot と役割が重複するが、audit は「（脆弱性解消後は）CI を落とす門番」、Dependabot は「更新 PR の自動生成」と位置づけ、両輪で運用する
 
 ### 4.1. 初回スキャン結果（2026-05-26）→ 全件解消済み（2026-06-13）
@@ -194,6 +202,7 @@ Windows の標準 SSR production build で、Nitro 2.13.4 の外部化判定が 
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-29 | §2/§3/§4 に番人専用の npm マニフェスト `docs/features/early_release/scripts/ast/`（typescript・@vue/compiler-sfc を frontend と同じ版に固定）を追加。PR 軽量検査で `npm ci --ignore-scripts`・版の検査・`npm audit --audit-level=high` を実行し、Dependabot の対象にも加えた（陣 A4-7 T9） |
 | 2026-11-18 | §4.3 に picomatch（GHSA-fc5q-39xc-vjpf、修正版なし）の期限付き例外を再導入（CMP-261118-0628）。@dxup/nuxt 等の high は同 advisory の伝播 |
 | 2026-11-03 | §4.3/§4.4 の node-forge・braces 個別例外と `EXEMPTIONS` を撤去済みの現状へ改め、経緯を履歴化（CMP-261003-1229）。high/critical は無条件で拒否 |
 | 2026-10-24 | 静的到達性の再評価とユーザー再承認によりnode-forgeの当該GHSAだけ10月30日UTC当日まで再承認。braces期限・対象・経路・拒否条件は不変 |

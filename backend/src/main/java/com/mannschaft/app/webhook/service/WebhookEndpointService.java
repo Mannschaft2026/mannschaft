@@ -4,17 +4,25 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.webhook.WebhookErrorCode;
+import com.mannschaft.app.webhook.WebhookEventType;
 import com.mannschaft.app.webhook.entity.WebhookEndpointEntity;
 import com.mannschaft.app.webhook.entity.WebhookEventSubscriptionEntity;
 import com.mannschaft.app.webhook.repository.WebhookDeliveryLogRepository;
 import com.mannschaft.app.webhook.repository.WebhookDeliveryLogRepository.EndpointLastDelivery;
 import com.mannschaft.app.webhook.repository.WebhookEndpointRepository;
+import com.mannschaft.app.webhook.repository.WebhookEndpointRepository.EndpointTarget;
 import com.mannschaft.app.webhook.repository.WebhookEventSubscriptionRepository;
 import com.mannschaft.app.webhook.util.SsrfGuard;
 import com.mannschaft.app.webhook.util.WebhookInstants;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.net.UnknownHostException;
@@ -59,10 +67,11 @@ public class WebhookEndpointService {
     public record CreateWebhookEndpointRequest(
             String scopeType,
             Long scopeId,
-            String name,
-            String url,
+            @NotNull @Pattern(regexp = WebhookInputLimits.NOT_BLANK, message = "名前を空にすることはできません")
+            @Size(max = WebhookInputLimits.NAME_MAX) String name,
+            @Size(max = WebhookInputLimits.URL_MAX) String url,
             String description,
-            Integer timeoutMs,
+            @Min(1000) @Max(30000) Integer timeoutMs,
             List<String> eventTypes
     ) {}
 
@@ -71,10 +80,11 @@ public class WebhookEndpointService {
      * nullフィールドは変更なしとして扱う。
      */
     public record UpdateWebhookEndpointRequest(
-            String name,
-            String url,
+            @Pattern(regexp = WebhookInputLimits.NOT_BLANK, message = "名前を空にすることはできません")
+            @Size(max = WebhookInputLimits.NAME_MAX) String name,
+            @Size(max = WebhookInputLimits.URL_MAX) String url,
             String description,
-            Integer timeoutMs,
+            @Min(1000) @Max(30000) Integer timeoutMs,
             Boolean isActive,
             List<String> eventTypes
     ) {}
@@ -84,6 +94,7 @@ public class WebhookEndpointService {
      *
      * @param lastDeliveredAt 最新の配信ログの作成日時（成否は問わない）。配信ログが無ければ null
      * @param failureCount    連続失敗回数
+     * @param autoDisabledAt  失敗の連続で自動停止した日時。自動停止していなければ null
      */
     public record WebhookEndpointResponse(
             Long id,
@@ -97,6 +108,7 @@ public class WebhookEndpointService {
             List<String> eventTypes,
             Instant lastDeliveredAt,
             int failureCount,
+            Instant autoDisabledAt,
             LocalDateTime createdAt
     ) {}
 
@@ -140,6 +152,9 @@ public class WebhookEndpointService {
         // 認可: 作成先スコープの ADMIN/DEPUTY_ADMIN のみ作成可能
         accessControlService.checkAdminOrAbove(createdBy, req.scopeId(), req.scopeType());
 
+        List<String> eventTypes = req.eventTypes() != null
+                ? selectableEventTypes(req.scopeType(), req.eventTypes(), Set.of()) : List.of();
+
         // SSRF対策: URLを検証
         validateUrl(req.url());
 
@@ -168,14 +183,12 @@ public class WebhookEndpointService {
         WebhookEndpointEntity saved = endpointRepository.save(entity);
 
         // 購読イベントを保存
-        if (req.eventTypes() != null && !req.eventTypes().isEmpty()) {
-            saveSubscriptions(saved.getId(), req.eventTypes());
-        }
+        saveSubscriptions(saved.getId(), eventTypes);
 
-        log.info("Webhookエンドポイント作成: id={}, scope={}/{}, url={}", saved.getId(), req.scopeType(), req.scopeId(), req.url());
+        // 宛先の URL は秘密情報を含みうる（Slack の Incoming Webhook など）ので、ログに出さない
+        log.info("Webhookエンドポイント作成: id={}, scope={}/{}", saved.getId(), req.scopeType(), req.scopeId());
 
-        // 購読イベント一覧を取得してレスポンス返却（signingSecretを作成時のみ含める）
-        List<String> eventTypes = getEventTypes(saved.getId());
+        // signingSecretを作成時のみ含める
         WebhookEndpointCreatedResponse response = toCreatedResponse(saved, eventTypes, signingSecret);
         return ApiResponse.of(response);
     }
@@ -196,7 +209,7 @@ public class WebhookEndpointService {
     }
 
     /**
-     * スコープに紐づくWebhookエンドポイント一覧を取得する。
+     * スコープに紐づくWebhookエンドポイント一覧を取得する。無効・自動停止の宛先も含み、削除済みだけを除く。
      *
      * @param actorUserId 操作者ユーザーID（認可検証用）
      * @param scopeType   スコープ種別
@@ -208,7 +221,7 @@ public class WebhookEndpointService {
         accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType);
 
         List<WebhookEndpointEntity> entities =
-                endpointRepository.findByScopeTypeAndScopeIdAndIsActiveTrueAndDeletedAtIsNull(scopeType, scopeId);
+                endpointRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNullOrderById(scopeType, scopeId);
         return ApiResponse.of(toResponses(entities));
     }
 
@@ -216,7 +229,9 @@ public class WebhookEndpointService {
      * Webhookエンドポイントを更新する。
      * <ul>
      *   <li>URL変更時はSSRFガードで再検証</li>
-     *   <li>eventTypesが渡された場合は購読を差分更新（空配列は全解除、nullは変更なし）</li>
+     *   <li>eventTypesが渡された場合は購読を差分更新（空配列は全解除、nullは変更なし）。
+     *       既に購読している廃止種別が送り返されたら、エラーにせず購読から外す</li>
+     *   <li>isActive=true は無効な宛先を再開し、失敗回数と自動停止の日時を消す</li>
      * </ul>
      *
      * @param actorUserId 操作者ユーザーID（認可検証用）
@@ -224,43 +239,40 @@ public class WebhookEndpointService {
      * @param req         更新リクエスト
      * @return 更新後エンドポイント情報
      */
-    @Transactional
+    // READ_COMMITTED: 行ロックを待った後に、先行する更新が commit した購読を読むため
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ApiResponse<WebhookEndpointResponse> updateEndpoint(Long actorUserId, Long id, UpdateWebhookEndpointRequest req) {
-        // ★BOLA対策: pathのidから対象entityを先にfetchし、entity由来のscopeで認可する
-        WebhookEndpointEntity entity = findEndpointOrThrow(id);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getScopeId(), entity.getScopeType());
+        // ★BOLA対策: pathのidから対象を先に引き、対象由来のscopeで認可する
+        EndpointTarget target = findTargetOrThrow(id);
+        accessControlService.checkAdminOrAbove(actorUserId, target.getScopeId(), target.getScopeType());
 
-        // URL変更時はSSRFガードで再検証
-        String newUrl = req.url() != null ? req.url() : entity.getUrl();
-        if (req.url() != null && !req.url().equals(entity.getUrl())) {
+        // URL変更時はSSRFガードで再検証（名前解決を待つ間に行ロックを持たないよう、ロックより先に行う）
+        if (req.url() != null && !req.url().equals(target.getUrl())) {
             validateUrl(req.url());
+        }
+
+        WebhookEndpointEntity entity = lockEndpointOrThrow(id);
+        if (req.eventTypes() != null) {
+            syncSubscriptions(entity, req.eventTypes());
         }
 
         // managed エンティティを直接ミューテートして id を保持したまま UPDATE を発行する
         // （toBuilder().build()→save は継承フィールド id を引き継がず INSERT 化するため廃止）
         entity.applyUpdate(
                 req.name() != null ? req.name() : entity.getName(),
-                newUrl,
+                req.url() != null ? req.url() : entity.getUrl(),
                 req.timeoutMs() != null ? req.timeoutMs() : entity.getTimeoutMs()
         );
-
-        WebhookEndpointEntity saved = endpointRepository.save(entity);
-
         if (req.isActive() != null) {
             if (req.isActive()) {
-                saved.activate();
+                entity.activate();
             } else {
-                saved.deactivate();
+                entity.deactivate();
             }
-            saved = endpointRepository.save(saved);
-        }
-
-        if (req.eventTypes() != null) {
-            syncSubscriptions(id, req.eventTypes());
         }
 
         log.info("Webhookエンドポイント更新: id={}", id);
-        return ApiResponse.of(toResponses(List.of(saved)).getFirst());
+        return ApiResponse.of(toResponses(List.of(entity)).getFirst());
     }
 
     /**
@@ -271,12 +283,11 @@ public class WebhookEndpointService {
      */
     @Transactional
     public void deleteEndpoint(Long actorUserId, Long id) {
-        // ★BOLA対策: pathのidから対象entityを先にfetchし、entity由来のscopeで認可する
-        WebhookEndpointEntity entity = findEndpointOrThrow(id);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getScopeId(), entity.getScopeType());
+        // ★BOLA対策: pathのidから対象を先に引き、対象由来のscopeで認可する
+        EndpointTarget target = findTargetOrThrow(id);
+        accessControlService.checkAdminOrAbove(actorUserId, target.getScopeId(), target.getScopeType());
 
-        entity.softDelete();
-        endpointRepository.save(entity);
+        lockEndpointOrThrow(id).softDelete();
         log.info("Webhookエンドポイント論理削除: id={}", id);
     }
 
@@ -292,6 +303,16 @@ public class WebhookEndpointService {
                 .orElseThrow(() -> new BusinessException(WebhookErrorCode.WEBHOOK_001));
     }
 
+    private EndpointTarget findTargetOrThrow(Long id) {
+        return endpointRepository.findTargetById(id)
+                .orElseThrow(() -> new BusinessException(WebhookErrorCode.WEBHOOK_001));
+    }
+
+    private WebhookEndpointEntity lockEndpointOrThrow(Long id) {
+        return endpointRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(WebhookErrorCode.WEBHOOK_001));
+    }
+
     /**
      * URLをSSRFガードで検証する。ホスト名を解決できない場合は WEBHOOK_015（400）例外。
      */
@@ -304,13 +325,23 @@ public class WebhookEndpointService {
     }
 
     /**
-     * エンドポイントの購読イベント種別一覧を取得する。
+     * 指定された種別から、重複を除いた今も使える種別を返す。使えない種別が混ざっていれば WEBHOOK_016 例外。
+     * ただし既に購読しているもの（廃止種別）は、古い画面が送り返したものとみなして黙って除く。
      */
-    private List<String> getEventTypes(Long endpointId) {
-        return subscriptionRepository.findByEndpointId(endpointId)
-                .stream()
-                .map(WebhookEventSubscriptionEntity::getEventType)
-                .collect(Collectors.toList());
+    private List<String> selectableEventTypes(String scopeType, List<String> requested, Set<String> subscribed) {
+        Set<String> selectable = new LinkedHashSet<>();
+        for (String eventType : requested) {
+            if (isSelectable(scopeType, eventType)) {
+                selectable.add(eventType);
+            } else if (eventType == null || !subscribed.contains(eventType)) {
+                throw new BusinessException(WebhookErrorCode.WEBHOOK_016);
+            }
+        }
+        return List.copyOf(selectable);
+    }
+
+    private static boolean isSelectable(String scopeType, String eventType) {
+        return WebhookEventType.fromKey(scopeType, eventType).isPresent();
     }
 
     /**
@@ -318,7 +349,6 @@ public class WebhookEndpointService {
      */
     private void saveSubscriptions(Long endpointId, Collection<String> eventTypes) {
         List<WebhookEventSubscriptionEntity> subscriptions = eventTypes.stream()
-                .distinct()
                 .map(eventType -> (WebhookEventSubscriptionEntity) WebhookEventSubscriptionEntity.builder()
                         .endpointId(endpointId)
                         .eventType(eventType)
@@ -333,21 +363,25 @@ public class WebhookEndpointService {
      * <p>全削除してから入れ直すと、主キーが IDENTITY のため INSERT が DELETE より先に発行され、
      * 残すイベントが uq_wes_endpoint_event（endpoint_id, event_type）に違反する。</p>
      */
-    private void syncSubscriptions(Long endpointId, List<String> eventTypes) {
-        List<WebhookEventSubscriptionEntity> existing = subscriptionRepository.findByEndpointId(endpointId);
-        Set<String> requested = new LinkedHashSet<>(eventTypes);
+    private void syncSubscriptions(WebhookEndpointEntity endpoint, List<String> eventTypes) {
+        List<WebhookEventSubscriptionEntity> existing = subscriptionRepository.findByEndpointId(endpoint.getId());
+        Set<String> subscribed = existing.stream()
+                .map(WebhookEventSubscriptionEntity::getEventType)
+                .collect(Collectors.toSet());
+        Set<String> requested = new LinkedHashSet<>(
+                selectableEventTypes(endpoint.getScopeType(), eventTypes, subscribed));
 
         subscriptionRepository.deleteAll(existing.stream()
                 .filter(s -> !requested.contains(s.getEventType()))
                 .toList());
 
         existing.forEach(s -> requested.remove(s.getEventType()));
-        saveSubscriptions(endpointId, requested);
+        saveSubscriptions(endpoint.getId(), requested);
     }
 
     /**
      * エンティティ一覧をレスポンスDTOに変換する。購読と最終配信日時はエンドポイント数によらず
-     * それぞれ1回の問い合わせでまとめて取得する。
+     * それぞれ1回の問い合わせでまとめて取得する。廃止種別の購読行は DB に残っていても返さない。
      */
     private List<WebhookEndpointResponse> toResponses(List<WebhookEndpointEntity> entities) {
         if (entities.isEmpty()) {
@@ -370,7 +404,10 @@ public class WebhookEndpointService {
      * エンティティをレスポンスDTOに変換する（signingSecretなし）。
      */
     private WebhookEndpointResponse toResponse(
-            WebhookEndpointEntity e, List<String> eventTypes, Instant lastDeliveredAt) {
+            WebhookEndpointEntity e, List<String> subscribed, Instant lastDeliveredAt) {
+        List<String> eventTypes = subscribed.stream()
+                .filter(eventType -> isSelectable(e.getScopeType(), eventType))
+                .toList();
         return new WebhookEndpointResponse(
                 e.getId(),
                 e.getScopeType(),
@@ -383,6 +420,7 @@ public class WebhookEndpointService {
                 eventTypes,
                 lastDeliveredAt,
                 e.getConsecutiveFailureCount(),
+                e.getAutoDisabledAt(),
                 e.getCreatedAt()
         );
     }

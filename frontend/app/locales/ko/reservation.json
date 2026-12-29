@@ -78,6 +78,7 @@
       "unauthenticated": "로그인이 필요합니다"
     },
     "dialog": {
+      "duplicate_period_warning": "같은 기간의 휴업 안내를 이미 발송했습니다. 다시 발송하면 대상자에게 알림이 다시 전송됩니다.",
       "title": "전송 확인",
       "confirm_message": "다음 내용으로 일괄 전송하시겠습니까?",
       "cancel_warning": "※ 대상 예약이 취소됩니다",
@@ -86,6 +87,7 @@
       "label_reason": "휴업 사유"
     },
     "error": {
+      "duplicate_check_failed": "이미 발송한 휴업 안내를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.",
       "time_range_required": "시작 시간과 종료 시간을 선택해 주세요",
       "time_range_order": "시작 시간은 종료 시간보다 앞이어야 합니다",
       "period_required": "기간을 선택해 주세요",

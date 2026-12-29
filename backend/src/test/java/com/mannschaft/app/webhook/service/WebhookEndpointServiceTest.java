@@ -2,9 +2,9 @@ package com.mannschaft.app.webhook.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.webhook.entity.WebhookEndpointEntity;
 import com.mannschaft.app.webhook.repository.WebhookDeliveryLogRepository;
 import com.mannschaft.app.webhook.repository.WebhookEndpointRepository;
+import com.mannschaft.app.webhook.repository.WebhookEndpointRepository.EndpointTarget;
 import com.mannschaft.app.webhook.repository.WebhookEventSubscriptionRepository;
 import com.mannschaft.app.webhook.service.WebhookEndpointService.CreateWebhookEndpointRequest;
 import com.mannschaft.app.webhook.service.WebhookEndpointService.UpdateWebhookEndpointRequest;
@@ -15,9 +15,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.projection.SpelAwareProxyProjectionFactory;
 
 import java.net.UnknownHostException;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -65,12 +67,11 @@ class WebhookEndpointServiceTest {
     }
 
     @Test
-    @DisplayName("更新は WEBHOOK_015 になり、宛先を書き換えない")
+    @DisplayName("更新は WEBHOOK_015 になり、宛先の行をロックも書き換えもしない")
     void 更新はWEBHOOK_015() throws Exception {
-        WebhookEndpointEntity entity = WebhookEndpointEntity.builder()
-                .scopeType("TEAM").scopeId(10L).name("名前").url("https://203.0.113.10/hook")
-                .signingSecret("secret").createdBy(1L).build();
-        given(endpointRepository.findById(5L)).willReturn(Optional.of(entity));
+        EndpointTarget target = new SpelAwareProxyProjectionFactory().createProjection(EndpointTarget.class,
+                Map.of("scopeType", "TEAM", "scopeId", 10L, "url", "https://203.0.113.10/hook"));
+        given(endpointRepository.findTargetById(5L)).willReturn(Optional.of(target));
         willThrow(new UnknownHostException("unknown.example.com")).given(ssrfGuard).validate(URL);
 
         BusinessException ex = catchThrowableOfType(BusinessException.class,
@@ -78,7 +79,7 @@ class WebhookEndpointServiceTest {
                         null, URL, null, null, null, null)));
 
         assertThat(ex.getErrorCode().getCode()).isEqualTo("WEBHOOK_015");
-        assertThat(entity.getUrl()).isEqualTo("https://203.0.113.10/hook");
+        verify(endpointRepository, never()).findByIdForUpdate(any());
         verify(endpointRepository, never()).save(any());
     }
 }

@@ -51,6 +51,18 @@ export function isReadableFingerprint(fingerprint: string): boolean {
     && typeof contentValue(value, 'targetRole') === 'string'
 }
 
+/**
+ * 権限の集合が完全に分かる行なら、その全部の権限名（範囲外を含む）。範囲外の名前が隠れている（`restrictedByExtendedScope`
+ * で名前が無い）か、権限が読めなければ null。「同じ内容のグループがある」と言い切る判定（結果不明の作成・複製の解消）は、
+ * これが null でない行だけを候補にする。null の行は一致とも別物とも言わない。
+ */
+export function fullPermissionNames(group: object): readonly string[] | null {
+  const value = parse(permissionGroupFingerprint(group))!
+  const inScope = contentValue(value, 'permissions')
+  if (!Array.isArray(inScope) || value.outOfScope === null) return null
+  return [...namesOf(inScope), ...value.outOfScope]
+}
+
 /** 2 つの指紋の保存内容が同じか。片方で範囲外が隠れていれば、範囲外は比べられないので違いにしない。 */
 export function sameGroupContent(seen: string, latest: string): boolean {
   const a = parse(seen)

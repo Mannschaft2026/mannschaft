@@ -22,6 +22,8 @@ import com.mannschaft.app.chat.repository.ChatMessageAttachmentRepository;
 import com.mannschaft.app.chat.repository.ChatMessageReactionRepository;
 import com.mannschaft.app.chat.repository.ChatMessageRepository;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.NameResolverService;
@@ -43,6 +45,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -106,6 +109,9 @@ public class ChatMessageService {
     private final NameResolverService nameResolver;
     /** F10.7: 送信者の ADMIN / DEPUTY_ADMIN ロール確認用。 */
     private final UserRoleRepository userRoleRepository;
+    @Autowired
+    private ScopeLifecycleLockService lifecycleLockService;
+
     /**
      * 未使用（CMP-261105-1507 で認可を {@link ChatMessageFacade} へ移した）。ただしコンストラクタの引数並びが凍結ストア
      * （D-3 / D-5）の照合キーに含まれており、ここで外すと既存の越境依存が新規違反として再計上されるため残している。
@@ -529,7 +535,19 @@ public class ChatMessageService {
     public MessageResponse forwardMessage(Long messageId, ForwardMessageRequest request, Long userId) {
         // 転送元の閲覧認可（拒否は不在メッセージと同一応答）と転送先の投稿認可は、この順で
         // ChatMessageFacade#forwardMessage がトランザクションの外で済ませる。
+        ForwardMessageRequest.AuthorizedChannels authorized = request.getAuthorizedChannels();
+        if (authorized == null) {
+            throw new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND);
+        }
+        var expectedGenerations = new ArrayList<ScopeLifecycleLockService.ExpectedGeneration>(2);
+        addForwardScope(expectedGenerations, authorized.source(), ChatErrorCode.MESSAGE_NOT_FOUND);
+        addForwardScope(expectedGenerations, authorized.target(), ChatErrorCode.CHANNEL_NOT_FOUND);
+        if (!expectedGenerations.isEmpty()) {
+            lifecycleLockService.lockAndCheckGenerations(expectedGenerations);
+        }
         ChatMessageEntity original = findMessageOrThrow(messageId);
+        requireForwardChannel(original.getChannelId(), authorized.source(), ChatErrorCode.MESSAGE_NOT_FOUND);
+        requireForwardChannel(request.getTargetChannelId(), authorized.target(), ChatErrorCode.CHANNEL_NOT_FOUND);
 
         String body = request.getAdditionalComment() != null
                 ? request.getAdditionalComment() + "\n\n" + original.getBody()
@@ -546,6 +564,27 @@ public class ChatMessageService {
         log.info("メッセージ転送完了: originalId={}, forwardedId={}, targetChannelId={}",
                 messageId, saved.getId(), request.getTargetChannelId());
         return enrichMessage(saved, userId);
+    }
+
+    private static void addForwardScope(List<ScopeLifecycleLockService.ExpectedGeneration> expectedGenerations,
+                                        ChatChannelMutationScope.Snapshot snapshot, ErrorCode notFound) {
+        if (snapshot == null || !snapshot.scope().hasValidParent()) {
+            throw new BusinessException(notFound);
+        }
+        if (snapshot.scope().lifecycleKind() != null) {
+            expectedGenerations.add(new ScopeLifecycleLockService.ExpectedGeneration(snapshot.scope().lifecycleKind(),
+                    snapshot.scope().lifecycleId(), snapshot.generation(), notFound));
+        }
+    }
+
+    private void requireForwardChannel(Long channelId, ChatChannelMutationScope.Snapshot snapshot, ErrorCode notFound) {
+        if (!channelId.equals(snapshot.channelId())) {
+            throw new BusinessException(notFound);
+        }
+        if (snapshot.scope().lifecycleKind() != null
+                && channelRepository.findById(channelId).filter(snapshot.scope()::matches).isEmpty()) {
+            throw new BusinessException(notFound);
+        }
     }
 
     /**

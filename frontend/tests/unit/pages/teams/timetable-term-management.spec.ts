@@ -119,7 +119,7 @@ describe('pages/teams/[slug]/timetable.vue — チーム単独の学期・時間
     expect(wrapper.text()).not.toContain('No terms defined')
 
     listTerms.mockResolvedValueOnce([
-      { id: 11, name: '1学期', startDate: '2026-04-01', endDate: '2026-07-31', academicYear: 2026, scopeType: 'TEAM' },
+      { id: 11, name: '1学期', startDate: '2026-04-01', endDate: '2026-07-31', academicYear: 2026, scope: 'TEAM' },
     ])
     await wrapper.find('[data-testid="term-load-error-state-retry"]').trigger('click')
     await flush()

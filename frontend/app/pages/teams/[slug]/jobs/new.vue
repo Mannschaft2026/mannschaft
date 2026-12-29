@@ -25,7 +25,7 @@ const api = useJobPostingApi()
 const { success, error } = useNotification()
 
 const teamSlug = computed(() => String(route.params.slug))
-const { state: gateState, error: gateError, load: reloadGate } = useTeamAccessGate(teamSlug)
+const { team, state: gateState, error: gateError, load: reloadGate } = useTeamAccessGate(teamSlug)
 
 // デフォルト値（未来の日時を入れて Future バリデータを通しやすくする）
 function createDefaultForm(): JobPostingFormState {
@@ -52,7 +52,17 @@ function createDefaultForm(): JobPostingFormState {
 
 const form = ref<JobPostingFormState>(createDefaultForm())
 const submitting = ref(false)
+const savedDraftPath = ref<string | null>(null)
 const jobFormRef = ref<{ hasInvalidDateInput: () => boolean } | null>(null)
+let disposed = false
+
+watch(teamSlug, () => {
+  savedDraftPath.value = null
+  form.value = createDefaultForm()
+})
+onBeforeUnmount(() => {
+  disposed = true
+})
 
 function toIsoOrThrow(d: Date | null, field: string): string {
   if (!d) throw new Error(`${field} is required`)
@@ -81,17 +91,41 @@ function validate(): string | null {
   return null
 }
 
+// 保存が確定したら、遷移を中断されても同じ求人を再作成しない。
+async function openSavedDraft() {
+  const path = savedDraftPath.value
+  if (!path || submitting.value || gateState.value !== 'ok') return
+  submitting.value = true
+  try {
+    const failure = await router.push(path)
+    if (failure) throw failure
+  }
+  catch {
+    if (!disposed && savedDraftPath.value === path) error(t('jobmatching.error.loadFailed'))
+  }
+  finally {
+    submitting.value = false
+  }
+}
+
 async function submitDraft() {
+  if (submitting.value || gateState.value !== 'ok' || savedDraftPath.value) return
+  const teamId = team.value?.numericId
+  if (teamId == null || !Number.isSafeInteger(teamId) || teamId <= 0) {
+    error(t('jobmatching.create.failed'), t('jobmatching.error.loadFailed'))
+    return
+  }
   const err = validate()
   if (err) {
     error(t('jobmatching.validation.failed'), err)
     return
   }
+  const slug = teamSlug.value
   submitting.value = true
   try {
     const f = form.value
     const body: CreateJobPostingRequest = {
-      teamId: teamSlug.value,
+      teamId,
       title: f.title.trim(),
       description: f.description.trim(),
       category: f.category.trim() || null,
@@ -106,15 +140,18 @@ async function submitDraft() {
       visibilityScope: f.visibilityScope,
     }
     const res = await api.createJob(body)
+    if (disposed || teamSlug.value !== slug) return
+    savedDraftPath.value = `/teams/${slug}/jobs/${res.data.id}`
     success(t('jobmatching.create.draftSaved'))
-    router.push(`/teams/${teamSlug.value}/jobs/${res.data.id}`)
   }
   catch (e) {
-    error(t('jobmatching.create.failed'), String(e))
+    if (!disposed && teamSlug.value === slug) error(t('jobmatching.create.failed'), String(e))
+    return
   }
   finally {
     submitting.value = false
   }
+  await openSavedDraft()
 }
 
 function cancel() {
@@ -132,11 +169,21 @@ function cancel() {
     <template v-else>
   <div class="container mx-auto max-w-3xl p-4">
     <PageHeader :title="t('jobmatching.create.title')" :back-to="`/teams/${teamSlug}/jobs`" />
-    <p class="mb-4 text-sm text-surface-500">
+    <template v-if="savedDraftPath">
+      <p class="mb-4">{{ t('jobmatching.create.draftSaved') }}</p>
+      <Button
+        :label="t('jobmatching.guide.detail.title')"
+        :loading="submitting"
+        :disabled="submitting"
+        @click="openSavedDraft"
+      />
+    </template>
+    <p v-else class="mb-4 text-sm text-surface-500">
       {{ t('jobmatching.create.description') }}
     </p>
 
     <JobPostingForm
+      v-if="!savedDraftPath"
       ref="jobFormRef"
       v-model="form"
       :submitting="submitting"

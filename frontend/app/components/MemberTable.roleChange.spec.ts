@@ -18,6 +18,8 @@ import de from '~/locales/de/common.json'
 const messages = { ja, en, zh, ko, es, de }
 const mocks = vi.hoisted(() => ({ api: vi.fn(), success: vi.fn(), error: vi.fn() }))
 // 帰省は範囲外（A4-5 T5）。ロール変更の検証には関係しないので閉鎖側（列なし）で固定する。
+// 操作者の判定（自分の行か）は認証ストアを読む。この検証には関係しないので未ログイン扱いで固定する（CMP-261225-1332）。
+mockNuxtImport('useAuthStore', () => () => ({ user: null }))
 mockNuxtImport('useExtendedScopeOpen', () => () => ({ value: false }))
 // nuxt アプリの無い mount なので、共通の「見つかりません」状態は代役にする（このスペックの取得は失敗しない）。
 mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))

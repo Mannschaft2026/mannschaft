@@ -10,7 +10,6 @@ import com.mannschaft.app.incident.entity.MaintenanceScheduleEntity;
 import com.mannschaft.app.incident.event.IncidentReportedEvent;
 import com.mannschaft.app.incident.event.IncidentSlaBreachedEvent;
 import com.mannschaft.app.incident.repository.IncidentAssignmentRepository;
-import com.mannschaft.app.incident.repository.IncidentQueryRepository;
 import com.mannschaft.app.incident.repository.IncidentRepository;
 import com.mannschaft.app.incident.repository.MaintenanceScheduleRepository;
 import lombok.RequiredArgsConstructor;
@@ -38,7 +37,6 @@ import java.util.List;
 public class IncidentSlaBatchService {
 
     private final IncidentRepository incidentRepository;
-    private final IncidentQueryRepository incidentQueryRepository;
     private final IncidentAssignmentRepository assignmentRepository;
     private final MaintenanceScheduleRepository maintenanceScheduleRepository;
     private final DomainEventPublisher eventPublisher;
@@ -76,14 +74,11 @@ public class IncidentSlaBatchService {
      * @return 処理件数
      */
     private int processSlaCheck(LocalDateTime now) {
-        // SLA期限超過かつis_sla_breached=falseのインシデントIDを取得
-        List<Long> breachedIds = incidentQueryRepository.findBreachedIncidents(now);
-        if (breachedIds.isEmpty()) {
+        // SLA期限超過かつis_sla_breached=falseのインシデントを取得
+        List<IncidentEntity> breachedIncidents = incidentRepository.findSlaBreachTargets(now);
+        if (breachedIncidents.isEmpty()) {
             return 0;
         }
-
-        // バッチでインシデントを取得
-        List<IncidentEntity> breachedIncidents = incidentRepository.findAllById(breachedIds);
 
         // is_sla_breachedをtrueに更新
         List<IncidentEntity> toUpdate = new ArrayList<>();

@@ -32,12 +32,12 @@
 | POST | `/api/v1/invite/{token}/join` | 必要 | 招待URLで参加 |
 | GET | `/api/v1/teams/{slug}/permission-groups` | 必要（ADMIN）| 権限グループ一覧（`?target_role=DEPUTY_ADMIN\|MEMBER` でフィルタ可）|
 | POST | `/api/v1/teams/{slug}/permission-groups` | 必要（ADMIN）| 権限グループ作成（`target_role` で DEPUTY_ADMIN / MEMBER を指定）|
-| PATCH | `/api/v1/teams/{slug}/permission-groups/{groupId}` | 必要（ADMIN）| 権限グループ更新 |
+| PATCH | `/api/v1/teams/{slug}/permission-groups/{groupId}` | 必要（ADMIN）| 権限グループ更新。要求ヘッダ `X-Extended-Scope-View` が**必須**（下の「権限グループの更新と表示版」） |
 | DELETE | `/api/v1/teams/{slug}/permission-groups/{groupId}` | 必要（ADMIN）| 権限グループ論理削除 |
 | PUT | `/api/v1/teams/{slug}/members/{userId}/permission-groups` | 必要（ADMIN）| DEPUTY_ADMIN / MEMBER への権限グループ一括設定（ユーザーのロールに対応する `target_role` のグループのみ割り当て可）|
 | GET | `/api/v1/organizations/{slug}/permission-groups` | 必要（ADMIN）| 組織権限グループ一覧（`?target_role=DEPUTY_ADMIN\|MEMBER` でフィルタ可）|
 | POST | `/api/v1/organizations/{slug}/permission-groups` | 必要（ADMIN）| 組織権限グループ作成（`target_role` で DEPUTY_ADMIN / MEMBER を指定）|
-| PATCH | `/api/v1/organizations/{slug}/permission-groups/{groupId}` | 必要（ADMIN）| 組織権限グループ更新 |
+| PATCH | `/api/v1/organizations/{slug}/permission-groups/{groupId}` | 必要（ADMIN）| 組織権限グループ更新。要求ヘッダ `X-Extended-Scope-View` が**必須**（同上） |
 | DELETE | `/api/v1/organizations/{slug}/permission-groups/{groupId}` | 必要（ADMIN）| 組織権限グループ論理削除 |
 | PUT | `/api/v1/organizations/{slug}/members/{userId}/permission-groups` | 必要（ADMIN）| 組織 DEPUTY_ADMIN / MEMBER への権限グループ一括設定 |
 | GET | `/api/v1/teams/{slug}/me/permissions` | 必要 | 自分の実効パーミッション一覧（対象チームでの権限確認用）|
@@ -116,11 +116,28 @@
 
 ### リクエスト／レスポンス仕様
 
+#### 権限グループの更新と表示版（陣 A4-7 T3b＋T11、CMP-261217-2355）
+
+権限グループの更新（team PATCH・org PATCH・`PUT /api/v1/admin/permission-groups/{id}`）は、要求ヘッダ `X-Extended-Scope-View`（取得時の応答ヘッダの値。`OPEN`／`CLOSED`）が**必須**。**必須の要求ヘッダは破壊的な契約変更**で、ヘッダを送らないクライアント（旧画面・旧 PWA・将来のネイティブアプリ）の更新は 400 になる。
+
+| 条件 | 応答 |
+|---|---|
+| ヘッダが無い、または値が `OPEN`／`CLOSED` 以外 | 400 `FEATURE_GATE_003`・更新 0 |
+| 取得時の版が現在と違う | 409 `FEATURE_GATE_002`・更新 0 |
+| 閉鎖の版で一致し、既存に無い範囲外の権限 ID を含む、または範囲外を含むグループの対象ロールを変える | 403 `FEATURE_GATE_001`・更新 0 |
+| 閉鎖の版で一致（上以外） | 200。保存するのは「要求 ∪（既存 ∩ 範囲外）」で、保存済みの範囲外の紐付けをサーバーが合成して残す |
+| 開放の版で一致 | 200。送ったとおりに保存する（範囲外も外せる） |
+
+評価の順序は Bean Validation（400）→ 越境の秘匿（404 `ROLE_006`）→ 課金権限ガード・ADMIN 専用（403）→ 要求内の重複（404 `ROLE_007`）→ 表示版ヘッダ（400／409）→ 閉鎖（403）。
+
+閉鎖中は、権限グループの一覧・作成・更新・複製の応答の `permissions` と、権限カタログから範囲外の権限名を除く。`restrictedByExtendedScope` は範囲外を含むグループで true（隠した分を含めて判定する）。`retainedByExtendedScope` は常に空（範囲外の名前を出さないため。生成型との互換のために欄だけ残している）。範囲外の権限だけのグループは閉鎖中に選べる権限が 0 件になり、名前だけの変更（`permissionIds` が空）は 400（`@NotEmpty`）。再開すると、非表示だった権限がそのまま見える。HTTP 要求のない呼び出し（Service を直接呼ぶ試験・バッチ）ではヘッダを照合しないが、認可と閉鎖の判定は行う。
+
 #### パーミッションカタログ（`GET /api/v1/permissions`）
 
 権限グループの作成・更新（`permissionIds`）で選べる権限の一覧。**権限グループの作成・更新 API が受け付ける `permissionIds` の集合と同じ**を、名前順で返す。
 
 - 対象は `permissions.scope` が `TEAM` または `ORGANIZATION` の権限。`PLATFORM` 分類（プラットフォーム運営の権限）は含めず、作成・更新側も同じ判定で拒否する（`ROLE_007`）。さらに、権限と `targetRole` の組合せが `assignableTargetRoles` に反する作成・更新（例: 課金権限を含む MEMBER 向けグループ）は **400（`COMMON_001`）** で拒否する。既存データは変更しないが、そのようなグループは更新時に同じ検証で拒否される。判定は `PermissionCatalogService.isGroupAssignable` の 1 箇所で、カタログと作成・更新の検証が共用する。
+- **先行リリースの閉鎖中**（陣 A4-7 T3b、CMP-261217-2355）は、範囲外の権限（`PermissionExtendedScope.OUT_OF_SCOPE`。`MANAGE_FILES`・`MANAGE_SHIFTS`・課金権限など）を返さない。閉鎖中は範囲外の権限を新しく選ぶ作成・追加が 403 `FEATURE_GATE_001` なので、選べる一覧と受け付ける集合が一致する。応答ヘッダ `X-Extended-Scope-View`（`OPEN`／`CLOSED`）が取得時の状態を示す。判定は `PermissionExtendedScope.isVisible` の 1 箇所で、権限グループの応答と共用する。
 - `scope` 列は認可判定では参照されない分類列で、TEAM と ORGANIZATION の両方で使う権限は主たるスコープ 1 値で登録されている（`docs/security/README.md` §4.3 ルール 3。例: 組織 DEPUTY_ADMIN への委任に使う `MANAGE_CONTENT` は TEAM 分類）。そのため、`scopeType` がチームでも組織でも返す集合は同じ。`scopeType` は認可（どのスコープの ADMIN+ か）の確認にだけ使う。
 
 | クエリ | 型 | 必須 | 説明 |
@@ -1561,7 +1578,7 @@ officers と同じ仕様・エラーハンドリング（数値上限のみ 20 �
 | 403 | `ROLE_022` | DEPUTY_ADMIN が ADMIN・自分以外の DEPUTY_ADMIN を除名・降格しようとした（新設） |
 | 403 | `TEAM_073` | 非公開チームで GUEST・SUPPORTER へ変えようとした（`ROLE_022` より後） |
 | 404 | `ROLE_001` | 対象がスコープに所属していない（除名は user_roles 行が無い場合も）・変更先のロールが存在しない |
-| 409 | `ROLE_004` | 最後の管理者の除名・降格 |
+| 409 | `ROLE_004` | 最後の管理者の除名・降格・退会（`DELETE /api/v1/{teams\|organizations}/{slug}/me`） |
 
 ---
 

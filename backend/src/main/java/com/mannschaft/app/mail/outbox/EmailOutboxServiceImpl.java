@@ -392,7 +392,8 @@ public class EmailOutboxServiceImpl implements EmailOutboxService {
                  "PARENTAL_CONSENT_APPROVED",
                  "PARENTAL_CONSENT_REJECTED",
                  "PARENTAL_CONSENT_EXPIRED_ACCOUNT_DELETED",
-                 "PARENTAL_CONSENT_RELEASED" -> {
+                 "PARENTAL_CONSENT_RELEASED",
+                 "SUPPORT_ACCESS_NOTICE" -> {
                 String subject = vars.get("subject");
                 String htmlBody = vars.get("body");
                 if (subject == null || htmlBody == null) {

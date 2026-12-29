@@ -21,7 +21,7 @@ mockNuxtImport('useChatTabsStore', () => () => ({ clearAll: vi.fn() }))
 mockNuxtImport('useErrorReport', () => () => ({ capture: vi.fn() }))
 mockNuxtImport('useProxyDeskStore', () => () => ({ isPinned: false }))
 mockNuxtImport('useGuardianshipSwitchStore', () => () => ({ isActingAs: false }))
-mockNuxtImport('useAdminImpersonationStore', () => () => ({ isImpersonating: false }))
+mockNuxtImport('useSupportAccessStore', () => () => ({ isActive: false, grantId: null, expiresAt: null }))
 const { useApi, disarmProactiveRefresh } = await import('~/composables/useApi')
 
 const user = (id: number) => ({ id, email: 'synthetic@example.invalid', fullName: 'Synthetic', profileImageUrl: null })
