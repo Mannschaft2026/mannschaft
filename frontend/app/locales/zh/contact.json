@@ -162,6 +162,7 @@
       "open_dm": "打开私信"
     },
     "requests": {
+      "title": "联系人申请",
       "received": "已收到",
       "sent": "已发送",
       "received_empty": "没有收到的申请",

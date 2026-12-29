@@ -259,6 +259,7 @@ DELETE	/api/v1/chat/messages/{messageId}/reactions	in	chat	ChatReactionControlle
 POST	/api/v1/chat/messages/{messageId}/reactions	in	chat	ChatReactionController		7
 GET	/api/v1/chat/messages/{messageId}/thread	in	chat	ChatMessageController		7
 GET	/api/v1/circulations/{documentId}/attachments	in	circulation	CirculationAttachmentController		2
+GET	/api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url	in	circulation	CirculationAttachmentController		2
 GET	/api/v1/circulations/{documentId}/comments	in	circulation	CirculationCommentController		2
 POST	/api/v1/circulations/{documentId}/comments	in	circulation	CirculationCommentController		3
 GET	/api/v1/circulations/{documentId}/recipients	in	circulation	CirculationRecipientController		2
@@ -307,11 +308,11 @@ POST	/api/v1/contact-invite/{token}/accept	in	contact	ContactInviteController		1
 GET	/api/v1/contact-request-blocks	in	contact	ContactRequestBlockController		1
 DELETE	/api/v1/contact-request-blocks/{blockedUserId}	in	contact	ContactRequestBlockController		1
 POST	/api/v1/contact-requests	in	contact	ContactRequestController		1
-GET	/api/v1/contact-requests/received	in	contact	ContactRequestController		1
-GET	/api/v1/contact-requests/sent	in	contact	ContactRequestController		1
-DELETE	/api/v1/contact-requests/{requestId}	in	contact	ContactRequestController		1
-POST	/api/v1/contact-requests/{requestId}/accept	in	contact	ContactRequestController		1
-POST	/api/v1/contact-requests/{requestId}/reject	in	contact	ContactRequestController		1
+GET	/api/v1/contact-requests/received	in	contact	ContactRequestController		2
+GET	/api/v1/contact-requests/sent	in	contact	ContactRequestController		2
+DELETE	/api/v1/contact-requests/{requestId}	in	contact	ContactRequestController		2
+POST	/api/v1/contact-requests/{requestId}/accept	in	contact	ContactRequestController		2
+POST	/api/v1/contact-requests/{requestId}/reject	in	contact	ContactRequestController		2
 GET	/api/v1/contacts	in	contact	ContactController		3
 DELETE	/api/v1/contacts/{userId}	in	contact	ContactController		1
 GET	/api/v1/users/contact-handle-check	in	contact	ContactHandleController		1
@@ -931,7 +932,7 @@ GET	/api/v1/system-admin/templates	in	template	SystemAdminTemplateController		10
 POST	/api/v1/system-admin/templates	in	template	SystemAdminTemplateController		10
 DELETE	/api/v1/system-admin/templates/{id}	in	template	SystemAdminTemplateController		10
 PATCH	/api/v1/system-admin/templates/{id}	in	template	SystemAdminTemplateController		10
-GET	/api/v1/teams/{slug}/modules	in	template	TeamModuleController		7
+GET	/api/v1/teams/{slug}/modules	in	template	TeamModuleController		9
 POST	/api/v1/timeline/attachments/upload-image-url	in	timeline	TimelineAttachmentController		2
 POST	/api/v1/timeline/attachments/upload-url	in	timeline	TimelineAttachmentController		2
 GET	/api/v1/timeline/bookmarks	in	timeline	TimelineBookmarkController		1

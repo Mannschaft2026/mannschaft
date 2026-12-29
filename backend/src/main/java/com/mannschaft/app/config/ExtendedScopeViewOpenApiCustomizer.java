@@ -90,7 +90,8 @@ public class ExtendedScopeViewOpenApiCustomizer implements OpenApiCustomizer {
                 || operation.getParameters().stream().noneMatch(p -> HEADER.equals(p.getName()) && "header".equals(p.getIn()))) {
             Parameter parameter = new HeaderParameter().name(HEADER).required(required).schema(modeSchema())
                     .description(required
-                            ? "取得時に受け取った範囲外機能の表示版（必須。無ければ 400）。現在と違えば 409"
+                            ? "取得時に受け取った範囲外機能の表示版（必須。無ければ 400）。現在と違えば 409。"
+                                    + "必須の要求ヘッダは破壊的な契約変更（ヘッダを送らない旧クライアントやネイティブアプリの保存は 400 になる）"
                             : "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）");
             operation.addParametersItem(parameter);
         }

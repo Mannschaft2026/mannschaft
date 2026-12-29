@@ -2752,6 +2752,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/maintenance-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 稼働モード取得 */
+        get: operations["getMode"];
+        /** 稼働モード即時切替 */
+        put: operations["updateMode"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/incident-banners/{id}": {
         parameters: {
             query?: never;
@@ -42433,6 +42451,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/maintenance-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** メンテナンスの状態と予告の取得 */
+        get: operations["getPublicMaintenanceStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/feature-flags": {
         parameters: {
             query?: never;
@@ -48862,6 +48897,23 @@ export interface paths {
          * @description 現在の生成状態（PENDING / COMPLETED / FAILED）を返却する。COMPLETED の場合は Pre-signed URL も含む
          */
         get: operations["getStatus_8"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 添付ファイルのダウンロード URL 取得 */
+        get: operations["getAttachmentDownloadUrl"];
         put?: never;
         post?: never;
         delete?: never;
@@ -57115,6 +57167,23 @@ export interface components {
             title?: string;
             /** Format: date-time */
             updatedAt?: string;
+        };
+        UpdateMaintenanceModeRequest: {
+            message?: string;
+            mode?: string;
+        };
+        ApiResponseMaintenanceModeResponse: {
+            data?: components["schemas"]["MaintenanceModeResponse"];
+        };
+        MaintenanceModeResponse: {
+            /** Format: date-time */
+            changedAt?: string;
+            /** Format: int64 */
+            changedBy?: number;
+            message?: string;
+            mode?: string;
+            /** Format: int64 */
+            scheduleId?: number;
         };
         IncidentBannerRequest: {
             /** Format: date-time */
@@ -85903,6 +85972,24 @@ export interface components {
         ApiResponseMarketListingResponse: {
             data?: components["schemas"]["MarketListingResponse"];
         };
+        ApiResponsePublicMaintenanceStatusResponse: {
+            data?: components["schemas"]["PublicMaintenanceStatusResponse"];
+        };
+        PublicMaintenanceNoticeResponse: {
+            /** Format: date-time */
+            endsAt?: string;
+            message?: string;
+            mode?: string;
+            /** Format: date-time */
+            startsAt?: string;
+            title?: string;
+        };
+        PublicMaintenanceStatusResponse: {
+            /** Format: date-time */
+            endsAt?: string;
+            mode?: string;
+            upcoming?: components["schemas"]["PublicMaintenanceNoticeResponse"][];
+        };
         ApiResponseListPublicFeatureFlagResponse: {
             data?: components["schemas"]["PublicFeatureFlagResponse"][];
         };
@@ -90140,6 +90227,14 @@ export interface components {
             requestedAt?: string;
             status?: string;
             url?: string;
+        };
+        ApiResponseCirculationAttachmentDownloadUrlResponse: {
+            data?: components["schemas"]["CirculationAttachmentDownloadUrlResponse"];
+        };
+        CirculationAttachmentDownloadUrlResponse: {
+            downloadUrl?: string;
+            /** Format: int64 */
+            expiresInSeconds?: number;
         };
         ApiResponseDocumentStatusResponse: {
             data?: components["schemas"]["DocumentStatusResponse"];
@@ -99469,6 +99564,50 @@ export interface operations {
             };
         };
     };
+    getMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMaintenanceModeResponse"];
+                };
+            };
+        };
+    };
+    updateMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMaintenanceModeRequest"];
+            };
+        };
+        responses: {
+            /** @description 切替成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMaintenanceModeResponse"];
+                };
+            };
+        };
+    };
     get_8: {
         parameters: {
             query?: never;
@@ -107649,9 +107788,9 @@ export interface operations {
     updatePermissionGroup: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
-                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            header: {
+                /** @description 取得時に受け取った範囲外機能の表示版（必須。無ければ 400）。現在と違えば 409。必須の要求ヘッダは破壊的な契約変更（ヘッダを送らない旧クライアントやネイティブアプリの保存は 400 になる） */
+                "X-Extended-Scope-View": "OPEN" | "CLOSED";
             };
             path: {
                 id: number;
@@ -107675,7 +107814,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponsePermissionGroupResponse"];
                 };
             };
-            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダが無い、または形式が不正（OPEN／CLOSED 以外）） */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -153926,9 +154065,9 @@ export interface operations {
     updatePermissionGroup_1: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
-                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            header: {
+                /** @description 取得時に受け取った範囲外機能の表示版（必須。無ければ 400）。現在と違えば 409。必須の要求ヘッダは破壊的な契約変更（ヘッダを送らない旧クライアントやネイティブアプリの保存は 400 になる） */
+                "X-Extended-Scope-View": "OPEN" | "CLOSED";
             };
             path: {
                 slug: string;
@@ -153953,7 +154092,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponsePermissionGroupResponse"];
                 };
             };
-            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダが無い、または形式が不正（OPEN／CLOSED 以外）） */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -157048,9 +157187,9 @@ export interface operations {
     updatePermissionGroup_2: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
-                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            header: {
+                /** @description 取得時に受け取った範囲外機能の表示版（必須。無ければ 400）。現在と違えば 409。必須の要求ヘッダは破壊的な契約変更（ヘッダを送らない旧クライアントやネイティブアプリの保存は 400 になる） */
+                "X-Extended-Scope-View": "OPEN" | "CLOSED";
             };
             path: {
                 slug: string;
@@ -157075,7 +157214,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponsePermissionGroupResponse"];
                 };
             };
-            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダが無い、または形式が不正（OPEN／CLOSED 以外）） */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -175017,6 +175156,26 @@ export interface operations {
             };
         };
     };
+    getPublicMaintenanceStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicMaintenanceStatusResponse"];
+                };
+            };
+        };
+    };
     getAnonymousFlags: {
         parameters: {
             query?: never;
@@ -184016,6 +184175,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseExportStatusResponse"];
+                };
+            };
+        };
+    };
+    getAttachmentDownloadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                documentId: number;
+                attachmentId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 発行成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCirculationAttachmentDownloadUrlResponse"];
                 };
             };
         };

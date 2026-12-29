@@ -105,7 +105,8 @@ public class StompDestinationPolicyInterceptor implements ChannelInterceptor {
             new SubscribableDestination(TOPIC + "/villages/" + UUID_PLACEHOLDER + "/lobby/presence"),
             new SubscribableDestination(TOPIC + "/signage/" + ID_PLACEHOLDER + "/emergency"),
             new SubscribableDestination(TOPIC + "/signage/" + ID_PLACEHOLDER + "/update"),
-            new SubscribableDestination(USER + "/queue/notifications"));
+            new SubscribableDestination(USER + "/queue/notifications"),
+            new SubscribableDestination(USER + "/queue/errors"));
 
     /** ワイルドカード（AntPathMatcher の {@code * ? {}}）と空白・制御文字。 */
     private static final Pattern FORBIDDEN_CHARACTERS = Pattern.compile("[*?{}\\s\\p{Cntrl}]");

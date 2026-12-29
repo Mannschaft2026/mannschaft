@@ -1,5 +1,9 @@
 package com.mannschaft.app.school.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.common.ScopeClosureState;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
+import java.util.Optional;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.NameResolverService;
@@ -63,6 +67,10 @@ class SchoolAttendanceFacadesAuthzTest {
     @ExtendWith(MockitoExtension.class)
     @DisplayName("DailyAttendanceFacade")
     class Daily {
+        @Mock
+        private ScopeLifecycleLockService scopeLifecycleLockService;
+        @Mock
+        private TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
 
         @Mock
         private DailyAttendanceService service;
@@ -134,12 +142,14 @@ class SchoolAttendanceFacadesAuthzTest {
         void roll_orderedDelegation() {
             DailyRollCallRequest request = request();
 
+            given(teamLifecycleQuery.readCommittedState(TEAM_ID))
+                    .willReturn(Optional.of(new ScopeClosureState(false, 0)));
             facade.submitDailyRollCall(TEAM_ID, request, OPERATOR);
 
             InOrder inOrder = Mockito.inOrder(policy, service);
             inOrder.verify(policy).checkCanRecordDaily(OPERATOR, TEAM_ID);
             inOrder.verify(policy).requireEnrolledStudents(any(), any());
-            inOrder.verify(service).submitDailyRollCall(TEAM_ID, request, OPERATOR);
+            inOrder.verify(service).submitDailyRollCall(TEAM_ID, request, OPERATOR, 0L);
         }
 
         @Test
@@ -174,6 +184,10 @@ class SchoolAttendanceFacadesAuthzTest {
     @ExtendWith(MockitoExtension.class)
     @DisplayName("PeriodAttendanceFacade")
     class Period {
+        @Mock
+        private ScopeLifecycleLockService scopeLifecycleLockService;
+        @Mock
+        private TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
 
         @Mock
         private PeriodAttendanceService service;

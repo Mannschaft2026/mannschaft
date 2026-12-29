@@ -216,6 +216,7 @@ erDiagram
 | 参照元ドメイン | 参照元テーブル | 列 | 種別 | 参照先テーブル |
 | --- | --- | --- | --- | --- |
 | [activity](activity.md) | `activity_results` | `schedule_id` | ID参照 | `schedules` |
+| [admin](admin.md) | `maintenance_mode_state` | `schedule_id` | ID参照 | `schedules` |
 | [event](event.md) | `events` | `schedule_id` | ID参照 | `schedules` |
 | [match](match.md) | `matches` | `schedule_id` | ID参照 | `schedules` |
 | [performance](performance.md) | `performance_records` | `schedule_id` | ID参照 | `schedules` |

@@ -105,6 +105,11 @@ public class RoleService {
     @Lazy
     private RoleService self;
 
+    /** チーム自身の ADMIN / DEPUTY_ADMIN ロールを確認する。上位スコープの権限は継承しない。 */
+    public boolean hasExplicitTeamAdminRole(Long userId, Long teamId) {
+        return userRoleRepository.countTeamAdminByUserIdAndTeamId(userId, teamId) > 0;
+    }
+
     /** 束1 権限昇格根治: 操作者が持つべき権限ロール（user_roles 由来）。 */
     private static final Set<String> ADMIN_ROLE_NAMES = Set.of("ADMIN", "DEPUTY_ADMIN");
 

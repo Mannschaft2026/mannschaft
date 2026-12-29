@@ -421,15 +421,15 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
 
     private void stalePublicationAfter(String status) throws Exception {
         holdNextPublication.set(true);
-        scheduleService.transitionStatus(scheduleId, "PUBLISHED", firstUserId, publicationBudgetContext());
+        scheduleService.transitionStatus(scheduleId, "PUBLISHED", firstUserId, publicationBudgetContext(), teamId, 0L);
         ShiftBudgetPublicationRequestedEvent held = required(enteredPublications, "旧publishの実配送入口");
         assertThat(held.publicationGenerationId()).isEqualTo(1L);
         if ("DELETE".equals(status)) {
-            scheduleService.deleteSchedule(scheduleId, firstUserId);
+            scheduleService.deleteSchedule(scheduleId, firstUserId, teamId, 0L);
         } else if ("ADJUSTING".equals(status)) {
             historicalClose();
         } else {
-            scheduleService.transitionStatus(scheduleId, status, firstUserId);
+            scheduleService.transitionStatus(scheduleId, status, firstUserId, teamId, 0L);
         }
         if ("ARCHIVED".equals(status)) {
             assertThat(required(completedArchives, "失効archiveの実処理完了").getPublicationGeneration())
@@ -530,7 +530,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
                 + "BEGIN IF OLD.id = " + allocationId + " AND NEW.consumed_amount < OLD.consumed_amount "
                 + "THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '0718 cleanup rejected'; END IF; END");
         try {
-            scheduleService.transitionStatus(scheduleId, "PUBLISHED", firstUserId, publicationBudgetContext());
+            scheduleService.transitionStatus(scheduleId, "PUBLISHED", firstUserId, publicationBudgetContext(), teamId, 0L);
             var failed = required(completedPublications, "DB掃除失敗後の公開購読");
             assertThat(deliveryFailure.getAndSet(null)).hasStackTraceContaining("0718 cleanup rejected");
             await().atMost(LIMIT).untilAsserted(() -> assertThat(jdbc.queryForList("""
@@ -662,7 +662,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
     void 公開のrollbackでは世代も消化も進めない() {
         var context = publicationBudgetContext();
         transactionTemplate.executeWithoutResult(tx -> {
-            scheduleService.transitionStatus(scheduleId, "PUBLISHED", firstUserId, context);
+            scheduleService.transitionStatus(scheduleId, "PUBLISHED", firstUserId, context, teamId, 0L);
             tx.setRollbackOnly();
         });
         awaitEventsFinished();
@@ -683,7 +683,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
     @DisplayName("AC07 手動archiveは公開と同じ世代を運び実消化を取り消す")
     void 手動アーカイブは現在公開世代を取り消す() throws Exception {
         ShiftBudgetPublicationRequestedEvent publication = publishAndAwait();
-        scheduleService.transitionStatus(scheduleId, "ARCHIVED", firstUserId);
+        scheduleService.transitionStatus(scheduleId, "ARCHIVED", firstUserId, teamId, 0L);
         assertThat(required(completedArchives, "archive実配送完了").getPublicationGeneration())
                 .isEqualTo(publication.publicationGenerationId());
         awaitEventsFinished();
@@ -866,7 +866,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         ShiftBudgetPublicationRequestedEvent publication = publishAndAwait();
         awaitEventsFinished();
         holdNextClose.set(true);
-        scheduleService.deleteSchedule(scheduleId, firstUserId);
+        scheduleService.deleteSchedule(scheduleId, firstUserId, teamId, 0L);
         ShiftScheduleClosedEvent held = required(enteredCloses, "削除closeをDB操作前で保持");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shift_schedules WHERE id = ? AND deleted_at IS NOT NULL",
                 Integer.class, scheduleId)).isEqualTo(1);
@@ -910,7 +910,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         assertThat(held.getReason()).isEqualTo(ShiftScheduleCloseReason.UNPUBLISHED);
         // 削除が発行する close も止め、取消を成立させるのが保留中の公開取消だけになるようにする。
         holdNextDeletedClose.set(true);
-        scheduleService.deleteSchedule(scheduleId, firstUserId);
+        scheduleService.deleteSchedule(scheduleId, firstUserId, teamId, 0L);
         assertThat(plannedCount(firstUserId)).as("どちらのcloseもまだ取り消していない").isEqualTo(1);
 
         releaseClose.countDown();
@@ -934,7 +934,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
     @DisplayName("CMP-261021-0654 AC-9 公開→アーカイブ→解除→公開取消で、解除前の行はアーカイブのまま、解除後の新世代の行だけ公開取消になる")
     void アーカイブ解除後の公開取消は解除前の理由を書き換えない() throws Exception {
         ShiftBudgetPublicationRequestedEvent first = publishAndAwait();
-        scheduleService.transitionStatus(scheduleId, "ARCHIVED", firstUserId);
+        scheduleService.transitionStatus(scheduleId, "ARCHIVED", firstUserId, teamId, 0L);
         required(completedArchives, "archive実配送完了");
         awaitEventsFinished();
         assertThat(cancelReasons()).containsExactly("SHIFT_ARCHIVED");
@@ -942,7 +942,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         // 解除は期間終了から7日以内だけ許される。勤務枠と割当はそのままに、期間の終了日だけを期限内にする。
         jdbc.update("UPDATE shift_schedules SET end_date = ? WHERE id = ?",
                 java.time.LocalDate.now(ShiftArchivePolicy.ZONE).plusDays(1), scheduleId);
-        scheduleService.unarchiveSchedule(scheduleId, firstUserId, publicationBudgetContext());
+        scheduleService.unarchiveSchedule(scheduleId, firstUserId, publicationBudgetContext(), teamId, 0L);
         ShiftBudgetPublicationRequestedEvent republished = required(completedPublications, "解除後の実記録listener完了");
         assertThat(deliveryFailure.get()).isNull();
         assertThat(republished.publicationGenerationId()).isGreaterThan(first.publicationGenerationId());
@@ -952,7 +952,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
                 .as("解除後に新しい世代のPLANNEDが作られる").containsExactly(republished.publicationGenerationId());
         assertThat(consumedAmount()).isEqualByComparingTo(FIRST_AMOUNT);
 
-        scheduleService.transitionStatus(scheduleId, "ADJUSTING", firstUserId);
+        scheduleService.transitionStatus(scheduleId, "ADJUSTING", firstUserId, teamId, 0L);
         assertThat(required(completedCloses, "公開取消の実listener完了").getReason())
                 .isEqualTo(ShiftScheduleCloseReason.UNPUBLISHED);
         awaitEventsFinished();
@@ -1046,7 +1046,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
     }
 
     private ShiftBudgetPublicationRequestedEvent publishAndAwait() throws InterruptedException {
-        scheduleService.transitionStatus(scheduleId, "PUBLISHED", firstUserId, publicationBudgetContext());
+        scheduleService.transitionStatus(scheduleId, "PUBLISHED", firstUserId, publicationBudgetContext(), teamId, 0L);
         ShiftBudgetPublicationRequestedEvent event = required(completedPublications, "公開イベントの実記録listener完了");
         assertThat(event.scheduleId()).isEqualTo(scheduleId);
         assertThat(deliveryFailure.get()).isNull();
