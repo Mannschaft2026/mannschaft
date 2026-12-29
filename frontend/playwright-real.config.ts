@@ -52,6 +52,8 @@ export default defineConfig({
       testIgnore: [
         // 廃棄専用 DB を使う専用設定でのみ実行する。
         '**/real/cmp-261127-1119-job-draft.real.spec.ts',
+        // 専用の破棄可能DBを使うコルクボード実機は専用設定で実行する。
+        '**/real/cmp-261105-0350.real.spec.ts',
         // CMP-260917-0122 は閉鎖フラグを変更するため専用 DB と専用設定だけで実行する。
         '**/real/cmp-260917-0122-packages.real.spec.ts',
         '**/real/team-restore-ui.spec.ts',

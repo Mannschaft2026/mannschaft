@@ -127,7 +127,7 @@ const t = (key: string) => useNuxtApp().$i18n.t(key)
 
 const MEMBER_TEAM_LINKS = [
   'announcements', 'chat', 'bulletin', 'schedule', 'shifts', 'timetable', 'duties', 'annual-plan', 'matches', 'match-analytics',
-  'market', 'member-profiles', 'skills', 'circulation', 'safety', 'todos', 'workflows', 'forms', 'voting', 'projects',
+  'market', 'member-profiles', 'skills', 'circulation', 'corkboards', 'safety', 'todos', 'workflows', 'forms', 'voting', 'projects',
   'repair-plan', 'incidents', 'equipment', 'parking', 'files', 'analytics', 'league-transfers', 'guide', 'settings/billing',
 ].map(path => `/teams/sample/${path}`).sort()
 
