@@ -52,6 +52,7 @@
         "enabled": "Members can now see their own records",
         "disabled": "Members can no longer see their own records",
         "update_failed": "Could not change the sharing settings",
+        "update_unconfirmed": "Could not confirm whether the sharing settings were changed. Please check the setting shown",
         "load_failed": "Could not load the sharing settings",
         "not_shared": "This team does not share its records"
       },

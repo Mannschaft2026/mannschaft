@@ -204,9 +204,11 @@ describe.each(locales)('回数券・サービス履歴・ポイント・備品�
       await flip(enabled)
       expect(lastSuccess()).toBe(share(message))
     }
-    api.updateSettings!.mockRejectedValue(new Error('x'))
-    await flip(true)
-    expect(lastError()).toBe(share('update_failed'))
+    for (const [error, message] of [[{ statusCode: 403 }, 'update_failed'], [new Error('x'), 'update_unconfirmed']] as const) {
+      api.updateSettings!.mockRejectedValue(error)
+      await flip(true)
+      expect(lastError()).toBe(share(message))
+    }
     api.getSettings!.mockRejectedValue(new Error('x'))
     expect(attr((await render(ServiceRecords, locale)).wrapper, 'title')).toContain(share('load_failed'))
   })

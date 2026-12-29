@@ -13,6 +13,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** 設定を取り直してほしい（再試行のとき・保存の成否が分からないとき） */
   reload: []
+  /** 保存を始める（これより前に始めた取得の応答は古い） */
+  saving: []
   updated: [settings: ServiceRecordSettings]
 }>()
 
@@ -23,9 +25,12 @@ const notification = useNotification()
 const savedValue = computed(() => props.settings?.isDashboardEnabled ?? false)
 /** スイッチの見た目。ToggleSwitch は自分でも値を持つので、取り消し・失敗のときは保存済みの値へ明示的に戻す。 */
 const shown = ref(savedValue.value)
-watch(savedValue, (value) => { shown.value = value })
-
 const confirmVisible = ref(false)
+watch(savedValue, (value) => {
+  shown.value = value
+  // 確認している間に、別のタブなどで有効になったと分かった。確かめることがもう無い
+  if (value) confirmVisible.value = false
+})
 const saving = ref(false)
 
 const TOGGLE_ID = 'service-record-share-toggle'
@@ -62,16 +67,18 @@ function onConfirmVisibleChange(visible: boolean) {
 async function save(isDashboardEnabled: boolean) {
   if (saving.value) return
   saving.value = true
+  emit('saving')
   try {
     const res = await updateSettings(props.teamSlug, { isDashboardEnabled })
     emit('updated', res.data)
     notification.success(t(isDashboardEnabled ? 'teamBusiness.service_record.share.enabled' : 'teamBusiness.service_record.share.disabled'))
   } catch (e) {
     shown.value = savedValue.value
-    notification.error(t('teamBusiness.service_record.share.update_failed'))
-    // 4xx 以外（5xx・通信断・時間切れ）は、サーバーでは保存が済んでいるかもしれないので実際の値を取り直す
+    // 4xx 以外（5xx・通信断・時間切れ）は、サーバーでは保存が済んでいるかもしれない。失敗と断定せず、実際の値を取り直す
     const status = getLoadErrorHttpStatus(e)
-    if (status === undefined || status < 400 || status >= 500) {
+    const rejected = status !== undefined && status >= 400 && status < 500
+    notification.error(t(rejected ? 'teamBusiness.service_record.share.update_failed' : 'teamBusiness.service_record.share.update_unconfirmed'))
+    if (!rejected) {
       restoreFocus = true
       emit('reload')
     }
@@ -120,6 +127,7 @@ async function save(isDashboardEnabled: boolean) {
       :visible="confirmVisible"
       modal
       :closable="!saving"
+      :close-on-escape="!saving"
       :header="$t('teamBusiness.service_record.share.confirm_title')"
       :style="{ width: '28rem' }"
       :breakpoints="{ '480px': '92vw' }"

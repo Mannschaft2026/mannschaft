@@ -11,7 +11,7 @@ const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 
-const { getRecords, createRecord, getSettings } = useServiceRecordApi()
+const { getRecords, createRecord, getSettings, isUpdatingSettings } = useServiceRecordApi()
 const { getAllMembers } = useTeamMembers()
 // 記録の作成は管理者（ADMIN / DEPUTY_ADMIN）だけができる（BE は他を 403 にする）
 const { canManageScope, loadPermissions } = useRoleAccess('team', teamSlug)
@@ -73,20 +73,25 @@ const membersLoading = ref(false)
 const membersFailed = ref(false)
 const membersError = shallowRef<unknown>()
 
+/** 後から始めた取得を優先する（遅れて届いた古い一覧で上書きしない）。 */
+let loadSeq = 0
+
 async function load() {
+  const seq = ++loadSeq
   loading.value = true
   failed.value = false
   try {
     const res = await getRecords(teamSlug)
-    records.value = res.data
+    if (seq === loadSeq) records.value = res.data
   } catch (e) {
+    if (seq !== loadSeq) return
     failed.value = true
     loadError.value = e
     // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
     if (markIfDenied(e)) return
     notification.error(t('teamBusiness.service_record.load_failed'))
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -98,18 +103,56 @@ async function loadAccess() {
   notification.error(t('teamBusiness.service_record.permission_load_failed'))
 }
 
-/** 失敗しても一覧は使えるので、この画面からは通知を出さず（5xx は useApi が共通で通知する）、管理者の共有設定の区画に失敗と再試行を出す。 */
+/** 設定の取得の世代。後から始めた取得・保存、画面の離脱で進み、それより前に始めた取得の結果は使わない。 */
+let settingsSeq = 0
+
+/**
+ * 設定を取る。今の表示は応答が届くまで変えず、値を持っていれば失敗しても残す。値が無いときの失敗は、一覧は使えるので
+ * この画面からは通知を出さず（5xx は useApi が共通で通知する）、管理者の共有設定の区画に失敗と再試行を出す。
+ * 戻り値は、応答を反映したか。
+ */
+async function fetchSettings(): Promise<boolean> {
+  const seq = ++settingsSeq
+  try {
+    const { data } = await getSettings(teamSlug)
+    if (seq !== settingsSeq) return false
+    settings.value = data
+    settingsFailed.value = false
+    return true
+  } catch (e) {
+    if (seq !== settingsSeq) return false
+    if (settings.value === null) {
+      settingsFailed.value = true
+      settingsError.value = e
+    }
+    markIfDenied(e)
+    return false
+  }
+}
+
 async function loadSettings() {
   settings.value = null
   settingsFailed.value = false
-  try {
-    settings.value = (await getSettings(teamSlug)).data
-  } catch (e) {
-    settingsFailed.value = true
-    settingsError.value = e
-    markIfDenied(e)
-  }
+  await fetchSettings()
 }
+
+/** 別のタブなどで変わっているかもしれないので、タブに戻ってきたら設定を取り直す。自分の保存中は、その応答が今の値を示す。 */
+async function refreshSettingsOnVisible() {
+  if (document.visibilityState !== 'visible' || gateState.value !== 'ok' || isUpdatingSettings(teamSlug)) return
+  const before = settings.value?.isDashboardEnabled
+  if (!(await fetchSettings())) return
+  const after = settings.value?.isDashboardEnabled
+  // 管理者の一覧は共有設定で変わらない
+  if (after === before || canManageScope.value) return
+  if (!after) records.value = []
+  await load()
+}
+
+onMounted(() => document.addEventListener('visibilitychange', refreshSettingsOnVisible))
+onUnmounted(() => {
+  settingsSeq++
+  document.removeEventListener('visibilitychange', refreshSettingsOnVisible)
+})
 
 /** 対象者の候補。対象にできるのは正式メンバーだけなので、サポーターとゲストは除く（BE は 422 にする） */
 async function loadMembers() {
@@ -135,11 +178,17 @@ function openCreateDialog() {
   void loadMembers()
 }
 
+/** 保存中は閉じない（閉じて次の入力を始めると、前の保存の完了で入力ごと閉じてしまう）。 */
+function onCreateDialogVisibleChange(visible: boolean) {
+  if (!saving.value) showCreateDialog.value = visible
+}
+
 async function handleCreate() {
   submitted.value = true
   const { memberUserId, serviceDate, status } = form.value
   const title = form.value.title.trim()
   if (memberUserId === null || !title || !serviceDate) return
+  let created = false
   saving.value = true
   try {
     await createRecord(teamSlug, {
@@ -151,7 +200,7 @@ async function handleCreate() {
     })
     notification.success(t('teamBusiness.service_record.created'))
     showCreateDialog.value = false
-    await load()
+    created = true
   } catch (e) {
     if (getApiErrorCode(e) === 'SERVICE_RECORD_024') {
       ineligibleUserId.value = memberUserId
@@ -161,6 +210,7 @@ async function handleCreate() {
   } finally {
     saving.value = false
   }
+  if (created) await load()
 }
 
 onGateOk(() => Promise.all([loadAccess(), load(), loadSettings()]))
@@ -188,6 +238,7 @@ onGateOk(() => Promise.all([loadAccess(), load(), loadSettings()]))
       :error="settingsError"
       class="mb-4"
       @reload="loadSettings"
+      @saving="settingsSeq++"
       @updated="settings = $event"
     />
 
@@ -231,7 +282,15 @@ onGateOk(() => Promise.all([loadAccess(), load(), loadSettings()]))
       />
     </div>
 
-    <Dialog v-model:visible="showCreateDialog" modal :header="$t('teamBusiness.service_record.form.title')" :style="{ width: '28rem' }">
+    <Dialog
+      :visible="showCreateDialog"
+      modal
+      :closable="!saving"
+      :close-on-escape="!saving"
+      :header="$t('teamBusiness.service_record.form.title')"
+      :style="{ width: '28rem' }"
+      @update:visible="onCreateDialogVisibleChange"
+    >
       <div class="flex flex-col gap-4 py-2">
         <div class="flex flex-col gap-1">
           <label for="service-record-member" class="text-sm font-medium">{{ $t('teamBusiness.service_record.form.member') }} <span class="text-red-500">*</span></label>

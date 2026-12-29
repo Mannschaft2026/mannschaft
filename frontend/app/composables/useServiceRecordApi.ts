@@ -1,4 +1,5 @@
 import { buildApiQuery } from '~/utils/apiQuery'
+import { isClientRuntime } from '~/utils/isClientRuntime'
 import type {
   CreateServiceRecordRequest,
   ServiceRecordResponse,
@@ -13,6 +14,20 @@ interface ServiceRecordField {
   fieldType: string
   isRequired: boolean
   sortOrder: number
+}
+
+/**
+ * このタブで保存中の機能設定（チームごと。成否を問わず終わったら消える）。保存中に画面へ入り直しても、保存前の値を
+ * 読まないために使う。SSR では利用者間で共有されるので登録しない。
+ */
+const settingsWrites = new Map<string, Promise<unknown>>()
+
+function trackSettingsWrite(teamId: string, write: Promise<unknown>) {
+  if (!isClientRuntime()) return
+  const settled: Promise<unknown> = Promise.allSettled([settingsWrites.get(teamId), write]).then(() => {
+    if (settingsWrites.get(teamId) === settled) settingsWrites.delete(teamId)
+  })
+  settingsWrites.set(teamId, settled)
 }
 
 export function useServiceRecordApi() {
@@ -115,12 +130,21 @@ export function useServiceRecordApi() {
   }
 
   // === Settings ===
+  /** このタブで保存中なら、その完了を待ってから取る（保存前の値を返さない）。 */
   async function getSettings(teamId: string) {
+    while (settingsWrites.has(teamId)) await settingsWrites.get(teamId)
     return api<{ data: ServiceRecordSettings }>(`/api/v1/teams/${teamId}/service-records/settings`)
   }
 
   async function updateSettings(teamId: string, body: UpdateServiceRecordSettingsRequest) {
-    return api<{ data: ServiceRecordSettings }>(`/api/v1/teams/${teamId}/service-records/settings`, { method: 'PUT', body })
+    const write = api<{ data: ServiceRecordSettings }>(`/api/v1/teams/${teamId}/service-records/settings`, { method: 'PUT', body })
+    trackSettingsWrite(teamId, write)
+    return write
+  }
+
+  /** このタブで機能設定を保存中か（入り直す前の画面が始めた保存も含む）。 */
+  function isUpdatingSettings(teamId: string): boolean {
+    return settingsWrites.has(teamId)
   }
 
   // === Fields ===
@@ -254,6 +278,7 @@ export function useServiceRecordApi() {
     removeReaction,
     getSettings,
     updateSettings,
+    isUpdatingSettings,
     getFields,
     createField,
     updateField,

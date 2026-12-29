@@ -52,6 +52,7 @@
         "enabled": "已开始向成员显示其本人的记录",
         "disabled": "已停止向成员显示其本人的记录",
         "update_failed": "无法更改共享设置",
+        "update_unconfirmed": "无法确认共享设置是否已更改。请查看当前显示的设置",
         "load_failed": "无法获取共享设置",
         "not_shared": "此团队未共享记录"
       },

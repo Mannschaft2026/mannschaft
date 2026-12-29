@@ -67,8 +67,13 @@ function shareText(locale: string, key: string): string {
   return found
 }
 
-async function open(component: Parameters<typeof mountSuspended>[0], props: Record<string, unknown> = {}, attachTo?: HTMLElement) {
-  const wrapper = await mountSuspended(component, { props, attachTo, global: { stubs: { Dialog: DialogStub } } })
+async function open(
+  component: Parameters<typeof mountSuspended>[0],
+  props: Record<string, unknown> = {},
+  attachTo?: HTMLElement,
+  stubs: Record<string, typeof DialogStub | boolean> = { Dialog: DialogStub },
+) {
+  const wrapper = await mountSuspended(component, { props, attachTo, global: { stubs } })
   await flushPromises()
   await flushPromises()
   return wrapper
@@ -378,7 +383,8 @@ describe('サービス履歴の共有設定', () => {
     expect(notify.success).toHaveBeenCalledWith(shareText('ja', 'disabled'))
   })
 
-  it.each([true, false])('AC-7: 切り替えに失敗したら失敗を知らせ、スイッチは元の値（%s）に戻る', async (enabled) => {
+  // 5xx は保存が済んでいるかもしれないので「変更できませんでした」と断定せず、確認できなかったことを知らせる（2026-12-29 仕様変更）
+  it.each([true, false])('AC-7: 5xx で切り替えに失敗したら、確認できなかったことを知らせ、スイッチは元の値（%s）に戻る', async (enabled) => {
     serveSettings(enabled)
     routes[PUT_SETTINGS] = fail(500)
     const wrapper = await open(ServiceRecordsPage)
@@ -386,7 +392,7 @@ describe('サービス履歴の共有設定', () => {
     await flip(wrapper)
     if (!enabled) await accept(wrapper)
     expect(puts()).toHaveLength(1)
-    expect(notify.error).toHaveBeenCalledWith(shareText('ja', 'update_failed'))
+    expect(notify.error.mock.calls).toEqual([[shareText('ja', 'update_unconfirmed')]])
     expect(notify.success).not.toHaveBeenCalled()
     expect(isOn(wrapper)).toBe(enabled)
     expect(wrapper.find(CONFIRM).exists()).toBe(false)
@@ -428,6 +434,7 @@ describe('サービス履歴の共有設定', () => {
     expect(calls('GET', '/teams/s/service-records/settings')).toHaveLength(2)
     expect(wrapper.find(CONFIRM).exists()).toBe(false)
     expect(isOn(wrapper)).toBe(true)
+    expect(notify.error.mock.calls).toEqual([[shareText('ja', 'update_unconfirmed')]])
   })
 
   it('AC-7: 失敗の後の取り直しにも失敗したら、スイッチを出さず、失敗と再試行を出す', async () => {
@@ -501,6 +508,299 @@ describe('サービス履歴の共有設定', () => {
     wrapper.unmount()
   })
 
+  /** タブの表示・非表示の切り替え。 */
+  const switchTab = async (state: 'visible' | 'hidden') => {
+    const spy = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
+    document.dispatchEvent(new Event('visibilitychange'))
+    spy.mockRestore()
+    await flushPromises()
+  }
+  const settingsGets = () => calls('GET', '/teams/s/service-records/settings').length
+  const listGets = () => calls('GET', '/teams/s/service-records').length
+  const answer = (isDashboardEnabled: boolean) => ({ data: { ...serviceRecordSettingsWire, isDashboardEnabled } })
+  /** 次の設定の取得を保留する。返した関数で応答（または失敗）を届ける。 */
+  const holdSettings = () => {
+    let settle = (_: unknown) => {}
+    routes[GET_SETTINGS] = () => new Promise((resolve, reject) => {
+      settle = value => (isFailure(value) ? reject(value) : resolve(value))
+    })
+    return async (value: unknown) => {
+      settle(value)
+      await flushPromises()
+    }
+  }
+
+  it('別のタブ: 戻ってきたら設定を取り直して今の値を出す。隠れるときは取り直さない', async () => {
+    serveSettings(false)
+    const wrapper = await open(ServiceRecordsPage)
+    serveSettings(true)
+    await switchTab('hidden')
+    expect(settingsGets()).toBe(1)
+    await switchTab('visible')
+    expect(settingsGets()).toBe(2)
+    expect(isOn(wrapper)).toBe(true)
+    // 管理者の一覧は共有設定で変わらない
+    expect(listGets()).toBe(1)
+  })
+
+  it('別のタブ: 取り直す間は今の表示とフォーカスを保ち、失敗しても今の表示を残す', async () => {
+    serveSettings(true)
+    const wrapper = await open(ServiceRecordsPage, {}, document.body)
+    const input = switchInput(wrapper).element as HTMLInputElement
+    input.focus()
+    const deliver = holdSettings()
+    await switchTab('visible')
+    expect(settingsGets()).toBe(2)
+    expect(isOn(wrapper)).toBe(true)
+    expect(document.activeElement).toBe(input)
+    await deliver(fail(500))
+    expect(switchInput(wrapper).element).toBe(input)
+    expect(isOn(wrapper)).toBe(true)
+    expect(document.activeElement).toBe(input)
+    expect(wrapper.get(SHARE).text()).not.toContain(shareText('ja', 'load_failed'))
+    wrapper.unmount()
+  })
+
+  it.each([403, 404])('別のタブ: 取り直しが %i なら共通の「見つかりません」へ渡す', async (status) => {
+    await open(ServiceRecordsPage)
+    routes[GET_SETTINGS] = fail(status)
+    await switchTab('visible')
+    expect(useScopeNotFound().notFound.value).toBe(true)
+  })
+
+  it('別のタブ: 設定を取れていなかった画面は、戻ってきたときに取れたら失敗の表示をやめる', async () => {
+    routes[GET_SETTINGS] = fail(500)
+    const wrapper = await open(ServiceRecordsPage)
+    serveSettings(true)
+    await switchTab('visible')
+    expect(isOn(wrapper)).toBe(true)
+    expect(wrapper.get(SHARE).text()).not.toContain(shareText('ja', 'load_failed'))
+  })
+
+  it('別のタブ: 確認を開いている間に有効だと分かったら、確認を閉じて有効を示す', async () => {
+    serveSettings(false)
+    const wrapper = await open(ServiceRecordsPage)
+    await flip(wrapper)
+    expect(wrapper.find(CONFIRM).exists()).toBe(true)
+    await switchTab('visible')
+    expect(wrapper.find(CONFIRM).exists(), '無効のままなら確認は閉じない').toBe(true)
+    serveSettings(true)
+    await switchTab('visible')
+    expect(wrapper.find(CONFIRM).exists()).toBe(false)
+    expect(isOn(wrapper)).toBe(true)
+    expect(puts()).toEqual([])
+  })
+
+  it('別のタブ: 自分の保存中は取り直さない', async () => {
+    serveSettings(true)
+    let finish = (_: unknown) => {}
+    routes[PUT_SETTINGS] = () => new Promise((resolve) => { finish = resolve })
+    const wrapper = await open(ServiceRecordsPage)
+    await flip(wrapper)
+    await switchTab('visible')
+    finish(answer(false))
+    await flushPromises()
+    expect(settingsGets()).toBe(1)
+    expect(isOn(wrapper)).toBe(false)
+  })
+
+  it.each(['保存中', '保存の後'])('別のタブ: 取り直しの応答が、後から始めた保存より遅れて%sに届いても、古い値で上書きしない', async (when) => {
+    serveSettings(true)
+    const wrapper = await open(ServiceRecordsPage)
+    const deliver = holdSettings()
+    await switchTab('visible')
+    let finish = (_: unknown) => {}
+    routes[PUT_SETTINGS] = () => new Promise((resolve) => { finish = resolve })
+    await flip(wrapper)
+    if (when === '保存中') await deliver(answer(true))
+    finish(answer(false))
+    await flushPromises()
+    if (when === '保存の後') await deliver(answer(true))
+    expect(settingsGets()).toBe(2)
+    expect(isOn(wrapper)).toBe(false)
+  })
+
+  it('別のタブ: 一般メンバーの画面は、無効→有効で記録を出し、有効→無効で記録を残さず「共有されていません」を出す', async () => {
+    routes['GET /teams/s/me/permissions'] = permissions(false)
+    routes[LIST] = page([])
+    serveSettings(false)
+    const wrapper = await open(ServiceRecordsPage)
+    expect(wrapper.find(NOT_SHARED).exists()).toBe(true)
+    await switchTab('visible')
+    expect(listGets(), '変わっていなければ一覧は取り直さない').toBe(1)
+
+    serveSettings(true)
+    routes[LIST] = page([serviceRecordWire])
+    await switchTab('visible')
+    expect(wrapper.text()).toContain('カット・カラー')
+    expect(wrapper.find(NOT_SHARED).exists()).toBe(false)
+
+    serveSettings(false)
+    routes[LIST] = page([])
+    await switchTab('visible')
+    expect(wrapper.text()).not.toContain('カット・カラー')
+    expect(wrapper.find(NOT_SHARED).exists()).toBe(true)
+  })
+
+  it('別のタブ: 有効→無効の後の一覧の取り直しに失敗しても、前の記録を残さない', async () => {
+    routes['GET /teams/s/me/permissions'] = permissions(false)
+    serveSettings(true)
+    const wrapper = await open(ServiceRecordsPage)
+    expect(wrapper.text()).toContain('カット・カラー')
+    serveSettings(false)
+    routes[LIST] = fail(500)
+    await switchTab('visible')
+    expect(wrapper.text()).not.toContain('カット・カラー')
+    expect(wrapper.find('[data-testid="load-error-state"]').exists()).toBe(true)
+  })
+
+  it('別のタブ: 先に始めた一覧の取得が、取り直しより遅れて届いても上書きしない', async () => {
+    routes['GET /teams/s/me/permissions'] = permissions(false)
+    serveSettings(true)
+    let deliverOld = (_: unknown) => {}
+    routes[LIST] = new Promise((resolve) => { deliverOld = resolve })
+    const wrapper = await open(ServiceRecordsPage)
+    serveSettings(false)
+    routes[LIST] = page([])
+    await switchTab('visible')
+    deliverOld(page([serviceRecordWire]))
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('カット・カラー')
+    expect(wrapper.find(NOT_SHARED).exists()).toBe(true)
+  })
+
+  it('別のタブ: 画面を離れたら取り直さず、離れた後に届いた応答で一覧も取り直さない', async () => {
+    routes['GET /teams/s/me/permissions'] = permissions(false)
+    serveSettings(true)
+    const wrapper = await open(ServiceRecordsPage)
+    const deliver = holdSettings()
+    await switchTab('visible')
+    expect(settingsGets()).toBe(2)
+    wrapper.unmount()
+    await deliver(answer(false))
+    await switchTab('visible')
+    expect(settingsGets()).toBe(2)
+    expect(listGets()).toBe(1)
+  })
+
+  it('別のタブ: 画面を開いてよいか決まる前は取り直さない', async () => {
+    let open_ = (_: unknown) => {}
+    const team = routes['GET /teams/s']
+    routes['GET /teams/s'] = new Promise((resolve) => { open_ = resolve })
+    const wrapper = await open(ServiceRecordsPage)
+    await switchTab('visible')
+    expect(settingsGets()).toBe(0)
+    open_(team)
+    await flushPromises()
+    await flushPromises()
+    expect(settingsGets()).toBe(1)
+    expect(wrapper.find(TOGGLE).exists()).toBe(true)
+  })
+
+  it.each([['成功', false], ['失敗', true]])('入り直し: 保存中に離れて戻ると、その保存の%sを待ってから設定を取る', async (_label, failed) => {
+    serveSettings(true)
+    const saveSettings = routes[PUT_SETTINGS] as (options?: Options) => unknown
+    let finish = () => {}
+    routes[PUT_SETTINGS] = (options?: Options) => new Promise((resolve, reject) => {
+      finish = () => (failed ? reject(fail(403)) : resolve(saveSettings(options)))
+    })
+    const first = await open(ServiceRecordsPage)
+    await flip(first)
+    first.unmount()
+    const second = await open(ServiceRecordsPage)
+    expect(settingsGets(), '保存の完了前に取ると、保存前の値が返る').toBe(1)
+    expect(second.find(TOGGLE).exists()).toBe(false)
+    expect(second.text(), '一覧は待たせない').toContain('カット・カラー')
+    finish()
+    await flushPromises()
+    expect(settingsGets()).toBe(2)
+    expect(isOn(second)).toBe(failed)
+  })
+
+  it('入り直し: 保存中でも別のチームの設定は待たせず、保存が終われば待ちは残らない', async () => {
+    const { getSettings, updateSettings } = useServiceRecordApi()
+    let finish = (_: unknown) => {}
+    routes[PUT_SETTINGS] = new Promise((resolve) => { finish = resolve })
+    routes['GET /teams/other/service-records/settings'] = answer(true)
+    const writing = updateSettings('s', { isDashboardEnabled: true })
+    const waiting = getSettings('s')
+    expect(await getSettings('other')).toEqual(answer(true))
+    expect(settingsGets()).toBe(0)
+    finish(answer(true))
+    await writing
+    await waiting
+    expect(settingsGets()).toBe(1)
+    void getSettings('s')
+    expect(settingsGets(), '待たずにすぐ送る').toBe(2)
+  })
+
+  describe('保存中のダイアログ（実部品）', () => {
+    const escape = async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }))
+      await flushPromises()
+    }
+    const openReal = () => open(ServiceRecordsPage, {}, document.body, { transition: false })
+    const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"]')
+    const dialogButton = (label: string) => [...dialog()!.querySelectorAll('button')].find(b => b.textContent?.trim() === label)!
+    const closeButton = () => dialog()!.querySelector('.p-dialog-close-button')
+    const clickMask = async () => {
+      const mask = dialog()!.parentElement!
+      mask.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      mask.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+      await flushPromises()
+    }
+
+    it('記録の登録: 保存中は Esc・×・背景で閉じず、入力も残る。失敗して戻れば Esc で閉じられる', async () => {
+      let finish = (_: unknown) => {}
+      routes['POST /teams/s/service-records'] = () => new Promise((_resolve, reject) => { finish = reject })
+      const wrapper = await openReal()
+      button(wrapper, '記録を追加')!.element.click()
+      await flushPromises()
+      expect(closeButton()).not.toBeNull()
+      wrapper.findAllComponents({ name: 'Select' }).at(0)!.vm.$emit('update:modelValue', 10)
+      const title = dialog()!.querySelector<HTMLInputElement>('#service-record-title')!
+      title.value = 'カット'
+      title.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushPromises()
+      dialogButton('登録').click()
+      await flushPromises()
+      expect(calls('POST', '/teams/s/service-records')).toHaveLength(1)
+      await escape()
+      expect(dialog(), 'Esc').not.toBeNull()
+      expect(closeButton(), '×').toBeNull()
+      await clickMask()
+      expect(dialog(), '背景').not.toBeNull()
+      expect(dialog()!.querySelector<HTMLInputElement>('#service-record-title')!.value).toBe('カット')
+      finish(fail(500))
+      await flushPromises()
+      expect(closeButton()).not.toBeNull()
+      await escape()
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+      wrapper.unmount()
+    })
+
+    it('共有設定の確認: 保存中は Esc・×・背景で閉じない', async () => {
+      serveSettings(false)
+      let finish = (_: unknown) => {}
+      routes[PUT_SETTINGS] = () => new Promise((resolve) => { finish = resolve })
+      const wrapper = await openReal()
+      await flip(wrapper)
+      dialogButton(shareText('ja', 'confirm_accept')).click()
+      await flushPromises()
+      expect(puts()).toHaveLength(1)
+      await escape()
+      expect(dialog(), 'Esc').not.toBeNull()
+      expect(closeButton(), '×').toBeNull()
+      await clickMask()
+      expect(dialog(), '背景').not.toBeNull()
+      finish(answer(true))
+      await flushPromises()
+      await vi.waitFor(() => expect(dialog()).toBeNull())
+      expect(isOn(wrapper)).toBe(true)
+      wrapper.unmount()
+    })
+  })
+
   it('スイッチの説明を aria-describedby で結ぶ', async () => {
     const wrapper = await open(ServiceRecordsPage)
     const id = switchInput(wrapper).attributes('aria-describedby')
@@ -526,7 +826,8 @@ describe('サービス履歴の共有設定', () => {
 
   it('AC-7: 有効にする送信中に確定をもう一度押しても、二重に送らない', async () => {
     serveSettings(false)
-    routes[PUT_SETTINGS] = new Promise(() => {})
+    let finish = (_: unknown) => {}
+    routes[PUT_SETTINGS] = new Promise((resolve) => { finish = resolve })
     const wrapper = await open(ServiceRecordsPage)
     expect(wrapper.find(SHARE).exists()).toBe(true)
     await flip(wrapper)
@@ -536,6 +837,9 @@ describe('サービス履歴の共有設定', () => {
     void button.trigger('click')
     await flushPromises()
     expect(puts()).toHaveLength(1)
+    // 保存中のままだと、次に開く画面が完了を待ち続ける
+    finish(answer(true))
+    await flushPromises()
   })
 
   it('AC-7: 設定の取得に失敗したら、区画に失敗と再試行を出してスイッチは出さず、一覧は使える。再試行でスイッチが出る', async () => {
@@ -633,7 +937,7 @@ describe('サービス履歴の共有設定', () => {
   })
 
   it.each(['ja', 'en', 'zh', 'ko', 'es', 'de'])('文言: %s の辞書に共有設定の文言がすべてある', (locale) => {
-    const keys = ['title', 'toggle', 'description', 'confirm_title', 'confirm_message', 'confirm_accept', 'enabled', 'disabled', 'update_failed', 'load_failed', 'not_shared']
+    const keys = ['title', 'toggle', 'description', 'confirm_title', 'confirm_message', 'confirm_accept', 'enabled', 'disabled', 'update_failed', 'update_unconfirmed', 'load_failed', 'not_shared']
     expect(keys.filter(key => !lookupShareText(locale, key))).toEqual([])
     // 有効にすると何が見えるようになるか（過去の確定済みの記録・メモ・添付）を、確認の文に書く
     const words: Record<string, string[]> = {

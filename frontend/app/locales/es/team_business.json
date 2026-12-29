@@ -52,6 +52,7 @@
         "enabled": "Ahora los miembros pueden ver sus propios registros",
         "disabled": "Los miembros ya no pueden ver sus propios registros",
         "update_failed": "No se pudo cambiar la configuración de uso compartido",
+        "update_unconfirmed": "No se pudo confirmar si se cambió la configuración de uso compartido. Compruebe la configuración que se muestra",
         "load_failed": "No se pudo cargar la configuración de uso compartido",
         "not_shared": "Este equipo no comparte sus registros"
       },

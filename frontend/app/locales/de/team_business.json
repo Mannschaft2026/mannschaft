@@ -52,6 +52,7 @@
         "enabled": "Mitglieder können jetzt ihre eigenen Einträge sehen",
         "disabled": "Mitglieder können ihre eigenen Einträge nicht mehr sehen",
         "update_failed": "Freigabeeinstellungen konnten nicht geändert werden",
+        "update_unconfirmed": "Es konnte nicht bestätigt werden, ob die Freigabeeinstellungen geändert wurden. Bitte prüfen Sie die angezeigte Einstellung",
         "load_failed": "Freigabeeinstellungen konnten nicht geladen werden",
         "not_shared": "Dieses Team teilt seine Einträge nicht"
       },
