@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ServiceRecordSettings } from '~/types/service'
-import { getLoadErrorHttpStatus } from '~/utils/loadError'
+import { isUnknownWriteOutcome } from '~/utils/loadError'
 
 /** サービス履歴の共有設定（本人に記録を見せるか）の区画。設定の取得は画面側が行う。 */
 const props = defineProps<{
@@ -11,8 +11,10 @@ const props = defineProps<{
   error?: unknown
 }>()
 const emit = defineEmits<{
-  /** 設定を取り直してほしい（再試行のとき・保存の成否が分からないとき） */
+  /** 設定を読み込み直してほしい（再試行のとき・保存の成否が分からないとき。値は未取得に戻る） */
   reload: []
+  /** 今の表示のまま設定を取り直してほしい（保存を拒否されたとき） */
+  refresh: []
   /** 保存を始める（これより前に始めた取得の応答は古い） */
   saving: []
   updated: [settings: ServiceRecordSettings]
@@ -74,13 +76,15 @@ async function save(isDashboardEnabled: boolean) {
     notification.success(t(isDashboardEnabled ? 'teamBusiness.service_record.share.enabled' : 'teamBusiness.service_record.share.disabled'))
   } catch (e) {
     shown.value = savedValue.value
-    // 4xx 以外（5xx・通信断・時間切れ）は、サーバーでは保存が済んでいるかもしれない。失敗と断定せず、実際の値を取り直す
-    const status = getLoadErrorHttpStatus(e)
-    const rejected = status !== undefined && status >= 400 && status < 500
-    notification.error(t(rejected ? 'teamBusiness.service_record.share.update_failed' : 'teamBusiness.service_record.share.update_unconfirmed'))
-    if (!rejected) {
+    if (isUnknownWriteOutcome(e)) {
+      // サーバーでは保存が済んでいるかもしれない。失敗と断定せず、実際の値を取り直す
+      notification.error(t('teamBusiness.service_record.share.update_unconfirmed'))
       restoreFocus = true
       emit('reload')
+    } else {
+      // 保存を始めたときに捨てた取得が、別のタブの変更を運んでいたかもしれない
+      notification.error(t('teamBusiness.service_record.share.update_failed'))
+      emit('refresh')
     }
   } finally {
     confirmVisible.value = false

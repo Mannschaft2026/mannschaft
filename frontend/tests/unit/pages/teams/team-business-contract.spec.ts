@@ -16,12 +16,12 @@ import { earnedBadgeWire, metricWire, pointSummaryWire, rankingWire, serviceReco
  * チーム業務画面と BE の契約テスト。composable は差し替えず、通信の入口（useApi）だけを偽物にして、
  * 送るパス・クエリ・本文と、実際の応答の形（teamBusinessWire.ts）を受けたときの表示を確かめる。
  */
-type Options = { method?: string, body?: unknown }
+type Options = { method?: string, body?: unknown, signal?: AbortSignal }
 type CreateBody = components['schemas']['CreateServiceRecordRequest']
 type RankingQuery = NonNullable<paths['/api/v1/teams/{teamId}/gamification/rankings']['get']['parameters']['query']>
 
 const { api, notify } = vi.hoisted(() => ({
-  api: vi.fn<(url: string, options?: { method?: string, body?: unknown }) => Promise<unknown>>(),
+  api: vi.fn<(url: string, options?: { method?: string, body?: unknown, signal?: AbortSignal }) => Promise<unknown>>(),
   notify: { success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn(), showSuccess: vi.fn(), showError: vi.fn() },
 }))
 mockNuxtImport('useApi', () => () => api)
@@ -398,16 +398,64 @@ describe('サービス履歴の共有設定', () => {
     expect(wrapper.find(CONFIRM).exists()).toBe(false)
   })
 
-  it.each([true, false])('AC-7: 4xx で拒否されたら、設定を取り直さずに元の値（%s）へ戻し、確認も閉じる', async (enabled) => {
+  // 拒否されても、別のタブの変更を捨てているかもしれないので取り直す（2026-12-29 仕様変更。以前は取り直さなかった）
+  it.each([true, false])('AC-7: 4xx で拒否されたら、元の値（%s）へ戻して確認も閉じ、今の表示のまま設定を取り直す', async (enabled) => {
     serveSettings(enabled)
     routes[PUT_SETTINGS] = fail(403)
     const wrapper = await open(ServiceRecordsPage)
+    const input = switchInput(wrapper).element
+    const deliver = holdSettings()
     await flip(wrapper)
     if (!enabled) await accept(wrapper)
-    expect(notify.error).toHaveBeenCalledWith(shareText('ja', 'update_failed'))
-    expect(calls('GET', '/teams/s/service-records/settings')).toHaveLength(1)
+    expect(notify.error.mock.calls).toEqual([[shareText('ja', 'update_failed')]])
+    expect(settingsGets()).toBe(2)
     expect(wrapper.find(CONFIRM).exists()).toBe(false)
     expect(isOn(wrapper)).toBe(enabled)
+    await deliver(answer(enabled))
+    expect(isOn(wrapper)).toBe(enabled)
+    expect(switchInput(wrapper).element, 'スイッチを作り直さない').toBe(input)
+  })
+
+  it.each([403, 429])('AC-7: 別のタブで有効になった後、取り直しの途中で確定して %i で拒否されても、古い「無効」を残さない', async (status) => {
+    serveSettings(false)
+    const wrapper = await open(ServiceRecordsPage)
+    await flip(wrapper)
+    const deliver = holdSettings()
+    await switchTab('visible')
+    serveSettings(true)
+    routes[PUT_SETTINGS] = fail(status)
+    await accept(wrapper)
+    await deliver(answer(true))
+    expect(puts()).toHaveLength(1)
+    expect(notify.error.mock.calls).toEqual([[shareText('ja', 'update_failed')]])
+    expect(isOn(wrapper)).toBe(true)
+    expect(wrapper.find(CONFIRM).exists()).toBe(false)
+  })
+
+  it('AC-7: 保存の応答が無ければ時間切れで中断し、確認を閉じて設定を取り直す', async () => {
+    serveSettings(false)
+    const wrapper = await open(ServiceRecordsPage)
+    await flip(wrapper)
+    routes[PUT_SETTINGS] = () => new Promise(() => {})
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      void wrapper.get(ACCEPT).trigger('click')
+      await vi.advanceTimersByTimeAsync(14_999)
+      const signal = calls('PUT', '/teams/s/service-records/settings')[0]![1]!.signal
+      expect(signal?.aborted).toBe(false)
+      expect(wrapper.find(CONFIRM).exists()).toBe(true)
+      expect(settingsGets()).toBe(1)
+      await vi.advanceTimersByTimeAsync(1)
+      await vi.advanceTimersByTimeAsync(100)
+      expect(signal?.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+    await flushPromises()
+    expect(notify.error.mock.calls).toEqual([[shareText('ja', 'update_unconfirmed')]])
+    expect(settingsGets()).toBe(2)
+    expect(wrapper.find(CONFIRM).exists()).toBe(false)
+    expect(isOn(wrapper)).toBe(false)
   })
 
   /** 保存は済んだのに、応答が失敗で届く（5xx・通信断・時間切れ）。 */
@@ -642,7 +690,8 @@ describe('サービス履歴の共有設定', () => {
     expect(wrapper.find(NOT_SHARED).exists()).toBe(true)
   })
 
-  it('別のタブ: 有効→無効の後の一覧の取り直しに失敗しても、前の記録を残さない', async () => {
+  // 無効と分かれば一覧は要らないので取り直さず、一覧の失敗ではなく「共有されていません」を出す（2026-12-29 仕様変更）
+  it('別のタブ: 有効→無効なら、一覧を取れなくても前の記録を残さず「共有されていません」を出す', async () => {
     routes['GET /teams/s/me/permissions'] = permissions(false)
     serveSettings(true)
     const wrapper = await open(ServiceRecordsPage)
@@ -651,7 +700,8 @@ describe('サービス履歴の共有設定', () => {
     routes[LIST] = fail(500)
     await switchTab('visible')
     expect(wrapper.text()).not.toContain('カット・カラー')
-    expect(wrapper.find('[data-testid="load-error-state"]').exists()).toBe(true)
+    expect(wrapper.find(NOT_SHARED).exists()).toBe(true)
+    expect(wrapper.find('[data-testid="load-error-state"]').exists()).toBe(false)
   })
 
   it('別のタブ: 先に始めた一覧の取得が、取り直しより遅れて届いても上書きしない', async () => {
@@ -926,6 +976,78 @@ describe('サービス履歴の共有設定', () => {
     expect(wrapper.text()).toContain('カット・カラー')
     await release()
     expect(isOn(wrapper)).toBe(true)
+  })
+
+  it('並行の取得: 有効時の記録が先に届き、設定が無効で届いたら、一般メンバーに記録を出さない。有効に戻れば取り直して出す', async () => {
+    routes['GET /teams/s/me/permissions'] = permissions(false)
+    serveSettings(false)
+    const release = hold(GET_SETTINGS)
+    const wrapper = await open(ServiceRecordsPage)
+    await release()
+    expect(wrapper.text()).not.toContain('カット・カラー')
+    expect(wrapper.find(NOT_SHARED).exists()).toBe(true)
+    await switchTab('visible')
+    expect(wrapper.text()).not.toContain('カット・カラー')
+    expect(wrapper.find(NOT_SHARED).exists()).toBe(true)
+    expect(listGets()).toBe(1)
+
+    routes[LIST] = page([{ ...serviceRecordWire, title: '新しい記録' }])
+    serveSettings(true)
+    await switchTab('visible')
+    expect(wrapper.text()).toContain('新しい記録')
+    expect(wrapper.text()).not.toContain('カット・カラー')
+    expect(listGets()).toBe(2)
+  })
+
+  it('並行の取得: 設定が無効で届いた後に、有効時の記録が届いても、一般メンバーに出さない', async () => {
+    routes['GET /teams/s/me/permissions'] = permissions(false)
+    serveSettings(false)
+    const release = hold(LIST)
+    const wrapper = await open(ServiceRecordsPage)
+    await release()
+    expect(wrapper.text()).not.toContain('カット・カラー')
+    expect(wrapper.find(NOT_SHARED).exists()).toBe(true)
+  })
+
+  it.each(['一覧', '設定'])('並行の取得: 無効時の 0 件と有効の設定がそろったら（%sが後）、一般メンバーの一覧を 1 回だけ取り直す', async (last) => {
+    routes['GET /teams/s/me/permissions'] = permissions(false)
+    serveSettings(true)
+    let first = true
+    routes[LIST] = () => {
+      const response = first ? page([]) : page([serviceRecordWire])
+      first = false
+      return response
+    }
+    const release = hold(last === '一覧' ? LIST : GET_SETTINGS)
+    const wrapper = await open(ServiceRecordsPage)
+    if (last === '一覧') {
+      routes[LIST] = page([serviceRecordWire])
+    }
+    await release()
+    await flushPromises()
+    expect(wrapper.text()).toContain('カット・カラー')
+    expect(listGets()).toBe(2)
+  })
+
+  it('並行の取得: 有効で本当に 0 件なら、取り直しは 1 回で止まる。タブに戻っても増えない', async () => {
+    routes['GET /teams/s/me/permissions'] = permissions(false)
+    routes[LIST] = page([])
+    serveSettings(true)
+    const wrapper = await open(ServiceRecordsPage)
+    await flushPromises()
+    expect(wrapper.text()).toContain('サービス履歴がありません')
+    expect(listGets()).toBe(2)
+    await switchTab('visible')
+    expect(listGets()).toBe(2)
+  })
+
+  it('並行の取得: 権限の取得に失敗している人には、設定が無効でも届いた記録を消さない', async () => {
+    routes['GET /teams/s/me/permissions'] = fail(500)
+    serveSettings(false)
+    const wrapper = await open(ServiceRecordsPage)
+    await switchTab('visible')
+    expect(wrapper.text()).toContain('カット・カラー')
+    expect(wrapper.find(NOT_SHARED).exists()).toBe(false)
   })
 
   it.each([['管理者', true, 1], ['一般メンバー', false, 0]])('AC-8: %sに、リアクションのスイッチを出さない', async (_label, admin, switches) => {

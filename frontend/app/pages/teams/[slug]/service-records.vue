@@ -39,9 +39,8 @@ const isGeneralMember = computed(() => accessLoaded.value && !canManageScope.val
 /** 0 件の理由が決まるまで（一覧・権限・設定がそろうまで）一覧を出さない。管理者は設定を待たない。 */
 const preparing = computed(() =>
   loading.value || !accessSettled.value || (isGeneralMember.value && !settingsSettled.value))
-/** 共有が無効で見えないと断定できるとき。 */
-const notShared = computed(() =>
-  isGeneralMember.value && settings.value?.isDashboardEnabled === false && records.value.length === 0)
+/** 共有が無効で見えないと断定できるとき。一覧と設定は並行に取るので、届いた記録があっても（有効だったときのもの）出さない。 */
+const notShared = computed(() => isGeneralMember.value && settings.value?.isDashboardEnabled === false)
 
 const showCreateDialog = ref(false)
 const saving = ref(false)
@@ -75,14 +74,17 @@ const membersError = shallowRef<unknown>()
 
 /** 後から始めた取得を優先する（遅れて届いた古い一覧で上書きしない）。 */
 let loadSeq = 0
+/** 今の一覧が、共有が有効だと分かってから取り始めたものか。そうでない 0 件は、無効だったときのものかもしれない。 */
+const loadedAsShared = ref(false)
 
 async function load() {
   const seq = ++loadSeq
+  loadedAsShared.value = settings.value?.isDashboardEnabled === true
   loading.value = true
   failed.value = false
   try {
     const res = await getRecords(teamSlug)
-    if (seq === loadSeq) records.value = res.data
+    if (seq === loadSeq) records.value = notShared.value ? [] : res.data
   } catch (e) {
     if (seq !== loadSeq) return
     failed.value = true
@@ -94,6 +96,20 @@ async function load() {
     if (seq === loadSeq) loading.value = false
   }
 }
+
+/** 共有が無効と分かったら、残っている記録と一覧の失敗を捨てる。有効に戻れば、下の監視が取り直す。 */
+watch(notShared, (value) => {
+  if (!value) return
+  records.value = []
+  failed.value = false
+  loadedAsShared.value = false
+})
+
+/** 一般メンバーの一覧が、有効だと分かる前に取り始めた 0 件のとき、1 回だけ取り直す。 */
+const emptyBeforeShared = computed(() =>
+  isGeneralMember.value && settings.value?.isDashboardEnabled === true
+  && !loading.value && !failed.value && records.value.length === 0 && !loadedAsShared.value)
+watch(emptyBeforeShared, (value) => { if (value) void load() })
 
 async function loadAccess() {
   const result = await loadPermissions()
@@ -141,11 +157,8 @@ async function refreshSettingsOnVisible() {
   if (document.visibilityState !== 'visible' || gateState.value !== 'ok' || isUpdatingSettings(teamSlug)) return
   const before = settings.value?.isDashboardEnabled
   if (!(await fetchSettings())) return
-  const after = settings.value?.isDashboardEnabled
-  // 管理者の一覧は共有設定で変わらない
-  if (after === before || canManageScope.value) return
-  if (!after) records.value = []
-  await load()
+  // 管理者の一覧は共有設定で変わらない。一般メンバーの一覧は上の監視が合わせる。どちらか分からない人は一覧の応答に任せる
+  if (!accessLoaded.value && settings.value?.isDashboardEnabled !== before) await load()
 }
 
 onMounted(() => document.addEventListener('visibilitychange', refreshSettingsOnVisible))
@@ -238,11 +251,18 @@ onGateOk(() => Promise.all([loadAccess(), load(), loadSettings()]))
       :error="settingsError"
       class="mb-4"
       @reload="loadSettings"
+      @refresh="fetchSettings"
       @saving="settingsSeq++"
       @updated="settings = $event"
     />
 
     <PageLoading v-if="preparing" size="40px" />
+    <DashboardEmptyState
+      v-else-if="notShared"
+      icon="pi pi-lock"
+      :message="$t('teamBusiness.service_record.share.not_shared')"
+      data-testid="service-record-not-shared"
+    />
     <DashboardErrorState v-else-if="failed" :error="loadError" @retry="load" />
 
     <div v-else class="flex flex-col gap-2">
@@ -270,13 +290,7 @@ onGateOk(() => Promise.all([loadAccess(), load(), loadSettings()]))
         </div>
       </SectionCard>
       <DashboardEmptyState
-        v-if="notShared"
-        icon="pi pi-lock"
-        :message="$t('teamBusiness.service_record.share.not_shared')"
-        data-testid="service-record-not-shared"
-      />
-      <DashboardEmptyState
-        v-else-if="records.length === 0"
+        v-if="records.length === 0"
         icon="pi pi-list"
         :message="$t('teamBusiness.service_record.empty')"
       />

@@ -1,5 +1,6 @@
 import { buildApiQuery } from '~/utils/apiQuery'
 import { isClientRuntime } from '~/utils/isClientRuntime'
+import { requestWithTimeout } from '~/utils/requestTimeout'
 import type {
   CreateServiceRecordRequest,
   ServiceRecordResponse,
@@ -136,8 +137,13 @@ export function useServiceRecordApi() {
     return api<{ data: ServiceRecordSettings }>(`/api/v1/teams/${teamId}/service-records/settings`)
   }
 
+  /**
+   * 応答が無いまま画面と `getSettings` の待ちが固まらないよう、時間の上限を付ける（401 の後の認証更新・再送も含む）。
+   * 超えたら中断し、成否の分からない失敗（`RequestTimeoutError`）になる。
+   */
   async function updateSettings(teamId: string, body: UpdateServiceRecordSettingsRequest) {
-    const write = api<{ data: ServiceRecordSettings }>(`/api/v1/teams/${teamId}/service-records/settings`, { method: 'PUT', body })
+    const write = requestWithTimeout(signal =>
+      api<{ data: ServiceRecordSettings }>(`/api/v1/teams/${teamId}/service-records/settings`, { method: 'PUT', body, signal }))
     trackSettingsWrite(teamId, write)
     return write
   }
