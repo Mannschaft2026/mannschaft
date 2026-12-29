@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '~/utils/toTypedSchema'
+import { webhookErrorMessage } from '~/utils/webhookErrorMessage'
 import type {
   WebhookDelivery,
   WebhookDeliveryFailureReason,
@@ -189,6 +190,8 @@ function toggleEventType(key: string) {
 }
 
 const onSaveEndpoint = handleEndpointSubmit(async (values) => {
+  // 連打や変換中の Enter で submit が続けて届いても、保存は1回だけ
+  if (endpointSaving.value) return
   endpointSaving.value = true
   try {
     if (editingEndpoint.value) {
@@ -214,8 +217,9 @@ const onSaveEndpoint = handleEndpointSubmit(async (values) => {
     }
     showEndpointDialog.value = false
     await loadEndpoints()
-  } catch {
-    showError(editingEndpoint.value ? t('webhook.outgoing.update_failed') : t('webhook.common.create_failed'))
+  } catch (error) {
+    const generic = editingEndpoint.value ? t('webhook.outgoing.update_failed') : t('webhook.common.create_failed')
+    showError(webhookErrorMessage(error, generic))
   } finally {
     endpointSaving.value = false
   }
@@ -307,23 +311,25 @@ onMounted(async () => {
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
+    <div class="mb-4 flex items-center justify-between gap-3">
       <p class="text-sm text-surface-500">{{ $t('webhook.outgoing.intro') }}</p>
-      <Button :label="$t('webhook.common.add')" icon="pi pi-plus" @click="openCreateEndpoint" />
+      <Button :label="$t('webhook.common.add')" icon="pi pi-plus" class="shrink-0 whitespace-nowrap" @click="openCreateEndpoint" />
     </div>
 
     <PageLoading v-if="endpointsLoading" />
 
-    <DataTable v-else :value="endpoints" data-key="id" striped-rows>
+    <DataTable v-else :value="endpoints" data-key="id" striped-rows table-class="whitespace-nowrap">
       <template #empty>
         <div class="py-8 text-center text-surface-500">{{ $t('webhook.outgoing.empty') }}</div>
       </template>
       <Column :header="$t('webhook.outgoing.name_url')">
         <template #body="{ data }">
-          <div class="font-medium">{{ data.name }}</div>
-          <div class="text-xs text-surface-400">{{ data.url }}</div>
-          <div v-if="isAutoDisabled(data)" class="mt-1 text-xs text-red-500">
-            {{ $t('webhook.outgoing.auto_disabled_at', { date: formatDateTime(data.autoDisabledAt) }) }}
+          <div class="min-w-56 whitespace-normal">
+            <div class="break-words font-medium">{{ data.name }}</div>
+            <div class="break-all text-xs text-surface-400">{{ data.url }}</div>
+            <div v-if="isAutoDisabled(data)" class="mt-1 text-xs text-red-500">
+              {{ $t('webhook.outgoing.auto_disabled_at', { date: formatDateTime(data.autoDisabledAt) }) }}
+            </div>
           </div>
         </template>
       </Column>
@@ -387,7 +393,7 @@ onMounted(async () => {
     <Drawer
       v-model:visible="showDeliveryPanel"
       position="right"
-      :style="{ width: '480px' }"
+      :style="{ width: 'min(480px, 100vw)' }"
       :header="$t('webhook.outgoing.delivery_log_title', { name: selectedEndpoint?.name ?? '' })"
     >
       <div class="mb-3 flex justify-end">
@@ -458,6 +464,7 @@ onMounted(async () => {
       v-model:visible="showEndpointDialog"
       :header="editingEndpoint ? $t('webhook.outgoing.edit_title') : $t('webhook.outgoing.create_title')"
       :style="{ width: '560px' }"
+      :breakpoints="{ '640px': '92vw' }"
       modal
     >
       <form class="flex flex-col gap-4" @submit.prevent="onSaveEndpoint">
@@ -487,7 +494,7 @@ onMounted(async () => {
             v-model="epTimeoutMs"
             v-bind="epTimeoutMsAttrs"
             class="w-full"
-            placeholder="5000"
+            placeholder="10000"
             :min="1000"
             :max="30000"
           />

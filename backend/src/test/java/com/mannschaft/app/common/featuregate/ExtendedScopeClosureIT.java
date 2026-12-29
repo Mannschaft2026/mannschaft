@@ -452,7 +452,7 @@ class ExtendedScopeClosureIT extends AbstractMySqlIntegrationTest {
                 "{\"id\":\"evt_a1_ad\",\"object\":\"event\",\"type\":\"invoice.paid\",\"data\":{\"object\":{}}}"),
         LINE("/api/v1/line/webhook/a1-closure-secret", "X-Line-Signature", "a1closure",
                 "{\"destination\":\"Ua1\",\"events\":[]}"),
-        INCOMING("/incoming/a1-closure-token", "X-Request-Id", "a1closure", "{\"text\":\"a1 closure\"}");
+        INCOMING("/api/v1/webhooks/incoming/a1-closure-token", "X-Request-Id", "a1closure", "{\"text\":\"a1 closure\"}");
 
         final String path;
         final String signatureHeader;

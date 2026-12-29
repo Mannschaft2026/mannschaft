@@ -41,13 +41,14 @@
       "issued_warning": "This key is shown only once. Be sure to copy it and store it in a safe place.",
       "api_key": "API key",
       "delete_title": "Delete API key",
-      "delete_confirm": "Delete “{name}”? Integrations that use this key will stop working."
+      "delete_confirm": "Delete “{name}”? Integrations that use this key will stop working.",
+      "copy": "Copy API key"
     },
     "incoming": {
       "load_failed": "Failed to load incoming webhooks",
       "created": "Incoming webhook created",
       "deleted": "Incoming webhook deleted",
-      "copied": "Token copied",
+      "copied": "Receiving URL copied",
       "intro": "Manage the webhook URLs that receive events from external services.",
       "empty": "No incoming webhooks",
       "token": "Token",
@@ -57,7 +58,11 @@
       "allowed_ips": "Allowed IPs (comma-separated)",
       "allowed_ips_hint": "If left empty, all IPs are allowed",
       "delete_title": "Delete incoming webhook",
-      "delete_confirm": "Delete “{name}”? This action cannot be undone."
+      "delete_confirm": "Delete “{name}”? This action cannot be undone.",
+      "url": "Receiving URL",
+      "copy_url": "Copy receiving URL",
+      "url_warning": "This URL is shown only once. Be sure to copy it and set it in the sending service.",
+      "not_posted_notice": "Received content is not posted to the timeline or anywhere else yet. Only the time it was received is recorded."
     },
     "outgoing": {
       "event_member_joined": "Member joined",

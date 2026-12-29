@@ -41,13 +41,14 @@
       "issued_warning": "Dieser Schlüssel wird nur einmal angezeigt. Kopieren Sie ihn unbedingt und bewahren Sie ihn an einem sicheren Ort auf.",
       "api_key": "API-Schlüssel",
       "delete_title": "API-Schlüssel löschen",
-      "delete_confirm": "„{name}“ löschen? Anbindungen, die diesen Schlüssel verwenden, funktionieren dann nicht mehr."
+      "delete_confirm": "„{name}“ löschen? Anbindungen, die diesen Schlüssel verwenden, funktionieren dann nicht mehr.",
+      "copy": "API-Schlüssel kopieren"
     },
     "incoming": {
       "load_failed": "Eingehende Webhooks konnten nicht geladen werden",
       "created": "Eingehender Webhook erstellt",
       "deleted": "Eingehender Webhook gelöscht",
-      "copied": "Token kopiert",
+      "copied": "Empfangs-URL kopiert",
       "intro": "Verwalten Sie die Webhook-URLs, die Ereignisse von externen Diensten empfangen.",
       "empty": "Keine eingehenden Webhooks vorhanden",
       "token": "Token",
@@ -57,7 +58,11 @@
       "allowed_ips": "Zulässige IPs (durch Kommas getrennt)",
       "allowed_ips_hint": "Wenn das Feld leer ist, sind alle IPs zulässig",
       "delete_title": "Eingehenden Webhook löschen",
-      "delete_confirm": "„{name}“ löschen? Diese Aktion kann nicht rückgängig gemacht werden."
+      "delete_confirm": "„{name}“ löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
+      "url": "Empfangs-URL",
+      "copy_url": "Empfangs-URL kopieren",
+      "url_warning": "Diese URL wird nur einmal angezeigt. Kopieren Sie sie unbedingt und hinterlegen Sie sie im sendenden Dienst.",
+      "not_posted_notice": "Empfangene Inhalte werden noch nicht in der Timeline oder anderswo veröffentlicht. Nur der Empfangszeitpunkt wird gespeichert."
     },
     "outgoing": {
       "event_member_joined": "Mitglied beigetreten",

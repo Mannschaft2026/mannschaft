@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '~/utils/toTypedSchema'
+import { webhookErrorMessage } from '~/utils/webhookErrorMessage'
 import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 import type { ApiKeyIssuedResponse, ApiKeyResponse, ApiKeyScopePermission } from '~/types/webhook'
 
@@ -101,8 +102,8 @@ const submitApiKey = handleApiKeySubmit(async (values) => {
     showApiKeyDialog.value = false
     showApiKeyResult.value = true
     await loadApiKeys()
-  } catch {
-    showError(t('webhook.api_key.issue_failed'))
+  } catch (error) {
+    showError(webhookErrorMessage(error, t('webhook.api_key.issue_failed')))
   } finally {
     apiKeySaving.value = false
   }
@@ -156,18 +157,22 @@ const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expi
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
+    <div class="mb-4 flex items-center justify-between gap-3">
       <p class="text-sm text-surface-500">{{ $t('webhook.api_key.intro') }}</p>
-      <Button :label="$t('webhook.api_key.issue')" icon="pi pi-plus" @click="openIssueApiKey" />
+      <Button :label="$t('webhook.api_key.issue')" icon="pi pi-plus" class="shrink-0 whitespace-nowrap" @click="openIssueApiKey" />
     </div>
 
     <PageLoading v-if="apiKeysLoading" />
 
-    <DataTable v-else :value="apiKeys" data-key="id" striped-rows>
+    <DataTable v-else :value="apiKeys" data-key="id" striped-rows table-class="whitespace-nowrap">
       <template #empty>
         <div class="py-8 text-center text-surface-500">{{ $t('webhook.api_key.empty') }}</div>
       </template>
-      <Column field="name" :header="$t('webhook.common.name')" />
+      <Column :header="$t('webhook.common.name')">
+        <template #body="{ data }">
+          <div class="min-w-40 whitespace-normal break-words">{{ data.name }}</div>
+        </template>
+      </Column>
       <Column :header="$t('webhook.api_key.prefix')" style="width: 140px">
         <template #body="{ data }">
           <code class="rounded bg-surface-100 px-2 py-0.5 text-xs dark:bg-surface-800">
@@ -217,6 +222,7 @@ const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expi
       v-model:visible="showApiKeyDialog"
       :header="$t('webhook.api_key.issue_title')"
       :style="{ width: '560px' }"
+      :breakpoints="{ '640px': '92vw' }"
       modal
     >
       <form class="flex flex-col gap-4" @submit.prevent="onIssueApiKey">
@@ -283,6 +289,7 @@ const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expi
       v-model:visible="showApiKeyResult"
       :header="$t('webhook.api_key.issued_title')"
       :style="{ width: '500px' }"
+      :breakpoints="{ '640px': '92vw' }"
       modal
       :closable="false"
     >
@@ -298,6 +305,7 @@ const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expi
             </code>
             <Button
               icon="pi pi-copy"
+              :aria-label="$t('webhook.api_key.copy')"
               severity="secondary"
               @click="copyToClipboard(issuedApiKey?.rawKey ?? '')"
             />
@@ -314,6 +322,7 @@ const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expi
       v-model:visible="showDeleteApiKeyConfirm"
       :header="$t('webhook.api_key.delete_title')"
       :style="{ width: '400px' }"
+      :breakpoints="{ '640px': '92vw' }"
       modal
     >
       <i18n-t keypath="webhook.api_key.delete_confirm" tag="p" class="mb-4" scope="global">

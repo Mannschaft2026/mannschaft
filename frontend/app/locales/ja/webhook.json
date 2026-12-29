@@ -41,13 +41,14 @@
       "issued_warning": "このキーは一度しか表示されません。必ずコピーして安全な場所に保管してください。",
       "api_key": "APIキー",
       "delete_title": "APIキーの削除",
-      "delete_confirm": "「{name}」を削除しますか？このキーを使用している連携は動作しなくなります。"
+      "delete_confirm": "「{name}」を削除しますか？このキーを使用している連携は動作しなくなります。",
+      "copy": "APIキーをコピー"
     },
     "incoming": {
       "load_failed": "受信Webhookの取得に失敗しました",
       "created": "受信Webhookを作成しました",
       "deleted": "受信Webhookを削除しました",
-      "copied": "トークンをコピーしました",
+      "copied": "受信URLをコピーしました",
       "intro": "外部サービスからイベントを受け取るためのWebhook URLを管理します。",
       "empty": "受信Webhookがありません",
       "token": "トークン",
@@ -57,7 +58,11 @@
       "allowed_ips": "許可IP（カンマ区切り）",
       "allowed_ips_hint": "空の場合はすべてのIPを許可します",
       "delete_title": "受信Webhookの削除",
-      "delete_confirm": "「{name}」を削除しますか？この操作は取り消せません。"
+      "delete_confirm": "「{name}」を削除しますか？この操作は取り消せません。",
+      "url": "受信URL",
+      "copy_url": "受信URLをコピー",
+      "url_warning": "このURLは一度しか表示されません。必ずコピーして、送信元のサービスに設定してください。",
+      "not_posted_notice": "受け取った内容は、まだタイムラインなどに投稿されません。受け取った日時だけを記録します。"
     },
     "outgoing": {
       "event_member_joined": "メンバー参加",

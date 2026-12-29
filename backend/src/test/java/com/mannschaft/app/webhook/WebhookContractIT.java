@@ -3,6 +3,8 @@ package com.mannschaft.app.webhook;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
@@ -34,6 +36,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URI;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,6 +45,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasKey;
@@ -792,6 +797,89 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
 
         retry(Long.MAX_VALUE).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("WEBHOOK_001"));
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 受信 Webhook の URL（CMP-261225-1346 ①）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("受信 Webhook の作成応答だけが受信 URL を返し、その URL への送信を受け付ける。一覧は伏せ字だけ")
+    void 作成応答の受信URLで受け付ける() throws Exception {
+        JsonNode created = data(createIncoming().andExpect(status().isCreated()));
+        long id = created.path("id").asLong();
+        String token = created.path("token").asText();
+        String url = created.path("webhookUrl").asText();
+        assertThat(url).startsWith("http").endsWith("/api/v1/webhooks/incoming/" + token)
+                .doesNotContain("//api");
+        flushAndClear();
+
+        mockMvc.perform(post(URI.create(url).getPath()).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isOk());
+        flushAndClear();
+        assertThat(count("SELECT COUNT(*) FROM incoming_webhook_tokens WHERE id = :id "
+                + "AND last_used_at IS NOT NULL", id)).isEqualTo(1);
+
+        String list = mockMvc.perform(get("/api/webhooks/incoming")
+                        .param("scopeType", "TEAM").param("scopeId", teamId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0]", not(hasKey("webhookUrl"))))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(list).doesNotContain(token);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // APIキーの有効期限（CMP-261225-1346 ④）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("有効期限に当日を選んだキーは、その日のうちは使え、選んだ日のまま表示される")
+    void 当日が期限のキーは使える() throws Exception {
+        LocalDate today = LocalDate.now(UserZoneLocalDateTimeParser.SERVER_ZONE);
+        JsonNode issued = data(issueApiKeyExpiring(today).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.expiresAt").value(today.toString())));
+        flushAndClear();
+
+        assertThat(apiKeyService.verifyApiKey(issued.path("rawKey").asText()).id())
+                .isEqualTo(issued.path("id").asLong());
+        listApiKeys().andExpect(jsonPath("$.data[0].expiresAt").value(today.toString()));
+    }
+
+    @Test
+    @DisplayName("期限の翌日になったキーは WEBHOOK_011。修正前に発行したキー（0時で保存）も同じ扱い")
+    void 期限の翌日は使えない() throws Exception {
+        LocalDate today = LocalDate.now(UserZoneLocalDateTimeParser.SERVER_ZONE);
+        JsonNode issued = data(issueApiKeyExpiring(today).andExpect(status().isCreated()));
+        flushAndClear();
+        em.createNativeQuery("UPDATE api_keys SET expires_at = :at WHERE id = :id")
+                .setParameter("at", today.minusDays(1).atStartOfDay())
+                .setParameter("id", issued.path("id").asLong()).executeUpdate();
+        em.clear();
+
+        assertThatThrownBy(() -> apiKeyService.verifyApiKey(issued.path("rawKey").asText()))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode().getCode()).isEqualTo("WEBHOOK_011"));
+    }
+
+    @Test
+    @DisplayName("過去の日付を期限にした発行は400 WEBHOOK_019 で、キーは作られない")
+    void 過去の期限は400() throws Exception {
+        issueApiKeyExpiring(LocalDate.now(UserZoneLocalDateTimeParser.SERVER_ZONE).minusDays(1))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("WEBHOOK_019"));
+        assertThat(count("SELECT COUNT(*) FROM api_keys WHERE scope_id = :id", teamId)).isZero();
+    }
+
+    private ResultActions createIncoming() throws Exception {
+        return postJson("/api/webhooks/incoming",
+                Map.of("scopeType", "TEAM", "scopeId", teamId, "name", "受け口"));
+    }
+
+    private ResultActions issueApiKeyExpiring(LocalDate expiresAt) throws Exception {
+        Map<String, Object> body = apiKeyBody("READ_ONLY");
+        body.put("expiresAt", expiresAt.toString());
+        return postJson("/api/api-keys", body);
     }
 
     // ═════════════════════════════════════════════════════════════════════

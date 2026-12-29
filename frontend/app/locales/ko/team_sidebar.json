@@ -39,6 +39,7 @@
       "projects": "프로젝트",
       "budget": "예산 관리",
       "advertiser": "광고주 관리",
+      "webhooks": "Webhook",
       "repair_plan": "수선 계획",
       "incidents": "인시던트",
       "equipment": "설비 관리",

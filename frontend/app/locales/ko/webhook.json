@@ -41,13 +41,14 @@
       "issued_warning": "이 키는 한 번만 표시됩니다. 반드시 복사하여 안전한 곳에 보관해 주세요.",
       "api_key": "API 키",
       "delete_title": "API 키 삭제",
-      "delete_confirm": "“{name}”을(를) 삭제하시겠습니까? 이 키를 사용하는 연동은 더 이상 작동하지 않습니다."
+      "delete_confirm": "“{name}”을(를) 삭제하시겠습니까? 이 키를 사용하는 연동은 더 이상 작동하지 않습니다.",
+      "copy": "API 키 복사"
     },
     "incoming": {
       "load_failed": "수신 Webhook을 불러오지 못했습니다",
       "created": "수신 Webhook을 생성했습니다",
       "deleted": "수신 Webhook을 삭제했습니다",
-      "copied": "토큰을 복사했습니다",
+      "copied": "수신 URL을 복사했습니다",
       "intro": "외부 서비스에서 이벤트를 받기 위한 Webhook URL을 관리합니다.",
       "empty": "수신 Webhook이 없습니다",
       "token": "토큰",
@@ -57,7 +58,11 @@
       "allowed_ips": "허용 IP(쉼표로 구분)",
       "allowed_ips_hint": "비워 두면 모든 IP를 허용합니다",
       "delete_title": "수신 Webhook 삭제",
-      "delete_confirm": "“{name}”을(를) 삭제하시겠습니까? 이 작업은 취소할 수 없습니다."
+      "delete_confirm": "“{name}”을(를) 삭제하시겠습니까? 이 작업은 취소할 수 없습니다.",
+      "url": "수신 URL",
+      "copy_url": "수신 URL 복사",
+      "url_warning": "이 URL은 한 번만 표시됩니다. 반드시 복사하여 보내는 서비스에 설정하세요.",
+      "not_posted_notice": "받은 내용은 아직 타임라인 등에 게시되지 않습니다. 받은 일시만 기록합니다."
     },
     "outgoing": {
       "event_member_joined": "멤버 가입",

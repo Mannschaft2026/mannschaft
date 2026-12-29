@@ -41,13 +41,14 @@
       "issued_warning": "Esta clave se muestra una sola vez. Asegúrate de copiarla y guardarla en un lugar seguro.",
       "api_key": "Clave de API",
       "delete_title": "Eliminar clave de API",
-      "delete_confirm": "¿Eliminar «{name}»? Las integraciones que usan esta clave dejarán de funcionar."
+      "delete_confirm": "¿Eliminar «{name}»? Las integraciones que usan esta clave dejarán de funcionar.",
+      "copy": "Copiar la clave de API"
     },
     "incoming": {
       "load_failed": "No se pudieron cargar los webhooks entrantes",
       "created": "Webhook entrante creado",
       "deleted": "Webhook entrante eliminado",
-      "copied": "Token copiado",
+      "copied": "URL de recepción copiada",
       "intro": "Gestiona las URL de webhook que reciben eventos de servicios externos.",
       "empty": "No hay webhooks entrantes",
       "token": "Token",
@@ -57,7 +58,11 @@
       "allowed_ips": "IP permitidas (separadas por comas)",
       "allowed_ips_hint": "Si se deja vacío, se permiten todas las IP",
       "delete_title": "Eliminar webhook entrante",
-      "delete_confirm": "¿Eliminar «{name}»? Esta acción no se puede deshacer."
+      "delete_confirm": "¿Eliminar «{name}»? Esta acción no se puede deshacer.",
+      "url": "URL de recepción",
+      "copy_url": "Copiar la URL de recepción",
+      "url_warning": "Esta URL solo se muestra una vez. Asegúrate de copiarla y configurarla en el servicio de origen.",
+      "not_posted_notice": "El contenido recibido todavía no se publica en la cronología ni en ningún otro lugar. Solo se registra la fecha y hora de recepción."
     },
     "outgoing": {
       "event_member_joined": "Alta de miembro",

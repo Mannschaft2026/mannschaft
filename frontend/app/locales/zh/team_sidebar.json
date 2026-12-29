@@ -39,6 +39,7 @@
       "projects": "项目",
       "budget": "预算管理",
       "advertiser": "广告主管理",
+      "webhooks": "Webhook",
       "repair_plan": "维修计划",
       "incidents": "事件",
       "equipment": "设备管理",
