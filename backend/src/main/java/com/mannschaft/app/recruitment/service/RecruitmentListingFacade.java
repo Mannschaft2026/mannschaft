@@ -15,6 +15,7 @@ import com.mannschaft.app.recruitment.RecruitmentListingStatus;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.dto.ApplyToRecruitmentRequest;
 import com.mannschaft.app.recruitment.dto.CancelRecruitmentListingRequest;
+import com.mannschaft.app.recruitment.dto.CancellationFeeEstimateResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentDistributionTargetResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentListingResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentParticipantResponse;
@@ -22,6 +23,7 @@ import com.mannschaft.app.recruitment.dto.RecruitmentTemplateResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentTemplateUpdateRequest;
 import com.mannschaft.app.recruitment.dto.UpdateRecruitmentListingRequest;
 import com.mannschaft.app.recruitment.service.RecruitmentListingService.ListingAccessScope;
+import com.mannschaft.app.recruitment.service.RecruitmentListingService.ListingReadScope;
 import com.mannschaft.app.recruitment.service.RecruitmentTemplateService.TemplateAccessScope;
 import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import lombok.RequiredArgsConstructor;
@@ -29,8 +31,11 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * recruitment の募集・参加者管理・テンプレート EP の<b>認可ファサード</b>（トランザクションの外）。
@@ -211,30 +216,40 @@ public class RecruitmentListingFacade {
     // ===========================================
 
     /**
-     * 募集詳細を返す。下書き（DRAFT）は作成者・スコープ管理者のみ。個人札は公開後を返さない。
-     *
-     * <p>拒否時、操作者が存在を知り得る者（下書きなら SYSTEM_ADMIN・スコープ在籍者）なら 403
-     * （{@code DRAFT_VIEW_DENIED}）、それ以外は不在と同一の 404（{@code LISTING_NOT_FOUND}）。
-     * 限定公開の非 DRAFT の可視性（F00 の 403 / 404）は範囲外で、是正前の判定に委ねる。</p>
-     *
-     * @param listingId 募集 ID
-     * @param userId    閲覧者
-     * @return 募集詳細
+     * 募集詳細を返す。下書きは作成者・スコープ管理者に限り、公開後の個人札は汎用詳細から返さない。
+     * 下書き以外は既存の F00 可視性判定を使用する。
      */
     public RecruitmentListingResponse getListing(Long listingId, Long userId) {
-        ListingAccessScope scope = listingService.resolveListingScope(listingId);
-        if (scope.scopeType() == RecruitmentScopeType.PERSONAL && scope.status() != RecruitmentListingStatus.DRAFT) {
-            // 汎用の詳細は個人札の公開後を返さない（/public/market に一本化）。不在と同じコードで隠す。
-            throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
+        return readAfterAuthorization(listingId, userId,
+                scope -> listingService.findAuthorizedListing(listingId, scope));
+    }
+
+    /** 募集詳細と同じ閲覧判定を通過した募集について、指定時刻のキャンセル料を試算する。 */
+    public CancellationFeeEstimateResponse estimateCancellationFee(Long listingId, Long userId, LocalDateTime at) {
+        return readAfterAuthorization(listingId, userId,
+                scope -> listingService.estimateAuthorizedCancellationFee(listingId, scope, at));
+    }
+
+    private <T> T readAfterAuthorization(Long listingId, Long userId, Function<ListingReadScope, Optional<T>> read) {
+        // 認可のあとに公開・スコープ等が変更されていた場合は、最新の判定材料で一度だけ判定し直す。
+        for (int attempt = 0; attempt < 2; attempt++) {
+            ListingReadScope scope = listingService.resolveListingReadScope(listingId);
+            ListingAccessScope access = scope.access();
+            if (access.status() == RecruitmentListingStatus.DRAFT) {
+                requireDraftViewer(userId, access);
+            } else {
+                if (access.scopeType() == RecruitmentScopeType.PERSONAL) {
+                    // 公開後の個人札は、市の公開 API でのみ閲覧者別の表示を返す。
+                    throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
+                }
+                visibilityChecker.assertCanView(ReferenceType.RECRUITMENT_LISTING, listingId, userId);
+            }
+            Optional<T> result = read.apply(scope);
+            if (result.isPresent()) {
+                return result.get();
+            }
         }
-        if (scope.status() == RecruitmentListingStatus.DRAFT) {
-            requireDraftViewer(userId, scope);
-            // 閲覧は判定済み。tx 本体で管理者判定を繰り返さない（許可経路の認可クエリを是正前と同数に保つ）。
-            // 判定の後に公開されていた場合だけ、通常の経路（F00 の可視性判定）へ切り替える。
-            return listingService.findAuthorizedDraftListing(listingId)
-                    .orElseGet(() -> listingService.getListing(listingId, userId));
-        }
-        return listingService.getListing(listingId, userId);
+        throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
     }
 
     /**

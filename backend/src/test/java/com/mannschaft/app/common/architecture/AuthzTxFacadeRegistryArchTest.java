@@ -194,9 +194,10 @@ class AuthzTxFacadeRegistryArchTest {
         add(list, "W5", REC + "controller.RecruitmentTemplateController", REC + "service.RecruitmentListingFacade",
                 "getTemplate", "updateTemplate", "archiveTemplate");
         // W5 周辺: W5 の 11 本には含めなかったが Facade 経由になった参加申込。同じ規則に通す
-        // （募集詳細 GET は tx 本体に可視性判定が残るため除外表）
         add(list, "W5周辺", REC + "controller.RecruitmentApplicationController", REC + "service.RecruitmentListingFacade",
                 "apply");
+        add(list, "CMP1817", REC + "controller.RecruitmentListingController", REC + "service.RecruitmentListingFacade",
+                "get", "estimateCancellationFee");
         // W6a: schedules・slots・remind・PDF
         add(list, "W6a", SHIFT + "controller.ShiftScheduleController", SHIFT + "service.ShiftScheduleFacade",
                 "listSchedules", "getSchedule", "createSchedule", "updateSchedule", "deleteSchedule", "transitionStatus",
@@ -339,15 +340,7 @@ class AuthzTxFacadeRegistryArchTest {
     /**
      * 登録 Facade を呼ぶが登録表に載せない Controller メソッド（「Controller FQN#メソッド名」→ 理由）。理由必須。
      */
-    static final Map<String, String> UNREGISTERED_FACADE_CALLERS = Map.of(
-            REC + "controller.RecruitmentListingController#get",
-            "募集詳細 GET。Facade は DRAFT の閲覧者判定と個人札の隠蔽だけを持ち、非 DRAFT の可視性（F00）と管理者判定は"
-                    + "tx 本体 RecruitmentListingService#getListing に残る（W5 の対象外＝認可の型を変えない EP）。"
-                    + "R4 の「tx 本体は認可へ届かない」を満たさないため登録しない",
-            REC + "controller.RecruitmentListingController#estimateCancellationFee",
-            "キャンセル料試算。認可は GET 詳細と同じ RecruitmentListingFacade#getListing を先に呼んで済ませ、その後の"
-                    + "findOrThrow・estimateFee は認可を持たない参照。W5 の対象外（試算の作り替えは別課題）で、"
-                    + "tx 本体の直呼びが残るため R1 に通せない");
+    static final Map<String, String> UNREGISTERED_FACADE_CALLERS = Map.of();
 
     static final Rules RULES = new Rules(ENTRIES, TX_BODIES, Set.of(ACCESS_CONTROL, GATE, CHAT_GUARD, SHIFT_GATE, RESERVATION_GATE,
             SHIFT_BUDGET_POLICY, SHIFT_BUDGET_SUMMARY_POLICY), ACCESS_CONTROL,
@@ -369,6 +362,7 @@ class AuthzTxFacadeRegistryArchTest {
                 Map.entry("2259", 1L),
                 Map.entry("2155", 1L),
                 Map.entry("CMP2152", 6L),
+                Map.entry("CMP1817", 2L),
                 Map.entry("C09", 4L),
                 Map.entry("W1", 9L),
                 Map.entry("W2", 16L),
@@ -381,8 +375,8 @@ class AuthzTxFacadeRegistryArchTest {
                 Map.entry("W7", 4L),
                 Map.entry("W8", 22L),
                 Map.entry("CMP1559", 1L))); // CMP1559: summary認可/TX分離で +1 / 2114: CMP-261125-2114 勤務制約 Facade の 5 メソッド / 2259: CMP-261204-2259 シフト希望の管理者入力 1 メソッド / CMP2152: シフト予算の締め期間 α / W6a: CMP-261010-1432 枠間移動で +1 / W8: CMP-261105-1507 chat
-        assertThat(ENTRIES).hasSize(108); // CMP1559 の +1。main の 105 に CMP-261203-1211（アーカイブ解除・影響件数照会）の +2。main の 99 に CMP2152 α の +6。 2155: CMP-260909-2155 休憩不足の警告で +1 / 2259: CMP-261204-2259 管理者入力で +1
-        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(108);
+        assertThat(ENTRIES).hasSize(110); // CMP1817 の +2、CMP1559 の +1。main の 105 に CMP-261203-1211（アーカイブ解除・影響件数照会）の +2。main の 99 に CMP2152 α の +6。 2155: CMP-260909-2155 休憩不足の警告で +1 / 2259: CMP-261204-2259 管理者入力で +1
+        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(110);
         assertThat(ENTRIES.stream().map(Entry::facade).collect(Collectors.toSet()))
                 .as("登録表の Facade と tx 本体の表の Facade が一致する").isEqualTo(TX_BODIES.keySet());
     }
