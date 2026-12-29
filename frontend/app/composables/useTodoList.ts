@@ -413,7 +413,10 @@ export function useTodoList() {
     if (deleting.has(todo.id)) return
     deleting.add(todo.id)
     try {
-      await todoApi.deletePersonalTodo(todo.id)
+      await todoApi.deletePersonalTodo(todo.id).catch((error: unknown) => {
+        // 404 はもう消えている（前回の応答だけが届かなかった場合を含む）ので、削除できたものとして扱う
+        if (getLoadErrorHttpStatus(error) !== 404) throw error
+      })
       mutations++
       // 楽観更新: ローカルから即時除去
       todos.value = todos.value.filter((t) => t.id !== todo.id)
@@ -436,9 +439,16 @@ export function useTodoList() {
       onUndo: async () => {
         try {
           await todoApi.restorePersonalTodo(todo.id)
-        } catch {
-          // 戻す手段はこの通知だけなので、失敗したらやり直せるように出し直す
-          offerUndo(todo, t('todo.list.restoreFailed'), 'error')
+        } catch (error) {
+          if (getLoadErrorHttpStatus(error) !== 404) {
+            // 戻す手段はこの通知だけなので、失敗したらやり直せるように出し直す
+            offerUndo(todo, t('todo.list.restoreFailed'), 'error')
+            return
+          }
+          // 404 は、前回の応答だけが届かず既に戻っているか、戻す対象がもう無い。一覧を取り直して見分ける
+          await load({ silent: true })
+          if (todos.value.some((row) => row.id === todo.id)) notification.success(t('todo.list.restoredToast'))
+          else notification.error(t('todo.list.restoreFailed'))
           return
         }
         notification.success(t('todo.list.restoredToast'))
