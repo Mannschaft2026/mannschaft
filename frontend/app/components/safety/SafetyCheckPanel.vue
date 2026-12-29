@@ -18,13 +18,15 @@ const listErrorTestid = isTeam ? 'safety-team-list-error-state' : 'safety-org-li
 const route = useRoute()
 const safetyApi = useSafetyCheckApi()
 const { notifyFailure } = useSafetyCheckFailure()
-const { resolveScopeNumericId } = useScopeNumericId()
+const { resolveScopeNumericIdAndName } = useScopeNumericId()
 const { isAdminOrDeputy, roleName, roleResolved, loadPermissions } = useRoleAccess(isTeam ? 'team' : 'organization', props.slug)
 const { formatDateTime } = useDatetime()
 
 const checks = ref<SafetyCheck[]>([])
 /** 安否確認 API は数値 ID のみ受ける（slug は 400）。解決できるまで発動と詳細は出さない。 */
 const scopeId = ref<number | null>(null)
+/** 通知の文面と揃える正式名。ID の解決で取った詳細から出すので、見られないスコープの名前は入らない。 */
+const scopeName = ref<string | null>(null)
 const loading = ref(true)
 /** 取得失敗は「履歴なし」ではない。空状態へフォールバックせずエラー状態を出す。 */
 const loadError = ref<unknown>(null)
@@ -46,7 +48,11 @@ async function fetchChecks(): Promise<SafetyCheck[]> {
     const role = await loadPermissions()
     if (!role.ok) throw role.error
   }
-  scopeId.value ??= await resolveScopeNumericId(props.scopeType, props.slug)
+  if (scopeId.value === null) {
+    const scope = await resolveScopeNumericIdAndName(props.scopeType, props.slug)
+    scopeId.value = scope.id
+    scopeName.value = scope.name
+  }
   return (await safetyApi.listSafetyChecks({ scopeType: props.scopeType, scopeId: scopeId.value, size: 20 })).data
 }
 
@@ -110,7 +116,11 @@ onBeforeUnmount(() => {
 <template>
   <div>
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <PageHeader :title="$t('safetyCheck.title')" />
+      <PageHeader :title="$t('safetyCheck.title')">
+        <template v-if="scopeName" #subtitle>
+          <span data-testid="safety-scope-name">{{ $t(`safetyCheck.scope_type.${scopeType}`) }} {{ scopeName }}</span>
+        </template>
+      </PageHeader>
       <Button
         v-if="isAdminOrDeputy && scopeId !== null"
         :label="$t('safetyCheck.start')"
@@ -179,6 +189,7 @@ onBeforeUnmount(() => {
             :check-id="selectedCheckId"
             :scope-type="scopeType"
             :scope-id="scopeId"
+            :scope-name="scopeName"
             :can-manage="isAdminOrDeputy"
             :reload-list="loadChecks"
             :list-failure="listFailure"

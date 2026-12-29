@@ -7,6 +7,8 @@ const props = defineProps<{
   scopeType: 'TEAM' | 'ORGANIZATION'
   /** 数値の内部 ID。別のスコープの安否確認をこの画面に出さないための照合に使う。 */
   scopeId: number
+  /** チーム・組織の正式名。取れていなければ出さない。 */
+  scopeName: string | null
   /** スコープの ADMIN / DEPUTY_ADMIN か。偽なら結果 API（403）を呼ばない。 */
   canManage: boolean
   /**
@@ -141,6 +143,14 @@ watch(() => [props.checkId, props.canManage], reset, { immediate: true })
   </div>
 
   <div v-else class="space-y-6" data-testid="safety-check-detail">
+    <!-- 1 列表示では詳細まで画面が送られ見出しが隠れるため、ここにも出す -->
+    <p
+      v-if="scopeName"
+      class="!mb-1 min-w-0 text-sm text-surface-500 [overflow-wrap:anywhere]"
+      data-testid="safety-detail-scope-name"
+    >
+      {{ $t(`safetyCheck.scope_type.${scopeType}`) }} {{ scopeName }}
+    </p>
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div class="min-w-0">
         <h2 class="break-words text-xl font-bold">

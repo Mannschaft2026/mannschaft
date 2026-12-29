@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { reactive, ref, type Component } from 'vue'
+import { readFileSync } from 'node:fs'
 import TeamSafety from '~/pages/teams/[slug]/safety.vue'
 import OrgSafety from '~/pages/organizations/[slug]/safety.vue'
 import { createSafetyCheckServer, FakeApiError, ME, NUMERIC_SCOPE_ID, type FakeCall, type FakeCheck } from './safetyCheckFakeServer'
@@ -657,13 +658,19 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
       }
     })
 
-    it.each([
-      ['en', 'Team', 'Organization'], ['de', 'Team', 'Organisation'], ['es', 'Equipo', 'Organización'],
-      ['ko', '팀', '조직'], ['zh', '团队', '组织'],
-    ] as const)('B-9: 種別は表示言語で出る（%s）', async (locale, team, org) => {
-      await useNuxtApp().$i18n.setLocale(locale)
+    it('B-9: 種別は表示言語で出る（英語の画面）', async () => {
+      await useNuxtApp().$i18n.setLocale('en')
       await open(page)
-      expect(text('safety-scope-name')).toBe(`${scopeType === 'TEAM' ? team : org} ${name()}`)
+      expect(text('safety-scope-name')).toBe(`${scopeType === 'TEAM' ? 'Team' : 'Organization'} ${name()}`)
+    })
+
+    // 残りの言語は画面を切り替えず文言ファイルで確かめる（言語の読み込みが遅く、時間切れが後続の試験を汚すため）
+    it.each([
+      ['ja', 'チーム', '組織'], ['en', 'Team', 'Organization'], ['de', 'Team', 'Organisation'],
+      ['es', 'Equipo', 'Organización'], ['ko', '팀', '조직'], ['zh', '团队', '组织'],
+    ])('B-9: %s に種別の文言がある', (locale, team, organization) => {
+      const messages = JSON.parse(readFileSync(`app/locales/${locale}/safety_check.json`, 'utf-8'))
+      expect(messages.safetyCheck.scope_type).toEqual({ TEAM: team, ORGANIZATION: organization })
     })
   })
 })
