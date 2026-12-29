@@ -15,6 +15,7 @@
  */
 import type { GanttTask } from 'frappe-gantt'
 import type { PropertyWorkPackageSummaryResponse, WorkPackageStatus } from '~/types/property'
+import { escapeHtml } from '~/utils/escapeHtml'
 
 interface Props {
   packages: PropertyWorkPackageSummaryResponse[]
@@ -59,7 +60,9 @@ const tasks = computed<GanttTask[]>(() =>
     .filter((p) => p.plannedStartDate && p.plannedEndDate)
     .map((p) => ({
       id: String(p.id),
-      name: p.title,
+      // frappe-gantt はバー名とポップアップの両方で name を innerHTML に入れる。
+      // 題名は BE から平文で届くので、ここでエスケープする。
+      name: escapeHtml(p.title),
       start: p.plannedStartDate as string,
       end: p.plannedEndDate as string,
       progress: statusToProgress(p.status),
@@ -146,6 +149,12 @@ onBeforeUnmount(() => {
 <style scoped>
 .property-gantt-container {
   min-height: 200px;
+}
+
+/* 長い題名（空白なしの英数字・URL）でもポップアップが画面幅を超えないように折り返す */
+.property-gantt-container :deep(.popup-wrapper) {
+  max-width: min(20rem, 80vw);
+  overflow-wrap: anywhere;
 }
 
 /* status ごとのバー配色（frappe-gantt の bar クラスに上乗せ） */
