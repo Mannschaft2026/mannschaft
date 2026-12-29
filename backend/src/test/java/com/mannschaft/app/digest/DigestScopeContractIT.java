@@ -53,7 +53,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *       checkAdminOrAbove。ID 直指定エンドポイントは entity 由来 scope で検証（BOLA対策）</li>
  *   <li>DigestGenerationService list/getDetail（閲覧系）: checkMembership（詳細の所属外は404）</li>
  *   <li>DigestConfigService getConfig（閲覧系）=checkMembership、
- *       createOrUpdateConfig/deleteConfig（変更系）=checkAdminOrAbove</li>
+ *       createOrUpdateConfig/deleteConfig（変更系）=ADMIN / DEPUTY_ADMIN</li>
+ *   <li>generate と config の変更は、非公開チームの在籍の無いロールだけの元管理者を拒否する（CMP-261229-0332。
+ *       {@code isScopeAdminOrAboveWithoutExemption}）</li>
  *   <li>DIGEST_011/DIGEST_014 の 404 マッピング（GlobalExceptionHandler・存在秘匿）</li>
  *   <li>ID 直指定の操作は、所属外には実在 ID でも不在と同じ 404 DIGEST_011（CMP-261226-0124）。
  *       非公開チームのロールだけの元管理者も所属外（F00 §20.2 規則 9）</li>

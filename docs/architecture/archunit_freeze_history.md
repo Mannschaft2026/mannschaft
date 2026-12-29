@@ -1175,3 +1175,15 @@ D-3T は 6 行削除・2 行追加（差し引き −4）、D-5 は 4 行削除�
 | D-3（f14374b1） | 同上 | 同上（4） | 同上 |
 
 D-5・D-3 とも 4 行の付け替えのみ（行数の増減 0）。新しい依存先・入口は 0、refreeze はしない。D-3T は変わらない（門は D-3T の認可境界で、展開はそこで止まる）。付け替えはマスター裁可待ち。
+
+## 2026-12-29 CMP-261229-0332 ダイジェストの生成・設定変更の認可を共通の門へ移したことによる削除と署名の付け替え（要マスター裁可）
+
+非公開チームのロールだけの元管理者を拒否するため、`DigestGenerationService#generate`・`DigestConfigService#createOrUpdateConfig` / `#deleteConfig` の管理者判定を `common.ScopeContentAccessGate#isScopeAdminOrAboveWithoutExemption` に置き換え、`DigestGenerationService` に門を注入した。
+
+| ストア | クラス・メソッド | 依存先 Repository | 変更 |
+|---|---|---|---|
+| D-3T（296295dd） | `DigestGenerationService.generate`・`DigestConfigService.createOrUpdateConfig`・`deleteConfig` | `role.repository.RoleRepository`・`role.repository.UserRoleRepository`（6） | 削除（門は D-3T の認可境界で、展開はそこで止まる。境界の定義による付け替えで返済ではない） |
+| D-5（427c445d） | `DigestGenerationService.<init>` | `cms.BlogPostRepository`・`timeline.TimelinePostRepository`（2） | 署名に `ScopeContentAccessGate` を足した付け替え。依存先は従来と同じ |
+| D-3（f14374b1） | 同上 | 同上（2） | 同上 |
+
+D-3T は 6 行削除、D-5・D-3 は 2 行ずつの付け替え（行数の増減 0）。新しい依存先・入口は 0、refreeze はしない。付け替えはマスター裁可待ち。
