@@ -332,7 +332,8 @@ async function openConcealedSurveyInApp(page: Page, kind: SurveyKind): Promise<v
   await expect(detail.getByText(`${RUN_TAG} ${kind}`)).toBeVisible({ timeout: 30_000 })
   await expect(detail.getByTestId('survey-support-access-concealed'))
     .toHaveText('匿名アンケートのため、サポート閲覧中は回答・結果・回答者を表示しません')
-  await page.waitForLoadState('networkidle')
+  // 遅れて呼ばれる要求も拾うために待つ（外部の Stripe の枠が通信を続け、networkidle は成立しないことがある）
+  await page.waitForTimeout(2_000)
   for (const id of ['survey-response-form', 'survey-already-responded', 'survey-results-panel',
     'survey-mode-results-forbidden', 'survey-team-breakdown-section', 'survey-respondents-section']) {
     await expect(page.getByTestId(id), id).toHaveCount(0)
