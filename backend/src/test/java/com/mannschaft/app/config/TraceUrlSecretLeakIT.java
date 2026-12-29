@@ -14,11 +14,21 @@ import com.mannschaft.app.support.test.MembershipTestHelper;
 import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tag;
+import io.micrometer.observation.ObservationHandler;
+import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.tracing.handler.DefaultTracingObservationHandler;
+import io.micrometer.tracing.handler.PropagatingReceiverTracingObservationHandler;
+import io.micrometer.tracing.otel.bridge.OtelCurrentTraceContext;
+import io.micrometer.tracing.otel.bridge.OtelPropagator;
+import io.micrometer.tracing.otel.bridge.OtelTracer;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
+import io.opentelemetry.context.propagation.ContextPropagators;
 import io.opentelemetry.sdk.common.CompletableResultCode;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.data.SpanData;
+import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import io.opentelemetry.sdk.trace.export.SpanExporter;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -32,8 +42,9 @@ import java.util.List;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -41,11 +52,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -56,16 +64,15 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p><b>なぜ RANDOM_PORT か</b>: {@code http.url} の値は、Spring MVC がハンドラを解決したか・Security フィルタで
  * 止まったか・非同期で完了したかで決まるため、実 Tomcat と実フィルタ連鎖を通し、エクスポーターが受け取った span で確かめる。</p>
  *
- * <p><b>専用コンテキストの理由</b>: Boot のテストは既定で tracing を無効にするので {@code @AutoConfigureObservability} が要る。
- * 送信先を差し替えた構成は共通基底と揃えられないため、{@code @DirtiesContext(AFTER_CLASS)} で閉じる。</p>
+ * <p><b>構成キーを増やさない</b>: Boot のテストは既定で traceparent の受け取りと送信を無効にする。
+ * {@code @AutoConfigureObservability} で有効にすると構成キーが増えるため、構成は {@link RequestLoggingFilterTokenPathLeakIT} と揃え、
+ * 起動後に本物の {@link ObservationRegistry} へ、送信先を差し替えた micrometer → OpenTelemetry の handler を足す
+ * （{@link #registerTracing}）。足した handler を他へ漏らさないよう {@code @DirtiesContext(AFTER_CLASS)} で閉じる。</p>
  *
  * <p>要求ごとに新しい trace ID を {@code traceparent} で渡し、その trace ID の span だけを見る。
  * サーバー span が届き {@code http.url} が期待値であることを先に確かめるので、span が 0 件なら失敗する。</p>
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "management.tracing.sampling.probability=1.0",
-        "management.otlp.tracing.export.enabled=false"})
-@AutoConfigureObservability
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("試練 CMP-261227-0802: 送り出す span に URL の秘密が載らない（実 HTTP）")
@@ -82,14 +89,14 @@ class TraceUrlSecretLeakIT extends AbstractMySqlIntegrationTest {
     /** ひな形が無い5階層のパス。 */
     private static final String FIVE_SEGMENTS = "/{segment}/{segment}/{segment}/{segment}/{segment}";
 
+    private static final CollectingSpanExporter EXPORTER = new CollectingSpanExporter();
+
+    private static final SdkTracerProvider TRACER_PROVIDER = SdkTracerProvider.builder()
+            .addSpanProcessor(SimpleSpanProcessor.create(EXPORTER))
+            .build();
+
     @LocalServerPort
     private int port;
-
-    @Autowired
-    private CollectingSpanExporter exporter;
-
-    @Autowired
-    private SdkTracerProvider tracerProvider;
 
     @Autowired
     private MeterRegistry meterRegistry;
@@ -119,6 +126,27 @@ class TraceUrlSecretLeakIT extends AbstractMySqlIntegrationTest {
             .connectTimeout(HTTP_TIMEOUT)
             .version(HttpClient.Version.HTTP_1_1)
             .build();
+
+    /**
+     * 本番と同じ種類の handler を、テスト用の送信先につないで登録する。Boot が登録済みの handler とは span の置き場
+     * （TracingContext）を共有し、後から足したこちらの span が使われる。
+     */
+    @BeforeAll
+    static void registerTracing(@Autowired ObservationRegistry observationRegistry) {
+        io.opentelemetry.api.trace.Tracer otel = TRACER_PROVIDER.get("trace-url-secret-leak-it");
+        OtelTracer tracer = new OtelTracer(otel, new OtelCurrentTraceContext(), event -> { });
+        OtelPropagator propagator = new OtelPropagator(
+                ContextPropagators.create(W3CTraceContextPropagator.getInstance()), otel);
+        observationRegistry.observationConfig().observationHandler(
+                new ObservationHandler.FirstMatchingCompositeObservationHandler(
+                        new PropagatingReceiverTracingObservationHandler<>(tracer, propagator),
+                        new DefaultTracingObservationHandler(tracer)));
+    }
+
+    @AfterAll
+    static void closeTracing() {
+        TRACER_PROVIDER.close();
+    }
 
     static Stream<Arguments> secretPaths() {
         // 名前, メソッド, パス（{t} に秘密が入る）, Accept, ログインするか, 期待する状態コード, 期待する http.url
@@ -217,20 +245,18 @@ class TraceUrlSecretLeakIT extends AbstractMySqlIntegrationTest {
     }
 
     private SpanData awaitServerSpan(String traceId) {
-        await().atMost(SPAN_WAIT).untilAsserted(() -> {
-            tracerProvider.forceFlush().join(5, TimeUnit.SECONDS);
-            assertThat(serverSpans(traceId)).as("要求のサーバー span が1件届くこと").hasSize(1);
-        });
+        await().atMost(SPAN_WAIT).untilAsserted(() ->
+                assertThat(serverSpans(traceId)).as("要求のサーバー span が1件届くこと").hasSize(1));
         return serverSpans(traceId).get(0);
     }
 
     private List<SpanData> serverSpans(String traceId) {
-        return exporter.spansOf(traceId).stream().filter(span -> span.getKind() == SpanKind.SERVER).toList();
+        return EXPORTER.spansOf(traceId).stream().filter(span -> span.getKind() == SpanKind.SERVER).toList();
     }
 
     /** 同じ trace の全 span について、名前・全属性・全 event（例外の文面とスタックトレースを含む）・status を調べる。 */
     private void assertNoSecret(String traceId, String secret) {
-        assertThat(exporter.spansOf(traceId)).isNotEmpty().allSatisfy(span -> {
+        assertThat(EXPORTER.spansOf(traceId)).isNotEmpty().allSatisfy(span -> {
             assertThat(span.getName()).as("span 名").doesNotContain(secret);
             assertThat(span.getAttributes().asMap().toString()).as("属性: %s", span.getName()).doesNotContain(secret);
             assertThat(span.getStatus().getDescription()).as("status: %s", span.getName()).doesNotContain(secret);
@@ -280,15 +306,6 @@ class TraceUrlSecretLeakIT extends AbstractMySqlIntegrationTest {
 
     private static String newTraceId() {
         return UUID.randomUUID().toString().replace("-", "");
-    }
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class SpanExporterConfiguration {
-
-        @Bean
-        CollectingSpanExporter collectingSpanExporter() {
-            return new CollectingSpanExporter();
-        }
     }
 
     /** 送り出される span をためるだけの送信先。 */
