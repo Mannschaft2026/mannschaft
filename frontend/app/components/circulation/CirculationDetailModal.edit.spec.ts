@@ -818,3 +818,25 @@ describe('F6: 次の操作を始めたら、選べなかったファイルの案
     expect(rejected(w).exists()).toBe(false)
   })
 })
+
+describe('追補: 削除の応答待ちに閉じた・切り替えた', () => {
+  it.each(['閉じる', '切り替える'])('%s後に削除が成功したら、stamped だけを出す', async (operation) => {
+    let release!: () => void
+    m.del.mockReturnValueOnce(new Promise<void>((resolve) => (release = resolve)))
+    const w = await open()
+    await tid(w, 'attachment-delete-1').trigger('click')
+    await tid(w, 'attachment-delete-accept').trigger('click')
+    if (operation === '閉じる') await w.setProps({ visible: false })
+    else {
+      m.detail.mockResolvedValue(doc('DRAFT', 9, 56))
+      await w.setProps({ documentId: 56 })
+    }
+    await flushPromises()
+    m.attachments.mockClear()
+    expect(w.emitted('stamped')).toBeUndefined()
+    release()
+    await flushPromises()
+    expect(w.emitted('stamped')).toHaveLength(1)
+    expect(m.attachments).not.toHaveBeenCalled()
+  })
+})

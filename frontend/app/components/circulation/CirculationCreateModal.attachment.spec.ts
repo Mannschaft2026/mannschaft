@@ -1107,3 +1107,60 @@ describe('F5: 高さの低い画面では全体を1つのスクロールにし�
     expect(scroll).not.toHaveBeenCalled()
   })
 })
+
+describe('追補: 閉じた後に、開始も作成もできていないと分かった場合', () => {
+  const draftOnly = '下書きとして保存しました（まだ回覧していません）'
+  const stalledText = '下書きは保存済みですが、回覧を開始できませんでした。'
+
+  /** 配布開始の応答待ちで閉じてから、開始の失敗を返す。 */
+  async function failAfterClose() {
+    const pending = deferred<undefined>()
+    m.activate.mockReturnValueOnce(pending.promise)
+    const w = await open()
+    await fill(w)
+    await click(w, 'circulation-create-submit')
+    await w.setProps({ visible: false })
+    const before = w.emitted('draftSaved')?.length ?? 0
+    pending.reject(serverError(500))
+    await flushPromises()
+    return { w, added: (w.emitted('draftSaved')?.length ?? 0) - before }
+  }
+
+  it('取り直して DRAFT なら、下書き保存を知らせる', async () => {
+    m.detail.mockResolvedValue({ data: { status: 'DRAFT' } })
+    const { added } = await failAfterClose()
+    expect(added).toBe(1)
+    expect(m.showInfo).toHaveBeenCalledExactlyOnceWith(draftOnly)
+    expect(m.showWarn).not.toHaveBeenCalled()
+  })
+
+  it('取り直しも失敗したら、開始できなかったことを警告する', async () => {
+    m.detail.mockRejectedValue(serverError(500))
+    const { added } = await failAfterClose()
+    expect(added).toBe(1)
+    expect(m.showWarn).toHaveBeenCalledExactlyOnceWith(stalledText)
+    expect(m.showInfo).not.toHaveBeenCalled()
+  })
+
+  it('ほかの状態なら、一覧の取り直しだけを頼む', async () => {
+    m.detail.mockResolvedValue({ data: { status: 'CANCELLED' } })
+    const { added } = await failAfterClose()
+    expect(added).toBe(1)
+    expect(m.showInfo).not.toHaveBeenCalled()
+    expect(m.showWarn).not.toHaveBeenCalled()
+  })
+
+  it.each(['成功', '失敗'])('作成要求の前に閉じたら（数値IDの取得が%s）、作成できなかったと1回知らせる', async (outcome) => {
+    const pending = deferred<{ data: { id: number } }>()
+    m.getTeam.mockReturnValueOnce(pending.promise)
+    const w = await open()
+    await fill(w)
+    await click(w, 'circulation-create-submit')
+    await w.setProps({ visible: false })
+    if (outcome === '成功') pending.resolve({ data: { id: 12 } })
+    else pending.reject(serverError(500))
+    await flushPromises()
+    expect(m.create).not.toHaveBeenCalled()
+    expect(m.showError).toHaveBeenCalledExactlyOnceWith('回覧の作成に失敗しました')
+  })
+})
