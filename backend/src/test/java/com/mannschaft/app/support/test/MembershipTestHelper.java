@@ -151,6 +151,36 @@ public final class MembershipTestHelper {
                 .setParameter("sid", scopeId)
                 .setParameter("rk", roleKind.name())
                 .executeUpdate();
+        rejectDuplicateJoinedAt(em, userId, scopeType, scopeId);
+    }
+
+    /**
+     * 直前に {@link #insertMembership} で作った行と同じ (user_id, scope_type, scope_id, joined_at) の在籍が他にあれば、
+     * 分かりやすい例外で止める（CMP-261226-2306）。
+     *
+     * <p>本番の一意索引 {@code uq_memberships_history (user_id, scope_type, scope_id, joined_at)}（V60.004）は、
+     * 統合テストのスキーマ（{@code ddl-auto=create}）には無い。同じ人・同じスコープの在籍を同じ秒に 2 行作ると
+     * （加入 → 脱退 → 再加入を 1 秒以内に行う等。joined_at は秒精度）、本番では作れない行が共有 DB に残り、
+     * 同じ JVM で後に走る、本番の索引を写して作る IT（{@code RoleChangeMembershipKindIT}）が Duplicate entry で落ちる。
+     * 2 行目を作るときは、先の在籍行の joined_at と left_at を過去へずらしてから作ること。</p>
+     *
+     * <p>照合は INSERT の後に、作った行（{@code LAST_INSERT_ID()}）の joined_at そのものと比べる。INSERT の前に
+     * 別の文の {@code NOW()} で照合すると秒の境目で誤検知・見逃しが起きるため。ロックを取らない普通の SELECT にして、
+     * 競合を再現するテスト（別トランザクションで在籍を作るフック等）にロック待ちを持ち込まない。例外は呼び出し側の
+     * トランザクションを巻き戻すので、作った行は残らない。</p>
+     */
+    private static void rejectDuplicateJoinedAt(EntityManager em, Long userId, ScopeType scopeType, Long scopeId) {
+        Number sameKeyRows = (Number) em.createNativeQuery(
+                        "SELECT COUNT(*) FROM memberships m JOIN memberships created ON created.id = LAST_INSERT_ID() "
+                                + "WHERE m.user_id = created.user_id AND m.scope_type = created.scope_type "
+                                + "AND m.scope_id = created.scope_id AND m.joined_at = created.joined_at")
+                .getSingleResult();
+        if (sameKeyRows.longValue() > 1) {
+            throw new IllegalStateException("同じ人・同じスコープ・同じ joined_at の在籍を 2 行作ろうとしました（本番の一意索引 "
+                    + "uq_memberships_history に反する）。再加入などで 2 行目を作るときは、先の在籍行の joined_at と "
+                    + "left_at を過去へずらしてから作ること: userId=" + userId + " scopeType=" + scopeType
+                    + " scopeId=" + scopeId);
+        }
     }
 
     /**

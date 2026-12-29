@@ -185,6 +185,7 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
             users.deleteAllById(userIds);
             em.createNativeQuery("DELETE FROM team_org_memberships WHERE team_id IN (:ids)")
                     .setParameter("ids", teamIds).executeUpdate();
+            for (Long ownedTeam : teamIds) com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", ownedTeam);
             teams.deleteAllById(teamIds);
             organizations.deleteAllById(organizationIds);
             return null;
@@ -250,9 +251,9 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
         Map<String, String> before = snapshot();
         assertCode(() -> swapService.acceptSwapRequest(swapId, actors.get("ADMIN")), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         assertCode(() -> swapService.resolveSwapRequest(swapId,
-                new ResolveSwapRequestRequest("APPROVE", null), actors.get("ADMIN"), null), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+                new ResolveSwapRequestRequest("APPROVE", null), actors.get("ADMIN"), null, teamId, 0), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         assertCode(() -> swapService.resolveSwapRequest(swapId,
-                new ResolveSwapRequestRequest("REJECT", null), actors.get("ADMIN"), null), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+                new ResolveSwapRequestRequest("REJECT", null), actors.get("ADMIN"), null, teamId, 0), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         assertCode(() -> swapService.cancelSwapRequest(swapId, actors.get("ADMIN")), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         assertCode(() -> autoAssignService.confirmAutoAssign(scheduleId,
                 new ConfirmAutoAssignRequest(runId, List.of(Long.MAX_VALUE), 0)), ShiftErrorCode.ASSIGNMENT_RUN_NOT_FOUND);
@@ -407,7 +408,7 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
     private void deleteParent(Long slotId, String deletion) {
         Long scheduleId = inTx(() -> slots.findById(slotId).orElseThrow().getScheduleId());
         if (deletion.equals("SCHEDULE")) {
-            scheduleService.deleteSchedule(scheduleId, actors.get("ADMIN"));
+            scheduleService.deleteSchedule(scheduleId, actors.get("ADMIN"), teamId, 0L);
         } else if (deletion.equals("SLOT")) {
             // 公開済みの親表に枠だけが論理削除された旧データを再現する。
             assertThat(inTx(() -> slots.softDeleteById(slotId))).isOne();

@@ -76,6 +76,8 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
 
     private final List<Long> schedules = new ArrayList<>();
     private final List<Long> slots = new ArrayList<>();
+    private Long ownedTeamId;
+    private String ownedTeamSlug;
     private final List<UUID> attempts = new ArrayList<>();
 
     @BeforeEach
@@ -106,6 +108,12 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
         }
         for (Long schedule : schedules) {
             jdbc.update("DELETE FROM shift_schedules WHERE id = ?", schedule);
+        }
+        if (ownedTeamId != null) {
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM teams WHERE id = ? AND slug = ?",
+                    Long.class, ownedTeamId, ownedTeamSlug)).isEqualTo(1L);
+            jdbc.update("DELETE FROM scope_lifecycle_locks WHERE scope_kind = 'TEAM' AND scope_id = ?", ownedTeamId);
+            jdbc.update("DELETE FROM teams WHERE id = ? AND slug = ?", ownedTeamId, ownedTeamSlug);
         }
     }
 
@@ -374,17 +382,17 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
         var timeChange = new UpdateShiftSlotRequest(null, LocalTime.of(10, 0), null, null, null, null, null);
         var assignmentChange = new UpdateShiftSlotRequest(null, null, null, null, null, List.of(), null);
         for (UpdateShiftSlotRequest update : List.of(dateChange, timeChange, assignmentChange)) {
-            assertReservationConflict(() -> slotService.updateSlot(source.getId(), update, ASSIGNEE, ignored -> { }));
+            assertReservationConflict(() -> slotService.updateSlot(source.getId(), update, ASSIGNEE, ignored -> { }, slotService.resolveSlotTeamId(source.getId()), 0L));
         }
         assertReservationConflict(() -> slotService.patchSlotAssignments(source.getId(),
-                new SlotAssignmentPatchRequest(null, List.of(ASSIGNEE), source.getVersion()), ASSIGNEE));
+                new SlotAssignmentPatchRequest(null, List.of(ASSIGNEE), source.getVersion()), ASSIGNEE, slotService.resolveSlotTeamId(source.getId()), 0L));
         assertReservationConflict(() -> slotService.moveAssignment(source.getId(),
                 new SlotAssignmentMoveRequest(target.getId(), ASSIGNEE, source.getVersion(), target.getVersion()),
-                ASSIGNEE));
-        assertReservationConflict(() -> slotService.deleteSlot(source.getId()));
+                ASSIGNEE, slotService.resolveSlotTeamId(source.getId()), 0L));
+        assertReservationConflict(() -> slotService.deleteSlot(source.getId(), slotService.resolveSlotTeamId(source.getId()), 0L));
 
         var noteChange = new UpdateShiftSlotRequest(null, null, null, null, null, null, "公開予約中のメモ");
-        slotService.updateSlot(source.getId(), noteChange, ASSIGNEE, ignored -> { });
+        slotService.updateSlot(source.getId(), noteChange, ASSIGNEE, ignored -> { }, slotService.resolveSlotTeamId(source.getId()), 0L);
         var stored = slotRepository.findById(source.getId()).orElseThrow();
         assertThat(stored.getNote()).isEqualTo("公開予約中のメモ");
         assertThat(stored.getSlotDate()).isEqualTo(SLOT_DATE);
@@ -395,7 +403,7 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
 
         reservations.close(schedule, GENERATION, attempt, COMMITTED);
         // 既存の割当を伴う更新は別試練。ここでは空枠で時刻変更が再開することを確かめる。
-        slotService.updateSlot(target.getId(), timeChange, ASSIGNEE, ignored -> { });
+        slotService.updateSlot(target.getId(), timeChange, ASSIGNEE, ignored -> { }, slotService.resolveSlotTeamId(target.getId()), 0L);
         assertThat(slotRepository.findById(target.getId()).orElseThrow().getStartTime()).isEqualTo(LocalTime.of(10, 0));
     }
 
@@ -550,16 +558,35 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
     }
 
     private long createSchedule(String status) {
+        if (ownedTeamId == null) {
+            ownedTeamSlug = "c1821-r-" + UUID.randomUUID().toString().substring(0, 22);
+            ownedTeamId = jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Long>) connection -> {
+                try (var statement = connection.prepareStatement("""
+                        INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, created_at, updated_at)
+                        VALUES ('1821 予約試練', 'PUBLIC', 1, 0, 0, ?, NOW(), NOW())
+                        """, java.sql.Statement.RETURN_GENERATED_KEYS)) {
+                    statement.setString(1, ownedTeamSlug);
+                    statement.executeUpdate();
+                    try (var keys = statement.getGeneratedKeys()) {
+                        if (!keys.next()) {
+                            throw new IllegalStateException("試練チームの採番失敗");
+                        }
+                        return keys.getLong(1);
+                    }
+                }
+            });
+        }
         Long id = jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Long>) connection -> {
             try (var statement = connection.prepareStatement("""
                     INSERT INTO shift_schedules
                         (team_id, title, period_type, start_date, end_date, status, published_at, publication_generation,
                          version, is_reminder_sent, is_reminder_sent_48h, is_low_submission_alerted, created_at, updated_at)
-                    VALUES (95, '4308 予約試練', 'WEEKLY', '2026-12-07', '2026-12-13', ?, UTC_TIMESTAMP(), ?,
+                    VALUES (?, '4308 予約試練', 'WEEKLY', '2026-12-07', '2026-12-13', ?, UTC_TIMESTAMP(), ?,
                             0, FALSE, FALSE, FALSE, UTC_TIMESTAMP(), UTC_TIMESTAMP())
                     """, java.sql.Statement.RETURN_GENERATED_KEYS)) {
-                statement.setString(1, status);
-                statement.setLong(2, GENERATION);
+                statement.setLong(1, ownedTeamId);
+                statement.setString(2, status);
+                statement.setLong(3, GENERATION);
                 statement.executeUpdate();
                 try (var keys = statement.getGeneratedKeys()) {
                     if (!keys.next()) {

@@ -62,7 +62,7 @@ class DisclosureFormTemplateServiceTest {
     }
 
     @Test
-    @DisplayName("get(): 別組織のカスタムテンプレートは DISCLOSURE_002")
+    @DisplayName("get(): 別組織のカスタムテンプレートは DISCLOSURE_001")
     void get_crossTenant() {
         DisclosureFormTemplateEntity entity = DisclosureFormTemplateEntity.builder()
                 .code("CUSTOM_A")
@@ -80,7 +80,7 @@ class DisclosureFormTemplateServiceTest {
         assertThatThrownBy(() -> service.get("ORGANIZATION", 1L, 1L, 10L))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
     }
 
     @Test

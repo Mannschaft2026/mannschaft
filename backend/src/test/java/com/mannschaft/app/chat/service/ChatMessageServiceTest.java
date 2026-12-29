@@ -106,6 +106,8 @@ class ChatMessageServiceTest {
     @Mock
     private ChatChannelRepository channelRepository;
 
+    @Mock private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService lifecycleLockService;
+
     @InjectMocks
     private ChatMessageService chatMessageService;
 
@@ -123,6 +125,7 @@ class ChatMessageServiceTest {
      */
     @BeforeEach
     void setUpDefaultChannelAccess() {
+        org.springframework.test.util.ReflectionTestUtils.setField(chatMessageService, "lifecycleLockService", lifecycleLockService);
         // createChannel() は id 未設定（null）のため anyLong() ではなく any() で受ける。
         lenient().when(memberRepository.existsByChannelIdAndUserId(any(), any())).thenReturn(true);
         lenient().when(channelService.findChannelOrThrow(any())).thenReturn(createChannel());
@@ -139,6 +142,17 @@ class ChatMessageServiceTest {
                 .name("テストチャンネル")
                 .createdBy(SENDER_ID)
                 .build();
+    }
+
+    private ChatChannelEntity forwardTarget(Long id) {
+        return ChatChannelEntity.builder().id(id).channelType(ChannelType.TEAM_PUBLIC).teamId(2L)
+                .name("転送先").createdBy(SENDER_ID).build();
+    }
+
+    private ForwardMessageRequest authorizedForward(ChatChannelEntity source, ChatChannelEntity target, String comment) {
+        return new ForwardMessageRequest(target.getId(), comment).authorizedFor(
+                new ChatChannelMutationScope.Snapshot(source.getId(), ChatChannelMutationScope.of(source), 0),
+                new ChatChannelMutationScope.Snapshot(target.getId(), ChatChannelMutationScope.of(target), 0));
     }
 
     private ChatMessageEntity createMessage() {
@@ -396,10 +410,12 @@ class ChatMessageServiceTest {
             // given
             Long targetChannelId = 20L;
             ChatMessageEntity original = createMessage();
-            ChatChannelEntity targetChannel = createChannel();
-            ForwardMessageRequest req = new ForwardMessageRequest(targetChannelId, "追加コメント");
+            ChatChannelEntity sourceChannel = createChannel();
+            ChatChannelEntity targetChannel = forwardTarget(targetChannelId);
+            ForwardMessageRequest req = authorizedForward(sourceChannel, targetChannel, "追加コメント");
             MessageResponse expected = createMessageResponse();
 
+            given(channelRepository.findById(targetChannelId)).willReturn(Optional.of(targetChannel));
             given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(original));
             given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(original);
             given(attachmentRepository.findByMessageId(any())).willReturn(List.of());
@@ -414,6 +430,19 @@ class ChatMessageServiceTest {
             // then
             assertThat(result).isNotNull();
         }
+    }
+
+    @Test
+    @DisplayName("転送元と転送先の認可コンテキストは JSON で受け渡さない")
+    void 転送認可コンテキストはサーバー内だけで伝える() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+        ForwardMessageRequest request = mapper.readValue("""
+                {"targetChannelId":20,"additionalComment":"引継ぎ","authorizedChannels":{}}
+                """, ForwardMessageRequest.class);
+
+        assertThat(request.getAuthorizedChannels()).isNull();
+        assertThat(mapper.valueToTree(authorizedForward(createChannel(), forwardTarget(20L), "引継ぎ"))
+                .has("authorizedChannels")).isFalse();
     }
 
     // ========================================
@@ -655,10 +684,12 @@ class ChatMessageServiceTest {
             // given
             Long targetChannelId = 20L;
             ChatMessageEntity original = createMessage();
-            ChatChannelEntity targetChannel = createChannel();
-            ForwardMessageRequest req = new ForwardMessageRequest(targetChannelId, null); // null comment
+            ChatChannelEntity sourceChannel = createChannel();
+            ChatChannelEntity targetChannel = forwardTarget(targetChannelId);
+            ForwardMessageRequest req = authorizedForward(sourceChannel, targetChannel, null);
             MessageResponse expected = createMessageResponse();
 
+            given(channelRepository.findById(targetChannelId)).willReturn(Optional.of(targetChannel));
             given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(original));
             given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(original);
             given(attachmentRepository.findByMessageId(any())).willReturn(List.of());

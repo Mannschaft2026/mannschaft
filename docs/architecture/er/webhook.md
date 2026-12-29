@@ -112,6 +112,9 @@ erDiagram
 | `error_message` | `text` | YES | NULL |  |
 | `created_at` | `datetime` | NO | （なし） |  |
 | `updated_at` | `datetime` | NO | （なし） |  |
+| `next_attempt_at` | `datetime(6)` | YES | NULL | 次に送る時刻 |
+| `claim_token` | `binary(16)` | YES | NULL | 送信中の世代 |
+| `claimed_at` | `datetime(6)` | YES | NULL | 送信中にした時刻 |
 
 ### `webhook_endpoints`
 
@@ -132,6 +135,8 @@ erDiagram
 | `created_at` | `datetime` | NO | （なし） |  |
 | `updated_at` | `datetime` | NO | （なし） |  |
 | `deleted_at` | `datetime` | YES | NULL |  |
+| `delivery_format` | `varchar(20)` | NO | `GENERIC` | 本文の形式 GENERIC/SLACK |
+| `auto_disabled_at` | `datetime(6)` | YES | NULL | 失敗の連続で自動停止した時刻 |
 
 ### `webhook_event_subscriptions`
 

@@ -1,5 +1,8 @@
 package com.mannschaft.app.todo.controller;
 
+import com.mannschaft.app.todo.service.TodoMutationScope;
+import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
+import com.mannschaft.app.todo.TodoErrorCode;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.dto.CreateTodoRequest;
@@ -75,6 +78,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
 public class PersonalTodoController {
 
     private final TodoService todoService;
+    private final TodoWriteLifecycleService writeLifecycleService;
     private final TodoStatusService todoStatusService;
     private final TodoGanttService ganttService;
     private final TodoCalendarService calendarService;
@@ -112,7 +116,7 @@ public class PersonalTodoController {
                 request.getStartDate(), request.getLinkedScheduleId(),
                 request.getProgressRate(), request.getCreateLinkedSchedule());
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(todoService.createTodo(TodoScopeType.PERSONAL, userId, enriched, userId));
+                .body(todoService.createTodo(TodoScopeType.PERSONAL, userId, enriched.withMutationScope(new TodoMutationScope(TodoScopeType.PERSONAL, userId, 0L)), userId));
     }
 
     /**
@@ -141,8 +145,8 @@ public class PersonalTodoController {
         // 認可（Wave6）: Team/Org Controller と同様、status 変更も入口で担当者照合を行う（担当外は404秘匿）。
         // changeStatus に渡す userId は監査項目・イベント発行用であり、認可判定はこのガードが担う。
         Long userId = SecurityUtils.getCurrentUserId();
-        todoAccessGuard.verifyPersonalAssignee(id, userId);
-        return ResponseEntity.ok(todoStatusService.changeStatus(id, request, userId));
+        TodoMutationScope mutationScope = authorizeScopedStatusMutation(id, userId);
+        return ResponseEntity.ok(todoStatusService.changeStatus(id, request.withMutationScope(mutationScope), userId));
     }
 
     /**
@@ -157,9 +161,18 @@ public class PersonalTodoController {
             @RequestBody ToggleTodoRequest request) {
         // 認可（Wave6）: status EP の姉妹EP。同一の担当者照合を揃えて敷く（担当外は404秘匿）。
         Long userId = SecurityUtils.getCurrentUserId();
-        todoAccessGuard.verifyPersonalAssignee(id, userId);
+        TodoMutationScope mutationScope = authorizeScopedStatusMutation(id, userId);
         String newStatus = request.completed() ? "COMPLETED" : "OPEN";
-        return ResponseEntity.ok(todoStatusService.changeStatus(id, new TodoStatusChangeRequest(newStatus), userId));
+        return ResponseEntity.ok(todoStatusService.changeStatus(id, new TodoStatusChangeRequest(newStatus).withMutationScope(mutationScope), userId));
+    }
+
+    private TodoMutationScope authorizeScopedStatusMutation(Long todoId, Long userId) {
+        TodoMutationScope actualScope = todoService.resolveMutationScope(todoId);
+        TodoMutationScope mutationScope = writeLifecycleService.readGeneration(
+                actualScope.scopeType(), actualScope.scopeId(), TodoErrorCode.TODO_NOT_FOUND);
+        todoAccessGuard.verifyPersonalAssignee(todoId, userId);
+        writeLifecycleService.requireLiveScope(mutationScope, TodoErrorCode.TODO_NOT_FOUND);
+        return mutationScope;
     }
 
     record ToggleTodoRequest(boolean completed) {}
@@ -176,8 +189,12 @@ public class PersonalTodoController {
         // 認可（Wave6）: PATCH（patchTodo）と同一の担当者照合に揃える（担当外は404秘匿）。
         // updateTodo は Team/Org Controller と共有のため、ガードは共有Serviceではなく public 入口に置く。
         Long userId = SecurityUtils.getCurrentUserId();
+        TodoMutationScope actualScope = todoService.resolveMutationScope(id);
+        TodoMutationScope mutationScope = writeLifecycleService.readGeneration(
+                actualScope.scopeType(), actualScope.scopeId(), TodoErrorCode.TODO_NOT_FOUND);
         todoAccessGuard.verifyPersonalAssignee(id, userId);
-        return ResponseEntity.ok(todoService.updateTodo(id, request));
+        writeLifecycleService.requireLiveScope(mutationScope, TodoErrorCode.TODO_NOT_FOUND);
+        return ResponseEntity.ok(todoService.updateTodo(id, request.withMutationScope(mutationScope)));
     }
 
     /**

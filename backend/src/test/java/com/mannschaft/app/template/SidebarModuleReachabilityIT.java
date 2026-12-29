@@ -39,6 +39,10 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
     @Autowired TeamEnabledModuleRepository teamEnabledModules;
     @Autowired OrganizationEnabledModuleRepository organizationEnabledModules;
     private static final long EMPTY_SCOPE_ID = Long.MAX_VALUE;
+    /** 求人管理はチーム ADMIN・jobs.manage を持つ DEPUTY_ADMIN だけ（CMP-261127-1120）。 */
+    private static final String JOBS_MANAGE_ACCESS = "jobs-manage";
+    private static final String JOBS_MANAGE_BRANCH =
+            "if (item.access === 'jobs-manage') return ctx.scopeType === 'team' && !ctx.memberLensActive && (ctx.isScopeAdmin || (ctx.roleName === 'DEPUTY_ADMIN' && ctx.can('jobs.manage')))";
     /** 領収書の管理（CMP-261208-1107）の access 種別。 */
     private static final String RECEIPT_MANAGE_ACCESS = "receipt-manage";
     /**
@@ -311,6 +315,11 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         assertThat(problems("TEAM", List.of(new Item("bad role", "x", null, "SYSTEM_ADMIN", null)), defs, Map.of())).isNotEmpty();
         assertThat(problems("ORGANIZATION", List.of(new Item("bad access", "x", null, "MEMBER", "unknown-access")), defs, Map.of())).isNotEmpty();
         assertThat(problems("ORGANIZATION", List.of(new Item("org shift", "x", null, "MEMBER", "shift-manage")), defs, Map.of())).isEmpty();
+        // 求人管理はチーム限定。モジュール・通常ロールの検査も継続する。
+        assertThat(problems("TEAM", List.of(new Item("jobs", "jobs/manage", null, "DEPUTY_ADMIN", JOBS_MANAGE_ACCESS)), defs, Map.of())).isEmpty();
+        assertThat(problems("ORGANIZATION", List.of(new Item("jobs", "jobs/manage", null, "DEPUTY_ADMIN", JOBS_MANAGE_ACCESS)), defs, Map.of())).isNotEmpty();
+        assertThat(problems("TEAM", List.of(new Item("jobs", "jobs/manage", "optional", "DEPUTY_ADMIN", JOBS_MANAGE_ACCESS)), defs, Map.of())).isNotEmpty();
+        assertThat(problems("TEAM", List.of(new Item("jobs", "jobs/manage", null, "SYSTEM_ADMIN", JOBS_MANAGE_ACCESS)), defs, Map.of())).isNotEmpty();
         // CMP-261207-0833: ブログ設定の content-manage（ADMIN／MANAGE_CONTENT 付き DEPUTY_ADMIN）は両スコープで成立する。
         assertThat(problems("TEAM", List.of(new Item("blog settings", "x", null, "DEPUTY_ADMIN", "content-manage")), defs, Map.of())).isEmpty();
         assertThat(problems("ORGANIZATION", List.of(new Item("blog settings", "x", null, "DEPUTY_ADMIN", "content-manage")), defs, Map.of())).isEmpty();
@@ -362,7 +371,10 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         List<String> errors = new ArrayList<>();
         for (Item item : items) {
             String prefix = scope + " " + item.label() + " (" + item.path() + ") module=" + item.module() + ": ";
-            if ("shift-budget-view".equals(item.access())) {
+            if (JOBS_MANAGE_ACCESS.equals(item.access())) {
+                if (!scope.equals("TEAM")) errors.add(prefix + "チーム限定の access");
+                // モジュール有効・通常ロールの検査は共通の下段へ進める。
+            } else if ("shift-budget-view".equals(item.access())) {
                 if (!scope.equals("ORGANIZATION")) errors.add(prefix + "組織限定の access");
             } else if (RECEIPT_MANAGE_ACCESS.equals(item.access()) || SCOPE_ADMIN_OR_DEPUTY_ACCESS.equals(item.access())) {
                 // 領収書（CMP-261208-1107）・scope-admin-or-deputy（CMP-261226-0545）: 表示判定はこれらの access でもモジュール有効判定を行うため、
@@ -417,6 +429,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
                 ALLOW_LIST_BRANCH,
                 MODULE_BRANCH,
                 "item.access === 'scope-admin'", "item.access === '" + SCOPE_ADMIN_OR_DEPUTY_ACCESS + "'",
+                "item.access === '" + JOBS_MANAGE_ACCESS + "'",
                 "item.access === 'shift-manage'",
                 "item.access === 'content-manage'",
                 "item.access === 'shift-hourly-rate'", "item.access === 'loyalty-operate'",
@@ -465,9 +478,10 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         Matcher access = Pattern.compile("item\\.access\\s*===\\s*'([^']+)'").matcher(body);
         Set<String> branches = new HashSet<>();
         while (access.find()) branches.add(access.group(1));
-        assertThat(branches).contains("scope-admin", "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate", CONFIRMABLE_MANAGE_ACCESS)
+        assertThat(branches).contains("scope-admin", "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate", CONFIRMABLE_MANAGE_ACCESS, JOBS_MANAGE_ACCESS)
                 .allMatch(branch -> Set.of("scope-admin", "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate", "shift-budget-view",
-                        RECEIPT_MANAGE_ACCESS, SCOPE_ADMIN_OR_DEPUTY_ACCESS, CONFIRMABLE_MANAGE_ACCESS).contains(branch));
+                        RECEIPT_MANAGE_ACCESS, SCOPE_ADMIN_OR_DEPUTY_ACCESS, CONFIRMABLE_MANAGE_ACCESS, JOBS_MANAGE_ACCESS).contains(branch));
+        verifyJobsManageContract(source);
         verifyConfirmableManageContract(body, base);
         if (branches.contains(RECEIPT_MANAGE_ACCESS)) verifyReceiptManageContract(body);
         if (branches.contains(SCOPE_ADMIN_OR_DEPUTY_ACCESS)) verifyScopeAdminOrDeputyContract(body, base);
@@ -482,6 +496,31 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         assertThat(source).as("useSidebarItemVisibility に operatorBypass を残さない").doesNotContain("operatorBypass");
         String hub = Files.readString(root.resolve("frontend/app/components/admin/AdminSettingsHub.vue"));
         assertThat(hub).as("AdminSettingsHub に operatorBypass を残さない").doesNotContain("operatorBypass");
+    }
+
+    /** 求人管理の判定式と、機能・所属・モジュールより後、ロール段より前の評価を固定する。 */
+    private void verifyJobsManageContract(String source) {
+        verifyVisibilityOrder(source);
+        assertThat(visibilityBody(source)).contains(JOBS_MANAGE_BRANCH);
+    }
+
+    @Test void jobsManageContractMutationsAreDetected() throws Exception {
+        Path root = Files.exists(Path.of("../frontend")) ? Path.of("..") : Path.of(".");
+        String source = Files.readString(root.resolve(VISIBILITY_SOURCE));
+        verifyJobsManageContract(source);
+        for (String changed : List.of(
+                JOBS_MANAGE_BRANCH.replace("ctx.scopeType === 'team' && ", ""),
+                JOBS_MANAGE_BRANCH.replace("!ctx.memberLensActive && ", ""),
+                JOBS_MANAGE_BRANCH.replace("ctx.can('jobs.manage')", "true"),
+                JOBS_MANAGE_BRANCH.replace("ctx.roleName === 'DEPUTY_ADMIN' && ", ""))) {
+            String mutated = source.replace(JOBS_MANAGE_BRANCH, changed);
+            assertThat(mutated).isNotEqualTo(source);
+            assertThatThrownBy(() -> verifyJobsManageContract(mutated)).isInstanceOf(AssertionError.class);
+        }
+        String moved = source.replace("  " + JOBS_MANAGE_BRANCH + "\n", "")
+                .replace("  " + ALLOW_LIST_BRANCH, "  " + JOBS_MANAGE_BRANCH + "\n  " + ALLOW_LIST_BRANCH);
+        assertThat(moved).isNotEqualTo(source);
+        assertThatThrownBy(() -> verifyJobsManageContract(moved)).isInstanceOf(AssertionError.class);
     }
 
     /**

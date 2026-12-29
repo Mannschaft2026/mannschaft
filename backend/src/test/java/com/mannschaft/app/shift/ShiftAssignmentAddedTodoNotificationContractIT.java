@@ -281,7 +281,7 @@ class ShiftAssignmentAddedTodoNotificationContractIT extends AbstractMySqlIntegr
         Long target = newSlot(scheduleId, DAY.plusDays(1), List.of());
 
         transactionTemplate.executeWithoutResult(tx -> slotService.moveAssignment(source,
-                new SlotAssignmentMoveRequest(target, aId, version(source), version(target)), adminId));
+                new SlotAssignmentMoveRequest(target, aId, version(source), version(target)), adminId, slotService.resolveSlotTeamId(source), 0L));
 
         assertAdded(target, List.of(aId));
     }
@@ -294,7 +294,7 @@ class ShiftAssignmentAddedTodoNotificationContractIT extends AbstractMySqlIntegr
 
         transactionTemplate.executeWithoutResult(tx -> slotService.updateSlot(slot,
                 new UpdateShiftSlotRequest(null, null, null, null, null, List.of(bId, aId), null),
-                adminId, added -> { }));
+                adminId, added -> { }, slotService.resolveSlotTeamId(slot), 0L));
 
         assertAdded(slot, List.of(aId));
     }
@@ -371,7 +371,7 @@ class ShiftAssignmentAddedTodoNotificationContractIT extends AbstractMySqlIntegr
 
     private void patch(Long slotId, List<Long> add, List<Long> remove) {
         transactionTemplate.executeWithoutResult(tx -> slotService.patchSlotAssignments(slotId,
-                new SlotAssignmentPatchRequest(add, remove, version(slotId)), adminId));
+                new SlotAssignmentPatchRequest(add, remove, version(slotId)), adminId, slotService.resolveSlotTeamId(slotId), 0L));
     }
 
     private Long version(Long slotId) {

@@ -453,6 +453,22 @@
         "save_button": "保存",
         "cancel_button": "キャンセル",
         "add_scope_button": "追加"
+      },
+      "history": {
+        "load_failed": "押印履歴の取得に失敗しました",
+        "load_more_failed": "追加データの取得に失敗しました",
+        "empty": "押印履歴がありません",
+        "stamped_at": "押印日時",
+        "variant": "バリアント",
+        "target": "対象",
+        "status": "状態",
+        "revoked": "取消済",
+        "valid": "有効",
+        "target_types": {
+          "CIRCULATION": "回覧",
+          "WORKFLOW": "ワークフロー",
+          "CHART": "帳票"
+        }
       }
     },
     "login_history": {

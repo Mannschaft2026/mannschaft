@@ -471,6 +471,7 @@ it('日本語の文言が、画面に直書きされていたものから変わ�
       open_dm: 'DMを開く',
     },
     requests: {
+      title: '連絡先申請',
       received: '受信',
       sent: '送信済み',
       received_empty: '受信中の申請はありません',

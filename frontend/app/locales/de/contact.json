@@ -162,6 +162,7 @@
       "open_dm": "DM öffnen"
     },
     "requests": {
+      "title": "Kontaktanfragen",
       "received": "Erhalten",
       "sent": "Gesendet",
       "received_empty": "Keine erhaltenen Anfragen",
