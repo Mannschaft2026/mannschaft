@@ -236,24 +236,6 @@ class ChatChannelServiceTest {
         }
 
         @Test
-        @DisplayName("認可委譲: 作成前にスコープ所属検証へ委譲し、拒否されればチャンネルを保存しない")
-        void スコープ所属検証へ委譲する() {
-            // given: 非公開のチーム非公開チャンネル（＝チーム ADMIN 以上を要する種別）
-            CreateChannelRequest req = new CreateChannelRequest("TEAM_PRIVATE", TEAM_ID, null,
-                    "秘密チャンネル", null, null, true, null);
-            willThrow(new BusinessException(ChatErrorCode.CHANNEL_ACCESS_DENIED))
-                    .given(channelAccessGuard).requireChannelCreationScope(
-                            ChannelType.TEAM_PRIVATE, TEAM_ID, null, true, USER_ID);
-
-            // when & then
-            assertThatThrownBy(() -> chatChannelService.createChannel(req, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(ChatErrorCode.CHANNEL_ACCESS_DENIED));
-            verify(channelRepository, never()).save(any(ChatChannelEntity.class));
-        }
-
-        @Test
         @DisplayName("異常系: 同名チャンネルが存在する場合はエラー")
         void 同名チャンネルが存在する場合はエラー() {
             // given

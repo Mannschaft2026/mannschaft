@@ -316,11 +316,23 @@ export function formatNumericLocalDateRange(
   return `${s}${sep}${e}`
 }
 
+/** 前後に空白を置く期間の区切り。日本語は従来の「 〜 」、他言語は「 – 」。 */
+export function spacedRangeSeparator(locale: string): string {
+  return isJa(locale) ? ' 〜 ' : ' – '
+}
+
 /** 暦日の月をロケールに応じて表示する。 */
 export function formatCalendarMonth(ymd: string | null | undefined, locale: string): string {
   const d = ymdToUtcDate(ymd)
   if (!d) return ''
   return new Intl.DateTimeFormat(toIntlLocale(locale), { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(d)
+}
+
+/** 暦日の月日（年・曜日なし）を月名で表示する。空・不正は ''。 @example ja "5月22日" / en "May 22" */
+export function formatCalendarMonthDay(ymd: string | null | undefined, locale: string): string {
+  const d = ymdToUtcDate(ymd)
+  if (!d) return ''
+  return new Intl.DateTimeFormat(toIntlLocale(locale), { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(d)
 }
 
 /** 暦日の曜日を表示する。 */
