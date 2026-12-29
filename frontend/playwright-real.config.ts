@@ -92,6 +92,8 @@ export default defineConfig({
         '**/real/cmp260901-1246-calendar-color.real.spec.ts',
         // 専用設定 playwright-cmp-261224-0933.config.ts でのみ実行（検証専用の使い捨て DB と後始末の SQL を使う）
         '**/real/cmp-261224-0933-family-team.real.spec.ts',
+        // 戦役 Z-B（F10.9 サポート閲覧）は利用者の登録・有効化・運営権限の付与を SQL で行うため、専用設定 playwright-z-b-support-access.config.ts でだけ流す。
+        '**/real/z-b-support-access.real.spec.ts',
         // 専用設定 playwright-cmp261227-0056.config.ts でのみ実行（検証用 DB へ docker exec して永続化確認・後始末をする）
         '**/real/cmp-261227-0056-todo.real.spec.ts',
         ...(process.env.L1M_E2E === '1' ? [] : ['**/real/l1m-module-events.real.spec.ts']),
