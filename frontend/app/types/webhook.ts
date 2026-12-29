@@ -1,5 +1,8 @@
 export type WebhookScopeType = 'ORGANIZATION' | 'TEAM'
 
+/** 送信形式。GENERIC は共通の JSON、SLACK は Slack の Incoming Webhook 用。 */
+export type WebhookDeliveryFormat = 'GENERIC' | 'SLACK'
+
 interface WebhookScoped {
   id: number
   scopeType: WebhookScopeType
@@ -14,6 +17,7 @@ export interface WebhookEndpointResponse extends WebhookScoped {
   description: string | null
   timeoutMs: number
   eventTypes: string[]
+  deliveryFormat: WebhookDeliveryFormat
   lastDeliveredAt: string | null
   /** 連続失敗回数。 */
   failureCount: number
@@ -24,6 +28,7 @@ export interface WebhookEndpointResponse extends WebhookScoped {
 /** 作成の応答。配信の実績（最終配信・失敗回数・自動停止）は含まない。 */
 export interface WebhookEndpointCreatedResponse
   extends Omit<WebhookEndpointResponse, 'lastDeliveredAt' | 'failureCount' | 'autoDisabledAt'> {
+  /** 署名用の鍵。このときだけ返る。 */
   signingSecret: string
 }
 
@@ -60,6 +65,15 @@ export interface WebhookDelivery {
   sentAt: string
 }
 
+/** テスト送信の結果。届かなくても 200 で返る。 */
+export interface WebhookTestResult {
+  success: boolean
+  /** 応答コード。応答を得られなかったときは null。 */
+  statusCode: number | null
+  failureReason: WebhookDeliveryFailureReason | null
+  deliveryFormat: WebhookDeliveryFormat
+}
+
 export interface IncomingWebhook extends WebhookScoped {
   token: string
   isActive: boolean
@@ -90,6 +104,7 @@ export interface CreateEndpointBody {
   description?: string
   timeoutMs?: number
   eventTypes: string[]
+  deliveryFormat?: WebhookDeliveryFormat
 }
 
 export interface UpdateEndpointBody {
@@ -99,6 +114,7 @@ export interface UpdateEndpointBody {
   timeoutMs?: number
   isActive?: boolean
   eventTypes?: string[]
+  deliveryFormat?: WebhookDeliveryFormat
 }
 
 export interface CreateIncomingWebhookBody {

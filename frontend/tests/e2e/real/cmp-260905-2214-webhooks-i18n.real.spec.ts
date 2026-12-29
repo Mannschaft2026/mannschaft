@@ -78,6 +78,12 @@ async function operate(page: Page, info: TestInfo, lang: Lang, scope: string) {
   await dialog().getByText(outgoing.event_member_joined!, { exact: true }).click()
   await named(dialog(), b.create!).click()
   await toast(page, outgoing.created!)
+  // 入力ダイアログが閉じきる前に重なるので、見出しで絞る
+  const secret = dialog().filter({ hasText: outgoing.secret_warning! })
+  await expect(secret).toBeVisible()
+  await expectTranslated(page, secret, lang)
+  await named(secret, b.close!).click()
+  await expect(dialog()).toHaveCount(0)
   await expect(row()).toContainText(outgoing.event_count_value!.replace('{count}', '1'))
   await expect(row()).toContainText(common.active!)
   await expectTranslated(page, panel(page), lang)

@@ -5,10 +5,11 @@ import { toTypedSchema } from '~/utils/toTypedSchema'
 import type {
   WebhookDelivery,
   WebhookDeliveryFailureReason,
+  WebhookDeliveryFormat,
   WebhookDeliveryStatus,
   WebhookEndpointResponse,
 } from '~/types/webhook'
-import { getApiErrorCode } from '~/utils/loadError'
+import { getApiErrorCode, getLoadErrorHttpStatus } from '~/utils/loadError'
 
 const props = defineProps<{
   scopeType: 'ORGANIZATION' | 'TEAM'
@@ -18,7 +19,8 @@ const props = defineProps<{
 const { t } = useI18n()
 const webhookApi = useWebhookApi()
 const { resolveScopeNumericId } = useScopeNumericId()
-const { success, error: showError } = useNotification()
+const { success, warn, error: showError } = useNotification()
+const confirmDialog = useConfirm()
 const { formatDateTime } = useDatetime()
 
 const scopePrefix = computed(() => props.scopeType === 'TEAM' ? 'team' : 'organization')
@@ -33,6 +35,14 @@ const OUTGOING_EVENT_TYPES = computed(() => [
 /** 配信ログの種別。画面が知らない種別は、生の値のまま出す。 */
 function eventTypeLabel(eventType: string) {
   return OUTGOING_EVENT_TYPES.value.find((evt) => evt.key === eventType)?.label ?? eventType
+}
+
+const DELIVERY_FORMATS = computed<{ value: WebhookDeliveryFormat; label: string }[]>(() => [
+  { value: 'GENERIC', label: t('webhook.outgoing.format_generic') },
+  { value: 'SLACK', label: t('webhook.outgoing.format_slack') },
+])
+function deliveryFormatLabel(value: WebhookDeliveryFormat) {
+  return DELIVERY_FORMATS.value.find((format) => format.value === value)?.label
 }
 
 const DELIVERY_STATUS = computed<Record<WebhookDeliveryStatus, { label: string; severity: string }>>(() => ({
@@ -63,9 +73,9 @@ const FAILURE_REASON = computed<Record<WebhookDeliveryFailureReason, string>>(()
 }))
 
 /** 直近の失敗の理由。理由が無い・画面が知らない理由なら undefined。 */
-function failureReasonLabel(delivery: WebhookDelivery) {
+function failureReasonLabel({ failureReason }: Pick<WebhookDelivery, 'failureReason'>) {
   const known: Partial<Record<string, string>> = FAILURE_REASON.value
-  return delivery.failureReason ? known[delivery.failureReason] : undefined
+  return failureReason ? known[failureReason] : undefined
 }
 
 const UNSENT_REASONS: (WebhookDeliveryFailureReason | null)[] = ['EXPIRED', 'ENDPOINT_STOPPED', 'NO_LONGER_DELIVERABLE']
@@ -85,12 +95,20 @@ function nextAttemptAt(delivery: WebhookDelivery) {
 // ===== 送信Webhook =====
 const endpoints = ref<WebhookEndpointResponse[]>([])
 const endpointsLoading = ref(false)
-const resumingEndpointId = ref<number | null>(null)
+/** 一時停止・再開の処理中の宛先。 */
+const switchingEndpointIds = ref(new Set<number>())
+/** テスト送信の結果を待っている宛先。 */
+const testingEndpointIds = ref(new Set<number>())
 
 const showEndpointDialog = ref(false)
 const editingEndpoint = ref<WebhookEndpointResponse | null>(null)
 const endpointSaving = ref(false)
 const selectedEventTypes = ref<string[]>([])
+const selectedFormat = ref<WebhookDeliveryFormat>('GENERIC')
+
+// 作成の応答でだけ返る署名用の鍵
+const showSecretDialog = ref(false)
+const issuedSecret = ref('')
 
 const endpointSchema = z.object({
   name: z
@@ -161,6 +179,7 @@ async function loadEndpoints() {
 function openCreateEndpoint() {
   editingEndpoint.value = null
   selectedEventTypes.value = []
+  selectedFormat.value = 'GENERIC'
   resetEndpointForm()
   showEndpointDialog.value = true
 }
@@ -168,6 +187,7 @@ function openCreateEndpoint() {
 function openEditEndpoint(ep: WebhookEndpointResponse) {
   editingEndpoint.value = ep
   selectedEventTypes.value = [...ep.eventTypes]
+  selectedFormat.value = ep.deliveryFormat
   resetEndpointForm({
     values: {
       name: ep.name,
@@ -189,6 +209,7 @@ function toggleEventType(key: string) {
 }
 
 const onSaveEndpoint = handleEndpointSubmit(async (values) => {
+  if (endpointSaving.value) return
   endpointSaving.value = true
   try {
     if (editingEndpoint.value) {
@@ -198,10 +219,11 @@ const onSaveEndpoint = handleEndpointSubmit(async (values) => {
         description: values.description,
         timeoutMs: values.timeoutMs,
         eventTypes: selectedEventTypes.value,
+        deliveryFormat: selectedFormat.value,
       })
       success(t('webhook.outgoing.updated'))
     } else {
-      await webhookApi.createEndpoint({
+      const { data } = await webhookApi.createEndpoint({
         scopeType: props.scopeType,
         scopeId: await resolveScopeNumericId(props.scopeType, props.scopeId),
         name: values.name,
@@ -209,8 +231,11 @@ const onSaveEndpoint = handleEndpointSubmit(async (values) => {
         description: values.description,
         timeoutMs: values.timeoutMs,
         eventTypes: selectedEventTypes.value,
+        deliveryFormat: selectedFormat.value,
       })
       success(t('webhook.outgoing.created'))
+      issuedSecret.value = data.signingSecret
+      showSecretDialog.value = true
     }
     showEndpointDialog.value = false
     await loadEndpoints()
@@ -220,6 +245,20 @@ const onSaveEndpoint = handleEndpointSubmit(async (values) => {
     endpointSaving.value = false
   }
 })
+
+// 閉じ方を問わず、閉じたら鍵の値を画面に残さない
+watch(showSecretDialog, (visible) => {
+  if (!visible) issuedSecret.value = ''
+})
+
+async function copySecret() {
+  try {
+    await navigator.clipboard.writeText(issuedSecret.value)
+    success(t('webhook.outgoing.secret_copied'))
+  } catch {
+    showError(t('webhook.common.copy_failed'))
+  }
+}
 
 async function deleteEndpoint(ep: WebhookEndpointResponse) {
   if (!confirm(t('webhook.outgoing.delete_confirm', { name: ep.name }))) return
@@ -232,16 +271,51 @@ async function deleteEndpoint(ep: WebhookEndpointResponse) {
   }
 }
 
-async function resumeEndpoint(ep: WebhookEndpointResponse) {
-  resumingEndpointId.value = ep.id
+async function setEndpointActive(ep: WebhookEndpointResponse, isActive: boolean) {
+  if (switchingEndpointIds.value.has(ep.id)) return
+  switchingEndpointIds.value.add(ep.id)
   try {
-    await webhookApi.updateEndpoint(ep.id, { isActive: true })
-    success(t('webhook.outgoing.resumed'))
+    await webhookApi.updateEndpoint(ep.id, { isActive })
+    success(isActive ? t('webhook.outgoing.resumed') : t('webhook.outgoing.paused'))
     await loadEndpoints()
   } catch {
-    showError(t('webhook.outgoing.resume_failed'))
+    showError(isActive ? t('webhook.outgoing.resume_failed') : t('webhook.outgoing.pause_failed'))
   } finally {
-    resumingEndpointId.value = null
+    switchingEndpointIds.value.delete(ep.id)
+  }
+}
+
+function confirmPause(ep: WebhookEndpointResponse) {
+  confirmDialog.require({
+    header: t('webhook.outgoing.pause_title'),
+    message: t('webhook.outgoing.pause_confirm', { name: ep.name }),
+    icon: 'pi pi-exclamation-triangle',
+    rejectProps: { label: t('button.cancel'), severity: 'secondary', text: true },
+    acceptProps: { label: t('webhook.outgoing.pause'), severity: 'warn' },
+    accept: () => setEndpointActive(ep, false),
+  })
+}
+
+async function testEndpoint(ep: WebhookEndpointResponse) {
+  testingEndpointIds.value.add(ep.id)
+  try {
+    const { data } = await webhookApi.testEndpoint(ep.id)
+    if (data.success) {
+      success(t('webhook.outgoing.test_succeeded', { name: ep.name }))
+      return
+    }
+    const reason = failureReasonLabel(data)
+    const status = data.statusCode === null ? undefined : `HTTP ${data.statusCode}`
+    showError(
+      t('webhook.outgoing.test_failed', { name: ep.name }),
+      [status, reason].filter(Boolean).join(': ') || t('webhook.outgoing.no_response'),
+    )
+  } catch (error) {
+    if (getApiErrorCode(error) === 'WEBHOOK_012') warn(t('webhook.outgoing.test_rate_limited'))
+    // 業務コードの無い 429（基盤のレート制限）は、useApi が待つよう案内している
+    else if (getLoadErrorHttpStatus(error) !== 429) showError(t('webhook.outgoing.test_error'))
+  } finally {
+    testingEndpointIds.value.delete(ep.id)
   }
 }
 
@@ -322,6 +396,7 @@ onMounted(async () => {
         <template #body="{ data }">
           <div class="font-medium">{{ data.name }}</div>
           <div class="text-xs text-surface-400">{{ data.url }}</div>
+          <Tag :value="deliveryFormatLabel(data.deliveryFormat)" severity="secondary" class="mt-1 text-xs" />
           <div v-if="isAutoDisabled(data)" class="mt-1 text-xs text-red-500">
             {{ $t('webhook.outgoing.auto_disabled_at', { date: formatDateTime(data.autoDisabledAt) }) }}
           </div>
@@ -342,13 +417,24 @@ onMounted(async () => {
               :severity="data.isActive ? 'success' : 'secondary'"
             />
             <Button
-              v-if="!data.isActive"
+              v-if="data.isActive"
+              :label="$t('webhook.outgoing.pause')"
+              size="small"
+              class="w-max"
+              severity="secondary"
+              outlined
+              :loading="switchingEndpointIds.has(data.id)"
+              @click="confirmPause(data)"
+            />
+            <Button
+              v-else
               :label="$t('webhook.outgoing.resume')"
               size="small"
+              class="w-max"
               severity="success"
               outlined
-              :loading="resumingEndpointId === data.id"
-              @click="resumeEndpoint(data)"
+              :loading="switchingEndpointIds.has(data.id)"
+              @click="setEndpointActive(data, true)"
             />
           </div>
         </template>
@@ -376,6 +462,14 @@ onMounted(async () => {
         <template #body="{ data }">
           <div class="flex w-max gap-1 whitespace-nowrap">
             <Button :label="$t('button.edit')" size="small" severity="info" text @click="openEditEndpoint(data)" />
+            <Button
+              :label="$t('webhook.outgoing.test')"
+              size="small"
+              severity="secondary"
+              text
+              :loading="testingEndpointIds.has(data.id)"
+              @click="testEndpoint(data)"
+            />
             <Button :label="$t('webhook.outgoing.delivery_log')" size="small" severity="secondary" text @click="openDeliveryPanel(data)" />
             <Button :label="$t('button.delete')" size="small" severity="danger" text @click="deleteEndpoint(data)" />
           </div>
@@ -467,6 +561,27 @@ onMounted(async () => {
           <p v-if="endpointErrors.name" class="mt-1 text-xs text-red-500">{{ endpointErrors.name }}</p>
         </div>
         <div>
+          <p id="endpoint-format-label" class="mb-2 text-sm font-medium">{{ $t('webhook.outgoing.format') }}</p>
+          <div
+            role="radiogroup"
+            aria-labelledby="endpoint-format-label"
+            class="flex flex-wrap gap-4 rounded-lg border border-surface-300 p-3 dark:border-surface-700"
+          >
+            <div v-for="format in DELIVERY_FORMATS" :key="format.value" class="flex items-center gap-2">
+              <RadioButton
+                v-model="selectedFormat"
+                :input-id="`endpoint-format-${format.value}`"
+                name="endpoint-delivery-format"
+                :value="format.value"
+              />
+              <label :for="`endpoint-format-${format.value}`" class="cursor-pointer text-sm">{{ format.label }}</label>
+            </div>
+          </div>
+          <p v-if="selectedFormat === 'SLACK'" class="mt-1 text-xs text-surface-500">
+            {{ $t('webhook.outgoing.format_slack_hint') }}
+          </p>
+        </div>
+        <div>
           <label class="mb-1 block text-sm font-medium">URL <span class="text-red-500">*</span></label>
           <InputText
             v-model="epUrl"
@@ -520,6 +635,37 @@ onMounted(async () => {
           />
         </div>
       </form>
+    </Dialog>
+
+    <!-- 署名用の鍵（作成した直後だけ） -->
+    <Dialog
+      v-model:visible="showSecretDialog"
+      :header="$t('webhook.outgoing.secret_title')"
+      :style="{ width: '500px' }"
+      modal
+      :closable="false"
+      :close-on-escape="false"
+    >
+      <div class="flex flex-col gap-4">
+        <Message severity="warn" :closable="false">
+          {{ $t('webhook.outgoing.secret_warning') }}
+        </Message>
+        <p class="text-sm">{{ $t('webhook.outgoing.secret_purpose') }}</p>
+        <div class="flex items-center gap-2">
+          <code class="min-w-0 flex-1 break-all rounded bg-surface-100 px-3 py-2 text-sm dark:bg-surface-800">
+            {{ issuedSecret }}
+          </code>
+          <Button
+            icon="pi pi-copy"
+            severity="secondary"
+            :aria-label="$t('webhook.outgoing.secret_copy')"
+            @click="copySecret"
+          />
+        </div>
+      </div>
+      <template #footer>
+        <Button :label="$t('button.close')" @click="showSecretDialog = false" />
+      </template>
     </Dialog>
   </div>
 </template>

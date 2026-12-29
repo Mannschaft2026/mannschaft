@@ -136,6 +136,7 @@ async function register(page: Page, kind: Kind, slug: string, label: string, eve
   ])
   expect(created.status()).toBe(201)
   await toast(page, outgoing.created!)
+  await named(page.getByRole('dialog').filter({ hasText: outgoing.secret_warning! }), b.close!).click()
   const { id, signingSecret } = ((await created.json()) as { data: { id: number; signingSecret: string } }).data
   return { id, path, name, secret: signingSecret }
 }
