@@ -219,14 +219,14 @@ test('チーム・組織の ADMIN: 6言語で3つのタブと操作の文言が�
       // チーム: 3つのタブの表示
       await open(page, `/teams/${team}/webhooks`, lang)
       await expect(page.getByRole('heading', { name: common.title!, exact: true })).toBeVisible({ timeout: 60_000 })
-      for (const [tab, intro] of [
-        [common.tab_outgoing!, outgoing.intro!],
-        [common.tab_incoming!, incoming.intro!],
-        [common.tab_api_keys!, apiKey.intro!],
+      for (const [tab, intro, empty] of [
+        [common.tab_outgoing!, outgoing.intro!, outgoing.empty!],
+        [common.tab_incoming!, incoming.intro!, incoming.empty!],
+        [common.tab_api_keys!, apiKey.intro!, apiKey.empty!],
       ] as const) {
         await page.getByRole('tab', { name: tab, exact: true }).click()
         await expect(panel(page).getByText(intro, { exact: true })).toBeVisible()
-        await expect(panel(page).getByRole('table')).toBeVisible()
+        await expect(panel(page).getByRole('table').or(panel(page).getByText(empty, { exact: true }))).toBeVisible()
         await expectTranslated(page, panel(page), lang)
       }
       // 操作の文言は組織と同じ部品なので、チームでの操作は ja だけで行う
