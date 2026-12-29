@@ -144,7 +144,7 @@ public class ShiftManageAccessGate {
      * 所属者の 403 を作らず、依頼を<b>管理者の形で閲覧できない人は所属の有無に依らず不在と同一の {@code notFoundCode}</b>にする。
      *
      * <ol>
-     *   <li>管理操作ができる（{@link #canManage}）→ 通す</li>
+     *   <li>管理操作ができる（{@link #canManage} と同じ判定）→ 通す</li>
      *   <li>管理者の形で閲覧だけできる（閲覧切替 ON の MANAGE_SHIFTS 無し DEPUTY_ADMIN。一覧で全件を見ており実在を知っている）
      *       → 403 {@code COMMON_002}</li>
      *   <li>それ以外（一般メンバー・指名された相手・承諾者・切替 OFF の権限なし DEPUTY_ADMIN・SUPPORTER・
@@ -153,9 +153,10 @@ public class ShiftManageAccessGate {
      *
      * <p>閲覧の判定は公開状態に依らない（閲覧できない人は未公開・公開側とも 404、閲覧できる人は未公開も見られる）ので、
      * 秘匿ゲート（{@link #concealHiddenFromNonViewer}）を前に置かない。判定の材料は {@link #evaluateViewAccess} と同じだが、
-     * 許可経路（ADMIN・MANAGE_SHIFTS 付き DEPUTY）の照会を是正前と同じにするため {@link #canManage} を先に評価し、
-     * 拒否のときは閲覧切替を先に読む（OFF なら管理者の形で閲覧できる人はいないので、ロール・在籍を読み直さずに不在へ畳む）。
-     * {@link #canManage} を 2 回評価しない。</p>
+     * 照会を是正前より増やさないため（AC-16。マスター裁定 2026-12-29「増やさない書き方を探す」）、管理操作の可否と
+     * 「在籍する ADMIN / DEPUTY_ADMIN か」を {@link AccessControlService#resolveScopeManagerRole} の 1 回の読み取りから判定する
+     * （{@link #canManage}・{@link #isActiveAdminOrAbove} を別々に評価すると、同じ利用者の状態とロールを 2 回読む）。
+     * 閲覧切替は権限の無い DEPUTY_ADMIN のときだけ読み、OFF なら在籍を読まずに不在へ畳む。</p>
      *
      * <p>{@code ShiftTxFacadeRaceAndQueryIT} K1 が spy の Gate にこのメソッドの直後のフックを仕掛けるため、public の
      * bean メソッドにしている（Facade から bean として呼ぶ）。</p>
@@ -163,12 +164,17 @@ public class ShiftManageAccessGate {
      * @param notFoundCode 不在時に投げるコードと同一のコード
      */
     public void requireManageOrConcealFromNonViewer(Long userId, Long teamId, ErrorCode notFoundCode) {
-        if (canManage(userId, teamId)) {
-            return;
-        }
-        // ここから先は管理操作のできない人。閲覧切替 ON の在籍 DEPUTY_ADMIN（evaluateViewAccess の VIEWER）だけが 403。
-        if (teamShiftSettingsService.findDeputyViewToggles(teamId).shiftView()
-                && isActiveAdminOrAbove(userId, teamId)) {
+        AccessControlService.ScopeManagerRole role =
+                accessControlService.resolveScopeManagerRole(userId, teamId, TEAM, MANAGE_SHIFTS);
+        if (role.permitted()) {
+            // canManage と同じ（ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN で、在籍し親チーム上限の内側）。
+            if (isEnrolledWithinCap(userId, teamId)) {
+                return;
+            }
+        } else if (role == AccessControlService.ScopeManagerRole.UNPERMITTED_DEPUTY
+                && teamShiftSettingsService.findDeputyViewToggles(teamId).shiftView()
+                && isEnrolledWithinCap(userId, teamId)) {
+            // evaluateViewAccess の VIEWER（閲覧切替 ON の在籍 DEPUTY_ADMIN）だけが 403。
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         throw new BusinessException(notFoundCode);
@@ -449,29 +455,50 @@ public class ShiftManageAccessGate {
      * と同一で、<b>変えるのは拒否の応答だけ</b>（Codex M-1）。
      *
      * <ul>
-     *   <li>SUPPORTER: 管理者の形で閲覧できる人（memberships は SUPPORTER・user_roles は DEPUTY_ADMIN といった食い違い）なら
-     *       403 {@code COMMON_002}、それ以外は不在と同一の {@code notFoundCode}</li>
      *   <li>在籍していない・親チーム上限を越える（越境・部外者・user_roles だけの元管理者・SYSTEM_ADMIN・非公開チームの MEMBER 未満）:
      *       {@code notFoundCode}（在籍の無い人は管理者の形にならないので、閲覧の判定は要らない）</li>
+     *   <li>SUPPORTER: 管理者の形で閲覧できる人（memberships は SUPPORTER・user_roles は DEPUTY_ADMIN といった食い違い）なら
+     *       403 {@code COMMON_002}、それ以外は不在と同一の {@code notFoundCode}</li>
      * </ul>
      *
-     * <p>SUPPORTER の判定を在籍の判定より先に置くのは、SUPPORTER の拒否で閲覧の判定を足しても、是正前（在籍 → SUPPORTER）と
-     * 照会の本数を変えないため（SUPPORTER は在籍中なので在籍の判定を省ける）。一般メンバー・管理者の許可経路は
-     * 是正前と同じ判定を順だけ変えて行う。{@code ShiftTxFacadeRaceAndQueryIT} K1 がこのメソッドの直後のフックを仕掛けるため
-     * public の bean メソッドにしている。</p>
+     * <p><b>在籍と SUPPORTER であることは同じ在籍の読み取りから判定する</b>
+     * （{@link ScopeContentAccessGate#resolveContentEnrollmentWithoutExemption}。CMP-261224-1608 Codex P1）。別々に読むと、
+     * 在籍の無い人の SUPPORTER としての加入が 2 つの読み取りの間に commit されたとき、「SUPPORTER でない」と「在籍する」が
+     * 両方とも真になり、承諾できない人を業務処理へ通してしまう（tx 本体は在籍資格を再確認しない）。
+     * 1 回の読み取りにしたので、照会も是正前（在籍 → SUPPORTER の 2 回）より増えない（AC-16）。
+     * SUPPORTER の閲覧の判定は、在籍（上限の内側）を確認済みなので {@link #canViewEnrolled} で行う。</p>
+     *
+     * <p>{@code ShiftTxFacadeRaceAndQueryIT} K1 がこのメソッドの直後のフックを仕掛けるため public の bean メソッドにしている。</p>
      *
      * @param notFoundCode 不在時に投げるコードと同一のコード
      */
     public void requireMemberOrConcealFromNonViewer(Long userId, Long teamId, ErrorCode notFoundCode) {
-        if (accessControlService.isSupporter(userId, teamId, TEAM)) {
-            if (canView(userId, teamId)) {
+        ScopeContentAccessGate.ContentEnrollment enrollment =
+                scopeContentAccessGate.resolveContentEnrollmentWithoutExemption(userId, teamId, TEAM);
+        if (!enrollment.withinCap()) {
+            throw new BusinessException(notFoundCode);
+        }
+        if (enrollment.supporter()) {
+            if (canViewEnrolled(userId, teamId)) {
                 throw new BusinessException(CommonErrorCode.COMMON_002);
             }
             throw new BusinessException(notFoundCode);
         }
-        if (!isEnrolledWithinCap(userId, teamId)) {
-            throw new BusinessException(notFoundCode);
+    }
+
+    /**
+     * 在籍（親チーム上限の内側）を確認済みの人の {@link #canView}（CMP-261224-1608）。{@link #evaluateViewAccess} の
+     * 「在籍する ADMIN / DEPUTY_ADMIN」「管理操作ができる」の判定を {@link AccessControlService#resolveScopeManagerRole} の
+     * 1 回の読み取りで行い、在籍は読み直さない。閲覧切替は権限の無い DEPUTY_ADMIN のときだけ読む。
+     */
+    private boolean canViewEnrolled(Long userId, Long teamId) {
+        AccessControlService.ScopeManagerRole role =
+                accessControlService.resolveScopeManagerRole(userId, teamId, TEAM, MANAGE_SHIFTS);
+        if (role.permitted()) {
+            return true;
         }
+        return role == AccessControlService.ScopeManagerRole.UNPERMITTED_DEPUTY
+                && teamShiftSettingsService.findDeputyViewToggles(teamId).shiftView();
     }
 
     /**

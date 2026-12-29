@@ -950,6 +950,54 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         });
     }
 
+    // ═════════════════════════════════════════════════════════════════════
+    // K8（CMP-261224-1608 Codex P1）: 公開済みの依頼の承諾で、在籍の無い人の在籍判定の途中に SUPPORTER の加入が
+    // commit されても、判定時点の事実（在籍なし → 不在と同一の 404）で止まり、承諾（業務処理）へ進まない
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("K8: 公開済みの依頼を在籍の無い人が承諾する途中で SUPPORTER として加入しても、在籍と SUPPORTER の判定は同じ読み取りで行い、不在と同じ 404 SHIFT_005 で止まり DB は変わらない")
+    void 承諾の在籍判定の途中でSUPPORTERとして加入しても承諾できない() throws Exception {
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        Long swapId = newSwap();
+        String before = snapshot();
+        // 判定点の最初の在籍の読み取り（是正前は SUPPORTER の判定、是正後は在籍の種別の一括読み取り）の直後に、
+        // 在籍の無い outsider を SUPPORTER として加入させる（別 tx で commit）。1 回だけ。
+        java.util.concurrent.atomic.AtomicBoolean joined = new java.util.concurrent.atomic.AtomicBoolean();
+        Answer<Object> joinAfterFirstRead = inv -> {
+            Object result = inv.callRealMethod();
+            if (outsiderId.equals(inv.getArgument(0)) && joined.compareAndSet(false, true)) {
+                hookTrail.add(inv.getMethod().getName());
+                joinOutsiderAsSupporter();
+                hookTrail.add(MUTATED);
+            }
+            return result;
+        };
+        Mockito.doAnswer(joinAfterFirstRead).when(accessControlService).isSupporter(any(), any(), any());
+        Mockito.doAnswer(joinAfterFirstRead).when(accessControlService)
+                .findActiveMembershipRoleKinds(any(), any(), any());
+
+        setAuth(outsiderId);
+        MvcResult result = mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/accept", swapId)).andReturn();
+
+        assertMutatedOnlyAfterDecision();
+        assertThat(activeRoleKind(outsiderId)).as("フックで SUPPORTER として加入していること")
+                .isEqualTo(RoleKind.SUPPORTER.name());
+        String content = result.getResponse().getContentAsString();
+        assertThat(result.getResponse().getStatus()).as(content).isEqualTo(404);
+        assertThat((String) JsonPath.read(content, "$.error.code"))
+                .isEqualTo(ShiftErrorCode.SWAP_REQUEST_NOT_FOUND.getCode());
+        assertThat(snapshot()).as("拒否後も swap / 枠の行は version・更新時刻まで不変").isEqualTo(before);
+    }
+
+    /** 在籍の無い outsider を SUPPORTER として加入させる（別 tx で commit）。 */
+    private void joinOutsiderAsSupporter() {
+        TransactionTemplate requiresNew = new TransactionTemplate(transactionManager);
+        requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        requiresNew.executeWithoutResult(s ->
+                MembershipTestHelper.insertMembership(em, outsiderId, ScopeType.TEAM, teamId, RoleKind.SUPPORTER));
+    }
+
     private String activeRoleKind(Long userId) {
         return tx.execute(s -> (String) em.createNativeQuery("SELECT role_kind FROM memberships "
                         + "WHERE user_id = :uid AND scope_type = 'TEAM' AND scope_id = :tid AND left_at IS NULL")
@@ -970,10 +1018,10 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         Long swap2 = tx.execute(s -> swapRepository.save(buildSwap(memberId)).getId());
         Long swap3 = tx.execute(s -> swapRepository.save(buildSwap(memberId)).getId());
         // JIT・キャッシュの初回コストを測定から外す（同種の呼び出しを 1 回流しておく）
-        manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true);
+        manageGate.requireMemberOrConcealFromNonViewer(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
 
         long gateQueries = countStatements(() ->
-                manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true));
+                manageGate.requireMemberOrConcealFromNonViewer(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
         long scopeQueries = countStatements(() -> swapService.resolveSwapScope(swap1));
         long bodyQueries = countStatements(() -> swapService.acceptSwapRequest(swap2, member2Id));
         long facadeQueries = countStatements(() -> swapFacade.acceptSwapRequest(swap3, member2Id));
@@ -981,7 +1029,8 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                 gateQueries, scopeQueries, bodyQueries, facadeQueries);
 
         // 認可（Gate）のクエリは Gate 単体で測った本数がそのまま Facade 全体に含まれる（下の合計の等式）。
-        // Facade が認可のクエリを増やしていない（= 是正前と同じ認可クエリ数）ことは、この等式で固定する。
+        // Facade が認可のクエリを増やしていないことは、この等式で固定する。CMP-261224-1608: 申請者以外の承諾の在籍の判定点は
+        // requireMemberOrConcealFromNonViewer（在籍と SUPPORTER を同じ読み取りで判定。是正前の在籍 → SUPPORTER の 3 本より少ない）。
         // scope 解決: swap → slot → schedule の 3 本（是正前の解決経路と同じ）。
         assertThat(scopeQueries).as("scope 解決のクエリ数").isEqualTo(3L);
         // tx 本体: 読み直し（scope 解決と同じ 3 本）＋ UPDATE 1 本。是正前は読み直しが無かったので、増えたのは scope と同数の 1 巡。
@@ -997,10 +1046,10 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         Long swap1 = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, member2Id)).getId());
         Long swap2 = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, member2Id)).getId());
         Long swap3 = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, member2Id)).getId());
-        manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true);
+        manageGate.requireMemberOrConcealFromNonViewer(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
 
         long gateQueries = countStatements(() ->
-                manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true));
+                manageGate.requireMemberOrConcealFromNonViewer(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
         long scopeQueries = countStatements(() -> swapService.resolveSwapScope(swap1));
         long bodyQueries = countStatements(() -> swapService.acceptSwapRequest(swap2, member2Id));
         long facadeQueries = countStatements(() -> swapFacade.acceptSwapRequest(swap3, member2Id));
@@ -1022,7 +1071,7 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
 
         long scopeQueries = countStatements(() -> swapService.resolveSwapScope(target));
         long gateQueries = countStatements(() ->
-                manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true));
+                manageGate.requireMemberOrConcealFromNonViewer(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
         long viewQueries = countStatements(() -> manageGate.canView(member2Id, teamId));
         long facadeQueries = countStatements(() ->
                 acceptExpecting(target, member2Id, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));

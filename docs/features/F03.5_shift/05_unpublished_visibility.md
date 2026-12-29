@@ -524,6 +524,14 @@ NON_VIEWER、公開済みなら UNCHECKED）を返し、後段の `requireViewOr
   承諾は `#concealHiddenAsAbsentFromNonViewer`（未公開で閲覧権限を 1 回だけ評価）→ `#requireMemberOrConcealFromNonViewer` で判定し、
   承諾できる人の条件（在籍中・上限の内側・SUPPORTER でない・全体募集か指名）は変えない。閲覧できない人は所属を読み直さずに 404 で確定する
   （判定の後の SUPPORTER → MEMBER の昇格で再判定を通さない）。
+  公開側の承諾では、在籍（上限の内側）と SUPPORTER であることを**同じ在籍の読み取り**から判定する
+  （`ScopeContentAccessGate#resolveContentEnrollmentWithoutExemption`。Codex P1）。別々に読むと、在籍の無い人の SUPPORTER としての
+  加入が 2 つの読み取りの間に commit されたとき「SUPPORTER でない」と「在籍する」が両方とも真になり、承諾できない人を承諾させてしまう
+  （tx 本体は在籍資格を読み直さない。`ShiftTxFacadeRaceAndQueryIT` K8 が固定）。
+  照会の本数（AC-16）は、主体・公開状態・EP の全 56 の組み合わせで是正前以下（マスター裁定 2026-12-29「増やさない書き方を探す」）。
+  承認/却下・取消の判定と SUPPORTER の承諾の閲覧の判定は、管理操作の可否と「在籍する ADMIN / DEPUTY_ADMIN か」を
+  `AccessControlService#resolveScopeManagerRole`（有効な利用者のスコープのロールを 1 本で読み、DEPUTY_ADMIN のときだけ権限の 1 本を足す。
+  `hasAdminOrPermissionInScope`・`isAdminOrAbove` と同じ判定）から判定し、閲覧切替は権限の無い DEPUTY_ADMIN のときだけ読む。
 - 申請者本人の経路（自己承諾の 400・権限不足の 403・取消の 204）は親の状態に依存しない（本人は作成時に実在を知っているので新しいオラクルにならない）。
 - 管理者向けのダッシュボード（承認待ち件数・プレビュー）は閲覧権限のある人だけが見るので対象外。
 - **本人の交代申請履歴**（`GET /my/swap-requests`。CMP-260903-0653、B-3）は、上表の `?teamId` 一覧と違い、未公開の枠の申請も返す。

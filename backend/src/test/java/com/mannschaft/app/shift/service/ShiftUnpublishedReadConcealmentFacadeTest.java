@@ -70,6 +70,32 @@ class ShiftUnpublishedReadConcealmentFacadeTest {
         gate = new ShiftManageAccessGate(accessControlService, teamShiftSettingsService,
                 new ScopeContentAccessGate(accessControlService, teamIds -> Set.of()));
         given(teamShiftSettingsService.findDeputyViewToggles(TEAM_ID)).willReturn(DeputyShiftViewToggles.OFF);
+        // CMP-261224-1608: 1 回の読み取りでまとめて返す API（交代の承諾・承認/却下・取消の判定が使う）は、各テストが与える
+        // 個別の判定（isMember・isSupporter・isAdminOrAbove・isAdmin・hasAdminOrPermissionInScope）から、本番の実装
+        // （DefaultAccessControlService）と同じ対応で導く。テストごとの事実の与え方は変えない。
+        given(accessControlService.resolveScopeManagerRole(any(), any(), any(), any())).willAnswer(inv -> {
+            Long userId = inv.getArgument(0);
+            Long scopeId = inv.getArgument(1);
+            String scopeType = inv.getArgument(2);
+            if (!accessControlService.isAdminOrAbove(userId, scopeId, scopeType)) {
+                return AccessControlService.ScopeManagerRole.NONE;
+            }
+            if (accessControlService.isAdmin(userId, scopeId, scopeType)) {
+                return AccessControlService.ScopeManagerRole.ADMIN;
+            }
+            return accessControlService.hasAdminOrPermissionInScope(userId, scopeId, scopeType, inv.getArgument(3))
+                    ? AccessControlService.ScopeManagerRole.PERMITTED_DEPUTY
+                    : AccessControlService.ScopeManagerRole.UNPERMITTED_DEPUTY;
+        });
+        given(accessControlService.findActiveMembershipRoleKinds(any(), any(), any())).willAnswer(inv -> {
+            Long userId = inv.getArgument(0);
+            Long scopeId = inv.getArgument(1);
+            String scopeType = inv.getArgument(2);
+            if (!accessControlService.isMember(userId, scopeId, scopeType)) {
+                return Set.of();
+            }
+            return accessControlService.isSupporter(userId, scopeId, scopeType) ? Set.of("SUPPORTER") : Set.of("MEMBER");
+        });
     }
 
     static Stream<ShiftScheduleScope> hiddenScopes() {
