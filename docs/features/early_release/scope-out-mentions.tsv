@@ -19,7 +19,7 @@
 文言	admin.quickLinks.pointCardSynonyms	ポイントカード	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
 文言	admin.quickLinks.shiftBudget	シフト・予算	2	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
 文言	admin.quickLinks.storagePlans	プラン	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
-文言	adminConsole.cards.approvals.desc	予約・シフト	2	要対応（別の欠陥として報告。陣 A4-7 T9）: 閉鎖中も無条件に表示される（範囲内の承認待ちカードの説明「予約・シフト」）
+文言	adminConsole.cards.approvals.desc	予約・シフト	2	開放中だけ使う文言（閉鎖中は adminConsole.cards.approvals.desc_closed を引く。陣 A4-7 T12）
 文言	adminConsole.cards.budget.desc	予算	2	管理コンソールの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
 文言	adminConsole.cards.budget.title	予算	2	管理コンソールの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
 文言	adminConsole.cards.payments.desc	請求・支払	1	管理コンソールの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
@@ -33,9 +33,9 @@
 文言	adminConsole.lens.approvals.domain.RESERVATION	予約	2	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	adminConsole.lens.approvals.domain.SHIFT_REQUEST	シフト	2	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	adminConsole.lens.widgets.pointCards	ポイントカード	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
-文言	adminConsole.organization.subtitle	支払・予算	1	要対応（別の欠陥として報告。陣 A4-7 T9）: 閉鎖中も無条件に表示される（管理コンソールの見出しの説明「予算・支払」）
+文言	adminConsole.organization.subtitle	支払・予算	1	開放中だけ使う文言（閉鎖中は adminConsole.organization.subtitle_closed を引く。陣 A4-7 T12）
 文言	adminConsole.settingsHub.groups.facility	施設	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
-文言	adminConsole.team.subtitle	予約・予算	1	要対応（別の欠陥として報告。陣 A4-7 T9）: 閉鎖中も無条件に表示される（管理コンソールの見出しの説明「予約・予算」）
+文言	adminConsole.team.subtitle	予約・予算	1	開放中だけ使う文言（閉鎖中は adminConsole.team.subtitle_closed を引く。陣 A4-7 T12）
 文言	admin_platform.modules.column_paid_plan	有料・プラン	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
 文言	admin_platform.modules.paid_not_required	有料・プラン	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
 文言	admin_platform.modules.paid_required	有料・プラン	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
@@ -225,8 +225,8 @@
 文言	module_settings.badge.paid_plan	有料・プラン	2	開放中だけ使う文言（閉鎖中は module_settings.badge.paid_plan_closed を引く）
 文言	module_settings.error.limit_reached	プラン	1	開放中だけ使う文言（閉鎖中は module_settings.error.limit_reached_closed を引く）
 文言	module_settings.error.paid_required	有料・プラン	1	開放中だけ使う文言（閉鎖中は module_settings.error.paid_required_closed を引く）
-文言	module_settings_guide.restrictions.items.limit	プラン	1	要対応（別の欠陥として報告。陣 A4-7 T9）: 閉鎖中も無条件に表示される（ModuleSettingsGuideContent の制限の説明。無料プラン）
-文言	module_settings_guide.restrictions.items.paid	有料・プラン	1	要対応（別の欠陥として報告。陣 A4-7 T9）: 閉鎖中も無条件に表示される（ModuleSettingsGuideContent の制限の説明。有料プラン）
+文言	module_settings_guide.restrictions.items.limit	プラン	1	開放中だけ使う文言（閉鎖中は module_settings_guide.restrictions.closedItems.limit を引く。陣 A4-7 T12）
+文言	module_settings_guide.restrictions.items.paid	有料・プラン	1	開放中だけ使う文言（閉鎖中は module_settings_guide.restrictions.closedItems.paid を引く。陣 A4-7 T12）
 文言	myPage.cards.charts.label	カルテ	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
 文言	myPage.cards.receipts.description	支払・領収書	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
 文言	myPage.cards.reservations.description	予約	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
@@ -253,7 +253,7 @@
 文言	orgSidebar.directMail	ダイレクトメール	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	orgSidebar.equipment	設備・備品	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	orgSidebar.facilities	施設	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
-文言	orgSidebar.guide	料金	1	要対応（別の欠陥として報告。陣 A4-7 T9）: 閉鎖中も無条件に表示される（範囲内のガイドのサイドバー項目名「使い方・料金・上限」）
+文言	orgSidebar.guide	料金	1	開放中だけ使う文言（閉鎖中は orgSidebar.guide_closed を引く。サイドバーは項目の closedLabelKey。陣 A4-7 T12）
 文言	orgSidebar.incidents	インシデント	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	orgSidebar.kb	ナレッジ	3	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	orgSidebar.leagueTransfers	リーグ・移籍	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
@@ -307,7 +307,7 @@
 文言	scopeGuide.paidAnswer	有料・プラン・料金	1	ScopeGuideContent が guideOpen（開放の表示版）のときだけ描く有料 Q&A（T5・S7。AC-10）
 文言	scopeGuide.paidQuestion	有料	1	ScopeGuideContent が guideOpen（開放の表示版）のときだけ描く有料 Q&A（T5・S7。AC-10）
 文言	scopeGuide.paidRequired	有料・プラン	1	ScopeGuideContent が guideOpen かつ requiresPaidPlan のときだけ描く有料札（T5・S7。AC-10）
-文言	scopeGuide.setup.note	料金	1	要対応（別の欠陥として報告。陣 A4-7 T9）: 閉鎖中も無条件に表示される（MemberPermissionSetupDialog の注記。「料金」に触れる）
+文言	scopeGuide.setup.note	料金	1	開放中だけ使う文言（閉鎖中は scopeGuide.setup.note_closed を引く。MemberPermissionSetupDialog は公開フラグが開で BE の表示版が CLOSED でないときだけ従来の注記。陣 A4-7 T12）
 文言	scopeGuide.storageDynamic	契約	1	開放中だけ使う文言（閉鎖中は scopeGuide.storageDynamic_closed を引く）
 文言	scopeGuide.storageUsage	プラン・契約	1	開放中だけ使う文言（閉鎖中は scopeGuide.storageUsage_closed を引く）
 文言	scopeGuide.team.intro	試合	1	開放中だけ使う文言（閉鎖中は scopeGuide.team.intro_closed を引く）
@@ -315,7 +315,7 @@
 文言	scopeGuide.viewPlans	プラン	1	ScopeGuideContent が guideOpen（開放の表示版）のときだけ描く有料 Q&A のリンク（T5・S7。AC-10）
 文言	scopeLabels.template.STORE	店舗	2	「店舗」はチームの種別（STORE・小売）の呼び名で、予約機能ではない
 文言	settings.hub.billing.description	プラン・契約	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
-文言	settings.seal.history.target_types.WORKFLOW	ワークフロー	1	要確認: 押印履歴の「対象」の種類名。対象がワークフローの押印が履歴にある行でだけ描く（StampLog.vue）。閉鎖中にその行が残るかは未確認
+文言	settings.seal.history.target_types.WORKFLOW	ワークフロー	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	settings.seal.section_title	電子印鑑	3	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	settings.seal_guide.description	電子印鑑	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	settings.seal_guide.preview.body	電子印鑑	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
@@ -323,7 +323,7 @@
 文言	shift.myShifts.description	シフト	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
 文言	shift.myShifts.title	シフト	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
 文言	shift.page.availability	シフト	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
-文言	supportAccess.help.limits.body	決済	1	要確認: サポート閲覧の説明文。運営が決済の操作をできないことを伝える文で、決済の機能への案内ではない（閉鎖中も出る）
+文言	supportAccess.help.limits.body	決済	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	systemAdmin.gdpr.domain.payment	決済	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
 文言	team.timezone.helpReservation	予約	1	TeamDetailInfo が開放中だけ描く予約の補足（T8b・S9。AC-11）
 文言	teamAffiliations.group_form.chart_role_notice	カルテ	1	権限グループのダイアログで、範囲外の権限を選んだとき・付与できないときだけ出す注記。閉鎖中は BE が範囲外の名前を出さない（T3b）
@@ -338,7 +338,7 @@
 文言	teamSidebar.item.budget	予算	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	teamSidebar.item.duties	当番	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	teamSidebar.item.equipment	設備	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
-文言	teamSidebar.item.guide	料金	2	要対応（別の欠陥として報告。陣 A4-7 T9）: 閉鎖中も無条件に表示される（範囲内のガイドのサイドバー項目名「使い方・料金・上限」）
+文言	teamSidebar.item.guide	料金	2	開放中だけ使う文言（閉鎖中は teamSidebar.item.guide_closed を引く。サイドバーは項目の closedLabelKey、機能の表示設定は featureDisplayLabelKey。陣 A4-7 T12）
 文言	teamSidebar.item.hourlyRate	時給	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	teamSidebar.item.incidents	インシデント	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	teamSidebar.item.leagueTransfers	リーグ・移籍	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
@@ -353,20 +353,20 @@
 文言	teamSidebar.item.signage	サイネージ	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	teamSidebar.item.timetable	時間割	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	teamSidebar.item.workflows	ワークフロー	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
-文言	team_visibility.confirmMembersOnly.tokensNotice	ファイル共有・サイネージ	1	要対応（別の欠陥として報告。陣 A4-7 T9）: 閉鎖中も無条件に表示される（TeamDetailInfo の公開範囲変更の確認文。ファイル共有・サイネージに触れる）
+文言	team_visibility.confirmMembersOnly.tokensNotice	ファイル共有・サイネージ	1	閉鎖中・未取得・取得失敗は描画しない（TeamDetailInfo の公開範囲変更の確認ダイアログの注意書きは範囲外のファイル共有・サイネージだけの説明なので、useExtendedScopeOpen が開のときだけ出す。陣 A4-7 T12）
 文言	tournament.entry.error.TOUR_020	大会	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
 文言	tournament.roster.error.TOUR_064	試合	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
 文言	tournamentFee.pageTitle	大会	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
 動的キー	components/BackgroundColorPicker.vue ${color.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/BaseSidebar.vue ${category.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
-動的キー	components/BaseSidebar.vue ${item.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/BaseSidebar.vue ${itemLabelKey(item)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/DashboardConfigDialog.vue ${row.widget.descriptionKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/DashboardConfigDialog.vue ${row.widget.labelKey}	展開できない	2	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/DashboardConfigDialog.vue ${w.descriptionKey}	展開できない	2	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/DashboardConfigDialog.vue ${w.labelKey}	展開できない	2	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/DashboardWidgetList.vue ${w.descriptionKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/DashboardWidgetList.vue ${w.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
-動的キー	components/FeatureDisplaySettingsPanel.vue ${FEATURE_DISPLAY_LABELS[feature.featureKey]??feature.featureKey}	展開できない	3	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/FeatureDisplaySettingsPanel.vue ${featureDisplayLabelKey(featureKey,extendedScopeOpen.value)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/ScopeDashboard.vue ${w.descriptionKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/ScopeDashboard.vue ${w.labelKey}	展開できない	2	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/ScopeDeniedEntry.vue ${errorKey??'common.supporterEntry.loadFailed'}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
@@ -461,7 +461,7 @@
 動的キー	components/todo/TodoStatusLabelSelect.vue <数え合わせ 参照 t: 値として使う>	展開できない	2	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
 動的キー	components/widgets/WidgetPersonalEffort.vue ${key}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	composables/useAccountSecurity.ts ${registerError.value}	展開できない	3	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
-動的キー	composables/useApi.ts ${key}	展開できない	2	要確認: 展開できない。1 件はサポート閲覧の拒否の通知（入るのは supportAccess.error.notActive と SUPPORT_ACCESS_ERROR_MESSAGES の値）。もう 1 件は変数で、届くキーは未確認
+動的キー	composables/useApi.ts ${key}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	composables/useApi.ts <包み t: 素通しにできない（値として使う）>	展開できない	1	要対応: 翻訳関数の包みを素通しにできない（値として使う・export・既定値・残余の引数・引数の無い呼び出し・展開の引数のどれか）。包みの中の呼び出しに届くキーを示せない
 動的キー	composables/useChatChannelEventListener.ts ${messageKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	composables/useDialogDismissal.ts ${key}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
@@ -524,7 +524,7 @@
 動的キー	pages/use-cases/[slug].vue ${itemasParameters<typeofrt>[0]}	展開できない	4	要確認: 展開できない。tm() で取った配列の要素を rt() で描く（取った部分木は tm() の照合で文言として数えている）
 動的キー	pages/use-cases/[slug].vue ${legacyProseKey('desc')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	pages/use-cases/[slug].vue ${legacyProseKey('detail')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
-動的キー	utils/formTemplateSchema.ts ${message}	展開できない	1	展開できないが、入るのは直前の式の forms.editor.key_required と forms.editor.key_duplicate の 2 つだけ（項目キーの入力検査）
+動的キー	utils/formTemplateSchema.ts ${message}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	utils/resolveApiErrorMessage.ts ${chartKey}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	utils/resolveApiErrorMessage.ts ${loyaltyKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	utils/resolveApiErrorMessage.ts ${tournamentKey}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
