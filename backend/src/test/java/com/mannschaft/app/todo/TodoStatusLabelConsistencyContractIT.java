@@ -13,6 +13,8 @@ import com.mannschaft.app.todo.repository.TodoRepository;
 import com.mannschaft.app.todo.repository.TodoStatusLabelRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -20,15 +22,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -62,8 +70,14 @@ class TodoStatusLabelConsistencyContractIT extends AbstractMySqlIntegrationTest 
     private TodoAssigneeRepository assigneeRepository;
     @Autowired
     private TodoStatusLabelRepository labelRepository;
+    @Autowired
+    private CacheManager cacheManager;
     @PersistenceContext
     private EntityManager em;
+
+    @Autowired private PlatformTransactionManager fixtureTransactionManager;
+    private TeamOrgFixtureHelper.CommittedTeam committedTeam;
+    private String orgSlug;
 
     private Long userId;
     private Long teamId;
@@ -74,9 +88,13 @@ class TodoStatusLabelConsistencyContractIT extends AbstractMySqlIntegrationTest 
     @BeforeEach
     void setUp() {
         String uniq = Long.toString(System.nanoTime(), 36);
-        teamId = insertTeam("LABELSYNC チーム", "lst-" + uniq);
-        orgId = insertOrganization("LABELSYNC 組織", "lso-" + uniq);
-        teamPath = "/api/v1/teams/lst-" + uniq + "/todos";
+        committedTeam = TeamOrgFixtureHelper.commitTeam(fixtureTransactionManager, em, "LABELSYNC チーム");
+        teamId = committedTeam.id();
+        orgSlug = "lso-" + uniq;
+        TransactionTemplate fixtureTx = new TransactionTemplate(fixtureTransactionManager);
+        fixtureTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        orgId = fixtureTx.execute(status -> TeamOrgFixtureHelper.insertOrganization(em, "LABELSYNC 組織", orgSlug));
+        teamPath = "/api/v1/teams/" + committedTeam.slug() + "/todos";
         orgPath = "/api/v1/organizations/" + orgId + "/todos";
         userId = insertUser("labelsync-member@example.com");
         MembershipTestHelper.insertMembership(em, userId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
@@ -87,12 +105,31 @@ class TodoStatusLabelConsistencyContractIT extends AbstractMySqlIntegrationTest 
             saveSystemLabel("着手中", TodoStatusBucket.IN_PROGRESS, 1);
             saveSystemLabel("完了", TodoStatusBucket.COMPLETED, 2);
         }
+        // 共有コンテキストのキャッシュを、今回のトランザクション内で用意したラベルから読み直す。
+        clearSystemDefaultLabelCache();
         setAuth(userId);
     }
 
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+        clearSystemDefaultLabelCache();
+        if (committedTeam != null) {
+            committedTeam.rollbackAndDelete(fixtureTransactionManager, em);
+        }
+        if (orgId != null) {
+            new TransactionTemplate(fixtureTransactionManager).executeWithoutResult(status -> {
+                assertThat(em.createNativeQuery("SELECT id FROM organizations WHERE id=:id AND slug=:slug")
+                        .setParameter("id", orgId).setParameter("slug", orgSlug).getResultList()).hasSize(1);
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "ORGANIZATION", orgId);
+                em.createNativeQuery("DELETE FROM organizations WHERE id=:id AND slug=:slug")
+                        .setParameter("id", orgId).setParameter("slug", orgSlug).executeUpdate();
+            });
+        }
+    }
+
+    private void clearSystemDefaultLabelCache() {
+        Objects.requireNonNull(cacheManager.getCache("systemDefaultLabels")).clear();
     }
 
     @Test
@@ -262,29 +299,4 @@ class TodoStatusLabelConsistencyContractIT extends AbstractMySqlIntegrationTest 
         return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
-    private Long insertTeam(String name, String slug) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("slug", slug)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
-                .setParameter("slug", slug)
-                .getSingleResult()).longValue();
-    }
-
-    private Long insertOrganization(String name, String slug) {
-        em.createNativeQuery(
-                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                                + "supporter_enabled, version, slug, created_at, updated_at) "
-                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, :slug, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("slug", slug)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE slug = :slug")
-                .setParameter("slug", slug)
-                .getSingleResult()).longValue();
-    }
 }
