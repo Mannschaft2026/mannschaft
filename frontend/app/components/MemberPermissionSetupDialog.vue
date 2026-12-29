@@ -34,6 +34,12 @@ const saving = ref(false)
 const permissions = ref<MemberPermissionSetting[]>([])
 /** 表示中の権限を取得したときの表示版。保存に添える。 */
 const view = ref<ExtendedScopeView | null>(null)
+const extendedScopeOpen = useExtendedScopeOpen()
+/**
+ * 注記が範囲外（料金）に触れる従来の文言を出せるか（陣 A4-7 T12）。公開フラグが開で、BE の表示版も CLOSED でないときだけ。
+ * 閉鎖・未取得・取得失敗・表示版との食い違いは閉鎖用の文言にする（fail-closed）。
+ */
+const noteOpen = computed(() => extendedScopeOpen.value && view.value !== 'CLOSED')
 const guideUrl = computed(() =>
   props.scopeType === 'TEAM'
     ? `/teams/${props.slug}/guide`
@@ -176,8 +182,8 @@ onMounted(checkInitialSetup)
         />
       </div>
     </div>
-    <p class="mt-4 text-sm text-surface-600 dark:text-surface-300">
-      {{ t('scopeGuide.setup.note') }}
+    <p class="mt-4 text-sm text-surface-600 dark:text-surface-300" data-testid="member-permission-setup-note">
+      {{ noteOpen ? t('scopeGuide.setup.note') : t('scopeGuide.setup.note_closed') }}
       <NuxtLink :to="guideUrl" class="ml-1 text-primary underline" @click="dismiss">
         {{ t('scopeGuide.setup.guideLink') }}
       </NuxtLink>

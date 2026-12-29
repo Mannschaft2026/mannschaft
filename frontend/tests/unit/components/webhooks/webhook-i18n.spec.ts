@@ -27,7 +27,7 @@ mockNuxtImport('useNotification', () => () => notice)
 const endpoint = {
   id: 1, scopeType: 'TEAM', scopeId: 42, name: '通知先', url: 'https://example.com/hook', isActive: true,
   description: null, timeoutMs: 5000, eventTypes: ['team.member.joined', 'team.member.left'], createdAt: '2026-12-01T00:00:00',
-  lastDeliveredAt: null, failureCount: 0,
+  lastDeliveredAt: null, failureCount: 0, autoDisabledAt: null,
 }
 const incoming = { id: 2, name: '受け口', token: 'dummy-token', isActive: false, createdAt: '2026-12-01T00:00:00' }
 const apiKey = { id: 3, name: '連携キー', keyPrefix: 'mft_1', scopePermission: 'READ_ONLY', isActive: true, expiresAt: null, lastUsedAt: null }
@@ -76,7 +76,7 @@ afterEach(() => {
 
 describe('送信Webhook', () => {
   it('配信ログの成功・失敗・応答なしとリトライの結果を日本語で出す', async () => {
-    const delivery = { endpointId: 1, eventType: 'team.member.joined', durationMs: null, sentAt: '2026-12-01T00:00:00' }
+    const delivery = { endpointId: 1, eventType: 'team.member.joined', failureReason: null, retryCount: 0, nextAttemptAt: null, durationMs: null, sentAt: '2026-12-01T00:00:00' }
     api.getDeliveries.mockResolvedValue({ data: [
       { ...delivery, id: 1, statusCode: 200, status: 'SUCCESS' },
       { ...delivery, id: 2, statusCode: null, status: 'FAILED' },
@@ -88,7 +88,7 @@ describe('送信Webhook', () => {
     expect(text()).toMatch(/成功.*HTTP 200.*失敗.*応答なし/)
     api.retryDelivery.mockResolvedValueOnce({})
     await click('リトライ')
-    expect(notice.success).toHaveBeenLastCalledWith('配信をリトライしました')
+    expect(notice.success).toHaveBeenLastCalledWith('リトライを受け付けました')
     api.retryDelivery.mockImplementationOnce(failing)
     await click('リトライ')
     expect(notice.error).toHaveBeenLastCalledWith('リトライに失敗しました')
@@ -149,6 +149,10 @@ it.each<[string, Component, string, string[]]>([
   await submit()
   await vi.waitFor(() => errors.forEach((message) => expect(text()).toContain(message)))
   expect(text()).not.toContain('Invalid')
+  for (const [name, message] of [['あ'.repeat(101), '100文字以内で入力してください'], [' \u3000', '名前は必須です']] as const) {
+    await wrapper!.get('form input').setValue(name)
+    await vi.waitFor(() => expect(text()).toContain(message))
+  }
 })
 
 // 表示言語の切替は毎回、その言語のファイル一式の読み込みを伴う。混んだ環境では既定の5秒を超えるため、上限を延ばす

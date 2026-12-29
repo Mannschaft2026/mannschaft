@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * SLA 超過チェックバッチが、期限切れのインシデントを状態ごとに正しく検出するかの検証（F07.6 §3・§5）。
  *
- * <p>検出の SQL は JdbcTemplate の直書きのため、実 MySQL でバッチを動かして確かめる。</p>
+ * <p>期限は UTC で保存されるため、時差のずれを含めて実 MySQL でバッチを動かして確かめる。</p>
  */
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -66,6 +66,30 @@ class IncidentSlaBatchServiceIT extends AbstractMySqlIntegrationTest {
 
         assertThat(incidentRepository.findById(overdueId).orElseThrow().getIsSlaBreached()).isEqualTo(breached);
         assertThat(incidentRepository.findById(withinDeadlineId).orElseThrow().getIsSlaBreached()).isFalse();
+    }
+
+    @ParameterizedTest(name = "{0}: 期限が現在から {1} 分 → 超過フラグ {2}")
+    @CsvSource({
+            "REPORTED, 60, false",
+            "REPORTED, 480, false",
+            "REPORTED, 600, false",
+            "REPORTED, -1, true",
+            "REPORTED, -60, true",
+            "REOPENED, 60, false",
+            "REOPENED, 480, false",
+            "REOPENED, 600, false",
+            "REOPENED, -1, true",
+            "REOPENED, -60, true"
+    })
+    @DisplayName("超過になるのは期限を過ぎてからで、期限前は時差の幅の内でも超過にならない")
+    void 期限の境目で超過を判定する(IncidentStatus status, long minutesFromNow, boolean breached) {
+        Long id = saveIncident(status, LocalDateTime.now().plusMinutes(minutesFromNow));
+
+        batchService.runSlaCheck();
+        em.flush();
+        em.clear();
+
+        assertThat(incidentRepository.findById(id).orElseThrow().getIsSlaBreached()).isEqualTo(breached);
     }
 
     private Long saveIncident(IncidentStatus status, LocalDateTime slaDeadline) {
