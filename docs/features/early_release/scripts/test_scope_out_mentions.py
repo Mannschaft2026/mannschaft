@@ -1234,6 +1234,35 @@ class WordsInTest(unittest.TestCase):
         self.assertEqual(som.words_in("ファイル共有とマイファイル"), ["ファイル共有", "マイファイル"])
         self.assertEqual(som.words_in("ファイル共有と、予定・ファイル"), ["ファイル共有", "ファイル"])
 
+    def test_除外語に重なる範囲外の複合語は消さない(self):
+        # Codex 検分 P2: 除外語を文字列から先に消すと、除外語に重なる範囲外の複合語まで消えていた。
+        self.assertEqual(som.words_in("共有ファイルを選択"), ["共有ファイル"])
+        self.assertEqual(som.words_in("共有ファイル名"), ["共有ファイル"])
+        self.assertEqual(som.words_in("マイファイルを選択"), ["マイファイル"])
+
+    def test_範囲内の語と範囲外の語が並ぶ(self):
+        self.assertEqual(som.words_in("添付ファイルとファイル共有"), ["ファイル共有"])
+        self.assertEqual(som.words_in("ファイル名と、予定・ファイル"), ["ファイル"])
+        self.assertEqual(som.words_in("予約投稿と店舗の予約"), ["予約", "店舗"])
+
+    def test_除外語に重なる範囲外の語の総当たり(self):
+        # 範囲外の語 w と除外語 x が重なって並ぶ全ての形（w の末尾と x の先頭、x の末尾と w の先頭が共通する）で、
+        # w が除外語に丸ごと含まれない限り w は数える。
+        for w in som.WORDS:
+            for x in som.WORD_EXCLUSIONS:
+                for k in range(1, min(len(w), len(x))):
+                    for text in ([w + x[k:]] if w.endswith(x[:k]) else []) + ([x + w[k:]] if x.endswith(w[:k]) else []):
+                        if w in x:
+                            continue
+                        with self.subTest(word=w, exclusion=x, text=text):
+                            self.assertIn(w, som.words_in(text))
+            for x in som.WORD_EXCLUSIONS:
+                if w in x:
+                    continue
+                with self.subTest(word=w, exclusion=x, joined=True):
+                    self.assertIn(w, som.words_in(x + w))
+                    self.assertIn(w, som.words_in(w + x))
+
 
 
 class ReconcileRefsTest(unittest.TestCase):

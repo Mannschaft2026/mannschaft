@@ -105,7 +105,7 @@ WORDS = {
     "修繕": "repairplan", "物件": "property", "住民": "resident", "チケット": "ticket",
     "電子印鑑": "seal",
 }
-# 語を含むが範囲内の機能を指す複合語（数える前に取り除く）。
+# 語を含むが範囲内の機能を指す複合語（この出現の内側にある語は数えない。位置で判定し、文字列からは消さない）。
 #   予約投稿・予約配信・予約送信・予約公開・予約日時: タイムライン・ブログ・お知らせの公開時刻の指定（範囲内）
 #   予約語・予約済み: スラッグの使用禁止語（予約機能ではない）
 #   出欠募集: 予定の出欠の回収（範囲内の schedule。募集機能 recruitment ではない）
@@ -122,17 +122,29 @@ WORD_EXCLUSIONS = ("予約投稿", "予約配信", "予約送信", "予約公開
 # 押印（回覧板の押印は範囲内）。
 
 
+def _spans(text, word):
+    """text の中の word の出現の [開始, 終了) の一覧（重なる出現も数える）。"""
+    out, k = [], text.find(word)
+    while k >= 0:
+        out.append((k, k + len(word)))
+        k = text.find(word, k + 1)
+    return out
+
+
+def _inside(span, spans):
+    return any(a <= span[0] and span[1] <= b for a, b in spans)
+
+
 def words_in(text):
-    """text に含まれる範囲外の語（WORDS の順）。範囲内の複合語を除いてから照合し、長い語に含まれる短い語（ファイル共有 の
-    ファイル など）は、長い語の外に現れたときだけ数える。"""
-    for x in WORD_EXCLUSIONS:
-        text = text.replace(x, "")
+    """text に含まれる範囲外の語（WORDS の順）。出現の位置で判定する（文字列から先に消さない）。
+    語の出現は、(1) 範囲内の複合語（WORD_EXCLUSIONS）の出現の内側にあるか、(2) その語を含む長い範囲外の語（ファイル共有 の
+    ファイル など）の出現の内側にあるときは数えない。除外語は語を丸ごと含むときだけ効くので、除外語に重なる範囲外の複合語
+    （共有ファイルを選択 の 共有ファイル）は消えない（陣 A4-7 T13・Codex 検分 P2）。"""
+    excluded = [sp for x in WORD_EXCLUSIONS for sp in _spans(text, x)]
     found = []
     for w in WORDS:
-        rest = text
-        for longer in sorted((v for v in WORDS if w in v and v != w), key=len, reverse=True):
-            rest = rest.replace(longer, "")
-        if w in rest:
+        longer = [sp for v in WORDS if w in v and v != w for sp in _spans(text, v)]
+        if any(not _inside(sp, excluded) and not _inside(sp, longer) for sp in _spans(text, w)):
             found.append(w)
     return found
 
