@@ -134,18 +134,6 @@ jobs:
           scripts/task-list-procedure-docs.test.mjs
           scripts/completion-evidence-ledger.test.mjs
 
-      # 先行リリース戦役（陣 A4-7 T9）: 範囲外の言及の番人（scope_out_mentions.py）が .vue / .ts を構文解析する依存
-      # （TypeScript・@vue/compiler-sfc。版は frontend/package-lock.json と同じに固定し、check_versions.mjs が食い違いを赤にする）。
-      # 番人の単体テストは下の「ページ棚卸しの整合」の discover でも走るので、その前に入れる。lockfile と食い違えば npm ci が
-      # 落ちる。install スクリプトは走らせない。high 以上の脆弱性は frontend と同じく門番として赤（docs/security/04 §4）。
-      - name: "[Harness] 先行リリースの番人の構文解析の依存"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
-        timeout-minutes: 5
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund --prefix docs/features/early_release/scripts/ast
-          node docs/features/early_release/scripts/ast/check_versions.mjs
-          npm audit --audit-level=high --prefix docs/features/early_release/scripts/ast
-
       # 先行リリース戦役（陣 A4-0）: FE 全ページの範囲内／範囲外の正本（scope-in-routes.txt / scope-out-routes.txt）が
       # 現在のページ構成と一致し、全ページがちょうど一方に属することを検査する（ページの追加・削除で再生成漏れを赤にする）。
       - name: "[Harness] 先行リリースのページ棚卸しの整合"
@@ -212,11 +200,23 @@ jobs:
           python3 docs/features/early_release/scripts/scope_in_closed_links.py --check
           python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_scope_in_closed_links.py' -v
 
+      # 先行リリース戦役（陣 A4-7 T9）: 範囲外の言及の番人（scope_out_mentions.py）が .vue / .ts を構文解析する依存
+      # （TypeScript・@vue/compiler-sfc。版は frontend/package-lock.json と同じに固定し、check_versions.mjs が食い違いを赤にする）。
+      # lockfile と食い違えば npm ci が落ちる。install スクリプトは走らせない。high 以上の脆弱性は frontend と同じく門番として赤
+      # （docs/security/04 §4）。
+      - name: "[Harness] 先行リリースの番人の構文解析の依存"
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        timeout-minutes: 5
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix docs/features/early_release/scripts/ast
+          node docs/features/early_release/scripts/ast/check_versions.mjs
+          npm audit --audit-level=high --prefix docs/features/early_release/scripts/ast
+
       # 先行リリース戦役（陣 A4-7 T9 / AC-14）: 範囲外の機能への言及（範囲内ページから届く i18n キーの訳に範囲外の語、
       # 展開できない動的キー、BE カタログの印の漏れ、範囲内が参照する範囲外の権限名＝S5d の凍結表）が、凍結台帳
       # scope-out-mentions.tsv と完全一致することを検査する（新しい言及も、直したのに台帳から消さない陳腐化も赤）。
-      # 台帳は現状を写したもので、上限・基準線で緩める仕組みは持たない。単体テストは「ページ棚卸しの整合」の discover でも
-      # 走るが、失敗箇所を分けるため明示する。
+      # 台帳は現状を写したもので、上限・基準線で緩める仕組みは持たない。単体テストはこの手順だけで流す（「ページ棚卸しの整合」の
+      # run_light_tests.py は除く。失敗をこの手順の名前で示すため）。実リポジトリの全走査は --check と単体テストの 1 回ずつ。
       - name: "[Harness] 先行リリースの範囲外の言及の凍結台帳"
         if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         timeout-minutes: 5

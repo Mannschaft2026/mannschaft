@@ -744,9 +744,10 @@ COLLECTION_CASES = [
     ("P2-2 引数をそのまま渡さない包みは素通しにしない",
      "const t = (key: string) => tm(key + '.title')\nconst v = t('guide')\n",
      {}, ["${key}.title"]),
+    # 8 回目: 素通しにできない包みの中の呼び出しは、変数の動的キーでなく「要対応」の行にする
     ("包みを値として渡すなら素通しにしない",
      "const tr = (key: string) => tm(key)\nconst v = tr('guide.title')\nuse(tr)\n",
-     {}, ["${key}"]),
+     {}, ["<包み tr: 素通しにできない（値として使う）>"]),
     ("P2-3 計算プロパティのあるオブジェクトは確定しない",
      "const cfg = { key: 'plain.ok', [k]: 'empty' }\nconst v = t(cfg.key)\n", {}, ["${cfg.key}"]),
     ("getter のあるオブジェクトは確定しない",
@@ -834,9 +835,32 @@ COLLECTION_CASES = [
     ("te・rt・$t も翻訳関数",
      "const v = te(`${p}.x`) && rt(`${q}.y`) && $t(`${r}.z`)\n",
      {}, ["${p}.x", "${q}.y", "${r}.z"]),
+    # --- Codex 検分 8 回目: 数えずに外す経路を 0 にする（外すなら要対応の行） ---
+    ("引数の無い翻訳関数の呼び出しは要対応の行", "const v = t()\n", {}, ["<引数の無い呼び出し t>"]),
+    ("先頭が展開の翻訳関数の呼び出しは要対応の行", "const v = t(...args)\n", {}, ["<展開の引数 t(...args)>"]),
+    ("添字で取り出した翻訳関数", "const i18n = useI18n()\nconst v = i18n['t']('guide.intro')\n", {"guide.intro": "試合"}, []),
+    ("添字で取り出した翻訳関数の解けない呼び出しは動的キー", "const v = useI18n()['tm'](props.k)\n", {}, ["${props.k}"]),
 ]
 # 分割代入の t と衝突しないよう、前置きの `const { t, te, tm, rt } = useI18n()` を付けずに流す包みの形
 WRAPPER_CASES = [
+    # --- Codex 検分 8 回目 P2-2: 素通しにする条件（全ての参照が呼び出し・第 1 引数が実際にあり展開でない・既定値も残余も無い・
+    #     export しない）。1 つでも欠ければ、包みの中の呼び出しを要対応の行にする。呼び出し側に書いた 'guide.intro' は
+    #     翻訳関数に渡さない文字列として数える ---
+    ("P2-2 既定値のある包みを引数なしで呼ぶ（Codex の例）",
+     "const { t } = useI18n()\nconst tr = (key = props.k) => t(key)\nconst v = tr()\n",
+     {}, ["<包み tr: 素通しにできない（引数の無い呼び出し・既定値）>"]),
+    ("P2-2 包みを展開の引数で呼ぶ（Codex の例）",
+     "const { t } = useI18n()\nconst tr = (key: string) => t(key)\nconst v = tr(...args)\n",
+     {}, ["<包み tr: 素通しにできない（展開の引数）>"]),
+    ("残余の引数の包み",
+     "const { t } = useI18n()\nconst tr = (...key: string[]) => t(key)\nconst v = tr('guide.intro')\n",
+     {"guide.intro": "試合"}, ["<包み tr: 素通しにできない（残余の引数）>"]),
+    ("export した包み",
+     "const { t } = useI18n()\nexport const tr = (key: string) => t(key)\nconst v = tr('guide.intro')\n",
+     {"guide.intro": "試合"}, ["<包み tr: 素通しにできない（export）>"]),
+    ("既定値は包みの他の引数でも素通しにしない",
+     "const { t } = useI18n()\nconst tr = (key: string, p = {}) => t(key, p)\nconst v = tr('guide.intro')\n",
+     {"guide.intro": "試合"}, ["<包み tr: 素通しにできない（既定値）>"]),
     ("翻訳関数の包みの中の素通しは呼び出し側で照合する",
      "const tt = useNuxtApp().$i18n\nconst t = (key: string) => tt.t(key)\nconst v = t('guide.intro') + t(props.k)\n",
      {"guide.intro": "試合"}, ["${props.k}"]),
@@ -848,6 +872,37 @@ WRAPPER_CASES = [
      {"guide.steps.step2": "共有ファイル"}, []),
 ]
 TEMPLATE_CASES = [
+    # --- Codex 検分 8 回目 P2-1: ディレクティブを @vue/compiler-sfc の正規化どおりの意味の形にそろえる ---
+    ("P2-1 属性名だけの :keypath は同じ名前の式（Codex の例）",
+     # 連結にして、文字列の数え上げ（census）では拾えないようにする
+     '<script setup lang="ts">\nconst keypath = \'guide.\' + \'intro\'\n</script>\n<template><i18n-t :keypath /></template>\n',
+     {"guide.intro": "試合"}, []),
+    ("属性名だけの :keypath が解けなければ動的キー",
+     '<template><i18n-t :keypath /></template>\n', {}, ["${keypath}"]),
+    ("属性名だけの v-bind はキャメルケースの名前の式（i18n-t の :keypath と同じ扱い）",
+     '<script setup lang="ts">\nconst keyPath = \'guide.\' + \'intro\'\n</script>\n<template><p :key-path /><p>{{ t(keyPath) }}</p></template>\n',
+     {"guide.intro": "試合"}, []),
+    ("i18n-t の一括の束縛は要対応",
+     '<template><i18n-t v-bind="opts" /></template>\n', {}, ['<読めない形: i18n-t の一括の束縛 v-bind="opts">']),
+    ("i18n-t の動的な引数は要対応",
+     '<template><I18nT :[name]="k" /></template>\n', {}, ["<読めない形: i18n-t の動的な引数 :[name]>"]),
+    ("動的な引数の式も読む",
+     '<template><p :[t(\'guide.intro\')]="x" /></template>\n', {"guide.intro": "試合"}, []),
+    ("動的なスロットの名前の式も読む",
+     '<template><X><template #[t(\'guide.intro\')]="{ it }">{{ it }}</template></X></template>\n', {"guide.intro": "試合"}, []),
+    ("一括の束縛の式は読む（i18n-t 以外）",
+     '<template><p v-bind="{ title: t(\'guide.intro\') }" /></template>\n', {"guide.intro": "試合"}, []),
+    ("式の要るディレクティブに式が無ければ要対応",
+     '<template><p v-if /></template>\n', {}, ["<読めない形: v-if の式が無い>"]),
+    ("読めない v-for は要対応",
+     '<template><p v-for="x">{{ t(x) }}</p></template>\n', {}, ['<読めない形: v-for="x">', "${x}"]),
+    ("HTML 以外のテンプレートは要対応",
+     '<template lang="pug">p {{ t(\'guide.intro\') }}</template>\n', {}, ["<読めない形: テンプレートの lang=pug>"]),
+    ("外部ファイルのテンプレート・スクリプトは要対応",
+     '<template src="./x.html"></template>\n<script src="./x.ts"></script>\n', {},
+     ["<読めない形: 外部ファイルの script src>", "<読めない形: 外部ファイルの template src>"]),
+    ("式の無いイベント・v-else・v-cloak・v-once・式の無いスロットは読むものが無い",
+     '<template><X><template #default><p v-if="a" @click.stop v-cloak v-once /><p v-else /></template></X></template>\n', {}, []),
     ("i18n-t の静的な keypath（1 語を含む）",
      '<template><i18n-t keypath="guide.intro" /><i18n-t keypath="empty" /></template>\n',
      {"guide.intro": "試合", "empty": "有料"}, []),
@@ -918,6 +973,10 @@ REF_CASES = [
      "let translate: Translate | undefined\nconst i18n = useI18n()\ntranslate = i18n.t\nif (!translate) f()\n"
      "if (translate) translate('a')\nconst ok = translate && translate('b')\n",
      {("alias", "translate"): 1, ("call", "t"): 2}),
+    ("引数の無い呼び出し・展開の引数も呼び出しとして数える",
+     "const { t } = useI18n()\nt(); t(...a)\n", {("alias", "t"): 1, ("call", "t"): 2}),
+    ("添字で取り出した翻訳関数の呼び出し",
+     "const i18n = useI18n()\ni18n['t']('a'); foo(i18n['te'])\n", {("call", "t"): 1, ("value", "i18n.te"): 1}),
     ("宣言の無い名前（テンプレートの $t）は名前で数える",
      "$t('a'); $tm('b'); foo($te)\n", {("call", "t"): 1, ("call", "tm"): 1, ("value", "$te"): 1}),
 ]

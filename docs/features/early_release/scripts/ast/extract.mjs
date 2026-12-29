@@ -46,25 +46,56 @@ const usedRules = new Set();
 // .vue → 仮想の TS ファイル
 // ---------------------------------------------------------------------------------------------
 
+// テンプレートは @vue/compiler-sfc の解析結果を、コンパイラの正規化（transformBind など）と同じ意味の形にそろえてから
+// 仮想の TS に書き出す。読めない形は UNREADABLE の呼び出しにして台帳の「要対応」の行へ送る（黙って飛ばす経路は無い）。
+//   属性（静的）: keypath は keypath の呼び出し、それ以外は文字列の数え上げ（census）
+//   v-bind:x="e"・:x="e"・.x="e" → (e)。属性名だけの :x は、コンパイラと同じく x をキャメルケースにした名前の式
+//   動的な引数 :[a]="e"・@[a]="e"・#[a]="p" → 引数の式 (a) も読む。i18n-t の要素では keypath かを示せないので要対応
+//   v-bind="obj"（一括の束縛） → (obj)。i18n-t の要素では keypath かを示せないので要対応
+//   v-on:x="e"・@x="e" → (($event) => { e })。式の無い @x.stop は読むものが無い
+//   v-slot / #x="p" → 子を ((p) => { ... }) で包む。式の無い #x は引数の無い関数
+//   v-for="v in e" → for (const v of e) { ... }。解析できない v-for は要対応
+//   v-if・v-else-if・v-show・v-model・v-text・v-html・v-memo・カスタムのディレクティブの式 → (e)
+//   式の要るディレクティブに式が無い → 要対応。v-else・v-cloak・v-once・v-pre と、式の無いカスタムのディレクティブは読むものが無い
+//   テンプレート・スクリプトが外部ファイル（src）か、テンプレートが HTML 以外（lang）→ 要対応
+const UNREADABLE = "__UNREADABLE__";
+const I18N_T_TAGS = new Set(["i18n-t", "I18nT", "i18n", "I18n", "i18nt"]);
+const NEEDS_EXP = new Set(["if", "else-if", "show", "model", "text", "html", "memo", "for"]);
+const camelize = (str) => str.replace(/-(\w)/g, (_, c) => (c ? c.toUpperCase() : ""));
+const unreadable = (what) => `${UNREADABLE}(${JSON.stringify(what)});`;
+
 function vueToTs(text, path) {
   const { descriptor, errors } = parseSfc(text, { filename: path, ignoreEmpty: false });
   if (errors.length) throw new Error(`SFC を構文解析できない: ${path}: ${errors[0].message ?? errors[0]}`);
   const parts = [];
-  for (const block of [descriptor.script, descriptor.scriptSetup]) if (block) parts.push(block.content);
-  const statics = [];
-  if (descriptor.template?.ast) {
-    const out = [];
-    for (const child of descriptor.template.ast.children) emitNode(child, out, statics);
-    parts.push(`\n;function __template__() {\n${out.join("\n")}\n}\n`);
+  const top = [];
+  for (const [kind, block] of [["script", descriptor.script], ["script", descriptor.scriptSetup]]) {
+    if (!block) continue;
+    if (block.src) top.push(unreadable(`外部ファイルの ${kind} src`));
+    parts.push(block.content);
   }
+  const statics = [];
+  const tpl = descriptor.template;
+  if (tpl) {
+    if (tpl.src) top.push(unreadable("外部ファイルの template src"));
+    else if (tpl.lang && tpl.lang !== "html") top.push(unreadable(`テンプレートの lang=${tpl.lang}`));
+    else if (!tpl.ast) throw new Error(`テンプレートを構文解析できない: ${path}`);
+    else {
+      const out = [];
+      for (const child of tpl.ast.children) emitNode(child, out, statics);
+      parts.push(`\n;function __template__() {\n${out.join("\n")}\n}\n`);
+    }
+  }
+  if (top.length) parts.push(top.join("\n"));
   return { code: parts.join("\n;\n"), statics };
 }
 
 function emitNode(node, out, statics) {
-  // 1: 要素, 5: {{ }}, 11/9/10: v-for / v-if の構造（解析のみの AST では要素に付く）
+  // 1: 要素, 5: {{ }}。2: 文字・3: コメントは読むものが無い
   if (node.type === 5) { out.push(`(${node.content.content});`); return; }
   if (node.type !== 1) return;
   const inner = [];
+  const isI18nT = I18N_T_TAGS.has(node.tag);
   let vfor = null;
   let slot = null;
   for (const p of node.props) {
@@ -75,23 +106,42 @@ function emitNode(node, out, statics) {
       continue;
     }
     // 7: ディレクティブ
-    const exp = p.exp ? p.exp.content : null;
-    if (p.name === "for") { vfor = p; continue; }
+    let exp = p.exp ? p.exp.content : null;
+    const staticArg = p.arg && p.arg.type === 4 && p.arg.isStatic ? p.arg.content : null;
+    const dynamicArg = p.arg && !staticArg ? p.arg.content ?? p.arg.loc?.source ?? "" : null;
+    if (dynamicArg !== null) {
+      inner.push(`(${dynamicArg});`);
+      if (isI18nT && p.name === "bind") inner.push(unreadable(`i18n-t の動的な引数 ${p.rawName}`));
+    }
+    if (p.name === "for") {
+      if (!p.forParseResult || !p.forParseResult.source) { inner.push(unreadable(`v-for="${exp ?? ""}"`)); continue; }
+      vfor = p;
+      continue;
+    }
     if (p.name === "slot") { slot = p; continue; }
-    if (exp === null) continue;
-    const arg = p.arg && p.arg.type === 4 && p.arg.isStatic ? p.arg.content : null;
-    if (p.name === "bind" && arg === "keypath") inner.push(`${KEYPATH}(${exp});`);
+    if (p.name === "bind" && exp === null) {
+      if (staticArg !== null) exp = camelize(staticArg);  // 属性名だけの :x（Vue 3.4 以降。transformBind と同じ）
+      else { inner.push(unreadable(`${p.rawName} の式が無い`)); continue; }
+    }
+    if (p.name === "bind" && !p.arg && isI18nT) { inner.push(`(${exp});`); inner.push(unreadable(`i18n-t の一括の束縛 v-bind="${exp}"`)); continue; }
+    if (exp === null) {
+      if (NEEDS_EXP.has(p.name)) inner.push(unreadable(`v-${p.name} の式が無い`));
+      continue;  // v-else・v-cloak・v-once・v-pre・式の無い @x・カスタムのディレクティブは読むものが無い
+    }
+    if (p.name === "bind" && staticArg === "keypath") inner.push(`${KEYPATH}(${exp});`);
     else if (p.name === "on") inner.push(`(($event: any) => { ${exp}\n});`);
     else inner.push(`(${exp});`);
   }
   for (const c of node.children) emitNode(c, inner, statics);
   let body = inner.join("\n");
-  if (slot) body = `((${slot.exp ? slot.exp.content : ""}) => {\n${body}\n});`;
+  if (slot) {
+    body = `((${slot.exp ? slot.exp.content : ""}) => {\n${body}\n});`;  // 動的なスロットの名前は上で読んだ
+  }
   if (vfor) {
     const r = vfor.forParseResult;
-    const src = r?.source?.content ?? "undefined";
-    const value = r?.value?.content;
-    const rest = [r?.key?.content, r?.index?.content].filter(Boolean);
+    const src = r.source.content;
+    const value = r.value?.content;
+    const rest = [r.key?.content, r.index?.content].filter(Boolean);
     const head = value ? `for (const ${value} of (${src})) {` : `for (const __v of (${src})) {`;
     body = `${head}\n${rest.map((n) => `let ${n}: any;`).join("\n")}\n${body}\n}`;
   }
@@ -198,6 +248,7 @@ function analyzeFile(sf, rel) {
   const objs = new Set();   // symbol
   const nuxts = new Set();  // useNuxtApp() の戻り値の symbol
   const passthrough = new Set();  // 包みの中の素通しの呼び出しの位置
+  const wrapFail = new Map();  // 素通しにできない包みの中の呼び出しの位置 → 台帳の対象
   const isCall = (n, name) => ts.isCallExpression(n) && ts.isIdentifier(strip(n.expression)) && strip(n.expression).text === name;
   const isObjExpr = (e) => {
     e = strip(e);
@@ -219,6 +270,8 @@ function analyzeFile(sf, rel) {
     }
     // `i18n.t`・`this.$t` など、末尾が翻訳関数の名前のもの（保守側）
     if (ts.isPropertyAccessExpression(e) && T_CALLS.has(e.name.text)) return canonical(e.name.text);
+    if (ts.isElementAccessExpression(e) && ts.isStringLiteralLike(e.argumentExpression) &&
+        T_CALLS.has(e.argumentExpression.text)) return canonical(e.argumentExpression.text);  // `i18n['t']`
     return null;
   };
   // 型が Translate / ComposerTranslation（`| undefined` などとの合併も含む）
@@ -263,15 +316,31 @@ function analyzeFile(sf, rel) {
         if (c && !ts.isCallExpression(strip(n.right))) add(n.left, c);
       }
       // 包み: `const W = (P, ...) => 翻訳関数(P, ...)` / `function W(P, ...) { return 翻訳関数(P, ...) }`
+      // 素通しにするのは、次の全てを満たすときだけ（1 つでも欠ければ、包みの中の呼び出しを要対応の行にする）:
+      //   ファイルの中の参照が全て呼び出し・export しない・宣言が 1 つ・どの呼び出しも第 1 引数が実際にあり展開でない・
+      //   包みの引数に既定値も残余の引数も無い
       const wrap = wrapperOf(n);
       if (wrap) {
-        const { nameId, call, canon } = wrap;
+        const { nameId, fn, call, canon } = wrap;
         const s = symbolOf(nameId);
         const uses = (refs.get(s) ?? []).filter((id) => id !== nameId);
-        const onlyCalls = uses.every((id) => ts.isCallExpression(id.parent) && id.parent.expression === id);
-        if (s && onlyCalls && !exported(nameId.parent) && s.declarations.length === 1) {
+        const callOf = (id) => (ts.isCallExpression(id.parent) && id.parent.expression === id ? id.parent : null);
+        const reasons = [];
+        if (!uses.every(callOf)) reasons.push("値として使う");
+        if (exported(nameId.parent)) reasons.push("export");
+        if (!s || s.declarations.length !== 1) reasons.push("宣言が複数");
+        const sites = uses.map(callOf).filter(Boolean);
+        if (sites.some((c) => !c.arguments.length)) reasons.push("引数の無い呼び出し");
+        if (sites.some((c) => c.arguments.length && ts.isSpreadElement(c.arguments[0]))) reasons.push("展開の引数");
+        if (fn.parameters.some((q) => q.initializer)) reasons.push("既定値");
+        if (fn.parameters.some((q) => q.dotDotDotToken)) reasons.push("残余の引数");
+        const pos = call.getStart(sf);
+        if (!reasons.length) {
           if (funcs.get(s) !== canon) { funcs.set(s, canon); grown = true; }
-          passthrough.add(call.getStart(sf));
+          passthrough.add(pos);
+          wrapFail.delete(pos);
+        } else if (!passthrough.has(pos)) {
+          wrapFail.set(pos, `<包み ${nameId.text}: 素通しにできない（${reasons.join("・")}）>`);
         }
       }
       ts.forEachChild(n, scan);
@@ -295,7 +364,7 @@ function analyzeFile(sf, rel) {
     const arg = call.arguments[0];
     if (!ts.isIdentifier(arg) || symbolOf(arg) !== symbolOf(fn.parameters[0].name)) return null;
     const canon = funcOf(call.expression);
-    return canon ? { nameId, call, canon } : null;
+    return canon ? { nameId, fn, call, canon } : null;
   }
 
   // --- 値の解決 -----------------------------------------------------------------------------
@@ -556,16 +625,29 @@ function analyzeFile(sf, rel) {
   // --- 翻訳関数の呼び出し（取り出し） -------------------------------------------------------
   const calls = [];
   const census = { strings: [], pats: [] };
+  // 翻訳関数の呼び出しは、どれも calls に載せる（解けなければ動的キー。数えずに外す経路は無い）:
+  //   包みの中の素通し → pass（呼び出し側で照合）／素通しにできない包みの中 → 要対応の行
+  //   引数の無い呼び出し・先頭が展開の呼び出し → 要対応の行／UNREADABLE（テンプレートの読めない形）→ 要対応の行
   const collect = (n) => {
-    if (ts.isCallExpression(n) && n.arguments.length && !ts.isSpreadElement(n.arguments[0])) {
+    if (ts.isCallExpression(n)) {
       const callee = strip(n.expression);
       let canon = null, name = null;
       if (ts.isIdentifier(callee) && callee.text === KEYPATH) { canon = "keypath"; name = "keypath"; }
-      else { canon = funcOf(callee); name = ts.isIdentifier(callee) ? callee.text : callee.name?.text; }
+      else if (ts.isIdentifier(callee) && callee.text === UNREADABLE) { canon = "unreadable"; name = UNREADABLE; }
+      else {
+        canon = funcOf(callee);
+        name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text :
+          ts.isElementAccessExpression(callee) ? callee.argumentExpression.text : null;
+      }
       if (canon) {
         const pos = n.getStart(sf);
         const arg = n.arguments[0];
-        if (passthrough.has(pos)) calls.push({ pos, name, canon, pats: null, display: display(arg), pass: true });
+        const row = (display) => calls.push({ pos, name, canon, pats: null, display, pass: false });
+        if (canon === "unreadable") row(`<読めない形: ${arg.text}>`);
+        else if (!arg) row(`<引数の無い呼び出し ${name}>`);
+        else if (ts.isSpreadElement(arg)) row(`<展開の引数 ${n.getText(sf).replace(/\s+/g, "")}>`);
+        else if (passthrough.has(pos)) calls.push({ pos, name, canon, pats: null, display: display(arg), pass: true });
+        else if (wrapFail.has(pos)) row(wrapFail.get(pos));
         else calls.push({ pos, name, canon, pats: resolve(arg, new Set()), display: display(arg), pass: false });
       }
     }
@@ -600,6 +682,8 @@ function analyzeFile(sf, rel) {
       return T_CALLS.has(e.text) ? e.text : null;
     }
     if (ts.isPropertyAccessExpression(e) && T_CALLS.has(e.name.text)) return e.name.text;
+    if (ts.isElementAccessExpression(e) && ts.isStringLiteralLike(e.argumentExpression) &&
+        T_CALLS.has(e.argumentExpression.text)) return e.argumentExpression.text;
     return null;
   };
   for (let changed = true, round = 0; changed && round < 8; round++) {
@@ -641,7 +725,7 @@ function analyzeFile(sf, rel) {
            ts.isSatisfiesExpression(c.parent)) c = c.parent;
     const p = c.parent;
     if (ts.isCallExpression(p) && p.expression === c) {
-      if (p.arguments.length) refRows.push({ pos: p.getStart(sf), name: canonical(canonName), kind: "call" });
+      refRows.push({ pos: p.getStart(sf), name: canonical(canonName), kind: "call" });
       return;
     }
     // 型・有無を確かめるだけ（typeof・!・if や三項演算子の条件・&& の左辺）と、代入の左辺
@@ -673,6 +757,9 @@ function analyzeFile(sf, rel) {
     }
     if (ts.isPropertyAccessExpression(n) && T_CALLS.has(n.name.text)) {
       classify(n, `${exprName(n.expression)}.${n.name.text}`, n.name.text);
+    } else if (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) &&
+               T_CALLS.has(n.argumentExpression.text)) {
+      classify(n, `${exprName(n.expression)}.${n.argumentExpression.text}`, n.argumentExpression.text);
     } else if (ts.isIdentifier(n) && !isPropName(n) && !isDeclName(n)) {
       const s = symbolOf(n);
       // 束縛のある名前は taint で追えたものだけ。束縛の無い名前（テンプレートの $t など）は名前で判る
@@ -682,7 +769,7 @@ function analyzeFile(sf, rel) {
       else if (n.text === "$i18n" || (s && oTaint.has(s))) {
         const p = n.parent;
         const bindsOnly = ts.isVariableDeclaration(p) && p.initializer === n;  // 分割代入・代入は上の taint で追う
-        const member = ts.isPropertyAccessExpression(p) && p.expression === n;  // `$i18n.t` は上、`$i18n.locale` は数えない
+        const member = (ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === n;  // `$i18n.t` は上、`$i18n.locale` は数えない
         if (!bindsOnly && !member) refRows.push({ pos: n.getStart(sf), name: n.text, kind: "value" });
       }
     }

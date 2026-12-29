@@ -18,9 +18,10 @@ class LightDiscoveryTest(unittest.TestCase):
             return subprocess.run([sys.executable, os.path.join(directory, "run_light_tests.py")],
                                   capture_output=True, text=True)
 
-    def test_新規試験は自動発見し画面API試験だけ除く(self):
+    def test_新規試験は自動発見し画面API試験と範囲外の言及の試験だけ除く(self):
         case = "import unittest\nclass T(unittest.TestCase):\n def test_sample(self): %s\n"
         result = self.run_fixture({"test_screen_api_deps.py": case % "self.fail('excluded')",
+                                   "test_scope_out_mentions.py": case % "self.fail('excluded')",
                                    "test_new_feature.py": case % "pass"})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("test_sample (test_new_feature.T.test_sample)", result.stderr)

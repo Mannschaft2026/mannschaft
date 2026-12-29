@@ -1272,6 +1272,14 @@ def default_reason(kind, target, msgs_keys=frozenset()):
 def dynamic_reason(expr):
     """展開できない動的キーの式の形ごとの理由（キー文字列そのものが到達ファイルに書かれていれば、文言として別に数えている）。"""
     tail = "（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）"
+    if expr.startswith("<読めない形"):
+        return ("要対応: テンプレートの番人が読めない形（i18n-t の一括の束縛・動的な引数、式の無いディレクティブ、"
+                "解析できない v-for、外部ファイル・HTML 以外のテンプレート）。キーかを示せない")
+    if expr.startswith("<包み"):
+        return ("要対応: 翻訳関数の包みを素通しにできない（値として使う・export・既定値・残余の引数・引数の無い呼び出し・"
+                "展開の引数のどれか）。包みの中の呼び出しに届くキーを示せない")
+    if expr.startswith("<引数の無い呼び出し") or expr.startswith("<展開の引数"):
+        return "要対応: 翻訳関数の呼び出しの第 1 引数が無いか展開で、キーを示せない"
     if "${" not in expr and not KEY_TEXT_RE.fullmatch(expr):
         return "要対応: 翻訳関数の引数の文字列に、キーに使わない文字（許可リスト [A-Za-z0-9_.-] の外）がある"
     if expr.startswith("<数え合わせ") and "値として使う" in expr:
