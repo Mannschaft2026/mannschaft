@@ -183,7 +183,7 @@ const indentStyle = computed(() => {
     @contextmenu="onContextMenu"
   >
     <!-- システムメッセージ -->
-    <div v-if="message.isSystem" class="py-1 text-center text-xs text-surface-400">
+    <div v-if="message.isSystem" class="py-1 text-center text-xs text-surface-400 [overflow-wrap:anywhere]">
       {{ message.body }}
     </div>
 
@@ -206,7 +206,7 @@ const indentStyle = computed(() => {
       />
       <div class="min-w-0 flex-1">
         <div class="flex items-baseline gap-2">
-          <span class="text-sm font-semibold">{{ message.sender?.displayName || $t('chat.message.unknownSender') }}</span>
+          <span class="text-sm font-semibold [overflow-wrap:anywhere]">{{ message.sender?.displayName || $t('chat.message.unknownSender') }}</span>
           <span class="text-xs text-surface-400">{{ relativeTime(message.createdAt) }}</span>
         </div>
         <ChatInviteCard
@@ -235,21 +235,21 @@ const indentStyle = computed(() => {
         />
         <div class="min-w-0 flex-1">
           <div class="flex items-baseline gap-2">
-            <span class="text-sm font-semibold">{{ message.sender?.displayName || $t('chat.message.unknownSender') }}</span>
+            <span class="text-sm font-semibold [overflow-wrap:anywhere]">{{ message.sender?.displayName || $t('chat.message.unknownSender') }}</span>
             <span class="text-xs text-surface-400">{{ relativeTime(message.createdAt) }}</span>
             <span v-if="message.isEdited" class="text-xs text-surface-300">{{ $t('chat.message.edited') }}</span>
             <i v-if="message.isPinned" class="pi pi-thumbtack text-xs text-amber-500" />
           </div>
 
           <!-- 転送元 -->
-          <div v-if="message.forwardedFrom" class="mb-1 rounded border-l-2 border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-800 px-2 py-1 text-xs text-surface-500 dark:text-surface-400">
+          <div v-if="message.forwardedFrom" class="mb-1 rounded border-l-2 border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-800 px-2 py-1 text-xs text-surface-500 dark:text-surface-400 [overflow-wrap:anywhere]">
             <span class="font-medium">{{ message.forwardedFrom.sender?.displayName }}</span>
             <span v-if="message.forwardedFrom.channelName"> in #{{ message.forwardedFrom.channelName }}</span>
             <p class="mt-0.5">{{ message.forwardedFrom.body }}</p>
           </div>
 
           <!-- 本文 -->
-          <p class="whitespace-pre-wrap text-sm leading-relaxed">{{ message.body }}</p>
+          <p class="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">{{ message.body }}</p>
 
           <!-- 添付ファイル -->
           <div v-if="message.attachments.length > 0" class="mt-1 flex flex-wrap gap-2">
@@ -259,7 +259,7 @@ const indentStyle = computed(() => {
               :href="att.url"
               target="_blank"
               rel="noopener"
-              class="inline-flex items-center gap-1 rounded border border-surface-300 dark:border-surface-600 px-2 py-1 text-xs text-primary hover:bg-surface-50 dark:hover:bg-surface-800"
+              class="inline-flex items-center gap-1 rounded border border-surface-300 dark:border-surface-600 px-2 py-1 text-xs text-primary [overflow-wrap:anywhere] hover:bg-surface-50 dark:hover:bg-surface-800"
             >
               <i class="pi pi-file" />
               {{ att.fileName }}
