@@ -108401,6 +108401,16 @@
         "responses": {
           "204": {
             "description": "削除成功"
+          },
+          "409": {
+            "description": "公開予約と競合（SHIFT_018）または公開済み・アーカイブ済みの親シフト表（SHIFT_012）。両方に該当する場合は SHIFT_018 を返す",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       },

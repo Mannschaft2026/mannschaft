@@ -24,6 +24,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -201,6 +202,8 @@ class ChatAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
     /** 存在しない ID を指すための十分大きい値。 */
     private static final long ABSENT_ID = 9_999_999L;
 
+    private TeamOrgFixtureHelper.CommittedTeam committedTeam;
+
     @BeforeEach
     void setUp() {
         ensureDefaultStoragePlans();
@@ -208,7 +211,8 @@ class ChatAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
 
         String uniq = Long.toString(System.nanoTime(), 36);
 
-        teamId = insertTeam("CHATAUTHZ チーム", "ct-" + uniq);
+        committedTeam = TeamOrgFixtureHelper.commitTeam(transactionManager, em, "CHATAUTHZ チーム");
+        teamId = committedTeam.id();
 
         ownerId = insertUser("chatauthz-owner-" + uniq + "@example.com", "ANYONE");
         memberId = insertUser("chatauthz-member-" + uniq + "@example.com", "ANYONE");
@@ -270,6 +274,9 @@ class ChatAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+        if (committedTeam != null) {
+            committedTeam.rollbackAndDelete(transactionManager, em);
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -1301,18 +1308,5 @@ class ChatAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                 .setParameter("dm", dmReceiveFrom)
                 .executeUpdate();
         return MembershipTestHelper.findUserIdByEmail(em, email);
-    }
-
-    private Long insertTeam(String name, String slug) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("slug", slug)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
-                .setParameter("slug", slug)
-                .getSingleResult()).longValue();
     }
 }
