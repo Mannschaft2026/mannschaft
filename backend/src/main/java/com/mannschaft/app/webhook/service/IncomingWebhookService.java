@@ -85,8 +85,8 @@ public class IncomingWebhookService {
     @PlaintextTokenDebt(cmp = "CMP-261125-0945")
     @Transactional
     public ApiResponse<IncomingWebhookTokenResponse> createToken(Long createdBy, CreateIncomingWebhookRequest req) {
-        // 認可: 作成先スコープの ADMIN/DEPUTY_ADMIN のみ発行可能
-        accessControlService.checkAdminOrAbove(createdBy, req.scopeId(), req.scopeType());
+        // 認可: 作成先スコープの ADMIN 本人のみ発行可能
+        accessControlService.checkScopeAdminOnly(createdBy, req.scopeId(), req.scopeType());
 
         // スコープ内トークン数チェック（論理削除済みを除く）
         int count = tokenRepository.countByScopeTypeAndScopeIdAndDeletedAtIsNull(req.scopeType(), req.scopeId());
@@ -123,8 +123,8 @@ public class IncomingWebhookService {
      * @return トークン一覧（tokenはマスク済み）
      */
     public ApiResponse<List<IncomingWebhookTokenResponse>> listTokens(Long actorUserId, String scopeType, Long scopeId) {
-        // 認可: 一覧取得先スコープの ADMIN/DEPUTY_ADMIN のみ閲覧可能（クエリ引数のscopeがそのまま照会対象）
-        accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType);
+        // 認可: 一覧取得先スコープの ADMIN 本人のみ閲覧可能（クエリ引数のscopeがそのまま照会対象）
+        accessControlService.checkScopeAdminOnly(actorUserId, scopeId, scopeType);
 
         // スコープに紐づくトークン一覧を直接取得（論理削除済みを除く）
         List<IncomingWebhookTokenEntity> entities = tokenRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNull(scopeType, scopeId);
@@ -144,7 +144,7 @@ public class IncomingWebhookService {
     public void revokeToken(Long actorUserId, Long id) {
         // ★BOLA対策: pathのidから対象entityを先にfetchし、entity由来のscopeで認可する
         IncomingWebhookTokenEntity entity = findTokenOrThrow(id);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getScopeId(), entity.getScopeType());
+        accessControlService.checkScopeAdminOnly(actorUserId, entity.getScopeId(), entity.getScopeType());
 
         entity.softDelete();
         tokenRepository.save(entity);

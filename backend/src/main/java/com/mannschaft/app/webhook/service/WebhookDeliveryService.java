@@ -76,7 +76,7 @@ public class WebhookDeliveryService {
         // ★BOLA対策: pathのendpointIdから対象entityを先にfetchし、entity由来のscopeで認可する
         WebhookEndpointEntity endpoint = endpointRepository.findById(endpointId)
                 .orElseThrow(() -> new BusinessException(WebhookErrorCode.WEBHOOK_001));
-        accessControlService.checkAdminOrAbove(actorUserId, endpoint.getScopeId(), endpoint.getScopeType());
+        accessControlService.checkScopeAdminOnly(actorUserId, endpoint.getScopeId(), endpoint.getScopeType());
 
         Page<DeliveryLogResponse> logs = deliveryLogRepository
                 .findByEndpointIdOrderByCreatedAtDescIdDesc(endpointId, PageRequests.of(page, size))
@@ -96,12 +96,13 @@ public class WebhookDeliveryService {
         // ★BOLA対策: 配信ログの宛先から求めたscopeで認可する
         RetryTarget target = deliveryQueueRepository.findRetryTargetById(deliveryLogId)
                 .orElseThrow(() -> new BusinessException(WebhookErrorCode.WEBHOOK_001));
-        // 削除済みの宛先は、管理者以外には存在しないものとして扱う
+        // 削除済みの宛先は、ADMIN 本人以外には存在しないものとして扱う
         if ("DELETED".equals(target.getEndpointState())
-                && !accessControlService.isAdminOrAbove(actorUserId, target.getScopeId(), target.getScopeType())) {
+                && !accessControlService.canActAsScopeAdminOnly(
+                        actorUserId, target.getScopeId(), target.getScopeType())) {
             throw new BusinessException(WebhookErrorCode.WEBHOOK_001);
         }
-        accessControlService.checkAdminOrAbove(actorUserId, target.getScopeId(), target.getScopeType());
+        accessControlService.checkScopeAdminOnly(actorUserId, target.getScopeId(), target.getScopeType());
         if (!"ACTIVE".equals(target.getEndpointState())) {
             throw new BusinessException(WebhookErrorCode.WEBHOOK_018);
         }

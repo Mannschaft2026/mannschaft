@@ -3,6 +3,7 @@ package com.mannschaft.app.webhook.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.webhook.repository.WebhookDeliveryLogRepository;
+import com.mannschaft.app.webhook.repository.WebhookDeliveryQueueRepository;
 import com.mannschaft.app.webhook.repository.WebhookEndpointRepository;
 import com.mannschaft.app.webhook.repository.WebhookEndpointRepository.EndpointTarget;
 import com.mannschaft.app.webhook.repository.WebhookEventSubscriptionRepository;
@@ -45,6 +46,8 @@ class WebhookEndpointServiceTest {
     private WebhookEventSubscriptionRepository subscriptionRepository;
     @Mock
     private WebhookDeliveryLogRepository deliveryLogRepository;
+    @Mock
+    private WebhookDeliveryQueueRepository deliveryQueueRepository;
     @Mock
     private SsrfGuard ssrfGuard;
     @Mock

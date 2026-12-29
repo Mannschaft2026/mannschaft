@@ -833,7 +833,7 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"\"TEAMS\"", "\"slack\"", "\"\"", "1", "{}"})
+    @ValueSource(strings = {"\"TEAMS\"", "\"slack\"", "\"\"", "1", "\"1\"", "{}"})
     @DisplayName("deliveryFormat の不正値は作成も更新も400で、何も変わらない")
     void 本文の形式の不正値は400(String json) throws Exception {
         long id = createEndpoint("元", List.of());

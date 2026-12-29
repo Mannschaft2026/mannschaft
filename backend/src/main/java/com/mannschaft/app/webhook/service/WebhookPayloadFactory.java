@@ -24,6 +24,9 @@ import java.util.regex.Pattern;
 @Component
 public class WebhookPayloadFactory {
 
+    /** テスト送信の種別。購読はできず、配信ログにも残らない。 */
+    static final String TEST_EVENT_TYPE = "TEST";
+
     /** 外部との契約なので、アプリの JSON 設定が変わっても形が変わらないよう専用のものを使う。 */
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -44,19 +47,15 @@ public class WebhookPayloadFactory {
      */
     public String create(WebhookEventType type, String scopeType, String scopeName, String scopeSlug,
                          UUID eventId, Instant occurredAt, Long subjectId, String title) {
-        Payload payload = new Payload(eventId.toString(), type.keyFor(scopeType), occurredAt.toString(),
+        return write(new Payload(eventId.toString(), type.keyFor(scopeType), occurredAt.toString(),
                 new Scope(scopeType, scopeName), title == null ? null : new Subject(title),
-                url(type, scopeType, scopeSlug, subjectId));
-        try {
-            return JSON.writeValueAsString(payload);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("Webhook の本文を作れない: eventId=" + eventId, e);
-        }
+                url(type, scopeType, scopeSlug, subjectId)));
     }
 
-    /** テスト送信の本文を作る。 */
+    /** テスト送信の本文を作る。種別は {@link #TEST_EVENT_TYPE}、対象は無し、URL はチームや組織のトップ。 */
     public String createTest(String scopeType, String scopeName, String scopeSlug, UUID eventId, Instant occurredAt) {
-        throw new UnsupportedOperationException();
+        return write(new Payload(eventId.toString(), TEST_EVENT_TYPE, occurredAt.toString(),
+                new Scope(scopeType, scopeName), null, scopeUrl(scopeType, scopeSlug)));
     }
 
     /**
@@ -81,13 +80,25 @@ public class WebhookPayloadFactory {
     }
 
     private String url(WebhookEventType type, String scopeType, String scopeSlug, Long subjectId) {
-        String scopeUrl = baseUrl + ("TEAM".equals(scopeType) ? "/teams/" : "/organizations/")
-                + UriUtils.encodePathSegment(scopeSlug, StandardCharsets.UTF_8);
+        String scopeUrl = scopeUrl(scopeType, scopeSlug);
         return switch (type) {
             case MEMBER_JOINED, MEMBER_LEFT -> scopeUrl + "/members";
             case EVENT_CREATED -> scopeUrl + "/events/" + subjectId;
             case SCHEDULE_UPDATED -> scopeUrl + "/schedule?eventId=" + subjectId;
         };
+    }
+
+    private String scopeUrl(String scopeType, String scopeSlug) {
+        return baseUrl + ("TEAM".equals(scopeType) ? "/teams/" : "/organizations/")
+                + UriUtils.encodePathSegment(scopeSlug, StandardCharsets.UTF_8);
+    }
+
+    private static String write(Payload payload) {
+        try {
+            return JSON.writeValueAsString(payload);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Webhook の本文を作れない: eventId=" + payload.eventId(), e);
+        }
     }
 
     private record Payload(String eventId, String eventType, String occurredAt, Scope scope, Subject subject,
