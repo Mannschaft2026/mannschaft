@@ -23,9 +23,8 @@ RULES = {
     "D-5": ("no cross-domain repository dependency (D-5)", "427c445d-37ce-4d6e-b095-a1733efe209f"),
     "ServiceAPI": ("service API must not expose entities in signature (D-1 API boundary)", "93124b52-f328-4f09-8c4f-6d022519fae2"),
     "AUTHZ_WAVE4": ("public controller endpoints must have an authorization signal (Wave4)", "9ed4737d-c74f-4374-923e-4663d3c9e256"),
-    # CMP-261012-2337 第8ストア。UUID は初回生成（陣立て書 AC-5 の手順5）で実際の値に差し替える。
-    # 試練の時点では仮の UUID で、実ストアの試験はこの UUID のファイルが無いので赤になる。
-    "MONEY_AUTHZ": ("money service methods must not be callable without authorization (CMP-261012-2337)", "00000000-0000-4000-8000-000000002337"),
+    # CMP-261012-2337 第8ストア。UUID は初回生成（陣立て書 AC-5 の手順5）で得た実際の値。
+    "MONEY_AUTHZ": ("money service methods must not be callable without authorization (CMP-261012-2337)", "51f34aa5-95b9-401b-a9fb-a3413dafa0ac"),
 }
 MONEY_ORPHAN_TAIL = " [MONEY-ORPHAN] is a money service method without authorization and without production callers"
 MONEY_ENTRY_MIDDLE = " [MONEY-ENTRY] directly calls unauthorized money service method "
