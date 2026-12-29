@@ -501,6 +501,38 @@
       "generic": "处理失败。请稍后重试"
     },
     "priceRevisions": {
+      "labels": {
+        "productKind": {
+          "PLAN": "套餐",
+          "ADDON": "附加功能"
+        },
+        "productKey": {
+          "FREE": "免费版",
+          "BASIC": "基础版",
+          "FULL": "完整版"
+        },
+        "scopeKind": {
+          "USER": "个人",
+          "TEAM": "团队",
+          "ORG": "组织"
+        },
+        "taxBehavior": {
+          "EXCLUSIVE": "不含税",
+          "INCLUSIVE": "含税"
+        },
+        "status": {
+          "DRAFT": "草稿",
+          "PROVISIONING": "价格准备中",
+          "PROVISION_FAILED": "价格准备失败",
+          "READY": "已就绪",
+          "SCHEDULED": "已排期",
+          "ACTIVE": "生效中",
+          "RETIRED": "已停用",
+          "CANCELLED": "已取消"
+        }
+      },
+      "taxBehaviorHelp": "不含税时输入税前金额，含税时输入包含税费的金额。",
+      "productKeyFallback": "商品键：{key}",
       "todoPriceNotFound": "未找到匹配的 Stripe 价格。请核对商品和价格，然后在此页面重试准备。",
       "todoAttributeMismatch": "Stripe 价格信息不一致。请核对金额、币种、税费和计费周期，准备正确的价格后重试。",
       "createTitle": "创建价格调整",
@@ -526,12 +558,12 @@
       "retryProvisionAction": "重试 Provision",
       "reconcileProvisionAction": "回收 Provision",
       "activateAction": "执行 Activate",
-      "createSuccess": "已创建价格调整（DRAFT）",
+      "createSuccess": "已创建价格调整草稿",
       "provisionSuccess": "已执行 Provision",
       "retryProvisionSuccess": "已重试 Provision",
       "reconcileProvisionSuccess": "已回收 Provision",
       "activateSuccess": "已应用价格调整",
-      "confirmActivate": "要应用此价格调整吗？（仅在所有档位均为 READY 时可执行）",
+      "confirmActivate": "要应用此价格调整吗？（仅在所有档位均已就绪时可执行）",
       "cancelAction": "取消",
       "confirmCancel": "要取消此价格修订吗？取消后无法恢复（已在 Stripe 创建的价格将保留）。",
       "cancelSuccess": "已取消价格修订",
@@ -556,7 +588,7 @@
       "attemptCount": "尝试次数",
       "provisionErrorLabel": "错误内容",
       "backToList": "返回列表",
-      "activateDisabledReason": "所有档位均变为 READY 之前无法执行 Activate",
+      "activateDisabledReason": "所有档位均已就绪之前无法应用",
       "notice": {
         "nextCycle": "现有合同在下一个计费周期之前保持当前价格（不会立即变更）",
         "noSaleOnPartialFailure": "只要有档位的 Provision 失败，就无法按该价格进行新销售或套餐变更"

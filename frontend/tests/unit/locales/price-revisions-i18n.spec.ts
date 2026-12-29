@@ -91,3 +91,28 @@ describe('billing.json — 価格改定管理画面の文言(priceRevisions名�
     }
   })
 })
+
+describe('CMP-261123-1826: 価格改定の区分表示', () => {
+  it.each(LOCALES)('%s: 商品種別・プラン・スコープ・税方式・全状態の表示用訳語がある', (locale) => {
+    const messages = loadBilling(locale).billing?.priceRevisions ?? {}
+    const labels = messages.labels as Record<string, Record<string, string>>
+    const required = {
+      productKind: ['PLAN', 'ADDON'],
+      productKey: ['FREE', 'BASIC', 'FULL'],
+      scopeKind: ['USER', 'TEAM', 'ORG'],
+      taxBehavior: ['EXCLUSIVE', 'INCLUSIVE'],
+      status: ['DRAFT', 'PROVISIONING', 'PROVISION_FAILED', 'READY', 'SCHEDULED', 'ACTIVE', 'RETIRED', 'CANCELLED'],
+    }
+    for (const [group, values] of Object.entries(required)) {
+      for (const value of values) {
+        expect(labels?.[group]?.[value], `${locale}: ${group}.${value}`).toBeTruthy()
+        expect(labels?.[group]?.[value]).not.toBe(value)
+      }
+    }
+    expect(messages.taxBehaviorHelp).toBeTruthy()
+    expect(messages.productKeyFallback).toContain('{key}')
+    for (const key of ['createSuccess', 'confirmActivate', 'activateDisabledReason']) {
+      expect(messages[key], `${locale}: ${key}`).not.toMatch(/DRAFT|READY/)
+    }
+  })
+})

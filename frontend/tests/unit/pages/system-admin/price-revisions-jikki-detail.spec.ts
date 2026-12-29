@@ -3,6 +3,7 @@ import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { defineComponent, h, nextTick } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import { createJaLocaleT } from '../../helpers/localeJson'
+import Tag from 'primevue/tag'
 
 /**
  * 価格改定 詳細画面 — 実機E2E（2026-09-29）で見つかった欠陥の検体。
@@ -184,4 +185,24 @@ describe('価格準備の確認事項', () => {
     const wrapper = await mountPage(rev)
     expect(wrapper.find('[data-testid="provision-recovery-todo"]').exists()).toBe(false)
   })
+})
+
+describe('CMP-261123-1826: 詳細画面の区分値', () => {
+  it('プラン・スコープ・詳細とバンドの状態を日本語の訳語で表示する', async () => {
+    const wrapper = await mountPage(revision('DRAFT'))
+
+    expect(wrapper.text()).toContain('フル')
+    expect(wrapper.text()).toContain('チーム')
+    expect(wrapper.text()).not.toContain('FULL')
+    expect(wrapper.text()).not.toContain('TEAM')
+    const statuses = wrapper.findAllComponents(Tag).map(tag => tag.props('value'))
+    expect(statuses).toEqual(['下書き', '下書き'])
+  })
+  it('価格準備中の補足にも内部状態を表示しない', async () => {
+    const wrapper = await mountPage(revision('PROVISIONING'))
+
+    expect(wrapper.text()).toContain('状態: 価格準備中')
+    expect(wrapper.text()).not.toContain('PROVISIONING')
+  })
+
 })

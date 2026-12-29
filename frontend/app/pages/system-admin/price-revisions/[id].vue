@@ -22,12 +22,13 @@ import Tag from 'primevue/tag'
 
 import type {
   PriceRevisionBandResponse,
+  PriceRevisionProductKind,
   PriceRevisionResponse,
 } from '~/composables/useBillingApi'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const authStore = useAuthStore()
 const billingApi = useBillingApi()
 const notification = useNotification()
@@ -38,6 +39,19 @@ const route = useRoute()
 
 const isAllowed = computed(() => authStore.isSystemAdmin)
 const revisionId = computed(() => String(route.params.id))
+
+const statusLabel = (value: string) => t(`billing.priceRevisions.labels.status.${value}`)
+const scopeKindLabel = (value: string) => t(`billing.priceRevisions.labels.scopeKind.${value}`)
+const taxBehaviorLabel = (value: string) => t(`billing.priceRevisions.labels.taxBehavior.${value}`)
+
+function productKeyLabel(kind: PriceRevisionProductKind, key: string): string {
+  if (kind === 'PLAN' && ['FREE', 'BASIC', 'FULL'].includes(key)) {
+    return t(`billing.priceRevisions.labels.productKey.${key}`)
+  }
+  const dictionaryKey = `billing.features.${key.replaceAll('.', '_')}.name`
+  if (kind === 'ADDON' && te?.(dictionaryKey)) return t(dictionaryKey)
+  return t('billing.priceRevisions.productKeyFallback', { key })
+}
 
 // ============================================================
 // 取得
@@ -391,15 +405,15 @@ function onActivateClick() {
         <section class="grid grid-cols-2 gap-3 rounded-md border border-surface-200 p-4 text-sm dark:border-surface-700 md:grid-cols-4">
           <div>
             <span class="block text-xs text-surface-500">{{ t('billing.priceRevisions.productKey') }}</span>
-            <span>{{ revision.productKey }}</span>
+            <span>{{ productKeyLabel(revision.productKind, revision.productKey) }}</span>
           </div>
           <div>
             <span class="block text-xs text-surface-500">{{ t('billing.priceRevisions.scopeKind') }}</span>
-            <span>{{ revision.scopeKind }}</span>
+            <span>{{ scopeKindLabel(revision.scopeKind) }}</span>
           </div>
           <div>
             <span class="block text-xs text-surface-500">{{ t('billing.priceRevisions.status') }}</span>
-            <Tag :value="revision.status" :severity="statusSeverity(revision.status)" />
+            <Tag :value="statusLabel(revision.status)" :severity="statusSeverity(revision.status)" />
           </div>
           <div>
             <span class="block text-xs text-surface-500">{{ t('billing.priceRevisions.effectiveFrom') }}</span>
@@ -415,7 +429,12 @@ function onActivateClick() {
           <Column :header="t('billing.priceRevisions.bandNo')" field="bandNo" />
           <Column :header="t('billing.priceRevisions.status')">
             <template #body="{ data: row }: { data: PriceRevisionBandResponse }">
-              <Tag :value="row.status" :severity="statusSeverity(row.status)" />
+              <Tag :value="statusLabel(row.status)" :severity="statusSeverity(row.status)" />
+            </template>
+          </Column>
+          <Column :header="t('billing.priceRevisions.taxBehavior')">
+            <template #body="{ data: row }: { data: PriceRevisionBandResponse }">
+              {{ taxBehaviorLabel(row.taxBehavior) }}
             </template>
           </Column>
           <Column :header="t('billing.priceRevisions.amountIncludingTax')" field="amountIncludingTax" />
@@ -450,7 +469,7 @@ function onActivateClick() {
 
         <!-- PROVISIONING 停滞時の reconcile 導線（AC-151） -->
         <p v-if="revision.status === 'PROVISIONING'" class="text-xs text-surface-500">
-          {{ t('billing.priceRevisions.status') }}: PROVISIONING
+          {{ t('billing.priceRevisions.status') }}: {{ statusLabel(revision.status) }}
         </p>
 
         <!-- 操作導線: provision / retry-provision / reconcile-provision / activate -->

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
+import Dropdown from 'primevue/dropdown'
 
 /**
  * 価格改定 管理画面の日時送信値（Codex 検分 P1 指摘3の検体）。
@@ -125,6 +126,44 @@ describe('/system-admin/price-revisions 日時送信値', () => {
     expect(notifyError).toHaveBeenCalledExactlyOnceWith(i18n.t(key))
     expect(notifySuccess).not.toHaveBeenCalled()
     expect(vm.createDialogOpen).toBe(true)
+  })
+
+  it('CMP-261123-1826: 選択肢は訳語で表示し、絞込と作成の API には内部値を送る', async () => {
+    const wrapper = await mountPage()
+    const vm = wrapper.vm as unknown as PageVm
+    await openCreate(vm)
+    const i18n = useNuxtApp().$i18n as { t: (key: string) => string }
+    const groups = [
+      ['pr-filter-status', 'status', 'DRAFT'],
+      ['pr-product-kind', 'productKind', 'PLAN'],
+      ['pr-product-key', 'productKey', 'FULL'],
+      ['pr-scope-kind', 'scopeKind', 'TEAM'],
+      ['pr-tax-mode', 'taxBehavior', 'EXCLUSIVE'],
+    ] as const
+    for (const [id, group, value] of groups) {
+      const target = wrapper.findAllComponents(Dropdown).find(c => c.attributes('id') === id)
+      expect(target, id).toBeDefined()
+      const label = target!.props('optionLabel') as (value: string) => string
+      const key = `billing.priceRevisions.labels.${group}.${value}`
+      expect(label(value)).toBe(i18n.t(key))
+      expect(label(value)).not.toBe(value)
+      target!.vm.$emit('update:modelValue', value)
+      await flushPromises()
+    }
+    expect(wrapper.text()).toContain(i18n.t('billing.priceRevisions.taxBehaviorHelp'))
+    vm.form.effectiveFrom = '2026-09-24T12:00'
+    await flushPromises()
+    vm.bandForm.inputAmount = 1000
+    vm.bandForm.taxCode = 'JP_STANDARD_10'
+    await vm.createPriceRevision()
+
+    expect(createPriceRevision).toHaveBeenCalledWith(expect.objectContaining({
+      productKind: 'PLAN',
+      productKey: 'FULL',
+      scopeKind: 'TEAM',
+      bands: [expect.objectContaining({ taxBehavior: 'EXCLUSIVE' })],
+    }))
+    expect(listPriceRevisions).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'DRAFT' }))
   })
 
   it('DRAFT 作成の effectiveFrom はオフセット付き ISO-8601 で送信され、入力した壁時計を保つ', async () => {
