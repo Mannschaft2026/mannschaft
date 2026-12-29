@@ -25,7 +25,7 @@ final class WebhookSlackBody {
 
     /** 改行などの制御文字・行や段落の区切り・文字の向きを変える記号。本文の行や文字の並びを偽装できる。 */
     private static final Pattern UNSAFE_CHARS =
-            Pattern.compile("[\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]+");
+            Pattern.compile("[\\p{Cc}\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069\\u200E\\u200F\\u061C]+");
 
     private WebhookSlackBody() {
     }

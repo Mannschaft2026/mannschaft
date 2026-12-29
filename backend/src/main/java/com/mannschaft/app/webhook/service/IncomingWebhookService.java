@@ -86,7 +86,7 @@ public class IncomingWebhookService {
     @Transactional
     public ApiResponse<IncomingWebhookTokenResponse> createToken(Long createdBy, CreateIncomingWebhookRequest req) {
         // 認可: 作成先スコープの ADMIN 本人のみ発行可能
-        WebhookScopeTypes.requireValidInput(req.scopeType());
+        WebhookScopeTypes.requireValidInput(req.scopeType(), req.scopeId());
         accessControlService.checkScopeAdminOnly(createdBy, req.scopeId(), req.scopeType());
 
         // スコープ内トークン数チェック（論理削除済みを除く）

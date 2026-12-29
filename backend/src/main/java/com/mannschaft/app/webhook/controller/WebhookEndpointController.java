@@ -3,6 +3,7 @@ package com.mannschaft.app.webhook.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.webhook.service.WebhookEndpointService;
 import com.mannschaft.app.webhook.service.WebhookEndpointService.CreateWebhookEndpointRequest;
 import com.mannschaft.app.webhook.service.WebhookEndpointService.UpdateWebhookEndpointRequest;
@@ -32,6 +33,7 @@ import java.util.List;
  * Outgoing Webhook のエンドポイント登録・照会・更新・削除・テスト送信APIを提供する。
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+@SupportAccessDenied
 @RestController
 @RequestMapping("/api/webhooks/endpoints")
 @RequiredArgsConstructor

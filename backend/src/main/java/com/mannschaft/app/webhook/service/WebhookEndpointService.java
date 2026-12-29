@@ -158,7 +158,7 @@ public class WebhookEndpointService {
     @Transactional
     public ApiResponse<WebhookEndpointCreatedResponse> createEndpoint(Long createdBy, CreateWebhookEndpointRequest req) {
         // 認可: 作成先スコープの ADMIN 本人のみ作成可能
-        WebhookScopeTypes.requireValidInput(req.scopeType());
+        WebhookScopeTypes.requireValidInput(req.scopeType(), req.scopeId());
         accessControlService.checkScopeAdminOnly(createdBy, req.scopeId(), req.scopeType());
 
         List<String> eventTypes = req.eventTypes() != null

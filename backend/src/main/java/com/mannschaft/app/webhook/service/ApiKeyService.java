@@ -128,7 +128,7 @@ public class ApiKeyService {
     @Transactional
     public ApiResponse<ApiKeyIssuedResponse> issueApiKey(Long createdBy, IssueApiKeyRequest req) {
         // 認可: 作成先スコープの ADMIN 本人のみ発行可能
-        WebhookScopeTypes.requireValidInput(req.scopeType());
+        WebhookScopeTypes.requireValidInput(req.scopeType(), req.scopeId());
         accessControlService.checkScopeAdminOnly(createdBy, req.scopeId(), req.scopeType());
 
         // スコープ内APIキー数チェック

@@ -4,6 +4,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.webhook.service.WebhookDeliveryService;
 import com.mannschaft.app.webhook.service.WebhookDeliveryService.DeliveryLogResponse;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
  * Outgoing Webhook の配信ログ照会・リトライAPIを提供する。
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+@SupportAccessDenied
 @RestController
 @RequestMapping("/api/webhooks")
 @RequiredArgsConstructor
