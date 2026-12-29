@@ -73,18 +73,53 @@ interface Account {
   email: string
 }
 const OPERATOR: Account = { label: 'SYSTEM_ADMIN', email: 'e2e-operator@test.mannschaft.local' }
-const ADMIN: Account = { label: 'チーム・組織の管理者（権限あり）', email: 'e2e-admin@test.mannschaft.local' }
-const MEMBER: Account = { label: 'チームの一般メンバー（権限なし）', email: 'e2e-user@test.mannschaft.local' }
-const ORG_MEMBER: Account = { label: '組織の一般メンバー（権限なし）', email: 'e2e-dummy-6@test.mannschaft.local' }
-const OTHER: Account = { label: '他テナントのメンバー', email: 'e2e-dummy-11@test.mannschaft.local' }
+const ADMIN: Account = {
+  label: 'チーム・組織の管理者（権限あり）',
+  email: 'e2e-admin@test.mannschaft.local',
+}
+const MEMBER: Account = {
+  label: 'チームの一般メンバー（権限なし）',
+  email: 'e2e-user@test.mannschaft.local',
+}
+const ORG_MEMBER: Account = {
+  label: '組織の一般メンバー（権限なし）',
+  email: 'e2e-dummy-6@test.mannschaft.local',
+}
+const OTHER: Account = {
+  label: '他テナントのメンバー',
+  email: 'e2e-dummy-11@test.mannschaft.local',
+}
 const MEMBER_USER_ID = 3
 
 /** 範囲外のモジュール名（BE の ModuleExtendedScope の範囲外。開放中のカタログに実在するもの）。 */
-const OUT_MODULE_NAMES = ['決済', '予約管理', 'シフト管理', '備品管理', '大会・トーナメント', 'イベント', '予算管理']
+const OUT_MODULE_NAMES = [
+  '決済',
+  '予約管理',
+  'シフト管理',
+  '備品管理',
+  '大会・トーナメント',
+  'イベント',
+  '予算管理',
+]
 /** 範囲内のモジュール名（閉鎖中のカタログに出るもの）。 */
 const IN_MODULE_NAME = 'ギャラリー'
 /** 範囲外の機能に触れる語（陣立て書 AC-10 の 6 語に、管理画面に残っていた範囲外の語を足したもの）。 */
-const OUT_WORDS = ['試合', 'ファイル', '有料', 'プラン', '料金', '契約', '決済', '予約', 'シフト', '予算', '支払', 'マッチング', 'サイネージ', '店舗']
+const OUT_WORDS = [
+  '試合',
+  'ファイル',
+  '有料',
+  'プラン',
+  '料金',
+  '契約',
+  '決済',
+  '予約',
+  'シフト',
+  '予算',
+  '支払',
+  'マッチング',
+  'サイネージ',
+  '店舗',
+]
 
 /** 範囲外の権限 ID（GET /api/v1/permissions の開放中だけに出る）。 */
 const PERM_SHIFTS = 25 // MANAGE_SHIFTS
@@ -100,7 +135,9 @@ function wordsIn(text: string, words: string[]): string[] {
   return text
     .split('\n')
     .map((line) => line.trim())
-    .flatMap((line) => words.filter((w) => line.includes(w)).map((w) => `${w}: ${line.slice(0, 120)}`))
+    .flatMap((line) =>
+      words.filter((w) => line.includes(w)).map((w) => `${w}: ${line.slice(0, 120)}`),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -112,7 +149,11 @@ const sessionStates = new Map<string, Promise<SessionState>>()
 async function createSession(browser: Browser, account: Account): Promise<SessionState> {
   const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } })
   try {
-    await loginViaApi(await ctx.newPage(), { email: account.email, password: PASSWORD }, { apiBaseUrl: API })
+    await loginViaApi(
+      await ctx.newPage(),
+      { email: account.email, password: PASSWORD },
+      { apiBaseUrl: API },
+    )
     return await ctx.storageState()
   } finally {
     await ctx.close()
@@ -188,7 +229,11 @@ async function openSidebar(page: Page): Promise<ReturnType<Page['getByRole']>> {
   return sidebar
 }
 
-async function withApi<T>(browser: Browser, account: Account, fn: (req: APIRequestContext) => Promise<T>): Promise<T> {
+async function withApi<T>(
+  browser: Browser,
+  account: Account,
+  fn: (req: APIRequestContext) => Promise<T>,
+): Promise<T> {
   const ctx = await browser.newContext({ storageState: await stateOf(browser, account) })
   try {
     return await fn(ctx.request)
@@ -197,12 +242,11 @@ async function withApi<T>(browser: Browser, account: Account, fn: (req: APIReque
   }
 }
 
+/** 応答の error.code。本文が空（401 など）なら undefined。本文が JSON でなければ JSON.parse の例外をそのまま上げる。 */
 async function errorCode(res: APIResponse): Promise<string | undefined> {
-  try {
-    return ((await res.json()) as { error?: { code?: string } }).error?.code
-  } catch {
-    return undefined
-  }
+  const body = await res.text()
+  if (body.trim() === '') return undefined
+  return (JSON.parse(body) as { error?: { code?: string } }).error?.code
 }
 
 // ---------------------------------------------------------------------------
@@ -222,15 +266,24 @@ async function readClosureFlag(browser: Browser): Promise<boolean> {
 /** 閉鎖キーを切り替え、FE サーバーの閉鎖判定（5 秒 TTL）が追従するまで待つ（範囲外ページ /pricing が開放 200・閉鎖 404）。 */
 async function setClosureOpen(browser: Browser, isOpen: boolean): Promise<void> {
   await withApi(browser, OPERATOR, async (req) => {
-    const res = await req.put(`${API}/api/v1/system-admin/feature-flags/${CLOSURE_KEY}`, { data: { isEnabled: isOpen } })
+    const res = await req.put(`${API}/api/v1/system-admin/feature-flags/${CLOSURE_KEY}`, {
+      data: { isEnabled: isOpen },
+    })
     expect(res.status(), `${CLOSURE_KEY} を ${isOpen} に更新`).toBe(200)
   })
   const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } })
   try {
     await expect
       .poll(
-        async () => (await ctx.request.get('/pricing', { headers: { Accept: 'text/html' }, maxRedirects: 0 })).status(),
-        { message: `FE サーバーの閉鎖判定が切り替わる（開放=${isOpen}）`, timeout: 60_000, intervals: [1_000, 2_000] },
+        async () =>
+          (
+            await ctx.request.get('/pricing', { headers: { Accept: 'text/html' }, maxRedirects: 0 })
+          ).status(),
+        {
+          message: `FE サーバーの閉鎖判定が切り替わる（開放=${isOpen}）`,
+          timeout: 60_000,
+          intervals: [1_000, 2_000],
+        },
       )
       .toBe(isOpen ? 200 : 404)
   } finally {
@@ -249,10 +302,20 @@ interface PermissionGroup {
   restrictedByExtendedScope?: boolean
 }
 
-async function teamGroups(req: APIRequestContext): Promise<{ view: string | undefined; groups: PermissionGroup[] }> {
+async function teamGroups(
+  req: APIRequestContext,
+): Promise<{ view: string | undefined; groups: PermissionGroup[] }> {
   const res = await req.get(`${API}/api/v1/teams/${TEAM}/permission-groups`)
   expect(res.status(), 'チームの権限グループ一覧').toBe(200)
-  const body = (await res.json()) as { data: { id: number; name: string; targetRole: string; permissions: (string | { name: string })[]; restrictedByExtendedScope?: boolean }[] }
+  const body = (await res.json()) as {
+    data: {
+      id: number
+      name: string
+      targetRole: string
+      permissions: (string | { name: string })[]
+      restrictedByExtendedScope?: boolean
+    }[]
+  }
   return {
     view: res.headers()[VIEW_HEADER.toLowerCase()],
     groups: body.data.map((g) => ({
@@ -269,7 +332,12 @@ async function ownGroups(req: APIRequestContext): Promise<PermissionGroup[]> {
   return (await teamGroups(req)).groups.filter((g) => g.name.startsWith(RUN))
 }
 
-async function createTeamGroup(req: APIRequestContext, name: string, permissionIds: number[], view?: string): Promise<APIResponse> {
+async function createTeamGroup(
+  req: APIRequestContext,
+  name: string,
+  permissionIds: number[],
+  view?: string,
+): Promise<APIResponse> {
   return req.post(`${API}/api/v1/teams/${TEAM}/permission-groups`, {
     data: { name, targetRole: 'MEMBER', permissionIds },
     headers: view ? { [VIEW_HEADER]: view } : {},
@@ -279,7 +347,9 @@ async function createTeamGroup(req: APIRequestContext, name: string, permissionI
 async function memberGroupIds(req: APIRequestContext, userId: number): Promise<number[]> {
   const res = await req.get(`${API}/api/v1/teams/${TEAM}/members?size=100`)
   expect(res.status(), 'チームのメンバー一覧（管理者）').toBe(200)
-  const rows = ((await res.json()) as { data: { userId: number; permissionGroups: { id: number }[] }[] }).data
+  const rows = (
+    (await res.json()) as { data: { userId: number; permissionGroups: { id: number }[] }[] }
+  ).data
   const row = rows.find((r) => r.userId === userId)
   expect(row, `利用者 ${userId} が ${TEAM} のメンバー`).toBeDefined()
   return row!.permissionGroups.map((g) => g.id).sort((a, b) => a - b)
@@ -298,9 +368,16 @@ const ACTIVITY_ID = 1
 function sql(statement: string): string {
   return execFileSync(
     'docker',
-    ['exec', '-i', MYSQL_CONTAINER, 'sh', '-c',
+    [
+      'exec',
+      '-i',
+      MYSQL_CONTAINER,
+      'sh',
+      '-c',
       'MYSQL_PWD="${MYSQL_ROOT_PASSWORD:-root}" exec mysql -uroot --default-character-set=utf8mb4 -N -B --raw "$1"',
-      'mysql', MYSQL_DATABASE],
+      'mysql',
+      MYSQL_DATABASE,
+    ],
     { input: statement, encoding: 'utf8', timeout: 60_000 },
   ).trim()
 }
@@ -313,24 +390,40 @@ interface AttachmentFixture {
 }
 
 function createAttachmentFixture(): AttachmentFixture {
-  const original = sql(`SELECT IFNULL(attachments, '__NULL__') FROM activity_results WHERE id = ${ACTIVITY_ID};`)
+  const original = sql(
+    `SELECT IFNULL(attachments, '__NULL__') FROM activity_results WHERE id = ${ACTIVITY_ID};`,
+  )
   expect(original, `活動記録 ${ACTIVITY_ID} が seed にある`).not.toBe('')
-  const folderId = Number(sql(
-    `INSERT INTO shared_folders (scope_type, team_id, name, created_by, created_at, updated_at)
+  const folderId = Number(
+    sql(
+      `INSERT INTO shared_folders (scope_type, team_id, name, created_by, created_at, updated_at)
      VALUES ('TEAM', ${TEAM_ID}, '${RUN}-folder', 4, NOW(6), NOW(6)); SELECT LAST_INSERT_ID();`,
-  ))
+    ),
+  )
   const names = [`${RUN}-plan.pdf`, `${RUN}-photo.jpg`]
-  const fileIds = names.map((name, i) => Number(sql(
-    `INSERT INTO shared_files (folder_id, name, file_key, file_size, content_type, created_by, created_at, updated_at)
+  const fileIds = names.map((name, i) =>
+    Number(
+      sql(
+        `INSERT INTO shared_files (folder_id, name, file_key, file_size, content_type, created_by, created_at, updated_at)
      VALUES (${folderId}, '${name}', 'e2e/${RUN}/${i}', 1024, '${i === 0 ? 'application/pdf' : 'image/jpeg'}', 4, NOW(6), NOW(6));
      SELECT LAST_INSERT_ID();`,
-  )))
-  sql(`UPDATE activity_results SET attachments = '${JSON.stringify({ file_ids: fileIds })}' WHERE id = ${ACTIVITY_ID};`)
-  return { folderId, fileIds, names, originalAttachments: original === '__NULL__' ? null : original }
+      ),
+    ),
+  )
+  sql(
+    `UPDATE activity_results SET attachments = '${JSON.stringify({ file_ids: fileIds })}' WHERE id = ${ACTIVITY_ID};`,
+  )
+  return {
+    folderId,
+    fileIds,
+    names,
+    originalAttachments: original === '__NULL__' ? null : original,
+  }
 }
 
 function removeAttachmentFixture(f: AttachmentFixture): void {
-  const restored = f.originalAttachments === null ? 'NULL' : `'${f.originalAttachments.replace(/'/g, "''")}'`
+  const restored =
+    f.originalAttachments === null ? 'NULL' : `'${f.originalAttachments.replace(/'/g, "''")}'`
   sql(`UPDATE activity_results SET attachments = ${restored} WHERE id = ${ACTIVITY_ID};`)
   sql(`DELETE FROM shared_files WHERE folder_id = ${f.folderId} AND name LIKE '${RUN}-%';`)
   sql(`DELETE FROM shared_folders WHERE id = ${f.folderId} AND name = '${RUN}-folder';`)
@@ -354,79 +447,143 @@ test.afterAll(async ({ browser }) => {
 // 閉鎖中（主）。互いに独立（1 件の失敗で後続を止めない）
 // ===========================================================================
 
-test('A47R-01 閉鎖中・チーム管理者: 機能設定に範囲外のモジュール・有料の札・料金の語が無く、使い方の制限の説明は閉鎖用', async ({ browser }) => {
+test('A47R-01 閉鎖中・チーム管理者: 機能設定に範囲外のモジュール・有料の札・料金の語が無く、使い方の制限の説明は閉鎖用', async ({
+  browser,
+}) => {
   for (const scope of [
-    { label: 'チーム', base: `/teams/${TEAM}`, api: `/api/v1/teams/${TEAM}`, guide: 'チームの使い方・上限' },
-    { label: '組織', base: `/organizations/${ORG}`, api: `/api/v1/organizations/${ORG}`, guide: '組織の使い方・上限' },
+    {
+      label: 'チーム',
+      base: `/teams/${TEAM}`,
+      api: `/api/v1/teams/${TEAM}`,
+      guide: 'チームの使い方・上限',
+    },
+    {
+      label: '組織',
+      base: `/organizations/${ORG}`,
+      api: `/api/v1/organizations/${ORG}`,
+      guide: '組織の使い方・上限',
+    },
   ]) {
     await withPage(browser, ADMIN, async ({ page, apiCalls }) => {
-      const catalog = page.waitForResponse((r) => new URL(r.url()).pathname === `${scope.api}/modules/catalog`)
+      const catalog = page.waitForResponse(
+        (r) => new URL(r.url()).pathname === `${scope.api}/modules/catalog`,
+      )
       await open(page, `${scope.base}/modules`)
       const res = await catalog
       expect(res.status(), `${scope.label}: カタログ取得`).toBe(200)
       expect(res.headers()[VIEW_HEADER.toLowerCase()], `${scope.label}: 表示版`).toBe('CLOSED')
       const main = page.locator('main')
-      await expect(main.getByText(IN_MODULE_NAME, { exact: true }).first(), `${scope.label}: 範囲内のモジュールは出る`).toBeVisible()
+      await expect(
+        main.getByText(IN_MODULE_NAME, { exact: true }).first(),
+        `${scope.label}: 範囲内のモジュールは出る`,
+      ).toBeVisible()
       await page.waitForLoadState('networkidle')
       for (const name of OUT_MODULE_NAMES) {
-        await expect(main.getByText(name, { exact: true }), `${scope.label}: 範囲外のモジュール「${name}」は出ない`).toHaveCount(0)
+        await expect(
+          main.getByText(name, { exact: true }),
+          `${scope.label}: 範囲外のモジュール「${name}」は出ない`,
+        ).toHaveCount(0)
       }
-      await expect(main.getByText('有料プラン', { exact: true }), `${scope.label}: 有料の札は出ない`).toHaveCount(0)
-      expect.soft(wordsIn(await main.innerText(), OUT_WORDS), `${scope.label}: 機能設定の本文に範囲外の語が無い`).toEqual([])
+      await expect(
+        main.getByText('有料プラン', { exact: true }),
+        `${scope.label}: 有料の札は出ない`,
+      ).toHaveCount(0)
+      expect
+        .soft(
+          wordsIn(await main.innerText(), OUT_WORDS),
+          `${scope.label}: 機能設定の本文に範囲外の語が無い`,
+        )
+        .toEqual([])
 
       // 機能の表示設定の項目名とサイドバーの「使い方」は閉鎖用（料金の語なし。T12）
       // 機能の表示設定に「使い方」の行があるのはチームだけ
-      if (scope.label === 'チーム') await expect(main.getByText(`${scope.guide}をメンバーに表示`).first(), `${scope.label}: 表示設定の項目名は閉鎖用`).toBeVisible()
+      if (scope.label === 'チーム')
+        await expect(
+          main.getByText(`${scope.guide}をメンバーに表示`).first(),
+          `${scope.label}: 表示設定の項目名は閉鎖用`,
+        ).toBeVisible()
       const sidebar = await openSidebar(page)
-      await expect(sidebar.getByRole('link', { name: scope.guide }), `${scope.label}: サイドバーの使い方は閉鎖用`).toBeVisible()
-      await expect(sidebar.getByRole('link', { name: /使い方・料金・上限/ }), `${scope.label}: 料金入りの項目名は出ない`).toHaveCount(0)
-      console.log(`A47R-01 ${scope.label} サイドバーの範囲外の語: ${JSON.stringify(wordsIn(await sidebar.innerText(), OUT_WORDS))}`)
+      await expect(
+        sidebar.getByRole('link', { name: scope.guide }),
+        `${scope.label}: サイドバーの使い方は閉鎖用`,
+      ).toBeVisible()
+      await expect(
+        sidebar.getByRole('link', { name: /使い方・料金・上限/ }),
+        `${scope.label}: 料金入りの項目名は出ない`,
+      ).toHaveCount(0)
+      console.log(
+        `A47R-01 ${scope.label} サイドバーの範囲外の語: ${JSON.stringify(wordsIn(await sidebar.innerText(), OUT_WORDS))}`,
+      )
       await sidebar.getByRole('button', { name: '閉じる' }).click()
 
       // 使い方（ガイド）の制限の説明は閉鎖用（T12）
       await main.getByRole('button', { name: '使い方', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: '機能設定の使い方' })
       await expect(dialog).toBeVisible()
-      await expect(dialog.getByText('「利用できません」… 現在は利用できない機能です。'), `${scope.label}: 閉鎖用の制限の説明`).toBeVisible()
-      expect.soft(wordsIn(await dialog.innerText(), OUT_WORDS), `${scope.label}: 使い方のダイアログに範囲外の語が無い`).toEqual([])
-      expect(apiCalls().filter((c) => /\/modules\/\d+$/.test(c)), `${scope.label}: 範囲外モジュールの単件取得をしない`).toEqual([])
+      await expect(
+        dialog.getByText('「利用できません」… 現在は利用できない機能です。'),
+        `${scope.label}: 閉鎖用の制限の説明`,
+      ).toBeVisible()
+      expect
+        .soft(
+          wordsIn(await dialog.innerText(), OUT_WORDS),
+          `${scope.label}: 使い方のダイアログに範囲外の語が無い`,
+        )
+        .toEqual([])
+      expect(
+        apiCalls().filter((c) => /\/modules\/\d+$/.test(c)),
+        `${scope.label}: 範囲外モジュールの単件取得をしない`,
+      ).toEqual([])
     })
   }
 })
 
-test('A47R-02 閉鎖中: 範囲外モジュールの切替を API で直接送ると 403（管理者は FEATURE_GATE_001、権限なし・他テナント・未ログインは従来の拒否）', async ({ browser }) => {
+test('A47R-02 閉鎖中: 範囲外モジュールの切替を API で直接送ると 403（管理者は FEATURE_GATE_001、権限なし・他テナント・未ログインは従来の拒否）', async ({
+  browser,
+}) => {
   const body = (enabled: boolean) => ({ moduleId: SHIFT_MODULE_ID, enabled })
   await withApi(browser, ADMIN, async (req) => {
     for (const path of [`/api/v1/teams/${TEAM}`, `/api/v1/organizations/${ORG}`]) {
       for (const enabled of [true, false]) {
-        const res = await req.patch(`${API}${path}/modules/${SHIFT_MODULE_ID}/toggle`, { data: body(enabled) })
+        const res = await req.patch(`${API}${path}/modules/${SHIFT_MODULE_ID}/toggle`, {
+          data: body(enabled),
+        })
         expect(res.status(), `管理者 ${path} shift を ${enabled ? '有効化' : '無効化'}`).toBe(403)
         expect(await errorCode(res), `管理者 ${path} の拒否コード`).toBe('FEATURE_GATE_001')
       }
     }
   })
   await withApi(browser, MEMBER, async (req) => {
-    const res = await req.patch(`${API}/api/v1/teams/${TEAM}/modules/${SHIFT_MODULE_ID}/toggle`, { data: body(true) })
+    const res = await req.patch(`${API}/api/v1/teams/${TEAM}/modules/${SHIFT_MODULE_ID}/toggle`, {
+      data: body(true),
+    })
     expect(res.status(), '一般メンバー').toBe(403)
     expect(await errorCode(res), '一般メンバーは閉鎖より先に従来の権限不足').toBe('COMMON_002')
   })
   await withApi(browser, OTHER, async (req) => {
     for (const path of [`/api/v1/teams/${TEAM}`, `/api/v1/organizations/${ORG}`]) {
-      const res = await req.patch(`${API}${path}/modules/${SHIFT_MODULE_ID}/toggle`, { data: body(true) })
+      const res = await req.patch(`${API}${path}/modules/${SHIFT_MODULE_ID}/toggle`, {
+        data: body(true),
+      })
       expect(res.status(), `他テナント ${path}`).toBe(403)
       expect(await errorCode(res), `他テナント ${path} は閉鎖より先に従来の拒否`).toBe('COMMON_002')
     }
   })
   const anon = await browser.newContext({ storageState: { cookies: [], origins: [] } })
   try {
-    const res = await anon.request.patch(`${API}/api/v1/teams/${TEAM}/modules/${SHIFT_MODULE_ID}/toggle`, { data: body(true) })
+    const res = await anon.request.patch(
+      `${API}/api/v1/teams/${TEAM}/modules/${SHIFT_MODULE_ID}/toggle`,
+      { data: body(true) },
+    )
     expect(res.status(), '未ログイン').toBe(401)
   } finally {
     await anon.close()
   }
 })
 
-test('A47R-03 閉鎖中・URL 直打ち: 機能設定は権限なし・他テナントに出ず、未ログインはログインへ', async ({ browser }) => {
+test('A47R-03 閉鎖中・URL 直打ち: 機能設定は権限なし・他テナントに出ず、未ログインはログインへ', async ({
+  browser,
+}) => {
   const cases: { account: Account | null; path: string }[] = [
     { account: MEMBER, path: `/teams/${TEAM}/modules` },
     { account: OTHER, path: `/teams/${TEAM}/modules` },
@@ -443,18 +600,47 @@ test('A47R-03 閉鎖中・URL 直打ち: 機能設定は権限なし・他テナ
       if (!c.account) {
         await expect(page, `${who} ${c.path} はログインへ`).toHaveURL(/\/login/)
       }
-      await expect(page.getByText('有効な機能:', { exact: false }), `${who} ${c.path}: 機能設定のパネルが出ない`).toHaveCount(0)
-      await expect(page.locator('main').getByRole('switch'), `${who} ${c.path}: 切替スイッチが出ない`).toHaveCount(0)
-      expect(apiCalls().filter((x) => x.endsWith('/modules/catalog')), `${who} ${c.path}: カタログを取りに行かない`).toEqual([])
+      await expect(
+        page.getByText('有効な機能:', { exact: false }),
+        `${who} ${c.path}: 機能設定のパネルが出ない`,
+      ).toHaveCount(0)
+      await expect(
+        page.locator('main').getByRole('switch'),
+        `${who} ${c.path}: 切替スイッチが出ない`,
+      ).toHaveCount(0)
+      expect(
+        apiCalls().filter((x) => x.endsWith('/modules/catalog')),
+        `${who} ${c.path}: カタログを取りに行かない`,
+      ).toEqual([])
       // 観察（判定には使わない）: 非管理者の直打ちが画面のどこへ落ち着くか。15 秒まで URL の移動を待って記録する。
-      if (c.account) await page.waitForURL((u) => u.pathname !== c.path, { timeout: 15_000 }).catch(() => undefined)
-      const mainText = (await page.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160)
+      // 組織は URL が動かないので、待ち切り（TimeoutError）だけを「移動なし」として受け、ほかの例外は上げる。
+      if (c.account) {
+        await page
+          .waitForURL((u) => u.pathname !== c.path, { timeout: 15_000 })
+          .then(
+            () => 'moved',
+            (e: unknown) => {
+              if (e instanceof Error && e.name === 'TimeoutError') return 'stayed'
+              throw e
+            },
+          )
+      }
+      const mainText = (
+        await page
+          .locator('main')
+          .innerText()
+          .catch(() => '')
+      )
+        .replace(/\s+/g, ' ')
+        .slice(0, 160)
       console.log(`A47R-03 ${who} ${c.path} -> ${new URL(page.url()).pathname} main="${mainText}"`)
     })
   }
 })
 
-test('A47R-04 閉鎖中: ご利用ガイドに有料の札・料金の Q&A・プランへの導線・範囲外の語が無い（管理者・一般メンバー）', async ({ browser }) => {
+test('A47R-04 閉鎖中: ご利用ガイドに有料の札・料金の Q&A・プランへの導線・範囲外の語が無い（管理者・一般メンバー）', async ({
+  browser,
+}) => {
   const cases: { account: Account; path: string }[] = [
     { account: ADMIN, path: `/teams/${TEAM}/guide` },
     { account: MEMBER, path: `/teams/${TEAM}/guide` },
@@ -465,34 +651,72 @@ test('A47R-04 閉鎖中: ご利用ガイドに有料の札・料金の Q&A・プ
     await withPage(browser, c.account, async ({ page }) => {
       await open(page, c.path)
       const guide = page.locator('main').getByTestId('scope-guide')
-      await expect(guide.getByRole('link', { name: '使用量を確認' }), `${c.account.label} ${c.path}: ガイドの描画`).toBeVisible()
+      await expect(
+        guide.getByRole('link', { name: '使用量を確認' }),
+        `${c.account.label} ${c.path}: ガイドの描画`,
+      ).toBeVisible()
       await page.waitForLoadState('networkidle')
       await expect(guide.getByText('有料プランが必要', { exact: true }), '有料の札').toHaveCount(0)
       await expect(guide.getByText('有料になるのはどんなときですか？'), '料金の Q&A').toHaveCount(0)
-      await expect(guide.locator('a[href^="/billing"], a[href^="/pricing"]'), 'プラン・料金への導線').toHaveCount(0)
+      await expect(
+        guide.locator('a[href^="/billing"], a[href^="/pricing"]'),
+        'プラン・料金への導線',
+      ).toHaveCount(0)
       for (const name of OUT_MODULE_NAMES) {
-        await expect(guide.getByText(name, { exact: true }), `範囲外の機能カード「${name}」`).toHaveCount(0)
+        await expect(
+          guide.getByText(name, { exact: true }),
+          `範囲外の機能カード「${name}」`,
+        ).toHaveCount(0)
       }
-      expect.soft(wordsIn(await guide.innerText(), OUT_WORDS), `${c.account.label} ${c.path}: ガイド本文に範囲外の語が無い`).toEqual([])
+      expect
+        .soft(
+          wordsIn(await guide.innerText(), OUT_WORDS),
+          `${c.account.label} ${c.path}: ガイド本文に範囲外の語が無い`,
+        )
+        .toEqual([])
     })
   }
 })
 
-test('A47R-05 閉鎖中: 管理コンソールの見出し・承認待ちカードは閉鎖用で、予約・予算・支払のカードが無い。権限なし・他テナントには出ない', async ({ browser }) => {
+test('A47R-05 閉鎖中: 管理コンソールの見出し・承認待ちカードは閉鎖用で、予約・予算・支払のカードが無い。権限なし・他テナントには出ない', async ({
+  browser,
+}) => {
   for (const scope of [
-    { label: 'チーム', path: `/teams/${TEAM}/admin`, subtitle: 'チームの承認待ち・メンバー・設定をまとめて管理します' },
-    { label: '組織', path: `/organizations/${ORG}/admin`, subtitle: '組織の承認待ち・メンバー・設定をまとめて管理します' },
+    {
+      label: 'チーム',
+      path: `/teams/${TEAM}/admin`,
+      subtitle: 'チームの承認待ち・メンバー・設定をまとめて管理します',
+    },
+    {
+      label: '組織',
+      path: `/organizations/${ORG}/admin`,
+      subtitle: '組織の承認待ち・メンバー・設定をまとめて管理します',
+    },
   ]) {
     await withPage(browser, ADMIN, async ({ page }) => {
       await open(page, scope.path)
       const main = page.locator('main')
-      await expect(main.getByText(scope.subtitle, { exact: true }), `${scope.label}: 見出しの説明は閉鎖用`).toBeVisible()
-      await expect(main.getByText('管理者が対応すべき承認待ちを横断で確認します', { exact: true }), `${scope.label}: 承認待ちの説明は閉鎖用`).toBeVisible()
+      await expect(
+        main.getByText(scope.subtitle, { exact: true }),
+        `${scope.label}: 見出しの説明は閉鎖用`,
+      ).toBeVisible()
+      await expect(
+        main.getByText('管理者が対応すべき承認待ちを横断で確認します', { exact: true }),
+        `${scope.label}: 承認待ちの説明は閉鎖用`,
+      ).toBeVisible()
       await page.waitForLoadState('networkidle')
       for (const title of ['予約確認', '予算管理']) {
-        await expect(main.getByText(title, { exact: true }), `${scope.label}: 「${title}」カードは出ない`).toHaveCount(0)
+        await expect(
+          main.getByText(title, { exact: true }),
+          `${scope.label}: 「${title}」カードは出ない`,
+        ).toHaveCount(0)
       }
-      expect.soft(wordsIn(await main.innerText(), OUT_WORDS), `${scope.label}: 管理コンソールの本文に範囲外の語が無い`).toEqual([])
+      expect
+        .soft(
+          wordsIn(await main.innerText(), OUT_WORDS),
+          `${scope.label}: 管理コンソールの本文に範囲外の語が無い`,
+        )
+        .toEqual([])
     })
   }
   const negatives: { account: Account | null; path: string }[] = [
@@ -508,106 +732,211 @@ test('A47R-05 閉鎖中: 管理コンソールの見出し・承認待ちカー�
       await page.waitForLoadState('networkidle')
       const who = c.account?.label ?? '未ログイン'
       if (!c.account) await expect(page, `${who} はログインへ`).toHaveURL(/\/login/)
-      await expect(page.getByText('メンバー管理', { exact: true }), `${who} ${c.path}: 管理カードが出ない`).toHaveCount(0)
-      await expect(page.getByText(/承認待ち・メンバー・設定をまとめて管理/), `${who} ${c.path}: 管理コンソールの見出しが出ない`).toHaveCount(0)
+      await expect(
+        page.getByText('メンバー管理', { exact: true }),
+        `${who} ${c.path}: 管理カードが出ない`,
+      ).toHaveCount(0)
+      await expect(
+        page.getByText(/承認待ち・メンバー・設定をまとめて管理/),
+        `${who} ${c.path}: 管理コンソールの見出しが出ない`,
+      ).toHaveCount(0)
       console.log(`A47R-05 ${who} ${c.path} -> ${new URL(page.url()).pathname}`)
     })
   }
 })
 
-test('A47R-06 閉鎖中・管理者: 権限の初期設定ダイアログは 2 件（ファイル管理なし）で、注記は閉鎖用', async ({ browser }) => {
+test('A47R-06 閉鎖中・管理者: 権限の初期設定ダイアログは 2 件（ファイル管理なし）で、注記は閉鎖用', async ({
+  browser,
+}) => {
   for (const scope of [
     { label: 'チーム', path: `/teams/${TEAM}`, scopeType: 'TEAM', scopeId: TEAM_ID },
     { label: '組織', path: `/organizations/${ORG}`, scopeType: 'ORGANIZATION', scopeId: ORG_ID },
   ]) {
     // 前提: 既定権限が未設定（すべて継承）なのでダイアログが出る
     await withApi(browser, ADMIN, async (req) => {
-      const res = await req.get(`${API}/api/v1/admin/member-permissions?scopeType=${scope.scopeType}&scopeId=${scope.scopeId}`)
+      const res = await req.get(
+        `${API}/api/v1/admin/member-permissions?scopeType=${scope.scopeType}&scopeId=${scope.scopeId}`,
+      )
       expect(res.status()).toBe(200)
-      const perms = ((await res.json()) as { data: { permissions: { name: string; inherited: boolean }[] } }).data.permissions
-      expect(perms.map((p) => p.name).sort(), `${scope.label}: 閉鎖中の既定権限は 2 件`).toEqual(['MANAGE_POSTS', 'MANAGE_SCHEDULES'])
-      expect(perms.every((p) => p.inherited), `${scope.label}: 前提（すべて継承）`).toBe(true)
+      const perms = (
+        (await res.json()) as { data: { permissions: { name: string; inherited: boolean }[] } }
+      ).data.permissions
+      expect(perms.map((p) => p.name).sort(), `${scope.label}: 閉鎖中の既定権限は 2 件`).toEqual([
+        'MANAGE_POSTS',
+        'MANAGE_SCHEDULES',
+      ])
+      expect(
+        perms.every((p) => p.inherited),
+        `${scope.label}: 前提（すべて継承）`,
+      ).toBe(true)
     })
-    await withPage(browser, ADMIN, async ({ page }) => {
-      await open(page, scope.path)
-      const dialog = page.getByTestId('member-permission-setup')
-      await expect(dialog, `${scope.label}: 初期設定ダイアログが出る`).toBeVisible()
-      await expect(dialog.getByRole('switch'), `${scope.label}: 切替は 2 件`).toHaveCount(2)
-      await expect(dialog.getByText('スケジュール管理', { exact: true })).toBeVisible()
-      await expect(dialog.getByText('投稿管理', { exact: true })).toBeVisible()
-      await expect(dialog.getByText('ファイル管理', { exact: true }), 'ファイル管理は出ない').toHaveCount(0)
-      await expect(page.getByTestId('member-permission-setup-note'), '注記は閉鎖用').toContainText('権限は後から変更できます。機能の詳しい説明は')
-      expect.soft(wordsIn(await dialog.innerText(), OUT_WORDS), `${scope.label}: ダイアログに範囲外の語が無い`).toEqual([])
-      await page.getByTestId('member-permission-setup-later').click()
-      await expect(dialog).toBeHidden()
-    }, { keepSetupDialog: true })
+    await withPage(
+      browser,
+      ADMIN,
+      async ({ page }) => {
+        await open(page, scope.path)
+        const dialog = page.getByTestId('member-permission-setup')
+        await expect(dialog, `${scope.label}: 初期設定ダイアログが出る`).toBeVisible()
+        await expect(dialog.getByRole('switch'), `${scope.label}: 切替は 2 件`).toHaveCount(2)
+        await expect(dialog.getByText('スケジュール管理', { exact: true })).toBeVisible()
+        await expect(dialog.getByText('投稿管理', { exact: true })).toBeVisible()
+        await expect(
+          dialog.getByText('ファイル管理', { exact: true }),
+          'ファイル管理は出ない',
+        ).toHaveCount(0)
+        await expect(
+          page.getByTestId('member-permission-setup-note'),
+          '注記は閉鎖用',
+        ).toContainText('権限は後から変更できます。機能の詳しい説明は')
+        expect
+          .soft(
+            wordsIn(await dialog.innerText(), OUT_WORDS),
+            `${scope.label}: ダイアログに範囲外の語が無い`,
+          )
+          .toEqual([])
+        await page.getByTestId('member-permission-setup-later').click()
+        await expect(dialog).toBeHidden()
+      },
+      { keepSetupDialog: true },
+    )
   }
   // 権限なし・他テナントには出ない
-  for (const c of [{ account: MEMBER, path: `/teams/${TEAM}` }, { account: OTHER, path: `/organizations/${ORG}` }]) {
-    await withPage(browser, c.account, async ({ page }) => {
-      await open(page, c.path)
-      await page.waitForLoadState('networkidle')
-      await expect(page.getByTestId('member-permission-setup'), `${c.account.label} ${c.path}: ダイアログは出ない`).toHaveCount(0)
-    }, { keepSetupDialog: true })
+  for (const c of [
+    { account: MEMBER, path: `/teams/${TEAM}` },
+    { account: OTHER, path: `/organizations/${ORG}` },
+  ]) {
+    await withPage(
+      browser,
+      c.account,
+      async ({ page }) => {
+        await open(page, c.path)
+        await page.waitForLoadState('networkidle')
+        await expect(
+          page.getByTestId('member-permission-setup'),
+          `${c.account.label} ${c.path}: ダイアログは出ない`,
+        ).toHaveCount(0)
+      },
+      { keepSetupDialog: true },
+    )
   }
 })
 
-test('A47R-07 閉鎖中・管理者: チーム基本情報はタイムゾーン・地図を出し予約の補足を出さない。公開範囲変更の確認にファイル共有・サイネージの注意書きが無い', async ({ browser }) => {
+test('A47R-07 閉鎖中・管理者: チーム基本情報はタイムゾーン・地図を出し予約の補足を出さない。公開範囲変更の確認にファイル共有・サイネージの注意書きが無い', async ({
+  browser,
+}) => {
   await withApi(browser, ADMIN, async (req) => {
-    const res = await req.get(`${API}/api/v1/teams/${TEAM}/visibility-change-preview?visibility=MEMBERS_AND_ABOVE`)
+    const res = await req.get(
+      `${API}/api/v1/teams/${TEAM}/visibility-change-preview?visibility=MEMBERS_AND_ABOVE`,
+    )
     expect(res.status()).toBe(200)
-    const preview = ((await res.json()) as { data: { currentVisibility: string; requiresConfirmation: boolean } }).data
-    expect(preview, '前提: 公開中で、メンバー限定への変更は確認が要る（確認でやめれば保存されない）').toMatchObject({ currentVisibility: 'PUBLIC', requiresConfirmation: true })
+    const preview = (
+      (await res.json()) as { data: { currentVisibility: string; requiresConfirmation: boolean } }
+    ).data
+    expect(
+      preview,
+      '前提: 公開中で、メンバー限定への変更は確認が要る（確認でやめれば保存されない）',
+    ).toMatchObject({ currentVisibility: 'PUBLIC', requiresConfirmation: true })
   })
   await withPage(browser, ADMIN, async ({ page, apiCalls }) => {
     await open(page, `/teams/${TEAM}/info`)
     const main = page.locator('main')
     await expect(main.getByTestId('team-timezone-input'), 'タイムゾーンは出る').toBeVisible()
     await expect(main.getByTestId('team-map-embed-url-section'), '地図は出る').toBeVisible()
-    await expect(main.getByTestId('team-timezone-help-reservation'), '予約の補足は出ない').toHaveCount(0)
-    expect.soft(wordsIn(await main.innerText(), ['予約', '店舗']), '基本情報に「予約」「店舗」が無い').toEqual([])
+    await expect(
+      main.getByTestId('team-timezone-help-reservation'),
+      '予約の補足は出ない',
+    ).toHaveCount(0)
+    expect
+      .soft(wordsIn(await main.innerText(), ['予約', '店舗']), '基本情報に「予約」「店舗」が無い')
+      .toEqual([])
 
     await main.getByTestId('team-visibility-select').click()
     await page.getByRole('option', { name: 'メンバー限定' }).click()
     await main.getByTestId('team-visibility-save').click()
     const confirm = page.getByTestId('team-visibility-confirm-dialog')
     await expect(confirm, '確認ダイアログ').toBeVisible()
-    await expect(confirm.getByTestId('team-visibility-confirm-tokens-notice'), 'ファイル共有・サイネージの注意書きは出ない').toHaveCount(0)
-    expect.soft(wordsIn(await confirm.innerText(), ['ファイル', 'サイネージ']), '確認ダイアログに範囲外の語が無い').toEqual([])
+    await expect(
+      confirm.getByTestId('team-visibility-confirm-tokens-notice'),
+      'ファイル共有・サイネージの注意書きは出ない',
+    ).toHaveCount(0)
+    expect
+      .soft(
+        wordsIn(await confirm.innerText(), ['ファイル', 'サイネージ']),
+        '確認ダイアログに範囲外の語が無い',
+      )
+      .toEqual([])
     await confirm.getByTestId('team-visibility-confirm-cancel').click()
     await expect(confirm).toBeHidden()
-    expect(apiCalls().filter((c) => c === `PATCH /api/v1/teams/${TEAM}`), 'やめたので保存しない').toEqual([])
+    expect(
+      apiCalls().filter((c) => c === `PATCH /api/v1/teams/${TEAM}`),
+      'やめたので保存しない',
+    ).toEqual([])
   })
   await withApi(browser, ADMIN, async (req) => {
     const res = await req.get(`${API}/api/v1/teams/${TEAM}`)
-    const v = ((await res.json()) as { data: { visibility: string | { visibility: string } } }).data.visibility
+    const v = ((await res.json()) as { data: { visibility: string | { visibility: string } } }).data
+      .visibility
     expect(typeof v === 'string' ? v : v.visibility, '公開範囲は変わらない').toBe('PUBLIC')
   })
 })
 
-test('A47R-08 閉鎖中・一般メンバー: 通知設定に範囲外の種別が無く、画面の保存は閉鎖の表示版で通る。範囲外を含む PUT は 403', async ({ browser }) => {
+test('A47R-08 閉鎖中・一般メンバー: 通知設定に範囲外の種別が無く、画面の保存は閉鎖の表示版で通る。範囲外を含む PUT は 403', async ({
+  browser,
+}) => {
   await withPage(browser, MEMBER, async ({ page }) => {
-    const list = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/notification-type-preferences' && r.request().method() === 'GET')
+    const list = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === '/api/v1/notification-type-preferences' &&
+        r.request().method() === 'GET',
+    )
     await open(page, '/settings/notifications')
     expect((await list).headers()[VIEW_HEADER.toLowerCase()], '一覧の表示版').toBe('CLOSED')
     const main = page.locator('main')
-    await expect(main.getByText('スケジュール作成通知', { exact: true }), '範囲内の種別は出る').toBeVisible()
+    await expect(
+      main.getByText('スケジュール作成通知', { exact: true }),
+      '範囲内の種別は出る',
+    ).toBeVisible()
     await page.waitForLoadState('networkidle')
-    for (const label of ['予約確定通知', '予約時間リマインド', '送信 Webhook の停止', 'ベータ特典付与通知']) {
-      await expect(main.getByText(label, { exact: true }), `範囲外の種別「${label}」は出ない`).toHaveCount(0)
+    for (const label of [
+      '予約確定通知',
+      '予約時間リマインド',
+      '送信 Webhook の停止',
+      'ベータ特典付与通知',
+    ]) {
+      await expect(
+        main.getByText(label, { exact: true }),
+        `範囲外の種別「${label}」は出ない`,
+      ).toHaveCount(0)
     }
-    expect.soft(wordsIn(await main.innerText(), OUT_WORDS), '通知設定の本文に範囲外の語が無い').toEqual([])
-    const saved = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/notification-type-preferences' && r.request().method() === 'PUT')
+    expect
+      .soft(wordsIn(await main.innerText(), OUT_WORDS), '通知設定の本文に範囲外の語が無い')
+      .toEqual([])
+    const saved = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === '/api/v1/notification-type-preferences' &&
+        r.request().method() === 'PUT',
+    )
     await main.getByRole('button', { name: '設定を保存' }).click()
     const res = await saved
     expect(res.status(), '画面の保存').toBe(200)
-    expect(res.request().headers()[VIEW_HEADER.toLowerCase()], '保存に閉鎖の表示版を添える').toBe('CLOSED')
-    const sent = (res.request().postDataJSON() as { preferences: { notificationType: string }[] }).preferences.map((p) => p.notificationType)
-    expect(sent.filter((t) => /^(RESERVATION_|WEBHOOK_|BETA_PERK_|RECRUITMENT_)/.test(t)), '範囲外の種別を送らない').toEqual([])
+    expect(res.request().headers()[VIEW_HEADER.toLowerCase()], '保存に閉鎖の表示版を添える').toBe(
+      'CLOSED',
+    )
+    const sent = (
+      res.request().postDataJSON() as { preferences: { notificationType: string }[] }
+    ).preferences.map((p) => p.notificationType)
+    expect(
+      sent.filter((t) => /^(RESERVATION_|WEBHOOK_|BETA_PERK_|RECRUITMENT_)/.test(t)),
+      '範囲外の種別を送らない',
+    ).toEqual([])
   })
   await withApi(browser, MEMBER, async (req) => {
     const res = await req.put(`${API}/api/v1/notification-type-preferences`, {
-      data: { preferences: [{ notificationType: 'RESERVATION_CONFIRMED', channelOverride: false, isEnabled: false }] },
+      data: {
+        preferences: [
+          { notificationType: 'RESERVATION_CONFIRMED', channelOverride: false, isEnabled: false },
+        ],
+      },
       headers: { [VIEW_HEADER]: 'CLOSED' },
     })
     expect(res.status(), '範囲外の種別を含む PUT').toBe(403)
@@ -615,21 +944,33 @@ test('A47R-08 閉鎖中・一般メンバー: 通知設定に範囲外の種別�
   })
 })
 
-test('A47R-09a 閉鎖中・チーム管理者: 権限グループの作成ダイアログで範囲外の権限は選べず、範囲外の語を描画しない', async ({ browser }) => {
+test('A47R-09a 閉鎖中・チーム管理者: 権限グループの作成ダイアログで範囲外の権限は選べず、範囲外の語を描画しない', async ({
+  browser,
+}) => {
   await withPage(browser, ADMIN, async ({ page }) => {
     await open(page, `/teams/${TEAM}/permission-groups`)
     await page.getByTestId('permission-group-create').click()
     const dialog = page.getByRole('dialog')
-    await expect(dialog.getByTestId(`permission-option-${PERM_SCHEDULES}`), '範囲内の権限は選べる').toBeVisible()
+    await expect(
+      dialog.getByTestId(`permission-option-${PERM_SCHEDULES}`),
+      '範囲内の権限は選べる',
+    ).toBeVisible()
     for (const id of [PERM_SHIFTS, PERM_FILES]) {
-      await expect(dialog.getByTestId(`permission-option-${id}`), `範囲外の権限 ${id} は選べない`).toHaveCount(0)
+      await expect(
+        dialog.getByTestId(`permission-option-${id}`),
+        `範囲外の権限 ${id} は選べない`,
+      ).toHaveCount(0)
     }
-    expect.soft(wordsIn(await dialog.innerText(), OUT_WORDS), '作成ダイアログに範囲外の語が無い').toEqual([])
+    expect
+      .soft(wordsIn(await dialog.innerText(), OUT_WORDS), '作成ダイアログに範囲外の語が無い')
+      .toEqual([])
     await dialog.getByTestId('pf-cancel').click()
   })
 })
 
-test('A47R-13 閉鎖中: 組織の翻訳管理は閉鎖表示で翻訳 API を呼ばず、サイドバーに入口が無い（ロール横断・URL 直打ち）', async ({ browser }) => {
+test('A47R-13 閉鎖中: 組織の翻訳管理は閉鎖表示で翻訳 API を呼ばず、サイドバーに入口が無い（ロール横断・URL 直打ち）', async ({
+  browser,
+}) => {
   const cases: { account: Account | null; path: string }[] = [
     { account: ADMIN, path: `/organizations/${ORG}/translations` },
     { account: ORG_MEMBER, path: `/organizations/${MEMBER_ORG}/translations` },
@@ -644,80 +985,131 @@ test('A47R-13 閉鎖中: 組織の翻訳管理は閉鎖表示で翻訳 API を�
       await expect(page.getByText(CLOSED_TITLE), `${who}: 閉鎖表示`).toBeVisible()
       expect(res?.status(), `${who}: HTTP 404`).toBe(404)
       await page.waitForLoadState('networkidle')
-      expect(apiCalls().filter((x) => /translations/.test(x)), `${who}: 翻訳 API を呼ばない`).toEqual([])
+      expect(
+        apiCalls().filter((x) => /translations/.test(x)),
+        `${who}: 翻訳 API を呼ばない`,
+      ).toEqual([])
     })
   }
   await withPage(browser, ADMIN, async ({ page }) => {
     await open(page, `/organizations/${ORG}`)
     await page.waitForLoadState('networkidle')
     const sidebar = await openSidebar(page)
-    await expect(sidebar.getByRole('link', { name: '組織の使い方・上限' }), 'サイドバーが描画されている（偽の緑の防止）').toBeVisible()
-    await expect(page.locator(`a[href$="/organizations/${ORG}/translations"]`), '入口（サイドバーの翻訳）が無い').toHaveCount(0)
+    await expect(
+      sidebar.getByRole('link', { name: '組織の使い方・上限' }),
+      'サイドバーが描画されている（偽の緑の防止）',
+    ).toBeVisible()
+    await expect(
+      page.locator(`a[href$="/organizations/${ORG}/translations"]`),
+      '入口（サイドバーの翻訳）が無い',
+    ).toHaveCount(0)
   })
 })
 
-test('A47R-14 閉鎖中: 印鑑設定は範囲内で開き、押印履歴（WORKFLOW の文言）を描画しない', async ({ browser }) => {
+test('A47R-14 閉鎖中: 印鑑設定は範囲内で開き、押印履歴（WORKFLOW の文言）を描画しない', async ({
+  browser,
+}) => {
   await withPage(browser, MEMBER, async ({ page, apiCalls }) => {
     await open(page, '/settings/seals')
-    await expect(page.getByTestId('seal-tab-preview'), '印鑑設定は範囲内で開く').toBeVisible({ timeout: 60_000 })
+    await expect(page.getByTestId('seal-tab-preview'), '印鑑設定は範囲内で開く').toBeVisible({
+      timeout: 60_000,
+    })
     await page.waitForLoadState('networkidle')
     await expect(page.getByTestId('seal-tab-history'), '押印履歴のタブは出ない').toHaveCount(0)
-    expect.soft(wordsIn(await page.locator('main').innerText(), ['ワークフロー']), 'WORKFLOW の文言を描画しない').toEqual([])
-    expect(apiCalls().filter((c) => /seal-stamps|stamp-logs|\/seals\/history/.test(c)), '押印履歴 API を呼ばない').toEqual([])
+    expect
+      .soft(
+        wordsIn(await page.locator('main').innerText(), ['ワークフロー']),
+        'WORKFLOW の文言を描画しない',
+      )
+      .toEqual([])
+    expect(
+      apiCalls().filter((c) => /seal-stamps|stamp-logs|\/seals\/history/.test(c)),
+      '押印履歴 API を呼ばない',
+    ).toEqual([])
   })
 })
 
-test('A47R-15 閉鎖中: サポート閲覧の許可の使い方に範囲外の語（決済）を描画しない（T9 台帳の要確認）', async ({ browser }) => {
+test('A47R-15 閉鎖中: サポート閲覧の許可の使い方に範囲外の語（決済）を描画しない（T9 台帳の要確認）', async ({
+  browser,
+}) => {
   await withPage(browser, MEMBER, async ({ page }) => {
     await open(page, '/settings/support-access')
     const main = page.locator('main')
-    await main.getByRole('button', { name: /使い方|ヘルプ/ }).first().click()
+    await main
+      .getByRole('button', { name: /使い方|ヘルプ/ })
+      .first()
+      .click()
     const dialog = page.getByRole('dialog', { name: 'サポート閲覧の許可の使い方' })
     await expect(dialog).toBeVisible()
     await expect(dialog.getByText('運営にできること・できないこと')).toBeVisible()
     const text = await dialog.innerText()
-    console.log(`A47R-15 limits 本文: ${text.split('\n').find((l) => l.includes('許可から24時間だけ')) ?? ''}`)
+    console.log(
+      `A47R-15 limits 本文: ${text.split('\n').find((l) => l.includes('許可から24時間だけ')) ?? ''}`,
+    )
     expect.soft(wordsIn(text, OUT_WORDS), '使い方の本文に範囲外の語が無い').toEqual([])
   })
 })
 
-test('A47R-16 閉鎖中: フォームの雛形（検証文言 formTemplateSchema を使う唯一の画面）は閉鎖表示で、エディタを描画しない', async ({ browser }) => {
+test('A47R-16 閉鎖中: フォームの雛形（検証文言 formTemplateSchema を使う唯一の画面）は閉鎖表示で、エディタを描画しない', async ({
+  browser,
+}) => {
   for (const path of [`/teams/${TEAM}/forms/templates`, `/organizations/${ORG}/forms/templates`]) {
     await withPage(browser, ADMIN, async ({ page }) => {
       const res = await page.goto(path, { waitUntil: 'domcontentloaded' })
       await waitForHydration(page)
       await expect(page.getByText(CLOSED_TITLE), `${path}: 閉鎖表示`).toBeVisible()
       expect(res?.status(), `${path}: HTTP 404`).toBe(404)
-      await expect(page.getByTestId(/form-template-editor/), `${path}: エディタを描画しない`).toHaveCount(0)
+      await expect(
+        page.getByTestId(/form-template-editor/),
+        `${path}: エディタを描画しない`,
+      ).toHaveCount(0)
     })
   }
 })
 
-test('A47R-17 閉鎖中: 活動記録の添付は活動記録の口で一覧を出し、汎用のファイル API を呼ばない（他テナントは見られない）', async ({ browser }) => {
+test('A47R-17 閉鎖中: 活動記録の添付は活動記録の口で一覧を出し、汎用のファイル API を呼ばない（他テナントは見られない）', async ({
+  browser,
+}) => {
   const fixture = createAttachmentFixture()
   try {
     for (const account of [ADMIN, MEMBER]) {
       await withPage(browser, account, async ({ page, apiCalls }) => {
-        const list = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/activities/${ACTIVITY_ID}/attachments`)
+        const list = page.waitForResponse(
+          (r) => new URL(r.url()).pathname === `/api/v1/activities/${ACTIVITY_ID}/attachments`,
+        )
         await open(page, `/activities/${ACTIVITY_ID}`)
         expect((await list).status(), `${account.label}: 添付の一覧`).toBe(200)
         const buttons = page.getByTestId('activity-attachment')
         await expect(buttons, `${account.label}: 添付 2 件`).toHaveCount(2)
-        for (const name of fixture.names) await expect(page.getByRole('button', { name }), `${account.label}: 添付名「${name}」`).toBeVisible()
+        for (const name of fixture.names)
+          await expect(
+            page.getByRole('button', { name }),
+            `${account.label}: 添付名「${name}」`,
+          ).toBeVisible()
         await page.waitForLoadState('networkidle')
-        expect(apiCalls().filter((c) => /^\w+ \/api\/v1\/files(\/|$)/.test(c)), `${account.label}: 汎用のファイル API を呼ばない`).toEqual([])
+        expect(
+          apiCalls().filter((c) => /^\w+ \/api\/v1\/files(\/|$)/.test(c)),
+          `${account.label}: 汎用のファイル API を呼ばない`,
+        ).toEqual([])
       })
     }
     await withPage(browser, OTHER, async ({ page, apiCalls }) => {
       await open(page, `/activities/${ACTIVITY_ID}`)
       await page.waitForLoadState('networkidle')
-      for (const name of fixture.names) await expect(page.getByText(name), `他テナント: 添付名「${name}」が出ない`).toHaveCount(0)
-      console.log(`A47R-17 他テナント /activities/${ACTIVITY_ID} -> ${new URL(page.url()).pathname} calls=${apiCalls().filter((c) => c.includes('/activities/')).join(',')}`)
+      for (const name of fixture.names)
+        await expect(page.getByText(name), `他テナント: 添付名「${name}」が出ない`).toHaveCount(0)
+      console.log(
+        `A47R-17 他テナント /activities/${ACTIVITY_ID} -> ${new URL(page.url()).pathname} calls=${apiCalls()
+          .filter((c) => c.includes('/activities/'))
+          .join(',')}`,
+      )
     })
     await withApi(browser, OTHER, async (req) => {
       const res = await req.get(`${API}/api/v1/activities/${ACTIVITY_ID}/attachments`)
       expect([403, 404], '他テナント: 添付の一覧の直送は拒否').toContain(res.status())
-      const dl = await req.get(`${API}/api/v1/activities/${ACTIVITY_ID}/attachments/${fixture.fileIds[0]}/download-url`)
+      const dl = await req.get(
+        `${API}/api/v1/activities/${ACTIVITY_ID}/attachments/${fixture.fileIds[0]}/download-url`,
+      )
       expect([403, 404], '他テナント: ダウンロード URL の直送は拒否').toContain(dl.status())
     })
   } finally {
@@ -741,10 +1133,13 @@ test.describe('権限グループの閉鎖をまたぐ操作（AC-8・AC-15・AC
       const remain = ids.filter((id) => !createdGroupIds.has(id))
       if (remain.length !== ids.length) {
         const view = (await teamGroups(req)).view
-        const res = await req.put(`${API}/api/v1/teams/${TEAM}/members/${MEMBER_USER_ID}/permission-groups`, {
-          data: { groupIds: remain },
-          headers: view ? { [VIEW_HEADER]: view } : {},
-        })
+        const res = await req.put(
+          `${API}/api/v1/teams/${TEAM}/members/${MEMBER_USER_ID}/permission-groups`,
+          {
+            data: { groupIds: remain },
+            headers: view ? { [VIEW_HEADER]: view } : {},
+          },
+        )
         expect(res.status(), '後始末: 割当を外す').toBeLessThan(300)
       }
       for (const id of createdGroupIds) {
@@ -755,24 +1150,37 @@ test.describe('権限グループの閉鎖をまたぐ操作（AC-8・AC-15・AC
     })
   })
 
-
-  test('A47R-09 閉鎖中・チーム管理者: 権限グループの新規作成で範囲外の権限は選べず、範囲内だけで作れる。範囲外を含む作成の直送は 403', async ({ browser }) => {
+  test('A47R-09 閉鎖中・チーム管理者: 権限グループの新規作成で範囲外の権限は選べず、範囲内だけで作れる。範囲外を含む作成の直送は 403', async ({
+    browser,
+  }) => {
     const name = `${RUN}-in`
     await withPage(browser, ADMIN, async ({ page }) => {
       await open(page, `/teams/${TEAM}/permission-groups`)
       await page.getByTestId('permission-group-create').click()
       const dialog = page.getByRole('dialog')
-      await expect(dialog.getByTestId(`permission-option-${PERM_SCHEDULES}`), '範囲内の権限は選べる').toBeVisible()
+      await expect(
+        dialog.getByTestId(`permission-option-${PERM_SCHEDULES}`),
+        '範囲内の権限は選べる',
+      ).toBeVisible()
       for (const id of [PERM_SHIFTS, PERM_FILES]) {
-        await expect(dialog.getByTestId(`permission-option-${id}`), `範囲外の権限 ${id} は選べない`).toHaveCount(0)
+        await expect(
+          dialog.getByTestId(`permission-option-${id}`),
+          `範囲外の権限 ${id} は選べない`,
+        ).toHaveCount(0)
       }
       await dialog.getByTestId('pf-name').fill(name)
       await dialog.getByTestId(`pf-perm-${PERM_SCHEDULES}`).click()
-      const created = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/v1/teams/${TEAM}/permission-groups`)
+      const created = page.waitForResponse(
+        (r) =>
+          r.request().method() === 'POST' &&
+          new URL(r.url()).pathname === `/api/v1/teams/${TEAM}/permission-groups`,
+      )
       await dialog.getByTestId('pf-submit').click()
       const res = await created
       expect(res.status(), '範囲内だけの作成').toBe(201)
-      expect(res.request().headers()[VIEW_HEADER.toLowerCase()], '作成に表示版を添える').toBe('CLOSED')
+      expect(res.request().headers()[VIEW_HEADER.toLowerCase()], '作成に表示版を添える').toBe(
+        'CLOSED',
+      )
       await expect(dialog.getByTestId('pf-saved'), '作成の完了表示').toBeVisible()
     })
     await withApi(browser, ADMIN, async (req) => {
@@ -792,9 +1200,17 @@ test.describe('権限グループの閉鎖をまたぐ操作（AC-8・AC-15・AC
       await withPage(browser, account, async ({ page }) => {
         await open(page, `/teams/${TEAM}/permission-groups`)
         await page.waitForLoadState('networkidle')
-        await expect(page.getByTestId('permission-group-create'), `${account.label}: 作成ボタンが出ない`).toHaveCount(0)
-        await expect(page.getByText(name, { exact: true }), `${account.label}: グループ名が出ない`).toHaveCount(0)
-        console.log(`A47R-09 ${account.label} /teams/${TEAM}/permission-groups -> ${new URL(page.url()).pathname}`)
+        await expect(
+          page.getByTestId('permission-group-create'),
+          `${account.label}: 作成ボタンが出ない`,
+        ).toHaveCount(0)
+        await expect(
+          page.getByText(name, { exact: true }),
+          `${account.label}: グループ名が出ない`,
+        ).toHaveCount(0)
+        console.log(
+          `A47R-09 ${account.label} /teams/${TEAM}/permission-groups -> ${new URL(page.url()).pathname}`,
+        )
       })
       await withApi(browser, account, async (req) => {
         const res = await createTeamGroup(req, `${RUN}-neg`, [PERM_SCHEDULES], 'CLOSED')
@@ -803,35 +1219,48 @@ test.describe('権限グループの閉鎖をまたぐ操作（AC-8・AC-15・AC
     }
   })
 
-  test('A47R-10 開放中（前提）: 範囲外を含むグループを用意し一般メンバーに割り当てる。作成ダイアログには範囲外の権限が出る（対照）', async ({ browser }) => {
+  test('A47R-10 開放中（前提）: 範囲外を含むグループを用意し一般メンバーに割り当てる。作成ダイアログには範囲外の権限が出る（対照）', async ({
+    browser,
+  }) => {
     await setClosureOpen(browser, true)
     await withPage(browser, ADMIN, async ({ page }) => {
       await open(page, `/teams/${TEAM}/permission-groups`)
       await page.getByTestId('permission-group-create').click()
       const dialog = page.getByRole('dialog')
-      await expect(dialog.getByTestId(`permission-option-${PERM_SHIFTS}`), '開放中は範囲外の権限が選べる').toBeVisible()
+      await expect(
+        dialog.getByTestId(`permission-option-${PERM_SHIFTS}`),
+        '開放中は範囲外の権限が選べる',
+      ).toBeVisible()
       await expect(dialog.getByTestId(`permission-option-${PERM_FILES}`)).toBeVisible()
       await dialog.getByTestId('pf-cancel').click()
     })
     await withApi(browser, ADMIN, async (req) => {
-      for (const [suffix, ids] of [['mixed', [PERM_SCHEDULES, PERM_SHIFTS]], ['mixed2', [PERM_POSTS, PERM_FILES]]] as const) {
+      for (const [suffix, ids] of [
+        ['mixed', [PERM_SCHEDULES, PERM_SHIFTS]],
+        ['mixed2', [PERM_POSTS, PERM_FILES]],
+      ] as const) {
         const res = await createTeamGroup(req, `${RUN}-${suffix}`, [...ids], 'OPEN')
         expect(res.status(), `前提: ${suffix} の作成（開放中）`).toBe(201)
         createdGroupIds.add(((await res.json()) as { data: { id: number } }).data.id)
       }
       const mixed = (await ownGroups(req)).find((g) => g.name === `${RUN}-mixed`)!
       const view = (await teamGroups(req)).view
-      const res = await req.put(`${API}/api/v1/teams/${TEAM}/members/${MEMBER_USER_ID}/permission-groups`, {
-        data: { groupIds: [mixed.id] },
-        headers: view ? { [VIEW_HEADER]: view } : {},
-      })
+      const res = await req.put(
+        `${API}/api/v1/teams/${TEAM}/members/${MEMBER_USER_ID}/permission-groups`,
+        {
+          data: { groupIds: [mixed.id] },
+          headers: view ? { [VIEW_HEADER]: view } : {},
+        },
+      )
       expect(res.status(), '前提: 一般メンバーに mixed を割り当てる').toBeLessThan(300)
       expect(await memberGroupIds(req, MEMBER_USER_ID)).toEqual([mixed.id])
     })
     await setClosureOpen(browser, false)
   })
 
-  test('A47R-11 閉鎖中・チーム管理者: 範囲外を含むグループは制限の印付きで、名前を変えても範囲外の権限は残る。複製は 403、範囲内だけの複製は全部写す', async ({ browser }) => {
+  test('A47R-11 閉鎖中・チーム管理者: 範囲外を含むグループは制限の印付きで、名前を変えても範囲外の権限は残る。複製は 403、範囲内だけの複製は全部写す', async ({
+    browser,
+  }) => {
     const groups = await withApi(browser, ADMIN, ownGroups)
     const mixed = groups.find((g) => g.name === `${RUN}-mixed`)!
     const inOnly = groups.find((g) => g.name === `${RUN}-in`)!
@@ -844,28 +1273,49 @@ test.describe('権限グループの閉鎖をまたぐ操作（AC-8・AC-15・AC
       await expect(page.getByTestId(`group-restricted-${mixed.id}`), '制限の印').toBeVisible()
       await page.getByTestId(`group-edit-${mixed.id}`).click()
       const dialog = page.getByRole('dialog')
-      await expect(dialog.getByTestId('pf-extended-scope-restricted'), '範囲外を含む旨の表示').toBeVisible()
-      await expect(dialog.getByTestId(`permission-option-${PERM_SHIFTS}`), '範囲外の権限は出ない').toHaveCount(0)
+      await expect(
+        dialog.getByTestId('pf-extended-scope-restricted'),
+        '範囲外を含む旨の表示',
+      ).toBeVisible()
+      await expect(
+        dialog.getByTestId(`permission-option-${PERM_SHIFTS}`),
+        '範囲外の権限は出ない',
+      ).toHaveCount(0)
       await dialog.getByTestId('pf-name').fill(renamed)
-      const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && new URL(r.url()).pathname === `/api/v1/teams/${TEAM}/permission-groups/${mixed.id}`)
+      const saved = page.waitForResponse(
+        (r) =>
+          r.request().method() === 'PATCH' &&
+          new URL(r.url()).pathname === `/api/v1/teams/${TEAM}/permission-groups/${mixed.id}`,
+      )
       await dialog.getByTestId('pf-submit').click()
       const res = await saved
       expect(res.status(), '名前の変更').toBe(200)
-      expect(res.request().headers()[VIEW_HEADER.toLowerCase()], '更新に閉鎖の表示版を添える').toBe('CLOSED')
+      expect(res.request().headers()[VIEW_HEADER.toLowerCase()], '更新に閉鎖の表示版を添える').toBe(
+        'CLOSED',
+      )
     })
 
     await withApi(browser, ADMIN, async (req) => {
-      const dupMixed = await req.post(`${API}/api/v1/admin/permission-groups/${mixed.id}/duplicate`, { headers: { [VIEW_HEADER]: 'CLOSED' } })
+      const dupMixed = await req.post(
+        `${API}/api/v1/admin/permission-groups/${mixed.id}/duplicate`,
+        { headers: { [VIEW_HEADER]: 'CLOSED' } },
+      )
       expect(dupMixed.status(), '範囲外を含むグループの複製').toBe(403)
       expect(await errorCode(dupMixed)).toBe('FEATURE_GATE_001')
       const before = (await ownGroups(req)).length
-      const dupIn = await req.post(`${API}/api/v1/admin/permission-groups/${inOnly.id}/duplicate`, { headers: { [VIEW_HEADER]: 'CLOSED' } })
+      const dupIn = await req.post(`${API}/api/v1/admin/permission-groups/${inOnly.id}/duplicate`, {
+        headers: { [VIEW_HEADER]: 'CLOSED' },
+      })
       expect(dupIn.status(), '範囲内だけのグループの複製').toBe(201)
       const copyId = ((await dupIn.json()) as { data: { id: number } }).data.id
       createdGroupIds.add(copyId)
       const after = await ownGroups(req)
-      expect(after.length, '範囲外を含む複製は作られず、範囲内だけの複製は 1 件増える').toBe(before + 1)
-      expect(after.find((g) => g.id === copyId)!.permissions, '複製は全権限を写す').toEqual(inOnly.permissions)
+      expect(after.length, '範囲外を含む複製は作られず、範囲内だけの複製は 1 件増える').toBe(
+        before + 1,
+      )
+      expect(after.find((g) => g.id === copyId)!.permissions, '複製は全権限を写す').toEqual(
+        inOnly.permissions,
+      )
       // 実効は変わらない: 一般メンバーの割当は残っている
       expect(await memberGroupIds(req, MEMBER_USER_ID), '割当は残る').toEqual([mixed.id])
     })
@@ -877,136 +1327,236 @@ test.describe('権限グループの閉鎖をまたぐ操作（AC-8・AC-15・AC
     })
   })
 
-  test('A47R-12 閉鎖中・管理用の権限グループ画面: ファイル管理の選択肢が無く、範囲外を含むグループは複製・割当できない。単件の割当・解除で他の割当が消えない', async ({ browser }) => {
+  test('A47R-12 閉鎖中・管理用の権限グループ画面: ファイル管理の選択肢が無く、範囲外を含むグループは複製・割当できない。単件の割当・解除で他の割当が消えない', async ({
+    browser,
+  }) => {
     const groups = await withApi(browser, ADMIN, ownGroups)
     const mixed = groups.find((g) => g.name.startsWith(`${RUN}-mixed-renamed`))!
     const mixed2 = groups.find((g) => g.name === `${RUN}-mixed2`)!
     const inOnly = groups.find((g) => g.name === `${RUN}-in`)!
     const scopeInit = `localStorage.setItem('currentScope', ${JSON.stringify(JSON.stringify({ type: 'team', id: String(TEAM_ID), name: 'FC東京U-18' }))})`
 
-    await withPage(browser, ADMIN, async ({ page }) => {
-      const list = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/admin/permission-groups' && r.request().method() === 'GET')
-      await open(page, '/admin/permission-groups')
-      expect((await list).headers()[VIEW_HEADER.toLowerCase()], '一覧の表示版').toBe('CLOSED')
-      await expect(page.getByTestId(`permission-group-duplicate-${mixed.id}`), '範囲外を含むグループの複製ボタン').toBeDisabled()
-      await expect(page.getByTestId(`permission-group-assign-${mixed.id}`), '範囲外を含むグループの割当ボタン').toBeDisabled()
-      await expect(page.getByTestId(`permission-group-assign-${inOnly.id}`), '範囲内だけのグループは割り当てられる').toBeEnabled()
+    await withPage(
+      browser,
+      ADMIN,
+      async ({ page }) => {
+        const list = page.waitForResponse(
+          (r) =>
+            new URL(r.url()).pathname === '/api/v1/admin/permission-groups' &&
+            r.request().method() === 'GET',
+        )
+        await open(page, '/admin/permission-groups')
+        expect((await list).headers()[VIEW_HEADER.toLowerCase()], '一覧の表示版').toBe('CLOSED')
+        await expect(
+          page.getByTestId(`permission-group-duplicate-${mixed.id}`),
+          '範囲外を含むグループの複製ボタン',
+        ).toBeDisabled()
+        await expect(
+          page.getByTestId(`permission-group-assign-${mixed.id}`),
+          '範囲外を含むグループの割当ボタン',
+        ).toBeDisabled()
+        await expect(
+          page.getByTestId(`permission-group-assign-${inOnly.id}`),
+          '範囲内だけのグループは割り当てられる',
+        ).toBeEnabled()
 
-      await page.getByTestId('permission-group-create').click()
-      const form = page.getByRole('dialog')
-      await expect(form.getByTestId(`permission-option-${PERM_SCHEDULES}`)).toBeVisible()
-      await expect(form.getByTestId(`permission-option-${PERM_FILES}`), 'AC-15: ファイル管理の選択肢は 0').toHaveCount(0)
-      await form.getByTestId('pf-cancel').click()
+        await page.getByTestId('permission-group-create').click()
+        const form = page.getByRole('dialog')
+        await expect(form.getByTestId(`permission-option-${PERM_SCHEDULES}`)).toBeVisible()
+        await expect(
+          form.getByTestId(`permission-option-${PERM_FILES}`),
+          'AC-15: ファイル管理の選択肢は 0',
+        ).toHaveCount(0)
+        await form.getByTestId('pf-cancel').click()
 
-      // 単件の割当（画面）: 既に mixed を持つ一般メンバーへ inOnly を割り当てる
-      await page.getByTestId(`permission-group-assign-${inOnly.id}`).click()
-      const assign = page.getByRole('dialog')
-      await assign.getByRole('textbox').first().fill(String(MEMBER_USER_ID))
-      const assigned = page.waitForResponse((r) => r.request().method() === 'PATCH' && new URL(r.url()).pathname === `/api/v1/admin/permission-groups/${inOnly.id}/assign/${MEMBER_USER_ID}`)
-      await page.locator('#admin-pg-assign-submit').click()
-      expect((await assigned).status(), '単件の割当').toBe(200)
-    }, { init: scopeInit })
+        // 単件の割当（画面）: 既に mixed を持つ一般メンバーへ inOnly を割り当てる
+        await page.getByTestId(`permission-group-assign-${inOnly.id}`).click()
+        const assign = page.getByRole('dialog')
+        await assign.getByRole('textbox').first().fill(String(MEMBER_USER_ID))
+        const assigned = page.waitForResponse(
+          (r) =>
+            r.request().method() === 'PATCH' &&
+            new URL(r.url()).pathname ===
+              `/api/v1/admin/permission-groups/${inOnly.id}/assign/${MEMBER_USER_ID}`,
+        )
+        await page.locator('#admin-pg-assign-submit').click()
+        expect((await assigned).status(), '単件の割当').toBe(200)
+      },
+      { init: scopeInit },
+    )
 
     await withApi(browser, ADMIN, async (req) => {
-      expect(await memberGroupIds(req, MEMBER_USER_ID), '単件の割当の後、既存の割当も残る').toEqual([mixed.id, inOnly.id].sort((a, b) => a - b))
+      expect(await memberGroupIds(req, MEMBER_USER_ID), '単件の割当の後、既存の割当も残る').toEqual(
+        [mixed.id, inOnly.id].sort((a, b) => a - b),
+      )
       // 単件の解除（画面に入口が無いので API）: inOnly だけを外す
-      const un = await req.patch(`${API}/api/v1/admin/permission-groups/${inOnly.id}/unassign/${MEMBER_USER_ID}?scopeType=TEAM&scopeId=${TEAM_ID}`)
+      const un = await req.patch(
+        `${API}/api/v1/admin/permission-groups/${inOnly.id}/unassign/${MEMBER_USER_ID}?scopeType=TEAM&scopeId=${TEAM_ID}`,
+      )
       expect(un.status(), '単件の解除').toBe(200)
-      expect(await memberGroupIds(req, MEMBER_USER_ID), '単件の解除の後、他の割当は残る').toEqual([mixed.id])
+      expect(await memberGroupIds(req, MEMBER_USER_ID), '単件の解除の後、他の割当は残る').toEqual([
+        mixed.id,
+      ])
       // 割当済みの範囲外を含むグループの再割当は 200・不変。未割当の範囲外を含むグループの新規割当は 403
-      const again = await req.patch(`${API}/api/v1/admin/permission-groups/${mixed.id}/assign/${MEMBER_USER_ID}?scopeType=TEAM&scopeId=${TEAM_ID}`, { headers: { [VIEW_HEADER]: 'CLOSED' } })
+      const again = await req.patch(
+        `${API}/api/v1/admin/permission-groups/${mixed.id}/assign/${MEMBER_USER_ID}?scopeType=TEAM&scopeId=${TEAM_ID}`,
+        { headers: { [VIEW_HEADER]: 'CLOSED' } },
+      )
       expect(again.status(), '割当済みの再割当').toBe(200)
-      const fresh = await req.patch(`${API}/api/v1/admin/permission-groups/${mixed2.id}/assign/${MEMBER_USER_ID}?scopeType=TEAM&scopeId=${TEAM_ID}`, { headers: { [VIEW_HEADER]: 'CLOSED' } })
+      const fresh = await req.patch(
+        `${API}/api/v1/admin/permission-groups/${mixed2.id}/assign/${MEMBER_USER_ID}?scopeType=TEAM&scopeId=${TEAM_ID}`,
+        { headers: { [VIEW_HEADER]: 'CLOSED' } },
+      )
       expect(fresh.status(), '範囲外を含むグループの新規の単件割当').toBe(403)
       expect(await errorCode(fresh)).toBe('FEATURE_GATE_001')
-      expect(await memberGroupIds(req, MEMBER_USER_ID), '拒否の後も割当は変わらない').toEqual([mixed.id])
+      expect(await memberGroupIds(req, MEMBER_USER_ID), '拒否の後も割当は変わらない').toEqual([
+        mixed.id,
+      ])
     })
   })
 
-  test('A47R-19 開放中（対照）: 閉鎖中に名前を変えたグループに範囲外の権限が残り、複製は範囲外を含めて全部写す。範囲外モジュールの状態は変わっていない', async ({ browser }) => {
+  test('A47R-19 開放中（対照）: 閉鎖中に名前を変えたグループに範囲外の権限が残り、複製は範囲外を含めて全部写す。範囲外モジュールの状態は変わっていない', async ({
+    browser,
+  }) => {
     await setClosureOpen(browser, true)
     await withApi(browser, ADMIN, async (req) => {
       const { view, groups } = await teamGroups(req)
       expect(view).toBe('OPEN')
       const mixed = groups.find((g) => g.name === `${RUN}-mixed-renamed`)
       expect(mixed, '閉鎖中の名前の変更が保存されている').toBeDefined()
-      expect(mixed!.permissions, '範囲外の権限（MANAGE_SHIFTS）が残る').toEqual(['MANAGE_SCHEDULES', 'MANAGE_SHIFTS'])
-      const dup = await req.post(`${API}/api/v1/admin/permission-groups/${mixed!.id}/duplicate`, { headers: { [VIEW_HEADER]: 'OPEN' } })
+      expect(mixed!.permissions, '範囲外の権限（MANAGE_SHIFTS）が残る').toEqual([
+        'MANAGE_SCHEDULES',
+        'MANAGE_SHIFTS',
+      ])
+      const dup = await req.post(`${API}/api/v1/admin/permission-groups/${mixed!.id}/duplicate`, {
+        headers: { [VIEW_HEADER]: 'OPEN' },
+      })
       expect(dup.status(), '開放中の複製').toBe(201)
       const copyId = ((await dup.json()) as { data: { id: number } }).data.id
       createdGroupIds.add(copyId)
       const copy = (await teamGroups(req)).groups.find((g) => g.id === copyId)!
-      expect(copy.permissions, '複製は範囲外を含めて全部写す').toEqual(['MANAGE_SCHEDULES', 'MANAGE_SHIFTS'])
+      expect(copy.permissions, '複製は範囲外を含めて全部写す').toEqual([
+        'MANAGE_SCHEDULES',
+        'MANAGE_SHIFTS',
+      ])
       const catalog = await req.get(`${API}/api/v1/teams/${TEAM}/modules/catalog`)
-      const shift = ((await catalog.json()) as { data: { modules: { slug: string; isEnabled: boolean }[] } }).data.modules.find((m) => m.slug === 'shift')
+      const shift = (
+        (await catalog.json()) as { data: { modules: { slug: string; isEnabled: boolean }[] } }
+      ).data.modules.find((m) => m.slug === 'shift')
       expect(shift?.isEnabled, '閉鎖中の切替の直送で shift は変わっていない').toBe(false)
     })
     await withApi(browser, MEMBER, async (req) => {
       const res = await req.get(`${API}/api/v1/teams/${TEAM}/me/permissions`)
       const perms = ((await res.json()) as { data: { permissions: string[] } }).data.permissions
-      expect(perms, '既存の割当の範囲外の実効（MANAGE_SHIFTS）はそのまま').toContain('MANAGE_SHIFTS')
+      expect(perms, '既存の割当の範囲外の実効（MANAGE_SHIFTS）はそのまま').toContain(
+        'MANAGE_SHIFTS',
+      )
     })
   })
-
 })
 
 // ===========================================================================
 // 開放中（対照）
 // ===========================================================================
 
-test('A47R-18 開放中（対照）: 同じ画面に範囲外のモジュール・有料の札・料金入りの使い方・予約の補足・ファイル管理・翻訳の入口が出る', async ({ browser }) => {
+test('A47R-18 開放中（対照）: 同じ画面に範囲外のモジュール・有料の札・料金入りの使い方・予約の補足・ファイル管理・翻訳の入口が出る', async ({
+  browser,
+}) => {
   await setClosureOpen(browser, true)
   await withPage(browser, ADMIN, async ({ page }) => {
     await open(page, `/teams/${TEAM}/modules`)
     const main = page.locator('main')
-    await expect(main.getByText('シフト管理', { exact: true }).first(), '範囲外のモジュールが出る').toBeVisible()
+    await expect(
+      main.getByText('シフト管理', { exact: true }).first(),
+      '範囲外のモジュールが出る',
+    ).toBeVisible()
     await expect(main.getByText('決済', { exact: true }).first()).toBeVisible()
-    await expect(main.getByText('チームの使い方・料金・上限をメンバーに表示').first(), '表示設定の項目名は料金入り').toBeVisible()
+    await expect(
+      main.getByText('チームの使い方・料金・上限をメンバーに表示').first(),
+      '表示設定の項目名は料金入り',
+    ).toBeVisible()
     const sidebar = await openSidebar(page)
-    await expect(sidebar.getByRole('link', { name: 'チームの使い方・料金・上限' }), 'サイドバーは料金入り').toBeVisible()
+    await expect(
+      sidebar.getByRole('link', { name: 'チームの使い方・料金・上限' }),
+      'サイドバーは料金入り',
+    ).toBeVisible()
     await sidebar.getByRole('button', { name: '閉じる' }).click()
     await main.getByRole('button', { name: '使い方', exact: true }).click()
-    await expect(page.getByRole('dialog', { name: '機能設定の使い方' }).getByText(/「有料プラン」… 有料プランに加入すると使える機能です。/), '開放中は有料の説明').toBeVisible()
+    await expect(
+      page
+        .getByRole('dialog', { name: '機能設定の使い方' })
+        .getByText(/「有料プラン」… 有料プランに加入すると使える機能です。/),
+      '開放中は有料の説明',
+    ).toBeVisible()
   })
   await withPage(browser, ADMIN, async ({ page }) => {
     await open(page, `/teams/${TEAM}/admin`)
-    await expect(page.locator('main').getByText('チームの予約・予算・承認待ち・メンバー・設定をまとめて管理します', { exact: true }), '開放中の見出し').toBeVisible()
+    await expect(
+      page
+        .locator('main')
+        .getByText('チームの予約・予算・承認待ち・メンバー・設定をまとめて管理します', {
+          exact: true,
+        }),
+      '開放中の見出し',
+    ).toBeVisible()
   })
-  await withPage(browser, ADMIN, async ({ page }) => {
-    await open(page, `/teams/${TEAM}`)
-    const dialog = page.getByTestId('member-permission-setup')
-    await expect(dialog).toBeVisible()
-    await expect(dialog.getByRole('switch'), '開放中は 3 件').toHaveCount(3)
-    await expect(dialog.getByText('ファイル管理', { exact: true })).toBeVisible()
-    await expect(page.getByTestId('member-permission-setup-note')).toContainText('機能や料金の詳しい説明は')
-    await page.getByTestId('member-permission-setup-later').click()
-  }, { keepSetupDialog: true })
+  await withPage(
+    browser,
+    ADMIN,
+    async ({ page }) => {
+      await open(page, `/teams/${TEAM}`)
+      const dialog = page.getByTestId('member-permission-setup')
+      await expect(dialog).toBeVisible()
+      await expect(dialog.getByRole('switch'), '開放中は 3 件').toHaveCount(3)
+      await expect(dialog.getByText('ファイル管理', { exact: true })).toBeVisible()
+      await expect(page.getByTestId('member-permission-setup-note')).toContainText(
+        '機能や料金の詳しい説明は',
+      )
+      await page.getByTestId('member-permission-setup-later').click()
+    },
+    { keepSetupDialog: true },
+  )
   await withPage(browser, ADMIN, async ({ page }) => {
     await open(page, `/teams/${TEAM}/info`)
-    await expect(page.getByTestId('team-timezone-help-reservation'), '開放中は予約の補足').toBeVisible()
+    await expect(
+      page.getByTestId('team-timezone-help-reservation'),
+      '開放中は予約の補足',
+    ).toBeVisible()
     await page.getByTestId('team-visibility-select').click()
     await page.getByRole('option', { name: 'メンバー限定' }).click()
     await page.getByTestId('team-visibility-save').click()
     const confirm = page.getByTestId('team-visibility-confirm-dialog')
-    await expect(confirm.getByTestId('team-visibility-confirm-tokens-notice'), '開放中は注意書き').toBeVisible()
+    await expect(
+      confirm.getByTestId('team-visibility-confirm-tokens-notice'),
+      '開放中は注意書き',
+    ).toBeVisible()
     await confirm.getByTestId('team-visibility-confirm-cancel').click()
   })
   await withPage(browser, ADMIN, async ({ page }) => {
     await open(page, `/organizations/${ORG}`)
     await page.waitForLoadState('networkidle')
     const sidebar = await openSidebar(page)
-    await expect(sidebar.locator(`a[href$="/organizations/${ORG}/translations"]`), '開放中は翻訳の入口').toBeVisible()
+    await expect(
+      sidebar.locator(`a[href$="/organizations/${ORG}/translations"]`),
+      '開放中は翻訳の入口',
+    ).toBeVisible()
     await sidebar.getByRole('button', { name: '閉じる' }).click()
     await open(page, `/organizations/${ORG}/translations`)
     await expect(page.getByText(CLOSED_TITLE), '開放中は閉鎖表示にならない').toHaveCount(0)
   })
   await withPage(browser, MEMBER, async ({ page }) => {
     await open(page, '/settings/notifications')
-    await expect(page.locator('main').getByText('予約確定通知', { exact: true }), '開放中は範囲外の種別').toBeVisible()
+    await expect(
+      page.locator('main').getByText('予約確定通知', { exact: true }),
+      '開放中は範囲外の種別',
+    ).toBeVisible()
   })
   await withPage(browser, MEMBER, async ({ page }) => {
     await open(page, `/teams/${TEAM}/guide`)
     const guide = page.locator('main').getByTestId('scope-guide')
-    await expect(guide.getByText('有料になるのはどんなときですか？'), '開放中は料金の Q&A').toBeVisible()
+    await expect(
+      guide.getByText('有料になるのはどんなときですか？'),
+      '開放中は料金の Q&A',
+    ).toBeVisible()
   })
 })
