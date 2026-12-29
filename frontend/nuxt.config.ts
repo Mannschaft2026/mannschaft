@@ -1404,5 +1404,8 @@ export default defineNuxtConfig({
   // 開発・本番を区別せず参照するため、影響範囲が広い）。
   $production: {
     sourcemap: { server: false, client: false },
+    // Nitro が多数の SSR チャンクを同時に読むと、各チャンクの依存解決でも
+    // ファイルが開かれる。Rollup の読み書き並列数を既定の 1000 から絞り、EMFILE を防ぐ。
+    nitro: { rollupConfig: { maxParallelFileOps: 32 } },
   },
 })
