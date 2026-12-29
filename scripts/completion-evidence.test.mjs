@@ -267,7 +267,7 @@ test('AC-9: workflowはfilter all・paginate・世代判定・previous_filename�
   const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
   assert.match(workflow, /github\.paginate\(github\.rest\.checks\.listForRef, \{ owner, repo, ref: implementationPr\.head\.sha, filter: 'all', per_page: 100 \}\)/);
   assert.match(workflow, /github\.paginate\(github\.rest\.repos\.listCommitStatusesForRef/);
-  assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at, waivedFailures, supersededTaskListGateChecks \}\)/);
+  assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at, waivedFailures, supersededTaskListGateChecks, waivedTaskListGateFailure \}\)/);
   assert.match(workflow, /previous_filename: file\.previous_filename/);
   assert.match(workflow, /implementationFiles\.length !== implementationPr\.changed_files/);
   assert.doesNotMatch(workflow, /latestChecks/);
@@ -1047,7 +1047,7 @@ test('CMP-261207-0917 W-8: ゲートの workflow は宣言があるときだけ 
   assert.match(workflow, /createdAt: run\.created_at/);
   assert.match(workflow, /checkSuiteId: run\.check_suite_id/);
   assert.match(workflow, /mergedAt: fixPull\.merged_at/);
-  assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at, waivedFailures, supersededTaskListGateChecks \}\)/);
+  assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at, waivedFailures, supersededTaskListGateChecks, waivedTaskListGateFailure \}\)/);
 });
 
 // ---------------------------------------------------------------------------
@@ -1532,4 +1532,15 @@ test('CMP-261229-2235 負: 申告の形（理由が空・ID が無い・両方�
     assert.throws(() => validateEvidence(bodyEvidence(waiver), 'CMP-260101-0101', validationOptions), /taskListGateBodyWaiver/, JSON.stringify(waiver));
     await assert.rejects(verifyBody({ waiver }), /taskListGateBodyWaiver/);
   }
+});
+
+test('CMP-261229-2235 W: ゲートの workflow は申告があるときだけ公式 run・ジョブを取得して照合し、照合結果だけを要約に渡す', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /const declaredGateBodyWaiver = item\.implementation\?\.taskListGateBodyWaiver;/);
+  assert.match(workflow, /if \(declaredGateBodyWaiver !== undefined && implementationPr\.merged_at\) \{/);
+  assert.match(workflow, /waivedTaskListGateFailure = await trustedValidator\.verifyTaskListGateBodyWaiver\(\{/);
+  assert.match(workflow, /waiver: declaredGateBodyWaiver, checkRuns, statuses, repository: `\$\{owner\}\/\$\{repo\}`, prNumber,/);
+  assert.match(workflow, /listJobs: run_id => github\.paginate\(github\.rest\.actions\.listJobsForWorkflowRun, \{ owner, repo, run_id, filter: 'latest', per_page: 100 \}\)/);
+  // 申告が無ければ null のまま要約に渡す（除かない）
+  assert.match(workflow, /let waivedTaskListGateFailure = null;/);
 });

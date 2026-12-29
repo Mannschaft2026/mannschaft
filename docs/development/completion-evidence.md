@@ -39,7 +39,7 @@ PR 側ゲート（受付の `pull_request` → `workflow_run`）は `merge_group
 }
 ```
 
-実装PRの `head.sha` を記録する。完了状態を記録する台帳更新PR自身のSHAは使わない。GitHub APIで同一リポジトリの実装PRがmerge済みで、PR head SHAがJSONと一致すること、マージ時点の世代のcheck/status（マージ時点で実行中だったcheckは最終結果。下記「checkの世代規則」）に失敗・未完了がなく少なくとも成功checkを含むことを検査する（main 側の故障に巻き込まれた失敗だけは、`implementation.baseFailureWaivers` の宣言と機械照合で許容しうる。下記「main 側の故障に巻き込まれた失敗の許容」）。GitHubが明示する `skipped` / `neutral` は許容する。`ci[].runId` は各runが同一リポジトリ・実装head SHA・`conclusion=success` であることを個別に照合する。404、権限不足、APIエラーは成功扱いにしない。通常のコードPRでは過去の全証拠JSONを取得せず、新規完了と今回変更された完了証拠だけを取得する。
+実装PRの `head.sha` を記録する。完了状態を記録する台帳更新PR自身のSHAは使わない。GitHub APIで同一リポジトリの実装PRがmerge済みで、PR head SHAがJSONと一致すること、マージ時点の世代のcheck/status（マージ時点で実行中だったcheckは最終結果。下記「checkの世代規則」）に失敗・未完了がなく少なくとも成功checkを含むことを検査する（main 側の故障に巻き込まれた失敗だけは、`implementation.baseFailureWaivers` の宣言と機械照合で許容しうる。下記「main 側の故障に巻き込まれた失敗の許容」。理由が PR の題・本文の CMP-ID の数だけの Task-List PR Gate の failure は、`implementation.taskListGateBodyWaiver` の申告と機械照合で除きうる。下記「CMP-ID の数だけで不合格になった Task-List PR Gate の除外」）。GitHubが明示する `skipped` / `neutral` は許容する。`ci[].runId` は各runが同一リポジトリ・実装head SHA・`conclusion=success` であることを個別に照合する。404、権限不足、APIエラーは成功扱いにしない。通常のコードPRでは過去の全証拠JSONを取得せず、新規完了と今回変更された完了証拠だけを取得する。
 
 ### checkの世代規則
 
@@ -101,6 +101,50 @@ check runとcommit statusはhead SHA単位でしか取得できず、`check_run.
 - 使ってよいのは、main 側の故障に巻き込まれた場合だけである。PR自身の変更が原因の失敗、原因が特定できない失敗、修正PRが無い失敗には使わない（PR を直して緑にする）。宣言の妥当性（理由が事実か）は検分で確認する。根治として、`PR 軽量検査` は merge queue（`merge_group`）でも走るようにした（`docs/development/ci_required_check_paths_filter_trap.md` の「PR 軽量検査の merge queue 対応」）。
 
 あわせて `pulls.get` の `changed_files` と `pulls.listFiles` で取得した件数が一致しなければ拒否する（listFilesの上限で一覧が欠けたままscopeを推定しない）。
+
+### CMP-ID の数だけで不合格になった Task-List PR Gate の除外（CMP-261229-2235）
+
+実装PRのマージ時点の **Task-List PR Gate** が、理由「Code PR must contain exactly one CMP-ID in its title or body; found N.」だけで failure になっていることがある。たとえば、マージの直前に本文へ別の CMP-ID を書き足したため、最後の起動が failure で終わり、そのままマージされた場合である。この failure は上の規則では永久に拒否され、検分・実機・探索が済んでいてもその戦役を完了にできない。そこで、証拠JSONが明示的に申告し、ゲートが機械照合できたときだけ、その failure を判定から除く（2026-12-29 マスター裁可「よい」）。
+
+実例: 実装PR #6161（head `e26f93509e`、マージ 2026-12-22T23:34:52Z）の Task-List PR Gate は、19:07:36Z に success で完了した。本文の編集で 22:18:53Z に起動が cancelled になり、22:19:28Z に「found 2」の failure で完了した（check run 158088064421、公式 run 51184671279）。他の check はすべて success か skipped だった。
+
+```json
+"implementation": {
+  "pr": 6161,
+  "sha": "e26f93509ecc5d92a18baec50241ea017f52149f",
+  "taskListGateBodyWaiver": {
+    "checkRunId": 158088064421,
+    "reason": "マージ直前に本文へ CMP-ID が2つ入り、最後の起動が CMP-ID の数だけで不合格になった"
+  }
+}
+```
+
+- 形（`validateEvidence` が検査）: オブジェクトで、`reason`（空でない文字列）と、`checkRunId`（旧方式の check run）か `statusId`（現行の commit status。CMP-261226-0135）の**どちらか1つ**（正の整数）だけを持つ。ほかのキーは拒否する。
+- 照合（Task-List PR Gate が、申告のある実装PRについてだけ公式 run と最新試行のジョブを `actions.getWorkflowRun`・`actions.listJobsForWorkflowRun`（`filter: 'latest'`）で取得し、trusted validator の `verifyTaskListGateBodyWaiver` で照合する）。すべて満たさなければ例外にし、ゲートを失敗させる。
+  1. 申告した記録が公式の Task-List PR Gate の failure である。
+     - check run なら、名前が `Task-List PR Gate`、app が github-actions（`app.id` あり）、実装PRの head SHA、`completed`・`failure`、マージ前に完了。
+     - status なら、作成者が `github-actions[bot]`（type `Bot`）、`failure`、マージ前に作成。
+  2. 申告した記録が、`summarizeImplementationChecks` がマージ時点の最新として採る1件そのものである。check run なら同名の最新の完了、status なら同じ context の最新の作成。後に別の failure があれば除かない。
+  3. 理由が CMP-ID の数だけである。check run は `output.summary` が `PR #<実装PR> の検査に失敗した。\n\n<理由>\n\n詳細: https://github.com/<repo>/actions/runs/<id>` の書式で、status は `description` が `不合格: <理由>` である。どちらも `<理由>` が「Code PR must contain exactly one CMP-ID in its title or body; found N.」（N は1以外）と**全文一致**する。output や description が無い・書式が違う・別PRの番号なら、判定できないので除かない。
+  4. 詳細の run が公式である。
+     - run は `.github/workflows/task-list-pr-gate.yml` の、`main` からの `workflow_run` で、`failure` で完了し、同一リポジトリで、記録の時刻を含む。
+     - check run の `details_url` は、その run か、check run 自身の URL である。status は `target_url` がその run である。
+     - 最新試行のジョブ `Task-List PR Gate (evaluate)` が `failure` で、検査ステップ（`Validate registration and completion evidence`）が `failure` である。
+     - 記録を投稿したステップが成功し、その時間内に記録ができている。check run は `Start check run` と `Report check run`、status は `Report result status` である。
+- 照合できた1件だけが `summarizeImplementationChecks` の `waivedTaskListGateFailure`（`{checkRunId}` か `{statusId}`）になり、その ID の failure だけを `waived-task-list-gate-body` に置き換える。`validateEvidence` がこの値を受け付けるのは、証拠JSONが `taskListGateBodyWaiver` を申告している場合だけである。他の check は今の規則のとおりで、success / skipped / neutral 以外が1つでもあれば拒否する。成功checkが別に1つ以上必要なことも変わらない。
+- 対象を限る理由: CMP-ID の数の検査は、PR の題・本文の文字列だけを見る。題・本文はマージ後も編集でき、実装の中身・台帳・完了証拠の正しさとは関係しない。検査器は常に main の定義で、理由の文言は workflow の固定文字列なので、全文一致で機械的に見分けられる。
+- 除かないもの:
+  - 台帳の登録（`must be registered as 実装中`・`must appear exactly once`）・構造・完了証拠そのものの不合格。
+  - 検査中の例外（`検査中に例外が起きた: …`）。
+  - 理由が別の文言・余計な文が付いたもの。
+  - マージ時点の最新でない記録、別 app・別名・別 head SHA の記録、マージ後の記録。
+  - 公式 run・ジョブと突き合わせられない記録。
+  - 申告の無い failure、申告の ID が違うもの、`reason` が空の申告。
+  - いずれも従来どおり拒否する。
+- 残る危険:
+  - CMP-ID の数で不合格になった起動は、その後の登録検査（base の台帳で `実装中` か）まで進んでいない。最後の起動の時点では、登録は確かめられていない。実例では、それより前の起動（19:07:36Z）が success だった。申告の妥当性（本文の編集だけが原因で、登録・中身に問題が無いこと）は、`reason` とあわせて検分で確かめる。
+  - 同名の check run を別の workflow が偽って作る危険は、公式 run・ジョブ・ステップの時刻との突き合わせで抑える。これは上の CMP-261215-0523 と同じ考え方である。
+- 根治: 題・本文に CMP-ID を1つだけ書く規則は変えない。この例外は、すでにマージされた実装PRを完了にするための救済で、新しい PR では本文を直して緑にしてからマージする。
 
 ### scope
 
