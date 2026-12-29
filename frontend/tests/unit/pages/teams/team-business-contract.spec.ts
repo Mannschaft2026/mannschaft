@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve as resolvePath } from 'node:path'
 import { defineComponent } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,7 +10,7 @@ import PerformancePage from '~/pages/teams/[slug]/performance.vue'
 import GamificationPage from '~/pages/teams/[slug]/gamification.vue'
 import MyServiceRecordsPage from '~/pages/my/service-records.vue'
 import EquipmentTrending from '~/components/equipment/EquipmentTrending.vue'
-import { earnedBadgeWire, metricWire, pointSummaryWire, rankingWire, serviceRecordWire, teamStatsWire, trendingWire } from './teamBusinessWire'
+import { earnedBadgeWire, metricWire, pointSummaryWire, rankingWire, serviceRecordSettingsWire, serviceRecordWire, teamStatsWire, trendingWire } from './teamBusinessWire'
 
 /**
  * チーム業務画面と BE の契約テスト。composable は差し替えず、通信の入口（useApi）だけを偽物にして、
@@ -26,7 +28,7 @@ mockNuxtImport('useApi', () => () => api)
 mockNuxtImport('useNotification', () => () => notify)
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 's' }, query: {}, path: '/teams/s/x' }))
 
-/** 経路（メソッド + パス）ごとの応答。Error 相当（statusCode 付き）は reject する。 */
+/** 経路（メソッド + パス）ごとの応答。Error 相当（statusCode 付き）は reject する。関数なら呼ばれるたびに応答を作る。 */
 let routes: Record<string, unknown>
 const fail = (statusCode: number, code?: string) => ({ statusCode, response: { status: statusCode }, ...(code && { data: { error: { code } } }) })
 const isFailure = (v: unknown): v is { statusCode: number } => typeof v === 'object' && v !== null && 'statusCode' in v
@@ -51,6 +53,19 @@ const DialogStub = defineComponent({
   emits: ['update:visible'],
   template: '<div v-if="visible" data-testid="dialog"><h2>{{ header }}</h2><slot /><slot name="footer" /></div>',
 })
+
+/** 共有設定の文言を辞書の原文から引く。無ければ undefined。 */
+function lookupShareText(locale: string, key: string): string | undefined {
+  const raw = readFileSync(resolvePath(process.cwd(), `app/locales/${locale}/team_business.json`), 'utf8').replace(/^\uFEFF/, '')
+  const dictionary = JSON.parse(raw) as { teamBusiness: { service_record: { share?: Record<string, string> } } }
+  return dictionary.teamBusiness.service_record.share?.[key]
+}
+/** 辞書に無いキーは、キー名のまま画面に出ても一致しないようテストを落とす。 */
+function shareText(locale: string, key: string): string {
+  const found = lookupShareText(locale, key)
+  if (!found) throw new Error(`辞書に無いキー: ${locale} teamBusiness.service_record.share.${key}`)
+  return found
+}
 
 async function open(component: Parameters<typeof mountSuspended>[0], props: Record<string, unknown> = {}) {
   const wrapper = await mountSuspended(component, { props, global: { stubs: { Dialog: DialogStub } } })
@@ -81,6 +96,7 @@ beforeEach(() => {
     'GET /teams/s/members/all': { data: members },
     'GET /teams/s/service-records': page([serviceRecordWire]),
     'POST /teams/s/service-records': { data: serviceRecordWire },
+    'GET /teams/s/service-records/settings': { data: serviceRecordSettingsWire },
     'GET /service-records/me': page([serviceRecordWire]),
     'GET /teams/s/performance/stats': { data: teamStatsWire },
     'GET /teams/s/gamification/points/me': { data: pointSummaryWire },
@@ -93,7 +109,8 @@ beforeEach(() => {
   api.mockImplementation(async (url, options) => {
     const key = `${options?.method ?? 'GET'} ${url.split('?')[0]!.replace('/api/v1', '')}`
     if (!(key in routes)) throw fail(500)
-    const response = routes[key]
+    const route = routes[key]
+    const response: unknown = typeof route === 'function' ? route(options) : route
     if (isFailure(response)) throw response
     return response
   })
@@ -224,6 +241,7 @@ describe('サービス履歴', () => {
 
   it('一般メンバーには登録ボタンを出さず、一覧は見せる', async () => {
     routes['GET /teams/s/me/permissions'] = permissions(false)
+    routes['GET /teams/s/service-records/settings'] = { data: { ...serviceRecordSettingsWire, isDashboardEnabled: true } }
     const wrapper = await open(ServiceRecordsPage)
     expect(wrapper.text()).toContain('カット・カラー')
     expect(button(wrapper, '記録を追加')).toBeUndefined()
@@ -240,6 +258,221 @@ describe('サービス履歴', () => {
   it('マイサービス履歴は note を出す', async () => {
     const wrapper = await open(MyServiceRecordsPage)
     expect(wrapper.text()).toContain('初回来店')
+  })
+})
+
+/**
+ * CMP-261226-1955: サービス履歴の共有設定（本人に記録を見せるか）。
+ * 共有が無効のチームで BE が一般メンバーへ返す一覧は 0 件なので、その形で応答を置く。
+ */
+describe('サービス履歴の共有設定', () => {
+  type Settings = components['schemas']['SettingsResponse']
+  type SettingsBody = components['schemas']['UpdateSettingsRequest']
+  const LIST = 'GET /teams/s/service-records'
+  const GET_SETTINGS = 'GET /teams/s/service-records/settings'
+  const PUT_SETTINGS = 'PUT /teams/s/service-records/settings'
+  const SHARE = '[data-testid="service-record-share"]'
+  const TOGGLE = '[data-testid="service-record-share-toggle"]'
+  const CONFIRM = '[data-testid="service-record-share-confirm"]'
+  const ACCEPT = '[data-testid="service-record-share-confirm-accept"]'
+  const NOT_SHARED = '[data-testid="service-record-not-shared"]'
+  const deputy = { data: { roleName: 'DEPUTY_ADMIN', permissions: [], scopeAdminOrDeputy: true } }
+
+  /** BE と同じく、PUT で受けた項目だけを変えて保存し、保存後の設定を返す。 */
+  const serveSettings = (isDashboardEnabled: boolean) => {
+    let saved: Settings = { ...serviceRecordSettingsWire, isDashboardEnabled }
+    routes[GET_SETTINGS] = () => ({ data: saved })
+    routes[PUT_SETTINGS] = (options?: Options) => {
+      saved = { ...saved, ...(options?.body as SettingsBody) }
+      return { data: saved }
+    }
+  }
+  const puts = () => calls('PUT', '/teams/s/service-records/settings').map(call => call[1]!.body)
+  const switchInput = (w: Wrapper) => {
+    const root = w.get(TOGGLE)
+    return root.element.tagName === 'INPUT' ? root : root.get('input')
+  }
+  /** 画面に出ているスイッチの状態（親が持つ値ではなく、利用者に見える値） */
+  const isOn = (w: Wrapper) => switchInput(w).attributes('aria-checked') === 'true'
+  const flip = async (w: Wrapper) => {
+    await switchInput(w).trigger('change')
+    await flushPromises()
+  }
+  const accept = async (w: Wrapper) => {
+    await w.get(ACCEPT).trigger('click')
+    await flushPromises()
+  }
+
+  it.each([
+    ['ADMIN', permissions(true), true],
+    ['ADMIN', permissions(true), false],
+    ['DEPUTY_ADMIN', deputy, true],
+    ['DEPUTY_ADMIN', deputy, false],
+  ])('AC-5: %s には一覧の上に共有設定の区画を出し、スイッチは今の値を示す（%#）', async (_role, permission, enabled) => {
+    routes['GET /teams/s/me/permissions'] = permission
+    serveSettings(enabled)
+    const wrapper = await open(ServiceRecordsPage)
+    const share = wrapper.find(SHARE)
+    expect(share.exists()).toBe(true)
+    expect(isOn(wrapper)).toBe(enabled)
+    for (const key of ['title', 'toggle', 'description']) expect(share.text()).toContain(shareText('ja', key))
+    expect(wrapper.html().indexOf('service-record-share')).toBeLessThan(wrapper.html().indexOf('カット・カラー'))
+    // 共有が無効でも、管理者には記録を見せ、「共有されていません」は出さない
+    expect(wrapper.text()).toContain('カット・カラー')
+    expect(wrapper.find(NOT_SHARED).exists()).toBe(false)
+  })
+
+  it.each([true, false])('AC-5: 一般メンバーには共有設定の区画もスイッチも出さない（共有=%s）', async (enabled) => {
+    routes['GET /teams/s/me/permissions'] = permissions(false)
+    serveSettings(enabled)
+    const wrapper = await open(ServiceRecordsPage)
+    expect(wrapper.find(SHARE).exists()).toBe(false)
+    expect(wrapper.find(TOGGLE).exists()).toBe(false)
+  })
+
+  it('AC-6: 無効→有効は確認を出し、確定するまで送らない。確定すると isDashboardEnabled だけを送って有効になる', async () => {
+    serveSettings(false)
+    const wrapper = await open(ServiceRecordsPage)
+    expect(wrapper.find(SHARE).exists()).toBe(true)
+    expect(wrapper.find(CONFIRM).exists()).toBe(false)
+    await flip(wrapper)
+    expect(wrapper.find(CONFIRM).exists()).toBe(true)
+    expect(wrapper.text()).toContain(shareText('ja', 'confirm_title'))
+    expect(wrapper.text()).toContain(shareText('ja', 'confirm_message'))
+    expect(wrapper.get(ACCEPT).text()).toBe(shareText('ja', 'confirm_accept'))
+    expect(puts()).toEqual([])
+    await accept(wrapper)
+    expect(puts()).toEqual([{ isDashboardEnabled: true }])
+    expect(wrapper.find(CONFIRM).exists()).toBe(false)
+    expect(isOn(wrapper)).toBe(true)
+    expect(notify.success).toHaveBeenCalledWith(shareText('ja', 'enabled'))
+  })
+
+  it.each(['キャンセルのボタン', 'ダイアログを閉じる操作'])('AC-6: 確認を%sで取り消すと、送らず、スイッチは無効のまま', async (how) => {
+    serveSettings(false)
+    const wrapper = await open(ServiceRecordsPage)
+    expect(wrapper.find(SHARE).exists()).toBe(true)
+    await flip(wrapper)
+    expect(wrapper.find(CONFIRM).exists()).toBe(true)
+    if (how === 'キャンセルのボタン') await press(wrapper, 'キャンセル')
+    else {
+      wrapper.findAllComponents(DialogStub).find(d => d.props('visible'))!.vm.$emit('update:visible', false)
+      await flushPromises()
+    }
+    expect(wrapper.find(CONFIRM).exists()).toBe(false)
+    expect(puts()).toEqual([])
+    expect(isOn(wrapper)).toBe(false)
+    // 取り消した後も、もう一度操作すれば確認が出る
+    await flip(wrapper)
+    expect(wrapper.find(CONFIRM).exists()).toBe(true)
+  })
+
+  it('AC-6: 有効→無効は確認を出さず、すぐに isDashboardEnabled だけを送る', async () => {
+    serveSettings(true)
+    const wrapper = await open(ServiceRecordsPage)
+    expect(wrapper.find(SHARE).exists()).toBe(true)
+    await flip(wrapper)
+    expect(wrapper.find(CONFIRM).exists()).toBe(false)
+    expect(puts()).toEqual([{ isDashboardEnabled: false }])
+    expect(isOn(wrapper)).toBe(false)
+    expect(notify.success).toHaveBeenCalledWith(shareText('ja', 'disabled'))
+  })
+
+  it.each([true, false])('AC-7: 切り替えに失敗したら失敗を知らせ、スイッチは元の値（%s）に戻る', async (enabled) => {
+    serveSettings(enabled)
+    routes[PUT_SETTINGS] = fail(500)
+    const wrapper = await open(ServiceRecordsPage)
+    expect(wrapper.find(SHARE).exists()).toBe(true)
+    await flip(wrapper)
+    if (!enabled) await accept(wrapper)
+    expect(puts()).toHaveLength(1)
+    expect(notify.error).toHaveBeenCalledWith(shareText('ja', 'update_failed'))
+    expect(notify.success).not.toHaveBeenCalled()
+    expect(isOn(wrapper)).toBe(enabled)
+  })
+
+  it('AC-7: 無効にする送信中にもう一度操作しても、二重に送らず確認も出さない', async () => {
+    serveSettings(true)
+    let finish = (_: unknown) => {}
+    routes[PUT_SETTINGS] = new Promise((resolve) => { finish = resolve })
+    const wrapper = await open(ServiceRecordsPage)
+    expect(wrapper.find(SHARE).exists()).toBe(true)
+    await flip(wrapper)
+    await flip(wrapper)
+    expect(puts()).toHaveLength(1)
+    expect(wrapper.find(CONFIRM).exists()).toBe(false)
+    routes[GET_SETTINGS] = { data: serviceRecordSettingsWire }
+    finish({ data: serviceRecordSettingsWire })
+    await flushPromises()
+    expect(isOn(wrapper)).toBe(false)
+  })
+
+  it('AC-7: 有効にする送信中に確定をもう一度押しても、二重に送らない', async () => {
+    serveSettings(false)
+    routes[PUT_SETTINGS] = new Promise(() => {})
+    const wrapper = await open(ServiceRecordsPage)
+    expect(wrapper.find(SHARE).exists()).toBe(true)
+    await flip(wrapper)
+    const button = wrapper.get(ACCEPT)
+    // 描画の更新を待たずに続けて押す
+    void button.trigger('click')
+    void button.trigger('click')
+    await flushPromises()
+    expect(puts()).toHaveLength(1)
+  })
+
+  it('AC-7: 設定の取得に失敗したら、区画に失敗と再試行を出してスイッチは出さず、一覧は使える。再試行でスイッチが出る', async () => {
+    routes[GET_SETTINGS] = fail(500)
+    const wrapper = await open(ServiceRecordsPage)
+    expect(wrapper.find(SHARE).exists()).toBe(true)
+    expect(wrapper.get(SHARE).text()).toContain(shareText('ja', 'load_failed'))
+    expect(wrapper.find(TOGGLE).exists()).toBe(false)
+    expect(wrapper.text()).toContain('カット・カラー')
+    serveSettings(true)
+    await wrapper.get(SHARE).get('button').trigger('click')
+    await flushPromises()
+    expect(isOn(wrapper)).toBe(true)
+    expect(wrapper.get(SHARE).text()).not.toContain(shareText('ja', 'load_failed'))
+  })
+
+  it('AC-8: 一般メンバーで共有が無効なら、記録の代わりに「共有されていません」を出す', async () => {
+    routes['GET /teams/s/me/permissions'] = permissions(false)
+    routes[LIST] = page([])
+    serveSettings(false)
+    const wrapper = await open(ServiceRecordsPage)
+    expect(wrapper.find(NOT_SHARED).exists()).toBe(true)
+    expect(wrapper.get(NOT_SHARED).text()).toContain(shareText('ja', 'not_shared'))
+    expect(wrapper.text()).not.toContain('サービス履歴がありません')
+  })
+
+  it.each([
+    ['一般メンバーで共有が有効なら', false, () => serveSettings(true)],
+    ['一般メンバーで設定の取得に失敗したら（共有されていないと断定しない）', false, () => { routes[GET_SETTINGS] = fail(500) }],
+    ['管理者なら共有が無効でも', true, () => serveSettings(false)],
+  ])('AC-8: 記録が 0 件のとき、%s従来の空の表示を出す', async (_label, admin, arrange) => {
+    routes['GET /teams/s/me/permissions'] = permissions(admin)
+    routes[LIST] = page([])
+    arrange()
+    const wrapper = await open(ServiceRecordsPage)
+    expect(wrapper.text()).toContain('サービス履歴がありません')
+    expect(wrapper.find(NOT_SHARED).exists()).toBe(false)
+  })
+
+  it.each([['管理者', true, 1], ['一般メンバー', false, 0]])('AC-8: %sに、リアクションのスイッチを出さない', async (_label, admin, switches) => {
+    routes['GET /teams/s/me/permissions'] = permissions(admin)
+    serveSettings(true)
+    const wrapper = await open(ServiceRecordsPage)
+    expect(wrapper.findAll('input[role="switch"]')).toHaveLength(switches)
+    expect(wrapper.text()).not.toContain('リアクション')
+  })
+
+  it.each(['ja', 'en', 'zh', 'ko', 'es', 'de'])('文言: %s の辞書に共有設定の文言がすべてある', (locale) => {
+    const keys = ['title', 'toggle', 'description', 'confirm_title', 'confirm_message', 'confirm_accept', 'enabled', 'disabled', 'update_failed', 'load_failed', 'not_shared']
+    expect(keys.filter(key => !lookupShareText(locale, key))).toEqual([])
+    if (locale === 'ja') {
+      // 有効にすると何が見えるようになるかを、確認の文に書く
+      for (const word of ['過去', '確定', 'メモ', '添付']) expect(shareText('ja', 'confirm_message')).toContain(word)
+    }
   })
 })
 

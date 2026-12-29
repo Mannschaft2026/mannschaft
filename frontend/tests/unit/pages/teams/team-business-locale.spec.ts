@@ -21,7 +21,7 @@ import SkillCategoryManager from '~/components/skill/SkillCategoryManager.vue'
 import SkillForm from '~/components/skill/SkillForm.vue'
 import SkillList from '~/components/skill/SkillList.vue'
 import SkillMatrix from '~/components/skill/SkillMatrix.vue'
-import { metricWire, pointSummaryWire, serviceRecordWire, teamStatsWire } from './teamBusinessWire'
+import { metricWire, pointSummaryWire, serviceRecordSettingsWire, serviceRecordWire, teamStatsWire } from './teamBusinessWire'
 
 /**
  * CMP-260905-2214: 回数券・サービス履歴・ポイント・備品・パフォーマンス・スキルの画面と部品を、本番の辞書（6言語）で描画して検証する。
@@ -52,7 +52,7 @@ mockNuxtImport('useRoleAccess', () => () => ({
 mockNuxtImport('useAuthStore', () => () => ({ currentUser: { id: 1 } }))
 mockNuxtImport('useDatetime', () => () => ({ formatDate: (v: string) => v, userTimezone: ref('Asia/Tokyo') }))
 mockNuxtImport('useTicketApi', () => () => pick(['getProducts', 'getBooks', 'createProduct']))
-mockNuxtImport('useServiceRecordApi', () => () => pick(['getRecords', 'createRecord']))
+mockNuxtImport('useServiceRecordApi', () => () => pick(['getRecords', 'createRecord', 'getSettings', 'updateSettings']))
 vi.mock('~/composables/team/useTeamMembers', () => ({ useTeamMembers: () => pick(['getAllMembers']) }))
 mockNuxtImport('useGamificationApi', () => () => pick(['getMyPoints', 'getMyBadges', 'getRankings']))
 mockNuxtImport('useEquipmentApi', () => () => pick(['getEquipmentList', 'createEquipment']))
@@ -127,6 +127,7 @@ beforeEach(() => {
   api.getProducts!.mockResolvedValue({ data: [{ id: 1, meta: { name: 'P', description: '', totalTickets: 10 }, pricing: { price: 1000, validityDays: 90 } }] })
   api.getBooks!.mockResolvedValue({ data: ['PENDING', 'ACTIVE', 'EXPIRED', 'EXHAUSTED', 'CANCELLED', 'NEW_CODE'].map((status, id) => ({ id, userName: 'U', productName: 'P', status: { status }, quantity: { remainingTickets: 3, totalTickets: 8 } })) })
   api.getRecords!.mockResolvedValue({ data: ['CONFIRMED', 'DRAFT'].map((status, id) => ({ ...serviceRecordWire, id, title: 'R', memberName: id === 0 ? 'U' : null, serviceDate: 'd', status })) })
+  api.getSettings!.mockResolvedValue({ data: serviceRecordSettingsWire })
   api.getAllMembers!.mockResolvedValue({ data: [{ userId: 9, displayName: 'U', avatarUrl: null, roleName: 'MEMBER', joinedAt: 'd' }] })
   api.getMyPoints!.mockResolvedValue({ ...pointSummaryWire, totalPoints: 11, monthlyPoints: 7, badgeCount: 3 })
   api.getMyBadges!.mockResolvedValue([])
