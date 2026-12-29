@@ -21,7 +21,7 @@
   },
   "deletion_preview": {
     "dialog_title": "Kontolöschung bestätigen",
-    "confirm_message": "Diese Aktion kann nicht rückgängig gemacht werden. Sind Sie sicher, dass Sie Ihr Konto löschen möchten?",
+    "confirm_message": "Sie können die Kontolöschung abbrechen, wenn Sie sich innerhalb von 30 Tagen erneut anmelden. Push-Benachrichtigungseinstellungen, die Google Calendar-Integration, Wetterstandorte und Favoriten werden nicht wiederhergestellt. Bei der Kontolöschung zurückgezogene Kopien in Blogs von Teams und Organisationen werden auch nach dem Abbruch nicht wiederhergestellt. Sie müssen erneut zur Veröffentlichung beantragt werden. Möchten Sie Ihr Konto löschen?",
     "loading": "Löschvorschau wird geladen...",
     "warning_title": "Wichtige Hinweise",
     "deleted_data_title": "Zu löschende Daten",
@@ -517,9 +517,9 @@
     },
     "delete_account": {
       "section_title": "Konto löschen",
-      "description": "Das Löschen Ihres Kontos entfernt alle Ihre Daten dauerhaft. Diese Aktion kann nicht rückgängig gemacht werden.",
+      "description": "Sie können die Kontolöschung abbrechen, wenn Sie sich innerhalb von 30 Tagen erneut anmelden. Einige Einstellungen und veröffentlichte Blogkopien lassen sich nicht wiederherstellen.",
       "delete_button": "Konto löschen",
-      "confirm_message": "Das Löschen Ihres Kontos entfernt alle Ihre Daten dauerhaft. Möchten Sie wirklich fortfahren?",
+      "confirm_message": "Sie können die Kontolöschung abbrechen, wenn Sie sich innerhalb von 30 Tagen erneut anmelden. Auf der nächsten Seite erfahren Sie, welche Daten nicht wiederhergestellt werden können. Möchten Sie fortfahren?",
       "confirm_dialog_title": "Kontolöschung bestätigen",
       "confirm_reject_label": "Abbrechen",
       "confirm_accept_label": "Zur Löschung fortfahren",

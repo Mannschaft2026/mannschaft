@@ -21,7 +21,7 @@
   },
   "deletion_preview": {
     "dialog_title": "Confirmar eliminación de cuenta",
-    "confirm_message": "Esta acción no se puede deshacer. ¿Está seguro de que desea eliminar su cuenta?",
+    "confirm_message": "Puede cancelar la eliminación de su cuenta al iniciar sesión de nuevo en un plazo de 30 días. La configuración de notificaciones push, la integración con Google Calendar, las ubicaciones del tiempo y los favoritos no se restauran. Las copias retiradas de los blogs de equipos y organizaciones al eliminar su cuenta tampoco se restauran aunque cancele la eliminación. Para volver a publicarlas, debe presentar una nueva solicitud de publicación. ¿Desea eliminar su cuenta?",
     "loading": "Cargando vista previa de eliminación...",
     "warning_title": "Notas importantes",
     "deleted_data_title": "Datos que se eliminarán",
@@ -517,9 +517,9 @@
     },
     "delete_account": {
       "section_title": "Eliminar cuenta",
-      "description": "Eliminar su cuenta borrará permanentemente todos sus datos. Esta acción no se puede deshacer.",
+      "description": "Puede cancelar la eliminación de su cuenta al iniciar sesión de nuevo en un plazo de 30 días. Algunos ajustes y copias publicadas en blogs no se pueden restaurar.",
       "delete_button": "Eliminar cuenta",
-      "confirm_message": "Eliminar su cuenta borrará permanentemente todos sus datos. ¿Realmente desea continuar?",
+      "confirm_message": "Puede cancelar la eliminación de su cuenta al iniciar sesión de nuevo en un plazo de 30 días. La siguiente pantalla detalla los elementos que no se pueden restaurar. ¿Desea continuar con la eliminación?",
       "confirm_dialog_title": "Confirmar eliminación de cuenta",
       "confirm_reject_label": "Cancelar",
       "confirm_accept_label": "Proceder a la eliminación",
