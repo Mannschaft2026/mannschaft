@@ -17,6 +17,8 @@
  * 作成する料金カードは対象都道府県に RUN_TAG を付け、削除は画面のゴミ箱ボタンで行う。
  *
  * 実行方法:
+ *   E2E_RATE_CARD_SYSTEM_ADMIN、E2E_RATE_CARD_USER、E2E_RATE_CARD_OTHER_TENANT_ADMIN の各接頭辞に
+ *   _EMAIL と _PASSWORD を付けた環境変数に、対象ロールの別々のテストアカウントを設定する。
  *   BASE_URL=http://localhost:3001 API_BASE_URL=http://localhost:8080 \
  *     npx playwright test tests/e2e/real/i18n-ad-rate-cards-notifications-real.spec.ts \
  *     -c playwright-real.config.ts --project chromium-real --reporter=list
@@ -38,10 +40,13 @@ test.describe.configure({ mode: 'default' })
 test.setTimeout(300_000)
 
 const BE = process.env.API_BASE_URL ?? 'http://localhost:8080'
-const ADMIN = { email: 'e2e-operator@test.mannschaft.local', password: 'TestPass2026!' }
-const USER = { email: 'e2e-user@test.mannschaft.local', password: 'TestPass2026!' }
-const OTHER_TENANT_ADMIN = { email: 'e2e-dummy-1@test.mannschaft.local', password: 'TestPass2026!' }
+// 収集時は環境変数を要求せず、各試験の実行時に検証する。
+const ADMIN = 'E2E_RATE_CARD_SYSTEM_ADMIN'
+const USER = 'E2E_RATE_CARD_USER'
+const OTHER_TENANT_ADMIN = 'E2E_RATE_CARD_OTHER_TENANT_ADMIN'
 const RUN_TAG = `R${Date.now().toString(36)}`.toUpperCase()
+type Account = typeof ADMIN | typeof USER | typeof OTHER_TENANT_ADMIN
+
 /** system-admin ミドルウェアの拒否トースト（ja / en）。非 SYSTEM_ADMIN は /dashboard へ戻される。 */
 const DENIED = { ja: ['アクセスできません', '管理者権限が必要です'], en: ['Access denied', 'Administrator privileges are required'] } as const
 /** ひらがな・カタカナ・漢字（全角記号・全角英数は含めない）。 */
@@ -51,11 +56,23 @@ type Lang = 'ja' | 'en' | 'de'
 
 async function newLoggedInPage(
   browser: Browser,
-  creds: { email: string; password: string },
+  account: Account,
 ): Promise<{ context: BrowserContext; page: Page }> {
+  const email = process.env[`${account}_EMAIL`]?.trim()
+  const password = process.env[`${account}_PASSWORD`]
+  if (!email || !password) throw new Error(`${account}_EMAIL と ${account}_PASSWORD にテスト用アカウントを指定してください`)
+  const duplicate = [ADMIN, USER, OTHER_TENANT_ADMIN].some(role =>
+    role !== account && process.env[`${role}_EMAIL`]?.trim().toLowerCase() === email.toLowerCase(),
+  )
+  if (duplicate) throw new Error('ロールごとに別々のテストアカウントを指定してください')
   const context = await browser.newContext({ locale: 'ja-JP', timezoneId: 'Asia/Tokyo' })
   const page = await context.newPage()
-  await loginViaApi(page, creds, { apiBaseUrl: BE, deferNavigation: true })
+  try {
+    await loginViaApi(page, { email, password }, { apiBaseUrl: BE, deferNavigation: true })
+  } catch {
+    await context.close()
+    throw new Error(`${account} のテスト用アカウントでログインできませんでした`)
+  }
   return { context, page }
 }
 
@@ -70,6 +87,8 @@ const NOTIFICATION_TITLE: Record<Lang, string> = { ja: '通知設定', en: 'Noti
 const LANGUAGE_OPTION: Record<Lang, string> = { ja: '日本語', en: 'English', de: 'Deutsch' }
 /** 保存ボタン（保存時点の表示言語のもの） */
 const SAVE_BUTTON: Record<Lang, string> = { ja: '保存', en: 'Save', de: 'Speichern' }
+const DELETE_BUTTON: Record<Lang, string> = { ja: '削除', en: 'Delete', de: 'Löschen' }
+const CONFIRM_TITLE: Record<Lang, string> = { ja: '確認', en: 'Confirm', de: 'Bestätigen' }
 
 async function gotoAndSettle(page: Page, url: string): Promise<void> {
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 180_000 })
@@ -179,9 +198,12 @@ async function createAndDeleteRateCard(page: Page, lang: Lang, testInfo: TestInf
   await expect(row).toBeVisible()
   await expect(row).toContainText(exp.unlimited)
 
+  await row.locator('button').last().click()
+  const confirm = page.getByRole('alertdialog', { name: CONFIRM_TITLE[lang] })
+  await expect(confirm).toBeVisible()
   const [del] = await Promise.all([
     page.waitForResponse((r) => r.url().includes('/ad-rate-cards/') && r.request().method() === 'DELETE'),
-    row.locator('button').last().click(),
+    confirm.getByRole('button', { name: DELETE_BUTTON[lang], exact: true }).click(),
   ])
   expect(del.status()).toBeLessThan(300)
   await expect(page.locator('.p-toast-message').filter({ hasText: exp.deleted }).last()).toBeVisible()
@@ -329,9 +351,9 @@ test('LC-07 /settings/notifications: 通知種別の名前（BE の label）が 
 // ===========================================================================
 // LC-05 ロール横断
 // ===========================================================================
-for (const [label, creds] of [['一般ユーザー（組織 e2e の ADMIN）', USER], ['他テナント ADMIN（チーム fc-u-18）', OTHER_TENANT_ADMIN]] as const) {
+for (const [label, account] of [['一般ユーザー（組織 e2e の ADMIN）', USER], ['他テナント ADMIN（チーム fc-u-18）', OTHER_TENANT_ADMIN]] as const) {
   test(`LC-05 ${label}: /admin/ad-rate-cards は直打ちで弾かれ、導線も出ない`, async ({ browser }, testInfo) => {
-    const { context, page } = await newLoggedInPage(browser, creds)
+    const { context, page } = await newLoggedInPage(browser, account)
     try {
       const rateApis: { url: string; status: number }[] = []
       page.on('response', (r) => {
@@ -340,15 +362,15 @@ for (const [label, creds] of [['一般ユーザー（組織 e2e の ADMIN）', U
       await page.goto('/admin/ad-rate-cards', { waitUntil: 'domcontentloaded', timeout: 180_000 })
       const toast = page.locator('.p-toast-message').filter({ hasText: DENIED.ja[0] })
       await expect(toast).toContainText(DENIED.ja[1], { timeout: 60_000 })
-      await shot(page, testInfo, `denied-${creds.email.split('@')[0]}`)
+      await shot(page, testInfo, `denied-${account}`)
       await page.waitForURL(/\/dashboard/, { timeout: 30_000 })
-      await note(testInfo, `${creds.email} 直打ち`, { url: page.url(), toast: await toast.innerText(), rateApis })
+      await note(testInfo, `${account} 直打ち`, { url: page.url(), toast: await toast.innerText(), rateApis })
       await expect(page.getByRole('heading', { name: RATE_CARD.ja.title })).toHaveCount(0)
       await expect(page.getByRole('button', { name: RATE_CARD.ja.open, exact: true })).toHaveCount(0)
       expect(rateApis.filter((x) => x.status < 401), '一覧 API が成功していない').toEqual([])
       // BE も直接叩いて 403（FE の出し分けだけに頼っていない）
       const api = await page.request.get(`${BE}/api/v1/system-admin/ad-rate-cards`)
-      await note(testInfo, `${creds.email} GET /system-admin/ad-rate-cards（素通り検査）`, api.status())
+      await note(testInfo, `${account} GET /system-admin/ad-rate-cards（素通り検査）`, api.status())
       expect([401, 403]).toContain(api.status())
     } finally {
       await context.close()
@@ -358,15 +380,15 @@ for (const [label, creds] of [['一般ユーザー（組織 e2e の ADMIN）', U
 
 test('LC-06 /settings/notifications は本人の設定のみ: アカウントごとに本人の設定画面に入れ、未ログインはログインへ戻される', async ({ browser }, testInfo) => {
   // URL に他人の ID を取る口が無い画面（権限差なし・本人専用）。
-  for (const creds of [USER, OTHER_TENANT_ADMIN]) {
-    const { context, page } = await newLoggedInPage(browser, creds)
+  for (const account of [USER, OTHER_TENANT_ADMIN] as const) {
+    const { context, page } = await newLoggedInPage(browser, account)
     try {
       const prefRes = page.waitForResponse((r) => /preferences/.test(r.url()) && r.request().method() === 'GET', { timeout: 30_000 })
       await gotoAndSettle(page, '/settings/notifications')
       await expect(page.getByRole('heading', { name: NOTIFICATION_TITLE.ja })).toBeVisible({ timeout: 30_000 })
       const res = await prefRes
-      await note(testInfo, `${creds.email} の通知設定 API`, { url: res.url(), status: res.status(), body: (await res.text()).slice(0, 300) })
-      await shot(page, testInfo, `notifications-own-${creds.email.split('@')[0]}`)
+      await note(testInfo, `${account} の通知設定 API`, { url: res.url(), status: res.status(), body: (await res.text()).slice(0, 300) })
+      await shot(page, testInfo, `notifications-own-${account}`)
       expect(res.status()).toBe(200)
     } finally {
       await context.close()
