@@ -55,10 +55,10 @@ final class WebhookSlackBody {
             return "テスト送信";
         }
         return switch (WebhookEventType.fromKey(scopeType, eventType).orElseThrow()) {
-            case MEMBER_JOINED -> "メンバーの参加";
-            case MEMBER_LEFT -> "メンバーの退出";
+            case MEMBER_JOINED -> "メンバー参加";
+            case MEMBER_LEFT -> "メンバー退出";
             case EVENT_CREATED -> "イベントの公開";
-            case SCHEDULE_UPDATED -> "予定の更新";
+            case SCHEDULE_UPDATED -> "スケジュール更新";
         };
     }
 

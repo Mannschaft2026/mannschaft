@@ -337,10 +337,10 @@ for (const [kind, prefix] of [['teams', 'team'], ['organizations', 'organization
     // Slack の宛先にも、同じ4つの出来事が1回ずつ届く
     const slackAll = await waitForCount(slack.path, 4)
     for (const [index, [type, label, path]] of ([
-      ['member.joined', 'メンバーの参加', `${base}/members`],
+      ['member.joined', 'メンバー参加', `${base}/members`],
       ['event.created', `イベントの公開「公開する催し ${TRICKY_IN_SLACK}」`, `${base}/events/${eventId}`],
-      ['schedule.updated', `予定の更新「変更後の予定 ${TRICKY_IN_SLACK}」`, `${base}/schedule?eventId=${scheduleId}`],
-      ['member.left', 'メンバーの退出', `${base}/members`],
+      ['schedule.updated', `スケジュール更新「変更後の予定 ${TRICKY_IN_SLACK}」`, `${base}/schedule?eventId=${scheduleId}`],
+      ['member.left', 'メンバー退出', `${base}/members`],
     ] as const).entries()) {
       expect(slackAll[index]!.headers['x-mannschaft-event-id']).toBe(bodyOf(all[index]!).eventId)
       verifySlack(slackAll[index]!, slack, {
@@ -622,7 +622,7 @@ test('形式を変えると失敗した配信の再送も新しい形式にな�
     verify(r, endpoint, { type: 'team.schedule.updated', scope: { type: 'TEAM', name }, title, path })
   }
   verifySlack(all[4]!, endpoint, {
-    type: 'team.schedule.updated', headline: `[${name}] 予定の更新「${title}」`, path,
+    type: 'team.schedule.updated', headline: `[${name}] スケジュール更新「${title}」`, path,
     occurredAt: bodyOf(all[0]!).occurredAt as string,
   })
   expect(new Set(all.map((r) => r.headers['x-mannschaft-event-id'])).size).toBe(1)

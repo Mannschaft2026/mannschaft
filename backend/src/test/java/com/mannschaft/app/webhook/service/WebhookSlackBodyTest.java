@@ -28,10 +28,10 @@ class WebhookSlackBodyTest {
 
     @ParameterizedTest
     @CsvSource(nullValues = "-", value = {
-            "MEMBER_JOINED,TEAM,-,メンバーの参加,/teams/s/members",
-            "MEMBER_LEFT,ORGANIZATION,-,メンバーの退出,/organizations/s/members",
+            "MEMBER_JOINED,TEAM,-,メンバー参加,/teams/s/members",
+            "MEMBER_LEFT,ORGANIZATION,-,メンバー退出,/organizations/s/members",
             "EVENT_CREATED,TEAM,夏祭り,イベントの公開「夏祭り」,/teams/s/events/12",
-            "SCHEDULE_UPDATED,ORGANIZATION,練習,予定の更新「練習」,/organizations/s/schedule?eventId=12"})
+            "SCHEDULE_UPDATED,ORGANIZATION,練習,スケジュール更新「練習」,/organizations/s/schedule?eventId=12"})
     @DisplayName("4種類とも、項目は text だけで、名前・種類・題名・日本時間・リンク以外を含まない")
     void 四種類(WebhookEventType type, String scopeType, String title, String headline, String path) throws Exception {
         assertThat(slack(type, scopeType, "青組", title)).isEqualTo(
