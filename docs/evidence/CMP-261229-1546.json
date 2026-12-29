@@ -4,7 +4,27 @@
   "scope": "test-only",
   "implementation": {
     "pr": 6788,
-    "sha": "25d002aa2531bd64a1c99f95c34653d34a6bf906"
+    "sha": "25d002aa2531bd64a1c99f95c34653d34a6bf906",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 52467475497,
+        "baseEvidenceRunIds": [
+          52450217869
+        ],
+        "fixPr": 6614,
+        "reason": "main の useApi.errorClassification.spec.ts が #4957 で消えた旧ストア useAdminImpersonationStore をモックして読み込みに失敗していた（同じ時間帯の main の run 52450217869 も同じステップ Unit test (vitest) で失敗）。#6614 で修正済み。本 PR の対象 SidebarVisibilityMatrix は同じ run で緑（失敗は errorClassification の1ファイルだけ）"
+      },
+      {
+        "check": "Type check",
+        "failedRunId": 52467475497,
+        "baseEvidenceRunIds": [
+          52450217869
+        ],
+        "fixPr": 6614,
+        "reason": "集約ジョブ Type check（Require all needs to succeed）は Install の失敗を受けて落ちただけ。型検査の各分割（app-1・e2e・unit-1〜3）は本 PR の head で成功。原因は上の Install と同じ main 側の故障で、#6614 で修正済み"
+      }
+    ]
   },
   "acceptanceCriteria": [
     {
@@ -66,26 +86,6 @@
     {
       "runId": 52497009861,
       "note": "PR #6788 head 25d002aa: Task-List PR Gate (trigger) success"
-    }
-  ],
-  "baseFailureWaivers": [
-    {
-      "check": "Install",
-      "failedRunId": 52467475497,
-      "baseEvidenceRunIds": [
-        52450217869
-      ],
-      "fixPr": 6614,
-      "reason": "main の useApi.errorClassification.spec.ts が #4957 で消えた旧ストア useAdminImpersonationStore をモックして読み込みに失敗していた（同じ時間帯の main の run 52450217869 も同じステップ Unit test (vitest) で失敗）。#6614 で修正済み。本 PR の対象 SidebarVisibilityMatrix は同じ run で緑（失敗は errorClassification の1ファイルだけ）"
-    },
-    {
-      "check": "Type check",
-      "failedRunId": 52467475497,
-      "baseEvidenceRunIds": [
-        52450217869
-      ],
-      "fixPr": 6614,
-      "reason": "集約ジョブ Type check（Require all needs to succeed）は Install の失敗を受けて落ちただけ。型検査の各分割（app-1・e2e・unit-1〜3）は本 PR の head で成功。原因は上の Install と同じ main 側の故障で、#6614 で修正済み"
     }
   ],
   "stages": {
