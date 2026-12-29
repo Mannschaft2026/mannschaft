@@ -9,6 +9,7 @@ import type {
   WizardFormState,
 } from '~/types/announcement_broadcast'
 import type { AudiencePreview, OrgTeamGroup } from '~/composables/useBroadcastAudience'
+import { OrgShellContextKey } from '~/composables/useOrgShellContext'
 import { buildAudienceFields, hasAudienceSelection } from '~/utils/broadcastAudience'
 
 const props = defineProps<{
@@ -108,12 +109,34 @@ const targetMode = computed<BroadcastTargetMode>({
 /** 組織配下のチーム一覧（「チームを選ぶ」用。id と name のみ利用） */
 const orgTeams = ref<Array<{ id: string; name: string }>>([])
 
-watchEffect(async () => {
-  if (isOrg.value) {
-    const res = await getTeamsInOrg(props.scopeId)
+const teamsState = ref<'loading' | 'loaded' | 'failed'>('loading')
+
+// 常駐ヘッダを開いた組織の表示ロールを使う。管理者でもメンバーレンズでは表示設定に従う。
+const shell = inject(OrgShellContextKey, null)
+const teamVisibility = shell
+  ? useScopeFeatureVisibility('organization', () => props.scopeId, shell.effectiveViewerRole)
+  : null
+const showMemberTeamsLink = computed(() =>
+  shell && ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER', 'SUPPORTER'].includes(shell.effectiveViewerRole.value)
+  && teamVisibility?.isVisible('member-teams'),
+)
+
+watch(() => isOrg.value ? props.scopeId : null, async (slug, _, onCleanup) => {
+  orgTeams.value = []
+  teamsState.value = 'loading'
+  if (!slug) return
+  let stale = false
+  onCleanup(() => { stale = true })
+  try {
+    const res = await getTeamsInOrg(slug)
+    if (stale) return
     orgTeams.value = res.data.map(team => ({ id: String(team.id), name: team.name }))
+    teamsState.value = 'loaded'
   }
-})
+  catch {
+    if (!stale) teamsState.value = 'failed'
+  }
+}, { immediate: true })
 
 let groupsReady: Promise<void> = Promise.resolve()
 
@@ -534,7 +557,25 @@ async function saveAsTemplate() {
           </label>
         </div>
         <!-- チーム個別選択（TEAMS のときのみ表示） -->
-        <template v-if="targetMode === 'TEAMS' && orgTeams.length > 0">
+        <template v-if="targetMode === 'TEAMS'">
+          <p v-if="teamsState === 'loading'" role="status" class="pl-6 text-sm" data-testid="broadcast-teams-loading">
+            {{ t('button.loading') }}
+          </p>
+          <p v-else-if="teamsState === 'failed'" role="alert" class="pl-6 text-sm text-red-600 dark:text-red-400" data-testid="broadcast-teams-error">
+            {{ t('announcement.teams_load_failed') }}
+          </p>
+          <div v-else-if="orgTeams.length === 0" role="status" class="pl-6 text-sm" data-testid="broadcast-teams-empty">
+            <p>{{ t('announcement.teams_empty') }}</p>
+            <GuardedLink
+              v-if="showMemberTeamsLink"
+              :to="`/organizations/${scopeId}/member-teams`"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex min-h-11 items-center text-primary underline"
+            >
+              {{ t('announcement.teams_open_member_teams') }}
+            </GuardedLink>
+          </div>
           <div
             v-for="team in orgTeams"
             :key="team.id"
