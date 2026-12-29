@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261123-1334",
+  "scope": "app",
+  "implementation": {
+    "pr": 4808,
+    "sha": "d328c1212c3dc2bc42b60b5bb878528a47142f0f"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "接続後の JVM 既定ゾーン切替でも setDate の DATE 生値を維持",
+      "tests": [
+        {
+          "name": "DateColumnTimeZoneShiftDriverContractTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/DateColumnTimeZoneShiftDriverContractTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "月末・年越し・閏日の更新と読出、LocalDateTime と LocalTime の UTC 壁時計格納と往復",
+      "tests": [
+        {
+          "name": "DateColumnTimeZoneShiftIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/DateColumnTimeZoneShiftIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "cacheDefaultTimeZone の宣言とプロファイルによる上書きの防止",
+      "tests": [
+        {
+          "name": "TimeZoneStorageBasisGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/TimeZoneStorageBasisGuardTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 45129284880
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261123-1334-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261123-1334-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261123-1334-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "接続後の JVM 既定ゾーン切替でも setDate の DATE 生値を維持",
+      "test": "backend/src/test/java/com/mannschaft/app/config/DateColumnTimeZoneShiftDriverContractTest.java",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/4808",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/45129284880"
+    }
+  ]
+}
