@@ -554,11 +554,16 @@ tasks.withType<Test> {
         // 表が無ければ従来どおりクラス単位の LPT になる。
         val contextGroupsFile = file("src/test/resources/shard-context-groups.properties")
         val contextGroups = ShardAssignment.loadContextGroups(contextGroupsFile)
+        // 走査は相対パスの基準となる元ディレクトリから行い、通常の test でのみ配布順を調整する。
+        val roots = if (name == "test") testClassesDirs else null
+        if (roots != null) {
+            testClassesDirs = ShardAssignment.orderForForks(roots, contextGroups, forkEvery)
+        }
         // 実行対象のトップレベルクラス集合は、コンパイル済みクラスから「クラス走査の直前（実行時）」に
         // 1 回だけ作る（構成時にはまだコンパイルされていない）。重み表に無いクラスもハッシュではなく
         // 既定重み（重み表の中央値）付きで貪欲法に参加させる。
         val assignment by lazy {
-            val compiled = CompiledTestClassScanner.scan(testClassesDirs.files)
+            val compiled = CompiledTestClassScanner.scan((roots ?: testClassesDirs).files)
             val runnable = ShardAssignment.runnableTopLevelClasses(compiled, excludeMigrationTests, isArchUnitTask)
             val result = ShardAssignment.assignShards(runnable, weights, shardTotal, contextGroups)
             val defaultWeight = ShardAssignment.defaultWeight(weights)

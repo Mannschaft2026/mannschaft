@@ -1,3 +1,4 @@
+import org.gradle.api.file.FileCollection
 import java.io.File
 
 // =============================================================================
@@ -280,6 +281,25 @@ object ShardAssignment {
         if (!contextGroups.singleRun) emptySet() else contextGroups.classKey.entries.groupBy({ it.value }, { it.key })
             .filter { (_, members) -> members.size > 2 && members.all { (contextGroups.classLoadSeconds[it] ?: 0.0) > 0.0 } }
             .keys
+
+    /**
+     * JUnit の並べ替えはワーカーへの配布後なので、再起動をまたいだ共有には効かない。
+     * 1 ワーカーの処理上限以上の大きな共有構成を Gradle の走査の先頭へ寄せる。
+     * 未掲載、ネスト、ヘルパーを含む全ファイルを相補的な 2 つのツリーに分けるだけで、
+     * shard・migration の対象判定は結合後に従来どおり Test.exclude が行う。
+     */
+    fun orderForForks(roots: FileCollection, groups: ContextGroups, forkEvery: Long): FileCollection {
+        if (forkEvery <= 0L || groups.isEmpty()) return roots
+        val repeated = repeatedlyLoadedKeys(groups)
+        val large = groups.classKey.values.groupingBy { it }.eachCount()
+            .filter { (key, count) -> count >= forkEvery && key !in repeated }.keys
+        if (large.isEmpty()) return roots
+
+        fun first(path: String) = path.endsWith(".class") && groups.classKey[fqcnTopLevelFromClassPath(path)] in large
+        val classes = roots.asFileTree
+        return classes.matching { include { file -> file.isDirectory || first(file.path) } } +
+            classes.matching { exclude { file -> !file.isDirectory && first(file.path) } }
+    }
 
     private fun estimatedNetSeconds(fqcn: String, weights: Map<String, Double>, fallback: Double,
                                     contextGroups: ContextGroups, repeatedKeys: Set<String>): Double =
