@@ -13,24 +13,36 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const { getSurveys } = useSurveyApi()
-// useNotification は { error, success, info, warn } を返す。
-// 旧実装は { showError } と destructure しており undefined になっていたため修正。
-const { error: showError } = useNotification()
 const { relativeTime } = useRelativeTime()
+const { markIfDenied } = useScopeNotFound()
 
 const surveys = ref<SurveyResponse[]>([])
-const loading = ref(false)
+const loading = ref(true)
+const loadFailed = ref(false)
+const scopeDenied = ref(false)
+const loadError = shallowRef<unknown>()
+let requestId = 0
 const statusFilter = ref<string | undefined>(undefined)
 
 async function loadSurveys() {
+  const currentRequest = ++requestId
   loading.value = true
+  loadFailed.value = false
+  scopeDenied.value = false
   try {
     const res = await getSurveys(props.scopeType, props.scopeId, statusFilter.value)
-    surveys.value = res.data
-  } catch {
-    showError(t('surveys.list.loadFailed'))
+    if (currentRequest === requestId) surveys.value = res.data
+  } catch (error) {
+    if (currentRequest === requestId) {
+      if (markIfDenied(error)) {
+        scopeDenied.value = true
+        return
+      }
+      loadError.value = error
+      loadFailed.value = true
+    }
   } finally {
-    loading.value = false
+    if (currentRequest === requestId) loading.value = false
   }
 }
 
@@ -51,15 +63,20 @@ const statusFilterOptions = computed(() => [
   { label: t('surveys.statusLabel.CLOSED'), value: 'CLOSED' },
 ])
 
-watch(statusFilter, () => loadSurveys())
+const loadInputs = [statusFilter, () => props.scopeType, () => props.scopeId] as const
+// 古い応答は即座に失効し、取得は同一 tick の変更をまとめて行う。
+watch(loadInputs, () => { requestId++ }, { flush: 'sync' })
+watch(loadInputs, () => loadSurveys())
+onBeforeUnmount(() => { requestId++ })
 onMounted(() => loadSurveys())
 
 defineExpose({ refresh: loadSurveys })
 </script>
 
 <template>
-  <div data-testid="survey-list-container">
-    <div class="mb-4 flex items-center justify-between">
+  <ScopeNotFound v-if="scopeDenied" />
+  <div v-else data-testid="survey-list-container">
+    <div v-if="!loading && !loadFailed" class="mb-4 flex items-center justify-between">
       <Select
         v-model="statusFilter"
         :options="statusFilterOptions"
@@ -75,6 +92,8 @@ defineExpose({ refresh: loadSurveys })
     <div v-if="loading" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
+
+    <DashboardErrorState v-else-if="loadFailed" :error="loadError" testid="survey-list-error" @retry="loadSurveys" />
 
     <div v-else class="flex flex-col gap-2">
       <div
