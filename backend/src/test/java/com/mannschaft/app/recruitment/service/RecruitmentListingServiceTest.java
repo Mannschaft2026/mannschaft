@@ -1,5 +1,6 @@
 package com.mannschaft.app.recruitment.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -33,10 +34,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Optional;
 import java.lang.reflect.Field;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -61,6 +62,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("RecruitmentListingService 単体テスト")
 class RecruitmentListingServiceTest {
+
+    @Mock private ScopeLifecycleLockService scopeLifecycleLockService;
 
     @Mock
     private RecruitmentListingRepository listingRepository;
@@ -355,7 +358,8 @@ class RecruitmentListingServiceTest {
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
             assertThatThrownBy(() -> service.update(
-                    LISTING_ID, USER_ID, personalUpdateWithVisibility(RecruitmentVisibility.PUBLIC)))
+                    LISTING_ID, USER_ID, personalUpdateWithVisibility(RecruitmentVisibility.PUBLIC)
+                            .withMutationScope(new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L))))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
@@ -387,7 +391,7 @@ class RecruitmentListingServiceTest {
                     .build();
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
-            assertThatThrownBy(() -> service.publish(LISTING_ID, USER_ID))
+            assertThatThrownBy(() -> com.mannschaft.app.recruitment.service.RecruitmentListingMutationTestSupport.publish(service, LISTING_ID, USER_ID, new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(MarketErrorCode.PERSONAL_VISIBILITY_NOT_ALLOWED);
@@ -516,7 +520,8 @@ class RecruitmentListingServiceTest {
 
             assertThatThrownBy(() -> service.update(LISTING_ID, USER_ID,
                     new UpdateRecruitmentListingRequest(null, null, null, null, null, null, null,
-                            null, null, null, null, null, null, null, null, null, null, null, null, null, null)))
+                            null, null, null, null, null, null, null, null, null, null, null, null, null, null)
+                                    .withMutationScope(new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L))))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
@@ -598,7 +603,8 @@ class RecruitmentListingServiceTest {
                     null, null, null,
                     null, null); // F22.1 prefectureCode, cityCode, regions, payeeKind, payeeUserId
 
-            assertThatThrownBy(() -> service.update(LISTING_ID, USER_ID, request))
+            assertThatThrownBy(() -> service.update(LISTING_ID, USER_ID, request
+                    .withMutationScope(new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L))))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.CAPACITY_BELOW_CONFIRMED);
@@ -613,7 +619,8 @@ class RecruitmentListingServiceTest {
                     new UpdateRecruitmentListingRequest(null, null, null, null, null, null, null,
                             null, null, null, null, null, null, null, null, null,
                             null, null, null,
-                            null, null)))
+                            null, null)
+                                    .withMutationScope(new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L))))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
@@ -662,7 +669,8 @@ class RecruitmentListingServiceTest {
                     .willReturn(Optional.of(personalListing(RecruitmentListingStatus.DRAFT)));
 
             assertThatThrownBy(() -> service.cancelByAdmin(LISTING_ID, USER_ID,
-                    new CancelRecruitmentListingRequest("test")))
+                    new CancelRecruitmentListingRequest("test"),
+                            new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L)))
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
         }
@@ -754,7 +762,7 @@ class RecruitmentListingServiceTest {
             RecruitmentListingEntity listing = personalListing(RecruitmentListingStatus.DRAFT);
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
-            assertThatThrownBy(() -> service.archive(LISTING_ID, USER_ID))
+            assertThatThrownBy(() -> com.mannschaft.app.recruitment.service.RecruitmentListingMutationTestSupport.archive(service, LISTING_ID, USER_ID, new RecruitmentMutationScope(RecruitmentScopeType.PERSONAL, USER_ID, 0L)))
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
 
@@ -910,7 +918,7 @@ class RecruitmentListingServiceTest {
             RecruitmentListingEntity listing = buildListingWithConfirmed(0);
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
-            service.archive(LISTING_ID, USER_ID);
+            com.mannschaft.app.recruitment.service.RecruitmentListingMutationTestSupport.archive(service, LISTING_ID, USER_ID, new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
 
             assertThat(listing.getDeletedAt())
                     .as("論理削除自体は従来どおり行われること")
@@ -951,7 +959,8 @@ class RecruitmentListingServiceTest {
             given(participantRepository.findByIdForUpdate(participantId)).willReturn(Optional.of(participant));
             given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.of(listing));
 
-            service.confirmApplication(participantId, USER_ID);
+            service.confirmApplication(LISTING_ID, participantId, USER_ID,
+                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
 
             verify(eventPublisher).publishEvent(org.mockito.ArgumentMatchers.argThat((Object event) ->
                     event instanceof com.mannschaft.app.recruitment.event.RecruitmentNotificationEvent e
@@ -997,4 +1006,102 @@ class RecruitmentListingServiceTest {
         }
         throw new NoSuchFieldException(name);
     }
+    @Nested
+    @DisplayName("公開・削除の既存TX入口へ認可済み世代を必須で引き継ぐ")
+    class AuthorizedMutationBoundary {
+        private RecruitmentMutationScope ticket() {
+            return new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 23L);
+        }
+
+        @Test
+        void 引継ぎなしの公開と削除はDBへ進まない() {
+            assertMissing(() -> service.publish(LISTING_ID, USER_ID));
+            assertMissing(() -> service.archive(LISTING_ID, USER_ID));
+            verifyNoInteractions(scopeLifecycleLockService, listingRepository);
+        }
+
+        @Test
+        void 操作と札と操作者を照合して一度だけ受け取る() {
+            RecruitmentMutationScope expected = ticket();
+            try (var authorization = RecruitmentListingAuthorizedMutation.bindPublish(LISTING_ID, USER_ID, expected)) {
+                assertMissing(() -> RecruitmentListingAuthorizedMutation.requireArchive(LISTING_ID, USER_ID));
+                assertMissing(() -> RecruitmentListingAuthorizedMutation.requirePublish(LISTING_ID + 1, USER_ID));
+                assertMissing(() -> RecruitmentListingAuthorizedMutation.requirePublish(LISTING_ID, USER_ID + 1));
+                assertThat(RecruitmentListingAuthorizedMutation.requirePublish(LISTING_ID, USER_ID)).isSameAs(expected);
+                assertMissing(() -> RecruitmentListingAuthorizedMutation.requirePublish(LISTING_ID, USER_ID));
+            }
+            assertMissing(() -> RecruitmentListingAuthorizedMutation.requirePublish(LISTING_ID, USER_ID));
+        }
+
+        @Test
+        void 引き継いだ世代で共通ロックを取ってから募集を読む() {
+            given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.empty());
+            try (var authorization = RecruitmentListingAuthorizedMutation.bindPublish(LISTING_ID, USER_ID, ticket())) {
+                assertMissing(() -> service.publish(LISTING_ID, USER_ID));
+            }
+            var order = org.mockito.Mockito.inOrder(scopeLifecycleLockService, listingRepository);
+            order.verify(scopeLifecycleLockService).lockAndCheckGeneration(
+                    com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind.TEAM, TEAM_ID, 23L,
+                    RecruitmentErrorCode.LISTING_NOT_FOUND);
+            order.verify(listingRepository).findByIdForUpdate(LISTING_ID);
+            verifyNoInteractions(accessControlService);
+        }
+
+        @Test
+        void 削除も引き継いだ世代で共通ロックを最初に取る() {
+            given(listingRepository.findByIdForUpdate(LISTING_ID)).willReturn(Optional.empty());
+            try (var authorization = RecruitmentListingAuthorizedMutation.bindArchive(LISTING_ID, USER_ID, ticket())) {
+                assertMissing(() -> service.archive(LISTING_ID, USER_ID));
+            }
+            var order = org.mockito.Mockito.inOrder(scopeLifecycleLockService, listingRepository);
+            order.verify(scopeLifecycleLockService).lockAndCheckGeneration(
+                    com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind.TEAM, TEAM_ID, 23L,
+                    RecruitmentErrorCode.LISTING_NOT_FOUND);
+            order.verify(listingRepository).findByIdForUpdate(LISTING_ID);
+            verifyNoInteractions(accessControlService);
+        }
+
+        @Test
+        void 例外終了でも引継ぎを解除する() {
+            assertThatThrownBy(() -> {
+                try (var authorization = RecruitmentListingAuthorizedMutation.bindArchive(LISTING_ID, USER_ID, ticket())) {
+                    throw new IllegalStateException("試験用の保存前失敗");
+                }
+            }).isInstanceOf(IllegalStateException.class);
+            assertMissing(() -> RecruitmentListingAuthorizedMutation.requireArchive(LISTING_ID, USER_ID));
+        }
+
+        @Test
+        void 明示ネスト終了で未消費の外側だけを復元する() {
+            RecruitmentMutationScope outer = ticket();
+            try (var authorization = RecruitmentListingAuthorizedMutation.bindPublish(LISTING_ID, USER_ID, outer)) {
+                try (var nested = RecruitmentListingAuthorizedMutation.bindArchive(LISTING_ID + 1, USER_ID, ticket())) {
+                    assertThat(RecruitmentListingAuthorizedMutation.requireArchive(LISTING_ID + 1, USER_ID)).isNotNull();
+                }
+                assertThat(RecruitmentListingAuthorizedMutation.requirePublish(LISTING_ID, USER_ID)).isSameAs(outer);
+                try (var nested = RecruitmentListingAuthorizedMutation.bindArchive(LISTING_ID + 1, USER_ID, ticket())) {
+                    assertThat(RecruitmentListingAuthorizedMutation.requireArchive(LISTING_ID + 1, USER_ID)).isNotNull();
+                }
+                assertMissing(() -> RecruitmentListingAuthorizedMutation.requirePublish(LISTING_ID, USER_ID));
+            }
+        }
+
+        @Test
+        void 子スレッドは引継ぎを受け取れない() throws Exception {
+            try (var authorization = RecruitmentListingAuthorizedMutation.bindPublish(LISTING_ID, USER_ID, ticket());
+                 var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+                Throwable missing = executor.submit(() -> org.assertj.core.api.Assertions.catchThrowable(
+                        () -> RecruitmentListingAuthorizedMutation.requirePublish(LISTING_ID, USER_ID))).get();
+                assertThat(missing).isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
+                assertThat(RecruitmentListingAuthorizedMutation.requirePublish(LISTING_ID, USER_ID)).isNotNull();
+            }
+        }
+
+        private void assertMissing(Runnable operation) {
+            assertThatThrownBy(operation::run).isInstanceOfSatisfying(BusinessException.class,
+                    e -> assertThat(e.getErrorCode()).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
+        }
+    }
+
 }

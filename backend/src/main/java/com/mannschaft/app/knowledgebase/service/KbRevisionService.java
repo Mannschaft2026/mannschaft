@@ -1,9 +1,11 @@
 package com.mannschaft.app.knowledgebase.service;
 
-import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.knowledgebase.KnowledgeBaseErrorCode;
-import com.mannschaft.app.knowledgebase.PageStatus;
+import com.mannschaft.app.knowledgebase.KnowledgeBaseMapper;
+import com.mannschaft.app.knowledgebase.dto.KbPageResponse;
+import com.mannschaft.app.knowledgebase.dto.KbPageRevisionResponse;
+import com.mannschaft.app.knowledgebase.dto.KbPageRevisionSummaryResponse;
 import com.mannschaft.app.knowledgebase.entity.KbPageEntity;
 import com.mannschaft.app.knowledgebase.entity.KbPageRevisionEntity;
 import com.mannschaft.app.knowledgebase.repository.KbPageRepository;
@@ -14,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * ナレッジベースリビジョンサービス。
@@ -29,6 +32,7 @@ public class KbRevisionService {
 
     private final KbPageRepository pageRepository;
     private final KbPageRevisionRepository revisionRepository;
+    private final KnowledgeBaseMapper mapper;
 
     /**
      * ページのリビジョン一覧を取得する。
@@ -37,15 +41,14 @@ public class KbRevisionService {
      * @param scopeType ページが属するべきスコープ種別（BOLA是正: pageId がこのscope配下か束縛検証する）
      * @param scopeId   スコープID
      */
-    public ApiResponse<List<KbPageRevisionEntity>> getRevisions(Long pageId, String scopeType, Long scopeId,
-                                                                 Long userId, String userRole) {
+    public List<KbPageRevisionSummaryResponse> getRevisions(Long pageId, String scopeType, Long scopeId,
+                                                            Long userId, boolean admin) {
         KbPageEntity page = findPage(pageId, scopeType, scopeId);
-        checkRevisionAccess(page, userId, userRole);
+        checkRevisionAccess(page, userId, admin);
 
-        List<KbPageRevisionEntity> revisions =
-                revisionRepository.findByKbPageIdOrderByRevisionNumberDesc(pageId);
-
-        return ApiResponse.of(revisions);
+        return revisionRepository.findByKbPageIdOrderByRevisionNumberDesc(pageId).stream()
+                .map(mapper::toRevisionSummary)
+                .toList();
     }
 
     /**
@@ -55,16 +58,15 @@ public class KbRevisionService {
      * @param scopeType ページが属するべきスコープ種別（BOLA是正: pageId がこのscope配下か束縛検証する）
      * @param scopeId   スコープID
      */
-    public ApiResponse<KbPageRevisionEntity> getRevision(Long pageId, Long revisionId,
-                                                          String scopeType, Long scopeId,
-                                                          Long userId, String userRole) {
+    public KbPageRevisionResponse getRevision(Long pageId, Long revisionId, String scopeType, Long scopeId,
+                                              Long userId, boolean admin) {
         KbPageEntity page = findPage(pageId, scopeType, scopeId);
-        checkRevisionAccess(page, userId, userRole);
+        checkRevisionAccess(page, userId, admin);
 
         KbPageRevisionEntity revision = revisionRepository.findByIdAndKbPageId(revisionId, pageId)
                 .orElseThrow(() -> new BusinessException(KnowledgeBaseErrorCode.KB_007));
 
-        return ApiResponse.of(revision);
+        return mapper.toRevisionResponse(revision);
     }
 
     /**
@@ -75,11 +77,12 @@ public class KbRevisionService {
      * @param scopeId   スコープID
      */
     @Transactional
-    public ApiResponse<KbPageEntity> restoreRevision(Long pageId, Long revisionId,
-                                                      String scopeType, Long scopeId,
-                                                      Long userId, String userRole) {
+    public KbPageResponse restoreRevision(Long pageId, Long revisionId, String scopeType, Long scopeId,
+                                          Long userId, boolean admin) {
         KbPageEntity page = findPage(pageId, scopeType, scopeId);
-        checkRevisionAccess(page, userId, userRole);
+        if (!admin) {
+            throw new BusinessException(KnowledgeBaseErrorCode.KB_002);
+        }
 
         KbPageRevisionEntity targetRevision = revisionRepository.findByIdAndKbPageId(revisionId, pageId)
                 .orElseThrow(() -> new BusinessException(KnowledgeBaseErrorCode.KB_007));
@@ -104,11 +107,12 @@ public class KbRevisionService {
 
         // 指定リビジョンのtitle/bodyで現在ページを更新（versionはJPAが自動インクリメント）
         // managed entity を直接ミューテートして UPDATE する（toBuilder().build() は id を引き継がず INSERT 化するため使用禁止）
-        page.applyUpdate(targetRevision.getTitle(), targetRevision.getBody(), null, null, userId);
+        page.applyRevision(targetRevision.getTitle(), targetRevision.getBody(), userId);
         KbPageEntity saved = pageRepository.save(page);
+        pageRepository.flush(); // version と updatedAt は反映時に決まるので、応答を作る前に反映する
 
         log.info("KBページをリビジョン {} から復元しました: pageId={}", revisionId, pageId);
-        return ApiResponse.of(saved);
+        return mapper.toResponse(saved);
     }
 
     // ========================================
@@ -130,10 +134,10 @@ public class KbRevisionService {
         return page;
     }
 
-    private void checkRevisionAccess(KbPageEntity page, Long userId, String userRole) {
-        boolean isAdmin = "ADMIN".equals(userRole) || "DEPUTY_ADMIN".equals(userRole);
-        boolean isCreator = page.getCreatedBy().equals(userId);
-        if (!isAdmin && !isCreator) {
+    /** 版を読めるのは管理者と、いま閲覧できる自分のページの作成者だけ。 */
+    private void checkRevisionAccess(KbPageEntity page, Long userId, boolean admin) {
+        boolean visibleOwnPage = KbAccessGuard.isVisible(page, admin) && Objects.equals(page.getCreatedBy(), userId);
+        if (!admin && !visibleOwnPage) {
             throw new BusinessException(KnowledgeBaseErrorCode.KB_002);
         }
     }

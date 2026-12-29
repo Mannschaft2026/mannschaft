@@ -17,6 +17,7 @@
     "all_announcements": "Alle Ankündigungen",
     "display_in_announcement": "Im Ankündigungs-Widget anzeigen",
     "display_in_announcement_hint": "Wird oben auf dem Dashboard an prominenter Stelle angezeigt.",
+    "toggle_offline": "Offline nicht einstellbar",
     "pin": "Anheften",
     "unpin": "Lösen",
     "pin_titled": "\"{title}\" anheften",

@@ -7,6 +7,7 @@ import type {
 } from '~/types/circulation'
 import type { ElectronicSeal } from '~/types/seal'
 import { useTeamMembers } from '~/composables/team/useTeamMembers'
+import { isInfrastructureRateLimit } from '~/composables/useApi'
 
 /**
  * 回覧板 詳細モーダル（③ 詳細モーダル＋押印UI）。
@@ -21,6 +22,7 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
  *   <li>あて先: `GET /api/v1/circulations/{documentId}/recipients`（表示名なし → メンバー一覧で補完）</li>
  *   <li>コメント: `GET/POST /api/v1/circulations/{documentId}/comments`</li>
  *   <li>添付: `GET /api/v1/circulations/{documentId}/attachments`</li>
+ *   <li>添付の保存: `GET /api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url`</li>
  *   <li>押印: `POST /api/v1/circulations/{documentId}/stamp`（StampRequest = {sealId, sealVariant?, tiltAngle?, isFlipped?}）</li>
  * </ul>
  */
@@ -53,6 +55,7 @@ const {
   getComments,
   createComment,
   getAttachments,
+  getCirculationAttachmentDownloadUrl,
   stampDocument,
   skipStamp,
   adminSkipRecipient,
@@ -75,6 +78,11 @@ const document = ref<CirculationDocumentDetail | null>(null)
 const recipients = ref<CirculationRecipient[]>([])
 const comments = ref<CirculationComment[]>([])
 const attachments = ref<CirculationAttachment[]>([])
+/** 添付一覧の取得に失敗した（添付 0 件とは区別する）。 */
+const attachmentsLoadFailed = ref(false)
+const attachmentsRetrying = ref(false)
+/** 保存用 URL を取得中の添付 ID（添付ごとに二重呼び出しを防ぐ）。 */
+const downloadingIds = ref(new Set<number>())
 /** userId → displayName の解決マップ（スコープのメンバー一覧 EP で構築）。 */
 const displayNames = ref<Record<number, string>>({})
 
@@ -122,6 +130,68 @@ async function submitSkip() {
     await reloadAfterStamp(() => generation === displayGeneration && props.visible, docId, scopeType, scopeId)
   }
   skipping.value = false
+}
+
+// === 添付 ===
+/** 添付一覧を取得する。表示が切り替わった後に届いた応答は反映しない。 */
+async function loadAttachments(docId: number) {
+  const generation = displayGeneration
+  try {
+    const res = await getAttachments(docId)
+    if (generation !== displayGeneration) return
+    attachments.value = res.data
+    attachmentsLoadFailed.value = false
+  } catch {
+    if (generation !== displayGeneration) return
+    attachments.value = []
+    attachmentsLoadFailed.value = true
+  }
+}
+
+async function retryAttachments() {
+  if (props.documentId === null || attachmentsRetrying.value) return
+  const generation = displayGeneration
+  attachmentsRetrying.value = true
+  await loadAttachments(props.documentId)
+  if (generation === displayGeneration) attachmentsRetrying.value = false
+}
+
+function attachmentName(attachment: CirculationAttachment): string {
+  return attachment.originalFilename?.trim() || t('circulation.detail.attachment.unnamed')
+}
+
+/**
+ * 同じタブで保存を始める。保存名と `attachment` 指定は署名付き URL 側が持つ。
+ * URL を残さないため、要素は DOM に追加せず使い捨てる。
+ */
+function startDownload(url: string) {
+  // この画面の `document` は回覧の ref なので、ブラウザの方は window から取る。
+  const anchor = window.document.createElement('a')
+  anchor.href = url
+  anchor.click()
+}
+
+async function downloadAttachment(attachmentId: number) {
+  const docId = props.documentId
+  if (docId === null || downloadingIds.value.has(attachmentId)) return
+  const generation = displayGeneration
+  downloadingIds.value.add(attachmentId)
+  try {
+    const res = await getCirculationAttachmentDownloadUrl(docId, attachmentId)
+    // モーダルを閉じた・別の回覧に切り替えた後の応答では保存を始めない。
+    if (generation === displayGeneration) startDownload(res.data.downloadUrl)
+  } catch (err) {
+    // 5xx（CMP-261125-1951）と基盤のレート制限 429 のトーストは useApi が一元的に出す。ここでは重ねない。
+    const error = err as { statusCode?: number, response?: { status?: number }, data?: unknown }
+    const status = error.statusCode ?? error.response?.status
+    const notified = status !== undefined
+      && (status >= 500 || (status === 429 && isInfrastructureRateLimit(error.data)))
+    if (generation === displayGeneration && !notified) {
+      showError(t('circulation.detail.attachment.download_failed'))
+    }
+  } finally {
+    if (generation === displayGeneration) downloadingIds.value.delete(attachmentId)
+  }
 }
 
 // === コメント投稿状態 ===
@@ -185,7 +255,7 @@ function recipientStatusLabel(status: string): string {
 }
 
 /** 表示名マップをメンバー一覧から構築する（ベストエフォート・失敗しても致命的でない）。 */
-async function loadDisplayNames() {
+async function loadDisplayNames(isCurrent: () => boolean) {
   try {
     const getMembers = props.scopeType === 'team' ? getTeamMembers : getOrganizationMembers
     const res = await getMembers(props.scopeSlug, { size: 200 })
@@ -193,10 +263,10 @@ async function loadDisplayNames() {
     for (const m of res.data) {
       map[m.userId] = m.displayName
     }
-    displayNames.value = map
+    if (isCurrent()) displayNames.value = map
   } catch {
     // 表示名解決は補助情報。失敗時は「不明なユーザー」で代替する。
-    displayNames.value = {}
+    if (isCurrent()) displayNames.value = {}
   }
 }
 
@@ -206,16 +276,18 @@ async function loadDisplayNames() {
  * 先行リリース A4-5 T9（CMP-261201-2347）: 印鑑の一覧は範囲内（マスター裁可 2026-12-17 Q1）なので閉鎖中も取る。
  * 失敗は印鑑 0 件と区別して表示する（押印は不可、スキップは可）。
  */
-async function loadSeals() {
+async function loadSeals(isCurrent: () => boolean) {
   if (currentUserId.value === null) return
   sealLoadFailed.value = false
   try {
     const list = await getSeals(currentUserId.value)
+    if (!isCurrent()) return
     seals.value = list
     if (list.length === 1) {
       selectedSealId.value = list[0]!.sealId
     }
   } catch {
+    if (!isCurrent()) return
     seals.value = []
     sealLoadFailed.value = true
   }
@@ -223,12 +295,16 @@ async function loadSeals() {
 
 async function loadAll() {
   if (props.documentId === null) return
+  // この読み込みの世代。表示が切り替わった後に届いた結果は、loading の解除も含めて何も反映しない。
+  const generation = displayGeneration
+  const isCurrent = () => generation === displayGeneration
   loading.value = true
   notFound.value = false
   document.value = null
   recipients.value = []
   comments.value = []
   attachments.value = []
+  attachmentsLoadFailed.value = false
   stampPanelOpen.value = false
   stampComment.value = ''
   skipTarget.value = null
@@ -238,8 +314,10 @@ async function loadAll() {
   try {
     // 本体取得。読めない回覧は不在と同一の 404（一覧に出る回覧と同じ定義）。
     const detail = await getScopedCirculation(props.scopeType, props.scopeId, docId)
+    if (!isCurrent()) return
     document.value = detail.data
   } catch (err) {
+    if (!isCurrent()) return
     if (isNotFoundError(err)) {
       notFound.value = true
       loading.value = false
@@ -253,34 +331,27 @@ async function loadAll() {
   // 以降は本体取得に成功した（＝閲覧権あり）あとの付随情報。個別失敗は握りつぶさず
   // ベストエフォートで空表示にとどめる（本体が見えていれば致命的でない）。
   await Promise.all([
-    loadDisplayNames(),
-    loadSeals(),
+    loadDisplayNames(isCurrent),
+    loadSeals(isCurrent),
     (async () => {
       try {
         const res = await getRecipients(docId)
-        recipients.value = res.data
+        if (isCurrent()) recipients.value = res.data
       } catch {
-        recipients.value = []
+        if (isCurrent()) recipients.value = []
       }
     })(),
     (async () => {
       try {
         const res = await getComments(docId)
-        comments.value = res.data
+        if (isCurrent()) comments.value = res.data
       } catch {
-        comments.value = []
+        if (isCurrent()) comments.value = []
       }
     })(),
-    (async () => {
-      try {
-        const res = await getAttachments(docId)
-        attachments.value = res.data
-      } catch {
-        attachments.value = []
-      }
-    })(),
+    loadAttachments(docId),
   ])
-  loading.value = false
+  if (isCurrent()) loading.value = false
 }
 
 async function submitStamp() {
@@ -388,12 +459,19 @@ watch(
   () => [props.visible, props.documentId, props.scopeType, props.scopeId, props.scopeSlug] as const,
   ([isVisible, docId]) => {
     displayGeneration++
+    // 取得中の表示状態は前の表示のもの。持ち越さない。
+    downloadingIds.value.clear()
+    attachmentsRetrying.value = false
     if (isVisible && docId !== null) {
       loadAll()
     }
   },
   { immediate: true },
 )
+
+onBeforeUnmount(() => {
+  displayGeneration++
+})
 </script>
 
 <template>
@@ -580,16 +658,39 @@ watch(
       </div>
 
       <!-- 添付 -->
-      <div v-if="attachments.length > 0">
+      <div v-if="attachments.length > 0 || attachmentsLoadFailed">
         <h3 class="mb-2 text-sm font-semibold">{{ t('circulation.detail.attachments') }}</h3>
-        <ul class="flex flex-col gap-1">
-          <li
-            v-for="a in attachments"
-            :key="a.id"
-            class="flex items-center gap-2 rounded-lg border border-surface-200 px-3 py-2 text-sm"
-          >
-            <i class="pi pi-paperclip text-surface-400" />
-            <span class="truncate">{{ a.originalFilename ?? a.fileKey }}</span>
+        <div v-if="attachmentsLoadFailed" data-testid="attachments-load-error" role="alert" class="flex flex-wrap items-center gap-2 text-sm text-red-600">
+          <span>{{ t('circulation.detail.attachment.list_failed') }}</span>
+          <Button
+            data-testid="attachments-retry"
+            :label="t('circulation.detail.attachment.retry')"
+            :loading="attachmentsRetrying"
+            text
+            class="min-h-11"
+            @click="retryAttachments"
+          />
+        </div>
+        <ul v-else class="flex flex-col gap-1">
+          <li v-for="a in attachments" :key="a.id">
+            <!-- 処理中も disabled にしない（キーボードのフォーカスを失わせない）。二重呼び出しは関数側で止める。 -->
+            <button
+              type="button"
+              :data-testid="`attachment-download-${a.id}`"
+              :aria-label="t(downloadingIds.has(a.id) ? 'circulation.detail.attachment.preparing_label' : 'circulation.detail.attachment.download_label', { name: attachmentName(a) })"
+              :aria-busy="downloadingIds.has(a.id)"
+              :aria-disabled="downloadingIds.has(a.id)"
+              class="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg border border-surface-200 px-3 py-2 text-left text-sm hover:border-primary-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-disabled:cursor-wait"
+              @click="downloadAttachment(a.id)"
+            >
+              <i class="pi pi-paperclip shrink-0 text-surface-400" aria-hidden="true" />
+              <span class="min-w-0 flex-1 break-all">{{ attachmentName(a) }}</span>
+              <span v-if="downloadingIds.has(a.id)" class="flex shrink-0 items-center gap-1 text-xs text-surface-500">
+                <i class="pi pi-spin pi-spinner" aria-hidden="true" />
+                {{ t('circulation.detail.attachment.preparing') }}
+              </span>
+              <i v-else class="pi pi-download shrink-0 text-surface-400" aria-hidden="true" />
+            </button>
           </li>
         </ul>
       </div>

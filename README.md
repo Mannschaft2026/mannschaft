@@ -6,7 +6,7 @@
 
 あらゆる組織・チーム・個人をシームレスに管理するWebアプリケーション。
 
-シフト予算の閲覧担当は、組織のシフト予算ダッシュボードで対象割当の「消化内訳」を開き、割当の合計（配分額・消化額・残額など）を確認できます。人別の時間・消化額、勤務日別明細、記録時給別の内訳には予算管理権限が必要です。集計と表示の詳細は[シフト予算の消化内訳仕様](docs/features/F08.7_shift_budget_team_owned.md#67-不変の規則)を参照してください。
+シフト予算の閲覧担当は、組織のシフト予算ダッシュボードで対象割当の「消化内訳」を開き、割当の合計（配分額・消化額・残額など）を確認できます。消化内訳から同じ割当の「締めと訂正の履歴」へ進めます。人別の時間・消化額、勤務日別明細、記録時給別の内訳には予算管理権限が必要です。集計と表示の詳細は[シフト予算の消化内訳仕様](docs/features/F08.7_shift_budget_team_owned.md#67-不変の規則)を参照してください。
 
 確実配信イベントの隔離一覧と理由付き1件再開は SYSTEM_ADMIN 向けAPIで扱う。専用再開監査の保持・匿名化方針と未完了の実装、操作手順、既存通知での遅延・隔離・実復旧の確認と検証境界は[モジュールイベント運用](docs/operations/module-event-operations.md)を参照する。
 シフト予算の月次締め後の誤り・漏れは、締めた原仕訳と元の消化行を書き換えず、追記専用の訂正履歴と差額仕訳で直す（訂正・追加・取消・履歴・「締め後に未計上の勤務」の1操作追加。認可は組織の予算担当で、SYSTEM_ADMIN 単独は不可。[仕様](docs/features/F08.7_shift_budget_team_owned.md#68-月次締め後の訂正追加cmp-260909-2152)）。割当の金額は訂正後の値で表示する。割当一覧の「締めと訂正の履歴」（`/admin/shift-budget/close-corrections`）で、締めた時点の額・締め後の累計・訂正後の合計と履歴を確認でき（明細ごとの時間・時給・金額と行ごとの増減額は、1行の増減額から個人の金額が分かるため予算管理者にだけ表示する）、予算管理者は明細の訂正・取消・訂正の取り消しを行える。
@@ -511,6 +511,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - **今月の課金サマリー**: 個人・チーム・組織それぞれの契約を「料金・契約」へ集約して表示する。個人向けの有料プランが未販売なら、個人スコープではフリープランとして表示する
 
 **チームダッシュボード:**
+- 会員向けのお知らせ一覧へのリンクを常設し、ウィジェットの表示設定やグループの開閉に依存せず到達できる。
 - チーム全体のお知らせ、直近イベント、メンバー出欠状況一覧
 - チームTODO（担当者の割り振り、期限設定、優先度、進捗ステータス管理）
 - チーム活動サマリー、最新投稿、未読スレッド数
@@ -577,7 +578,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - **募集ペナルティの発動通知**: 確定した無断欠席が設定回数に達すると本人へ緊急の確認通知を送り、設定に応じて募集スコープ内または全スコープへの応募を制限。拒否応答には解除予定時刻を含む
 - **募集ペナルティの手動解除通知**: 発動元の管理者による解除が確定すると、発動元のチームまたは組織に紐づく通常通知をペナルティを受けた本人へ送る
 - **確認通知の状態**: 通知の既読と本人の確認済みを独立して表示。既読にしても確認待ちは残り、明示確認後に未読へ戻しても確認済みを保持する
-- **確認通知のリマインド**: 送信時に指定した各回の分数を配信に反映する。省略した回はスコープ設定、次いでシステム既定値を使う
+- **確認通知のリマインド**: 送信時に指定した各回の分数を配信に反映する。省略した回はスコープ設定、次いでシステム既定値を使う。障害からの復旧後は、プッシュ受付成功の記録がなく、送信直前にも未読の自動リマインドだけを期限内で再送する
 - **確認通知の受信側**: 受信者本人は `GET /api/v1/me/confirmable-notifications/{id}` で1件を読める（受信者でない人・除外・不在IDは同じ404。取り消し・期限切れも200で状態を返す）。受信者のページは `/confirmations/{id}`（題名・本文・締切・スコープ・状態と「確認する」ボタン。取り消し・期限切れは表示だけで確認ボタンを出さず、見つからない・権限なしは区別しない同じ表示）。統合インボックスでは受信者行と通知行を1枚に畳み、関連ページ（actionUrl）があればそちらへ、無ければ受信者のページへ移る。取り消し・期限切れ・完了の確認通知は確認必須に出さない。チーム・組織の「要対応」と個人横断「今やること」にも未確認の確認通知（`confirmable` 区分・`item_type=CONFIRMABLE`）を出す。チーム・組織を抜けた人には、そのスコープと、抜けたことで宛先でなくなった上位の組織スコープの確認通知を見せない（詳細 API・confirm は同じ404、インボックスからも消える。F04.9「脱退した人の扱い」）
 
 #### 7. アンケート・投票
@@ -617,6 +618,14 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - ロール変更、メンバー追加/削除、設定変更等を自動記録
 - SYSTEM_ADMINによる監査ログ閲覧・検索
 - 監査イベントはコミット後に1段の非同期実行で記録し、同じ実行プールへの再投入による欠落を防止
+
+
+#### サポート閲覧（本人承認制の代理ログイン）
+
+> 📄 詳細設計: [docs/features/F10.9_support_access.md](docs/features/F10.9_support_access.md)
+
+- 運営専用アカウントが、本人の再認証つき許可（24時間・未成年や後見下は保護者も承認）がある場合に限り、本人の視点で画面を**閲覧のみ**できる（書込・書出し・認証系・決済系は不可）
+- 運営は `/system-admin/support-access` で依頼、本人は `/settings/support-access` で許可・拒否・取消と閲覧記録の確認。旧「管理者変身」は廃止
 
 #### 12.1 パフォーマンス監視 / エラー監視
 
@@ -693,6 +702,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - 文書・お知らせをメンバーに回覧し、全員の確認完了で完結
 - 回覧順序: **順番あり**（前の人が押印後に次の人へ）/ **全員同時**（一斉配布）の2方式
 - 確認 = 電子印鑑を押す操作（電子印鑑機能と連携）
+- 添付ファイルは、回覧を読める人がダウンロードでき、元の名前で保存される。
 - 回覧中の未確認項目は、受信者本人が詳細画面からスキップできる。管理者は理由を入力して他の受信者をスキップできる。
 - 未確認者への自動リマインド通知
 - 回覧完了後は自動アーカイブ・押印ログを保持
@@ -846,6 +856,8 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 
 #### 7. シフト管理
 
+シフトモジュールが有効で、公開範囲・機能ゲート・表示設定の条件を満たす場合、正式メンバー・管理者・副管理者はスマホ幅のホームのチームパネルとチームダッシュボードから選択中のチームのシフト一覧を開ける。シフトボードの閲覧・操作権限は既存の規則に従う。
+
 枠の日付を変更するときは旧日付と新日付、紐付く希望も移動する説明を確認して保存します。キャンセルでは更新せず、保存時は枠と生存する同枠希望の日付をまとめて変更します。日単位の希望や削除済みの希望は変更しません（[詳細](docs/features/F03.5_shift/06_manual_authoring.md#11513-枠と希望の日付の同時移動)）。
 - 組織サイドバーの「シフト予算」から予算ダッシュボードへ進み、既存リンクで割当・失敗イベントを確認できる。入口はシフト機能ONかつ `BUDGET_VIEW` 保有者に表示し、メンバープレビュー中は非表示。F08.6のbudgetモジュールは追加条件にしない。
 - 管理者が週/月単位のシフト表を作成・編集・確定・公開
@@ -921,7 +933,8 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - **公開設定**: 非公開のチーム・組織も管理 GET で現在値と数値 ID を取得し、既存 PATCH に両設定値を送る。ADMIN/DEPUTY_ADMIN・SYSTEM_ADMIN の既存認可と公開閲覧の拒否条件を維持する（[F19.1 API契約](docs/features/F19.1_public_pages_identity_disclosure.md#62-既存エンドポイント拡張)）。
 - ユーザー管理、ロール・パーミッション管理、モジュール設定、スケジュール管理、ブログ管理、掲示板カテゴリ管理、備品管理、メンバー紹介管理、広告・スポンサー管理（将来: 自チーム/組織の広告出稿申請・クリエイティブ登録）、予約管理設定、Googleカレンダー設定、LINE設定、SNS設定
 - **DEPUTY_ADMIN 権限グループ管理**: パーミッションを個別選択した名前付きグループの作成・編集・複製・削除。グループはテンプレートとして保存でき、DEPUTY_ADMIN ユーザーへ割り当てる。「グループ1（受付・安否確認担当）」「グループ2（スケジュール・ファイル管理担当）」など複数グループの運用が可能。SYSTEM_ADMIN が定めた権限の上限（天井）の範囲内で設定可能
-- **権限グループの更新**: チーム・組織で、同じパーミッションを保持した改名と権限の差し替えを行える。途中失敗時は名前・紐付けをまとめて旧状態へ戻す。
+- **権限グループの更新**: チーム・組織で、同じパーミッションを保持した改名と権限の差し替えを行える。途中失敗時は名前・紐付けをまとめて旧状態へ戻す。更新 API（team PATCH・org PATCH・admin PUT）は要求ヘッダ `X-Extended-Scope-View`（取得時の表示版）が**必須**で、無ければ 400 `FEATURE_GATE_003`。**必須の要求ヘッダは破壊的な契約変更**で、ヘッダを送らない旧クライアントや将来のネイティブアプリの更新は 400 になる。先行リリースの閉鎖中は、一覧・応答・権限カタログが範囲外の権限名を返さず、閉鎖の版の更新では保存済みの範囲外の紐付けをサーバーが合成して残す（陣 A4-7 T3b＋T11。詳細は [F01.2 02_api_design](docs/features/F01.2_org_team_member_role/02_api_design.md)「権限グループの更新と表示版」）。
+- **先行リリースの閉鎖中の管理画面**（陣 A4-7、CMP-261217-2355）: 範囲外の機能を閉じている間は、機能設定のモジュール・通知種別・権限グループと権限カタログ・MEMBER の既定権限・一般機能の表示設定・ご利用ガイドの有料案内・ダッシュボードの容量カード・組織の翻訳管理画面を隠し、範囲外を新しく選ぶ操作は拒否する（保存済みの値は残す）。開閉をまたぐ保存は表示版ヘッダ `X-Extended-Scope-View` で検出する。詳細は [early_release README の A4-7 節](docs/features/early_release/README.md)。
 - **DEPUTY_ADMIN の割り当て**: 複数ユーザーを DEPUTY_ADMIN に任命し、それぞれに権限グループを割り当て
 - **MEMBER の権限調整**: チェックボックスで MEMBER のデフォルト操作を ON/OFF（`team_role_permissions` に保存）
 - **コンテンツ削除ポリシー**: 掲示板・タイムライン・チャット等の他者コンテンツ削除は ADMIN が担う。DEPUTY_ADMIN への削除権限付与は権限グループで明示的に設定した場合のみ有効
@@ -947,7 +960,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - **広告管理（将来）**: プラットフォーム全体の広告クリエイティブ（画像・タイトル・リンク先・リンク種別）の登録・審査・公開管理。キャンペーン（掲載期間・表示対象プランスコープ・ターゲティング条件）の作成・一覧確認。インプレッション・クリック数の統計確認
 - ユーザーBAN・通報管理
 - 監査ログ閲覧
-- システム設定・メンテナンス
+- システム設定・メンテナンス。稼働モード（通常／閲覧のみ／全面停止）を `PUT /api/v1/system-admin/maintenance-mode` または予定の開始・完了で切り替えられる。停止中は対象の要求を 503 で返し、`GET /api/v1/public/maintenance-status` で状態と予告を公開する（専用のレート制限あり。自動切替・画面・事前通知は未実装。[F10.1](docs/features/F10.1_admin_dashboard.md)）
 
 ### 外部連携
 
@@ -1039,7 +1052,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 | 7 | サービス記録、パフォーマンス管理、備品管理、カルテ、スキル・資格管理、インシデント管理 | [F07.1](docs/features/F07.1_service_records.md), [F07.2](docs/features/F07.2_performance.md), [F07.3](docs/features/F07.3_equipment.md), [F07.4](docs/features/F07.4_chart.md), [F07.5](docs/features/F07.5_skill_certification.md), [F07.6](docs/features/F07.6_incident_management.md) |
 | 8 | マッチング、大会・リーグ管理、決済・会費・入退室、議決権行使・委任状、領収書、回数券、予算・会計管理 | [F08.1](docs/features/F08.1_matching.md), [F08.2](docs/features/F08.2_payments_access_control.md), [F08.3](docs/features/F08.3_voting_proxy.md), [F08.4](docs/features/F08.4_receipt.md), [F08.5](docs/features/F08.5_ticket_book.md), [F08.6](docs/features/F08.6_budget_accounting.md), [F08.7](docs/features/F08.7_tournament_league.md) |
 | 9 | 住民台帳、プロモーション配信、駐車場区画、LINE/SNS連携、施設予約、ダイレクトメール、広告、コルクボード、Webhook/外部API、デジタルサイネージ、メール配信基盤 | [F09.1](docs/features/F09.1_resident_registry.md), [F09.2](docs/features/F09.2_promotion_targeting.md), [F09.3](docs/features/F09.3_parking.md), [F09.4](docs/features/F09.4_line_sns.md), [F09.5](docs/features/F09.5_facility_booking.md), [F09.6](docs/features/F09.6_direct_mail.md), [F09.7](docs/features/F09.7_advertising.md), [F09.8](docs/features/F09.8_corkboard.md), [F09.9](docs/features/F09.9_webhook_api.md), [F09.10](docs/features/F09.10_digital_signage.md), [F09.18](docs/features/F09.18_email_delivery_infrastructure.md) |
-| 10 | 管理者ダッシュボード（チーム・組織の設定集約）、通報モデレーション、監査ログ、経営分析、パフォーマンス監視、エラー監視 | [F10.1](docs/features/F10.1_admin_dashboard.md), [F10.1.1](docs/features/F10.1.1_team_org_admin_console/README.md), [F10.2](docs/features/F10.2_moderation.md), [F10.3](docs/features/F10.3_audit_logs.md), [F10.4](docs/features/F10.4_business_analytics.md), [F10.5](docs/features/F10.5_performance_monitoring.md), [F10.6](docs/features/F10.6_error_monitoring.md) |
+| 10 | 管理者ダッシュボード（チーム・組織の設定集約）、通報モデレーション、監査ログ、経営分析、パフォーマンス監視、エラー監視 | [F10.1](docs/features/F10.1_admin_dashboard.md), [F10.1.1](docs/features/F10.1.1_team_org_admin_console/README.md), [F10.2](docs/features/F10.2_moderation.md), [F10.3](docs/features/F10.3_audit_logs.md), [F10.4](docs/features/F10.4_business_analytics.md), [F10.5](docs/features/F10.5_performance_monitoring.md), [F10.6](docs/features/F10.6_error_monitoring.md), [F10.9 サポート閲覧](docs/features/F10.9_support_access.md) |
 | 11 | オフライン対応/PWA、多言語コンテンツ、ポリッシュ・テスト・Docker化 | [F11.1](docs/features/F11.1_offline_pwa.md), [F11.2](docs/features/F11.2_multilingual_content.md) |
 
 タイムラインダイジェストの一覧・設定取得は `scopeType`（`TEAM` / `ORGANIZATION`）と数値内部ID `scopeId` が必須。画面は現在のURLに対応するIDを使い、シェルにIDがない場合は組織・チーム詳細APIから解決する。取得失敗はエラーとして表示し、通信失敗時は再試行できる（[F06.3](docs/features/F06.3_timeline_digest.md)）。
@@ -1087,7 +1100,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 | 7 | サービス記録、パフォーマンス、備品管理、カルテ | `/service-records/**`, `/performance/**`, `/equipment/**`, `/charts/**` | [F07.1](docs/features/F07.1_service_records.md), [F07.2](docs/features/F07.2_performance.md), [F07.3](docs/features/F07.3_equipment.md), [F07.4](docs/features/F07.4_chart.md) |
 | 8 | マッチング、大会・リーグ、決済・会費、議決権、領収書、回数券 | `/matching/**`, `/tournaments/**`, `/payments/**`, `/proxy-votes/**`, `/admin/receipts/**`, `/ticket-products/**` | [F08.1](docs/features/F08.1_matching.md), [F08.2](docs/features/F08.2_payments_access_control.md), [F08.3](docs/features/F08.3_voting_proxy.md), [F08.4](docs/features/F08.4_receipt.md), [F08.5](docs/features/F08.5_ticket_book.md), [F08.7](docs/features/F08.7_tournament_league.md) |
 | 9 | 住民台帳、プロモーション、駐車場、LINE/SNS、施設予約、DM、広告、コルクボード | `/dwelling-units/**`, `/promotions/**`, `/parking/**`, `/line/**`, `/facilities/**`, `/direct-mails/**`, `/ads/**`, `/corkboards/**` | [F09.1](docs/features/F09.1_resident_registry.md), [F09.2](docs/features/F09.2_promotion_targeting.md), [F09.3](docs/features/F09.3_parking.md), [F09.4](docs/features/F09.4_line_sns.md), [F09.5](docs/features/F09.5_facility_booking.md), [F09.6](docs/features/F09.6_direct_mail.md), [F09.7](docs/features/F09.7_advertising.md), [F09.8](docs/features/F09.8_corkboard.md) |
-| 10 | 管理者ダッシュボード、モデレーション、監査ログ、経営分析 | `/admin/dashboard/**`, `/admin/reports/**`, `/admin/audit-logs/**`, `/system-admin/analytics/**` | [F10.1](docs/features/F10.1_admin_dashboard.md), [F10.2](docs/features/F10.2_moderation.md), [F10.3](docs/features/F10.3_audit_logs.md), [F10.4](docs/features/F10.4_business_analytics.md) |
+| 10 | 管理者ダッシュボード、モデレーション、監査ログ、経営分析 | `/admin/dashboard/**`, `/admin/reports/**`, `/admin/audit-logs/**`, `/system-admin/analytics/**`, `/system-admin/support-access/**`, `/me/support-access/**` | [F10.1](docs/features/F10.1_admin_dashboard.md), [F10.2](docs/features/F10.2_moderation.md), [F10.3](docs/features/F10.3_audit_logs.md), [F10.4](docs/features/F10.4_business_analytics.md) |
 | 11 | ワークフロー、予算会計、フォーム、ナレッジベース、イベント、スキル、Webhook、ゲーミフィケーション、時間割管理、年間行事計画等 | `/workflows/**`, `/budgets/**`, `/forms/**`, `/kb/**`, `/events/**`, `/skills/**`, `/webhooks/**`, `/badges/**`, `/timetables/**`, `/event-categories/**` | [F05.6](docs/features/F05.6_workflow_approval.md)〜[F11.2](docs/features/F11.2_multilingual_content.md), [F03.9](docs/features/F03.9_timetable.md), [F03.10](docs/features/F03.10_annual_event_plan.md) |
 
 ### データエクスポート

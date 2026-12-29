@@ -12,10 +12,12 @@ import com.mannschaft.app.todo.dto.TodoStatusChangeResponse;
 import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.todo.service.TodoGanttService;
 import com.mannschaft.app.todo.service.TodoCalendarService;
+import com.mannschaft.app.todo.service.TodoMutationScope;
 import com.mannschaft.app.todo.service.TodoPersonalMemoService;
 import com.mannschaft.app.todo.service.TodoScheduleLinkService;
 import com.mannschaft.app.todo.service.TodoService;
 import com.mannschaft.app.todo.service.TodoStatusService;
+import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -66,6 +68,9 @@ class PersonalTodoControllerTest {
     private TodoService todoService;
 
     @Mock
+    private TodoWriteLifecycleService writeLifecycleService;
+
+    @Mock
     private TodoStatusService todoStatusService;
 
     @Mock
@@ -97,6 +102,10 @@ class PersonalTodoControllerTest {
 
     @BeforeEach
     void setUp() {
+        TodoMutationScope scope = new TodoMutationScope(TodoScopeType.PERSONAL, USER_ID, 0L, TodoErrorCode.TODO_NOT_FOUND);
+        given(todoService.resolveMutationScope(TODO_ID)).willReturn(scope);
+        given(writeLifecycleService.readGeneration(TodoScopeType.PERSONAL, USER_ID, TodoErrorCode.TODO_NOT_FOUND))
+                .willReturn(scope);
         objectMapper = new ObjectMapper();
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler(messageSource))

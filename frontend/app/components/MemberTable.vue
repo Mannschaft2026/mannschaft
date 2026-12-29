@@ -2,8 +2,18 @@
 import type { MemberProfile, TeamPage } from '~/types/member-profile'
 import type { TeamReturnStayPlan } from '~/composables/returnStayPlan/useReturnStayPlanApi'
 import { MEMBER_CALENDAR_COLORS } from '~/utils/memberCalendarColor'
-import { classifyLoadError, isAssignedMemberAdminOnlyError } from '~/utils/loadError'
-const props = defineProps<{
+import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
+import { beginMemberRowWrite, isMemberRowWriting, memberWriteBusy, memberRowTick, memberRowsWrittenSince, registerMemberList } from '~/composables/useMemberRowWrites'
+import {
+  classifyLoadError,
+  isAssignedMemberAdminOnlyError,
+  isHigherRoleBlockError,
+  isLastAdminError,
+  isPeerAdminOnlyError,
+  isTransientLoadError,
+  isUnknownWriteOutcome,
+} from '~/utils/loadError'
+const props = withDefaults(defineProps<{
   scopeType: 'team' | 'organization'
   scopeId: string
   /** 紹介 API 用の数値スコープ ID。 */
@@ -12,19 +22,25 @@ const props = defineProps<{
   canRemove: boolean
   /** 権限グループ割当の入口を操作列に出す。対象スコープの管理画面で親が制御する。 */
   canAssignPermissionGroups?: boolean
+  /** 権限グループの書き込みが進行中（割当を始めさせない）。 */
+  permissionGroupsBusy?: boolean
   /**
    * 権限グループの割当を持つメンバーの除名・ロール変更ができる操作者か（スコープの ADMIN 本人。BE の checkScopeAdminOnly と同じ
    * canGrantAdminOnlyPermissions）。false のとき、割当（permissionGroups）が分かっている行は操作を出さず理由を出す
    * （CMP-261211-1354・マスター裁定 2026-12-15）。未指定は従来どおり（行ごとの出し分けをしない）。
    */
   canManageAssignedMembers?: boolean
-}>()
+}>(), {
+  profileScopeId: null,
+  // 未指定を false（boolean の既定の扱い）にせず undefined のまま残し、「未指定は従来どおり」を守る。
+  canManageAssignedMembers: undefined,
+})
 
 const emit = defineEmits<{
   roleChanged: []
   memberRemoved: []
   /** 「権限グループ」ボタンが押された。ダイアログは親が開く。 */
-  assignPermissionGroups: [member: { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null }]
+  assignPermissionGroups: [member: { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null, listPage: { page: number, size: number } }]
 }>()
 
 interface Member {
@@ -43,6 +59,7 @@ interface PagedMembers {
 }
 
 const api = useApi()
+const authStore = useAuthStore()
 const notification = useNotification()
 const { formatDate } = useDatetime()
 const { t } = useI18n()
@@ -127,9 +144,54 @@ function restoreProfileFocus() { profileFocus?.focus({ preventScroll: true }) }
 
 const totalRecords = ref(0)
 const loading = ref(false)
+/** 直近の一覧取得が失敗した（空の一覧とは区別する）。 */
+const loadFailed = ref(false)
+/** `members` を取ったときのスコープ（取れた行が無ければ空）。ページと件数は `loadedPage`。 */
+const listScope = ref('')
+/** 失敗した取得が要求したページ（再試行はこれを取りに行く）。 */
+let failedPage: { page: number, size: number } | null = null
+const { markIfDenied } = useScopeNotFound()
+/**
+ * 行への書き込みの状態は `useMemberRowWrites` で画面とダイアログが共有する。書き換わった行のうち、その後に始めた
+ * 一覧の取得をまだ反映できていないものは、手元の値が古いので操作させない。取り直しに失敗したら、反映できるまで
+ * 全部の行の操作を止める。
+ */
+/** スコープの識別子（slug と、分かれば数値 ID）。 */
+const rowScopeIds = () => [props.scopeId, props.profileScopeId]
+const memberRow = (userId: number) => ({ scopeType: props.scopeType, scopeIds: rowScopeIds(), userId })
+/** 表示中の行を取った取得の時点の番号。 */
+const syncedTick = ref(memberRowTick())
+/** 最後に始めた取得の時点の番号。 */
+let fetchTick = memberRowTick()
+const resyncFailed = ref(false)
+const markList = registerMemberList(() => ({ scopeType: props.scopeType, scopeIds: rowScopeIds() }), () => syncedTick.value)
+const written = computed(() => memberRowsWrittenSince(props.scopeType, rowScopeIds(), syncedTick.value))
+const listStale = computed(() => written.value.all || written.value.userIds.size > 0)
+const rowStale = (userId: number) => written.value.all || written.value.userIds.has(userId) || resyncFailed.value
+/** 行の操作を始められない（古い・別の書き込みが進行中）。 */
+const rowBlocked = (userId: number) => rowStale(userId) || isMemberRowWriting(memberRow(userId))
+/** 権限グループの保存・削除中で、行を操作できない（無効なボタンの理由として出す）。 */
+const groupWriting = computed(() => shownMembers.value.some(member => memberWriteBusy(memberRow(member.userId)) === 'group_writing'))
+/** 行の書き込みを始める。排他で始められなければ、理由を知らせて null。 */
+function beginRowWrite(userId: number) {
+  const busy = memberWriteBusy(memberRow(userId))
+  if (busy) notification.warn(t(`teamAffiliations.member_write_busy.${busy}`))
+  return beginMemberRowWrite(memberRow(userId))
+}
 const removingMemberId = ref<number | null>(null)
 const page = ref(0)
 const rows = ref(20)
+/** `members` を取ったページ。 */
+const loadedPage = ref({ page: 0, size: 20 })
+/**
+ * 画面に出し、操作させてよい行。行を取ったときの問い合わせ（スコープ・ページ・件数）が画面の表示条件と
+ * 一致するときだけ出す（ページ切替の応答待ちに、前のページの行を今のページの行として操作させない）。
+ */
+const shownMembers = computed(() =>
+  listScope.value === `${props.scopeType}:${props.scopeId}`
+  && loadedPage.value.page === page.value && loadedPage.value.size === rows.value
+    ? members.value
+    : [])
 const returnStayApi = useReturnStayPlanTeamApi()
 const returnStayPlans = ref<Map<number, TeamReturnStayPlan[]>>(new Map())
 const returnStayLoadError = ref(false)
@@ -180,7 +242,10 @@ async function awaitLatestMembersLoad() {
   } while (observed !== latestMembersLoad)
 }
 
+/** 画面を離れた後は取りに行かない（書き込みの後の取り直しは、表示中の一覧がストアの印を見て行う）。 */
+let disposed = false
 function loadMembers(): Promise<void> {
+  if (disposed) return Promise.resolve()
   latestMembersLoad = fetchMembers()
   return latestMembersLoad
 }
@@ -190,20 +255,46 @@ async function fetchMembers() {
   memberController?.abort()
   memberController = new AbortController()
   loading.value = true
+  loadFailed.value = false
+  const requested = { page: page.value, size: rows.value }
+  const scopeKey = `${props.scopeType}:${props.scopeId}`
+  /** この取得より前の書き込み。 */
+  const since = memberRowTick()
+  fetchTick = since
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     const response = await api<PagedMembers>(
-      `/api/v1/${base}/${props.scopeId}/members?page=${page.value}&size=${rows.value}`,
+      `/api/v1/${base}/${props.scopeId}/members?page=${requested.page}&size=${requested.size}`,
       { signal: memberController.signal },
     )
     if (sequence !== memberRequestSequence) return
     members.value = response.data
+    listScope.value = scopeKey
+    loadedPage.value = requested
+    failedPage = null
+    syncedTick.value = since
+    markList.synced()
+    resyncFailed.value = false
     totalRecords.value = response.meta.total
     await loadReturnStayPlans()
   }
-  catch {
+  catch (error) {
     if (sequence !== memberRequestSequence || memberController?.signal.aborted) return
-    members.value = []
+    console.error('[MemberTable] failed to load members', error)
+    loadFailed.value = true
+    failedPage = requested
+    resyncFailed.value = listStale.value
+    // 前の行を保つのは、同じスコープの一時的な失敗だけ。表示条件は行を取ったページへ戻して、表示と行を一致させる。
+    // 403/404 は保たず、共通の「見つかりません」に寄せる。
+    if (markIfDenied(error) || !isTransientLoadError(error) || listScope.value !== scopeKey) {
+      members.value = []
+      listScope.value = ''
+      totalRecords.value = 0
+    }
+    else {
+      page.value = loadedPage.value.page
+      rows.value = loadedPage.value.size
+    }
   }
   finally {
     if (sequence === memberRequestSequence) loading.value = false
@@ -228,27 +319,58 @@ const OPERABLE_ROLES: Record<string, number> = { DEPUTY_ADMIN: 3, MEMBER: 4, GUE
 function lockedByAssignment(member: Member): boolean {
   return props.canManageAssignedMembers === false && (member.permissionGroups?.length ?? 0) > 0
 }
-/** 除名・ロール変更の 403（COMMON_002）は、割当を持つメンバーの操作が ADMIN 専用であることを理由として示す。 */
+/**
+ * 副管理者（canManageAssignedMembers === false）には、管理者の行と自分以外の副管理者の行の除名・ロール変更を出さない
+ * （BE は 403 ROLE_022。CMP-261225-1332・マスター裁定 2026-12-25）。自分の行は自分の降格・除名が許されるので出す。
+ * 操作者が分からない（未ログイン扱い）ときは自分の行とみなさない。未指定は従来どおり（行ごとの出し分けをしない）。
+ */
+function lockedByPeerRank(member: Member): boolean {
+  if (props.canManageAssignedMembers !== false) return false
+  if (member.roleName === 'ADMIN') return true
+  return member.roleName === 'DEPUTY_ADMIN' && member.userId !== (authStore.user?.id ?? null)
+}
+/** この操作者に、その行の除名・ロール変更を出さないか。 */
+function operationLocked(member: Member): boolean {
+  return lockedByAssignment(member) || lockedByPeerRank(member)
+}
+/** 副管理者が除名・ロール変更を操作できる画面か（表の上に、管理者・副管理者は管理者だけが外せる旨を出す）。 */
+const showPeerAdminOnlyNotice = computed(() =>
+  (props.canChangeRole || props.canRemove) && props.canManageAssignedMembers === false,
+)
 /** 割当のために除名・ロール変更を出さない行があるか（あれば理由の全文を表の上に 1 回だけ出す）。 */
 const hasAssignmentLockedRow = computed(() =>
-  (props.canChangeRole || props.canRemove) && members.value.some(member => lockedByAssignment(member)),
+  (props.canChangeRole || props.canRemove) && shownMembers.value.some(member => lockedByAssignment(member)),
 )
 
+/**
+ * 理由の分かる拒否だけ理由を出す。割当起因（403 ROLE_021）・管理者と副管理者は管理者だけ（403 ROLE_022）・
+ * 最後の管理者（409 ROLE_004）・同じ立場以上（403 ROLE_005）。他の 403（ADMIN 昇格の権限不足・プラン外など）は汎用の失敗文言に任せる。
+ */
 function forbiddenReason(error: unknown): string | null {
-  // 割当起因の拒否（403 ROLE_021）だけ理由を出す。他の 403（ADMIN 昇格の権限不足・プラン外など）は汎用の失敗文言に任せる。
-  return isAssignedMemberAdminOnlyError(error)
-    ? t('teamAffiliations.member_menu.assigned_admin_only_forbidden')
-    : null
+  if (isAssignedMemberAdminOnlyError(error)) return t('teamAffiliations.member_menu.assigned_admin_only_forbidden')
+  if (isPeerAdminOnlyError(error)) return t('teamAffiliations.member_menu.peer_admin_only_forbidden')
+  if (isLastAdminError(error)) return t('teamAffiliations.member_menu.last_admin_forbidden')
+  if (isHigherRoleBlockError(error)) return t('teamAffiliations.member_menu.higher_role_forbidden')
+  return null
 }
 /**
- * 表示後に別の管理者が割当を付けたため 403 ROLE_021 になったときは、一覧を取り直して割当を反映し、
- * その行の除名・ロール変更を出さないようにする（lockedByAssignment）。
+ * 書き込みの失敗のうち、手元の行が古いと分かる・古いかもしれないもの。
+ * - 理由の分かる拒否（forbiddenReason。403 ROLE_021・ROLE_022・ROLE_005、409 ROLE_004）: 表示後に割当やロールが変わったとみなす。
+ *   取り直して、その行の除名・ロール変更の出し分け（operationLocked）を最新にする。
+ * - 結果が分からない失敗: サーバーで反映されたかもしれない。
  */
-async function reloadIfAssignedAdminOnly(error: unknown): Promise<void> {
-  if (!isAssignedMemberAdminOnlyError(error)) return
+function changedByFailure(error: unknown): boolean {
+  return forbiddenReason(error) !== null || isUnknownWriteOutcome(error)
+}
+async function reloadIfChanged(error: unknown): Promise<void> {
+  if (!changedByFailure(error)) return
   await loadMembers()
   await awaitLatestMembersLoad()
 }
+// どの画面の書き込みでも、行が書き換わったら取り直す（自分の書き込みは直後に取り直すので、ここでは重ねない）。
+watch(() => written.value.latest, (latest) => {
+  if (latest > fetchTick) void loadMembers()
+})
 
 function currentRoleId(roleName: string): number | null {
   return OPERABLE_ROLES[roleName] ?? null
@@ -259,7 +381,9 @@ const changingRoleUserIds = ref<number[]>([])
 const roleSelectRevisions = ref<Record<number, number>>({})
 
 async function onChangeRole(userId: number, roleId: number) {
-  if (changingRoleUserIds.value.includes(userId)) return
+  if (changingRoleUserIds.value.includes(userId) || rowStale(userId)) return
+  const done = beginRowWrite(userId)
+  if (!done) return
   changingRoleUserIds.value = [...changingRoleUserIds.value, userId]
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
@@ -268,6 +392,7 @@ async function onChangeRole(userId: number, roleId: number) {
       body: { roleId },
     })
     notification.success(t('member.roleChanged'))
+    done(true)
     await loadMembers()
     await awaitLatestMembersLoad()
     emit('roleChanged')
@@ -277,34 +402,44 @@ async function onChangeRole(userId: number, roleId: number) {
     roleSelectRevisions.value = { ...roleSelectRevisions.value, [userId]: (roleSelectRevisions.value[userId] ?? 0) + 1 }
     const apiError = (error as { data?: { error?: { code?: string, message?: string } } } | null)?.data?.error
     notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : forbiddenReason(error) ?? t('member.roleChangeFailed'))
-    await reloadIfAssignedAdminOnly(error)
+    done(changedByFailure(error))
+    await reloadIfChanged(error)
   }
   finally {
+    done(false)
     changingRoleUserIds.value = changingRoleUserIds.value.filter(id => id !== userId)
   }
 }
 
 async function onRemoveMember(userId: number, displayName: string) {
-  if (removingMemberId.value !== null) return
+  if (removingMemberId.value !== null || rowStale(userId)) return
   if (!confirm(t('member.remove.confirmMessage', { name: displayName }))) return
+  const done = beginRowWrite(userId)
+  if (!done) return
   removingMemberId.value = userId
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     await api(`/api/v1/${base}/${props.scopeId}/members/${userId}`, { method: 'DELETE' })
     notification.success(t('member.removed'))
+    done(true)
     await loadMembers()
     emit('memberRemoved')
   }
   catch (error) {
     notification.error(forbiddenReason(error) ?? t('member.removeFailed'))
-    await reloadIfAssignedAdminOnly(error)
+    done(changedByFailure(error))
+    await reloadIfChanged(error)
   }
   finally {
+    done(false)
     removingMemberId.value = null
   }
 }
 
 async function onChangeCalendarColor(userId: number, calendarColor: string) {
+  if (rowStale(userId)) return
+  const done = beginRowWrite(userId)
+  if (!done) return
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     await api(`/api/v1/${base}/${props.scopeId}/members/${userId}/calendar-color`, {
@@ -312,28 +447,52 @@ async function onChangeCalendarColor(userId: number, calendarColor: string) {
       body: { calendarColor },
     })
     notification.success(t('schedule.memberColor.updated'))
+    done(true)
     await loadMembers()
   }
-  catch {
+  catch (error) {
     notification.error(t('schedule.memberColor.updateFailed'))
+    done(changedByFailure(error))
+    await reloadIfChanged(error)
+  }
+  finally {
+    done(false)
   }
 }
 
 async function onResetCalendarColor(userId: number) {
+  if (rowStale(userId)) return
+  const done = beginRowWrite(userId)
+  if (!done) return
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     await api(`/api/v1/${base}/${props.scopeId}/members/${userId}/calendar-color`, { method: 'DELETE' })
     notification.success(t('schedule.memberColor.resetDone'))
+    done(true)
     await loadMembers()
   }
-  catch {
+  catch (error) {
     notification.error(t('schedule.memberColor.updateFailed'))
+    done(changedByFailure(error))
+    await reloadIfChanged(error)
+  }
+  finally {
+    done(false)
   }
 }
 
 function onPage(event: { page: number; rows: number }) {
   page.value = event.page
   rows.value = event.rows
+  loadMembers()
+}
+
+/** 失敗した表示条件の取得をやり直す（表示条件は失敗時に戻してあるので、要求していた値を入れ直す）。 */
+function retryMembers() {
+  if (failedPage) {
+    page.value = failedPage.page
+    rows.value = failedPage.size
+  }
   loadMembers()
 }
 
@@ -352,12 +511,26 @@ watch(scopeOpen, (open) => {
   if (!open) { returnStayDetailVisible.value = false; selectedReturnStayPlan.value = null }
   void loadReturnStayPlans()
 })
-onBeforeUnmount(() => { memberController?.abort(); profileSequence++; profileDetailSequence++ })
+onBeforeUnmount(() => { disposed = true; memberController?.abort(); profileSequence++; profileDetailSequence++ })
 
-defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
+/** 一覧の今の行から、権限グループの割当の対象を作る（この一覧に居なければ null）。呼んだ computed は一覧の変化を追う。 */
+function permissionGroupTargetOf(userId: number) {
+  const member = shownMembers.value.find(item => item.userId === userId)
+  if (!member) return null
+  return { userId, displayName: member.displayName, roleName: member.roleName, permissionGroups: member.permissionGroups, listPage: loadedPage.value }
+}
+
+defineExpose({ loading, loadFailed, refresh: loadMembers, changeRole: onChangeRole, permissionGroupTargetOf })
 </script>
 
 <template>
+  <Message
+    v-if="showPeerAdminOnlyNotice"
+    severity="info"
+    size="small"
+    class="mb-2"
+    data-testid="member-peer-admin-only-notice"
+  >{{ t('teamAffiliations.member_menu.peer_admin_only') }}</Message>
   <Message
     v-if="hasAssignmentLockedRow"
     severity="info"
@@ -365,11 +538,27 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
     class="mb-2"
     data-testid="member-assigned-admin-only-notice"
   >{{ t('teamAffiliations.member_menu.assigned_admin_only') }}</Message>
+  <Message
+    v-if="groupWriting"
+    severity="info"
+    size="small"
+    class="mb-2"
+    data-testid="member-write-busy"
+  >{{ t('teamAffiliations.member_write_busy.group_writing') }}</Message>
+  <TeamDialogLoadError
+    v-if="loadFailed"
+    class="mb-2"
+    :message="listStale ? t('member.staleList') : t('member.loadFailed')"
+    testid="member-list-load-error"
+    retry-testid="member-list-retry"
+    @retry="retryMembers"
+  />
   <DataTable
-    :value="members"
+    :value="shownMembers"
     :loading="loading"
     lazy
     paginator
+    :first="page * rows"
     :rows="rows"
     :total-records="totalRecords"
     :rows-per-page-options="[10, 20, 50]"
@@ -398,9 +587,9 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         <div class="flex flex-col gap-1">
           <RoleBadge :role="data.roleName" />
           <Select
-            v-if="canChangeRole && currentRoleId(data.roleName) !== null && !lockedByAssignment(data)"
+            v-if="canChangeRole && currentRoleId(data.roleName) !== null && !operationLocked(data)"
             :key="`${data.userId}-${roleSelectRevisions[data.userId] ?? 0}`"
-            :disabled="changingRoleUserIds.includes(data.userId)"
+            :disabled="changingRoleUserIds.includes(data.userId) || rowBlocked(data.userId)"
             :model-value="currentRoleId(data.roleName)"
             :options="roleChoices"
             :placeholder="t(`role.${data.roleName}`)"
@@ -434,6 +623,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
             :model-value="data.calendarColor ?? null"
             :options="MEMBER_CALENDAR_COLORS"
             :placeholder="t('schedule.memberColor.auto')"
+            :disabled="rowBlocked(data.userId)"
             class="min-w-0 flex-1"
             @update:model-value="(color) => color && onChangeCalendarColor(data.userId, color)"
           >
@@ -448,6 +638,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
             text
             rounded
             size="small"
+            :disabled="rowBlocked(data.userId)"
             @click="onResetCalendarColor(data.userId)"
           />
         </div>
@@ -466,7 +657,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
           <Button text size="small" :label="$t('loadErrorState.retry')" @click="loadReturnStayPlans" />
         </div>
         <div v-else class="flex flex-wrap gap-1">
-          <button v-for="plan in returnStayPlans.get(data.userId) ?? []" :key="plan.id" type="button" class="rounded focus:outline-none focus:ring-2 focus:ring-primary" :aria-label="$t('returnStayPlan.memberPill.title')" @click="openReturnStayDetail(plan)">
+          <button v-for="plan in returnStayPlans.get(data.userId) ?? []" :key="plan.id" :data-testid="`return-stay-member-plan-${plan.id}`" type="button" class="rounded focus:outline-none focus:ring-2 focus:ring-primary" :aria-label="$t('returnStayPlan.memberPill.title')" @click="openReturnStayDetail(plan)">
             <Tag :severity="plan.status === 'ACTIVE' ? 'success' : 'info'" :value="plan.status === 'ACTIVE' ? $t(`returnStayPlan.status.${plan.planType}`) : `${plan.startDate}–${plan.endDate}`" />
           </button>
         </div>
@@ -484,10 +675,11 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
             :aria-label="t('teamAffiliations.member_menu.permission_groups_aria', { name: data.displayName })"
             :title="t('teamAffiliations.member_menu.permission_groups')"
             :data-testid="`member-permission-groups-${data.userId}`"
-            @click="emit('assignPermissionGroups', { userId: data.userId, displayName: data.displayName, roleName: data.roleName, permissionGroups: data.permissionGroups })"
+            :disabled="permissionGroupsBusy || rowBlocked(data.userId)"
+            @click="emit('assignPermissionGroups', { userId: data.userId, displayName: data.displayName, roleName: data.roleName, permissionGroups: data.permissionGroups, listPage: loadedPage })"
           />
           <Button
-            v-if="canRemove && !lockedByAssignment(data)"
+            v-if="canRemove && !operationLocked(data)"
             icon="pi pi-trash"
             severity="danger"
             text
@@ -495,7 +687,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
             size="small"
             :aria-label="$t('member.removeAria', { name: data.displayName })"
             :data-testid="`member-remove-${data.userId}`"
-            :disabled="removingMemberId !== null"
+            :disabled="removingMemberId !== null || rowBlocked(data.userId)"
             :loading="removingMemberId === data.userId"
             @click="onRemoveMember(data.userId, data.displayName)"
           />
@@ -503,7 +695,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
       </template>
     </Column>
     <template #empty>
-      <div class="p-4 text-center text-surface-500">
+      <div v-if="!loadFailed && !loading" class="p-4 text-center text-surface-500">
         {{ $t('member.empty') }}
       </div>
     </template>

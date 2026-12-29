@@ -150,5 +150,76 @@
   },
   "contact_handle_search": {
     "not_found": "未找到用户"
+  },
+  "contact_pages": {
+    "list": {
+      "search_placeholder": "搜索联系人...",
+      "total": "{count}人",
+      "no_match": "没有与“{query}”匹配的联系人",
+      "empty": "暂无联系人",
+      "deleted": "已删除联系人",
+      "delete_failed": "删除失败",
+      "open_dm": "打开私信"
+    },
+    "requests": {
+      "title": "联系人申请",
+      "received": "已收到",
+      "sent": "已发送",
+      "received_empty": "没有收到的申请",
+      "sent_empty": "没有已发送的申请",
+      "accept": "批准",
+      "reject": "拒绝",
+      "cancel": "撤回申请",
+      "accept_failed": "批准失败",
+      "reject_failed": "操作失败",
+      "canceled": "已撤回申请",
+      "cancel_failed": "撤回失败",
+      "send_success": "申请已发送",
+      "send_failed": "申请发送失败",
+      "pending": "申请中",
+      "added": "已添加到联系人"
+    },
+    "blocks": {
+      "description": "来自申请预先拒绝列表中用户的联系人申请将被自动忽略，对方不会收到通知。",
+      "page_description": "自动忽略来自列表中用户的联系人申请。",
+      "empty": "您没有预先拒绝任何用户的申请",
+      "set_on": "设置于 {date}",
+      "remove": "解除",
+      "removed": "已解除拒绝设置",
+      "remove_failed": "解除失败"
+    },
+    "search": {
+      "title": "通过 {'@'}用户名添加联系人",
+      "label": "通过 {'@'}用户名搜索",
+      "message_label": "留言（可选）",
+      "message_placeholder": "请多关照",
+      "approval_note": "需要对方批准，批准后将添加到联系人",
+      "add": "添加到联系人",
+      "member_title": "向成员发送联系人申请",
+      "name_placeholder": "按姓名搜索...",
+      "member_empty": "未找到符合条件的成员",
+      "already_contact": "已是联系人",
+      "contact_tag": "联系人"
+    },
+    "handle": {
+      "invalid": "只能使用 3～30 个小写字母、数字、_ 和 -",
+      "reserved": "无法使用该名称",
+      "available": "可以使用",
+      "taken": "该用户名已被使用",
+      "hint": "可使用 3～30 个小写字母、数字、_ 和 -"
+    },
+    "invite": {
+      "invalid_title": "此邀请链接无效",
+      "expired": "该链接已过期。",
+      "unusable": "可能已超过使用次数或已被撤销。",
+      "added_detail": "{name} 已添加到您的联系人",
+      "add_failed": "添加失败",
+      "heading": "添加联系人的邀请",
+      "expires": "有效期至：{date}",
+      "no_expiry": "有效期：永久有效",
+      "accept": "添加到联系人",
+      "login_accept": "登录并添加",
+      "note": "添加后即可与 {name} 互发私信"
+    }
   }
 }

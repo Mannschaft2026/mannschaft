@@ -4,6 +4,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.safetycheck.dto.CreateTemplateRequest;
 import com.mannschaft.app.safetycheck.dto.SafetyTemplateResponse;
 import com.mannschaft.app.safetycheck.dto.UpdateTemplateRequest;
+import com.mannschaft.app.safetycheck.service.SafetyCheckReadGate;
 import com.mannschaft.app.safetycheck.service.SafetyTemplateService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -40,6 +41,8 @@ import com.mannschaft.app.common.SecurityUtils;
 public class SafetyTemplateController {
 
     private final SafetyTemplateService templateService;
+    /** 明示の GUEST の除外（トランザクションの外で判定する）。 */
+    private final SafetyCheckReadGate readGate;
 
 
     /**
@@ -51,6 +54,7 @@ public class SafetyTemplateController {
     public ResponseEntity<ApiResponse<List<SafetyTemplateResponse>>> listTemplates(
             @RequestParam String scopeType,
             @RequestParam Long scopeId) {
+        readGate.requireNotGuestForTemplates(SecurityUtils.getCurrentUserId(), scopeType, scopeId);
         List<SafetyTemplateResponse> templates = templateService.listScopedTemplates(
                 scopeType, scopeId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(templates));
@@ -64,6 +68,7 @@ public class SafetyTemplateController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<SafetyTemplateResponse>> getTemplate(
             @PathVariable Long templateId) {
+        readGate.requireNotGuestForTemplate(SecurityUtils.getCurrentUserId(), templateId);
         SafetyTemplateResponse response = templateService.getScopedTemplate(
                 templateId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -91,6 +96,7 @@ public class SafetyTemplateController {
     public ResponseEntity<ApiResponse<SafetyTemplateResponse>> updateTemplate(
             @PathVariable Long templateId,
             @Valid @RequestBody UpdateTemplateRequest request) {
+        readGate.requireNotGuestForTemplate(SecurityUtils.getCurrentUserId(), templateId);
         SafetyTemplateResponse response = templateService.updateScopedTemplate(
                 templateId, request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));

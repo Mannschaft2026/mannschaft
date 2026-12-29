@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260930-1934",
+  "scope": "app",
+  "implementation": {
+    "pr": 6556,
+    "sha": "a627abdf2b9cb71c875b29278b20bd8c05316179"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "商品キー・税コードを有効な選択肢から選べ、税率を％で入力でき、存在しない値を送信前に防ぐ",
+      "tests": [
+        {
+          "name": "price-revisions-form-options-real.spec.ts",
+          "evidence": "frontend/tests/e2e/real/price-revisions-form-options-real.spec.ts"
+        },
+        {
+          "name": "price-revisions-datetime-dst.spec.ts",
+          "evidence": "frontend/tests/unit/pages/system-admin/price-revisions-datetime-dst.spec.ts"
+        },
+        {
+          "name": "price-revisions-datetime-payload.spec.ts",
+          "evidence": "frontend/tests/unit/pages/system-admin/price-revisions-datetime-payload.spec.ts"
+        },
+        {
+          "name": "price-revisions-dst-validation.spec.ts",
+          "evidence": "frontend/tests/unit/pages/system-admin/price-revisions-dst-validation.spec.ts"
+        },
+        {
+          "name": "priceRevisionForm.spec.ts",
+          "evidence": "frontend/tests/unit/utils/priceRevisionForm.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52117622764
+    },
+    {
+      "runId": 52117622641
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-1934-exploratory.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-1934-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-1934-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "狭幅でもフォーカス移動後の金額と税率を画面に収める",
+      "test": "frontend/tests/e2e/real/price-revisions-form-options-real.spec.ts",
+      "redEvidence": "docs/evidence/CMP-260930-1934-exploratory.md",
+      "greenEvidence": "docs/evidence/CMP-260930-1934-exploratory.md"
+    }
+  ]
+}

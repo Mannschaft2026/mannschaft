@@ -173,58 +173,60 @@ async function confirmReview(): Promise<void> {
       />
 
       <!-- md 以上: 表 -->
-      <DataTable
-        :value="requests"
-        :rows="10"
-        paginator
-        scrollable
-        striped-rows
-        class="text-sm max-md:hidden"
-        data-testid="change-request-table"
-      >
-        <Column :header="$t('shift.changeRequest.requester')" style="min-width: 100px">
-          <template #body="{ data }">
-            <span class="font-medium">{{ requesterLabel(data) }}</span>
-          </template>
-        </Column>
+      <div class="max-md:hidden">
+        <DataTable
+          :value="requests"
+          :rows="10"
+          paginator
+          scrollable
+          striped-rows
+          class="text-sm"
+          data-testid="change-request-table"
+        >
+          <Column :header="$t('shift.changeRequest.requester')" style="min-width: 100px">
+            <template #body="{ data }">
+              <span class="font-medium">{{ requesterLabel(data) }}</span>
+            </template>
+          </Column>
 
-        <Column :header="$t('shift.changeRequest.typeColumn')" field="requestInfo.requestType" style="min-width: 120px">
-          <template #body="{ data }">
-            <span class="text-xs">{{ typeLabel(data.requestInfo.requestType) }}</span>
-          </template>
-        </Column>
+          <Column :header="$t('shift.changeRequest.typeColumn')" field="requestInfo.requestType" style="min-width: 120px">
+            <template #body="{ data }">
+              <span class="text-xs">{{ typeLabel(data.requestInfo.requestType) }}</span>
+            </template>
+          </Column>
 
-        <Column :header="$t('label.status')" field="reviewInfo.status" style="min-width: 100px">
-          <template #body="{ data }">
-            <ShiftChangeRequestStatus :request="data" testid-prefix="change-request-review" />
-          </template>
-        </Column>
+          <Column :header="$t('label.status')" field="reviewInfo.status" style="min-width: 100px">
+            <template #body="{ data }">
+              <ShiftChangeRequestStatus :request="data" testid-prefix="change-request-review" />
+            </template>
+          </Column>
 
-        <Column :header="$t('shift.changeRequest.reason')" field="requestInfo.reason" style="min-width: 120px">
-          <template #body="{ data }">
-            <span
-              :data-testid="`change-request-reason-${data.id}`"
-              class="line-clamp-2 max-w-[12rem] break-words text-xs text-surface-500 [overflow-wrap:anywhere]"
-            >{{ data.requestInfo.reason ?? '—' }}</span>
-          </template>
-        </Column>
+          <Column :header="$t('shift.changeRequest.reason')" field="requestInfo.reason" style="min-width: 120px">
+            <template #body="{ data }">
+              <span
+                :data-testid="`change-request-reason-${data.id}`"
+                class="line-clamp-2 max-w-[12rem] break-words text-xs text-surface-500 [overflow-wrap:anywhere]"
+              >{{ data.requestInfo.reason ?? '—' }}</span>
+            </template>
+          </Column>
 
-        <!-- 列順: 依頼者・種別・ステータス・理由・操作。主要情報を枠内に収め、理由は幅を制限して折り返す。操作列は右端に固定 -->
-        <Column :header="$t('label.actions')" frozen align-frozen="right" style="min-width: 140px">
-          <template #body="{ data }">
-            <ShiftChangeRequestActions
-              :request-id="data.id"
-              :can-review="canReviewRow(data)"
-              :can-withdraw="canWithdrawRow(data)"
-              :processing="isProcessing(data.id)"
-              testid-prefix="change-request"
-              @approve="openReviewDialog(data, 'ACCEPTED')"
-              @reject="openReviewDialog(data, 'REJECTED')"
-              @withdraw="emit('withdraw', data.id)"
-            />
-          </template>
-        </Column>
-      </DataTable>
+          <!-- 列順: 依頼者・種別・ステータス・理由・操作。主要情報を枠内に収め、理由は幅を制限して折り返す。操作列は右端に固定 -->
+          <Column :header="$t('label.actions')" frozen align-frozen="right" style="min-width: 140px">
+            <template #body="{ data }">
+              <ShiftChangeRequestActions
+                :request-id="data.id"
+                :can-review="canReviewRow(data)"
+                :can-withdraw="canWithdrawRow(data)"
+                :processing="isProcessing(data.id)"
+                testid-prefix="change-request"
+                @approve="openReviewDialog(data, 'ACCEPTED')"
+                @reject="openReviewDialog(data, 'REJECTED')"
+                @withdraw="emit('withdraw', data.id)"
+              />
+            </template>
+          </Column>
+        </DataTable>
+      </div>
     </template>
 
     <!-- 審査コメントダイアログ -->

@@ -337,7 +337,9 @@ describe('ShiftChangeRequestList 狭幅カード表示', () => {
     const cards = wrapper.find('[data-testid="change-request-cards"]')
     expect(cards.exists()).toBe(true)
     expect(cards.classes()).toContain('md:hidden')
-    expect(wrapper.find('[data-testid="change-request-table"]').classes()).toContain('max-md:hidden')
+    const tableContainer = wrapper.find('[data-testid="change-request-table"]').element.parentElement!
+    expect(tableContainer.tagName).toBe('DIV')
+    expect(tableContainer.classList.contains('max-md:hidden')).toBe(true)
   })
 
   it('カードに依頼者・種別・理由・ステータス・審査日時とコメントが全部出る', async () => {

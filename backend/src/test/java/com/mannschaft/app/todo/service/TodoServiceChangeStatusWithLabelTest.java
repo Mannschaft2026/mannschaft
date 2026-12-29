@@ -20,19 +20,22 @@ import com.mannschaft.app.todo.repository.TodoRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.LocalDateTime;
-import java.util.Optional;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.lenient;
 
 /**
  * {@link TodoStatusService}.changeStatus のカスタムステータスラベル経路（F02.3.1 Phase 1a）の単体テスト。
@@ -41,7 +44,7 @@ import static org.mockito.BDDMockito.willThrow;
  *   <li>statusLabelId 指定 → ラベルからバケット導出</li>
  *   <li>他スコープラベル指定 → LABEL_SCOPE_MISMATCH</li>
  *   <li>status と statusLabelId 両方指定 + バケット不一致 → STATUS_LABEL_BUCKET_MISMATCH</li>
- *   <li>status のみ指定（後方互換） → 従来通り動作、ラベル更新なし</li>
+ *   <li>status のみ指定 → 現ラベルのバケットが新 status と同じなら保持、食い違えば外す（SYSTEM 既定の表示に戻る）</li>
  * </ul>
  */
 @ExtendWith(MockitoExtension.class)
@@ -143,7 +146,7 @@ class TodoServiceChangeStatusWithLabelTest {
     }
 
     @Test
-    @DisplayName("正常系: status のみ指定（後方互換）— ラベルは更新しない")
+    @DisplayName("正常系: status のみ指定 — ラベルの無い TODO はラベル無しのまま")
     void changeStatus_後方互換_statusのみ() {
         TodoEntity todo = createOpenPersonalTodo();
         given(todoService.findTodoOrThrow(TODO_ID)).willReturn(todo);
@@ -156,6 +159,40 @@ class TodoServiceChangeStatusWithLabelTest {
 
         assertThat(response.getData().getStatus()).isEqualTo("IN_PROGRESS");
         assertThat(todo.getStatusLabelId()).isNull();
+    }
+
+    @ParameterizedTest(name = "現ラベル={0} → status={1}")
+    @CsvSource({
+            "OPEN, COMPLETED", "OPEN, IN_PROGRESS", "IN_PROGRESS, COMPLETED",
+            "COMPLETED, OPEN", "IN_PROGRESS, CANCELLED", "OPEN, CANCELLED"
+    })
+    @DisplayName("status のみ指定: 現ラベルのバケットと食い違うときはラベルを外す（CANCELLED はどのバケットとも食い違う）")
+    void changeStatus_statusのみ_バケット不一致はラベルを外す(TodoStatusBucket current, TodoStatus next) {
+        TodoEntity todo = createOpenPersonalTodo().toBuilder().statusLabelId(LABEL_ID).build();
+        given(todoService.findTodoOrThrow(TODO_ID)).willReturn(todo);
+        lenient().when(todoStatusLabelService.findActiveByIds(any()))
+                .thenReturn(List.of(personalLabel(LABEL_ID, "独自", current)));
+        given(todoRepository.save(any(TodoEntity.class))).willAnswer(inv -> inv.getArgument(0));
+
+        todoStatusService.changeStatus(TODO_ID, new TodoStatusChangeRequest(next.name(), null), USER_ID);
+
+        assertThat(todo.getStatus()).isEqualTo(next);
+        assertThat(todo.getStatusLabelId()).isNull();
+    }
+
+    @Test
+    @DisplayName("status のみ指定: 現ラベルのバケットが新 status と同じならラベルを保持する")
+    void changeStatus_statusのみ_同じバケットは保持() {
+        TodoEntity todo = createOpenPersonalTodo().toBuilder().statusLabelId(LABEL_ID).build();
+        given(todoService.findTodoOrThrow(TODO_ID)).willReturn(todo);
+        lenient().when(todoStatusLabelService.findActiveByIds(any()))
+                .thenReturn(List.of(personalLabel(LABEL_ID, "レビュー中", TodoStatusBucket.IN_PROGRESS)));
+        given(todoRepository.save(any(TodoEntity.class))).willAnswer(inv -> inv.getArgument(0));
+
+        todoStatusService.changeStatus(TODO_ID, new TodoStatusChangeRequest("IN_PROGRESS", null), USER_ID);
+
+        assertThat(todo.getStatus()).isEqualTo(TodoStatus.IN_PROGRESS);
+        assertThat(todo.getStatusLabelId()).isEqualTo(LABEL_ID);
     }
 
     private TodoEntity createOpenPersonalTodo() {

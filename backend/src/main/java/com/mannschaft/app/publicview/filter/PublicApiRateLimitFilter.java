@@ -99,6 +99,10 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
     private static final int MISC_LOW_AUTHENTICATED_RATE_PER_MINUTE = 120;
     /** 低リスク静的・準静的系の未認証上限。 */
     private static final int MISC_LOW_ANONYMOUS_RATE_PER_MINUTE = 30;
+    /** 公開のメンテナンス状態（F10.1）の認証済み上限。 */
+    private static final int MAINTENANCE_STATUS_AUTHENTICATED_RATE_PER_MINUTE = 120;
+    /** 公開のメンテナンス状態の未認証上限。全画面が60秒ごとに読むため、IP を共有する職場でも詰まらない値にする。 */
+    private static final int MAINTENANCE_STATUS_ANONYMOUS_RATE_PER_MINUTE = 300;
     /** 署名検証済み Webhook 系の上限（検証コスト消費の連打を避けるが緩め）。 */
     private static final int WEBHOOK_RATE_PER_MINUTE = 120;
 
@@ -265,6 +269,10 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
     private static final Pattern ACTIVE_INCIDENTS_PATH =
             Pattern.compile("^/api/v1/active-incidents$");
 
+    /** F10.1: 公開のメンテナンス状態と予告。画面が60秒ごとに読む。 */
+    private static final Pattern MAINTENANCE_STATUS_PATH =
+            Pattern.compile("^/api/v1/public/maintenance-status$");
+
     /** 公開検索で使用する都道府県・市区町村の読み取り専用マスタ。 */
     private static final Pattern REGION_MASTER_PATH =
             Pattern.compile("^/api/v1/master/prefectures(/[^/]+/cities)?$");
@@ -310,8 +318,11 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
         /** 公開大会 重い集計系（順位表・マトリクス・ランキング・組み合わせ表・埋め込み版）。 */
         TOURNAMENT_AGGREGATE(TOURNAMENT_AGGREGATE_AUTHENTICATED_RATE_PER_MINUTE,
                 TOURNAMENT_AGGREGATE_ANONYMOUS_RATE_PER_MINUTE),
-        /** 低リスク静的・準静的系（contact-invite / stats / postal-code / active-incidents）。 */
+        /** 低リスク静的・準静的系（contact-invite / stats / postal-code / active-incidents / region master）。 */
         MISC_LOW(MISC_LOW_AUTHENTICATED_RATE_PER_MINUTE, MISC_LOW_ANONYMOUS_RATE_PER_MINUTE),
+        /** 公開のメンテナンス状態。60秒ごとの読み取りで他の公開 API の枠を使い切らないよう、専用にする。 */
+        MAINTENANCE_STATUS(MAINTENANCE_STATUS_AUTHENTICATED_RATE_PER_MINUTE,
+                MAINTENANCE_STATUS_ANONYMOUS_RATE_PER_MINUTE),
         /** 署名検証済み POST Webhook 系。 */
         WEBHOOK(WEBHOOK_RATE_PER_MINUTE, WEBHOOK_RATE_PER_MINUTE);
 
@@ -424,6 +435,9 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
         if (TOURNAMENT_AGGREGATE_PATH.matcher(path).matches()
                 || EMBED_AGGREGATE_PATH.matcher(path).matches()) {
             return Target.TOURNAMENT_AGGREGATE;
+        }
+        if (MAINTENANCE_STATUS_PATH.matcher(path).matches()) {
+            return Target.MAINTENANCE_STATUS;
         }
         if (CONTACT_INVITE_PATH.matcher(path).matches()
                 || PUBLIC_STATS_PATH.matcher(path).matches()

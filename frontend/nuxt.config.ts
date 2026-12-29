@@ -1,6 +1,9 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { buildGateRouteRules } from './app/constants/featureGates'
+import { removeUnusedPageMetaImports } from './scripts/remove-unused-page-meta.mjs'
+
+const wrappedRoutesTemplates = new WeakSet<object>()
 
 // ──────────────────────────────────────────────────────────────────────────
 // セキュリティヘッダー / CSP（nuxt-security）
@@ -641,6 +644,8 @@ export default defineNuxtConfig({
           'ja/kb.json',
           'ja/system_admin_dashboard.json',
           'ja/blog_pages.json',
+          'ja/markdown_editor.json',
+          'ja/settings_pages.json',
           'ja/incident.json',
           'ja/beta_restriction.json',
           'ja/feedback.json',
@@ -755,6 +760,8 @@ export default defineNuxtConfig({
           'en/kb.json',
           'en/system_admin_dashboard.json',
           'en/blog_pages.json',
+          'en/markdown_editor.json',
+          'en/settings_pages.json',
           'en/incident.json',
           'en/beta_restriction.json',
           'en/feedback.json',
@@ -869,6 +876,8 @@ export default defineNuxtConfig({
           'zh/kb.json',
           'zh/system_admin_dashboard.json',
           'zh/blog_pages.json',
+          'zh/markdown_editor.json',
+          'zh/settings_pages.json',
           'zh/incident.json',
           'zh/beta_restriction.json',
           'zh/feedback.json',
@@ -983,6 +992,8 @@ export default defineNuxtConfig({
           'ko/kb.json',
           'ko/system_admin_dashboard.json',
           'ko/blog_pages.json',
+          'ko/markdown_editor.json',
+          'ko/settings_pages.json',
           'ko/incident.json',
           'ko/beta_restriction.json',
           'ko/feedback.json',
@@ -1097,6 +1108,8 @@ export default defineNuxtConfig({
           'es/kb.json',
           'es/system_admin_dashboard.json',
           'es/blog_pages.json',
+          'es/markdown_editor.json',
+          'es/settings_pages.json',
           'es/incident.json',
           'es/beta_restriction.json',
           'es/feedback.json',
@@ -1211,6 +1224,8 @@ export default defineNuxtConfig({
           'de/kb.json',
           'de/system_admin_dashboard.json',
           'de/blog_pages.json',
+          'de/markdown_editor.json',
+          'de/settings_pages.json',
           'de/incident.json',
           'de/beta_restriction.json',
           'de/feedback.json',
@@ -1315,7 +1330,19 @@ export default defineNuxtConfig({
   },
 
   $development: {
+    experimental: {
+      // 静的 layout をルートへ含め、動的なメタは Nuxt の macro に委ねる。
+      extraPageMetaExtractionKeys: ['layout'],
+    },
     hooks: {
+      'app:templates'(app) {
+        // 再生成のたびに Nuxt の出力を検査し、不要な macro だけを取り除く。
+        const routes = app.templates.find(template => template.filename === 'routes.mjs')
+        if (!routes || wrappedRoutesTemplates.has(routes) || typeof routes.getContents !== 'function') return
+        const getContents = routes.getContents
+        routes.getContents = async (context) => removeUnusedPageMetaImports(await getContents(context))
+        wrappedRoutesTemplates.add(routes)
+      },
       'vite:extendConfig'(config, { isServer }) {
         if (!isServer) return
         if (!config.plugins) throw new Error('SSR Vite plugins are missing')

@@ -34,6 +34,8 @@ import static org.mockito.Mockito.verify;
 @DisplayName("ShiftPositionService 単体テスト")
 class ShiftPositionServiceTest {
 
+    @Mock private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+
     @Mock
     private ShiftPositionRepository positionRepository;
 
@@ -151,7 +153,7 @@ class ShiftPositionServiceTest {
             given(shiftMapper.toPositionResponse(savedEntity)).willReturn(response);
 
             // When
-            ShiftPositionResponse result = shiftPositionService.createPosition(TEAM_ID, req);
+            ShiftPositionResponse result = shiftPositionService.createPosition(TEAM_ID, req, 0L);
 
             // Then
             assertThat(result).isNotNull();
@@ -168,7 +170,7 @@ class ShiftPositionServiceTest {
                     .willReturn(Optional.of(existing));
 
             // When & Then
-            assertThatThrownBy(() -> shiftPositionService.createPosition(TEAM_ID, req))
+            assertThatThrownBy(() -> shiftPositionService.createPosition(TEAM_ID, req, 0L))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(ShiftErrorCode.POSITION_NAME_DUPLICATE));
@@ -187,7 +189,7 @@ class ShiftPositionServiceTest {
             given(shiftMapper.toPositionResponse(savedEntity)).willReturn(response);
 
             // When
-            ShiftPositionResponse result = shiftPositionService.createPosition(TEAM_ID, req);
+            ShiftPositionResponse result = shiftPositionService.createPosition(TEAM_ID, req, 0L);
 
             // Then
             assertThat(result).isNotNull();
@@ -216,7 +218,7 @@ class ShiftPositionServiceTest {
             given(shiftMapper.toPositionResponse(entity)).willReturn(response);
 
             // When
-            shiftPositionService.updatePosition(POSITION_ID, req);
+            shiftPositionService.updatePosition(POSITION_ID, req, TEAM_ID, 0L);
 
             // Then
             assertThat(entity.getName()).isEqualTo("ホール");
@@ -235,7 +237,7 @@ class ShiftPositionServiceTest {
             given(shiftMapper.toPositionResponse(entity)).willReturn(response);
 
             // When
-            shiftPositionService.updatePosition(POSITION_ID, req);
+            shiftPositionService.updatePosition(POSITION_ID, req, TEAM_ID, 0L);
 
             // Then
             assertThat(entity.getIsActive()).isFalse();
@@ -254,7 +256,7 @@ class ShiftPositionServiceTest {
             given(shiftMapper.toPositionResponse(entity)).willReturn(response);
 
             // When
-            shiftPositionService.updatePosition(POSITION_ID, req);
+            shiftPositionService.updatePosition(POSITION_ID, req, TEAM_ID, 0L);
 
             // Then
             assertThat(entity.getIsActive()).isTrue();
@@ -268,7 +270,7 @@ class ShiftPositionServiceTest {
             given(positionRepository.findById(POSITION_ID)).willReturn(Optional.empty());
 
             // When & Then
-            assertThatThrownBy(() -> shiftPositionService.updatePosition(POSITION_ID, req))
+            assertThatThrownBy(() -> shiftPositionService.updatePosition(POSITION_ID, req, TEAM_ID, 0L))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(ShiftErrorCode.SHIFT_POSITION_NOT_FOUND));
@@ -294,7 +296,7 @@ class ShiftPositionServiceTest {
             given(positionRepository.findById(POSITION_ID)).willReturn(Optional.of(entity));
 
             // When
-            shiftPositionService.deletePosition(POSITION_ID);
+            shiftPositionService.deletePosition(POSITION_ID, TEAM_ID, 0L);
 
             // Then
             verify(positionRepository).delete(entity);
@@ -307,7 +309,7 @@ class ShiftPositionServiceTest {
             given(positionRepository.findById(POSITION_ID)).willReturn(Optional.empty());
 
             // When & Then
-            assertThatThrownBy(() -> shiftPositionService.deletePosition(POSITION_ID))
+            assertThatThrownBy(() -> shiftPositionService.deletePosition(POSITION_ID, TEAM_ID, 0L))
                     .isInstanceOf(BusinessException.class);
         }
     }

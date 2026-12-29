@@ -45,7 +45,8 @@
       "status_update_failed": "Failed to update the status",
       "bulk_failed": "Bulk change failed",
       "delete_from_detail": "Delete team and organization TODOs from their detail page",
-      "created": "TODO created"
+      "created": "TODO created",
+      "refresh_failed": "Failed to refresh the TODO list"
     },
     "comment": {
       "title": "Comments",
@@ -59,6 +60,15 @@
     },
     "create_title": "Create TODO",
     "title_placeholder": "TODO title",
-    "filter_all_priority": "All"
+    "filter_all_priority": "All",
+    "memo": {
+      "save_failed": "Could not save. Your text is still in this field.",
+      "leave_save_failed": "Could not save your personal memo. Your latest changes were not saved.",
+      "hidden_save_failed": "Could not save your personal memo. Your text is still in the personal memo tab.",
+      "refresh_failed": "Could not load the latest shared memos"
+    },
+    "gantt": {
+      "scopes_failed": "Could not load your teams and organizations"
+    }
   }
 }
