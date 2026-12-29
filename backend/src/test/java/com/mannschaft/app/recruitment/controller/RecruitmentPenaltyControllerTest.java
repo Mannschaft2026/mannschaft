@@ -61,11 +61,17 @@ class RecruitmentPenaltyControllerTest {
     }
 
     @Test
-    @DisplayName("不正な scopeType は3つの管理者入口で入力エラーになる")
+    @DisplayName("不正な scopeType は3つの管理者入口でCOMMON_001のフィールドエラーになる")
     void invalidScopeTypeIsRejectedAtAllAdminEntrypoints() {
-        assertThrows(BusinessException.class, () -> controller.getSetting("not-a-scope", 1L));
-        assertThrows(BusinessException.class, () -> controller.upsertSetting("not-a-scope", 1L, null));
-        assertThrows(BusinessException.class, () -> controller.listPenalties("not-a-scope", 1L, 0, 20));
+        assertInvalidScopeType(() -> controller.getSetting("not-a-scope", 1L));
+        assertInvalidScopeType(() -> controller.upsertSetting("not-a-scope", 1L, null));
+        assertInvalidScopeType(() -> controller.listPenalties("not-a-scope", 1L, 0, 20));
+    }
+
+    private void assertInvalidScopeType(org.junit.jupiter.api.function.Executable executable) {
+        BusinessException exception = assertThrows(BusinessException.class, executable);
+        org.junit.jupiter.api.Assertions.assertEquals(com.mannschaft.app.common.CommonErrorCode.COMMON_001, exception.getErrorCode());
+        org.junit.jupiter.api.Assertions.assertEquals("scopeType", exception.getFieldErrors().get(0).getField());
     }
 
     @Test
