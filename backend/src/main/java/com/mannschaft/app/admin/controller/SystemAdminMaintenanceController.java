@@ -5,8 +5,11 @@ import com.mannschaft.app.admin.dto.MaintenanceScheduleResponse;
 import com.mannschaft.app.admin.dto.UpdateMaintenanceScheduleRequest;
 import com.mannschaft.app.admin.service.MaintenanceScheduleService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.ErrorResponse;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -78,6 +81,9 @@ public class SystemAdminMaintenanceController {
     @PostMapping
     @Operation(summary = "メンテナンススケジュール作成")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "作成成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "期間がほかの予定と重なる（ADMIN_012）",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<ApiResponse<MaintenanceScheduleResponse>> createSchedule(
             @Valid @RequestBody CreateMaintenanceScheduleRequest request) {
         MaintenanceScheduleResponse response = maintenanceService.createSchedule(request, SecurityUtils.getCurrentUserId());
@@ -91,6 +97,9 @@ public class SystemAdminMaintenanceController {
     @PutMapping("/{id}")
     @Operation(summary = "メンテナンススケジュール更新")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "予定（SCHEDULED）でない（ADMIN_004）、または期間がほかの予定と重なる（ADMIN_012）",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<ApiResponse<MaintenanceScheduleResponse>> updateSchedule(
             @PathVariable Long id,
             @Valid @RequestBody UpdateMaintenanceScheduleRequest request) {
@@ -115,6 +124,9 @@ public class SystemAdminMaintenanceController {
     @PostMapping("/{id}/activate")
     @Operation(summary = "メンテナンス手動開始")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "開始成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "予定（SCHEDULED）でない（ADMIN_004）、または別の予定の実施中・即時切替中（ADMIN_013）",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<ApiResponse<MaintenanceScheduleResponse>> activateSchedule(@PathVariable Long id) {
         MaintenanceScheduleResponse response = maintenanceService.activate(id);
         return ResponseEntity.ok(ApiResponse.of(response));

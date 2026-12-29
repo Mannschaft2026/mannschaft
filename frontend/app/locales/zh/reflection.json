@@ -85,8 +85,10 @@
       },
       "search": {
         "placeholder": "按标题或说明搜索",
-        "empty": "未找到归档主题"
-      }
+        "empty": "未找到归档主题",
+        "total": "共 {count} 条"
+      },
+      "bulk_archive_done": "已批量归档此文件夹 ✓（{count}个主题）"
     },
     "source_type": {
       "SUBJECT": "课程",
