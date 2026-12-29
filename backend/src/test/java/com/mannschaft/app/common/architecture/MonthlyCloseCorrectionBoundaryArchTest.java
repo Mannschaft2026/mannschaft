@@ -63,6 +63,14 @@ class MonthlyCloseCorrectionBoundaryArchTest {
             "^com\\.mannschaft\\.app\\.(shiftbudget|budget)\\..*"
                     + "(Correction|UncountedShift|AllocationReadFacade|ScopeAccessPolicy|MonthlyCloseEvent|MonthlyCloseRecord).*");
 
+    /**
+     * 走査から外す凍結ストア（認可の入口の負債。CMP-261012-2337 の第 8 ストア）。
+     * この走査のねらいは、境界の負債（D-3T・D-5・D-1）を締めのクラスに新しく凍結させないこと。
+     * 第 8 ストアは認可の入口の負債で種類が違い、CMP-261012-2337 の御裁可（2026-12-29）で凍結すると決めた行なので外す
+     * （除外はマスター裁可 2026-12-29）。許可リストにはせず、今後増えるストアは走査に入る。
+     */
+    private static final String AUTHZ_ENTRY_DEBT_STORE = "51f34aa5-95b9-401b-a9fb-a3413dafa0ac";
+
     private final JavaClasses classes = ProductionClasses.get();
 
     @Test
@@ -161,7 +169,9 @@ class MonthlyCloseCorrectionBoundaryArchTest {
         }
         List<String> hits = new ArrayList<>();
         try (Stream<Path> files = Files.list(store)) {
-            for (Path file : files.filter(Files::isRegularFile).toList()) {
+            for (Path file : files.filter(Files::isRegularFile)
+                    .filter(p -> !p.getFileName().toString().equals(AUTHZ_ENTRY_DEBT_STORE))
+                    .toList()) {
                 for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
                     for (String className : classNames) {
                         if (line.contains(className + " ") || line.contains(className + ".")

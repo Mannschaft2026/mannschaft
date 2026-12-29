@@ -184,6 +184,7 @@
     "feed": {
       "unavailable": "These announcements can't be displayed. They may not exist, or you may not have permission to view them.",
       "load_failed": "Failed to load announcements"
-    }
+    },
+    "template_default_name": "{name} (default)"
   }
 }

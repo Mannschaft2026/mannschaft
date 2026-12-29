@@ -9,12 +9,15 @@ import com.mannschaft.app.common.ScopeConcealingAccessGate;
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.shift.entity.ShiftAssignmentEntity;
+import com.mannschaft.app.shift.entity.ShiftRequestEntity;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -34,6 +37,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.cache.CacheManager;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -73,6 +77,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * 認可ファサード型 W6a（shift の schedules・slots・remind・PDF）の<b>競合・ロック順・クエリ回数</b>の契約（試練 / red 先行）。
@@ -112,6 +118,8 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
     private ObjectMapper objectMapper;
     @Autowired
     private PlatformTransactionManager transactionManager;
+    @Autowired
+    private JdbcTemplate jdbc;
     @Autowired
     private ShiftScheduleRepository scheduleRepository;
     @Autowired
@@ -470,6 +478,9 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
     @EnumSource(value = LockedOp.class, mode = EnumSource.Mode.EXCLUDE, names = {"REMIND", "DELETE_SCHEDULE"})
     @DisplayName("K6: 許可された管理者は認可の後に FOR UPDATE へ進む（FOR UPDATE の中で塞がれ、解放後に完了。remind・スケジュール削除は対象外）")
     void 管理者は認可の後に行ロックを取りに行く(LockedOp op) throws Exception {
+        if (op == LockedOp.DELETE_SLOT) {
+            prepareUnpublishedParent();
+        }
         MockHttpServletRequestBuilder request = lockedOpRequest(op);
         CountDownLatch locked = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -539,6 +550,93 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
         } finally {
             SecurityContextHolder.clearContext();
         }
+    }
+
+    @Test
+    @DisplayName("AC-1709-4 公開が親行を先に更新したら行ロックを待つ枠削除は409 SHIFT_012")
+    void 親の公開が先にコミットされたら枠削除を拒否する() throws Exception {
+        prepareUnpublishedParent();
+        var deletion = tx.execute(status -> {
+            scheduleRepository.findByIdForUpdate(scheduleId).orElseThrow().publish(adminId);
+            em.flush();
+            var pending = executor.submit(() -> {
+                setAuth(adminId);
+                try {
+                    return mockMvc.perform(delete(SLOTS + "/" + slotId)).andReturn();
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            });
+            Awaitility.await().atMost(Duration.ofSeconds(15))
+                    .failFast("親行のロック待ちを観測する前に削除応答が返った", pending::isDone)
+                    .until(() -> {
+                        LockDataPageResidency.touch(jdbc, "shift_schedules", scheduleId);
+                        return jdbc.queryForObject("""
+                                SELECT COUNT(*) FROM performance_schema.data_lock_waits w
+                                JOIN performance_schema.data_locks l
+                                  ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
+                                WHERE l.OBJECT_SCHEMA = DATABASE() AND l.OBJECT_NAME = 'shift_schedules'
+                                  AND l.INDEX_NAME = 'PRIMARY' AND l.LOCK_DATA = ?
+                                """, Integer.class, scheduleId.toString()) > 0;
+                    });
+            return pending;
+        });
+
+        MvcResult response = deletion.get(30, TimeUnit.SECONDS);
+        status().isConflict().match(response);
+        jsonPath("$.error.code").value("SHIFT_012").match(response);
+        assertThat(jdbc.queryForObject("SELECT deleted_at FROM shift_slots WHERE id = ?", LocalDateTime.class, slotId))
+                .isNull();
+    }
+
+    @Test
+    @DisplayName("AC-1709-6 希望の論理削除でDB例外が起きても枠・割当・希望をロールバックする")
+    void 論理削除の途中で失敗したら三表の変更を取り消す() throws Exception {
+        List<Long> children = tx.execute(status -> {
+            scheduleRepository.findByIdForUpdate(scheduleId).orElseThrow().startAdjusting();
+            var request = ShiftRequestEntity.builder()
+                    .scheduleId(scheduleId).slotId(slotId).userId(memberId)
+                    .slotDate(LocalDate.of(2026, 3, 2)).preference(ShiftPreference.PREFERRED).build();
+            var assignment = ShiftAssignmentEntity.builder().slotId(slotId).userId(memberId)
+                    .assignedBy(adminId).status(ShiftAssignmentStatus.CONFIRMED).build();
+            em.persist(request);
+            em.persist(assignment);
+            em.flush();
+            return List.of(request.getId(), assignment.getId());
+        });
+        long requestId = children.getFirst();
+        long assignmentId = children.getLast();
+        var before = deletionSnapshot(requestId, assignmentId);
+        String triggerName = "shift_slot_delete_trial_" + requestId;
+        jdbc.execute("""
+                CREATE TRIGGER %s BEFORE UPDATE ON shift_requests FOR EACH ROW
+                BEGIN
+                    IF NEW.id = %d AND NEW.deleted_at IS NOT NULL THEN
+                        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CMP-1709 trial failure';
+                    END IF;
+                END
+                """.formatted(triggerName, requestId));
+        try {
+            setAuth(adminId);
+            MvcResult response = mockMvc.perform(delete(SLOTS + "/" + slotId))
+                    .andExpect(status().isInternalServerError()).andReturn();
+            assertThat(response.getResolvedException()).hasStackTraceContaining("CMP-1709 trial failure");
+            assertThat(deletionSnapshot(requestId, assignmentId)).isEqualTo(before);
+        } finally {
+            jdbc.execute("DROP TRIGGER " + triggerName);
+        }
+    }
+
+    private List<Map<String, Object>> deletionSnapshot(long requestId, long assignmentId) {
+        return List.of(
+                jdbc.queryForMap("SELECT deleted_at, version, updated_at FROM shift_slots WHERE id = ?", slotId),
+                jdbc.queryForMap("SELECT deleted_at, version, updated_at FROM shift_assignments WHERE id = ?", assignmentId),
+                jdbc.queryForMap("SELECT deleted_at, delete_reason, updated_at FROM shift_requests WHERE id = ?", requestId));
+    }
+
+    private void prepareUnpublishedParent() {
+        tx.executeWithoutResult(status -> scheduleRepository.findByIdForUpdate(scheduleId)
+                .orElseThrow().startAdjusting());
     }
 
     /** スレッドが今、名前に {@code ForUpdate} を含むメソッド（行ロック付きの読み取り）の中にいるか。 */
@@ -612,6 +710,9 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
     }
 
     private void assertMeasuredWrite(MeasuredWrite w, boolean injectForeignSql) throws Exception {
+        if (w == MeasuredWrite.DELETE_SLOT) {
+            prepareUnpublishedParent();
+        }
         long baseline = adminCheckBaseline();
         Measured m = measure(adminId, measuredRequest(w), injectForeignSql);
         if (!injectForeignSql) {

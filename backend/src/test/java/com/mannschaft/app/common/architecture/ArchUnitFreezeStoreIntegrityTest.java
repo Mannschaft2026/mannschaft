@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 /**
- * 凍結ストア七本の登録閉集合・上限・行形式を読み取り専用で検査する。
+ * 凍結ストア八本の登録閉集合・上限・行形式を読み取り専用で検査する。
  *
  * <p>既存違反のchip-awayは許し、上限を超える追加、重複、整列崩れ、形式不正を拒否する。
  * 上限の引下げは締めレーンが原因を検分して行う。過去の更新履歴は
@@ -43,6 +43,8 @@ class ArchUnitFreezeStoreIntegrityTest {
     private static final int EXPECTED_LINES_UUID_V7_D2B = 569;
     private static final int EXPECTED_LINES_CROSS_DOMAIN_REPO_D5 = 1861;
     private static final int EXPECTED_LINES_SERVICE_API = 600;
+    /** 第 8 ストア（CMP-261012-2337 金銭系 Service の認可経由の番人。β1 と γ）。 */
+    private static final int EXPECTED_LINES_MONEY_AUTHZ = 77;
 
     /** ルール説明（{@code stored.rules} のキー）・ストアファイル名・期待行数の対応表。 */
     static final List<FrozenStoreExpectation> EXPECTATIONS = List.of(
@@ -73,7 +75,11 @@ class ArchUnitFreezeStoreIntegrityTest {
         new FrozenStoreExpectation(
             "service API must not expose entities in signature (D-1 API boundary)",
             "93124b52-f328-4f09-8c4f-6d022519fae2",
-            EXPECTED_LINES_SERVICE_API)
+            EXPECTED_LINES_SERVICE_API),
+        new FrozenStoreExpectation(
+            "money service methods must not be callable without authorization (CMP-261012-2337)",
+            "51f34aa5-95b9-401b-a9fb-a3413dafa0ac",
+            EXPECTED_LINES_MONEY_AUTHZ)
     );
 
     @Test
@@ -151,7 +157,7 @@ class ArchUnitFreezeStoreIntegrityTest {
     }
 
     @Test
-    @DisplayName("七つの凍結ストアは上限以内で重複・整列崩れ・形式不正がない")
+    @DisplayName("八つの凍結ストアは上限以内で重複・整列崩れ・形式不正がない")
     void 凍結ストアの行数が期待値と一致する() throws IOException {
         verifyStoreCounts(STORE_DIR, EXPECTATIONS);
     }
@@ -159,6 +165,26 @@ class ArchUnitFreezeStoreIntegrityTest {
     private static final String TYPE = "[\\p{javaJavaIdentifierPart}.$]+";
     private static final String LOCATION = "\\([^\\r\\n]+\\.java:[0-9]+\\)";
     private static final String DEPENDENCY = " \\| dependency: .+ \\[occurrence=[1-9][0-9]*]";
+    /**
+     * 第 8 ストアの署名の部品: 参照型は FQN（入れ子は {@code $}）、プリミティブ型は Java の型名、配列は
+     * {@code JavaClass#getName()} の表記（{@code [I}・{@code [Ljava.lang.String;}・{@code [[J}。陣立て書 AC-5）。
+     * 参照型の単純名・配列のソース表記（{@code long[]}）は拒否する。
+     */
+    private static final String MONEY_QUALIFIED =
+        "(?:[a-z][\\p{javaJavaIdentifierPart}$]*\\.)+[\\p{javaJavaIdentifierStart}$][\\p{javaJavaIdentifierPart}$]*";
+    /** 配列（次元数は JVM の上限の 255 まで）。クラス名の先頭は JavaIdentifierStart に限る（再検分 中-1・低-1）。 */
+    private static final String MONEY_ARRAY = "\\[{1,255}(?:[ZBCSIJFD]|L" + MONEY_QUALIFIED + ";)";
+    private static final String MONEY_PARAMETER =
+        "(?:" + MONEY_QUALIFIED + "|boolean|byte|char|short|int|long|float|double|" + MONEY_ARRAY + ")";
+    private static final String MONEY_SIGNATURE = MONEY_QUALIFIED + "\\.[\\p{javaJavaIdentifierPart}$]+\\((?:"
+        + MONEY_PARAMETER + "(?:, " + MONEY_PARAMETER + ")*)?\\)";
+    /** γ の形式（{@code [MONEY-ORPHAN]}）。 */
+    private static final String MONEY_ORPHAN_ROW = MONEY_SIGNATURE
+        + " \\[MONEY-ORPHAN] is a money service method without authorization and without production callers";
+    /** β1 の形式（{@code [MONEY-ENTRY]}）。EP に帰属できない呼び出しも、呼び出し元を先頭にしてこの形式で書く。 */
+    private static final String MONEY_ENTRY_ROW = MONEY_SIGNATURE
+        + " \\[MONEY-ENTRY] directly calls unauthorized money service method " + MONEY_SIGNATURE
+        + " without local authorization";
     private static final Map<String, Pattern> ROW_FORMATS = Map.of(
         "public controller endpoints must have an authorization signal (Wave4)",
         Pattern.compile("\\S+\\([^\\r\\n]*\\) is a public Controller Mapping endpoint without an authorization signal "
@@ -179,7 +205,9 @@ class ArchUnitFreezeStoreIntegrityTest {
         Pattern.compile(TYPE + " \\(domain '[^']+'\\) depends on other-domain repository " + TYPE
             + " \\(domain '[^']+'\\)" + DEPENDENCY),
         "service API must not expose entities in signature (D-1 API boundary)",
-        Pattern.compile("\\S+\\([^\\r\\n]*\\) exposes @Entity class " + TYPE + " in its signature at " + LOCATION)
+        Pattern.compile("\\S+\\([^\\r\\n]*\\) exposes @Entity class " + TYPE + " in its signature at " + LOCATION),
+        "money service methods must not be callable without authorization (CMP-261012-2337)",
+        Pattern.compile("(?:" + MONEY_ORPHAN_ROW + "|" + MONEY_ENTRY_ROW + ")")
     );
 
     static void verifyStoreCounts(Path storeDir, List<FrozenStoreExpectation> expectations) throws IOException {
