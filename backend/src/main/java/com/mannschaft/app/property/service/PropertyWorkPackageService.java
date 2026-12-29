@@ -19,8 +19,6 @@ import com.mannschaft.app.timeline.dto.PostResponse;
 import com.mannschaft.app.timeline.service.TimelinePostService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -267,16 +265,6 @@ public class PropertyWorkPackageService {
             throw new BusinessException(PropertyHistoryErrorCode.PROPERTY_001);
         }
         return entity;
-    }
-
-    /**
-     * パッケージ一覧をページング取得する。フィルタは Specification で組み立てる想定だが、
-     * 1-β 段階では基本的なスコープフィルタのみを公開する（高度なフィルタは 1-δ Controller 層で）。
-     */
-    public Page<PropertyWorkPackageEntity> list(String scopeType, Long scopeId, Pageable pageable) {
-        validateScope(scopeType, scopeId);
-        return packageRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNull(
-                scopeType, scopeId, pageable);
     }
 
     /**
