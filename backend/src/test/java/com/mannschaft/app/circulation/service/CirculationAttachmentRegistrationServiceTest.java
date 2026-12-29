@@ -10,6 +10,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.transaction.TransactionSystemException;
 
 import java.util.Optional;
@@ -61,7 +62,7 @@ class CirculationAttachmentRegistrationServiceTest {
     @Test
     @DisplayName("コミットの応答だけが失われて登録は確定していたら、実体を消さずに成功を返す")
     void 確定していたら成功を返す() {
-        given(registrar.findRegistered(DOCUMENT_ID, TEMPORARY_KEY)).willAnswer(inv -> Optional.of(
+        given(registrar.findSettledRegistration(eq(DOCUMENT_ID), anyString())).willAnswer(inv -> Optional.of(
                 new AttachmentResponse(1L, DOCUMENT_ID, copiedKey.get(), "f.pdf", 1024L, "application/pdf", null)));
 
         assertThat(service.register(DOCUMENT_ID, USER_ID, REQUEST).getFileKey()).isEqualTo(copiedKey.get());
@@ -72,7 +73,7 @@ class CirculationAttachmentRegistrationServiceTest {
     @Test
     @DisplayName("登録されていないと確かめられたら、自分のコピー先を消して元の失敗を返す")
     void 確定していなければ消す() {
-        given(registrar.findRegistered(DOCUMENT_ID, TEMPORARY_KEY)).willReturn(Optional.empty());
+        given(registrar.findSettledRegistration(eq(DOCUMENT_ID), anyString())).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.register(DOCUMENT_ID, USER_ID, REQUEST)).isSameAs(commitFailure);
         verify(r2StorageService).delete(copiedKey.get());
@@ -82,7 +83,8 @@ class CirculationAttachmentRegistrationServiceTest {
     @Test
     @DisplayName("成否を確かめられなければ、何も消さずに元の失敗を返す")
     void 確かめられなければ消さない() {
-        given(registrar.findRegistered(DOCUMENT_ID, TEMPORARY_KEY)).willThrow(new IllegalStateException("DB 障害"));
+        given(registrar.findSettledRegistration(eq(DOCUMENT_ID), anyString()))
+                .willThrow(new PessimisticLockingFailureException("ロック待ちの時間切れ"));
 
         assertThatThrownBy(() -> service.register(DOCUMENT_ID, USER_ID, REQUEST)).isSameAs(commitFailure);
         verify(r2StorageService, never()).delete(anyString());
