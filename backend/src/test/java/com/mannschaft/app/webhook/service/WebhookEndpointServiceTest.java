@@ -60,7 +60,7 @@ class WebhookEndpointServiceTest {
 
         BusinessException ex = catchThrowableOfType(BusinessException.class,
                 () -> service.createEndpoint(1L, new CreateWebhookEndpointRequest(
-                        "TEAM", 10L, "名前", URL, null, null, List.of())));
+                        "TEAM", 10L, "名前", URL, null, null, List.of(), null)));
 
         assertThat(ex.getErrorCode().getCode()).isEqualTo("WEBHOOK_015");
         verify(endpointRepository, never()).save(any());
@@ -76,7 +76,7 @@ class WebhookEndpointServiceTest {
 
         BusinessException ex = catchThrowableOfType(BusinessException.class,
                 () -> service.updateEndpoint(1L, 5L, new UpdateWebhookEndpointRequest(
-                        null, URL, null, null, null, null)));
+                        null, URL, null, null, null, null, null)));
 
         assertThat(ex.getErrorCode().getCode()).isEqualTo("WEBHOOK_015");
         verify(endpointRepository, never()).findByIdForUpdate(any());

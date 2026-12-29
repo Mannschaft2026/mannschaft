@@ -54,6 +54,11 @@ public class WebhookPayloadFactory {
         }
     }
 
+    /** テスト送信の本文を作る。 */
+    public String createTest(String scopeType, String scopeName, String scopeSlug, UUID eventId, Instant occurredAt) {
+        throw new UnsupportedOperationException();
+    }
+
     /**
      * 記録した本文の url から、イベント・予定の ID を取り出す（送る直前の再照会に使う）。読み取れなければ空。
      */

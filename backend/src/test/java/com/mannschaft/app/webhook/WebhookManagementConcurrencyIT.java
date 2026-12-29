@@ -132,7 +132,7 @@ class WebhookManagementConcurrencyIT extends AbstractMySqlIntegrationTest {
                 () -> jdbc.update("UPDATE webhook_endpoints SET consecutive_failure_count = 10, is_active = 0, "
                         + "auto_disabled_at = NOW(6), version = version + 1 WHERE id = ?", endpointId),
                 () -> endpointService.updateEndpoint(adminId, endpointId,
-                        new UpdateWebhookEndpointRequest("改名", null, null, null, null, null)).getData());
+                        new UpdateWebhookEndpointRequest("改名", null, null, null, null, null, null)).getData());
 
         WebhookEndpointResponse response = update.get(20, TimeUnit.SECONDS);
 
@@ -148,7 +148,7 @@ class WebhookManagementConcurrencyIT extends AbstractMySqlIntegrationTest {
     @DisplayName("同じ種別を足す更新が重なっても、どちらも成功して購読は1件になる")
     void 同時の購読追加は1件になる() throws Exception {
         UpdateWebhookEndpointRequest request = new UpdateWebhookEndpointRequest(
-                null, null, null, null, null, List.of("team.member.joined"));
+                null, null, null, null, null, List.of("team.member.joined"), null);
 
         Future<WebhookEndpointResponse> second = whileHoldingLocks(
                 () -> endpointService.updateEndpoint(adminId, endpointId, request),

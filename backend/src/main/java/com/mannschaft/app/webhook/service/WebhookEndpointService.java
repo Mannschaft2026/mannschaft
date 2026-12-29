@@ -3,6 +3,7 @@ package com.mannschaft.app.webhook.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.webhook.WebhookDeliveryFormat;
 import com.mannschaft.app.webhook.WebhookErrorCode;
 import com.mannschaft.app.webhook.WebhookEventType;
 import com.mannschaft.app.webhook.entity.WebhookEndpointEntity;
@@ -72,7 +73,8 @@ public class WebhookEndpointService {
             @Size(max = WebhookInputLimits.URL_MAX) String url,
             String description,
             @Min(1000) @Max(30000) Integer timeoutMs,
-            List<String> eventTypes
+            List<String> eventTypes,
+            WebhookDeliveryFormat deliveryFormat
     ) {}
 
     /**
@@ -86,7 +88,8 @@ public class WebhookEndpointService {
             String description,
             @Min(1000) @Max(30000) Integer timeoutMs,
             Boolean isActive,
-            List<String> eventTypes
+            List<String> eventTypes,
+            WebhookDeliveryFormat deliveryFormat
     ) {}
 
     /**
