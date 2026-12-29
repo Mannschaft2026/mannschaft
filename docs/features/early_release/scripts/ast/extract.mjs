@@ -14,12 +14,16 @@
 //   文字列・補間の無いテンプレート（中身が KEY_TEXT の文字だけ）、テンプレート・`+` の連結（先頭が解けなければ未解決、
 //   先頭以外は任意の文字列 WILD）、三項演算子・`??`・`||`（全ての枝が解けること）、括弧・`as`・`satisfies`・`!`・`<T>x`、
 //   `computed(() => 式)`・`() => 式`、名前・`名前.プロパティ`（末尾の `.value` は外す）、展開規則の表。
-//   名前は、記号の宣言が 1 つで、ファイルの中でその束縛への書き込みが初期化の 1 回だけのとき:
-//     変数（初期化子を解く）、関数の引数（関数が名前付きで、export も値渡しもされず、全ての呼び出しの引数が解けるとき。
-//     メソッド・分割代入の引数は未解決）、for...of のループ変数と配列のメソッドの要素の引数（配列が下の形のとき）。
-//   `名前.プロパティ`: 名前が const で、参照が全て読み出しで、初期化子が許可リストの形のオブジェクトのリテラル（全ての
-//     プロパティが `識別子か文字列: リテラルの値`）か、その配列の要素（ループ変数）。ファイルの中にそのプロパティへの代入が
-//     あれば未解決。
+//   名前は、記号の宣言が 1 つで、ファイルの中でその束縛への書き込みが初期化の 1 回だけのとき（参照の位置の許可リスト）:
+//     変数: const だけ。初期化子はリテラルか上の許可リストの式（関数の呼び出しは ref()・reactive() なども確定しない。
+//       computed(() => 式) だけ式を読む）。値が配列・オブジェクト・computed なら、その束縛への参照が全て readPos の
+//       「読むだけの位置」にあること（メソッドの呼び出しの対象・関数や子のプロパティへの引数・代入の左辺・v-model・
+//       export・分割代入の右辺は表に無い）。
+//     関数の引数: 関数の全ての記号（const の変数・関数式の内部の名前・関数宣言の名前）への参照が全て呼び出しで、export
+//       しておらず、全ての呼び出しの引数が解けるとき。メソッド・分割代入の引数は未解決。
+//     for...of のループ変数と配列のメソッドの要素の引数: 配列が上の形の const で、ループ変数・要素の引数の参照も表に収まるとき。
+//   `名前.プロパティ`: 名前が上の形で、初期化子がリテラルのオブジェクト（全てのプロパティが `識別子か文字列: リテラルの値`）
+//     か、その配列の要素（ループ変数）。ファイルの中にそのプロパティへの代入があれば未解決。
 import fs from "node:fs";
 import ts from "typescript";
 import { parse as parseSfc } from "@vue/compiler-sfc";
@@ -30,6 +34,8 @@ const canonical = (n) => CANONICAL[n] ?? n;
 const I18N_PROPS = new Set(["t", "te", "tm", "tc", "rt", "$t", "$te", "$tm", "$tc", "$rt"]);
 const I18N_TYPES = new Set(["Translate", "ComposerTranslation"]);
 const KEYPATH = "__KEYPATH__";
+const BIND = "__BIND__";  // テンプレートで子のプロパティ・ディレクティブへ値を渡す位置（関数への引数と同じく、読むだけの位置ではない）
+const READ_DIRECTIVES = new Set(["show", "text", "html", "memo"]);
 const WILD = "\u0003";
 const MAX_COMBOS = 2000;
 const KEY_TEXT = /^[A-Za-z0-9_.\-]*$/;
@@ -49,13 +55,15 @@ const usedRules = new Set();
 // テンプレートは @vue/compiler-sfc の解析結果を、コンパイラの正規化（transformBind など）と同じ意味の形にそろえてから
 // 仮想の TS に書き出す。読めない形は UNREADABLE の呼び出しにして台帳の「要対応」の行へ送る（黙って飛ばす経路は無い）。
 //   属性（静的）: keypath は keypath の呼び出し、それ以外は文字列の数え上げ（census）
-//   v-bind:x="e"・:x="e"・.x="e" → (e)。属性名だけの :x は、コンパイラと同じく x をキャメルケースにした名前の式
+//   v-bind:x="e"・:x="e"・.x="e" → __BIND__(e)。属性名だけの :x は、コンパイラと同じく x をキャメルケースにした名前の式
 //   動的な引数 :[a]="e"・@[a]="e"・#[a]="p" → 引数の式 (a) も読む。i18n-t の要素では keypath かを示せないので要対応
-//   v-bind="obj"（一括の束縛） → (obj)。i18n-t の要素では keypath かを示せないので要対応
+//   v-bind="obj"（一括の束縛） → __BIND__(obj)。i18n-t の要素では keypath かを示せないので要対応
 //   v-on:x="e"・@x="e" → (($event) => { e })。式の無い @x.stop は読むものが無い
 //   v-slot / #x="p" → 子を ((p) => { ... }) で包む。式の無い #x は引数の無い関数
 //   v-for="v in e" → for (const v of e) { ... }。解析できない v-for は要対応
-//   v-if・v-else-if・v-show・v-model・v-text・v-html・v-memo・カスタムのディレクティブの式 → (e)
+//   v-if・v-else-if・v-show・v-text・v-html・v-memo の式 → (e)（その場で読むだけ）
+//   v-bind（子のプロパティ）・カスタムのディレクティブの式 → __BIND__(e)（値渡し。中身を書き換えうる）
+//   v-model="e"（修飾子・引数つきも）→ __BIND__(e) と (($event) => { (e) = $event })（書き込み）
 //   式の要るディレクティブに式が無い → 要対応。v-else・v-cloak・v-once・v-pre と、式の無いカスタムのディレクティブは読むものが無い
 //   テンプレート・スクリプトが外部ファイル（src）か、テンプレートが HTML 以外（lang）→ 要対応
 const UNREADABLE = "__UNREADABLE__";
@@ -124,7 +132,7 @@ function emitNode(node, out, statics) {
       if (staticArg !== null) exp = camelize(staticArg);  // 属性名だけの :x（Vue 3.4 以降。transformBind と同じ）
       else { inner.push(unreadable(`${p.rawName} の式が無い`)); continue; }
     }
-    if (p.name === "bind" && !p.arg && isI18nT) { inner.push(`(${exp});`); inner.push(unreadable(`i18n-t の一括の束縛 v-bind="${exp}"`)); continue; }
+    if (p.name === "bind" && !p.arg && isI18nT) { inner.push(`${BIND}(${exp});`); inner.push(unreadable(`i18n-t の一括の束縛 v-bind="${exp}"`)); continue; }
     if (exp === null) {
       if (NEEDS_EXP.has(p.name)) inner.push(unreadable(`v-${p.name} の式が無い`));
       continue;  // v-else・v-cloak・v-once・v-pre・式の無い @x・カスタムのディレクティブは読むものが無い
@@ -132,7 +140,11 @@ function emitNode(node, out, statics) {
     if (p.name === "bind" && staticArg === "keypath") inner.push(`${KEYPATH}(${exp});`);
     else if (p.name === "on") inner.push(`(($event: any) => { ${exp}\n});`);
     else if (p.name === "if" || p.name === "else-if") before.push(`(${exp});`);  // Vue 3 は v-if を v-for より先に評価する
-    else inner.push(`(${exp});`);
+    else if (p.name === "model") {  // 値を子へ渡し、子からの値で書き換える
+      inner.push(`${BIND}(${exp});`);
+      inner.push(`(($event: any) => { (${exp}) = $event\n});`);
+    } else if (READ_DIRECTIVES.has(p.name)) inner.push(`(${exp});`);  // その場で読むだけ
+    else inner.push(`${BIND}(${exp});`);  // 子のプロパティ・カスタムのディレクティブへの値渡し（中身を書き換えうる）
   }
   // Vue の評価のスコープに合わせて置く:
   //   v-if・v-else-if → v-for の外（ループの束縛は見えない）
@@ -256,6 +268,7 @@ function analyzeFile(sf, rel) {
     e = strip(e);
     return ts.isStringLiteralLike(e) || ts.isNumericLiteral(e) ? e.text : COMPUTED;
   };
+  const memberName = (e) => (ts.isPropertyAccessExpression(e) ? e.name.text : literalName(e.argumentExpression));
   const writesOf = (s) => (refs.get(s) ?? []).filter((id) => !isDeclName(id) && isWriteTarget(id));
   // export された記号（`export const`・`export function`・宣言と別の `export { x }`・別名の `export { x as y }`・
   // `export default x`）。型検査器のモジュールの export の一覧から、別名を元の記号まで辿って集める
@@ -491,24 +504,207 @@ function analyzeFile(sf, rel) {
     out.unshift(e);
     return out;
   }
+  // --- 値を確定してよい束縛（Codex 検分 10 回目: 書き換えの形を探すのでなく、参照の位置の許可リストで示す） ---------
+  // 1. 束縛は const だけ。初期化子は、リテラル（文字列・数・リテラルだけの配列やオブジェクト。入れ子も可）か、上の
+  //    resolve の許可リストの式。関数の呼び出しは、ref()・reactive()・toRef() なども含めて確定しない（computed(() => 式)
+  //    だけは式を読む）。
+  // 2. その束縛への参照が、全て readPos の表の「読むだけの位置」にあること。1 つでも表に無い位置があれば確定しない。
+  //    値が文字列・数（書き換えられない値）のときは、書き込みの位置でなければどこでもよい。表は PR 本文にも載せる。
+  // 3. 関数の引数は、関数の全ての記号（外の変数・関数式の内部の名前・関数宣言の名前。export は不可）への参照が全て
+  //    呼び出しで、どの呼び出しの引数も解けるときだけ確定する。
+  const PRIM = { prim: true };  // 書き換えられない値（文字列・数・真偽値・null・undefined）
+  const NO_MUTATE_METHODS = new Set(["map", "flatMap", "forEach", "filter", "find", "findLast", "findIndex",
+    "findLastIndex", "some", "every", "includes", "indexOf", "lastIndexOf", "slice", "concat", "join", "at", "reduce"]);
+  const PRIM_RESULT_METHODS = new Set(["forEach", "some", "every", "findIndex", "findLastIndex", "includes", "indexOf",
+    "lastIndexOf", "join"]);
+  const COMPARE_OPS = new Set([ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken,
+    ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken, ts.SyntaxKind.LessThanToken,
+    ts.SyntaxKind.GreaterThanToken, ts.SyntaxKind.LessThanEqualsToken, ts.SyntaxKind.GreaterThanEqualsToken]);
+  const isConstDecl = (d) => ts.isVariableDeclaration(d) && ts.isVariableDeclarationList(d.parent) &&
+    !!(d.parent.flags & ts.NodeFlags.Const);
+  const computedBody = (n) => {  // computed(() => 式) の式
+    n = strip(n);
+    if (!isCall(n, "computed") || n.arguments.length !== 1) return null;
+    const a = strip(n.arguments[0]);
+    return ts.isArrowFunction(a) && !a.parameters.length && !ts.isBlock(a.body) ? a.body : null;
+  };
+  const shapeKind = (n) => {  // "prim"（書き換えられない）/ "mut"（リテラルの配列・オブジェクト・computed）/ "unknown"
+    if (n === PRIM) return "prim";
+    if (n === null || n === undefined) return "unknown";
+    n = strip(n);
+    if (ts.isObjectLiteralExpression(n) || ts.isArrayLiteralExpression(n) || computedBody(n)) return "mut";
+    if (ts.isStringLiteralLike(n) || ts.isNumericLiteral(n) || ts.isTemplateExpression(n) || literalValue(n)) return "prim";
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.PlusToken) return "prim";  // `+` の結果は常に文字列か数
+    if (ts.isConditionalExpression(n)) return [n.whenTrue, n.whenFalse].every((x) => shapeKind(x) === "prim") ? "prim" : "unknown";
+    if (ts.isBinaryExpression(n) && (n.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
+        n.operatorToken.kind === ts.SyntaxKind.BarBarToken)) {
+      return [n.left, n.right].every((x) => shapeKind(x) === "prim") ? "prim" : "unknown";
+    }
+    return "unknown";
+  };
+  const allPrim = (shapes) => shapes.every((s) => shapeKind(s) === "prim");
+  const memberShapes = (shapes, name) => {  // `値.name` の値の形
+    const out = [];
+    for (const s of shapes) {
+      const k = shapeKind(s);
+      if (k === "prim") { out.push(PRIM); continue; }
+      if (k === "unknown") { out.push(null); continue; }
+      const n = strip(s);
+      const body = computedBody(n);
+      if (body) { out.push(...(name === "value" ? [body] : memberShapes([body], name))); continue; }  // テンプレートの自動の .value
+      if (ts.isObjectLiteralExpression(n)) {
+        const o = literalObject(n);
+        if (!o) out.push(null);
+        else if (name === COMPUTED) out.push(...o.values());
+        else out.push(o.has(name) ? o.get(name) : null);
+        continue;
+      }
+      const els = literalArray(n);
+      if (!els) out.push(null);
+      else if (name === "length") out.push(PRIM);
+      else if (name === COMPUTED) out.push(...els, PRIM);
+      else if (/^\d+$/.test(String(name))) out.push(els[Number(name)] ?? PRIM);
+      else out.push(null);  // 呼び出さずに取り出したメソッドなど
+    }
+    return out;
+  };
+  const elementShapes = (shapes) => memberShapes(shapes, COMPUTED).filter((x) => x !== PRIM || allPrim(shapes));
+  const climb = (c) => {
+    while (ts.isParenthesizedExpression(c.parent) || ts.isAsExpression(c.parent) || ts.isSatisfiesExpression(c.parent) ||
+           ts.isNonNullExpression(c.parent) || ts.isTypeAssertionExpression(c.parent)) c = c.parent;
+    return c;
+  };
+  const isTranslateCallee = (e) => {
+    e = strip(e);
+    return (ts.isIdentifier(e) && e.text === KEYPATH) || funcOf(e) !== null;
+  };
+  // 読むだけの位置の表。c は参照（識別子・メンバーの式・呼び出しの結果）、shapes はその値の形
+  function readPos(c, shapes, depth) {
+    if (depth > 12) return false;
+    c = climb(c);
+    const p = c.parent;
+    if (isWriteTarget(c) || ts.isDeleteExpression(p)) return false;                       // 代入の左辺・++・delete・v-model
+    if (allPrim(shapes)) return true;                                                     // 書き換えられない値
+    if ((ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === c) {
+      const name = memberName(p);
+      const pc = climb(p);
+      if (ts.isCallExpression(pc.parent) && pc.parent.expression === pc) return methodRead(pc.parent, name, shapes, depth);
+      return readPos(p, memberShapes(shapes, name), depth + 1);                           // メンバーの読み取り（結果も表で見る）
+    }
+    if (ts.isCallExpression(p) && p.arguments.includes(c)) return isTranslateCallee(p.expression);  // 翻訳関数の引数だけ
+    if (ts.isForOfStatement(p) && p.expression === c) return loopVarOk(p, elementShapes(shapes), depth + 1);  // for…of・v-for の右辺
+    if ((ts.isSpreadAssignment(p) || ts.isSpreadElement(p)) && p.expression === c) {
+      return allPrim(memberShapes(shapes, COMPUTED));                                     // 展開: 写すのが書き換えられない値だけなら
+    }
+    if (ts.isExpressionStatement(p)) return true;                                         // テンプレートの補間・v-if・v-show
+    if (ts.isTemplateSpan(p)) return true;                                                // テンプレートのリテラルの部分
+    if (ts.isBinaryExpression(p)) {
+      const op = p.operatorToken.kind;
+      if (op === ts.SyntaxKind.PlusToken || COMPARE_OPS.has(op)) return true;            // 連結・比較
+      if (op === ts.SyntaxKind.QuestionQuestionToken || op === ts.SyntaxKind.BarBarToken ||
+          op === ts.SyntaxKind.AmpersandAmpersandToken) return readPos(p, shapes, depth + 1);  // 結果も表で見る
+      return false;
+    }
+    if (ts.isPrefixUnaryExpression(p) && p.operator === ts.SyntaxKind.ExclamationToken) return true;
+    if (ts.isTypeOfExpression(p) || ts.isVoidExpression(p)) return true;
+    if ((ts.isIfStatement(p) || ts.isWhileStatement(p) || ts.isDoStatement(p) || ts.isSwitchStatement(p) ||
+         ts.isCaseClause(p)) && p.expression === c) return true;                          // 条件
+    if (ts.isConditionalExpression(p)) return p.condition === c ? true : readPos(p, shapes, depth + 1);
+    if (ts.isVariableDeclaration(p) && p.initializer === c && ts.isIdentifier(p.name) && isConstDecl(p)) {
+      return bindingOk(p.name, shapes, depth + 1);                                        // 別の const の初期化子（その const も表で見る）
+    }
+    return false;  // 関数・子のプロパティ（__BIND__）への引数・メソッドの呼び出しの対象・返り値・export・展開・分割代入の右辺など
+  }
+  function methodRead(call, name, shapes, depth) {  // `値.name(...)`: 配列を変えないメソッドで、関数の引数も表に収まるとき
+    if (name === COMPUTED || !NO_MUTATE_METHODS.has(name)) return false;
+    const els = elementShapes(shapes);
+    const roles = name === "reduce" ? [[...els, null], els, [PRIM], shapes] : [els, [PRIM], shapes];
+    for (let i = 0; i < call.arguments.length; i++) {
+      const a = strip(call.arguments[i]);
+      const callback = i === 0 && name !== "includes" && name !== "indexOf" && name !== "lastIndexOf" &&
+        name !== "slice" && name !== "concat" && name !== "join" && name !== "at";
+      if (!callback) continue;  // 値を受け取るだけの引数（includes(x) など）
+      if (!(ts.isArrowFunction(a) || ts.isFunctionExpression(a))) { if (!allPrim(els)) return false; continue; }
+      for (let j = 0; j < a.parameters.length; j++) {
+        if (!paramOk(a.parameters[j], roles[j] ?? [null], depth + 1)) return false;
+      }
+    }
+    if (PRIM_RESULT_METHODS.has(name)) return true;
+    const result = name === "find" || name === "findLast" || name === "at" ? els
+      : name === "filter" || name === "slice" || name === "concat" ? shapes : [null];
+    return readPos(call, result, depth + 1);
+  }
+  function paramOk(param, shapes, depth) {  // 引数・分割代入で受け取った名前の参照が表に収まるか
+    if (param.dotDotDotToken) return allPrim(shapes);
+    return patternOk(param.name, shapes, depth);
+  }
+  function patternOk(name, shapes, depth) {
+    if (ts.isIdentifier(name)) return bindingOk(name, shapes, depth);
+    if (allPrim(shapes)) return true;
+    for (let i = 0; i < name.elements.length; i++) {
+      const el = name.elements[i];
+      if (ts.isOmittedExpression(el)) continue;
+      if (el.dotDotDotToken) return false;
+      const key = ts.isArrayBindingPattern(name) ? String(i) : staticName(el.propertyName ?? el.name);
+      if (!patternOk(el.name, memberShapes(shapes, key), depth + 1)) return false;
+    }
+    return true;
+  }
+  function loopVarOk(loop, els, depth) {
+    const list = loop.initializer;
+    if (!ts.isVariableDeclarationList(list) || list.declarations.length !== 1) return allPrim(els);  // `for (x of a)` は既存の名前への代入
+    return patternOk(list.declarations[0].name, els, depth);
+  }
+  const bindingMemo = new Map();
+  function bindingOk(nameId, shapes, depth) {  // 束縛への参照が全て読むだけの位置にあるか
+    if (allPrim(shapes)) return true;
+    if (bindingMemo.has(nameId)) return bindingMemo.get(nameId);
+    bindingMemo.set(nameId, false);  // 循環は確定しない側
+    const s = symbolOf(nameId);
+    let ok = !!s && !isExported(s);
+    if (ok) {
+      for (const r of refs.get(s) ?? []) {
+        if (r === nameId || isDeclName(r)) continue;
+        if (!readPos(r, shapes, depth)) { ok = false; break; }
+      }
+    }
+    bindingMemo.set(nameId, ok);
+    return ok;
+  }
+  function settleConst(id) {  // 確定してよい const の初期化子（1. と 2. を満たす）
+    const s = symbolOf(id);
+    const d = declOf(s);
+    if (!d || !isConstDecl(d) || !ts.isIdentifier(d.name) || !d.initializer) return null;
+    const init = strip(d.initializer);
+    if (ts.isCallExpression(init) && !computedBody(init)) return null;
+    return bindingOk(d.name, shapesOf(d.initializer, 0), 0) ? d.initializer : null;
+  }
+  function shapesOf(init, depth) {  // 初期化子の値の形。別の const の名前なら、その初期化子の形（別名の連鎖）
+    const e = strip(init);
+    if (!ts.isIdentifier(e) || depth > 4) return [init];
+    const d = declOf(symbolOf(e));
+    return d && isConstDecl(d) && ts.isIdentifier(d.name) && d.initializer ? shapesOf(d.initializer, depth + 1) : [null];
+  }
   function nameValues(id, seen) {
     const s = symbolOf(id);
     const d = declOf(s);
     if (!d || writesOf(s).length) return null;
     if (ts.isVariableDeclaration(d) && ts.isIdentifier(d.name)) {
-      const loop = d.parent && d.parent.parent;
-      if (loop && ts.isForOfStatement(loop) && loop.initializer === d.parent) {
+      if (!isConstDecl(d)) return null;
+      const loop = d.parent.parent;
+      if (ts.isForOfStatement(loop) && loop.initializer === d.parent) {
         const els = arrayElements(loop.expression);
-        return els === null ? null : union(els, seen);
+        if (els === null || !loopVarOk(loop, els, 0)) return null;
+        return union(els, seen);
       }
-      if (loop && ts.isForInStatement(loop)) return null;
-      return d.initializer ? resolve(d.initializer, seen) : null;
+      if (ts.isForInStatement(loop)) return null;
+      return settleConst(d.name) ? resolve(d.initializer, seen) : null;
     }
     if (ts.isParameter(d) && ts.isIdentifier(d.name) && !d.dotDotDotToken) {
       const fn = d.parent;
       const index = fn.parameters.indexOf(d);
       const el = elementParam(fn, index);
-      if (el !== undefined) return el === null ? null : union(el, seen);
+      if (el !== undefined) return el === null || !paramOk(d, el, 0) ? null : union(el, seen);
       const callers = callSites(fn);
       if (!callers || !callers.length) return null;
       const args = [];
@@ -526,52 +722,27 @@ function analyzeFile(sf, rel) {
     if (!ELEMENT_METHODS[callee.name.text].includes(index)) return undefined;
     return arrayElements(callee.expression);
   }
-  function callSites(fn) {  // 名前付きの関数の全ての呼び出し。値として使う・export しているなら null
-    let nameId = null;
-    if (ts.isFunctionDeclaration(fn) && fn.name) nameId = fn.name;
-    else if ((ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) && ts.isVariableDeclaration(fn.parent) &&
-             fn.parent.initializer === fn && ts.isIdentifier(fn.parent.name)) nameId = fn.parent.name;
-    if (!nameId) return null;
-    const s = symbolOf(nameId);
-    if (!s || s.declarations.length !== 1 || isExported(s) || writesOf(s).length) return null;
+  function callSites(fn) {  // 関数の全ての記号への参照が全て呼び出しなら、その呼び出しの一覧。そうでなければ null
+    const syms = [];
+    if (ts.isFunctionDeclaration(fn) && fn.name) syms.push(symbolOf(fn.name));
+    if (ts.isFunctionExpression(fn) && fn.name) syms.push(symbolOf(fn.name));  // 関数式の内部の名前（再帰の呼び出し）
+    if (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) {
+      const v = fn.parent;  // 関数の値は const の初期化子のときだけ追える（それ以外は値として渡している）
+      if (!(ts.isVariableDeclaration(v) && v.initializer === fn && ts.isIdentifier(v.name) && isConstDecl(v))) return null;
+      syms.push(symbolOf(v.name));
+    }
+    if (!syms.length) return null;
     const out = [];
-    for (const id of refs.get(s) ?? []) {
-      if (id === nameId) continue;
-      if (!(ts.isCallExpression(id.parent) && id.parent.expression === id)) return null;
-      out.push(id.parent);
+    for (const s of syms) {
+      if (!s || s.declarations.length !== 1 || isExported(s) || writesOf(s).length) return null;
+      for (const id of refs.get(s) ?? []) {
+        if (isDeclName(id)) continue;
+        const c = climb(id);
+        if (!(ts.isCallExpression(c.parent) && c.parent.expression === c)) return null;
+        out.push(c.parent);
+      }
     }
     return out;
-  }
-  function frozenConst(id, depth = 0) {  // 変更の可能性が無いと示せる const の初期化子
-    const s = symbolOf(id);
-    const d = declOf(s);
-    if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || !d.initializer) return null;
-    if (!(d.parent.flags & ts.NodeFlags.Const)) return null;
-    if (isExported(s)) return null;  // 他のファイルがオブジェクト・配列の中身を変えうる
-    for (const r of refs.get(s) ?? []) {
-      if (r === d.name) continue;
-      if (!readOnlyRef(r, depth)) return null;
-    }
-    return d.initializer;
-  }
-  function readOnlyRef(r, depth = 0) {
-    while (ts.isParenthesizedExpression(r.parent) || ts.isAsExpression(r.parent) || ts.isSatisfiesExpression(r.parent) ||
-           ts.isNonNullExpression(r.parent)) r = r.parent;
-    const p = r.parent;
-    if (ts.isPropertyAccessExpression(p) && p.expression === r) {
-      if (isWriteTarget(p)) return false;
-      const gp = p.parent;
-      if (ts.isCallExpression(gp) && gp.expression === p) return READ_METHODS.has(p.name.text);
-      return true;
-    }
-    if (ts.isElementAccessExpression(p) && p.expression === r) return !isWriteTarget(p);
-    if (ts.isForOfStatement(p) && p.expression === r) return true;
-    // 別の const の初期化子（v-for の右辺の一時の const など）: その const も読み出しだけなら読み出し
-    if (ts.isVariableDeclaration(p) && p.initializer === r && ts.isIdentifier(p.name) && depth < 4) {
-      return frozenConst(p.name, depth + 1) !== null;
-    }
-    if (ts.isSpreadElement(p)) return true;
-    return false;
   }
   function literalValue(n) {
     n = strip(n);
@@ -583,16 +754,7 @@ function analyzeFile(sf, rel) {
     if (ts.isArrayLiteralExpression(n)) return literalArray(n) !== null;
     return false;
   }
-  function unwrapInit(n) {
-    n = strip(n);
-    while (ts.isCallExpression(n) && ts.isIdentifier(n.expression) &&
-           ["computed", "ref", "shallowRef", "readonly", "reactive"].includes(n.expression.text) && n.arguments.length === 1) {
-      let a = strip(n.arguments[0]);
-      if (ts.isArrowFunction(a) && !a.parameters.length && !ts.isBlock(a.body)) a = strip(a.body);
-      n = a;
-    }
-    return n;
-  }
+  const unwrapInit = (n) => { n = strip(n); const b = computedBody(n); return b ? strip(b) : n; };  // computed(() => 式) だけ
   function literalObject(n) {
     n = unwrapInit(n);
     if (!ts.isObjectLiteralExpression(n)) return null;
@@ -621,26 +783,29 @@ function analyzeFile(sf, rel) {
     expr = strip(expr);
     if (ts.isArrayLiteralExpression(expr)) return literalArray(expr);
     if (ts.isIdentifier(expr)) {  // const の連鎖（v-for の右辺の一時の const を含む）
-      const init = frozenConst(expr);
+      const init = settleConst(expr);
       if (!init) return null;
       return ts.isIdentifier(strip(init)) && depth < 4 ? arrayElements(strip(init), depth + 1) : literalArray(init);
     }
     return null;
   }
   function objectSources(id, seen) {
-    const init = frozenConst(id);
-    if (init) { const o = literalObject(init); return o ? [o] : null; }
     const s = symbolOf(id);
     const d = declOf(s);
-    if (!d) return null;
+    if (!d || writesOf(s).length) return null;
     let els = null;
     if (ts.isVariableDeclaration(d) && ts.isIdentifier(d.name) && ts.isForOfStatement(d.parent.parent) &&
-        d.parent.parent.initializer === d.parent && !writesOf(s).length && (refs.get(s) ?? []).every((r) => r === d.name || readOnlyRef(r))) {
+        d.parent.parent.initializer === d.parent) {
       els = arrayElements(d.parent.parent.expression);
-    } else if (ts.isParameter(d) && ts.isIdentifier(d.name) && !writesOf(s).length &&
-               (refs.get(s) ?? []).every((r) => r === d.name || readOnlyRef(r))) {
+      if (els && !loopVarOk(d.parent.parent, els, 0)) els = null;
+    } else if (ts.isVariableDeclaration(d)) {
+      const init = settleConst(id);
+      if (!init) return null;
+      const o = literalObject(init);
+      return o ? [o] : null;
+    } else if (ts.isParameter(d) && ts.isIdentifier(d.name)) {
       const el = elementParam(d.parent, d.parent.parameters.indexOf(d));
-      els = el === undefined ? null : el;
+      els = el === undefined || el === null || !paramOk(d, el, 0) ? null : el;
     }
     if (!els) return null;
     const out = [];
@@ -710,7 +875,6 @@ function analyzeFile(sf, rel) {
   // 関数として追えているものだけ。値として渡す・返す・export する・計算されたメンバーなどは、どの形でも要対応の行。
   const DOLLAR_CALLS = new Set([...T_CALLS].filter((n) => n.startsWith("$")));
   const OBJ_MEMBERS = new Set(["$i18n", "global"]);
-  const memberName = (e) => (ts.isPropertyAccessExpression(e) ? e.name.text : literalName(e.argumentExpression));
   const fT = new Map();  // 記号 → 元の翻訳関数の名前
   const oT = new Set();  // i18n のオブジェクトの記号
   const isUseI18n = (e) => ts.isCallExpression(e) && ts.isIdentifier(strip(e.expression)) && strip(e.expression).text === "useI18n";

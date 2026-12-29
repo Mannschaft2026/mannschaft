@@ -847,6 +847,48 @@ COLLECTION_CASES = [
      "function g(k: string) { return t(`${k}.intro`) }\ng('guide')\nexport default g\n", {}, ["${k}.intro"]),
     ("宣言と別に export したオブジェクトのプロパティは確定しない（他のファイルが中身を変えうる）",
      "const cfg = { k: 'guide.title' }\nexport { cfg as config }\nconst v = t(cfg.k)\n", {}, ["${cfg.k}"]),
+    # --- Codex 検分 10 回目: 値の確定は「参照の位置の許可リスト」（初期化子は const のリテラルだけ・参照は全て読むだけの位置） ---
+    ("P2-3 名前付きの関数式の内部の名前での呼び出しも引数に数える（Codex の例）",
+     "const f = function recurse(key: string) { t(key); if (deep) recurse(remoteKey) }\nf('guide.intro')\n", {"guide.intro": "試合"}, ["${key}"]),
+    ("名前付きの関数式の内部の名前を値として渡せば確定しない",
+     "const f = function recurse(key: string) { t(key); use(recurse) }\nf('guide.intro')\n", {"guide.intro": "試合"}, ["${key}"]),
+    ("関数宣言の自己参照の呼び出しの引数も解けなければ確定しない",
+     "function g(k: string) { t(k); if (deep) g(remoteKey) }\ng('guide.intro')\n", {"guide.intro": "試合"}, ["${k}"]),
+    ("関数宣言の巻き上げ: 宣言より前の呼び出しも数える",
+     "g('guide.intro')\nfunction g(k: string) { return t(k) + '!' }\n", {"guide.intro": "試合"}, []),
+    ("関数宣言の巻き上げ: 宣言より前に値として渡せば確定しない",
+     "use(g)\nfunction g(k: string) { return t(k) + '!' }\ng('guide.intro')\n", {"guide.intro": "試合"}, ["${k}"]),
+    ("reactive の配列は確定しない（関数の呼び出しの初期化子）",
+     "const rows = reactive([{ k: 'guide.intro' }])\nconst v = rows.map((r) => t(r.k))\n", {"guide.intro": "試合"}, ["${r.k}"]),
+    ("ref の配列は確定しない（関数の呼び出しの初期化子）",
+     "const rows = ref([{ k: 'guide.intro' }])\nconst v = rows.value.map((r) => t(r.k))\n", {"guide.intro": "試合"}, ["${r.k}"]),
+    ("ref の再代入があれば確定しない",
+     "const k = ref('guide.intro')\nk.value = remoteKey\nconst v = t(k.value)\n", {"guide.intro": "試合"}, ["${k.value}"]),
+    ("Object.assign に渡したオブジェクトは確定しない",
+     "const cfg = { k: 'guide.intro' }\nObject.assign(cfg, remote)\nconst v = t(cfg.k)\n", {"guide.intro": "試合"}, ["${cfg.k}"]),
+    ("toRef に渡したオブジェクトは確定しない",
+     "const cfg = { k: 'guide.intro' }\nconst kr = toRef(cfg, 'k')\nconst v = t(cfg.k)\n", {"guide.intro": "試合"}, ["${cfg.k}"]),
+    ("展開で写した先から要素を書き換えうる配列は確定しない",
+     "const items = [{ k: 'guide.intro' }]\nconst copy = [...items]\nObject.assign(copy[0], remote)\nconst v = items.map((i) => t(i.k))\n",
+     {"guide.intro": "試合"}, ["${i.k}"]),
+    ("分割代入の右辺に使ったオブジェクトは確定しない",
+     "const cfg = { k: 'guide.intro' }\nconst { ...rest } = cfg\nconst v = t(cfg.k)\n", {"guide.intro": "試合"}, ["${cfg.k}"]),
+    ("let の束縛は確定しない（const だけ）",
+     "let k = 'guide.intro'\nconst v = t(k)\n", {"guide.intro": "試合"}, ["${k}"]),
+    ("computed の束縛を関数に渡せば確定しない",
+     "const c = computed(() => 'guide.intro')\nuse(c)\nconst v = t(c.value)\n", {"guide.intro": "試合"}, ["${c.value}"]),
+    ("要素のオブジェクトを関数に渡せば確定しない",
+     "const items = [{ k: 'guide.intro' }]\nconst v = items.map((i) => { touch(i); return t(i.k) })\n", {"guide.intro": "試合"}, ["${i.k}"]),
+    ("文字列の const は言語上書き換えられないので、関数に渡しても確定する",
+     "const k = 'guide.intro'\nuse(k)\nconst v = t(k)\n", {"guide.intro": "試合"}, []),
+    ("オブジェクトの文字列のプロパティを関数に渡しても確定する（文字列は書き換えられない）",
+     "const cfg = { k: 'guide.intro' }\nuse(cfg.k)\nconst v = t(cfg.k)\n", {"guide.intro": "試合"}, []),
+    ("文字列だけのオブジェクトの展開は写すのが書き換えられない値なので確定する",
+     "const items = [{ k: 'guide.intro' }]\nconst rows = items.map((i) => ({ ...i, n: 1 }))\nconst v = items.map((i) => t(i.k))\n",
+     {"guide.intro": "試合"}, []),
+    ("読むだけの配列のメソッドの結果を読むだけの位置で使うなら確定する",
+     "const items = [{ k: 'guide.title' }, { k: 'guide.intro' }]\nconst n = items.length\nconst v = items.map((i) => t(i.k)).join(', ')\n",
+     {"guide.intro": "試合"}, []),
 ]
 # 分割代入の t と衝突しないよう、前置きの `const { t, te, tm, rt } = useI18n()` を付けずに流す包みの形
 WRAPPER_CASES = [
@@ -910,6 +952,35 @@ WRAPPER_CASES = [
      {"guide.steps.step2": "共有ファイル"}, []),
 ]
 TEMPLATE_CASES = [
+    # --- Codex 検分 10 回目: v-model は書き込み・子へのプロパティは値渡し ---
+    ("P2-1 ref の .value の先のメソッドで書き換える配列は確定しない（Codex の例）",
+     '<script setup lang="ts">\nconst keys = ref([\'guide.intro\'])\nkeys.value.push(remoteKey)\n</script>\n'
+     '<template><p v-for="k in keys">{{ t(k) }}</p></template>\n',
+     {"guide.intro": "試合"}, ["${k}"]),
+    ("P2-2 v-model で書き換える reactive のプロパティは確定しない（Codex の例）",
+     '<script setup lang="ts">\nconst form = reactive({ label: \'guide.intro\' })\n</script>\n'
+     '<template><input v-model="form.label"><p>{{ t(form.label) }}</p></template>\n',
+     {"guide.intro": "試合"}, ["${form.label}"]),
+    ("v-model で書き換える const のオブジェクトのプロパティも確定しない",
+     '<script setup lang="ts">\nconst form = { label: \'guide.intro\' }\n</script>\n'
+     '<template><input v-model="form.label"><p>{{ t(form.label) }}</p></template>\n',
+     {"guide.intro": "試合"}, ["${form.label}"]),
+    ("修飾子の付いた v-model も書き込み",
+     '<script setup lang="ts">\nconst form = { label: \'guide.intro\' }\n</script>\n'
+     '<template><input v-model.trim="form.label"><p>{{ t(form.label) }}</p></template>\n',
+     {"guide.intro": "試合"}, ["${form.label}"]),
+    ("引数の付いた v-model も書き込み",
+     '<script setup lang="ts">\nconst form = { label: \'guide.intro\' }\n</script>\n'
+     '<template><X v-model:title="form.label" /><p>{{ t(form.label) }}</p></template>\n',
+     {"guide.intro": "試合"}, ["${form.label}"]),
+    ("子のプロパティに渡した配列は確定しない（子が中身を書き換えうる）",
+     '<script setup lang="ts">\nconst rows = [{ k: \'guide.intro\' }]\n</script>\n'
+     '<template><X :items="rows" /><p v-for="r in rows">{{ t(r.k) }}</p></template>\n',
+     {"guide.intro": "試合"}, ["${r.k}"]),
+    ("子のプロパティに渡すのが文字列なら確定する",
+     '<script setup lang="ts">\nconst rows = [{ k: \'guide.intro\' }]\n</script>\n'
+     '<template><p v-for="r in rows" :title="r.k">{{ t(r.k) }}</p></template>\n',
+     {"guide.intro": "試合"}, []),
     # --- Codex 検分 9 回目 P2-4: Vue の評価のスコープ ---
     ("P2-4 同じ要素の v-if は v-for のループの外で評価する（Codex の例）",
      '<script setup lang="ts">\nconst it = { k: \'guide.intro\' }\n</script>\n'
