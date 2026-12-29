@@ -184,7 +184,7 @@ class MemberQueryDispatcherTest {
     @DisplayName("全件は人数に依らずロールとユーザーを各一括取得し、欠損とマスクを保持する")
     void 全件を一括取得する() {
         List<UserRoleEntity> roles = java.util.stream.LongStream.rangeClosed(1, 200)
-                .mapToObj(id -> UserRoleEntity.builder().userId(id).teamId(100L).roleId(2L).build())
+                .<UserRoleEntity>mapToObj(id -> UserRoleEntity.builder().userId(id).teamId(100L).roleId(2L).build())
                 .toList();
         given(userRoleRepository.findByTeamId(eq(100L), any(Pageable.class)))
                 .willReturn(new PageImpl<>(roles));
