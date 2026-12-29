@@ -1340,3 +1340,196 @@ test('db-only AC2 不正: real の証跡が GitHub URL だけ（適用記録フ�
   const missing = { ...dbOnlyEvidence, stages: { review: passed, real: { status: 'passed', evidence: 'docs/evidence/CMP-260101-0101/none.md' }, exploratory: naDbOnly } };
   assert.throws(() => validateEvidence(missing, 'CMP-260101-0101', withFiles([MIGRATION])), /存在しません/);
 });
+
+// ---- CMP-261229-2235: 理由が「PR の題・本文の CMP-ID の数」だけの Task-List PR Gate の failure（2026-12-29 マスター裁可「よい」） ----
+// #6161 の実データを模す（head e26f9350…、mergedAt 2026-12-22T23:34:52Z）。19:07Z に success、本文の編集で 22:18:53Z に cancelled、
+// 22:19:28Z に「found 2」の failure で完了し、そのままマージされた（公式 run 51184671279）。
+const BODY_REPO = 'Mannschaft2026/mannschaft';
+const BODY_HEAD = 'e26f93509ecc5d92a18baec50241ea017f52149f';
+const BODY_MERGED_AT = '2026-12-22T23:34:52Z';
+const BODY_RUN_URL = `https://github.com/${BODY_REPO}/actions/runs/51184671279`;
+const BODY_REASON = 'Code PR must contain exactly one CMP-ID in its title or body; found 2.';
+const bodyGa = { id: 15368, slug: 'github-actions' };
+const bodyGateCheck = (overrides = {}) => ({
+  id: 158088064421, name: 'Task-List PR Gate', status: 'completed', conclusion: 'failure',
+  head_sha: BODY_HEAD, app: bodyGa, check_suite: { id: 7001 },
+  started_at: '2026-12-22T22:19:06Z', completed_at: '2026-12-22T22:19:28Z',
+  details_url: BODY_RUN_URL,
+  output: { title: 'Task-List PR Gate: 不合格', summary: `PR #6161 の検査に失敗した。\n\n${BODY_REASON}\n\n詳細: ${BODY_RUN_URL}`, text: null },
+  ...overrides,
+});
+const bodyOtherChecks = () => [
+  { id: 157949049782, name: 'Task-List PR Gate', status: 'completed', conclusion: 'success', head_sha: BODY_HEAD, app: bodyGa, check_suite: { id: 7000 },
+    started_at: '2026-12-22T19:07:20Z', completed_at: '2026-12-22T19:07:36Z' },
+  { id: 158087856374, name: 'Task-List PR Gate', status: 'completed', conclusion: 'cancelled', head_sha: BODY_HEAD, app: bodyGa, check_suite: { id: 7002 },
+    started_at: '2026-12-22T22:18:40Z', completed_at: '2026-12-22T22:18:53Z' },
+  { id: 900001, name: 'Compile & Test', status: 'completed', conclusion: 'success', head_sha: BODY_HEAD, app: bodyGa, check_suite: { id: 7100 },
+    started_at: '2026-12-22T21:00:00Z', completed_at: '2026-12-22T21:40:00Z' },
+  { id: 900002, name: 'Lighthouse CI', status: 'completed', conclusion: 'skipped', head_sha: BODY_HEAD, app: bodyGa, check_suite: { id: 7101 },
+    started_at: '2026-12-22T21:00:00Z', completed_at: '2026-12-22T21:00:01Z' },
+];
+const bodyRun = (overrides = {}) => ({
+  id: 51184671279, html_url: BODY_RUN_URL, run_attempt: 1,
+  repository: { full_name: BODY_REPO }, head_repository: { full_name: BODY_REPO },
+  path: '.github/workflows/task-list-pr-gate.yml', head_branch: 'main', event: 'workflow_run', head_sha: 'e7f63d76d2c276c6acc7166648fd20c42b048106',
+  status: 'completed', conclusion: 'failure', run_started_at: '2026-12-22T22:18:53Z', updated_at: '2026-12-22T22:19:31Z',
+  ...overrides,
+});
+const bodyJob = (overrides = {}) => ({
+  run_id: 51184671279, run_attempt: 1, head_sha: 'e7f63d76d2c276c6acc7166648fd20c42b048106', name: 'Task-List PR Gate (evaluate)', conclusion: 'failure',
+  steps: [
+    { name: 'Start check run', conclusion: 'success', started_at: '2026-12-22T22:19:06Z', completed_at: '2026-12-22T22:19:06Z' },
+    { name: 'Validate registration and completion evidence', conclusion: 'failure', started_at: '2026-12-22T22:19:24Z', completed_at: '2026-12-22T22:19:28Z' },
+    { name: 'Report check run', conclusion: 'success', started_at: '2026-12-22T22:19:28Z', completed_at: '2026-12-22T22:19:29Z' },
+  ],
+  ...overrides,
+});
+const bodyWaiver = (overrides = {}) => ({ reason: 'マージ直前に本文へ CMP-ID が2つ入った。検分・実機・探索は済んでいる', checkRunId: 158088064421, ...overrides });
+const verifyBody = ({ waiver = bodyWaiver(), checkRuns = [...bodyOtherChecks(), bodyGateCheck()], statuses = [], run = bodyRun(), jobs = [bodyJob()], prNumber = 6161 } = {}) =>
+  validator.verifyTaskListGateBodyWaiver({
+    waiver, checkRuns, statuses, repository: BODY_REPO, prNumber, headSha: BODY_HEAD, mergedAt: BODY_MERGED_AT,
+    getRun: async (id) => { assert.equal(id, 51184671279); return run; },
+    listJobs: async (id) => { assert.equal(id, 51184671279); return jobs; },
+  });
+const bodyEvidence = (waiver = bodyWaiver()) => ({ ...evidence, implementation: { ...evidence.implementation, taskListGateBodyWaiver: waiver } });
+const withBodyChecks = (checks) => ({ ...validationOptions, implementation: { ...validationOptions.implementation, checks } });
+
+test('CMP-261229-2235 正: #6161 型（理由が CMP-ID の数だけの failure）を申告すれば、照合して判定から除き、完了証拠が合格する', async () => {
+  const checkRuns = [...bodyOtherChecks(), bodyGateCheck()];
+  const waived = await verifyBody();
+  assert.deepEqual(waived, { checkRunId: 158088064421 });
+  const checks = summarizeChecks({ checkRuns, statuses: [], mergedAt: BODY_MERGED_AT, waivedTaskListGateFailure: waived });
+  assert.ok(!checks.includes('failure'));
+  assert.ok(checks.includes('success'));
+  assert.doesNotThrow(() => validateEvidence(bodyEvidence(), 'CMP-260101-0101', withBodyChecks(checks)));
+  // 申告が無ければ、同じ記録は従来どおり failure で拒否される
+  const plain = summarizeChecks({ checkRuns, statuses: [], mergedAt: BODY_MERGED_AT });
+  assert.ok(plain.includes('failure'));
+  assert.throws(() => validateEvidence(evidence, 'CMP-260101-0101', withBodyChecks(plain)), /check/);
+});
+
+test('CMP-261229-2235 正: 現行の commit status（公式ゲート・不合格: CMP-ID の数）でも、申告した status を照合して除く', async () => {
+  const status = {
+    id: 4401, context: 'Task-List PR Gate', state: 'failure', created_at: '2026-12-22T22:19:29Z', target_url: BODY_RUN_URL,
+    description: `不合格: ${BODY_REASON}`, creator: { login: 'github-actions[bot]', type: 'Bot' },
+  };
+  const pending = { ...status, id: 4400, state: 'pending', created_at: '2026-12-22T22:19:06Z', description: 'PR #6161 の台帳登録・完了証拠を検査している' };
+  const statusJob = bodyJob({ steps: [
+    { name: 'Report pending status', conclusion: 'success', started_at: '2026-12-22T22:19:06Z', completed_at: '2026-12-22T22:19:06Z' },
+    { name: 'Validate registration and completion evidence', conclusion: 'failure', started_at: '2026-12-22T22:19:24Z', completed_at: '2026-12-22T22:19:28Z' },
+    { name: 'Report result status', conclusion: 'success', started_at: '2026-12-22T22:19:28Z', completed_at: '2026-12-22T22:19:30Z' },
+  ] });
+  const checkRuns = bodyOtherChecks().filter(check => check.name !== 'Task-List PR Gate');
+  const statuses = [pending, status];
+  const waiver = { reason: '本文に CMP-ID が2つ入った', statusId: 4401 };
+  const waived = await verifyBody({ waiver, checkRuns, statuses, jobs: [statusJob] });
+  assert.deepEqual(waived, { statusId: 4401 });
+  const checks = summarizeChecks({ checkRuns, statuses, mergedAt: BODY_MERGED_AT, waivedTaskListGateFailure: waived });
+  assert.ok(!checks.includes('failure'));
+  assert.doesNotThrow(() => validateEvidence(bodyEvidence(waiver), 'CMP-260101-0101', withBodyChecks(checks)));
+  // 説明が別の理由・作成者が公式でない・状態が error なら除かない
+  for (const rejected of [
+    { ...status, description: '不合格: CMP-261216-1823 must be registered as 実装中 on main (state: 完了).' },
+    { ...status, creator: { login: 'someone', type: 'User' } },
+    { ...status, state: 'error' },
+  ]) {
+    await assert.rejects(verifyBody({ waiver, checkRuns, statuses: [pending, rejected], jobs: [statusJob] }));
+  }
+  // 申告した status がマージ時点の最新でない（後に別の failure がある）なら除かない
+  const later = { ...status, id: 4402, created_at: '2026-12-22T23:00:00Z', description: '不合格: 検査中に例外が起きた: boom' };
+  await assert.rejects(verifyBody({ waiver, checkRuns, statuses: [...statuses, later], jobs: [statusJob] }));
+});
+
+test('CMP-261229-2235 負: 理由が別の failure（台帳の登録・構造・完了証拠そのもの・例外）は申告しても除かない', async () => {
+  for (const reason of [
+    'CMP-261216-1823 must be registered as 実装中 on main (state: 完了).',
+    'CMP-261216-1823 must appear exactly once in the task list (docs/task-list.md or docs/task-list/*.md) on main; found 0.',
+    'CMP-260101-0101: CI runが必要です',
+    '検査中に例外が起きた: Code PR must contain exactly one CMP-ID in its title or body; found 2.',
+    'Code PR must contain exactly one CMP-ID in its title or body; found 1.',
+    'Code PR must contain exactly one CMP-ID in its title or body; found 2. ほかの理由',
+  ]) {
+    const check = bodyGateCheck({ output: { summary: `PR #6161 の検査に失敗した。\n\n${reason}\n\n詳細: ${BODY_RUN_URL}` } });
+    await assert.rejects(verifyBody({ checkRuns: [...bodyOtherChecks(), check] }), /taskListGateBodyWaiver/, reason);
+  }
+  // output が無い・別PRの番号・詳細の run が違う
+  for (const check of [
+    bodyGateCheck({ output: { summary: null } }),
+    bodyGateCheck({ output: null }),
+    bodyGateCheck({ output: { summary: `PR #6162 の検査に失敗した。\n\n${BODY_REASON}\n\n詳細: ${BODY_RUN_URL}` } }),
+    bodyGateCheck({ details_url: `https://github.com/${BODY_REPO}/actions/runs/99` }),
+  ]) {
+    await assert.rejects(verifyBody({ checkRuns: [...bodyOtherChecks(), check] }), /taskListGateBodyWaiver/);
+  }
+  // 公式 run・ジョブと突き合わせられない（別 workflow・main 以外・検査ステップが failure でない・報告ステップの時刻が合わない）
+  for (const run of [bodyRun({ path: '.github/workflows/other.yml' }), bodyRun({ head_branch: 'feature/x' }), bodyRun({ conclusion: 'success' }), bodyRun({ event: 'pull_request' })]) {
+    await assert.rejects(verifyBody({ run }), /taskListGateBodyWaiver/);
+  }
+  const steps = bodyJob().steps;
+  for (const jobs of [
+    [],
+    [bodyJob({ steps: steps.map(step => step.name === 'Validate registration and completion evidence' ? { ...step, conclusion: 'success' } : step) })],
+    [bodyJob({ steps: steps.filter(step => step.name !== 'Report check run') })],
+    [bodyJob({ run_attempt: 2 })],
+  ]) {
+    await assert.rejects(verifyBody({ jobs }), /taskListGateBodyWaiver/);
+  }
+});
+
+test('CMP-261229-2235 負: 他の check が failure なら、ゲートの failure を除いても拒否する', async () => {
+  const checkRuns = [...bodyOtherChecks(), bodyGateCheck(),
+    { id: 900003, name: 'PR 軽量検査', status: 'completed', conclusion: 'failure', head_sha: BODY_HEAD, app: bodyGa, check_suite: { id: 7102 },
+      started_at: '2026-12-22T21:00:00Z', completed_at: '2026-12-22T21:05:00Z' }];
+  const waived = await verifyBody({ checkRuns });
+  const checks = summarizeChecks({ checkRuns, statuses: [], mergedAt: BODY_MERGED_AT, waivedTaskListGateFailure: waived });
+  assert.ok(checks.includes('failure'));
+  assert.throws(() => validateEvidence(bodyEvidence(), 'CMP-260101-0101', withBodyChecks(checks)), /check/);
+  // 同名でも別 app・別の名前の failure は申告の対象にならない
+  await assert.rejects(verifyBody({ waiver: bodyWaiver({ checkRunId: 900003 }), checkRuns }), /taskListGateBodyWaiver/);
+  await assert.rejects(verifyBody({ checkRuns: [...bodyOtherChecks(), bodyGateCheck({ app: { id: 999, slug: 'other-app' } })] }), /taskListGateBodyWaiver/);
+});
+
+test('CMP-261229-2235 負: 申告が無ければ除かず、除いた記録の値は申告が無い証拠では受け付けない', () => {
+  const checkRuns = [...bodyOtherChecks(), bodyGateCheck()];
+  const checks = summarizeChecks({ checkRuns, statuses: [], mergedAt: BODY_MERGED_AT });
+  assert.ok(checks.includes('failure'));
+  // 照合済みの値が混ざっても、証拠 JSON が申告していなければ受け付けない
+  const waivedChecks = summarizeChecks({ checkRuns, statuses: [], mergedAt: BODY_MERGED_AT, waivedTaskListGateFailure: { checkRunId: 158088064421 } });
+  assert.throws(() => validateEvidence(evidence, 'CMP-260101-0101', withBodyChecks(waivedChecks)), /check/);
+});
+
+test('CMP-261229-2235 負: 申告の check run ID が違う（別の記録・マージ時点の最新でない・存在しない）なら除かない', async () => {
+  // 存在しない ID
+  await assert.rejects(verifyBody({ waiver: bodyWaiver({ checkRunId: 1 }) }), /taskListGateBodyWaiver/);
+  // マージ前の success・cancelled を指す
+  await assert.rejects(verifyBody({ waiver: bodyWaiver({ checkRunId: 157949049782 }) }), /taskListGateBodyWaiver/);
+  await assert.rejects(verifyBody({ waiver: bodyWaiver({ checkRunId: 158087856374 }) }), /taskListGateBodyWaiver/);
+  // 申告した failure の後に、別の理由の failure がマージ前に完了している（申告した記録はマージ時点の最新ではない）
+  const later = bodyGateCheck({ id: 158100000000, started_at: '2026-12-22T23:00:00Z', completed_at: '2026-12-22T23:00:20Z',
+    output: { summary: `PR #6161 の検査に失敗した。\n\nCMP-X must be registered as 実装中 on main (state: 完了).\n\n詳細: ${BODY_RUN_URL}` } });
+  await assert.rejects(verifyBody({ checkRuns: [...bodyOtherChecks(), bodyGateCheck(), later] }), /taskListGateBodyWaiver/);
+  // 別の head SHA・マージ後に完了した記録
+  await assert.rejects(verifyBody({ checkRuns: [...bodyOtherChecks(), bodyGateCheck({ head_sha: 'b'.repeat(40) })] }), /taskListGateBodyWaiver/);
+  await assert.rejects(verifyBody({ checkRuns: [...bodyOtherChecks(), bodyGateCheck({ completed_at: '2026-12-23T00:00:00Z' })] }), /taskListGateBodyWaiver/);
+  // 照合済みの ID と違う failure は summarize で除かない
+  const checks = summarizeChecks({ checkRuns: [...bodyOtherChecks(), bodyGateCheck()], statuses: [], mergedAt: BODY_MERGED_AT, waivedTaskListGateFailure: { checkRunId: 42 } });
+  assert.ok(checks.includes('failure'));
+});
+
+test('CMP-261229-2235 負: 申告の形（理由が空・ID が無い・両方ある・余計な値）は拒否する', async () => {
+  for (const waiver of [
+    bodyWaiver({ reason: '' }),
+    bodyWaiver({ reason: '   ' }),
+    bodyWaiver({ reason: undefined }),
+    { reason: '理由' },
+    { reason: '理由', checkRunId: 158088064421, statusId: 4401 },
+    bodyWaiver({ checkRunId: 0 }),
+    bodyWaiver({ checkRunId: '158088064421' }),
+    [],
+    null,
+  ]) {
+    assert.throws(() => validator.validateTaskListGateBodyWaiverShape(waiver), /taskListGateBodyWaiver/, JSON.stringify(waiver));
+    assert.throws(() => validateEvidence(bodyEvidence(waiver), 'CMP-260101-0101', validationOptions), /taskListGateBodyWaiver/, JSON.stringify(waiver));
+    await assert.rejects(verifyBody({ waiver }), /taskListGateBodyWaiver/);
+  }
+});
