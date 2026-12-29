@@ -190,7 +190,7 @@ const categories = computed<SidebarCategory[]>(() => [
     icon: 'pi pi-cog',
     items: [
       { labelKey: 'loyalty.settings.title', icon: 'pi pi-star', path: 'settings/loyalty', moduleSlug: null, requiredRole: 'ADMIN', access: 'scope-admin' },
-      { labelKey: 'teamSidebar.item.guide', icon: 'pi pi-book', path: 'guide', moduleSlug: null, requiredRole: 'MEMBER' },
+      { labelKey: 'teamSidebar.item.guide', closedLabelKey: 'teamSidebar.item.guide_closed', icon: 'pi pi-book', path: 'guide', moduleSlug: null, requiredRole: 'MEMBER' },
       // F10.1.1 P2a: 管理コンソール（L2 ハブ）への入口。DEPUTY_ADMIN 以上に表示。
       { labelKey: 'teamSidebar.item.adminConsole', icon: 'pi pi-shield', path: 'admin', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
       ...adminItems('member-permissions'),
