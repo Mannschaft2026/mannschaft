@@ -77,7 +77,7 @@ class NotificationTypePreferenceClosureIT extends AbstractMySqlIntegrationTest {
         List<String> types = types(result);
         assertThat(types).containsExactlyInAnyOrderElementsOf(java.util.Arrays.stream(NotificationType.values())
                 .filter(t -> !t.name().startsWith("RESERVATION_") && !t.name().startsWith("BETA_PERK_")
-                        && !t.name().startsWith("RECRUITMENT_"))
+                        && !t.name().startsWith("RECRUITMENT_") && !t.name().startsWith("WEBHOOK_"))
                 .map(Enum::name).toList());
         assertThat(types).contains("MODULE_AVAILABLE", "SAFETY_CHECK");
     }
