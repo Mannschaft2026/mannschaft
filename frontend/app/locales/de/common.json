@@ -4114,7 +4114,8 @@
       },
       "limits": {
         "title": "Was der Betreiber darf und nicht darf",
-        "body": "Nach der Erlaubnis kann der Betreiber 24 Stunden lang nur Ihre Ansicht sehen. Ändern, Veröffentlichen, Löschen, Senden, Passwörter, Zahlungen und Datenexporte sind nicht möglich. Minderjährige und betreute Personen brauchen zusätzlich die Zustimmung der Erziehungsberechtigten."
+        "body": "Nach der Erlaubnis kann der Betreiber 24 Stunden lang nur Ihre Ansicht sehen. Ändern, Veröffentlichen, Löschen, Senden, Passwörter, Zahlungen und Datenexporte sind nicht möglich. Minderjährige und betreute Personen brauchen zusätzlich die Zustimmung der Erziehungsberechtigten.",
+        "body_closed": "Nach der Erlaubnis kann der Betreiber 24 Stunden lang nur Ihre Ansicht sehen. Ändern, Veröffentlichen, Löschen, Senden, Passwörter und Datenexporte sind nicht möglich. Minderjährige und betreute Personen brauchen zusätzlich die Zustimmung der Erziehungsberechtigten."
       },
       "revoke": {
         "title": "So widerrufen Sie",

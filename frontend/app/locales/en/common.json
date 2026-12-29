@@ -4114,7 +4114,8 @@
       },
       "limits": {
         "title": "What operators can and cannot do",
-        "body": "For 24 hours after you allow it, the operator can only look at your screen. They cannot change, post, delete or send anything, touch passwords or payments, or export data. Minors and people under guardianship also need a guardian's approval."
+        "body": "For 24 hours after you allow it, the operator can only look at your screen. They cannot change, post, delete or send anything, touch passwords or payments, or export data. Minors and people under guardianship also need a guardian's approval.",
+        "body_closed": "For 24 hours after you allow it, the operator can only look at your screen. They cannot change, post, delete or send anything, touch passwords, or export data. Minors and people under guardianship also need a guardian's approval."
       },
       "revoke": {
         "title": "How to revoke",

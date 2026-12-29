@@ -15721,6 +15721,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "予定（SCHEDULED）でない（ADMIN_004）、または期間がほかの予定と重なる（ADMIN_012）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       },
@@ -59427,6 +59437,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "期間がほかの予定と重なる（ADMIN_012）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -59456,6 +59476,16 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseMaintenanceScheduleResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "予定（SCHEDULED）でない（ADMIN_004）、または別の予定の実施中・即時切替中（ADMIN_013）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -108647,6 +108677,16 @@
         "responses": {
           "204": {
             "description": "削除成功"
+          },
+          "409": {
+            "description": "公開予約と競合（SHIFT_018）または公開済み・アーカイブ済みの親シフト表（SHIFT_012）。両方に該当する場合は SHIFT_018 を返す",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       },
