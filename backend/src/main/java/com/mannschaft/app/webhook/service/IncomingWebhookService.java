@@ -9,6 +9,7 @@ import com.mannschaft.app.webhook.WebhookErrorCode;
 import com.mannschaft.app.webhook.entity.IncomingWebhookTokenEntity;
 import com.mannschaft.app.webhook.repository.IncomingWebhookTokenRepository;
 import com.mannschaft.app.webhook.repository.WebhookScopeLockRepository;
+import com.mannschaft.app.webhook.util.WebhookInstants;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -91,7 +93,7 @@ public class IncomingWebhookService {
             String token,
             boolean isActive,
             String description,
-            LocalDateTime createdAt,
+            Instant createdAt,
             String webhookUrl
     ) {}
 
@@ -242,7 +244,7 @@ public class IncomingWebhookService {
                 e.getToken(),
                 e.isActive(),
                 description,
-                e.getCreatedAt(),
+                WebhookInstants.toInstant(e.getCreatedAt()),
                 StringUtils.trimTrailingCharacter(baseUrl, '/') + RECEIVER_PATH + e.getToken()
         );
     }

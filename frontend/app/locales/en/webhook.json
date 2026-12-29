@@ -56,7 +56,7 @@
       "create_title": "Add incoming webhook",
       "name_placeholder": "e.g. GitHub integration",
       "allowed_ips": "Allowed IPs (comma-separated)",
-      "allowed_ips_hint": "If left empty, all IPs are allowed",
+      "allowed_ips_hint": "Allowed IPs are not saved yet, so no restriction applies. Anyone who knows the receiving URL can send from anywhere",
       "delete_title": "Delete incoming webhook",
       "delete_confirm": "Delete “{name}”? This action cannot be undone.",
       "url": "Receiving URL",

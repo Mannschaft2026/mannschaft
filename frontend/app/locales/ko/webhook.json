@@ -56,7 +56,7 @@
       "create_title": "수신 Webhook 추가",
       "name_placeholder": "예: GitHub 연동",
       "allowed_ips": "허용 IP(쉼표로 구분)",
-      "allowed_ips_hint": "비워 두면 모든 IP를 허용합니다",
+      "allowed_ips_hint": "허용 IP는 아직 저장되지 않아 제한이 적용되지 않습니다. 수신 URL을 알면 어디서든 보낼 수 있습니다",
       "delete_title": "수신 Webhook 삭제",
       "delete_confirm": "“{name}”을(를) 삭제하시겠습니까? 이 작업은 취소할 수 없습니다.",
       "url": "수신 URL",

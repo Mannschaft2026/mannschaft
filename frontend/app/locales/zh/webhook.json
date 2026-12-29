@@ -56,7 +56,7 @@
       "create_title": "添加接收 Webhook",
       "name_placeholder": "例：GitHub 对接",
       "allowed_ips": "允许的 IP（以逗号分隔）",
-      "allowed_ips_hint": "留空则允许所有 IP",
+      "allowed_ips_hint": "允许的 IP 目前还不会保存，限制不会生效。任何知道接收 URL 的人都可以从任意位置发送",
       "delete_title": "删除接收 Webhook",
       "delete_confirm": "要删除“{name}”吗？此操作无法撤销。",
       "url": "接收 URL",

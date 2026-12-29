@@ -59,6 +59,12 @@ const {
 
 const [akName, akNameAttrs] = defineApiKeyField('name')
 const [akDescription, akDescriptionAttrs] = defineApiKeyField('description')
+// BE は期限を日本時間の日付で判定するので、端末の時刻帯によらず日本の今日から選べるようにする
+const minExpiresAt = ref<Date>()
+function japanToday() {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date())
+  return new Date(`${today}T00:00:00`)
+}
 const [akExpiresAt, akExpiresAtAttrs] = defineApiKeyField('expiresAt')
 const {
   invalid: expiresAtInvalid,
@@ -82,6 +88,7 @@ function openIssueApiKey() {
   selectedPermission.value = 'READ_ONLY'
   resetApiKeyForm()
   resetExpiresAtValidation()
+  minExpiresAt.value = japanToday()
   showApiKeyDialog.value = true
 }
 
@@ -270,7 +277,7 @@ const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expi
             date-format="yy/mm/dd"
             class="w-full"
             show-icon
-            :min-date="new Date()"
+            :min-date="minExpiresAt"
             v-on="expiresAtListeners"
           />
           <small v-if="expiresAtInvalid" id="webhook-key-expiry-error" class="text-sm text-red-600" role="alert">

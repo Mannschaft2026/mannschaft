@@ -56,7 +56,7 @@
       "create_title": "Eingehenden Webhook hinzufügen",
       "name_placeholder": "z. B. GitHub-Anbindung",
       "allowed_ips": "Zulässige IPs (durch Kommas getrennt)",
-      "allowed_ips_hint": "Wenn das Feld leer ist, sind alle IPs zulässig",
+      "allowed_ips_hint": "Zulässige IPs werden noch nicht gespeichert, daher gilt keine Einschränkung. Wer die Empfangs-URL kennt, kann von überall senden",
       "delete_title": "Eingehenden Webhook löschen",
       "delete_confirm": "„{name}“ löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
       "url": "Empfangs-URL",

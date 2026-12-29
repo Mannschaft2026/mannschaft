@@ -58,4 +58,21 @@ describe('CMP-260910-1557 APIキーの有効期限', () => {
       wrapper.unmount()
     }
   })
+
+  it('選べる最も早い日は、端末の時刻帯によらず日本の今日', async () => {
+    // 日本では 12/29 の 1 時、UTC・米国ではまだ 12/28
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-28T16:00:00Z') })
+    const wrapper = await mountSuspended(WebhookApiKeyTab, {
+      props: { scopeType: 'TEAM', scopeId: '42' },
+      global: { stubs: { Dialog: { props: ['visible'], template: '<div v-if="visible"><slot /></div>' } } },
+    })
+    try {
+      await wrapper.findAll('button').find(button => button.text() === '発行')!.trigger('click')
+      const minDate = wrapper.getComponent(DatePicker).props('minDate') as Date
+      expect(toLocalDateString(minDate)).toBe('2026-12-29')
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
 })

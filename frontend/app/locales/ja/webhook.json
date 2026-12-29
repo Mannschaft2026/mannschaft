@@ -56,7 +56,7 @@
       "create_title": "受信Webhook追加",
       "name_placeholder": "例: GitHub連携",
       "allowed_ips": "許可IP（カンマ区切り）",
-      "allowed_ips_hint": "空の場合はすべてのIPを許可します",
+      "allowed_ips_hint": "許可IPはまだ保存されず、制限は働きません。受信URLを知っていれば、どこからでも送信できます",
       "delete_title": "受信Webhookの削除",
       "delete_confirm": "「{name}」を削除しますか？この操作は取り消せません。",
       "url": "受信URL",
