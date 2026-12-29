@@ -1,6 +1,7 @@
 #
-#Tue Sep 29 12:58:49 JST 2026
+#Tue Dec 29 13:16:45 JST 2026
 entities\ should\ extend\ UuidV7Entity\ (D-2b)=2c0ba995-682e-4f80-a5a5-f68c835b720d
+money\ service\ methods\ must\ not\ be\ callable\ without\ authorization\ (CMP-261012-2337)=51f34aa5-95b9-401b-a9fb-a3413dafa0ac
 no\ cross-domain\ entity\ dependency\ (D-1)=584c3a46-b9c1-4cc2-bf74-e0a18eab1bef
 no\ cross-domain\ repository\ dependency\ (D-5)=427c445d-37ce-4d6e-b095-a1733efe209f
 public\ controller\ endpoints\ must\ have\ an\ authorization\ signal\ (Wave4)=9ed4737d-c74f-4374-923e-4663d3c9e256

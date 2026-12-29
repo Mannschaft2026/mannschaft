@@ -703,7 +703,9 @@ async function saveTimezone() {
         }) }}
       </template>
     </p>
+    <!-- 範囲外（ファイル共有・サイネージ）だけの注意書きなので、閉鎖中・未取得・取得失敗では出さない（陣 A4-7 T12） -->
     <p
+      v-if="extendedScopeOpen"
       class="mt-3 text-sm text-amber-700 dark:text-amber-300"
       data-testid="team-visibility-confirm-tokens-notice"
     >

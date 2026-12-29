@@ -35,6 +35,9 @@ mockNuxtImport('useScopeFeatureVisibility', () => () => ({
   refresh,
 }))
 mockNuxtImport('useNotification', () => () => ({ success, warn }))
+// 陣 A4-7 T12（CMP-261217-2355）: 範囲外の語を含む機能名（ガイド）の出し分け。既定は閉鎖（fail-closed）
+const extendedScopeOpen = ref(false)
+mockNuxtImport('useExtendedScopeOpen', () => () => extendedScopeOpen)
 
 function render() {
   return mount(FeatureDisplaySettingsPanel, {
@@ -191,5 +194,43 @@ describe('FeatureDisplaySettingsPanel', () => {
     await flushPromises()
     expect(wrapper.get('#feature-display-chat-member').attributes('disabled')).toBeDefined()
     expect(wrapper.find('[data-testid="feature-display-save"]').exists()).toBe(false)
+  })
+})
+
+describe('FeatureDisplaySettingsPanel の機能名（範囲外の語。陣 A4-7 T12）', () => {
+  beforeEach(() => {
+    auth.user.id = 'viewer-a'
+    role.value = 'ADMIN'
+    features.value = [{ featureKey: 'guide', memberVisible: true, supporterVisible: true }]
+    loadPermissions.mockResolvedValue({ ok: true })
+    refresh.mockResolvedValue(undefined)
+  })
+
+  it('開放中はガイドの機能名に従来の文言（使い方・料金・上限）を引く', async () => {
+    extendedScopeOpen.value = true
+    try {
+      const wrapper = render()
+      await flushPromises()
+      const row = wrapper.get('[data-feature-key="guide"]')
+      expect(row.text()).toContain('teamSidebar.item.guide')
+      expect(row.text()).not.toContain('teamSidebar.item.guide_closed')
+    } finally {
+      extendedScopeOpen.value = false
+    }
+  })
+
+  it('閉鎖中・未取得・取得失敗はガイドの機能名に閉鎖用の文言を引く', async () => {
+    const wrapper = render()
+    await flushPromises()
+    const row = wrapper.get('[data-feature-key="guide"]')
+    expect(row.text()).toContain('teamSidebar.item.guide_closed')
+    expect(row.text().replaceAll('teamSidebar.item.guide_closed', '')).not.toContain('teamSidebar.item.guide')
+  })
+
+  it('範囲外の語を含まない機能名は開閉で変えない', async () => {
+    features.value = [{ featureKey: 'chat', memberVisible: true, supporterVisible: false }]
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.get('[data-feature-key="chat"]').text()).toContain('teamSidebar.item.chat')
   })
 })

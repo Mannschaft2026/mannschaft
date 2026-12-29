@@ -61,6 +61,7 @@
       "MANAGE_FILES": "Mitglieder können freigegebene Dateien verwalten.",
       "MANAGE_POSTS": "Mitglieder können auch ohne diese Berechtigung Beiträge erstellen und ihre eigenen Beiträge bearbeiten. Sie ermöglicht nur das Löschen und Anheften fremder Beiträge, wenn sie stellvertretenden Admins erteilt wird.",
       "note": "Berechtigungen können Sie später ändern. Ausführliche Erläuterungen zu Funktionen und Preisen finden Sie unter",
+      "note_closed": "Berechtigungen können Sie später ändern. Ausführliche Erläuterungen zu den Funktionen finden Sie unter",
       "guideLink": "Anleitung und Limits",
       "later": "Später entscheiden",
       "save": "Mit diesen Einstellungen starten",

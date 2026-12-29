@@ -68,6 +68,7 @@ export const TEAM_ACCESS_LEDGER: readonly TeamAccessLedgerEntry[] = [
   { id: 'F-files-1', file: 'files.vue', system: 2, handling: 'gate' },
   { id: 'F-forms-1', file: 'forms/index.vue', system: 2, handling: 'gate' },
   { id: 'F-forms-2', file: 'forms/templates.vue', system: 2, handling: 'gate' },
+  { id: 'F-forms-3', file: 'forms/submissions/[templateId].vue', system: 2, handling: 'gate' },
   { id: 'F-friend-feed-1', file: 'friend-feed.vue', system: 2, handling: 'gate' },
   { id: 'F-friend-folders-1', file: 'friend-folders.vue', system: 2, handling: 'gate' },
   { id: 'F-friend-forward-exports-1', file: 'friend-forward-exports.vue', system: 2, handling: 'gate' },

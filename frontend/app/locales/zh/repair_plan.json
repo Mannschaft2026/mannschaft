@@ -18,7 +18,10 @@
       "year_to": "结束年度",
       "no_data": "没有修缮计划数据",
       "total": "合计",
-      "cpi_note": "CPI: 2024年=100，国土交通省R5指南 1.5%/年"
+      "cpi_note": "CPI: 2024年=100，国土交通省R5指南 1.5%/年",
+      "layer_toggle_label": "修缮费显示：",
+      "amount_axis": "修缮费（日元）",
+      "coming_soon": "（准备中）"
     },
     "category": {
       "EXTERIOR": "外墙・涂装",

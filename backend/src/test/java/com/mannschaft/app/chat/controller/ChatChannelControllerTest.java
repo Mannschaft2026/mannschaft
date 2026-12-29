@@ -9,7 +9,6 @@ import com.mannschaft.app.chat.dto.UpdateMyChannelSettingsRequest;
 import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.service.ChatAttachmentService;
 import com.mannschaft.app.chat.service.ChatChannelService;
-import com.mannschaft.app.chat.service.ChatMemberService;
 import com.mannschaft.app.chat.service.ChatChannelFacade;
 import com.mannschaft.app.chat.service.ChatMessageFacade;
 import com.mannschaft.app.common.BusinessException;
@@ -65,7 +64,6 @@ class ChatChannelControllerTest {
     @Autowired private MockMvc mockMvc;
 
     @MockitoBean private ChatChannelService channelService;
-    @MockitoBean private ChatMemberService memberService;
     @MockitoBean private ChatChannelFacade channelFacade;
     @MockitoBean private ChatMessageFacade messageFacade;
     @MockitoBean private ChatAttachmentService attachmentService;
@@ -195,7 +193,7 @@ class ChatChannelControllerTest {
         void 正常系() throws Exception {
             MemberResponse resp = new MemberResponse(1L, CHANNEL_ID, USER_ID, "MEMBER",
                     0, null, true, true, "プロジェクト", null);
-            given(memberService.updateMySettings(eq(CHANNEL_ID), eq(USER_ID),
+            given(channelFacade.updateMySettings(eq(CHANNEL_ID), eq(USER_ID),
                     any(UpdateMyChannelSettingsRequest.class)))
                     .willReturn(resp);
 
@@ -214,7 +212,7 @@ class ChatChannelControllerTest {
         @DisplayName("異常系: 非メンバーは 400 (CHAT_003 = MEMBER_NOT_FOUND, WARN デフォルト)")
         void 異常系_非メンバー() throws Exception {
             willThrow(new BusinessException(ChatErrorCode.MEMBER_NOT_FOUND))
-                    .given(memberService).updateMySettings(anyLong(), anyLong(),
+                    .given(channelFacade).updateMySettings(anyLong(), anyLong(),
                             any(UpdateMyChannelSettingsRequest.class));
 
             String body = """
