@@ -143,16 +143,12 @@ watch(() => [props.checkId, props.canManage], reset, { immediate: true })
   </div>
 
   <div v-else class="space-y-6" data-testid="safety-check-detail">
-    <!-- 1 列表示では詳細まで画面が送られ見出しが隠れるため、ここにも出す -->
-    <p
-      v-if="scopeName"
-      class="!mb-1 min-w-0 text-sm text-surface-500 [overflow-wrap:anywhere]"
-      data-testid="safety-detail-scope-name"
-    >
-      {{ $t(`safetyCheck.scope_type.${scopeType}`) }} {{ scopeName }}
-    </p>
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div class="min-w-0">
+        <!-- 1 列表示では詳細まで画面が送られ見出しが隠れるため、ここにも出す -->
+        <p v-if="scopeName" class="text-sm text-surface-500 [overflow-wrap:anywhere]" data-testid="safety-detail-scope-name">
+          {{ $t(`safetyCheck.scope_type.${scopeType}`) }} {{ scopeName }}
+        </p>
         <h2 class="break-words text-xl font-bold">
           <span v-if="detail.check.isDrill" class="text-yellow-600">{{ $t('safetyCheck.drill') }}</span>
           {{ detail.check.title }}

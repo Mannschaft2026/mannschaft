@@ -5,6 +5,7 @@ import { reactive, ref, type Component } from 'vue'
 import { readFileSync } from 'node:fs'
 import TeamSafety from '~/pages/teams/[slug]/safety.vue'
 import OrgSafety from '~/pages/organizations/[slug]/safety.vue'
+import { generateRouteKey } from '../../../node_modules/nuxt/dist/pages/runtime/utils'
 import { createSafetyCheckServer, FakeApiError, ME, NUMERIC_SCOPE_ID, type FakeCall, type FakeCheck } from './safetyCheckFakeServer'
 
 /**
@@ -672,5 +673,25 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
       const messages = JSON.parse(readFileSync(`app/locales/${locale}/safety_check.json`, 'utf-8'))
       expect(messages.safetyCheck.scope_type).toEqual({ TEAM: team, ORGANIZATION: organization })
     })
+  })
+})
+
+/**
+ * CMP-261229-0547: SafetyCheckPanel は slug の変化を監視せず、数値 ID と名前を持ち越す。
+ * 別のチーム・組織の安否確認へ移るとページが作り直される（NuxtPage の key が slug ごとに変わる）ことが前提なので、ここで固定する。
+ */
+describe('別のチーム・組織の安否確認へ移るとページが作り直される', () => {
+  it.each(['teams', 'organizations'])('/%s/{slug}/safety は、親と子のどちらの key も slug ごとに変わる', (base) => {
+    const router = useRouter()
+    const keys = (slug: string) => {
+      const route = router.resolve(`/${base}/${slug}/safety`)
+      expect(route.matched).toHaveLength(2)
+      return route.matched.map((record) => {
+        const Component = { type: record.components!.default }
+        return generateRouteKey({ route, Component } as unknown as Parameters<typeof generateRouteKey>[0])
+      })
+    }
+    const before = keys('scope-a')
+    keys('scope-b').forEach((key, depth) => expect(key, `depth ${depth}`).not.toBe(before[depth]))
   })
 })
