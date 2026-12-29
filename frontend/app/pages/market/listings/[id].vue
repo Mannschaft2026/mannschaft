@@ -42,6 +42,7 @@ const listingId = computed(() => {
 
 const listing = ref<MarketListingResponse | null>(null)
 const pageLoading = ref(true)
+const notFound = ref(false)
 const applying = ref(false)
 const participationLoading = ref(authStore.isAuthenticated)
 const participationLoadFailed = ref(false)
@@ -56,24 +57,35 @@ const reporting = ref(false)
 const reportReasons = ['SPAM', 'HARASSMENT', 'INAPPROPRIATE', 'VIOLENCE', 'MISINFORMATION', 'COPYRIGHT', 'OTHER']
   .map(value => ({ value, label: t(`market.report.reason.${value}`) }))
 
+let loadGeneration = 0
+
 async function load() {
+  const generation = ++loadGeneration
   pageLoading.value = true
   try {
     const res = await marketApi.getMarketListing(listingId.value, locale.value)
+    if (generation !== loadGeneration) return
     listing.value = res.data
+    notFound.value = false
   }
   catch (err) {
+    if (generation !== loadGeneration) return
     const status =
       typeof err === 'object' && err !== null && 'response' in err
         ? (err as { response?: { status?: number } }).response?.status
         : undefined
     if (status === 404) {
-      throw createError({ statusCode: 404, statusMessage: t('market.detail.notFound') })
+      listing.value = null
+      if (import.meta.server) {
+        throw createError({ statusCode: 404, statusMessage: t('market.detail.notFound') })
+      }
+      notFound.value = true
+      return
     }
     throw err
   }
   finally {
-    pageLoading.value = false
+    if (generation === loadGeneration) pageLoading.value = false
   }
 }
 
@@ -233,6 +245,12 @@ const payeeScope = computed<{ kind: ScopeKind, id: number } | null>(() => {
   <div class="mx-auto max-w-3xl p-6" data-testid="market-detail-page">
     <!-- ローディング -->
     <PageLoading v-if="pageLoading" />
+
+    <div v-else-if="notFound" data-testid="market-detail-not-found" class="space-y-4 text-center">
+      <h1 class="text-xl font-semibold">{{ $t('common.scopeNotFound.title') }}</h1>
+      <p>{{ $t('common.scopeNotFound.body') }}</p>
+      <NuxtLink to="/market" class="text-primary-600 underline">{{ $t('common.back') }}</NuxtLink>
+    </div>
 
     <template v-else-if="listing">
       <PageHeader :title="listing.title" size="sm" back-to="/market" />
