@@ -107,7 +107,7 @@ export function isUnknownOutcome(error: unknown): boolean {
 }
 
 /**
- * 同じ fileKey の先行の登録も必ず失敗すると言える拒否。BE の事前検査は先行の要求の完了を待たないので、
+ * 同じ fileKey の先行の登録も必ず失敗すると言える拒否。BE の事前検査は、コピー中の先行の要求の完了は待たないので、
  * 後から条件が変わり得る拒否（容量・件数・合計の上限、権限、レート制限など）や知らないコードは入れない。
  */
 const SETTLED_REFUSAL_CODES = new Set([
