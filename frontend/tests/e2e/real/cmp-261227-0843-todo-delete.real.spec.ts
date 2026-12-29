@@ -216,6 +216,33 @@ test.describe('復元を妨げる操作（タッチ端末）', () => {
     expect(isDeleted(todo)).toBe(false)
   })
 
+  test('D-7b: 削除と復元の応答だけが失われても、押し直せば実際の状態に揃う', async ({ browser }) => {
+    const todo = await seedPersonal('応答だけ失う')
+    const page = await openMyTodos(browser, world.admin, 'touch')
+    /** 次の1回だけ、BE には届けて応答を捨てる。 */
+    const loseResponse = (url: string) => page.route(`**${url}`, async (route) => {
+      await route.fetch()
+      await route.abort()
+    }, { times: 1 })
+
+    await loseResponse(personalApi(todo))
+    await deleteButton(page, todo).tap()
+    await expect(page.locator('.p-toast-message').filter({ hasText: '削除に失敗しました' })).toBeVisible()
+    expect(isDeleted(todo), '画面では失敗でも、BE では消えている').toBe(true)
+    await during(page, 'DELETE', personalApi(todo), 404, () => deleteButton(page, todo).tap())
+    await expect(myRow(page, todo)).toHaveCount(0)
+
+    await loseResponse(`${personalApi(todo)}/restore`)
+    await undoButton(page).tap()
+    const failed = page.locator('.p-toast-message').filter({ hasText: '元に戻せませんでした' })
+    await expect(failed).toBeVisible()
+    expect(isDeleted(todo), '画面では失敗でも、BE では戻っている').toBe(false)
+    await during(page, 'POST', `${personalApi(todo)}/restore`, 404, () => failed.getByTestId('undo-toast-button').tap())
+    await expect(myRow(page, todo)).toBeVisible()
+    await expect(page.locator('.p-toast-message').filter({ hasText: 'TODOを元に戻しました' })).toBeVisible()
+    await expect(failed).toHaveCount(0)
+  })
+
   test('D-8: 削除ボタンと「元に戻す」を連打しても、要求は1回ずつで、失敗の通知は出ない', async ({ browser }) => {
     const todo = await seedPersonal('連打')
     const page = await openMyTodos(browser, world.admin, 'touch')

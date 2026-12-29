@@ -24,7 +24,7 @@ const server = vi.hoisted(() => ({
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn() }))
 const captureQuiet = vi.hoisted(() => vi.fn())
 const push = vi.hoisted(() => vi.fn())
-const showUndoToast = vi.hoisted(() => vi.fn<(options: { summary: string, detail?: string, onUndo: () => Promise<void> }) => void>())
+const showUndoToast = vi.hoisted(() => vi.fn<(options: { summary: string, detail?: string, severity?: string, onUndo: () => Promise<void> }) => void>())
 
 mockNuxtImport('useApi', () => () => async (url: string, options: { method?: string, body?: unknown } = {}) => {
   const method = options.method ?? 'GET'
@@ -517,9 +517,59 @@ describe('一覧', () => {
     await showUndoToast.mock.calls[0]![0].onUndo()
     intercept = null
     expect(showUndoToast).toHaveBeenCalledTimes(2)
-    expect(showUndoToast.mock.calls[1]![0]).toMatchObject({ summary: '元に戻せませんでした', detail: 'T1' })
+    expect(showUndoToast.mock.calls[1]![0]).toMatchObject({ summary: '元に戻せませんでした', detail: 'T1', severity: 'error' })
     expect(notify.success).not.toHaveBeenCalled()
     await showUndoToast.mock.calls[1]![0].onUndo()
+    await flushPromises()
+    expect(shown(w)).toEqual(['T1'])
+  })
+
+  /** 要求は処理されたが、応答だけが届かなかった。 */
+  const loseNextResponse = () => {
+    intercept = (method, url) => {
+      intercept = null
+      respond(method, url)
+      throw httpError(503)
+    }
+  }
+
+  it('CMP-261227-0843: 復元の応答だけが失われても、やり直せば一覧に戻り、失敗を出し続けない', async () => {
+    rows = [row(1, 'PERSONAL')]
+    const w = await render()
+    await remove(w, 1)
+    loseNextResponse()
+    await showUndoToast.mock.calls[0]![0].onUndo()
+    await showUndoToast.mock.calls[1]![0].onUndo()
+    await flushPromises()
+    expect(shown(w)).toEqual(['T1'])
+    expect(showUndoToast).toHaveBeenCalledTimes(2)
+    expect(notify.success.mock.calls).toEqual([['TODOを元に戻しました']])
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it('CMP-261227-0843: 戻す TODO がもう無ければ、やり直しを勧めずに失敗を知らせる', async () => {
+    rows = [row(1, 'PERSONAL')]
+    const w = await render()
+    await remove(w, 1)
+    deleted = []
+    await showUndoToast.mock.calls[0]![0].onUndo()
+    await flushPromises()
+    expect(showUndoToast).toHaveBeenCalledTimes(1)
+    expect(notify.success).not.toHaveBeenCalled()
+    expect(notify.error.mock.calls).toEqual([['元に戻せませんでした']])
+  })
+
+  it('CMP-261227-0843: 削除の応答だけが失われても、押し直せば一覧から消え、元に戻せる', async () => {
+    rows = [row(1, 'PERSONAL')]
+    const w = await render()
+    loseNextResponse()
+    await remove(w, 1)
+    expect(shown(w)).toEqual(['T1'])
+    expect(notify.error).toHaveBeenCalledTimes(1)
+    await remove(w, 1)
+    expect(shown(w)).toEqual([])
+    expect(notify.error).toHaveBeenCalledTimes(1)
+    await showUndoToast.mock.calls[0]![0].onUndo()
     await flushPromises()
     expect(shown(w)).toEqual(['T1'])
   })
