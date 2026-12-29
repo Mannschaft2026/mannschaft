@@ -77,24 +77,14 @@ public class MemberQueryDispatcher {
      * @return MemberDto のリスト（同一ユーザーは 1 行に集約され、roleName は OQ-2 優先度で決定）
      */
     public List<MemberDto> queryMembers(Long scopeId, ScopeType scopeType, String roleName) {
-        if (roleName == null || roleName.isBlank()) {
-            return queryAll(scopeId, scopeType);
-        }
-        return switch (roleName) {
-            case "ADMIN", "DEPUTY_ADMIN", "GUEST", "SYSTEM_ADMIN" ->
-                    queryByPermissionRole(scopeId, scopeType, roleName);
-            case "MEMBER", "SUPPORTER" ->
-                    queryByMembershipRoleKind(scopeId, scopeType, RoleKind.valueOf(roleName));
-            default -> throw new BusinessException(MembershipBasisErrorCode.MEMBERSHIP_INVALID_ROLE_KIND);
-        };
+        return hydrate(queryMemberIdentities(scopeId, scopeType, roleName));
     }
 
     /**
      * メンバー一覧の「誰がどのロールか」だけを、表示名・アバターを解決せずに取得する（CMP-260910-1555）。
      *
      * <h2>なぜ要るのか</h2>
-     * <p>{@link #queryMembers} は常にスコープ全員を返し、しかもユーザー 1 人ごとに
-     * {@code findMemberSummaryById} を引く（N+1）。呼び出し側が
+     * <p>{@link #queryMembers} は常にスコープ全員を実体化する。呼び出し側が
      * {@code TeamService#getMembers} のようにメモリ上で切り出してページングを
      * エミュレートしていると、<b>1 ページ取得するたびに全員ぶんの重い処理が走る</b>。
      * 一覧を最後までめくると総処理量が人数 N に対して概ね N^2/ページサイズになり、
@@ -192,7 +182,7 @@ public class MemberQueryDispatcher {
     }
 
     /**
-     * 全件（roleName 未指定）の集約 — {@link #queryAll} と同じ優先度規則・同じ並び順。
+     * 全件（roleName 未指定）を優先度規則と入力順に従って集約する。
      */
     private List<MemberDto> aggregateIdentities(Long scopeId, ScopeType scopeType) {
         List<UserRoleEntity> userRoles = scopeType == ScopeType.TEAM
@@ -227,7 +217,7 @@ public class MemberQueryDispatcher {
     /**
      * user_roles 行が参照する roleId を重複なく集め、ロール名を 1 クエリで引く（CMP-260910-1555）。
      *
-     * <p>{@link #roleNameFor} を 1 行ずつ呼ぶと user_roles の件数ぶんクエリが出る。
+     * <p>ロールを 1 行ずつ引くと user_roles の件数ぶんクエリが出る。
      * 実在するロールはたかだか数種類なので、重複を除いた ID でまとめて引く。</p>
      *
      * @param userRoles 対象の user_roles 行
@@ -249,112 +239,6 @@ public class MemberQueryDispatcher {
             }
         }
         return names;
-    }
-
-    /**
-     * 全件返却 — user_roles と memberships を統合する。
-     */
-    private List<MemberDto> queryAll(Long scopeId, ScopeType scopeType) {
-        // user_roles 由来（権限ロール + 既存 MEMBER/SUPPORTER 混在の可能性あり）
-        List<UserRoleEntity> userRoles = scopeType == ScopeType.TEAM
-                ? userRoleRepository.findByTeamId(scopeId, Pageable.unpaged()).getContent()
-                : userRoleRepository.findByOrganizationId(scopeId, Pageable.unpaged()).getContent();
-
-        // memberships 由来（MEMBER/SUPPORTER のアクティブ）
-        List<MembershipEntity> memberships = membershipRepository
-                .findByScopeAndActive(scopeType, scopeId, Pageable.unpaged()).getContent();
-
-        // userId をキーに OQ-2 優先度で集約
-        Map<Long, MemberDto> aggregated = new LinkedHashMap<>();
-
-        for (UserRoleEntity ur : userRoles) {
-            String urRoleName = roleNameFor(ur.getRoleId());
-            if (urRoleName == null) {
-                continue;
-            }
-            UserRepository.MemberSummary user = userRepository.findMemberSummaryById(ur.getUserId()).orElse(null);
-            String displayName = user != null ? user.getDisplayName() : null;
-            // 画像 URL 根治 Phase 2: 生 R2 キーを署名付き表示 URL へ解決
-            String avatarUrl = user != null ? mediaUrlResolver.resolve(user.getAvatarUrl()) : null;
-            mergeAggregated(aggregated, ur.getUserId(), displayName, avatarUrl, urRoleName, ur.getCreatedAt() != null ? ur.getCreatedAt() : null);
-        }
-
-        for (MembershipEntity m : memberships) {
-            if (m.getUserId() == null) {
-                continue; // GDPR マスキング済はスキップ
-            }
-            UserRepository.MemberSummary user = userRepository.findMemberSummaryById(m.getUserId()).orElse(null);
-            String displayName = user != null ? user.getDisplayName() : null;
-            // 画像 URL 根治 Phase 2: 生 R2 キーを署名付き表示 URL へ解決
-            String avatarUrl = user != null ? mediaUrlResolver.resolve(user.getAvatarUrl()) : null;
-            mergeAggregated(aggregated, m.getUserId(), displayName, avatarUrl,
-                    m.getRoleKind().name(), m.getJoinedAt());
-        }
-
-        return new ArrayList<>(aggregated.values());
-    }
-
-    /**
-     * 権限ロール（ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN）絞り込みは user_roles のみ参照。
-     */
-    private List<MemberDto> queryByPermissionRole(Long scopeId, ScopeType scopeType, String roleName) {
-        Optional<RoleEntity> roleOpt = roleRepository.findByName(roleName);
-        if (roleOpt.isEmpty()) {
-            return List.of();
-        }
-        Long roleId = roleOpt.get().getId();
-
-        List<UserRoleEntity> entities;
-        if (scopeType == ScopeType.TEAM) {
-            entities = userRoleRepository.findByTeamIdAndRoleId(scopeId, roleId);
-        } else {
-            // ORGANIZATION 用の絞り込みメソッドが UserRoleRepository に同等のものがないため
-            // 全件取得して filter する（roles が少数のため許容）
-            entities = userRoleRepository.findByOrganizationId(scopeId, Pageable.unpaged())
-                    .getContent()
-                    .stream()
-                    .filter(ur -> roleId.equals(ur.getRoleId()))
-                    .toList();
-        }
-
-        List<MemberDto> result = new ArrayList<>();
-        for (UserRoleEntity ur : entities) {
-            UserRepository.MemberSummary user = userRepository.findMemberSummaryById(ur.getUserId()).orElse(null);
-            result.add(new MemberDto(
-                    ur.getUserId(),
-                    user != null ? user.getDisplayName() : null,
-                    user != null ? mediaUrlResolver.resolve(user.getAvatarUrl()) : null,
-                    roleName,
-                    ur.getCreatedAt()
-            ));
-        }
-        return result;
-    }
-
-    /**
-     * MEMBER/SUPPORTER 絞り込みは memberships のみ参照。
-     */
-    private List<MemberDto> queryByMembershipRoleKind(Long scopeId, ScopeType scopeType, RoleKind roleKind) {
-        List<MembershipEntity> entities = membershipRepository
-                .findByScopeAndActive(scopeType, scopeId, Pageable.unpaged())
-                .getContent()
-                .stream()
-                .filter(m -> m.getRoleKind() == roleKind)
-                .filter(m -> m.getUserId() != null)
-                .toList();
-
-        List<MemberDto> result = new ArrayList<>();
-        for (MembershipEntity m : entities) {
-            UserRepository.MemberSummary user = userRepository.findMemberSummaryById(m.getUserId()).orElse(null);
-            result.add(new MemberDto(
-                    m.getUserId(),
-                    user != null ? user.getDisplayName() : null,
-                    user != null ? mediaUrlResolver.resolve(user.getAvatarUrl()) : null,
-                    roleKind.name(),
-                    m.getJoinedAt()
-            ));
-        }
-        return result;
     }
 
     /** 同一 userId に複数情報が来た場合、OQ-2 優先度で勝者を 1 つに決める。 */
@@ -401,13 +285,4 @@ public class MemberQueryDispatcher {
         return ROLE_PRIORITY.getOrDefault(roleName, Integer.MAX_VALUE);
     }
 
-    /**
-     * roleId から role name を取得する。
-     * 呼び出し回数は scope 内の user_roles 件数程度（数百件）に抑えられているため、
-     * キャッシュなしで roleRepository.findById を都度呼ぶ。
-     * Spring データの @Cacheable や 1st level cache に任せる方針。
-     */
-    private String roleNameFor(Long roleId) {
-        return roleRepository.findById(roleId).map(RoleEntity::getName).orElse(null);
-    }
 }

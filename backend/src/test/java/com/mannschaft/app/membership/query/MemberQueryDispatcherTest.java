@@ -81,13 +81,15 @@ class MemberQueryDispatcherTest {
         UserRoleEntity ur = UserRoleEntity.builder()
                 .userId(99L).teamId(100L).roleId(2L).build();
         given(userRoleRepository.findByTeamIdAndRoleId(100L, 2L)).willReturn(List.of(ur));
-        given(userRepository.findMemberSummaryById(99L)).willReturn(Optional.empty());
+        given(userRepository.findMemberSummariesByIds(List.of(99L))).willReturn(List.of());
 
         List<MemberDto> result = dispatcher.queryMembers(100L, ScopeType.TEAM, "ADMIN");
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).userId()).isEqualTo(99L);
         assertThat(result.get(0).roleName()).isEqualTo("ADMIN");
+        org.mockito.Mockito.verify(userRepository).findMemberSummariesByIds(List.of(99L));
+        org.mockito.Mockito.verify(userRepository, org.mockito.Mockito.never()).findMemberSummaryById(any());
     }
 
     @Test
@@ -102,7 +104,8 @@ class MemberQueryDispatcherTest {
         UserRepository.MemberSummary summary = org.mockito.Mockito.mock(UserRepository.MemberSummary.class);
         given(summary.getDisplayName()).willReturn("yamada");
         given(summary.getAvatarUrl()).willReturn("user/99/avatar/raw.png");
-        given(userRepository.findMemberSummaryById(99L)).willReturn(Optional.of(summary));
+        given(summary.getId()).willReturn(99L);
+        given(userRepository.findMemberSummariesByIds(List.of(99L))).willReturn(List.of(summary));
 
         given(mediaUrlResolver.resolve("user/99/avatar/raw.png"))
                 .willReturn("https://cdn.example.com/signed/avatar.png");
@@ -123,12 +126,14 @@ class MemberQueryDispatcherTest {
         Page<MembershipEntity> page = new PageImpl<>(List.of(m));
         given(membershipRepository.findByScopeAndActive(eq(ScopeType.TEAM), eq(100L), any(Pageable.class)))
                 .willReturn(page);
-        given(userRepository.findMemberSummaryById(99L)).willReturn(Optional.empty());
+        given(userRepository.findMemberSummariesByIds(List.of(99L))).willReturn(List.of());
 
         List<MemberDto> result = dispatcher.queryMembers(100L, ScopeType.TEAM, "MEMBER");
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).roleName()).isEqualTo("MEMBER");
+        org.mockito.Mockito.verify(userRepository).findMemberSummariesByIds(List.of(99L));
+        org.mockito.Mockito.verify(userRepository, org.mockito.Mockito.never()).findMemberSummaryById(any());
     }
 
     @Test
@@ -140,7 +145,7 @@ class MemberQueryDispatcherTest {
         ReflectionTestUtils.setField(ur, "createdAt", LocalDateTime.now().minusMonths(2));
         Page<UserRoleEntity> urPage = new PageImpl<>(List.of(ur));
         given(userRoleRepository.findByTeamId(eq(100L), any(Pageable.class))).willReturn(urPage);
-        given(roleRepository.findById(2L)).willReturn(Optional.of(role(2L, "ADMIN")));
+        given(roleRepository.findAllById(List.of(2L))).willReturn(List.of(role(2L, "ADMIN")));
 
         // memberships: userId=99, MEMBER
         MembershipEntity m = MembershipEntity.builder()
@@ -150,7 +155,7 @@ class MemberQueryDispatcherTest {
         given(membershipRepository.findByScopeAndActive(eq(ScopeType.TEAM), eq(100L), any(Pageable.class)))
                 .willReturn(mPage);
 
-        given(userRepository.findMemberSummaryById(99L)).willReturn(Optional.empty());
+        given(userRepository.findMemberSummariesByIds(List.of(99L))).willReturn(List.of());
 
         List<MemberDto> result = dispatcher.queryMembers(100L, ScopeType.TEAM, null);
 
@@ -172,6 +177,34 @@ class MemberQueryDispatcherTest {
 
         List<MemberDto> result = dispatcher.queryMembers(100L, ScopeType.TEAM, "MEMBER");
         assertThat(result).isEmpty();
+        org.mockito.Mockito.verify(userRepository, org.mockito.Mockito.never()).findMemberSummariesByIds(any());
+    }
+
+    @Test
+    @DisplayName("全件は人数に依らずロールとユーザーを各一括取得し、欠損とマスクを保持する")
+    void 全件を一括取得する() {
+        List<UserRoleEntity> roles = java.util.stream.LongStream.rangeClosed(1, 200)
+                .mapToObj(id -> UserRoleEntity.builder().userId(id).teamId(100L).roleId(2L).build())
+                .toList();
+        given(userRoleRepository.findByTeamId(eq(100L), any(Pageable.class)))
+                .willReturn(new PageImpl<>(roles));
+        MembershipEntity masked = MembershipEntity.builder().userId(null).scopeType(ScopeType.TEAM)
+                .scopeId(100L).roleKind(RoleKind.MEMBER).build();
+        given(membershipRepository.findByScopeAndActive(eq(ScopeType.TEAM), eq(100L), any(Pageable.class)))
+                .willReturn(new PageImpl<>(List.of(masked)));
+        given(roleRepository.findAllById(List.of(2L))).willReturn(List.of(role(2L, "ADMIN")));
+        given(userRepository.findMemberSummariesByIds(any())).willReturn(List.of());
+
+        List<MemberDto> result = dispatcher.queryMembers(100L, ScopeType.TEAM, null);
+
+        assertThat(result).hasSize(200);
+        assertThat(result.get(0).userId()).isEqualTo(1L);
+        assertThat(result.get(199).userId()).isEqualTo(200L);
+        assertThat(result.get(0).displayName()).isNull();
+        org.mockito.Mockito.verify(roleRepository).findAllById(List.of(2L));
+        org.mockito.Mockito.verify(userRepository).findMemberSummariesByIds(any());
+        org.mockito.Mockito.verify(roleRepository, org.mockito.Mockito.never()).findById(any());
+        org.mockito.Mockito.verify(userRepository, org.mockito.Mockito.never()).findMemberSummaryById(any());
     }
 
     private static RoleEntity role(Long id, String name) {

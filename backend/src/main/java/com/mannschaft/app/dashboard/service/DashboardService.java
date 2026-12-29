@@ -547,12 +547,14 @@ public class DashboardService {
         // bulletin ドメインの照会 Service 経由）
         List<BulletinUnreadQueryService.ThreadSummary> teamThreads = bulletinUnreadQueryService
                 .findVisibleRecentThreads(com.mannschaft.app.bulletin.ScopeType.TEAM, teamId, userId, 100);
+        Set<Long> readThreadIds = bulletinUnreadQueryService.findReadThreadIds(
+                teamThreads.stream().map(BulletinUnreadQueryService.ThreadSummary::id).toList(), userId);
         long unreadBulletinCount = 0;
         // dashboard-scope-panel-content 第二陣: 直近スレッド一覧（クエリ順の先頭3件）を件数集計と
-        // 同一ループで構築する（各スレッドの is_read は existsByThreadIdAndUserId で判定）。
+        // 同一ループで構築する（既読状態は表示上限前の全スレッドについて一括取得）。
         List<Map<String, Object>> teamBulletinThreads = new ArrayList<>();
         for (BulletinUnreadQueryService.ThreadSummary thread : teamThreads) {
-            boolean read = bulletinReadStatusRepository.existsByThreadIdAndUserId(thread.id(), userId);
+            boolean read = readThreadIds.contains(thread.id());
             if (!read) {
                 unreadBulletinCount++;
             }
