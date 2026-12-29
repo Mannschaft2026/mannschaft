@@ -139,7 +139,11 @@
         "accept": "Löschen",
         "success": "Der Umlauf wurde gelöscht",
         "failed": "Der Umlauf konnte nicht gelöscht werden"
-      }
+      },
+      "all": "Alle",
+      "status": "Status",
+      "create": "Umlauf erstellen",
+      "empty": "Keine Umläufe"
     }
   }
 }
