@@ -122,8 +122,8 @@ const overflowMenuItems = computed(() => {
       command: () => { showBroadcastWizard.value = true },
     })
   }
-  // AC-2/AC-3: 応援者(SUPPORTER)には退出を出さない（退出できるのは MEMBER 等の正規加入者のみ）。
-  if (!props.isAdmin && props.roleName && props.roleName !== 'SUPPORTER') {
+  // AC-2/AC-3: 応援者(SUPPORTER)には退出を出さない（退出できるのは ADMIN・MEMBER 等の正規加入者のみ）。
+  if (props.roleName && props.roleName !== 'SUPPORTER') {
     items.push({
       label: t('orgShell.action.leave_button'),
       icon: 'pi pi-sign-out',
@@ -324,9 +324,9 @@ defineExpose({ focusHeading: () => heading.value?.focus() })
           class="hidden md:inline-flex"
           @click="showBroadcastWizard = true"
         />
-        <!-- AC-2/AC-3: 応援者(SUPPORTER)には退出を出さない（退出できるのは MEMBER 等の正規加入者のみ）。 -->
+        <!-- AC-2/AC-3: 応援者(SUPPORTER)には退出を出さない（退出できるのは ADMIN・MEMBER 等の正規加入者のみ）。 -->
         <Button
-          v-if="!isAdmin && roleName && roleName !== 'SUPPORTER'"
+          v-if="roleName && roleName !== 'SUPPORTER'"
           :label="$t('orgShell.action.leave_button')"
           icon="pi pi-sign-out"
           severity="danger"
