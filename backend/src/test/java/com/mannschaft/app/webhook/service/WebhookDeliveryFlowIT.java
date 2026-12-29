@@ -438,6 +438,17 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
         assertThat(row(endpoint)).containsEntry("delivery_status", "FAILED");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"team", "Team"})
+    @DisplayName("保存済みの scopeType が完全一致しない宛先には、出来事が起きても送らない")
+    void 完全一致しないscopeTypeの宛先には送らない(String stored) {
+        Long endpoint = endpoint("TEAM", teamId);
+        jdbc.update("UPDATE webhook_endpoints SET scope_type = ? WHERE id = ?", stored, endpoint);
+        listener.onMemberJoined(joined());
+        drain();
+        assertThat(sender.sent).isEmpty();
+    }
+
     // 送らずに終える -------------------------------------------------------------
 
     @Test
