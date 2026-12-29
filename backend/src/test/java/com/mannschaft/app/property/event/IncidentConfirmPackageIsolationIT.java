@@ -103,35 +103,34 @@ class IncidentConfirmPackageIsolationIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("196字＋& のタイトル（エスケープ後 201字）でも確定は成立し、パッケージが 1 件できる")
-    void エスケープで上限を1字超えるタイトル() throws Exception {
-        insertIncident("あ".repeat(196) + "&", "洗面所で漏水");
+    @DisplayName("AC-5: タイトル・説明の記号と改行が、変換されずそのままパッケージに入る")
+    void 記号と改行がそのまま入る() throws Exception {
+        String title = "C & D < E > F \"q\" 'a' &amp; <b>x</b>";
+        String description = title + "\n二行目\r\n\t字下げ  空白2つ\u00a0NBSP";
+        insertIncident(title, description);
 
         confirm();
 
         assertConfirmedWithHistory();
-        assertThat(packageTitles()).singleElement().satisfies(title -> {
-            assertThat(title.codePointCount(0, title.length())).isLessThanOrEqualTo(200);
-            assertThat(title).startsWith("あ".repeat(196)).endsWith("…");
-        });
+        assertThat(packageTitles()).containsExactly(title);
+        assertThat(packageNarratives()).containsExactly(description);
         assertThat(count("SELECT COUNT(*) FROM timeline_posts WHERE user_id = :id", userId)).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("& だけ 51字のタイトルでも確定は成立し、実体参照の途中で切れないパッケージが 1 件できる")
-    void アンパサンドだけのタイトル() throws Exception {
-        insertIncident("&".repeat(51), "洗面所で漏水");
+    @DisplayName("AC-5: 上限ちょうど（& だけ 200字）のタイトルが切り詰められず入る")
+    void 上限ちょうどのタイトル() throws Exception {
+        insertIncident("&".repeat(200), "洗面所で漏水");
 
         confirm();
 
         assertConfirmedWithHistory();
-        assertThat(packageTitles()).singleElement().satisfies(title ->
-                assertThat(title).matches("(&amp;)+…").hasSizeLessThanOrEqualTo(200));
+        assertThat(packageTitles()).containsExactly("&".repeat(200));
     }
 
     @Test
-    @DisplayName("65,535 バイトちょうどの & 入りの説明でも確定は成立し、パッケージが 1 件できる")
-    void エスケープでTEXTの上限を超える説明() throws Exception {
+    @DisplayName("AC-5: 65,535 バイトちょうどの & 入りの説明が切り詰められず全文入る")
+    void TEXTの上限ちょうどの説明() throws Exception {
         String description = "あ".repeat(21_844) + "&&&";
         assertThat(description.getBytes(StandardCharsets.UTF_8)).hasSize(65_535);
         insertIncident("水漏れ", description);
@@ -139,13 +138,7 @@ class IncidentConfirmPackageIsolationIT extends AbstractMySqlIntegrationTest {
         confirm();
 
         assertConfirmedWithHistory();
-        List<?> narratives = tx.execute(s -> em.createNativeQuery(
-                        "SELECT incident_narrative FROM property_work_packages WHERE incident_id = :id")
-                .setParameter("id", incidentId).getResultList());
-        assertThat(narratives).singleElement().satisfies(n -> {
-            assertThat(((String) n).getBytes(StandardCharsets.UTF_8).length).isBetween(65_000, 65_535);
-            assertThat((String) n).endsWith("…");
-        });
+        assertThat(packageNarratives()).containsExactly(description);
     }
 
     @Test
@@ -226,10 +219,18 @@ class IncidentConfirmPackageIsolationIT extends AbstractMySqlIntegrationTest {
     }
 
     private List<String> packageTitles() {
-        List<?> titles = tx.execute(s -> em.createNativeQuery(
-                        "SELECT title FROM property_work_packages WHERE incident_id = :id")
+        return packageColumn("title");
+    }
+
+    private List<String> packageNarratives() {
+        return packageColumn("incident_narrative");
+    }
+
+    private List<String> packageColumn(String column) {
+        List<?> values = tx.execute(s -> em.createNativeQuery(
+                        "SELECT " + column + " FROM property_work_packages WHERE incident_id = :id")
                 .setParameter("id", incidentId).getResultList());
-        return titles.stream().map(String.class::cast).toList();
+        return values.stream().map(String.class::cast).toList();
     }
 
     private long count(String sql, Long id) {
