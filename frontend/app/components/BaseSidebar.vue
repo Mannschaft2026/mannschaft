@@ -57,6 +57,11 @@ const { getOrganizationModules } = useOrganizationModuleApi()
 const { getTeamModules } = useModuleApi()
 
 const { isRouteAvailable } = useRouteAvailability()
+const extendedScopeOpen = useExtendedScopeOpen()
+/** 項目名の i18n キー。閉鎖用の名前を持つ項目は、閉鎖中・未取得・取得失敗ではそちらを引く（陣 A4-7 T12）。 */
+function itemLabelKey(item: SidebarItem): string {
+  return item.closedLabelKey && !extendedScopeOpen.value ? item.closedLabelKey : item.labelKey
+}
 
 // 項目表示判定。判定本体は管理メニュー（設定ハブ）と共有する純関数 isSidebarItemVisible（CMP-260902-1016）。
 // 運営の素通しは持たない（運営専用アカウントはテナントに所属しない。戦役 Z-A PR5、03_role_authority_model.md §3.6）。
@@ -233,7 +238,7 @@ function isItemActive(item: SidebarItem): boolean {
               :class="isItemActive(item) ? 'bg-primary/10 text-primary font-medium' : 'text-surface-600 dark:text-surface-300'"
             >
               <i :class="item.icon" class="text-sm w-4" />
-              {{ $t(item.labelKey) }}
+              {{ $t(itemLabelKey(item)) }}
             </NuxtLink>
           </template>
         </div>

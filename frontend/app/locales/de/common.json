@@ -2964,6 +2964,10 @@
         "paid": "„Kostenpflichtiger Tarif“: Diese Funktion kannst du nach dem Abschluss eines kostenpflichtigen Tarifs nutzen.",
         "limit": "„Limit (10) erreicht“: Die Zahl der im kostenlosen Tarif gleichzeitig eingeschalteten Funktionen hat das Limit erreicht. Schalte eine andere Funktion AUS, um eine neue einzuschalten.",
         "level": "„Auf dieser Ebene nicht verfügbar“: Diese Funktion kann für diese Art von Team bzw. Organisation nicht genutzt werden."
+      },
+      "closedItems": {
+        "paid": "„Nicht verfügbar“: Diese Funktion ist derzeit nicht verfügbar.",
+        "limit": "„Limit (10) erreicht“: Die Zahl der gleichzeitig eingeschalteten Funktionen hat das Limit erreicht. Schalte eine andere Funktion AUS, um eine neue einzuschalten."
       }
     },
     "empty": {

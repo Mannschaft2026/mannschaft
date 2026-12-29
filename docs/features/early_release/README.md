@@ -74,7 +74,7 @@
 | A4-0 | FE 全ページ（562）の棚卸し: ルートパターンごとに範囲内／範囲外を付け（要判断はマスター裁可 2026-12-06 で 0 件。チーム間フレンドは範囲内、課金設定系 admin 5 画面は範囲外で確定）、正本 `scope-in-routes.txt`・`scope-out-routes.txt` を作る（`inventory.md` の (g)） | 実装済み（PR #5407） |
 | A4 | FE 閉鎖: 範囲外ページ（`scope-out-routes.txt`）の閉鎖と導線の確認 | A4-1（ルート閉鎖）・A4-2（導線の除去）・A4-4（文言）は実装済み。A4-5 は実装済み（下の「A4-5」節）。実機 E2E とアリシゼーションは A4-5 分が未実施（モック巡回への LP 追加 T11 も未実施） |
 | A4-5 | 範囲確定の追補（リンク以外の部品・印鑑と活動記録の添付の閲覧の編入・LP 工事中）。T0 印鑑の編入、T1 抽出の是正、T2〜T8 リンク以外の範囲外部品の閉鎖、T7 添付の閲覧口、T9 印鑑画面と回覧板の本人印鑑照合、T10 LP の工事中の札、T13 本ドキュメント | 実装済み（#5930・#5934・#5928・#5967 ほか）。実機 E2E・アリシゼーションは未実施 |
-| A4-7 | 範囲内の管理画面に残る範囲外の表示を閉鎖中は隠す（下の「A4-7」節） | T0〜T6・T8a・T8b・T3b＋T11・T9・T10 は実装済み。実機 E2E・アリシゼーションは未実施 |
+| A4-7 | 範囲内の管理画面に残る範囲外の表示を閉鎖中は隠す（下の「A4-7」節） | T0〜T6・T8a・T8b・T3b＋T11・T9・T10・T12 は実装済み。実機 E2E・アリシゼーションは未実施 |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
 | 集約陣 | migration のベースライン（B プレフィックス）追加 | 実装中（PR #5066） |
 | C | 本番構築（`CMP-260826-2129`） | **保留** |
@@ -422,6 +422,7 @@ FE の公開フラグが未取得・取得失敗のとき、BE が絞る一覧�
 
 - モック巡回 `frontend/tests/e2e/early-release-closed-links-patrol.spec.ts`（機能設定・ご利用ガイド・通知設定・ダッシュボード・翻訳管理の直打ち。開放・閉鎖・取得失敗・「BE は開放・FE は失敗」）。BE は各タスクの試験（`ExtendedScopeViewIT`・`ModuleExtendedScopeClosureIT`・`NotificationTypePreferenceClosureIT`・`PermissionGroupClosureIT`・`PermissionGroupScopeViewIT`・`ScopeFeatureDisplayClosureIT` ほか）。
 - 範囲外の言及の洗い出しの番人（T9。AC-14）は [`scripts/scope_out_mentions.py`](scripts/scope_out_mentions.py)。範囲内のページから届く i18n キーのうち範囲外の機能に触れる文言・展開できない動的キー・BE カタログの印の漏れ・範囲内の FE が参照する範囲外の権限名を、凍結台帳 [`scope-out-mentions.tsv`](scope-out-mentions.tsv) と完全一致させる（台帳に無い行も、台帳にだけ残った行も赤。上限やベースラインは無い）。動的キーは同じファイルの束縛を TypeScript の記号で辿って解き、解けないものは展開規則の表 `EXPANSION_RULES`（規則ごとに当てる記号の宣言を持つ）で展開する。それでも解けないものは理由つきで台帳に載せる。PR 軽量検査が `--check` と試験 `scripts/test_scope_out_mentions.py` を流す。行を直したら `python3 docs/features/early_release/scripts/scope_out_mentions.py --write` で台帳を再生成する。
+- 番人が T9 で「要対応」と報告した、閉鎖中も表示される範囲外の文言 9 件は T12 で直した。開放中（`closureState` が `open`）は従来の文言のまま、閉鎖中・未取得・取得失敗は範囲外の語を含まない閉鎖用の文言に差し替える（管理コンソールの見出しの説明 `adminConsole.{team,organization}.subtitle_closed`・承認待ちカードの説明 `adminConsole.cards.approvals.desc_closed`・サイドバーと機能の表示設定のガイドの項目名 `teamSidebar.item.guide_closed`／`orgSidebar.guide_closed`（サイドバーの項目は `SidebarItem.closedLabelKey`）・初期設定ダイアログの注記 `scopeGuide.setup.note_closed`・機能設定ガイドの制限の項目 `module_settings_guide.restrictions.closedItems.{paid,limit}`）。チームの公開範囲変更の確認ダイアログにある、ファイル共有・サイネージのトークン無効化の注意書きは範囲外だけの説明なので、閉鎖中・未取得・取得失敗では出さない。番人は閉鎖中に描画されるかまでは見ないので、9 行は台帳に残し、理由欄を「開放中だけ使う文言」「閉鎖中・未取得・取得失敗は描画しない」に書き直した。試験は各部品の `*.closure.spec.ts`（`ModuleSettingsGuideContent`・`ScopeSidebarGuide`・`pages/teams/[slug]/admin/index`・`MemberPermissionSetupDialog`）と `TeamDetailInfo.visibility.spec.ts`・`FeatureDisplaySettingsPanel.spec.ts`。
 - 実機 E2E・アリシゼーションは未実施。
 - Cloudflare が応答ヘッダ `X-Extended-Scope-View` を転送することは、本番が未構築のため未確認。
 

@@ -3,11 +3,13 @@
     "comingSoon": "Coming soon",
     "team": {
       "title": "Team Admin Console",
-      "subtitle": "Manage reservations, budget, approvals, members and settings for your team in one place"
+      "subtitle": "Manage reservations, budget, approvals, members and settings for your team in one place",
+      "subtitle_closed": "Manage approvals, members and settings for your team in one place"
     },
     "organization": {
       "title": "Organization Admin Console",
-      "subtitle": "Manage budget, payments, approvals, members and settings for your organization in one place"
+      "subtitle": "Manage budget, payments, approvals, members and settings for your organization in one place",
+      "subtitle_closed": "Manage approvals, members and settings for your organization in one place"
     },
     "cards": {
       "teamAffiliation": {
@@ -24,7 +26,8 @@
       },
       "approvals": {
         "title": "Approvals",
-        "desc": "Review pending approvals across reservations, shifts and matching in one place"
+        "desc": "Review pending approvals across reservations, shifts and matching in one place",
+        "desc_closed": "Review pending approvals that administrators need to handle in one place"
       },
       "dashboard": {
         "title": "Admin dashboard",

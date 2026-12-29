@@ -297,3 +297,17 @@ export const FEATURE_DISPLAY_LABELS: Record<string, string> = {
   gallery: 'dashboard.widget_labels.gallery',
   'member-info': 'dashboard.widget_labels.member-info',
 }
+
+/**
+ * 先行リリースの閉鎖中・未取得・取得失敗に表示する機能名（陣 A4-7 T12）。範囲内の機能のうち、
+ * {@link FEATURE_DISPLAY_LABELS} の名前が範囲外の機能（料金など）に触れるものだけを置く。
+ */
+const FEATURE_DISPLAY_CLOSED_LABELS: Readonly<Record<string, string>> = {
+  guide: 'teamSidebar.item.guide_closed',
+}
+
+/** 機能名の i18n キー。開放中は従来の名前、それ以外は閉鎖用の名前があればそちら。未知のキーはそのまま返す。 */
+export function featureDisplayLabelKey(featureKey: string, extendedScopeOpen: boolean): string {
+  const closed = extendedScopeOpen ? undefined : FEATURE_DISPLAY_CLOSED_LABELS[featureKey]
+  return closed ?? FEATURE_DISPLAY_LABELS[featureKey] ?? featureKey
+}

@@ -52,6 +52,7 @@
       "confirmableNotifications": "快速确认",
       "billing": "账单与套餐管理",
       "guide": "团队指南、价格与限制",
+      "guide_closed": "团队指南与限制",
       "leagueTransfers": "联赛升降级",
       "adminConsole": "管理控制台",
       "memberPermissions": "MEMBER 默认权限",

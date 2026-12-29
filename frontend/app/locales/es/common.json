@@ -2964,6 +2964,10 @@
         "paid": "«Plan de pago»: una función que puedes usar al contratar un plan de pago.",
         "limit": "«Se alcanzó el límite (10)»: el número de funciones que se pueden tener activadas a la vez en el plan gratuito ha llegado al máximo. Desactiva otra función para poder activar una nueva.",
         "level": "«No disponible en este nivel»: una función que no se puede usar con este tipo de equipo u organización."
+      },
+      "closedItems": {
+        "paid": "«No disponible»: una función que no está disponible por ahora.",
+        "limit": "«Se alcanzó el límite (10)»: el número de funciones que se pueden tener activadas a la vez ha llegado al máximo. Desactiva otra función para poder activar una nueva."
       }
     },
     "empty": {
