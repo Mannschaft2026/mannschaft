@@ -89,13 +89,9 @@ function isCategoryVisible(category: SidebarCategory): boolean {
   return category.items.some(item => isItemVisible(item))
 }
 
-/** サポーターに出す項目（分類の開閉に関係なく並べる）。 */
-const supporterItems = computed<SidebarItem[]>(() =>
-  isSupporter.value ? props.categories.flatMap(category => category.items).filter(isItemVisible) : [],
-)
 /** 出せる項目が無いことが確定したか。表示設定の読み込み中・取得失敗でも項目は 0 件になるため、取得が済むまでは案内しない。 */
 const showSupporterEmpty = computed(() =>
-  isSupporter.value && featureVisibility.ready.value && supporterItems.value.length === 0,
+  isSupporter.value && featureVisibility.ready.value && !props.categories.some(isCategoryVisible),
 )
 
 // ベースパス
@@ -224,25 +220,14 @@ function isItemActive(item: SidebarItem): boolean {
     <DashboardErrorState v-if="featureVisibility.error.value" :error="featureVisibility.error.value" @retry="featureVisibility.refresh(true)" />
     <!-- 呼び出し元（Team/OrganizationSidebar）固有の取得失敗（例: /admin/* 項目用の所属一覧）を箇所ごとに出す枠。管理メニュー用なのでサポーターには出さない -->
     <slot v-if="!isSupporter" name="notices" />
-    <template v-if="isSupporter">
-      <NuxtLink
-        v-for="item in supporterItems"
-        :key="item.labelKey"
-        :to="itemLinkTo(item)"
-        class="flex min-h-11 items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors hover:bg-surface-100 dark:hover:bg-surface-700"
-        :class="isItemActive(item) ? 'bg-primary/10 text-primary font-medium' : 'text-surface-600 dark:text-surface-300'"
-      >
-        <i :class="item.icon" class="text-sm w-4" />
-        {{ $t(itemLabelKey(item)) }}
-      </NuxtLink>
-      <p v-if="showSupporterEmpty" class="px-3 py-4 text-sm text-surface-500 dark:text-surface-400" data-testid="scope-sidebar-empty">
-        {{ $t('common.noAvailableMenu') }}
-      </p>
-    </template>
-    <template v-for="category in categories" v-else :key="category.key">
+    <p v-if="showSupporterEmpty" class="px-3 py-4 text-sm text-surface-500 dark:text-surface-400" data-testid="scope-sidebar-empty">
+      {{ $t('common.noAvailableMenu') }}
+    </p>
+    <template v-for="category in categories" :key="category.key">
       <div v-if="isCategoryVisible(category)">
-        <!-- カテゴリヘッダー（クリックで展開/折り畳み） -->
+        <!-- カテゴリヘッダー（クリックで展開/折り畳み）。サポーターには出さず、項目を常に見せる -->
         <button
+          v-if="!isSupporter"
           class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold uppercase tracking-wide text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-700 transition-colors"
           @click="toggleCategory(category.key)"
         >
@@ -252,7 +237,7 @@ function isItemActive(item: SidebarItem): boolean {
         </button>
 
         <!-- カテゴリ内アイテム -->
-        <div v-show="openCategories.includes(category.key)" class="ml-2 flex flex-col gap-0.5">
+        <div v-show="isSupporter || openCategories.includes(category.key)" class="flex flex-col gap-0.5" :class="{ 'ml-2': !isSupporter }">
           <template v-for="item in category.items" :key="item.labelKey">
             <NuxtLink
               v-if="isItemVisible(item)"

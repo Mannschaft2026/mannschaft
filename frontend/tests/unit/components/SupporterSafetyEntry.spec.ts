@@ -4,7 +4,7 @@
  * トップなどの枠（pages/teams|organizations/[slug].vue）は tests/unit/pages/supporter-shell-sidebar-*.spec.ts で見る。
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises } from '@vue/test-utils'
+import { flushPromises, type DOMWrapper } from '@vue/test-utils'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { signInForScopeRoute, warmUpScopeRoute } from '../helpers/scopeRoute'
 
@@ -94,8 +94,8 @@ async function mountLayout(scope: Scope) {
   await settle()
   return wrapper
 }
-type Wrapper = Awaited<ReturnType<typeof mountSidebar>>
-const links = (wrapper: Wrapper) => wrapper.findAll('nav a[href]').map(a => a.attributes('href'))
+type Wrapper = Awaited<ReturnType<typeof mountSuspended>>
+const links = (wrapper: Wrapper) => wrapper.findAll('nav a[href]').map((a: DOMWrapper<Element>) => a.attributes('href'))
 const errors = (wrapper: Wrapper) => wrapper.findAllComponents({ name: 'DashboardErrorState' })
 const EMPTY = '[data-testid="scope-sidebar-empty"]'
 const TOGGLE = '[data-testid="scope-sidebar-toggle"]'
