@@ -1,14 +1,16 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { reactive } from 'vue'
 import SearchPage from '~/pages/search/index.vue'
 import type { SearchResponse } from '~/types/search'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
 
 /**
  * F04.6 /search の URL 同期（CMP-261116-0722 PR-8 / AC-E4）。
  *   RS-01 /search 表示中にヘッダー検索欄が q・type を変えても、画面がその URL の内容で再検索する
  *   RS-02 画面自身の router.replace による URL 更新では二重検索しない
+ *   RS-08 RS-05（B の応答前に「戻る」で A へ）の後に閉鎖状態が変わったら、捨てた B ではなく A を基準に導き直す（陣 A4-7 T14）
  */
 
 const search = vi.fn()
@@ -165,6 +167,68 @@ describe('pages/search/index.vue — URL 同期', () => {
         // 検索できない長さの URL では件数タブ・結果が初期状態へ戻る
         expect(wrapper.find('[data-testid="global-search-tab-ALL"]').exists()).toBe(false)
       }
+    })
+  })
+
+  // 陣 A4-7 T14（CMP-261217-2355）: 「戻る」で捨てた検索は、閉鎖状態の遷移の基準にもしない
+  describe('RS-08: B の応答前に「戻る」で A へ戻った後に閉鎖状態が変わる', () => {
+    afterEach(() => {
+      useFeatureFlagStore().closureState = 'unknown'
+    })
+
+    function calledQs(from: number): string[] {
+      return search.mock.calls.slice(from).map(call => (call[0] as { q: string }).q)
+    }
+
+    it('A＝FILE の詳細（開放中）→ B の概要を開始 → 「戻る」で A → 閉鎖: A の概要で検索し直し、B は使わない', async () => {
+      useFeatureFlagStore().closureState = 'open'
+      route.query = { q: 'チーム', type: 'FILE' }
+      await mountSuspended(SearchPage)
+      await flushPromises()
+      expect(search).toHaveBeenCalledWith({ q: 'チーム', types: ['FILE'], page: 0, size: 20 })
+      const replaceSpy = vi.spyOn(useRouter(), 'replace')
+      replaceSpy.mockClear()
+      let resolveB: (v: SearchResponse) => void = () => {}
+      search.mockImplementationOnce(() => new Promise<SearchResponse>((r) => { resolveB = r }))
+
+      route.query = { q: 'サッカー' }
+      await flushPromises()
+      route.query = { q: 'チーム', type: 'FILE' }
+      await flushPromises()
+      const before = search.mock.calls.length
+
+      useFeatureFlagStore().closureState = 'closed'
+      await flushPromises()
+      expect(search).toHaveBeenLastCalledWith({ q: 'チーム', types: undefined, page: undefined, size: undefined })
+      resolveB({ ...EMPTY, data: { ...EMPTY.data, query: 'サッカー' } })
+      await flushPromises()
+      expect(calledQs(before)).not.toContain('サッカー')
+      const replacedQs = replaceSpy.mock.calls.map(c => (c[0] as { query: { q: string } }).query.q)
+      expect(replacedQs).not.toContain('サッカー')
+    })
+
+    it('A＝概要（開放中）→ B＝FILE の詳細を開始 → 「戻る」で A → 閉鎖: A の実効の種別は変わらないので検索し直さず、URL も B に書き換えない', async () => {
+      useFeatureFlagStore().closureState = 'open'
+      route.query = { q: 'チーム' }
+      await mountSuspended(SearchPage)
+      await flushPromises()
+      const replaceSpy = vi.spyOn(useRouter(), 'replace')
+      replaceSpy.mockClear()
+      let resolveB: (v: SearchResponse) => void = () => {}
+      search.mockImplementationOnce(() => new Promise<SearchResponse>((r) => { resolveB = r }))
+
+      route.query = { q: 'サッカー', type: 'FILE' }
+      await flushPromises()
+      route.query = { q: 'チーム' }
+      await flushPromises()
+      const before = search.mock.calls.length
+
+      useFeatureFlagStore().closureState = 'closed'
+      await flushPromises()
+      resolveB({ ...EMPTY, data: { ...EMPTY.data, query: 'サッカー' } })
+      await flushPromises()
+      expect(search.mock.calls.length).toBe(before)
+      expect(replaceSpy).not.toHaveBeenCalled()
     })
   })
 

@@ -230,3 +230,62 @@ describe('pages/search/index.vue — 閉鎖状態の遷移と URL の type', () 
   })
 })
 
+/**
+ * 実効の種別が変わって検索し直すときは、前の種別の結果・件数・ページ送り・件数を取った検索語をまとめて捨てる
+ * （Codex 検分 2 回目 P2-2）。再検索中・再検索の失敗時に古い件数をタブに出さず、閉鎖→開放でも件数を取り直す。
+ */
+describe('pages/search/index.vue — 閉鎖状態の遷移で件数も捨てる', () => {
+  beforeEach(() => {
+    vi.spyOn(useRouter(), 'replace').mockResolvedValue(undefined)
+    route.query = { q: '資料', type: 'FILE' }
+  })
+
+  const OVERVIEW_CALL = { q: '資料', types: undefined, page: undefined, size: undefined }
+  const FILE_CALL = { q: '資料', types: ['FILE'], page: 0, size: 20 }
+
+  it('FILE の詳細（開放中）→ 閉鎖: 概要の再検索中は前の件数のタブを出さない', async () => {
+    useFeatureFlagStore().closureState = 'open'
+    search.mockReset().mockImplementation(async (params: { types?: string[] }) =>
+      params.types?.includes('FILE') ? FILE_DETAIL : OVERVIEW)
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="global-search-tab-TEAM"]').text()).toContain('(4)')
+
+    search.mockImplementation(() => new Promise<SearchResponse>(() => {}))
+    useFeatureFlagStore().closureState = 'closed'
+    await flushPromises()
+    expect(search).toHaveBeenLastCalledWith(OVERVIEW_CALL)
+    expect(wrapper.find('[data-testid="global-search-tab-TEAM"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="global-search-tab-ALL"]').exists()).toBe(false)
+  })
+
+  it('FILE の詳細（開放中）→ 閉鎖: 概要の再検索が失敗したら、空の結果と前の件数を並べて出さない', async () => {
+    useFeatureFlagStore().closureState = 'open'
+    search.mockReset().mockImplementation(async (params: { types?: string[] }) =>
+      params.types?.includes('FILE') ? FILE_DETAIL : OVERVIEW)
+    const wrapper = await mountPage()
+
+    search.mockRejectedValue(new Error('500'))
+    useFeatureFlagStore().closureState = 'closed'
+    await flushPromises()
+    expect(wrapper.find('[data-testid="global-search-tab-TEAM"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="global-search-tab-ALL"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="global-search-empty"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="global-search-result-FILE-9"]').exists()).toBe(false)
+  })
+
+  it('閉鎖中の概要 → 開放: FILE の詳細に加えて、同じ語の概要の件数も取り直す', async () => {
+    useFeatureFlagStore().closureState = 'closed'
+    search.mockReset().mockImplementation(async (params: { types?: string[] }) =>
+      params.types?.includes('FILE') ? FILE_DETAIL : OVERVIEW)
+    const wrapper = await mountPage()
+    expect(search).toHaveBeenCalledTimes(1)
+    const before = search.mock.calls.length
+
+    useFeatureFlagStore().closureState = 'open'
+    await flushPromises()
+    const calls = search.mock.calls.slice(before).map(call => call[0])
+    expect(calls).toContainEqual(FILE_CALL)
+    expect(calls).toContainEqual(OVERVIEW_CALL)
+    expect(wrapper.find('[data-testid="global-search-tab-TEAM"]').text()).toContain('(4)')
+  })
+})
