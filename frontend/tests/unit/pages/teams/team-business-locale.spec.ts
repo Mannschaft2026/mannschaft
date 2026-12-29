@@ -160,13 +160,15 @@ describe.each(locales)('回数券・サービス履歴・ポイント・備品�
 
   it('サービス履歴', async () => {
     const { wrapper } = await render(ServiceRecords, locale)
-    expect(attr(wrapper, 'title')).toEqual([tx('service_record.title')])
-    expect(attr(wrapper, 'label')).toEqual([tx('service_record.add'), 'U', '?', tx('button.cancel'), tx('common.register')])
+    const share = (key: string) => tx(`service_record.share.${key}`)
+    expect(attr(wrapper, 'title')).toEqual([tx('service_record.title'), share('title')])
+    expect(wrapper.findAll('p').map(e => e.text())).toEqual([share('description'), share('confirm_message')])
+    expect(attr(wrapper, 'label')).toEqual([tx('service_record.add'), tx('button.cancel'), share('confirm_accept'), 'U', '?', tx('button.cancel'), tx('common.register')])
     expect(wrapper.text()).toContain(tx('service_record.member_unknown'))
     await click(wrapper, '[data-icon="pi pi-plus"]')
-    expect(attr(wrapper, 'header')).toEqual([tx('service_record.form.title')])
+    expect(attr(wrapper, 'header')).toEqual([share('confirm_title'), tx('service_record.form.title')])
     expect(wrapper.findAll('span.rounded').map(e => e.text())).toEqual([tx('service_record.confirmed'), tx('service_record.draft')])
-    expect(fields(wrapper)).toEqual(pairs('service_record.form', ['member', 'member_placeholder'], ['name', 'name_placeholder'], 'date', 'status', 'memo'))
+    expect(fields(wrapper)).toEqual(pairs('service_record.form', 'service_record.share.toggle', ['member', 'member_placeholder'], ['name', 'name_placeholder'], 'date', 'status', 'memo'))
     expect(options(wrapper).at(-1)).toEqual([tx('service_record.draft'), tx('service_record.confirmed')])
     await click(wrapper, '[data-icon="pi pi-check"]')
     expect(wrapper.findAll('[role="alert"]').map(e => e.text())).toEqual([tx('service_record.form.member_required'), tx('service_record.form.name_required')])
@@ -191,6 +193,22 @@ describe.each(locales)('回数券・サービス履歴・ポイント・備品�
     api.getAllMembers!.mockRejectedValue(new Error('x'))
     await click(wrapper, '[data-icon="pi pi-plus"]')
     expect(attr(wrapper, 'title')).toContain(tx('service_record.form.members_load_failed'))
+
+    const flip = async (enabled: boolean) => {
+      wrapper.findComponent({ name: 'ToggleSwitch' }).vm.$emit('update:modelValue', enabled)
+      await flushPromises()
+      if (enabled) await click(wrapper, `[data-label="${share('confirm_accept')}"]`)
+    }
+    for (const [enabled, message] of [[true, 'enabled'], [false, 'disabled']] as const) {
+      api.updateSettings!.mockResolvedValue({ data: { ...serviceRecordSettingsWire, isDashboardEnabled: enabled } })
+      await flip(enabled)
+      expect(lastSuccess()).toBe(share(message))
+    }
+    api.updateSettings!.mockRejectedValue(new Error('x'))
+    await flip(true)
+    expect(lastError()).toBe(share('update_failed'))
+    api.getSettings!.mockRejectedValue(new Error('x'))
+    expect(attr((await render(ServiceRecords, locale)).wrapper, 'title')).toContain(share('load_failed'))
   })
 
   it('ポイント・バッジ', async () => {

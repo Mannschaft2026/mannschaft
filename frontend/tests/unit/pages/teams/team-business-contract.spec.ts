@@ -458,6 +458,55 @@ describe('サービス履歴の共有設定', () => {
     expect(wrapper.find(NOT_SHARED).exists()).toBe(false)
   })
 
+  it('AC-8: 権限の取得に失敗したら、共有が無効で 0 件でも「共有されていません」と断定せず、従来の空の表示を出す', async () => {
+    routes['GET /teams/s/me/permissions'] = fail(500)
+    routes[LIST] = page([])
+    serveSettings(false)
+    const wrapper = await open(ServiceRecordsPage)
+    expect(wrapper.text()).toContain('サービス履歴がありません')
+    expect(wrapper.find(NOT_SHARED).exists()).toBe(false)
+  })
+
+  /** 応答を保留し、呼ぶと返す。 */
+  const hold = (key: string) => {
+    const response = routes[key]
+    let release = (_: unknown) => {}
+    routes[key] = new Promise((resolve) => { release = resolve })
+    return async () => {
+      release(typeof response === 'function' ? response() : response)
+      await flushPromises()
+    }
+  }
+
+  it.each([
+    ['一覧', LIST],
+    ['権限', 'GET /teams/s/me/permissions'],
+    ['設定', GET_SETTINGS],
+  ])('読み込み中: 一般メンバーには、%sが届くまで 0 件の表示を出さず、届いたら「共有されていません」を出す', async (_label, key) => {
+    routes['GET /teams/s/me/permissions'] = permissions(false)
+    routes[LIST] = page([])
+    serveSettings(false)
+    const release = hold(key)
+    const wrapper = await open(ServiceRecordsPage)
+    expect(wrapper.text()).not.toContain('サービス履歴がありません')
+    expect(wrapper.find(NOT_SHARED).exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'LoadingBounce' }).exists()).toBe(true)
+    await release()
+    expect(wrapper.find(NOT_SHARED).exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'LoadingBounce' }).exists()).toBe(false)
+  })
+
+  it('読み込み中: 管理者には、設定が届くまでスイッチを出さず、一覧は待たせない', async () => {
+    serveSettings(true)
+    const release = hold(GET_SETTINGS)
+    const wrapper = await open(ServiceRecordsPage)
+    expect(wrapper.find(SHARE).exists()).toBe(true)
+    expect(wrapper.find(TOGGLE).exists()).toBe(false)
+    expect(wrapper.text()).toContain('カット・カラー')
+    await release()
+    expect(isOn(wrapper)).toBe(true)
+  })
+
   it.each([['管理者', true, 1], ['一般メンバー', false, 0]])('AC-8: %sに、リアクションのスイッチを出さない', async (_label, admin, switches) => {
     routes['GET /teams/s/me/permissions'] = permissions(admin)
     serveSettings(true)

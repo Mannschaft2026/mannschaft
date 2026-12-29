@@ -45,6 +45,7 @@ mockNuxtImport('useScheduleApi', () => () => ({ listSchedules, getSchedule: vi.f
 mockNuxtImport('useRoleAccess', () => () => ({
   isAdmin: computed(() => false),
   isAdminOrDeputy: computed(() => false),
+  canManageScope: computed(() => false),
   roleName: computed(() => 'MEMBER'),
   can: () => false,
   canCreateVoteSession: computed(() => false),

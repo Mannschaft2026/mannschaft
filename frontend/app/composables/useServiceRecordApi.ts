@@ -1,5 +1,11 @@
 import { buildApiQuery } from '~/utils/apiQuery'
-import type { CreateServiceRecordRequest, ServiceRecordResponse, ServiceRecordTemplate } from '~/types/service'
+import type {
+  CreateServiceRecordRequest,
+  ServiceRecordResponse,
+  ServiceRecordSettings,
+  ServiceRecordTemplate,
+  UpdateServiceRecordSettingsRequest,
+} from '~/types/service'
 
 interface ServiceRecordField {
   id: number
@@ -7,11 +13,6 @@ interface ServiceRecordField {
   fieldType: string
   isRequired: boolean
   sortOrder: number
-}
-
-interface ServiceRecordSettings {
-  requireConfirmation: boolean
-  allowSelfRecord: boolean
 }
 
 export function useServiceRecordApi() {
@@ -118,8 +119,8 @@ export function useServiceRecordApi() {
     return api<{ data: ServiceRecordSettings }>(`/api/v1/teams/${teamId}/service-records/settings`)
   }
 
-  async function updateSettings(teamId: string, body: Record<string, unknown>) {
-    return api(`/api/v1/teams/${teamId}/service-records/settings`, { method: 'PUT', body })
+  async function updateSettings(teamId: string, body: UpdateServiceRecordSettingsRequest) {
+    return api<{ data: ServiceRecordSettings }>(`/api/v1/teams/${teamId}/service-records/settings`, { method: 'PUT', body })
   }
 
   // === Fields ===

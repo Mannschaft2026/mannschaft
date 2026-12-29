@@ -42,6 +42,19 @@
       "empty": "No hay registros de servicio",
       "permission_load_failed": "No se pudieron comprobar los permisos. Vuelve a cargar la página más tarde",
       "member_unknown": "Miembro desconocido",
+      "share": {
+        "title": "Configuración de uso compartido",
+        "toggle": "Mostrar los registros a cada miembro",
+        "description": "Si se activa, cada miembro puede ver sus propios registros confirmados. Los borradores y los registros de otras personas no se muestran",
+        "confirm_title": "¿Mostrar los registros a los miembros?",
+        "confirm_message": "Al activarlo, cada miembro también podrá ver sus registros confirmados anteriores, incluidas las notas y los archivos adjuntos.",
+        "confirm_accept": "Mostrar",
+        "enabled": "Ahora los miembros pueden ver sus propios registros",
+        "disabled": "Los miembros ya no pueden ver sus propios registros",
+        "update_failed": "No se pudo cambiar la configuración de uso compartido",
+        "load_failed": "No se pudo cargar la configuración de uso compartido",
+        "not_shared": "Este equipo no comparte sus registros"
+      },
       "form": {
         "title": "Añadir registro de servicio",
         "member": "Miembro",

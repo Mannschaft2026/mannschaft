@@ -42,6 +42,19 @@
       "empty": "Keine Serviceeinträge",
       "permission_load_failed": "Berechtigungen konnten nicht geprüft werden. Bitte lade die Seite später neu",
       "member_unknown": "Unbekanntes Mitglied",
+      "share": {
+        "title": "Freigabeeinstellungen",
+        "toggle": "Einträge dem betreffenden Mitglied anzeigen",
+        "description": "Wenn aktiviert, sehen Mitglieder ihre eigenen bestätigten Einträge. Entwürfe und Einträge anderer Personen bleiben verborgen",
+        "confirm_title": "Einträge den Mitgliedern anzeigen?",
+        "confirm_message": "Nach dem Aktivieren sehen Mitglieder auch ihre früheren bestätigten Einträge, einschließlich Notizen und Anhängen.",
+        "confirm_accept": "Anzeigen",
+        "enabled": "Mitglieder können jetzt ihre eigenen Einträge sehen",
+        "disabled": "Mitglieder können ihre eigenen Einträge nicht mehr sehen",
+        "update_failed": "Freigabeeinstellungen konnten nicht geändert werden",
+        "load_failed": "Freigabeeinstellungen konnten nicht geladen werden",
+        "not_shared": "Dieses Team teilt seine Einträge nicht"
+      },
       "form": {
         "title": "Serviceeintrag hinzufügen",
         "member": "Mitglied",

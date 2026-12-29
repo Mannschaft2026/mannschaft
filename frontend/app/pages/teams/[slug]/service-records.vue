@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import type { MemberResponse } from '~/types/member'
-import type { ServiceRecordResponse, ServiceRecordStatus } from '~/types/service'
+import type { ServiceRecordResponse, ServiceRecordSettings, ServiceRecordStatus } from '~/types/service'
 import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { getApiErrorCode } from '~/utils/loadError'
 
@@ -11,7 +11,7 @@ const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 
-const { getRecords, createRecord } = useServiceRecordApi()
+const { getRecords, createRecord, getSettings } = useServiceRecordApi()
 const { getAllMembers } = useTeamMembers()
 // 記録の作成は管理者（ADMIN / DEPUTY_ADMIN）だけができる（BE は他を 403 にする）
 const { canManageScope, loadPermissions } = useRoleAccess('team', teamSlug)
@@ -23,6 +23,25 @@ const records = ref<ServiceRecordResponse[]>([])
 const loading = ref(false)
 const failed = ref(false)
 const loadError = shallowRef<unknown>()
+
+/** 権限の取得が終わったか（成否を問わない）と、取得できたか。 */
+const accessSettled = ref(false)
+const accessLoaded = ref(false)
+
+/** 機能設定。未取得・取得失敗のあいだは null（「無効」とは区別する）。 */
+const settings = ref<ServiceRecordSettings | null>(null)
+const settingsFailed = ref(false)
+const settingsError = shallowRef<unknown>()
+const settingsSettled = computed(() => settings.value !== null || settingsFailed.value)
+
+/** 管理者でないと分かっている人（権限の取得に失敗したときは断定しない）。 */
+const isGeneralMember = computed(() => accessLoaded.value && !canManageScope.value)
+/** 0 件の理由が決まるまで（一覧・権限・設定がそろうまで）一覧を出さない。管理者は設定を待たない。 */
+const preparing = computed(() =>
+  loading.value || !accessSettled.value || (isGeneralMember.value && !settingsSettled.value))
+/** 共有が無効で見えないと断定できるとき。 */
+const notShared = computed(() =>
+  isGeneralMember.value && settings.value?.isDashboardEnabled === false && records.value.length === 0)
 
 const showCreateDialog = ref(false)
 const saving = ref(false)
@@ -73,8 +92,23 @@ async function load() {
 
 async function loadAccess() {
   const result = await loadPermissions()
+  accessLoaded.value = result.ok
+  accessSettled.value = true
   if (result.ok || markIfDenied(result.error)) return
   notification.error(t('teamBusiness.service_record.permission_load_failed'))
+}
+
+/** 失敗しても一覧は使えるので、通知はせず、管理者の共有設定の区画に失敗と再試行を出す。 */
+async function loadSettings() {
+  settings.value = null
+  settingsFailed.value = false
+  try {
+    settings.value = (await getSettings(teamSlug)).data
+  } catch (e) {
+    settingsFailed.value = true
+    settingsError.value = e
+    markIfDenied(e)
+  }
 }
 
 /** 対象者の候補。対象にできるのは正式メンバーだけなので、サポーターとゲストは除く（BE は 422 にする） */
@@ -129,7 +163,7 @@ async function handleCreate() {
   }
 }
 
-onGateOk(() => Promise.all([loadAccess(), load()]))
+onGateOk(() => Promise.all([loadAccess(), load(), loadSettings()]))
 </script>
 
 <template>
@@ -146,7 +180,18 @@ onGateOk(() => Promise.all([loadAccess(), load()]))
       <Button v-if="canManageScope" :label="$t('teamBusiness.service_record.add')" icon="pi pi-plus" size="small" class="shrink-0 whitespace-nowrap" @click="openCreateDialog" />
     </div>
 
-    <PageLoading v-if="loading" size="40px" />
+    <ServiceRecordShareSettings
+      v-if="canManageScope"
+      :team-slug="teamSlug"
+      :settings="settings"
+      :failed="settingsFailed"
+      :error="settingsError"
+      class="mb-4"
+      @retry="loadSettings"
+      @updated="settings = $event"
+    />
+
+    <PageLoading v-if="preparing" size="40px" />
     <DashboardErrorState v-else-if="failed" :error="loadError" @retry="load" />
 
     <div v-else class="flex flex-col gap-2">
@@ -174,7 +219,13 @@ onGateOk(() => Promise.all([loadAccess(), load()]))
         </div>
       </SectionCard>
       <DashboardEmptyState
-        v-if="records.length === 0"
+        v-if="notShared"
+        icon="pi pi-lock"
+        :message="$t('teamBusiness.service_record.share.not_shared')"
+        data-testid="service-record-not-shared"
+      />
+      <DashboardEmptyState
+        v-else-if="records.length === 0"
         icon="pi pi-list"
         :message="$t('teamBusiness.service_record.empty')"
       />

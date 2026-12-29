@@ -42,6 +42,19 @@
       "empty": "No service records",
       "permission_load_failed": "Could not check your permissions. Please reload the page later",
       "member_unknown": "Unknown member",
+      "share": {
+        "title": "Sharing settings",
+        "toggle": "Show records to the member they are about",
+        "description": "When on, members can see their own confirmed records. Drafts and other people’s records stay hidden",
+        "confirm_title": "Show records to members?",
+        "confirm_message": "Once this is on, members can also see their past confirmed records, including notes and attachments.",
+        "confirm_accept": "Show records",
+        "enabled": "Members can now see their own records",
+        "disabled": "Members can no longer see their own records",
+        "update_failed": "Could not change the sharing settings",
+        "load_failed": "Could not load the sharing settings",
+        "not_shared": "This team does not share its records"
+      },
       "form": {
         "title": "Add service record",
         "member": "Member",
