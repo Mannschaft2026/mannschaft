@@ -931,4 +931,79 @@ class SurveyResultServiceTest {
             return com.mannschaft.app.survey.dto.SurveyTeamBreakdownResponse.TeamBreakdownItem::respondentCount;
         }
     }
+    @Nested
+    @DisplayName("CSV 出力の一括取得")
+    class CsvBatchExport {
+        private void setup(boolean anonymous, long count) {
+            SurveyEntity survey = SurveyEntity.builder().scopeType("TEAM").scopeId(1L)
+                    .title("題,名").status(SurveyStatus.PUBLISHED).createdBy(CREATOR_USER_ID)
+                    .isAnonymous(anonymous).build();
+            given(surveyRepository.findByIdAndScopeTypeAndScopeId(SURVEY_ID, "TEAM", 1L))
+                    .willReturn(Optional.of(survey));
+            given(responseRepository.countDistinctUsersBySurveyId(SURVEY_ID)).willReturn(count);
+        }
+
+        @Test
+        void 選択肢と回答者を一括取得し順序と重複と欠損を保つ() {
+            setup(false, 5);
+            var question = com.mannschaft.app.survey.entity.SurveyQuestionEntity.builder()
+                    .id(1L).surveyId(SURVEY_ID).questionType(QuestionType.MULTIPLE_CHOICE)
+                    .questionText("質問,一").displayOrder(1).build();
+            given(questionRepository.findBySurveyIdOrderByDisplayOrderAsc(SURVEY_ID)).willReturn(List.of(question));
+            var a = com.mannschaft.app.survey.entity.SurveyOptionEntity.builder().id(11L).questionId(1L).optionText("赤,青").build();
+            var b = com.mannschaft.app.survey.entity.SurveyOptionEntity.builder().id(12L).questionId(1L).optionText("\"緑\"").build();
+            var responses = java.util.stream.Stream.of(12L, 11L, 12L, 99L)
+                    .map(id -> SurveyResponseEntity.builder().surveyId(SURVEY_ID).questionId(1L).userId(10L).optionId(id).build()).toList();
+            given(responseRepository.findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID)).willReturn(responses);
+            given(userRepository.findAllById(org.mockito.ArgumentMatchers.any())).willReturn(List.of(buildUser(10L, "名")));
+            given(optionRepository.findAllById(org.mockito.ArgumentMatchers.any())).willReturn(List.of(a, b));
+
+            String csv = new String(surveyResultService.exportResultsCsv("TEAM", 1L, SURVEY_ID, CREATOR_USER_ID), java.nio.charset.StandardCharsets.UTF_8);
+            assertThat(csv).isEqualTo("\ufeff回答日時,回答者,\"Q1_質問,一\"\n,姓 名,\"\"\"緑\"\",赤,青,\"\"緑\"\"\"\n");
+            org.mockito.Mockito.verify(userRepository).findAllById(org.mockito.ArgumentMatchers.any());
+            org.mockito.Mockito.verify(optionRepository).findAllById(org.mockito.ArgumentMatchers.any());
+            org.mockito.Mockito.verify(userRepository, org.mockito.Mockito.never()).findById(org.mockito.ArgumentMatchers.any());
+            org.mockito.Mockito.verify(optionRepository, org.mockito.Mockito.never()).findById(org.mockito.ArgumentMatchers.any());
+        }
+
+        @Test
+        void 匿名ではユーザーを取得せず空の選択肢を問い合わせない() {
+            setup(true, 5);
+            given(responseRepository.findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID))
+                    .willReturn(List.of(buildResponse(SURVEY_ID, 10L, null)));
+            String csv = new String(surveyResultService.exportResultsCsv("TEAM", 1L, SURVEY_ID, CREATOR_USER_ID), java.nio.charset.StandardCharsets.UTF_8);
+            assertThat(csv).isEqualTo("\ufeff回答日時,回答者\n,匿名\n");
+            org.mockito.Mockito.verifyNoInteractions(userRepository, optionRepository);
+        }
+
+        @Test
+        void 存在しない回答者は空欄にする() {
+            setup(false, 5);
+            given(responseRepository.findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID))
+                    .willReturn(List.of(buildResponse(SURVEY_ID, 10L, null)));
+            given(userRepository.findAllById(org.mockito.ArgumentMatchers.any())).willReturn(List.of());
+            String csv = new String(surveyResultService.exportResultsCsv("TEAM", 1L, SURVEY_ID, CREATOR_USER_ID), java.nio.charset.StandardCharsets.UTF_8);
+            assertThat(csv).isEqualTo("\ufeff回答日時,回答者\n,\n");
+            org.mockito.Mockito.verifyNoInteractions(optionRepository);
+        }
+
+        @Test
+        void 回答が空なら空のID集合を問い合わせない() {
+            setup(false, 5);
+            given(responseRepository.findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID)).willReturn(List.of());
+            String csv = new String(surveyResultService.exportResultsCsv("TEAM", 1L, SURVEY_ID, CREATOR_USER_ID), java.nio.charset.StandardCharsets.UTF_8);
+            assertThat(csv).isEqualTo("\ufeff回答日時,回答者\n");
+            org.mockito.Mockito.verifyNoInteractions(userRepository, optionRepository);
+        }
+
+        @Test
+        void 五人未満は詳細を取得しない() {
+            setup(false, 4);
+            String csv = new String(surveyResultService.exportResultsCsv("TEAM", 1L, SURVEY_ID, CREATOR_USER_ID), java.nio.charset.StandardCharsets.UTF_8);
+            assertThat(csv).isEqualTo("\ufeff項目,値\nアンケート名,\"題,名\"\n回答者数,4\n注記,匿名性保証のため5名未満の場合は集計詳細を表示していません\n");
+            org.mockito.Mockito.verify(responseRepository, org.mockito.Mockito.never()).findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID);
+            org.mockito.Mockito.verifyNoInteractions(userRepository, optionRepository);
+        }
+    }
+
 }

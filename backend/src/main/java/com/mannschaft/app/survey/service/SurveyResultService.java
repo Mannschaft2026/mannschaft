@@ -276,6 +276,32 @@ public class SurveyResultService {
         Map<Long, List<SurveyResponseEntity>> byUser = allResponses.stream()
                 .collect(Collectors.groupingBy(SurveyResponseEntity::getUserId));
 
+        // 匿名では個人情報を取得せず、非匿名でも回答者をまとめて取得する。
+        Map<Long, UserEntity> usersById = new HashMap<>();
+        if (!isAnonymous && !byUser.isEmpty()) {
+            for (UserEntity user : userRepository.findAllById(byUser.keySet())) {
+                usersById.put(user.getId(), user);
+            }
+        }
+
+        // 回答順と重複を保持するため、選択肢は ID で引けるようにする。
+        Set<Long> choiceQuestionIds = questions.stream()
+                .filter(q -> q.getQuestionType() == QuestionType.SINGLE_CHOICE
+                        || q.getQuestionType() == QuestionType.MULTIPLE_CHOICE)
+                .map(SurveyQuestionEntity::getId)
+                .collect(Collectors.toSet());
+        Set<Long> optionIds = allResponses.stream()
+                .filter(r -> choiceQuestionIds.contains(r.getQuestionId()))
+                .map(SurveyResponseEntity::getOptionId)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, SurveyOptionEntity> optionsById = new HashMap<>();
+        if (!optionIds.isEmpty()) {
+            for (SurveyOptionEntity option : optionRepository.findAllById(optionIds)) {
+                optionsById.put(option.getId(), option);
+            }
+        }
+
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
         for (Map.Entry<Long, List<SurveyResponseEntity>> entry : byUser.entrySet()) {
@@ -288,7 +314,7 @@ public class SurveyResultService {
             if (isAnonymous) {
                 sb.append("匿名");
             } else {
-                UserEntity u = userRepository.findById(uid).orElse(null);
+                UserEntity u = usersById.get(uid);
                 String name = u != null
                         ? ((u.getLastName() != null ? u.getLastName() : "") + " "
                            + (u.getFirstName() != null ? u.getFirstName() : "")).trim()
@@ -302,7 +328,7 @@ public class SurveyResultService {
             for (SurveyQuestionEntity q : questions) {
                 sb.append(',');
                 List<SurveyResponseEntity> qResponses = byQuestion.getOrDefault(q.getId(), List.of());
-                sb.append(escape(formatAnswerForCsv(q, qResponses)));
+                sb.append(escape(formatAnswerForCsv(q, qResponses, optionsById)));
             }
             sb.append('\n');
         }
@@ -315,7 +341,8 @@ public class SurveyResultService {
     /**
      * 設問単位の回答を CSV セル用文字列にフォーマットする。
      */
-    private String formatAnswerForCsv(SurveyQuestionEntity question, List<SurveyResponseEntity> responses) {
+    private String formatAnswerForCsv(SurveyQuestionEntity question, List<SurveyResponseEntity> responses,
+                                      Map<Long, SurveyOptionEntity> optionsById) {
         if (responses.isEmpty()) {
             return "";
         }
@@ -324,8 +351,10 @@ public class SurveyResultService {
             List<String> labels = new ArrayList<>();
             for (SurveyResponseEntity r : responses) {
                 if (r.getOptionId() != null) {
-                    optionRepository.findById(r.getOptionId())
-                            .ifPresent(o -> labels.add(o.getOptionText()));
+                    SurveyOptionEntity option = optionsById.get(r.getOptionId());
+                    if (option != null) {
+                        labels.add(option.getOptionText());
+                    }
                 }
             }
             return String.join(",", labels);
