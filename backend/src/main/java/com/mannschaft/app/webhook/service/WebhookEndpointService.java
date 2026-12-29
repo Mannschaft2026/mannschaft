@@ -158,6 +158,7 @@ public class WebhookEndpointService {
     @Transactional
     public ApiResponse<WebhookEndpointCreatedResponse> createEndpoint(Long createdBy, CreateWebhookEndpointRequest req) {
         // 認可: 作成先スコープの ADMIN 本人のみ作成可能
+        WebhookScopeTypes.requireValidInput(req.scopeType());
         accessControlService.checkScopeAdminOnly(createdBy, req.scopeId(), req.scopeType());
 
         List<String> eventTypes = req.eventTypes() != null
@@ -212,6 +213,7 @@ public class WebhookEndpointService {
     public ApiResponse<WebhookEndpointResponse> getEndpoint(Long actorUserId, Long id) {
         // ★BOLA対策: pathのidから対象entityを先にfetchし、entity由来のscopeで認可する
         WebhookEndpointEntity entity = findEndpointOrThrow(id);
+        WebhookScopeTypes.requireValidStored(entity.getScopeType());
         accessControlService.checkScopeAdminOnly(actorUserId, entity.getScopeId(), entity.getScopeType());
 
         return ApiResponse.of(toResponses(List.of(entity)).getFirst());
@@ -227,10 +229,14 @@ public class WebhookEndpointService {
      */
     public ApiResponse<List<WebhookEndpointResponse>> listEndpoints(Long actorUserId, String scopeType, Long scopeId) {
         // 認可: 一覧取得先スコープの ADMIN 本人のみ閲覧可能（クエリ引数のscopeがそのまま照会対象）
+        WebhookScopeTypes.requireValidInput(scopeType);
         accessControlService.checkScopeAdminOnly(actorUserId, scopeId, scopeType);
 
         List<WebhookEndpointEntity> entities =
-                endpointRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNullOrderById(scopeType, scopeId);
+                endpointRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNullOrderById(scopeType, scopeId).stream()
+                        // DB の照合は完全一致でないので、保存済みの表記の違う行を除く
+                        .filter(e -> scopeType.equals(e.getScopeType()))
+                        .toList();
         return ApiResponse.of(toResponses(entities));
     }
 
@@ -255,6 +261,7 @@ public class WebhookEndpointService {
     public ApiResponse<WebhookEndpointResponse> updateEndpoint(Long actorUserId, Long id, UpdateWebhookEndpointRequest req) {
         // ★BOLA対策: pathのidから対象を先に引き、対象由来のscopeで認可する
         EndpointTarget target = findTargetOrThrow(id);
+        WebhookScopeTypes.requireValidStored(target.getScopeType());
         accessControlService.checkScopeAdminOnly(actorUserId, target.getScopeId(), target.getScopeType());
 
         // URL変更時はSSRFガードで再検証（名前解決を待つ間に行ロックを持たないよう、ロックより先に行う）
@@ -300,6 +307,7 @@ public class WebhookEndpointService {
     public void deleteEndpoint(Long actorUserId, Long id) {
         // ★BOLA対策: pathのidから対象を先に引き、対象由来のscopeで認可する
         EndpointTarget target = findTargetOrThrow(id);
+        WebhookScopeTypes.requireValidStored(target.getScopeType());
         accessControlService.checkScopeAdminOnly(actorUserId, target.getScopeId(), target.getScopeType());
 
         lockEndpointOrThrow(id).softDelete();

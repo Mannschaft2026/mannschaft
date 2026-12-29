@@ -76,6 +76,7 @@ public class WebhookDeliveryService {
         // ★BOLA対策: pathのendpointIdから対象entityを先にfetchし、entity由来のscopeで認可する
         WebhookEndpointEntity endpoint = endpointRepository.findById(endpointId)
                 .orElseThrow(() -> new BusinessException(WebhookErrorCode.WEBHOOK_001));
+        WebhookScopeTypes.requireValidStored(endpoint.getScopeType());
         accessControlService.checkScopeAdminOnly(actorUserId, endpoint.getScopeId(), endpoint.getScopeType());
 
         Page<DeliveryLogResponse> logs = deliveryLogRepository
@@ -98,10 +99,11 @@ public class WebhookDeliveryService {
                 .orElseThrow(() -> new BusinessException(WebhookErrorCode.WEBHOOK_001));
         // 削除済みの宛先は、ADMIN 本人以外には存在しないものとして扱う
         if ("DELETED".equals(target.getEndpointState())
-                && !accessControlService.canActAsScopeAdminOnly(
-                        actorUserId, target.getScopeId(), target.getScopeType())) {
+                && !(WebhookScopeTypes.isExact(target.getScopeType()) && accessControlService.canActAsScopeAdminOnly(
+                        actorUserId, target.getScopeId(), target.getScopeType()))) {
             throw new BusinessException(WebhookErrorCode.WEBHOOK_001);
         }
+        WebhookScopeTypes.requireValidStored(target.getScopeType());
         accessControlService.checkScopeAdminOnly(actorUserId, target.getScopeId(), target.getScopeType());
         if (!"ACTIVE".equals(target.getEndpointState())) {
             throw new BusinessException(WebhookErrorCode.WEBHOOK_018);

@@ -68,6 +68,7 @@ public class WebhookTestSendService {
                 .orElseThrow(() -> new BusinessException(WebhookErrorCode.WEBHOOK_001));
         String scopeType = endpoint.getScopeType();
         Long scopeId = endpoint.getScopeId();
+        WebhookScopeTypes.requireValidStored(scopeType);
         accessControlService.checkScopeAdminOnly(actorUserId, scopeId, scopeType);
         if (!rateLimiter.tryConsume(RATE_LIMIT_ZONE, "endpoint:" + endpointId, RATE_LIMIT, RATE_LIMIT_WINDOW)
                 .allowed()) {
