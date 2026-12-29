@@ -20,16 +20,18 @@ function observePosts(page: Page, path: string) {
   return requests
 }
 
-async function openAdminPage(page: Page, suffix: string, collection: string) {
+async function openAdminPage(page: Page, suffix: string, isTarget: (pathname: string) => boolean) {
   await loginViaApi(page, ADMIN, { apiBaseUrl: API })
   await page.addLocatorHandler(page.getByTestId('member-permission-setup'), async dialog => {
     await dialog.getByRole('button', { name: 'あとで決める', exact: true }).click()
   })
   const loaded = page.waitForResponse(response =>
-    new URL(response.url()).pathname === `${teamPath}/${collection}` && response.request().method() === 'GET')
+    isTarget(new URL(response.url()).pathname) && response.request().method() === 'GET')
   await page.goto(`/teams/${TEAM}/${suffix}`, { waitUntil: 'domcontentloaded' })
   await waitForHydration(page)
-  expect((await loaded).status(), 'seedの管理者権限で実BEの対象一覧を取得できる').toBe(200)
+  const response = await loaded
+  expect(response.status(), 'seedの管理者権限で実BEの対象一覧を取得できる').toBe(200)
+  return new URL(response.url()).pathname
 }
 
 async function saveEvidence(info: TestInfo, name: string, value: unknown) {
@@ -74,9 +76,10 @@ test('ZOD4-001: 登録の未同意と非同期郵便番号エラーを表示し�
 })
 
 test('ZOD4-002: テンプレートのキャンセル再表示で値をresetし、false/nullの初期値で作成できる', async ({ page }, info) => {
-  const path = `${teamPath}/form-templates`
   let ownedId: number | undefined
-  await openAdminPage(page, 'forms/templates', 'form-templates')
+  // フォームの API はチームの slug ではなく番号で呼ぶ。画面が実際に使ったパスを以降の照合に使う。
+  const path = await openAdminPage(page, 'forms/templates',
+    pathname => /^\/api\/v1\/teams\/\d+\/form-templates$/.test(pathname))
   try {
     const create = page.getByRole('button', { name: 'テンプレート作成', exact: true })
     await expect(create).toBeVisible()
@@ -86,8 +89,15 @@ test('ZOD4-002: テンプレートのキャンセル再表示で値をresetし�
     await dialog.getByPlaceholder('フォームの説明').fill('キャンセル時に破棄する説明')
     await dialog.locator('#reqApproval').check()
     await dialog.locator('#allowEdit').check()
+    // 入力があるまま閉じると破棄の確認が出る。承諾して閉じる
+    const confirms: string[] = []
+    page.once('dialog', (d) => {
+      confirms.push(d.type())
+      void d.accept()
+    })
     await dialog.getByRole('button', { name: 'キャンセル', exact: true }).click()
     await expect(dialog).not.toBeVisible()
+    expect(confirms).toEqual(['confirm'])
     await create.click()
     await expect(dialog.getByPlaceholder('フォーム名', { exact: true })).toHaveValue('')
     await expect(dialog.getByPlaceholder('フォームの説明')).toHaveValue('')
@@ -110,10 +120,9 @@ test('ZOD4-002: テンプレートのキャンセル再表示で値をresetし�
     const payload = response.request().postDataJSON() as Record<string, unknown>
     expect(payload).toMatchObject({ name, requiresApproval: false, allowEditAfterSubmit: false, fields: [] })
     expect(body.data.workflow.requiresApproval).toBe(false)
-    // FEのnullable初期値は送信本文から省略され、BEは数値の未指定を既存仕様の0へ変換する。
-    for (const key of ['maxSubmissionsPerUser', 'deadline', 'targetCount']) {
-      expect(payload).not.toHaveProperty(key)
-    }
+    // 空欄の期限は送信本文から省略し、空欄の数値（目標提出数・最大提出回数）は0（無制限）として送る。
+    expect(payload).not.toHaveProperty('deadline')
+    expect(payload).toMatchObject({ maxSubmissionsPerUser: 0, targetCount: 0 })
     expect(body.data.editPolicy).toMatchObject({ allowEditAfterSubmit: false, maxSubmissionsPerUser: 0 })
     expect(body.data.timeline.deadline).toBeNull()
     expect(body.data.stats.targetCount).toBe(0)
@@ -128,7 +137,7 @@ test('ZOD4-003: 住戸の空白必須エラーは送信せず、有効値はtrim
   const path = `${teamPath}/dwelling-units`
   const posts = observePosts(page, path)
   let ownedId: number | undefined
-  await openAdminPage(page, 'residents', 'dwelling-units')
+  await openAdminPage(page, 'residents', pathname => pathname === path)
   try {
     await page.getByTestId('dwelling-unit-create-button').click()
     const form = page.getByTestId('dwelling-unit-create-form')
