@@ -1,0 +1,11 @@
+{
+  "name": "mannschaft-early-release-ast",
+  "version": "1.0.0",
+  "description": "先行リリースの範囲外の言及の番人（scope_out_mentions.py）が JS/TS/Vue を構文解析するための依存。版は frontend/package-lock.json と同じに固定する（check_versions.mjs が検査）。",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@vue/compiler-sfc": "3.5.43",
+    "typescript": "5.9.3"
+  }
+}

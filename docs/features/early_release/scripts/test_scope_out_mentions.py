@@ -13,6 +13,7 @@ import collections
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -192,7 +193,9 @@ def build_ja(root, ja):
     build(root, files)
 
 
-class FixtureTest(unittest.TestCase):
+class FixtureBase(unittest.TestCase):
+    """Fixture のリポジトリを組む土台（試験は持たない。継承した側で同じ試験を二度走らせないため）。"""
+
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = self._tmp.name
@@ -221,6 +224,8 @@ class FixtureTest(unittest.TestCase):
     def write(self):
         som.write_ledger(self.ledger, self.scan(), som.read_ledger(self.ledger))
 
+
+class FixtureTest(FixtureBase):
     # --- 基本形 -------------------------------------------------------------------------------
 
     def test_範囲外の語の無い文言と範囲外ページの文言は数えず_既定のFixtureは権限名参照と印の漏れだけ(self):
@@ -772,22 +777,24 @@ COLLECTION_CASES = [
      "const v = t(computed(() => 'guide.title')(x))\n", {}, ["${computed(()=>'guide.title')(x)}"]),
     ("computed の中の連結",
      "const prefix = 'guide.'\nconst v = t(computed(() => prefix as string + 'intro'))\n", {"guide.intro": "試合"}, []),
-    ("読み切れない型の後ろは未解決",
-     "const prefix = 'guide.'\nconst v = t(prefix as Foo & Bar + 'intro')\n", {}, ["${prefixasFoo&Bar}intro"]),
+    # 7 回目の書き直しで TypeScript のパーサーが読む: `as Foo & Bar` の型は `+` の前で終わる（(prefix as Foo & Bar) + 'intro'）
+    ("交差型の as の後ろの連結",
+     "const prefix = 'guide.'\nconst v = t(prefix as Foo & Bar + 'intro')\n", {"guide.intro": "試合"}, []),
     ("右辺の as の後ろを切り捨ててオブジェクトを確定しない",
      # 'guide.intro' は翻訳関数に渡さない文字列として数える。cfg.key は確定しない
      "const cfg = { key: 'guide.intro' } as Cfg || other\nconst v = t(cfg.key)\n", {"guide.intro": "試合"}, ["${cfg.key}"]),
-    # --- Codex 検分 6 回目: 確定してよい文字列は許可リストの文字だけ（エスケープは復号せず未解決） ---
-    ("P2-3 \\u のエスケープ（Codex の例）", "const v = t('guide\\u002eintro')\n", {}, ["guide\\u002eintro"]),
-    ("\\x のエスケープ", "const v = t('guide\\x2eintro')\n", {}, ["guide\\x2eintro"]),
-    ("\\u{} のエスケープ", "const v = t('guide\\u{2e}intro')\n", {}, ["guide\\u{2e}intro"]),
-    ("行の継続", "const v = t('guide.\\\nintro')\n", {}, ["guide.\\\\nintro"]),
-    ("テンプレートの固定部分のエスケープ", "const v = t(`guide\\u002e${'intro'}`)\n", {}, ["guide\\u002e${'intro'}"]),
+    # --- Codex 検分 6 回目: エスケープ。6 回目は復号せず未解決にした。7 回目の書き直しで、TypeScript のパーサーが
+    #     復号した値で確定する（復号の誤りが入りえないので、`guide\u002eintro` は guide.intro として照合する） ---
+    ("P2-3 \\u のエスケープ（Codex の例）", "const v = t('guide\\u002eintro')\n", {"guide.intro": "試合"}, []),
+    ("\\x のエスケープ", "const v = t('guide\\x2eintro')\n", {"guide.intro": "試合"}, []),
+    ("\\u{} のエスケープ", "const v = t('guide\\u{2e}intro')\n", {"guide.intro": "試合"}, []),
+    ("行の継続", "const v = t('guide.\\\nintro')\n", {"guide.intro": "試合"}, []),
+    ("テンプレートの固定部分のエスケープ", "const v = t(`guide\\u002e${'intro'}`)\n", {"guide.intro": "試合"}, []),
     ("許可リストに無い文字", "const v = t('guide intro')\n", {}, ["guide intro"]),
-    ("翻訳関数に渡さない文字列のエスケープは、復号しないので動的キー",
-     "const k = 'guide\\u002eintro'\n", {}, ["<字句 復号しない文字列: guide\\u002eintro>"]),
+    ("翻訳関数に渡さない文字列のエスケープも復号した値で数える",
+     "const k = 'guide\\u002eintro'\n", {"guide.intro": "試合"}, []),
     ("キーになりえない文字を含む文字列は数えない", "const a = 'x\\n'\nconst b = '([\\\\d.]+)'\nconst c = 'guide.\\tintro'\n", {}, []),
-    ("識別子のエスケープ", "const v = \\u0074('guide.intro')\n", {"guide.intro": "試合"}, ["<字句 識別子のエスケープ>"]),
+    ("識別子のエスケープは復号した名前で翻訳関数とみなす", "const v = \\u0074('guide.intro')\n", {"guide.intro": "試合"}, []),
     ("正規表現の中の \\u は数えない", "const r = /[\\u3040-\\u9fff]+/g\n", {}, []),
     ("let の再代入があれば確定しない",
      "let k = 'guide.intro'\nk = props.k\nconst v = t(k)\n", {"guide.intro": "試合"}, ["${k}"]),
@@ -799,6 +806,31 @@ COLLECTION_CASES = [
      "const keys = ['guide.title', props.k]\nfor (const k of keys) t(k)\n", {}, ["${k}"]),
     ("文字列のキーとリテラルの値だけのオブジェクトは確定する",
      "const cfg = { 'key': 'guide.intro', n: 1 }\nconst v = t(cfg.key)\n", {"guide.intro": "試合"}, []),
+    # --- Codex 検分 7 回目: 束縛とスコープを構文木で取る ---
+    ("P2-2 正規表現の中の引用符の後ろの呼び出しを隠さない（Codex の例）",
+     "const re = /'/; const v = t('guide.intro')\n", {"guide.intro": "試合"}, []),
+    ("正規表現の中の引用符と補間の記号",
+     "const re = /[`'\"]|\\${/g\nconst v = t('guide.intro')\n", {"guide.intro": "試合"}, []),
+    ("P2-3 宣言でないループの左辺で書き換えた変数は確定しない（Codex の例）",
+     "let key = 'title'\nfor (key of ['intro']) t('guide.' + key)\n",
+     {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
+    ("for...in の左辺で書き換えた変数は確定しない",
+     "let key = 'guide.title'\nfor (key in obj) t(key)\n", {}, ["${key}"]),
+    ("P2-4 メソッドの引数は外側の同じ名前に束縛しない（Codex の例）",
+     "const key = 'guide.title'\nconst o = { foo(key) { return t(key) } }\n", {}, ["${key}"]),
+    ("P2-4 メソッドの引数の連結は先頭以外を任意の文字列にする",
+     "const key = 'title'\nconst o = { foo(key) { return t('guide.' + key) } }\n",
+     {"guide.intro": "試合", "guide.steps.step2": "共有ファイル"}, []),
+    ("ブロックの中の同じ名前の束縛は外側と別",
+     "const key = 'guide.title'\nif (x) { const key = props.k; t(key) }\n", {}, ["${key}"]),
+    ("catch の束縛は確定しない",
+     "try { f() } catch (key) { t(key) }\n", {}, ["${key}"]),
+    ("import した名前は確定しない",
+     "import { key } from './keys'\nconst v = t(key)\n", {}, ["${key}"]),
+    ("分割代入の名前は確定しない",
+     "const { key } = { key: 'guide.title' }\nconst v = t(key)\n", {}, ["${key}"]),
+    ("後置の増分で書き換えた変数は確定しない",
+     "let k = 'guide.intro'\nk++\nconst v = t(k)\n", {"guide.intro": "試合"}, ["${k}"]),
     ("te・rt・$t も翻訳関数",
      "const v = te(`${p}.x`) && rt(`${q}.y`) && $t(`${r}.z`)\n",
      {}, ["${p}.x", "${q}.y", "${r}.z"]),
@@ -819,10 +851,21 @@ TEMPLATE_CASES = [
     ("i18n-t の静的な keypath（1 語を含む）",
      '<template><i18n-t keypath="guide.intro" /><i18n-t keypath="empty" /></template>\n',
      {"guide.intro": "試合", "empty": "有料"}, []),
-    ("i18n-t の静的な keypath の文字参照は復号しない",
-     '<template><i18n-t keypath="guide&#46;intro" /></template>\n', {}, ["guide&#46;intro"]),
-    ("テンプレートの式の文字参照は復号しない",
-     '<template><p>{{ t(\'guide&#46;intro\') }}</p></template>\n', {}, ["guide&#46;intro"]),
+    # 6 回目は文字参照を復号せず未解決にした。7 回目の書き直しで、ビルドと同じ @vue/compiler-sfc が復号した値で確定する
+    ("i18n-t の静的な keypath の文字参照はコンパイラが復号した値で照合する",
+     '<template><i18n-t keypath="guide&#46;intro" /></template>\n', {"guide.intro": "試合"}, []),
+    ("テンプレートの式の文字参照もコンパイラが復号した値で照合する",
+     '<template><p>{{ t(\'guide&#46;intro\') }}</p></template>\n', {"guide.intro": "試合"}, []),
+    ("P2-3 v-for のループ変数はテンプレートの外の同じ名前と別",
+     '<script setup lang="ts">\nconst it = { k: \'guide.title\' }\n</script>\n'
+     '<template><p v-for="it in rows" :key="it.id">{{ t(it.k) }}</p></template>\n',
+     {}, ["${it.k}"]),
+    ("スロットの引数はテンプレートの外の同じ名前と別",
+     '<script setup lang="ts">\nconst it = { k: \'guide.title\' }\n</script>\n'
+     '<template><X #default="{ it }">{{ t(it.k) }}</X></template>\n',
+     {}, ["${it.k}"]),
+    ("イベントの式の中の翻訳関数",
+     '<template><button @click="msg = t(\'guide.intro\')" /></template>\n', {"guide.intro": "試合"}, []),
     ("i18n-t の束縛した keypath が解けなければ動的キー",
      '<template><i18n-t :keypath="props.k" /></template>\n',
      {}, ["${props.k}"]),
@@ -842,61 +885,75 @@ TEMPLATE_CASES = [
 ]
 
 
-NAIVE_CASES = [
-    # (名前, 本文, 期待する {(種類, 名前): 件数})。種類は call（呼び出し）・alias（別名を作る）・value（値として使う）・format（書式）
+REF_CASES = [
+    # 数え合わせの参照の分類（ast/extract.mjs の refs）。(名前, 本文, 期待する {(種類, 名前): 件数})。
+    # 種類は call（呼び出し。名前は元の関数）・alias（別名を作る。名前は別名）・value（値として使う）。
+    # 書式の関数（d・n）はメッセージのキーを取らないので数えない。
     ("コメントと文字列の中は数えない",
-     "const { t } = useI18n()\n// t('a.b')\n/* t('c') */ const s = \"t('x')\" + 't(y)'\n", {}),
+     "const { t } = useI18n()\n// t('a.b')\n/* t('c') */ const s = \"t('x')\" + 't(y)'\n", {("alias", "t"): 1}),
     ("補間の中は数える（入れ子も）",
-     "const { t, tm } = useI18n()\nconst v = `${t('a.b')} ${`${tm('c')}`}`\n", {("call", "t"): 1, ("call", "tm"): 1}),
+     "const { t, tm } = useI18n()\nconst v = `${t('a.b')} ${`${tm('c')}`}`\n",
+     {("alias", "t"): 1, ("alias", "tm"): 1, ("call", "t"): 1, ("call", "tm"): 1}),
     ("メンバー・任意呼び出し・$t・型引数",
      "const i18n = useI18n()\ni18n.t('a'); useNuxtApp().$i18n.te('b'); $t('c'); i18n.tm?.('d'); useI18n().rt(x)\n",
      {("call", "t"): 2, ("call", "te"): 1, ("call", "tm"): 1, ("call", "rt"): 1}),
-    ("任意呼び出し（関数そのもの）",
-     "const { tm } = useI18n()\ntm?.('guide'); tm<string>('x')\n", {("call", "tm"): 2}),
+    ("任意呼び出し（関数そのもの）・型引数",
+     "const { tm } = useI18n()\ntm?.('guide'); tm<string>('x')\n", {("alias", "tm"): 1, ("call", "tm"): 2}),
     ("別名は元の関数の名前で数え、別名を作る参照も数える",
      "const { tm: m, t: tr } = useI18n()\nm('a'); tr('b')\nconst msgs = m\nmsgs('c')\nconst te2 = useI18n().te\n",
      {("call", "tm"): 2, ("call", "t"): 1, ("alias", "m"): 1, ("alias", "tr"): 1, ("alias", "msgs"): 1,
       ("alias", "te2"): 1}),
     ("値としての参照（引数・戻り値・オブジェクトの値）",
      "const { t } = useI18n()\nconst i18n = useI18n()\nfoo(t)\nreturn { t }\nbar({ tr: t, i18n })\n",
-     {("value", "t"): 3, ("value", "i18n"): 1}),
+     {("alias", "t"): 1, ("value", "t"): 3, ("value", "i18n"): 1}),
     ("書式の関数（キーを取らない）とプロパティ",
-     "const { d, n, locale } = useI18n()\nd(date); n(1); locale.value\nconst i18n = useI18n()\ni18n.locale.value = 'ja'\n",
-     {("format", "d"): 1, ("format", "n"): 1}),
+     "const { d, n, locale } = useI18n()\nd(date); n(1); locale.value\nconst i18n = useI18n()\ni18n.locale.value = 'ja'\n", {}),
     ("引数や入れ子の宣言で束縛し直した同じ名前は数えない・typeof は数えない",
      "const { t, rt } = useI18n()\nconst a = items.map((t) => t.id)\nconst b = xs.find(t => t.ok)\n"
      "function f() { const t = new Date(); return t.getTime() }\nconst c = rt(x as Parameters<typeof rt>[0])\nfoo(t)\n",
-     {("call", "rt"): 1, ("value", "t"): 1}),
-    ("useI18n と無関係な同じ名前の変数は数えない",
-     "const t = 1\nfoo(t)\nconst x = { t: 2 }.t\n", {}),
+     {("alias", "t"): 1, ("alias", "rt"): 1, ("call", "rt"): 1, ("value", "t"): 1}),
+    ("useI18n と無関係な同じ名前の変数は数えない（末尾が翻訳関数の名前のメンバーは名前で別名とみなす。番人と同じく保守側）",
+     "const t = 1\nfoo(t)\nconst x = { t: 2 }.t\n", {("alias", "x"): 1}),
+    ("有無を確かめるだけの参照と代入の左辺は値として使わない",
+     "let translate: Translate | undefined\nconst i18n = useI18n()\ntranslate = i18n.t\nif (!translate) f()\n"
+     "if (translate) translate('a')\nconst ok = translate && translate('b')\n",
+     {("alias", "translate"): 1, ("call", "t"): 2}),
+    ("宣言の無い名前（テンプレートの $t）は名前で数える",
+     "$t('a'); $tm('b'); foo($te)\n", {("call", "t"): 1, ("call", "tm"): 1, ("value", "$te"): 1}),
 ]
 
 
-class NaiveCountTest(unittest.TestCase):
-    """数え合わせの素朴な走査（番人の索引の部品を使わない別の実装）。"""
+def extract_refs(code, rel="x.ts"):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, rel)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(code)
+        return som.extract([(path, rel)], {})["files"][rel]
 
-    def test_スクリプトの素朴な数え上げ(self):
-        for name, code, want in NAIVE_CASES:
+
+class ReconcileRefsTest(unittest.TestCase):
+    """数え合わせ: 翻訳関数への参照を、呼び出しの取り出しとは別の走査で数える。"""
+
+    def test_参照の分類(self):
+        for name, code, want in REF_CASES:
             with self.subTest(name=name):
-                got = collections.Counter((kind, nm) for _pos, kind, nm in som.naive_script_events(code))
-                self.assertEqual(dict(got), want)
+                got = extract_refs(code)
+                self.assertEqual(dict(collections.Counter((r["kind"], r["name"]) for r in got["refs"])), want)
+                # 番人も同じ元の関数の別名として追えている（追えなければ台帳の行になる）
+                self.assertEqual([r["name"] for r in got["refs"] if r["kind"] == "alias" and r["guard"] != r["canon"]], [])
+                # 番人の取り出しは、数えた呼び出しの位置を全て含む
+                calls = {c["pos"] for c in got["calls"]}
+                self.assertEqual([r for r in got["refs"] if r["kind"] == "call" and r["pos"] not in calls], [])
 
-    def test_テンプレートの素朴な数え上げ(self):
-        tpl = ('<!-- {{ t(\'z\') }} --><i18n-t keypath="a.b" /><i18n-t :keypath="k" />'
-               '<p :title="t(\'c\')" title="t(\'not\')">{{ $t(`${t(\'d\')}`) }} t(\'text\') {{ $tm?.(\'e\') }}</p>')
-        got = collections.Counter((kind, nm) for _pos, kind, nm in som.naive_template_events(tpl, {"t": "t"}, set()))
-        self.assertEqual(dict(got), {("keypath", "keypath"): 2, ("call", "t"): 3, ("call", "tm"): 1})
-
-    def test_数え合わせは番人の索引の部品を使わない(self):
-        code = "const { tm: messages } = useI18n()\nconst msgs = messages\nmsgs?.('guide')\n"
-        want = collections.Counter((k, n) for _p, k, n in som.naive_script_events(code))
-        for part in ("i18n_aliases", "seg_of", "top_level_split", "close_paren", "statement_end"):
-            with self.subTest(part=part), mock.patch.object(som, part, side_effect=AssertionError(part)):
-                got = collections.Counter((k, n) for _p, k, n in som.naive_script_events(code))
-                self.assertEqual(got, want)
+    def test_テンプレートの参照(self):
+        tpl = ('<template><!-- {{ t(\'z\') }} --><i18n-t keypath="a.b" /><i18n-t :keypath="k" />'
+               '<p :title="t(\'c\')" title="t(\'not\')">{{ $t(`${t(\'d\')}`) }} t(\'text\') {{ $tm?.(\'e\') }}</p></template>\n')
+        got = extract_refs(tpl, "x.vue")
+        self.assertEqual(dict(collections.Counter((r["kind"], r["name"]) for r in got["refs"])),
+                         {("call", "keypath"): 2, ("call", "t"): 3, ("call", "tm"): 1})
 
 
-class CollectionPathTest(FixtureTest):
+class CollectionPathTest(FixtureBase):
     """鍵を集める経路ごとに「展開した」か「動的キーとして台帳へ送った」かのどちらかになる（黙って捨てない）。"""
 
     def run_case(self, body, want_text, want_dynamic):
@@ -915,37 +972,31 @@ class CollectionPathTest(FixtureTest):
 
     def test_数え合わせ_番人が取りこぼした呼び出しは動的キーになる(self):
         self.page('<script setup lang="ts">\nconst { t } = useI18n()\nconst a = t(\'guide.title\')\nconst b = t(\'plain.ok\')\n</script>\n')
-        original = som.FileIndex.__init__
-
-        def lossy(this, sf, rel):
-            original(this, sf, rel)
-            if rel == F:
-                this.t_args = this.t_args[:-1]  # 番人の索引に穴がある状態を作る
-        with mock.patch.object(som.FileIndex, "__init__", lossy):
-            found = self.scan()
+        # 穴が無ければ行は出ない
+        self.assertEqual([t for (k, t) in self.scan() if k == som.KIND_DYNAMIC], [])
+        found = som.scan(self.root, rules=self.rules, fault={"rel": F, "kind": "drop-last-call"})  # 番人の索引に穴を開ける
         rows = {t: r for (k, t), r in found.items() if k == som.KIND_DYNAMIC}
         self.assertEqual(list(rows), [F + " <数え合わせ t: 番人が取りこぼした呼び出し>"])
         self.assertEqual(rows[F + " <数え合わせ t: 番人が取りこぼした呼び出し>"]["count"], 1)
-        # 穴が無ければ行は出ない
-        self.assertEqual([t for (k, t) in self.scan() if k == som.KIND_DYNAMIC], [])
 
     def test_数え合わせ_番人の別名の解決を壊しても赤になる(self):
         self.page('<script setup lang="ts">\nconst { tm: messages } = useI18n()\nconst msgs = messages\nconst v = msgs(\'guide\')\n</script>\n')
         # 壊さなければ数え合わせの行は出ない
         self.assertEqual([t for (k, t) in self.scan() if k == som.KIND_DYNAMIC], [])
-        with mock.patch.object(som, "i18n_aliases", return_value={}):
-            found = self.scan()
+        found = som.scan(self.root, rules=self.rules, fault={"rel": F, "kind": "no-aliases"})
         rows = sorted(t for (k, t) in found if k == som.KIND_DYNAMIC)
         self.assertEqual(rows, [F + " <数え合わせ tm: 番人が取りこぼした呼び出し>",
                                 F + " <数え合わせ 別名 messages: 番人が追えない>",
                                 F + " <数え合わせ 別名 msgs: 番人が追えない>"])
 
     def test_数え合わせ_番人の呼び出しの取り出しを壊しても赤になる(self):
-        self.page('<script setup lang="ts">\nconst { t } = useI18n()\nconst a = t?.(\'guide.title\')\n</script>\n')
+        self.page('<script setup lang="ts">\nconst { t } = useI18n()\nconst a = t?.(\'guide.title\')\n</script>\n'
+                  '<template><i18n-t keypath="guide.intro" /></template>\n')
         self.assertEqual([t for (k, t) in self.scan() if k == som.KIND_DYNAMIC], [])
-        with mock.patch.object(som, "CALL_RE", re.compile(r"(?!)")):
-            found = self.scan()
-        self.assertIn((som.KIND_DYNAMIC, F + " <数え合わせ t: 番人が取りこぼした呼び出し>"), found)
+        found = som.scan(self.root, rules=self.rules, fault={"rel": F, "kind": "no-calls"})
+        rows = sorted(t for (k, t) in found if k == som.KIND_DYNAMIC)
+        self.assertEqual(rows, [F + " <数え合わせ keypath: 番人が取りこぼした呼び出し>",
+                                F + " <数え合わせ t: 番人が取りこぼした呼び出し>"])
 
     def test_数え合わせ_値として渡す参照は要対応の行になる(self):
         self.page('<script setup lang="ts">\nconst { t } = useI18n()\nconst v = resolve({ t }, code)\n</script>\n')
@@ -965,16 +1016,60 @@ class CollectionPathTest(FixtureTest):
                 self.run_case(body, want_text, want_dynamic)
 
 
+class DependencyPinTest(unittest.TestCase):
+    """構文解析の依存（ast/）の版が frontend/package-lock.json と同じか（ast/check_versions.mjs）。"""
+    CHECK = os.path.join(som.AST_DIR, "check_versions.mjs")
+
+    def run_check(self, ast_spec, ast_lock, front, extra=None):
+        with tempfile.TemporaryDirectory() as root:
+            deps = {"typescript": ast_spec[0], "@vue/compiler-sfc": ast_spec[1], **(extra or {})}
+            files = {
+                "docs/features/early_release/scripts/ast/package.json": {"dependencies": deps},
+                "docs/features/early_release/scripts/ast/package-lock.json": {"packages": {
+                    "": {"dependencies": deps},
+                    "node_modules/typescript": {"version": ast_lock[0]},
+                    "node_modules/@vue/compiler-sfc": {"version": ast_lock[1]}}},
+                "frontend/package-lock.json": {"packages": {
+                    "node_modules/typescript": {"version": front[0]},
+                    "node_modules/@vue/compiler-sfc": {"version": front[1]}}},
+            }
+            build(root, {k: json.dumps(v) for k, v in files.items()})
+            return subprocess.run(["node", self.CHECK, root], capture_output=True, text=True).returncode
+
+    def test_frontend_と同じ版なら緑(self):
+        self.assertEqual(self.run_check(("5.9.3", "3.5.43"), ("5.9.3", "3.5.43"), ("5.9.3", "3.5.43")), 0)
+
+    def test_frontend_の版が上がって追従していなければ赤(self):
+        self.assertEqual(self.run_check(("5.9.3", "3.5.43"), ("5.9.3", "3.5.43"), ("5.9.4", "3.5.43")), 1)
+
+    def test_lockfile_が_package_json_と食い違えば赤(self):
+        self.assertEqual(self.run_check(("5.9.3", "3.5.43"), ("5.9.3", "3.5.44"), ("5.9.3", "3.5.43")), 1)
+
+    def test_範囲指定は赤(self):
+        self.assertEqual(self.run_check(("^5.9.3", "3.5.43"), ("5.9.3", "3.5.43"), ("5.9.3", "3.5.43")), 1)
+
+    def test_依存を足せば赤(self):
+        self.assertEqual(self.run_check(("5.9.3", "3.5.43"), ("5.9.3", "3.5.43"), ("5.9.3", "3.5.43"), {"left-pad": "1.3.0"}), 1)
+
+    def test_リポジトリの依存は_frontend_と同じ版(self):
+        proc = subprocess.run(["node", self.CHECK, som.ROOT], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+
 class RepositoryLedgerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.found = som.scan(som.ROOT)  # 実リポジトリの走査は 1 回だけ
+
     def test_凍結台帳が現在の言及と完全一致する(self):
-        found = som.scan(som.ROOT)
+        found = self.found
         new, stale = som.check(found, som.read_ledger(som.LEDGER))
         msg = ("scope-out-mentions.tsv が現在の言及と一致しない。範囲外の語は閉鎖中に出さないこと（_closed 版・出し分け）。"
                "直した行は台帳から消すこと（再生成: " + som.REGEN + "）\n")
         self.assertEqual((new, stale), ([], []), msg + "\n".join(som.describe(new, stale)))
 
     def test_展開規則の表は全て使われている(self):
-        found = som.scan(som.ROOT)
+        found = self.found
         self.assertEqual(sorted(t for (k, t) in found if k == som.KIND_STALE_RULE), [])
 
     def test_陣立て書が挙げた動的キーは展開規則の表にある(self):

@@ -1,0 +1,753 @@
+// 先行リリースの範囲外の言及の番人（scope_out_mentions.py）の JS/TS/Vue の読み手。
+//
+// 手書きの字句解析はしない。.ts は TypeScript のコンパイラ API で、.vue は @vue/compiler-sfc で SFC とテンプレートを
+// 構文解析し、テンプレートの式は script setup と同じ仮想の TS ファイルに書き出して TypeScript で読む（v-for は for...of、
+// スロットの引数は関数の引数になるので、束縛とスコープは TypeScript の型検査器の記号で正確に取れる）。
+//
+// 入力（引数で渡すファイルの JSON）: {"files": [{"path": 絶対パス, "rel": frontend/app からのパス}], "rules": {"rel\u0000式": [値]}}
+// 出力（標準出力の JSON）: {"files": {rel: {calls, refs, census, keys}}, "usedRules": ["rel\u0000式"]}
+//   calls:  翻訳関数の呼び出し [{pos, name, canon, pats|null, display, pass}]（pass は包みの中の素通し）
+//   refs:   数え合わせ用の参照 [{pos, name, kind: "call"|"value"}]（呼び出しの取り出しとは別の走査で、識別子の参照から数える）
+//   census: 翻訳関数に渡さない文字列 {strings: [値], pats: [型]}
+//
+// 値を確定してよい形（許可リスト。これ以外は未解決）:
+//   文字列・補間の無いテンプレート（中身が KEY_TEXT の文字だけ）、テンプレート・`+` の連結（先頭が解けなければ未解決、
+//   先頭以外は任意の文字列 WILD）、三項演算子・`??`・`||`（全ての枝が解けること）、括弧・`as`・`satisfies`・`!`・`<T>x`、
+//   `computed(() => 式)`・`() => 式`、名前・`名前.プロパティ`（末尾の `.value` は外す）、展開規則の表。
+//   名前は、記号の宣言が 1 つで、ファイルの中でその束縛への書き込みが初期化の 1 回だけのとき:
+//     変数（初期化子を解く）、関数の引数（関数が名前付きで、export も値渡しもされず、全ての呼び出しの引数が解けるとき。
+//     メソッド・分割代入の引数は未解決）、for...of のループ変数と配列のメソッドの要素の引数（配列が下の形のとき）。
+//   `名前.プロパティ`: 名前が const で、参照が全て読み出しで、初期化子が許可リストの形のオブジェクトのリテラル（全ての
+//     プロパティが `識別子か文字列: リテラルの値`）か、その配列の要素（ループ変数）。ファイルの中にそのプロパティへの代入が
+//     あれば未解決。
+import fs from "node:fs";
+import ts from "typescript";
+import { parse as parseSfc } from "@vue/compiler-sfc";
+
+const T_CALLS = new Set(["t", "$t", "te", "$te", "tm", "$tm", "tc", "$tc", "rt", "$rt"]);
+const CANONICAL = { $t: "t", tc: "t", $tc: "t", $te: "te", $tm: "tm", $rt: "rt" };
+const canonical = (n) => CANONICAL[n] ?? n;
+const I18N_PROPS = new Set(["t", "te", "tm", "tc", "rt", "$t", "$te", "$tm", "$tc", "$rt"]);
+const I18N_TYPES = new Set(["Translate", "ComposerTranslation"]);
+const KEYPATH = "__KEYPATH__";
+const WILD = "\u0003";
+const MAX_COMBOS = 2000;
+const KEY_TEXT = /^[A-Za-z0-9_.\-]*$/;
+const ELEMENT_METHODS = { map: [0], flatMap: [0], forEach: [0], filter: [0], find: [0], findLast: [0], findIndex: [0],
+  some: [0], every: [0], sort: [0, 1], reduce: [1] };
+const READ_METHODS = new Set(["map", "flatMap", "forEach", "filter", "find", "findLast", "findIndex", "some", "every",
+  "includes", "indexOf", "slice", "concat", "join", "length", "at", "entries", "keys", "values", "reduce"]);
+
+const input = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const rules = new Map(Object.entries(input.rules ?? {}));
+const usedRules = new Set();
+
+// ---------------------------------------------------------------------------------------------
+// .vue → 仮想の TS ファイル
+// ---------------------------------------------------------------------------------------------
+
+function vueToTs(text, path) {
+  const { descriptor, errors } = parseSfc(text, { filename: path, ignoreEmpty: false });
+  if (errors.length) throw new Error(`SFC を構文解析できない: ${path}: ${errors[0].message ?? errors[0]}`);
+  const parts = [];
+  for (const block of [descriptor.script, descriptor.scriptSetup]) if (block) parts.push(block.content);
+  const statics = [];
+  if (descriptor.template?.ast) {
+    const out = [];
+    for (const child of descriptor.template.ast.children) emitNode(child, out, statics);
+    parts.push(`\n;function __template__() {\n${out.join("\n")}\n}\n`);
+  }
+  return { code: parts.join("\n;\n"), statics };
+}
+
+function emitNode(node, out, statics) {
+  // 1: 要素, 5: {{ }}, 11/9/10: v-for / v-if の構造（解析のみの AST では要素に付く）
+  if (node.type === 5) { out.push(`(${node.content.content});`); return; }
+  if (node.type !== 1) return;
+  const inner = [];
+  let vfor = null;
+  let slot = null;
+  for (const p of node.props) {
+    if (p.type === 6) {
+      const value = p.value ? p.value.content : "";
+      if (p.name === "keypath") inner.push(`${KEYPATH}(${JSON.stringify(value)});`);
+      else statics.push(value);
+      continue;
+    }
+    // 7: ディレクティブ
+    const exp = p.exp ? p.exp.content : null;
+    if (p.name === "for") { vfor = p; continue; }
+    if (p.name === "slot") { slot = p; continue; }
+    if (exp === null) continue;
+    const arg = p.arg && p.arg.type === 4 && p.arg.isStatic ? p.arg.content : null;
+    if (p.name === "bind" && arg === "keypath") inner.push(`${KEYPATH}(${exp});`);
+    else if (p.name === "on") inner.push(`(($event: any) => { ${exp}\n});`);
+    else inner.push(`(${exp});`);
+  }
+  for (const c of node.children) emitNode(c, inner, statics);
+  let body = inner.join("\n");
+  if (slot) body = `((${slot.exp ? slot.exp.content : ""}) => {\n${body}\n});`;
+  if (vfor) {
+    const r = vfor.forParseResult;
+    const src = r?.source?.content ?? "undefined";
+    const value = r?.value?.content;
+    const rest = [r?.key?.content, r?.index?.content].filter(Boolean);
+    const head = value ? `for (const ${value} of (${src})) {` : `for (const __v of (${src})) {`;
+    body = `${head}\n${rest.map((n) => `let ${n}: any;`).join("\n")}\n${body}\n}`;
+  }
+  out.push(body);
+}
+
+// ---------------------------------------------------------------------------------------------
+// TypeScript のプログラム（1 回で全ファイル。型の解決はしない: noLib・noResolve）
+// ---------------------------------------------------------------------------------------------
+
+const sources = new Map();  // 仮想のファイル名 → {rel, code, statics}
+for (const f of input.files) {
+  const text = fs.readFileSync(f.path, "utf8");
+  let entry;
+  if (f.path.endsWith(".vue")) entry = { rel: f.rel, ...vueToTs(text, f.path) };
+  else entry = { rel: f.rel, code: text, statics: [] };
+  // どのファイルもモジュールにする（スクリプトのままだと、ファイルをまたいだ大域の名前に束縛されてしまう）
+  entry.code += "\n;export {};\n";
+  sources.set(`/v/${f.rel}.ts`, entry);
+}
+const options = { noLib: true, noResolve: true, target: ts.ScriptTarget.Latest, allowJs: true, types: [],
+  jsx: ts.JsxEmit.Preserve };
+const host = ts.createCompilerHost(options);
+host.getSourceFile = (name, lang) => {
+  const e = sources.get(name);
+  return e ? ts.createSourceFile(name, e.code, lang, true, ts.ScriptKind.TS) : undefined;
+};
+host.fileExists = (name) => sources.has(name);
+host.readFile = (name) => sources.get(name)?.code;
+const program = ts.createProgram([...sources.keys()], options, host);
+const checker = program.getTypeChecker();
+
+// ---------------------------------------------------------------------------------------------
+// 1 つのファイル
+// ---------------------------------------------------------------------------------------------
+
+const isFn = (n) => ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n) ||
+  ts.isMethodDeclaration(n) || ts.isConstructorDeclaration(n) || ts.isGetAccessor(n) || ts.isSetAccessor(n);
+
+function strip(n) {
+  while (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isSatisfiesExpression(n) ||
+         ts.isNonNullExpression(n) || ts.isTypeAssertionExpression(n)) n = n.expression;
+  return n;
+}
+
+function symbolOf(id) {
+  if (ts.isShorthandPropertyAssignment(id.parent) && id.parent.name === id) {
+    return checker.getShorthandAssignmentValueSymbol(id.parent);
+  }
+  return checker.getSymbolAtLocation(id);
+}
+
+function analyzeFile(sf, rel) {
+  const text = sf.text;
+  const diags = sf.parseDiagnostics ?? [];
+  if (diags.length) {
+    const d = diags[0];
+    const pos = d.start ?? 0;
+    throw new Error(`構文解析できない: ${rel}: ${ts.flattenDiagnosticMessageText(d.messageText, " ")}` +
+      ` 付近: ${JSON.stringify(text.slice(Math.max(0, pos - 40), pos + 40))}`);
+  }
+  // 識別子の参照を記号ごとに集める
+  const refs = new Map();  // symbol → [Identifier]
+  const idents = [];
+  const visit = (n) => {
+    if (ts.isIdentifier(n)) {
+      idents.push(n);
+      const s = symbolOf(n);
+      if (s) { if (!refs.has(s)) refs.set(s, []); refs.get(s).push(n); }
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  const assignedProps = new Set();
+  const walkProps = (n) => {
+    if (ts.isPropertyAccessExpression(n) && isWriteTarget(n)) assignedProps.add(n.name.text);
+    if (ts.isElementAccessExpression(n) && isWriteTarget(n) && ts.isStringLiteralLike(n.argumentExpression)) {
+      assignedProps.add(n.argumentExpression.text);
+    }
+    ts.forEachChild(n, walkProps);
+  };
+  walkProps(sf);
+
+  const declOf = (s) => (s && s.declarations && s.declarations.length === 1 ? s.declarations[0] : null);
+  const isDeclName = (id) => {
+    const p = id.parent;
+    return (p.name === id && (ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isBindingElement(p) ||
+      ts.isFunctionDeclaration(p) || ts.isFunctionExpression(p) || ts.isClassDeclaration(p) ||
+      ts.isImportSpecifier(p) || ts.isImportClause(p) || ts.isNamespaceImport(p) || ts.isMethodDeclaration(p) ||
+      ts.isPropertyDeclaration(p) || ts.isPropertyAssignment(p) || ts.isPropertySignature(p) ||
+      ts.isMethodSignature(p) || ts.isTypeAliasDeclaration(p) || ts.isInterfaceDeclaration(p) ||
+      ts.isEnumDeclaration(p) || ts.isEnumMember(p) || ts.isGetAccessor(p) || ts.isSetAccessor(p))) ||
+      (ts.isBindingElement(p) && p.propertyName === id) || (ts.isImportSpecifier(p) && p.propertyName === id);
+  };
+  const writesOf = (s) => (refs.get(s) ?? []).filter((id) => !isDeclName(id) && isWriteTarget(id));
+  const exported = (decl) => {
+    let n = decl;
+    while (n && !ts.isVariableStatement(n) && !ts.isFunctionDeclaration(n) && !ts.isSourceFile(n)) n = n.parent;
+    return !!(n && n.modifiers && n.modifiers.some((m) => m.kind === ts.SyntaxKind.ExportKeyword));
+  };
+
+  // --- 翻訳関数・i18n のオブジェクトの出所 -------------------------------------------------
+  const funcs = new Map();  // symbol → canon
+  const objs = new Set();   // symbol
+  const nuxts = new Set();  // useNuxtApp() の戻り値の symbol
+  const passthrough = new Set();  // 包みの中の素通しの呼び出しの位置
+  const isCall = (n, name) => ts.isCallExpression(n) && ts.isIdentifier(strip(n.expression)) && strip(n.expression).text === name;
+  const isObjExpr = (e) => {
+    e = strip(e);
+    if (isCall(e, "useI18n")) return true;
+    if (ts.isIdentifier(e)) { const s = symbolOf(e); return (s && objs.has(s)) || (!s && e.text === "$i18n"); }
+    if (ts.isPropertyAccessExpression(e) && e.name.text === "$i18n") {
+      const o = strip(e.expression);
+      if (isCall(o, "useNuxtApp") || o.kind === ts.SyntaxKind.ThisKeyword) return true;
+      if (ts.isIdentifier(o)) { const s = symbolOf(o); return !!(s && nuxts.has(s)); }
+    }
+    return false;
+  };
+  const funcOf = (e) => {  // 式が翻訳関数なら canon、そうでなければ null
+    e = strip(e);
+    if (ts.isIdentifier(e)) {
+      const s = symbolOf(e);
+      if (s && funcs.has(s)) return funcs.get(s);
+      return T_CALLS.has(e.text) ? canonical(e.text) : null;  // 翻訳関数の名前なら束縛によらず翻訳関数とみなす（保守側）
+    }
+    // `i18n.t`・`this.$t` など、末尾が翻訳関数の名前のもの（保守側）
+    if (ts.isPropertyAccessExpression(e) && T_CALLS.has(e.name.text)) return canonical(e.name.text);
+    return null;
+  };
+  // 型が Translate / ComposerTranslation（`| undefined` などとの合併も含む）
+  const i18nType = (t) => !!t && ((ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName) && I18N_TYPES.has(t.typeName.text)) ||
+    (ts.isUnionTypeNode(t) && t.types.some(i18nType)) || (ts.isParenthesizedTypeNode(t) && i18nType(t.type)));
+  const typedI18n = (node) => i18nType(node.type);
+  const fault = input.fault && input.fault.rel === rel ? input.fault.kind : null;
+  let grown = fault !== "no-aliases";
+  for (let round = 0; grown && round < 8; round++) {
+    grown = false;
+    const add = (id, canon) => {
+      const s = symbolOf(id);
+      if (s && funcs.get(s) !== canon) { funcs.set(s, canon); grown = true; }
+    };
+    const addObj = (id, set = objs) => {
+      const s = symbolOf(id);
+      if (s && !set.has(s)) { set.add(s); grown = true; }
+    };
+    const scan = (n) => {
+      if (ts.isVariableDeclaration(n) && n.initializer) {
+        const init = n.initializer;
+        if (ts.isIdentifier(n.name)) {
+          if (isCall(strip(init), "useNuxtApp")) addObj(n.name, nuxts);
+          else if (isObjExpr(init)) addObj(n.name);
+          else if (!ts.isCallExpression(strip(init))) { const c = funcOf(init); if (c) add(n.name, c); }
+        } else if (ts.isObjectBindingPattern(n.name)) {
+          const fromObj = isObjExpr(init);
+          const fromNuxt = isCall(strip(init), "useNuxtApp") ||
+            (ts.isIdentifier(strip(init)) && nuxts.has(symbolOf(strip(init))));
+          for (const el of n.name.elements) {
+            if (!ts.isIdentifier(el.name) || el.dotDotDotToken) continue;
+            const prop = el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName.text : el.name.text;
+            if (fromObj && I18N_PROPS.has(prop)) add(el.name, canonical(prop));
+            if (fromNuxt && prop === "$i18n") addObj(el.name);
+          }
+        }
+      }
+      if ((ts.isParameter(n) || ts.isVariableDeclaration(n)) && ts.isIdentifier(n.name) && typedI18n(n)) add(n.name, "t");
+      // 代入: `x = i18n.t`
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left)) {
+        const c = funcOf(n.right);
+        if (c && !ts.isCallExpression(strip(n.right))) add(n.left, c);
+      }
+      // 包み: `const W = (P, ...) => 翻訳関数(P, ...)` / `function W(P, ...) { return 翻訳関数(P, ...) }`
+      const wrap = wrapperOf(n);
+      if (wrap) {
+        const { nameId, call, canon } = wrap;
+        const s = symbolOf(nameId);
+        const uses = (refs.get(s) ?? []).filter((id) => id !== nameId);
+        const onlyCalls = uses.every((id) => ts.isCallExpression(id.parent) && id.parent.expression === id);
+        if (s && onlyCalls && !exported(nameId.parent) && s.declarations.length === 1) {
+          if (funcs.get(s) !== canon) { funcs.set(s, canon); grown = true; }
+          passthrough.add(call.getStart(sf));
+        }
+      }
+      ts.forEachChild(n, scan);
+    };
+    scan(sf);
+  }
+  function wrapperOf(n) {
+    let nameId = null, fn = null;
+    if (ts.isFunctionDeclaration(n) && n.name) { nameId = n.name; fn = n; }
+    else if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer &&
+             (ts.isArrowFunction(n.initializer) || ts.isFunctionExpression(n.initializer))) { nameId = n.name; fn = n.initializer; }
+    if (!fn || !fn.parameters.length || !ts.isIdentifier(fn.parameters[0].name)) return null;
+    let body = fn.body;
+    if (body && ts.isBlock(body)) {
+      if (body.statements.length !== 1 || !ts.isReturnStatement(body.statements[0])) return null;
+      body = body.statements[0].expression;
+    }
+    if (!body) return null;
+    const call = strip(body);
+    if (!ts.isCallExpression(call) || !call.arguments.length) return null;
+    const arg = call.arguments[0];
+    if (!ts.isIdentifier(arg) || symbolOf(arg) !== symbolOf(fn.parameters[0].name)) return null;
+    const canon = funcOf(call.expression);
+    return canon ? { nameId, call, canon } : null;
+  }
+
+  // --- 値の解決 -----------------------------------------------------------------------------
+  const resolve = (node, seen) => {
+    node = strip(node);
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      return KEY_TEXT.test(node.text) ? [node.text] : null;
+    }
+    if (ts.isTemplateExpression(node) || (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken)) {
+      return concat(pieces(node), seen);
+    }
+    if (ts.isConditionalExpression(node)) return union([node.whenTrue, node.whenFalse], seen);
+    if (ts.isBinaryExpression(node) && (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
+        node.operatorToken.kind === ts.SyntaxKind.BarBarToken)) return union([node.left, node.right], seen);
+    if (ts.isArrowFunction(node) && !node.parameters.length && !ts.isBlock(node.body)) return resolve(node.body, seen);
+    if (ts.isCallExpression(node) && isCall(node, "computed") && node.arguments.length === 1) {
+      const a = strip(node.arguments[0]);
+      if (ts.isArrowFunction(a) && !a.parameters.length && !ts.isBlock(a.body)) return resolve(a.body, seen);
+      return null;
+    }
+    return concat([{ expr: node }], seen);
+  };
+  const union = (nodes, seen) => {
+    const out = new Set();
+    for (const n of nodes) {
+      const r = resolve(n, seen);
+      if (r === null) return null;
+      r.forEach((x) => out.add(x));
+    }
+    return [...out].sort();
+  };
+  function pieces(node) {
+    node = strip(node);
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      return [...pieces(node.left), ...pieces(node.right)];
+    }
+    if (ts.isTemplateExpression(node)) {
+      const out = [{ lit: node.head.text }];
+      for (const span of node.templateSpans) { out.push({ expr: span.expression }); out.push({ lit: span.literal.text }); }
+      return out.filter((p) => p.expr || p.lit !== "");
+    }
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return [{ lit: node.text }];
+    return [{ expr: node }];
+  }
+  function concat(ps, seen) {
+    const alts = [];
+    let first = true;
+    for (const p of ps) {
+      if (p.expr === undefined) {
+        if (!KEY_TEXT.test(p.lit)) return null;
+        alts.push([p.lit]);
+      } else {
+        let v = placeholder(p.expr, seen);
+        if (v === null) { if (first) return null; v = [WILD]; }
+        alts.push(v);
+      }
+      first = false;
+    }
+    let total = 1;
+    for (const a of alts) total *= Math.max(1, a.length);
+    const use = total > MAX_COMBOS ? alts.map((a) => (a.length === 1 ? a : [WILD])) : alts;
+    let acc = [""];
+    for (const a of use) { const next = []; for (const x of acc) for (const y of a) next.push(x + y); acc = next; }
+    return [...new Set(acc)].sort();
+  }
+  function placeholder(expr, seen) {
+    const key = expr.getText(sf).replace(/\s+/g, "");
+    const rk = `${rel}\u0000${key}`;
+    if (rules.has(rk)) { usedRules.add(rk); return rules.get(rk).map(String); }
+    if (seen.has(expr)) return null;
+    seen = new Set(seen).add(expr);
+    const e = strip(expr);
+    if (e !== expr || ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e) || ts.isTemplateExpression(e) ||
+        ts.isBinaryExpression(e) || ts.isConditionalExpression(e) || ts.isCallExpression(e) || ts.isArrowFunction(e)) {
+      if (!ts.isIdentifier(e) && !ts.isPropertyAccessExpression(e)) {
+        if (ts.isCallExpression(e) && !isCall(e, "computed")) return null;
+        if (ts.isBinaryExpression(e) && ![ts.SyntaxKind.PlusToken, ts.SyntaxKind.QuestionQuestionToken,
+          ts.SyntaxKind.BarBarToken].includes(e.operatorToken.kind)) return null;
+        return resolve(e, seen);
+      }
+    }
+    const chain = memberChain(e);
+    if (!chain) return null;
+    if (chain.length > 1 && chain[chain.length - 1].text === "value") chain.pop();
+    if (chain.length === 1) return nameValues(chain[0], seen);
+    if (chain.length === 2) {
+      const objsrc = objectSources(chain[0], seen);
+      return objsrc === null ? null : propValues(objsrc, chain[1].text, seen);
+    }
+    return null;
+  }
+  function memberChain(e) {  // a / a.b / a?.b → [Identifier...]
+    const out = [];
+    while (ts.isPropertyAccessExpression(e)) { out.unshift(e.name); e = strip(e.expression); }
+    if (!ts.isIdentifier(e)) return null;
+    out.unshift(e);
+    return out;
+  }
+  function nameValues(id, seen) {
+    const s = symbolOf(id);
+    const d = declOf(s);
+    if (!d || writesOf(s).length) return null;
+    if (ts.isVariableDeclaration(d) && ts.isIdentifier(d.name)) {
+      const loop = d.parent && d.parent.parent;
+      if (loop && ts.isForOfStatement(loop) && loop.initializer === d.parent) {
+        const els = arrayElements(loop.expression);
+        return els === null ? null : union(els, seen);
+      }
+      if (loop && ts.isForInStatement(loop)) return null;
+      return d.initializer ? resolve(d.initializer, seen) : null;
+    }
+    if (ts.isParameter(d) && ts.isIdentifier(d.name) && !d.dotDotDotToken) {
+      const fn = d.parent;
+      const index = fn.parameters.indexOf(d);
+      const el = elementParam(fn, index);
+      if (el !== undefined) return el === null ? null : union(el, seen);
+      const callers = callSites(fn);
+      if (!callers || !callers.length) return null;
+      const args = [];
+      for (const c of callers) { if (c.arguments.length <= index || c.arguments.slice(0, index + 1).some(ts.isSpreadElement)) return null; args.push(c.arguments[index]); }
+      return union(args, seen);
+    }
+    return null;
+  }
+  function elementParam(fn, index) {  // 配列のメソッドに渡した関数の要素の引数 → 要素の一覧 / null（解けない）/ undefined（該当しない）
+    if (!(ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) return undefined;
+    const call = fn.parent;
+    if (!ts.isCallExpression(call) || call.arguments[0] !== fn) return undefined;
+    const callee = strip(call.expression);
+    if (!ts.isPropertyAccessExpression(callee) || !(callee.name.text in ELEMENT_METHODS)) return undefined;
+    if (!ELEMENT_METHODS[callee.name.text].includes(index)) return undefined;
+    return arrayElements(callee.expression);
+  }
+  function callSites(fn) {  // 名前付きの関数の全ての呼び出し。値として使う・export しているなら null
+    let nameId = null;
+    if (ts.isFunctionDeclaration(fn) && fn.name) nameId = fn.name;
+    else if ((ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) && ts.isVariableDeclaration(fn.parent) &&
+             fn.parent.initializer === fn && ts.isIdentifier(fn.parent.name)) nameId = fn.parent.name;
+    if (!nameId) return null;
+    const s = symbolOf(nameId);
+    if (!s || s.declarations.length !== 1 || exported(nameId.parent) || writesOf(s).length) return null;
+    const out = [];
+    for (const id of refs.get(s) ?? []) {
+      if (id === nameId) continue;
+      if (!(ts.isCallExpression(id.parent) && id.parent.expression === id)) return null;
+      out.push(id.parent);
+    }
+    return out;
+  }
+  function frozenConst(id) {  // 変更の可能性が無いと示せる const の初期化子
+    const s = symbolOf(id);
+    const d = declOf(s);
+    if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || !d.initializer) return null;
+    if (!(d.parent.flags & ts.NodeFlags.Const)) return null;
+    for (const r of refs.get(s) ?? []) {
+      if (r === d.name) continue;
+      if (!readOnlyRef(r)) return null;
+    }
+    return d.initializer;
+  }
+  function readOnlyRef(r) {
+    while (ts.isParenthesizedExpression(r.parent) || ts.isAsExpression(r.parent) || ts.isSatisfiesExpression(r.parent) ||
+           ts.isNonNullExpression(r.parent)) r = r.parent;
+    const p = r.parent;
+    if (ts.isPropertyAccessExpression(p) && p.expression === r) {
+      if (isWriteTarget(p)) return false;
+      const gp = p.parent;
+      if (ts.isCallExpression(gp) && gp.expression === p) return READ_METHODS.has(p.name.text);
+      return true;
+    }
+    if (ts.isElementAccessExpression(p) && p.expression === r) return !isWriteTarget(p);
+    if (ts.isForOfStatement(p) && p.expression === r) return true;
+    if (ts.isSpreadElement(p)) return true;
+    return false;
+  }
+  function literalValue(n) {
+    n = strip(n);
+    if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isNumericLiteral(n)) return true;
+    if ([ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword, ts.SyntaxKind.NullKeyword].includes(n.kind)) return true;
+    if (ts.isIdentifier(n) && n.text === "undefined") return true;
+    if (ts.isPrefixUnaryExpression(n) && n.operator === ts.SyntaxKind.MinusToken && ts.isNumericLiteral(n.operand)) return true;
+    if (ts.isObjectLiteralExpression(n)) return literalObject(n) !== null;
+    if (ts.isArrayLiteralExpression(n)) return literalArray(n) !== null;
+    return false;
+  }
+  function unwrapInit(n) {
+    n = strip(n);
+    while (ts.isCallExpression(n) && ts.isIdentifier(n.expression) &&
+           ["computed", "ref", "shallowRef", "readonly", "reactive"].includes(n.expression.text) && n.arguments.length === 1) {
+      let a = strip(n.arguments[0]);
+      if (ts.isArrowFunction(a) && !a.parameters.length && !ts.isBlock(a.body)) a = strip(a.body);
+      n = a;
+    }
+    return n;
+  }
+  function literalObject(n) {
+    n = unwrapInit(n);
+    if (!ts.isObjectLiteralExpression(n)) return null;
+    const out = new Map();
+    for (const p of n.properties) {
+      if (!ts.isPropertyAssignment(p)) return null;  // 展開・短縮形・メソッド・getter / setter
+      let k;
+      if (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) k = p.name.text;
+      else return null;  // 計算したキー・数のキー
+      if (out.has(k) || !literalValue(p.initializer)) return null;
+      out.set(k, p.initializer);
+    }
+    return out;
+  }
+  function literalArray(n) {
+    n = unwrapInit(n);
+    if (!ts.isArrayLiteralExpression(n)) return null;
+    const out = [];
+    for (const e of n.elements) {
+      if (ts.isSpreadElement(e) || ts.isOmittedExpression(e) || !literalValue(e)) return null;
+      out.push(e);
+    }
+    return out;
+  }
+  function arrayElements(expr) {
+    expr = strip(expr);
+    if (ts.isArrayLiteralExpression(expr)) return literalArray(expr);
+    if (ts.isIdentifier(expr)) { const init = frozenConst(expr); return init ? literalArray(init) : null; }
+    return null;
+  }
+  function objectSources(id, seen) {
+    const init = frozenConst(id);
+    if (init) { const o = literalObject(init); return o ? [o] : null; }
+    const s = symbolOf(id);
+    const d = declOf(s);
+    if (!d) return null;
+    let els = null;
+    if (ts.isVariableDeclaration(d) && ts.isIdentifier(d.name) && ts.isForOfStatement(d.parent.parent) &&
+        d.parent.parent.initializer === d.parent && !writesOf(s).length && (refs.get(s) ?? []).every((r) => r === d.name || readOnlyRef(r))) {
+      els = arrayElements(d.parent.parent.expression);
+    } else if (ts.isParameter(d) && ts.isIdentifier(d.name) && !writesOf(s).length &&
+               (refs.get(s) ?? []).every((r) => r === d.name || readOnlyRef(r))) {
+      const el = elementParam(d.parent, d.parent.parameters.indexOf(d));
+      els = el === undefined ? null : el;
+    }
+    if (!els) return null;
+    const out = [];
+    for (const e of els) { const o = literalObject(e); if (!o) return null; out.push(o); }
+    return out;
+  }
+  function propValues(objsrc, prop, seen) {
+    if (assignedProps.has(prop)) return null;
+    const out = new Set();
+    for (const o of objsrc) {
+      if (!o.has(prop)) return null;
+      const r = resolve(o.get(prop), seen);
+      if (r === null) return null;
+      r.forEach((x) => out.add(x));
+    }
+    return [...out].sort();
+  }
+
+  // --- 翻訳関数の呼び出し（取り出し） -------------------------------------------------------
+  const calls = [];
+  const census = { strings: [], pats: [] };
+  const collect = (n) => {
+    if (ts.isCallExpression(n) && n.arguments.length && !ts.isSpreadElement(n.arguments[0])) {
+      const callee = strip(n.expression);
+      let canon = null, name = null;
+      if (ts.isIdentifier(callee) && callee.text === KEYPATH) { canon = "keypath"; name = "keypath"; }
+      else { canon = funcOf(callee); name = ts.isIdentifier(callee) ? callee.text : callee.name?.text; }
+      if (canon) {
+        const pos = n.getStart(sf);
+        const arg = n.arguments[0];
+        if (passthrough.has(pos)) calls.push({ pos, name, canon, pats: null, display: display(arg), pass: true });
+        else calls.push({ pos, name, canon, pats: resolve(arg, new Set()), display: display(arg), pass: false });
+      }
+    }
+    if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) census.strings.push(n.text);
+    if (ts.isTemplateExpression(n)) {
+      const pats = resolve(n, new Set());
+      if (pats) census.pats.push(...pats);
+    }
+    ts.forEachChild(n, collect);
+  };
+  collect(sf);
+
+  // --- 数え合わせ（取り出しとは別の走査） ---------------------------------------------------
+  // 翻訳関数の出所を、上の funcs / objs とは別に素朴に追う（taint）: 翻訳関数の名前・`x.t` などの末尾が翻訳関数の名前の
+  // メンバー・分割代入で翻訳関数の名前のプロパティを受け取った名前・それらを代入した名前・型が Translate の名前。
+  // i18n のオブジェクト: useI18n() の戻り値・`$i18n`・それを代入した名前。参照ごとに、呼び出し（同じ位置の calls が要る）・
+  // 別名（番人の funcs が同じ元の関数として追えていること）・値として使う（常に要対応）に分ける。
+  const fTaint = new Map();  // symbol → 元の名前
+  const oTaint = new Set();
+  const isI18nObjNaive = (e) => {
+    e = strip(e);
+    if (ts.isCallExpression(e) && ts.isIdentifier(strip(e.expression)) && strip(e.expression).text === "useI18n") return true;
+    if (ts.isPropertyAccessExpression(e) && e.name.text === "$i18n") return true;
+    if (ts.isIdentifier(e)) { const s = symbolOf(e); return e.text === "$i18n" || (!!s && oTaint.has(s)); }
+    return false;
+  };
+  const fSource = (e) => {  // 式が翻訳関数への参照なら元の名前
+    e = strip(e);
+    if (ts.isIdentifier(e)) {
+      const s = symbolOf(e);
+      if (s && s.declarations && s.declarations.length) return fTaint.get(s) ?? null;
+      return T_CALLS.has(e.text) ? e.text : null;
+    }
+    if (ts.isPropertyAccessExpression(e) && T_CALLS.has(e.name.text)) return e.name.text;
+    return null;
+  };
+  for (let changed = true, round = 0; changed && round < 8; round++) {
+    changed = false;
+    const mark = (id, name) => { const s = symbolOf(id); if (s && fTaint.get(s) !== name) { fTaint.set(s, name); changed = true; } };
+    const walk = (n) => {
+      if (ts.isVariableDeclaration(n) && n.initializer) {
+        if (ts.isIdentifier(n.name)) {
+          const src = fSource(n.initializer);
+          if (src) mark(n.name, src);
+          if (isI18nObjNaive(n.initializer)) { const s = symbolOf(n.name); if (s && !oTaint.has(s)) { oTaint.add(s); changed = true; } }
+        }
+      }
+      if (ts.isBindingElement(n) && ts.isIdentifier(n.name) && !n.dotDotDotToken) {
+        const prop = n.propertyName && ts.isIdentifier(n.propertyName) ? n.propertyName.text : n.name.text;
+        if (T_CALLS.has(prop) && ts.isObjectBindingPattern(n.parent)) mark(n.name, prop);
+      }
+      if ((ts.isParameter(n) || ts.isVariableDeclaration(n)) && ts.isIdentifier(n.name) && typedI18n(n)) mark(n.name, "t");
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left)) {
+        const src = fSource(n.right);
+        if (src) mark(n.left, src);
+      }
+      ts.forEachChild(n, walk);
+    };
+    walk(sf);
+  }
+  const refRows = [];
+  const exprName = (e) => {
+    e = strip(e);
+    if (ts.isCallExpression(e)) e = strip(e.expression);
+    if (ts.isIdentifier(e)) return e.text;
+    if (e.kind === ts.SyntaxKind.ThisKeyword) return "this";
+    if (ts.isPropertyAccessExpression(e)) return e.name.text;
+    return "式";
+  };
+  const classify = (ref, name, canonName) => {  // ref は識別子かメンバーの式
+    let c = ref;
+    while (ts.isParenthesizedExpression(c.parent) || ts.isNonNullExpression(c.parent) || ts.isAsExpression(c.parent) ||
+           ts.isSatisfiesExpression(c.parent)) c = c.parent;
+    const p = c.parent;
+    if (ts.isCallExpression(p) && p.expression === c) {
+      if (p.arguments.length) refRows.push({ pos: p.getStart(sf), name: canonical(canonName), kind: "call" });
+      return;
+    }
+    // 型・有無を確かめるだけ（typeof・!・if や三項演算子の条件・&& の左辺）と、代入の左辺
+    if (ts.isTypeOfExpression(p)) return;
+    if (ts.isPrefixUnaryExpression(p) && p.operator === ts.SyntaxKind.ExclamationToken) return;
+    if ((ts.isIfStatement(p) || ts.isWhileStatement(p) || ts.isConditionalExpression(p)) &&
+        (p.expression === c || p.condition === c)) return;
+    if (ts.isBinaryExpression(p) && p.left === c && (p.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
+        p.operatorToken.kind === ts.SyntaxKind.EqualsToken)) return;
+    if (ts.isBinaryExpression(p) && p.right === c && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(p.left)) {
+      refRows.push({ pos: p.left.getStart(sf), name: p.left.text, kind: "alias", canon: canonical(canonName), guard: funcOf(p.left) });
+      return;
+    }
+    if (ts.isVariableDeclaration(p) && p.initializer === c && ts.isIdentifier(p.name)) {
+      refRows.push({ pos: p.name.getStart(sf), name: p.name.text, kind: "alias", canon: canonical(canonName), guard: funcOf(p.name) });
+      return;
+    }
+    refRows.push({ pos: ref.getStart(sf), name, kind: "value" });
+  };
+  const isPropName = (id) => {
+    const p = id.parent;
+    return (ts.isPropertyAccessExpression(p) && p.name === id) || (ts.isQualifiedName(p) && p.right === id) ||
+      ts.isTypeReferenceNode(p) || ts.isTypeQueryNode(p);
+  };
+  const refWalk = (n) => {
+    if (ts.isBindingElement(n) && ts.isIdentifier(n.name) && fTaint.has(symbolOf(n.name))) {
+      const s = symbolOf(n.name);
+      refRows.push({ pos: n.name.getStart(sf), name: n.name.text, kind: "alias", canon: canonical(fTaint.get(s)), guard: funcOf(n.name) });
+    }
+    if (ts.isPropertyAccessExpression(n) && T_CALLS.has(n.name.text)) {
+      classify(n, `${exprName(n.expression)}.${n.name.text}`, n.name.text);
+    } else if (ts.isIdentifier(n) && !isPropName(n) && !isDeclName(n)) {
+      const s = symbolOf(n);
+      // 束縛のある名前は taint で追えたものだけ。束縛の無い名前（テンプレートの $t など）は名前で判る
+      const bound = !!(s && s.declarations && s.declarations.length);
+      const src = bound ? fTaint.get(s) ?? null : T_CALLS.has(n.text) || n.text === KEYPATH ? n.text : null;
+      if (src) classify(n, n.text === KEYPATH ? "keypath" : n.text, src === KEYPATH ? "keypath" : src);
+      else if (n.text === "$i18n" || (s && oTaint.has(s))) {
+        const p = n.parent;
+        const bindsOnly = ts.isVariableDeclaration(p) && p.initializer === n;  // 分割代入・代入は上の taint で追う
+        const member = ts.isPropertyAccessExpression(p) && p.expression === n;  // `$i18n.t` は上、`$i18n.locale` は数えない
+        if (!bindsOnly && !member) refRows.push({ pos: n.getStart(sf), name: n.text, kind: "value" });
+      }
+    }
+    ts.forEachChild(n, refWalk);
+  };
+  refWalk(sf);
+  // 試験だけが使う: 番人の索引に穴を開ける（数え合わせが赤になることを確かめる）
+  if (fault === "drop-last-call" && calls.length) calls.pop();
+  if (fault === "no-calls") calls.length = 0;
+  return { calls, refs: refRows, census };
+}
+
+// 台帳の表示（`+` で連結した断片ごとに、文字列は中身、それ以外は ${式}）。文字列は生の綴り（エスケープはそのまま）。
+function display(arg) {
+  const sf = arg.getSourceFile();
+  const out = [];
+  const walk = (n) => {
+    const s = n;
+    if (ts.isBinaryExpression(s) && s.operatorToken.kind === ts.SyntaxKind.PlusToken) { walk(s.left); walk(s.right); return; }
+    if (ts.isStringLiteral(s) || ts.isNoSubstitutionTemplateLiteral(s) || ts.isTemplateExpression(s)) {
+      const raw = s.getText(sf);
+      out.push(raw.slice(1, -1).replace(/\r/g, "\\r").replace(/\n/g, "\\n").replace(/\t/g, "\\t"));
+      return;
+    }
+    out.push("${" + s.getText(sf).replace(/\s+/g, "") + "}");
+  };
+  walk(arg);
+  return out.join("");
+}
+
+function isWriteTarget(n) {
+  let c = n;
+  for (;;) {
+    const p = c.parent;
+    if (!p) return false;
+    if ((ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) &&
+        (p.operator === ts.SyntaxKind.PlusPlusToken || p.operator === ts.SyntaxKind.MinusMinusToken)) return true;
+    if (ts.isBinaryExpression(p) && p.left === c &&
+        p.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && p.operatorToken.kind <= ts.SyntaxKind.LastAssignment) return true;
+    if ((ts.isForOfStatement(p) || ts.isForInStatement(p)) && p.initializer === c) return true;
+    // 分割代入の左辺の中を上へ辿る
+    if (ts.isParenthesizedExpression(p) || ts.isArrayLiteralExpression(p) || ts.isObjectLiteralExpression(p) ||
+        ts.isSpreadElement(p) || ts.isSpreadAssignment(p) || ts.isNonNullExpression(p) || ts.isAsExpression(p) ||
+        (ts.isPropertyAssignment(p) && p.initializer === c) || (ts.isShorthandPropertyAssignment(p) && p.name === c) ||
+        (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && p.left === c)) {
+      c = p;
+      continue;
+    }
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+
+const result = { files: {}, usedRules: [] };
+try {
+  for (const [name, entry] of sources) {
+    const sf = program.getSourceFile(name);
+    const r = analyzeFile(sf, entry.rel);
+    r.census.strings.push(...entry.statics);
+    result.files[entry.rel] = r;
+  }
+} catch (e) {
+  process.stderr.write(String(e.message ?? e) + "\n");
+  process.exit(2);
+}
+result.usedRules = [...usedRules].sort();
+process.stdout.write(JSON.stringify(result));
