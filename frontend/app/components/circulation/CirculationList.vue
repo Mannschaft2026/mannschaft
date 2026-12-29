@@ -85,6 +85,15 @@ function canActivate(item: CirculationDocumentListItem): boolean {
     && item.status === 'DRAFT' && items.value.some(current => current.id === item.id && current.status === 'DRAFT')
 }
 
+/** 確認文に添付の件数を添える。件数が分からないときは出さない。 */
+function activateMessage(item: CirculationDocumentListItem): string {
+  const message = t('circulation.list.activate.confirm_message', { title: item.title })
+  const count = item.attachmentCount
+  if (count === undefined || count === null) return message
+  if (count === 0) return t('circulation.list.activate.without_attachments', { message })
+  return t('circulation.list.activate.with_attachments', { message, count })
+}
+
 function confirmActivate(item: CirculationDocumentListItem) {
   if (!canActivate(item) || activatingIds.value.has(item.id)) return
   const scope = apiScope.value
@@ -93,7 +102,7 @@ function confirmActivate(item: CirculationDocumentListItem) {
   let accepted = false
   confirm.require({
     header: t('circulation.list.activate.confirm_title'),
-    message: t('circulation.list.activate.confirm_message', { title: item.title }),
+    message: activateMessage(item),
     icon: 'pi pi-send',
     acceptLabel: t('circulation.list.activate.accept'),
     rejectLabel: t('circulation.list.back'),

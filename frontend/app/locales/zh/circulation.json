@@ -125,6 +125,10 @@
         "activate": "草稿已保存，但无法开始传阅。",
         "changed": "传阅状态已被其他操作更改。未添加的文件有{count}个，请在列表中确认。",
         "drop_failed": "无法移除失败的文件，请重试。"
+      },
+      "closed": {
+        "unattached": "草稿已保存。有{count}个文件尚未完成添加。请打开草稿确认。",
+        "draft_saved": "已保存为草稿（尚未传阅）"
       }
     },
     "list": {
@@ -134,7 +138,9 @@
         "confirm_message": "确定开始传阅“{title}”吗？",
         "accept": "开始传阅",
         "success": "已开始传阅",
-        "failed": "无法开始传阅"
+        "failed": "无法开始传阅",
+        "with_attachments": "{message}（附件{count}个）",
+        "without_attachments": "{message}（无附件）"
       },
       "back": "返回",
       "cancel": {
@@ -203,7 +209,8 @@
         "changed": "传阅状态已变化，已更新显示",
         "delete_failed": "无法删除附件，请重试。",
         "drop_failed": "无法确认文件是否已添加或无法撤销，因此未能移除该文件。请重试。"
-      }
+      },
+      "closed_unattached": "有{count}个文件尚未完成添加。请打开草稿确认。"
     }
   }
 }

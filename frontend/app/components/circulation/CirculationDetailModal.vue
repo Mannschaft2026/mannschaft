@@ -48,12 +48,12 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:visible': [value: boolean]
-  /** 押印などでステータスが変わったとき。親が一覧を再取得できるよう通知する。 */
+  /** 押印や添付の追加・削除で内容が変わったとき。親が一覧を再取得できるよう通知する。 */
   stamped: []
 }>()
 
 const { t } = useI18n()
-const { showError, showSuccess } = useNotification()
+const { showError, showSuccess, showWarn } = useNotification()
 const { relativeTime } = useRelativeTime()
 const authStore = useAuthStore()
 const {
@@ -210,6 +210,7 @@ async function loadAttachments(docId: number) {
 
 async function retryAttachments() {
   if (props.documentId === null || attachmentsRetrying.value) return
+  uploadRejections.value = []
   const generation = displayGeneration
   attachmentsRetrying.value = true
   await loadAttachments(props.documentId)
@@ -262,14 +263,12 @@ const canEditAttachments = computed(
     && (props.canManage === true || (currentUserId.value !== null && document.value.createdBy === currentUserId.value)),
 )
 
-/** 一覧を取れていない間は、登録できたか確かめられないので、失敗とは示さない。 */
-const shownFailures = computed(() => (attachmentsLoadFailed.value ? [] : failureReasons.value))
 const hasNotices = computed(
   () =>
     document.value !== null
     && !loading.value
     && !notFound.value
-    && (attachmentNotice.value !== null || uploadRejections.value.length > 0 || shownFailures.value.length > 0),
+    && (attachmentNotice.value !== null || uploadRejections.value.length > 0 || failureReasons.value.length > 0),
 )
 
 /** ほかの画面で状態が変わった。本体と添付を取り直して表示を合わせる。 */
@@ -306,19 +305,41 @@ async function sendAttachments() {
 
 async function uploadAndReload(docId: number, generation: number) {
   const result = await upload.uploadAll(docId)
-  if (result.stale || generation !== displayGeneration) return
+  if (result.stale || generation !== displayGeneration) {
+    // 途中で閉じた。それまでに登録できた分があるので、一覧の件数を取り直してもらう。
+    emit('stamped')
+    return
+  }
   if (result.stateConflict) {
     upload.reset()
     await reloadAfterConflict(docId)
     return
   }
+  // 配布開始の確認に出る件数が古くならないようにする。
+  if (uploadItems.value.some(i => i.status === 'registered')) emit('stamped')
   await loadAttachments(docId)
 }
 
 function addAttachments(files: File[]) {
-  if (attachmentsBusy.value || !canEditAttachments.value) return
+  // 一覧を取れていない間は、件数や同名を確かめられないので足さない。
+  if (attachmentsBusy.value || attachmentsLoadFailed.value || !canEditAttachments.value) return
   upload.addFiles(files, attachments.value.map(a => ({ name: a.originalFilename ?? '', size: a.fileSize ?? 0 })))
   sendAttachments()
+}
+
+/** 別の操作を始めたら、前に選べなかったファイルの案内は消す。 */
+function clearRejections() {
+  uploadRejections.value = []
+}
+
+function retrySend() {
+  clearRejections()
+  sendAttachments()
+}
+
+function startDelete(attachmentId: number) {
+  clearRejections()
+  deleteTarget.value = attachmentId
 }
 
 /** 選んだファイルを外す。登録の結果が不明な分は、決着をつけて消せるまで外さない。 */
@@ -326,6 +347,7 @@ async function removeUpload(key: number) {
   const docId = props.documentId
   const item = uploadItems.value.find(i => i.key === key)
   if (docId === null || !item || attachmentsBusy.value || !canEditAttachments.value) return
+  clearRejections()
   if (!item.registrationUnknown) {
     upload.remove(key)
     return
@@ -355,15 +377,22 @@ async function confirmDelete(attachmentId: number) {
   attachmentsBusy.value = true
   deleting.value = true
   attachmentNotice.value = null
+  clearRejections()
   try {
     await deleteAttachment(docId, attachmentId)
     if (generation !== displayGeneration) return
     showSuccess(t('circulation.attachment.delete.success'))
+    emit('stamped')
     await loadAttachments(docId)
   } catch (err) {
     if (generation !== displayGeneration) return
     const code = circulationErrorCode(err)
-    if (code === 'CIRCULATION_005' || code === 'CIRCULATION_020') await reloadAfterConflict(docId)
+    // 回覧そのものが無くなっていた場合も、追加のときと同じく取り直して「見つからない」を出す。
+    if (code === 'CIRCULATION_001') {
+      upload.reset()
+      await reloadAfterConflict(docId)
+    }
+    else if (code === 'CIRCULATION_005' || code === 'CIRCULATION_020') await reloadAfterConflict(docId)
     // すでに消えていた。一覧を合わせるだけでよい。
     else if (code === 'CIRCULATION_003') await loadAttachments(docId)
     else attachmentNotice.value = 'delete_failed'
@@ -639,7 +668,11 @@ function close() {
 // visible が true になり documentId が確定したら取得を開始する。
 watch(
   () => [props.visible, props.documentId, props.scopeType, props.scopeId, props.scopeSlug] as const,
-  ([isVisible, docId]) => {
+  ([isVisible, docId], previous) => {
+    // 添付が終わらないまま閉じた（切り替えた）ら、黙って中止せずに知らせる。
+    if (previous?.[0] && unregistered.value.length > 0) {
+      showWarn(t('circulation.attachment.closed_unattached', { count: unregistered.value.length }))
+    }
     displayGeneration++
     attachmentsGeneration++
     // 取得中の表示状態は前の表示のもの。持ち越さない。
@@ -672,7 +705,7 @@ onBeforeUnmount(() => {
     :closable="true"
     :style="{ width: '640px', maxWidth: '95vw' }"
     :draggable="false"
-    :pt="{ footer: { class: hasNotices ? '' : '!hidden' } }"
+    :pt="{ root: { class: 'circulation-dialog' }, footer: { class: hasNotices ? '' : '!hidden' } }"
     @update:visible="close"
   >
     <!-- 404: 不在・読めない回覧（BE は同一応答）。 -->
@@ -890,7 +923,7 @@ onBeforeUnmount(() => {
               :aria-label="t('circulation.attachment.delete.label', { name: attachmentName(a) })"
               class="min-h-11 min-w-11 shrink-0 rounded-lg border border-surface-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
               :disabled="attachmentsBusy"
-              @click="deleteTarget = a.id"
+              @click="startDelete(a.id)"
             >
               <i class="pi pi-trash" aria-hidden="true" />
             </button>
@@ -904,12 +937,12 @@ onBeforeUnmount(() => {
             </div>
           </li>
         </ul>
-        <!-- 一覧を取れていない間は、件数や同名を確かめられないので足させない。 -->
-        <div v-if="canEditAttachments && !attachmentsLoadFailed" class="mt-2 flex flex-col gap-2">
+        <!-- 一覧を取れていない間は足させないが、送っている・失敗したファイルの状況は残す。 -->
+        <div v-if="canEditAttachments && (!attachmentsLoadFailed || uploadItems.length > 0)" class="mt-2 flex flex-col gap-2">
           <CirculationAttachmentPicker
             :items="uploadItems"
             :uploading="uploading"
-            :can-add="!attachmentsBusy"
+            :can-add="!attachmentsBusy && !attachmentsLoadFailed"
             :can-remove="!attachmentsBusy"
             @add="addAttachments"
             @remove="removeUpload"
@@ -921,7 +954,7 @@ onBeforeUnmount(() => {
             icon="pi pi-refresh"
             class="min-h-11 self-start"
             outlined
-            @click="sendAttachments"
+            @click="retrySend"
           />
         </div>
       </div>
@@ -974,7 +1007,13 @@ onBeforeUnmount(() => {
       footer 自体を出し入れすると、Dialog のフォーカストラップが閉じるボタンへフォーカスを移すので、中身だけを切り替える。
     -->
     <template #footer>
-      <CirculationAttachmentNotices v-if="hasNotices" :failures="shownFailures" :rejections="uploadRejections">
+      <CirculationAttachmentNotices
+        v-if="hasNotices"
+        :failures="failureReasons"
+        :rejections="uploadRejections"
+        :alert-key="attachmentNotice ?? ''"
+        :has-alert="attachmentNotice !== null"
+      >
         <p v-if="attachmentNotice" role="alert" data-testid="attachment-notice">
           {{ t(`circulation.attachment.notice.${attachmentNotice}`) }}
         </p>

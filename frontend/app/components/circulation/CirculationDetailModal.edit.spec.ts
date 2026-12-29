@@ -787,7 +787,8 @@ describe('F6: 次の操作を始めたら、選べなかったファイルの案
   })
 
   it('再試行を始めたら消す', async () => {
-    m.put.mockRejectedValueOnce(new Error('network'))
+    // 2回目の選択でも失敗分は自動で送り直されるので、2回失敗させて再試行ボタンを残す。
+    m.put.mockRejectedValueOnce(new Error('network')).mockRejectedValueOnce(new Error('network'))
     const w = await open()
     await choose(w, '新.pdf')
     await choose(w, '旧.pdf')

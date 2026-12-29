@@ -125,6 +125,10 @@
         "activate": "El borrador está guardado, pero no se pudo iniciar la circular.",
         "changed": "Otra operación cambió el estado de la circular. Archivos sin adjuntar: {count}. Revise la lista.",
         "drop_failed": "No se pudieron quitar los archivos fallidos. Vuelva a intentarlo."
+      },
+      "closed": {
+        "unattached": "El borrador se ha guardado. Archivos sin terminar de adjuntar: {count}. Abra el borrador para comprobarlos.",
+        "draft_saved": "Guardado como borrador (aún no se ha distribuido)"
       }
     },
     "list": {
@@ -134,7 +138,9 @@
         "confirm_message": "¿Iniciar la distribución de «{title}»?",
         "accept": "Iniciar distribución",
         "success": "Distribución iniciada",
-        "failed": "No se pudo iniciar la distribución"
+        "failed": "No se pudo iniciar la distribución",
+        "with_attachments": "{message} (Archivos adjuntos: {count})",
+        "without_attachments": "{message} (Sin archivos adjuntos)"
       },
       "back": "Volver",
       "cancel": {
@@ -203,7 +209,8 @@
         "changed": "El estado de la circular cambió y se actualizó la vista",
         "delete_failed": "No se pudo eliminar el archivo adjunto. Vuelva a intentarlo.",
         "drop_failed": "No se pudo quitar el archivo porque no se pudo confirmar o deshacer su carga. Inténtelo de nuevo."
-      }
+      },
+      "closed_unattached": "Archivos sin terminar de adjuntar: {count}. Abra el borrador para comprobarlos."
     }
   }
 }

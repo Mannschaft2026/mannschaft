@@ -125,6 +125,10 @@
         "activate": "The draft is saved, but the circulation could not be started.",
         "changed": "The circulation status was changed by another operation. {count} file(s) are not attached. Check the list.",
         "drop_failed": "Could not remove the failed files. Please try again."
+      },
+      "closed": {
+        "unattached": "The draft has been saved. Files not finished attaching: {count}. Open the draft to check them.",
+        "draft_saved": "Saved as a draft (not yet circulated)"
       }
     },
     "list": {
@@ -134,7 +138,9 @@
         "confirm_message": "Start circulating “{title}”?",
         "accept": "Start circulation",
         "success": "Circulation started",
-        "failed": "Failed to start circulation"
+        "failed": "Failed to start circulation",
+        "with_attachments": "{message} (Attachments: {count})",
+        "without_attachments": "{message} (No attachments)"
       },
       "back": "Back",
       "cancel": {
@@ -203,7 +209,8 @@
         "changed": "The circulation status changed, so the view was updated",
         "delete_failed": "Could not delete the attachment. Please try again.",
         "drop_failed": "The file could not be removed because its upload could not be confirmed or undone. Please try again."
-      }
+      },
+      "closed_unattached": "Files not finished attaching: {count}. Open the draft to check them."
     }
   }
 }

@@ -51,7 +51,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { showError, showSuccess } = useNotification()
+const { showError, showSuccess, showWarn, showInfo } = useNotification()
 const { getMembers: getTeamMembers } = useTeamMembers()
 const { getMembers: getOrganizationMembers, getOrganization } = useOrganizationApi()
 const { getTeam } = useTeamCrud()
@@ -98,6 +98,8 @@ const stalled = ref<'upload' | 'activate' | 'changed' | null>(null)
 const createUnknown = ref(false)
 /** 失敗した添付を外せなかった。 */
 const dropFailed = ref(false)
+/** 配布開始の応答待ち（結果の確認を含む）。 */
+let activating = false
 /** 開閉のたびに進める。前に開いたときの応答を次の表示に混ぜない。 */
 let generation = 0
 const locked = computed(() => submitting.value || draft.value !== null)
@@ -249,6 +251,7 @@ function resetForm() {
   stalled.value = null
   createUnknown.value = false
   dropFailed.value = false
+  activating = false
   upload.reset()
 }
 
@@ -302,7 +305,22 @@ function complete(started: number) {
   emit('update:visible', false)
 }
 
+/** 下書きを残したまま閉じられたことを知らせる。fileCount は添付が終わっていない件数。 */
+function notifyDraftLeft(fileCount: number) {
+  if (fileCount > 0) showWarn(t('circulation.create.closed.unattached', { count: fileCount }))
+  else showInfo(t('circulation.create.closed.draft_saved'))
+}
+
 async function activate(started: number) {
+  activating = true
+  try {
+    await activateOrConfirm(started)
+  } finally {
+    if (started === generation) activating = false
+  }
+}
+
+async function activateOrConfirm(started: number) {
   const target = draft.value
   if (!target) return
   const scope = props.scopeType
@@ -367,6 +385,8 @@ async function submit() {
     const scope = props.scopeType
     const slug = props.scopeSlug
     const requestBody = buildRequestBody()
+    // 閉じると添付の一覧は消えるので、知らせるための件数を控えておく（送信中は増減できない）。
+    const fileCount = unregistered.value.length
     let scopeId: string
     try {
       // 作成 EP のパス変数は数値 ID（slug ではない）。slug から数値 ID を解決する。
@@ -374,7 +394,8 @@ async function submit() {
       scopeId = String(res.data.id)
     } catch (error) {
       errorReport.captureQuiet(error, { context: 'circulation-create' })
-      if (started === generation) showError(t('circulation.create.failed'))
+      // 閉じた後でも、作れなかったことは知らせる。
+      showError(t('circulation.create.failed'))
       return
     }
     if (started !== generation) return
@@ -385,9 +406,11 @@ async function submit() {
       errorReport.captureQuiet(error, { context: 'circulation-create' })
       // できたかどうか分からないときは、自動で送り直さず一覧を確かめてもらう。
       if (isUnknownOutcome(error)) {
+        // 閉じた後は画面の案内が見えないので、通知で知らせる。
         if (started === generation) createUnknown.value = true
+        else showError(t('circulation.create.unknown'))
         emit('draftSaved')
-      } else if (started === generation) {
+      } else {
         showError(t('circulation.create.failed'))
       }
       return
@@ -395,6 +418,7 @@ async function submit() {
     if (started !== generation) {
       // 閉じた後に下書きができた。一覧で見えるようにする。
       emit('draftSaved')
+      notifyDraftLeft(fileCount)
       return
     }
     draft.value = { documentId, scopeId }
@@ -446,7 +470,11 @@ watch(
       return
     }
     // 途中で閉じた。できた下書きが一覧で見えるようにする。
-    if (draft.value) emit('draftSaved')
+    if (draft.value) {
+      emit('draftSaved')
+      // 配布開始の応答待ちや、状態がほかで変わった場合は、下書きとは言い切れないので知らせない。
+      if (!activating && stalled.value !== 'changed') notifyDraftLeft(unregistered.value.length)
+    }
     upload.reset()
   },
 )
@@ -465,6 +493,7 @@ onBeforeUnmount(() => {
     :closable="true"
     :style="{ width: '600px', maxWidth: '95vw' }"
     :draggable="false"
+    :pt="{ root: { class: 'circulation-dialog' } }"
     @update:visible="close"
   >
     <div class="flex flex-col gap-5 py-1">
@@ -706,6 +735,8 @@ onBeforeUnmount(() => {
         v-if="hasNotices"
         :failures="shownFailures"
         :rejections="uploadRejections"
+        :alert-key="`${createUnknown}:${stalled ?? ''}:${dropFailed}`"
+        :has-alert="createUnknown || stalled !== null"
       >
         <div v-if="createUnknown" role="alert" data-testid="circulation-create-unknown">
           <p>{{ t('circulation.create.unknown') }}</p>

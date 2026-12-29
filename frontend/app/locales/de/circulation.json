@@ -125,6 +125,10 @@
         "activate": "Der Entwurf ist gespeichert, aber der Umlauf konnte nicht gestartet werden.",
         "changed": "Der Status des Umlaufs wurde durch einen anderen Vorgang geändert. Nicht angehängt: {count}. Bitte prüfen Sie die Liste.",
         "drop_failed": "Die fehlgeschlagenen Dateien konnten nicht entfernt werden. Bitte erneut versuchen."
+      },
+      "closed": {
+        "unattached": "Der Entwurf wurde gespeichert. Nicht fertig angehängte Dateien: {count}. Öffnen Sie den Entwurf, um sie zu prüfen.",
+        "draft_saved": "Als Entwurf gespeichert (noch nicht in Umlauf gegeben)"
       }
     },
     "list": {
@@ -134,7 +138,9 @@
         "confirm_message": "Den Umlauf von „{title}“ starten?",
         "accept": "Umlauf starten",
         "success": "Umlauf gestartet",
-        "failed": "Der Umlauf konnte nicht gestartet werden"
+        "failed": "Der Umlauf konnte nicht gestartet werden",
+        "with_attachments": "{message} (Anhänge: {count})",
+        "without_attachments": "{message} (Keine Anhänge)"
       },
       "back": "Zurück",
       "cancel": {
@@ -203,7 +209,8 @@
         "changed": "Der Status des Umlaufs hat sich geändert, die Ansicht wurde aktualisiert",
         "delete_failed": "Der Anhang konnte nicht gelöscht werden. Bitte erneut versuchen.",
         "drop_failed": "Die Datei konnte nicht entfernt werden, weil der Upload nicht bestätigt oder rückgängig gemacht werden konnte. Bitte versuchen Sie es erneut."
-      }
+      },
+      "closed_unattached": "Nicht fertig angehängte Dateien: {count}. Öffnen Sie den Entwurf, um sie zu prüfen."
     }
   }
 }

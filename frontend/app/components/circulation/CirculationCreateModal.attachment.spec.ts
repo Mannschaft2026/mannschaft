@@ -962,7 +962,9 @@ describe('F1: 途中で閉じたときは、残ったことを1回だけ知ら�
   const unattached = (n: number) =>
     `下書きは保存済みです。添付が終わっていないファイルが${n}件あります。下書きを開いて確かめてください`
   const draftOnly = '下書きとして保存しました（まだ回覧していません）'
-  const unknownText = ja.circulation.create.unknown
+  const failedText = '回覧の作成に失敗しました'
+  const unknownText =
+    '回覧を作成できたか確認できませんでした。送り直すと二重になることがあるため、先に一覧を確かめてください。'
   async function close(w: VueWrapper) {
     await w.setProps({ visible: false })
     await flushPromises()
@@ -1035,9 +1037,10 @@ describe('F1: 途中で閉じたときは、残ったことを1回だけ知ら�
   })
 
   it.each([
-    [400, ja.circulation.create.failed],
-    [503, unknownText],
-  ])('閉じた後で作成の失敗（%s）が分かったら知らせる', async (status, message) => {
+    [400, 'failed'],
+    [503, 'unknown'],
+  ])('閉じた後で作成の失敗（%s）が分かったら知らせる', async (status, kind) => {
+    const message = kind === 'failed' ? failedText : unknownText
     const pending = deferred<{ data: { id: number } }>()
     m.create.mockReturnValue(pending.promise)
     const w = await open()
