@@ -495,7 +495,7 @@ public class ScopeContentAccessGate {
      * SYSTEM_ADMIN か（{@link AccessControlService#isSystemAdmin} への委譲。判定は同一。CMP-261124-0159 PR-D4）。
      *
      * <p>門は在籍確認を通過した SYSTEM_ADMIN に上限を課さない（{@link #isBeyondTeamContentCap}。PR-SA で一元化）。本メソッドは、本戦役前に SYSTEM_ADMIN へ許可していた経路
-     * （チャットの閲覧・試合詳細と統計）で既存の結果を変えないため（F00 §20.2 規則 6・AC-0159-07）の照会であり、
+     * （試合詳細と統計。チャットの閲覧は CMP-261227-2127 で撤去）で既存の結果を変えないため（F00 §20.2 規則 6・AC-0159-07）の照会であり、
      * 読み取りの {@code @Transactional} 入口から role の Repository へ推移的に届かせないよう本部品を経由する（D-3T の境界）。</p>
      */
     public boolean isSystemAdmin(Long userId) {
