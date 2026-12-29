@@ -107,13 +107,20 @@ export function isUnknownOutcome(error: unknown): boolean {
 }
 
 /**
- * 「登録されていない」と言い切れる拒否か。未認証・権限・タイムアウト・レート制限は、登録済みかどうかを
- * 見る前に断られるので、前の登録ができているかもしれない（キーの持ち主違いの STORAGE_006 だけは言い切れる）。
+ * 同じ fileKey の先行の登録も必ず失敗すると言える拒否。BE の事前検査は先行の要求の完了を待たないので、
+ * 後から条件が変わり得る拒否（容量・件数・合計の上限、権限、レート制限など）や知らないコードは入れない。
  */
+const SETTLED_REFUSAL_CODES = new Set([
+  'STORAGE_005', // 一時キーの台帳が無い（同じキーの台帳は作り直されない）
+  'STORAGE_007', // 台帳が束縛済み・期限切れ（保留には戻らない）
+  'CIRCULATION_005', // 下書きでない（下書きには戻らない）
+  'CIRCULATION_025', // 1件の大きさ（要求の内容だけで決まる）
+  'CIRCULATION_027', // 形式（要求の内容だけで決まる）
+  'CIRCULATION_028', // 実体が無い・大きさや形式が申告と違う（一時キーへは送り直さない）
+])
+
 function isSettledRefusal(error: unknown): boolean {
-  if (isUnknownOutcome(error)) return false
-  if (circulationErrorCode(error) === 'STORAGE_006') return true
-  return ![401, 403, 408, 429].includes(httpStatus(error)!)
+  return !isUnknownOutcome(error) && SETTLED_REFUSAL_CODES.has(circulationErrorCode(error) ?? '')
 }
 
 /** 回覧が下書きでなくなった・見つからない。 */

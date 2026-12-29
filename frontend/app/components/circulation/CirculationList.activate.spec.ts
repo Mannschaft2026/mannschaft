@@ -156,3 +156,51 @@ describe('CMP-261227-0758 作成途中で残った下書きを見せる', () => 
     expect(api.list).toHaveBeenCalledExactlyOnceWith('team', 'scope-slug', { status: expected })
   })
 })
+
+describe('CMP-261227-0758 一覧の取得が重なったときは、最後の取得だけを反映する', () => {
+  function deferred() {
+    let resolve!: (value: { data: CirculationDocumentListItem[] }) => void
+    let reject!: (reason: unknown) => void
+    const promise = new Promise<{ data: CirculationDocumentListItem[] }>((res, rej) => { resolve = res; reject = rej })
+    return { promise, resolve, reject }
+  }
+  /** 絞り込みの取得を保留にしたまま showDrafts で下書きの見える取り直しを始める。 */
+  async function overlap() {
+    const wrapper = await setup()
+    const older = deferred()
+    const newer = deferred()
+    api.list.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+    wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'ACTIVE')
+    await flushPromises()
+    ;(wrapper.vm as unknown as { showDrafts: () => void }).showDrafts()
+    await flushPromises()
+    expect(api.list).toHaveBeenCalledTimes(3)
+    return { wrapper, older, newer }
+  }
+  const draftShown = (wrapper: Wrapper) => wrapper.find('[data-testid="circulation-item-1"]').exists()
+
+  it.each(['成功', '失敗'])('古い取得の%sが後から届いても、下書きのある一覧を保つ', async (result) => {
+    const { wrapper, older, newer } = await overlap()
+    newer.resolve({ data: [item(1, 'DRAFT')] })
+    await flushPromises()
+    if (result === '成功') older.resolve({ data: [item(2, 'ACTIVE')] })
+    else older.reject(new Error('x'))
+    await flushPromises()
+    expect(draftShown(wrapper)).toBe(true)
+    expect(wrapper.find('[data-testid="circulation-item-2"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('common.scopeShell.load_error_title')
+    expect(wrapper.find('[data-testid="circulation-activate-1"]').exists()).toBe(true)
+  })
+
+  it.each(['成功', '失敗'])('古い取得の%sが先に届いても、最新の取得を待っている表示を崩さない', async (result) => {
+    const { wrapper, older, newer } = await overlap()
+    if (result === '成功') older.resolve({ data: [item(2, 'ACTIVE')] })
+    else older.reject(new Error('x'))
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'LoadingBounce' }).exists()).toBe(true)
+    newer.resolve({ data: [item(1, 'DRAFT')] })
+    await flushPromises()
+    expect(draftShown(wrapper)).toBe(true)
+    expect(wrapper.findComponent({ name: 'LoadingBounce' }).exists()).toBe(false)
+  })
+})

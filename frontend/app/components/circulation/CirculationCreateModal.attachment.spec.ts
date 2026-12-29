@@ -385,8 +385,10 @@ describe('AC-11: 添付の途中失敗', () => {
 
   it.each([
     [404, 'STORAGE_005'],
+    [409, 'STORAGE_007'],
     [400, 'CIRCULATION_028'],
-    [409, 'STORAGE_QUOTA_001'],
+    [413, 'CIRCULATION_025'],
+    [400, 'CIRCULATION_027'],
   ])('外すときの再登録が確定した拒否（%s %s）なら、登録されていないとみなして開始する', async (status, code) => {
     m.register.mockRejectedValueOnce(serverError(502)).mockRejectedValueOnce(serverError(status, code))
     const w = await openWithFailure()
@@ -395,6 +397,54 @@ describe('AC-11: 添付の途中失敗', () => {
     expect(m.del).not.toHaveBeenCalled()
     expect(count('activate')).toBe(1)
     expect(w.emitted('created')).toHaveLength(1)
+  })
+
+  // 先行の登録がまだコピー中なら、後から条件が変わって確定し得る。決着とみなさない。
+  it.each([
+    [409, 'STORAGE_QUOTA_001'],
+    [400, 'CIRCULATION_024'],
+    [413, 'CIRCULATION_026'],
+    [409, 'UNKNOWN_999'],
+    [400, undefined],
+  ])('外すときの再登録が条件次第の拒否（%s %s）なら外さず開始せず、下書きのまま閉じられる', async (status, code) => {
+    m.register.mockRejectedValueOnce(serverError(502)).mockRejectedValueOnce(serverError(status, code))
+    const w = await openWithFailure()
+    await click(w, 'circulation-create-drop')
+    expect(m.del).not.toHaveBeenCalled()
+    expect(count('activate')).toBe(0)
+    expect(w.findAll('[data-testid^="circulation-upload-item-"]')).toHaveLength(1)
+    expect(tid(w, 'circulation-create-stalled').text()).toContain('失敗したファイルを外せませんでした')
+    expect(tid(w, 'circulation-create-close').text()).toBe('下書きのまま閉じる')
+    await click(w, 'circulation-create-close')
+    expect(w.emitted('update:visible')).toEqual([[false]])
+    await w.setProps({ visible: false })
+    expect(w.emitted('draftSaved')).toHaveLength(1)
+    expect(w.emitted('created')).toBeUndefined()
+  })
+
+  it('不明な登録の再試行が容量超過で断られても、同じ fileKey を保ったまま案内し、空けば登録だけで確定する', async () => {
+    m.register
+      .mockRejectedValueOnce(serverError(502))
+      .mockRejectedValueOnce(serverError(409, 'STORAGE_QUOTA_001'))
+      .mockRejectedValueOnce(serverError(409, 'STORAGE_QUOTA_001'))
+    const w = await openWithFailure()
+    await click(w, 'circulation-create-retry-upload')
+    expect(w.text()).toContain('ストレージの容量が足りません')
+    expect(w.findAll('[data-testid^="circulation-upload-remove-"]')).toHaveLength(0)
+    await click(w, 'circulation-create-drop')
+    expect(count('activate')).toBe(0)
+    m.calls.length = 0
+    await click(w, 'circulation-create-retry-upload')
+    expect(m.calls).toEqual(['register:a.pdf', 'activate'])
+    expect(m.presign).toHaveBeenCalledOnce()
+  })
+
+  it('最初の登録がはっきり容量超過で断られたファイルは、通信せずに外して開始する', async () => {
+    m.register.mockRejectedValueOnce(serverError(409, 'STORAGE_QUOTA_001'))
+    const w = await openWithFailure()
+    await click(w, 'circulation-create-drop')
+    expect(m.register).toHaveBeenCalledOnce()
+    expect(count('activate')).toBe(1)
   })
 
   it.each([
