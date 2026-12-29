@@ -9,7 +9,8 @@ while read -r local_ref oid remote_ref remote_oid; do
     case "$seen" in *" $oid "*) continue ;; esac
     seen="$seen$oid "
     git rev-parse --verify "$oid^{commit}" >/dev/null
-    if [ -z "$(git ls-tree "$oid" -- scripts/pr-preflight.sh)" ]; then
+    entry=$(git ls-tree "$oid" -- scripts/pr-preflight.sh)
+    if [ -z "$entry" ]; then
         echo "[pre-push] $remote_ref は検査スクリプトのない旧ブランチです。CI で確認してください。" >&2
         continue
     fi
@@ -17,6 +18,8 @@ while read -r local_ref oid remote_ref remote_oid; do
     base=$(git merge-base refs/remotes/origin/main "$oid" 2>/dev/null || true)
     echo "[pre-push] $remote_ref ($oid) を検査します" >&2
     (
+        # HOME に書けない環境でも、一時 clone をまたいで npm の取得結果を使う。
+        export npm_config_cache="${npm_config_cache:-$(git rev-parse --path-format=absolute --git-common-dir)/pr-preflight-npm}"
         # git push が設定した元の作業ツリー用の環境変数を持ち込まない。
         unset $(git rev-parse --local-env-vars)
         tmp=$(mktemp -d "${TMPDIR:-/tmp}/pr-preflight.XXXXXXXX")

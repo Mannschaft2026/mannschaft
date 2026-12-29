@@ -19,6 +19,25 @@ cp .githooks/pre-commit .git/hooks/pre-commit   # PowerShell: Copy-Item .githook
 
 人間が緊急で本陣 commit したい場合の脱出口は `git commit --no-verify`。**Claude は `--no-verify` 禁止**なので迂回できない。
 
+## push 前の画面 API 照合と軽量検査
+
+`.githooks/pre-push` は送信するブランチの先端をローカルの一時 clone に取り出し、`scripts/pr-preflight.sh` を実行する。
+未コミットの修正は含まれない。検査が失敗したら表示された差分を修正し、コミットしてから再度 push する。
+送信するコミットのコードを実行するため、信頼できるブランチで使用する。
+
+- Git、sh、Python 3、Node.js、npm と、一時 clone 用の空き容量が必要。構文解析の依存は一時 clone 内でロックファイルから取得する。初回など npm キャッシュにない場合はネットワーク接続が必要。取得結果は環境変数 `npm_config_cache` の指定先、未指定時は Git 共通ディレクトリの `pr-preflight-npm` に保存する。
+- `core.hooksPath=.githooks` なら実行権限のある pre-push がそのまま働く。既定の Git hooks を使う場合は、リポジトリ直下で次を実行する。`harness-doctor.mjs --install-hooks` は pre-commit 専用。
+  ```sh
+  hook=$(git rev-parse --git-path hooks/pre-push)
+  if [ ! -e "$hook" ] && [ ! -L "$hook" ]; then
+      install -m 755 .githooks/pre-push "$hook"
+  fi
+  ```
+  コピー方式では更新時に内容を比較して差し替える。既存の独自フックや Husky がある場合は設定を切り替えず、その pre-push のリポジトリ直下で動く部分に `sh .githooks/pre-push "$@" || exit 1` を追加する。別の処理も標準入力の ref 一覧を読む場合は両方に同じ入力を渡す。
+- 同一コミットは一度だけ検査する。ブランチ削除・タグは対象外。導入前の枝に検査スクリプトがない場合は警告して続ける。
+- 画面 API 一覧、ページ棚卸し、閉鎖先リンク、範囲外の言及、worktree のパスとスクリプト構文を確認する。閉鎖先リンクの増加は `origin/main` との共通祖先があるときに比較する。基点がなければ警告し、増加判定は CI に任せる。
+- GitHub の検査はすべて維持する。マージ結果の検査、実行環境別の依存検査や秘密情報スキャンなどは引き続き CI が行う。フックの回帰試験は `python3 -B scripts/test_pr_preflight.py`。
+
 ## B. Claude PreToolUse フック（Claude を着手段階で阻止）
 
 `.claude/hooks/block-honjin-git.mjs`（判定本体は `block-honjin-git-core.mjs`）が、本陣 CWD での変更系 git（checkout / switch / restore / commit / reset / merge / rebase / cherry-pick / pull / revert / am / stash / clean / apply / rm / mv / sparse-checkout / update-ref / branch の作成・改名など）を deny する。worktree 対象のコマンド・読み取り系 git・`git add` / `git push`・ブランチ削除（`git branch -d/-D`）は許可する。
