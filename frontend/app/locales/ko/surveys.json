@@ -136,6 +136,7 @@
       "deleteSuccess": "설문을 삭제했습니다",
       "deleteFailed": "설문 삭제에 실패했습니다",
       "closedNoPermission": "이 설문은 마감되었습니다. 결과는 비공개입니다.",
+      "concealedFromSupportAccess": "익명 설문이므로 서포트 열람 중에는 응답, 결과, 응답자를 표시하지 않습니다",
       "form": {
         "alreadyResponded": "이미 이 설문에 응답하셨습니다.",
         "requiredBadge": "필수",
