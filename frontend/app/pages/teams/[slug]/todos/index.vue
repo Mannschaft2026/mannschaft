@@ -8,9 +8,15 @@ const teamSlug = String(route.params.slug)
 const { isAdmin, isAdminOrDeputy, isMember, loadPermissions } = useRoleAccess('team', teamSlug)
 
 const showCreateDialog = ref(false)
+const createDialogMounted = ref(false)
 const editTodoId = ref<number | undefined>(undefined)
 const showEditDialog = ref(false)
 const listRef = ref<{ refresh: () => void } | null>(null)
+
+function onCreate() {
+  createDialogMounted.value = true
+  showCreateDialog.value = true
+}
 
 function onEdit(todoId: number) {
   editTodoId.value = todoId
@@ -28,7 +34,7 @@ onMounted(() => loadPermissions())
   <div>
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <PageHeader title="TODO" />
-      <Button v-if="isMember" :label="$t('todo_page.create')" icon="pi pi-plus" data-testid="team-todo-create" @click="showCreateDialog = true" />
+      <Button v-if="isMember" :label="$t('todo_page.create')" icon="pi pi-plus" data-testid="team-todo-create" @click="onCreate" />
     </div>
 
     <TodoListTable
@@ -41,7 +47,8 @@ onMounted(() => loadPermissions())
     />
 
     <!-- 作成ダイアログ -->
-    <TodoForm
+    <LazyTodoForm
+      v-if="createDialogMounted"
       v-model:visible="showCreateDialog"
       scope-type="team"
       :scope-id="teamSlug"
@@ -49,7 +56,8 @@ onMounted(() => loadPermissions())
     />
 
     <!-- 編集ダイアログ -->
-    <TodoForm
+    <LazyTodoForm
+      v-if="editTodoId !== undefined"
       v-model:visible="showEditDialog"
       scope-type="team"
       :scope-id="teamSlug"
