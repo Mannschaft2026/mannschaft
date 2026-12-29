@@ -7,6 +7,8 @@ const props = defineProps<{
   endHour: number | null
   periodText: string
   timeRangeError: string | null
+  fieldErrors?: Record<string, string>
+  showTimeError?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -48,21 +50,27 @@ const endHourModel = computed({
     <h3 class="mb-3 font-semibold text-surface-700 dark:text-surface-200">{{ $t('emergency_closure.section.period') }}</h3>
     <div class="flex flex-wrap items-end gap-3">
       <div>
-        <label class="mb-1 block text-sm font-medium">{{ $t('emergency_closure.label.start_date') }}</label>
+        <label for="closure-start-date" class="mb-1 block text-sm font-medium">{{ $t('emergency_closure.label.start_date') }}</label>
         <input
-          v-model="startDateModel"
+          id="closure-start-date"
+          v-model="startDateModel" data-testid="closure-start-date" data-closure-field="startDate"
+          :aria-invalid="!!fieldErrors?.startDate" :class="fieldErrors?.startDate ? 'border-red-500' : 'border-surface-300 dark:border-surface-600'"
           type="date"
-          class="rounded-md border border-surface-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 dark:border-surface-600 dark:bg-surface-800 dark:text-surface-100"
+          class="rounded-md border bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 dark:bg-surface-800 dark:text-surface-100"
         >
+        <small v-if="fieldErrors?.startDate" data-testid="closure-start-date-error" class="text-red-500">{{ fieldErrors.startDate }}</small>
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium">{{ $t('emergency_closure.label.end_date') }}</label>
+        <label for="closure-end-date" class="mb-1 block text-sm font-medium">{{ $t('emergency_closure.label.end_date') }}</label>
         <input
-          v-model="endDateModel"
+          id="closure-end-date"
+          v-model="endDateModel" data-testid="closure-end-date" data-closure-field="endDate"
+          :aria-invalid="!!fieldErrors?.endDate" :class="fieldErrors?.endDate ? 'border-red-500' : 'border-surface-300 dark:border-surface-600'"
           type="date"
           :min="startDate"
-          class="rounded-md border border-surface-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 dark:border-surface-600 dark:bg-surface-800 dark:text-surface-100"
+          class="rounded-md border bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 dark:bg-surface-800 dark:text-surface-100"
         >
+        <small v-if="fieldErrors?.endDate" data-testid="closure-end-date-error" class="text-red-500">{{ fieldErrors.endDate }}</small>
       </div>
       <Button
         :label="$t('emergency_closure.button.today_only')"
@@ -91,7 +99,10 @@ const endHourModel = computed({
           <label class="mb-1 block text-sm font-medium">{{ $t('emergency_closure.label.start_time') }}</label>
           <select
             v-model.number="startHourModel"
-            class="rounded-md border border-surface-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 dark:border-surface-600 dark:bg-surface-800 dark:text-surface-100"
+            data-closure-field="startHour"
+            :aria-invalid="!!(showTimeError && timeRangeError && (startHour === null || endHour !== null))"
+            :class="showTimeError && timeRangeError && (startHour === null || endHour !== null) ? 'border-red-500' : 'border-surface-300 dark:border-surface-600'"
+            class="rounded-md border bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 dark:bg-surface-800 dark:text-surface-100"
           >
             <option :value="null">{{ $t('emergency_closure.placeholder.select') }}</option>
             <option v-for="h in HOURS" :key="`s${h}`" :value="h">
@@ -104,7 +115,10 @@ const endHourModel = computed({
           <label class="mb-1 block text-sm font-medium">{{ $t('emergency_closure.label.end_time') }}</label>
           <select
             v-model.number="endHourModel"
-            class="rounded-md border border-surface-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 dark:border-surface-600 dark:bg-surface-800 dark:text-surface-100"
+            data-closure-field="endHour"
+            :aria-invalid="!!(showTimeError && timeRangeError && (endHour === null || startHour !== null))"
+            :class="showTimeError && timeRangeError && (endHour === null || startHour !== null) ? 'border-red-500' : 'border-surface-300 dark:border-surface-600'"
+            class="rounded-md border bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 dark:bg-surface-800 dark:text-surface-100"
           >
             <option :value="null">{{ $t('emergency_closure.placeholder.select') }}</option>
             <option v-for="h in HOURS" :key="`e${h}`" :value="h">

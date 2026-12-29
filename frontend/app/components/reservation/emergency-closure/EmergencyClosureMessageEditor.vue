@@ -39,7 +39,8 @@ const messageBodyModel = computed({
         <InputText
           id="closure-reason"
           v-model="reasonModel"
-          data-testid="closure-reason"
+          data-testid="closure-reason" data-closure-field="reason"
+          :aria-invalid="!!fieldErrors?.reason"
           class="w-full"
           :class="{ 'p-invalid': fieldErrors?.reason }"
           :maxlength="MAX_LENGTH"
@@ -52,7 +53,8 @@ const messageBodyModel = computed({
         <InputText
           id="closure-subject"
           v-model="subjectModel"
-          data-testid="closure-subject"
+          data-testid="closure-subject" data-closure-field="subject"
+          :aria-invalid="!!fieldErrors?.subject"
           class="w-full"
           :class="{ 'p-invalid': fieldErrors?.subject }"
           :maxlength="MAX_LENGTH"
@@ -65,12 +67,14 @@ const messageBodyModel = computed({
         <Textarea
           id="closure-body"
           v-model="messageBodyModel"
-          data-testid="closure-body"
+          data-testid="closure-body" data-closure-field="messageBody"
+          :aria-invalid="!!fieldErrors?.messageBody" :class="{ 'p-invalid': fieldErrors?.messageBody }"
           class="w-full"
           rows="8"
           :placeholder="$t('emergency_closure.placeholder.body')"
           auto-resize
         />
+        <small v-if="fieldErrors?.messageBody" data-testid="closure-body-error" class="text-red-500">{{ fieldErrors.messageBody }}</small>
       </div>
     </div>
   </section>
