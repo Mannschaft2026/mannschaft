@@ -39,8 +39,10 @@ const {
   displayName,
   roleName,
   effectiveViewerRole,
+  roleName: shiftRoleName,
   roleResolved,
   roleLoadFailed,
+  permissionsLoading,
   adminLens,
   isAdminOrDeputy,
   widgetVisibilitySettings,
@@ -115,6 +117,7 @@ watch([teamSlug, () => auth.user?.id, familyCareEnabled, gateState, extendedScop
     <ScopeDashboard
       :key="[teamSlug, auth.user?.id].join(':')"
       scope-type="team"
+      :shift-access-resolved="roleResolved && !roleLoadFailed && !permissionsLoading && ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER'].includes(shiftRoleName ?? '')"
       :scope-id="teamSlug"
       :scope-numeric-id="teamScopeNumericId"
       :scope-name="displayName"
