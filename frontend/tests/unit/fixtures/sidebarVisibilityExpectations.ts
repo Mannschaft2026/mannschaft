@@ -106,6 +106,15 @@ export interface SidebarExpectation {
   closedByScope?: true
   /** 数値スコープ ID で動く /admin/* 項目（数値 ID の解決前・失敗時は定義に現れない） */
   numeric?: true
+  /** サポーターにも出す項目（CMP-261226-0029。安否確認だけの例外）。メンバーレンズ・閉鎖・モジュール・表示設定の判定は他の類型と同じ */
+  supporter?: true
+}
+
+/** 項目を出してよい類型。visibleTo に、サポーターにも出す項目（supporter）だけ SUPPORTER を加える。 */
+export function allowedPersonasOf(expectation: SidebarExpectation): ReadonlySet<PersonaKey> {
+  const allowed = new Set(personasOf(expectation.visibleTo))
+  if (expectation.supporter === true) allowed.add('S')
+  return allowed
 }
 
 /** チーム（学校テンプレートで最大 58 項目） */
@@ -138,7 +147,7 @@ export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   { labelKey: 'teamSidebar.item.circulation', moduleSlug: 'circular', visibleTo: 'MEMBER_UP' },
   // クイック確認（AC-1531-05）: BE の判定値 canManageConfirmable（旧 BE は代用の式）
   { labelKey: 'teamSidebar.item.confirmableNotifications', moduleSlug: null, visibleTo: CONFIRMABLE_MANAGERS },
-  { labelKey: 'teamSidebar.item.safety_check', moduleSlug: 'safety_check', visibleTo: 'MEMBER_UP' },
+  { labelKey: 'teamSidebar.item.safety_check', moduleSlug: 'safety_check', visibleTo: 'MEMBER_UP', supporter: true },
   { labelKey: 'teamSidebar.item.onboarding', moduleSlug: null, visibleTo: 'ADMIN', closedByScope: true },
   // タスク・進行
   { labelKey: 'teamSidebar.item.todos', moduleSlug: 'todo', visibleTo: 'MEMBER_UP' },
@@ -210,7 +219,7 @@ export const ORGANIZATION_EXPECTATIONS: readonly SidebarExpectation[] = [
   { labelKey: 'orgSidebar.forms', moduleSlug: 'form', visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'orgSidebar.surveys', moduleSlug: 'survey', visibleTo: 'MEMBER_UP' },
   { labelKey: 'orgSidebar.voting', moduleSlug: 'voting', visibleTo: 'MEMBER_UP' },
-  { labelKey: 'orgSidebar.safety', moduleSlug: 'safety_check', visibleTo: 'MEMBER_UP' },
+  { labelKey: 'orgSidebar.safety', moduleSlug: 'safety_check', visibleTo: 'MEMBER_UP', supporter: true },
   { labelKey: 'orgSidebar.incidents', moduleSlug: null, visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'orgSidebar.committees', moduleSlug: 'committee', visibleTo: 'MEMBER_UP', closedByScope: true },
   // マーケット
