@@ -9,6 +9,8 @@
  *   数値 ID（未解決・失敗・成功）、学校の資格、時給の切替、TEAM_LOYALTY_OPERATE だけの D、組織の M+BUDGET_VIEW。
  * - 許可リスト（MEMBER・DEPUTY_ADMIN・ADMIN）に無いロール（未知・null・SYSTEM_ADMIN・SUPPORTER・GUEST）は、
  *   判定材料がすべて真でも false（access の分岐より前で落とす。§3.3）。
+ * - PR-A2（AC-1531-05）: クイック確認は access 'confirmable-manage'。判定の入力 canManageConfirmable は BaseSidebar と同じく
+ *   useRoleAccess の規則（API の canManageConfirmable、旧 BE だけ代用の式）で作る。新 BE・旧 BE・明示 false の類型を含める。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
@@ -105,6 +107,10 @@ function sidebarContext(scope: Scope, key: PersonaKey, overrides: Partial<Sideba
   // useLoyaltyStaffAccess: チームだけ roleName を渡す（組織は null）
   const loyaltyRole = scope === 'team' ? roleName : null
   const loyaltyAllowed = stress || isScopeAdmin || (loyaltyRole === 'DEPUTY_ADMIN' && can('TEAM_LOYALTY_OPERATE'))
+  // クイック確認の資格（AC-1531-05）: API の canManageConfirmable をそのまま使い、値の無い旧 BE だけ代用の式
+  const canManageConfirmable = stress || ('canManageConfirmable' in persona
+    ? persona.canManageConfirmable
+    : (isScopeAdmin || (roleName === 'DEPUTY_ADMIN' && can('SEND_NOTIFICATION'))))
   return {
     scopeType: scope,
     roleName,
@@ -117,6 +123,7 @@ function sidebarContext(scope: Scope, key: PersonaKey, overrides: Partial<Sideba
     memberLensActive: false,
     deputyHourlyRateViewEnabled: stress || ('deputyHourlyRateViewEnabled' in persona ? persona.deputyHourlyRateViewEnabled : false),
     loyaltyAllowed,
+    canManageConfirmable,
     isFeatureVisible: () => true,
     isRouteAvailable: () => true,
     linkTo: item => linkOf(scope, item),
@@ -146,12 +153,49 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
     const labels = items.map(item => item.labelKey)
     expect(new Set(labels).size, `labelKey の重複: ${labels.join(', ')}`).toBe(labels.length)
     expect([...labels].sort()).toEqual(EXPECTATIONS[scope].map(e => e.labelKey).sort())
-    expect(items).toHaveLength(scope === 'team' ? 56 : 60)
+    expect(items).toHaveLength(scope === 'team' ? 58 : 60)
     const defs = byLabel(items)
     const moduleMismatches = EXPECTATIONS[scope]
       .filter(e => defs.get(e.labelKey) !== undefined && defs.get(e.labelKey)!.moduleSlug !== e.moduleSlug)
       .map(e => `${e.labelKey}: 定義=${defs.get(e.labelKey)!.moduleSlug} 期待=${e.moduleSlug}`)
     expect(moduleMismatches).toEqual([])
+  })
+
+  it('求人管理はチーム管理者と権限を持つ副管理者だけに表示する', async () => {
+    if (scope !== 'team') return
+    const item = byLabel(await definitions(scope)).get('jobmatching.list.teamTitle')!
+    expect(item).toBeDefined()
+    for (const persona of ALL_PERSONAS) {
+      const can = (permission: string) => permission === 'jobs.manage'
+      expect(isSidebarItemVisible(item, sidebarContext(scope, persona, { can })), persona)
+        .toBe(persona === 'A' || PERSONAS[persona].roleName === 'DEPUTY_ADMIN')
+    }
+  })
+
+  it('AC-1531-05: クイック確認の項目は access \'confirmable-manage\'（BE の判定値で出す）で、モジュールを持たない', async () => {
+    const defs = byLabel(await definitions(scope))
+    const label = scope === 'team' ? 'teamSidebar.item.confirmableNotifications' : 'orgSidebar.confirmableNotifications'
+    const item = defs.get(label)
+    expect(item).toBeDefined()
+    expect({ access: item!.access, moduleSlug: item!.moduleSlug, path: item!.path })
+      .toEqual({ access: 'confirmable-manage', moduleSlug: null, path: 'settings/confirmable-notifications' })
+  })
+
+  it('AC-1531-05: クイック確認は資格だけで決まる（新 BE は D-=true・M+N=false・A=true・X=false、旧 BE は D-=false、明示 false は上書きしない）', async () => {
+    const defs = byLabel(await definitions(scope))
+    const item = defs.get(scope === 'team' ? 'teamSidebar.item.confirmableNotifications' : 'orgSidebar.confirmableNotifications')!
+    const visible = (persona: PersonaKey) => isSidebarItemVisible(item, sidebarContext(scope, persona))
+    expect({
+      A: visible('A'), 'D-': visible('D-'), 'M+N': visible('M+N'), X: visible('X'),
+      'D-old': visible('D-old'), 'D+N-old': visible('D+N-old'), 'M+N-old': visible('M+N-old'), 'D+N-false': visible('D+N-false'),
+    }).toEqual({
+      A: true, 'D-': true, 'M+N': false, X: false,
+      'D-old': false, 'D+N-old': true, 'M+N-old': false, 'D+N-false': false,
+    })
+    // 資格が true でも、ロールの段（requiredRole）で代用しない: DEPUTY の段にいても資格 false なら出さない
+    expect(isSidebarItemVisible(item, sidebarContext(scope, 'D-', { canManageConfirmable: false } as Partial<SidebarItemVisibilityContext>))).toBe(false)
+    // サイドバーはレンズを最終の表示に加える
+    expect(isSidebarItemVisible(item, sidebarContext(scope, 'A', { memberLensActive: true }))).toBe(false)
   })
 
   it('AC-1531-01: 基準の状態で、全項目 × 全類型の可視が期待表と一致する', async () => {
@@ -217,7 +261,7 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
 
   it("AC-1531-01: 全体が閉鎖中（closureState='closed'）なら、範囲外の画面の項目は全類型で出さず、範囲内の項目は基準のまま（全項目）", async () => {
     const all = await definitions(scope)
-    expect(all).toHaveLength(scope === 'team' ? 56 : 60)
+    expect(all).toHaveLength(scope === 'team' ? 58 : 60)
     closure.value = 'closed'
     const defs = byLabel(all)
     // 閉鎖中に描画した定義（共通定義の /admin/* は定義の段階でも絞られる）

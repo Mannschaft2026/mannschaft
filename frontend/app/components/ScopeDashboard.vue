@@ -18,6 +18,7 @@ const props = withDefaults(
     scopeName?: string
     scopeTemplate?: string
     viewerRole?: ViewerRole
+    shiftAccessResolved?: boolean
     /** The parent confirmed public visibility and finished resolving the viewer role. */
     publicScope?: boolean
     isAdminOrDeputy?: boolean
@@ -29,6 +30,7 @@ const props = withDefaults(
     scopeName: undefined,
     scopeTemplate: undefined,
     viewerRole: undefined,
+    shiftAccessResolved: false,
     publicScope: false,
     isAdminOrDeputy: false,
     visibilityMap: () => [],
@@ -327,6 +329,8 @@ function onDragEnd() {
       <i class="pi pi-info-circle" aria-hidden="true" />
       {{ $t('activity.accessGuideLink') }}
     </GuardedLink>
+
+    <ShiftListShortcut v-if="scopeType === 'team' && shiftAccessResolved" :slug="scopeId" :role="viewerRole" :visible="featureVisibility.ready.value && featureVisibility.isVisible('shifts')" />
 
     <div class="flex flex-wrap items-center gap-3">
       <GuardedLink

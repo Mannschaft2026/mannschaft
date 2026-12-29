@@ -36,6 +36,7 @@ public class ChatChannelFacade {
     private final ChatMemberService memberService;
     private final ChatChannelAccessGuard channelAccessGuard;
     private final ChatGroupDmDerivedNameResolver derivedNameResolver;
+    private final ChatChannelLifecycleAccess channelLifecycleAccess;
 
     /**
      * チャンネル詳細を取得する。メンバーシップ管理種別ではチャンネルメンバーであることを要求する
@@ -49,8 +50,11 @@ public class ChatChannelFacade {
 
     /** チャンネルを更新する（スコープ ADMIN 以上、DM / GROUP_DM はチャンネル OWNER）。 */
     public ChannelResponse updateChannel(Long channelId, UpdateChannelRequest request, Long userId) {
-        requireChannelAdmin(channelId, userId);
-        return channelService.updateChannel(channelId, request, userId);
+        ChatChannelEntity channel = channelService.findChannelOrThrow(channelId);
+        ChatChannelMutationScope.Snapshot snapshot = channelLifecycleAccess.capture(channel);
+        channelAccessGuard.requireChannelAdminAccess(channel, userId);
+        channelLifecycleAccess.requireParentPresent(snapshot, ChatErrorCode.CHANNEL_NOT_FOUND);
+        return channelService.updateChannel(channelId, request, userId, snapshot.scope(), snapshot.generation());
     }
 
     /** チャンネルを削除する（論理削除。権限は更新と同じ）。 */

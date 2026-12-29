@@ -1,5 +1,20 @@
 package com.mannschaft.app.todo;
 
+import org.springframework.test.context.transaction.AfterTransaction;
+import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
+import com.mannschaft.app.team.service.TeamService;
+import com.mannschaft.app.organization.service.OrganizationService;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.test.web.servlet.MvcResult;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import java.util.Locale;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -71,6 +86,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("todo scope 束縛＋membership／owner-or-admin 認可契約テスト（試練 Wave5 PR-A）")
 class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
+    @Autowired private PlatformTransactionManager lifecycleFixtureTransactionManager;
+    private final java.util.Map<Long, String> committedParentTeams = new java.util.LinkedHashMap<>();
+    private final java.util.Map<Long, String> committedParentOrganizations = new java.util.LinkedHashMap<>();
+
+
+    @Autowired private PlatformTransactionManager lifecycleTransactionManager;
+    @Autowired private TeamService lifecycleTeamService;
+    @Autowired private OrganizationService lifecycleOrganizationService;
+
 
     @Autowired
     private MockMvc mockMvc;
@@ -239,13 +263,403 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
         SecurityContextHolder.clearContext();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"TEAM", "ORGANIZATION"})
+    @DisplayName("CMP-261004-1821 TODO作成本体入口で親削除がcommitしたら403・TODO不変")
+    void scopeLifecycle_TODO削除先行は保存を拒否する(String kind) throws Exception {
+        LifecycleTodoFixture fixture = committedLifecycleTodoFixture(kind);
+        AtomicBoolean deleted = new AtomicBoolean();
+        try {
+            MvcResult result;
+            try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+                String normalized = sql.toLowerCase(Locale.ROOT).stripLeading();
+                if ((normalized.startsWith("insert into todos")
+                        || normalized.startsWith("insert into scope_lifecycle_locks"))
+                        && deleted.compareAndSet(false, true)) {
+                    var deletion = new TransactionTemplate(lifecycleTransactionManager);
+                    deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                    deletion.executeWithoutResult(status -> deleteLifecycleScope(fixture));
+                }
+            })) {
+                result = createLifecycleTodo(fixture);
+            }
+            assertThat(deleted).as("認可後・業務DML前に親削除がcommitした").isTrue();
+            assertThat(result.getResponse().getStatus()).isEqualTo(403);
+            assertThat(objectMapper.readTree(result.getResponse().getContentAsString())
+                    .path("error").path("code").asText()).isEqualTo("COMMON_002");
+            assertThat(countLifecycleTodos(fixture)).isZero();
+            assertLifecycleScopeDeleted(fixture);
+        } finally {
+            cleanLifecycleTodoFixture(fixture);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"TEAM", "ORGANIZATION"})
+    @DisplayName("CMP-261004-1821 TODO保存先行では別接続の親削除が共通行をcommitまで待つ")
+    void scopeLifecycle_TODO保存先行は親削除を待たせる(String kind) throws Exception {
+        LifecycleTodoFixture fixture = committedLifecycleTodoFixture(kind);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            MvcResult result = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor,
+                    lifecycleTransactionManager, em, sql -> sql.stripLeading().startsWith("insert into todos"),
+                    () -> createLifecycleTodo(fixture), () -> deleteLifecycleScope(fixture));
+            assertThat(result.getResponse().getStatus()).isEqualTo(201);
+            assertThat(countLifecycleTodos(fixture)).isEqualTo(1);
+            assertLifecycleScopeDeleted(fixture);
+        } finally {
+            executor.shutdownNow();
+            cleanLifecycleTodoFixture(fixture);
+        }
+    }
+
+    private enum StatusMutation {
+        TEAM_SINGLE("TEAM"), TEAM_BULK("TEAM"),
+        ORG_SINGLE("ORGANIZATION"), ORG_BULK("ORGANIZATION"),
+        ASSIGNEE_STATUS("TEAM"), ASSIGNEE_TOGGLE("ORGANIZATION");
+
+        private final String kind;
+
+        StatusMutation(String kind) {
+            this.kind = kind;
+        }
+
+        private boolean throughAssignee() {
+            return this == ASSIGNEE_STATUS || this == ASSIGNEE_TOGGLE;
+        }
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(StatusMutation.class)
+    @DisplayName("TODO状態変更の認可後・書込前に親削除がcommitしたら既存の拒否コードで状態不変")
+    void scopeLifecycleStatus_削除先行の状態変更は保存しない(StatusMutation mutation) throws Exception {
+        LifecycleTodoFixture fixture = committedLifecycleTodoFixture(mutation.kind);
+        AtomicBoolean deleted = new AtomicBoolean();
+        try {
+            Long todoId = seedStatusTodo(fixture, mutation);
+            MvcResult result;
+            try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+                String normalized = sql.toLowerCase(Locale.ROOT).stripLeading();
+                if ((normalized.startsWith("update todos") || normalized.startsWith("insert into scope_lifecycle_locks"))
+                        && deleted.compareAndSet(false, true)) {
+                    var deletion = new TransactionTemplate(lifecycleTransactionManager);
+                    deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                    deletion.executeWithoutResult(status -> deleteLifecycleScope(fixture));
+                }
+            })) {
+                result = changeLifecycleTodoStatus(fixture, todoId, mutation);
+            }
+            assertThat(deleted).as("実認可後、状態更新前に親削除を確定した").isTrue();
+            assertLifecycleScopeDeleted(fixture);
+            assertThat(result.getResponse().getStatus()).isEqualTo(mutation.throughAssignee() ? 404 : 403);
+            assertThat(objectMapper.readTree(result.getResponse().getContentAsString())
+                    .path("error").path("code").asText())
+                    .isEqualTo(mutation.throughAssignee() ? TodoErrorCode.TODO_NOT_FOUND.getCode() : "COMMON_002");
+            assertThat(readLifecycleTodoStatus(todoId)).isEqualTo("OPEN");
+        } finally {
+            cleanLifecycleTodoFixture(fixture);
+        }
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(StatusMutation.class)
+    @DisplayName("TODO状態変更が先行したとき、親削除が共通行の実ロックを待つ")
+    void scopeLifecycleStatus_状態変更が先なら親削除を待たせる(StatusMutation mutation) throws Exception {
+        LifecycleTodoFixture fixture = committedLifecycleTodoFixture(mutation.kind);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Long todoId = seedStatusTodo(fixture, mutation);
+            MvcResult result = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor,
+                    lifecycleTransactionManager, em, sql -> sql.stripLeading().startsWith("update todos"),
+                    () -> changeLifecycleTodoStatus(fixture, todoId, mutation), () -> deleteLifecycleScope(fixture));
+            assertThat(result.getResponse().getStatus()).isEqualTo(200);
+            assertThat(readLifecycleTodoStatus(todoId)).isEqualTo(mutation == StatusMutation.ASSIGNEE_TOGGLE ? "COMPLETED" : "IN_PROGRESS");
+            assertLifecycleScopeDeleted(fixture);
+        } finally {
+            cleanLifecycleTodoFixture(fixture);
+        }
+    }
+
+    private Long seedStatusTodo(LifecycleTodoFixture fixture, StatusMutation mutation) throws Exception {
+        MvcResult result = createLifecycleTodo(fixture);
+        assertThat(result.getResponse().getStatus()).isEqualTo(201);
+        Long todoId = objectMapper.readTree(result.getResponse().getContentAsString()).path("data").path("id").longValue();
+        if (mutation.throughAssignee()) {
+            new TransactionTemplate(lifecycleTransactionManager).executeWithoutResult(status ->
+                    em.createNativeQuery("""
+                            INSERT INTO todo_assignees (todo_id, user_id, assigned_by, created_at)
+                            VALUES (:todoId, :actor, :actor, CURRENT_TIMESTAMP)
+                            """).setParameter("todoId", todoId).setParameter("actor", fixture.actor()).executeUpdate());
+        }
+        return todoId;
+    }
+
+    private MvcResult changeLifecycleTodoStatus(LifecycleTodoFixture fixture, Long todoId, StatusMutation mutation) {
+        String scopePath = fixture.kind().equals("TEAM")
+                ? "/api/v1/teams/" + fixture.slug() + "/todos"
+                : "/api/v1/organizations/" + fixture.scopeId() + "/todos";
+        String path = switch (mutation) {
+            case TEAM_BULK, ORG_BULK -> scopePath + "/bulk-status";
+            case TEAM_SINGLE, ORG_SINGLE -> scopePath + "/" + todoId + "/status";
+            case ASSIGNEE_STATUS -> "/api/v1/todos/" + todoId + "/status";
+            case ASSIGNEE_TOGGLE -> "/api/v1/todos/" + todoId + "/toggle";
+        };
+        Map<String, ?> request = switch (mutation) {
+            case TEAM_BULK, ORG_BULK -> Map.of("todoIds", List.of(todoId), "status", "IN_PROGRESS");
+            case ASSIGNEE_TOGGLE -> Map.of("completed", true);
+            default -> Map.of("status", "IN_PROGRESS");
+        };
+        setAuth(fixture.actor());
+        try {
+            return mockMvc.perform(patch(path)
+                    .contentType(MediaType.APPLICATION_JSON).content(json(request))).andReturn();
+        } catch (Exception failure) {
+            throw new IllegalStateException("実HTTPでTODO状態を変更する試験に失敗", failure);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    @DisplayName("行動メモ起因のTODO完了は親削除が先行したらメモとTODOを更新しない")
+    void scopeLifecycleMemo_削除先行では保存しない(boolean edit) throws Exception {
+        LifecycleTodoFixture fixture = committedLifecycleTodoFixture("TEAM");
+        try {
+            Long todoId = seedStatusTodo(fixture, StatusMutation.TEAM_SINGLE);
+            Long memoId = edit ? seedLifecycleMemo(fixture, todoId) : null;
+            AtomicBoolean deleted = new AtomicBoolean();
+            MvcResult result;
+            try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+                String normalized = sql.toLowerCase(Locale.ROOT).stripLeading();
+                if ((normalized.startsWith("update todos") || normalized.startsWith("insert into scope_lifecycle_locks"))
+                        && deleted.compareAndSet(false, true)) {
+                    var deletion = new TransactionTemplate(lifecycleTransactionManager);
+                    deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                    deletion.executeWithoutResult(status -> deleteLifecycleScope(fixture));
+                }
+            })) {
+                result = writeLifecycleMemo(fixture, todoId, memoId, true);
+            }
+            assertThat(deleted).as("行動メモの認可からTODO保存までの間に親を削除した").isTrue();
+            assertLifecycleScopeDeleted(fixture);
+            assertThat(result.getResponse().getStatus()).isEqualTo(404);
+            assertThat(readLifecycleTodoStatus(todoId)).isEqualTo("OPEN");
+            assertThat(countLifecycleMemos(fixture, true)).isZero();
+            assertThat(countLifecycleMemos(fixture, false)).isEqualTo(edit ? 1 : 0);
+        } finally {
+            cleanLifecycleTodoFixture(fixture);
+        }
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    @DisplayName("行動メモ起因のTODO完了が先行したら親削除が共通行の実ロックを待つ")
+    void scopeLifecycleMemo_保存先行では親削除が待つ(boolean edit) throws Exception {
+        LifecycleTodoFixture fixture = committedLifecycleTodoFixture("TEAM");
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Long todoId = seedStatusTodo(fixture, StatusMutation.TEAM_SINGLE);
+            Long memoId = edit ? seedLifecycleMemo(fixture, todoId) : null;
+            MvcResult result = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor,
+                    lifecycleTransactionManager, em, sql -> sql.stripLeading().startsWith("update todos"),
+                    () -> writeLifecycleMemo(fixture, todoId, memoId, true), () -> deleteLifecycleScope(fixture));
+            assertThat(result.getResponse().getStatus()).isEqualTo(edit ? 200 : 201);
+            assertThat(readLifecycleTodoStatus(todoId)).isEqualTo("COMPLETED");
+            assertThat(countLifecycleMemos(fixture, true)).isEqualTo(1);
+            assertLifecycleScopeDeleted(fixture);
+        } finally {
+            cleanLifecycleTodoFixture(fixture);
+        }
+    }
+
+    @Test
+    @DisplayName("行動メモ管理者のTODO差し戻しは親削除が先行したら状態を変えない")
+    void scopeLifecycleMemoRevert_削除先行では保存しない() throws Exception {
+        LifecycleTodoFixture fixture = committedLifecycleTodoFixture("TEAM");
+        try {
+            Long todoId = seedStatusTodo(fixture, StatusMutation.TEAM_SINGLE);
+            Long memoId = seedPostedLifecycleMemo(fixture, todoId);
+            AtomicBoolean deleted = new AtomicBoolean();
+            MvcResult result;
+            try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+                String normalized = sql.toLowerCase(Locale.ROOT).stripLeading();
+                if ((normalized.startsWith("update todos") || normalized.startsWith("insert into scope_lifecycle_locks"))
+                        && deleted.compareAndSet(false, true)) {
+                    var deletion = new TransactionTemplate(lifecycleTransactionManager);
+                    deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                    deletion.executeWithoutResult(status -> deleteLifecycleScope(fixture));
+                }
+            })) {
+                result = revertLifecycleMemo(fixture, memoId);
+            }
+            assertThat(deleted).as("差し戻しの認可からTODO保存までの間に親を削除した").isTrue();
+            assertLifecycleScopeDeleted(fixture);
+            assertThat(result.getResponse().getStatus()).isEqualTo(403);
+            assertThat(readLifecycleTodoStatus(todoId)).isEqualTo("COMPLETED");
+        } finally {
+            cleanLifecycleTodoFixture(fixture);
+        }
+    }
+
+    @Test
+    @DisplayName("行動メモ管理者のTODO差し戻しが先行したら親削除が共通行の実ロックを待つ")
+    void scopeLifecycleMemoRevert_保存先行では親削除が待つ() throws Exception {
+        LifecycleTodoFixture fixture = committedLifecycleTodoFixture("TEAM");
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Long todoId = seedStatusTodo(fixture, StatusMutation.TEAM_SINGLE);
+            Long memoId = seedPostedLifecycleMemo(fixture, todoId);
+            MvcResult result = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor,
+                    lifecycleTransactionManager, em, sql -> sql.stripLeading().startsWith("update todos"),
+                    () -> revertLifecycleMemo(fixture, memoId), () -> deleteLifecycleScope(fixture));
+            assertThat(result.getResponse().getStatus()).isEqualTo(204);
+            assertThat(readLifecycleTodoStatus(todoId)).isEqualTo("OPEN");
+            assertLifecycleScopeDeleted(fixture);
+        } finally {
+            cleanLifecycleTodoFixture(fixture);
+        }
+    }
+
+    private Long seedPostedLifecycleMemo(LifecycleTodoFixture fixture, Long todoId) throws Exception {
+        MvcResult result = writeLifecycleMemo(fixture, todoId, null, true);
+        assertThat(result.getResponse().getStatus()).isEqualTo(201);
+        Long memoId = objectMapper.readTree(result.getResponse().getContentAsString()).path("data").path("id").longValue();
+        new TransactionTemplate(lifecycleTransactionManager).executeWithoutResult(status -> {
+            MembershipTestHelper.insertUserRole(em, fixture.actor(), "ADMIN", fixture.scopeId(), null);
+            em.createNativeQuery("UPDATE action_memos SET posted_team_id=:team WHERE id=:memoId AND user_id=:actor")
+                    .setParameter("team", fixture.scopeId()).setParameter("memoId", memoId)
+                    .setParameter("actor", fixture.actor()).executeUpdate();
+        });
+        return memoId;
+    }
+
+    private MvcResult revertLifecycleMemo(LifecycleTodoFixture fixture, Long memoId) {
+        setAuth(fixture.actor());
+        try {
+            return mockMvc.perform(delete("/api/v1/action-memos/{id}/complete-todo", memoId)).andReturn();
+        } catch (Exception failure) {
+            throw new IllegalStateException("実HTTPで行動メモのTODOを差し戻す試験に失敗", failure);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private Long seedLifecycleMemo(LifecycleTodoFixture fixture, Long todoId) throws Exception {
+        MvcResult result = writeLifecycleMemo(fixture, todoId, null, false);
+        assertThat(result.getResponse().getStatus()).isEqualTo(201);
+        return objectMapper.readTree(result.getResponse().getContentAsString()).path("data").path("id").longValue();
+    }
+
+    private MvcResult writeLifecycleMemo(LifecycleTodoFixture fixture, Long todoId, Long memoId, boolean complete) {
+        setAuth(fixture.actor());
+        try {
+            var http = memoId == null ? post("/api/v1/action-memos") : patch("/api/v1/action-memos/{id}", memoId);
+            Map<String, ?> request = memoId == null
+                    ? Map.of("content", "CMP1821 TODO race", "related_todo_id", todoId, "completes_todo", complete)
+                    : Map.of("completes_todo", complete);
+            return mockMvc.perform(http.contentType(MediaType.APPLICATION_JSON).content(json(request))).andReturn();
+        } catch (Exception failure) {
+            throw new IllegalStateException("実HTTPで行動メモを保存する試験に失敗", failure);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private long countLifecycleMemos(LifecycleTodoFixture fixture, boolean completed) {
+        return new TransactionTemplate(lifecycleTransactionManager).execute(status -> ((Number) em.createNativeQuery(
+                        "SELECT COUNT(*) FROM action_memos WHERE user_id=:actor AND completes_todo=:completed")
+                .setParameter("actor", fixture.actor()).setParameter("completed", completed).getSingleResult()).longValue());
+    }
+
+    private String readLifecycleTodoStatus(Long todoId) {
+        return new TransactionTemplate(lifecycleTransactionManager).execute(status -> (String) em.createNativeQuery(
+                        "SELECT status FROM todos WHERE id=:id")
+                .setParameter("id", todoId).getSingleResult());
+    }
+
+    /** 既存fixtureをrollbackしてから、この試験が必要とする親・操作者・在籍だけcommitする。 */
+    private LifecycleTodoFixture committedLifecycleTodoFixture(String kind) {
+        assertThat(TestTransaction.isActive()).isTrue();
+        TestTransaction.flagForRollback();
+        TestTransaction.end();
+        String slug = "c1821-" + java.util.UUID.randomUUID().toString().substring(0, 22);
+        return new TransactionTemplate(lifecycleTransactionManager).execute(status -> {
+            Long ownerId = kind.equals("TEAM")
+                    ? insertTeam("CMP1821 TODO", slug) : insertOrganization("CMP1821 TODO", slug);
+            Long actor = insertUser(slug + "@example.com");
+            MembershipTestHelper.insertMembership(em, actor, ScopeType.valueOf(kind), ownerId, RoleKind.MEMBER);
+            return new LifecycleTodoFixture(kind, ownerId, slug, actor);
+        });
+    }
+
+    private MvcResult createLifecycleTodo(LifecycleTodoFixture fixture) {
+        setAuth(fixture.actor());
+        String path = fixture.kind().equals("TEAM")
+                ? "/api/v1/teams/" + fixture.slug() + "/todos"
+                : "/api/v1/organizations/" + fixture.scopeId() + "/todos";
+        try {
+            return mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                    .content(json(Map.of("title", "CMP1821 TODO race")))).andReturn();
+        } catch (Exception failure) {
+            throw new IllegalStateException("実HTTPのTODO作成に失敗", failure);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private void deleteLifecycleScope(LifecycleTodoFixture fixture) {
+        if (fixture.kind().equals("TEAM")) {
+            lifecycleTeamService.deleteTeam(fixture.scopeId(), fixture.actor());
+        } else {
+            lifecycleOrganizationService.deleteOrganization(fixture.scopeId(), fixture.actor());
+        }
+    }
+
+    private long countLifecycleTodos(LifecycleTodoFixture fixture) {
+        return new TransactionTemplate(lifecycleTransactionManager).execute(status -> ((Number) em.createNativeQuery(
+                        "SELECT COUNT(*) FROM todos WHERE scope_type=:kind AND scope_id=:id")
+                .setParameter("kind", fixture.kind()).setParameter("id", fixture.scopeId()).getSingleResult()).longValue());
+    }
+
+    private void assertLifecycleScopeDeleted(LifecycleTodoFixture fixture) {
+        String table = fixture.kind().equals("TEAM") ? "teams" : "organizations";
+        Long count = new TransactionTemplate(lifecycleTransactionManager).execute(status -> ((Number) em.createNativeQuery(
+                        "SELECT COUNT(*) FROM " + table + " WHERE id=:id AND slug=:slug AND deleted_at IS NOT NULL")
+                .setParameter("id", fixture.scopeId()).setParameter("slug", fixture.slug()).getSingleResult()).longValue());
+        assertThat(count).isEqualTo(1);
+    }
+
+    private void cleanLifecycleTodoFixture(LifecycleTodoFixture fixture) {
+        new TransactionTemplate(lifecycleTransactionManager).executeWithoutResult(status -> {
+            String table = fixture.kind().equals("TEAM") ? "teams" : "organizations";
+            long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM " + table + " WHERE id=:id AND slug=:slug")
+                    .setParameter("id", fixture.scopeId()).setParameter("slug", fixture.slug()).getSingleResult()).longValue();
+            assertThat(owned).as("この試験の親IDとslugだけを削除する").isEqualTo(1);
+            em.createNativeQuery("DELETE FROM todos WHERE scope_type=:kind AND scope_id=:id AND created_by=:actor")
+                    .setParameter("kind", fixture.kind()).setParameter("id", fixture.scopeId())
+                    .setParameter("actor", fixture.actor()).executeUpdate();
+            em.createNativeQuery("DELETE FROM memberships WHERE user_id=:actor AND scope_type=:kind AND scope_id=:id")
+                    .setParameter("actor", fixture.actor()).setParameter("kind", fixture.kind())
+                    .setParameter("id", fixture.scopeId()).executeUpdate();
+            if (fixture.kind().equals("TEAM")) {
+                em.createNativeQuery("DELETE FROM user_roles WHERE user_id=:actor AND team_id=:id")
+                        .setParameter("actor", fixture.actor()).setParameter("id", fixture.scopeId()).executeUpdate();
+            }
+            ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, fixture.kind(), fixture.scopeId());
+            em.createNativeQuery("DELETE FROM " + table + " WHERE id=:id AND slug=:slug")
+                    .setParameter("id", fixture.scopeId()).setParameter("slug", fixture.slug()).executeUpdate();
+            em.createNativeQuery("DELETE FROM users WHERE id=:actor").setParameter("actor", fixture.actor()).executeUpdate();
+        });
+    }
+
+    private record LifecycleTodoFixture(String kind, Long scopeId, String slug, Long actor) {
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // 1. getTodo（verifyScopeAndMembership・最重点: 現状生 IDOR）— Team + Org
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
     @DisplayName("1. GET /todos/{id}（詳細取得・scope 束縛＋membership）")
-    class GetTodo {
+    class GetTodo extends CommittedParentCleanup {
 
         @Test
         @DisplayName("Team: 未認証は401")
@@ -326,7 +740,7 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("2. GET /todos/{id}/children（子一覧・scope 束縛＋membership）")
-    class GetChildTodos {
+    class GetChildTodos extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非メンバーは403")
@@ -359,7 +773,7 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("3. 変更系 EP（changeStatus / addAssignee・scope 束縛＋membership）")
-    class WriteWithMembership {
+    class WriteWithMembership extends CommittedParentCleanup {
 
         @Test
         @DisplayName("changeStatus Team: 非メンバーは403")
@@ -448,7 +862,7 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("4. scope 級 EP（listTodos / createTodo / gantt・membership のみ）")
-    class ScopeLevel {
+    class ScopeLevel extends CommittedParentCleanup {
 
         @Test
         @DisplayName("listTodos Team: 非メンバーは403")
@@ -533,7 +947,7 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("5. deleteTodo / restoreTodo（作成者 or ADMIN）")
-    class OwnerOrAdmin {
+    class OwnerOrAdmin extends CommittedParentCleanup {
 
         @Test
         @DisplayName("deleteTodo Team: 作成者本人は204")
@@ -614,7 +1028,7 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("6. PATCH /todos/bulk-status（membership ＋ scope 絞り）")
-    class BulkChangeStatus {
+    class BulkChangeStatus extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非メンバーは403")
@@ -699,7 +1113,7 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("7. ロットA追加404: milestone / assignee / shared-memo / personal-memo")
-    class LotAAdditionalNotFound {
+    class LotAAdditionalNotFound extends CommittedParentCleanup {
 
         @Test
         @DisplayName("MILESTONE_NOT_FOUND(TODO_007): 他プロジェクトのmidを指定した削除は404")
@@ -773,6 +1187,15 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name, String slug) {
+        if (!TestTransaction.isActive()) {
+            return insertTeamRow(name, slug);
+        }
+        Long id = committedParentFixture().execute(status -> insertTeamRow(name, slug));
+        committedParentTeams.put(id, slug);
+        return id;
+    }
+
+    private Long insertTeamRow(String name, String slug) {
         em.createNativeQuery(
                         "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                                 + "created_at, updated_at) "
@@ -786,6 +1209,15 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertOrganization(String name, String slug) {
+        if (!TestTransaction.isActive()) {
+            return insertOrganizationRow(name, slug);
+        }
+        Long id = committedParentFixture().execute(status -> insertOrganizationRow(name, slug));
+        committedParentOrganizations.put(id, slug);
+        return id;
+    }
+
+    private Long insertOrganizationRow(String name, String slug) {
         em.createNativeQuery(
                         "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
                                 + "supporter_enabled, version, slug, created_at, updated_at) "
@@ -797,4 +1229,42 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
                 .setParameter("slug", slug)
                 .getSingleResult()).longValue();
     }
+    /** owner PRIMARY照会に必要な親だけcommitする。その他のfixtureは従来のrollbackを保つ。 */
+    private TransactionTemplate committedParentFixture() {
+        TransactionTemplate tx = new TransactionTemplate(lifecycleFixtureTransactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return tx;
+    }
+
+    abstract class CommittedParentCleanup {
+        @AfterTransaction
+        void cleanupParentsAfterNestedRollback() {
+            TodoScopeContractIT.this.cleanupCommittedParents();
+        }
+    }
+
+    @AfterTransaction
+    void cleanupCommittedParents() {
+        committedParentFixture().executeWithoutResult(status -> {
+            for (var entry : committedParentTeams.entrySet()) {
+                long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM teams WHERE id=:id AND slug=:slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).getSingleResult()).longValue();
+                assertThat(owned).as("自作親のIDとslugが一致する").isEqualTo(1);
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", entry.getKey());
+                em.createNativeQuery("DELETE FROM teams WHERE id=:id AND slug=:slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).executeUpdate();
+            }
+            for (var entry : committedParentOrganizations.entrySet()) {
+                long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM organizations WHERE id=:id AND slug=:slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).getSingleResult()).longValue();
+                assertThat(owned).as("自作親のIDとslugが一致する").isEqualTo(1);
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "ORGANIZATION", entry.getKey());
+                em.createNativeQuery("DELETE FROM organizations WHERE id=:id AND slug=:slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).executeUpdate();
+            }
+        });
+        committedParentTeams.clear();
+        committedParentOrganizations.clear();
+    }
+
 }

@@ -1,5 +1,14 @@
 title = "Mannschaft gitleaks 設定"
 
+# CMP-261127-1119: 履歴中の実機テスト手順は変数名の列挙であり、秘密値ではない。
+# 当該パスと旧コメント行が両方完全一致する場合だけを許可する。
+[[allowlists]]
+description = "求人実機テストの旧コメントにある環境変数名の列挙"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^frontend/tests/e2e/real/cmp-261127-1119-job-draft\.real\.spec\.ts$''']
+regexes = ['''^\n \* E2E_JOB_ADMIN_PASSWORD, E2E_DISPOSABLE_DB=1$''']
+
 # =============================================================================
 # gitleaks 設定 — 秘密情報混入の機械的防止
 # =============================================================================

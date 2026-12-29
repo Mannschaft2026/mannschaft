@@ -155,6 +155,12 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
     @Autowired
     private ShiftScheduleFacade scheduleFacade;
     @Autowired
+    private com.mannschaft.app.shift.service.ShiftPositionFacade lifecyclePositionFacade;
+    @Autowired
+    private com.mannschaft.app.shift.service.ShiftSlotFacade lifecycleSlotFacade;
+    @Autowired
+    private com.mannschaft.app.shift.service.MemberWorkConstraintFacade lifecycleConstraintFacade;
+    @Autowired
     private TeamService teamService;
     @Autowired
     private ShiftChangeRequestFacade changeRequestFacade;
@@ -228,6 +234,8 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         SecurityContextHolder.clearContext();
         FeatureFlagTestSupport.clearFlagCaches(cacheManager);
         tx.executeWithoutResult(status -> {
+            em.createNativeQuery("DELETE FROM member_work_constraints WHERE team_id = :team")
+                    .setParameter("team", teamId).executeUpdate();
             deleteWhere("shift_assignments", "run_id IN (SELECT id FROM shift_assignment_runs WHERE schedule_id = :sid)");
             deleteWhere("shift_assignment_runs", "schedule_id = :sid");
             deleteWhere("shift_swap_requests", "slot_id IN (SELECT id FROM shift_slots WHERE schedule_id = :sid)");
@@ -235,6 +243,8 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
             deleteWhere("shift_slots", "schedule_id = :sid");
             deleteWhere("shift_schedules", "id = :sid");
             em.createNativeQuery("DELETE FROM shift_schedules WHERE team_id = :tid")
+                    .setParameter("tid", teamId).executeUpdate();
+            em.createNativeQuery("DELETE FROM shift_positions WHERE team_id = :tid")
                     .setParameter("tid", teamId).executeUpdate();
             em.createNativeQuery("DELETE FROM user_roles WHERE team_id = :tid").setParameter("tid", teamId)
                     .executeUpdate();
@@ -318,6 +328,202 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         return Boolean.TRUE.equals(tx.execute(status -> ((Number) em.createNativeQuery(
                 "SELECT COUNT(*) FROM teams WHERE id = :id AND deleted_at IS NOT NULL")
                 .setParameter("id", teamId).getSingleResult()).longValue() == 1));
+    }
+
+    /** 先行4保存に続く、共通スコープロックの横展開対象。実Facade・実認可・実SQLだけを使う。 */
+    private enum LifecycleFollowupSave {
+        POSITION_CREATE("insert into shift_positions", CommonErrorCode.COMMON_002),
+        SCHEDULE_UPDATE("update shift_schedules", ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+
+        private final String dml;
+        private final com.mannschaft.app.common.ErrorCode rejection;
+
+        LifecycleFollowupSave(String dml, com.mannschaft.app.common.ErrorCode rejection) {
+            this.dml = dml;
+            this.rejection = rejection;
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(LifecycleFollowupSave.class)
+    @DisplayName("CMP-261004-1821追撃: 生存照会後の削除先行は保存を拒否し業務行を変えない")
+    void scopeLifecycleFollowup_削除先行は保存しない(LifecycleFollowupSave save) {
+        String before = lifecycleFollowupSnapshot();
+        var deleted = new java.util.concurrent.atomic.AtomicBoolean();
+        setAuth(adminId);
+        Throwable failure;
+        // 前製品では最初の業務DML、修正後では生存照会後の共通ロック取得直前へ割り込む。
+        // 共通ロックを取る前なので、削除は別接続で確定できる。SQL自体は変更しない。
+        try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+            String normalized = sql.toLowerCase(java.util.Locale.ROOT);
+            if ((normalized.contains(save.dml) || normalized.contains("insert into scope_lifecycle_locks"))
+                    && deleted.compareAndSet(false, true)) {
+                TransactionTemplate deletion = new TransactionTemplate(transactionManager);
+                deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                deletion.executeWithoutResult(status -> teamService.deleteTeam(teamId, adminId));
+            }
+        })) {
+            failure = org.assertj.core.api.Assertions.catchThrowable(() -> lifecycleFollowupSave(save));
+        }
+        // REDでも、同期点が実際に走り、チームの削除がcommitしたことを先に確認する。
+        assertThat(deleted).as("保存直前に実削除を確定した").isTrue();
+        assertThat(lifecycleTeamDeleted()).isTrue();
+        assertThat(failure).isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.getErrorCode()).isEqualTo(save.rejection));
+        assertThat(lifecycleFollowupSnapshot()).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @EnumSource(LifecycleFollowupSave.class)
+    @DisplayName("CMP-261004-1821追撃: 保存先行は業務commitまでチーム削除を共通行で待たせる")
+    void scopeLifecycleFollowup_保存先行は削除を待たせる(LifecycleFollowupSave save) throws Exception {
+        ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor, transactionManager, em,
+                sql -> sql.contains(save.dml),
+                () -> {
+                    setAuth(adminId);
+                    try {
+                        return lifecycleFollowupSave(save);
+                    } finally {
+                        SecurityContextHolder.clearContext();
+                    }
+                },
+                () -> teamService.deleteTeam(teamId, adminId));
+        assertThat(lifecycleTeamDeleted()).isTrue();
+        if (save == LifecycleFollowupSave.POSITION_CREATE) {
+            Long count = tx.execute(status -> ((Number) em.createNativeQuery(
+                    "SELECT COUNT(*) FROM shift_positions WHERE team_id = :team AND name = :name")
+                    .setParameter("team", teamId).setParameter("name", lifecycleFollowupTitle())
+                    .getSingleResult()).longValue());
+            assertThat(count).isEqualTo(1L);
+        } else {
+            Object title = tx.execute(status -> em.createNativeQuery("SELECT title FROM shift_schedules WHERE id = :id")
+                    .setParameter("id", scheduleId).getSingleResult());
+            assertThat(title).isEqualTo(lifecycleFollowupTitle());
+        }
+    }
+
+    private Object lifecycleFollowupSave(LifecycleFollowupSave save) {
+        return switch (save) {
+            case POSITION_CREATE -> lifecyclePositionFacade.createPosition(teamId,
+                    new com.mannschaft.app.shift.dto.CreatePositionRequest(lifecycleFollowupTitle(), 0), adminId);
+            case SCHEDULE_UPDATE -> scheduleFacade.updateSchedule(scheduleId,
+                    new com.mannschaft.app.shift.dto.UpdateShiftScheduleRequest(
+                            lifecycleFollowupTitle(), null, null, null, null, null), adminId);
+        };
+    }
+
+    private String lifecycleFollowupTitle() {
+        return "CMP1821-followup-" + suffix;
+    }
+
+    private String lifecycleFollowupSnapshot() {
+        return tx.execute(status -> {
+            List<?> schedules = em.createNativeQuery("SELECT * FROM shift_schedules WHERE team_id = :id ORDER BY id")
+                    .setParameter("id", teamId).getResultList();
+            List<?> positions = em.createNativeQuery("SELECT * FROM shift_positions WHERE team_id = :id ORDER BY id")
+                    .setParameter("id", teamId).getResultList();
+            return Stream.concat(schedules.stream(), positions.stream())
+                    .map(row -> Arrays.deepToString((Object[]) row)).collect(Collectors.joining("\n"));
+        });
+    }
+
+    /** 先行4保存に続く、共通スコープロックの横展開対象。実Facade・実認可・実SQLだけを使う。 */
+    private enum LifecycleNextSave {
+        SLOT_UPDATE("update shift_slots", ShiftErrorCode.SHIFT_SLOT_NOT_FOUND),
+        CONSTRAINT_UPSERT("insert into member_work_constraints", ShiftErrorCode.WORK_CONSTRAINT_FORBIDDEN);
+
+        private final String dml;
+        private final com.mannschaft.app.common.ErrorCode rejection;
+
+        LifecycleNextSave(String dml, com.mannschaft.app.common.ErrorCode rejection) {
+            this.dml = dml;
+            this.rejection = rejection;
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(LifecycleNextSave.class)
+    @DisplayName("CMP-261004-1821追撃: 生存照会後の削除先行は保存を拒否し業務行を変えない")
+    void scopeLifecycleNext_削除先行は保存しない(LifecycleNextSave save) {
+        String before = lifecycleNextSnapshot();
+        var deleted = new java.util.concurrent.atomic.AtomicBoolean();
+        setAuth(adminId);
+        Throwable failure;
+        // 前製品では最初の業務DML、修正後では生存照会後の共通ロック取得直前へ割り込む。
+        // 共通ロックを取る前なので、削除は別接続で確定できる。SQL自体は変更しない。
+        try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+            String normalized = sql.toLowerCase(java.util.Locale.ROOT);
+            if ((normalized.contains(save.dml) || normalized.contains("insert into scope_lifecycle_locks"))
+                    && deleted.compareAndSet(false, true)) {
+                TransactionTemplate deletion = new TransactionTemplate(transactionManager);
+                deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                deletion.executeWithoutResult(status -> teamService.deleteTeam(teamId, adminId));
+            }
+        })) {
+            failure = org.assertj.core.api.Assertions.catchThrowable(() -> lifecycleNextSave(save));
+        }
+        // REDでも、同期点が実際に走り、チームの削除がcommitしたことを先に確認する。
+        assertThat(deleted).as("保存直前に実削除を確定した").isTrue();
+        assertThat(lifecycleTeamDeleted()).isTrue();
+        assertThat(failure).isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.getErrorCode()).isEqualTo(save.rejection));
+        assertThat(lifecycleNextSnapshot()).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @EnumSource(LifecycleNextSave.class)
+    @DisplayName("CMP-261004-1821追撃: 保存先行は業務commitまでチーム削除を共通行で待たせる")
+    void scopeLifecycleNext_保存先行は削除を待たせる(LifecycleNextSave save) throws Exception {
+        ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor, transactionManager, em,
+                sql -> sql.contains(save.dml),
+                () -> {
+                    setAuth(adminId);
+                    try {
+                        return lifecycleNextSave(save);
+                    } finally {
+                        SecurityContextHolder.clearContext();
+                    }
+                },
+                () -> teamService.deleteTeam(teamId, adminId));
+        assertThat(lifecycleTeamDeleted()).isTrue();
+        if (save == LifecycleNextSave.SLOT_UPDATE) {
+            Object note = tx.execute(status -> em.createNativeQuery("SELECT note FROM shift_slots WHERE id = :id")
+                    .setParameter("id", slotId).getSingleResult());
+            assertThat(note).isEqualTo(lifecycleNextTitle());
+        } else {
+            Long count = tx.execute(status -> ((Number) em.createNativeQuery("""
+                    SELECT COUNT(*) FROM member_work_constraints
+                    WHERE team_id = :team AND user_id = :user AND max_monthly_days = 20 AND note = :note
+                    """).setParameter("team", teamId).setParameter("user", memberId)
+                    .setParameter("note", lifecycleNextTitle()).getSingleResult()).longValue());
+            assertThat(count).isEqualTo(1L);
+        }
+    }
+
+    private Object lifecycleNextSave(LifecycleNextSave save) {
+        return switch (save) {
+            case SLOT_UPDATE -> lifecycleSlotFacade.updateSlot(slotId,
+                    new com.mannschaft.app.shift.dto.UpdateShiftSlotRequest(
+                            null, null, null, null, null, null, lifecycleNextTitle()), adminId);
+            case CONSTRAINT_UPSERT -> lifecycleConstraintFacade.upsertConstraint(teamId, memberId,
+                    new com.mannschaft.app.shift.dto.MemberWorkConstraintRequest(
+                            null, 20, null, null, null, lifecycleNextTitle()), adminId);
+        };
+    }
+
+    private String lifecycleNextTitle() {
+        return "CMP1821-slot-constraint-" + suffix;
+    }
+
+    private String lifecycleNextSnapshot() {
+        return tx.execute(status -> {
+            List<?> schedules = em.createNativeQuery("SELECT * FROM shift_slots WHERE schedule_id = :id ORDER BY id")
+                    .setParameter("id", scheduleId).getResultList();
+            List<?> positions = em.createNativeQuery("SELECT * FROM member_work_constraints WHERE team_id = :id ORDER BY id")
+                    .setParameter("id", teamId).getResultList();
+            return Stream.concat(schedules.stream(), positions.stream())
+                    .map(row -> Arrays.deepToString((Object[]) row)).collect(Collectors.joining("\n"));
+        });
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -714,7 +920,10 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         TransactionTemplate requiresNew = new TransactionTemplate(transactionManager);
         requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         requiresNew.executeWithoutResult(s -> {
-            em.createNativeQuery("UPDATE memberships SET left_at = NOW(), leave_reason = 'TRANSFER' "
+            // 旧在籍の joined_at を過去へずらす: SUPPORTER の在籍は同じ秒に作られていることがあり、MEMBER の在籍と
+            // 同じ (user, scope, joined_at) になると本番の一意索引 uq_memberships_history に反する（CMP-261226-2306）。
+            em.createNativeQuery("UPDATE memberships SET joined_at = joined_at - INTERVAL 1 MINUTE, left_at = NOW(), "
+                            + "leave_reason = 'TRANSFER' "
                             + "WHERE user_id = :uid AND scope_type = 'TEAM' AND scope_id = :tid AND left_at IS NULL")
                     .setParameter("uid", supporterId).setParameter("tid", teamId).executeUpdate();
             MembershipTestHelper.insertMembership(em, supporterId, ScopeType.TEAM, teamId, RoleKind.MEMBER);

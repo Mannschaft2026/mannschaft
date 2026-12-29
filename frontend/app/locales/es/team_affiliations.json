@@ -1,5 +1,17 @@
 {
   "teamAffiliations": {
+    "unknown_outcome": {
+      "create": "No sabemos si el grupo se ha creado: se cortó la conexión o falló el servidor. Revisa la lista.",
+      "duplicate": "No sabemos si el grupo se ha duplicado. Revisa la lista.",
+      "same_name": "La lista tiene un grupo con el mismo nombre. Comprueba si es el que acabas de crear.",
+      "resend": "He revisado la lista; crear de nuevo",
+      "duplicate_confirm": "No sabemos si la duplicación anterior de «{name}» se completó. Tras revisar la lista, ¿quieres duplicarlo de nuevo?",
+      "record": "Creación de «{name}»",
+      "dismiss": "He revisado la lista; quitar este registro",
+      "duplicate_record": "No sabemos si «{name}» se ha creado.",
+      "confirmed": "«{name}», enviado antes, sí se creó.",
+      "record_unconfirmed": "Aún no confirmado en la lista"
+    },
     "title": "Gestión de organizaciones",
     "discover": "Buscar organizaciones a las que unirse",
     "switcher_label": "Cambiar vista",
@@ -94,7 +106,10 @@
       "count": "{count} permisos",
       "target_role": "Destino: {role}",
       "affiliation_mark": "Gestionar afiliación a organizaciones",
-      "edit": "Editar {name}"
+      "edit": "Editar {name}",
+      "count_partial": "{count} permisos (hay además permisos que no se pueden mostrar)",
+      "count_hidden": "Tiene permisos que no se pueden mostrar",
+      "count_unknown": "No se pudo confirmar el número de permisos"
     },
     "member_menu": {
       "permission_groups": "Grupos de permisos",
@@ -108,13 +123,23 @@
       "save_error": "No se pudo guardar. Inténtalo de nuevo más tarde.",
       "diff_add": "Añadir: {groups}",
       "diff_remove": "Quitar: {groups}",
+      "assigned_changed": "La asignación de este miembro se ha actualizado. Vuelve a cargar y repite los cambios",
+      "groups_changed_reload": "Los grupos seleccionados han cambiado. Vuelva a cargar para seleccionar de nuevo solo los que han cambiado",
+      "removed_groups": "Los grupos eliminados se han quitado de la selección: {groups}",
+      "changed_groups": "Estos grupos han cambiado: {groups}. Revísalos y vuelve a seleccionarlos",
+      "unassignable_groups": "Estos grupos cambiaron y ya no se pueden asignar, por lo que se han deseleccionado: {groups}",
       "current_unknown": "No se pudo obtener la asignación actual, así que no se puede guardar para no borrar las existentes. Recarga la lista de miembros e inténtalo de nuevo.",
       "admin_only_locked": "Solo el propio administrador del equipo puede asignar o quitar grupos de permisos (los administradores adjuntos solo pueden verlos)",
       "role_mismatch": "El rol de destino no coincide (este miembro es {role})",
       "role_mismatch_remove": "Siguen asignados grupos cuyo rol de destino ya no coincide ({groups}). Desmárcalos antes de guardar (no se podrán volver a marcar)",
       "assigned_admin_only": "Solo un administrador puede expulsar o cambiar el rol de los miembros con grupos de permisos asignados",
       "assigned_admin_only_short": "Solo administrador",
-      "assigned_admin_only_forbidden": "Solo un administrador puede hacer esto. Expulsar, cambiar el rol o bloquear a un miembro con grupos de permisos asignados está reservado al propio administrador"
+      "assigned_admin_only_forbidden": "Solo un administrador puede hacer esto. Expulsar, cambiar el rol o bloquear a un miembro con grupos de permisos asignados está reservado al propio administrador",
+      "peer_admin_only": "Solo un administrador puede expulsar a administradores o subadministradores o cambiar su rol",
+      "peer_admin_only_forbidden": "Solo un administrador puede hacer esto. Expulsar o degradar a un administrador o subadministrador está reservado al propio administrador",
+      "last_admin_forbidden": "No se puede expulsar ni cambiar el rol del último administrador. Asegúrate de que quede al menos un administrador",
+      "higher_role_forbidden": "No puedes hacer esto. No se puede actuar sobre miembros de tu mismo nivel o superior",
+      "target_missing": "Este elemento ya no está en la lista."
     },
     "group_form": {
       "create_title": "Crear grupo de permisos",
@@ -134,6 +159,7 @@
       "admin_only_locked": "Solo el propio administrador del equipo puede crear o cambiar grupos de permisos (los administradores adjuntos solo pueden verlos)",
       "role_reason": "No se puede conceder a este rol de destino (los permisos de facturación son solo para administradores adjuntos)",
       "role_conflict": "Este grupo incluye permisos que no se pueden conceder al rol de destino elegido, así que no se podría asignar a nadie. Revisa el rol de destino o los permisos",
+      "extended_scope_restricted": "Este grupo incluye permisos de funciones que no se ofrecen actualmente. No se puede asignar de nuevo ni cambiar su rol de destino (las asignaciones existentes sí se pueden quitar).",
       "retained_reason": "Este permiso es de una función que no se ofrece actualmente, por lo que no se puede quitar por ahora",
       "retained_notice": "Los permisos de funciones que no se ofrecen actualmente permanecen en este grupo y no se pueden quitar por ahora. Podrás quitarlos cuando la función esté disponible.",
       "retained_role_reason": "Este grupo incluye permisos de funciones que no se ofrecen actualmente, por lo que no se puede cambiar su rol de destino por ahora",
@@ -141,7 +167,30 @@
       "chart_role_notice": "\"Gestionar fichas\" es un permiso para administradores adjuntos. Incluirlo en un grupo cuyo rol de destino es miembro no permite gestionar fichas; solo surte efecto en grupos de adjuntos.",
       "member_group_notice": "Al asignar un grupo para miembros, ese miembro solo tendrá los permisos de los grupos asignados en lugar de los permisos predeterminados de miembro. Si también necesita los permisos predeterminados (como gestionar calendarios, archivos y publicaciones), inclúyalos en este grupo.",
       "staff_deputy_notice": "Los administradores adjuntos pueden asignarse como personal a cargo aunque no tengan este permiso.",
-      "staff_org_notice": "El permiso de personal a cargo solo es válido en los grupos de permisos del equipo."
+      "staff_org_notice": "El permiso de personal a cargo solo es válido en los grupos de permisos del equipo.",
+      "closed_deleted": "Se cerró porque el grupo de permisos se eliminó",
+      "refreshed_changed": "Este grupo de permisos se modificó en otro lugar, por lo que se descartó lo introducido y se muestra el contenido más reciente",
+      "closed_reloaded": "Se cerró porque se volvió a cargar la lista de grupos de permisos. Inténtalo de nuevo",
+      "closed_not_editable": "Se cerró porque ya no se pudo confirmar que puedas realizar esta acción",
+      "pruned_selection": "Se quitaron algunas de tus selecciones porque el contenido disponible cambió. Revísalas",
+      "role_reverted": "Se restablecieron el rol de destino y la selección de permisos porque algunos permisos no se pueden quitar ahora. Revísalos",
+      "input_restored": "Se restauraron tus cambios al confirmarse que la función está disponible",
+      "held_shown": "Ahora se muestran permisos que este grupo ya tiene, así que se añadieron a tu selección. Revísalos",
+      "unverified_reload": "No se pudo verificar el contenido actual, así que no se envió nada. Vuelve a cargar e inténtalo de nuevo",
+      "changed_elsewhere": "Este grupo de permisos se ha modificado en otro lugar. Vuelva a cargarlo e inténtelo de nuevo.",
+      "reload": "Volver a cargar"
+    },
+    "group_content": {
+      "title": "Contenido de «{name}»",
+      "name_changed": "Nombre: {before} → {after}",
+      "role_changed": "Rol de destino: {before} → {after}",
+      "added": "Permisos añadidos: {permissions}",
+      "removed": "Permisos quitados: {permissions}",
+      "current": "Permisos: {permissions}",
+      "none": "Sin permisos",
+      "unknown": "No se pudieron obtener los permisos",
+      "hidden": "También incluye permisos de funciones que no se ofrecen actualmente (no se pueden mostrar)",
+      "hidden_unconfirmed": "También incluye permisos que no se pueden mostrar"
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "Cambiar roles de miembros",
@@ -198,6 +247,11 @@
       "PROXY_CONSENT_APPROVE": "Aprobar formularios de consentimiento por representación",
       "PROXY_INPUT_EXECUTE": "Realizar entradas por representación",
       "VIEW_OWN_HOURLY_RATE": "Ver tu propia tarifa por hora"
+    },
+    "member_write_busy": {
+      "same_member": "Se está enviando una operación sobre este miembro. Inténtalo de nuevo cuando termine",
+      "member_writing": "No se pueden guardar ni eliminar grupos de permisos mientras se envía una operación sobre un miembro. Inténtalo de nuevo cuando termine",
+      "group_writing": "No se puede operar sobre los miembros mientras se guarda o elimina un grupo de permisos. Inténtalo de nuevo cuando termine"
     }
   }
 }

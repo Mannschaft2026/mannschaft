@@ -71,7 +71,7 @@ function isItemActive(path: string): boolean {
          モバイル Drawer 内（forceWide=true）では Drawer が高さを持つため h-full で全高に合わせる。 */
       forceWide
         ? 'h-full'
-        : 'sticky top-[var(--app-header-h)] h-[calc(100vh-var(--app-header-h))] self-start',
+        : 'sticky top-[calc(var(--app-top-inset)+var(--app-header-h))] h-[calc(100vh-var(--app-top-inset)-var(--app-header-h))] self-start',
     ]"
   >
     <div

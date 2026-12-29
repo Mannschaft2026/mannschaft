@@ -24,6 +24,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.organization.repository.OrganizationRepository;
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.UserRoleRepository;
+import com.mannschaft.app.role.service.RoleService;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
 import com.mannschaft.app.timeline.PostScopeType;
@@ -32,12 +33,16 @@ import com.mannschaft.app.timeline.repository.TimelinePostRepository;
 import com.mannschaft.app.todo.TodoPriority;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.TodoStatus;
+import com.mannschaft.app.todo.dto.TodoStatusTarget;
 import com.mannschaft.app.todo.dto.TodoStatusChangeRequest;
 import com.mannschaft.app.todo.entity.TodoEntity;
 import com.mannschaft.app.todo.repository.TodoRepository;
+import com.mannschaft.app.todo.service.TodoMutationScope;
 import com.mannschaft.app.todo.service.TodoService;
 import com.mannschaft.app.todo.service.TodoStatusService;
+import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
 import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -112,7 +117,13 @@ class ActionMemoServiceProgressTest {
     private TodoStatusService todoStatusService;
 
     @Mock
+    private TodoWriteLifecycleService lifecycle;
+
+    @Mock
     private UserRoleRepository userRoleRepository;
+
+    @Mock
+    private RoleService roles;
 
     @Mock
     private TeamRepository teamRepository;
@@ -370,6 +381,8 @@ class ActionMemoServiceProgressTest {
             TodoEntity openTodo = ownPersonalTodo(42L, USER_ID, "作業", TodoStatus.OPEN);
             given(todoRepository.findByIdAndDeletedAtIsNull(42L))
                     .willReturn(Optional.of(openTodo));
+            given(todoService.findStatusTarget(42L))
+                    .willReturn(Optional.of(new TodoStatusTarget(TodoScopeType.PERSONAL, USER_ID, TodoStatus.OPEN)));
             given(memoRepository.save(any(ActionMemoEntity.class)))
                     .willAnswer(inv -> {
                         ActionMemoEntity saved = inv.getArgument(0);
@@ -400,6 +413,8 @@ class ActionMemoServiceProgressTest {
             TodoEntity completedTodo = ownPersonalTodo(42L, USER_ID, "作業", TodoStatus.COMPLETED);
             given(todoRepository.findByIdAndDeletedAtIsNull(42L))
                     .willReturn(Optional.of(completedTodo));
+            given(todoService.findStatusTarget(42L))
+                    .willReturn(Optional.of(new TodoStatusTarget(TodoScopeType.PERSONAL, USER_ID, TodoStatus.COMPLETED)));
             given(memoRepository.save(any(ActionMemoEntity.class)))
                     .willAnswer(inv -> inv.getArgument(0));
 
@@ -439,6 +454,8 @@ class ActionMemoServiceProgressTest {
             TodoEntity openTodo = ownPersonalTodo(42L, USER_ID, "作業", TodoStatus.OPEN);
             given(todoRepository.findByIdAndDeletedAtIsNull(42L))
                     .willReturn(Optional.of(openTodo));
+            given(todoService.findStatusTarget(42L))
+                    .willReturn(Optional.of(new TodoStatusTarget(TodoScopeType.PERSONAL, USER_ID, TodoStatus.OPEN)));
             // memo.save は id をセットして返す
             given(memoRepository.save(any(ActionMemoEntity.class)))
                     .willAnswer(inv -> {
@@ -507,6 +524,13 @@ class ActionMemoServiceProgressTest {
             return todo;
         }
 
+        @BeforeEach
+        void initLifecycle() {
+            lenient().when(lifecycle.readGeneration(TodoScopeType.TEAM, TEAM_ID, ActionMemoErrorCode.ACTION_MEMO_TODO_REVERT_NOT_ALLOWED))
+                    .thenReturn(new TodoMutationScope(TodoScopeType.TEAM, TEAM_ID, 0L,
+                            ActionMemoErrorCode.ACTION_MEMO_TODO_REVERT_NOT_ALLOWED));
+        }
+
         @Test
         @DisplayName("ADMIN が差し戻し → TODO が OPEN に戻る")
         void revertTodoCompletion_asAdmin_success() {
@@ -515,8 +539,12 @@ class ActionMemoServiceProgressTest {
             TodoEntity todo = todoWith(todoId, TodoStatus.COMPLETED);
 
             given(memoRepository.findById(MEMO_ID)).willReturn(Optional.of(memo));
-            given(userRoleRepository.countTeamAdminByUserIdAndTeamId(ADMIN_ID, TEAM_ID)).willReturn(1L);
-            given(todoRepository.findByIdAndDeletedAtIsNull(todoId)).willReturn(Optional.of(todo));
+            given(roles.hasExplicitTeamAdminRole(ADMIN_ID, TEAM_ID)).willReturn(true);
+            given(todoService.findStatusTarget(todoId))
+                    .willReturn(Optional.of(new TodoStatusTarget(todo.getScopeType(), todo.getScopeId(), todo.getStatus())));
+            given(lifecycle.readGeneration(TodoScopeType.PERSONAL, todo.getScopeId(), ActionMemoErrorCode.ACTION_MEMO_TODO_NOT_FOUND))
+                    .willReturn(new TodoMutationScope(TodoScopeType.PERSONAL, todo.getScopeId(), 0L,
+                            ActionMemoErrorCode.ACTION_MEMO_TODO_NOT_FOUND));
 
             actionMemoAdminService.revertTodoCompletion(MEMO_ID, ADMIN_ID);
 
@@ -534,7 +562,7 @@ class ActionMemoServiceProgressTest {
             ActionMemoEntity memo = memoWithTodo(MEMO_ID, USER_ID, todoId, TEAM_ID, true);
 
             given(memoRepository.findById(MEMO_ID)).willReturn(Optional.of(memo));
-            given(userRoleRepository.countTeamAdminByUserIdAndTeamId(USER_ID, TEAM_ID)).willReturn(0L);
+            given(roles.hasExplicitTeamAdminRole(USER_ID, TEAM_ID)).willReturn(false);
 
             assertThatThrownBy(() -> actionMemoAdminService.revertTodoCompletion(MEMO_ID, USER_ID))
                     .isInstanceOf(BusinessException.class)
@@ -551,7 +579,7 @@ class ActionMemoServiceProgressTest {
             // 認可判定を業務状態の検証より前に行うため、ADMIN であることを明示 stub する。
             // 未 stub だと Mockito 既定の 0L により認可で先に弾かれ、
             // 本テストが検証したい業務エラー（TODO_NOT_COMPLETED_BY_MEMO）に到達しない。
-            given(userRoleRepository.countTeamAdminByUserIdAndTeamId(ADMIN_ID, TEAM_ID)).willReturn(1L);
+            given(roles.hasExplicitTeamAdminRole(ADMIN_ID, TEAM_ID)).willReturn(true);
 
             assertThatThrownBy(() -> actionMemoAdminService.revertTodoCompletion(MEMO_ID, ADMIN_ID))
                     .isInstanceOf(BusinessException.class)

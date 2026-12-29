@@ -14,7 +14,7 @@ public final class FeatureDisplayCatalog {
             "tournaments", "info", "members", "activities", "gallery");
     private static final List<String> TEAM = Stream.concat(COMMON.stream(), Stream.of("shifts", "duties", "matches",
             "match-analytics", "skills", "repair-plan", "analytics", "league-transfers", "reservations", "nav", "member-info",
-            "timetable")).toList();
+            "timetable", "kb")).toList();
     private static final List<String> ORGANIZATION = Stream.concat(COMMON.stream(), Stream.of("events", "timetable",
             "voting", "committees", "facilities", "residents", "kb", "queue", "timeline-digest", "translations",
             "payments", "member-teams", "children")).toList();
@@ -27,7 +27,7 @@ public final class FeatureDisplayCatalog {
      */
     private static final Set<String> EXTENDED_TEAM = Set.of("market", "workflows", "forms", "incidents", "equipment",
             "parking", "files", "billing", "tournaments", "shifts", "duties", "matches", "match-analytics", "skills",
-            "repair-plan", "analytics", "league-transfers", "reservations", "timetable");
+            "repair-plan", "analytics", "league-transfers", "reservations", "timetable", "kb");
     private static final Set<String> EXTENDED_ORGANIZATION = Set.of("market", "workflows", "forms", "incidents",
             "equipment", "parking", "files", "billing", "tournaments", "events", "timetable", "committees", "facilities",
             "residents", "kb", "queue", "translations", "payments");

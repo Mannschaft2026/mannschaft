@@ -1,5 +1,8 @@
 package com.mannschaft.app.recruitment.service;
 
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
@@ -19,8 +22,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
-import java.util.Optional;
 
+import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -41,6 +44,12 @@ import static org.mockito.Mockito.mock;
 @MockitoSettings(strictness = Strictness.LENIENT)
 @DisplayName("Z-C1: 募集の下書き閲覧判定の SYSTEM_ADMIN 特別扱いの除去")
 class RecruitmentListingFacadeZc1DraftViewerTest {
+
+    @Mock private OrganizationWaiverScopeLifecycleQuery organizationLifecycleQuery;
+
+    @Mock private TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
+
+    @Mock private ScopeLifecycleLockService scopeLifecycleLockService;
 
     @Mock private RecruitmentListingService listingService;
     @Mock private RecruitmentParticipantService participantService;
@@ -66,7 +75,8 @@ class RecruitmentListingFacadeZc1DraftViewerTest {
     @BeforeEach
     void setUp() {
         facade = new RecruitmentListingFacade(listingService, participantService, templateService,
-                accessControlService, visibilityChecker, scopeContentAccessGate);
+                accessControlService, visibilityChecker, scopeContentAccessGate,
+                scopeLifecycleLockService, teamLifecycleQuery, organizationLifecycleQuery);
         given(accessControlService.isSystemAdmin(PLATFORM)).willReturn(true);
         given(accessControlService.isSystemAdmin(OUTSIDER)).willReturn(false);
         given(accessControlService.isSystemAdmin(TEAM_MEMBER)).willReturn(false);

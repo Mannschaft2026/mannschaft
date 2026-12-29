@@ -11,12 +11,12 @@
  *   - 却下・セルフレビュー待ちの記事（BE にその状態へ移す経路が無い）
  *   - シリーズの表示と関連記事（BE の記事の応答と一覧の引数が画面と食い違い、表示されない・絞り込まれない）
  * /blog を直接開くと所属一覧が読み込まれず、「投稿先」に個人しか出ない（既存の不具合）。ダッシュボードから進む。
- * Markdown エディタ（.editor-root）は直書きが残っているため、日本語が残らないことの確認から除く。
+ * Markdown エディタは、使い方・目次・プレビューを開いた状態の文言と、ツールバーが本文へ差し込む文言も確かめる。
  *
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
  *   tests/e2e/real/cmp-260905-2214-blog-i18n.real.spec.ts -c playwright-real.config.ts --project chromium-real
  */
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { loginViaApi } from '../fixtures/auth'
 import {
   BE, LANGS, OPERATOR, PASSWORD, TEAM_ADMIN, button, expectTranslated as expectNoJapanese, messages, open, shot,
@@ -34,7 +34,7 @@ const OUTSIDER = 'e2e-dummy-10@test.mannschaft.local'
 /** 日本語が残っていないことに加えて、生のキー（例: blog_pages.edit.title）が出ていないことを確かめる。 */
 async function expectTranslated(page: Page, target: Locator, lang: Lang) {
   await expectNoJapanese(page, target, lang)
-  await expect(target).not.toContainText(/blog(_pages)?\.[a-z]+\./i)
+  await expect(target).not.toContainText(/(blog(_pages)?|markdown_editor)\.[a-z]+\./i)
 }
 const toast = (page: Page, text: string) =>
   expect(page.locator('.p-toast').getByText(text, { exact: true }).first()).toBeVisible({ timeout: 30_000 })
@@ -64,11 +64,40 @@ async function openCreateDialog(page: Page, lang: Lang): Promise<Locator> {
   await expect(dialog).toContainText(messages(lang, 'blog_pages').create!.title!)
   return dialog
 }
-/** 編集画面のうち、Markdown エディタ以外。 */
-async function editRegions(page: Page): Promise<Locator[]> {
+/** Markdown エディタの使い方・プレビューを開いて文言を確かめ、見本の差し込みが表示言語になることを確かめる。 */
+async function checkEditor(page: Page, info: TestInfo, lang: Lang) {
+  const { toolbar, help, preview, sample, toc } = messages(lang, 'markdown_editor') as Record<string, Record<string, string>>
   const editor = page.locator('.editor-root')
-  await expect(editor).toBeVisible({ timeout: 60_000 })
-  return editor.locator('xpath=preceding-sibling::* | following-sibling::*').all()
+  const tool = (title: string) => editor.locator(`button[title="${title}"]`)
+  await expect(editor).toContainText(toc!.start!, { timeout: 60_000 })
+  await expect(editor.locator('textarea')).toHaveAttribute('placeholder', new RegExp(`^${sample!.start!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
+  // 目次の見出し行（幅210px）が1行に収まり、閉じるボタンが押し出されない
+  const header = editor.locator('.toc-header')
+  expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth), `${lang} の目次の見出しのはみ出し`).toBeLessThanOrEqual(0)
+  expect((await header.boundingBox())!.height, `${lang} の目次の見出しの高さ`).toBeLessThan(40)
+  await shot(page, info, `${lang}-editor`)
+  await tool(toolbar!.show_preview!).click()
+  await expect(editor).toContainText(preview!.empty!)
+  await tool(help!.title!).click()
+  await expect(editor).toContainText(help!.shortcut_save!)
+  await expectTranslated(page, editor, lang)
+  // 開ききってから、訳が長い言語でも表が横にはみ出さないことを確かめる
+  await expect(editor.locator('.help-slide-enter-active')).toHaveCount(0)
+  const body = editor.locator('.help-panel > .overflow-y-auto')
+  expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth), `${lang} の使い方のはみ出し`).toBeLessThanOrEqual(0)
+  await shot(page, info, `${lang}-editor-help`)
+  for (const [name, ratio] of [['sync', 0.4], ['table', 0.75]] as const) {
+    await body.evaluate((el, r) => { el.scrollTop = (el.scrollHeight - el.clientHeight) * r }, ratio)
+    await shot(page, info, `${lang}-editor-${name}`)
+  }
+  // 使い方パネルはエディタの中に収まり、画面のヘッダーに隠れずに閉じられる
+  const [outer, panel] = [await editor.boundingBox(), await editor.locator('.help-panel').boundingBox()]
+  expect(panel!.y).toBeGreaterThanOrEqual(outer!.y)
+  await editor.locator('.help-panel button').first().click()
+  await expect(editor.locator('.help-panel')).toHaveCount(0)
+  await editor.locator('.preview-pane .close-btn').click()
+  await tool(toolbar!.insert_toc!).click()
+  await expect(editor.locator('textarea')).toHaveValue(new RegExp(`<summary>${toc!.title!}</summary>`))
 }
 
 test('チームの ADMIN: 6言語でブログの作成・編集・公開・設定の文言が訳で出る', async ({ page }, info) => {
@@ -111,8 +140,10 @@ test('チームの ADMIN: 6言語でブログの作成・編集・公開・設�
         await expect(main.getByPlaceholder(edit!.title_placeholder!, { exact: true })).toBeVisible()
         if (isTeam) await expect(main).toContainText(edit!.announcement_note!)
         else await expect(main.getByText(edit!.announcement_note!)).toHaveCount(0)
-        for (const region of [heading.locator('xpath=../..'), ...(await editRegions(page))]) await expectTranslated(page, region, lang)
+        await expect(main.locator('.editor-root')).toBeVisible({ timeout: 60_000 })
+        await expectTranslated(page, main, lang)
         await shot(page, info, `${lang}-edit-${isTeam ? 'team' : 'personal'}`)
+        if (!isTeam) await checkEditor(page, info, lang)
         await main.locator('.editor-root textarea').fill('OK')
         await named(main, b.save!).click()
         await toast(page, edit!.saved!)

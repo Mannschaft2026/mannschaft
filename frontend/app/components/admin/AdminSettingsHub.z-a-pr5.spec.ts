@@ -35,6 +35,8 @@ const state = vi.hoisted(() => ({
 mockNuxtImport('useRoleAccess', () => () => ({
   roleName: ref(state.role),
   isScopeAdmin: ref(state.scopeAdmin),
+  // クイック確認の資格（CMP-261020-1531。実体は BE の canManageConfirmable、旧 BE は isScopeAdmin か SEND_NOTIFICATION 付きの DEPUTY_ADMIN）
+  canManageConfirmable: ref(state.scopeAdmin),
   can: () => false,
   loadPermissions: state.permissions,
 }))

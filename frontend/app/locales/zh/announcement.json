@@ -17,6 +17,7 @@
     "all_announcements": "所有公告",
     "display_in_announcement": "显示在公告小部件中",
     "display_in_announcement_hint": "将在仪表板顶部的显眼位置显示。",
+    "toggle_offline": "离线时无法设置",
     "pin": "置顶",
     "unpin": "取消置顶",
     "pin_titled": "置顶“{title}”",

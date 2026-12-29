@@ -34,6 +34,11 @@ export interface SidebarItemVisibilityContext {
    * 管理メニューはスコープの ADMIN / DEPUTY_ADMIN。
    */
   canManageScope: boolean
+  /**
+   * access 'confirmable-manage' の判定に使う値: クイック確認を管理できるか（useRoleAccess.canManageConfirmable。
+   * BE の /me/permissions.canManageConfirmable、旧 BE は代用の式。CMP-261020-1531）。
+   */
+  canManageConfirmable: boolean
   can: (permission: string) => boolean
   enabledModuleSlugs: ReadonlySet<string>
   memberLensActive: boolean
@@ -62,6 +67,10 @@ export function isSidebarItemVisible(item: SidebarItem, ctx: SidebarItemVisibili
   if (item.access === 'scope-admin') return !ctx.memberLensActive && ctx.isScopeAdmin
   // スコープの ADMIN・DEPUTY_ADMIN（BE の scopeAdminOrDeputy）。運営ロール単独には出さない（CMP-261211-1354 権限グループ）
   if (item.access === 'scope-admin-or-deputy') return !ctx.memberLensActive && ctx.canManageScope
+  // クイック確認（CMP-261020-1531）: BE の判定値 canManageConfirmable（送信・宛先プレビューの門と同じ）。ロールや権限から組み立て直さない。
+  if (item.access === 'confirmable-manage') return !ctx.memberLensActive && ctx.canManageConfirmable
+  // 求人管理（CMP-261127-1120）: チーム ADMIN、または jobs.manage を持つ DEPUTY_ADMIN だけ。
+  if (item.access === 'jobs-manage') return ctx.scopeType === 'team' && !ctx.memberLensActive && (ctx.isScopeAdmin || (ctx.roleName === 'DEPUTY_ADMIN' && ctx.can('jobs.manage')))
   // シフト管理（CMP-261125-2114）: ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ。
   if (item.access === 'shift-manage') return !ctx.memberLensActive && (ctx.isScopeAdmin || (ctx.roleName === 'DEPUTY_ADMIN' && ctx.can('MANAGE_SHIFTS')))
   // ブログ設定（CMP-261207-0833）・掲示板カテゴリ（CMP-261020-1531）: ADMIN、または MANAGE_CONTENT を持つ DEPUTY_ADMIN だけ。

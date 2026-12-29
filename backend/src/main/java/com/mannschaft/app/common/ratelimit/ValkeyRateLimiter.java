@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Valkey ベースの分散レートリミッタ（docs/security/06 §4.3 正準実装）。
@@ -75,10 +76,15 @@ public class ValkeyRateLimiter {
     /** 時刻源。テストからウィンドウ境界を制御できるよう差し替え可能にする。 */
     private Clock clock = Clock.systemUTC();
 
+    /** 制限主体キーの差し替え（各ドメインが Bean として登録する。無ければ空。{@code @Order}/{@code Ordered} の順）。 */
+    private final List<RateLimitSubjectOverride> subjectOverrides;
+
     public ValkeyRateLimiter(ObjectProvider<StringRedisTemplate> redisTemplateProvider,
-                             ObjectProvider<MeterRegistry> meterRegistryProvider) {
+                             ObjectProvider<MeterRegistry> meterRegistryProvider,
+                             ObjectProvider<RateLimitSubjectOverride> subjectOverrideProvider) {
         this.redisTemplateProvider = redisTemplateProvider;
         this.meterRegistryProvider = meterRegistryProvider;
+        this.subjectOverrides = subjectOverrideProvider.orderedStream().toList();
     }
 
     /**
@@ -91,6 +97,15 @@ public class ValkeyRateLimiter {
      * @return 判定結果（Valkey 障害時は fail-open で {@code allowed=true}）
      */
     public RateLimitResult tryConsume(String zone, String key, int limit, Duration window) {
+        // 実行主体が認証主体と一致しない文脈（F10.9 サポート閲覧の代理中など）では、各ドメインが登録した
+        // RateLimitSubjectOverride がキーを差し替える（kernel は業務ドメインを参照しない）。zone は保つので上限値は変わらない。
+        for (RateLimitSubjectOverride subjectOverride : subjectOverrides) {
+            Optional<String> overridden = subjectOverride.overrideKey();
+            if (overridden.isPresent()) {
+                key = overridden.get();
+                break;
+            }
+        }
         long windowSeconds = Math.max(1L, window.getSeconds());
         long nowEpochSeconds = clock.instant().getEpochSecond();
         long windowStart = (nowEpochSeconds / windowSeconds) * windowSeconds;

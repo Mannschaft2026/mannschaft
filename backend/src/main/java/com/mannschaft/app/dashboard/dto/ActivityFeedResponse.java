@@ -26,10 +26,11 @@ public class ActivityFeedResponse {
     /**
      * F03.18: 変更差分（構造化データ）。SCHEDULE系活動のみ非null、既存種別は常にnull。
      * 発行元（ScheduleService）が未結線のため現時点では常にnull。
-     * OpenAPI 3.1 では type / nullable が ["string", "null"] に崩れるため、3.1 用の types で明示する（CMP-261225-2113）。
+     * 構造化 DTO（ScheduleFeedDetail）への参照なので型は参照から決まる。null は nullable で示し、
+     * OAS 3.1 では ReferenceNullTypeOpenApiCustomizer が anyOf [参照, null] へそろえる（CMP-261225-2113）。
      */
-    @Schema(types = {"object", "null"}, description = "変更差分（SCHEDULE系のみ非null）")
-    private final Object detail;
+    @Schema(nullable = true, description = "変更差分（SCHEDULE系のみ非null）")
+    private final ScheduleFeedDetail detail;
 
     private final LocalDateTime createdAt;
 

@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261216-2253",
+  "scope": "app",
+  "implementation": {
+    "pr": 6348,
+    "sha": "6653e3359eda2a829a65f1a1fc58d2a46bdb5695"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "対象者を選び、memberUserId・note を送って画面から登録できる",
+      "tests": [
+        {
+          "name": "選んだ対象者を memberUserId、メモを note、状態は下書きを初期値として送り、一覧を取り直す",
+          "evidence": "frontend/tests/unit/pages/teams/team-business-contract.spec.ts"
+        },
+        {
+          "name": "作成: SUPPORTER・他チーム・脱退済み・存在しない利用者は 422 SERVICE_RECORD_024 で、行が増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordBusinessScreenContractIT.java"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261216-2253/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "一覧に対象者の氏名が出る",
+      "tests": [
+        {
+          "name": "一覧に memberName と頭文字を出す",
+          "evidence": "frontend/tests/unit/pages/teams/team-business-contract.spec.ts"
+        },
+        {
+          "name": "memberName: 作成・詳細・更新・複製・一覧・メンバー履歴・自分の履歴の全応答に対象者の実名が入る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordBusinessScreenContractIT.java"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261216-2253/real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51816700308
+    },
+    {
+      "runId": 51816700410
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-2253/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-2253/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-2253/exploratory.md"
+    }
+  },
+  "regressions": []
+}

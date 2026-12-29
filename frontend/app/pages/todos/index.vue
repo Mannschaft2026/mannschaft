@@ -6,6 +6,7 @@ const { t } = useI18n()
 const {
   todos,
   loading,
+  loadError,
   scopeTab,
   showCompleted,
   progress,
@@ -33,19 +34,19 @@ const {
   ganttFromDate,
   ganttToDate,
   ganttLoading,
+  ganttLoadError,
+  scopesLoadFailed: ganttScopesLoadFailed,
   ganttKey,
-  loadGantt: loadGanttView,
+  openGantt,
+  todoDetailPath: ganttTodoDetailPath,
   onPrevMonth: ganttPrevMonth,
   onNextMonth: ganttNextMonth,
   ensureScopes: ensureGanttScopes,
 } = useTodoGanttView()
 
 // ガントモードへ切り替わったら初回ロード（キャッシュヒット時は即表示）
-watch(viewMode, async (m) => {
-  if (m === 'gantt') {
-    await ensureGanttScopes()
-    loadGanttView()
-  }
+watch(viewMode, (m) => {
+  if (m === 'gantt') void openGantt()
 })
 
 onMounted(load)
@@ -114,7 +115,7 @@ onMounted(load)
     </div>
 
     <!-- 進捗バー（一覧・カンバン用） -->
-    <DashboardWidgetCard v-if="viewMode !== 'gantt'" :scrollable="false" class="mb-5">
+    <DashboardWidgetCard v-if="viewMode !== 'gantt' && !loadError" :scrollable="false" class="mb-5">
       <div class="flex flex-col gap-2">
         <div class="flex items-center justify-between text-sm">
           <span class="font-medium text-surface-600 dark:text-surface-300">
@@ -131,7 +132,7 @@ onMounted(load)
 
     <!-- スコープタブ（一覧・カンバン用） -->
     <div
-      v-if="viewMode !== 'gantt'"
+      v-if="viewMode !== 'gantt' && !loadError"
       class="mb-5 flex max-w-full flex-wrap gap-1 rounded-lg border border-surface-300 bg-surface-100 p-1 w-fit dark:border-surface-600 dark:bg-surface-700"
     >
       <button
@@ -165,9 +166,33 @@ onMounted(load)
 
     <!-- ガントビュー（ページ内表示） -->
     <DashboardWidgetCard v-if="viewMode === 'gantt'" :scrollable="false">
+      <div
+        v-if="ganttScopesLoadFailed"
+        role="alert"
+        class="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-red-600 dark:text-red-400"
+        data-testid="my-todo-gantt-scopes-error"
+      >
+        <span>{{ t('todo_page.gantt.scopes_failed') }}</span>
+        <Button
+          :label="t('loadErrorState.retry')"
+          icon="pi pi-refresh"
+          severity="secondary"
+          size="small"
+          outlined
+          data-testid="my-todo-gantt-scopes-retry"
+          @click="ensureGanttScopes"
+        />
+      </div>
       <div v-if="ganttLoading" class="space-y-3">
         <Skeleton v-for="i in 5" :key="i" height="2rem" />
       </div>
+      <DashboardErrorState
+        v-else-if="ganttLoadError"
+        :error="ganttLoadError"
+        show-retry
+        testid="my-todo-gantt-error"
+        @retry="openGantt"
+      />
       <Transition v-else name="fade">
         <TodoGanttView
           :key="ganttKey"
@@ -176,7 +201,7 @@ onMounted(load)
           :to-date="ganttToDate"
           :current-year="ganttYear"
           :current-month="ganttMonth"
-          @todo-click="(id) => router.push(`/todos/${id}`)"
+          @todo-click="(id) => router.push(ganttTodoDetailPath(id))"
           @prev-month="ganttPrevMonth"
           @next-month="ganttNextMonth"
         />
@@ -184,6 +209,14 @@ onMounted(load)
     </DashboardWidgetCard>
 
     <PageLoading v-else-if="loading" />
+
+    <DashboardErrorState
+      v-else-if="loadError"
+      :error="loadError"
+      show-retry
+      testid="my-todo-load-error"
+      @retry="load()"
+    />
 
     <TodoListView
       v-else-if="viewMode === 'list'"
@@ -207,7 +240,7 @@ onMounted(load)
       @create="showCreateDialog = true"
     />
 
-    <TodoCreateDialog v-model:visible="showCreateDialog" @created="load" />
+    <TodoCreateDialog v-model:visible="showCreateDialog" @created="load()" />
   </div>
 </template>
 
