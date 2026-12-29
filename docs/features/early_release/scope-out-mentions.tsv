@@ -96,6 +96,7 @@
 文言	faq.fixed.health_access	駐車	2	公開ページの FAQ の定型質問（団体の業種ごとの一般的な質問。アプリの範囲外機能ではない）
 文言	faq.fixed.health_cost	料金	2	公開ページの FAQ の定型質問（団体の業種ごとの一般的な質問。アプリの範囲外機能ではない）
 文言	faq.fixed.health_reserve	予約	2	公開ページの FAQ の定型質問（団体の業種ごとの一般的な質問。アプリの範囲外機能ではない）
+文言	jobmatching.list.teamTitle	求人	1	閉鎖先のサイドバー項目（TeamSidebar の求人管理。/teams/*/jobs は範囲外）。BaseSidebar が isRouteAvailable で閉鎖中は出さない（陣 A4-2）。main の #6638 で入った参照
 文言	landing.features.items.1.useCases	試合	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.features.items.3.desc	シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.features.items.3.detail	シフト・時給	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
@@ -346,7 +347,7 @@
 文言	teamSidebar.item.receipts	領収書	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	teamSidebar.item.repair_plan	修繕	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	teamSidebar.item.shiftSettings	シフト	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
-文言	teamSidebar.item.shifts	シフト	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.shifts	シフト	3	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）。スマホのシフト一覧の入口 ShiftListShortcut も isRouteAvailable で閉鎖中は出さない
 文言	teamSidebar.item.signage	サイネージ	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	teamSidebar.item.timetable	時間割	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	teamSidebar.item.workflows	ワークフロー	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
