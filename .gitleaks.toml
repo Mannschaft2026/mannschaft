@@ -989,3 +989,27 @@ paths = [
 regexes = [
   '''^abcdef123456$''',
 ]
+
+# CMP-261225-1649: 送信 Webhook の単体テストとモック E2E が置いた「署名用の鍵」のダミー値。秘密ではない。
+# base..head の各 commit（24e6f8aa）が走査されるため、値と path の AND で許可する。
+[[allowlists]]
+description = "CMP-261225-1649: 送信 Webhook の単体テストのダミーの署名用の鍵"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^frontend/tests/unit/components/webhooks/webhook-contract\.spec\.ts$''',
+]
+regexes = [
+  '''^whsec_0123456789abcdef$''',
+]
+
+[[allowlists]]
+description = "CMP-261225-1649: 送信 Webhook のモック E2E のダミーの署名用の鍵"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^frontend/tests/e2e/webhooks/webhooks\.spec\.ts$''',
+]
+regexes = [
+  '''^dummy_signing_secret_for_e2e$''',
+]
