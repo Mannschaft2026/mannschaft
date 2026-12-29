@@ -3,6 +3,8 @@ package com.mannschaft.app.role.service;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
+import com.mannschaft.app.role.PermissionExtendedScope;
 import com.mannschaft.app.role.dto.PermissionCatalogItemResponse;
 import com.mannschaft.app.role.entity.PermissionEntity;
 import com.mannschaft.app.role.repository.PermissionRepository;
@@ -38,6 +40,8 @@ public class PermissionCatalogService {
     }
 
     private final PermissionRepository permissionRepository;
+    /** 陣 A4-7 T3b: 閉鎖中は範囲外の権限をカタログから除く（選べないようにする）。 */
+    private final ExtendedScopeView extendedScopeView;
 
     /**
      * 権限グループのスコープ種別（TEAM / ORGANIZATION）を検証して返す。PLATFORM や未定義値は 400。
@@ -54,11 +58,16 @@ public class PermissionCatalogService {
      * 指定スコープの権限グループに含められる権限を名前順で返す。チーム・組織のどちらで問い合わせても、
      * 作成・更新 API が受け付ける集合（{@link #GROUP_ASSIGNABLE_SCOPES}）と同じ。
      *
+     * <p>陣 A4-7 T3b（AC-8 (7)）: 範囲外機能の閉鎖中は、範囲外の権限（{@link PermissionExtendedScope#isVisible}）を返さない。
+     * 閉鎖中の作成・追加は 403 なので、選べる一覧と受け付ける集合が一致する。開放中は従来どおり全件。</p>
+     *
      * @param scopeType {@code TEAM} / {@code ORGANIZATION}
      */
     public List<PermissionCatalogItemResponse> list(String scopeType) {
         requireGroupScope(scopeType);
+        boolean closed = extendedScopeView.isClosed();
         return permissionRepository.findByScopeIn(GROUP_ASSIGNABLE_SCOPES).stream()
+                .filter(p -> PermissionExtendedScope.isVisible(p.getName(), closed))
                 .sorted(Comparator.comparing(PermissionEntity::getName))
                 .map(p -> new PermissionCatalogItemResponse(
                         p.getId(), p.getName(), p.getDisplayName(), p.getScope().name(),

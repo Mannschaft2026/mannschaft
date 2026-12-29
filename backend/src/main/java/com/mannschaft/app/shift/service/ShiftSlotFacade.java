@@ -4,6 +4,9 @@ import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.dto.BulkCreateShiftSlotRequest;
 import com.mannschaft.app.shift.dto.CreateShiftSlotRequest;
@@ -52,6 +55,8 @@ public class ShiftSlotFacade {
     private static final String TEAM = "TEAM";
 
     private final ShiftSlotService slotService;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
+    private final TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
     private final ShiftManageAccessGate manageGate;
     private final AccessControlService accessControlService;
     private final UserStatusLookupService userStatusLookupService;
@@ -90,8 +95,8 @@ public class ShiftSlotFacade {
      * @return 作成されたシフト枠
      */
     public ShiftSlotResponse createSlot(Long scheduleId, CreateShiftSlotRequest req, Long userId) {
-        requireScheduleAdmin(scheduleId, userId);
-        return slotService.createSlot(scheduleId, req);
+        ScopeSave scope = requireScheduleSave(scheduleId, userId);
+        return slotService.createSlot(scheduleId, req, scope.teamId(), scope.generation());
     }
 
     /**
@@ -103,8 +108,8 @@ public class ShiftSlotFacade {
      * @return 作成されたシフト枠一覧
      */
     public List<ShiftSlotResponse> bulkCreateSlots(Long scheduleId, BulkCreateShiftSlotRequest req, Long userId) {
-        requireScheduleAdmin(scheduleId, userId);
-        return slotService.bulkCreateSlots(scheduleId, req);
+        ScopeSave scope = requireScheduleSave(scheduleId, userId);
+        return slotService.bulkCreateSlots(scheduleId, req, scope.teamId(), scope.generation());
     }
 
     /**
@@ -116,9 +121,10 @@ public class ShiftSlotFacade {
      * @return 更新されたシフト枠
      */
     public ShiftSlotResponse updateSlot(Long slotId, UpdateShiftSlotRequest req, Long userId) {
-        Long teamId = requireSlotAdmin(slotId, userId);
+        ScopeSave scope = requireSlotSave(slotId, userId);
+        Long teamId = scope.teamId();
         // 置換で新たに入る人の検査は、親・枠のロック取得後の現在値との差分に対して tx の中で行う（並行 PATCH 対策）。
-        return slotService.updateSlot(slotId, req, userId, newIds -> requireAssignableMembers(newIds, teamId));
+        return slotService.updateSlot(slotId, req, userId, newIds -> requireAssignableMembers(newIds, teamId), scope.teamId(), scope.generation());
     }
 
     /**
@@ -130,9 +136,10 @@ public class ShiftSlotFacade {
      * @return 更新後のシフト枠レスポンス
      */
     public ShiftSlotResponse patchSlotAssignments(Long slotId, SlotAssignmentPatchRequest request, Long userId) {
-        Long teamId = requireSlotAdmin(slotId, userId);
+        ScopeSave scope = requireSlotSave(slotId, userId);
+        Long teamId = scope.teamId();
         requireAssignableMembers(request.addUserIds(), teamId);
-        return slotService.patchSlotAssignments(slotId, request, userId);
+        return slotService.patchSlotAssignments(slotId, request, userId, scope.teamId(), scope.generation());
     }
 
     /**
@@ -148,10 +155,11 @@ public class ShiftSlotFacade {
      * @return 両枠の更新後の状態
      */
     public SlotAssignmentMoveResponse moveAssignment(Long slotId, SlotAssignmentMoveRequest request, Long userId) {
-        Long teamId = requireSlotAdmin(slotId, userId);
+        ScopeSave scope = requireSlotSave(slotId, userId);
+        Long teamId = scope.teamId();
         // 移動先に新たに入る人。移動元に居る間に脱退・SUPPORTER 化した人を、別の枠へ持ち込ませない。
         requireAssignableMembers(List.of(request.userId()), teamId);
-        return slotService.moveAssignment(slotId, request, userId);
+        return slotService.moveAssignment(slotId, request, userId, scope.teamId(), scope.generation());
     }
 
     /**
@@ -161,25 +169,39 @@ public class ShiftSlotFacade {
      * @param userId 操作者ユーザーID
      */
     public void deleteSlot(Long slotId, Long userId) {
-        requireSlotAdmin(slotId, userId);
-        slotService.deleteSlot(slotId);
+        ScopeSave scope = requireSlotSave(slotId, userId);
+        slotService.deleteSlot(slotId, scope.teamId(), scope.generation());
     }
 
     /** スケジュール起点の管理操作の認可。越境は不在と同一の {@code SHIFT_001}、権限不足は 403。 */
-    private void requireScheduleAdmin(Long scheduleId, Long userId) {
+    private ScopeSave requireScheduleSave(Long scheduleId, Long userId) {
         ShiftScheduleScope scope = slotService.resolveScheduleScope(scheduleId);
+        long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, scope.teamId());
         manageGate.requireManageOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        requireLiveTeam(scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        return new ScopeSave(scope.teamId(), generation);
     }
 
     /**
      * 枠起点の管理操作の認可。枠・親スケジュールの不在はどちらも {@code SHIFT_002}、越境も {@code SHIFT_002}、
      * 権限不足は 403。
      */
-    private Long requireSlotAdmin(Long slotId, Long userId) {
+    private ScopeSave requireSlotSave(Long slotId, Long userId) {
         Long teamId = slotService.resolveSlotTeamId(slotId);
+        long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, teamId);
         manageGate.requireManageOrConceal(userId, teamId, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
-        return teamId;
+        requireLiveTeam(teamId, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+        return new ScopeSave(teamId, generation);
     }
+
+    private void requireLiveTeam(Long teamId, ShiftErrorCode code) {
+        if (teamLifecycleQuery.readCommittedState(teamId).filter(state -> !state.deleted()).isEmpty()) {
+            throw new BusinessException(code);
+        }
+    }
+
+    /** 認可前の世代を業務 TX まで保持し、削除・復元後の再認可にすり替えない。 */
+    private record ScopeSave(Long teamId, long generation) { }
 
     /**
      * 割当の追加先が、枠のシフト表のチームの現役メンバー（MEMBER 以上・SUPPORTER でない・ACTIVE）であることを検査する

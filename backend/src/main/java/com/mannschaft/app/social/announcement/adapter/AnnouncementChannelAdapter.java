@@ -1,5 +1,6 @@
 package com.mannschaft.app.social.announcement.adapter;
 
+import com.mannschaft.app.todo.service.TodoMutationScope;
 import com.mannschaft.app.social.announcement.AnnouncementContentRequest;
 import com.mannschaft.app.social.announcement.AnnouncementSourceType;
 
@@ -55,4 +56,10 @@ public interface AnnouncementChannelAdapter {
      * @return コンテンツ URL（フロントエンドのルートパス）
      */
     String buildContentUrl(String scopeType, Long scopeId, Long contentId);
+    /** TODOの書込contextを認可済み入口から伝搬する。他チャネルの既存処理は変えない。 */
+    default Long createContentWithMutationScope(AnnouncementContentRequest content, String scopeType, Long scopeId,
+            String visibility, Long userId, boolean audienceControlledByBroadcast, TodoMutationScope mutationScope) {
+        return createContent(content, scopeType, scopeId, visibility, userId, audienceControlledByBroadcast);
+    }
+
 }

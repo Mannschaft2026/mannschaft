@@ -25,6 +25,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.organization.repository.OrganizationRepository;
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.UserRoleRepository;
+import com.mannschaft.app.role.service.RoleService;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
 import com.mannschaft.app.timeline.PostScopeType;
@@ -112,6 +113,9 @@ class ActionMemoServiceTeamTest {
 
     @Mock
     private UserRoleRepository userRoleRepository;
+
+    @Mock
+    private RoleService roles;
 
     @Mock
     private MembershipScopeQueryService membershipScopeQueryService;
@@ -259,7 +263,7 @@ class ActionMemoServiceTeamTest {
         void listTeamMemberMemos_asAdmin_success() {
             ActionMemoEntity memo1 = workMemo(10L);
             ActionMemoEntity memo2 = workMemo(11L);
-            given(userRoleRepository.countTeamAdminByUserIdAndTeamId(ADMIN_ID, TEAM_ID)).willReturn(1L);
+            given(roles.hasExplicitTeamAdminRole(ADMIN_ID, TEAM_ID)).willReturn(true);
             given(memoRepository.findByUserIdAndPostedTeamIdAndCategoryWork(
                     eq(MEMBER_ID), eq(TEAM_ID), eq(null), any()))
                     .willReturn(List.of(memo1, memo2));
@@ -274,7 +278,7 @@ class ActionMemoServiceTeamTest {
         @Test
         @DisplayName("管理者権限なし: DASHBOARD_FORBIDDEN 例外")
         void listTeamMemberMemos_notAdmin_throws() {
-            given(userRoleRepository.countTeamAdminByUserIdAndTeamId(USER_ID, TEAM_ID)).willReturn(0L);
+            given(roles.hasExplicitTeamAdminRole(USER_ID, TEAM_ID)).willReturn(false);
 
             assertThatThrownBy(() -> actionMemoAdminService.listTeamMemberMemos(TEAM_ID, MEMBER_ID, USER_ID, null, 50))
                     .isInstanceOf(BusinessException.class)
@@ -290,7 +294,7 @@ class ActionMemoServiceTeamTest {
             ActionMemoEntity memo1 = workMemo(10L);
             ActionMemoEntity memo2 = workMemo(11L);
             ActionMemoEntity memo3 = workMemo(12L);
-            given(userRoleRepository.countTeamAdminByUserIdAndTeamId(ADMIN_ID, TEAM_ID)).willReturn(1L);
+            given(roles.hasExplicitTeamAdminRole(ADMIN_ID, TEAM_ID)).willReturn(true);
             given(memoRepository.findByUserIdAndPostedTeamIdAndCategoryWork(
                     eq(MEMBER_ID), eq(TEAM_ID), eq(null), any()))
                     .willReturn(List.of(memo1, memo2, memo3));

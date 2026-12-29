@@ -16,6 +16,7 @@ import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -31,6 +32,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -110,6 +112,8 @@ class ShiftAutoAssignFeatureGateContractIT extends AbstractMySqlIntegrationTest 
     @Autowired
     private CacheManager cacheManager;
 
+    @Autowired private PlatformTransactionManager fixtureTransactionManager;
+    private TeamOrgFixtureHelper.CommittedTeam committedTeam;
     @PersistenceContext
     private EntityManager em;
 
@@ -133,8 +137,9 @@ class ShiftAutoAssignFeatureGateContractIT extends AbstractMySqlIntegrationTest 
     void setUp() {
         // transition はシフト表コントローラ経由のため、親機能フラグ（CMP-260909-2151 で全経路ゲート化）を開けておく。
         // 本テストが固定するのは自動割当フラグの停止契約であり、親機能の停止ではない。
+        committedTeam = TeamOrgFixtureHelper.commitTeam(fixtureTransactionManager, em, "B1 自動割当停止 チーム");
+        teamId = committedTeam.id();
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_SHIFT_ENABLED");
-        teamId = insertTeam("B1 自動割当停止 チーム");
 
         adminId = insertUser("b1-gate-admin@example.com");
         memberId = insertUser("b1-gate-member@example.com");
@@ -171,6 +176,13 @@ class ShiftAutoAssignFeatureGateContractIT extends AbstractMySqlIntegrationTest 
 
         FeatureFlagTestSupport.clearFlagCaches(cacheManager);
         setAuth(adminId);
+    }
+
+    @AfterEach
+    void removeCommittedFixtureTeam() {
+        if (committedTeam != null) {
+            committedTeam.rollbackAndDelete(fixtureTransactionManager, em);
+        }
     }
 
     @AfterEach
@@ -502,16 +514,4 @@ class ShiftAutoAssignFeatureGateContractIT extends AbstractMySqlIntegrationTest 
         return com.mannschaft.app.support.test.MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
-    private Long insertTeam(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
-    }
 }

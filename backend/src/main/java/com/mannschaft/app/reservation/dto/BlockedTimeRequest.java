@@ -1,7 +1,9 @@
 package com.mannschaft.app.reservation.dto;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.mannschaft.app.reservation.ReservationBlockedResourceType;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
@@ -12,10 +14,8 @@ import java.time.LocalTime;
 /**
  * ブロック時間（予約不可枠）作成・更新リクエストDTO。
  *
- * <p><b>Jackson 手本</b>: 手本 {@code CreateReservationRequest} / 既存 {@code BlockedTimeRequest} に倣い
- * {@code @Getter @RequiredArgsConstructor} ＋ 全フィールド {@code final} ＋ <b>単一コンストラクタ</b>で構成する。
- * {@code @Builder} 併用・複数コンストラクタは {@code @JsonCreator} 必須の再発地雷になるため採らない
- * （{@code feedback_dto_all_final_multi_constructor_jackson_no_creators}）。</p>
+ * <p>外部入力は {@code @JsonCreator} から受け取り、認可済みのチームと世代は
+ * 予約管理コントローラで作るコピーにだけ付ける。</p>
  *
  * <p>機能B: {@code resourceType} / {@code resourceId} を追加。{@code resourceType} は
  * 文字列（{@code TEAM} / {@code STAFF}・将来 {@code LINE}/{@code RESOURCE}）で受け、
@@ -34,6 +34,13 @@ public class BlockedTimeRequest {
     public BlockedTimeRequest(LocalDate blockedDate, LocalTime startTime, LocalTime endTime,
                               String reason, ReservationBlockedResourceType resourceType, Long resourceId,
                               Boolean endsNextDay) {
+        this(blockedDate, startTime, endTime, reason, resourceType, resourceId, endsNextDay, null);
+    }
+
+    private BlockedTimeRequest(LocalDate blockedDate, LocalTime startTime, LocalTime endTime,
+                               String reason, ReservationBlockedResourceType resourceType, Long resourceId,
+                               Boolean endsNextDay, AuthorizedTeam authorizedTeam) {
+        this.authorizedTeam = authorizedTeam;
         this.blockedDate = blockedDate;
         this.startTime = startTime;
         this.endTime = endTime;
@@ -41,6 +48,21 @@ public class BlockedTimeRequest {
         this.resourceType = resourceType;
         this.resourceId = resourceId;
         this.endsNextDay = endsNextDay;
+    }
+
+    @Getter(onMethod_ = {@JsonIgnore, @Schema(hidden = true)})
+    @JsonIgnore
+    @Schema(hidden = true)
+    private final AuthorizedTeam authorizedTeam;
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    public BlockedTimeRequest authorizedFor(Long teamId, long expectedGeneration) {
+        return new BlockedTimeRequest(blockedDate, startTime, endTime, reason, resourceType, resourceId,
+                endsNextDay, new AuthorizedTeam(teamId, expectedGeneration));
+    }
+
+    public record AuthorizedTeam(Long teamId, long generation) {
     }
 
     @NotNull

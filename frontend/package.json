@@ -99,6 +99,9 @@
     "vue-tsc": "3.3.14"
   },
   "overrides": {
+    "@intlify/unplugin-vue-i18n@11.2.8": {
+      "@rollup/pluginutils": "5.5.1"
+    },
     "brace-expansion": "^5.0.12",
     "cac": "^6.7.14",
     "devalue": "^5.9.4",

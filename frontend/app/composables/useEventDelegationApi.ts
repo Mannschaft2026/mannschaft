@@ -32,8 +32,8 @@ export function useEventDelegationApi() {
     return api(`/api/v1/events/${eventId}/delegations/me`, { method: 'DELETE' })
   }
 
-  async function fetchDelegations(eventId: number, page = 1, size = 20) {
-    return api<EventDelegationListResponse>(
+  async function fetchDelegations(eventId: number, page = 0, size = 20) {
+    return api<{ data: EventDelegationListResponse }>(
       `/api/v1/events/${eventId}/delegations`,
       { query: { page, size } },
     )

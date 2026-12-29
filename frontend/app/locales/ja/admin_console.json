@@ -185,7 +185,8 @@
       "delete": "削除",
       "cancel": "キャンセル",
       "assignTitle": "ユーザー割り当て: {name}",
-      "userId": "ユーザーID"
+      "userId": "ユーザーID",
+      "userIdInvalid": "ユーザーIDは数字だけで入力してください（1以上の整数）"
     },
     "personReports": {
     "destination": "送信先",
@@ -216,6 +217,7 @@
       "blocked": "ブロック済み",
       "blockFailed": "ブロックできませんでした。対応結果は更新されていません。",
       "blockAssignedAdminOnly": "この対象は権限グループの割当を持つため、ブロックできるのはこのチーム／組織の管理者本人だけです。",
+      "blockHigherRole": "この対象はあなたと同じか上の立場のため、ブロックできません。",
       "blockWarning": "ブロックすると、このスコープから対象者が除名されます。",
       "resolve": "対応済みにする",
       "dismiss": "却下する",
