@@ -1,6 +1,6 @@
 /* eslint-disable no-empty-pattern -- Playwright は test 関数の第 1 引数に分割代入パターンを要求する（fixture を使わないテストは空パターンになる） */
 import { readFile } from 'node:fs/promises'
-import { test, expect, type Browser, type Page, type Request, type Response } from '@playwright/test'
+import { test, expect, type Browser, type BrowserContext, type Page, type Request, type Response } from '@playwright/test'
 import JA from '../../../app/locales/ja/school.json' with { type: 'json' }
 import { loginViaApi } from '../fixtures/auth'
 import { waitForHydration } from '../helpers/wait'
@@ -84,6 +84,7 @@ const DENIED_ROLES: { role: Role; label: string }[] = [
 
 interface Session { page: Page; userId: number }
 const sessions = new Map<Role, Session>()
+const contexts: BrowserContext[] = []
 let lastLoginAt = 0
 let teamSlug = ''
 let teamNumericId = 0
@@ -111,6 +112,7 @@ async function session(role: Role): Promise<Session> {
     locale: 'ja-JP',
     timezoneId: 'Asia/Tokyo',
   })
+  contexts.push(ctx)
   const page = await ctx.newPage()
   await loginViaApi(page, { email: EMAIL[role], password: PASSWORD }, { apiBaseUrl: API })
   lastLoginAt = Date.now()
@@ -141,6 +143,32 @@ async function mustOk(res: Awaited<ReturnType<typeof api>>, what: string) {
   const text = await res.text()
   expect(res.status(), `${what}: ${text}`).toBeLessThan(300)
   return (text ? JSON.parse(text) : {}) as { data?: Record<string, unknown> }
+}
+
+type AttendanceRecord = { id: number; studentUserId: number; status: string; comment: string | null }
+
+/** 拒否試行の直前と直後に管理者が対象レコードを読み直す。 */
+async function savedRecord(kind: 'daily' | 'period'): Promise<AttendanceRecord> {
+  const admin = (await session('admin')).page
+  const query = kind === 'daily' ? `daily?date=${TODAY}` : `periods?date=${TODAY}&periodNumber=1`
+  const res = await api(admin, 'GET', `/teams/${teamSlug}/attendance/${query}`)
+  expect(res.status(), `${kind} 一覧取得`).toBe(200)
+  const body = await res.json() as { data: { records: AttendanceRecord[] } }
+  const records = body.data.records.filter((record) => record.studentUserId === studentUserId)
+  expect(records, `${kind} 対象レコード`).toHaveLength(1)
+  return records[0]!
+}
+
+async function expectDeniedWrite(page: Page, method: 'POST' | 'PATCH', path: string, data: unknown, kind: 'daily' | 'period') {
+  const before = await savedRecord(kind)
+  expect(before.status).toBe('ABSENT')
+  expect(before.comment).not.toBe(MARKER)
+  const res = await api(page, method, path, data)
+  const text = await res.text()
+  const after = await savedRecord(kind)
+  expect(res.status(), `${method} ${path}: ${text}`).toBe(403)
+  expect(JSON.parse(text).error.code).toBe('COMMON_002')
+  expect(after, `${method} ${path} の保存値`).toEqual(before)
 }
 
 const isPermissions = (r: Response) => r.url().includes('/attendance/permissions') && r.request().method() === 'GET'
@@ -301,14 +329,24 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
   })
 
   test.afterAll(async () => {
-    // 後始末: 使い捨てチームを API で論理削除（ADMIN のみ可）。失敗しても残置として報告する。
+    const errors: string[] = []
     for (const [role, slug] of [['admin', teamSlug], ['otherAdmin', otherSlug]] as [Role, string][]) {
       const s = sessions.get(role)
-      if (!s || !slug) continue
-      const res = await api(s.page, 'DELETE', `/teams/${slug}`)
-      console.log(`CLEANUP DELETE /teams/${slug} -> ${res.status()}`)
+      if (!s || !slug || slug === 'undefined') {
+        errors.push(`${role}: 後始末に必要なセッションまたは slug がない (${slug})`)
+        continue
+      }
+      try {
+        const res = await api(s.page, 'DELETE', `/teams/${slug}`)
+        if (!res.ok()) errors.push(`${role}: DELETE /teams/${slug} -> ${res.status()} ${await res.text()}`)
+      } catch (error) {
+        errors.push(`${role}: DELETE /teams/${slug} -> ${String(error)}`)
+      }
     }
-    for (const s of sessions.values()) await s.page.context().close()
+    for (const context of contexts) {
+      try { await context.close() } catch (error) { errors.push(`context close: ${String(error)}`) }
+    }
+    expect(errors, '後始末の失敗').toEqual([])
   })
 
   // ---------------------------------------------------------------------------------------------
@@ -359,7 +397,22 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       await expect(page.locator('[data-testid="transition-alert-list"], [data-testid="transition-alert-empty"]').first()).toBeVisible()
 
       // 統計と CSV（V のみ）
+      const monthlyResponse = page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return url.origin === new URL(API).origin && url.pathname === `/api/v1/teams/${teamSlug}/attendance/statistics/monthly`
+          && response.request().method() === 'GET'
+      }, { timeout: 30_000 })
       await visit(page, 'statistics')
+      const monthly = await monthlyResponse
+      expect(monthly.status()).toBe(200)
+      const monthlyUrl = new URL(monthly.url())
+      expect(monthlyUrl.searchParams.get('year')).toBe(TODAY.slice(0, 4))
+      expect(monthlyUrl.searchParams.get('month')).toBe(String(Number(TODAY.slice(5, 7))))
+      expect((await monthly.json()).data).toEqual({
+        year: Number(TODAY.slice(0, 4)), month: Number(TODAY.slice(5, 7)), teamId: teamNumericId,
+        totalSchoolDays: 1, totalStudents: 1, presentCount: 0, absentCount: 0, undecidedCount: 1, attendanceRate: 0,
+        studentBreakdown: [{ studentUserId, presentDays: 0, absentDays: 0, lateCount: 0, earlyLeaveCount: 0, attendanceRate: 0 }],
+      })
       await expect(page.getByTestId('school-attendance-forbidden')).toHaveCount(0)
       await expect(page.getByTestId('statistics-page')).toBeVisible()
       await expect(page.getByTestId('statistics-year')).toBeVisible()
@@ -391,8 +444,12 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       const downloadedCsv = await readFile(await download.path(), 'utf8')
       expect(downloadedCsv).toBe(await csvRes.text())
       const csvLines = downloadedCsv.split(/\r?\n/)
-      expect(csvLines).toContain('studentUserId,attendanceDate,status,absenceReason,arrivalTime,leaveTime,comment')
-      expect(csvLines).toContain(`${studentUserId},${TODAY},UNDECIDED,,,,`)
+      expect(csvLines).toEqual([
+        'studentUserId,attendanceDate,status,absenceReason,arrivalTime,leaveTime,comment',
+        `${studentUserId},${TODAY},UNDECIDED,,,,`,
+        '',
+      ])
+      expect(csvLines.slice(0, -1).map((line) => line.split(',').length)).toEqual([7, 7])
       await shot(page, testInfo, `${role}-statistics`)
     })
   }
@@ -421,7 +478,7 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
   }
 
   for (const role of ['homeroom', 'assistant'] as Role[]) {
-    test(`AC-10 R: ${role === 'homeroom' ? '現役の担任' : '現役の副担任'} は画面から時限点呼を提出でき 2xx になる`, async ({}, testInfo) => {
+    test(`AC-10 R: ${role === 'homeroom' ? '現役の担任' : '現役の副担任'} は画面から時限点呼を提出でき 201 になる`, async ({}, testInfo) => {
       const { page } = await session(role)
       await visit(page, 'period-attendance')
       const row = page.getByTestId(`period-row-${studentUserId}`)
@@ -430,7 +487,7 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       const resP = page.waitForResponse(isPeriodPost, { timeout: 30_000 })
       await page.getByTestId('period-attendance-submit').click()
       const res = await resP
-      expect(res.status(), await res.text()).toBeLessThan(300)
+      expect(res.status(), await res.text()).toBe(201)
       expect(res.request().postDataJSON().entries[0].status).toBe('ABSENT')
       await expect(page.getByText(JA.school.attendance.period.submitSuccess).first()).toBeVisible()
       await shot(page, testInfo, `${role}-period-submitted`)
@@ -508,8 +565,6 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
         ['GET', `/teams/${teamSlug}/attendance/transition-alerts?date=${TODAY}`],
         ['GET', `/teams/${teamSlug}/attendance/statistics/monthly?year=${TODAY.slice(0, 4)}&month=${Number(TODAY.slice(5, 7))}`],
         ['GET', `/teams/${teamSlug}/attendance/export?from=${jstDate(-30)}&to=${TODAY}`],
-        ['POST', `/teams/${teamSlug}/attendance/daily/roll-call`, { attendanceDate: TODAY, entries: [{ studentUserId, status: 'ATTENDING', comment: MARKER }] }],
-        ['POST', `/teams/${teamSlug}/attendance/periods/1`, { attendanceDate: TODAY, entries: [{ studentUserId, status: 'ATTENDING', comment: MARKER }] }],
       ]
       for (const [method, path, data] of probes) {
         const res = await api(page, method, path, data)
@@ -517,6 +572,11 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
         expect(res.status(), `${role} ${method} ${path}: ${text}`).toBe(403)
         expect(JSON.parse(text).error.code).toBe('COMMON_002')
         expect(text, '403 本文に生徒情報が含まれてはならない').not.toContain(String(studentUserId) + ',')
+      }
+      for (const [kind, path] of [['daily', 'daily/roll-call'], ['period', 'periods/1']] as const) {
+        await expectDeniedWrite(page, 'POST', `/teams/${teamSlug}/attendance/${path}`, {
+          attendanceDate: TODAY, entries: [{ studentUserId, status: 'ATTENDING', comment: MARKER }],
+        }, kind)
       }
     })
   }
@@ -543,38 +603,29 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
     expect(codes[0]).toBe('403:COMMON_002')
   })
 
-  test('AC-8/9 委任者・拒否ロールの登録試行は 1 行も保存されていない（ADMIN の一覧に MARKER が無い）', async () => {
-    const { page } = await session('admin')
+  test('AC-8/9 委任者の登録試行は保存値を変えない', async () => {
     const delegate = (await session('delegate')).page
-    // 委任者（V だが R でない）の登録は BE も 403
-    const res = await api(delegate, 'POST', `/teams/${teamSlug}/attendance/daily/roll-call`, {
-      attendanceDate: TODAY,
-      entries: [{ studentUserId, status: 'ATTENDING', comment: MARKER }],
-    })
-    expect(res.status(), await res.text()).toBe(403)
-    const pres = await api(delegate, 'POST', `/teams/${teamSlug}/attendance/periods/1`, {
-      attendanceDate: TODAY,
-      entries: [{ studentUserId, status: 'ATTENDING', comment: MARKER }],
-    })
-    expect(pres.status(), await pres.text()).toBe(403)
-
-    const daily = await (await api(page, 'GET', `/teams/${teamSlug}/attendance/daily?date=${TODAY}`)).text()
-    expect(daily).not.toContain(MARKER)
-    const period = await (await api(page, 'GET', `/teams/${teamSlug}/attendance/periods?date=${TODAY}&periodNumber=1`)).text()
-    expect(period).not.toContain(MARKER)
+    for (const [kind, path] of [['daily', 'daily/roll-call'], ['period', 'periods/1']] as const) {
+      await expectDeniedWrite(delegate, 'POST', `/teams/${teamSlug}/attendance/${path}`, {
+        attendanceDate: TODAY, entries: [{ studentUserId, status: 'ATTENDING', comment: MARKER }],
+      }, kind)
+    }
   })
 
-  test('AC-9 PATCH: 一般 MEMBER・委任者は日次レコードの個別修正が 403、ADMIN は 200', async () => {
+  test('AC-9 PATCH: 一般 MEMBER・委任者は日次・時限レコードを修正できず、ADMIN は日次を修正できる', async () => {
     const admin = (await session('admin')).page
-    const list = (await (await api(admin, 'GET', `/teams/${teamSlug}/attendance/daily?date=${TODAY}`)).json()) as { data: { records: { id: number }[] } }
-    const recordId = list.data.records[0]?.id
-    expect(recordId, 'ADMIN の日次一覧に前提レコードが無い').toBeDefined()
-    for (const role of ['member', 'delegate'] as Role[]) {
-      const res = await api((await session(role)).page, 'PATCH', `/teams/${teamSlug}/attendance/daily/${recordId}`, { comment: MARKER })
-      expect(res.status(), `${role}: ${await res.text()}`).toBe(403)
+    for (const kind of ['daily', 'period'] as const) {
+      const record = await savedRecord(kind)
+      const resource = kind === 'daily' ? 'daily' : 'periods'
+      for (const role of ['member', 'delegate'] as Role[]) {
+        await expectDeniedWrite((await session(role)).page, 'PATCH', `/teams/${teamSlug}/attendance/${resource}/${record.id}`, {
+          status: 'ATTENDING', comment: MARKER,
+        }, kind)
+      }
     }
-    const ok = await api(admin, 'PATCH', `/teams/${teamSlug}/attendance/daily/${recordId}`, { comment: 'admin-fix' })
-    expect(ok.status(), await ok.text()).toBeLessThan(300)
+    const record = await savedRecord('daily')
+    const ok = await api(admin, 'PATCH', `/teams/${teamSlug}/attendance/daily/${record.id}`, { comment: 'admin-fix' })
+    expect(ok.status(), await ok.text()).toBe(200)
   })
 
   test('統計・CSV は V のみ: 委任者は 200 の CSV を取得でき、SYSTEM_ADMIN・一般 MEMBER は 403', async () => {
@@ -651,11 +702,10 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       expect(v.perm.data).toMatchObject({ canView: false, canRecordDaily: false, canRecordPeriod: false })
       await expect(page.getByTestId('school-attendance-forbidden')).toBeVisible()
       await expect(page.getByTestId('daily-roll-call-submit')).toHaveCount(0)
-      const res = await api(page, 'POST', `/teams/${teamSlug}/attendance/daily/roll-call`, {
+      await expectDeniedWrite(page, 'POST', `/teams/${teamSlug}/attendance/daily/roll-call`, {
         attendanceDate: TODAY,
         entries: [{ studentUserId, status: 'ATTENDING', comment: MARKER }],
-      })
-      expect(res.status(), `${role} 外れた後の登録`).toBe(403)
+      }, 'daily')
       if (role === 'homeroom') await shot(page, testInfo, 'former-homeroom-forbidden')
     }
     // 管理者・委任者は影響を受けない
