@@ -127,7 +127,7 @@ check runとcommit statusはhead SHA単位でしか取得できず、`check_run.
   2. 申告した記録が、`summarizeImplementationChecks` がマージ時点の最新として採る1件そのものである。check run なら同名の最新の完了、status なら同じ context の最新の作成。後に別の failure があれば除かない。
   3. 理由が CMP-ID の数だけである。check run は `output.summary` が `PR #<実装PR> の検査に失敗した。\n\n<理由>\n\n詳細: https://github.com/<repo>/actions/runs/<id>` の書式で、status は `description` が `不合格: <理由>` である。どちらも `<理由>` が「Code PR must contain exactly one CMP-ID in its title or body; found N.」（N は1以外）と**全文一致**する。output や description が無い・書式が違う・別PRの番号なら、判定できないので除かない。
   4. 実装PRの記録である。check run は `output.summary` の PR 番号が実装PRである。status の不合格の説明には PR 番号が無いので、同じ `target_url` の公式 `pending` の説明が `検査中: PR #<実装PR> の台帳登録・完了証拠を検査している` であることを求める。同じ head SHA から開き直した別PRの不合格は除かない。
-  5. 申告した記録より前の公式ゲートの結果の最新が `success` である。対象は同じ head SHA の公式の check run と、公式の status の両方である。取り消し（`cancelled`・`error`）と、理由が CMP-ID の数だけの failure は飛ばす。同時刻に並んだものは、すべて success でなければ根拠にしない。前の結果が無い場合も拒否する。
+  5. 申告した記録より前の公式ゲートの結果の最新が `success` である。対象は同じ head SHA の公式の check run と、公式の status の両方である。取り消し（`cancelled`・`error`）と、理由が CMP-ID の数だけの failure は飛ばす。同時刻に並んだものは、すべて success でなければ根拠にしない。前の結果が無い場合も拒否する。success は、実装PRの番号を含む合格の文言（check run の `output.summary` が `PR #<実装PR> の台帳登録・完了証拠の検査に合格した。` で始まる、status の `description` が `PR #<実装PR> の台帳登録・完了証拠の検査に合格した`）のときだけ根拠にする。同じ head SHA で開き直した別PRの合格では代えない。
      - 理由: ゲートは CMP-ID の数を、登録検査（base の台帳で `実装中` か）より前に判定して終わる。そのため、先に登録の不合格が出ていても、本文に CMP-ID を足す・消すだけで、最新の理由を CMP-ID の数に置き換えられる。前の結果が success であることを求めて、隠せないようにする。
   6. 詳細の run が公式である。
      - run は `.github/workflows/task-list-pr-gate.yml` の、`main` からの `workflow_run` で、`failure` で完了し、同一リポジトリで、記録の時刻を含む。

@@ -1360,7 +1360,8 @@ const bodyGateCheck = (overrides = {}) => ({
 });
 const bodyOtherChecks = () => [
   { id: 157949049782, name: 'Task-List PR Gate', status: 'completed', conclusion: 'success', head_sha: BODY_HEAD, app: bodyGa, check_suite: { id: 7000 },
-    started_at: '2026-12-22T19:07:20Z', completed_at: '2026-12-22T19:07:36Z' },
+    started_at: '2026-12-22T19:07:20Z', completed_at: '2026-12-22T19:07:36Z',
+    output: { summary: `PR #6161 の台帳登録・完了証拠の検査に合格した。\n\n詳細: https://github.com/${BODY_REPO}/actions/runs/51144603262` } },
   { id: 158087856374, name: 'Task-List PR Gate', status: 'completed', conclusion: 'cancelled', head_sha: BODY_HEAD, app: bodyGa, check_suite: { id: 7002 },
     started_at: '2026-12-22T22:18:40Z', completed_at: '2026-12-22T22:18:53Z' },
   { id: 900001, name: 'Compile & Test', status: 'completed', conclusion: 'success', head_sha: BODY_HEAD, app: bodyGa, check_suite: { id: 7100 },
@@ -1607,6 +1608,7 @@ test('CMP-261229-2235 検分6: 例外が照合する文言を workflow が出し
   const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
   assert.ok(workflow.includes('fail(`Code PR must contain exactly one CMP-ID in its title or body; found ${references.length}.`);'));
   assert.ok(workflow.includes(': `不合格: ${reason}`);'));
+  assert.ok(workflow.includes('passed ? `${target} の台帳登録・完了証拠の検査に合格した`'));
   assert.ok(workflow.includes('description: `検査中: PR #${process.env.PULL_NUMBER} の台帳登録・完了証拠を検査している`,'));
   assert.match(workflow, /listAnnotations: check_run_id => github\.paginate\(github\.rest\.checks\.listAnnotations, \{ owner, repo, check_run_id, per_page: 100 \}\)/);
   assert.match(workflow, /const declaredGateBodyWaiver = evidenceObjects\.find\(other => other\.implementation\?\.pr === prNumber && other\.implementation\?\.taskListGateBodyWaiver !== undefined\)/);
@@ -1629,4 +1631,25 @@ test('CMP-261229-2235 検分7: 境界（status と check run の両方が failur
   // found 0（CMP-ID が1つも無い）も CMP-ID の数だけの不合格として除く
   const zero = `Code PR must contain exactly one CMP-ID in its title or body; found 0.`;
   assert.deepEqual(await verifyBody({ checkRuns: [...bodyOtherChecks(), bodyGateCheck({ output: { summary: `PR #6161 の検査に失敗した。\n\n${zero}\n\n詳細: ${BODY_RUN_URL}` } })], annotations: bodyAnnotations(zero) }), waived);
+});
+
+test('CMP-261229-2235 再検分1: 根拠にする直前の success は、実装PRの番号の合格の文言のときだけ使う（同じ head SHA で開き直した別PRの合格では代えない）', async () => {
+  const [success, cancelled, ...others] = bodyOtherChecks();
+  const another = { ...success, output: { summary: success.output.summary.replace('PR #6161', 'PR #9999') } };
+  await assert.rejects(verifyBody({ checkRuns: [another, cancelled, ...others, bodyGateCheck()] }), /taskListGateBodyWaiver/);
+  await assert.rejects(verifyBody({ checkRuns: [{ ...success, output: null }, cancelled, ...others, bodyGateCheck()] }), /taskListGateBodyWaiver/);
+  // 別PRの合格の後に実装PR自身の合格があれば、それを根拠にできる
+  const own = { ...success, id: 157949049790, completed_at: '2026-12-22T20:00:00Z' };
+  assert.deepEqual(await verifyBody({ checkRuns: [another, own, cancelled, ...others, bodyGateCheck()] }), { checkRunId: 158088064421 });
+  // status でも、説明の PR 番号が違う合格は根拠にしない
+  const status = { id: 4401, context: 'Task-List PR Gate', state: 'failure', created_at: '2026-12-22T22:19:29Z', target_url: BODY_RUN_URL,
+    description: `不合格: ${BODY_REASON}`, creator: { login: 'github-actions[bot]', type: 'Bot' } };
+  const pending = { ...status, id: 4400, state: 'pending', created_at: '2026-12-22T22:19:06Z', description: '検査中: PR #6161 の台帳登録・完了証拠を検査している' };
+  const earlier = { ...status, id: 4300, state: 'success', created_at: '2026-12-22T19:07:36Z', target_url: `https://github.com/${BODY_REPO}/actions/runs/51144603262`, description: 'PR #9999 の台帳登録・完了証拠の検査に合格した' };
+  const statusJob = bodyJob({ steps: [
+    { name: 'Validate registration and completion evidence', conclusion: 'failure', started_at: '2026-12-22T22:19:24Z', completed_at: '2026-12-22T22:19:28Z' },
+    { name: 'Report result status', conclusion: 'success', started_at: '2026-12-22T22:19:28Z', completed_at: '2026-12-22T22:19:30Z' },
+  ] });
+  await assert.rejects(verifyBody({ waiver: { reason: '理由', statusId: 4401 }, checkRuns: others, statuses: [earlier, pending, status], jobs: [statusJob] }), /taskListGateBodyWaiver/);
+  assert.deepEqual(await verifyBody({ waiver: { reason: '理由', statusId: 4401 }, checkRuns: others, statuses: [{ ...earlier, description: 'PR #6161 の台帳登録・完了証拠の検査に合格した' }, pending, status], jobs: [statusJob] }), { statusId: 4401 });
 });

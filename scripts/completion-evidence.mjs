@@ -417,17 +417,20 @@ export async function verifyTaskListGateBodyWaiver({ waiver, checkRuns, statuses
     record = { runId: Number(target[1]), reason: reason[1], time: created, from: created, to: created, steps: [['Report result status', created]], result: { statusId: status.id } };
   }
   // 直前の公式の結果が success であること（取り消しと、理由が CMP-ID の数だけの failure は飛ばす）。同時刻に並んだものは、すべて success でなければ根拠にしない。
+  // success は実装PRの番号を含む合格の文言のときだけ根拠にする（同じ head SHA で開き直した別PRの合格では代えない）。
   const checkReason = check => /^PR #\d+ の検査に失敗した。\n\n(.*)\n\n詳細: /.exec(check.output?.summary ?? '')?.[1];
+  const passedText = `PR #${prNumber} の台帳登録・完了証拠の検査に合格した`;
+  const attributed = (result, passed) => result === 'success' && !passed ? 'success-of-another-pr' : result;
   const prior = [];
   for (const item of checkRuns) {
     if (item?.name !== TASK_LIST_GATE_CHECK || item.app?.slug !== 'github-actions' || item.head_sha !== headSha || item.status !== 'completed' || item.id === record.result.checkRunId) continue;
     const time = parseTimestamp(item.completed_at, `check ${item.name}`);
-    if (time !== null && time <= record.time) prior.push({ time, result: item.conclusion, reason: checkReason(item) });
+    if (time !== null && time <= record.time) prior.push({ time, result: attributed(item.conclusion, (item.output?.summary ?? '').startsWith(`${passedText}。`)), reason: checkReason(item) });
   }
   for (const item of statuses) {
     if (!isOfficialGateStatus(item) || item.state === 'pending' || item.id === record.result.statusId) continue;
     const time = parseTimestamp(item.created_at, `status ${item.context}`);
-    if (time !== null && time <= record.time) prior.push({ time, result: item.state, reason: /^不合格: (.*)$/.exec(item.description ?? '')?.[1] });
+    if (time !== null && time <= record.time) prior.push({ time, result: attributed(item.state, item.description === passedText), reason: /^不合格: (.*)$/.exec(item.description ?? '')?.[1] });
   }
   const basis = prior.filter(entry => !['cancelled', 'error'].includes(entry.result)
     && !(entry.result === 'failure' && TASK_LIST_GATE_BODY_REASON.test(entry.reason ?? '')));
