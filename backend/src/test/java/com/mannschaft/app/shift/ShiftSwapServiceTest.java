@@ -117,6 +117,10 @@ class ShiftSwapServiceTest {
                 accessControlService, userStatusLookupService, nameResolverService, scopeLifecycleLockService, teamLifecycleQuery);
         org.mockito.Mockito.lenient().when(teamLifecycleQuery.readCommittedState(TEAM_ID))
                 .thenReturn(java.util.Optional.of(new com.mannschaft.app.common.ScopeClosureState(false, 0)));
+        // 本番の TeamShiftSettingsService#findDeputyViewToggles は設定が無ければ OFF を返し null を返さない。モックの既定値
+        // （null）を本番と同じ既定（閲覧切替 OFF）にそろえる（CMP-261224-1608: 申請者以外の管理操作の拒否で切替を読む）。
+        org.mockito.Mockito.lenient().when(teamShiftSettingsService.findDeputyViewToggles(TEAM_ID))
+                .thenReturn(com.mannschaft.app.team.dto.DeputyShiftViewToggles.OFF);
     }
 
     // ========================================

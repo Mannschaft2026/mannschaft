@@ -110,8 +110,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       待たずに 404。許可された管理者は認可の後に {@code FOR UPDATE} へ進む（要求スレッドが {@code findByIdForUpdate} の中で塞がれている状態が
  *       現れるまで条件待ちして確認する。固定 sleep は使わない）。</li>
  *   <li>K7（CMP-260903-0701 Codex P2）: 未公開の秘匿判定が SUPPORTER（NON_VIEWER）と判定した直後に MEMBER への昇格が
- *       commit されても、交代申請の承諾・作成、変更依頼の作成は所属の再判定で通らず、判定時点の 403 COMMON_002 で止まり
- *       DB は不変であること。</li>
+ *       commit されても、交代申請の承諾・作成、変更依頼の作成は所属の再判定で通らず、判定時点の拒否（作成は 403 COMMON_002、
+ *       承諾は CMP-261224-1608 Q3 是により不在と同一の 404 SHIFT_005）で止まり DB は不変であること。</li>
  *   <li>AC-18: 許可経路で、認可のクエリ（Gate）・scope 解決・tx 本体を分けて数え、合計が一致し、
  *       自ドメインの読み直しがちょうど 1 巡（scope と同数）増えていること。</li>
  *   <li>AC-18b（CMP-260905-1630）: 未公開の秘匿を足した参照系 4 GET と変更依頼の一覧・作成の SQL 本数を固定し、
@@ -703,8 +703,15 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
     private void installHookAfterAuthorization(Hook hook) {
         Runnable mutate = this::softDeleteSchedule;
         switch (hook) {
-            case GATE_MEMBER -> Mockito.doAnswer(afterDecision("requireMemberOrConceal(除外)", r -> true, mutate))
-                    .when(manageGate).requireMemberOrConceal(any(), any(), any(), anyBoolean());
+            case GATE_MEMBER -> {
+                // 作成（swap・change）は在籍の判定点（SUPPORTER 除外版）の直後。
+                Mockito.doAnswer(afterDecision("requireMemberOrConceal(除外)", r -> true, mutate))
+                        .when(manageGate).requireMemberOrConceal(any(), any(), any(), anyBoolean());
+                // CMP-261224-1608: 交代の承諾（申請者以外）は、閲覧できない人を不在へ畳む在籍の判定点の直後
+                // （公開側では prior 付き版がこの公開版へ委ねる）。
+                Mockito.doAnswer(afterDecision("requireMemberOrConcealFromNonViewer", r -> true, mutate))
+                        .when(manageGate).requireMemberOrConcealFromNonViewer(any(), any(), any());
+            }
             case GATE_ADMIN -> {
             // CMP-260905-1630: 未公開では秘匿ゲート（concealHiddenFromNonViewer）が権限の判定を終え、後段（package-private の
             // prior 付き版）はその結果を使うだけなので、秘匿ゲートが判定したとき（UNCHECKED 以外）だけその直後に削除する。
@@ -715,6 +722,10 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                 Mockito.doAnswer(afterDecision("concealHiddenFromNonViewer",
                                 ShiftTxFacadeRaceAndQueryIT::concealDecided, mutate))
                         .when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
+                // CMP-261224-1608: 交代の承認/却下・取消（申請者以外）は秘匿ゲートを通らず、閲覧できない人を不在へ畳む
+                // 管理の判定点（公開状態に依らず 1 回で判定を終える）だけを通るので、その直後。
+                Mockito.doAnswer(afterDecision("requireManageOrConcealFromNonViewer", r -> true, mutate))
+                        .when(manageGate).requireManageOrConcealFromNonViewer(any(), any(), any());
             }
             case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterDecision("requireOwnerOrManageOrConceal", r -> true, mutate))
                     .when(manageGate).requireOwnerOrManageOrConceal(any(), any(), any(), any());
@@ -887,7 +898,7 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "K7: {0}")
     @EnumSource(PromotedAfterConcealOp.class)
-    @DisplayName("K7: 未公開で秘匿判定が SUPPORTER（NON_VIEWER）と判定した直後に MEMBER へ昇格しても、判定時点の 403 で止まり DB は変わらない")
+    @DisplayName("K7: 未公開で秘匿判定が SUPPORTER（NON_VIEWER）と判定した直後に MEMBER へ昇格しても、判定時点の拒否（作成は 403・交代の承諾は不在と同じ 404）で止まり DB は変わらない")
     void 秘匿判定の後に昇格しても業務処理へ進まない(PromotedAfterConcealOp op) throws Exception {
         // setUp のシフト表は DRAFT（未公開）。SUPPORTER は秘匿ゲートで NON_VIEWER（後段の 403 に任せる）になる。
         tx.executeWithoutResult(s -> {
@@ -899,16 +910,25 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         Mockito.doAnswer(afterDecision("concealHiddenFromNonViewer",
                         r -> r == ShiftManageAccessGate.ViewAccess.NON_VIEWER, this::promoteSupporterToMember))
                 .when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
+        // CMP-261224-1608: 交代の承諾（申請者以外）は、閲覧できない人を不在へ畳む秘匿ゲートで判定する。
+        Mockito.doAnswer(afterDecision("concealHiddenAsAbsentFromNonViewer",
+                        r -> r == ShiftManageAccessGate.ViewAccess.NON_VIEWER, this::promoteSupporterToMember))
+                .when(manageGate).concealHiddenAsAbsentFromNonViewer(any(), any());
 
         setAuth(supporterId);
         MvcResult result = mockMvc.perform(request).andReturn();
 
-        // フックが実際に走った（判定の直後に昇格が commit された）ことを先に確かめる。走っていなければ 403 の根拠が崩れる。
+        // フックが実際に走った（判定の直後に昇格が commit された）ことを先に確かめる。走っていなければ拒否の根拠が崩れる。
         assertMutatedOnlyAfterDecision();
         assertThat(activeRoleKind(supporterId)).as("フックで MEMBER へ昇格していること").isEqualTo(RoleKind.MEMBER.name());
         String content = result.getResponse().getContentAsString();
-        assertThat(result.getResponse().getStatus()).as(content).isEqualTo(403);
-        assertThat((String) JsonPath.read(content, "$.error.code")).isEqualTo(CommonErrorCode.COMMON_002.getCode());
+        // CMP-261224-1608（マスター裁定 2026-12-29 Q3 是）: 交代の承諾は、閲覧できない SUPPORTER を不在の依頼と同じ
+        // 404 SHIFT_005 で拒否する（承諾の成功条件は変えない）。作成・変更依頼の作成は従来どおり判定時点の 403。
+        // どちらも、判定の後の昇格で再判定を通って業務処理へ進まないことは同じ。
+        boolean concealedAsAbsent = op == PromotedAfterConcealOp.SWAP_ACCEPT;
+        assertThat(result.getResponse().getStatus()).as(content).isEqualTo(concealedAsAbsent ? 404 : 403);
+        assertThat((String) JsonPath.read(content, "$.error.code")).isEqualTo(concealedAsAbsent
+                ? ShiftErrorCode.SWAP_REQUEST_NOT_FOUND.getCode() : CommonErrorCode.COMMON_002.getCode());
         assertThat(snapshot()).as("拒否後も swap / change / 枠の行は version・更新時刻まで不変").isEqualTo(before);
     }
 

@@ -35,6 +35,9 @@ import java.util.Objects;
  * <p>所属していない（越境）は呼び出し側の不在コード、所属者の権限不足は 403 {@code COMMON_002}。
  * 所属は「共通の門で中身を読める在籍」、または user_roles の ADMIN/DEPUTY_ADMIN のいずれか（両者が食い違う副管理者を
  * 越境と誤判定して 404 にしない）。</p>
+ * <p>例外: 交代依頼の承諾・承認/却下・取消（申請者以外）は、所属者でも依頼を管理者の形で閲覧できなければ不在と同一の
+ * {@code notFoundCode}（CMP-261224-1608。{@link #requireManageOrConcealFromNonViewer}・{@link #concealHiddenAsAbsentFromNonViewer}・
+ * {@link #requireMemberOrConcealFromNonViewer}）。</p>
  *
  * <h2>在籍判定は共通の門を通す（CMP-261124-0159・F00 §20.4・AC-0159-94）</h2>
  * <p>在籍の判定は {@code AccessControlService#isMember} を直接呼ばず、共通の門
@@ -134,6 +137,41 @@ public class ShiftManageAccessGate {
             return;
         }
         throw denial(userId, teamId, notFoundCode);
+    }
+
+    /**
+     * 交代依頼の申請者以外による管理操作（承認/却下・取消）の認可（CMP-261224-1608。マスター裁定 2026-12-29 Q1 A′・Q2 a・Q4）。
+     * 所属者の 403 を作らず、依頼を<b>管理者の形で閲覧できない人は所属の有無に依らず不在と同一の {@code notFoundCode}</b>にする。
+     *
+     * <ol>
+     *   <li>管理操作ができる（{@link #canManage}）→ 通す</li>
+     *   <li>管理者の形で閲覧だけできる（閲覧切替 ON の MANAGE_SHIFTS 無し DEPUTY_ADMIN。一覧で全件を見ており実在を知っている）
+     *       → 403 {@code COMMON_002}</li>
+     *   <li>それ以外（一般メンバー・指名された相手・承諾者・切替 OFF の権限なし DEPUTY_ADMIN・SUPPORTER・
+     *       user_roles だけの元管理者・他チーム・部外者・チームロールの無い SYSTEM_ADMIN）→ {@code notFoundCode}</li>
+     * </ol>
+     *
+     * <p>閲覧の判定は公開状態に依らない（閲覧できない人は未公開・公開側とも 404、閲覧できる人は未公開も見られる）ので、
+     * 秘匿ゲート（{@link #concealHiddenFromNonViewer}）を前に置かない。判定の材料は {@link #evaluateViewAccess} と同じだが、
+     * 許可経路（ADMIN・MANAGE_SHIFTS 付き DEPUTY）の照会を是正前と同じにするため {@link #canManage} を先に評価し、
+     * 拒否のときは閲覧切替を先に読む（OFF なら管理者の形で閲覧できる人はいないので、ロール・在籍を読み直さずに不在へ畳む）。
+     * {@link #canManage} を 2 回評価しない。</p>
+     *
+     * <p>{@code ShiftTxFacadeRaceAndQueryIT} K1 が spy の Gate にこのメソッドの直後のフックを仕掛けるため、public の
+     * bean メソッドにしている（Facade から bean として呼ぶ）。</p>
+     *
+     * @param notFoundCode 不在時に投げるコードと同一のコード
+     */
+    public void requireManageOrConcealFromNonViewer(Long userId, Long teamId, ErrorCode notFoundCode) {
+        if (canManage(userId, teamId)) {
+            return;
+        }
+        // ここから先は管理操作のできない人。閲覧切替 ON の在籍 DEPUTY_ADMIN（evaluateViewAccess の VIEWER）だけが 403。
+        if (teamShiftSettingsService.findDeputyViewToggles(teamId).shiftView()
+                && isActiveAdminOrAbove(userId, teamId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        throw new BusinessException(notFoundCode);
     }
 
     /**
@@ -373,6 +411,91 @@ public class ShiftManageAccessGate {
             return;
         }
         if (excludeSupporter && accessControlService.isSupporter(userId, teamId, TEAM)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 交代依頼の承諾（申請者以外。CMP-261224-1608 Q3 是）
+    // ═════════════════════════════════════════════════════════════════════
+
+    /**
+     * 未公開のシフト表の交代依頼を、管理者の形で閲覧できない人から隠す（承諾の申請者以外用。CMP-261224-1608 Q3 是）。
+     * {@link #concealHiddenFromNonViewer} と違い、在籍の無い所属者（user_roles だけの元管理者）にも SUPPORTER にも
+     * 所属者向けの 403 を作らない。
+     *
+     * <p>公開済みなら評価せず {@link ViewAccess#UNCHECKED}。未公開なら閲覧権限を 1 回だけ評価し、閲覧できれば
+     * {@link ViewAccess#MANAGER} / {@link ViewAccess#VIEWER}、閲覧できなければ {@link ViewAccess#NON_VIEWER} を返す
+     * （ここでは投げない）。戻り値は必ず後段の {@link #requireMemberOrConcealFromNonViewer(Long, Long, ErrorCode, ViewAccess)}
+     * へ渡すこと。後段は {@link ViewAccess#NON_VIEWER} を、所属を読み直さずに不在と同一の 404 で確定する
+     * （判定の後に commit された SUPPORTER → MEMBER の昇格で再判定を通さない。CMP-260903-0701 Codex P2）。
+     * 判定と拒否の確定を分けているのは、{@code ShiftTxFacadeRaceAndQueryIT} K7 がこのメソッドの直後に昇格を挟むため。</p>
+     *
+     * @param userId 操作者（申請者以外）
+     * @param scope  呼び出し側が 1 回だけ解決したシフト表の scope
+     * @return 評価した閲覧権限（公開済みなら {@link ViewAccess#UNCHECKED}）
+     */
+    public ViewAccess concealHiddenAsAbsentFromNonViewer(Long userId, ShiftScheduleScope scope) {
+        if (!scope.isHidden()) {
+            return ViewAccess.UNCHECKED;
+        }
+        ViewAccess access = evaluateViewAccess(userId, scope.teamId());
+        return access.canView() ? access : ViewAccess.NON_VIEWER;
+    }
+
+    /**
+     * 交代依頼の承諾（申請者以外）の在籍の認可（CMP-261224-1608 Q3 是。マスター裁定 2026-12-29）。
+     * 承諾できる人の条件（在籍中・親チーム上限の内側・SUPPORTER でない）は {@link #requireMemberOrConceal(Long, Long, ErrorCode, boolean)}
+     * と同一で、<b>変えるのは拒否の応答だけ</b>（Codex M-1）。
+     *
+     * <ul>
+     *   <li>SUPPORTER: 管理者の形で閲覧できる人（memberships は SUPPORTER・user_roles は DEPUTY_ADMIN といった食い違い）なら
+     *       403 {@code COMMON_002}、それ以外は不在と同一の {@code notFoundCode}</li>
+     *   <li>在籍していない・親チーム上限を越える（越境・部外者・user_roles だけの元管理者・SYSTEM_ADMIN・非公開チームの MEMBER 未満）:
+     *       {@code notFoundCode}（在籍の無い人は管理者の形にならないので、閲覧の判定は要らない）</li>
+     * </ul>
+     *
+     * <p>SUPPORTER の判定を在籍の判定より先に置くのは、SUPPORTER の拒否で閲覧の判定を足しても、是正前（在籍 → SUPPORTER）と
+     * 照会の本数を変えないため（SUPPORTER は在籍中なので在籍の判定を省ける）。一般メンバー・管理者の許可経路は
+     * 是正前と同じ判定を順だけ変えて行う。{@code ShiftTxFacadeRaceAndQueryIT} K1 がこのメソッドの直後のフックを仕掛けるため
+     * public の bean メソッドにしている。</p>
+     *
+     * @param notFoundCode 不在時に投げるコードと同一のコード
+     */
+    public void requireMemberOrConcealFromNonViewer(Long userId, Long teamId, ErrorCode notFoundCode) {
+        if (accessControlService.isSupporter(userId, teamId, TEAM)) {
+            if (canView(userId, teamId)) {
+                throw new BusinessException(CommonErrorCode.COMMON_002);
+            }
+            throw new BusinessException(notFoundCode);
+        }
+        if (!isEnrolledWithinCap(userId, teamId)) {
+            throw new BusinessException(notFoundCode);
+        }
+    }
+
+    /**
+     * {@link #requireMemberOrConcealFromNonViewer(Long, Long, ErrorCode)} の、{@link #concealHiddenAsAbsentFromNonViewer} で
+     * 評価済みの結果を使う版。
+     *
+     * <ul>
+     *   <li>{@link ViewAccess#NON_VIEWER}（未公開で閲覧できない）: 所属を読み直さずに {@code notFoundCode} で確定する</li>
+     *   <li>閲覧できる（MANAGER・VIEWER）: 在籍は評価済み。SUPPORTER なら 403 {@code COMMON_002}（管理者の形で閲覧できる人の拒否）</li>
+     *   <li>それ以外（UNCHECKED・null）: 公開版へ委ねる</li>
+     * </ul>
+     *
+     * <p><b>{@code prior} には同じリクエストで得た {@link #concealHiddenAsAbsentFromNonViewer} の戻り値以外を渡さないこと。</b>
+     * 渡された値を信じて判定を省くため、package-private にして呼び出し元を shift.service の Facade に限っている。</p>
+     */
+    void requireMemberOrConcealFromNonViewer(Long userId, Long teamId, ErrorCode notFoundCode, ViewAccess prior) {
+        if (prior == ViewAccess.NON_VIEWER) {
+            throw new BusinessException(notFoundCode);
+        }
+        if (prior == null || !prior.canView()) {
+            requireMemberOrConcealFromNonViewer(userId, teamId, notFoundCode);
+            return;
+        }
+        if (accessControlService.isSupporter(userId, teamId, TEAM)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
