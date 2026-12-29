@@ -641,7 +641,7 @@ public class ChatChannelService {
                     messageRepository.findByChannelIdOrderByCreatedAtAscIdAsc(channelId);
             List<ChatMessageEntity> copies = history.stream()
                     .filter(original -> original.getParentId() == null)
-                    .map(original -> ChatMessageEntity.builder()
+                    .<ChatMessageEntity>map(original -> ChatMessageEntity.builder()
                             .channelId(savedZimmer.getId())
                             .senderId(original.getSenderId())
                             .body(original.getBody())

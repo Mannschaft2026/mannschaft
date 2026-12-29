@@ -203,7 +203,7 @@ public class BulletinReadStatusService {
         List<Long> unreadIds = threadIds.stream().filter(id -> !alreadyRead.contains(id)).toList();
         if (!unreadIds.isEmpty()) {
             List<BulletinReadStatusEntity> statuses = unreadIds.stream()
-                    .map(id -> BulletinReadStatusEntity.builder().threadId(id).userId(userId).build())
+                    .<BulletinReadStatusEntity>map(id -> BulletinReadStatusEntity.builder().threadId(id).userId(userId).build())
                     .toList();
             readStatusRepository.saveAll(statuses);
             threadRepository.incrementReadCounts(unreadIds, LocalDateTime.now(UserZoneLocalDateTimeParser.SERVER_ZONE));
