@@ -44,7 +44,6 @@
       "status_change_failed": "No se pudo cambiar el estado",
       "status_update_failed": "No se pudo actualizar el estado",
       "bulk_failed": "No se pudo realizar el cambio en lote",
-      "delete_from_detail": "Elimina los TODO de equipos y organizaciones desde su página de detalles",
       "created": "TODO creado",
       "refresh_failed": "No se pudo actualizar la lista de TODO"
     },

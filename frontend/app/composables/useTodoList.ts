@@ -404,12 +404,8 @@ export function useTodoList() {
 
   // ADHD 配慮 AC-16: 確認ダイアログを廃止し、即時削除 + Undo Toast に置換する。
   // 個人 TODO は論理削除なので、Undo で restore EP を叩けば一覧に復活する。
+  // 個人 TODO 専用。チーム・組織の行には TodoListView が削除ボタンを出さない。
   async function deleteTodo(todo: MyTodo) {
-    if (todo.scopeType !== 'PERSONAL' && todo.scopeId) {
-      // チーム・組織TODOの削除はスコープ別APIを使用（現状は個人のみ対応）
-      notification.error(t('todo_page.notice.delete_from_detail'))
-      return
-    }
     try {
       await todoApi.deletePersonalTodo(todo.id)
       mutations++
