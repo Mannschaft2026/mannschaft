@@ -2,7 +2,7 @@
   "schema": 1,
   "campaign": "CMP-261021-0017",
   "manifest": "24a7e873fb7c08006fad3a77d4c3bda34507d5f294108d2dc2a2e8aa506d7960",
-  "operation": "331343fb-2d30-4f10-b747-9ad6bc75b4be",
+  "operation": "25757376-0753-4b63-8f63-d260a34679c9",
   "territories": {
     "foundation": {
       "owner": "46ff84c5-72ea-40d5-9922-c34cfbd6b511",
@@ -1419,7 +1419,7 @@
     "pattern-visibility": "",
     "wave-weather": "",
     "pattern-weather": "",
-    "wave-webhook": "",
+    "wave-webhook": "親 #4022 チェックリスト・マスター裁可 https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-8186502955。既存第2波 CMP-261203-1416 の L2-webhook 追加 #6800 https://github.com/Mannschaft2026/mannschaft/pull/6800 を通常キューで採用 7926411d7f0164025bb8755fd82420ad52a87daa。合成必須CI成功、台帳ゲート https://github.com/Mannschaft2026/mannschaft/actions/runs/52527772226。最新main実効行でshiftbudget維持とwebhook登録を確認。方式は別gate。",
     "pattern-webhook": "",
     "wave-websocket": "",
     "pattern-websocket": "",
