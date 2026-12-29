@@ -5,6 +5,7 @@ definePageMeta({ middleware: 'auth' })
 
 const { getMyHistory: getMyRecords } = useServiceRecordApi()
 const { showError } = useNotification()
+const { t } = useI18n()
 
 const records = ref<ServiceRecordResponse[]>([])
 const loading = ref(false)
@@ -15,7 +16,7 @@ async function load() {
     const res = await getMyRecords()
     records.value = res.data
   } catch {
-    showError('サービス履歴の取得に失敗しました')
+    showError(t('personal_pages.service_records.load_error'))
   } finally {
     loading.value = false
   }
@@ -26,7 +27,7 @@ onMounted(() => load())
 
 <template>
   <div class="mx-auto max-w-3xl">
-    <PageHeader title="マイサービス履歴" back-to="/my" />
+    <PageHeader :title="$t('myPage.cards.serviceRecords.label')" back-to="/my" />
     <PageLoading v-if="loading" size="40px" />
     <div v-else class="flex flex-col gap-3">
       <SectionCard
@@ -39,7 +40,7 @@ onMounted(() => load())
         </div>
         <p v-if="r.note" class="mt-1 text-sm text-surface-600">{{ r.note }}</p>
       </SectionCard>
-      <DashboardEmptyState v-if="records.length === 0" icon="pi-list" message="サービス履歴がありません" />
+      <DashboardEmptyState v-if="records.length === 0" icon="pi-list" :message="$t('personal_pages.service_records.empty')" />
     </div>
   </div>
 </template>
