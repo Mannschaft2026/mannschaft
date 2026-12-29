@@ -16,6 +16,11 @@ import { useFeatureFlagStore } from '~/stores/featureFlags'
  *   I2 件数（全件タブ・TEAM タブ・詳細の種別タブ）とページ送りも今の key のもの
  *   I3 その手順で URL へ書き戻したのは、今の要求（検索語と求めた種別）だけ
  *   I4 応答をすべて返した後は、今の key が失敗していない限り今の key を表示している
+ *   I5 表示しているなら、URL は最新の利用者の要求（検索語と求めた種別）と一致する
+ *   I6 API に最小文字数未満の語を送らない
+ *   I7 利用者が指定した種別は、語の有無にかかわらず保たれる（q 無しの URL の type も、送信で使う）
+ * 操作は、URL の語の変更・同じ語で種別だけ外す URL・「戻る」・開閉の各遷移・送信・q 無し URL からの送信・
+ * 種別タブ・ページ送り・検索候補の選択（有効な語／最小文字数未満の語）。
  */
 
 interface Pending {
@@ -40,7 +45,11 @@ vi.mock('~/composables/useSearchApi', () => ({ useSearchApi: () => ({ search }) 
 mockNuxtImport('useRoute', () => () => route)
 mockNuxtImport('useNotification', () => () => ({ error: vi.fn(), warn: vi.fn(), success: vi.fn(), info: vi.fn() }))
 
-const BASE: Record<string, number> = { アルファ: 1, ブラボー: 2, チャーリー: 3 }
+const BASE: Record<string, number> = { アルファ: 1, ブラボー: 2, チャーリー: 3, デルタ: 4 }
+/** 0 件になる語（概要の応答に検索候補を付ける。broaderQuery は最小文字数未満の 1 文字） */
+const ZERO_Q = 'デルタ'
+const SHORT_CANDIDATE = 'A'
+const VALID_CANDIDATE = 'ブラボー'
 const TYPE_INDEX: Record<string, number> = { POST: 1, FILE: 5, TEAM: 7 }
 
 function hit(type: ContentType, id: number): SearchResult {
@@ -61,6 +70,19 @@ function detailId(q: string, type: ContentType, page: number): number {
 /** BE の応答（開閉を知らない側として FILE も返す。FE の出し分けを確かめるため）。 */
 function respond(params: SearchParams): SearchResponse {
   const base = BASE[params.q]!
+  if (params.q === ZERO_Q) {
+    return {
+      data: {
+        results: [],
+        typeCounts: { POST: 0, MESSAGE: 0, THREAD: 0, ARTICLE: 0, FILE: 0, USER: 0, TEAM: 0, ORGANIZATION: 0, ACTIVITY: 0 },
+        query: params.q, timedOutTypes: [],
+        zeroResultsHelp: { didYouMean: VALID_CANDIDATE, broaderQuery: SHORT_CANDIDATE },
+      },
+      meta: params.types
+        ? { viewMode: 'DETAIL', total: 0, page: 0, size: 20, totalPages: 0 }
+        : { viewMode: 'OVERVIEW', total: 0, page: 0, size: 5, totalPages: 0 },
+    }
+  }
   if (!params.types) {
     const ids = overviewIds(params.q)
     return {
@@ -99,13 +121,13 @@ function effective(model: Model, requested: Requested): Requested {
 }
 
 function keyOf(model: Model): string | null {
-  if (!model.desired) return null
+  if (!model.desired || model.desired.q.length < 2) return null
   const type = effective(model, model.desired.requested)
   return `${model.desired.q}|${type}|${type === 'ALL' ? 0 : model.desired.page}`
 }
 
 function expectedUrl(model: Model): Record<string, string> | null {
-  if (!model.desired) return null
+  if (!model.desired || model.desired.q.length < 2) return null
   return model.desired.requested === 'ALL'
     ? { q: model.desired.q }
     : { q: model.desired.q, type: model.desired.requested }
@@ -191,7 +213,9 @@ const tabTeam: Step = {
   run: async (ctx) => {
     const tab = ctx.wrapper.find('[data-testid="global-search-tab-TEAM"]')
     if (!tab.exists() || !ctx.model.desired) return
-    setKey(ctx, () => { ctx.model.desired = { ...ctx.model.desired!, requested: 'TEAM', page: 0 } })
+    ctx.model.desired = { ...ctx.model.desired!, requested: 'TEAM', page: 0 }
+    // タブの選択は（同じ種別でも）取り直す
+    ctx.model.failedKey = null
     await tab.trigger('click')
   },
 }
@@ -202,6 +226,59 @@ const page1: Step = {
     if (!ctx.wrapper.find('[data-testid="global-search-paginator"]').exists() || !ctx.model.desired) return
     setKey(ctx, () => { ctx.model.desired = { ...ctx.model.desired!, page: 1 } })
     ctx.wrapper.findComponent({ name: 'Paginator' }).vm.$emit('page', { page: 1 })
+  },
+}
+
+/** 同じ語のまま種別だけ外す URL 遷移（例: ?q=A&type=FILE → ?q=A）。 */
+const urlDropType: Step = {
+  name: 'URL→同じ語・種別なし',
+  run: async (ctx) => {
+    if (!ctx.model.desired) return
+    const q = ctx.model.desired.q
+    setKey(ctx, () => {
+      const current = ctx.model.desired!
+      ctx.model.desired = current.requested === 'ALL' ? current : { q, requested: 'ALL', page: 0 }
+    })
+    route.query = { q }
+  },
+}
+
+/** q 無しの URL（種別だけ指定）へ移ってから、語を入れて送信する。 */
+const noQueryUrlSubmit: Step = {
+  name: 'q 無し URL（FILE）→送信',
+  run: async (ctx) => {
+    setKey(ctx, () => { ctx.model.desired = { q: '', requested: 'FILE', page: 0 } })
+    route.query = { type: 'FILE' }
+    await flushPromises()
+    await ctx.wrapper.find('[data-testid="global-search-input"]').setValue('チャーリー')
+    ctx.model.desired = { q: 'チャーリー', requested: 'FILE', page: 0 }
+    ctx.model.failedKey = null
+    await ctx.wrapper.find('form').trigger('submit')
+  },
+}
+
+function candidateButton(wrapper: Wrapper, text: string) {
+  const empty = wrapper.find('[data-testid="global-search-empty"]')
+  return empty.exists() ? empty.findAll('button').find((b: DOMWrapper<Element>) => b.text() === text) : undefined
+}
+
+/** 0 件の検索候補（有効な語）を選ぶ。候補が出ていなければ何もしない。 */
+const suggestValid: Step = {
+  name: '候補（有効な語）',
+  run: async (ctx) => {
+    const button = candidateButton(ctx.wrapper, VALID_CANDIDATE)
+    if (!button) return
+    ctx.model.desired = { q: VALID_CANDIDATE, requested: 'ALL', page: 0 }
+    ctx.model.failedKey = null
+    await button.trigger('click')
+  },
+}
+
+/** 最小文字数未満の候補は候補一覧に出さない（選べない）。 */
+const suggestShort: Step = {
+  name: '候補（最小文字数未満）',
+  run: async (ctx) => {
+    expect(candidateButton(ctx.wrapper, SHORT_CANDIDATE), '最小文字数未満の候補を出している').toBeUndefined()
   },
 }
 
@@ -223,7 +300,11 @@ function checkInvariants(ctx: Ctx, label: string, writes: unknown[], settled: bo
     expect(key, `${label}: 要求が無いのに表示している`).not.toBeNull()
     const { q, requested, page } = model.desired!
     const type = effective(model, requested)
-    if (type === 'ALL') {
+    if (q === ZERO_Q) {
+      expect(cardIds(wrapper), `${label}: I1 0 件の語の結果`).toEqual([])
+      expect(wrapper.find('[data-testid="global-search-paginator"]').exists(), `${label}: I2 0 件にページ送り`).toBe(false)
+      expect(wrapper.find('[data-testid="global-search-tab-ALL"]').text(), `${label}: I2 0 件の件数`).toContain('(0)')
+    } else if (type === 'ALL') {
       const ids = overviewIds(q)
       const expected = [`global-search-result-TEAM-${ids.team}`, ...(open ? [`global-search-result-FILE-${ids.file}`] : [])]
       expect(cardIds(wrapper).sort(), `${label}: I1 概要の結果`).toEqual(loading ? [] : expected.sort())
@@ -251,6 +332,15 @@ function checkInvariants(ctx: Ctx, label: string, writes: unknown[], settled: bo
   }
   if (settled && key !== null && model.failedKey !== key) {
     expect(displayed, `${label}: I4 応答を返した後は今の key を表示する`).toBe(true)
+  }
+  if (settled && displayed) {
+    expect({ ...route.query }, `${label}: I5 URL は最新の利用者の要求`).toEqual(expected)
+  }
+  for (const call of search.mock.calls) {
+    expect((call[0] as SearchParams).q.length, `${label}: I6 最小文字数未満の語を API に送った`).toBeGreaterThanOrEqual(2)
+  }
+  if (settled && displayed && model.desired!.requested === 'FILE' && open) {
+    expect(wrapper.find('[data-testid="global-search-tab-FILE"]').attributes('aria-selected'), `${label}: I7 指定した FILE の詳細`).toBe('true')
   }
 }
 
@@ -303,10 +393,12 @@ function back(initial: { type?: ContentType }): Step {
 }
 
 const TRANSITIONS = (initial: { type?: ContentType }): Step[] => [
-  back(initial), url('チャーリー'), url('チャーリー', 'FILE'),
+  back(initial), url('チャーリー'), url('チャーリー', 'FILE'), url(ZERO_Q), urlDropType, noQueryUrlSubmit,
   closure('open'), closure('closed'), closure('unknown'), submit, tabTeam,
 ]
-const SECOND = (initial: { type?: ContentType }): Step[] => [back(initial), closure('closed'), closure('open')]
+const SECOND = (initial: { type?: ContentType }): Step[] => [
+  back(initial), closure('closed'), closure('open'), urlDropType, suggestValid, suggestShort,
+]
 
 const CASES = INITIALS.flatMap(initial => PREPS.flatMap(prep => TRANSITIONS(initial).flatMap(first =>
   SECOND(initial).map(second => ({
@@ -332,6 +424,22 @@ describe('pages/search/index.vue — 検索の状態の総当たり', () => {
   it('検分 3 回目 P2-2: 概要 A → FILE 詳細 B が失敗 → 「戻る」で A → 閉鎖しても B を検索し直さず、A の結果と URL を保つ', async () => {
     await runScenario({ closure: 'open' },
       [url('ブラボー', 'FILE'), failLatest, back({}), closure('closed')])
+  })
+
+  it('検分 4 回目 P2-1: 閉鎖中に type=FILE の検索の応答前に同じ語の type 無しへ移ったら、応答後も URL に type=FILE を戻さない', async () => {
+    await runScenario({ closure: 'closed', type: 'FILE' }, [submit, urlDropType])
+    expect({ ...route.query }).toEqual({ q: 'アルファ' })
+  })
+
+  it('検分 4 回目 P2-2: 最小文字数未満の検索候補は出さず API にも送らない。有効な候補は選べる', async () => {
+    await runScenario({ closure: 'open' }, [url(ZERO_Q), resolveAll, suggestShort, suggestValid])
+    expect(search).toHaveBeenCalledWith({ q: VALID_CANDIDATE, types: undefined, page: undefined, size: undefined })
+  })
+
+  it('検分 4 回目 P3: 開放中に q 無しの ?type=FILE で語を入れて送信すると、FILE の詳細で検索する', async () => {
+    await runScenario({ closure: 'open' }, [noQueryUrlSubmit])
+    expect(search).toHaveBeenCalledWith({ q: 'チャーリー', types: ['FILE'], page: 0, size: 20 })
+    expect({ ...route.query }).toEqual({ q: 'チャーリー', type: 'FILE' })
   })
 
   it.each(CASES)('$name', async ({ initial, steps }) => {

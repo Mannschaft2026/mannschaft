@@ -5,6 +5,8 @@ import { CONTENT_TYPES } from '~/types/search'
 definePageMeta({ middleware: 'auth' })
 
 const DETAIL_PAGE_SIZE = 20
+/** 検索語の最小文字数（BE の `GlobalSearchRequest.MIN_QUERY_LENGTH` と同じ） */
+const MIN_QUERY_LENGTH = 2
 
 const { t } = useI18n()
 const route = useRoute()
@@ -17,7 +19,10 @@ const extendedScopeOpen = useExtendedScopeOpen()
 
 type RequestedType = ContentType | 'ALL'
 
-/** 利用者の要求（URL・送信・タブ・ページ送り）。`requested` は求めた種別で、URL へはこの値を書き戻す。 */
+/**
+ * 利用者の要求（URL・送信・タブ・ページ送り・候補選択）。`requested` は求めた種別で、URL へはこの値を書き戻す。
+ * 検索語が未入力・短すぎるときも求めた種別は保つ（検索できるかは {@link searchableQuery} で別に判定する）。
+ */
 interface SearchRequest {
   q: string
   requested: RequestedType
@@ -67,16 +72,28 @@ function typeFromRoute(): RequestedType {
     : 'ALL'
 }
 
-function requestFromRoute(): SearchRequest | null {
+/**
+ * 検索を実行できる語か（唯一の検証。URL 直打ち・送信・タブ・候補選択・候補一覧の表示のすべてがこれを通す）。
+ *
+ * @returns 前後の空白を除いた語。未入力・最小文字数未満は null
+ */
+function searchableQuery(text: string | null | undefined): string | null {
+  const q = (text ?? '').trim()
+  return q.length >= MIN_QUERY_LENGTH ? q : null
+}
+
+function requestFromRoute(): SearchRequest {
   const q = typeof route.query.q === 'string' ? route.query.q.trim() : ''
-  return q.length >= 2 ? { q, requested: typeFromRoute(), page: 0 } : null
+  return { q, requested: typeFromRoute(), page: 0 }
 }
 
 const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
-/** 画面が今ほしい検索の要求。null は検索しない（空・最小長未満の URL） */
-const request = ref<SearchRequest | null>(requestFromRoute())
-/** 今の鍵。要求と開閉から常に導く（URL・開閉・「戻る」・失敗後の遷移は、すべてこの値の変化として扱う） */
-const currentKey = computed<SearchKey | null>(() => request.value ? keyOf(request.value, isAvailable) : null)
+/** 画面が今ほしい検索の要求（語が検索できないときも、求めた種別は保つ） */
+const request = ref<SearchRequest>(requestFromRoute())
+/** 今の鍵。要求と開閉から常に導く（URL・開閉・「戻る」・失敗後の遷移は、すべてこの値の変化として扱う）。語が検索できなければ null */
+const currentKey = computed<SearchKey | null>(() =>
+  searchableQuery(request.value.q) !== null ? keyOf(request.value, isAvailable) : null,
+)
 /** 最後に成功した検索の結果。今の鍵と一致するときだけ表示する */
 const lastView = ref<SearchView | null>(null)
 /** 進行中の検索（世代番号と鍵）。応答は、世代と鍵がともに今のものと一致するときだけ受け取る */
@@ -93,7 +110,14 @@ const loading = computed(() => pending.value !== null)
 const searched = computed(() => view.value !== null)
 const activeType = computed<RequestedType>(() => currentKey.value?.type ?? 'ALL')
 const typeCounts = computed(() => view.value?.typeCounts ?? {})
-const zeroHelp = computed(() => view.value?.zeroHelp ?? null)
+/** 0 件のときの候補。検索できない語（BE の broaderQuery が 1 文字になる等）は候補に出さない */
+const zeroHelp = computed(() => {
+  const help = view.value?.zeroHelp
+  if (!help) return null
+  const didYouMean = searchableQuery(help.didYouMean)
+  const broaderQuery = searchableQuery(help.broaderQuery)
+  return didYouMean === null && broaderQuery === null ? null : { didYouMean, broaderQuery }
+})
 const total = computed(() => view.value?.total ?? 0)
 const currentPage = computed(() => view.value?.currentPage ?? 0)
 const showPaginator = computed(() => view.value?.viewMode === 'DETAIL' && view.value.totalPages > 1)
@@ -113,8 +137,6 @@ function countsKeyOf(q: string): string {
 async function startSearch(key: SearchKey) {
   const seq = ++searchSeq
   pending.value = { seq, key }
-  // URL へ書き戻すのは利用者が求めた種別（閉鎖中・未取得の type=FILE を消さない）
-  const requested = request.value?.requested ?? key.type
   const detailType = key.type === 'ALL' ? null : key.type
   const base = lastView.value
   const countsKey = countsKeyOf(key.q)
@@ -150,10 +172,13 @@ async function startSearch(key: SearchKey) {
       totalPages: res.meta.totalPages,
     }
     pending.value = null
-    // URL へ書き戻すのは検索開始時に確定した要求（応答待ち中に編集された入力値ではない）
+    // URL へ書き戻すのは、応答の到着時点で最新の利用者の要求（応答の鍵と今の鍵の一致は上で確かめた）。検索を始めたときの
+    // 要求は使わない（応答待ちに同じ語で種別だけ外した URL へ移っても、外した type を戻さない）。編集中の入力値も使わない。
+    // 求めた種別は閉鎖中・未取得でも書き戻す（type=FILE を消さない）
+    const latest = request.value
     selfNavigating = true
     try {
-      await router.replace({ query: requested !== 'ALL' ? { q: key.q, type: requested } : { q: key.q } })
+      await router.replace({ query: latest.requested !== 'ALL' ? { q: latest.q, type: latest.requested } : { q: latest.q } })
       await nextTick()
     } finally {
       selfNavigating = false
@@ -199,32 +224,32 @@ function setRequest(next: SearchRequest, force = false) {
   if (force && currentKey.value?.id === before) reconcile(true)
 }
 
-function submit() {
-  const q = query.value.trim()
-  if (q.length < 2) {
+/** 語を検証してから要求にする（送信・タブ・候補選択の共通の入口）。検索できない語は警告して要求を変えない */
+function requestWith(text: string, requested: RequestedType, force: boolean) {
+  const q = searchableQuery(text)
+  if (q === null) {
     notification.warn(t('globalSearch.tooShort'))
     return
   }
-  setRequest({ q, requested: request.value?.requested ?? 'ALL', page: 0 }, true)
+  setRequest({ q, requested, page: 0 }, force)
+}
+
+/** 送信。求めた種別は保つ（q 無しの `?type=FILE` で語を入れて送信しても FILE で検索する）。1 ページ目から取り直す */
+function submit() {
+  requestWith(query.value, request.value.requested, true)
 }
 
 function handleTypeSelect(type: RequestedType) {
-  const q = query.value.trim()
-  if (q.length < 2) {
-    notification.warn(t('globalSearch.tooShort'))
-    return
-  }
-  setRequest({ q, requested: type, page: 0 })
+  requestWith(query.value, type, true)
 }
 
 function handlePageChange(event: { page: number }) {
-  if (!request.value) return
   setRequest({ ...request.value, page: event.page })
 }
 
 function useSuggestion(text: string) {
   query.value = text
-  setRequest({ q: text.trim(), requested: 'ALL', page: 0 })
+  requestWith(text, 'ALL', true)
 }
 
 onMounted(() => {
@@ -244,7 +269,7 @@ watch(
     const next = requestFromRoute()
     const current = request.value
     // URL の要求が今の要求と同じ（検索語と求めた種別）ならページは保つ
-    if (next && current && next.q === current.q && next.requested === current.requested) return
+    if (next.q === current.q && next.requested === current.requested) return
     request.value = next
   },
 )
