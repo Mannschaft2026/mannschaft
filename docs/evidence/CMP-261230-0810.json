@@ -17,7 +17,7 @@
         },
         {
           "name": "複数ブランチ、同一SHA、未コミット修正、旧ブランチ、削除とタグの実Git試験3件に合格。",
-          "evidence": "scripts/test_pr_preflight.py"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/55edd27bbb22e018e8c3697d56f3587422e30a8c/scripts/test_pr_preflight.py"
         }
       ]
     },
