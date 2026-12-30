@@ -63,6 +63,7 @@ class WebhookManagementConcurrencyIT extends AbstractFlywaySchemaIntegrationTest
     @Autowired
     private WebhookDeliveryQueueRepository deliveryQueueRepository;
 
+    @Autowired
     private IncomingWebhookService incomingService;
 
     @Autowired
