@@ -1,0 +1,221 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261216-1823",
+  "scope": "app",
+  "implementation": {
+    "pr": 6161,
+    "sha": "e26f93509ecc5d92a18baec50241ea017f52149f",
+    "taskListGateBodyWaiver": {
+      "checkRunId": 158088064421,
+      "reason": "本文の編集（2026-12-22T22:18Z ごろ）で、未実施の節に別戦役（先行リリース）の CMP-ID が入ったため、最後の起動（公式 run 51184671279）が CMP-ID の数（found 2）だけで不合格になり、そのままマージされた。直前の起動（2026-12-22T19:07:36Z）は登録・完了証拠の検査に合格しており、ほかの check はすべて success か skipped"
+    }
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "メッセージ型: 地域だけを指定したキャンペーンでも、17歳は対象者（streamCandidateUserIds）から外れる",
+      "tests": [
+        {
+          "name": "AdAudienceResolverAgeExclusionIT AC-1: 地域（REGION_CITY）だけ指定のキャンペーンでも17歳は含まれず、成人は含まれる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/agegate/AdAudienceResolverAgeExclusionIT.java"
+        },
+        {
+          "name": "AC-7/8/12: 広告主がウィザードで市コード 14100（横浜市）を指定すると、区の利用者が当たり、17歳・年齢不明は外れる",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1824-region-codes.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "メッセージ型: 件数見積り（countCandidates の単一・複数セグメント、estimateReach）も17歳を含まない",
+      "tests": [
+        {
+          "name": "AdAudienceResolverAgeExclusionIT AC-2: countCandidates（単一・複数セグメント）と estimateReach は17歳・年齢不明を数えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/agegate/AdAudienceResolverAgeExclusionIT.java"
+        },
+        {
+          "name": "AC-8/12: 都道府県 14（神奈川県）指定で県内の利用者が当たり、17歳・年齢不明は外れる",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1824-region-codes.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "メッセージ型: 実配信（deliverForUser）で17歳には配信されない",
+      "tests": [
+        {
+          "name": "AdCampaignDeliveryDispatcherAgeExclusionIT AC-3: deliverForUser は4チャネル登録でも17歳・年齢不明にはどのチャネルも呼ばない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryDispatcherAgeExclusionIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "今年18歳になる人は、誕生日の前日（利用者のタイムゾーンの暦日）には外れ、当日から入る",
+      "tests": [
+        {
+          "name": "AdAgeEligibilityServiceIT AC-4: 利用者TZの暦日で誕生日前日は外れ、当日0時から入る（Asia/Tokyo・America/Los_Angeles）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/agegate/AdAgeEligibilityServiceIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "birth_year・birth_date が未登録の利用者は、配信対象・件数・運用型の表示のすべてから外れる",
+      "tests": [
+        {
+          "name": "AdAgeEligibilityServiceIT AC-5: 年齢不明・存在しない利用者IDは窓口で外れる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/agegate/AdAgeEligibilityServiceIT.java"
+        },
+        {
+          "name": "AdAudienceResolverAgeExclusionIT AC-5: 年齢不明は対象者・件数の両方から外れる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/agegate/AdAudienceResolverAgeExclusionIT.java"
+        },
+        {
+          "name": "SpotlightAgeExclusionIT AC-5: 年齢不明の serveContent には予約バナーも運用型も返らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/spotlight/SpotlightAgeExclusionIT.java"
+        },
+        {
+          "name": "ダッシュボードのスポットライト: 18歳以上には出て、17歳・年齢不明には出ない",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1823-ad-minor-exclusion.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "配信の直前で外れた利用者に、claim・FreqCap の消費が残らない",
+      "tests": [
+        {
+          "name": "AdCampaignDeliveryDispatcherAgeExclusionIT AC-6: 配信直前で外れた17歳・年齢不明の利用者は claim 行も FreqCap カウンタ（実Valkey）も消費しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryDispatcherAgeExclusionIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "運用型: 17歳には予約バナーも運用型広告も返らない（アフィリエイトだけは可）",
+      "tests": [
+        {
+          "name": "SpotlightAgeExclusionIT AC-7: 17歳の serveContent には予約バナーも運用型広告も返らない（アフィリエイト fallback は返ってよい）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/spotlight/SpotlightAgeExclusionIT.java"
+        },
+        {
+          "name": "ダッシュボードのスポットライト: 18歳以上には出て、17歳・年齢不明には出ない",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1823-ad-minor-exclusion.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "運用型: 18歳以上には従来どおり返る",
+      "tests": [
+        {
+          "name": "SpotlightAgeExclusionIT AC-8: 18歳以上には従来どおり予約バナーと運用型が返る（回帰防止）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/spotlight/SpotlightAgeExclusionIT.java"
+        },
+        {
+          "name": "運営が料金カード管理画面で料金カードを作る",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1823-ad-minor-exclusion.real.spec.ts"
+        },
+        {
+          "name": "広告主が運用型キャンペーンを作って審査に出す",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1823-ad-minor-exclusion.real.spec.ts"
+        },
+        {
+          "name": "運営が審査キューで承認し、キャンペーンが ACTIVE になる",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1823-ad-minor-exclusion.real.spec.ts"
+        },
+        {
+          "name": "ダッシュボードのスポットライト: 18歳以上には出て、17歳・年齢不明には出ない",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1823-ad-minor-exclusion.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "18歳に達した翌日から、通常どおり配信対象に戻る",
+      "tests": [
+        {
+          "name": "AdAgeEligibilityServiceIT AC-9: 18歳到達の翌日以降は対象に戻る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/agegate/AdAgeEligibilityServiceIT.java"
+        },
+        {
+          "name": "AdAudienceResolverAgeExclusionIT AC-9: 18歳の誕生日を迎えた翌日以降の人は対象に入り、2日後に迎える人はまだ外れる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/agegate/AdAudienceResolverAgeExclusionIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "対象者が0件・全員が除外のとき、500 にならず0件になる",
+      "tests": [
+        {
+          "name": "AdAgeEligibilityServiceIT AC-10: 全員が未成年・年齢不明の入力は空を返し、0件・null の入力も例外にならない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/agegate/AdAgeEligibilityServiceIT.java"
+        },
+        {
+          "name": "AdAudienceResolverAgeExclusionIT AC-10: 全員が未成年・年齢不明のキャンペーンは例外にならず、対象者は空・件数は0",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/agegate/AdAudienceResolverAgeExclusionIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "対象者が多数でも、年齢判定の DB 問い合わせ回数が人数に比例しない",
+      "tests": [
+        {
+          "name": "AdAgeEligibilityServiceIT AC-11: 50人と500人で窓口のクエリ数がNに比例しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/agegate/AdAgeEligibilityServiceIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "番人: 広告の配信経路が年齢判定の窓口を通らないと失敗する",
+      "tests": [
+        {
+          "name": "AdAgeEligibilityGateArchTest AC-12: 広告の配信経路は年齢判定の窓口を通る（番人と自己検査）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AdAgeEligibilityGateArchTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "復号できない利用者だけが外れ、ほかの利用者の処理は止まらない",
+      "tests": [
+        {
+          "name": "AdAgeEligibilityServiceIT AC-13: 復号できない利用者だけが外れ、他は止まらない（窓口）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/agegate/AdAgeEligibilityServiceIT.java"
+        },
+        {
+          "name": "AdAudienceResolverAgeExclusionIT AC-13: 復号できない利用者だけが外れ、他は止まらない（対象者解決・件数）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/agegate/AdAudienceResolverAgeExclusionIT.java"
+        },
+        {
+          "name": "SpotlightAgeExclusionIT AC-13: 復号できない利用者だけが外れ、serveContent は例外にせず fallback を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/spotlight/SpotlightAgeExclusionIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51144542449
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6161"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-1824-1823-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-1824-1823-exploratory.md"
+    }
+  },
+  "regressions": []
+}

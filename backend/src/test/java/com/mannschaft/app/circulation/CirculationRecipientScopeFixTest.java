@@ -31,7 +31,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -106,8 +105,7 @@ class CirculationRecipientScopeFixTest {
         @DisplayName("doc由来scope（実scopeId）で受信者が追加される（0L経路ではない）")
         void doc由来scopeで成功() {
             CirculationDocumentEntity document = teamDoc();
-            // 実 scopeId で引く経路のみ stub。0L 経路（バグ）では引けず DOCUMENT_NOT_FOUND になる。
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, REAL_SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(document));
             lenient().when(recipientRepository.existsByDocumentIdAndUserId(any(), eq(55L))).thenReturn(false);
             given(recipientRepository.countByDocumentId(any())).willReturn(1L);
@@ -123,11 +121,10 @@ class CirculationRecipientScopeFixTest {
                     List.of(new RecipientEntry(55L, 0)));
             service.addRecipients(SCOPE_TYPE, REAL_SCOPE_ID, DOCUMENT_ID, request);
 
-            // 実 scopeId 経路で引かれたこと、0L 経路で引かれていないことを明示
-            verify(documentRepository, atLeastOnce())
-                    .findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, REAL_SCOPE_ID);
-            verify(documentRepository, never())
-                    .findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, 0L);
+            // 0L 経路（バグ）は、ロックして引いた文書のスコープと一致せず不在になる
+            assertThatThrownBy(() -> service.addRecipients(SCOPE_TYPE, 0L, DOCUMENT_ID, request))
+                    .isInstanceOfSatisfying(BusinessException.class, ex -> assertThat(ex.getErrorCode())
+                            .isEqualTo(CirculationErrorCode.DOCUMENT_NOT_FOUND));
             verify(recipientRepository).save(any(CirculationRecipientEntity.class));
         }
     }
@@ -140,7 +137,7 @@ class CirculationRecipientScopeFixTest {
         @DisplayName("doc由来scope（実scopeId）で受信者が削除される（0L経路ではない）")
         void doc由来scopeで成功() {
             CirculationDocumentEntity document = teamDoc();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, REAL_SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(document));
             CirculationRecipientEntity recipient = CirculationRecipientEntity.builder()
                     .documentId(DOCUMENT_ID).userId(ACTOR_ID).sortOrder(0).build();
@@ -151,10 +148,10 @@ class CirculationRecipientScopeFixTest {
 
             service.removeRecipient(SCOPE_TYPE, REAL_SCOPE_ID, DOCUMENT_ID, RECIPIENT_ID);
 
-            verify(documentRepository, atLeastOnce())
-                    .findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, REAL_SCOPE_ID);
-            verify(documentRepository, never())
-                    .findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, 0L);
+            // 0L 経路（バグ）は、ロックして引いた文書のスコープと一致せず不在になる
+            assertThatThrownBy(() -> service.removeRecipient(SCOPE_TYPE, 0L, DOCUMENT_ID, RECIPIENT_ID))
+                    .isInstanceOfSatisfying(BusinessException.class, ex -> assertThat(ex.getErrorCode())
+                            .isEqualTo(CirculationErrorCode.DOCUMENT_NOT_FOUND));
             verify(recipientRepository).delete(recipient);
         }
     }
@@ -167,7 +164,7 @@ class CirculationRecipientScopeFixTest {
         @DisplayName("addRecipients: 非ADMIN/DEPUTYはCOMMON_002で遮断され受信者は変更されない")
         void addRecipients_非管理者は遮断() {
             CirculationDocumentEntity document = teamDoc();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, REAL_SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(document));
             given(accessControlService.isSystemAdmin(ACTOR_ID)).willReturn(false);
             doThrow(new BusinessException(CommonErrorCode.COMMON_002))
@@ -188,7 +185,7 @@ class CirculationRecipientScopeFixTest {
         @DisplayName("removeRecipient: 非ADMIN/DEPUTYはCOMMON_002で遮断され受信者は削除されない")
         void removeRecipient_非管理者は遮断() {
             CirculationDocumentEntity document = teamDoc();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, REAL_SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(document));
             given(accessControlService.isSystemAdmin(ACTOR_ID)).willReturn(false);
             doThrow(new BusinessException(CommonErrorCode.COMMON_002))
@@ -211,7 +208,7 @@ class CirculationRecipientScopeFixTest {
         @Test
         @DisplayName("addRecipients: 不在docIdでDOCUMENT_NOT_FOUNDが伝播する")
         void addRecipients_不在doc() {
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, REAL_SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.empty());
 
             AddRecipientsRequest request = new AddRecipientsRequest(
@@ -226,7 +223,7 @@ class CirculationRecipientScopeFixTest {
         @Test
         @DisplayName("removeRecipient: 不在docIdでDOCUMENT_NOT_FOUNDが伝播する")
         void removeRecipient_不在doc() {
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, REAL_SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.empty());
 
             assertThatThrownBy(() ->

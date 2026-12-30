@@ -1,3 +1,9 @@
+export interface ScopeIdAndName {
+  id: number
+  /** 正式名。詳細を取っていない（数値指定）か、応答に無いときは null。 */
+  name: string | null
+}
+
 /**
  * 画面の URL 識別子（team / organization の slug もしくは数値文字列）を、API へ渡す **数値の内部 ID** へ解決する
  * （CMP-261126-1100）。
@@ -14,7 +20,7 @@
 export function useScopeNumericId() {
   const teamApi = useTeamApi()
   const organizationApi = useOrganizationApi()
-  const pendingByKey = new Map<string, Promise<number>>()
+  const pendingByKey = new Map<string, Promise<ScopeIdAndName>>()
 
   function asNumeric(ref: string | number): number | null {
     if (typeof ref === 'number') return Number.isSafeInteger(ref) && ref > 0 ? ref : null
@@ -27,7 +33,7 @@ export function useScopeNumericId() {
     throw new Error(`Unsupported scope type for numeric ID resolution: ${raw}`)
   }
 
-  async function fetchNumericId(scopeType: 'TEAM' | 'ORGANIZATION', slug: string): Promise<number> {
+  async function fetchScope(scopeType: 'TEAM' | 'ORGANIZATION', slug: string): Promise<ScopeIdAndName> {
     const detail =
       scopeType === 'TEAM'
         ? (await teamApi.getTeam(slug)).data
@@ -36,7 +42,7 @@ export function useScopeNumericId() {
     if (id === undefined || !Number.isSafeInteger(id) || id <= 0) {
       throw new Error(`${scopeType} numericId is unavailable: ${slug}`)
     }
-    return id
+    return { id, name: detail.basicInfo?.name ?? null }
   }
 
   /**
@@ -48,14 +54,25 @@ export function useScopeNumericId() {
     scopeTypeRaw: string,
     scopeRef: string | number,
   ): Promise<number> {
+    return (await resolveScopeNumericIdAndName(scopeTypeRaw, scopeRef)).id
+  }
+
+  /**
+   * ID と正式名（`basicInfo.name`）を一緒に返す。画面に名前を出すとき、詳細の取得を増やさないために使う。
+   * 数値を渡したときは詳細を取らないので、name は null。
+   */
+  async function resolveScopeNumericIdAndName(
+    scopeTypeRaw: string,
+    scopeRef: string | number,
+  ): Promise<ScopeIdAndName> {
     const scopeType = toScopeType(scopeTypeRaw)
     const numeric = asNumeric(scopeRef)
-    if (numeric !== null) return numeric
+    if (numeric !== null) return { id: numeric, name: null }
     const slug = String(scopeRef)
     const key = `${scopeType}:${slug}`
     let pending = pendingByKey.get(key)
     if (!pending) {
-      pending = fetchNumericId(scopeType, slug)
+      pending = fetchScope(scopeType, slug)
       pendingByKey.set(key, pending)
       pending.catch(() => pendingByKey.delete(key))
     }
@@ -65,5 +82,5 @@ export function useScopeNumericId() {
   const resolveTeamNumericId = (teamRef: string | number) => resolveScopeNumericId('TEAM', teamRef)
   const resolveOrgNumericId = (orgRef: string | number) => resolveScopeNumericId('ORGANIZATION', orgRef)
 
-  return { resolveScopeNumericId, resolveTeamNumericId, resolveOrgNumericId }
+  return { resolveScopeNumericId, resolveScopeNumericIdAndName, resolveTeamNumericId, resolveOrgNumericId }
 }

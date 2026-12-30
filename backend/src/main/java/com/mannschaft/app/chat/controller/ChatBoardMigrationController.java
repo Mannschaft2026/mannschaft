@@ -1,7 +1,7 @@
 package com.mannschaft.app.chat.controller;
 
 import com.mannschaft.app.bulletin.ScopeType;
-import com.mannschaft.app.chat.service.ChatBoardMigrationService;
+import com.mannschaft.app.chat.service.ChatBoardMigrationFacade;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.SecurityUtils;
@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class ChatBoardMigrationController {
 
-    private final ChatBoardMigrationService migrationService;
+    private final ChatBoardMigrationFacade migrationFacade;
 
     /**
      * チャットスレッドを掲示板スレッドに移行する。
@@ -47,7 +47,7 @@ public class ChatBoardMigrationController {
             @PathVariable Long id,
             @Valid @RequestBody MigrateToBoardRequest request) {
 
-        Long bulletinThreadId = migrationService.migrateToBoard(
+        Long bulletinThreadId = migrationFacade.migrateToBoard(
                 id,
                 request.getBoardScopeId(),
                 EnumInputParser.parse(ScopeType.class, request.getScopeType(), "scopeType"),

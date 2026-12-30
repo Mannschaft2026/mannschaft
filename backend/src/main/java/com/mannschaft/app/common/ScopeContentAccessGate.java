@@ -164,6 +164,42 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * {@link #resolveContentEnrollmentWithoutExemption} の結果。
+     *
+     * @param withinCap {@link #canAccessScopeContentWithoutExemption} と同じ判定（在籍し、親チーム上限の内側）
+     * @param supporter 在籍中の SUPPORTER 種別の行がある（{@code AccessControlService#isSupporter} と同じ判定）
+     */
+    public record ContentEnrollment(boolean withinCap, boolean supporter) {
+    }
+
+    /**
+     * 区分 (b) の在籍（{@link #canAccessScopeContentWithoutExemption}）と SUPPORTER であることを、<b>同じ在籍の読み取り</b>から
+     * 判定する（CMP-261224-1608 Codex P1）。在籍と SUPPORTER を別々に読むと、その間に commit された加入・付け替え
+     * （在籍の無い人の SUPPORTER としての加入など）で 2 つの判定が別の時点の事実になり、資格の無い人を通しうる。
+     *
+     * <p>在籍中の所属ロール種別を 1 本で読み（{@code AccessControlService#findActiveMembershipRoleKinds}）、親チーム上限は
+     * {@link #isBeyondTeamContentCap} と同じ規則（非公開チームでは正式メンバー以上 = MEMBER 種別の在籍、または在籍のある
+     * ADMIN / DEPUTY_ADMIN）を、読んだ種別に当てはめて判定する。SYSTEM_ADMIN の免除をしない。</p>
+     */
+    public ContentEnrollment resolveContentEnrollmentWithoutExemption(Long userId, Long scopeId, String scopeType) {
+        if (userId == null || scopeId == null) {
+            return new ContentEnrollment(false, false);
+        }
+        Set<String> kinds = accessControlService.findActiveMembershipRoleKinds(userId, scopeId, scopeType);
+        if (kinds.isEmpty()) {
+            return new ContentEnrollment(false, false);
+        }
+        boolean supporter = kinds.contains("SUPPORTER");
+        if (!TEAM.equals(scopeType)
+                || !membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(scopeId)).contains(scopeId)) {
+            return new ContentEnrollment(true, supporter);
+        }
+        // 非公開チーム: AccessControlService#isRegularMemberOrAbove と同じ規則を、読んだ在籍の種別に当てはめる。
+        boolean regular = kinds.contains("MEMBER") || accessControlService.isAdminOrAbove(userId, scopeId, scopeType);
+        return new ContentEnrollment(regular, supporter);
+    }
+
+    /**
      * 複数チームの一括版。読めるチーム ID だけを入力順に返す。
      *
      * <p>在籍資格は既存の {@link AccessControlService#getTeamMembershipStates}（在籍と ADMIN / DEPUTY_ADMIN の

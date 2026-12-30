@@ -4,7 +4,6 @@ import com.mannschaft.app.admin.FeedbackStatus;
 import com.mannschaft.app.admin.entity.FeedbackSubmissionEntity;
 import com.mannschaft.app.admin.entity.FeedbackSubmissionEntity.FeedbackSubmissionEntityBuilder;
 import com.mannschaft.app.admin.repository.FeedbackSubmissionRepository;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import org.junit.jupiter.api.DisplayName;
@@ -22,6 +21,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -39,7 +39,6 @@ class FeedbackVoteServiceTest {
 
     @Mock private FeedbackSubmissionRepository feedbackRepository;
     @Mock private FeedbackService feedbackService;
-    @Mock private AccessControlService accessControlService;
     @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Mock private GeneralFeedbackOperatorAccess generalFeedbackOperatorAccess;
 
@@ -49,7 +48,7 @@ class FeedbackVoteServiceTest {
     @DisplayName("公開回答付きのチーム宛てに在籍メンバーが投票すると保存へ進む")
     void 公開回答付きは在籍メンバーが投票できる() {
         givenFeedback(responded("TEAM", 10L));
-        given(accessControlService.isAdminOrAbove(VIEWER_ID, 10L, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(VIEWER_ID, 10L, "TEAM")).willReturn(false);
         given(scopeContentAccessGate.isMemberForWrite(VIEWER_ID, 10L, "TEAM")).willReturn(true);
 
         service.vote(FEEDBACK_ID, VIEWER_ID);
@@ -61,11 +60,12 @@ class FeedbackVoteServiceTest {
     @DisplayName("見られない人は、投票済みの判定（保存側）へ進む前に不在（ADMIN_FB_003）になる")
     void 見られない人は保存側へ進まない() {
         givenFeedback(open("TEAM", 10L));
-        given(accessControlService.isAdminOrAbove(VIEWER_ID, 10L, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(VIEWER_ID, 10L, "TEAM")).willReturn(false);
 
         assertNotFound(VIEWER_ID);
         // 公開回答が無ければ在籍は根拠にならない。運営の判定はチーム宛てでは呼ばない
-        verifyNoInteractions(scopeContentAccessGate, generalFeedbackOperatorAccess);
+        verify(scopeContentAccessGate, never()).isMemberForWrite(VIEWER_ID, 10L, "TEAM");
+        verifyNoInteractions(generalFeedbackOperatorAccess);
     }
 
     @Test
@@ -83,7 +83,7 @@ class FeedbackVoteServiceTest {
         givenFeedback(responded(scopeType, scopeId));
 
         assertNotFound(SUBMITTER_ID);
-        verifyNoInteractions(accessControlService, scopeContentAccessGate, generalFeedbackOperatorAccess);
+        verifyNoInteractions(scopeContentAccessGate, generalFeedbackOperatorAccess);
     }
 
     private void assertNotFound(Long userId) {
