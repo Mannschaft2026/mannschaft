@@ -1,0 +1,23 @@
+{
+  "id": "C-d90b3bd7-1554-4510-bd28-5d2c22e73d6f",
+  "cmp": "CMP-260905-2214",
+  "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1",
+  "paths": [
+    "frontend/app/components/ErrorReportModal.vue",
+    "frontend/app/components/SimpleScheduleForm.vue",
+    "frontend/app/components/dashboard/DashboardActionPanel.vue",
+    "frontend/app/components/schedule/ScheduleTypeSelector.vue",
+    "frontend/app/components/school/RequirementEvaluationCard.vue",
+    "frontend/app/components/settings/SecuritySessionList.vue",
+    "frontend/app/components/settings/SecurityWebAuthnSection.vue",
+    "frontend/app/app.error-report.spec.ts",
+    "frontend/tests/unit/components/dashboard/DashboardActionPanelSurveyScope.spec.ts",
+    "frontend/tests/unit/guards/z_a_pr5_sysadmin_fe_inventory.tsv",
+    "frontend/tests/e2e/real/schedule-55-tz-real.spec.ts",
+    "docs/testing/e2e_master_test_plan/P1_auth_org_gdpr.md",
+    "docs/inventory/todo-comment-inventory.md"
+  ],
+  "summary": "どこからも使われていない7部品（日本語の直書きあり）を削除する",
+  "claimedAt": "2026-12-30T02:43:36.842Z",
+  "reviewAt": "2026-12-31T02:43:36.842Z"
+}
