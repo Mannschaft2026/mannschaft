@@ -272,10 +272,10 @@ class SecurityConfigAuthorizationTest {
 
     @Test
     @WithAnonymousUser
-    @DisplayName("匿名: POST /incoming/{token} は認証で弾かれない")
+    @DisplayName("匿名: POST /api/v1/webhooks/incoming/{token} は認証で弾かれない")
     void anonymous_incoming_webhook_not_auth_rejected() throws Exception {
-        expectNotAuthRejected(mockMvc.perform(post("/incoming/test-token")),
-                "POST /incoming/{token}");
+        expectNotAuthRejected(mockMvc.perform(post("/api/v1/webhooks/incoming/test-token")),
+                "POST /api/v1/webhooks/incoming/{token}");
     }
 
     @Test

@@ -66,6 +66,11 @@ export interface IncomingWebhook extends WebhookScoped {
   description: string | null
 }
 
+/** 作成の応答。伏せていない token と受信 URL は、このときだけ返る。 */
+export interface IncomingWebhookCreatedResponse extends IncomingWebhook {
+  webhookUrl: string
+}
+
 export type ApiKeyScopePermission = 'READ_ONLY' | 'READ_WRITE'
 
 export interface ApiKeyResponse extends WebhookScoped {
