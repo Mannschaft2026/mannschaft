@@ -1638,6 +1638,20 @@
     "readOnlyNotice": "Diese Einstellungen können Administratoren und stellvertretende Administratoren mit der Berechtigung „Schichten verwalten“ ändern. Die Einsicht in Stundenlöhne können nur Administratoren ändern."
   },
   "corkboard": {
+    "openCreated": "Erstellte Pinnwand öffnen",
+    "listTitle": "Pinnwände",
+    "boardName": "Name der Pinnwand",
+    "createBoard": "Pinnwand erstellen",
+    "nameTooLong": "Der Name darf höchstens 100 Zeichen enthalten",
+    "createError": "Pinnwand konnte nicht erstellt werden",
+    "personalBoards": "Persönliche Pinnwände",
+    "sharedTeams": "Geteilte Team-Pinnwände",
+    "emptyBoards": "Keine Pinnwände",
+    "retryList": "Erneut versuchen",
+    "previousPage": "Zurück",
+    "nextPage": "Weiter",
+    "refreshList": "Von Anfang aktualisieren",
+
     "pin": "Anheften",
     "unpin": "Abheften",
     "pinned": "Angeheftet",
@@ -4116,7 +4130,8 @@
       },
       "limits": {
         "title": "Was der Betreiber darf und nicht darf",
-        "body": "Nach der Erlaubnis kann der Betreiber 24 Stunden lang nur Ihre Ansicht sehen. Ändern, Veröffentlichen, Löschen, Senden, Passwörter, Zahlungen und Datenexporte sind nicht möglich. Minderjährige und betreute Personen brauchen zusätzlich die Zustimmung der Erziehungsberechtigten."
+        "body": "Nach der Erlaubnis kann der Betreiber 24 Stunden lang nur Ihre Ansicht sehen. Ändern, Veröffentlichen, Löschen, Senden, Passwörter, Zahlungen und Datenexporte sind nicht möglich. Minderjährige und betreute Personen brauchen zusätzlich die Zustimmung der Erziehungsberechtigten.",
+        "body_closed": "Nach der Erlaubnis kann der Betreiber 24 Stunden lang nur Ihre Ansicht sehen. Ändern, Veröffentlichen, Löschen, Senden, Passwörter und Datenexporte sind nicht möglich. Minderjährige und betreute Personen brauchen zusätzlich die Zustimmung der Erziehungsberechtigten."
       },
       "revoke": {
         "title": "So widerrufen Sie",

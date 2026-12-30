@@ -328,6 +328,10 @@ describe.each(locales)('TODO（%s）', (locale) => {
     ;[p('scope.personal'), p('scope.team'), p('scope.organization'), 'Reds'].forEach((name, i) => expect(cards[i]).toContain(name))
     ;['URGENT', 'HIGH', 'MEDIUM'].forEach((v, i) => expect(cards[i]).toContain(c(`todo.priorityValue.${v}`)))
     expect(cards[3]).toContain('NEW_CODE')
+    // 削除できるのは個人の TODO（1・5・6）だけ
+    const deletes = wrapper.findAll('[data-testid^="todo-delete-"]')
+    expect(deletes.map(b => b.attributes('data-testid'))).toEqual([1, 5, 6].map(id => `todo-delete-${id}`))
+    for (const button of deletes) expect(button.attributes('aria-label')).toBe(c('todo.list.deleteAriaLabel'))
     assertClean(wrapper, locale)
   })
 
@@ -358,8 +362,6 @@ describe.each(locales)('TODO（%s）', (locale) => {
     api.changeTodoStatusById!.mockRejectedValue(new Error('x'))
     await list.changeStatus(my(1) as unknown as MyTodo, 'COMPLETED')
     expect(last('error')).toBe(p('notice.status_update_failed'))
-    await list.deleteTodo(my(2, { scopeType: 'TEAM', scopeId: 't1' }) as unknown as MyTodo)
-    expect(last('error')).toBe(p('notice.delete_from_detail'))
   })
 })
 
@@ -419,7 +421,6 @@ it('日本語の文言は変更前と同じ', () => {
     'notice.status_change_failed': 'ステータス変更に失敗しました',
     'notice.status_update_failed': 'ステータスの更新に失敗しました',
     'notice.bulk_failed': '一括変更に失敗しました',
-    'notice.delete_from_detail': 'チーム・組織TODOの削除はTODO詳細画面から行ってください',
     'notice.refresh_failed': '最新のTODO一覧の再取得に失敗しました',
     'memo.save_failed': '保存できませんでした。入力した内容はこの欄に残っています。',
     'memo.leave_save_failed': '個人メモを保存できませんでした。最後に入力した内容は保存されていません。',

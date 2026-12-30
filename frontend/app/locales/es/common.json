@@ -1638,6 +1638,20 @@
     "readOnlyNotice": "Los administradores y los adjuntos con el permiso \"Gestionar turnos\" pueden cambiar esta configuración. El permiso para ver el salario por hora solo lo pueden cambiar los administradores."
   },
   "corkboard": {
+    "openCreated": "Abrir tablero creado",
+    "listTitle": "Tableros",
+    "boardName": "Nombre del tablero",
+    "createBoard": "Crear tablero",
+    "nameTooLong": "El nombre debe tener como máximo 100 caracteres",
+    "createError": "No se pudo crear el tablero",
+    "personalBoards": "Tableros personales",
+    "sharedTeams": "Tableros compartidos del equipo",
+    "emptyBoards": "No hay tableros",
+    "retryList": "Reintentar",
+    "previousPage": "Anterior",
+    "nextPage": "Siguiente",
+    "refreshList": "Actualizar desde el inicio",
+
     "pin": "Fijar",
     "unpin": "Desfijar",
     "pinned": "Fijado",
@@ -4116,7 +4130,8 @@
       },
       "limits": {
         "title": "Qué puede y qué no puede hacer el operador",
-        "body": "Durante 24 horas tras permitirlo, el operador solo puede mirar su pantalla. No puede cambiar, publicar, eliminar ni enviar, tocar contraseñas o pagos, ni exportar datos. Los menores y personas bajo tutela necesitan además la aprobación de un tutor."
+        "body": "Durante 24 horas tras permitirlo, el operador solo puede mirar su pantalla. No puede cambiar, publicar, eliminar ni enviar, tocar contraseñas o pagos, ni exportar datos. Los menores y personas bajo tutela necesitan además la aprobación de un tutor.",
+        "body_closed": "Durante 24 horas tras permitirlo, el operador solo puede mirar su pantalla. No puede cambiar, publicar, eliminar ni enviar, tocar contraseñas ni exportar datos. Los menores y personas bajo tutela necesitan además la aprobación de un tutor."
       },
       "revoke": {
         "title": "Cómo revocar",

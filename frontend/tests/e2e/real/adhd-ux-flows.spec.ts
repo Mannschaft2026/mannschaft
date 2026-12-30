@@ -487,18 +487,16 @@ test.describe('フローB: Undo復元（AC-14〜16）', () => {
     // TodoListView.vue の行末削除ボタン
     // data-testid="personal-todo-delete-{id}" または行内の delete ボタン
     // TodoListView.vue: data-testid="todo-delete-{id}" で各行の削除ボタンを特定
-    // ホバー時のみ表示（opacity-0 group-hover:opacity-100）のため force: true でクリック
     const deleteBtn = page.locator(`[data-testid="todo-delete-${todoId}"]`).first()
     await expect(deleteBtn, `個人TODO ${todoId} の削除ボタン`).toBeVisible({ timeout: 60_000 })
 
-    // ホバー時のみ表示（opacity-0）のため force クリック
     const [deleteResponse] = await Promise.all([
       page.waitForResponse(
         (response) =>
           response.url().includes(`/api/v1/todos/${todoId}`) &&
           response.request().method() === 'DELETE',
       ),
-      deleteBtn.click({ force: true }),
+      deleteBtn.click(),
     ])
     expect(deleteResponse.status(), 'UI経由の個人TODO削除API').toBe(204)
 

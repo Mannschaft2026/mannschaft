@@ -174,7 +174,9 @@
       "weekly_back_to_list": "목록으로 돌아가기",
       "weekly_no_slots": "이번 주에 수업 칸이 없습니다",
       "weekly_period_label": "{label}（{start} 〜 {end}）",
-      "private_notice": "개인 메모·첨부·팀 링크는 공유되지 않습니다"
-    }
+      "private_notice": "개인 메모·첨부·팀 링크는 공유되지 않습니다",
+      "weekly_credits": "{count}학점"
+    },
+    "periods_default_label": "{n}교시"
   }
 }

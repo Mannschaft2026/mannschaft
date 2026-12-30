@@ -184,6 +184,7 @@
     "feed": {
       "unavailable": "无法显示此公告列表。它可能不存在，或您没有查看权限。",
       "load_failed": "加载公告失败"
-    }
+    },
+    "template_default_name": "{name}（默认）"
   }
 }
