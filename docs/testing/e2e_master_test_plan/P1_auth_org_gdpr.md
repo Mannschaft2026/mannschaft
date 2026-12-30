@@ -14,7 +14,7 @@
 |---|---|---|---|
 | 登録 / メール認証 / ログイン / 2FA 検証 | AuthRegistrationService / AuthLoginController / Auth2faController | register.vue / login.vue / 2fa-verify.vue | 🟢 |
 | セッション一覧・デバイス別/全ログアウト・ログイン履歴 | AuthSessionService | SettingsLoginHistorySection.vue | 🟢 |
-| WebAuthn 登録/一覧/削除/ログイン | AuthWebAuthnController | SecurityWebAuthnSection.vue | 🟢 |
+| WebAuthn 登録/一覧/削除/ログイン | AuthWebAuthnController | SettingsSecuritySection.vue | 🟢 |
 | パスワードリセット | AuthPasswordResetService | パスワード忘却ページ | 🟢 |
 | 退会申請 / 退会キャンセル | UserController | 設定画面 / 警告バナー | 🟢 / 🟡 |
 | **パスワード変更** | UserController.changePassword() | **FE 画面要確認** | 🟡 |
