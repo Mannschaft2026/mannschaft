@@ -20,13 +20,17 @@ public interface PhotoRepository extends JpaRepository<PhotoEntity, Long> {
     /**
      * 写真の行を悲観ロック（SELECT ... FOR UPDATE）で読む。写真を変える処理（削除・サムネイルの付け替え・編集）を直列にする。
      *
-     * <p>必ずトランザクションの最初の読み取りとして呼ぶこと。先に通常の読み取りをすると、読み込み済みの
-     * エンティティはこのクエリでも更新されず、後続の台帳の読み取りもロック待ちの前の状態を見てしまう
-     * （REPEATABLE READ）。</p>
+     * <p>その写真のエンティティを先に読み込まないこと（読み込み済みのエンティティはこのクエリでも更新されない）。
+     * 既定の REPEATABLE READ では、必ずトランザクションの最初の読み取りとして呼ぶこと（先に通常の読み取りをすると、
+     * 後続の台帳の読み取りがロック待ちの前の状態を見てしまう）。アルバムの行もロックする処理は、アルバムを先に取る。</p>
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM PhotoEntity p WHERE p.id = :id")
     Optional<PhotoEntity> findByIdForUpdate(@Param("id") Long id);
+
+    /** 写真の属するアルバムのIDだけを読む（変わらない値。写真のエンティティは読み込まない）。 */
+    @Query("SELECT p.albumId FROM PhotoEntity p WHERE p.id = :id")
+    Optional<Long> findAlbumIdById(@Param("id") Long id);
 
     /**
      * アルバム内写真を表示順で取得する。

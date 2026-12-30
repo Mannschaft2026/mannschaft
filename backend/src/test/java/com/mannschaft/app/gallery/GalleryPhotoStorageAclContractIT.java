@@ -39,7 +39,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -57,6 +59,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -66,6 +69,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
@@ -864,9 +868,174 @@ class GalleryPhotoStorageAclContractIT extends AbstractMySqlIntegrationTest {
                 .isEqualTo("編集後");
     }
 
+    // ═══════════════════════════ 同じアルバムへの同時の操作（AC-4・AC-5・AC-10） ═══════════════════════════
+    // どの処理もアルバムの行を待つところまで進めてから放すので、必ず重なる。
+
+    private static final String LOCK_ALBUM = "SELECT id FROM photo_albums WHERE id = ? FOR UPDATE";
+
+    @Test
+    @DisplayName("AC-4: 同じキーを同時に2本登録すると 201 と 409 になり、写真・枚数・容量は1件分")
+    void AC04_同じキーの同時登録は片方だけ通り負けた側は409() throws Exception {
+        String key = seedPending(admin, "PHOTO");
+
+        List<MvcResult> results = registerConcurrently(key, key);
+
+        assertThat(results).extracting(result -> result.getResponse().getStatus()).containsExactlyInAnyOrder(201, 409);
+        for (MvcResult result : results) {
+            if (result.getResponse().getStatus() == 409) {
+                assertError(result, 409, ACL_CLAIM_CONFLICT);
+            }
+        }
+        assertRegistered(1);
+        assertStatus(key, StorageAclStatus.CLAIMED);
+    }
+
+    @Test
+    @DisplayName("AC-1: 別々のキーを同じアルバムへ同時に登録すると両方 201 で、枚数・容量は2件分")
+    void AC01_別々のキーの同時登録は両方通る() throws Exception {
+        List<MvcResult> results = registerConcurrently(seedPending(admin, "PHOTO"), seedPending(admin, "PHOTO"));
+
+        assertThat(results).extracting(result -> result.getResponse().getStatus()).containsExactly(201, 201);
+        assertRegistered(2);
+    }
+
+    @Test
+    @DisplayName("AC-10: 同じアルバムの別々の写真を同時に消しても、枚数の減算が失われない")
+    void AC10_別々の写真の同時削除で枚数の減算が失われない() throws Exception {
+        PhotoEntity first = validPhoto(album, admin, "jpg");
+        PhotoEntity second = validPhoto(album, admin, "jpg");
+
+        whileLocked(LOCK_ALBUM, album, pool -> {
+            Future<Integer> one = pool.submit(() -> deleteStatus(first.getId()));
+            awaitRowLockWaiters(1);
+            Future<Integer> two = pool.submit(() -> deleteStatus(second.getId()));
+            awaitRowLockWaiters(2);
+            return List.of(one, two);
+        });
+
+        assertThat(photoRows(album)).isZero();
+        assertThat(photoCountOf(album)).isZero();
+    }
+
+    @ParameterizedTest(name = "削除が先={0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("AC-10: 登録と削除が同じアルバムで重なっても、両方通り枚数が合う")
+    void AC10_登録と削除が重なっても枚数が合う(boolean deleteFirst) throws Exception {
+        PhotoEntity existing = validPhoto(album, admin, "jpg");
+        String key = seedPending(admin, "PHOTO");
+        Callable<Integer> deletion = () -> deleteStatus(existing.getId());
+        Callable<Integer> registration = () -> register(album, admin, item(key, "PHOTO", null)).getResponse().getStatus();
+
+        whileLocked(LOCK_ALBUM, album, pool -> {
+            Future<Integer> one = pool.submit(deleteFirst ? deletion : registration);
+            awaitRowLockWaiters(1);
+            Future<Integer> two = pool.submit(deleteFirst ? registration : deletion);
+            awaitRowLockWaiters(2);
+            return List.of(one, two);
+        });
+
+        assertThat(photoRows(album)).isEqualTo(1);
+        assertThat(photoCountOf(album)).isEqualTo(1);
+    }
+
+    @ParameterizedTest(name = "編集が先={0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("AC-5: アルバムの編集と登録が重なっても、編集が枚数を古い値へ戻さない")
+    void AC05_アルバムの編集は枚数を戻さない(boolean editFirst) throws Exception {
+        String key = seedPending(admin, "PHOTO");
+        Callable<Integer> edit = () -> editAlbum(null).getResponse().getStatus();
+        Callable<Integer> registration = () -> register(album, admin, item(key, "PHOTO", null)).getResponse().getStatus();
+
+        whileLocked(LOCK_ALBUM, album, pool -> {
+            Future<Integer> one = pool.submit(editFirst ? edit : registration);
+            awaitRowLockWaiters(1);
+            Future<Integer> two = pool.submit(editFirst ? registration : edit);
+            awaitRowLockWaiters(2);
+            return List.of(one, two);
+        });
+
+        assertRegistered(1);
+        assertThat(jdbc.queryForObject("SELECT title FROM photo_albums WHERE id = ?", String.class, album)).isEqualTo("編集後");
+    }
+
+    @Test
+    @DisplayName("AC-10: 表紙への設定と、その写真の削除が重なっても、デッドロックにならない")
+    void AC10_表紙の設定と写真の削除が重なってもデッドロックにならない() throws Exception {
+        PhotoEntity photo = validPhoto(album, admin, "jpg");
+        PhotoEntity other = validPhoto(album, admin, "jpg");
+        List<Future<MvcResult>> edits = new ArrayList<>();
+
+        whileLocked("SELECT id FROM storage_acls WHERE file_key = ? FOR UPDATE", photo.getR2Key(), pool -> {
+            Future<Integer> deletion = pool.submit(() -> deleteStatus(photo.getId()));
+            awaitRowLockWaiters(1);
+            edits.add(pool.submit(() -> editAlbum(photo.getId())));
+            awaitRowLockWaiters(2);
+            return List.of(deletion, edits.get(0));
+        });
+
+        assertThat(photos.existsById(photo.getId())).isFalse();
+        assertThat(photos.existsById(other.getId())).isTrue();
+        assertThat(photoCountOf(album)).isEqualTo(1);
+        assertThat(edits.get(0).get().getResolvedException())
+                .isNotInstanceOf(PessimisticLockingFailureException.class);
+    }
+
+    @Test
+    @DisplayName("AC-1: 同じチームの別々のアルバムへ複数枚を同時に登録しても、両方 201 で容量は全件分")
+    void AC01_同じチームの別アルバムへの同時登録は両方通る() throws Exception {
+        List<Callable<Integer>> registrations = new ArrayList<>();
+        for (int a = 0; a < 2; a++) {
+            Long target = album(teamA, null, true);
+            List<Map<String, Object>> items = new ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                String key = key("photo", "jpg");
+                pending(key, admin, StorageAclScopeType.TEAM, teamA, PARENT_PHOTO, target, "image/jpeg");
+                storage.put(key, image());
+                items.add(item(key, "PHOTO", null));
+            }
+            registrations.add(() -> register(target, admin, items).getResponse().getStatus());
+        }
+
+        whileLocked("SELECT id FROM storage_subscriptions WHERE scope_type = 'TEAM' AND scope_id = ? FOR UPDATE", teamA, pool -> {
+            Future<Integer> one = pool.submit(registrations.get(0));
+            awaitRowLockWaiters(1);
+            Future<Integer> two = pool.submit(registrations.get(1));
+            awaitRowLockWaiters(2);
+            return List.of(one, two);
+        });
+
+        assertThat(usedBytes("TEAM", teamA)).isEqualTo(6 * SIZE);
+    }
+
+    private MvcResult editAlbum(Long coverPhotoId) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("title", "編集後");
+        body.put("coverPhotoId", coverPhotoId);
+        return perform(put("/api/v1/gallery/albums/{id}", album).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(body)), admin);
+    }
+
+    private List<MvcResult> registerConcurrently(String firstKey, String secondKey) throws Exception {
+        List<Future<MvcResult>> started = new ArrayList<>();
+        whileLocked(LOCK_ALBUM, album, pool -> {
+            started.add(pool.submit(() -> register(album, admin, item(firstKey, "PHOTO", null))));
+            started.add(pool.submit(() -> register(album, admin, item(secondKey, "PHOTO", null))));
+            awaitRowLockWaiters(2);
+            return List.copyOf(started);
+        });
+        return List.of(started.get(0).get(), started.get(1).get());
+    }
+
+    private void assertRegistered(int count) {
+        assertThat(photoRows(album)).as("写真の行").isEqualTo(count);
+        assertThat(photoCountOf(album)).as("アルバムの枚数").isEqualTo(count);
+        assertThat(usedBytes("TEAM", teamA)).as("使用容量").isEqualTo(count * SIZE);
+    }
+
     /** 行を1つ押さえた取引の中で処理を始め、取引を終えて行を放してから、始めた処理がすべて終わるのを待つ。 */
     private void whileLocked(String lockSql, Object key, OverlapStarter starter) throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(2);
+        addProductionForeignKeys();
         try {
             List<Future<?>> started = tx.execute(status -> {
                 jdbc.queryForList(lockSql, key);
@@ -882,10 +1051,34 @@ class GalleryPhotoStorageAclContractIT extends AbstractMySqlIntegrationTest {
                     assertThat(status).as("HTTP 応答").isBetween(200, 299);
                 }
             }
+            awaitAsyncIdle();
         } finally {
             pool.shutdownNow();
+            jdbc.execute("ALTER TABLE photo_albums DROP FOREIGN KEY fk_pa_cover_photo");
+            jdbc.execute("ALTER TABLE photos DROP FOREIGN KEY fk_ph_album");
         }
-        awaitAsyncIdle();
+    }
+
+    /**
+     * 本番の migration（V6.021・V6.022）が張る外部キーを、重なりの試験の間だけ足す。試験用のスキーマはエンティティから作るため
+     * 外部キーが無く、外部キーの確認が取る共有ロック（写真の INSERT がアルバムの行に、表紙の設定が写真の行に取る）が再現されない。
+     * 他の試験が残した行には関わらないよう、既存の行の検査は省く。
+     */
+    private void addProductionForeignKeys() {
+        jdbc.execute((ConnectionCallback<Void>) connection -> {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("SET SESSION foreign_key_checks = 0");
+                try {
+                    statement.execute("ALTER TABLE photos ADD CONSTRAINT fk_ph_album FOREIGN KEY (album_id) "
+                            + "REFERENCES photo_albums (id) ON DELETE CASCADE");
+                    statement.execute("ALTER TABLE photo_albums ADD CONSTRAINT fk_pa_cover_photo FOREIGN KEY (cover_photo_id) "
+                            + "REFERENCES photos (id) ON DELETE SET NULL");
+                } finally {
+                    statement.execute("SET SESSION foreign_key_checks = 1");
+                }
+            }
+            return null;
+        });
     }
 
     private interface OverlapStarter {
@@ -915,7 +1108,7 @@ class GalleryPhotoStorageAclContractIT extends AbstractMySqlIntegrationTest {
                         SELECT COUNT(DISTINCT w.REQUESTING_ENGINE_TRANSACTION_ID)
                           FROM performance_schema.data_lock_waits w
                           JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
-                         WHERE l.OBJECT_SCHEMA = DATABASE() AND l.OBJECT_NAME IN ('photos', 'storage_acls')
+                         WHERE l.OBJECT_SCHEMA = DATABASE() AND l.OBJECT_NAME IN ('photo_albums', 'photos', 'storage_acls', 'storage_subscriptions')
                         """, Integer.class) >= expected);
     }
 

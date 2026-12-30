@@ -330,9 +330,7 @@ test('同じキーの同時二重登録: 登録されるのは1件だけ（負�
   test.info().annotations.push({ type: 'race', description: JSON.stringify(tally) })
 })
 
-// 既知の不具合: 同じキーを同時に登録すると負けた側は DB のデッドロックになり、409 でなく 500 を返す
-// （データは壊れない。上のテスト）。直ると「予期せず成功」になるので test.fail を外す。
-test.fail('同じキーの同時二重登録: 負けた側は 409', async () => {
+test('同じキーの同時二重登録: 負けた側は 409', async () => {
   const album = await teamAlbum('同時409')
   const raced = await upload(w.admin, album.id, 'PHOTO', 'image/jpeg', jpg)
   const results = await Promise.all([register(w.admin, album.id, [item(raced)]), register(w.admin, album.id, [item(raced)])])
