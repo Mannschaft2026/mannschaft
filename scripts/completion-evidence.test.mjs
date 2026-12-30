@@ -2121,3 +2121,24 @@ test('CMP-261126-2156 MA-15: 正本の照合に、実装の merge commit を含�
   assert.ok(doc.includes('`implementationMergeSha`'));
   assert.ok(doc.includes('"mainFailedRunId": 52436315785'));
 });
+
+test('CMP-261126-2156 MA-16: コミット比較の応答が壊れた形・矛盾した形なら、含む・含まないのどちらにもみなさず不合格（再検分）', async () => {
+  const broken = [null, undefined, {}, { status: 'ahead' }, { status: 'ahead', ahead_by: 2, behind_by: 1 }, { status: 'identical', ahead_by: 0, behind_by: 3 },
+    { status: 'behind' }, { status: 'behind', ahead_by: 0, behind_by: 0 }, { status: 'diverged', ahead_by: 1, behind_by: 0 }, { status: 'unknown', behind_by: 2 }, { status: 'behind', behind_by: '2' }];
+  // 否定側（修正前の main の head が fixCommitSha を含まない）: behind か diverged の正しい形だけを「含まない」とみなす
+  for (const value of broken) {
+    await assert.rejects(verifyMaster({ compare: maCompare({ [`${MA_FIX_SHA}...${MA_MAIN_FAILED_HEAD}`]: value }) }), /比較の応答が不正/, JSON.stringify(value));
+  }
+  assert.deepEqual(await verifyMaster({ compare: maCompare({ [`${MA_FIX_SHA}...${MA_MAIN_FAILED_HEAD}`]: { status: 'diverged', ahead_by: 3, behind_by: 2 } }) }), MA_VERIFIED);
+  // 肯定側（含む）も、想定外の形は不合格の理由を「比較の応答が不正」として throw する
+  for (const key of [`${MA_FIX_SHA}...main`, `${MA_IMPL_MERGE}...${MA_MAIN_FAILED_HEAD}`, `${MA_FIX_SHA}...${MA_MAIN_HEAD}`, `${MA_IMPL_MERGE}...${MA_MAIN_HEAD}`]) {
+    for (const value of broken) {
+      await assert.rejects(verifyMaster({ compare: maCompare({ [key]: value }) }), /比較の応答が不正/, `${key} ${JSON.stringify(value)}`);
+    }
+  }
+});
+
+test('CMP-261126-2156 MA-17: 正本に比較の応答の扱いを書いている', () => {
+  const doc = readFileSync(new URL('../docs/development/completion-evidence.md', import.meta.url), 'utf8');
+  assert.ok(doc.includes('比較の応答が想定外の形'));
+});
