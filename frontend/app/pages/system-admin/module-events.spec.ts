@@ -21,7 +21,7 @@ vi.mock('~/composables/useNotification', () => ({
 mockNuxtImport('useErrorReport', () => () => ({ capture: external.report, captureQuiet: external.report }))
 mockNuxtImport('useProxyDeskStore', () => () => ({ isPinned: false }))
 mockNuxtImport('useGuardianshipSwitchStore', () => () => ({ isActingAs: false }))
-mockNuxtImport('useAdminImpersonationStore', () => () => ({ isImpersonating: false }))
+mockNuxtImport('useSupportAccessStore', () => () => ({ isActive: false }))
 mockNuxtImport('useFeatureFlagsApi', () => () => ({ getPublicFlags: async () => [] }))
 
 const id = '00000000-0000-7000-8000-000000000001'
