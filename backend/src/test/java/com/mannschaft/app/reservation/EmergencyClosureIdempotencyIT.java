@@ -7,10 +7,12 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.reservation.entity.ReservationEntity;
 import com.mannschaft.app.reservation.entity.ReservationSlotEntity;
+import com.mannschaft.app.reservation.repository.EmergencyClosureConfirmationRepository;
 import com.mannschaft.app.reservation.repository.ReservationRepository;
 import com.mannschaft.app.reservation.repository.ReservationSlotRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.SharedRepositoryProxy;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.aopalliance.intercept.MethodInterceptor;
@@ -28,6 +30,7 @@ import org.springframework.aop.support.StaticMethodMatcherPointcut;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -97,7 +100,7 @@ class EmergencyClosureIdempotencyIT extends AbstractMySqlIntegrationTest {
     @Autowired private ReservationSlotRepository slots;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private EmailOutboxService emailOutboxService;
-    @Autowired private com.mannschaft.app.reservation.repository.EmergencyClosureConfirmationRepository confirmationRepository;
+    @Autowired private ApplicationContext applicationContext;
     @Autowired private com.mannschaft.app.reservation.service.EmergencyClosureService closureService;
     @Autowired @Qualifier("event-pool") private ThreadPoolTaskExecutor eventPool;
 
@@ -329,7 +332,7 @@ class EmergencyClosureIdempotencyIT extends AbstractMySqlIntegrationTest {
         // TX 内で最後に呼ばれる確認行の保存を 2 件目で失敗させる（commit 前の途中失敗）。
         AtomicInteger saveCalls = new AtomicInteger();
         AtomicBoolean failOnce = new AtomicBoolean(true);
-        advise(confirmationRepository, "save", invocation -> {
+        advise(SharedRepositoryProxy.of(applicationContext, EmergencyClosureConfirmationRepository.class), "save", invocation -> {
             Object saved = invocation.proceed();
             if (saveCalls.incrementAndGet() >= 2 && failOnce.getAndSet(false)) {
                 throw new IllegalStateException("CMP0334 試練: 確認行作成の途中失敗（副作用作成後・commit 前）");

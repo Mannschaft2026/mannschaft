@@ -3,6 +3,7 @@ package com.mannschaft.app.admin;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.role.AbstractPermissionScopeIT;
 import com.mannschaft.app.role.repository.PermissionGroupRepository;
+import com.mannschaft.app.support.test.SharedRepositoryProxy;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.aop.framework.Advised;
 import org.springframework.aop.support.DefaultPointcutAdvisor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -48,7 +50,7 @@ class PermissionGroupAssignStaleTargetRoleConcurrencyIT extends AbstractPermissi
     private PlatformTransactionManager transactionManager;
 
     @Autowired
-    private PermissionGroupRepository permissionGroupRepository;
+    private ApplicationContext applicationContext;
 
     private Advised repositoryProxy;
     private DefaultPointcutAdvisor lockGate;
@@ -97,8 +99,8 @@ class PermissionGroupAssignStaleTargetRoleConcurrencyIT extends AbstractPermissi
         CountDownLatch reached = new CountDownLatch(1);
         CountDownLatch proceed = new CountDownLatch(1);
         AtomicBoolean armed = new AtomicBoolean(true);
-        assertThat(permissionGroupRepository).as("前提: Repository は実 proxy").isInstanceOf(Advised.class);
-        repositoryProxy = (Advised) permissionGroupRepository;
+        // 注入された proxy に足しても割当側へ届かないため、Bean 本体に足す。
+        repositoryProxy = SharedRepositoryProxy.of(applicationContext, PermissionGroupRepository.class);
         lockGate = new DefaultPointcutAdvisor((MethodInterceptor) invocation -> {
             if ("findByIdInForUpdateOrderByIdAsc".equals(invocation.getMethod().getName())
                     && armed.compareAndSet(true, false)) {

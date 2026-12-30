@@ -182,6 +182,12 @@ MFA単発性能IT（AC-54）の合否は `PasswordEncoder#matches` の照合回�
 - 独自の `@MockitoBean` 等でテスト構成の種類を増やすほど、1 JVM に積む Spring テストコンテキストが増えて
   OOM の火種になる（CMP-261002-1606 の MAT 実測）。`spring.test.context.cache.maxSize` は 10 に制限して
   いる（`backend/.claudecode.md` 参照）ため、可能な限り既存の共通構成に寄せること
+- test プロファイルは Repository を遅延生成する（`spring.data.jpa.repositories.bootstrap-mode: lazy`。本番は既定の default。CMP-261004-2047）。
+  - `@Autowired` で受け取る Repository は注入箇所ごとに別の proxy で、`Advised` として advisor を足しても Service の呼び出しに**届かない**。
+    観測・停止には `support/test/SharedRepositoryProxy.of(applicationContext, XxxRepository.class)` で Bean 本体を取り、
+    advisor が実際に呼ばれたことを必ず検証する（`@MockitoSpyBean` はそのまま使える）
+  - 壊れた `@Query` や Repository を通る循環参照を起動時に見つけるのは `RepositoryDefaultBootstrapIT`（default で全体起動）だけ。
+    同じ目的の構成をほかに増やさない。`@DataJpaTest` は注釈の既定値（default）が yml より優先され、遅延しない
 
 ### 3.1.1 Controller テストは MockMvc 経由必須（Bean 直呼び禁止）**【必須】**
 

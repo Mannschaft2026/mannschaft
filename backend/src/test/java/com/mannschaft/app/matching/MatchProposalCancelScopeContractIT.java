@@ -23,6 +23,7 @@ import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.RoleRepository;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.SharedRepositoryProxy;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
 import jakarta.persistence.EntityManager;
@@ -39,6 +40,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -99,6 +101,7 @@ class MatchProposalCancelScopeContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private MatchProposalRepository proposals;
     @Autowired private FeatureFlagRepository flags;
     @Autowired private CacheManager caches;
+    @Autowired private ApplicationContext applicationContext;
     @Autowired private MembershipRepository memberships;
     @Autowired private RoleRepository roles;
     @Autowired private UserRoleRepository userRoles;
@@ -403,7 +406,7 @@ class MatchProposalCancelScopeContractIT extends AbstractMySqlIntegrationTest {
             Snapshot before = snapshot();
             Advised acl = editableProxy(accessControl);
             Advised writer = editableProxy(cancellationWriter);
-            Advised repository = editableProxy(requests);
+            Advised repository = editableProxy(SharedRepositoryProxy.of(applicationContext, MatchRequestRepository.class));
             AtomicInteger aclCalls = new AtomicInteger(), writerCalls = new AtomicInteger(), failures = new AtomicInteger();
             long testThread = Thread.currentThread().threadId();
             DefaultPointcutAdvisor aclProbe = new DefaultPointcutAdvisor((MethodInterceptor) invocation -> {

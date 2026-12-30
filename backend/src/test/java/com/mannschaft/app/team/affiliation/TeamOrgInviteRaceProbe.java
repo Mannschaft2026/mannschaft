@@ -46,8 +46,8 @@ final class TeamOrgInviteRaceProbe implements AutoCloseable {
     private final CountDownLatch loserEntered = new CountDownLatch(1);
     private final CountDownLatch releaseWinner = new CountDownLatch(1);
 
-    TeamOrgInviteRaceProbe(Object repository, long membershipId, long teamId, long organizationId, Operation winner) {
-        this.repository = (Advised) repository;
+    TeamOrgInviteRaceProbe(Advised repository, long membershipId, long teamId, long organizationId, Operation winner) {
+        this.repository = repository;
         this.membershipId = membershipId;
         this.teamId = teamId;
         this.organizationId = organizationId;

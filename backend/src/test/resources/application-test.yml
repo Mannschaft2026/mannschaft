@@ -27,6 +27,12 @@ spring:
     enabled: false
 
   data:
+    # CMP-261004-2047: 結合テストの起動を短くするため、Repository は最初に使うときに作る。本番は未設定（既定の default）のまま。
+    # 起動時の全件検証は RepositoryDefaultBootstrapIT が default で保つ。Repository へ advisor を足す試験は
+    # SharedRepositoryProxy で Bean 本体を取ること（注入された proxy に足しても Service に届かない）。
+    jpa:
+      repositories:
+        bootstrap-mode: lazy
     redis:
       host: localhost
       port: 6379

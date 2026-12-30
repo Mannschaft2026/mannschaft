@@ -12,6 +12,7 @@ import com.mannschaft.app.school.service.AttendanceLocationFacade;
 import com.mannschaft.app.school.service.DailyAttendanceFacade;
 import com.mannschaft.app.school.service.PeriodAttendanceFacade;
 import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
+import com.mannschaft.app.support.test.SharedRepositoryProxy;
 import com.mannschaft.app.team.service.TeamService;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -42,6 +43,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.aop.framework.Advised;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -67,9 +69,7 @@ class SchoolAttendanceInitialSaveConflictIT extends SchoolAttendanceAuthzFixture
     @Autowired
     private TransactionTemplate tx;
     @Autowired
-    private DailyAttendanceRecordRepository daily;
-    @Autowired
-    private PeriodAttendanceRecordRepository periods;
+    private ApplicationContext applicationContext;
 
     @Autowired private AttendanceLocationFacade locationFacade;
     @Autowired private DailyAttendanceFacade dailyFacade;
@@ -213,7 +213,8 @@ class SchoolAttendanceInitialSaveConflictIT extends SchoolAttendanceAuthzFixture
         }
         CyclicBarrier emptyReads = new CyclicBarrier(2);
         AtomicInteger reads = new AtomicInteger();
-        Advised repository = (Advised) (isDaily ? daily : periods);
+        Advised repository = SharedRepositoryProxy.of(applicationContext,
+                isDaily ? DailyAttendanceRecordRepository.class : PeriodAttendanceRecordRepository.class);
         MethodInterceptor synchronizeEmptyRead = invocation -> {
             Object result = invocation.proceed();
             String methodName = invocation.getMethod().getName();
