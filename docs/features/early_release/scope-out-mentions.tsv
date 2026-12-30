@@ -306,6 +306,11 @@
 文言	proxy.desk.pinSubject	住民	1	「住民」は代理入力（範囲内の proxy）の対象者の呼び名で、住民台帳の機能ではない
 文言	proxy.scope.parking_application	駐車	3	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	proxy.scope.shift_request	シフト	3	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	public.tabs.tournaments	大会	1	閉鎖中に出ない（公開組織ページの大会タブは useExtendedScopeOpen() が開のときだけ描画する。閉鎖中・未取得はタブも節も出さず API も呼ばない。public-pages-closure.spec.ts。CMP-261216-1827）
+文言	public.tournaments.empty	大会	1	閉鎖中に出ない（公開組織ページの大会タブは useExtendedScopeOpen() が開のときだけ描画する。閉鎖中・未取得はタブも節も出さず API も呼ばない。public-pages-closure.spec.ts。CMP-261216-1827）
+文言	public.tournaments.loadFailedTitle	大会	1	閉鎖中に出ない（公開組織ページの大会タブは useExtendedScopeOpen() が開のときだけ描画する。閉鎖中・未取得はタブも節も出さず API も呼ばない。public-pages-closure.spec.ts。CMP-261216-1827）
+文言	public.tournaments.sectionTitle	大会	1	閉鎖中に出ない（公開組織ページの大会タブは useExtendedScopeOpen() が開のときだけ描画する。閉鎖中・未取得はタブも節も出さず API も呼ばない。public-pages-closure.spec.ts。CMP-261216-1827）
+文言	public.tournaments.viewAll	大会	1	閉鎖中に出ない（公開組織ページの大会タブは useExtendedScopeOpen() が開のときだけ描画する。閉鎖中・未取得はタブも節も出さず API も呼ばない。public-pages-closure.spec.ts。CMP-261216-1827）
 文言	reservation.tab.team_page	予約	2	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
 文言	schedule.calendar_guide.detail.item_match	試合	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	schedule.scheduled_attendance.label	予約	1	「予約」は日時を指定した作成（範囲内の予定の予約作成）で、予約機能ではない
@@ -377,6 +382,9 @@
 文言	teamSidebar.item.workflows	ワークフロー	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	team_visibility.confirmMembersOnly.tokensNotice	ファイル共有・サイネージ	1	閉鎖中・未取得・取得失敗は描画しない（TeamDetailInfo の公開範囲変更の確認ダイアログの注意書きは範囲外のファイル共有・サイネージだけの説明なので、useExtendedScopeOpen が開のときだけ出す。陣 A4-7 T12）
 文言	tournament.entry.error.TOUR_020	大会	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	tournament.formats.GROUP_KNOCKOUT	トーナメント	1	閉鎖中に出ない（公開組織ページの大会タブは useExtendedScopeOpen() が開のときだけ描画する。閉鎖中・未取得はタブも節も出さず API も呼ばない。public-pages-closure.spec.ts。CMP-261216-1827）
+文言	tournament.formats.KNOCKOUT	トーナメント	1	閉鎖中に出ない（公開組織ページの大会タブは useExtendedScopeOpen() が開のときだけ描画する。閉鎖中・未取得はタブも節も出さず API も呼ばない。public-pages-closure.spec.ts。CMP-261216-1827）
+文言	tournament.formats.LEAGUE	リーグ	1	閉鎖中に出ない（公開組織ページの大会タブは useExtendedScopeOpen() が開のときだけ描画する。閉鎖中・未取得はタブも節も出さず API も呼ばない。public-pages-closure.spec.ts。CMP-261216-1827）
 文言	tournament.roster.error.TOUR_064	試合	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
 文言	tournamentFee.pageTitle	大会	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
 動的キー	components/BackgroundColorPicker.vue ${color.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）

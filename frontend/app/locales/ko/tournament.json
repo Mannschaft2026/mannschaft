@@ -522,6 +522,32 @@
       "ranking_score": "득점",
       "ranking_empty": "득점 랭킹을 보려면 이력에서 대회를 선택해 주세요",
       "record_points": "{count}점"
+    },
+    "publicPage": {
+      "listTitle": "{name}의 대회·리그",
+      "listDescription": "{name}이(가) 공개한 대회·리그 목록입니다. 순위표와 경기 결과를 볼 수 있습니다.",
+      "listHeading": "대회·리그",
+      "empty": "공개 중인 대회가 없습니다",
+      "loadFailedTitle": "대회 정보를 가져오지 못했습니다",
+      "backToOrganization": "{name} 페이지로",
+      "backToList": "대회 목록으로",
+      "detailTitle": "{name} | {org}",
+      "detailDescription": "{org}의 대회 「{name}」의 순위표와 경기 결과입니다.",
+      "season": "시즌",
+      "period": "기간",
+      "format": "형식",
+      "status": "상태",
+      "divisionTabs": "부문",
+      "noDivisions": "아직 부문이 없습니다",
+      "standingsHeading": "순위표",
+      "resultsHeading": "경기 결과",
+      "matrixHeading": "대전표",
+      "bracketHeading": "토너먼트 표",
+      "bracketEmpty": "아직 토너먼트 표가 없습니다",
+      "divisionLoadFailedTitle": "이 부문의 정보를 가져오지 못했습니다",
+      "prev": "이전",
+      "next": "다음",
+      "page": "{page} / {total}"
     }
   },
   "dashboard_widgets": {

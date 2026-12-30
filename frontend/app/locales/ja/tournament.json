@@ -522,6 +522,32 @@
       "ranking_score": "得点",
       "ranking_empty": "得点ランキングを表示するには履歴から大会を選択してください",
       "record_points": "{count}pt"
+    },
+    "publicPage": {
+      "listTitle": "{name}の大会・リーグ",
+      "listDescription": "{name}が公開している大会・リーグの一覧です。順位表と試合結果を見られます。",
+      "listHeading": "大会・リーグ",
+      "empty": "公開中の大会はありません",
+      "loadFailedTitle": "大会の情報を取得できませんでした",
+      "backToOrganization": "{name}のページへ",
+      "backToList": "大会一覧へ",
+      "detailTitle": "{name}｜{org}",
+      "detailDescription": "{org}の大会「{name}」の順位表と試合結果です。",
+      "season": "シーズン",
+      "period": "期間",
+      "format": "形式",
+      "status": "状態",
+      "divisionTabs": "部門",
+      "noDivisions": "部門がまだありません",
+      "standingsHeading": "順位表",
+      "resultsHeading": "試合結果",
+      "matrixHeading": "対戦表",
+      "bracketHeading": "トーナメント表",
+      "bracketEmpty": "トーナメント表はまだありません",
+      "divisionLoadFailedTitle": "この部門の情報を取得できませんでした",
+      "prev": "前へ",
+      "next": "次へ",
+      "page": "{page} / {total}"
     }
   },
   "dashboard_widgets": {

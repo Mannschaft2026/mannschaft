@@ -145,6 +145,9 @@ CLOSURE_GUARDED_CALLS = {
         "閉鎖中は公開イベントのタブを出さず取得しない（public-pages-closure.spec.ts）",
     ("pages/public/organizations/[slug]/index.vue", "GET", "/api/v1/public/organizations/{slug}/faqs"):
         "閉鎖中は FAQ 節と FAQPage JSON-LD を出さず取得しない（public-pages-closure.spec.ts）",
+    # 大会（tournament）は範囲外（CMP-261216-1827）。公開組織ページの大会タブは閉鎖中・未取得のときタブを出さず取得しない。
+    ("pages/public/organizations/[slug]/index.vue", "GET", "/api/v1/public/organizations/{orgId}/tournaments"):
+        "閉鎖中・未取得は大会タブを出さず公開大会一覧を取得しない（public-pages-closure.spec.ts）",
     # 広告枠 Spotlight は範囲外（陣 A4-5 T2）。チームのお知らせ画面は閉鎖中に枠もスケルトンも出さず取得しない。
     ("pages/teams/[slug]/announcements.vue", "GET", "/api/v1/spotlight/content"):
         "閉鎖中は広告枠もスケルトンも出さず取得しない（announcements.spotlightClosure.spec.ts）",

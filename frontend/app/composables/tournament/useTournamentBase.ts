@@ -5,10 +5,9 @@ import type {
   TournamentDivision,
   TournamentTemplate,
   TournamentPreset,
-  TournamentStanding,
-  TournamentMatrix,
-  IndividualRanking,
 } from '~/types/tournament'
+
+type Schemas = components['schemas']
 
 export function useTournamentBase() {
   const api = useApi()
@@ -94,33 +93,45 @@ export function useTournamentBase() {
   }
 
   // === Public (no auth) ===
-  async function getPublicTournaments(orgId: string) {
-    return api<{ data: TournamentResponse[] }>(`/api/v1/public/organizations/${orgId}/tournaments`)
+  // 公開ページ（未ログインの閲覧）用。組織 ID は数値で受ける（slug は公開組織 API で数値に解決してから渡す。
+  // FRONTEND_CODING_CONVENTION §5「スコープ ID は数値」）。応答は公開専用 DTO の生成型（CMP-261216-1827）。
+  const pub = (orgId: number, tId?: number) =>
+    `/api/v1/public/organizations/${orgId}/tournaments${tId === undefined ? '' : `/${tId}`}`
+
+  /** 公開大会一覧（ページ付き。BE は page<0→0・size<=0→20・size>100→100 に丸める）。 */
+  async function getPublicTournaments(orgId: number, page = 0, size = 20) {
+    return api<Schemas['PagedResponsePublicTournamentResponse']>(`${pub(orgId)}?page=${page}&size=${size}`)
   }
-  async function getPublicTournament(orgId: string, tId: number) {
-    return api<{ data: TournamentResponse }>(
-      `/api/v1/public/organizations/${orgId}/tournaments/${tId}`,
+  async function getPublicTournament(orgId: number, tId: number) {
+    return api<Schemas['ApiResponsePublicTournamentResponse']>(pub(orgId, tId))
+  }
+  async function getPublicDivisions(orgId: number, tId: number) {
+    return api<Schemas['ApiResponseListPublicDivisionResponse']>(`${pub(orgId, tId)}/divisions`)
+  }
+  async function getPublicParticipants(orgId: number, tId: number, divId: number) {
+    return api<Schemas['ApiResponseListPublicParticipantResponse']>(
+      `${pub(orgId, tId)}/divisions/${divId}/participants`,
     )
   }
-  async function getPublicStandings(orgId: string, tId: number, divId: number) {
-    return api<{ data: TournamentStanding[] }>(
-      `/api/v1/public/organizations/${orgId}/tournaments/${tId}/divisions/${divId}/standings`,
+  /** 節ごとの結果（節と各試合の対戦チーム・日時・スコア・状態）。 */
+  async function getPublicMatchdays(orgId: number, tId: number, divId: number) {
+    return api<Schemas['ApiResponseListPublicMatchdayResponse']>(`${pub(orgId, tId)}/divisions/${divId}/matchdays`)
+  }
+  async function getPublicStandings(orgId: number, tId: number, divId: number) {
+    return api<Schemas['ApiResponseListPublicStandingResponse']>(`${pub(orgId, tId)}/divisions/${divId}/standings`)
+  }
+  async function getPublicMatrix(orgId: number, tId: number, divId: number) {
+    return api<Schemas['ApiResponsePublicMatrixResponse']>(`${pub(orgId, tId)}/divisions/${divId}/matrix`)
+  }
+  /** 個人ランキング（ページ付き。BE は size 既定 50・上限 100）。公開ページには出さない（CMP-261231-0028）。 */
+  async function getPublicRankings(orgId: number, tId: number, statKey: string, page = 0, size = 50) {
+    return api<Schemas['PagedResponsePublicRankingResponse']>(
+      `${pub(orgId, tId)}/rankings/${encodeURIComponent(statKey)}?page=${page}&size=${size}`,
     )
   }
-  async function getPublicMatrix(orgId: string, tId: number, divId: number) {
-    return api<{ data: TournamentMatrix }>(
-      `/api/v1/public/organizations/${orgId}/tournaments/${tId}/divisions/${divId}/matrix`,
-    )
-  }
-  async function getPublicRankings(orgId: string, tId: number, statKey: string) {
-    return api<{ data: IndividualRanking[] }>(
-      `/api/v1/public/organizations/${orgId}/tournaments/${tId}/rankings/${statKey}`,
-    )
-  }
-  async function getPublicBracket(orgId: string, tId: number) {
-    return api<{ data: Record<string, unknown> }>(
-      `/api/v1/public/organizations/${orgId}/tournaments/${tId}/bracket`,
-    )
+  /** トーナメント表（大会の全部門の全試合を試合番号順）。 */
+  async function getPublicBracket(orgId: number, tId: number) {
+    return api<Schemas['ApiResponseListPublicFixtureResponse']>(`${pub(orgId, tId)}/bracket`)
   }
 
   return {
@@ -144,6 +155,9 @@ export function useTournamentBase() {
     getPresets,
     getPublicTournaments,
     getPublicTournament,
+    getPublicDivisions,
+    getPublicParticipants,
+    getPublicMatchdays,
     getPublicStandings,
     getPublicMatrix,
     getPublicRankings,

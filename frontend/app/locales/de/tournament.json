@@ -522,6 +522,32 @@
       "ranking_score": "Erzielte Punkte",
       "ranking_empty": "Wähle im Verlauf ein Turnier aus, um die Punkterangliste zu sehen",
       "record_points": "{count} Pkt."
+    },
+    "publicPage": {
+      "listTitle": "Turniere und Ligen von {name}",
+      "listDescription": "Öffentliche Turniere und Ligen von {name} mit Tabellen und Ergebnissen.",
+      "listHeading": "Turniere und Ligen",
+      "empty": "Es gibt keine öffentlichen Turniere",
+      "loadFailedTitle": "Die Turnierdaten konnten nicht geladen werden",
+      "backToOrganization": "Zurück zu {name}",
+      "backToList": "Alle Turniere",
+      "detailTitle": "{name} | {org}",
+      "detailDescription": "Tabelle und Ergebnisse von {name}, einem Turnier von {org}.",
+      "season": "Saison",
+      "period": "Zeitraum",
+      "format": "Modus",
+      "status": "Status",
+      "divisionTabs": "Divisionen",
+      "noDivisions": "Noch keine Divisionen",
+      "standingsHeading": "Tabelle",
+      "resultsHeading": "Ergebnisse",
+      "matrixHeading": "Kreuztabelle",
+      "bracketHeading": "Turnierbaum",
+      "bracketEmpty": "Noch kein Turnierbaum",
+      "divisionLoadFailedTitle": "Diese Division konnte nicht geladen werden",
+      "prev": "Zurück",
+      "next": "Weiter",
+      "page": "{page} / {total}"
     }
   },
   "dashboard_widgets": {

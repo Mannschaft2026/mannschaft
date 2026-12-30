@@ -164,11 +164,18 @@
       "posts": "게시물",
       "timeline": "타임라인",
       "events": "이벤트",
-      "activities": "활동 기록"
+      "activities": "활동 기록",
+      "tournaments": "대회"
     },
     "activities": {
       "sectionTitle": "활동 기록",
       "empty": "공개된 활동 기록이 아직 없습니다"
+    },
+    "tournaments": {
+      "sectionTitle": "대회",
+      "empty": "공개 중인 대회가 없습니다",
+      "viewAll": "모든 대회 보기",
+      "loadFailedTitle": "대회를 가져오지 못했습니다"
     }
   }
 }

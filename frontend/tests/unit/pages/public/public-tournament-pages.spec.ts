@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
-import { ref, watch, type Component } from 'vue'
+import { defineComponent, h, onErrorCaptured, ref, Suspense, watch, type Component } from 'vue'
 import PublicTournamentListPage from '~/pages/public/organizations/[slug]/tournaments/index.vue'
 import PublicTournamentDetailPage from '~/pages/public/organizations/[slug]/tournaments/[tId].vue'
 import { matchesExtendedScopeClosure } from '~/constants/featureGates'
@@ -81,8 +81,9 @@ mockNuxtImport('useAsyncData', () => async (_key: string, fn: () => Promise<unkn
       data.value = opts?.default ? opts.default() : null
     }
   }
-  await run()
+  // watch は await より前に張る（await の後だとコンポーネントのスコープを外れ、unmount で止まらず後のテストへ漏れる）。
   if (opts?.watch?.length) watch(opts.watch as never, run)
+  await run()
   return { data, error, refresh: run, status: ref('success') }
 })
 
@@ -174,22 +175,38 @@ const LIST = {
   meta: { total: 2, page: 0, size: 20, totalPages: 1 },
 }
 
+// 前のテストで mount したページの watch（閉鎖状態・組織）が後のテストの API 呼び出しに混ざらないよう、毎回 unmount する。
+const mounted: Array<{ unmount: () => void }> = []
+
 async function render(page: Component) {
   const w = await mountSuspended(page)
+  mounted.push(w)
   await flushPromises()
   return w
 }
 
-/** setup で投げた createError の statusCode（投げなければ null）。 */
+/**
+ * setup で投げた createError の statusCode（投げなければ null）。
+ * ページの setup で投げたエラーは mount の呼び出し元には届かないので、親の onErrorCaptured で受ける
+ * （reserved-slug-not-found.spec.ts と同じ作法）。
+ */
 async function renderAndCatch(page: Component): Promise<number | null> {
-  try {
-    await mountSuspended(page)
-    await flushPromises()
-    return null
-  }
-  catch (e) {
-    return (e as { statusCode?: number }).statusCode ?? -1
-  }
+  let captured: unknown = null
+  const Host = defineComponent({
+    setup() {
+      // 最初のエラー（setup の createError）を取る。後に続く描画の巻き添えエラーで上書きしない。
+      onErrorCaptured((e) => {
+        if (captured == null) captured = e
+        return false
+      })
+      return () => h(Suspense, null, { default: () => h(page) })
+    },
+  })
+  const w = await mountSuspended(Host)
+  mounted.push(w)
+  await flushPromises()
+  if (captured == null) return null
+  return (captured as { statusCode?: number }).statusCode ?? -1
 }
 
 beforeEach(() => {
@@ -201,6 +218,7 @@ beforeEach(() => {
   useFeatureFlagStore().closureState = 'open'
 })
 afterEach(() => {
+  while (mounted.length) mounted.pop()!.unmount()
   vi.clearAllMocks()
 })
 

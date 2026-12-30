@@ -15,6 +15,7 @@ import type {
   TournamentStanding,
 } from '~/types/tournament'
 import { downloadBlob } from '~/utils/downloadBlob'
+import { standingRowsFromLegacy } from '~/utils/tournamentView'
 
 definePageMeta({ layout: 'organization', middleware: 'auth' })
 
@@ -49,26 +50,8 @@ const activeStandings = computed<TournamentStanding[]>(() =>
 // セット制大会か（順位表に勝セット/敗セット列を出すかの出し分け）。
 const hasSets = computed(() => tournament.value?.scoring?.hasSets === true)
 
-// ===== 表示ヘルパー =====
-
-/** 直近フォーム文字列（例 "WWLDW"）を1文字ずつ配列化（Tag 表示用）。 */
-function formChars(form: string | null | undefined): string[] {
-  if (!form) return []
-  return form.split('')
-}
-
-function formSeverity(c: string): string {
-  switch (c.toUpperCase()) {
-    case 'W':
-      return 'success'
-    case 'D':
-      return 'warn'
-    case 'L':
-      return 'danger'
-    default:
-      return 'secondary'
-  }
-}
+// 共通部品（components/tournament/TournamentStandingsTable）へ渡す行（従来の表示: 名前・順位 null は「-」、数値 null は 0）。
+const activeStandingRows = computed(() => standingRowsFromLegacy(activeStandings.value))
 
 // ===== データ取得 =====
 
@@ -215,74 +198,7 @@ onMounted(load)
 
             <PageLoading v-if="standingsLoading[div.id]" size="32px" />
             <template v-else>
-              <DashboardEmptyState
-                v-if="activeStandings.length === 0"
-                icon="pi pi-list"
-                :message="$t('tournament.standings.empty')"
-              />
-              <DataTable
-                v-else
-                :value="activeStandings"
-                class="text-sm"
-                striped-rows
-                data-testid="standings-table"
-              >
-                <Column :header="$t('tournament.standings.rank')" style="width: 4rem">
-                  <template #body="{ data }">
-                    {{ data.team?.rank ?? '-' }}
-                  </template>
-                </Column>
-                <Column :header="$t('tournament.standings.team')">
-                  <template #body="{ data }">
-                    {{ data.team?.teamName ?? '-' }}
-                  </template>
-                </Column>
-                <Column :header="$t('tournament.standings.played')" style="width: 4rem">
-                  <template #body="{ data }">
-                    {{ data.record?.played ?? 0 }}
-                  </template>
-                </Column>
-                <Column :header="$t('tournament.standings.winDrawLoss')" style="width: 7rem">
-                  <template #body="{ data }">
-                    {{ data.record?.wins ?? 0 }}/{{ data.record?.draws ?? 0 }}/{{ data.record?.losses ?? 0 }}
-                  </template>
-                </Column>
-                <Column :header="$t('tournament.standings.goalDiff')" style="width: 5rem">
-                  <template #body="{ data }">
-                    {{ data.score?.scoreDifference ?? 0 }}
-                  </template>
-                </Column>
-                <!-- セット制大会のみ: 勝セット/敗セット -->
-                <Column
-                  v-if="hasSets"
-                  :header="$t('tournament.standings.setsWonLost')"
-                  style="width: 6rem"
-                >
-                  <template #body="{ data }">
-                    {{ data.score?.setsWon ?? 0 }}/{{ data.score?.setsLost ?? 0 }}
-                  </template>
-                </Column>
-                <Column :header="$t('tournament.standings.points')" style="width: 4rem">
-                  <template #body="{ data }">
-                    <span class="font-semibold">{{ data.score?.points ?? 0 }}</span>
-                  </template>
-                </Column>
-                <Column :header="$t('tournament.standings.form')" style="width: 8rem">
-                  <template #body="{ data }">
-                    <div class="flex gap-1">
-                      <Tag
-                        v-for="(c, i) in formChars(data.form)"
-                        :key="i"
-                        :value="c"
-                        :severity="formSeverity(c)"
-                        rounded
-                        class="!px-1.5 !py-0 !text-xs"
-                      />
-                      <span v-if="formChars(data.form).length === 0" class="text-surface-400">-</span>
-                    </div>
-                  </template>
-                </Column>
-              </DataTable>
+              <TournamentStandingsTable :rows="activeStandingRows" :has-sets="hasSets" />
             </template>
           </TabPanel>
         </TabPanels>

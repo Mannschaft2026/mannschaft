@@ -522,6 +522,32 @@
       "ranking_score": "得分",
       "ranking_empty": "请从参赛记录中选择赛事以查看得分榜",
       "record_points": "{count}分"
+    },
+    "publicPage": {
+      "listTitle": "{name}的赛事与联赛",
+      "listDescription": "{name}公开的赛事与联赛一览，可查看积分榜和比赛结果。",
+      "listHeading": "赛事与联赛",
+      "empty": "暂无公开的赛事",
+      "loadFailedTitle": "无法获取赛事信息",
+      "backToOrganization": "返回{name}",
+      "backToList": "赛事一览",
+      "detailTitle": "{name}｜{org}",
+      "detailDescription": "{org}的赛事“{name}”的积分榜和比赛结果。",
+      "season": "赛季",
+      "period": "期间",
+      "format": "赛制",
+      "status": "状态",
+      "divisionTabs": "组别",
+      "noDivisions": "暂无组别",
+      "standingsHeading": "积分榜",
+      "resultsHeading": "比赛结果",
+      "matrixHeading": "对阵表",
+      "bracketHeading": "淘汰赛对阵图",
+      "bracketEmpty": "暂无淘汰赛对阵图",
+      "divisionLoadFailedTitle": "无法获取该组别的信息",
+      "prev": "上一页",
+      "next": "下一页",
+      "page": "{page} / {total}"
     }
   },
   "dashboard_widgets": {

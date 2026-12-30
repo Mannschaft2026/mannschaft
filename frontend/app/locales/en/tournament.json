@@ -522,6 +522,32 @@
       "ranking_score": "Points scored",
       "ranking_empty": "Select a tournament from the history to see the top scorers",
       "record_points": "{count} pts"
+    },
+    "publicPage": {
+      "listTitle": "Tournaments and leagues of {name}",
+      "listDescription": "Public tournaments and leagues of {name}, with standings and match results.",
+      "listHeading": "Tournaments and leagues",
+      "empty": "There are no public tournaments",
+      "loadFailedTitle": "Could not load the tournament information",
+      "backToOrganization": "Back to {name}",
+      "backToList": "All tournaments",
+      "detailTitle": "{name} | {org}",
+      "detailDescription": "Standings and match results of {name}, a tournament by {org}.",
+      "season": "Season",
+      "period": "Period",
+      "format": "Format",
+      "status": "Status",
+      "divisionTabs": "Divisions",
+      "noDivisions": "No divisions yet",
+      "standingsHeading": "Standings",
+      "resultsHeading": "Results",
+      "matrixHeading": "Results grid",
+      "bracketHeading": "Bracket",
+      "bracketEmpty": "No bracket yet",
+      "divisionLoadFailedTitle": "Could not load this division",
+      "prev": "Previous",
+      "next": "Next",
+      "page": "{page} / {total}"
     }
   },
   "dashboard_widgets": {

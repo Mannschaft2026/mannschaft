@@ -14,12 +14,7 @@ import type {
   TournamentDivision,
   TournamentMatrix,
 } from '~/types/tournament'
-import {
-  buildMatrixGrid,
-  matrixCellScoreText,
-  type MatrixGrid,
-  type MatrixGridCell,
-} from '~/utils/tournamentStandings'
+import { buildMatrixGrid, type MatrixGrid } from '~/utils/tournamentStandings'
 import { downloadBlob } from '~/utils/downloadBlob'
 
 definePageMeta({ layout: 'organization', middleware: 'auth' })
@@ -52,12 +47,6 @@ const activeGrid = computed<MatrixGrid>(() => {
 
 // セット制大会か（セルが本戦合計＝セット得点合計を示す旨の注記を出す）。
 const hasSets = computed(() => tournament.value?.scoring?.hasSets === true)
-
-function cellText(c: MatrixGridCell): string {
-  if (c.isDiagonal) return '—'
-  const text = matrixCellScoreText(c.cell)
-  return text || t('tournament.matrix.notPlayed')
-}
 
 // ===== データ取得 =====
 
@@ -174,53 +163,7 @@ onMounted(load)
 
             <PageLoading v-if="matrixLoading[div.id]" size="32px" />
             <template v-else>
-              <DashboardEmptyState
-                v-if="activeGrid.rows.length === 0"
-                icon="pi pi-table"
-                :message="$t('tournament.matrix.empty')"
-              />
-              <template v-else>
-                <p
-                  v-if="hasSets"
-                  class="mb-2 text-xs text-surface-500"
-                  data-testid="matrix-sets-note"
-                >
-                  {{ $t('tournament.matrix.setsNote') }}
-                </p>
-                <div class="overflow-x-auto">
-                  <table class="min-w-full border-collapse text-center text-sm" data-testid="matrix-table">
-                  <thead>
-                    <tr>
-                      <th class="sticky left-0 z-10 border border-surface-200 bg-surface-50 px-2 py-1.5 text-left dark:border-surface-700 dark:bg-surface-800">
-                        {{ $t('tournament.matrix.homeAway') }}
-                      </th>
-                      <th
-                        v-for="col in activeGrid.columns"
-                        :key="`col-${col.participantId}`"
-                        class="border border-surface-200 bg-surface-50 px-2 py-1.5 dark:border-surface-700 dark:bg-surface-800"
-                      >
-                        {{ col.teamName }}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="row in activeGrid.rows" :key="`row-${row.participantId}`">
-                      <th class="sticky left-0 z-10 border border-surface-200 bg-surface-50 px-2 py-1.5 text-left font-medium dark:border-surface-700 dark:bg-surface-800">
-                        {{ row.teamName }}
-                      </th>
-                      <td
-                        v-for="(c, ci) in row.cells"
-                        :key="`cell-${row.participantId}-${ci}`"
-                        class="border border-surface-200 px-2 py-1.5 dark:border-surface-700"
-                        :class="c.isDiagonal ? 'bg-surface-100 text-surface-400 dark:bg-surface-800' : ''"
-                      >
-                        {{ cellText(c) }}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-                </div>
-              </template>
+              <TournamentMatrixTable :grid="activeGrid" :has-sets="hasSets" />
             </template>
           </TabPanel>
         </TabPanels>

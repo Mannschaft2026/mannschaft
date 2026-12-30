@@ -11,14 +11,14 @@ export interface ParticipantInfo {
   displayName: string
 }
 
-/** 会場・日付でまとめた fixture グループ。 */
-export interface FixtureGroup {
+/** 会場・日付でまとめた fixture グループ（T はログイン後の TournamentMatch・公開ページの試合など）。 */
+export interface FixtureGroup<T = TournamentMatch> {
   /** グループキー（会場+日付）。 */
   key: string
   venue: string | null
   /** グループ代表日時（最初の fixture の予定日時・ISO 文字列）。 */
   date: string | null
-  fixtures: TournamentMatch[]
+  fixtures: T[]
 }
 
 /** 記録主体の決定結果（home/away participant.teamId と自チーム集合の突合結果）。 */
@@ -35,10 +35,23 @@ export interface RecordTarget {
  * 日付つきグループは日付昇順、未定は最後。
  */
 export function groupFixtures(fixtures: TournamentMatch[]): FixtureGroup[] {
-  const groups = new Map<string, FixtureGroup>()
+  return groupFixturesBy(fixtures, fx => fx.info?.venue, fx => fx.info?.scheduledDatetime)
+}
+
+/**
+ * {@link groupFixtures} の本体。会場・日時の取り出し方を受け取り、ログイン後と公開ページの試合の型の違いを吸収する
+ * （CMP-261216-1827 で公開ページと共用するために切り出した。並べ方・まとめ方は変えていない）。
+ */
+export function groupFixturesBy<T>(
+  fixtures: T[],
+  venueOf: (fx: T) => string | null | undefined,
+  dateOf: (fx: T) => string | null | undefined,
+): FixtureGroup<T>[] {
+  const groups = new Map<string, FixtureGroup<T>>()
   for (const fx of fixtures) {
-    const venue = fx.info?.venue?.trim() ? fx.info.venue : null
-    const date = fx.info?.scheduledDatetime ?? null
+    const rawVenue = venueOf(fx)
+    const venue = rawVenue?.trim() ? rawVenue : null
+    const date = dateOf(fx) ?? null
     // 日付は「日」単位でまとめる（時刻違いは同一グループに集約）。
     const dayKey = date ? date.slice(0, 10) : null
     const key = `${venue ?? '__novenue__'}__${dayKey ?? '__nodate__'}`

@@ -164,11 +164,18 @@
       "posts": "投稿",
       "timeline": "タイムライン",
       "events": "行事",
-      "activities": "活動記録"
+      "activities": "活動記録",
+      "tournaments": "大会"
     },
     "activities": {
       "sectionTitle": "活動記録",
       "empty": "公開された活動記録はまだありません"
+    },
+    "tournaments": {
+      "sectionTitle": "大会",
+      "empty": "公開中の大会はありません",
+      "viewAll": "すべての大会を見る",
+      "loadFailedTitle": "大会を取得できませんでした"
     }
   }
 }

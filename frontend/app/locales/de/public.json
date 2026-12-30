@@ -164,11 +164,18 @@
       "posts": "Beiträge",
       "timeline": "Timeline",
       "events": "Veranstaltungen",
-      "activities": "Aktivitätsprotokolle"
+      "activities": "Aktivitätsprotokolle",
+      "tournaments": "Turniere"
     },
     "activities": {
       "sectionTitle": "Aktivitätsprotokolle",
       "empty": "Noch keine öffentlichen Aktivitätsprotokolle"
+    },
+    "tournaments": {
+      "sectionTitle": "Turniere",
+      "empty": "Es gibt keine öffentlichen Turniere",
+      "viewAll": "Alle Turniere ansehen",
+      "loadFailedTitle": "Die Turniere konnten nicht geladen werden"
     }
   }
 }

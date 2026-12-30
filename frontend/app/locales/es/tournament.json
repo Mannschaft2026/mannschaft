@@ -522,6 +522,32 @@
       "ranking_score": "Anotación",
       "ranking_empty": "Selecciona un torneo del historial para ver los máximos anotadores",
       "record_points": "{count} pts"
+    },
+    "publicPage": {
+      "listTitle": "Torneos y ligas de {name}",
+      "listDescription": "Torneos y ligas públicos de {name}, con clasificaciones y resultados.",
+      "listHeading": "Torneos y ligas",
+      "empty": "No hay torneos públicos",
+      "loadFailedTitle": "No se pudo obtener la información del torneo",
+      "backToOrganization": "Volver a {name}",
+      "backToList": "Todos los torneos",
+      "detailTitle": "{name} | {org}",
+      "detailDescription": "Clasificación y resultados de {name}, torneo de {org}.",
+      "season": "Temporada",
+      "period": "Periodo",
+      "format": "Formato",
+      "status": "Estado",
+      "divisionTabs": "Divisiones",
+      "noDivisions": "Todavía no hay divisiones",
+      "standingsHeading": "Clasificación",
+      "resultsHeading": "Resultados",
+      "matrixHeading": "Cuadro de resultados",
+      "bracketHeading": "Cuadro eliminatorio",
+      "bracketEmpty": "Todavía no hay cuadro eliminatorio",
+      "divisionLoadFailedTitle": "No se pudo obtener esta división",
+      "prev": "Anterior",
+      "next": "Siguiente",
+      "page": "{page} / {total}"
     }
   },
   "dashboard_widgets": {

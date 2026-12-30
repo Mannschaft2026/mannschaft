@@ -164,11 +164,18 @@
       "posts": "Publicaciones",
       "timeline": "Línea de tiempo",
       "events": "Eventos",
-      "activities": "Registros de actividad"
+      "activities": "Registros de actividad",
+      "tournaments": "Torneos"
     },
     "activities": {
       "sectionTitle": "Registros de actividad",
       "empty": "Aún no hay registros de actividad públicos"
+    },
+    "tournaments": {
+      "sectionTitle": "Torneos",
+      "empty": "No hay torneos públicos",
+      "viewAll": "Ver todos los torneos",
+      "loadFailedTitle": "No se pudieron obtener los torneos"
     }
   }
 }

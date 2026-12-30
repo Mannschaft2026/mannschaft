@@ -66,10 +66,23 @@ test.beforeAll(async ({ request }) => {
 async function selectTab(page: Page, name: string | RegExp) {
   const tab = page.getByRole('tab', { name })
   await expect(tab).toBeVisible({ timeout: 30_000 })
-  await expect.poll(async () => {
-    await tab.click().catch(() => undefined)
+  let lastClickError = ''
+  const selected = expect.poll(async () => {
+    try {
+      await tab.click()
+    }
+    catch (e) {
+      // ハイドレーション前の描画差し替えでクリックが外れることがある。最後の失敗はメッセージに出す。
+      lastClickError = e instanceof Error ? e.message.split('\n')[0]! : String(e)
+    }
     return tab.getAttribute('aria-selected')
   }, { message: `タブ ${String(name)} が選択されること`, timeout: 60_000, intervals: [1000, 2000, 3000] }).toBe('true')
+  try {
+    await selected
+  }
+  catch (e) {
+    throw new Error(`タブ ${String(name)} が選択されない（最後のクリック失敗: ${lastClickError || 'なし'}）`, { cause: e })
+  }
 }
 
 test.describe('AC-16 公開大会一覧の SSR', () => {

@@ -164,11 +164,18 @@
       "posts": "Posts",
       "timeline": "Timeline",
       "events": "Events",
-      "activities": "Activity Records"
+      "activities": "Activity Records",
+      "tournaments": "Tournaments"
     },
     "activities": {
       "sectionTitle": "Activity Records",
       "empty": "No public activity records yet"
+    },
+    "tournaments": {
+      "sectionTitle": "Tournaments",
+      "empty": "There are no public tournaments",
+      "viewAll": "See all tournaments",
+      "loadFailedTitle": "Could not load the tournaments"
     }
   }
 }

@@ -2,6 +2,8 @@
 import type { FetchError } from 'ofetch'
 import type { PublicFaqItem } from '~/types/faq'
 import type { PublicActivitySummaryResponse } from '~/types/activity'
+import type { PublicTournament } from '~/types/tournament'
+import { EMPTY_MARK } from '~/utils/tournamentView'
 import type {
   PublicEventResponse,
   PublicOrganizationResponse,
@@ -18,8 +20,13 @@ import type {
  * 活動記録タブの詳細遷移は公開ページ専用ページを新設せず既存 `/activity/{id}`
  * （PR #2551 で SSR 化済み）を共用する。
  *
+ * 大会タブ（CMP-261216-1827）: 公開大会の最新 10 件と一覧ページへのリンク。大会は先行リリースの範囲外なので、
+ * 閉鎖中・閉鎖状態が未取得のときはタブを出さず API も呼ばない。タブを初めて開いたときに一度だけ取る
+ * （初期表示の API を増やさない）。一覧・詳細へのリンクは閉鎖表のルートなので GuardedLink を通す。
+ *
  * 設計書: docs/features/F19.1_public_pages_identity_disclosure.md §8.1 / §4.1 / §5.2.1
  *         docs/features/F06.4_activity_records.md「画面」章
+ *         docs/features/F08.7_tournament_league.md「公開ページ」
  */
 definePageMeta({
   layout: 'public',
@@ -281,6 +288,35 @@ function detailHref(postId: number): string {
 // PrimeVue Tabs は value（単方向）+ update:value であり、v-model:value で
 // 受けないとタブクリックが選択状態に反映されない（ChatCreateDialog.vue 等の作法に倣う）。
 const activeTab = ref('posts')
+
+// ===== 大会タブ（CMP-261216-1827） =====
+const TOURNAMENT_TAB_SIZE = 10
+const { getPublicTournaments } = useTournamentBase()
+const tournamentsState = ref<'idle' | 'loading' | 'error' | 'loaded'>('idle')
+const tournamentsError = ref<unknown>(null)
+type ListedTournament = PublicTournament & { id: number }
+const tournamentItems = ref<ListedTournament[]>([])
+
+async function loadTournaments() {
+  const orgId = organization.value?.id
+  if (!extendedOpen.value || orgId == null) return
+  tournamentsState.value = 'loading'
+  tournamentsError.value = null
+  try {
+    const res = await getPublicTournaments(orgId, 0, TOURNAMENT_TAB_SIZE)
+    tournamentItems.value = (res.data ?? []).filter((x): x is ListedTournament => x.id != null)
+    tournamentsState.value = 'loaded'
+  }
+  catch (e) {
+    // 空状態にせず、再試行ボタン付きのエラーを出す（AC-20）
+    tournamentsError.value = e
+    tournamentsState.value = 'error'
+  }
+}
+
+watch(activeTab, (tab) => {
+  if (tab === 'tournaments' && tournamentsState.value === 'idle') void loadTournaments()
+})
 </script>
 
 <template>
@@ -299,6 +335,7 @@ const activeTab = ref('posts')
         <Tab v-if="organization.timelinePostsPublic" value="timeline">{{ t('public.tabs.timeline') }}</Tab>
         <Tab v-if="extendedOpen && organization.publicEventsEnabled" value="events">{{ t('public.tabs.events') }}</Tab>
         <Tab value="activities">{{ t('public.tabs.activities') }}</Tab>
+        <Tab v-if="extendedOpen" value="tournaments">{{ t('public.tabs.tournaments') }}</Tab>
       </TabList>
       <TabPanels>
         <TabPanel value="posts">
@@ -533,6 +570,61 @@ const activeTab = ref('posts')
                 @click="goActivityPage(activityCurrentPage + 1)"
               />
             </nav>
+          </section>
+        </TabPanel>
+
+        <!-- CMP-261216-1827: 大会タブ（先行リリースの範囲外。閉鎖中・未取得は出さない） -->
+        <TabPanel v-if="extendedOpen" value="tournaments">
+          <section
+            data-testid="public-tournaments-section"
+            aria-labelledby="public-org-tournaments-heading"
+            class="space-y-4"
+          >
+            <h2 id="public-org-tournaments-heading" class="sr-only">
+              {{ t('public.tournaments.sectionTitle') }}
+            </h2>
+
+            <PageLoading v-if="tournamentsState === 'loading'" size="32px" />
+
+            <DashboardErrorState
+              v-else-if="tournamentsState === 'error'"
+              :error="tournamentsError"
+              :title="t('public.tournaments.loadFailedTitle')"
+              testid="public-tournaments-load-error"
+              @retry="loadTournaments"
+            />
+
+            <template v-else-if="tournamentsState === 'loaded'">
+              <DashboardEmptyState
+                v-if="tournamentItems.length === 0"
+                icon="pi pi-trophy"
+                :message="t('public.tournaments.empty')"
+              />
+              <div v-else class="flex flex-col gap-3">
+                <GuardedLink
+                  v-for="item in tournamentItems"
+                  :key="item.id"
+                  :to="`/public/organizations/${orgSlug}/tournaments/${item.id}`"
+                  data-testid="public-tournament-tab-item"
+                  class="block rounded-lg border border-surface-200 p-4 transition-colors hover:bg-surface-50 dark:border-surface-700 dark:hover:bg-surface-800"
+                >
+                  <h3 class="mb-1 break-words text-base font-semibold">{{ item.name ?? EMPTY_MARK }}</h3>
+                  <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-surface-500">
+                    <span>{{ item.format ? t(`tournament.formats.${item.format}`) : EMPTY_MARK }}</span>
+                    <span v-if="item.status">{{ t(`tournament.status.${item.status}`) }}</span>
+                    <span v-if="item.season">{{ item.season }}</span>
+                  </div>
+                </GuardedLink>
+              </div>
+              <GuardedLink
+                :to="`/public/organizations/${orgSlug}/tournaments`"
+                data-testid="public-tournaments-view-all"
+                class="inline-flex items-center gap-1 text-sm text-primary hover:underline"
+              >
+                {{ t('public.tournaments.viewAll') }}
+                <i class="pi pi-arrow-right text-xs" aria-hidden="true" />
+              </GuardedLink>
+            </template>
           </section>
         </TabPanel>
       </TabPanels>
