@@ -520,6 +520,21 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("CMP-261230-1201: 発行の応答の version で保存（PUT）が200になる")
+    void 発行の応答のversionで保存できる() throws Exception {
+        Long id = newPost(PostStatus.DRAFT);
+        int version = responseVersion(issue(adminId, id));
+        mockMvc.perform(put("/api/v1/blog/posts/{id}", id)
+                        .contentType("application/json")
+                        .content("{\"title\":\"保存\",\"body\":\"保存した本文\",\"version\":" + version + "}")
+                        .with(user(adminId.toString())))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT body FROM blog_posts WHERE id = ?", String.class, id))
+                .isEqualTo("保存した本文");
+        assertThat(versionOf(id)).isEqualTo(version + 1);
+    }
+
+    @Test
     @DisplayName("CMP-261230-1201 AC2: 無効化は200で postId と version だけを返し、version は DB と一致し、その version の自動保存が200になる")
     void 無効化の応答のversionで自動保存できる() throws Exception {
         Long id = newPost(PostStatus.DRAFT);

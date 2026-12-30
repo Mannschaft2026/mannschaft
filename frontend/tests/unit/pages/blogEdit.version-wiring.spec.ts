@@ -364,4 +364,78 @@ describe('プレビュー用リンクの発行・無効化の version 配線（C
     expect(autoSaveVersions()).toEqual([2])
     expect(hasConflict(wrapper)).toBe(false)
   })
+
+  it.each(['issue', 'revoke'])('AC6: %s の後に保存すると、PUT が応答の新しい version を送り、409 にならない', async (action) => {
+    mockPreview(async (method) => { serverVersion += 1; return previewResponse(method) })
+    const wrapper = await mountEdit()
+
+    await click(wrapper, `blog-preview-${action}`)
+    await pressSave(wrapper)
+    await flushPromises()
+
+    expect(putCalls().map(c => c.body?.version)).toEqual([2])
+    expect(external.error).not.toHaveBeenCalled()
+    expect(hasConflict(wrapper)).toBe(false)
+  })
+
+  describe('通信中の「最新の内容を読み込み直す」（検分）', () => {
+    const reloadButton = (wrapper: VueWrapper) =>
+      wrapper.find('[data-testid="blog-version-conflict"]').findAll('button').at(0)!
+    const getCount = () => calls.filter(c => c.method === 'GET').length
+    const confirmSpy = vi.fn(() => true)
+    let release!: () => void
+
+    /** 競合を表示した編集画面。以後の発行・無効化は release() まで応答しない。 */
+    async function mountConflicted() {
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      mockPreview(async (method) => { await gate; serverVersion += 1; return previewResponse(method) })
+      const wrapper = await mountEdit()
+      serverVersion = 5
+      await pressSave(wrapper)
+      await flushPromises()
+      expect(hasConflict(wrapper)).toBe(true)
+      return wrapper
+    }
+
+    beforeEach(() => {
+      confirmSpy.mockClear()
+      vi.stubGlobal('confirm', confirmSpy)
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it.each(['issue', 'revoke'])('%s の通信中は押せず、終われば押せて読み込み直せる', async (action) => {
+      const wrapper = await mountConflicted()
+      expect(reloadButton(wrapper).attributes('disabled')).toBeUndefined()
+
+      await click(wrapper, `blog-preview-${action}`)
+      expect(reloadButton(wrapper).attributes('disabled')).toBeDefined()
+
+      release()
+      await flushPromises()
+      expect(wrapper.find('[data-testid="blog-preview-link-area"]').exists()).toBe(action === 'issue')
+      expect(reloadButton(wrapper).attributes('disabled')).toBeUndefined()
+
+      await reloadButton(wrapper).trigger('click')
+      await flushPromises()
+      expect(getCount()).toBe(2)
+      expect(hasConflict(wrapper)).toBe(false)
+    })
+
+    it('ボタンの無効化が描画される前に押されても、確認も読み込みもせず、発行したリンクを受け取れる', async () => {
+      const wrapper = await mountConflicted()
+      const reload = reloadButton(wrapper).element as HTMLButtonElement
+
+      ;(wrapper.find('[data-testid="blog-preview-issue"]').element as HTMLButtonElement).click()
+      reload.click() // 同じタスクの中（描画の更新前）
+      await flushPromises()
+      expect(confirmSpy).not.toHaveBeenCalled()
+      expect(getCount()).toBe(1)
+
+      release()
+      await flushPromises()
+      expect(wrapper.find('[data-testid="blog-preview-link-area"]').exists()).toBe(true)
+    })
+  })
 })

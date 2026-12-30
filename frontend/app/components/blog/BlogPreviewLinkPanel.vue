@@ -10,18 +10,16 @@ import type { BlogPreviewToken } from '~/composables/useBlogApi'
  * リンクを表示できない（画面を離れると再表示できない。必要なら再発行する。再発行で旧リンクは失効する）。
  */
 const props = defineProps<{
-  postId: number
   status: string
   /**
    * 発行・無効化の送信処理。どちらも記事の version を進めるので、編集画面が保存・自動保存と直列化し、応答の version を
-   * 取り込むために差し替える（CMP-261230-1201）。省略時は直接 API を呼ぶ。
+   * 取り込むために渡す（CMP-261230-1201）。渡し忘れると次の自動保存が偽の競合になるため必須で、パネルは直接 API を呼ばない。
    */
-  submitIssue?: () => Promise<{ data: BlogPreviewToken }>
-  submitRevoke?: () => Promise<unknown>
+  submitIssue: () => Promise<{ data: BlogPreviewToken }>
+  submitRevoke: () => Promise<unknown>
 }>()
 
 const { t } = useI18n()
-const { createPreviewToken, deletePreviewToken } = useBlogApi()
 const { formatDateTime } = useDatetime()
 const { success, error: showError } = useNotification()
 
@@ -35,7 +33,7 @@ const revoking = ref(false)
 async function issue() {
   issuing.value = true
   try {
-    const res = await (props.submitIssue ? props.submitIssue() : createPreviewToken(props.postId))
+    const res = await props.submitIssue()
     previewUrl.value = res.data.previewUrl ?? null
     expiresAt.value = res.data.expiresAt ?? null
   }
@@ -61,7 +59,7 @@ async function copy() {
 async function revoke() {
   revoking.value = true
   try {
-    await (props.submitRevoke ? props.submitRevoke() : deletePreviewToken(props.postId))
+    await props.submitRevoke()
     previewUrl.value = null
     expiresAt.value = null
     success(t('blog.preview.revoked'))
