@@ -71,6 +71,7 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -124,6 +125,9 @@ public class ServiceRecordService {
     private static final int MAX_ATTACHMENTS = 5;
     private static final int MAX_BULK_RECORDS = 20;
     private static final Duration DOWNLOAD_TTL = Duration.ofMinutes(5);
+    /** 応答に載せるカスタム項目の並び。 */
+    private static final Comparator<ServiceRecordFieldEntity> FIELD_ORDER =
+            Comparator.comparing(ServiceRecordFieldEntity::getSortOrder).thenComparing(ServiceRecordFieldEntity::getId);
 
     // ==================== サービス記録 CRUD ====================
 
@@ -860,6 +864,7 @@ public class ServiceRecordService {
                     .status(entity.getStatus().name())
                     .customFields(values.getOrDefault(entity.getId(), List.of()).stream()
                             .filter(value -> teamFields.containsKey(value.getFieldId()))
+                            .sorted(Comparator.comparing(value -> teamFields.get(value.getFieldId()), FIELD_ORDER))
                             .map(value -> mapper.toCustomFieldValueResponse(value, teamFields.get(value.getFieldId())))
                             .toList())
                     .attachments(attachments.getOrDefault(entity.getId(), List.of()))
