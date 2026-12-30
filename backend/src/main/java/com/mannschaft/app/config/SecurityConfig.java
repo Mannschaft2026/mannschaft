@@ -579,8 +579,8 @@ public class SecurityConfig {
                 // （120/min/IP）に登録しトークン総当りを抑止した。
                 // ⚠️ 本行を「死んだルール」と誤認して撤去しかけた事故がある（2026-08-12）。撤去すると
                 // deny-by-default に落ち、稼働中の Webhook 受信が全て 401 になる。ハンドラの実在は
-                // IncomingWebhookController の @PostMapping("/incoming/{token}") で確認できる。
-                .requestMatchers(HttpMethod.POST, "/incoming/*").permitAll()
+                // IncomingWebhookController の @PostMapping("/api/v1/webhooks/incoming/{token}") で確認できる。
+                .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/incoming/*").permitAll()
                 // F20.1 PR4 Billing Center: Stripe / Customer Portal / 3DS issuer からの
                 // <b>top-level GET 復帰</b>（BC-16 / BC-28）。外部サイトからのブラウザ遷移であり
                 // Authorization ヘッダを持たないため、deny-by-default のままでは

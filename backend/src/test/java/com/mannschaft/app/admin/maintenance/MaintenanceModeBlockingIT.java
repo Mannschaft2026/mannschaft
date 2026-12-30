@@ -401,7 +401,7 @@ class MaintenanceModeBlockingIT extends AbstractMaintenanceModeIT {
             assertBlocked(post("/api/v1/webhooks/stripe/ad-invoices", null, stripeBody), target, "Stripe 広告請求");
             assertBlocked(post("/api/v1/webhooks/google-calendar", null, null), target, "Google カレンダー");
             assertBlocked(line(lineSecret, "{\"events\":[]}"), target, "LINE");
-            assertBlocked(post("/incoming/" + incoming.getToken(), null, "{\"a\":1}"), target, "Incoming Webhook");
+            assertBlocked(post("/api/v1/webhooks/incoming/" + incoming.getToken(), null, "{\"a\":1}"), target, "Incoming Webhook");
             assertThat(count(stripeRows)).as("Stripe の受信記録").isZero();
             assertThat(count(lineRows)).as("LINE の受信記録").isZero();
             assertThat(count(incomingRows)).as("Incoming の使用記録").isZero();
@@ -410,7 +410,7 @@ class MaintenanceModeBlockingIT extends AbstractMaintenanceModeIT {
             mode.enter(SystemOperationMode.NORMAL);
             assertThat(statusOf(stripe(stripeBody))).isEqualTo(200);
             assertThat(statusOf(line(lineSecret, "{\"events\":[]}"))).isEqualTo(200);
-            assertThat(statusOf(post("/incoming/" + incoming.getToken(), null, "{\"a\":1}"))).isEqualTo(200);
+            assertThat(statusOf(post("/api/v1/webhooks/incoming/" + incoming.getToken(), null, "{\"a\":1}"))).isEqualTo(200);
             assertThat(count(stripeRows)).isEqualTo(1);
             assertThat(count(lineRows)).isEqualTo(1);
             assertThat(count(incomingRows)).isEqualTo(1);
