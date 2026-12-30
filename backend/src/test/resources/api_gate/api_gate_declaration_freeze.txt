@@ -188,7 +188,7 @@ HTTP|com.mannschaft.app.contact.controller.ContactableMemberController|2|2
 HTTP|com.mannschaft.app.corkboard.controller.CorkboardCardController|0|6
 HTTP|com.mannschaft.app.corkboard.controller.CorkboardGroupController|0|5
 HTTP|com.mannschaft.app.corkboard.controller.CorkboardLookupController|0|1
-HTTP|com.mannschaft.app.corkboard.controller.MyCorkboardController|0|5
+HTTP|com.mannschaft.app.corkboard.controller.MyCorkboardController|0|6
 HTTP|com.mannschaft.app.corkboard.controller.MyPinnedCardsController|0|1
 HTTP|com.mannschaft.app.corkboard.controller.OrganizationCorkboardController|0|3
 HTTP|com.mannschaft.app.corkboard.controller.TeamCorkboardController|0|5

@@ -108,7 +108,7 @@ export interface SidebarExpectation {
   numeric?: true
 }
 
-/** チーム（学校テンプレートで最大 58 項目） */
+/** チーム（学校テンプレートで最大 60 項目） */
 export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   // 学校（資格がある場合だけ現れる）
   { labelKey: 'school.attendance.dailyRollCall.title', moduleSlug: null, visibleTo: 'MEMBER_UP', closedByScope: true },
@@ -135,6 +135,7 @@ export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   // メンバー
   { labelKey: 'teamSidebar.item.member_profiles', moduleSlug: 'member_intro', visibleTo: 'MEMBER_UP' },
   { labelKey: 'teamSidebar.item.skills', moduleSlug: 'member_intro', visibleTo: 'MEMBER_UP', closedByScope: true },
+  { labelKey: 'teamSidebar.item.serviceRecords', moduleSlug: 'service_record', visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'teamSidebar.item.circulation', moduleSlug: 'circular', visibleTo: 'MEMBER_UP' },
   // クイック確認（AC-1531-05）: BE の判定値 canManageConfirmable（旧 BE は代用の式）
   { labelKey: 'teamSidebar.item.confirmableNotifications', moduleSlug: null, visibleTo: CONFIRMABLE_MANAGERS },
@@ -144,6 +145,7 @@ export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   { labelKey: 'teamSidebar.item.todos', moduleSlug: 'todo', visibleTo: 'MEMBER_UP' },
   { labelKey: 'teamSidebar.item.workflows', moduleSlug: 'workflow', visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'teamSidebar.item.forms', moduleSlug: 'form', visibleTo: 'MEMBER_UP', closedByScope: true },
+  { labelKey: 'corkboard.listTitle', moduleSlug: null, visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'orgSidebar.voting', moduleSlug: 'voting', visibleTo: 'MEMBER_UP' },
   { labelKey: 'teamSidebar.item.projects', moduleSlug: null, visibleTo: 'MEMBER_UP' },
   // 運営・予算
@@ -183,7 +185,7 @@ export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   { labelKey: 'teamSidebar.item.bulletinCategories', moduleSlug: 'bulletin', visibleTo: ['A', 'D+C'], numeric: true },
 ]
 
-/** 組織（60 項目） */
+/** 組織（61 項目） */
 export const ORGANIZATION_EXPECTATIONS: readonly SidebarExpectation[] = [
   // ホーム
   { labelKey: 'orgSidebar.timeline', moduleSlug: 'timeline', visibleTo: 'MEMBER_UP' },
@@ -208,6 +210,7 @@ export const ORGANIZATION_EXPECTATIONS: readonly SidebarExpectation[] = [
   { labelKey: 'orgSidebar.todos', moduleSlug: 'todo', visibleTo: 'MEMBER_UP' },
   { labelKey: 'orgSidebar.workflows', moduleSlug: 'workflow', visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'orgSidebar.forms', moduleSlug: 'form', visibleTo: 'MEMBER_UP', closedByScope: true },
+  { labelKey: 'corkboard.listTitle', moduleSlug: null, visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'orgSidebar.surveys', moduleSlug: 'survey', visibleTo: 'MEMBER_UP' },
   { labelKey: 'orgSidebar.voting', moduleSlug: 'voting', visibleTo: 'MEMBER_UP' },
   { labelKey: 'orgSidebar.safety', moduleSlug: 'safety_check', visibleTo: 'MEMBER_UP' },
