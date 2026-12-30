@@ -168,11 +168,11 @@ public class TimetableService {
     }
 
     /**
-     * 時間割を作成する。createは作成先スコープ（path teamId）で checkAdminOrAbove する。
+     * 時間割を作成する。作成先スコープで ADMIN または MANAGE_TIMETABLE を確認する。
      */
     @Transactional
     public TimetableEntity create(Long teamId, CreateTimetableData data, Long actorUserId) {
-        accessControlService.checkAdminOrAbove(actorUserId, teamId, SCOPE_TEAM);
+        accessControlService.checkAdminOrHasPermissionInScope(actorUserId, teamId, SCOPE_TEAM, "MANAGE_TIMETABLE");
 
         // 学期範囲チェック（学期はチームが使えるものに限り、行ロックで学期削除と直列化する）
         TimetableTermEntity term = lockUsableTerm(teamId, data.termId(), data.usableOrgIds(), true);
@@ -201,9 +201,9 @@ public class TimetableService {
      */
     @Transactional
     public TimetableEntity update(Long timetableId, Long teamId, UpdateTimetableData data, Long actorUserId) {
-        // 変更系は entity 由来 scope で checkAdminOrAbove（getById が checkMembership 済みだが admin 昇格チェックを別途行う）。
+        // 変更系は entity 由来 scope で ADMIN または MANAGE_TIMETABLE を確認する。
         TimetableEntity entity = getById(timetableId, teamId, actorUserId);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        accessControlService.checkAdminOrHasPermissionInScope(actorUserId, entity.getTeamId(), SCOPE_TEAM, "MANAGE_TIMETABLE");
         if (!entity.isDraft()) {
             throw new BusinessException(TimetableErrorCode.TIMETABLE_NOT_DRAFT);
         }
@@ -232,7 +232,7 @@ public class TimetableService {
     @Transactional
     public void delete(Long timetableId, Long teamId, Long actorUserId) {
         TimetableEntity entity = getById(timetableId, teamId, actorUserId);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        accessControlService.checkAdminOrHasPermissionInScope(actorUserId, entity.getTeamId(), SCOPE_TEAM, "MANAGE_TIMETABLE");
         if (!entity.isDraft()) {
             throw new BusinessException(TimetableErrorCode.TIMETABLE_NOT_DRAFT);
         }
@@ -247,7 +247,7 @@ public class TimetableService {
     @Transactional
     public TimetableEntity activate(Long timetableId, Long teamId, Long actorUserId) {
         TimetableEntity entity = getById(timetableId, teamId, actorUserId);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        accessControlService.checkAdminOrHasPermissionInScope(actorUserId, entity.getTeamId(), SCOPE_TEAM, "MANAGE_TIMETABLE");
         if (!entity.isDraft()) {
             throw new BusinessException(TimetableErrorCode.TIMETABLE_NOT_DRAFT);
         }
@@ -275,7 +275,7 @@ public class TimetableService {
     @Transactional
     public TimetableEntity archive(Long timetableId, Long teamId, Long actorUserId) {
         TimetableEntity entity = getById(timetableId, teamId, actorUserId);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        accessControlService.checkAdminOrHasPermissionInScope(actorUserId, entity.getTeamId(), SCOPE_TEAM, "MANAGE_TIMETABLE");
         if (!entity.isActive()) {
             throw new BusinessException(TimetableErrorCode.TIMETABLE_NOT_ACTIVE);
         }
@@ -289,7 +289,7 @@ public class TimetableService {
     @Transactional
     public TimetableEntity revertToDraft(Long timetableId, Long teamId, Long actorUserId) {
         TimetableEntity entity = getById(timetableId, teamId, actorUserId);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        accessControlService.checkAdminOrHasPermissionInScope(actorUserId, entity.getTeamId(), SCOPE_TEAM, "MANAGE_TIMETABLE");
         if (!entity.isArchived()) {
             throw new BusinessException(TimetableErrorCode.TIMETABLE_NOT_ARCHIVED);
         }
@@ -303,7 +303,7 @@ public class TimetableService {
     @Transactional
     public TimetableEntity duplicate(Long timetableId, Long teamId, DuplicateTimetableData data, Long actorUserId) {
         TimetableEntity source = getById(timetableId, teamId, actorUserId);
-        accessControlService.checkAdminOrAbove(actorUserId, source.getTeamId(), SCOPE_TEAM);
+        accessControlService.checkAdminOrHasPermissionInScope(actorUserId, source.getTeamId(), SCOPE_TEAM, "MANAGE_TIMETABLE");
 
         // 学期範囲チェック
         Long newTermId = data.termId() != null ? data.termId() : source.getTermId();
