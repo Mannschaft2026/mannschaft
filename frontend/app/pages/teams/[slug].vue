@@ -366,6 +366,7 @@ const SEGMENT_TO_TAB: Record<string, string> = {
  * ままにして各ページの layout:'team' の見た目を変えない。
  */
 const SHELL_SEGMENTS = new Set([
+  'corkboards',
   // --- 8 タブ ---
   'info',
   'members',

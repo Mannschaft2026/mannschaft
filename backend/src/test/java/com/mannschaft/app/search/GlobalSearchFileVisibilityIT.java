@@ -1,6 +1,7 @@
 package com.mannschaft.app.search;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import com.mannschaft.app.filesharing.FileScopeType;
 import com.mannschaft.app.filesharing.FileVisibilityRole;
 import com.mannschaft.app.filesharing.PermissionTargetType;
@@ -10,6 +11,7 @@ import com.mannschaft.app.filesharing.entity.SharedFileEntity;
 import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.support.test.ExtendedScopeClosed;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.team.entity.TeamOrgMembershipEntity;
 import org.junit.jupiter.api.AfterEach;
@@ -22,6 +24,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -917,6 +920,130 @@ class GlobalSearchFileVisibilityIT extends AbstractGlobalSearchIT {
             String text = hit.path("createdAt").asText();
             assertThat(text).as("createdAt が出ていること（%s）", hit).isNotBlank();
             assertThat(OffsetDateTime.parse(text).toInstant()).isEqualTo(Instant.parse("2026-03-10T00:00:00Z"));
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 先行リリース 陣 A4-7 T14: 範囲外（filesharing）の閉鎖
+    // ═════════════════════════════════════════════════════════════════════
+
+    /**
+     * 閉鎖中（{@code FEATURE_EXTENDED_SCOPE_ENABLED} OFF）は、範囲外の filesharing に属する FILE 種別を
+     * 結果・件数・種別一覧（{@code typeCounts} のキー）・{@code meta.total}・サジェストのすべてから外す。
+     * 範囲内の種別のキーは残す。
+     */
+    @Nested
+    @ExtendedScopeClosed
+    @DisplayName("陣 A4-7 T14: 閉鎖中は FILE を結果・件数・種別一覧・サジェストから外す")
+    class ExtendedScopeClosure {
+
+        @Test
+        @DisplayName("概要ビュー: 閲覧できるファイルがあっても FILE の結果・キー・件数が出ず、meta.total にも数えない。範囲内 8 種別のキーは残る")
+        void 概要ビューにFILEが出ない() throws Exception {
+            Long team = privateTeam("CL-" + kw);
+            Long me = viewer("cl-me");
+            teamMember(me, team);
+            teamFile(team, me, kw + " 閉鎖中の資料.pdf");
+
+            JsonNode body = search(me, kw);
+            assertThat(resultTypes(body)).as("結果に FILE が出ない").doesNotContain(FILE);
+            List<String> expectedKeys = new ArrayList<>(ALL_TYPES);
+            expectedKeys.remove(FILE);
+            assertThat(typeCountKeys(body)).as("typeCounts のキー").containsExactlyInAnyOrderElementsOf(expectedKeys);
+            long sum = 0;
+            for (String key : expectedKeys) {
+                sum += typeCount(body, key);
+            }
+            assertThat(body.path("meta").path("total").asLong()).as("meta.total は範囲内の件数の和").isEqualTo(sum);
+        }
+
+        @Test
+        @DisplayName("詳細ビュー（type=FILE）: 200 で結果 0 件・meta.total 0・typeCounts に FILE のキーが無い")
+        void 詳細ビューでもFILEが出ない() throws Exception {
+            Long team = privateTeam("CD-" + kw);
+            Long me = viewer("cd-me");
+            teamMember(me, team);
+            teamFile(team, me, kw + " 閉鎖中の詳細.pdf");
+
+            JsonNode body = search(me, kw, FILE);
+            assertThat(resultTypes(body)).isEmpty();
+            assertThat(typeCountKeys(body)).doesNotContain(FILE);
+            assertThat(body.path("meta").path("viewMode").asText()).isEqualTo("DETAIL");
+            assertThat(body.path("meta").path("total").asLong()).isZero();
+            assertThat(body.path("data").path("timedOutTypes")).as("失敗扱いにもしない").isEmpty();
+        }
+
+        @Test
+        @DisplayName("複数種別の指定（type=TEAM,FILE）: FILE は飛ばし、TEAM だけ返す")
+        void 複数種別の指定でもFILEは飛ばす() throws Exception {
+            Long team = privateTeam("CM-" + kw);
+            Long me = viewer("cm-me");
+            teamMember(me, team);
+            teamFile(team, me, kw + " 閉鎖中の複数.pdf");
+
+            JsonNode body = search(me, Map.of("q", kw, "type", "TEAM,FILE"));
+            assertThat(resultTypes(body)).doesNotContain(FILE);
+            assertThat(typeCountKeys(body)).doesNotContain(FILE).contains("TEAM");
+        }
+
+        @Test
+        @DisplayName("サジェスト: FILE の候補もファイル名も出ない")
+        void サジェストにFILEが出ない() throws Exception {
+            Long team = privateTeam("CS-" + kw);
+            Long me = viewer("cs-me");
+            teamMember(me, team);
+            String fileName = kw + " 閉鎖中の候補.pdf";
+            teamFile(team, me, fileName);
+
+            JsonNode body = suggest(me, kw);
+            for (JsonNode item : body.path("data").path("suggestions")) {
+                assertThat(item.path("type").asText()).isNotEqualTo(FILE);
+                assertThat(item.path("text").asText()).isNotEqualTo(fileName);
+            }
+        }
+
+        @Test
+        @DisplayName("表示版: 概要・詳細ビューの応答に X-Extended-Scope-View: CLOSED と Cache-Control: private, no-store を付ける（FE が開閉の食い違いを知る）")
+        void 閉鎖中の応答の表示版はCLOSED() throws Exception {
+            Long me = viewer("cv-me");
+            for (Map<String, String> params : List.of(Map.of("q", kw), Map.of("q", kw, "type", FILE))) {
+                MockHttpServletResponse response = searchResponse(me, params);
+                assertThat(response.getHeader(ExtendedScopeView.HEADER_NAME)).as("%s の表示版", params).isEqualTo("CLOSED");
+                assertThat(response.getHeader("Cache-Control")).as("%s の Cache-Control", params).isEqualTo("private, no-store");
+            }
+        }
+    }
+
+    /** 開放中（自動テストの既定）は従来どおり FILE を返す（閉鎖の対照）。 */
+    @Nested
+    @DisplayName("陣 A4-7 T14: 開放中は FILE を返す（閉鎖の対照）")
+    class ExtendedScopeOpen {
+
+        @Test
+        @DisplayName("概要・詳細ビューとも FILE の結果・件数・キーが出る")
+        void 開放中はFILEが出る() throws Exception {
+            Long team = privateTeam("OP-" + kw);
+            Long me = viewer("op-me");
+            teamMember(me, team);
+            Long file = teamFile(team, me, kw + " 開放中の資料.pdf");
+
+            JsonNode overview = search(me, kw);
+            assertThat(typeCountKeys(overview)).containsExactlyInAnyOrderElementsOf(ALL_TYPES);
+            assertVisible(overview, FILE, file, 1);
+            JsonNode detail = search(me, kw, FILE);
+            assertVisible(detail, FILE, file, 1);
+            assertThat(detail.path("meta").path("total").asLong()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("表示版: 概要・詳細ビューの応答に X-Extended-Scope-View: OPEN を付ける")
+        void 開放中の応答の表示版はOPEN() throws Exception {
+            Long me = viewer("ov-me");
+            for (Map<String, String> params : List.of(Map.of("q", kw), Map.of("q", kw, "type", FILE))) {
+                MockHttpServletResponse response = searchResponse(me, params);
+                assertThat(response.getHeader(ExtendedScopeView.HEADER_NAME)).as("%s の表示版", params).isEqualTo("OPEN");
+                assertThat(response.getHeader("Cache-Control")).as("%s の Cache-Control", params).isEqualTo("private, no-store");
+            }
         }
     }
 

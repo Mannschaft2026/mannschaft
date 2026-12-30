@@ -336,8 +336,10 @@ class ShiftSwapApprovalAssignmentContractIT extends ShiftSwapApprovalTestSupport
     void AC15_未認証と同チーム一般とSUPPORTERと越境管理者は担当履歴不変() throws Exception {
         Long swap = accepted(slot(List.of(a), ShiftScheduleStatus.PUBLISHED), a, b);
         denied(null, swap, "APPROVE", 401, null);
+        // a は依頼者本人（一般メンバー）。CMP-261224-1608（Q1 A′）: 本人の承認/却下は実在を知っているので 403 のまま。
         denied(a, swap, "APPROVE", 403, "COMMON_002");
-        denied(actors.get("SUPPORTER"), swap, "APPROVE", 403, "COMMON_002");
+        // CMP-261224-1608: SUPPORTER は依頼を閲覧できないので、所属者向けの 403 ではなく不在の依頼と同じ 404。
+        denied(actors.get("SUPPORTER"), swap, "APPROVE", 404, "SHIFT_005");
         denied(actors.get("OTHER_TEAM_ADMIN"), swap, "APPROVE", 404, "SHIFT_005");
         denied(actors.get("OTHER_TENANT_ADMIN"), swap, "APPROVE", 404, "SHIFT_005");
     }
@@ -359,15 +361,16 @@ class ShiftSwapApprovalAssignmentContractIT extends ShiftSwapApprovalTestSupport
     }
 
     @Test
-    void AC15_在籍の無いuserRolesだけの管理者は承認できず403で担当は変わらない() throws Exception {
-        // CMP-261125-2114: ADMIN でも在籍中でなければシフト管理の権限を持たない（同チーム所属扱いの 403）。
+    void AC15_在籍の無いuserRolesだけの管理者は承認できず不在と同じ404で担当は変わらない() throws Exception {
+        // CMP-261125-2114: ADMIN でも在籍中でなければシフト管理の権限を持たない。
+        // CMP-261224-1608（Q2 a）: 依頼を閲覧できないので、所属者向けの 403 ではなく不在の依頼と同じ 404。
         Long slot = slot(List.of(a), ShiftScheduleStatus.PUBLISHED);
         Long swap = accepted(slot, a, b);
         inTx(() -> {
             em.createNativeQuery("DELETE FROM memberships WHERE user_id=:id").setParameter("id", admin).executeUpdate();
             return null;
         });
-        denied(admin, swap, "APPROVE", 403, "COMMON_002");
+        denied(admin, swap, "APPROVE", 404, "SHIFT_005");
         assertThat(assigned(slot)).containsExactly(a);
     }
 

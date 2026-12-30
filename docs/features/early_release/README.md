@@ -360,7 +360,7 @@
 
 | 区分 | 対象 |
 |---|---|
-| 応答ヘッダだけ（GET。`Cache-Control: no-store`） | team・org の `/modules`・`/modules/catalog`、通知種別の一覧、`GET /api/v1/permissions`、権限グループの一覧（team・org・admin）、既定権限の GET、`/feature-display-policies` の GET |
+| 応答ヘッダだけ（GET。`Cache-Control: no-store`） | team・org の `/modules`・`/modules/catalog`、通知種別の一覧、`GET /api/v1/permissions`、権限グループの一覧（team・org・admin）、既定権限の GET、`/feature-display-policies` の GET、横断検索 `GET /api/v1/search`（T14） |
 | 要求ヘッダは任意（送られたら照合） | 権限グループの作成・複製・割当（admin の単件割当・解除を含む）、既定権限の PUT、通知種別の一括 PUT、`/feature-display-policies` の PUT |
 | 要求ヘッダは必須 | 権限グループの更新（team PATCH・org PATCH・admin PUT） |
 
@@ -392,6 +392,7 @@
 | ダッシュボード | 容量カードを描かず使用量 API も呼ばない。「チームを探す」の説明はサポーターに触れない文言 | FE（T5） |
 | チーム基本情報 | 予約の補足を出さない | FE（T8b） |
 | 組織の翻訳管理画面 | 範囲外ルートとして閉じる。閉鎖中は閉鎖の表示（404）、閉鎖状態の取得に失敗したときは取得失敗のエラー画面（503） | T6 |
+| 横断検索（`/search`・ヘッダーの検索候補） | 範囲外の種別（FILE＝ファイル共有）を結果・件数・`typeCounts` のキー・`meta.total`・サジェストから外す（Contributor を呼ばない。`type=FILE` の指定は 0 件）。FE は開放が確かめられたときだけ「ファイル」のタブ・結果カード・タイムアウトの種別名を出す（[F04.6](../F04.6_search.md)） | BE・FE（T14） |
 
 FE の公開フラグが未取得・取得失敗のとき、BE が絞る一覧は応答の表示版に従い（公開フラグは取り直す）、FE だけで出し分ける要素は隠す。ご利用ガイドは、公開フラグと表示版の両方が開放でなければ開放側の案内を出さない。
 
@@ -425,6 +426,7 @@ FE の公開フラグが未取得・取得失敗のとき、BE が絞る一覧�
 - 番人が T9 で「要対応」と報告した、閉鎖中も表示される範囲外の文言 9 件は T12 で直した。開放中（`closureState` が `open`）は従来の文言のまま、閉鎖中・未取得・取得失敗は範囲外の語を含まない閉鎖用の文言に差し替える（管理コンソールの見出しの説明 `adminConsole.{team,organization}.subtitle_closed`・承認待ちカードの説明 `adminConsole.cards.approvals.desc_closed`・サイドバーと機能の表示設定のガイドの項目名 `teamSidebar.item.guide_closed`／`orgSidebar.guide_closed`（サイドバーの項目は `SidebarItem.closedLabelKey`）・初期設定ダイアログの注記 `scopeGuide.setup.note_closed`・機能設定ガイドの制限の項目 `module_settings_guide.restrictions.closedItems.{paid,limit}`）。チームの公開範囲変更の確認ダイアログにある、ファイル共有・サイネージのトークン無効化の注意書きは範囲外だけの説明なので、閉鎖中・未取得・取得失敗では出さない。番人は閉鎖中に描画されるかまでは見ないので、9 行は台帳に残し、理由欄を「開放中だけ使う文言」「閉鎖中・未取得・取得失敗は描画しない」に書き直した。試験は各部品の `*.closure.spec.ts`（`ModuleSettingsGuideContent`・`ScopeSidebarGuide`・`pages/teams/[slug]/admin/index`・`MemberPermissionSetupDialog`）と `TeamDetailInfo.visibility.spec.ts`・`FeatureDisplaySettingsPanel.spec.ts`。
 - 実機 E2E（A47R-09a・A47R-15）で見つかった、閉鎖中も表示される範囲外の文言 2 件は T13 で直した（開放中は従来の文言、閉鎖中・未取得・取得失敗は閉鎖用の文言。6 言語）。権限グループ作成ダイアログ（チーム・組織・運営の権限グループ画面が共用する `TeamPermissionGroupFormDialog`）の「メンバー向けのグループ」の注記 `teamAffiliations.group_form.member_group_notice_closed`（既定の権限の例から「ファイル」を外す。表示版の食い違いも閉鎖側）と、サポート閲覧の使い方の「できないこと」`supportAccess.help.limits.body_closed`（「決済の操作」を外す）。試験は `TeamPermissionGroupFormDialog.closure.spec.ts`・`SupportAccessHelpDialog.closure.spec.ts`。
   - **番人の取りこぼし（T13 で是正）**: 前者のキーが凍結台帳に無かったのは、範囲外の語（`WORDS`）の「ファイル」をファイル共有の複合語（ファイル共有・共有ファイル・ファイル管理 など）に限り、単独の「ファイル」を「添付ファイルは範囲内」として採っていなかったため（「スケジュール・ファイル・投稿の管理」のような機能名の列挙を拾えない）。単独の「ファイル」を範囲外の語に足し、範囲内の複合語（添付ファイル・ファイル添付・画像／動画ファイル・ファイルを選択・ファイル名・ファイル形式・ファイルサイズ・ログファイル・関連ファイル・プロファイル）は `WORD_EXCLUSIONS` に置き、語の出現がその内側にあるときだけ数えない（出現の位置で判定し、文字列から先に消さない。除外語に重なる範囲外の複合語「共有ファイルを選択」の「共有ファイル」は消えない。Codex 検分 P2）。複合語に含まれる短い語は複合語の外に現れたときだけ数える（`words_in`）。これで新たに 12 行（531 → 543 行）を拾い、台帳に理由つきで載せた。閉鎖中に範囲内画面で描画されうるのは横断検索の種別名 `globalSearch.types.FILE` で、BE の `SharedFileSearchContributor`（範囲外の filesharing）に閉鎖の判定が無いため「要確認」として残した（BE 側の閉鎖が要る）。サイドバーの項目は閉鎖中に出さず、LP は既存の LP の行と同じ扱い、`scopeGuide.team.qa1Answer` は T5 の `_closed` がある。掲示板の添付・ストレージのファイル数は範囲内の語。再発防止は `test_scope_out_mentions.py` の `WordsInTest` と `test_ファイル単独の言及も拾う_列挙の中の機能名`。
+- **T14（横断検索の範囲外の種別）**: T13 の実機で、横断検索の `SharedFileSearchContributor`（範囲外の filesharing）に閉鎖の判定が無く、閉鎖中もファイル共有の結果・件数を返すことが分かった（返せば範囲内の検索画面に「ファイル」のタブ・結果カードが出る）。全 Contributor 9 件を範囲表と照合し、範囲外は FILE（filesharing）だけ（POST＝timeline・MESSAGE＝chat・THREAD＝bulletin・ARTICLE＝cms・USER＝auth・TEAM＝team・ORGANIZATION＝organization・ACTIVITY＝activity は範囲内）。範囲外の印は `search/SearchType#isExtendedScope()` の 1 か所に寄せ、`GlobalSearchQueryService` が要求ごとに表示版 `ExtendedScopeView#current()` を 1 回読んで、閉鎖中は範囲外の種別の Contributor を呼ばず結果・件数・`typeCounts` のキー・サジェストから外す。番人 `SearchTypeExtendedScopeTest` が、本番の全 Contributor の所属パッケージの範囲内外（`scope-in.txt`）と担当種別の印の一致を確かめる（範囲外のパッケージに Contributor を足して印を付け忘れると赤）。FE は種別の一覧を `types/search.ts` に持つため、`useSearchContentTypes`（`EXTENDED_SCOPE_CONTENT_TYPES`）で `closureState` が `open` のときだけ範囲外の種別を出す。検索画面は、要求と開閉から「今ほしい検索の鍵」（検索語・実効の種別・ページ）を導く。表示は、その鍵の結果のときだけ出す。URL・開閉・「戻る」・失敗後の遷移は、鍵の変化を見る 1 本の監視で扱う。URL の `type=FILE` は閉鎖状態では書き換えない。URL へは応答の到着時点で最新の要求を書き戻す。語の検証と種別の指定は分けて持つ（q 無しの `?type=FILE` からの送信も FILE。検証を通らない候補は出さない）。利用者の操作（送信・タブ・候補選択・ページ送り）は、表示中の結果をそのまま使う場合も含めて、その場で URL を最新の要求へ同期する。最小文字数はコードポイントで数える（BE と同じ）。`GET /api/v1/search` を表示版の対象（応答ヘッダだけ）に加え、FE は検索を始めたときの開閉と食い違う応答を捨てて `syncClosure` で公開フラグを取り直し、検索し直す（取り直しても食い違えば 1 回で打ち切って失敗を知らせる。サジェストは範囲内の種別しか返さないので対象外）。状態と遷移の総当たりは `tests/unit/pages/search/state-machine.spec.ts`、表示版の食い違いの全組み合わせは `tests/unit/pages/search/view-sync.spec.ts`。試験は `GlobalSearchFileVisibilityIT` の `ExtendedScopeClosure`／`ExtendedScopeOpen`（表示版ヘッダを含む）と `tests/unit/pages/search/closure.spec.ts`。
 - 実機 E2E・アリシゼーションは未実施。
 - Cloudflare が応答ヘッダ `X-Extended-Scope-View` を転送することは、本番が未構築のため未確認。
 

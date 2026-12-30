@@ -176,6 +176,11 @@ describe('運営のメンテナンス予定', () => {
     expect(hint()).toBe(DESCRIPTIONS.ja[0])
   })
 
+  it.each(MAINTENANCE_MODES.map((mode, i) => [mode, DESCRIPTIONS.ja[i]!] as const))('編集画面でも、%s の予定のモードの説明が欄の下に出る', async (mode, description) => {
+    await openEdit({ ...BASE, mode })
+    expect(document.querySelector('#maintenance-mode-description')?.textContent?.trim()).toBe(description)
+  })
+
   it('画面が知らないモードの予定を編集しても、訳のキーを説明として出さない', async () => {
     await openEdit({ ...BASE, mode: 'PARTIAL' })
     expect(document.querySelector('#maintenance-mode-description')).toBeNull()
