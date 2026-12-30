@@ -86582,6 +86582,7 @@ export interface components {
         };
         MetricSummary: {
             achievementRate?: number;
+            aggregatedValue?: number;
             aggregationType?: string;
             changeRate?: number;
             latestRecord?: components["schemas"]["LatestRecord"];

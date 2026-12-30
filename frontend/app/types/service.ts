@@ -27,6 +27,12 @@ export interface ServiceRecordResponse {
   createdAt: NonNullable<ServiceRecordWire['createdAt']>
 }
 
+/** 記録の一覧の 1 ページ分。 */
+export interface ServiceRecordPage {
+  data: ServiceRecordResponse[]
+  meta: Required<components['schemas']['PageMeta']>
+}
+
 export type CreateServiceRecordRequest = components['schemas']['CreateServiceRecordRequest'] & {
   title: string
   status: ServiceRecordStatus
