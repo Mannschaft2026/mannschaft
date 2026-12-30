@@ -219,6 +219,43 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             nativeQuery = true)
     long countActiveUserById(@Param("userId") Long userId);
 
+    /**
+     * 有効な利用者（{@link #countActiveUserById} と同じ条件）の、チームのロール名（CMP-261224-1608）。
+     * {@code isActiveUser} ＋ {@link #findByUserIdAndTeamId} ＋ roles の主キー読みを 1 本にしたもの。user_roles はスコープごとに
+     * 1 行（{@code uq_user_roles_user_scope}）。行が無い・利用者が無効なら空。
+     */
+    @Query(value = "SELECT r.name FROM user_roles ur "
+            + "JOIN roles r ON r.id = ur.role_id "
+            + "JOIN users u ON u.id = ur.user_id "
+            + "WHERE ur.user_id = :userId AND ur.team_id = :teamId "
+            + "AND u.deleted_at IS NULL AND u.status = 'ACTIVE'",
+            nativeQuery = true)
+    Optional<String> findActiveUserRoleNameInTeam(@Param("userId") Long userId, @Param("teamId") Long teamId);
+
+    /**
+     * 当該スコープの在籍中（{@code left_at IS NULL}）の所属ロール種別（MEMBER / SUPPORTER）を 1 本で返す（CMP-261224-1608）。
+     * 在籍の条件は {@code MembershipRepository#existsActiveByUserAndScope}・{@code #existsActiveByUserAndScopeAndRoleKind}
+     * （{@code AccessControlService#isMember}・{@code #isSupporter}）と同じ。在籍と SUPPORTER であることを同じ読み取りから
+     * 判定するための照会で、本リポジトリの他の在籍判定（{@link #existsByUserIdAndTeamId} など）と同じく memberships を native で読む
+     * （role ドメインの認可の実装から membership の Repository へ依存しない。D-5・D-3T）。
+     */
+    @Query(value = "SELECT DISTINCT m.role_kind FROM memberships m "
+            + "WHERE m.user_id = :userId AND m.scope_type = :scopeType AND m.scope_id = :scopeId "
+            + "AND m.left_at IS NULL",
+            nativeQuery = true)
+    List<String> findActiveMembershipRoleKinds(
+            @Param("userId") Long userId, @Param("scopeType") String scopeType, @Param("scopeId") Long scopeId);
+
+    /** {@link #findActiveUserRoleNameInTeam} の組織版（CMP-261224-1608）。 */
+    @Query(value = "SELECT r.name FROM user_roles ur "
+            + "JOIN roles r ON r.id = ur.role_id "
+            + "JOIN users u ON u.id = ur.user_id "
+            + "WHERE ur.user_id = :userId AND ur.organization_id = :organizationId "
+            + "AND u.deleted_at IS NULL AND u.status = 'ACTIVE'",
+            nativeQuery = true)
+    Optional<String> findActiveUserRoleNameInOrganization(
+            @Param("userId") Long userId, @Param("organizationId") Long organizationId);
+
     /** 退会と支払いを直列化し、現在も操作できるアカウントだけを返す。 */
     @Query(value = "SELECT u.id FROM users u "
             + "WHERE u.id = :userId AND u.deleted_at IS NULL AND u.status = 'ACTIVE' FOR UPDATE", nativeQuery = true)

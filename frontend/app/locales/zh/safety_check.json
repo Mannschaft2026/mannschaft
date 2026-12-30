@@ -2,6 +2,10 @@
   "safetyCheck": {
     "title": "安全确认",
     "load_failed": "获取安全确认失败",
+    "scope_type": {
+      "TEAM": "团队",
+      "ORGANIZATION": "组织"
+    },
     "start": "发起安全确认",
     "drill": "【演练】",
     "active": "进行中",

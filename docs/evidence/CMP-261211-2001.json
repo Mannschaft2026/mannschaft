@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261211-2001",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 5650,
+    "sha": "2c23550123dd14f7a96a6b375304fca794c394d3"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "mainの対象試験が全件成功",
+      "tests": [
+        {
+          "name": "teamAccessShellAll.spec.ts",
+          "evidence": "frontend/tests/unit/pages/teamAccessShellAll.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "mainのfrontend-ci pushが成功",
+      "tests": [
+        {
+          "name": "frontend-ci push 52406348117",
+          "evidence": "docs/evidence/CMP-261211-2001-review.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48810310190
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261211-2001-review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "単体試験のモックのみを変更し画面やAPIの動作は変更していない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テストの依存を代替する変更のみで利用者の操作に変更がない"
+    }
+  },
+  "regressions": [
+    {
+      "description": "チーム画面試験でのモック欠落を検出する",
+      "test": "frontend/tests/unit/pages/teamAccessShellAll.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261211-2001-review.md",
+      "greenEvidence": "docs/evidence/CMP-261211-2001-review.md"
+    }
+  ]
+}

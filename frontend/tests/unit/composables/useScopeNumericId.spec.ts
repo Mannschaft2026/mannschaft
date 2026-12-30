@@ -81,4 +81,23 @@ describe('useScopeNumericId', () => {
     expect(getOrganization).not.toHaveBeenCalled()
     expect(getTeam).not.toHaveBeenCalled()
   })
+
+  it('ID と正式名を一緒に返し、ID だけの解決と合わせても詳細の取得は1回', async () => {
+    getTeam.mockResolvedValue({ data: { numericId: 11, basicInfo: { name: '青空FC' } } })
+    getOrganization.mockResolvedValue({ data: { numericId: 22, basicInfo: { name: '青空協会' } } })
+    const { resolveScopeNumericId, resolveScopeNumericIdAndName } = useScopeNumericId()
+    expect(await resolveScopeNumericIdAndName('TEAM', 'x')).toEqual({ id: 11, name: '青空FC' })
+    expect(await resolveScopeNumericId('TEAM', 'x')).toBe(11)
+    expect(await resolveScopeNumericIdAndName('ORGANIZATION', 'x')).toEqual({ id: 22, name: '青空協会' })
+    expect(getTeam).toHaveBeenCalledTimes(1)
+    expect(getOrganization).toHaveBeenCalledTimes(1)
+  })
+
+  it('名前が無い応答と数値の指定では name は null（数値は API を呼ばない）', async () => {
+    getTeam.mockResolvedValue({ data: { numericId: 11 } })
+    const { resolveScopeNumericIdAndName } = useScopeNumericId()
+    expect(await resolveScopeNumericIdAndName('TEAM', 'x')).toEqual({ id: 11, name: null })
+    expect(await resolveScopeNumericIdAndName('TEAM', 7)).toEqual({ id: 7, name: null })
+    expect(getTeam).toHaveBeenCalledTimes(1)
+  })
 })
