@@ -4231,5 +4231,42 @@
     "reloaded": "The available features have changed, so the screen was reloaded. Please check the content and try again.",
     "resynced_retry": "The latest data has been reloaded. Please try the operation again.",
     "resync_failed": "The latest data could not be reloaded, so nothing was sent. Please wait a moment and try again."
+  },
+  "moduleEvents": {
+    "title": "Quarantined events",
+    "description": "Review events with automatic replay stopped and resume one event at a time with a recorded reason.",
+    "safety": "Before resuming, verify that the cause is fixed and the business operation is safe to repeat. Do not resume only to clear an alert.",
+    "privateReason": "Describe the fix verification. Do not include personal data, secrets, event payloads, or full exception text.",
+    "reason": "Reason for resuming",
+    "reasonHint": "1–500 characters after trimming leading and trailing whitespace.",
+    "reasonRequired": "Enter a reason for resuming.",
+    "reasonMax": "Use no more than 500 characters.",
+    "resumeTitle": "Resume this event",
+    "resume": "Record reason and resume",
+    "cancel": "Cancel",
+    "recheck": "Check the list again",
+    "noLongerListed": "This event is no longer on the current quarantine list. Check the business state and close this dialog.",
+    "accepted": "Resume request accepted.",
+    "acceptedHint": "This does not confirm business recovery. After normal replay, check monitoring, notifications, and the actual business outcome.",
+    "reload": "Reload list",
+    "empty": "There are no quarantined events.",
+    "total": "Quarantined events: {count}",
+    "unavailable": "Not recorded",
+    "publicationId": "Publication ID",
+    "eventType": "Event type",
+    "listenerId": "Listener ID",
+    "failureCode": "Failure code",
+    "publicationDate": "Published at",
+    "lastAttemptAt": "Last attempt",
+    "quarantinedAt": "Quarantined at",
+    "retryCount": "Retry count",
+    "failures": {
+      "400": "Check the reason and other input. Check the list again before resubmitting.",
+      "401": "Authentication could not be confirmed. Check your login and the list before trying again.",
+      "403": "You do not have permission to resume. Check your access and the list.",
+      "404": "The event was not found. Check the list and business state again.",
+      "409": "The event state changed or another operation conflicted. Check the list and business state again.",
+      "unknown": "Acceptance could not be confirmed. Avoid repeated submissions; check the list and business state before trying again."
+    }
   }
 }

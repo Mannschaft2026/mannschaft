@@ -6,6 +6,15 @@ import { useFeatureFlagStore } from '~/stores/featureFlags'
 import { GATE_ROUTE_MAP, type ClosureState } from '~/constants/featureGates'
 
 describe('システム管理メニューの通常導線', () => {
+  it('閉鎖状態が未取得でも隔離イベント管理へ進める', async () => {
+    setGates('unknown')
+    const { $i18n } = useNuxtApp()
+    await $i18n.setLocale('ja')
+    const wrapper = await mountSuspended(SystemAdminQuickLinks)
+    const links = wrapper.findAll('a[href="/system-admin/module-events"]')
+    expect(links).toHaveLength(1)
+    expect(links[0]!.text()).toBe('隔離イベント管理')
+  })
   it('既存のメール送信管理タイトルからoutboxへ進める', async () => {
     const { $i18n } = useNuxtApp()
     await $i18n.setLocale('ja')

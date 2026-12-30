@@ -4231,5 +4231,42 @@
     "reloaded": "Die verfügbaren Funktionen haben sich geändert, daher wurde die Ansicht neu geladen. Bitte prüfen Sie den Inhalt und versuchen Sie es erneut.",
     "resynced_retry": "Die neuesten Daten wurden neu geladen. Bitte führen Sie den Vorgang erneut aus.",
     "resync_failed": "Die neuesten Daten konnten nicht neu geladen werden, daher wurde nichts gesendet. Bitte versuchen Sie es in Kürze erneut."
+  },
+  "moduleEvents": {
+    "title": "Ereignisse in Quarantäne",
+    "description": "Prüfen Sie Ereignisse mit angehaltener automatischer Wiederholung und setzen Sie einzelne Ereignisse mit dokumentiertem Grund fort.",
+    "safety": "Prüfen Sie vor dem Fortsetzen, ob die Ursache behoben ist und der Geschäftsvorgang sicher wiederholt werden kann. Setzen Sie nicht nur zum Löschen einer Warnung fort.",
+    "privateReason": "Beschreiben Sie die Prüfung der Fehlerbehebung. Geben Sie keine personenbezogenen Daten, Geheimnisse, Ereignisinhalte oder vollständigen Ausnahmetexte ein.",
+    "reason": "Grund für das Fortsetzen",
+    "reasonHint": "1 bis 500 Zeichen nach Entfernen führender und abschließender Leerzeichen.",
+    "reasonRequired": "Geben Sie einen Grund ein.",
+    "reasonMax": "Verwenden Sie höchstens 500 Zeichen.",
+    "resumeTitle": "Dieses Ereignis fortsetzen",
+    "resume": "Grund speichern und fortsetzen",
+    "cancel": "Abbrechen",
+    "recheck": "Liste erneut prüfen",
+    "noLongerListed": "Dieses Ereignis steht nicht mehr in der aktuellen Quarantäneliste. Prüfen Sie den Geschäftszustand und schließen Sie diesen Dialog.",
+    "accepted": "Anforderung zum Fortsetzen angenommen.",
+    "acceptedHint": "Dies bestätigt keine Wiederherstellung des Geschäftsvorgangs. Prüfen Sie nach der normalen Wiederholung Überwachung, Benachrichtigungen und das tatsächliche Ergebnis.",
+    "reload": "Liste neu laden",
+    "empty": "Keine Ereignisse in Quarantäne.",
+    "total": "Ereignisse in Quarantäne: {count}",
+    "unavailable": "Nicht erfasst",
+    "publicationId": "Veröffentlichungs-ID",
+    "eventType": "Ereignistyp",
+    "listenerId": "Listener-ID",
+    "failureCode": "Fehlercode",
+    "publicationDate": "Veröffentlicht am",
+    "lastAttemptAt": "Letzter Versuch",
+    "quarantinedAt": "In Quarantäne seit",
+    "retryCount": "Wiederholungsanzahl",
+    "failures": {
+      "400": "Prüfen Sie Grund und Eingaben. Prüfen Sie die Liste vor dem erneuten Senden.",
+      "401": "Die Authentifizierung konnte nicht bestätigt werden. Prüfen Sie Anmeldung und Liste vor einem weiteren Versuch.",
+      "403": "Sie dürfen dieses Ereignis nicht fortsetzen. Prüfen Sie Berechtigungen und Liste.",
+      "404": "Das Ereignis wurde nicht gefunden. Prüfen Sie Liste und Geschäftszustand erneut.",
+      "409": "Der Ereigniszustand hat sich geändert oder ein Konflikt ist aufgetreten. Prüfen Sie Liste und Geschäftszustand erneut.",
+      "unknown": "Die Annahme konnte nicht bestätigt werden. Senden Sie nicht wiederholt; prüfen Sie Liste und Geschäftszustand vor einem weiteren Versuch."
+    }
   }
 }

@@ -494,6 +494,8 @@ DELETE	/api/v1/teams/{teamPublicId}/members/{memberUserId}/calendar-color	in	mem
 PATCH	/api/v1/teams/{teamPublicId}/members/{memberUserId}/calendar-color	in	membership	TeamMemberCalendarColorController		2
 GET	/api/v1/mentions	in	mention	MentionController		2
 POST	/api/v1/mentions/{id}/read	in	mention	MentionController		1
+GET	/api/v1/system-admin/module-events	in	moduleevent	SystemAdminModuleEventController		1
+POST	/api/v1/system-admin/module-events/{publicationId}/resume	in	moduleevent	SystemAdminModuleEventController		1
 GET	/api/v1/settings/nav	in	navsettings	NavSettingsController		6
 PUT	/api/v1/settings/nav	in	navsettings	NavSettingsController		1
 GET	/api/v1/system-admin/nav-features	in	navsettings	SystemAdminNavFeaturesController		1

@@ -4231,5 +4231,42 @@
     "reloaded": "Las funciones disponibles han cambiado, así que se ha vuelto a cargar la pantalla. Revise el contenido e inténtelo de nuevo.",
     "resynced_retry": "Se han vuelto a cargar los datos más recientes. Repita la operación.",
     "resync_failed": "No se han podido volver a cargar los datos más recientes, así que no se ha enviado nada. Espere un momento e inténtelo de nuevo."
+  },
+  "moduleEvents": {
+    "title": "Eventos en cuarentena",
+    "description": "Revise los eventos cuya repetición automática está detenida y reanúdelos de uno en uno registrando un motivo.",
+    "safety": "Antes de reanudar, compruebe que la causa se ha corregido y que es seguro repetir la operación. No reanude solo para eliminar una alerta.",
+    "privateReason": "Describa la verificación de la corrección. No incluya datos personales, secretos, cargas de eventos ni el texto completo de excepciones.",
+    "reason": "Motivo de reanudación",
+    "reasonHint": "De 1 a 500 caracteres sin espacios iniciales ni finales.",
+    "reasonRequired": "Introduzca un motivo de reanudación.",
+    "reasonMax": "No supere los 500 caracteres.",
+    "resumeTitle": "Reanudar este evento",
+    "resume": "Registrar motivo y reanudar",
+    "cancel": "Cancelar",
+    "recheck": "Volver a comprobar la lista",
+    "noLongerListed": "Este evento ya no está en la lista de cuarentena actual. Compruebe el estado de la operación y cierre este diálogo.",
+    "accepted": "Solicitud de reanudación aceptada.",
+    "acceptedHint": "Esto no confirma la recuperación de la operación. Tras la repetición normal, compruebe la supervisión, las notificaciones y el resultado real.",
+    "reload": "Recargar lista",
+    "empty": "No hay eventos en cuarentena.",
+    "total": "Eventos en cuarentena: {count}",
+    "unavailable": "Sin registrar",
+    "publicationId": "ID de publicación",
+    "eventType": "Tipo de evento",
+    "listenerId": "ID del receptor",
+    "failureCode": "Código de fallo",
+    "publicationDate": "Fecha de publicación",
+    "lastAttemptAt": "Último intento",
+    "quarantinedAt": "Fecha de cuarentena",
+    "retryCount": "Número de reintentos",
+    "failures": {
+      "400": "Compruebe el motivo y los datos introducidos. Revise la lista antes de volver a enviar.",
+      "401": "No se pudo confirmar la autenticación. Compruebe su sesión y la lista antes de reintentar.",
+      "403": "No tiene permiso para reanudar. Compruebe sus permisos y la lista.",
+      "404": "No se encontró el evento. Compruebe de nuevo la lista y el estado de la operación.",
+      "409": "El estado del evento cambió o hubo un conflicto. Compruebe de nuevo la lista y el estado de la operación.",
+      "unknown": "No se pudo confirmar la aceptación. Evite enviar repetidamente; compruebe la lista y el estado de la operación antes de reintentar."
+    }
   }
 }
