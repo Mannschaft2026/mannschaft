@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261213-2226",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 5756,
+    "sha": "7611b5bb4c8ac6847805902c8da905af232f3d4f"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "同じPRと実装SHAで公式の後続合格を照合した旧記録だけを除外する",
+      "tests": [
+        {
+          "name": "同一PR・head・suiteの後続の正式な台帳チェック成功だけが古い未完了チェックを置き換える",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "修正前後の検証記録",
+          "evidence": "docs/evidence/CMP-261213-2226-review.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49115890660
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261213-2226-review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "台帳検証器とその試験・ワークフローに閉じるため、利用者の画面・APIや操作の流れに変更がない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "台帳検証器とその試験・ワークフローに閉じるため、利用者の画面・APIや操作の流れに変更がない"
+    }
+  },
+  "regressions": [
+    {
+      "description": "同じPRと実装SHAで公式の後続合格を照合した旧記録だけを除外する",
+      "test": "scripts/completion-evidence.test.mjs",
+      "redEvidence": "docs/evidence/CMP-261213-2226-review.md",
+      "greenEvidence": "docs/evidence/CMP-261213-2226-review.md"
+    }
+  ]
+}

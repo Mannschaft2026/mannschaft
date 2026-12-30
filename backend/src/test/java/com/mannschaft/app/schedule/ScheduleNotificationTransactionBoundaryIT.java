@@ -16,7 +16,6 @@ import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -37,7 +36,7 @@ import static org.awaitility.Awaitility.await;
  *
  * <h2>何を実証するテストか</h2>
  * <p>「通知の永続化が<b>実際に失敗しても</b>業務処理はコミットされたままである」ことを、
- * 実 DB の制約違反で確かめる。是正前はいずれの経路も業務トランザクションの内側で通知を
+ * 実 DB の INSERT エラーで確かめる。是正前はいずれの経路も業務トランザクションの内側で通知を
  * INSERT していたため、この失敗が rollback-only を残して業務側ごと巻き戻っていた。</p>
  *
  * <h2>モック例外では再現できない。だから実 DB 障害を注入する</h2>
@@ -45,11 +44,10 @@ import static org.awaitility.Awaitility.await;
  * {@code NotificationHelper#notifyAllPreAuthorized} → {@code NotificationBulkFanoutService#insertAndDispatchChunk}
  * を通り、そこでチャンク失敗が {@code try/catch} で握られる。spy に {@code RuntimeException} を
  * 投げさせても catch に握られて終わり、テストは何も検証しないまま緑になる（＝偽の緑）。
- * そこで {@code notifications} テーブルへテスト側で CHECK 制約を張り、対象種別の INSERT だけを
- * <b>実 DB で失敗させる</b>。制約は {@code @AfterEach} で必ず落とすため他テストに影響しない。
- * CHECK 制約の付与・削除は MySQL の DDL であり暗黙コミットを伴うため、トランザクション外
- * （{@code @BeforeEach} / {@code @AfterEach}）で実行する
- * （手法は {@code NotificationCreditFreeQuotaAlertTransactionIT} と同型）。</p>
+ * そこで {@code notifications} に試験対象の予定・通知種別にだけ反応するトリガーを作り、
+ * INSERT の試行を非トランザクション表に記録してから MySQL エラーを発生させる。
+ * 試験はその記録を待ち、通知が保存されず業務データが確定したことを確認する。
+ * トリガーと記録表は {@code @AfterEach} で片付ける。</p>
  *
  * <h2>是正前の実測結果（見立てとの食い違いを隠さず残す）</h2>
  * <p>2026-09-05、是正前のコード（{@code ScheduleReminderNotificationListener} が素の
@@ -74,15 +72,15 @@ import static org.awaitility.Awaitility.await;
  * <h2>「配送経路が生きていること」も併せて測る</h2>
  * <p>AFTER_COMMIT へ移す是正の最大の失敗形は「巻き戻らなくなったが、通知が<b>そもそも発火しなく
  * なった</b>」である（イベントを publish する側にトランザクションが無いと AFTER_COMMIT リスナーは
- * 黙って捨てられる）。制約を張らない対照テストで、通知が実際に {@code notifications} へ
- * 現れることまで確かめる。</p>
+ * 黙って捨てられる）。トリガーの記録を待つことで、通知の INSERT が実際に MySQL へ
+ * 届いたことまで確かめる。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("Issue #2990 L8 schedule ドメインの通知トランザクション境界（実DB）")
 class ScheduleNotificationTransactionBoundaryIT extends AbstractMySqlIntegrationTest {
 
-    /** 本ロットで扱う通知種別の INSERT だけを実 DB で失敗させる CHECK 制約の名前。 */
-    private static final String BLOCK_CONSTRAINT = "chk_issue2990_l8_block_schedule_notify";
+    private static final String FAIL_TRIGGER = "issue2990_l8_schedule_notify_fail";
+    private static final String FAIL_PROBE = "issue2990_l8_schedule_notify_probe";
 
     @Autowired
     private PersonalScheduleReminderService personalScheduleReminderService;
@@ -115,32 +113,27 @@ class ScheduleNotificationTransactionBoundaryIT extends AbstractMySqlIntegration
     @MockitoBean
     private GoogleCalendarWebhookService googleCalendarWebhookService;
 
-    @BeforeEach
-    void blockNotificationInsert() {
-        // MySQL は CHECK 制約の追加時に「既存の全行」を検証する（違反行が1行でもあれば errno 3819 で
-        // ALTER 自体が失敗する）。Testcontainers の MySQL は同一 JVM 内のテストクラス間で共有され、
-        // 先に走った他クラスが SCHEDULE_REMINDER / SCHEDULE_ATTENDANCE_REQUEST の通知行を
-        // 残していることがあるため、制約を張る前にその2種を取り除く。
-        // 本 IT の関心は「この IT の中で通知 INSERT が起きたか」だけであり、
-        // 事前に存在した他クラスの残骸は測定対象ではない（制約自体がテーブル全体に効く以上、
-        // この区間をこの IT が占有することは元々の前提）。
-        jdbcTemplate.update("DELETE FROM notifications WHERE notification_type IN "
-                + "('SCHEDULE_REMINDER', 'SCHEDULE_ATTENDANCE_REQUEST')");
-
-        jdbcTemplate.execute("ALTER TABLE notifications ADD CONSTRAINT " + BLOCK_CONSTRAINT
-                + " CHECK (notification_type NOT IN ('SCHEDULE_REMINDER', 'SCHEDULE_ATTENDANCE_REQUEST'))");
+    private void blockNotificationInsert(long scheduleId, String notificationType) {
+        jdbcTemplate.execute("CREATE TABLE " + FAIL_PROBE + " (schedule_id BIGINT) ENGINE=MyISAM");
+        jdbcTemplate.execute("CREATE TRIGGER " + FAIL_TRIGGER + " BEFORE INSERT ON notifications FOR EACH ROW "
+                + "IF NEW.source_type = 'SCHEDULE' AND NEW.source_id = " + scheduleId
+                + " AND NEW.notification_type = '" + notificationType + "' THEN "
+                + "INSERT INTO " + FAIL_PROBE + " VALUES (NEW.source_id); "
+                + "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Issue #2990 notification failure'; END IF");
     }
 
     @AfterEach
     void unblockNotificationInsert() {
-        jdbcTemplate.execute("ALTER TABLE notifications DROP CHECK " + BLOCK_CONSTRAINT);
+        jdbcTemplate.execute("DROP TRIGGER IF EXISTS " + FAIL_TRIGGER);
+        jdbcTemplate.execute("DROP TABLE IF EXISTS " + FAIL_PROBE);
     }
 
     @Test
     @DisplayName("リマインド通知の永続化が実DBで失敗しても、リマインダーの送信済みマークはコミットされる")
     void 通知失敗でも個人予定リマインダーの送信済みマークは巻き戻らない() {
-        long userId = 970_000_000L + (System.nanoTime() % 1_000_000L);
+        long userId = insertUser("l8-reminder-" + System.nanoTime() + "@example.com", "L8 リマインド対象");
         Long scheduleId = insertPersonalSchedule(userId);
+        blockNotificationInsert(scheduleId, "SCHEDULE_REMINDER");
         Long reminderId = insertDueReminder(scheduleId);
 
         // 是正前はここで UnexpectedRollbackException（通知 INSERT の失敗が業務TXを汚染）。
@@ -153,9 +146,7 @@ class ScheduleNotificationTransactionBoundaryIT extends AbstractMySqlIntegration
                         + "（巻き戻ると次回実行でも同じリマインダーが due と判定され前へ進まない）")
                 .isTrue();
 
-        assertThat(countNotifications("SCHEDULE_REMINDER"))
-                .as("通知の INSERT は実DBの CHECK 制約で本当に失敗している（握りつぶしではない）")
-                .isZero();
+        awaitRejectedNotification(scheduleId, "SCHEDULE_REMINDER");
     }
 
     @Test
@@ -165,6 +156,7 @@ class ScheduleNotificationTransactionBoundaryIT extends AbstractMySqlIntegration
         long teamId = 980_000_000L + (System.nanoTime() % 1_000_000L);
         Long memberId = insertTeamMember(teamId, nonce);
         Long scheduleId = insertTeamSchedule(teamId, memberId);
+        blockNotificationInsert(scheduleId, "SCHEDULE_ATTENDANCE_REQUEST");
 
         assertThatCode(() -> scheduleAttendanceService.openAttendanceSolicitation(scheduleId))
                 .as("通知の永続化失敗が出欠募集の業務処理へ伝播してはならない")
@@ -177,14 +169,14 @@ class ScheduleNotificationTransactionBoundaryIT extends AbstractMySqlIntegration
                         + "（巻き戻ると誰にも出欠を訊けない状態に戻り、即時経路は再試行されない）")
                 .isPositive();
 
-        // 通知は AFTER_COMMIT + @Async のため、制約違反の試行が終わるのを待ってから 0 件を確認する。
-        await().atMost(10, TimeUnit.SECONDS).untilAsserted(() ->
-                assertThat(countNotifications("SCHEDULE_ATTENDANCE_REQUEST"))
-                        .as("通知の INSERT は実DBの CHECK 制約で本当に失敗している（握りつぶしではない）")
-                        .isZero());
+        awaitRejectedNotification(scheduleId, "SCHEDULE_ATTENDANCE_REQUEST");
     }
 
     // ---- フィクスチャ / ヘルパ ----
+
+    private Long insertUser(String email, String name) {
+        return transactionTemplate.execute(tx -> ScheduleCommentTestFixtures.insertUser(em, email, name));
+    }
 
     private Long insertPersonalSchedule(long userId) {
         LocalDateTime start = LocalDateTime.now().plusMinutes(10).withNano(0);
@@ -257,9 +249,17 @@ class ScheduleNotificationTransactionBoundaryIT extends AbstractMySqlIntegration
                 tx -> personalScheduleReminderRepository.findById(reminderId).orElseThrow().getNotified()));
     }
 
-    private Long countNotifications(String notificationType) {
-        return jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM notifications WHERE notification_type = ?",
-                Long.class, notificationType);
+    private void awaitRejectedNotification(long scheduleId, String notificationType) {
+        await().atMost(10, TimeUnit.SECONDS).untilAsserted(() ->
+                assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM " + FAIL_PROBE + " WHERE schedule_id = ?", Long.class, scheduleId))
+                        .as("対象の通知 INSERT が MySQL のトリガーに到達した")
+                        .isPositive());
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM notifications
+                WHERE source_type = 'SCHEDULE' AND source_id = ? AND notification_type = ?
+                """, Long.class, scheduleId, notificationType))
+                .as("対象の通知は保存されない")
+                .isZero();
     }
 }
