@@ -1,4 +1,4 @@
-import { api, attackBody, EMAILS, login, must, ORG, saveSessions, TEAM, TOC_BODY, writeWorld, type Session, type Who, type World } from './cmp261227-0406-world'
+import { api, attackBody, EMAILS, login, must, ORG, saveSessions, stackedBody, TEAM, TOC_BODY, wideBody, writeWorld, type Session, type Who, type World } from './cmp261227-0406-world'
 
 interface Seal { sealId: number }
 
@@ -10,7 +10,7 @@ export default async function globalSetup(): Promise<void> {
   const run = Date.now().toString(36)
   const adminId = sessions.admin!.userId
   const world: World = {
-    run, cleanup: [], posts: {}, previewToken: '', kb: { team: 0, org: 0 }, threads: { team: 0, org: 0 }, activity: 0,
+    run, cleanup: [], posts: {}, previewToken: '', kb: { team: 0, org: 0 }, threads: { team: 0, org: 0, stack: 0, wide: 0 }, activity: 0,
     announcements: { blog: 0, bulletin: 0 }, circulation: 0, workflow: 0, sealIds: [], notes: [],
   }
   // 途中で失敗しても後始末できるように、作るたびに書き出す
@@ -31,11 +31,22 @@ export default async function globalSetup(): Promise<void> {
     return data.id as number
   }
 
+  // ダッシュボードの「最新」は後から作ったものが出るので、専用の本文は先に作る
+  await post('stack', 'admin', { teamId: String(TEAM.id) }, stackedBody('印STACKBLOG'), true)
+  await post('wide', 'admin', { teamId: String(TEAM.id) }, wideBody('印WIDEBLOG'), true)
+  for (const [key, body] of [['stack', stackedBody('印STACKBBS')], ['wide', wideBody('印WIDEBBS')]] as const) {
+    const thread = await must('teamMember', 'POST', `/api/v1/teams/${TEAM.id}/bulletin/threads`, {
+      title: `検査0406掲示板 ${key} ${run}`, body, priority: 'INFO', readTrackingMode: 'COUNT_ONLY',
+    })
+    created('admin', `thread ${key}`, `/api/v1/teams/${TEAM.id}/bulletin/threads/${thread.id}`)
+    world.threads[key] = thread.id
+  }
+
   await post('team', 'admin', { teamId: String(TEAM.id) }, attackBody('印BLOGTEAM'), true)
   await post('org', 'admin', { organizationId: String(ORG.id) }, attackBody('印BLOGORG'), true)
   await post('toc', 'admin', { teamId: String(TEAM.id) }, TOC_BODY, true)
   const draft = await post('draft', 'admin', { teamId: String(TEAM.id) }, attackBody('印DRAFT'), false)
-  world.previewToken = (await must('admin', 'POST', `/api/v1/blog/posts/${draft}/preview-token`)).token
+  world.previewToken = (await must('admin', 'POST', `/api/v1/blog/posts/${draft}/preview-token`)).previewToken
   try {
     await post('member', 'teamMember', {}, attackBody('印MEMBERDRAFT'), false)
   }

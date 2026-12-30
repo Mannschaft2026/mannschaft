@@ -80,7 +80,7 @@ export async function sessionOf(who: Who): Promise<Session> {
 /** 応答の data のうち、前提データ作成で読む項目。 */
 export interface ApiData {
   id: number
-  token: string
+  previewToken: string
   content?: { slug?: string }
 }
 
@@ -111,7 +111,7 @@ export interface World {
   posts: Record<string, { id: number, slug: string }>
   previewToken: string
   kb: { team: number, org: number }
-  threads: { team: number, org: number }
+  threads: { team: number, org: number, stack: number, wide: number }
   activity: number
   announcements: { blog: number, bulletin: number }
   circulation: number
@@ -160,3 +160,26 @@ export const TOC_HEADINGS = ['はじめに', '結果: 春/夏', 'Q&A']
 export const TOC_BODY = '[旧見出しへ](#まとめ) / [英語の旧見出しへ](#hello-world)\n\n'
   + '- [はじめに](#h-はじめに)\n- [結果: 春/夏](#h-結果-春-夏)\n- [Q&A](#h-q-a)\n\n'
   + `${FILLER}\n\n# ${TOC_HEADINGS[0]}\n\n${FILLER}\n\n## ${TOC_HEADINGS[1]}\n\n${FILLER}\n\n### ${TOC_HEADINGS[2]}\n\n${FILLER}\n\n## まとめ\n\n${FILLER}\n\n## Hello World\n\n${FILLER}\n`
+
+/**
+ * sup / sub を何段も重ねて、本文の外（上の題名・下のボタン）へ白地の偽リンクをずらそうとする本文。
+ * Tailwind の preflight の sup / sub は position: relative でずれるので、段数の分だけ遠くまで届く。
+ */
+export function stackedBody(mark: string): string {
+  const fake = (label: string) => '<a href="https://evil.example/" style="display:block;background-color:#ffffff;color:#000000">'
+    + `${label}${'　'.repeat(40)}</a>`
+  return `<div><p>取得した本文 ${mark}</p>`
+    + '<sup><h1>'.repeat(30) + fake('偽リンク上') + '</h1></sup>'.repeat(30)
+    + '<sub><h3>'.repeat(60) + fake('偽リンク下') + '</h3></sub>'.repeat(60)
+    + '<p>末尾</p></div>'
+}
+
+/** 本文は `overflow-wrap: anywhere` なので、少ない列数の表は折り返して収まる。はみ出すには列数が要る。 */
+export const WIDE_COLUMNS = 60
+
+/** 画面幅より広い表（切らずに本文の中で横スクロールできるべきもの）。 */
+export function wideBody(mark: string): string {
+  const cells = (tag: string, prefix: string) => Array.from({ length: WIDE_COLUMNS }, (_, i) => `<${tag}>${prefix}${i + 1}</${tag}>`).join('')
+  return `<div><p>取得した本文 ${mark}</p><table><thead><tr>${cells('th', 'COLUMNHEADER')}</tr></thead>`
+    + `<tbody><tr>${cells('td', 'CELLVALUE')}</tr></tbody></table></div>`
+}

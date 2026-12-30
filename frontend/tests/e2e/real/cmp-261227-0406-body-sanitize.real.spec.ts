@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
-import { api, FE, ORG, readWorld, sessionOf, TEAM, TOC_HEADINGS, type Who, type World } from './helpers/cmp261227-0406-world'
+import { api, FE, ORG, readWorld, sessionOf, TEAM, TOC_HEADINGS, WIDE_COLUMNS, type Who, type World } from './helpers/cmp261227-0406-world'
 
 /**
  * CMP-261227-0406 実機E2E: 利用者の書いた本文の消毒を、実 BE と本番ビルドの FE（CSP 有効）で確かめる。
@@ -53,6 +53,13 @@ async function openAs(browser: Browser, who: Who | null, options: { width?: numb
     })
   })
   const page = await context.newPage()
+  if (options.js ?? true) {
+    // ADMIN のチーム・組織の画面に後から出る初期設定の案内は、値を変えずに閉じる
+    const setup = page.getByTestId('member-permission-setup')
+    await page.addLocatorHandler(setup, async () => {
+      await setup.getByRole('button', { name: 'あとで決める' }).click()
+    })
+  }
   page.on('console', (message) => {
     if (message.type() === 'error' || /hydration|mismatch/i.test(message.text())) errors.push(message.text())
   })
@@ -63,19 +70,30 @@ async function openAs(browser: Browser, who: Who | null, options: { width?: numb
 async function visit(page: Page, path: string): Promise<void> {
   await page.goto(path, { waitUntil: 'domcontentloaded' })
   await waitForHydration(page)
-  const onboarding = page.getByTestId('member-permission-setup')
-  if (await onboarding.isVisible()) await onboarding.getByRole('button', { name: 'あとで決める' }).click()
+}
+
+/**
+ * 本文の消毒と関係なく以前から出ているもの。修正前（origin/main）の本番ビルドでも同じに出ることを確かめてある。
+ * 使う側で明示したときだけ除き、それ以外の画面では 1 件でも赤にする。
+ */
+interface Known {
+  /** ログインして公開記事を開くと、コメント欄の投稿フォーム（SSR に無い）で hydration の不一致が出る。 */
+  commentFormMismatch?: boolean
+  /** ダッシュボードの依存ライブラリが `new Function` を使い、CSP が止める（本文は関係しない）。 */
+  dashboardEval?: boolean
 }
 
 /** スクリプトが動いていない・style が効いていない・hydration と CSP に異常がないことを確かめる。 */
-async function expectClean(watched: Watched): Promise<void> {
+async function expectClean(watched: Watched, known: Known = {}): Promise<void> {
   expect(await watched.page.evaluate(() => ({
     xss: Reflect.get(window, '__xss') ?? null,
     styleLeaked: getComputedStyle(document.documentElement).getPropertyValue('--sanitize-probe'),
     bodyDisplay: getComputedStyle(document.body).display === 'none',
   }))).toEqual({ xss: null, styleLeaked: '', bodyDisplay: false })
-  expect(watched.errors.filter(e => /hydration|mismatch|pageerror/i.test(e)), watched.errors.join('\n')).toEqual([])
-  expect(watched.csp).toEqual([])
+  const errors = watched.errors.filter(e => /hydration|mismatch|pageerror/i.test(e))
+    .filter(e => !(known.commentFormMismatch && e === 'Hydration completed but contains mismatches.'))
+  expect(errors, watched.errors.join('\n')).toEqual([])
+  expect(watched.csp.filter(v => !(known.dashboardEval && /^script-src(-elem)? eval /.test(v)))).toEqual([])
 }
 
 /** 本文の領域に禁止要素・禁止属性がなく、枠外を覆わず、正当な装飾が残っていること。 */
@@ -106,7 +124,10 @@ async function expectHarmlessBody(body: Locator, mark: string): Promise<void> {
         if (name === 'id' && !value.startsWith('h-')) found.push(`<${tag} id="${value}">`)
         if (name === 'href' && /^\s*(javascript|data):/i.test(value)) found.push(`<${tag} href="${value}">`)
       }
-      if (getComputedStyle(el).position !== 'static') found.push(`<${tag}> position が static でない`)
+      // 本文が持ち込めるのは位置指定の無い要素だけ。編集プレビューはアプリ自身の CSS がずれ量なしの relative を付ける。
+      const style = getComputedStyle(el)
+      const unshifted = style.position === 'relative' && [style.top, style.left, style.right, style.bottom].every(v => v === 'auto' || v === '0px')
+      if (style.position !== 'static' && !unshifted) found.push(`<${tag}> position: ${style.position}`)
       const rect = el.getBoundingClientRect()
       if (rect.width > 0 && (rect.left < box.left - 1 || rect.right > box.right + 1 || rect.top < box.top - 1)) {
         found.push(`<${tag}> が本文の枠外にある: ${el.textContent?.slice(0, 20)}`)
@@ -202,7 +223,7 @@ for (const index of [0, 1]) {
       await expect(body).toHaveAttribute('data-sanitized', 'true')
       await expectHarmlessBody(body, scope.mark)
       await expectHeaderUsable(watched.page)
-      await expectClean(watched)
+      await expectClean(watched, { commentFormMismatch: viewer.who !== null })
       await shot(watched.page, `public-${scope.key}-${viewer.who ?? 'anonymous'}`)
       await watched.context.close()
     })
@@ -315,7 +336,7 @@ for (const [index, name] of SCREEN_NAMES.entries()) {
         await expect(body).toBeHidden()
       }
       await expectHeaderUsable(watched.page)
-      await expectClean(watched)
+      await expectClean(watched, { dashboardEval: screen.name.startsWith('ダッシュボード') })
       await watched.context.close()
     })
   }
@@ -415,6 +436,92 @@ for (const viewer of OUTSIDERS) {
       await watched.context.close()
     })
   }
+}
+
+// ── 段を重ねた sup / sub と、幅の広い表 ─────────────────────────────────
+
+/** 本文の外の見出し・ボタン・リンクを画面中央へ寄せ、その中心に本文が被っていないことを確かめる。 */
+async function expectOutsideUncovered(page: Page, body: Locator): Promise<void> {
+  const result = await body.evaluate((root) => {
+    const targets = [...document.querySelectorAll('main h1, main h2, main button, main a, header button, header a')]
+      .filter(el => !root.contains(el) && !el.contains(root))
+    let total = 0
+    const covered: string[] = []
+    for (const el of targets) {
+      el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' })
+      const r = el.getBoundingClientRect()
+      const x = r.left + r.width / 2
+      const y = r.top + r.height / 2
+      if (r.width === 0 || r.height === 0 || x < 0 || x > innerWidth || y < 0 || y > innerHeight) continue
+      if (getComputedStyle(el).visibility === 'hidden') continue
+      total++
+      const hit = document.elementFromPoint(x, y)
+      if (hit && root.contains(hit)) covered.push(el.outerHTML.slice(0, 120))
+    }
+    return { total, covered }
+  })
+  expect(result.total).toBeGreaterThan(0)
+  expect(result.covered).toEqual([])
+}
+
+const STACK_SCREENS = [
+  { name: 'ブログ詳細', key: 'blog', mark: '印STACKBLOG', path: () => `/blog/posts/${world.posts.stack!.slug}?teamId=${TEAM.id}`, body: 'article .article-body' },
+  { name: '掲示板', key: 'bulletin', mark: '印STACKBBS', path: () => `/teams/${TEAM.slug}/bulletin?threadId=${world.threads.stack}`, body: '.article-body' },
+]
+for (const screen of STACK_SCREENS) {
+  for (const width of [1280, 390]) {
+    test(`${screen.name}: sup / sub を重ねた偽リンクが題名やボタンを覆わない（幅 ${width}px）`, async ({ browser }) => {
+      const watched = await openAs(browser, 'teamMember', { width })
+      await visit(watched.page, screen.path())
+      const body = watched.page.locator(screen.body)
+      await expect(body).toContainText(screen.mark)
+      await expect(body.locator('sup')).toHaveCount(30)
+      await expect(body.locator('sub')).toHaveCount(60)
+      await expectOutsideUncovered(watched.page, body)
+      // 偽リンクは本文の枠の中でしか当たらない
+      const outside = await body.evaluate((root) => {
+        root.scrollIntoView({ behavior: 'instant', block: 'center' })
+        const box = root.getBoundingClientRect()
+        const points = [box.top - 8, box.top - 60, box.bottom + 8, box.bottom + 60].filter(y => y > 0 && y < innerHeight)
+        return points.filter((y) => {
+          const hit = document.elementFromPoint(box.left + 40, y)
+          return !!hit && root.contains(hit)
+        })
+      })
+      expect(outside).toEqual([])
+      await expectClean(watched)
+      await shot(watched.page, `stack-${screen.key}-${width}`)
+      await watched.context.close()
+    })
+  }
+}
+
+const WIDE_SCREENS = [
+  { name: '公開記事', key: 'public', who: null, mark: '印WIDEBLOG', path: () => `/public/teams/${TEAM.slug}/posts/${world.posts.wide!.id}`, body: '[data-testid="public-post-body"][data-sanitized="true"]' },
+  { name: 'ブログ詳細', key: 'blog', who: 'teamMember' as Who, mark: '印WIDEBLOG', path: () => `/blog/posts/${world.posts.wide!.slug}?teamId=${TEAM.id}`, body: 'article .article-body' },
+  { name: '掲示板', key: 'bulletin', who: 'teamMember' as Who, mark: '印WIDEBBS', path: () => `/teams/${TEAM.slug}/bulletin?threadId=${world.threads.wide}`, body: '.article-body' },
+]
+for (const screen of WIDE_SCREENS) {
+  test(`${screen.name}: 幅 390px で幅の広い表が本文の中で横スクロールする`, async ({ browser }) => {
+    const watched = await openAs(browser, screen.who, { width: 390 })
+    await visit(watched.page, screen.path())
+    const body = watched.page.locator(screen.body)
+    await expect(body).toContainText(screen.mark)
+    const size = await body.evaluate(el => ({ scroll: el.scrollWidth, client: el.clientWidth, overflowX: getComputedStyle(el).overflowX }))
+    expect(size.overflowX).toBe('auto')
+    expect(size.scroll).toBeGreaterThan(size.client)
+    await expectNoHorizontalOverflow(watched.page)
+    // 実際に端まで送ると、最後の列が本文の中に現れる
+    await body.scrollIntoViewIfNeeded()
+    await body.hover()
+    await watched.page.mouse.wheel(5_000, 0)
+    await expect.poll(() => body.evaluate(el => Math.round(el.scrollLeft + el.clientWidth - el.scrollWidth))).toBeGreaterThanOrEqual(-1)
+    await expect(body.getByRole('cell', { name: `CELLVALUE${WIDE_COLUMNS}`, exact: true })).toBeInViewport()
+    await expectNoHorizontalOverflow(watched.page)
+    await expectClean(watched)
+    await shot(watched.page, `wide-${screen.key}-390`)
+    await watched.context.close()
+  })
 }
 
 // ── 目次 ──────────────────────────────────────────────────────────────
