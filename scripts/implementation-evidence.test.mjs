@@ -272,6 +272,7 @@ test('マスター裁可の例外は失敗run・修正PR・比較・mainのsucce
       reason: 'PR 自身の変更で main 側のテストが落ちた',
       fixPr: 13,
       fixCommitSha: fixSha,
+      mainFailedRunId: 52,
       mainSuccessRunId: 51,
       approvedDate: '2026-01-02',
       approvalQuote: '例外でよい',
@@ -322,6 +323,22 @@ test('マスター裁可の例外は失敗run・修正PR・比較・mainのsucce
   f.data['/actions/runs/51/jobs?filter=latest&per_page=100'] = [
     { id: 32, run_id: 51, run_attempt: 1, head_sha: mainSha, name: 'Install', conclusion: 'success' },
   ];
+  const implMerge = 'd'.repeat(40);
+  const brokenSha = 'c'.repeat(40);
+  f.data['/pulls/12'].merge_commit_sha = implMerge;
+  f.data['/actions/runs/52'] = run(52, {
+    head_sha: brokenSha,
+    head_branch: 'main',
+    event: 'push',
+    conclusion: 'failure',
+    created_at: '2026-01-02T00:01:00Z',
+  });
+  f.data['/actions/runs/52/jobs?filter=latest&per_page=100'] = [
+    { id: 33, run_id: 52, run_attempt: 1, head_sha: brokenSha, name: 'Install', conclusion: 'failure' },
+  ];
+  f.data[`/compare/${implMerge}...${brokenSha}`] = { status: 'ahead', ahead_by: 1, behind_by: 0 };
+  f.data[`/compare/${fixSha}...${brokenSha}`] = { status: 'behind', ahead_by: 0, behind_by: 1 };
+  f.data[`/compare/${implMerge}...${mainSha}`] = { status: 'ahead', ahead_by: 3, behind_by: 0 };
   f.data['/pulls/13'] = {
     number: 13,
     merged_at: '2026-01-02T00:30:00Z',

@@ -2045,7 +2045,7 @@ test('CMP-261126-2156 MA-12: 修正後の main の run が実装PRの merge comm
   // success run の head が実装PRの merge commit を含まない
   await assert.rejects(verifyMaster({ compare: maCompare({ [`${MA_IMPL_MERGE}...${MA_MAIN_HEAD}`]: { status: 'diverged', ahead_by: 3, behind_by: 2 } }) }), /masterApprovedCheckWaivers/);
   // 実装PRの merge commit が渡されない・不正なら照合しない
-  for (const implementationMergeSha of [undefined, '', 'de7dac4de', MA_IMPL_MERGE.toUpperCase().replace(/./, 'G')]) {
+  for (const implementationMergeSha of [null, '', 'de7dac4de', MA_IMPL_MERGE.toUpperCase().replace(/./, 'G')]) {
     await assert.rejects(verifyMaster({ implementationMergeSha }), /masterApprovedCheckWaivers/, String(implementationMergeSha));
   }
 });

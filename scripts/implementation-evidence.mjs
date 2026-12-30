@@ -179,6 +179,7 @@ export async function inspectImplementation({ pr, cmpId, evidence, get, reposito
       prNumber: pr,
       headSha: sha,
       mergedAt: pull.merged_at,
+      implementationMergeSha: pull.merge_commit_sha,
       getRun,
       listJobs,
       getPull: (number) => get(`/pulls/${number}`),

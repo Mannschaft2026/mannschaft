@@ -406,7 +406,7 @@ jobs:
                     }
                     masterApprovedCheckWaivers = await trustedValidator.verifyMasterApprovedCheckWaivers({
                       waivers: declaredMasterApprovedWaivers, checkRuns, repository: `${owner}/${repo}`, prNumber,
-                      headSha: implementationPr.head.sha, mergedAt: implementationPr.merged_at,
+                      headSha: implementationPr.head.sha, mergedAt: implementationPr.merged_at, implementationMergeSha: implementationPr.merge_commit_sha,
                       getRun: async run_id => (await github.rest.actions.getWorkflowRun({ owner, repo, run_id })).data,
                       listJobs: run_id => github.paginate(github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id, filter: 'latest', per_page: 100 }),
                       getPull: async pull_number => (await github.rest.pulls.get({ owner, repo, pull_number })).data,
