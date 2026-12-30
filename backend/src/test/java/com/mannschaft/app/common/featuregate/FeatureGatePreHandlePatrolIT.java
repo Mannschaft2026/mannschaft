@@ -346,9 +346,47 @@ class FeatureGatePreHandlePatrolIT extends AbstractMySqlIntegrationTest {
     }
 
     /**
-     * HEAD のヘッダー契約: 同じ要求を GET で送ったときの 403 {@code FEATURE_GATE_001} と、Content-Type・Cache-Control・
-     * 表示版ヘッダー（有無と値）が一致すること（改訂第2版。本文の内容は比較しない）。
-     * HEAD の本文を捨てるのはコンテナ（Tomcat）の役目で MockMvc では捨てられないため、本文が空であることは
+     * 変更前の HEAD のヘッダー契約（MockMvc・{@code addFilters=false}。この巡回と同じ構成キー）。
+     *
+     * <p>出所: base {@code 2ef09b36}（本行の実装前。閉鎖・機能ゲートは Aspect だけ）の使い捨て worktree で、
+     * 正常な入力の HEAD を送って実測した（2026-12-30。どれも Aspect の 403 {@code FEATURE_GATE_001}）。</p>
+     * <ul>
+     *   <li>一般の経路: 閉鎖キー OFF（{@code /api/v1/ads/active}・{@code /api/v1/shifts/schedules/1}）と機能別キー OFF
+     *       （{@code FEATURE_TRANSLATION_SEARCH_ENABLED} の {@code /api/v1/teams/1/translations/config}・{@code FEATURE_SHIFT_ENABLED} の
+     *       {@code /api/v1/shifts/schedules/1}）。ヘッダーは {@code Content-Type: application/json} の 1 本だけ。</li>
+     *   <li>本人 API の経路（{@code GlobalExceptionHandler#isPrivateSelfInput} が {@code Cache-Control: no-store} を付ける経路）:
+     *       閉鎖キー OFF の {@code /api/v1/loyalty/accounts/me}・{@code /api/v1/me/diagnoses/results}・
+     *       {@code /api/v1/loyalty/award-requests/me}。ヘッダーは {@code Cache-Control: no-store} と {@code Content-Type: application/json}。</li>
+     * </ul>
+     * <p>どちらも表示版ヘッダー {@value ExtendedScopeView#HEADER_NAME} は無かった（表示版の対象表は HEAD を持たない）。
+     * 本文の内容は比較しない（改訂第2版）。</p>
+     */
+    static final String BASE_HEAD_CONTENT_TYPE = "application/json";
+    static final String BASE_PRIVATE_SELF_CACHE_CONTROL = "no-store";
+
+    /** {@code GlobalExceptionHandler#isPrivateSelfInput} と同じ経路の判定（変更前の契約の区分に使う）。 */
+    static boolean isPrivateSelfPath(String path) {
+        if (path.equals("/api/v1/loyalty") || path.startsWith("/api/v1/loyalty/")
+                || path.matches("/api/v1/teams/[^/]+/loyalty(?:/.*)?")) {
+            return true;
+        }
+        if (path.matches("/api/v1/me/reflections/entries/[^/]+/recall-sessions")) {
+            return true;
+        }
+        for (String prefix : List.of("/api/v1/me/birth-profile", "/api/v1/me/diagnoses", "/api/v1/me/ranch",
+                "/api/v1/me/reflections/recall-sessions", "/api/v1/effort-records/me")) {
+            if (path.equals(prefix) || path.startsWith(prefix + "/")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * HEAD のヘッダー契約: 経路の区分ごとの変更前の実測値（ヘッダーの名前と値の全体）と一致すること。
+     * Content-Type が無い・値が違う、本人 API で Cache-Control: no-store が無い、変更前に無かったヘッダー（表示版ヘッダー等）が付く、のいずれも不合格。
+     * あわせて同じ要求の GET が 403 {@code FEATURE_GATE_001} であることも確かめる（HEAD の 403 がゲート由来である裏付け）。
+     * HEAD の本文を捨てるのはコンテナ（Tomcat）の役目で MockMvc では捨てられないため、本文を送らないことは
      * 実 Tomcat の {@code FeatureGateHeadTomcatIT} で確かめる。
      */
     private void checkHeadContract(String label, Target t, MvcResult head, List<String> failures) throws Exception {
@@ -356,19 +394,26 @@ class FeatureGatePreHandlePatrolIT extends AbstractMySqlIntegrationTest {
         int getStatus = get.getResponse().getStatus();
         String getCode = errorCode(get);
         if (getStatus != 403 || !GATE_CODE.equals(getCode)) {
-            failures.add(label + "\tHEAD の比較基準（同じ要求の GET）が 403 " + GATE_CODE + " でない: " + getStatus + " " + getCode);
+            failures.add(label + "\t同じ要求の GET が 403 " + GATE_CODE + " でない: " + getStatus + " " + getCode);
             return;
         }
         List<String> diffs = new ArrayList<>();
-        for (String name : List.of(HttpHeaders.CONTENT_TYPE, HttpHeaders.CACHE_CONTROL, ExtendedScopeView.HEADER_NAME)) {
-            String h = head.getResponse().getHeader(name);
-            String g = get.getResponse().getHeader(name);
-            if (!java.util.Objects.equals(h, g)) {
-                diffs.add(name + " HEAD=" + h + " GET=" + g);
-            }
+        boolean privateSelf = isPrivateSelfPath(t.url());
+        Map<String, List<String>> expected = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        expected.put(HttpHeaders.CONTENT_TYPE, List.of(BASE_HEAD_CONTENT_TYPE));
+        if (privateSelf) {
+            expected.put(HttpHeaders.CACHE_CONTROL, List.of(BASE_PRIVATE_SELF_CACHE_CONTROL));
+        }
+        Map<String, List<String>> actual = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (String name : head.getResponse().getHeaderNames()) {
+            actual.put(name, head.getResponse().getHeaders(name));
+        }
+        if (!actual.equals(expected)) {
+            diffs.add("ヘッダー=" + actual + "（変更前 " + expected + "。" + (privateSelf ? "本人 API" : "一般") + "の経路。"
+                    + ExtendedScopeView.HEADER_NAME + " は無いのが契約）");
         }
         if (!diffs.isEmpty()) {
-            failures.add(label + "\tHEAD のヘッダー契約が GET の 403 と違う: " + String.join(", ", diffs));
+            failures.add(label + "\tHEAD のヘッダー契約が変更前と違う: " + String.join(", ", diffs));
         }
     }
 

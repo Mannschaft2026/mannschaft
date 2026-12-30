@@ -478,12 +478,19 @@ class ShiftScheduleFeatureGateContractIT extends AbstractMySqlIntegrationTest {
         facadeFactory.addAdvisor(probe(facadeCalls));
         Object countingFacade = facadeFactory.getProxy();
 
-        service.addAdvisor(0, serviceProbe);
-        repository.addAdvisor(0, repositoryProbe);
-        lock.addAdvisor(0, lockProbe);
-        ReflectionTestUtils.setField(controllerTarget, "scheduleFacade", countingFacade);
         List<String> businessEvents = new ArrayList<>();
+        // 登録の途中で失敗しても、finally で登録済みのものだけを取り除き、Facade の参照を元に戻す
+        List<Map.Entry<Advised, DefaultPointcutAdvisor>> registered = new ArrayList<>();
+        boolean facadeSwapped = false;
         try {
+            service.addAdvisor(0, serviceProbe);
+            registered.add(Map.entry(service, serviceProbe));
+            repository.addAdvisor(0, repositoryProbe);
+            registered.add(Map.entry(repository, repositoryProbe));
+            lock.addAdvisor(0, lockProbe);
+            registered.add(Map.entry(lock, lockProbe));
+            facadeSwapped = true;
+            ReflectionTestUtils.setField(controllerTarget, "scheduleFacade", countingFacade);
             // 段 A: シフトキー OFF
             disableFlag();
             applicationEvents.clear();
@@ -496,10 +503,12 @@ class ShiftScheduleFeatureGateContractIT extends AbstractMySqlIntegrationTest {
             sendAllAndExpectGate("閉鎖キーOFF");
             businessEvents.addAll(businessEvents());
         } finally {
-            ReflectionTestUtils.setField(controllerTarget, "scheduleFacade", originalFacade);
-            service.removeAdvisor(serviceProbe);
-            repository.removeAdvisor(repositoryProbe);
-            lock.removeAdvisor(lockProbe);
+            if (facadeSwapped) {
+                ReflectionTestUtils.setField(controllerTarget, "scheduleFacade", originalFacade);
+            }
+            for (Map.Entry<Advised, DefaultPointcutAdvisor> r : registered) {
+                r.getKey().removeAdvisor(r.getValue());
+            }
         }
         assertThat(facadeCalls.get()).as("ShiftScheduleFacade（Controller 本体が直接呼ぶ口）の呼び出し回数").isZero();
         assertThat(serviceCalls.get()).as("ShiftScheduleService の呼び出し回数").isZero();
