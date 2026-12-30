@@ -176,7 +176,7 @@ describe('引き継ぎの宛先', () => {
     const member = (userId: number, roleName: string) => ({ userId, displayName: `U${userId}`, avatarUrl: null, roleName })
     api.getMembers.mockResolvedValue({
       data: [member(1, 'MEMBER'), member(2, 'SUPPORTER'), member(3, 'GUEST'), member(4, 'DEPUTY_ADMIN')],
-      meta: { totalPages: 1, page: 0, size: 100, totalElements: 4 },
+      meta: { totalPages: 1, page: 0, size: 100, total: 4 },
     })
     const MultiSelect = defineComponent({ name: 'MultiSelect', props: { options: { type: Array, default: () => [] } }, setup: () => () => h('div') })
     const wrapper = mount(TodoHandoffDialog, {
