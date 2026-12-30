@@ -1,0 +1,205 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261229-0547",
+  "scope": "app",
+  "implementation": {
+    "pr": 6838,
+    "sha": "ecd5dbc653dc902dd46eeaf8a6ae1eda62eae13d"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "B-1",
+      "description": "発動の通知の本文に、種別とチーム名・組織名、タイトルが入る（6言語）",
+      "tests": [
+        {
+          "name": "SafetyCheckNotificationListenerTest#本文に種別と名前が入る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationListenerTest.java"
+        },
+        {
+          "name": "実機E2E: B-1〜B-3・B-9・B-10: 同名のチームと組織から同じ題名で届いた発動とリマインドを、6言語のお知らせと画面で見分けられる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "B-2",
+      "description": "リマインドの通知でも B-1 と同じ",
+      "tests": [
+        {
+          "name": "SafetyCheckNotificationListenerTest#本文に種別と名前が入る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationListenerTest.java"
+        },
+        {
+          "name": "実機E2E: B-1〜B-3・B-9・B-10: 同名のチームと組織から同じ題名で届いた発動とリマインドを、6言語のお知らせと画面で見分けられる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "B-3",
+      "description": "同じ名前のチームと組織から同じタイトルで届いても、本文が異なる",
+      "tests": [
+        {
+          "name": "SafetyCheckNotificationListenerTest#同名のチームと組織は本文が異なる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationListenerTest.java"
+        },
+        {
+          "name": "実機E2E: B-1〜B-3・B-9・B-10: 同名のチームと組織から同じ題名で届いた発動とリマインドを、6言語のお知らせと画面で見分けられる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "B-4",
+      "description": "名前やタイトルに `{0}` や `'` が含まれても、そのまま表示される",
+      "tests": [
+        {
+          "name": "SafetyCheckNotificationListenerTest#本文に種別と名前が入る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationListenerTest.java"
+        },
+        {
+          "name": "実機E2E: B-4: 名前や題名に {0} と ' が入っても、そのまま表示される",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "B-5",
+      "description": "名前100字・タイトル200字でも保存でき、プッシュ通知の本文に名前が全部残る",
+      "tests": [
+        {
+          "name": "SafetyCheckNotificationListenerTest#長い名前はプッシュ通知に残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationListenerTest.java"
+        },
+        {
+          "name": "実機E2E: B-5・B-12 100字の名前と200字の題名（360px と 1280px）",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "B-6",
+      "description": "名前を引けない（無い・例外）ときは今の文面で全員に届く。日本語の「不明な…」が混ざらない",
+      "tests": [
+        {
+          "name": "SafetyCheckNotificationListenerTest#名前を引けなくても全員に届ける",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationListenerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "B-7",
+      "description": "宛先の人数が増えても、名前を引く回数は1回のまま",
+      "tests": [
+        {
+          "name": "SafetyCheckNotificationListenerTest#名前を引くのは1回",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationListenerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "B-8",
+      "description": "訓練の件名の印とリンク先は、変更前と同じ",
+      "tests": [
+        {
+          "name": "SafetyCheckNotificationListenerTest#種別と画面リンク",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationListenerTest.java"
+        },
+        {
+          "name": "SafetyCheckNotificationListenerTest#訓練の印は各言語",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationListenerTest.java"
+        },
+        {
+          "name": "実機E2E: 訓練で発動すると、画面とお知らせに訓練と出る",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0027-safety-check.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "B-9",
+      "description": "画面の見出しに種別と名前が出る。一覧が0件でも出る",
+      "tests": [
+        {
+          "name": "B-9: 見出しの下に種別と正式名が出る。一覧が0件でも出る",
+          "evidence": "frontend/tests/unit/pages/safety-check-contract.spec.ts"
+        },
+        {
+          "name": "実機E2E: B-1〜B-3・B-9・B-10: 同名のチームと組織から同じ題名で届いた発動とリマインドを、6言語のお知らせと画面で見分けられる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        },
+        {
+          "name": "実機E2E: B-9: チーム A から B へ画面の中で移る",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "B-10",
+      "description": "お知らせから開いた詳細にも種別と名前が出る（チーム・組織）",
+      "tests": [
+        {
+          "name": "B-10: お知らせのリンク（?check=）から開いた詳細にも種別と名前が出る",
+          "evidence": "frontend/tests/unit/pages/safety-check-contract.spec.ts"
+        },
+        {
+          "name": "実機E2E: B-1〜B-3・B-9・B-10: 同名のチームと組織から同じ題名で届いた発動とリマインドを、6言語のお知らせと画面で見分けられる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "B-11",
+      "description": "チームや組織を見られない人には、画面に名前が出ない",
+      "tests": [
+        {
+          "name": "B-11: チーム・組織を見られない人には名前を出さない",
+          "evidence": "frontend/tests/unit/pages/safety-check-contract.spec.ts"
+        },
+        {
+          "name": "実機E2E: A-6・A-11・B-11 非公開のチーム・組織の URL 直打ち",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "B-12",
+      "description": "100字の名前でも、360px 幅で横はみ出しがない",
+      "tests": [
+        {
+          "name": "B-12: 100字の区切りのない名前でも折り返せる指定が付く",
+          "evidence": "frontend/tests/unit/pages/safety-check-contract.spec.ts"
+        },
+        {
+          "name": "実機E2E: B-5・B-12 100字の名前と200字の題名（360px と 1280px）",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52575201405
+    },
+    {
+      "runId": 52575201538
+    },
+    {
+      "runId": 52575201380
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0029-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0029-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0029-exploratory.md"
+    }
+  },
+  "regressions": []
+}

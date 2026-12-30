@@ -1,0 +1,268 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-0029",
+  "scope": "app",
+  "implementation": {
+    "pr": 6928,
+    "sha": "3f8f6f0e63e5a4e784ad117b540340d395067d75"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "A-1",
+      "description": "在籍中のサポーターが、チームのトップからメニューだけで安否確認を開き、回答できる",
+      "tests": [
+        {
+          "name": "A-1 / A-2 / A-4 / A-5: 開いた時点で安否確認のリンクだけが、分類の見出しなしで見える",
+          "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
+        },
+        {
+          "name": "A-1 / A-2 / A-7: ロールごとにメニューを出す",
+          "evidence": "frontend/tests/unit/pages/supporter-shell-sidebar-team.spec.ts"
+        },
+        {
+          "name": "実機E2E: A-1〜A-5・A-12 サポーターが、トップと個別ページのメニューから開いて回答できる（公開チーム）",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "A-2",
+      "description": "組織でも A-1 と同じことができる（公開・非公開とも）",
+      "tests": [
+        {
+          "name": "A-1 / A-2 / A-7: ロールごとにメニューを出す（組織）",
+          "evidence": "frontend/tests/unit/pages/supporter-shell-sidebar-organization.spec.ts"
+        },
+        {
+          "name": "実機E2E: A-1〜A-5・A-12 サポーターが、トップと個別ページのメニューから開いて回答できる（公開組織・非公開組織）",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "A-3",
+      "description": "安否確認の画面など、個別ページの枠でもサポーターにメニューが出る（チーム・組織）",
+      "tests": [
+        {
+          "name": "A-3 / A-12: 安否確認の画面で、サポーターに 44px 以上のハンバーガーと安否確認だけのメニューを出す",
+          "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
+        },
+        {
+          "name": "実機E2E: A-1〜A-5・A-12 サポーターが、トップと個別ページのメニューから開いて回答できる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "A-4",
+      "description": "サポーターのメニューに出るのは安否確認だけ。ほかの全項目は、判定の材料がすべて真でも出ない",
+      "tests": [
+        {
+          "name": "AC-1531-01 / 0029 A-4: SUPPORTER は、判定材料がすべて真でも安否確認だけ true",
+          "evidence": "frontend/tests/unit/components/SidebarVisibilityMatrix.spec.ts"
+        },
+        {
+          "name": "0029 A-4: supporterAccess を持つ項目定義は安否確認だけ",
+          "evidence": "frontend/tests/unit/components/SidebarVisibilityMatrix.spec.ts"
+        },
+        {
+          "name": "実機E2E: A-1〜A-5・A-12 サポーターが、トップと個別ページのメニューから開いて回答できる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "A-5",
+      "description": "サポーターには分類の見出しが無く、メニューを開いた時点で安否確認の項目が見える",
+      "tests": [
+        {
+          "name": "A-5: 分類をすべて閉じた状態が端末に保存されていても見える",
+          "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
+        },
+        {
+          "name": "実機E2E: A-1〜A-5・A-12 サポーターが、トップと個別ページのメニューから開いて回答できる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "A-6",
+      "description": "GUEST・SYSTEM_ADMIN・未知のロール・未所属には、ハンバーガーも項目も出ない",
+      "tests": [
+        {
+          "name": "A-6: メニューを出すのは ADMIN・DEPUTY_ADMIN・MEMBER・SUPPORTER だけ",
+          "evidence": "frontend/app/composables/useSidebarItemVisibility.spec.ts"
+        },
+        {
+          "name": "A-6: メニューも空の案内も出さず、モジュールも取らない",
+          "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
+        },
+        {
+          "name": "実機E2E: A-6・A-11・B-11 GUEST・未所属・他チームのサポーター・運営・未ログイン",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "A-7",
+      "description": "ADMIN・DEPUTY_ADMIN・MEMBER に見える項目は、変更前と同じ",
+      "tests": [
+        {
+          "name": "AC-1531-01: 基準の状態で、全項目 × 全類型の可視が期待表と一致する",
+          "evidence": "frontend/tests/unit/components/SidebarVisibilityMatrix.spec.ts"
+        },
+        {
+          "name": "A-7: MEMBER には分類の見出しつきで従来の項目が出て、空の案内は出ない",
+          "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
+        },
+        {
+          "name": "実機E2E: A-7 管理者・副管理者・一般メンバーには従来どおり",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "A-8",
+      "description": "表示設定で安否確認がサポーターに非表示なら項目を出さず、空の案内を出す（決めること2が推奨どおりの場合）。モジュールが無効のときも同じ。表示設定の読み込み中・取得失敗のときは空の案内を出さない",
+      "tests": [
+        {
+          "name": "A-8: 表示設定でサポーターに非表示なら、項目を出さず空の案内を出す",
+          "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
+        },
+        {
+          "name": "A-8: 安否確認のモジュールが無効（0件を含む）なら空の案内を出す",
+          "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
+        },
+        {
+          "name": "A-8: 表示設定の読み込み中は、項目も空の案内も出さない",
+          "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
+        },
+        {
+          "name": "実機E2E: A-8 表示設定で非表示・モジュールが無効",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "A-9",
+      "description": "表示設定・モジュール・権限の取得に失敗したら、エラーと再試行を出す。所属一覧と学校の出欠権限の取得失敗は、サポーターに出さない",
+      "tests": [
+        {
+          "name": "A-9: 取得に失敗したら、エラーを出し、再試行で項目が出る",
+          "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
+        },
+        {
+          "name": "A-9: 管理メニュー用の所属一覧の取得失敗は、サポーターに出さない",
+          "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
+        },
+        {
+          "name": "サポーターでは出欠権限を取得せず、失敗のエラーも出さない",
+          "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
+        },
+        {
+          "name": "実機E2E: A-9 権限の取得が一時的に失敗・学校チーム",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "A-10",
+      "description": "在籍中のサポーターのモジュール一覧の取得は、公開チームと組織（公開・非公開）で 200、非公開チームで 403（IT で固定）",
+      "tests": [
+        {
+          "name": "SupporterModuleListContractIT「在籍中のサポーターは、公開チームと組織（公開・非公開）で取得でき、非公開チームでは 403」",
+          "evidence": "backend/src/test/java/com/mannschaft/app/template/SupporterModuleListContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "A-11",
+      "description": "非公開チームのサポーター・他チームのサポーターには入口が出ず、URL 直打ちでも中身が見えない",
+      "tests": [
+        {
+          "name": "A-9 / A-11: 権限の取得が 401・403・404 のスコープでは、エラーもハンバーガーも出さない",
+          "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
+        },
+        {
+          "name": "実機E2E: A-6・A-11・B-11 非公開チームのサポーター・他チームのサポーターの URL 直打ち",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "A-12",
+      "description": "360px 幅で、横はみ出しがなく、ハンバーガーと項目を押せる大きさ（44px 以上）で操作できる",
+      "tests": [
+        {
+          "name": "A-12: 項目はタップできる高さ（min-h-11 = 44px）を持つ",
+          "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
+        },
+        {
+          "name": "実機E2E: A-1〜A-5・A-12 サポーターが、トップと個別ページのメニューから開いて回答できる（360px）",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "A-13",
+      "description": "サポーターになった直後・解除した直後に、再読み込みなしでメニューの有無が切り替わる",
+      "tests": [
+        {
+          "name": "サポーターになった直後の権限の取り直し（A-13）",
+          "evidence": "frontend/app/composables/useScopeFollowWiring.spec.ts"
+        },
+        {
+          "name": "A-13: サポーターになった直後に出て、解除した直後に消える（再読み込みなし）",
+          "evidence": "frontend/tests/unit/pages/supporter-shell-sidebar-team.spec.ts"
+        },
+        {
+          "name": "承認された直後の枠",
+          "evidence": "frontend/tests/unit/components/SupporterApprovalMenu.spec.ts"
+        },
+        {
+          "name": "実機E2E: A-13 サポーターになった直後・やめた直後",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52728730640
+    },
+    {
+      "runId": 52728730528
+    },
+    {
+      "runId": 52728730490
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0029-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0029-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0029-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "公開チーム・公開組織のトップで「サポーターになる」を押しても、再読み込みするまでメニューが出ない（#6837 の実機の下稽古で発見）",
+      "test": "useScopeFollowWiring.spec.ts「サポーターになった直後の権限の取り直し（A-13）」、実機E2E の A-13",
+      "redEvidence": "docs/evidence/CMP-261226-0029-real.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52728730528"
+    },
+    {
+      "description": "登録直後に状態の取得だけが失敗すると、登録・やめる・再試行がすべて消える（#6928 の検分で発見）",
+      "test": "useScopeFollowWiring.headcountRender.spec.ts「状態の取得だけが失敗」、実機E2E の A-13",
+      "redEvidence": "docs/evidence/CMP-261226-0029-review.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52728730528"
+    }
+  ]
+}
