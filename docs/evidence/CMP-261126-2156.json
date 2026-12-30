@@ -4,79 +4,158 @@
   "scope": "app",
   "implementation": {
     "pr": 4957,
-    "sha": "153e2d83bddb1589cdf478bc7f9aeaf19da7a6b8"
+    "sha": "153e2d83bddb1589cdf478bc7f9aeaf19da7a6b8",
+    "note": "マスター裁可の例外（2026-12-31 JST、回答「#6746 後に例外」＝修正が main に入った後に、この1件だけ決まりの例外として認め、理由と修正 PR を証拠に書いて完了にする）。head 153e2d83bd の Frontend — CI（run 52400131091）は Install（Unit test (vitest)）と集約 Type check が failure。原因は #4957 が撤去した useAdminImpersonationStore を、main 側の試験 frontend/tests/unit/composables/useApi.errorClassification.spec.ts（#6594 由来）が mockNuxtImport で参照していたことで、#4957 自身の変更による。修正は #6614（8555ecf00b、2026-12-29T07:21Z マージ）で同試験が useSupportAccessStore に直り、main の Frontend CI（run 52752589749、5760ea5434 など）は Install・Type check とも success。完了証拠ゲートに既存の仕組みでこの例外を記録する方法は無い（baseFailureWaivers は main 側の故障に巻き込まれた場合に限るため使わない）。"
   },
   "acceptanceCriteria": [
     {
       "id": "AC-1",
       "description": "無許可・PENDING・DENIED・期限切れ・取消・撤回の許可でサポート閲覧のヘッダーを送ると 403 になる（S1・S2）",
       "tests": [
-        { "name": "SupportAccessGrantValidatorTest", "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessGrantValidatorTest.java" },
-        { "name": "SupportAccessFilterTest", "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessFilterTest.java" }
+        {
+          "name": "SupportAccessGrantValidatorTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessGrantValidatorTest.java"
+        },
+        {
+          "name": "SupportAccessFilterTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessFilterTest.java"
+        }
       ]
     },
     {
       "id": "AC-2",
       "description": "代理中は見るだけで、書込は 403 SUPPORT_ACCESS_003 で DB が変わらない。認証系・決済・書出し・運営 API は GET でも 403（S3・S4）",
       "tests": [
-        { "name": "SupportAccessReadOnlyDataSourceTest", "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessReadOnlyDataSourceTest.java" },
-        { "name": "SupportAccessReadOnlyConnectionIT", "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessReadOnlyConnectionIT.java" },
-        { "name": "SupportAccessPathPolicyTest", "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessPathPolicyTest.java" }
+        {
+          "name": "SupportAccessReadOnlyDataSourceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessReadOnlyDataSourceTest.java"
+        },
+        {
+          "name": "SupportAccessReadOnlyConnectionIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessReadOnlyConnectionIT.java"
+        },
+        {
+          "name": "SupportAccessPathPolicyTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessPathPolicyTest.java"
+        }
       ]
     },
     {
       "id": "AC-3",
       "description": "代理中の権限は本人のロールだけで SYSTEM_ADMIN を引き継がない。他の運営者の許可は 404（S5・S6）",
       "tests": [
-        { "name": "SupportAccessHttpIT", "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessHttpIT.java" },
-        { "name": "SupportAccessFilterTest", "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessFilterTest.java" }
+        {
+          "name": "SupportAccessHttpIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessHttpIT.java"
+        },
+        {
+          "name": "SupportAccessFilterTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessFilterTest.java"
+        }
       ]
     },
     {
       "id": "AC-4",
       "description": "依頼は理由必須（10〜1000字）で同じ組合せは同時1件。許可は本人の再認証（パスワードまたはパスキー）が必須で、失敗したら許可しない。期限は24時間固定・延長不可・いつでも取消。未成年・後見下は保護者の承認も要る（S7〜S9）",
       "tests": [
-        { "name": "SupportAccessGrantServiceTest（S9 再認証に失敗したら許可しない を含む）", "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessGrantServiceTest.java" },
-        { "name": "AuthWebAuthnReauthStrictTest（許可用のパスキー再認証は UV・UP 必須、用途の分離）", "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/AuthWebAuthnReauthStrictTest.java" },
-        { "name": "本人画面の許可は再認証が必須・失敗時に SUPPORT_ACCESS_013 の文言を表示", "evidence": "frontend/app/pages/settings/support-access.spec.ts" },
-        { "name": "iPadOS Safari でパスキー・パスワードの再認証による許可と取消（利用者の実機報告）", "evidence": "docs/evidence/CMP-261126-2156/real.md" }
+        {
+          "name": "SupportAccessGrantServiceTest（S9 再認証に失敗したら許可しない を含む）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessGrantServiceTest.java"
+        },
+        {
+          "name": "AuthWebAuthnReauthStrictTest（許可用のパスキー再認証は UV・UP 必須、用途の分離）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/AuthWebAuthnReauthStrictTest.java"
+        },
+        {
+          "name": "本人画面の許可は再認証が必須・失敗時に SUPPORT_ACCESS_013 の文言を表示",
+          "evidence": "frontend/app/pages/settings/support-access.spec.ts"
+        },
+        {
+          "name": "iPadOS Safari でパスキー・パスワードの再認証による許可と取消（利用者の実機報告）",
+          "evidence": "docs/evidence/CMP-261126-2156/real.md"
+        }
       ]
     },
     {
       "id": "AC-5",
       "description": "閲覧ごとの記録を本人が設定画面で確認でき、全遷移と開始・終了が監査に残り、通知が届く（S10〜S12）",
       "tests": [
-        { "name": "SupportAccessComponentsTest", "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessComponentsTest.java" },
-        { "name": "本人画面の閲覧記録（開始・閲覧・拒否・終了の種別）", "evidence": "frontend/app/pages/settings/support-access.spec.ts" }
+        {
+          "name": "SupportAccessComponentsTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessComponentsTest.java"
+        },
+        {
+          "name": "本人画面の閲覧記録（開始・閲覧・拒否・終了の種別）",
+          "evidence": "frontend/app/pages/settings/support-access.spec.ts"
+        }
       ]
     },
     {
       "id": "AC-6",
       "description": "旧代理ログイン（X-Admin-Impersonate-User-Id）を同時に置き換え、旧ヘッダーは 400 SUPPORT_ACCESS_012。GET 副作用の洗い出し表と新規混入の番人がある（S13・S14）",
       "tests": [
-        { "name": "SupportAccessGuardTest", "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessGuardTest.java" },
-        { "name": "SupportAccessEnforcementGuardTest", "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessEnforcementGuardTest.java" },
-        { "name": "FE の旧代理ログイン撤去の番人", "evidence": "frontend/tests/unit/guards/support-access-guard.spec.ts" }
+        {
+          "name": "SupportAccessGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessGuardTest.java"
+        },
+        {
+          "name": "SupportAccessEnforcementGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessEnforcementGuardTest.java"
+        },
+        {
+          "name": "FE の旧代理ログイン撤去の番人",
+          "evidence": "frontend/tests/unit/guards/support-access-guard.spec.ts"
+        }
       ]
     },
     {
       "id": "AC-7",
       "description": "運営の依頼から本人の許可・閲覧・終了・取消・期限切れ・拒否までを画面で通せ、権限なし・他アカウント・他の運営者は画面でも URL 直打ちでも見えない。閲覧中に許可が無効になるとバナーが消えて運営画面へ戻る",
       "tests": [
-        { "name": "実機E2E z-b-support-access.real.spec.ts（12件、修正後14件）", "evidence": "frontend/tests/e2e/real/z-b-support-access.real.spec.ts" },
-        { "name": "SupportAccessBanner.revoked.spec.ts（SA-12）", "evidence": "frontend/app/components/admin/SupportAccessBanner.revoked.spec.ts" },
-        { "name": "SupportAccessBanner.end.spec.ts（ALIC-1・ALIC-2）", "evidence": "frontend/app/components/admin/SupportAccessBanner.end.spec.ts" },
-        { "name": "support-access.mobile.spec.ts（ALIC-4）", "evidence": "frontend/app/pages/system-admin/support-access.mobile.spec.ts" }
+        {
+          "name": "実機E2E z-b-support-access.real.spec.ts（12件、修正後14件）",
+          "evidence": "frontend/tests/e2e/real/z-b-support-access.real.spec.ts"
+        },
+        {
+          "name": "SupportAccessBanner.revoked.spec.ts（SA-12）",
+          "evidence": "frontend/app/components/admin/SupportAccessBanner.revoked.spec.ts"
+        },
+        {
+          "name": "SupportAccessBanner.end.spec.ts（ALIC-1・ALIC-2）",
+          "evidence": "frontend/app/components/admin/SupportAccessBanner.end.spec.ts"
+        },
+        {
+          "name": "support-access.mobile.spec.ts（ALIC-4）",
+          "evidence": "frontend/app/pages/system-admin/support-access.mobile.spec.ts"
+        }
       ]
     }
   ],
   "ci": [
-    { "runId": 52400130997, "note": "Backend — CI (PR Check) 合格（head 153e2d83bd、全8分割）" },
-    { "runId": 52400131023, "note": "PR 軽量検査 合格" },
-    { "runId": 52400131024, "note": "OpenAPI Drift Check 合格" },
-    { "runId": 52400130953, "note": "ER Diagram Drift Check 合格" },
-    { "runId": 52400131105, "note": "型定義自動生成チェック 合格" },
-    { "runId": 52400130965, "note": "Frontend — E2E (PR Check) 合格" }
+    {
+      "runId": 52400130997,
+      "note": "Backend — CI (PR Check) 合格（head 153e2d83bd、全8分割）"
+    },
+    {
+      "runId": 52400131023,
+      "note": "PR 軽量検査 合格"
+    },
+    {
+      "runId": 52400131024,
+      "note": "OpenAPI Drift Check 合格"
+    },
+    {
+      "runId": 52400130953,
+      "note": "ER Diagram Drift Check 合格"
+    },
+    {
+      "runId": 52400131105,
+      "note": "型定義自動生成チェック 合格"
+    },
+    {
+      "runId": 52400130965,
+      "note": "Frontend — E2E (PR Check) 合格"
+    }
   ],
   "stages": {
     "review": {

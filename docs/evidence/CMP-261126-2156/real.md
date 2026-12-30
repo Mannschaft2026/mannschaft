@@ -34,4 +34,11 @@
 ## 流していないもの
 
 - マージされた head `153e2d83bd` そのもので実機を回していない。`613cc7a077` の後は main の取り込みと、取り込みに伴う番人の補正（`@SupportAccessDenied` の追加 `f692c30cf7`、副作用表の追加 `153e2d83bd`）だけ
-- head `153e2d83bd` の Frontend CI（run 52400131091）の Install は `tests/unit/composables/useApi.errorClassification.spec.ts` の収集失敗（旧ストア `useAdminImpersonationStore` の参照）で failure。修正は [#6746](https://github.com/Mannschaft2026/mannschaft/pull/6746)
+
+## 実装 PR の CI の失敗とマスター裁可の例外
+
+- head `153e2d83bd` の Frontend — CI（run [52400131091](https://github.com/Mannschaft2026/mannschaft/actions/runs/52400131091)）は、Install（ステップ `Unit test (vitest)`）と集約 `Type check` が failure のままマージされた
+- 失敗の内容: `tests/unit/composables/useApi.errorClassification.spec.ts` が収集時に `Cannot find import "useAdminImpersonationStore" to mock` で落ちた（1602 ファイル中この1件。テスト 21909 件は成功）
+- 原因: #4957 が旧代理ログインのストア `useAdminImpersonationStore` を撤去したのに、main 側の試験（#6594 由来）が旧名を `mockNuxtImport` に渡していた。main 側の別の欠陥ではなく、#4957 自身の変更による
+- 修正: [#6614](https://github.com/Mannschaft2026/mannschaft/pull/6614)（マージコミット `8555ecf00b`、2026-12-29T07:21Z）で同試験が `useSupportAccessStore` に直った。main の Frontend CI は run 52752589749（`5760ea5434`）・52751570433・52743546300 で success（52752589749 は Install・Type check とも success）。同じ修正を出した [#6746](https://github.com/Mannschaft2026/mannschaft/pull/6746) は open のまま
+- マスター裁可（2026-12-31 JST、回答「#6746 後に例外」）: 修正が main に入った後に、この1件だけ決まりの例外として認め、理由と修正 PR を証拠に書いて完了にする
