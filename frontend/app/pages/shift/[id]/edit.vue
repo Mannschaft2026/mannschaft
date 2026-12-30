@@ -6,11 +6,12 @@ import type {
   ShiftPositionResponse,
   CreateShiftSlotRequest,
 } from '~/types/shift'
+import { formatCalendarWeekday, formatShiftCalendarDay, formatSpacedTimeRange } from '~/utils/localDate'
 import { isSlotUnderStaffed } from '~/utils/shiftSlot'
 
 definePageMeta({ middleware: 'auth' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const teamStore = useTeamStore()
 const { getSchedule } = useShiftApi()
@@ -239,15 +240,13 @@ const bulkForm = ref<BulkForm>({
   dayOfWeeks: [],
 })
 
-const dayOfWeekOptions = [
-  { label: '日', value: 0 },
-  { label: '月', value: 1 },
-  { label: '火', value: 2 },
-  { label: '水', value: 3 },
-  { label: '木', value: 4 },
-  { label: '金', value: 5 },
-  { label: '土', value: 6 },
-]
+/** 曜日の絞り込みの選択肢。表示名は日曜始まりの基準週（2026-11-01 は日曜日）から求める */
+const dayOfWeekOptions = computed(() =>
+  Array.from({ length: 7 }, (_, dow) => ({
+    label: formatCalendarWeekday(`2026-11-0${dow + 1}`, locale.value),
+    value: dow,
+  })),
+)
 
 const positionOptions = computed(() => [
   { label: t('shift.slot.noPosition'), value: null as number | null },
@@ -302,7 +301,7 @@ const sortedSlots = computed(() =>
 )
 
 function formatDate(dateStr: string): string {
-  return dayjs.tz(dateStr, userTimezone.value).format('M月D日(ddd)')
+  return formatShiftCalendarDay(dateStr, locale.value)
 }
 </script>
 
@@ -371,7 +370,7 @@ function formatDate(dateStr: string): string {
           <!-- 時間・ポジション -->
           <div class="min-w-[9rem] flex-1">
             <p class="whitespace-nowrap text-sm font-medium">
-              {{ slot.time.startTime.slice(0, 5) }} 〜 {{ slot.time.endTime.slice(0, 5) }}
+              {{ formatSpacedTimeRange(slot.time.startTime, slot.time.endTime, locale) }}
             </p>
             <p v-if="slot.position.positionName" class="break-words text-xs text-surface-500">
               {{ slot.position.positionName }}

@@ -367,12 +367,22 @@ public class StorageQuotaService {
 各機能のアップロード処理で以下のように呼び出す:
 ```
 // F05.2 回覧板の例
-POST /api/v1/circulation/{id}/attachments
+POST /api/v1/circulations/{documentId}/attachments/upload-url
   → storageQuotaService.checkQuota(TEAM, teamId, fileSize)  // 事前チェック
-  → Cloudflare R2 へアップロード（multipart 受信 or Presigned URL 発行）
-  → storageQuotaService.recordUpload(TEAM, teamId, fileSize, CIRCULATION,
+  → 一時キー（tmp/circulation/...。計量しない）への Presigned URL を発行
+POST /api/v1/circulations/{documentId}/attachments
+  → R2 で実体の大きさを確かめ、試行ごとの確定キー（circulation/.../{uuid}/{試行の uuid}）へコピー（トランザクションの外）
+  → 文書の行をロックし、circulation_attachments に INSERT
+  → storageQuotaService.recordUploadWithinQuota(TEAM, teamId, fileSize, CIRCULATION,
+                                      "circulation_attachments", attachmentId, userId)  // 契約行のロックの下で判定と加算
+DELETE（添付の削除・回覧の削除。添付ごと）
+  → storageQuotaService.recordDeletionIfCounted(TEAM, teamId, CIRCULATION,
                                       "circulation_attachments", attachmentId, userId)
 ```
+
+`recordDeletionIfCounted` は、使用量ログに計上（`UPLOAD`）が残っているファイルだけを、計上した量で減算する。計上を後から始めた機能で、計上していない過去のファイルを引き過ぎないためのもの（同じファイルに二度呼んでも減るのは一度）。計上の有無を使用量ログで判定するので、使用量ログの保持期限（1年）で行を物理削除する仕組みを作るときは、残っているファイルの `UPLOAD` 行を残すか、判定の根拠を別に持つこと。
+
+個人（`PERSONAL`）の回覧は、作成者（`users.id`）の個人クォータに計上する。
 
 **動画アップロードの呼び出し順序（F04.1 の例）**:
 ```
@@ -768,7 +778,7 @@ Phase 8 でチーム・組織ごとの GB 課金を実施するには、ドリ�
 - **対象クラス**（以下を修正）:
   - `ChatUploadController`: `"chat/" + UUID` → `"chat/" + scopeType + "/" + scopeId + "/" + UUID`
   - `SharedFileService`: presign API をサーバー生成に変更（OQ-4 決定）。`"files/" + UUID` → `"files/" + scopeType + "/" + scopeId + "/" + UUID`。フロントエンドは返却された `fileKey` をそのまま使う
-  - `CirculationAttachmentService`: `"circulation/{documentId}/{uuid}"` → `"circulation/{scopeType}/{scopeId}/{documentId}/{uuid}"`
+  - `CirculationAttachmentService`: `"circulation/{documentId}/{uuid}"` → `"circulation/{scopeType}/{scopeId}/{documentId}/{uuid}"`（CMP-261227-0758 以降、アップロード先は先頭に `tmp/` を付けた一時キーで、登録時に、このキーの下へ試行ごとの UUID を足した `circulation/{scopeType}/{scopeId}/{documentId}/{uuid}/{試行の uuid}` へコピーする。スコープの位置は変わらないので、移行の旧パス判定とドリフト検出の走査はそのまま使える。命名は `CirculationAttachmentStorage`）
   - `ScheduleMediaService`: `"schedules/{scheduleId}/{uuid}"` → `"schedules/{scopeType}/{scopeId}/{scheduleId}/{uuid}"`
   - `TimetableSlotUserNoteAttachmentService`: `"user/{userId}/timetable-notes/"` → `"user/PERSONAL/{userId}/timetable-notes/"`
   - `BulletinAttachmentService`（未実装）: 実装時から `"bulletin/{scopeType}/{scopeId}/{uuid}"` で作成
@@ -887,3 +897,4 @@ V14.020__create_storage_migration_errors_table.sql  -- 移行エラー記録テ�
 | 2026-05-05 | **Phase 5-b 実装完了**: 既存ファイル移行バッチ実装。`R2StorageService.copyObject`（CopyObjectRequest）を追加。`StorageMigrationErrorEntity` + `StorageMigrationErrorRepository` + Flyway `V14.020` を追加。`StoragePathMigrationBatchService`（CHAT / FILE_SHARING / CIRCULATION / SCHEDULE_MEDIA / PERSONAL_TIMETABLE_NOTES の5機能対応、ページング500件・REQUIRES_NEW トランザクション・エラー記録＆スキップ戦略）を実装。`StorageMigrationAdminController`（GET /status・POST /run）を追加。`StorageMigrationStatus` レスポンス型を追加。`StoragePathMigrationBatchServiceTest`（isOldPath判定・新パス生成・移行正常系・エラー時スキップ・Repository件数テスト）を追加。旧パス削除は行わず R2 ライフサイクルルールで 30 日後に自動削除。 |
 | 2026-12-24 | Phase 5-b 移行バッチの失敗後始末を追加（CMP-261021-0658）: 再実行成功時の未解決エラー解消、コミット失敗時の参照の無いコピー先の削除、移行完了ログをコミット後に出力 |
 | 2026-12-25 | Phase 5-b 移行バッチが、本体の行と同じトランザクションで共有ファイルの版と `storage_acls` のキーも移すように修正（CMP-261224-1301）。移行後も添付の閲覧・削除ができる。他の行に束縛された ACL は動かさない。移行対象外のキー（過去の版・チャンネルアイコン・回覧の書き出し）が残る間は旧キーのオブジェクトを削除しないことを明記。予定メディアの編集と時間割メモ添付の削除が移行と重なっても、変更した列だけを保存して旧キーを書き戻さないように修正 |
+| 2026-12-29 | F05.2 回覧板の添付を接続（CMP-261227-0758）: presign 前 `checkQuota`・登録時 `recordUploadWithinQuota`・添付削除と回覧削除で `recordDeletionIfCounted`（計上済みのファイルだけ減算。新設） |

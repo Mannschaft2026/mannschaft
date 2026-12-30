@@ -2,6 +2,10 @@
   "safetyCheck": {
     "title": "안전 확인",
     "load_failed": "안전 확인을 불러오지 못했습니다",
+    "scope_type": {
+      "TEAM": "팀",
+      "ORGANIZATION": "조직"
+    },
     "start": "안전 확인 발동",
     "drill": "[훈련]",
     "active": "접수 중",

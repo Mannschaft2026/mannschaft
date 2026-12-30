@@ -139579,6 +139579,18 @@
         "responses": {
           "200": {
             "description": "検索成功",
+            "headers": {
+              "X-Extended-Scope-View": {
+                "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "OPEN",
+                    "CLOSED"
+                  ]
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {

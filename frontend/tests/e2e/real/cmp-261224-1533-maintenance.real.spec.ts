@@ -30,8 +30,14 @@ test.setTimeout(300_000)
 const PATH = '/api/v1/system-admin/maintenance-schedules'
 const API = `${BE}${PATH}`
 const RUN = `cmp1533-${Date.now().toString(36)}`
-const STARTS_AT = '2099-01-01T10:15'
-const ENDS_AT = '2099-01-01T12:45'
+const STARTS_AT = '2099-02-01T10:15'
+const ENDS_AT = '2099-02-01T12:45'
+/** 期間が重なる予定は登録できない（ADMIN_012）ので、2つのモードを並べるときは続きの時間にする。 */
+const PERIODS = {
+  READ_ONLY: { startsAt: STARTS_AT, endsAt: ENDS_AT },
+  MAINTENANCE: { startsAt: ENDS_AT, endsAt: '2099-02-01T14:45' },
+}
+const MODES = ['READ_ONLY', 'MAINTENANCE'] as const
 
 type Schedule = { id: number; title: string; mode: string; status: string; startsAt: string; endsAt: string }
 
@@ -87,7 +93,8 @@ test('SYSTEM_ADMIN: 予定を画面から作成・編集・削除できる', asy
 
     // 作成: 読み取り専用は選び、完全メンテナンスは初期値のまま送る
     const created = { READ_ONLY: `${RUN}-ro`, MAINTENANCE: `${RUN}-full` }
-    for (const [mode, title] of Object.entries(created)) {
+    for (const mode of MODES) {
+      const title = created[mode]
       const dialog = await openCreate(page)
       await expect(dialog.locator('.p-select')).toContainText(ja.mode_maintenance!)
       if (mode === 'READ_ONLY') {
@@ -102,8 +109,8 @@ test('SYSTEM_ADMIN: 予定を画面から作成・編集・削除できる', asy
         await expect(dialog.getByText(ja.mode_read_only_description!, { exact: true })).toBeVisible()
       }
       await dialog.getByLabel(ja.field_title!, { exact: true }).fill(title)
-      await dialog.getByLabel(ja.field_starts_at!, { exact: true }).fill(STARTS_AT)
-      await dialog.getByLabel(ja.field_ends_at!, { exact: true }).fill(ENDS_AT)
+      await dialog.getByLabel(ja.field_starts_at!, { exact: true }).fill(PERIODS[mode].startsAt)
+      await dialog.getByLabel(ja.field_ends_at!, { exact: true }).fill(PERIODS[mode].endsAt)
       const [response] = await Promise.all([
         written(page, 'POST'),
         dialog.getByRole('button', { name: jaButton.create!, exact: true }).click(),
@@ -246,9 +253,9 @@ test('SYSTEM_ADMIN: 一覧は6言語とも、モード名が1行に収まり、P
   let current: Lang = 'ja'
   try {
     const title = `${RUN}-lines`
-    for (const mode of ['READ_ONLY', 'MAINTENANCE']) {
+    for (const mode of MODES) {
       const created = await page.request.post(API, {
-        data: { title, message: '', mode, startsAt: STARTS_AT, endsAt: ENDS_AT },
+        data: { title, message: '', mode, ...PERIODS[mode] },
       })
       expect(created.status()).toBe(201)
     }
