@@ -1,0 +1,588 @@
+# =============================================================================
+# 一時検証環境 — サポート用アクセス（F10.9）許可時の再認証を iPad の Safari で実機確認する
+# =============================================================================
+# 用途: 利用者が iPad の Safari で /settings/support-access を開き、運営からの依頼を
+#       パスキー／パスワードの再認証で許可できるかを確かめるための、使い捨ての環境。
+#       main には入れない（verify/zb-ipad-reauth ブランチ専用。PR も作らない）。
+#
+# 構成（この job の実行マシンの中だけで完結する）:
+#   iPad Safari ──HTTPS──> Cloudflare クイックトンネル（*.trycloudflare.com）
+#              ──> FE（Nuxt 本番ビルド, :3000）── /api/v1/** を同一オリジンで中継 ──> BE（:8080）
+#   BE: MySQL 8・Valkey はサービスコンテナ。Cookie は Secure（HTTPS 前提）。
+#   WebAuthn の RP ID・Origin はトンネルのホスト名に合わせる。
+#
+# 公開リポジトリのため、ログ・Job Summary は誰でも読める。そこで:
+#   - JWT 署名鍵・内部トークンは実行ごとにランダムにする（ci プロファイルの固定値はリポジトリで公開されている）
+#   - ログインのパスワードは平文で出さず、ワークフロー内の公開鍵で暗号化した塊だけを出す
+#     （復号用の秘密鍵は起票者の手元にだけある）。URL・メール・依頼 ID は平文で出す。
+#   - 既存 E2E の seed（固定パスワードの多数のアカウント）は投入しない
+#
+# 寿命: 準備完了後は最大 120 分待機して自動終了する。終了・キャンセルでトンネルもデータも消える。
+# =============================================================================
+
+name: Verify — ZB iPad reauth 2 (一時検証環境・メール確認コード付き)
+
+on:
+  push:
+    branches: [verify/zb-ipad-reauth-2]
+  workflow_dispatch:
+    inputs:
+      wait_minutes:
+        description: '準備完了後に環境を保つ分数（最大 120）'
+        type: number
+        default: 120
+
+concurrency:
+  group: verify-zb-ipad-reauth-2
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  # 接続情報（パスワードは暗号化済み）を check run の出力にも置くため
+  checks: write
+
+jobs:
+  ipad-reauth-env:
+    name: iPad reauth verification environment
+    runs-on: ubuntu-24.04
+    # 準備（約 30〜40 分）＋待機 120 分＋余裕
+    timeout-minutes: 180
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: mannschaft
+          MYSQL_USER: mannschaft
+          MYSQL_PASSWORD: mannschaft
+          MYSQL_ROOT_PASSWORD: root_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h localhost -u mannschaft -pmannschaft"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      FE_PORT: '3000'
+      DOH: https://cloudflare-dns.com/dns-query
+      BE_PORT: '8080'
+      # 出力を暗号化する公開鍵（RSA 3072）。秘密鍵はリポジトリに置かない。
+      ZB_INFO_PUBKEY: |
+        -----BEGIN PUBLIC KEY-----
+        MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAnQNCMHhxoLtmiaO79/o2
+        02LHpzieAHNDe3R5tIsVj4CXGHt4duDipRkjCJ850oQ1oo9U1XclZX/S9neEsTDr
+        PY/icgXEau4RoTISbaOWykAwa+teCWMGBjDpd88l1+rPAjXbbsKv16SIm/SMwSf4
+        UCZxS5dsLUmhuSib1OboB9wye9Q/66SB11s5qbaWrAI1Do2D5OCTvOdWg7QtGvCx
+        ikTj45qc9NcRAs7c+7JHsqCIXJep9ERJQHE02QFa3Fh5aAJ0JQ2C1ZsF1G4pcuD2
+        a23Uq5fD+Ntqmm8oHs6Vdb+cXJHHAKLW1XL9yjZEauLNZNo6cgP5b1q8GQV5BcxY
+        emQSk3FjvL/DJh5sFoduXC7tZcV4g/vNUiYBFVXgWEzgqO8sYnpDrs7YSW87kQnJ
+        QuFInIA6JvmCh0327ts8H9lP4QUXWV0FrdaX2Tx+CaHn3EEk328q2IOb18Dm/TPq
+        Ev4pYmQbwWWwiTVM9OppwvTdph3pwC6gC42Fo3pHVJKZAgMBAAE=
+        -----END PUBLIC KEY-----
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Generate per-run secrets（実行ごとの鍵とパスワード）
+        run: |
+          set -euo pipefail
+          gen() { openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
+          jwt="$(gen 64)"; log_token="$(gen 40)"
+          # 利用者は iPad で手打ちするので「英単語2つ＋数字4桁」（例: bear-wave-4827）。
+          # 紛らわしい l/1/O/0 は使わない（語に l・o を含めず、数字は 2〜9）。
+          # パスワードポリシー（8文字以上・小文字/数字/記号の3種）を満たす。値は実行ごとにランダム。
+          words=(bear cat duck fish tree sky sun rain star wind kite cake mint tea park desk map hat cup pen bus ship deer wave sand nest dart bike gate rice grape peach berry tiger zebra)
+          pick() { echo "${words[$(( $(od -An -N2 -tu2 /dev/urandom) % ${#words[@]} ))]}"; }
+          digits=''; for _ in 1 2 3 4; do digits="${digits}$(( $(od -An -N2 -tu2 /dev/urandom) % 8 + 2 ))"; done
+          w1="$(pick)"; w2="$(pick)"; while [ "$w2" = "$w1" ]; do w2="$(pick)"; done
+          user_pw="${w1}-${w2}-${digits}"
+          op_a_pw="Zb-$(gen 14)-8r"; op_b_pw="Zb-$(gen 14)-9s"
+          for v in "$jwt" "$log_token" "$user_pw" "$op_a_pw" "$op_b_pw"; do echo "::add-mask::$v"; done
+          {
+            echo "MANNSCHAFT_JWT_SECRET=$jwt"
+            echo "INTERNAL_LOG_TOKEN=$log_token"
+            echo "NUXT_INTERNAL_LOG_TOKEN=$log_token"
+            echo "ZB_USER_PASSWORD=$user_pw"
+            echo "ZB_OPERATOR_A_PASSWORD=$op_a_pw"
+            echo "ZB_OPERATOR_B_PASSWORD=$op_b_pw"
+            # 手打ち用に短く固定する（DB は実行ごとに新しいので重複しない）
+            echo "ZB_USER_EMAIL=ipad@zb.test"
+            echo "ZB_OPERATOR_A_EMAIL=opa@zb.test"
+            echo "ZB_OPERATOR_B_EMAIL=opb@zb.test"
+          } >> "$GITHUB_ENV"
+
+      # トンネルは最初に張る（DNS に載るまでの待ちをビルドと重ねて、準備の時間を縮める）。
+      - name: Install cloudflared and qrencode
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq qrencode dnsutils > /dev/null
+          curl -fsSL -o "$RUNNER_TEMP/cloudflared" \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x "$RUNNER_TEMP/cloudflared"
+          "$RUNNER_TEMP/cloudflared" --version
+
+      # BE の RP ID・Origin・CORS にトンネルのホスト名が要るので、BE より先にトンネルを張る。
+      # 新しいホスト名は DNS に載るまで時間がかかることがあり、載る前に再帰 resolver へ問い合わせると
+      # NXDOMAIN が長くキャッシュされて届かなくなる（実測で数分以上）。そこで、キャッシュのない
+      # 権威 DNS サーバーへ直接問い合わせて載ったことを確かめてから先へ進む。
+      # 5 分たっても載らなければトンネルを張り直す（最大 4 回）。
+      - name: Start Cloudflare quick tunnel
+        run: |
+          set -euo pipefail
+          ns="$(dig +short NS trycloudflare.com | head -1)"
+          [ -n "$ns" ] || { echo "::error::trycloudflare.com の権威 DNS を引けません"; exit 1; }
+          echo "trycloudflare.com の権威 DNS: $ns"
+          for attempt in 1 2 3 4; do
+            : > /tmp/cloudflared.log
+            "$RUNNER_TEMP/cloudflared" tunnel --no-autoupdate --url "http://localhost:${FE_PORT}" \
+              > /tmp/cloudflared.log 2>&1 &
+            pid=$!
+            url=''
+            for i in $(seq 1 60); do
+              url="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/cloudflared.log | head -1 || true)"
+              [ -n "$url" ] && break
+              sleep 2
+            done
+            if [ -z "$url" ]; then
+              echo "::warning::トンネルの URL を取得できませんでした（試行 $attempt）"; tail -20 /tmp/cloudflared.log
+              kill "$pid" 2>/dev/null || true; sleep 5; continue
+            fi
+            host="${url#https://}"
+            echo "トンネル URL: $url（試行 $attempt）"
+            ok=''
+            for i in $(seq 1 60); do
+              if [ -n "$(dig +short +norecurse @"$ns" "$host" A || true)" ]; then ok=1; break; fi
+              sleep 5
+            done
+            if [ -n "$ok" ]; then
+              echo "権威 DNS に載りました: $(dig +short @"$ns" "$host" A | tr '\n' ' ')"
+              echo "TUNNEL_PID=$pid" >> "$GITHUB_ENV"
+              echo "TUNNEL_URL=$url" >> "$GITHUB_ENV"
+              echo "TUNNEL_HOST=$host" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            echo "::warning::5 分たっても DNS に載りませんでした。張り直します（試行 $attempt）"
+            kill "$pid" 2>/dev/null || true; sleep 5
+          done
+          echo "::error::トンネルを DNS に載せられませんでした"; tail -50 /tmp/cloudflared.log; exit 1
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Build backend JAR (テストスキップ)
+        working-directory: backend
+        run: |
+          chmod +x gradlew
+          ./gradlew bootJar -x test --no-daemon --build-cache
+
+      - name: Set up Node.js 22.23.2
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22.23.2'
+
+      - name: Install seed script dependencies
+        working-directory: backend/scripts
+        run: npm ci
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        env:
+          HUSKY: '0'
+        run: npm ci
+
+      # /api/v1/** を Nuxt（Nitro）から BE へ中継する（routeRules の proxy はビルド時に焼き込まれる）。
+      # 中継先は BE の内部 URL。ブラウザ向けの apiBase は実行時に '' （同一オリジン）へ上書きする。
+      - name: Build frontend (API 同一オリジン中継)
+        working-directory: frontend
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+          NUXT_API_PROXY: 'true'
+          NUXT_PUBLIC_API_BASE: http://localhost:8080
+          NUXT_INTERNAL_API_BASE: http://localhost:8080
+        run: npm run build
+
+      - name: Configure MySQL for triggers/functions
+        run: |
+          mysql -h 127.0.0.1 -P 3306 -u root -proot_password -e \
+            "SET GLOBAL log_bin_trust_function_creators = 1;"
+
+      - name: Start backend (with Flyway migration)
+        env:
+          MANNSCHAFT_WEBAUTHN_RP_ID: ${{ env.TUNNEL_HOST }}
+          MANNSCHAFT_WEBAUTHN_ORIGIN: ${{ env.TUNNEL_URL }}
+          MANNSCHAFT_ALLOWED_ORIGINS: ${{ env.TUNNEL_URL }},http://localhost:3000,http://localhost:8080
+          # HTTPS（トンネル）経由なので認証 Cookie に Secure を付ける
+          MANNSCHAFT_COOKIE_SECURE: 'true'
+        run: |
+          JAR=$(ls backend/build/libs/*.jar | grep -v plain | head -1)
+          echo "起動する JAR: $JAR"
+          java -Xmx2g -jar "$JAR" --spring.profiles.active=ci > /tmp/backend.log 2>&1 &
+          echo "BACKEND_PID=$!" >> "$GITHUB_ENV"
+
+      - name: Wait for backend health
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:8080/actuator/health > /dev/null 2>&1; then
+              echo "Backend is UP ($i/60)"; exit 0
+            fi
+            if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
+              echo "::error::バックエンドが起動途中で終了しました"; tail -150 /tmp/backend.log || true; exit 1
+            fi
+            sleep 10
+          done
+          echo "::error::バックエンドが 10 分以内に起動しませんでした"; tail -150 /tmp/backend.log || true; exit 1
+
+      # 利用者（一般・成人・どこにも所属しない）と運営（SYSTEM_ADMIN のみ・どこにも所属しない）を作る。
+      # 運営者と本人の組合せごとに開いている依頼は同時に1件まで（open_flag の一意制約）なので、
+      # 2件の依頼のために運営アカウントを2つ（A: パスキーで許可する用、B: パスワードで許可する用）作る。
+      - name: Create test accounts
+        working-directory: backend/scripts
+        env:
+          MANNSCHAFT_E2E_CI_PROFILE: 'true'
+        run: |
+          set -euo pipefail
+          cat > zb-ipad-seed.cjs <<'EOF'
+          const mysql = require('mysql2/promise');
+          const bcrypt = require('bcryptjs');
+          const crypto = require('crypto');
+          const { emailLookupForTest } = require('./e2e-email-lookup');
+          const KEY = Buffer.from('pE8ozQmki8gdQ1nCFC86zcK1SSNJuVRLd7uhdpO4ihc=', 'base64');
+          function enc(plain) {
+            const iv = crypto.randomBytes(12);
+            const c = crypto.createCipheriv('aes-256-gcm', KEY, iv);
+            const e = Buffer.concat([c.update(plain, 'utf8'), c.final()]);
+            return Buffer.concat([iv, e, c.getAuthTag()]).toString('base64');
+          }
+          (async () => {
+            const conn = await mysql.createConnection({ host: '127.0.0.1', port: 3306, user: 'mannschaft',
+              password: 'mannschaft', database: 'mannschaft', charset: 'utf8mb4' });
+            const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+            const accounts = [
+              { key: 'USER', email: process.env.ZB_USER_EMAIL, pw: process.env.ZB_USER_PASSWORD,
+                last: '検証', first: '利用者', display: 'iPad検証 利用者', admin: false },
+              { key: 'OPERATOR_A', email: process.env.ZB_OPERATOR_A_EMAIL, pw: process.env.ZB_OPERATOR_A_PASSWORD,
+                last: '運営', first: 'A', display: '運営サポートA', admin: true },
+              { key: 'OPERATOR_B', email: process.env.ZB_OPERATOR_B_EMAIL, pw: process.env.ZB_OPERATOR_B_PASSWORD,
+                last: '運営', first: 'B', display: '運営サポートB', admin: true },
+            ];
+            const out = {};
+            for (const a of accounts) {
+              const lookup = await emailLookupForTest(conn, a.email);
+              const hash = bcrypt.hashSync(a.pw, 10).replace('$2b$', '$2a$');
+              await conn.execute(
+                `INSERT INTO users
+                  (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name,
+                   is_searchable, encryption_key_version, locale, timezone,
+                   status, reporting_restricted, created_at, updated_at)
+                 VALUES (?,?,?,?,?,?,1,1,?,?,?,0,?,?)`,
+                [enc(a.email), lookup, hash, enc(a.last), enc(a.first), a.display, 'ja', 'Asia/Tokyo', 'ACTIVE', now, now]);
+              const [[row]] = await conn.execute('SELECT id FROM users WHERE email_lookup = ?', [lookup]);
+              const id = Number(row.id);
+              // 成人（1990-04-01 生まれ）。生年月日が無いと成人と確認できず依頼が 005 になる
+              await conn.execute('UPDATE users SET birth_date = ?, birth_year = ? WHERE id = ?', [enc('1990-04-01'), 1990, id]);
+              if (a.admin) {
+                // role_id=1 は SYSTEM_ADMIN（スコープなし）
+                await conn.execute(
+                  `INSERT INTO user_roles (user_id, role_id, team_id, organization_id, granted_by, created_at, updated_at)
+                   VALUES (?,1,NULL,NULL,?,?,?)`, [id, id, now, now]);
+              }
+              out[a.key] = id;
+            }
+            console.log(JSON.stringify(out));
+            await conn.end();
+          })().catch((e) => { console.error(e.message); process.exit(1); });
+          EOF
+          ids="$(node zb-ipad-seed.cjs)"
+          rm -f zb-ipad-seed.cjs
+          echo "作成したユーザー ID: $ids"
+          echo "ZB_USER_ID=$(echo "$ids" | jq -er .USER)" >> "$GITHUB_ENV"
+          echo "ZB_OPERATOR_A_ID=$(echo "$ids" | jq -er .OPERATOR_A)" >> "$GITHUB_ENV"
+          echo "ZB_OPERATOR_B_ID=$(echo "$ids" | jq -er .OPERATOR_B)" >> "$GITHUB_ENV"
+
+      - name: Create support-access requests（運営 → 利用者の依頼 2件）
+        run: |
+          set -euo pipefail
+          login() {
+            jq -n --arg e "$1" --arg p "$2" '{email:$e,password:$p}' \
+              | curl -fsS --max-time 15 -X POST http://localhost:8080/api/v1/auth/login \
+                  -H 'Content-Type: application/json' --data @- | jq -er '.data.accessToken'
+          }
+          request() {
+            jq -n --argjson t "$ZB_USER_ID" --arg r "$2" '{targetUserId:$t,reason:$r}' \
+              | curl -sS --max-time 15 -X POST http://localhost:8080/api/v1/system-admin/support-access/grants \
+                  -H 'Content-Type: application/json' -H "Authorization: Bearer $1" --data @- \
+                  -o /tmp/grant.json -w '%{http_code}'
+          }
+          ta="$(login "$ZB_OPERATOR_A_EMAIL" "$ZB_OPERATOR_A_PASSWORD")"; echo "::add-mask::$ta"
+          tb="$(login "$ZB_OPERATOR_B_EMAIL" "$ZB_OPERATOR_B_PASSWORD")"; echo "::add-mask::$tb"
+          code="$(request "$ta" 'iPad 実機確認: パスキーで許可してください（運営A からの依頼）')"
+          cat /tmp/grant.json; echo
+          [ "$code" = 201 ] || { echo "::error::依頼A の作成が $code"; exit 1; }
+          echo "ZB_GRANT_PASSKEY_ID=$(jq -er .data.id /tmp/grant.json)" >> "$GITHUB_ENV"
+          code="$(request "$tb" 'iPad 実機確認: パスワードで許可してください（運営B からの依頼）')"
+          cat /tmp/grant.json; echo
+          [ "$code" = 201 ] || { echo "::error::依頼B の作成が $code"; exit 1; }
+          echo "ZB_GRANT_PASSWORD_ID=$(jq -er .data.id /tmp/grant.json)" >> "$GITHUB_ENV"
+          rm -f /tmp/grant.json
+
+      - name: Start frontend
+        working-directory: frontend
+        env:
+          PORT: ${{ env.FE_PORT }}
+          NUXT_API_PROXY: 'true'
+          # ブラウザは同一オリジン（相対パス）で /api/v1/** を叩き、Nitro が BE へ中継する
+          NUXT_PUBLIC_API_BASE: ''
+          NUXT_INTERNAL_API_BASE: http://localhost:8080
+          NUXT_PUBLIC_BASE_URL: ${{ env.TUNNEL_URL }}
+        run: |
+          node .output/server/index.mjs > /tmp/frontend.log 2>&1 &
+          echo "FRONTEND_PID=$!" >> "$GITHUB_ENV"
+          for i in $(seq 1 60); do
+            if curl -sf "http://localhost:${FE_PORT}/" -o /dev/null; then
+              echo "Frontend is UP ($i/60)"; exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::FE が応答しませんでした"; tail -100 /tmp/frontend.log || true; exit 1
+
+      # トンネル（外側の HTTPS）経由で、トップ・公開 API・ログインの Cookie（Secure）を確かめる
+      - name: Verify through the tunnel (HTTPS)
+        run: |
+          set -euo pipefail
+          # 新しいトンネルのホスト名は DNS に載るまで少しかかる。実行マシンの resolver は
+          # 載る前の NXDOMAIN を長くキャッシュするため、名前解決は DoH（Cloudflare）で行う。
+          ok=''
+          for i in $(seq 1 60); do
+            code="$(curl -sS --doh-url "$DOH" -o /dev/null -w '%{http_code}' --max-time 20 "$TUNNEL_URL/" || true)"
+            echo "トップ: HTTP $code ($i/60)"
+            if [ "$code" = 200 ]; then ok=1; break; fi
+            sleep 5
+          done
+          [ -n "$ok" ] || { echo "::error::トンネル経由のトップが 200 になりません"; tail -50 /tmp/cloudflared.log; exit 1; }
+          code="$(curl -sS --doh-url "$DOH" -o /tmp/ff.json -w '%{http_code}' --max-time 20 "$TUNNEL_URL/api/v1/public/feature-flags")"
+          echo "/api/v1/public/feature-flags: HTTP $code"
+          [ "$code" = 200 ] || { echo "::error::公開 API が $code"; head -c 500 /tmp/ff.json; exit 1; }
+          jq -e '.data | type == "array"' /tmp/ff.json > /dev/null || { echo "::error::BE の応答ではありません"; exit 1; }
+          headers="$(mktemp)"
+          code="$(jq -n --arg e "$ZB_USER_EMAIL" --arg p "$ZB_USER_PASSWORD" '{email:$e,password:$p}' \
+            | curl -sS --doh-url "$DOH" --max-time 20 -X POST "$TUNNEL_URL/api/v1/auth/login" \
+                -H 'Content-Type: application/json' -H "Origin: $TUNNEL_URL" --data @- \
+                -D "$headers" -o /dev/null -w '%{http_code}')"
+          echo "トンネル経由のログイン（利用者）: HTTP $code"
+          [ "$code" = 200 ] || { echo "::error::トンネル経由のログインが $code"; exit 1; }
+          echo "Set-Cookie の属性（値は伏せる）:"
+          grep -i '^set-cookie:' "$headers" | sed -E 's/^([Ss]et-[Cc]ookie: *[^=]+=)[^;]*/\1***/' | tr -d '\r'
+          grep -i '^set-cookie:' "$headers" | grep -qi 'secure' \
+            || { echo "::error::認証 Cookie に Secure が付いていません"; exit 1; }
+          rm -f "$headers"
+
+      - name: Publish access info（Job Summary とログ）
+        env:
+          WAIT_MINUTES: ${{ inputs.wait_minutes || 120 }}
+        run: |
+          set -euo pipefail
+          wait="$WAIT_MINUTES"; [ "$wait" -gt 120 ] && wait=120; [ "$wait" -lt 1 ] && wait=1
+          end_at="$(date -u -d "+${wait} minutes" '+%Y-%m-%d %H:%M UTC')"
+          echo "ZB_WAIT_MINUTES=$wait" >> "$GITHUB_ENV"
+          # パスワードは公開鍵で暗号化して出す（公開リポジトリのため平文で出さない）
+          printf '%s\n' "$ZB_INFO_PUBKEY" > "$RUNNER_TEMP/pub.pem"
+          aes="$(openssl rand -hex 32)"; echo "::add-mask::$aes"
+          jq -n --arg url "$TUNNEL_URL" \
+            --arg ue "$ZB_USER_EMAIL" --arg up "$ZB_USER_PASSWORD" \
+            --arg ae "$ZB_OPERATOR_A_EMAIL" --arg ap "$ZB_OPERATOR_A_PASSWORD" \
+            --arg be "$ZB_OPERATOR_B_EMAIL" --arg bp "$ZB_OPERATOR_B_PASSWORD" \
+            '{url:$url,user:{email:$ue,password:$up},operatorA:{email:$ae,password:$ap},operatorB:{email:$be,password:$bp}}' \
+            | openssl enc -aes-256-cbc -pbkdf2 -salt -pass "pass:$aes" -base64 -A > "$RUNNER_TEMP/info.enc"
+          printf '%s' "$aes" | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/pub.pem" \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0 > "$RUNNER_TEMP/key.enc"
+          {
+            echo "## iPad 再認証の検証環境（一時）"
+            echo
+            echo "- URL: $TUNNEL_URL"
+            echo "- 対象画面: $TUNNEL_URL/settings/support-access"
+            echo "- 利用者: $ZB_USER_EMAIL（user id $ZB_USER_ID）"
+            echo "- 運営A（SYSTEM_ADMIN）: $ZB_OPERATOR_A_EMAIL（user id $ZB_OPERATOR_A_ID）"
+            echo "- 運営B（SYSTEM_ADMIN）: $ZB_OPERATOR_B_EMAIL（user id $ZB_OPERATOR_B_ID）"
+            echo "- 依頼（パスキーで許可する用・運営A）: $ZB_GRANT_PASSKEY_ID"
+            echo "- 依頼（パスワードで許可する用・運営B）: $ZB_GRANT_PASSWORD_ID"
+            echo "- 自動終了の予定: $end_at（run をキャンセルすれば即終了）"
+            echo "- パスワード: 公開ログのため暗号化して下に出す（起票者が復号して伝える）"
+            echo
+            echo '```'
+            echo "ZBKEY:$(cat "$RUNNER_TEMP/key.enc")"
+            echo "ZBDATA:$(cat "$RUNNER_TEMP/info.enc")"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" > "$RUNNER_TEMP/zb-access-info.md"
+          cat "$RUNNER_TEMP/zb-access-info.md"
+          echo
+          echo "QR コード（$TUNNEL_URL/settings/support-access）:"
+          qrencode -t UTF8 -m 2 "$TUNNEL_URL/settings/support-access"
+          rm -f "$RUNNER_TEMP/info.enc" "$RUNNER_TEMP/key.enc"
+
+      # 実行中の job のログは API から読めない（完了後にしか取れない）ため、同じ内容を成果物にも置く。
+      # 中身はログ・Job Summary と同じ（パスワードは暗号化済み）。
+      - name: Upload access info artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: zb-ipad-reauth-2-access-info-${{ github.run_id }}
+          path: ${{ runner.temp }}/zb-access-info.md
+          if-no-files-found: error
+          retention-days: 1
+
+      # 成果物のダウンロード先（blob ストレージ）に届かない環境もあるので、api.github.com だけで
+      # 読める check run の出力にも同じ内容を置く（実行中でも読める）。
+      - name: Publish access info as check run
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          jq -n --arg sha "$GITHUB_SHA" --rawfile body "$RUNNER_TEMP/zb-access-info.md" \
+            '{name:"zb-ipad-reauth-2 access info",head_sha:$sha,status:"completed",conclusion:"neutral",
+              output:{title:"iPad 再認証の検証環境（一時）",summary:$body}}' \
+            | gh api -X POST "repos/$GITHUB_REPOSITORY/check-runs" --input - --jq '.html_url'
+
+      # 検証環境のメールはどこにも届かない。運営の受け箱画面で読むのは SYSTEM_ADMIN が本人のコードを
+      # 見られる経路そのものなので使わず、利用者宛ての email_outbox を DB から直接読む。
+      # payload は BE の EncryptionService.encryptBytes（AES-256-GCM・IV 12B||暗号文||タグ 16B）で
+      # 暗号化されている。鍵は ci プロファイルの mannschaft.encryption.key。
+      - name: Prepare mail poller
+        working-directory: backend/scripts
+        run: |
+          set -euo pipefail
+          cat > zb-mail-poll.cjs <<'EOF'
+          const mysql = require('mysql2/promise');
+          const crypto = require('crypto');
+          const fs = require('fs');
+          const path = require('path');
+          const cfg = fs.readFileSync(path.join(__dirname, '../src/main/resources/application-ci.yml'), 'utf8');
+          const keyB64 = cfg.match(/^\s+encryption:\s*\n\s+key:\s*(\S+)/m)[1];
+          const KEY = Buffer.from(keyB64, 'base64');
+          function dec(buf) {
+            if (!buf) return null;
+            const iv = buf.subarray(0, 12), tag = buf.subarray(buf.length - 16), ct = buf.subarray(12, buf.length - 16);
+            const d = crypto.createDecipheriv('aes-256-gcm', KEY, iv);
+            d.setAuthTag(tag);
+            return Buffer.concat([d.update(ct), d.final()]).toString('utf8');
+          }
+          (async () => {
+            const conn = await mysql.createConnection({ host: '127.0.0.1', port: 3306, user: 'mannschaft',
+              password: 'mannschaft', database: 'mannschaft', charset: 'utf8mb4' });
+            const [rows] = await conn.execute(
+              `SELECT HEX(id) AS id, template_kind, status, payload_json,
+                      DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS created_at
+                 FROM email_outbox WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 10`,
+              [Number(process.env.ZB_USER_ID)]);
+            const mails = rows.map((r) => {
+              let payload = null;
+              try { payload = JSON.parse(dec(r.payload_json)); } catch (e) { payload = { error: e.message }; }
+              return { id: r.id, template: r.template_kind, createdAtUtc: r.created_at, status: r.status,
+                code: payload && payload.code ? payload.code : null, purpose: payload && payload.purpose || null, payload };
+            });
+            process.stdout.write(JSON.stringify(mails));
+            await conn.end();
+          })().catch((e) => { console.error(e.message); process.exit(1); });
+          EOF
+          node zb-mail-poll.cjs > /tmp/mails.json
+          echo "利用者宛てのメール（件数）: $(jq length /tmp/mails.json)"
+
+      # 確認コードの取り出しが動くことを確かめるため、利用者で一度だけパスキー追加の本人確認メールを送る（使い捨て）。
+      - name: Trial mail code（試しにコードを1通送る）
+        run: |
+          set -euo pipefail
+          token="$(jq -n --arg e "$ZB_USER_EMAIL" --arg p "$ZB_USER_PASSWORD" '{email:$e,password:$p}' \
+            | curl -fsS --max-time 15 -X POST http://localhost:8080/api/v1/auth/login \
+                -H 'Content-Type: application/json' --data @- | jq -er '.data.accessToken')"
+          echo "::add-mask::$token"
+          code="$(curl -sS --max-time 15 -o /tmp/otp.json -w '%{http_code}' -X POST \
+            "http://localhost:8080/api/v1/auth/webauthn/reauthenticate-email-otp?forRegistration=true" \
+            -H "Authorization: Bearer $token")"
+          echo "本人確認メールの送信: HTTP $code $(jq -c '.data // .error // .' /tmp/otp.json)"
+          [ "$code" = 200 ] || { echo "::error::本人確認メールの送信が $code"; exit 1; }
+          sleep 2
+          node backend/scripts/zb-mail-poll.cjs > /tmp/mails.json
+          n="$(jq '[.[] | select(.code != null)] | length' /tmp/mails.json)"
+          echo "コード付きのメール: $n 件（種別: $(jq -r '[.[].template] | unique | join(",")' /tmp/mails.json)）"
+          [ "$n" -ge 1 ] || { echo "::error::email_outbox からコードを取り出せません"; exit 1; }
+
+      - name: Keep environment alive（待機・メール確認コードを check run へ）
+        timeout-minutes: 122
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          printf '%s\n' "$ZB_INFO_PUBKEY" > "$RUNNER_TEMP/pub.pem"
+          enc_blob() {  # 標準入力を公開鍵で暗号化し、ZBKEY/ZBDATA の2行で出す
+            # 鍵はログに出さない（stdout は呼び出し側で捕捉されるので add-mask も出さない）
+            local aes; aes="$(openssl rand -hex 32)"
+            echo "ZBDATA:$(openssl enc -aes-256-cbc -pbkdf2 -salt -pass "pass:$aes" -base64 -A)" > "$RUNNER_TEMP/blob.d"
+            echo "ZBKEY:$(printf '%s' "$aes" | openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/pub.pem" \
+              -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0)"
+            cat "$RUNNER_TEMP/blob.d"; rm -f "$RUNNER_TEMP/blob.d"
+          }
+          publish() {
+            local blob summary
+            blob="$(jq -c . /tmp/mails.json | enc_blob)"
+            summary="$(printf '## 利用者宛てのメール（新しい順・最大10件）\n\n- 更新: %s UTC\n- 件数: %s（種別: %s）\n- 確認コードは暗号化済み（起票者が復号する）\n\n```\n%s\n```\n' \
+              "$(date -u '+%Y-%m-%d %H:%M:%S')" "$(jq length /tmp/mails.json)" \
+              "$(jq -r '[.[].template] | join(",")' /tmp/mails.json)" "$blob")"
+            if [ -z "${MAIL_CHECK_ID:-}" ]; then
+              MAIL_CHECK_ID="$(jq -n --arg sha "$GITHUB_SHA" --arg s "$summary" \
+                '{name:"zb-ipad-reauth-2 mail codes",head_sha:$sha,status:"completed",conclusion:"neutral",
+                  output:{title:"利用者宛てのメール確認コード",summary:$s}}' \
+                | gh api -X POST "repos/$GITHUB_REPOSITORY/check-runs" --input - --jq '.id')" \
+                && echo "check run を作りました: $MAIL_CHECK_ID"
+            else
+              jq -n --arg s "$summary" '{output:{title:"利用者宛てのメール確認コード",summary:$s}}' \
+                | gh api -X PATCH "repos/$GITHUB_REPOSITORY/check-runs/$MAIL_CHECK_ID" --input - > /dev/null \
+                && echo "$(date -u '+%H:%M:%S') check run を更新しました（$(jq length /tmp/mails.json) 件）"
+            fi
+          }
+          node backend/scripts/zb-mail-poll.cjs > /tmp/mails.json && publish
+          last="$(jq -r '.[0].id // ""' /tmp/mails.json)"
+          end=$(( $(date +%s) + ZB_WAIT_MINUTES * 60 ))
+          n=0
+          while [ "$(date +%s)" -lt "$end" ]; do
+            sleep 15; n=$((n + 1))
+            if node backend/scripts/zb-mail-poll.cjs > /tmp/mails.new; then
+              cur="$(jq -r '.[0].id // ""' /tmp/mails.new)"
+              if [ "$cur" != "$last" ]; then
+                mv /tmp/mails.new /tmp/mails.json; last="$cur"
+                echo "新しいメール: $(jq -r '.[0] | "\(.template) \(.createdAtUtc)"' /tmp/mails.json)"
+                publish
+              fi
+            else
+              echo "::warning::email_outbox の読み取りに失敗しました"
+            fi
+            if [ $((n % 20)) -eq 0 ]; then
+              be="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://localhost:8080/actuator/health || true)"
+              fe="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://localhost:${FE_PORT}/" || true)"
+              tn="$(curl -s --doh-url "$DOH" -o /dev/null -w '%{http_code}' --max-time 20 "$TUNNEL_URL/api/v1/public/feature-flags" || true)"
+              echo "$(date -u '+%H:%M:%S') BE=$be FE=$fe tunnel=$tn 残り $(( (end - $(date +%s)) / 60 )) 分"
+              kill -0 "$TUNNEL_PID" 2>/dev/null || echo "::warning::cloudflared が終了しています"
+            fi
+          done
+          echo "待機時間が終わりました。環境を終了します。"
+
+      - name: Stop servers
+        if: always()
+        run: |
+          kill "${FRONTEND_PID:-}" 2>/dev/null || true
+          kill "${BACKEND_PID:-}" 2>/dev/null || true
+          kill "${TUNNEL_PID:-}" 2>/dev/null || true
