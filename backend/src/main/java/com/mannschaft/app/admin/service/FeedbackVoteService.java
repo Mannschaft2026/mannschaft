@@ -4,7 +4,6 @@ import com.mannschaft.app.admin.AdminFeedbackErrorCode;
 import com.mannschaft.app.admin.controller.AdminScopeTypeValidator;
 import com.mannschaft.app.admin.entity.FeedbackSubmissionEntity;
 import com.mannschaft.app.admin.repository.FeedbackSubmissionRepository;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
@@ -22,7 +21,6 @@ public class FeedbackVoteService {
 
     private final FeedbackSubmissionRepository feedbackRepository;
     private final FeedbackService feedbackService;
-    private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final GeneralFeedbackOperatorAccess generalFeedbackOperatorAccess;
 
@@ -49,11 +47,12 @@ public class FeedbackVoteService {
      *
      * <ul>
      *   <li>GENERAL: 投稿者本人・SYSTEM_ADMIN・公開回答付きなら全員</li>
-     *   <li>TEAM / ORGANIZATION: 投稿者本人・そのスコープの ADMIN / DEPUTY_ADMIN・公開回答付きなら在籍メンバー
+     *   <li>TEAM / ORGANIZATION: 投稿者本人・そのスコープの ADMIN / DEPUTY_ADMIN（非公開チームでは在籍も要る。
+     *       F00 §20.2 規則 9）・公開回答付きなら在籍メンバー
      *       （SUPPORTER を含む。投稿の宛先検証と同じ memberships 判定）。SYSTEM_ADMIN は部外者と同じ
      *       （docs/security/03_role_authority_model.md §3.6）</li>
      *   <li>宛先が壊れた行（未知の種別・scopeId の過不足）は誰にも見せない。
-     *       {@code AccessControlService} は未知の種別で例外（500）になるため、渡す前に弾く</li>
+     *       管理者・在籍の判定は未知の種別で例外（500）になるため、渡す前に弾く</li>
      * </ul>
      */
     private boolean canView(FeedbackSubmissionEntity entity, Long userId) {
@@ -67,7 +66,7 @@ public class FeedbackVoteService {
             return false;
         }
         return isSubmitter
-                || accessControlService.isAdminOrAbove(userId, scopeId, scopeType)
+                || scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(userId, scopeId, scopeType)
                 || (entity.hasPublicResponse()
                         && scopeContentAccessGate.isMemberForWrite(userId, scopeId, scopeType));
     }

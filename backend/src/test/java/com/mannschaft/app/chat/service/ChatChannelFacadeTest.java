@@ -5,6 +5,8 @@ import com.mannschaft.app.chat.ChannelType;
 import com.mannschaft.app.chat.ChatErrorCode;
 import com.mannschaft.app.chat.dto.AddMemberRequest;
 import com.mannschaft.app.chat.dto.ChangeRoleRequest;
+import com.mannschaft.app.chat.dto.ChannelSettingsRequest;
+import com.mannschaft.app.chat.dto.CreateChannelRequest;
 import com.mannschaft.app.chat.dto.InviteToZimmerRequest;
 import com.mannschaft.app.chat.dto.UpdateChannelRequest;
 import com.mannschaft.app.chat.dto.UpdateInquiryChannelRequest;
@@ -14,6 +16,8 @@ import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeClosureState;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
 import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
@@ -37,12 +41,15 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -87,6 +94,7 @@ class ChatChannelFacadeTest {
     @Mock private ScopeLifecycleLockService scopeLifecycleLockService;
     @Mock private TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
     @Mock private OrganizationWaiverScopeLifecycleQuery organizationLifecycleQuery;
+    @Mock private ChatChannelWriteTransaction channelWriteTransaction;
 
     private ChatChannelFacade facade;
 
@@ -101,8 +109,12 @@ class ChatChannelFacadeTest {
         given(derivedNameResolver.withDerivedName(any(), any())).willAnswer(inv -> inv.getArgument(0));
         given(derivedNameResolver.withDerivedName(any(), any(), any())).willAnswer(inv -> inv.getArgument(0));
         given(derivedNameResolver.prefetchParticipantNames(any(), any(), any())).willReturn(java.util.Map.of());
+        given(teamLifecycleQuery.readCommittedState(TEAM_ID)).willReturn(Optional.of(new ScopeClosureState(false, 0L)));
+        given(channelWriteTransaction.execute(any(), any(), any()))
+                .willAnswer(invocation -> invocation.<Supplier<?>>getArgument(2).get());
         facade = new ChatChannelFacade(channelService, memberService, guard, derivedNameResolver,
-                new ChatChannelLifecycleAccess(scopeLifecycleLockService, teamLifecycleQuery, organizationLifecycleQuery));
+                new ChatChannelLifecycleAccess(scopeLifecycleLockService, teamLifecycleQuery, organizationLifecycleQuery),
+                channelWriteTransaction);
     }
 
     private ChatChannelEntity channel(ChannelType type, Long teamId) {
@@ -122,6 +134,45 @@ class ChatChannelFacadeTest {
         assertThatThrownBy(call)
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode()).isEqualTo(expected));
+    }
+
+    @Nested
+    @DisplayName("チャンネル作成")
+    class Creation {
+
+        @Test
+        @DisplayName("削除世代の取得、作成者の認可、親の生存確認、書き込みをこの順に行う")
+        void 親スコープの認可と書き込みの順序を守る() {
+            var request = new CreateChannelRequest("TEAM_PRIVATE", TEAM_ID, null,
+                    "新チャンネル", null, null, true, null);
+            var scope = new ChatChannelMutationScope(ChannelType.TEAM_PRIVATE, TEAM_ID, null);
+            given(scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, TEAM_ID)).willReturn(7L);
+            given(channelWriteTransaction.executeCreation(eq(scope), eq(7L), eq(ChatErrorCode.CHANNEL_NOT_FOUND), any()))
+                    .willAnswer(call -> call.<Supplier<?>>getArgument(3).get());
+
+            facade.createChannel(request, USER_ID);
+
+            InOrder order = inOrder(scopeLifecycleLockService, accessControlService, teamLifecycleQuery,
+                    channelWriteTransaction, channelService);
+            order.verify(scopeLifecycleLockService).readGeneration(ScopeLifecycleKind.TEAM, TEAM_ID);
+            order.verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+            order.verify(teamLifecycleQuery).readCommittedState(TEAM_ID);
+            order.verify(channelWriteTransaction).executeCreation(eq(scope), eq(7L), eq(ChatErrorCode.CHANNEL_NOT_FOUND), any());
+            order.verify(channelService).createChannel(request, USER_ID);
+        }
+
+        @Test
+        @DisplayName("作成権限が無ければ、親の生存確認も書き込みも行わない")
+        void 作成権限の拒否を先に返す() {
+            var request = new CreateChannelRequest("TEAM_PRIVATE", TEAM_ID, null,
+                    "新チャンネル", null, null, true, null);
+            willThrow(new BusinessException(ChatErrorCode.CHANNEL_ACCESS_DENIED)).given(accessControlService)
+                    .checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+
+            assertDenied(() -> facade.createChannel(request, USER_ID), ChatErrorCode.CHANNEL_ACCESS_DENIED);
+
+            verifyNoInteractions(teamLifecycleQuery, channelWriteTransaction, channelService);
+        }
     }
 
     @Nested
@@ -186,14 +237,35 @@ class ChatChannelFacadeTest {
         }
 
         @Test
-        @DisplayName("archiveChannel: チーム ADMIN は認可の後に tx 本体へ進む")
+        @DisplayName("archiveChannel: 世代取得、認可、生存確認の順で行い、同じ世代を業務 TX へ渡す")
         void チームADMINはアーカイブできる() {
-            channel(ChannelType.TEAM_PUBLIC, TEAM_ID);
+            ChatChannelEntity channel = channel(ChannelType.TEAM_PUBLIC, TEAM_ID);
+            given(scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, TEAM_ID)).willReturn(7L);
             given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             facade.archiveChannel(CHANNEL_ID, USER_ID);
 
-            verify(channelService).archiveChannel(CHANNEL_ID, USER_ID);
+            var snapshot = new ChatChannelMutationScope.Snapshot(CHANNEL_ID, ChatChannelMutationScope.of(channel), 7L);
+            InOrder order = inOrder(scopeLifecycleLockService, accessControlService, teamLifecycleQuery,
+                    channelWriteTransaction, channelService);
+            order.verify(scopeLifecycleLockService).readGeneration(ScopeLifecycleKind.TEAM, TEAM_ID);
+            order.verify(accessControlService).isAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+            order.verify(teamLifecycleQuery).readCommittedState(TEAM_ID);
+            order.verify(channelWriteTransaction).execute(eq(snapshot), eq(ChatErrorCode.CHANNEL_NOT_FOUND), any());
+            order.verify(channelService).archiveChannel(CHANNEL_ID, USER_ID);
+        }
+
+        @Test
+        @DisplayName("archiveChannel: 認可後の生存確認で親の論理削除を検知したら業務 TX に入らない")
+        void 削除済みチームのチャンネルはアーカイブできない() {
+            channel(ChannelType.TEAM_PUBLIC, TEAM_ID);
+            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(teamLifecycleQuery.readCommittedState(TEAM_ID))
+                    .willReturn(Optional.of(new ScopeClosureState(true, 1L)));
+
+            assertDenied(() -> facade.archiveChannel(CHANNEL_ID, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
+            verifyNoInteractions(channelWriteTransaction);
+            verify(channelService, never()).archiveChannel(any(), any());
         }
 
         @Test
@@ -240,6 +312,46 @@ class ChatChannelFacadeTest {
             assertDenied(() -> facade.deleteChannel(CHANNEL_ID, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
             verifyNoInteractions(accessControlService, memberRepository);
             verify(channelService, never()).deleteChannel(any(), any());
+        }
+    }
+
+    @Nested
+    @DisplayName("個人設定・既読")
+    class OwnMemberState {
+
+        @Test
+        @DisplayName("個人設定は認可前の削除世代を自分の行の更新 TX へ渡す")
+        void 個人設定は親削除世代を保持する() {
+            ChatChannelEntity channel = channel(ChannelType.TEAM_PUBLIC, TEAM_ID);
+            given(channelService.findChannel(CHANNEL_ID)).willReturn(Optional.of(channel));
+            given(scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, TEAM_ID)).willReturn(4L);
+            given(memberRepository.existsByChannelIdAndUserId(CHANNEL_ID, USER_ID)).willReturn(true);
+            var request = new ChannelSettingsRequest(true, null, null);
+
+            facade.updateSettings(CHANNEL_ID, USER_ID, request);
+
+            var snapshot = new ChatChannelMutationScope.Snapshot(CHANNEL_ID, ChatChannelMutationScope.of(channel), 4L);
+            InOrder order = inOrder(scopeLifecycleLockService, memberRepository, teamLifecycleQuery,
+                    channelWriteTransaction, memberService);
+            order.verify(scopeLifecycleLockService).readGeneration(ScopeLifecycleKind.TEAM, TEAM_ID);
+            order.verify(memberRepository).existsByChannelIdAndUserId(CHANNEL_ID, USER_ID);
+            order.verify(teamLifecycleQuery).readCommittedState(TEAM_ID);
+            order.verify(channelWriteTransaction).execute(eq(snapshot), eq(ChatErrorCode.MEMBER_NOT_FOUND), any());
+            order.verify(memberService).updateSettings(CHANNEL_ID, USER_ID, request);
+        }
+
+        @Test
+        @DisplayName("既読更新は非メンバーと不在チャンネルを同じ応答で拒否する")
+        void 非メンバーと不在を区別しない() {
+            ChatChannelEntity channel = channel(ChannelType.DM, null);
+            given(channelService.findChannel(CHANNEL_ID)).willReturn(Optional.of(channel));
+            given(channelService.findChannel(99L)).willReturn(Optional.empty());
+
+            assertDenied(() -> facade.markAsRead(CHANNEL_ID, USER_ID), ChatErrorCode.MEMBER_NOT_FOUND);
+            assertDenied(() -> facade.markAsRead(99L, USER_ID), ChatErrorCode.MEMBER_NOT_FOUND);
+            verify(memberRepository).existsByChannelIdAndUserId(CHANNEL_ID, USER_ID);
+            verify(memberRepository).existsByChannelIdAndUserId(99L, USER_ID);
+            verifyNoInteractions(channelWriteTransaction, memberService);
         }
     }
 

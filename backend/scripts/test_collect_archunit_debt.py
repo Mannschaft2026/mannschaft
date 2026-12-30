@@ -23,7 +23,20 @@ RULES = {
     "D-5": ("no cross-domain repository dependency (D-5)", "427c445d-37ce-4d6e-b095-a1733efe209f"),
     "ServiceAPI": ("service API must not expose entities in signature (D-1 API boundary)", "93124b52-f328-4f09-8c4f-6d022519fae2"),
     "AUTHZ_WAVE4": ("public controller endpoints must have an authorization signal (Wave4)", "9ed4737d-c74f-4374-923e-4663d3c9e256"),
+    # CMP-261012-2337 第8ストア。UUID は初回生成（陣立て書 AC-5 の手順5）で得た実際の値。
+    "MONEY_AUTHZ": ("money service methods must not be callable without authorization (CMP-261012-2337)", "51f34aa5-95b9-401b-a9fb-a3413dafa0ac"),
 }
+MONEY_ORPHAN_TAIL = " [MONEY-ORPHAN] is a money service method without authorization and without production callers"
+MONEY_ENTRY_MIDDLE = " [MONEY-ENTRY] directly calls unauthorized money service method "
+MONEY_ENTRY_TAIL = " without local authorization"
+
+
+def money_orphan(signature: str) -> str:
+    return signature + MONEY_ORPHAN_TAIL
+
+
+def money_entry(endpoint: str, target: str) -> str:
+    return endpoint + MONEY_ENTRY_MIDDLE + target + MONEY_ENTRY_TAIL
 
 
 def registration(rule_id: str) -> str:
@@ -40,6 +53,10 @@ def violation(rule_id: str, source: str = "alpha", target: str = "omega") -> str
         return f"@Transactional entry {source_class}.run() (domain '{source}') reaches other-domain repository {target_class} (domain '{target}') [D-3T]"
     if rule_id == "ServiceAPI":
         return f"{source_class}.run() exposes @Entity class {target_class} in its signature at (SourceService.java:1)"
+    if rule_id == "MONEY_AUTHZ":
+        # β1 の形式。発生元は行頭の Controller で、宛先の Service のドメインは数えない。
+        return money_entry(f"com.mannschaft.app.{source}.controller.SourceController.run(java.lang.Long, long)",
+                           f"com.mannschaft.app.{target}.service.TargetService.charge(java.lang.Long)")
     if rule_id == "AUTHZ_WAVE4":
         return (f"{source_class}.run() is a public Controller Mapping endpoint without an authorization signal "
                 "(@PreAuthorize / AccessControlService / ContentVisibilityChecker / "
@@ -83,7 +100,7 @@ class TestCollectArchunitDebt(unittest.TestCase):
         return json.loads(result.stdout)
 
     def test_ac1_ac3_all_registered_formats_count_source_not_target(self) -> None:
-        """全7番人で複数FQCNから発生元だけを数える。"""
+        """全8番人で複数FQCNから発生元だけを数える。"""
         self.write_fixture({key: [violation(key, "zeta", "alpha"), violation(key, "alpha", "omega")] for key in RULES})
 
         data = self.successful_json(self.run_cli(self.store))
@@ -184,6 +201,112 @@ class TestCollectArchunitDebt(unittest.TestCase):
                 if line_count == 0:
                     self.assertEqual(data[key]["domains"], {})
         self.assertEqual(hashes(REAL_STORE), before)
+
+    def test_registered_rules_are_the_eight_guards(self) -> None:
+        """実登録の閉集合は第8ストア（金銭系の番人）を含む8番人。"""
+        self.assertEqual(len(RULES), 8)
+        real = (REAL_STORE / "stored.rules").read_text(encoding="utf-8")
+        for rule_id in RULES:
+            with self.subTest(rule=rule_id):
+                self.assertIn(registration(rule_id), real.splitlines())
+
+    def test_money_both_formats_count_leading_fqn_domain(self) -> None:
+        """MONEY-ORPHAN は宣言クラス、MONEY-ENTRY は Controller の行頭 FQN のドメインだけを数える。"""
+        lines = sorted([
+            money_orphan("com.mannschaft.app.billing.BillingContractPriceReconcileService.reconcile(java.util.UUID, long)"),
+            money_orphan("com.mannschaft.app.payment.service.PaymentGateService.resolveState("
+                         "boolean, com.mannschaft.app.payment.dto.GateCheckResponse)"),
+            money_orphan("com.mannschaft.app.market.service.MarketQueryService.getSummary()"),
+            money_orphan("com.mannschaft.app.payment.service.Outer$Inner.settle(com.mannschaft.app.payment.dto.Key$Part)"),
+            money_entry("com.mannschaft.app.recruitment.controller.RecruitmentListingController.estimateCancellationFee(java.lang.Long)",
+                        "com.mannschaft.app.recruitment.service.RecruitmentListingService.findOrThrow(java.lang.Long)"),
+            money_entry("com.mannschaft.app.team.controller.TeamPaymentRequestController.detail(java.lang.Long, java.util.UUID)",
+                        "com.mannschaft.app.payment.service.PaymentRequestService.requireRequestOfTeam(java.lang.Long, java.util.UUID)"),
+        ])
+        self.write_fixture({"MONEY_AUTHZ": lines})
+
+        data = self.successful_json(self.run_cli(self.store))
+
+        self.assertEqual(data["MONEY_AUTHZ"], {"total": 6, "domains": {"billing": 1, "market": 1, "payment": 2,
+                                                                       "recruitment": 1, "team": 1}})
+
+    def test_money_boxed_and_primitive_overloads_are_separate_lines(self) -> None:
+        """java.lang.Long と long の別オーバーロードを別の行として数える。"""
+        self.write_fixture({"MONEY_AUTHZ": [
+            money_orphan("com.mannschaft.app.payment.service.QuoteService.quote(java.lang.Long)"),
+            money_orphan("com.mannschaft.app.payment.service.QuoteService.quote(long)"),
+        ]})
+
+        data = self.successful_json(self.run_cli(self.store))
+
+        self.assertEqual(data["MONEY_AUTHZ"], {"total": 2, "domains": {"payment": 2}})
+
+    def test_money_rejects_line_numbers_missing_kind_and_simple_names(self) -> None:
+        """行番号つき・違反の種類なし・参照型の単純名の行を拒否する（陣立て書 AC-5・AC-6(i)）。"""
+        uuid = RULES["MONEY_AUTHZ"][1]
+        orphan = money_orphan("com.mannschaft.app.payment.service.RefundService.refund(java.lang.Long)")
+        entry = money_entry("com.mannschaft.app.payment.controller.RefundController.refund(java.lang.Long)",
+                            "com.mannschaft.app.payment.service.RefundService.refund(java.lang.Long)")
+        for bad_line in (
+            orphan + " at (RefundService.java:42)",
+            entry + " at (RefundController.java:7)",
+            orphan.replace(" [MONEY-ORPHAN]", ""),
+            entry.replace(" [MONEY-ENTRY]", ""),
+            orphan.replace("[MONEY-ORPHAN]", "[MONEY-ENTRY]"),
+            orphan.replace("(java.lang.Long)", "(Long)"),
+            money_orphan("com.mannschaft.app.billing.BillingContractPriceReconcileService.reconcile(UUID, long)"),
+            entry.replace("RefundService.refund(java.lang.Long)", "RefundService.refund(Long)"),
+            money_orphan("com.example.RefundService.refund(java.lang.Long)"),
+        ):
+            with self.subTest(line=bad_line):
+                self.write_fixture({key: [violation(key)] for key in RULES})
+                (self.store / uuid).write_text(violation("MONEY_AUTHZ") + "\n" + bad_line + "\n", encoding="utf-8")
+                result = self.run_cli(self.store)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(uuid, result.stderr)
+                self.assertIn(":2", result.stderr)
+
+    def test_money_accepts_array_parameter_types_in_getname_form(self) -> None:
+        """配列の引数型を JavaClass#getName() の表記（[I・[Ljava.lang.String;・[[J）で受け付ける（陣立て書 AC-5・検分 中-1）。"""
+        self.write_fixture({"MONEY_AUTHZ": sorted([
+            money_orphan("com.mannschaft.app.payment.service.SplitService.split([I)"),
+            money_orphan("com.mannschaft.app.payment.service.SplitService.split([J, [Ljava.lang.String;, [[J)"),
+            money_orphan("com.mannschaft.app.billing.SplitService.split([[Lcom.mannschaft.app.billing.Key$Part;, long)"),
+            money_orphan("com.mannschaft.app.payment.service.SplitService.split([Z, [B, [C, [S, [F, [D)"),
+            # 次元数の上限（JVM の 255 次元）ちょうど。
+            money_orphan("com.mannschaft.app.payment.service.SplitService.split(" + "[" * 255 + "I)"),
+            money_orphan("com.mannschaft.app.payment.service.SplitService.split(" + "[" * 255 + "Ljava.lang.String;)"),
+            money_entry("com.mannschaft.app.team.controller.SplitController.split([Ljava.lang.Long;)",
+                        "com.mannschaft.app.payment.service.SplitService.split([I)"),
+        ])})
+
+        data = self.successful_json(self.run_cli(self.store))
+
+        self.assertEqual(data["MONEY_AUTHZ"], {"total": 7, "domains": {"billing": 1, "payment": 5, "team": 1}})
+
+    def test_money_rejects_malformed_array_parameter_types(self) -> None:
+        """配列のソース表記・セミコロン欠落・単純名・未知の要素型などを拒否する（検分 中-1）。"""
+        uuid = RULES["MONEY_AUTHZ"][1]
+        valid = money_orphan("com.mannschaft.app.payment.service.SplitService.split([Ljava.lang.String;)")
+        self.write_fixture({key: [violation(key)] for key in RULES})
+        (self.store / uuid).write_text(valid + "\n", encoding="utf-8")
+        self.successful_json(self.run_cli(self.store))
+        for bad in ("java.lang.String[]", "long[]", "[Ljava.lang.String", "[LString;", "[Ljava.lang.String;;",
+                    "[", "[Q", "[II", "[I;", "[L;", "I", "[long",
+                    # クラス名の先頭が数字の参照型配列と通常の FQN（再検分 中-1）。
+                    "[Ljava.lang.0Bad;", "java.lang.0Bad", "java.0lang.String",
+                    # 次元数の上限超え（256 次元。再検分 低-1）。
+                    "[" * 256 + "I", "[" * 256 + "Ljava.lang.String;"):
+            bad_line = valid.replace("([Ljava.lang.String;)", f"({bad})")
+            with self.subTest(line=bad_line):
+                self.write_fixture({key: [violation(key)] for key in RULES})
+                (self.store / uuid).write_text(violation("MONEY_AUTHZ") + "\n" + bad_line + "\n", encoding="utf-8")
+                result = self.run_cli(self.store)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(uuid, result.stderr)
+                self.assertIn(":2", result.stderr)
 
     def test_ac5_help_describes_usage_output_and_d2b_scope(self) -> None:
         result = self.run_cli(help_only=True)

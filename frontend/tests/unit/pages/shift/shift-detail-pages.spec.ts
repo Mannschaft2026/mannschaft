@@ -130,9 +130,9 @@ it('詳細ではプロフィールTZにかかわらず月末をまたぐ期間�
       id: 1, email: 'test@example.com', fullName: 'Test User', profileImageUrl: null, timezone: 'America/Los_Angeles',
     }
     await nextTick()
-    expect(wrapper.text()).toContain('09/30/2026 〜 10/02/2026')
+    expect(wrapper.text()).toContain('09/30/2026 – 10/02/2026')
     const rows = wrapper.get('[data-testid="shift-overview-calendar"]').findAll('tbody tr')
-    expect(rows.map(row => row.get('td span').text())).toEqual(['9/30', '10/1', '10/2'])
+    expect(rows.map(row => row.get('td span').text())).toEqual(['Sep 30', 'Oct 1', 'Oct 2'])
   } finally {
     useAuthStore().user = null
     wrapper.unmount()
@@ -153,9 +153,9 @@ it.each([
     })
     const wrapper = await mountPage(ShiftDetailIndex)
     try {
-      expect(wrapper.text()).toContain('09/05/2026 〜 09/07/2026')
+      expect(wrapper.text()).toContain('09/05/2026 – 09/07/2026')
       const rows = wrapper.get('[data-testid="shift-overview-calendar"]').findAll('tbody tr')
-      expect(rows.map(row => row.get('td span').text())).toEqual(['9/5', '9/6', '9/7'])
+      expect(rows.map(row => row.get('td span').text())).toEqual(['Sep 5', 'Sep 6', 'Sep 7'])
     } finally {
       wrapper.unmount()
     }

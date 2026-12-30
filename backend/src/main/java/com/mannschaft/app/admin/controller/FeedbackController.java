@@ -6,6 +6,7 @@ import com.mannschaft.app.admin.service.FeedbackService;
 import com.mannschaft.app.admin.service.FeedbackVoteService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -57,7 +58,11 @@ public class FeedbackController {
 
     /**
      * 自分のフィードバック一覧を取得する。
+     *
+     * <p>サポート閲覧（F10.9）中は匿名・記名を問わず 403（SUPPORT_ACCESS_004）。本人の許可があっても、
+     * 運営に匿名の投稿者が分かるのを防ぐ（CMP-261228-0549）。</p>
      */
+    @SupportAccessDenied
     @SelfScopedEndpoint("FeedbackService#getMyFeedbacks は"
         + "SecurityUtils.getCurrentUserId() のフィードバックのみ findBySubmittedBy で返す")
     @GetMapping("/me")

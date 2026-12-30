@@ -83,12 +83,16 @@ KINDS = (KIND_TEXT, KIND_DYNAMIC, KIND_MARK, KIND_PERMISSION_REF)
 
 # 語 → 範囲外の機能（scope-in.txt に載らないパッケージ・scope-out-routes.txt のルート）。
 # 陣立て書 AC-10（試合・有料・プラン・料金・契約）と AC-11（予約・店舗）を含む。並び順が「内容」列の順になる。
-# 「ファイル」はファイル共有（filesharing）を指す複合語に限る（添付ファイルは範囲内の files パッケージ。AC-10 のガイドの
-# 「ファイル」は T5 の試験 ScopeGuideContent.closure.spec.ts が見る）。
+# 「ファイル」は単独でもファイル共有（filesharing）を指す（「スケジュール・ファイル・投稿の管理」のような機能名の列挙・
+# サイドバーの項目名）。範囲内の files パッケージ（添付ファイル）などの複合語は WORD_EXCLUSIONS で先に取り除く。
+# 複合語（ファイル共有 など）に含まれる「ファイル」は重ねて数えない（words_in）。
+# 陣 A4-7 T13: 当初は「ファイル」を複合語に限っていたため、権限グループ作成ダイアログの注記
+# teamAffiliations.group_form.member_group_notice（「スケジュール・ファイル・投稿の管理など」）を取りこぼし、
+# 閉鎖中に範囲外の語が出た（実機 E2E A47R-09a）。
 WORDS = {
     "試合": "match", "大会": "tournament", "トーナメント": "tournament", "リーグ": "league-transfers", "移籍": "league-transfers",
     "ファイル共有": "filesharing", "共有ファイル": "filesharing", "ファイルを共有": "filesharing", "ファイル管理": "filesharing",
-    "マイファイル": "filesharing",
+    "マイファイル": "filesharing", "ファイル": "filesharing",
     "有料": "billing", "プラン": "billing", "料金": "billing", "契約": "billing", "課金": "billing", "請求": "billing",
     "サブスク": "billing", "決済": "payment", "支払": "payment", "領収書": "receipt",
     "予約": "reservation", "店舗": "reservation",
@@ -101,21 +105,48 @@ WORDS = {
     "修繕": "repairplan", "物件": "property", "住民": "resident", "チケット": "ticket",
     "電子印鑑": "seal",
 }
-# 語を含むが範囲内の機能を指す複合語（数える前に取り除く）。
+# 語を含むが範囲内の機能を指す複合語（この出現の内側にある語は数えない。位置で判定し、文字列からは消さない）。
 #   予約投稿・予約配信・予約送信・予約公開・予約日時: タイムライン・ブログ・お知らせの公開時刻の指定（範囲内）
 #   予約語・予約済み: スラッグの使用禁止語（予約機能ではない）
 #   出欠募集: 予定の出欠の回収（範囲内の schedule。募集機能 recruitment ではない）
 #   解決済: 「決済」の誤検出（解・決済 ではなく 解決・済）
-WORD_EXCLUSIONS = ("予約投稿", "予約配信", "予約送信", "予約公開", "予約日時", "予約語", "予約済み", "出欠募集", "解決済")
+#   添付ファイル・ファイル添付・画像ファイル・動画ファイル・ファイルを選択・ファイル名・ファイル形式・ファイルサイズ:
+#     投稿・回覧板・掲示板・活動記録の添付とアップロード（範囲内の files パッケージ。ファイル共有ではない）
+#   ログファイル・関連ファイル: 運営のログ・エラー報告の解析（ファイル共有ではない）
+#   プロファイル: 「ファイル」の誤検出（行動プロファイル）
+WORD_EXCLUSIONS = ("予約投稿", "予約配信", "予約送信", "予約公開", "予約日時", "予約語", "予約済み", "出欠募集", "解決済",
+                   "添付ファイル", "ファイル添付", "画像ファイル", "動画ファイル", "ファイルを選択", "ファイル名", "ファイル形式",
+                   "ファイルサイズ", "ログファイル", "関連ファイル", "プロファイル")
 # 採らなかった語（範囲内の機能と区別できない）: 申請（参加申請は範囲内）・イベント（予定の総称）・フォーム（入力欄）・
 # 家族（CareLink は範囲内）・分析・振り返り（行動メモの振り返りは範囲内）・スキル（入力の一般語）・
-# 押印（回覧板の押印は範囲内）・ファイル単独（添付ファイルは範囲内）。
+# 押印（回覧板の押印は範囲内）。
+
+
+def _spans(text, word):
+    """text の中の word の出現の [開始, 終了) の一覧（重なる出現も数える）。"""
+    out, k = [], text.find(word)
+    while k >= 0:
+        out.append((k, k + len(word)))
+        k = text.find(word, k + 1)
+    return out
+
+
+def _inside(span, spans):
+    return any(a <= span[0] and span[1] <= b for a, b in spans)
 
 
 def words_in(text):
-    for x in WORD_EXCLUSIONS:
-        text = text.replace(x, "")
-    return [w for w in WORDS if w in text]
+    """text に含まれる範囲外の語（WORDS の順）。出現の位置で判定する（文字列から先に消さない）。
+    語の出現は、(1) 範囲内の複合語（WORD_EXCLUSIONS）の出現の内側にあるか、(2) その語を含む長い範囲外の語（ファイル共有 の
+    ファイル など）の出現の内側にあるときは数えない。除外語は語を丸ごと含むときだけ効くので、除外語に重なる範囲外の複合語
+    （共有ファイルを選択 の 共有ファイル）は消えない（陣 A4-7 T13・Codex 検分 P2）。"""
+    excluded = [sp for x in WORD_EXCLUSIONS for sp in _spans(text, x)]
+    found = []
+    for w in WORDS:
+        longer = [sp for v in WORDS if w in v and v != w for sp in _spans(text, v)]
+        if any(not _inside(sp, excluded) and not _inside(sp, longer) for sp in _spans(text, w)):
+            found.append(w)
+    return found
 
 
 # BE の分類表の識別子（slug・権限名・enum 定数）に含まれていれば範囲外を疑う語（`_` `-` `.` 区切りの語単位で照合）。

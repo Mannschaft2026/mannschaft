@@ -10,6 +10,7 @@ import type { SurveyStatus } from '~/types/survey'
  * - `results`: 集計パネル
  * - `results-withheld-privacy`: 匿名＋リアルタイム＋少数回答のため集計を伏せている説明
  * - `closed-no-permission`: 締切済みかつ結果閲覧権限なし
+ * - `concealed-from-support-access`: サポート閲覧中の匿名アンケート。回答も結果も出さない
  */
 export type SurveyDisplayMode =
   | 'response'
@@ -17,6 +18,7 @@ export type SurveyDisplayMode =
   | 'results-withheld-privacy'
   | 'results-forbidden'
   | 'closed-no-permission'
+  | 'concealed-from-support-access'
   | 'draft'
 
 /** {@link resolveSurveyDisplayMode} の引数。 */
@@ -51,6 +53,8 @@ export interface SurveyDisplayModeInput {
    * 生じていた。判定はサーバーに委ね、その結果をここに渡すこと。
    */
   resultsForbidden: boolean
+  /** サポート閲覧中の匿名アンケートか（F10.9 §7.2.1）。回答の有無や権限より優先して伏せる。 */
+  concealedFromSupportAccess: boolean
 }
 
 /** {@link shouldShowRespondCta} の引数。 */
@@ -116,12 +120,16 @@ export function resolveSurveyDisplayMode(input: SurveyDisplayModeInput): SurveyD
     allowMultipleSubmissions,
     responseRequested,
     resultsForbidden,
+    concealedFromSupportAccess,
   } = input
 
   // DRAFT はプレビュー画面。ここでは「下書きである」ことだけを表し、管理導線（設問追加・公開）の
   // 出し分けは画面側が viewerCanManage で行う（CMP-041）。この関数に認可判定を持ち込むと、
   // BE の判定点と二重の正本ができて食い違う。
   if (status === 'DRAFT') return 'draft'
+
+  // 回答の有無・権限・締切のどれで分けても、答えたかどうかが画面から分かってしまうため、先に決める。
+  if (concealedFromSupportAccess) return 'concealed-from-support-access'
 
   if (canViewResults) {
     // サーバーが拒否したなら、FE の楽観判定より**サーバーの判定を優先**する。
