@@ -2764,6 +2764,7 @@
     "regionCode": {
       "label": "所在地（都道府县・市区町村）",
       "help": "选择都道府县和市区町村后，将用作地区搜索和发布的默认值。",
+      "help_closed": "选择都道府县和市区町村后，将用于地区搜索。",
       "prefecture": "都道府县",
       "city": "市区町村",
       "prefecturePlaceholder": "选择都道府县",

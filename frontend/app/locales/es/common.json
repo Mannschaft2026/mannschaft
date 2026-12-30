@@ -2764,6 +2764,7 @@
     "regionCode": {
       "label": "Ubicación (prefectura / municipio)",
       "help": "Al seleccionar una prefectura y un municipio se establecen los valores predeterminados para la búsqueda regional y las publicaciones.",
+      "help_closed": "La prefectura y el municipio seleccionados se usan para la búsqueda regional.",
       "prefecture": "Prefectura",
       "city": "Municipio",
       "prefecturePlaceholder": "Seleccionar prefectura",

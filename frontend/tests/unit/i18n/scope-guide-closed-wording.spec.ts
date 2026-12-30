@@ -16,8 +16,19 @@ const locales: Record<string, RegExp> = {
 const guideKeys = [
   'team.intro', 'team.qa1Answer', 'team.qa3Answer',
   'limitsTitle', 'optionalLimitQuestion', 'optionalLimitAnswer', 'optionalLimitUnknown',
-  'storageUsage', 'storageDynamic',
 ]
+
+// 陣 A4-7 T15（マスター裁可 2026-12-30「どちらも閉鎖中は隠す」）: 閉鎖中のガイドは容量（ストレージ）に触れない。
+// 容量の問い・Q&A は閉鎖中は描かないので、閉鎖用の見出しとチームの Q&A にも容量の語を置かない。
+const storageWords: Record<string, RegExp> = {
+  ja: /ストレージ|容量/,
+  en: /storage|capacity|allowance/i,
+  zh: /存储|容量|空间/,
+  ko: /스토리지|용량|저장/,
+  es: /almacenamiento|capacidad|cuota/i,
+  de: /Speicher|Kapazität|Kontingent/i,
+}
+const storageFreeClosedKeys = ['limitsTitle', 'team.qa3Answer']
 
 function read(locale: string, file: string): Record<string, unknown> {
   return JSON.parse(readFileSync(resolve(process.cwd(), `app/locales/${locale}/${file}.json`), 'utf8'))
@@ -43,10 +54,22 @@ describe('閉鎖用の文言（6 言語）', () => {
     }
   })
 
+  it.each(Object.keys(storageWords))('%s: 閉鎖用の見出しと Q&A は容量に触れない', (locale) => {
+    const guide = read(locale, 'scope_guide').scopeGuide
+    for (const key of storageFreeClosedKeys) {
+      const value = get(guide, `${key}_closed`)
+      expect(value, `${locale} ${key}`).toBeTypeOf('string')
+      expect(value as string, `${locale} ${key}`).not.toMatch(storageWords[locale]!)
+    }
+    // 容量の問いは閉鎖中は描かないので、閉鎖用の文言を持たない（引かれない鍵を残さない）
+    expect(get(guide, 'storageUsage_closed'), locale).toBeUndefined()
+    expect(get(guide, 'storageDynamic_closed'), locale).toBeUndefined()
+  })
+
   it('差し込み変数は開放用と同じ', () => {
     for (const locale of Object.keys(locales)) {
       const guide = read(locale, 'scope_guide').scopeGuide
-      for (const key of ['optionalLimitAnswer', 'storageUsage']) {
+      for (const key of ['optionalLimitAnswer']) {
         const vars = (value: unknown) => [...String(value).matchAll(/\{\w+\}/g)].map(m => m[0]).sort()
         expect(vars(get(guide, `${key}_closed`)), `${locale} ${key}`).toEqual(vars(get(guide, key)))
       }

@@ -2764,6 +2764,7 @@
     "regionCode": {
       "label": "Location (prefecture / city)",
       "help": "Selecting a prefecture and city sets the defaults for regional search and listings.",
+      "help_closed": "The selected prefecture and city are used for regional search.",
       "prefecture": "Prefecture",
       "city": "City",
       "prefecturePlaceholder": "Select prefecture",

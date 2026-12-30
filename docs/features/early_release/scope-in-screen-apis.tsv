@@ -305,7 +305,7 @@ GET	/api/v1/users/me/blog/settings	in	cms	PersonalBlogController		1
 PUT	/api/v1/users/me/blog/settings	in	cms	PersonalBlogController		1
 GET	/api/v1/users/{userId}/blog/posts	in	cms	PersonalBlogController		1
 GET	/api/v1/users/{userId}/blog/posts/{slug}	in	cms	PersonalBlogController		11
-GET	/api/v1/me/storage/usage	in	common	StorageUsageController		4
+GET	/api/v1/me/storage/usage	in	common	StorageUsageController		3
 GET	/api/v1/contact-invite-tokens	in	contact	ContactInviteTokenController		1
 POST	/api/v1/contact-invite-tokens	in	contact	ContactInviteTokenController		1
 DELETE	/api/v1/contact-invite-tokens/{id}	in	contact	ContactInviteTokenController		1

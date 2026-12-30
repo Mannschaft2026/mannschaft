@@ -311,6 +311,15 @@ class CommittedRoutesConsistencyTest(unittest.TestCase):
             rows = [line for line in f if "/api/v1/organizations/{orgId}/translations" in line]
         self.assertEqual(rows, [], "scope-in-screen-apis.tsv を extract_screen_api_deps.py で再生成すること")
 
+    def test_ストレージ設定は範囲外_個人設定の残りは範囲内(self):
+        # マスター裁可 2026-12-30「どちらも閉鎖中は隠す」（CMP-261217-2355 T15）
+        page = "/settings/storage"
+        self.assertIn(page, self.out_pats)
+        self.assertNotIn(page, self.in_pats)
+        # 個人設定の残り（一覧・アカウント）は範囲内のまま
+        for r in ("/settings", "/settings/account"):
+            self.assertIn(r, self.in_pats)
+
     def test_裁可の反映(self):
         v = {r: g[0] for r, g in self.grouped.items()}
         self.assertEqual(v["/pricing"], OUT)
