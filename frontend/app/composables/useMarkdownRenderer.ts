@@ -36,6 +36,8 @@ export function toHeadingSlug(text: string): string {
  */
 export function createHeadingIdAllocator(): (text: string) => string {
   const used = new Set<string>()
+  // 同じ見出しが大量に続いても、毎回 -2 から探し直さないように、次の番号を覚えておく。
+  const nextNumber = new Map<string, number>()
   return (text: string) => {
     const base = 'h-' + text
       .trim()
@@ -43,20 +45,16 @@ export function createHeadingIdAllocator(): (text: string) => string {
       .toLowerCase()
       .replace(/^-|-$/g, '')
     let id = base
-    for (let n = 2; used.has(id); n++) id = `${base}-${n}`
+    if (used.has(id)) {
+      let n = nextNumber.get(base) ?? 2
+      // 連番が別の見出し（`a-2` など）と重なる場合は、次の番号へ進む。
+      do id = `${base}-${n++}`
+      while (used.has(id))
+      nextNumber.set(base, n)
+    }
     used.add(id)
     return id
   }
-}
-
-/**
- * Markdown の見出し1行が画面に描かれるときの文字。閲覧側の見出しの textContent と同じになる。
- * template の中身は非活性で、ここから HTML は返さないので、消毒せずに読む。
- */
-export function renderedHeadingText(line: string): string {
-  const template = document.createElement('template')
-  template.innerHTML = marked(line) as string
-  return (template.content.textContent ?? '').trim()
 }
 
 /**
@@ -65,10 +63,7 @@ export function renderedHeadingText(line: string): string {
  *
  * 本文に書かれた接頭辞なしの見出しリンク（`#まとめ`）は、該当する見出しがあれば新しい id へ読み替える。
  */
-export function applyHeadingIds(
-  cleanHtml: string,
-  allocate = createHeadingIdAllocator(),
-): { html: string; headings: Heading[] } {
+export function applyHeadingIds(cleanHtml: string): { html: string; headings: Heading[] } {
   if (!cleanHtml) return { html: '', headings: [] }
 
   // template の中身は非活性なので、画像の取得などは起きない。
@@ -76,12 +71,15 @@ export function applyHeadingIds(
   template.innerHTML = cleanHtml
   const headings: Heading[] = []
   const legacyTargets = new Map<string, string>()
+  const currentTargets = new Set<string>()
+  const allocate = createHeadingIdAllocator()
 
   for (const element of template.content.querySelectorAll('h1, h2, h3')) {
     const text = (element.textContent ?? '').trim()
     const id = allocate(text)
     element.setAttribute('id', id)
     headings.push({ id, level: Number(element.localName.slice(1)), text })
+    currentTargets.add(`#${id}`).add(`#${encodeURI(id)}`)
 
     const legacy = toHeadingSlug(element.innerHTML.replace(/<[^>]+>/g, ''))
     if (!legacy) continue
@@ -93,7 +91,9 @@ export function applyHeadingIds(
   if (headings.length === 0) return { html: cleanHtml, headings }
 
   for (const link of template.content.querySelectorAll('a[href^="#"]')) {
-    const target = legacyTargets.get(link.getAttribute('href')!)
+    const href = link.getAttribute('href')!
+    // すでに新しい id を指しているリンクは、そのままにする。
+    const target = currentTargets.has(href) ? undefined : legacyTargets.get(href)
     if (target) link.setAttribute('href', target)
   }
 

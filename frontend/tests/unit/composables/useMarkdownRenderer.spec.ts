@@ -19,7 +19,7 @@ vi.mock('dompurify', () => {
 })
 
 // テスト対象を動的 import（モック設定後に import する必要がある）
-const { useMarkdownRenderer, toHeadingSlug } = await import('~/composables/useMarkdownRenderer')
+const { useMarkdownRenderer, toHeadingSlug, createHeadingIdAllocator } = await import('~/composables/useMarkdownRenderer')
 
 describe('useMarkdownRenderer', () => {
   describe('toHeadingSlug', () => {
@@ -171,6 +171,32 @@ describe('useMarkdownRenderer', () => {
 
     it('全角文字を含む混在テキストのslug変換が正しく行われること', () => {
       expect(toHeadingSlug('Hello 世界')).toBe('hello-世界')
+    })
+  })
+
+  describe('見出し id の払い出し', () => {
+    it('同じ見出しが 1 万 2 千件でも 1 秒未満で、すべて異なる', () => {
+      const allocate = createHeadingIdAllocator()
+      const started = performance.now()
+      const ids = Array.from({ length: 12_000 }, () => allocate('a'))
+      expect(performance.now() - started).toBeLessThan(1000)
+      expect(new Set(ids).size).toBe(12_000)
+      expect(ids.slice(0, 3)).toEqual(['h-a', 'h-a-2', 'h-a-3'])
+    })
+
+    it.each([[['a', 'a', 'a-2']], [['a-2', 'a', 'a', 'a']]])('連番が別の見出しとぶつかっても一意: %j', (texts) => {
+      const allocate = createHeadingIdAllocator()
+      const ids = texts.map(allocate)
+      expect(new Set(ids).size).toBe(texts.length)
+    })
+  })
+
+  describe('接頭辞なしのリンクの読み替え', () => {
+    it('新しい id をそのまま指すリンクは読み替えない', () => {
+      const { renderMarkdown } = useMarkdownRenderer()
+      const result = renderMarkdown('[x](#h-a)\n\n## a\n\n## h-a')
+      expect(result).toContain('href="#h-a"')
+      expect(result).not.toContain('href="#h-h-a"')
     })
   })
 })

@@ -215,6 +215,29 @@ export function buildBoardDetail(
   }
 }
 
+/** Convert the convenient flat fixtures to the actual HTTP DTO. */
+export function wireCard(card: E2eCard) {
+  return {
+    id: card.id, corkboardId: card.corkboardId,
+    reference: { sectionId: card.sectionId, cardType: card.cardType, referenceType: card.referenceType, referenceId: card.referenceId, contentSnapshot: card.contentSnapshot },
+    content: { title: card.title, body: card.body, url: card.url, ogTitle: card.ogTitle, ogImageUrl: card.ogImageUrl, ogDescription: card.ogDescription },
+    layout: { positionX: card.positionX, positionY: card.positionY, zIndex: card.zIndex, cardSize: card.cardSize },
+    style: { colorLabel: card.colorLabel, noteColor: card.noteColor ?? null },
+    state: { isArchived: card.isArchived, isPinned: card.isPinned, pinnedAt: card.pinnedAt, autoArchiveAt: card.autoArchiveAt, isRefDeleted: card.isRefDeleted },
+    audit: { userNote: card.userNote, createdBy: card.createdBy, createdAt: card.createdAt, updatedAt: card.updatedAt },
+  }
+}
+
+export function wireBoard(board: E2eBoardDetail) {
+  return {
+    id: board.id, name: board.name, ownerId: board.ownerId, version: board.version,
+    scope: { scopeType: board.scopeType, scopeId: board.scopeId },
+    settings: { backgroundStyle: board.backgroundStyle, editPolicy: board.editPolicy, isDefault: board.isDefault },
+    boardContent: { cards: board.cards.map(wireCard), groups: board.groups, createdAt: board.createdAt, updatedAt: board.updatedAt },
+    viewerCanEdit: board.viewerCanEdit,
+  }
+}
+
 // ---------------------------------------------------------------------------
 // API モック
 // ---------------------------------------------------------------------------
@@ -236,7 +259,7 @@ export async function mockBoardDetail(
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ data: board }),
+          body: JSON.stringify({ data: wireBoard(board) }),
         })
       } else {
         await route.continue()
@@ -292,7 +315,7 @@ export async function mockCardCrudApis(
           status: 201,
           contentType: 'application/json',
           body: JSON.stringify({
-            data: options.onCreatedCard ?? buildCard(999, { id: 999 }),
+            data: wireCard(options.onCreatedCard ?? buildCard(999, { id: 999 })),
           }),
         })
       } else {
@@ -312,7 +335,7 @@ export async function mockCardCrudApis(
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify({
-            data: options.onUpdatedCard ?? buildCard(0, { id: 0 }),
+            data: wireCard(options.onUpdatedCard ?? buildCard(0, { id: 0 })),
           }),
         })
       } else if (method === 'DELETE') {

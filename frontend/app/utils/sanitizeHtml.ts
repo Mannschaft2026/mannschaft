@@ -32,6 +32,8 @@ function purifier(): ReturnType<typeof DOMPurify> {
     else data.attrValue = value
   })
 
+  // `is` 属性だけは `is=""`（空の値）が残る。DOMPurify が空で付け直すためで、ここで消すと、
+  // ブラウザが要素の生成時に覚えた元の値を直列化で書き戻してしまう。空の値は何の効果も持たない。
   purify.addHook('afterSanitizeAttributes', (element) => {
     if (element.localName === 'input') element.setAttribute('disabled', '')
   })
@@ -166,5 +168,6 @@ export function htmlToPlainText(html: string | null | undefined): string {
     }
   }
   // 改行コードと NUL はブラウザの HTML 解析で変わるので、先にそろえて hydration の不一致を防ぐ。
-  return out.replace(/\r\n?/g, '\n').replaceAll('\u0000', '').replace(/\n{3,}/g, '\n\n').trim()
+  // 片割れのサロゲートも、サーバーの出力では U+FFFD になる。
+  return out.replace(/\p{Surrogate}/gu, '\uFFFD').replace(/\r\n?/g, '\n').replaceAll('\u0000', '').replace(/\n{3,}/g, '\n\n').trim()
 }
