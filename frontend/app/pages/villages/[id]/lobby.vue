@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parseWallClockInTz } from '~/utils/wallClock'
 /**
  * F17.1 村機能 — 井戸端会議タブ（永続シェル子）
  *
@@ -88,10 +89,10 @@ const todayIso = computed(() => dayjs().tz(userTimezone.value).format('YYYY-MM-D
 const isTodaySelected = computed(() => selectedDate.value === todayIso.value)
 
 /**
- * BE から渡された ISO 文字列が dayjs.tz() へ安全に渡せるかを判定する。
+ * BE から渡された ISO 文字列が parseWallClockInTz() へ安全に渡せるかを判定する。
  *
  * dayjs の timezone プラグインは内部で Intl.DateTimeFormat を使ってオフセットを
- * 算出するため、不正値（NaN Date）を渡すと `dayjs.tz()` 呼び出しの時点で
+ * 算出するため、不正値（NaN Date）を渡すと `parseWallClockInTz()` 呼び出しの時点で
  * `RangeError: Invalid time value` を投げてタブ全体がクラッシュする
  * （Issue #2358）。tz プラグインを経由しないプレーンな `dayjs()` で
  * 事前に isValid() を確認してから tz 変換を行うことで根治する。
@@ -104,8 +105,8 @@ function isValidIso(value: string | null | undefined): value is string {
 function formatDateLabel(iso: string): string {
   if (iso === todayIso.value) return t('village.lobby.today')
   if (!isValidIso(iso)) return iso
-  const today = dayjs.tz(todayIso.value, userTimezone.value)
-  const target = dayjs.tz(iso, userTimezone.value)
+  const today = parseWallClockInTz(todayIso.value, userTimezone.value)
+  const target = parseWallClockInTz(iso, userTimezone.value)
   const diffDays = today.diff(target, 'day')
   if (diffDays === 1) return t('village.lobby.yesterday')
   // 月日表記
@@ -118,7 +119,11 @@ function formatDateLabel(iso: string): string {
  */
 function formatMessageTime(iso: string | null | undefined): string {
   if (!isValidIso(iso)) return '--:--'
-  return dayjs.tz(iso, userTimezone.value).format('HH:mm')
+  // API の LocalDateTime に加え、楽観表示は toISOString() を使う。
+  const time = /(?:Z|[+-]\d{2}:\d{2})$/i.test(iso)
+    ? dayjs(iso).tz(userTimezone.value)
+    : parseWallClockInTz(iso, userTimezone.value)
+  return time.format('HH:mm')
 }
 
 // =============================================================================

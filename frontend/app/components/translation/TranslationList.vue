@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
+import { parseWallClockInTz } from '~/utils/wallClock'
 import type {
   TranslationResponse,
   TranslationStatus,
@@ -115,7 +115,7 @@ async function onPublish(row: TranslationResponse) {
 }
 
 function formatDate(dateStr: string) {
-  return dayjs.tz(dateStr, userTimezone.value).format('YYYY/MM/DD')
+  return parseWallClockInTz(dateStr, userTimezone.value).format('YYYY/MM/DD')
 }
 
 const statusCardItems = computed(() => {

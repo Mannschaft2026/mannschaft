@@ -93,7 +93,7 @@ const draft = ref<CardDetailDraft>({
 
 const lastUsedDisplay = computed(() => {
   if (!card.value?.lastUsedAt) return '—'
-  return dayjs.tz(card.value.lastUsedAt, userTimezone.value).format('YYYY/MM/DD HH:mm')
+  return dayjs(card.value.lastUsedAt).tz(userTimezone.value).format('YYYY/MM/DD HH:mm')
 })
 
 /**

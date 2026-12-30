@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { parseWallClockInTz } from '~/utils/wallClock'
 import { EXTENDED_SCOPE_PROFILE_COMPONENTS } from '~/utils/extendedScopeWidgets'
-import dayjs from 'dayjs'
 import { formatCalendarMonth, formatInstantDate } from '~/utils/localDate'
 import type { FetchError } from 'ofetch'
 import type { PublicUserPostSummary, PublicUserProfile, SpringPage } from '~/types/public'
@@ -181,7 +181,7 @@ function formatMemberSince(dateStr: string): string {
             <p class="text-xs text-surface-500">
               {{ post.scopeName }}
               &middot;
-              {{ formatInstantDate(dayjs.tz(post.createdAt, userTimezone).toDate(), locale, userTimezone) }}
+              {{ formatInstantDate(parseWallClockInTz(post.createdAt, userTimezone).toDate(), locale, userTimezone) }}
             </p>
           </NuxtLink>
           <!-- 公開ページへ辿れない投稿（非公開組織の投稿など）はリンクを張らない -->
@@ -190,7 +190,7 @@ function formatMemberSince(dateStr: string): string {
             <p class="text-xs text-surface-500">
               {{ post.scopeName }}
               &middot;
-              {{ formatInstantDate(dayjs.tz(post.createdAt, userTimezone).toDate(), locale, userTimezone) }}
+              {{ formatInstantDate(parseWallClockInTz(post.createdAt, userTimezone).toDate(), locale, userTimezone) }}
             </p>
           </div>
         </li>

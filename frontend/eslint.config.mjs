@@ -1,5 +1,6 @@
 import withNuxt from './.nuxt/eslint.config.mjs'
 import { swallowCatchRestrictions } from './eslint-rules/swallow-catch-rules.mjs'
+import { directDayjsTzRestriction } from './eslint-rules/dayjs-tz-restriction.mjs'
 
 export default withNuxt({
   // @nuxt/eslint-config は既定で `**/public` をディレクトリ名一致で無視する
@@ -23,5 +24,11 @@ export default withNuxt({
     // catch内でログ・通知・再throwしているものは対象外。
     // セレクタの正本と各ルールの説明は eslint-rules/swallow-catch-rules.mjs を参照。
     'no-restricted-syntax': ['error', ...swallowCatchRestrictions],
+  },
+}, {
+  files: ['app/**/*.{js,ts,vue}'],
+  ignores: ['app/utils/wallClock.ts'],
+  rules: {
+    'no-restricted-syntax': ['error', ...swallowCatchRestrictions, directDayjsTzRestriction],
   },
 })

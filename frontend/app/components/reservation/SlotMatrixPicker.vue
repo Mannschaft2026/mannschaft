@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parseWallClockInTz } from '~/utils/wallClock'
 /**
  * F03.4.4 マトリックスUI（機能H）。
  *
@@ -130,7 +131,7 @@ function dayLabel(date: string): string {
   if (!date) return ''
   // 曜日は dayjs の既定ロケール(ja)ではなく UI 言語で整形する（暦日そのものなので UTC 固定で日ずれしない）
   const weekday = new Intl.DateTimeFormat(locale.value, { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))
-  return `${dayjs.tz(date, teamTimezone.value).format('YYYY/MM/DD')} (${weekday})`
+  return `${parseWallClockInTz(date, teamTimezone.value).format('YYYY/MM/DD')} (${weekday})`
 }
 
 const allCells = computed<MatrixCellInput[]>(() => {
@@ -176,7 +177,7 @@ const matrixRows = computed<MatrixRowVM[]>(() => {
   }
   // 日付行を跨ぐメニューでも、翌日00:00枠が同一lineかつ連続なら起点にできる。
   for (const row of rows) {
-    const nextDate = dayjs.tz(row.date, teamTimezone.value).add(1, 'day').format('YYYY-MM-DD')
+    const nextDate = parseWallClockInTz(row.date, teamTimezone.value).add(1, 'day').format('YYYY-MM-DD')
     const next = rows.find(candidate => candidate.date === nextDate
       && candidate.column.lineId === row.column.lineId)
     const continuation = next ? [...row.aligned, ...next.aligned.slice(0, GROUP_MAX_SIZE)] : row.aligned
@@ -187,7 +188,7 @@ const matrixRows = computed<MatrixRowVM[]>(() => {
   return rows
 })
 
-function weekdayOf(date: string): number { return dayjs.tz(date, teamTimezone.value).day() }
+function weekdayOf(date: string): number { return parseWallClockInTz(date, teamTimezone.value).day() }
 function isDateOpen(date: string): boolean { return openWeekdays.value.has(weekdayOf(date)) }
 function toggleDate(date: string) {
   const weekday = weekdayOf(date)
@@ -207,7 +208,7 @@ function toggleAllDates() {
 const visibleMatrixRows = computed(() => matrixRows.value.filter(row => isDateOpen(row.date)))
 
 function continuationFor(row: MatrixRowVM): { slots: RowSlot[]; header: HeaderSlot[] } {
-  const nextDate = dayjs.tz(row.date, teamTimezone.value).add(1, 'day').format('YYYY-MM-DD')
+  const nextDate = parseWallClockInTz(row.date, teamTimezone.value).add(1, 'day').format('YYYY-MM-DD')
   const next = matrixRows.value.find(candidate => candidate.date === nextDate
     && candidate.column.lineId === row.column.lineId)
   if (!next) return { slots: row.aligned, header: header.value }
@@ -221,16 +222,16 @@ function continuationFor(row: MatrixRowVM): { slots: RowSlot[]; header: HeaderSl
 
 function weekRangeLabel(): string {
   if (!weekStart.value) return ''
-  const start = dayjs.tz(weekStart.value, teamTimezone.value)
+  const start = parseWallClockInTz(weekStart.value, teamTimezone.value)
   const end = start.add(6, 'day')
   return `${start.format('YYYY/MM/DD')} - ${end.format('YYYY/MM/DD')}`
 }
 
 function prevWeek() {
-  weekStart.value = dayjs.tz(weekStart.value, teamTimezone.value).subtract(7, 'day').format('YYYY-MM-DD')
+  weekStart.value = parseWallClockInTz(weekStart.value, teamTimezone.value).subtract(7, 'day').format('YYYY-MM-DD')
 }
 function nextWeek() {
-  weekStart.value = dayjs.tz(weekStart.value, teamTimezone.value).add(7, 'day').format('YYYY-MM-DD')
+  weekStart.value = parseWallClockInTz(weekStart.value, teamTimezone.value).add(7, 'day').format('YYYY-MM-DD')
 }
 function thisWeek() {
   const today = dayjs().tz(teamTimezone.value)
@@ -266,7 +267,7 @@ async function loadGrid(opts?: { silent?: boolean }) {
   refreshClock()
   try {
     const from = weekStart.value
-    const to = dayjs.tz(weekStart.value, teamTimezone.value).add(6, 'day').format('YYYY-MM-DD')
+    const to = parseWallClockInTz(weekStart.value, teamTimezone.value).add(6, 'day').format('YYYY-MM-DD')
     const res = await reservationApi.getSlotGrid(props.teamId, {
       from,
       to,

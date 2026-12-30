@@ -28,7 +28,7 @@ const fromDate = ref<Date>(todayInTz.subtract(30, 'day').toDate())
 const toDate = ref<Date>(todayInTz.toDate())
 
 function formatYmd(d: Date): string {
-  return dayjs.tz(d, userTimezone.value).format('YYYY-MM-DD')
+  return dayjs(d).tz(userTimezone.value).format('YYYY-MM-DD')
 }
 
 async function load() {
