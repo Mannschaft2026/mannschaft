@@ -35,6 +35,7 @@ const ATTACK_BODY = '<div><h2>正当な見出し</h2><p>取得した本文<span 
 interface MockResponse {
   status?: number
   body: unknown
+  headers?: Record<string, string>
 }
 
 /**
@@ -59,7 +60,8 @@ async function mockApis(page: Page, table: Record<string, unknown>): Promise<voi
     const path = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1\//, '')
     const value = data[path]
     if (value && typeof value === 'object' && 'body' in value && 'raw' in value) {
-      await route.fulfill({ json: (value as unknown as MockResponse).body })
+      const { body, headers } = value as unknown as MockResponse
+      await route.fulfill({ json: body, headers })
       return
     }
     await route.fulfill({ json: value === undefined ? { data: [], meta: {} } : { data: value } })
@@ -69,8 +71,8 @@ async function mockApis(page: Page, table: Record<string, unknown>): Promise<voi
 }
 
 /** `{ data }` で包まない応答。 */
-function raw(body: unknown): MockResponse & { raw: true } {
-  return { raw: true, body }
+function raw(body: unknown, headers?: Record<string, string>): MockResponse & { raw: true } {
+  return { raw: true, body, headers }
 }
 
 async function login(page: Page): Promise<void> {
@@ -314,7 +316,8 @@ test('AC-9: 検索結果の抜粋が無害で、一致箇所の mark と装飾�
         typeCounts: { ARTICLE: 1 }, query: '一致', timedOutTypes: [], zeroResultsHelp: null,
       },
       meta: { viewMode: 'OVERVIEW', total: 1, page: 0, size: 20, totalPages: 1 },
-    }),
+    // 検索は表示版が画面の開閉（mockExtendedScopeOpen = 開放）と一致する応答だけを表示する。
+    }, { 'X-Extended-Scope-View': 'OPEN', 'Access-Control-Expose-Headers': 'X-Extended-Scope-View' }),
   })
   await open(page, '/search?q=%E4%B8%80%E8%87%B4')
   const snippet = page.getByTestId('global-search-result-ARTICLE-302').locator('p.line-clamp-2')
