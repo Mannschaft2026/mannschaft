@@ -50,6 +50,7 @@ import static org.mockito.BDDMockito.willAnswer;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -217,7 +218,7 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
         // 無効化済み
         Long revoked = newPost(PostStatus.DRAFT);
         String revokedToken = issueToken(adminId, revoked);
-        mockMvc.perform(delete(ISSUE, revoked).with(user(adminId.toString()))).andExpect(status().isNoContent());
+        mockMvc.perform(delete(ISSUE, revoked).with(user(adminId.toString()))).andExpect(status().isOk());
         assertThat(outcome(get(VIEW, revokedToken))).isEqualTo(missing);
         Map<String, Object> row = jdbc.queryForMap(
                 "SELECT preview_token_hash, preview_token_expires_at FROM blog_posts WHERE id = ?", revoked);
@@ -498,6 +499,94 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // CMP-261230-1201: 発行・無効化の応答の version で、続く自動保存が通る
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("CMP-261230-1201 AC1/AC4: 発行（再発行を含む）の応答の version は毎回 DB と一致し、その version の自動保存が200になる")
+    void 発行の応答のversionで自動保存できる() throws Exception {
+        Long id = newPost(PostStatus.DRAFT);
+        for (int i = 0; i < 3; i++) {
+            int before = versionOf(id);
+            int version = responseVersion(issue(adminId, id));
+            assertThat(version).as("発行 %d 回目", i + 1).isEqualTo(before + 1).isEqualTo(versionOf(id));
+            autoSave(id, version).andExpect(status().isOk());
+        }
+        // 自動保存を挟まない連続の再発行でも、最後の応答の version で通る
+        issue(adminId, id).andExpect(status().isOk());
+        int last = responseVersion(issue(adminId, id));
+        assertThat(last).isEqualTo(versionOf(id));
+        autoSave(id, last).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("CMP-261230-1201 AC2: 無効化は200で postId と version だけを返し、version は DB と一致し、その version の自動保存が200になる")
+    void 無効化の応答のversionで自動保存できる() throws Exception {
+        Long id = newPost(PostStatus.DRAFT);
+        issueToken(adminId, id);
+        int before = versionOf(id);
+
+        MvcResult r = revoke(adminId, id).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.postId").value(id)).andReturn();
+        JsonNode data = objectMapper.readTree(r.getResponse().getContentAsString()).path("data");
+        assertThat(data.fieldNames()).toIterable().containsExactlyInAnyOrder("postId", "version");
+        assertThat(data.path("version").asInt()).isEqualTo(before + 1).isEqualTo(versionOf(id));
+        assertThat(hash(id)).isNull();
+        autoSave(id, data.path("version").asInt()).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("CMP-261230-1201 AC3: リンクが無い記事の無効化も200。version は DB と一致し、続く自動保存が通る（version は必ず1進む）")
+    void リンクが無い記事の無効化でも自動保存できる() throws Exception {
+        Long id = newPost(PostStatus.DRAFT);
+        int before = versionOf(id);
+        int version = responseVersion(revoke(adminId, id));
+        // 進めないと「他者の更新で+1」と「自分の無効化で+1」を編集画面が区別できず、他者の更新を黙って上書きする
+        assertThat(version).isEqualTo(before + 1).isEqualTo(versionOf(id));
+        autoSave(id, version).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("CMP-261230-1201: リンクが無い記事に他者の更新が入った後の無効化は、応答の version が読込時+2 になる（編集画面が競合と分かる）")
+    void 他者の更新の後の無効化は読込時より2進む() throws Exception {
+        Long id = newPost(PostStatus.DRAFT);
+        int held = versionOf(id);
+        autoSave(id, held).andExpect(status().isOk()); // 他者（別タブ）の更新
+        assertThat(responseVersion(revoke(adminId, id))).isEqualTo(held + 2);
+    }
+
+    @Test
+    @DisplayName("CMP-261230-1201 AC5: 発行・無効化の前の古い version を送る自動保存は、今までどおり409 CMS_009")
+    void 古いversionの自動保存は409() throws Exception {
+        Long id = newPost(PostStatus.DRAFT);
+        int beforeIssue = versionOf(id);
+        issueToken(adminId, id);
+        autoSave(id, beforeIssue).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CMS_009"));
+
+        int beforeRevoke = versionOf(id);
+        revoke(adminId, id).andExpect(status().isOk());
+        autoSave(id, beforeRevoke).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CMS_009"));
+    }
+
+    @Test
+    @DisplayName("CMP-261230-1201 AC8: 発行の応答は no-store のまま。書込できない者の発行・無効化は version を進めない")
+    void 発行のヘッダと拒否時のversion() throws Exception {
+        Long draft = newPost(PostStatus.DRAFT);
+        int before = versionOf(draft);
+        issue(memberId, draft).andExpect(status().isNotFound());
+        revoke(memberId, draft).andExpect(status().isNotFound());
+        Long published = newPost(PostStatus.PUBLISHED);
+        int publishedBefore = versionOf(published);
+        revoke(memberId, published).andExpect(status().isForbidden());
+        assertThat(versionOf(draft)).isEqualTo(before);
+        assertThat(versionOf(published)).isEqualTo(publishedBefore);
+
+        issue(adminId, draft).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // 性能・レート制限
     // ═════════════════════════════════════════════════════════════════════
 
@@ -553,6 +642,25 @@ class BlogPreviewTokenIT extends AbstractMySqlIntegrationTest {
 
     private ResultActions issue(Long actor, Long postId) throws Exception {
         return mockMvc.perform(post(ISSUE, postId).with(user(actor.toString())));
+    }
+
+    private ResultActions revoke(Long actor, Long postId) throws Exception {
+        return mockMvc.perform(delete(ISSUE, postId).with(user(actor.toString())));
+    }
+
+    private ResultActions autoSave(Long postId, int version) throws Exception {
+        return mockMvc.perform(patch("/api/v1/blog/posts/{id}/auto-save", postId)
+                .contentType("application/json")
+                .content("{\"title\":\"自動保存\",\"body\":\"本文\",\"version\":" + version + "}")
+                .with(user(adminId.toString())));
+    }
+
+    /** 200 の応答の {@code data.version}。項目が無ければ落とす。 */
+    private int responseVersion(ResultActions actions) throws Exception {
+        String json = actions.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        JsonNode version = objectMapper.readTree(json).path("data").path("version");
+        assertThat(version.isInt()).as("data.version が応答にあること: %s", json).isTrue();
+        return version.asInt();
     }
 
     private String issueToken(Long actor, Long postId) throws Exception {

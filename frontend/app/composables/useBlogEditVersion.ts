@@ -4,7 +4,7 @@ import { getApiErrorCode, getLoadErrorHttpStatus } from '~/utils/loadError'
 /** 応答のうち楽観ロックの version を含む部分（`data.audit.version`）。 */
 type WithAuditVersion = { data?: { audit?: { version?: number | null } | null } | null } | null | undefined
 
-/** public-visible の応答（`data.version`）。 */
+/** public-visible・プレビュー用リンクの発行/無効化の応答（`data.version`）。 */
 type WithDataVersion = { data?: { version?: number | null } | null } | null | undefined
 
 export type BlogEditSaveResult = 'ok' | 'conflict' | 'error'
@@ -37,8 +37,9 @@ function readAuditVersion(res: WithAuditVersion | WithDataVersion): number | und
  *
  * - BE の PUT・自動保存は request の version が必須で、保存済みの version と違えば 409（CMS_009）で何も書き換えない。
  *   読込・保存・自動保存の成功ごとに応答の audit.version で保持値を更新し、次の保存へその値を送る。
- * - 公開・セルフレビュー・公開表示の切替などの PATCH も version を 1 進める（BE は照合しない）。その応答の version が
- *   「保持値 + 1」なら自分の操作の結果として採用し、それ以外なら間に他者の更新が入ったので競合として扱う
+ * - 公開・セルフレビュー・公開表示の切替・プレビュー用リンクの発行/無効化も version を 1 進める（BE は照合しない）。
+ *   その応答の version が「保持値 + 1」なら自分の操作の結果として採用し、「保持値と同じ」なら記事は変わっておらず
+ *   他者の更新も無いのでそのまま続ける。それ以外なら間に他者の更新が入ったので競合として扱う
  *   （他者の更新を黙って取り込み、その本文を自動保存で上書きしないため）。
  * - 409・競合を検知したら自動保存と公開を止める。再読込は自動ではしない（入力中の内容を消さないため）。
  *   ただし自動保存への 409 CMS_030（公開中の記事は自動保存しない。CMP-261206-0729）は競合ではないので 'suspended' を返す。
@@ -156,8 +157,9 @@ export function useBlogEditVersion(deps: Deps) {
   }
 
   /**
-   * PUT・自動保存以外の PATCH（公開・セルフレビュー・public-visible・却下など）を直列に送る。
-   * 応答の version が「保持値 + 1」なら採用し、それ以外は競合として扱う（通知して自動保存を止める）。
+   * PUT・自動保存以外の更新（公開・セルフレビュー・public-visible・却下・プレビュー用リンクなど）を直列に送る。
+   * 応答の version が「保持値 + 1」なら採用し、「保持値と同じ」なら変更なしとして続ける。それ以外は競合として扱う
+   * （通知して自動保存を止める）。
    * 通信自体の失敗は呼び出し元へそのまま投げる。
    */
   function patch<T extends WithAuditVersion | WithDataVersion>(send: () => Promise<T>): Promise<T> {
@@ -165,8 +167,8 @@ export function useBlogEditVersion(deps: Deps) {
       const res = await send()
       if (version.value !== null) {
         const next = readAuditVersion(res)
-        if (next !== undefined && next === version.value + 1) version.value = next
-        else markConflict()
+        if (next === version.value + 1) version.value = next
+        else if (next !== version.value) markConflict()
       }
       return res
     })

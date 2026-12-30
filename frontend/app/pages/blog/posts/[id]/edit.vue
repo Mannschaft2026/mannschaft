@@ -8,7 +8,7 @@ const postId = Number(route.params.id)
 // 著者本人かの判定（CMP-261202-1046）に現在のユーザー ID を使う。管理者レビュー欄は戦役 Z-C1 で撤去済み
 const authStore = useAuthStore()
 
-const { getEditablePost, getMyPostIdentity, updateMyPost, publishMyPost, selfReviewPost, autoSave, patchPublicVisible } = useBlogApi()
+const { getEditablePost, getMyPostIdentity, updateMyPost, publishMyPost, selfReviewPost, autoSave, patchPublicVisible, createPreviewToken, deletePreviewToken } = useBlogApi()
 const { success, info, error: showError } = useNotification()
 const { buildOffsetDateTimeStr } = useDatetime()
 // 複製（CMP-261206-2114）: 状態を問わず出す。保存済みの内容を新しい下書きへ複製し、その編集画面へ移る
@@ -652,7 +652,12 @@ onUnmounted(() => {
       <MarkdownEditor v-model="body" />
 
       <!-- プレビュー用リンク（下書きのときだけ。外部レビュワーに下書きを見せる） -->
-      <BlogPreviewLinkPanel :post-id="postId" :status="status" />
+      <BlogPreviewLinkPanel
+        :post-id="postId"
+        :status="status"
+        :submit-issue="() => editVersion.patch(() => createPreviewToken(postId))"
+        :submit-revoke="() => editVersion.patch(() => deletePreviewToken(postId))"
+      />
 
       <!-- 公開範囲（個人ブログのみ。FOLLOWERS_ONLY は実名のときだけ。CMP-261008-1704） -->
       <BlogVisibilitySelect

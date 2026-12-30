@@ -93272,8 +93272,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "無効化成功"
+          "200": {
+            "description": "無効化成功（加算後の version を返す）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBlogPreviewTokenRevokeResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -227733,6 +227740,10 @@
           },
           "previewUrl": {
             "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -273140,6 +273151,27 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ApiResponseBlogPreviewTokenRevokeResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BlogPreviewTokenRevokeResponse"
+          }
+        }
+      },
+      "BlogPreviewTokenRevokeResponse": {
+        "type": "object",
+        "properties": {
+          "postId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

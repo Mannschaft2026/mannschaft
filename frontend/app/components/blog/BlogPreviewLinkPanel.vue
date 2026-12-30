@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { BlogPreviewToken } from '~/composables/useBlogApi'
+
 /**
  * ブログ編集画面の「プレビュー用リンク」操作（CMP-261202-1736）。
  *
@@ -10,6 +12,12 @@
 const props = defineProps<{
   postId: number
   status: string
+  /**
+   * 発行・無効化の送信処理。どちらも記事の version を進めるので、編集画面が保存・自動保存と直列化し、応答の version を
+   * 取り込むために差し替える（CMP-261230-1201）。省略時は直接 API を呼ぶ。
+   */
+  submitIssue?: () => Promise<{ data: BlogPreviewToken }>
+  submitRevoke?: () => Promise<unknown>
 }>()
 
 const { t } = useI18n()
@@ -27,7 +35,7 @@ const revoking = ref(false)
 async function issue() {
   issuing.value = true
   try {
-    const res = await createPreviewToken(props.postId)
+    const res = await (props.submitIssue ? props.submitIssue() : createPreviewToken(props.postId))
     previewUrl.value = res.data.previewUrl ?? null
     expiresAt.value = res.data.expiresAt ?? null
   }
@@ -53,7 +61,7 @@ async function copy() {
 async function revoke() {
   revoking.value = true
   try {
-    await deletePreviewToken(props.postId)
+    await (props.submitRevoke ? props.submitRevoke() : deletePreviewToken(props.postId))
     previewUrl.value = null
     expiresAt.value = null
     success(t('blog.preview.revoked'))
