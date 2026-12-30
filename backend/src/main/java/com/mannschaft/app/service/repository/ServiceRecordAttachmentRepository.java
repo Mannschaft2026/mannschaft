@@ -15,6 +15,9 @@ public interface ServiceRecordAttachmentRepository extends JpaRepository<Service
 
     List<ServiceRecordAttachmentEntity> findByServiceRecordIdIn(List<Long> serviceRecordIds);
 
+    /** 複数の記録の添付をまとめて引く（並び順）。 */
+    List<ServiceRecordAttachmentEntity> findByServiceRecordIdInOrderBySortOrderAscIdAsc(List<Long> serviceRecordIds);
+
     Optional<ServiceRecordAttachmentEntity> findByIdAndServiceRecordId(Long id, Long serviceRecordId);
 
     long countByServiceRecordId(Long serviceRecordId);

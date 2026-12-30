@@ -177,6 +177,7 @@ const {
   followStatus,
   followLoading,
   followPermissionSyncError,
+  followPermissionReloading,
   showCancelSupporterConfirm,
   fetchFollowStatus,
   applySupporter,
@@ -190,7 +191,7 @@ const {
     unfollow: organizationApi.unfollowOrganization,
     getStatus: organizationApi.getFollowStatus,
   },
-  roleAccess: { roleName, loadPermissions },
+  roleAccess: { roleName, roleLoadFailed, loadPermissions },
   refreshDetail: fetchOrg,
   // フォロー（サポーター）は先行リリースの範囲外機能。閉鎖中はフォロー API を呼ばない（陣 A4-2 T5・CMP-261201-2347）。
   extendedScopeOpen: useExtendedScopeOpen(),
@@ -769,7 +770,8 @@ provideOrgShellContext({
 
     <!-- シェル対象ルート（8 タブ + ウィジェット遷移先）: 永続シェルで包む -->
     <template v-else>
-      <div v-if="loading || roleLoading || memberSubtabsLoading" class="flex justify-center px-6 py-12">
+      <!-- サポーター登録後の権限の取り直しは裏で行い、本文を読み込み表示へ戻さない（開いているタブのページは残る。CMP-261226-0029 A-13） -->
+      <div v-if="loading || (roleLoading && !followPermissionReloading) || memberSubtabsLoading" class="flex justify-center px-6 py-12">
         <LoadingBounce />
       </div>
 
@@ -819,7 +821,7 @@ provideOrgShellContext({
           />
         </template>
 
-        <!-- メニューの判定に使う権限の取得失敗。解除直後はヘッダー（followPermissionSyncError）が同じ失敗を出すので重ねない -->
+        <!-- メニューの判定に使う権限の取得失敗。登録・解除直後はヘッダー（followPermissionSyncError）が同じ失敗を出すので重ねない -->
         <template #notice>
           <ScopeMenuLoadError v-if="!followPermissionSyncError" :failed="roleLoadFailed" :error="roleLoadError" @retry="retryShellData" />
         </template>

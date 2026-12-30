@@ -10,6 +10,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.util.EnumSet;
+import java.util.Set;
+
 /**
  * 物件履歴パッケージのマスキング処理サービス。
  *
@@ -86,7 +89,7 @@ public class PropertyWorkPackageMaskingService {
      * パッケージにマスキングを適用したビューを生成する。
      *
      * <p>不可視と判定された場合は {@link MaskedView#hidden} な値を返す（呼び出し側は
-     * これを取り出して 404 / 403 を判断するか、リスト除外する）。</p>
+     * これを取り出して 404 にするか、リスト除外する）。</p>
      *
      * @param entity         対象パッケージ
      * @param vendor         紐付く業者（null 可。null の場合は vendor フィールドがすべて null）
@@ -125,29 +128,34 @@ public class PropertyWorkPackageMaskingService {
      * Service 層が利用するヘルパとして提供される（DTO 層に boolean フラグで信号を返す）。</p>
      */
     public boolean isVisible(PropertyWorkPackageEntity entity, UserScopeRoleSnapshot snapshot) {
-        if (entity == null || snapshot == null) {
-            return false;
+        // fail-closed: visibility 不明は不可視
+        return entity != null && entity.getVisibility() != null
+                && visibleVisibilities(entity.getScopeType(), entity.getScopeId(), snapshot)
+                        .contains(entity.getVisibility());
+    }
+
+    /**
+     * 閲覧者に見える公開範囲の集合（設計書 §5.5）。ロールが無い・不明なら空。
+     *
+     * <p>一覧や集計は DB の条件に使うため、1 件ずつの {@link #isVisible} と同じ表をここに一本化する。</p>
+     */
+    public Set<WorkPackageVisibility> visibleVisibilities(String scopeType, Long scopeId,
+                                                          UserScopeRoleSnapshot snapshot) {
+        if (scopeType == null || scopeId == null || snapshot == null) {
+            return Set.of();
         }
-        ScopeKey scope = scopeOf(entity);
-        String role = scope != null ? snapshot.roleByScope().get(scope) : null;
-        WorkPackageVisibility v = entity.getVisibility();
-        if (v == null) {
-            // fail-closed: visibility 不明は不可視
-            return false;
+        String role = snapshot.roleByScope().get(new ScopeKey(scopeType, scopeId));
+        if (ROLE_ADMIN.equals(role) || ROLE_DEPUTY_ADMIN.equals(role)) {
+            return EnumSet.allOf(WorkPackageVisibility.class);
         }
-        return switch (v) {
-            // ADMIN/DEPUTY_ADMIN のみ
-            case ADMINS_ONLY -> ROLE_ADMIN.equals(role) || ROLE_DEPUTY_ADMIN.equals(role);
-            // MEMBER 以上（SUPPORTER 不可）
-            case MEMBERS_ONLY, MEMBERS_MASKED -> ROLE_ADMIN.equals(role)
-                    || ROLE_DEPUTY_ADMIN.equals(role)
-                    || ROLE_MEMBER.equals(role);
-            // SUPPORTER 以上
-            case PUBLIC_MASKED -> ROLE_ADMIN.equals(role)
-                    || ROLE_DEPUTY_ADMIN.equals(role)
-                    || ROLE_MEMBER.equals(role)
-                    || ROLE_SUPPORTER.equals(role);
-        };
+        if (ROLE_MEMBER.equals(role)) {
+            return EnumSet.of(WorkPackageVisibility.MEMBERS_ONLY, WorkPackageVisibility.MEMBERS_MASKED,
+                    WorkPackageVisibility.PUBLIC_MASKED);
+        }
+        if (ROLE_SUPPORTER.equals(role)) {
+            return EnumSet.of(WorkPackageVisibility.PUBLIC_MASKED);
+        }
+        return Set.of();
     }
 
     // =========================================================================
@@ -215,13 +223,6 @@ public class PropertyWorkPackageMaskingService {
                 vendor.getEmail() != null ? MASK_STRING : null,
                 vendor.getAddress() != null ? MASK_STRING : null,
                 vendor.getContactPerson() != null ? MASK_STRING : null);
-    }
-
-    private static ScopeKey scopeOf(PropertyWorkPackageEntity entity) {
-        if (entity.getScopeType() == null || entity.getScopeId() == null) {
-            return null;
-        }
-        return new ScopeKey(entity.getScopeType(), entity.getScopeId());
     }
 
     // =========================================================================
