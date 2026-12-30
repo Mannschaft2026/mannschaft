@@ -547,7 +547,7 @@ test('AC-10: 回覧の押印で印影が見え、細工した印影は無害', a
   }
   await mockApis(page, {
     [`users/${USER_ID}/seals`]: SEALS,
-    [`teams/${TEAM_SLUG}/circulations`]: raw({ data: [doc], meta: { page: 0, size: 20, totalElements: 1, totalPages: 1 } }),
+    [`teams/${TEAM_SLUG}/circulations`]: raw({ data: [doc], meta: { page: 0, size: 20, total: 1, totalPages: 1 } }),
     [`teams/${TEAM_ID}/circulations/41`]: doc,
     'circulations/41/recipients': [{
       id: 1, documentId: 41, userId: USER_ID, sortOrder: 1, status: 'PENDING', stampedAt: null, sealId: null, sealVariant: null,
