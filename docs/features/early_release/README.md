@@ -85,7 +85,14 @@
   → A2 で `ExtendedScopeStompClosureInterceptor` を inbound の認証直後（各購読認可より前）と outbound の先頭に置いて閉じた。`/ws/signage` 端点もチャンネルを共有するため同じ判定で閉じる。
 - A1 の漏れ: `village/controller/VillageLobbyPresenceController` は素の `@Controller` で A1 の番人に掛からず、`GET /api/v1/villages/{id}/lobby/presence` が開いていた。
   → A2 でクラス単位の閉鎖キーを付け、A1 番人 (a) を `@RequestMapping` 系を持つ `@Controller` にも広げた（(g)）。
-- A1 の閉鎖は Aspect で行うため、Aspect より前に決まる応答は閉鎖より先に返り得るが許容する: パス変数 Converter の 404 `COMMON_005`、`@Valid` の 400、範囲外の前段フィルタ（`loyalty/LoyaltyBodyLimitFilter` の 413、`repairplan/filter/RepairPlanSimulateRateLimitFilter` の 429、`proxy/ProxyInputContextFilter`）。
+- ~~A1 の閉鎖は Aspect で行うため、Aspect より前に決まる応答は閉鎖より先に返り得るが許容する: パス変数 Converter の 404 `COMMON_005`、`@Valid` の 400、範囲外の前段フィルタ（`loyalty/LoyaltyBodyLimitFilter` の 413、`repairplan/filter/RepairPlanSimulateRateLimitFilter` の 429、`proxy/ProxyInputContextFilter`）。~~
+  → **CMP-261012-2339 で許容を改定**: 閉鎖・機能ゲートの判定の主を `FeatureGateHandlerInterceptor`（`preHandle`。ハンドラ決定後・引数解決前）へ移し、`FeatureGateAspect` は二重防御として残した。対象 HandlerMethod が決まり MVC の引数解決に進む要求では、引数解決由来の 400（`@Valid` 本文、JSON 読取失敗、型変換、必須パラメータ欠落、`HandlerMethodValidationException`、クラス単位 `@Validated` の制約違反）とパス変数 Converter の 404 `COMMON_005` は、閉鎖 403 `FEATURE_GATE_001` より**後**になる（閉鎖中は入力の妥当性に関わらず 403）。個別仕様（F01.2 サポーター申請入口の「401 → 429 → 閉鎖 403 → 資格」）にあった閉鎖優先を横断規約へ広げたもの。
+  → 閉鎖より**先**に残るもの（MVC 到達前・ハンドラ決定前。本行の対象外で現行維持）:
+    - 前段フィルタ: `loyalty/LoyaltyBodyLimitFilter` の本文 4,096 バイト超は 400 `COMMON_001`（旧記述の「413」は誤記）、`SupportAccessFilter` の旧代理ヘッダー 400 と代理閲覧の前段拒否（EXPORT_LIKE の 403 `SUPPORT_ACCESS_004`）、`proxy/ProxyInputContextFilter` の 400、`repairplan/filter/RepairPlanSimulateRateLimitFilter` 等の 429。
+    - Security: 未認証の 401 と URL 単位の認可（役割制限の 403・公開経路の扱い）。
+    - ハンドラ決定前の不一致（実測値）: 対応しない HTTP メソッドは 405 `COMMON_004`。内容交渉の不一致（406 相当）と `consumes` の不一致（415 相当）は現行 500 `COMMON_999` で返る（既存の不具合。本行では直さず別行で扱う）。
+    - multipart の解析失敗・容量超過。
+  → 優先順位の正本は `backend/BACKEND_CODING_CONVENTION.md`（`@RequireFeature` の項）。番人は `FeatureGatePreHandlePatrolIT`（ゲート宣言のある全ハンドラを閉鎖中に不正入力で叩き全件 403）。
 
 ## A4 への申し送り（検分指摘。A2 では FE に触れない）
 
@@ -125,9 +132,9 @@
 ## A3-0（偵察・閉鎖判定の入口・巡回 IT）
 
 - **偵察**: 範囲内画面が叩く範囲外 API を [`inventory.md`](inventory.md) の (f) 節に機械抽出した（[`scripts/extract_screen_api_deps.py`](scripts/extract_screen_api_deps.py)。画面→コンポーネント→composable→API→Controller→パッケージ）。範囲内画面かどうかは陣 A4-0 のページ棚卸しの正本（[`scope-in-routes.txt`](scope-in-routes.txt)／[`scope-out-routes.txt`](scope-out-routes.txt)）に従う（範囲外ページは A4-1 がルートごと閉じるので巡回しない。正本を直したら TSV も再生成する）。行ごとに直す陣（A3-1〜A3-6・A4）を規則で付け、マスター裁可（2026-12-06）で範囲内へ編入するもの（`scopefolder`、Guardianship の子アカウント切替・代理操作が依存する `family` の CareLink と `proxy`、`mail`・`health`）には「編入予定（A3-6）」の印を付ける。
-- **閉鎖判定の入口**: 範囲内のコードが「範囲外が閉じているか」で振る舞いを変えるときは `common/featuregate/ExtendedScopeGate#isOpen()` を使う（`FeatureFlagService#isEnabled` のキャッシュ経由。`FeatureGateAspect`・`BackgroundFeaturePolicyEvaluator`・STOMP の閉鎖と同じ判定。閉鎖キーの名前の正本は `ExtendedScopeGate.CLOSURE_KEY`）。
+- **閉鎖判定の入口**: 範囲内のコードが「範囲外が閉じているか」で振る舞いを変えるときは `common/featuregate/ExtendedScopeGate#isOpen()` を使う（`FeatureFlagService#isEnabled` のキャッシュ経由。`FeatureGateHandlerInterceptor`・`FeatureGateAspect`（判定は共用の `FeatureGateEvaluator`）・`BackgroundFeaturePolicyEvaluator`・STOMP の閉鎖と同じ判定。閉鎖キーの名前の正本は `ExtendedScopeGate.CLOSURE_KEY`）。
 - **閉鎖中の範囲内 API 巡回 IT**: `ExtendedScopeInScopePatrolIT` が、閉鎖キー OFF で (f) の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) の GET を権限ありユーザーで叩き、5xx と 403 `FEATURE_GATE_001` が既知の失敗台帳 `backend/src/test/resources/early_release/scope_in_patrol_known_failures.tsv` と完全一致することを確かめる。A3-1〜A3-6・A4 は直した行を台帳から消す（消すと以後は green が必須）。FE を直して範囲内画面が範囲外 API を呼ばなくなったら、TSV を再生成する（`python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv --out docs/features/early_release/scope-in-screen-apis.tsv`。`>` のリダイレクトは PowerShell 5.1 で UTF-16 になるので使わない（--out なら Windows でも Linux と同じバイト列）。再生成漏れは `test_screen_api_deps.py`（抽出結果 == コミット済み TSV）が赤にする。 PR 軽量検査は `run_light_tests.py` で `test_*.py` を自動発見し、この必須チェック側の試験だけを除いて重複を避ける。この照合は必須チェック `Compile & Test`（`backend-ci.yml` の detect ジョブへ同居した step `screen_api_list`。backend の変更有無・変更パスに関わらず全 PR・全 merge group で常に走り、gate が success 以外を赤にする。CMP-261212-1245）にあり、API を足した・動かした PR が一覧を作り直さずに main へ入ることを止める（以前は必須でない PR 軽量検査にあり、素通りして全 PR の軽量検査が赤になる事故が繰り返された）。TSV だけを変えた PR でも backend CI（巡回 IT）が走る。
-  - パス変数・必須の `@RequestParam` は、実コンテキストの `RequestMappingHandlerMapping` から引いた Controller の引数の名前と型でダミー値を埋める（必須クエリの欠落は引数束縛の 400 で止まり、閉鎖判定 `FeatureGateAspect` まで届かないため）。
+  - パス変数・必須の `@RequestParam` は、実コンテキストの `RequestMappingHandlerMapping` から引いた Controller の引数の名前と型でダミー値を埋める（導入当時は閉鎖判定が引数束縛の後の `FeatureGateAspect` だけで、必須クエリの欠落が 400 で止まったため。CMP-261012-2339 以降は閉鎖判定の主が `preHandle` の `FeatureGateHandlerInterceptor` になり、必須クエリが欠けていても閉鎖 403 が先に返る。ダミー値の簡素化は別行）。
   - 入力の `scope=out` の GET は、台帳の `FEATURE_GATE_001` 行か、観測不能リスト `backend/src/test/resources/early_release/scope_in_patrol_unobservable.tsv`（ダミー値でも閉鎖判定まで届かない理由を書く）のどちらかに必ず載る。台帳・観測不能リストの陣は入力 TSV の陣と一致させる。
   - **巡回の限界**: GET だけを、存在しない ID 等のダミー値で叩く。範囲内の GET は 404（存在しない対象）・400（業務上の検証）で止まる行が多く、その先の業務処理での 5xx までは見ていない（status ごとの件数と 400・404 止まりの行は巡回のログ `[A3-0 巡回]` に出る）。更新系（POST 等）と画面表示は対象外（画面は A4 の Playwright 巡回）。
   - 試験スキーマ（ddl-auto: create）に無い本番のビューは `backend/src/test/resources/test-schema-views.sql` で補う（公開統計の件数ビュー。前例は `test-schema-fulltext-indexes.sql`）。
