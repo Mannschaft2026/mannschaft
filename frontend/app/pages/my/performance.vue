@@ -52,7 +52,11 @@ onMounted(() => load())
         <div class="grid gap-4 sm:grid-cols-2">
           <SectionCard v-for="metric in team.metrics" :key="metric.metricId" class="min-w-0" data-testid="my-metric">
             <h3 class="break-words text-sm text-surface-500 dark:text-surface-300">{{ metric.name }}</h3>
+            <p class="mt-1 text-xs text-surface-500 dark:text-surface-300">{{ $t(`personal_pages.performance.aggregation.${metric.aggregationType}`) }}</p>
             <p class="break-words text-2xl font-bold text-primary" data-testid="aggregated-value">{{ withUnit(metric.aggregatedValue, metric.unit, metric.aggregationType === 'AVG' ? 2 : undefined) }}</p>
+            <p v-if="metric.targetValue != null" class="break-words text-sm">
+              {{ $t('personal_pages.performance.target', { value: withUnit(metric.targetValue, metric.unit) }) }}
+            </p>
             <!-- 達成率は「値 ÷ 目標」なので、小さいほど良い指標（最小）では未達でも 100% を超える。誤解を招くため出さない -->
             <p v-if="metric.achievementRate != null && metric.aggregationType !== 'MIN'" class="text-sm">
               {{ $t('personal_pages.performance.achievement_rate', { rate: formatNumber(metric.achievementRate * 100, 1) }) }}

@@ -11,7 +11,15 @@
       "load_error": "퍼포먼스 데이터를 불러오지 못했습니다",
       "empty": "퍼포먼스 데이터가 없습니다",
       "latest_record": "최근 기록",
-      "achievement_rate": "달성률 {rate}%"
+      "achievement_rate": "달성률 {rate}%",
+      "target": "목표 {value}",
+      "aggregation": {
+        "SUM": "합계",
+        "AVG": "평균",
+        "MAX": "최대",
+        "MIN": "최소",
+        "LATEST": "최신"
+      }
     },
     "service_records": {
       "load_error": "서비스 이력을 불러오지 못했습니다",

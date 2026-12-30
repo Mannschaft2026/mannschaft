@@ -89,6 +89,13 @@ class PerformancePersonalTeamIdAuthzContractIT extends AbstractMySqlIntegrationT
         MembershipTestHelper.insertActiveUser(em, USER_ADMIN_VIA_USER_ROLES_ONLY);
     }
 
+    private void insertTeam(Long id) {
+        em.createNativeQuery("INSERT INTO teams (id, name, visibility, supporter_enabled, version, member_count, slug, "
+                        + "created_at, updated_at) VALUES (:id, :name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
+                .setParameter("id", id).setParameter("name", "チーム" + id).setParameter("slug", "s-" + id)
+                .executeUpdate();
+    }
+
     /** 指定チームに、指定ユーザーの実績を可視化する最小の指標＋記録を1件仕込む。 */
     private void seedMetricAndRecord(Long teamId, Long userId) {
         PerformanceMetricEntity metric = metricRepository.save(PerformanceMetricEntity.builder()
@@ -115,6 +122,9 @@ class PerformancePersonalTeamIdAuthzContractIT extends AbstractMySqlIntegrationT
     @WithMockUser(username = "93101")
     @DisplayName("AC-31: teamId省略時は本人の所属チーム全部を横断集計して200を返す（主経路の非回帰）")
     void AC31_teamId省略は本人の全所属チームを返す() throws Exception {
+        // 省略時は実在する（削除されていない）チームだけを返すので、チームの行も作る
+        insertTeam(TEAM_MINE_1);
+        insertTeam(TEAM_MINE_2);
         MembershipTestHelper.insertMembership(em, USER_MULTI_TEAM_MEMBER, ScopeType.TEAM, TEAM_MINE_1, RoleKind.MEMBER);
         MembershipTestHelper.insertMembership(em, USER_MULTI_TEAM_MEMBER, ScopeType.TEAM, TEAM_MINE_2, RoleKind.MEMBER);
         seedMetricAndRecord(TEAM_MINE_1, USER_MULTI_TEAM_MEMBER);

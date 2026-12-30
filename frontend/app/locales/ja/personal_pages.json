@@ -11,7 +11,15 @@
       "load_error": "パフォーマンスデータの取得に失敗しました",
       "empty": "パフォーマンスデータがありません",
       "latest_record": "最新の記録",
-      "achievement_rate": "達成率 {rate}%"
+      "achievement_rate": "達成率 {rate}%",
+      "target": "目標 {value}",
+      "aggregation": {
+        "SUM": "合計",
+        "AVG": "平均",
+        "MAX": "最大",
+        "MIN": "最小",
+        "LATEST": "最新"
+      }
     },
     "service_records": {
       "load_error": "サービス履歴の取得に失敗しました",

@@ -11,7 +11,15 @@
       "load_error": "No se pudieron cargar los datos de rendimiento",
       "empty": "No hay datos de rendimiento",
       "latest_record": "Último registro",
-      "achievement_rate": "Cumplimiento del objetivo: {rate} %"
+      "achievement_rate": "Cumplimiento del objetivo: {rate} %",
+      "target": "Objetivo: {value}",
+      "aggregation": {
+        "SUM": "Total",
+        "AVG": "Promedio",
+        "MAX": "Máximo",
+        "MIN": "Mínimo",
+        "LATEST": "Último"
+      }
     },
     "service_records": {
       "load_error": "No se pudo cargar el historial de servicios",

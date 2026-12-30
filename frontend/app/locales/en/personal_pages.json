@@ -11,7 +11,15 @@
       "load_error": "Failed to load performance data",
       "empty": "No performance data",
       "latest_record": "Latest record",
-      "achievement_rate": "Achievement rate {rate}%"
+      "achievement_rate": "Achievement rate {rate}%",
+      "target": "Target: {value}",
+      "aggregation": {
+        "SUM": "Total",
+        "AVG": "Average",
+        "MAX": "Maximum",
+        "MIN": "Minimum",
+        "LATEST": "Latest"
+      }
     },
     "service_records": {
       "load_error": "Failed to load service history",

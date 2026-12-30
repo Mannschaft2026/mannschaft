@@ -265,6 +265,10 @@ public class PerformanceStatsService {
         // チーム名を一括解決
         Map<Long, String> teamNameMap = nameResolverService.resolveTeamNames(
                 teamIds.stream().collect(Collectors.toSet()));
+        if (teamId == null) {
+            // チームを削除しても在籍の行は残る。名前が引けるのは削除されていないチームだけなので、省略時はそれだけを対象にする
+            teamIds = teamIds.stream().filter(teamNameMap::containsKey).toList();
+        }
 
         List<MyPerformanceResponse> results = new ArrayList<>();
         for (Long tid : teamIds) {

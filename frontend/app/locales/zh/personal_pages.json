@@ -11,7 +11,15 @@
       "load_error": "获取成绩数据失败",
       "empty": "暂无成绩数据",
       "latest_record": "最新记录",
-      "achievement_rate": "达成率 {rate}%"
+      "achievement_rate": "达成率 {rate}%",
+      "target": "目标 {value}",
+      "aggregation": {
+        "SUM": "合计",
+        "AVG": "平均",
+        "MAX": "最大",
+        "MIN": "最小",
+        "LATEST": "最新"
+      }
     },
     "service_records": {
       "load_error": "获取服务记录失败",

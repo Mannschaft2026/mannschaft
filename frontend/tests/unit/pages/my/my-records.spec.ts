@@ -176,6 +176,7 @@ describe('マイパフォーマンス', () => {
     expect(calls('/api/v1/performance/me')).toHaveLength(1)
   })
 
+  // 言語の切り替えは言語ファイルの初回読み込みで数秒かかるので、時間の上限を延ばす
   it.each([
     ['ja', '11.42 秒', '11.38 秒', '達成率 87.5%', '1,234.5 秒', '11.4167 秒'],
     ['en', '11.42 秒', '11.38 秒', '87.5%', '1,234.5 秒', '11.4167 秒'],
@@ -195,7 +196,7 @@ describe('マイパフォーマンス', () => {
     const first = metric(0).text().replace(/\s+/g, ' ')
     expect(first).toContain(latest)
     expect(first).toContain(rate)
-  })
+  }, 60_000)
 
   it('小さいほど良い指標（最小）は、目標があっても達成率を出さない', async () => {
     const seconds = { ...myMetricWire, unit: '秒', aggregationType: 'MIN', aggregatedValue: 50.9, targetValue: 50, achievementRate: 1.018 }
@@ -208,6 +209,34 @@ describe('マイパフォーマンス', () => {
       .toEqual([false, true, true, true, true])
     expect(metric(0).text()).not.toContain('達成率')
   })
+
+  it('指標名・集計方法・値・目標・達成率の順に出し、集計方法は 5 種とも言葉で示す', async () => {
+    const base = { ...myMetricWire, unit: '秒', aggregatedValue: 50.9, targetValue: 50.25, achievementRate: 1.013, latestRecord: null }
+    api.mockResolvedValue({ data: [{ ...myPerformanceWire, metrics:
+      ['SUM', 'AVG', 'MAX', 'MIN', 'LATEST'].map((aggregationType, i) => ({ ...base, metricId: i + 1, aggregationType })),
+    }] })
+    await open(PerformancePage)
+    const lines = wrapper!.findAll('[data-testid="my-metric"]').map(m => m.findAll('h3, p').map(p => p.text()))
+    expect(lines).toEqual([
+      ['走行距離', '合計', '50.9 秒', '目標 50.25 秒', '達成率 101.3%'],
+      ['走行距離', '平均', '50.9 秒', '目標 50.25 秒', '達成率 101.3%'],
+      ['走行距離', '最大', '50.9 秒', '目標 50.25 秒', '達成率 101.3%'],
+      ['走行距離', '最小', '50.9 秒', '目標 50.25 秒'],
+      ['走行距離', '最新', '50.9 秒', '目標 50.25 秒', '達成率 101.3%'],
+    ])
+  })
+
+  it('目標が無ければ目標を出さず、目標は表示言語の書式で出す', async () => {
+    await useNuxtApp().$i18n.setLocale('de')
+    api.mockResolvedValue({ data: [{ ...myPerformanceWire, metrics: [
+      { ...myMetricWire, targetValue: 1234.5 },
+      { ...myMetricWire, metricId: 2, targetValue: null, achievementRate: null },
+    ] }] })
+    await open(PerformancePage)
+    expect(metric(0).text()).toContain('Ziel: 1.234,5 km')
+    expect(metric(0).text()).toContain('Durchschnitt')
+    expect(metric(1).text()).not.toContain('Ziel')
+  }, 60_000)
 
   it('0件なら「データがありません」を出す', async () => {
     api.mockResolvedValue({ data: [] })
