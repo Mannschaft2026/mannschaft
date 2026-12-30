@@ -372,6 +372,8 @@ const createdGroupIds = new Set<number>()
 const MYSQL_CONTAINER = process.env.CMP2347_MYSQL_CONTAINER ?? 'mannschaft-mysql'
 const MYSQL_DATABASE = process.env.CMP2347_MYSQL_DATABASE ?? 'mannschaft'
 const ACTIVITY_ID = 1
+/** seed-e2e-data.js の活動記録の題名（fc-u-18。添付なしで作られる）。 */
+const ACTIVITY_TITLE = '春季合宿2026'
 
 function sql(statement: string): string {
   return execFileSync(
@@ -408,10 +410,17 @@ interface AttachmentFixture {
 }
 
 function createAttachmentFixture(): AttachmentFixture {
+  // seed-e2e-data.js の活動記録（fc-u-18 の「春季合宿2026」、添付なし）であることを確かめてから触る。
+  // ID は seed が固定しないので、別の記録や既存の添付を上書きしないよう、条件が合わなければ何も変えずに止める
   const original = sql(
-    `SELECT IFNULL(attachments, '__NULL__') FROM activity_results WHERE id = ${ACTIVITY_ID};`,
+    `SELECT IFNULL(attachments, '__NULL__') FROM activity_results
+     WHERE id = ${ACTIVITY_ID} AND scope_type = 'TEAM' AND scope_id = ${TEAM_ID}
+       AND title = '${ACTIVITY_TITLE}' AND deleted_at IS NULL;`,
   )
-  expect(original, `活動記録 ${ACTIVITY_ID} が seed にある`).not.toBe('')
+  expect(
+    original,
+    `活動記録 ${ACTIVITY_ID} が seed の「${ACTIVITY_TITLE}」（${TEAM} の記録・添付なし）である`,
+  ).toBe('__NULL__')
   const names = [`${RUN}-plan.pdf`, `${RUN}-photo.jpg`]
   // 1 接続・1 トランザクションで入れる（途中の文が失敗すると mysql が止まり、接続が切れて全体が巻き戻る。作りかけの行を残さない）
   const ids = insertedIds(
@@ -426,7 +435,8 @@ function createAttachmentFixture(): AttachmentFixture {
      INSERT INTO shared_files (folder_id, name, file_key, file_size, content_type, created_by, created_at, updated_at)
      VALUES (@folder, '${names[1]}', 'e2e/${RUN}/1', 1024, 'image/jpeg', 4, NOW(6), NOW(6));
      SET @f1 = LAST_INSERT_ID();
-     UPDATE activity_results SET attachments = CONCAT('{"file_ids":[', @f0, ',', @f1, ']}') WHERE id = ${ACTIVITY_ID};
+     UPDATE activity_results SET attachments = CONCAT('{"file_ids":[', @f0, ',', @f1, ']}')
+     WHERE id = ${ACTIVITY_ID} AND title = '${ACTIVITY_TITLE}' AND attachments IS NULL;
      COMMIT;
      SELECT @folder, @f0, @f1;`,
     ),
@@ -565,14 +575,40 @@ test('A47R-02 閉鎖中: 範囲外モジュールの切替を API で直接送�
   browser,
 }) => {
   const body = (enabled: boolean) => ({ moduleId: SHIFT_MODULE_ID, enabled })
+  // 保存状態（DB の有効化の行。無ければ空文字）を拒否ごとに比べる（AC-2 の DB 不変。閉鎖中のカタログは範囲外を出さないので DB で見る）
+  const scopes = [
+    {
+      path: `/api/v1/teams/${TEAM}`,
+      row: () =>
+        sql(
+          `SELECT id, is_enabled, is_grandfathered, enabled_at, disabled_at, enabled_by, trial_expires_at, trial_used, updated_at
+           FROM team_enabled_modules WHERE team_id = ${TEAM_ID} AND module_id = ${SHIFT_MODULE_ID} ORDER BY id;`,
+        ),
+    },
+    {
+      path: `/api/v1/organizations/${ORG}`,
+      row: () =>
+        sql(
+          `SELECT id, is_enabled, is_grandfathered, enabled_at, disabled_at, enabled_by, updated_at
+           FROM organization_enabled_modules WHERE organization_id = ${ORG_ID} AND module_id = ${SHIFT_MODULE_ID} ORDER BY id;`,
+        ),
+    },
+  ]
   await withApi(browser, ADMIN, async (req) => {
-    for (const path of [`/api/v1/teams/${TEAM}`, `/api/v1/organizations/${ORG}`]) {
+    for (const scope of scopes) {
+      const before = scope.row()
       for (const enabled of [true, false]) {
-        const res = await req.patch(`${API}${path}/modules/${SHIFT_MODULE_ID}/toggle`, {
+        const res = await req.patch(`${API}${scope.path}/modules/${SHIFT_MODULE_ID}/toggle`, {
           data: body(enabled),
         })
-        expect(res.status(), `管理者 ${path} shift を ${enabled ? '有効化' : '無効化'}`).toBe(403)
-        expect(await errorCode(res), `管理者 ${path} の拒否コード`).toBe('FEATURE_GATE_001')
+        expect(res.status(), `管理者 ${scope.path} shift を ${enabled ? '有効化' : '無効化'}`).toBe(
+          403,
+        )
+        expect(await errorCode(res), `管理者 ${scope.path} の拒否コード`).toBe('FEATURE_GATE_001')
+        expect(
+          scope.row(),
+          `管理者 ${scope.path} の${enabled ? '有効化' : '無効化'}の拒否の後も保存状態は不変`,
+        ).toBe(before)
       }
     }
   })
