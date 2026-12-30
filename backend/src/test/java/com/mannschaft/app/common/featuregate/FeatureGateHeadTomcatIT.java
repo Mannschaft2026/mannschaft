@@ -30,7 +30,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -61,7 +66,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <h2>生の Socket で測る理由</h2>
  * <p>MockMvc は HEAD の本文を捨てない（捨てるのはコンテナの役目）。Java の {@code HttpClient} は HEAD の応答の本文長を
  * 常に 0 として扱うため、サーバーが余分なバイトを送っても見えない。そこで HTTP/1.1 の生の応答を接続の終わりまで読み、
- * {@code \r\n\r\n} より後にバイトが無いことを見る。</p>
+ * {@code \r\n\r\n} より後にバイトが無いことを見る。同じ要求の GET（403 FEATURE_GATE_001 の補助確認）は本文を読むので {@code HttpClient} で送る。</p>
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -121,13 +126,18 @@ class FeatureGateHeadTomcatIT extends AbstractMySqlIntegrationTest {
     private EntityManager em;
 
     private Map<String, Boolean> flagSnapshot;
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofMillis(TIMEOUT_MILLIS)).version(HttpClient.Version.HTTP_1_1).build();
 
     @BeforeEach
     void setUp() {
-        flagSnapshot = new HashMap<>();
+        // 退避はローカル変数で完了させてからフィールドへ入れる（SELECT が途中で失敗したら null のまま＝後始末で何も消さない）
+        flagSnapshot = null;
+        Map<String, Boolean> snapshot = new HashMap<>();
         jdbc.query("SELECT flag_key, is_enabled FROM feature_flags", rs -> {
-            flagSnapshot.put(rs.getString(1), rs.getBoolean(2));
+            snapshot.put(rs.getString(1), rs.getBoolean(2));
         });
+        flagSnapshot = snapshot;
         if (!userInserted) {
             new TransactionTemplate(transactionManager).executeWithoutResult(
                     tx -> MembershipTestHelper.insertActiveUser(em, USER_ID));
@@ -137,6 +147,11 @@ class FeatureGateHeadTomcatIT extends AbstractMySqlIntegrationTest {
 
     @AfterEach
     void restoreFlags() {
+        if (flagSnapshot == null) {
+            // 退避が完了していない: 試験前の状態が分からないので、復元も削除もしない
+            FeatureFlagTestSupport.clearFlagCaches(cacheManager);
+            return;
+        }
         for (String key : jdbc.queryForList("SELECT flag_key FROM feature_flags", String.class)) {
             if (!flagSnapshot.containsKey(key)) {
                 jdbc.update("DELETE FROM feature_flags WHERE flag_key = ?", key);
@@ -194,10 +209,15 @@ class FeatureGateHeadTomcatIT extends AbstractMySqlIntegrationTest {
         String token = authTokenService.issueAccessToken(USER_ID, List.of("USER"));
         List<String> failures = new ArrayList<>();
         for (String path : paths) {
-            RawResponse get = send("GET", path, token);
-            JsonNode code = get.afterHeaders.length == 0 ? null : objectMapper.readTree(get.afterHeadersBody()).at("/error/code");
-            if (get.status != 403 || code == null || !GATE_CODE.equals(code.asText())) {
-                failures.add(path + ": 同じ要求の GET が 403 " + GATE_CODE + " でない（status=" + get.status + "）");
+            // GET の補助確認は HttpClient で行う（chunked などの転送符号化を解いた本文で error.code を読む）。HEAD は下の生 Socket で検査する
+            HttpResponse<byte[]> get = httpClient.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                    .timeout(Duration.ofMillis(TIMEOUT_MILLIS))
+                    .header("Authorization", "Bearer " + token)
+                    .header("Accept", "application/json")
+                    .GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+            JsonNode code = get.body().length == 0 ? null : objectMapper.readTree(get.body()).at("/error/code");
+            if (get.statusCode() != 403 || code == null || !GATE_CODE.equals(code.asText())) {
+                failures.add(path + ": 同じ要求の GET が 403 " + GATE_CODE + " でない（status=" + get.statusCode() + "）");
             }
             RawResponse head = send("HEAD", path, token);
             if (head.status != 403) {
@@ -224,14 +244,8 @@ class FeatureGateHeadTomcatIT extends AbstractMySqlIntegrationTest {
         FeatureFlagTestSupport.clearFlagCaches(cacheManager);
     }
 
-    /** 生の HTTP/1.1 応答（GET は chunked を解かずに読むので、本文の検査は HEAD のバイト数と GET のエラーコードに限る）。 */
+    /** 生の HTTP/1.1 応答（HEAD の検査専用。空行より後のバイトはそのまま持つ）。 */
     private record RawResponse(int status, Map<String, List<String>> headers, byte[] afterHeaders) {
-        byte[] afterHeadersBody() {
-            String raw = new String(afterHeaders, StandardCharsets.UTF_8);
-            int start = raw.indexOf('{');
-            int end = raw.lastIndexOf('}');
-            return (start >= 0 && end > start ? raw.substring(start, end + 1) : "null").getBytes(StandardCharsets.UTF_8);
-        }
     }
 
     private RawResponse send(String method, String path, String token) throws Exception {

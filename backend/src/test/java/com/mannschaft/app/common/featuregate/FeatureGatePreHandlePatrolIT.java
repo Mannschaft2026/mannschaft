@@ -124,11 +124,13 @@ class FeatureGatePreHandlePatrolIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        flagSnapshot = new HashMap<>();
-        jdbc.query("SELECT flag_key, is_enabled FROM feature_flags",
-                rs -> {
-                    flagSnapshot.put(rs.getString(1), rs.getBoolean(2));
-                });
+        // 退避はローカル変数で完了させてからフィールドへ入れる（SELECT が途中で失敗したら null のまま＝後始末で何も消さない）
+        flagSnapshot = null;
+        Map<String, Boolean> snapshot = new HashMap<>();
+        jdbc.query("SELECT flag_key, is_enabled FROM feature_flags", rs -> {
+            snapshot.put(rs.getString(1), rs.getBoolean(2));
+        });
+        flagSnapshot = snapshot;
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 Long.toString(USER_ID), null,
                 List.of(new SimpleGrantedAuthority("ROLE_USER"), new SimpleGrantedAuthority("ROLE_MEMBER"),
@@ -138,6 +140,11 @@ class FeatureGatePreHandlePatrolIT extends AbstractMySqlIntegrationTest {
     @AfterEach
     void restoreFlags() {
         SecurityContextHolder.clearContext();
+        if (flagSnapshot == null) {
+            // 退避が完了していない: 試験前の状態が分からないので、復元も削除もしない
+            FeatureFlagTestSupport.clearFlagCaches(cacheManager);
+            return;
+        }
         Set<String> now = new LinkedHashSet<>(jdbc.queryForList("SELECT flag_key FROM feature_flags", String.class));
         for (String key : now) {
             if (!flagSnapshot.containsKey(key)) {
