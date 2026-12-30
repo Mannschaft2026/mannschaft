@@ -38,6 +38,8 @@ concurrency:
 
 permissions:
   contents: read
+  # 接続情報（パスワードは暗号化済み）を check run の出力にも置くため
+  checks: write
 
 jobs:
   ipad-reauth-env:
@@ -414,6 +416,19 @@ jobs:
           path: ${{ runner.temp }}/zb-access-info.md
           if-no-files-found: error
           retention-days: 1
+
+      # 成果物のダウンロード先（blob ストレージ）に届かない環境もあるので、api.github.com だけで
+      # 読める check run の出力にも同じ内容を置く（実行中でも読める）。
+      - name: Publish access info as check run
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          jq -n --arg sha "$GITHUB_SHA" --rawfile body "$RUNNER_TEMP/zb-access-info.md" \
+            '{name:"zb-ipad-reauth access info",head_sha:$sha,status:"completed",conclusion:"neutral",
+              output:{title:"iPad 再認証の検証環境（一時）",summary:$body}}' \
+            | gh api -X POST "repos/$GITHUB_REPOSITORY/check-runs" --input - --jq '.html_url'
 
       - name: Keep environment alive（待機）
         timeout-minutes: 122
