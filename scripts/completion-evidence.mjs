@@ -717,8 +717,18 @@ export function validateMasterApprovedCheckWaiversShape(waivers, cmpId = '') {
   return true;
 }
 
-/** 比較 API（base...head）の結果が、base が head の祖先（同一を含む）であることを示すか。 */
-const isAncestorComparison = comparison => ['ahead', 'identical'].includes(comparison?.status) && comparison.behind_by === 0;
+/**
+ * 比較 API（base...head）の結果から、base が head の祖先（同一を含む）かを判定する。
+ * 含む: status が ahead か identical で behind_by が 0。含まない: status が behind か diverged で behind_by が正の整数。
+ * それ以外（null・欠落・矛盾した形）は、どちらにもみなさず例外にする（否定側を祖先判定の否定で代えない）。
+ */
+function isAncestorComparison(comparison, label = '') {
+  const status = comparison?.status;
+  const behind = comparison?.behind_by;
+  if ((status === 'ahead' || status === 'identical') && behind === 0) return true;
+  if ((status === 'behind' || status === 'diverged') && Number.isSafeInteger(behind) && behind > 0) return false;
+  throw new Error(`implementation.masterApprovedCheckWaivers: 比較の応答が不正です（${label}: ${JSON.stringify(comparison ?? null)}）`);
+}
 
 /**
  * マスターが個別に裁可した例外（CMP-261126-2156）を、GitHub API から取得した check run・run・ジョブ・修正PR・コミット比較と機械照合する。
@@ -797,7 +807,7 @@ export async function verifyMasterApprovedCheckWaivers({ waivers, checkRuns, rep
       || Number.isNaN(fixMerged) || fixMerged <= failedCreated || fixMerged <= mergeTime || fix.merge_commit_sha !== waiver.fixCommitSha) {
       fail(`fixPr #${waiver.fixPr} が、同一repoの main へ失敗 run の作成と実装PRのマージより後に merged され、merge commit が fixCommitSha の PR ではありません`);
     }
-    if (!isAncestorComparison(await compareCommits(waiver.fixCommitSha, 'main'))) fail(`fixCommitSha ${waiver.fixCommitSha} が main の祖先ではありません`);
+    if (!isAncestorComparison(await compareCommits(waiver.fixCommitSha, 'main'), `${waiver.fixCommitSha}...main`)) fail(`fixCommitSha ${waiver.fixCommitSha} が main の祖先ではありません`);
     const isMainPushRun = (run, id, conclusion) => run?.id === id && run.html_url === runUrl(id)
       && sameRepo(run.repository?.full_name) && sameRepo(run.head_repository?.full_name)
       && run.workflow_id === failed.workflow_id && run.path === failed.path
@@ -813,8 +823,8 @@ export async function verifyMasterApprovedCheckWaivers({ waivers, checkRuns, rep
     if (!isMainPushRun(before, waiver.mainFailedRunId, 'failure')) {
       fail(`mainFailedRunId ${waiver.mainFailedRunId} が、失敗 run と同じ workflow の main への push の failure ではありません`);
     }
-    if (!isAncestorComparison(await compareCommits(implementationMergeSha, before.head_sha))) fail(`main の run ${waiver.mainFailedRunId} の head ${before.head_sha} が実装PRの merge commit ${implementationMergeSha} を含みません`);
-    if (isAncestorComparison(await compareCommits(waiver.fixCommitSha, before.head_sha))) fail(`main の run ${waiver.mainFailedRunId} の head ${before.head_sha} がすでに fixCommitSha を含みます（修正前の故障ではありません）`);
+    if (!isAncestorComparison(await compareCommits(implementationMergeSha, before.head_sha), `${implementationMergeSha}...${before.head_sha}`)) fail(`main の run ${waiver.mainFailedRunId} の head ${before.head_sha} が実装PRの merge commit ${implementationMergeSha} を含みません`);
+    if (isAncestorComparison(await compareCommits(waiver.fixCommitSha, before.head_sha), `${waiver.fixCommitSha}...${before.head_sha}`)) fail(`main の run ${waiver.mainFailedRunId} の head ${before.head_sha} がすでに fixCommitSha を含みます（修正前の故障ではありません）`);
     const beforeJobs = await latestJobsNamed(before);
     if (!beforeJobs.some(job => job.ofRun && job.conclusion === 'failure')) fail(`main の run ${waiver.mainFailedRunId} の最新試行で、同名のジョブが failure ではありません`);
     // 5. 修正後の main の run
@@ -823,8 +833,8 @@ export async function verifyMasterApprovedCheckWaivers({ waivers, checkRuns, rep
     if (!isMainPushRun(success, waiver.mainSuccessRunId, 'success') || Number.isNaN(successCreated) || successCreated < fixMerged) {
       fail(`mainSuccessRunId ${waiver.mainSuccessRunId} が、失敗 run と同じ workflow の、修正PRのマージ以降に作られた main への push の success ではありません`);
     }
-    if (!isAncestorComparison(await compareCommits(waiver.fixCommitSha, success.head_sha))) fail(`main の run ${waiver.mainSuccessRunId} の head ${success.head_sha} が fixCommitSha を含みません`);
-    if (!isAncestorComparison(await compareCommits(implementationMergeSha, success.head_sha))) fail(`main の run ${waiver.mainSuccessRunId} の head ${success.head_sha} が実装PRの merge commit ${implementationMergeSha} を含みません`);
+    if (!isAncestorComparison(await compareCommits(waiver.fixCommitSha, success.head_sha), `${waiver.fixCommitSha}...${success.head_sha}`)) fail(`main の run ${waiver.mainSuccessRunId} の head ${success.head_sha} が fixCommitSha を含みません`);
+    if (!isAncestorComparison(await compareCommits(implementationMergeSha, success.head_sha), `${implementationMergeSha}...${success.head_sha}`)) fail(`main の run ${waiver.mainSuccessRunId} の head ${success.head_sha} が実装PRの merge commit ${implementationMergeSha} を含みません`);
     const sameName = await latestJobsNamed(success);
     if (sameName.length === 0 || !sameName.every(job => job.ofRun && job.conclusion === 'success')) {
       fail(`main の run ${waiver.mainSuccessRunId} の最新試行で、同名のジョブが success ではありません`);
