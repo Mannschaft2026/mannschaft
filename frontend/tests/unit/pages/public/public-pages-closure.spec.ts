@@ -14,10 +14,16 @@ import PublicTeamPage from '~/pages/public/teams/[slug]/index.vue'
  *   PP-2 未取得・取得失敗（unknown）: 閉鎖中と同じく隠す（fail-closed。AC-4）。実 store の closureState を使う
  *   PP-4 unknown → open に変わったら取り直して表示する（watch の配線）
  *   PP-3 開放中（open）: 従来どおりイベントのタブ・FAQ 節・FAQPage JSON-LD を出し、API を呼ぶ（AC-2）
+ *
+ * CMP-261216-1827 PR-2（FE）公開組織ページの大会タブ（確かめ方はすべて vitest。クリックでの到達は実機 E2E でも確かめる）:
+ *   AC-23 閉鎖中・未取得は大会タブを出さず、公開大会一覧 API を呼ばない
+ *   AC-18 開放中は大会タブを出し、押すと数値の組織 ID で一覧を取り、一覧ページと詳細ページへのリンクを出す
+ *   AC-20 大会タブの取得失敗（5xx）は空状態にせず再試行ボタン付きのエラー
  */
 const mocks = vi.hoisted(() => ({
   events: vi.fn(),
   faqs: vi.fn(),
+  tournaments: vi.fn(),
   jsonLd: { value: undefined as unknown },
   params: { slug: 'sample' } as Record<string, string>,
 }))
@@ -32,7 +38,7 @@ mockNuxtImport('useSeoPublicPage', () => (opts: { jsonLd: (ctx: unknown) => unkn
 mockNuxtImport('usePublicApi', () => () => {
   const empty = async () => ({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 20 })
   const entity = async () => ({
-    name: 'n', slug: 'sample', timelinePostsPublic: true, publicEventsEnabled: true,
+    id: 42, name: 'n', slug: 'sample', timelinePostsPublic: true, publicEventsEnabled: true,
   })
   return {
     fetchPublicOrganization: entity,
@@ -53,6 +59,7 @@ mockNuxtImport('useFaqApi', () => () => ({
   fetchPublicOrgFaqs: mocks.faqs,
   fetchPublicTeamFaqs: mocks.faqs,
 }))
+mockNuxtImport('useTournamentBase', () => () => ({ getPublicTournaments: mocks.tournaments }))
 mockNuxtImport('useAsyncData', () => async (_key: string, fn: () => Promise<unknown>, opts?: { default?: () => unknown, watch?: unknown[] }) => {
   const data = ref(opts?.default ? opts.default() : null)
   data.value = await fn()
@@ -63,7 +70,22 @@ mockNuxtImport('useAsyncData', () => async (_key: string, fn: () => Promise<unkn
 
 const stubs = {
   PublicTeamHeader: true, PublicOrgHeader: true, PublicOrganizationHeader: true, PublicPostCard: true, LoginCtaCard: true,
-  Tabs: { template: '<div><slot /></div>' },
+  // タブを押すと v-model:value を更新する（PrimeVue Tabs と同じく update:value を出す）
+  Tabs: {
+    props: ['value'],
+    emits: ['update:value'],
+    template: '<div @click="onClick"><slot /></div>',
+    methods: {
+      onClick(this: { $emit: (e: string, v: string) => void }, e: Event) {
+        const v = (e.target as HTMLElement).closest('[data-tab]')?.getAttribute('data-tab')
+        if (v) this.$emit('update:value', v)
+      },
+    },
+  },
+  GuardedLink: { props: ['to'], template: '<a :href="to" data-guarded="true"><slot /></a>' },
+  DashboardErrorState: { props: ['testid'], emits: ['retry'], template: '<div :data-testid="testid"><button :data-testid="`${testid}-retry`" @click="$emit(\'retry\')" /></div>' },
+  DashboardEmptyState: { props: ['message'], template: '<div data-testid="empty">{{ message }}</div>' },
+  PageLoading: true,
   TabList: { template: '<div><slot /></div>' },
   Tab: { props: ['value'], template: '<button :data-tab="value"><slot /></button>' },
   TabPanels: { template: '<div><slot /></div>' },
@@ -97,6 +119,11 @@ describe('公開ページの閉鎖中の出し分け（先行リリース A4-2�
     setActivePinia(createPinia())
     mocks.events.mockReset()
     mocks.faqs.mockReset()
+    mocks.tournaments.mockReset()
+    mocks.tournaments.mockResolvedValue({
+      data: [{ id: 7, name: '春季リーグ', format: 'LEAGUE', status: 'IN_PROGRESS', season: '2026', startDate: null, endDate: null }],
+      meta: { total: 1, page: 0, size: 10, totalPages: 1 },
+    })
     mocks.events.mockResolvedValue({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 20 })
     mocks.faqs.mockResolvedValue([{ questionKey: null, questionText: 'Q', answer: 'A' }])
     mocks.jsonLd.value = undefined
@@ -139,6 +166,60 @@ describe('公開ページの閉鎖中の出し分け（先行リリース A4-2�
       expect(hasFaqPage()).toBe(true)
       expect(mocks.events).toHaveBeenCalled()
       expect(mocks.faqs).toHaveBeenCalled()
+    })
+  })
+
+  describe('公開組織ページの大会タブ（CMP-261216-1827）', () => {
+    it.each([['閉鎖中', 'closed'], ['未取得・取得失敗', 'unknown']] as const)('AC-23 %s: 大会タブを出さず、公開大会一覧 API を呼ばない', async (_l, state) => {
+      useFeatureFlagStore().closureState = state
+      const w = await render(PublicOrganizationPage)
+      expect(w.find('[data-tab="tournaments"]').exists()).toBe(false)
+      expect(w.find('[data-testid="public-tournaments-section"]').exists()).toBe(false)
+      expect(mocks.tournaments).not.toHaveBeenCalled()
+    })
+
+    it('AC-18 開放中: 大会タブを出し、押すまでは呼ばない。押すと数値の組織 ID で一覧を取り、一覧・詳細へのリンクを出す', async () => {
+      useFeatureFlagStore().closureState = 'open'
+      const w = await render(PublicOrganizationPage)
+      const tab = w.find('[data-tab="tournaments"]')
+      expect(tab.exists()).toBe(true)
+      expect(mocks.tournaments).not.toHaveBeenCalled()
+      await tab.trigger('click')
+      await flushPromises()
+      expect(mocks.tournaments).toHaveBeenCalledWith(42, 0, 10)
+      const section = w.find('[data-testid="public-tournaments-section"]')
+      expect(section.text()).toContain('春季リーグ')
+      expect(section.find('a[href="/public/organizations/sample/tournaments/7"]').exists()).toBe(true)
+      expect(section.find('a[href="/public/organizations/sample/tournaments"]').exists()).toBe(true)
+      // 範囲外（閉鎖表）へ向くリンクは GuardedLink を通す（FRONTEND_CODING_CONVENTION §3a）
+      expect(section.findAll('a').every(a => a.attributes('data-guarded') === 'true')).toBe(true)
+      // もう一度押しても取り直さない
+      await w.find('[data-tab="posts"]').trigger('click')
+      await tab.trigger('click')
+      await flushPromises()
+      expect(mocks.tournaments).toHaveBeenCalledTimes(1)
+    })
+
+    it('AC-19 開放中・0 件は空状態', async () => {
+      useFeatureFlagStore().closureState = 'open'
+      mocks.tournaments.mockResolvedValue({ data: [], meta: { total: 0, page: 0, size: 10, totalPages: 0 } })
+      const w = await render(PublicOrganizationPage)
+      await w.find('[data-tab="tournaments"]').trigger('click')
+      await flushPromises()
+      expect(w.find('[data-testid="public-tournaments-section"]').text()).toContain('public.tournaments.empty')
+    })
+
+    it('AC-20 開放中・取得失敗（5xx）は空状態にせず再試行ボタン付きのエラーを出し、再試行で出る', async () => {
+      useFeatureFlagStore().closureState = 'open'
+      mocks.tournaments.mockRejectedValueOnce(Object.assign(new Error('x'), { statusCode: 503 }))
+      const w = await render(PublicOrganizationPage)
+      await w.find('[data-tab="tournaments"]').trigger('click')
+      await flushPromises()
+      expect(w.find('[data-testid="public-tournaments-load-error"]').exists()).toBe(true)
+      expect(w.find('[data-testid="public-tournaments-section"]').text()).not.toContain('public.tournaments.empty')
+      await w.find('[data-testid="public-tournaments-load-error-retry"]').trigger('click')
+      await flushPromises()
+      expect(w.find('[data-testid="public-tournaments-section"]').text()).toContain('春季リーグ')
     })
   })
 })
