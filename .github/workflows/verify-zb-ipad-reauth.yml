@@ -389,11 +389,22 @@ jobs:
             echo "ZBKEY:$(cat "$RUNNER_TEMP/key.enc")"
             echo "ZBDATA:$(cat "$RUNNER_TEMP/info.enc")"
             echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY" > "$RUNNER_TEMP/zb-access-info.md"
+          cat "$RUNNER_TEMP/zb-access-info.md"
           echo
           echo "QR コード（$TUNNEL_URL/settings/support-access）:"
           qrencode -t UTF8 -m 2 "$TUNNEL_URL/settings/support-access"
           rm -f "$RUNNER_TEMP/info.enc" "$RUNNER_TEMP/key.enc"
+
+      # 実行中の job のログは API から読めない（完了後にしか取れない）ため、同じ内容を成果物にも置く。
+      # 中身はログ・Job Summary と同じ（パスワードは暗号化済み）。
+      - name: Upload access info artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: zb-ipad-reauth-access-info-${{ github.run_id }}
+          path: ${{ runner.temp }}/zb-access-info.md
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Keep environment alive（待機）
         timeout-minutes: 122
