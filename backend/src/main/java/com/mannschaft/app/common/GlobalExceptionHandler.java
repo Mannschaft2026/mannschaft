@@ -2102,6 +2102,11 @@ public class GlobalExceptionHandler {
             Map.entry("CIRCULATION_021", HttpStatus.CONFLICT),           // EXPORT_NOT_AVAILABLE_NON_COMPLETED
             Map.entry("CIRCULATION_022", HttpStatus.CONFLICT),           // EXPORT_NOT_REQUESTED
             Map.entry("CIRCULATION_023", HttpStatus.BAD_REQUEST),        // INVALID_SEAL（他人・不在・削除済みを畳む。A4-5 T9）
+            Map.entry("CIRCULATION_024", HttpStatus.BAD_REQUEST),        // ATTACHMENT_LIMIT_EXCEEDED（CMP-261227-0758）
+            Map.entry("CIRCULATION_025", HttpStatus.PAYLOAD_TOO_LARGE),  // ATTACHMENT_SIZE_EXCEEDED
+            Map.entry("CIRCULATION_026", HttpStatus.PAYLOAD_TOO_LARGE),  // ATTACHMENT_TOTAL_SIZE_EXCEEDED
+            Map.entry("CIRCULATION_027", HttpStatus.BAD_REQUEST),        // ATTACHMENT_INVALID_CONTENT_TYPE
+            Map.entry("CIRCULATION_028", HttpStatus.BAD_REQUEST),        // ATTACHMENT_OBJECT_MISMATCH
 
             // ─────────────────────────────────────────────────────────────
             // 認可監査 Wave6 ロットB（ErrorCode HTTP ステータス写像是正）
@@ -2764,6 +2769,8 @@ public class GlobalExceptionHandler {
             // CMP-261113-1507: 早期拒否フィルタの ErrorCode 化（フィルタが書くステータスと一致させる）。
             Map.entry("ADMIN_010", HttpStatus.SERVICE_UNAVAILABLE), // SERVICE_READ_ONLY（閲覧のみのメンテナンス中）
             Map.entry("ADMIN_011", HttpStatus.SERVICE_UNAVAILABLE), // SERVICE_UNDER_MAINTENANCE（全面停止中）
+            Map.entry("ADMIN_012", HttpStatus.CONFLICT),        // MAINTENANCE_PERIOD_OVERLAP（予定の期間の重なり）
+            Map.entry("ADMIN_013", HttpStatus.CONFLICT),        // MAINTENANCE_ALREADY_IN_EFFECT（実施中・即時切替中の開始）
             Map.entry("PROXY_INPUT_005", HttpStatus.UNAUTHORIZED),
             Map.entry("PROXY_INPUT_006", HttpStatus.FORBIDDEN),
             Map.entry("PROXY_INPUT_007", HttpStatus.FORBIDDEN),

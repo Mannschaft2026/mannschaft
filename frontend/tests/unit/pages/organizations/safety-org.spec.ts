@@ -24,7 +24,7 @@ const listSafetyChecks = vi.fn()
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'org-1' }, query: {} }))
 mockNuxtImport('useSafetyCheckApi', () => () => ({ listSafetyChecks }))
 // 一覧クエリの scopeId は数値 ID のみ（CMP-261126-1100）。slug の解決は useScopeNumericId に委ねる
-mockNuxtImport('useScopeNumericId', () => () => ({ resolveScopeNumericId: vi.fn(async () => 5) }))
+mockNuxtImport('useScopeNumericId', () => () => ({ resolveScopeNumericIdAndName: vi.fn(async () => ({ id: 5, name: null })) }))
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(false), roleName: ref('MEMBER'), roleResolved: ref(true), loadPermissions: vi.fn(async () => ({ ok: true })) }))
 mockNuxtImport('useDatetime', () => () => ({ formatDateTime: (d: string) => d }))

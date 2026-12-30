@@ -2,6 +2,9 @@ package com.mannschaft.app.corkboard.repository;
 
 import com.mannschaft.app.corkboard.entity.CorkboardEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
+import java.util.Collection;
 
 import java.util.List;
 import java.util.Optional;
@@ -10,6 +13,9 @@ import java.util.Optional;
  * コルクボードリポジトリ。
  */
 public interface CorkboardRepository extends JpaRepository<CorkboardEntity, Long> {
+
+    Slice<CorkboardEntity> findByScopeTypeAndScopeIdInOrderByCreatedAtDescIdDesc(
+            String scopeType, Collection<Long> scopeIds, Pageable pageable);
 
     /**
      * 個人ボード一覧を取得する。

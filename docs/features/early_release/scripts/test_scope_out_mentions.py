@@ -309,6 +309,14 @@ class FixtureTest(FixtureBase):
         self.page("<template><span>{{ $t('plain.schedulePost') }}{{ $t('plain.solved') }}{{ x === 'empty' }}</span></template>\n")
         self.assertEqual(self.mentions(), {})
 
+    def test_ファイル単独の言及も拾う_列挙の中の機能名(self):
+        # 陣 A4-7 T13: 「（スケジュール・ファイル・投稿の管理など）」の「ファイル」はファイル共有を指すが、語彙が複合語だけで
+        # 取りこぼし、閉鎖中の権限グループ作成ダイアログに出た（実機 E2E A47R-09a）。単独の「ファイル」も範囲外の語として数える。
+        build_ja(self.root, {**JA, "extra.json": {"notice": {"member": "既定の権限（スケジュール・ファイル・投稿の管理など）"}}})
+        self.page("<template><span>{{ $t('notice.member') }}</span></template>\n")
+        self.assertEqual(self.mentions(), {"notice.member": "ファイル"})
+
+
     def test_スクリプトの対応表とテンプレートの束縛属性のキーも拾う(self):
         self.page("""\
             <script setup lang="ts">
@@ -1204,6 +1212,57 @@ def extract_refs(code, rel="x.ts"):
         with open(path, "w", encoding="utf-8") as f:
             f.write(code)
         return som.extract([(path, rel)], {})["files"][rel]
+
+class WordsInTest(unittest.TestCase):
+    """範囲外の語の照合（words_in）。語彙の取りこぼしの再発防止（陣 A4-7 T13）。"""
+
+    def test_単独のファイルは範囲外の語(self):
+        for text in ("既定の権限（スケジュール・ファイル・投稿の管理など）", "予定・ファイル・投稿の操作", "ファイル",
+                     "ギャラリー・ファイル", "ドキュメントやファイルも一元管理"):
+            with self.subTest(text=text):
+                self.assertEqual(som.words_in(text), ["ファイル"])
+
+    def test_添付などの範囲内のファイルは数えない(self):
+        for text in ("添付ファイル", "閲覧できない添付ファイル", "画像ファイルを選択", "動画ファイルを選択", "ファイル添付・画像共有",
+                     "ファイル名", "このファイル形式はサポートされていません", "ファイルサイズは5MB以下", "ログファイルが見つかりません",
+                     "関連ファイル候補", "ファイルを選択", "行動プロファイル"):
+            with self.subTest(text=text):
+                self.assertEqual(som.words_in(text), [])
+
+    def test_ファイル共有の複合語は単独のファイルを重ねて数えない(self):
+        self.assertEqual(som.words_in("共有ファイルを添付"), ["共有ファイル"])
+        self.assertEqual(som.words_in("ファイル共有とマイファイル"), ["ファイル共有", "マイファイル"])
+        self.assertEqual(som.words_in("ファイル共有と、予定・ファイル"), ["ファイル共有", "ファイル"])
+
+    def test_除外語に重なる範囲外の複合語は消さない(self):
+        # Codex 検分 P2: 除外語を文字列から先に消すと、除外語に重なる範囲外の複合語まで消えていた。
+        self.assertEqual(som.words_in("共有ファイルを選択"), ["共有ファイル"])
+        self.assertEqual(som.words_in("共有ファイル名"), ["共有ファイル"])
+        self.assertEqual(som.words_in("マイファイルを選択"), ["マイファイル"])
+
+    def test_範囲内の語と範囲外の語が並ぶ(self):
+        self.assertEqual(som.words_in("添付ファイルとファイル共有"), ["ファイル共有"])
+        self.assertEqual(som.words_in("ファイル名と、予定・ファイル"), ["ファイル"])
+        self.assertEqual(som.words_in("予約投稿と店舗の予約"), ["予約", "店舗"])
+
+    def test_除外語に重なる範囲外の語の総当たり(self):
+        # 範囲外の語 w と除外語 x が重なって並ぶ全ての形（w の末尾と x の先頭、x の末尾と w の先頭が共通する）で、
+        # w が除外語に丸ごと含まれない限り w は数える。
+        for w in som.WORDS:
+            for x in som.WORD_EXCLUSIONS:
+                for k in range(1, min(len(w), len(x))):
+                    for text in ([w + x[k:]] if w.endswith(x[:k]) else []) + ([x + w[k:]] if x.endswith(w[:k]) else []):
+                        if w in x:
+                            continue
+                        with self.subTest(word=w, exclusion=x, text=text):
+                            self.assertIn(w, som.words_in(text))
+            for x in som.WORD_EXCLUSIONS:
+                if w in x:
+                    continue
+                with self.subTest(word=w, exclusion=x, joined=True):
+                    self.assertIn(w, som.words_in(x + w))
+                    self.assertIn(w, som.words_in(w + x))
+
 
 
 class ReconcileRefsTest(unittest.TestCase):

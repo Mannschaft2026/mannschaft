@@ -67,9 +67,22 @@
 文言	billing.plans.alreadyActiveError	プラン・契約	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
 文言	blog.post.scheduled	予約	2	「予約」はブログの予約公開（範囲内）で、予約機能ではない
 文言	blog.post.status.scheduled	予約	1	「予約」はブログの予約公開（範囲内）で、予約機能ではない
+文言	bulletin.attachment.addFile	ファイル	1	範囲内: 掲示板の添付ファイルの追加・アップロードの失敗の文言（範囲内の files パッケージ。ファイル共有ではない。陣 A4-7 T13 で語彙に「ファイル」単独を足して拾った）
+文言	bulletin.attachment.sizeLimitExceeded	ファイル	1	範囲内: 掲示板の添付ファイルの追加・アップロードの失敗の文言（範囲内の files パッケージ。ファイル共有ではない。陣 A4-7 T13 で語彙に「ファイル」単独を足して拾った）
+文言	bulletin.attachment.uploadFailed	ファイル	1	範囲内: 掲示板の添付ファイルの追加・アップロードの失敗の文言（範囲内の files パッケージ。ファイル共有ではない。陣 A4-7 T13 で語彙に「ファイル」単独を足して拾った）
 文言	chartRecord.error.CHART_022	カルテ	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
 文言	checkinLocationManager.autoComplete	予約	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
 文言	checkinLocationManager.autoCompleteHint	予約	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	circulation.attachment.add	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.attachment.closed_unattached	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.attachment.failure.quota	ファイル	2	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.attachment.notice.drop_failed	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.attachment.rejected.duplicate	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.attachment.rejected.empty	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.create.closed.unattached	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.create.drop_and_start	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.create.retry_upload	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.create.stalled.drop_failed	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
 文言	common.supporterEntry.title	募集	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	dashboard.activity_feed.file_uploaded	ファイルを共有	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	dashboard.team_reservation_link	予約	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
@@ -96,6 +109,7 @@
 文言	faq.fixed.health_access	駐車	2	公開ページの FAQ の定型質問（団体の業種ごとの一般的な質問。アプリの範囲外機能ではない）
 文言	faq.fixed.health_cost	料金	2	公開ページの FAQ の定型質問（団体の業種ごとの一般的な質問。アプリの範囲外機能ではない）
 文言	faq.fixed.health_reserve	予約	2	公開ページの FAQ の定型質問（団体の業種ごとの一般的な質問。アプリの範囲外機能ではない）
+文言	globalSearch.types.FILE	ファイル	4	要確認: 横断検索の種別名（ファイル共有）。閉鎖中も BE の SharedFileSearchContributor（範囲外の filesharing）に閉鎖の判定が無く FILE の件数・結果を返しうるため、件数があれば種別タブ・結果カード・ヘッダーの候補に出る（陣 A4-7 T13 で発見。BE 側の閉鎖が要るので本 PR では直さない）
 文言	jobmatching.list.teamTitle	求人	1	閉鎖先のサイドバー項目（TeamSidebar の求人管理。/teams/*/jobs は範囲外）。BaseSidebar が isRouteAvailable で閉鎖中は出さない（陣 A4-2）。main の #6638 で入った参照
 文言	landing.features.items.1.useCases	試合	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.features.items.3.desc	シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
@@ -103,7 +117,9 @@
 文言	landing.features.items.3.features	シフト・時給	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.features.items.3.title	シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.features.items.3.useCases	シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.5.detail	ファイル	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.features.items.5.features	ファイル管理	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.features.items.5.title	ファイル	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.features.items.5.useCases	試合	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.features.items.6.desc	請求・支払	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.features.items.6.detail	支払	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
@@ -139,7 +155,7 @@
 文言	landing.legal.privacy.section7_content	課金・決済	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.legal.privacy.section8_content	広告	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.legal.terms.language_note	翻訳	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
-文言	landing.legal.terms.sections	有料・プラン・料金・契約・課金・請求・決済・支払・カルテ・広告・翻訳	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.legal.terms.sections	ファイル・有料・プラン・料金・契約・課金・請求・決済・支払・カルテ・広告・翻訳	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.legal.terms.seo_description	料金	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.seo.og_description	決済	1	開放中だけ使う文言（閉鎖中は landing.seo.og_description_closed を引く）
 文言	landing.useCases.items.0.benefits	試合	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
@@ -163,6 +179,7 @@
 文言	landing.v2.features.items.billing.title	決済	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.v2.features.items.circulation.points	電子印鑑	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.v2.features.items.circulation.title	電子印鑑	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
+文言	landing.v2.features.items.files.points	ファイル	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.v2.features.items.files.title	ファイル共有	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.v2.features.items.karte.points	カルテ	1	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.v2.features.items.karte.title	カルテ	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
@@ -253,6 +270,7 @@
 文言	orgSidebar.directMail	ダイレクトメール	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	orgSidebar.equipment	設備・備品	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	orgSidebar.facilities	施設	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	orgSidebar.files	ファイル	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	orgSidebar.guide	料金	1	開放中だけ使う文言（閉鎖中は orgSidebar.guide_closed を引く。サイドバーは項目の closedLabelKey。陣 A4-7 T12）
 文言	orgSidebar.incidents	インシデント	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	orgSidebar.kb	ナレッジ	3	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
@@ -311,6 +329,7 @@
 文言	scopeGuide.storageDynamic	契約	1	開放中だけ使う文言（閉鎖中は scopeGuide.storageDynamic_closed を引く）
 文言	scopeGuide.storageUsage	プラン・契約	1	開放中だけ使う文言（閉鎖中は scopeGuide.storageUsage_closed を引く）
 文言	scopeGuide.team.intro	試合	1	開放中だけ使う文言（閉鎖中は scopeGuide.team.intro_closed を引く）
+文言	scopeGuide.team.qa1Answer	ファイル	1	開放中だけ使う文言（閉鎖中・未取得・取得失敗は scopeGuide.team.qa1Answer_closed を引く。陣 A4-7 T5。試験 ScopeGuideContent.closure.spec.ts）
 文言	scopeGuide.team.qa3Answer	試合	1	開放中だけ使う文言（閉鎖中は scopeGuide.team.qa3Answer_closed を引く）
 文言	scopeGuide.viewPlans	プラン	1	ScopeGuideContent が guideOpen（開放の表示版）のときだけ描く有料 Q&A のリンク（T5・S7。AC-10）
 文言	scopeLabels.template.STORE	店舗	2	「店舗」はチームの種別（STORE・小売）の呼び名で、予約機能ではない
@@ -320,13 +339,15 @@
 文言	settings.seal_guide.description	電子印鑑	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	settings.seal_guide.preview.body	電子印鑑	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	settings.seal_guide.title	電子印鑑	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	settings.storage.file_count	ファイル	1	範囲内: ストレージ使用量のファイル数の単位（{count}ファイル）。ファイル共有の機能名ではない（陣 A4-7 T13 で語彙に「ファイル」単独を足して拾った）
 文言	shift.myShifts.description	シフト	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
 文言	shift.myShifts.title	シフト	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
 文言	shift.page.availability	シフト	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
-文言	supportAccess.help.limits.body	決済	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	supportAccess.help.limits.body	決済	1	開放中だけ使う文言（閉鎖中・未取得・取得失敗は supportAccess.help.limits.body_closed を引く。陣 A4-7 T13。試験 SupportAccessHelpDialog.closure.spec.ts）
 文言	systemAdmin.gdpr.domain.payment	決済	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
 文言	team.timezone.helpReservation	予約	1	TeamDetailInfo が開放中だけ描く予約の補足（T8b・S9。AC-11）
 文言	teamAffiliations.group_form.chart_role_notice	カルテ	1	権限グループのダイアログで、範囲外の権限を選んだとき・付与できないときだけ出す注記。閉鎖中は BE が範囲外の名前を出さない（T3b）
+文言	teamAffiliations.group_form.member_group_notice	ファイル	1	開放中だけ使う文言（閉鎖中・未取得・取得失敗・表示版の食い違いは teamAffiliations.group_form.member_group_notice_closed を引く。陣 A4-7 T13。試験 TeamPermissionGroupFormDialog.closure.spec.ts）
 文言	teamAffiliations.group_form.role_reason	課金	1	権限グループのダイアログで、範囲外の権限を選んだとき・付与できないときだけ出す注記。閉鎖中は BE が範囲外の名前を出さない（T3b）
 文言	teamAffiliations.group_form.shift_role_notice	シフト	1	権限グループのダイアログで、範囲外の権限を選んだとき・付与できないときだけ出す注記。閉鎖中は BE が範囲外の名前を出さない（T3b）
 文言	teamShiftSettings.title	シフト	1	設定ハブのシフト設定の項目名。useScopeAdminMenuItems の settings 項目（閉鎖先 /teams/*/settings/shift）。出し分けは要確認
@@ -338,6 +359,7 @@
 文言	teamSidebar.item.budget	予算	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	teamSidebar.item.duties	当番	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	teamSidebar.item.equipment	設備	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
+文言	teamSidebar.item.files	ファイル	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	teamSidebar.item.guide	料金	2	開放中だけ使う文言（閉鎖中は teamSidebar.item.guide_closed を引く。サイドバーは項目の closedLabelKey、機能の表示設定は featureDisplayLabelKey。陣 A4-7 T12）
 文言	teamSidebar.item.hourlyRate	時給	1	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
 文言	teamSidebar.item.incidents	インシデント	2	閉鎖先のサイドバー項目・機能表示の名前。BaseSidebar・useScopeAdminMenuItems が isRouteAvailable で出さず（陣 A4-2）、機能表示の一覧は BE が閉鎖中に除く（T4）
