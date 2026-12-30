@@ -600,15 +600,12 @@ class TodoPersonalScopeContractIT extends AbstractMySqlIntegrationTest {
         @DisplayName("個人TODO作成: 他ユーザーのプロジェクトを指定すると拒否される")
         void 作成_他人のプロジェクト指定は拒否() throws Exception {
             setAuth(ownerId);
-            // createTodo が「プロジェクトが自分の個人スコープに属すること」を照合し
-            // SCOPE_MISMATCH（TODO_011）で拒否する。TODO_011 は ERROR_CODE_STATUS_MAP 未登録のため
-            // 400 にフォールバックする現行挙動を固定する（他スコープ ID の存在秘匿を 404 に寄せるかは
-            // TODO_011 が同一ユーザー内のスコープ不整合にも使われる汎用コードのため別途判断が必要）。
+            // 他人のプロジェクトは、不存在の ID と同じ 404（TODO_001）で断る（CMP-261230-1248）
             mockMvc.perform(post("/api/v1/todos")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(java.util.Map.of(
                                     "title", "越境作成TODO", "projectId", attackerProjectId))))
-                    .andExpect(status().isBadRequest());
+                    .andExpect(status().isNotFound());
 
             // 認可の本質: 越境先プロジェクト配下に TODO が作られていないこと
             assertThat(todoRepository.findByProjectIdAndDeletedAtIsNullOrderBySortOrderAsc(attackerProjectId))

@@ -19,4 +19,11 @@ describe('AppToastMessage', () => {
     expect(onUndo).toHaveBeenCalledTimes(1)
     expect(remove).toHaveBeenCalledWith(message)
   })
+
+  it('CMP-261230-1248: ボタンのアイコンは指定できる。無ければ「元に戻す」のもの', () => {
+    const icon = (data: object) => mount(AppToastMessage, { props: { message: { data: { undoAction: true, undoLabel: 'x', onUndo: vi.fn(), ...data } } } }).get('button i').classes()
+    expect(icon({ undoIcon: 'pi pi-arrow-right' })).toContain('pi-arrow-right')
+    expect(icon({ undoIcon: 'pi pi-arrow-right' })).not.toContain('pi-undo')
+    expect(icon({})).toContain('pi-undo')
+  })
 })

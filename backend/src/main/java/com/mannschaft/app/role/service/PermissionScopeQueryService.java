@@ -52,6 +52,14 @@ public class PermissionScopeQueryService {
     }
 
     /**
+     * {@link #existsByUserIdAndTeamId} の組織版（{@link UserRoleRepository#existsByUserIdAndOrganizationId(Long, Long)}
+     * への薄い委譲。判定内容は変えない）。
+     */
+    public boolean existsByUserIdAndOrganizationId(Long userId, Long organizationId) {
+        return userRoleRepository.existsByUserIdAndOrganizationId(userId, organizationId);
+    }
+
+    /**
      * 指定チーム群のうち、当該ユーザーが「DEPUTY_ADMIN かつ指定 Permission 保有」であるチーム ID を返す（SQL 1 本）。
      *
      * <p>入力が空・ユーザー未指定なら SQL を発行せず空集合を返す（対象 0 件で 0 本の契約）。</p>

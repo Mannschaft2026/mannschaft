@@ -1224,6 +1224,7 @@
       "description_placeholder": "Details or notes",
       "scope_label": "Share with",
       "scope_personal": "Personal",
+      "scope_reselect": "You can’t create TODOs in this destination. Please choose another one.",
       "priority_label": "Priority",
       "start_date_label": "Start date (optional)",
       "due_date_label": "Due date (optional)",
@@ -1231,6 +1232,8 @@
       "cancel_button": "Cancel",
       "draft_restored": "Draft restored",
       "create_success": "TODO created",
+      "create_success_in": "TODO created in “{name}”",
+      "open_scope_list": "Open TODO list",
       "create_failed": "Failed to create TODO"
     }
   },
@@ -2022,6 +2025,7 @@
       "milestoneLocked": "Cannot pass a TODO while its milestone is locked",
       "validation": "Input validation failed",
       "notFound": "TODO not found (it may have been deleted or you may lack permission)",
+      "forbidden": "Could not pass the TODO (you may lack permission, or your membership may have changed)",
       "generic": "Failed to pass TODO"
     },
     "timeline": {

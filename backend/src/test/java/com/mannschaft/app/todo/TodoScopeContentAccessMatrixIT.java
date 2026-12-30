@@ -99,8 +99,15 @@ class TodoScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT 
     }
 
     @TestFactory
-    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）では在籍サポーターの結果が本戦役前と同一（AC-0159-20）")
+    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）の在籍サポーター: プロジェクトは従来どおり、TODO は部外者と同一応答")
     Stream<DynamicTest> 公開チームのサポーターは従来どおり() {
         return publicTeamSupporterKeepsAccess();
+    }
+
+    /** TODO は公開チームでもサポーターに見せない（CMP-261230-1248 判断2）。プロジェクト・ゲート・ラベルの定義は対象外。 */
+    @Override
+    protected boolean deniesSupporterEvenInPublicTeam(ScopeContentMatrixTable.Route route) {
+        return Set.of("R-todo-4", "R-todo-6", "R-todo-7", "R-todo-8", "R-todo-9", "R-todo-10", "R-todo-11", "R-todo-12",
+                "R-todo-13").contains(route.id());
     }
 }

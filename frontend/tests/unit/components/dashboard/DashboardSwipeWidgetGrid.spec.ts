@@ -48,3 +48,28 @@ describe('スコープの今後の予定から実予定一覧への導線', () =
     })
   }
 })
+
+// CMP-261230-1248: BE は TODO を見られない人（サポーター）への応答から TODO の項目を省く（NON_NULL）。0件と同じ文言にすると「無い」と誤って伝わる
+describe('スコープの TODO を見られない人への表示', () => {
+  for (const scopeType of ['TEAM', 'ORGANIZATION'] as const) {
+    for (const { name, data, message } of [
+      { name: '項目が無い応答（見られない）', data: {}, message: 'schedule.gantt_denied' },
+      { name: '0件', data: { teamTodo: { items: [] }, orgTodo: { items: [] } }, message: 'swipeWidgets.list.todoEmpty' },
+    ]) {
+      it(`${scopeType}: ${name}`, async () => {
+        const wrapper = await mountSuspended(DashboardSwipeWidgetGrid, {
+          props: {
+            scopeType,
+            scopeId: 'owned-scope',
+            data: data as unknown as TeamDashboardResponse | OrgDashboardResponse,
+          },
+          global: {
+            stubs: { DashboardWidgetCard: Card, DashboardScopeListWidget: false, TimelineFeed: true, ScopeActionRequiredWidget: true },
+          },
+        })
+        const messages = ['schedule.gantt_denied', 'swipeWidgets.list.todoEmpty'].filter(key => wrapper.text().includes(wrapper.vm.$t(key)))
+        expect(messages).toEqual([message])
+      })
+    }
+  }
+})
