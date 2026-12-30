@@ -601,7 +601,7 @@ public class ChatChannelAccessGuard {
             return;
         }
         if (channel.getTeamId() != null || channel.getOrganizationId() != null) {
-            if (hasScopeChatManagementAccess(channel, userId)) {
+            if (isScopeAdmin(channel, userId)) {
                 return;
             }
             // 越境は不在と同一（CHANNEL_NOT_FOUND）、存在を知り得る利用者の権限不足は従来どおり COMMON_002。
@@ -635,19 +635,8 @@ public class ChatChannelAccessGuard {
         throw concealOrForbid(channel, userId, ChatErrorCode.CHANNEL_NOT_FOUND, CommonErrorCode.COMMON_002);
     }
 
-    /** チャンネルのスコープの ADMIN / DEPUTY_ADMIN か（存在を知り得るか）を判定する。 */
+    /** チャンネルのスコープ（チーム優先・無ければ組織）の ADMIN / DEPUTY_ADMIN かを判定する。 */
     boolean isScopeAdmin(ChatChannelEntity channel, Long userId) {
-        if (channel.getTeamId() != null) {
-            return accessControlService.isAdminOrAbove(userId, channel.getTeamId(), "TEAM");
-        }
-        if (channel.getOrganizationId() != null) {
-            return accessControlService.isAdminOrAbove(userId, channel.getOrganizationId(), "ORGANIZATION");
-        }
-        return false;
-    }
-
-    /** チャンネル管理操作を許可できる ADMIN または MANAGE_CHAT 保持 DEPUTY_ADMIN かを判定する。 */
-    private boolean hasScopeChatManagementAccess(ChatChannelEntity channel, Long userId) {
         if (channel.getTeamId() != null) {
             return accessControlService.hasAdminOrPermissionInScope(userId, channel.getTeamId(), "TEAM", "MANAGE_CHAT");
         }
