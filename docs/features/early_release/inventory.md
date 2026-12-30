@@ -37,7 +37,7 @@
 | `filesharing` | 12 | 12 | 0 | 0 | 0 | 1 | 2 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `forms` | 9 | 9 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `gamification` | 6 | 6 | 0 | 3 | 3 | 2 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_GAMIFICATION_ENABLED` → `gamification` |
-| `incident` | 3 | 3 | 0 | 1 | 1 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
+| `incident` | 3 | 3 | 0 | 1 | 1 | 5 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `incidentbanner` | 1 | 1 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `jobmatching` | 5 | 5 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `knowledgebase` | 9 | 9 | 0 | 1 | 1 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
@@ -84,7 +84,7 @@
 | `village` | 29 | 29 | 0 | 9 | 9 | 4 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `webhook` | 4 | 4 | 0 | 3 | 3 | 0 | 1 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WEBHOOK_SYNC_ENABLED` → `webhook-sync` |
 | `workflow` | 6 | 6 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WORKFLOW_FORMS_ENABLED` → `workflow-forms` |
-| **合計（66 パッケージ）** | **512** | **512** | **0** | **102** | **102** | **159** | **33** | |
+| **合計（66 パッケージ）** | **512** | **512** | **0** | **102** | **102** | **164** | **33** | |
 
 ## (d) SecurityConfig.java の permitAll に載る範囲外パス
 
@@ -306,7 +306,7 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 | 範囲外パッケージ数 | 66 | 補正後の範囲内（実在 56）を除く全 top-level パッケージ |
 | (a) 範囲外 `@RestController` ファイル数 | 512 | クラス単位 `@RequireFeature` 済 512、メソッド単位のみ 0、未付与 0 |
 | (b) 範囲外 `@Scheduled` メソッド数 | 102 | `@BackgroundFeaturePolicy` 済 102（未付与 0）。(b'') 閉鎖キー入り SKIP 67、keep-running 35（ALWAYS。[一覧](background-keep-running.txt)） |
-| (c) 範囲外 EventListener 数 | 159 | |
+| (c) 範囲外 EventListener 数 | 164 | |
 | (d) permitAll の範囲外パス | 33 | 重複を除いた数。範囲内と判定したパス 55 は除く。手動判定 4、照合不能 0 |
 | (e) 範囲外ページディレクトリ | 19 | 判定保留 12 は件数に含めない。範囲内ページ 26 |
 | (g) ページ棚卸し（ページ数） | 583 | 範囲内 237・範囲外 346・要判断 0（チーム・組織配下 276: 範囲内 100・範囲外 176・要判断 0） |
