@@ -15,7 +15,7 @@ import org.springframework.test.context.TestPropertySource;
  * 本番と同じ生成時期（default）でアプリ全体を起動し、全 Repository を起動時に生成できることを確かめる（CMP-261004-2047 AC-7a / AC-7b / AC-8）。
  *
  * <p>他の結合テストは Repository を遅延生成するので、壊れた {@code @Query} や Repository を通る循環参照は、使われるまで見つからない。
- * それを起動時に見つける役目は本クラスだけが持つ。構成キーを増やすのは意図したもので、ここ以外に足さないこと。
+ * 全 Repository を起動時に作ってそれを見つける役目は本クラスが担う。構成キーを増やすのは意図したもので、ここ以外に足さないこと。
  * 欠陥があれば起動が失敗することは {@link RepositoryBootstrapModeSpecimenTest} が検体で示す。</p>
  */
 @TestPropertySource(properties = "spring.data.jpa.repositories.bootstrap-mode=default")
