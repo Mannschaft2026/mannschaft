@@ -37,6 +37,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
 import java.lang.reflect.Field;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.data.domain.Page;
@@ -426,6 +427,7 @@ class RecruitmentListingServiceTest {
                     .scopeType(RecruitmentScopeType.TEAM)
                     .scopeId(10L)
                     .createdBy(USER_ID)
+                    .updatedAt(LocalDateTime.of(2026, 10, 4, 10, 30))
                     .build();
             var response = org.mockito.Mockito.mock(CancellationFeeEstimateResponse.class);
             given(listingRepository.findById(LISTING_ID)).willReturn(Optional.of(listing));
@@ -433,6 +435,7 @@ class RecruitmentListingServiceTest {
 
             var authorized = service.resolveListingReadScope(LISTING_ID);
 
+            assertThat(authorized.updatedAt()).isEqualTo(Instant.parse("2026-10-04T01:30:00Z"));
             assertThat(service.estimateAuthorizedCancellationFee(LISTING_ID, authorized, null)).containsSame(response);
             verifyNoInteractions(mapper);
         }

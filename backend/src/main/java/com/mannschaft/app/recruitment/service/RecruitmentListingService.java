@@ -5,6 +5,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorResponse;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.market.MarketErrorCode;
 import com.mannschaft.app.payment.connect.ConnectPaymentErrorCode;
 import com.mannschaft.app.recruitment.RecruitmentDistributionTargetType;
@@ -58,6 +59,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -207,7 +209,7 @@ public class RecruitmentListingService {
     }
 
     /** 詳細・試算で、認可から読み取りまでに募集が変わったことを検知するための比較対象。 */
-    public record ListingReadScope(ListingAccessScope access, Long visibilityTemplateId, LocalDateTime updatedAt) {
+    public record ListingReadScope(ListingAccessScope access, Long visibilityTemplateId, Instant updatedAt) {
     }
 
     public ListingReadScope resolveListingReadScope(Long listingId) {
@@ -215,7 +217,12 @@ public class RecruitmentListingService {
     }
 
     private static ListingReadScope listingReadScope(RecruitmentListingEntity entity) {
-        return new ListingReadScope(listingAccessScope(entity), entity.getVisibilityTemplateId(), entity.getUpdatedAt());
+        // BaseEntity の更新時刻はサーバーの壁時計で保持されている。
+        var updatedAt = entity.getUpdatedAt();
+        Instant updatedAtInstant = updatedAt == null
+                ? null
+                : updatedAt.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant();
+        return new ListingReadScope(listingAccessScope(entity), entity.getVisibilityTemplateId(), updatedAtInstant);
     }
 
     private static ListingAccessScope listingAccessScope(RecruitmentListingEntity entity) {
