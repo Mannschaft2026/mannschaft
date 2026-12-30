@@ -67,17 +67,26 @@ public class PersonalDataCoverageValidator implements ApplicationRunner {
                 .toList();
     }
 
-    /** 走査してカテゴリを集める。 */
+    /**
+     * カテゴリの走査と、その結果の保持。
+     * 全クラスを読めた回の結果だけを保持し、読めないクラスがあった回や例外の回は次回に走査し直す。
+     */
     static final class CategoryScan {
 
         private final Supplier<Collection<String>> candidateClassNames;
+        private Set<String> completed;
 
         CategoryScan(Supplier<Collection<String>> candidateClassNames) {
             this.candidateClassNames = candidateClassNames;
         }
 
-        Set<String> categories() {
+        /** 同時に呼ばれても走査を重ねず、集め途中の結果を見せないよう synchronized にする。 */
+        synchronized Set<String> categories() {
+            if (completed != null) {
+                return completed;
+            }
             Set<String> categories = new HashSet<>();
+            boolean allLoaded = true;
             for (String className : candidateClassNames.get()) {
                 try {
                     PersonalData annotation = Class.forName(className).getAnnotation(PersonalData.class);
@@ -85,10 +94,15 @@ public class PersonalDataCoverageValidator implements ApplicationRunner {
                         categories.add(annotation.category());
                     }
                 } catch (ClassNotFoundException e) {
+                    allLoaded = false;
                     log.warn("クラスロード失敗: {}", className);
                 }
             }
-            return categories;
+            Set<String> result = Set.copyOf(categories);
+            if (allLoaded) {
+                completed = result;
+            }
+            return result;
         }
     }
 }
