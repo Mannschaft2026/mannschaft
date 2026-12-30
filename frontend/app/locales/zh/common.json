@@ -2176,7 +2176,7 @@
       "join_request_applied": "已提交加入申请",
       "follow_fetch_error": "无法获取关注状态",
       "follow_permission_sync_error_title": "权限信息更新失败",
-      "follow_permission_sync_error_body": "已取消关注，但权限信息刷新失败。请重试。"
+      "follow_permission_sync_error_body": "更改已完成，但权限信息刷新失败。请重试。"
     },
     "unsavedChanges": {
       "title": "未保存的更改",

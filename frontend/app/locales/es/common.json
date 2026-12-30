@@ -2176,7 +2176,7 @@
       "join_request_applied": "Se envió la solicitud de ingreso",
       "follow_fetch_error": "No se pudo obtener el estado de seguimiento",
       "follow_permission_sync_error_title": "Error al actualizar los permisos",
-      "follow_permission_sync_error_body": "Dejaste de seguir, pero no se pudieron actualizar tus permisos. Inténtalo de nuevo."
+      "follow_permission_sync_error_body": "El cambio se ha guardado, pero no se pudieron actualizar tus permisos. Inténtalo de nuevo."
     },
     "unsavedChanges": {
       "title": "Cambios sin guardar",

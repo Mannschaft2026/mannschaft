@@ -2180,7 +2180,7 @@
       "join_request_applied": "Join request sent",
       "follow_fetch_error": "Could not get follow status",
       "follow_permission_sync_error_title": "Failed to refresh permissions",
-      "follow_permission_sync_error_body": "You stopped following, but refreshing your permissions failed. Please retry."
+      "follow_permission_sync_error_body": "Your change was saved, but refreshing your permissions failed. Please retry."
     },
     "unsavedChanges": {
       "title": "Unsaved changes",

@@ -246,4 +246,23 @@ describe('TeamPageHeader フォロー解除・退出（CMP-261001-0835）', () =
     await retry.trigger('click')
     expect(wrapper.emitted('retryFollowPermissionSync')).toHaveLength(1)
   })
+
+  // CMP-261226-0029 A-13: 登録直後の権限の取り直しの失敗。シェルはこの間 ScopeMenuLoadError を隠すので、ヘッダーが必ず出す。
+  // APPROVED = 権限だけが失敗、ERROR = 状態の取得と権限の両方が失敗（applySupporter を通した到達は
+  // useScopeFollowWiring.headcountRender.spec.ts で確かめる）。どちらも、出す再試行は権限の 1 つだけ。
+  it.each(['APPROVED', 'ERROR'] as const)('A-13: 登録後の同期失敗中は followStatus=%s でも、同期エラー＋再試行を出す', async (followStatus) => {
+    const wrapper = await mountHeader({ roleName: null, followStatus, supporterEnabled: true, followPermissionSyncError: true })
+    expect(wrapper.find('[data-testid="follow-permission-sync-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="follow-fetch-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="follow-unfollow-button"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="follow-permission-sync-retry-button"]').trigger('click')
+    expect(wrapper.emitted('retryFollowPermissionSync')).toHaveLength(1)
+  })
+  // 登録後の状態の取得だけが失敗したとき（権限は取れて roleName=SUPPORTER）。
+  it('A-13: SUPPORTER でも ERROR なら、状態のエラーと再試行が出て「フォローする」は出ない', async () => {
+    const wrapper = await mountHeader({ roleName: 'SUPPORTER', followStatus: 'ERROR', supporterEnabled: true })
+    expect(wrapper.find('[data-testid="follow-fetch-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="follow-retry-button"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="follow-apply-button"]').exists()).toBe(false)
+  })
 })
