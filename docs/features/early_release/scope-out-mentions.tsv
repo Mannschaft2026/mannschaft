@@ -563,3 +563,4 @@ BE印漏れ	WidgetKey TIMETABLE_NOTES	範囲内の印で名前に範囲外の語
 権限名参照	role/security/BillingPermissionGroupGuard.java: MANAGE_TEAM_BILLING	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
 権限名参照	role/service/MemberDefaultPermissionService.java: MANAGE_FILES	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
 権限名参照	team/controller/TeamShiftSettingsController.java: MANAGE_SHIFTS	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
+BE印漏れ	PermissionExtendedScope MANAGE_TIMETABLE	範囲内の印で名前に範囲外の語 TIMETABLE	1	要確認: BE の分類表の印を確かめる

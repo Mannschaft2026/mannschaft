@@ -601,7 +601,7 @@ public class ChatChannelAccessGuard {
             return;
         }
         if (channel.getTeamId() != null || channel.getOrganizationId() != null) {
-            if (isScopeAdmin(channel, userId)) {
+            if (hasScopeChatManagementAccess(channel, userId)) {
                 return;
             }
             // 越境は不在と同一（CHANNEL_NOT_FOUND）、存在を知り得る利用者の権限不足は従来どおり COMMON_002。
@@ -629,19 +629,30 @@ public class ChatChannelAccessGuard {
             return;
         }
         if (channel.getTeamId() != null
-                && accessControlService.isAdminOrAbove(userId, channel.getTeamId(), "TEAM")) {
+                && accessControlService.hasAdminOrPermissionInScope(userId, channel.getTeamId(), "TEAM", "MANAGE_CHAT")) {
             return;
         }
         throw concealOrForbid(channel, userId, ChatErrorCode.CHANNEL_NOT_FOUND, CommonErrorCode.COMMON_002);
     }
 
-    /** チャンネルのスコープ（チーム優先・無ければ組織）の ADMIN / DEPUTY_ADMIN かを判定する。 */
+    /** チャンネルのスコープの ADMIN / DEPUTY_ADMIN か（存在を知り得るか）を判定する。 */
     boolean isScopeAdmin(ChatChannelEntity channel, Long userId) {
         if (channel.getTeamId() != null) {
             return accessControlService.isAdminOrAbove(userId, channel.getTeamId(), "TEAM");
         }
         if (channel.getOrganizationId() != null) {
             return accessControlService.isAdminOrAbove(userId, channel.getOrganizationId(), "ORGANIZATION");
+        }
+        return false;
+    }
+
+    /** チャンネル管理操作を許可できる ADMIN または MANAGE_CHAT 保持 DEPUTY_ADMIN かを判定する。 */
+    private boolean hasScopeChatManagementAccess(ChatChannelEntity channel, Long userId) {
+        if (channel.getTeamId() != null) {
+            return accessControlService.hasAdminOrPermissionInScope(userId, channel.getTeamId(), "TEAM", "MANAGE_CHAT");
+        }
+        if (channel.getOrganizationId() != null) {
+            return accessControlService.hasAdminOrPermissionInScope(userId, channel.getOrganizationId(), "ORGANIZATION", "MANAGE_CHAT");
         }
         return false;
     }
@@ -653,12 +664,11 @@ public class ChatChannelAccessGuard {
     /**
      * メッセージ削除の認可（F04.2 §5「メッセージ削除権限」・§2 対象ロール）を保証する。
      *
-     * <p>許可主体: 投稿者本人 / SYSTEM_ADMIN / チャンネルの OWNER・ADMIN / チャンネルのスコープ（チーム・組織）の ADMIN。</p>
+     * <p>許可主体: 投稿者本人 / SYSTEM_ADMIN / チャンネルの OWNER・ADMIN / チャンネルのスコープ（チーム・組織）の ADMIN
+     * または MANAGE_CHAT を持つ DEPUTY_ADMIN。</p>
      *
-     * <p><b>DEPUTY_ADMIN は含めない</b>: F04.2 §2 は {@code MANAGE_CHAT} 権限を持つ DEPUTY_ADMIN にも削除を許すが、
-     * その権限は権限カタログに未登録である（登録は別戦役 CMP-261107-2134）。未登録の権限名で判定すると誰にも付与できず
-     * 番人 {@code PermissionNameCatalogGuardTest} も拒むため、登録されるまで DEPUTY_ADMIN による他人の投稿の削除は許さない。
-     * CMP-261107-2134 で {@code hasAdminOrPermissionInScope(..., "MANAGE_CHAT")} の判定へ広げる。</p>
+     * <p>DEPUTY_ADMIN は {@code MANAGE_CHAT} の明示付与がある場合だけ許可する。
+     * 権限カタログは CMP-261107-2134 の Flyway で登録し、既定付与は行わない。</p>
      *
      * @return 投稿者本人以外による削除（モデレーション削除）なら true
      * @throws BusinessException 存在を知り得ない利用者なら {@link ChatErrorCode#MESSAGE_NOT_FOUND}（不在と同一）、
@@ -692,12 +702,12 @@ public class ChatChannelAccessGuard {
                 return true;
             }
         }
-        // スコープ ADMIN のみ（DEPUTY_ADMIN は MANAGE_CHAT 登録後の CMP-261107-2134 で広げる）。
+        // スコープ ADMIN、または MANAGE_CHAT を明示付与された DEPUTY_ADMIN。
         if (channel.getTeamId() != null) {
-            return accessControlService.isAdmin(userId, channel.getTeamId(), "TEAM");
+            return accessControlService.hasAdminOrPermissionInScope(userId, channel.getTeamId(), "TEAM", "MANAGE_CHAT");
         }
         if (channel.getOrganizationId() != null) {
-            return accessControlService.isAdmin(userId, channel.getOrganizationId(), "ORGANIZATION");
+            return accessControlService.hasAdminOrPermissionInScope(userId, channel.getOrganizationId(), "ORGANIZATION", "MANAGE_CHAT");
         }
         return false;
     }
@@ -740,7 +750,7 @@ public class ChatChannelAccessGuard {
         boolean adminRequired = isPrivate || !channelType.isSelfJoinableScopeChannel();
         if (teamId != null) {
             if (adminRequired) {
-                accessControlService.checkAdminOrAbove(createdBy, teamId, "TEAM");
+                accessControlService.checkAdminOrHasPermissionInScope(createdBy, teamId, "TEAM", "MANAGE_CHAT");
             } else {
                 scopeContentAccessGate.checkMembershipForWrite(createdBy, teamId, "TEAM");
             }
@@ -748,7 +758,7 @@ public class ChatChannelAccessGuard {
         }
         if (organizationId != null) {
             if (adminRequired) {
-                accessControlService.checkAdminOrAbove(createdBy, organizationId, "ORGANIZATION");
+                accessControlService.checkAdminOrHasPermissionInScope(createdBy, organizationId, "ORGANIZATION", "MANAGE_CHAT");
             } else {
                 scopeContentAccessGate.checkMembershipForWrite(createdBy, organizationId, "ORGANIZATION");
             }
