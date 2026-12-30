@@ -2764,6 +2764,7 @@
     "regionCode": {
       "label": "소재지(도도부현・시구정촌)",
       "help": "도도부현과 시구정촌을 선택하면 지역 검색과 모집 게시의 초기값으로 사용됩니다.",
+      "help_closed": "도도부현과 시구정촌을 선택하면 지역 검색에 사용됩니다.",
       "prefecture": "도도부현",
       "city": "시구정촌",
       "prefecturePlaceholder": "도도부현 선택",

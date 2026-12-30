@@ -2764,6 +2764,7 @@
     "regionCode": {
       "label": "Standort (Präfektur / Stadt)",
       "help": "Die Auswahl von Präfektur und Stadt legt die Standardwerte für regionale Suche und Inserate fest.",
+      "help_closed": "Die ausgewählte Präfektur und Stadt werden für die regionale Suche verwendet.",
       "prefecture": "Präfektur",
       "city": "Stadt",
       "prefecturePlaceholder": "Präfektur auswählen",
