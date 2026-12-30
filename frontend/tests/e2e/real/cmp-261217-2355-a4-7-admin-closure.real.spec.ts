@@ -406,7 +406,18 @@ interface AttachmentFixture {
   folderId: number
   fileIds: number[]
   names: string[]
-  originalAttachments: string | null
+}
+
+/** 前提データの活動記録の添付（この実行が入れた値）。後始末はこの値のままのときだけ戻す。 */
+function attachmentsJson(fileIds: number[]): string {
+  return JSON.stringify({ file_ids: fileIds })
+}
+
+function deleteAttachmentRows(folderId: number, fileIds: number[]): void {
+  sql(
+    `DELETE FROM shared_files WHERE id IN (${fileIds.join(',')}) AND folder_id = ${folderId} AND name LIKE '${RUN}-%';`,
+  )
+  sql(`DELETE FROM shared_folders WHERE id = ${folderId} AND name = '${RUN}-folder';`)
 }
 
 function createAttachmentFixture(): AttachmentFixture {
@@ -422,8 +433,9 @@ function createAttachmentFixture(): AttachmentFixture {
     `活動記録 ${ACTIVITY_ID} が seed の「${ACTIVITY_TITLE}」（${TEAM} の記録・添付なし）である`,
   ).toBe('__NULL__')
   const names = [`${RUN}-plan.pdf`, `${RUN}-photo.jpg`]
-  // 1 接続・1 トランザクションで入れる（途中の文が失敗すると mysql が止まり、接続が切れて全体が巻き戻る。作りかけの行を残さない）
-  const ids = insertedIds(
+  // 1 接続・1 トランザクションで入れる（途中の文が失敗すると mysql が止まり、接続が切れて全体が巻き戻る。作りかけの行を残さない）。
+  // 添付の UPDATE は「まだ添付なし」の条件付きで、更新件数（@updated）も返す
+  const out = insertedIds(
     sql(
       `START TRANSACTION;
      INSERT INTO shared_folders (scope_type, team_id, name, created_by, created_at, updated_at)
@@ -437,25 +449,33 @@ function createAttachmentFixture(): AttachmentFixture {
      SET @f1 = LAST_INSERT_ID();
      UPDATE activity_results SET attachments = CONCAT('{"file_ids":[', @f0, ',', @f1, ']}')
      WHERE id = ${ACTIVITY_ID} AND title = '${ACTIVITY_TITLE}' AND attachments IS NULL;
+     SET @updated = ROW_COUNT();
      COMMIT;
-     SELECT @folder, @f0, @f1;`,
+     SELECT @folder, @f0, @f1, @updated + 1;`,
     ),
-    3,
+    4,
   )
-  return {
-    folderId: ids[0]!,
-    fileIds: ids.slice(1),
-    names,
-    originalAttachments: original === '__NULL__' ? null : original,
+  const folderId = out[0]!
+  const fileIds = out.slice(1, 3)
+  if (out[3] !== 2) {
+    // 確認の後に別の処理が添付を入れた: 自分の行だけ消して止める（その添付には触らない）
+    deleteAttachmentRows(folderId, fileIds)
+    expect(out[3]! - 1, `活動記録 ${ACTIVITY_ID} の添付を前提データにできた（更新 1 件）`).toBe(1)
   }
+  return { folderId, fileIds, names }
 }
 
 function removeAttachmentFixture(f: AttachmentFixture): void {
-  const restored =
-    f.originalAttachments === null ? 'NULL' : `'${f.originalAttachments.replace(/'/g, "''")}'`
-  sql(`UPDATE activity_results SET attachments = ${restored} WHERE id = ${ACTIVITY_ID};`)
-  sql(`DELETE FROM shared_files WHERE folder_id = ${f.folderId} AND name LIKE '${RUN}-%';`)
-  sql(`DELETE FROM shared_folders WHERE id = ${f.folderId} AND name = '${RUN}-folder';`)
+  // この実行が入れた値のままのときだけ、添付なし（seed の状態）へ戻す。別の処理が変えた値には触らない
+  const restored = Number(
+    sql(
+      `UPDATE activity_results SET attachments = NULL
+       WHERE id = ${ACTIVITY_ID} AND attachments = CAST('${attachmentsJson(f.fileIds)}' AS JSON);
+       SELECT ROW_COUNT();`,
+    ),
+  )
+  deleteAttachmentRows(f.folderId, f.fileIds)
+  expect(restored, `後始末: 活動記録 ${ACTIVITY_ID} の添付を、この実行が入れた値から戻した`).toBe(1)
 }
 
 // ---------------------------------------------------------------------------
@@ -1637,6 +1657,10 @@ test('A47R-18 開放中（対照）: 同じ画面に範囲外のモジュール�
 /** 検索語。ngram の BOOLEAN MODE で演算子にならないよう英数字だけにする（RUN の `-` は除外演算子になる）。 */
 const SEARCH_WORD = `${RUN.replace(/-/g, '')}kensaku`
 const SEARCH_FILE_NAME = `${SEARCH_WORD}.pdf`
+/** 横断検索の確認で検索する（＝本人の検索履歴が増える）利用者。 */
+const SEARCH_ACCOUNTS = [ADMIN, MEMBER, ORG_MEMBER, OTHER]
+/** 1 利用者の検索履歴の上限（BE の SearchHistoryService.MAX_HISTORIES）。 */
+const SEARCH_HISTORY_MAX = 50
 
 interface SearchApiResult {
   status: number
@@ -1714,14 +1738,28 @@ test.describe('横断検索の範囲外の種別（ファイル共有。T14）',
 
   let fixture: SearchFixture | undefined
 
-  test.beforeAll(() => {
+  test.beforeAll(async ({ browser }) => {
+    // 検索のたびに本人の履歴へ検索語が 1 件入り、上限（SearchHistoryService.MAX_HISTORIES = 50）を超えると最古の既存履歴が
+    // 消える。後始末で戻せないので、上限に届いている利用者がいれば何も変えずに止める
+    for (const account of SEARCH_ACCOUNTS) {
+      const userId = await withApi(browser, account, async (req) => {
+        const res = await req.get(`${API}/api/v1/users/me`)
+        expect(res.status(), `${account.label}: 本人の取得`).toBe(200)
+        return ((await res.json()) as { data: { id: number } }).data.id
+      })
+      const count = Number(sql(`SELECT COUNT(*) FROM search_histories WHERE user_id = ${userId};`))
+      expect(
+        count,
+        `前提: ${account.label} の検索履歴が上限 ${SEARCH_HISTORY_MAX} 件未満（届いていると既存の履歴が消えるため止める）`,
+      ).toBeLessThan(SEARCH_HISTORY_MAX)
+    }
     fixture = createSearchFixture()
   })
 
   test.afterAll(async ({ browser }) => {
     if (fixture) removeSearchFixture(fixture)
     // 検索画面の検索で本人の履歴に残った検索語（SEARCH_WORD）だけを消す（他の履歴は残す）
-    for (const account of [ADMIN, MEMBER, ORG_MEMBER, OTHER]) {
+    for (const account of SEARCH_ACCOUNTS) {
       await withApi(browser, account, async (req) => {
         const res = await req.get(`${API}/api/v1/search/recent`)
         expect(res.status(), `${account.label}: 検索履歴の一覧`).toBe(200)
