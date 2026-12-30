@@ -32,6 +32,8 @@ export interface UndoToastData {
   undoAction: true
   /** 「元に戻す」ボタンのラベル（i18n 済み文字列） */
   undoLabel: string
+  /** ボタンのアイコン。省略時は「元に戻す」のもの */
+  undoIcon?: string
   /** Undo ボタン押下時に発火するコールバック */
   onUndo: () => void | Promise<void>
 }
@@ -47,6 +49,8 @@ export interface UndoToastOptions {
   life?: number
   /** 「元に戻す」ボタンのラベル。省略時は呼び出し側で i18n した文字列を渡すこと */
   undoLabel: string
+  /** ボタンのアイコン。「元に戻す」以外の操作（一覧への移動など）を置くときに指定する */
+  undoIcon?: string
   /** severity（既定 'info'） */
   severity?: 'success' | 'info' | 'warn' | 'error'
 }
@@ -60,11 +64,12 @@ export function useUndoToast(): UseUndoToastReturn {
   const toast = useToast()
 
   function showUndoToast(options: UndoToastOptions): void {
-    const { onUndo, summary, detail, life = 5000, undoLabel, severity = 'info' } = options
+    const { onUndo, summary, detail, life = 5000, undoLabel, undoIcon, severity = 'info' } = options
 
     const data: UndoToastData = {
       undoAction: true,
       undoLabel,
+      undoIcon,
       // AppToastMessage.vue が Undo ボタン押下時にこのコールバックを呼ぶ。
       // 押されなければ life 経過で Toast が自動消滅し、onUndo は発火しない（AC-4）。
       onUndo,

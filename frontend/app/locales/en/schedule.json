@@ -266,6 +266,7 @@
       "updateFailed": "Could not update member schedule color",
       "colorLabel": "Schedule color for {name}"
     },
+    "gantt_denied": "Only members of this team or organization can view its TODOs",
     "todo_load_error": {
       "summary": "Failed to load TODOs",
       "detail": "TODOs could not be shown on the calendar. Schedules are still displayed. Please reload after a while."

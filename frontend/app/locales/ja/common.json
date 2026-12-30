@@ -1224,6 +1224,7 @@
       "description_placeholder": "詳細や補足",
       "scope_label": "共有先",
       "scope_personal": "個人",
+      "scope_reselect": "この共有先にはTODOを作成できません。共有先を選び直してください",
       "priority_label": "優先度",
       "start_date_label": "開始日（任意）",
       "due_date_label": "期限（任意）",
@@ -1231,6 +1232,8 @@
       "cancel_button": "キャンセル",
       "draft_restored": "下書きを復元しました",
       "create_success": "TODOを作成しました",
+      "create_success_in": "「{name}」にTODOを作成しました",
+      "open_scope_list": "TODO一覧を開く",
       "create_failed": "作成に失敗しました"
     }
   },
@@ -2022,6 +2025,7 @@
       "milestoneLocked": "マイルストーンロック中の TODO は渡せません",
       "validation": "入力内容に不備があります",
       "notFound": "TODO が見つかりません（削除されたか、権限がない可能性があります）",
+      "forbidden": "TODO を渡せませんでした（権限がないか、所属が変わった可能性があります）",
       "generic": "TODO の引き渡しに失敗しました"
     },
     "timeline": {
@@ -2764,6 +2768,7 @@
     "regionCode": {
       "label": "所在地（都道府県・市区町村）",
       "help": "都道府県・市区町村を選択すると、地域検索や札立ての初期値に使われます。",
+      "help_closed": "都道府県・市区町村を選択すると、地域検索に使われます。",
       "prefecture": "都道府県",
       "city": "市区町村",
       "prefecturePlaceholder": "都道府県を選択",

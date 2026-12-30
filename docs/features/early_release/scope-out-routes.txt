@@ -201,6 +201,7 @@
 /scopes/*/*/waiver-audit/*                                       # api: 機械判定
 /settings/ad-preferences                                         # rule: 広告（advertising）は範囲外
 /settings/billing                                                # rule: 課金（billing）は範囲外
+/settings/storage                                                # rule: マスター裁可 2026-12-30「どちらも閉鎖中は隠す」: 容量（ストレージ）の使用量の画面は閉鎖中は出さない（ダッシュボードの容量カード（陣 A4-7 T5）と同じ扱い。CMP-261217-2355 T15）
 /shared/*                                                        # api: 機械判定
 /shift                                                           # api: 機械判定
 /shift/*                                                         # api: 機械判定

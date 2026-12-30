@@ -50,7 +50,7 @@ async function flush() {
 async function mountTable(scopeType: 'team' | 'organization') {
   await useNuxtApp().$i18n.setLocale('ja')
   const wrapper = await mountSuspended(TodoListTable, {
-    props: { scopeType, scopeId: 'scope-a', canEdit: true, canDelete: false },
+    props: { scopeType, scopeId: 'scope-a', isAdminOrDeputy: true, canDelete: false },
     global: { stubs: { TodoStatusLabelBadge: true, TodoPriorityBadge: true } },
   })
   await flush()

@@ -11,6 +11,8 @@ import com.mannschaft.app.quickmemo.dto.QuickMemoResponse;
 import com.mannschaft.app.quickmemo.dto.UpdateQuickMemoRequest;
 import com.mannschaft.app.quickmemo.service.QuickMemoConvertToTodoService;
 import com.mannschaft.app.quickmemo.service.QuickMemoService;
+import com.mannschaft.app.todo.TodoScopeType;
+import com.mannschaft.app.todo.security.TodoAccessGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -56,6 +58,7 @@ public class QuickMemoController {
 
     private final QuickMemoService quickMemoService;
     private final QuickMemoConvertToTodoService convertService;
+    private final TodoAccessGuard todoAccessGuard;
 
     /**
      * 自分のメモ一覧を取得する。
@@ -149,6 +152,10 @@ public class QuickMemoController {
             @PathVariable Long id,
             @Valid @RequestBody ConvertToTodoRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        // 個人の TODO に付けられるのは本人の個人プロジェクトだけ（TODO の作成と同じ照合・同じ 404）
+        if (request.projectId() != null) {
+            todoAccessGuard.requireProject(TodoScopeType.PERSONAL, userId, request.projectId());
+        }
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.of(convertService.convertToTodo(id, userId, request)));
     }

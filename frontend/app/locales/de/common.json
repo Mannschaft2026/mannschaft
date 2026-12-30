@@ -1224,6 +1224,7 @@
       "description_placeholder": "Details oder Notizen",
       "scope_label": "Teilen mit",
       "scope_personal": "Persönlich",
+      "scope_reselect": "Hier kannst du keine TODOs erstellen. Bitte wähle ein anderes Ziel.",
       "priority_label": "Priorität",
       "start_date_label": "Startdatum (optional)",
       "due_date_label": "Fälligkeitsdatum (optional)",
@@ -1231,6 +1232,8 @@
       "cancel_button": "Abbrechen",
       "draft_restored": "Entwurf wiederhergestellt",
       "create_success": "TODO erstellt",
+      "create_success_in": "TODO in „{name}“ erstellt",
+      "open_scope_list": "TODO-Liste öffnen",
       "create_failed": "Erstellen fehlgeschlagen"
     }
   },
@@ -2022,6 +2025,7 @@
       "milestoneLocked": "Aufgaben mit gesperrtem Meilenstein können nicht weitergegeben werden",
       "validation": "Eingabevalidierung fehlgeschlagen",
       "notFound": "Aufgabe nicht gefunden (möglicherweise gelöscht oder keine Berechtigung)",
+      "forbidden": "Aufgabe konnte nicht weitergegeben werden (möglicherweise fehlt die Berechtigung oder deine Mitgliedschaft hat sich geändert)",
       "generic": "Aufgabe konnte nicht weitergegeben werden"
     },
     "timeline": {
@@ -2764,6 +2768,7 @@
     "regionCode": {
       "label": "Standort (Präfektur / Stadt)",
       "help": "Die Auswahl von Präfektur und Stadt legt die Standardwerte für regionale Suche und Inserate fest.",
+      "help_closed": "Die ausgewählte Präfektur und Stadt werden für die regionale Suche verwendet.",
       "prefecture": "Präfektur",
       "city": "Stadt",
       "prefecturePlaceholder": "Präfektur auswählen",

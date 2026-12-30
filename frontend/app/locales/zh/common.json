@@ -1224,6 +1224,7 @@
       "description_placeholder": "详情或补充说明",
       "scope_label": "分享给",
       "scope_personal": "个人",
+      "scope_reselect": "无法在此共享对象中创建 TODO。请重新选择",
       "priority_label": "优先级",
       "start_date_label": "开始日期（可选）",
       "due_date_label": "截止日期（可选）",
@@ -1231,6 +1232,8 @@
       "cancel_button": "取消",
       "draft_restored": "已恢复草稿",
       "create_success": "TODO已创建",
+      "create_success_in": "已在“{name}”中创建TODO",
+      "open_scope_list": "打开TODO列表",
       "create_failed": "创建失败"
     }
   },
@@ -2022,6 +2025,7 @@
       "milestoneLocked": "里程碑锁定中的待办无法传递",
       "validation": "输入内容有误",
       "notFound": "找不到待办（可能已删除或无权限）",
+      "forbidden": "无法传递待办（可能没有权限，或所属关系已变更）",
       "generic": "传递待办失败"
     },
     "timeline": {
@@ -2764,6 +2768,7 @@
     "regionCode": {
       "label": "所在地（都道府县・市区町村）",
       "help": "选择都道府县和市区町村后，将用作地区搜索和发布的默认值。",
+      "help_closed": "选择都道府县和市区町村后，将用于地区搜索。",
       "prefecture": "都道府县",
       "city": "市区町村",
       "prefecturePlaceholder": "选择都道府县",
