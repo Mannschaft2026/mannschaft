@@ -63,6 +63,9 @@ regexes = ['''^\n \* E2E_JOB_ADMIN_PASSWORD, E2E_DISPOSABLE_DB=1$''']
 #             allowlist 無しでマージされ、origin/main を取り込む PR の差分スキャン
 #             （merge commit の first-parent 差分）を赤にしていたため、当該3path＋
 #             当該2値の AND allowlist を追加（末尾）
+# 2026-12-29: CMP-261225-2113 — commit a6dcfacea9 の Web Push 受け手の単体テストが置いた
+#             RFC 8291 Appendix A の公開試験ベクトル（auth secret）が generic-api-key に
+#             当たったため、当該path＋当該値の AND allowlist を追加（末尾）
 # =============================================================================
 
 [extend]
@@ -1012,4 +1015,19 @@ paths = [
 ]
 regexes = [
   '''^dummy_signing_secret_for_e2e$''',
+]
+
+# CMP-261225-2113: Web Push 受け手の単体テストが RFC 8291（Message Encryption for Web Push）
+# Appendix A の試験ベクトルにある auth secret を使う。RFC で公開されている値で、秘密ではない。
+# 独立した正解との照合のため値は差し替えない。別ファイルへ移しても base..head の各 commit
+# （a6dcfacea9）が走査されて消えないため、値と path の AND で許可する。
+[[allowlists]]
+description = "CMP-261225-2113: RFC 8291 Appendix A の公開試験ベクトル（Web Push の auth secret）"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^frontend/tests/unit/helpers/webPushReceiver\.spec\.ts$''',
+]
+regexes = [
+  '''^BTBZMqHH6r4Tts7J_aSIgg$''',
 ]
