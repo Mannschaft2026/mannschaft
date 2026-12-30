@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AUTOMATIC_WRITE, isMaintenanceRejection } from '~/utils/maintenance'
 import type { NotificationResponse } from '~/types/notification'
 import type { SnoozePreset } from '~/utils/snoozePreset'
 import { computeSnoozeUntil } from '~/utils/snoozePreset'
@@ -233,7 +234,7 @@ function onClickNotification(notif: NotificationResponse) {
 
   if (!notif.isRead) {
     // 遷移は待たない。既読化の失敗は静かに記録し、未読のまま残す（再クリックで再試行できる）。
-    const read = openBillingPage ? markAsRead(notif.id, { keepalive: true }) : markAsRead(notif.id)
+    const read = markAsRead(notif.id, openBillingPage ? { keepalive: true, ...AUTOMATIC_WRITE } : AUTOMATIC_WRITE)
     read
       .then(() => {
         if (!current(snapshot)) return
@@ -311,7 +312,7 @@ async function onConfirmEmergencyClosure(notif: NotificationResponse) {
     mutationSucceeded()
     // 確認は成功済み。既読化の失敗で「確認失敗」と表示しない。
     try {
-      await markAsRead(notif.id)
+      await markAsRead(notif.id, AUTOMATIC_WRITE)
       if (!current(snapshot)) return
       mutationSucceeded()
       patchNotification(notif, { isRead: true })
@@ -404,13 +405,13 @@ async function onConfirmNotification(notif: NotificationResponse) {
     patchNotification(notif, { isConfirmed: true })
     if (!notif.isRead) {
       try {
-        await markAsRead(notif.id)
+        await markAsRead(notif.id, AUTOMATIC_WRITE)
         if (!current(snapshot)) return
         mutationSucceeded()
         patchNotification(notif, { isRead: true })
-      } catch {
+      } catch (error) {
         if (!current(snapshot)) return
-        showError(t('inbox.action.readFailed'))
+        if (!isMaintenanceRejection(error)) showError(t('inbox.action.readFailed'))
       }
     }
     toast.add({ severity: 'success', summary: t('notification.list.confirmed'), life: 3000 })

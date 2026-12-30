@@ -85,6 +85,7 @@ watch(
       class="fixed top-0 left-0 right-0 z-[9999] flex flex-wrap items-center justify-between gap-2 bg-orange-500 px-4 py-2 text-white shadow-md"
       role="status"
       data-testid="support-access-banner"
+      data-keep-above-overlay
     >
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <i class="pi pi-eye text-white" />
