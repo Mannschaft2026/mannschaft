@@ -616,7 +616,11 @@ for (const [label, email, scopes] of DENIED) {
         await toggle.click()
         const drawer = page.locator('.p-drawer')
         await expect(drawer).toBeVisible()
-        await expect(drawer.locator('nav a').first()).toBeAttached()
+        // メニューの読み込みが終わるまで待つ。サポーターは項目が 0 件のこともあり、そのときは空の案内が出る（CMP-261226-0029）
+        const loaded = label === 'SUPPORTER'
+          ? drawer.locator('nav a').or(drawer.getByTestId('scope-sidebar-empty'))
+          : drawer.locator('nav a')
+        await expect(loaded.first()).toBeAttached()
         await expect(drawer.locator(`a[href="/${scope.kind}/${scope.slug}/onboarding"]`)).toHaveCount(0)
       }
     }

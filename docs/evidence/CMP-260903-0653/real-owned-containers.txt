@@ -1,0 +1,2 @@
+274d2c50d2c2c7c5d4480c66b41a4ada97433d86aa3c3be4dc2d3084ea1b201e /cmp0653-real-261230-mysql 2026-12-30T03:28:23.797784729Z {"owner":"cmp0653-real-261230","purpose":"local-verification"} {"3306/tcp":[{"HostIp":"127.0.0.1","HostPort":"13383"}],"33060/tcp":null}
+304ed9131dfe2bca8caf85161de4a1ccd05b11d9d98fa1cc127f230b89b009c8 /cmp0653-real-261230-valkey 2026-12-30T03:28:26.249807593Z {"org.opencontainers.image.source":"https://github.com/valkey-io/valkey","owner":"cmp0653-real-261230","purpose":"local-verification"} {"6379/tcp":[{"HostIp":"127.0.0.1","HostPort":"16383"}]}

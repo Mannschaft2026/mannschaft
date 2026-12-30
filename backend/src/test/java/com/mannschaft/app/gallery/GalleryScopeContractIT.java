@@ -1,6 +1,7 @@
 package com.mannschaft.app.gallery;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -132,6 +133,10 @@ class GalleryScopeContractIT extends AbstractMySqlIntegrationTest {
 
         given(r2StorageService.generateDownloadUrl(anyString(), any(Duration.class)))
                 .willReturn("https://r2.example.com/download-dummy");
+        given(r2StorageService.generateUploadUrl(anyString(), anyString(), any(Duration.class)))
+                .willAnswer(call -> new PresignedUploadResult(
+                        "https://r2.example.com/upload-dummy", call.getArgument(0), 600L));
+        given(r2StorageService.objectExists(anyString())).willReturn(true);
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -293,7 +298,7 @@ class GalleryScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuthentication(memberAId);
             mockMvc.perform(post("/api/v1/gallery/albums/{id}/photos", albumId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(uploadPhotosBody())))
+                            .content(objectMapper.writeValueAsString(issuedPhotosBody(albumId))))
                     .andExpect(status().isCreated())
                     .andExpect(jsonPath("$.data.uploadedCount").value(1));
         }
@@ -306,7 +311,7 @@ class GalleryScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuthentication(adminAId);
             mockMvc.perform(post("/api/v1/gallery/albums/{id}/photos", albumId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(uploadPhotosBody())))
+                            .content(objectMapper.writeValueAsString(issuedPhotosBody(albumId))))
                     .andExpect(status().isCreated());
         }
     }
@@ -459,9 +464,13 @@ class GalleryScopeContractIT extends AbstractMySqlIntegrationTest {
         setAuthentication(adminAId);
         String resp = mockMvc.perform(post("/api/v1/gallery/albums/{id}/photos", albumId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(uploadPhotosBody())))
+                        .content(objectMapper.writeValueAsString(issuedPhotosBody(albumId))))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
+        // 本 IT は1つのテストTXを複数の要求で共有する。台帳の束縛はネイティブ更新なので、
+        // 実運用の「次の要求は DB の値を読む」状態にするため永続化コンテキストを空にする。
+        em.flush();
+        em.clear();
         return objectMapper.readTree(resp).path("data").path("photos").get(0).path("id").asLong();
     }
 
@@ -478,9 +487,28 @@ class GalleryScopeContractIT extends AbstractMySqlIntegrationTest {
         return body;
     }
 
+    /** 認可で断る経路用の本文（キーは未発行。認可はキーの照合より前に判定される）。 */
     private Map<String, Object> uploadPhotosBody() {
+        return photosBody("gallery/TEAM/authz/photo-" + System.nanoTime() + ".jpg");
+    }
+
+    /** 認証中の利用者がアップロード URL の発行口で受け取ったキーを登録する本文。 */
+    private Map<String, Object> issuedPhotosBody(Long albumId) throws Exception {
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("mediaType", "PHOTO");
+        request.put("contentType", "image/jpeg");
+        request.put("fileSize", 1024);
+        String resp = mockMvc.perform(post("/api/v1/gallery/albums/{id}/media/upload-url", albumId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return photosBody(objectMapper.readTree(resp).path("data").path("fileKey").asText());
+    }
+
+    private Map<String, Object> photosBody(String r2Key) {
         Map<String, Object> item = new LinkedHashMap<>();
-        item.put("r2Key", "gallery/TEAM/authz/photo-" + System.nanoTime() + ".jpg");
+        item.put("r2Key", r2Key);
         item.put("originalFilename", "test.jpg");
         item.put("fileSize", 1024);
         item.put("contentType", "image/jpeg");
