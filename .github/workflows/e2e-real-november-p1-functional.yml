@@ -1,0 +1,188 @@
+name: E2E Real — November P1 functional (isolated)
+
+# 初回はこの専用 PR のみ、採用後は main の明示実行のみ。定期起動・配備なし。
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/e2e-real-november-p1-functional.yml'
+      - 'frontend/playwright-november-p1-functional.config.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-real-november-p1-functional-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tournament-functional:
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'feature/2611-isolated-real-verification') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: mannschaft
+          MYSQL_USER: mannschaft
+          MYSQL_PASSWORD: mannschaft
+          MYSQL_ROOT_PASSWORD: root_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h localhost -u mannschaft -pmannschaft"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      BASE_URL: http://localhost:8081
+      API_BASE_URL: http://localhost:8083
+      NOVEMBER_FUNCTIONAL_ISOLATED: '1'
+      N1P1_MYSQL_DATABASE: mannschaft
+      MANNSCHAFT_E2E_CI_PROFILE: 'true'
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify dedicated services
+        env:
+          N1P1_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+          N1P1_VALKEY_CONTAINER: ${{ job.services.valkey.id }}
+        run: |
+          set -euo pipefail
+          test -n "$N1P1_MYSQL_CONTAINER"
+          test -n "$N1P1_VALKEY_CONTAINER"
+          test "$N1P1_MYSQL_CONTAINER" != "$N1P1_VALKEY_CONTAINER"
+          test "$(docker inspect --format '{{.State.Running}}' "$N1P1_MYSQL_CONTAINER")" = true
+          test "$(docker inspect --format '{{.State.Running}}' "$N1P1_VALKEY_CONTAINER")" = true
+          docker exec "$N1P1_VALKEY_CONTAINER" valkey-cli ping | grep -Fx PONG
+          mysql -h 127.0.0.1 -P 3306 -u root -proot_password -e "SET GLOBAL log_bin_trust_function_creators = 1;"
+          printf 'N1P1_MYSQL_CONTAINER=%s\nN1P1_VALKEY_CONTAINER=%s\n' "$N1P1_MYSQL_CONTAINER" "$N1P1_VALKEY_CONTAINER" >> "$GITHUB_ENV"
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: gradle
+      - name: Build backend
+        working-directory: backend
+        run: bash ./gradlew bootJar -x test --no-daemon --build-cache
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22.23.2'
+      - name: Install fixture dependencies
+        working-directory: backend/scripts
+        run: npm ci
+      - name: Start isolated backend
+        env:
+          MANNSCHAFT_ALLOWED_ORIGINS: 'http://localhost:8081,http://localhost:8083'
+        run: |
+          set -euo pipefail
+          mapfile -t jars < <(find backend/build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar')
+          test "${#jars[@]}" -eq 1
+          java -Xmx2g -jar "${jars[0]}" --spring.profiles.active=ci --server.address=127.0.0.1 --server.port=8083 > "$RUNNER_TEMP/november-backend.log" 2>&1 &
+          echo "BACKEND_PID=$!" >> "$GITHUB_ENV"
+      - name: Wait for backend and Valkey
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            if curl -fsS "$API_BASE_URL/actuator/health" | jq -e '.status == "UP"' > /dev/null; then
+              docker exec "$N1P1_VALKEY_CONTAINER" valkey-cli ping | grep -Fx PONG
+              exit 0
+            fi
+            kill -0 "$BACKEND_PID" || exit 1
+            sleep 10
+          done
+          exit 1
+      - name: Create synthetic fixtures in job database
+        working-directory: backend/scripts
+        run: node seed-e2e-data.js
+      - name: Open functional feature in disposable environment
+        run: |
+          set -euo pipefail
+          token="$(curl -fsS --max-time 15 -X POST "$API_BASE_URL/api/v1/auth/login" -H 'Content-Type: application/json' -d '{"email":"e2e-operator@test.mannschaft.local","password":"TestPass2026!"}' | jq -er '.data.accessToken')"
+          curl -fsS --max-time 15 -X PUT "$API_BASE_URL/api/v1/system-admin/feature-flags/FEATURE_EXTENDED_SCOPE_ENABLED" -H 'Content-Type: application/json' -H "Authorization: Bearer $token" -d '{"isEnabled":true}' | jq -e '.data.isEnabled == true' > /dev/null
+          curl -fsS "$API_BASE_URL/api/v1/public/feature-flags" | jq -e '[.data[] | select(.flagKey == "FEATURE_EXTENDED_SCOPE_ENABLED") | .enabled] == [true]' > /dev/null
+      - name: Install frontend and Chromium
+        working-directory: frontend
+        env:
+          HUSKY: '0'
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+          NUXT_PUBLIC_API_BASE: http://localhost:8083
+          NUXT_INTERNAL_API_BASE: http://localhost:8083
+        run: npm run build
+      - name: Start isolated frontend
+        working-directory: frontend
+        env:
+          HOST: '127.0.0.1'
+          PORT: '8081'
+          NUXT_PUBLIC_API_BASE: http://localhost:8083
+          NUXT_INTERNAL_API_BASE: http://localhost:8083
+        run: |
+          set -euo pipefail
+          node .output/server/index.mjs > "$RUNNER_TEMP/november-frontend.log" 2>&1 &
+          echo "FRONTEND_PID=$!" >> "$GITHUB_ENV"
+          for i in $(seq 1 60); do
+            if curl -fsS "$BASE_URL/" -o /dev/null; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Run tournament functional browser tests
+        id: browser
+        working-directory: frontend
+        run: npx playwright test -c playwright-november-p1-functional.config.ts
+      - name: Collect sanitized result and reject incomplete tests
+        if: always() && (steps.browser.outcome == 'success' || steps.browser.outcome == 'failure')
+        working-directory: frontend
+        env:
+          BROWSER_OUTCOME: ${{ steps.browser.outcome }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs'
+          import path from 'node:path'
+          import { execFileSync } from 'node:child_process'
+          const report = JSON.parse(readFileSync('test-results/november-p1-functional/report.json', 'utf8'))
+          const { expected, unexpected, skipped, flaky } = report.stats
+          const checkoutSha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+          if (checkoutSha !== process.env.GITHUB_SHA) throw new Error('checkout SHA mismatch')
+          const proof = { checkoutSha, prHeadSha: process.env.PR_HEAD_SHA, prBaseSha: process.env.PR_BASE_SHA, runId: process.env.GITHUB_RUN_ID, attempt: process.env.GITHUB_RUN_ATTEMPT, cmp: 'CMP-261123-2131', scope: 'functional-ui-only', expected, unexpected, skipped, flaky, outcome: process.env.BROWSER_OUTCOME }
+          writeFileSync(path.join(process.env.RUNNER_TEMP, 'november-functional-result.json'), JSON.stringify(proof, null, 2))
+          console.log(JSON.stringify(proof))
+          if (process.env.BROWSER_OUTCOME !== 'success' || expected !== 5 || unexpected !== 0 || skipped !== 0 || flaky !== 0) process.exitCode = 1
+          NODE
+      - name: Upload sanitized result only
+        if: always() && (steps.browser.outcome == 'success' || steps.browser.outcome == 'failure')
+        uses: actions/upload-artifact@v7
+        with:
+          name: november-functional-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/november-functional-result.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Stop dedicated servers
+        if: always()
+        run: |
+          if [ -n "${FRONTEND_PID:-}" ]; then kill "$FRONTEND_PID" 2>/dev/null || true; fi
+          if [ -n "${BACKEND_PID:-}" ]; then kill "$BACKEND_PID" 2>/dev/null || true; fi

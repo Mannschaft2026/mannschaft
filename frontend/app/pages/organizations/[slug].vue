@@ -45,6 +45,7 @@ const {
   roleName,
   roleResolved,
   roleLoadFailed,
+  roleLoadError,
   loading: roleLoading,
   loadPermissions,
   isAdmin,
@@ -211,13 +212,9 @@ const effectiveViewerRole = computed<ViewerRole>(() =>
   !adminLens.value && isAdminOrDeputy.value ? 'MEMBER' : ((roleName.value as ViewerRole | null) ?? 'PUBLIC'),
 )
 
-// SUPPORTER/GUEST/未所属は OrganizationSidebar が項目を表示しないため、
-// Drawer の起動アイコン自体を出さない。
-const showSidebar = computed(() =>
-  roleName.value !== null
-  && roleName.value !== 'SUPPORTER'
-  && roleName.value !== 'GUEST',
-)
+// GUEST/未所属は OrganizationSidebar が項目を表示しないため、Drawer の起動アイコン自体を出さない。
+// SUPPORTER には安否確認だけのメニューを出す（CMP-261226-0029）。
+const showSidebar = computed(() => canOpenScopeSidebar(roleName.value))
 
 const displayName = computed(
   () => org.value?.basicInfo?.nickname1 || org.value?.basicInfo?.name || '',
@@ -457,6 +454,14 @@ function cancelChildFocusHandover(): number {
   return ++childFocusHandoverSeq
 }
 
+/** シェルの読み込みを最初からやり直す（サポーターの承認後・権限の取得失敗の再試行）。 */
+function retryShellData(): Promise<void> {
+  detailDenied.value = false
+  orgLoaded.value = false
+  org.value = null
+  return loadShellData()
+}
+
 const shellHeader = ref<{ focusHeading: () => void } | null>(null)
 
 /**
@@ -465,10 +470,7 @@ const shellHeader = ref<{ focusHeading: () => void } | null>(null)
  */
 async function reloadShellAfterApproval() {
   const slug = orgSlug.value
-  detailDenied.value = false
-  orgLoaded.value = false
-  org.value = null
-  await loadShellData()
+  await retryShellData()
   await nextTick()
   if (orgSlug.value === slug && isFocusLost()) shellHeader.value?.focusHeading?.()
 }
@@ -815,6 +817,11 @@ provideOrgShellContext({
             @icon-updated="orgMutators.updateOrgIcon"
             @banner-updated="orgMutators.updateOrgBanner"
           />
+        </template>
+
+        <!-- メニューの判定に使う権限の取得失敗。解除直後はヘッダー（followPermissionSyncError）が同じ失敗を出すので重ねない -->
+        <template #notice>
+          <ScopeMenuLoadError v-if="!followPermissionSyncError" :failed="roleLoadFailed" :error="roleLoadError" @retry="retryShellData" />
         </template>
 
         <!-- タブ本体（子）— 永続シェル下で差し替え -->

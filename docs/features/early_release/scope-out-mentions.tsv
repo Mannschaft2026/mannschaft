@@ -73,6 +73,16 @@
 文言	chartRecord.error.CHART_022	カルテ	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
 文言	checkinLocationManager.autoComplete	予約	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
 文言	checkinLocationManager.autoCompleteHint	予約	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
+文言	circulation.attachment.add	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.attachment.closed_unattached	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.attachment.failure.quota	ファイル	2	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.attachment.notice.drop_failed	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.attachment.rejected.duplicate	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.attachment.rejected.empty	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.create.closed.unattached	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.create.drop_and_start	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.create.retry_upload	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
+文言	circulation.create.stalled.drop_failed	ファイル	1	範囲内: 回覧の添付ファイルの追加・再試行・取り外しの文言（範囲内の circulation パッケージ。ファイル共有ではない。CMP-261227-0758 で作成・詳細画面に添付の操作を足した）
 文言	common.supporterEntry.title	募集	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	dashboard.activity_feed.file_uploaded	ファイルを共有	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	dashboard.team_reservation_link	予約	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
