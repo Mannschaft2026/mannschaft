@@ -124,12 +124,12 @@ Scene は登録された同個体・同段階の静止 fallback を動き抑制�
 | 区分 | 技術 |
 |------|------|
 | 言語 | Java 21 LTS |
-| フレームワーク | Spring Boot 3.3.x |
+| フレームワーク | Spring Boot 3.5.16 |
 | ビルドツール | Gradle (Kotlin DSL) |
 | データベース | MySQL 8.0 (utf8mb4) |
 | DBマイグレーション | Flyway |
 | 認証 | JWT (jjwt) + Spring Security 6 |
-| APIドキュメント | Springdoc OpenAPI (Swagger UI) |
+| APIドキュメント | Springdoc OpenAPI 2.8.17 (Swagger UI) |
 | マッピング | MapStruct |
 | リアルタイム通信 | WebSocket (STOMP), Valkey (メッセージブローカー) |
 | キャッシュ/セッション | Valkey (トークン無効化・タイムラインフィードキャッシュ) |

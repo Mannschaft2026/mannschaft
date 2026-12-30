@@ -189,6 +189,17 @@ Windows の標準 SSR production build で、Nitro 2.13.4 の外部化判定が 
 4. **検証**: CI（ビルド・テスト）通過 + 必要に応じ実機確認
 5. **記録**: 重大なものは監査ログ / セキュリティスキャン状態表示（`GITHUB_API_TOKEN` 経由、system_admin_security_scan）で可視化
 
+### 5.1 バックエンドの Dependency-Check の抑制と BOM の上書き（CMP-261225-2113）
+
+- **抑制ファイル**: `backend/owasp-suppression.xml`。`backend/build.gradle.kts` の `dependencyCheck.suppressionFile` から読む。抑制してよいのは「このアプリでは到達しない」とコードで確かめた CVE だけで、版上げで消せるものは版上げで消す。
+- **抑制の書き方**: 1 つの `<suppress>` に `<notes>`（① CVE の要旨 ② 到達しない根拠＝使っていないクラス・設定名 ③ 解除条件）を必ず書き、`<cve>` で 1 件ずつ名指しし、`<packageUrl>` で対象のライブラリと解決後の版を絞る。`<cpe>` や packageUrl だけの全面抑制は禁止。到達しうる CVE（CVE-2026-59282・CVE-2026-65637）は抑制しない。
+- **番人**: `backend/build-logic/src/test/kotlin/OwaspSuppressionFileTest.kt`（CI の `./gradlew -p build-logic test`）が、notes の有無・CVE の名指し・packageUrl の有無・到達しうる CVE の抑制・suppressionFile の配線を検査する。
+- **BOM の上書き**: Spring Boot 3.5.16 の BOM の既定版に CVE が残るものは、`backend/build-logic/src/main/kotlin/mannschaft.backend-conventions.gradle.kts` の `extra["tomcat.version"]`・`extra["netty.version"]`・`extra["log4j2.version"]` で上書きし、web-push 5.1.1 の推移依存（jose4j・async-http-client）と swagger-ui の webjar（5.36.0）は constraints で上げる。いずれも Boot 4 移行で BOM が追いついたら消す。
+- **BOM の版を戻す上書き（mysql-connector-j）**: Boot 3.5.16 の BOM 既定の 9.7.0 には Oracle CPU 2026-07 の CVE-2026-60586（7.7）・CVE-2026-60623（7.1）・CVE-2026-60624・CVE-2026-61082（6.5）が残り（影響範囲 9.7.0〜9.7.1）、Maven Central に修正版が無い。そのため `extra["mysql.version"] = "9.6.0"` で範囲外の 9.6.0（Boot 3.5.13 まで使っていた版）に戻す。9.7.2 以上か 9.8 系の修正版が Maven Central に出たら外す（Boot 4 移行を待たない）。`backend/scripts/migration-baseline/lib.sh` の `CONNECTOR_VERSION` も同じ版にそろえる。
+- **swagger-ui 同梱の DOMPurify**: webjar の最新 5.36.0 が同梱する DOMPurify 3.4.17 の CVE-2026-144292・CVE-2026-140391（`SAFE_FOR_TEMPLATES` の回避、3.4.18 で修正）は、swagger-ui の `sanitize` 呼び出しが `SAFE_FOR_TEMPLATES` を使わず、本番（`application-prod.yml`）は swagger-ui・api-docs を無効にしているため到達しないとして抑制する。webjar が DOMPurify 3.4.18 以上を同梱したら外す。
+- **swagger-ui の webjar を上げるときは springdoc 側の版もそろえる**: springdoc 2.8.17 は同梱の `springdoc.config.properties` の `springdoc.swagger-ui.version`（5.32.2）で `META-INF/resources/webjars/swagger-ui/<版>/` を探すので、webjar だけを上げると `GET /swagger-ui/index.html` が 404 になる。`backend/src/main/java/com/mannschaft/app/config/SwaggerUiWebjarVersionEnvironmentPostProcessor.java` がクラスパス上の webjar の版（webjars-locator-lite で `pom.properties` から読む）を `springdoc.swagger-ui.version` に入れるので、版の正本は build-logic の constraints 1か所で足りる。`application.yml` に版を書かない（二重管理になり、上書きを外すときに逆向きに食い違う）。番人は `SwaggerUiWebjarVersionTest`（版の一致と `GET /swagger-ui/index.html` の 200）。
+- **H2**: openapi-gen 用の H2 は `developmentOnly`（bootRun・generateOpenApiDocs の runtimeClasspath には入るが、本番 bootJar の productionRuntimeClasspath には入らない）と `testRuntimeOnly` で宣言する。
+
 ---
 
 ## 6. 今後の拡張（スコープ外・意思決定済み）
@@ -203,6 +214,9 @@ Windows の標準 SSR production build で、Nitro 2.13.4 の外部化判定が 
 | 日付 | 変更 |
 |---|---|
 | 2026-12-29 | §2/§3/§4 に番人専用の npm マニフェスト `docs/features/early_release/scripts/ast/`（typescript・@vue/compiler-sfc を frontend と同じ版に固定）を追加。PR 軽量検査で `npm ci --ignore-scripts`・版の検査・`npm audit --audit-level=high` を実行し、Dependabot の対象にも加えた（陣 A4-7 T9） |
+| 2026-12-29 | §5.1 に swagger-ui の webjar を上げるときの springdoc 側の版のそろえ方（`SwaggerUiWebjarVersionEnvironmentPostProcessor`・番人 `SwaggerUiWebjarVersionTest`）を追記（CMP-261225-2113） |
+| 2026-12-27 | §5.1 に mysql-connector-j を 9.6.0 に戻す上書き（9.7.0 の CVE-2026-60586 ほか）と、swagger-ui 同梱の DOMPurify 3.4.17 の抑制（CVE-2026-144292・CVE-2026-140391）を追記（CMP-261225-2113） |
+| 2026-12-27 | §5.1 を追加。Boot 3.5.16 へ更新し、Tomcat・Netty・Log4j2 の BOM 上書き、web-push の推移依存の上書き、Dependency-Check の抑制ファイルの配線と番人、H2 の本番 jar からの除外を記録（CMP-261225-2113） |
 | 2026-11-18 | §4.3 に picomatch（GHSA-fc5q-39xc-vjpf、修正版なし）の期限付き例外を再導入（CMP-261118-0628）。@dxup/nuxt 等の high は同 advisory の伝播 |
 | 2026-11-03 | §4.3/§4.4 の node-forge・braces 個別例外と `EXEMPTIONS` を撤去済みの現状へ改め、経緯を履歴化（CMP-261003-1229）。high/critical は無条件で拒否 |
 | 2026-10-24 | 静的到達性の再評価とユーザー再承認によりnode-forgeの当該GHSAだけ10月30日UTC当日まで再承認。braces期限・対象・経路・拒否条件は不変 |
