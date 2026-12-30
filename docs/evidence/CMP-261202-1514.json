@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-1514",
+  "scope": "app",
+  "implementation": {
+    "pr": 6014,
+    "sha": "efb412773485e51126680379c3c9fb82b8d0e9f2",
+    "note": "陣 A4-7 T3a（CMP-261217-2355）の PR で、管理用の単件解除 PATCH /api/v1/admin/permission-groups/{id}/unassign/{userId} を PermissionGroupService#removeUserPermissionGroup による指定グループだけの差分削除に直した（AC-18）。main 上の squash commit は e21e9c2cc"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1514-1",
+      "description": "{id} の権限グループの割当だけを外し、同じスコープの別グループの割当（行の assignedBy・createdAt を含む）は残る",
+      "tests": [
+        {
+          "name": "AdminPermissionGroupSingleAssignIT#単件解除で他の割当が残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/AdminPermissionGroupSingleAssignIT.java"
+        },
+        {
+          "name": "AdminControllerTest#unassignMember_success_returns200",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/controller/AdminControllerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1514-2",
+      "description": "他スコープ・存在しないグループの {id} は 404 ROLE_006 で DB 不変（差分の前に検証）。割り当てていないグループの解除は 200・DB 不変",
+      "tests": [
+        {
+          "name": "AdminPermissionGroupSingleAssignIT#他スコープと不存在は404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/AdminPermissionGroupSingleAssignIT.java"
+        },
+        {
+          "name": "AdminPermissionGroupSingleAssignIT#冪等",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/AdminPermissionGroupSingleAssignIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1514-3",
+      "description": "三様の認可: 権限あり（スコープの ADMIN）は 200、権限なし（一般メンバー・部外者）は 403、他テナントの ADMIN が自テナントの scopeId を付けると 404。いずれも DB 不変",
+      "tests": [
+        {
+          "name": "AdminPermissionGroupSingleAssignIT#認可",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/AdminPermissionGroupSingleAssignIT.java"
+        },
+        {
+          "name": "AdminScopeControllersAuthzContractIT#bolaWithOwnScopeIdDoesNothing・noAuthorityIs403・adminKeepsWorking",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/AdminScopeControllersAuthzContractIT.java"
+        },
+        {
+          "name": "PermissionGroupAdminOnlyMutationContractIT（DEPUTY_ADMIN の admin unassign は 403）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/PermissionGroupAdminOnlyMutationContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1514-4",
+      "description": "実機（モックなし）: 単件の解除でも他の割当が残る",
+      "tests": [
+        {
+          "name": "実機 E2E A47R-10〜12（cmp-261217-2355-a4-7-admin-closure.real.spec.ts）",
+          "evidence": "docs/evidence/CMP-261217-2355-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51243437899,
+      "note": "実装 PR #6014 head efb4127 に対する Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 51243437765,
+      "note": "PR #6014: Frontend — CI (PR Check) success"
+    },
+    {
+      "runId": 51243437813,
+      "note": "PR #6014: Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 51243437775,
+      "note": "PR #6014: PR 軽量検査 success"
+    },
+    {
+      "runId": 51243437959,
+      "note": "PR #6014: OpenAPI Drift Check success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6014"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261217-2355-real.md",
+      "note": "A47R-10〜12: 単件の解除（管理画面に入口が無いので API）でも他の割当が残った"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261217-2355-exploratory.md",
+      "note": "陣 A4-7 のアリシゼーション（権限グループの画面を含む）。単件解除そのものを住民が画面で操作した記録は無い（管理画面に解除の入口が無い。導線は既知の CMP-261216-1116・CMP-261216-1117）。割当・解除に関する新しい不備は見つからなかった"
+    }
+  },
+  "regressions": [
+    {
+      "description": "修正前は PATCH /api/v1/admin/permission-groups/{id}/unassign/{userId} が {id} を使わず、空リストで全件置換を呼んで、そのスコープ内の当該ユーザーの割当を全部外していた",
+      "test": "AdminPermissionGroupSingleAssignIT#単件解除で他の割当が残る",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6014",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/admin/AdminPermissionGroupSingleAssignIT.java"
+    }
+  ]
+}

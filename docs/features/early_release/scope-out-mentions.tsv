@@ -109,7 +109,7 @@
 文言	faq.fixed.health_access	駐車	2	公開ページの FAQ の定型質問（団体の業種ごとの一般的な質問。アプリの範囲外機能ではない）
 文言	faq.fixed.health_cost	料金	2	公開ページの FAQ の定型質問（団体の業種ごとの一般的な質問。アプリの範囲外機能ではない）
 文言	faq.fixed.health_reserve	予約	2	公開ページの FAQ の定型質問（団体の業種ごとの一般的な質問。アプリの範囲外機能ではない）
-文言	globalSearch.types.FILE	ファイル	4	要確認: 横断検索の種別名（ファイル共有）。閉鎖中も BE の SharedFileSearchContributor（範囲外の filesharing）に閉鎖の判定が無く FILE の件数・結果を返しうるため、件数があれば種別タブ・結果カード・ヘッダーの候補に出る（陣 A4-7 T13 で発見。BE 側の閉鎖が要るので本 PR では直さない）
+文言	globalSearch.types.FILE	ファイル	4	開放中だけ描画する種別名（横断検索の種別 FILE はファイル共有＝範囲外。陣 A4-7 T14 #6831 で BE は閉鎖中に SharedFileSearchContributor を呼ばず結果・件数・typeCounts のキーに FILE を出さない。FE は useSearchContentTypes が closureState=open のときだけ FILE を含め、閉鎖中・未取得・取得失敗では種別タブ・結果カード・タイムアウトの種別名に描画しない。ヘッダーの候補は FILE を返さない）
 文言	jobmatching.list.teamTitle	求人	1	閉鎖先のサイドバー項目（TeamSidebar の求人管理。/teams/*/jobs は範囲外）。BaseSidebar が isRouteAvailable で閉鎖中は出さない（陣 A4-2）。main の #6638 で入った参照
 文言	landing.features.items.1.useCases	試合	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
 文言	landing.features.items.3.desc	シフト	2	要確認: 公開 LP の機能紹介（閉鎖中の出し分けは未確認。陣 A4-7 の対象外）
