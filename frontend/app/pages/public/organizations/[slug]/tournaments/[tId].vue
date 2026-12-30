@@ -261,33 +261,36 @@ const seoDescription = computed(() => {
 const seoImage = computed(() => organization.value?.bannerUrl ?? organization.value?.iconUrl ?? '')
 
 // 5xx・通信失敗（再試行の表示）は SSR で HTTP 503 を返し、title・OGP・canonical・hreflang を出さず index させない
-// （200 で中身の無いページを検索エンジンに載せない）。取れたときだけ SEO を出す（404・429 は上で投げているので出ない）。
-if (loadError.value) {
-  setResponseStatus(503)
-  useHead({ meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
-}
-else if (core.value) {
-  const { canonicalUrl } = useSeoPublicPage({
-    canonicalPath: `/public/organizations/${orgSlug}/tournaments/${tId}`,
-    title: () => seoTitle.value,
-    description: () => seoDescription.value,
-    imageUrl: () => seoImage.value || undefined,
-  })
+// （200 で中身の無いページを検索エンジンに載せない）。404・429 は上で投げているので出ない。
+// SEO は取れたときだけ出す。登録は常に行い、値は getter で返す（SSR の後に取れた・再試行で取れたときにも出す）。
+// setResponseStatus はクライアントでは何もしない（SSR の応答だけに効く）
+if (loadError.value) setResponseStatus(503)
+const seoReady = computed(() => !loadError.value && !!core.value)
+const whenReady = <T,>(value: () => T) => () => (seoReady.value ? value() : undefined)
 
-  useSeoMeta({
-    title: () => seoTitle.value,
-    description: () => seoDescription.value,
-    ogTitle: () => seoTitle.value,
-    ogDescription: () => seoDescription.value,
-    ogImage: () => seoImage.value,
-    ogType: 'website',
-    ogUrl: () => canonicalUrl.value,
-    twitterCard: 'summary_large_image',
-    twitterTitle: () => seoTitle.value,
-    twitterDescription: () => seoDescription.value,
-    twitterImage: () => seoImage.value,
-  })
-}
+useHead(() => (loadError.value ? { meta: [{ name: 'robots', content: 'noindex, nofollow' }] } : {}))
+
+const { canonicalUrl } = useSeoPublicPage({
+  canonicalPath: `/public/organizations/${orgSlug}/tournaments/${tId}`,
+  title: () => (seoReady.value ? seoTitle.value : ''),
+  description: () => (seoReady.value ? seoDescription.value : ''),
+  imageUrl: () => (seoReady.value ? seoImage.value || undefined : undefined),
+  enabled: () => seoReady.value,
+})
+
+useSeoMeta({
+  title: whenReady(() => seoTitle.value),
+  description: whenReady(() => seoDescription.value),
+  ogTitle: whenReady(() => seoTitle.value),
+  ogDescription: whenReady(() => seoDescription.value),
+  ogImage: whenReady(() => seoImage.value),
+  ogType: whenReady(() => 'website' as const),
+  ogUrl: whenReady(() => canonicalUrl.value),
+  twitterCard: whenReady(() => 'summary_large_image' as const),
+  twitterTitle: whenReady(() => seoTitle.value),
+  twitterDescription: whenReady(() => seoDescription.value),
+  twitterImage: whenReady(() => seoImage.value),
+})
 </script>
 
 <template>
@@ -342,7 +345,7 @@ else if (core.value) {
       />
 
       <template v-else>
-        <Tabs :value="selectedId == null ? undefined : String(selectedId)" scrollable @update:value="selectDivision">
+        <Tabs :value="selectedId == null ? '' : String(selectedId)" scrollable @update:value="selectDivision">
           <TabList :aria-label="t('tournament.publicPage.divisionTabs')">
             <Tab v-for="div in divisions" :key="div.id" :value="String(div.id)">
               {{ div.name ?? EMPTY_MARK }}

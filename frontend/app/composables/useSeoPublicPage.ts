@@ -38,6 +38,11 @@ export const useSeoPublicPage = (options: {
   jsonLd?:
     | Record<string, unknown>
     | ((ctx?: SeoJsonLdContext) => Record<string, unknown> | undefined)
+  /**
+   * canonical・hreflang・JSON-LD を出すか（省略時は常に出す）。中身が取れていない状態（取得失敗の 503 など）で
+   * 出さず、取れたら出すために getter で渡す（CMP-261216-1827 の公開大会ページ）。
+   */
+  enabled?: () => boolean
 }) => {
   const config = useRuntimeConfig()
   // useRequestURL() は SSR/CSR 両対応の Nuxt 標準 composable。
@@ -84,8 +89,10 @@ export const useSeoPublicPage = (options: {
     return options.jsonLd
   })
 
+  const isEnabled = (): boolean => options.enabled?.() ?? true
+
   useHead({
-    link: computed(() => [
+    link: computed(() => !isEnabled() ? [] : [
       // canonical
       { rel: 'canonical', href: canonicalUrl.value },
       // hreflang 6言語 + x-default
@@ -98,6 +105,7 @@ export const useSeoPublicPage = (options: {
       { rel: 'alternate', hreflang: 'x-default', href: canonicalUrl.value },
     ]),
     script: computed(() => {
+      if (!isEnabled()) return []
       const ld = resolvedJsonLd.value
       if (!ld) return []
       return [

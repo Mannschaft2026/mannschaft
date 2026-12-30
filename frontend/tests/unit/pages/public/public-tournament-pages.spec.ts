@@ -468,9 +468,25 @@ describe('AC-20 / AC-22 5xx・通信失敗の SSR は HTTP 503 で、SEO を出�
     arrange()
     const w = await render(which === 'detail' ? PublicTournamentDetailPage : PublicTournamentListPage)
     expect(mocks.setResponseStatus).toHaveBeenCalledWith(503)
-    expect(mocks.seoPublic).not.toHaveBeenCalled()
-    expect(mocks.seoMeta).not.toHaveBeenCalled()
+    // SEO は登録だけして中身を出さない（canonical・hreflang は enabled=false、title・OGP は undefined）
+    const opts = mocks.seoPublic.mock.calls.at(-1)?.[0] as { enabled: () => boolean }
+    expect(opts.enabled()).toBe(false)
+    const meta = mocks.seoMeta.mock.calls.at(-1)?.[0] as Record<string, () => unknown>
+    for (const [key, getter] of Object.entries(meta)) expect(getter(), key).toBeUndefined()
     expect(w.find('[data-testid="public-tournament-load-error"]').exists()).toBe(true)
+
+    // 再試行で取れたら SEO を出す（noindex も外れる）
+    mocks.getPublicTournaments.mockResolvedValue(LIST)
+    mocks.fetchPublicOrganization.mockResolvedValue(ORG)
+    mocks.getPublicTournament.mockResolvedValue({ data: tournament('LEAGUE') })
+    mocks.getPublicDivisions.mockResolvedValue({ data: DIVISIONS })
+    await w.find('[data-testid="public-tournament-load-error-retry"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(w.find('[data-testid="public-tournament-load-error"]').exists()).toBe(false)
+    expect(opts.enabled()).toBe(true)
+    expect(meta.title!()).toBeTruthy()
+    expect(meta.ogUrl!()).toBe('https://example.test/x')
   })
 
   it('AC-22 取れたときは 503 にしない', async () => {
