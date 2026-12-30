@@ -78,7 +78,7 @@ function isExpanded(idx: number): boolean {
 }
 
 /** 有効期限90日前から更新注意行を表示する（B-2運用・design 04§1）。 */
-function isNearExpiry(validUntil: string | undefined): boolean {
+function isNearExpiry(validUntil: string | null | undefined): boolean {
   if (!validUntil) return false
   const days = dayjs(validUntil).diff(dayjs(), 'day')
   return days >= 0 && days <= 90

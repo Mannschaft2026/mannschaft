@@ -2,8 +2,11 @@ package com.mannschaft.app.chat.service;
 
 import com.mannschaft.app.chat.ChannelType;
 import com.mannschaft.app.chat.ChatErrorCode;
+import com.mannschaft.app.chat.dto.UploadUrlRequest;
+import com.mannschaft.app.chat.dto.UploadUrlResponse;
 import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.entity.ChatMessageAttachmentEntity;
+import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.StorageErrorCode;
@@ -62,10 +65,36 @@ public class ChatAttachmentService {
     /** F04.2 Phase 11 2-β: チャンネルアイコンの Pre-signed URL 有効期限（5 分）。 */
     private static final Duration CHANNEL_ICON_PRESIGN_TTL = Duration.ofMinutes(5);
 
+    private static final Duration MESSAGE_ATTACHMENT_PRESIGN_TTL = Duration.ofHours(1);
+
     private final StorageQuotaService storageQuotaService;
     private final StorageService storageService;
     private final StorageAclService storageAclService;
     private final ChatChannelAccessGuard channelAccessGuard;
+    private final ChatChannelRepository channelRepository;
+    private final ChatChannelLifecycleAccess channelLifecycleAccess;
+    private final ChatChannelWriteTransaction channelWriteTransaction;
+
+    /** 投稿認可と容量チェックの後、添付用URLと未確定ACLを発行する。 */
+    public UploadUrlResponse presignMessageAttachmentUpload(UploadUrlRequest request, Long currentUserId) {
+        ChatChannelEntity channel = channelRepository.findById(request.getChannelId())
+                .orElseThrow(() -> new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND));
+        var snapshot = channelLifecycleAccess.capture(channel);
+        channelAccessGuard.checkChannelPostAccess(channel, currentUserId, ChatErrorCode.CHANNEL_NOT_FOUND);
+
+        long fileSize = request.getFileSize() != null ? request.getFileSize() : 0L;
+        checkAttachmentQuota(channel, fileSize, currentUserId);
+
+        ScopeResolution scope = resolveScope(channel, currentUserId);
+        String fileKey = "chat/" + scope.scopeType().name() + "/" + scope.scopeId()
+                + "/" + UUID.randomUUID() + "/" + request.getFileName();
+        String contentType = request.getContentType();
+        channelLifecycleAccess.requireParentPresent(snapshot, ChatErrorCode.CHANNEL_NOT_FOUND);
+        PresignedUploadResult result = storageService.generateUploadUrl(fileKey, contentType, MESSAGE_ATTACHMENT_PRESIGN_TTL);
+        registerPendingUpload(snapshot, result.s3Key(), currentUserId, resolveAclScope(channel, currentUserId),
+                contentType, MESSAGE_ATTACHMENT_PRESIGN_TTL);
+        return new UploadUrlResponse(result.uploadUrl(), result.s3Key(), result.expiresInSeconds());
+    }
 
     /**
      * presign 直前のクォータ・UX ガード事前チェック。
@@ -307,6 +336,7 @@ public class ChatAttachmentService {
                                                           String contentType,
                                                           long fileSize,
                                                           String fileName) {
+        var snapshot = channelLifecycleAccess.capture(channel);
         // 1. 認可: 当該チャンネルの OWNER / ADMIN のみアイコンを変更できる。
         channelAccessGuard.requireChannelManagerRole(
                 channel, currentUserId, ChatErrorCode.CHANNEL_ICON_PERMISSION_DENIED);
@@ -337,15 +367,24 @@ public class ChatAttachmentService {
                 + "/" + safeFileName;
 
         // 5. Pre-signed URL 発行（5 分有効）
+        channelLifecycleAccess.requireParentPresent(snapshot, ChatErrorCode.CHANNEL_NOT_FOUND);
         PresignedUploadResult result = storageService.generateUploadUrl(
                 fileKey, normalizedType, CHANNEL_ICON_PRESIGN_TTL);
-        storageAclService.registerPending(result.s3Key(), currentUserId,
-                resolveAclScope(channel, channel.getCreatedBy()),
-                normalizedType, CHANNEL_ICON_PRESIGN_TTL,
-                new StorageAclContentReference("CHAT_CHANNEL", channel.getId().toString()));
+        registerPendingUpload(snapshot, result.s3Key(), currentUserId, resolveAclScope(channel, channel.getCreatedBy()),
+                normalizedType, CHANNEL_ICON_PRESIGN_TTL);
         log.info("チャンネルアイコン presign 発行: channelId={}, userId={}, fileKey={}",
                 channel.getId(), currentUserId, fileKey);
         return result;
+    }
+
+    /** 署名処理後、親のロックを取得する。ACL 登録が確定してから URL を返す。 */
+    private void registerPendingUpload(ChatChannelMutationScope.Snapshot snapshot, String fileKey, Long ownerId,
+                                       StorageAclScope scope, String contentType, Duration ttl) {
+        channelWriteTransaction.execute(snapshot, ChatErrorCode.CHANNEL_NOT_FOUND, () -> {
+            storageAclService.registerPending(fileKey, ownerId, scope, contentType, ttl,
+                    new StorageAclContentReference("CHAT_CHANNEL", snapshot.channelId().toString()));
+            return null;
+        });
     }
 
     /**

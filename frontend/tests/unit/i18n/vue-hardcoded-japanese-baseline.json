@@ -1,8 +1,6 @@
 {
   "components/ErrorReportModal.vue": { "template": 8, "script": 0 },
   "components/SimpleScheduleForm.vue": { "template": 9, "script": 2 },
-  "components/activity/ActivityEditDialog.vue": { "template": 0, "script": 2 },
-  "components/activity/ActivitySchedulePanel.vue": { "template": 0, "script": 1 },
   "components/dashboard/DashboardActionPanel.vue": { "template": 3, "script": 11 },
   "components/export/ExportDialog.vue": { "template": 8, "script": 11 },
   "components/friends/FriendForwardExportList.vue": { "template": 0, "script": 1 },
@@ -12,15 +10,11 @@
   "components/landing/themes/landing-theme-2000/LandingTheme2000Cta.vue": { "template": 1, "script": 0 },
   "components/landing/themes/landing-theme-2000/LandingTheme2000Hero.vue": { "template": 1, "script": 0 },
   "components/landing/themes/landing-theme-2000/LandingTheme2000Sidebar.vue": { "template": 3, "script": 0 },
-  "components/recruitment/RecruitmentWaiverDetail.vue": { "template": 0, "script": 1 },
   "components/schedule/ScheduleTypeSelector.vue": { "template": 5, "script": 0 },
   "components/school/RequirementEvaluationCard.vue": { "template": 1, "script": 0 },
   "components/settings/SecuritySessionList.vue": { "template": 5, "script": 0 },
   "components/settings/SecurityWebAuthnSection.vue": { "template": 10, "script": 0 },
-  "components/timeline/VideoUploadInput.vue": { "template": 0, "script": 2 },
   "error.vue": { "template": 0, "script": 7 },
-  "pages/activities/[id].vue": { "template": 0, "script": 1 },
   "pages/committees/[id]/index.vue": { "template": 1, "script": 1 },
-  "pages/corkboard/index.vue": { "template": 3, "script": 1 },
-  "pages/my/school-attendance/[studentUserId].vue": { "template": 0, "script": 1 }
+  "pages/corkboard/index.vue": { "template": 3, "script": 1 }
 }

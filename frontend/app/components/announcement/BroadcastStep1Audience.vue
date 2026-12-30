@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isMaintenanceRejection } from '~/utils/maintenance'
 import type { AnnouncementScopeType } from '~/types/announcement'
 import type {
   AnnouncementTemplate,
@@ -271,7 +272,7 @@ async function runPreview() {
   catch (e: unknown) {
     if (seq !== previewSeq) return
     preview.value = null
-    previewError.value = describeError(e)
+    previewError.value = isMaintenanceRejection(e) ? null : describeError(e)
   }
   finally {
     if (seq === previewSeq) previewPending.value = false
@@ -424,7 +425,7 @@ async function runTemplateApply(template: AnnouncementTemplate) {
     }
   }
   catch (e: unknown) {
-    if (gen !== audienceGen) return
+    if (gen !== audienceGen || isMaintenanceRejection(e)) return
     if (readApiError(e).code === 'BROADCAST_013') {
       // 範囲の端が削除済み: 範囲を空にして選び直させる。templateId を外し、再送でも 013 に戻らないようにする
       templateNotice.value = 'range_invalid'

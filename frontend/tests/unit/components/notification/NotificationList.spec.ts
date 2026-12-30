@@ -184,7 +184,7 @@ describe('通知の既読と確認状態', () => {
 
     await wrapper.get('[role="button"]').trigger('click')
 
-    expect(mocks.notificationApi.markAsRead).toHaveBeenCalledWith(3255966, { keepalive: true })
+    expect(mocks.notificationApi.markAsRead).toHaveBeenCalledWith(3255966, { keepalive: true, userInitiated: false })
     expect(mocks.navigateTo).toHaveBeenCalledWith(url, { external: true })
     expect(mocks.routerPush).not.toHaveBeenCalled()
     wrapper.unmount()
