@@ -130,6 +130,8 @@ export default defineConfig({
         '**/real/cmp-261217-2355-dashboard-storage.real.spec.ts',
         // 専用設定 playwright-cmp261217-2357.config.ts でのみ実行（招待で所属を足し、同じユーザー・同じスコープのアルバム件数を数えるため、並列に流すと衝突する）
         '**/real/cmp-261217-2357-*.real.spec.ts',
+        // 専用設定 playwright-cmp261227-0406.config.ts でのみ実行（本番ビルドの FE と、専用の前提データが要る）
+        '**/real/cmp-261227-0406-*.real.spec.ts',
       ],
       dependencies: ['setup-real-user'],
     },
