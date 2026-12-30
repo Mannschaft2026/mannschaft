@@ -177,7 +177,7 @@ onBeforeUnmount(() => { alive = false; loadGeneration++; actionGeneration++ })
         </fieldset>
       </template>
     </SectionCard>
-    <SystemAdminModuleEventResumeDialog
+    <ModuleEventResumeDialog
       v-if="selected?.publicationId"
       :publication-id="selected.publicationId"
       :busy="submitting"

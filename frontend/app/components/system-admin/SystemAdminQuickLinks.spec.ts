@@ -1,9 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { useNuxtApp } from '#imports'
 import SystemAdminQuickLinks from './SystemAdminQuickLinks.vue'
 import { useFeatureFlagStore } from '~/stores/featureFlags'
 import { GATE_ROUTE_MAP, type ClosureState } from '~/constants/featureGates'
+
+// 公開フラグの外部取得は、導線の判定用storeを操作する本試験から分離する。
+mockNuxtImport('useFeatureFlagsApi', () => () => ({
+  getPublicFlags: async () => [],
+  getAnonymousFlags: async () => [],
+}))
 
 describe('システム管理メニューの通常導線', () => {
   it('閉鎖状態が未取得でも隔離イベント管理へ進める', async () => {
@@ -11,6 +17,7 @@ describe('システム管理メニューの通常導線', () => {
     const { $i18n } = useNuxtApp()
     await $i18n.setLocale('ja')
     const wrapper = await mountSuspended(SystemAdminQuickLinks)
+    setGates('unknown')
     const links = wrapper.findAll('a[href="/system-admin/module-events"]')
     expect(links).toHaveLength(1)
     expect(links[0]!.text()).toBe('隔離イベント管理')

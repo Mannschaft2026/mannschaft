@@ -22,7 +22,7 @@ mockNuxtImport('useErrorReport', () => () => ({ capture: external.report, captur
 mockNuxtImport('useProxyDeskStore', () => () => ({ isPinned: false }))
 mockNuxtImport('useGuardianshipSwitchStore', () => () => ({ isActingAs: false }))
 mockNuxtImport('useSupportAccessStore', () => () => ({ isActive: false }))
-mockNuxtImport('useFeatureFlagsApi', () => () => ({ getPublicFlags: async () => [] }))
+mockNuxtImport('useFeatureFlagsApi', () => () => ({ getPublicFlags: async () => [], getAnonymousFlags: async () => [] }))
 
 const id = '00000000-0000-7000-8000-000000000001'
 const alpha: ModuleEventQuarantine = {
@@ -174,7 +174,7 @@ describe('隔離イベントの実画面と外部HTTP境界', () => {
     expect(document.querySelector('[data-testid="module-event-resume-form"]')).toBeNull()
   })
 
-  it.each(['', '   ', 'x'.repeat(501)])('不正な理由ではPOSTしない（%s）', async (reason) => {
+  it.each([{ label: '空', reason: '' }, { label: '空白', reason: '   ' }, { label: '501文字', reason: 'x'.repeat(501) }])('不正な理由ではPOSTしない（$label）', async ({ reason }) => {
     await mountPage()
     await click('module-event-open-resume')
     await submit(reason)
@@ -182,7 +182,7 @@ describe('隔離イベントの実画面と外部HTTP境界', () => {
     expect(document.querySelector('#module-event-reason-error')?.textContent).toBeTruthy()
   })
 
-  it.each(['x', 'x'.repeat(500)])('trim後の境界理由を1回送り204で一覧を更新する（長さ%i）', async (reason) => {
+  it.each([{ length: 1, reason: 'x' }, { length: 500, reason: 'x'.repeat(500) }])('trim後の境界理由を1回送り204で一覧を更新する（$length文字）', async ({ reason }) => {
     const wrapper = await mountPage()
     await click('module-event-open-resume')
     await submit(`  ${reason}  `)
@@ -304,10 +304,11 @@ describe('隔離イベントの実画面と外部HTTP境界', () => {
     const wrapper = await mountPage()
     const paginator = wrapper.getComponent(Paginator)
     holdGet = true
+    // 同じ描画フレーム内で連続したイベント。awaitするとPaginatorが破棄される。
     paginator.vm.$emit('page', { page: 1, rows: 20 })
-    await flushPromises()
     paginator.vm.$emit('page', { page: 2, rows: 20 })
     await flushPromises()
+    expect(pending).toHaveLength(2)
     const first = pending.shift()!
     const second = pending.shift()!
     second(json({ data: [{ ...alpha, eventType: 'LatestEvent' }], meta: { total: 45, totalPages: 3 } }))
