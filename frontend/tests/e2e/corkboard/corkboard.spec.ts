@@ -1,23 +1,10 @@
 import { test, expect } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
+import { buildBoardDetail, wireBoard } from './_helpers'
 
 const MOCK_BOARDS = [
-  {
-    id: 1,
-    title: 'プロジェクト管理ボード',
-    description: 'プロジェクト関連のメモを管理',
-    backgroundColor: '#f0f4ff',
-    cardCount: 5,
-    createdAt: '2026-01-01T00:00:00Z',
-  },
-  {
-    id: 2,
-    title: 'アイデアボード',
-    description: null,
-    backgroundColor: null,
-    cardCount: 3,
-    createdAt: '2026-02-01T00:00:00Z',
-  },
+  { id: 1, name: 'プロジェクト管理ボード', scope: { scopeType: 'PERSONAL', scopeId: null }, ownerId: 1, settings: { backgroundStyle: 'CORK', editPolicy: 'ADMIN_ONLY', isDefault: false }, version: 1, audit: { createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' } },
+  { id: 2, name: 'アイデアボード', scope: { scopeType: 'PERSONAL', scopeId: null }, ownerId: 1, settings: { backgroundStyle: 'WHITE', editPolicy: 'ADMIN_ONLY', isDefault: false }, version: 1, audit: { createdAt: '2026-02-01T00:00:00Z', updatedAt: '2026-02-01T00:00:00Z' } },
 ]
 
 const MOCK_CARDS = [
@@ -36,6 +23,11 @@ const MOCK_CARDS = [
 ]
 
 test.describe('CORK: コルクボード', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/api/v1/users/me/corkboards/shared-teams?*', route => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({ data: { content: [], page: 0, size: 20, hasNext: false } }),
+    }))
+  })
   test('CORK-001: コルクボードページが表示される', async ({ page }) => {
     await page.route('**/api/v1/users/me/corkboards', async (route) => {
       await route.fulfill({
@@ -68,43 +60,32 @@ test.describe('CORK: コルクボード', () => {
 
     await expect(page.getByText('プロジェクト管理ボード')).toBeVisible({ timeout: 10_000 })
     await expect(page.getByText('アイデアボード')).toBeVisible()
-    await expect(page.getByText('5枚のカード')).toBeVisible()
-    await expect(page.getByText('3枚のカード')).toBeVisible()
+    await expect(page.getByText('CORK')).toBeVisible()
+    await expect(page.getByText('WHITE')).toBeVisible()
   })
 
   test('CORK-003: 投稿を作成できる（POST）', async ({ page }) => {
+    let submitted: unknown = null
     await page.route('**/api/v1/users/me/corkboards', async (route) => {
       if (route.request().method() === 'POST') {
-        await route.fulfill({
-          status: 201,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              id: 3,
-              title: '新しいボード',
-              description: null,
-              backgroundColor: null,
-              cardCount: 0,
-              createdAt: '2026-04-12T00:00:00Z',
-            },
-          }),
-        })
+        submitted = route.request().postDataJSON()
+        await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { ...MOCK_BOARDS[0], id: 3, name: '新しいボード' } }) })
       } else {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: MOCK_BOARDS }),
-        })
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: MOCK_BOARDS }) })
       }
     })
+    await page.route('**/api/v1/corkboards/3', route => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({ data: wireBoard(buildBoardDetail([], { id: 3, name: '新しいボード' })) }),
+    }))
 
     await page.goto('/corkboard')
     await waitForHydration(page)
 
-    // ボードを作成ボタンをクリック
+    await page.getByLabel('ボード名').fill('新しいボード')
     await page.getByRole('button', { name: 'ボードを作成' }).click()
-    // ボタンクリック後のページ表示を確認
-    await expect(page.getByRole('heading', { name: 'コルクボード' })).toBeVisible({ timeout: 10_000 })
+    await expect(page).toHaveURL(/\/corkboard\/3$/)
+    await expect(page.getByRole('heading', { name: '新しいボード' })).toBeVisible()
+    expect(submitted).toEqual({ name: '新しいボード' })
   })
 
   test('CORK-004: 投稿を編集できる（PUT）', async ({ page }) => {

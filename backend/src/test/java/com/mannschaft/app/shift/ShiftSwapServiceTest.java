@@ -117,6 +117,12 @@ class ShiftSwapServiceTest {
                 accessControlService, userStatusLookupService, nameResolverService, scopeLifecycleLockService, teamLifecycleQuery);
         org.mockito.Mockito.lenient().when(teamLifecycleQuery.readCommittedState(TEAM_ID))
                 .thenReturn(java.util.Optional.of(new com.mannschaft.app.common.ScopeClosureState(false, 0)));
+        // 本番の TeamShiftSettingsService#findDeputyViewToggles は設定が無ければ OFF を返し null を返さない。モックの既定値
+        // （null）を本番と同じ既定（閲覧切替 OFF）にそろえる（CMP-261224-1608: 申請者以外の管理操作の拒否で切替を読む）。
+        org.mockito.Mockito.lenient().when(teamShiftSettingsService.findDeputyViewToggles(TEAM_ID))
+                .thenReturn(com.mannschaft.app.team.dto.DeputyShiftViewToggles.OFF);
+        // CMP-261224-1608: 1 回の読み取りでまとめて返す API を、各テストが与える個別の判定から本番と同じ対応で導く。
+        ShiftAccessControlMockSupport.deriveCombinedReads(accessControlService);
     }
 
     // ========================================
@@ -1023,21 +1029,25 @@ class ShiftSwapServiceTest {
         }
 
         @Test
-        @DisplayName("交代リクエスト承認_当該チームのADMINでない_BusinessExceptionでステータス不変")
+        @DisplayName("交代リクエスト承認_当該チームのADMINでない_不在と同じSHIFT_005でステータス不変（CMP-261224-1608）")
         void 交代リクエスト承認_当該チームのADMINでない_BusinessException() {
             // Given
             ShiftSwapRequestEntity entity = createAcceptedSwap();
             ResolveSwapRequestRequest req = new ResolveSwapRequestRequest("APPROVE", "承認します");
             given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
             givenScopeResolvable();
-            // 同一チームの所属者だが ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN ではない（hasAdminOrPermissionInScope は既定で false。
-            // Gate は所属者として 403 COMMON_002 を返す）
-            given(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            // 同一チームの所属者だが ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN ではない（hasAdminOrPermissionInScope は既定で false）。
+            // CMP-261224-1608: 依頼を管理者の形で閲覧できないので、所属者向けの 403 ではなく不在の依頼と同じ SHIFT_005。
+            // 所属の有無で応答を分けなくなるので、在籍の判定は呼ばれなくてもよい（lenient）。
+            org.mockito.Mockito.lenient().when(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM")).thenReturn(true);
 
             // When & Then
             assertThatThrownBy(() -> swapFacade.resolveSwapRequest(SWAP_ID, req, ACCEPTER_ID))
-                    .isInstanceOf(BusinessException.class);
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
             assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.ACCEPTED);
+            verify(swapRepository, never()).save(any());
         }
     }
 
@@ -1091,19 +1101,24 @@ class ShiftSwapServiceTest {
         }
 
         @Test
-        @DisplayName("交代リクエストキャンセル_申請者でもADMINでもない_BusinessExceptionでステータス不変")
+        @DisplayName("交代リクエストキャンセル_申請者でもADMINでもない_不在と同じSHIFT_005でステータス不変（CMP-261224-1608）")
         void 交代リクエストキャンセル_申請者でもADMINでもない_BusinessException() {
             // Given
             ShiftSwapRequestEntity entity = createPendingSwap();
             given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
             givenScopeResolvable();
-            // 同一チームの所属者だが ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN ではない（Gate は 403 COMMON_002 を返す）
-            given(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            // 同一チームの所属者だが ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN ではない。
+            // CMP-261224-1608: 依頼を管理者の形で閲覧できないので、所属者向けの 403 ではなく不在の依頼と同じ SHIFT_005。
+            // 所属の有無で応答を分けなくなるので、在籍の判定は呼ばれなくてもよい（lenient）。
+            org.mockito.Mockito.lenient().when(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM")).thenReturn(true);
 
             // When & Then
             assertThatThrownBy(() -> swapFacade.cancelSwapRequest(SWAP_ID, ACCEPTER_ID))
-                    .isInstanceOf(BusinessException.class);
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
             assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.PENDING);
+            verify(swapRepository, never()).save(any());
         }
     }
 }

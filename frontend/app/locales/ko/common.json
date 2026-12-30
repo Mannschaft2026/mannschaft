@@ -1638,6 +1638,20 @@
     "readOnlyNotice": "이 설정은 관리자와 \"근무 시프트 관리\" 권한을 가진 부관리자가 변경할 수 있습니다. 시급 열람 허용은 관리자만 변경할 수 있습니다."
   },
   "corkboard": {
+    "openCreated": "만든 보드 열기",
+    "listTitle": "코르크 보드",
+    "boardName": "보드 이름",
+    "createBoard": "보드 만들기",
+    "nameTooLong": "보드 이름은 100자 이하여야 합니다",
+    "createError": "보드를 만들지 못했습니다",
+    "personalBoards": "개인 보드",
+    "sharedTeams": "팀 공유 보드",
+    "emptyBoards": "보드가 없습니다",
+    "retryList": "다시 시도",
+    "previousPage": "이전",
+    "nextPage": "다음",
+    "refreshList": "처음부터 새로고침",
+
     "pin": "고정하기",
     "unpin": "고정 해제",
     "pinned": "고정됨",
