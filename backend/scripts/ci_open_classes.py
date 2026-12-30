@@ -23,7 +23,8 @@ DISPLAYABLE = re.compile(r"[A-Za-z0-9_.$:-]+")
 def real_datetime(text):
     """桁が合うだけの実在しない日時（01:99:99 など）は、壊れた行として扱う。"""
     try:
-        datetime.fromisoformat(text)
+        # fromisoformat は版によって 24:00:00 を受け付けるので使わない。
+        datetime.strptime(text, "%Y-%m-%dT%H:%M:%S")
     except ValueError:
         return False
     return True
