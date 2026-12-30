@@ -1187,3 +1187,20 @@ D-5・D-3 とも 4 行の付け替えのみ（行数の増減 0）。新しい�
 | D-3（f14374b1） | 同上 | 同上（2） | 同上 |
 
 D-3T は 6 行削除、D-5・D-3 は 2 行ずつの付け替え（行数の増減 0）。新しい依存先・入口は 0、refreeze はしない。付け替えはマスター裁可待ち。
+
+## 2026-12-29 CMP-261012-2337 第 8 ストアの新設（金銭系 Service の認可経由の番人。マスター御裁可済み（2026-12-29））
+
+新しい番人 `MoneyServiceAuthzEntryArchTest`（β1 `[MONEY-ENTRY]`・γ `[MONEY-ORPHAN]`）の凍結ストア `51f34aa5-95b9-401b-a9fb-a3413dafa0ac` を新設した。ルール説明は `money service methods must not be callable without authorization (CMP-261012-2337)`、上限 `EXPECTED_LINES_MONEY_AUTHZ = 77`。
+
+初回生成は陣立て書 第3.1版 AC-5 の 8 段階で行った。`archunit.properties` の `allowStoreCreation=true` はコミットしない一時変更として 1 回の `archUnitTest`（41 件・全成功）にだけ使い、`trap` で元に戻した（`git diff --quiet` で確認）。予期した失敗は後段の `archUnitFreezeStoreIntegrityTest` の 2 件（新しい UUID の未登録）だけだった。生成後、未追跡の新しいストアは 1 つだけで、`stored.rules` の変更は 1 行の追加とヘッダの時刻だけ、既存 7 ストアは `git diff --exit-code` でバイト単位で不変だった。
+
+| 内訳 | 行数 | 説明 |
+|---|---:|---|
+| β1（EP が認可なしの金銭メソッドを局所の認可なしに直接呼ぶ） | 3 | `TeamPaymentRequestController#detail`・`RecruitmentListingController#estimateCancellationFee`・`RecruitmentNoShowController#resolveDispute`（裁可事項 6 で凍結） |
+| β1 の帰属できない呼び出し | 0 | |
+| γ（認可なし・本番の呼び出し元なし・起動注釈なし） | 74 | 呼び出し 0 が 56、同じクラスの中だけが 18。M-A 43・M-B 31。プリミティブ型の引数を含む行は 16 |
+| **合計** | **77** | 偵察の見積もり 77 行（β1 3 ＋ γ 74）と一致 |
+
+偵察の一覧（`out22.txt`）とは、凍結キーの単純名表示への射影で全件一致した（入れ子クラスの表記が `$` の binary name になる 4 件は表示の差で、同じメソッド）。既存 7 ストア・その上限・UUID は変更していない。
+
+番人の走査の除外（マスター裁可済み 2026-12-29）: `MonthlyCloseCorrectionBoundaryArchTest` 試練15 と `ShiftBudgetClosePeriodArchTest` 試練133a・133b の凍結ストア走査から、第 8 ストア `51f34aa5-95b9-401b-a9fb-a3413dafa0ac` の 1 本だけを除外した（認可の入口の負債は、締めのクラスに凍結させないことを見張る境界の負債と種類が違うため。今後増えるストアは走査に入る）。

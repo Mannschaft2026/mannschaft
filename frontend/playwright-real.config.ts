@@ -52,6 +52,8 @@ export default defineConfig({
       testIgnore: [
         // 廃棄専用 DB を使う専用設定でのみ実行する。
         '**/real/cmp-261127-1119-job-draft.real.spec.ts',
+        // 専用の破棄可能DBを使うコルクボード実機は専用設定で実行する。
+        '**/real/cmp-261105-0350.real.spec.ts',
         // CMP-260917-0122 は閉鎖フラグを変更するため専用 DB と専用設定だけで実行する。
         '**/real/cmp-260917-0122-packages.real.spec.ts',
         '**/real/team-restore-ui.spec.ts',
@@ -98,6 +100,8 @@ export default defineConfig({
         '**/real/z-b-support-access.real.spec.ts',
         // 専用設定 playwright-cmp261227-0056.config.ts でのみ実行（検証用 DB へ docker exec して永続化確認・後始末をする）
         '**/real/cmp-261227-0056-todo.real.spec.ts',
+        // 専用設定 playwright-cmp261227-0843.config.ts でのみ実行（検証用 DB へ docker exec して永続化確認・後始末をする）
+        '**/real/cmp-261227-0843-todo-delete.real.spec.ts',
         ...(process.env.L1M_E2E === '1' ? [] : ['**/real/l1m-module-events.real.spec.ts']),
       ],
       dependencies: ['setup-real-user', 'setup-real-admin'],

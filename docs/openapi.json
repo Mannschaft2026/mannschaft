@@ -15721,6 +15721,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "予定（SCHEDULED）でない（ADMIN_004）、または期間がほかの予定と重なる（ADMIN_012）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       },
@@ -59355,6 +59365,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "期間がほかの予定と重なる（ADMIN_012）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -59384,6 +59404,16 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseMaintenanceScheduleResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "予定（SCHEDULED）でない（ADMIN_004）、または別の予定の実施中・即時切替中（ADMIN_013）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -108371,6 +108401,16 @@
         "responses": {
           "204": {
             "description": "削除成功"
+          },
+          "409": {
+            "description": "公開予約と競合（SHIFT_018）または公開済み・アーカイブ済みの親シフト表（SHIFT_012）。両方に該当する場合は SHIFT_018 を返す",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       },
@@ -122933,6 +122973,52 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListUserCouponResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/me/corkboards/shared-teams": {
+      "get": {
+        "tags": [
+          "個人コルクボード"
+        ],
+        "summary": "所属チームの共有コルクボード一覧",
+        "operationId": "listSharedTeamBoards",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSharedTeamCorkboardPageResponse"
                 }
               }
             }
@@ -239252,6 +239338,47 @@
           },
           "viewerCanEdit": {
             "type": "boolean"
+          }
+        }
+      },
+      "ApiResponseSharedTeamCorkboardPageResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SharedTeamCorkboardPageResponse"
+          }
+        }
+      },
+      "SharedTeamCorkboardItemResponse": {
+        "type": "object",
+        "properties": {
+          "board": {
+            "$ref": "#/components/schemas/CorkboardResponse"
+          },
+          "teamName": {
+            "type": "string"
+          }
+        }
+      },
+      "SharedTeamCorkboardPageResponse": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SharedTeamCorkboardItemResponse"
+            }
+          },
+          "hasNext": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

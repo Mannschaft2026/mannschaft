@@ -425,6 +425,13 @@ public class ChatChannelAccessGuard {
         throw concealOrForbid(channel, userId, notFoundCode, ChatErrorCode.CHANNEL_ACCESS_DENIED);
     }
 
+    /** 個人設定・既読は、呼出ユーザー自身のメンバー行がある場合だけ更新できる。 */
+    void requireOwnMemberForWrite(Long channelId, Long userId) {
+        if (!memberRepository.existsByChannelIdAndUserId(channelId, userId)) {
+            throw new BusinessException(ChatErrorCode.MEMBER_NOT_FOUND);
+        }
+    }
+
     /**
      * 拒否が確定した後に、越境（存在を知り得ない）か権限不足（存在を知り得る）かを作り分けた例外を返す。
      *

@@ -423,7 +423,7 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
 
         reservations.close(schedule, GENERATION, purgeAttempt, COMMITTED);
         assertThat(overlapWorker.purgeSchedule(schedule, SLOT_DATE).purgedPairs()).isOne();
-        slotService.deleteSlot(keeper.getId(), slotService.resolveSlotTeamId(keeper.getId()), 0L);
+        prepareLegacyDeletedSlot(keeper.getId());
 
         UUID restoreAttempt = createAttempt();
         assertThat(reservations.reserve(schedule, GENERATION, restoreAttempt)).isEqualTo(ACTIVE);
@@ -438,6 +438,12 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
         assertThat(overlapWorker.restoreSchedule(schedule, ASSIGNEE, SLOT_DATE).restoredPairs()).isOne();
         assertThat(ShiftAssignedUserIds.parse(slotRepository.findById(pending.getId()).orElseThrow()
                 .getAssignedUserIds())).containsExactly(ASSIGNEE);
+    }
+
+    /** 公開中の親表に削除済みの枠が残る旧データを用意する。 */
+    private void prepareLegacyDeletedSlot(Long slotId) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                assertThat(slotRepository.softDeleteById(slotId)).isOne());
     }
 
     private static void assertReservationConflict(org.assertj.core.api.ThrowableAssert.ThrowingCallable action) {
@@ -455,7 +461,7 @@ class ShiftPublicationReservationIT extends AbstractMySqlIntegrationTest {
         var secondTie = createSlot(schedule, 6, 8, List.of());
         var deleted = createSlot(schedule, 10, 12, List.of(ASSIGNEE));
         createSlot(otherSchedule, 5, 6, List.of(ASSIGNEE));
-        slotService.deleteSlot(deleted.getId(), slotService.resolveSlotTeamId(deleted.getId()), 0L);
+        prepareLegacyDeletedSlot(deleted.getId());
         UUID attempt = createAttempt();
         assertThat(reservations.reserve(schedule, GENERATION, attempt)).isEqualTo(ACTIVE);
         ReservationTimes before = reservationTimes(attempt);
