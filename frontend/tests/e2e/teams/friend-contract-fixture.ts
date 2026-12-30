@@ -83,6 +83,7 @@ export async function installFriendContractFixture(page: Page, locale = 'ja') {
       return send({ error: { code: 'FIXTURE_UNEXPECTED', message: 'Unexpected friend contract' } }, 500)
     }
     if (path.endsWith('/feature-flags')) return send({ data: flags })
+    if (path === '/api/v1/public/maintenance-status') return send({ data: { mode: 'NORMAL', upcoming: [] } })
     if (path.endsWith('/me/permissions')) return send({ data: permissions })
     if (path === '/api/v1/teams/1') return send({ data: team })
     if (path === '/api/v1/organizations/test-org') {
