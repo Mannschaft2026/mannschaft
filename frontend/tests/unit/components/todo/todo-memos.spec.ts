@@ -8,6 +8,7 @@ import { defineComponent, h, ref } from 'vue'
 import { createI18n } from 'vue-i18n'
 import TodoSharedMemo from '~/components/todo/TodoSharedMemo.vue'
 import TodoPersonalMemo from '~/components/todo/TodoPersonalMemo.vue'
+import TodoProgressControl from '~/components/todo/TodoProgressControl.vue'
 import TeamTodo from '~/pages/teams/[slug]/todos/[todoId].vue'
 import OrgTodo from '~/pages/organizations/[slug]/todos/[todoId].vue'
 import { useTodoMemo } from '~/composables/useTodoMemo'
@@ -38,6 +39,7 @@ mockNuxtImport('useErrorReport', () => () => ({ captureQuiet }))
 mockNuxtImport('useRoute', () => () => route)
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(false), loadPermissions: vi.fn() }))
+mockNuxtImport('useAuthStore', () => () => ({ currentUser: { id: 1 } }))
 mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
 mockNuxtImport('useDatetime', () => () => ({ formatDate: () => '', formatDateTime: () => '', userTimezone: ref('Asia/Tokyo') }))
 
@@ -48,6 +50,7 @@ const callsOf = (method: string) => calls().filter(c => c.method === method)
 
 /** 偽サーバーの状態。 */
 let rows: MemoRow[]
+let todoOverride: Record<string, unknown> = {}
 let personal: Record<string, string>
 /** 次の応答を差し替える（1回だけ）。Promise を返せば応答を待たせられる。 */
 let intercept: ((method: string, url: string, body?: unknown) => unknown) | null
@@ -56,7 +59,7 @@ const PATH = /^\/api\/v1\/(teams|organizations)\/([^/]+)\/todos\/(\d+)\/(memos|m
 
 function respond(method: string, url: string, body?: unknown): unknown {
   if (method === 'GET' && /^\/api\/v1\/(teams|organizations)\/[^/]+\/todos\/\d+$/.test(url)) {
-    return { data: { id: 1, content: { title: 'T' }, status: 'OPEN', priority: 'LOW', assignees: [] } }
+    return { data: { id: 1, content: { title: 'T' }, status: 'OPEN', priority: 'LOW', assignees: [], ...todoOverride } }
   }
   const match = PATH.exec(url)
   if (!match) throw httpError(404, 'COMMON_005')
@@ -128,6 +131,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   server.calls = []
   rows = []
+  todoOverride = {}
   personal = {}
   intercept = null
   server.handle = (method, url, body) => {
@@ -312,7 +316,7 @@ describe.each([['チーム', TeamTodo, 'teams'], ['組織', OrgTodo, 'organizati
   const stubs = {
     Button, Skeleton, teleport: true, SectionCard: pass('SectionCard'),
     PageHeader: pass('PageHeader'), Dialog: true, Avatar: true, TodoForm: pass('TodoForm'), TodoComments: true, TodoHandoffTimeline: true,
-    TodoHandoffDialog: true, TodoStatusLabelSelect: true, TodoStatusLabelBadge: true, TodoPriorityBadge: true, TodoProgressControl: true,
+    TodoHandoffDialog: true, TodoStatusLabelSelect: true, TodoStatusLabelBadge: true, TodoPriorityBadge: true, TodoProgressControl,
   }
   const open = async () => {
     const wrapper = mount(page, { global: { plugins: [i18n], stubs } })
@@ -331,6 +335,18 @@ describe.each([['チーム', TeamTodo, 'teams'], ['組織', OrgTodo, 'organizati
     window.dispatchEvent(event)
     return event.defaultPrevented
   }
+
+  // CMP-261230-1248: 編集と計算方法の切替は「内容を直す」操作。直せない人に出すと BE が 403 を返すだけになる
+  it.each([
+    ['担当者', { assignees: [{ userId: 1, displayName: 'U1' }] }, true],
+    ['作成者', { audit: { createdBy: { id: 1, displayName: 'U1' } } }, true],
+    ['そのほかの一般メンバー', { audit: { createdBy: { id: 2, displayName: 'U2' } }, assignees: [{ userId: 3, displayName: 'U3' }] }, false],
+  ])('編集ボタンと進捗の計算方法の切替を出すか: %s', async (_who, override, expected) => {
+    todoOverride = override
+    const w = await open()
+    expect(w.findComponent({ name: 'TodoProgressControl' }).props('canSwitchMode')).toBe(expected)
+    expect(button(w, '編集')).toHaveLength(expected ? 1 : 0)
+  })
 
   it('AC-6: 共有メモの下書き・引用・編集中の文は、別のタブから戻っても残り、一覧は骨組みを出さずに取り直す', async () => {
     rows = [own(1), own(2)]

@@ -865,3 +865,35 @@ describe('pages/calendar.vue: モバイルのレイヤーチップ（CMP-260901-
     expect(wrapper.find('[data-testid="mobile-hidden-layers-hint"]').exists()).toBe(false)
   })
 })
+
+/** CMP-261230-1248: サポーターはチームの TODO を見られない（BE は 403）。再試行を促す取得失敗とは分けて伝える。 */
+describe('pages/calendar.vue: ガントで見られないチームを選んだとき', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    scheduleApiMock.listPersonalSchedules.mockReset().mockResolvedValue(emptyPersonal)
+    scheduleApiMock.getCalendarRange.mockReset().mockResolvedValue({ data: [teamCalendarEntry()] })
+    scheduleApiMock.getMyCalendarLayers.mockReset().mockResolvedValue({ data: layersFixture })
+    ganttApiMock.getMyCalendarTodos.mockReset().mockResolvedValue(emptyTodos)
+    ganttApiMock.getPersonalGanttTodos.mockReset().mockResolvedValue({ data: [] })
+    ganttApiMock.getGanttTodos.mockReset()
+    presetTeamStore()
+  })
+
+  it.each([
+    [403, true, 1],
+    [500, false, 5],
+  ])('%i のとき、所属メンバー専用の案内=%s（前後の月の先読みを含む要求数=%i）', async (status, denied, requests) => {
+    ganttApiMock.getGanttTodos.mockRejectedValue(Object.assign(new Error(`HTTP ${status}`), { status, statusCode: status }))
+    const wrapper = await mountCalendarPage({ DashboardWidgetCard: { template: '<div><slot /></div>' }, DashboardErrorState: true })
+    const ganttTab = wrapper.findAll('button').find(b => b.html().includes('chart') || b.text().toLowerCase().includes('gantt'))
+    await ganttTab!.trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="create-scope-select"]').setValue('TEAM:t1')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="calendar-gantt-denied"]').exists()).toBe(denied)
+    expect(wrapper.find('[testid="calendar-gantt-error-state"]').exists()).toBe(!denied)
+    expect(ganttApiMock.getGanttTodos).toHaveBeenCalledTimes(requests)
+  })
+})

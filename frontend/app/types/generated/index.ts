@@ -94441,7 +94441,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamId: string;
+                teamId: number;
                 id: number;
                 commentId: number;
             };

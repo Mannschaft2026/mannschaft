@@ -1224,6 +1224,7 @@
       "description_placeholder": "Detalles o notas",
       "scope_label": "Compartir con",
       "scope_personal": "Personal",
+      "scope_reselect": "No puedes crear tareas (TODO) en este destino. Elige otro.",
       "priority_label": "Prioridad",
       "start_date_label": "Fecha de inicio (opcional)",
       "due_date_label": "Fecha límite (opcional)",
@@ -1231,6 +1232,8 @@
       "cancel_button": "Cancelar",
       "draft_restored": "Borrador restaurado",
       "create_success": "TODO creado",
+      "create_success_in": "TODO creado en «{name}»",
+      "open_scope_list": "Abrir la lista de TODO",
       "create_failed": "Error al crear el TODO"
     }
   },
@@ -2022,6 +2025,7 @@
       "milestoneLocked": "No se puede pasar una tarea con un hito bloqueado",
       "validation": "Error de validación",
       "notFound": "Tarea no encontrada (puede haber sido eliminada o no tienes permiso)",
+      "forbidden": "No se pudo pasar la tarea (puede que no tengas permiso o que tu pertenencia haya cambiado)",
       "generic": "Error al pasar la tarea"
     },
     "timeline": {
