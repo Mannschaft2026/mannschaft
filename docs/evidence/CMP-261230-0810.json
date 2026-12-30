@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261230-0810",
+  "scope": "app",
+  "implementation": {
+    "pr": 6894,
+    "sha": "55edd27bbb22e018e8c3697d56f3587422e30a8c"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "送信するコミットの画面API一覧を照合し、再生成漏れのあるpushを止める。",
+      "tests": [
+        {
+          "name": "実際の送信で画面API一覧34件が合格。1行欠落時に再生成手順を表示し受信先への反映を阻止。",
+          "evidence": "docs/evidence/CMP-261230-0810-pre-push.md"
+        },
+        {
+          "name": "複数ブランチ、同一SHA、未コミット修正、旧ブランチ、削除とタグの実Git試験3件に合格。",
+          "evidence": "scripts/test_pr_preflight.py"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "既存のCI検査を維持し、追加の有料サービスやランナーを使わず軽量検査を手元で実施する。",
+      "tests": [
+        {
+          "name": "ページ棚卸し等62件、範囲外の言及57件、閉鎖リンク照合、worktree検査に合格。",
+          "evidence": "docs/evidence/CMP-261230-0810-pre-push.md"
+        },
+        {
+          "name": "差分で既存のCIワークフローに変更がないことを確認。",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6894/files"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52677707931
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6894"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-0810-pre-push.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-0810-pre-push.md"
+    }
+  },
+  "regressions": []
+}
