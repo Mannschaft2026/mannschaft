@@ -2,6 +2,10 @@
   "safetyCheck": {
     "title": "Sicherheitscheck",
     "load_failed": "Sicherheitschecks konnten nicht geladen werden",
+    "scope_type": {
+      "TEAM": "Team",
+      "ORGANIZATION": "Organisation"
+    },
     "start": "Sicherheitscheck starten",
     "drill": "[Übung]",
     "active": "Offen",
