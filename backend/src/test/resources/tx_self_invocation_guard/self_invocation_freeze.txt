@@ -26,4 +26,3 @@ com.mannschaft.app.schedule.service.GoogleCalendarWebhookService|3
 com.mannschaft.app.timeline.service.TimelinePostVisibilityAccessGuard|1
 com.mannschaft.app.village.batch.VillagePilgrimageBatchService|1
 com.mannschaft.app.weather.job.WeatherLocationBootstrapJob|1
-com.mannschaft.app.webhook.service.WebhookDeliveryService|1

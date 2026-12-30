@@ -21,24 +21,47 @@ class ChatChannelLifecycleAccess {
 
     ChatChannelMutationScope.Snapshot capture(ChatChannelEntity channel) {
         ChatChannelMutationScope scope = ChatChannelMutationScope.of(channel);
-        long generation = scope.lifecycleKind() == null || !scope.hasValidParent() ? 0L
-                : lifecycleLockService.readGeneration(scope.lifecycleKind(), scope.lifecycleId());
-        return new ChatChannelMutationScope.Snapshot(channel.getId(), scope, generation);
+        return new ChatChannelMutationScope.Snapshot(channel.getId(), scope, captureGeneration(scope));
+    }
+
+    long captureGeneration(ChatChannelMutationScope scope) {
+        return scope.lifecycleKind() == null || !scope.hasValidParent() ? 0L
+                : captureGeneration(scope.lifecycleKind(), scope.lifecycleId());
+    }
+
+    long captureGeneration(ScopeLifecycleKind kind, Long scopeId) {
+        return lifecycleLockService.readGeneration(kind, scopeId);
     }
 
     void requireParentPresent(ChatChannelMutationScope.Snapshot snapshot, ErrorCode notFound) {
-        ChatChannelMutationScope scope = snapshot.scope();
-        if (!scope.hasValidParent()) {
+        requireParentPresent(snapshot.scope(), notFound);
+    }
+
+    void requireParentPresent(ChatChannelMutationScope scope, ErrorCode notFound) {
+        if (!isParentPresent(scope)) {
             throw new BusinessException(notFound);
         }
-        if (scope.lifecycleKind() != null) {
-            boolean alive = (scope.lifecycleKind() == ScopeLifecycleKind.TEAM
-                    ? teamLifecycleQuery.readCommittedState(scope.lifecycleId())
-                    : organizationLifecycleQuery.readCommittedState(scope.lifecycleId()))
-                    .filter(state -> !state.deleted()).isPresent();
-            if (!alive) {
-                throw new BusinessException(notFound);
-            }
+    }
+
+    void requireParentPresent(ScopeLifecycleKind kind, Long scopeId, ErrorCode notFound) {
+        if (!isParentPresent(kind, scopeId)) {
+            throw new BusinessException(notFound);
         }
+    }
+
+    boolean isParentPresent(ChatChannelMutationScope.Snapshot snapshot) {
+        return isParentPresent(snapshot.scope());
+    }
+
+    private boolean isParentPresent(ChatChannelMutationScope scope) {
+        ScopeLifecycleKind kind = scope.lifecycleKind();
+        return scope.hasValidParent() && (kind == null || isParentPresent(kind, scope.lifecycleId()));
+    }
+
+    private boolean isParentPresent(ScopeLifecycleKind kind, Long scopeId) {
+        return (kind == ScopeLifecycleKind.TEAM
+                ? teamLifecycleQuery.readCommittedState(scopeId)
+                : organizationLifecycleQuery.readCommittedState(scopeId))
+                .filter(state -> !state.deleted()).isPresent();
     }
 }

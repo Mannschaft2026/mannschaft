@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -45,6 +46,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   <li>匿名投稿の投稿者 ID は、チーム・組織の管理者・運営・本人のどの経路の応答にも出ない</li>
  *   <li>投票はその意見を見られる人だけができ、見られない人への応答は存在しない番号と本文まで一致する</li>
  *   <li>運営用 API は運営宛て（GENERAL・scope_id が NULL）だけを扱う</li>
+ *   <li>非公開チームで在籍を失い、ADMIN / DEPUTY_ADMIN のロールだけが残った元管理者は、部外者と同じ扱いになる
+ *       （CMP-261228-0549。公開チーム・組織は従来どおり）</li>
  *   <li>運営ダッシュボードの未対応件数は運営宛ての OPEN の件数と一致する</li>
  * </ul>
  */
@@ -72,7 +75,10 @@ class FeedbackVisibilityContractIT extends AbstractMySqlIntegrationTest {
         OTHER_ADMIN(926122507L),
         OUTSIDER(926122508L),
         SYSTEM_ADMIN(926122509L),
-        SUPPORTER(926122510L);
+        SUPPORTER(926122510L),
+        LEFT_ADMIN(926122511L),
+        ROLE_ONLY_DEPUTY(926122512L),
+        LEFT_DEPUTY(926122513L);
 
         private final Long id;
 
@@ -102,17 +108,22 @@ class FeedbackVisibilityContractIT extends AbstractMySqlIntegrationTest {
         Long otherTeamId = TeamOrgFixtureHelper.insertTeam(em, "目安箱別" + nonce, "fbvis-u-" + nonce);
         Long otherOrgId = TeamOrgFixtureHelper.insertOrganization(em, "目安箱別" + nonce, "fbvis-p-" + nonce);
 
-        for (Viewer viewer : List.of(Viewer.SUBMITTER, Viewer.ADMIN, Viewer.DEPUTY, Viewer.MEMBER, Viewer.LEFT_MEMBER)) {
+        for (Viewer viewer : List.of(Viewer.SUBMITTER, Viewer.ADMIN, Viewer.DEPUTY, Viewer.MEMBER, Viewer.LEFT_MEMBER,
+                Viewer.LEFT_ADMIN, Viewer.LEFT_DEPUTY)) {
             joinBoth(viewer, RoleKind.MEMBER);
         }
         joinBoth(Viewer.SUPPORTER, RoleKind.SUPPORTER);
-        leaveBoth(Viewer.LEFT_MEMBER);
-        for (Viewer viewer : List.of(Viewer.ADMIN, Viewer.ROLE_ONLY_ADMIN)) {
+        for (Viewer viewer : List.of(Viewer.LEFT_MEMBER, Viewer.LEFT_ADMIN, Viewer.LEFT_DEPUTY)) {
+            leaveBoth(viewer);
+        }
+        for (Viewer viewer : List.of(Viewer.ADMIN, Viewer.ROLE_ONLY_ADMIN, Viewer.LEFT_ADMIN)) {
             MembershipTestHelper.insertUserRole(em, viewer.id, "ADMIN", teamId, null);
             MembershipTestHelper.insertUserRole(em, viewer.id, "ADMIN", null, organizationId);
         }
-        MembershipTestHelper.insertUserRole(em, Viewer.DEPUTY.id, "DEPUTY_ADMIN", teamId, null);
-        MembershipTestHelper.insertUserRole(em, Viewer.DEPUTY.id, "DEPUTY_ADMIN", null, organizationId);
+        for (Viewer viewer : List.of(Viewer.DEPUTY, Viewer.ROLE_ONLY_DEPUTY, Viewer.LEFT_DEPUTY)) {
+            MembershipTestHelper.insertUserRole(em, viewer.id, "DEPUTY_ADMIN", teamId, null);
+            MembershipTestHelper.insertUserRole(em, viewer.id, "DEPUTY_ADMIN", null, organizationId);
+        }
         MembershipTestHelper.insertMembership(
                 em, Viewer.OTHER_ADMIN.id, ScopeType.TEAM, otherTeamId, RoleKind.MEMBER);
         MembershipTestHelper.insertMembership(
@@ -246,6 +257,68 @@ class FeedbackVisibilityContractIT extends AbstractMySqlIntegrationTest {
         assertThat(existing).isEqualTo(nonexistent);
     }
 
+    // ── 在籍を失ってロールだけが残った元管理者（CMP-261228-0549） ──
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = Viewer.class, names = {"ROLE_ONLY_ADMIN", "LEFT_ADMIN", "ROLE_ONLY_DEPUTY", "LEFT_DEPUTY"})
+    @DisplayName("非公開チームの元管理者は、一覧・回答・状態変更・投票のどれでも部外者と同じ応答になり、行と票は変わらない")
+    void 非公開チームの元管理者は部外者と同じ(Viewer viewer) throws Exception {
+        makeTeamMembersOnly();
+        Long open = saveOpen("TEAM", teamId);
+        Long responded = savePublicResponse("TEAM", FeedbackStatus.RESPONDED);
+
+        Response list = call(viewer, listOf("TEAM"));
+        assertThat(list.status()).as(list.body()).isEqualTo(403);
+        assertThat(json(list).at("/error/code").asText()).isEqualTo("COMMON_002");
+        assertThat(list).isEqualTo(call(Viewer.OUTSIDER, listOf("TEAM")));
+
+        for (Long id : List.of(open, responded)) {
+            String before = row(id);
+            for (String[] request : new String[][]{{"/respond", RESPOND_BODY}, {"/status", STATUS_BODY}}) {
+                Response actual = call(viewer, patchJson(ADMIN_BASE + "/" + id + request[0], request[1]));
+                assertSameAsNonexistent(actual,
+                        call(viewer, patchJson(ADMIN_BASE + "/" + NONEXISTENT_ID + request[0], request[1])));
+                assertThat(actual).isEqualTo(
+                        call(Viewer.OUTSIDER, patchJson(ADMIN_BASE + "/" + id + request[0], request[1])));
+                flushAndClear();
+                assertThat(row(id)).as(request[0]).isEqualTo(before);
+            }
+            assertVote(viewer, id, 404);
+        }
+    }
+
+    @Test
+    @DisplayName("非公開チームの元管理者も、投稿者本人としてなら自分の意見に投票できる")
+    void 非公開チームの元管理者も自分の意見には投票できる() throws Exception {
+        makeTeamMembersOnly();
+        assertVote(Viewer.LEFT_ADMIN, save(base("TEAM", teamId).submittedBy(Viewer.LEFT_ADMIN.id)), 201);
+    }
+
+    @ParameterizedTest(name = "{0} 宛て 非公開チーム={1} × {2}")
+    @CsvSource({
+            "TEAM,true,ADMIN", "TEAM,true,DEPUTY",
+            "TEAM,false,ROLE_ONLY_ADMIN", "TEAM,false,LEFT_ADMIN", "TEAM,false,ROLE_ONLY_DEPUTY", "TEAM,false,LEFT_DEPUTY",
+            "ORGANIZATION,true,ROLE_ONLY_ADMIN", "ORGANIZATION,true,LEFT_ADMIN",
+            "ORGANIZATION,true,ROLE_ONLY_DEPUTY", "ORGANIZATION,true,LEFT_DEPUTY"
+    })
+    @DisplayName("非公開チームに在籍中の管理者と、公開チーム・組織の管理者は、従来どおり一覧・投票・状態変更・回答ができる")
+    void 在籍中の管理者と公開チームと組織は従来どおり(String scopeType, boolean membersOnly, Viewer viewer) throws Exception {
+        if (membersOnly) {
+            makeTeamMembersOnly();
+        }
+        Long id = saveOpen(scopeType, scopeIdOf(scopeType));
+
+        Response list = call(viewer, listOf(scopeType));
+        assertThat(list.status()).as(list.body()).isEqualTo(200);
+        assertThat(rowOf(list, id).get("title").asText()).isEqualTo("題");
+        assertVote(viewer, id, 201);
+        assertThat(call(viewer, patchJson(ADMIN_BASE + "/" + id + "/status", "{\"status\":\"IN_PROGRESS\"}")).status())
+                .isEqualTo(200);
+        assertThat(call(viewer, patchJson(ADMIN_BASE + "/" + id + "/respond", RESPOND_BODY)).status()).isEqualTo(200);
+        flushAndClear();
+        assertThat(feedbackRepository.findById(id).orElseThrow().getRespondedBy()).isEqualTo(viewer.id);
+    }
+
     // ── 運営用 API ──
 
     @ParameterizedTest(name = "scopeType={0} scopeId あり={1}")
@@ -353,6 +426,17 @@ class FeedbackVisibilityContractIT extends AbstractMySqlIntegrationTest {
 
     private JsonNode json(Response response) throws Exception {
         return objectMapper.readTree(response.body());
+    }
+
+    private MockHttpServletRequestBuilder listOf(String scopeType) {
+        return get(ADMIN_BASE).param("scopeType", scopeType).param("scopeId", scopeIdOf(scopeType).toString());
+    }
+
+    /** チームを非公開（正式メンバー以上だけが中身を見られる公開範囲）にする。 */
+    private void makeTeamMembersOnly() {
+        assertThat(em.createNativeQuery("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = :id")
+                .setParameter("id", teamId).executeUpdate()).isEqualTo(1);
+        flushAndClear();
     }
 
     private static MockHttpServletRequestBuilder votes(long id) {

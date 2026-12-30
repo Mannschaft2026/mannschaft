@@ -6,14 +6,15 @@ import type { TodoStatusLabel, TodoStatusLabelInfo } from '~/types/todoStatusLab
 /**
  * F02.3.1 + マイTODO UX 改善:
  *
- * - 行全体クリックで詳細ページへ遷移（行ラッパは div + role=link、Enter/Space でも遷移）。
+ * - 行全体クリックで詳細ページへ遷移（行ラッパは div + role=link、行自身にフォーカスがあれば Enter/Space でも遷移）。
  *   `<a>` 内に `<button>`/`<input>` を入れる HTML 仕様違反を避けるため、`<NuxtLink>` ではなく
  *   `useRouter().push()` を呼ぶ div ラッパとして実装する。
  * - 行頭にチェックボックスを配置: COMPLETED トグル（OPEN <-> COMPLETED）。
  * - 行末ステータスラベルバッジクリックで Popover 表示 → 任意ラベルを直接選択して変更可。
- * - クリック競合は内側コントロールへの @click.stop で個別に処理。
+ * - 行末の削除ボタンは、削除できる個人 TODO の行にだけ常に表示する。
+ * - クリック競合は内側コントロールへの @click.stop で、キー操作の競合は行側の .self で処理。
  *
- * 設計書 §10 「マイ TODO 一覧 UX 補強」を参照。
+ * 設計書 §9 「マイ TODO 一覧 UX 補強」を参照。
  * 一覧での運用効率を優先し、詳細画面の Select+変更ボタン UI と二段構えで提供する。
  */
 const props = defineProps<{
@@ -140,11 +141,12 @@ function colorOfLabel(label: TodoStatusLabel | TodoStatusLabelInfo): string {
 
 // === TODO削除 ================================================================
 
-// ADHD 配慮 AC-16: 確認ダイアログを廃止し、即時削除 + Undo Toast に置換する。
-// Undo Toast の発行と restore は useTodoList.deleteTodo が担当する。
-function confirmDelete(todo: MyTodo, ev: Event) {
-  ev.stopPropagation()
-  emit('delete-todo', todo)
+/**
+ * チーム・組織の TODO はマイTODO から削除できないため、個人の行にだけ削除ボタンを出す。
+ * 押すと確認なしで削除する（ADHD 配慮 AC-16）。「元に戻す」は useTodoList.deleteTodo が出す。
+ */
+function canDelete(todo: MyTodo): boolean {
+  return todo.scopeType === 'PERSONAL'
 }
 
 // 未使用警告抑止
@@ -186,11 +188,11 @@ void props
           role="link"
           tabindex="0"
           :aria-label="todo.content?.title ?? ''"
-          class="group block cursor-pointer rounded-xl border-2 border-surface-400 bg-surface-0 transition-shadow hover:shadow-md focus:outline-none focus:ring-2 focus:ring-primary dark:border-surface-500 dark:bg-surface-800"
+          class="block cursor-pointer rounded-xl border-2 border-surface-400 bg-surface-0 transition-shadow hover:shadow-md focus:outline-none focus:ring-2 focus:ring-primary dark:border-surface-500 dark:bg-surface-800"
           :class="priorityBorder[todo.priority]"
           @click="navigateTo(todo)"
-          @keydown.enter="navigateTo(todo)"
-          @keydown.space.prevent="navigateTo(todo)"
+          @keydown.enter.self="navigateTo(todo)"
+          @keydown.space.self.prevent="navigateTo(todo)"
         >
           <div class="flex items-center gap-3 px-4 py-3">
             <!-- 完了トグル チェックボックス -->
@@ -239,6 +241,12 @@ void props
                     :fallback-bucket="todo.status"
                   />
                 </button>
+                <span
+                  class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                  :class="priorityClass[todo.priority]"
+                >
+                  {{ todoPriorityLabel(todo.priority, t) }}
+                </span>
               </div>
               <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span v-if="todo.startDate || todo.dueDate" class="text-xs text-surface-400">
@@ -253,28 +261,26 @@ void props
                 </span>
                 <span
                   v-if="todo.assignees.length > 0"
-                  class="flex items-center gap-1 text-xs text-surface-400"
+                  class="flex min-w-0 items-center gap-1 text-xs text-surface-400"
                 >
                   <i class="pi pi-user" />
-                  {{ todo.assignees.map((a) => a.displayName).join(', ') }}
+                  <span class="min-w-0 break-words">{{ todo.assignees.map((a) => a.displayName).join(', ') }}</span>
                 </span>
               </div>
             </div>
 
-            <span
-              class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold"
-              :class="priorityClass[todo.priority]"
-            >
-              {{ todoPriorityLabel(todo.priority, t) }}
-            </span>
-            <!-- 削除ボタン -->
+            <!--
+              削除ボタン: 44px の操作領域は上下と右の負のマージンで吸収し、行の高さとアイコンの位置を変えない。
+              ブラウザはボタンの外側 約8px のタップもボタンへ寄せるため、左隣との間隔（gap-3）は詰めない。
+            -->
             <button
+              v-if="canDelete(todo)"
               type="button"
               :data-testid="`todo-delete-${todo.id}`"
-              class="ml-1 shrink-0 rounded p-1 text-surface-300 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-900/30 focus:opacity-100 focus:outline-none"
+              class="-my-3 -mr-3 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-surface-500 transition-colors hover:bg-red-50 hover:text-red-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-surface-400 dark:hover:bg-red-900/30"
               :title="t('todo.list.deleteButton')"
               :aria-label="t('todo.list.deleteAriaLabel')"
-              @click.stop="confirmDelete(todo, $event)"
+              @click.stop="emit('delete-todo', todo)"
             >
               <i class="pi pi-trash text-xs" />
             </button>

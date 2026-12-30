@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261229-1546",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 6788,
+    "sha": "25d002aa2531bd64a1c99f95c34653d34a6bf906",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 52467475497,
+        "baseEvidenceRunIds": [
+          52450217869
+        ],
+        "fixPr": 6614,
+        "reason": "main の useApi.errorClassification.spec.ts が #4957 で消えた旧ストア useAdminImpersonationStore をモックして読み込みに失敗していた（同じ時間帯の main の run 52450217869 も同じステップ Unit test (vitest) で失敗）。#6614 で修正済み。本 PR の対象 SidebarVisibilityMatrix は同じ run で緑（失敗は errorClassification の1ファイルだけ）"
+      },
+      {
+        "check": "Type check",
+        "failedRunId": 52467475497,
+        "baseEvidenceRunIds": [
+          52450217869
+        ],
+        "fixPr": 6614,
+        "reason": "集約ジョブ Type check（Require all needs to succeed）は Install の失敗を受けて落ちただけ。型検査の各分割（app-1・e2e・unit-1〜3）は本 PR の head で成功。原因は上の Install と同じ main 側の故障で、#6614 で修正済み"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1546-01",
+      "description": "期待可視表 sidebarVisibilityExpectations.ts の teamSidebar.item.forms を moduleSlug 'form' に直し、組織側 orgSidebar.forms と揃える。SidebarVisibilityMatrix.spec.ts が緑",
+      "tests": [
+        {
+          "name": "SidebarVisibilityMatrix.spec.ts",
+          "evidence": "frontend/tests/unit/components/SidebarVisibilityMatrix.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-1546-02",
+      "description": "TeamSidebarForms.spec.ts（チーム・組織とも form、6言語のラベル一致）が緑",
+      "tests": [
+        {
+          "name": "TeamSidebarForms.spec.ts",
+          "evidence": "frontend/tests/unit/components/TeamSidebarForms.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-1546-03",
+      "description": "番人の判定・ほかの期待値を緩めない（差分は期待表の1行だけ。visibleTo・closedByScope は不変）",
+      "tests": [
+        {
+          "name": "ScopeSidebarRoleMenus.spec.ts",
+          "evidence": "frontend/tests/unit/components/ScopeSidebarRoleMenus.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52467475478,
+      "note": "PR #6788 head 25d002aa: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 52467475438,
+      "note": "PR #6788 head 25d002aa: Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 52467475441,
+      "note": "PR #6788 head 25d002aa: PR 軽量検査 success"
+    },
+    {
+      "runId": 52467475565,
+      "note": "PR #6788 head 25d002aa: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 52467475576,
+      "note": "PR #6788 head 25d002aa: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 52467475475,
+      "note": "PR #6788 head 25d002aa: Lighthouse CI success"
+    },
+    {
+      "runId": 52497009861,
+      "note": "PR #6788 head 25d002aa: Task-List PR Gate (trigger) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6788"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テストの期待表の1行だけの変更で、画面・APIの挙動を変えない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テストの期待表の1行だけの変更で、導線を変えない"
+    }
+  },
+  "regressions": []
+}

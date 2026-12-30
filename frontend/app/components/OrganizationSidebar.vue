@@ -71,6 +71,7 @@ const categories = computed<SidebarCategory[]>(() => [
     labelKey: 'orgSidebar.category.ops',
     icon: 'pi pi-briefcase',
     items: [
+      { labelKey: 'corkboard.listTitle', icon: 'pi pi-th-large', path: 'corkboards', moduleSlug: null, requiredRole: 'MEMBER' },
       { labelKey: 'orgSidebar.todos', icon: 'pi pi-check-square', path: 'todos', moduleSlug: 'todo', requiredRole: 'MEMBER' },
       { labelKey: 'orgSidebar.workflows', icon: 'pi pi-sitemap', path: 'workflows', moduleSlug: 'workflow', requiredRole: 'MEMBER' },
       { labelKey: 'orgSidebar.forms', icon: 'pi pi-file-edit', path: 'forms', moduleSlug: 'form', requiredRole: 'MEMBER' },
@@ -173,7 +174,7 @@ const categories = computed<SidebarCategory[]>(() => [
     labelKey: 'orgSidebar.category.settings',
     icon: 'pi pi-cog',
     items: [
-      { labelKey: 'orgSidebar.guide', icon: 'pi pi-book', path: 'guide', moduleSlug: null, requiredRole: 'MEMBER' },
+      { labelKey: 'orgSidebar.guide', closedLabelKey: 'orgSidebar.guide_closed', icon: 'pi pi-book', path: 'guide', moduleSlug: null, requiredRole: 'MEMBER' },
       // F10.1.1 P2a: 管理コンソール（L2 ハブ）への入口。DEPUTY_ADMIN 以上に表示。
       { labelKey: 'orgSidebar.adminConsole', icon: 'pi pi-shield', path: 'admin', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
       ...adminItems('member-permissions'),

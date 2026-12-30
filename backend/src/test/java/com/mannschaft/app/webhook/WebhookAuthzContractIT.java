@@ -1,10 +1,14 @@
 package com.mannschaft.app.webhook;
 
+import com.mannschaft.app.admin.repository.FeatureFlagRepository;
+import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -12,16 +16,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.cache.CacheManager;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -58,6 +66,12 @@ class WebhookAuthzContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private FeatureFlagRepository featureFlagRepository;
+
+    @Autowired
+    private CacheManager cacheManager;
 
     @PersistenceContext
     private EntityManager em;
@@ -539,6 +553,118 @@ class WebhookAuthzContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // 一覧・取得・ログ・再送・再開の拒否（CMP-261225-1649）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("自動停止した宛先と失敗した配信ログ: 管理者以外には何も見せず、何も変えさせない")
+    class DisabledEndpointAuthz {
+
+        private Long endpointId;
+        private Long deliveryLogId;
+
+        /** フラグの行はロールバックで消えるが、キャッシュは残るため他のテストへ持ち越さない。 */
+        @AfterEach
+        void clearFlagCaches() {
+            FeatureFlagTestSupport.clearFlagCaches(cacheManager);
+        }
+
+        @BeforeEach
+        void setUpDisabledEndpoint() {
+            // 一覧の閉鎖フラグの403を、認可の403と取り違えないように開けておく
+            FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_WEBHOOK_SYNC_ENABLED");
+            em.createNativeQuery("INSERT INTO webhook_endpoints (scope_type, scope_id, name, url, signing_secret, "
+                            + "is_active, timeout_ms, consecutive_failure_count, auto_disabled_at, created_by, "
+                            + "version, created_at, updated_at) VALUES ('TEAM', :tid, '停止中', "
+                            + "'https://203.0.113.10/hook', 'secret', 0, 5000, 10, NOW(6), :uid, 0, NOW(), NOW())")
+                    .setParameter("tid", teamAId).setParameter("uid", adminAId).executeUpdate();
+            endpointId = lastId("webhook_endpoints", "scope_id", teamAId);
+            em.createNativeQuery("INSERT INTO webhook_delivery_logs (endpoint_id, event_type, event_id, "
+                            + "request_payload, delivery_status, retry_count, created_at, updated_at) "
+                            + "VALUES (:eid, 'team.member.joined', UUID(), '{}', 'FAILED', 3, NOW(), NOW())")
+                    .setParameter("eid", endpointId).executeUpdate();
+            deliveryLogId = lastId("webhook_delivery_logs", "endpoint_id", endpointId);
+            em.clear();
+        }
+
+        @Test
+        @DisplayName("未認証は401、一般メンバー・他チームの ADMIN・SYSTEM_ADMIN は403で、状態は変わらない")
+        void 管理者以外は拒否される() throws Exception {
+            SecurityContextHolder.clearContext();
+            assertAllRejected(HttpStatus.UNAUTHORIZED);
+            for (Long userId : List.of(memberAId, adminBId, insertSystemAdmin())) {
+                setAuthentication(userId);
+                assertAllRejected(HttpStatus.FORBIDDEN);
+            }
+            em.clear();
+
+            Object[] row = (Object[]) em.createNativeQuery("SELECT e.auto_disabled_at IS NOT NULL, "
+                            + "e.consecutive_failure_count, l.delivery_status FROM webhook_endpoints e "
+                            + "JOIN webhook_delivery_logs l ON l.endpoint_id = e.id WHERE e.id = :id")
+                    .setParameter("id", endpointId).getSingleResult();
+            assertThat(((Number) row[0]).intValue()).isEqualTo(1);
+            assertThat(((Number) row[1]).intValue()).isEqualTo(10);
+            assertThat(row[2]).isEqualTo("FAILED");
+        }
+
+        @Test
+        @DisplayName("管理者以外の作成は、中身が不正でも403（種別の検査より認可が先）")
+        void 種別の検査より認可が先() throws Exception {
+            setAuthentication(adminBId);
+            Map<String, Object> body = createEndpointBody(teamAId);
+            body.put("eventTypes", List.of("team.post.published"));
+            mockMvc.perform(json(post("/api/webhooks/endpoints"), body)).andExpect(status().isForbidden());
+            mockMvc.perform(json(put("/api/webhooks/endpoints/{id}", endpointId),
+                    Map.of("eventTypes", List.of("team.post.published")))).andExpect(status().isForbidden());
+            mockMvc.perform(get("/api/webhooks/endpoints/{id}/deliveries", endpointId).param("size", "0"))
+                    .andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("削除済みの宛先の再送は、管理者以外にはこれまでどおり404で、存在を知らせない")
+        void 削除済みの宛先は管理者以外に404() throws Exception {
+            em.createNativeQuery("UPDATE webhook_endpoints SET deleted_at = NOW() WHERE id = :id")
+                    .setParameter("id", endpointId).executeUpdate();
+            for (Long userId : List.of(memberAId, adminBId, insertSystemAdmin())) {
+                setAuthentication(userId);
+                mockMvc.perform(post("/api/webhooks/deliveries/{id}/retry", deliveryLogId))
+                        .andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.error.code").value("WEBHOOK_001"));
+            }
+        }
+
+        private void assertAllRejected(HttpStatus expected) throws Exception {
+            for (MockHttpServletRequestBuilder request : List.of(
+                    get("/api/webhooks/endpoints").param("scopeType", "TEAM").param("scopeId", teamAId.toString()),
+                    get("/api/webhooks/endpoints/{id}", endpointId),
+                    json(put("/api/webhooks/endpoints/{id}", endpointId), Map.of("isActive", true)),
+                    get("/api/webhooks/endpoints/{id}/deliveries", endpointId),
+                    post("/api/webhooks/deliveries/{id}/retry", deliveryLogId))) {
+                mockMvc.perform(request)
+                        .andExpect(status().is(expected.value()))
+                        .andExpect(jsonPath("$.data").doesNotExist());
+            }
+        }
+
+        private MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, Object body)
+                throws Exception {
+            return request.contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body));
+        }
+
+        private Long insertSystemAdmin() {
+            RoleSeedSupport.ensureCanonical(em, "SYSTEM_ADMIN");
+            Long userId = insertUser("w2webhook-sysadmin-" + java.util.UUID.randomUUID() + "@example.com");
+            MembershipTestHelper.insertUserRole(em, userId, "SYSTEM_ADMIN", null, null);
+            return userId;
+        }
+
+        private Long lastId(String table, String column, Long value) {
+            return ((Number) em.createNativeQuery("SELECT MAX(id) FROM " + table + " WHERE " + column + " = :v")
+                    .setParameter("v", value).getSingleResult()).longValue();
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // リクエストボディヘルパー
     // ═════════════════════════════════════════════════════════════════════
 
@@ -569,8 +695,6 @@ class WebhookAuthzContractIT extends AbstractMySqlIntegrationTest {
         // 文書用アドレス（RFC 5737）。外部 DNS の有無で結果が変わらないようにする
         body.put("url", "https://203.0.113.10/w2webhook/receive");
         body.put("description", "契約テスト用");
-        // retryDelivery のentity由来scope認可テストで実HTTP呼び出しが発生しうるため、
-        // Service内自己呼び出し（@Async self-invocation）で同期実行された場合の待ち時間を短く抑える
         body.put("timeoutMs", 2000);
         body.put("eventTypes", List.of());
         return body;

@@ -6,6 +6,9 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.webhook.WebhookErrorCode;
 import com.mannschaft.app.webhook.entity.IncomingWebhookTokenEntity;
 import com.mannschaft.app.webhook.repository.IncomingWebhookTokenRepository;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -44,7 +47,8 @@ public class IncomingWebhookService {
     public record CreateIncomingWebhookRequest(
             String scopeType,
             Long scopeId,
-            String name,
+            @NotNull @Pattern(regexp = WebhookInputLimits.NOT_BLANK, message = "名前を空にすることはできません")
+            @Size(max = WebhookInputLimits.NAME_MAX) String name,
             String description,
             List<String> allowedIps
     ) {}

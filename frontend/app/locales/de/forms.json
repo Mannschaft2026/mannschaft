@@ -5,6 +5,7 @@
     "submission_count": "Einreichungen: {count}",
     "submission_count_target": "Einreichungen: {count} / {target}",
     "deadline_value": "Frist: {date}",
+    "deadline_passed": "Frist abgelaufen",
     "empty": "Keine veröffentlichten Formulare",
     "my_submissions": "Meine Einreichungen",
     "templates_title": "Formularvorlagen",
@@ -32,8 +33,27 @@
       "edit_title": "Antwort bearbeiten",
       "submit_title": "Antwort einreichen",
       "select": "Bitte auswählen",
-      "submit_now": "Sofort einreichen",
-      "submit": "Einreichen"
+      "submit": "Einreichen",
+      "save_draft": "Entwurf speichern",
+      "draft_saved": "Entwurf wurde gespeichert",
+      "deadline_passed_new": "Die Frist ist abgelaufen. Eine neue Antwort ist nicht möglich",
+      "deadline_closed": "Die Frist ist abgelaufen. Speichern und Einreichen sind nicht mehr möglich. Ihre Eingaben bleiben auf diesem Bildschirm erhalten",
+      "deadline_closed_submit": "Die Frist ist abgelaufen. Einreichen ist nicht mehr möglich. Sie können den Entwurf weiterhin speichern",
+      "publication_closed": "Das Formular ist geschlossen. Speichern und Einreichen sind nicht mehr möglich. Ihre Eingaben bleiben auf diesem Bildschirm erhalten",
+      "publication_closed_submit": "Das Formular ist geschlossen. Einreichen ist nicht mehr möglich. Sie können den Entwurf weiterhin speichern",
+      "draft_resumed": "Ihre gespeicherte Antwort wird zum Weiterbearbeiten angezeigt",
+      "draft_kept": "Noch nicht eingereicht. Ihr Entwurf bleibt erhalten, bitte versuchen Sie es erneut",
+      "draft_search_failed": "Es konnte nicht geprüft werden, ob ein Entwurf vorhanden ist. Bitte versuchen Sie es erneut",
+      "submission_limit_reached": "Die maximale Anzahl an Einreichungen ist erreicht",
+      "submit_unknown": "Die Einreichung konnte nicht bestätigt werden. Prüfen Sie den Status unter Ihren Einreichungen",
+      "checkbox_required": "Bitte setzen Sie das Häkchen bei „{label}“",
+      "multi_value_unreadable": "Die gespeicherte Antwort kann nicht gelesen werden: {value} (eine neue Auswahl ersetzt sie)",
+      "options_unavailable": "Die Auswahlmöglichkeiten dieses Feldes können nicht angezeigt werden. Bitte wenden Sie sich an die Formularverwaltung",
+      "already_submitted": "Bereits eingereicht. Prüfen Sie es in Ihrer Einreichungsliste.",
+      "update_locked": "Die Einreichung wurde genehmigt oder abgelehnt und kann nicht mehr geändert werden. Ihre Eingaben bleiben auf diesem Bildschirm.",
+      "retry_unverified": "Nicht gespeichert, weil nicht geprüft werden konnte, ob das vorige Speichern angekommen ist. Versuchen Sie es bei bestehender Verbindung erneut.",
+      "other_draft": "Es gibt einen Entwurf, der auf einem anderen Bildschirm erstellt wurde. Öffnen Sie ihn über die Liste.",
+      "save_unverified": "Nicht gespeichert, weil der Status des Entwurfs nicht geprüft werden konnte. Ihre Eingaben bleiben erhalten. Versuchen Sie es erneut."
     },
     "submission": {
       "user": "Benutzer #{id}",
@@ -48,7 +68,19 @@
       "approve": "Genehmigen",
       "reject": "Ablehnen",
       "return": "Zur Überarbeitung zurückgeben",
-      "empty": "Keine Einreichungen"
+      "empty": "Keine Einreichungen",
+      "list_title": "Einreichungen zu „{name}“",
+      "detail_title": "Details der Einreichung",
+      "view_detail": "Details der Einreichung ansehen",
+      "load_failed": "Die Einreichung konnte nicht geladen werden",
+      "approve_confirm": "Diese Einreichung genehmigen?",
+      "reject_confirm": "Diese Einreichung ablehnen? Die Ablehnung ist endgültig und kann nicht rückgängig gemacht werden. Soll die Antwort überarbeitet werden, nutzen Sie „Zur Überarbeitung zurückgeben“",
+      "return_confirm": "Diese Einreichung zur Überarbeitung zurückgeben? Die Antwort kann dann geändert und erneut eingereicht werden",
+      "return_confirm_closed": "Diese Einreichung zur Überarbeitung zurückgeben? Die Annahme ist beendet, daher kann sie nicht erneut eingereicht werden",
+      "deleted_template": "Gelöschtes Formular",
+      "checked": "Angekreuzt",
+      "unchecked": "Nicht angekreuzt",
+      "delete_not_draft": "Dies ist kein Entwurf mehr und kann nicht gelöscht werden. Die Liste wurde neu geladen."
     },
     "submission_status": {
       "DRAFT": "Entwurf",
@@ -67,7 +99,12 @@
       "deleted": "Vorlage wurde gelöscht",
       "publish": "Veröffentlichen",
       "close": "Formular beenden",
-      "empty": "Keine Formularvorlagen"
+      "empty": "Keine Formularvorlagen",
+      "publish_confirm": "Dieses Formular veröffentlichen? Danach werden Antworten angenommen. Nach der Veröffentlichung kann es nicht mehr bearbeitet werden (zum Korrigieren neu erstellen).",
+      "close_confirm": "Dieses Formular beenden? Neue Antworten werden dann nicht mehr angenommen",
+      "view_submissions": "Einreichungen ansehen",
+      "locked_note": "Nach Veröffentlichung nicht editierbar",
+      "publish_confirm_deadline_passed": "Die Frist ist abgelaufen, Antworten sind nicht möglich."
     },
     "template_status": {
       "DRAFT": "Entwurf",
@@ -93,7 +130,22 @@
       "field_label": "Beschriftung",
       "required": "Pflichtfeld",
       "placeholder": "Platzhalter",
-      "no_fields": "Keine Felder hinzugefügt"
+      "no_fields": "Keine Felder hinzugefügt",
+      "options": "Auswahlmöglichkeiten",
+      "add_option": "Auswahl hinzufügen",
+      "option_label": "Auswahl {number}",
+      "remove_option": "Auswahl {number} löschen",
+      "options_empty": "Geben Sie mindestens eine Auswahlmöglichkeit ein",
+      "options_blank": "Es gibt leere Auswahlmöglichkeiten",
+      "options_duplicate": "Einige Auswahlmöglichkeiten kommen doppelt vor",
+      "options_broken": "Die gespeicherten Auswahlmöglichkeiten können nicht gelesen werden. Bitte geben Sie sie neu ein",
+      "remove_field": "Feld {number} löschen",
+      "target_count_hint": "Leer lassen, um kein Ziel festzulegen",
+      "max_per_user_hint": "Leer lassen für unbegrenzt",
+      "label_required": "Bitte eine Bezeichnung eingeben",
+      "key_required": "Bitte einen Feldschlüssel eingeben",
+      "key_duplicate": "Der Feldschlüssel ist doppelt vorhanden",
+      "field_type": "Feldtyp"
     },
     "field_type": {
       "TEXT": "Text",
@@ -102,7 +154,31 @@
       "DATE": "Datum",
       "SELECT": "Auswahl",
       "CHECKBOX": "Kontrollkästchen",
-      "FILE": "Datei"
+      "FILE": "Datei",
+      "MULTI_SELECT": "Mehrfachauswahl",
+      "RADIO": "Optionsfelder",
+      "SIGNATURE": "Unterschrift",
+      "SEAL": "Stempel",
+      "LABEL": "Überschrift"
+    },
+    "back_to_templates": "Zurück zur Vorlagenverwaltung",
+    "file": {
+      "choose": "Datei auswählen",
+      "hint": "PDF, JPEG, PNG, GIF oder WebP (bis 10 MB)",
+      "too_large": "Die Datei darf höchstens 10 MB groß sein",
+      "invalid_type": "Bitte wählen Sie eine PDF-, JPEG-, PNG-, GIF- oder WebP-Datei",
+      "signature_hint": "PNG (bis 500 KB)",
+      "signature_too_large": "Das Unterschriftsbild darf höchstens 500 KB groß sein",
+      "signature_invalid_type": "Bitte wählen Sie für das Unterschriftsbild eine PNG-Datei",
+      "empty": "Leere Dateien (0 Byte) können nicht angehängt werden. Wählen Sie eine Datei mit Inhalt",
+      "upload_failed": "Die Datei konnte nicht hochgeladen werden. Bitte versuchen Sie es erneut",
+      "remove": "Entfernen",
+      "replace": "Ersetzen",
+      "attached": "Angehängte Datei: {name}"
+    },
+    "network": {
+      "title": "Keine Verbindung möglich",
+      "detail": "Ihre Eingaben sind noch da. Prüfen Sie die Verbindung und versuchen Sie es erneut."
     }
   }
 }

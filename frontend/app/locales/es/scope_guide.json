@@ -61,6 +61,7 @@
       "MANAGE_FILES": "Los miembros pueden gestionar los archivos compartidos.",
       "MANAGE_POSTS": "Los miembros pueden publicar y editar sus propias publicaciones sin este permiso. Solo añade eliminar y fijar publicaciones de otras personas cuando se concede a los administradores adjuntos.",
       "note": "Los permisos se pueden cambiar más adelante. Para una explicación detallada de las funciones y los precios, consulta",
+      "note_closed": "Los permisos se pueden cambiar más adelante. Para una explicación detallada de las funciones, consulta",
       "guideLink": "la guía y los límites",
       "later": "Decidir más tarde",
       "save": "Empezar con esta configuración",

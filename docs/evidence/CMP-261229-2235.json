@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261229-2235",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 6839,
+    "sha": "1505766d180cff6657ea6edca7f689caeb356391"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "証拠 JSON が implementation.taskListGateBodyWaiver で申告し、照合の条件をすべて満たすときだけ、理由が CMP-ID の数だけの Task-List PR Gate の failure を判定から除き、完了証拠が合格する（旧方式の check run・現行の commit status）",
+      "tests": [
+        {
+          "name": "CMP-261229-2235 正: #6161 型（理由が CMP-ID の数だけの failure）を申告すれば、照合して判定から除き、完了証拠が合格する",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "CMP-261229-2235 正: 現行の commit status（公式ゲート・不合格: CMP-ID の数）でも、申告した status を照合して除く",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "理由が別の failure（台帳の登録・構造・完了証拠そのもの・検査中の例外・余計な文）は、申告しても除かない",
+      "tests": [
+        {
+          "name": "CMP-261229-2235 負: 理由が別の failure（台帳の登録・構造・完了証拠そのもの・例外）は申告しても除かない",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "同じ head SHA のほかの check に failure があれば、ゲートの failure を除いても拒否する",
+      "tests": [
+        {
+          "name": "CMP-261229-2235 負: 他の check が failure なら、ゲートの failure を除いても拒否する",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "CMP-261229-2235 検分7: 境界（status と check run の両方が failure、マージ時点で実行中の後続の failure、found 0）",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "申告が無ければ、今までどおり拒否する",
+      "tests": [
+        {
+          "name": "CMP-261229-2235 負: 申告が無ければ除かず、除いた記録の値は申告が無い証拠では受け付けない",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "申告した check run・status の ID が違う（存在しない・別の記録・マージ時点の最新でない・別 head・マージ後・ゲートの照合結果と不一致）なら除かない",
+      "tests": [
+        {
+          "name": "CMP-261229-2235 負: 申告の check run ID が違う（別の記録・マージ時点の最新でない・存在しない）なら除かない",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "CMP-261229-2235 検分3: 申告した ID がゲートの照合した記録と違う証拠は、同じ実装PRでも受け付けない",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "申告の理由は空にできず、形（ID の欠落・両方・不正な値・未知のキー）が不正なら拒否する",
+      "tests": [
+        {
+          "name": "CMP-261229-2235 負: 申告の形（理由が空・ID が無い・両方ある・余計な値）は拒否する",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "直前の公式ゲートの結果が実装 PR 自身の success でなければ除かない（先に出ていた登録の不合格・別 PR の合格・結果なし）",
+      "tests": [
+        {
+          "name": "CMP-261229-2235 検分1: 先に出ていた別の理由の不合格を、CMP-ID の数の不合格で隠させない（直前の公式の結果が success であることを求める）",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "CMP-261229-2235 再検分1: 根拠にする直前の success は、実装PRの番号の合格の文言のときだけ使う（同じ head SHA で開き直した別PRの合格では代えない）",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "申告した記録を公式 run・最新試行のジョブ・ステップの時刻・failure の annotation と突き合わせ、合わなければ除かない",
+      "tests": [
+        {
+          "name": "CMP-261229-2235 負: 理由が別の failure（台帳の登録・構造・完了証拠そのもの・例外）は申告しても除かない",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "CMP-261229-2235 検分2: 公式ジョブの failure の annotation が記録の理由と一致しなければ除かない（理由だけを書き換えた記録の偽造）",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "ゲートの workflow は、申告があるときだけ公式 run・ジョブ・annotation を取得して照合し、照合結果を要約と照合情報に渡す。照合する文言は workflow の文言と同期している",
+      "tests": [
+        {
+          "name": "CMP-261229-2235 W: ゲートの workflow は申告があるときだけ公式 run・ジョブを取得して照合し、照合結果だけを要約に渡す",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "CMP-261229-2235 検分6: 例外が照合する文言を workflow が出している（文言の同期）",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "docs/development/completion-evidence.md に例外の節（理由・照合の条件・対象を限る理由・除かないもの・残る危険）を足す",
+      "tests": [
+        {
+          "name": "CMP-ID の数だけで不合格になった Task-List PR Gate の除外（CMP-261229-2235）",
+          "evidence": "docs/development/completion-evidence.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52599770661
+    },
+    {
+      "runId": 52599770614
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6839"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "開発ハーネス（完了証拠の検査器と台帳ゲートの workflow）だけの変更で、画面・API の挙動を変えない。実際のゲートでの動作は、この例外を使う CMP-261216-1823 の完了証拠の台帳 PR で確かめる"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "開発ハーネスだけの変更で、利用者の導線を変えない"
+    }
+  },
+  "regressions": []
+}

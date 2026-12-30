@@ -25,6 +25,8 @@
       "dialog_create_title": "유지보수 일정 만들기",
       "mode_read_only": "읽기 전용",
       "mode_maintenance": "전체 유지보수",
+      "mode_read_only_description": "이용자는 열람만 할 수 있고 등록이나 변경은 할 수 없습니다.",
+      "mode_maintenance_description": "이용자는 서비스를 사용할 수 없습니다. 시스템 관리 화면은 일부를 제외하고 사용할 수 있습니다.",
       "status_scheduled": "예정",
       "status_active": "진행 중",
       "status_completed": "완료",
