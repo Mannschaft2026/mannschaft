@@ -33,6 +33,8 @@ import { waitForHydration } from '../helpers/wait'
  *   この検証環境に R2 互換ストレージとストレージ ACL 台帳の行が無く用意できないため見ない）。
  * - T9 の番人台帳で「要確認」のまま入った文言（印鑑の押印履歴の WORKFLOW・サポート閲覧の使い方の limits・フォームの検証文言）が
  *   閉鎖中に範囲内の画面で描画されるか。
+ * - 横断検索（/search・ヘッダの検索候補・GET /api/v1/search。T14）: 開放中に出る共有ファイルが、閉鎖中は件数・結果・typeCounts の
+ *   キー・「ファイル」タブ・結果カード・候補のどれにも出ず、?type=FILE の直打ちでも FILE で検索しない（PR #6831）。
  * - ロール横断: 権限あり（管理者）／権限なし（一般メンバー）／他テナント／未ログインで、画面の表示と URL 直打ちを踏む。
  *
  * 【前提】seed-e2e-data.js 投入済み（e2e-operator / e2e-admin / e2e-user / e2e-dummy-6 / e2e-dummy-11、
@@ -41,7 +43,8 @@ import { waitForHydration } from '../helpers/wait'
  * API を使うのはログイン・フラグの切り替え・前提データ（権限グループ・割当・添付のファイル行）の用意と後始末・認可境界の直送・
  * 状態の確認だけ。画面の判定は DOM とブラウザが出した要求で行う。
  * この spec が作るデータ（名前が `A47R-<実行ID>` の権限グループ・その割当、`A47R-<実行ID>` の共有フォルダ・ファイル行と
- * 活動記録 1 の添付の参照）は終了時に片付ける。添付のファイル行は MySQL へ直接入れる（`docker exec`。この検証環境に
+ * 活動記録 1 の添付の参照、横断検索用の `A47R-<実行ID>-search-folder` とその共有ファイル 1 件、その検索語の検索履歴）は
+ * 終了時に片付ける。添付のファイル行は MySQL へ直接入れる（`docker exec`。この検証環境に
  * R2 互換ストレージが無く、アップロード API を通せないため）。
  *
  * 範囲外の語の検査（wordsIn）は expect.soft にする。見つかった文言は欠陥として報告し、後段の確認（権限グループの前提データなど）は
@@ -1558,5 +1561,285 @@ test('A47R-18 開放中（対照）: 同じ画面に範囲外のモジュール�
       guide.getByText('有料になるのはどんなときですか？'),
       '開放中は料金の Q&A',
     ).toBeVisible()
+  })
+})
+
+// ===========================================================================
+// 横断検索（T14。PR #6831）。開放中に共有ファイルが出ることを確かめてから閉じる（前段の前提データを後段が使うので serial）
+// ===========================================================================
+
+/** 検索語。ngram の BOOLEAN MODE で演算子にならないよう英数字だけにする（RUN の `-` は除外演算子になる）。 */
+const SEARCH_WORD = `${RUN.replace(/-/g, '')}kensaku`
+const SEARCH_FILE_NAME = `${SEARCH_WORD}.pdf`
+
+interface SearchApiResult {
+  status: number
+  view: string | undefined
+  cacheControl: string | undefined
+  typeCounts: Record<string, number>
+  fileResults: { id: number; title: string }[]
+  total: number
+}
+
+async function searchApi(
+  req: APIRequestContext,
+  params: Record<string, string>,
+): Promise<SearchApiResult> {
+  const res = await req.get(`${API}/api/v1/search?${new URLSearchParams(params).toString()}`)
+  const status = res.status()
+  if (status !== 200)
+    return {
+      status,
+      view: undefined,
+      cacheControl: undefined,
+      typeCounts: {},
+      fileResults: [],
+      total: 0,
+    }
+  const body = (await res.json()) as {
+    data: {
+      results: { type: string; id: number; title: string }[]
+      typeCounts: Record<string, number>
+    }
+    meta: { total: number }
+  }
+  return {
+    status,
+    view: res.headers()[VIEW_HEADER.toLowerCase()],
+    cacheControl: res.headers()['cache-control'],
+    typeCounts: body.data.typeCounts,
+    fileResults: body.data.results.filter((r) => r.type === 'FILE'),
+    total: body.meta.total,
+  }
+}
+
+interface SearchFixture {
+  folderId: number
+  fileId: number
+}
+
+/** チーム fc-u-18 の共有フォルダに、最低可視ロール・個別権限なしの共有ファイルを 1 件入れる（MySQL 直。理由は冒頭の注記）。 */
+function createSearchFixture(): SearchFixture {
+  const folderId = Number(
+    sql(
+      `INSERT INTO shared_folders (scope_type, team_id, name, created_by, created_at, updated_at)
+     VALUES ('TEAM', ${TEAM_ID}, '${RUN}-search-folder', 4, NOW(6), NOW(6)); SELECT LAST_INSERT_ID();`,
+    ),
+  )
+  const fileId = Number(
+    sql(
+      `INSERT INTO shared_files (folder_id, name, file_key, file_size, content_type, created_by, created_at, updated_at)
+     VALUES (${folderId}, '${SEARCH_FILE_NAME}', 'e2e/${RUN}/search', 1024, 'application/pdf', 4, NOW(6), NOW(6));
+     SELECT LAST_INSERT_ID();`,
+    ),
+  )
+  return { folderId, fileId }
+}
+
+function removeSearchFixture(f: SearchFixture): void {
+  sql(`DELETE FROM shared_files WHERE id = ${f.fileId} AND name = '${SEARCH_FILE_NAME}';`)
+  sql(`DELETE FROM shared_folders WHERE id = ${f.folderId} AND name = '${RUN}-search-folder';`)
+}
+
+test.describe('横断検索の範囲外の種別（ファイル共有。T14）', () => {
+  test.describe.configure({ mode: 'serial' })
+
+  let fixture: SearchFixture | undefined
+
+  test.beforeAll(() => {
+    fixture = createSearchFixture()
+  })
+
+  test.afterAll(async ({ browser }) => {
+    if (fixture) removeSearchFixture(fixture)
+    // 検索画面の検索で本人の履歴に残った検索語（SEARCH_WORD）だけを消す（他の履歴は残す）
+    for (const account of [ADMIN, MEMBER, ORG_MEMBER, OTHER]) {
+      await withApi(browser, account, async (req) => {
+        const res = await req.get(`${API}/api/v1/search/recent`)
+        expect(res.status(), `${account.label}: 検索履歴の一覧`).toBe(200)
+        const rows = ((await res.json()) as { data: { id: number; query: string }[] }).data
+        for (const row of rows.filter((r) => r.query === SEARCH_WORD)) {
+          const del = await req.delete(`${API}/api/v1/search/recent/${row.id}`)
+          expect(del.status(), `${account.label}: 検索履歴 ${row.id} の削除`).toBeLessThan(300)
+        }
+      })
+    }
+  })
+
+  test('A47R-20 開放中（対照）: 共有ファイルが検索 API・検索画面の「ファイル」タブと結果に出る（権限あり・一般メンバー）。他テナントには出ない', async ({
+    browser,
+  }) => {
+    await setClosureOpen(browser, true)
+    const fileId = fixture!.fileId
+    for (const account of [ADMIN, MEMBER]) {
+      await withApi(browser, account, async (req) => {
+        const all = await searchApi(req, { q: SEARCH_WORD })
+        expect(all.status, `${account.label}: 検索 API`).toBe(200)
+        expect(all.view, `${account.label}: 表示版`).toBe('OPEN')
+        expect(all.typeCounts.FILE, `${account.label}: FILE の件数`).toBe(1)
+        expect(
+          all.fileResults.map((r) => r.id),
+          `${account.label}: FILE の結果`,
+        ).toEqual([fileId])
+        const detail = await searchApi(req, { q: SEARCH_WORD, type: 'FILE' })
+        expect(detail.total, `${account.label}: type=FILE の総件数`).toBe(1)
+        expect(detail.fileResults.map((r) => r.id)).toEqual([fileId])
+      })
+    }
+    await withApi(browser, OTHER, async (req) => {
+      const all = await searchApi(req, { q: SEARCH_WORD })
+      expect(all.status, '他テナント: 検索 API').toBe(200)
+      expect(all.typeCounts.FILE ?? 0, '他テナント: 開放中も FILE は 0 件').toBe(0)
+      expect(all.fileResults, '他テナント: 開放中も FILE の結果なし').toEqual([])
+    })
+    await withPage(browser, ADMIN, async ({ page }) => {
+      await open(page, `/search?q=${SEARCH_WORD}`)
+      await expect(
+        page.getByTestId('global-search-tab-FILE'),
+        '開放中は「ファイル」タブ',
+      ).toBeVisible()
+      await expect(
+        page.getByTestId(`global-search-result-FILE-${fileId}`),
+        '開放中はファイルの結果カード',
+      ).toBeVisible()
+      await expect(page.locator('main').getByText(SEARCH_FILE_NAME).first()).toBeVisible()
+    })
+  })
+
+  test('A47R-21 閉鎖中・検索 API: 共有ファイルの件数・結果・typeCounts のキーが無く、type=FILE は 0 件（権限あり・一般メンバー・他テナント・未ログイン）', async ({
+    browser,
+  }) => {
+    await setClosureOpen(browser, false)
+    for (const account of [ADMIN, MEMBER, ORG_MEMBER, OTHER]) {
+      await withApi(browser, account, async (req) => {
+        const all = await searchApi(req, { q: SEARCH_WORD })
+        expect(all.status, `${account.label}: 検索 API`).toBe(200)
+        expect(all.view, `${account.label}: 表示版`).toBe('CLOSED')
+        expect(all.cacheControl ?? '', `${account.label}: no-store`).toContain('no-store')
+        expect(
+          Object.keys(all.typeCounts),
+          `${account.label}: typeCounts に FILE のキーが無い`,
+        ).not.toContain('FILE')
+        expect(all.fileResults, `${account.label}: FILE の結果なし`).toEqual([])
+        const detail = await searchApi(req, { q: SEARCH_WORD, type: 'FILE' })
+        expect(detail.status, `${account.label}: type=FILE は 400 にしない`).toBe(200)
+        expect(detail.total, `${account.label}: type=FILE の総件数は 0`).toBe(0)
+        expect(detail.fileResults, `${account.label}: type=FILE の結果なし`).toEqual([])
+        expect(Object.keys(detail.typeCounts)).not.toContain('FILE')
+        const sug = await req.get(
+          `${API}/api/v1/search/suggestions?${new URLSearchParams({ q: SEARCH_WORD }).toString()}`,
+        )
+        expect(sug.status(), `${account.label}: サジェスト API`).toBe(200)
+        const items = (
+          (await sug.json()) as { data: { suggestions: { type: string; text: string }[] } }
+        ).data.suggestions
+        expect(
+          items.filter((i) => i.type === 'FILE' || i.text.includes(SEARCH_FILE_NAME)),
+          `${account.label}: サジェストにファイルが無い`,
+        ).toEqual([])
+      })
+    }
+    const anon = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+    try {
+      const res = await anon.request.get(`${API}/api/v1/search?q=${SEARCH_WORD}&type=FILE`)
+      expect(res.status(), '未ログイン: 検索 API は 401').toBe(401)
+    } finally {
+      await anon.close()
+    }
+  })
+
+  test('A47R-22 閉鎖中・検索画面: 「ファイル」タブ・結果が出ず、?type=FILE の直打ちでも FILE で検索しない。ヘッダの検索候補にもファイルが出ない（ロール横断）', async ({
+    browser,
+  }) => {
+    await setClosureOpen(browser, false)
+    for (const account of [ADMIN, MEMBER, OTHER]) {
+      await withPage(browser, account, async ({ page }) => {
+        const searchQueries: string[] = []
+        page.on('request', (r) => {
+          const u = new URL(r.url())
+          if (u.pathname === '/api/v1/search') searchQueries.push(u.search)
+        })
+        const main = page.locator('main')
+
+        // 検索語だけ: 概要ビューに「ファイル」タブ・ファイルの結果・ファイル名が無い
+        await open(page, `/search?q=${SEARCH_WORD}`)
+        await expect(
+          page.getByTestId('global-search-tab-ALL'),
+          `${account.label}: 検索が終わって種別タブが出る`,
+        ).toBeVisible()
+        await page.waitForLoadState('networkidle')
+        await expect(
+          page.getByTestId('global-search-tab-FILE'),
+          `${account.label}: 「ファイル」タブなし`,
+        ).toHaveCount(0)
+        await expect(
+          page.locator('[data-testid^="global-search-result-FILE-"]'),
+          `${account.label}: ファイルの結果カードなし`,
+        ).toHaveCount(0)
+        await expect(
+          main.getByText(SEARCH_FILE_NAME),
+          `${account.label}: ファイル名なし`,
+        ).toHaveCount(0)
+
+        // ?type=FILE の直打ち: FILE で検索せず、ファイルの結果もタブも出ない
+        searchQueries.length = 0
+        await open(page, `/search?q=${SEARCH_WORD}&type=FILE`)
+        await page.waitForLoadState('networkidle')
+        await expect(
+          page.getByTestId('global-search-tab-FILE'),
+          `${account.label}: 直打ちでもタブなし`,
+        ).toHaveCount(0)
+        await expect(
+          page.locator('[data-testid^="global-search-result-FILE-"]'),
+          `${account.label}: 直打ちでも結果カードなし`,
+        ).toHaveCount(0)
+        await expect(
+          main.getByText(SEARCH_FILE_NAME),
+          `${account.label}: 直打ちでもファイル名なし`,
+        ).toHaveCount(0)
+        expect(
+          searchQueries.filter((s) =>
+            new URLSearchParams(s).get('type')?.split(',').includes('FILE'),
+          ),
+          `${account.label}: type=FILE の検索要求を出さない`,
+        ).toEqual([])
+        console.log(
+          `A47R-22 ${account.label} type=FILE 直打ち -> ${new URL(page.url()).search} 要求=${JSON.stringify(searchQueries)}`,
+        )
+
+        // ヘッダの検索候補（デスクトップ幅）: 候補にファイルの種別・ファイル名が出ない
+        const input = page.getByTestId('header-search-input')
+        await expect(input, `${account.label}: ヘッダの検索欄`).toBeVisible()
+        const suggest = page.waitForResponse(
+          (r) => new URL(r.url()).pathname === '/api/v1/search/suggestions',
+        )
+        await input.fill(SEARCH_WORD)
+        const sres = await suggest
+        expect(sres.status(), `${account.label}: 候補の取得`).toBe(200)
+        const items = (
+          (await sres.json()) as { data: { suggestions: { type: string; text: string }[] } }
+        ).data.suggestions
+        console.log(`A47R-22 ${account.label} ヘッダの候補=${JSON.stringify(items)}`)
+        expect(
+          items.filter((i) => i.type === 'FILE' || i.text.includes(SEARCH_FILE_NAME)),
+          `${account.label}: 候補の応答にファイルが無い`,
+        ).toEqual([])
+        // 直前の検索が本人の履歴に残るので、候補には検索語（KEYWORD）が出る。候補 UI が描画されたうえでファイルが無いことを見る
+        expect(
+          items.some((i) => i.type === 'KEYWORD' && i.text === SEARCH_WORD),
+          `${account.label}: 候補に検索語が出る`,
+        ).toBe(true)
+        const list = page.getByTestId('header-search-suggestions')
+        await expect(list.getByText(SEARCH_WORD).first(), `${account.label}: 候補 UI`).toBeVisible()
+        await expect(
+          list.getByText('ファイル', { exact: true }),
+          `${account.label}: 候補にファイルの種別なし`,
+        ).toHaveCount(0)
+        await expect(
+          list.getByText(SEARCH_FILE_NAME),
+          `${account.label}: 候補にファイル名なし`,
+        ).toHaveCount(0)
+      })
+    }
   })
 })
