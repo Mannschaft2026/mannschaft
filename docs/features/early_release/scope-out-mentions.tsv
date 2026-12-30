@@ -552,6 +552,8 @@
 動的キー	utils/resolveApiErrorMessage.ts ${tournamentKey}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	utils/resolveApiErrorMessage.ts ${unresolvedKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 BE印漏れ	NotificationType ADMIN_SUCCESSION_FORCED	範囲内の印で名前に範囲外の語 SUCCESSION	1	管理者の強制交代（チーム・組織の管理者の後継。範囲内の USER 種別）で、範囲外の succession パッケージ（引継ぎの封印）とは別。NotificationTypeExtendedScopeTest でも範囲内
+BE印漏れ	PermissionExtendedScope MANAGE_CHAT	範囲内・範囲外のどちらにも無い	1	要確認: BE の分類表の印を確かめる
+BE印漏れ	PermissionExtendedScope MANAGE_TIMETABLE	範囲内・範囲外のどちらにも無い	1	要確認: BE の分類表の印を確かめる
 BE印漏れ	WidgetKey TIMETABLE_NOTES	範囲内の印で名前に範囲外の語 TIMETABLE	1	名前に反して FE「クイックメモ」（範囲内の quickmemo）に対応するため範囲内（WidgetKey の注記・WidgetKeyExtendedScopeTest と同じ）
 権限名参照	admin/service/AdminBusinessAlertService.java: MANAGE_RESERVATIONS	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
 権限名参照	common/TeamRecipientAccessQuery.java: SERVE_AS_STAFF	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
