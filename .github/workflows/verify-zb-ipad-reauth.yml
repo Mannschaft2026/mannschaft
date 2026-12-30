@@ -97,7 +97,15 @@ jobs:
           set -euo pipefail
           gen() { openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
           jwt="$(gen 64)"; log_token="$(gen 40)"
-          user_pw="Zb-$(gen 14)-7q"; op_a_pw="Zb-$(gen 14)-8r"; op_b_pw="Zb-$(gen 14)-9s"
+          # 利用者は iPad で手打ちするので「英単語2つ＋数字4桁」（例: bear-wave-4827）。
+          # 紛らわしい l/1/O/0 は使わない（語に l・o を含めず、数字は 2〜9）。
+          # パスワードポリシー（8文字以上・小文字/数字/記号の3種）を満たす。値は実行ごとにランダム。
+          words=(bear cat duck fish tree sky sun rain star wind kite cake mint tea park desk map hat cup pen bus ship deer wave sand nest dart bike gate rice grape peach berry tiger zebra)
+          pick() { echo "${words[$(( $(od -An -N2 -tu2 /dev/urandom) % ${#words[@]} ))]}"; }
+          digits="$(tr -dc '2-9' < /dev/urandom | head -c 4)"
+          w1="$(pick)"; w2="$(pick)"; while [ "$w2" = "$w1" ]; do w2="$(pick)"; done
+          user_pw="${w1}-${w2}-${digits}"
+          op_a_pw="Zb-$(gen 14)-8r"; op_b_pw="Zb-$(gen 14)-9s"
           for v in "$jwt" "$log_token" "$user_pw" "$op_a_pw" "$op_b_pw"; do echo "::add-mask::$v"; done
           {
             echo "MANNSCHAFT_JWT_SECRET=$jwt"
@@ -106,9 +114,10 @@ jobs:
             echo "ZB_USER_PASSWORD=$user_pw"
             echo "ZB_OPERATOR_A_PASSWORD=$op_a_pw"
             echo "ZB_OPERATOR_B_PASSWORD=$op_b_pw"
-            echo "ZB_USER_EMAIL=zb-user-${GITHUB_RUN_ID}@test.mannschaft.local"
-            echo "ZB_OPERATOR_A_EMAIL=zb-operator-a-${GITHUB_RUN_ID}@test.mannschaft.local"
-            echo "ZB_OPERATOR_B_EMAIL=zb-operator-b-${GITHUB_RUN_ID}@test.mannschaft.local"
+            # 手打ち用に短く固定する（DB は実行ごとに新しいので重複しない）
+            echo "ZB_USER_EMAIL=ipad@zb.test"
+            echo "ZB_OPERATOR_A_EMAIL=opa@zb.test"
+            echo "ZB_OPERATOR_B_EMAIL=opb@zb.test"
           } >> "$GITHUB_ENV"
 
       - name: Set up Java 21
