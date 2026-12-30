@@ -447,7 +447,7 @@ function createAttachmentFixture(): AttachmentFixture {
      INSERT INTO shared_files (folder_id, name, file_key, file_size, content_type, created_by, created_at, updated_at)
      VALUES (@folder, '${names[1]}', 'e2e/${RUN}/1', 1024, 'image/jpeg', 4, NOW(6), NOW(6));
      SET @f1 = LAST_INSERT_ID();
-     UPDATE activity_results SET attachments = CONCAT('{"file_ids":[', @f0, ',', @f1, ']}')
+     UPDATE activity_results SET attachments = CONCAT('{"file_ids":[', @f0, ',', @f1, ']}'), updated_at = updated_at
      WHERE id = ${ACTIVITY_ID} AND title = '${ACTIVITY_TITLE}' AND attachments IS NULL;
      SET @updated = ROW_COUNT();
      COMMIT;
@@ -469,13 +469,61 @@ function removeAttachmentFixture(f: AttachmentFixture): void {
   // この実行が入れた値のままのときだけ、添付なし（seed の状態）へ戻す。別の処理が変えた値には触らない
   const restored = Number(
     sql(
-      `UPDATE activity_results SET attachments = NULL
+      `UPDATE activity_results SET attachments = NULL, updated_at = updated_at
        WHERE id = ${ACTIVITY_ID} AND attachments = CAST('${attachmentsJson(f.fileIds)}' AS JSON);
        SELECT ROW_COUNT();`,
     ),
   )
   deleteAttachmentRows(f.folderId, f.fileIds)
   expect(restored, `後始末: 活動記録 ${ACTIVITY_ID} の添付を、この実行が入れた値から戻した`).toBe(1)
+}
+
+// ---------------------------------------------------------------------------
+// 通知種別の設定行（A47R-08 の画面の保存が作る・触る行の控えと復元。MySQL 直）
+// ---------------------------------------------------------------------------
+const NOTIFICATION_PREF_COLUMNS =
+  'id, is_enabled, channel_override, in_app_enabled, push_enabled, updated_at'
+
+/** e2e-user の通知種別の設定行（id → 行の値）。 */
+function notificationPreferenceRows(): Map<number, string[]> {
+  const out = sql(
+    `SELECT ${NOTIFICATION_PREF_COLUMNS} FROM notification_type_preferences WHERE user_id = ${MEMBER_USER_ID} ORDER BY id;`,
+  )
+  const rows = new Map<number, string[]>()
+  for (const line of out === '' ? [] : out.split('\n')) {
+    const cols = line.split('\t')
+    rows.set(Number(cols[0]), cols)
+  }
+  return rows
+}
+
+function sqlValue(v: string | undefined): string {
+  return v === undefined || v === 'NULL' ? 'NULL' : `'${v.replace(/'/g, "''")}'`
+}
+
+/** 実行後に増えた行を消し、値の変わった行を実行前の値へ戻す（更新日時も戻す）。 */
+function restoreNotificationPreferenceRows(before: Map<number, string[]>): void {
+  const after = notificationPreferenceRows()
+  const added = [...after.keys()].filter((id) => !before.has(id))
+  if (added.length > 0)
+    sql(
+      `DELETE FROM notification_type_preferences WHERE user_id = ${MEMBER_USER_ID} AND id IN (${added.join(',')});`,
+    )
+  for (const [id, cols] of before) {
+    const now = after.get(id)
+    if (now && now.join('\t') === cols.join('\t')) continue
+    expect(now, `後始末: 通知種別の設定行 ${id} が残っている`).toBeDefined()
+    sql(
+      `UPDATE notification_type_preferences SET is_enabled = ${sqlValue(cols[1])}, channel_override = ${sqlValue(cols[2])},
+         in_app_enabled = ${sqlValue(cols[3])}, push_enabled = ${sqlValue(cols[4])}, updated_at = ${sqlValue(cols[5])}
+       WHERE id = ${id} AND user_id = ${MEMBER_USER_ID};`,
+    )
+  }
+  const restored = notificationPreferenceRows()
+  expect(
+    [...restored.entries()].map(([id, c]) => `${id}:${c.join(',')}`),
+    '後始末: 通知種別の設定行が実行前と同じ',
+  ).toEqual([...before.entries()].map(([id, c]) => `${id}:${c.join(',')}`))
 }
 
 // ---------------------------------------------------------------------------
@@ -962,65 +1010,71 @@ test('A47R-07 閉鎖中・管理者: チーム基本情報はタイムゾーン�
 test('A47R-08 閉鎖中・一般メンバー: 通知設定に範囲外の種別が無く、画面の保存は閉鎖の表示版で通る。範囲外を含む PUT は 403', async ({
   browser,
 }) => {
-  await withPage(browser, MEMBER, async ({ page }) => {
-    const list = page.waitForResponse(
-      (r) =>
-        new URL(r.url()).pathname === '/api/v1/notification-type-preferences' &&
-        r.request().method() === 'GET',
-    )
-    await open(page, '/settings/notifications')
-    expect((await list).headers()[VIEW_HEADER.toLowerCase()], '一覧の表示版').toBe('CLOSED')
-    const main = page.locator('main')
-    await expect(
-      main.getByText('スケジュール作成通知', { exact: true }),
-      '範囲内の種別は出る',
-    ).toBeVisible()
-    await page.waitForLoadState('networkidle')
-    for (const label of [
-      '予約確定通知',
-      '予約時間リマインド',
-      '送信 Webhook の停止',
-      'ベータ特典付与通知',
-    ]) {
+  // 画面の保存は、未設定の種別にも通知種別の設定行を作る。実行前の行を控え、終了時（失敗時も）に作った行を消し、値を戻す
+  const before = notificationPreferenceRows()
+  try {
+    await withPage(browser, MEMBER, async ({ page }) => {
+      const list = page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === '/api/v1/notification-type-preferences' &&
+          r.request().method() === 'GET',
+      )
+      await open(page, '/settings/notifications')
+      expect((await list).headers()[VIEW_HEADER.toLowerCase()], '一覧の表示版').toBe('CLOSED')
+      const main = page.locator('main')
       await expect(
-        main.getByText(label, { exact: true }),
-        `範囲外の種別「${label}」は出ない`,
-      ).toHaveCount(0)
-    }
-    expect
-      .soft(wordsIn(await main.innerText(), OUT_WORDS), '通知設定の本文に範囲外の語が無い')
-      .toEqual([])
-    const saved = page.waitForResponse(
-      (r) =>
-        new URL(r.url()).pathname === '/api/v1/notification-type-preferences' &&
-        r.request().method() === 'PUT',
-    )
-    await main.getByRole('button', { name: '設定を保存' }).click()
-    const res = await saved
-    expect(res.status(), '画面の保存').toBe(200)
-    expect(res.request().headers()[VIEW_HEADER.toLowerCase()], '保存に閉鎖の表示版を添える').toBe(
-      'CLOSED',
-    )
-    const sent = (
-      res.request().postDataJSON() as { preferences: { notificationType: string }[] }
-    ).preferences.map((p) => p.notificationType)
-    expect(
-      sent.filter((t) => /^(RESERVATION_|WEBHOOK_|BETA_PERK_|RECRUITMENT_)/.test(t)),
-      '範囲外の種別を送らない',
-    ).toEqual([])
-  })
-  await withApi(browser, MEMBER, async (req) => {
-    const res = await req.put(`${API}/api/v1/notification-type-preferences`, {
-      data: {
-        preferences: [
-          { notificationType: 'RESERVATION_CONFIRMED', channelOverride: false, isEnabled: false },
-        ],
-      },
-      headers: { [VIEW_HEADER]: 'CLOSED' },
+        main.getByText('スケジュール作成通知', { exact: true }),
+        '範囲内の種別は出る',
+      ).toBeVisible()
+      await page.waitForLoadState('networkidle')
+      for (const label of [
+        '予約確定通知',
+        '予約時間リマインド',
+        '送信 Webhook の停止',
+        'ベータ特典付与通知',
+      ]) {
+        await expect(
+          main.getByText(label, { exact: true }),
+          `範囲外の種別「${label}」は出ない`,
+        ).toHaveCount(0)
+      }
+      expect
+        .soft(wordsIn(await main.innerText(), OUT_WORDS), '通知設定の本文に範囲外の語が無い')
+        .toEqual([])
+      const saved = page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === '/api/v1/notification-type-preferences' &&
+          r.request().method() === 'PUT',
+      )
+      await main.getByRole('button', { name: '設定を保存' }).click()
+      const res = await saved
+      expect(res.status(), '画面の保存').toBe(200)
+      expect(res.request().headers()[VIEW_HEADER.toLowerCase()], '保存に閉鎖の表示版を添える').toBe(
+        'CLOSED',
+      )
+      const sent = (
+        res.request().postDataJSON() as { preferences: { notificationType: string }[] }
+      ).preferences.map((p) => p.notificationType)
+      expect(
+        sent.filter((t) => /^(RESERVATION_|WEBHOOK_|BETA_PERK_|RECRUITMENT_)/.test(t)),
+        '範囲外の種別を送らない',
+      ).toEqual([])
     })
-    expect(res.status(), '範囲外の種別を含む PUT').toBe(403)
-    expect(await errorCode(res)).toBe('FEATURE_GATE_001')
-  })
+    await withApi(browser, MEMBER, async (req) => {
+      const res = await req.put(`${API}/api/v1/notification-type-preferences`, {
+        data: {
+          preferences: [
+            { notificationType: 'RESERVATION_CONFIRMED', channelOverride: false, isEnabled: false },
+          ],
+        },
+        headers: { [VIEW_HEADER]: 'CLOSED' },
+      })
+      expect(res.status(), '範囲外の種別を含む PUT').toBe(403)
+      expect(await errorCode(res)).toBe('FEATURE_GATE_001')
+    })
+  } finally {
+    restoreNotificationPreferenceRows(before)
+  }
 })
 
 test('A47R-09a 閉鎖中・チーム管理者: 権限グループの作成ダイアログで範囲外の権限は選べず、範囲外の語を描画しない', async ({
