@@ -50,7 +50,7 @@ public class TimetablePeriodTemplateService {
     @Transactional
     public List<TimetablePeriodTemplateEntity> replaceAll(Long orgId, List<PeriodTemplateData> periods,
                                                            Long actorUserId) {
-        accessControlService.checkAdminOrAbove(actorUserId, orgId, SCOPE_ORGANIZATION);
+        accessControlService.checkAdminOrHasPermissionInScope(actorUserId, orgId, SCOPE_ORGANIZATION, "MANAGE_TIMETABLE");
         validatePeriods(periods);
 
         periodTemplateRepository.deleteByOrganizationId(orgId);
