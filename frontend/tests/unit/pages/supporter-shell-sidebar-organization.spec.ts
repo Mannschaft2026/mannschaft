@@ -214,7 +214,7 @@ describe('CMP-261226-0029: トップなどの枠のメニュー', () => {
     expect(wrapper.find('[data-testid="scope-menu-load-error"]').exists()).toBe(true)
   })
 
-  it('A-13: 登録直後に裏で権限を取り直す間は本文を作り直さない（入力中の内容を消さない）。ほかの取り直しは従来どおり読み込み表示', async () => {
+  it('A-13: 登録直後に裏で権限を取り直す間は本文を読み込み表示へ戻さず、開いているタブのページを残す。ほかの取り直しは従来どおり読み込み表示', async () => {
     const wrapper = await mounted(null)
     const page = wrapper.get('nuxt-page-stub').element
     mocks.followReloading.ref.value = true

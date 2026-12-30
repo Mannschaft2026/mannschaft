@@ -859,7 +859,7 @@ provideTeamShellContext({
 
     <!-- シェル対象ルート（8 タブ）: 永続シェルで包む -->
     <template v-else>
-      <!-- サポーター登録後の権限の取り直しは裏で行い、本文を作り直さない（入力中の内容を消さない。CMP-261226-0029 A-13） -->
+      <!-- サポーター登録後の権限の取り直しは裏で行い、本文を読み込み表示へ戻さない（開いているタブのページは残る。CMP-261226-0029 A-13） -->
       <div v-if="loading || (roleLoading && !followPermissionReloading)">
         <div class="flex justify-center px-6 py-12">
           <LoadingBounce />

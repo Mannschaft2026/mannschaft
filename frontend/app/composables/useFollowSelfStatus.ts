@@ -45,7 +45,8 @@ export function useFollowSelfStatus(api: FollowStatusApi) {
   const followPermissionSyncError = ref(false)
   /**
    * 登録後（と、権限だけの再試行）の権限の取り直しの最中か。シェルはこの間、本文を読み込み表示へ戻さない
-   * （戻すと子ページが作り直され、公開ページで入力中の内容が消える。CMP-261226-0029 A-13）。
+   * （戻すと、開いているタブのページごと作り直される。CMP-261226-0029 A-13）。ページの中身はロールの変化に従うので、
+   * トップ（ScopeDashboard）のウィジェットの一覧だけは、新しいロールの表示設定を取り直して作り直される。
    * 解除は対象にしない: 権限を失った後の本文は、従来どおり作り直して見えてよいものだけを取り直す。
    */
   const followPermissionReloading = ref(false)
@@ -149,6 +150,8 @@ export function useFollowSelfStatus(api: FollowStatusApi) {
       catch (statusError) {
         // follow 自体は成功済みのため「サポーター申請」の失敗としては扱わない。
         if (gen === scopeGen) {
+          // 登録前の NONE を残すと、ロールが付いた後のヘッダーから導線が全部消える。失敗と示し、再試行で取り直せるようにする。
+          if (seq === getSeq) followStatus.value = 'ERROR'
           handleApiError(statusError, 'フォロー状態取得')
           notification.success(t('common.scopeShell.supporter_applied'))
         }
@@ -215,7 +218,7 @@ export function useFollowSelfStatus(api: FollowStatusApi) {
     }
   }
 
-  /** 権限だけを裏で取り直す。登録後と、AC-9 の再試行導線で使う。待つ間に別スコープへ移っていたら何も反映しない。 */
+  /** 権限だけを裏で取り直す。登録後と、同期失敗の再試行で使う。待つ間に別スコープへ移っていたら何も反映しない。 */
   async function syncPermissions(
     reloadPermissions: () => Promise<PermissionReloadResult>,
   ) {
@@ -233,6 +236,21 @@ export function useFollowSelfStatus(api: FollowStatusApi) {
     }
   }
 
+  /** AC-9 の再試行導線。取り直しの最中は `followLoading` を立て、二重に走らせない。 */
+  async function retryFollowPermissionSync(
+    reloadPermissions: () => Promise<PermissionReloadResult>,
+  ) {
+    if (followLoading.value) return
+    const gen = scopeGen
+    followLoading.value = true
+    try {
+      await syncPermissions(reloadPermissions)
+    }
+    finally {
+      if (gen === scopeGen) followLoading.value = false
+    }
+  }
+
   return {
     followStatus,
     followLoading,
@@ -242,6 +260,6 @@ export function useFollowSelfStatus(api: FollowStatusApi) {
     fetchFollowStatus,
     applySupporter,
     cancelSupporter,
-    retryFollowPermissionSync: syncPermissions,
+    retryFollowPermissionSync,
   }
 }

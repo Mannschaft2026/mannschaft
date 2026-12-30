@@ -258,13 +258,89 @@ describe('useScopeFollowWiring（シェルページのフォロー結線）', ()
       expect(followApi.follow).toHaveBeenCalledTimes(1)
     })
 
-    it('状態の取得だけが失敗したときも、登録は済んでいるので権限を取り直す', async () => {
+    it('状態の取得だけが失敗したときも権限を取り直し、状態は「取得失敗」にして、再試行で APPROVED に戻る', async () => {
       apiMock.mockResolvedValue(perms('SUPPORTER'))
-      const { roleAccess, wiring } = setup(makeFollowApi({ getStatus: vi.fn().mockRejectedValue(new Error('boom')) }))
+      const getStatus = vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue({ data: { status: 'APPROVED' } })
+      const { roleAccess, wiring } = setup(makeFollowApi({ getStatus }))
 
       await wiring.applySupporter()
 
       expect(roleAccess.roleName.value).toBe('SUPPORTER')
+      expect(wiring.followStatus.value).toBe('ERROR')
+      expect(wiring.followPermissionSyncError.value).toBe(false)
+
+      await wiring.retryFollowStatus()
+
+      expect(wiring.followStatus.value).toBe('APPROVED')
+    })
+
+    it('登録後の状態の取得が失敗しても、その間に始まった新しい取得の結果を「取得失敗」で上書きしない', async () => {
+      apiMock.mockResolvedValue(perms('SUPPORTER'))
+      const late = deferred<{ data: { status: 'APPROVED' } }>()
+      const getStatus = vi.fn().mockReturnValueOnce(late.promise).mockResolvedValue({ data: { status: 'APPROVED' } })
+      const { wiring } = setup(makeFollowApi({ getStatus }))
+
+      const applying = wiring.applySupporter()
+      await vi.waitFor(() => expect(getStatus).toHaveBeenCalledTimes(1))
+      await wiring.fetchFollowStatus()
+      late.reject(new Error('A failed late'))
+      await applying
+
+      expect(wiring.followStatus.value).toBe('APPROVED')
+    })
+
+    it('登録後の状態の取得中に別スコープへ移ったら、A の失敗を B の状態へ反映しない', async () => {
+      const late = deferred<{ data: { status: 'APPROVED' } }>()
+      const { slug, wiring } = setup(makeFollowApi({ getStatus: vi.fn().mockReturnValue(late.promise) }))
+      apiMock.mockResolvedValue(perms(null))
+
+      const applying = wiring.applySupporter()
+      await nextTick()
+      slug.value = 'team-b'
+      late.reject(new Error('A failed late'))
+      await applying
+
+      expect(wiring.followStatus.value).toBe('UNKNOWN')
+      expect(handleApiErrorMock).not.toHaveBeenCalled()
+    })
+
+    it('同期失敗の再試行は、取り直しが終わるまで二重に走らせず、その間は処理中にする', async () => {
+      const pending = deferred<ReturnType<typeof perms>>()
+      apiMock.mockRejectedValueOnce(new Error('503')).mockReturnValue(pending.promise)
+      const { loadPermissionsSpy, wiring } = setup(makeFollowApi())
+      await wiring.applySupporter()
+      expect(loadPermissionsSpy).toHaveBeenCalledTimes(1)
+
+      const first = wiring.retryFollowPermissionSync()
+      const second = wiring.retryFollowPermissionSync()
+      expect(wiring.followLoading.value).toBe(true)
+      expect(loadPermissionsSpy).toHaveBeenCalledTimes(2)
+      pending.resolve(perms('SUPPORTER'))
+      await Promise.all([first, second])
+
+      expect(loadPermissionsSpy).toHaveBeenCalledTimes(2)
+      expect(wiring.followLoading.value).toBe(false)
+      expect(wiring.followPermissionSyncError.value).toBe(false)
+    })
+
+    it('同期失敗の再試行中に別スコープへ移ったら、A の完了で B の処理中を消さない', async () => {
+      const permsA = deferred<ReturnType<typeof perms>>()
+      const followB = deferred()
+      const follow = vi.fn().mockResolvedValueOnce({}).mockReturnValue(followB.promise)
+      apiMock.mockRejectedValueOnce(new Error('503')).mockReturnValueOnce(permsA.promise).mockResolvedValue(perms(null))
+      const { slug, wiring } = setup(makeFollowApi({ follow }))
+      await wiring.applySupporter()
+
+      const retrying = wiring.retryFollowPermissionSync()
+      slug.value = 'team-b'
+      expect(wiring.followLoading.value).toBe(false)
+      const applyingB = wiring.applySupporter()
+      permsA.resolve(perms('SUPPORTER'))
+      await retrying
+      expect(wiring.followLoading.value).toBe(true)
+      followB.resolve({})
+      await applyingB
+      expect(wiring.followLoading.value).toBe(false)
     })
 
     it('承認待ち（PENDING）ではロールが変わらないので、権限を取り直さない', async () => {

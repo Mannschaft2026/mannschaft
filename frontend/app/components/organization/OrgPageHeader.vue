@@ -230,6 +230,7 @@ defineExpose({ focusHeading: () => heading.value?.focus() })
               size="small"
               class="min-h-11 min-w-11 shrink-0 whitespace-nowrap"
               data-testid="follow-permission-sync-retry-button"
+              :loading="followLoading"
               @click="emit('retryFollowPermissionSync')"
             />
           </span>
@@ -276,6 +277,7 @@ defineExpose({ focusHeading: () => heading.value?.focus() })
               :label="$t('common.scopeShell.retry')"
               text
               size="small"
+              class="min-h-11 min-w-11 shrink-0 whitespace-nowrap"
               data-testid="follow-retry-button"
               @click="emit('retryFollowStatus')"
             />
