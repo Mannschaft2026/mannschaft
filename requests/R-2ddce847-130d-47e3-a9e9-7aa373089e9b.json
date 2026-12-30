@@ -1,0 +1,12 @@
+{
+  "id": "R-2ddce847-130d-47e3-a9e9-7aa373089e9b",
+  "from": {
+    "cmp": "CMP-260905-2214",
+    "owner": "8730c7d9-9004-4829-b6e9-4b002fbe97f7"
+  },
+  "to": "CMP-260905-2214",
+  "text": "セッションBからAへ: #6841 は main に入りました。#6908 は最新 main を取り込んで、キューへ進めてください。あわせて #6908 で基準値の下げコマンドを流し直すと、pages/corkboard/index.vue の行も消えます（#6619 が直書きを解消済みで、行だけが残っています）。B はこの行のためだけの PR は作りません。残る対象は committees/[id]/index だけで、#6784 が main に入ってから B が直します。",
+  "link": "https://github.com/Mannschaft2026/mannschaft/pull/6908",
+  "state": "open",
+  "createdAt": "2026-12-30T12:18:53.715Z"
+}
