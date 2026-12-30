@@ -1712,6 +1712,11 @@ const MA_FIX_SHA = '8555ecf00ba1d838a6a475eed7ced045fb6aa153';
 const MA_MAIN_HEAD = '5760ea543448054381ea3359ec099853a74e440e';
 const MA_FAILED_RUN = 52400131091;
 const MA_SUCCESS_RUN = 52752589749;
+// 修正前の main（#4957 の merge commit de7dac4de を含み、修正 8555ecf00b を含まない 8cfa1de701）の Frontend — CI の push run。
+// Install（Unit test (vitest) の useApi.errorClassification.spec.ts）と Type check が failure。
+const MA_MAIN_FAILED_RUN = 52436315785;
+const MA_MAIN_FAILED_HEAD = '8cfa1de701038fb65327cb0a5d4a0b59f70b66ec';
+const MA_IMPL_MERGE = 'de7dac4de0ea33c2dbbd27f27a1fd66e68b63d9a';
 const MA_SUITE = 141694989802;
 const MA_WORKFLOW = 266561308;
 const MA_NOW = Date.parse('2026-12-31T03:00:00Z'); // JST 2026-12-31 12:00
@@ -1724,6 +1729,7 @@ const maWaiver = (overrides = {}) => ({
   reason: '#4957 が消した旧い代理ログインを main 側のテストがまだ参照していて、Unit test (vitest) が落ちた',
   fixPr: 6614,
   fixCommitSha: MA_FIX_SHA,
+  mainFailedRunId: MA_MAIN_FAILED_RUN,
   mainSuccessRunId: MA_SUCCESS_RUN,
   approvedDate: '2026-12-31',
   approvalQuote: '#6746 後に例外',
@@ -1767,6 +1773,15 @@ const maSuccessJobs = () => [
   { id: 163000000001, run_id: MA_SUCCESS_RUN, run_attempt: 1, head_sha: MA_MAIN_HEAD, name: 'Install', conclusion: 'success' },
   { id: 163000000002, run_id: MA_SUCCESS_RUN, run_attempt: 1, head_sha: MA_MAIN_HEAD, name: 'Type check', conclusion: 'success' },
 ];
+const maMainFailedRun = (overrides = {}) => maSuccessRun({
+  id: MA_MAIN_FAILED_RUN, html_url: maRunUrl(MA_MAIN_FAILED_RUN), head_sha: MA_MAIN_FAILED_HEAD, conclusion: 'failure',
+  created_at: '2026-12-29T02:51:25Z', run_started_at: '2026-12-29T02:51:25Z',
+  ...overrides,
+});
+const maMainFailedJobs = () => [
+  { id: 162208162958, run_id: MA_MAIN_FAILED_RUN, run_attempt: 1, head_sha: MA_MAIN_FAILED_HEAD, name: 'Install', conclusion: 'failure' },
+  { id: 162208162999, run_id: MA_MAIN_FAILED_RUN, run_attempt: 1, head_sha: MA_MAIN_FAILED_HEAD, name: 'Type check', conclusion: 'failure' },
+];
 const maFixPull = (overrides = {}) => ({
   number: 6614, merged_at: '2026-12-29T07:21:21Z', merge_commit_sha: MA_FIX_SHA,
   base: { ref: 'main', repo: { full_name: MA_REPO } },
@@ -1780,23 +1795,30 @@ const maCompare = (overrides = {}) => (base, head) => {
     return value;
   }
   if (base === MA_FIX_SHA && (head === 'main' || head === MA_MAIN_HEAD)) return { status: 'ahead', ahead_by: 12, behind_by: 0 };
+  if (base === MA_IMPL_MERGE && [ 'main', MA_MAIN_HEAD, MA_MAIN_FAILED_HEAD ].includes(head)) return { status: 'ahead', ahead_by: 40, behind_by: 0 };
+  if (base === MA_FIX_SHA && head === MA_MAIN_FAILED_HEAD) return { status: 'behind', ahead_by: 0, behind_by: 33 };
   throw new Error(`compare ${key} は用意していません`);
 };
 const verifyMaster = async ({ waivers = maWaivers(), checkRuns = maCheckRuns(), failedRun = maFailedRun(), failedJobs = maFailedJobs(),
   successRun = maSuccessRun(), successJobs = maSuccessJobs(), fixPull = maFixPull(), compare = maCompare(), now = MA_NOW,
-  prNumber = 4957, headSha = MA_HEAD, mergedAt = MA_MERGED_AT } = {}) => validator.verifyMasterApprovedCheckWaivers({
-  waivers, checkRuns, repository: MA_REPO, prNumber, headSha, mergedAt, now,
+  mainFailedRun = maMainFailedRun(), mainFailedJobs = maMainFailedJobs(), compareCalls = null,
+  prNumber = 4957, headSha = MA_HEAD, mergedAt = MA_MERGED_AT, implementationMergeSha = MA_IMPL_MERGE } = {}) => validator.verifyMasterApprovedCheckWaivers({
+  waivers, checkRuns, repository: MA_REPO, prNumber, headSha, mergedAt, implementationMergeSha, now,
   getRun: async id => {
     if (id === MA_FAILED_RUN) return failedRun;
     if (id === MA_SUCCESS_RUN) return successRun;
+    if (id === MA_MAIN_FAILED_RUN) return mainFailedRun;
     throw new Error(`run ${id} を取得できません（404）`);
   },
-  listJobs: async id => id === MA_FAILED_RUN ? failedJobs : id === MA_SUCCESS_RUN ? successJobs : [],
+  listJobs: async id => id === MA_FAILED_RUN ? failedJobs : id === MA_SUCCESS_RUN ? successJobs : id === MA_MAIN_FAILED_RUN ? mainFailedJobs : [],
   getPull: async number => {
     if (number === 6614) return fixPull;
     throw new Error(`PR ${number} を取得できません（404）`);
   },
-  compareCommits: async (base, head) => compare(base, head),
+  compareCommits: async (base, head) => {
+    compareCalls?.push(`${base}...${head}`);
+    return compare(base, head);
+  },
 });
 const maEvidence = (waivers = maWaivers()) => ({
   ...evidence,
@@ -1823,7 +1845,7 @@ test('CMP-261126-2156 MA-1: 実例 #4957 の Install・Type check をマスタ�
 });
 
 test('CMP-261126-2156 MA-2: 形の検査（必須欄の欠落・空・書式違い・未知のキー・重複）で不合格', async () => {
-  const required = ['check', 'checkRunId', 'failedRunId', 'failedRunUrl', 'reason', 'fixPr', 'fixCommitSha', 'mainSuccessRunId', 'approvedDate', 'approvalQuote'];
+  const required = ['check', 'checkRunId', 'failedRunId', 'failedRunUrl', 'reason', 'fixPr', 'fixCommitSha', 'mainFailedRunId', 'mainSuccessRunId', 'approvedDate', 'approvalQuote'];
   const bad = [];
   for (const key of required) {
     const waiver = maWaiver();
@@ -1839,6 +1861,9 @@ test('CMP-261126-2156 MA-2: 形の検査（必須欄の欠落・空・書式違�
     [maWaiver({ fixPr: -1 })],
     [maWaiver({ mainSuccessRunId: 1.5 })],
     [maWaiver({ mainSuccessRunId: MA_FAILED_RUN })],
+    [maWaiver({ mainFailedRunId: MA_SUCCESS_RUN })],
+    [maWaiver({ mainFailedRunId: MA_FAILED_RUN })],
+    [maWaiver({ mainFailedRunId: 0 })],
     [maWaiver({ fixCommitSha: '8555ecf00b' })],
     [maWaiver({ failedRunUrl: maRunUrl(52400131092) })],
     [maWaiver({ failedRunUrl: `http://github.com/${MA_REPO}/actions/runs/${MA_FAILED_RUN}` })],
@@ -2006,4 +2031,93 @@ test('CMP-261126-2156 MA-11: 正本に使ってよい場面と書き方を記載
   for (const key of ['checkRunId', 'failedRunId', 'failedRunUrl', 'fixPr', 'fixCommitSha', 'mainSuccessRunId', 'approvedDate', 'approvalQuote', 'waived-master-approved']) {
     assert.ok(doc.includes(`\`${key}\``), key);
   }
+});
+
+test('CMP-261126-2156 MA-12: 修正後の main の run が実装PRの merge commit を含まない、または修正PRのマージが実装PRのマージより前なら不合格（検分1）', async () => {
+  // 再現: 修正PRが失敗 run より後・実装PRのマージより前に入り、その直後の main の run（実装PRを含まない）が success
+  const early = {
+    fixPull: maFixPull({ merged_at: '2026-12-29T00:00:00Z' }),
+    successRun: maSuccessRun({ created_at: '2026-12-29T01:00:00Z', run_started_at: '2026-12-29T01:00:00Z' }),
+  };
+  await assert.rejects(verifyMaster(early), /masterApprovedCheckWaivers/);
+  // 修正PRのマージが実装PRのマージより前なら、success run が実装を含んでいても不合格
+  await assert.rejects(verifyMaster({ fixPull: maFixPull({ merged_at: '2026-12-29T02:00:00Z' }) }), /masterApprovedCheckWaivers/);
+  // success run の head が実装PRの merge commit を含まない
+  await assert.rejects(verifyMaster({ compare: maCompare({ [`${MA_IMPL_MERGE}...${MA_MAIN_HEAD}`]: { status: 'diverged', ahead_by: 3, behind_by: 2 } }) }), /masterApprovedCheckWaivers/);
+  // 実装PRの merge commit が渡されない・不正なら照合しない
+  for (const implementationMergeSha of [undefined, '', 'de7dac4de', MA_IMPL_MERGE.toUpperCase().replace(/./, 'G')]) {
+    await assert.rejects(verifyMaster({ implementationMergeSha }), /masterApprovedCheckWaivers/, String(implementationMergeSha));
+  }
+});
+
+test('CMP-261126-2156 MA-13: 修正前の main（実装を含み修正を含まない push run）で同名のジョブが failure だったことを照合する（検分2）', async () => {
+  const runs = [
+    maMainFailedRun({ id: 1 }),
+    maMainFailedRun({ html_url: maRunUrl(1) }),
+    maMainFailedRun({ repository: { full_name: 'other/repo' } }),
+    maMainFailedRun({ head_repository: { full_name: 'fork/repo' } }),
+    maMainFailedRun({ workflow_id: 1 }),
+    maMainFailedRun({ path: '.github/workflows/other.yml' }),
+    maMainFailedRun({ head_branch: 'feature/x' }),
+    maMainFailedRun({ event: 'pull_request' }),
+    maMainFailedRun({ status: 'in_progress', conclusion: null }),
+    maMainFailedRun({ conclusion: 'success' }),
+  ];
+  for (const mainFailedRun of runs) await assert.rejects(verifyMaster({ mainFailedRun }), /masterApprovedCheckWaivers/, JSON.stringify(mainFailedRun));
+  const jobsCases = [
+    [maMainFailedJobs()[1]], // Install のジョブが無い
+    maMainFailedJobs().map(job => job.name === 'Install' ? { ...job, conclusion: 'success' } : job),
+    maMainFailedJobs().map(job => ({ ...job, run_id: 1 })),
+    maMainFailedJobs().map(job => ({ ...job, run_attempt: 2 })),
+    null,
+  ];
+  for (const mainFailedJobs of jobsCases) await assert.rejects(verifyMaster({ mainFailedJobs }), /masterApprovedCheckWaivers/, JSON.stringify(mainFailedJobs));
+  // head が実装PRの merge commit を含まない（実装より前の main の故障）
+  await assert.rejects(verifyMaster({ compare: maCompare({ [`${MA_IMPL_MERGE}...${MA_MAIN_FAILED_HEAD}`]: { status: 'behind', ahead_by: 0, behind_by: 5 } }) }), /masterApprovedCheckWaivers/);
+  // head が修正コミットをすでに含む（修正後も落ちていた別の故障）
+  await assert.rejects(verifyMaster({ compare: maCompare({ [`${MA_FIX_SHA}...${MA_MAIN_FAILED_HEAD}`]: { status: 'ahead', ahead_by: 2, behind_by: 0 } }) }), /masterApprovedCheckWaivers/);
+  await assert.rejects(verifyMaster({ compare: maCompare({ [`${MA_FIX_SHA}...${MA_MAIN_FAILED_HEAD}`]: { status: 'identical', ahead_by: 0, behind_by: 0 } }) }), /masterApprovedCheckWaivers/);
+  // 比較が失敗したら外さない
+  await assert.rejects(verifyMaster({ compare: maCompare({ [`${MA_FIX_SHA}...${MA_MAIN_FAILED_HEAD}`]: new Error('compare 404') }) }), /compare 404/);
+  // 取得できない run は外さない
+  await assert.rejects(verifyMaster({ waivers: [maWaiver({ mainFailedRunId: 999 })] }), /404|masterApprovedCheckWaivers/);
+});
+
+test('CMP-261126-2156 MA-14: コミット比較は base...head の順で、期待する組だけを問う（取り違えの検出）', async () => {
+  const calls = [];
+  await verifyMaster({ waivers: [maWaiver()], compareCalls: calls });
+  assert.deepEqual([...new Set(calls)].sort(), [
+    `${MA_FIX_SHA}...main`,
+    `${MA_FIX_SHA}...${MA_MAIN_FAILED_HEAD}`,
+    `${MA_FIX_SHA}...${MA_MAIN_HEAD}`,
+    `${MA_IMPL_MERGE}...${MA_MAIN_FAILED_HEAD}`,
+    `${MA_IMPL_MERGE}...${MA_MAIN_HEAD}`,
+  ].sort());
+  // 逆順（head...base）で問い合わせたのと同じ結果（ahead と behind が入れ替わる）なら不合格になる
+  await assert.rejects(verifyMaster({ compare: (base, head) => {
+    const r = maCompare()(base, head);
+    return r.status === 'ahead' ? { status: 'behind', ahead_by: 0, behind_by: r.ahead_by } : r.status === 'behind' ? { status: 'ahead', ahead_by: r.behind_by, behind_by: 0 } : r;
+  } }), /masterApprovedCheckWaivers/);
+  // workflow の compareCommits は、受け取った (base, head) を basehead `${base}...${head}` の順で API に渡す
+  const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
+  const line = workflow.split('\n').find(text => text.trim().startsWith('compareCommits: async (base, head) =>'));
+  assert.ok(line, 'workflow に compareCommits の配線がありません');
+  const source = line.trim().replace(/^compareCommits:\s*/, '').replace(/,$/, '');
+  const seen = [];
+  const github = { rest: { repos: { compareCommitsWithBasehead: async args => { seen.push(args); return { data: { status: 'ahead', behind_by: 0 } }; } } } };
+  const compareCommits = new Function('github', 'owner', 'repo', `return ${source};`)(github, 'o', 'r');
+  await compareCommits('BASE', 'HEAD');
+  assert.deepEqual(seen, [{ owner: 'o', repo: 'r', basehead: 'BASE...HEAD' }]);
+  // workflow は実装PRの merge commit を validator に渡す
+  assert.match(workflow, /implementationMergeSha: implementationPr\.merge_commit_sha/);
+  const cli = readFileSync(new URL('./implementation-evidence.mjs', import.meta.url), 'utf8');
+  assert.match(cli, /implementationMergeSha: pull\.merge_commit_sha/);
+  assert.match(cli, /compareCommits: \(baseRef, headRef\) => get\(`\/compare\/\$\{baseRef\}\.\.\.\$\{headRef\}`\)/);
+});
+
+test('CMP-261126-2156 MA-15: 正本の照合に、実装の merge commit を含むこと・修正前の main の故障を書いている', () => {
+  const doc = readFileSync(new URL('../docs/development/completion-evidence.md', import.meta.url), 'utf8');
+  assert.ok(doc.includes('`mainFailedRunId`'));
+  assert.ok(doc.includes('`implementationMergeSha`'));
+  assert.ok(doc.includes('"mainFailedRunId": 52436315785'));
 });
