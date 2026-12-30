@@ -19,10 +19,13 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import java.util.ArrayList;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadInfo;
+import java.lang.management.ThreadMXBean;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -47,6 +50,7 @@ class PersonalDataCoverageValidatorTest {
     }
 
     private static final List<String> FIXTURES = List.of(AlphaData.class.getName(), BetaData.class.getName());
+    private static final String[] KNOWN_CATEGORIES = {"account", "audit_logs", "chat_messages", "charts"};
     private static final String UNLOADABLE = "com.mannschaft.app.gdpr.NoSuchPersonalData";
 
     @Mock
@@ -98,28 +102,23 @@ class PersonalDataCoverageValidatorTest {
     class Run {
 
         @Test
-        @DisplayName("正常系: 全カテゴリ登録済みの場合、例外なく完了する")
-        void 正常_全カテゴリ登録済み_正常完了() {
-            given(personalDataCollector.getCategoryKeys())
-                    .willReturn(Set.of("account", "oauth", "memberships", "profiles", "payments",
-                            "charts", "chat_messages", "timeline", "audit_logs", "notifications"));
-
-            // 実際のクラスパス走査を通して例外が出ないことを確認
+        @DisplayName("正常系: 実際のクラスパス走査で既知のカテゴリが見つかる")
+        void 正常_実走査_既知のカテゴリが見つかる() {
             CategoryScan realScan = new CategoryScan(PersonalDataCoverageValidator::findCandidateClassNames);
-            assertThatCode(() -> validator(realScan).run(applicationArguments))
-                    .doesNotThrowAnyException();
+
+            assertThat(realScan.categories()).contains(KNOWN_CATEGORIES);
         }
 
         @Test
-        @DisplayName("正常系: カテゴリが少ない場合でも例外をスローしない（ERRORログのみ）")
-        void 正常_カテゴリ少ない_例外なし() {
-            // 登録済みカテゴリが少ない場合、ERRORログは出るが例外はスローしない
-            given(personalDataCollector.getCategoryKeys())
-                    .willReturn(Set.of("account"));
-
+        @DisplayName("正常系: 登録が空なら実走査で見つかったカテゴリをERRORログに出す（例外はスローしない）")
+        void 正常_登録なし_実走査のカテゴリがERROR() {
+            given(personalDataCollector.getCategoryKeys()).willReturn(Set.of());
             CategoryScan realScan = new CategoryScan(PersonalDataCoverageValidator::findCandidateClassNames);
+
             assertThatCode(() -> validator(realScan).run(applicationArguments))
                     .doesNotThrowAnyException();
+
+            assertThat(messages(Level.ERROR)).singleElement().asString().contains(KNOWN_CATEGORIES);
         }
     }
 
@@ -151,25 +150,26 @@ class PersonalDataCoverageValidatorTest {
                 await(release);
                 return FIXTURES;
             });
-            List<Throwable> failures = new ArrayList<>();
+            List<Throwable> failures = new CopyOnWriteArrayList<>();
             Thread first = new Thread(() -> validator(scan).run(applicationArguments));
             Thread second = new Thread(() -> validator(scan).run(applicationArguments));
             first.setUncaughtExceptionHandler((thread, e) -> failures.add(e));
             second.setUncaughtExceptionHandler((thread, e) -> failures.add(e));
 
             first.start();
-            await(scanning);
-            second.start();
-            // 2本目が走査中の1本目にぶつかって止まるのを待ってから、走査を先へ進める
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            while ((second.getState() == Thread.State.NEW || second.getState() == Thread.State.RUNNABLE)
-                    && System.nanoTime() < deadline) {
-                Thread.onSpinWait();
+            try {
+                await(scanning);
+                second.start();
+                // 2本目が走査中の1本目とのロック待ちに入ったのを確かめてから、走査を先へ進める
+                awaitBlockedBy(second, first);
+            } finally {
+                release.countDown();
             }
-            release.countDown();
             first.join(10_000);
             second.join(10_000);
 
+            assertThat(first.isAlive()).isFalse();
+            assertThat(second.isAlive()).isFalse();
             assertThat(failures).isEmpty();
             assertThat(scanCount).hasValue(1);
             assertThat(messages(Level.ERROR)).isEmpty();
@@ -276,6 +276,20 @@ class PersonalDataCoverageValidatorTest {
 
             assertThat(context.getBean(PersonalDataCoverageValidator.class)).isNotNull();
         }
+    }
+
+    private static void awaitBlockedBy(Thread waiting, Thread owner) throws InterruptedException {
+        ThreadMXBean threads = ManagementFactory.getThreadMXBean();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            ThreadInfo info = threads.getThreadInfo(waiting.threadId());
+            if (info != null && info.getThreadState() == Thread.State.BLOCKED
+                    && info.getLockOwnerId() == owner.threadId()) {
+                return;
+            }
+            Thread.sleep(10);
+        }
+        throw new AssertionError("2本目がロック待ち（BLOCKED）に入らなかった: " + waiting.getState());
     }
 
     private static void await(CountDownLatch latch) {
