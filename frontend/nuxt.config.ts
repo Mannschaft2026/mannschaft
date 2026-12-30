@@ -1361,6 +1361,24 @@ export default defineNuxtConfig({
         routes.getContents = async (context) => removeUnusedPageMetaImports(await getContents(context))
         wrappedRoutesTemplates.add(routes)
       },
+      'vite:configResolved'(config, { isClient, isServer }) {
+        if (!isClient || isServer) return
+        // Nuxt の components:imports-wrapper より後で、本体から引き継いだ無関係なマップを切る。
+        config.plugins?.push({
+          name: 'mannschaft:primevue-async-wrapper',
+          apply: 'serve',
+          enforce: 'post',
+          transform(code, id, options) {
+            if (options?.ssr || !/\/node_modules\/primevue\/[\w-]+\/index\.mjs\?nuxt_component=async(?:&|$)/.test(id)) return
+            const path = id.slice(0, id.indexOf('?'))
+            const wrapper = [
+              'import { defineAsyncComponent } from "vue"',
+              `export default defineAsyncComponent(() => import(${JSON.stringify(path)}).then(r => r["default"] || r.default || r))`,
+            ].join('\n')
+            if (code === wrapper) return { code, map: { mappings: '' } }
+          },
+        })
+      },
       'vite:extendConfig'(config, { isServer }) {
         if (!isServer) return
         if (!config.plugins) throw new Error('SSR Vite plugins are missing')
