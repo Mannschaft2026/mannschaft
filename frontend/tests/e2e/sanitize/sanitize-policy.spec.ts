@@ -2,6 +2,7 @@ import path from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
 import { build } from 'esbuild'
 import { marked } from 'marked'
+import type { SanitizeOptions as Options } from './sanitize-harness'
 
 /**
  * CMP-261227-0406 試練: v-html に渡す HTML の消毒規則（AC-1〜6・10・11）。
@@ -10,21 +11,6 @@ import { marked } from 'marked'
  * 空ページの実 Chromium に注入して呼ぶ。Nuxt dev サーバー・ログイン・API には依存しない。
  * 期待値は許可表の独立した写しで、実装の sanitizePolicy.ts は参照しない（同じ誤りを共有しないため）。
  */
-
-type Options = { allowSvg?: boolean }
-interface Harness {
-  sanitizeHtml: (dirty: string | null | undefined, options?: Options) => string
-  /** アプリが使う DOMPurify の既定インスタンス。消毒用のフックで汚れていないことを見る。 */
-  defaultPurify: { sanitize: (dirty: string) => string }
-  renderMarkdown: (markdown: string) => string
-  renderMarkdownWithHeadings: (markdown: string) => { html: string; headings: { id: string; text: string }[] }
-}
-declare global {
-  interface Window {
-    __sanitizeHarness: Harness
-    __xss?: unknown
-  }
-}
 
 // 認証状態のファイルに依存させない。
 test.use({ storageState: { cookies: [], origins: [] } })
