@@ -85,7 +85,14 @@
   → A2 で `ExtendedScopeStompClosureInterceptor` を inbound の認証直後（各購読認可より前）と outbound の先頭に置いて閉じた。`/ws/signage` 端点もチャンネルを共有するため同じ判定で閉じる。
 - A1 の漏れ: `village/controller/VillageLobbyPresenceController` は素の `@Controller` で A1 の番人に掛からず、`GET /api/v1/villages/{id}/lobby/presence` が開いていた。
   → A2 でクラス単位の閉鎖キーを付け、A1 番人 (a) を `@RequestMapping` 系を持つ `@Controller` にも広げた（(g)）。
-- A1 の閉鎖は Aspect で行うため、Aspect より前に決まる応答は閉鎖より先に返り得るが許容する: パス変数 Converter の 404 `COMMON_005`、`@Valid` の 400、範囲外の前段フィルタ（`loyalty/LoyaltyBodyLimitFilter` の 413、`repairplan/filter/RepairPlanSimulateRateLimitFilter` の 429、`proxy/ProxyInputContextFilter`）。
+- ~~A1 の閉鎖は Aspect で行うため、Aspect より前に決まる応答は閉鎖より先に返り得るが許容する: パス変数 Converter の 404 `COMMON_005`、`@Valid` の 400、範囲外の前段フィルタ（`loyalty/LoyaltyBodyLimitFilter` の 413、`repairplan/filter/RepairPlanSimulateRateLimitFilter` の 429、`proxy/ProxyInputContextFilter`）。~~
+  → **CMP-261012-2339 で許容を改定**: 閉鎖・機能ゲートの判定の主を `FeatureGateHandlerInterceptor`（`preHandle`。ハンドラ決定後・引数解決前）へ移し、`FeatureGateAspect` は二重防御として残した。対象 HandlerMethod が決まり MVC の引数解決に進む要求では、引数解決由来の 400（`@Valid` 本文、JSON 読取失敗、型変換、必須パラメータ欠落、`HandlerMethodValidationException`、クラス単位 `@Validated` の制約違反）とパス変数 Converter の 404 `COMMON_005` は、閉鎖 403 `FEATURE_GATE_001` より**後**になる（閉鎖中は入力の妥当性に関わらず 403）。個別仕様（F01.2 サポーター申請入口の「401 → 429 → 閉鎖 403 → 資格」）にあった閉鎖優先を横断規約へ広げたもの。
+  → 閉鎖より**先**に残るもの（MVC 到達前・ハンドラ決定前。本行の対象外で現行維持）:
+    - 前段フィルタ: `loyalty/LoyaltyBodyLimitFilter` の本文 4,096 バイト超は 400 `COMMON_001`（旧記述の「413」は誤記）、`SupportAccessFilter` の旧代理ヘッダー 400 と代理閲覧の前段拒否（EXPORT_LIKE の 403 `SUPPORT_ACCESS_004`）、`proxy/ProxyInputContextFilter` の 400、`repairplan/filter/RepairPlanSimulateRateLimitFilter` 等の 429。
+    - Security: 未認証の 401 と URL 単位の認可（役割制限の 403・公開経路の扱い）。
+    - ハンドラ決定前の不一致（実測値）: 対応しない HTTP メソッドは 405 `COMMON_004`。内容交渉の不一致（406 相当）と `consumes` の不一致（415 相当）は現行 500 `COMMON_999` で返る（既存の不具合。本行では直さず別行で扱う）。
+    - multipart の解析失敗・容量超過。
+  → 優先順位の正本は `backend/BACKEND_CODING_CONVENTION.md`（`@RequireFeature` の項）。番人は `FeatureGatePreHandlePatrolIT`（ゲート宣言のある全ハンドラを閉鎖中に不正入力で叩き全件 403）。
 
 ## A4 への申し送り（検分指摘。A2 では FE に触れない）
 

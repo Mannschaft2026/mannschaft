@@ -1,22 +1,15 @@
 package com.mannschaft.app.common.featuregate;
 
 import com.mannschaft.app.admin.service.FeatureFlagService;
-import com.mannschaft.app.common.BusinessException;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.springframework.aop.support.AopUtils;
-import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import java.lang.reflect.Method;
-import java.util.Arrays;
-import java.util.LinkedHashSet;
-import java.util.Set;
 
 /**
  * {@link RequireFeature} 付きメソッドに対する事前ガード AOP（Gate 基盤工事③）。
@@ -34,8 +27,14 @@ import java.util.Set;
  * {@code SECURED}=300、{@code JSR250}=400、{@code POST_AUTHORIZE}=500。本 Aspect の 10 はこれらより小さいので、
  * 同じプロキシの advisor 連鎖で先に評価される。順序は {@code FeatureGateMethodSecurityOrderTest} が実測で固定する。
  * {@code @Order} を 100 以上へ動かす・{@code @EnableMethodSecurity} に負の {@code offset} を足す変更はこの前提を壊す。</p>
- * <p>URL 単位の認可（{@code SecurityFilterChain} の 401・役割制限）と、引数の解決・変換失敗（400）は
- * Spring MVC がハンドラーを呼ぶ前に決まるため、本 Aspect より先に効く（AOP の順序では動かせない）。</p>
+ * <h2>主のゲートは Interceptor、本 Aspect は二重防御（CMP-261012-2339）</h2>
+ * <p>引数の解決・変換失敗（{@code @Valid} 本文の 400、JSON 読取失敗、型変換、必須パラメータ欠落、パス変数 Converter の 404）は
+ * Spring MVC が Controller プロキシを呼ぶ前に決まるため、AOP の順序では本 Aspect より先に効いてしまう。
+ * そこで判定の主は {@link FeatureGateHandlerInterceptor}（{@code preHandle}。ハンドラ決定後・引数解決前）が担い、
+ * 閉鎖中は入力の妥当性に関わらず 403 {@code FEATURE_GATE_001} を返す。本 Aspect は、{@code preHandle} 通過後にフラグが
+ * 切り替わった場合や MVC を経ない呼び出しに備える二重防御として残す。判定は両者とも {@link FeatureGateEvaluator} を共用する。</p>
+ * <p>URL 単位の認可（{@code SecurityFilterChain} の 401・役割制限）、前段フィルタの応答、ハンドラ決定前の
+ * 405・406・415 は Interceptor よりも先に決まる（優先順位は {@code docs/security/01_authorization_baseline.md}）。</p>
  *
  * <h2>クラス単位とメソッド単位は AND（陣 A1・AC7）</h2>
  * <p>メソッド単位とクラス単位の {@link RequireFeature#value()} を合わせ、すべて有効なときだけ通す。
@@ -58,44 +57,28 @@ import java.util.Set;
 @Aspect
 @Component
 @Order(10)
-@RequiredArgsConstructor
-@Slf4j
 public class FeatureGateAspect {
 
-    private final FeatureFlagService featureFlagService;
+    /** 新ゲート Interceptor と共用する判定部品。 */
+    private final FeatureGateEvaluator evaluator;
+
+    public FeatureGateAspect(FeatureFlagService featureFlagService) {
+        this.evaluator = new FeatureGateEvaluator(featureFlagService);
+    }
 
     @Around("@annotation(com.mannschaft.app.common.featuregate.RequireFeature)"
             + " || @within(com.mannschaft.app.common.featuregate.RequireFeature)")
     public Object gate(ProceedingJoinPoint pjp) throws Throwable {
         MethodSignature signature = (MethodSignature) pjp.getSignature();
         Method method = signature.getMethod();
+        Class<?> targetClass = pjp.getTarget().getClass();
         // JDK プロキシではインターフェースのメソッドが渡るためアノテーションが取れない。
         // 実装クラスの対応メソッドを解決してから探す。
-        Method targetMethod = AopUtils.getMostSpecificMethod(method, pjp.getTarget().getClass());
+        Method targetMethod = AopUtils.getMostSpecificMethod(method, targetClass);
 
         // メソッド単位とクラス単位の value を合わせて AND 評価する（陣 A1・範囲外 API の閉鎖で改訂）。
-        // 旧仕様（メソッド単位があればクラス単位を見ない）では、メソッド単位の機能別キーを持つ Controller に
-        // クラス単位の閉鎖キーを足しても素通りしてしまうため、両方を必ず評価する。
         // 評価順はメソッド単位 → クラス単位（どちらで拒否しても応答は同じ FEATURE_GATE_001）。
-        Set<String> keys = new LinkedHashSet<>();
-        RequireFeature methodLevel = AnnotationUtils.findAnnotation(targetMethod, RequireFeature.class);
-        if (methodLevel != null) {
-            keys.addAll(Arrays.asList(methodLevel.value()));
-        }
-        RequireFeature classLevel = AnnotationUtils.findAnnotation(pjp.getTarget().getClass(), RequireFeature.class);
-        if (classLevel != null) {
-            keys.addAll(Arrays.asList(classLevel.value()));
-        }
-
-        for (String key : keys) {
-            // 行が無い未知キーは isEnabled が false を返す＝フェイルクローズ。
-            if (!featureFlagService.isEnabled(key)) {
-                if (log.isDebugEnabled()) {
-                    log.debug("FeatureGateAspect: 拒否 method={}, key={}", method.getName(), key);
-                }
-                throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
-            }
-        }
+        evaluator.requireEnabled(targetClass, targetMethod);
 
         return pjp.proceed();
     }

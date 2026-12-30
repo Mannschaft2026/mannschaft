@@ -72,7 +72,7 @@ class ShiftScheduleFeatureGateContractIT extends AbstractMySqlIntegrationTest {
 
     private static final String FLAG = "FEATURE_SHIFT_ENABLED";
     private static final String GATE_CODE = "FEATURE_GATE_001";
-    /** バリデーション（@Valid）はゲートより先に走るため、ゲートまで到達できる正常な本文を使う。 */
+    /** 正常な本文（OFF の「正常入力」基準と ON の 2xx 対照に使う）。CMP-261012-2339 以降はゲートが preHandle で先に効くため、不正本文でも OFF なら 403。 */
     private static final String CREATE_BODY =
             "{\"title\":\"t\",\"periodType\":\"WEEKLY\",\"startDate\":\"2026-04-01\",\"endDate\":\"2026-04-07\"}";
     private static final String BASE = "/api/v1/shifts/schedules";
