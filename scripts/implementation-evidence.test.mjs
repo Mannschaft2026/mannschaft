@@ -257,3 +257,85 @@ test('マージ以前の終了時刻で判定できるチェックは開始時�
   check.completed_at = '2026-01-03T00:00:00Z';
   await assert.rejects(inspect(f), /開始時刻/);
 });
+
+test('マスター裁可の例外は失敗run・修正PR・比較・mainのsuccess runまで照合してから外す（CMP-261126-2156）', async () => {
+  const f = fixture();
+  const e = evidence();
+  const fixSha = 'f'.repeat(40);
+  const mainSha = 'e'.repeat(40);
+  e.implementation.masterApprovedCheckWaivers = [
+    {
+      check: 'Install',
+      checkRunId: 31,
+      failedRunId: 50,
+      failedRunUrl: `https://github.com/${repo}/actions/runs/50`,
+      reason: 'PR 自身の変更で main 側のテストが落ちた',
+      fixPr: 13,
+      fixCommitSha: fixSha,
+      mainSuccessRunId: 51,
+      approvedDate: '2026-01-02',
+      approvalQuote: '例外でよい',
+    },
+  ];
+  f.data[`/commits/${sha}/check-runs?filter=all&per_page=100`].check_runs.push({
+    id: 31,
+    name: 'Install',
+    status: 'completed',
+    conclusion: 'failure',
+    head_sha: sha,
+    app: { id: 15368, slug: 'github-actions' },
+    check_suite: { id: 700 },
+    started_at: '2026-01-01T00:00:00Z',
+    completed_at: '2026-01-01T00:10:00Z',
+    details_url: `https://github.com/${repo}/actions/runs/50/job/31`,
+  });
+  const run = (id, extra) => ({
+    id,
+    html_url: `https://github.com/${repo}/actions/runs/${id}`,
+    repository: { full_name: repo },
+    head_repository: { full_name: repo },
+    workflow_id: 9,
+    path: '.github/workflows/frontend-ci.yml',
+    status: 'completed',
+    run_attempt: 1,
+    ...extra,
+  });
+  f.data['/actions/runs/50'] = run(50, {
+    head_sha: sha,
+    head_branch: 'branch',
+    event: 'pull_request',
+    conclusion: 'failure',
+    check_suite_id: 700,
+    created_at: '2026-01-01T00:00:00Z',
+    run_started_at: '2026-01-01T00:00:00Z',
+  });
+  f.data['/actions/runs/50/jobs?filter=latest&per_page=100'] = [
+    { id: 31, run_id: 50, run_attempt: 1, head_sha: sha, name: 'Install', conclusion: 'failure' },
+  ];
+  f.data['/actions/runs/51'] = run(51, {
+    head_sha: mainSha,
+    head_branch: 'main',
+    event: 'push',
+    conclusion: 'success',
+    created_at: '2026-01-02T01:00:00Z',
+  });
+  f.data['/actions/runs/51/jobs?filter=latest&per_page=100'] = [
+    { id: 32, run_id: 51, run_attempt: 1, head_sha: mainSha, name: 'Install', conclusion: 'success' },
+  ];
+  f.data['/pulls/13'] = {
+    number: 13,
+    merged_at: '2026-01-02T00:30:00Z',
+    merge_commit_sha: fixSha,
+    base: { ref: 'main', repo: { full_name: repo } },
+  };
+  f.data[`/compare/${fixSha}...main`] = { status: 'ahead', ahead_by: 2, behind_by: 0 };
+  f.data[`/compare/${fixSha}...${mainSha}`] = { status: 'ahead', ahead_by: 1, behind_by: 0 };
+  const result = await inspect(f, { evidence: e });
+  assert.equal(result.evidenceValidated, true);
+  assert.ok(result.checks.includes('waived-master-approved'));
+  // 申告が無ければ外さない
+  await assert.rejects(inspect(f), /チェック/);
+  // 修正コミットが main の祖先でなければ外さない
+  f.data[`/compare/${fixSha}...main`] = { status: 'diverged', ahead_by: 2, behind_by: 1 };
+  await assert.rejects(inspect(f, { evidence: e }), /masterApprovedCheckWaivers/);
+});

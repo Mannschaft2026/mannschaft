@@ -267,7 +267,7 @@ test('AC-9: workflowはfilter all・paginate・世代判定・previous_filename�
   const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
   assert.match(workflow, /github\.paginate\(github\.rest\.checks\.listForRef, \{ owner, repo, ref: implementationPr\.head\.sha, filter: 'all', per_page: 100 \}\)/);
   assert.match(workflow, /github\.paginate\(github\.rest\.repos\.listCommitStatusesForRef/);
-  assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at, waivedFailures, supersededTaskListGateChecks, waivedTaskListGateFailure \}\)/);
+  assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at, waivedFailures, supersededTaskListGateChecks, waivedTaskListGateFailure, masterApprovedCheckWaivers \}\)/);
   assert.match(workflow, /previous_filename: file\.previous_filename/);
   assert.match(workflow, /implementationFiles\.length !== implementationPr\.changed_files/);
   assert.doesNotMatch(workflow, /latestChecks/);
@@ -1093,7 +1093,7 @@ test('CMP-261207-0917 W-8: ゲートの workflow は宣言があるときだけ 
   assert.match(workflow, /createdAt: run\.created_at/);
   assert.match(workflow, /checkSuiteId: run\.check_suite_id/);
   assert.match(workflow, /mergedAt: fixPull\.merged_at/);
-  assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at, waivedFailures, supersededTaskListGateChecks, waivedTaskListGateFailure \}\)/);
+  assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at, waivedFailures, supersededTaskListGateChecks, waivedTaskListGateFailure, masterApprovedCheckWaivers \}\)/);
 });
 
 // ---------------------------------------------------------------------------

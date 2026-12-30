@@ -64,7 +64,7 @@ node scripts/task-list-audit.mjs CMP-261123-1334 --pr 4808
 }
 ```
 
-実装PRの `head.sha` を記録する。完了状態を記録する台帳更新PR自身のSHAは使わない。GitHub APIで同一リポジトリの実装PRがmerge済みで、PR head SHAがJSONと一致すること、マージ時点の世代のcheck/status（マージ時点で実行中だったcheckは最終結果。下記「checkの世代規則」）に失敗・未完了がなく少なくとも成功checkを含むことを検査する（main 側の故障に巻き込まれた失敗だけは、`implementation.baseFailureWaivers` の宣言と機械照合で許容しうる。下記「main 側の故障に巻き込まれた失敗の許容」。理由が PR の題・本文の CMP-ID の数だけの Task-List PR Gate の failure は、`implementation.taskListGateBodyWaiver` の申告と機械照合で除きうる。下記「CMP-ID の数だけで不合格になった Task-List PR Gate の除外」）。GitHubが明示する `skipped` / `neutral` は許容する。`ci[].runId` は各runが同一リポジトリ・実装head SHA・`conclusion=success` であることを個別に照合する。404、権限不足、APIエラーは成功扱いにしない。通常のコードPRでは過去の全証拠JSONを取得せず、新規完了と今回変更された完了証拠だけを取得する。
+実装PRの `head.sha` を記録する。完了状態を記録する台帳更新PR自身のSHAは使わない。GitHub APIで同一リポジトリの実装PRがmerge済みで、PR head SHAがJSONと一致すること、マージ時点の世代のcheck/status（マージ時点で実行中だったcheckは最終結果。下記「checkの世代規則」）に失敗・未完了がなく少なくとも成功checkを含むことを検査する（main 側の故障に巻き込まれた失敗だけは、`implementation.baseFailureWaivers` の宣言と機械照合で許容しうる。下記「main 側の故障に巻き込まれた失敗の許容」。理由が PR の題・本文の CMP-ID の数だけの Task-List PR Gate の failure は、`implementation.taskListGateBodyWaiver` の申告と機械照合で除きうる。下記「CMP-ID の数だけで不合格になった Task-List PR Gate の除外」。どちらにも当たらない failure は、マスターが個別に裁可し、修正が main に入って main で緑に戻っている場合に限り、`implementation.masterApprovedCheckWaivers` の記録と機械照合で外しうる。下記「マスター裁可の例外」）。GitHubが明示する `skipped` / `neutral` は許容する。`ci[].runId` は各runが同一リポジトリ・実装head SHA・`conclusion=success` であることを個別に照合する。404、権限不足、APIエラーは成功扱いにしない。通常のコードPRでは過去の全証拠JSONを取得せず、新規完了と今回変更された完了証拠だけを取得する。
 
 ### checkの世代規則
 
@@ -123,7 +123,7 @@ check runとcommit statusはhead SHA単位でしか取得できず、`check_run.
 - 照合できた宣言だけが `summarizeImplementationChecks` の `waivedFailures`（`{check, failedRunId, checkSuiteId}`）になり、check 名が同じで、かつ失敗 run と同じ check suite（`check_suite.id` = run の `check_suite_id`）に属する `conclusion=failure` の check run だけを `waived` に置き換える。同名でも別の run の failure、`cancelled`・`timed_out` などは置き換えない。宣言していない check の失敗は従来どおり拒否する。
 - `validateEvidence` は `waived` を、証拠JSONが `baseFailureWaivers` を宣言している場合に限って受け付ける。従来どおり成功checkが別に1つ以上必要である。
 - run・ジョブ・修正PRの取得が404・権限不足・APIエラーになった場合は、従来どおり成功扱いにせずゲートを失敗させる。
-- 使ってよいのは、main 側の故障に巻き込まれた場合だけである。PR自身の変更が原因の失敗、原因が特定できない失敗、修正PRが無い失敗には使わない（PR を直して緑にする）。宣言の妥当性（理由が事実か）は検分で確認する。根治として、`PR 軽量検査` は merge queue（`merge_group`）でも走るようにした（`docs/development/ci_required_check_paths_filter_trap.md` の「PR 軽量検査の merge queue 対応」）。
+- 使ってよいのは、main 側の故障に巻き込まれた場合だけである。PR自身の変更が原因の失敗、原因が特定できない失敗、修正PRが無い失敗には使わない（PR を直して緑にする。すでにマージ済みで、マスターが個別に裁可した場合は下記「マスター裁可の例外」）。宣言の妥当性（理由が事実か）は検分で確認する。根治として、`PR 軽量検査` は merge queue（`merge_group`）でも走るようにした（`docs/development/ci_required_check_paths_filter_trap.md` の「PR 軽量検査の merge queue 対応」）。
 
 あわせて `pulls.get` の `changed_files` と `pulls.listFiles` で取得した件数が一致しなければ拒否する（listFilesの上限で一覧が欠けたままscopeを推定しない）。
 
@@ -177,6 +177,62 @@ check runとcommit statusはhead SHA単位でしか取得できず、`check_run.
   - CMP-ID の数で不合格になった起動は、その後の登録検査まで進んでいない。登録を確かめたのは、根拠にした前の success の起動（実例では 19:07:36Z）で、そのときの base の台帳である。その後に台帳の行が変わっていても見えない。申告の妥当性（本文の編集だけが原因で、登録・中身に問題が無いこと）は、`reason` とあわせて検分で確かめる。
   - 前の success そのものは、上の規則と同じく記録（check run・status）の結論だけで判断している。`checks: write` を持つ別の workflow が偽の success を足す危険は、既存の規則でも同じで、この例外で新たには増えない。
 - 根治: 題・本文に CMP-ID を1つだけ書く規則は変えない。この例外は、すでにマージされた実装PRを完了にするための救済で、新しい PR では本文を直して緑にしてからマージする。
+
+### マスター裁可の例外（`masterApprovedCheckWaivers`。CMP-261126-2156）
+
+上の2つの例外に当たらない failure（たとえば PR 自身の変更が原因の failure）が実装PRのマージ時点の世代に残っていると、その戦役は永久に完了にできない。マスターがその failure を個別に裁可した場合に限り、証拠JSONに例外を記録し、ゲートが機械照合できた check run だけを判定から外す（2026-12-31 マスター裁可「例外の欄を足す」）。
+
+使ってよい場面（すべてを満たすとき）:
+
+- マスターが、その実装PRのその check について、個別に例外を裁可した。家老・足軽・殿の判断だけでは使わない。裁可の日付（JST）と、マスターの回答の文言をそのまま記録する。
+- 原因は PR 自身の変更でもよい。ただし、その原因を直す修正PRが main に入り、修正以降の main で同じ workflow の同名ジョブが success に戻っている。修正が main に入っていない・main がまだ赤い場合には使わない（先に main を直す）。
+- main 側の故障に巻き込まれただけなら、先に「main 側の故障に巻き込まれた失敗の許容」（`baseFailureWaivers`）を使う。理由が CMP-ID の数だけの Task-List PR Gate は「CMP-ID の数だけで不合格になった Task-List PR Gate の除外」（`taskListGateBodyWaiver`）を使う。
+
+実例: 実装PR #4957（head `153e2d83bd`、マージ 2026-12-29T02:51:22Z）の Frontend — CI（run 52400131091）で、`Install`（失敗ステップ `Unit test (vitest)`）と集約の `Type check` が failure のままマージされた。#4957 が消した旧い代理ログインの仕組みを、main 側のテストがまだ参照していたためである。修正 #6614 が main のコミット `8555ecf00b` として入り、修正後の main の Frontend — CI run 52752589749（`5760ea5434`、push）が success に戻った。
+
+```json
+"implementation": {
+  "pr": 4957,
+  "sha": "153e2d83bddb1589cdf478bc7f9aeaf19da7a6b8",
+  "masterApprovedCheckWaivers": [
+    {
+      "check": "Install",
+      "checkRunId": 162086164358,
+      "failedRunId": 52400131091,
+      "failedRunUrl": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52400131091",
+      "reason": "#4957 が消した旧い代理ログインを main 側のテストがまだ参照していて、Unit test (vitest) が落ちた",
+      "fixPr": 6614,
+      "fixCommitSha": "8555ecf00ba1d838a6a475eed7ced045fb6aa153",
+      "mainSuccessRunId": 52752589749,
+      "approvedDate": "2026-12-31",
+      "approvalQuote": "<マスターの回答の文言をそのまま>"
+    }
+  ]
+}
+```
+
+（`Type check` も外すなら、`check`・`checkRunId`（162108700327）・`reason` を変えた要素をもう1つ足す。列挙しない check は外さない。）
+
+- 形（`validateEvidence` が検査）: 1件以上の配列。各要素は次の10の欄をすべて持ち、ほかのキーは拒否する。
+  - `check`: 外す check run の名前（空でない）。
+  - `checkRunId`: 外す check run の ID（正の整数。GitHub Actions ではジョブ ID と同じ）。配列内で重複しない。
+  - `failedRunId`・`failedRunUrl`: 失敗した run の ID（正の整数）と URL（`https://github.com/<repo>/actions/runs/<failedRunId>`。ID が一致する）。
+  - `reason`: 理由（自由記述、空不可）。
+  - `fixPr`・`fixCommitSha`: 修正PRの番号（正の整数）と、その修正が main に入ったコミット（merge commit。40桁の小文字16進）。
+  - `mainSuccessRunId`: 修正後に同じ check が main で success になった run の ID（正の整数。`failedRunId` とは別）。
+  - `approvedDate`: 裁可の日付（JST、`YYYY-MM-DD`、実在する日付）。
+  - `approvalQuote`: 裁可の文言（マスターの回答の引用、空不可）。
+- 照合（Task-List PR Gate が、申告のある実装PRについてだけ `actions.getWorkflowRun`・`actions.listJobsForWorkflowRun`（`filter: 'latest'`）・`pulls.get`・`repos.compareCommitsWithBasehead` で取得し、trusted validator の `verifyMasterApprovedCheckWaivers` で照合する）。取得の失敗（404・権限不足・APIエラー）や、1つでも満たさない条件があれば例外にし、ゲートを失敗させる。
+  1. 外す check run: 実装PRの head SHA の check 一覧に `checkRunId` があり、名前が `check`、app が github-actions、`completed`・`failure`、マージ前に完了している。マージ時点の同名の最新の完了である（後に同名の別の結果があれば外さない）。check suite が失敗 run の `check_suite_id` と一致し、`details_url` が失敗 run のそのジョブ（`…/actions/runs/<failedRunId>/job/<checkRunId>`）か check run 自身の URL である。
+  2. 失敗 run: `html_url` が `failedRunUrl`、同一リポジトリ・実装PRの head SHA・`completed`・`failure` で、作成（`created_at`）も最新試行の開始（`run_started_at`）も実装PRのマージ以前（マージ後の再実行なら拒否。`baseFailureWaivers` の 1. と同じ理由）。最新試行のジョブに、ID が `checkRunId`・名前が `check`・`failure` のジョブがある。
+  3. 修正PR: 実装PR自身ではなく、同一リポジトリの `main` 向けで merged、`merged_at` が失敗 run の作成より後、`merge_commit_sha` が `fixCommitSha`。
+  4. 修正コミットが main に入っている: `fixCommitSha...main` の比較が `ahead` か `identical` で `behind_by` が0（`fixCommitSha` が main の祖先）。
+  5. 修正後の main の run: `mainSuccessRunId` の run が、失敗 run と同じ workflow（`workflow_id` と `path`）、同一リポジトリ（head も同一リポジトリ）、`main` への `push`、`completed`・`success`、作成が修正PRのマージ以降。`fixCommitSha...<run の head SHA>` の比較で run の head が修正コミットを含む。最新試行に `check` と同名のジョブが1つ以上あり、そのすべてが `success`（`skipped` も不可）。
+  6. 裁可の日付: `approvedDate` が、外す check run の完了日（JST）以降で、ゲートを実行した日（JST）以前。
+- 照合できた要素だけが `summarizeImplementationChecks` の `masterApprovedCheckWaivers`（`{check, checkRunId}`）になり、名前と ID の両方が一致する `conclusion=failure` の check run だけを `waived-master-approved` に置き換える。同名でも別の check run の failure、`cancelled`・`timed_out` など、commit status の failure は置き換えない。列挙していない check の失敗は従来どおり拒否する。
+- `validateEvidence` は `waived-master-approved` を、証拠JSONが `masterApprovedCheckWaivers` を申告している場合に限って受け付ける。申告した `{check, checkRunId}` の集合が、ゲートの照合結果（`implementations[pr].masterApprovedCheckWaivers`）と一致することも求める。同じ実装PRを指す証拠が複数あれば、申告のある最初の証拠で照合し、照合結果が無い申告や集合が違う申告は受け付けない。従来どおり成功checkが別に1つ以上必要である。
+- 機械照合しないもの: 裁可が本当にあったか（`approvedDate`・`approvalQuote` が事実か）、`reason` が事実か、修正PRが本当にその失敗の原因を直したか。これらは検分で、マスターの回答の記録と突き合わせて確かめる。照合は「修正が main に入り、修正以降の main で同じ check が緑に戻った」ことまでを保証する。
+- 根治: 実装PRは緑にしてからマージする規則は変えない。この例外は、すでに赤のままマージされた実装PRの戦役を、マスターの裁可のもとで完了にするための救済である。
 
 ### scope
 

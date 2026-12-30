@@ -1,4 +1,5 @@
 import {
+  MASTER_APPROVED_CHECK_WAIVED,
   TASK_LIST_GATE_BODY_WAIVED,
   inferImplementationScope,
   isSameRepository,
@@ -6,6 +7,7 @@ import {
   validateBaseFailureWaiversShape,
   validateEvidence,
   verifyBaseFailureWaivers,
+  verifyMasterApprovedCheckWaivers,
   verifySupersededTaskListGateChecks,
   verifyTaskListGateBodyWaiver,
 } from './completion-evidence.mjs';
@@ -167,6 +169,22 @@ export async function inspectImplementation({ pr, cmpId, evidence, get, reposito
       listAnnotations: (id) => get(`/check-runs/${id}/annotations?per_page=100`),
     });
   }
+  let masterApprovedCheckWaivers = [];
+  const masterWaivers = evidence?.implementation?.masterApprovedCheckWaivers;
+  if (masterWaivers !== undefined) {
+    masterApprovedCheckWaivers = await verifyMasterApprovedCheckWaivers({
+      waivers: masterWaivers,
+      checkRuns,
+      repository,
+      prNumber: pr,
+      headSha: sha,
+      mergedAt: pull.merged_at,
+      getRun,
+      listJobs,
+      getPull: (number) => get(`/pulls/${number}`),
+      compareCommits: (baseRef, headRef) => get(`/compare/${baseRef}...${headRef}`),
+    });
+  }
   const checks = summarizeImplementationChecks({
     checkRuns,
     statuses,
@@ -174,6 +192,7 @@ export async function inspectImplementation({ pr, cmpId, evidence, get, reposito
     waivedFailures,
     supersededTaskListGateChecks,
     waivedTaskListGateFailure,
+    masterApprovedCheckWaivers,
   });
   if (
     !checks.includes('success') ||
@@ -185,6 +204,7 @@ export async function inspectImplementation({ pr, cmpId, evidence, get, reposito
           'neutral',
           ...(waivers ? ['waived'] : []),
           ...(gateWaiver ? [TASK_LIST_GATE_BODY_WAIVED] : []),
+          ...(masterWaivers ? [MASTER_APPROVED_CHECK_WAIVED] : []),
         ].includes(result),
     )
   )
@@ -225,6 +245,7 @@ export async function inspectImplementation({ pr, cmpId, evidence, get, reposito
         checks,
         files,
         waivedTaskListGateFailure,
+        masterApprovedCheckWaivers,
       },
       runs,
     });

@@ -468,16 +468,21 @@ export async function verifyTaskListGateBodyWaiver({ waiver, checkRuns, statuses
  * まだ未完了なら拒否する（merge queue ではPR自身のcheckの完了前にマージされうる。CMP-261204-1619）。
  * commit status は context ごとにマージ時点の最新1件を採る。公式の Task-List PR Gate がマージ時点で pending なら resolvePendingGateStatus で最終結果にする。
  */
-export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, waivedFailures = [], supersededTaskListGateChecks = new Set(), waivedTaskListGateFailure = null } = {}) {
+export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, waivedFailures = [], supersededTaskListGateChecks = new Set(), waivedTaskListGateFailure = null, masterApprovedCheckWaivers = [] } = {}) {
   const mergedTime = typeof mergedAt === 'string' ? Date.parse(mergedAt) : Number.NaN;
   if (Number.isNaN(mergedTime)) throw new Error(`実装PRのmergedAtが欠落または不正です: ${mergedAt}`);
   if (!Array.isArray(checkRuns) || !Array.isArray(statuses)) throw new Error('実装PRのcheck/status一覧を取得できません');
   if (!Array.isArray(waivedFailures)) throw new Error('waivedFailures は配列が必要です');
+  if (!Array.isArray(masterApprovedCheckWaivers)) throw new Error('masterApprovedCheckWaivers は配列が必要です');
   // verifyBaseFailureWaivers で照合済みの (check名, check suite) の failure だけを 'waived' に置き換える（CMP-261207-0917）。
   // 名前が同じでも別の check suite（別 run）の failure や、failure 以外の結論（cancelled など）は置き換えない。
   // verifyTaskListGateBodyWaiver で照合済みの Task-List PR Gate の failure（check run か status の ID 1件）だけを置き換える（CMP-261229-2235）。
   const waivedGateId = kind => Number.isSafeInteger(waivedTaskListGateFailure?.[kind]) ? waivedTaskListGateFailure[kind] : null;
-  const conclusionOf = (check) => check.conclusion === 'failure' && waivedFailures.some(waiver => waiver?.check === check.name && Number.isSafeInteger(waiver?.checkSuiteId) && check.check_suite?.id === waiver.checkSuiteId)
+  // verifyMasterApprovedCheckWaivers で照合済みの (check名, check run ID) の failure だけを置き換える（CMP-261126-2156）。
+  const isMasterApproved = check => masterApprovedCheckWaivers.some(waiver => waiver?.check === check.name && Number.isSafeInteger(waiver?.checkRunId) && waiver.checkRunId === check.id);
+  const conclusionOf = (check) => check.conclusion === 'failure' && isMasterApproved(check)
+    ? MASTER_APPROVED_CHECK_WAIVED
+    : check.conclusion === 'failure' && waivedFailures.some(waiver => waiver?.check === check.name && Number.isSafeInteger(waiver?.checkSuiteId) && check.check_suite?.id === waiver.checkSuiteId)
     ? 'waived'
     : check.conclusion === 'failure' && check.name === TASK_LIST_GATE_CHECK && check.id === waivedGateId('checkRunId')
       ? TASK_LIST_GATE_BODY_WAIVED
@@ -676,6 +681,146 @@ export function verifyBaseFailureWaivers({ waivers, repository, implementation, 
   return verified;
 }
 
+/** 照合できたマスター裁可の例外の failure に付ける結論。validateEvidence は、証拠JSONが申告しているときだけ受け付ける（CMP-261126-2156）。 */
+export const MASTER_APPROVED_CHECK_WAIVED = 'waived-master-approved';
+const MASTER_APPROVED_WAIVER_KEYS = ['check', 'checkRunId', 'failedRunId', 'failedRunUrl', 'reason', 'fixPr', 'fixCommitSha', 'mainSuccessRunId', 'approvedDate', 'approvalQuote'];
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const jstDate = time => new Date(time + JST_OFFSET_MS).toISOString().slice(0, 10);
+
+/** 証拠JSONの implementation.masterApprovedCheckWaivers の形を検査する（API照合は verifyMasterApprovedCheckWaivers）。 */
+export function validateMasterApprovedCheckWaiversShape(waivers, cmpId = '') {
+  const fail = message => { throw new Error(`${cmpId ? `${cmpId}: ` : ''}implementation.masterApprovedCheckWaivers ${message}`); };
+  if (!Array.isArray(waivers) || waivers.length === 0) fail('は1件以上の配列が必要です');
+  const ids = new Set();
+  for (const waiver of waivers) {
+    if (!waiver || typeof waiver !== 'object' || Array.isArray(waiver)) fail('の要素がオブジェクトではありません');
+    const unknown = Object.keys(waiver).filter(key => !MASTER_APPROVED_WAIVER_KEYS.includes(key));
+    if (unknown.length) fail(`に未知のキーがあります（${unknown.join(', ')}）`);
+    const missing = MASTER_APPROVED_WAIVER_KEYS.filter(key => waiver[key] === undefined);
+    if (missing.length) fail(`に必須の欄がありません（${missing.join(', ')}）`);
+    const label = typeof waiver.check === 'string' ? waiver.check : '?';
+    for (const key of ['check', 'reason', 'approvalQuote']) {
+      if (typeof waiver[key] !== 'string' || !waiver[key].trim()) fail(`の ${key} が空です（${label}）`);
+    }
+    for (const key of ['checkRunId', 'failedRunId', 'fixPr', 'mainSuccessRunId']) {
+      if (!isPositiveInteger(waiver[key])) fail(`の ${key} は正の整数が必要です（${label}）`);
+    }
+    if (ids.has(waiver.checkRunId)) fail(`で checkRunId ${waiver.checkRunId} が重複しています`);
+    ids.add(waiver.checkRunId);
+    if (waiver.mainSuccessRunId === waiver.failedRunId) fail(`の mainSuccessRunId に failedRunId は指定できません（${label}）`);
+    const url = /^https:\/\/github\.com\/[^/]+\/[^/]+\/actions\/runs\/([1-9]\d*)$/.exec(typeof waiver.failedRunUrl === 'string' ? waiver.failedRunUrl : '');
+    if (!url || Number(url[1]) !== waiver.failedRunId) fail(`の failedRunUrl は failedRunId の run の URL（https://github.com/<repo>/actions/runs/<id>）が必要です（${label}）`);
+    if (typeof waiver.fixCommitSha !== 'string' || !/^[0-9a-f]{40}$/.test(waiver.fixCommitSha)) fail(`の fixCommitSha は40桁の小文字16進が必要です（${label}）`);
+    const date = typeof waiver.approvedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(waiver.approvedDate) ? Date.parse(`${waiver.approvedDate}T00:00:00Z`) : Number.NaN;
+    if (Number.isNaN(date) || new Date(date).toISOString().slice(0, 10) !== waiver.approvedDate) fail(`の approvedDate は JST の日付（YYYY-MM-DD）が必要です（${label}）`);
+  }
+  return true;
+}
+
+/** 比較 API（base...head）の結果が、base が head の祖先（同一を含む）であることを示すか。 */
+const isAncestorComparison = comparison => ['ahead', 'identical'].includes(comparison?.status) && comparison.behind_by === 0;
+
+/**
+ * マスターが個別に裁可した例外（CMP-261126-2156）を、GitHub API から取得した check run・run・ジョブ・修正PR・コミット比較と機械照合する。
+ * 照合できたものだけを {check, checkRunId} の配列で返し、summarizeImplementationChecks の masterApprovedCheckWaivers に渡す。
+ * 取得の失敗・欠落・条件の不一致は例外にする（外さない）。PR 自身の変更が原因の失敗にも使えるが、修正が main に入り、
+ * 修正以降の main で同じ workflow・同名ジョブが success に戻っていることを求める。
+ *  1. 外す check run: 実装PR head SHA・app github-actions・completed・failure・マージ前に完了・マージ時点の同名の最新・
+ *     check suite が失敗 run のもの・details_url が失敗 run のジョブ（またはその check run 自身の URL）。
+ *  2. 失敗 run: URL が failedRunUrl・同一repo・実装head SHA・completed・failure・作成も最新試行の開始もマージ前。
+ *     最新試行のジョブに、その check run と同じ ID・同名の failure のジョブがある。
+ *  3. 修正PR: 実装PR以外・同一repo・base main・merged（失敗 run の作成より後）・merge commit が fixCommitSha。
+ *     fixCommitSha が main の祖先（比較 fixCommitSha...main が ahead/identical かつ behind_by 0）。
+ *  4. 修正後の main の run: 失敗 run と同じ workflow（ID・path）・同一repo・main への push・completed・success・
+ *     作成が修正PRのマージ以降・head が fixCommitSha を含む・最新試行に同名のジョブがあり、そのすべてが success。
+ *  5. 裁可の日付（JST）: 外す check run の完了日（JST）以降で、今日（JST）以前。
+ */
+export async function verifyMasterApprovedCheckWaivers({ waivers, checkRuns, repository, prNumber, headSha, mergedAt, getRun, listJobs, getPull, compareCommits, now = Date.now() } = {}) {
+  validateMasterApprovedCheckWaiversShape(waivers);
+  const failAll = message => { throw new Error(`implementation.masterApprovedCheckWaivers: ${message}`); };
+  const mergeTime = Date.parse(mergedAt ?? '');
+  if (Number.isNaN(mergeTime)) failAll(`実装PRのmergedAtが欠落または不正です: ${mergedAt}`);
+  if (!/^[0-9a-f]{40}$/i.test(headSha ?? '') || !isPositiveInteger(prNumber)) failAll('実装PRの番号・head SHAが不正です');
+  if (!Array.isArray(checkRuns)) failAll('実装PRのcheck一覧を取得できません');
+  if (typeof repository !== 'string' || !repository.includes('/')) failAll('repository が不正です');
+  if ([getRun, listJobs, getPull, compareCommits].some(fn => typeof fn !== 'function')) failAll('run・ジョブ・修正PR・コミット比較を取得できません');
+  const runUrl = id => `https://github.com/${repository}/actions/runs/${id}`;
+  const sameRepo = value => isSameRepository(value, repository);
+  const verified = [];
+  for (const waiver of waivers) {
+    const fail = message => failAll(`${waiver.check}（check run ${waiver.checkRunId}）: ${message}`);
+    // 1. 外す check run
+    const check = checkRuns.find(item => item?.id === waiver.checkRunId);
+    if (!check) fail('実装PRの head SHA にありません');
+    const started = Date.parse(check.started_at ?? '');
+    const completed = Date.parse(check.completed_at ?? '');
+    if (check.name !== waiver.check || check.app?.slug !== 'github-actions' || check.head_sha !== headSha
+      || check.status !== 'completed' || check.conclusion !== 'failure' || !isPositiveInteger(check.check_suite?.id)
+      || Number.isNaN(started) || Number.isNaN(completed) || started > completed || completed > mergeTime) {
+      fail('実装PRの head SHA の、マージ前に完了した同名の GitHub Actions の failure ではありません');
+    }
+    let latest = null;
+    for (const item of checkRuns) {
+      if (item?.name !== check.name) continue;
+      const time = parseTimestamp(item.completed_at, `check ${item.name}`);
+      if (time !== null && time <= mergeTime && isNewerCompletedCheck(latest, time, item.id)) latest = { completed: time, id: item.id };
+    }
+    if (latest?.id !== check.id) fail('マージ時点の同名の最新の check run ではありません');
+    if (check.details_url !== `${runUrl(waiver.failedRunId)}/job/${check.id}` && check.details_url !== `https://github.com/${repository}/runs/${check.id}`) {
+      fail(`details_url が失敗 run ${waiver.failedRunId} のジョブを指していません`);
+    }
+    // 2. 失敗 run と最新試行のジョブ
+    const failed = await getRun(waiver.failedRunId);
+    const failedCreated = Date.parse(failed?.created_at ?? '');
+    const failedStarted = Date.parse(failed?.run_started_at ?? '');
+    if (failed?.id !== waiver.failedRunId || failed.html_url !== waiver.failedRunUrl || waiver.failedRunUrl !== runUrl(waiver.failedRunId)
+      || !sameRepo(failed.repository?.full_name) || failed.head_sha !== headSha
+      || failed.status !== 'completed' || failed.conclusion !== 'failure' || failed.check_suite_id !== check.check_suite.id
+      || !isPositiveInteger(failed.workflow_id) || typeof failed.path !== 'string' || !failed.path
+      || Number.isNaN(failedCreated) || failedCreated > mergeTime || Number.isNaN(failedStarted) || failedStarted > mergeTime) {
+      fail(`failedRunId ${waiver.failedRunId} が、同一repo・実装head SHA・マージ前に作成され最新試行もマージ前に開始した failure の run（check run の check suite）ではありません`);
+    }
+    const failedJobs = await listJobs(waiver.failedRunId);
+    if (!Array.isArray(failedJobs) || !failedJobs.some(job => job?.id === check.id && job.run_id === failed.id && job.run_attempt === failed.run_attempt
+      && job.head_sha === headSha && job.name === waiver.check && job.conclusion === 'failure')) {
+      fail(`失敗 run ${waiver.failedRunId} の最新試行に、この check run の failure のジョブがありません`);
+    }
+    // 3. 修正PRと修正コミット
+    if (waiver.fixPr === prNumber) fail('fixPr に実装PR自身は指定できません');
+    const fix = await getPull(waiver.fixPr);
+    const fixMerged = Date.parse(fix?.merged_at ?? '');
+    if (fix?.number !== waiver.fixPr || !sameRepo(fix.base?.repo?.full_name) || fix.base?.ref !== 'main'
+      || Number.isNaN(fixMerged) || fixMerged <= failedCreated || fix.merge_commit_sha !== waiver.fixCommitSha) {
+      fail(`fixPr #${waiver.fixPr} が、同一repoの main へ失敗 run の作成より後に merged され、merge commit が fixCommitSha の PR ではありません`);
+    }
+    if (!isAncestorComparison(await compareCommits(waiver.fixCommitSha, 'main'))) fail(`fixCommitSha ${waiver.fixCommitSha} が main の祖先ではありません`);
+    // 4. 修正後の main の run
+    const success = await getRun(waiver.mainSuccessRunId);
+    const successCreated = Date.parse(success?.created_at ?? '');
+    if (success?.id !== waiver.mainSuccessRunId || success.html_url !== runUrl(waiver.mainSuccessRunId)
+      || !sameRepo(success.repository?.full_name) || !sameRepo(success.head_repository?.full_name)
+      || success.workflow_id !== failed.workflow_id || success.path !== failed.path
+      || success.head_branch !== 'main' || success.event !== 'push' || !/^[0-9a-f]{40}$/.test(success.head_sha ?? '')
+      || success.status !== 'completed' || success.conclusion !== 'success'
+      || Number.isNaN(successCreated) || successCreated < fixMerged) {
+      fail(`mainSuccessRunId ${waiver.mainSuccessRunId} が、失敗 run と同じ workflow の、修正PRのマージ以降に作られた main への push の success ではありません`);
+    }
+    if (!isAncestorComparison(await compareCommits(waiver.fixCommitSha, success.head_sha))) fail(`main の run ${waiver.mainSuccessRunId} の head ${success.head_sha} が fixCommitSha を含みません`);
+    const successJobs = await listJobs(waiver.mainSuccessRunId);
+    const sameName = Array.isArray(successJobs) ? successJobs.filter(job => job?.name === waiver.check) : [];
+    if (sameName.length === 0 || !sameName.every(job => job.run_id === success.id && job.run_attempt === success.run_attempt
+      && job.head_sha === success.head_sha && job.conclusion === 'success')) {
+      fail(`main の run ${waiver.mainSuccessRunId} の最新試行で、同名のジョブが success ではありません`);
+    }
+    // 5. 裁可の日付（JST）
+    if (waiver.approvedDate < jstDate(completed) || waiver.approvedDate > jstDate(now)) {
+      fail(`approvedDate ${waiver.approvedDate} が、失敗の日（JST ${jstDate(completed)}）以降・今日（JST ${jstDate(now)}）以前ではありません`);
+    }
+    verified.push({ check: waiver.check, checkRunId: waiver.checkRunId });
+  }
+  return verified;
+}
+
 /** 証拠JSONへの相対リンクの書き方（evidence/ ./evidence/ ../evidence/ docs/evidence/）を揃えたセル。配置の移行で行が同一と判定されるようにする。 */
 function canonicalCell(cell) {
   return cell.replace(/\]\((?:\.\/|\.\.\/)?(?:docs\/)?evidence\/(CMP-(?:\d{6}-\d{4}|\d{3})\.json)/g, '](evidence/$1');
@@ -781,6 +926,8 @@ export function validateEvidence(evidence, cmpId, options = {}) {
   if (declaresWaivers) validateBaseFailureWaiversShape(evidence.implementation.baseFailureWaivers, cmpId);
   const declaresGateBodyWaiver = evidence.implementation.taskListGateBodyWaiver !== undefined;
   if (declaresGateBodyWaiver) validateTaskListGateBodyWaiverShape(evidence.implementation.taskListGateBodyWaiver, cmpId);
+  const declaresMasterApproved = evidence.implementation.masterApprovedCheckWaivers !== undefined;
+  if (declaresMasterApproved) validateMasterApprovedCheckWaiversShape(evidence.implementation.masterApprovedCheckWaivers, cmpId);
   if (!Array.isArray(evidence.acceptanceCriteria) || evidence.acceptanceCriteria.length === 0) throw new Error(`${cmpId}: acceptanceCriteriaは空にできません`);
   const acIds = new Set();
   for (const ac of evidence.acceptanceCriteria) {
@@ -837,7 +984,17 @@ export function validateEvidence(evidence, cmpId, options = {}) {
     // 'waived' は証拠JSONが baseFailureWaivers を宣言し、ゲートが verifyBaseFailureWaivers で照合できた failure だけに付く（CMP-261207-0917）。
     // 宣言が無い証拠では受け付けない。例外を使っても success は別に1つ以上必要。
     // TASK_LIST_GATE_BODY_WAIVED は証拠JSONが taskListGateBodyWaiver を申告し、ゲートが verifyTaskListGateBodyWaiver で照合できた failure だけに付く（CMP-261229-2235）。
-    const acceptableChecks = new Set(['success', 'skipped', 'neutral', ...(declaresWaivers ? ['waived'] : []), ...(declaresGateBodyWaiver ? [TASK_LIST_GATE_BODY_WAIVED] : [])]);
+    // MASTER_APPROVED_CHECK_WAIVED は証拠JSONが masterApprovedCheckWaivers を申告し、ゲートが verifyMasterApprovedCheckWaivers で照合できた failure だけに付く（CMP-261126-2156）。
+    const acceptableChecks = new Set(['success', 'skipped', 'neutral', ...(declaresWaivers ? ['waived'] : []), ...(declaresGateBodyWaiver ? [TASK_LIST_GATE_BODY_WAIVED] : []), ...(declaresMasterApproved ? [MASTER_APPROVED_CHECK_WAIVED] : [])]);
+    // 申告した check run の集合が、ゲートが照合した集合と同じであること（照合されない申告・照合と違う申告を通さない）。
+    if (declaresMasterApproved) {
+      const declared = evidence.implementation.masterApprovedCheckWaivers.map(waiver => `${waiver.check}\u0000${waiver.checkRunId}`).sort();
+      const verified = Array.isArray(implementation.masterApprovedCheckWaivers)
+        ? implementation.masterApprovedCheckWaivers.map(waiver => `${waiver?.check}\u0000${waiver?.checkRunId}`).sort() : null;
+      if (!verified || JSON.stringify(declared) !== JSON.stringify(verified)) {
+        throw new Error(`${cmpId}: implementation.masterApprovedCheckWaivers の申告が、ゲートの照合した記録と一致しません`);
+      }
+    }
     // 申告した ID が、ゲートが照合した記録と同じであること（同じ実装PRを指す証拠が複数あっても、照合されない申告を通さない）。
     if (declaresGateBodyWaiver) {
       const declared = evidence.implementation.taskListGateBodyWaiver;
