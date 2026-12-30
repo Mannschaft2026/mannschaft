@@ -193,8 +193,9 @@ class ChatChannelAccessGuardTest {
         @DisplayName("異常系: 村ロビー非メンバーは不在と同一の CHANNEL_NOT_FOUND")
         void 村ロビー非メンバーは不在と同一() {
             ChatChannelEntity lobby = channel(ChannelType.VILLAGE_LOBBY, null, null);
-            ReflectionTestUtils.setField(lobby, "villageId", 55L);
-            given(postingIdentityService.isUserVillageMember(55L, USER_ID)).willReturn(false);
+            UUID villageId = UUID.randomUUID();
+            ReflectionTestUtils.setField(lobby, "villageId", villageId);
+            given(postingIdentityService.isUserVillageMember(villageId, USER_ID)).willReturn(false);
 
             assertDenied(() -> guard.requireChannelMembership(lobby, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
             verifyNoInteractions(memberRepository);
