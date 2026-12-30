@@ -1,4 +1,9 @@
 import { marked } from 'marked'
+import {
+  applyHeadingIds,
+  createHeadingIdAllocator,
+  renderedHeadingText,
+} from '~/composables/useMarkdownRenderer'
 import { sanitizeHtml } from '~/utils/sanitizeHtml'
 
 interface Heading {
@@ -6,16 +11,6 @@ interface Heading {
   text: string
   lineIndex: number
   id: string
-}
-
-function toHeadingId(text: string): string {
-  return (
-    'h-' +
-    text
-      .replace(/[^\w\u3040-\u9fff]+/g, '-')
-      .toLowerCase()
-      .replace(/^-|-$/g, '')
-  )
 }
 
 export function useMarkdownEditor(
@@ -28,15 +23,29 @@ export function useMarkdownEditor(
 
   // ──────────────── 目次 ────────────────
   const headings = computed<Heading[]>(() => {
-    return modelValue.value
-      .split('\n')
-      .map((line, i) => {
-        const m = line.match(/^(#{1,3})\s+(.+)/)
-        if (!m) return null
-        const text = m[2]!.trim()
-        return { level: m[1]!.length, text, lineIndex: i, id: toHeadingId(text) }
-      })
-      .filter((h): h is Heading => h !== null)
+    // サーバーには DOM が無い。本文はクライアントで読み込むので、目次もそこで作る。
+    if (import.meta.server) return []
+    // id は閲覧側と同じく「描かれる文字」から作る。食い違うと目次から飛べない。
+    const allocate = createHeadingIdAllocator()
+    const result: Heading[] = []
+    // コードブロック内の `#` は見出しではない。数えると同じ見出しの連番が閲覧側とずれる。
+    let fence = ''
+    for (const [lineIndex, line] of modelValue.value.split('\n').entries()) {
+      const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+      if (fence) {
+        if (marker && marker[1]!.startsWith(fence) && !marker[2]!.trim()) fence = ''
+        continue
+      }
+      if (marker) {
+        fence = marker[1]!
+        continue
+      }
+      const m = /^ {0,3}(#{1,3})[ \t]+(.+)/.exec(line)
+      if (!m) continue
+      const id = allocate(renderedHeadingText(line))
+      result.push({ level: m[1]!.length, text: m[2]!.trim(), lineIndex, id })
+    }
+    return result
   })
 
   function jumpToHeading(heading: Heading, showPreview: Ref<boolean>) {
@@ -64,19 +73,12 @@ export function useMarkdownEditor(
   const lineCount = computed(() => (modelValue.value || '').split('\n').length)
 
   // ──────────────── プレビュー HTML ────────────────
-  function addHeadingIds(html: string): string {
-    return html.replace(/<(h[1-3])>(.+?)<\/h[1-3]>/gi, (_, tag, inner) => {
-      const plain = inner.replace(/<[^>]+>/g, '')
-      return `<${tag} id="${toHeadingId(plain)}">${inner}</${tag}>`
-    })
-  }
-
   const previewHtml = computed(() => {
     const val = modelValue.value
     if (!val || val === '.') {
       return `<p class="empty-msg">${t('markdown_editor.preview.empty')}</p>`
     }
-    return sanitizeHtml(addHeadingIds(marked(val) as string))
+    return applyHeadingIds(sanitizeHtml(marked(val) as string)).html
   })
 
   // ──────────────── テキスト挿入ヘルパー ────────────────

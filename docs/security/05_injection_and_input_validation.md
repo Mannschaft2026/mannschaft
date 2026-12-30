@@ -18,7 +18,7 @@ SQL インジェクション・XSS・SSRF など、入力起因の攻撃（OWASP
 | 対策 | 実装 |
 |---|---|
 | Vue 標準エスケープ | テキスト補間（`{{ }}`）は自動エスケープ。原則 `v-text` / 補間を使う |
-| `v-html` のサニタイズ | `dompurify v3.x` + `app/utils/sanitizeHtml.ts`。Markdown 描画（`marked`）の出力を必ず `sanitizeHtml()` 経由でレンダリング |
+| `v-html` のサニタイズ | `dompurify v3.x` + `app/utils/sanitizeHtml.ts`。許可表は `app/utils/sanitizePolicy.ts`（要素・属性・style の値・URL スキームを列挙し、ほかは落とす。`id` / `class` は残さない。例外は `code` の `language-*`） |
 | 多層防御 | CSP（[03](03_security_headers_and_csp.md)）が万一のサニタイズ漏れを緩和 |
 
 ### `v-html` 使用箇所（全てサニタイズ済み）
@@ -26,7 +26,9 @@ SQL インジェクション・XSS・SSRF など、入力起因の攻撃（OWASP
 
 ### ルール
 - 新規に `v-html` を使う場合は **必ず `sanitizeHtml()` を通す**。素の HTML をそのまま渡さない
-- SSR フォールバック（`sanitizeHtml.ts`）でも `script` / `on*` 属性 / `javascript:` スキームを除去する
+- サーバー（SSR）では `sanitizeHtml()` は必ず空文字を返す（DOM が無く安全に消毒できない）。SSR で本文を読ませる画面（公開記事）は `htmlToPlainText()` の結果を `{{ }}` で出し、mount 後に消毒済みの `v-html` へ切り替える。`htmlToPlainText()` の出力を `v-html` に渡してはならない
+- 目次用の見出し id は消毒の後に `applyHeadingIds()`（`useMarkdownRenderer.ts`）が `h-` の接頭辞を付けて振る
+- SVG は `allowSvg`（印影の `svg` / `circle` / `text` だけ）を指定した場合に限る
 
 ---
 
