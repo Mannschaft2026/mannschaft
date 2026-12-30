@@ -1,5 +1,10 @@
 package com.mannschaft.app.todo.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import io.swagger.v3.oas.annotations.media.Schema;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.todo.service.TodoMutationScope;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -19,6 +24,30 @@ import java.util.List;
  */
 @Getter
 public class CreateTodoRequest {
+
+    /** サーバー内部の認可済みcontext。HTTPの入出力・OpenAPIには公開しない。 */
+    @JsonIgnore
+    @Schema(hidden = true)
+    private TodoMutationScope mutationScope;
+
+    /** 認可・PRIMARY確認を済ませた入口だけが業務TX前に付与する。 */
+    @JsonIgnore
+    @Schema(hidden = true)
+    public CreateTodoRequest withMutationScope(TodoMutationScope scope) {
+        this.mutationScope = java.util.Objects.requireNonNull(scope, "認可済みTODOスコープが必要です");
+        return this;
+    }
+
+    /** Lombokの通常getterを作らず、JSONから隠したまま保存TXへ渡す。欠落時には保存しない。 */
+    @JsonIgnore
+    @Schema(hidden = true)
+    public TodoMutationScope getMutationScope() {
+        if (mutationScope == null) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        return mutationScope;
+    }
+
 
     @NotBlank
     @Size(max = 300)

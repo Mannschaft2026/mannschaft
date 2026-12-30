@@ -30,6 +30,10 @@ const { clearErrorMock, authStoreAccess } = vi.hoisted(() => ({
   authStoreAccess: vi.fn(),
 }))
 
+// エラーページはメンテナンス状態を取りに行く。実際に通信すると、失敗の警告がテストの終了後に残る。
+mockNuxtImport('useMaintenanceStatusApi', () => () => ({
+  fetchStatus: () => Promise.resolve({ data: { mode: 'NORMAL', upcoming: [] } }),
+}))
 mockNuxtImport('clearError', () => clearErrorMock)
 // AC-9: 認証ストア未初期化でも描画が落ちないこと。error.vue が認証ストアに触れたら即座に例外にする。
 mockNuxtImport('useAuthStore', () => () => {

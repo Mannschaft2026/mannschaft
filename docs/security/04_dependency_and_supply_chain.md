@@ -20,6 +20,7 @@ OSS ライブラリの既知脆弱性（OWASP A06）への対応方針を定義�
 | OWASP Dependency-Check（Gradle プラグイン `org.owasp.dependencycheck`） | 導入済み | バックエンド依存の CVE スキャン |
 | `.github/workflows/security-scan.yml` | 存在 | CI でのセキュリティスキャン |
 | Dependabot（`.github/dependabot.yml`） | **未導入** ★本 Phase で追加 | 自動更新 PR |
+| 番人専用の npm マニフェスト（`docs/features/early_release/scripts/ast/`）の `npm audit` | **導入済み（ブロッキング）** | §4 参照。PR 軽量検査（`pr-light-checks.yml`）で `--audit-level=high` を実行。導入時 0 件（2026-12-29）|
 | フロント `npm audit` の CI 組み込み | **導入済み（ブロッキング）** | §4 参照。`frontend-ci.yml` に `--audit-level=high` を `continue-on-error` なしで実行。high/critical 0 件達成済み（2026-06-13）|
 
 ---
@@ -38,6 +39,11 @@ updates:
     open-pull-requests-limit: 5
   - package-ecosystem: "npm"
     directory: "/frontend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "npm"
+    directory: "/docs/features/early_release/scripts/ast"  # 番人専用（§4）。frontend と同じ版に揃えて取り込む
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
@@ -63,7 +69,9 @@ updates:
   - **経緯**: 2026-05-26 の初回スキャンでは high 11 件（moderate 14・low 1・total 26）が存在したため、段階導入方針に従い当初は警告のみ（`continue-on-error: true`）で導入した。その後 Nuxt 系の更新で high が全て解消され、2026-06-02 に `continue-on-error` を削除してブロッキング化した
   - **現状（2026-06-13）**: high/critical のみならず moderate も含め `npm audit` は **0 件**。`--audit-level` を `critical` 等へ安易に緩めて症状を隠すことは引き続き禁止
 - 既知の誤検知・修正不可能な transitive 依存は `package.json` の `overrides` で管理し、理由をコメントで残す（audit の個別除外は現在ゼロ。§4.3）
+- **overrides: i18n 配下の pluginutils（CMP-261228-1542）**: `@intlify/unplugin-vue-i18n@11.2.8` 配下のみ `@rollup/pluginutils` を 5.5.1 に固定する。辞書照合の glob を一度だけコンパイルし、開発 SSR の反復照合を高速化するため。他の利用側は変更しない。上流依存の更新で同等の高速な実装が通常解決され、互換性を確認できたら固定を撤去する。
 - **overrides: svgo 配下の css-select / css-what（2026-12-22、CMP-261223-0714）**: 経路 nuxt → @nuxt/vite-builder → cssnano → cssnano-preset-default → postcss-svgo → svgo@4.1.0 → css-select@6.0.0 → domutils@3.2.2 に domutils の high advisory（GHSA-42h4-gpjh-8xhf / qx47-vpjg-465w / f3vc-4w2g-4762 / 5pwf-qwq7-cwxj / pvqx-4ghw-x6gp / 67qx-9g9r-35qr、範囲 <=4.0.2）と css-what（<8.1.0）の moderate が公開された。domutils 4.x は domhandler 6 を要求し css-select 6 の宣言範囲（domutils ^3.2.2）の外のため、`overrides` の `svgo` 配下で css-select を ^7.0.0（domutils ^4.0.2・css-what ^8 を宣言）、css-what を ^8.1.0 に上げ、domutils 4.1.2 を解決させた。svgo 本体は 4.1.0 のまま（ビルド時の CSS 圧縮のみで使用）。免除（`EXEMPT_ADVISORY_URLS`）は追加していない。上流の svgo が css-select 7 に追従したら本 override を撤去する。
+- **番人専用の npm マニフェスト（`docs/features/early_release/scripts/ast/`、2026-12-29、陣 A4-7 T9）**: 先行リリースの範囲外の言及の番人（`scope_out_mentions.py`）が FE の `.vue` / `.ts` を構文解析するための `typescript`・`@vue/compiler-sfc` だけを置く（推移的依存を含め 18 パッケージ。実行時の配布物には入らない）。版は `frontend/package-lock.json` と同じに固定し、`check_versions.mjs` が食い違いを PR 軽量検査で赤にする。導入は `npm ci --ignore-scripts --no-audit --no-fund`（lockfile と食い違えば赤・install スクリプトは走らせない）。`npm audit --audit-level=high` も同じ手順で門番として実行し、high/critical は frontend と同じく無条件で落とす（個別除外なし。導入時の監査は全レベル 0 件）。更新は frontend の同じ依存の更新と同じ PR で行う（手順は `docs/features/early_release/README.md`「機械抽出について」）
 - Dependabot と役割が重複するが、audit は「（脆弱性解消後は）CI を落とす門番」、Dependabot は「更新 PR の自動生成」と位置づけ、両輪で運用する
 
 ### 4.1. 初回スキャン結果（2026-05-26）→ 全件解消済み（2026-06-13）
@@ -110,7 +118,7 @@ updates:
 
 ### 4.3. picomatch の期限付き個別例外（2026-11-18）と、撤去済みの node-forge / braces 例外
 
-現状（2026-12-02〜）: **tar の high 19 件（GHSA-mhqm-9wj8-w7r4 / jmj2-9c5q-vw73 / hqgx-p3r3-2cfg / gvrf-jx37-rjv5 / 4pf9-5fpx-xmr6 / 3wwj-8j6r-q339 に加え、同日の追加公開分 wpwg-r92p-fjjh / rgjp-p5j7-w36x / qv2w-fc3h-pm27 / mpg7-vg3p-wc3m / ffhw-4r4q-5cwv / 7c32-79xj-j3jp / ph3c-p786-j4rp。追加 7 件も同じ理由・同じ期限でマスター再裁定 2026-12-02 により免除。2026-12-03 に新規公開分 p96f-8xj2-g85p（ReadEntry pending PAX size reapplication、>=7.0.0 <8.0.0）/ xm6h-2993-3ch9（PathReservations.getDirs() の二次メモリ消費、<8.0.0）/ 9hmx-4f52-v64x（比率上限内の展開がメモリにバッファされる、<8.0.0）の3件も同じ理由・同じ期限でマスター承認（2026-12-03）により追加免除。2026-12-05 に新規公開分 9239-v992-p74f（maxDecompressionRatio を迂回する無制限のメモリ確保による DoS、<8.0.0）も、修正版は tar 8.x のみで現行の @mapbox/node-pre-gyp 2.0.3 の宣言範囲 `^7.4.0` の外にあるため、同じ理由・同じ期限でマスター承認（2026-12-05）により追加免除。2026-12-08 に新規公開分 5qxq-cgm8-6j7r（async extract で深い symlink linkpath が二次計算量の getDirs に達し捕捉不能なヒープ枯渇、<8.0.0）/ 343g-5v7x-x325（上限のない linkpath が async のパス予約で二次計算量の getDirs を引き起こし捕捉不能な OOM、<8.0.0）の2件も、修正版は tar 8.x のみで、最新の @mapbox/node-pre-gyp 2.0.3 も宣言範囲 `^7.4.0` のままで未対応のため、同じ理由・同じ期限でマスター承認（2026-12-08）により追加免除。元の 6 件はいずれも symlink 展開時のパス脱出、範囲 <8.0.0 系）のみ**、`frontend/scripts/audit-with-exemption.mjs` の `EXEMPT_ADVISORY_URLS` で期限付き（2026-12-31T00:00:00Z に失効。2026-12-30 UTC 末日まで有効）に除外している。マスター承認 2026-12-02、追跡 CMP-261202-1157。2026-12-16 マスター承認で期限を 2026-12-30 まで延長（上流の node-pre-gyp 2.0.3 / @vercel/nft 1.11.23 は 2026-12-16 時点で tar 7 系のまま）。理由: 修正版は tar 8.x のみで、`@mapbox/node-pre-gyp` の宣言範囲 `^7.4.0` の外にあり、overrides で 8.x へ上げると宣言範囲を破る。経路は nuxt → @nuxt/nitro-server → nitropack → @vercel/nft → @mapbox/node-pre-gyp → tar のビルド時のみの依存で、実行時には読み込まれない。上流（@vercel/nft / node-pre-gyp）が tar 8.x に対応したら更新して本例外を撤去する。除外は GHSA 単位で、別の high/critical advisory が混ざれば従来どおり拒否する。期限切れ後は CI が落ちる。`--audit-level` の緩和は引き続き禁止。（旧例外の picomatch GHSA-fc5q-39xc-vjpf は 2026-12-02 に失効し、現在は audit に出ないため撤去した。）
+現状（2026-12-02〜）: **tar の high 19 件（GHSA-mhqm-9wj8-w7r4 / jmj2-9c5q-vw73 / hqgx-p3r3-2cfg / gvrf-jx37-rjv5 / 4pf9-5fpx-xmr6 / 3wwj-8j6r-q339 に加え、同日の追加公開分 wpwg-r92p-fjjh / rgjp-p5j7-w36x / qv2w-fc3h-pm27 / mpg7-vg3p-wc3m / ffhw-4r4q-5cwv / 7c32-79xj-j3jp / ph3c-p786-j4rp。追加 7 件も同じ理由・同じ期限でマスター再裁定 2026-12-02 により免除。2026-12-03 に新規公開分 p96f-8xj2-g85p（ReadEntry pending PAX size reapplication、>=7.0.0 <8.0.0）/ xm6h-2993-3ch9（PathReservations.getDirs() の二次メモリ消費、<8.0.0）/ 9hmx-4f52-v64x（比率上限内の展開がメモリにバッファされる、<8.0.0）の3件も同じ理由・同じ期限でマスター承認（2026-12-03）により追加免除。2026-12-05 に新規公開分 9239-v992-p74f（maxDecompressionRatio を迂回する無制限のメモリ確保による DoS、<8.0.0）も、修正版は tar 8.x のみで現行の @mapbox/node-pre-gyp 2.0.3 の宣言範囲 `^7.4.0` の外にあるため、同じ理由・同じ期限でマスター承認（2026-12-05）により追加免除。2026-12-08 に新規公開分 5qxq-cgm8-6j7r（async extract で深い symlink linkpath が二次計算量の getDirs に達し捕捉不能なヒープ枯渇、<8.0.0）/ 343g-5v7x-x325（上限のない linkpath が async のパス予約で二次計算量の getDirs を引き起こし捕捉不能な OOM、<8.0.0）の2件も、修正版は tar 8.x のみで、最新の @mapbox/node-pre-gyp 2.0.3 も宣言範囲 `^7.4.0` のままで未対応のため、同じ理由・同じ期限でマスター承認（2026-12-08）により追加免除。元の 6 件はいずれも symlink 展開時のパス脱出、範囲 <8.0.0 系）のみ**、`frontend/scripts/audit-with-exemption.mjs` の `EXEMPT_ADVISORY_URLS` で期限付き（2027-01-14T00:00:00Z に失効。2027-01-13 UTC 末日まで有効）に除外している。マスター承認 2026-12-02、追跡 CMP-261202-1157。2026-12-16 マスター承認で期限を 2026-12-30 まで延長（上流の node-pre-gyp 2.0.3 / @vercel/nft 1.11.23 は 2026-12-16 時点で tar 7 系のまま）。2026-12-30 マスター承認で期限を 2027-01-13 まで再延長（上流は 2026-12-30 時点でも tar 7 系のまま。除外の対象は増やしていない）。理由: 修正版は tar 8.x のみで、`@mapbox/node-pre-gyp` の宣言範囲 `^7.4.0` の外にあり、overrides で 8.x へ上げると宣言範囲を破る。経路は nuxt → @nuxt/nitro-server → nitropack → @vercel/nft → @mapbox/node-pre-gyp → tar のビルド時のみの依存で、実行時には読み込まれない。上流（@vercel/nft / node-pre-gyp）が tar 8.x に対応したら更新して本例外を撤去する。除外は GHSA 単位で、別の high/critical advisory が混ざれば従来どおり拒否する。期限切れ後は CI が落ちる。`--audit-level` の緩和は引き続き禁止。（旧例外の picomatch GHSA-fc5q-39xc-vjpf は 2026-12-02 に失効し、現在は audit に出ないため撤去した。）
 
 （以下は撤去済みの旧例外の記録）
 旧状態: 監査例外の仕組み（`EXEMPTIONS` 表）は畳んだ。個別除外は **ゼロ** で、`npm audit` の high/critical は **無条件で CI を落とす**。除外を再導入する場合は GHSA 単位・期限付き・到達経路限定で定義し、本書に理由を残すこと。`--audit-level` の緩和は引き続き禁止。
@@ -181,6 +189,17 @@ Windows の標準 SSR production build で、Nitro 2.13.4 の外部化判定が 
 4. **検証**: CI（ビルド・テスト）通過 + 必要に応じ実機確認
 5. **記録**: 重大なものは監査ログ / セキュリティスキャン状態表示（`GITHUB_API_TOKEN` 経由、system_admin_security_scan）で可視化
 
+### 5.1 バックエンドの Dependency-Check の抑制と BOM の上書き（CMP-261225-2113）
+
+- **抑制ファイル**: `backend/owasp-suppression.xml`。`backend/build.gradle.kts` の `dependencyCheck.suppressionFile` から読む。抑制してよいのは「このアプリでは到達しない」とコードで確かめた CVE だけで、版上げで消せるものは版上げで消す。
+- **抑制の書き方**: 1 つの `<suppress>` に `<notes>`（① CVE の要旨 ② 到達しない根拠＝使っていないクラス・設定名 ③ 解除条件）を必ず書き、`<cve>` で 1 件ずつ名指しし、`<packageUrl>` で対象のライブラリと解決後の版を絞る。`<cpe>` や packageUrl だけの全面抑制は禁止。到達しうる CVE（CVE-2026-59282・CVE-2026-65637）は抑制しない。
+- **番人**: `backend/build-logic/src/test/kotlin/OwaspSuppressionFileTest.kt`（CI の `./gradlew -p build-logic test`）が、notes の有無・CVE の名指し・packageUrl の有無・到達しうる CVE の抑制・suppressionFile の配線を検査する。
+- **BOM の上書き**: Spring Boot 3.5.16 の BOM の既定版に CVE が残るものは、`backend/build-logic/src/main/kotlin/mannschaft.backend-conventions.gradle.kts` の `extra["tomcat.version"]`・`extra["netty.version"]`・`extra["log4j2.version"]` で上書きし、web-push 5.1.1 の推移依存（jose4j・async-http-client）と swagger-ui の webjar（5.36.0）は constraints で上げる。いずれも Boot 4 移行で BOM が追いついたら消す。
+- **BOM の版を戻す上書き（mysql-connector-j）**: Boot 3.5.16 の BOM 既定の 9.7.0 には Oracle CPU 2026-07 の CVE-2026-60586（7.7）・CVE-2026-60623（7.1）・CVE-2026-60624・CVE-2026-61082（6.5）が残り（影響範囲 9.7.0〜9.7.1）、Maven Central に修正版が無い。そのため `extra["mysql.version"] = "9.6.0"` で範囲外の 9.6.0（Boot 3.5.13 まで使っていた版）に戻す。9.7.2 以上か 9.8 系の修正版が Maven Central に出たら外す（Boot 4 移行を待たない）。`backend/scripts/migration-baseline/lib.sh` の `CONNECTOR_VERSION` も同じ版にそろえる。
+- **swagger-ui 同梱の DOMPurify**: webjar の最新 5.36.0 が同梱する DOMPurify 3.4.17 の CVE-2026-144292・CVE-2026-140391（`SAFE_FOR_TEMPLATES` の回避、3.4.18 で修正）は、swagger-ui の `sanitize` 呼び出しが `SAFE_FOR_TEMPLATES` を使わず、本番（`application-prod.yml`）は swagger-ui・api-docs を無効にしているため到達しないとして抑制する。webjar が DOMPurify 3.4.18 以上を同梱したら外す。
+- **swagger-ui の webjar を上げるときは springdoc 側の版もそろえる**: springdoc 2.8.17 は同梱の `springdoc.config.properties` の `springdoc.swagger-ui.version`（5.32.2）で `META-INF/resources/webjars/swagger-ui/<版>/` を探すので、webjar だけを上げると `GET /swagger-ui/index.html` が 404 になる。`backend/src/main/java/com/mannschaft/app/config/SwaggerUiWebjarVersionEnvironmentPostProcessor.java` がクラスパス上の webjar の版（webjars-locator-lite で `pom.properties` から読む）を `springdoc.swagger-ui.version` に入れるので、版の正本は build-logic の constraints 1か所で足りる。`application.yml` に版を書かない（二重管理になり、上書きを外すときに逆向きに食い違う）。番人は `SwaggerUiWebjarVersionTest`（版の一致と `GET /swagger-ui/index.html` の 200）。
+- **H2**: openapi-gen 用の H2 は `developmentOnly`（bootRun・generateOpenApiDocs の runtimeClasspath には入るが、本番 bootJar の productionRuntimeClasspath には入らない）と `testRuntimeOnly` で宣言する。
+
 ---
 
 ## 6. 今後の拡張（スコープ外・意思決定済み）
@@ -194,6 +213,10 @@ Windows の標準 SSR production build で、Nitro 2.13.4 の外部化判定が 
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-29 | §2/§3/§4 に番人専用の npm マニフェスト `docs/features/early_release/scripts/ast/`（typescript・@vue/compiler-sfc を frontend と同じ版に固定）を追加。PR 軽量検査で `npm ci --ignore-scripts`・版の検査・`npm audit --audit-level=high` を実行し、Dependabot の対象にも加えた（陣 A4-7 T9） |
+| 2026-12-29 | §5.1 に swagger-ui の webjar を上げるときの springdoc 側の版のそろえ方（`SwaggerUiWebjarVersionEnvironmentPostProcessor`・番人 `SwaggerUiWebjarVersionTest`）を追記（CMP-261225-2113） |
+| 2026-12-27 | §5.1 に mysql-connector-j を 9.6.0 に戻す上書き（9.7.0 の CVE-2026-60586 ほか）と、swagger-ui 同梱の DOMPurify 3.4.17 の抑制（CVE-2026-144292・CVE-2026-140391）を追記（CMP-261225-2113） |
+| 2026-12-27 | §5.1 を追加。Boot 3.5.16 へ更新し、Tomcat・Netty・Log4j2 の BOM 上書き、web-push の推移依存の上書き、Dependency-Check の抑制ファイルの配線と番人、H2 の本番 jar からの除外を記録（CMP-261225-2113） |
 | 2026-11-18 | §4.3 に picomatch（GHSA-fc5q-39xc-vjpf、修正版なし）の期限付き例外を再導入（CMP-261118-0628）。@dxup/nuxt 等の high は同 advisory の伝播 |
 | 2026-11-03 | §4.3/§4.4 の node-forge・braces 個別例外と `EXEMPTIONS` を撤去済みの現状へ改め、経緯を履歴化（CMP-261003-1229）。high/critical は無条件で拒否 |
 | 2026-10-24 | 静的到達性の再評価とユーザー再承認によりnode-forgeの当該GHSAだけ10月30日UTC当日まで再承認。braces期限・対象・経路・拒否条件は不変 |

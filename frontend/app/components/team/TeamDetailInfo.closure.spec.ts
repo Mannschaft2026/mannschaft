@@ -28,7 +28,7 @@ vi.stubGlobal('watch', watch)
 vi.stubGlobal('onMounted', onMounted)
 
 const load = (l: string) => JSON.parse(readFileSync(resolve('app/locales', l, 'common.json'), 'utf-8')) as {
-  team: { mapEmbedUrlLabel: string; mapEmbedUrlSaved: string; timezone: Record<string, string> }
+  team: { mapEmbedUrlLabel: string; mapEmbedUrlSaved: string; timezone: Record<string, string>; regionCode: Record<string, string> }
 }
 
 async function mountInfo(locale: 'ja' | 'en' | 'zh' | 'ko' | 'es' | 'de' = 'ja') {
@@ -70,6 +70,28 @@ describe('チーム基本情報の文言（S9）', () => {
     expect(team.timezone.saved).toBe('タイムゾーンを保存しました')
     expect(team.mapEmbedUrlLabel).toBe('地図（Google Maps 埋め込み URL）')
     expect(team.mapEmbedUrlSaved).toBe('地図 URL を保存しました')
+  })
+
+  // 陣 A4-7 T15: 「札立て」は範囲外の募集（recruitment）の言葉。閉鎖中・未取得・取得失敗は札立てに触れない注記にする
+  it.each(['ja', 'en', 'zh', 'ko', 'es', 'de'] as const)('%s: 閉鎖中の所在地の注記は札立てに触れない閉鎖用の文言', async (locale) => {
+    const region = load(locale).team.regionCode
+    const wrapper = await mountInfo(locale)
+    const note = wrapper.get('[data-testid="team-region-code-section"] p').text()
+    expect(region.help_closed).toBeTruthy()
+    expect(note).toBe(region.help_closed)
+    expect(note).not.toBe(region.help)
+  })
+
+  it('閉鎖中の日本語の所在地の注記に「札立て」が無い', async () => {
+    const wrapper = await mountInfo()
+    expect(wrapper.get('[data-testid="team-region-code-section"]').text()).not.toContain('札立て')
+  })
+
+  it.each(['ja', 'en'] as const)('%s: 開放中の所在地の注記は従来どおり', async (locale) => {
+    mocks.open = true
+    const region = load(locale).team.regionCode
+    const wrapper = await mountInfo(locale)
+    expect(wrapper.get('[data-testid="team-region-code-section"] p').text()).toBe(region.help)
   })
 
   it('開放中だけ予約の補足を出す', async () => {

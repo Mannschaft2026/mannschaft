@@ -244,9 +244,10 @@ public class GlobalExceptionHandler {
             Map.entry("ROLE_017", HttpStatus.CONFLICT),
             Map.entry("ROLE_018", HttpStatus.CONFLICT),
             // 陣 A4-7 T3a: 閉鎖中に保存済みの範囲外の権限を権限グループから外そうとした（DB 不変）→ 409
-            Map.entry("ROLE_020", HttpStatus.CONFLICT),
             // CMP-261211-1354: 割当を持つメンバーの除名・ロール変更・ブロックを ADMIN 以外が試みた（割当起因の 403）
             Map.entry("ROLE_021", HttpStatus.FORBIDDEN),
+            // CMP-261225-1332: ADMIN・別の DEPUTY_ADMIN の除名・降格を DEPUTY_ADMIN が試みた（規則 B。存在は隠さない 403）
+            Map.entry("ROLE_022", HttpStatus.FORBIDDEN),
             // F15.4 Phase 5-α: 店舗詳細 Public API（IDOR対策で 404）
             Map.entry("TEAM_001", HttpStatus.NOT_FOUND),
             // 組織不在は 404（Severity.WARN 既定の 400 を上書き）。兄弟の TEAM_001 と流儀を揃える。
@@ -901,7 +902,7 @@ public class GlobalExceptionHandler {
             Map.entry("TODO_052", HttpStatus.CONFLICT),                      // SHARED_MEMO_LIMIT_EXCEEDED（件数上限 → 409）
             Map.entry("TODO_053", HttpStatus.CONFLICT),                      // SHARED_MEMO_EDIT_EXPIRED（編集可能期間経過という状態競合 → 409）
             Map.entry("TODO_090", HttpStatus.CONFLICT),                      // SHIFT_TODO_CANCELLED（取り消し済みシフトToDoの状態変更・復元という状態競合 → 409）
-            // TODO_004/011/013/018/021/030/031/040/074/075/080/081 は入力値・組み合わせのバリデーション
+            // TODO_004/011/013/018/021/030/031/040/074/075/080/081/082 は入力値・組み合わせのバリデーション
             // 違反であり Severity.WARN 既定の 400 が妥当と判定、変更なし（ロットA調査で確認済み）。
             // F14.2 メンバー情報収集
             Map.entry("MEMBER_INFO_002", HttpStatus.FORBIDDEN),              // FIELD_BELONGS_TO_OTHER_TEAM
@@ -1819,6 +1820,7 @@ public class GlobalExceptionHandler {
             Map.entry("KB_003", HttpStatus.CONFLICT),                    // スラッグ重複 → 409
             Map.entry("KB_006", HttpStatus.CONFLICT),                    // バージョン不一致（楽観排他） → 409
             Map.entry("KB_011", HttpStatus.FORBIDDEN),                   // システムテンプレート変更不可 → 403
+            Map.entry("KB_013", HttpStatus.CONFLICT),                    // ページ作成の混雑（待ち時間超過） → 409
             // 認可根治戦役 Wave3-B10: translation（content/assignment）の *_NOT_FOUND は
             // 対象ID直指定（translationId/assignmentId）に対する scope 束縛不一致（BOLA）を含む
             // 存在秘匿のため 404（Severity.WARN 既定の 400 を上書き）。
@@ -2024,8 +2026,7 @@ public class GlobalExceptionHandler {
             Map.entry("ERANK_004", HttpStatus.NOT_FOUND),                // 除外設定不在 → 404
             Map.entry("ERANK_005", HttpStatus.CONFLICT),                 // 集計バッチの二重起動 → 409
             Map.entry("ERANK_006", HttpStatus.CONFLICT),                 // 除外設定の重複 → 409
-            // F09.13 物件履歴台帳 §4 エラー表: 403/409/413/422/429 を契約として明示している。
-            Map.entry("PROPERTY_002", HttpStatus.FORBIDDEN),             // 閲覧権限なし → 403
+            // F09.13 物件履歴台帳 §4 エラー表: 409/413/422/429 を契約として明示している。
             Map.entry("PROPERTY_003", HttpStatus.CONFLICT),              // バージョン競合（楽観ロック）→ 409
             Map.entry("PROPERTY_006", HttpStatus.CONFLICT),              // 業者名重複 → 409
             Map.entry("PROPERTY_007", HttpStatus.UNPROCESSABLE_ENTITY),  // BudgetTransaction 連携エラー → 422
@@ -2100,6 +2101,11 @@ public class GlobalExceptionHandler {
             Map.entry("CIRCULATION_021", HttpStatus.CONFLICT),           // EXPORT_NOT_AVAILABLE_NON_COMPLETED
             Map.entry("CIRCULATION_022", HttpStatus.CONFLICT),           // EXPORT_NOT_REQUESTED
             Map.entry("CIRCULATION_023", HttpStatus.BAD_REQUEST),        // INVALID_SEAL（他人・不在・削除済みを畳む。A4-5 T9）
+            Map.entry("CIRCULATION_024", HttpStatus.BAD_REQUEST),        // ATTACHMENT_LIMIT_EXCEEDED（CMP-261227-0758）
+            Map.entry("CIRCULATION_025", HttpStatus.PAYLOAD_TOO_LARGE),  // ATTACHMENT_SIZE_EXCEEDED
+            Map.entry("CIRCULATION_026", HttpStatus.PAYLOAD_TOO_LARGE),  // ATTACHMENT_TOTAL_SIZE_EXCEEDED
+            Map.entry("CIRCULATION_027", HttpStatus.BAD_REQUEST),        // ATTACHMENT_INVALID_CONTENT_TYPE
+            Map.entry("CIRCULATION_028", HttpStatus.BAD_REQUEST),        // ATTACHMENT_OBJECT_MISMATCH
 
             // ─────────────────────────────────────────────────────────────
             // 認可監査 Wave6 ロットB（ErrorCode HTTP ステータス写像是正）
@@ -2248,6 +2254,8 @@ public class GlobalExceptionHandler {
             Map.entry("WEBHOOK_011", HttpStatus.UNAUTHORIZED),              // APIキー有効期限切れ（認証失敗）
             Map.entry("WEBHOOK_013", HttpStatus.NOT_FOUND),                 // Incomingトークン不在（管理系CRUD）
             Map.entry("WEBHOOK_014", HttpStatus.NOT_FOUND),                 // APIキー不在（管理系CRUD）
+            Map.entry("WEBHOOK_017", HttpStatus.CONFLICT),                  // 失敗以外の配信の再送
+            Map.entry("WEBHOOK_018", HttpStatus.CONFLICT),                  // 無効・削除済みの宛先への再送
 
             // F09.1 住民台帳: 不在は404、重複登録・退去済み・確認済み・編集不可等の状態競合は409。
             Map.entry("RESIDENT_001", HttpStatus.NOT_FOUND),                // DWELLING_UNIT_NOT_FOUND
@@ -2758,13 +2766,28 @@ public class GlobalExceptionHandler {
             // CMP-261113-1507: F02.7 マイルストーンロック（専用ハンドラ handleMilestoneLocked と同じ 423）。
             Map.entry("MILESTONE_LOCKED", HttpStatus.LOCKED),
             // CMP-261113-1507: 早期拒否フィルタの ErrorCode 化（フィルタが書くステータスと一致させる）。
-            Map.entry("ADMIN_007", HttpStatus.FORBIDDEN),        // 管理者変身はシステム管理者のみ
+            Map.entry("ADMIN_010", HttpStatus.SERVICE_UNAVAILABLE), // SERVICE_READ_ONLY（閲覧のみのメンテナンス中）
+            Map.entry("ADMIN_011", HttpStatus.SERVICE_UNAVAILABLE), // SERVICE_UNDER_MAINTENANCE（全面停止中）
+            Map.entry("ADMIN_012", HttpStatus.CONFLICT),        // MAINTENANCE_PERIOD_OVERLAP（予定の期間の重なり）
+            Map.entry("ADMIN_013", HttpStatus.CONFLICT),        // MAINTENANCE_ALREADY_IN_EFFECT（実施中・即時切替中の開始）
             Map.entry("PROXY_INPUT_005", HttpStatus.UNAUTHORIZED),
             Map.entry("PROXY_INPUT_006", HttpStatus.FORBIDDEN),
             Map.entry("PROXY_INPUT_007", HttpStatus.FORBIDDEN),
             Map.entry("PROXY_INPUT_009", HttpStatus.UNAUTHORIZED),
             Map.entry("PROXY_INPUT_010", HttpStatus.FORBIDDEN),
-            Map.entry("PROXY_INPUT_011", HttpStatus.FORBIDDEN)
+            Map.entry("PROXY_INPUT_011", HttpStatus.FORBIDDEN),
+            // F10.9 サポート閲覧（戦役Z-B）。フィルターの応答とも一致させる。
+            Map.entry("SUPPORT_ACCESS_001", HttpStatus.NOT_FOUND),
+            Map.entry("SUPPORT_ACCESS_002", HttpStatus.FORBIDDEN),
+            Map.entry("SUPPORT_ACCESS_003", HttpStatus.FORBIDDEN),
+            Map.entry("SUPPORT_ACCESS_004", HttpStatus.FORBIDDEN),
+            Map.entry("SUPPORT_ACCESS_005", HttpStatus.UNPROCESSABLE_ENTITY),
+            Map.entry("SUPPORT_ACCESS_006", HttpStatus.CONFLICT),
+            Map.entry("SUPPORT_ACCESS_007", HttpStatus.CONFLICT),
+            Map.entry("SUPPORT_ACCESS_010", HttpStatus.FORBIDDEN),
+            Map.entry("SUPPORT_ACCESS_011", HttpStatus.TOO_MANY_REQUESTS),
+            Map.entry("SUPPORT_ACCESS_014", HttpStatus.SERVICE_UNAVAILABLE),
+            Map.entry("SUPPORT_ACCESS_015", HttpStatus.FORBIDDEN)
     );
 
     /**

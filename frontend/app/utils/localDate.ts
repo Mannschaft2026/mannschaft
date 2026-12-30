@@ -145,6 +145,12 @@ export function formatInstantDate(date: Date, locale: string, timeZone: string):
   return new Intl.DateTimeFormat(toIntlLocale(locale), { ...DATE_OPTS, timeZone }).format(date)
 }
 
+/** 瞬間を timeZone の月名入りの日付へ整形する。不正な Date は ''。 @example ja "2026年5月22日" / en "May 22, 2026" */
+export function formatInstantLongDate(date: Date, locale: string, timeZone: string): string {
+  if (!isValidInstant(date)) return ''
+  return new Intl.DateTimeFormat(toIntlLocale(locale), { year: 'numeric', month: 'long', day: 'numeric', timeZone }).format(date)
+}
+
 /** 瞬間を timeZone の `HH:mm`（24時間・秒なし）へ整形する。不正な Date は ''。 */
 export function formatInstantTime(date: Date, locale: string, timeZone: string): string {
   if (!isValidInstant(date)) return ''
@@ -310,11 +316,23 @@ export function formatNumericLocalDateRange(
   return `${s}${sep}${e}`
 }
 
+/** 前後に空白を置く期間の区切り。日本語は従来の「 〜 」、他言語は「 – 」。 */
+export function spacedRangeSeparator(locale: string): string {
+  return isJa(locale) ? ' 〜 ' : ' – '
+}
+
 /** 暦日の月をロケールに応じて表示する。 */
 export function formatCalendarMonth(ymd: string | null | undefined, locale: string): string {
   const d = ymdToUtcDate(ymd)
   if (!d) return ''
   return new Intl.DateTimeFormat(toIntlLocale(locale), { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(d)
+}
+
+/** 暦日の月日（年・曜日なし）を月名で表示する。空・不正は ''。 @example ja "5月22日" / en "May 22" */
+export function formatCalendarMonthDay(ymd: string | null | undefined, locale: string): string {
+  const d = ymdToUtcDate(ymd)
+  if (!d) return ''
+  return new Intl.DateTimeFormat(toIntlLocale(locale), { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(d)
 }
 
 /** 暦日の曜日を表示する。 */

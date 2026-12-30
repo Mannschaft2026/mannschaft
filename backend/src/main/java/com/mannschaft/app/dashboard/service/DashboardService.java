@@ -10,6 +10,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
+import com.mannschaft.app.config.AsyncConfig;
 import com.mannschaft.app.dashboard.MinRole;
 import com.mannschaft.app.dashboard.ScopeType;
 import com.mannschaft.app.dashboard.SwipeWidgetKey;
@@ -46,6 +47,8 @@ import com.mannschaft.app.todo.entity.TodoEntity;
 import com.mannschaft.app.todo.repository.TodoRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -60,6 +63,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
 
 /**
  * ダッシュボードデータ集約サービス。
@@ -81,6 +86,18 @@ import java.util.concurrent.CompletableFuture;
 @RequiredArgsConstructor
 @Slf4j
 public class DashboardService {
+
+    /**
+     * 並列集計の実行先。F10.9 サポート閲覧（戦役Z-B）: 共有 ForkJoin プール（引数なしの supplyAsync）には代理閲覧の
+     * 文脈と MDC が伝播しないため、文脈を伝播する {@code dashboard-aggregation-pool}（AsyncConfig）を使う。
+     * 手組み（{@code @InjectMocks} 等）で注入されないときも、文脈を伝播する共有プールを既定にする。
+     */
+    private Executor aggregationExecutor = AsyncConfig.contextPropagating(ForkJoinPool.commonPool());
+
+    @Autowired
+    void setAggregationExecutor(@Qualifier("dashboard-aggregation-pool") Executor aggregationExecutor) {
+        this.aggregationExecutor = aggregationExecutor;
+    }
 
     private final DashboardWidgetService widgetService;
     private final NameResolverService nameResolverService;
@@ -220,13 +237,13 @@ public class DashboardService {
             final java.time.ZoneId userZone = TimezoneContextHolder.get();
 
             CompletableFuture<List<Map<String, Object>>> myPostsFuture =
-                    CompletableFuture.supplyAsync(() -> loadMyPosts(userId));
+                    CompletableFuture.supplyAsync(() -> loadMyPosts(userId), aggregationExecutor);
             CompletableFuture<Map<String, Object>> unreadThreadsFuture =
-                    CompletableFuture.supplyAsync(() -> loadUnreadThreads(userId, finalTeamIds));
+                    CompletableFuture.supplyAsync(() -> loadUnreadThreads(userId, finalTeamIds), aggregationExecutor);
             CompletableFuture<List<Map<String, Object>>> recentActivityFuture =
-                    CompletableFuture.supplyAsync(() -> loadRecentActivity(userId, finalTeamIds, finalOrgIds));
+                    CompletableFuture.supplyAsync(() -> loadRecentActivity(userId, finalTeamIds, finalOrgIds), aggregationExecutor);
             CompletableFuture<Map<String, Object>> personalCalendarFuture =
-                    CompletableFuture.supplyAsync(() -> loadPersonalCalendarCounts(userId, finalTeamIds, userZone));
+                    CompletableFuture.supplyAsync(() -> loadPersonalCalendarCounts(userId, finalTeamIds, userZone), aggregationExecutor);
 
             // すべて join（例外は CompletionException として伝播させ握り潰さない: 障害対応の原則）。
             builder.myPosts(myPostsFuture.join());
@@ -411,9 +428,9 @@ public class DashboardService {
     /**
      * 未完了 TODO の表示用サマリ（items / overdue_count / total_incomplete）。
      *
-     * <p>CMP-261124-0159（AC-0159-23）: 非公開チームから外された利用者に担当行が残っていても、そのチームの TODO を
-     * 表示・件数に含めない。表示候補として取得した行の ID をそのまま todo ドメインの照会 Service に渡し、同じ行の所属チームで
-     * 1 回だけ判定する（チーム数・件数に比例しない。状態で引き直さないため、取得の後に完了へ変わった TODO も除外から漏れない）。
+     * <p>CMP-261124-0159（AC-0159-23）・CMP-261230-1248: 担当の行は脱退しても残るため、いま見られない TODO を
+     * 表示・件数に含めない。表示候補として取得した行の ID をそのまま todo ドメインの照会 Service に渡し、同じ行のスコープごとに
+     * 1 回だけ判定する（件数に比例しない。状態で引き直さないため、取得の後に完了へ変わった TODO も除外から漏れない）。
      * 一覧・期限超過・未完了件数は、除外後の同じ集合から計算する。</p>
      *
      * @param overdueCount 表示候補全体の期限超過件数（除くものが無いときはそのまま使う）
@@ -429,7 +446,7 @@ public class DashboardService {
         Set<Long> excluded = candidateIds.isEmpty()
                 ? Set.of()
                 : java.util.Objects.requireNonNullElse(
-                        scopeActionRequiredFacade.findTodoIdsBeyondTeamContentCap(userId, candidateIds), Set.of());
+                        scopeActionRequiredFacade.findHiddenTodoIds(userId, candidateIds), Set.of());
         if (excluded.isEmpty()) {
             return Map.of("items", candidates.stream().limit(DASHBOARD_ITEM_LIMIT).toList(),
                     "overdue_count", overdueCount,
@@ -627,13 +644,13 @@ public class DashboardService {
         final java.time.ZoneId userZone = TimezoneContextHolder.get();
 
         CompletableFuture<List<Map<String, Object>>> blogFuture =
-                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildLatestBlogPosts("TEAM", teamId));
+                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildLatestBlogPosts("TEAM", teamId), aggregationExecutor);
         CompletableFuture<Map<String, Object>> chatFuture =
-                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildChatSummary("TEAM", teamId, userId));
+                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildChatSummary("TEAM", teamId, userId), aggregationExecutor);
         CompletableFuture<Map<String, Object>> calendarFuture =
-                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildCalendarSummary("TEAM", teamId, userZone, userId));
+                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildCalendarSummary("TEAM", teamId, userZone, userId), aggregationExecutor);
         CompletableFuture<ActionRequiredSummaryResponse> actionFuture =
-                CompletableFuture.supplyAsync(() -> scopeActionRequiredFacade.getActionRequired(userId, "TEAM", teamId));
+                CompletableFuture.supplyAsync(() -> scopeActionRequiredFacade.getActionRequired(userId, "TEAM", teamId), aggregationExecutor);
 
         List<Map<String, Object>> teamLatestBlogPosts = swipeWidgetVisibilityResolver.filterIfVisible(
                 viewerRole, swipeVisibility, SwipeWidgetKey.SWIPE_TEAM_BLOG, joinSwipe(blogFuture));
@@ -648,7 +665,8 @@ public class DashboardService {
                 .teamNotices(filterIfVisible(viewerRole, visibilityMap, WidgetKey.TEAM_NOTICES, teamNoticeItems))
                 .teamUpcomingEvents(filterIfVisible(
                         viewerRole, visibilityMap, WidgetKey.TEAM_UPCOMING_EVENTS, teamUpcomingItems))
-                .teamTodo(filterIfVisible(viewerRole, visibilityMap, WidgetKey.TEAM_TODO, teamTodoData))
+                .teamTodo(scopeActionRequiredFacade.canViewTodosIn(userId, "TEAM", teamId)
+                        ? filterIfVisible(viewerRole, visibilityMap, WidgetKey.TEAM_TODO, teamTodoData) : null)
                 .teamProjectProgress(filterIfVisible(
                         viewerRole, visibilityMap, WidgetKey.TEAM_PROJECT_PROGRESS, List.of()))
                 .teamActivity(filterIfVisible(
@@ -750,19 +768,19 @@ public class DashboardService {
         final java.time.ZoneId userZone = TimezoneContextHolder.get();
 
         CompletableFuture<List<Map<String, Object>>> upcomingFuture =
-                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildOrgUpcomingEvents(orgId, userId));
+                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildOrgUpcomingEvents(orgId, userId), aggregationExecutor);
         CompletableFuture<List<Map<String, Object>>> postsFuture =
-                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildOrgLatestPosts(orgId));
+                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildOrgLatestPosts(orgId), aggregationExecutor);
         CompletableFuture<Map<String, Object>> unreadFuture =
-                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildOrgUnreadThreads(orgId, userId));
+                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildOrgUnreadThreads(orgId, userId), aggregationExecutor);
         CompletableFuture<List<Map<String, Object>>> blogFuture =
-                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildLatestBlogPosts("ORGANIZATION", orgId));
+                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildLatestBlogPosts("ORGANIZATION", orgId), aggregationExecutor);
         CompletableFuture<Map<String, Object>> chatFuture =
-                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildChatSummary("ORGANIZATION", orgId, userId));
+                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildChatSummary("ORGANIZATION", orgId, userId), aggregationExecutor);
         CompletableFuture<Map<String, Object>> calendarFuture =
-                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildCalendarSummary("ORGANIZATION", orgId, userZone, userId));
+                CompletableFuture.supplyAsync(() -> scopeWidgetSummaryService.buildCalendarSummary("ORGANIZATION", orgId, userZone, userId), aggregationExecutor);
         CompletableFuture<ActionRequiredSummaryResponse> actionFuture =
-                CompletableFuture.supplyAsync(() -> scopeActionRequiredFacade.getActionRequired(userId, "ORGANIZATION", orgId));
+                CompletableFuture.supplyAsync(() -> scopeActionRequiredFacade.getActionRequired(userId, "ORGANIZATION", orgId), aggregationExecutor);
 
         List<Map<String, Object>> orgUpcomingEvents = swipeWidgetVisibilityResolver.filterIfVisible(
                 viewerRole, swipeVisibility, SwipeWidgetKey.SWIPE_ORG_UPCOMING, joinSwipe(upcomingFuture));
@@ -782,7 +800,8 @@ public class DashboardService {
         return OrgDashboardResponse.builder()
                 .orgTeamList(filterIfVisible(viewerRole, visibilityMap, WidgetKey.ORG_TEAM_LIST, List.of()))
                 .orgNotices(filterIfVisible(viewerRole, visibilityMap, WidgetKey.ORG_NOTICES, orgNoticeItems))
-                .orgTodo(filterIfVisible(viewerRole, visibilityMap, WidgetKey.ORG_TODO, orgTodoData))
+                .orgTodo(scopeActionRequiredFacade.canViewTodosIn(userId, "ORGANIZATION", orgId)
+                        ? filterIfVisible(viewerRole, visibilityMap, WidgetKey.ORG_TODO, orgTodoData) : null)
                 .orgProjectProgress(filterIfVisible(
                         viewerRole, visibilityMap, WidgetKey.ORG_PROJECT_PROGRESS, List.of()))
                 .orgStats(filterIfVisible(viewerRole, visibilityMap, WidgetKey.ORG_STATS, orgStatsData))

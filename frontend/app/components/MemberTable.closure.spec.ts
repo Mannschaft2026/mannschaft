@@ -6,11 +6,17 @@ import { createI18n } from 'vue-i18n'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import MemberTable from './MemberTable.vue'
 import ja from '~/locales/ja/common.json'
+import jaPrefecture from '~/locales/ja/prefecture.json'
+import dePrefecture from '~/locales/de/prefecture.json'
 
 // 先行リリース A4-5 T5（AC-1f・AC-1k・P2-11）: 帰省は範囲外。
 // 閉鎖・未取得・取得失敗ではメンバー表の帰省の列を描かず、一括取得（GET .../members/return-stay-plans）を 0 件にする。
 const h2 = vi.hoisted(() => ({ open: null as unknown as { value: boolean }, api: vi.fn(), memberCount: 1 }))
+// 操作者の判定（自分の行か）は認証ストアを読む。この検証には関係しないので未ログイン扱いで固定する（CMP-261225-1332）。
+mockNuxtImport('useAuthStore', () => () => ({ user: null }))
 mockNuxtImport('useExtendedScopeOpen', () => () => h2.open)
+// nuxt アプリの無い mount なので、共通の「見つかりません」状態は代役にする（このスペックの取得は失敗しない）。
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => h2.api }))
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ success: vi.fn(), error: vi.fn() }) }))
 vi.mock('~/composables/useDatetime', () => ({ useDatetime: () => ({ formatDate: (v: string) => v }) }))
@@ -40,7 +46,7 @@ function members(count: number) {
 
 let wrapper: VueWrapper | undefined
 let stayItems: unknown[] = []
-async function render(count: number) {
+async function render(count: number, locale: 'ja' | 'de' = 'ja') {
   wrapper?.unmount()
   h2.api.mockReset().mockImplementation(async (url: string) => {
     if (String(url).includes(STAY)) return { data: { items: stayItems } }
@@ -49,8 +55,8 @@ async function render(count: number) {
   wrapper = mount(MemberTable, {
     props: { scopeType: 'team', scopeId: 'team-a', canChangeRole: false, canRemove: false },
     global: {
-      plugins: [createI18n({ legacy: false, locale: 'ja', messages: { ja: structuredClone(ja) } as never })],
-      stubs: { DataTable: Table, Column: true, RoleBadge: true, Button: true, Dialog: true, Tag: true, MemberProfileDetailDialog: true },
+      plugins: [createI18n({ legacy: false, locale, messages: { ja: { ...structuredClone(ja), ...jaPrefecture }, de: { ...dePrefecture } } as never })],
+      stubs: { DataTable: Table, Column: true, RoleBadge: true, Button: true, Dialog: { template: '<div><slot /></div>' }, Tag: true, MemberProfileDetailDialog: true },
     },
   })
   await flushPromises()
@@ -121,5 +127,26 @@ describe('帰省の詳細表示中の閉鎖（Codex P2）', () => {
     await flushPromises()
     expect(vm.returnStayDetailVisible).toBe(false)
     expect(vm.selectedReturnStayPlan).toBeNull()
+  })
+})
+
+describe('帰省先の表示', () => {
+  const plan = (location: Record<string, string | null>) => [{ memberId: 1, plans: [{ id: 'p1', status: 'ACTIVE', planType: 'STAYING', startDate: '2026-01-01', endDate: '2026-01-05', location }] }]
+  async function shown(location: Record<string, string | null>, locale: 'ja' | 'de') {
+    stayItems = plan(location)
+    h2.open.value = true
+    const view = await render(1, locale)
+    await view.get('[data-testid="return-stay-member-plan-p1"]').trigger('click')
+    return view.findAll('dd')[1]!.text()
+  }
+
+  it.each([
+    ['ja', { countryCode: 'JP', prefectureCode: '13', regionName: null }, '東京都'],
+    ['de', { countryCode: 'JP', prefectureCode: '13', regionName: null }, 'Tokio'],
+    ['ja', { countryCode: 'JP', prefectureCode: 'TKY', regionName: null }, 'TKY'],
+    ['ja', { countryCode: 'US', prefectureCode: null, regionName: 'Texas' }, 'Texas'],
+    ['ja', { countryCode: 'US', prefectureCode: null, regionName: null }, 'US'],
+  ] as const)('%s: %o を %s と出す（県はコードでなく県名）', async (locale, location, expected) => {
+    expect(await shown(location, locale)).toBe(expected)
   })
 })

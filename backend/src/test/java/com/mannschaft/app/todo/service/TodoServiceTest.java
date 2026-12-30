@@ -1,5 +1,10 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.todo.security.ViewableTodoScopes;
+import com.mannschaft.app.todo.security.AuthorizedTodo;
+import com.mannschaft.app.todo.policy.TodoAction;
+import com.mannschaft.app.todo.security.TodoAccessGuard;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
@@ -56,6 +61,7 @@ import static org.mockito.Mockito.verify;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("TodoService 単体テスト")
 class TodoServiceTest {
+    @Mock private ScopeLifecycleLockService scopeLifecycleLockService;
 
     @Mock
     private TodoRepository todoRepository;
@@ -81,11 +87,22 @@ class TodoServiceTest {
     @Mock
     private TodoResponseConverter responseConverter;
 
+    @Mock
+    private TodoAccessGuard todoAccessGuard;
+
     @InjectMocks
     private TodoService todoService;
 
     @BeforeEach
     void setUp() {
+        // 親・プロジェクトの照合は本物の窓口に任せる（引ける TODO・プロジェクトは Repository のスタブで決める）
+        TodoAccessGuard real = new TodoAccessGuard(todoRepository, assigneeRepository, projectRepository, null, null);
+        lenient().when(todoAccessGuard.requireParent(any(), any(), any(), any())).thenAnswer(inv -> real.requireParent(
+                inv.getArgument(0), inv.getArgument(1), inv.getArgument(2), inv.getArgument(3)));
+        lenient().doAnswer(inv -> {
+            real.requireProject(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2));
+            return null;
+        }).when(todoAccessGuard).requireProject(any(), any(), any());
         // responseConverter は @Mock なので、各テストで必要に応じて stub する
         // デフォルト: toTodoResponse / toTodoResponseList は空のレスポンスを返す
         lenient().when(responseConverter.toTodoResponse(any(TodoEntity.class)))
@@ -351,8 +368,7 @@ class TodoServiceTest {
                     });
 
             // When
-            ApiResponse<TodoResponse> response = todoService.createTodo(
-                    SCOPE_TYPE, SCOPE_ID, request, USER_ID);
+            ApiResponse<TodoResponse> response = todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID);
 
             // Then
             assertThat(response.getData().getTitle()).isEqualTo("新規TODO");
@@ -370,7 +386,7 @@ class TodoServiceTest {
                     "プロジェクトTODO", null, PROJECT_ID, null, null,
                     null, null, null, null, null,
                     null, null, null, null);
-            given(projectService.findProjectOrThrow(PROJECT_ID)).willReturn(project);
+            given(projectRepository.findByIdAndDeletedAtIsNull(PROJECT_ID)).willReturn(Optional.of(project));
             given(todoRepository.save(any(TodoEntity.class)))
                     .willAnswer(invocation -> {
                         TodoEntity e = invocation.getArgument(0);
@@ -381,8 +397,7 @@ class TodoServiceTest {
                     });
 
             // When
-            ApiResponse<TodoResponse> response = todoService.createTodo(
-                    SCOPE_TYPE, SCOPE_ID, request, USER_ID);
+            ApiResponse<TodoResponse> response = todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID);
 
             // Then
             assertThat(response.getData().getTitle()).isEqualTo("プロジェクトTODO");
@@ -409,15 +424,15 @@ class TodoServiceTest {
                     .willAnswer(invocation -> invocation.getArgument(0));
 
             // When
-            todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID);
+            todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID);
 
             // Then
             verify(assigneeRepository).save(any(TodoAssigneeEntity.class));
         }
 
         @Test
-        @DisplayName("異常系: プロジェクトとスコープ不一致でTODO_011例外")
-        void createTodo_スコープ不一致_TODO011例外() {
+        @DisplayName("異常系: 別スコープのプロジェクトは不存在と同じTODO_001例外")
+        void createTodo_別スコープのプロジェクト_TODO001例外() {
             // Given
             ProjectEntity project = ProjectEntity.builder()
                     .scopeType(TodoScopeType.PERSONAL)
@@ -436,13 +451,13 @@ class TodoServiceTest {
                     "TODO", null, PROJECT_ID, null, null,
                     null, null, null, null, null,
                     null, null, null, null);
-            given(projectService.findProjectOrThrow(PROJECT_ID)).willReturn(project);
+            given(projectRepository.findByIdAndDeletedAtIsNull(PROJECT_ID)).willReturn(Optional.of(project));
 
             // When / Then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("TODO_011"));
+                            .isEqualTo("TODO_001"));
         }
 
         @Test
@@ -455,7 +470,7 @@ class TodoServiceTest {
                     null, null, null, null);
 
             // When / Then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_013"));
@@ -470,12 +485,12 @@ class TodoServiceTest {
                     "TODO", null, PROJECT_ID, MILESTONE_ID, null,
                     null, null, null, null, null,
                     null, null, null, null);
-            given(projectService.findProjectOrThrow(PROJECT_ID)).willReturn(project);
+            given(projectRepository.findByIdAndDeletedAtIsNull(PROJECT_ID)).willReturn(Optional.of(project));
             given(milestoneRepository.findByIdAndProjectId(MILESTONE_ID, PROJECT_ID))
                     .willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_012"));
@@ -499,8 +514,7 @@ class TodoServiceTest {
                     });
 
             // When
-            ApiResponse<TodoResponse> response = todoService.createTodo(
-                    SCOPE_TYPE, SCOPE_ID, request, USER_ID);
+            ApiResponse<TodoResponse> response = todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID);
 
             // Then
             assertThat(response.getData().getPriority()).isEqualTo("MEDIUM");
@@ -523,7 +537,7 @@ class TodoServiceTest {
             UpdateTodoRequest request = new UpdateTodoRequest(
                     "更新タイトル", "更新説明", null, null, "URGENT",
                     null, LocalDate.now().plusDays(3), LocalTime.of(12, 0), 5, null);
-            given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(todo));
+            given(todoRepository.findByIdForUpdate(TODO_ID)).willReturn(Optional.of(todo));
             given(todoRepository.save(any(TodoEntity.class)))
                     .willAnswer(invocation -> {
                         TodoEntity e = invocation.getArgument(0);
@@ -534,7 +548,7 @@ class TodoServiceTest {
                     });
 
             // When
-            ApiResponse<TodoResponse> response = todoService.updateTodo(TODO_ID, request);
+            ApiResponse<TodoResponse> response = todoService.updateTodo(TODO_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)));
 
             // Then
             assertThat(response.getData().getTitle()).isEqualTo("更新タイトル");
@@ -542,8 +556,8 @@ class TodoServiceTest {
         }
 
         @Test
-        @DisplayName("異常系: 新プロジェクトとスコープ不一致でTODO_011例外")
-        void updateTodo_スコープ不一致_TODO011例外() {
+        @DisplayName("異常系: 別スコープの新プロジェクトは不存在と同じTODO_001例外")
+        void updateTodo_別スコープのプロジェクト_TODO001例外() {
             // Given
             TodoEntity todo = createOpenTodo();
             ProjectEntity wrongScopeProject = ProjectEntity.builder()
@@ -561,14 +575,14 @@ class TodoServiceTest {
                     .build();
             UpdateTodoRequest request = new UpdateTodoRequest(
                     "更新", null, PROJECT_ID, null, null, null, null, null, null, null);
-            given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(todo));
-            given(projectService.findProjectOrThrow(PROJECT_ID)).willReturn(wrongScopeProject);
+            given(todoRepository.findByIdForUpdate(TODO_ID)).willReturn(Optional.of(todo));
+            given(projectRepository.findByIdAndDeletedAtIsNull(PROJECT_ID)).willReturn(Optional.of(wrongScopeProject));
 
             // When / Then
-            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request))
+            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L))))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("TODO_011"));
+                            .isEqualTo("TODO_001"));
         }
 
         @Test
@@ -577,10 +591,10 @@ class TodoServiceTest {
             // Given
             UpdateTodoRequest request = new UpdateTodoRequest(
                     "更新", null, null, null, null, null, null, null, null, null);
-            given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.empty());
+            given(todoRepository.findByIdForUpdate(TODO_ID)).willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request))
+            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L))))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_010"));
@@ -696,62 +710,6 @@ class TodoServiceTest {
                             .isEqualTo("TODO_010"));
         }
 
-        @Test
-        @DisplayName("AC-5 正常系: 個人TODO — 担当者本人はrestoreできる")
-        void restorePersonalTodo_AC5_担当者本人_復元成功() {
-            // Given: 本人が担当者
-            TodoEntity todo = createDeletedTodo();
-            given(assigneeRepository.existsByTodoIdAndUserId(TODO_ID, USER_ID)).willReturn(true);
-            given(todoRepository.findByIdAndDeletedAtIsNotNull(TODO_ID)).willReturn(Optional.of(todo));
-
-            // When
-            todoService.restorePersonalTodo(TODO_ID, USER_ID);
-
-            // Then
-            assertThat(todo.getDeletedAt()).isNull();
-            verify(todoRepository).save(todo);
-        }
-
-        @Test
-        @DisplayName("AC-6 異常系: 個人TODO — 担当者でない他人のrestoreはTODO_010（404相当）で復元されない")
-        void restorePersonalTodo_AC6_非担当者_TODO010例外() {
-            // Given: 他人（担当者でない）
-            given(assigneeRepository.existsByTodoIdAndUserId(TODO_ID, ASSIGNEE_USER_ID)).willReturn(false);
-
-            // When / Then: 削除EPと同じ認可境界。他スコープでのID存在を漏らさないためTODO_NOT_FOUND
-            assertThatThrownBy(() -> todoService.restorePersonalTodo(TODO_ID, ASSIGNEE_USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("TODO_010"));
-            // 認可失敗時は復元処理に到達しない
-            verify(todoRepository, never()).save(any(TodoEntity.class));
-        }
-
-        @Test
-        @DisplayName("AC-6 異常系: assertDeletedTodoScope — path scope 不一致でTODO_010（404相当）")
-        void assertDeletedTodoScope_AC6_scope不一致_TODO010例外() {
-            // Given: 削除済みTODOは TEAM/SCOPE_ID に属する
-            TodoEntity todo = createDeletedTodo();
-            given(todoRepository.findByIdAndDeletedAtIsNotNull(TODO_ID)).willReturn(Optional.of(todo));
-
-            // When / Then: 別スコープ（ORGANIZATION/999）で検証するとTODO_NOT_FOUND
-            assertThatThrownBy(() ->
-                    todoService.assertDeletedTodoScope(TODO_ID, TodoScopeType.ORGANIZATION, 999L))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("TODO_010"));
-        }
-
-        @Test
-        @DisplayName("AC-6 正常系: assertDeletedTodoScope — path scope 一致なら例外なし")
-        void assertDeletedTodoScope_AC6_scope一致_例外なし() {
-            // Given
-            TodoEntity todo = createDeletedTodo();
-            given(todoRepository.findByIdAndDeletedAtIsNotNull(TODO_ID)).willReturn(Optional.of(todo));
-
-            // When / Then: 同一スコープ（TEAM/SCOPE_ID）なら例外を投げない
-            todoService.assertDeletedTodoScope(TODO_ID, SCOPE_TYPE, SCOPE_ID);
-        }
     }
 
     // ========================================
@@ -766,6 +724,8 @@ class TodoServiceTest {
         @DisplayName("正常系: 自分のTODO一覧が返却される")
         void getMyTodos_正常_一覧返却() {
             // Given
+            given(todoAccessGuard.findViewableAssignedScopes(USER_ID))
+                    .willReturn(new ViewableTodoScopes(USER_ID, java.util.Set.of(SCOPE_ID), java.util.Set.of()));
             TodoEntity todo = createOpenTodo();
             given(todoRepository.findMyTodos(USER_ID)).willReturn(List.of(todo));
 
@@ -777,9 +737,21 @@ class TodoServiceTest {
         }
 
         @Test
+        @DisplayName("脱退したチームの担当TODOは返さない（担当の行は残っている）")
+        void getMyTodos_見られないスコープは除く() {
+            given(todoAccessGuard.findViewableAssignedScopes(USER_ID))
+                    .willReturn(new ViewableTodoScopes(USER_ID, java.util.Set.of(), java.util.Set.of()));
+            given(todoRepository.findMyTodos(USER_ID)).willReturn(List.of(createOpenTodo()));
+
+            assertThat(todoService.getMyTodos(USER_ID).getData()).isEmpty();
+        }
+
+        @Test
         @DisplayName("正常系: 割り当てなしで空リスト返却")
         void getMyTodos_割り当てなし_空リスト() {
             // Given
+            given(todoAccessGuard.findViewableAssignedScopes(USER_ID))
+                    .willReturn(new ViewableTodoScopes(USER_ID, java.util.Set.of(SCOPE_ID), java.util.Set.of()));
             given(todoRepository.findMyTodos(USER_ID)).willReturn(List.of());
 
             // When
@@ -857,8 +829,7 @@ class TodoServiceTest {
             });
 
             // when
-            ApiResponse<TodoResponse> result = todoService.createTodo(
-                    SCOPE_TYPE, SCOPE_ID, request, USER_ID);
+            ApiResponse<TodoResponse> result = todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID);
 
             // then
             assertThat(result.getData().getDepth()).isEqualTo(1);
@@ -885,8 +856,7 @@ class TodoServiceTest {
             });
 
             // when
-            ApiResponse<TodoResponse> result = todoService.createTodo(
-                    SCOPE_TYPE, SCOPE_ID, request, USER_ID);
+            ApiResponse<TodoResponse> result = todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID);
 
             // then
             assertThat(result.getData().getDepth()).isEqualTo(2);
@@ -904,7 +874,7 @@ class TodoServiceTest {
                     .willReturn(Optional.of(grandChild));
 
             // when / then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_020"));
@@ -933,7 +903,7 @@ class TodoServiceTest {
                     .willReturn(Optional.of(otherScopeParent));
 
             // when / then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_010"));
@@ -952,7 +922,7 @@ class TodoServiceTest {
             given(todoRepository.countByParentIdAndDeletedAtIsNull(PARENT_TODO_ID)).willReturn(50L);
 
             // when / then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_022"));
@@ -969,7 +939,7 @@ class TodoServiceTest {
                     .willReturn(Optional.empty());
 
             // when / then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_010"));
@@ -982,11 +952,11 @@ class TodoServiceTest {
             TodoEntity todo = createParentTodo();
             UpdateTodoRequest request = new UpdateTodoRequest(
                     "更新タイトル", null, PROJECT_ID, null, null, null, null, null, null, null);
-            given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(todo));
+            given(todoRepository.findByIdForUpdate(TODO_ID)).willReturn(Optional.of(todo));
             given(todoRepository.countByParentIdAndDeletedAtIsNull(TODO_ID)).willReturn(3L);
 
             // when / then
-            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request))
+            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request.withMutationScope(new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L))))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_011"));
@@ -1181,7 +1151,6 @@ class TodoServiceTest {
             PatchTodoRequest request = new PatchTodoRequest(newDueDate);
 
             given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(todo));
-            given(assigneeRepository.existsByTodoIdAndUserId(TODO_ID, USER_ID)).willReturn(true);
             given(todoRepository.save(any(TodoEntity.class)))
                     .willAnswer(invocation -> invocation.getArgument(0));
 
@@ -1202,7 +1171,6 @@ class TodoServiceTest {
             PatchTodoRequest request = new PatchTodoRequest(null);
 
             given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(todo));
-            given(assigneeRepository.existsByTodoIdAndUserId(TODO_ID, USER_ID)).willReturn(true);
             given(todoRepository.save(any(TodoEntity.class)))
                     .willAnswer(invocation -> invocation.getArgument(0));
 
@@ -1227,33 +1195,18 @@ class TodoServiceTest {
                             .isEqualTo("TODO_010"));
         }
 
-        @Test
-        @DisplayName("異常系: 他人のTODOを更新しようとするとTODO_010例外")
-        void patchTodo_他人のTODO_TODO010例外() {
-            // Given
-            TodoEntity todo = createOpenTodo();
-            Long otherUserId = 999L;
-            PatchTodoRequest request = new PatchTodoRequest(LocalDate.now().plusDays(1));
-
-            given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(todo));
-            given(assigneeRepository.existsByTodoIdAndUserId(TODO_ID, otherUserId)).willReturn(false);
-
-            // When / Then
-            assertThatThrownBy(() -> todoService.patchTodo(TODO_ID, otherUserId, request))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("TODO_010"));
-        }
     }
 
     @Test
-    @DisplayName("findActiveTitle: 未削除 TODO のタイトルを返し、無ければ empty")
-    void findActiveTitle_returnsTitleOrEmpty() {
+    @DisplayName("findViewableTitle: 見られる TODO のタイトルだけを返し、見られなければ empty")
+    void findViewableTitle_returnsTitleOnlyWhenViewable() {
         TodoEntity todo = TodoEntity.builder().title("重要タスク").build();
-        given(todoRepository.findByIdAndDeletedAtIsNull(42L)).willReturn(java.util.Optional.of(todo));
-        given(todoRepository.findByIdAndDeletedAtIsNull(43L)).willReturn(java.util.Optional.empty());
+        given(todoAccessGuard.findAuthorized(TodoAction.VIEW, 42L, USER_ID))
+                .willReturn(Optional.of(new AuthorizedTodo(42L, SCOPE_TYPE, SCOPE_ID)));
+        given(todoAccessGuard.findAuthorized(TodoAction.VIEW, 43L, USER_ID)).willReturn(Optional.empty());
+        given(todoRepository.findByIdAndDeletedAtIsNull(42L)).willReturn(Optional.of(todo));
 
-        assertThat(todoService.findActiveTitle(42L)).contains("重要タスク");
-        assertThat(todoService.findActiveTitle(43L)).isEmpty();
+        assertThat(todoService.findViewableTitle(42L, USER_ID)).contains("重要タスク");
+        assertThat(todoService.findViewableTitle(43L, USER_ID)).isEmpty();
     }
 }

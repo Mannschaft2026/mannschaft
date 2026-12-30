@@ -1,5 +1,17 @@
 {
   "teamAffiliations": {
+    "unknown_outcome": {
+      "create": "생성되었는지 알 수 없습니다. 통신이 끊겼거나 서버에 오류가 발생했습니다. 목록을 확인해 주세요.",
+      "duplicate": "복제되었는지 알 수 없습니다. 목록을 확인해 주세요.",
+      "same_name": "목록에 같은 이름의 그룹이 있습니다. 이번에 생성된 것인지 확인해 주세요.",
+      "resend": "목록을 확인했으므로 다시 생성",
+      "duplicate_confirm": "\"{name}\"의 이전 복제가 완료되었는지 알 수 없습니다. 목록을 확인한 후 다시 복제하시겠습니까?",
+      "record": "\"{name}\" 생성",
+      "dismiss": "목록을 확인했으므로 이 기록 삭제",
+      "duplicate_record": "\"{name}\"이(가) 생성되었는지 알 수 없습니다.",
+      "confirmed": "앞서 보낸 \"{name}\"은(는) 생성되었습니다.",
+      "record_unconfirmed": "목록에서 아직 확인되지 않았습니다"
+    },
     "title": "소속 조직 관리",
     "discover": "가입할 조직 찾기",
     "switcher_label": "보기 전환",
@@ -94,7 +106,10 @@
       "count": "{count}개의 권한",
       "target_role": "대상: {role}",
       "affiliation_mark": "조직 가입 조작",
-      "edit": "{name} 편집"
+      "edit": "{name} 편집",
+      "count_partial": "{count}개의 권한(그 밖에 표시할 수 없는 권한이 있습니다)",
+      "count_hidden": "표시할 수 없는 권한이 있습니다",
+      "count_unknown": "권한 수를 확인할 수 없습니다"
     },
     "member_menu": {
       "permission_groups": "권한 그룹",
@@ -108,13 +123,23 @@
       "save_error": "저장하지 못했습니다. 잠시 후 다시 시도해 주세요",
       "diff_add": "추가: {groups}",
       "diff_remove": "삭제: {groups}",
+      "assigned_changed": "이 멤버의 할당이 변경되었습니다. 다시 불러온 후 다시 조작해 주세요",
+      "groups_changed_reload": "선택한 그룹의 내용이 변경되었습니다. 다시 불러오면 변경된 부분만 다시 선택할 수 있습니다",
+      "removed_groups": "삭제된 그룹을 선택에서 제외했습니다: {groups}",
+      "changed_groups": "내용이 변경된 그룹이 있습니다: {groups}. 내용을 확인한 후 다시 선택해 주세요",
+      "unassignable_groups": "내용이 변경되어 할당할 수 없게 된 그룹은 선택을 해제했습니다: {groups}",
       "current_unknown": "현재 할당을 가져오지 못해 기존 할당이 지워지지 않도록 저장할 수 없습니다. 멤버 목록을 다시 불러온 뒤 시도해 주세요.",
       "admin_only_locked": "권한 그룹의 할당·해제는 팀 관리자 본인만 할 수 있습니다(부관리자는 열람만 가능)",
       "role_mismatch": "대상 역할이 일치하지 않습니다(이 멤버는 {role})",
       "role_mismatch_remove": "대상 역할이 더 이상 일치하지 않는 그룹이 계속 할당되어 있습니다({groups}). 체크를 해제한 뒤 저장해 주세요(다시 체크할 수 없습니다)",
       "assigned_admin_only": "권한 그룹이 할당된 멤버는 관리자만 제명하거나 역할을 변경할 수 있습니다",
       "assigned_admin_only_short": "관리자만 변경 가능",
-      "assigned_admin_only_forbidden": "이 작업은 관리자만 할 수 있습니다. 권한 그룹이 할당된 멤버의 제명·역할 변경·차단은 관리자 본인만 할 수 있습니다"
+      "assigned_admin_only_forbidden": "이 작업은 관리자만 할 수 있습니다. 부관리자는 권한 그룹이 할당된 멤버를 제명하거나 역할을 변경하거나 차단할 수 없습니다",
+      "peer_admin_only": "관리자·부관리자의 제명·역할 변경은 관리자만 할 수 있습니다",
+      "peer_admin_only_forbidden": "이 작업은 관리자만 할 수 있습니다. 부관리자는 관리자와 다른 부관리자를 제명하거나 강등할 수 없습니다",
+      "last_admin_forbidden": "마지막 관리자는 제명하거나 역할을 변경할 수 없습니다. 관리자가 1명 이상 남도록 해 주세요",
+      "higher_role_forbidden": "이 작업은 할 수 없습니다. 자신과 같거나 높은 위치의 멤버는 대상으로 할 수 없습니다",
+      "target_missing": "이 대상은 목록에 없습니다."
     },
     "group_form": {
       "create_title": "권한 그룹 만들기",
@@ -134,14 +159,39 @@
       "admin_only_locked": "권한 그룹의 생성·변경은 팀 관리자 본인만 할 수 있습니다(부관리자는 열람만 가능)",
       "role_reason": "이 대상 역할에는 부여할 수 없습니다(결제 권한은 부관리자 전용)",
       "role_conflict": "이 그룹에는 선택한 대상 역할에 부여할 수 없는 권한이 포함되어 있어 누구에게도 할당할 수 없습니다. 대상 역할이나 권한을 확인해 주세요",
+      "extended_scope_restricted": "현재 제공하지 않는 기능의 권한이 포함된 그룹입니다. 새로 할당하거나 대상 역할을 변경할 수 없습니다(이미 할당된 것은 해제할 수 있습니다).",
       "retained_reason": "현재 제공하지 않는 기능의 권한이므로 지금은 해제할 수 없습니다",
       "retained_notice": "현재 제공하지 않는 기능의 권한은 이 그룹에 그대로 남으며 지금은 해제할 수 없습니다. 기능 제공이 시작된 후 해제할 수 있습니다.",
       "retained_role_reason": "현재 제공하지 않는 기능의 권한이 포함되어 있어 지금은 대상 역할을 변경할 수 없습니다",
       "shift_role_notice": "\"근무 시프트 관리\"는 부관리자용 권한입니다. 대상 역할이 멤버인 그룹에 포함해도 시프트를 관리할 수 없으며, 부관리자 그룹에서만 유효합니다.",
       "chart_role_notice": "\"차트 관리\"는 부관리자용 권한입니다. 대상 역할이 멤버인 그룹에 포함해도 차트를 다룰 수 없으며, 부관리자 그룹에서만 유효합니다.",
       "member_group_notice": "멤버 대상 그룹을 할당하면 해당 멤버에게는 멤버의 기본 권한 대신 할당된 그룹의 권한만 적용됩니다. 기본 권한(일정·파일·게시물 관리 등)도 필요하면 이 그룹에 포함하세요.",
+      "member_group_notice_closed": "멤버 대상 그룹을 할당하면 해당 멤버에게는 멤버의 기본 권한 대신 할당된 그룹의 권한만 적용됩니다. 기본 권한(일정·게시물 관리 등)도 필요하면 이 그룹에 포함하세요.",
       "staff_deputy_notice": "부관리자는 이 권한이 없어도 담당 스태프로 지정될 수 있습니다.",
-      "staff_org_notice": "담당 스태프 권한은 팀의 권한 그룹에서만 유효합니다."
+      "staff_org_notice": "담당 스태프 권한은 팀의 권한 그룹에서만 유효합니다.",
+      "closed_deleted": "대상 권한 그룹이 삭제되어 닫았습니다",
+      "refreshed_changed": "이 권한 그룹이 다른 곳에서 변경되어 입력 내용을 버리고 최신 내용을 표시했습니다",
+      "closed_reloaded": "권한 그룹 목록을 다시 가져와 닫았습니다. 다시 시도해 주세요",
+      "closed_not_editable": "조작 가능 여부를 더 이상 확인할 수 없어 닫았습니다",
+      "pruned_selection": "내용이 변경되어 선택할 수 없게 된 항목 등을 입력에서 제외했습니다. 확인해 주세요",
+      "role_reverted": "해제할 수 없는 권한이 있어 대상 역할과 권한 선택을 원래대로 되돌렸습니다. 확인해 주세요",
+      "input_restored": "기능 공개가 확인되어 편집 중이던 내용을 복원했습니다",
+      "held_shown": "이 그룹이 가진 권한이 표시되어 선택에 추가했습니다. 확인해 주세요",
+      "unverified_reload": "현재 내용을 확인할 수 없어 전송하지 않았습니다. 다시 불러온 후 다시 시도해 주세요",
+      "changed_elsewhere": "이 권한 그룹이 다른 곳에서 변경되었습니다. 다시 불러온 후 시도해 주세요.",
+      "reload": "다시 불러오기"
+    },
+    "group_content": {
+      "title": "\"{name}\"의 내용",
+      "name_changed": "이름: {before} → {after}",
+      "role_changed": "대상 역할: {before} → {after}",
+      "added": "추가된 권한: {permissions}",
+      "removed": "제거된 권한: {permissions}",
+      "current": "권한: {permissions}",
+      "none": "권한이 없습니다",
+      "unknown": "권한 내용을 가져올 수 없습니다",
+      "hidden": "현재 제공하지 않는 기능의 권한도 포함되어 있습니다(내용은 표시할 수 없습니다)",
+      "hidden_unconfirmed": "표시할 수 없는 권한도 포함되어 있습니다"
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "멤버 역할 변경",
@@ -198,6 +248,11 @@
       "PROXY_CONSENT_APPROVE": "대리 동의서 승인",
       "PROXY_INPUT_EXECUTE": "대리 입력 실행",
       "VIEW_OWN_HOURLY_RATE": "내 시급 확인"
+    },
+    "member_write_busy": {
+      "same_member": "이 멤버에 대한 작업을 전송 중입니다. 완료된 후 다시 시도해 주세요",
+      "member_writing": "멤버 작업을 전송하는 동안에는 권한 그룹을 저장하거나 삭제할 수 없습니다. 완료된 후 다시 시도해 주세요",
+      "group_writing": "권한 그룹을 저장하거나 삭제하는 동안에는 멤버를 조작할 수 없습니다. 완료된 후 다시 시도해 주세요"
     }
   }
 }

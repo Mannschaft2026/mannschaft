@@ -11,6 +11,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -79,6 +80,7 @@ public class BillingPlanChangePaymentActionController {
     @Operation(summary = "保留請求書の支払い継続情報を取得",
             description = "change が REQUIRES_ACTION のとき、承認済みの同一 Stripe 請求書を照合し、"
                     + "追加認証の clientSecret または Stripe 上で再試行する URL を返す。")
+    @SupportAccessDenied
     public ResponseEntity<ApiResponse<BillingPaymentActionResponse>> paymentAction(
             @PathVariable UUID contractId, @PathVariable UUID changeId,
             @RequestHeader(value = "X-Payment-Approval", required = false) UUID continuationId,

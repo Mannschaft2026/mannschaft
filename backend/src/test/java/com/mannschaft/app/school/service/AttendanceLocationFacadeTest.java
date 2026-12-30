@@ -1,5 +1,9 @@
 package com.mannschaft.app.school.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.common.ScopeClosureState;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
+import java.util.Optional;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.school.entity.AttendanceLocation;
@@ -29,6 +33,10 @@ import static org.mockito.Mockito.verifyNoInteractions;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("AttendanceLocationFacade 認可テスト")
 class AttendanceLocationFacadeTest {
+    @Mock
+    private ScopeLifecycleLockService scopeLifecycleLockService;
+    @Mock
+    private TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
 
     @Mock
     private AttendanceLocationService locationService;
@@ -83,13 +91,14 @@ class AttendanceLocationFacadeTest {
     @DisplayName("非回帰: R を持つ operator が在籍生徒を記録すると業務 Service へ委譲する")
     void record_writer_delegates() {
         given(policy.isEnrolledStudent(TEAM_ID, STUDENT_USER_ID)).willReturn(true);
+        given(teamLifecycleQuery.readCommittedState(TEAM_ID)).willReturn(Optional.of(new ScopeClosureState(false, 0)));
 
         record(OPERATOR_USER_ID);
 
         verify(policy).checkCanRecordDaily(OPERATOR_USER_ID, TEAM_ID);
         verify(locationService).recordLocationChange(TEAM_ID, STUDENT_USER_ID, DATE,
                 AttendanceLocation.CLASSROOM, AttendanceLocation.SICK_BAY,
-                null, null, AttendanceLocationChangeReason.FELT_SICK, null, OPERATOR_USER_ID);
+                null, null, AttendanceLocationChangeReason.FELT_SICK, null, OPERATOR_USER_ID, 0L);
     }
 
     @Test

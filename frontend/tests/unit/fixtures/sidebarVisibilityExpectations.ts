@@ -106,9 +106,18 @@ export interface SidebarExpectation {
   closedByScope?: true
   /** 数値スコープ ID で動く /admin/* 項目（数値 ID の解決前・失敗時は定義に現れない） */
   numeric?: true
+  /** サポーターにも出す項目（CMP-261226-0029。安否確認だけの例外）。メンバーレンズ・閉鎖・モジュール・表示設定の判定は他の類型と同じ */
+  supporter?: true
 }
 
-/** チーム（学校テンプレートで最大 56 項目） */
+/** 項目を出してよい類型。visibleTo に、サポーターにも出す項目（supporter）だけ SUPPORTER を加える。 */
+export function allowedPersonasOf(expectation: SidebarExpectation): ReadonlySet<PersonaKey> {
+  const allowed = new Set(personasOf(expectation.visibleTo))
+  if (expectation.supporter === true) allowed.add('S')
+  return allowed
+}
+
+/** チーム（学校テンプレートで最大 60 項目） */
 export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   // 学校（資格がある場合だけ現れる）
   { labelKey: 'school.attendance.dailyRollCall.title', moduleSlug: null, visibleTo: 'MEMBER_UP', closedByScope: true },
@@ -135,23 +144,27 @@ export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   // メンバー
   { labelKey: 'teamSidebar.item.member_profiles', moduleSlug: 'member_intro', visibleTo: 'MEMBER_UP' },
   { labelKey: 'teamSidebar.item.skills', moduleSlug: 'member_intro', visibleTo: 'MEMBER_UP', closedByScope: true },
+  { labelKey: 'teamSidebar.item.serviceRecords', moduleSlug: 'service_record', visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'teamSidebar.item.circulation', moduleSlug: 'circular', visibleTo: 'MEMBER_UP' },
   // クイック確認（AC-1531-05）: BE の判定値 canManageConfirmable（旧 BE は代用の式）
   { labelKey: 'teamSidebar.item.confirmableNotifications', moduleSlug: null, visibleTo: CONFIRMABLE_MANAGERS },
-  { labelKey: 'teamSidebar.item.safety_check', moduleSlug: 'safety_check', visibleTo: 'MEMBER_UP' },
+  { labelKey: 'teamSidebar.item.safety_check', moduleSlug: 'safety_check', visibleTo: 'MEMBER_UP', supporter: true },
   { labelKey: 'teamSidebar.item.onboarding', moduleSlug: null, visibleTo: 'ADMIN', closedByScope: true },
   // タスク・進行
   { labelKey: 'teamSidebar.item.todos', moduleSlug: 'todo', visibleTo: 'MEMBER_UP' },
   { labelKey: 'teamSidebar.item.workflows', moduleSlug: 'workflow', visibleTo: 'MEMBER_UP', closedByScope: true },
-  { labelKey: 'teamSidebar.item.forms', moduleSlug: 'survey', visibleTo: 'MEMBER_UP', closedByScope: true },
+  { labelKey: 'teamSidebar.item.forms', moduleSlug: 'form', visibleTo: 'MEMBER_UP', closedByScope: true },
+  { labelKey: 'corkboard.listTitle', moduleSlug: null, visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'orgSidebar.voting', moduleSlug: 'voting', visibleTo: 'MEMBER_UP' },
   { labelKey: 'teamSidebar.item.projects', moduleSlug: null, visibleTo: 'MEMBER_UP' },
   // 運営・予算
+  { labelKey: 'jobmatching.list.teamTitle', moduleSlug: null, visibleTo: ['A'], closedByScope: true },
   { labelKey: 'loyalty.scan.title', moduleSlug: null, visibleTo: ['A', 'D+L'], closedByScope: true },
   { labelKey: 'teamSidebar.item.budget', moduleSlug: 'budget', visibleTo: 'DEPUTY_UP', closedByScope: true },
   { labelKey: 'teamSidebar.item.receipts', moduleSlug: 'payment', visibleTo: ['A', 'D+R'], numeric: true, closedByScope: true },
   { labelKey: 'teamSidebar.item.receiptSettings', moduleSlug: 'payment', visibleTo: 'DEPUTY_UP', numeric: true, closedByScope: true },
   { labelKey: 'teamSidebar.item.advertiser', moduleSlug: 'ad_display', visibleTo: 'ADMIN', closedByScope: true },
+  { labelKey: 'teamSidebar.item.webhooks', moduleSlug: null, visibleTo: 'ADMIN', closedByScope: true },
   // 施設
   { labelKey: 'teamSidebar.item.repair_plan', moduleSlug: 'repair_longterm_plan', visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'teamSidebar.item.incidents', moduleSlug: null, visibleTo: 'MEMBER_UP', closedByScope: true },
@@ -161,6 +174,7 @@ export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   { labelKey: 'teamSidebar.item.vendors', moduleSlug: 'repair_longterm_plan', visibleTo: 'DEPUTY_UP', numeric: true, closedByScope: true },
   // データ
   { labelKey: 'teamSidebar.item.files', moduleSlug: 'file_sharing', visibleTo: 'MEMBER_UP', closedByScope: true },
+  { labelKey: 'orgSidebar.kb', moduleSlug: 'knowledge_base', visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'teamSidebar.item.analytics', moduleSlug: 'analytics', visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'teamSidebar.item.audit_logs', moduleSlug: 'audit_log', visibleTo: 'ADMIN' },
   { labelKey: 'teamSidebar.item.leagueTransfers', moduleSlug: null, visibleTo: 'MEMBER_UP', closedByScope: true },
@@ -181,7 +195,7 @@ export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   { labelKey: 'teamSidebar.item.bulletinCategories', moduleSlug: 'bulletin', visibleTo: ['A', 'D+C'], numeric: true },
 ]
 
-/** 組織（60 項目） */
+/** 組織（61 項目） */
 export const ORGANIZATION_EXPECTATIONS: readonly SidebarExpectation[] = [
   // ホーム
   { labelKey: 'orgSidebar.timeline', moduleSlug: 'timeline', visibleTo: 'MEMBER_UP' },
@@ -206,9 +220,10 @@ export const ORGANIZATION_EXPECTATIONS: readonly SidebarExpectation[] = [
   { labelKey: 'orgSidebar.todos', moduleSlug: 'todo', visibleTo: 'MEMBER_UP' },
   { labelKey: 'orgSidebar.workflows', moduleSlug: 'workflow', visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'orgSidebar.forms', moduleSlug: 'form', visibleTo: 'MEMBER_UP', closedByScope: true },
+  { labelKey: 'corkboard.listTitle', moduleSlug: null, visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'orgSidebar.surveys', moduleSlug: 'survey', visibleTo: 'MEMBER_UP' },
   { labelKey: 'orgSidebar.voting', moduleSlug: 'voting', visibleTo: 'MEMBER_UP' },
-  { labelKey: 'orgSidebar.safety', moduleSlug: 'safety_check', visibleTo: 'MEMBER_UP' },
+  { labelKey: 'orgSidebar.safety', moduleSlug: 'safety_check', visibleTo: 'MEMBER_UP', supporter: true },
   { labelKey: 'orgSidebar.incidents', moduleSlug: null, visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'orgSidebar.committees', moduleSlug: 'committee', visibleTo: 'MEMBER_UP', closedByScope: true },
   // マーケット

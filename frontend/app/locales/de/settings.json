@@ -453,6 +453,22 @@
         "save_button": "Speichern",
         "cancel_button": "Abbrechen",
         "add_scope_button": "Hinzufügen"
+      },
+      "history": {
+        "load_failed": "Stempelverlauf konnte nicht geladen werden",
+        "load_more_failed": "Weitere Einträge konnten nicht geladen werden",
+        "empty": "Kein Stempelverlauf vorhanden",
+        "stamped_at": "Gestempelt am",
+        "variant": "Variante",
+        "target": "Ziel",
+        "status": "Status",
+        "revoked": "Widerrufen",
+        "valid": "Gültig",
+        "target_types": {
+          "CIRCULATION": "Umlauf",
+          "WORKFLOW": "Workflow",
+          "CHART": "Formular"
+        }
       }
     },
     "login_history": {

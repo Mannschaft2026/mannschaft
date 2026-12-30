@@ -1,5 +1,6 @@
 package com.mannschaft.app.role;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.membership.domain.RoleKind;
@@ -274,7 +275,7 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
         @DisplayName("AC-P12(更新・追加): TD が通常グループに同権限を足すと 403 でグループは変わらない")
         void deputyUpdateAddingAffiliation_forbidden() throws Exception {
             forbidden(mockMvc.perform(patch("/api/v1/teams/{slug}/permission-groups/{groupId}",
-                            teamSlug, plainDeputyGroupId)
+                            teamSlug, plainDeputyGroupId).header(ExtendedScopeView.HEADER_NAME, "OPEN")
                     .with(user(TD.toString()))
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(groupBody("通常(副管理者)", "DEPUTY_ADMIN",
@@ -287,7 +288,7 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
         @DisplayName("AC-P12(更新・剥奪): TD が同権限を含むグループから同権限を外すと 403 でグループは変わらない（和集合判定）")
         void deputyUpdateRemovingAffiliation_forbidden() throws Exception {
             forbidden(mockMvc.perform(patch("/api/v1/teams/{slug}/permission-groups/{groupId}",
-                            teamSlug, affDeputyGroupId)
+                            teamSlug, affDeputyGroupId).header(ExtendedScopeView.HEADER_NAME, "OPEN")
                     .with(user(TD.toString()))
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(groupBody("加盟操作(副管理者)", "DEPUTY_ADMIN", List.of(schedulesPermId)))));
@@ -300,7 +301,7 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
         @DisplayName("AC-P12(更新・改名のみ): TD が同権限を含むグループの名前だけ変えても 403 で名前は変わらない")
         void deputyRenameAffiliationGroup_forbidden() throws Exception {
             forbidden(mockMvc.perform(patch("/api/v1/teams/{slug}/permission-groups/{groupId}",
-                            teamSlug, affDeputyGroupId)
+                            teamSlug, affDeputyGroupId).header(ExtendedScopeView.HEADER_NAME, "OPEN")
                     .with(user(TD.toString()))
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(groupBody("改名後", "DEPUTY_ADMIN",
@@ -357,7 +358,7 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
         @Test
         @DisplayName("TD は同権限を含まないグループも更新できない（403・名前は変わらない）")
         void deputyUpdatePlain_forbidden() throws Exception {
-            forbidden(mockMvc.perform(patch("/api/v1/teams/{slug}/permission-groups/{groupId}", teamSlug, plainMemberGroupId)
+            forbidden(mockMvc.perform(patch("/api/v1/teams/{slug}/permission-groups/{groupId}", teamSlug, plainMemberGroupId).header(ExtendedScopeView.HEADER_NAME, "OPEN")
                     .with(user(TD.toString()))
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(groupBody("通常(メンバー)改", "MEMBER", List.of(schedulesPermId)))));
@@ -400,7 +401,7 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
         @Test
         @DisplayName("更新・剥奪（200）")
         void adminUpdate_ok() throws Exception {
-            mockMvc.perform(patch("/api/v1/teams/{slug}/permission-groups/{groupId}", teamSlug, affDeputyGroupId)
+            mockMvc.perform(patch("/api/v1/teams/{slug}/permission-groups/{groupId}", teamSlug, affDeputyGroupId).header(ExtendedScopeView.HEADER_NAME, "OPEN")
                             .with(user(TA.toString()))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(groupBody("加盟操作(副管理者)", "DEPUTY_ADMIN", List.of(schedulesPermId))))

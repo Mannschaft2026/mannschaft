@@ -17,6 +17,17 @@ import { RECEIPT_MANAGE_PERMISSION, resolveReceiptManage } from '~/utils/receipt
 
 /** 項目を出しうるロール（許可リスト）。未知のロール・null・所属の無いロールは通さない。 */
 const SCOPE_MEMBER_ROLES: readonly string[] = ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER']
+/** メニューを出すロール。サポーターは supporterAccess の付いた項目（安否確認）だけの例外（CMP-261226-0029）。 */
+const SCOPE_SIDEBAR_ROLES: readonly string[] = [...SCOPE_MEMBER_ROLES, 'SUPPORTER']
+
+/**
+ * チーム・組織のメニュー（ハンバーガーと Drawer）を出すロールか。枠の 4 か所（layouts/team・organization、
+ * pages/teams・organizations の [slug]）と BaseSidebar がこの 1 つを使う。
+ * 許可したロールだけを通し、GUEST・運営・未知のロール・null（未所属・取得失敗）には出さない（fail-closed）。
+ */
+export function canOpenScopeSidebar(roleName: string | null | undefined): boolean {
+  return typeof roleName === 'string' && SCOPE_SIDEBAR_ROLES.includes(roleName)
+}
 
 export interface SidebarItemVisibilityContext {
   scopeType: 'team' | 'organization'
@@ -60,8 +71,10 @@ export function isSidebarItemVisible(item: SidebarItem, ctx: SidebarItemVisibili
   // access による個別判定より先に見る。先に access で確定させるとゲートが効かない（CMP-261014-1425）。
   const to = ctx.linkTo(item)
   if (to !== null && !ctx.isRouteAvailable(to)) return false
-  // MEMBER 以上の許可リスト。access の分岐より前で落とし、個別判定の材料がそろっていても他のロールには出さない。
-  if (ctx.roleName === null || !SCOPE_MEMBER_ROLES.includes(ctx.roleName)) return false
+  // ロールの許可リスト。MEMBER 以上と、supporterAccess の付いた項目だけ SUPPORTER を通す。
+  // access の分岐より前で落とし、個別判定の材料がそろっていても他のロールには出さない。
+  const allowedRoles = item.supporterAccess === true ? SCOPE_SIDEBAR_ROLES : SCOPE_MEMBER_ROLES
+  if (ctx.roleName === null || !allowedRoles.includes(ctx.roleName)) return false
   // モジュール判定も access の分岐より前（掲示板カテゴリや住民台帳〔CMP-261226-0545〕のように access とモジュールの両方を持つ項目がある）。
   if (item.moduleSlug !== null && !ctx.enabledModuleSlugs.has(item.moduleSlug)) return false
   if (item.access === 'scope-admin') return !ctx.memberLensActive && ctx.isScopeAdmin
@@ -69,6 +82,8 @@ export function isSidebarItemVisible(item: SidebarItem, ctx: SidebarItemVisibili
   if (item.access === 'scope-admin-or-deputy') return !ctx.memberLensActive && ctx.canManageScope
   // クイック確認（CMP-261020-1531）: BE の判定値 canManageConfirmable（送信・宛先プレビューの門と同じ）。ロールや権限から組み立て直さない。
   if (item.access === 'confirmable-manage') return !ctx.memberLensActive && ctx.canManageConfirmable
+  // 求人管理（CMP-261127-1120）: チーム ADMIN、または jobs.manage を持つ DEPUTY_ADMIN だけ。
+  if (item.access === 'jobs-manage') return ctx.scopeType === 'team' && !ctx.memberLensActive && (ctx.isScopeAdmin || (ctx.roleName === 'DEPUTY_ADMIN' && ctx.can('jobs.manage')))
   // シフト管理（CMP-261125-2114）: ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ。
   if (item.access === 'shift-manage') return !ctx.memberLensActive && (ctx.isScopeAdmin || (ctx.roleName === 'DEPUTY_ADMIN' && ctx.can('MANAGE_SHIFTS')))
   // ブログ設定（CMP-261207-0833）・掲示板カテゴリ（CMP-261020-1531）: ADMIN、または MANAGE_CONTENT を持つ DEPUTY_ADMIN だけ。

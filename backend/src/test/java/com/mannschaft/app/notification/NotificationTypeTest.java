@@ -2,6 +2,8 @@ package com.mannschaft.app.notification;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -29,8 +31,10 @@ class NotificationTypeTest {
         //       ＋ C09 の欠席免除結果と運営反復通知（2種）
         //       ＋ CMP-261207-0834 ブログの掲載申請（申請・即掲載・承認・却下の 4種）
         //       ＋ CMP-261216-1048 PR-3 予約枠テンプレの担当者の警告 RESERVATION_TEMPLATE_STAFF_UNASSIGNABLE（1種）
-        //       = 計 60 種別。
-        assertThat(NotificationType.values()).hasSize(60);
+        //       ＋ CMP-261225-1649 送信 Webhook の宛先の自動停止 WEBHOOK_ENDPOINT_DISABLED（1種）
+        //       ＋ CMP-261230-0855 インシデント INCIDENT_*（報告・割当・受付・解決・再オープン・クローズ・強制クローズ・SLA 超過の 8種）
+        //       = 計 69 種別。
+        assertThat(NotificationType.values()).hasSize(69);
         assertThat(NotificationType.values())
                 .contains(NotificationType.BETA_PERK_GRANTED, NotificationType.BETA_PERK_REVOKED,
                         NotificationType.BETA_PERK_EXTENDED, NotificationType.BETA_PERK_REVIEW_FLAGGED,
@@ -59,7 +63,8 @@ class NotificationTypeTest {
                         NotificationType.TEAM_ORG_PENDING_CANCELLED_BY_SYSTEM,
                         NotificationType.TEAM_ORG_MEMBERSHIP_LEFT,
                         NotificationType.TEAM_ORG_MEMBERSHIP_REMOVED,
-                        NotificationType.MODULE_EVENT_NOTICE);
+                        NotificationType.MODULE_EVENT_NOTICE,
+                        NotificationType.WEBHOOK_ENDPOINT_DISABLED);
     }
 
     @Test
@@ -79,6 +84,28 @@ class NotificationTypeTest {
         assertThat(type.getPriority()).isEqualTo(NotificationPriority.NORMAL);
         assertThat(type.getSourceType()).isEqualTo("RESERVATION");
         assertThat(type.isDefaultEnabled()).isTrue();
+    }
+
+    @ParameterizedTest(name = "{0} の既定の優先度は {1}")
+    @CsvSource({
+            "INCIDENT_REPORTED, NORMAL",
+            "INCIDENT_ASSIGNED, NORMAL",
+            "INCIDENT_ACKNOWLEDGED, NORMAL",
+            "INCIDENT_RESOLVED, NORMAL",
+            "INCIDENT_REOPENED, HIGH",
+            "INCIDENT_CLOSED, LOW",
+            "INCIDENT_FORCE_CLOSED, HIGH",
+            // 送るときは URGENT。種別を URGENT にすると利用者が受信を切れなくなる（isLocked）ため HIGH に置く
+            "INCIDENT_SLA_BREACHED, HIGH"
+    })
+    @DisplayName("CMP-261230-0855: インシデントの通知は sourceType=INCIDENT・既定で受信 ON で、利用者が受信を切れる")
+    void インシデント通知の優先度とsourceType(String name, NotificationPriority priority) {
+        NotificationType type = NotificationType.valueOf(name);
+        assertThat(type.getPriority()).isEqualTo(priority);
+        assertThat(type.getSourceType()).isEqualTo("INCIDENT");
+        assertThat(type.isDefaultEnabled()).isTrue();
+        assertThat(type.isLocked()).isFalse();
+        assertThat(MandatoryNotificationTypes.isMandatory(name)).isFalse();
     }
 
     @Test

@@ -7,8 +7,9 @@
  * - 判定の入力（SidebarItemVisibilityContext）は BaseSidebar と同じ配線で、利用者の類型（/me/permissions の応答）から作る。
  * - 軸: ロール（類型）× { 基準, メンバーレンズ, モジュール全無効, URL ごとの利用不可, 機能の表示設定 OFF }、
  *   数値 ID（未解決・失敗・成功）、学校の資格、時給の切替、TEAM_LOYALTY_OPERATE だけの D、組織の M+BUDGET_VIEW。
- * - 許可リスト（MEMBER・DEPUTY_ADMIN・ADMIN）に無いロール（未知・null・SYSTEM_ADMIN・SUPPORTER・GUEST）は、
+ * - 許可リスト（MEMBER・DEPUTY_ADMIN・ADMIN）に無いロール（未知・null・SYSTEM_ADMIN・GUEST）は、
  *   判定材料がすべて真でも false（access の分岐より前で落とす。§3.3）。
+ *   SUPPORTER は安否確認だけの例外（CMP-261226-0029。supporterAccess の付いた項目だけ true、ほかの全項目は false）。
  * - PR-A2（AC-1531-05）: クイック確認は access 'confirmable-manage'。判定の入力 canManageConfirmable は BaseSidebar と同じく
  *   useRoleAccess の規則（API の canManageConfirmable、旧 BE だけ代用の式）で作る。新 BE・旧 BE・明示 false の類型を含める。
  */
@@ -24,7 +25,7 @@ import {
   ORGANIZATION_EXPECTATIONS,
   PERSONAS,
   TEAM_EXPECTATIONS,
-  personasOf,
+  allowedPersonasOf,
   type PersonaKey,
   type SidebarExpectation,
 } from '../fixtures/sidebarVisibilityExpectations'
@@ -153,12 +154,23 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
     const labels = items.map(item => item.labelKey)
     expect(new Set(labels).size, `labelKey の重複: ${labels.join(', ')}`).toBe(labels.length)
     expect([...labels].sort()).toEqual(EXPECTATIONS[scope].map(e => e.labelKey).sort())
-    expect(items).toHaveLength(scope === 'team' ? 56 : 60)
+    expect(items).toHaveLength(61)
     const defs = byLabel(items)
     const moduleMismatches = EXPECTATIONS[scope]
       .filter(e => defs.get(e.labelKey) !== undefined && defs.get(e.labelKey)!.moduleSlug !== e.moduleSlug)
       .map(e => `${e.labelKey}: 定義=${defs.get(e.labelKey)!.moduleSlug} 期待=${e.moduleSlug}`)
     expect(moduleMismatches).toEqual([])
+  })
+
+  it('求人管理はチーム管理者と権限を持つ副管理者だけに表示する', async () => {
+    if (scope !== 'team') return
+    const item = byLabel(await definitions(scope)).get('jobmatching.list.teamTitle')!
+    expect(item).toBeDefined()
+    for (const persona of ALL_PERSONAS) {
+      const can = (permission: string) => permission === 'jobs.manage'
+      expect(isSidebarItemVisible(item, sidebarContext(scope, persona, { can })), persona)
+        .toBe(persona === 'A' || PERSONAS[persona].roleName === 'DEPUTY_ADMIN')
+    }
   })
 
   it('AC-1531-05: クイック確認の項目は access \'confirmable-manage\'（BE の判定値で出す）で、モジュールを持たない', async () => {
@@ -193,7 +205,7 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
     for (const expectation of EXPECTATIONS[scope]) {
       const item = defs.get(expectation.labelKey)
       if (item === undefined) { mismatches.push(`${expectation.labelKey}: 定義が無い`); continue }
-      const allowed = personasOf(expectation.visibleTo)
+      const allowed = allowedPersonasOf(expectation)
       for (const persona of ALL_PERSONAS) {
         const actual = isSidebarItemVisible(item, sidebarContext(scope, persona))
         if (actual !== allowed.has(persona)) mismatches.push(`${expectation.labelKey} × ${persona}: 実際=${actual} 期待=${allowed.has(persona)}`)
@@ -208,7 +220,7 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
     for (const expectation of EXPECTATIONS[scope]) {
       const item = defs.get(expectation.labelKey)
       if (item === undefined) { mismatches.push(`${expectation.labelKey}: 定義が無い`); continue }
-      const allowed = expectation.visibleTo === 'MEMBER_UP' ? personasOf('MEMBER_UP') : new Set<PersonaKey>()
+      const allowed = expectation.visibleTo === 'MEMBER_UP' ? allowedPersonasOf(expectation) : new Set<PersonaKey>()
       for (const persona of ALL_PERSONAS) {
         const actual = isSidebarItemVisible(item, sidebarContext(scope, persona, { memberLensActive: true }))
         if (actual !== allowed.has(persona)) mismatches.push(`${expectation.labelKey} × ${persona}（レンズ）: 実際=${actual} 期待=${allowed.has(persona)}`)
@@ -223,7 +235,7 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
     for (const expectation of EXPECTATIONS[scope]) {
       const item = defs.get(expectation.labelKey)
       if (item === undefined) { mismatches.push(`${expectation.labelKey}: 定義が無い`); continue }
-      const allowed = expectation.moduleSlug === null ? personasOf(expectation.visibleTo) : new Set<PersonaKey>()
+      const allowed = expectation.moduleSlug === null ? allowedPersonasOf(expectation) : new Set<PersonaKey>()
       for (const persona of ALL_PERSONAS) {
         const actual = isSidebarItemVisible(item, sidebarContext(scope, persona, { enabledModuleSlugs: new Set() }))
         if (actual !== allowed.has(persona)) mismatches.push(`${expectation.labelKey} × ${persona}（モジュール無効）: 実際=${actual} 期待=${allowed.has(persona)}`)
@@ -239,7 +251,7 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
       const item = defs.get(expectation.labelKey)
       if (item === undefined) { mismatches.push(`${expectation.labelKey}: 定義が無い`); continue }
       const link = linkOf(scope, item)
-      const allowed = link === null ? personasOf(expectation.visibleTo) : new Set<PersonaKey>()
+      const allowed = link === null ? allowedPersonasOf(expectation) : new Set<PersonaKey>()
       for (const persona of ALL_PERSONAS) {
         const actual = isSidebarItemVisible(item, sidebarContext(scope, persona, { isRouteAvailable: to => to !== link }))
         if (actual !== allowed.has(persona)) mismatches.push(`${expectation.labelKey} × ${persona}（URL 利用不可）: 実際=${actual} 期待=${allowed.has(persona)}`)
@@ -250,7 +262,7 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
 
   it("AC-1531-01: 全体が閉鎖中（closureState='closed'）なら、範囲外の画面の項目は全類型で出さず、範囲内の項目は基準のまま（全項目）", async () => {
     const all = await definitions(scope)
-    expect(all).toHaveLength(scope === 'team' ? 56 : 60)
+    expect(all).toHaveLength(61)
     closure.value = 'closed'
     const defs = byLabel(all)
     // 閉鎖中に描画した定義（共通定義の /admin/* は定義の段階でも絞られる）
@@ -259,7 +271,7 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
     for (const expectation of EXPECTATIONS[scope]) {
       const item = defs.get(expectation.labelKey)
       if (item === undefined) { mismatches.push(`${expectation.labelKey}: 定義が無い`); continue }
-      const allowed = expectation.closedByScope === true ? new Set<PersonaKey>() : personasOf(expectation.visibleTo)
+      const allowed = expectation.closedByScope === true ? new Set<PersonaKey>() : allowedPersonasOf(expectation)
       for (const persona of ALL_PERSONAS) {
         const context = sidebarContext(scope, persona, { isRouteAvailable: to => isOpenUnder('closed', to) })
         const actual = isSidebarItemVisible(item, context)
@@ -279,7 +291,7 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
       const item = defs.get(expectation.labelKey)
       if (item === undefined) { mismatches.push(`${expectation.labelKey}: 定義が無い`); continue }
       const governed = item.absolutePath === undefined && featureForSidebar(item.path, scope) !== undefined
-      const allowed = governed ? new Set<PersonaKey>() : personasOf('MEMBER_UP')
+      const allowed = governed ? new Set<PersonaKey>() : allowedPersonasOf(expectation)
       for (const persona of ALL_PERSONAS) {
         const actual = isSidebarItemVisible(item, sidebarContext(scope, persona, { isFeatureVisible: feature => feature === undefined }))
         if (actual !== allowed.has(persona)) mismatches.push(`${expectation.labelKey} × ${persona}（機能非表示）: 実際=${actual} 期待=${allowed.has(persona)}`)
@@ -288,9 +300,9 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
     expect(mismatches).toEqual([])
   })
 
-  it('AC-1531-01: 許可リストに無いロール（未知・null・SYSTEM_ADMIN・SUPPORTER・GUEST）は、判定材料がすべて真でも全項目 false（access の分岐より前で落とす）', async () => {
+  it('AC-1531-01: 許可リストに無いロール（未知・null・SYSTEM_ADMIN・GUEST）は、判定材料がすべて真でも全項目 false（access の分岐より前で落とす）', async () => {
     const items = await definitions(scope)
-    const outsiders: PersonaKey[] = ['UNKNOWN', 'X', 'SA', 'SA+', 'S', 'G']
+    const outsiders: PersonaKey[] = ['UNKNOWN', 'X', 'SA', 'SA+', 'G']
     const leaked: string[] = []
     for (const persona of outsiders) {
       for (const item of items) {
@@ -299,6 +311,21 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
       }
     }
     expect(leaked).toEqual([])
+  })
+
+  it('AC-1531-01 / 0029 A-4: SUPPORTER は、判定材料がすべて真でも安否確認だけ true（ほかの全項目は false）', async () => {
+    const items = await definitions(scope)
+    const safety = scope === 'team' ? 'teamSidebar.item.safety_check' : 'orgSidebar.safety'
+    for (const memberLensActive of [false, true]) {
+      const visible = items.filter(item => isSidebarItemVisible(item, sidebarContext(scope, 'S', { memberLensActive }, true)))
+      expect(visible.map(item => item.labelKey), `レンズ=${memberLensActive}`).toEqual([safety])
+    }
+  })
+
+  it('0029 A-4: supporterAccess を持つ項目定義は安否確認だけ', async () => {
+    const items = await definitions(scope)
+    expect(items.filter(item => item.supporterAccess !== undefined).map(item => item.labelKey))
+      .toEqual([scope === 'team' ? 'teamSidebar.item.safety_check' : 'orgSidebar.safety'])
   })
 })
 

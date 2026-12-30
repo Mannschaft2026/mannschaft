@@ -22,8 +22,10 @@ import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,6 +38,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -85,6 +88,8 @@ class ShiftOwnHistoryContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private ShiftSwapRequestRepository swaps;
     @Autowired private FeatureFlagRepository featureFlags;
     @Autowired private CacheManager caches;
+    @Autowired private PlatformTransactionManager fixtureTransactionManager;
+    private TeamOrgFixtureHelper.CommittedTeam committedTeam;
     @PersistenceContext private EntityManager em;
 
     private final List<Long> actors = new ArrayList<>();
@@ -97,8 +102,9 @@ class ShiftOwnHistoryContractIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void 本人と別人のfixtureを用意する() {
+        committedTeam = TeamOrgFixtureHelper.commitTeam(fixtureTransactionManager, em, "本人履歴");
+        team = committedTeam.id();
         FeatureFlagTestSupport.enable(featureFlags, caches, "FEATURE_EXTENDED_SCOPE_ENABLED", "FEATURE_SHIFT_ENABLED");
-        team = team("本人履歴");
         otherTeam = team("他チーム");
         owner = user();
         other = user();
@@ -111,6 +117,13 @@ class ShiftOwnHistoryContractIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertUserRole(em, admin, "ADMIN", team, null);
         MembershipTestHelper.insertUserRole(em, systemAdmin, "SYSTEM_ADMIN", null, null);
         flushAndClear();
+    }
+
+    @AfterEach
+    void removeCommittedFixtureTeam() {
+        if (committedTeam != null) {
+            committedTeam.rollbackAndDelete(fixtureTransactionManager, em);
+        }
     }
 
     static Stream<Arguments> 親状態() {

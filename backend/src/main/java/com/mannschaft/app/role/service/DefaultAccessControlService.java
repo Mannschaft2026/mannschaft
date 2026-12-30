@@ -752,6 +752,51 @@ public class DefaultAccessControlService implements AccessControlService {
         }
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>{@link #hasAdminOrPermissionInScope}（{@link #isAdmin} → DEPUTY_ADMIN の権限）と {@link #isAdminOrAbove} が読む
+     * 「有効な利用者か」「スコープのロール」を 1 本の照会で読み、DEPUTY_ADMIN のときだけ権限の照会
+     * （{@code existsDeputyAdminWithPermissionIn*}。hasAdminOrPermissionInScope と同じ）を足す。user_roles はスコープごとに
+     * 1 行（{@code uq_user_roles_user_scope}）なので、ロールが DEPUTY_ADMIN でなければ権限の照会は必ず偽で、省いても判定は同じ。
+     * 無効な利用者（退会・非 ACTIVE）は {@link #isAdmin}・{@link #isAdminOrAbove}・権限の照会のいずれも偽なので {@code NONE}。</p>
+     */
+    @Override
+    public ScopeManagerRole resolveScopeManagerRole(
+            Long userId, Long scopeId, String scopeType, String permissionName) {
+        boolean team = "TEAM".equals(scopeType);
+        if (!team && !"ORGANIZATION".equals(scopeType)) {
+            throw new IllegalArgumentException(
+                    "resolveScopeManagerRole は TEAM / ORGANIZATION のみ対応します: " + scopeType);
+        }
+        Optional<String> roleName = team
+                ? userRoleRepository.findActiveUserRoleNameInTeam(userId, scopeId)
+                : userRoleRepository.findActiveUserRoleNameInOrganization(userId, scopeId);
+        if (roleName.isEmpty()) {
+            return ScopeManagerRole.NONE;
+        }
+        return switch (roleName.get()) {
+            case "ADMIN" -> ScopeManagerRole.ADMIN;
+            case "DEPUTY_ADMIN" -> (team
+                    ? userRoleRepository.existsDeputyAdminWithPermissionInTeam(userId, scopeId, permissionName)
+                    : userRoleRepository.existsDeputyAdminWithPermissionInOrganization(userId, scopeId, permissionName))
+                    ? ScopeManagerRole.PERMITTED_DEPUTY : ScopeManagerRole.UNPERMITTED_DEPUTY;
+            default -> ScopeManagerRole.NONE;
+        };
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Set<String> findActiveMembershipRoleKinds(Long userId, Long scopeId, String scopeType) {
+        if (userId == null || scopeId == null) {
+            return Set.of();
+        }
+        ScopeType scope = ScopeType.valueOf(scopeType);
+        return userRoleRepository.findActiveMembershipRoleKinds(userId, scope.name(), scopeId).stream()
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
     // ========================================
     // SYSTEM_ADMIN 判定
     // ========================================

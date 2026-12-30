@@ -122,7 +122,6 @@ com.mannschaft.app.inbox.service.InboxAggregationService#getInbox×1
 com.mannschaft.app.inbox.service.InboxAggregationService#requiredWindow×1
 com.mannschaft.app.inbox.service.adapter.ConfirmableInboxAdapter#fetch×1
 com.mannschaft.app.inbox.service.adapter.MentionInboxAdapter#fetch×1
-com.mannschaft.app.inbox.service.adapter.TodoDueInboxAdapter#fetch×1
 com.mannschaft.app.incident.controller.IncidentController#listIncidents×1
 com.mannschaft.app.incidentbanner.controller.SystemAdminIncidentBannerController#list×1
 com.mannschaft.app.jobmatching.controller.JobApplicationController#listByPosting×1
@@ -369,7 +368,6 @@ com.mannschaft.app.village.service.VillageSerendipityService#computeRank×1
 com.mannschaft.app.village.service.VillageSerendipityService#getRanking×1
 com.mannschaft.app.village.service.VillageService#search×1
 com.mannschaft.app.weather.job.WeatherLocationBootstrapJob#run×1
-com.mannschaft.app.webhook.controller.WebhookDeliveryController#listDeliveryLogs×1
 com.mannschaft.app.workflow.controller.WorkflowRequestController#listRequests×1
 com.mannschaft.app.workflow.controller.WorkflowRequestMyController#listMyRequests×1
 com.mannschaft.app.workflow.controller.WorkflowTemplateController#listTemplates×1

@@ -140,6 +140,7 @@
 /settings/contact-invite-tokens                                  # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/contact-privacy                                        # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/contact-request-blocks                                 # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/contact-requests                                       # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/dashboard-widgets                                      # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/email                                                  # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/language                                               # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
@@ -154,7 +155,7 @@
 /settings/seals                                                  # rule: A4-5 Q1 裁可: 印鑑の一覧・再生成のみ範囲内。既定・押印履歴は画面内で閉鎖中に隠す
 /settings/security                                               # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/social-profiles                                        # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
-/settings/storage                                                # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/support-access                                         # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/todo-status-labels                                     # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/visibility-templates                                   # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/visibility-templates/create                            # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
@@ -173,6 +174,7 @@
 /system-admin/gdpr                                               # api: 機械判定
 /system-admin/logs                                               # api: 機械判定
 /system-admin/nav-features                                       # api: 機械判定
+/system-admin/support-access                                     # api: 機械判定
 /system-admin/teams/deleted                                      # rule: 削除済みチーム（admin）
 /teams                                                           # rule: チーム一覧（team・scopefolder。裁可1）
 /teams/*                                                         # rule: チームのトップ（範囲外ウィジェットは A3-3 で非表示）

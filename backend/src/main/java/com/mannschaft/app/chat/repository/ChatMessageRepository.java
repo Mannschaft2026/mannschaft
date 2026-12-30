@@ -2,9 +2,11 @@ package com.mannschaft.app.chat.repository;
 
 import com.mannschaft.app.chat.entity.ChatMessageEntity;
 import com.mannschaft.app.chat.visibility.ChatMessageVisibilityProjection;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -131,10 +133,31 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessageEntity, 
      * </p>
      *
      * @param now バッチ実行時刻
-     * @return 未配信の予約送信メッセージ一覧
+     * @return 未配信の予約送信候補と、送信者情報の一括解決に使う ID
      */
-    @Query("SELECT m FROM ChatMessageEntity m WHERE m.scheduledAt <= :now AND m.scheduledSentAt IS NULL")
-    List<ChatMessageEntity> findPendingScheduledMessages(@Param("now") java.time.LocalDateTime now);
+    @Query("""
+            SELECT m.id AS id, m.channelId AS channelId, m.senderId AS senderId
+            FROM ChatMessageEntity m WHERE m.scheduledAt <= :now AND m.scheduledSentAt IS NULL
+            """)
+    List<ScheduledMessageCandidate> findPendingScheduledCandidates(@Param("now") LocalDateTime now);
+
+    interface ScheduledMessageCandidate {
+        Long getId();
+
+        Long getChannelId();
+
+        Long getSenderId();
+    }
+
+    /** 親スコープをロックした後に、配信可能な最新のメッセージ行だけを取得してロックする。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT m FROM ChatMessageEntity m
+            WHERE m.id = :messageId AND m.channelId = :channelId
+              AND m.scheduledAt <= :now AND m.scheduledSentAt IS NULL
+            """)
+    Optional<ChatMessageEntity> findPendingScheduledForUpdate(@Param("messageId") Long messageId,
+            @Param("channelId") Long channelId, @Param("now") LocalDateTime now);
 
     /**
      * チャンネル内のメッセージを全文検索する。

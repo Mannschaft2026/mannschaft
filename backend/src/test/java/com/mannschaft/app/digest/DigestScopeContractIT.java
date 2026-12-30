@@ -53,9 +53,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *       checkAdminOrAbove。ID 直指定エンドポイントは entity 由来 scope で検証（BOLA対策）</li>
  *   <li>DigestGenerationService list/getDetail（閲覧系）: checkMembership（詳細の所属外は404）</li>
  *   <li>DigestConfigService getConfig（閲覧系）=checkMembership、
- *       createOrUpdateConfig/deleteConfig（変更系）=checkAdminOrAbove</li>
+ *       createOrUpdateConfig/deleteConfig（変更系）=ADMIN / DEPUTY_ADMIN</li>
+ *   <li>generate と config の変更は、非公開チームの在籍の無いロールだけの元管理者を拒否する（CMP-261229-0332。
+ *       {@code isScopeAdminOrAboveWithoutExemption}）</li>
  *   <li>DIGEST_011/DIGEST_014 の 404 マッピング（GlobalExceptionHandler・存在秘匿）</li>
- *   <li>ID 直指定の操作は、所属外には実在 ID でも不在と同じ 404 DIGEST_011（CMP-261226-0124）</li>
+ *   <li>ID 直指定の操作は、所属外には実在 ID でも不在と同じ 404 DIGEST_011（CMP-261226-0124）。
+ *       非公開チームのロールだけの元管理者も所属外（F00 §20.2 規則 9）</li>
  *   <li>DigestAdminController(/api/v1/system-admin/**) は SecurityConfig の
  *       hasRole("SYSTEM_ADMIN") 包括ルールが既に適用済みのため本 IT の対象外</li>
  * </ul>
@@ -459,7 +462,72 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("在籍行を持たずロールだけの管理者は所属外扱いにしない（詳細は403のまま・破棄は従来どおり200）")
+        @DisplayName("非公開チームで在籍行が無くロールだけの元管理者は所属外（詳細・公開・破棄・再生成・編集が不在と一致しDB不変）")
+        void 非公開チームのロールだけの元管理者は所属外() throws Exception {
+            Long privateTeamId = insertTeam("DG認可契約 非公開チーム", "MEMBERS_AND_ABOVE");
+            Long formerAdmin = insertUser("dg-authz-former-admin@example.com");
+            MembershipTestHelper.insertUserRole(em, formerAdmin, "ADMIN", privateTeamId, null);
+            Long digestId = insertDigest(privateTeamId, "GENERATED");
+            em.flush();
+            List<Object> before = digestRow(digestId);
+            long digestsBefore = digestCount(privateTeamId);
+
+            setAuthentication(formerAdmin);
+            for (LongFunction<MockHttpServletRequestBuilder> request : idOperations()) {
+                assertConcealed(request, digestId);
+            }
+
+            em.flush();
+            em.clear();
+            assertThat(digestRow(digestId)).isEqualTo(before);
+            assertThat(digestCount(privateTeamId)).isEqualTo(digestsBefore);
+        }
+
+        @Test
+        @DisplayName("非公開チームの在籍ADMINは従来どおり詳細・編集・公開・破棄ができる")
+        void 非公開チームの在籍ADMINは成功() throws Exception {
+            Long privateTeamId = insertTeam("DG認可契約 非公開チーム", "MEMBERS_AND_ABOVE");
+            Long admin = insertUser("dg-authz-private-admin@example.com");
+            MembershipTestHelper.insertUserRole(em, admin, "ADMIN", privateTeamId, null);
+            MembershipTestHelper.insertMembership(em, admin, ScopeType.TEAM, privateTeamId, RoleKind.MEMBER);
+            Long digestId = insertDigest(privateTeamId, "GENERATED");
+            em.flush();
+
+            setAuthentication(admin);
+            mockMvc.perform(get("/api/v1/timeline-digest/{id}", digestId))
+                    .andExpect(status().isOk());
+            mockMvc.perform(patch("/api/v1/timeline-digest/{id}", digestId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"generatedTitle\":\"書換\"}"))
+                    .andExpect(status().isOk());
+            mockMvc.perform(post("/api/v1/timeline-digest/{id}/publish", digestId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .andExpect(status().isCreated());
+            Long discardTargetId = insertDigest(privateTeamId, "GENERATED");
+            mockMvc.perform(delete("/api/v1/timeline-digest/{id}", discardTargetId))
+                    .andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("組織スコープでも部外者には実在IDと不在IDが同じ応答になる")
+        void 組織スコープの部外者は実在と不在が一致() throws Exception {
+            Long digestId = insertDigest("ORGANIZATION", 999_999L, "GENERATED");
+            em.flush();
+            List<Object> before = digestRow(digestId);
+
+            setAuthentication(outsiderId);
+            for (LongFunction<MockHttpServletRequestBuilder> request : idOperations()) {
+                assertConcealed(request, digestId);
+            }
+
+            em.flush();
+            em.clear();
+            assertThat(digestRow(digestId)).isEqualTo(before);
+        }
+
+        @Test
+        @DisplayName("公開チームでは在籍行を持たずロールだけの管理者は所属外扱いにしない（詳細は403のまま・破棄は従来どおり200）")
         void ロールだけの管理者は所属外にしない() throws Exception {
             Long roleOnlyAdmin = insertUser("dg-authz-role-only-admin@example.com");
             MembershipTestHelper.insertUserRole(em, roleOnlyAdmin, "ADMIN", teamAId, null);
@@ -474,18 +542,57 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isOk());
         }
 
+        /** ID 直指定の 5 経路。 */
+        private List<LongFunction<MockHttpServletRequestBuilder>> idOperations() {
+            return List.of(
+                    id -> get("/api/v1/timeline-digest/{id}", id),
+                    id -> post("/api/v1/timeline-digest/{id}/publish", id)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"),
+                    id -> delete("/api/v1/timeline-digest/{id}", id),
+                    id -> post("/api/v1/timeline-digest/{id}/regenerate", id)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"digestStyle\":\"TEMPLATE\"}"),
+                    id -> patch("/api/v1/timeline-digest/{id}", id)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"generatedTitle\":\"書換\"}"));
+        }
+
+        /** 現在の認証利用者に、実在IDが不在IDと同じ 404 DIGEST_011 になる。 */
+        private void assertConcealed(LongFunction<MockHttpServletRequestBuilder> request, Long digestId)
+                throws Exception {
+            List<Object> existing = errorResponse(request.apply(digestId));
+            List<Object> absent = errorResponse(request.apply(ABSENT_ID));
+
+            assertThat(absent.get(0)).isEqualTo(404);
+            assertThat(absent.get(1)).isEqualTo("DIGEST_011");
+            assertThat(existing).isEqualTo(absent);
+        }
+
+        /** 公開・破棄・編集で変わる列。 */
+        private List<Object> digestRow(Long digestId) {
+            Object[] row = (Object[]) em.createNativeQuery(
+                            "SELECT status, blog_post_id, generated_title, generated_body "
+                                    + "FROM timeline_digests WHERE id = :id")
+                    .setParameter("id", digestId)
+                    .getSingleResult();
+            return java.util.Arrays.asList(row);
+        }
+
+        private long digestCount(Long teamId) {
+            return ((Number) em.createNativeQuery(
+                            "SELECT COUNT(*) FROM timeline_digests WHERE scope_type = 'TEAM' AND scope_id = :id")
+                    .setParameter("id", teamId)
+                    .getSingleResult()).longValue();
+        }
+
         /** 部外者と他チームADMINで、実在IDと不在IDの status・code・message が一致する。 */
         private void assertSameAsAbsent(LongFunction<MockHttpServletRequestBuilder> request) throws Exception {
             Long digestId = insertDigest(teamAId, "GENERATED");
 
             for (Long actor : List.of(outsiderId, adminBId)) {
                 setAuthentication(actor);
-                List<Object> existing = errorResponse(request.apply(digestId));
-                List<Object> absent = errorResponse(request.apply(ABSENT_ID));
-
-                assertThat(absent.get(0)).isEqualTo(404);
-                assertThat(absent.get(1)).isEqualTo("DIGEST_011");
-                assertThat(existing).isEqualTo(absent);
+                assertConcealed(request, digestId);
             }
         }
 
@@ -616,6 +723,299 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // 非公開チームのロールだけの元管理者の書き込み（CMP-261229-0332）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("生成・設定変更は非公開チームのロールだけの元管理者を拒否する(CMP-261229-0332)")
+    class RoleOnlyFormerAdminWrites {
+
+        private static final List<Object> FORBIDDEN = List.of(403, "COMMON_002");
+
+        private Long privateTeamId;
+        private Long formerAdminId;
+
+        @BeforeEach
+        void setUpPrivateTeam() {
+            privateTeamId = insertTeam("DG認可契約 非公開チーム", "MEMBERS_AND_ABOVE");
+            formerAdminId = insertUser("dg-0332-former-admin@example.com");
+            MembershipTestHelper.insertUserRole(em, formerAdminId, "ADMIN", privateTeamId, null);
+            em.flush();
+        }
+
+        @Test
+        @DisplayName("AC-1 generate は 403 COMMON_002 でダイジェスト行が作られない")
+        void AC1_元管理者のgenerateは403で行が作られない() throws Exception {
+            setAuthentication(formerAdminId);
+            Map<String, Object> body = generateBody(privateTeamId);
+            body.put("digestStyle", "SUMMARY");
+
+            assertThat(statusAndCode(generate(body))).isEqualTo(FORBIDDEN);
+
+            assertThat(countRows("timeline_digests", privateTeamId)).isZero();
+        }
+
+        @Test
+        @DisplayName("AC-1 並行生成中・同一期間の生成済みがあっても業務エラーを返さず 403 COMMON_002")
+        void AC1_元管理者のgenerateは並行生成や重複の有無を漏らさない() throws Exception {
+            for (String existing : List.of("GENERATING", "GENERATED")) {
+                Long digestId = insertDigest(privateTeamId, existing);
+                em.createNativeQuery("UPDATE timeline_digests SET period_start = '2026-07-01 00:00:00', "
+                                + "period_end = '2026-07-07 23:59:59' WHERE id = :id")
+                        .setParameter("id", digestId)
+                        .executeUpdate();
+                setAuthentication(formerAdminId);
+
+                assertThat(statusAndCode(generate(generateBody(privateTeamId)))).isEqualTo(FORBIDDEN);
+
+                assertThat(countRows("timeline_digests", privateTeamId)).isEqualTo(1L);
+                em.createNativeQuery("DELETE FROM timeline_digests WHERE id = :id")
+                        .setParameter("id", digestId)
+                        .executeUpdate();
+            }
+        }
+
+        @Test
+        @DisplayName("AC-2 PUT config は 403 COMMON_002 で設定行が作成されない")
+        void AC2_元管理者の設定作成は403で行が作られない() throws Exception {
+            setAuthentication(formerAdminId);
+
+            assertThat(statusAndCode(putConfig(configBody(privateTeamId)))).isEqualTo(FORBIDDEN);
+
+            em.flush();
+            assertThat(countRows("timeline_digest_configs", privateTeamId)).isZero();
+        }
+
+        @Test
+        @DisplayName("AC-2 PUT config は 403 COMMON_002 で既存の設定行が更新されない")
+        void AC2_元管理者の設定更新は403で行が変わらない() throws Exception {
+            insertConfig(privateTeamId, adminAId);
+            List<Object> before = configRow(privateTeamId);
+            setAuthentication(formerAdminId);
+            Map<String, Object> body = configBody(privateTeamId);
+            body.put("digestStyle", "TEMPLATE");
+            body.put("timezone", "UTC");
+
+            assertThat(statusAndCode(putConfig(body))).isEqualTo(FORBIDDEN);
+
+            em.flush();
+            em.clear();
+            assertThat(configRow(privateTeamId)).isEqualTo(before);
+        }
+
+        @Test
+        @DisplayName("AC-3 DELETE config は設定が無くても 403 COMMON_002（DIGEST_014 を返さない）")
+        void AC3_元管理者の設定削除は設定が無くても403() throws Exception {
+            setAuthentication(formerAdminId);
+
+            assertThat(statusAndCode(deleteConfig("TEAM", privateTeamId))).isEqualTo(FORBIDDEN);
+        }
+
+        @Test
+        @DisplayName("AC-3 DELETE config は設定が有っても 403 COMMON_002 で設定が残る")
+        void AC3_元管理者の設定削除は403で設定が残る() throws Exception {
+            insertConfig(privateTeamId, adminAId);
+            List<Object> before = configRow(privateTeamId);
+            setAuthentication(formerAdminId);
+
+            assertThat(statusAndCode(deleteConfig("TEAM", privateTeamId))).isEqualTo(FORBIDDEN);
+
+            em.flush();
+            em.clear();
+            assertThat(configRow(privateTeamId)).isEqualTo(before);
+        }
+
+        @Test
+        @DisplayName("AC-4 3経路の応答は所属外ユーザーの同じ要求と同一（設定の有無の両方）")
+        void AC4_元管理者の応答は所属外と同一() throws Exception {
+            assertSameAsOutsider(formerAdminId);
+            insertConfig(privateTeamId, adminAId);
+            assertSameAsOutsider(formerAdminId);
+        }
+
+        @Test
+        @DisplayName("AC-5 非公開チームの在籍ADMINは generate・PUT(201/200)・DELETE が成功する")
+        void AC5_非公開チームの在籍ADMINは成功() throws Exception {
+            MembershipTestHelper.insertMembership(em, formerAdminId, ScopeType.TEAM, privateTeamId, RoleKind.MEMBER);
+            em.flush();
+
+            assertAllWritesSucceed(formerAdminId, "TEAM", privateTeamId);
+        }
+
+        @Test
+        @DisplayName("AC-6 公開チームのロールだけの管理者は従来どおり成功する")
+        void AC6_公開チームのロールだけの管理者は成功() throws Exception {
+            Long roleOnlyAdmin = insertUser("dg-0332-public-role-only@example.com");
+            MembershipTestHelper.insertUserRole(em, roleOnlyAdmin, "ADMIN", teamAId, null);
+            em.flush();
+
+            assertAllWritesSucceed(roleOnlyAdmin, "TEAM", teamAId);
+        }
+
+        @Test
+        @DisplayName("AC-7 ORGANIZATION スコープの管理者は従来どおり成功する")
+        void AC7_組織の管理者は成功() throws Exception {
+            Long organizationId = 999_332L;
+            Long orgAdmin = insertUser("dg-0332-org-admin@example.com");
+            MembershipTestHelper.insertUserRole(em, orgAdmin, "ADMIN", null, organizationId);
+            em.flush();
+
+            assertAllWritesSucceed(orgAdmin, "ORGANIZATION", organizationId);
+        }
+
+        @Test
+        @DisplayName("AC-8 非公開チームのロールだけの DEPUTY_ADMIN も 3経路とも 403 COMMON_002")
+        void AC8_元副管理者も拒否() throws Exception {
+            Long formerDeputy = insertUser("dg-0332-former-deputy@example.com");
+            MembershipTestHelper.insertUserRole(em, formerDeputy, "DEPUTY_ADMIN", privateTeamId, null);
+            em.flush();
+
+            assertAllWritesForbidden(formerDeputy);
+        }
+
+        @Test
+        @DisplayName("AC-9 非公開チームで ADMIN ロールと SUPPORTER 在籍を持つ人は許可のまま")
+        void AC9_ADMINロールとSUPPORTER在籍は許可() throws Exception {
+            MembershipTestHelper.insertMembership(em, formerAdminId, ScopeType.TEAM, privateTeamId,
+                    RoleKind.SUPPORTER);
+            em.flush();
+
+            assertAllWritesSucceed(formerAdminId, "TEAM", privateTeamId);
+        }
+
+        @Test
+        @DisplayName("AC-10 ロールだけの元管理者は SYSTEM_ADMIN を兼ねていても 3経路とも 403 COMMON_002")
+        void AC10_SYSTEM_ADMIN兼務でも拒否() throws Exception {
+            MembershipTestHelper.insertUserRole(em, formerAdminId, "SYSTEM_ADMIN", null, null);
+            em.flush();
+
+            assertAllWritesForbidden(formerAdminId);
+        }
+
+        @Test
+        @DisplayName("AC-11 不正入力の応答は元管理者と所属外ユーザーとで同一（generate・PUT は 400）")
+        void AC11_不正入力の応答は所属外と同一() throws Exception {
+            Map<String, Object> generate = generateBody(privateTeamId);
+            generate.put("scopeType", "UNKNOWN");
+            Map<String, Object> config = configBody(privateTeamId);
+            config.put("scopeType", "UNKNOWN");
+
+            setAuthentication(formerAdminId);
+            List<Object> generateByFormer = errorResponse(generate(generate));
+            List<Object> putByFormer = errorResponse(putConfig(config));
+            setAuthentication(outsiderId);
+            List<Object> generateByOutsider = errorResponse(generate(generate));
+            List<Object> putByOutsider = errorResponse(putConfig(config));
+
+            assertThat(generateByFormer.get(0)).isEqualTo(400);
+            assertThat(putByFormer.get(0)).isEqualTo(400);
+            assertThat(generateByFormer).isEqualTo(generateByOutsider);
+            assertThat(putByFormer).isEqualTo(putByOutsider);
+
+            // scopeId の欠落（@Valid）も同じ
+            generate = generateBody(null);
+            config = configBody(null);
+            setAuthentication(formerAdminId);
+            generateByFormer = errorResponse(generate(generate));
+            putByFormer = errorResponse(putConfig(config));
+            setAuthentication(outsiderId);
+            assertThat(generateByFormer.get(0)).isEqualTo(400);
+            assertThat(putByFormer.get(0)).isEqualTo(400);
+            assertThat(errorResponse(generate(generate))).isEqualTo(generateByFormer);
+            assertThat(errorResponse(putConfig(config))).isEqualTo(putByFormer);
+        }
+
+        private void assertAllWritesSucceed(Long actorId, String scopeType, Long scopeId) throws Exception {
+            setAuthentication(actorId);
+            Map<String, Object> generate = generateBody(scopeId);
+            generate.put("scopeType", scopeType);
+            Map<String, Object> config = configBody(scopeId);
+            config.put("scopeType", scopeType);
+
+            mockMvc.perform(generate(generate)).andExpect(status().isCreated());
+            mockMvc.perform(putConfig(config)).andExpect(status().isCreated());
+            mockMvc.perform(putConfig(config)).andExpect(status().isOk());
+            mockMvc.perform(deleteConfig(scopeType, scopeId)).andExpect(status().isNoContent());
+        }
+
+        private void assertAllWritesForbidden(Long actorId) throws Exception {
+            setAuthentication(actorId);
+            assertThat(statusAndCode(generate(generateBody(privateTeamId)))).isEqualTo(FORBIDDEN);
+            assertThat(statusAndCode(putConfig(configBody(privateTeamId)))).isEqualTo(FORBIDDEN);
+            assertThat(statusAndCode(deleteConfig("TEAM", privateTeamId))).isEqualTo(FORBIDDEN);
+        }
+
+        private void assertSameAsOutsider(Long actorId) throws Exception {
+            List<MockHttpServletRequestBuilder> first = writes();
+            List<MockHttpServletRequestBuilder> second = writes();
+            for (int i = 0; i < first.size(); i++) {
+                setAuthentication(outsiderId);
+                List<Object> outsider = errorResponse(first.get(i));
+                setAuthentication(actorId);
+                List<Object> former = errorResponse(second.get(i));
+
+                assertThat(outsider.subList(0, 2)).isEqualTo(FORBIDDEN);
+                assertThat(former).isEqualTo(outsider);
+            }
+        }
+
+        private List<MockHttpServletRequestBuilder> writes() throws Exception {
+            return List.of(
+                    generate(generateBody(privateTeamId)),
+                    putConfig(configBody(privateTeamId)),
+                    deleteConfig("TEAM", privateTeamId));
+        }
+
+        private MockHttpServletRequestBuilder generate(Map<String, Object> body) throws Exception {
+            return post("/api/v1/timeline-digest/generate")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(body));
+        }
+
+        private MockHttpServletRequestBuilder putConfig(Map<String, Object> body) throws Exception {
+            return put("/api/v1/timeline-digest/config")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(body));
+        }
+
+        private MockHttpServletRequestBuilder deleteConfig(String scopeType, Long scopeId) {
+            return delete("/api/v1/timeline-digest/config")
+                    .param("scopeType", scopeType)
+                    .param("scopeId", scopeId.toString());
+        }
+
+        /** [status, error.code, error.message]。 */
+        private List<Object> errorResponse(MockHttpServletRequestBuilder request) throws Exception {
+            MockHttpServletResponse response = mockMvc.perform(request).andReturn().getResponse();
+            JsonNode error = objectMapper.readTree(response.getContentAsString(StandardCharsets.UTF_8)).path("error");
+            return List.of(response.getStatus(), error.path("code").asText(), error.path("message").asText());
+        }
+
+        private List<Object> statusAndCode(MockHttpServletRequestBuilder request) throws Exception {
+            MockHttpServletResponse response = mockMvc.perform(request).andReturn().getResponse();
+            String content = response.getContentAsString(StandardCharsets.UTF_8);
+            String code = content.isEmpty() ? "" : objectMapper.readTree(content).path("error").path("code").asText();
+            return List.of(response.getStatus(), code);
+        }
+
+        private long countRows(String table, Long teamId) {
+            return ((Number) em.createNativeQuery(
+                            "SELECT COUNT(*) FROM " + table + " WHERE scope_type = 'TEAM' AND scope_id = :id")
+                    .setParameter("id", teamId)
+                    .getSingleResult()).longValue();
+        }
+
+        private List<Object> configRow(Long teamId) {
+            Object[] row = (Object[]) em.createNativeQuery(
+                            "SELECT digest_style, timezone, is_enabled, deleted_at, updated_at "
+                                    + "FROM timeline_digest_configs WHERE scope_type = 'TEAM' AND scope_id = :id")
+                    .setParameter("id", teamId)
+                    .getSingleResult();
+            return java.util.Arrays.asList(row);
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
 
@@ -686,12 +1086,17 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name) {
+        return insertTeam(name, "PUBLIC");
+    }
+
+    private Long insertTeam(String name, String visibility) {
         em.createNativeQuery(
                         "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
+                                + "VALUES (:name, :visibility, 1, 0, 0, "
                                 + "CONCAT('dg-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
                 .setParameter("name", name)
+                .setParameter("visibility", visibility)
                 .executeUpdate();
         return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
                 .setParameter("name", name)
@@ -704,14 +1109,19 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
      * すべて明示する（@Builder.Default は DDL デフォルトを生成しないため省略不可）。
      */
     private Long insertDigest(Long teamId, String status) {
+        return insertDigest("TEAM", teamId, status);
+    }
+
+    private Long insertDigest(String scopeType, Long scopeId, String status) {
         em.createNativeQuery(
                         "INSERT INTO timeline_digests (scope_type, scope_id, period_start, period_end, "
                                 + "digest_style, status, generated_title, generated_body, generated_excerpt, "
                                 + "triggered_by, created_at) "
-                                + "VALUES ('TEAM', :sid, '2026-06-01 00:00:00', '2026-06-07 23:59:59', "
+                                + "VALUES (:scopeType, :sid, '2026-06-01 00:00:00', '2026-06-07 23:59:59', "
                                 + "'TEMPLATE', :status, 'テストダイジェスト', '本文', '抜粋', "
                                 + ":triggeredBy, NOW())")
-                .setParameter("sid", teamId)
+                .setParameter("scopeType", scopeType)
+                .setParameter("sid", scopeId)
                 .setParameter("status", status)
                 .setParameter("triggeredBy", adminAId)
                 .executeUpdate();

@@ -1,7 +1,10 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.todo.policy.TodoAction;
+import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.todo.TodoErrorCode;
@@ -53,6 +56,7 @@ public class TodoStatusService {
     private final MilestoneGateService milestoneGateService;
     private final TodoStatusLabelService todoStatusLabelService;
     private final TodoService todoService;
+    private final TodoAccessGuard todoAccessGuard;
 
     /**
      * TODOステータスを変更する。
@@ -65,7 +69,21 @@ public class TodoStatusService {
     @Transactional
     public ApiResponse<TodoStatusChangeResponse> changeStatus(Long todoId,
                                                                TodoStatusChangeRequest request, Long userId) {
+        TodoMutationScope mutationScope = request.getMutationScope();
+        if (request.getAuthorizationScope() != null) {
+            if (mutationScope == null) {
+                throw new BusinessException(CommonErrorCode.COMMON_002);
+            }
+            todoService.lockMutationScopes(request.getAuthorizationScope(), mutationScope);
+        } else if (mutationScope != null) {
+            todoService.lockMutationScope(mutationScope);
+        }
         TodoEntity todo = todoService.findTodoOrThrow(todoId);
+        if (mutationScope != null) {
+            todoService.requireSameMutationScope(todo.getScopeType(), todo.getScopeId(), mutationScope);
+        } else if (todo.getScopeType() != TodoScopeType.PERSONAL) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
         // CMP-261202-1548 ALZ-1: シフト側で取り消されたシフト ToDo の状態変更は 409（status / toggle / ラベル指定の共通入口）
         todoService.assertNotCancelledShiftTodo(todo);
         // F02.7: ロック中 TODO のステータス変更は 423 Locked
@@ -146,18 +164,20 @@ public class TodoStatusService {
     @Transactional
     public BulkStatusChangeResponse bulkChangeStatus(
             TodoScopeType scopeType, Long scopeId, BulkStatusChangeRequest request, Long userId) {
+        TodoMutationScope mutationScope = request.getMutationScope();
+        if (mutationScope == null) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        todoService.requireSameMutationScope(scopeType, scopeId, mutationScope);
+        todoService.lockMutationScope(mutationScope);
         if (request.getTodoIds().size() > MAX_BULK_SIZE) {
             throw new BusinessException(TodoErrorCode.BULK_SIZE_EXCEEDED);
         }
 
         TodoStatus newStatus = EnumInputParser.parse(TodoStatus.class, request.getStatus(), "status");
-        // 認可根治（Wave5 todo硬化A・越境一括変更 BOLA 根治）:
-        // findByIdInAndDeletedAtIsNull は scope を無視した生取得のため、指定 scope に属する TODO のみに
-        // 絞り込む。scopeType/scopeId 不一致（他チーム/組織の id 混入）は対象から除外し、越境変更を封じる。
-        List<TodoEntity> todos = todoRepository.findByIdInAndDeletedAtIsNull(request.getTodoIds()).stream()
-                .filter(t -> t.getScopeType() == scopeType
-                        && Objects.equals(t.getScopeId(), scopeId))
-                .toList();
+        // 対象の1件ずつに「状態を変える」を当てる。別スコープの ID が混ざっていても窓口が落とす（照会は件数に比例しない）。
+        List<TodoEntity> todos = todoAccessGuard.filterAuthorized(TodoAction.PROGRESS, scopeType, scopeId,
+                todoRepository.findByIdInAndDeletedAtIsNull(request.getTodoIds()), userId);
 
         // F02.7: ロック中 TODO をスキップする。
         List<Long> skippedLockedIds = new ArrayList<>();

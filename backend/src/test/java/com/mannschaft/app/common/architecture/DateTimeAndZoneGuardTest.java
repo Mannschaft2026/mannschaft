@@ -394,9 +394,10 @@ class DateTimeAndZoneGuardTest {
     // CMP-261202-1736 再取り込み: main の 1629 に本ブランチの BlogPostShareService 返済 -1 を合算（1629→1628）。
     // CMP-261216-1649: 旧共有の表とともにその Entity を削除し、その無引数nowを返済（1→0、1627→1626）。
     // CMP-261224-0933: AnniversaryService の近日の記念日の基準日を利用者のタイムゾーンで取るようにして返済（1→0、1625→1624）。
-    // CMP-261105-0349: EquipmentAssignmentService の無引数nowを4件返済（6→2、1624→1620）。
-    // CMP-261215-0852: PaymentPurgeEventListener は注入Clockを使うため、無引数nowを返済（1→0、1620→1619）。
-    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1619;
+    // CMP-261225-1649: WebhookEndpointEntity の最終失敗時刻を Instant にして返済（2→1、1620→1619）。
+    // CMP-261225-1346: ApiKeyEntity の期限切れの判定を、日本時間の日付の比較にして返済（3→2、1619→1618）。
+    // CMP-261215-0852: PaymentPurgeEventListener は注入Clockを使うため、無引数nowを返済（1→0、1618→1617）。
+    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1617;
     // 2026-10-12 返済 -1件: CMP-260910-0043 で ChatMessageArchiveBatchService の退避閾値（LocalDateTime.now().minusMonths(6)）を
     // SQL 側の UTC_TIMESTAMP() 基準へ置き換えたため（1→0）。
     // 2026-10-01 返済 -1件: CMP-260930-1932 で RecruitmentAutoCancelBatch の通知期限計算（LocalDateTime.now().plusHours(72)）を
@@ -411,7 +412,9 @@ class DateTimeAndZoneGuardTest {
     // CMP-261203-1211 PR-2: ShiftAutoArchiveBatchService の ZoneId リテラルを ShiftArchivePolicy.ZONE（SERVER_ZONE 共通定数）へ寄せて返済（44→43）。
     private static final int EXPECTED_FROZEN_ZONE_LITERAL = 43;
     // CMP-261216-1649: 旧共有の表とともにその Entity を削除し、その LocalDateTime フィールドを返済（1→0、2651→2650）。
-    private static final int EXPECTED_FROZEN_LOCAL_DATE_TIME_FIELD = 2650;
+    // CMP-261225-1649: WebhookEndpointEntity の最終失敗時刻を Instant にして返済（2→1、2650→2649）。
+    // CMP-261230-0855: IncidentSlaBreachedEvent を ID の一覧だけに変え、LocalDateTime フィールドを返済（1→0、2649→2648）。
+    private static final int EXPECTED_FROZEN_LOCAL_DATE_TIME_FIELD = 2648;
 
     // ────────────────────────────────────────────────────────────
     // 検出本体（package-private: スキャンロジックテストから直接呼び出す）

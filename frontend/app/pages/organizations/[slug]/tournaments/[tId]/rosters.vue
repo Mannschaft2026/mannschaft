@@ -14,6 +14,16 @@ const matchIdInput = ref<string>('')
 // 提出状況・メンバー表
 const rosters = ref<OrganizerRosterView[]>([])
 const loadingRosters = ref(false)
+let rosterRequestVersion = 0
+
+// 選択解除や切替の直後から、それ以前の要求を無効にする。
+watch(selectedMatchId, () => {
+  rosterRequestVersion++
+  rosters.value = []
+  loadingRosters.value = false
+  expandedTeamId.value = null
+}, { flush: 'sync' })
+onUnmounted(() => { rosterRequestVersion++ })
 
 // 締切設定
 const deadlineValue = ref<string>('')
@@ -31,19 +41,28 @@ const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgSl
 
 // ===== 試合選択 =====
 
+function parseMatchId(value: unknown): number | null {
+  if (typeof value !== 'string' || !/^[0-9]+$/.test(value)) return null
+  const id = Number(value)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
+
 onMounted(async () => {
+  const version = rosterRequestVersion
   await loadPermissions()
+  if (version !== rosterRequestVersion) return
   const qMatch = route.query.matchId
-  if (qMatch) {
-    selectedMatchId.value = Number(qMatch)
+  const matchId = parseMatchId(qMatch)
+  if (matchId !== null) {
+    selectedMatchId.value = matchId
     matchIdInput.value = String(qMatch)
-    await loadAllRosters(Number(qMatch))
+    await loadAllRosters(matchId)
   }
 })
 
 async function selectMatch() {
-  const matchId = Number(matchIdInput.value)
-  if (!matchId || isNaN(matchId)) return
+  const matchId = parseMatchId(matchIdInput.value)
+  if (matchId === null) return
   selectedMatchId.value = matchId
   await loadAllRosters(matchId)
 }
@@ -52,14 +71,17 @@ async function selectMatch() {
 
 async function loadAllRosters(matchId: number) {
   selectedMatchId.value = matchId
+  const version = ++rosterRequestVersion
+  const isCurrent = () => version === rosterRequestVersion && selectedMatchId.value === matchId
+  rosters.value = []
   loadingRosters.value = true
   try {
-    const data = await rosterApi.getAllRosters()
-    rosters.value = data
+    const data = await rosterApi.getAllRosters(isCurrent)
+    if (isCurrent()) rosters.value = data
   } catch {
     // エラーはcomposable内で通知済み
   } finally {
-    loadingRosters.value = false
+    if (isCurrent()) loadingRosters.value = false
   }
 }
 
@@ -67,13 +89,17 @@ async function loadAllRosters(matchId: number) {
 
 async function updateDeadline() {
   if (!selectedMatchId.value) return
+  const matchId = selectedMatchId.value
+  const version = rosterRequestVersion
   updatingDeadline.value = true
   try {
     const deadline = deadlineValue.value ? deadlineValue.value : null
     await rosterApi.updateDeadline(deadline)
     showDeadlineDialog.value = false
     // 再取得
-    await loadAllRosters(selectedMatchId.value)
+    if (version === rosterRequestVersion && selectedMatchId.value === matchId) {
+      await loadAllRosters(matchId)
+    }
   } catch {
     // エラーはcomposable内で通知済み
   } finally {

@@ -10,10 +10,10 @@ import com.mannschaft.app.circulation.CirculationStatus;
 import com.mannschaft.app.circulation.StampDisplayStyle;
 import com.mannschaft.app.circulation.dto.AddRecipientsRequest;
 import com.mannschaft.app.circulation.dto.AttachmentResponse;
+import com.mannschaft.app.circulation.dto.CirculationAttachmentDownloadUrlResponse;
 import com.mannschaft.app.circulation.dto.CirculationAttachmentPresignRequest;
 import com.mannschaft.app.circulation.dto.CirculationAttachmentPresignResponse;
 import com.mannschaft.app.circulation.RecipientStatus;
-import com.mannschaft.app.circulation.dto.CreateAttachmentRequest;
 import com.mannschaft.app.circulation.dto.CreateDocumentRequest;
 import com.mannschaft.app.circulation.dto.DocumentResponse;
 import com.mannschaft.app.circulation.dto.DocumentStatsResponse;
@@ -24,9 +24,8 @@ import com.mannschaft.app.circulation.dto.RecipientResponse;
 import com.mannschaft.app.circulation.dto.RecipientStatusEntry;
 import com.mannschaft.app.circulation.dto.RemindResponse;
 import com.mannschaft.app.circulation.dto.UpdateDocumentRequest;
-import com.mannschaft.app.auth.repository.UserRepository;
-import com.mannschaft.app.auth.repository.UserRepository.MemberSummary;
 import com.mannschaft.app.auth.service.AuditLogService;
+import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.circulation.entity.CirculationAttachmentEntity;
 import com.mannschaft.app.circulation.entity.CirculationDocumentEntity;
 import com.mannschaft.app.circulation.entity.CirculationRecipientEntity;
@@ -46,12 +45,12 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.common.storage.S3ObjectDeleteEvent;
+import com.mannschaft.app.common.storage.StorageErrorCode;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
-import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
 import com.mannschaft.app.common.storage.acl.StorageAccessService;
 import com.mannschaft.app.common.storage.acl.StorageAclDownloadRequest;
-import com.mannschaft.app.common.storage.acl.StorageAclScope;
 import com.mannschaft.app.common.storage.acl.StorageAclService;
+import com.mannschaft.app.common.storage.quota.StorageQuotaService;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -60,15 +59,15 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
+import java.util.Set;
 
 /**
  * 回覧板サービス。文書CRUD・受信者管理・添付ファイル管理を担当する。
@@ -80,9 +79,13 @@ import java.util.UUID;
 public class CirculationService {
     private final StorageAclService storageAclService;
     private final StorageAccessService storageAccessService;
+    private final StorageQuotaService storageQuotaService;
 
     /** F13 Phase 5-a: presigned URL の有効期限。 */
     private static final Duration PRESIGN_TTL = Duration.ofMinutes(15);
+
+    /** CMP-261225-1536: 添付ダウンロード URL の有効期限（押した直後に使う）。 */
+    private static final Duration DOWNLOAD_TTL = Duration.ofMinutes(5);
 
     private final CirculationDocumentRepository documentRepository;
     private final CirculationRecipientRepository recipientRepository;
@@ -106,11 +109,8 @@ public class CirculationService {
     private final ApplicationEventPublisher applicationEventPublisher;
     private final DomainEventPublisher domainEventPublisher;
 
-    /**
-     * Phase 11 第三陣 3-A: 受信者表示名解決・手動リマインド・複製で使用。
-     * Bean 不在のテスト構成（Mockito @InjectMocks 等）では null 注入される。
-     */
-    private final UserRepository userRepository;
+    /** 作成者・受信者の表示名の解決（auth ドメインの公開窓口）。 */
+    private final UserStatusLookupService userStatusLookupService;
 
     /**
      * 管理操作の per-scope 認可に使用する（2026-05-29 fixup）。
@@ -168,25 +168,13 @@ public class CirculationService {
                     scopeType, scopeId, viewerId, canManage, pageable);
         }
 
-        // 作成者の表示名を充填する（per-page ≤ 20 件）。
-        // createdBy id の重複を避けるため distinct な id → displayName の Map を 1 パスで構築する。
+        // 作成者の表示名を 1 クエリでまとめて充填する
         Page<DocumentResponse> dtoPage = page.map(circulationMapper::toDocumentResponse);
-        if (userRepository != null) {
-            Map<Long, String> displayNameMap = new HashMap<>();
-            for (DocumentResponse dto : dtoPage.getContent()) {
-                Long createdBy = dto.getCreatedBy();
-                if (createdBy != null && !displayNameMap.containsKey(createdBy)) {
-                    String name = userRepository.findMemberSummaryById(createdBy)
-                            .map(MemberSummary::getDisplayName)
-                            .orElse(null);
-                    displayNameMap.put(createdBy, name);
-                }
-            }
-            return dtoPage.map(dto -> dto.toBuilder()
-                    .createdByName(displayNameMap.get(dto.getCreatedBy()))
-                    .build());
-        }
-        return dtoPage;
+        Map<Long, String> displayNames = userStatusLookupService.findDisplayNames(
+                dtoPage.getContent().stream().map(DocumentResponse::getCreatedBy).toList());
+        return dtoPage.map(dto -> dto.toBuilder()
+                .createdByName(displayNames.get(dto.getCreatedBy()))
+                .build());
     }
 
     /**
@@ -259,19 +247,16 @@ public class CirculationService {
     /**
      * DocumentResponse に作成者の表示名（createdByName）を充填する。
      *
-     * <p>{@code userRepository} が null のテスト構成ではそのまま返す（既存の防御パターン）。
-     * 解決できない場合は createdByName は null のまま。</p>
+     * <p>解決できない場合は createdByName は null のまま。</p>
      *
      * @param dto 充填対象の DTO
-     * @return createdByName を充填した DTO（userRepository が null の場合は引数のまま）
+     * @return createdByName を充填した DTO
      */
     private DocumentResponse enrichCreatedByName(DocumentResponse dto) {
-        if (userRepository == null || dto.getCreatedBy() == null) {
+        if (dto.getCreatedBy() == null) {
             return dto;
         }
-        String name = userRepository.findMemberSummaryById(dto.getCreatedBy())
-                .map(MemberSummary::getDisplayName)
-                .orElse(null);
+        String name = userStatusLookupService.findDisplayNames(List.of(dto.getCreatedBy())).get(dto.getCreatedBy());
         return dto.toBuilder().createdByName(name).build();
     }
 
@@ -363,7 +348,7 @@ public class CirculationService {
     @Transactional
     public DocumentResponse updateDocument(String scopeType, Long scopeId, Long documentId,
                                            UpdateDocumentRequest request) {
-        CirculationDocumentEntity entity = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
+        CirculationDocumentEntity entity = lockDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
 
         // 文書ライフサイクル管理（更新）は当該文書スコープの ADMIN/DEPUTY_ADMIN
         // （または SYSTEM_ADMIN）のみ許可する。scope は文書エンティティ由来で解決するため IDOR を防ぐ。
@@ -404,7 +389,7 @@ public class CirculationService {
      */
     @Transactional
     public DocumentResponse activateDocument(String scopeType, Long scopeId, Long documentId) {
-        CirculationDocumentEntity entity = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
+        CirculationDocumentEntity entity = lockDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
 
         // 文書ライフサイクル管理（公開）は当該文書スコープの ADMIN/DEPUTY_ADMIN
         // （または SYSTEM_ADMIN）のみ許可する。
@@ -442,7 +427,7 @@ public class CirculationService {
      */
     @Transactional
     public DocumentResponse cancelDocument(String scopeType, Long scopeId, Long documentId) {
-        CirculationDocumentEntity entity = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
+        CirculationDocumentEntity entity = lockDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
 
         // 文書ライフサイクル管理（キャンセル）は当該文書スコープの ADMIN/DEPUTY_ADMIN
         // （または SYSTEM_ADMIN）のみ許可する。
@@ -469,7 +454,7 @@ public class CirculationService {
      */
     @Transactional
     public void deleteDocument(String scopeType, Long scopeId, Long documentId) {
-        CirculationDocumentEntity entity = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
+        CirculationDocumentEntity entity = lockDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
 
         // 文書ライフサイクル管理（削除）は当該文書スコープの ADMIN/DEPUTY_ADMIN
         // （または SYSTEM_ADMIN）のみ許可する。
@@ -478,7 +463,9 @@ public class CirculationService {
         List<String> fileKeysToDelete = new ArrayList<>();
         for (CirculationAttachmentEntity attachment : attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(documentId)) {
             storageAclService.releaseClaimed(attachment.getFileKey(),
-                    new StorageAclAttachmentBinding("CIRCULATION_ATTACHMENT", attachment.getId().toString()));
+                    CirculationAttachmentStorage.aclBinding(attachment.getId()));
+            CirculationAttachmentStorage.recordDeletion(storageQuotaService, entity, attachment.getId(),
+                    SecurityUtils.getCurrentUserId());
             if (attachment.getFileKey() != null && !attachment.getFileKey().isBlank()) {
                 fileKeysToDelete.add(attachment.getFileKey());
             }
@@ -534,7 +521,7 @@ public class CirculationService {
     @Transactional
     public List<RecipientResponse> addRecipients(String scopeType, Long scopeId, Long documentId,
                                                  AddRecipientsRequest request) {
-        CirculationDocumentEntity document = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
+        CirculationDocumentEntity document = lockDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
 
         // per-scope 認可: あて先の追加は当該文書スコープの ADMIN/DEPUTY_ADMIN（または SYSTEM_ADMIN）のみ。
         // scopeType/scopeId は Controller が文書エンティティ由来で解決して渡すため IDOR を防ぐ。
@@ -563,11 +550,11 @@ public class CirculationService {
      */
     @Transactional
     public void removeRecipient(String scopeType, Long scopeId, Long documentId, Long recipientId) {
-        CirculationDocumentEntity targetDocument = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
+        CirculationDocumentEntity document = lockDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
 
         // per-scope 認可: あて先の削除は当該文書スコープの ADMIN/DEPUTY_ADMIN（または SYSTEM_ADMIN）のみ。
         // Bean 不在のテスト構成では accessControlService が null 注入されガードはスキップされる。
-        checkScopeAdminAccess(targetDocument, SecurityUtils.getCurrentUserId());
+        checkScopeAdminAccess(document, SecurityUtils.getCurrentUserId());
 
         CirculationRecipientEntity recipient = recipientRepository.findById(recipientId)
                 .filter(r -> r.getDocumentId().equals(documentId))
@@ -575,7 +562,6 @@ public class CirculationService {
 
         recipientRepository.delete(recipient);
 
-        CirculationDocumentEntity document = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
         long count = recipientRepository.countByDocumentId(documentId);
         document.updateRecipientCount((int) count);
         documentRepository.save(document);
@@ -584,11 +570,12 @@ public class CirculationService {
     }
 
     /**
-     * F13 Phase 5-a: 回覧板添付ファイルのアップロード用 Presigned URL を発行する。
+     * 添付ファイルのアップロード用 Presigned URL を発行する（下書きのみ。CMP-261227-0758）。
      *
-     * <p>新統一パス命名規則 {@code circulation/{scopeType}/{scopeId}/{documentId}/{uuid}}
-     * に従った fileKey をサーバー側で生成する。クライアントは返却された {@code uploadUrl} を使って
-     * R2 に直接 PUT し、完了後に {@code fileKey} を {@code addAttachment} API に渡す。</p>
+     * <p>URL が指すのは一時キー（{@code tmp/circulation/…}）。クライアントは {@code uploadUrl} へ直接 PUT した後、
+     * {@code fileKey} を登録（{@link CirculationAttachmentRegistrationService#register}）へそのまま渡す。登録時に
+     * サーバーが確定キーへコピーするので、登録後にこの URL で上書きしても配布される中身は変わらない。
+     * 拒否するときは URL も保留の台帳も作らない。件数・合計・容量は登録時に改めて確定する。</p>
      *
      * @param documentId 文書 ID
      * @param req        presign リクエスト
@@ -597,31 +584,24 @@ public class CirculationService {
     @Transactional
     public CirculationAttachmentPresignResponse presignAttachmentUpload(
             Long documentId, CirculationAttachmentPresignRequest req) {
+        Long actorId = SecurityUtils.getCurrentUserId();
+        CirculationDocumentEntity document = documentRepository.findById(documentId).orElse(null);
+        CirculationAttachmentRules.requireManager(document, actorId, scopeContentAccessGate, contentVisibilityChecker);
+        CirculationAttachmentRules.requireAddable(document);
+        CirculationAttachmentRules.requireWithinLimits(
+                attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(documentId),
+                req.contentType(), req.fileSize());
+        CirculationAttachmentStorage.checkQuota(storageQuotaService, document, req.fileSize());
 
-        // 1. ドキュメント取得（documentId のみで解決、scopeType/scopeId をエンティティから取得）
-        CirculationDocumentEntity document = findDocumentById(documentId, SecurityUtils.getCurrentUserId());
-
-        // 添付アップロードURLの発行は文書作成者 or 当該文書スコープの管理者のみ許可する。
-        checkAttachmentManageAccess(document, SecurityUtils.getCurrentUserId());
-
-        // 2. スコープ情報の取得
-        String scopeType = document.getScopeType(); // TEAM / ORGANIZATION / PERSONAL
-        Long scopeId = document.getScopeId();
-
-        // 3. fileKey 生成: circulation/{scopeType}/{scopeId}/{documentId}/{uuid}
-        String fileKey = "circulation/" + scopeType + "/" + scopeId + "/" + documentId + "/" + UUID.randomUUID();
-
-        // 4. presigned URL 発行
+        // 署名は手元の計算だけで、保存先との通信はしない
+        String fileKey = CirculationAttachmentStorage.newTemporaryKey(document);
         PresignedUploadResult result = r2StorageService.generateUploadUrl(
                 fileKey, req.contentType(), PRESIGN_TTL);
-        Long actorId = SecurityUtils.getCurrentUserId();
-        storageAclService.registerPending(fileKey, actorId, aclScope(scopeType, scopeId, document.getCreatedBy()),
-                req.contentType(), PRESIGN_TTL,
-                new StorageAclContentReference("CIRCULATION_DOCUMENT", documentId.toString()));
+        storageAclService.registerPending(fileKey, actorId, CirculationAttachmentStorage.aclScope(document),
+                req.contentType(), PRESIGN_TTL, CirculationAttachmentStorage.aclParent(documentId));
 
         log.info("回覧板添付 presign-upload 発行: documentId={}, scope={}/{}, fileKey={}",
-                documentId, scopeType, scopeId, fileKey);
-
+                documentId, document.getScopeType(), document.getScopeId(), fileKey);
         return new CirculationAttachmentPresignResponse(result.uploadUrl(), fileKey, result.expiresInSeconds());
     }
 
@@ -645,54 +625,59 @@ public class CirculationService {
                 attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(documentId);
         List<StorageAclDownloadRequest> requests = attachments.stream()
                 .map(attachment -> new StorageAclDownloadRequest(
-                        attachment.getFileKey(), aclScope(document.getScopeType(), document.getScopeId(),
-                        document.getCreatedBy()),
-                        new StorageAclContentReference("CIRCULATION_DOCUMENT", documentId.toString()),
-                        new StorageAclAttachmentBinding("CIRCULATION_ATTACHMENT", attachment.getId().toString())))
+                        attachment.getFileKey(), CirculationAttachmentStorage.aclScope(document),
+                        CirculationAttachmentStorage.aclParent(documentId),
+                        CirculationAttachmentStorage.aclBinding(attachment.getId())))
                 .toList();
-        Map<String, String> readableKeys = storageAccessService.generateDownloadUrlsForList(requests, PRESIGN_TTL);
+        // CMP-261225-1536: 一覧は URL を返さないので署名せず、照合だけする
+        Set<String> readableKeys = storageAccessService.filterClaimedContentBound(requests);
         return attachments.stream()
-                .filter(attachment -> readableKeys.containsKey(attachment.getFileKey()))
+                .filter(attachment -> readableKeys.contains(attachment.getFileKey()))
                 .map(circulationMapper::toAttachmentResponse)
                 .toList();
     }
 
     /**
-     * 添付ファイルを追加する。
+     * 添付ファイル1件のダウンロード URL を発行する（CMP-261225-1536）。保存名は添付の元の名前。
      *
-     * @param scopeType  スコープ種別
-     * @param scopeId    スコープID
-     * @param documentId 文書ID
-     * @param request    添付リクエスト
-     * @return 添付ファイルレスポンス
+     * <p>読取の定義は一覧と同じ。保存先への存在確認を DB トランザクションの中で待たせないため、ここではトランザクションを
+     * 開かない（{@code SUPPORTS}。呼び出し元の Controller にもトランザクションは無い）。照会はまとめて1つにはならず、
+     * それぞれリポジトリ側の指定で完結する（{@code findById} のような標準メソッドはその呼び出しだけの読取トランザクション、
+     * 添付・ACL の派生クエリはトランザクションなし）。{@code readOnly = true} は付けない（レプリカへ振り分けられ、
+     * 登録直後の添付が未反映で 404 になる。一覧と同じくプライマリを読む）。</p>
+     *
+     * @param documentId   文書 ID
+     * @param attachmentId 添付ファイル ID
+     * @return ダウンロード URL と有効期限
+     * @throws BusinessException 文書が読めない（{@code DOCUMENT_NOT_FOUND}）／添付が無い・台帳と一致しない・
+     *                           実体が無い（{@code ATTACHMENT_NOT_FOUND}）
      */
-    @Transactional
-    public AttachmentResponse addAttachment(String scopeType, Long scopeId, Long documentId,
-                                            CreateAttachmentRequest request) {
-        CirculationDocumentEntity document = findDocumentOrThrow(scopeType, scopeId, documentId, SecurityUtils.getCurrentUserId());
-
-        // 添付追加は文書作成者 or 当該文書スコープの管理者のみ許可する。
-        checkAttachmentManageAccess(document, SecurityUtils.getCurrentUserId());
-
-        CirculationAttachmentEntity attachment = CirculationAttachmentEntity.builder()
-                .documentId(documentId)
-                .fileKey(request.getFileKey())
-                .originalFilename(request.getOriginalFilename())
-                .fileSize(request.getFileSize())
-                .mimeType(request.getMimeType())
-                .build();
-
-        CirculationAttachmentEntity saved = attachmentRepository.save(attachment);
-        Long actorId = SecurityUtils.getCurrentUserId();
-        storageAclService.claimPending(request.getFileKey(), actorId,
-                aclScope(document.getScopeType(), document.getScopeId(), document.getCreatedBy()),
-                new StorageAclContentReference("CIRCULATION_DOCUMENT", documentId.toString()),
-                new StorageAclAttachmentBinding("CIRCULATION_ATTACHMENT", saved.getId().toString()));
-        document.incrementAttachmentCount();
-        documentRepository.save(document);
-
-        log.info("添付ファイル追加: documentId={}, attachmentId={}", documentId, saved.getId());
-        return circulationMapper.toAttachmentResponse(saved);
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public CirculationAttachmentDownloadUrlResponse generateAttachmentDownloadUrl(Long documentId,
+                                                                                 Long attachmentId) {
+        Long viewerId = SecurityUtils.getCurrentUserIdOrNull();
+        CirculationDocumentEntity document = findDocumentById(documentId, viewerId);
+        if (!CirculationReadAccess.canRead(document, viewerId, scopeContentAccessGate, contentVisibilityChecker)) {
+            throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
+        }
+        CirculationAttachmentEntity attachment = attachmentRepository
+                .findByIdAndDocumentId(attachmentId, documentId)
+                .orElseThrow(() -> new BusinessException(CirculationErrorCode.ATTACHMENT_NOT_FOUND));
+        try {
+            String url = storageAccessService.generateDownloadUrl(
+                    attachment.getFileKey(),
+                    CirculationAttachmentStorage.aclScope(document),
+                    CirculationAttachmentStorage.aclParent(documentId),
+                    CirculationAttachmentStorage.aclBinding(attachmentId),
+                    DOWNLOAD_TTL, attachment.getOriginalFilename(), r2StorageService::objectExists);
+            return new CirculationAttachmentDownloadUrlResponse(url, DOWNLOAD_TTL.toSeconds());
+        } catch (BusinessException e) {
+            // 台帳の不一致・実体なしだけを添付の不在に変換する。署名・存在確認の障害は 5xx のまま返す
+            if (e.getErrorCode() != StorageErrorCode.ACL_NOT_FOUND) {
+                throw e;
+            }
+            throw new BusinessException(CirculationErrorCode.ATTACHMENT_NOT_FOUND, e);
+        }
     }
 
     /**
@@ -703,7 +688,8 @@ public class CirculationService {
      *   <li>文書が DRAFT 状態の場合のみ削除可能</li>
      *   <li>R2 オブジェクトをベストエフォートで削除（失敗時は WARN ログ）</li>
      *   <li>監査ログ {@code CIRCULATION_ATTACHMENT_DELETED} を発火</li>
-     *   <li>作成者本人または当該文書スコープの管理者であることを本メソッド内で検証する</li>
+     *   <li>文書を読める作成者本人または当該文書スコープの管理者であることを本メソッド内で検証する</li>
+     *   <li>容量に計上済みの添付だけ、使用量を減算する</li>
      * </ul>
      * </p>
      *
@@ -715,10 +701,8 @@ public class CirculationService {
      */
     @Transactional
     public void removeAttachment(String scopeType, Long scopeId, Long documentId, Long attachmentId, Long userId) {
-        CirculationDocumentEntity document = findDocumentOrThrow(scopeType, scopeId, documentId, userId);
-
-        // 添付削除は文書作成者 or 当該文書スコープの管理者のみ許可する。
-        checkAttachmentManageAccess(document, userId);
+        CirculationDocumentEntity document = lockDocumentOrThrow(scopeType, scopeId, documentId, userId);
+        CirculationAttachmentRules.requireManager(document, userId, scopeContentAccessGate, contentVisibilityChecker);
 
         // DRAFT 段階のみ削除可能
         if (!document.isEditable()) {
@@ -733,8 +717,8 @@ public class CirculationService {
         attachmentRepository.delete(attachment);
         document.decrementAttachmentCount();
         documentRepository.save(document);
-        storageAclService.releaseClaimed(fileKey,
-                new StorageAclAttachmentBinding("CIRCULATION_ATTACHMENT", attachmentId.toString()));
+        storageAclService.releaseClaimed(fileKey, CirculationAttachmentStorage.aclBinding(attachmentId));
+        CirculationAttachmentStorage.recordDeletion(storageQuotaService, document, attachmentId, userId);
 
         // R2 削除はコミット後イベントで行い、ロールバック時の実体だけの削除を防ぐ。
         if (fileKey != null && !fileKey.isBlank()) {
@@ -752,15 +736,6 @@ public class CirculationService {
 
         log.info("添付ファイル削除: documentId={}, attachmentId={}, userId={}",
                 documentId, attachmentId, userId);
-    }
-
-    private static StorageAclScope aclScope(String scopeType, Long scopeId, Long ownerId) {
-        return switch (scopeType) {
-            case "TEAM" -> StorageAclScope.team(scopeId);
-            case "ORGANIZATION" -> StorageAclScope.organization(scopeId);
-            case "PERSONAL" -> StorageAclScope.personal(ownerId);
-            default -> throw new IllegalArgumentException("Unsupported circulation ACL scope: " + scopeType);
-        };
     }
 
     /**
@@ -1001,7 +976,7 @@ public class CirculationService {
      * 文書の受信者ごとの押印状況一覧を取得する（Phase 11 第三陣 3-A）。
      *
      * <p>UI ブロッカー最優先案件。各受信者の {@code userId / displayName / stampStatus / stampedAt / sortOrder}
-     * を返す。表示名は {@link UserRepository#findMemberSummaryById} で軽量取得する。</p>
+     * を返す。表示名は {@link UserStatusLookupService#findDisplayNames} で 1 クエリにまとめて取得する。</p>
      *
      * @param documentId 文書 ID
      * @param actorId    操作者ユーザー ID（per-scope 認可に使用）
@@ -1013,18 +988,13 @@ public class CirculationService {
         List<CirculationRecipientEntity> recipients =
                 recipientRepository.findByDocumentIdOrderBySortOrderAsc(documentId);
 
-        Map<Long, String> displayNameMap = new HashMap<>();
-        if (userRepository != null) {
-            for (CirculationRecipientEntity r : recipients) {
-                userRepository.findMemberSummaryById(r.getUserId())
-                        .ifPresent(ms -> displayNameMap.put(ms.getId(), ms.getDisplayName()));
-            }
-        }
+        Map<Long, String> displayNames = userStatusLookupService.findDisplayNames(
+                recipients.stream().map(CirculationRecipientEntity::getUserId).toList());
 
         List<RecipientStatusEntry> entries = recipients.stream()
                 .map(r -> new RecipientStatusEntry(
                         r.getUserId(),
-                        displayNameMap.getOrDefault(r.getUserId(), null),
+                        displayNames.get(r.getUserId()),
                         r.getStatus().name(),
                         r.getStampedAt(),
                         r.getSortOrder()))
@@ -1089,28 +1059,6 @@ public class CirculationService {
         }
     }
 
-    /**
-     * 添付ファイル管理操作（追加・presign 発行・削除）の認可を実施する（認可根治 Wave3-B8）。
-     *
-     * <p>文書作成者本人、または当該文書スコープの ADMIN/DEPUTY_ADMIN（SYSTEM_ADMIN 含む）のみ許可する。
-     * {@code AccessControlService} は必須依存であり、呼び出し元で認可を省略してはならない。</p>
-     *
-     * @param document    対象文書エンティティ
-     * @param actorUserId 操作者ユーザー ID
-     * @throws BusinessException 作成者でも当該スコープの管理者でもない場合（COMMON_002、403）
-     */
-    private void checkAttachmentManageAccess(CirculationDocumentEntity document, Long actorUserId) {
-        if (document.getCreatedBy() != null && document.getCreatedBy().equals(actorUserId)) {
-            return;
-        }
-        if (accessControlService.isSystemAdmin(actorUserId)) {
-            return;
-        }
-        String scopeType = document.getScopeType();
-        requireScopeWithAdminConcept(scopeType);
-        accessControlService.checkAdminOrAbove(actorUserId, document.getScopeId(), scopeType);
-    }
-
     /** 文書が属するスコープ（Controller が scopeType/scopeId を動的に解決するための値。Entity は公開しない）。 */
     public record DocumentScope(String scopeType, Long scopeId) {
     }
@@ -1131,7 +1079,7 @@ public class CirculationService {
     }
 
     /**
-     * 文書の属するスコープを解決する（添付・あて先 EP がパスに scope を持たないため）。
+     * 文書の属するスコープを解決する（あて先 EP がパスに scope を持たないため）。
      *
      * <p>CMP-261126-2258: 他人の下書きは存在しない ID と同一の {@code DOCUMENT_NOT_FOUND} とする。</p>
      *
@@ -1173,6 +1121,23 @@ public class CirculationService {
                 documentRepository.findByIdAndScopeTypeAndScopeId(documentId, scopeType, scopeId)
                         .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
         // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答
+        if (CirculationDraftVisibility.isHidden(document, viewerUserId, scopeContentAccessGate)) {
+            throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
+        }
+        return document;
+    }
+
+    /**
+     * 文書の行を悲観ロックして取得する（配布開始・取消・削除・添付削除の最初に呼ぶ。CMP-261227-0758）。
+     *
+     * <p>同じ文書への添付の登録（{@link CirculationAttachmentRegistrar#register}）と直列にし、ロック後の最新の状態で
+     * 判定する。不在・スコープ違い・他人の下書きは {@link #findDocumentOrThrow} と同じ応答。</p>
+     */
+    private CirculationDocumentEntity lockDocumentOrThrow(String scopeType, Long scopeId, Long documentId,
+                                                          Long viewerUserId) {
+        CirculationDocumentEntity document = documentRepository.findByIdForUpdate(documentId)
+                .filter(d -> d.getScopeType().equals(scopeType) && d.getScopeId().equals(scopeId))
+                .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
         if (CirculationDraftVisibility.isHidden(document, viewerUserId, scopeContentAccessGate)) {
             throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
         }

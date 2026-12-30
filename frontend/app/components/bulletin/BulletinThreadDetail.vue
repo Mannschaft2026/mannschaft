@@ -89,7 +89,7 @@ async function loadThread() {
     attachments.value = attachmentsRes
     markRead(props.threadId)
   } catch {
-    showError('スレッドの取得に失敗しました')
+    showError(t('bulletin.detail.load_failed'))
   }
 }
 
@@ -129,9 +129,9 @@ async function onReply() {
     replies.value.push(res.data)
     if (thread.value) thread.value.replyCount++
     replyBody.value = ''
-    showSuccess('返信しました')
+    showSuccess(t('bulletin.detail.replied'))
   } catch {
-    showError('返信に失敗しました')
+    showError(t('bulletin.detail.reply_failed'))
   } finally {
     submitting.value = false
   }
@@ -142,9 +142,9 @@ async function onPin() {
   try {
     await togglePin(props.threadId, !thread.value.isPinned)
     thread.value.isPinned = !thread.value.isPinned
-    showSuccess(thread.value.isPinned ? 'ピン留めしました' : 'ピン解除しました')
+    showSuccess(thread.value.isPinned ? t('bulletin.detail.pinned') : t('bulletin.detail.unpinned'))
   } catch {
-    showError('操作に失敗しました')
+    showError(t('bulletin.detail.operation_failed'))
   }
 }
 
@@ -153,9 +153,9 @@ async function onLock() {
   try {
     await toggleLock(props.threadId, !thread.value.isLocked)
     thread.value.isLocked = !thread.value.isLocked
-    showSuccess(thread.value.isLocked ? 'ロックしました' : 'ロック解除しました')
+    showSuccess(thread.value.isLocked ? t('bulletin.detail.locked') : t('bulletin.detail.unlocked'))
   } catch {
-    showError('操作に失敗しました')
+    showError(t('bulletin.detail.operation_failed'))
   }
 }
 
@@ -175,10 +175,10 @@ function onDelete() {
 async function doDeleteThread() {
   try {
     await deleteThread(props.threadId)
-    showSuccess('スレッドを削除しました')
+    showSuccess(t('bulletin.detail.deleted'))
     emit('back')
   } catch {
-    showError('削除に失敗しました')
+    showError(t('bulletin.detail.delete_failed'))
   }
 }
 
@@ -190,13 +190,13 @@ watch(() => props.threadId, () => loadThread())
   <div v-if="thread">
     <!-- 戻るボタン + アクション -->
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <Button icon="pi pi-arrow-left" label="一覧へ戻る" text size="small" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="emit('back')" />
+      <Button icon="pi pi-arrow-left" :label="$t('bulletin.detail.back')" text size="small" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="emit('back')" />
       <div v-if="canManage || canDeleteThread" class="flex flex-wrap items-center gap-1">
         <template v-if="canManage">
-          <Button :icon="thread.isPinned ? 'pi pi-thumbtack' : 'pi pi-thumbtack'" :label="thread.isPinned ? 'ピン解除' : 'ピン留め'" text size="small" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="onPin" />
-          <Button :icon="thread.isLocked ? 'pi pi-unlock' : 'pi pi-lock'" :label="thread.isLocked ? 'ロック解除' : 'ロック'" text size="small" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="onLock" />
+          <Button :icon="thread.isPinned ? 'pi pi-thumbtack' : 'pi pi-thumbtack'" :label="thread.isPinned ? $t('bulletin.detail.unpin') : $t('bulletin.detail.pin')" text size="small" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="onPin" />
+          <Button :icon="thread.isLocked ? 'pi pi-unlock' : 'pi pi-lock'" :label="thread.isLocked ? $t('bulletin.detail.unlock') : $t('bulletin.detail.lock')" text size="small" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="onLock" />
         </template>
-        <Button v-if="canDeleteThread" icon="pi pi-trash" label="削除" text size="small" severity="danger" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="onDelete" />
+        <Button v-if="canDeleteThread" icon="pi pi-trash" :label="$t('bulletin.thread.deleteAccept')" text size="small" severity="danger" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="onDelete" />
       </div>
     </div>
 
@@ -207,16 +207,16 @@ watch(() => props.threadId, () => loadThread())
         <Avatar :label="authorDisplayName.charAt(0)" shape="circle" size="small" class="shrink-0" />
         <span class="min-w-0 break-words [overflow-wrap:anywhere]">{{ authorDisplayName }}</span>
         <span class="shrink-0 whitespace-nowrap">{{ relativeTime(thread.createdAt) }}</span>
-        <span v-if="thread.readTrackingMode !== 'NONE'" class="shrink-0 whitespace-nowrap"><i class="pi pi-eye" /> {{ thread.readCount }}人既読</span>
+        <span v-if="thread.readTrackingMode !== 'NONE'" class="shrink-0 whitespace-nowrap"><i class="pi pi-eye" /> {{ $t('bulletin.detail.read_count', { count: thread.readCount }) }}</span>
       </div>
       <!-- eslint-disable-next-line vue/no-v-html -->
-      <div class="article-body whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]" v-html="sanitizeHtml(thread.body)" />
+      <div class="article-body user-html whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]" v-html="sanitizeHtml(thread.body)" />
     </SectionCard>
 
     <!-- 添付ファイル一覧 -->
     <div v-if="attachments.length > 0" class="mt-4">
       <h3 class="mb-2 text-sm font-semibold text-surface-500">
-        <i class="pi pi-paperclip mr-1" />{{ $t('bulletin.attachment.label').split('（')[0] }}
+        <i class="pi pi-paperclip mr-1" />{{ $t('bulletin.detail.attachments') }}
       </h3>
       <div class="flex flex-col gap-2">
         <div
@@ -251,7 +251,7 @@ watch(() => props.threadId, () => loadThread())
 
     <!-- 返信一覧 -->
     <div class="mt-6">
-      <h3 class="mb-3 text-sm font-semibold text-surface-500">返信 {{ thread.replyCount }}件</h3>
+      <h3 class="mb-3 text-sm font-semibold text-surface-500">{{ $t('bulletin.detail.replies', { count: thread.replyCount }, thread.replyCount) }}</h3>
       <div class="flex flex-col gap-3">
         <div
           v-for="reply in visibleReplies"
@@ -271,13 +271,13 @@ watch(() => props.threadId, () => loadThread())
 
     <!-- 返信フォーム -->
     <SectionCard v-if="canReply && !thread.isLocked" class="mt-4">
-      <Textarea v-model="replyBody" placeholder="返信を入力..." auto-resize rows="2" class="mb-2 w-full" />
+      <Textarea v-model="replyBody" :placeholder="$t('bulletin.detail.reply_placeholder')" auto-resize rows="2" class="mb-2 w-full" />
       <div class="flex justify-end">
-        <Button label="返信" size="small" class="min-h-11 min-w-11 whitespace-nowrap" :loading="submitting" :disabled="!replyBody.trim()" @click="onReply" />
+        <Button :label="$t('bulletin.detail.reply')" size="small" class="min-h-11 min-w-11 whitespace-nowrap" :loading="submitting" :disabled="!replyBody.trim()" @click="onReply" />
       </div>
     </SectionCard>
     <div v-else-if="thread.isLocked" class="mt-4 rounded-lg bg-surface-100 p-3 text-center text-sm text-surface-400">
-      <i class="pi pi-lock" /> このスレッドはロックされています
+      <i class="pi pi-lock" /> {{ $t('bulletin.detail.locked_notice') }}
     </div>
   </div>
 

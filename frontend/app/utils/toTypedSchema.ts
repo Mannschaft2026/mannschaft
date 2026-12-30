@@ -16,7 +16,9 @@ export function toTypedSchema<T extends z.ZodObject>(
 
       const errors = new Map<string, TypedSchemaError>()
       for (const issue of result.error.issues) {
-        const path = issue.path.join('.')
+        // 配列の添字は VeeValidate の形式（fields[0].name）にする。ドットのままだと、同じ欄が2つの名前で扱われて案内が消える。
+        const path = issue.path.reduce<string>((joined, key) =>
+          typeof key === 'number' ? `${joined}[${key}]` : joined ? `${joined}.${String(key)}` : String(key), '')
         const error = errors.get(path) ?? { path, errors: [] }
         error.errors.push(issue.message)
         errors.set(path, error)

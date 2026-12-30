@@ -2,6 +2,8 @@ package com.mannschaft.app.gallery.dto;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
@@ -26,13 +28,16 @@ public class UploadPhotosRequest {
         private final String r2Key;
 
         @NotNull
+        @Size(max = 255)
         private final String originalFilename;
 
         @NotNull
+        @Positive
         private final Long fileSize;
 
         private final String contentType;
 
+        @Size(max = 300)
         private final String caption;
 
         /** メディア種別: PHOTO / VIDEO。null の場合は PHOTO 扱い。 */

@@ -2,7 +2,6 @@ package com.mannschaft.app.circulation;
 
 import com.mannschaft.app.circulation.dto.AddRecipientsRequest;
 import com.mannschaft.app.circulation.dto.AttachmentResponse;
-import com.mannschaft.app.circulation.dto.CreateAttachmentRequest;
 import com.mannschaft.app.circulation.dto.CreateDocumentRequest;
 import com.mannschaft.app.circulation.dto.DocumentResponse;
 import com.mannschaft.app.circulation.dto.RecipientEntry;
@@ -14,8 +13,7 @@ import com.mannschaft.app.circulation.repository.CirculationAttachmentRepository
 import com.mannschaft.app.circulation.repository.CirculationDocumentRepository;
 import com.mannschaft.app.circulation.repository.CirculationRecipientRepository;
 import com.mannschaft.app.circulation.service.CirculationService;
-import com.mannschaft.app.auth.repository.UserRepository;
-import com.mannschaft.app.auth.repository.UserRepository.MemberSummary;
+import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.AccessControlService;
@@ -69,10 +67,11 @@ class CirculationServiceAdditionalTest {
     private CirculationMapper circulationMapper;
 
     @Mock
-    private UserRepository userRepository;
+    private UserStatusLookupService userStatusLookupService;
 
     @Mock private StorageAccessService storageAccessService;
     @Mock private StorageAclService storageAclService;
+    @Mock private com.mannschaft.app.common.storage.quota.StorageQuotaService storageQuotaService;
     @Mock private com.mannschaft.app.common.DomainEventPublisher domainEventPublisher;
     @Mock private AccessControlService accessControlService;
 
@@ -116,8 +115,6 @@ class CirculationServiceAdditionalTest {
         org.mockito.Mockito.lenient().when(contentVisibilityChecker.canView(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(true);
-        org.mockito.Mockito.lenient().when(storageAccessService.generateDownloadUrlsForList(
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(java.util.Map.of());
     }
 
     @org.junit.jupiter.api.AfterEach
@@ -145,14 +142,6 @@ class CirculationServiceAdditionalTest {
                 .status("DRAFT").priority("NORMAL").stampDisplayStyle("STANDARD")
                 .totalRecipientCount(0).stampedCount(0).attachmentCount(0).commentCount(0)
                 .build();
-    }
-
-    /** displayName を返す {@link MemberSummary} のモックを生成する。 */
-    private MemberSummary memberSummary(Long id, String displayName) {
-        MemberSummary ms = mock(MemberSummary.class);
-        lenient().when(ms.getId()).thenReturn(id);
-        lenient().when(ms.getDisplayName()).thenReturn(displayName);
-        return ms;
     }
 
     // ========================================
@@ -194,15 +183,14 @@ class CirculationServiceAdditionalTest {
         }
 
         @Test
-        @DisplayName("正常系: createdByName が findMemberSummaryById の displayName で充填される")
+        @DisplayName("正常系: createdByName が表示名の窓口（UserStatusLookupService）の値で充填される")
         void 文書一覧_createdByName充填_正常() {
             CirculationDocumentEntity entity = createDraft();
             Page<CirculationDocumentEntity> page = new PageImpl<>(List.of(entity));
             given(documentRepository.findReadableByScope(
                     eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
             given(circulationMapper.toDocumentResponse(entity)).willReturn(mockDocResponse());
-            MemberSummary summary = memberSummary(USER_ID, "山田太郎");
-            given(userRepository.findMemberSummaryById(USER_ID)).willReturn(Optional.of(summary));
+            given(userStatusLookupService.findDisplayNames(List.of(USER_ID))).willReturn(java.util.Map.of(USER_ID, "山田太郎"));
 
             Page<DocumentResponse> result = service.listDocuments(
                     SCOPE_TYPE, SCOPE_ID, null, PageRequest.of(0, 10));
@@ -219,7 +207,7 @@ class CirculationServiceAdditionalTest {
             given(documentRepository.findReadableByScope(
                     eq(SCOPE_TYPE), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
             given(circulationMapper.toDocumentResponse(entity)).willReturn(mockDocResponse());
-            given(userRepository.findMemberSummaryById(USER_ID)).willReturn(Optional.empty());
+            given(userStatusLookupService.findDisplayNames(List.of(USER_ID))).willReturn(java.util.Map.of());
 
             Page<DocumentResponse> result = service.listDocuments(
                     SCOPE_TYPE, SCOPE_ID, null, PageRequest.of(0, 10));
@@ -237,14 +225,13 @@ class CirculationServiceAdditionalTest {
     class GetDocumentCreatedByName {
 
         @Test
-        @DisplayName("正常系: createdByName が findMemberSummaryById の displayName で充填される")
+        @DisplayName("正常系: createdByName が表示名の窓口（UserStatusLookupService）の値で充填される")
         void 文書詳細_createdByName充填_正常() {
             CirculationDocumentEntity entity = createDraft();
             given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
             given(circulationMapper.toDocumentResponse(entity)).willReturn(mockDocResponse());
-            MemberSummary summary = memberSummary(USER_ID, "佐藤花子");
-            given(userRepository.findMemberSummaryById(USER_ID)).willReturn(Optional.of(summary));
+            given(userStatusLookupService.findDisplayNames(List.of(USER_ID))).willReturn(java.util.Map.of(USER_ID, "佐藤花子"));
 
             DocumentResponse result = service.getDocument(SCOPE_TYPE, SCOPE_ID, DOCUMENT_ID);
 
@@ -399,7 +386,7 @@ class CirculationServiceAdditionalTest {
         @DisplayName("正常系: 受信者が追加される")
         void 受信者追加_正常() {
             CirculationDocumentEntity document = createDraft();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(document));
             given(recipientRepository.existsByDocumentIdAndUserId(any(), eq(55L))).willReturn(false);
             given(recipientRepository.countByDocumentId(any())).willReturn(1L);
@@ -430,7 +417,7 @@ class CirculationServiceAdditionalTest {
         @DisplayName("正常系: 受信者が削除される")
         void 受信者削除_正常() {
             CirculationDocumentEntity document = createDraft();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(document));
             CirculationRecipientEntity recipient = CirculationRecipientEntity.builder()
                     .documentId(DOCUMENT_ID).userId(USER_ID).sortOrder(0).build();
@@ -448,7 +435,7 @@ class CirculationServiceAdditionalTest {
         @DisplayName("異常系: 受信者不在でRECIPIENT_NOT_FOUND例外")
         void 受信者削除_不在_例外() {
             CirculationDocumentEntity document = createDraft();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(document));
             given(recipientRepository.findById(RECIPIENT_ID))
                     .willReturn(Optional.empty());
@@ -480,46 +467,13 @@ class CirculationServiceAdditionalTest {
             given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(createDraft()));
             given(attachmentRepository.findByDocumentIdOrderByCreatedAtAsc(DOCUMENT_ID))
                     .willReturn(List.of(entity));
-            given(storageAccessService.generateDownloadUrlsForList(any(), any()))
-                    .willReturn(java.util.Map.of("k", "https://storage.example/k"));
+            given(storageAccessService.filterClaimedContentBound(any()))
+                    .willReturn(java.util.Set.of("k"));
             given(circulationMapper.toAttachmentResponse(entity)).willReturn(response);
 
             List<AttachmentResponse> result = service.listAttachments(DOCUMENT_ID);
 
             assertThat(result).hasSize(1);
-        }
-    }
-
-    // ========================================
-    // addAttachment
-    // ========================================
-
-    @Nested
-    @DisplayName("addAttachment")
-    class AddAttachment {
-
-        @Test
-        @DisplayName("正常系: 添付ファイルが追加される")
-        void 添付ファイル追加_正常() {
-            CirculationDocumentEntity document = createDraft();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
-                    .willReturn(Optional.of(document));
-            CirculationAttachmentEntity saved = CirculationAttachmentEntity.builder()
-                    .id(ATTACHMENT_ID)
-                    .documentId(DOCUMENT_ID).fileKey("uploads/f.pdf").originalFilename("f.pdf")
-                    .fileSize(2048L).mimeType("application/pdf").build();
-            given(attachmentRepository.save(any())).willReturn(saved);
-            given(documentRepository.save(document)).willReturn(document);
-            AttachmentResponse response = new AttachmentResponse(ATTACHMENT_ID, DOCUMENT_ID,
-                    "uploads/f.pdf", "f.pdf", 2048L, "application/pdf", null);
-            given(circulationMapper.toAttachmentResponse(saved)).willReturn(response);
-
-            CreateAttachmentRequest request = new CreateAttachmentRequest(
-                    "uploads/f.pdf", "f.pdf", 2048L, "application/pdf");
-            AttachmentResponse result = service.addAttachment(SCOPE_TYPE, SCOPE_ID, DOCUMENT_ID, request);
-
-            assertThat(result.getOriginalFilename()).isEqualTo("f.pdf");
-            assertThat(document.getAttachmentCount()).isEqualTo(1);
         }
     }
 
@@ -536,7 +490,7 @@ class CirculationServiceAdditionalTest {
         void 添付ファイル削除_正常() {
             CirculationDocumentEntity document = createDraft();
             document.incrementAttachmentCount();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(document));
             CirculationAttachmentEntity attachment = CirculationAttachmentEntity.builder()
                     .documentId(DOCUMENT_ID).fileKey("k").originalFilename("f.pdf")
@@ -555,7 +509,7 @@ class CirculationServiceAdditionalTest {
         @DisplayName("異常系: 添付ファイル不在でATTACHMENT_NOT_FOUND例外")
         void 添付ファイル削除_不在_例外() {
             CirculationDocumentEntity document = createDraft();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(document));
             given(attachmentRepository.findByIdAndDocumentId(ATTACHMENT_ID, DOCUMENT_ID))
                     .willReturn(Optional.empty());
@@ -607,7 +561,7 @@ class CirculationServiceAdditionalTest {
                     .title("文書").body("本文")
                     .circulationMode(CirculationMode.SEQUENTIAL)
                     .build();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(entity));
             given(recipientRepository.countByDocumentId(DOCUMENT_ID)).willReturn(3L);
             CirculationDocumentEntity saved = CirculationDocumentEntity.builder()
@@ -635,7 +589,7 @@ class CirculationServiceAdditionalTest {
                     .circulationMode(CirculationMode.HYBRID)
                     .sequentialCount(2)
                     .build();
-            given(documentRepository.findByIdAndScopeTypeAndScopeId(DOCUMENT_ID, SCOPE_TYPE, SCOPE_ID))
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID))
                     .willReturn(Optional.of(entity));
             given(recipientRepository.countByDocumentId(DOCUMENT_ID)).willReturn(5L);
             given(documentRepository.save(any())).willAnswer(inv -> inv.getArgument(0));

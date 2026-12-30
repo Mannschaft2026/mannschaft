@@ -1,0 +1,245 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261230-0855",
+  "scope": "app",
+  "implementation": {
+    "pr": 6913,
+    "sha": "88c5a12308544031a71243fc06c855eb9cbe633b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "報告すると、報告した本人を除く管理者・副管理者の全員に1件ずつ届く",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 報告は管理者全員に出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        },
+        {
+          "name": "IncidentNotificationIT: 報告した管理者本人には出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        },
+        {
+          "name": "実機: 一般メンバーの報告が管理者3人に届く",
+          "evidence": "docs/evidence/CMP-261230-0855-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "緊急度が CRITICAL の報告は緊急、ほかは通常の優先度で届く",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 報告の優先度",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "担当者の割当は割り当てられた人だけに届き、自分への割当は届かない",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 割当は本人だけに出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "受付と解決は報告者に届く",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 受付と解決は報告者に出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "再オープンは担当者全員と管理者に理由つきで届き、兼任でも1件になる",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 再オープンは担当者と管理者に理由つきで出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "確認後のクローズは報告者に低い優先度で、確認前のクローズは報告者と担当者に高い優先度で届く",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 確認後のクローズは報告者に出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        },
+        {
+          "name": "IncidentNotificationIT: 強制クローズは報告者と担当者に出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "SLA 超過は管理者と担当者全員に1回だけ届き、担当者がいなくても管理者に届く",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: SLA超過は一度だけ出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        },
+        {
+          "name": "実機: 判定を2回動かしても重複しない",
+          "evidence": "docs/evidence/CMP-261230-0855-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "1回のバッチで150件が超過・生成されても全件届き、1件の失敗で残りが止まらない",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 大量に超過しても全件出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        },
+        {
+          "name": "IncidentNotificationIT: 定期メンテナンスを大量に生成しても全件出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        },
+        {
+          "name": "IncidentNotificationListenerTest: SLA超過は一件の失敗で残りを止めない・自動生成は一件の失敗で残りを止めない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/event/IncidentNotificationListenerTest.java"
+        },
+        {
+          "name": "実機: 150件の自動生成が管理者3人に全件届く",
+          "evidence": "docs/evidence/CMP-261230-0855-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "脱退・退会・サポーター・他チーム・在籍の無い SYSTEM_ADMIN など、その件を開けない人には届かない",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 開けない人には出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        },
+        {
+          "name": "IncidentNotificationIT: 非公開チームで開けない人には出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        },
+        {
+          "name": "IncidentNotificationIT: 削除済みの件は出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        },
+        {
+          "name": "実機: サポーター・部外者・他チームには0件",
+          "evidence": "docs/evidence/CMP-261230-0855-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "失敗した操作では届かず、通知の失敗で操作は失敗しない",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 失敗した操作では出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        },
+        {
+          "name": "IncidentNotificationIT: 通知の失敗で操作は失敗しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "通知を押すと、チーム・組織ともその件の詳細が開く",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: チームの行き先",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        },
+        {
+          "name": "IncidentNotificationIT: 組織の行き先",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        },
+        {
+          "name": "実機: 通知一覧から詳細が開く",
+          "evidence": "docs/evidence/CMP-261230-0855-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "受け取る人の言語（6言語）で届く",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 受信者の言語で出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        },
+        {
+          "name": "IncidentNotificationMessagesTest: 文面がそろっている",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationMessagesTest.java"
+        },
+        {
+          "name": "実機: 英語とスペイン語で届く",
+          "evidence": "docs/evidence/CMP-261230-0855-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "定期メンテナンスの自動生成は作成者を含む管理者に、手動生成は押した人を除く管理者に届く",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 定期メンテナンスの自動生成",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        },
+        {
+          "name": "IncidentNotificationIT: 定期メンテナンスの手動生成",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "機能が閉じている間は届かない",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 閉じている間は出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "件名200字と理由500字でも、どの言語でも保存できる",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 長い件名と理由でも保存できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52743706483
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6913"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-0855-real-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-0855-real-exploratory.md"
+    }
+  },
+  "regressions": []
+}

@@ -12,6 +12,7 @@ import com.mannschaft.app.payment.escrow.EscrowSourceKind;
 import com.mannschaft.app.payment.escrow.EscrowStatus;
 import com.mannschaft.app.payment.escrow.dto.ReceivedEscrowResponse;
 import com.mannschaft.app.payment.escrow.dto.RecruitmentPaymentResponse;
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -69,6 +70,7 @@ public class EscrowPaymentController {
     @AuthorizedInService
     @GetMapping("/recruitment/{listingId}/{participantId}/payment-intent")
     @Operation(summary = "札主の決済確認（謝礼エスクロー状態・手数料内訳）")
+    @SupportAccessDenied
     public ResponseEntity<ApiResponse<RecruitmentPaymentResponse>> getRecruitmentPaymentIntent(
             @PathVariable Long listingId,
             @PathVariable Long participantId) {
@@ -95,6 +97,7 @@ public class EscrowPaymentController {
     @AuthorizedInService
     @GetMapping("/{id}")
     @Operation(summary = "エスクロー状態照会（支払者本人 / 受取側 ADMIN の状態・金額）")
+    @SupportAccessDenied
     public ResponseEntity<ApiResponse<RecruitmentPaymentResponse>> getEscrow(@PathVariable UUID id) {
         Long actorUserId = SecurityUtils.getCurrentUserId();
         EscrowQueryService.PaymentView view = escrowQueryService.getEscrowView(id, actorUserId);

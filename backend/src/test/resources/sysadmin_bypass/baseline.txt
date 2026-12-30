@@ -9,7 +9,6 @@ com/mannschaft/app/admin/controller/AdminActionTemplateController.java	checkSyst
 com/mannschaft/app/admin/controller/AdminActionTemplateController.java	checkSystemAdmin( @ deleteTemplate	1
 com/mannschaft/app/admin/controller/AdminActionTemplateController.java	checkSystemAdmin( @ getTemplates	1
 com/mannschaft/app/admin/controller/AdminActionTemplateController.java	checkSystemAdmin( @ updateTemplate	1
-com/mannschaft/app/admin/filter/AdminImpersonationFilter.java	"ROLE_SYSTEM_ADMIN" @ doFilterInternal	1
 com/mannschaft/app/advertising/event/OverdueInvoiceNotificationListener.java	systemAdminUserIds( @ onOverdueInvoiceNotification	2
 com/mannschaft/app/advertising/service/OverdueInvoiceMarkRunner.java	getSystemAdminUserIds( @ buildNotificationEvent	1
 com/mannschaft/app/analytics/service/AnalyticsBackfillRunner.java	findSystemAdminUserIds( @ executeAsync	1
@@ -28,13 +27,9 @@ com/mannschaft/app/billing/api/BillingTenantOrganizationResolver.java	resolveFor
 com/mannschaft/app/billing/api/SystemAdminBillingService.java	createContractBySystemAdmin( @ grant	1
 com/mannschaft/app/billing/api/SystemAdminBillingService.java	resolveForSystemAdmin( @ grant	1
 com/mannschaft/app/chat/service/ChatChannelAccessGuard.java	isSystemAdmin( @ canModerateMessages	1
-com/mannschaft/app/chat/service/ChatChannelAccessGuard.java	isSystemAdmin( @ isAwareOfChannel	1
-com/mannschaft/app/chat/service/ChatChannelAccessGuard.java	isSystemAdmin( @ isBeyondTeamContentCap	1
 com/mannschaft/app/chat/service/ChatChannelAccessGuard.java	isSystemAdmin( @ requireChannelAdminAccess	1
 com/mannschaft/app/chat/service/ChatChannelAccessGuard.java	isSystemAdmin( @ requireInquiryChannelAdmin	1
-com/mannschaft/app/chat/service/ChatChannelAccessGuard.java	isSystemAdmin( @ teamIdsBeyondContentCap	1
 com/mannschaft/app/circulation/service/CirculationExportService.java	isSystemAdmin( @ assertCanAccessExport	1
-com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ checkAttachmentManageAccess	1
 com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ checkScopeAdminAccess	2
 com/mannschaft/app/circulation/service/CirculationService.java	isSystemAdmin( @ createDocument	1
 com/mannschaft/app/circulation/service/CirculationStampService.java	isSystemAdmin( @ checkScopeAdminAccess	1
@@ -90,7 +85,6 @@ com/mannschaft/app/event/controller/EventDelegationController.java	isSystemAdmin
 com/mannschaft/app/event/service/EventRegistrationService.java	isSystemAdmin( @ requireOwnerOrAdmin	1
 com/mannschaft/app/event/service/EventScopeAccessGuard.java	isSystemAdmin( @ assertAdmin	1
 com/mannschaft/app/event/service/EventScopeAccessGuard.java	isSystemAdmin( @ assertMember	1
-com/mannschaft/app/event/service/EventScopeAccessGuard.java	isSystemAdmin( @ isEventScopeMember	1
 com/mannschaft/app/facility/service/FacilityAccessGuard.java	isBeyondTeamContentCapUnlessSystemAdmin( @ requireBookingOwnerOrAdminForRead	1
 com/mannschaft/app/family/service/RoleAliasService.java	"SYSTEM_ADMIN" @ -	1
 com/mannschaft/app/faq/service/FaqAdminService.java	isSystemAdmin( @ checkScopeAdminAccess	1
@@ -193,7 +187,6 @@ com/mannschaft/app/role/service/RoleService.java	"SYSTEM_ADMIN" @ rolePriority	1
 com/mannschaft/app/role/service/RoleService.java	existsSystemAdminByUserId( @ requireActorScopeAdminOnly	1
 com/mannschaft/app/role/service/RoleService.java	findSystemAdminUserIds( @ getSystemAdminUserIds	1
 com/mannschaft/app/role/service/RoleService.java	getSystemAdminUserIds( @ getSystemAdminUserIds	1
-com/mannschaft/app/safetycheck/service/SafetyCheckReadGate.java	isBeyondTeamContentCapUnlessSystemAdmin( @ requireWithinContentCap	1
 com/mannschaft/app/schedule/controller/EventCategoryCommonController.java	isSystemAdmin( @ checkCategoryScopeAdminAccess	1
 com/mannschaft/app/schedule/controller/ScheduleDelegationController.java	isSystemAdmin( @ requireAdmin	1
 com/mannschaft/app/schedule/controller/TeamAnnualScheduleController.java	isBeyondTeamContentCapUnlessSystemAdmin( @ getCopyLogs	1

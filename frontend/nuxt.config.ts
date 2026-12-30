@@ -1,6 +1,9 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { buildGateRouteRules } from './app/constants/featureGates'
+import { removeUnusedPageMetaImports } from './scripts/remove-unused-page-meta.mjs'
+
+const wrappedRoutesTemplates = new WeakSet<object>()
 
 // ──────────────────────────────────────────────────────────────────────────
 // セキュリティヘッダー / CSP（nuxt-security）
@@ -330,6 +333,13 @@ export default defineNuxtConfig({
       // 正式画像は必要時だけ取得し、SW installで全packを先読みしない。
       globIgnores: ['**/node_modules/**/*', 'ranch/approved/**'],
       runtimeCaching: [
+        // メンテナンス状態は古い応答を返すと停止・復旧を取り違えるため、キャッシュしない（F10.1）。
+        // 汎用の /public/ ルールより前（先勝ち）に置く。
+        {
+          urlPattern: /\/api\/v1\/public\/maintenance-status(?=[?#]|$)/,
+          handler: 'NetworkOnly' as const,
+          method: 'GET',
+        },
         // 閲覧者ごとに応答が変わる公開コメント一覧（mine = 自分のコメントか。CMP-261218-1621）は
         // 端末の共有キャッシュに残さない。汎用の /public/ ルールより前（先勝ち）に置く。
         // NetworkFirst だと 3 秒超でキャッシュを返し、別ユーザーの mine を表示しうる。
@@ -622,6 +632,8 @@ export default defineNuxtConfig({
           'ja/inbox.json',
           'ja/schedule.json',
           'ja/return_stay_plan.json',
+          'ja/prefecture.json',
+          'ja/resume_page.json',
           'ja/payment.json',
           'ja/match.json',
           'ja/tournament.json',
@@ -641,6 +653,9 @@ export default defineNuxtConfig({
           'ja/kb.json',
           'ja/system_admin_dashboard.json',
           'ja/blog_pages.json',
+          'ja/markdown_editor.json',
+          'ja/personal_pages.json',
+          'ja/settings_pages.json',
           'ja/incident.json',
           'ja/beta_restriction.json',
           'ja/feedback.json',
@@ -736,6 +751,8 @@ export default defineNuxtConfig({
           'en/inbox.json',
           'en/schedule.json',
           'en/return_stay_plan.json',
+          'en/prefecture.json',
+          'en/resume_page.json',
           'en/payment.json',
           'en/match.json',
           'en/tournament.json',
@@ -755,6 +772,9 @@ export default defineNuxtConfig({
           'en/kb.json',
           'en/system_admin_dashboard.json',
           'en/blog_pages.json',
+          'en/markdown_editor.json',
+          'en/personal_pages.json',
+          'en/settings_pages.json',
           'en/incident.json',
           'en/beta_restriction.json',
           'en/feedback.json',
@@ -850,6 +870,8 @@ export default defineNuxtConfig({
           'zh/inbox.json',
           'zh/schedule.json',
           'zh/return_stay_plan.json',
+          'zh/prefecture.json',
+          'zh/resume_page.json',
           'zh/payment.json',
           'zh/match.json',
           'zh/tournament.json',
@@ -869,6 +891,9 @@ export default defineNuxtConfig({
           'zh/kb.json',
           'zh/system_admin_dashboard.json',
           'zh/blog_pages.json',
+          'zh/markdown_editor.json',
+          'zh/personal_pages.json',
+          'zh/settings_pages.json',
           'zh/incident.json',
           'zh/beta_restriction.json',
           'zh/feedback.json',
@@ -964,6 +989,8 @@ export default defineNuxtConfig({
           'ko/inbox.json',
           'ko/schedule.json',
           'ko/return_stay_plan.json',
+          'ko/prefecture.json',
+          'ko/resume_page.json',
           'ko/payment.json',
           'ko/match.json',
           'ko/tournament.json',
@@ -983,6 +1010,9 @@ export default defineNuxtConfig({
           'ko/kb.json',
           'ko/system_admin_dashboard.json',
           'ko/blog_pages.json',
+          'ko/markdown_editor.json',
+          'ko/personal_pages.json',
+          'ko/settings_pages.json',
           'ko/incident.json',
           'ko/beta_restriction.json',
           'ko/feedback.json',
@@ -1078,6 +1108,8 @@ export default defineNuxtConfig({
           'es/inbox.json',
           'es/schedule.json',
           'es/return_stay_plan.json',
+          'es/prefecture.json',
+          'es/resume_page.json',
           'es/payment.json',
           'es/match.json',
           'es/tournament.json',
@@ -1097,6 +1129,9 @@ export default defineNuxtConfig({
           'es/kb.json',
           'es/system_admin_dashboard.json',
           'es/blog_pages.json',
+          'es/markdown_editor.json',
+          'es/personal_pages.json',
+          'es/settings_pages.json',
           'es/incident.json',
           'es/beta_restriction.json',
           'es/feedback.json',
@@ -1192,6 +1227,8 @@ export default defineNuxtConfig({
           'de/inbox.json',
           'de/schedule.json',
           'de/return_stay_plan.json',
+          'de/prefecture.json',
+          'de/resume_page.json',
           'de/payment.json',
           'de/match.json',
           'de/tournament.json',
@@ -1211,6 +1248,9 @@ export default defineNuxtConfig({
           'de/kb.json',
           'de/system_admin_dashboard.json',
           'de/blog_pages.json',
+          'de/markdown_editor.json',
+          'de/personal_pages.json',
+          'de/settings_pages.json',
           'de/incident.json',
           'de/beta_restriction.json',
           'de/feedback.json',
@@ -1315,7 +1355,19 @@ export default defineNuxtConfig({
   },
 
   $development: {
+    experimental: {
+      // 静的 layout をルートへ含め、動的なメタは Nuxt の macro に委ねる。
+      extraPageMetaExtractionKeys: ['layout'],
+    },
     hooks: {
+      'app:templates'(app) {
+        // 再生成のたびに Nuxt の出力を検査し、不要な macro だけを取り除く。
+        const routes = app.templates.find(template => template.filename === 'routes.mjs')
+        if (!routes || wrappedRoutesTemplates.has(routes) || typeof routes.getContents !== 'function') return
+        const getContents = routes.getContents
+        routes.getContents = async (context) => removeUnusedPageMetaImports(await getContents(context))
+        wrappedRoutesTemplates.add(routes)
+      },
       'vite:extendConfig'(config, { isServer }) {
         if (!isServer) return
         if (!config.plugins) throw new Error('SSR Vite plugins are missing')
@@ -1359,5 +1411,8 @@ export default defineNuxtConfig({
   // 開発・本番を区別せず参照するため、影響範囲が広い）。
   $production: {
     sourcemap: { server: false, client: false },
+    // Nitro が多数の SSR チャンクを同時に読むと、各チャンクの依存解決でも
+    // ファイルが開かれる。Rollup の読み書き並列数を既定の 1000 から絞り、EMFILE を防ぐ。
+    nitro: { rollupConfig: { maxParallelFileOps: 32 } },
   },
 })

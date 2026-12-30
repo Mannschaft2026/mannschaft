@@ -195,6 +195,7 @@ public class ConfirmableNotificationReminderRunner {
      * 文面（ロケール解決）はトランザクション外のオーケストレータが組み立てる。
      */
     public record SenderAlertContext(Long senderId, Long notificationId, String notificationTitle,
+                                     String sourceType,
                                      int confirmRate, int alertThreshold,
                                      NotificationScopeType scopeType, Long scopeId, String actionUrl) {
     }
@@ -241,7 +242,7 @@ public class ConfirmableNotificationReminderRunner {
         }
         return Optional.of(new SenderAlertContext(
                 notification.getCreatedByUserId(), notification.getId(), notification.getTitle(),
-                confirmRate, alertThreshold,
+                notification.getSourceType(), confirmRate, alertThreshold,
                 toNotificationScopeType(notification), notification.getScopeId(), notification.getActionUrl()));
     }
 

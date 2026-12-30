@@ -1,0 +1,74 @@
+{
+  "personal_pages": {
+    "account_restore": {
+      "title": "Your account withdrawal has been canceled",
+      "reason": "You logged in while your account was being withdrawn, so the withdrawal was canceled automatically.",
+      "continue": "You can continue to use your account.",
+      "home": "Go to Home",
+      "again": "If you still want to withdraw, please do so from Account Settings."
+    },
+    "performance": {
+      "load_error": "Failed to load performance data",
+      "empty": "No performance data",
+      "latest_record": "Latest record",
+      "achievement_rate": "Achievement rate {rate}%",
+      "target": "Target: {value}",
+      "aggregation": {
+        "SUM": "Total",
+        "AVG": "Average",
+        "MAX": "Maximum",
+        "MIN": "Minimum",
+        "LATEST": "Latest"
+      }
+    },
+    "service_records": {
+      "load_error": "Failed to load service history",
+      "empty": "No service history",
+      "empty_hint": "Records not shared by the team are not shown",
+      "load_more": "Show more",
+      "load_more_error": "Failed to load more records",
+      "attachments": "Attachments",
+      "yes": "Yes",
+      "no": "No"
+    },
+    "mentions": {
+      "type_post": "Post",
+      "type_message": "Message",
+      "type_thread": "Thread",
+      "type_comment": "Comment",
+      "load_error": "Failed to load mentions",
+      "empty": "No mentions"
+    },
+    "favorite_edit": {
+      "village_unsupported": "Villages can be edited after F17.1 is implemented",
+      "icon_url": "Icon URL",
+      "village_wait": "Please wait until the village feature (F17.1) is ready."
+    },
+    "widget_config": {
+      "hint": "Drag to reorder, and use the switches to show or hide items.",
+      "no_managed": "There are no widgets with role-based visibility in this scope",
+      "default_role": "Default: {role}",
+      "reset": "Reset to default"
+    },
+    "error_report": {
+      "title": "Error report",
+      "sending": "Sending to the developers...",
+      "sent": "The error has been reported to the developers",
+      "comment_placeholder": "Tell us what you were doing (optional)",
+      "send": "Send more information",
+      "thanks": "Thank you for your help!"
+    },
+    "poll": {
+      "title": "Create a poll",
+      "question": "Question",
+      "question_placeholder": "Enter the poll question",
+      "options": "Options (2 to 4)",
+      "option": "Option {n}",
+      "no_deadline": "No deadline"
+    },
+    "attendance": {
+      "with_comment": "Respond with a comment",
+      "total": "{count} total"
+    }
+  }
+}

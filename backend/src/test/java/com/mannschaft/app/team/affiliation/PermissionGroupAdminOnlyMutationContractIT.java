@@ -1,5 +1,6 @@
 package com.mannschaft.app.team.affiliation;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.membership.domain.RoleKind;
@@ -169,10 +170,10 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
     // フィクスチャの道具
     // =====================================================================
 
-    /** roles の seed（SUPPORTER・SYSTEM_ADMIN も使う）。 */
+    /** roles の seed（SUPPORTER・SYSTEM_ADMIN・GUEST も使う）。 */
     private static final class RoleSeed {
         static void ensure(jakarta.persistence.EntityManager em) {
-            for (String role : List.of("SYSTEM_ADMIN", "ADMIN", "DEPUTY_ADMIN", "MEMBER", "SUPPORTER")) {
+            for (String role : List.of("SYSTEM_ADMIN", "ADMIN", "DEPUTY_ADMIN", "MEMBER", "SUPPORTER", "GUEST")) {
                 com.mannschaft.app.support.test.RoleSeedSupport.ensureCanonical(em, role);
             }
         }
@@ -321,13 +322,13 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
 
     private MvcResult update(Fx f, long actor, long groupId, String targetRole, List<Long> permissionIds)
             throws Exception {
-        return call(patch(f.base() + "/permission-groups/{id}", groupId).contentType(MediaType.APPLICATION_JSON)
+        return call(patch(f.base() + "/permission-groups/{id}", groupId).header(ExtendedScopeView.HEADER_NAME, "OPEN").contentType(MediaType.APPLICATION_JSON)
                 .content(body(Map.of("name", "upd-" + System.nanoTime(), "targetRole", targetRole,
                         "permissionIds", permissionIds))), actor);
     }
 
     private MvcResult adminUpdate(long actor, long groupId, List<Long> permissionIds) throws Exception {
-        return call(put("/api/v1/admin/permission-groups/{id}", groupId).contentType(MediaType.APPLICATION_JSON)
+        return call(put("/api/v1/admin/permission-groups/{id}", groupId).header(ExtendedScopeView.HEADER_NAME, "OPEN").contentType(MediaType.APPLICATION_JSON)
                 .content(body(Map.of("name", "aupd-" + System.nanoTime(), "targetRole", "DEPUTY_ADMIN",
                         "permissionIds", permissionIds))), actor);
     }
@@ -799,11 +800,30 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
 
         @ParameterizedTest
         @EnumSource(Scope.class)
-        @DisplayName("回帰: 割当を持たないメンバーは DEPUTY_ADMIN が除名できる（204）")
+        @DisplayName("回帰: 割当を持たない一般メンバー（GUEST 行）は DEPUTY_ADMIN が除名できる（204）")
         void 割当なしメンバーの除名は従来どおり(Scope scope) throws Exception {
             Fx f = fx.get(scope);
-            assertThat(status(removeMember(f, f.deputy(), f.deputy2()))).isEqualTo(204);
-            assertThat(hasUserRole(f, f.deputy2())).isFalse();
+            // CMP-261225-1332（規則 B）: 別の DEPUTY_ADMIN の除名は 403 ROLE_022 になったため、成功の例は一般メンバーにする。
+            // removeMember は user_roles 行を前提にする（在籍だけのメンバーは ROLE_001）ので、GUEST 行を持つ利用者を使う。
+            long guest = newUser();
+            MembershipTestHelper.insertUserRole(em, guest, "GUEST",
+                    scope == Scope.TEAM ? f.scopeId() : null, scope == Scope.ORGANIZATION ? f.scopeId() : null);
+            em.flush();
+            em.clear();
+            assertThat(status(removeMember(f, f.deputy(), guest))).isEqualTo(204);
+            assertThat(hasUserRole(f, guest)).isFalse();
+        }
+
+        @ParameterizedTest
+        @EnumSource(Scope.class)
+        @DisplayName("CMP-261225-1332（規則 B）: 割当を持たない別の DEPUTY_ADMIN の除名は 403 ROLE_022 で、ロール・在籍は残る")
+        void 割当なしの別のDEPUTYの除名はROLE_022(Scope scope) throws Exception {
+            Fx f = fx.get(scope);
+            MvcResult r = removeMember(f, f.deputy(), f.deputy2());
+            assertThat(status(r)).isEqualTo(403);
+            assertThat(errorCode(r)).isEqualTo("ROLE_022");
+            assertThat(hasUserRole(f, f.deputy2())).isTrue();
+            assertThat(hasActiveMembership(f, f.deputy2())).isTrue();
         }
     }
 
@@ -871,13 +891,29 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
 
         @ParameterizedTest
         @EnumSource(Scope.class)
-        @DisplayName("回帰: 割当を持たないメンバーの降格・昇格は DEPUTY_ADMIN でもできる（200）")
+        @DisplayName("回帰: 割当を持たない一般メンバーの昇格（MEMBER→DEPUTY_ADMIN）・降格（自分が昇格させた人ではない GUEST→MEMBER）は DEPUTY_ADMIN でもできる（200）")
         void 割当なしメンバーのロール変更は従来どおり(Scope scope) throws Exception {
             Fx f = fx.get(scope);
-            assertThat(status(changeRole(f, f.deputy(), f.deputy2(), "MEMBER"))).isEqualTo(200);
-            assertThat(activeRoleKind(f, f.deputy2())).isEqualTo("MEMBER");
+            // CMP-261225-1332（規則 B）: 別の DEPUTY_ADMIN の降格は 403 ROLE_022 になったため、降格の成功の例は一般メンバーにする。
+            assertThat(status(changeRole(f, f.deputy(), f.member(), "GUEST"))).isEqualTo(200);
+            assertThat(userRoleName(f, f.member())).isEqualTo("GUEST");
+            assertThat(status(changeRole(f, f.deputy(), f.member(), "MEMBER"))).isEqualTo(200);
+            assertThat(activeRoleKind(f, f.member())).isEqualTo("MEMBER");
+            // MEMBER→DEPUTY_ADMIN の昇格の成功は残す（別の戦役 CMP-261212-1112 の範囲）
             assertThat(status(changeRole(f, f.deputy(), f.member2(), "DEPUTY_ADMIN"))).isEqualTo(200);
             assertThat(userRoleName(f, f.member2())).isEqualTo("DEPUTY_ADMIN");
+        }
+
+        @ParameterizedTest
+        @EnumSource(Scope.class)
+        @DisplayName("CMP-261225-1332（規則 B）: 割当を持たない別の DEPUTY_ADMIN の降格は 403 ROLE_022 で、ロール・在籍区分は変わらない")
+        void 割当なしの別のDEPUTYの降格はROLE_022(Scope scope) throws Exception {
+            Fx f = fx.get(scope);
+            MvcResult r = changeRole(f, f.deputy(), f.deputy2(), "MEMBER");
+            assertThat(status(r)).isEqualTo(403);
+            assertThat(errorCode(r)).isEqualTo("ROLE_022");
+            assertThat(userRoleName(f, f.deputy2())).isEqualTo("DEPUTY_ADMIN");
+            assertThat(activeRoleKind(f, f.deputy2())).isEqualTo("MEMBER");
         }
 
         @ParameterizedTest
@@ -946,6 +982,13 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
             assertThat(blocked(f, f.groupedMember())).isFalse();
             // 再加入（招待の受諾等と同じく、在籍が無ければ MEMBER として在籍を作り直す）
             if (activeRoleKind(f, f.groupedMember()) == null) {
+                // ブロックで終えた在籍は setUp と同じ秒に作られていることがある。再加入の行と同じ (user, scope, joined_at)
+                // にならないよう、加入・脱退の時刻を過去へずらす（本番の一意索引 uq_memberships_history。CMP-261226-2306）。
+                em.createNativeQuery("UPDATE memberships SET joined_at = joined_at - INTERVAL 1 MINUTE, "
+                                + "left_at = left_at - INTERVAL 1 MINUTE "
+                                + "WHERE user_id = :u AND scope_type = :t AND scope_id = :s AND left_at IS NOT NULL")
+                        .setParameter("u", f.groupedMember()).setParameter("t", f.scopeType())
+                        .setParameter("s", f.scopeId()).executeUpdate();
                 join(f.groupedMember(), f.scope(), f.scopeId(), null);
             }
             assertThat(assignmentsOf(f, f.groupedMember())).as("再加入で古い割当は戻らない").isEmpty();

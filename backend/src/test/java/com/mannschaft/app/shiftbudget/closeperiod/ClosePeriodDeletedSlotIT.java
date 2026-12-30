@@ -2,7 +2,7 @@ package com.mannschaft.app.shiftbudget.closeperiod;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
-import com.mannschaft.app.shift.service.ShiftSlotService;
+import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shiftbudget.batch.ShiftBudgetConsumptionReconcileBatchService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import org.junit.jupiter.api.DisplayName;
@@ -16,15 +16,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * CMP-260909-2152 α Codex 指摘 P2: 公開中スケジュールで勤務枠だけを削除すると、{@code ShiftSlotService.deleteSlot} は
- * {@code assigned_user_ids} を残したまま {@code shift_slots.deleted_at} を設定する（CMP-260923-0953 で導入した子テーブルの
- * 論理削除）。ネイティブ SQL には {@code @SQLRestriction} が効かないため、削除済みの勤務枠を明示的に除外しないと
+ * CMP-260909-2152 α Codex 指摘 P2: 公開中スケジュールに担当者 JSON を保持した削除済み勤務枠が残る
+ * 旧データを検証する。ネイティブ SQL には {@code @SQLRestriction} が効かないため、削除済みの勤務枠を明示的に除外しないと
  * 未計上候補・整合取消・締めの対象選定に「削除済みの勤務」が有効なものとして混ざる（実DB）。
  */
 @DisplayName("CMP-260909-2152 α 削除済み勤務枠を未計上候補・整合取消・締め対象から除外する")
 class ClosePeriodDeletedSlotIT extends ClosePeriodTestBase {
 
-    @Autowired private ShiftSlotService slotService;
+    @Autowired private ShiftSlotRepository slotRepository;
     @Autowired private ShiftBudgetConsumptionService consumptionService;
     @Autowired private ShiftBudgetConsumptionReconcileBatchService reconcileBatch;
 
@@ -45,9 +44,9 @@ class ClosePeriodDeletedSlotIT extends ClosePeriodTestBase {
         });
     }
 
-    /** 本番と同じ経路（ShiftSlotService.deleteSlot）で勤務枠を論理削除する。担当者 JSON は残る。 */
-    private void deleteSlot(long slotId) {
-        slotService.deleteSlot(slotId);
+    /** 公開中の親表に削除済みの枠が残る旧データを用意する。 */
+    private void prepareLegacyDeletedSlot(long slotId) {
+        tx.executeWithoutResult(status -> assertThat(slotRepository.softDeleteById(slotId)).isOne());
         assertThat(jdbc.queryForObject("SELECT assigned_user_ids IS NOT NULL AND deleted_at IS NOT NULL FROM shift_slots WHERE id = ?",
                 Boolean.class, slotId)).as("前提: 担当者 JSON を残したまま論理削除されている").isTrue();
     }
@@ -65,7 +64,7 @@ class ClosePeriodDeletedSlotIT extends ClosePeriodTestBase {
         JsonNode before = data(uncounted(adminId, allocationId, "2026-04").andExpect(status().isOk())).path("items");
         assertThat(before).as("前提: 削除前は未計上候補に出る").hasSize(1);
 
-        deleteSlot(uncountedShift[1]);
+        prepareLegacyDeletedSlot(uncountedShift[1]);
 
         JsonNode after = data(uncounted(adminId, allocationId, "2026-04").andExpect(status().isOk())).path("items");
         assertThat(after).as("削除済み勤務枠は未計上候補に出ない").isEmpty();
@@ -83,7 +82,7 @@ class ClosePeriodDeletedSlotIT extends ClosePeriodTestBase {
         JsonNode before = data(uncounted(adminId, allocationId, "2026-04").andExpect(status().isOk())).path("items");
         assertThat(before).as("前提: 削除前は未計上候補に出る").hasSize(1);
 
-        deleteSlot(uncountedShift[1]);
+        prepareLegacyDeletedSlot(uncountedShift[1]);
 
         JsonNode after = data(uncounted(adminId, allocationId, "2026-04").andExpect(status().isOk())).path("items");
         assertThat(after).as("削除済み勤務枠は未計上候補に出ない").isEmpty();
@@ -100,7 +99,7 @@ class ClosePeriodDeletedSlotIT extends ClosePeriodTestBase {
         assertThat(liveStatus(deletedSlot, worker2)).isEqualTo("PLANNED");
         assertThat(consumedAmount(allocationId)).isEqualByComparingTo("16000");
 
-        deleteSlot(deletedSlot);
+        prepareLegacyDeletedSlot(deletedSlot);
         consumptionService.cancelAllForShift(s[0]);
 
         assertThat(liveStatus(deletedSlot, worker2)).as("削除済み勤務枠の PLANNED は取り消される").isNull();
@@ -116,7 +115,7 @@ class ClosePeriodDeletedSlotIT extends ClosePeriodTestBase {
         long[] s = shift(d("2026-04-10"), workerId);
         long deletedSlot = addSlot(s[0], d("2026-04-11"), worker2);
         publish(s[0]);
-        deleteSlot(deletedSlot);
+        prepareLegacyDeletedSlot(deletedSlot);
 
         // 他テストの残骸で 1 回の上限（BATCH_SIZE）を超えても対象へ届くよう、収束するまで回す
         for (int i = 0; i < 20 && reconcileBatch.reconcileOrphanConsumptions() > 0; i++) {
@@ -147,7 +146,7 @@ class ClosePeriodDeletedSlotIT extends ClosePeriodTestBase {
         assertThat(liveStatus(deletedSlot, workerB1)).isEqualTo("PLANNED");
         assertThat(liveStatus(aliveSlotB, workerB2)).isEqualTo("PLANNED");
 
-        deleteSlot(deletedSlot);
+        prepareLegacyDeletedSlot(deletedSlot);
         for (int i = 0; i < 20 && reconcileBatch.reconcileOrphanConsumptions() > 0; i++) {
             // 収束待ち
         }
@@ -181,9 +180,9 @@ class ClosePeriodDeletedSlotIT extends ClosePeriodTestBase {
         Long worker2 = worker(teamId, orgId);
         long[] s = shift(d("2026-04-10"), workerId);
         publish(s[0]);
-        // 呼出側が公開中のシフトの枠一覧で読んだ枠（9:00〜17:00）。記録の前に管理者が削除する
+        // 枠一覧の読み取りから記録までの間に、旧仕様で論理削除された枠を再現する。
         long lateSlot = addSlot(s[0], d("2026-04-11"), worker2);
-        deleteSlot(lateSlot);
+        prepareLegacyDeletedSlot(lateSlot);
         long generation = jdbc.queryForObject("SELECT publication_generation FROM shift_schedules WHERE id = ?",
                 Long.class, s[0]);
         java.math.BigDecimal before = consumedAmount(allocationId);
@@ -205,7 +204,7 @@ class ClosePeriodDeletedSlotIT extends ClosePeriodTestBase {
         long[] s = shift(d("2026-04-10"), workerId);
         long deletedSlot = addSlot(s[0], d("2026-04-11"), worker2);
         publish(s[0]);
-        deleteSlot(deletedSlot);
+        prepareLegacyDeletedSlot(deletedSlot);
 
         close("2026-04").andExpect(status().isOk());
 

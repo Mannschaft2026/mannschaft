@@ -2,6 +2,7 @@ package com.mannschaft.app.recruitment.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.recruitment.RecruitmentErrorCode;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
@@ -38,6 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class RecruitmentTemplateService {
 
     private final RecruitmentTemplateRepository templateRepository;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
     private final RecruitmentCancellationPolicyService policyService;
     private final AccessControlService accessControlService;
     /** 閲覧の在籍確認に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
@@ -158,8 +160,11 @@ public class RecruitmentTemplateService {
      * テンプレートのスコープ列は不変という前提。</p>
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public RecruitmentTemplateResponse update(Long templateId, RecruitmentTemplateUpdateRequest request) {
+    public RecruitmentTemplateResponse update(Long templateId, RecruitmentTemplateUpdateRequest request,
+            RecruitmentMutationScope mutation) {
+        mutation.lock(scopeLifecycleLockService, RecruitmentErrorCode.TEMPLATE_NOT_FOUND);
         RecruitmentTemplateEntity template = findForUpdateOrThrow(templateId);
+        mutation.checkTarget(template.getScopeType(), template.getScopeId(), RecruitmentErrorCode.TEMPLATE_NOT_FOUND);
 
         Long policyId = request.getDefaultCancellationPolicyId();
         boolean clearPolicy = Boolean.TRUE.equals(request.getClearDefaultCancellationPolicy());
@@ -225,8 +230,10 @@ public class RecruitmentTemplateService {
      * 本メソッドは認可の後にテンプレートを読み直し、アーカイブ済みなら {@code TEMPLATE_NOT_FOUND}(404)・DB 不変。</p>
      */
     @Transactional
-    public void archive(Long templateId) {
+    public void archive(Long templateId, RecruitmentMutationScope mutation) {
+        mutation.lock(scopeLifecycleLockService, RecruitmentErrorCode.TEMPLATE_NOT_FOUND);
         RecruitmentTemplateEntity template = findForUpdateOrThrow(templateId);
+        mutation.checkTarget(template.getScopeType(), template.getScopeId(), RecruitmentErrorCode.TEMPLATE_NOT_FOUND);
 
         template.archive();
         templateRepository.save(template);

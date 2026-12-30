@@ -1,0 +1,6 @@
+
+Running 1 test using 1 worker
+
+  ✓  1 tests/e2e/real/cmp0653-fresh-cleanup.spec.ts:6:1 › 独立探索で準備した自分の資産だけを後始末する (4.1s)
+
+  1 passed (5.9s)

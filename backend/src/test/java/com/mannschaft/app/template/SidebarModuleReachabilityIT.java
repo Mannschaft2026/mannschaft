@@ -39,6 +39,10 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
     @Autowired TeamEnabledModuleRepository teamEnabledModules;
     @Autowired OrganizationEnabledModuleRepository organizationEnabledModules;
     private static final long EMPTY_SCOPE_ID = Long.MAX_VALUE;
+    /** 求人管理はチーム ADMIN・jobs.manage を持つ DEPUTY_ADMIN だけ（CMP-261127-1120）。 */
+    private static final String JOBS_MANAGE_ACCESS = "jobs-manage";
+    private static final String JOBS_MANAGE_BRANCH =
+            "if (item.access === 'jobs-manage') return ctx.scopeType === 'team' && !ctx.memberLensActive && (ctx.isScopeAdmin || (ctx.roleName === 'DEPUTY_ADMIN' && ctx.can('jobs.manage')))";
     /** 領収書の管理（CMP-261208-1107）の access 種別。 */
     private static final String RECEIPT_MANAGE_ACCESS = "receipt-manage";
     /**
@@ -69,13 +73,23 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
             "ORGANIZATION", "orgSidebar.confirmableNotifications");
     /**
      * 表示判定のロールの許可リスト（CMP-261020-1531 PR-A1 §3.3）。機能ゲート・閉鎖の判定の直後、access の分岐より前で、
-     * roleName が MEMBER・DEPUTY_ADMIN・ADMIN でなければ false を返す（未知のロール・null・SYSTEM_ADMIN・SUPPORTER・GUEST）。
+     * roleName が MEMBER・DEPUTY_ADMIN・ADMIN でなければ false を返す（未知のロール・null・SYSTEM_ADMIN・GUEST）。
+     * SUPPORTER は supporterAccess の付いた項目（安否確認）だけの例外（CMP-261226-0029）。
      * 除外方式（SUPPORTER・GUEST を名指しで除く）は未知のロールを通すのでやめる。
      */
     private static final String SCOPE_MEMBER_ROLES_DECLARATION =
             "const SCOPE_MEMBER_ROLES: readonly string[] = ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER']";
+    private static final String SCOPE_SIDEBAR_ROLES_DECLARATION =
+            "const SCOPE_SIDEBAR_ROLES: readonly string[] = [...SCOPE_MEMBER_ROLES, 'SUPPORTER']";
+    /** 項目ごとの許可リスト。supporterAccess の付いた項目だけ SUPPORTER を含むリストを使う（CMP-261226-0029）。 */
+    private static final String ALLOWED_ROLES_SELECTION =
+            "const allowedRoles = item.supporterAccess === true ? SCOPE_SIDEBAR_ROLES : SCOPE_MEMBER_ROLES";
     private static final String ALLOW_LIST_BRANCH =
-            "if (ctx.roleName === null || !SCOPE_MEMBER_ROLES.includes(ctx.roleName)) return false";
+            "if (ctx.roleName === null || !allowedRoles.includes(ctx.roleName)) return false";
+    /** サポーターにも出す項目（labelKey）。安否確認だけ（CMP-261226-0029 の御裁可）。 */
+    private static final Map<String, String> SUPPORTER_LABELS = Map.of(
+            "TEAM", "teamSidebar.item.safety_check",
+            "ORGANIZATION", "orgSidebar.safety");
     /**
      * モジュール判定（CMP-261020-1531 PR-A1 §3.2）。access の分岐より前に置く（掲示板カテゴリの content-manage など、
      * モジュールを持つ access 項目でもモジュール無効なら出さない）。
@@ -138,6 +152,8 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
             // CMP-261020-1531 AC-05（PR-A2）: クイック確認は confirmable-manage（BE の判定値 canManageConfirmable）で、モジュールを持たない。
             assertThat(items).as(scope + " のクイック確認（confirmable-manage）")
                     .anyMatch(i -> CONFIRMABLE_LABELS.get(scope).equals(i.label()) && CONFIRMABLE_MANAGE_ACCESS.equals(i.access()) && i.module() == null);
+            // CMP-261226-0029: サポーターにも出す項目は安否確認だけ
+            assertThat(supporterLabels(scope)).as(scope + " の supporterAccess の項目").containsExactly(SUPPORTER_LABELS.get(scope));
             assertThat(problems(scope, items, definitions, scope.equals("TEAM") ? teamDefaults : orgDefaults)).isEmpty();
         }
     }
@@ -153,9 +169,9 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         String inverted = base.replace("filter(module => module.isEnabled)", "filter(module => !module.isEnabled)");
         assertThat(inverted).isNotEqualTo(base);
         assertThatThrownBy(() -> verifyModuleLoading(inverted)).isInstanceOf(AssertionError.class);
-        // メンバーでない人だけを取得前に抜ける門を反転すると検出されること
-        String guardInverted = base.replace("if (!isMember.value) {\n      loadState.value = 'loaded'",
-                "if (isMember.value) {\n      loadState.value = 'loaded'");
+        // メニューを出さない人だけを取得前に抜ける門を反転すると検出されること
+        String guardInverted = base.replace("if (!canOpen.value) {\n      loadState.value = 'loaded'",
+                "if (canOpen.value) {\n      loadState.value = 'loaded'");
         assertThat(guardInverted).isNotEqualTo(base);
         assertThatThrownBy(() -> verifyModuleLoading(guardInverted)).isInstanceOf(AssertionError.class);
         verifyBaseSidebarDelegation(base);
@@ -181,6 +197,13 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
                 "if (ctx.roleName === null || ctx.roleName === 'SUPPORTER' || ctx.roleName === 'GUEST') return false");
         assertThat(exclusion).isNotEqualTo(visibility);
         assertThatThrownBy(() -> verifyVisibilityOrder(exclusion)).isInstanceOf(AssertionError.class);
+        // サポーターの例外を全項目へ広げる・許可リストに別のロールを足すと検出されること（CMP-261226-0029）
+        for (String widened : List.of(
+                visibility.replace(ALLOWED_ROLES_SELECTION, "const allowedRoles = SCOPE_SIDEBAR_ROLES"),
+                visibility.replace("[...SCOPE_MEMBER_ROLES, 'SUPPORTER']", "[...SCOPE_MEMBER_ROLES, 'SUPPORTER', 'GUEST']"))) {
+            assertThat(widened).isNotEqualTo(visibility);
+            assertThatThrownBy(() -> verifyVisibilityOrder(widened)).isInstanceOf(AssertionError.class);
+        }
         // モジュール判定を access の分岐より後ろへ動かすと検出されること（掲示板カテゴリにモジュール判定が効かなくなる）
         String moduleMoved = visibility.replaceFirst(Pattern.quote("  " + MODULE_BRANCH + "\n"), "")
                 .replace("  if (ctx.memberLensActive) {", "  " + MODULE_BRANCH + "\n  if (ctx.memberLensActive) {");
@@ -311,6 +334,11 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         assertThat(problems("TEAM", List.of(new Item("bad role", "x", null, "SYSTEM_ADMIN", null)), defs, Map.of())).isNotEmpty();
         assertThat(problems("ORGANIZATION", List.of(new Item("bad access", "x", null, "MEMBER", "unknown-access")), defs, Map.of())).isNotEmpty();
         assertThat(problems("ORGANIZATION", List.of(new Item("org shift", "x", null, "MEMBER", "shift-manage")), defs, Map.of())).isEmpty();
+        // 求人管理はチーム限定。モジュール・通常ロールの検査も継続する。
+        assertThat(problems("TEAM", List.of(new Item("jobs", "jobs/manage", null, "DEPUTY_ADMIN", JOBS_MANAGE_ACCESS)), defs, Map.of())).isEmpty();
+        assertThat(problems("ORGANIZATION", List.of(new Item("jobs", "jobs/manage", null, "DEPUTY_ADMIN", JOBS_MANAGE_ACCESS)), defs, Map.of())).isNotEmpty();
+        assertThat(problems("TEAM", List.of(new Item("jobs", "jobs/manage", "optional", "DEPUTY_ADMIN", JOBS_MANAGE_ACCESS)), defs, Map.of())).isNotEmpty();
+        assertThat(problems("TEAM", List.of(new Item("jobs", "jobs/manage", null, "SYSTEM_ADMIN", JOBS_MANAGE_ACCESS)), defs, Map.of())).isNotEmpty();
         // CMP-261207-0833: ブログ設定の content-manage（ADMIN／MANAGE_CONTENT 付き DEPUTY_ADMIN）は両スコープで成立する。
         assertThat(problems("TEAM", List.of(new Item("blog settings", "x", null, "DEPUTY_ADMIN", "content-manage")), defs, Map.of())).isEmpty();
         assertThat(problems("ORGANIZATION", List.of(new Item("blog settings", "x", null, "DEPUTY_ADMIN", "content-manage")), defs, Map.of())).isEmpty();
@@ -362,7 +390,10 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         List<String> errors = new ArrayList<>();
         for (Item item : items) {
             String prefix = scope + " " + item.label() + " (" + item.path() + ") module=" + item.module() + ": ";
-            if ("shift-budget-view".equals(item.access())) {
+            if (JOBS_MANAGE_ACCESS.equals(item.access())) {
+                if (!scope.equals("TEAM")) errors.add(prefix + "チーム限定の access");
+                // モジュール有効・通常ロールの検査は共通の下段へ進める。
+            } else if ("shift-budget-view".equals(item.access())) {
                 if (!scope.equals("ORGANIZATION")) errors.add(prefix + "組織限定の access");
             } else if (RECEIPT_MANAGE_ACCESS.equals(item.access()) || SCOPE_ADMIN_OR_DEPUTY_ACCESS.equals(item.access())) {
                 // 領収書（CMP-261208-1107）・scope-admin-or-deputy（CMP-261226-0545）: 表示判定はこれらの access でもモジュール有効判定を行うため、
@@ -414,9 +445,11 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         // CMP-261020-1531 PR-A1: ロールの許可リストとモジュール判定を access の分岐より前に置き、運営の素通し入力の分岐は撤去する。
         List<String> orderedBranches = List.of("!ctx.isFeatureVisible(feature)",
                 ROUTE_GATE_BRANCH,
+                ALLOWED_ROLES_SELECTION,
                 ALLOW_LIST_BRANCH,
                 MODULE_BRANCH,
                 "item.access === 'scope-admin'", "item.access === '" + SCOPE_ADMIN_OR_DEPUTY_ACCESS + "'",
+                "item.access === '" + JOBS_MANAGE_ACCESS + "'",
                 "item.access === 'shift-manage'",
                 "item.access === 'content-manage'",
                 "item.access === 'shift-hourly-rate'", "item.access === 'loyalty-operate'",
@@ -426,7 +459,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         assertThat(body).as("ロールは除外方式でなく許可リストで判定する（未知のロールを通さない）")
                 .doesNotContain("=== 'SUPPORTER'").doesNotContain("!== 'SUPPORTER'")
                 .doesNotContain("=== 'GUEST'").doesNotContain("!== 'GUEST'");
-        assertThat(source.replaceAll("\\s+", " ")).as("許可リストの定義").contains(SCOPE_MEMBER_ROLES_DECLARATION);
+        assertThat(source.replaceAll("\\s+", " ")).as("許可リストの定義").contains(SCOPE_MEMBER_ROLES_DECLARATION, SCOPE_SIDEBAR_ROLES_DECLARATION);
         // 戦役 Z-A PR5: 表示判定に SYSTEM_ADMIN の素通し枝を置かない（運営アカウントも実ロールで判定し、
         // 所属が無ければ MEMBER 以上の項目は出さない。docs/security/03 §3.6）。素通し枝が戻れば
         // モジュール無効・ロール不足の項目にも導線が出るため、モデルの前提が崩れる。
@@ -465,9 +498,10 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         Matcher access = Pattern.compile("item\\.access\\s*===\\s*'([^']+)'").matcher(body);
         Set<String> branches = new HashSet<>();
         while (access.find()) branches.add(access.group(1));
-        assertThat(branches).contains("scope-admin", "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate", CONFIRMABLE_MANAGE_ACCESS)
+        assertThat(branches).contains("scope-admin", "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate", CONFIRMABLE_MANAGE_ACCESS, JOBS_MANAGE_ACCESS)
                 .allMatch(branch -> Set.of("scope-admin", "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate", "shift-budget-view",
-                        RECEIPT_MANAGE_ACCESS, SCOPE_ADMIN_OR_DEPUTY_ACCESS, CONFIRMABLE_MANAGE_ACCESS).contains(branch));
+                        RECEIPT_MANAGE_ACCESS, SCOPE_ADMIN_OR_DEPUTY_ACCESS, CONFIRMABLE_MANAGE_ACCESS, JOBS_MANAGE_ACCESS).contains(branch));
+        verifyJobsManageContract(source);
         verifyConfirmableManageContract(body, base);
         if (branches.contains(RECEIPT_MANAGE_ACCESS)) verifyReceiptManageContract(body);
         if (branches.contains(SCOPE_ADMIN_OR_DEPUTY_ACCESS)) verifyScopeAdminOrDeputyContract(body, base);
@@ -482,6 +516,31 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         assertThat(source).as("useSidebarItemVisibility に operatorBypass を残さない").doesNotContain("operatorBypass");
         String hub = Files.readString(root.resolve("frontend/app/components/admin/AdminSettingsHub.vue"));
         assertThat(hub).as("AdminSettingsHub に operatorBypass を残さない").doesNotContain("operatorBypass");
+    }
+
+    /** 求人管理の判定式と、機能・所属・モジュールより後、ロール段より前の評価を固定する。 */
+    private void verifyJobsManageContract(String source) {
+        verifyVisibilityOrder(source);
+        assertThat(visibilityBody(source)).contains(JOBS_MANAGE_BRANCH);
+    }
+
+    @Test void jobsManageContractMutationsAreDetected() throws Exception {
+        Path root = Files.exists(Path.of("../frontend")) ? Path.of("..") : Path.of(".");
+        String source = Files.readString(root.resolve(VISIBILITY_SOURCE));
+        verifyJobsManageContract(source);
+        for (String changed : List.of(
+                JOBS_MANAGE_BRANCH.replace("ctx.scopeType === 'team' && ", ""),
+                JOBS_MANAGE_BRANCH.replace("!ctx.memberLensActive && ", ""),
+                JOBS_MANAGE_BRANCH.replace("ctx.can('jobs.manage')", "true"),
+                JOBS_MANAGE_BRANCH.replace("ctx.roleName === 'DEPUTY_ADMIN' && ", ""))) {
+            String mutated = source.replace(JOBS_MANAGE_BRANCH, changed);
+            assertThat(mutated).isNotEqualTo(source);
+            assertThatThrownBy(() -> verifyJobsManageContract(mutated)).isInstanceOf(AssertionError.class);
+        }
+        String moved = source.replace("  " + JOBS_MANAGE_BRANCH + "\n", "")
+                .replace("  " + ALLOW_LIST_BRANCH, "  " + JOBS_MANAGE_BRANCH + "\n  " + ALLOW_LIST_BRANCH);
+        assertThat(moved).isNotEqualTo(source);
+        assertThatThrownBy(() -> verifyJobsManageContract(moved)).isInstanceOf(AssertionError.class);
     }
 
     /**
@@ -577,9 +636,11 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
 
     private void verifyModuleLoading(String source) {
         String compact = source.replaceAll("\\s+", " ");
-        // メンバーでない人（未所属・SUPPORTER・GUEST・所属の無い運営アカウント）は項目を出さないため、モジュールを取らずに抜ける。
+        // メニューを出さない人（未所属・GUEST・所属の無い運営アカウント）は、モジュールを取らずに抜ける。
+        // SUPPORTER は安否確認だけの例外で、モジュール有効状態で絞るために取得する（CMP-261226-0029）。
         // メンバーは実ロールどおりモジュール有効状態で絞る（戦役 Z-A PR5。旧 SYSTEM_ADMIN の取得省略は撤去）。
-        assertThat(compact).contains("if (!isMember.value) { loadState.value = 'loaded' return }",
+        assertThat(compact).contains("const canOpen = computed(() => canOpenScopeSidebar(roleName.value))",
+                "if (!canOpen.value) { loadState.value = 'loaded' return }",
                 "props.scopeType === 'organization' ? await getOrganizationModules(props.scopeId) : (await getTeamModules(props.scopeId)).data",
                 "modules.filter(module => module.isEnabled).map(module => module.moduleSlug)");
     }
@@ -589,6 +650,17 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         String name = scope.equals("TEAM") ? "TeamSidebar.vue" : "OrganizationSidebar.vue";
         String source = Files.readString(root.resolve("frontend/app/components/" + name));
         return parseItems(name, scope, source, Files.readString(root.resolve(SHARED_ADMIN_MENU_SNAPSHOT)));
+    }
+
+    /** supporterAccess の付いた項目定義の labelKey（サイドバー本体の行。共通定義の管理項目は許可できない）。 */
+    private List<String> supporterLabels(String scope) throws Exception {
+        Path root = Files.exists(Path.of("../frontend")) ? Path.of("..") : Path.of(".");
+        String name = scope.equals("TEAM") ? "TeamSidebar.vue" : "OrganizationSidebar.vue";
+        String source = Files.readString(root.resolve("frontend/app/components/" + name));
+        List<String> labels = new ArrayList<>();
+        Matcher objects = Pattern.compile("\\{\\s*labelKey:[^\\n]*\\bsupporterAccess\\s*:[^\\n]*\\}").matcher(source);
+        while (objects.find()) labels.add(field(objects.group(), "labelKey", false));
+        return labels;
     }
 
     private static final Pattern ADMIN_EXPANSION = Pattern.compile("\\.\\.\\.adminItems\\('([^']+)'\\),");

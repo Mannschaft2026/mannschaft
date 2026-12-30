@@ -117,7 +117,7 @@ describe('useFollowSelfStatus', () => {
     const api = makeApi({ getStatus: vi.fn().mockResolvedValue({ data: { status: 'APPROVED' } }) })
     const { followStatus, applySupporter } = useFollowSelfStatus(api)
 
-    await applySupporter('org-a')
+    await applySupporter('org-a', async () => ({ ok: true }))
 
     expect(followStatus.value).toBe('APPROVED')
     expect(api.follow).toHaveBeenCalledWith('org-a')
@@ -128,7 +128,7 @@ describe('useFollowSelfStatus', () => {
     const api = makeApi({ follow: vi.fn().mockRejectedValue(new Error('boom')) })
     const { followStatus, applySupporter } = useFollowSelfStatus(api)
 
-    await applySupporter('org-a')
+    await applySupporter('org-a', async () => ({ ok: true }))
 
     expect(followStatus.value).toBe('UNKNOWN')
     expect(handleApiErrorMock).toHaveBeenCalled()
@@ -219,7 +219,7 @@ describe('useFollowSelfStatus', () => {
     })
     const { followStatus, applySupporter, fetchFollowStatus } = useFollowSelfStatus(api)
 
-    const applyPromise = applySupporter('org-a')
+    const applyPromise = applySupporter('org-a', async () => ({ ok: true }))
     // 申請中に別スコープへ遷移（永続シェルで起こり得る）。
     await fetchFollowStatus('org-b')
     expect(followStatus.value).toBe('NONE')
@@ -287,7 +287,7 @@ describe('useFollowSelfStatus', () => {
     })
     const { followStatus, followLoading, applySupporter, resetForScope, fetchFollowStatus } = useFollowSelfStatus(api)
 
-    const applyPromise = applySupporter('org-a')
+    const applyPromise = applySupporter('org-a', async () => ({ ok: true }))
     resetForScope('org-b')
     expect(followStatus.value).toBe('UNKNOWN')
     expect(followLoading.value).toBe(false)
@@ -309,7 +309,7 @@ describe('useFollowSelfStatus', () => {
     })
     const { followStatus, applySupporter, resetForScope, fetchFollowStatus } = useFollowSelfStatus(api)
 
-    const applyPromise = applySupporter('org-a')
+    const applyPromise = applySupporter('org-a', async () => ({ ok: true }))
     await vi.waitFor(() => expect(api.getStatus).toHaveBeenCalledWith('org-a'))
     resetForScope('org-b')
     await fetchFollowStatus('org-b')

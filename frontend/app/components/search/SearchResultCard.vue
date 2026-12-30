@@ -106,7 +106,7 @@ const NuxtLinkComponent = resolveComponent('NuxtLink')
         <!-- eslint-disable vue/no-v-html -->
         <p
           v-if="result.snippet"
-          class="mt-1 line-clamp-2 text-sm text-surface-600 dark:text-surface-400"
+          class="user-html mt-1 line-clamp-2 text-sm text-surface-600 dark:text-surface-400"
           v-html="sanitizeHtml(result.snippet)"
         />
         <!-- eslint-enable vue/no-v-html -->

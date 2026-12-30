@@ -78,6 +78,9 @@ class TodoServiceChangeStatusWithLabelTest {
     @Mock
     private TodoService todoService;
 
+    @Mock
+    private com.mannschaft.app.todo.security.TodoAccessGuard todoAccessGuard;
+
     @InjectMocks
     private TodoStatusService todoStatusService;
 

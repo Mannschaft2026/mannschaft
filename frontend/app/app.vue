@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import StripeOperationNotice from '~/components/payment/StripeOperationNotice.vue'
 import { provideStripeOperationNotice } from '~/composables/useStripeOperationNotice'
+import MaintenanceBanner from '~/components/maintenance/MaintenanceBanner.vue'
+import MaintenanceGate from '~/components/maintenance/MaintenanceGate.vue'
 
 const { pending: stripePending, delayed: stripeDelayed } = provideStripeOperationNotice()
 // html[lang] をアクティブなロケールに追従させる。
@@ -13,10 +15,13 @@ useHead(() => ({
 </script>
 
 <template>
-  <NuxtLayout>
-    <ActiveIncidentBanner />
-    <NuxtPage />
-  </NuxtLayout>
+  <MaintenanceGate>
+    <NuxtLayout>
+      <ActiveIncidentBanner />
+      <MaintenanceBanner />
+      <NuxtPage />
+    </NuxtLayout>
+  </MaintenanceGate>
   <NavigationLoading />
   <div
     class="pointer-events-none fixed inset-x-3 bottom-3 z-[1101] mx-auto max-w-xl"

@@ -6,7 +6,7 @@ import type { PublicPostDetail } from '~/types/public'
  * F19.1 公開チーム投稿詳細ページ + OGP メタタグ。
  *
  * - SSR 必須（OGP クローラ向け）
- * - bodyHtml は BE サニタイズ済み + フロント二段サニタイズ
+ * - bodyHtml は BE では消毒されない。PublicPostDetail が SSR では素の文字列、mount 後は sanitizeHtml を通した HTML で出す
  * - 404: チーム PRIVATE / 投稿 public_visible=false / 不在
  *
  * 設計書: docs/features/F19.1_public_pages_identity_disclosure.md §4.3 / §9.1
@@ -85,7 +85,7 @@ useSeoPublicPage({
     datePublished: post.value.publishedAt,
     author: {
       '@type': 'Person',
-      name: post.value.author?.displayLabel ?? '投稿者',
+      name: post.value.author?.displayLabel ?? t('public.author.anonymous'),
     },
     publisher: {
       '@type': 'Organization',

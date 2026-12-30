@@ -107,7 +107,10 @@ class BillingPlanChangePreviewBandResolutionTest {
                 .willReturn(Optional.of(contract(currentBasicBand.getId())));
         given(bandRepository.findByIdAndDeletedAtIsNull(currentBasicBand.getId()))
                 .willReturn(Optional.of(currentBasicBand));
-        givenActiveRevision("BASIC", currentBasicRevision);
+        given(priceVersionRepository.findEffectiveCandidates(
+                BillingProductKind.PLAN, "BASIC", EntitlementScopeKind.USER,
+                List.of(BillingPriceVersionStatus.ACTIVE, BillingPriceVersionStatus.SCHEDULED), NOW))
+                .willReturn(List.of(currentBasicRevision));
         givenActiveRevision("FULL", currentFullRevision);
         givenBands(currentBasicRevision, currentBasicBand);
         givenBands(currentFullRevision, currentFullBand);

@@ -17,7 +17,6 @@ public enum PropertyHistoryErrorCode implements ErrorCode {
     PROPERTY_001("PROPERTY_001", "物件履歴パッケージが見つかりません", Severity.WARN),
 
     /** 設計書 §4: 403 — 閲覧権限なし。 */
-    PROPERTY_002("PROPERTY_002", "物件履歴パッケージの閲覧権限がありません", Severity.WARN),
 
     /** 設計書 §4: 409 — バージョン競合（楽観的ロック）。 */
     PROPERTY_003("PROPERTY_003", "他のユーザーが先に更新しました。最新版を取得してから再実行してください",

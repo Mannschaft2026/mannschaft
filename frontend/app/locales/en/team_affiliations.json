@@ -1,5 +1,17 @@
 {
   "teamAffiliations": {
+    "unknown_outcome": {
+      "create": "We could not tell whether the group was created: the connection dropped or the server had an error. Check the list.",
+      "duplicate": "We could not tell whether the group was duplicated. Check the list.",
+      "same_name": "The list has a group with the same name. Check whether it is the one you just created.",
+      "resend": "I checked the list; create it again",
+      "duplicate_confirm": "We could not tell whether the previous duplication of \"{name}\" succeeded. Have you checked the list, and do you want to duplicate it again?",
+      "record": "Creating \"{name}\"",
+      "dismiss": "I checked the list; remove this record",
+      "duplicate_record": "We could not tell whether \"{name}\" was created.",
+      "confirmed": "\"{name}\", sent earlier, was created.",
+      "record_unconfirmed": "Not yet confirmed in the list"
+    },
     "title": "Affiliated organizations",
     "discover": "Find organizations to join",
     "switcher_label": "Switch view",
@@ -94,7 +106,10 @@
       "count": "{count} permissions",
       "target_role": "Target: {role}",
       "affiliation_mark": "Manage organization affiliation",
-      "edit": "Edit {name}"
+      "edit": "Edit {name}",
+      "count_partial": "{count} permissions (there are also permissions that cannot be shown)",
+      "count_hidden": "Has permissions that cannot be shown",
+      "count_unknown": "Could not confirm the number of permissions"
     },
     "member_menu": {
       "permission_groups": "Permission groups",
@@ -108,13 +123,23 @@
       "save_error": "Could not save. Please try again later.",
       "diff_add": "Add: {groups}",
       "diff_remove": "Remove: {groups}",
+      "assigned_changed": "This member's assignment has been updated. Reload and make your changes again",
+      "groups_changed_reload": "The selected groups have changed. Reload to reselect only the ones that changed",
+      "removed_groups": "Deleted groups were removed from the selection: {groups}",
+      "changed_groups": "These groups have changed: {groups}. Check them and select again",
+      "unassignable_groups": "These groups changed and can no longer be assigned, so they were deselected: {groups}",
       "current_unknown": "The current assignment could not be loaded, so saving is disabled to avoid removing existing groups. Reload the member list and try again.",
       "admin_only_locked": "Only the team admin themselves can assign or remove permission groups (deputy admins can only view them)",
       "role_mismatch": "Target role mismatch (this member is {role})",
       "role_mismatch_remove": "Groups whose target role no longer matches are still assigned ({groups}). Uncheck them before saving (they cannot be checked again)",
       "assigned_admin_only": "Members with permission groups assigned can only be removed or have their role changed by an admin",
       "assigned_admin_only_short": "Admin only",
-      "assigned_admin_only_forbidden": "Only an admin can do this. Removing, changing the role of, or blocking a member who has permission groups assigned is limited to the admin themselves"
+      "assigned_admin_only_forbidden": "Only an admin can do this. Deputy admins cannot remove, change the role of, or block members who have permission groups assigned",
+      "peer_admin_only": "Only an admin can remove admins or deputy admins or change their role",
+      "peer_admin_only_forbidden": "Only an admin can do this. Deputy admins cannot remove or demote admins or other deputy admins",
+      "last_admin_forbidden": "The last admin cannot be removed or have their role changed. Make sure at least one admin remains",
+      "higher_role_forbidden": "You cannot do this. Members at the same or a higher level than you cannot be targeted",
+      "target_missing": "This member is no longer in the list."
     },
     "group_form": {
       "create_title": "Create permission group",
@@ -134,14 +159,39 @@
       "admin_only_locked": "Only the team admin themselves can create or change permission groups (deputy admins can only view them)",
       "role_reason": "Cannot be granted to this target role (billing permissions are for deputy admins only)",
       "role_conflict": "This group includes permissions that cannot be granted to the selected target role, so it could not be assigned to anyone. Review the target role or the permissions",
+      "extended_scope_restricted": "This group includes permissions for features that are not currently offered. It cannot be newly assigned and its target role cannot be changed (existing assignments can still be removed).",
       "retained_reason": "This permission is for a feature not currently offered, so it cannot be removed right now",
       "retained_notice": "Permissions for features not currently offered stay in this group and cannot be removed right now. You can remove them once the feature becomes available.",
       "retained_role_reason": "This group includes permissions for features not currently offered, so its target role cannot be changed right now",
       "shift_role_notice": "\"Manage shifts\" is a permission for deputy administrators. Including it in a group whose target role is member does not allow managing shifts; it only takes effect in groups for deputy administrators.",
       "chart_role_notice": "\"Manage charts\" is a permission for deputy administrators. Including it in a group whose target role is member does not allow handling charts; it only takes effect in groups for deputy administrators.",
       "member_group_notice": "When you assign a member-role group, that member gets only the permissions of the assigned groups instead of the default member permissions. If they also need the default permissions (such as managing schedules, files and posts), include them in this group.",
+      "member_group_notice_closed": "When you assign a member-role group, that member gets only the permissions of the assigned groups instead of the default member permissions. If they also need the default permissions (such as managing schedules and posts), include them in this group.",
       "staff_deputy_notice": "Deputy admins can be assigned as staff even without this permission.",
-      "staff_org_notice": "The staff assignment permission only takes effect in team permission groups."
+      "staff_org_notice": "The staff assignment permission only takes effect in team permission groups.",
+      "closed_deleted": "Closed because the permission group was deleted",
+      "refreshed_changed": "This permission group was changed elsewhere, so your input was discarded and the latest content is shown",
+      "closed_reloaded": "Closed because the permission group list was reloaded. Try again",
+      "closed_not_editable": "Closed because we could no longer confirm that you can perform this action",
+      "pruned_selection": "Some of your selections were removed because the available content changed. Please check them",
+      "role_reverted": "The target role and permission selection were reverted because some permissions cannot be removed right now. Please check them",
+      "input_restored": "Your changes were restored now that the feature is confirmed to be available",
+      "held_shown": "Permissions this group already has are now shown, so they were added to your selection. Please check them",
+      "unverified_reload": "Could not verify the current content, so nothing was sent. Please reload and try again",
+      "changed_elsewhere": "This permission group was changed elsewhere. Reload it and try again.",
+      "reload": "Reload"
+    },
+    "group_content": {
+      "title": "Contents of \"{name}\"",
+      "name_changed": "Name: {before} → {after}",
+      "role_changed": "Target role: {before} → {after}",
+      "added": "Added permissions: {permissions}",
+      "removed": "Removed permissions: {permissions}",
+      "current": "Permissions: {permissions}",
+      "none": "No permissions",
+      "unknown": "Could not get the permissions",
+      "hidden": "Also includes permissions for features not currently offered (they cannot be shown)",
+      "hidden_unconfirmed": "Also includes permissions that cannot be shown"
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "Change member roles",
@@ -198,6 +248,11 @@
       "PROXY_CONSENT_APPROVE": "Approve proxy consent forms",
       "PROXY_INPUT_EXECUTE": "Perform proxy input",
       "VIEW_OWN_HOURLY_RATE": "View your own hourly rate"
+    },
+    "member_write_busy": {
+      "same_member": "An operation on this member is being sent. Please try again after it finishes",
+      "member_writing": "Permission groups cannot be saved or deleted while a member operation is being sent. Please try again after it finishes",
+      "group_writing": "Members cannot be changed while a permission group is being saved or deleted. Please try again after it finishes"
     }
   }
 }

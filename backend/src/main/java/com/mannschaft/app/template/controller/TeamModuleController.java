@@ -52,7 +52,7 @@ public class TeamModuleController {
 
     /**
      * チームの有効モジュール一覧を取得する。
-     * MEMBER以上のユーザーが参照できる（SUPPORTER/GUEST/未加入は403）。
+     * 在籍中のユーザーが参照できる（在籍中の SUPPORTER を含む。未加入は 403。非公開チームは正式メンバー以上に限り、SUPPORTER も 403）。
      *
      * @param slug チームスラッグ（URL識別子）
      */
@@ -70,7 +70,7 @@ public class TeamModuleController {
 
     /**
      * チーム機能設定タブ向けの「利用可能 OPTIONAL モジュールのカタログ＋有効状態」を取得する。
-     * MEMBER 以上のユーザーが参照できる（SUPPORTER/GUEST/未加入は 403）。
+     * 在籍中のユーザーが参照できる（在籍中の SUPPORTER を含む。未加入は 403。非公開チームは正式メンバー以上に限り、SUPPORTER も 403）。
      *
      * @param slug チームスラッグ（URL識別子）
      * @return カタログ＋有効状態レスポンス

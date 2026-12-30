@@ -47,6 +47,11 @@ import static org.mockito.Mockito.verify;
 @DisplayName("ShiftSlotFacade 認可 単体テスト")
 class ShiftSlotFacadeTest {
 
+    @org.mockito.Mock
+    private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+    @org.mockito.Mock
+    private com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
+
     private static final Long TEAM_ID = 1L;
     private static final Long SCHEDULE_ID = 100L;
     private static final Long SLOT_ID = 200L;
@@ -65,7 +70,9 @@ class ShiftSlotFacadeTest {
 
     @BeforeEach
     void setUp() {
-        facade = new ShiftSlotFacade(slotService,
+        org.mockito.Mockito.lenient().when(teamLifecycleQuery.readCommittedState(TEAM_ID))
+                .thenReturn(java.util.Optional.of(new com.mannschaft.app.common.ScopeClosureState(false, 0L)));
+        facade = new ShiftSlotFacade(slotService, scopeLifecycleLockService, teamLifecycleQuery,
                 new ShiftManageAccessGate(accessControlService, teamShiftSettingsService,
                         new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of())),
                 accessControlService, userStatusLookupService);
@@ -221,8 +228,8 @@ class ShiftSlotFacadeTest {
                     ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
             assertCode(catchThrowable(() -> facade.bulkCreateSlots(SCHEDULE_ID, bulk, USER_ID)),
                     ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
-            verify(slotService, never()).createSlot(anyLong(), any());
-            verify(slotService, never()).bulkCreateSlots(anyLong(), any());
+            verify(slotService, never()).createSlot(anyLong(), any(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong());
+            verify(slotService, never()).bulkCreateSlots(anyLong(), any(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong());
         }
 
         @Test
@@ -232,7 +239,7 @@ class ShiftSlotFacadeTest {
 
             assertCode(catchThrowable(() -> facade.createSlot(SCHEDULE_ID, req, USER_ID)),
                     CommonErrorCode.COMMON_002);
-            verify(slotService, never()).createSlot(anyLong(), any());
+            verify(slotService, never()).createSlot(anyLong(), any(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong());
         }
 
         @Test
@@ -240,7 +247,7 @@ class ShiftSlotFacadeTest {
         void 管理者は通る() {
             stubManager();
             ShiftSlotResponse created = ShiftSlotResponse.builder().id(SLOT_ID).build();
-            given(slotService.createSlot(SCHEDULE_ID, req)).willReturn(created);
+            given(slotService.createSlot(SCHEDULE_ID, req, TEAM_ID, 0L)).willReturn(created);
 
             assertThat(facade.createSlot(SCHEDULE_ID, req, USER_ID)).isSameAs(created);
         }
@@ -271,9 +278,9 @@ class ShiftSlotFacadeTest {
                     ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
             assertCode(catchThrowable(() -> facade.deleteSlot(SLOT_ID, USER_ID)),
                     ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
-            verify(slotService, never()).updateSlot(anyLong(), any(), anyLong(), any());
-            verify(slotService, never()).patchSlotAssignments(anyLong(), any(), anyLong());
-            verify(slotService, never()).deleteSlot(anyLong());
+            verify(slotService, never()).updateSlot(anyLong(), any(), anyLong(), any(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong());
+            verify(slotService, never()).patchSlotAssignments(anyLong(), any(), anyLong(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong());
+            verify(slotService, never()).deleteSlot(anyLong(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong());
         }
 
         @Test
@@ -283,7 +290,7 @@ class ShiftSlotFacadeTest {
             given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             assertCode(catchThrowable(() -> facade.deleteSlot(SLOT_ID, USER_ID)), CommonErrorCode.COMMON_002);
-            verify(slotService, never()).deleteSlot(anyLong());
+            verify(slotService, never()).deleteSlot(anyLong(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong());
         }
 
         @Test
@@ -303,8 +310,8 @@ class ShiftSlotFacadeTest {
             given(slotService.resolveSlotTeamId(SLOT_ID)).willReturn(TEAM_ID);
             stubManager();
             ShiftSlotResponse updated = ShiftSlotResponse.builder().id(SLOT_ID).build();
-            given(slotService.updateSlot(eq(SLOT_ID), eq(updateReq), eq(USER_ID), any())).willReturn(updated);
-            given(slotService.patchSlotAssignments(SLOT_ID, patchReq, USER_ID)).willReturn(updated);
+            given(slotService.updateSlot(eq(SLOT_ID), eq(updateReq), eq(USER_ID), any(), org.mockito.ArgumentMatchers.eq(TEAM_ID), org.mockito.ArgumentMatchers.eq(0L))).willReturn(updated);
+            given(slotService.patchSlotAssignments(SLOT_ID, patchReq, USER_ID, TEAM_ID, 0L)).willReturn(updated);
             // 追加先（patchReq の 1L）は枠のチームの現役メンバー（CMP-261123-1821）
             given(accessControlService.isRegularMemberOrAbove(1L, TEAM_ID, "TEAM")).willReturn(true);
             given(userStatusLookupService.isActive(1L)).willReturn(true);
@@ -312,7 +319,7 @@ class ShiftSlotFacadeTest {
             assertThat(facade.updateSlot(SLOT_ID, updateReq, USER_ID)).isSameAs(updated);
             assertThat(facade.patchSlotAssignments(SLOT_ID, patchReq, USER_ID)).isSameAs(updated);
             facade.deleteSlot(SLOT_ID, USER_ID);
-            verify(slotService).deleteSlot(SLOT_ID);
+            verify(slotService).deleteSlot(SLOT_ID, TEAM_ID, 0L);
         }
 
         @Test
@@ -324,7 +331,7 @@ class ShiftSlotFacadeTest {
             assertCode(catchThrowable(() -> facade.deleteSlot(SLOT_ID, USER_ID)),
                     ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
 
-            verify(slotService, never()).deleteSlot(anyLong());
+            verify(slotService, never()).deleteSlot(anyLong(), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong());
             verify(accessControlService, never()).isSystemAdmin(anyLong());
         }
     }

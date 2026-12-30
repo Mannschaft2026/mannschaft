@@ -1,5 +1,7 @@
 package com.mannschaft.app.todo.controller;
 
+import com.mannschaft.app.todo.security.TodoAccessGuard;
+import com.mannschaft.app.todo.policy.TodoAction;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
@@ -57,6 +59,7 @@ public class OrgProjectController {
     private final TodoService todoService;
     // 各 EP 入口の認可ゲート（組織メンバーシップ + プロジェクトのスコープ束縛）。
     private final ProjectAccessGuard projectAccessGuard;
+    private final TodoAccessGuard todoAccessGuard;
 
     /**
      * プロジェクト一覧を取得する。
@@ -253,6 +256,9 @@ public class OrgProjectController {
             @PathVariable Long id) {
         Long orgId = scopeId.value();
         projectAccessGuard.validateOrgProjectAccess(SecurityUtils.getCurrentUserId(), orgId, id);
+        // プロジェクトを見られても TODO を見られるとは限らない（サポーターは TODO を見られない）
+        todoAccessGuard.authorizeScope(
+                TodoAction.VIEW, TodoScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(todoService.listProjectTodos(id));
     }
 }

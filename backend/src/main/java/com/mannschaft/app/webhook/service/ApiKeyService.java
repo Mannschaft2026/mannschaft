@@ -3,16 +3,21 @@ package com.mannschaft.app.webhook.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.webhook.ApiKeyScopePermission;
 import com.mannschaft.app.webhook.WebhookErrorCode;
 import com.mannschaft.app.webhook.entity.ApiKeyEntity;
 import com.mannschaft.app.webhook.repository.ApiKeyRepository;
+import com.mannschaft.app.webhook.repository.WebhookScopeLockRepository;
 import com.mannschaft.app.webhook.util.WebhookInstants;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -43,6 +48,7 @@ public class ApiKeyService {
     private final PasswordEncoder passwordEncoder;
     private final ApiKeyRepository apiKeyRepository;
     private final AccessControlService accessControlService;
+    private final WebhookScopeLockRepository scopeLockRepository;
 
     // ========================================
     // DTOクラス定義
@@ -54,7 +60,8 @@ public class ApiKeyService {
     public record IssueApiKeyRequest(
             String scopeType,
             Long scopeId,
-            String name,
+            @NotNull @Pattern(regexp = WebhookInputLimits.NOT_BLANK, message = "名前を空にすることはできません")
+            @Size(max = WebhookInputLimits.NAME_MAX) String name,
             String description,
             @NotNull ApiKeyScopePermission scopePermission,
             LocalDate expiresAt
@@ -122,10 +129,19 @@ public class ApiKeyService {
      * @param req       発行リクエスト
      * @return 発行されたAPIキー情報（rawKey含む）
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ApiResponse<ApiKeyIssuedResponse> issueApiKey(Long createdBy, IssueApiKeyRequest req) {
         // 認可: 作成先スコープの ADMIN/DEPUTY_ADMIN のみ発行可能
         accessControlService.checkAdminOrAbove(createdBy, req.scopeId(), req.scopeType());
+
+        if (req.expiresAt() != null && ApiKeyEntity.isPast(req.expiresAt())) {
+            throw new BusinessException(WebhookErrorCode.WEBHOOK_019);
+        }
+
+        // 上限まで残りわずかなときに作成が重なっても超えないよう、数える前にスコープを占有する
+        if (!scopeLockRepository.lockUntilTransactionEnds(req.scopeType(), req.scopeId())) {
+            throw new BusinessException(CommonErrorCode.COMMON_003);
+        }
 
         // スコープ内APIキー数チェック
         int count = apiKeyRepository.countByScopeTypeAndScopeIdAndDeletedAtIsNull(req.scopeType(), req.scopeId());

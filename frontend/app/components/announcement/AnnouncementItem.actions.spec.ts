@@ -52,6 +52,18 @@ describe('管理者・著者アクション（D-2/D-3）', () => {
     expect(actions.classes()).toContain('group-focus-within:opacity-100')
   })
 
+  it('タッチでは常時表示し、狭い幅では操作欄を本文の次行へ移す', () => {
+    const view = render({ showPinControl: true })
+    const actions = view.get('[data-testid="announcement-actions"]')
+    expect(actions.classes()).not.toContain('opacity-0')
+    expect(actions.classes()).toContain('[@media(hover:hover)]:opacity-0')
+    expect(actions.classes()).toContain('order-last')
+    expect(actions.classes()).toContain('w-full')
+    expect(actions.classes()).toContain('sm:order-none')
+    expect(actions.classes()).toContain('sm:w-auto')
+    expect(view.get('[data-announcement-item]').classes()).toContain('flex-wrap')
+  })
+
   it('各ボタンは focus-visible で不透明になり aria-label を持つ', () => {
     const view = render({ showPinControl: true })
     const pin = view.get('[data-testid="announcement-pin"]')

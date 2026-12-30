@@ -319,22 +319,169 @@ export async function verifySupersededTaskListGateChecks({
 }
 
 /**
+ * Task-List PR Gate の不合格のうち、例外で除いてよい唯一の理由（CMP-261229-2235）。workflow の
+ * `fail(\`Code PR must contain exactly one CMP-ID in its title or body; found ${references.length}.\`)` の全文と一致させる。
+ * 台帳の登録・構造・完了証拠そのものの不合格や、検査中の例外（「検査中に例外が起きた: …」）は一致しない。
+ */
+const TASK_LIST_GATE_BODY_REASON = /^Code PR must contain exactly one CMP-ID in its title or body; found (0|[2-9]|[1-9]\d+)\.$/;
+/** 照合できた申告の failure に付ける結論。validateEvidence は、証拠JSONが申告しているときだけ受け付ける。 */
+export const TASK_LIST_GATE_BODY_WAIVED = 'waived-task-list-gate-body';
+const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** 証拠JSONの implementation.taskListGateBodyWaiver の形を検査する（API照合は verifyTaskListGateBodyWaiver）。 */
+export function validateTaskListGateBodyWaiverShape(waiver, cmpId = '') {
+  const fail = message => { throw new Error(`${cmpId ? `${cmpId}: ` : ''}implementation.taskListGateBodyWaiver ${message}`); };
+  if (!waiver || typeof waiver !== 'object' || Array.isArray(waiver)) fail('はオブジェクトが必要です');
+  const unknown = Object.keys(waiver).filter(key => !['reason', 'checkRunId', 'statusId'].includes(key));
+  if (unknown.length) fail(`に未知のキーがあります（${unknown.join(', ')}）`);
+  if (typeof waiver.reason !== 'string' || !waiver.reason.trim()) fail('の reason が空です');
+  const ids = ['checkRunId', 'statusId'].filter(key => waiver[key] !== undefined);
+  if (ids.length !== 1) fail('は checkRunId（旧方式の check run）か statusId（commit status）のどちらか1つが必要です');
+  if (!Number.isSafeInteger(waiver[ids[0]]) || waiver[ids[0]] <= 0) fail(`の ${ids[0]} は正の整数が必要です`);
+  return true;
+}
+
+/**
+ * 理由が「PR の題・本文の CMP-ID の数」だけの Task-List PR Gate の failure を、証拠JSONの申告どおりに照合する（CMP-261229-2235）。
+ * 照合できたら summarizeImplementationChecks の waivedTaskListGateFailure に渡す {checkRunId} か {statusId} を返す。
+ * 照合できなければ例外にする（除かない）。申告した記録は次のすべてを満たす必要がある。
+ * - 公式の記録: check run は app github-actions・実装PRの head SHA・completed・failure、commit status は作成者 github-actions[bot]・failure。
+ * - マージ時点の最新: summarizeImplementationChecks が採る、マージ前に完了した同名（status は同じ context）の最新の1件そのもの。
+ * - 理由: check run は output.summary、status は description が、ゲートの書式どおりで理由が TASK_LIST_GATE_BODY_REASON に全文一致する。
+ * - 実装PRの記録: check run は summary の PR 番号、status は同じ run の公式 pending の説明の PR 番号が実装PRである。
+ * - 直前の公式の結果: 申告した記録より前の公式ゲートの結果（check run と status。取り消しと、理由が CMP-ID の数だけの failure は飛ばす）の最新が success。
+ *   CMP-ID の数は登録検査より前に判定されるので、先に出ていた登録の不合格を、本文の編集で CMP-ID の数の不合格に置き換えて隠させない。
+ * - 公式 run: 詳細の run が task-list-pr-gate.yml の main からの workflow_run で failure。最新試行のジョブで検査ステップが failure し、
+ *   記録の投稿ステップ（check run は開始と報告、status は結果の報告）が成功し、その時間内に記録が作られている。
+ * - 公式ジョブの理由: そのジョブの failure の annotation（core.setFailed の文言）が1件以上あり、すべて記録の理由と全文一致する。
+ *   記録（check run の output・status の説明）は別の workflow でも書けるが、公式ジョブの annotation は書けないので、理由をそこで確かめる。
+ */
+export async function verifyTaskListGateBodyWaiver({ waiver, checkRuns, statuses, repository, prNumber, headSha, mergedAt, getRun, listJobs, listAnnotations } = {}) {
+  validateTaskListGateBodyWaiverShape(waiver);
+  const fail = message => { throw new Error(`implementation.taskListGateBodyWaiver: ${message}`); };
+  const mergeTime = Date.parse(mergedAt ?? '');
+  if (Number.isNaN(mergeTime)) fail(`実装PRのmergedAtが欠落または不正です: ${mergedAt}`);
+  if (!/^[0-9a-f]{40}$/i.test(headSha ?? '') || !Number.isSafeInteger(prNumber) || prNumber <= 0) fail('実装PRの番号・head SHAが不正です');
+  if (!Array.isArray(checkRuns) || !Array.isArray(statuses)) fail('実装PRのcheck/status一覧を取得できません');
+  const runUrlPrefix = `https://github.com/${repository}/actions/runs/`;
+  const runIdPattern = '([1-9]\\d*)';
+  let record;
+  if (waiver.checkRunId !== undefined) {
+    const check = checkRuns.find(item => item?.id === waiver.checkRunId);
+    if (!check) fail(`check run ${waiver.checkRunId} が実装PRの head SHA にありません`);
+    const started = Date.parse(check.started_at ?? '');
+    const completed = Date.parse(check.completed_at ?? '');
+    if (check.name !== TASK_LIST_GATE_CHECK || check.app?.slug !== 'github-actions' || !Number.isSafeInteger(check.app.id)
+      || check.head_sha !== headSha || check.status !== 'completed' || check.conclusion !== 'failure'
+      || Number.isNaN(started) || Number.isNaN(completed) || started > completed || completed > mergeTime) {
+      fail(`check run ${waiver.checkRunId} が、実装PRの head SHA の公式 Task-List PR Gate のマージ前に完了した failure ではありません`);
+    }
+    let latest = null;
+    for (const item of checkRuns) {
+      if (item?.name !== TASK_LIST_GATE_CHECK) continue;
+      const time = parseTimestamp(item.completed_at, `check ${item.name}`);
+      if (time !== null && time <= mergeTime && isNewerCompletedCheck(latest, time, item.id)) latest = { completed: time, id: item.id };
+    }
+    if (latest?.id !== check.id) fail(`check run ${waiver.checkRunId} はマージ時点の最新の Task-List PR Gate ではありません`);
+    const summary = new RegExp(`^PR #${prNumber} の検査に失敗した。\\n\\n(.*)\\n\\n詳細: ${escapeRegExp(runUrlPrefix)}${runIdPattern}$`).exec(check.output?.summary ?? '');
+    if (!summary || !TASK_LIST_GATE_BODY_REASON.test(summary[1])) fail(`check run ${waiver.checkRunId} の不合格の理由が、PR の題・本文の CMP-ID の数だけではありません`);
+    const runId = Number(summary[2]);
+    if (check.details_url !== runUrlPrefix + summary[2] && check.details_url !== `https://github.com/${repository}/runs/${check.id}`) {
+      fail(`check run ${waiver.checkRunId} の詳細 URL が公式 run ${runId} と一致しません`);
+    }
+    record = { runId, reason: summary[1], time: completed, from: started, to: completed, steps: [['Start check run', started], ['Report check run', completed]], result: { checkRunId: check.id } };
+  } else {
+    const status = statuses.find(item => item?.id === waiver.statusId);
+    if (!status) fail(`status ${waiver.statusId} が実装PRの head SHA にありません`);
+    const created = Date.parse(status.created_at ?? '');
+    if (!isOfficialGateStatus(status) || status.state !== 'failure' || Number.isNaN(created) || created > mergeTime) {
+      fail(`status ${waiver.statusId} が、公式 Task-List PR Gate のマージ前に作られた failure ではありません`);
+    }
+    let latest = null;
+    for (const item of statuses) {
+      if (item?.context !== status.context) continue;
+      const time = parseTimestamp(item.created_at, `status ${item.context}`);
+      if (time === null || time > mergeTime) continue;
+      if (!latest || time > latest.time || (time === latest.time && (item.id ?? 0) > (latest.id ?? 0))) latest = { time, id: item.id };
+    }
+    if (latest?.id !== status.id) fail(`status ${waiver.statusId} はマージ時点の最新の Task-List PR Gate ではありません`);
+    const reason = /^不合格: (.*)$/.exec(status.description ?? '');
+    if (!reason || !TASK_LIST_GATE_BODY_REASON.test(reason[1])) fail(`status ${waiver.statusId} の不合格の理由が、PR の題・本文の CMP-ID の数だけではありません`);
+    const target = new RegExp(`^${escapeRegExp(runUrlPrefix)}${runIdPattern}$`).exec(status.target_url ?? '');
+    if (!target) fail(`status ${waiver.statusId} の target_url が公式 run を指していません`);
+    // 不合格の説明には PR 番号が無いので、同じ run の公式 pending の説明で実装PRの検査であることを確かめる。
+    const pendingDescription = `検査中: PR #${prNumber} の台帳登録・完了証拠を検査している`;
+    if (!statuses.some(item => isOfficialGateStatus(item) && item.state === 'pending' && item.target_url === status.target_url && item.description === pendingDescription)) {
+      fail(`status ${waiver.statusId} の run に、実装PR #${prNumber} を検査した公式 pending がありません`);
+    }
+    record = { runId: Number(target[1]), reason: reason[1], time: created, from: created, to: created, steps: [['Report result status', created]], result: { statusId: status.id } };
+  }
+  // 直前の公式の結果が success であること（取り消しと、理由が CMP-ID の数だけの failure は飛ばす）。同時刻に並んだものは、すべて success でなければ根拠にしない。
+  // success は実装PRの番号を含む合格の文言のときだけ根拠にする（同じ head SHA で開き直した別PRの合格では代えない）。
+  const checkReason = check => /^PR #\d+ の検査に失敗した。\n\n(.*)\n\n詳細: /.exec(check.output?.summary ?? '')?.[1];
+  const passedText = `PR #${prNumber} の台帳登録・完了証拠の検査に合格した`;
+  const attributed = (result, passed) => result === 'success' && !passed ? 'success-of-another-pr' : result;
+  const prior = [];
+  for (const item of checkRuns) {
+    if (item?.name !== TASK_LIST_GATE_CHECK || item.app?.slug !== 'github-actions' || item.head_sha !== headSha || item.status !== 'completed' || item.id === record.result.checkRunId) continue;
+    const time = parseTimestamp(item.completed_at, `check ${item.name}`);
+    if (time !== null && time <= record.time) prior.push({ time, result: attributed(item.conclusion, (item.output?.summary ?? '').startsWith(`${passedText}。`)), reason: checkReason(item) });
+  }
+  for (const item of statuses) {
+    if (!isOfficialGateStatus(item) || item.state === 'pending' || item.id === record.result.statusId) continue;
+    const time = parseTimestamp(item.created_at, `status ${item.context}`);
+    if (time !== null && time <= record.time) prior.push({ time, result: attributed(item.state, item.description === passedText), reason: /^不合格: (.*)$/.exec(item.description ?? '')?.[1] });
+  }
+  const basis = prior.filter(entry => !['cancelled', 'error'].includes(entry.result)
+    && !(entry.result === 'failure' && TASK_LIST_GATE_BODY_REASON.test(entry.reason ?? '')));
+  const basisTime = basis.reduce((latest, entry) => Math.max(latest, entry.time), Number.NEGATIVE_INFINITY);
+  if (basis.length === 0 || !basis.every(entry => entry.time !== basisTime || entry.result === 'success')) {
+    fail('申告した記録より前の公式 Task-List PR Gate の結果（取り消しと CMP-ID の数だけの不合格を除く）の最新が success ではありません');
+  }
+  if (typeof getRun !== 'function' || typeof listJobs !== 'function') fail('公式 run を取得できません');
+  const run = await getRun(record.runId);
+  if (run?.id !== record.runId || run.html_url !== runUrlPrefix + record.runId || run.repository?.full_name !== repository
+    || run.head_repository?.full_name !== repository || run.path !== TASK_LIST_GATE_WORKFLOW || run.head_branch !== 'main'
+    || run.event !== 'workflow_run' || !/^[a-f0-9]{40}$/.test(run.head_sha ?? '') || run.status !== 'completed' || run.conclusion !== 'failure'
+    || !(Date.parse(run.run_started_at) <= record.from && record.to <= Date.parse(run.updated_at))) {
+    fail(`run ${record.runId} が、記録の時間を含む main の公式 Task-List PR Gate の failure ではありません`);
+  }
+  if (typeof listAnnotations !== 'function') fail('公式ジョブの annotation を取得できません');
+  const jobs = await listJobs(record.runId);
+  const matched = Array.isArray(jobs) && jobs.find(job => job.run_id === record.runId && job.run_attempt === run.run_attempt && job.head_sha === run.head_sha
+    && job.name === 'Task-List PR Gate (evaluate)' && job.conclusion === 'failure'
+    && job.steps?.some(step => step.name === 'Validate registration and completion evidence' && step.conclusion === 'failure')
+    && record.steps.every(([name, time]) => gateJobStepContains(job, name, time)));
+  if (!matched) fail(`run ${record.runId} の最新試行に、検査ステップが failure し、記録を投稿したジョブがありません`);
+  const annotations = await listAnnotations(matched.id);
+  const failures = Array.isArray(annotations) ? annotations.filter(annotation => annotation?.annotation_level === 'failure') : [];
+  if (failures.length === 0 || !failures.every(annotation => annotation.message === record.reason)) {
+    fail(`run ${record.runId} の公式ジョブの failure の annotation が、記録の理由と一致しません`);
+  }
+  return record.result;
+}
+
+/**
  * 実装PRのマージ時点の世代だけで check/status を要約する。
  * 同じhead SHAから後で開かれた別PRのcheck（マージ後に開始）は無視する。
  * マージ時点で実行中だったcheck（マージ前に開始し、マージ後に完了）は実装PRの世代なので最終結果で判定し、
  * まだ未完了なら拒否する（merge queue ではPR自身のcheckの完了前にマージされうる。CMP-261204-1619）。
  * commit status は context ごとにマージ時点の最新1件を採る。公式の Task-List PR Gate がマージ時点で pending なら resolvePendingGateStatus で最終結果にする。
  */
-export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, waivedFailures = [], supersededTaskListGateChecks = new Set() } = {}) {
+export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, waivedFailures = [], supersededTaskListGateChecks = new Set(), waivedTaskListGateFailure = null } = {}) {
   const mergedTime = typeof mergedAt === 'string' ? Date.parse(mergedAt) : Number.NaN;
   if (Number.isNaN(mergedTime)) throw new Error(`実装PRのmergedAtが欠落または不正です: ${mergedAt}`);
   if (!Array.isArray(checkRuns) || !Array.isArray(statuses)) throw new Error('実装PRのcheck/status一覧を取得できません');
   if (!Array.isArray(waivedFailures)) throw new Error('waivedFailures は配列が必要です');
   // verifyBaseFailureWaivers で照合済みの (check名, check suite) の failure だけを 'waived' に置き換える（CMP-261207-0917）。
   // 名前が同じでも別の check suite（別 run）の failure や、failure 以外の結論（cancelled など）は置き換えない。
+  // verifyTaskListGateBodyWaiver で照合済みの Task-List PR Gate の failure（check run か status の ID 1件）だけを置き換える（CMP-261229-2235）。
+  const waivedGateId = kind => Number.isSafeInteger(waivedTaskListGateFailure?.[kind]) ? waivedTaskListGateFailure[kind] : null;
   const conclusionOf = (check) => check.conclusion === 'failure' && waivedFailures.some(waiver => waiver?.check === check.name && Number.isSafeInteger(waiver?.checkSuiteId) && check.check_suite?.id === waiver.checkSuiteId)
     ? 'waived'
-    : check.conclusion;
+    : check.conclusion === 'failure' && check.name === TASK_LIST_GATE_CHECK && check.id === waivedGateId('checkRunId')
+      ? TASK_LIST_GATE_BODY_WAIVED
+      : check.conclusion;
   const latestChecks = new Map();
   const inFlightChecks = [];
   for (const check of checkRuns) {
@@ -401,7 +548,8 @@ export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, w
     ...[...latestChecks.values()].map(check => String(check.conclusion)),
     ...inFlightChecks.filter(check => !isGateCancelledAfterSuccess(check)).map(check => String(check.conclusion)),
     ...[...latestStatuses.values()].map(({ state, status }) => state === 'pending' && isOfficialGateStatus(status)
-      ? resolvePendingGateStatus(status, statuses, checkRuns) : String(state)),
+      ? resolvePendingGateStatus(status, statuses, checkRuns)
+      : state === 'failure' && isOfficialGateStatus(status) && status.id === waivedGateId('statusId') ? TASK_LIST_GATE_BODY_WAIVED : String(state)),
   ];
   if (summary.length === 0) throw new Error('実装PRのマージ時点の世代のcheck/statusがありません');
   return summary;
@@ -631,6 +779,8 @@ export function validateEvidence(evidence, cmpId, options = {}) {
   }
   const declaresWaivers = evidence.implementation.baseFailureWaivers !== undefined;
   if (declaresWaivers) validateBaseFailureWaiversShape(evidence.implementation.baseFailureWaivers, cmpId);
+  const declaresGateBodyWaiver = evidence.implementation.taskListGateBodyWaiver !== undefined;
+  if (declaresGateBodyWaiver) validateTaskListGateBodyWaiverShape(evidence.implementation.taskListGateBodyWaiver, cmpId);
   if (!Array.isArray(evidence.acceptanceCriteria) || evidence.acceptanceCriteria.length === 0) throw new Error(`${cmpId}: acceptanceCriteriaは空にできません`);
   const acIds = new Set();
   for (const ac of evidence.acceptanceCriteria) {
@@ -686,7 +836,16 @@ export function validateEvidence(evidence, cmpId, options = {}) {
     if (implementation.sha !== evidence.implementation.sha) throw new Error(`${cmpId}: 実装PR head SHAが証拠JSONと一致しません`);
     // 'waived' は証拠JSONが baseFailureWaivers を宣言し、ゲートが verifyBaseFailureWaivers で照合できた failure だけに付く（CMP-261207-0917）。
     // 宣言が無い証拠では受け付けない。例外を使っても success は別に1つ以上必要。
-    const acceptableChecks = new Set(['success', 'skipped', 'neutral', ...(declaresWaivers ? ['waived'] : [])]);
+    // TASK_LIST_GATE_BODY_WAIVED は証拠JSONが taskListGateBodyWaiver を申告し、ゲートが verifyTaskListGateBodyWaiver で照合できた failure だけに付く（CMP-261229-2235）。
+    const acceptableChecks = new Set(['success', 'skipped', 'neutral', ...(declaresWaivers ? ['waived'] : []), ...(declaresGateBodyWaiver ? [TASK_LIST_GATE_BODY_WAIVED] : [])]);
+    // 申告した ID が、ゲートが照合した記録と同じであること（同じ実装PRを指す証拠が複数あっても、照合されない申告を通さない）。
+    if (declaresGateBodyWaiver) {
+      const declared = evidence.implementation.taskListGateBodyWaiver;
+      const verified = implementation.waivedTaskListGateFailure;
+      if (!verified || verified.checkRunId !== declared.checkRunId || verified.statusId !== declared.statusId) {
+        throw new Error(`${cmpId}: implementation.taskListGateBodyWaiver の記録が、ゲートの照合した記録と一致しません`);
+      }
+    }
     if (!Array.isArray(implementation.checks) || implementation.checks.length === 0 || !implementation.checks.includes('success') || implementation.checks.some(conclusion => !acceptableChecks.has(conclusion))) {
       throw new Error(`${cmpId}: 実装PR head SHAに失敗・未完了checkがあるか成功checkがありません`);
     }
@@ -793,9 +952,11 @@ async function cli() {
     }
   }
   const existingFiles = new Set();
+  const attemptedFiles = new Set();
   for (const value of Object.values(evidenceByPath)) {
     for (const ref of value ? evidenceReferences(value) : []) {
-      if (typeof ref === 'string' && !ref.startsWith('https://')) {
+      if (typeof ref === 'string' && !ref.startsWith('https://') && !attemptedFiles.has(ref)) {
+        attemptedFiles.add(ref);
         try { gitShow(headRef, ref); existingFiles.add(ref); } catch { /* validateEvidence reports absent refs */ }
       }
     }

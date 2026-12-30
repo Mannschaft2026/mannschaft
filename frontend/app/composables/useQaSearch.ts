@@ -1,4 +1,5 @@
 import type { ComputedRef, Ref } from 'vue'
+import { escapeHtml } from '~/utils/escapeHtml'
 
 /**
  * F12.6 Q&A クライアント側検索 composable。
@@ -18,16 +19,6 @@ export interface QaItem {
 // 正規表現のメタ文字をエスケープする
 function escapeRegExp(input: string): string {
   return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-// HTML 特殊文字をエスケープする（XSS 対策）
-function escapeHtml(input: string): string {
-  return input
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
 }
 
 // 全角半角・大文字小文字を無視するための正規化

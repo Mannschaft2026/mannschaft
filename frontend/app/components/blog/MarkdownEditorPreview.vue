@@ -22,12 +22,12 @@ defineExpose({ rootRef })
     <div class="preview-header flex items-center justify-between px-5 py-3">
       <div class="flex items-center gap-2">
         <span class="h-2 w-2 rounded-full bg-green-400" />
-        <span class="text-xs font-semibold text-green-600">プレビュー</span>
+        <span class="text-xs font-semibold text-green-600">{{ $t('markdown_editor.preview.title') }}</span>
       </div>
       <button
         type="button"
         class="close-btn flex h-6 w-6 items-center justify-center rounded-full text-xs text-surface-400 transition-all hover:bg-green-100 hover:text-green-700"
-        title="プレビューを閉じる"
+        :title="$t('markdown_editor.preview.close')"
         @click="$emit('close')"
       >
         <i class="pi pi-times" />
@@ -35,7 +35,7 @@ defineExpose({ rootRef })
     </div>
     <!-- html は呼び出し元で marked + sanitizeHtml により sanitize 済みである前提 -->
     <!-- eslint-disable-next-line vue/no-v-html -->
-    <div class="preview-content px-5 pb-8" v-html="html" />
+    <div class="preview-content user-html px-5 pb-8" v-html="html" />
   </div>
 </template>
 

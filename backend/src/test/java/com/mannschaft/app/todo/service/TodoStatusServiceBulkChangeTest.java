@@ -1,6 +1,9 @@
 package com.mannschaft.app.todo.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.todo.repository.TodoAssigneeRepository;
+import com.mannschaft.app.todo.policy.TodoAccessPolicy;
+import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.TodoStatus;
@@ -22,6 +25,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -39,7 +43,20 @@ class TodoStatusServiceBulkChangeTest {
     @Mock private MilestoneGateService milestoneGateService;
     @Mock private TodoStatusLabelService todoStatusLabelService;
     @Mock private TodoService todoService;
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate gate;
+    @Mock private TodoAssigneeRepository assigneeRepository;
+    @Mock private TodoAccessGuard todoAccessGuard;
     @InjectMocks private TodoStatusService service;
+
+    /** 一括変更の絞り込みは本物の窓口に任せる（所属の判定だけを差し替える）。 */
+    @org.junit.jupiter.api.BeforeEach
+    void setUpGuard() {
+        org.mockito.Mockito.lenient().when(gate.isScopeRegularMemberOrAbove(100L, 10L, "TEAM")).thenReturn(true);
+        TodoAccessGuard real = new TodoAccessGuard(todoRepository, assigneeRepository, null,
+                new TodoAccessPolicy(gate, assigneeRepository), gate);
+        when(todoAccessGuard.filterAuthorized(any(), any(), any(), any(), any())).thenAnswer(inv -> real.filterAuthorized(
+                inv.getArgument(0), inv.getArgument(1), inv.getArgument(2), inv.getArgument(3), inv.getArgument(4)));
+    }
 
     @Test
     void ロックなしは従来のdata配列と空のスキップ配列を返す() throws Exception {
@@ -122,7 +139,8 @@ class TodoStatusServiceBulkChangeTest {
 
     private BulkStatusChangeResponse change(List<Long> ids) {
         return service.bulkChangeStatus(TodoScopeType.TEAM, 10L,
-                new BulkStatusChangeRequest(ids, "IN_PROGRESS"), 100L);
+                new BulkStatusChangeRequest(ids, "IN_PROGRESS")
+                        .withMutationScope(new TodoMutationScope(TodoScopeType.TEAM, 10L, 0L)), 100L);
     }
 
     private TodoEntity todo(Long id, Long scopeId, boolean locked) {

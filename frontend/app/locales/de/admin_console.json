@@ -3,11 +3,13 @@
     "comingSoon": "Demnächst verfügbar",
     "team": {
       "title": "Team-Administrationskonsole",
-      "subtitle": "Verwalte Reservierungen, Budget, ausstehende Genehmigungen, Mitglieder und Einstellungen deines Teams an einem Ort"
+      "subtitle": "Verwalte Reservierungen, Budget, ausstehende Genehmigungen, Mitglieder und Einstellungen deines Teams an einem Ort",
+      "subtitle_closed": "Verwalte ausstehende Genehmigungen, Mitglieder und Einstellungen deines Teams an einem Ort"
     },
     "organization": {
       "title": "Organisations-Administrationskonsole",
-      "subtitle": "Verwalte Budget, Zahlungen, ausstehende Genehmigungen, Mitglieder und Einstellungen deiner Organisation an einem Ort"
+      "subtitle": "Verwalte Budget, Zahlungen, ausstehende Genehmigungen, Mitglieder und Einstellungen deiner Organisation an einem Ort",
+      "subtitle_closed": "Verwalte ausstehende Genehmigungen, Mitglieder und Einstellungen deiner Organisation an einem Ort"
     },
     "cards": {
       "teamAffiliation": {
@@ -24,7 +26,8 @@
       },
       "approvals": {
         "title": "Ausstehende Genehmigungen",
-        "desc": "Prüfe ausstehende Genehmigungen für Reservierungen, Schichten und Matching an einem Ort"
+        "desc": "Prüfe ausstehende Genehmigungen für Reservierungen, Schichten und Matching an einem Ort",
+        "desc_closed": "Prüfe ausstehende Genehmigungen, um die sich Administratoren kümmern müssen, an einem Ort"
       },
       "dashboard": {
         "title": "Admin-Dashboard",
@@ -185,7 +188,8 @@
       "delete": "Löschen",
       "cancel": "Abbrechen",
       "assignTitle": "Benutzer zuweisen: {name}",
-      "userId": "Benutzer-ID"
+      "userId": "Benutzer-ID",
+      "userIdInvalid": "Geben Sie die Benutzer-ID nur mit Ziffern ein (ganze Zahl ab 1)"
     },
     "personReports": {
     "destination": "Empfänger",
@@ -216,6 +220,7 @@
       "blocked": "Bereits gesperrt",
       "blockFailed": "Sperren fehlgeschlagen. Das Ergebnis wurde nicht geändert.",
       "blockAssignedAdminOnly": "Diese Person hat Berechtigungsgruppen-Zuweisungen. Daher kann nur ein Administrator dieses Teams bzw. dieser Organisation sie sperren.",
+      "blockHigherRole": "Diese Person ist auf derselben oder einer höheren Ebene als du. Daher kannst du sie nicht sperren.",
       "blockWarning": "Die Sperre entfernt die Person aus diesem Bereich.",
       "resolve": "Erledigen",
       "dismiss": "Ablehnen",

@@ -33,5 +33,26 @@
     "file": "advertising.json",
     "path": "advertising.teams_page.rate_simulator.prefecture_placeholder",
     "reason": "入力例の都道府県名は API に日本語のまま送られ、AdRateCardService.matchesCriteria が完全一致で照合するため（PR #3767）。訳文側は「日本語で入力する」旨を各言語で添えている"
+  },
+  {
+    "rule": "AC-3",
+    "lang": "zh",
+    "file": "prefecture.json",
+    "path": "prefecture.09",
+    "reason": "日本の県名（栃木县）の固有名詞。「栃」は簡体字中国語でもそのまま使う正しい表記で、GB2312 に収録されていないだけ"
+  },
+  {
+    "rule": "AC-3",
+    "lang": "zh",
+    "file": "prefecture.json",
+    "path": "prefecture.11",
+    "reason": "日本の県名（埼玉县）の固有名詞。「埼」は簡体字中国語でもそのまま使う正しい表記で、GB2312 に収録されていないだけ"
+  },
+  {
+    "rule": "AC-3",
+    "lang": "zh",
+    "file": "prefecture.json",
+    "path": "prefecture.15",
+    "reason": "日本の県名（新潟县）の固有名詞。「潟」は簡体字中国語でもそのまま使う正しい表記で、GB2312 に収録されていないだけ"
   }
 ]

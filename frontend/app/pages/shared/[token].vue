@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isMaintenanceRejection, SERVICE_READ_ONLY_CODE } from '~/utils/maintenance'
 import type { PublicSharedFileMeta } from '~/types/filesharing'
 
 /**
@@ -49,6 +50,12 @@ function handleAccessError(err: unknown, passwordSubmitted: boolean) {
     return
   }
   state.value = 'error'
+  // メンテナンスで開けないだけで、リンクが無いとは限らない
+  if (isMaintenanceRejection(err)) {
+    const code = (err as { data?: { error?: { code?: string } } }).data?.error?.code
+    errorKey.value = code === SERVICE_READ_ONLY_CODE ? 'maintenance_mode.banner.read_only' : 'maintenance_mode.screen.title'
+    return
+  }
   if (status === 404) errorKey.value = 'file_sharing.publicLink.errors.notFound'
   else if (status === 410) errorKey.value = 'file_sharing.publicLink.errors.expired'
   else errorKey.value = 'file_sharing.publicLink.errors.notFound'

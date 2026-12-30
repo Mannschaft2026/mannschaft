@@ -423,9 +423,9 @@ class ShiftScheduleFacadeTest {
                 assertCode(catchThrowable(op::run), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
             }
             verifyNoInteractions(reminderService);
-            verify(scheduleService, never()).updateSchedule(anyLong(), any());
-            verify(scheduleService, never()).deleteSchedule(anyLong(), anyLong());
-            verify(scheduleService, never()).transitionStatus(anyLong(), any(), anyLong());
+            verify(scheduleService, never()).updateSchedule(anyLong(), any(), anyLong(), anyLong());
+            verify(scheduleService, never()).deleteSchedule(anyLong(), anyLong(), anyLong(), anyLong());
+            verify(scheduleService, never()).transitionStatus(anyLong(), any(), anyLong(), anyLong(), anyLong());
             verify(scheduleService, never()).getScheduleSummary(anyLong());
             verify(scheduleService, never()).duplicateSchedule(anyLong(), anyLong(), anyLong(), anyLong());
         }
@@ -445,7 +445,7 @@ class ShiftScheduleFacadeTest {
                 assertCode(catchThrowable(op::run), CommonErrorCode.COMMON_002);
             }
             verifyNoInteractions(reminderService);
-            verify(scheduleService, never()).transitionStatus(anyLong(), any(), anyLong());
+            verify(scheduleService, never()).transitionStatus(anyLong(), any(), anyLong(), anyLong(), anyLong());
         }
 
         @Test
@@ -456,8 +456,8 @@ class ShiftScheduleFacadeTest {
             ShiftScheduleSummaryResponse summary = ShiftScheduleSummaryResponse.builder()
                     .scheduleId(SCHEDULE_ID).summaryByDate(List.of()).build();
             ManualRemindResponse remind = ManualRemindResponse.builder().scheduleId(SCHEDULE_ID).build();
-            given(scheduleService.updateSchedule(SCHEDULE_ID, updateReq)).willReturn(response);
-            given(scheduleService.transitionStatus(SCHEDULE_ID, "COLLECTING", USER_ID)).willReturn(response);
+            given(scheduleService.updateSchedule(SCHEDULE_ID, updateReq, TEAM_ID, 0L)).willReturn(response);
+            given(scheduleService.transitionStatus(SCHEDULE_ID, "COLLECTING", USER_ID, TEAM_ID, 0L)).willReturn(response);
             given(scheduleService.getScheduleSummary(SCHEDULE_ID)).willReturn(summary);
             given(scheduleService.duplicateSchedule(SCHEDULE_ID, USER_ID, TEAM_ID, 0L)).willReturn(response);
             given(reminderService.triggerManualReminder(SCHEDULE_ID, USER_ID)).willReturn(remind);
@@ -468,7 +468,7 @@ class ShiftScheduleFacadeTest {
             assertThat(facade.getScheduleSummary(SCHEDULE_ID, USER_ID)).isSameAs(summary);
             assertThat(facade.remindUnsubmitted(SCHEDULE_ID, USER_ID)).isSameAs(remind);
             assertThat(facade.duplicateSchedule(SCHEDULE_ID, USER_ID)).isSameAs(response);
-            verify(scheduleService).deleteSchedule(SCHEDULE_ID, USER_ID);
+            verify(scheduleService).deleteSchedule(SCHEDULE_ID, USER_ID, TEAM_ID, 0L);
         }
 
         @Test
@@ -482,10 +482,10 @@ class ShiftScheduleFacadeTest {
             ShiftScheduleResponse response = ShiftScheduleResponse.builder().id(SCHEDULE_ID).build();
             given(scheduleService.findSlotDateRange(SCHEDULE_ID)).willReturn(new ShiftSlotDateRange(from, to));
             given(publicationBudgetContextPort.load(TEAM_ID, from, to)).willReturn(context);
-            given(scheduleService.transitionStatus(SCHEDULE_ID, "PUBLISHED", USER_ID, context)).willReturn(response);
+            given(scheduleService.transitionStatus(SCHEDULE_ID, "PUBLISHED", USER_ID, context, TEAM_ID, 0L)).willReturn(response);
 
             assertThat(facade.transitionStatus(SCHEDULE_ID, "PUBLISHED", USER_ID)).isSameAs(response);
-            verify(scheduleService, never()).transitionStatus(anyLong(), any(), anyLong());
+            verify(scheduleService, never()).transitionStatus(anyLong(), any(), anyLong(), anyLong(), anyLong());
         }
 
         @Test
@@ -495,7 +495,7 @@ class ShiftScheduleFacadeTest {
             ShiftScheduleResponse response = ShiftScheduleResponse.builder().id(SCHEDULE_ID).build();
             given(scheduleService.findSlotDateRange(SCHEDULE_ID)).willReturn(new ShiftSlotDateRange(null, null));
             given(scheduleService.transitionStatus(SCHEDULE_ID, "PUBLISHED", USER_ID,
-                    ShiftPublicationBudgetContext.noSlots())).willReturn(response);
+                    ShiftPublicationBudgetContext.noSlots(), TEAM_ID, 0L)).willReturn(response);
 
             assertThat(facade.transitionStatus(SCHEDULE_ID, "PUBLISHED", USER_ID)).isSameAs(response);
             verifyNoInteractions(publicationBudgetContextPort);

@@ -321,6 +321,8 @@ const isScopeAdmin = computed(
 - スコープの割当を実際に持つ者は、SYSTEM_ADMIN かどうかに関係なく、その割当の権限で判定する。
 - 固定するテスト: `IncidentScopeContractIT`（`SystemAdminIsOutsider`）・`IncidentAccessGuardTest`。番人 `SysAdminBypassGuardTest` の基準線から 3 行を削った。
 
+**チャットへの適用（CMP-261227-2127）**: チャット（F04.2）の閲覧・存在秘匿の経路から SYSTEM_ADMIN の素通しを撤去した。チャンネルにもスコープにも属さない SYSTEM_ADMIN は、DM・非公開／公開チャンネル・イベントチャットの詳細・本文・検索・スレッド・投稿・自己参加・メンバー追加／除外／ロール変更で、部外者と同一の応答になる（`ChatChannelAccessGuard`・`EventScopeAccessGuard#isEventScopeMember`。非公開チームの親チーム上限も SYSTEM_ADMIN を免除しない）。固定するテストは `ChatExistenceConcealmentContractIT`。**未撤去（別課題）**: 許可型の 3 つ、モデレーション削除（`canModerateMessages`）・チャンネル管理（`requireChannelAdminAccess`。更新・削除・アーカイブ・グループ変換）・問い合わせ設定（`requireInquiryChannelAdmin`）は、SYSTEM_ADMIN を引き続き許可する。
+
 **CMP-260930-0233 への適用**: 駐車場情報もこの方針に従い、SYSTEM_ADMIN 単独で全組織を閲覧する経路は認めない。この仕様判断は決着したが、実装・検証・戦役完了を意味しない。
 
 **運営アカウントは専用、テナントに所属しない（2026-11-26 マスター決定・所属禁止を実装）**: 運営（SYSTEM_ADMIN）は運営専用アカウントを使い、個人アカウントとの併用はしない。運営アカウントはチーム・組織・委員会・村に所属せず、サポーター（フォロー）にも、タイムライン上の個人フォローにもならない。停止中・非 ACTIVE の運営アカウントも対象とする（状態を問わず SYSTEM_ADMIN ロールを持つかで判定する）。所属行を作る全経路と、運営アカウント宛ての招待・参加申請・移管申し出を作る全経路は、`PlatformAccountAffiliationPolicy`（`role.service`）を通して `MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN`（403）で拒否する。経路の網羅表は [platform_account_affiliation_inventory.md](platform_account_affiliation_inventory.md)、番人は `PlatformAccountAffiliationPolicyGuardTest`（生成シンクを持つファイルが Policy を呼ぶことを CI で固定）。**唯一の例外（公式村だけ）**: 公式村（`OFFICIAL`）に限り、運営アカウントが村の作成者として村長（HEADMAN）に所属することを許す（村作成申請の作成時の所属のみ。公式村は運営が認定・運営する村であり、運営が村長として運用する必要があるため。マスター決定 2026-11-26）。例外は作成時の作成者所属に限り、運営アカウントが他の村や他の経路（招待受諾・参加申請・承認など）で所属すること、通常村（`COMMUNITY`）を作成して村長になることは引き続き 403。Policy の `assertAffiliatableAsOfficialVillageCreator` が唯一の入口で、点検 SQL も公式村の作成者としての村長所属は 0 件判定から除く。除外（運営によるプロビジョニング作成・チームの組織加盟など所属を作らない経路）は同表に理由付きで記録する。既に所属行を持つ運営アカウントの点検は同表「点検 SQL」を参照。
@@ -334,27 +336,57 @@ const isScopeAdmin = computed(
 
 **記録時点の状態と範囲**: 2026-11-15 時点は方針の記録のみだった（2026-12-11 の運用管理専用の決定も main では方針の記録のみ）。2026-11-27 の戦役 Z-A PR3 で共通の素通し点 1〜3（`ScopeConcealingAccessGate`・`AccessGuard`・`DefaultAccessControlService.resolveEffectiveRole`）の SYSTEM_ADMIN 短絡を撤去した（PLATFORM は誰にとっても無権限。運営権限はロール階層に載せず `checkSystemAdmin` で判定する）。あわせて、運営（SYSTEM_ADMIN）によるテナントの FAQ 設定・公開設定・サポーター名の開示設定（`/api/v1/admin/{teams,organizations}/{id}/faqs`・`public-settings`・`supporter-name-disclosure`）は近道撤去により 403 となり、運営画面からの導線を廃止した（マスター決定。サポーターの名前開示も運営からは触れない）。2026-11-27 の戦役 Z-A PR4 で共通点 4〜7（`UserScopeRoleSnapshot` の6判定・可視性 Resolver・publicview の閲覧者判定と有料記事ゲート・dashboard `RoleResolver`）の短絡と、Repository への isSystemAdmin 引数（活動記録・求人・大会の一覧）を撤去した。運営アカウントは、テナントの DRAFT・ARCHIVED・CANCELLED・メンバー限定の内容を見られず、有料記事も課金結果に従う（本文の確認は Z-B の代理閲覧で行う）。**ARCHIVED の閲覧者はマスター決定（2026-11-27）どおり、著者本人（PERSONAL か、そのスコープに今も所属）またはスコープの DEPUTY_ADMIN 以上だけ**で、スコープを抜けた著者は自分の記事も見られない（拒否は不在と同じ応答）。一覧の SQL（大会・求人の CANCELLED/ARCHIVED）も同じ規則に揃えた。2026-11-27 の戦役 Z-A PR5 で**ロール表示は実ロールのみ**にした（`MeController` の `/me/teams`・`/me/organizations` は `SYSTEM_ADMIN` を返さない。組織一覧（`/me/organizations`）では停止中の利用者は MEMBER に落ちる。`/me/teams` の snapshot は利用者の状態を見ないので、停止中でも実ロールのまま＝従来どおり。FE は `RoleName` 型・`useRoleAccess`・ストアの管理者判定・`BaseSidebar`・`AdminSettingsHub` などから SYSTEM_ADMIN 前提を削除し、サイドバーのメンバー判定は実ロールの列挙で行う＝未知の値はメンバー扱いにしない）。運営コンソール（`/system-admin`）の導線・`useAuthStore`・`useAppNavGroups` の拒否型は残す。2026-12-01 の戦役 Z-C 第1陣（CMP-261127-1709）で、**データに届く個別サービスの直書き素通し**を除去した（ファイル共有のダウンロード禁止・最低可視ロール、組織の紹介ページ・メンバーのサブタブ公開設定、大会連絡スペース（投稿・公開設定・一覧）、予定（作成・編集・削除・出欠の管理と閲覧）、シフト自動割当の run、物件工事パッケージの可視性・金額・編集可否、募集の存在の開示（下書き・書込・テンプレート）、到達しない `ViewerRole.SYSTEM_ADMIN`・`ViewerStatus.SYSTEM_ADMIN` の列挙値、ブログ編集画面の管理者レビューパネル）。運営アカウントは所属が無いので、これらは部外者と同じ応答（不在 404、または各ドメインの既存の拒否）になる。運営によるテナントの公開設定の書換は廃止した（チーム・組織の管理者が行う）。番人 SysAdminBypassGuardTest・G2 の基準線はその分だけ引き下げた。**維持したもの**: `TeamController.restoreTeam` の `checkSystemAdmin`（削除済みチームの復元は運営業務）。CMP-260902-0059 の「復元後の孤児の予定」は、マスター決定により**チームの管理者が掃除する**。運営が既存の予定 API で掃除する経路は近道の除去で止まった。残る直書きの除去（データに届かない参照・拒否型の整理・公開コメントの運営削除など）は Z-C の後続の陣と Z-A PR6 で扱う。
 
+**本人の承認がある場合に限る例外（代理閲覧・F10.9 / 2026-11-26 マスター決定）**: 上記「新たな例外機能・バイパスを追加しない」の例外として、**代理される本人の承認がある場合に限り**、運営専用アカウントが本人の視点でその画面を**閲覧のみ**できる。これは SYSTEM_ADMIN の権限で業務情報へ入る経路ではなく、本人が自分の意思で一時的に画面を見せる仕組みである。
+
+- 運営は運営専用アカウントを使う（チーム・組織等に所属しない。個人アカウントとの併用は禁止）。所属している運営アカウントは依頼も開始もできない（`SUPPORT_ACCESS_010`）。
+- 運営は依頼時に理由（10〜1000字）を入力する。依頼は本人へ通知され、72時間で失効する。依頼理由は本人にプレーンテキストで表示する。
+- 本人の許可は**再認証（パスワードまたはパスキー）が必須**で、メールのワンクリックでは許可できない。許可の有効期限は許可から**24時間で固定**（延長不可）。本人はいつでも取り消せる。未成年・後見下の利用者は、本人と保護者の**両方の承認**で初めて有効になる。
+- 代理中は**閲覧のみ**（書換・投稿・削除・送信は不可）。ダウンロード（署名 URL）・CSV/PDF 等の書き出し、認証系・決済系、承認依頼・許可の操作（自己許可の抜け道）、運営 API は代理中に使えない。権限は本人のロールだけで、運営者の SYSTEM_ADMIN 権限は引き継がない。
+- 閲覧の開始・終了・各リクエストは記録され、本人も設定画面で閲覧できる（保存1年。依頼・許可は3年）。遷移はすべて監査ログに残る（actor=運営者）。
+- 旧「管理者変身」（承認なし・書換可・権限を引き継ぐ）は本機能に置き換えて廃止した。詳細は [F10.9 サポート閲覧](../features/F10.9_support_access.md)。
+- 番人 `SysAdminBypassGuardTest` の扱い（2026-12-15 マスター承認）: 本機能の入口確認・拒否型の SYSTEM_ADMIN 判定を持つ 4 クラス（`SupportAccessFilter`・`SupportAccessGrantService`・`SupportAccessGrantValidator`・`SupportAccessUserDirectoryAdapter`）は、基準線ではなく **allowlist（`backend/src/test/resources/sysadmin_bypass/allowlist.txt`）に理由付きで載せた恒久例外**とする。いずれも「運営者が SYSTEM_ADMIN であること（入口確認）」「対象者・保護者が運営アカウントでないこと（拒否型）」の判定とその材料の取得だけで、本人の明示許可（取り消し可・監査記録あり）なしにチーム・組織のデータへ入る分岐ではない。旧 `AdminImpersonationFilter` の基準線行は、同クラスの廃止に伴い削除した（縮小のみ）。
+
+### 3.6.1 除名・降格・ブロックの可否（規則 B。CMP-261225-1332・2026-12-25 マスター裁定）
+
+副管理者（DEPUTY_ADMIN）は、管理者（ADMIN）と、自分以外の副管理者を、**除名も降格もできない**。チーム・組織とも同じで、判定は `RoleService#requireActorMayRevokePrivilegedTarget` の 1 か所（除名 `removeMember`・ロール変更 `changeRole`・既存ロールの上書き付与 `assignRole` の 3 経路。チーム・組織の PATCH／DELETE と旧管理画面の `PATCH /api/v1/admin/dashboard/users/{userId}/role` はすべてここを通る）。拒否は 403 `ROLE_022`（「管理者・副管理者の除名・降格は、管理者だけが行えます」）。副管理者はメンバー一覧で対象とそのロールを見られるので、存在を隠す 404 にはしない。是正前は除名が対象のロールを見ておらず、ADMIN が 2 人いると副管理者がもう 1 人の ADMIN を除名でき（204）、1 人のときは 409 `ROLE_004` で止まって ADMIN の人数が漏れていた。
+
+| 操作者 ＼ 対象 | ADMIN（別人） | DEPUTY_ADMIN（別人） | 一般（MEMBER・GUEST・SUPPORTER） | 自分自身 |
+|---|---|---|---|---|
+| ADMIN | 除名: 可（最後の管理者は 409 `ROLE_004`）／降格: 可（同）／ブロック: 不可（403 `ROLE_005`。今回は変えない） | 除名・降格・ブロック: 可 | 除名・降格・ブロック: 可 | 降格・除名: 可（最後の管理者は 409 `ROLE_004`）／自主退会: 可（同） |
+| DEPUTY_ADMIN | 除名・降格: 不可（403 `ROLE_022`）／ブロック: 不可（403 `ROLE_005`） | 除名・降格: 不可（403 `ROLE_022`）／ブロック: 不可（403 `ROLE_005`） | 除名・降格・ブロック: 可（MEMBER→DEPUTY_ADMIN の昇格も可。別の戦役 CMP-261212-1112 で扱う） | 降格・除名・自主退会: 可（退会と同じ扱い） |
+| MEMBER・部外者・他テナントの ADMIN・所属の無い SYSTEM_ADMIN | 403 `COMMON_002` | 403 `COMMON_002` | 403 `COMMON_002` | 自主退会だけ可 |
+
+- **判定の順**（除名・ロール変更）: 操作者の認可（部外者・他テナントは 403 `COMMON_002`）→ 変更先のロールの存在（404 `ROLE_001`）→ ADMIN への昇格の拒否（403 `COMMON_002`。対象を守る判定とは別の責務で、規則 B より先）→ 対象の在籍（除名は user_roles 行が無ければ 404 `ROLE_001`）→ **割当を持つ対象は 403 `ROLE_021` を優先**（CMP-261211-1354。ADMIN の対象でも同じ）→ **規則 B（403 `ROLE_022`）** → 公開範囲の関所（TEAM の GUEST・SUPPORTER への変更は 403 `TEAM_073`）・閉鎖（403 `FEATURE_GATE_001`）→ 最後の管理者（409 `ROLE_004`）。規則 B は最後の管理者の判定より前に置き、副管理者に ADMIN の人数を漏らさない。
+- **自分自身**: 自分の降格・管理操作による自分の除名・自主退会（`DELETE /{teams|organizations}/{slug}/me`）は規則 B の対象外（退会と同じ扱い）。自分の ADMIN への昇格は従来どおり 403 `COMMON_002`。割当を持つ副管理者の自分の降格は従来どおり 403 `ROLE_021`（割当は ADMIN だけが外せる）。
+- **assignRole**: 既存のロール行が ADMIN・別の DEPUTY_ADMIN なら上書きは 403 `ROLE_022`。新しく付ける場合・在籍だけ（user_roles 行なし）の場合は対象外。
+- **SYSTEM_ADMIN**: 見分ける分岐を新しく足さない（`sysadmin_bypass/baseline.txt` は増やさない）。兼任は §3.6 のとおり運用上発生しない前提で（所属は全経路で禁止）、兼任向けの分岐を新設しない。仮に user_roles にスコープのロールが残っていても、そのスコープのロールで判定する（兼任の ADMIN は ADMIN として、兼任の DEPUTY_ADMIN は DEPUTY_ADMIN として。SYSTEM_ADMIN であることは判定に使わない）。割当を持つ対象への操作が兼任時に `COMMON_002` になる既存の契約は変えない。サポート用アクセス（F10.9）の代理中も本人のロールで判定し、代理中は閲覧のみなので除名・降格・ブロックはできない。
+- **変えないこと**: ADMIN 同士の扱い（除名はできるがブロックはできない）、DEPUTY_ADMIN による MEMBER→DEPUTY_ADMIN の昇格（CMP-261212-1112）、管理者の移管（打診・承諾・退会時の強制委譲）。
+- **画面**（`MemberTable.vue`。チーム・組織のメンバー一覧）: 副管理者の画面（呼び出し元が渡す `canManageAssignedMembers`＝`canGrantAdminOnlyPermissions` が false）では、管理者の行と自分以外の副管理者の行に除名（ごみ箱）とロールの選択を出さず、一覧の上に「管理者・副管理者の除名・ロール変更は、管理者だけができます」と注記する（割当の注記 `assigned_admin_only` と同じ形で並べる）。自分の行は今のまま出す（自分かどうかは認証ストアの利用者 ID で見る。行ごとの API は呼ばない）。管理者の画面は変えない。拒否の理由は `ROLE_021`・`ROLE_022`・`ROLE_004`（409）・`ROLE_005` を文で出し、一覧を取り直す。通報の管理（`PersonReportAdmin.vue`）のブロックも `ROLE_005` の理由を出して確認ダイアログを閉じる。固定するテスト: `MemberTable.peerAdminOnly.spec.ts`・`PersonReportAdmin.spec.ts`。
+- 固定するテスト: `DeputyCannotRemovePeersContractIT`（チーム・組織 × 管理者 1 人／2 人 × 除名・降格・上書き・旧管理画面・公開範囲・自分自身・兼任）・`PermissionGroupAdminOnlyMutationContractIT`・`RoleAdminGrantAuthzContractIT`・`RoleServiceTest`。
+
 ### 3.7 テナント管理画面 4 系統（フィードバック・ダッシュボード・権限グループ・MEMBER 既定権限）の最低ロール（CMP-261121-2126）
 
-`/api/v1/admin/**` のうちテナント（チーム・組織）単位で動く 4 系統の最低ロールを次のとおり定める。強制は Controller／Service 内の `AccessControlService`（`checkAdminOrAbove`・`checkScopeAdminOnly`）で行う（`@PreAuthorize` ではなく明示呼出。認可番人 `AuthzControllerGuardArchTest` の白名簿・`@AuthorizedInService` の対象）。
+`/api/v1/admin/**` のうちテナント（チーム・組織）単位で動く 4 系統の最低ロールを次のとおり定める。強制は Controller／Service 内の `AccessControlService`（`checkAdminOrAbove`・`checkScopeAdminOnly`）と、フィードバックでは `ScopeContentAccessGate` で行う（`@PreAuthorize` ではなく明示呼出。認可番人 `AuthzControllerGuardArchTest` の白名簿・`@AuthorizedInService` の対象）。
 
 | 系統 | エンドポイント | 最低ロール | 権限なし・越境時の応答 |
 |---|---|---|---|
-| フィードバック | `GET /admin/feedbacks`（scopeType・scopeId 指定） | 対象スコープの ADMIN または DEPUTY_ADMIN | 403 |
-| フィードバック | `PATCH /admin/feedbacks/{id}/respond`・`/status`（ID のみ） | 同上（フィードバックの所属スコープで判定） | 404（存在を隠す） |
-| フィードバック（投票） | `POST /feedbacks/{id}/votes`（ID のみ） | その意見を見られる人。TEAM / ORGANIZATION 宛ては投稿者本人・対象スコープの ADMIN / DEPUTY_ADMIN・公開回答付きなら在籍メンバー（SUPPORTER を含む。`memberships` 判定）。GENERAL 宛ては投稿者本人・SYSTEM_ADMIN・公開回答付きなら認証済みの全員。SYSTEM_ADMIN は TEAM / ORGANIZATION 宛てでは部外者と同じ（§3.6） | 404 `ADMIN_FB_003`（不在と同一の本文。重複投票の 409 より先に判定する） |
+| フィードバック | `GET /admin/feedbacks`（scopeType・scopeId 指定） | 対象スコープの ADMIN または DEPUTY_ADMIN。非公開チームでは在籍も要る（下記「フィードバックと元管理者」） | 403 |
+| フィードバック | `PATCH /admin/feedbacks/{id}/respond`・`/status`（ID のみ） | 同上（フィードバックの所属スコープで判定） | 404 `ADMIN_FB_003`（不在と同一の本文） |
+| フィードバック（投票） | `POST /feedbacks/{id}/votes`（ID のみ） | その意見を見られる人。TEAM / ORGANIZATION 宛ては投稿者本人・対象スコープの ADMIN / DEPUTY_ADMIN（非公開チームでは在籍も要る）・公開回答付きなら在籍メンバー（SUPPORTER を含む。`memberships` 判定）。GENERAL 宛ては投稿者本人・SYSTEM_ADMIN・公開回答付きなら認証済みの全員。SYSTEM_ADMIN は TEAM / ORGANIZATION 宛てでは部外者と同じ（§3.6） | 404 `ADMIN_FB_003`（不在と同一の本文。重複投票の 409 より先に判定する） |
 | フィードバック（投票の取消） | `DELETE /feedbacks/{id}/votes`（ID のみ） | 自分の票を持つ本人（脱退後・見られなくなった後も可） | 404 `ADMIN_FB_006`（票が無ければ意見の有無によらず同一） |
 | フィードバック（運営宛て） | `PATCH /system-admin/feedbacks/{id}/respond`・`/status`（ID のみ） | SYSTEM_ADMIN。対象は GENERAL（`scope_id` が NULL）宛てだけ | SYSTEM_ADMIN 以外は 403。TEAM / ORGANIZATION 宛ての ID は 404 `ADMIN_FB_003`（不在と同一の本文） |
+| フィードバック（自分の投稿） | `GET /feedbacks/me` | 認証済みの本人 | サポート閲覧（F10.9）中は匿名・記名を問わず 403 `SUPPORT_ACCESS_004` |
 | ダッシュボード | `GET /admin/dashboard`・`/users`、`PATCH /admin/dashboard/users/{userId}/role` | 対象スコープの ADMIN または DEPUTY_ADMIN | 403 |
 | 権限グループ | `GET /admin/permission-groups` | 対象スコープの ADMIN または DEPUTY_ADMIN | 403 |
 | 権限グループ | `POST /admin/permission-groups`、`assign`・`unassign` | 対象スコープの ADMIN のみ（DEPUTY_ADMIN は不可。SYSTEM_ADMIN 兼任者も不可。CMP-261211-1354） | 403（`assign`・`unassign` で別スコープの権限グループ ID を指す場合は不在と同一の 404 `ROLE_006`。陣 A4-7 T3a で `unassign` も ID を検証し、指定したグループだけを外す差分操作にした） |
 | 権限グループ | `PUT`・`DELETE /{id}`、`POST /{id}/duplicate` | グループの所属スコープの ADMIN のみ（CMP-261211-1354。権限名を問わない） | ADMIN/DEPUTY_ADMIN でない者（他テナント・一般メンバー）の実在 ID は不在 ID と同一の 404 `ROLE_006`（status・error.code・message が一致）。同スコープの DEPUTY_ADMIN は 403 |
 | MEMBER 既定権限 | `GET`・`PUT /admin/member-permissions` | 対象スコープの ADMIN のみ（DEPUTY_ADMIN は不可。SYSTEM_ADMIN を併有するチーム ADMIN も不可。下記「MEMBER 既定権限の SYSTEM_ADMIN 併有」参照）（仕様確定） | 403 |
 
+- フィードバックと元管理者（CMP-261228-0549・2026-12-29 マスター承認）: 非公開チームで在籍（`memberships`）を失い `user_roles` の ADMIN / DEPUTY_ADMIN だけが残った元管理者は、一覧・回答・状態変更・投票とも部外者と同じ応答にする（`ScopeContentAccessGate#checkScopeAdminOrAboveContentAccess`・`#isScopeAdminOrAboveWithoutExemption`。F00 §20.2 規則 9）。公開チーム・組織は従来どおり。例外として、非公開チームの ADMIN / DEPUTY_ADMIN ロールが残る SYSTEM_ADMIN は、読み取りの一覧だけ従来どおり通る（F00 §20.2 規則 6。回答・状態変更・投票には免除が無い。§3.6 のとおり、この兼任は運用上発生しない前提）。固定: `FeedbackVisibilityContractIT`。
 - 判断の根拠: 権限グループ・MEMBER 既定権限は「誰が何をできるか」の設計そのもので、昇格の足場になるため、閲覧は ADMIN・DEPUTY_ADMIN、変更（作成・更新・複製・削除・割当）は ADMIN のみとした（CMP-261211-1354。DEPUTY_ADMIN が自分へ権限を付与できた穴の根治。§3.6「権限グループへの適用」）。MEMBER 既定権限は天井の範囲内で全メンバーの権限を変えるため ADMIN 限定（`checkScopeAdminOnly`、既存実装を維持）。
 - 権限グループの `PUT`・`DELETE`・`duplicate` は、グループが他テナントのものか不在かを応答から区別させない（§3.3.2 の存在秘匿。`PermissionGroupService#concealUnlessScopeAdmin` が不在時と同じ `ROLE_006` を返す。`ScopeConcealingAccessGate` は、SYSTEM_ADMIN 素通しが §3.6 に反し、在籍判定が `@Transactional` 層から membership ドメインへ届いて D-3T 番人に違反するため使わない。チームロールの無い SYSTEM_ADMIN も他の部外者と同じ 404 になる）。同スコープの一般メンバーへの応答も 404 `ROLE_006` とし、これをマスター裁可（2026-12-02）による確定仕様とする（Gate のような在籍者 403 の作り分けはしない）。他テナントの実在 ID に 403 を返すと、ID の総当たりで他テナントのグループの実在が割れるため（マスター裁可 2026-12-02）。
 - MEMBER 既定権限の SYSTEM_ADMIN 併有: `checkScopeAdminOnly` は SYSTEM_ADMIN を監査 read-only として扱い、チーム ADMIN でも SYSTEM_ADMIN を併有する操作者を拒否する（`DefaultAccessControlService#canActAsScopeAdminOnly`）。SYSTEM_ADMIN はシステム管理専用アカウントで通常作業をしないため、併有者の拒否を仕様として確定する（マスター裁可 2026-12-02）。
-- 併有拒否の適用範囲: MEMBER 既定権限（`/admin/member-permissions`、`checkScopeAdminOnly`）と、権限グループの変更（作成・更新・複製・削除・割当。CMP-261211-1354 以降は権限名を問わず `checkScopeAdminOnly`）に適用する。権限グループの閲覧・ダッシュボード・フィードバック等の `isAdminOrAbove`／`checkAdminOrAbove` 系の判定は、CMP-260920-1043 による現行判定のままとし、本項で変えない。
+- 併有拒否の適用範囲: MEMBER 既定権限（`/admin/member-permissions`、`checkScopeAdminOnly`）と、権限グループの変更（作成・更新・複製・削除・割当。CMP-261211-1354 以降は権限名を問わず `checkScopeAdminOnly`）に適用する。権限グループの閲覧・ダッシュボード等の `isAdminOrAbove`／`checkAdminOrAbove` 系の判定は、CMP-260920-1043 による現行判定のままとし、本項で変えない。
 - 認可はリクエスト検証より前に効かせる。ただし scopeType が不正値・必須パラメータ欠落・`@Valid` 違反は認可対象を決められないため 400 のまま（権限の有無とは無関係な入力不備）。
 - 権限なしで 400 に見える既知の原因: 管理画面の FE が scopeType・scopeId を付けずに `/admin/permission-groups` 等を呼ぶと、BE の必須パラメータ欠落で 400 になる（認可の欠落ではない）。FE 側の修正課題。
 - 試験: `AdminScopeControllersAuthzContractIT`（権限あり・権限なし・他テナント・未認証を実フィルタで網羅）。SYSTEM_ADMIN の素通しは本項で追加しない（§3.6）。
@@ -659,6 +691,8 @@ tournament ドメインに `TournamentContactAccessService` を新設し、read�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-29 | §3.7 のフィードバックを更新（CMP-261228-0549）。非公開チームの在籍の無い元管理者を部外者と同じ扱いにし、サポート閲覧中は `GET /feedbacks/me` を断る |
+| 2026-12-25 | §3.6.1 を新設（CMP-261225-1332、マスター裁定「規則 B」）。副管理者は ADMIN と自分以外の副管理者を除名・降格できない（403 `ROLE_022`）。チーム・組織共通で `RoleService` の 1 か所で判定し、従来の ADMIN の降格の拒否（`COMMON_002`）も `ROLE_022` にそろえた。誰が誰を除名・降格・ブロックできるかの表と判定の順を記載。 |
 | 2026-12-25 | §3.6 に「インシデントへの適用」を追記（CMP-261225-1240）。インシデントの一覧・詳細・コメントと、カテゴリ・保守予定の一覧から SYSTEM_ADMIN の素通しを撤去し、部外者と同一の応答にした。 |
 | 2026-12-24 | §3.6 に「お知らせへの適用」（CMP-261224-0723）を追加 |
 | 2026-12-23 | 担当スタッフの権限（`SERVE_AS_STAFF`）の付与者を、権限グループの規則（CMP-261211-1354。含む権限にかかわらず ADMIN だけ）に揃えた（マスター裁定。裁定 A「DEPUTY_ADMIN も割り当てられる」を置き換え）。 |
@@ -669,6 +703,7 @@ tournament ドメインに `TournamentContactAccessService` を新設し、read�
 | 2026-12-02 | §3.7 を新設（テナント管理画面 4 系統の最低ロール）。マスター裁可により、(1) 権限グループの `PUT`・`DELETE`・`duplicate` で同スコープの一般メンバーへの応答も不在と同じ 404 `ROLE_006` とすること、(2) SYSTEM_ADMIN を併有するチーム ADMIN を MEMBER 既定権限で拒否すること（SYSTEM_ADMIN はシステム管理専用アカウントで通常作業をしない）を確定仕様とした。 |
 | 2026-11-27 | §3.5・§3.6 にロール表示の実ロール化を反映（戦役 Z-A PR5）。BE の `/me/teams`・`/me/organizations` は SYSTEM_ADMIN を返さない。FE の SYSTEM_ADMIN 前提の分岐を削除し、番人 G2 の基準線を引き下げた。 |
 | 2026-11-27 | §3.3.1・§3.5・§3.6 に共通の素通し点 4〜7 の SYSTEM_ADMIN 短絡撤去を反映（戦役 Z-A PR4）。ARCHIVED の閲覧者を「著者本人（PERSONAL か所属中）またはスコープの DEPUTY_ADMIN 以上」に変更（マスター決定）。大会・求人の一覧 SQL も同規則。有料記事は運営アカウントも課金結果に従う。 |
+| 2026-11-26 | §3.6 に「本人の承認がある場合に限る例外（代理閲覧・F10.9）」を追記（運営専用アカウント・本人の再認証つき許可・24時間・閲覧のみ・記録）。 |
 | 2026-11-27 | §3.6 の所属禁止の判定をドメイン境界に合わせた（戦役 Z-A PR2）。他ドメインの取引の中では user_roles を読まず、Controller 等が取引の外で `PlatformAccountAffiliationPolicy.judge` し、取引の中は判定結果だけを確かめる（番人 D-3T）。詳細は [platform_account_affiliation_inventory.md](platform_account_affiliation_inventory.md)。 |
 | 2026-11-26 | §3.6 の運営アカウント所属禁止に「公式村の作成者としての村長所属だけは例外」を追記（戦役 Z-A PR2、マスター決定）。招待・打診の宛先判定は認可の後へ移した（宛先が運営アカウントかどうかを認可の無い者へ漏らさない）。 |
 | 2026-11-26 | §3.6 に「運営アカウントは専用、テナントに所属しない」を追記（戦役 Z-A PR2）。運営アカウントのチーム・組織・委員会・村・サポーター・個人フォローへの所属を全経路で禁止し、`PlatformAccountAffiliationPolicy` に一元化した。 |

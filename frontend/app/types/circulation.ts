@@ -22,6 +22,8 @@ export interface CirculationDocumentListItem {
   stampedCount: number
   createdAt: string
   updatedAt: string
+  /** 添付の件数（BE `DocumentResponse.attachmentCount`）。 */
+  attachmentCount?: number | null
 }
 
 /**
@@ -63,6 +65,15 @@ export interface CirculationAttachment {
   fileSize: number | null
   mimeType: string | null
   createdAt: string
+}
+
+/**
+ * 回覧添付の保存用 URL（`GET /api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url`）。
+ * downloadUrl は短命の署名付き URL のため、保持・ログ出力をしない。
+ */
+export interface CirculationAttachmentDownloadUrl {
+  downloadUrl: string
+  expiresInSeconds: number
 }
 
 export interface CirculationResponse {
@@ -183,12 +194,12 @@ export interface AddRecipientsRequest {
   }>
 }
 
+/** BE `CreateAttachmentRequest` に一致。fileKey は presign の応答をそのまま渡す。 */
 export interface CreateAttachmentRequest {
-  attachmentType: string
-  fileKey?: string
-  originalFilename?: string
-  fileSize?: number
-  mimeType?: string
+  fileKey: string
+  originalFilename: string
+  fileSize: number
+  mimeType: string
 }
 
 /**

@@ -34,6 +34,10 @@ import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -70,7 +74,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 「登録イベント未発行」は {@code @RecordApplicationEvents} で publish 自体の有無を検証する。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
-@Transactional
+@Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
 @RecordApplicationEvents
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261010-2226 資格API 存在オラクル契約（不在と越境の完全一致）")
@@ -104,6 +108,9 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
 
     @MockitoBean
     private R2StorageService r2StorageService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @PersistenceContext
     private EntityManager em;
@@ -174,7 +181,7 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
 
     @Nested
     @DisplayName("越境（非メンバー）の拒否は不在と完全一致する")
-    class CrossScopeConcealment {
+    class CrossScopeConcealment extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-1: 非メンバーが被害チームの実在資格をGETすると、同じ利用者の不在ID応答と完全一致（404/SKILL_002）")
@@ -241,7 +248,7 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
 
     @Nested
     @DisplayName("同一チーム内の権限判定")
-    class SameScopeAuthorization {
+    class SameScopeAuthorization extends CommittedParentCleanup {
 
         @ParameterizedTest(name = "AC-5: 同チーム一般メンバー（本人でない）の{0}は403 COMMON_002")
         @ValueSource(strings = {"GET", "PUT", "DELETE", "CERTIFICATE"})
@@ -363,7 +370,7 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
 
     @Nested
     @DisplayName("親チーム・資格・証明書の不在")
-    class ParentAndResourceAbsence {
+    class ParentAndResourceAbsence extends CommittedParentCleanup {
 
         @ParameterizedTest(name = "AC-10: 親チーム論理削除済みなら {0} は本人・SYSTEM_ADMIN・ADMIN とも404 SKILL_002")
         @ValueSource(strings = {"GET", "PUT", "DELETE", "CERTIFICATE"})
@@ -434,7 +441,7 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
 
     @Nested
     @DisplayName("AC-12: 資格登録のカテゴリ・スコープ突合")
-    class RegisterCategoryScope {
+    class RegisterCategoryScope extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-12: 他チームのカテゴリを指定すると404 SKILL_001、資格未保存・登録イベント未発行")
@@ -501,7 +508,7 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
 
     @Nested
     @DisplayName("AC-13: 対象外エンドポイントは非メンバー・権限不足とも従来どおり 403 COMMON_002")
-    class UnchangedEntryGuardEndpoints {
+    class UnchangedEntryGuardEndpoints extends CommittedParentCleanup {
 
         @ParameterizedTest(name = "AC-13: 非メンバーの{0}は403 COMMON_002（不在化しない）")
         @ValueSource(strings = {
@@ -701,9 +708,9 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
     }
 
     private void softDeleteTeam(Long teamId) {
-        em.createNativeQuery("UPDATE teams SET deleted_at = NOW() WHERE id = :id")
-                .setParameter("id", teamId)
-                .executeUpdate();
+        fixtureTransaction().executeWithoutResult(status -> em.createNativeQuery(
+                        "UPDATE teams SET deleted_at = NOW() WHERE id = :id")
+                .setParameter("id", teamId).executeUpdate());
         em.clear();
     }
 
@@ -729,7 +736,42 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
         return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
+    /** 所有側のPRIMARY独立照会から見える親だけをcommitし、資格・利用者は従来どおりrollbackする。 */
     private Long insertTeam(String name) {
+        return fixtureTransaction().execute(status -> insertCommittedTeam(name));
+    }
+
+    private TransactionTemplate fixtureTransaction() {
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return tx;
+    }
+
+    // Spring は @Nested の判定で、外側の @AfterTransaction を自動継承しない。
+    abstract class CommittedParentCleanup {
+        @AfterTransaction
+        void cleanupAfterNestedTest() {
+            cleanupCommittedParents();
+        }
+    }
+
+    @AfterTransaction
+    void cleanupCommittedParents() {
+        SecurityContextHolder.clearContext();
+        List<Long> teams = java.util.stream.Stream.of(teamAId, teamBId)
+                .filter(java.util.Objects::nonNull).toList();
+        if (!teams.isEmpty()) {
+            fixtureTransaction().executeWithoutResult(status -> {
+                em.createNativeQuery("DELETE FROM scope_lifecycle_locks WHERE scope_kind = 'TEAM' AND scope_id IN (:ids)")
+                        .setParameter("ids", teams).executeUpdate();
+                em.createNativeQuery("DELETE FROM teams WHERE id IN (:ids)")
+                        .setParameter("ids", teams).executeUpdate();
+            });
+        }
+    }
+
+    private Long insertCommittedTeam(String label) {
+        String name = label + "-" + java.util.UUID.randomUUID();
         em.createNativeQuery(
                         "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                                 + "created_at, updated_at) "
