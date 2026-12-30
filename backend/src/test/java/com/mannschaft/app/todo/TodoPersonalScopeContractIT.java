@@ -332,7 +332,7 @@ class TodoPersonalScopeContractIT extends AbstractMySqlIntegrationTest {
 
         @ParameterizedTest(name = "{0} の TODO")
         @EnumSource(value = TodoScopeType.class, names = {"TEAM", "ORGANIZATION"})
-        @DisplayName("退行の見張り: 詳細・更新・状態変更・トグルは担当者なら従来どおり200")
+        @DisplayName("退行の見張り: 詳細・更新・部分更新・状態変更・トグルは担当者なら従来どおり200")
         void 詳細と更新と状態変更は200(TodoScopeType scopeType) throws Exception {
             // 更新・状態変更は親スコープの生存を別TXで確かめるため、確定済みのフィクスチャを使う。
             CommittedSharedTodo fixture = commitSharedTodo(scopeType);
@@ -346,6 +346,11 @@ class TodoPersonalScopeContractIT extends AbstractMySqlIntegrationTest {
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"title\":\"PERSAUTHZ 更新後\",\"priority\":\"HIGH\"}"))
                         .andExpect(status().isOk());
+                // 行動メモの「明日に回す」が使う経路
+                mockMvc.perform(patch("/api/v1/todos/{id}", todoId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"dueDate\":\"2030-01-01\"}"))
+                        .andExpect(status().isOk());
                 mockMvc.perform(patch("/api/v1/todos/{id}/status", todoId)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"status\":\"IN_PROGRESS\"}"))
@@ -357,6 +362,7 @@ class TodoPersonalScopeContractIT extends AbstractMySqlIntegrationTest {
 
                 TodoEntity updated = todoRepository.findById(todoId).orElseThrow();
                 assertThat(updated.getTitle()).isEqualTo("PERSAUTHZ 更新後");
+                assertThat(updated.getDueDate()).isEqualTo(LocalDate.of(2030, 1, 1));
                 assertThat(updated.getStatus()).isEqualTo(TodoStatus.COMPLETED);
             } finally {
                 deleteCommittedSharedTodo(fixture);
