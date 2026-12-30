@@ -29,12 +29,16 @@ const extendedOpen = useExtendedScopeOpen()
 const rawSlug = Array.isArray(route.params.slug) ? route.params.slug[0] : route.params.slug
 const orgSlug = String(rawSlug ?? '')
 
-function fatal(status: 404 | 429): never {
-  throw createError({
+function fatalError(status: 404 | 429) {
+  return createError({
     statusCode: status,
     statusMessage: status === 429 ? t('public.error.rateLimit') : t('public.error.notFound'),
     fatal: true,
   })
+}
+
+function fatal(status: 404 | 429): never {
+  throw fatalError(status)
 }
 
 // 予約語（search 等）は同じパス位置の別の公開 API に当たるため、取得せず 404（公開組織ページと同じ。CMP-261010-1813）。
@@ -59,8 +63,14 @@ const { data: listPage, error: listError, refresh: refreshList } = await useAsyn
 const listFatal = publicTournamentFatalStatus(listError.value)
 if (listFatal) fatal(listFatal)
 
+// SSR の後（閉鎖状態が開と分かってからの取得・再試行）に 404・429 が返ったときも、再試行の表示にせずエラーページにする。
+watch([orgError, listError], (errors) => {
+  const status = errors.map(publicTournamentFatalStatus).find(s => s != null)
+  if (status) showError(fatalError(status))
+})
+
 /** 404・429 以外の失敗（5xx・通信失敗）。404 にせず再試行ボタン付きのエラーを出す（AC-20）。 */
-const loadError = computed(() => orgError.value ?? listError.value ?? null)
+const loadError = computed(() => [orgError.value, listError.value].find(e => e && !publicTournamentFatalStatus(e)) ?? null)
 
 async function retry() {
   // 組織の取り直しが成功すると一覧は watch で取り直されるので、組織が無いときは組織だけを取り直す。

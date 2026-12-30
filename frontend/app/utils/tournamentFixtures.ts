@@ -41,11 +41,16 @@ export function groupFixtures(fixtures: TournamentMatch[]): FixtureGroup[] {
 /**
  * {@link groupFixtures} の本体。会場・日時の取り出し方を受け取り、ログイン後と公開ページの試合の型の違いを吸収する
  * （CMP-261216-1827 で公開ページと共用するために切り出した。並べ方・まとめ方は変えていない）。
+ *
+ * @param dayKeyOf 日時から「日」のキーを作る。既定は文字列の先頭 10 文字（ログイン後の FixtureResponse は
+ *   ユーザーのオフセット付きで返るのでそのまま暦日になる）。公開 DTO の日時は UTC の瞬間なので、表示のタイムゾーンでの
+ *   日付をキーにする関数を渡す（UTC の日付で切ると日本時間 0〜9 時の試合が前日のまとまりに入る）。
  */
 export function groupFixturesBy<T>(
   fixtures: T[],
   venueOf: (fx: T) => string | null | undefined,
   dateOf: (fx: T) => string | null | undefined,
+  dayKeyOf: (date: string) => string = date => date.slice(0, 10),
 ): FixtureGroup<T>[] {
   const groups = new Map<string, FixtureGroup<T>>()
   for (const fx of fixtures) {
@@ -53,7 +58,7 @@ export function groupFixturesBy<T>(
     const venue = rawVenue?.trim() ? rawVenue : null
     const date = dateOf(fx) ?? null
     // 日付は「日」単位でまとめる（時刻違いは同一グループに集約）。
-    const dayKey = date ? date.slice(0, 10) : null
+    const dayKey = date ? dayKeyOf(date) : null
     const key = `${venue ?? '__novenue__'}__${dayKey ?? '__nodate__'}`
     const existing = groups.get(key)
     if (existing) {

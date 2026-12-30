@@ -51,7 +51,7 @@ interface DivisionState {
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const { formatCalendarDay, formatCalendarDayRange } = useDatetime()
+const { formatCalendarDay, formatCalendarDayRange, formatDate } = useDatetime()
 const { fetchPublicOrganization } = usePublicApi()
 const {
   getPublicTournament,
@@ -67,12 +67,16 @@ const orgSlug = String(rawSlug ?? '')
 const rawTId = Array.isArray(route.params.tId) ? route.params.tId[0] : route.params.tId
 const tId = /^\d+$/.test(String(rawTId ?? '')) ? Number(rawTId) : Number.NaN
 
-function fatal(status: 404 | 429): never {
-  throw createError({
+function fatalError(status: 404 | 429) {
+  return createError({
     statusCode: status,
     statusMessage: status === 429 ? t('public.error.rateLimit') : t('public.error.notFound'),
     fatal: true,
   })
+}
+
+function fatal(status: 404 | 429): never {
+  throw fatalError(status)
 }
 
 // 予約語 slug・数値でない大会 ID は API を呼ばずに 404（公開組織ページと同じ作法）。
@@ -106,8 +110,14 @@ const { data: core, error: coreError, refresh: refreshCore } = await useAsyncDat
 const coreFatal = publicTournamentFatalStatus(coreError.value)
 if (coreFatal) fatal(coreFatal)
 
+// SSR の後（閉鎖状態が開と分かってからの取得・再試行）に 404・429 が返ったときも、再試行の表示にせずエラーページにする。
+watch([orgError, coreError], (errors) => {
+  const status = errors.map(publicTournamentFatalStatus).find(s => s != null)
+  if (status) showError(fatalError(status))
+})
+
 /** 404・429 以外の失敗（5xx・通信失敗）。404 にせず再試行ボタン付きのエラーを出す（AC-20）。 */
-const loadError = computed(() => orgError.value ?? coreError.value ?? null)
+const loadError = computed(() => [orgError.value, coreError.value].find(e => e && !publicTournamentFatalStatus(e)) ?? null)
 
 async function retryCore() {
   if (!organization.value) await refreshOrg()
@@ -208,6 +218,8 @@ async function retryDivision() {
 const fixtureLabels = computed(() => ({
   tbd: t('match.fixtures.tbd_participant'),
   round: (n: number) => t('match.fixtures.round', { n }),
+  // 日時は UTC の瞬間なので、表示のタイムゾーンでの日付で「同じ日」にまとめる
+  dayKey: (iso: string) => formatDate(iso),
 }))
 
 const bundle = computed(() => selectedState.value?.bundle ?? null)

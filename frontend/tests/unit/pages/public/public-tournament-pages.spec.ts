@@ -35,7 +35,9 @@ const mocks = vi.hoisted(() => ({
   getPublicRankings: vi.fn(),
   seoPublic: vi.fn(),
   seoMeta: vi.fn(),
+  showError: vi.fn(),
 }))
+mockNuxtImport('showError', () => (e: unknown) => mocks.showError(e))
 
 mockNuxtImport('useRoute', () => () => ({ params: mocks.params, query: mocks.query, path: '/public' }))
 mockNuxtImport('useI18n', () => () => ({
@@ -429,6 +431,26 @@ describe('AC-21 直打ちの 404 と 429', () => {
     expect(await renderAndCatch(PublicTournamentListPage)).toBe(404)
     expect(await renderAndCatch(PublicTournamentDetailPage)).toBe(404)
     expect(mocks.fetchPublicOrganization).not.toHaveBeenCalled()
+  })
+})
+
+describe('AC-21 SSR の後に返った 404・429（閉鎖状態が後から開と分かったとき）', () => {
+  it.each([
+    ['詳細: 大会が 404', () => mocks.getPublicTournament.mockRejectedValue(httpError(404)), 'detail', 404],
+    ['詳細: 組織が 404', () => mocks.fetchPublicOrganization.mockRejectedValue(httpError(404)), 'detail', 404],
+    ['一覧: 一覧が 429', () => mocks.getPublicTournaments.mockRejectedValue(httpError(429)), 'list', 429],
+  ] as const)('AC-21 %s は再試行の表示にせずエラーページ（showError の statusCode）', async (_l, arrange, which, expected) => {
+    useFeatureFlagStore().closureState = 'unknown'
+    setupDetail('LEAGUE')
+    arrange()
+    const w = await render(which === 'detail' ? PublicTournamentDetailPage : PublicTournamentListPage)
+    expect(mocks.showError).not.toHaveBeenCalled()
+    useFeatureFlagStore().closureState = 'open'
+    await flushPromises()
+    await flushPromises()
+    expect(mocks.showError).toHaveBeenCalledTimes(1)
+    expect((mocks.showError.mock.calls[0]![0] as { statusCode: number }).statusCode).toBe(expected)
+    expect(w.find('[data-testid="public-tournament-load-error"]').exists()).toBe(false)
   })
 })
 

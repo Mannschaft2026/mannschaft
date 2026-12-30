@@ -136,6 +136,11 @@ export interface PublicFixtureLabels {
   tbd: string
   /** 節の名前が無いときの見出し（節の番号から作る）。 */
   round: (n: number) => string
+  /**
+   * 試合の日時（UTC の瞬間）から、表示のタイムゾーンでの「日」のキーを作る（会場・日付でまとめるとき用）。
+   * 省略時は文字列の先頭 10 文字（UTC の日付）。
+   */
+  dayKey?: (iso: string) => string
 }
 
 /** 枠の表示名: 枠が空（BYE・未確定）は未定、チームはいるが名前を解決できない（D-3）は「—」。 */
@@ -169,7 +174,7 @@ export function matchdayViewsFromPublic(matchdays: PublicMatchday[], labels: Pub
   return matchdays.map((md, mi) => ({
     key: md.id ?? `md-${mi}`,
     title: matchdayTitle(md, labels),
-    groups: groupFixturesBy(md.matches ?? [], f => f.venue, f => f.scheduledDatetime).map(g => ({
+    groups: groupFixturesBy(md.matches ?? [], f => f.venue, f => f.scheduledDatetime, labels.dayKey).map(g => ({
       key: g.key,
       venue: g.venue,
       date: g.date,
@@ -203,7 +208,9 @@ export interface BracketRoundView {
  * 部門の節ごとの結果からトーナメント表（回戦ごとの列）を作る。
  *
  * トーナメントの試合は勝者の行き先（nextMatchId）で結ばれる（BE `FixtureService#generateKnockoutBracket`）。
- * KNOCKOUT は部門の全試合を、GROUP_KNOCKOUT はグループ戦を除き行き先で結ばれた試合だけを出す（`onlyLinked`）。
+ * KNOCKOUT は部門の全試合を出す。GROUP_KNOCKOUT（`onlyLinked`）はグループ戦と決勝トーナメントを分ける印が DTO に無いので、
+ * 行き先で結ばれた試合を含む最初の節から後ろを決勝トーナメントとみなし、その節以降の全試合（3 位決定戦など行き先の無い試合も）を出す。
+ * 行き先で結ばれた試合が一つも無い（決勝 1 試合だけ等）ときは決勝トーナメントを見分けられず、空状態になる。
  * 公開のトーナメント表 API は大会の全部門の試合を返すので、部門タブごとの表は節ごとの結果から組む
  * （同じ公開専用 DTO・同じ並び。初期表示の API 呼び出しを増やさない。AC-26）。
  */
@@ -211,19 +218,24 @@ export function bracketRoundsFromPublic(
   matchdays: PublicMatchday[],
   opts: PublicFixtureLabels & { onlyLinked: boolean },
 ): BracketRoundView[] {
-  const all = matchdays.flatMap(md => md.matches ?? [])
   const linked = new Set<number>()
-  for (const f of all) {
+  for (const f of matchdays.flatMap(md => md.matches ?? [])) {
     if (f.nextMatchId != null) {
       if (f.id != null) linked.add(f.id)
       linked.add(f.nextMatchId)
     }
   }
-  return [...matchdays]
-    .sort((a, b) => (a.matchdayNumber ?? Number.MAX_SAFE_INTEGER) - (b.matchdayNumber ?? Number.MAX_SAFE_INTEGER))
+  const order = (md: PublicMatchday) => md.matchdayNumber ?? Number.MAX_SAFE_INTEGER
+  const sorted = [...matchdays].sort((a, b) => order(a) - order(b))
+  const firstKnockout = opts.onlyLinked
+    ? sorted.findIndex(md => (md.matches ?? []).some(f => f.id != null && linked.has(f.id)))
+    : 0
+  if (firstKnockout < 0) return []
+  return sorted
+    .slice(firstKnockout)
     .map((md, mi) => {
       const matches = (md.matches ?? [])
-        .filter(f => !opts.onlyLinked || (f.id != null && linked.has(f.id)))
+        .slice()
         .sort((a, b) => (a.matchNumber ?? 0) - (b.matchNumber ?? 0))
         .map((f, fi): BracketMatchView => {
           const winner = f.winnerParticipantId
