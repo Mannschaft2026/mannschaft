@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parseWallClockInTz } from '~/utils/wallClock'
 import dayjs from 'dayjs'
 
 const { t } = useI18n()
@@ -66,7 +67,7 @@ async function load() {
       }))
       .slice(0, 20)
     overdueCount.value = todos.value.filter(
-      (t) => t.dueDate !== null && dayjs.tz(t.dueDate, userTimezone.value).isBefore(todayStart),
+      (t) => t.dueDate !== null && parseWallClockInTz(t.dueDate, userTimezone.value).isBefore(todayStart),
     ).length
   } catch (error) {
     captureQuiet(error, { context: 'WidgetPersonalTodo: TODO一覧取得' })
@@ -102,11 +103,11 @@ const priorityTextColor: Record<string, string> = {
 
 function isOverdue(dueDate: string | null): boolean {
   if (!dueDate) return false
-  return dayjs.tz(dueDate, userTimezone.value).valueOf() < Date.now()
+  return parseWallClockInTz(dueDate, userTimezone.value).valueOf() < Date.now()
 }
 
 function formatDueDate(dueDate: string): string {
-  return dayjs.tz(dueDate, userTimezone.value).format('M/D')
+  return parseWallClockInTz(dueDate, userTimezone.value).format('M/D')
 }
 
 const todosWithDue = computed(() =>

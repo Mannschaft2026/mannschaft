@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
+import { parseWallClockInTz } from '~/utils/wallClock'
 import type {
   AvailabilityDefaultResponse,
   ShiftPreference,
@@ -605,7 +605,7 @@ const slotsByDate = computed(() => {
 const sortedDates = computed(() => [...slotsByDate.value.keys()].sort())
 
 function formatDate(dateStr: string): string {
-  return dayjs.tz(dateStr, userTimezone.value).format('M/D (ddd)')
+  return parseWallClockInTz(dateStr, userTimezone.value).format('M/D (ddd)')
 }
 
 function formatTime(timeStr: string): string {

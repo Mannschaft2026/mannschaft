@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parseWallClockInTz } from '~/utils/wallClock'
 /**
  * 例外日カレンダー（F03.4.5 §3.3）ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ。
  *
@@ -184,7 +185,7 @@ const specialGeneratedCount = ref(0)
 const specialDateValidity = computed(() => {
   if (!chosenDate.value) return false
   const today = dayjs().tz(userTimezone.value).startOf('day')
-  const target = dayjs.tz(chosenDateStr.value, userTimezone.value).startOf('day')
+  const target = parseWallClockInTz(chosenDateStr.value, userTimezone.value).startOf('day')
   const diff = target.diff(today, 'day')
   return diff >= 1 && diff <= SPECIAL_OPEN_MAX_AHEAD_DAYS
 })

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parseWallClockInTz } from '~/utils/wallClock'
 import dayjs from 'dayjs'
 import type { SurveyResponse } from '~/types/survey'
 import type { MatchRequestResponse } from '~/types/matching'
@@ -62,7 +63,7 @@ const typeConfig = {
 }
 
 function formatDeadline(dateStr: string): string {
-  const target = dayjs.tz(dateStr, userTimezone.value)
+  const target = parseWallClockInTz(dateStr, userTimezone.value)
   const now = dayjs().tz(userTimezone.value)
   const diffDays = Math.ceil(target.diff(now, 'minute') / (60 * 24))
   if (diffDays < 0) return '期限切れ'
@@ -73,7 +74,7 @@ function formatDeadline(dateStr: string): string {
 
 function deadlineUrgency(dateStr: string | null): string {
   if (!dateStr) return ''
-  const target = dayjs.tz(dateStr, userTimezone.value)
+  const target = parseWallClockInTz(dateStr, userTimezone.value)
   const now = dayjs().tz(userTimezone.value)
   const diffDays = Math.ceil(target.diff(now, 'minute') / (60 * 24))
   if (diffDays <= 1) return 'text-red-600 font-semibold'
@@ -146,7 +147,7 @@ async function load() {
     if (todoRes.status === 'fulfilled') {
       const nowTs = Date.now()
       const overdueTodos = todoRes.value.data.filter(
-        (t) => t.dueDate !== null && dayjs.tz(t.dueDate, userTimezone.value).valueOf() < nowTs && t.status !== 'DONE',
+        (t) => t.dueDate !== null && parseWallClockInTz(t.dueDate, userTimezone.value).valueOf() < nowTs && t.status !== 'DONE',
       )
       if (overdueTodos.length > 0) {
         result.push({
@@ -221,7 +222,7 @@ async function load() {
       if (!a.deadline && !b.deadline) return 0
       if (!a.deadline) return 1
       if (!b.deadline) return -1
-      return dayjs.tz(a.deadline, userTimezone.value).valueOf() - dayjs.tz(b.deadline, userTimezone.value).valueOf()
+      return parseWallClockInTz(a.deadline, userTimezone.value).valueOf() - parseWallClockInTz(b.deadline, userTimezone.value).valueOf()
     })
 
     items.value = result

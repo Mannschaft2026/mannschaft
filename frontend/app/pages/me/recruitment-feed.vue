@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { parseWallClockInTz } from '~/utils/wallClock'
 import { ref, onMounted } from 'vue'
-import dayjs from 'dayjs'
 import { formatInstantLongDate, formatInstantTime } from '~/utils/localDate'
 import type { RecruitmentFeedItem } from '~/types/recruitment'
 
@@ -33,7 +33,7 @@ function goToListing(id: number) {
 }
 
 function formatDate(dateStr: string): string {
-  const date = dayjs.tz(dateStr, userTimezone.value).toDate()
+  const date = parseWallClockInTz(dateStr, userTimezone.value).toDate()
   return `${formatInstantLongDate(date, locale.value, userTimezone.value)} ${formatInstantTime(date, locale.value, userTimezone.value)}`
 }
 

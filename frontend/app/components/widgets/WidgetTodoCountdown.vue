@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
+import { parseWallClockInTz } from '~/utils/wallClock'
 
 const { t } = useI18n()
 const { getPersonalTodos } = useDashboardApi()
@@ -24,8 +24,8 @@ async function load() {
     todos.value = (res.data ?? [])
       .filter((t) => t.dueDate && t.status !== 'COMPLETED' && t.status !== 'CANCELLED')
       .sort((a, b) =>
-        dayjs.tz(a.dueDate!, userTimezone.value).valueOf()
-        - dayjs.tz(b.dueDate!, userTimezone.value).valueOf(),
+        parseWallClockInTz(a.dueDate!, userTimezone.value).valueOf()
+        - parseWallClockInTz(b.dueDate!, userTimezone.value).valueOf(),
       )
       .slice(0, 5) as TodoItem[]
   }
@@ -36,7 +36,7 @@ async function load() {
 
 function formatCountdown(dueDate: string): { text: string; urgent: boolean; overdue: boolean } {
   // ユーザーのTZで dueDate の midnight を取得することで UTC 解析による時刻ズレを防ぐ
-  const dueDateMs = dayjs.tz(dueDate, userTimezone.value).valueOf()
+  const dueDateMs = parseWallClockInTz(dueDate, userTimezone.value).valueOf()
   const ms = dueDateMs - now.value
   if (ms < 0) {
     const overMs = -ms

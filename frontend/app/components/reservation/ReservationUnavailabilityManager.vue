@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parseWallClockInTz } from '~/utils/wallClock'
 /**
  * 予約不可枠（機能B・F03.4 §4.B/§5.B）管理UI（ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ）
  *
@@ -160,7 +161,7 @@ function formatDate(date: Date): string {
 /** 選択日の曜日に対応する営業時間（is_open のみ） */
 function businessHoursForSelectedDate(): { open: string; close: string } | null {
   if (!blockedDate.value) return null
-  const dow = WEEKDAY[dayjs.tz(formatDate(blockedDate.value), teamTimezone.value).day()]
+  const dow = WEEKDAY[parseWallClockInTz(formatDate(blockedDate.value), teamTimezone.value).day()]
   const bh = businessHours.value.find(b => b.businessStatus?.dayOfWeek === dow)
   if (!bh?.businessStatus?.isOpen || !bh.businessStatus.openTime || !bh.businessStatus.closeTime) {
     return null
