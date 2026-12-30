@@ -250,14 +250,14 @@ class ChatChannelAccessGuardTest {
         }
 
         @Test
-        @DisplayName("境界: SYSTEM_ADMIN は存在を知り得るため 403（CHANNEL_ACCESS_DENIED）")
-        void SYSTEM_ADMINは存在を知り得る() {
+        @DisplayName("境界: メンバーでない SYSTEM_ADMIN は部外者と同じく存在を知り得ない（CHANNEL_NOT_FOUND）")
+        void SYSTEM_ADMINも存在を知り得ない() {
             ChatChannelEntity dm = channel(ChannelType.DM, null, null);
             given(memberRepository.existsByChannelIdAndUserId(CHANNEL_ID, USER_ID)).willReturn(false);
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
 
             assertDenied(() -> guard.requireMembershipRowOrConceal(dm, USER_ID, ChatErrorCode.CHANNEL_NOT_FOUND),
-                    ChatErrorCode.CHANNEL_ACCESS_DENIED);
+                    ChatErrorCode.CHANNEL_NOT_FOUND);
+            verify(accessControlService, never()).isSystemAdmin(USER_ID);
         }
 
         @Test
@@ -753,12 +753,11 @@ class ChatChannelAccessGuardTest {
         }
 
         @Test
-        @DisplayName("異常系: スコープ非所属の SYSTEM_ADMIN は存在を知り得るので COMMON_002")
-        void スコープ非所属のSYSTEM_ADMINはCOMMON_002() {
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
-
+        @DisplayName("異常系: スコープ非所属の SYSTEM_ADMIN は部外者と同じく CHANNEL_NOT_FOUND")
+        void スコープ非所属のSYSTEM_ADMINはCHANNEL_NOT_FOUND() {
             assertDenied(() -> guard.requireSelfJoinable(channel(ChannelType.ORG_PUBLIC, null, ORG_ID), USER_ID),
-                    CommonErrorCode.COMMON_002);
+                    ChatErrorCode.CHANNEL_NOT_FOUND);
+            verify(accessControlService, never()).isSystemAdmin(USER_ID);
         }
 
         @Test

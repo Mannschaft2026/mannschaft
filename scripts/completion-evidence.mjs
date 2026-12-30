@@ -952,9 +952,11 @@ async function cli() {
     }
   }
   const existingFiles = new Set();
+  const attemptedFiles = new Set();
   for (const value of Object.values(evidenceByPath)) {
     for (const ref of value ? evidenceReferences(value) : []) {
-      if (typeof ref === 'string' && !ref.startsWith('https://')) {
+      if (typeof ref === 'string' && !ref.startsWith('https://') && !attemptedFiles.has(ref)) {
+        attemptedFiles.add(ref);
         try { gitShow(headRef, ref); existingFiles.add(ref); } catch { /* validateEvidence reports absent refs */ }
       }
     }

@@ -271,12 +271,12 @@ const formattedAmounts = computed(() => {
             </span>
             <span
               v-if="detail.category"
-              class="text-sm text-surface-500"
+              class="min-w-0 text-sm text-surface-500 [overflow-wrap:anywhere]"
             >
               {{ detail.category }}
             </span>
           </div>
-          <h2 class="mt-2 text-xl font-semibold">
+          <h2 class="mt-2 text-xl font-semibold [overflow-wrap:anywhere]">
             {{ detail.title }}
           </h2>
         </template>
@@ -338,14 +338,14 @@ const formattedAmounts = computed(() => {
             <h3 class="mb-1 text-sm font-medium text-surface-600">
               {{ t('property.fields.description') }}
             </h3>
-            <p class="whitespace-pre-wrap text-sm">{{ detail.description }}</p>
+            <p class="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{{ detail.description }}</p>
           </div>
 
           <div v-if="detail.incidentNarrative" class="mt-4">
             <h3 class="mb-1 text-sm font-medium text-surface-600">
               {{ t('property.fields.incidentNarrative') }}
             </h3>
-            <p class="whitespace-pre-wrap text-sm">{{ detail.incidentNarrative }}</p>
+            <p class="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{{ detail.incidentNarrative }}</p>
           </div>
 
           <div v-if="detail.tags && detail.tags.length > 0" class="mt-4 flex flex-wrap gap-1">

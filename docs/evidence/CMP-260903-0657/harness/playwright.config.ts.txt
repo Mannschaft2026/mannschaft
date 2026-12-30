@@ -1,0 +1,16 @@
+import { defineConfig } from '../../../frontend/node_modules/@playwright/test/index.mjs'
+
+if (process.env.CMP0657_HANDOVER !== 'authorized-1181398b') {
+  throw new Error('owner引渡しとRoot許可後にのみ実行する')
+}
+if (process.env.BASE_URL !== 'http://localhost:13083' || process.env.API_BASE_URL !== 'http://localhost:18083') {
+  throw new Error('0657の確保済み接続先を明示する')
+}
+export default defineConfig({
+  testDir: '.', testMatch: 'normal-ui.spec.ts', workers: 1, retries: 0,
+  outputDir: './results', reporter: [['list'], ['json', { outputFile: './results/report.json' }]],
+  timeout: 180_000,
+  use: { baseURL: process.env.BASE_URL, storageState: { cookies: [], origins: [] },
+    locale: 'ja-JP', timezoneId: 'Asia/Tokyo', actionTimeout: 30_000, trace: 'off', screenshot: 'only-on-failure',
+    launchOptions: { args: ['--host-resolver-rules=MAP localhost 127.0.0.1'] } },
+})
