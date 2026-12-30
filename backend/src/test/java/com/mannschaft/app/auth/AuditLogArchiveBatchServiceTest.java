@@ -651,7 +651,9 @@ class AuditLogArchiveBatchServiceTest {
 
         Map<String, List<Map<String, Object>>> byKey = new LinkedHashMap<>();
         for (int i = 0; i < keyCaptor.getAllValues().size(); i++) {
-            byKey.put(keyCaptor.getAllValues().get(i), readRecords(bodyCaptor.getAllValues().get(i)));
+            String key = keyCaptor.getAllValues().get(i);
+            assertThat(byKey).as("同一キーへの重複アップロード: %s", key).doesNotContainKey(key);
+            byKey.put(key, readRecords(bodyCaptor.getAllValues().get(i)));
         }
         return byKey;
     }
