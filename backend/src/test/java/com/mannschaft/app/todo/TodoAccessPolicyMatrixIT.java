@@ -11,6 +11,7 @@ import com.mannschaft.app.schedule.ScheduleVisibility;
 import com.mannschaft.app.schedule.entity.ScheduleEntity;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import com.mannschaft.app.quickmemo.entity.QuickMemoEntity;
@@ -297,17 +298,8 @@ class TodoAccessPolicyMatrixIT extends AbstractMySqlIntegrationTest {
     }
 
     private void seedRoles() {
-        Map<String, Integer> roles = new LinkedHashMap<>();
-        roles.put("ADMIN", 2);
-        roles.put("DEPUTY_ADMIN", 3);
-        roles.put("MEMBER", 4);
-        roles.put("SUPPORTER", 5);
-        roles.put("GUEST", 6);
-        roles.forEach((name, priority) -> em.createNativeQuery(
-                        "INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                                + "SELECT :n, :n, :p, 1, NOW(), NOW() FROM DUAL "
-                                + "WHERE NOT EXISTS (SELECT 1 FROM roles WHERE name = :n)")
-                .setParameter("n", name).setParameter("p", priority).executeUpdate());
+        List.of("ADMIN", "DEPUTY_ADMIN", "MEMBER", "SUPPORTER", "GUEST")
+                .forEach(name -> RoleSeedSupport.ensureCanonical(em, name));
     }
 
     private Scope createScope(TodoScopeType type) {
