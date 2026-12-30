@@ -36,7 +36,9 @@ const mocks = vi.hoisted(() => ({
   seoPublic: vi.fn(),
   seoMeta: vi.fn(),
   showError: vi.fn(),
+  setResponseStatus: vi.fn(),
 }))
+mockNuxtImport('setResponseStatus', () => (code: number) => mocks.setResponseStatus(code))
 mockNuxtImport('showError', () => (e: unknown) => mocks.showError(e))
 
 mockNuxtImport('useRoute', () => () => ({ params: mocks.params, query: mocks.query, path: '/public' }))
@@ -282,11 +284,32 @@ describe('AC-17 公開大会詳細 /public/organizations/{slug}/tournaments/{tId
     expect(mocks.getPublicMatrix).not.toHaveBeenCalled()
   })
 
-  it('AC-17 GROUP_KNOCKOUT はマトリクスとブラケットの両方を出す', async () => {
+  // AC-17 は殿の裁定で読み替え: GROUP_KNOCKOUT は部門ごとに、行き先で結ばれた試合がある部門はトーナメント表、無い部門はマトリクス
+  // （F08.7: グループと決勝トーナメントは部門で分ける。BE は GROUP_KNOCKOUT の全部門をリーグとして生成する）。
+  it('AC-17 GROUP_KNOCKOUT は部門ごとに出し分ける: 行き先で結ばれた試合が無い部門は順位表＋マトリクス、ある部門はトーナメント表', async () => {
     setupDetail('GROUP_KNOCKOUT')
+    // 11 = グループ（リーグ生成どおり nextMatchId 無し）、12 = 決勝トーナメント（nextMatchId で結ばれた試合あり）
+    mocks.getPublicMatchdays.mockImplementation(async (_o: number, _t: number, d: number) => ({ data: d === 12 ? knockoutMatchdays() : matchdaysOf(d) }))
     const w = await render(PublicTournamentDetailPage)
     expect(w.find('[data-testid="matrix-table"]').exists()).toBe(true)
-    expect(w.find('[data-testid="tournament-bracket"]').exists()).toBe(true)
+    expect(w.find('[data-testid="standings-table"]').exists()).toBe(true)
+    expect(w.find('[data-testid="tournament-bracket"]').exists()).toBe(false)
+    expect(w.find('[data-testid="tournament-matchday-results"]').exists()).toBe(true)
+
+    await w.findAll('[role="tab"]').find(t => t.text() === '2部')!.trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="tournament-bracket"]').text()).toContain('決勝')
+    expect(w.find('[data-testid="matrix-table"]').exists()).toBe(false)
+    expect(w.find('[data-testid="tournament-matchday-results"]').exists()).toBe(true)
+  })
+
+  it('AC-17 GROUP_KNOCKOUT で全部門がリーグ生成（行き先の無い試合だけ）ならトーナメント表は出さずマトリクス', async () => {
+    setupDetail('GROUP_KNOCKOUT')
+    mocks.getPublicMatchdays.mockImplementation(async (_o: number, _t: number, d: number) => ({ data: matchdaysOf(d) }))
+    const w = await render(PublicTournamentDetailPage)
+    expect(w.find('[data-testid="matrix-table"]').exists()).toBe(true)
+    expect(w.find('[data-testid="tournament-bracket"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('tournament.publicPage.bracketEmpty')
   })
 })
 
@@ -431,6 +454,31 @@ describe('AC-21 直打ちの 404 と 429', () => {
     expect(await renderAndCatch(PublicTournamentListPage)).toBe(404)
     expect(await renderAndCatch(PublicTournamentDetailPage)).toBe(404)
     expect(mocks.fetchPublicOrganization).not.toHaveBeenCalled()
+  })
+})
+
+describe('AC-20 / AC-22 5xx・通信失敗の SSR は HTTP 503 で、SEO を出さない', () => {
+  it.each([
+    ['一覧: 一覧 API が 503', () => mocks.getPublicTournaments.mockRejectedValue(httpError(503)), 'list'],
+    ['一覧: 組織 API が通信失敗', () => mocks.fetchPublicOrganization.mockRejectedValue(new TypeError('fetch failed')), 'list'],
+    ['詳細: 大会 API が 500', () => mocks.getPublicTournament.mockRejectedValue(httpError(500)), 'detail'],
+    ['詳細: 部門一覧が通信失敗', () => mocks.getPublicDivisions.mockRejectedValue(new TypeError('fetch failed')), 'detail'],
+  ] as const)('AC-20 AC-22 %s: 503 を返し、title・OGP・canonical・hreflang を出さない（再試行の表示は出す）', async (_l, arrange, which) => {
+    setupDetail('LEAGUE')
+    arrange()
+    const w = await render(which === 'detail' ? PublicTournamentDetailPage : PublicTournamentListPage)
+    expect(mocks.setResponseStatus).toHaveBeenCalledWith(503)
+    expect(mocks.seoPublic).not.toHaveBeenCalled()
+    expect(mocks.seoMeta).not.toHaveBeenCalled()
+    expect(w.find('[data-testid="public-tournament-load-error"]').exists()).toBe(true)
+  })
+
+  it('AC-22 取れたときは 503 にしない', async () => {
+    setupDetail('LEAGUE')
+    await render(PublicTournamentDetailPage)
+    await render(PublicTournamentListPage)
+    expect(mocks.setResponseStatus).not.toHaveBeenCalled()
+    expect(mocks.seoPublic).toHaveBeenCalledTimes(2)
   })
 })
 

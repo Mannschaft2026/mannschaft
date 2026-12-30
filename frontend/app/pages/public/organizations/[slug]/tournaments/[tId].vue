@@ -12,6 +12,7 @@ import {
   bracketRoundsFromPublic,
   calendarPeriodText,
   EMPTY_MARK,
+  hasLinkedFixtures,
   matchdayViewsFromPublic,
   matrixSourceFromPublic,
   publicTournamentFatalStatus,
@@ -130,8 +131,11 @@ const divisions = computed((): ListedDivision[] =>
   (core.value?.divisions ?? []).filter((d): d is ListedDivision => d.id != null))
 
 const format = computed(() => tournament.value?.format ?? null)
-const showMatrix = computed(() => format.value === 'LEAGUE' || format.value === 'GROUP_KNOCKOUT')
-const showBracket = computed(() => format.value === 'KNOCKOUT' || format.value === 'GROUP_KNOCKOUT')
+/**
+ * マトリクスを取る形式。KNOCKOUT はトーナメント表だけなので取らない。GROUP_KNOCKOUT は部門の中身を見るまで
+ * グループ（マトリクス）か決勝トーナメント（トーナメント表）か分からないので取っておく（1 表示 3 本のまま。AC-26）。
+ */
+const fetchMatrix = computed(() => format.value === 'LEAGUE' || format.value === 'GROUP_KNOCKOUT')
 const hasSets = computed(() => tournament.value?.scoring?.hasSets === true)
 
 // ===== 選択中の部門 =====
@@ -152,7 +156,7 @@ async function fetchDivisionBundle(divId: number): Promise<DivisionBundle> {
   const [s, m, x] = await Promise.all([
     getPublicStandings(orgId, tId, divId),
     getPublicMatchdays(orgId, tId, divId),
-    showMatrix.value ? getPublicMatrix(orgId, tId, divId) : Promise.resolve(null),
+    fetchMatrix.value ? getPublicMatrix(orgId, tId, divId) : Promise.resolve(null),
   ])
   return { standings: s.data ?? [], matchdays: m.data ?? [], matrix: x?.data ?? null }
 }
@@ -226,12 +230,19 @@ const bundle = computed(() => selectedState.value?.bundle ?? null)
 const standingRows = computed(() => standingRowsFromPublic(bundle.value?.standings ?? []))
 const matchdayViews = computed(() => matchdayViewsFromPublic(bundle.value?.matchdays ?? [], fixtureLabels.value))
 const matrixGrid = computed(() => buildMatrixGrid(matrixSourceFromPublic(bundle.value?.matrix)))
-const bracketRounds = computed(() => bracketRoundsFromPublic(bundle.value?.matchdays ?? [], {
-  ...fixtureLabels.value,
-  onlyLinked: format.value === 'GROUP_KNOCKOUT',
-}))
-/** KNOCKOUT は順位表を使わないので、BE が返したときだけ出す。 */
-const showStandings = computed(() => format.value !== 'KNOCKOUT' || standingRows.value.length > 0)
+const bracketRounds = computed(() => bracketRoundsFromPublic(bundle.value?.matchdays ?? [], fixtureLabels.value))
+
+/**
+ * 表示の出し分けは部門ごと（F08.7: GROUP_KNOCKOUT はグループと決勝トーナメントを部門で分ける）。
+ * LEAGUE はマトリクス、KNOCKOUT はトーナメント表。GROUP_KNOCKOUT は、選択中の部門に勝者の行き先（nextMatchId）で
+ * 結ばれた試合があればトーナメント表、無ければ順位表＋マトリクス。節ごとの結果はどの形式でも出す。
+ */
+const divisionIsBracket = computed(() => format.value === 'KNOCKOUT'
+  || (format.value === 'GROUP_KNOCKOUT' && hasLinkedFixtures(bundle.value?.matchdays ?? [])))
+const showBracket = divisionIsBracket
+const showMatrix = computed(() => fetchMatrix.value && !divisionIsBracket.value)
+/** トーナメント表の部門は順位表を使わないので、BE が返したときだけ出す。 */
+const showStandings = computed(() => !divisionIsBracket.value || standingRows.value.length > 0)
 
 const periodText = computed(() => calendarPeriodText(tournament.value?.startDate, tournament.value?.endDate, {
   range: formatCalendarDayRange,
@@ -249,26 +260,34 @@ const seoDescription = computed(() => {
 })
 const seoImage = computed(() => organization.value?.bannerUrl ?? organization.value?.iconUrl ?? '')
 
-const { canonicalUrl } = useSeoPublicPage({
-  canonicalPath: `/public/organizations/${orgSlug}/tournaments/${tId}`,
-  title: () => seoTitle.value,
-  description: () => seoDescription.value,
-  imageUrl: () => seoImage.value || undefined,
-})
+// 5xx・通信失敗（再試行の表示）は SSR で HTTP 503 を返し、title・OGP・canonical・hreflang を出さず index させない
+// （200 で中身の無いページを検索エンジンに載せない）。取れたときだけ SEO を出す（404・429 は上で投げているので出ない）。
+if (loadError.value) {
+  setResponseStatus(503)
+  useHead({ meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
+}
+else if (core.value) {
+  const { canonicalUrl } = useSeoPublicPage({
+    canonicalPath: `/public/organizations/${orgSlug}/tournaments/${tId}`,
+    title: () => seoTitle.value,
+    description: () => seoDescription.value,
+    imageUrl: () => seoImage.value || undefined,
+  })
 
-useSeoMeta({
-  title: () => seoTitle.value,
-  description: () => seoDescription.value,
-  ogTitle: () => seoTitle.value,
-  ogDescription: () => seoDescription.value,
-  ogImage: () => seoImage.value,
-  ogType: 'website',
-  ogUrl: () => canonicalUrl.value,
-  twitterCard: 'summary_large_image',
-  twitterTitle: () => seoTitle.value,
-  twitterDescription: () => seoDescription.value,
-  twitterImage: () => seoImage.value,
-})
+  useSeoMeta({
+    title: () => seoTitle.value,
+    description: () => seoDescription.value,
+    ogTitle: () => seoTitle.value,
+    ogDescription: () => seoDescription.value,
+    ogImage: () => seoImage.value,
+    ogType: 'website',
+    ogUrl: () => canonicalUrl.value,
+    twitterCard: 'summary_large_image',
+    twitterTitle: () => seoTitle.value,
+    twitterDescription: () => seoDescription.value,
+    twitterImage: () => seoImage.value,
+  })
+}
 </script>
 
 <template>
@@ -323,7 +342,7 @@ useSeoMeta({
       />
 
       <template v-else>
-        <Tabs :value="String(selectedId)" scrollable @update:value="selectDivision">
+        <Tabs :value="selectedId == null ? undefined : String(selectedId)" scrollable @update:value="selectDivision">
           <TabList :aria-label="t('tournament.publicPage.divisionTabs')">
             <Tab v-for="div in divisions" :key="div.id" :value="String(div.id)">
               {{ div.name ?? EMPTY_MARK }}

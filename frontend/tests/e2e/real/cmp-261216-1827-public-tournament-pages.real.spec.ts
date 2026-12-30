@@ -11,7 +11,9 @@
  *
  * AC と確かめ方（vitest 側は tests/unit/pages/public/public-tournament-pages.spec.ts・public-pages-closure.spec.ts）:
  *   AC-16 実機 E2E: JS 無しの HTML に公開大会名が入り、非公開・下書き・中止の大会名は入らない
- *   AC-17 実機 E2E: 詳細の HTML に部門タブ・順位表・節ごとの対戦とスコア、LEAGUE はマトリクス・KNOCKOUT はブラケット・GROUP_KNOCKOUT は両方
+ *   AC-17 実機 E2E: 詳細の HTML に部門タブ・順位表・節ごとの対戦とスコア、LEAGUE はマトリクス・KNOCKOUT はトーナメント表、
+ *         GROUP_KNOCKOUT は部門ごと（行き先で結ばれた試合がある部門はトーナメント表、無い部門はマトリクス。殿の裁定で読み替え）。
+ *         BE は GROUP_KNOCKOUT の全部門をリーグとして生成するので、seed もその形（決勝部門もマトリクスで出る）。トーナメント表は KNOCKOUT で確かめる
  *   AC-18 実機 E2E: 公開組織ページの大会タブからクリックで一覧・詳細へ行ける
  *   AC-19 実機 E2E: 名前 null（非加盟チーム）は「—」、非公開の加盟チームは名前だけ（リンクなし）、未計算の部門・0 件の組織は空状態
  *   AC-21 実機 E2E: 非公開の大会・非公開の組織・別組織の大会 ID・存在しない ID の直打ちは HTTP 404
@@ -31,7 +33,7 @@ interface SeedSummary {
   orgs: Record<'public' | 'private' | 'empty', { id: number, slug: string, name: string }>
   teams: Record<'publicA' | 'publicB' | 'private' | 'outsider', { id: number, slug: string, name: string }>
   tournaments: Record<'league' | 'knockout' | 'groupKnockout' | 'private' | 'draft' | 'cancelled' | 'privateOrg', { id: number, name: string }>
-  divisions: Record<'league1' | 'league2Uncomputed' | 'knockout' | 'groupKnockout', number>
+  divisions: Record<'league1' | 'league2Uncomputed' | 'knockout' | 'groupKnockout' | 'groupKnockoutFinal', number>
 }
 
 const SUMMARY_PATH = resolve(__dirname, '../../../../backend/scripts/cmp-261216-1827-seed-summary.json')
@@ -124,16 +126,23 @@ test.describe('AC-17 公開大会詳細の SSR', () => {
     const { status, html } = await rawHtml(request, detailPath(PUB, seed.tournaments.knockout.id))
     expect(status).toBe(200)
     expect(html).toContain('data-testid="tournament-bracket"')
-    expect(html).toContain('準決勝')
-    expect(html).toContain('決勝')
+    // トーナメント表の列見出し（回戦名）が「準決勝」「決勝」の順にそろうこと（「準決勝」の部分一致で「決勝」を通さない）
+    const start = html.indexOf('data-testid="tournament-bracket"')
+    const bracketHtml = html.slice(start, html.indexOf('</section>', start))
+    const roundTitles = [...bracketHtml.matchAll(/<h3[^>]*>([^<]*)<\/h3>/g)].map(m => m[1]!.trim())
+    expect(roundTitles).toEqual(['準決勝', '決勝'])
     expect(html).not.toContain('data-testid="matrix-table"')
   })
 
-  test('AC-17 GROUP_KNOCKOUT: マトリクスとブラケットの両方', async ({ request }) => {
-    const { status, html } = await rawHtml(request, detailPath(PUB, seed.tournaments.groupKnockout.id))
-    expect(status).toBe(200)
-    expect(html).toContain('data-testid="matrix-table"')
-    expect(html).toContain('data-testid="tournament-bracket"')
+  test('AC-17 GROUP_KNOCKOUT: 部門ごとの出し分け（BE の生成どおり行き先の無いグループ・決勝の部門はマトリクス）', async ({ request }) => {
+    for (const division of [seed.divisions.groupKnockout, seed.divisions.groupKnockoutFinal]) {
+      const { status, html } = await rawHtml(request, `${detailPath(PUB, seed.tournaments.groupKnockout.id)}?division=${division}`)
+      expect(status).toBe(200)
+      expect(html, `部門 ${division}`).toContain('data-testid="matrix-table"')
+      // 順位表はグループの部門だけ seed にある（決勝の部門は未計算の空状態）
+      if (division === seed.divisions.groupKnockout) expect(html).toContain('data-testid="standings-table"')
+      expect(html, `部門 ${division}`).not.toContain('data-testid="tournament-bracket"')
+    }
   })
 
   test('AC-17 部門タブを押すと別の部門に切り替わる（未計算の部門は空状態）', async ({ page }) => {

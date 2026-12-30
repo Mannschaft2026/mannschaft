@@ -204,35 +204,26 @@ export interface BracketRoundView {
   matches: BracketMatchView[]
 }
 
+/** 部門の試合に、勝者の行き先（nextMatchId）で結ばれた試合があるか（トーナメント表の部門か）。 */
+export function hasLinkedFixtures(matchdays: PublicMatchday[]): boolean {
+  return matchdays.some(md => (md.matches ?? []).some(f => f.nextMatchId != null))
+}
+
 /**
- * 部門の節ごとの結果からトーナメント表（回戦ごとの列）を作る。
+ * 部門の節ごとの結果からトーナメント表（回戦ごとの列）を作る。部門の全節・全試合を節番号順・試合番号順に並べる。
  *
  * トーナメントの試合は勝者の行き先（nextMatchId）で結ばれる（BE `FixtureService#generateKnockoutBracket`）。
- * KNOCKOUT は部門の全試合を出す。GROUP_KNOCKOUT（`onlyLinked`）はグループ戦と決勝トーナメントを分ける印が DTO に無いので、
- * 行き先で結ばれた試合を含む最初の節から後ろを決勝トーナメントとみなし、その節以降の全試合（3 位決定戦など行き先の無い試合も）を出す。
- * 行き先で結ばれた試合が一つも無い（決勝 1 試合だけ等）ときは決勝トーナメントを見分けられず、空状態になる。
+ * どの部門をトーナメント表で出すかは呼び出し側が決める（KNOCKOUT の部門、GROUP_KNOCKOUT は {@link hasLinkedFixtures} の部門）。
  * 公開のトーナメント表 API は大会の全部門の試合を返すので、部門タブごとの表は節ごとの結果から組む
  * （同じ公開専用 DTO・同じ並び。初期表示の API 呼び出しを増やさない。AC-26）。
  */
 export function bracketRoundsFromPublic(
   matchdays: PublicMatchday[],
-  opts: PublicFixtureLabels & { onlyLinked: boolean },
+  opts: PublicFixtureLabels,
 ): BracketRoundView[] {
-  const linked = new Set<number>()
-  for (const f of matchdays.flatMap(md => md.matches ?? [])) {
-    if (f.nextMatchId != null) {
-      if (f.id != null) linked.add(f.id)
-      linked.add(f.nextMatchId)
-    }
-  }
   const order = (md: PublicMatchday) => md.matchdayNumber ?? Number.MAX_SAFE_INTEGER
   const sorted = [...matchdays].sort((a, b) => order(a) - order(b))
-  const firstKnockout = opts.onlyLinked
-    ? sorted.findIndex(md => (md.matches ?? []).some(f => f.id != null && linked.has(f.id)))
-    : 0
-  if (firstKnockout < 0) return []
   return sorted
-    .slice(firstKnockout)
     .map((md, mi) => {
       const matches = (md.matches ?? [])
         .slice()

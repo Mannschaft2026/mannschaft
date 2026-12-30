@@ -18,7 +18,9 @@
  *     - LEAGUE（PUBLIC・IN_PROGRESS）: 部門「1部」（4 チーム・節 1・試合 2〔スコアあり・日時 null〕・順位表あり）、
  *       部門「2部（未計算）」（2 チーム・節なし・順位表なし）
  *     - KNOCKOUT（PUBLIC・IN_PROGRESS）: 部門「本戦」（準決勝 2 試合〔1 つは BYE〕→ 決勝 1 試合。next_match で結ぶ）
- *     - GROUP_KNOCKOUT（PUBLIC・OPEN）: 部門「グループA」（グループの節 1・順位表あり ＋ 決勝 1 試合を next_match で結ぶ準決勝）
+ *     - GROUP_KNOCKOUT（PUBLIC・OPEN）: 部門「グループA」（グループの節 1・順位表あり）と部門「決勝トーナメント」
+ *       （BE の FixtureService.generateMatchdays は GROUP_KNOCKOUT の全部門をリーグとして生成し next_match を入れないので、
+ *       その生成どおり next_match 無しの節 1・試合 1。公開ページはマトリクスで出る。トーナメント表の実機確認は KNOCKOUT で行う）
  *     - 非公開大会（MEMBERS_AND_ABOVE）・下書き（DRAFT）・中止（CANCELLED）→ 一覧に出ず、直打ちは 404
  *   非公開組織の大会: PUBLIC・IN_PROGRESS（組織が非公開なので 404）
  *
@@ -231,13 +233,19 @@ const mysql = require("mysql2/promise");
   await ensureMatch(gkGroup, 1, { home: gkA, away: gkB, at: "2026-05-10 04:00:00", homeScore: 1, awayScore: 1, result: "DRAW", status: "COMPLETED" });
   await ensureStanding(gkDiv, gkA, { rank: 1, played: 1, wins: 0, draws: 1, losses: 0, for: 1, against: 1, points: 1, form: "D" });
   await ensureStanding(gkDiv, gkB, { rank: 2, played: 1, wins: 0, draws: 1, losses: 0, for: 1, against: 1, points: 1, form: "D" });
-  const gkSemi = await ensureMatchday(gkDiv, 2, "決勝トーナメント準決勝");
-  const gkFinalMd = await ensureMatchday(gkDiv, 3, "決勝トーナメント決勝");
-  const gkS1 = await ensureMatch(gkSemi, 1, { home: gkA, away: null });
-  const gkS2 = await ensureMatch(gkSemi, 2, { home: gkB, away: null });
-  const gkF = await ensureMatch(gkFinalMd, 1, {});
-  await link(gkS1, gkF, "HOME");
-  await link(gkS2, gkF, "AWAY");
+  // 旧版の seed が「グループA」に next_match を直書きして作った決勝トーナメントの節（節番号 2・3）を消す（この seed が作ったテスト専用データ）
+  const [oldGkMds] = await conn.execute(
+    "SELECT id FROM tournament_matchdays WHERE division_id = ? AND matchday_number IN (2, 3) ORDER BY matchday_number", [gkDiv]);
+  for (const md of oldGkMds) {
+    await conn.execute("DELETE FROM tournament_matches WHERE matchday_id = ?", [md.id]);
+    await conn.execute("DELETE FROM tournament_matchdays WHERE id = ?", [md.id]);
+  }
+  // 決勝トーナメントの部門: BE の生成どおりリーグ形（next_match 無し）
+  const gkKoDiv = await ensureDivision(T.groupKnockout.id, "決勝トーナメント", 2);
+  const gkKoA = await ensureParticipant(gkKoDiv, TEAMS.publicA.id, 1);
+  const gkKoB = await ensureParticipant(gkKoDiv, TEAMS.publicB.id, 2);
+  const gkKoMd = await ensureMatchday(gkKoDiv, 1, "第1節");
+  await ensureMatch(gkKoMd, 1, { home: gkKoA, away: gkKoB });
 
   // --- 公開されない大会 ---
   T.private.id = await ensureTournament(PUBLIC_ORG.id, T.private.name, "LEAGUE", "MEMBERS_AND_ABOVE", "IN_PROGRESS");
@@ -253,7 +261,7 @@ const mysql = require("mysql2/promise");
     orgs: { public: PUBLIC_ORG, private: PRIVATE_ORG, empty: EMPTY_ORG },
     teams: TEAMS,
     tournaments: T,
-    divisions: { league1: div1, league2Uncomputed: div2, knockout: koDiv, groupKnockout: gkDiv },
+    divisions: { league1: div1, league2Uncomputed: div2, knockout: koDiv, groupKnockout: gkDiv, groupKnockoutFinal: gkKoDiv },
   };
   const out = __dirname + "/cmp-261216-1827-seed-summary.json";
   fs.writeFileSync(out, JSON.stringify(summary, null, 2));

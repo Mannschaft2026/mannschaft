@@ -101,26 +101,34 @@ const seoTitle = computed(() => t('tournament.publicPage.listTitle', { name: org
 const seoDescription = computed(() => t('tournament.publicPage.listDescription', { name: orgName.value }))
 const seoImage = computed(() => organization.value?.bannerUrl ?? organization.value?.iconUrl ?? '')
 
-const { canonicalUrl } = useSeoPublicPage({
-  canonicalPath: `/public/organizations/${orgSlug}/tournaments`,
-  title: () => seoTitle.value,
-  description: () => seoDescription.value,
-  imageUrl: () => seoImage.value || undefined,
-})
+// 5xx・通信失敗（再試行の表示）は SSR で HTTP 503 を返し、title・OGP・canonical・hreflang を出さず index させない
+// （200 で中身の無いページを検索エンジンに載せない）。取れたときだけ SEO を出す（404・429 は上で投げているので出ない）。
+if (loadError.value) {
+  setResponseStatus(503)
+  useHead({ meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
+}
+else if (listPage.value) {
+  const { canonicalUrl } = useSeoPublicPage({
+    canonicalPath: `/public/organizations/${orgSlug}/tournaments`,
+    title: () => seoTitle.value,
+    description: () => seoDescription.value,
+    imageUrl: () => seoImage.value || undefined,
+  })
 
-useSeoMeta({
-  title: () => seoTitle.value,
-  description: () => seoDescription.value,
-  ogTitle: () => seoTitle.value,
-  ogDescription: () => seoDescription.value,
-  ogImage: () => seoImage.value,
-  ogType: 'website',
-  ogUrl: () => canonicalUrl.value,
-  twitterCard: 'summary_large_image',
-  twitterTitle: () => seoTitle.value,
-  twitterDescription: () => seoDescription.value,
-  twitterImage: () => seoImage.value,
-})
+  useSeoMeta({
+    title: () => seoTitle.value,
+    description: () => seoDescription.value,
+    ogTitle: () => seoTitle.value,
+    ogDescription: () => seoDescription.value,
+    ogImage: () => seoImage.value,
+    ogType: 'website',
+    ogUrl: () => canonicalUrl.value,
+    twitterCard: 'summary_large_image',
+    twitterTitle: () => seoTitle.value,
+    twitterDescription: () => seoDescription.value,
+    twitterImage: () => seoImage.value,
+  })
+}
 </script>
 
 <template>
