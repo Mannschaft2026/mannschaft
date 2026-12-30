@@ -12,7 +12,7 @@ from pathlib import Path
 MAX_BODY = 4096
 MAX_NAMES = 20
 EVENT = re.compile(
-    r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z"
+    r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,9}))?Z"
     r" \[ci-class-(start|end)\] task=(:\S+) class=(\S+)"
     r"( elapsedMs=\d+ result=(?:SUCCESS|FAILURE|SKIPPED))?"
 )

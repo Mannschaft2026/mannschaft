@@ -249,6 +249,12 @@ class OpenClassSummaryTest(FinalizeHarness):
                 self.assertEqual(self.listed(output), [(":test", "x.A")])
                 self.assert_counts(output, observed=1, open=1, inconsistent=1)
 
+    def test_end_line_with_fullwidth_digits_in_datetime_does_not_close(self):
+        broken = "2026-12-30T01:00:02.１２３Z [ci-class-end] task=:test class=x.A elapsedMs=12 result=SUCCESS"
+        output = self.finalize(log_text(start(1, "x.A"), broken))
+        self.assertEqual(self.listed(output), [(":test", "x.A")])
+        self.assert_counts(output, open=1, inconsistent=1)
+
     def test_start_line_with_invalid_datetime_is_not_counted(self):
         output = self.finalize(log_text(f"{self.INVALID_STAMPS[0]} [ci-class-start] task=:test class=x.A"))
         self.assert_no_warning(output)
