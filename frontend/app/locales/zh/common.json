@@ -1627,7 +1627,7 @@
     "description": "设置在希望提交截止日期前的提醒通知时间，以及副管理员的查看权限",
     "reminder48h": "提前48小时提醒",
     "reminder24h": "提前24小时提醒",
-    "reminder12h": "提前12小时提醒（将来对应）",
+    "reminder12h": "提前12小时提醒（即将推出）",
     "atLeastOneRequired": "请至少启用一个提醒",
     "saved": "设置已保存",
     "deputyViewTitle": "副管理员的查看权限",

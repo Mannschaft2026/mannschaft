@@ -230,7 +230,7 @@ onMounted(loadPreferences)
             {{ t('advertising.pages.settings_ad_preferences.blocked_section_description') }}
           </p>
 
-          <div class="mb-4 flex gap-2">
+          <div class="mb-4 flex flex-col gap-2 sm:flex-row">
             <label class="sr-only" for="block-id-input">
               {{ t('advertising.pages.settings_ad_preferences.add_block_label') }}
             </label>
@@ -240,7 +240,7 @@ onMounted(loadPreferences)
               type="number"
               :placeholder="t('advertising.pages.settings_ad_preferences.add_block_placeholder')"
               :disabled="blockLimitReached"
-              class="flex-1"
+              class="w-full sm:flex-1"
               data-testid="block-id-input"
             />
             <Button
