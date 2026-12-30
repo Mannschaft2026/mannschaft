@@ -25,7 +25,7 @@ mockNuxtImport('useSupportAccessStore', () => () => ({ isActive: false, grantId:
 const { useApi, disarmProactiveRefresh } = await import('~/composables/useApi')
 
 const user = (id: number) => ({ id, email: 'synthetic@example.invalid', fullName: 'Synthetic', profileImageUrl: null })
-const json = (status: number) => new Response(JSON.stringify(status < 300 ? { data: { accessToken: 'new', refreshToken: 'new-r' } } : { error: { code: 'X' } }), { status, headers: { 'Content-Type': 'application/json' } })
+const json = (status: number, code = 'X') => new Response(JSON.stringify(status < 300 ? { data: { accessToken: 'new', refreshToken: 'new-r' } } : { error: { code } }), { status, headers: { 'Content-Type': 'application/json' } })
 const isRefresh = (request: unknown) => String(request).endsWith('/api/v1/auth/refresh')
 
 async function signIn() {
@@ -82,6 +82,8 @@ const scenarios: Record<string, Scenario> = {
   '429': { arrange: () => { transport(() => json(429)) }, error: /429/ },
   '500': { arrange: () => { transport(() => json(500)) }, error: /500/ },
   '503': { arrange: () => { transport(() => json(503)) }, error: /503/ },
+  '503 閲覧のみ（ADMIN_010）': { arrange: () => { transport(() => json(503, 'ADMIN_010')) }, error: /503/ },
+  '503 完全メンテナンス（ADMIN_011）': { arrange: () => { transport(() => json(503, 'ADMIN_011')) }, error: /503/ },
 }
 
 /** [例外の種類, 読み込みで一時的か, 書き込みの結果] */
@@ -106,6 +108,9 @@ const TABLE = [
   ['429', true, 'rejected'],
   ['500', true, 'unknown'],
   ['503', true, 'unknown'],
+  // 入口の MaintenanceModeFilter が断るので、サーバーは処理していない
+  ['503 閲覧のみ（ADMIN_010）', true, 'rejected'],
+  ['503 完全メンテナンス（ADMIN_011）', true, 'rejected'],
 ] as const
 
 beforeEach(() => {

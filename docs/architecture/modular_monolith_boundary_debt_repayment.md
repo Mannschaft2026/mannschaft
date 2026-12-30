@@ -132,7 +132,7 @@ common の業務依存の代表（いずれも §6.1 で kernel から追い出�
 ### 2.5 Spring・ビルド・テストの構成
 
 - `MannschaftApplication.java:7` に `@SpringBootApplication` のみ。`@EntityScan` / `@EnableJpaRepositories` / `@ComponentScan` は無く、ルートパッケージ `com.mannschaft.app` 配下を暗黙スキャンしている。`@Entity` を持つファイルは 815。
-- Spring Boot 3.5.13（`build.gradle.kts:7`）、Gradle 8.14.4、ArchUnit 1.3.0（`build.gradle.kts:126`）。buildSrc・version catalog 無し。`build.gradle.kts` は 1,211 行。configuration cache は無効。
+- Spring Boot 3.5.13（`build.gradle.kts:7`。起票時点 2026-10-21 の値。CMP-261225-2113 で 3.5.16 に上げた。本節の他の行番号も起票時点のもの）、Gradle 8.14.4、ArchUnit 1.3.0（`build.gradle.kts:126`）。buildSrc・version catalog 無し。`build.gradle.kts` は 1,211 行。configuration cache は無効。
 - 品質ゲート: jacoco は単一プロジェクト前提（:6・:1042）。OWASP Dependency-Check は `dependencyCheckAnalyze`（:1105-1111）で、週次の `.github/workflows/security-scan.yml:66` も `./gradlew dependencyCheckAnalyze` を呼ぶ。
 - OpenAPI 生成: 出力先は `file("${projectDir.parentFile}/docs")`（`build.gradle.kts:1161`）。`projectDir` が `backend/` であることを前提にした相対指定で、サブプロジェクトへ移すと `docs/` を指さなくなる。
 - テストの実測記録（`build.gradle.kts` のコメント）:

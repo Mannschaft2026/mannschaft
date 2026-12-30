@@ -106,6 +106,8 @@ export default defineConfig({
         // 専用の破棄可能DBを使うコルクボード実機は専用設定で実行する。
         '**/real/cmp-261105-0350.real.spec.ts',
         '**/real/team-restore-ui.spec.ts',
+        // CMP-261224-2207 は稼働モードを切り替えてサービス全体を止めるため、専用サーバー・専用DB の専用設定 playwright-cmp261224-2207.config.ts でのみ実行する。
+        '**/real/cmp-261224-2207-maintenance-mode.real.spec.ts',
         '**/real/password-generator.real.spec.ts',
         '**/real/f0121-*.real.spec.ts',
         '**/real/n1p1-regression.real.spec.ts',
@@ -130,6 +132,8 @@ export default defineConfig({
         '**/real/cmp-261201-2347-route-closure.real.spec.ts',
         '**/real/cmp-261201-2347-closed-links.real.spec.ts',
         '**/real/cmp-261217-2355-dashboard-storage.real.spec.ts',
+        // 同上（陣 A4-7 の管理画面の閉鎖表示。閉鎖キーを切り替え、MySQL へ前提データを直接入れる。CMP-261217-2355）
+        '**/real/cmp-261217-2355-a4-7-admin-closure.real.spec.ts',
         // 専用設定 playwright-cmp261217-2357.config.ts でのみ実行（招待で所属を足し、同じユーザー・同じスコープのアルバム件数を数えるため、並列に流すと衝突する）
         '**/real/cmp-261217-2357-*.real.spec.ts',
         // 専用設定 playwright-cmp261227-0406.config.ts でのみ実行（本番ビルドの FE と、専用の前提データが要る）

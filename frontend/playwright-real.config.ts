@@ -57,6 +57,8 @@ export default defineConfig({
         // CMP-260917-0122 は閉鎖フラグを変更するため専用 DB と専用設定だけで実行する。
         '**/real/cmp-260917-0122-packages.real.spec.ts',
         '**/real/team-restore-ui.spec.ts',
+        // CMP-261224-2207 は稼働モードを切り替えてサービス全体を止めるため、専用サーバー・専用DB の専用設定 playwright-cmp261224-2207.config.ts でのみ実行する。
+        '**/real/cmp-261224-2207-maintenance-mode.real.spec.ts',
         '**/real/f0121-*.real.spec.ts',
         '**/real/n1p1-regression.real.spec.ts',
         '**/real/cmp1507-*.real.spec.ts',
@@ -82,6 +84,8 @@ export default defineConfig({
         '**/real/cmp-261201-2347-closed-links.real.spec.ts',
         // 同上（容量カードの実機E2E。閉鎖キーを切り替えるため専用設定でだけ流す。CMP-261217-2355）
         '**/real/cmp-261217-2355-dashboard-storage.real.spec.ts',
+        // 同上（陣 A4-7 の管理画面の閉鎖表示。閉鎖キーを切り替え、MySQL へ前提データを直接入れる。CMP-261217-2355）
+        '**/real/cmp-261217-2355-a4-7-admin-closure.real.spec.ts',
         // 専用設定 playwright-cmp261217-2357.config.ts でのみ実行（招待で所属を足し、同じユーザー・同じスコープのアルバム件数を数えるため、並列に流すと衝突する）
         '**/real/cmp-261217-2357-*.real.spec.ts',
         // 専用設定 playwright-actionmemo-split.config.ts でのみ実行（wsl.exe と専用コンテナを使う）

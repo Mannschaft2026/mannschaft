@@ -27,6 +27,13 @@ export const CONTENT_TYPES: readonly ContentType[] = [
   'ACTIVITY',
 ]
 
+/**
+ * 範囲外の機能の種別（先行リリース 戦役 CMP-261201-2347 陣 A4-7 T14。FILE＝ファイル共有）。BE の `SearchType#isExtendedScope`
+ * と同じ集合。閉鎖中・閉鎖状態の未取得・取得失敗では、種別タブ・結果カード・タイムアウトの警告に出さない
+ * （`useSearchContentTypes`）。BE も閉鎖中はこの種別を結果・件数・`typeCounts` のキーから外す。
+ */
+export const EXTENDED_SCOPE_CONTENT_TYPES: readonly ContentType[] = ['FILE']
+
 export interface SearchResult {
   type: ContentType
   id: number
@@ -49,7 +56,8 @@ export interface SearchResult {
 export interface SearchResponse {
   data: {
     results: SearchResult[]
-    typeCounts: Record<ContentType, number>
+    /** 範囲外が閉じている間は範囲外の種別（{@link EXTENDED_SCOPE_CONTENT_TYPES}）のキーが無い */
+    typeCounts: Partial<Record<ContentType, number>>
     query: string
     timedOutTypes: ContentType[]
     zeroResultsHelp: {

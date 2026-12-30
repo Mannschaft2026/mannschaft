@@ -21,8 +21,8 @@ import java.util.regex.Pattern;
  * {@code /app/chat.typing} の配信（{@code ChatTypingController}）と、送出ガード（{@code TeamContentOutboundGuardInterceptor}）が
  * 同じ判定を使い、経路ごとに認可がずれないようにする。</p>
  *
- * <p>閲覧可否は REST の正準判定と同じ述語 {@link ChatChannelAccessGuard#canViewChannelOverStomp(long, Long)} へ委譲する
- * （チーム系チャンネルの親チーム上限で SYSTEM_ADMIN を免除しない。CMP-261124-0159 PR-WS）。WS 層で独自の述語を持たない。</p>
+ * <p>閲覧可否は REST の正準判定と同じ述語 {@link ChatChannelAccessGuard#canViewChannel(long, Long)} へ委譲する
+ * （SYSTEM_ADMIN であることは判定材料にしない。CMP-261227-2127）。WS 層で独自の述語を持たない。</p>
  *
  * <ul>
  *   <li>未認証（userId なし）は {@link Decision#UNAUTHENTICATED}。チャットは非公開前提で、未ログイン観覧は許容しない。</li>
@@ -63,7 +63,7 @@ public class ChatChannelStompAccess implements StompDestinationAuthorizer {
         if (userId == null) {
             return Decision.UNAUTHENTICATED;
         }
-        if (!chatChannelAccessGuard.canViewChannelOverStomp(channelId, userId)) {
+        if (!chatChannelAccessGuard.canViewChannel(channelId, userId)) {
             return Decision.DENIED;
         }
         // 閲覧できる人にだけ閉鎖を知らせる（閲覧できない人には従来どおり DENIED。実在を漏らさない）
@@ -98,7 +98,7 @@ public class ChatChannelStompAccess implements StompDestinationAuthorizer {
     public boolean permits(Long userId, String destination) {
         // 範囲外種別の閉鎖は送出側の ExtendedScopeStompClosureInterceptor が先に落とすため、ここでは閲覧可否だけを見る
         return userId != null && channelIdOf(destination)
-                .map(channelId -> chatChannelAccessGuard.canViewChannelOverStomp(channelId, userId))
+                .map(channelId -> chatChannelAccessGuard.canViewChannel(channelId, userId))
                 .orElse(false);
     }
 

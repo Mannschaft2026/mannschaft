@@ -20,7 +20,7 @@ const WATCHDOG_MS = 15_000
 let watchdogTimer: ReturnType<typeof setTimeout> | null = null
 
 // 一覧コンポーネントの参照（押印後の一覧再取得に使う）。
-const listRef = ref<{ refresh: () => void } | null>(null)
+const listRef = ref<{ refresh: () => void, showDrafts: () => void } | null>(null)
 
 // 詳細モーダルの状態。
 const detailVisible = ref(false)
@@ -45,6 +45,10 @@ function onCreate() {
 // 作成 + 開始が完了したら一覧を再取得する（新しい回覧が「回覧中」で出る）。
 function onCreated() {
   listRef.value?.refresh()
+}
+
+function onDraftSaved() {
+  listRef.value?.showDrafts()
 }
 
 function onStamped() {
@@ -154,8 +158,10 @@ onBeforeUnmount(clearWatchdog)
     />
     <CirculationCreateModal
       v-model:visible="createVisible"
-      :team-slug="teamSlug"
+      scope-type="team"
+      :scope-slug="teamSlug"
       @created="onCreated"
+      @draft-saved="onDraftSaved"
     />
   </div>
 </template>

@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE } from '~/utils/maintenance'
 import type { components } from '~/types/generated'
 
 /**
@@ -102,7 +103,7 @@ export function useSpotlightApi() {
     try {
       const res = await api<{ data: SpotlightViewResponse }>(
         `/api/v1/spotlight/${creativeId}/view`,
-        { method: 'POST', body },
+        { method: 'POST', body, ...AUTOMATIC_WRITE },
       )
       return res.data
     } catch {
@@ -119,7 +120,7 @@ export function useSpotlightApi() {
    */
   function recordVisit(creativeId: number, body: SpotlightVisitRequest): void {
     // eslint-disable-next-line no-restricted-syntax -- 広告 visit 計測は fire-and-forget（ベストエフォート）。遷移は既に実行済みで失敗を無視するのが正しい
-    void api(`/api/v1/spotlight/${creativeId}/visit`, { method: 'POST', body }).catch(() => {
+    void api(`/api/v1/spotlight/${creativeId}/visit`, { method: 'POST', body, ...AUTOMATIC_WRITE }).catch(() => {
       // fire-and-forget: 計測失敗は無視（遷移は既にネイティブに実行済み）
     })
   }
