@@ -235,17 +235,25 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
     private static final Pattern TOURNAMENT_LIST_PATH =
             Pattern.compile("^/api/v1/public/organizations/([^/]+)/tournaments(/[^/]+)?$");
 
+    /**
+     * CMP-261216-1827: 公開大会ページの部門一覧（{@code .../tournaments/{id}/divisions}）と参加チーム一覧
+     * （{@code .../divisions/{id}/participants}）。1 部門ぶんの軽い一覧なので TOURNAMENT_LIST zone を共有する。
+     */
+    private static final Pattern TOURNAMENT_DIVISION_LIST_PATH = Pattern.compile(
+            "^/api/v1/public/organizations/([^/]+)/tournaments/([^/]+)/divisions(/([^/]+)/participants)?$");
+
     private static final Pattern TOURNAMENT_FOLDERS_PATH =
             Pattern.compile("^/api/v1/tournaments/([^/]+)/(divisions/([^/]+)/)?folders$");
 
     /**
-     * 公開大会の重い集計エンドポイント（順位表 / マトリクス / ランキング / 組み合わせ表）。
+     * 公開大会の重い集計エンドポイント（順位表 / マトリクス / 節ごとの結果 / ランキング / 組み合わせ表）。
+     * 節ごとの結果（CMP-261216-1827）は部門の全試合をまとめて返すため本 zone に入れる。
      * 未認証で連打されると DB 負荷が大きいため、PUBLIC_API より厳しい独立 zone
      * （TOURNAMENT_AGGREGATE・20/min/IP・80/min/user）で守る。
      */
     private static final Pattern TOURNAMENT_AGGREGATE_PATH = Pattern.compile(
             "^/api/v1/public/organizations/([^/]+)/tournaments/([^/]+)/"
-                    + "(divisions/([^/]+)/(standings|matrix)|rankings/([^/]+)|bracket)$");
+                    + "(divisions/([^/]+)/(standings|matrix|matchdays)|rankings/([^/]+)|bracket)$");
 
     /** 埋め込みウィジェット版の重い集計エンドポイント。TOURNAMENT_AGGREGATE zone を共有する。 */
     private static final Pattern EMBED_AGGREGATE_PATH = Pattern.compile(
@@ -429,6 +437,7 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
             return Target.PUBLIC_API;
         }
         if (TOURNAMENT_LIST_PATH.matcher(path).matches()
+                || TOURNAMENT_DIVISION_LIST_PATH.matcher(path).matches()
                 || TOURNAMENT_FOLDERS_PATH.matcher(path).matches()) {
             return Target.TOURNAMENT_LIST;
         }

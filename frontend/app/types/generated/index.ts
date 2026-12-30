@@ -42408,7 +42408,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 公開大会一覧 */
+        /**
+         * 公開大会一覧
+         * @description 公開組織の PUBLIC・公開状態（OPEN / IN_PROGRESS / COMPLETED）の大会。 組織が公開でなければ 404（PUBLIC_001）。page<0 は 0、size<=0 は既定 20、101 以上は 100 に丸める。
+         */
         get: operations["listPublicTournaments"];
         put?: never;
         post?: never;
@@ -42442,8 +42445,31 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 公開個人ランキング */
+        /**
+         * 公開個人ランキング
+         * @description page<0 は 0、size<=0 は既定 50、101 以上は 100 に丸める。選手の user ID は含まない。
+         */
         get: operations["getPublicRankings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/organizations/{orgId}/tournaments/{tId}/divisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 公開部門一覧
+         * @description 部門の id・名前・階層・表示順（階層→表示順）。
+         */
+        get: operations["listPublicDivisions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -42469,6 +42495,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/organizations/{orgId}/tournaments/{tId}/divisions/{divId}/participants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 公開参加チーム一覧
+         * @description 表示名（未解決は null）・参加状態・公開チームだけ slug。user ID・連絡先は含まない。
+         */
+        get: operations["listPublicParticipants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/organizations/{orgId}/tournaments/{tId}/divisions/{divId}/matrix": {
         parameters: {
             query?: never;
@@ -42486,6 +42532,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/organizations/{orgId}/tournaments/{tId}/divisions/{divId}/matchdays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 公開節一覧（節ごとの結果）
+         * @description 節と各試合の対戦チーム表示名・日時・スコア・状態。スコア修正理由・個人成績は含まない。
+         */
+        get: operations["listPublicMatchdays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/organizations/{orgId}/tournaments/{tId}/bracket": {
         parameters: {
             query?: never;
@@ -42493,7 +42559,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 公開トーナメント表 */
+        /**
+         * 公開トーナメント表
+         * @description 各枠にチーム表示名。BYE・未確定の枠は null。
+         */
         get: operations["getPublicBracket"];
         put?: never;
         post?: never;
@@ -85958,34 +86027,82 @@ export interface components {
             publicEventsEnabled?: boolean;
             timelinePostsPublic?: boolean;
         };
-        PagedResponseTournamentResponse: {
-            data?: components["schemas"]["TournamentResponse"][];
+        PagedResponsePublicTournamentResponse: {
+            data?: components["schemas"]["PublicTournamentResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
-        IndividualRankingContextDto: {
+        PublicTournamentResponse: {
+            description?: string;
+            /** Format: date */
+            endDate?: string;
+            format?: string;
+            /** Format: int64 */
+            id?: number;
+            /** Format: int32 */
+            knockoutLegs?: number;
+            leagueRoundType?: string;
+            name?: string;
+            /** Format: int64 */
+            organizationId?: number;
+            scoring?: components["schemas"]["PublicTournamentScoring"];
+            season?: string;
+            sport?: string;
+            /** Format: date */
+            startDate?: string;
+            statDefs?: components["schemas"]["PublicTournamentStatDef"][];
+            status?: string;
+            tiebreakers?: components["schemas"]["PublicTournamentTiebreaker"][];
+        };
+        PublicTournamentScoring: {
+            /** Format: int32 */
+            drawPoints?: number;
+            hasDraw?: boolean;
+            hasExtraTime?: boolean;
+            hasPenalties?: boolean;
+            hasSets?: boolean;
+            /** Format: int32 */
+            lossPoints?: number;
+            scoreUnitLabel?: string;
+            /** Format: int32 */
+            setsToWin?: number;
+            /** Format: int32 */
+            winPoints?: number;
+        };
+        PublicTournamentStatDef: {
+            dataType?: string;
+            isRankingTarget?: boolean;
+            name?: string;
+            rankingLabel?: string;
+            /** Format: int32 */
+            sortOrder?: number;
+            statKey?: string;
+            unit?: string;
+        };
+        PublicTournamentTiebreaker: {
+            criteria?: string;
+            direction?: string;
+            /** Format: int32 */
+            priority?: number;
+        };
+        ApiResponsePublicTournamentResponse: {
+            data?: components["schemas"]["PublicTournamentResponse"];
+        };
+        PagedResponsePublicRankingResponse: {
+            data?: components["schemas"]["PublicRankingResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
+        PublicRankingResponse: {
             anonymized?: boolean;
             avatarUrl?: string;
             displayName?: string;
+            /** Format: date-time */
+            lastCalculatedAt?: string;
             /** Format: int32 */
             matchesPlayed?: number;
             /** Format: int64 */
             participantId?: number;
-            /** Format: int64 */
-            tournamentId?: number;
-            /** Format: int64 */
-            userId?: number;
-        };
-        IndividualRankingResponse: {
-            context?: components["schemas"]["IndividualRankingContextDto"];
-            /** Format: int64 */
-            id?: number;
-            /** Format: date-time */
-            lastCalculatedAt?: string;
             /** Format: int32 */
             rank?: number;
-            stat?: components["schemas"]["IndividualRankingStatDto"];
-        };
-        IndividualRankingStatDto: {
             rankingLabel?: string;
             statKey?: string;
             totalValueDecimal?: number;
@@ -85993,44 +86110,38 @@ export interface components {
             totalValueInt?: number;
             totalValueTime?: string;
         };
-        PagedResponseIndividualRankingResponse: {
-            data?: components["schemas"]["IndividualRankingResponse"][];
-            meta?: components["schemas"]["PageMeta"];
+        ApiResponseListPublicDivisionResponse: {
+            data?: components["schemas"]["PublicDivisionResponse"][];
         };
-        ApiResponseListStandingResponse: {
-            data?: components["schemas"]["StandingResponse"][];
-        };
-        StandingMetaDto: {
+        PublicDivisionResponse: {
             /** Format: int64 */
-            divisionId?: number;
-            /** Format: int64 */
-            participantId?: number;
+            id?: number;
+            /** Format: int32 */
+            level?: number;
+            name?: string;
+            /** Format: int32 */
+            sortOrder?: number;
         };
-        StandingRecordDto: {
+        ApiResponseListPublicStandingResponse: {
+            data?: components["schemas"]["PublicStandingResponse"][];
+        };
+        PublicStandingResponse: {
+            /** Format: int32 */
+            bonusPoints?: number;
             /** Format: int32 */
             draws?: number;
+            form?: string;
+            /** Format: date-time */
+            lastCalculatedAt?: string;
             /** Format: int32 */
             losses?: number;
             /** Format: int32 */
             played?: number;
             /** Format: int32 */
-            wins?: number;
-        };
-        StandingResponse: {
-            form?: string;
-            /** Format: int64 */
-            id?: number;
-            meta?: components["schemas"]["StandingMetaDto"];
-            record?: components["schemas"]["StandingRecordDto"];
-            score?: components["schemas"]["StandingScoreDto"];
-            status?: components["schemas"]["StandingStatusDto"];
-            team?: components["schemas"]["StandingTeamDto"];
-        };
-        StandingScoreDto: {
-            /** Format: int32 */
-            bonusPoints?: number;
-            /** Format: int32 */
             points?: number;
+            promotionZone?: string;
+            /** Format: int32 */
+            rank?: number;
             /** Format: int32 */
             scoreAgainst?: number;
             /** Format: int32 */
@@ -86041,23 +86152,32 @@ export interface components {
             setsLost?: number;
             /** Format: int32 */
             setsWon?: number;
-        };
-        StandingStatusDto: {
-            /** Format: date-time */
-            lastCalculatedAt?: string;
-            promotionZone?: string;
-        };
-        StandingTeamDto: {
+            team?: components["schemas"]["PublicTeamRef"];
             /** Format: int32 */
-            rank?: number;
+            wins?: number;
+        };
+        PublicTeamRef: {
+            displayName?: string;
             /** Format: int64 */
-            teamId?: number;
-            teamName?: string;
+            participantId?: number;
+            teamSlug?: string;
         };
-        ApiResponseMatrixResponse: {
-            data?: components["schemas"]["MatrixResponse"];
+        ApiResponseListPublicParticipantResponse: {
+            data?: components["schemas"]["PublicParticipantResponse"][];
         };
-        MatrixCell: {
+        PublicParticipantResponse: {
+            displayName?: string;
+            /** Format: int64 */
+            participantId?: number;
+            /** Format: int32 */
+            seed?: number;
+            status?: string;
+            teamSlug?: string;
+        };
+        ApiResponsePublicMatrixResponse: {
+            data?: components["schemas"]["PublicMatrixResponse"];
+        };
+        PublicMatrixCell: {
             /** Format: int32 */
             awayScore?: number;
             /** Format: int32 */
@@ -86066,21 +86186,58 @@ export interface components {
             matchId?: number;
             result?: string;
         };
-        MatrixResponse: {
+        PublicMatrixResponse: {
             cells?: {
-                [key: string]: components["schemas"]["MatrixCell"];
+                [key: string]: components["schemas"]["PublicMatrixCell"];
             };
-            participants?: components["schemas"]["ParticipantSummary"][];
+            participants?: components["schemas"]["PublicTeamRef"][];
         };
-        ParticipantSummary: {
-            /** Format: int64 */
-            participantId?: number;
-            /** Format: int64 */
-            teamId?: number;
-            teamName?: string;
+        ApiResponseListPublicMatchdayResponse: {
+            data?: components["schemas"]["PublicMatchdayResponse"][];
         };
-        ApiResponseListFixtureResponse: {
-            data?: components["schemas"]["FixtureResponse"][];
+        PublicFixtureResponse: {
+            away?: components["schemas"]["PublicTeamRef"];
+            /** Format: int32 */
+            awayPenaltyScore?: number;
+            /** Format: int32 */
+            awayScore?: number;
+            home?: components["schemas"]["PublicTeamRef"];
+            /** Format: int32 */
+            homePenaltyScore?: number;
+            /** Format: int32 */
+            homeScore?: number;
+            /** Format: int64 */
+            id?: number;
+            /** Format: int32 */
+            leg?: number;
+            /** Format: int32 */
+            matchNumber?: number;
+            /** Format: int64 */
+            matchdayId?: number;
+            /** Format: int64 */
+            nextMatchId?: number;
+            nextMatchSlot?: string;
+            result?: string;
+            /** Format: date-time */
+            scheduledDatetime?: string;
+            status?: string;
+            venue?: string;
+            /** Format: int64 */
+            winnerParticipantId?: number;
+        };
+        PublicMatchdayResponse: {
+            /** Format: int64 */
+            id?: number;
+            /** Format: int32 */
+            matchdayNumber?: number;
+            matches?: components["schemas"]["PublicFixtureResponse"][];
+            name?: string;
+            /** Format: date */
+            scheduledDate?: string;
+            status?: string;
+        };
+        ApiResponseListPublicFixtureResponse: {
+            data?: components["schemas"]["PublicFixtureResponse"][];
         };
         PagePublicOrganizationSearchResultResponse: {
             content?: components["schemas"]["PublicOrganizationSearchResultResponse"][];
@@ -86984,6 +87141,10 @@ export interface components {
             /** Format: int32 */
             yellowCards?: number;
         };
+        PagedResponseTournamentResponse: {
+            data?: components["schemas"]["TournamentResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
         ApiResponseListSubmissionRequirementResponse: {
             data?: components["schemas"]["SubmissionRequirementResponse"][];
         };
@@ -87042,6 +87203,37 @@ export interface components {
         ApiResponseRankingSummaryResponse: {
             data?: components["schemas"]["RankingSummaryResponse"];
         };
+        IndividualRankingContextDto: {
+            anonymized?: boolean;
+            avatarUrl?: string;
+            displayName?: string;
+            /** Format: int32 */
+            matchesPlayed?: number;
+            /** Format: int64 */
+            participantId?: number;
+            /** Format: int64 */
+            tournamentId?: number;
+            /** Format: int64 */
+            userId?: number;
+        };
+        IndividualRankingResponse: {
+            context?: components["schemas"]["IndividualRankingContextDto"];
+            /** Format: int64 */
+            id?: number;
+            /** Format: date-time */
+            lastCalculatedAt?: string;
+            /** Format: int32 */
+            rank?: number;
+            stat?: components["schemas"]["IndividualRankingStatDto"];
+        };
+        IndividualRankingStatDto: {
+            rankingLabel?: string;
+            statKey?: string;
+            totalValueDecimal?: number;
+            /** Format: int32 */
+            totalValueInt?: number;
+            totalValueTime?: string;
+        };
         RankingCategory: {
             leader?: components["schemas"]["IndividualRankingResponse"];
             name?: string;
@@ -87052,11 +87244,97 @@ export interface components {
         RankingSummaryResponse: {
             categories?: components["schemas"]["RankingCategory"][];
         };
+        PagedResponseIndividualRankingResponse: {
+            data?: components["schemas"]["IndividualRankingResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
         ApiResponseListDivisionResponse: {
             data?: components["schemas"]["DivisionResponse"][];
         };
+        ApiResponseListStandingResponse: {
+            data?: components["schemas"]["StandingResponse"][];
+        };
+        StandingMetaDto: {
+            /** Format: int64 */
+            divisionId?: number;
+            /** Format: int64 */
+            participantId?: number;
+        };
+        StandingRecordDto: {
+            /** Format: int32 */
+            draws?: number;
+            /** Format: int32 */
+            losses?: number;
+            /** Format: int32 */
+            played?: number;
+            /** Format: int32 */
+            wins?: number;
+        };
+        StandingResponse: {
+            form?: string;
+            /** Format: int64 */
+            id?: number;
+            meta?: components["schemas"]["StandingMetaDto"];
+            record?: components["schemas"]["StandingRecordDto"];
+            score?: components["schemas"]["StandingScoreDto"];
+            status?: components["schemas"]["StandingStatusDto"];
+            team?: components["schemas"]["StandingTeamDto"];
+        };
+        StandingScoreDto: {
+            /** Format: int32 */
+            bonusPoints?: number;
+            /** Format: int32 */
+            points?: number;
+            /** Format: int32 */
+            scoreAgainst?: number;
+            /** Format: int32 */
+            scoreDifference?: number;
+            /** Format: int32 */
+            scoreFor?: number;
+            /** Format: int32 */
+            setsLost?: number;
+            /** Format: int32 */
+            setsWon?: number;
+        };
+        StandingStatusDto: {
+            /** Format: date-time */
+            lastCalculatedAt?: string;
+            promotionZone?: string;
+        };
+        StandingTeamDto: {
+            /** Format: int32 */
+            rank?: number;
+            /** Format: int64 */
+            teamId?: number;
+            teamName?: string;
+        };
         ApiResponseListParticipantResponse: {
             data?: components["schemas"]["ParticipantResponse"][];
+        };
+        ApiResponseMatrixResponse: {
+            data?: components["schemas"]["MatrixResponse"];
+        };
+        MatrixCell: {
+            /** Format: int32 */
+            awayScore?: number;
+            /** Format: int32 */
+            homeScore?: number;
+            /** Format: int64 */
+            matchId?: number;
+            result?: string;
+        };
+        MatrixResponse: {
+            cells?: {
+                [key: string]: components["schemas"]["MatrixCell"];
+            };
+            participants?: components["schemas"]["ParticipantSummary"][];
+        };
+        ParticipantSummary: {
+            /** Format: int64 */
+            participantId?: number;
+            /** Format: int64 */
+            teamId?: number;
+            teamName?: string;
         };
         ApiResponseEntryMemberSummaryResponse: {
             data?: components["schemas"]["EntryMemberSummaryResponse"];
@@ -89748,8 +90026,8 @@ export interface components {
             teamId?: number;
             teamName?: string;
         };
-        ApiResponseListIndividualRankingResponse: {
-            data?: components["schemas"]["IndividualRankingResponse"][];
+        ApiResponseListPublicRankingResponse: {
+            data?: components["schemas"]["PublicRankingResponse"][];
         };
         CursorPagedResponseEffortOwnerRecordResponse: {
             data?: components["schemas"]["EffortOwnerRecordResponse"][];
@@ -175381,7 +175659,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseTournamentResponse"];
+                    "*/*": components["schemas"]["PagedResponsePublicTournamentResponse"];
                 };
             };
         };
@@ -175404,7 +175682,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseTournamentResponse"];
+                    "*/*": components["schemas"]["ApiResponsePublicTournamentResponse"];
                 };
             };
         };
@@ -175431,7 +175709,30 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseIndividualRankingResponse"];
+                    "*/*": components["schemas"]["PagedResponsePublicRankingResponse"];
+                };
+            };
+        };
+    };
+    listPublicDivisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                tId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListPublicDivisionResponse"];
                 };
             };
         };
@@ -175455,7 +175756,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListStandingResponse"];
+                    "*/*": components["schemas"]["ApiResponseListPublicStandingResponse"];
+                };
+            };
+        };
+    };
+    listPublicParticipants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                tId: number;
+                divId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListPublicParticipantResponse"];
                 };
             };
         };
@@ -175479,7 +175804,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseMatrixResponse"];
+                    "*/*": components["schemas"]["ApiResponsePublicMatrixResponse"];
+                };
+            };
+        };
+    };
+    listPublicMatchdays: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                tId: number;
+                divId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListPublicMatchdayResponse"];
                 };
             };
         };
@@ -175502,7 +175851,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFixtureResponse"];
+                    "*/*": components["schemas"]["ApiResponseListPublicFixtureResponse"];
                 };
             };
         };
@@ -183582,7 +183931,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListStandingResponse"];
+                    "*/*": components["schemas"]["ApiResponseListPublicStandingResponse"];
                 };
             };
         };
@@ -183606,7 +183955,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListIndividualRankingResponse"];
+                    "*/*": components["schemas"]["ApiResponseListPublicRankingResponse"];
                 };
             };
         };
@@ -183629,7 +183978,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFixtureResponse"];
+                    "*/*": components["schemas"]["ApiResponseListPublicFixtureResponse"];
                 };
             };
         };

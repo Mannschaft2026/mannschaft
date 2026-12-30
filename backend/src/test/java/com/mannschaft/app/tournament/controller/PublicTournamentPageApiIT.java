@@ -284,12 +284,14 @@ class PublicTournamentPageApiIT extends AbstractMySqlIntegrationTest {
         // D-3: 非公開・アーカイブ済みのチームは名前だけ出し、slug（リンク）は返さない
         assertThat(text(byId.get(p2), "displayName")).isEqualTo(teamPrivateName);
         assertThat(text(byId.get(p2), "teamSlug")).isNull();
-        assertThat(text(byId.get(p3), "displayName")).isEqualTo(teamArchivedName);
+        // アーカイブ済みのチームは F08.7 の名前解決（主催組織に ACTIVE 加盟中の未アーカイブのチームだけ）で解決されない
+        assertThat(text(byId.get(p3), "displayName")).isNull();
         assertThat(text(byId.get(p3), "teamSlug")).isNull();
         // 主催組織に加盟していないチームは名前解決しない（null。"Team {id}" の代わり名も出さない）
         assertThat(text(byId.get(p4), "displayName")).isNull();
         assertThat(text(byId.get(p4), "teamSlug")).isNull();
-        assertThat(resp.body()).doesNotContain(teamOutsiderName).doesNotContain("Team " + teamOutsider)
+        assertThat(resp.body()).doesNotContain(teamOutsiderName).doesNotContain(teamArchivedName)
+                .doesNotContain("Team " + teamOutsider)
                 .doesNotContain(teamPrivateSlug).doesNotContain(teamArchivedSlug);
         assertThat(keysIn(data(resp))).doesNotContainAnyElementsOf(
                 List.of("userId", "email", "phone", "contact", "members", "createdBy"));
@@ -311,7 +313,9 @@ class PublicTournamentPageApiIT extends AbstractMySqlIntegrationTest {
         assertThat(match.path("homeScore").asInt()).isEqualTo(2);
         assertThat(match.path("awayScore").asInt()).isEqualTo(1);
         assertThat(match.path("status").asText()).isEqualTo("COMPLETED");
-        assertThat(match.path("scheduledDatetime").asText()).startsWith("2026-12-01T10:00");
+        // 日時はサーバーの壁時計（JST）10:00 の瞬間として出る（既存の日時直列化と同じ瞬間）
+        assertThat(java.time.Instant.parse(match.path("scheduledDatetime").asText()))
+                .isEqualTo(LocalDateTime.of(2026, 12, 1, 10, 0).atZone(java.time.ZoneId.of("Asia/Tokyo")).toInstant());
         assertThat(resp.body()).doesNotContain(scoreNote);
         assertThat(keysIn(data)).doesNotContain("notes", "userId");
     }
@@ -426,7 +430,7 @@ class PublicTournamentPageApiIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-8: 存在しない ID は 404、数値でない ID は 400（新 3 経路）")
+    @DisplayName("AC-8: 存在しない ID は 404、数値でない大会・部門 ID は 400（新 3 経路。組織は slug 解決の既存規約で 404）")
     void AC8_存在しないIDは404_数値でないIDは400() throws Exception {
         assertThat(call(base(ABSENT) + "/" + league + "/divisions").status()).isEqualTo(404);
         assertThat(call(base(orgId) + "/" + ABSENT + "/divisions").status()).isEqualTo(404);
@@ -437,8 +441,9 @@ class PublicTournamentPageApiIT extends AbstractMySqlIntegrationTest {
                     .as(tail).isEqualTo(404);
             assertThat(call(base(orgId) + "/" + league + "/divisions/abc/" + tail).status()).as(tail).isEqualTo(400);
             assertThat(call(base(orgId) + "/x1/divisions/" + div1 + "/" + tail).status()).as(tail).isEqualTo(400);
-            assertThat(call("/api/v1/public/organizations/org/tournaments/" + league + "/divisions/" + div1
-                    + "/" + tail).status()).as(tail).isEqualTo(400);
+            // 組織の位置は slug も受ける既存規約（ScopeSlugIdConverter）のため、解決できない非数値は不在と同じ 404
+            assertThat(call("/api/v1/public/organizations/no-such-org-" + nonce + "/tournaments/" + league
+                    + "/divisions/" + div1 + "/" + tail).status()).as(tail).isEqualTo(404);
         }
         assertThat(call(base(orgId) + "/abc/divisions").status()).isEqualTo(400);
     }

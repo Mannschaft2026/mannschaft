@@ -141838,6 +141838,7 @@
           "公開大会API"
         ],
         "summary": "公開大会一覧",
+        "description": "公開組織の PUBLIC・公開状態（OPEN / IN_PROGRESS / COMPLETED）の大会。 組織が公開でなければ 404（PUBLIC_001）。page\u003c0 は 0、size\u003c\u003d0 は既定 20、101 以上は 100 に丸める。",
         "operationId": "listPublicTournaments",
         "parameters": [
           {
@@ -141876,7 +141877,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/PagedResponseTournamentResponse"
+                  "$ref": "#/components/schemas/PagedResponsePublicTournamentResponse"
                 }
               }
             }
@@ -141917,7 +141918,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseTournamentResponse"
+                  "$ref": "#/components/schemas/ApiResponsePublicTournamentResponse"
                 }
               }
             }
@@ -141931,6 +141932,7 @@
           "公開大会API"
         ],
         "summary": "公開個人ランキング",
+        "description": "page\u003c0 は 0、size\u003c\u003d0 は既定 50、101 以上は 100 に丸める。選手の user ID は含まない。",
         "operationId": "getPublicRankings",
         "parameters": [
           {
@@ -141986,7 +141988,49 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/PagedResponseIndividualRankingResponse"
+                  "$ref": "#/components/schemas/PagedResponsePublicRankingResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/organizations/{orgId}/tournaments/{tId}/divisions": {
+      "get": {
+        "tags": [
+          "公開大会API"
+        ],
+        "summary": "公開部門一覧",
+        "description": "部門の id・名前・階層・表示順（階層→表示順）。",
+        "operationId": "listPublicDivisions",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListPublicDivisionResponse"
                 }
               }
             }
@@ -142036,7 +142080,58 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListStandingResponse"
+                  "$ref": "#/components/schemas/ApiResponseListPublicStandingResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/organizations/{orgId}/tournaments/{tId}/divisions/{divId}/participants": {
+      "get": {
+        "tags": [
+          "公開大会API"
+        ],
+        "summary": "公開参加チーム一覧",
+        "description": "表示名（未解決は null）・参加状態・公開チームだけ slug。user ID・連絡先は含まない。",
+        "operationId": "listPublicParticipants",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "divId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListPublicParticipantResponse"
                 }
               }
             }
@@ -142086,7 +142181,58 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseMatrixResponse"
+                  "$ref": "#/components/schemas/ApiResponsePublicMatrixResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/organizations/{orgId}/tournaments/{tId}/divisions/{divId}/matchdays": {
+      "get": {
+        "tags": [
+          "公開大会API"
+        ],
+        "summary": "公開節一覧（節ごとの結果）",
+        "description": "節と各試合の対戦チーム表示名・日時・スコア・状態。スコア修正理由・個人成績は含まない。",
+        "operationId": "listPublicMatchdays",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "divId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListPublicMatchdayResponse"
                 }
               }
             }
@@ -142100,6 +142246,7 @@
           "公開大会API"
         ],
         "summary": "公開トーナメント表",
+        "description": "各枠にチーム表示名。BYE・未確定の枠は null。",
         "operationId": "getPublicBracket",
         "parameters": [
           {
@@ -142127,7 +142274,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListFixtureResponse"
+                  "$ref": "#/components/schemas/ApiResponseListPublicFixtureResponse"
                 }
               }
             }
@@ -156099,7 +156246,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListStandingResponse"
+                  "$ref": "#/components/schemas/ApiResponseListPublicStandingResponse"
                 }
               }
             }
@@ -156148,7 +156295,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListIndividualRankingResponse"
+                  "$ref": "#/components/schemas/ApiResponseListPublicRankingResponse"
                 }
               }
             }
@@ -156189,7 +156336,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListFixtureResponse"
+                  "$ref": "#/components/schemas/ApiResponseListPublicFixtureResponse"
                 }
               }
             }
@@ -258568,13 +258715,13 @@
           }
         }
       },
-      "PagedResponseTournamentResponse": {
+      "PagedResponsePublicTournamentResponse": {
         "type": "object",
         "properties": {
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/TournamentResponse"
+              "$ref": "#/components/schemas/PublicTournamentResponse"
             }
           },
           "meta": {
@@ -258582,7 +258729,168 @@
           }
         }
       },
-      "IndividualRankingContextDto": {
+      "PublicTournamentResponse": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "format": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "knockoutLegs": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "leagueRoundType": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scoring": {
+            "$ref": "#/components/schemas/PublicTournamentScoring"
+          },
+          "season": {
+            "type": "string"
+          },
+          "sport": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "statDefs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicTournamentStatDef"
+            }
+          },
+          "status": {
+            "type": "string"
+          },
+          "tiebreakers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicTournamentTiebreaker"
+            }
+          }
+        }
+      },
+      "PublicTournamentScoring": {
+        "type": "object",
+        "properties": {
+          "drawPoints": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "hasDraw": {
+            "type": "boolean"
+          },
+          "hasExtraTime": {
+            "type": "boolean"
+          },
+          "hasPenalties": {
+            "type": "boolean"
+          },
+          "hasSets": {
+            "type": "boolean"
+          },
+          "lossPoints": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "scoreUnitLabel": {
+            "type": "string"
+          },
+          "setsToWin": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "winPoints": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PublicTournamentStatDef": {
+        "type": "object",
+        "properties": {
+          "dataType": {
+            "type": "string"
+          },
+          "isRankingTarget": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "rankingLabel": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "statKey": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        }
+      },
+      "PublicTournamentTiebreaker": {
+        "type": "object",
+        "properties": {
+          "criteria": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ApiResponsePublicTournamentResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PublicTournamentResponse"
+          }
+        }
+      },
+      "PagedResponsePublicRankingResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicRankingResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "PublicRankingResponse": {
         "type": "object",
         "properties": {
           "anonymized": {
@@ -258594,6 +258902,10 @@
           "displayName": {
             "type": "string"
           },
+          "lastCalculatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "matchesPlayed": {
             "type": "integer",
             "format": "int32"
@@ -258602,42 +258914,10 @@
             "type": "integer",
             "format": "int64"
           },
-          "tournamentId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "userId": {
-            "type": "integer",
-            "format": "int64"
-          }
-        }
-      },
-      "IndividualRankingResponse": {
-        "type": "object",
-        "properties": {
-          "context": {
-            "$ref": "#/components/schemas/IndividualRankingContextDto"
-          },
-          "id": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "lastCalculatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
           "rank": {
             "type": "integer",
             "format": "int32"
           },
-          "stat": {
-            "$ref": "#/components/schemas/IndividualRankingStatDto"
-          }
-        }
-      },
-      "IndividualRankingStatDto": {
-        "type": "object",
-        "properties": {
           "rankingLabel": {
             "type": "string"
           },
@@ -258656,50 +258936,65 @@
           }
         }
       },
-      "PagedResponseIndividualRankingResponse": {
+      "ApiResponseListPublicDivisionResponse": {
         "type": "object",
         "properties": {
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/IndividualRankingResponse"
+              "$ref": "#/components/schemas/PublicDivisionResponse"
             }
-          },
-          "meta": {
-            "$ref": "#/components/schemas/PageMeta"
           }
         }
       },
-      "ApiResponseListStandingResponse": {
+      "PublicDivisionResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "level": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ApiResponseListPublicStandingResponse": {
         "type": "object",
         "properties": {
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/StandingResponse"
+              "$ref": "#/components/schemas/PublicStandingResponse"
             }
           }
         }
       },
-      "StandingMetaDto": {
+      "PublicStandingResponse": {
         "type": "object",
         "properties": {
-          "divisionId": {
+          "bonusPoints": {
             "type": "integer",
-            "format": "int64"
+            "format": "int32"
           },
-          "participantId": {
-            "type": "integer",
-            "format": "int64"
-          }
-        }
-      },
-      "StandingRecordDto": {
-        "type": "object",
-        "properties": {
           "draws": {
             "type": "integer",
             "format": "int32"
+          },
+          "form": {
+            "type": "string"
+          },
+          "lastCalculatedAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "losses": {
             "type": "integer",
@@ -258709,47 +259004,14 @@
             "type": "integer",
             "format": "int32"
           },
-          "wins": {
+          "points": {
             "type": "integer",
             "format": "int32"
-          }
-        }
-      },
-      "StandingResponse": {
-        "type": "object",
-        "properties": {
-          "form": {
+          },
+          "promotionZone": {
             "type": "string"
           },
-          "id": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/StandingMetaDto"
-          },
-          "record": {
-            "$ref": "#/components/schemas/StandingRecordDto"
-          },
-          "score": {
-            "$ref": "#/components/schemas/StandingScoreDto"
-          },
-          "status": {
-            "$ref": "#/components/schemas/StandingStatusDto"
-          },
-          "team": {
-            "$ref": "#/components/schemas/StandingTeamDto"
-          }
-        }
-      },
-      "StandingScoreDto": {
-        "type": "object",
-        "properties": {
-          "bonusPoints": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "points": {
+          "rank": {
             "type": "integer",
             "format": "int32"
           },
@@ -258772,46 +259034,73 @@
           "setsWon": {
             "type": "integer",
             "format": "int32"
-          }
-        }
-      },
-      "StandingStatusDto": {
-        "type": "object",
-        "properties": {
-          "lastCalculatedAt": {
-            "type": "string",
-            "format": "date-time"
           },
-          "promotionZone": {
-            "type": "string"
-          }
-        }
-      },
-      "StandingTeamDto": {
-        "type": "object",
-        "properties": {
-          "rank": {
+          "team": {
+            "$ref": "#/components/schemas/PublicTeamRef"
+          },
+          "wins": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "PublicTeamRef": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string"
           },
-          "teamId": {
+          "participantId": {
             "type": "integer",
             "format": "int64"
           },
-          "teamName": {
+          "teamSlug": {
             "type": "string"
           }
         }
       },
-      "ApiResponseMatrixResponse": {
+      "ApiResponseListPublicParticipantResponse": {
         "type": "object",
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/MatrixResponse"
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicParticipantResponse"
+            }
           }
         }
       },
-      "MatrixCell": {
+      "PublicParticipantResponse": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "participantId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "seed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "teamSlug": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponsePublicMatrixResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PublicMatrixResponse"
+          }
+        }
+      },
+      "PublicMatrixCell": {
         "type": "object",
         "properties": {
           "awayScore": {
@@ -258831,46 +259120,137 @@
           }
         }
       },
-      "MatrixResponse": {
+      "PublicMatrixResponse": {
         "type": "object",
         "properties": {
           "cells": {
             "type": "object",
             "additionalProperties": {
-              "$ref": "#/components/schemas/MatrixCell"
+              "$ref": "#/components/schemas/PublicMatrixCell"
             }
           },
           "participants": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ParticipantSummary"
+              "$ref": "#/components/schemas/PublicTeamRef"
             }
           }
         }
       },
-      "ParticipantSummary": {
-        "type": "object",
-        "properties": {
-          "participantId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "teamId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "teamName": {
-            "type": "string"
-          }
-        }
-      },
-      "ApiResponseListFixtureResponse": {
+      "ApiResponseListPublicMatchdayResponse": {
         "type": "object",
         "properties": {
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/FixtureResponse"
+              "$ref": "#/components/schemas/PublicMatchdayResponse"
+            }
+          }
+        }
+      },
+      "PublicFixtureResponse": {
+        "type": "object",
+        "properties": {
+          "away": {
+            "$ref": "#/components/schemas/PublicTeamRef"
+          },
+          "awayPenaltyScore": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "awayScore": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "home": {
+            "$ref": "#/components/schemas/PublicTeamRef"
+          },
+          "homePenaltyScore": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "homeScore": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "leg": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "matchNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "matchdayId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "nextMatchId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "nextMatchSlot": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "scheduledDatetime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "venue": {
+            "type": "string"
+          },
+          "winnerParticipantId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PublicMatchdayResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "matchdayNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicFixtureResponse"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "scheduledDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponseListPublicFixtureResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicFixtureResponse"
             }
           }
         }
@@ -261172,6 +261552,20 @@
           }
         }
       },
+      "PagedResponseTournamentResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TournamentResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
       "ApiResponseListSubmissionRequirementResponse": {
         "type": "object",
         "properties": {
@@ -261324,6 +261718,80 @@
           }
         }
       },
+      "IndividualRankingContextDto": {
+        "type": "object",
+        "properties": {
+          "anonymized": {
+            "type": "boolean"
+          },
+          "avatarUrl": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "matchesPlayed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "participantId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tournamentId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "IndividualRankingResponse": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "$ref": "#/components/schemas/IndividualRankingContextDto"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastCalculatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rank": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "stat": {
+            "$ref": "#/components/schemas/IndividualRankingStatDto"
+          }
+        }
+      },
+      "IndividualRankingStatDto": {
+        "type": "object",
+        "properties": {
+          "rankingLabel": {
+            "type": "string"
+          },
+          "statKey": {
+            "type": "string"
+          },
+          "totalValueDecimal": {
+            "type": "number"
+          },
+          "totalValueInt": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalValueTime": {
+            "type": "string"
+          }
+        }
+      },
       "RankingCategory": {
         "type": "object",
         "properties": {
@@ -261355,6 +261823,20 @@
           }
         }
       },
+      "PagedResponseIndividualRankingResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IndividualRankingResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
       "ApiResponseListDivisionResponse": {
         "type": "object",
         "properties": {
@@ -261366,6 +261848,139 @@
           }
         }
       },
+      "ApiResponseListStandingResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StandingResponse"
+            }
+          }
+        }
+      },
+      "StandingMetaDto": {
+        "type": "object",
+        "properties": {
+          "divisionId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "participantId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "StandingRecordDto": {
+        "type": "object",
+        "properties": {
+          "draws": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "losses": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "played": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "wins": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "StandingResponse": {
+        "type": "object",
+        "properties": {
+          "form": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/StandingMetaDto"
+          },
+          "record": {
+            "$ref": "#/components/schemas/StandingRecordDto"
+          },
+          "score": {
+            "$ref": "#/components/schemas/StandingScoreDto"
+          },
+          "status": {
+            "$ref": "#/components/schemas/StandingStatusDto"
+          },
+          "team": {
+            "$ref": "#/components/schemas/StandingTeamDto"
+          }
+        }
+      },
+      "StandingScoreDto": {
+        "type": "object",
+        "properties": {
+          "bonusPoints": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "points": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "scoreAgainst": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "scoreDifference": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "scoreFor": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "setsLost": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "setsWon": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "StandingStatusDto": {
+        "type": "object",
+        "properties": {
+          "lastCalculatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "promotionZone": {
+            "type": "string"
+          }
+        }
+      },
+      "StandingTeamDto": {
+        "type": "object",
+        "properties": {
+          "rank": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "teamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "teamName": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponseListParticipantResponse": {
         "type": "object",
         "properties": {
@@ -261374,6 +261989,67 @@
             "items": {
               "$ref": "#/components/schemas/ParticipantResponse"
             }
+          }
+        }
+      },
+      "ApiResponseMatrixResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MatrixResponse"
+          }
+        }
+      },
+      "MatrixCell": {
+        "type": "object",
+        "properties": {
+          "awayScore": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "homeScore": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "matchId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "result": {
+            "type": "string"
+          }
+        }
+      },
+      "MatrixResponse": {
+        "type": "object",
+        "properties": {
+          "cells": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MatrixCell"
+            }
+          },
+          "participants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParticipantSummary"
+            }
+          }
+        }
+      },
+      "ParticipantSummary": {
+        "type": "object",
+        "properties": {
+          "participantId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "teamId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "teamName": {
+            "type": "string"
           }
         }
       },
@@ -268367,13 +269043,13 @@
           }
         }
       },
-      "ApiResponseListIndividualRankingResponse": {
+      "ApiResponseListPublicRankingResponse": {
         "type": "object",
         "properties": {
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/IndividualRankingResponse"
+              "$ref": "#/components/schemas/PublicRankingResponse"
             }
           }
         }

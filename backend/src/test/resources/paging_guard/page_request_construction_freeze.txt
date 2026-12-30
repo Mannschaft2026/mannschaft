@@ -324,8 +324,6 @@ com.mannschaft.app.todo.service.ProjectService#listProjects×1
 com.mannschaft.app.todo.service.ProjectService#listTeamProjectsForUser×1
 com.mannschaft.app.todo.service.ShiftBudgetOptionProjectReadService#projects×1
 com.mannschaft.app.tournament.controller.EmbedController#getEmbedRankings×1
-com.mannschaft.app.tournament.controller.PublicTournamentController#getPublicRankings×1
-com.mannschaft.app.tournament.controller.PublicTournamentController#listPublicTournaments×1
 com.mannschaft.app.tournament.controller.StandingsController#getRankings×1
 com.mannschaft.app.tournament.controller.SystemPresetController#listPresets×1
 com.mannschaft.app.tournament.controller.TournamentController#listTournaments×1

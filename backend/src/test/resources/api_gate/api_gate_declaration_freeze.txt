@@ -758,7 +758,7 @@ HTTP|com.mannschaft.app.tournament.controller.FixtureController|0|12
 HTTP|com.mannschaft.app.tournament.controller.OrganizationTournamentSummaryController|0|1
 HTTP|com.mannschaft.app.tournament.controller.ParticipantContactSpaceController|0|1
 HTTP|com.mannschaft.app.tournament.controller.PromotionController|0|3
-HTTP|com.mannschaft.app.tournament.controller.PublicTournamentController|0|6
+HTTP|com.mannschaft.app.tournament.controller.PublicTournamentController|0|9
 HTTP|com.mannschaft.app.tournament.controller.StandingsController|0|7
 HTTP|com.mannschaft.app.tournament.controller.SystemPresetController|0|5
 HTTP|com.mannschaft.app.tournament.controller.TournamentContactSpaceController|0|4
