@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261228-0557",
+  "scope": "app",
+  "implementation": {
+    "pr": 6601,
+    "sha": "d52637da058aa60860c4429009b73937f18d50de"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "作成・編集画面で、モードの選択肢それぞれと欄の下に、利用者に何が起きるかの説明が6言語で出る",
+      "tests": [
+        {
+          "name": "選択肢ごとに説明が出て、選んでいるモードの説明が欄の下に出る",
+          "evidence": "frontend/tests/unit/pages/admin/maintenance.spec.ts"
+        },
+        {
+          "name": "編集画面でも、%s の予定のモードの説明が欄の下に出る",
+          "evidence": "frontend/tests/unit/pages/admin/maintenance.spec.ts"
+        },
+        {
+          "name": "%s: モードと状態の訳と、モードの説明がすべてある",
+          "evidence": "frontend/tests/unit/pages/admin/maintenance.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "幅 360px と 1280px で説明が切れず、選択肢の枠が欄より広がらない",
+      "tests": [
+        {
+          "name": "モードの説明が長い言語でも、選択肢の枠が欄からはみ出さない",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-1533-maintenance.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52562608588
+    },
+    {
+      "runId": 52562608485
+    },
+    {
+      "runId": 52562608659
+    },
+    {
+      "runId": 52562608639
+    },
+    {
+      "runId": 52562608497
+    },
+    {
+      "runId": 52562608521
+    },
+    {
+      "runId": 52562608589
+    },
+    {
+      "runId": 52562608620
+    },
+    {
+      "runId": 52562608615
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-0557-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-0557-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-0557-exploratory.md"
+    }
+  },
+  "regressions": []
+}
