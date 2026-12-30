@@ -385,6 +385,16 @@ function sql(statement: string): string {
   ).trim()
 }
 
+/** 挿入した行の ID（`SELECT @a, @b, …` の出力）を、件数と正の整数であることを確かめて返す。 */
+function insertedIds(out: string, count: number): number[] {
+  const ids = out.split('\t').map(Number)
+  expect(
+    ids.length === count && ids.every((id) => Number.isInteger(id) && id > 0),
+    `挿入した行の ID（${count} 件）: ${out}`,
+  ).toBe(true)
+  return ids
+}
+
 interface AttachmentFixture {
   folderId: number
   fileIds: number[]
@@ -397,28 +407,29 @@ function createAttachmentFixture(): AttachmentFixture {
     `SELECT IFNULL(attachments, '__NULL__') FROM activity_results WHERE id = ${ACTIVITY_ID};`,
   )
   expect(original, `活動記録 ${ACTIVITY_ID} が seed にある`).not.toBe('')
-  const folderId = Number(
-    sql(
-      `INSERT INTO shared_folders (scope_type, team_id, name, created_by, created_at, updated_at)
-     VALUES ('TEAM', ${TEAM_ID}, '${RUN}-folder', 4, NOW(6), NOW(6)); SELECT LAST_INSERT_ID();`,
-    ),
-  )
   const names = [`${RUN}-plan.pdf`, `${RUN}-photo.jpg`]
-  const fileIds = names.map((name, i) =>
-    Number(
-      sql(
-        `INSERT INTO shared_files (folder_id, name, file_key, file_size, content_type, created_by, created_at, updated_at)
-     VALUES (${folderId}, '${name}', 'e2e/${RUN}/${i}', 1024, '${i === 0 ? 'application/pdf' : 'image/jpeg'}', 4, NOW(6), NOW(6));
-     SELECT LAST_INSERT_ID();`,
-      ),
+  // 1 接続・1 トランザクションで入れる（途中の文が失敗すると mysql が止まり、接続が切れて全体が巻き戻る。作りかけの行を残さない）
+  const ids = insertedIds(
+    sql(
+      `START TRANSACTION;
+     INSERT INTO shared_folders (scope_type, team_id, name, created_by, created_at, updated_at)
+     VALUES ('TEAM', ${TEAM_ID}, '${RUN}-folder', 4, NOW(6), NOW(6));
+     SET @folder = LAST_INSERT_ID();
+     INSERT INTO shared_files (folder_id, name, file_key, file_size, content_type, created_by, created_at, updated_at)
+     VALUES (@folder, '${names[0]}', 'e2e/${RUN}/0', 1024, 'application/pdf', 4, NOW(6), NOW(6));
+     SET @f0 = LAST_INSERT_ID();
+     INSERT INTO shared_files (folder_id, name, file_key, file_size, content_type, created_by, created_at, updated_at)
+     VALUES (@folder, '${names[1]}', 'e2e/${RUN}/1', 1024, 'image/jpeg', 4, NOW(6), NOW(6));
+     SET @f1 = LAST_INSERT_ID();
+     UPDATE activity_results SET attachments = CONCAT('{"file_ids":[', @f0, ',', @f1, ']}') WHERE id = ${ACTIVITY_ID};
+     COMMIT;
+     SELECT @folder, @f0, @f1;`,
     ),
-  )
-  sql(
-    `UPDATE activity_results SET attachments = '${JSON.stringify({ file_ids: fileIds })}' WHERE id = ${ACTIVITY_ID};`,
+    3,
   )
   return {
-    folderId,
-    fileIds,
+    folderId: ids[0]!,
+    fileIds: ids.slice(1),
     names,
     originalAttachments: original === '__NULL__' ? null : original,
   }
@@ -514,9 +525,12 @@ test('A47R-01 閉鎖中・チーム管理者: 機能設定に範囲外のモジ�
         sidebar.getByRole('link', { name: /使い方・料金・上限/ }),
         `${scope.label}: 料金入りの項目名は出ない`,
       ).toHaveCount(0)
-      console.log(
-        `A47R-01 ${scope.label} サイドバーの範囲外の語: ${JSON.stringify(wordsIn(await sidebar.innerText(), OUT_WORDS))}`,
-      )
+      expect
+        .soft(
+          wordsIn(await sidebar.innerText(), OUT_WORDS),
+          `${scope.label}: 全分類を開いたサイドバーに範囲外の語が無い`,
+        )
+        .toEqual([])
       await sidebar.getByRole('button', { name: '閉じる' }).click()
 
       // 使い方（ガイド）の制限の説明は閉鎖用（T12）
@@ -1238,6 +1252,11 @@ test.describe('権限グループの閉鎖をまたぐ操作（AC-8・AC-15・AC
       await dialog.getByTestId('pf-cancel').click()
     })
     await withApi(browser, ADMIN, async (req) => {
+      // 割当の PUT はスコープ内の全置換。既存の割当があると消してしまうので、空でなければ何も変えずに止める
+      expect(
+        await memberGroupIds(req, MEMBER_USER_ID),
+        `前提: 利用者 ${MEMBER_USER_ID} に ${TEAM} の権限グループの割当が無い（あると全置換で消えるため、ここで止める）`,
+      ).toEqual([])
       for (const [suffix, ids] of [
         ['mixed', [PERM_SCHEDULES, PERM_SHIFTS]],
         ['mixed2', [PERM_POSTS, PERM_FILES]],
@@ -1620,20 +1639,22 @@ interface SearchFixture {
 
 /** チーム fc-u-18 の共有フォルダに、最低可視ロール・個別権限なしの共有ファイルを 1 件入れる（MySQL 直。理由は冒頭の注記）。 */
 function createSearchFixture(): SearchFixture {
-  const folderId = Number(
+  // 1 接続・1 トランザクションで入れる（途中で失敗しても作りかけのフォルダを残さない）
+  const ids = insertedIds(
     sql(
-      `INSERT INTO shared_folders (scope_type, team_id, name, created_by, created_at, updated_at)
-     VALUES ('TEAM', ${TEAM_ID}, '${RUN}-search-folder', 4, NOW(6), NOW(6)); SELECT LAST_INSERT_ID();`,
+      `START TRANSACTION;
+     INSERT INTO shared_folders (scope_type, team_id, name, created_by, created_at, updated_at)
+     VALUES ('TEAM', ${TEAM_ID}, '${RUN}-search-folder', 4, NOW(6), NOW(6));
+     SET @folder = LAST_INSERT_ID();
+     INSERT INTO shared_files (folder_id, name, file_key, file_size, content_type, created_by, created_at, updated_at)
+     VALUES (@folder, '${SEARCH_FILE_NAME}', 'e2e/${RUN}/search', 1024, 'application/pdf', 4, NOW(6), NOW(6));
+     SET @file = LAST_INSERT_ID();
+     COMMIT;
+     SELECT @folder, @file;`,
     ),
+    2,
   )
-  const fileId = Number(
-    sql(
-      `INSERT INTO shared_files (folder_id, name, file_key, file_size, content_type, created_by, created_at, updated_at)
-     VALUES (${folderId}, '${SEARCH_FILE_NAME}', 'e2e/${RUN}/search', 1024, 'application/pdf', 4, NOW(6), NOW(6));
-     SELECT LAST_INSERT_ID();`,
-    ),
-  )
-  return { folderId, fileId }
+  return { folderId: ids[0]!, fileId: ids[1]! }
 }
 
 function removeSearchFixture(f: SearchFixture): void {
