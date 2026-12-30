@@ -40,7 +40,7 @@
 4. **FE の構成**: ハイブリッド（公開ページは SSR、ログイン後は SPA）を維持する。
 5. **migration**: 旧 V ファイルは残し、Flyway の baseline migration（B プレフィックス）としてベースライン1本を追加する方式（マージ凍結・開発 DB 作り直しは不要の見込み）。実施は別陣（PR #5066）。
 6. **補正 1（範囲内へ移す）**: `publicview`（`/api/v1/public/teams/*`、`/api/v1/public/organizations/*` 系、`/sitemap.xml`、`/robots.txt`）、`landing`（`/api/v1/public/stats`）、`postal`（`/api/v1/postal-code/*`）、`matching` の都道府県マスタ API（`MasterDataController` のみ）。
-7. **補正 2（範囲外のまま閉じる）**: `payment` の `/api/v1/webhooks/stripe`、`line` の `/api/v1/line/webhook/*`、`webhook` の `/incoming/*`（決済・LINE を使わないため）。A1 で他の範囲外と同じくクラス単位の閉鎖キーで閉じる（署名検証より前に 403、副作用なし）。
+7. **補正 2（範囲外のまま閉じる）**: `payment` の `/api/v1/webhooks/stripe`、`line` の `/api/v1/line/webhook/*`、`webhook` の `/api/v1/webhooks/incoming/*`（決済・LINE を使わないため）。A1 で他の範囲外と同じくクラス単位の閉鎖キーで閉じる（署名検証より前に 403、副作用なし）。
 8. **補正 3（CMP-261126-2258 の裁可、docs/master-confirmations.md の MC-261201-1917）**: 論点1〜3とも (a)。下書きを見られるのは作成者と管理権限者（アンケートは MANAGE_SURVEYS を持つ DEPUTY_ADMIN 以上、回覧板は DEPUTY_ADMIN 以上）。それ以外の非著者・他テナントには不在と同じ **404**。下書き中のスレッドは残して隠す。出力系まで一括で扱う。
 9. **年齢判定（CMP-261122-2356）**: メール確認時の未成年判定は、利用者ごとのタイムゾーン（users.timezone）で行う。
 10. **CMP-261123-2129**（管理 API が権限なしで 400）は FE の呼び出し不備のため、CMP-261121-2127（管理画面の入口ガード、PR #5091）にまとめる。
@@ -52,7 +52,7 @@
     5. 公開 FAQ（`/api/v1/public/{teams|organizations}/*/faqs`）も閉じる。公開ページの FAQ 欄は A4 で「機能無効だから出さない」形で明示的に外す（A1 では FE に触れない）。
     6. 公開プラン一覧 `/api/v1/public/billing/plans` も A1 で閉じる。`/pricing` ページと LP からのリンクは A4 で外す。
     7. `page-views` は範囲外の `teams/[slug]/analytics.vue` からしか呼ばれておらず、範囲内に影響なし。
-    8. 補正 2（Stripe・LINE・`/incoming/*`）も閉じる（403）。`matching/controller/MasterDataController` だけは付与しない（範囲内の例外）。
+    8. 補正 2（Stripe・LINE・`/api/v1/webhooks/incoming/*`）も閉じる（403）。`matching/controller/MasterDataController` だけは付与しない（範囲内の例外）。
     9. 閉じた機能は誰が叩いても `FEATURE_GATE_001` の 403 にする。そのため `FeatureGateAspect` をメソッドセキュリティ（`@PreAuthorize`）より先に評価する（既存の機能別キーにも効く契約変更）。
 12. **A2 の裁可（マスター 2026-12-04）**:
     1. 範囲外 `@Scheduled` 100 件のうち、`SKIP_WHEN_DISABLED` の 41 件は gateKeys の末尾に閉鎖キーを足して閉鎖中は止める（AND 評価。手動実行 `POST /system-admin/batch/{name}/trigger` も 409 `FEATURE_DISABLED`）。一括追記は [`scripts/apply_background_closure_key.py`](scripts/apply_background_closure_key.py)。

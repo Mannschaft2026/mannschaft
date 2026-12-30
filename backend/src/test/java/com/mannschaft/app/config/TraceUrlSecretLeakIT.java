@@ -158,7 +158,8 @@ class TraceUrlSecretLeakIT extends AbstractMySqlIntegrationTest {
                 Arguments.of("405", "POST", "/api/v1/invite/{t}/qr", "*/*", true, 405, FIVE_SEGMENTS),
                 Arguments.of("LINE Webhook", "POST", "/api/v1/line/webhook/{t}", "*/*", false, 400,
                         "/api/v1/line/webhook/{webhookSecret}"),
-                Arguments.of("Incoming Webhook", "POST", "/incoming/{t}", "*/*", false, 401, "/incoming/{token}"),
+                Arguments.of("Incoming Webhook", "POST", "/api/v1/webhooks/incoming/{t}", "*/*", false, 401,
+                        "/api/v1/webhooks/incoming/{token}"),
                 Arguments.of("招待の QR のエラー応答（GlobalExceptionHandler で処理される・Accept: image/png）", "GET", "/api/v1/invite/{t}/qr",
                         "image/png", true, 404, "/api/v1/invite/{token}/qr"));
     }

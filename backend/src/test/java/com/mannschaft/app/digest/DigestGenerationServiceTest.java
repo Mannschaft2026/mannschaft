@@ -46,6 +46,7 @@ class DigestGenerationServiceTest {
     @Mock private FeatureFlagService featureFlagService;
     @Mock private ObjectMapper objectMapper;
     @Mock private AccessControlService accessControlService;
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private DigestGenerationService service;
@@ -53,9 +54,35 @@ class DigestGenerationServiceTest {
     private static final Long USER_ID = 100L;
     private static final Long DIGEST_ID = 10L;
 
+    /** CMP-261229-0332: generate の管理者判定は免除なしの門。既定は許可し、拒否のテストだけ上書きする。 */
+    @org.junit.jupiter.api.BeforeEach
+    void allowScopeAdmin() {
+        org.mockito.Mockito.lenient()
+                .when(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenReturn(true);
+    }
+
     @Nested
     @DisplayName("generate")
     class Generate {
+
+        @Test
+        @DisplayName("AC-1 門が拒否すると 403 COMMON_002 で、保存も AI 生成の依頼も起きない(CMP-261229-0332)")
+        void AC1_生成_門が拒否_403で副作用なし() {
+            given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(USER_ID, 1L, "TEAM"))
+                    .willReturn(false);
+            LocalDateTime now = LocalDateTime.now();
+            DigestGenerateRequest request = new DigestGenerateRequest(
+                    "TEAM", 1L, now.minusDays(7), now, null, null, null);
+
+            assertThatThrownBy(() -> service.generate(request, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("COMMON_002"));
+            org.mockito.Mockito.verifyNoInteractions(digestRepository, eventPublisher, templateGenerator);
+        }
 
         @Test
         @DisplayName("異常系: 期間不正（start > end）でDIGEST_001例外")

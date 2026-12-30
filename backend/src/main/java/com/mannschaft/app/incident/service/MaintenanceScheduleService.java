@@ -279,7 +279,8 @@ public class MaintenanceScheduleService {
                 saved.getScopeId(),
                 saved.getTitle(),
                 saved.getPriority(),
-                saved.getReportedBy()
+                saved.getReportedBy(),
+                userId
         ));
 
         return IncidentService.IncidentResponse.from(saved, incidentAccessGuard.resolveActor(saved, userId));

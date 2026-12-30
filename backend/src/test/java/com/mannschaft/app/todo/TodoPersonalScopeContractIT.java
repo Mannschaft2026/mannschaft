@@ -13,6 +13,7 @@ import com.mannschaft.app.todo.repository.TodoAssigneeRepository;
 import com.mannschaft.app.todo.repository.TodoRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -21,15 +22,22 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
+import java.util.UUID;
 import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,6 +47,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -51,6 +60,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li><b>TODO ID を受け取る EP</b>（削除・復元・PATCH・子一覧）: 対象 TODO の<b>担当者本人</b>
  *       （子一覧は<b>自分の個人スコープに属すること</b>）に限定する。担当外・他スコープ・不存在はいずれも
  *       404 で存在を秘匿する（{@code TODO_010}）。</li>
+ *   <li><b>削除・復元</b>: さらに<b>個人スコープの TODO</b> に限定する。担当しているチーム・組織の TODO は
+ *       404 にする（作成者か管理者だけが消せるチーム・組織用 API の認可を迂回させない。CMP-261229-1259）。
+ *       詳細・更新・状態変更は、マイTODO が担当中のチーム・組織の TODO に使うため従来どおり通す。</li>
  *   <li><b>個人プロジェクトのマイルストーンゲート EP</b>（サマリー・完了モード・強制アンロック・
  *       ゲート初期化・並び替え）: <b>プロジェクト所有者本人</b>に限定し、他ユーザーの
  *       プロジェクト ID は 404 で存在を秘匿する。</li>
@@ -69,6 +81,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DisplayName("個人スコープ TODO/プロジェクト 認可契約テスト（第1波 ロットA）")
 class TodoPersonalScopeContractIT extends AbstractMySqlIntegrationTest {
 
+    /** 存在しない TODO の ID（応答の秘匿比較用）。 */
+    private static final long ABSENT_TODO_ID = 999_999_999L;
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -83,6 +98,9 @@ class TodoPersonalScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private ProjectRepository projectRepository;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @PersistenceContext
     private EntityManager em;
@@ -252,6 +270,183 @@ class TodoPersonalScopeContractIT extends AbstractMySqlIntegrationTest {
 
             TodoEntity restored = todoRepository.findById(deletedPersonalTodoId).orElseThrow();
             assertThat(restored.getDeletedAt()).isNull();
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 2-b. 担当しているチーム・組織の TODO（削除・復元は404、詳細・更新・状態変更は従来どおり）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("2-b. 担当しているチーム・組織の TODO を個人用 API で操作する（CMP-261229-1259）")
+    class SharedScopeTodoAssignedToMember {
+
+        private Long creatorId;
+
+        @BeforeEach
+        void setUpCreator() {
+            creatorId = insertUser("persauthz-creator@example.com");
+            MembershipTestHelper.insertMembership(em, creatorId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, creatorId, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+        }
+
+        @ParameterizedTest(name = "{0} の TODO（作成者本人={1}）")
+        @CsvSource({"TEAM,false", "ORGANIZATION,false", "TEAM,true", "ORGANIZATION,true"})
+        @DisplayName("削除: 担当者でも作成者でも404秘匿・deleted_at は NULL のまま")
+        void 削除は404秘匿(TodoScopeType scopeType, boolean createdBySelf) throws Exception {
+            Long todoId = saveSharedTodo(scopeType, createdBySelf, false);
+
+            setAuth(ownerId);
+            String body = mockMvc.perform(delete("/api/v1/todos/{id}", todoId))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("TODO_010"))
+                    .andReturn().getResponse().getContentAsString();
+
+            assertThat(readDeletedAt(todoId)).isNull();
+            String absentBody = mockMvc.perform(delete("/api/v1/todos/{id}", ABSENT_TODO_ID))
+                    .andExpect(status().isNotFound())
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(body).as("不在 ID の応答と区別できない").isEqualTo(absentBody);
+        }
+
+        @ParameterizedTest(name = "{0} の TODO（作成者本人={1}）")
+        @CsvSource({"TEAM,false", "ORGANIZATION,false", "TEAM,true", "ORGANIZATION,true"})
+        @DisplayName("復元: 担当者でも作成者でも404秘匿・deleted_at は変わらない")
+        void 復元は404秘匿(TodoScopeType scopeType, boolean createdBySelf) throws Exception {
+            Long todoId = saveSharedTodo(scopeType, createdBySelf, true);
+            Object deletedAtBefore = readDeletedAt(todoId);
+            assertThat(deletedAtBefore).isNotNull();
+
+            setAuth(ownerId);
+            String body = mockMvc.perform(post("/api/v1/todos/{id}/restore", todoId))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("TODO_010"))
+                    .andReturn().getResponse().getContentAsString();
+
+            assertThat(readDeletedAt(todoId)).isEqualTo(deletedAtBefore);
+            String absentBody = mockMvc.perform(post("/api/v1/todos/{id}/restore", ABSENT_TODO_ID))
+                    .andExpect(status().isNotFound())
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(body).as("不在 ID の応答と区別できない").isEqualTo(absentBody);
+        }
+
+        @ParameterizedTest(name = "{0} の TODO")
+        @EnumSource(value = TodoScopeType.class, names = {"TEAM", "ORGANIZATION"})
+        @DisplayName("退行の見張り: 詳細・更新・部分更新・状態変更・トグルは担当者なら従来どおり200")
+        void 詳細と更新と状態変更は200(TodoScopeType scopeType) throws Exception {
+            // 更新・状態変更は親スコープの生存を別TXで確かめるため、確定済みのフィクスチャを使う。
+            CommittedSharedTodo fixture = commitSharedTodo(scopeType);
+            try {
+                Long todoId = fixture.todoId();
+                setAuth(fixture.assigneeId());
+                mockMvc.perform(get("/api/v1/todos/{id}", todoId))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.data.id").value(todoId.intValue()));
+                mockMvc.perform(put("/api/v1/todos/{id}", todoId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"title\":\"PERSAUTHZ 更新後\",\"priority\":\"HIGH\"}"))
+                        .andExpect(status().isOk());
+                // 行動メモの「明日に回す」が使う経路
+                mockMvc.perform(patch("/api/v1/todos/{id}", todoId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"dueDate\":\"2030-01-01\"}"))
+                        .andExpect(status().isOk());
+                mockMvc.perform(patch("/api/v1/todos/{id}/status", todoId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"status\":\"IN_PROGRESS\"}"))
+                        .andExpect(status().isOk());
+                mockMvc.perform(patch("/api/v1/todos/{id}/toggle", todoId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"completed\":true}"))
+                        .andExpect(status().isOk());
+
+                TodoEntity updated = todoRepository.findById(todoId).orElseThrow();
+                assertThat(updated.getTitle()).isEqualTo("PERSAUTHZ 更新後");
+                assertThat(updated.getDueDate()).isEqualTo(LocalDate.of(2030, 1, 1));
+                assertThat(updated.getStatus()).isEqualTo(TodoStatus.COMPLETED);
+            } finally {
+                deleteCommittedSharedTodo(fixture);
+            }
+        }
+
+        /** 一般メンバーの owner が担当する、チームまたは組織の TODO を作る。 */
+        private Long saveSharedTodo(TodoScopeType scopeType, boolean createdBySelf, boolean deleted) {
+            Long scopeId = scopeType == TodoScopeType.TEAM ? teamId : orgId;
+            return saveSharedTodo(scopeType, scopeId, createdBySelf ? ownerId : creatorId, ownerId, deleted);
+        }
+
+        private Long saveSharedTodo(TodoScopeType scopeType, Long scopeId, Long createdBy,
+                                    Long assigneeId, boolean deleted) {
+            TodoEntity todo = todoRepository.save(TodoEntity.builder()
+                    .scopeType(scopeType)
+                    .scopeId(scopeId)
+                    .title("PERSAUTHZ 共有スコープTODO")
+                    .status(TodoStatus.OPEN)
+                    .priority(TodoPriority.MEDIUM)
+                    .sortOrder(0)
+                    .createdBy(createdBy)
+                    .build());
+            if (deleted) {
+                todo.softDelete();
+                todoRepository.save(todo);
+            }
+            assigneeRepository.save(TodoAssigneeEntity.builder()
+                    .todoId(todo.getId())
+                    .userId(assigneeId)
+                    .assignedBy(createdBy)
+                    .build());
+            em.flush();
+            em.clear();
+            return todo.getId();
+        }
+
+        /** 試験TXを終えてから、専用の親スコープ・利用者・TODO を独立TXで確定する。 */
+        private CommittedSharedTodo commitSharedTodo(TodoScopeType scopeType) {
+            TestTransaction.flagForRollback();
+            TestTransaction.end();
+            String slug = "pa-" + UUID.randomUUID().toString().substring(0, 20);
+            return new TransactionTemplate(transactionManager).execute(tx -> {
+                Long scopeId = scopeType == TodoScopeType.TEAM
+                        ? insertTeam("PERSAUTHZ 確定チーム", slug)
+                        : insertOrganization("PERSAUTHZ 確定組織", slug);
+                Long assigneeId = insertUser(slug + "-assignee@example.com");
+                Long otherId = insertUser(slug + "-creator@example.com");
+                ScopeType membershipScope = ScopeType.valueOf(scopeType.name());
+                MembershipTestHelper.insertMembership(em, assigneeId, membershipScope, scopeId, RoleKind.MEMBER);
+                MembershipTestHelper.insertMembership(em, otherId, membershipScope, scopeId, RoleKind.MEMBER);
+                Long todoId = saveSharedTodo(scopeType, scopeId, otherId, assigneeId, false);
+                return new CommittedSharedTodo(scopeType, scopeId, assigneeId, otherId, todoId);
+            });
+        }
+
+        /** 確定したフィクスチャのうち、この試験が作った行だけを消す。 */
+        private void deleteCommittedSharedTodo(CommittedSharedTodo fixture) {
+            String scopeTable = fixture.scopeType() == TodoScopeType.TEAM ? "teams" : "organizations";
+            new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                em.createNativeQuery("DELETE FROM todos WHERE id = :id")
+                        .setParameter("id", fixture.todoId()).executeUpdate();
+                em.createNativeQuery("DELETE FROM memberships WHERE scope_type = :type AND scope_id = :id")
+                        .setParameter("type", fixture.scopeType().name())
+                        .setParameter("id", fixture.scopeId()).executeUpdate();
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(
+                        em, fixture.scopeType().name(), fixture.scopeId());
+                em.createNativeQuery("DELETE FROM " + scopeTable + " WHERE id = :id")
+                        .setParameter("id", fixture.scopeId()).executeUpdate();
+                em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)")
+                        .setParameter("ids", List.of(fixture.assigneeId(), fixture.creatorId())).executeUpdate();
+            });
+        }
+
+        private record CommittedSharedTodo(TodoScopeType scopeType, Long scopeId, Long assigneeId,
+                                           Long creatorId, Long todoId) {
+        }
+
+        /** 1次キャッシュを介さず DB の deleted_at を読む。 */
+        private Object readDeletedAt(Long todoId) {
+            em.flush();
+            return em.createNativeQuery("SELECT deleted_at FROM todos WHERE id = :id")
+                    .setParameter("id", todoId)
+                    .getSingleResult();
         }
     }
 

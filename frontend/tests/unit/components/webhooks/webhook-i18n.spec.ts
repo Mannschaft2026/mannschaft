@@ -181,9 +181,6 @@ describe('受信Webhook', () => {
 
     await mount(WebhookIncomingTab)
     expect(text()).toContain('無効')
-    await wrapper!.get('button .pi-copy').trigger('click')
-    await flushPromises()
-    expect(notice.error).toHaveBeenLastCalledWith('コピーに失敗しました')
 
     api.deleteIncomingWebhook.mockImplementation(failing)
     await click('削除')
@@ -197,6 +194,15 @@ describe('受信Webhook', () => {
     await wrapper!.get('input[placeholder="例: GitHub連携"]').setValue('新規')
     await submit()
     await vi.waitFor(() => expect(notice.error).toHaveBeenLastCalledWith('作成に失敗しました'))
+
+    api.createIncomingWebhook.mockResolvedValue({
+      data: { ...incoming, webhookUrl: 'https://mannschaft.example/api/v1/webhooks/incoming/dummy-token' },
+    })
+    await submit()
+    await vi.waitFor(() => expect(wrapper!.find('button[aria-label="受信URLをコピー"]').exists()).toBe(true))
+    await wrapper!.get('button[aria-label="受信URLをコピー"]').trigger('click')
+    await flushPromises()
+    expect(notice.error).toHaveBeenLastCalledWith('コピーに失敗しました')
   })
 })
 

@@ -71,6 +71,7 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -124,6 +125,9 @@ public class ServiceRecordService {
     private static final int MAX_ATTACHMENTS = 5;
     private static final int MAX_BULK_RECORDS = 20;
     private static final Duration DOWNLOAD_TTL = Duration.ofMinutes(5);
+    /** 応答に載せるカスタム項目の並び。 */
+    private static final Comparator<ServiceRecordFieldEntity> FIELD_ORDER =
+            Comparator.comparing(ServiceRecordFieldEntity::getSortOrder).thenComparing(ServiceRecordFieldEntity::getId);
 
     // ==================== サービス記録 CRUD ====================
 
@@ -160,8 +164,7 @@ public class ServiceRecordService {
             spec = spec.and((root, query, cb) -> cb.equal(root.get("status"), ServiceRecordStatus.valueOf(status)));
         }
 
-        Page<ServiceRecordEntity> page = recordRepository.findAll(spec, pageable);
-        return page.map(entity -> toRecordResponse(entity, null));
+        return toRecordResponses(recordRepository.findAll(spec, pageable));
     }
 
     /**
@@ -393,7 +396,7 @@ public class ServiceRecordService {
         Specification<ServiceRecordEntity> spec = viewScope(actorUserId, teamId).toSpecification()
                 .and((root, query, cb) -> cb.equal(root.get("teamId"), teamId))
                 .and((root, query, cb) -> cb.equal(root.get("memberUserId"), userId));
-        return recordRepository.findAll(spec, pageable).map(entity -> toRecordResponse(entity, null));
+        return toRecordResponses(recordRepository.findAll(spec, pageable));
     }
 
     /**
@@ -472,17 +475,13 @@ public class ServiceRecordService {
     }
 
     /**
-     * 自分のサービス履歴を全チーム横断で取得する。
+     * 指定したチームのうち、ダッシュボード共有が有効なチームの、自分の確定済みのサービス履歴を取得する
+     * （設定行が無いチームは無効として扱う）。対象のチームの決定とチーム名の解決は {@link MyServiceRecordQueryService} が行う。
      */
-    public Page<ServiceRecordResponse> getMyRecords(Long userId, Long teamIdFilter, Pageable pageable) {
-        // ダッシュボード表示が許可されたチーム一覧を取得
-        List<ServiceRecordSettingsEntity> enabledSettings;
-        if (teamIdFilter != null) {
-            enabledSettings = settingsRepository.findByTeamIdInAndIsDashboardEnabledTrue(List.of(teamIdFilter));
-        } else {
-            // ユーザーの所属チームID一覧は UserRoleRepository 経由で取得予定
-            enabledSettings = Collections.emptyList();
-        }
+    public Page<ServiceRecordResponse> getMyRecords(Long userId, List<Long> teamIds, Pageable pageable) {
+        List<ServiceRecordSettingsEntity> enabledSettings = teamIds.isEmpty()
+                ? List.of()
+                : settingsRepository.findByTeamIdInAndIsDashboardEnabledTrue(teamIds);
 
         if (enabledSettings.isEmpty()) {
             return Page.empty(pageable);
@@ -521,43 +520,16 @@ public class ServiceRecordService {
         Map<Long, ServiceRecordSettingsEntity> settingsMap = enabledSettings.stream()
                 .collect(Collectors.toMap(ServiceRecordSettingsEntity::getTeamId, s -> s));
 
-        return page.map(entity -> {
-            ServiceRecordReactionEntity myReaction = myReactions.get(entity.getId());
-            Map<String, Integer> summary = reactionSummaries.getOrDefault(entity.getId(),
+        return toRecordResponses(page).map(response -> {
+            ServiceRecordReactionEntity myReaction = myReactions.get(response.getId());
+            Map<String, Integer> summary = reactionSummaries.getOrDefault(response.getId(),
                     Map.of("LIKE", 0, "THANKS", 0, "GREAT", 0));
-            ServiceRecordSettingsEntity settings = settingsMap.get(entity.getTeamId());
+            ServiceRecordSettingsEntity settings = settingsMap.get(response.getTeamId());
             boolean reactionEnabled = settings != null && Boolean.TRUE.equals(settings.getIsReactionEnabled());
-
-            List<ServiceRecordValueEntity> values = valueRepository.findByServiceRecordId(entity.getId());
-            List<ServiceRecordFieldEntity> fields = fieldRepository.findByTeamIdOrderBySortOrder(entity.getTeamId());
-            Map<Long, ServiceRecordFieldEntity> fieldMap = fields.stream()
-                    .collect(Collectors.toMap(ServiceRecordFieldEntity::getId, f -> f));
-
-            List<CustomFieldValueResponse> customFieldResponses = values.stream()
-                    .filter(v -> fieldMap.containsKey(v.getFieldId()))
-                    .map(v -> mapper.toCustomFieldValueResponse(v, fieldMap.get(v.getFieldId())))
-                    .collect(Collectors.toList());
-
-            List<ServiceRecordAttachmentEntity> attachments =
-                    attachmentRepository.findByServiceRecordIdOrderBySortOrder(entity.getId());
-            List<AttachmentResponse> attachmentResponses = toAttachmentResponses(entity, attachments);
-
-            return ServiceRecordResponse.builder()
-                    .id(entity.getId())
-                    .teamId(entity.getTeamId())
-                    .memberUserId(entity.getMemberUserId())
-                    .staffUserId(entity.getStaffUserId())
-                    .serviceDate(entity.getServiceDate())
-                    .title(entity.getTitle())
-                    .note(entity.getNote())
-                    .durationMinutes(entity.getDurationMinutes())
-                    .status(entity.getStatus().name())
-                    .customFields(customFieldResponses)
-                    .attachments(attachmentResponses)
+            return response.toBuilder()
                     .myReaction(myReaction != null ? myReaction.getReactionType().name() : null)
                     .reactionSummary(summary)
                     .isReactionEnabled(reactionEnabled)
-                    .createdAt(entity.getCreatedAt())
                     .build();
         });
     }
@@ -852,67 +824,86 @@ public class ServiceRecordService {
     }
 
     private ServiceRecordResponse toRecordResponse(ServiceRecordEntity entity, Long duplicatedFrom) {
-        List<ServiceRecordValueEntity> values = valueRepository.findByServiceRecordId(entity.getId());
-        List<ServiceRecordFieldEntity> fields = fieldRepository.findByTeamIdOrderBySortOrder(entity.getTeamId());
-        Map<Long, ServiceRecordFieldEntity> fieldMap = fields.stream()
-                .collect(Collectors.toMap(ServiceRecordFieldEntity::getId, f -> f));
-
-        List<CustomFieldValueResponse> customFieldResponses = values.stream()
-                .filter(v -> fieldMap.containsKey(v.getFieldId()))
-                .map(v -> mapper.toCustomFieldValueResponse(v, fieldMap.get(v.getFieldId())))
-                .collect(Collectors.toList());
-
-        List<ServiceRecordAttachmentEntity> attachments =
-                attachmentRepository.findByServiceRecordIdOrderBySortOrder(entity.getId());
-        List<AttachmentResponse> attachmentResponses = toAttachmentResponses(entity, attachments);
-
-        return ServiceRecordResponse.builder()
-                .id(entity.getId())
-                .teamId(entity.getTeamId())
-                .memberUserId(entity.getMemberUserId())
-                .staffUserId(entity.getStaffUserId())
-                .serviceDate(entity.getServiceDate())
-                .title(entity.getTitle())
-                .note(entity.getNote())
-                .durationMinutes(entity.getDurationMinutes())
-                .status(entity.getStatus().name())
-                .customFields(customFieldResponses)
-                .attachments(attachmentResponses)
-                .duplicatedFrom(duplicatedFrom)
-                .createdAt(entity.getCreatedAt())
-                .build();
+        return toRecordResponses(List.of(entity)).get(0).toBuilder().duplicatedFrom(duplicatedFrom).build();
     }
 
-    private List<AttachmentResponse> toAttachmentResponses(
-            ServiceRecordEntity record, List<ServiceRecordAttachmentEntity> attachments) {
-        if (attachments.isEmpty()) {
+    private Page<ServiceRecordResponse> toRecordResponses(Page<ServiceRecordEntity> page) {
+        Map<Long, ServiceRecordResponse> responses = toRecordResponses(page.getContent()).stream()
+                .collect(Collectors.toMap(ServiceRecordResponse::getId, response -> response));
+        return page.map(entity -> responses.get(entity.getId()));
+    }
+
+    /**
+     * 記録を応答へ変換する。値・項目定義・添付・添付の URL は全件分をまとめて引く（記録ごとに照会しない）。
+     */
+    private List<ServiceRecordResponse> toRecordResponses(List<ServiceRecordEntity> records) {
+        if (records.isEmpty()) {
             return List.of();
         }
-        StorageAclScope scope = StorageAclScope.team(record.getTeamId());
-        StorageAclContentReference parent =
-                new StorageAclContentReference("SERVICE_RECORD", record.getId().toString());
+        List<Long> recordIds = records.stream().map(ServiceRecordEntity::getId).toList();
+        Map<Long, List<ServiceRecordValueEntity>> values =
+                valueRepository.findByServiceRecordIdInOrderByIdAsc(recordIds).stream()
+                        .collect(Collectors.groupingBy(ServiceRecordValueEntity::getServiceRecordId));
+        Map<Long, Map<Long, ServiceRecordFieldEntity>> fields = fieldRepository
+                .findByTeamIdIn(records.stream().map(ServiceRecordEntity::getTeamId).distinct().toList()).stream()
+                .collect(Collectors.groupingBy(ServiceRecordFieldEntity::getTeamId,
+                        Collectors.toMap(ServiceRecordFieldEntity::getId, field -> field)));
+        Map<Long, List<AttachmentResponse>> attachments = toAttachmentResponses(records, recordIds);
+
+        return records.stream().map(entity -> {
+            Map<Long, ServiceRecordFieldEntity> teamFields = fields.getOrDefault(entity.getTeamId(), Map.of());
+            return ServiceRecordResponse.builder()
+                    .id(entity.getId())
+                    .teamId(entity.getTeamId())
+                    .memberUserId(entity.getMemberUserId())
+                    .staffUserId(entity.getStaffUserId())
+                    .serviceDate(entity.getServiceDate())
+                    .title(entity.getTitle())
+                    .note(entity.getNote())
+                    .durationMinutes(entity.getDurationMinutes())
+                    .status(entity.getStatus().name())
+                    .customFields(values.getOrDefault(entity.getId(), List.of()).stream()
+                            .filter(value -> teamFields.containsKey(value.getFieldId()))
+                            .sorted(Comparator.comparing(value -> teamFields.get(value.getFieldId()), FIELD_ORDER))
+                            .map(value -> mapper.toCustomFieldValueResponse(value, teamFields.get(value.getFieldId())))
+                            .toList())
+                    .attachments(attachments.getOrDefault(entity.getId(), List.of()))
+                    .createdAt(entity.getCreatedAt())
+                    .build();
+        }).toList();
+    }
+
+    /** 記録 ID → 添付（並び順）。URL を発行できない添付は含めない。 */
+    private Map<Long, List<AttachmentResponse>> toAttachmentResponses(
+            List<ServiceRecordEntity> records, List<Long> recordIds) {
+        List<ServiceRecordAttachmentEntity> attachments =
+                attachmentRepository.findByServiceRecordIdInOrderBySortOrderAscIdAsc(recordIds);
+        Map<Long, Long> teamIds = records.stream()
+                .collect(Collectors.toMap(ServiceRecordEntity::getId, ServiceRecordEntity::getTeamId));
+        // 照会は 1 回にまとめるが、スコープと親の照合は添付ごとに、その添付が属する記録で行う
         Map<String, String> downloadUrls = storageAccessService.generateDownloadUrlsForList(
                 attachments.stream()
                         .map(attachment -> new StorageAclDownloadRequest(
                                 attachment.getFileKey(),
-                                scope,
-                                parent,
+                                StorageAclScope.team(teamIds.get(attachment.getServiceRecordId())),
+                                new StorageAclContentReference(
+                                        "SERVICE_RECORD", attachment.getServiceRecordId().toString()),
                                 new StorageAclAttachmentBinding(
                                         "SERVICE_RECORD_ATTACHMENT", attachment.getId().toString())))
                         .toList(),
                 DOWNLOAD_TTL);
         return attachments.stream()
                 .filter(attachment -> downloadUrls.containsKey(attachment.getFileKey()))
-                .map(attachment -> AttachmentResponse.builder()
-                        .id(attachment.getId())
-                        .fileName(attachment.getFileName())
-                        .contentType(attachment.getContentType())
-                        .fileSize(attachment.getFileSize())
-                        .sortOrder(attachment.getSortOrder())
-                        .downloadUrl(downloadUrls.get(attachment.getFileKey()))
-                        .createdAt(attachment.getCreatedAt())
-                        .build())
-                .toList();
+                .collect(Collectors.groupingBy(ServiceRecordAttachmentEntity::getServiceRecordId,
+                        Collectors.mapping(attachment -> AttachmentResponse.builder()
+                                .id(attachment.getId())
+                                .fileName(attachment.getFileName())
+                                .contentType(attachment.getContentType())
+                                .fileSize(attachment.getFileSize())
+                                .sortOrder(attachment.getSortOrder())
+                                .downloadUrl(downloadUrls.get(attachment.getFileKey()))
+                                .createdAt(attachment.getCreatedAt())
+                                .build(), Collectors.toList())));
     }
 
     private BulkCreateResponse bulkCreateAllOrNothing(Long teamId, Long currentUserId,
