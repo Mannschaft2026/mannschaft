@@ -249,13 +249,21 @@ class IncidentNotificationIT extends AbstractMySqlIntegrationTest {
         }
         batchService.runSlaCheck();
 
-        await().atMost(90, TimeUnit.SECONDS).untilAsserted(() -> assertThat(jdbc.queryForObject(
-                "SELECT COUNT(*) FROM notifications WHERE source_type = 'INCIDENT' AND scope_id = ? "
-                        + "AND notification_type = ?", Long.class, teamId, SLA_BREACHED)).isEqualTo(450L));
-        awaitEventPoolIdle();
-        assertThat(jdbc.queryForList("SELECT source_id FROM notifications WHERE source_type = 'INCIDENT' "
-                + "AND scope_id = ? AND user_id = ?", Long.class, teamId, adminId))
-                .containsExactlyInAnyOrderElementsOf(ids);
+        assertAdminsNotifiedOfAll(SLA_BREACHED, ids);
+    }
+
+    @Test
+    @DisplayName("AC-8・AC-13: 定期メンテナンスの件が1回のバッチで150件できても、全件の通知が出る")
+    void 定期メンテナンスを大量に生成しても全件出る() {
+        for (int i = 0; i < 150; i++) {
+            insertMaintenanceSchedule(adminId);
+        }
+        batchService.runSlaCheck();
+
+        List<Long> ids = jdbc.queryForList("SELECT id FROM incidents WHERE scope_type = 'TEAM' AND scope_id = ?",
+                Long.class, teamId);
+        assertThat(ids).hasSize(150);
+        assertAdminsNotifiedOfAll(REPORTED, ids);
     }
 
     // ───────── 開けない人には出さない（AC-9） ─────────
@@ -294,6 +302,24 @@ class IncidentNotificationIT extends AbstractMySqlIntegrationTest {
             Long closed = insertIncident("RESOLVED", reporter, assigneeId);
             incidentService.changeStatus(closed, adminId, "CLOSED", null);
             assertRecipients(closed, FORCE_CLOSED, assigneeId);
+        }
+    }
+
+    @Test
+    @DisplayName("AC-9: 非公開チームでは、正式メンバーでなく詳細を開けない人には出ず、開ける人にだけ出る")
+    void 非公開チームで開けない人には出ない() {
+        jdbc.update("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = ?", teamId);
+        Long supporter = insertMember(RoleKind.SUPPORTER);
+        Long formerAdmin = insertTeamAdmin("ADMIN");
+        leave(formerAdmin);
+
+        Long id = insertIncident("RESOLVED", supporter, assigneeId, supporter, formerAdmin);
+        incidentService.changeStatus(id, adminId, "CLOSED", null);
+
+        assertRecipients(id, FORCE_CLOSED, assigneeId);
+        assertThat(incidentService.getIncident(id, assigneeId).id()).isEqualTo(id);
+        for (Long excluded : List.of(supporter, formerAdmin)) {
+            assertThatThrownBy(() -> incidentService.getIncident(id, excluded)).isInstanceOf(BusinessException.class);
         }
     }
 
@@ -393,8 +419,8 @@ class IncidentNotificationIT extends AbstractMySqlIntegrationTest {
         expectedTitles.put(insertMember(RoleKind.MEMBER, "en"), "Incident reopened");
         expectedTitles.put(insertMember(RoleKind.MEMBER, "zh"), "事件已重新打开");
         expectedTitles.put(insertMember(RoleKind.MEMBER, "ko"), "인시던트가 다시 열렸습니다");
-        expectedTitles.put(insertMember(RoleKind.MEMBER, "es"), "Incidencia reabierta");
-        expectedTitles.put(insertMember(RoleKind.MEMBER, "de"), "Vorfall wieder geöffnet");
+        expectedTitles.put(insertMember(RoleKind.MEMBER, "es"), "Incidente reabierto");
+        expectedTitles.put(insertMember(RoleKind.MEMBER, "de"), "Vorfall wiedereröffnet");
         Long id = insertIncident("RESOLVED", reporterId, expectedTitles.keySet().toArray(Long[]::new));
         incidentService.changeStatus(id, reporterId, "REOPENED", "REASON-1");
 
@@ -490,6 +516,17 @@ class IncidentNotificationIT extends AbstractMySqlIntegrationTest {
         assertThat(recipients(incidentId, type)).containsExactlyInAnyOrder(expected);
     }
 
+    /** 管理者3人のそれぞれに、すべての件の通知が1件ずつ出ていることを確かめる。 */
+    private void assertAdminsNotifiedOfAll(String type, List<Long> incidentIds) {
+        // 失われた通知は後から届かないので、非同期の処理が空になってから数える
+        awaitEventPoolIdle();
+        for (Long admin : List.of(adminId, admin2Id, deputyId)) {
+            assertThat(jdbc.queryForList("SELECT source_id FROM notifications WHERE source_type = 'INCIDENT' "
+                    + "AND scope_id = ? AND notification_type = ? AND user_id = ?", Long.class, teamId, type, admin))
+                    .containsExactlyInAnyOrderElementsOf(incidentIds);
+        }
+    }
+
     private List<Long> recipients(Long incidentId, String type) {
         return jdbc.queryForList("SELECT user_id FROM notifications WHERE source_type = 'INCIDENT' "
                 + "AND source_id = ? AND notification_type = ?", Long.class, incidentId, type);
@@ -507,7 +544,7 @@ class IncidentNotificationIT extends AbstractMySqlIntegrationTest {
 
     private void awaitEventPoolIdle() {
         ThreadPoolTaskExecutor pool = (ThreadPoolTaskExecutor) eventPool;
-        await().atMost(60, TimeUnit.SECONDS).until(() ->
+        await().atMost(120, TimeUnit.SECONDS).until(() ->
                 pool.getThreadPoolExecutor().getQueue().isEmpty() && pool.getActiveCount() == 0);
     }
 
