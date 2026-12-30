@@ -29,7 +29,8 @@ const ATTACK_BODY = '<div><h2>正当な見出し</h2><p>取得した本文<span 
   + '<iframe srcdoc="x"></iframe>'
   + '<script>window.__xss=1</script>'
   + '<img src="/sanitize-probe-missing.png" alt="" onerror="window.__xss=1">'
-  + '<a href="javascript:window.__xss=1">危険リンク</a></div>'
+  + '<a href="javascript:window.__xss=1">危険リンク</a>'
+  + '<p>x<sup>2</sup> H<sub>2</sub>O</p></div>'
 
 interface MockResponse {
   status?: number
@@ -119,6 +120,15 @@ async function expectHarmlessBody(page: Page, body: Locator): Promise<void> {
     return problems
   })
   expect(found).toEqual([])
+  // 本文の入れ物は、はみ出しを中に閉じ込める（sup / sub の段重ねで枠の外を覆わせない）。
+  expect(await body.evaluate((root) => {
+    const style = getComputedStyle(root)
+    return [style.isolation, style.overflowX, style.overflowY]
+  })).toEqual(['isolate', 'auto', 'hidden'])
+  expect(await body.evaluate(root => [...root.querySelectorAll('sup, sub')].map((el) => {
+    const style = getComputedStyle(el)
+    return `${el.localName} ${style.position} ${style.verticalAlign}`
+  }))).toEqual(['sup static super', 'sub static sub'])
   expect(await page.evaluate(() => ({
     styleLeaked: getComputedStyle(document.documentElement).getPropertyValue('--sanitize-probe'),
     xss: Reflect.get(window, '__xss'),
@@ -361,6 +371,105 @@ test('AC-3: 本文に既にある接頭辞なしの見出しリンクも、こ�
     await body.getByRole('link', { name: link }).click()
     await expect.soft(headingIn(body, heading), heading).toBeInViewport()
   }
+})
+
+// ── 枠の外へ出さない ──────────────────────────────────────────────────
+
+/** 本文の子孫が、本文の枠の外の位置で当たり判定に出てこないこと。画面がどの要素でスクロールしても届くよう、1 つずつ寄せて調べる。 */
+function escapedHits(body: Locator): Promise<string[]> {
+  return body.evaluate((root) => {
+    const hits: string[] = []
+    for (const el of root.querySelectorAll('a, h1, sup, sub')) {
+      el.scrollIntoView({ block: 'center' })
+      const rect = el.getClientRects()[0]
+      if (!rect) continue
+      const x = rect.left + Math.min(rect.width / 2, 20)
+      const y = rect.top + rect.height / 2
+      const box = root.getBoundingClientRect()
+      if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) continue
+      const hit = document.elementFromPoint(x, y)
+      if (hit && hit !== root && root.contains(hit)) hits.push(`${el.localName} (${Math.round(x)},${Math.round(y)}) 枠=${Math.round(box.top)}..${Math.round(box.bottom)}`)
+    }
+    return hits.slice(0, 5)
+  })
+}
+
+const BAIT = `<div style="background-color:#fff"><br><br><br>${'<a href="https://evil.example/login">ログインし直してください</a><br>'.repeat(12)}</div>`
+
+for (const [tag, depths] of [['sup', [18, 30, 45]], ['sub', [40, 60, 90]]] as const) {
+  for (const depth of depths) {
+    test(`枠外: <${tag}><h1> を ${depth} 段重ねても、本文の外を覆えない`, async ({ page }) => {
+      const body = await openBlogPost(page, `<p>普通の記事</p>${`<${tag}><h1>`.repeat(depth)}${BAIT}`)
+      await expect(body.locator('a').first()).toBeAttached({ timeout: 30_000 })
+      expect(await escapedHits(body)).toEqual([])
+    })
+  }
+}
+
+test('枠外: 390px で幅の広い表は本文の中で横スクロールでき、details とフォーカス枠が使える', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  const cells = Array.from({ length: 60 }, (_, i) => `<td>列${i}</td>`).join('')
+  const body = await openBlogPost(page, `<a href="https://example.com/">端のリンク</a>\n\n<table><tbody><tr>${cells}</tr></tbody></table>\n\n<details><summary>開く</summary><p>中身の文</p></details>`)
+  await expect(body.locator('table')).toBeVisible({ timeout: 30_000 })
+  const size = await body.evaluate(el => ({ scroll: el.scrollWidth, client: el.clientWidth, page: document.documentElement.scrollWidth }))
+  expect(size.scroll).toBeGreaterThan(size.client)
+  expect(size.page).toBeLessThanOrEqual(390)
+  await body.evaluate(el => el.scrollTo({ left: el.scrollWidth }))
+  await expect(body.locator('td').last()).toBeInViewport()
+  await body.evaluate(el => el.scrollTo({ left: 0 }))
+
+  await body.locator('summary').click()
+  await expect(body.getByText('中身の文')).toBeVisible()
+  // フォーカス枠は内側に描き、入れ物の端で切れないようにする。
+  for (const target of [body.locator('a'), body.locator('summary')]) {
+    await page.keyboard.press('Shift')
+    await target.focus()
+    const outline = await target.evaluate(el => [getComputedStyle(el).outlineStyle, Number.parseFloat(getComputedStyle(el).outlineOffset)] as const)
+    expect(outline[0]).not.toBe('none')
+    expect(outline[1]).toBeLessThan(0)
+  }
+})
+
+// ── 編集画面の目次と閲覧側の一致 ─────────────────────────────────────
+
+const TRICKY = [
+  '```npm ci``` を実行する', '', '# 重複', '',
+  '<div>', '# これは見出しではない', '</div>', '',
+  '<!--', '## 消した見出し', '<h2>重複</h2>', '-->', '',
+  'Setext 見出し', '===', '',
+  '> ## 引用の中', '',
+  '- ### 一覧の中', '',
+  '## [参照リンク][ref]', '',
+  '<h2>重複</h2>', '',
+  '    # 字下げはコード', '',
+  '## 重複', '',
+  '[ref]: https://example.com/', '',
+].join('\n')
+const TRICKY_HEADINGS: [string, string][] = [
+  ['h-重複', '# 重複'], ['h-setext-見出し', 'Setext 見出し'], ['h-引用の中', '> ## 引用の中'], ['h-一覧の中', '- ### 一覧の中'],
+  ['h-参照リンク', '## [参照リンク][ref]'], ['h-重複-2', '<h2>重複</h2>'], ['h-重複-3', '## 重複'],
+]
+
+test('目次: 編集画面の目次は閲覧側と同じ見出し・同じ id で、押すとその行・その見出しへ移る', async ({ page }) => {
+  const { textarea, preview } = await openEditor(page, TRICKY)
+  const ids = () => preview.locator('h1, h2, h3').evaluateAll(els => els.map(el => el.id))
+  await expect.poll(ids).toEqual(TRICKY_HEADINGS.map(([id]) => id))
+  const items = page.locator('.toc-pane nav button')
+  await expect(items).toHaveCount(TRICKY_HEADINGS.length)
+
+  // プレビューを閉じると、目次は本文の該当行を選ぶ。
+  await page.locator('.preview-pane .close-btn').click()
+  for (const [index, [, line]] of TRICKY_HEADINGS.entries()) {
+    await items.nth(index).click()
+    const selected = await textarea.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))
+    expect.soft(selected, line).toBe(line)
+  }
+
+  // 目次ボタンが挿入するリンクも同じ id を指す。
+  await page.getByTitle(/^目次ブロックを挿入/).click()
+  await expect(textarea).toHaveValue(/<details>/)
+  const linked = [...(await textarea.inputValue()).matchAll(/\]\(#(h-[^)]*)\)/g)].map(m => m[1])
+  expect(linked).toEqual(TRICKY_HEADINGS.map(([id]) => id))
 })
 
 // ── AC-10 ──────────────────────────────────────────────────────────────

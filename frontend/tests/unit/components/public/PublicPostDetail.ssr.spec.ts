@@ -216,6 +216,10 @@ describe('htmlToPlainText', () => {
     expect(performance.now() - started).toBeLessThan(1000)
   })
 
+  it('片割れのサロゲートは U+FFFD にする（サーバーの出力とブラウザの DOM を食い違わせない）', () => {
+    expect(plain('<p>a\uD800b\uDC00c𠮷</p>')).toBe('a\uFFFDb\uFFFDc𠮷')
+  })
+
   it.each(['&#x110000;', '&#99999999;', '&#xD800;', '&#0;', '&unknown;'])('範囲外の文字参照 %s で落ちない', (html) => {
     expect(() => plain(html)).not.toThrow()
   })

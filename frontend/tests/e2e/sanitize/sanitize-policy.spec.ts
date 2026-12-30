@@ -141,7 +141,7 @@ function violations(page: Page, html: string): Promise<string[]> {
         if (['href', 'src', 'poster'].includes(name)) {
           // 解析後の実効スキームで判定する（ブラウザが制御文字を取り除いた後の姿）。
           const protocol = new URL(value, 'https://base.example/dir/').protocol
-          const allowed = name === 'href' ? ['http:', 'https:', 'mailto:'] : ['http:', 'https:']
+          const allowed = name === 'href' ? ['http:', 'https:', 'mailto:', 'tel:'] : ['http:', 'https:']
           if (!allowed.includes(protocol)) found.push(`<${tag} ${name}=${value}>`)
         }
       }
@@ -263,6 +263,12 @@ test('AC-2: 画面の部品として振る舞わせる属性を全要素から�
     const html = await sanitize(page, `<${tag} ${attrs}>文</${tag}>`)
     expect.soft(await attributesOf(page, html, tag), tag).toEqual([{}])
   }
+})
+
+test('AC-2: is 属性の値は残らない', async ({ page }) => {
+  const html = await sanitize(page, '<p is="x-evil">文</p><a is="x-evil" href="/a">x</a>')
+  // 属性そのものは DOMPurify の仕様で空の値として残る（sanitizeHtml.ts の注記）。
+  expect(await attributesOf(page, html, 'p, a')).toEqual([{ is: '' }, { is: '', href: '/a' }])
 })
 
 // ── AC-3 ───────────────────────────────────────────────────────────────
@@ -553,12 +559,14 @@ for (const [tag, attribute, build] of URL_SLOTS) {
   })
 }
 
-test('AC-6: mailto: は a[href] だけに許し、tel: などは残さない', async ({ page }) => {
+test('AC-6: mailto: と tel: は a[href] だけに許し、ほかのスキームは残さない', async ({ page }) => {
   expect(await attributesOf(page, await sanitize(page, '<a href="mailto:a@example.com">x</a>'), 'a')).toEqual([{ href: 'mailto:a@example.com' }])
+  expect(await attributesOf(page, await sanitize(page, '<a href="tel:0312345678">x</a>'), 'a')).toEqual([{ href: 'tel:0312345678' }])
   for (const [tag, dirty] of [
+    ['img', '<img src="tel:0312345678">'],
     ['img', '<img src="mailto:a@example.com">'],
     ['video', '<video poster="mailto:a@example.com"></video>'],
-    ['a', '<a href="tel:0312345678">x</a>'],
+    ['a', '<a href="sms:0312345678">x</a>'],
   ] as const) {
     expect.soft(await attributesOf(page, await sanitize(page, dirty), tag), dirty).toEqual([{}])
   }

@@ -27,6 +27,8 @@ SQL インジェクション・XSS・SSRF など、入力起因の攻撃（OWASP
 - **`class` / `id` / `data-*` は落とす**。このアプリは Tailwind を使うので、`class` を書けるだけで（`fixed inset-0 z-50` など）画面全体を覆う偽の UI を作れる。`id` はアプリの要素（`__NUXT_DATA__` など）と衝突する。例外はコードの `language-*` クラスだけ。
 - 見出しの `id` は書き手の指定をすべて落とし、目次用の `id` は**消毒の後**にアプリが固定の接頭辞付きで付ける。
 - **サーバー（SSR）では `sanitizeHtml()` は空文字を返す**。正規表現による代替処理は持たない。SSR で本文を出す画面（公開記事）は、`htmlToPlainText()` の結果を `{{ }}` で出し、mount 後に消毒済みの `v-html` へ切り替える。`htmlToPlainText()` の結果は `v-html` に渡さない。
+- URL のスキームは、`a[href]` が http / https / mailto / tel と相対、画像・動画・音声が http / https と相対。
+- 本文の入れ物には class `user-html`（`main.css`）を付ける。preflight の `sup` / `sub` は `position: relative` でずれ、段を重ねると本文の外の題名やボタンを覆えるので、ずれを打ち消し、はみ出しを入れ物の中に閉じ込める（幅の広い表は中で横スクロール）。
 - 消毒の試験は happy-dom ではなく**実 Chromium**（`frontend/tests/e2e/sanitize/`）で行う。happy-dom では DOMPurify の安全性を確かめられない。
 
 ### `v-html` の経路
@@ -38,6 +40,7 @@ SQL インジェクション・XSS・SSRF など、入力起因の攻撃（OWASP
 
 ### ルール
 - 利用者が書いた内容を `v-html` に渡すときは **必ず `sanitizeHtml()` を通す**。素の HTML を渡さない。
+- 本文の `v-html` を足すときは、入れ物に `user-html` を付ける。
 - 許可を増やすときは `sanitizePolicy.ts` を直し、実 Chromium の試験に負例を足す。
 
 ---

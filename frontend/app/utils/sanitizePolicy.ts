@@ -71,12 +71,12 @@ export function filterStyle(style: string): string {
  * URL のスキームが許可されたものか。スキームの無いもの（相対・`#`・`//host`）は許す。
  * ブラウザは URL 中のタブ・改行や前後の制御文字を取り除いて解釈するので、空白と制御文字を除いてから判定する。
  */
-export function isAllowedUrl(url: string, allowMailto: boolean): boolean {
+export function isAllowedUrl(url: string, allowContact: boolean): boolean {
   // eslint-disable-next-line no-control-regex -- 制御文字を挟んだスキームを見逃さないために除去する
   const compact = url.replace(/[\u0000-\u0020\u007F-\u00A0\u1680\u180E\u2000-\u2029\u205F\u3000\uFEFF]/g, '')
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(compact)?.[1]?.toLowerCase()
   if (!scheme) return true
-  return scheme === 'http' || scheme === 'https' || (allowMailto && scheme === 'mailto')
+  return scheme === 'http' || scheme === 'https' || (allowContact && (scheme === 'mailto' || scheme === 'tel'))
 }
 
 /** HTML の要素の属性値を検査する。残す値を返し、落とすなら null。 */

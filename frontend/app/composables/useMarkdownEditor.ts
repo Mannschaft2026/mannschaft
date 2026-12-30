@@ -1,9 +1,6 @@
 import { marked } from 'marked'
-import {
-  applyHeadingIds,
-  createHeadingIdAllocator,
-  renderedHeadingText,
-} from '~/composables/useMarkdownRenderer'
+import { applyHeadingIds } from '~/composables/useMarkdownRenderer'
+import { findHeadingSources, headingKey } from '~/utils/markdownHeadingLines'
 import { sanitizeHtml } from '~/utils/sanitizeHtml'
 
 interface Heading {
@@ -21,31 +18,35 @@ export function useMarkdownEditor(
   const textareaRef = ref<HTMLTextAreaElement | null>(null)
   const previewPaneRef = ref<HTMLElement | null>(null)
 
+  // ──────────────── 描画（目次・プレビュー共通） ────────────────
+  const rendered = computed(() => {
+    const val = modelValue.value
+    if (!val || val === '.') return { html: '', headings: [] }
+    return applyHeadingIds(sanitizeHtml(marked(val) as string))
+  })
+
   // ──────────────── 目次 ────────────────
+  // 見出しの並びと id はプレビューの HTML そのもの（閲覧ページと同じ作り方）。本文からは行番号だけを引く。
   const headings = computed<Heading[]>(() => {
-    // サーバーには DOM が無い。本文はクライアントで読み込むので、目次もそこで作る。
-    if (import.meta.server) return []
-    // id は閲覧側と同じく「描かれる文字」から作る。食い違うと目次から飛べない。
-    const allocate = createHeadingIdAllocator()
-    const result: Heading[] = []
-    // コードブロック内の `#` は見出しではない。数えると同じ見出しの連番が閲覧側とずれる。
-    let fence = ''
-    for (const [lineIndex, line] of modelValue.value.split('\n').entries()) {
-      const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
-      if (fence) {
-        if (marker && marker[1]!.startsWith(fence) && !marker[2]!.trim()) fence = ''
-        continue
-      }
-      if (marker) {
-        fence = marker[1]!
-        continue
-      }
-      const m = /^ {0,3}(#{1,3})[ \t]+(.+)/.exec(line)
-      if (!m) continue
-      const id = allocate(renderedHeadingText(line))
-      result.push({ level: m[1]!.length, text: m[2]!.trim(), lineIndex, id })
+    if (rendered.value.headings.length === 0) return []
+    const sources = findHeadingSources(modelValue.value)
+    const byKey = new Map<string, { indexes: number[]; head: number }>()
+    for (const [index, source] of sources.entries()) {
+      const entry = byKey.get(source.key)
+      if (entry) entry.indexes.push(index)
+      else byKey.set(source.key, { indexes: [index], head: 0 })
     }
-    return result
+    let next = 0
+    let lineIndex = 0
+    return rendered.value.headings.map(({ id, level, text }) => {
+      const entry = byKey.get(headingKey(text))
+      while (entry && entry.head < entry.indexes.length && entry.indexes[entry.head]! < next) entry.head++
+      const index = entry?.indexes[entry.head]
+      if (index === undefined) return { id, level, text, lineIndex }
+      next = index + 1
+      lineIndex = sources[index]!.lineIndex
+      return { id, level, text: sources[index]!.text, lineIndex }
+    })
   })
 
   function jumpToHeading(heading: Heading, showPreview: Ref<boolean>) {
@@ -78,7 +79,7 @@ export function useMarkdownEditor(
     if (!val || val === '.') {
       return `<p class="empty-msg">${t('markdown_editor.preview.empty')}</p>`
     }
-    return applyHeadingIds(sanitizeHtml(marked(val) as string)).html
+    return rendered.value.html
   })
 
   // ──────────────── テキスト挿入ヘルパー ────────────────

@@ -58,7 +58,7 @@ const sanitizedBody = computed(() => sanitizeHtml(props.post.bodyHtml))
     <div
       v-else
       key="html"
-      class="article-body text-surface-800 dark:text-surface-100"
+      class="article-body user-html text-surface-800 dark:text-surface-100"
       data-testid="public-post-body"
       data-sanitized="true"
       v-html="sanitizedBody"
