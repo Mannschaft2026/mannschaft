@@ -295,7 +295,8 @@ public class PublicTournamentQueryService {
      * <p>表示名: 参加登録の表示名（主催者が大会用に付けた名前）があればそれ、無ければ主催組織に ACTIVE 加盟中の
      * チームの名前（F08.7 参加チームの名前解決と同じ。{@link NameResolverService#resolveTeamNames}）。
      * どちらも無ければ null。slug: 主催組織に加盟中かつ公開チーム（PUBLIC・ACTIVE・未アーカイブ・未削除）のときだけ。
-     * 非公開・アーカイブ済みのチームは名前だけ出してリンク先を出さない（マスター裁定 D-3）。
+     * 主催組織に ACTIVE 加盟中の非公開チームは名前だけ出してリンク先を出さない（マスター裁定 D-3）。
+     * アーカイブ済み・削除済み・非加盟のチームは名前も null（{@code ParticipantTeamNameEnricher} と同じ結果。殿裁定 2026-12-30）。
      * 閲覧者によって変えない（ログイン済みでも未認証と同じ）。</p>
      *
      * <p>SQL は件数によらず加盟判定・名前・公開判定・slug の各 1 回（参加 0 件なら発行しない）。</p>

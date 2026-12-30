@@ -281,7 +281,8 @@ class PublicTournamentPageApiIT extends AbstractMySqlIntegrationTest {
         assertThat(text(byId.get(p1), "displayName")).isEqualTo(teamPublicName);
         assertThat(text(byId.get(p1), "teamSlug")).isEqualTo(teamPublicSlug);
         assertThat(text(byId.get(p1), "status")).isEqualTo("REGISTERED");
-        // D-3: 非公開・アーカイブ済みのチームは名前だけ出し、slug（リンク）は返さない
+        // D-3: 主催組織に加盟中の非公開チームは名前だけ出し、slug（リンク）は返さない。
+        // アーカイブ済みのチームは名前も null（F08.7:718・ログイン後画面と同じ。殿裁定 2026-12-30）
         assertThat(text(byId.get(p2), "displayName")).isEqualTo(teamPrivateName);
         assertThat(text(byId.get(p2), "teamSlug")).isNull();
         // アーカイブ済みのチームは F08.7 の名前解決（主催組織に ACTIVE 加盟中の未アーカイブのチームだけ）で解決されない
@@ -410,6 +411,37 @@ class PublicTournamentPageApiIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("AC-6: 組織の位置に非公開組織の slug と存在しない slug を入れても、全 12 経路でステータスとエラーコードが同じ")
+    void AC6_非公開組織のslugと存在しないslugで応答が同じ() throws Exception {
+        String privateSlug = "ptp-priv-slug-" + nonce;
+        Long privateOrg = TeamOrgFixtureHelper.insertOrganization(em, "非公開slug組織" + nonce, privateSlug);
+        Long t = saveTournament(privateOrg, "非公開slugの大会" + nonce, TournamentVisibility.PUBLIC,
+                TournamentStatus.OPEN, TournamentFormat.LEAGUE);
+        Long d = saveDivision(t, "部門", 1);
+        em.createNativeQuery("UPDATE organizations SET visibility = 'PRIVATE' WHERE id = :id")
+                .setParameter("id", privateOrg).executeUpdate();
+        em.flush();
+        em.clear();
+        String absentSlug = "ptp-absent-slug-" + nonce;
+        Resp orgApiAbsent = call("/api/v1/public/organizations/" + absentSlug);
+        List<String> paths = allPaths(privateOrg, t, d);
+        for (int i = 0; i < paths.size(); i++) {
+            String bySlug = paths.get(i).replace("/organizations/" + privateOrg + "/",
+                    "/organizations/" + privateSlug + "/");
+            String byAbsent = paths.get(i).replace("/organizations/" + privateOrg + "/",
+                    "/organizations/" + absentSlug + "/");
+            assertThat(bySlug).as("slug へ置き換えた").contains(privateSlug);
+            assertThat(byAbsent).as("slug へ置き換えた").contains(absentSlug);
+            Resp priv = call(bySlug);
+            Resp absent = call(byAbsent);
+            assertThat(priv.status()).as("%s %s", bySlug, priv).isEqualTo(404);
+            assertThat(absent.status()).as("%s %s", byAbsent, absent).isEqualTo(404);
+            assertThat(priv.code()).as("%s 非公開 slug と存在しない slug のコード", bySlug).isEqualTo(absent.code());
+            assertThat(absent.code()).as("公開組織 API と同じコード").isEqualTo(orgApiAbsent.code());
+        }
+    }
+
+    @Test
     @DisplayName("AC-7: 別組織の orgId・別大会の divId に差し替えると 404（新 3 経路・順位表・マトリクス）")
     void AC7_別組織と別大会部門への差し替えは404() throws Exception {
         for (String tail : List.of("/divisions", "/divisions/" + div1 + "/participants",
@@ -430,7 +462,7 @@ class PublicTournamentPageApiIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-8: 存在しない ID は 404、数値でない大会・部門 ID は 400（新 3 経路。組織は slug 解決の既存規約で 404）")
+    @DisplayName("AC-8: 存在しない ID は 404、数値でない大会・部門 ID は 400（新 3 経路。組織の位置の非数値は PUBLIC_001 の 404）")
     void AC8_存在しないIDは404_数値でないIDは400() throws Exception {
         assertThat(call(base(ABSENT) + "/" + league + "/divisions").status()).isEqualTo(404);
         assertThat(call(base(orgId) + "/" + ABSENT + "/divisions").status()).isEqualTo(404);
@@ -441,9 +473,12 @@ class PublicTournamentPageApiIT extends AbstractMySqlIntegrationTest {
                     .as(tail).isEqualTo(404);
             assertThat(call(base(orgId) + "/" + league + "/divisions/abc/" + tail).status()).as(tail).isEqualTo(400);
             assertThat(call(base(orgId) + "/x1/divisions/" + div1 + "/" + tail).status()).as(tail).isEqualTo(400);
-            // 組織の位置は slug も受ける既存規約（ScopeSlugIdConverter）のため、解決できない非数値は不在と同じ 404
-            assertThat(call("/api/v1/public/organizations/no-such-org-" + nonce + "/tournaments/" + league
-                    + "/divisions/" + div1 + "/" + tail).status()).as(tail).isEqualTo(404);
+            // 組織の位置は slug も受ける既存規約（ScopeSlugIdConverter）。解決できない非数値は
+            // 非公開組織と同じ PUBLIC_001 の 404（AC-6 の実在の漏れを防ぐ）
+            Resp nonNumericOrg = call("/api/v1/public/organizations/no-such-org-" + nonce + "/tournaments/" + league
+                    + "/divisions/" + div1 + "/" + tail);
+            assertThat(nonNumericOrg.status()).as(tail).isEqualTo(404);
+            assertThat(nonNumericOrg.code()).as(tail).isEqualTo("PUBLIC_001");
         }
         assertThat(call(base(orgId) + "/abc/divisions").status()).isEqualTo(400);
     }
