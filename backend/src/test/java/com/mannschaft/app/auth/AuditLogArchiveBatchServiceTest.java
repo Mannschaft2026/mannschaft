@@ -20,6 +20,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -27,8 +28,11 @@ import java.time.ZoneOffset;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -36,6 +40,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -378,6 +383,177 @@ class AuditLogArchiveBatchServiceTest {
     }
 
     // ─────────────────────────────────────────────
+    // CMP-261012-2344: アーカイブ JSON の created_at は ISO-8601 の UTC（ファイル名の月と同じ基準）
+    // ─────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("created_at の形式（ISO-8601 UTC・Z 付き・秒まで）")
+    class CreatedAtFormat {
+
+        /** 閾値は UTC 2027-01-15。処理されるのは 2026-12 以前の月。*/
+        private static final Instant FORMAT_NOW = Instant.parse("2029-01-15T00:00:00Z");
+
+        private static final String FORMAT = "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$";
+
+        private AuditLogArchiveBatchService target() {
+            return newSut(FORMAT_NOW);
+        }
+
+        @Test
+        @DisplayName("AC-1: 秒が0でも :00 を省かず、秒未満は切り捨てる（翌月へ繰り上がらない）")
+        void 秒まで固定で秒未満は切り捨て() {
+            givenUtcRows(YearMonth.of(2026, 10), 1L,
+                    LocalDateTime.of(2026, 10, 1, 0, 0, 0),
+                    LocalDateTime.of(2026, 10, 15, 8, 30, 0),
+                    LocalDateTime.of(2026, 10, 31, 23, 59, 59, 900_000_000));
+            stubRepository();
+
+            target().archiveOldLogs();
+
+            Map<Long, Object> createdAt = createdAtById(capturedRecordsByKey());
+            assertThat(createdAt.values()).allSatisfy(v -> assertThat((String) v).matches(FORMAT));
+            assertThat(createdAt).containsExactly(
+                    Map.entry(1L, "2026-10-01T00:00:00Z"),
+                    Map.entry(2L, "2026-10-15T08:30:00Z"),
+                    Map.entry(3L, "2026-10-31T23:59:59Z"));
+        }
+
+        @Test
+        @DisplayName("AC-2: UTC 10/31 15:30（JST 11/1 00:30）は 10月のファイルに UTC で入り p_2026_10 を DROP する")
+        void 月末のJST翌月の行() {
+            givenUtcRows(YearMonth.of(2026, 10), 1L, LocalDateTime.of(2026, 10, 31, 15, 30));
+            stubRepository();
+
+            target().archiveOldLogs();
+
+            Map<String, List<Map<String, Object>>> byKey = capturedRecordsByKey();
+            assertThat(byKey).containsOnlyKeys("audit-archive/2026/10/audit-2026-10.json");
+            assertThat(createdAtById(byKey)).containsExactly(Map.entry(1L, "2026-10-31T15:30:00Z"));
+            verify(jdbcTemplate).execute(contains("p_2026_10"));
+        }
+
+        @Test
+        @DisplayName("AC-3: 月の最終秒と翌月の月初は、それぞれ自分の月のファイルに入る")
+        void 月末の最終秒と月初() {
+            givenUtcRows(YearMonth.of(2026, 10), 1L, LocalDateTime.of(2026, 10, 31, 23, 59, 59));
+            givenUtcRows(YearMonth.of(2026, 11), 2L, LocalDateTime.of(2026, 11, 1, 0, 0, 0));
+            stubRepository();
+
+            target().archiveOldLogs();
+
+            Map<String, List<Map<String, Object>>> byKey = capturedRecordsByKey();
+            assertThat(byKey).containsOnlyKeys(
+                    "audit-archive/2026/10/audit-2026-10.json",
+                    "audit-archive/2026/11/audit-2026-11.json");
+            assertThat(byKey.get("audit-archive/2026/10/audit-2026-10.json"))
+                    .extracting(r -> r.get("created_at")).containsExactly("2026-10-31T23:59:59Z");
+            assertThat(byKey.get("audit-archive/2026/11/audit-2026-11.json"))
+                    .extracting(r -> r.get("created_at")).containsExactly("2026-11-01T00:00:00Z");
+        }
+
+        @Test
+        @DisplayName("AC-4: UTC 12/31 15:00（JST 翌年 1/1）は前年12月のファイルに入り、閾値の月は対象外")
+        void 年末の境界と閾値の月() {
+            givenUtcRows(YearMonth.of(2025, 12), 1L, LocalDateTime.of(2025, 12, 31, 15, 0));
+            givenUtcRows(YearMonth.of(2027, 1), 2L, LocalDateTime.of(2027, 1, 10, 0, 0));
+            stubRepository();
+
+            target().archiveOldLogs();
+
+            Map<String, List<Map<String, Object>>> byKey = capturedRecordsByKey();
+            assertThat(byKey).containsOnlyKeys("audit-archive/2025/12/audit-2025-12.json");
+            assertThat(createdAtById(byKey)).containsExactly(Map.entry(1L, "2025-12-31T15:00:00Z"));
+            verify(jdbcTemplate).execute(contains("p_2025_12"));
+            verify(jdbcTemplate, never()).execute(contains("p_2027_01"));
+        }
+
+        @Test
+        @DisplayName("AC-5: 全パートで created_at の UTC 年月がファイル名と一致し、ID と瞬間に欠落・重複がない")
+        void 全パートの不変条件() {
+            YearMonth ym = YearMonth.of(2026, 10);
+            LocalDateTime[] utc = new LocalDateTime[PAGE_SIZE + 1];
+            for (int i = 0; i < PAGE_SIZE; i++) {
+                utc[i] = ym.atDay(1).atStartOfDay().plusSeconds(i * 2678L);
+            }
+            utc[PAGE_SIZE] = LocalDateTime.of(2026, 10, 31, 23, 59, 59);
+            givenUtcRows(ym, 1L, utc);
+            stubRepository();
+
+            target().archiveOldLogs();
+
+            Map<String, List<Map<String, Object>>> byKey = capturedRecordsByKey();
+            assertThat(byKey).containsOnlyKeys(
+                    "audit-archive/2026/10/audit-2026-10.json",
+                    "audit-archive/2026/10/audit-2026-10.part1.json");
+            List<Long> ids = new ArrayList<>();
+            byKey.forEach((key, records) -> {
+                Matcher m = Pattern.compile("audit-(\\d{4}-\\d{2})").matcher(key);
+                assertThat(m.find()).isTrue();
+                YearMonth fileMonth = YearMonth.parse(m.group(1));
+                records.forEach(r -> {
+                    long id = ((Number) r.get("id")).longValue();
+                    ids.add(id);
+                    Instant instant = Instant.parse((String) r.get("created_at"));
+                    assertThat(YearMonth.from(instant.atOffset(ZoneOffset.UTC))).isEqualTo(fileMonth);
+                    assertThat(instant).isEqualTo(utc[(int) id - 1].toInstant(ZoneOffset.UTC));
+                });
+            });
+            assertThat(ids).containsExactlyInAnyOrderElementsOf(expectedIds(ym));
+        }
+
+        @Test
+        @DisplayName("AC-6: createdAt が null の行はキーを残して JSON null にし、DROP まで進む")
+        void createdAtがnull() {
+            YearMonth ym = YearMonth.of(2026, 10);
+            fixture.put(ym, List.of(
+                    createAuditLog(1L, readBack(LocalDateTime.of(2026, 10, 5, 1, 2, 3))),
+                    createAuditLog(2L, null)));
+            stubRepository();
+
+            target().archiveOldLogs();
+
+            List<Map<String, Object>> records =
+                    capturedRecordsByKey().get("audit-archive/2026/10/audit-2026-10.json");
+            assertThat(records).hasSize(2);
+            assertThat(records.get(1)).containsKey("created_at");
+            assertThat(records.get(1).get("created_at")).isNull();
+            verify(jdbcTemplate).execute(contains("p_2026_10"));
+        }
+
+        @Test
+        @DisplayName("AC-7: 直列化に失敗したら、アップロードも DROP もせず、失敗した月を例外で伝える")
+        void 直列化失敗() throws Exception {
+            givenUtcRows(YearMonth.of(2026, 10), 1L, LocalDateTime.of(2026, 10, 5, 0, 0));
+            stubRepository();
+            doThrow(new RuntimeException("直列化失敗")).when(objectMapper).writeValueAsBytes(any());
+
+            assertThatThrownBy(() -> target().archiveOldLogs())
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("2026-10");
+
+            verify(storageService, never()).upload(any(), any(byte[].class), any());
+            verify(jdbcTemplate, never()).execute(any(String.class));
+        }
+
+        @Test
+        @DisplayName("AC-10: metadata は保存済みの文字列とバイト単位で一致して出る")
+        void metadataは書き換えない() {
+            String metadata = "{\"occurredAt\": \"2026-10-31T15:30:00.123456Z\",  \"note\":\"監査\"}";
+            AuditLogEntity entity = createAuditLog(1L, readBack(LocalDateTime.of(2026, 10, 31, 15, 30)));
+            ReflectionTestUtils.setField(entity, "metadata", metadata);
+            fixture.put(YearMonth.of(2026, 10), List.of(entity));
+            stubRepository();
+
+            target().archiveOldLogs();
+
+            Object actual = capturedRecordsByKey()
+                    .get("audit-archive/2026/10/audit-2026-10.json").get(0).get("metadata");
+            assertThat(((String) actual).getBytes(StandardCharsets.UTF_8))
+                    .isEqualTo(metadata.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    // ─────────────────────────────────────────────
     // buildR2Key
     // ─────────────────────────────────────────────
 
@@ -461,15 +637,49 @@ class AuditLogArchiveBatchServiceTest {
 
         List<Long> ids = new ArrayList<>();
         for (byte[] body : bodyCaptor.getAllValues()) {
-            try {
-                List<Map<String, Object>> records =
-                        objectMapper.readValue(body, new TypeReference<List<Map<String, Object>>>() { });
-                records.forEach(r -> ids.add(((Number) r.get("id")).longValue()));
-            } catch (Exception e) {
-                throw new IllegalStateException("アップロードされた JSON の読み戻しに失敗", e);
-            }
+            readRecords(body).forEach(r -> ids.add(((Number) r.get("id")).longValue()));
         }
         return ids;
+    }
+
+    /** アップロードされた JSON を、キーごとのレコード一覧として読み戻す。*/
+    private Map<String, List<Map<String, Object>>> capturedRecordsByKey() {
+        ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<byte[]> bodyCaptor = ArgumentCaptor.forClass(byte[].class);
+        verify(storageService, org.mockito.Mockito.atLeastOnce())
+                .upload(keyCaptor.capture(), bodyCaptor.capture(), eq("application/json"));
+
+        Map<String, List<Map<String, Object>>> byKey = new LinkedHashMap<>();
+        for (int i = 0; i < keyCaptor.getAllValues().size(); i++) {
+            String key = keyCaptor.getAllValues().get(i);
+            assertThat(byKey).as("同一キーへの重複アップロード: %s", key).doesNotContainKey(key);
+            byKey.put(key, readRecords(bodyCaptor.getAllValues().get(i)));
+        }
+        return byKey;
+    }
+
+    private List<Map<String, Object>> readRecords(byte[] body) {
+        try {
+            return objectMapper.readValue(body, new TypeReference<List<Map<String, Object>>>() { });
+        } catch (Exception e) {
+            throw new IllegalStateException("アップロードされた JSON の読み戻しに失敗", e);
+        }
+    }
+
+    private static Map<Long, Object> createdAtById(Map<String, List<Map<String, Object>>> byKey) {
+        Map<Long, Object> result = new LinkedHashMap<>();
+        byKey.values().forEach(records -> records.forEach(
+                r -> result.put(((Number) r.get("id")).longValue(), r.get("created_at"))));
+        return result;
+    }
+
+    /** UTC 壁時計で指定した行を、JPA が読み戻す形で用意する。*/
+    private void givenUtcRows(YearMonth ym, long startId, LocalDateTime... utc) {
+        List<AuditLogEntity> logs = new ArrayList<>(utc.length);
+        for (int i = 0; i < utc.length; i++) {
+            logs.add(createAuditLog(startId + i, readBack(utc[i])));
+        }
+        fixture.put(ym, logs);
     }
 
     private List<Long> expectedIds(YearMonth ym) {

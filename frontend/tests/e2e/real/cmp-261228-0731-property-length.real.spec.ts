@@ -6,7 +6,8 @@ import { waitForHydration } from '../helpers/wait'
 
 /**
  * 実機E2E（モックなし・実 BE・実 DB・画面操作）: CMP-261228-0731
- * 物件履歴の手動作成・更新で、サニタイズ後に列の上限を超える入力を 500 にせず入力エラー（400・PROPERTY_004）にする。
+ * 物件履歴の手動作成・更新で、上限を超える入力を 500 にせず入力エラー（400・PROPERTY_004）にする。
+ * CMP-261229-1251: 題名・説明は平文のまま保存する（& や <a> を含んでも上限内なら 201/200）。
  *
  * 前提: `backend/scripts/seed-e2e-data.js` 投入済みの専用検証 DB・BE・FE。
  *   FEATURE_EXTENDED_SCOPE_ENABLED が ON（既定は OFF で、物件履歴は画面も API も 404）。
@@ -121,48 +122,57 @@ test.afterAll(() => {
   expect(countRows(), '後始末').toBe(0)
 })
 
+/** 更新で保たれるべき値まで含めて読む（改行を含まない値だけを置く前提）。 */
+const titleOf = (id: number) => sql(`select title from property_work_packages where id=${id}`)[0]![0]
+const descriptionOf = (id: number) => sql(`select description from property_work_packages where id=${id}`)[0]![0]
+/** HTML として解釈され得る文字列。平文のまま保存・表示される。 */
+const MARKUP = '&<a>"\''
+
 for (const scope of [TEAM, ORG]) {
-  test(`1-作成(${scope.type}): & で 201 字に伸びる題名は拒否され、1 字減らすと保存できる`, async ({ browser }) => {
+  test(`1-作成(${scope.type}): 201 字の題名は拒否され、& や <a> を含む 200 字は平文のまま保存できる`, async ({ browser }) => {
     const page = await openAs(browser, 'e2e-admin')
     await openCreate(page, scope)
     const before = countRows()
 
-    await field(page, '案件名').fill(pad(197, '&'))
+    await field(page, '案件名').fill(pad(201, MARKUP))
     await expectRejected(page, await save(page, 'POST'))
     expect(countRows(), '何も保存されない').toBe(before)
-    await expect(field(page, '案件名'), '入力が消えない').toHaveValue(pad(197, '&'))
+    await expect(field(page, '案件名'), '入力が消えない').toHaveValue(pad(201, MARKUP))
     await shot(page, `1-create-rejected-${scope.type}`)
 
-    await field(page, '案件名').fill(pad(196, '&'))
+    const title = pad(200, MARKUP)
+    await field(page, '案件名').fill(title)
     const ok = await save(page, 'POST')
     expect(ok.status()).toBe(201)
     await expect(dialog(page)).toBeHidden()
     const id = ((await ok.json()).data as { id: number }).id
     expect(rowOf(id)[1], '列の上限ちょうど').toBe('200')
-    await expect(page.getByTestId(`property-package-card-${id}`)).toBeVisible()
+    expect(titleOf(id), 'エスケープせず保存する').toBe(title)
+    await expect(page.getByTestId(`property-package-card-${id}`)).toContainText(title)
     await shot(page, `1-create-saved-${scope.type}`)
     await close(page, 'e2e-admin')
   })
 }
 
-test('2-作成: タグの補完で TEXT を超える説明は拒否され、上限いっぱいの日本語 10,000 字は全文が残る', async ({ browser }) => {
+test('2-作成: 10,001 字の説明は拒否され、& や <a> を含む 10,000 字は平文のまま残る', async ({ browser }) => {
   const page = await openAs(browser, 'e2e-admin')
   await openCreate(page, TEAM)
   const title = pad(20)
   await field(page, '案件名').fill(title)
-  await field(page, '説明').fill('<a>'.repeat(3333))
+  await field(page, '説明').fill('説'.repeat(10_001))
   await expectRejected(page, await save(page, 'POST'))
   expect(Number(sql(`select count(*) from property_work_packages where title='${title}'`)[0]![0])).toBe(0)
 
-  await field(page, '説明').fill('説'.repeat(10_000))
+  const description = '<a>'.repeat(3333) + '&'
+  await field(page, '説明').fill(description)
   const ok = await save(page, 'POST')
   expect(ok.status()).toBe(201)
   const id = ((await ok.json()).data as { id: number }).id
-  expect(rowOf(id)[2], '10,000 字 × 3 バイトが欠けない').toBe('30000')
+  expect(descriptionOf(id), '10,000 字がそのまま残る').toBe(description)
   await close(page, 'e2e-admin')
 })
 
-test('3-更新: 超過は拒否されて元の値が残り、収まる題名なら他の項目を保ったまま更新できる', async ({ browser }) => {
+test('3-更新: 超過は拒否されて元の値が残り、上限内なら他の項目を保ったまま平文で更新できる', async ({ browser }) => {
   const original = pad(24)
   const id = seedPackage(original)
   const page = await openAs(browser, 'e2e-admin')
@@ -170,29 +180,32 @@ test('3-更新: 超過は拒否されて元の値が残り、収まる題名な�
   await page.getByTestId('property-edit-btn').click()
   await expect(field(page, '案件名')).toHaveValue(original)
 
-  await field(page, '案件名').fill(pad(197, '&'))
+  await field(page, '案件名').fill(pad(201, MARKUP))
   await expectRejected(page, await save(page, 'PUT'))
   expect(rowOf(id)).toEqual([original, '24', String(Buffer.byteLength('元の説明')), '給排水', '元の経緯', '0'])
 
   await field(page, '案件名').fill(original)
-  await field(page, '説明').fill('<a>'.repeat(3333))
+  await field(page, '説明').fill('説'.repeat(10_001))
   await expectRejected(page, await save(page, 'PUT'))
   expect(rowOf(id)[2]).toBe(String(Buffer.byteLength('元の説明')))
   await shot(page, '3-update-rejected')
 
-  await field(page, '説明').fill('元の説明')
-  await field(page, '案件名').fill(pad(196, '&'))
+  const title = pad(200, MARKUP)
+  const description = '<a>'.repeat(3333) + '&'
+  await field(page, '案件名').fill(title)
+  await field(page, '説明').fill(description)
   expect((await save(page, 'PUT')).status()).toBe(200)
   await expect(dialog(page)).toBeHidden()
   const saved = rowOf(id)
   expect([saved[1], saved[3], saved[4]], '入力欄の無い項目も保つ').toEqual(['200', '給排水', '元の経緯'])
-  await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: RUN })).toBeVisible()
+  expect([titleOf(id), descriptionOf(id)]).toEqual([title, description])
+  await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: RUN })).toHaveText(title)
   await shot(page, '3-update-saved')
 
-  // 上限ちょうどで保存した題名を、変えずにもう一度保存しても伸びない
+  // 保存した値を変えずにもう一度保存しても、エスケープが重ならない
   await page.getByTestId('property-edit-btn').click()
   expect((await save(page, 'PUT')).status()).toBe(200)
-  expect(rowOf(id)[0]).toBe(saved[0])
+  expect([titleOf(id), descriptionOf(id)]).toEqual([title, description])
   await close(page, 'e2e-admin')
 })
 

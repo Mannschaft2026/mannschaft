@@ -15,6 +15,7 @@
 | `EntityUuidV7ConventionArchTest` | 新規テーブルの `UuidV7Entity` 継承（D-2b） | `2c0ba995-682e-4f80-a5a5-f68c835b720d` |
 | `CrossDomainRepositoryDependencyArchTest` | 越境 Repository 依存禁止（D-5。D-3 の `@Transactional` 前提を外した一般化） | `427c445d-37ce-4d6e-b095-a1733efe209f` |
 | `MoneyServiceAuthzEntryArchTest` | 金銭系 Service の public メソッドが認可を経ずに呼べないか（CMP-261012-2337。保証範囲は下の節） | `51f34aa5-95b9-401b-a9fb-a3413dafa0ac` |
+| `TransactionalSelfInvocationGuardTest` | 同じクラス内の `this` 経由で `@Transactional` メソッドを呼ぶ自己呼び出し（注釈が黙って効かない）。下の節を参照 | **ArchUnit の凍結ストアは使わない**（クラス単位の件数を `tx_self_invocation_guard/self_invocation_freeze.txt` に凍結） |
 | `ControllerEntityResponseArchTest` | Controller の JPA Entity レスポンス禁止（D-6。戻り型のジェネリクス入れ子まで走査） | **ストア無し（恒久ルール・違反0件運用）** |
 | `JsonRequestBodyCreatorArchTest` | リクエストペイロード DTO がバインダから実体生成できること（D-7。`@RequestBody`/`@RequestPart`/`@ModelAttribute` から到達する型＋フィールド閉包） | **ストア無し（恒久ルール・違反0件運用）** |
 | `SelfScopedEndpointMarkerGuardTest` | `@SelfScopedEndpoint` 付与要件の強制（根拠の記述・Controller への付与・**契約テストの実在**）。ArchUnit を使わないソース走査番人 | **ストア無し（免除リストも無し）** |
@@ -102,6 +103,33 @@ D-7 の判定は `@JsonCreator` の**存在**ではなく**採用可能な creat
   「対象クラスの凍結行 0」の走査は、この番人のストアだけを除外する（境界の負債と認可の入口の負債は種類が違うため。
   マスター裁可 2026-12-29）。
 
+#### `@Transactional` 自己呼び出しの番人 `TransactionalSelfInvocationGuardTest`（CMP-261009-0010）
+
+Spring の `@Transactional` はプロキシ経由の呼び出しにしか効かない。非 TX のメソッドから同じクラスの `@Transactional` を呼ぶと、
+注釈は黙って無視される。この番人は本番コード全体を走査し、既存の違反をクラス単位の件数で
+`backend/src/test/resources/tx_self_invocation_guard/self_invocation_freeze.txt` に凍結する。新しい違反と件数の増加は落ちる。
+根治して件数が減ったのに台帳が古いままでも落ちる。新しい違反を台帳へ足して通してはならない。
+
+**見ないもの**（緑でも保証しない）: メソッド参照 `this::m`、TX 内の呼び出し元からの `REQUIRES_NEW` / `readOnly` の自己呼び出し、
+インタフェース・親クラスのクラスレベル `@Transactional`、同じクラス内での違反の入れ替え、`@Transactional` 以外の注釈
+（`@Async` など。CMP-261208-2045）、自己注入を持つクラス全体。
+現状の一覧と実害の判定は [`docs/evidence/CMP-261012-2340.md`](../../evidence/CMP-261012-2340.md)。
+
+**是正の方針**
+
+1. **別 Bean への切り出し（Runner / Writer）を既定とする。**
+2. **`TransactionTemplate` も認める。** ただし `@CacheEvict` などほかの AOP を伴う場合は 1 に限る。
+3. **自己注入（`@Lazy self` / `ObjectProvider<Self>`）は新しく使わない。** 番人がそのクラスを丸ごと見なくなるためである。
+   対象は「非 TX → TX」を直すために新たに自己注入を入れること。既存の自己注入は CMP-261125-2351 で扱う。
+4. **実害の無い箇所の正規化では、外部の呼び出し元の TX 契約を保つ。** 外側で行ロックを取ってから内側で更新する形
+   （`NotificationFanoutJobService` の `tryMarkModuleEventRunning` など 5 件）を、自己注入などで内側の公開メソッドを
+   プロキシ越しに呼ぶ形に「直す」と、内側の `REQUIRES_NEW` が外側の行ロックを待ち、ロックを待ち合って壊れる。
+   **外側で取得した管理状態のエンティティを private の更新処理に渡し、同じ TX の中で更新する。**
+5. **非同期化するとき（`@Async` の自己呼び出しを直すとき）は、「別 Bean の `@Async` に移す」だけでは足りない。** 次の 3 つを完了条件にする。
+   - コミットの後に起動する（`@TransactionalEventListener(AFTER_COMMIT)` など）。
+   - 実行主体と認可を保つ（`job-pool` などは SecurityContext を伝えないので、ID を明示的に渡すか文脈を伝える）。
+   - 失敗や投入の拒否のあとの状態を決める（処理中のまま残さない）。
+
 #### §30.1 バッチ（`@Scheduled`）を書くときの規約（2026-08-05〜・番人あり）
 
 本番は複数 Pod で動くため、**`@Scheduled` は何もしなければ Pod 数だけ同時に走る**
@@ -178,6 +206,15 @@ D-7 の判定は `@JsonCreator` の**存在**ではなく**採用可能な creat
 2 つ以上書くと javac は `@Scheduled` を直接付けず `@Schedules` コンテナに包む。
 `areAnnotatedWith(Scheduled.class)` だけの実装は複数スケジュール指定のバッチを丸ごと取り逃すため、
 番人は `@Schedules` も対象に含めている（メタテスト `ScheduledBatchGuardConditionTest` が fixture で実証）。
+
+#### `@BatchEndpoint` の登録の形を守る番人 `BatchEndpointRegistrationGuardTest`（CMP-261004-2047）
+
+`BatchEndpointRegistry` は起動時に未生成の Bean を作らず、宣言された型だけで `@BatchEndpoint` を探す。宣言型から注釈が見えない
+バッチは、運用画面の一覧から警告なしに消える。これを防ぐため、`@BatchEndpoint` を宣言する本番クラスは次を満たすこと（例外リストなし）。
+
+- 具象クラスである。
+- `@Component` 系の注釈か、そのクラス自身を戻り値型にした `@Bean` メソッドで登録する。
+- クラス・`@Bean` メソッド・その宣言クラスに `@Lazy`・`@Scope` を付けない。
 
 #### 認可番人の「監査済マーカー」4 種と `@SelfScopedEndpoint` の運用ルール
 

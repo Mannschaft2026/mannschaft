@@ -45,6 +45,7 @@ POST	/api/v1/admin/permission-groups/{id}/duplicate	in	admin	AdminPermissionGrou
 GET	/api/v1/feature-flags	in	admin	FeatureFlagController		6
 POST	/api/v1/feedbacks	in	admin	FeedbackController		1
 GET	/api/v1/public/feature-flags	in	admin	PublicFeatureFlagController		28
+GET	/api/v1/public/maintenance-status	in	admin	PublicMaintenanceStatusController		3
 GET	/api/v1/system-admin/announcements	in	admin	SystemAdminAnnouncementController		10
 POST	/api/v1/system-admin/announcements	in	admin	SystemAdminAnnouncementController		10
 DELETE	/api/v1/system-admin/announcements/{id}	in	admin	SystemAdminAnnouncementController		10
@@ -79,6 +80,8 @@ GET	/api/v1/system-admin/gdpr/purge-status/export.csv	in	admin	SystemAdminGdprPu
 GET	/api/v1/system-admin/gdpr/purge-status/summary	in	admin	SystemAdminGdprPurgeController		1
 GET	/api/v1/system-admin/gdpr/purge-status/{userId}	in	admin	SystemAdminGdprPurgeController		1
 POST	/api/v1/system-admin/gdpr/purge-status/{userId}/retry/{domainName}	in	admin	SystemAdminGdprPurgeController		1
+GET	/api/v1/system-admin/maintenance-mode	in	admin	SystemAdminMaintenanceModeController		10
+PUT	/api/v1/system-admin/maintenance-mode	in	admin	SystemAdminMaintenanceModeController		10
 GET	/api/v1/system-admin/maintenance-schedules	in	admin	SystemAdminMaintenanceController		10
 POST	/api/v1/system-admin/maintenance-schedules	in	admin	SystemAdminMaintenanceController		10
 DELETE	/api/v1/system-admin/maintenance-schedules/{id}	in	admin	SystemAdminMaintenanceController		10
@@ -156,9 +159,9 @@ DELETE	/api/v1/parental-consent/parents/{linkId}	in	auth	ParentalConsentControll
 POST	/api/v1/parental-consent/reject	in	auth	ParentalConsentController		2
 GET	/api/v1/postal-code/policies	in	auth	PostalCodePolicyController		2
 GET	/api/v1/teams/{teamId}/audit-logs	in	auth	AuditLogScopeController		1
-DELETE	/api/v1/users/me	in	auth	UserController		2
-GET	/api/v1/users/me	in	auth	UserController		19
-PUT	/api/v1/users/me	in	auth	UserController		3
+DELETE	/api/v1/users/me	in	auth	UserController		5
+GET	/api/v1/users/me	in	auth	UserController		22
+PUT	/api/v1/users/me	in	auth	UserController		6
 PATCH	/api/v1/users/me/email	in	auth	UserController		2
 GET	/api/v1/users/me/login-history	in	auth	UserController		2
 GET	/api/v1/users/me/oauth	in	auth	UserController		2
@@ -302,7 +305,7 @@ GET	/api/v1/users/me/blog/settings	in	cms	PersonalBlogController		1
 PUT	/api/v1/users/me/blog/settings	in	cms	PersonalBlogController		1
 GET	/api/v1/users/{userId}/blog/posts	in	cms	PersonalBlogController		1
 GET	/api/v1/users/{userId}/blog/posts/{slug}	in	cms	PersonalBlogController		11
-GET	/api/v1/me/storage/usage	in	common	StorageUsageController		4
+GET	/api/v1/me/storage/usage	in	common	StorageUsageController		3
 GET	/api/v1/contact-invite-tokens	in	contact	ContactInviteTokenController		1
 POST	/api/v1/contact-invite-tokens	in	contact	ContactInviteTokenController		1
 DELETE	/api/v1/contact-invite-tokens/{id}	in	contact	ContactInviteTokenController		1
@@ -993,7 +996,7 @@ DELETE	/api/v1/todos/{id}	in	todo	PersonalTodoController		1
 GET	/api/v1/todos/{id}	in	todo	PersonalTodoController		1
 PATCH	/api/v1/todos/{id}	in	todo	PersonalTodoController		1
 PUT	/api/v1/todos/{id}	in	todo	PersonalTodoController		1
-POST	/api/v1/todos/{id}/restore	in	todo	PersonalTodoController		1
+POST	/api/v1/todos/{id}/restore	in	todo	PersonalTodoController		2
 PATCH	/api/v1/todos/{id}/status	in	todo	PersonalTodoController		2
 PATCH	/api/v1/todos/{id}/toggle	in	todo	PersonalTodoController		1
 GET	/api/v1/users/me/projects	in	todo	UserProjectController		2

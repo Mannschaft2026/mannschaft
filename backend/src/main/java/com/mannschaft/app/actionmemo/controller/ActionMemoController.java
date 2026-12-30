@@ -90,7 +90,7 @@ public class ActionMemoController {
      * 付随して指定される他ドメイン ID はすべて所属・所有を検証する:
      * {@code tag_ids} は {@code ActionMemoService#validateAndFetchTags}
      * （ActionMemoService.java:619）、{@code related_todo_id} は
-     * {@code ActionMemoService#validateTodoScope}（ActionMemoService.java:534）、
+     * {@code ActionMemoService#requireTodoAccess}（ActionMemoService.java:534）、
      * {@code organization_id} は所属検証（ActionMemoService.java:149）。</p>
      */
     @PostMapping
@@ -187,7 +187,7 @@ public class ActionMemoController {
      * <p><b>認可根拠（{@link AuthorizedInService}）</b>: メモ側とTODO側の二段で認可する。
      * {@code ActionMemoService#linkTodo}（ActionMemoService.java:487）が
      * {@code findOwnMemoOrThrow}（ActionMemoService.java:508）でメモの所有者一致を要求し、
-     * 続く {@code validateTodoScope}（ActionMemoService.java:534）が TODO 側のスコープを
+     * 続く {@code requireTodoAccess}（ActionMemoService.java:534）が TODO 側のスコープを
      * entity 由来で検証する（PERSONAL は本人所有のみ・TEAM は所属チームのみ）。
      * いずれの違反も 404 で秘匿する。</p>
      */

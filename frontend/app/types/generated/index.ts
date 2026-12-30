@@ -5955,22 +5955,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/incoming/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["processIncoming"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/webhooks/incoming": {
         parameters: {
             query?: never;
@@ -7007,6 +6991,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["handleInvoiceWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/incoming/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["processIncoming"];
         delete?: never;
         options?: never;
         head?: never;
@@ -60717,10 +60717,10 @@ export interface components {
             scopeId?: number;
             scopeType?: string;
         };
-        ApiResponseIncomingWebhookTokenResponse: {
-            data?: components["schemas"]["IncomingWebhookTokenResponse"];
+        ApiResponseIncomingWebhookCreatedResponse: {
+            data?: components["schemas"]["IncomingWebhookCreatedResponse"];
         };
-        IncomingWebhookTokenResponse: {
+        IncomingWebhookCreatedResponse: {
             /** Format: date-time */
             createdAt?: string;
             description?: string;
@@ -60732,6 +60732,7 @@ export interface components {
             scopeId?: number;
             scopeType?: string;
             token?: string;
+            webhookUrl?: string;
         };
         CreateWebhookEndpointRequest: {
             description?: string;
@@ -78199,6 +78200,19 @@ export interface components {
         ApiResponseListIncomingWebhookTokenResponse: {
             data?: components["schemas"]["IncomingWebhookTokenResponse"][];
         };
+        IncomingWebhookTokenResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            description?: string;
+            /** Format: int64 */
+            id?: number;
+            isActive?: boolean;
+            name?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeType?: string;
+            token?: string;
+        };
         ApiResponseListWebhookEndpointResponse: {
             data?: components["schemas"]["WebhookEndpointResponse"][];
         };
@@ -86570,6 +86584,7 @@ export interface components {
         };
         MetricSummary: {
             achievementRate?: number;
+            aggregatedValue?: number;
             aggregationType?: string;
             changeRate?: number;
             latestRecord?: components["schemas"]["LatestRecord"];
@@ -94452,7 +94467,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamId: string;
+                teamId: number;
                 id: number;
                 commentId: number;
             };
@@ -108661,36 +108676,6 @@ export interface operations {
             };
         };
     };
-    processIncoming: {
-        parameters: {
-            query?: {
-                eventType?: string;
-            };
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseVoid"];
-                };
-            };
-        };
-    };
     listTokens: {
         parameters: {
             query: {
@@ -108733,7 +108718,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseIncomingWebhookTokenResponse"];
+                    "*/*": components["schemas"]["ApiResponseIncomingWebhookCreatedResponse"];
                 };
             };
         };
@@ -110763,6 +110748,36 @@ export interface operations {
                     "*/*": {
                         [key: string]: string;
                     };
+                };
+            };
+        };
+    };
+    processIncoming: {
+        parameters: {
+            query?: {
+                eventType?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVoid"];
                 };
             };
         };

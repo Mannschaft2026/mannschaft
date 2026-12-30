@@ -1,5 +1,7 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.todo.policy.TodoAction;
+import com.mannschaft.app.todo.security.TodoEntry;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.todo.TodoErrorCode;
@@ -40,8 +42,7 @@ public class TodoPersonalMemoService {
     public ApiResponse<PersonalMemoResponse> getPersonalMemo(Long todoId,
                                                              TodoScopeType scopeType, Long scopeId,
                                                              Long userId) {
-        // 認可根治（Wave5 todo硬化B）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
-        todoAccessGuard.verifyScopeAndMembership(todoId, scopeType, scopeId, userId);
+        todoAccessGuard.authorize(TodoAction.VIEW, todoId, TodoEntry.of(scopeType, scopeId), userId);
         TodoPersonalMemoEntity memo = personalMemoRepository.findByTodoIdAndUserId(todoId, userId)
                 .orElseThrow(() -> new BusinessException(TodoErrorCode.PERSONAL_MEMO_NOT_FOUND));
         return ApiResponse.of(toResponse(memo));
@@ -62,8 +63,7 @@ public class TodoPersonalMemoService {
                                                                   TodoScopeType scopeType, Long scopeId,
                                                                   Long userId,
                                                                   PersonalMemoRequest request) {
-        // 認可根治（Wave5 todo硬化B）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
-        todoAccessGuard.verifyScopeAndMembership(todoId, scopeType, scopeId, userId);
+        todoAccessGuard.authorize(TodoAction.VIEW, todoId, TodoEntry.of(scopeType, scopeId), userId);
 
         TodoPersonalMemoEntity memo = personalMemoRepository
                 .findByTodoIdAndUserId(todoId, userId)
@@ -93,8 +93,7 @@ public class TodoPersonalMemoService {
      */
     @Transactional
     public void deletePersonalMemo(Long todoId, TodoScopeType scopeType, Long scopeId, Long userId) {
-        // 認可根治（Wave5 todo硬化B）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
-        todoAccessGuard.verifyScopeAndMembership(todoId, scopeType, scopeId, userId);
+        todoAccessGuard.authorize(TodoAction.VIEW, todoId, TodoEntry.of(scopeType, scopeId), userId);
         // 存在確認（存在しなければ404）
         personalMemoRepository.findByTodoIdAndUserId(todoId, userId)
                 .orElseThrow(() -> new BusinessException(TodoErrorCode.PERSONAL_MEMO_NOT_FOUND));

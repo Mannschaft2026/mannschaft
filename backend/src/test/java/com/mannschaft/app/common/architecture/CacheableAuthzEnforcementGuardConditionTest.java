@@ -142,7 +142,7 @@ class CacheableAuthzEnforcementGuardConditionTest {
     void 例外送出型ゲートの接頭辞が実コードを網羅している() {
         assertThat(CacheableAuthzEnforcementGuardTest.isEnforcingMethod("validatePersonalProjectAccess"))
             .as("ProjectAccessGuard の実メソッド").isTrue();
-        assertThat(CacheableAuthzEnforcementGuardTest.isEnforcingMethod("verifyScopeAndMembership"))
+        assertThat(CacheableAuthzEnforcementGuardTest.isEnforcingMethod("authorizeScope"))
             .as("TodoAccessGuard の実メソッド").isTrue();
         assertThat(CacheableAuthzEnforcementGuardTest.isEnforcingMethod("authorizeBulkPaymentByAdmin"))
             .as("PaymentAuthorizationService の実メソッド").isTrue();

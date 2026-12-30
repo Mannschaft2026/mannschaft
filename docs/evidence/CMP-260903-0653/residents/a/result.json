@@ -1,0 +1,65 @@
+{
+  "campaign": "CMP0653",
+  "resident": "a",
+  "persona": "PC一般利用者・初見",
+  "goal": "以前提出した自分のシフト希望と交代依頼を探し、提出内容・現在の表示を確認する",
+  "scope": {
+    "startUrl": "http://localhost:13083/my",
+    "backend": "http://localhost:18083",
+    "fixedHeadProvided": "1181398b",
+    "independentContext": true,
+    "loginCount": 1,
+    "mock": false,
+    "readOnlyProduct": true
+  },
+  "outcome": "到達",
+  "journey": [
+    {
+      "step": 1,
+      "action": "開始画面のカードを読む",
+      "fact": "マイページに『シフト希望・交代履歴』『提出したシフト希望と交代申請の履歴』が表示されていた。隣の『マイシフト』は『確定した割当のカレンダー確認』と説明されていた。",
+      "evidence": "01-start.png"
+    },
+    {
+      "step": 2,
+      "action": "『シフト希望・交代履歴』カードを選択",
+      "fact": "画面のリンクから /my/shifts に到達した。直接URL入力や別メニューへの寄り道はしていない。",
+      "evidence": "02-history.png"
+    },
+    {
+      "step": 3,
+      "action": "2つの履歴を読む",
+      "fact": "シフト希望履歴に2027-01-06・出勤希望・以前に出した私の希望1_my9m74hn。交代申請履歴に承諾待ち・以前に出した私の交代依頼1_my9m74hn・2026/12/30 13:08が表示されていた。",
+      "evidence": "02-history.png"
+    }
+  ],
+  "understanding": {
+    "facts": [
+      "提出した希望と交代依頼を別々の見出しで確認できた。",
+      "希望は出勤希望、交代依頼は承諾待ちと理解した。",
+      "既存の交代依頼カードには、対象のシフト日・時間・交代相手の表示や詳細リンクを見つけなかった。",
+      "画面上部と希望カードに『変更を依頼する』があることを確認した。閲覧目的のため選択しなかった。"
+    ],
+    "hesitation": "到達までの迷い・中断はなかった。『マイシフト』と履歴の説明で目的のカードを選べた。",
+    "unknowns": [
+      "交代依頼がどの日・時間・相手を対象とするかは、この履歴表示だけでは未確認。",
+      "交代申請の日時が提出日時か更新日時かはラベルがなく未確認。",
+      "提出した希望が確定した割当に反映されたかは今回の閲覧範囲外。"
+    ],
+    "discovery": "カードの名称と説明が目的に一致しており、開始画面から1回の選択で両方の履歴が見つかった。一方、交代依頼カードではメモと状態以上の対象詳細は読み取れなかった。"
+  },
+  "cleanup": {
+    "ownContextClosed": true,
+    "ownBrowserClosed": true,
+    "runnerExitCode": 0,
+    "productModified": false,
+    "dbOperations": false,
+    "credentialsOverwritten": false,
+    "otherResidentEvidenceRead": false
+  },
+  "evidence": [
+    "01-start.png",
+    "02-history.png"
+  ],
+  "notes": "独立住民探索1回の観察記録。製品ソース・AC一覧・既知手順・他住民の資格や証拠は参照していない。既存loginViaApi/openAsのログイン補助のみ利用。固定headは親から与えられた環境情報。"
+}

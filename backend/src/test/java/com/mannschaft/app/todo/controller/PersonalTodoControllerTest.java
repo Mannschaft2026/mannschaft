@@ -1,6 +1,8 @@
 package com.mannschaft.app.todo.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.todo.security.TodoEntry;
+import com.mannschaft.app.todo.policy.TodoAction;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.GlobalExceptionHandler;
 import com.mannschaft.app.common.SecurityUtils;
@@ -233,32 +235,26 @@ class PersonalTodoControllerTest {
             try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
                 mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
 
-                // restorePersonalTodo は void（正常系は例外なし）。
-                // 認可は restorePersonalTodo 内の existsByTodoIdAndUserId で担保するため、
-                // コントローラーは assertDeletedTodoScope を呼ばない（本PRの根治対象。
-                // 個人TODOのscopeIdはuserIdで保存されるため、assertDeletedTodoScope(id, PERSONAL, null)は
-                // Objects.equals(userId, null)=false で常にTODO_NOT_FOUNDとなる誤りだった）。
                 given(todoService.getTodo(TODO_ID)).willReturn(ApiResponse.of(sampleTodo()));
 
                 mockMvc.perform(post("/api/v1/todos/{id}/restore", TODO_ID))
                         .andExpect(status().isOk())
                         .andExpect(jsonPath("$.data.id").value(TODO_ID));
 
-                verify(todoService).restorePersonalTodo(TODO_ID, USER_ID);
-                verify(todoService, org.mockito.Mockito.never())
-                        .assertDeletedTodoScope(eq(TODO_ID), eq(TodoScopeType.PERSONAL), eq(null));
+                verify(todoAccessGuard).authorize(TodoAction.RESTORE, TODO_ID, TodoEntry.personal(), USER_ID);
+                verify(todoService).restoreTodo(TODO_ID);
             }
         }
 
         @Test
-        @DisplayName("AC-6 異常系: 他人（担当者でない）のrestoreはTODO_NOT_FOUNDで拒否（削除EPと同一認可境界）")
-        void POST_restore_非担当者_TODO_NOT_FOUNDで拒否() throws Exception {
+        @DisplayName("AC-6 異常系: 持ち主でない人のrestoreはTODO_NOT_FOUNDで拒否（削除EPと同一認可境界）")
+        void POST_restore_持ち主でない_TODO_NOT_FOUNDで拒否() throws Exception {
             try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
                 mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
 
-                // 削除EPと同じ認可境界: 担当者でなければ TODO_NOT_FOUND
+                // 削除EPと同じ認可境界: 持ち主でなければ TODO_NOT_FOUND
                 doThrow(new BusinessException(TodoErrorCode.TODO_NOT_FOUND))
-                        .when(todoService).restorePersonalTodo(TODO_ID, USER_ID);
+                        .when(todoAccessGuard).authorize(TodoAction.RESTORE, TODO_ID, TodoEntry.personal(), USER_ID);
 
                 mockMvc.perform(post("/api/v1/todos/{id}/restore", TODO_ID))
                         .andExpect(status().is4xxClientError())

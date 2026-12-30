@@ -428,9 +428,9 @@ public class DashboardService {
     /**
      * 未完了 TODO の表示用サマリ（items / overdue_count / total_incomplete）。
      *
-     * <p>CMP-261124-0159（AC-0159-23）: 非公開チームから外された利用者に担当行が残っていても、そのチームの TODO を
-     * 表示・件数に含めない。表示候補として取得した行の ID をそのまま todo ドメインの照会 Service に渡し、同じ行の所属チームで
-     * 1 回だけ判定する（チーム数・件数に比例しない。状態で引き直さないため、取得の後に完了へ変わった TODO も除外から漏れない）。
+     * <p>CMP-261124-0159（AC-0159-23）・CMP-261230-1248: 担当の行は脱退しても残るため、いま見られない TODO を
+     * 表示・件数に含めない。表示候補として取得した行の ID をそのまま todo ドメインの照会 Service に渡し、同じ行のスコープごとに
+     * 1 回だけ判定する（件数に比例しない。状態で引き直さないため、取得の後に完了へ変わった TODO も除外から漏れない）。
      * 一覧・期限超過・未完了件数は、除外後の同じ集合から計算する。</p>
      *
      * @param overdueCount 表示候補全体の期限超過件数（除くものが無いときはそのまま使う）
@@ -446,7 +446,7 @@ public class DashboardService {
         Set<Long> excluded = candidateIds.isEmpty()
                 ? Set.of()
                 : java.util.Objects.requireNonNullElse(
-                        scopeActionRequiredFacade.findTodoIdsBeyondTeamContentCap(userId, candidateIds), Set.of());
+                        scopeActionRequiredFacade.findHiddenTodoIds(userId, candidateIds), Set.of());
         if (excluded.isEmpty()) {
             return Map.of("items", candidates.stream().limit(DASHBOARD_ITEM_LIMIT).toList(),
                     "overdue_count", overdueCount,
@@ -665,7 +665,8 @@ public class DashboardService {
                 .teamNotices(filterIfVisible(viewerRole, visibilityMap, WidgetKey.TEAM_NOTICES, teamNoticeItems))
                 .teamUpcomingEvents(filterIfVisible(
                         viewerRole, visibilityMap, WidgetKey.TEAM_UPCOMING_EVENTS, teamUpcomingItems))
-                .teamTodo(filterIfVisible(viewerRole, visibilityMap, WidgetKey.TEAM_TODO, teamTodoData))
+                .teamTodo(scopeActionRequiredFacade.canViewTodosIn(userId, "TEAM", teamId)
+                        ? filterIfVisible(viewerRole, visibilityMap, WidgetKey.TEAM_TODO, teamTodoData) : null)
                 .teamProjectProgress(filterIfVisible(
                         viewerRole, visibilityMap, WidgetKey.TEAM_PROJECT_PROGRESS, List.of()))
                 .teamActivity(filterIfVisible(
@@ -799,7 +800,8 @@ public class DashboardService {
         return OrgDashboardResponse.builder()
                 .orgTeamList(filterIfVisible(viewerRole, visibilityMap, WidgetKey.ORG_TEAM_LIST, List.of()))
                 .orgNotices(filterIfVisible(viewerRole, visibilityMap, WidgetKey.ORG_NOTICES, orgNoticeItems))
-                .orgTodo(filterIfVisible(viewerRole, visibilityMap, WidgetKey.ORG_TODO, orgTodoData))
+                .orgTodo(scopeActionRequiredFacade.canViewTodosIn(userId, "ORGANIZATION", orgId)
+                        ? filterIfVisible(viewerRole, visibilityMap, WidgetKey.ORG_TODO, orgTodoData) : null)
                 .orgProjectProgress(filterIfVisible(
                         viewerRole, visibilityMap, WidgetKey.ORG_PROJECT_PROGRESS, List.of()))
                 .orgStats(filterIfVisible(viewerRole, visibilityMap, WidgetKey.ORG_STATS, orgStatsData))

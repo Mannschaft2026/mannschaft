@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261105-0350",
+  "scope": "app",
+  "implementation": {
+    "pr": 6619,
+    "sha": "a22401c1c1f800678826826bc4caa27033415350"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チーム・組織のナビから対象スコープの一覧と詳細に到達できる",
+      "tests": [
+        {
+          "name": "開放: 作成・スコープ導線・共有一覧と越境拒否",
+          "evidence": "frontend/tests/e2e/real/cmp-261105-0350.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "個人ボードを作って開ける。無効な名前を拒否し、二重送信を防ぎ、失敗時に入力を保持する",
+      "tests": [
+        {
+          "name": "rejects blank and overlong names and submits only once while pending",
+          "evidence": "frontend/app/pages/corkboard/index.spec.ts"
+        },
+        {
+          "name": "keeps a failed name for retry and opens the created board",
+          "evidence": "frontend/app/pages/corkboard/index.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "個人一覧と所属チームの共有一覧は独立に読み込み、失敗した側のみ再試行できる",
+      "tests": [
+        {
+          "name": "keeps the personal list visible and retries only the failed shared list",
+          "evidence": "frontend/app/pages/corkboard/index.spec.ts"
+        },
+        {
+          "name": "retries the requested shared page while keeping the previous page",
+          "evidence": "frontend/app/pages/corkboard/index.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "共有一覧は本人の閲覧可能な所属チームに限定し、退会済みの所属や論理削除済みボードを除外する",
+      "tests": [
+        {
+          "name": "所属チーム共有一覧は本人に限定される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/corkboard/CorkboardExistenceOracleContractIT.java"
+        },
+        {
+          "name": "退会とサポーターの閲覧資格",
+          "evidence": "backend/src/test/java/com/mannschaft/app/corkboard/CorkboardExistenceOracleContractIT.java"
+        },
+        {
+          "name": "論理削除とボード照会数",
+          "evidence": "backend/src/test/java/com/mannschaft/app/corkboard/CorkboardExistenceOracleContractIT.java"
+        },
+        {
+          "name": "開放: 作成・スコープ導線・共有一覧と越境拒否",
+          "evidence": "frontend/tests/e2e/real/cmp-261105-0350.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "共有一覧の順序とページ境界を固定し、行数に比例するボード照会を増やさない",
+      "tests": [
+        {
+          "name": "共有一覧のページ境界",
+          "evidence": "backend/src/test/java/com/mannschaft/app/corkboard/CorkboardExistenceOracleContractIT.java"
+        },
+        {
+          "name": "論理削除とボード照会数",
+          "evidence": "backend/src/test/java/com/mannschaft/app/corkboard/CorkboardExistenceOracleContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "閉鎖中はナビに入口を出さず、直URLと共有一覧APIに既存の閉鎖契約を適用する",
+      "tests": [
+        {
+          "name": "閉鎖: 入口と直URLから名前を漏らさない",
+          "evidence": "frontend/tests/e2e/real/cmp-261105-0350.real.spec.ts"
+        },
+        {
+          "name": "閉鎖中は拒否する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/corkboard/CorkboardExistenceOracleContractIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52598115510
+    },
+    {
+      "runId": 52598115538
+    },
+    {
+      "runId": 52598115668
+    },
+    {
+      "runId": 52598115663
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6619"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261105-0350-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261105-0350-exploratory.md"
+    }
+  },
+  "regressions": []
+}

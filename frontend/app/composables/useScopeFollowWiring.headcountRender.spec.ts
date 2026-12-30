@@ -61,7 +61,8 @@ const stubs = {
   Button: {
     props: ['label', 'loading', 'disabled'],
     emits: ['click'],
-    template: '<button :disabled="disabled" @click="$emit(\'click\')">{{ label }}</button>',
+    // PrimeVue と同じく、処理中（loading）は押せない。
+    template: '<button :disabled="disabled || loading" @click="$emit(\'click\')">{{ label }}</button>',
   },
 }
 
@@ -157,6 +158,10 @@ function headerCommonProps(wiring: ReturnType<typeof useScopeFollowWiring>, role
     followPermissionSyncError: wiring.followPermissionSyncError.value,
     joinRequestStatus,
     joinRequestLoading: false,
+    // ページと同じ結線（ヘッダーの操作は composable のラッパーを直接呼ぶ）
+    onApplySupporter: wiring.applySupporter,
+    onRetryFollowStatus: wiring.retryFollowStatus,
+    onRetryFollowPermissionSync: wiring.retryFollowPermissionSync,
   }
 }
 
@@ -167,7 +172,7 @@ async function mountTeam(followApi: FollowStatusApi) {
       const slug = ref('team-a')
       const team = ref<TeamResponse | null>(null)
       const teamApi = useTeamApi()
-      const { roleName, loadPermissions } = useRoleAccess('team', slug)
+      const { roleName, roleLoadFailed, loadPermissions } = useRoleAccess('team', slug)
       async function refreshTeam() {
         const result = await teamApi.getTeam(slug.value)
         team.value = result.data
@@ -175,7 +180,7 @@ async function mountTeam(followApi: FollowStatusApi) {
       const wiring = useScopeFollowWiring({
         scopeSlug: slug,
         api: followApi,
-        roleAccess: { roleName, loadPermissions },
+        roleAccess: { roleName, roleLoadFailed, loadPermissions },
         // 先行リリースの閉鎖は開（従来の期待を保つ）。
         extendedScopeOpen: ref(true),
         refreshDetail: refreshTeam,
@@ -205,11 +210,11 @@ async function mountOrg(followApi: FollowStatusApi) {
     setup() {
       const slug = ref('org-a')
       const detail = useOrgDetail(slug)
-      const { roleName, loadPermissions } = useRoleAccess('organization', slug)
+      const { roleName, roleLoadFailed, loadPermissions } = useRoleAccess('organization', slug)
       const wiring = useScopeFollowWiring({
         scopeSlug: slug,
         api: followApi,
-        roleAccess: { roleName, loadPermissions },
+        roleAccess: { roleName, roleLoadFailed, loadPermissions },
         // 先行リリースの閉鎖は開（従来の期待を保つ）。
         extendedScopeOpen: ref(true),
         refreshDetail: detail.fetchOrg,
@@ -319,5 +324,116 @@ describe('応援・解除でヘッダのサポーター人数が実描画で更�
     expect(detail.org.value).toBeNull()
     expect(detail.loading.value).toBe(false)
     expect(wiring.followLoading.value).toBe(false)
+  })
+})
+
+/**
+ * 登録は済んだが、続く取得が失敗したときのヘッダーの導線（CMP-261226-0029 A-13）。
+ * 状態を作って渡すのではなく、ヘッダーのボタンから登録（applySupporter）を通した結果の描画を確かめる。
+ */
+describe.each([
+  ['チーム', mountTeam],
+  ['組織', mountOrg],
+] as const)('登録直後の取得の失敗でもヘッダーの導線が消えない（%s）', (_label, mountHeader) => {
+  const FOLLOW_BUTTONS = [
+    'follow-apply-button', 'follow-unfollow-button', 'follow-pending-cancel-button',
+    'follow-retry-button', 'follow-permission-sync-retry-button',
+  ] as const
+  const shown = (wrapper: VueWrapper) => FOLLOW_BUTTONS.filter((id) => wrapper.find(`[data-testid="${id}"]`).exists())
+  const press = (wrapper: VueWrapper, id: (typeof FOLLOW_BUTTONS)[number]) => wrapper.get(`[data-testid="${id}"]`).trigger('click')
+
+  /** 登録前（NONE）から、失敗の回数を指定して始める。 */
+  async function start(opts: { statusFails: number, permissionFails: number, status?: 'APPROVED' | 'PENDING' }) {
+    const status = opts.status ?? 'APPROVED'
+    let followed = false
+    let statusFails = opts.statusFails
+    let permissionFails = opts.permissionFails
+    const followApi = makeFollowApi({
+      follow: vi.fn(async () => { followed = true; return {} }),
+      getStatus: vi.fn(async () => {
+        if (!followed) return { data: { status: 'NONE' as const } }
+        if (statusFails-- > 0) throw new Error('status 503')
+        return { data: { status } }
+      }),
+    })
+    apiMock.mockImplementation((url: string) => {
+      if (!url.endsWith('/me/permissions')) return defaultApi(url)
+      if (followed && permissionFails-- > 0) return Promise.reject(new Error('permissions 503'))
+      return Promise.resolve({ data: { roleName: followed && status === 'APPROVED' ? 'SUPPORTER' : null, permissions: [] } })
+    })
+    const mounted = await mountHeader(followApi)
+    await mounted.wiring.fetchFollowStatus()
+    await vi.waitFor(() => expect(shown(mounted.wrapper)).toEqual(['follow-apply-button']))
+    return { ...mounted, followApi }
+  }
+
+  beforeEach(() => {
+    handleApiErrorMock.mockReset()
+    notificationSuccessMock.mockReset()
+    notificationErrorMock.mockReset()
+    apiMock.mockReset()
+    backend.supporters.clear()
+  })
+
+  it('状態の取得だけが失敗: エラーと再試行が出て、再試行で「やめる」（登録済み）に変わる', async () => {
+    const { wrapper } = await start({ statusFails: 1, permissionFails: 0 })
+    await press(wrapper, 'follow-apply-button')
+    await vi.waitFor(() => expect(shown(wrapper)).toEqual(['follow-retry-button']))
+    expect(wrapper.find('[data-testid="follow-fetch-error"]').exists()).toBe(true)
+
+    await press(wrapper, 'follow-retry-button')
+    await vi.waitFor(() => expect(shown(wrapper)).toEqual(['follow-unfollow-button']))
+  })
+
+  it('状態の取得だけが失敗し、実際は承認待ち: 「登録する」は再び出ず、再試行で承認待ちの表示に変わる', async () => {
+    const { wrapper, followApi } = await start({ statusFails: 2, permissionFails: 0, status: 'PENDING' })
+    await press(wrapper, 'follow-apply-button')
+    await vi.waitFor(() => expect(shown(wrapper)).toEqual(['follow-retry-button']))
+    // 再試行も失敗したら、エラーと再試行のまま
+    await press(wrapper, 'follow-retry-button')
+    await vi.waitFor(() => expect(followApi.getStatus).toHaveBeenCalledTimes(3))
+    await vi.waitFor(() => expect(shown(wrapper)).toEqual(['follow-retry-button']))
+
+    await press(wrapper, 'follow-retry-button')
+    await vi.waitFor(() => expect(shown(wrapper)).toEqual(['follow-pending-cancel-button']))
+    expect(followApi.follow).toHaveBeenCalledTimes(1)
+  })
+
+  it('状態も権限も失敗: 権限の再試行 → 状態の再試行の順に 1 つずつ出て、最後は「やめる」に変わる', async () => {
+    const { wrapper } = await start({ statusFails: 1, permissionFails: 1 })
+    await press(wrapper, 'follow-apply-button')
+    await vi.waitFor(() => expect(shown(wrapper)).toEqual(['follow-permission-sync-retry-button']))
+    await vi.waitFor(() => expect(wrapper.get('[data-testid="follow-permission-sync-retry-button"]').attributes('disabled')).toBeUndefined())
+
+    await press(wrapper, 'follow-permission-sync-retry-button')
+    await vi.waitFor(() => expect(shown(wrapper)).toEqual(['follow-retry-button']))
+
+    await press(wrapper, 'follow-retry-button')
+    await vi.waitFor(() => expect(shown(wrapper)).toEqual(['follow-unfollow-button']))
+  })
+
+  it('権限の再試行の最中は、ボタンを処理中にして二重に走らせない。終わると「やめる」が押せる', async () => {
+    const { wrapper } = await start({ statusFails: 0, permissionFails: 1 })
+    await press(wrapper, 'follow-apply-button')
+    const retryOf = () => wrapper.get('[data-testid="follow-permission-sync-retry-button"]')
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="follow-permission-sync-retry-button"]').exists()).toBe(true))
+    await vi.waitFor(() => expect(retryOf().attributes('disabled')).toBeUndefined())
+
+    const pending = deferred<unknown>()
+    let reloads = 0
+    apiMock.mockImplementation((url: string) => {
+      if (!url.endsWith('/me/permissions')) return defaultApi(url)
+      reloads++
+      return pending.promise
+    })
+    await press(wrapper, 'follow-permission-sync-retry-button')
+    await vi.waitFor(() => expect(retryOf().attributes('disabled')).toBeDefined())
+    // 押せない状態の要素への連打（無効なボタンは click を発火しない）
+    await press(wrapper, 'follow-permission-sync-retry-button')
+    expect(reloads).toBe(1)
+
+    pending.resolve({ data: { roleName: 'SUPPORTER', permissions: [] } })
+    await vi.waitFor(() => expect(shown(wrapper)).toEqual(['follow-unfollow-button']))
+    expect(wrapper.get('[data-testid="follow-unfollow-button"]').attributes('disabled')).toBeUndefined()
   })
 })

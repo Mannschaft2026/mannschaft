@@ -266,6 +266,7 @@
       "updateFailed": "メンバーの予定色を更新できませんでした",
       "colorLabel": "{name} の予定の色"
     },
+    "gantt_denied": "このチーム・組織のTODOは、所属メンバーだけが見られます",
     "todo_load_error": {
       "summary": "TODOの読み込みに失敗しました",
       "detail": "TODOをカレンダーに表示できませんでした。予定は表示されています。時間をおいて再読み込みしてください。"

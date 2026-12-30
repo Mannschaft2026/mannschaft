@@ -1,13 +1,13 @@
 package com.mannschaft.app.todo.batch;
 
+import com.mannschaft.app.todo.security.TodoAccessGuard;
+import com.mannschaft.app.common.timezone.UserTimezoneCache;
 import com.mannschaft.app.admin.batch.BatchEndpoint;
-import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.entity.NotificationEntity;
-import com.mannschaft.app.notification.repository.NotificationRepository;
 import com.mannschaft.app.notification.service.NotificationDispatchService;
 import com.mannschaft.app.notification.service.NotificationService;
 import com.mannschaft.app.todo.TodoScopeType;
@@ -46,7 +46,7 @@ import java.util.Set;
  *
  * <p><strong>TZ別送信タイミング:</strong>
  * 実行時刻は UTC で固定。各担当者の {@code users.timezone}（例: "America/New_York"）を
- * {@link UserRepository#findTimezoneById} で取得し、その TZ での現在時刻が 08:00 台のユーザーのみが
+ * {@link UserTimezoneCache#getTimezone} で取得し、その TZ での現在時刻が 08:00 台のユーザーのみが
  * 通知対象となる。timezone が取得できない場合は JST（Asia/Tokyo）にフォールバックする。</p>
  *
  * <p><strong>ロック中 TODO の除外:</strong>
@@ -63,7 +63,7 @@ import java.util.Set;
  * <p><strong>重複送信防止:</strong>
  * {@code TODO_OVERDUE} は毎朝1回のみ送信することを想定し、当日 00:00 以降に同一ユーザー
  * × 同一 TODO へ既に {@code TODO_OVERDUE} を送っていればスキップする。判定は
- * {@link NotificationRepository#existsByUserIdAndNotificationTypeAndSourceTypeAndSourceIdAndCreatedAtGreaterThanEqual}
+ * {@link NotificationService#existsSince}
  * を使う。{@code TODO_DUE_TOMORROW} は期限1日前の1回限りイベントのため重複判定は行わない。</p>
  *
  * <p>設計根拠: {@code docs/features/F02.3_todo_project.md} §期限リマインダーバッチ、
@@ -94,9 +94,8 @@ public class TodoDueReminderBatch {
     private final TodoAssigneeRepository todoAssigneeRepository;
     private final NotificationService notificationService;
     private final NotificationDispatchService notificationDispatchService;
-    private final NotificationRepository notificationRepository;
-    // TODO: ScheduleドメインとUserドメインをまたいでいる。将来はUserTimezoneQueryService等に分離予定
-    private final UserRepository userRepository;
+    private final UserTimezoneCache userTimezoneCache;
+    private final TodoAccessGuard todoAccessGuard;
 
     /**
      * 1時間ごとにバッチを実行し、その実行時刻が「08:00〜08:59」のユーザーのみに通知する。
@@ -199,9 +198,15 @@ public class TodoDueReminderBatch {
                 continue;
             }
 
-            if (dedupSameDay && notificationRepository
-                    .existsByUserIdAndNotificationTypeAndSourceTypeAndSourceIdAndCreatedAtGreaterThanEqual(
-                            userId, notificationType, SOURCE_TYPE_TODO, todo.getId(), startOfToday)) {
+            // 担当の行は脱退しても残る。いま見られない人へ題名を送らない（CMP-261230-1248）
+            if (!todoAccessGuard.canViewScope(todo.getScopeType(), todo.getScopeId(), userId)) {
+                log.debug("見られない TODO のためスキップ: userId={}, todoId={}, type={}",
+                        userId, todo.getId(), notificationType);
+                continue;
+            }
+
+            if (dedupSameDay && notificationService.existsSince(
+                    userId, notificationType, SOURCE_TYPE_TODO, todo.getId(), startOfToday)) {
                 log.debug("重複スキップ: userId={}, todoId={}, type={}",
                         userId, todo.getId(), notificationType);
                 continue;
@@ -237,7 +242,7 @@ public class TodoDueReminderBatch {
     /**
      * ユーザーのタイムゾーンにおける現在時刻がリマインダー送信時間帯（{@value #REMINDER_HOUR}:00 台）かどうかを返す。
      *
-     * <p>{@link UserRepository#findTimezoneById} でユーザーの timezone 文字列を取得し、
+     * <p>{@link UserTimezoneCache#getTimezone} でユーザーの timezone 文字列を取得し、
      * {@link ZonedDateTime} でその TZ の現在時刻を求めて時（hour）を比較する。
      * timezone が無効な値の場合は {@link #FALLBACK_ZONE} を使用する。</p>
      *
@@ -245,7 +250,7 @@ public class TodoDueReminderBatch {
      * @return リマインダー送信時間帯なら true
      */
     private boolean isReminderHourForUser(Long userId) {
-        String tzString = userRepository.findTimezoneById(userId).orElse(null);
+        String tzString = userTimezoneCache.getTimezone(userId);
         ZoneId userZone;
         if (tzString == null || tzString.isBlank()) {
             userZone = FALLBACK_ZONE;

@@ -339,12 +339,12 @@
 文言	settings.seal_guide.description	電子印鑑	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	settings.seal_guide.preview.body	電子印鑑	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	settings.seal_guide.title	電子印鑑	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
-文言	settings.storage.file_count	ファイル	1	範囲内: ストレージ使用量のファイル数の単位（{count}ファイル）。ファイル共有の機能名ではない（陣 A4-7 T13 で語彙に「ファイル」単独を足して拾った）
 文言	shift.myShifts.description	シフト	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
 文言	shift.myShifts.title	シフト	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
 文言	shift.page.availability	シフト	1	マイページの閉鎖先のカード。filterAvailable で閉鎖先を出さない（陣 A4-2）
 文言	supportAccess.help.limits.body	決済	1	開放中だけ使う文言（閉鎖中・未取得・取得失敗は supportAccess.help.limits.body_closed を引く。陣 A4-7 T13。試験 SupportAccessHelpDialog.closure.spec.ts）
 文言	systemAdmin.gdpr.domain.payment	決済	1	SYSTEM_ADMIN の運営画面の文言（運営の管理は閉鎖の対象外。AC-1「system-admin は変えない」）
+文言	team.regionCode.help	札立て	1	開放中だけ使う文言（閉鎖中・未取得・取得失敗は team.regionCode.help_closed を引く。陣 A4-7 T15 で語彙に「札立て」を足して拾った。試験 TeamDetailInfo.closure.spec.ts）
 文言	team.timezone.helpReservation	予約	1	TeamDetailInfo が開放中だけ描く予約の補足（T8b・S9。AC-11）
 文言	teamAffiliations.group_form.chart_role_notice	カルテ	1	権限グループのダイアログで、範囲外の権限を選んだとき・付与できないときだけ出す注記。閉鎖中は BE が範囲外の名前を出さない（T3b）
 文言	teamAffiliations.group_form.member_group_notice	ファイル	1	開放中だけ使う文言（閉鎖中・未取得・取得失敗・表示版の食い違いは teamAffiliations.group_form.member_group_notice_closed を引く。陣 A4-7 T13。試験 TeamPermissionGroupFormDialog.closure.spec.ts）
@@ -397,8 +397,6 @@
 動的キー	components/ScopeGuideContent.vue ${closable('scopeGuide.optionalLimitAnswer')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/ScopeGuideContent.vue ${closable('scopeGuide.optionalLimitQuestion')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/ScopeGuideContent.vue ${closable('scopeGuide.optionalLimitUnknown')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
-動的キー	components/ScopeGuideContent.vue ${closable('scopeGuide.storageDynamic')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
-動的キー	components/ScopeGuideContent.vue ${closable('scopeGuide.storageUsage')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/ScopeGuideContent.vue ${guideKey('intro')}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/ScopeGuideContent.vue ${guideKey(`qa${index}Answer`)}	展開できない	1	要確認: 展開できない。関数の戻り値（別ファイルの関数や引数ごとの分岐）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/action-memo/ActionMemoCard.vue ${key}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）

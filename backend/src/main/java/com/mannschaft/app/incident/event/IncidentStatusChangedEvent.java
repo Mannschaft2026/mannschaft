@@ -28,8 +28,16 @@ public class IncidentStatusChangedEvent extends BaseEvent {
     /** 変更者ユーザーID */
     private final Long changedBy;
 
+    /** 変更コメント（再オープンでは理由。無ければ null） */
+    private final String reason;
+
     public IncidentStatusChangedEvent(Long incidentId, String scopeType, Long scopeId,
                                       String oldStatus, String newStatus, Long changedBy) {
+        this(incidentId, scopeType, scopeId, oldStatus, newStatus, changedBy, null);
+    }
+
+    public IncidentStatusChangedEvent(Long incidentId, String scopeType, Long scopeId,
+                                      String oldStatus, String newStatus, Long changedBy, String reason) {
         super();
         this.incidentId = incidentId;
         this.scopeType = scopeType;
@@ -37,5 +45,6 @@ public class IncidentStatusChangedEvent extends BaseEvent {
         this.oldStatus = oldStatus;
         this.newStatus = newStatus;
         this.changedBy = changedBy;
+        this.reason = reason;
     }
 }

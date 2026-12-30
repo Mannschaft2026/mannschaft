@@ -1,3 +1,4 @@
+import { isMaintenanceRejection } from '~/utils/maintenance'
 import { useEventBus } from '@vueuse/core'
 import { useChatTabsStore } from '~/stores/useChatTabsStore'
 
@@ -19,7 +20,13 @@ export function useChatReadSync() {
   const bus = useEventBus<number>(CHAT_CHANNEL_READ_EVENT)
 
   async function markChannelRead(channelId: number): Promise<void> {
-    await markAsRead(channelId)
+    try {
+      await markAsRead(channelId)
+    } catch (error) {
+      // 閲覧のみ・停止中は既読にできないのが正常なので知らせない（未読バッジは残る）
+      if (isMaintenanceRejection(error)) return
+      throw error
+    }
     tabsStore.markChannelReadLocally(channelId)
     bus.emit(channelId)
   }
