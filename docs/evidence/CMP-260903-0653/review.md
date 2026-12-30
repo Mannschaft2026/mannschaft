@@ -5,7 +5,7 @@
 ## 対象と確認範囲
 
 - [実装 PR #6038](https://github.com/Mannschaft2026/mannschaft/pull/6038) の最終採用 commit `0c842028f2861ee56e6d6c8e8870ac284c281782` と、今回の固定検証 source `1181398b169991e1c1656673b615b32f1a21799b` の呼出経路を確認した。
-- `ShiftOwnHistoryContractIT`、H2 の本人束縛、親・履歴の状態区分、N+1、本人履歴のフロントエンド試験4ファイル、生成型、feature gate 計数の同期を実読した。
+- `ShiftOwnHistoryContractIT`、H2 の本人束縛、親・履歴の状態区分、N+1、本人履歴のフロントエンド試験、生成型、feature gate 計数の同期を実読した。
 - 採択した既存実績は、旧ローカル BE 対象108件、別 architecture 試験42件、最終 FE 17件、最終実装 head の CI 成功である。これらを今回新たに全件実行したとは扱わない。
 - 今回の追加実機は [real.md](real.md)、独立探索は [exploratory.md](exploratory.md) へ分離し、初回前提失敗や未確認項目も保持した。
 
@@ -22,6 +22,8 @@
 | H7 履歴閲覧を親詳細・他人割当の資格にしない | 既存の親可視性契約。今回の DRAFT 親404と調整中の割当 mask を実画面/実応答で確認 |
 | H8 `/my` の入口と独立した履歴状態 | FE の独立した loading/empty/error/retry 試験と実装。今回の本人・空表示、および独立探索3名の入口発見 |
 | H9 読み取りの副作用・N+1 を増やさない | 既存の取得構造・SQL 本数と契約試験。今回の画面 E2E を新しい性能試験とは呼ばない |
+
+主な契約正本は `backend/src/test/java/com/mannschaft/app/shift/ShiftOwnHistoryContractIT.java`。H1 の希望/交代親状態 matrix、H2 の本人 query 束縛と匿名401、H3 の合法公開取消、H5 の親削除/不在と交代7状態、H7 の未公開親詳細/枠割当、H9 の件数増加時の読取本数を、それぞれ同じ H 番号で始まる試験メソッドが担う。親情報を補完しない応答確認は同ファイルの `assertNoParentContent` を用いる。H8 のフロントエンド正本には `frontend/app/pages/my/shifts-history.spec.ts`、`frontend/app/pages/my/shifts.spec.ts`、`frontend/tests/unit/pages/my/shifts-soft-delete.spec.ts` がある。
 
 ## 留保と判断
 
