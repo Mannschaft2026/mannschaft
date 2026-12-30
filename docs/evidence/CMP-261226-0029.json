@@ -20,7 +20,7 @@
           "evidence": "frontend/tests/unit/pages/supporter-shell-sidebar-team.spec.ts"
         },
         {
-          "name": "実機E2E: A-1〜A-5・A-12 サポーターが、トップと個別ページのメニューから開いて回答できる（公開チーム）",
+          "name": "実機E2E: A-1〜A-5・A-12: サポーターが、トップと個別ページのメニューから安否確認を開いて回答できる（PC・360px）（公開チーム）",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -34,7 +34,7 @@
           "evidence": "frontend/tests/unit/pages/supporter-shell-sidebar-organization.spec.ts"
         },
         {
-          "name": "実機E2E: A-1〜A-5・A-12 サポーターが、トップと個別ページのメニューから開いて回答できる（公開組織・非公開組織）",
+          "name": "実機E2E: A-1〜A-5・A-12: サポーターが、トップと個別ページのメニューから安否確認を開いて回答できる（PC・360px）（公開組織・非公開組織）",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -48,7 +48,7 @@
           "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
         },
         {
-          "name": "実機E2E: A-1〜A-5・A-12 サポーターが、トップと個別ページのメニューから開いて回答できる",
+          "name": "実機E2E: A-1〜A-5・A-12: サポーターが、トップと個別ページのメニューから安否確認を開いて回答できる（PC・360px）",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -66,7 +66,7 @@
           "evidence": "frontend/tests/unit/components/SidebarVisibilityMatrix.spec.ts"
         },
         {
-          "name": "実機E2E: A-1〜A-5・A-12 サポーターが、トップと個別ページのメニューから開いて回答できる",
+          "name": "実機E2E: A-1〜A-5・A-12: サポーターが、トップと個別ページのメニューから安否確認を開いて回答できる（PC・360px）",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -80,7 +80,7 @@
           "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
         },
         {
-          "name": "実機E2E: A-1〜A-5・A-12 サポーターが、トップと個別ページのメニューから開いて回答できる",
+          "name": "実機E2E: A-1〜A-5・A-12: サポーターが、トップと個別ページのメニューから安否確認を開いて回答できる（PC・360px）",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -98,7 +98,7 @@
           "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
         },
         {
-          "name": "実機E2E: A-6・A-11・B-11 GUEST・未所属・他チームのサポーター・運営・未ログイン",
+          "name": "実機E2E: A-6・A-11・B-11: GUEST・未所属・他チームのサポーター・運営・未ログインには、URL を直打ちしてもメニューも安否確認も出ない（旧データの GUEST の除外は実機記録を参照）",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -116,7 +116,7 @@
           "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
         },
         {
-          "name": "実機E2E: A-7 管理者・副管理者・一般メンバーには従来どおり",
+          "name": "実機E2E: A-7: 管理者・副管理者・一般メンバーには、従来どおり分類の見出しと安否確認以外の項目も出る",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -138,7 +138,15 @@
           "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
         },
         {
-          "name": "実機E2E: A-8 表示設定で非表示・モジュールが無効",
+          "name": "A-8 / A-9: 表示設定の取得に失敗したら、空の案内ではなくエラーを出し、再試行で項目が出る",
+          "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
+        },
+        {
+          "name": "実機E2E: A-8: 表示設定でサポーターに非表示なら空の案内になり、お知らせからの回答はできる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        },
+        {
+          "name": "実機E2E: A-8: モジュールが無効なら空の案内になる",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -148,7 +156,7 @@
       "description": "表示設定・モジュール・権限の取得に失敗したら、エラーと再試行を出す。所属一覧と学校の出欠権限の取得失敗は、サポーターに出さない",
       "tests": [
         {
-          "name": "A-9: 取得に失敗したら、エラーを出し、再試行で項目が出る",
+          "name": "A-9: %s の取得に失敗したら、エラーを出し、再試行で項目が出る（permissions・modules）",
           "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
         },
         {
@@ -160,7 +168,11 @@
           "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
         },
         {
-          "name": "実機E2E: A-9 権限の取得が一時的に失敗・学校チーム",
+          "name": "実機E2E: A-9: 権限の取得が一時的に失敗したらエラーと再試行が出て、再試行でメニューが戻る",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
+        },
+        {
+          "name": "実機E2E: A-9 学校チーム: サポーターには出欠権限も所属一覧も取りに行かず、関係のないエラーを出さない",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -184,7 +196,7 @@
           "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
         },
         {
-          "name": "実機E2E: A-6・A-11・B-11 非公開チームのサポーター・他チームのサポーターの URL 直打ち",
+          "name": "実機E2E: A-6・A-11・B-11: GUEST・未所属・他チームのサポーター・運営・未ログインには、URL を直打ちしてもメニューも安否確認も出ない",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -198,7 +210,7 @@
           "evidence": "frontend/tests/unit/components/SupporterSafetyEntry.spec.ts"
         },
         {
-          "name": "実機E2E: A-1〜A-5・A-12 サポーターが、トップと個別ページのメニューから開いて回答できる（360px）",
+          "name": "実機E2E: A-1〜A-5・A-12: サポーターが、トップと個別ページのメニューから安否確認を開いて回答できる（PC・360px）（360px）",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -220,7 +232,7 @@
           "evidence": "frontend/tests/unit/components/SupporterApprovalMenu.spec.ts"
         },
         {
-          "name": "実機E2E: A-13 サポーターになった直後・やめた直後",
+          "name": "実機E2E: A-13 サポーターになった直後・やめた直後（先行リリースの閉鎖を解いた設定）",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]

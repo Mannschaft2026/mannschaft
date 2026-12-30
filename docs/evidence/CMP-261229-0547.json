@@ -16,7 +16,7 @@
           "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationListenerTest.java"
         },
         {
-          "name": "実機E2E: B-1〜B-3・B-9・B-10: 同名のチームと組織から同じ題名で届いた発動とリマインドを、6言語のお知らせと画面で見分けられる",
+          "name": "実機E2E: B-1〜B-3・B-9・B-10: 同名のチームと組織から同じ題名で届いた発動とリマインドを、6 言語のお知らせと画面で見分けられる",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -30,7 +30,7 @@
           "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationListenerTest.java"
         },
         {
-          "name": "実機E2E: B-1〜B-3・B-9・B-10: 同名のチームと組織から同じ題名で届いた発動とリマインドを、6言語のお知らせと画面で見分けられる",
+          "name": "実機E2E: B-1〜B-3・B-9・B-10: 同名のチームと組織から同じ題名で届いた発動とリマインドを、6 言語のお知らせと画面で見分けられる",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -44,7 +44,7 @@
           "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationListenerTest.java"
         },
         {
-          "name": "実機E2E: B-1〜B-3・B-9・B-10: 同名のチームと組織から同じ題名で届いた発動とリマインドを、6言語のお知らせと画面で見分けられる",
+          "name": "実機E2E: B-1〜B-3・B-9・B-10: 同名のチームと組織から同じ題名で届いた発動とリマインドを、6 言語のお知らせと画面で見分けられる",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -72,7 +72,7 @@
           "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationListenerTest.java"
         },
         {
-          "name": "実機E2E: B-5・B-12 100字の名前と200字の題名（360px と 1280px）",
+          "name": "実機E2E: B-5・B-12: 100 字の名前と 200 字の題名でも、360px で横にはみ出さず、プッシュ通知の本文に名前が全部残る",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -124,11 +124,11 @@
           "evidence": "frontend/tests/unit/pages/safety-check-contract.spec.ts"
         },
         {
-          "name": "実機E2E: B-1〜B-3・B-9・B-10: 同名のチームと組織から同じ題名で届いた発動とリマインドを、6言語のお知らせと画面で見分けられる",
+          "name": "実機E2E: B-1〜B-3・B-9・B-10: 同名のチームと組織から同じ題名で届いた発動とリマインドを、6 言語のお知らせと画面で見分けられる",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         },
         {
-          "name": "実機E2E: B-9: チーム A から B へ画面の中で移る",
+          "name": "実機E2E: B-9: チーム A から B へ画面の中で移ると、見出しと詳細の名前が切り替わる",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -142,7 +142,7 @@
           "evidence": "frontend/tests/unit/pages/safety-check-contract.spec.ts"
         },
         {
-          "name": "実機E2E: B-1〜B-3・B-9・B-10: 同名のチームと組織から同じ題名で届いた発動とリマインドを、6言語のお知らせと画面で見分けられる",
+          "name": "実機E2E: B-1〜B-3・B-9・B-10: 同名のチームと組織から同じ題名で届いた発動とリマインドを、6 言語のお知らせと画面で見分けられる",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -156,7 +156,7 @@
           "evidence": "frontend/tests/unit/pages/safety-check-contract.spec.ts"
         },
         {
-          "name": "実機E2E: A-6・A-11・B-11 非公開のチーム・組織の URL 直打ち",
+          "name": "実機E2E: A-6・A-11・B-11: GUEST・未所属・他チームのサポーター・運営・未ログインには、URL を直打ちしてもメニューも安否確認も出ない",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
@@ -170,7 +170,7 @@
           "evidence": "frontend/tests/unit/pages/safety-check-contract.spec.ts"
         },
         {
-          "name": "実機E2E: B-5・B-12 100字の名前と200字の題名（360px と 1280px）",
+          "name": "実機E2E: B-5・B-12: 100 字の名前と 200 字の題名でも、360px で横にはみ出さず、プッシュ通知の本文に名前が全部残る",
           "evidence": "frontend/tests/e2e/real/cmp-261226-0029-supporter-safety-entry.real.spec.ts"
         }
       ]
