@@ -37,17 +37,19 @@
       "issue_title": "签发 API 密钥",
       "name_placeholder": "例：外部对接系统",
       "expires_at_optional": "有效期（可选）",
+      "expires_at_past": "有效期限必须是今天或之后的日期",
       "issued_title": "API 密钥已签发",
       "issued_warning": "此密钥仅显示一次。请务必复制并保存在安全的地方。",
       "api_key": "API 密钥",
       "delete_title": "删除 API 密钥",
-      "delete_confirm": "要删除“{name}”吗？使用此密钥的对接将无法继续工作。"
+      "delete_confirm": "要删除“{name}”吗？使用此密钥的对接将无法继续工作。",
+      "copy": "复制 API 密钥"
     },
     "incoming": {
       "load_failed": "获取接收 Webhook 失败",
       "created": "已创建接收 Webhook",
       "deleted": "已删除接收 Webhook",
-      "copied": "已复制令牌",
+      "copied": "已复制接收 URL",
       "intro": "管理用于从外部服务接收事件的 Webhook URL。",
       "empty": "暂无接收 Webhook",
       "token": "令牌",
@@ -55,9 +57,13 @@
       "create_title": "添加接收 Webhook",
       "name_placeholder": "例：GitHub 对接",
       "allowed_ips": "允许的 IP（以逗号分隔）",
-      "allowed_ips_hint": "留空则允许所有 IP",
+      "allowed_ips_hint": "允许的 IP 目前还不会保存，限制不会生效。任何知道接收 URL 的人都可以从任意位置发送",
       "delete_title": "删除接收 Webhook",
-      "delete_confirm": "要删除“{name}”吗？此操作无法撤销。"
+      "delete_confirm": "要删除“{name}”吗？此操作无法撤销。",
+      "url": "接收 URL",
+      "copy_url": "复制接收 URL",
+      "url_warning": "此 URL 仅显示一次。请务必复制，并在发送方服务中进行设置。",
+      "not_posted_notice": "收到的内容目前还不会发布到时间线等处，也无法在此页面查看。"
     },
     "outgoing": {
       "event_member_joined": "成员加入",

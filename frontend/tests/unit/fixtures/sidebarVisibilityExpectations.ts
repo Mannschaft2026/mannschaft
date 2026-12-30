@@ -164,6 +164,7 @@ export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   { labelKey: 'teamSidebar.item.receipts', moduleSlug: 'payment', visibleTo: ['A', 'D+R'], numeric: true, closedByScope: true },
   { labelKey: 'teamSidebar.item.receiptSettings', moduleSlug: 'payment', visibleTo: 'DEPUTY_UP', numeric: true, closedByScope: true },
   { labelKey: 'teamSidebar.item.advertiser', moduleSlug: 'ad_display', visibleTo: 'ADMIN', closedByScope: true },
+  { labelKey: 'teamSidebar.item.webhooks', moduleSlug: null, visibleTo: 'ADMIN', closedByScope: true },
   // 施設
   { labelKey: 'teamSidebar.item.repair_plan', moduleSlug: 'repair_longterm_plan', visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'teamSidebar.item.incidents', moduleSlug: null, visibleTo: 'MEMBER_UP', closedByScope: true },

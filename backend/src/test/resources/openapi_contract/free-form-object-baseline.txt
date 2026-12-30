@@ -1,7 +1,7 @@
 # springdoc 2.8.17 更新前（3070929b7d^ の docs/openapi.json）で type: object（properties 無し）だった schema の JSON Pointer。
 # 番人 FreeFormObjectOpenApiContractTest の入力。行を消すのは、その schema が契約から無くなったときだけ。
-/paths/~1incoming~1{token}/post/requestBody/content/application~1json/schema
-/paths/~1incoming~1{token}/post/requestBody/content/application~1json/schema/additionalProperties
+/paths/~1api~1v1~1webhooks~1incoming~1{token}/post/requestBody/content/application~1json/schema
+/paths/~1api~1v1~1webhooks~1incoming~1{token}/post/requestBody/content/application~1json/schema/additionalProperties
 /paths/~1api~1v1~1webhooks~1stripe~1ad-invoices/post/responses/200/content/*~1*/schema
 /paths/~1api~1v1~1villages~1{villageId}~1archive/post/requestBody/content/application~1json/schema
 /paths/~1api~1v1~1system-admin~1billing~1price-revisions/post/responses/200/content/*~1*/schema

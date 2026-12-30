@@ -9,6 +9,7 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.webhook.service.IncomingWebhookService;
 import com.mannschaft.app.webhook.service.IncomingWebhookService.CreateIncomingWebhookRequest;
+import com.mannschaft.app.webhook.service.IncomingWebhookService.IncomingWebhookCreatedResponse;
 import com.mannschaft.app.webhook.service.IncomingWebhookService.IncomingWebhookTokenResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -29,7 +30,7 @@ import java.util.Map;
 /**
  * Incoming Webhook管理コントローラー。
  * 外部サービスからのWebhook受信トークン管理と受信処理APIを提供する。
- * 受信エンドポイント（/incoming/{token}）は認証不要の公開エンドポイント。
+ * 受信エンドポイント（/api/v1/webhooks/incoming/{token}）は認証不要の公開エンドポイント。
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
@@ -42,14 +43,14 @@ public class IncomingWebhookController {
     /**
      * Incoming Webhookトークンを作成する。
      * 認可: ADMIN
-     * 外部サービスからのWebhook受信に使用するトークンを発行する。
+     * 外部サービスからのWebhook受信に使用するトークンを発行し、受信 URL をこの応答でだけ返す。
      */
     @PostMapping("/api/webhooks/incoming")
-    public ResponseEntity<ApiResponse<IncomingWebhookTokenResponse>> createToken(
+    public ResponseEntity<ApiResponse<IncomingWebhookCreatedResponse>> createToken(
             @Valid @RequestBody CreateIncomingWebhookRequest request) {
         // 認証済みユーザーIDを取得
         Long userId = SecurityUtils.getCurrentUserId();
-        ApiResponse<IncomingWebhookTokenResponse> response =
+        ApiResponse<IncomingWebhookCreatedResponse> response =
                 incomingWebhookService.createToken(userId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
@@ -91,7 +92,7 @@ public class IncomingWebhookController {
      * トークン検証はサービス層で実施する。
      *
      * <p><b>認可根拠（{@link AuthorizedInService} メソッド付与）</b>: 本 EP は capability トークン
-     * （URL パスの {@code token}）で認可する。{@code IncomingWebhookService.java:163-165} の
+     * （URL パスの {@code token}）で認可する。{@code IncomingWebhookService#processIncoming} の
      * {@code tokenRepository.findByTokenAndIsActiveTrueAndDeletedAtIsNull(token)} が
      * 「実在・アクティブ・未削除」を検証し、不成立なら {@code WEBHOOK_005} を throw して中断する。
      * トークンに紐づく scope が処理対象を決めるため、他スコープへの越境は起こらない。
@@ -108,7 +109,7 @@ public class IncomingWebhookController {
     @AuthorizedInService
     @AlwaysReachable(category = AlwaysReachableCategory.PLATFORM_INFRA,
             reason = "発行済みWebhook契約の外部イベントをGate状態にかかわらず受領するため")
-    @PostMapping("/incoming/{token}")
+    @PostMapping("/api/v1/webhooks/incoming/{token}")
     public ApiResponse<Void> processIncoming(
             @PathVariable String token,
             @RequestBody Map<String, Object> payload,
