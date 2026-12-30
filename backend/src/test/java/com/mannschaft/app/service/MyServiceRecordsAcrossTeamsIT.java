@@ -1,6 +1,7 @@
 package com.mannschaft.app.service;
 
 import com.jayway.jsonpath.JsonPath;
+import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.service.entity.ServiceRecordEntity;
@@ -10,6 +11,7 @@ import com.mannschaft.app.service.repository.ServiceRecordSettingsRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.TeamScopeFixture;
+import com.mannschaft.app.team.service.TeamService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,6 +50,8 @@ class MyServiceRecordsAcrossTeamsIT extends AbstractMySqlIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private ServiceRecordRepository recordRepository;
     @Autowired private ServiceRecordSettingsRepository settingsRepository;
+    @Autowired private TeamService teamService;
+    @Autowired private MembershipScopeQueryService membershipScopeQueryService;
     @PersistenceContext private EntityManager em;
 
     private TeamScopeFixture fx;
@@ -104,6 +108,23 @@ class MyServiceRecordsAcrossTeamsIT extends AbstractMySqlIntegrationTest {
         assertThat(ids(body(fx.admin, get(ME)))).containsExactly(admins);
         fx.leave(fx.admin, fx.teamA);
         assertThat(ids(body(fx.admin, get(ME)))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("teamId 省略: 削除したチームの記録は出さない（削除しても在籍の行は残る）")
+    void acrossTeams_deletedTeamIsExcluded() throws Exception {
+        share(fx.teamA, true);
+        share(fx.teamB, true);
+        persist(fx.teamA, fx.member, BASE);
+        Long aliveB = persist(fx.teamB, fx.member, BASE);
+        teamService.deleteTeam(fx.teamA, fx.admin);
+        em.flush();
+        em.clear();
+        assertThat(membershipScopeQueryService.findCurrentMembershipTeamIds(fx.member)).contains(fx.teamA);
+
+        String body = body(fx.member, get(ME));
+        assertThat(ids(body)).containsExactly(aliveB);
+        assertThat(total(body)).isEqualTo(1);
     }
 
     @Test

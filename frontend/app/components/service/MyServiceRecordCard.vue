@@ -57,7 +57,6 @@ const attachments = computed(() => props.record.attachments ?? [])
       <ul>
         <li v-for="file in attachments" :key="file.id">
           <a
-            v-if="file.downloadUrl"
             :href="file.downloadUrl"
             target="_blank"
             rel="noopener noreferrer"
@@ -65,7 +64,6 @@ const attachments = computed(() => props.record.attachments ?? [])
           >
             <span class="min-w-0 break-all">{{ file.fileName }}</span>
           </a>
-          <span v-else class="flex min-h-11 items-center text-sm"><span class="min-w-0 break-all">{{ file.fileName }}</span></span>
         </li>
       </ul>
     </div>

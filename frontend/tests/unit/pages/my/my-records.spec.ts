@@ -65,7 +65,7 @@ describe('マイサービス履歴', () => {
         { ...customFieldWire, fieldId: 4, fieldName: '次回', fieldType: 'DATE', value: '2026-05-01' },
         { ...customFieldWire, fieldId: 5, fieldName: '未入力', fieldType: 'TEXT', value: null },
       ],
-      attachments: [attachmentWire, { ...attachmentWire, id: 2, fileName: 'after.jpg', downloadUrl: null }],
+      attachments: [attachmentWire],
     }), record(2, { teamName: '別のチーム', note: null })]))
     await open(ServiceRecordsPage)
     const [first, second] = wrapper!.findAll('[data-testid="my-service-record"]')
@@ -78,7 +78,6 @@ describe('マイサービス履歴', () => {
     expect(links.map(a => [a.text(), a.attributes('href'), a.attributes('target'), a.attributes('rel')]))
       .toEqual([['before.jpg', 'https://files.example.test/before.jpg', '_blank', 'noopener noreferrer']])
     expect(links[0]!.classes()).toContain('min-h-11')
-    expect(body).toContain('after.jpg')
     expect(second!.text()).toContain('別のチーム')
     expect(second!.text()).not.toContain('添付ファイル')
     // リアクションは出さない
@@ -169,12 +168,45 @@ describe('マイパフォーマンス', () => {
 
     expect(metric(0).get('[data-testid="aggregated-value"]').text().replace(/\s+/g, ' ')).toBe('8.7 km')
     const first = metric(0).text().replace(/\s+/g, ' ')
-    for (const shown of ['走行距離', '最新の記録', '2026/04/01', '9.3 km', '向かい風', '達成率 87.0%']) expect(first).toContain(shown)
+    for (const shown of ['走行距離', '最新の記録', '2026/04/01', '9.25 km', '向かい風', '達成率 87%']) expect(first).toContain(shown)
 
-    expect(metric(1).get('[data-testid="aggregated-value"]').text()).toBe('5.0')
+    expect(metric(1).get('[data-testid="aggregated-value"]').text()).toBe('5')
     expect(metric(1).text()).not.toContain('達成率')
     expect(metric(1).text()).not.toContain('km')
     expect(calls('/api/v1/performance/me')).toHaveLength(1)
+  })
+
+  it.each([
+    ['ja', '11.42 秒', '11.38 秒', '達成率 87.5%', '1,234.5 秒', '11.4167 秒'],
+    ['en', '11.42 秒', '11.38 秒', '87.5%', '1,234.5 秒', '11.4167 秒'],
+    ['de', '11,42 秒', '11,38 秒', '87,5 %', '1.234,5 秒', '11,4167 秒'],
+    ['es', '11,42 秒', '11,38 秒', '87,5 %', '1234,5 秒', '11,4167 秒'],
+  ] as const)('値は表示言語の書式で元の桁のまま、平均だけ小数 2 桁まで出す: %s', async (lang, average, latest, rate, total, max) => {
+    await useNuxtApp().$i18n.setLocale(lang)
+    const latestRecord = { ...myMetricWire.latestRecord, value: 11.38 }
+    const base = { ...myMetricWire, unit: '秒', achievementRate: 0.875, latestRecord }
+    api.mockResolvedValue({ data: [{ ...myPerformanceWire, metrics: [
+      { ...base, aggregatedValue: 11.4167 },
+      { ...base, metricId: 2, aggregationType: 'SUM', aggregatedValue: 1234.5 },
+      { ...base, metricId: 3, aggregationType: 'MAX', aggregatedValue: 11.4167 },
+    ] }] })
+    await open(PerformancePage)
+    expect(wrapper!.findAll('[data-testid="aggregated-value"]').map(v => v.text())).toEqual([average, total, max])
+    const first = metric(0).text().replace(/\s+/g, ' ')
+    expect(first).toContain(latest)
+    expect(first).toContain(rate)
+  })
+
+  it('小さいほど良い指標（最小）は、目標があっても達成率を出さない', async () => {
+    const seconds = { ...myMetricWire, unit: '秒', aggregationType: 'MIN', aggregatedValue: 50.9, targetValue: 50, achievementRate: 1.018 }
+    api.mockResolvedValue({ data: [{ ...myPerformanceWire, metrics: [
+      seconds, ...['SUM', 'AVG', 'MAX', 'LATEST'].map((aggregationType, i) => ({ ...seconds, metricId: i + 2, aggregationType })),
+    ] }] })
+    await open(PerformancePage)
+    expect(metric(0).text()).toContain('50.9 秒')
+    expect(wrapper!.findAll('[data-testid="my-metric"]').map(m => m.text().includes('達成率 101.8%')))
+      .toEqual([false, true, true, true, true])
+    expect(metric(0).text()).not.toContain('達成率')
   })
 
   it('0件なら「データがありません」を出す', async () => {

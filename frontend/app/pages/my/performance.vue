@@ -28,8 +28,14 @@ async function load() {
   }
 }
 
-/** 値の桁はチームのパフォーマンス画面と同じ小数 1 桁。 */
-const withUnit = (value: number, unit: string | null | undefined) => (unit ? `${value.toFixed(1)} ${unit}` : value.toFixed(1))
+const formatNumber = (value: number, maximumFractionDigits: number) =>
+  new Intl.NumberFormat(locale.value, { maximumFractionDigits }).format(value)
+
+/** 記録は小数 4 桁まで持つので、元の桁のまま出す。割り切れない平均だけ小数 2 桁までにする。 */
+function withUnit(value: number, unit: string | null | undefined, maximumFractionDigits = 4) {
+  const number = formatNumber(value, maximumFractionDigits)
+  return unit ? `${number} ${unit}` : number
+}
 
 onMounted(() => load())
 </script>
@@ -46,9 +52,10 @@ onMounted(() => load())
         <div class="grid gap-4 sm:grid-cols-2">
           <SectionCard v-for="metric in team.metrics" :key="metric.metricId" class="min-w-0" data-testid="my-metric">
             <h3 class="break-words text-sm text-surface-500 dark:text-surface-300">{{ metric.name }}</h3>
-            <p class="break-words text-2xl font-bold text-primary" data-testid="aggregated-value">{{ withUnit(metric.aggregatedValue, metric.unit) }}</p>
-            <p v-if="metric.achievementRate != null" class="text-sm">
-              {{ $t('personal_pages.performance.achievement_rate', { rate: (metric.achievementRate * 100).toFixed(1) }) }}
+            <p class="break-words text-2xl font-bold text-primary" data-testid="aggregated-value">{{ withUnit(metric.aggregatedValue, metric.unit, metric.aggregationType === 'AVG' ? 2 : undefined) }}</p>
+            <!-- 達成率は「値 ÷ 目標」なので、小さいほど良い指標（最小）では未達でも 100% を超える。誤解を招くため出さない -->
+            <p v-if="metric.achievementRate != null && metric.aggregationType !== 'MIN'" class="text-sm">
+              {{ $t('personal_pages.performance.achievement_rate', { rate: formatNumber(metric.achievementRate * 100, 1) }) }}
             </p>
             <div v-if="metric.latestRecord" class="mt-3 text-sm">
               <p class="text-xs text-surface-500 dark:text-surface-300">{{ $t('personal_pages.performance.latest_record') }}</p>

@@ -32,13 +32,14 @@ public class MyServiceRecordQueryService {
     /**
      * 自分の確定済みのサービス履歴を、チーム名付きで取得する。
      *
-     * @param teamId 対象のチーム。null なら今在籍しているチームの全部
+     * @param teamId 対象のチーム。null なら今在籍しているチーム（削除済みを除く）の全部
      */
     public Page<ServiceRecordResponse> getMyRecords(Long userId, Long teamId, Pageable pageable) {
-        List<Long> teamIds = teamId != null ? List.of(teamId) : findReadableTeamIds(userId);
-        Page<ServiceRecordResponse> page = recordService.getMyRecords(userId, teamIds, pageable);
         Map<Long, String> teamNames = nameResolverService.resolveTeamNames(
-                page.getContent().stream().map(ServiceRecordResponse::getTeamId).distinct().toList());
+                teamId != null ? List.of(teamId) : findReadableTeamIds(userId));
+        // チームを削除しても在籍の行は残る。名前が引けるのは削除されていないチームだけなので、省略時はそれだけを対象にする
+        List<Long> teamIds = teamId != null ? List.of(teamId) : List.copyOf(teamNames.keySet());
+        Page<ServiceRecordResponse> page = recordService.getMyRecords(userId, teamIds, pageable);
         return page.map(record -> record.toBuilder().teamName(teamNames.get(record.getTeamId())).build());
     }
 
