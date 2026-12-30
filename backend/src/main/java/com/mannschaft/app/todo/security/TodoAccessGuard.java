@@ -44,18 +44,16 @@ public class TodoAccessGuard {
     /**
      * 個人TODO EP の担当者本人認可（認可根治戦役 Wave6）。
      *
-     * <p>{@code PersonalTodoController} の個別TODO操作 EP に対し、同ドメインの既存メソッド
-     * （{@code TodoService#deletePersonalTodo} / {@code TodoService#restorePersonalTodo} /
-     * {@code TodoService#patchTodo}）が採用している認可境界を共通化したもの。</p>
+     * <p>{@code PersonalTodoController} の詳細・更新・PATCH・ステータス変更・トグル EP が使う。
+     * 削除・復元 EP は本メソッドではなく {@link #verifyPersonalScopeAssigneeForDeleteOrRestore} を使う。</p>
      *
-     * <p>認可境界は上記既存メソッドと<b>完全に同一</b>とする。すなわち「対象 TODO の担当者であること」を
-     * 唯一の条件とし、スコープ種別では絞らない。{@code GET /api/v1/todos/my} が全スコープ横断
+     * <p>「対象 TODO の担当者であること」を唯一の条件とし、スコープ種別では絞らない
+     * （{@code TodoService#patchTodo} の担当者照合と同じ）。{@code GET /api/v1/todos/my} が全スコープ横断
      * （担当者経由）で TODO を返す以上、その詳細・更新 EP を PERSONAL スコープ限定にすると、
      * 担当しているチーム TODO を開けなくなり正常系を破壊するためである。</p>
      *
      * <p>秘匿方針: 担当外・不存在をいずれも {@link TodoErrorCode#TODO_NOT_FOUND}
-     * （{@code TODO_010} → 404）にまとめ、TODO id の存在有無を漏らさない。
-     * 上記既存メソッドの挙動と一致する。</p>
+     * （{@code TODO_010} → 404）にまとめ、TODO id の存在有無を漏らさない。</p>
      *
      * <p>本メソッドは共有 Service ではなく <b>public な入口（Controller）</b>から呼ぶこと。
      * 共有 Service 内部に置くと、同メソッドを使うバッチ・他ドメイン連携が巻き添えで 404 になる
@@ -67,6 +65,32 @@ public class TodoAccessGuard {
     public void verifyPersonalAssignee(Long todoId, Long userId) {
         // 担当者照合はリポジトリ引きの時点で userId と複合キー化する（後から所有者比較しない）。
         if (!assigneeRepository.existsByTodoIdAndUserId(todoId, userId)) {
+            throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
+        }
+    }
+
+    /**
+     * 個人TODO の削除・復元 EP の認可。<b>担当者本人</b>であり、かつ TODO が<b>個人スコープ</b>であることを
+     * 検証する（CMP-261229-1259）。
+     *
+     * <p>チーム・組織の TODO を削除・復元できるのは作成者か ADMIN/DEPUTY_ADMIN だけである
+     * （{@link #verifyScopeAndOwnerOrAdmin}）。担当者照合だけで通すと、担当者の一般メンバーが個人用 EP で
+     * その認可を迂回できるため、個人スコープ以外は作成者本人であっても通さない
+     * （チーム・組織用の EP を使う）。</p>
+     *
+     * <p>復元は論理削除済み TODO を対象とするため、{@code findById}（削除状態非依存）で取得する。
+     * 担当外・個人スコープ以外・不存在はいずれも {@link TodoErrorCode#TODO_NOT_FOUND}
+     * （{@code TODO_010} → 404）にまとめる。{@link #verifyPersonalAssignee} と同じ理由で、共有 Service ではなく
+     * public な入口（Controller）から呼ぶこと。</p>
+     *
+     * @param todoId Todo ID
+     * @param userId 操作ユーザー ID
+     */
+    public void verifyPersonalScopeAssigneeForDeleteOrRestore(Long todoId, Long userId) {
+        verifyPersonalAssignee(todoId, userId);
+        TodoEntity todo = todoRepository.findById(todoId)
+                .orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
+        if (todo.getScopeType() != TodoScopeType.PERSONAL) {
             throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
         }
     }

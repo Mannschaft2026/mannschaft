@@ -57,7 +57,9 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
  * <ul>
  *   <li><b>TODO ID を受け取る EP</b>（詳細・更新・PATCH・削除・復元・子一覧・ステータス・トグル・
  *       進捗率・進捗モード）: {@link TodoAccessGuard} を<b>入口で</b>呼び、対象 TODO の担当者本人
- *       （もしくは自分の個人スコープに属すること）を照合する。担当外・不存在・他スコープはいずれも
+ *       （もしくは自分の個人スコープに属すること）を照合する。削除・復元はさらに個人スコープの
+ *       TODO に限る（チーム・組織の TODO は各スコープ用 EP で作成者・管理者だけが消せるため）。
+ *       担当外・不存在・他スコープはいずれも
  *       404（{@code TODO_010}）にまとめ、TODO ID の存在有無を漏らさない。ガードを共有 Service ではなく
  *       Controller に置くのは、同 Service を使うバッチ・他ドメイン連携を巻き添えにしないため。</li>
  *   <li><b>スコープ級 EP</b>（作成・自分のTODO一覧・ガント）: スコープは常に
@@ -126,7 +128,7 @@ public class PersonalTodoController {
     @Operation(summary = "個人TODO詳細取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<TodoResponse>> getPersonalTodo(@PathVariable Long id) {
-        // 認可（Wave6）: 削除・復元・PATCH と同一の担当者照合（担当外は404秘匿）。
+        // 認可（Wave6）: 更新・PATCH と同一の担当者照合（担当外は404秘匿。担当中のチーム・組織の TODO も開ける）。
         // getTodo は Team/Org Controller と共有のため、ガードは共有Serviceではなく public 入口に置く。
         Long userId = SecurityUtils.getCurrentUserId();
         todoAccessGuard.verifyPersonalAssignee(id, userId);
@@ -204,11 +206,11 @@ public class PersonalTodoController {
     @Operation(summary = "個人TODO削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
     public ResponseEntity<Void> deletePersonalTodo(@PathVariable Long id) {
-        // 認可: 詳細・更新・PATCH と同一の担当者照合を入口で行う（担当外・不存在はいずれも404秘匿）。
-        // deletePersonalTodo は Service 側でも同一の担当者照合を行うが、認可の所在を
+        // 認可: 担当者本人かつ個人スコープの TODO に限る（担当外・チーム/組織・不存在はいずれも404秘匿）。
+        // deletePersonalTodo は Service 側でも担当者照合を行うが、認可の所在を
         // public 入口に明示するためガードを入口に置く（共有Serviceに置くとバッチ等が巻き添えになる）。
         Long userId = SecurityUtils.getCurrentUserId();
-        todoAccessGuard.verifyPersonalAssignee(id, userId);
+        todoAccessGuard.verifyPersonalScopeAssigneeForDeleteOrRestore(id, userId);
         todoService.deletePersonalTodo(id, userId);
         return ResponseEntity.noContent().build();
     }
@@ -220,10 +222,10 @@ public class PersonalTodoController {
     @Operation(summary = "個人TODO復元")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "復元成功")
     public ResponseEntity<ApiResponse<TodoResponse>> restorePersonalTodo(@PathVariable Long id) {
-        // 認可: 削除EPと同一の担当者照合を入口で行う（担当外・不存在はいずれも404秘匿）。
+        // 認可: 削除EPと同一の照合を入口で行う（担当外・チーム/組織・不存在はいずれも404秘匿）。
         // 担当者行は論理削除では消えないため、削除済みTODOに対しても同じ照合が成立する。
         Long userId = SecurityUtils.getCurrentUserId();
-        todoAccessGuard.verifyPersonalAssignee(id, userId);
+        todoAccessGuard.verifyPersonalScopeAssigneeForDeleteOrRestore(id, userId);
         todoService.restorePersonalTodo(id, userId);
         return ResponseEntity.ok(todoService.getTodo(id));
     }
