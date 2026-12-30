@@ -75,6 +75,7 @@ jobs:
 
     env:
       FE_PORT: '3000'
+      DOH: https://cloudflare-dns.com/dns-query
       BE_PORT: '8080'
       # 出力を暗号化する公開鍵（RSA 3072）。秘密鍵はリポジトリに置かない。
       ZB_INFO_PUBKEY: |
@@ -339,21 +340,23 @@ jobs:
       - name: Verify through the tunnel (HTTPS)
         run: |
           set -euo pipefail
+          # 新しいトンネルのホスト名は DNS に載るまで少しかかる。実行マシンの resolver は
+          # 載る前の NXDOMAIN を長くキャッシュするため、名前解決は DoH（Cloudflare）で行う。
           ok=''
-          for i in $(seq 1 30); do
-            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$TUNNEL_URL/" || true)"
-            echo "トップ: HTTP $code ($i/30)"
+          for i in $(seq 1 60); do
+            code="$(curl -sS --doh-url "$DOH" -o /dev/null -w '%{http_code}' --max-time 20 "$TUNNEL_URL/" || true)"
+            echo "トップ: HTTP $code ($i/60)"
             if [ "$code" = 200 ]; then ok=1; break; fi
             sleep 5
           done
           [ -n "$ok" ] || { echo "::error::トンネル経由のトップが 200 になりません"; tail -50 /tmp/cloudflared.log; exit 1; }
-          code="$(curl -sS -o /tmp/ff.json -w '%{http_code}' --max-time 20 "$TUNNEL_URL/api/v1/public/feature-flags")"
+          code="$(curl -sS --doh-url "$DOH" -o /tmp/ff.json -w '%{http_code}' --max-time 20 "$TUNNEL_URL/api/v1/public/feature-flags")"
           echo "/api/v1/public/feature-flags: HTTP $code"
           [ "$code" = 200 ] || { echo "::error::公開 API が $code"; head -c 500 /tmp/ff.json; exit 1; }
           jq -e '.data | type == "array"' /tmp/ff.json > /dev/null || { echo "::error::BE の応答ではありません"; exit 1; }
           headers="$(mktemp)"
           code="$(jq -n --arg e "$ZB_USER_EMAIL" --arg p "$ZB_USER_PASSWORD" '{email:$e,password:$p}' \
-            | curl -sS --max-time 20 -X POST "$TUNNEL_URL/api/v1/auth/login" \
+            | curl -sS --doh-url "$DOH" --max-time 20 -X POST "$TUNNEL_URL/api/v1/auth/login" \
                 -H 'Content-Type: application/json' -H "Origin: $TUNNEL_URL" --data @- \
                 -D "$headers" -o /dev/null -w '%{http_code}')"
           echo "トンネル経由のログイン（利用者）: HTTP $code"
@@ -437,7 +440,7 @@ jobs:
           while [ "$(date +%s)" -lt "$end" ]; do
             be="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://localhost:8080/actuator/health || true)"
             fe="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://localhost:${FE_PORT}/" || true)"
-            tn="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$TUNNEL_URL/api/v1/public/feature-flags" || true)"
+            tn="$(curl -s --doh-url "$DOH" -o /dev/null -w '%{http_code}' --max-time 20 "$TUNNEL_URL/api/v1/public/feature-flags" || true)"
             echo "$(date -u '+%H:%M:%S') BE=$be FE=$fe tunnel=$tn 残り $(( (end - $(date +%s)) / 60 )) 分"
             kill -0 "$TUNNEL_PID" 2>/dev/null || echo "::warning::cloudflared が終了しています"
             left=$(( end - $(date +%s) )); [ "$left" -gt 300 ] && left=300; [ "$left" -gt 0 ] && sleep "$left"
