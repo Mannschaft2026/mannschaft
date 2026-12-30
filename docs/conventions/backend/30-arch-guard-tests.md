@@ -177,6 +177,15 @@ D-7 の判定は `@JsonCreator` の**存在**ではなく**採用可能な creat
 `areAnnotatedWith(Scheduled.class)` だけの実装は複数スケジュール指定のバッチを丸ごと取り逃すため、
 番人は `@Schedules` も対象に含めている（メタテスト `ScheduledBatchGuardConditionTest` が fixture で実証）。
 
+#### `@BatchEndpoint` の登録の形を守る番人 `BatchEndpointRegistrationGuardTest`（CMP-261004-2047）
+
+`BatchEndpointRegistry` は起動時に未生成の Bean を作らず、宣言された型だけで `@BatchEndpoint` を探す。宣言型から注釈が見えない
+バッチは、運用画面の一覧から警告なしに消える。これを防ぐため、`@BatchEndpoint` を宣言する本番クラスは次を満たすこと（例外リストなし）。
+
+- 具象クラスである。
+- `@Component` 系の注釈か、そのクラス自身を戻り値型にした `@Bean` メソッドで登録する。
+- クラス・`@Bean` メソッド・その宣言クラスに `@Lazy`・`@Scope` を付けない。
+
 #### 認可番人の「監査済マーカー」4 種と `@SelfScopedEndpoint` の運用ルール
 
 `AuthzControllerGuardArchTest` の認可シグナル (C) として認識される監査済マーカーは
