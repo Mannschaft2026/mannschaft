@@ -352,7 +352,7 @@ class ChatChannelAccessGuardTest {
 
             assertThatCode(() -> guard.requireChannelAdminAccess(ch, USER_ID)).doesNotThrowAnyException();
 
-            verify(accessControlService, never()).isAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+            verify(accessControlService, never()).hasAdminOrPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT");
             verifyNoInteractions(memberRepository);
         }
 
@@ -360,7 +360,7 @@ class ChatChannelAccessGuardTest {
         @DisplayName("正常系: チームチャンネルは当該チームの ADMIN 以上なら通過する")
         void チームADMINは通過する() {
             ChatChannelEntity ch = channel(ChannelType.TEAM_PRIVATE, TEAM_ID, null);
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(accessControlService.hasAdminOrPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT")).willReturn(true);
 
             assertThatCode(() -> guard.requireChannelAdminAccess(ch, USER_ID)).doesNotThrowAnyException();
             verifyNoInteractions(memberRepository);
@@ -389,7 +389,7 @@ class ChatChannelAccessGuardTest {
         @DisplayName("正常系: 組織チャンネル（teamId 無し）は組織スコープの ADMIN 判定に委ねる")
         void 組織チャンネルは組織ADMIN判定に委譲する() {
             ChatChannelEntity ch = channel(ChannelType.ORG_PRIVATE, null, ORG_ID);
-            given(accessControlService.isAdminOrAbove(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+            given(accessControlService.hasAdminOrPermissionInScope(USER_ID, ORG_ID, "ORGANIZATION", "MANAGE_CHAT")).willReturn(true);
 
             assertThatCode(() -> guard.requireChannelAdminAccess(ch, USER_ID)).doesNotThrowAnyException();
         }
@@ -547,7 +547,7 @@ class ChatChannelAccessGuardTest {
         void 非公開指定はADMIN以上を要求する() {
             guard.requireChannelCreationScope(ChannelType.TEAM_PUBLIC, TEAM_ID, null, true, USER_ID);
 
-            verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+            verify(accessControlService).checkAdminOrHasPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT");
             verify(accessControlService, never()).checkMembership(USER_ID, TEAM_ID, "TEAM");
         }
 
@@ -556,7 +556,7 @@ class ChatChannelAccessGuardTest {
         void 非公開種別はADMIN以上を要求する() {
             guard.requireChannelCreationScope(ChannelType.TEAM_PRIVATE, TEAM_ID, null, false, USER_ID);
 
-            verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+            verify(accessControlService).checkAdminOrHasPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT");
         }
 
         @Test
@@ -572,7 +572,7 @@ class ChatChannelAccessGuardTest {
         void 組織非公開チャンネルはADMIN以上を要求する() {
             guard.requireChannelCreationScope(ChannelType.ORG_PRIVATE, null, ORG_ID, false, USER_ID);
 
-            verify(accessControlService).checkAdminOrAbove(USER_ID, ORG_ID, "ORGANIZATION");
+            verify(accessControlService).checkAdminOrHasPermissionInScope(USER_ID, ORG_ID, "ORGANIZATION", "MANAGE_CHAT");
         }
 
         @Test
@@ -790,7 +790,7 @@ class ChatChannelAccessGuardTest {
         @Test
         @DisplayName("正常系: チーム ADMIN は通過する")
         void チームADMINは通過する() {
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(accessControlService.hasAdminOrPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT")).willReturn(true);
 
             assertThatCode(() -> guard.requireInquiryChannelAdmin(
                     channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null), USER_ID)).doesNotThrowAnyException();
