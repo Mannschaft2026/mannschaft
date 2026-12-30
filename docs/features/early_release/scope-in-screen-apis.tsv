@@ -996,7 +996,7 @@ DELETE	/api/v1/todos/{id}	in	todo	PersonalTodoController		1
 GET	/api/v1/todos/{id}	in	todo	PersonalTodoController		1
 PATCH	/api/v1/todos/{id}	in	todo	PersonalTodoController		1
 PUT	/api/v1/todos/{id}	in	todo	PersonalTodoController		1
-POST	/api/v1/todos/{id}/restore	in	todo	PersonalTodoController		1
+POST	/api/v1/todos/{id}/restore	in	todo	PersonalTodoController		2
 PATCH	/api/v1/todos/{id}/status	in	todo	PersonalTodoController		2
 PATCH	/api/v1/todos/{id}/toggle	in	todo	PersonalTodoController		1
 GET	/api/v1/users/me/projects	in	todo	UserProjectController		2
