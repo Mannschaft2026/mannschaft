@@ -377,10 +377,10 @@ public class ChatChannelAccessGuard {
             throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
         }
         if (!channel.getChannelType().isMembershipGated()) {
-            // 村ロビー・イベントチャットなど: 閲覧できる人にだけ閉鎖の 403（陣 A3-5）。見えない人は従来どおり素通し
-            if (canViewChannel(channel, userId)) {
-                scopeTypeGuard.requireInScope(channel.getChannelType());
-            }
+            // 村ロビー・イベントチャットも、詳細取得では別ドメインの正準閲覧判定を必須にする。
+            // 非所属者へチャンネル名・出所を返すと、ID指定だけで横断スペースの存在が漏れるため、
+            // 不在と同じ CHANNEL_NOT_FOUND に畳む（CMP-261119-1925）。
+            checkChannelViewAccess(channel, userId, ChatErrorCode.CHANNEL_NOT_FOUND);
             return;
         }
         requireMembershipRowOrConceal(channel, userId, ChatErrorCode.CHANNEL_NOT_FOUND);
