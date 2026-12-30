@@ -406,7 +406,8 @@ class IncidentNotificationIT extends AbstractMySqlIntegrationTest {
         assertThat(actualTitles).containsAllEntriesOf(expectedTitles);
         assertThat(rows(id)).allSatisfy(row ->
                 assertThat((String) row.get("body")).contains("通知検証", "REASON-1"));
-        assertThat(rows(id)).extracting(row -> row.get("body")).as("本文も言語ごとに違う")
+        assertThat(rows(id)).filteredOn(row -> expectedTitles.containsKey((Long) row.get("user_id")))
+                .extracting(row -> row.get("body")).as("本文も言語ごとに違う（管理者は日本語なので除く）")
                 .doesNotHaveDuplicates().hasSize(6);
     }
 

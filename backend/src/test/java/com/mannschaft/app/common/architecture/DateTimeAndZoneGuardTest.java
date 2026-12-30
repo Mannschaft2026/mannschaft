@@ -411,7 +411,8 @@ class DateTimeAndZoneGuardTest {
     private static final int EXPECTED_FROZEN_ZONE_LITERAL = 43;
     // CMP-261216-1649: 旧共有の表とともにその Entity を削除し、その LocalDateTime フィールドを返済（1→0、2651→2650）。
     // CMP-261225-1649: WebhookEndpointEntity の最終失敗時刻を Instant にして返済（2→1、2650→2649）。
-    private static final int EXPECTED_FROZEN_LOCAL_DATE_TIME_FIELD = 2649;
+    // CMP-261230-0855: IncidentSlaBreachedEvent を ID の一覧だけに変え、LocalDateTime フィールドを返済（1→0、2649→2648）。
+    private static final int EXPECTED_FROZEN_LOCAL_DATE_TIME_FIELD = 2648;
 
     // ────────────────────────────────────────────────────────────
     // 検出本体（package-private: スキャンロジックテストから直接呼び出す）

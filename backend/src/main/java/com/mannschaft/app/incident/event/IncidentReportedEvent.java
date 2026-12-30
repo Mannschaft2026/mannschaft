@@ -28,8 +28,11 @@ public class IncidentReportedEvent extends BaseEvent {
     /** 報告者ユーザーID */
     private final Long reportedBy;
 
+    /** 操作した利用者のID（報告は報告者、定期メンテナンスの手動生成は押した人、バッチの自動生成は null） */
+    private final Long actorId;
+
     public IncidentReportedEvent(Long incidentId, String scopeType, Long scopeId,
-                                 String title, String priority, Long reportedBy) {
+                                 String title, String priority, Long reportedBy, Long actorId) {
         super();
         this.incidentId = incidentId;
         this.scopeType = scopeType;
@@ -37,5 +40,6 @@ public class IncidentReportedEvent extends BaseEvent {
         this.title = title;
         this.priority = priority;
         this.reportedBy = reportedBy;
+        this.actorId = actorId;
     }
 }

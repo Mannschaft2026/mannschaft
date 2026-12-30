@@ -9,7 +9,6 @@ import com.mannschaft.app.incident.entity.IncidentEntity;
 import com.mannschaft.app.incident.entity.MaintenanceScheduleEntity;
 import com.mannschaft.app.incident.event.IncidentReportedEvent;
 import com.mannschaft.app.incident.event.IncidentSlaBreachedEvent;
-import com.mannschaft.app.incident.repository.IncidentAssignmentRepository;
 import com.mannschaft.app.incident.repository.IncidentRepository;
 import com.mannschaft.app.incident.repository.MaintenanceScheduleRepository;
 import lombok.RequiredArgsConstructor;
@@ -37,7 +36,6 @@ import java.util.List;
 public class IncidentSlaBatchService {
 
     private final IncidentRepository incidentRepository;
-    private final IncidentAssignmentRepository assignmentRepository;
     private final MaintenanceScheduleRepository maintenanceScheduleRepository;
     private final DomainEventPublisher eventPublisher;
 
@@ -90,32 +88,13 @@ public class IncidentSlaBatchService {
         }
         incidentRepository.saveAll(toUpdate);
 
-        // 各インシデントについてIncidentSlaBreachedEvent発行
-        int count = 0;
-        for (IncidentEntity incident : toUpdate) {
-            try {
-                // 担当者IDを取得（最初の担当者のuserId）
-                Long assigneeId = assignmentRepository.findByIncidentId(incident.getId())
-                        .stream()
-                        .findFirst()
-                        .map(a -> a.getUserId())
-                        .orElse(null);
-
-                eventPublisher.publish(new IncidentSlaBreachedEvent(
-                        incident.getId(),
-                        incident.getScopeType(),
-                        incident.getScopeId(),
-                        incident.getTitle(),
-                        incident.getSlaDeadline(),
-                        assigneeId
-                ));
-                count++;
-            } catch (Exception e) {
-                log.warn("SLA超過イベント発行失敗: incidentId={}", incident.getId(), e);
-            }
+        // 1回分をまとめて1つのイベントで発行する（理由は IncidentSlaBreachedEvent）
+        if (!toUpdate.isEmpty()) {
+            eventPublisher.publish(new IncidentSlaBreachedEvent(
+                    toUpdate.stream().map(IncidentEntity::getId).toList()));
         }
-        log.info("SLA超過処理完了: {}件", count);
-        return count;
+        log.info("SLA超過処理完了: {}件", toUpdate.size());
+        return toUpdate.size();
     }
 
     /**
@@ -165,7 +144,8 @@ public class IncidentSlaBatchService {
                         savedIncident.getScopeId(),
                         savedIncident.getTitle(),
                         savedIncident.getPriority(),
-                        savedIncident.getReportedBy()
+                        savedIncident.getReportedBy(),
+                        null
                 ));
 
                 count++;
