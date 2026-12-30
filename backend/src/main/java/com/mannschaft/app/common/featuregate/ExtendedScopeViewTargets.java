@@ -81,6 +81,10 @@ public final class ExtendedScopeViewTargets {
             get("/api/v1/admin/member-permissions"),
             get("/api/v1/teams/{slug}/feature-display-policies"),
             get("/api/v1/organizations/{slug}/feature-display-policies"),
+            // 陣 A4-7 T14: 横断検索。閉鎖中は範囲外の種別（SearchType#isExtendedScope）を結果・件数・種別一覧から外すので、
+            // FE は応答の表示版で画面の開閉との食い違いを知り、公開フラグを取り直して検索し直す。
+            // サジェスト（/search/suggestions）は範囲内の種別しか返さない（開閉で内容が変わらない）ので対象外
+            get("/api/v1/search"),
 
             // ---- OPTIONAL: 作成・複製・割当（T3a が PermissionGroupService で照合を導入済み） ----
             wired("POST", "/api/v1/teams/{slug}/permission-groups", HeaderKind.OPTIONAL),

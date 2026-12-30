@@ -134,7 +134,9 @@ public class EventScopeAccessGuard {
      *
      * <p>chat ドメインの {@code EVENT_CHAT} 閲覧・投稿認可のように、越境呼出し側が自ドメインの
      * エラーコード（例: {@code CHANNEL_ACCESS_DENIED}）で拒否したい場合に、
-     * 「当該イベントスコープのメンバー（または SYSTEM_ADMIN）か」を真偽で返す越境窓口。
+     * 「当該イベントスコープのメンバーか」を真偽で返す越境窓口。SYSTEM_ADMIN であることだけでは真にならない
+     * （docs/security/03_role_authority_model.md §3.6・CMP-261227-2127。Controller 入口の判定
+     * {@code assertMember}・{@code assertAdmin} とは扱いが異なる）。
      * village ドメインの {@code PostingIdentityService#isUserVillageMember} と同じ思想
      * （プリミティブのみ返却・ドメイン境界原則1／エンティティを他ドメインへ漏らさない）。</p>
      *
@@ -144,7 +146,7 @@ public class EventScopeAccessGuard {
      *
      * @param userId  操作者ユーザー ID
      * @param eventId 対象イベント ID
-     * @return 当該イベントスコープのメンバー（または SYSTEM_ADMIN）なら {@code true}
+     * @return 当該イベントスコープのメンバーなら {@code true}
      */
     public boolean isEventScopeMember(Long userId, Long eventId) {
         if (userId == null || eventId == null) {
@@ -159,9 +161,6 @@ public class EventScopeAccessGuard {
                 return false;
             }
             throw e;
-        }
-        if (accessControlService.isSystemAdmin(userId)) {
-            return true;
         }
         return scopeContentAccessGate.canAccessScopeContent(userId, event.getScopeId(), event.getScopeType().name());
     }

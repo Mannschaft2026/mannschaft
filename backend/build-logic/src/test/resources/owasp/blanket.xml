@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- OwaspSuppressionFileTest の悪い例（検査が赤になることを示すフィクスチャ）。 -->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+    <suppress>
+        <notes>ライブラリ丸ごと（悪い例）</notes>
+        <packageUrl regex="true">^pkg:maven/com\.example/library@1\.2\.3$</packageUrl>
+    </suppress>
+</suppressions>

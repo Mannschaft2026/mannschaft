@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261225-1422",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 6341,
+    "sha": "af79eac2f7ec7b92142bd3f144a6e970151ceeee"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "同じJVMで先行試験の影響を受けてもBIGINTの担当IDを厳密に比較する",
+      "tests": [
+        {
+          "name": "ReservationStaffMatrixIT.templateClear_table",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationStaffMatrixIT.java"
+        },
+        {
+          "name": "修正前後の検証記録",
+          "evidence": "docs/evidence/CMP-261225-1422-review.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51732602050
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1422-review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テスト内の数値比較だけを変更したため、利用者の画面・APIや操作の流れに変更がない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テスト内の数値比較だけを変更したため、利用者の画面・APIや操作の流れに変更がない"
+    }
+  },
+  "regressions": [
+    {
+      "description": "同じJVMで先行試験の影響を受けてもBIGINTの担当IDを厳密に比較する",
+      "test": "backend/src/test/java/com/mannschaft/app/reservation/ReservationStaffMatrixIT.java",
+      "redEvidence": "docs/evidence/CMP-261225-1422-review.md",
+      "greenEvidence": "docs/evidence/CMP-261225-1422-review.md"
+    }
+  ]
+}

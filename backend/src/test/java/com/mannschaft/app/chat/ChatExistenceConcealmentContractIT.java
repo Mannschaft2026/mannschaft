@@ -10,6 +10,15 @@ import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.chat.repository.ChatMessageRepository;
 import com.mannschaft.app.chat.service.ChatChannelFacade;
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
+import com.mannschaft.app.event.EventScopeType;
+import com.mannschaft.app.event.entity.EventEntity;
+import com.mannschaft.app.event.EventStatus;
+import com.mannschaft.app.event.entity.EventVisibility;
+import com.mannschaft.app.event.repository.EventRepository;
+import com.mannschaft.app.support.test.ExtendedScopeClosed;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import java.util.stream.Stream;
 import com.mannschaft.app.support.test.ScopeLifecycleRaceProbe;
 import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import java.util.concurrent.Executors;
@@ -111,6 +120,7 @@ class ChatExistenceConcealmentContractIT extends AbstractMySqlIntegrationTest {
     private ChatMessageRepository messageRepository;
 
     @Autowired private ChatChannelFacade channelFacade;
+    @Autowired private EventRepository eventRepository;
     @Autowired private TeamService teamService;
     @Autowired private OrganizationService organizationService;
     @Autowired private PlatformTransactionManager transactionManager;
@@ -130,6 +140,8 @@ class ChatExistenceConcealmentContractIT extends AbstractMySqlIntegrationTest {
     private Long teamAdminId;
     /** どこにも属さない部外者。 */
     private Long outsiderId;
+    /** どこにも所属しない SYSTEM_ADMIN（CMP-261227-2127）。 */
+    private Long systemAdminId;
 
     private Long teamPublicChannelId;
     private Long teamPrivateChannelId;
@@ -152,6 +164,8 @@ class ChatExistenceConcealmentContractIT extends AbstractMySqlIntegrationTest {
         dmPartnerId = insertUser("conceal-partner@example.com");
         teamAdminId = insertUser("conceal-admin@example.com");
         outsiderId = insertUser("conceal-outsider@example.com");
+        systemAdminId = insertUser("conceal-sysadmin@example.com");
+        MembershipTestHelper.insertUserRole(em, systemAdminId, "SYSTEM_ADMIN", null, null);
 
         MembershipTestHelper.insertMembership(em, ownerId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
         MembershipTestHelper.insertMembership(em, plainMemberId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
@@ -600,6 +614,166 @@ class ChatExistenceConcealmentContractIT extends AbstractMySqlIntegrationTest {
     }
 
     /** リクエスト本文を JSON 化する（ラムダ内で使うため検査例外を投げない）。 */
+    // ═════════════════════════════════════════════════════════════════════
+    // CMP-261227-2127: 所属の無い SYSTEM_ADMIN は部外者と同一の応答（docs/security/03 §3.6）
+    // ═════════════════════════════════════════════════════════════════════
+
+    private enum HiddenChannel { DM, TEAM_PRIVATE, TEAM_PUBLIC }
+
+    private enum SysAdminOperation {
+        DETAIL, MESSAGES, SEARCH, THREADS, POST_MESSAGE, JOIN, ADD_MEMBER, REMOVE_MEMBER, CHANGE_ROLE
+    }
+
+    private enum EventChatScope { ORGANIZATION, PUBLIC_TEAM }
+
+    static Stream<Arguments> sysAdminCases() {
+        return Stream.of(SysAdminOperation.values())
+                .flatMap(op -> Stream.of(HiddenChannel.values()).map(c -> Arguments.of(op, c)));
+    }
+
+    @ParameterizedTest(name = "{0} × {1}")
+    @MethodSource("sysAdminCases")
+    @DisplayName("AC-1・AC-4: 所属なし SYSTEM_ADMIN の応答は部外者・不在IDと完全一致（404 CHAT_001）")
+    void システム管理者は部外者と同一(SysAdminOperation operation, HiddenChannel hidden) throws Exception {
+        Long channelId = switch (hidden) {
+            case DM -> dmChannelId;
+            case TEAM_PRIVATE -> teamPrivateChannelId;
+            case TEAM_PUBLIC -> teamPublicChannelId;
+        };
+        assertSysAdminConcealed(id -> sysAdminRequest(operation, id), channelId);
+    }
+
+    @Test
+    @DisplayName("AC-2: 非公開チームの EVENT_CHAT 詳細は SYSTEM_ADMIN にも不在と同一")
+    void 非公開チームのイベントチャット詳細はシステム管理者にも秘匿() throws Exception {
+        Long privateTeamId = insertTeam("非公開イベントチーム-" + System.nanoTime());
+        em.createNativeQuery("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = :id")
+                .setParameter("id", privateTeamId).executeUpdate();
+        Long channelId = saveEventChat(EventScopeType.TEAM, privateTeamId);
+        assertSysAdminConcealed(id -> get("/api/v1/chat/channels/{id}", id), channelId);
+    }
+
+    @ParameterizedTest
+    @EnumSource(EventChatScope.class)
+    @DisplayName("AC-3: 開放中の EVENT_CHAT は詳細も本文も SYSTEM_ADMIN と部外者で同一")
+    void 開放中のイベントチャットは部外者と同一(EventChatScope scope) throws Exception {
+        assertEventChatSameAsOutsider(scope);
+    }
+
+    @ParameterizedTest
+    @EnumSource(EventChatScope.class)
+    @ExtendedScopeClosed
+    @DisplayName("AC-3: 閉鎖中の EVENT_CHAT は詳細も本文も SYSTEM_ADMIN と部外者で同一")
+    void 閉鎖中のイベントチャットは部外者と同一(EventChatScope scope) throws Exception {
+        assertEventChatSameAsOutsider(scope);
+    }
+
+    @Test
+    @DisplayName("AC-5: メンバー・スコープADMIN・公開チャンネル未参加者の詳細応答は不変")
+    void 所属者の応答は不変() throws Exception {
+        Long teammateId = insertUser("conceal-teammate@example.com");
+        MembershipTestHelper.insertMembership(em, teammateId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        assertThat(detailAs(ownerId, teamPrivateChannelId).path("status").asInt()).isEqualTo(200);
+        assertThat(detailAs(teamAdminId, teamPrivateChannelId).path("code").asText()).isEqualTo("CHAT_005");
+        assertThat(detailAs(teammateId, teamPublicChannelId).path("code").asText()).isEqualTo("CHAT_005");
+        assertThat(detailAs(teammateId, teamPrivateChannelId).path("code").asText()).isEqualTo("CHAT_001");
+    }
+
+    private JsonNode detailAs(Long userId, Long channelId) throws Exception {
+        setAuthentication(userId);
+        return summarize(mockMvc.perform(get("/api/v1/chat/channels/{id}", channelId)).andReturn().getResponse());
+    }
+
+    /** 詳細応答の status・error・data まで含めた比較用の要約（2xx でも中身の差を検出する）。 */
+    private JsonNode fullDetailAs(Long userId, Long channelId) throws Exception {
+        setAuthentication(userId);
+        MockHttpServletResponse response =
+                mockMvc.perform(get("/api/v1/chat/channels/{id}", channelId)).andReturn().getResponse();
+        var node = (com.fasterxml.jackson.databind.node.ObjectNode) summarize(response);
+        node.set("data", objectMapper.readTree(response.getContentAsString(StandardCharsets.UTF_8)).path("data"));
+        return node;
+    }
+
+    private MockHttpServletRequestBuilder sysAdminRequest(SysAdminOperation operation, long id) {
+        return switch (operation) {
+            case DETAIL -> get("/api/v1/chat/channels/{id}", id);
+            case MESSAGES -> get("/api/v1/chat/channels/{id}/messages", id);
+            case SEARCH -> get("/api/v1/chat/channels/{id}/messages/search", id).param("keyword", "本文");
+            case THREADS -> get("/api/v1/chat/channels/{id}/threads", id);
+            case POST_MESSAGE -> post("/api/v1/chat/channels/{id}/messages", id)
+                    .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("body", "侵入")));
+            case JOIN -> post("/api/v1/chat/channels/{id}/join", id);
+            case ADD_MEMBER -> post("/api/v1/chat/channels/{id}/members", id)
+                    .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("userIds", List.of(outsiderId))));
+            case REMOVE_MEMBER -> delete("/api/v1/chat/channels/{id}/members/{uid}", id, ownerId);
+            case CHANGE_ROLE -> patch("/api/v1/chat/channels/{id}/members/{uid}/role", id, ownerId)
+                    .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("role", "ADMIN")));
+        };
+    }
+
+    /** SYSTEM_ADMIN の応答が、同じ実在IDへの部外者の応答・不在IDの応答と一致し、404 CHAT_001 であること。 */
+    private void assertSysAdminConcealed(
+            LongFunction<MockHttpServletRequestBuilder> request, Long hiddenChannelId) throws Exception {
+        setAuthentication(systemAdminId);
+        JsonNode admin = summarize(mockMvc.perform(request.apply(hiddenChannelId)).andReturn().getResponse());
+        setAuthentication(systemAdminId);
+        JsonNode adminMissing = summarize(mockMvc.perform(request.apply(MISSING_ID)).andReturn().getResponse());
+        JsonNode outsider = assertSameAsMissing(request, hiddenChannelId);
+        assertAll(
+                () -> assertThat(admin).as("SYSTEM_ADMIN と部外者").isEqualTo(outsider),
+                () -> assertThat(admin).as("SYSTEM_ADMIN の実在IDと不在ID").isEqualTo(adminMissing),
+                () -> assertThat(admin.path("status").asInt()).as("status").isEqualTo(404),
+                () -> assertThat(admin.path("code").asText()).as("error.code").isEqualTo("CHAT_001"));
+    }
+
+    private void assertEventChatSameAsOutsider(EventChatScope scope) throws Exception {
+        Long channelId;
+        if (scope == EventChatScope.ORGANIZATION) {
+            String suffix = java.util.UUID.randomUUID().toString();
+            OrganizationEntity org = OrganizationEntity.builder().name("イベント組織-" + suffix)
+                    .slug("ev-" + suffix.substring(0, 8)).orgType(OrganizationEntity.OrgType.OTHER)
+                    .visibility(OrganizationEntity.Visibility.PUBLIC)
+                    .hierarchyVisibility(OrganizationEntity.HierarchyVisibility.NONE)
+                    .supporterEnabled(true).lifecycleStatus(OrganizationEntity.LifecycleStatus.ACTIVE).build();
+            em.persist(org);
+            em.flush();
+            channelId = saveEventChat(EventScopeType.ORGANIZATION, org.getId());
+        } else {
+            channelId = saveEventChat(EventScopeType.TEAM, teamId);
+        }
+        JsonNode adminDetail = fullDetailAs(systemAdminId, channelId);
+        JsonNode outsiderDetail = fullDetailAs(outsiderId, channelId);
+        setAuthentication(systemAdminId);
+        JsonNode adminMessages = summarize(mockMvc.perform(
+                get("/api/v1/chat/channels/{id}/messages", channelId)).andReturn().getResponse());
+        setAuthentication(outsiderId);
+        JsonNode outsiderMessages = summarize(mockMvc.perform(
+                get("/api/v1/chat/channels/{id}/messages", channelId)).andReturn().getResponse());
+        assertAll(
+                () -> assertThat(adminDetail).as("詳細").isEqualTo(outsiderDetail),
+                () -> assertThat(adminMessages).as("本文").isEqualTo(outsiderMessages),
+                () -> assertThat(outsiderMessages.path("code").asText()).as("部外者の本文").isEqualTo("CHAT_001"));
+    }
+
+    private Long saveEventChat(EventScopeType scopeType, Long scopeId) {
+        Long eventId = eventRepository.saveAndFlush(EventEntity.builder()
+                .scopeType(scopeType).scopeId(scopeId)
+                .slug("conceal-ev-" + java.util.UUID.randomUUID().toString().substring(0, 8))
+                .status(EventStatus.REGISTRATION_OPEN)
+                .visibility(EventVisibility.MEMBERS_ONLY)
+                .isApprovalRequired(false)
+                .build()).getId();
+        Long channelId = channelRepository.saveAndFlush(ChatChannelEntity.builder()
+                .channelType(ChannelType.EVENT_CHAT)
+                .teamId(scopeType == EventScopeType.TEAM ? scopeId : null)
+                .organizationId(scopeType == EventScopeType.ORGANIZATION ? scopeId : null)
+                .name("秘匿イベントチャット").isPrivate(false)
+                .sourceType("EVENT").sourceId(eventId).createdBy(ownerId).build()).getId();
+        saveMessage(channelId, ownerId, "イベントの本文");
+        em.flush();
+        return channelId;
+    }
+
     private String json(Object value) {
         try {
             return objectMapper.writeValueAsString(value);
@@ -1043,6 +1217,153 @@ class ChatExistenceConcealmentContractIT extends AbstractMySqlIntegrationTest {
                             subject, fixture.kind().name(), fixture.parent());
                     jdbc.update("DELETE FROM users WHERE id=?", subject);
                 });
+            }
+        }
+    }
+
+    private enum BoardRaceCase {
+        SAME_TEAM(ScopeLifecycleKind.TEAM, ScopeLifecycleKind.TEAM, true, true),
+        OTHER_TEAM_SOURCE(ScopeLifecycleKind.TEAM, ScopeLifecycleKind.TEAM, false, true),
+        OTHER_TEAM_TARGET(ScopeLifecycleKind.TEAM, ScopeLifecycleKind.TEAM, false, false),
+        TEAM_TO_ORG_SOURCE(ScopeLifecycleKind.TEAM, ScopeLifecycleKind.ORGANIZATION, false, true),
+        TEAM_TO_ORG_TARGET(ScopeLifecycleKind.TEAM, ScopeLifecycleKind.ORGANIZATION, false, false),
+        ORG_TO_TEAM_SOURCE(ScopeLifecycleKind.ORGANIZATION, ScopeLifecycleKind.TEAM, false, true);
+
+        private final ScopeLifecycleKind source;
+        private final ScopeLifecycleKind target;
+        private final boolean sharedParent;
+        private final boolean deleteSource;
+
+        BoardRaceCase(ScopeLifecycleKind source, ScopeLifecycleKind target, boolean sharedParent, boolean deleteSource) {
+            this.source = source;
+            this.target = target;
+            this.sharedParent = sharedParent;
+            this.deleteSource = deleteSource;
+        }
+    }
+
+    private record BoardRaceContent(Long rootMessage, Long category) {}
+
+    @ParameterizedTest
+    @EnumSource(BoardRaceCase.class)
+    @DisplayName("掲示板移行は元または先の親削除が先に確定したら掲示板・チャットの両方を保存しない")
+    void boardLifecycle_deletionFirst(BoardRaceCase scenario) throws Exception {
+        TestTransaction.end();
+        RaceChannel source = raceChannel(scenario.source);
+        RaceChannel target = scenario.sharedParent ? source : raceChannel(scenario.target);
+        BoardRaceContent content = null;
+        try {
+            content = seedBoardRace(source, target);
+            RaceChannel parent = scenario.deleteSource ? source : target;
+            AtomicBoolean parentDeleted = new AtomicBoolean();
+            MockHttpServletResponse response;
+            try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+                String normalized = sql.toLowerCase(Locale.ROOT).stripLeading();
+                if ((normalized.startsWith("insert into scope_lifecycle_locks")
+                        || normalized.startsWith("insert into bulletin_threads"))
+                        && parentDeleted.compareAndSet(false, true)) {
+                    TransactionTemplate tx = new TransactionTemplate(transactionManager);
+                    tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                    tx.executeWithoutResult(status -> deleteRaceParent(parent));
+                }
+            })) {
+                response = runBoardRace(source, target, content);
+            }
+            assertThat(parentDeleted).isTrue();
+            assertThat(deletedRaceParents(parent)).isEqualTo(1);
+            assertThat(response.getStatus()).isEqualTo(scenario.deleteSource ? 404 : 403);
+            assertThat(summarize(response).path("code").asText()).isEqualTo(scenario.deleteSource ? "CHAT_002" : "COMMON_002");
+            assertThat(boardRaceThreadIds(content)).isEmpty();
+            assertThat(boardRaceNotices(source, content)).isZero();
+        } finally {
+            cleanupBoardRace(source, target, content);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(BoardRaceCase.class)
+    @DisplayName("掲示板移行の保存が先なら元・先の親削除が共通行を待ち、移行と通知がともに確定する")
+    void boardLifecycle_writeFirst(BoardRaceCase scenario) throws Exception {
+        TestTransaction.end();
+        RaceChannel source = raceChannel(scenario.source);
+        RaceChannel target = scenario.sharedParent ? source : raceChannel(scenario.target);
+        BoardRaceContent content = null;
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            BoardRaceContent seeded = seedBoardRace(source, target);
+            content = seeded;
+            RaceChannel parent = scenario.deleteSource ? source : target;
+            var response = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor, transactionManager, em,
+                    sql -> sql.stripLeading().startsWith("insert into bulletin_threads"),
+                    () -> runBoardRace(source, target, seeded), () -> deleteRaceParent(parent));
+            assertThat(response.getStatus()).isEqualTo(201);
+            assertThat(boardRaceThreadIds(seeded)).hasSize(1);
+            assertThat(boardRaceNotices(source, seeded)).isEqualTo(1);
+            assertThat(deletedRaceParents(parent)).isEqualTo(1);
+        } finally {
+            cleanupBoardRace(source, target, content);
+        }
+    }
+
+    private BoardRaceContent seedBoardRace(RaceChannel source, RaceChannel target) {
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            if (!source.equals(target)) {
+                MembershipTestHelper.insertMembership(em, source.admin(), ScopeType.valueOf(target.kind().name()),
+                        target.parent(), RoleKind.MEMBER);
+                MembershipTestHelper.insertUserRole(em, source.admin(), "ADMIN",
+                        target.kind() == ScopeLifecycleKind.TEAM ? target.parent() : null,
+                        target.kind() == ScopeLifecycleKind.ORGANIZATION ? target.parent() : null);
+            }
+            saveMember(source.channel(), source.admin(), ChannelMemberRole.OWNER);
+            Long root = saveMessage(source.channel(), source.admin(), "掲示板移行元");
+            var category = com.mannschaft.app.bulletin.entity.BulletinCategoryEntity.builder()
+                    .scopeType(com.mannschaft.app.bulletin.ScopeType.valueOf(target.kind().name()))
+                    .scopeId(target.parent()).name("移行先カテゴリ").postMinRole("MEMBER").createdBy(source.admin()).build();
+            em.persist(category);
+            em.flush();
+            return new BoardRaceContent(root, category.getId());
+        });
+    }
+
+    private MockHttpServletResponse runBoardRace(RaceChannel source, RaceChannel target, BoardRaceContent content) {
+        return performRaceWrite(post("/api/v1/chat/messages/{id}/migrate-to-board", content.rootMessage())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json(Map.of("boardScopeId", target.parent(), "scopeType", target.kind().name(),
+                        "categoryId", content.category(), "title", "移行先スレッド", "copyHistory", false))),
+                source.admin());
+    }
+
+    private List<Long> boardRaceThreadIds(BoardRaceContent content) {
+        return jdbc.queryForList("SELECT id FROM bulletin_threads WHERE source_type='CHAT_MIGRATION' AND source_id=?",
+                Long.class, content.rootMessage());
+    }
+
+    private long boardRaceNotices(RaceChannel source, BoardRaceContent content) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM chat_messages WHERE channel_id=? AND root_id=? AND is_system=1",
+                Long.class, source.channel(), content.rootMessage());
+    }
+
+    private void cleanupBoardRace(RaceChannel source, RaceChannel target, BoardRaceContent content) {
+        try {
+            if (content != null) {
+                new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                    jdbc.update("DELETE FROM bulletin_threads WHERE source_type='CHAT_MIGRATION' AND source_id=?",
+                            content.rootMessage());
+                    jdbc.update("DELETE FROM bulletin_categories WHERE id=?", content.category());
+                    if (!source.equals(target)) {
+                        jdbc.update("DELETE FROM memberships WHERE user_id=? AND scope_type=? AND scope_id=?",
+                                source.admin(), target.kind().name(), target.parent());
+                        jdbc.update("DELETE FROM user_roles WHERE user_id=? AND " + target.parentColumn() + "=?",
+                                source.admin(), target.parent());
+                    }
+                });
+            }
+        } finally {
+            try {
+                cleanupRaceChannel(source);
+            } finally {
+                if (!source.equals(target)) {
+                    cleanupRaceChannel(target);
+                }
             }
         }
     }

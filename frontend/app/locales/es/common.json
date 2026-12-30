@@ -2182,6 +2182,8 @@
     },
     "moreActions": "Más acciones",
     "openNavigation": "Abrir navegación",
+    "noAvailableMenu": "No hay opciones de menú disponibles",
+    "menuLoadFailed": "No se pudo cargar el menú",
     "supporterEntry": {
       "title": "Se buscan simpatizantes",
       "description": "Hazte simpatizante para ver esta página. Un administrador debe aprobar la solicitud.",

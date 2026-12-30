@@ -1,0 +1,27 @@
+{
+  "collectedAt": "2026-12-30T04:10:46.830761+00:00",
+  "environmentStatus": "retained-for-CMP-260903-0657-sequential-use",
+  "owner": "own_history_real_followup_261230",
+  "be": {
+    "source": "/mnt/c/Claude/mannschaft/.claude/worktrees/agent-cmp0653-real-261230",
+    "sourceHead": "1181398b169991e1c1656673b615b32f1a21799b",
+    "scratch": "/var/tmp/mannschaft-verification-1000/run-Vf5V8r",
+    "startedAt": null,
+    "finishedAt": null,
+    "cleanup": "not-created",
+    "exitCode": null,
+    "signal": null
+  },
+  "fe": {
+    "source": "/mnt/c/Claude/mannschaft/.claude/worktrees/agent-cmp0653-real-261230",
+    "sourceHead": "1181398b169991e1c1656673b615b32f1a21799b",
+    "scratch": "/var/tmp/mannschaft-verification-1000/run-GhoPzn",
+    "startedAt": null,
+    "finishedAt": null,
+    "cleanup": "not-created",
+    "exitCode": null,
+    "signal": null
+  },
+  "recheckAt": "2026-12-30T05:15:00Z",
+  "handoffEvidence": "runtime-handoff-0657.json"
+}
