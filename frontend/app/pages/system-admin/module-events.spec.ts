@@ -7,6 +7,7 @@ import { flushPromises } from '@vue/test-utils'
 import Paginator from 'primevue/paginator'
 import ModuleEventsPage from './module-events.vue'
 import { useAuthStore } from '~/stores/useAuthStore'
+import { disarmProactiveRefresh } from '~/composables/useApi'
 import type { ModuleEventQuarantine } from '~/composables/useModuleEventAdminApi'
 
 const external = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), report: vi.fn(), success: vi.fn(), error: vi.fn() }))
@@ -46,6 +47,9 @@ const pageData = (page = 0) => ({ data: listed, meta: { page, size: 20, total, t
 const t = (key: string) => useNuxtApp().$i18n.t(key)
 const posts = () => external.fetch.mock.calls.filter(([request, options]) => String(request).includes('/resume') && options?.method === 'POST')
 const gets = () => external.fetch.mock.calls.filter(([request]) => new URL(String(request)).pathname === '/api/v1/system-admin/module-events')
+const refreshes = () => external.fetch.mock.calls.filter(([request]) => new URL(String(request)).pathname === '/api/v1/auth/refresh')
+// 実クライアントはJWTのexpから次回refreshを予約する。期限なしの偽応答では即時更新が循環する。
+const syntheticToken = () => `synthetic.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 }))}.signature`
 
 beforeEach(async () => {
   await useNuxtApp().$i18n.setLocale('ja')
@@ -54,7 +58,7 @@ beforeEach(async () => {
   auth.$reset()
   vi.spyOn(auth, 'clearUserCaches').mockResolvedValue()
   await auth.setUser({ id: 1, email: 'synthetic@example.invalid', fullName: 'Synthetic', profileImageUrl: null, systemRole: 'SYSTEM_ADMIN' })
-  auth.setTokens('synthetic-access', 'synthetic-refresh')
+  auth.setTokens(syntheticToken(), 'synthetic-refresh')
   external.fetch.mockReset()
   external.success.mockClear()
   external.error.mockClear()
@@ -82,7 +86,7 @@ beforeEach(async () => {
       return json(postStatus >= 400 ? { error: { code: 'COMMON_001' } } : {}, postStatus)
     }
     if (url.pathname === '/api/v1/auth/refresh') {
-      return json({ data: { accessToken: 'synthetic-next', refreshToken: 'synthetic-next-refresh', expiresIn: 900 } })
+      return json({ data: { accessToken: syntheticToken(), refreshToken: 'synthetic-next-refresh' } })
     }
     throw new Error('UNEXPECTED_SYNTHETIC_TRANSPORT')
   })
@@ -91,8 +95,10 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const resolve of pending.splice(0)) resolve(json(pageData()))
   await flushPromises()
+  disarmProactiveRefresh(useAuthStore())
   for (const wrapper of wrappers.splice(0)) wrapper.unmount()
   useAuthStore().$reset()
+  localStorage.removeItem('tokenExpiresAt')
   vi.restoreAllMocks()
 })
 
@@ -216,6 +222,7 @@ describe('隔離イベントの実画面と外部HTTP境界', () => {
     await submit('入力を保持する理由')
     await vi.waitFor(() => expect(element('module-event-resume-error').textContent).toBeTruthy())
     expect(posts()).toHaveLength(1)
+    if (status === 401) expect(refreshes()).toHaveLength(1)
     expect(external.success).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="module-event-accepted"]').exists()).toBe(false)
     expect(element<HTMLTextAreaElement>('module-event-reason').value).toBe('入力を保持する理由')
