@@ -27,6 +27,8 @@ import com.mannschaft.app.survey.repository.SurveyRepository;
 import com.mannschaft.app.survey.repository.SurveyResponseRepository;
 import com.mannschaft.app.survey.repository.SurveyResultViewerRepository;
 import com.mannschaft.app.survey.repository.SurveyTargetRepository;
+import com.mannschaft.app.supportaccess.SupportAccessErrorCode;
+import com.mannschaft.app.supportaccess.context.SupportAccessContextHolder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -178,6 +180,11 @@ public class SurveyResponseService {
      */
     public List<SurveyResponseEntry> getMyResponses(Long surveyId, Long userId) {
         userId = resolveResponseUserId(surveyId, userId, ProxyInputContext.SurveyResponseOperation.GET_ME);
+        // 未回答でも拒否する（回答の有無も匿名の一部）
+        if (SupportAccessContextHolder.isActive()
+                && surveyRepository.countAnonymousByIdIncludingDeleted(surveyId) > 0) {
+            throw new BusinessException(SupportAccessErrorCode.OPERATION_FORBIDDEN);
+        }
         List<SurveyResponseEntity> responses = responseRepository.findBySurveyIdAndUserId(surveyId, userId);
         return surveyMapper.toResponseEntryList(responses);
     }
