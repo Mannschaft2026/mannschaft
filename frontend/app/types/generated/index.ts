@@ -35152,6 +35152,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/me/corkboards/shared-teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 所属チームの共有コルクボード一覧 */
+        get: operations["listSharedTeamBoards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/me/corkboards/pinned-cards": {
         parameters: {
             query?: never;
@@ -79459,6 +79476,21 @@ export interface components {
             version?: number;
             viewerCanEdit?: boolean;
         };
+        ApiResponseSharedTeamCorkboardPageResponse: {
+            data?: components["schemas"]["SharedTeamCorkboardPageResponse"];
+        };
+        SharedTeamCorkboardItemResponse: {
+            board?: components["schemas"]["CorkboardResponse"];
+            teamName?: string;
+        };
+        SharedTeamCorkboardPageResponse: {
+            content?: components["schemas"]["SharedTeamCorkboardItemResponse"][];
+            hasNext?: boolean;
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+        };
         ApiResponsePinnedCardListResponse: {
             data?: components["schemas"]["PinnedCardListResponse"];
         };
@@ -99930,6 +99962,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMaintenanceScheduleResponse"];
+                };
+            };
+            /** @description 予定（SCHEDULED）でない（ADMIN_004）、または期間がほかの予定と重なる（ADMIN_012） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -126142,6 +126183,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseMaintenanceScheduleResponse"];
                 };
             };
+            /** @description 期間がほかの予定と重なる（ADMIN_012） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     activateSchedule: {
@@ -126162,6 +126212,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMaintenanceScheduleResponse"];
+                };
+            };
+            /** @description 予定（SCHEDULED）でない（ADMIN_004）、または別の予定の実施中・即時切替中（ADMIN_013） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -156264,6 +156323,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description 公開予約と競合（SHIFT_018）または公開済み・アーカイブ済みの親シフト表（SHIFT_012）。両方に該当する場合は SHIFT_018 を返す */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     updateSlot_2: {
@@ -165084,6 +165152,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListUserCouponResponse"];
+                };
+            };
+        };
+    };
+    listSharedTeamBoards: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSharedTeamCorkboardPageResponse"];
                 };
             };
         };

@@ -6,6 +6,7 @@
  */
 const visible = defineModel<boolean>('visible', { default: false })
 const { t } = useI18n()
+const extendedScopeOpen = useExtendedScopeOpen()
 
 const cards = [
   { key: 'what', icon: 'pi-eye', tone: 'blue' },
@@ -14,6 +15,12 @@ const cards = [
   { key: 'revoke', icon: 'pi-ban', tone: 'orange' },
   { key: 'logs', icon: 'pi-history', tone: 'teal' },
 ] as const
+
+/**
+ * 「できないこと」は範囲外（決済）に触れるので、開放中だけ従来の文言を出す（陣 A4-7 T13）。
+ * 閉鎖中・未取得・取得失敗は閉鎖用の文言（limits.body_closed）にする（fail-closed）。
+ */
+const isClosedBody = (key: (typeof cards)[number]['key']) => key === 'limits' && !extendedScopeOpen.value
 
 const toneClass: Record<(typeof cards)[number]['tone'], string> = {
   blue: 'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400',
@@ -46,7 +53,7 @@ const toneClass: Record<(typeof cards)[number]['tone'], string> = {
               {{ t(`supportAccess.help.${card.key}.title`) }}
             </h2>
             <p class="text-sm leading-relaxed text-surface-600 dark:text-surface-300">
-              {{ t(`supportAccess.help.${card.key}.body`) }}
+              {{ isClosedBody(card.key) ? t('supportAccess.help.limits.body_closed') : t(`supportAccess.help.${card.key}.body`) }}
             </p>
           </div>
         </div>

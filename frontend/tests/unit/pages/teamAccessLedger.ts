@@ -56,6 +56,7 @@ export const TEAM_ACCESS_LEDGER: readonly TeamAccessLedgerEntry[] = [
   { id: 'F-chat-1', file: 'chat.vue', system: 1, handling: 'shell' },
   { id: 'F-circulation-1', file: 'circulation.vue', system: 1, handling: 'shell' },
   { id: 'F-coin-toss-1', file: 'coin-toss.vue', system: 2, handling: 'gate' },
+  { id: 'F-corkboards-1', file: 'corkboards.vue', system: 1, handling: 'shell' },
   { id: 'F-direct-mail-1', file: 'direct-mail.vue', system: 2, handling: 'gate' },
   { id: 'F-duties-1', file: 'duties.vue', system: 2, handling: 'gate' },
   { id: 'F-effort-records-1', file: 'effort-records.vue', system: 2, handling: 'gate' },
