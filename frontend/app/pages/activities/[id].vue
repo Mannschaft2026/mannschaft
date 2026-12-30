@@ -82,7 +82,7 @@ async function publish(): Promise<void> {
     return
   publishing.value = true
   try {
-    if (record.value.version === null) throw new Error('活動記録の更新版を取得できません')
+    if (record.value.version === null) throw new Error('Activity record has no version')
     await publishActivity(record.value.id, record.value.version)
     notification.success(t('activity.publish.success'))
     await load()
