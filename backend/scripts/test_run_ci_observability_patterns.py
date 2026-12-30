@@ -6,7 +6,9 @@ mfa-intervals.log / mfa-resources.log へ黙って何も収集されなくなる
 
 あわせて、--finalize が出す未終了クラスの要約（CMP-261014-1428）を、実際にスクリプトを起動して確かめる。
 """
+import builtins
 import importlib.util
+import io
 import json
 import os
 import re
@@ -16,6 +18,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent
 COLLECTOR = SCRIPTS / "run-ci-tests-with-observability.sh"
@@ -196,7 +199,7 @@ class OpenClassSummaryTest(FinalizeHarness):
     def test_duplicate_start_keeps_first_and_one_end_closes(self):
         output = self.finalize(log_text(start(1, "x.A"), start(2, "x.A"), end(3, "x.A")))
         self.assert_no_warning(output)
-        self.assert_counts(output, open=0, inconsistent=1)
+        self.assert_counts(output, observed=2, open=0, inconsistent=1)
 
     def test_duplicate_start_keeps_first_start_time_for_order(self):
         output = self.finalize(log_text(start(1, "x.A"), start(2, "x.B"), start(3, "x.A")))
@@ -224,6 +227,33 @@ class OpenClassSummaryTest(FinalizeHarness):
         self.assertEqual(self.listed(output), [(":test", "x.A")])
         self.assert_counts(output, open=1, inconsistent=1)
 
+    def test_complete_end_line_without_newline_does_not_close(self):
+        # 行の形は完全で、足りないのは改行だけ。
+        output = self.finalize(log_text(start(1, "x.A")) + end(2, "x.A"))
+        self.assertEqual(self.listed(output), [(":test", "x.A")])
+        self.assert_counts(output, open=1, inconsistent=1)
+
+    INVALID_STAMPS = (
+        "2026-12-30T01:99:99.123456Z",
+        "2026-12-30T24:00:00Z",
+        "2026-12-30T01:00:60Z",
+        "2026-13-01T01:00:00Z",
+        "2026-02-30T01:00:00Z",
+    )
+
+    def test_end_line_with_invalid_datetime_does_not_close(self):
+        for invalid in self.INVALID_STAMPS:
+            with self.subTest(stamp=invalid):
+                broken = f"{invalid} [ci-class-end] task=:test class=x.A elapsedMs=12 result=SUCCESS"
+                output = self.finalize(log_text(start(1, "x.A"), broken))
+                self.assertEqual(self.listed(output), [(":test", "x.A")])
+                self.assert_counts(output, observed=1, open=1, inconsistent=1)
+
+    def test_start_line_with_invalid_datetime_is_not_counted(self):
+        output = self.finalize(log_text(f"{self.INVALID_STAMPS[0]} [ci-class-start] task=:test class=x.A"))
+        self.assert_no_warning(output)
+        self.assert_counts(output, observed=0, open=0, inconsistent=1)
+
     def test_orphan_end_is_ignored(self):
         output = self.finalize(log_text(end(1, "x.A")))
         self.assert_no_warning(output)
@@ -239,6 +269,19 @@ class OpenClassSummaryTest(FinalizeHarness):
         self.assertIn("open=1", self.warning_body(output))
         self.assertIn("他 1 件", self.warning_body(output))
         self.assert_counts(output, open=1, hidden=1)
+        for forbidden in ("x.A", "%", "::error"):
+            self.assertNotIn(forbidden, output)
+
+    def test_disallowed_task_closed_normally(self):
+        output = self.finalize(log_text(start(1, "x.A", ":te%0Ast"), end(2, "x.A", ":te%0Ast")))
+        self.assert_no_warning(output)
+        self.assert_counts(output, observed=1, open=0, hidden=0, inconsistent=0)
+
+    def test_disallowed_task_still_open_is_counted_but_not_shown(self):
+        output = self.finalize(log_text(start(1, "x.A", ":te%0A::error::st"), start(2, "x.B")))
+        self.assertEqual(self.listed(output), [(":test", "x.B")])
+        self.assertIn("他 1 件", self.warning_body(output))
+        self.assert_counts(output, open=2, hidden=1)
         for forbidden in ("x.A", "%", "::error"):
             self.assertNotIn(forbidden, output)
 
@@ -307,6 +350,21 @@ class OpenClassSummaryTest(FinalizeHarness):
         self.assertEqual([n for _, n in self.listed(output)], names[:19])
         self.assertIn("他 1 件", body)
 
+    def test_body_limit_counts_characters_not_bytes(self):
+        # 「他 1 件」を含めて 4,096 文字・4,100 バイト。バイト数で数える実装は 20 件目を落とす。
+        def output_for(names):
+            return self.finalize(log_text(*[start(i, n) for i, n in enumerate([*names, "x.Last"])]))
+
+        names = [f"x.C{i:02d}" + "a" * 150 for i in range(20)]
+        padding = 4096 - len(self.warning_body(output_for(names)))
+        for i in range(20):
+            names[i] += "b" * (padding // 20 + (1 if i < padding % 20 else 0))
+        output = output_for(names)
+        body = self.warning_body(output)
+        self.assertEqual((len(body), len(body.encode("utf-8"))), (4096, 4100))
+        self.assertEqual([n for _, n in self.listed(output)], names)
+        self.assertIn("他 1 件", body)
+
     def test_single_name_longer_than_limit(self):
         output = self.finalize(log_text(start(1, "x." + "a" * 5000)))
         body = self.warning_body(output)
@@ -342,6 +400,24 @@ class OpenClassSummaryTest(FinalizeHarness):
         self.assertEqual(self.listed(output), [(":test", "x.Stuck")])
         self.assert_counts(output, observed=index + 1, open=1)
 
+    def test_log_is_read_once(self):
+        module = load_script_module("ci_open_classes_read_count", "ci_open_classes.py")
+        path = self.folder / "class-progress.log"
+        path.write_text(log_text(start(1, "x.A"), end(2, "x.A"), start(3, "x.B")), encoding="utf-8")
+        opened = []
+        real_open = io.open
+
+        def counting_open(file, *args, **kwargs):
+            if isinstance(file, (str, os.PathLike)) and Path(file) == path:
+                opened.append(file)
+            return real_open(file, *args, **kwargs)
+
+        # Path の読み取りは io.open、組み込みの open は builtins.open を通る。
+        with mock.patch.object(io, "open", counting_open), mock.patch.object(builtins, "open", counting_open):
+            text = module.summarize(path)
+        self.assertIn("open=1", text)
+        self.assertEqual(len(opened), 1)
+
 
 class OpenClassSummaryNonInterferenceTest(FinalizeHarness):
     """AC-4: 要約が既存の診断ファイル・終了コード・後段の読み手へ影響しない。"""
@@ -363,6 +439,7 @@ class OpenClassSummaryNonInterferenceTest(FinalizeHarness):
             "mfa-intervals.log": "",
             "mfa-resources.log": "",
             "worker-resources.log": "resources\n",
+            "archunit-execution.json": '{"status": "success", "classes": 1, "tests": 1, "inventory": {"x.A": 1}}\n',
         }
         for name, content in files.items():
             (self.folder / name).write_text(content, encoding="utf-8")

@@ -5,6 +5,7 @@ run-ci-tests-with-observability.sh の --finalize から呼ぶ。ログは読む
 """
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 
 # GitHub runner は issue の本文を 4,096 文字で切り詰める。
@@ -19,6 +20,15 @@ EVENT = re.compile(
 DISPLAYABLE = re.compile(r"[A-Za-z0-9_.$:-]+")
 
 
+def real_datetime(text):
+    """桁が合うだけの実在しない日時（01:99:99 など）は、壊れた行として扱う。"""
+    try:
+        datetime.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
 def scan(lines):
     """(開始件数, {(task, class): 開始順のキー}, 不整合の件数) を返す。"""
     observed = inconsistent = 0
@@ -26,7 +36,7 @@ def scan(lines):
     for index, line in enumerate(lines):
         match = EVENT.fullmatch(line)
         # 開始行は結果欄を持たず、終了行は必ず持つ。どちらでもない行は集合を変えない。
-        if match is None or (match[3] == "end") != (match[6] is not None):
+        if match is None or (match[3] == "end") != (match[6] is not None) or not real_datetime(match[1]):
             inconsistent += 1
             continue
         key = (match[4], match[5])
