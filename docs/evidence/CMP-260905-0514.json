@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260905-0514",
+  "scope": "app",
+  "implementation": {
+    "pr": 4445,
+    "sha": "d3cd0e1dbc519396eca8d4fdcbb6d67471391b79"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "同一利用者の近接・複数端末ログインが500にならず、新規セッションを保持して有効数上限を守る。",
+      "tests": [
+        {
+          "name": "実MySQLの並行Serviceログイン、0+2/9+2/10+1と有効token",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/AuthConcurrentLoginFlywayIT.java"
+        },
+        {
+          "name": "実HTTP/Securityの近接ログインと通常refreshの競合",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/AuthConcurrentLoginHttpFlywayIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "MySQL1213/SQLSTATE40001だけをcommit失敗を含む新規READ_COMMITTEDで最大3回試行し、副作用を1回に保つ。",
+      "tests": [
+        {
+          "name": "LoginTransactionRetryの例外選別・試行回数・利用者束縛・副作用",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/AuthServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "発行済みtokenと通常refreshの後継pointerを保持し、10/11/12件境界・失効対象消失を検査する。",
+      "tests": [
+        {
+          "name": "セッション上限と条件付き失効・pointer保持",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/AuthSessionServiceTest.java"
+        },
+        {
+          "name": "採択済み画面操作の近接loginと再読込",
+          "evidence": "docs/evidence/CMP-260905-0514/verification-20261220.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50510161417
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260905-0514/verification-20261220.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260905-0514/verification-20261220.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260905-0514/verification-20261220.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "近接ログインの実commitで失敗し、新tokenの失効や通常refreshの後継pointer上書きが起きていた。",
+      "test": "並行Service/HTTPとAuthSessionService回帰",
+      "redEvidence": "docs/evidence/CMP-260905-0514/verification-20261220.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50510161417"
+    }
+  ]
+}

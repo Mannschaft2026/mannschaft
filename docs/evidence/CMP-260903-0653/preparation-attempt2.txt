@@ -1,0 +1,26 @@
+
+Running 1 test using 1 worker
+
+  ✘  1 tests/e2e/real/cmp0653-real.spec.ts:10:1 › 本人希望と交代履歴を公開取消後も本人画面に保持する (29.2s)
+
+
+  1) tests/e2e/real/cmp0653-real.spec.ts:10:1 › 本人希望と交代履歴を公開取消後も本人画面に保持する ──────────────────────────
+
+    Error: POST /api/v1/shifts/positions?teamId=1 -> 403 {"error":{"code":"FEATURE_GATE_001","message":"この機能は現在ご利用いただけません","fieldErrors":[]}}
+
+       at helpers/n1p1-world.ts:123
+
+      121 | ): Promise<ApiBody> {
+      122 |   const result = await apiAs(actor, method, path, body)
+    > 123 |   if (!expected.includes(result.status)) throw new Error(`${method} ${path} -> ${result.status} ${JSON.stringify(result.body)}`)
+          |                                                ^
+      124 |   return result.body
+      125 | }
+      126 |
+        at must (/var/tmp/mannschaft-verification-1000/run-GhoPzn/tree/frontend/tests/e2e/real/helpers/n1p1-world.ts:123:48)
+        at /var/tmp/mannschaft-verification-1000/run-GhoPzn/tree/frontend/tests/e2e/real/cmp0653-real.spec.ts:38:22
+
+    Error Context: test-results/cmp0653-real-本人希望と交代履歴を公開取消後も本人画面に保持する/error-context.md
+
+  1 failed
+    tests/e2e/real/cmp0653-real.spec.ts:10:1 › 本人希望と交代履歴を公開取消後も本人画面に保持する ───────────────────────────

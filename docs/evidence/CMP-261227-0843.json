@@ -1,0 +1,151 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261227-0843",
+  "scope": "app",
+  "implementation": {
+    "pr": 6764,
+    "sha": "fb2fd2e939841cf39332b4e12239cfaaf93c4b13"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "ホバーの無い端末でも削除ボタンが見え、見えないまま反応するボタンが無い",
+      "tests": [
+        {
+          "name": "CMP-261227-0843: 個人の行の削除ボタンはホバー前から見え、押すと1回だけ削除され、元に戻すと復活する",
+          "evidence": "frontend/tests/unit/pages/todos/my-todos-scope.spec.ts"
+        },
+        {
+          "name": "D-1: 削除ボタンが見えていて 44px 四方あり、タップで消え、元に戻すと再読込後も残る",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0843-todo-delete.real.spec.ts"
+        },
+        {
+          "name": "D-2: 行の右側の、削除ボタン以外をタップしても削除されず、詳細へ移る",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0843-todo-delete.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "消した後に「元に戻す」で復元でき、失敗してもやり直せる",
+      "tests": [
+        {
+          "name": "CMP-261227-0843: 元に戻すのに失敗したら、もう一度「元に戻す」を出し、やり直すと復活する",
+          "evidence": "frontend/tests/unit/pages/todos/my-todos-scope.spec.ts"
+        },
+        {
+          "name": "CMP-261227-0843: 復元の応答だけが失われても、やり直せば一覧に戻り、失敗を出し続けない",
+          "evidence": "frontend/tests/unit/pages/todos/my-todos-scope.spec.ts"
+        },
+        {
+          "name": "D-7: 通信が切れて元に戻せなくても、つながればやり直せる",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0843-todo-delete.real.spec.ts"
+        },
+        {
+          "name": "D-7b: 削除と復元の応答だけが失われても、押し直せば実際の状態に揃う",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0843-todo-delete.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "削除と「元に戻す」の連打で二重に送らない",
+      "tests": [
+        {
+          "name": "CMP-261227-0843: 削除の送信中に押し直しても、要求は1回だけで失敗は出ない。失敗した後は押し直せる",
+          "evidence": "frontend/tests/unit/pages/todos/my-todos-scope.spec.ts"
+        },
+        {
+          "name": "CMP-261227-0843: 通知が消えるまでの間に「元に戻す」を二度押ししても、コールバックは1回だけ",
+          "evidence": "frontend/tests/unit/components/AppToastMessage.spec.ts"
+        },
+        {
+          "name": "D-8: 削除ボタンと「元に戻す」を連打しても、要求は1回ずつで、失敗の通知は出ない",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0843-todo-delete.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "マイTODO から消せないチーム・組織の行には、削除ボタンを出さない",
+      "tests": [
+        {
+          "name": "CMP-261227-0843: チーム・組織の行には削除ボタンが無い",
+          "evidence": "frontend/tests/unit/pages/todos/my-todos-scope.spec.ts"
+        },
+        {
+          "name": "D-5 ADMIN・touch: チーム・組織の TODO の行には削除ボタンが無い",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0843-todo-delete.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "行の Enter・Space が、中のボタンの動きを奪わない",
+      "tests": [
+        {
+          "name": "CMP-261227-0843: 行自身の Enter・Space では詳細へ移る",
+          "evidence": "frontend/tests/unit/pages/todos/my-todos-scope.spec.ts"
+        },
+        {
+          "name": "D-4b Enter: フォーカス中の削除ボタン・チェックボックス・札は本来の動きをし、詳細へ移らない。行自身では詳細へ移る",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0843-todo-delete.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "狭い列でも、札・担当者・削除ボタンが重ならない",
+      "tests": [
+        {
+          "name": "D-6: 4列に並ぶ狭いカードでも、札・担当者・削除ボタンが重ならず、カードからはみ出さない",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0843-todo-delete.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52476825991
+    },
+    {
+      "runId": 52476826006
+    },
+    {
+      "runId": 52476826062
+    },
+    {
+      "runId": 52476826009
+    },
+    {
+      "runId": 52476825981
+    },
+    {
+      "runId": 52476826030
+    },
+    {
+      "runId": 52476826000
+    },
+    {
+      "runId": 52476826015
+    },
+    {
+      "runId": 52476826036
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6764"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-0843-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-0843-exploratory.md"
+    }
+  },
+  "regressions": []
+}

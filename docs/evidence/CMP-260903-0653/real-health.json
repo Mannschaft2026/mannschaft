@@ -1,0 +1,102 @@
+{
+  "utc": "2026-12-30T03:56:16.418426+00:00",
+  "ports": {
+    "18083": {
+      "ss": "State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nLISTEN 0      100                *:18083            *:*    users:((\"java\",pid=2286687,fd=492))",
+      "processes": [
+        {
+          "pid": 2286687,
+          "start": "56427688",
+          "cwd": "/var/tmp/mannschaft-verification-1000/run-Vf5V8r/tree/backend",
+          "exe": "/usr/lib/jvm/java-21-openjdk-amd64/bin/java"
+        }
+      ]
+    },
+    "13083": {
+      "ss": "State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nLISTEN 0      511                *:13083            *:*    users:((\"node\",pid=2284517,fd=21))",
+      "processes": [
+        {
+          "pid": 2284517,
+          "start": "56380654",
+          "cwd": "/var/tmp/mannschaft-verification-1000/run-GhoPzn/tree/frontend",
+          "exe": "/var/tmp/mannschaft-toolchain-1000-september-261219/node-v22.23.2-linux-x64/bin/node"
+        }
+      ]
+    },
+    "13383": {
+      "ss": "State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nLISTEN 0      4096       127.0.0.1:13383      0.0.0.0:*",
+      "processes": []
+    },
+    "16383": {
+      "ss": "State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nLISTEN 0      4096       127.0.0.1:16383      0.0.0.0:*",
+      "processes": []
+    }
+  },
+  "http": {
+    "be": {
+      "status": 200,
+      "bytes": 634,
+      "health": {
+        "status": "UP",
+        "groups": [
+          "liveness",
+          "readiness"
+        ],
+        "components": {
+          "db": {
+            "status": "UP",
+            "details": {
+              "database": "MySQL",
+              "validationQuery": "isValid()"
+            }
+          },
+          "diskSpace": {
+            "status": "UP",
+            "details": {
+              "total": 1081101176832,
+              "free": 943899955200,
+              "threshold": 10485760,
+              "path": "/var/tmp/mannschaft-verification-1000/run-Vf5V8r/tree/backend/.",
+              "exists": true
+            }
+          },
+          "livenessState": {
+            "status": "UP"
+          },
+          "mysqlDisk": {
+            "status": "UP",
+            "details": {
+              "usedGb": 0.07,
+              "maxGb": 10.0,
+              "usagePercent": 0.7
+            }
+          },
+          "ping": {
+            "status": "UP"
+          },
+          "readinessState": {
+            "status": "UP"
+          },
+          "redis": {
+            "status": "UP",
+            "details": {
+              "version": "7.2.4"
+            }
+          },
+          "ssl": {
+            "status": "UP",
+            "details": {
+              "validChains": [],
+              "invalidChains": []
+            }
+          }
+        }
+      }
+    },
+    "fe": {
+      "status": 200,
+      "bytes": 579521,
+      "health": "html"
+    }
+  }
+}

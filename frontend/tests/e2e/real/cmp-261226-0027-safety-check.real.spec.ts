@@ -289,7 +289,7 @@ for (const type of SCOPES) {
 
     // 一般メンバーがお知らせを押して開き、回答する
     const member = await signIn(browser, world.member)
-    await openFromNotification(member.page, world.member, '緊急安否確認', `「${title}」の安否確認が届きました。`, scope, id)
+    await openFromNotification(member.page, world.member, '緊急安否確認', `${label(type)}「${scope.name}」の安否確認「${title}」が届きました。`, scope, id)
     await expect(item(member.page, id)).toContainText(ja('results.unresponded'))
     await expect(item(member.page, id)).not.toContainText('%')
     await shot(member.page, `${type}-03-member-form`)
@@ -358,7 +358,7 @@ for (const type of SCOPES) {
 
     // サポーターも対象者として回答できる（メッセージなし）
     const supporter = await signIn(browser, world.supporter)
-    await openFromNotification(supporter.page, world.supporter, '安否確認リマインド', `「${title}」の安否確認に未回答です。`, scope, id)
+    await openFromNotification(supporter.page, world.supporter, '安否確認リマインド', `${label(type)}「${scope.name}」の安否確認「${title}」に未回答です。`, scope, id)
     expect(await respond(supporter.page, 'OTHER')).toBe(201)
     await expect(supporter.page.getByTestId('safety-my-response')).toContainText(ja('response.OTHER'))
     await expectNoManagement(supporter)
@@ -384,7 +384,7 @@ for (const type of SCOPES) {
 
     // 終了後に開いた未回答のメンバー（表示言語は英語）には、受付終了の案内だけが出る
     const silent = await signIn(browser, world.silent)
-    await openFromNotification(silent.page, world.silent, 'Safety check reminder', `You have not responded to the safety check: "${title}".`, scope, id)
+    await openFromNotification(silent.page, world.silent, 'Safety check reminder', `${type === 'TEAM' ? 'Team' : 'Organization'} "${scope.name}": you have not responded to the safety check: "${title}".`, scope, id)
     await expect(silent.page.getByTestId('safety-respond-closed')).toHaveText(en('respond.closed'))
     await expect(silent.page.getByTestId('safety-check-status')).toHaveText(en('closed'))
     await expect(silent.page.getByTestId('safety-respond-submit')).toHaveCount(0)
@@ -548,7 +548,7 @@ for (const type of SCOPES) {
     expectProblems(admin)
     const next = await seedCheck(world.admin, scope, `${title}-next`)
     await expect.poll(() => recipients(next, 'SAFETY_CHECK'), { timeout: 30_000 }).toEqual(ids(world.admin, stay, late, afterClose))
-    await openFromNotification(joined.page, late, 'Verificación de seguridad urgente', `Has recibido una verificación de seguridad: «${title}-next»`, scope, next)
+    await openFromNotification(joined.page, late, 'Verificación de seguridad urgente', `${type === 'TEAM' ? 'Equipo' : 'Organización'} «${scope.name}»: has recibido una verificación de seguridad: «${title}-next»`, scope, next)
     expectProblems(joined)
   })
 

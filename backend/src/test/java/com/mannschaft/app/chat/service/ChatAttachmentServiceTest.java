@@ -2,8 +2,10 @@ package com.mannschaft.app.chat.service;
 
 import com.mannschaft.app.chat.ChannelType;
 import com.mannschaft.app.chat.ChatErrorCode;
+import com.mannschaft.app.chat.dto.UploadUrlRequest;
 import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.entity.ChatMessageAttachmentEntity;
+import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.StorageService;
@@ -25,6 +27,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.lang.reflect.Field;
 import java.time.Duration;
+import java.util.Optional;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -33,6 +37,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -63,7 +68,66 @@ class ChatAttachmentServiceTest {
     @Mock private StorageAclService storageAclService;
     /** 認可判定は {@link ChatChannelAccessGuard} に集約されている。可否そのものは ChatChannelAccessGuardTest が検証する。 */
     @Mock private ChatChannelAccessGuard channelAccessGuard;
+    @Mock private ChatChannelRepository channelRepository;
+    @Mock private ChatChannelLifecycleAccess channelLifecycleAccess;
+    @Mock private ChatChannelWriteTransaction channelWriteTransaction;
     @InjectMocks private ChatAttachmentService service;
+
+    private void allowPendingRegistration(ChatChannelEntity channel) {
+        var snapshot = snapshotFor(channel);
+        given(channelLifecycleAccess.capture(channel)).willReturn(snapshot);
+        given(channelWriteTransaction.execute(eq(snapshot), eq(ChatErrorCode.CHANNEL_NOT_FOUND), any()))
+                .willAnswer(invocation -> invocation.<Supplier<?>>getArgument(2).get());
+    }
+
+    private ChatChannelMutationScope.Snapshot snapshotFor(ChatChannelEntity channel) {
+        return new ChatChannelMutationScope.Snapshot(channel.getId(), ChatChannelMutationScope.of(channel), 0L);
+    }
+
+    @Test
+    @DisplayName("組織チャンネル添付は認可・署名の後、親ロック下で ACL を登録する")
+    void 組織チャンネル添付は投稿認可後にACLを登録する() {
+        var channel = orgChannel(ChannelType.ORG_PRIVATE);
+        var snapshot = snapshotFor(channel);
+        var duration = Duration.ofHours(1);
+        var key = "chat/ORGANIZATION/60/uuid/photo.jpg";
+        var request = new UploadUrlRequest(CHANNEL_ID, "photo.jpg", "image/jpeg", 1024L);
+        given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(channel));
+        allowPendingRegistration(channel);
+        given(storageService.generateUploadUrl(anyString(), eq("image/jpeg"), eq(duration)))
+                .willReturn(new PresignedUploadResult("https://r2.example/up", key, 3600L));
+
+        var result = service.presignMessageAttachmentUpload(request, SENDER_ID);
+
+        assertThat(result.getFileKey()).isEqualTo(key);
+        var order = inOrder(channelLifecycleAccess, channelAccessGuard, storageQuotaService, storageService,
+                channelWriteTransaction, storageAclService);
+        order.verify(channelLifecycleAccess).capture(channel);
+        order.verify(channelAccessGuard).checkChannelPostAccess(channel, SENDER_ID, ChatErrorCode.CHANNEL_NOT_FOUND);
+        order.verify(storageQuotaService).checkQuota(StorageScopeType.ORGANIZATION, ORG_ID, 1024L);
+        order.verify(channelLifecycleAccess).requireParentPresent(snapshot, ChatErrorCode.CHANNEL_NOT_FOUND);
+        order.verify(storageService).generateUploadUrl(anyString(), eq("image/jpeg"), eq(duration));
+        order.verify(channelWriteTransaction).execute(eq(snapshot), eq(ChatErrorCode.CHANNEL_NOT_FOUND), any());
+        order.verify(storageAclService).registerPending(key, SENDER_ID, StorageAclScope.organization(ORG_ID),
+                "image/jpeg", duration, new StorageAclContentReference("CHAT_CHANNEL", CHANNEL_ID.toString()));
+    }
+
+    @Test
+    @DisplayName("投稿権限が無ければ添付のクォータ確認・署名・ACL登録を行わない")
+    void 投稿権限が無ければ署名しない() {
+        var channel = orgChannel(ChannelType.ORG_PRIVATE);
+        var request = new UploadUrlRequest(CHANNEL_ID, "photo.jpg", "image/jpeg", 1024L);
+        given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(channel));
+        willThrow(new BusinessException(ChatErrorCode.CHANNEL_ACCESS_DENIED))
+                .given(channelAccessGuard).checkChannelPostAccess(channel, SENDER_ID, ChatErrorCode.CHANNEL_NOT_FOUND);
+
+        assertThatThrownBy(() -> service.presignMessageAttachmentUpload(request, SENDER_ID))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ChatErrorCode.CHANNEL_ACCESS_DENIED);
+        verify(storageService, never()).generateUploadUrl(anyString(), anyString(), any(Duration.class));
+        verify(channelWriteTransaction, never()).execute(any(), any(), any());
+        verify(storageQuotaService, never()).checkQuota(any(), anyLong(), anyLong());
+    }
 
     private ChatChannelEntity teamChannel(ChannelType type) {
         return setId(ChatChannelEntity.builder()
@@ -365,6 +429,7 @@ class ChatAttachmentServiceTest {
         @DisplayName("正常系: JPEG 1MB → 5分有効の URL を発行")
         void 正常系_JPEG() {
             ChatChannelEntity ch = teamChannel(ChannelType.TEAM_PUBLIC);
+            allowPendingRegistration(ch);
             given(storageService.generateUploadUrl(anyString(), eq("image/jpeg"), eq(Duration.ofMinutes(5))))
                     .willReturn(new PresignedUploadResult(
                             "https://r2.example/icon", "chat/TEAM/50/icons/uuid/icon.jpg", 300L));
@@ -384,6 +449,7 @@ class ChatAttachmentServiceTest {
         @DisplayName("認可委譲: リクエスト値ではなく取得済みチャンネルの ID で管理者ロールを要求する")
         void 認可はチャンネル実体のIDで委譲される() {
             ChatChannelEntity ch = teamChannel(ChannelType.TEAM_PUBLIC);
+            allowPendingRegistration(ch);
             given(storageService.generateUploadUrl(anyString(), eq("image/png"), any(Duration.class)))
                     .willReturn(new PresignedUploadResult("https://r2", "chat/TEAM/50/icons/x/x.png", 300L));
 
@@ -439,6 +505,7 @@ class ChatAttachmentServiceTest {
         @DisplayName("正常系: DM チャンネルは PERSONAL スコープのキーで発行")
         void 正常系_DM_PERSONAL() {
             ChatChannelEntity ch = dmChannel(ChannelType.DM);
+            allowPendingRegistration(ch);
             given(storageService.generateUploadUrl(anyString(), anyString(), any(Duration.class)))
                     .willReturn(new PresignedUploadResult(
                             "https://r2", "chat/PERSONAL/" + SENDER_ID + "/icons/u/i.webp", 300L));
