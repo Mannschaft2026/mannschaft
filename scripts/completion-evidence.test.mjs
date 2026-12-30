@@ -1699,3 +1699,311 @@ test('CMP-261229-2235 再検分1: 根拠にする直前の success は、実装P
   await assert.rejects(verifyBody({ waiver: { reason: '理由', statusId: 4401 }, checkRuns: others, statuses: [earlier, pending, status], jobs: [statusJob] }), /taskListGateBodyWaiver/);
   assert.deepEqual(await verifyBody({ waiver: { reason: '理由', statusId: 4401 }, checkRuns: others, statuses: [{ ...earlier, description: 'PR #6161 の台帳登録・完了証拠の検査に合格した' }, pending, status], jobs: [statusJob] }), { statusId: 4401 });
 });
+
+// ---------------------------------------------------------------------------
+// CMP-261126-2156: マスター裁可の例外（implementation.masterApprovedCheckWaivers）
+// 実例: 実装PR #4957（head 153e2d83bd）の Frontend — CI（run 52400131091）の Install と集約の Type check が、
+// #4957 自身の変更（旧い代理ログインの削除を main 側のテストがまだ参照していた）で failure のままマージされた。
+// 修正 #6614（main のコミット 8555ecf00b）が入り、main の Frontend — CI run 52752589749（5760ea5434）が success に戻った。
+const MA_REPO = 'Mannschaft2026/mannschaft';
+const MA_HEAD = '153e2d83bddb1589cdf478bc7f9aeaf19da7a6b8';
+const MA_MERGED_AT = '2026-12-29T02:51:22Z';
+const MA_FIX_SHA = '8555ecf00ba1d838a6a475eed7ced045fb6aa153';
+const MA_MAIN_HEAD = '5760ea543448054381ea3359ec099853a74e440e';
+const MA_FAILED_RUN = 52400131091;
+const MA_SUCCESS_RUN = 52752589749;
+const MA_SUITE = 141694989802;
+const MA_WORKFLOW = 266561308;
+const MA_NOW = Date.parse('2026-12-31T03:00:00Z'); // JST 2026-12-31 12:00
+const maRunUrl = id => `https://github.com/${MA_REPO}/actions/runs/${id}`;
+const maWaiver = (overrides = {}) => ({
+  check: 'Install',
+  checkRunId: 162086164358,
+  failedRunId: MA_FAILED_RUN,
+  failedRunUrl: maRunUrl(MA_FAILED_RUN),
+  reason: '#4957 が消した旧い代理ログインを main 側のテストがまだ参照していて、Unit test (vitest) が落ちた',
+  fixPr: 6614,
+  fixCommitSha: MA_FIX_SHA,
+  mainSuccessRunId: MA_SUCCESS_RUN,
+  approvedDate: '2026-12-31',
+  approvalQuote: '#6746 後に例外',
+  ...overrides,
+});
+const maWaivers = () => [
+  maWaiver(),
+  maWaiver({ check: 'Type check', checkRunId: 162108700327, reason: '集約の Type check は Install の失敗を受けて落ちた' }),
+];
+const maCheck = (overrides = {}) => ({
+  id: 162086164358, name: 'Install', status: 'completed', conclusion: 'failure', head_sha: MA_HEAD,
+  app: { id: 15368, slug: 'github-actions' }, check_suite: { id: MA_SUITE },
+  started_at: '2026-12-28T22:37:00Z', completed_at: '2026-12-28T23:17:15Z',
+  details_url: `${maRunUrl(MA_FAILED_RUN)}/job/162086164358`,
+  ...overrides,
+});
+const maCheckRuns = () => [
+  maCheck(),
+  maCheck({ id: 162108700327, name: 'Type check', started_at: '2026-12-28T23:19:13Z', completed_at: '2026-12-28T23:19:17Z', details_url: `${maRunUrl(MA_FAILED_RUN)}/job/162108700327` }),
+  maCheck({ id: 162000000001, name: 'Backend build', conclusion: 'success', check_suite: { id: 141694989900 }, started_at: '2026-12-28T22:35:00Z', completed_at: '2026-12-28T23:00:00Z', details_url: `${maRunUrl(52400131000)}/job/162000000001` }),
+];
+const maFailedRun = (overrides = {}) => ({
+  id: MA_FAILED_RUN, html_url: maRunUrl(MA_FAILED_RUN), repository: { full_name: MA_REPO }, head_repository: { full_name: MA_REPO },
+  workflow_id: MA_WORKFLOW, path: '.github/workflows/frontend-ci.yml', head_sha: MA_HEAD, head_branch: 'feature/z-b-support-access',
+  event: 'pull_request', status: 'completed', conclusion: 'failure', check_suite_id: MA_SUITE, run_attempt: 1,
+  created_at: '2026-12-28T22:34:07Z', run_started_at: '2026-12-28T22:34:07Z',
+  ...overrides,
+});
+const maFailedJobs = () => [
+  { id: 162086164358, run_id: MA_FAILED_RUN, run_attempt: 1, head_sha: MA_HEAD, name: 'Install', conclusion: 'failure' },
+  { id: 162108700327, run_id: MA_FAILED_RUN, run_attempt: 1, head_sha: MA_HEAD, name: 'Type check', conclusion: 'failure' },
+];
+const maSuccessRun = (overrides = {}) => ({
+  id: MA_SUCCESS_RUN, html_url: maRunUrl(MA_SUCCESS_RUN), repository: { full_name: MA_REPO }, head_repository: { full_name: MA_REPO },
+  workflow_id: MA_WORKFLOW, path: '.github/workflows/frontend-ci.yml', head_sha: MA_MAIN_HEAD, head_branch: 'main',
+  event: 'push', status: 'completed', conclusion: 'success', run_attempt: 1,
+  created_at: '2026-12-30T12:44:21Z', run_started_at: '2026-12-30T12:44:21Z',
+  ...overrides,
+});
+const maSuccessJobs = () => [
+  { id: 163000000001, run_id: MA_SUCCESS_RUN, run_attempt: 1, head_sha: MA_MAIN_HEAD, name: 'Install', conclusion: 'success' },
+  { id: 163000000002, run_id: MA_SUCCESS_RUN, run_attempt: 1, head_sha: MA_MAIN_HEAD, name: 'Type check', conclusion: 'success' },
+];
+const maFixPull = (overrides = {}) => ({
+  number: 6614, merged_at: '2026-12-29T07:21:21Z', merge_commit_sha: MA_FIX_SHA,
+  base: { ref: 'main', repo: { full_name: MA_REPO } },
+  ...overrides,
+});
+const maCompare = (overrides = {}) => (base, head) => {
+  const key = `${base}...${head}`;
+  if (key in overrides) {
+    const value = overrides[key];
+    if (value instanceof Error) throw value;
+    return value;
+  }
+  if (base === MA_FIX_SHA && (head === 'main' || head === MA_MAIN_HEAD)) return { status: 'ahead', ahead_by: 12, behind_by: 0 };
+  throw new Error(`compare ${key} は用意していません`);
+};
+const verifyMaster = async ({ waivers = maWaivers(), checkRuns = maCheckRuns(), failedRun = maFailedRun(), failedJobs = maFailedJobs(),
+  successRun = maSuccessRun(), successJobs = maSuccessJobs(), fixPull = maFixPull(), compare = maCompare(), now = MA_NOW,
+  prNumber = 4957, headSha = MA_HEAD, mergedAt = MA_MERGED_AT } = {}) => validator.verifyMasterApprovedCheckWaivers({
+  waivers, checkRuns, repository: MA_REPO, prNumber, headSha, mergedAt, now,
+  getRun: async id => {
+    if (id === MA_FAILED_RUN) return failedRun;
+    if (id === MA_SUCCESS_RUN) return successRun;
+    throw new Error(`run ${id} を取得できません（404）`);
+  },
+  listJobs: async id => id === MA_FAILED_RUN ? failedJobs : id === MA_SUCCESS_RUN ? successJobs : [],
+  getPull: async number => {
+    if (number === 6614) return fixPull;
+    throw new Error(`PR ${number} を取得できません（404）`);
+  },
+  compareCommits: async (base, head) => compare(base, head),
+});
+const maEvidence = (waivers = maWaivers()) => ({
+  ...evidence,
+  implementation: { pr: 4957, sha: MA_HEAD, masterApprovedCheckWaivers: waivers },
+});
+const maOptions = (checks, verified) => ({
+  ...validationOptions,
+  implementation: { repository: 'owner/repo', merged: true, sha: MA_HEAD, checks, files: ['scripts/check.mjs'], masterApprovedCheckWaivers: verified },
+  runs: new Map([[100, { repository: 'owner/repo', sha: MA_HEAD, conclusion: 'success' }]]),
+});
+const MA_VERIFIED = [{ check: 'Install', checkRunId: 162086164358 }, { check: 'Type check', checkRunId: 162108700327 }];
+
+test('CMP-261126-2156 MA-1: 実例 #4957 の Install・Type check をマスター裁可の例外として照合し、判定から外せる（正の例）', async () => {
+  assert.equal(validator.MASTER_APPROVED_CHECK_WAIVED, 'waived-master-approved');
+  const verified = await verifyMaster();
+  assert.deepEqual(verified, MA_VERIFIED);
+  const checks = summarizeChecks({ checkRuns: maCheckRuns(), statuses: [], mergedAt: MA_MERGED_AT, masterApprovedCheckWaivers: verified });
+  assert.deepEqual([...checks].sort(), ['success', 'waived-master-approved', 'waived-master-approved']);
+  assert.doesNotThrow(() => validateEvidence(maEvidence(), 'CMP-260101-0101', maOptions(checks, verified)));
+  // 例外が無ければ従来どおり拒否される
+  const plain = summarizeChecks({ checkRuns: maCheckRuns(), statuses: [], mergedAt: MA_MERGED_AT });
+  assert.ok(plain.includes('failure'));
+  assert.throws(() => validateEvidence({ ...evidence, implementation: { pr: 4957, sha: MA_HEAD } }, 'CMP-260101-0101', maOptions(plain, [])), /失敗・未完了check/);
+});
+
+test('CMP-261126-2156 MA-2: 形の検査（必須欄の欠落・空・書式違い・未知のキー・重複）で不合格', async () => {
+  const required = ['check', 'checkRunId', 'failedRunId', 'failedRunUrl', 'reason', 'fixPr', 'fixCommitSha', 'mainSuccessRunId', 'approvedDate', 'approvalQuote'];
+  const bad = [];
+  for (const key of required) {
+    const waiver = maWaiver();
+    delete waiver[key];
+    bad.push([waiver]);
+  }
+  bad.push(
+    [maWaiver({ reason: '  ' })],
+    [maWaiver({ approvalQuote: '' })],
+    [maWaiver({ check: '' })],
+    [maWaiver({ checkRunId: 0 })],
+    [maWaiver({ failedRunId: '52400131091' })],
+    [maWaiver({ fixPr: -1 })],
+    [maWaiver({ mainSuccessRunId: 1.5 })],
+    [maWaiver({ mainSuccessRunId: MA_FAILED_RUN })],
+    [maWaiver({ fixCommitSha: '8555ecf00b' })],
+    [maWaiver({ failedRunUrl: maRunUrl(52400131092) })],
+    [maWaiver({ failedRunUrl: `http://github.com/${MA_REPO}/actions/runs/${MA_FAILED_RUN}` })],
+    [maWaiver({ approvedDate: '2026/12/31' })],
+    [maWaiver({ approvedDate: '2026-02-30' })],
+    [maWaiver({ extra: 1 })],
+    [maWaiver(), maWaiver()],
+    [null],
+  );
+  for (const waivers of bad) {
+    assert.throws(() => validator.validateMasterApprovedCheckWaiversShape(waivers), /masterApprovedCheckWaivers/, JSON.stringify(waivers));
+    assert.throws(() => validateEvidence(maEvidence(waivers), 'CMP-260101-0101', validationOptions), /masterApprovedCheckWaivers/, JSON.stringify(waivers));
+    await assert.rejects(verifyMaster({ waivers }), /masterApprovedCheckWaivers/, JSON.stringify(waivers));
+  }
+  for (const waivers of [[], {}, 'Install']) {
+    assert.throws(() => validator.validateMasterApprovedCheckWaiversShape(waivers), /masterApprovedCheckWaivers/);
+    assert.throws(() => validateEvidence(maEvidence(waivers), 'CMP-260101-0101', validationOptions), /masterApprovedCheckWaivers/);
+  }
+});
+
+test('CMP-261126-2156 MA-3: 外す check run が実装PR head のマージ前の failure でなければ不合格', async () => {
+  const [install, typeCheck, other] = maCheckRuns();
+  const cases = [
+    [typeCheck, other], // 申告した check run が head に無い
+    [maCheck({ name: 'Lint' }), typeCheck, other], // 名前が違う
+    [maCheck({ conclusion: 'success' }), typeCheck, other],
+    [maCheck({ conclusion: 'cancelled' }), typeCheck, other],
+    [maCheck({ head_sha: 'b'.repeat(40) }), typeCheck, other],
+    [maCheck({ app: { id: 1, slug: 'other-app' } }), typeCheck, other],
+    [maCheck({ completed_at: '2026-12-29T03:00:00Z' }), typeCheck, other], // マージ後に完了
+    [maCheck({ check_suite: { id: 1 } }), typeCheck, other], // 失敗 run の check suite でない
+    [maCheck({ details_url: `${maRunUrl(52400131000)}/job/162086164358` }), typeCheck, other], // 別の run を指す
+    // マージ時点の同名の最新ではない（後で同名の success が完了している）
+    [install, maCheck({ id: 162200000000, conclusion: 'success', completed_at: '2026-12-29T01:00:00Z', details_url: `${maRunUrl(MA_FAILED_RUN)}/job/162200000000` }), typeCheck, other],
+  ];
+  for (const checkRuns of cases) {
+    await assert.rejects(verifyMaster({ checkRuns }), /masterApprovedCheckWaivers/, JSON.stringify(checkRuns[0]));
+  }
+  // check run 自身の URL に正規化された details_url は受け付ける
+  const normalized = [maCheck({ details_url: `https://github.com/${MA_REPO}/runs/162086164358` }), typeCheck, other];
+  assert.deepEqual(await verifyMaster({ checkRuns: normalized }), MA_VERIFIED);
+});
+
+test('CMP-261126-2156 MA-4: 失敗 run の照合（URL・repo・head SHA・結論・check suite・世代・最新試行のジョブ）が合わなければ不合格', async () => {
+  const runs = [
+    maFailedRun({ id: 1 }),
+    maFailedRun({ html_url: maRunUrl(1) }),
+    maFailedRun({ repository: { full_name: 'other/repo' } }),
+    maFailedRun({ head_sha: 'b'.repeat(40) }),
+    maFailedRun({ conclusion: 'success' }),
+    maFailedRun({ check_suite_id: 1 }),
+    maFailedRun({ created_at: '2026-12-29T03:00:00Z' }),
+    maFailedRun({ run_started_at: '2026-12-29T03:00:00Z' }), // マージ後に再実行された
+    maFailedRun({ run_started_at: undefined }),
+  ];
+  for (const failedRun of runs) await assert.rejects(verifyMaster({ failedRun }), /masterApprovedCheckWaivers/, JSON.stringify(failedRun));
+  const jobsCases = [
+    [maFailedJobs()[1]], // Install のジョブが最新試行に無い
+    maFailedJobs().map(job => ({ ...job, conclusion: 'success' })),
+    maFailedJobs().map(job => ({ ...job, run_attempt: 2 })),
+    maFailedJobs().map(job => job.name === 'Install' ? { ...job, name: 'Lint' } : job),
+    null,
+  ];
+  for (const failedJobs of jobsCases) await assert.rejects(verifyMaster({ failedJobs }), /masterApprovedCheckWaivers/, JSON.stringify(failedJobs));
+  // 失敗 run を取得できない（404）なら外さない
+  await assert.rejects(verifyMaster({ waivers: [maWaiver({ failedRunId: 999, failedRunUrl: maRunUrl(999) })] }), /404|masterApprovedCheckWaivers/);
+});
+
+test('CMP-261126-2156 MA-5: 修正PRと修正コミット（merged・main 向け・merge commit 一致・origin/main の祖先）が合わなければ不合格', async () => {
+  const pulls = [
+    maFixPull({ number: 1 }),
+    maFixPull({ merged_at: null }),
+    maFixPull({ merge_commit_sha: 'c'.repeat(40) }),
+    maFixPull({ base: { ref: 'develop', repo: { full_name: MA_REPO } } }),
+    maFixPull({ base: { ref: 'main', repo: { full_name: 'other/repo' } } }),
+    maFixPull({ merged_at: '2026-12-28T22:00:00Z' }), // 失敗 run より前にマージされた修正は、その失敗を直したものではない
+  ];
+  for (const fixPull of pulls) await assert.rejects(verifyMaster({ fixPull }), /masterApprovedCheckWaivers/, JSON.stringify(fixPull));
+  // 実装PR自身は修正PRにできない
+  await assert.rejects(verifyMaster({ waivers: [maWaiver({ fixPr: 4957 })] }), /masterApprovedCheckWaivers/);
+  // 修正コミットが main の祖先でない（diverged・behind）・比較が失敗したら外さない
+  for (const value of [{ status: 'diverged', ahead_by: 3, behind_by: 2 }, { status: 'behind', ahead_by: 0, behind_by: 4 }, { status: 'ahead', ahead_by: 3, behind_by: 1 }, new Error('compare 404')]) {
+    await assert.rejects(verifyMaster({ compare: maCompare({ [`${MA_FIX_SHA}...main`]: value }) }), /masterApprovedCheckWaivers|compare 404/, JSON.stringify(value));
+  }
+  assert.deepEqual(await verifyMaster({ compare: maCompare({ [`${MA_FIX_SHA}...main`]: { status: 'identical', ahead_by: 0, behind_by: 0 } }) }), MA_VERIFIED);
+});
+
+test('CMP-261126-2156 MA-6: 修正後の main の run（同じ workflow・main の push・success・修正以降・同名ジョブが success）が合わなければ不合格', async () => {
+  const runs = [
+    maSuccessRun({ id: 1 }),
+    maSuccessRun({ html_url: maRunUrl(1) }),
+    maSuccessRun({ repository: { full_name: 'other/repo' } }),
+    maSuccessRun({ head_repository: { full_name: 'fork/repo' } }),
+    maSuccessRun({ workflow_id: 1 }),
+    maSuccessRun({ path: '.github/workflows/other.yml' }),
+    maSuccessRun({ head_branch: 'feature/x' }),
+    maSuccessRun({ event: 'pull_request' }),
+    maSuccessRun({ status: 'in_progress', conclusion: null }),
+    maSuccessRun({ conclusion: 'failure' }),
+    maSuccessRun({ created_at: '2026-12-29T07:00:00Z' }), // 修正のマージより前に作られた
+  ];
+  for (const successRun of runs) await assert.rejects(verifyMaster({ successRun }), /masterApprovedCheckWaivers/, JSON.stringify(successRun));
+  const jobsCases = [
+    [maSuccessJobs()[1]], // Install のジョブが無い
+    maSuccessJobs().map(job => job.name === 'Install' ? { ...job, conclusion: 'skipped' } : job),
+    [...maSuccessJobs(), { ...maSuccessJobs()[0], id: 163000000009, conclusion: 'failure' }], // 同名のジョブに失敗がある
+    maSuccessJobs().map(job => ({ ...job, run_id: 1 })),
+  ];
+  for (const successJobs of jobsCases) await assert.rejects(verifyMaster({ successJobs }), /masterApprovedCheckWaivers/, JSON.stringify(successJobs));
+  // main の run の head が修正コミットを含まない
+  await assert.rejects(verifyMaster({ compare: maCompare({ [`${MA_FIX_SHA}...${MA_MAIN_HEAD}`]: { status: 'diverged', ahead_by: 1, behind_by: 1 } }) }), /masterApprovedCheckWaivers/);
+});
+
+test('CMP-261126-2156 MA-7: 裁可の日付（JST）が失敗より前・未来なら不合格', async () => {
+  await assert.rejects(verifyMaster({ waivers: [maWaiver({ approvedDate: '2026-12-28' })] }), /masterApprovedCheckWaivers/); // 失敗は JST 2026-12-29 08:17
+  await assert.rejects(verifyMaster({ waivers: [maWaiver({ approvedDate: '2027-01-01' })] }), /masterApprovedCheckWaivers/);
+  assert.deepEqual(await verifyMaster({ waivers: [maWaiver({ approvedDate: '2026-12-29' })] }), [MA_VERIFIED[0]]);
+});
+
+test('CMP-261126-2156 MA-8: 外せるのは列挙した check run だけで、ほかの失敗があれば不合格のまま', async () => {
+  // Type check を列挙しなければ、その failure が残って拒否される
+  const onlyInstall = await verifyMaster({ waivers: [maWaiver()] });
+  const checks = summarizeChecks({ checkRuns: maCheckRuns(), statuses: [], mergedAt: MA_MERGED_AT, masterApprovedCheckWaivers: onlyInstall });
+  assert.ok(checks.includes('failure'));
+  assert.throws(() => validateEvidence(maEvidence([maWaiver()]), 'CMP-260101-0101', maOptions(checks, onlyInstall)), /失敗・未完了check/);
+  // 同名でも別の check run の failure は外さない
+  const otherFailure = maCheck({ id: 162300000000, name: 'Install', check_suite: { id: 141694989999 }, completed_at: '2026-12-28T23:17:16Z' });
+  const mixed = summarizeChecks({ checkRuns: [...maCheckRuns(), otherFailure], statuses: [], mergedAt: MA_MERGED_AT, masterApprovedCheckWaivers: MA_VERIFIED });
+  assert.ok(mixed.includes('failure'));
+  // commit status の failure も外さない
+  const withStatus = summarizeChecks({ checkRuns: maCheckRuns(), statuses: [{ id: 1, context: 'external', state: 'failure', created_at: '2026-12-28T23:00:00Z' }], mergedAt: MA_MERGED_AT, masterApprovedCheckWaivers: MA_VERIFIED });
+  assert.ok(withStatus.includes('failure'));
+  // failure 以外（cancelled など）は置き換えない
+  const cancelled = summarizeChecks({ checkRuns: [maCheck({ conclusion: 'cancelled' }), ...maCheckRuns().slice(1)], statuses: [], mergedAt: MA_MERGED_AT, masterApprovedCheckWaivers: MA_VERIFIED });
+  assert.ok(cancelled.includes('cancelled'));
+});
+
+test('CMP-261126-2156 MA-9: 申告とゲートの照合結果が一致しなければ、また申告が無ければ waived-master-approved を受け付けない', async () => {
+  const verified = await verifyMaster();
+  const checks = summarizeChecks({ checkRuns: maCheckRuns(), statuses: [], mergedAt: MA_MERGED_AT, masterApprovedCheckWaivers: verified });
+  // 照合結果が無い（ゲートが照合していない）
+  assert.throws(() => validateEvidence(maEvidence(), 'CMP-260101-0101', maOptions(checks, undefined)), /masterApprovedCheckWaivers/);
+  // 照合結果と申告の check run が違う
+  assert.throws(() => validateEvidence(maEvidence([maWaiver()]), 'CMP-260101-0101', maOptions(checks, verified)), /masterApprovedCheckWaivers/);
+  // 申告の無い証拠は waived-master-approved を受け付けない
+  assert.throws(() => validateEvidence({ ...evidence, implementation: { pr: 4957, sha: MA_HEAD } }, 'CMP-260101-0101', maOptions(checks, verified)), /失敗・未完了check/);
+  // 例外を使っても success が別に1つ以上必要
+  const onlyWaived = checks.filter(value => value !== 'success');
+  assert.throws(() => validateEvidence(maEvidence(), 'CMP-260101-0101', maOptions(onlyWaived, verified)), /失敗・未完了check/);
+});
+
+test('CMP-261126-2156 MA-10: ゲートの workflow は申告があるときだけ run・jobs・修正PR・比較を API で取得し、照合結果を要約と検証へ渡す', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/task-list-pr-gate.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /const declaredMasterApprovedWaivers = evidenceObjects\.find\(other => other\.implementation\?\.pr === prNumber && other\.implementation\?\.masterApprovedCheckWaivers !== undefined\)/);
+  assert.match(workflow, /masterApprovedCheckWaivers = await trustedValidator\.verifyMasterApprovedCheckWaivers\(\{/);
+  assert.match(workflow, /github\.rest\.repos\.compareCommitsWithBasehead\(\{ owner, repo, basehead: `\$\{base\}\.\.\.\$\{head\}` \}\)/);
+  assert.match(workflow, /getPull: async pull_number => \(await github\.rest\.pulls\.get\(\{ owner, repo, pull_number \}\)\)\.data/);
+  assert.match(workflow, /trustedValidator\.summarizeImplementationChecks\(\{ checkRuns, statuses, mergedAt: implementationPr\.merged_at, waivedFailures, supersededTaskListGateChecks, waivedTaskListGateFailure, masterApprovedCheckWaivers \}\)/);
+  assert.match(workflow, /\n {20}masterApprovedCheckWaivers,\n/);
+});
+
+test('CMP-261126-2156 MA-11: 正本に使ってよい場面と書き方を記載している', () => {
+  const doc = readFileSync(new URL('../docs/development/completion-evidence.md', import.meta.url), 'utf8');
+  assert.match(doc, /### マスター裁可の例外（`masterApprovedCheckWaivers`/);
+  for (const key of ['checkRunId', 'failedRunId', 'failedRunUrl', 'fixPr', 'fixCommitSha', 'mainSuccessRunId', 'approvedDate', 'approvalQuote', 'waived-master-approved']) {
+    assert.ok(doc.includes(`\`${key}\``), key);
+  }
+});
