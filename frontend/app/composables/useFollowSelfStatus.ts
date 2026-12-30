@@ -36,13 +36,19 @@ export function useFollowSelfStatus(api: FollowStatusApi) {
   const followStatus = ref<FollowUiStatus>('UNKNOWN')
   const followLoading = ref(false)
   /**
-   * AC-9: フォロー解除は成功したが権限（roleName）の再取得が失敗したときに立てるフラグ。
+   * AC-9: サポーターの登録・解除は成功したが権限（roleName）の再取得が失敗したときに立てるフラグ。
    * `useRoleAccess.loadPermissions` は失敗時 `roleName=null` を返すため、これを検証なしに
    * 「未所属確定」として扱うと、実際には同期が取れていない状態を誤って確定させてしまう。
    * このフラグが立っている間はヘッダ側で「フォローする」等の操作ボタンを出さず、
    * 権限再取得のみ再試行できる手段を出す。
    */
   const followPermissionSyncError = ref(false)
+  /**
+   * 登録後（と、権限だけの再試行）の権限の取り直しの最中か。シェルはこの間、本文を読み込み表示へ戻さない
+   * （戻すと子ページが作り直され、公開ページで入力中の内容が消える。CMP-261226-0029 A-13）。
+   * 解除は対象にしない: 権限を失った後の本文は、従来どおり作り直して見えてよいものだけを取り直す。
+   */
+  const followPermissionReloading = ref(false)
 
   /**
    * 世代管理は2本立て（CMP-261001-0835 検分修繕2）。
@@ -72,6 +78,7 @@ export function useFollowSelfStatus(api: FollowStatusApi) {
     followStatus.value = 'UNKNOWN'
     followLoading.value = false
     followPermissionSyncError.value = false
+    followPermissionReloading.value = false
   }
 
   /** 呼び出し側が resetForScope を経ずに別スコープを渡した場合の安全網。 */
@@ -107,8 +114,16 @@ export function useFollowSelfStatus(api: FollowStatusApi) {
    * follow 自体が成功していれば、その後の status GET が失敗してもこの戻り値は真のまま
    * （変更は成立しているため。status GET 失敗は別エラーとして扱い、「サポーター申請」の
    * 失敗としては通知しない）。
+   *
+   * 登録後は権限を取り直し、再読み込みなしでメニューを出す（CMP-261226-0029 A-13）。承認待ち（PENDING）と
+   * 分かったときだけは取り直さない（ロールは変わらない。取り直して失敗すると、権限が空になるうえ無関係な
+   * エラーを出す）。状態が分からないとき（status GET の失敗）は、登録は済んでいるので取り直す。
+   * 権限の再取得の失敗は登録の失敗として扱わず、`followPermissionSyncError` を立てて再試行できるようにする。
    */
-  async function applySupporter(scopeId: string): Promise<boolean> {
+  async function applySupporter(
+    scopeId: string,
+    reloadPermissions: () => Promise<PermissionReloadResult>,
+  ): Promise<boolean> {
     ensureScope(scopeId)
     const gen = scopeGen
     followLoading.value = true
@@ -117,9 +132,12 @@ export function useFollowSelfStatus(api: FollowStatusApi) {
       if (gen !== scopeGen) return false
       // 申請前に飛ばした古い GET の結果で申請後の状態を巻き戻さない。
       const seq = ++getSeq
+      followPermissionSyncError.value = false
+      let pending = false
       try {
         const res = await api.getStatus(scopeId)
         if (gen !== scopeGen) return false
+        pending = res.data.status === 'PENDING'
         // 申請後にさらに新しい GET が始まっていればそちらが新しい状態を反映する。
         if (seq === getSeq) followStatus.value = res.data.status
         notification.success(
@@ -135,6 +153,8 @@ export function useFollowSelfStatus(api: FollowStatusApi) {
           notification.success(t('common.scopeShell.supporter_applied'))
         }
       }
+      if (gen !== scopeGen) return false
+      if (!pending) await syncPermissions(reloadPermissions)
       return gen === scopeGen
     }
     catch (error) {
@@ -195,13 +215,15 @@ export function useFollowSelfStatus(api: FollowStatusApi) {
     }
   }
 
-  /** AC-9 の再試行導線: 権限再取得のみをやり直す。 */
-  async function retryFollowPermissionSync(
+  /** 権限だけを裏で取り直す。登録後と、AC-9 の再試行導線で使う。待つ間に別スコープへ移っていたら何も反映しない。 */
+  async function syncPermissions(
     reloadPermissions: () => Promise<PermissionReloadResult>,
   ) {
     const gen = scopeGen
+    followPermissionReloading.value = true
     const result = await reloadPermissions()
     if (gen !== scopeGen) return
+    followPermissionReloading.value = false
     followPermissionSyncError.value = !result.ok
     if (!result.ok) {
       notification.error(
@@ -215,10 +237,11 @@ export function useFollowSelfStatus(api: FollowStatusApi) {
     followStatus,
     followLoading,
     followPermissionSyncError,
+    followPermissionReloading,
     resetForScope,
     fetchFollowStatus,
     applySupporter,
     cancelSupporter,
-    retryFollowPermissionSync,
+    retryFollowPermissionSync: syncPermissions,
   }
 }

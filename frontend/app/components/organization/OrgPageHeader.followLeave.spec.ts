@@ -247,4 +247,12 @@ describe('OrgPageHeader フォロー解除・退出（CMP-261001-0835）', () =>
     await retry.trigger('click')
     expect(wrapper.emitted('retryFollowPermissionSync')).toHaveLength(1)
   })
+
+  // CMP-261226-0029 A-13: 登録直後の権限の取り直しの失敗。シェルはこの間 ScopeMenuLoadError を隠すので、ヘッダーが必ず出す。
+  it.each(['APPROVED', 'ERROR'] as const)('A-13: 登録後の同期失敗中は followStatus=%s でも、同期エラー＋再試行を出す', async (followStatus) => {
+    const wrapper = await mountHeader({ roleName: null, followStatus, supporterEnabled: true, followPermissionSyncError: true })
+    expect(wrapper.find('[data-testid="follow-permission-sync-error"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="follow-permission-sync-retry-button"]').trigger('click')
+    expect(wrapper.emitted('retryFollowPermissionSync')).toHaveLength(1)
+  })
 })

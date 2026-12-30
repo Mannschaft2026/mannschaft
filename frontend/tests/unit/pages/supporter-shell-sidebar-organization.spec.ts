@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   role: { ref: null as unknown as Ref<string | null> },
   loadFailed: { ref: null as unknown as Ref<boolean> },
   followSyncError: { ref: null as unknown as Ref<boolean> },
+  roleLoading: { ref: null as unknown as Ref<boolean> },
+  followReloading: { ref: null as unknown as Ref<boolean> },
   loadError: { value: undefined as unknown },
   loadPermissions: vi.fn(),
   gateOpen: { value: true },
@@ -65,7 +67,7 @@ mockNuxtImport('useRoleAccess', () => () => ({
   roleLoadFailed: mocks.loadFailed.ref,
   roleLoadError: computed(() => mocks.loadFailed.ref.value ? mocks.loadError.value : undefined),
   permissions: ref([]),
-  loading: ref(false),
+  loading: mocks.roleLoading.ref,
   isAdmin: computed(() => mocks.role.ref.value === 'ADMIN'),
   isScopeAdmin: computed(() => mocks.role.ref.value === 'ADMIN'),
   canGrantAdminOnlyPermissions: ref(false),
@@ -87,6 +89,7 @@ mockNuxtImport('useScopeFollowWiring', () => () => ({
   followStatus: ref('NONE'),
   followLoading: ref(false),
   followPermissionSyncError: mocks.followSyncError.ref,
+  followPermissionReloading: mocks.followReloading.ref,
   showCancelSupporterConfirm: ref(false),
   fetchFollowStatus: vi.fn(),
 }))
@@ -140,6 +143,8 @@ beforeEach(() => {
   mocks.role.ref = ref<string | null>('SUPPORTER')
   mocks.loadFailed.ref = ref(false)
   mocks.followSyncError.ref = ref(false)
+  mocks.roleLoading.ref = ref(false)
+  mocks.followReloading.ref = ref(false)
   mocks.loadPermissions.mockResolvedValue({ ok: true })
   mocks.gateOpen.value = true
 })
@@ -207,5 +212,23 @@ describe('CMP-261226-0029: トップなどの枠のメニュー', () => {
     mocks.followSyncError.ref.value = false
     await settle()
     expect(wrapper.find('[data-testid="scope-menu-load-error"]').exists()).toBe(true)
+  })
+
+  it('A-13: 登録直後に裏で権限を取り直す間は本文を作り直さない（入力中の内容を消さない）。ほかの取り直しは従来どおり読み込み表示', async () => {
+    const wrapper = await mounted(null)
+    const page = wrapper.get('nuxt-page-stub').element
+    mocks.followReloading.ref.value = true
+    mocks.roleLoading.ref.value = true
+    await settle()
+    expect(wrapper.find('loading-bounce-stub').exists()).toBe(false)
+    mocks.role.ref.value = 'SUPPORTER'
+    mocks.roleLoading.ref.value = false
+    mocks.followReloading.ref.value = false
+    await settle()
+    expect(captured.showSidebar).toBe(true)
+    expect(wrapper.get('nuxt-page-stub').element).toBe(page)
+    mocks.roleLoading.ref.value = true
+    await settle()
+    expect(wrapper.find('loading-bounce-stub').exists()).toBe(true)
   })
 })

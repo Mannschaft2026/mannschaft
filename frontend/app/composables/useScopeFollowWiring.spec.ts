@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FollowStatusApi } from './useFollowSelfStatus'
 
@@ -55,7 +55,7 @@ function setup(followApi: FollowStatusApi) {
   const wiring = useScopeFollowWiring({
     scopeSlug: slug,
     api: followApi,
-    roleAccess: { roleName: roleAccess.roleName, loadPermissions: loadPermissionsSpy },
+    roleAccess: { roleName: roleAccess.roleName, roleLoadFailed: roleAccess.roleLoadFailed, loadPermissions: loadPermissionsSpy },
     // 先行リリースの閉鎖は開（従来の期待を保つ。閉鎖中は useScopeFollowWiring.closure.spec.ts）。
     extendedScopeOpen: ref(true),
   })
@@ -220,6 +220,116 @@ describe('useScopeFollowWiring（シェルページのフォロー結線）', ()
 
     expect(wiring.showCancelSupporterConfirm.value).toBe(true)
   })
+
+  // CMP-261226-0029 A-13: サポーターになった直後に、再読み込みなしでメニュー（roleName で出し分ける）を出す。
+  describe('サポーターになった直後の権限の取り直し（A-13）', () => {
+    it('APPROVED になったら権限を取り直し、roleName が SUPPORTER になる', async () => {
+      apiMock.mockResolvedValueOnce(perms(null)).mockResolvedValueOnce(perms('SUPPORTER'))
+      const { roleAccess, loadPermissionsSpy, wiring } = setup(makeFollowApi())
+      await roleAccess.loadPermissions()
+      expect(roleAccess.roleName.value).toBeNull()
+
+      await wiring.applySupporter()
+
+      expect(loadPermissionsSpy).toHaveBeenCalledTimes(1)
+      expect(roleAccess.roleName.value).toBe('SUPPORTER')
+      expect(wiring.followPermissionSyncError.value).toBe(false)
+    })
+
+    it('権限の取り直しが失敗しても登録は成功扱いで、同期失敗を立て、再試行は権限だけを取り直す', async () => {
+      apiMock.mockRejectedValueOnce(new Error('503')).mockResolvedValueOnce(perms('SUPPORTER'))
+      const followApi = makeFollowApi()
+      const { roleAccess, loadPermissionsSpy, wiring } = setup(followApi)
+
+      await wiring.applySupporter()
+
+      expect(wiring.followStatus.value).toBe('APPROVED')
+      expect(notificationSuccessMock).toHaveBeenCalledWith('common.scopeShell.supporter_registered')
+      expect(handleApiErrorMock).not.toHaveBeenCalled()
+      expect(wiring.followPermissionSyncError.value).toBe(true)
+      expect(notificationErrorMock).toHaveBeenCalledTimes(1)
+      expect(wiring.followLoading.value).toBe(false)
+
+      await wiring.retryFollowPermissionSync()
+
+      expect(wiring.followPermissionSyncError.value).toBe(false)
+      expect(roleAccess.roleName.value).toBe('SUPPORTER')
+      expect(loadPermissionsSpy).toHaveBeenCalledTimes(2)
+      expect(followApi.follow).toHaveBeenCalledTimes(1)
+    })
+
+    it('状態の取得だけが失敗したときも、登録は済んでいるので権限を取り直す', async () => {
+      apiMock.mockResolvedValue(perms('SUPPORTER'))
+      const { roleAccess, wiring } = setup(makeFollowApi({ getStatus: vi.fn().mockRejectedValue(new Error('boom')) }))
+
+      await wiring.applySupporter()
+
+      expect(roleAccess.roleName.value).toBe('SUPPORTER')
+    })
+
+    it('承認待ち（PENDING）ではロールが変わらないので、権限を取り直さない', async () => {
+      const { loadPermissionsSpy, wiring } = setup(makeFollowApi({ getStatus: vi.fn().mockResolvedValue({ data: { status: 'PENDING' } }) }))
+
+      await wiring.applySupporter()
+
+      expect(wiring.followStatus.value).toBe('PENDING')
+      expect(loadPermissionsSpy).not.toHaveBeenCalled()
+    })
+
+    it('follow が失敗したら権限を取り直さない', async () => {
+      const { loadPermissionsSpy, wiring } = setup(makeFollowApi({ follow: vi.fn().mockRejectedValue(new Error('boom')) }))
+
+      await wiring.applySupporter()
+
+      expect(loadPermissionsSpy).not.toHaveBeenCalled()
+      expect(wiring.followPermissionSyncError.value).toBe(false)
+    })
+
+    it('権限を取り直している間に別スコープへ移ったら、A の失敗を B へ反映しない', async () => {
+      const permsA = deferred<ReturnType<typeof perms>>()
+      apiMock.mockImplementation((url: string) =>
+        url.includes('/team-a/') ? permsA.promise : Promise.resolve(perms('MEMBER')))
+      const { slug, roleAccess, loadPermissionsSpy, wiring } = setup(makeFollowApi())
+
+      const applying = wiring.applySupporter()
+      await vi.waitFor(() => expect(loadPermissionsSpy).toHaveBeenCalledTimes(1))
+      slug.value = 'team-b'
+      expect(wiring.followPermissionReloading.value).toBe(false)
+      await vi.waitFor(() => expect(roleAccess.roleName.value).toBe('MEMBER'))
+      permsA.reject(new Error('A failed late'))
+      await applying
+
+      expect(roleAccess.roleName.value).toBe('MEMBER')
+      expect(wiring.followStatus.value).toBe('UNKNOWN')
+      expect(wiring.followPermissionSyncError.value).toBe(false)
+      expect(notificationErrorMock).not.toHaveBeenCalled()
+    })
+
+    it('取り直している間だけ「裏で取り直し中」を立てる（シェルが本文を読み込み表示へ戻さないため）', async () => {
+      const pending = deferred<ReturnType<typeof perms>>()
+      apiMock.mockReturnValue(pending.promise)
+      const { wiring } = setup(makeFollowApi())
+
+      const applying = wiring.applySupporter()
+      await vi.waitFor(() => expect(wiring.followPermissionReloading.value).toBe(true))
+      pending.resolve(perms('SUPPORTER'))
+      await applying
+
+      expect(wiring.followPermissionReloading.value).toBe(false)
+    })
+
+    it('ほかの再試行で権限の取得が成功したら、残っていた同期失敗を消す', async () => {
+      apiMock.mockRejectedValueOnce(new Error('503')).mockResolvedValueOnce(perms('SUPPORTER'))
+      const { roleAccess, wiring } = setup(makeFollowApi())
+      await wiring.applySupporter()
+      expect(wiring.followPermissionSyncError.value).toBe(true)
+
+      await roleAccess.loadPermissions()
+      await nextTick()
+
+      expect(wiring.followPermissionSyncError.value).toBe(false)
+    })
+  })
 })
 
 /**
@@ -234,7 +344,7 @@ describe.each([
 
   it('useScopeFollowWiring に slug と実物の roleName/loadPermissions を渡している', () => {
     expect(source).toMatch(new RegExp(`useScopeFollowWiring\\(\\{\\s*scopeSlug: ${slugName},`))
-    expect(source).toContain('roleAccess: { roleName, loadPermissions },')
+    expect(source).toContain('roleAccess: { roleName, roleLoadFailed, loadPermissions },')
     // 先行リリース A4-2 T5: 閉鎖判定を渡し、閉鎖中はフォロー API を呼ばない。
     expect(source).toContain('extendedScopeOpen: useExtendedScopeOpen(),')
   })

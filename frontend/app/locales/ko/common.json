@@ -2174,7 +2174,7 @@
       "join_request_applied": "가입 신청을 보냈습니다",
       "follow_fetch_error": "팔로우 상태를 가져올 수 없습니다",
       "follow_permission_sync_error_title": "권한 정보 갱신에 실패했습니다",
-      "follow_permission_sync_error_body": "팔로우 해제는 완료되었지만 권한 정보 재취득에 실패했습니다. 다시 시도해 주세요."
+      "follow_permission_sync_error_body": "변경은 완료되었지만 권한 정보를 갱신하지 못했습니다. 다시 시도해 주세요."
     },
     "unsavedChanges": {
       "title": "저장되지 않은 변경 사항",

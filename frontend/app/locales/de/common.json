@@ -2174,7 +2174,7 @@
       "join_request_applied": "Beitrittsanfrage gesendet",
       "follow_fetch_error": "Follow-Status konnte nicht abgerufen werden",
       "follow_permission_sync_error_title": "Aktualisierung der Berechtigungen fehlgeschlagen",
-      "follow_permission_sync_error_body": "Du folgst nicht mehr, aber die Aktualisierung deiner Berechtigungen ist fehlgeschlagen. Bitte versuche es erneut."
+      "follow_permission_sync_error_body": "Die Änderung wurde gespeichert, aber die Aktualisierung deiner Berechtigungen ist fehlgeschlagen. Bitte versuche es erneut."
     },
     "unsavedChanges": {
       "title": "Ungespeicherte Änderungen",

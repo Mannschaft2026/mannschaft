@@ -2178,7 +2178,7 @@
       "join_request_applied": "参加申請を送信しました",
       "follow_fetch_error": "フォロー状態を取得できませんでした",
       "follow_permission_sync_error_title": "権限情報の更新に失敗しました",
-      "follow_permission_sync_error_body": "フォロー解除は完了しましたが、権限情報の再取得に失敗しました。再試行してください。"
+      "follow_permission_sync_error_body": "変更は完了しましたが、権限情報の更新に失敗しました。再試行してください。"
     },
     "unsavedChanges": {
       "title": "未保存の変更",
