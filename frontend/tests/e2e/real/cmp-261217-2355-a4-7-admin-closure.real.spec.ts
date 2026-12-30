@@ -266,14 +266,19 @@ async function readClosureFlag(browser: Browser): Promise<boolean> {
   })
 }
 
-/** 閉鎖キーを切り替え、FE サーバーの閉鎖判定（5 秒 TTL）が追従するまで待つ（範囲外ページ /pricing が開放 200・閉鎖 404）。 */
-async function setClosureOpen(browser: Browser, isOpen: boolean): Promise<void> {
+/** 閉鎖キーを BE の管理 API だけで切り替える（FE の追従は待たない。後始末用: FE が止まっていても BE の状態は戻す）。 */
+async function putClosureFlag(browser: Browser, isOpen: boolean): Promise<void> {
   await withApi(browser, OPERATOR, async (req) => {
     const res = await req.put(`${API}/api/v1/system-admin/feature-flags/${CLOSURE_KEY}`, {
       data: { isEnabled: isOpen },
     })
     expect(res.status(), `${CLOSURE_KEY} を ${isOpen} に更新`).toBe(200)
   })
+}
+
+/** 閉鎖キーを切り替え、FE サーバーの閉鎖判定（5 秒 TTL）が追従するまで待つ（範囲外ページ /pricing が開放 200・閉鎖 404）。 */
+async function setClosureOpen(browser: Browser, isOpen: boolean): Promise<void> {
+  await putClosureFlag(browser, isOpen)
   const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } })
   try {
     await expect
@@ -454,6 +459,7 @@ test.beforeAll(async ({ browser }) => {
 })
 
 test.afterAll(async ({ browser }) => {
+  // setClosureOpen は BE の閉鎖キーを先に戻してから FE の追従を待つ（FE が止まっていても BE は戻る）。後続の spec のため追従まで待つ
   if (originalClosure !== undefined) await setClosureOpen(browser, originalClosure)
 })
 
@@ -1123,11 +1129,15 @@ test('A47R-17 閉鎖中: 活動記録の添付は活動記録の口で一覧を�
     })
     await withApi(browser, OTHER, async (req) => {
       const res = await req.get(`${API}/api/v1/activities/${ACTIVITY_ID}/attachments`)
-      expect([403, 404], '他テナント: 添付の一覧の直送は拒否').toContain(res.status())
+      // 活動記録の閲覧認可（requireReadableAttachments）で拒否されること。ダウンロード URL は、権限のある利用者でも
+      // この環境ではストレージの前提不足で 404 FILE_SHARING_002 になるので、404 を合格にせず 403 COMMON_002 だけを認める
+      expect(res.status(), '他テナント: 添付の一覧の直送は拒否').toBe(403)
+      expect(await errorCode(res)).toBe('COMMON_002')
       const dl = await req.get(
         `${API}/api/v1/activities/${ACTIVITY_ID}/attachments/${fixture.fileIds[0]}/download-url`,
       )
-      expect([403, 404], '他テナント: ダウンロード URL の直送は拒否').toContain(dl.status())
+      expect(dl.status(), '他テナント: ダウンロード URL の直送は活動記録の認可で拒否').toBe(403)
+      expect(await errorCode(dl)).toBe('COMMON_002')
     })
   } finally {
     removeAttachmentFixture(fixture)
@@ -1143,7 +1153,8 @@ test.describe('権限グループの閉鎖をまたぐ操作（AC-8・AC-15・AC
 
   test.afterAll(async ({ browser }) => {
     // 後始末: 作った権限グループの割当を外して削除する（念のため開放中に行う。閉鎖キーはファイル末尾の afterAll が戻す）。
-    await setClosureOpen(browser, true)
+    // 判定は BE が閉鎖キーから行うので、FE の追従は待たない（FE が止まっていても後始末を最後まで行う）
+    await putClosureFlag(browser, true)
     await withApi(browser, ADMIN, async (req) => {
       const ids = await memberGroupIds(req, MEMBER_USER_ID)
       for (const g of await ownGroups(req)) createdGroupIds.add(g.id)
@@ -1804,7 +1815,26 @@ test.describe('横断検索の範囲外の種別（ファイル共有。T14）',
 
         // ?type=FILE の直打ち: FILE で検索せず、ファイルの結果もタブも出ない
         searchQueries.length = 0
+        // 閉鎖中の ?type=FILE は種別なし（全種別）の検索になる。その検索が成功して概要ビューを描いたことを先に確かめる
+        const overview = page.waitForResponse((r) => {
+          const u = new URL(r.url())
+          return (
+            u.pathname === '/api/v1/search' &&
+            u.searchParams.get('q') === SEARCH_WORD &&
+            !u.searchParams.has('type')
+          )
+        })
         await open(page, `/search?q=${SEARCH_WORD}&type=FILE`)
+        const overviewRes = await overview
+        expect(overviewRes.status(), `${account.label}: 直打ちで種別なしの検索が通る`).toBe(200)
+        expect(
+          ((await overviewRes.json()) as { meta: { viewMode: string } }).meta.viewMode,
+          `${account.label}: 直打ちの検索は概要ビュー`,
+        ).toBe('OVERVIEW')
+        await expect(
+          page.getByTestId('global-search-tab-ALL'),
+          `${account.label}: 直打ちでも検索結果の種別タブ（すべて）が出る`,
+        ).toBeVisible()
         await page.waitForLoadState('networkidle')
         await expect(
           page.getByTestId('global-search-tab-FILE'),
