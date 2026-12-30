@@ -102,7 +102,7 @@ jobs:
           # パスワードポリシー（8文字以上・小文字/数字/記号の3種）を満たす。値は実行ごとにランダム。
           words=(bear cat duck fish tree sky sun rain star wind kite cake mint tea park desk map hat cup pen bus ship deer wave sand nest dart bike gate rice grape peach berry tiger zebra)
           pick() { echo "${words[$(( $(od -An -N2 -tu2 /dev/urandom) % ${#words[@]} ))]}"; }
-          digits="$(tr -dc '2-9' < /dev/urandom | head -c 4)"
+          digits=''; for _ in 1 2 3 4; do digits="${digits}$(( $(od -An -N2 -tu2 /dev/urandom) % 8 + 2 ))"; done
           w1="$(pick)"; w2="$(pick)"; while [ "$w2" = "$w1" ]; do w2="$(pick)"; done
           user_pw="${w1}-${w2}-${digits}"
           op_a_pw="Zb-$(gen 14)-8r"; op_b_pw="Zb-$(gen 14)-9s"
