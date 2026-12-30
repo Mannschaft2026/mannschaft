@@ -12,19 +12,28 @@ import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.chat.repository.ChatMessageAttachmentRepository;
 import com.mannschaft.app.chat.repository.ChatMessageBookmarkRepository;
 import com.mannschaft.app.chat.repository.ChatMessageRepository;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
 import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
+import com.mannschaft.app.common.storage.acl.StorageAclMode;
+import com.mannschaft.app.common.storage.acl.StorageAclRepository;
 import com.mannschaft.app.common.storage.acl.StorageAclScope;
+import com.mannschaft.app.common.storage.acl.StorageAclScopeType;
 import com.mannschaft.app.common.storage.acl.StorageAclService;
+import com.mannschaft.app.common.storage.acl.StorageAclStatus;
 import com.mannschaft.app.common.storage.quota.entity.StoragePlanEntity;
 import com.mannschaft.app.common.storage.quota.repository.StoragePlanRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.organization.entity.OrganizationEntity;
+import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
+import com.mannschaft.app.team.service.TeamService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -33,28 +42,42 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -149,6 +172,18 @@ class ChatAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private StorageAclRepository storageAclRepository;
+
+    @Autowired
+    private TeamService teamService;
+
+    @Autowired
+    private OrganizationService organizationService;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     /**
      * オブジェクトストレージへの署名 URL 発行はテスト環境の外にあるため、決定的な値を返すモックに差し替える。
@@ -948,10 +983,6 @@ class ChatAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                             .content(iconRequestJson()))
                     .andExpect(status().isOk());
         }
-
-        private String iconRequestJson() {
-            return "{\"file_name\":\"icon.png\",\"content_type\":\"image/png\",\"file_size\":1024}";
-        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -1148,13 +1179,6 @@ class ChatAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                             .content(uploadRequestJson(teamChannelId)))
                     .andExpect(status().isOk());
         }
-
-        private String uploadRequestJson(Long channelId) {
-            return "{\"channelId\":" + channelId
-                    + ",\"fileName\":\"shiryou.pdf\""
-                    + ",\"contentType\":\"application/pdf\""
-                    + ",\"fileSize\":1024}";
-        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -1241,6 +1265,208 @@ class ChatAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                 .isDefault(true)
                 .sortOrder((short) 1)
                 .build());
+    }
+
+    private static String iconRequestJson() {
+        return "{\"file_name\":\"icon.png\",\"content_type\":\"image/png\",\"file_size\":1024}";
+    }
+
+    private static String uploadRequestJson(Long channelId) {
+        return "{\"channelId\":" + channelId
+                + ",\"fileName\":\"shiryou.pdf\""
+                + ",\"contentType\":\"application/pdf\""
+                + ",\"fileSize\":1024}";
+    }
+
+    private enum UploadKind {
+        ATTACHMENT("application/pdf"),
+        ICON("image/png");
+
+        private final String contentType;
+
+        UploadKind(String contentType) {
+            this.contentType = contentType;
+        }
+
+        MockHttpServletRequestBuilder request(Long channelId) {
+            return switch (this) {
+                case ATTACHMENT -> post("/api/v1/chat/files/upload-url").content(uploadRequestJson(channelId));
+                case ICON -> post("/api/v1/chat/channels/{channelId}/icon/upload-url", channelId)
+                        .content(iconRequestJson());
+            };
+        }
+    }
+
+    private record UploadRace(ScopeLifecycleKind kind, Long parent, String slug, Long owner, Long channel) {
+        String parentTable() {
+            return kind == ScopeLifecycleKind.TEAM ? "teams" : "organizations";
+        }
+
+        String parentColumn() {
+            return kind == ScopeLifecycleKind.TEAM ? "team_id" : "organization_id";
+        }
+
+        String key() {
+            return "chat/" + kind.name() + "/" + parent + "/" + slug + "/upload";
+        }
+
+        String url() {
+            return "https://storage.test.invalid/upload/" + key();
+        }
+    }
+
+    private static Stream<Arguments> uploadsByScope() {
+        return Stream.of(ScopeLifecycleKind.values())
+                .flatMap(kind -> Stream.of(UploadKind.values()).map(upload -> Arguments.of(kind, upload)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("uploadsByScope")
+    @DisplayName("署名中に親削除が先に確定すると URL を返さず PENDING ACL を登録しない")
+    void uploadLifecycle_deletionFirst(ScopeLifecycleKind kind, UploadKind upload) throws Exception {
+        TestTransaction.end();
+        var fixture = commitUploadRace(kind);
+        try {
+            stubRaceSigner(fixture, () -> deleteUploadParent(fixture));
+
+            var response = runUploadRace(fixture, upload);
+            var body = objectMapper.readTree(response.getContentAsString(StandardCharsets.UTF_8));
+            assertThat(deletedUploadParents(fixture)).isEqualTo(1L);
+            assertThat(response.getStatus()).isEqualTo(404);
+            assertThat(body.path("error").path("code").asText()).isEqualTo("CHAT_001");
+            assertThat(body.path("data").isMissingNode() || body.path("data").isNull()).isTrue();
+            assertThat(storageAclRepository.findByFileKey(fixture.key())).isEmpty();
+        } finally {
+            cleanupUploadRace(fixture);
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("uploadsByScope")
+    @DisplayName("PENDING ACL 登録が先なら親削除は同じ共通ロックで登録確定を待つ")
+    void uploadLifecycle_registrationFirst(ScopeLifecycleKind kind, UploadKind upload) throws Exception {
+        TestTransaction.end();
+        var fixture = commitUploadRace(kind);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            stubRaceSigner(fixture, () -> {});
+
+            var response = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor, transactionManager, em,
+                    sql -> sql.stripLeading().startsWith("insert into storage_acls"),
+                    () -> runUploadRace(fixture, upload), () -> deleteUploadParent(fixture));
+
+            assertThat(response.getStatus()).isEqualTo(200);
+            var data = objectMapper.readTree(response.getContentAsString(StandardCharsets.UTF_8)).path("data");
+            assertThat(data.path("uploadUrl").asText()).isEqualTo(fixture.url());
+            assertThat(data.path("fileKey").asText()).isEqualTo(fixture.key());
+            assertThat(deletedUploadParents(fixture)).isEqualTo(1L);
+            var acl = storageAclRepository.findByFileKey(fixture.key()).orElseThrow();
+            assertThat(acl.getStatus()).isEqualTo(StorageAclStatus.PENDING);
+            assertThat(acl.getAclMode()).isEqualTo(StorageAclMode.CONTENT_BOUND);
+            assertThat(acl.getOwnerId()).isEqualTo(fixture.owner());
+            assertThat(acl.getScopeType()).isEqualTo(StorageAclScopeType.valueOf(kind.name()));
+            assertThat(acl.getScopeKey()).isEqualTo(fixture.parent().toString());
+            assertThat(acl.getContentType()).isEqualTo(upload.contentType);
+            assertThat(acl.getParentContentReferenceType()).isEqualTo("CHAT_CHANNEL");
+            assertThat(acl.getParentContentReferenceKey()).isEqualTo(fixture.channel().toString());
+            assertThat(acl.getAttachmentBindingType()).isNull();
+            assertThat(acl.getAttachmentBindingKey()).isNull();
+        } finally {
+            cleanupUploadRace(fixture);
+        }
+    }
+
+    private UploadRace commitUploadRace(ScopeLifecycleKind kind) {
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            var slug = "upload-race-" + UUID.randomUUID().toString().substring(0, 16);
+            boolean team = kind == ScopeLifecycleKind.TEAM;
+            Long parent;
+            if (team) {
+                parent = TeamOrgFixtureHelper.insertTeam(em, slug, slug);
+            } else {
+                var organization = OrganizationEntity.builder().name(slug).slug(slug)
+                        .orgType(OrganizationEntity.OrgType.OTHER)
+                        .visibility(OrganizationEntity.Visibility.PUBLIC)
+                        .hierarchyVisibility(OrganizationEntity.HierarchyVisibility.NONE)
+                        .supporterEnabled(true).lifecycleStatus(OrganizationEntity.LifecycleStatus.ACTIVE).build();
+                em.persist(organization);
+                em.flush();
+                parent = organization.getId();
+            }
+            Long owner = insertUser(slug + "@example.com", "ANYONE");
+            MembershipTestHelper.insertMembership(em, owner, ScopeType.valueOf(kind.name()), parent, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, owner, "ADMIN", team ? parent : null, team ? null : parent);
+            Long channel = channelRepository.saveAndFlush(ChatChannelEntity.builder()
+                    .channelType(team ? ChannelType.TEAM_PUBLIC : ChannelType.ORG_PUBLIC)
+                    .teamId(team ? parent : null).organizationId(team ? null : parent)
+                    .name(slug).createdBy(owner).isPrivate(false).build()).getId();
+            saveMember(channel, owner, ChannelMemberRole.OWNER, 0);
+            return new UploadRace(kind, parent, slug, owner, channel);
+        });
+    }
+
+    private void stubRaceSigner(UploadRace fixture, Runnable duringSigning) {
+        doAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive())
+                    .as("署名処理中は DB トランザクションを持たない").isFalse();
+            String generatedKey = invocation.getArgument(0);
+            assertThat(generatedKey).startsWith("chat/" + fixture.kind().name() + "/" + fixture.parent() + "/");
+            duringSigning.run();
+            Duration ttl = invocation.getArgument(2);
+            return new PresignedUploadResult(fixture.url(), fixture.key(), ttl.toSeconds());
+        }).when(r2StorageService).generateUploadUrl(any(), any(), any());
+    }
+
+    private MockHttpServletResponse runUploadRace(UploadRace fixture, UploadKind upload) {
+        try {
+            setAuth(fixture.owner());
+            return mockMvc.perform(upload.request(fixture.channel()).contentType(MediaType.APPLICATION_JSON))
+                    .andReturn().getResponse();
+        } catch (Exception failure) {
+            throw new IllegalStateException(failure);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private void deleteUploadParent(UploadRace fixture) {
+        if (fixture.kind() == ScopeLifecycleKind.TEAM) {
+            teamService.deleteTeam(fixture.parent(), fixture.owner());
+        } else {
+            organizationService.deleteOrganization(fixture.parent(), fixture.owner());
+        }
+    }
+
+    private long deletedUploadParents(UploadRace fixture) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + fixture.parentTable()
+                        + " WHERE id = ? AND slug = ? AND deleted_at IS NOT NULL",
+                Long.class, fixture.parent(), fixture.slug());
+    }
+
+    private void cleanupUploadRace(UploadRace fixture) {
+        try {
+            if (deletedUploadParents(fixture) > 0) {
+                await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM audit_logs WHERE " + fixture.parentColumn() + " = ? AND event_type = ?",
+                        Long.class, fixture.parent(), fixture.kind().name() + "_DELETED")).isPositive());
+            }
+        } finally {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                jdbc.update("DELETE FROM storage_acls WHERE file_key = ?", fixture.key());
+                jdbc.update("DELETE FROM storage_subscriptions WHERE scope_type = ? AND scope_id = ?",
+                        fixture.kind().name(), fixture.parent());
+                jdbc.update("DELETE FROM chat_channel_members WHERE channel_id = ?", fixture.channel());
+                jdbc.update("DELETE FROM chat_channels WHERE id = ?", fixture.channel());
+                jdbc.update("DELETE FROM user_roles WHERE user_id = ? AND " + fixture.parentColumn() + " = ?",
+                        fixture.owner(), fixture.parent());
+                jdbc.update("DELETE FROM memberships WHERE user_id = ? AND scope_type = ? AND scope_id = ?",
+                        fixture.owner(), fixture.kind().name(), fixture.parent());
+                jdbc.update("DELETE FROM audit_logs WHERE " + fixture.parentColumn() + " = ?", fixture.parent());
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, fixture.kind().name(), fixture.parent());
+                jdbc.update("DELETE FROM " + fixture.parentTable() + " WHERE id = ? AND slug = ?",
+                        fixture.parent(), fixture.slug());
+                jdbc.update("DELETE FROM users WHERE id = ?", fixture.owner());
+            });
+        }
     }
 
     /** 署名 URL 発行が決定的な値を返すようにする（認可通過後に外部依存でステータスが揺れないようにする）。 */

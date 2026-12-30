@@ -95,7 +95,7 @@ function onClick() {
     @click="onClick"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
         <span
           class="rounded-full px-2 py-0.5 text-xs font-medium"
           :class="workTypeClass(pkg.workType)"
@@ -110,7 +110,7 @@ function onClick() {
         </span>
         <span
           v-if="pkg.category"
-          class="text-xs text-surface-500 dark:text-surface-400"
+          class="min-w-0 text-xs text-surface-500 [overflow-wrap:anywhere] dark:text-surface-400"
         >
           {{ pkg.category }}
         </span>
@@ -123,7 +123,7 @@ function onClick() {
       </span>
     </div>
 
-    <h3 class="mt-2 text-base font-semibold text-surface-900 dark:text-surface-100">
+    <h3 class="mt-2 text-base font-semibold text-surface-900 [overflow-wrap:anywhere] dark:text-surface-100">
       {{ pkg.title }}
     </h3>
 

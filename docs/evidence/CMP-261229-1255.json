@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261229-1255",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 6857,
+    "sha": "6fa5477b8c178f3899d6161d901d7011ff142265"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "実効台帳、担当、公開中PRの言及と申告を区別し、取得失敗を拒否する",
+      "tests": [
+        {
+          "name": "実効台帳、担当、公開中PRの言及と申告を区別し、取得失敗を拒否する",
+          "evidence": "scripts/task-list-audit.test.mjs"
+        },
+        {
+          "name": "差分と実行記録の照合",
+          "evidence": "docs/evidence/CMP-261229-1255-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "実装PR、head、CI、証拠の有無を照合し、自動で完了にしない",
+      "tests": [
+        {
+          "name": "実装PR、head、CI、証拠の有無を照合し、自動で完了にしない",
+          "evidence": "scripts/implementation-evidence.test.mjs"
+        },
+        {
+          "name": "差分と実行記録の照合",
+          "evidence": "docs/evidence/CMP-261229-1255-review.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52633892147
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-1255-review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "ローカルの台帳照合コマンドと試験・説明のみで、利用者向けの画面や API に変更がない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "ローカルの台帳照合コマンドと試験・説明のみで、利用者向けの画面や API に変更がない"
+    }
+  },
+  "regressions": []
+}

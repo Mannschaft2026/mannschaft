@@ -12,13 +12,17 @@ public record ChatChannelMutationScope(ChannelType channelType, Long teamId, Lon
         return new ChatChannelMutationScope(channel.getChannelType(), channel.getTeamId(), channel.getOrganizationId());
     }
 
-    /** TEAM/ORGチャンネルだけが今回の対象。DM・大会・イベント・村は既存契約を保つ。 */
+    /** チーム・組織の通常チャンネルとイベント専用チャンネルは親の論理削除と直列化する。 */
     public ScopeLifecycleKind lifecycleKind() {
         if (channelType == ChannelType.TEAM_PUBLIC || channelType == ChannelType.TEAM_PRIVATE) {
             return ScopeLifecycleKind.TEAM;
         }
         if (channelType == ChannelType.ORG_PUBLIC || channelType == ChannelType.ORG_PRIVATE) {
             return ScopeLifecycleKind.ORGANIZATION;
+        }
+        if (channelType == ChannelType.EVENT_CHAT) {
+            return teamId != null ? ScopeLifecycleKind.TEAM
+                    : organizationId != null ? ScopeLifecycleKind.ORGANIZATION : null;
         }
         return null;
     }
@@ -29,6 +33,9 @@ public record ChatChannelMutationScope(ChannelType channelType, Long teamId, Lon
     }
 
     public boolean hasValidParent() {
+        if (channelType == ChannelType.EVENT_CHAT) {
+            return (teamId == null) != (organizationId == null);
+        }
         return lifecycleKind() == null
                 || (lifecycleKind() == ScopeLifecycleKind.TEAM && teamId != null && organizationId == null)
                 || (lifecycleKind() == ScopeLifecycleKind.ORGANIZATION && organizationId != null && teamId == null);

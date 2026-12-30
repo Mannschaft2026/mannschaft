@@ -65,7 +65,7 @@ onMounted(() => {
         return
       }
       if (result.studentUserId !== id || result.attendanceDate !== selectedDate) {
-        throw new Error('子または日付に対応しない学校出欠の応答')
+        throw new Error('School attendance response does not match the child or date')
       }
 
       childName.value = child.careRecipientDisplayName
