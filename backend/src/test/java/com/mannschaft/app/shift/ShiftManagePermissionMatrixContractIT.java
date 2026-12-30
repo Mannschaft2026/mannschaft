@@ -192,6 +192,7 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
         C_ASSIGNMENT_RUN_VISUAL_REVIEW('c', 404, 404),
         D_REQUEST_UPDATE_OTHERS('d', 403, 404),
         D_REQUEST_DELETE_OTHERS('d', 403, 404),
+        // CMP-261224-1608: 交代の 2 つは主体で応答が分かれる（memberDeny(Op, Actor, boolean)。ここの 403 は使わない）。
         E_SWAP_RESOLVE('e', 403, 404),
         E_SWAP_CANCEL_OTHERS('e', 403, 404),
         F_CHANGE_REQUEST_REVIEW('f', 403, 404),
@@ -217,6 +218,26 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
             this.memberDeny = memberDeny;
             this.outsiderDeny = outsiderDeny;
         }
+    }
+
+    /**
+     * 同チームの非管理者（{@code actor}）が {@code op} を拒否されるときの status。
+     *
+     * <p>CMP-261224-1608（マスター裁定 Q1 A′・Q2 a・Q4）: 交代の承認/却下・他人の取消（{@code E_SWAP_*}）は、依頼を
+     * 管理者の形で閲覧できない人（一般メンバー・切替 OFF の権限なし DEPUTY・空の権限グループ・他チームでだけ権限のある DEPUTY・
+     * SUPPORTER・user_roles だけの元管理者）に不在の依頼と同じ 404 を返す。403 を残すのは閲覧切替 ON の権限なし DEPUTY と、
+     * 依頼者本人の承認/却下だけ（{@code acceptedSwapId} の申請者は MEMBER）。他の EP は従来どおり {@link Op#memberDeny}。</p>
+     *
+     * @param shiftViewToggle 閲覧切替（{@value #TOGGLE_SHIFT_VIEW}）が ON か
+     */
+    static int memberDeny(Op op, Actor actor, boolean shiftViewToggle) {
+        if (op != Op.E_SWAP_RESOLVE && op != Op.E_SWAP_CANCEL_OTHERS) {
+            return op.memberDeny;
+        }
+        if (op == Op.E_SWAP_RESOLVE && actor == Actor.MEMBER) {
+            return 403;
+        }
+        return actor == Actor.DEPUTY_WITHOUT && shiftViewToggle ? 403 : 404;
     }
 
     /** 閲覧系（切替の対象）。outsiderDeny = 非所属者への応答。 */
@@ -439,7 +460,7 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
     void AC2_権限なし副管理者は全操作を拒否され副作用なし(Actor actor, Op op) throws Exception {
         String before = fingerprint();
         MvcResult result = perform(actor, request(op));
-        assertStatus(result, op.memberDeny, actor + " × " + op);
+        assertStatus(result, memberDeny(op, actor, false), actor + " × " + op);
         assertThat(fingerprint()).as("拒否された %s × %s で DB が変わった", actor, op).isEqualTo(before);
     }
 
@@ -489,7 +510,7 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
         setToggles(true, true);
         String before = fingerprint();
         MvcResult result = perform(Actor.DEPUTY_WITHOUT, request(op));
-        assertStatus(result, op.memberDeny, "toggle-on × " + op);
+        assertStatus(result, memberDeny(op, Actor.DEPUTY_WITHOUT, true), "toggle-on × " + op);
         assertThat(fingerprint()).isEqualTo(before);
     }
 
@@ -660,7 +681,7 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
     @DisplayName("AC-6: MEMBER・SUPPORTER は全操作を拒否され副作用なし")
     void AC6_一般メンバーとサポーターは操作を拒否される(Actor actor, Op op) throws Exception {
         String before = fingerprint();
-        assertStatus(perform(actor, request(op)), op.memberDeny, actor + " × " + op);
+        assertStatus(perform(actor, request(op)), memberDeny(op, actor, false), actor + " × " + op);
         assertThat(fingerprint()).isEqualTo(before);
     }
 
@@ -751,10 +772,11 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
 
     @ParameterizedTest(name = "AC-10 {0}")
     @EnumSource(Op.class)
-    @DisplayName("AC-10: user_roles にだけ DEPUTY（MANAGE_SHIFTS 無し）がある所属者は拒否され、応答は 404 でなく所属者向け（run 系は 404）")
+    @DisplayName("AC-10: user_roles にだけ DEPUTY（MANAGE_SHIFTS 無し）がある所属者は拒否され、応答は 404 でなく所属者向け（run 系と、CMP-261224-1608 の交代の承認/却下・他人の取消は 404）")
     void AC10_userRolesのみの権限なし副管理者は所属者として拒否(Op op) throws Exception {
         String before = fingerprint();
-        assertStatus(perform(Actor.USER_ROLES_ONLY_DEPUTY, request(op)), op.memberDeny, "ur-only-deputy × " + op);
+        assertStatus(perform(Actor.USER_ROLES_ONLY_DEPUTY, request(op)), memberDeny(op, Actor.USER_ROLES_ONLY_DEPUTY, false),
+                "ur-only-deputy × " + op);
         assertThat(fingerprint()).isEqualTo(before);
     }
 
@@ -772,10 +794,11 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
 
     @ParameterizedTest(name = "AC-10 退会済みADMIN {0}")
     @EnumSource(Op.class)
-    @DisplayName("AC-10: 退会済み（user_roles にだけ ADMIN が残り在籍が無い）ADMIN は管理操作を拒否され、所属者向けの応答（run 系は 404）で、副作用が無い")
+    @DisplayName("AC-10: 退会済み（user_roles にだけ ADMIN が残り在籍が無い）ADMIN は管理操作を拒否され、所属者向けの応答（run 系と、CMP-261224-1608 の交代の承認/却下・他人の取消は 404）で、副作用が無い")
     void AC10_退会済みADMINは管理操作を拒否(Op op) throws Exception {
         String before = fingerprint();
-        assertStatus(perform(Actor.USER_ROLES_ONLY_ADMIN, request(op)), op.memberDeny, "ur-only-admin × " + op);
+        assertStatus(perform(Actor.USER_ROLES_ONLY_ADMIN, request(op)), memberDeny(op, Actor.USER_ROLES_ONLY_ADMIN, false),
+                "ur-only-admin × " + op);
         assertThat(fingerprint()).isEqualTo(before);
     }
 

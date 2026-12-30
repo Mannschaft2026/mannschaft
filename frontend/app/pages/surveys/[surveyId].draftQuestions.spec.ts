@@ -67,6 +67,7 @@ mockNuxtImport('useErrorHandler', () => () => ({
 }))
 mockNuxtImport('useConfirmDialog', () => () => ({ confirmAction: vi.fn() }))
 mockNuxtImport('useAuthStore', () => () => ({ currentUser: { id: 1 }, user: { id: 1 } }))
+mockNuxtImport('useSupportAccessStore', () => () => ({ isActive: false }))
 mockNuxtImport('useTeamApi', () => () => ({
   getTeam: vi.fn().mockResolvedValue({ data: { basicInfo: { name: 'テストチーム' } } }),
 }))

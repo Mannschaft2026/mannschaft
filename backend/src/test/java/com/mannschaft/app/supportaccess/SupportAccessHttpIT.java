@@ -37,7 +37,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * <p>S1（無効・取消直後は 403）、S2（未開始は 403）、S3（書込は 003・DB 不変）、S4（/me/support-access・
  * /system-admin は代理中 GET でも 004）、S5（本人の視点・本人の状態ゲート）、S6（他の運営者は 404・DENIED 記録）、
- * S8（理由必須）、S9（再認証なしは許可不可）、S10（閲覧記録）、S13（旧ヘッダー 400）。</p>
+ * S8（理由必須）、S9（再認証なしは許可不可）、S10（閲覧記録）、S13（旧ヘッダー 400）、
+ * S15〜S21（匿名のものは許可があっても見せない。CMP-261228-0549）。</p>
  *
  * <p>実スキーマ（Flyway 適用済み）で動かす: 依頼の排他表 {@code support_access_request_locks}・開いている依頼の一意制約
  * （生成列 {@code open_flag}）・logs の CHECK は migration にしか無く、{@code ddl-auto=create} のスキーマでは再現できない。</p>
@@ -315,5 +316,259 @@ class SupportAccessHttpIT extends AbstractFlywaySchemaIntegrationTest {
                         .header(SupportAccessHeaders.LEGACY_IMPERSONATE, targetId.toString()))
                 .andExpect(status().isBadRequest()).andReturn();
         assertThat(errorCode(r)).contains("SUPPORT_ACCESS_012");
+    }
+
+    // ── 匿名のものは許可があっても見せない（CMP-261228-0549） ──
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "匿名={0}")
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    @DisplayName("S15 目安箱の自分の投稿一覧は、匿名・記名を問わず代理中は 403 で、投稿の中身を返さず閲覧記録に残る。本人は見られる")
+    void S15_目安箱の自分の投稿は代理中に見せない(boolean anonymous) throws Exception {
+        postGeneralFeedback("秘密の題", anonymous);
+        UUID grantId = approvedStartedGrant(operatorId, targetId);
+
+        String own = mvc.perform(get("/api/v1/feedbacks/me").with(target()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(own).contains("秘密の題");
+
+        MvcResult denied = mvc.perform(get("/api/v1/feedbacks/me").with(operator()).header(HEADER, grantId.toString()))
+                .andExpect(status().isForbidden()).andReturn();
+        assertThat(errorCode(denied)).contains("SUPPORT_ACCESS_004").doesNotContain("秘密の題");
+        assertForbiddenViewLogged(grantId, "/api/v1/feedbacks/me");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "匿名={0} 削除済み={1}")
+    @org.junit.jupiter.params.provider.CsvSource({"true,false", "true,true", "false,false"})
+    @DisplayName("S16 自分のアンケート回答は、匿名アンケートのときだけ代理中は 403 で回答を返さない。記名と本人は従来どおり")
+    void S16_匿名アンケートの回答は代理中に見せない(boolean anonymous, boolean deleted) throws Exception {
+        String path = "/api/v1/surveys/" + answeredSurvey(anonymous, deleted, "秘密の回答") + "/responses/me";
+        UUID grantId = approvedStartedGrant(operatorId, targetId);
+
+        String own = mvc.perform(get(path).with(target()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(own).contains("秘密の回答");
+
+        MvcResult viewed = mvc.perform(get(path).with(operator()).header(HEADER, grantId.toString())).andReturn();
+        if (anonymous) {
+            assertThat(viewed.getResponse().getStatus()).as(errorCode(viewed)).isEqualTo(403);
+            assertThat(errorCode(viewed)).contains("SUPPORT_ACCESS_004").doesNotContain("秘密の回答");
+            assertForbiddenViewLogged(grantId, path);
+        } else {
+            assertThat(viewed.getResponse().getStatus()).isEqualTo(200);
+            JsonNode answers = objectMapper.readTree(errorCode(viewed)).at("/data");
+            assertThat(answers).hasSize(1);
+            assertThat(answers.at("/0/textResponse").asText()).isEqualTo("秘密の回答");
+            assertThat(answers.at("/0/userId").asLong()).isEqualTo(targetId);
+        }
+    }
+
+    @Test
+    @DisplayName("S16 匿名アンケートに未回答でも代理中は 403（回答の有無を明かさない）。存在しないアンケートは本人と同じ応答")
+    void S16_未回答と不在() throws Exception {
+        long surveyId = answeredSurvey(true, false, "秘密の回答");
+        Long unansweredId = saveUser("未回答の本人", UserEntity.UserStatus.ACTIVE).getId();
+        UUID unanswered = approvedStartedGrant(operatorId, unansweredId);
+        MvcResult denied = mvc.perform(get("/api/v1/surveys/" + surveyId + "/responses/me").with(operator())
+                .header(HEADER, unanswered.toString())).andExpect(status().isForbidden()).andReturn();
+        assertThat(errorCode(denied)).contains("SUPPORT_ACCESS_004");
+
+        String missing = "/api/v1/surveys/987654321012/responses/me";
+        MvcResult own = mvc.perform(get(missing).with(target())).andReturn();
+        MvcResult viewed = mvc.perform(get(missing).with(operator())
+                .header(HEADER, approvedStartedGrant(operatorId, targetId).toString())).andReturn();
+        assertThat(viewed.getResponse().getStatus()).isEqualTo(own.getResponse().getStatus());
+        assertThat(errorCode(viewed)).isEqualTo(errorCode(own));
+    }
+
+    @Test
+    @DisplayName("S17 代理中の目安箱への投票は、投稿者本人として見ていても別人として見ていても同じ 403 で、票は増えない")
+    void S17_投票の応答から投稿者が分からない() throws Exception {
+        long feedbackId = postGeneralFeedback("秘密の題", true);
+        Long otherId = saveUser("別人", UserEntity.UserStatus.ACTIVE).getId();
+        String path = "/api/v1/feedbacks/" + feedbackId + "/votes";
+
+        MvcResult asSubmitter = mvc.perform(post(path).with(operator())
+                .header(HEADER, approvedStartedGrant(operatorId, targetId).toString())).andReturn();
+        MvcResult asOther = mvc.perform(post(path).with(operator())
+                .header(HEADER, approvedStartedGrant(operatorId, otherId).toString())).andReturn();
+
+        assertThat(asSubmitter.getResponse().getStatus()).isEqualTo(403);
+        assertThat(errorCode(asSubmitter)).contains("SUPPORT_ACCESS_003");
+        assertThat(asOther.getResponse().getStatus()).isEqualTo(403);
+        assertThat(errorCode(asOther)).isEqualTo(errorCode(asSubmitter));
+        Number votes = (Number) em.createNativeQuery("SELECT COUNT(*) FROM feedback_votes WHERE feedback_id = :id")
+                .setParameter("id", feedbackId).getSingleResult();
+        assertThat(votes.longValue()).isZero();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}・{1}・閲覧される人={2}")
+    @org.junit.jupiter.params.provider.CsvSource({
+            "AFTER_RESPONSE,PUBLISHED,MEMBER,true,false", "ALWAYS,PUBLISHED,MEMBER,true,true",
+            "AFTER_CLOSE,CLOSED,MEMBER,true,true", "ADMINS_ONLY,PUBLISHED,MEMBER,false,false",
+            "AFTER_RESPONSE,PUBLISHED,ADMIN,true,true", "AFTER_RESPONSE,PUBLISHED,CREATOR,true,true"})
+    @DisplayName("S18 匿名アンケートの結果と viewerCanViewResults は、代理中は公開設定・立場・回答の有無によらず同じ拒否になる。本人は従来どおり")
+    void S18_匿名アンケートの結果は代理中に見せない(String visibility, String surveyStatus, String role,
+            boolean ownAnswered, boolean ownUnanswered) throws Exception {
+        for (boolean answered : new boolean[]{true, false}) {
+            SurveyCase c = surveyCase(true, visibility, surveyStatus, "HIDDEN", role, answered);
+            boolean ownCanView = answered ? ownAnswered : ownUnanswered;
+
+            MvcResult own = getAs(c.viewerId(), c.path("/results"));
+            assertThat(own.getResponse().getStatus()).as(errorCode(own)).isEqualTo(ownCanView ? 200 : 403);
+            JsonNode ownDetail = data(getAs(c.viewerId(), c.scopedPath("")));
+            assertThat(ownDetail.at("/viewerCanViewResults").asBoolean()).isEqualTo(ownCanView);
+
+            assertAnonymousDenied(viewAs(c, c.path("/results")));
+            JsonNode detail = data(viewAs(c, c.scopedPath("")));
+            assertThat(detail.at("/viewerCanViewResults").isBoolean()).isTrue();
+            assertThat(detail.at("/viewerCanViewResults").asBoolean()).isFalse();
+            assertThat(detail.at("/viewerCanManage")).isEqualTo(ownDetail.at("/viewerCanManage"));
+            assertThat(detail.at("/viewerCanViewTeamBreakdown")).isEqualTo(ownDetail.at("/viewerCanViewTeamBreakdown"));
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "未回答者の公開範囲={0}・閲覧される人={1}")
+    @org.junit.jupiter.params.provider.CsvSource({
+            "ALL_MEMBERS,MEMBER,200", "HIDDEN,MEMBER,403", "HIDDEN,ADMIN,200", "HIDDEN,CREATOR,200"})
+    @DisplayName("S19 匿名アンケートの回答者一覧は、代理中は公開範囲・立場・回答の有無によらず同じ拒否になる。本人は従来どおり")
+    void S19_匿名アンケートの回答者一覧は代理中に見せない(String unresponded, String role, int ownStatus) throws Exception {
+        for (boolean answered : new boolean[]{true, false}) {
+            SurveyCase c = surveyCase(true, "ADMINS_ONLY", "PUBLISHED", unresponded, role, answered);
+            MvcResult own = getAs(c.viewerId(), c.scopedPath("/respondents"));
+            assertThat(own.getResponse().getStatus()).as(errorCode(own)).isEqualTo(ownStatus);
+            assertAnonymousDenied(viewAs(c, c.scopedPath("/respondents")));
+        }
+    }
+
+    @Test
+    @DisplayName("S20 匿名アンケートのチーム別内訳（全体集計を含む）も代理中は見せない。本人は従来どおり")
+    void S20_匿名アンケートの内訳は代理中に見せない() throws Exception {
+        SurveyCase c = surveyCase(true, "ADMINS_ONLY", "PUBLISHED", "HIDDEN", "ADMIN", true);
+        assertThat(getAs(c.viewerId(), c.path("/results/team-breakdown")).getResponse().getStatus()).isEqualTo(200);
+        assertAnonymousDenied(viewAs(c, c.path("/results/team-breakdown")));
+    }
+
+    @Test
+    @DisplayName("S21 記名アンケートの結果・可否・回答者一覧・内訳は、代理中も本人と同じに見える（未回答なら結果は従来の拒否）")
+    void S21_記名アンケートは従来どおり() throws Exception {
+        SurveyCase admin = surveyCase(false, "AFTER_RESPONSE", "PUBLISHED", "HIDDEN", "ADMIN", true);
+        MvcResult results = viewAs(admin, admin.path("/results"));
+        assertThat(results.getResponse().getStatus()).isEqualTo(200);
+        assertThat(errorCode(results)).contains("秘密の回答");
+        assertThat(data(viewAs(admin, admin.scopedPath(""))).at("/viewerCanViewResults").asBoolean()).isTrue();
+        JsonNode respondents = data(viewAs(admin, admin.scopedPath("/respondents")));
+        assertThat(respondents).anySatisfy(r -> {
+            assertThat(r.at("/userId").asLong()).isEqualTo(admin.viewerId());
+            assertThat(r.at("/hasResponded").asBoolean()).isTrue();
+        });
+        assertThat(viewAs(admin, admin.path("/results/team-breakdown")).getResponse().getStatus()).isEqualTo(200);
+
+        SurveyCase unanswered = surveyCase(false, "AFTER_RESPONSE", "PUBLISHED", "HIDDEN", "MEMBER", false);
+        MvcResult own = getAs(unanswered.viewerId(), unanswered.path("/results"));
+        MvcResult viewed = viewAs(unanswered, unanswered.path("/results"));
+        assertThat(own.getResponse().getStatus()).isEqualTo(403);
+        assertThat(viewed.getResponse().getStatus()).isEqualTo(403);
+        assertThat(errorCode(viewed)).isEqualTo(errorCode(own)).doesNotContain("SUPPORT_ACCESS_");
+    }
+
+    /** 閲覧される人・許可・アンケートの組。scopedPath はスコープ付き、path は ID だけの API の入口。 */
+    private record SurveyCase(String teamSlug, long surveyId, Long viewerId, UUID grantId) {
+        String path(String suffix) {
+            return "/api/v1/surveys/" + surveyId + suffix;
+        }
+
+        String scopedPath(String suffix) {
+            return "/api/v1/teams/" + teamSlug + "/surveys/" + surveyId + suffix;
+        }
+    }
+
+    /** 拒否の本文は全ケースで同一（回答の有無・設定・立場で分かれない）。基準は匿名アンケートの /responses/me の拒否。 */
+    private void assertAnonymousDenied(MvcResult denied) throws Exception {
+        assertThat(denied.getResponse().getStatus()).as(errorCode(denied)).isEqualTo(403);
+        SurveyCase base = surveyCase(true, "ALWAYS", "PUBLISHED", "HIDDEN", "MEMBER", true);
+        MvcResult reference = viewAs(base, base.path("/responses/me"));
+        assertThat(errorCode(reference)).contains("SUPPORT_ACCESS_004");
+        assertThat(errorCode(denied)).isEqualTo(errorCode(reference));
+    }
+
+    private MvcResult getAs(Long userId, String path) throws Exception {
+        return mvc.perform(get(path).with(user(String.valueOf(userId)).roles("MEMBER"))).andReturn();
+    }
+
+    private MvcResult viewAs(SurveyCase c, String path) throws Exception {
+        return mvc.perform(get(path).with(operator()).header(HEADER, c.grantId().toString())).andReturn();
+    }
+
+    private JsonNode data(MvcResult result) throws Exception {
+        assertThat(result.getResponse().getStatus()).as(errorCode(result)).isEqualTo(200);
+        return objectMapper.readTree(result.getResponse().getContentAsString()).at("/data");
+    }
+
+    /** 在籍 2 人（閲覧される人と別の会員）のチームに、どちらか 1 人だけが答えたアンケートを置く。 */
+    private SurveyCase surveyCase(boolean anonymous, String visibility, String surveyStatus, String unresponded,
+            String role, boolean viewerAnswered) {
+        Long viewerId = saveUser("閲覧される人", UserEntity.UserStatus.ACTIVE).getId();
+        Long otherId = saveUser("別の会員", UserEntity.UserStatus.ACTIVE).getId();
+        String slug = "sa-" + UUID.randomUUID().toString().substring(0, 18);
+        long surveyId = new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(tx -> {
+            Long teamId = com.mannschaft.app.support.test.TeamOrgFixtureHelper.insertTeam(em, "調査" + slug, slug);
+            for (Long member : new Long[]{viewerId, otherId}) {
+                com.mannschaft.app.support.test.MembershipTestHelper.insertMembership(em, member,
+                        com.mannschaft.app.membership.domain.ScopeType.TEAM, teamId,
+                        com.mannschaft.app.membership.domain.RoleKind.MEMBER);
+            }
+            if ("ADMIN".equals(role)) {
+                com.mannschaft.app.support.test.MembershipTestHelper.insertUserRole(em, viewerId, "ADMIN", teamId, null);
+            }
+            long id = insertAnsweredSurvey(teamId, anonymous, false,
+                    "CREATOR".equals(role) ? viewerId : otherId, viewerAnswered ? viewerId : otherId, "秘密の回答");
+            em.createNativeQuery("UPDATE surveys SET results_visibility = :visibility, status = :status, "
+                            + "unresponded_visibility = :unresponded WHERE id = :id")
+                    .setParameter("visibility", visibility).setParameter("status", surveyStatus)
+                    .setParameter("unresponded", unresponded).setParameter("id", id).executeUpdate();
+            return id;
+        });
+        return new SurveyCase(slug, surveyId, viewerId, approvedStartedGrant(operatorId, viewerId));
+    }
+
+    private void assertForbiddenViewLogged(UUID grantId, String path) {
+        assertThat(logs.findByGrantIdOrderByOccurredAtAsc(grantId)).singleElement().satisfies(l -> {
+            assertThat(l.getRequestPath()).isEqualTo(path);
+            assertThat(l.getHttpStatus()).isEqualTo((short) 403);
+        });
+    }
+
+    private long postGeneralFeedback(String title, boolean anonymous) throws Exception {
+        MvcResult created = mvc.perform(post("/api/v1/feedbacks").with(target()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"scopeType\":\"GENERAL\",\"category\":\"IDEA\",\"title\":\"" + title
+                                + "\",\"body\":\"本文\",\"isAnonymous\":" + anonymous + "}"))
+                .andExpect(status().isCreated()).andReturn();
+        return objectMapper.readTree(created.getResponse().getContentAsString()).at("/data/id").asLong();
+    }
+
+    /** 本人（targetId）が自由記述で回答したアンケートを置き、その ID を返す。 */
+    private long answeredSurvey(boolean anonymous, boolean deleted, String answer) {
+        return new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(
+                tx -> insertAnsweredSurvey(1L, anonymous, deleted, targetId, targetId, answer));
+    }
+
+    /** respondentId が自由記述で回答したアンケートを置く（呼び出し側のトランザクションで動く）。 */
+    private long insertAnsweredSurvey(Long teamId, boolean anonymous, boolean deleted, Long creatorId,
+            Long respondentId, String answer) {
+        String marker = "調査" + UUID.randomUUID();
+        em.createNativeQuery("INSERT INTO surveys (scope_type, scope_id, title, status, is_anonymous, created_by, deleted_at) "
+                        + "VALUES ('TEAM', :teamId, :title, 'PUBLISHED', :anonymous, :creatorId, "
+                        + (deleted ? "NOW()" : "NULL") + ")")
+                .setParameter("teamId", teamId).setParameter("title", marker).setParameter("anonymous", anonymous)
+                .setParameter("creatorId", creatorId).executeUpdate();
+        long surveyId = ((Number) em.createNativeQuery("SELECT id FROM surveys WHERE title = :title")
+                .setParameter("title", marker).getSingleResult()).longValue();
+        em.createNativeQuery("INSERT INTO survey_questions (survey_id, question_type, question_text) "
+                + "VALUES (:surveyId, 'FREE_TEXT', '質問')").setParameter("surveyId", surveyId).executeUpdate();
+        em.createNativeQuery("INSERT INTO survey_responses (survey_id, question_id, user_id, text_response) "
+                        + "SELECT survey_id, id, :userId, :answer FROM survey_questions WHERE survey_id = :surveyId")
+                .setParameter("userId", respondentId).setParameter("answer", answer)
+                .setParameter("surveyId", surveyId).executeUpdate();
+        return surveyId;
     }
 }

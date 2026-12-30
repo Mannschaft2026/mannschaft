@@ -1,5 +1,7 @@
 package com.mannschaft.app.safetycheck.event;
 
+import java.util.Locale;
+
 /** 安否確認の通知の種類。発動とリマインドは宛先の集合と文面だけが違い、配送は共通。 */
 public enum SafetyCheckNotificationKind {
 
@@ -27,8 +29,18 @@ public enum SafetyCheckNotificationKind {
         return messageKeyPrefix + ".title";
     }
 
-    /** 本文のメッセージキー（{@code {0}} は安否確認のタイトル。使わない文面もある）。 */
+    /** 名前を引けないときの本文のメッセージキー（{@code {0}} は安否確認のタイトル）。 */
     public String bodyKey() {
         return messageKeyPrefix + ".body";
+    }
+
+    /**
+     * 種別と名前を先頭に入れた本文のメッセージキー（{@code {0}} はチーム名・組織名、{@code {1}} は安否確認のタイトル）。
+     * 同じ名前のチームと組織を見分けられるよう、種別ごとに分ける。
+     *
+     * @param scopeType {@code TEAM} または {@code ORGANIZATION}
+     */
+    public String scopedBodyKey(String scopeType) {
+        return bodyKey() + "." + scopeType.toLowerCase(Locale.ROOT);
     }
 }
