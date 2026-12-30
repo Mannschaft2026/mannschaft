@@ -9,11 +9,19 @@
     },
     "performance": {
       "load_error": "Failed to load performance data",
-      "empty": "No performance data"
+      "empty": "No performance data",
+      "latest_record": "Latest record",
+      "achievement_rate": "Achievement rate {rate}%"
     },
     "service_records": {
       "load_error": "Failed to load service history",
-      "empty": "No service history"
+      "empty": "No service history",
+      "empty_hint": "Records not shared by the team are not shown",
+      "load_more": "Show more",
+      "load_more_error": "Failed to load more records",
+      "attachments": "Attachments",
+      "yes": "Yes",
+      "no": "No"
     },
     "mentions": {
       "type_post": "Post",

@@ -302,9 +302,9 @@ public class PerformanceStatsService {
             BigDecimal total = metricRecords.stream().map(PerformanceRecordEntity::getValue)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
 
+            BigDecimal aggregated = getAggregatedValue(metric.getAggregationType(), metricRecords);
             BigDecimal achievementRate = null;
             if (metric.getTargetValue() != null && metric.getTargetValue().compareTo(BigDecimal.ZERO) > 0) {
-                BigDecimal aggregated = getAggregatedValue(metric.getAggregationType(), metricRecords);
                 achievementRate = aggregated.divide(metric.getTargetValue(), 4, RoundingMode.HALF_UP);
             }
 
@@ -324,7 +324,7 @@ public class PerformanceStatsService {
 
             summaries.add(new MyPerformanceResponse.MetricSummary(
                     metric.getId(), metric.getName(), metric.getUnit(), metric.getAggregationType().name(),
-                    total, metricRecords.size(), metric.getTargetValue(), achievementRate,
+                    total, aggregated, metricRecords.size(), metric.getTargetValue(), achievementRate,
                     previousValue, latestValue, changeRate, latestRecord));
         }
 

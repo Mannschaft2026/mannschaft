@@ -9,11 +9,19 @@
     },
     "performance": {
       "load_error": "パフォーマンスデータの取得に失敗しました",
-      "empty": "パフォーマンスデータがありません"
+      "empty": "パフォーマンスデータがありません",
+      "latest_record": "最新の記録",
+      "achievement_rate": "達成率 {rate}%"
     },
     "service_records": {
       "load_error": "サービス履歴の取得に失敗しました",
-      "empty": "サービス履歴がありません"
+      "empty": "サービス履歴がありません",
+      "empty_hint": "チームが共有していない記録は表示されません",
+      "load_more": "もっと見る",
+      "load_more_error": "続きの取得に失敗しました",
+      "attachments": "添付ファイル",
+      "yes": "はい",
+      "no": "いいえ"
     },
     "mentions": {
       "type_post": "投稿",

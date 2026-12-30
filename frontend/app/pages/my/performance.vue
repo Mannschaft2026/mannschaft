@@ -1,26 +1,35 @@
 <script setup lang="ts">
-import type { MemberPerformance } from '~/types/performance'
+import type { MyTeamPerformance } from '~/types/performance'
+import { formatNumericLocalDate } from '~/utils/localDate'
 
 definePageMeta({ middleware: 'auth' })
 
 const { getMyPerformance } = usePerformanceApi()
-const { showError } = useNotification()
-const { t } = useI18n()
+const { handleApiError } = useErrorHandler()
+const { t, locale } = useI18n()
 
-const data = ref<MemberPerformance | null>(null)
-const loading = ref(false)
+const teams = ref<MyTeamPerformance[]>([])
+const loading = ref(true)
+const failed = ref(false)
+const loadError = shallowRef<unknown>()
 
 async function load() {
   loading.value = true
+  failed.value = false
   try {
-    const res = await getMyPerformance()
-    data.value = res.data
-  } catch {
-    showError(t('personal_pages.performance.load_error'))
+    teams.value = (await getMyPerformance()).data
+  } catch (e) {
+    failed.value = true
+    loadError.value = e
+    // 5xx の通知は useApi が一元的に出す（規約 §12）
+    handleApiError(e, 'my-performance', t('personal_pages.performance.load_error'))
   } finally {
     loading.value = false
   }
 }
+
+/** 値の桁はチームのパフォーマンス画面と同じ小数 1 桁。 */
+const withUnit = (value: number, unit: string | null | undefined) => (unit ? `${value.toFixed(1)} ${unit}` : value.toFixed(1))
 
 onMounted(() => load())
 </script>
@@ -29,18 +38,29 @@ onMounted(() => load())
   <div class="mx-auto max-w-3xl">
     <PageHeader :title="$t('myPage.cards.performance.label')" back-to="/my" />
     <PageLoading v-if="loading" size="40px" />
-    <template v-else-if="data">
-      <div class="grid gap-4 md:grid-cols-3">
-        <SectionCard
-          v-for="metric in data.metrics"
-          :key="metric.metricId"
-          class="text-center"
-        >
-          <p class="text-sm text-surface-500">{{ metric.metricName }}</p>
-          <p class="text-2xl font-bold text-primary">{{ metric.value }}</p>
-        </SectionCard>
-      </div>
-    </template>
-    <DashboardEmptyState v-else icon="pi-chart-bar" :message="$t('personal_pages.performance.empty')" />
+    <DashboardErrorState v-else-if="failed" :error="loadError" @retry="load" />
+    <DashboardEmptyState v-else-if="teams.length === 0" icon="pi pi-chart-bar" :message="$t('personal_pages.performance.empty')" />
+    <div v-else class="flex flex-col gap-6">
+      <section v-for="team in teams" :key="team.teamId">
+        <h2 class="mb-3 break-words text-lg font-semibold">{{ team.teamName }}</h2>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <SectionCard v-for="metric in team.metrics" :key="metric.metricId" class="min-w-0" data-testid="my-metric">
+            <h3 class="break-words text-sm text-surface-500 dark:text-surface-300">{{ metric.name }}</h3>
+            <p class="break-words text-2xl font-bold text-primary" data-testid="aggregated-value">{{ withUnit(metric.aggregatedValue, metric.unit) }}</p>
+            <p v-if="metric.achievementRate != null" class="text-sm">
+              {{ $t('personal_pages.performance.achievement_rate', { rate: (metric.achievementRate * 100).toFixed(1) }) }}
+            </p>
+            <div v-if="metric.latestRecord" class="mt-3 text-sm">
+              <p class="text-xs text-surface-500 dark:text-surface-300">{{ $t('personal_pages.performance.latest_record') }}</p>
+              <p class="flex flex-wrap gap-x-2">
+                <time :datetime="metric.latestRecord.recordedDate">{{ formatNumericLocalDate(metric.latestRecord.recordedDate, locale) }}</time>
+                <span class="min-w-0 break-words">{{ withUnit(metric.latestRecord.value, metric.unit) }}</span>
+              </p>
+              <p v-if="metric.latestRecord.note" class="whitespace-pre-wrap break-words text-surface-600 dark:text-surface-300">{{ metric.latestRecord.note }}</p>
+            </div>
+          </SectionCard>
+        </div>
+      </section>
+    </div>
   </div>
 </template>

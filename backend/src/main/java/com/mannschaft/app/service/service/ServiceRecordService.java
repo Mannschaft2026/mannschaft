@@ -472,17 +472,13 @@ public class ServiceRecordService {
     }
 
     /**
-     * 自分のサービス履歴を全チーム横断で取得する。
+     * 指定したチームのうち、ダッシュボード共有が有効なチームの、自分の確定済みのサービス履歴を取得する
+     * （設定行が無いチームは無効として扱う）。対象のチームの決定とチーム名の解決は {@link MyServiceRecordQueryService} が行う。
      */
-    public Page<ServiceRecordResponse> getMyRecords(Long userId, Long teamIdFilter, Pageable pageable) {
-        // ダッシュボード表示が許可されたチーム一覧を取得
-        List<ServiceRecordSettingsEntity> enabledSettings;
-        if (teamIdFilter != null) {
-            enabledSettings = settingsRepository.findByTeamIdInAndIsDashboardEnabledTrue(List.of(teamIdFilter));
-        } else {
-            // ユーザーの所属チームID一覧は UserRoleRepository 経由で取得予定
-            enabledSettings = Collections.emptyList();
-        }
+    public Page<ServiceRecordResponse> getMyRecords(Long userId, List<Long> teamIds, Pageable pageable) {
+        List<ServiceRecordSettingsEntity> enabledSettings = teamIds.isEmpty()
+                ? List.of()
+                : settingsRepository.findByTeamIdInAndIsDashboardEnabledTrue(teamIds);
 
         if (enabledSettings.isEmpty()) {
             return Page.empty(pageable);

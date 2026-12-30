@@ -258530,6 +258530,9 @@
           "achievementRate": {
             "type": "number"
           },
+          "aggregatedValue": {
+            "type": "number"
+          },
           "aggregationType": {
             "type": "string"
           },
