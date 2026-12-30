@@ -240,6 +240,25 @@ class ShiftHourlyRateServiceTest {
 
             verify(hourlyRateRepository, org.mockito.Mockito.never()).upsertHourlyRate(any(), any(), any(), any());
         }
+
+        @Test
+        @DisplayName("CMP-261117-0959: 同一チームでも非メンバーへの時給登録は拒否する")
+        void 非メンバーへの登録は403() {
+            givenCanManage(ADMIN_USER_ID);
+            org.mockito.BDDMockito.willThrow(
+                            new com.mannschaft.app.common.BusinessException(
+                                    com.mannschaft.app.common.CommonErrorCode.COMMON_002))
+                    .given(accessControlService).checkMembership(MEMBER_USER_ID, TEAM_ID, "TEAM");
+
+            CreateHourlyRateRequest req = new CreateHourlyRateRequest(
+                    MEMBER_USER_ID, new BigDecimal("1200"), LocalDate.of(2026, 4, 1));
+
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                            shiftHourlyRateService.createHourlyRate(TEAM_ID, req, ADMIN_USER_ID))
+                    .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+
+            verify(hourlyRateRepository, org.mockito.Mockito.never()).upsertHourlyRate(any(), any(), any(), any());
+        }
     }
 
     /**
