@@ -210,7 +210,7 @@ watch(() => props.threadId, () => loadThread())
         <span v-if="thread.readTrackingMode !== 'NONE'" class="shrink-0 whitespace-nowrap"><i class="pi pi-eye" /> {{ $t('bulletin.detail.read_count', { count: thread.readCount }) }}</span>
       </div>
       <!-- eslint-disable-next-line vue/no-v-html -->
-      <div class="article-body whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]" v-html="sanitizeHtml(thread.body)" />
+      <div class="article-body user-html whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]" v-html="sanitizeHtml(thread.body)" />
     </SectionCard>
 
     <!-- 添付ファイル一覧 -->

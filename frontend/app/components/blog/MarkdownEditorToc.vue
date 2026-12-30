@@ -60,7 +60,7 @@ defineEmits<{
         <nav v-else class="pt-1">
           <button
             v-for="h in headings"
-            :key="h.lineIndex"
+            :key="h.id"
             type="button"
             class="toc-item flex w-full items-start gap-1.5 rounded-lg py-1.5 text-left text-xs transition-all"
             :style="{ paddingLeft: `${(h.level - 1) * 12 + 8}px`, paddingRight: '8px' }"
