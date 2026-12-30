@@ -4,10 +4,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.corkboard.repository.CorkboardCardRepository;
 import com.mannschaft.app.corkboard.repository.CorkboardGroupRepository;
 import com.mannschaft.app.corkboard.repository.CorkboardRepository;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.repository.MembershipRepository;
 import com.mannschaft.app.organization.repository.OrganizationRepository;
 import com.mannschaft.app.role.repository.RoleRepository;
@@ -23,6 +25,8 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.cache.CacheManager;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -84,6 +88,8 @@ class CorkboardExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
     private static final long MISSING_ID = Long.MAX_VALUE;
 
     @Autowired private MockMvc mockMvc;
+    @Autowired private ObjectProvider<CacheManager> cacheManager;
+    private Boolean extendedScopeBefore;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private AuthTokenService tokens;
     @Autowired private PlatformTransactionManager transactions;
@@ -109,6 +115,7 @@ class CorkboardExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
 
     private Long teamAId;
     private Long orgOId;
+    private Long adminAId;
     private Long adminBId;
     private Long memberAId;
     private Long orgPMemberId;
@@ -128,12 +135,18 @@ class CorkboardExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
         when(values.get(anyString())).thenReturn(null);
         when(redisTemplate.hasKey(anyString())).thenReturn(false);
         tx(() -> {
+            var flags = jdbc.queryForList("SELECT is_enabled FROM feature_flags WHERE flag_key = ?", Boolean.class,
+                    "FEATURE_EXTENDED_SCOPE_ENABLED");
+            extendedScopeBefore = flags.isEmpty() ? null : flags.get(0);
+            jdbc.update("INSERT INTO feature_flags (flag_key, is_enabled, description, created_at, updated_at) "
+                            + "VALUES (?, TRUE, 'test', UTC_TIMESTAMP(), UTC_TIMESTAMP()) "
+                            + "ON DUPLICATE KEY UPDATE is_enabled = TRUE", "FEATURE_EXTENDED_SCOPE_ENABLED");
             teamAId = saveTeam("コルク契約チームA");
             Long teamBId = saveTeam("コルク契約チームB");
             orgOId = saveOrganization("コルク契約組織O");
             Long orgPId = saveOrganization("コルク契約組織P");
 
-            Long adminAId = saveUser("admin-a");
+            adminAId = saveUser("admin-a");
             adminBId = saveUser("admin-b");
             memberAId = saveUser("member-a");
             Long orgOMemberId = saveUser("org-o");
@@ -160,6 +173,7 @@ class CorkboardExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
             assertThat(boards.existsById(MISSING_ID)).isFalse();
             return null;
         });
+        evictFeatureFlag();
     }
 
     @AfterEach
@@ -170,6 +184,12 @@ class CorkboardExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
                     named("DELETE FROM corkboard_cards WHERE corkboard_id IN (:ids)", boardIds);
                     named("DELETE FROM corkboard_groups WHERE corkboard_id IN (:ids)", boardIds);
                     named("DELETE FROM corkboards WHERE id IN (:ids)", boardIds);
+                }
+                if (extendedScopeBefore == null) {
+                    jdbc.update("DELETE FROM feature_flags WHERE flag_key = ?", "FEATURE_EXTENDED_SCOPE_ENABLED");
+                } else {
+                    jdbc.update("UPDATE feature_flags SET is_enabled = ? WHERE flag_key = ?", extendedScopeBefore,
+                            "FEATURE_EXTENDED_SCOPE_ENABLED");
                 }
                 memberships.deleteAllById(membershipIds);
                 userRoles.deleteAllById(userRoleIds);
@@ -182,6 +202,7 @@ class CorkboardExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
                 return null;
             });
         } finally {
+            evictFeatureFlag();
             try { reset(redisTemplate); } finally { SecurityContextHolder.clearContext(); }
         }
     }
@@ -385,6 +406,117 @@ class CorkboardExistenceOracleContractIT extends AbstractMySqlIntegrationTest {
             MvcResult result = perform(memberAId, jsonBody(post("/api/v1/corkboards/{id}/cards", teamAllMembersBoardId),
                     "{\"cardType\":\"MEMO\",\"title\":\"コルク契約正常系\"}"));
             assertThat(result.getResponse().getStatus()).isEqualTo(201);
+        }
+    }
+
+    // MyCorkboardController#listSharedTeamBoards の本人固定契約。
+    @Test
+    @DisplayName("所属チームの共有ボードだけを本人のページに返す")
+    void 所属チーム共有一覧は本人に限定される() throws Exception {
+        MvcResult result = perform(memberAId, get("/api/v1/users/me/corkboards/shared-teams"));
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        JsonNode data = json(result).path("data");
+        assertThat(data.path("page").asInt()).isZero();
+        assertThat(data.path("size").asInt()).isEqualTo(20);
+        assertThat(data.path("hasNext").asBoolean()).isFalse();
+        assertThat(data.path("content").size()).isEqualTo(2);
+        assertThat(data.path("content").findValuesAsText("id"))
+                .containsExactlyInAnyOrder(String.valueOf(teamBoardId), String.valueOf(teamAllMembersBoardId));
+        assertThat(data.path("content").get(0).path("teamName").asText()).isNotBlank();
+        assertThat(json(perform(outsiderId, get("/api/v1/users/me/corkboards/shared-teams")))
+                .path("data").path("content").size()).isZero();
+        assertThat(json(perform(adminAId, get("/api/v1/users/me/corkboards/shared-teams")))
+                .path("data").path("content").size()).isEqualTo(2);
+        assertThat(json(perform(adminBId, get("/api/v1/users/me/corkboards/shared-teams")))
+                .path("data").path("content").size()).isZero();
+        assertThat(perform(null, get("/api/v1/users/me/corkboards/shared-teams"))
+                .getResponse().getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("共有一覧はページ境界と入力範囲を守る")
+    void 共有一覧のページ境界() throws Exception {
+        JsonNode first = json(perform(memberAId, get("/api/v1/users/me/corkboards/shared-teams?page=0&size=1"))).path("data");
+        JsonNode second = json(perform(memberAId, get("/api/v1/users/me/corkboards/shared-teams?page=1&size=1"))).path("data");
+        assertThat(first.path("hasNext").asBoolean()).isTrue();
+        assertThat(second.path("hasNext").asBoolean()).isFalse();
+        assertThat(first.path("content").get(0).path("board").path("id").asLong())
+                .isNotEqualTo(second.path("content").get(0).path("board").path("id").asLong());
+        for (String query : List.of("page=-1", "size=0", "size=101", "page=2147483647&size=100")) {
+            assertThat(perform(memberAId, get("/api/v1/users/me/corkboards/shared-teams?" + query))
+                    .getResponse().getStatus()).isEqualTo(400);
+        }
+        MvcResult end = perform(memberAId, get("/api/v1/users/me/corkboards/shared-teams?page=5&size=20"));
+        assertThat(end.getResponse().getStatus()).isEqualTo(200);
+        assertThat(json(end).path("data").path("content").size()).isZero();
+    }
+
+    @Test
+    @DisplayName("共有一覧は論理削除を除外しボード照会を一回に抑える")
+    void 論理削除とボード照会数() throws Exception {
+        tx(() -> {
+            boards.findById(teamBoardId).orElseThrow().softDelete();
+            return null;
+        });
+        try (var capture = SqlIntentCounter.captureCurrentThread()) {
+            MvcResult result = perform(memberAId, get("/api/v1/users/me/corkboards/shared-teams"));
+            assertThat(result.getResponse().getStatus()).isEqualTo(200);
+            assertThat(json(result).path("data").path("content").findValuesAsText("id"))
+                    .containsExactly(String.valueOf(teamAllMembersBoardId));
+            assertThat(capture.capturedSqls().stream().filter(sql -> sql.toLowerCase().contains(" from corkboards ")).count())
+                    .isEqualTo(1);
+        }
+        try (var capture = SqlIntentCounter.captureCurrentThread()) {
+            assertThat(perform(outsiderId, get("/api/v1/users/me/corkboards/shared-teams"))
+                    .getResponse().getStatus()).isEqualTo(200);
+            assertThat(capture.capturedSqls().stream().filter(sql -> sql.toLowerCase().contains(" from corkboards ")).count())
+                    .isZero();
+        }
+    }
+
+    @Test
+    @DisplayName("退会者と非公開チームのサポーターには共有ボードを返さない")
+    void 退会とサポーターの閲覧資格() throws Exception {
+        Long supporter = tx(() -> {
+            Long id = saveUser("supporter");
+            membershipIds.add(memberships.save(CorkboardTestFixture.membership(id, ScopeType.TEAM, teamAId)
+                    .toBuilder().roleKind(RoleKind.SUPPORTER).build()).getId());
+            jdbc.update("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = ?", teamAId);
+            return id;
+        });
+        assertThat(json(perform(supporter, get("/api/v1/users/me/corkboards/shared-teams")))
+                .path("data").path("content").size()).isZero();
+        tx(() -> {
+            jdbc.update("UPDATE teams SET visibility = 'SUPPORTERS_AND_ABOVE' WHERE id = ?", teamAId);
+            return null;
+        });
+        assertThat(json(perform(supporter, get("/api/v1/users/me/corkboards/shared-teams")))
+                .path("data").path("content").size()).isEqualTo(2);
+        tx(() -> {
+            jdbc.update("UPDATE memberships SET left_at = UTC_TIMESTAMP() WHERE user_id = ? AND scope_type = 'TEAM' AND scope_id = ?",
+                    memberAId, teamAId);
+            return null;
+        });
+        assertThat(json(perform(memberAId, get("/api/v1/users/me/corkboards/shared-teams")))
+                .path("data").path("content").size()).isZero();
+    }
+
+    @Test
+    @DisplayName("閉鎖中は共有一覧を拒否する")
+    void 閉鎖中は拒否する() throws Exception {
+        tx(() -> {
+            jdbc.update("UPDATE feature_flags SET is_enabled = FALSE WHERE flag_key = ?", "FEATURE_EXTENDED_SCOPE_ENABLED");
+            return null;
+        });
+        evictFeatureFlag();
+        assertThat(perform(memberAId, get("/api/v1/users/me/corkboards/shared-teams"))
+                .getResponse().getStatus()).isEqualTo(403);
+    }
+
+    private void evictFeatureFlag() {
+        CacheManager manager = cacheManager.getIfAvailable();
+        if (manager != null && manager.getCache("featureFlags") != null) {
+            manager.getCache("featureFlags").evict("FEATURE_EXTENDED_SCOPE_ENABLED");
         }
     }
 

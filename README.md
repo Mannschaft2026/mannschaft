@@ -124,12 +124,12 @@ Scene は登録された同個体・同段階の静止 fallback を動き抑制�
 | 区分 | 技術 |
 |------|------|
 | 言語 | Java 21 LTS |
-| フレームワーク | Spring Boot 3.3.x |
+| フレームワーク | Spring Boot 3.5.16 |
 | ビルドツール | Gradle (Kotlin DSL) |
 | データベース | MySQL 8.0 (utf8mb4) |
 | DBマイグレーション | Flyway |
 | 認証 | JWT (jjwt) + Spring Security 6 |
-| APIドキュメント | Springdoc OpenAPI (Swagger UI) |
+| APIドキュメント | Springdoc OpenAPI 2.8.17 (Swagger UI) |
 | マッピング | MapStruct |
 | リアルタイム通信 | WebSocket (STOMP), Valkey (メッセージブローカー) |
 | キャッシュ/セッション | Valkey (トークン無効化・タイムラインフィードキャッシュ) |
@@ -767,6 +767,8 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - ※ Phase 1〜8 は `FEATURE_V9_ENABLED=false` により UI・API を完全非表示。DB テーブルは Phase 1 で先行作成（→ アーキテクチャ・開発ガイドライン「フィーチャーフラグ」参照）
 
 #### 28. コルクボード
+
+機能の提供中は、チーム・組織のナビから共有ボードへ進めます。個人の一覧ではボードの作成と所属チームの共有ボードの閲覧ができます。[コルクボードの仕様](docs/features/F09.8_corkboard.md)
 チャットや投稿の流れに埋もれがちな重要情報を「新聞の切り抜き」感覚でカード化し、ドラッグ＆ドロップで自由に配置・整理できる視覚型ストックボード。
 
 **ボードのスコープ**

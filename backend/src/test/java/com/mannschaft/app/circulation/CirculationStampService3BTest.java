@@ -103,7 +103,7 @@ class CirculationStampService3BTest {
             rec.stamp(50L, "CIRCLE", (short) 5, false);
             doc.incrementStampedCount();
 
-            given(documentRepository.findById(DOC_ID)).willReturn(Optional.of(doc));
+            given(documentRepository.findByIdForUpdate(DOC_ID)).willReturn(Optional.of(doc));
             given(recipientRepository.findByDocumentIdAndUserId(DOC_ID, USER_ID)).willReturn(Optional.of(rec));
             given(recipientRepository.save(rec)).willReturn(rec);
             given(circulationMapper.toRecipientResponse(rec))
@@ -122,7 +122,7 @@ class CirculationStampService3BTest {
         void 異常_未押印で訂正不可() {
             CirculationDocumentEntity doc = activeDoc();
             CirculationRecipientEntity rec = pending();
-            given(documentRepository.findById(DOC_ID)).willReturn(Optional.of(doc));
+            given(documentRepository.findByIdForUpdate(DOC_ID)).willReturn(Optional.of(doc));
             given(recipientRepository.findByDocumentIdAndUserId(DOC_ID, USER_ID)).willReturn(Optional.of(rec));
 
             assertThatThrownBy(() -> service.correctStamp(DOC_ID, USER_ID, new StampCorrectionRequest(null)))
@@ -141,7 +141,7 @@ class CirculationStampService3BTest {
             ReflectionTestUtils.setField(rec, "stampedAt", LocalDateTime.now().minusHours(25));
             doc.incrementStampedCount();
 
-            given(documentRepository.findById(DOC_ID)).willReturn(Optional.of(doc));
+            given(documentRepository.findByIdForUpdate(DOC_ID)).willReturn(Optional.of(doc));
             given(recipientRepository.findByDocumentIdAndUserId(DOC_ID, USER_ID)).willReturn(Optional.of(rec));
 
             assertThatThrownBy(() -> service.correctStamp(DOC_ID, USER_ID, new StampCorrectionRequest(null)))
@@ -227,7 +227,7 @@ class CirculationStampService3BTest {
             CirculationDocumentEntity doc = activeDoc();
             CirculationRecipientEntity rec = pending();
 
-            given(documentRepository.findById(DOC_ID)).willReturn(Optional.of(doc));
+            given(documentRepository.findByIdForUpdate(DOC_ID)).willReturn(Optional.of(doc));
             given(recipientRepository.findByDocumentIdAndUserId(DOC_ID, USER_ID)).willReturn(Optional.of(rec));
             given(recipientRepository.save(rec)).willReturn(rec);
             given(recipientRepository.countByDocumentIdAndStatus(DOC_ID, RecipientStatus.PENDING)).willReturn(1L);
@@ -250,7 +250,7 @@ class CirculationStampService3BTest {
             CirculationRecipientEntity rec = pending();
             rec.stamp(50L, "CIRCLE", (short) 0, false);
 
-            given(documentRepository.findById(DOC_ID)).willReturn(Optional.of(doc));
+            given(documentRepository.findByIdForUpdate(DOC_ID)).willReturn(Optional.of(doc));
             given(recipientRepository.findByDocumentIdAndUserId(DOC_ID, USER_ID)).willReturn(Optional.of(rec));
 
             assertThatThrownBy(() -> service.adminSkipRecipient(DOC_ID, USER_ID, ADMIN_ID,
@@ -264,7 +264,7 @@ class CirculationStampService3BTest {
         @DisplayName("認可: 非管理者は COMMON_002 で遮断され受信者は変更されない")
         void 認可_非管理者は遮断() {
             CirculationDocumentEntity doc = activeDoc(); // scope=TEAM/1L
-            given(documentRepository.findById(DOC_ID)).willReturn(Optional.of(doc));
+            given(documentRepository.findByIdForUpdate(DOC_ID)).willReturn(Optional.of(doc));
             given(accessControlService.isSystemAdmin(ADMIN_ID)).willReturn(false);
             doThrow(new BusinessException(CommonErrorCode.COMMON_002))
                     .when(accessControlService).checkAdminOrAbove(ADMIN_ID, 1L, "TEAM");
@@ -285,7 +285,7 @@ class CirculationStampService3BTest {
             CirculationDocumentEntity doc = activeDoc();
             CirculationRecipientEntity rec = pending();
             given(accessControlService.isSystemAdmin(ADMIN_ID)).willReturn(true);
-            given(documentRepository.findById(DOC_ID)).willReturn(Optional.of(doc));
+            given(documentRepository.findByIdForUpdate(DOC_ID)).willReturn(Optional.of(doc));
             given(recipientRepository.findByDocumentIdAndUserId(DOC_ID, USER_ID)).willReturn(Optional.of(rec));
             given(recipientRepository.save(rec)).willReturn(rec);
             given(recipientRepository.countByDocumentIdAndStatus(DOC_ID, RecipientStatus.PENDING)).willReturn(1L);
@@ -311,7 +311,7 @@ class CirculationStampService3BTest {
             doc.updateRecipientCount(3);
             CirculationRecipientEntity rec = pending();
             given(accessControlService.isSystemAdmin(ADMIN_ID)).willReturn(false);
-            given(documentRepository.findById(DOC_ID)).willReturn(Optional.of(doc));
+            given(documentRepository.findByIdForUpdate(DOC_ID)).willReturn(Optional.of(doc));
             given(recipientRepository.findByDocumentIdAndUserId(DOC_ID, USER_ID)).willReturn(Optional.of(rec));
             given(recipientRepository.save(rec)).willReturn(rec);
             given(recipientRepository.countByDocumentIdAndStatus(DOC_ID, RecipientStatus.PENDING)).willReturn(1L);
