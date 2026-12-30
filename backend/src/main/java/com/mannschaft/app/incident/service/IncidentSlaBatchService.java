@@ -7,8 +7,8 @@ import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.incident.IncidentStatus;
 import com.mannschaft.app.incident.entity.IncidentEntity;
 import com.mannschaft.app.incident.entity.MaintenanceScheduleEntity;
-import com.mannschaft.app.incident.event.IncidentReportedEvent;
 import com.mannschaft.app.incident.event.IncidentSlaBreachedEvent;
+import com.mannschaft.app.incident.event.MaintenanceIncidentsGeneratedEvent;
 import com.mannschaft.app.incident.repository.IncidentRepository;
 import com.mannschaft.app.incident.repository.MaintenanceScheduleRepository;
 import lombok.RequiredArgsConstructor;
@@ -111,7 +111,7 @@ public class IncidentSlaBatchService {
         List<MaintenanceScheduleEntity> dueSchedules =
                 maintenanceScheduleRepository.findByNextExecutionDateLessThanEqualAndIsActiveTrueAndDeletedAtIsNull(today);
 
-        int count = 0;
+        List<Long> generatedIds = new ArrayList<>();
         for (MaintenanceScheduleEntity schedule : dueSchedules) {
             try {
                 // インシデントを自動生成
@@ -137,23 +137,17 @@ public class IncidentSlaBatchService {
                 log.info("定期メンテナンスインシデント自動生成: scheduleId={}, incidentId={}",
                         schedule.getId(), savedIncident.getId());
 
-                // IncidentReportedEvent発行
-                eventPublisher.publish(new IncidentReportedEvent(
-                        savedIncident.getId(),
-                        savedIncident.getScopeType(),
-                        savedIncident.getScopeId(),
-                        savedIncident.getTitle(),
-                        savedIncident.getPriority(),
-                        savedIncident.getReportedBy(),
-                        null
-                ));
-
-                count++;
+                generatedIds.add(savedIncident.getId());
             } catch (Exception e) {
                 log.warn("定期メンテナンス自動生成失敗: scheduleId={}", schedule.getId(), e);
             }
         }
-        return count;
+
+        // 1回分をまとめて1つのイベントで発行する（理由は MaintenanceIncidentsGeneratedEvent）
+        if (!generatedIds.isEmpty()) {
+            eventPublisher.publish(new MaintenanceIncidentsGeneratedEvent(generatedIds));
+        }
+        return generatedIds.size();
     }
 
     /**

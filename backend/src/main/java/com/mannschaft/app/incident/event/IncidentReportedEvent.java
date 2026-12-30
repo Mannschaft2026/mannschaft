@@ -28,7 +28,7 @@ public class IncidentReportedEvent extends BaseEvent {
     /** 報告者ユーザーID */
     private final Long reportedBy;
 
-    /** 操作した利用者のID（報告は報告者、定期メンテナンスの手動生成は押した人、バッチの自動生成は null） */
+    /** 操作した利用者のID（報告は報告者、定期メンテナンスの手動生成は押した人） */
     private final Long actorId;
 
     public IncidentReportedEvent(Long incidentId, String scopeType, Long scopeId,

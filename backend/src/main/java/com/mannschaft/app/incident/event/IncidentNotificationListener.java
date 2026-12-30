@@ -62,10 +62,10 @@ public class IncidentNotificationListener {
     private final NotificationHelper notificationHelper;
     private final MessageSource messageSource;
 
-    /** 報告（定期メンテナンスからの生成を含む）を管理者へ通知する。 */
+    /** 報告（定期メンテナンスの手動生成を含む）を管理者へ通知する。 */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.DROP_WHEN_DISABLED,
             gateKeys = "FEATURE_EXTENDED_SCOPE_ENABLED",
-            reason = "失われるのは報告の通知だけで、インシデントは保存済み。閉じている間は画面も API も閉じていて通知を押しても開けないため、定期メンテナンスのバッチが閉鎖中に作った件も含めて通知しない")
+            reason = "失われるのは報告の通知だけで、インシデントは保存済み。閉じている間は画面も API も閉じていて通知を押しても開けない")
     @Async("event-pool")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onReported(IncidentReportedEvent event) {
@@ -73,6 +73,22 @@ public class IncidentNotificationListener {
                 ? NotificationPriority.URGENT : NotificationPriority.NORMAL;
         deliver(event.getIncidentId(), incident -> new Notice(NotificationType.INCIDENT_REPORTED, priority,
                 "reported", adminsOf(incident), event.getActorId(), null));
+    }
+
+    /**
+     * バッチが自動生成した定期メンテナンスの件を、1件ずつ管理者へ通知する。1件の失敗で残りを止めない。
+     * 操作した人がいないため、予定の作成者も宛先に含む。
+     */
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.DROP_WHEN_DISABLED,
+            gateKeys = "FEATURE_EXTENDED_SCOPE_ENABLED",
+            reason = "失われるのは自動生成の通知だけで、インシデントは保存済み。バッチは閉鎖中も動くが、閉じている間は通知を押しても開けないため、閉鎖中に生成した件は開いたあとも通知しない")
+    @Async("event-pool")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onMaintenanceGenerated(MaintenanceIncidentsGeneratedEvent event) {
+        for (Long incidentId : event.getIncidentIds()) {
+            deliver(incidentId, incident -> new Notice(NotificationType.INCIDENT_REPORTED,
+                    NotificationPriority.NORMAL, "reported", adminsOf(incident), null, null));
+        }
     }
 
     /** 割り当てられた担当者へ通知する。 */
