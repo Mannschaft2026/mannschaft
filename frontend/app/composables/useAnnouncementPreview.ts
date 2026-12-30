@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE, isMaintenanceRejection } from '~/utils/maintenance'
 import type { components } from '~/types/generated'
 import type { GateCheckResponse, RequiredPaymentItem } from '~/types/payment'
 import { onScopeDispose, ref, shallowRef } from 'vue'
@@ -181,11 +182,13 @@ export function useAnnouncementPreview(callbacks: PreviewCallbacks = {}) {
     if (target.isRead || reads.has(readKey) || pendingReads.has(readKey)) return
     pendingReads.add(readKey)
     try {
-      await api(`${path(target)}/read`, { method: 'POST' })
+      await api(`${path(target)}/read`, { method: 'POST', ...AUTOMATIC_WRITE })
       reads.add(readKey)
       callbacks.onRead?.(target)
     }
     catch (reason) {
+      // 閲覧のみ・停止中に断られた既読化は知らせない（本文は表示したまま）
+      if (isMaintenanceRejection(reason)) return
       report.captureQuiet(reason, { context: 'announcementPreviewRead' })
       if (isGone(reason)) {
         unavailable(target)

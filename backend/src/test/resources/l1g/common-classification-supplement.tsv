@@ -44,6 +44,10 @@ com.mannschaft.app.common.featuregate.ExtendedScopeViewTargets$Target	業務返�
 com.mannschaft.app.common.featuregate.ExtendedScopeViewTargets$HeaderKind	業務返却
 com.mannschaft.app.common.featuregate.ExtendedScopeViewInterceptor	業務返却
 com.mannschaft.app.common.featuregate.ExtendedScopeViewWebConfig	業務返却
+# CMP-261012-2339: @RequireFeature を preHandle で評価する主のゲートと、Aspect と共用する判定部品・登録設定。FeatureFlagService（admin）に委ねるため、同じ featuregate の FeatureGateAspect と同じく業務返却。
+com.mannschaft.app.common.featuregate.FeatureGateEvaluator	業務返却
+com.mannschaft.app.common.featuregate.FeatureGateHandlerInterceptor	業務返却
+com.mannschaft.app.common.featuregate.FeatureGateWebConfig	業務返却
 # CMP-261124-0159 PR-SA: 現在の処理が読み取りの要求（書き込みのメソッド POST / PUT / PATCH / DELETE 以外）かを判定する静的部品。依存は Spring の RequestContextHolder だけで業務パッケージを参照しない。
 com.mannschaft.app.common.ReadRequestContext	kernel
 # CMP-261212-1303: URL パス中の capability（トークン）を伏せる静的部品。依存は JDK だけで業務パッケージを参照しない。

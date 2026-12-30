@@ -1,3 +1,5 @@
+import { isMaintenanceRejection } from '~/utils/maintenance'
+
 export type LoadErrorKind =
   | 'generic'
   | 'forbidden'
@@ -113,13 +115,14 @@ export function unprocessedRequestError(message: string): Error {
 /**
  * 送った書き込みの結果が分からないか（サーバーが受け付けたかもしれないか）。応答が無い・タイムアウト・408・5xx・
  * HTTP 応答を持たない例外が当てはまる。4xx は確定した拒否、401 の後の認証更新の失敗と `unprocessedRequestError` は
- * 未処理で、どちらも反映されていない。読み込みの失敗の判定（`isTransientLoadError`）とは目的が違うので、流用しない。
+ * 未処理で、どちらも反映されていない。メンテナンスの 503（ADMIN_010・011）も入口で断られた未処理。読み込みの失敗の判定（`isTransientLoadError`）とは目的が違うので、流用しない。
  */
 export function isUnknownWriteOutcome(error: unknown): boolean {
   if (error && typeof error === 'object') {
     const { message, unprocessed } = error as { message?: string, unprocessed?: boolean }
     if (unprocessed || REJECTED_AUTH_MESSAGES.includes(message ?? '')) return false
   }
+  if (isMaintenanceRejection(error)) return false
   const status = getLoadErrorHttpStatus(error)
   return status === undefined || status === 408 || status >= 500
 }

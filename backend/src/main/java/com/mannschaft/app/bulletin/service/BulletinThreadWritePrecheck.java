@@ -22,9 +22,18 @@ public class BulletinThreadWritePrecheck {
     private final BulletinThreadRepository repository;
     private final BulletinSurveyDraftGate draftGate;
     private final BulletinAccessGuard accessGuard;
+    private final BulletinCategoryService categoryService;
     private final BulletinArchiveFolderService folders;
     private final VillageBulletinAccessService villageAccess;
     private final TournamentContactAccessService tournamentAccess;
+
+    /** チーム・組織の掲示板へ移行するとき、親のロックより先に作成資格を確かめる。 */
+    public void requireCreate(ScopeType type, Long scopeId, Long userId, Long categoryId) {
+        accessGuard.checkMembershipForWrite(userId, type, scopeId);
+        String minimumRole = categoryId == null ? null
+                : categoryService.findCategoryOrThrow(type, scopeId, categoryId).getPostMinRole();
+        accessGuard.requireCanCreateThread(userId, type, scopeId, minimumRole);
+    }
 
     public Long scoped(ScopeType type, Long scopeId, Long threadId, Long userId,
                        Operation operation, boolean archive, UUID folderId) {
