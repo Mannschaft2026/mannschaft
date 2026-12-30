@@ -87,3 +87,6 @@ com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService$ExpectedGener
 com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService$ScopeKey	kernel
 # CMP-261225-1536: 保存名つき署名 URL の Content-Disposition 組み立て。業務を知らない保存先の汎用基盤（同パッケージの CachePolicy と同じ分類）。
 com.mannschaft.app.common.storage.DownloadContentDisposition	kernel
+# CMP-261224-1608: 交代の判定で 1 回の読み取りから返す型。管理系ロールの形は認可 interface の nested 型（同じ AccessControlService の TeamMembershipState と同じ分類）、在籍と SUPPORTER の判定結果は共通の門の nested 型（親クラスと同じ分類）。
+com.mannschaft.app.common.AccessControlService$ScopeManagerRole	認可 interface
+com.mannschaft.app.common.ScopeContentAccessGate$ContentEnrollment	業務返却

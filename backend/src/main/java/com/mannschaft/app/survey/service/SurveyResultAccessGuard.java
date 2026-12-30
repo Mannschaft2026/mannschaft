@@ -1,8 +1,11 @@
 package com.mannschaft.app.survey.service;
 
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.visibility.ReferenceType;
+import com.mannschaft.app.supportaccess.SupportAccessErrorCode;
+import com.mannschaft.app.supportaccess.context.SupportAccessContextHolder;
 import com.mannschaft.app.survey.entity.SurveyEntity;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -15,7 +18,10 @@ import org.springframework.stereotype.Component;
  * 判定点を 1 箇所に閉じ込めることで、<b>応答が「見られる」と言っているのに実際は 403</b>
  * （またはその逆）という食い違いを構造的に起こせなくする（Issue #2779）。</p>
  *
- * <p>判定の中身は以下の 2 段だけであり、独自述語は一切書かない
+ * <p>判定の前に、サポート閲覧（F10.9）中の匿名アンケートを一律に不可とする
+ * （{@link #isConcealedFromSupportAccess}。CMP-261228-0549）。</p>
+ *
+ * <p>それ以外の判定の中身は以下の 2 段だけであり、独自述語は一切書かない
  * （独自述語は情報漏洩源になるため、可視性の判断は F00 の
  * {@link ContentVisibilityChecker} 経由に統一するのがリポジトリの方針）:</p>
  * <ol>
@@ -59,6 +65,9 @@ public class SurveyResultAccessGuard {
         if (survey == null || survey.getId() == null || userId == null) {
             return false;
         }
+        if (isConcealedFromSupportAccess(survey)) {
+            return false;
+        }
         // 作成者の高速パスにも親チーム上限（F00 §20.4・AC-0159-16）を AND する（非公開チームの MEMBER 未満は不可）。
         if (survey.getCreatedBy() != null && survey.getCreatedBy().equals(userId)) {
             return !isBeyondTeamContentCap(survey, userId);
@@ -69,6 +78,21 @@ public class SurveyResultAccessGuard {
             return false;
         }
         return contentVisibilityChecker.canView(ReferenceType.SURVEY, survey.getId(), userId);
+    }
+
+    /**
+     * サポート閲覧（F10.9）中に、匿名アンケートの結果・回答者一覧・内訳を断る（403 SUPPORT_ACCESS_004）。
+     * 公開範囲・立場・回答の有無で応答が分かれると本人が答えたかどうかが運営に分かるため、
+     * ほかの認可判定より前に呼ぶ（CMP-261228-0549）。
+     */
+    public void requireNotConcealedFromSupportAccess(SurveyEntity survey) {
+        if (isConcealedFromSupportAccess(survey)) {
+            throw new BusinessException(SupportAccessErrorCode.OPERATION_FORBIDDEN);
+        }
+    }
+
+    private static boolean isConcealedFromSupportAccess(SurveyEntity survey) {
+        return SupportAccessContextHolder.isActive() && Boolean.TRUE.equals(survey.getIsAnonymous());
     }
 
     /**
