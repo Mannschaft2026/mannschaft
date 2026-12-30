@@ -309,9 +309,18 @@ class BatchEndpointRegistryTest {
     @DisplayName("未生成の FactoryBean は生成せず、宣言された産物の型からバッチを拾う")
     void shouldCollectFromLazyFactoryBeanWithoutCreatingIt() {
         BatchFactory.created.set(0);
+        FactoryProduct.created.set(0);
         try (AnnotationConfigApplicationContext ctx = start(LazyFactoryConfig.class)) {
+            BatchEndpointRegistry registry = ctx.getBean(BatchEndpointRegistry.class);
+            assertThat(registry.find("factory-product")).isPresent();
             assertThat(BatchFactory.created).hasValue(0);
-            assertFactoryProductCollected(ctx);
+            assertThat(FactoryProduct.created).hasValue(0);
+
+            registry.invoke("factory-product");
+
+            assertThat(BatchFactory.created).hasValue(1);
+            assertThat(FactoryProduct.created).hasValue(1);
+            assertThat(ctx.getBean(FactoryProduct.class).calls).hasValue(1);
         }
     }
 
@@ -556,7 +565,12 @@ class BatchEndpointRegistryTest {
     }
 
     static class FactoryProduct {
+        static final AtomicInteger created = new AtomicInteger();
         final AtomicInteger calls = new AtomicInteger();
+
+        FactoryProduct() {
+            created.incrementAndGet();
+        }
 
         @BatchEndpoint(name = "factory-product")
         public void run() {

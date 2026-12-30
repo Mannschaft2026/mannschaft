@@ -633,11 +633,12 @@ TCP は待ち受けるが応答しないため、プラグインの GET がそ�
 対して 2026-09-16、マシンが空いている状態では**起動 214 秒・全体 9 分 13 秒**で完走した。
 窓が足りないのではなく、負荷が窓を食い潰していた。
 
-起動を押し上げていた主犯は `BatchEndpointRegistry` だった。これは
-`SmartInitializingSingleton` として**全 Bean 定義に `getBean()` を掛ける**ため、
+当時、起動を押し上げていた主犯は `BatchEndpointRegistry` だった。これは
+`SmartInitializingSingleton` として**全 Bean 定義に `getBean()` を掛けていた**ため、
 `openapi-gen` プロファイルが指定している `spring.main.lazy-initialization: true` を
-事実上打ち消して、コンテキスト全体を生成してしまう（実測で起動 30 分のうち約 22 分）。
-現在は `mannschaft.batch.registry.scan-enabled: false` で `openapi-gen` のときだけ走査を止めてある。
+事実上打ち消して、コンテキスト全体を生成していた（実測で起動 30 分のうち約 22 分）。
+現在の走査は未生成の Bean を作らず型だけを調べるので、遅延初期化を打ち消さない（CMP-261004-2047）。
+生成中はバッチを実行しないため、`mannschaft.batch.registry.scan-enabled: false` で `openapi-gen` のときだけ走査自体も止めてある。
 
 **マシンが空いているときに実行すること。** 他セッションが Gradle を回している最中は
 CPU 競合で通常の 10〜20 倍に伸びる。`./gradlew --status` でビジーなデーモン数を確認してから始めるとよい。
