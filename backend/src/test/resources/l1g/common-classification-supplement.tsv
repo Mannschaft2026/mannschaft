@@ -56,6 +56,8 @@ com.mannschaft.app.common.security.CapabilityUrlPaths	kernel
 com.mannschaft.app.common.OrganizationAdminLock	認可 interface
 # CMP-261207-0834: 掲載申請の画像複製で、複製先の CLAIMED ACL を一括登録する入力と、容量の契約行をロックして一括加算する入力（親クラスと同じ分類）。
 com.mannschaft.app.common.storage.acl.StorageAclService$ClaimedRegistration	業務返却
+# CMP-261227-2202: 発行済みキーの照合結果（台帳に記録した key・所有者・contentType。親クラスと同じ分類）。
+com.mannschaft.app.common.storage.acl.StorageAclService$IssuedKey	業務返却
 com.mannschaft.app.common.storage.quota.StorageQuotaService$UploadUsage	業務返却
 # CMP-261008-1704: FOLLOWERS_ONLY の事前読込結果（AbstractContentVisibilityResolver の内部レコード。親クラスと同じ分類）。
 com.mannschaft.app.common.visibility.AbstractContentVisibilityResolver$FollowContext	業務返却

@@ -223731,7 +223731,9 @@
         "type": "object",
         "properties": {
           "caption": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 0
           },
           "contentType": {
             "type": "string"
@@ -223744,7 +223746,9 @@
             "type": "string"
           },
           "originalFilename": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 0
           },
           "r2Key": {
             "type": "string"
@@ -223829,7 +223833,7 @@
           "mediaType": {
             "type": "string",
             "minLength": 1,
-            "pattern": "PHOTO|VIDEO"
+            "pattern": "PHOTO|VIDEO|THUMBNAIL"
           }
         },
         "required": [
