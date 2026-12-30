@@ -33,8 +33,9 @@ import java.lang.reflect.Method;
  * そこで判定の主は {@link FeatureGateHandlerInterceptor}（{@code preHandle}。ハンドラ決定後・引数解決前）が担い、
  * 閉鎖中は入力の妥当性に関わらず 403 {@code FEATURE_GATE_001} を返す。本 Aspect は、{@code preHandle} 通過後にフラグが
  * 切り替わった場合や MVC を経ない呼び出しに備える二重防御として残す。判定は両者とも {@link FeatureGateEvaluator} を共用する。</p>
- * <p>URL 単位の認可（{@code SecurityFilterChain} の 401・役割制限）、前段フィルタの応答、ハンドラ決定前の
- * 405・406・415 は Interceptor よりも先に決まる（優先順位は {@code docs/security/01_authorization_baseline.md}）。</p>
+ * <p>前段フィルタ・Security（未認証の 401、URL 単位の認可）の応答と、ハンドラ決定前の不一致（対応しない HTTP メソッドは
+ * 405 {@code COMMON_004}、内容交渉・{@code consumes} の不一致＝406・415 相当は現行 500 {@code COMMON_999}）は
+ * Interceptor よりも先に決まる（優先順位の正本は {@code backend/BACKEND_CODING_CONVENTION.md} の {@code @RequireFeature} の項）。</p>
  *
  * <h2>クラス単位とメソッド単位は AND（陣 A1・AC7）</h2>
  * <p>メソッド単位とクラス単位の {@link RequireFeature#value()} を合わせ、すべて有効なときだけ通す。

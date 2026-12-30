@@ -36,6 +36,7 @@ import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -88,6 +89,8 @@ class FeatureGatePreHandleOrderIT extends AbstractMySqlIntegrationTest {
     private PlatformTransactionManager transactionManager;
     @PersistenceContext
     private EntityManager em;
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @BeforeEach
     void ensureFixture() {
@@ -314,7 +317,24 @@ class FeatureGatePreHandleOrderIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("AC10 ON の代表経路（閉鎖キーのみ・閉鎖＋機能別キー）で、フラグ評価回数と DB 参照数を測って記録する")
     void ONの評価回数とDB参照数を記録する() throws Exception {
-        FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_SHIFT_ENABLED");
+        // 共有 DB のシフトキーを試験前の状態（行の有無と値）へ戻す（巡回 IT の後始末と同じ方式。閉鎖キーは全体の Listener が置き直す）
+        String shiftKey = "FEATURE_SHIFT_ENABLED";
+        List<Boolean> before = jdbc.query("SELECT is_enabled FROM feature_flags WHERE flag_key = ?",
+                (rs, i) -> rs.getBoolean(1), shiftKey);
+        try {
+            FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, shiftKey);
+            measureEvaluations();
+        } finally {
+            if (before.isEmpty()) {
+                jdbc.update("DELETE FROM feature_flags WHERE flag_key = ?", shiftKey);
+            } else {
+                jdbc.update("UPDATE feature_flags SET is_enabled = ? WHERE flag_key = ?", before.get(0), shiftKey);
+            }
+            FeatureFlagTestSupport.clearFlagCaches(cacheManager);
+        }
+    }
+
+    private void measureEvaluations() throws Exception {
         String[][] cases = {
                 {"閉鎖キーのみ", "/api/v1/jobs/fee-preview?baseRewardJpy=100"},
                 {"閉鎖＋機能別", "/api/v1/shifts/schedules?teamId=" + teamId},

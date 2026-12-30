@@ -18,6 +18,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.cache.CacheManager;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -176,6 +177,7 @@ class FeatureGatePreHandlePatrolIT extends AbstractMySqlIntegrationTest {
         Map<String, Integer> inputCensus = new TreeMap<>();
         int executed = 0;
         int headExecuted = 0;
+        int phase2HeadExecuted = 0;
         int alwaysReachableExecuted = 0;
 
         // 段 1: 閉鎖 OFF・機能別キー ON → 閉鎖キーを持つハンドラ
@@ -213,11 +215,17 @@ class FeatureGatePreHandlePatrolIT extends AbstractMySqlIntegrationTest {
             phase2Executed++;
             inputCensus.merge(t.inputKind(), 1, Integer::sum);
             check("閉鎖ON・機能別OFF", t, t.httpMethod(), failures, observedCensus);
+            if (t.supportsGet()) {
+                headExecuted++;
+                phase2HeadExecuted++;
+                check("閉鎖ON・機能別OFF(HEAD)", t, HttpMethod.HEAD, failures, observedCensus);
+            }
         }
 
-        System.out.printf("[CMP-2339 巡回] 列挙 %d 本 / ゲート宣言あり %d 本 / 対象外 %s / 実行 %d 件（うち段2 %d 件、HEAD %d 件、"
-                        + "@AlwaysReachable %d 件）/ 入力の種類 %s / 観測 %s / 失敗 %d 件%n",
-                enumerated, targets.size(), excluded, executed, phase2Executed, headExecuted, alwaysReachableExecuted,
+        System.out.printf("[CMP-2339 巡回] 列挙 %d 本 / ゲート宣言あり %d 本 / 対象外 %s / 実行 %d 件（うち段2 %d 件、HEAD %d 件"
+                        + "〔段1 %d 件・段2 %d 件〕、@AlwaysReachable %d 件）/ 入力の種類 %s / 観測 %s / 失敗 %d 件%n",
+                enumerated, targets.size(), excluded, executed, phase2Executed, headExecuted,
+                headExecuted - phase2HeadExecuted, phase2HeadExecuted, alwaysReachableExecuted,
                 inputCensus, observedCensus, failures.size());
         List<String> structural = failures.stream()
                 .filter(f -> f.contains("選ばれたハンドラが予定と違う") || f.contains("→ 例外 ")).toList();
@@ -226,6 +234,8 @@ class FeatureGatePreHandlePatrolIT extends AbstractMySqlIntegrationTest {
         assertThat(targets).as("ゲート宣言のあるハンドラが 0 件（列挙の誤り）").isNotEmpty();
         assertThat(executed).as("実行 0 件の通過を禁止する").isPositive();
         assertThat(phase2Executed).as("機能別キーの段が 0 件").isPositive();
+        assertThat(headExecuted - phase2HeadExecuted).as("段1（閉鎖キー）の HEAD が 0 件").isPositive();
+        assertThat(phase2HeadExecuted).as("段2（機能別キー）の HEAD が 0 件").isPositive();
         assertThat(failures)
                 .as("引数解決より先に 403 FEATURE_GATE_001 にならないハンドラ %d 件（先頭 80 件）:%n%s", failures.size(),
                         String.join("\n", failures.subList(0, Math.min(80, failures.size()))))
@@ -324,10 +334,41 @@ class FeatureGatePreHandlePatrolIT extends AbstractMySqlIntegrationTest {
             boolean ok = status == 403 && (HttpMethod.HEAD.equals(method) || GATE_CODE.equals(code));
             if (!ok) {
                 failures.add(label + "\t→ " + status + " " + code + " " + abbreviate(body));
+                return;
+            }
+            if (HttpMethod.HEAD.equals(method)) {
+                checkHeadContract(label, t, result, failures);
             }
         } catch (Exception ex) {
             observedCensus.merge("例外", 1, Integer::sum);
             failures.add(label + "\t→ 例外 " + ex.getClass().getSimpleName() + ": " + abbreviate(String.valueOf(ex.getMessage())));
+        }
+    }
+
+    /**
+     * HEAD のヘッダー契約: 同じ要求を GET で送ったときの 403 {@code FEATURE_GATE_001} と、Content-Type・Cache-Control・
+     * 表示版ヘッダー（有無と値）が一致すること（改訂第2版。本文の内容は比較しない）。
+     * HEAD の本文を捨てるのはコンテナ（Tomcat）の役目で MockMvc では捨てられないため、本文が空であることは
+     * 実 Tomcat の {@code FeatureGateHeadTomcatIT} で確かめる。
+     */
+    private void checkHeadContract(String label, Target t, MvcResult head, List<String> failures) throws Exception {
+        MvcResult get = mockMvc.perform(t.request(HttpMethod.GET)).andReturn();
+        int getStatus = get.getResponse().getStatus();
+        String getCode = errorCode(get);
+        if (getStatus != 403 || !GATE_CODE.equals(getCode)) {
+            failures.add(label + "\tHEAD の比較基準（同じ要求の GET）が 403 " + GATE_CODE + " でない: " + getStatus + " " + getCode);
+            return;
+        }
+        List<String> diffs = new ArrayList<>();
+        for (String name : List.of(HttpHeaders.CONTENT_TYPE, HttpHeaders.CACHE_CONTROL, ExtendedScopeView.HEADER_NAME)) {
+            String h = head.getResponse().getHeader(name);
+            String g = get.getResponse().getHeader(name);
+            if (!java.util.Objects.equals(h, g)) {
+                diffs.add(name + " HEAD=" + h + " GET=" + g);
+            }
+        }
+        if (!diffs.isEmpty()) {
+            failures.add(label + "\tHEAD のヘッダー契約が GET の 403 と違う: " + String.join(", ", diffs));
         }
     }
 

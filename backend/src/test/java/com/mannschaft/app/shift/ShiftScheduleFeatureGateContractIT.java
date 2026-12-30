@@ -9,6 +9,15 @@ import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.service.ShiftScheduleService;
+import com.mannschaft.app.shift.controller.ShiftScheduleController;
+import com.mannschaft.app.shift.service.ShiftScheduleFacade;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.context.PayloadApplicationEvent;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
@@ -66,6 +75,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
+@RecordApplicationEvents
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("シフト表コントローラの機能フラグ停止契約テスト")
 class ShiftScheduleFeatureGateContractIT extends AbstractMySqlIntegrationTest {
@@ -91,6 +101,14 @@ class ShiftScheduleFeatureGateContractIT extends AbstractMySqlIntegrationTest {
     private ShiftScheduleService scheduleService;
     @PersistenceContext
     private EntityManager em;
+    @Autowired
+    private ShiftScheduleController scheduleController;
+    @Autowired
+    private ShiftScheduleFacade scheduleFacade;
+    @Autowired
+    private ScopeLifecycleLockService scopeLifecycleLockService;
+    @Autowired
+    private ApplicationEvents applicationEvents;
 
     @Autowired
     private TransactionTemplate transactionTemplate;
@@ -101,12 +119,19 @@ class ShiftScheduleFeatureGateContractIT extends AbstractMySqlIntegrationTest {
     private Long adminId;
     private Long scheduleId;
     private boolean committedFixture;
+    /** 試験前の FEATURE_SHIFT_ENABLED 行（null は行なし）。試験 TX の外で commit する試験の後始末で戻す。 */
+    private Boolean shiftFlagBefore;
+    private boolean shiftFlagRowExisted;
 
     @BeforeEach
     void setUp() {
         // CMP-2339: フラグ ON の 2xx 対照（cmp2339_フラグONなら11経路が正常入力で2xx）だけは試験 TX の外で走り、認可が別接続で
         // 読む fixture を commit する必要がある。試験 TX がある既存の試験では REQUIRED で同じ TX に参加し、従来と同じく rollback される。
         committedFixture = !TransactionSynchronizationManager.isActualTransactionActive();
+        List<Boolean> before = jdbcTemplate.query("SELECT is_enabled FROM feature_flags WHERE flag_key = ?",
+                (rs, i) -> rs.getBoolean(1), FLAG);
+        shiftFlagRowExisted = !before.isEmpty();
+        shiftFlagBefore = shiftFlagRowExisted ? before.get(0) : null;
         transactionTemplate.executeWithoutResult(tx -> insertFixture());
 
         FeatureFlagTestSupport.clearFlagCaches(cacheManager);
@@ -140,7 +165,21 @@ class ShiftScheduleFeatureGateContractIT extends AbstractMySqlIntegrationTest {
         SecurityContextHolder.clearContext();
         if (committedFixture) {
             cleanupCommittedFixture();
+            restoreShiftFlag();
         }
+    }
+
+    /**
+     * FEATURE_SHIFT_ENABLED を試験前の状態（行の有無と値）へ戻す（巡回 IT の後始末と同じ方式）。閉鎖キーは全体の
+     * TestExecutionListener が置き直すが、シフトキーは置き直されないため、試験 TX の外で commit した試験で必ず戻す。
+     */
+    private void restoreShiftFlag() {
+        if (shiftFlagRowExisted) {
+            jdbcTemplate.update("UPDATE feature_flags SET is_enabled = ? WHERE flag_key = ?", shiftFlagBefore, FLAG);
+        } else {
+            jdbcTemplate.update("DELETE FROM feature_flags WHERE flag_key = ?", FLAG);
+        }
+        FeatureFlagTestSupport.clearFlagCaches(cacheManager);
     }
 
     @Test
@@ -414,36 +453,90 @@ class ShiftScheduleFeatureGateContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("CMP-2339 AC6 シフトキー OFF の拒否では、不正入力でも業務 Service・Repository が呼ばれない（verify never 相当）")
+    @DisplayName("CMP-2339 AC6 シフトキー OFF・閉鎖キー OFF の拒否では、正常入力でも不正入力でも Facade・業務 Service・Repository・"
+            + "スコープのロック・業務イベントのどれも呼ばれない（verify never 相当）")
     void cmp2339_拒否時は業務Serviceを呼ばない() throws Exception {
-        disableFlag();
+        AtomicInteger facadeCalls = new AtomicInteger();
         AtomicInteger serviceCalls = new AtomicInteger();
         AtomicInteger repositoryCalls = new AtomicInteger();
+        AtomicInteger lockCalls = new AtomicInteger();
         Advised service = (Advised) scheduleService;
         Advised repository = (Advised) scheduleRepository;
-        DefaultPointcutAdvisor serviceProbe = new DefaultPointcutAdvisor((MethodInterceptor) inv -> {
-            serviceCalls.incrementAndGet();
-            return inv.proceed();
-        });
-        DefaultPointcutAdvisor repositoryProbe = new DefaultPointcutAdvisor((MethodInterceptor) inv -> {
-            repositoryCalls.incrementAndGet();
-            return inv.proceed();
-        });
+        Advised lock = (Advised) scopeLifecycleLockService;
+        DefaultPointcutAdvisor serviceProbe = probe(serviceCalls);
+        DefaultPointcutAdvisor repositoryProbe = probe(repositoryCalls);
+        DefaultPointcutAdvisor lockProbe = probe(lockCalls);
+        // Controller が直接呼ぶ口（ShiftScheduleFacade）は @Transactional を持たず AOP プロキシでない場合があるため、
+        // Controller の実体が持つ参照を、数えるだけの包みへ一時的に差し替える（本体は実物へ委ねる）。
+        Object controllerTarget = AopTestUtils.getUltimateTargetObject(scheduleController);
+        Object originalFacade = ReflectionTestUtils.getField(controllerTarget, "scheduleFacade");
+        assertThat(AopTestUtils.<Object>getUltimateTargetObject(originalFacade))
+                .as("前提: Controller の参照は ShiftScheduleFacade の Bean")
+                .isSameAs(AopTestUtils.getUltimateTargetObject(scheduleFacade));
+        ProxyFactory facadeFactory = new ProxyFactory(originalFacade);
+        facadeFactory.setProxyTargetClass(true);
+        facadeFactory.addAdvisor(probe(facadeCalls));
+        Object countingFacade = facadeFactory.getProxy();
+
         service.addAdvisor(0, serviceProbe);
         repository.addAdvisor(0, repositoryProbe);
+        lock.addAdvisor(0, lockProbe);
+        ReflectionTestUtils.setField(controllerTarget, "scheduleFacade", countingFacade);
+        List<String> businessEvents = new ArrayList<>();
         try {
-            for (Route route : routes()) {
-                mockMvc.perform(route.valid().get()).andExpect(status().isForbidden());
-            }
-            for (BadInput bad : badInputs()) {
-                mockMvc.perform(bad.request().get());
-            }
+            // 段 A: シフトキー OFF
+            disableFlag();
+            applicationEvents.clear();
+            sendAllAndExpectGate("シフトキーOFF");
+            businessEvents.addAll(businessEvents());
+            // 段 B: 閉鎖キー OFF・シフトキー ON
+            setFlag(FLAG, true);
+            setFlag(com.mannschaft.app.support.test.ExtendedScopeClosed.CLOSURE_KEY, false);
+            applicationEvents.clear();
+            sendAllAndExpectGate("閉鎖キーOFF");
+            businessEvents.addAll(businessEvents());
         } finally {
+            ReflectionTestUtils.setField(controllerTarget, "scheduleFacade", originalFacade);
             service.removeAdvisor(serviceProbe);
             repository.removeAdvisor(repositoryProbe);
+            lock.removeAdvisor(lockProbe);
         }
+        assertThat(facadeCalls.get()).as("ShiftScheduleFacade（Controller 本体が直接呼ぶ口）の呼び出し回数").isZero();
         assertThat(serviceCalls.get()).as("ShiftScheduleService の呼び出し回数").isZero();
         assertThat(repositoryCalls.get()).as("ShiftScheduleRepository の呼び出し回数").isZero();
+        assertThat(lockCalls.get()).as("ScopeLifecycleLockService の呼び出し回数").isZero();
+        assertThat(businessEvents).as("拒否の間に発行された業務イベント").isEmpty();
+    }
+
+    /** 全 11 経路の正常入力と、経路別の不正入力を送り、どれも 403 FEATURE_GATE_001 であることを確かめる。 */
+    private void sendAllAndExpectGate(String phase) throws Exception {
+        for (Route route : routes()) {
+            MvcResult result = mockMvc.perform(route.valid().get()).andReturn();
+            assertThat(result.getResponse().getStatus()).as("%s 正常入力 %s", phase, route.name()).isEqualTo(403);
+            assertThat(errorCode(result)).as("%s 正常入力 %s", phase, route.name()).isEqualTo(GATE_CODE);
+        }
+        for (BadInput bad : badInputs()) {
+            MvcResult result = mockMvc.perform(bad.request().get()).andReturn();
+            assertThat(result.getResponse().getStatus()).as("%s 不正入力 %s / %s", phase, bad.route(), bad.kind())
+                    .isEqualTo(403);
+            assertThat(errorCode(result)).as("%s 不正入力 %s / %s", phase, bad.route(), bad.kind()).isEqualTo(GATE_CODE);
+        }
+    }
+
+    /** 記録したイベントのうち、アプリの業務イベント（com.mannschaft の型。Spring 自身の要求処理イベント等は除く）。 */
+    private List<String> businessEvents() {
+        return applicationEvents.stream()
+                .map(e -> e instanceof PayloadApplicationEvent<?> p ? p.getPayload() : e)
+                .map(e -> e.getClass().getName())
+                .filter(name -> name.startsWith("com.mannschaft."))
+                .toList();
+    }
+
+    private static DefaultPointcutAdvisor probe(AtomicInteger counter) {
+        return new DefaultPointcutAdvisor((MethodInterceptor) inv -> {
+            counter.incrementAndGet();
+            return inv.proceed();
+        });
     }
 
     /** 403 の比較単位（status・エラー JSON 全体・表示版ヘッダー・Cache-Control）。 */
