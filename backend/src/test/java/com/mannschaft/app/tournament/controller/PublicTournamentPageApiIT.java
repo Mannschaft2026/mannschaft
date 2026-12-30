@@ -437,6 +437,12 @@ class PublicTournamentPageApiIT extends AbstractMySqlIntegrationTest {
             assertThat(priv.status()).as("%s %s", bySlug, priv).isEqualTo(404);
             assertThat(absent.status()).as("%s %s", byAbsent, absent).isEqualTo(404);
             assertThat(priv.code()).as("%s 非公開 slug と存在しない slug のコード", bySlug).isEqualTo(absent.code());
+            assertThat(priv.message()).as("%s 非公開 slug と存在しない slug のメッセージ", bySlug)
+                    .isEqualTo(absent.message());
+            // 本文の全体も比べる。ErrorResponse は error.code・error.message・error.fieldErrors だけで、時刻・リクエスト ID 等の
+            // 可変の値を持たないため、何も除かずに JSON として等しいことを求める（キーの順序の差は JSON 比較で吸収）
+            assertThat(objectMapper.readTree(priv.body())).as("%s 非公開 slug と存在しない slug の本文", bySlug)
+                    .isEqualTo(objectMapper.readTree(absent.body()));
             assertThat(absent.code()).as("公開組織 API と同じコード").isEqualTo(orgApiAbsent.code());
         }
     }
