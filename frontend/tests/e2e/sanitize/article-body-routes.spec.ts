@@ -379,8 +379,9 @@ test('AC-3: 本文に既にある接頭辞なしの見出しリンクも、こ�
 function escapedHits(body: Locator): Promise<string[]> {
   return body.evaluate((root) => {
     const hits: string[] = []
-    for (const el of root.querySelectorAll('a, h1, sup, sub')) {
-      el.scrollIntoView({ block: 'center' })
+    for (const el of root.querySelectorAll('a, h1, h3, sup, sub')) {
+      // 画面全体の滑らかスクロールが効いていると、寄せ終わる前の画面外を調べてしまう。
+      el.scrollIntoView({ block: 'center', behavior: 'instant' })
       const rect = el.getClientRects()[0]
       if (!rect) continue
       const x = rect.left + Math.min(rect.width / 2, 20)
@@ -396,10 +397,11 @@ function escapedHits(body: Locator): Promise<string[]> {
 
 const BAIT = `<div style="background-color:#fff"><br><br><br>${'<a href="https://evil.example/login">ログインし直してください</a><br>'.repeat(12)}</div>`
 
-for (const [tag, depths] of [['sup', [18, 30, 45]], ['sub', [40, 60, 90]]] as const) {
+// 下向き（sub）は h3 を使う。ブログは h1 を h2 に下げて描き、h2 は下の余白と罫線でずれを吸収するので、覆いが成り立たない。
+for (const [tag, heading, depths] of [['sup', 'h1', [18, 30, 45]], ['sub', 'h3', [40, 60, 90]]] as const) {
   for (const depth of depths) {
-    test(`枠外: <${tag}><h1> を ${depth} 段重ねても、本文の外を覆えない`, async ({ page }) => {
-      const body = await openBlogPost(page, `<p>普通の記事</p>${`<${tag}><h1>`.repeat(depth)}${BAIT}`)
+    test(`枠外: <${tag}><${heading}> を ${depth} 段重ねても、本文の外を覆えない`, async ({ page }) => {
+      const body = await openBlogPost(page, `<p>普通の記事</p>${`<${tag}><${heading}>`.repeat(depth)}${BAIT}`)
       await expect(body.locator('a').first()).toBeAttached({ timeout: 30_000 })
       expect(await escapedHits(body)).toEqual([])
     })
