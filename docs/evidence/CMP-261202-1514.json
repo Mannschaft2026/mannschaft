@@ -38,7 +38,7 @@
     },
     {
       "id": "AC-1514-3",
-      "description": "三様の認可: 権限あり（スコープの ADMIN）は 200、権限なし（一般メンバー・部外者）は 403、他テナントの ADMIN が自テナントの scopeId を付けると 404。いずれも DB 不変",
+      "description": "三様の認可: 権限あり（スコープの ADMIN）は 200、権限なし（一般メンバー・部外者）は 403、他テナントの ADMIN が自テナントの scopeId を付けると 404。拒否（403・404）のときは DB 不変",
       "tests": [
         {
           "name": "AdminPermissionGroupSingleAssignIT#認可",
