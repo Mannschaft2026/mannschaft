@@ -58,9 +58,9 @@
   "regressions": [
     {
       "description": "自動保存した名前、説明、手入力 URL を再読み込み後に復元する",
-      "test": "frontend/tests/unit/components/entity-create-slug-draft.spec.ts",
+      "test": "Chromium と実 API でチーム作成の下書きを自動保存後に再読み込みし、名前を変更する",
       "redEvidence": "docs/evidence/observations/alicization-preview-ui-c40f6954/verification.md",
-      "greenEvidence": "docs/evidence/CMP-261215-2141-review.md"
+      "greenEvidence": "docs/evidence/observations/alicization-preview-fix214x/verification.md"
     }
   ]
 }

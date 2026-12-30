@@ -19,10 +19,10 @@
     },
     {
       "id": "AC-2",
-      "description": "未掲載数と予測偏り比を既存の上限内に戻す",
+      "description": "未掲載数を上限100件より十分少なくし、予測偏り比を上限1.10以内に戻す",
       "tests": [
         {
-          "name": "未掲載数と予測偏り比を既存の上限内に戻す",
+          "name": "verifyShardCoverage",
           "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50248404098/job/154977562667"
         },
         {
@@ -55,10 +55,10 @@
   },
   "regressions": [
     {
-      "description": "未掲載数と予測偏り比を既存の上限内に戻す",
-      "test": "backend/build-logic/src/main/kotlin/mannschaft.backend-conventions.gradle.kts",
+      "description": "未掲載数を上限100件より十分少なくし、予測偏り比を上限1.10以内に戻す",
+      "test": "verifyShardCoverage",
       "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50020193157/job/154191679799",
-      "greenEvidence": "docs/evidence/CMP-261218-0855-review.md"
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50248404098/job/154977562667"
     }
   ]
 }
