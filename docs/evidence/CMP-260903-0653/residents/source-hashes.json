@@ -1,0 +1,74 @@
+[
+  {
+    "resident": "a",
+    "source": "/home/kenta/verification-evidence/cmp0653-real-261230/fresh/a/evidence/02-history.png",
+    "mirror": "/mnt/c/Claude/mannschaft/.claude/private-runtime/september-resume-261219/cmp0653-real-261230-residents/a/02-history.png",
+    "sha256": "58f3c73259bcc518a86f5e02c69e7617541fa35e3e947f1492758e3954c936db",
+    "bytes": 82255,
+    "equal": true
+  },
+  {
+    "resident": "a",
+    "source": "/home/kenta/verification-evidence/cmp0653-real-261230/fresh/a/evidence/result.json",
+    "mirror": "/mnt/c/Claude/mannschaft/.claude/private-runtime/september-resume-261219/cmp0653-real-261230-residents/a/result.json",
+    "sha256": "0a13e3493d197aa8f05fe161edb80b6afc38cfbddf50d7f526a000f3a53ae0ed",
+    "bytes": 3318,
+    "equal": true
+  },
+  {
+    "resident": "b",
+    "source": "/home/kenta/verification-evidence/cmp0653-real-261230/fresh/b/evidence/07-refreshed-history.png",
+    "mirror": "/mnt/c/Claude/mannschaft/.claude/private-runtime/september-resume-261219/cmp0653-real-261230-residents/b/07-refreshed-history.png",
+    "sha256": "1a2fa2402babfbab76024971ffcfe050a5effc44cec54e4c4a2bd3ee3d8991d4",
+    "bytes": 82460,
+    "equal": true
+  },
+  {
+    "resident": "b",
+    "source": "/home/kenta/verification-evidence/cmp0653-real-261230/fresh/b/evidence/06-resumed-history.png",
+    "mirror": "/mnt/c/Claude/mannschaft/.claude/private-runtime/september-resume-261219/cmp0653-real-261230-residents/b/06-resumed-history.png",
+    "sha256": "ea5b280476715b4ec9062ae949ce54ddbc480ea685fe28125f7e860b61348b0e",
+    "bytes": 84630,
+    "equal": true
+  },
+  {
+    "resident": "b",
+    "source": "/home/kenta/verification-evidence/cmp0653-real-261230/fresh/b/evidence/result.json",
+    "mirror": "/mnt/c/Claude/mannschaft/.claude/private-runtime/september-resume-261219/cmp0653-real-261230-residents/b/result.json",
+    "sha256": "6d76b9ece8b5fe28606c39e2c2af41e204529e5ff1a4039b2fe7544334c7f088",
+    "bytes": 2301,
+    "equal": true
+  },
+  {
+    "resident": "b",
+    "source": "/home/kenta/verification-evidence/cmp0653-real-261230/fresh/b/evidence/closed.json",
+    "mirror": "/mnt/c/Claude/mannschaft/.claude/private-runtime/september-resume-261219/cmp0653-real-261230-residents/b/closed.json",
+    "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "bytes": 2,
+    "equal": true
+  },
+  {
+    "resident": "c",
+    "source": "/home/kenta/verification-evidence/cmp0653-real-261230/fresh/c/evidence/1.png",
+    "mirror": "/mnt/c/Claude/mannschaft/.claude/private-runtime/september-resume-261219/cmp0653-real-261230-residents/c/1.png",
+    "sha256": "21c786de918e786b0f85ff2c45b405d6fc81a7bc0d7cc4a599909be5e9d959fc",
+    "bytes": 152827,
+    "equal": true
+  },
+  {
+    "resident": "c",
+    "source": "/home/kenta/verification-evidence/cmp0653-real-261230/fresh/c/evidence/2.png",
+    "mirror": "/mnt/c/Claude/mannschaft/.claude/private-runtime/september-resume-261219/cmp0653-real-261230-residents/c/2.png",
+    "sha256": "076717c17c8e9287f77ab1420e6da2a8329e4c93ca86fa8f313ea687f3fedc61",
+    "bytes": 46283,
+    "equal": true
+  },
+  {
+    "resident": "c",
+    "source": "/home/kenta/verification-evidence/cmp0653-real-261230/fresh/c/evidence/resident-report.json",
+    "mirror": "/mnt/c/Claude/mannschaft/.claude/private-runtime/september-resume-261219/cmp0653-real-261230-residents/c/resident-report.json",
+    "sha256": "92bf66ca3ca7ea6b765cdf164f4204f9e410e4599a6d49db87fa12df13f7267b",
+    "bytes": 2549,
+    "equal": true
+  }
+]

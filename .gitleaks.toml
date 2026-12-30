@@ -1017,6 +1017,15 @@ regexes = [
   '''^dummy_signing_secret_for_e2e$''',
 ]
 
+# -----------------------------------------------------------------------------
+# CMP-261225-1346: Webhook 画面の単体テストの受信トークン（履歴のみ）
+# -----------------------------------------------------------------------------
+[[allowlists]]
+description = "Webhook 画面の単体テストに置いた受信トークンの手作りのダミー値。作業木では低エントロピーの値へ改名済みで、履歴（commit cccae9be）にだけ残る。発行済みのトークンではない"
+condition = "AND"
+paths = ['''^frontend/tests/unit/components/webhooks/webhook-contract\.spec\.ts$''']
+regexes = ['''^7c1e5d2a-0b34-4f6e-9a7d-112233445566$''']
+
 # CMP-261225-2113: Web Push 受け手の単体テストが RFC 8291（Message Encryption for Web Push）
 # Appendix A の試験ベクトルにある auth secret を使う。RFC で公開されている値で、秘密ではない。
 # 独立した正解との照合のため値は差し替えない。別ファイルへ移しても base..head の各 commit

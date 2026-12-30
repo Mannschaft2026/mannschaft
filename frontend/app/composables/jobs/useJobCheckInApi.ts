@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE } from '~/utils/maintenance'
 import type { ApiResponse } from '~/types/api'
 import type { CheckInResponse } from '~/types/jobmatching'
 import {
@@ -63,6 +64,7 @@ export function useJobCheckInApi() {
     const res = await api<ApiResponse<CheckInResponse>>('/api/v1/jobs/check-ins', {
       method: 'POST',
       body: payload,
+      ...AUTOMATIC_WRITE,
     })
     return res.data
   }

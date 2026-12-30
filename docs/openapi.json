@@ -29653,55 +29653,6 @@
         }
       }
     },
-    "/incoming/{token}": {
-      "post": {
-        "tags": [
-          "incoming-webhook-controller"
-        ],
-        "operationId": "processIncoming",
-        "parameters": [
-          {
-            "name": "token",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "eventType",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": {}
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/webhooks/incoming": {
       "get": {
         "tags": [
@@ -29761,7 +29712,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseIncomingWebhookTokenResponse"
+                  "$ref": "#/components/schemas/ApiResponseIncomingWebhookCreatedResponse"
                 }
               }
             }
@@ -33946,6 +33897,55 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/webhooks/incoming/{token}": {
+      "post": {
+        "tags": [
+          "incoming-webhook-controller"
+        ],
+        "operationId": "processIncoming",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "eventType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseVoid"
                 }
               }
             }
@@ -165853,8 +165853,7 @@
           },
           "description": {
             "type": "string",
-            "maxLength": 10000,
-            "minLength": 0
+            "maxLength": 10000
           },
           "dwellingUnitId": {
             "type": "integer",
@@ -165874,8 +165873,7 @@
           },
           "incidentNarrative": {
             "type": "string",
-            "maxLength": 5000,
-            "minLength": 0
+            "maxLength": 5000
           },
           "isDisclosable": {
             "type": "boolean"
@@ -165901,7 +165899,7 @@
           "title": {
             "type": "string",
             "maxLength": 200,
-            "minLength": 0
+            "minLength": 1
           },
           "vendorId": {
             "type": "integer",
@@ -187954,15 +187952,15 @@
           "name"
         ]
       },
-      "ApiResponseIncomingWebhookTokenResponse": {
+      "ApiResponseIncomingWebhookCreatedResponse": {
         "type": "object",
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/IncomingWebhookTokenResponse"
+            "$ref": "#/components/schemas/IncomingWebhookCreatedResponse"
           }
         }
       },
-      "IncomingWebhookTokenResponse": {
+      "IncomingWebhookCreatedResponse": {
         "type": "object",
         "properties": {
           "createdAt": {
@@ -187990,6 +187988,9 @@
             "type": "string"
           },
           "token": {
+            "type": "string"
+          },
+          "webhookUrl": {
             "type": "string"
           }
         }
@@ -223834,7 +223835,9 @@
         "type": "object",
         "properties": {
           "caption": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 0
           },
           "contentType": {
             "type": "string"
@@ -223847,7 +223850,9 @@
             "type": "string"
           },
           "originalFilename": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 0
           },
           "r2Key": {
             "type": "string"
@@ -223932,7 +223937,7 @@
           "mediaType": {
             "type": "string",
             "minLength": 1,
-            "pattern": "PHOTO|VIDEO"
+            "pattern": "PHOTO|VIDEO|THUMBNAIL"
           }
         },
         "required": [
@@ -237813,6 +237818,38 @@
             "items": {
               "$ref": "#/components/schemas/IncomingWebhookTokenResponse"
             }
+          }
+        }
+      },
+      "IncomingWebhookTokenResponse": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeType": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
           }
         }
       },

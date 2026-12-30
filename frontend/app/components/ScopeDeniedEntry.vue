@@ -7,6 +7,7 @@
 import ScopeNotFound from '~/components/ScopeNotFound.vue'
 import SupporterEntryCard from '~/components/supporter/SupporterEntryCard.vue'
 import SupporterPendingCancelCard from '~/components/supporter/SupporterPendingCancelCard.vue'
+import { SCOPE_FRAME_ROLE_RELOAD } from '~/composables/scopeFrameRole'
 import { TEAM_ACCESS_GATE_RELOAD } from '~/composables/useTeamAccessGate'
 import { useSupporterEntry, type SupporterEntryScopeType } from '~/composables/useSupporterEntry'
 import { isFocusLost } from '~/utils/focusHandover'
@@ -22,6 +23,8 @@ const emit = defineEmits<{ approved: [] }>()
 
 /** 子ページ自身のゲート（useTeamAccessGate）配下なら、承認されたときにゲートを取り直す。 */
 const reloadGate = inject(TEAM_ACCESS_GATE_RELOAD, null)
+/** 個別ページの枠の中なら、承認されたときに枠の権限も取り直す（ハンバーガーが再読み込みなしで出る）。 */
+const reloadFrameRole = inject(SCOPE_FRAME_ROLE_RELOAD, null)
 
 const { view, name, followStatus, submitting, messageKey, errorKey, load, apply, cancel, refresh, generation } = useSupporterEntry({
   scopeType: () => props.scopeType,
@@ -50,6 +53,8 @@ async function onApproved() {
   const started = generation()
   emit('approved')
   if (reloadGate) void reloadGate()
+  // 取り直しの失敗は枠がエラーと再試行を出す（loadPermissions は例外を投げない）
+  if (reloadFrameRole) void reloadFrameRole()
   if (!props.verifyDetail) return
   // 親の処理後もこの部品が残る（対象ルートがまだ拒否されている）なら、詳細を判定し直す
   await nextTick()

@@ -2026,8 +2026,7 @@ public class GlobalExceptionHandler {
             Map.entry("ERANK_004", HttpStatus.NOT_FOUND),                // 除外設定不在 → 404
             Map.entry("ERANK_005", HttpStatus.CONFLICT),                 // 集計バッチの二重起動 → 409
             Map.entry("ERANK_006", HttpStatus.CONFLICT),                 // 除外設定の重複 → 409
-            // F09.13 物件履歴台帳 §4 エラー表: 403/409/413/422/429 を契約として明示している。
-            Map.entry("PROPERTY_002", HttpStatus.FORBIDDEN),             // 閲覧権限なし → 403
+            // F09.13 物件履歴台帳 §4 エラー表: 409/413/422/429 を契約として明示している。
             Map.entry("PROPERTY_003", HttpStatus.CONFLICT),              // バージョン競合（楽観ロック）→ 409
             Map.entry("PROPERTY_006", HttpStatus.CONFLICT),              // 業者名重複 → 409
             Map.entry("PROPERTY_007", HttpStatus.UNPROCESSABLE_ENTITY),  // BudgetTransaction 連携エラー → 422

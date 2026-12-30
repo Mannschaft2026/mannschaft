@@ -4,6 +4,7 @@ import type {
   WebhookDelivery,
   WebhookTestResult,
   IncomingWebhook,
+  IncomingWebhookCreatedResponse,
   ApiKeyResponse,
   ApiKeyIssuedResponse,
   CreateEndpointBody,
@@ -70,7 +71,7 @@ export function useWebhookApi() {
   }
 
   async function createIncomingWebhook(body: CreateIncomingWebhookBody) {
-    return api<{ data: IncomingWebhook }>('/api/webhooks/incoming', {
+    return api<{ data: IncomingWebhookCreatedResponse }>('/api/webhooks/incoming', {
       method: 'POST',
       body,
     })

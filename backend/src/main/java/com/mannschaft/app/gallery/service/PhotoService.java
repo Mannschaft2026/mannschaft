@@ -3,9 +3,17 @@ package com.mannschaft.app.gallery.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.storage.S3ObjectDeleteEvent;
 import com.mannschaft.app.common.storage.R2StorageService;
+import com.mannschaft.app.common.storage.StorageErrorCode;
+import com.mannschaft.app.common.storage.acl.StorageAccessService;
+import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
+import com.mannschaft.app.common.storage.acl.StorageAclDownloadRequest;
+import com.mannschaft.app.common.storage.acl.StorageAclScope;
+import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.common.storage.quota.StorageFeatureType;
 import com.mannschaft.app.common.storage.quota.StorageQuotaService;
 import com.mannschaft.app.common.storage.quota.StorageScopeType;
@@ -28,6 +36,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.ByteArrayOutputStream;
@@ -37,7 +46,9 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -65,6 +76,9 @@ public class PhotoService {
     private final AccessControlService accessControlService;
     /** チーム公開範囲の閲覧上限（CMP-261124-0159・F00 §20.3）。読み取りは門、書き込みは書き込み用の別名で書き分ける。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final GalleryStorageAcl galleryStorageAcl;
+    private final StorageAclService storageAclService;
+    private final StorageAccessService storageAccessService;
 
     private static final long MAX_FILE_SIZE = 100L * 1024 * 1024; // 100MB（動画対応）
     private static final int MAX_BATCH_SIZE = 20;
@@ -100,6 +114,10 @@ public class PhotoService {
     /**
      * メディアをアップロードする（メタデータ登録）。
      *
+     * <p>受け付けるキーは、登録者本人がこのアルバム・この用途向けに発行したものだけ。写真の行を作って
+     * 台帳をその写真へ束縛し、そのあとで実体の存在を確認する（先に束縛するので、使えないキーの実体の有無は
+     * 答えない）。1件でも不正なら全件が巻き戻る。</p>
+     *
      * <p><b>F13 Phase 4-δ</b>: DB INSERT 完了後に {@link StorageQuotaService#recordUpload} で
      * 使用量を加算する。スコープはアルバムの teamId / organizationId で決定する。</p>
      */
@@ -109,7 +127,8 @@ public class PhotoService {
             throw new BusinessException(GalleryErrorCode.BATCH_UPLOAD_LIMIT_EXCEEDED);
         }
 
-        PhotoAlbumEntity album = albumService.findAlbumOrThrow(albumId);
+        // 最初にアルバムの行をロックし、同じアルバムの登録・削除・編集と直列にする（ロックの順はアルバム → 台帳 → 容量）。
+        PhotoAlbumEntity album = albumService.lockAlbumOrThrow(albumId);
 
         // 認可根治戦役 Wave3-B5: メンバーであること、かつ ADMIN/DEPUTY_ADMIN またはアルバムが
         // allowMemberUpload=true であることを要求する（entity が保持する業務フラグを実効化）。
@@ -122,10 +141,14 @@ public class PhotoService {
             throw new BusinessException(GalleryErrorCode.UPLOAD_NOT_ALLOWED);
         }
 
-        // ファイルサイズチェック
+        // ファイルサイズ・種別チェック（保存を始める前に全件を確かめる）
         for (UploadPhotosRequest.PhotoItem item : request.getPhotos()) {
             if (item.getFileSize() > MAX_FILE_SIZE) {
                 throw new BusinessException(GalleryErrorCode.FILE_SIZE_EXCEEDED);
+            }
+            if (resolveMediaType(item) == GalleryMediaType.PHOTO && thumbnailKeyOf(item) != null) {
+                // 写真のサムネイルはサーバーが生成する。クライアント指定は動画だけ。
+                throw new BusinessException(CommonErrorCode.COMMON_001);
             }
         }
 
@@ -146,27 +169,30 @@ public class PhotoService {
                 ? StorageScopeType.TEAM : StorageScopeType.ORGANIZATION;
         Long scopeId = album.getTeamId() != null ? album.getTeamId() : album.getOrganizationId();
 
+        StorageAclScope aclScope = galleryStorageAcl.scope(album);
+        StorageAclContentReference thumbnailParent =
+                galleryStorageAcl.parent(album, GalleryStorageAcl.Usage.THUMBNAIL);
+
         List<UploadPhotosResponse.UploadedPhotoInfo> uploadedPhotos = new ArrayList<>();
         List<Long> savedPhotoIds = new ArrayList<>();
 
         for (UploadPhotosRequest.PhotoItem item : request.getPhotos()) {
-            String contentType = item.getContentType() != null ? item.getContentType() : "image/jpeg";
-
-            // メディアタイプを決定
-            GalleryMediaType mediaType = item.getMediaType() != null
-                    ? GalleryMediaType.valueOf(item.getMediaType())
-                    : GalleryMediaType.PHOTO;
-
-            // VIDEO の場合はストレージ存在確認
-            if (mediaType == GalleryMediaType.VIDEO && !r2StorageService.objectExists(item.getR2Key())) {
-                throw new BusinessException(GalleryErrorCode.MEDIA_NOT_FOUND_IN_STORAGE);
-            }
+            GalleryMediaType mediaType = resolveMediaType(item);
+            StorageAclContentReference bodyParent =
+                    galleryStorageAcl.parent(album, GalleryStorageAcl.Usage.of(mediaType));
+            // 行を保存する前に、本人・スコープ・用途・アルバムまで照合する（使えないキーは未発行と同じ 404）。
+            // キーと contentType は要求の値ではなく発行時に台帳へ記録した値を保存する。
+            StorageAclService.IssuedKey body =
+                    storageAclService.requireIssued(item.getR2Key(), userId, aclScope, bodyParent);
+            String thumbnailKey = thumbnailKeyOf(item);
+            StorageAclService.IssuedKey thumbnail = thumbnailKey != null
+                    ? storageAclService.requireIssued(thumbnailKey, userId, aclScope, thumbnailParent) : null;
 
             // processingStatus を決定
             GalleryProcessingStatus processingStatus;
             if (mediaType == GalleryMediaType.PHOTO) {
                 processingStatus = GalleryProcessingStatus.READY;
-            } else if (item.getThumbnailR2Key() != null && !item.getThumbnailR2Key().isBlank()) {
+            } else if (thumbnail != null) {
                 processingStatus = GalleryProcessingStatus.READY;
             } else {
                 processingStatus = GalleryProcessingStatus.PENDING;
@@ -174,10 +200,10 @@ public class PhotoService {
 
             PhotoEntity entity = PhotoEntity.builder()
                     .albumId(albumId)
-                    .r2Key(item.getR2Key())
-                    .thumbnailR2Key(item.getThumbnailR2Key())
+                    .r2Key(body.fileKey())
+                    .thumbnailR2Key(thumbnail != null ? thumbnail.fileKey() : null)
                     .originalFilename(item.getOriginalFilename())
-                    .contentType(contentType)
+                    .contentType(body.contentType())
                     .fileSize(item.getFileSize())
                     .caption(item.getCaption())
                     .uploadedBy(userId)
@@ -186,6 +212,16 @@ public class PhotoService {
                     .build();
 
             PhotoEntity saved = photoRepository.save(entity);
+            storageAclService.claimPending(body.fileKey(), userId, aclScope, bodyParent,
+                    galleryStorageAcl.photoBinding(saved.getId()));
+            if (thumbnail != null) {
+                storageAclService.claimPending(thumbnail.fileKey(), userId, aclScope, thumbnailParent,
+                        galleryStorageAcl.thumbnailBinding(saved.getId()));
+            }
+            requireStoredObject(body.fileKey());
+            if (thumbnail != null) {
+                requireStoredObject(thumbnail.fileKey());
+            }
             savedPhotoIds.add(saved.getId());
             uploadedPhotos.add(new UploadPhotosResponse.UploadedPhotoInfo(
                     saved.getId(), null, processingStatus.name()));
@@ -218,10 +254,12 @@ public class PhotoService {
      * <p><b>認可根治戦役 Wave3-B5</b>: 写真が属するアルバムの entity 由来 scope で
      * ADMIN/DEPUTY_ADMIN のみ更新可（id 指定エンドポイントのため digest 等と同じ手本で
      * 写真 → アルバムの順に fetch して scope を解決する）。</p>
+     *
+     * <p>写真の行をロックして読み、並行するサムネイルの付け替えを古いキーで上書きしない。</p>
      */
     @Transactional
     public PhotoResponse updatePhoto(Long photoId, Long userId, UpdatePhotoRequest request) {
-        PhotoEntity entity = findPhotoOrThrow(photoId);
+        PhotoEntity entity = lockPhotoOrThrow(photoId);
         PhotoAlbumEntity album = albumService.findAlbumOrThrow(entity.getAlbumId());
         accessControlService.checkAdminOrAbove(userId,
                 PhotoAlbumService.resolveScopeId(album.getTeamId(), album.getOrganizationId()),
@@ -242,37 +280,47 @@ public class PhotoService {
      * 使用量を減算する。スコープはアルバムの teamId / organizationId で決定する。</p>
      *
      * <p><b>認可根治戦役 Wave3-B5</b>: entity 由来 scope の ADMIN/DEPUTY_ADMIN のみ削除可。</p>
+     *
+     * <p>実体は、この写真に束縛された台帳と一致するキー（本体・サムネイルをそれぞれ判定）だけを失効させて
+     * commit 後に消す。一致しないキーは DB の行だけを消し、実体に触らない。投稿者かどうかは照合しない。</p>
+     *
+     * <p>アルバムの行をロックして登録・編集・他の削除と、写真の行をロックしてサムネイル生成の付け替えと直列にする。
+     * ロックの順はアルバム → 写真 → 台帳 → 容量（登録・アルバムの編集と同じ向き）。先にアルバムのIDを通常の読み取りで
+     * 引くので、ロックを待った後の読み取りが最新の状態を見るよう READ COMMITTED にする。</p>
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deletePhoto(Long photoId, Long userId) {
-        PhotoEntity entity = findPhotoOrThrow(photoId);
-        PhotoAlbumEntity ownerAlbum = albumService.findAlbumOrThrow(entity.getAlbumId());
+        PhotoAlbumEntity album = albumService.lockAlbumOrThrow(photoRepository.findAlbumIdById(photoId)
+                .orElseThrow(() -> new BusinessException(GalleryErrorCode.PHOTO_NOT_FOUND)));
         accessControlService.checkAdminOrAbove(userId,
-                PhotoAlbumService.resolveScopeId(ownerAlbum.getTeamId(), ownerAlbum.getOrganizationId()),
-                PhotoAlbumService.resolveScopeType(ownerAlbum.getTeamId()));
+                PhotoAlbumService.resolveScopeId(album.getTeamId(), album.getOrganizationId()),
+                PhotoAlbumService.resolveScopeType(album.getTeamId()));
+        PhotoEntity entity = lockPhotoOrThrow(photoId);
         Long fileSize = entity.getFileSize() != null ? entity.getFileSize() : 0L;
+        List<String> releasedKeys = galleryStorageAcl.release(List.of(
+                galleryStorageAcl.body(album, entity), galleryStorageAcl.thumbnail(album, entity)));
 
-        // アルバムの写真カウントを減算（スコープ解決も兼ねる）
-        albumRepository.findById(entity.getAlbumId()).ifPresent(album -> {
-            album.decrementPhotoCount();
-            albumRepository.save(album);
+        // アルバムの写真カウントを減算
+        album.decrementPhotoCount();
+        albumRepository.save(album);
 
-            // F13 Phase 4-δ: 使用量減算
-            if (fileSize > 0) {
-                StorageScopeType scopeType = album.getTeamId() != null
-                        ? StorageScopeType.TEAM : StorageScopeType.ORGANIZATION;
-                Long scopeId = album.getTeamId() != null ? album.getTeamId() : album.getOrganizationId();
-                storageQuotaService.recordDeletion(
-                        scopeType, scopeId, fileSize,
-                        StorageFeatureType.GALLERY,
-                        REFERENCE_TYPE, photoId, entity.getUploadedBy());
-            }
-        });
+        // F13 Phase 4-δ: 使用量減算
+        if (fileSize > 0) {
+            StorageScopeType scopeType = album.getTeamId() != null
+                    ? StorageScopeType.TEAM : StorageScopeType.ORGANIZATION;
+            Long scopeId = album.getTeamId() != null ? album.getTeamId() : album.getOrganizationId();
+            storageQuotaService.recordDeletion(
+                    scopeType, scopeId, fileSize,
+                    StorageFeatureType.GALLERY,
+                    REFERENCE_TYPE, photoId, entity.getUploadedBy());
+        }
 
         photoRepository.delete(entity);
         log.info("メディア削除: photoId={}, albumId={}", photoId, entity.getAlbumId());
 
-        eventPublisher.publish(new S3ObjectDeleteEvent(entity.getR2Key()));
+        if (!releasedKeys.isEmpty()) {
+            eventPublisher.publish(new S3ObjectDeleteEvent(releasedKeys));
+        }
     }
 
     /**
@@ -294,7 +342,13 @@ public class PhotoService {
             throw new BusinessException(GalleryErrorCode.DOWNLOAD_NOT_ALLOWED);
         }
 
-        String downloadUrl = r2StorageService.generateDownloadUrl(entity.getR2Key(), Duration.ofMinutes(30));
+        // 台帳と一致しないキー（大文字小文字違いを含む）は署名せず 404
+        String downloadUrl = storageAccessService
+                .generateDownloadUrlsForList(List.of(galleryStorageAcl.body(album, entity)), Duration.ofMinutes(30))
+                .get(entity.getR2Key());
+        if (downloadUrl == null) {
+            throw new BusinessException(StorageErrorCode.ACL_NOT_FOUND);
+        }
         LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(30);
 
         return new DownloadResponse(downloadUrl, entity.getOriginalFilename(), null, expiresAt);
@@ -328,14 +382,24 @@ public class PhotoService {
             photos = photos.subList(0, limit);
         }
 
+        // 台帳の照合は対象全件をまとめて1回だけ行う（写真ごとに引かない）。
+        // 動画ファイルはZIPダウンロード対象から除外（サイズが大きいため）
+        List<StorageAclDownloadRequest> candidates = photos.stream()
+                .filter(photo -> photo.getMediaType() != GalleryMediaType.VIDEO)
+                .map(photo -> galleryStorageAcl.body(album, photo))
+                .toList();
+        Set<Long> allowedPhotoIds = storageAccessService.filterClaimedContentBoundRequests(candidates).stream()
+                .map(request -> Long.valueOf(request.attachmentBinding().key()))
+                .collect(Collectors.toSet());
+
         String jobId = UUID.randomUUID().toString();
+        int addedCount = 0;
 
         ByteArrayOutputStream zipOut = new ByteArrayOutputStream();
         try (ZipOutputStream zos = new ZipOutputStream(zipOut)) {
             for (int i = 0; i < photos.size(); i++) {
                 PhotoEntity photo = photos.get(i);
-                // 動画ファイルはZIPダウンロード対象から除外（サイズが大きいため）
-                if (photo.getMediaType() == GalleryMediaType.VIDEO) {
+                if (!allowedPhotoIds.contains(photo.getId())) {
                     continue;
                 }
                 byte[] data = r2StorageService.download(photo.getR2Key());
@@ -343,6 +407,7 @@ public class PhotoService {
                 zos.putNextEntry(new ZipEntry(entryName));
                 zos.write(data);
                 zos.closeEntry();
+                addedCount++;
             }
         } catch (IOException e) {
             throw new UncheckedIOException("ZIP 生成に失敗しました", e);
@@ -353,7 +418,24 @@ public class PhotoService {
         String downloadUrl = r2StorageService.generateDownloadUrl(zipKey, Duration.ofHours(1));
         LocalDateTime expiresAt = LocalDateTime.now().plusHours(1);
 
-        return new DownloadResponse(downloadUrl, null, photos.size(), expiresAt);
+        return new DownloadResponse(downloadUrl, null, addedCount, expiresAt);
+    }
+
+    private GalleryMediaType resolveMediaType(UploadPhotosRequest.PhotoItem item) {
+        return item.getMediaType() != null
+                ? EnumInputParser.parse(GalleryMediaType.class, item.getMediaType(), "mediaType")
+                : GalleryMediaType.PHOTO;
+    }
+
+    private String thumbnailKeyOf(UploadPhotosRequest.PhotoItem item) {
+        String key = item.getThumbnailR2Key();
+        return key == null || key.isBlank() ? null : key;
+    }
+
+    private void requireStoredObject(String key) {
+        if (!r2StorageService.objectExists(key)) {
+            throw new BusinessException(GalleryErrorCode.MEDIA_NOT_FOUND_IN_STORAGE);
+        }
     }
 
     /**
@@ -361,6 +443,12 @@ public class PhotoService {
      */
     private PhotoEntity findPhotoOrThrow(Long photoId) {
         return photoRepository.findById(photoId)
+                .orElseThrow(() -> new BusinessException(GalleryErrorCode.PHOTO_NOT_FOUND));
+    }
+
+    /** 写真の行をロックして取得する（呼ぶ時点の条件は {@link PhotoRepository#findByIdForUpdate}）。 */
+    private PhotoEntity lockPhotoOrThrow(Long photoId) {
+        return photoRepository.findByIdForUpdate(photoId)
                 .orElseThrow(() -> new BusinessException(GalleryErrorCode.PHOTO_NOT_FOUND));
     }
 }

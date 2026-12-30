@@ -328,7 +328,7 @@ class WebhookAuthzContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("POST /incoming/{token}: 受信エンドポイントは意図どおり認証不要のまま（permitAll維持）")
+        @DisplayName("POST /api/v1/webhooks/incoming/{token}: 受信エンドポイントは意図どおり認証不要のまま（permitAll維持）")
         void processIncoming_公開受信は認証不要のまま維持される() throws Exception {
             setAuthentication(adminAId);
             Long tokenId = createTokenAndGetId(teamAId);
@@ -336,7 +336,7 @@ class WebhookAuthzContractIT extends AbstractMySqlIntegrationTest {
 
             // SecurityContextをクリアして完全未認証状態で受信APIを叩く
             SecurityContextHolder.clearContext();
-            mockMvc.perform(post("/incoming/{token}", rawToken)
+            mockMvc.perform(post("/api/v1/webhooks/incoming/{token}", rawToken)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{}"))
                     .andExpect(status().isOk());

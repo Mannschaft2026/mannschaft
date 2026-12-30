@@ -417,6 +417,53 @@ function listHeadFiles(repoRoot) {
   return new Set(tree.stdout.split('\0').filter(Boolean));
 }
 
+function fixtureGitEnv() {
+  const env = { ...process.env };
+  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX', 'GIT_COMMON_DIR']) delete env[key];
+  return env;
+}
+
+const fixtureCommitOptions = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false'];
+
+for (const ref of ['scripts/check.mjs', 'scripts/missing.mjs']) test(`CLI は重複参照 ${ref} を一度だけ読む`, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'completion-evidence-'));
+  const env = fixtureGitEnv();
+  const git = (...args) => {
+    const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8', env });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  try {
+    git('init', '-q');
+    await mkdir(join(dir, 'docs', 'evidence'), { recursive: true });
+    await mkdir(join(dir, 'scripts'), { recursive: true });
+    await writeFile(join(dir, 'docs', 'task-list.md'), base);
+    await writeFile(join(dir, 'scripts', 'check.mjs'), 'ok');
+    git('add', '.');
+    git(...fixtureCommitOptions, 'commit', '-qm', 'base');
+    await writeFile(join(dir, 'docs', 'task-list.md'), completed);
+    const trace = join(dir, 'trace.json');
+    const item = {
+      ...evidence,
+      acceptanceCriteria: [{ id: 'AC-1', description: '検査する', tests: [{ name: 'unit', evidence: ref }] }],
+      stages: { ...evidence.stages, review: { status: 'passed', evidence: ref } },
+    };
+    await writeFile(join(dir, proofPath), JSON.stringify(item));
+    git('add', '.');
+    git(...fixtureCommitOptions, 'commit', '-qm', 'head');
+    const cli = fileURLToPath(new URL('./completion-evidence.mjs', import.meta.url));
+    const result = spawnSync(process.execPath, [cli, '--base', 'HEAD^', '--head', 'HEAD'], {
+      cwd: dir, encoding: 'utf8', env: { ...env, GIT_TRACE2_EVENT: trace },
+    });
+    assert.equal(result.status, ref === 'scripts/check.mjs' ? 0 : 1, result.stderr);
+    if (result.status) assert.match(result.stderr, /存在/);
+    const calls = readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+      .filter(event => event.event === 'start' && event.argv?.[1] === 'show' && event.argv?.[2] === `HEAD:${ref}`);
+    assert.equal(calls.length, 1, `${ref} の git show 回数`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('AC-3c: 日本語パスを参照する証拠が head の存在確認を通る（core.quotepath に依存しない）', () => {
   const repoRoot = fileURLToPath(new URL('..', import.meta.url));
   const headFiles = listHeadFiles(repoRoot);
@@ -788,8 +835,7 @@ test('開発規約backend/.claudecode.mdだけはtooling、テストとの混在
 });
 
 async function createLargeCliFixture(t, { size = 1024 * 1024, completed = null } = {}) {
-  const env = { ...process.env };
-  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX', 'GIT_COMMON_DIR']) delete env[key];
+  const env = fixtureGitEnv();
   const repo = await mkdtemp(join(tmpdir(), 'completion-large-transition-'));
   t.diagnostic(`fixture: ${repo}`);
   t.after(() => rm(repo, { recursive: true, force: true }));
@@ -800,7 +846,7 @@ async function createLargeCliFixture(t, { size = 1024 * 1024, completed = null }
   };
   const commit = () => {
     git('add', '.');
-    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture');
+    git(...fixtureCommitOptions, 'commit', '-qm', 'fixture');
     return git('rev-parse', 'HEAD');
   };
   git('init', '-q');

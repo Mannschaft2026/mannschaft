@@ -3,6 +3,7 @@ package com.mannschaft.app.webhook.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.webhook.WebhookDeliveryFormat;
 import com.mannschaft.app.webhook.WebhookErrorCode;
 import com.mannschaft.app.webhook.WebhookEventType;
@@ -14,6 +15,7 @@ import com.mannschaft.app.webhook.repository.WebhookDeliveryQueueRepository;
 import com.mannschaft.app.webhook.repository.WebhookEndpointRepository;
 import com.mannschaft.app.webhook.repository.WebhookEndpointRepository.EndpointTarget;
 import com.mannschaft.app.webhook.repository.WebhookEventSubscriptionRepository;
+import com.mannschaft.app.webhook.repository.WebhookScopeLockRepository;
 import com.mannschaft.app.webhook.util.SsrfGuard;
 import com.mannschaft.app.webhook.util.WebhookInstants;
 import jakarta.validation.constraints.Max;
@@ -59,6 +61,7 @@ public class WebhookEndpointService {
     private final WebhookDeliveryQueueRepository deliveryQueueRepository;
     private final SsrfGuard ssrfGuard;
     private final AccessControlService accessControlService;
+    private final WebhookScopeLockRepository scopeLockRepository;
 
     // ========================================
     // DTOクラス定義
@@ -155,7 +158,7 @@ public class WebhookEndpointService {
      * @return 作成されたエンドポイント（signingSecret含む）
      */
     @PlaintextSecretRequired(reason = "送信 Webhook の HMAC 署名に平文の鍵が要るため。暗号化保管の棚卸しは別 CMP で扱う")
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ApiResponse<WebhookEndpointCreatedResponse> createEndpoint(Long createdBy, CreateWebhookEndpointRequest req) {
         // 認可: 作成先スコープの ADMIN 本人のみ作成可能
         WebhookScopeTypes.requireValidInput(req.scopeType(), req.scopeId());
@@ -166,6 +169,11 @@ public class WebhookEndpointService {
 
         // SSRF対策: URLを検証
         validateUrl(req.url());
+
+        // 上限まで残りわずかなときに作成が重なっても超えないよう、数える前にスコープを占有する
+        if (!scopeLockRepository.lockUntilTransactionEnds(req.scopeType(), req.scopeId())) {
+            throw new BusinessException(CommonErrorCode.COMMON_003);
+        }
 
         // スコープ内エンドポイント数チェック（論理削除済みを除く）
         int count = endpointRepository.countByScopeTypeAndScopeIdAndDeletedAtIsNull(req.scopeType(), req.scopeId());

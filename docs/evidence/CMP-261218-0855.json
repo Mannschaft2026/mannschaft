@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261218-0855",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 5999,
+    "sha": "c4ce0610f89efe3c458d575e3dd7c0f9ff117128"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "成功した最新の夜間実行から重み表と対応表を再生成し、手編集がないことを確認する",
+      "tests": [
+        {
+          "name": "成功した最新の夜間実行から重み表と対応表を再生成し、手編集がないことを確認する",
+          "evidence": "docs/evidence/CMP-261218-0855-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "未掲載数を上限100件より十分少なくし、予測偏り比を上限1.10以内に戻す",
+      "tests": [
+        {
+          "name": "verifyShardCoverage",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50248404098/job/154977562667"
+        },
+        {
+          "name": "差分と実行記録の照合",
+          "evidence": "docs/evidence/CMP-261218-0855-review.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50248404098
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261218-0855-review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テストを分割するための重み表と対応表だけを更新し、製品画面・APIの動作は変わらない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テストを分割するための重み表と対応表だけを更新し、製品画面・APIの動作は変わらない"
+    }
+  },
+  "regressions": [
+    {
+      "description": "未掲載数を上限100件より十分少なくし、予測偏り比を上限1.10以内に戻す",
+      "test": "verifyShardCoverage",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50020193157/job/154191679799",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50248404098/job/154977562667"
+    }
+  ]
+}

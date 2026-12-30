@@ -40,6 +40,7 @@
       "projects": "プロジェクト",
       "budget": "予算管理",
       "advertiser": "広告主管理",
+      "webhooks": "Webhook",
       "repair_plan": "修繕計画",
       "incidents": "インシデント",
       "equipment": "設備管理",
