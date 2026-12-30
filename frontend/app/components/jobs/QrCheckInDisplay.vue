@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isMaintenanceRejection } from '~/utils/maintenance'
 import type { JobCheckInType, QrTokenResponse } from '~/types/jobmatching'
 
 /**
@@ -86,6 +87,8 @@ function onNewToken(token: QrTokenResponse) {
 
 function onRotationError(e: unknown) {
   loading.value = false
+  // 閲覧のみ・停止中に断られた自動発行は知らせない（稼働モードの表示は画面全体で出る）
+  if (isMaintenanceRejection(e)) return
   error(t('jobmatching.qr.error.issueFailed'), String(e))
 }
 

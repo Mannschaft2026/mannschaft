@@ -608,11 +608,17 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
     class CancelSwapRequest {
 
         @Test
-        @DisplayName("同じチームでも申請者でない一般メンバーは403")
-        void 申請者でない一般メンバーは403() throws Exception {
+        @DisplayName("CMP-261224-1608: 同じチームでも申請者でない一般メンバーは、不在の依頼と同じ 404 SHIFT_005（取消の 403 との差で実在を読ませない）")
+        void 申請者でない一般メンバーは不在と同じ404() throws Exception {
             setAuth(member2TeamAId);
-            mockMvc.perform(delete("/api/v1/shifts/swap-requests/{id}", pendingSwapAId))
-                    .andExpect(status().isForbidden());
+            MvcResult actual = mockMvc.perform(delete("/api/v1/shifts/swap-requests/{id}", pendingSwapAId))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_005"))
+                    .andReturn();
+            assertSameError(actual, mockMvc.perform(delete("/api/v1/shifts/swap-requests/{id}", 999_999_999L))
+                    .andReturn());
+            org.assertj.core.api.Assertions.assertThat(swapRepository.findById(pendingSwapAId).orElseThrow().getStatus())
+                    .as("拒否は依頼を変えない").isEqualTo(SwapRequestStatus.PENDING);
         }
 
         @Test
@@ -720,7 +726,7 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-2/AC-3（CMP-261125-2114 で改訂）: user_roles のみの ADMIN（在籍なし）は一覧・resolve・cancel も member操作(create/accept)も所属者として403（404 に化けない）")
+        @DisplayName("AC-2/AC-3（CMP-261125-2114 で改訂・CMP-261224-1608 で改訂）: user_roles のみの ADMIN（在籍なし）は一覧・作成は所属者として403。swapId を叩く resolve・cancel・accept は不在の依頼と同じ 404 SHIFT_005")
         void AC3_userRolesOnlyAdmin() throws Exception {
             setAuth(userRolesOnlyAdminAId);
             // 一覧も管理者の形にならず 403（CMP-260903-0701: ShiftSwapFacade の旧認可表の「200(全件)」を訂正した根拠）。
@@ -731,14 +737,14 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(
                                     Map.of("action", "APPROVE", "adminNote", "x"))))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_005"));
             mockMvc.perform(delete("/api/v1/shifts/swap-requests/{id}", pendingSwapAId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_005"));
             mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/accept", openCallSwapAId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_005"));
             mockMvc.perform(post("/api/v1/shifts/swap-requests")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(

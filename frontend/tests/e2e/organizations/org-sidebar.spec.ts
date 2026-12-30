@@ -122,14 +122,20 @@ test.describe('ORG-SB-001〜010: 組織サイドバーナビゲーション', ()
     await expect(sidebarNav(page)).toBeVisible({ timeout: 10_000 })
   })
 
-  // ORG-SB-003: SUPPORTERロールでサイドバーが表示されない
-  test('ORG-SB-003: SUPPORTERロールでサイドバーが表示されない（Drawer内nav要素が存在しない）', async ({ page }) => {
+  // ORG-SB-003: SUPPORTERロールのメニューは安否確認だけ（CMP-261226-0029 の例外。ほかの項目と分類の見出しは出さない）
+  test('ORG-SB-003: SUPPORTERロールのメニューには安否確認だけが出る', async ({ page }) => {
     await mockPermissions(page, MOCK_SUPPORTER_PERMISSIONS)
+    await mockModules(page, [
+      ...ALL_MODULES_ENABLED,
+      { moduleId: 9, moduleName: '安否確認', moduleSlug: 'safety_check', isEnabled: true, enabledAt: '2026-01-01T00:00:00Z' },
+    ])
     await page.goto(`/organizations/${ORG_ID}/timeline`)
     await waitForHydration(page)
-    // SUPPORTERはisMember=falseなのでDrawer内のnavが表示されない
-    await page.waitForTimeout(2_000)
-    await expect(page.locator('[data-testid="scope-sidebar-toggle"]')).toHaveCount(0)
+    await openSidebarDrawer(page)
+    const nav = sidebarNav(page)
+    await expect(nav.locator(`a[href="/organizations/${ORG_ID}/safety"]`)).toBeVisible({ timeout: 10_000 })
+    await expect(nav.locator('a')).toHaveCount(1)
+    await expect(nav.locator('button')).toHaveCount(0)
   })
 
   // ORG-SB-004: ホームカテゴリがデフォルトで展開されている
