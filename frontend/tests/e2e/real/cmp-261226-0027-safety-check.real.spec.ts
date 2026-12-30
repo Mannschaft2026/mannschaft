@@ -774,9 +774,10 @@ async function expectReadable(region: Locator, lang: Lang, where: string): Promi
   const lines = [await region.innerText(), ...placeholders].flatMap((t) => t.split(/[\n\t]/)).map((l) => l.trim()).filter(Boolean)
   expect(lines.length, where).toBeGreaterThan(3)
   expect.soft(lines.filter((l) => /safetyCheck\.|^(button|label|dialog)\.\w+/.test(l)), `${where} 未解決のキー`).toEqual([])
-  // 見出しと詳細のチーム名・組織名（CMP-261229-0547）は利用者が付けた名前で、訳の対象ではない。その要素の文字だけを除く
-  const names = await region.page().locator('[data-testid="safety-scope-name"], [data-testid="safety-detail-scope-name"]').allInnerTexts()
-  if (lang !== 'ja') expect.soft(lines.filter((l) => !names.includes(l)).filter((l) => (lang === 'zh' ? KANA : KANA_OR_KANJI).test(l)), `${where} 日本語の残り`).toEqual([])
+  // 見出しと詳細のチーム名・組織名（CMP-261229-0547）は利用者が付けた名前で、訳の対象ではない。名前の部分だけを取り除き、
+  // 同じ行の種別（「チーム」「組織」の訳）などの残りは検査する
+  const withoutNames = lines.map((l) => [world.team.name, world.org.name].reduce((rest, name) => rest.replaceAll(name, ''), l))
+  if (lang !== 'ja') expect.soft(withoutNames.filter((l) => (lang === 'zh' ? KANA : KANA_OR_KANJI).test(l)), `${where} 日本語の残り`).toEqual([])
 }
 
 /** 文字が部品の枠からはみ出したり、切れたりしていない（共通シェルのメニューボタンはアイコンだけなので見ない）。 */

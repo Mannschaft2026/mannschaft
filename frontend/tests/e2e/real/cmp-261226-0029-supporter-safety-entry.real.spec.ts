@@ -6,8 +6,8 @@
  *
  * - 対象の操作（メニューを開く・安否確認を開く・回答・発動・リマインド・サポーターになる・やめる）は必ず画面から行う。
  *   API・SQL は、前提データの作成・後始末と、保存結果・通知の受信者の確認だけに使う。
- * - 通信の差し替えは、権限の取得の一時的な失敗（A-9 と、A-13 の登録直後の取り直しの失敗）だけで使う
- *   （`page.route` で me/permissions を 503 にする）。
+ * - 通信の差し替えは、取得の一時的な失敗だけで使う（`page.route` で 503 にする）。権限の取得（me/permissions）は A-9 と
+ *   A-13 の登録直後の取り直しの失敗、フォロー状態の取得（follow/status）は A-13 の登録直後の状態の取得の失敗。
  * - サポーターの新規登録は先行リリースで閉鎖中のため、A-13 だけは閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED を開けて行い、
  *   終わったら元に戻す。それ以外は閉鎖したまま、在籍行を SQL で作ったサポーターで確かめる。
  * - プッシュ通知（B-5）は、この spec が立てる受信口を購読先として登録し、BE が実際に送った暗号文を復号して件名と本文を確かめる。
@@ -372,12 +372,12 @@ async function waitForCheck(page: Page, scope: SafetyScope, id: number): Promise
   await expect(detail(page)).toBeVisible()
 }
 
-// ── A-9: 権限の取得の一時的な失敗（通信の差し替えを使うのはここだけ） ───
+// ── A-9: 権限の取得の一時的な失敗（通信の差し替えを使う） ───
 
-/** 権限の取得（me/permissions）を、`on` の間だけ 503 にする。通信の差し替えはこの 1 か所だけ。 */
-async function failPermissions(page: Page, scope: SafetyScope): Promise<{ on: boolean }> {
+/** 権限（me/permissions）またはフォロー状態（follow/status）の取得を、`on` の間だけ 503 にする。通信の差し替えはこの 1 か所だけ。 */
+async function failGet(page: Page, scope: SafetyScope, tail: 'me/permissions' | 'follow/status'): Promise<{ on: boolean }> {
   const outage = { on: true }
-  await page.route((url) => url.pathname === `/api/v1/${kindOf(scope.type)}/${scope.slug}/me/permissions`, async (route) => {
+  await page.route((url) => url.pathname === `/api/v1/${kindOf(scope.type)}/${scope.slug}/${tail}`, async (route) => {
     if (!outage.on || route.request().method() !== 'GET') return route.continue()
     await route.fulfill({
       status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'COMMON_999', message: 'temporarily unavailable' } }),
@@ -392,7 +392,7 @@ for (const type of ['TEAM', 'ORGANIZATION'] as const) {
     const scope = type === 'TEAM' ? world.team : world.org
     const session = await signIn(browser, world.supporter, MOBILE)
     const { page } = session
-    const outage = await failPermissions(page, scope)
+    const outage = await failGet(page, scope, 'me/permissions')
     for (const [frame, suffix] of FRAMES) {
       outage.on = true
       await openPage(page, `${topOf(scope)}${suffix}`)
@@ -786,7 +786,8 @@ test.describe('A-13 サポーターになった直後・やめた直後（先行
       await openPage(page, topOf(scope))
       await expect(toggleOf(page)).toHaveCount(0)
       await markPage(page)
-      // 本文（タブの中身）の要素に印を付け、登録後も同じ要素のまま（作り直されていない）ことを確かめる
+      // 開いているタブのページの要素（トップの「ウィジェット設定」ボタン）に印を付け、登録後も同じ要素のままであることを確かめる
+      // （本文が読み込み表示へ戻っていない。その下のウィジェットの一覧は、新しいロールの表示設定で作り直される）
       const bodyChild = await page.getByText('ウィジェット設定').first().elementHandle()
       session.calls.length = 0
       // 部外者として開いたときの応答（モジュール一覧の 403 は以前からの想定内）は対象外。押してからを見る
@@ -797,7 +798,7 @@ test.describe('A-13 サポーターになった直後・やめた直後（先行
       await page.waitForLoadState('networkidle')
       await shot(page, `A13-top-joined-${type}`)
       await expect(toggleOf(page), `サポーターになった後の通信: ${session.calls.join(' / ')}`).toBeVisible()
-      expect(await bodyChild!.evaluate((el) => el.isConnected), '本文を作り直していない').toBe(true)
+      expect(await bodyChild!.evaluate((el) => el.isConnected), '開いているタブのページを残している').toBe(true)
       await openMenu(page)
       await expectOnlySafety(page, scope, ENTRY_LABEL)
       await entryOf(page, scope).click()
@@ -813,7 +814,7 @@ test.describe('A-13 サポーターになった直後・やめた直後（先行
       const scope = await openScope(type, '0029失敗', 'PUBLIC')
       const fan = await createActor(`c0029err${type === 'TEAM' ? 't' : 'o'}`)
       const { page } = await signIn(browser, fan, MOBILE)
-      const outage = await failPermissions(page, scope)
+      const outage = await failGet(page, scope, 'me/permissions')
       outage.on = false
       await openPage(page, topOf(scope))
       await markPage(page)
@@ -837,6 +838,44 @@ test.describe('A-13 サポーターになった直後・やめた直後（先行
       await expect(page.getByTestId('follow-unfollow-button')).toBeVisible()
       await openMenu(page)
       await expectOnlySafety(page, scope, ENTRY_LABEL)
+      await expectNotReloaded(page)
+    })
+
+    test(`A-13 公開${label(type)}: 登録直後に状態の取得だけが失敗しても、メニューは出て、再試行で「やめる」が戻る【通信の差し替えあり】`, async ({ browser }) => {
+      const scope = await openScope(type, '0029状態', 'PUBLIC')
+      const fan = await createActor(`c0029st${type === 'TEAM' ? 't' : 'o'}`)
+      const { page } = await signIn(browser, fan, MOBILE)
+      const outage = await failGet(page, scope, 'follow/status')
+      outage.on = false
+      await openPage(page, topOf(scope))
+      await markPage(page)
+      outage.on = true
+      await page.getByTestId('follow-apply-button').click()
+      const error = page.getByTestId('follow-fetch-error')
+      await expect(error).toBeVisible()
+      // 登録と権限の取り直しは済んでいるので、メニューは出る。「登録する」は再び出ない
+      await expect(toggleOf(page)).toBeVisible()
+      await expect(page.getByTestId('follow-apply-button')).toHaveCount(0)
+      await expect(page.getByTestId('follow-permission-sync-error')).toHaveCount(0)
+      expect(sql(`SELECT role_kind FROM memberships WHERE user_id=${fan.id} AND scope_type='${type}' AND scope_id=${scope.numericId} AND left_at IS NULL;`)).toBe('SUPPORTER')
+      await expectNoOverflow(page, '登録直後の状態の取得の失敗')
+      const retry = page.getByTestId('follow-retry-button')
+      await expectTapSize(retry, `${label(type)} 状態の再試行`)
+      expect((await retry.boundingBox())!.height, '再試行の文字が折り返していない').toBeLessThan(60)
+      await shot(page, `A13-top-status-error-${type}`)
+      outage.on = false
+      await retry.click()
+      await expect(error).toHaveCount(0)
+      await expect(page.getByTestId('follow-unfollow-button')).toBeVisible()
+      await shot(page, `A13-top-status-retried-${type}`)
+      await openMenu(page)
+      await expectOnlySafety(page, scope, ENTRY_LABEL)
+      await closeMenu(page)
+      // 戻った「やめる」が実際に使える
+      await page.getByTestId('follow-unfollow-button').click()
+      await page.getByRole('dialog').getByRole('button', { name: FOLLOW_CONFIRM, exact: true }).click()
+      await expect(page.getByTestId('follow-apply-button')).toBeVisible()
+      await expect(toggleOf(page)).toHaveCount(0)
       await expectNotReloaded(page)
     })
 
