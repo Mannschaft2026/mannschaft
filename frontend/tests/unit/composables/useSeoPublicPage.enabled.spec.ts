@@ -4,8 +4,12 @@ import { defineComponent, h, nextTick, ref } from 'vue'
 
 /**
  * CMP-261216-1827 AC-22（vitest）: useSeoPublicPage の enabled。中身が取れていない（503）間は canonical・hreflang・JSON-LD を
- * 出さず、取れたら出す。省略時は従来どおり常に出す。
+ * 出さず、取れたら出す（JSON-LD の script も同じ）。省略時は従来どおり常に出す。
  */
+function jsonLdScripts(): Element[] {
+  return [...document.head.querySelectorAll('script[type="application/ld+json"]')]
+}
+
 async function settle() {
   await nextTick()
   await new Promise(r => setTimeout(r, 30))
@@ -24,8 +28,12 @@ describe('useSeoPublicPage enabled', () => {
     await settle()
     expect(document.head.querySelector('link[rel="canonical"][href$="/public/x-enabled"]')).toBeNull()
     expect(document.head.querySelector('link[hreflang="x-default"][href$="/public/x-enabled"]')).toBeNull()
+    expect(jsonLdScripts()).toHaveLength(0)
     enabled.value = true
     await settle()
+    // JSON-LD の script が出ること（中身は確かめない: 既存の `children` 指定は compatibilityVersion 4 の unhead では
+    // 本文にならず属性になる。別の不具合として報告済み。ここでは enabled に従って出る・出ないだけを確かめる）
+    expect(jsonLdScripts()).toHaveLength(1)
     expect(document.head.querySelector('link[rel="canonical"][href$="/public/x-enabled"]')).not.toBeNull()
     expect(document.head.querySelector('link[hreflang="en"][href$="/public/x-enabled?lang=en"]')).not.toBeNull()
     w.unmount()

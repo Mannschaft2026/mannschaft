@@ -474,6 +474,9 @@ describe('AC-20 / AC-22 5xx・通信失敗の SSR は HTTP 503 で、SEO を出�
     const meta = mocks.seoMeta.mock.calls.at(-1)?.[0] as Record<string, () => unknown>
     for (const [key, getter] of Object.entries(meta)) expect(getter(), key).toBeUndefined()
     expect(w.find('[data-testid="public-tournament-load-error"]').exists()).toBe(true)
+    // index させない（robots の noindex が head に付く）
+    await new Promise(r => setTimeout(r, 30))
+    expect(document.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex, nofollow')
 
     // 再試行で取れたら SEO を出す（noindex も外れる）
     mocks.getPublicTournaments.mockResolvedValue(LIST)
@@ -485,14 +488,18 @@ describe('AC-20 / AC-22 5xx・通信失敗の SSR は HTTP 503 で、SEO を出�
     await flushPromises()
     expect(w.find('[data-testid="public-tournament-load-error"]').exists()).toBe(false)
     expect(opts.enabled()).toBe(true)
+    await new Promise(r => setTimeout(r, 30))
+    expect(document.head.querySelector('meta[name="robots"]')).toBeNull()
     expect(meta.title!()).toBeTruthy()
     expect(meta.ogUrl!()).toBe('https://example.test/x')
   })
 
-  it('AC-22 取れたときは 503 にしない', async () => {
+  it('AC-22 取れたときは 503 にせず、noindex も付けない', async () => {
     setupDetail('LEAGUE')
     await render(PublicTournamentDetailPage)
     await render(PublicTournamentListPage)
+    await new Promise(r => setTimeout(r, 30))
+    expect(document.head.querySelector('meta[name="robots"]')).toBeNull()
     expect(mocks.setResponseStatus).not.toHaveBeenCalled()
     expect(mocks.seoPublic).toHaveBeenCalledTimes(2)
   })
