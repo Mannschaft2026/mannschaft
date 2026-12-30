@@ -323,6 +323,20 @@ class ShiftSlotFacadeTest {
         }
 
         @Test
+        @DisplayName("CMP-261117-0959: 非メンバーへの割当は拒否し、枠を変更しない")
+        void 非メンバーへの割当を拒否() {
+            given(slotService.resolveSlotTeamId(SLOT_ID)).willReturn(TEAM_ID);
+            stubManager();
+            // 対象ユーザーがチームの現役メンバーでない場合、管理者でも割当できない。
+            given(accessControlService.isRegularMemberOrAbove(1L, TEAM_ID, "TEAM")).willReturn(false);
+
+            assertCode(catchThrowable(() -> facade.patchSlotAssignments(SLOT_ID, patchReq, USER_ID)),
+                    ShiftErrorCode.ASSIGNEE_NOT_TEAM_MEMBER);
+            verify(slotService, never()).patchSlotAssignments(anyLong(), any(), anyLong(),
+                    org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong());
+        }
+
+        @Test
         @DisplayName("CMP-261125-2114: チームロールを持たない SYSTEM_ADMIN は短絡して通らず、部外者と同じ 404 SHIFT_002")
         void SYSTEM_ADMINは短絡しない() {
             given(slotService.resolveSlotTeamId(SLOT_ID)).willReturn(TEAM_ID);
