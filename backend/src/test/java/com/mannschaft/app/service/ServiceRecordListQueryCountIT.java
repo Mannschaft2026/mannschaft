@@ -1,6 +1,7 @@
 package com.mannschaft.app.service;
 
 import com.jayway.jsonpath.JsonPath;
+import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.common.storage.acl.StorageAclEntity;
 import com.mannschaft.app.common.storage.acl.StorageAclMode;
 import com.mannschaft.app.common.storage.acl.StorageAclScope;
@@ -23,15 +24,20 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
@@ -49,6 +55,8 @@ class ServiceRecordListQueryCountIT extends AbstractMySqlIntegrationTest {
     private static final String HISTORY = "/api/v1/teams/{teamId}/members/{userId}/service-history";
 
     @Autowired private MockMvc mockMvc;
+    /** 署名は資格情報が要る（CI には無い）ので差し替える。ACL の照合は実物のまま。 */
+    @MockitoBean private R2StorageService r2StorageService;
     @PersistenceContext private EntityManager em;
 
     private TeamScopeFixture fx;
@@ -57,6 +65,8 @@ class ServiceRecordListQueryCountIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        given(r2StorageService.generateDownloadUrl(anyString(), any()))
+                .willAnswer(invocation -> signedUrl(invocation.getArgument(0)));
         fx = new TeamScopeFixture(em, null);
         ServiceRecordSettingsEntity settings = ServiceRecordSettingsEntity.builder().teamId(fx.teamA).build();
         settings.update(true, true);
@@ -69,10 +79,10 @@ class ServiceRecordListQueryCountIT extends AbstractMySqlIntegrationTest {
     @ValueSource(strings = {ME, RECORDS, HISTORY})
     @DisplayName("1 件でも 6 件でも SQL の総数は同じで、値・添付・リアクションは記録ごとに正しく付く")
     void sqlCount_isConstant(String path) throws Exception {
-        record(1);
+        List<Long> ids = new ArrayList<>(List.of(record(1)));
         Result one = call(path);
         for (int i = 2; i <= 6; i++) {
-            record(i);
+            ids.add(record(i));
         }
         Result six = call(path);
 
@@ -86,7 +96,8 @@ class ServiceRecordListQueryCountIT extends AbstractMySqlIntegrationTest {
             assertThat(JsonPath.<List<String>>read(six.body(), row + ".attachments[*].fileName"))
                     .as("添付は並び順").containsExactly("前" + i + ".jpg", "後" + i + ".jpg");
             assertThat(JsonPath.<List<String>>read(six.body(), row + ".attachments[*].downloadUrl"))
-                    .hasSize(2).allMatch(url -> url.contains("http"));
+                    .as("URL はその記録・その添付の key から作る")
+                    .containsExactly(signedUrl(fileKey(ids.get(i - 1), 0)), signedUrl(fileKey(ids.get(i - 1), 1)));
             if (ME.equals(path)) {
                 assertThat(JsonPath.<List<String>>read(six.body(), row + ".myReaction")).containsExactly("LIKE");
             }
@@ -120,7 +131,7 @@ class ServiceRecordListQueryCountIT extends AbstractMySqlIntegrationTest {
     }
 
     /** 値 2 つ・添付 2 つ（並び順と登録順が逆）・本人のリアクションを持つ記録。 */
-    private void record(int number) {
+    private Long record(int number) {
         ServiceRecordEntity record = ServiceRecordEntity.builder().teamId(fx.teamA).memberUserId(fx.member)
                 .serviceDate(LocalDate.of(2026, 4, number)).title("記録" + number)
                 .status(ServiceRecordStatus.CONFIRMED).build();
@@ -133,10 +144,19 @@ class ServiceRecordListQueryCountIT extends AbstractMySqlIntegrationTest {
         attachment(record.getId(), "前" + number + ".jpg", 0);
         em.persist(ServiceRecordReactionEntity.builder().serviceRecordId(record.getId()).userId(fx.member)
                 .reactionType(ReactionType.LIKE).build());
+        return record.getId();
+    }
+
+    private static String fileKey(Long recordId, int sortOrder) {
+        return "service-records/it/" + recordId + "-" + sortOrder;
+    }
+
+    private static String signedUrl(String fileKey) {
+        return "https://files.example.test/" + fileKey;
     }
 
     private void attachment(Long recordId, String fileName, int sortOrder) {
-        String fileKey = "service-records/it/" + recordId + "-" + sortOrder;
+        String fileKey = fileKey(recordId, sortOrder);
         ServiceRecordAttachmentEntity attachment = ServiceRecordAttachmentEntity.builder().serviceRecordId(recordId)
                 .fileKey(fileKey).fileName(fileName).contentType("image/jpeg").fileSize(1L).sortOrder(sortOrder).build();
         em.persist(attachment);
