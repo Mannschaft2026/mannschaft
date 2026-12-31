@@ -40,6 +40,36 @@ class ShiftBudgetScopeAccessPolicyTest {
     }
 
     @Test
+    void 実所属とBUDGET_VIEWが揃ったとき参照を許可する() {
+        given(scopeContentAccessGate.canAccessScopeContent(USER_ID, ORGANIZATION_ID, "ORGANIZATION"))
+                .willReturn(true);
+        given(accessControlService.hasPermission(eq(USER_ID), eq(ORGANIZATION_ID), eq("ORGANIZATION"), eq("BUDGET_VIEW")))
+                .willReturn(true);
+
+        var policy = new ShiftBudgetScopeAccessPolicy(accessControlService, scopeContentAccessGate);
+
+        policy.requireBudgetView(USER_ID, ORGANIZATION_ID);
+
+        verify(scopeContentAccessGate).canAccessScopeContent(USER_ID, ORGANIZATION_ID, "ORGANIZATION");
+        verify(accessControlService).hasPermission(USER_ID, ORGANIZATION_ID, "ORGANIZATION", "BUDGET_VIEW");
+    }
+
+    @Test
+    void 実所属があってもBUDGET_VIEW不足は拒否する() {
+        given(scopeContentAccessGate.canAccessScopeContent(USER_ID, ORGANIZATION_ID, "ORGANIZATION"))
+                .willReturn(true);
+        given(accessControlService.hasPermission(eq(USER_ID), eq(ORGANIZATION_ID), eq("ORGANIZATION"), eq("BUDGET_VIEW")))
+                .willReturn(false);
+
+        var policy = new ShiftBudgetScopeAccessPolicy(accessControlService, scopeContentAccessGate);
+
+        assertThatThrownBy(() -> policy.requireBudgetView(USER_ID, ORGANIZATION_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ShiftBudgetErrorCode.BUDGET_VIEW_REQUIRED);
+    }
+
+    @Test
     void 実所属とBUDGET_ADMINが揃ったときだけ変更を許可する() {
         given(scopeContentAccessGate.canAccessScopeContent(USER_ID, ORGANIZATION_ID, "ORGANIZATION"))
                 .willReturn(true);

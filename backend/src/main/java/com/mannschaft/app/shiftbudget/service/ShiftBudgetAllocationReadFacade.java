@@ -31,8 +31,8 @@ public class ShiftBudgetAllocationReadFacade {
     private final ShiftBudgetCorrectionQueryService correctionQueryService;
     private final ShiftBudgetCorrectionConsistentRead consistentRead;
 
-    // 機能・権限の確認は割当サービスの既存の判定（SYSTEM_ADMIN の扱いも既存どおり）をそのまま先に呼ぶ。
-    // 判定を複製しない（SYSTEM_ADMIN 短絡の直書きを増やさない。docs/security/03 §3.6）。業務 TX 側の同じ確認も残る。
+    // 読取入口は共通スコープポリシーで先に認可する。業務 TX 側の既存判定も防御的に残す。
+    // 判定を複製せず、SYSTEM_ADMIN の短絡を追加しない（docs/security/03 §3.6）。
     public AllocationListResponse list(Long organizationId, int page, int size) {
         scopeAccessPolicy.requireBudgetView(SecurityUtils.getCurrentUserId(), organizationId);
         // 割当の基準額と訂正差額を同じ時点で整合した値として読む（間に締めと訂正が確定すると「締め前の基準額＋締め後の差額」に
