@@ -687,6 +687,22 @@ describe('探索2: 押印もスキップもできないとき、残るボタン�
     expect(footerLabels(w)).toEqual(['button.cancel'])
   })
 
+  it('添付一覧だけ取得中は「キャンセル」のままで、返ったら押印・スキップを出す', async () => {
+    const pending = deferred()
+    mocks.attachments.mockReturnValueOnce(pending.promise)
+    const w = await mountModal()
+    expect(mocks.recipients).toHaveBeenCalledTimes(1)
+    expect(footerLabels(w)).toEqual(['button.cancel'])
+
+    pending.resolve(attachmentsOf(attachment(1, '議事録.pdf')))
+    await flushPromises()
+
+    expect(footerLabels(w)).toContain('button.cancel')
+    expect(footerLabels(w)).not.toContain('button.close')
+    expect(pressable(w, STAMP)).toBe(true)
+    expect(pressable(w, SKIP)).toBe(true)
+  })
+
   it('押印・スキップを出せるときは「キャンセル」のまま', async () => {
     const w = await mountModal()
 
