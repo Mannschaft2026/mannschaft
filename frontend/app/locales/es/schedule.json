@@ -53,6 +53,8 @@
     "common_delete": "Eliminar",
     "description_label": "Descripción",
     "error_title_required": "El título es obligatorio",
+    "error_start_date_required": "La fecha de inicio es obligatoria",
+    "error_fields_heading": "Revisa los datos introducidos",
     "success_create": "Evento creado",
     "success_update": "Evento actualizado",
     "success_create_personal": "Horario agregado",

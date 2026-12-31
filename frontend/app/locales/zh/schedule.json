@@ -53,6 +53,8 @@
     "common_delete": "删除",
     "description_label": "说明",
     "error_title_required": "标题为必填项",
+    "error_start_date_required": "开始日期为必填项",
+    "error_fields_heading": "请检查输入内容",
     "success_create": "已创建活动",
     "success_update": "已更新活动",
     "success_create_personal": "已添加日程",

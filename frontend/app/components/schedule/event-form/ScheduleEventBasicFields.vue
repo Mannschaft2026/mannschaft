@@ -67,11 +67,19 @@ defineExpose({
         date-format="yy/mm/dd"
         class="w-full [&_.p-datepicker-dropdown]:min-h-11 [&_.p-datepicker-dropdown]:min-w-11 [&_input]:min-h-11"
         show-icon
-        :invalid="startDateValidation.invalid.value"
+        :invalid="startDateValidation.invalid.value || !!fieldErrors.startAt"
         v-on="startDateValidation.listeners"
       />
       <small v-if="startDateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
         {{ $t('common.dateInputInvalid') }}
+      </small>
+      <small
+        v-else-if="fieldErrors.startAt"
+        class="mt-1 block text-sm text-red-600"
+        role="alert"
+        data-testid="schedule-start-date-error"
+      >
+        {{ fieldErrors.startAt }}
       </small>
     </div>
     <div v-if="!form.allDay">
@@ -95,11 +103,19 @@ defineExpose({
         date-format="yy/mm/dd"
         class="w-full [&_.p-datepicker-dropdown]:min-h-11 [&_.p-datepicker-dropdown]:min-w-11 [&_input]:min-h-11"
         show-icon
-        :invalid="endDateValidation.invalid.value"
+        :invalid="endDateValidation.invalid.value || !!fieldErrors.endAt"
         v-on="endDateValidation.listeners"
       />
       <small v-if="endDateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
         {{ $t('common.dateInputInvalid') }}
+      </small>
+      <small
+        v-else-if="fieldErrors.endAt"
+        class="mt-1 block text-sm text-red-600"
+        role="alert"
+        data-testid="schedule-end-date-error"
+      >
+        {{ fieldErrors.endAt }}
       </small>
     </div>
     <div v-if="!form.allDay">

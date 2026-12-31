@@ -239,6 +239,7 @@ describe('CMP-260910-1557 統合予定の日付の手入力', () => {
     scheduleApiMock.getSchedule.mockReset().mockResolvedValue({
       data: {
         content: { title: '日時を保持する予定' },
+        time: { startAt: '2099-09-22T10:00:00', endAt: '2099-09-22T11:00:00' },
         reminders: [{ reminderKind: 'ABSOLUTE', remindAt: '2099-09-21T07:15:00.123456Z' }],
         scheduledTasks: [
           { taskType: 'SURVEY', status: 'PENDING', scheduledAt: '2099-09-21T08:30:00Z' },
@@ -282,6 +283,7 @@ describe('CMP-260910-1557 統合予定の日付の手入力', () => {
     scheduleApiMock.getMyScheduleDetail.mockReset().mockResolvedValue({
       data: {
         content: { title: 'DST境界の予定' },
+        time: { startAt: '2099-11-02T10:00:00', endAt: '2099-11-02T11:00:00' },
         detailedReminders: [{ reminderKind: 'ABSOLUTE', remindAt: '2099-11-01T01:30:00-05:00' }],
       },
     })
@@ -606,6 +608,7 @@ describe('ScheduleEventForm: saved イベントのスコープ', () => {
         scopeType: 'team',
         scopeId: 't1',
         isPersonal: false,
+        initialDate: '2026-08-06',
         scopeOptions: [teamScope, personalScope],
       },
       global: { stubs: globalStubs },
@@ -775,7 +778,7 @@ describe('ScheduleEventForm: recurrence update scope', () => {
     scheduleApiMock.getMyScheduleDetail.mockResolvedValue({
       data: {
         content: { title: 'Recurring personal event' },
-        time: {},
+        time: { startAt: '2026-10-15T10:00:00', endAt: '2026-10-15T11:00:00' },
         status: { recurrenceRule: { type: 'WEEKLY', interval: 1, endType: 'NEVER' } },
       },
     })
@@ -795,7 +798,7 @@ describe('ScheduleEventForm: recurrence update scope', () => {
   })
 
   it('updates a non-recurring event directly', async () => {
-    scheduleApiMock.getSchedule.mockResolvedValue({ data: { content: { title: 'One-time meeting' }, time: {} } })
+    scheduleApiMock.getSchedule.mockResolvedValue({ data: { content: { title: 'One-time meeting' }, time: { startAt: '2026-10-15T10:00:00', endAt: '2026-10-15T11:00:00' } } })
     scheduleApiMock.updateSchedule.mockResolvedValue({ data: {} })
     const wrapper = await mountSuspended(ScheduleEventForm, {
       props: { visible: false, scopeType: 'team', scopeId: 't1', scheduleId: 42 },
@@ -874,7 +877,7 @@ describe('ScheduleEventForm: recurrence update scope', () => {
     await wrapper.get('[data-testid="schedule-submit"]').trigger('click')
     expect(previewApiMock).not.toHaveBeenCalled()
     expect(scheduleApiMock.updateSchedule).not.toHaveBeenCalled()
-    resolveGet({ data: { content: { title: '読み込み済み' }, time: {} } })
+    resolveGet({ data: { content: { title: '読み込み済み' }, time: { startAt: '2026-10-15T10:00:00', endAt: '2026-10-15T11:00:00' } } })
     await flushPromises()
     await wrapper.get('[data-testid="title-input"]').setValue('復元後のユーザー入力')
     await wrapper.get('[data-testid="schedule-submit"]').trigger('click')
@@ -951,7 +954,7 @@ describe('ScheduleEventForm: recurrence update scope', () => {
 
   it('treats a shared child occurrence as recurring when only parentScheduleId is present', async () => {
     scheduleApiMock.getSchedule.mockResolvedValue({
-      data: { content: { title: 'Child occurrence' }, time: {}, recurrenceInfo: { recurrenceRule: null, parentScheduleId: 7 } },
+      data: { content: { title: 'Child occurrence' }, time: { startAt: '2026-10-15T10:00:00', endAt: '2026-10-15T11:00:00' }, recurrenceInfo: { recurrenceRule: null, parentScheduleId: 7 } },
     })
     const wrapper = await mountSuspended(ScheduleEventForm, {
       props: { visible: false, scopeType: 'team', scopeId: 't1', scheduleId: 42 },
@@ -969,7 +972,7 @@ describe('ScheduleEventForm: recurrence update scope', () => {
     scheduleApiMock.getMyScheduleDetail.mockResolvedValue({
       data: {
         content: { title: 'Child personal occurrence' },
-        time: {},
+        time: { startAt: '2026-10-15T10:00:00', endAt: '2026-10-15T11:00:00' },
         status: { recurrenceRule: null, parentScheduleId: 7 },
       },
     })
@@ -1044,7 +1047,7 @@ describe('ScheduleEventForm: 代理出席設定の保存（CMP-261017-1726）', 
   async function mountProxyEdit(scope: 'team' | 'organization' | 'personal') {
     const response = { data: {
       content: { title: '代理設定のある予定' },
-      time: {},
+      time: { startAt: '2026-10-15T10:00:00', endAt: '2026-10-15T11:00:00' },
       allowProxyAttendance: true,
       isProxyAutoAccept: true,
     } }
