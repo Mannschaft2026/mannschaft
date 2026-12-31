@@ -54,16 +54,22 @@ public class InboxTriageService {
      * {@code LocalDateTime.now()}（JST 固定 JVM）と同じ土俵に揃い、約 9 時間のずれが解消する。</p>
      *
      * <p><b>畳まれる相手（CMP-261231-2120）</b>: 受信箱で同じカードに畳まれる {@code companions} も同じ時刻までスヌーズする
-     * （畳んだカードの状態は未処理側が勝つので、1 件だけではカードが残る）。知らせるのはカードにつき 1 件だけで、対象が通知なら
-     * 対象、そうでなければ相手の通知、通知が無ければ対象。残りの行は {@code snooze_notified_at} を先に刻み、復帰バッチが
-     * 拾わないようにする。保管済みの相手はカードに影響しないので触らない。</p>
+     * （畳んだカードの状態は未処理側が勝つので、1 件だけではカードが残る）。知らせるのはカードにつき 1 件だけで、
+     * {@code notifierCandidates} のうち一緒にスヌーズした最初の 1 件、無ければ対象。残りの行は {@code snooze_notified_at} を
+     * 先に刻み、復帰バッチが拾わないようにする。</p>
      *
-     * @param companions 同じカードに畳まれる相手。集約が本人の項目として返したものに限る（可視性はそこで検証済み）
-     * @return 更新後の {@code InboxItem}（楽観更新の確定反映用）と、時刻が来たときに知らせる項目
+     * <p><b>保管済みの項目</b>: あとからのスヌーズを正とし、対象の保管を解く（保管が残ると「スヌーズ中」に出ず、時刻が来ても
+     * 知らせない）。対象が保管済みだったときは、保管済みの相手も保管を解いて一緒にスヌーズする。対象が保管済みでなければ、
+     * 保管済みの相手はカードに影響しないので触らない。</p>
+     *
+     * @param companions         同じカードに畳まれる相手。集約が本人の項目として返したものに限る（可視性はそこで検証済み）
+     * @param notifierCandidates 対象の代わりに知らせてよい相手（優先順。{@code companions} に含まれるもの。無ければ対象が知らせる）
+     * @return 更新後の {@code InboxItem}（楽観更新の確定反映用）・時刻が来たときに知らせる項目・スヌーズした全項目
      */
     @Transactional
     public SnoozeResult snooze(Long userId, InboxSourceType sourceType, Long sourceId,
-                               List<InboxItemRef> companions, OffsetDateTime snoozedUntil) {
+                               List<InboxItemRef> companions, List<InboxItemRef> notifierCandidates,
+                               OffsetDateTime snoozedUntil) {
         if (snoozedUntil == null) {
             throw new BusinessException(InboxErrorCode.INBOX_INVALID_SNOOZE_TIME);
         }
@@ -74,24 +80,29 @@ public class InboxTriageService {
             throw new BusinessException(InboxErrorCode.INBOX_INVALID_SNOOZE_TIME);
         }
         InboxItemStateEntity row = loadOrCreate(userId, sourceType, sourceId);
-        List<InboxItemStateEntity> companionRows = loadOrCreateCompanions(userId, companions);
-        InboxItemStateEntity notifier = sourceType == InboxSourceType.NOTIFICATION ? row
-                : companionRows.stream().filter(c -> c.getSourceType() == InboxSourceType.NOTIFICATION)
-                        .findFirst().orElse(row);
+        boolean restoreArchived = row.getArchivedAt() != null;
+        List<InboxItemStateEntity> companionRows = loadOrCreateCompanions(userId, companions, restoreArchived);
+        InboxItemStateEntity notifier = notifierCandidates.stream()
+                .flatMap(candidate -> companionRows.stream().filter(c -> refOf(c).equals(candidate)))
+                .findFirst().orElse(row);
 
         for (InboxItemStateEntity companion : companionRows) {
+            companion.setArchivedAt(null);
             companion.setSnoozedUntil(snoozedUntilJst);
             companion.setSnoozeNotifiedAt(companion == notifier ? null : now);
         }
         if (!companionRows.isEmpty()) {
             itemStateRepository.saveAll(companionRows);
         }
+        row.setArchivedAt(null);
         row.setSnoozedUntil(snoozedUntilJst);
         // F04.11 Phase3 ②：再スヌーズ（snoozed_until 更新）時は復帰 push 送信済みフラグを
         // NULL に戻し、新しい復帰期限到来時に再度 1 度だけ push できるようにする。
         row.setSnoozeNotifiedAt(row == notifier ? null : now);
         InboxItemStateEntity saved = itemStateRepository.save(row);
-        return new SnoozeResult(toDto(saved), new InboxItemRef(notifier.getSourceType(), notifier.getSourceId()));
+        List<InboxItemRef> snoozed = new ArrayList<>(companionRows.stream().map(InboxTriageService::refOf).toList());
+        snoozed.add(refOf(row));
+        return new SnoozeResult(toDto(saved), refOf(notifier), snoozed);
     }
 
     /**
@@ -99,8 +110,13 @@ public class InboxTriageService {
      *
      * @param item     対象の更新後の状態
      * @param notifier 時刻が来たときに知らせる項目（カードにつき 1 件）
+     * @param snoozed  スヌーズした全項目（対象と、触らなかった保管済みを除く相手）
      */
-    public record SnoozeResult(InboxItemDto item, InboxItemRef notifier) {
+    public record SnoozeResult(InboxItemDto item, InboxItemRef notifier, List<InboxItemRef> snoozed) {
+    }
+
+    private static InboxItemRef refOf(InboxItemStateEntity row) {
+        return new InboxItemRef(row.getSourceType(), row.getSourceId());
     }
 
     /**
@@ -158,8 +174,9 @@ public class InboxTriageService {
         return newRow(userId, sourceType, sourceId);
     }
 
-    /** 畳まれる相手の行を種類ごとにまとめ取りし、無いものは新しく作る（永続化はしない）。保管済みの行は除く。 */
-    private List<InboxItemStateEntity> loadOrCreateCompanions(Long userId, List<InboxItemRef> companions) {
+    /** 畳まれる相手の行を種類ごとにまとめ取りし、無いものは新しく作る（永続化はしない）。保管済みの行は {@code includeArchived} のときだけ含める。 */
+    private List<InboxItemStateEntity> loadOrCreateCompanions(Long userId, List<InboxItemRef> companions,
+                                                              boolean includeArchived) {
         Map<InboxSourceType, List<Long>> idsByType = new LinkedHashMap<>();
         for (InboxItemRef ref : companions) {
             idsByType.computeIfAbsent(ref.sourceType(), type -> new ArrayList<>()).add(ref.sourceId());
@@ -173,7 +190,7 @@ public class InboxTriageService {
                 InboxItemStateEntity row = existing.get(id);
                 if (row == null) {
                     rows.add(newRow(userId, type, id));
-                } else if (row.getArchivedAt() == null) {
+                } else if (includeArchived || row.getArchivedAt() == null) {
                     rows.add(row);
                 }
             }

@@ -1,13 +1,17 @@
 package com.mannschaft.app.notification.service;
 
 import com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard;
+import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationLinks;
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.repository.NotificationRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * 通知のスヌーズのうち、通知の行に触る部分の窓口（通知ドメイン。CMP-261231-2120）。
@@ -33,6 +37,18 @@ public class NotificationSnoozeService {
     @Transactional
     public void markUnreadForSnooze(Long userId, Long notificationId) {
         notificationRepository.markAsUnreadByIdAndUserId(notificationId, userId);
+    }
+
+    /**
+     * 本人宛ての通知のうち、確認通知の受信者へ作られたもの（配信・リマインド）を選ぶ。送信者向けの未確認アラートは含めない。
+     *
+     * @param userId          本人
+     * @param notificationIds 候補の通知 ID（空でないこと）
+     * @return 受信者向けの通知 ID
+     */
+    public Set<Long> findConfirmableRecipientNoticeIds(Long userId, List<Long> notificationIds) {
+        return new HashSet<>(notificationRepository.findIdsByUserIdAndIdInAndNotificationTypeIn(
+                userId, notificationIds, ConfirmableNotificationLinks.RECIPIENT_NOTIFICATION_TYPES));
     }
 
     /**

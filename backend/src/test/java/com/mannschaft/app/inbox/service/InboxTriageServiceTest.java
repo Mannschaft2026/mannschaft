@@ -101,7 +101,7 @@ class InboxTriageServiceTest {
         void pastTime_throwsInvalidSnoozeTime() {
             OffsetDateTime past = OffsetDateTime.now(JST).minusHours(1);
 
-            assertThatThrownBy(() -> triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, List.of(), past))
+            assertThatThrownBy(() -> triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, List.of(), List.of(), past))
                     .isInstanceOf(BusinessException.class)
                     .extracting("errorCode")
                     .isEqualTo(InboxErrorCode.INBOX_INVALID_SNOOZE_TIME);
@@ -118,7 +118,7 @@ class InboxTriageServiceTest {
             given(visibilityChecker.isVisibleTo(USER_ID, SOURCE_TYPE, SOURCE_ID)).willReturn(true);
             given(itemStateRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
-            triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, List.of(), future);
+            triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, List.of(), List.of(), future);
 
             verify(itemStateRepository).save(any(InboxItemStateEntity.class));
         }
@@ -132,7 +132,7 @@ class InboxTriageServiceTest {
                     .willReturn(Optional.of(row));
             given(itemStateRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
-            triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, List.of(), future);
+            triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, List.of(), List.of(), future);
 
             verify(itemStateRepository).save(row);
         }
@@ -154,7 +154,7 @@ class InboxTriageServiceTest {
                     .willReturn(Optional.of(row));
             given(itemStateRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
-            triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, List.of(), utcInput);
+            triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, List.of(), List.of(), utcInput);
 
             assertThat(row.getSnoozedUntil()).isEqualTo(expectedJst);
         }
@@ -171,7 +171,7 @@ class InboxTriageServiceTest {
                     .willReturn(Optional.of(row));
             given(itemStateRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
-            triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, List.of(), future);
+            triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, List.of(), List.of(), future);
 
             assertThat(row.getSnoozeNotifiedAt()).isNull();
             assertThat(row.getSnoozedUntil()).isEqualTo(expectedJst);
@@ -187,10 +187,12 @@ class InboxTriageServiceTest {
             stubCompanions(row, List.of(archived));
 
             InboxTriageService.SnoozeResult result = triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID,
-                    List.of(new InboxItemRef(InboxSourceType.CONFIRMABLE, 9L), new InboxItemRef(SOURCE_TYPE, 77L)),
+                    List.of(new InboxItemRef(InboxSourceType.CONFIRMABLE, 9L), new InboxItemRef(SOURCE_TYPE, 77L)), List.of(),
                     OffsetDateTime.now(JST).plusHours(3));
 
             assertThat(result.notifier()).isEqualTo(new InboxItemRef(SOURCE_TYPE, SOURCE_ID));
+            assertThat(result.snoozed()).as("触らなかった保管済みの相手は含めない").containsExactlyInAnyOrder(
+                    new InboxItemRef(SOURCE_TYPE, SOURCE_ID), new InboxItemRef(InboxSourceType.CONFIRMABLE, 9L));
             assertThat(row.getSnoozeNotifiedAt()).isNull();
             assertThat(archived.getSnoozedUntil()).isNull();
             assertThat(savedCompanions()).singleElement().satisfies(companion -> {
@@ -203,20 +205,39 @@ class InboxTriageServiceTest {
         }
 
         @Test
-        @DisplayName("CMP-261231-2120: 通知でない項目（確認通知の受信者行）をスヌーズしたら、相手の通知が知らせる")
-        void nonNotificationTarget_letsNotificationCompanionNotify() {
+        @DisplayName("CMP-261231-2120: 知らせてよい相手が渡されたら、その最初の 1 件だけが知らせる")
+        void notifierCandidate_notifiesInsteadOfTarget() {
             InboxItemStateEntity row = existing(null, null);
             row.setSourceType(InboxSourceType.CONFIRMABLE);
             stubCompanions(row, List.of());
 
             InboxTriageService.SnoozeResult result = triageService.snooze(USER_ID, InboxSourceType.CONFIRMABLE,
                     SOURCE_ID, List.of(new InboxItemRef(SOURCE_TYPE, 5L), new InboxItemRef(SOURCE_TYPE, 6L)),
-                    OffsetDateTime.now(JST).plusHours(3));
+                    List.of(new InboxItemRef(SOURCE_TYPE, 6L)), OffsetDateTime.now(JST).plusHours(3));
 
-            assertThat(result.notifier()).isEqualTo(new InboxItemRef(SOURCE_TYPE, 5L));
+            assertThat(result.notifier()).isEqualTo(new InboxItemRef(SOURCE_TYPE, 6L));
             assertThat(row.getSnoozeNotifiedAt()).isNotNull();
             assertThat(savedCompanions()).filteredOn(c -> c.getSnoozeNotifiedAt() == null)
-                    .singleElement().satisfies(c -> assertThat(c.getSourceId()).isEqualTo(5L));
+                    .singleElement().satisfies(c -> assertThat(c.getSourceId()).isEqualTo(6L));
+        }
+
+        @Test
+        @DisplayName("CMP-261231-2120: 対象が保管済みなら、対象と保管済みの相手の保管を解いて一緒にスヌーズする")
+        void archivedTarget_isRestoredWithArchivedCompanions() {
+            InboxItemStateEntity row = existing(null, LocalDateTime.now().minusDays(1));
+            InboxItemStateEntity archived = existing(null, LocalDateTime.now().minusDays(1));
+            archived.setSourceId(77L);
+            stubCompanions(row, List.of(archived));
+
+            InboxTriageService.SnoozeResult result = triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID,
+                    List.of(new InboxItemRef(SOURCE_TYPE, 77L)), List.of(), OffsetDateTime.now(JST).plusHours(3));
+
+            assertThat(result.item().state()).isEqualTo(com.mannschaft.app.inbox.InboxState.SNOOZED);
+            assertThat(row.getArchivedAt()).isNull();
+            assertThat(row.getSnoozeNotifiedAt()).isNull();
+            assertThat(archived.getArchivedAt()).isNull();
+            assertThat(archived.getSnoozedUntil()).isEqualTo(row.getSnoozedUntil());
+            assertThat(archived.getSnoozeNotifiedAt()).isNotNull();
         }
 
         private void stubCompanions(InboxItemStateEntity target, List<InboxItemStateEntity> existingCompanions) {
@@ -333,7 +354,7 @@ class InboxTriageServiceTest {
             given(visibilityChecker.isVisibleTo(USER_ID, SOURCE_TYPE, 999L)).willReturn(false);
 
             assertThatThrownBy(() -> triageService.snooze(
-                    USER_ID, SOURCE_TYPE, 999L, List.of(), OffsetDateTime.now(JST).plusHours(1)))
+                    USER_ID, SOURCE_TYPE, 999L, List.of(), List.of(), OffsetDateTime.now(JST).plusHours(1)))
                     .isInstanceOf(BusinessException.class)
                     .extracting("errorCode")
                     .isEqualTo(InboxErrorCode.INBOX_SOURCE_NOT_FOUND);

@@ -128,6 +128,9 @@ class InboxBulkServiceTest {
                     List.of(target(InboxSourceType.NOTIFICATION, 1L)),
                     until, null);
 
+            given(snoozeService.snooze(any(), any(InboxItemRef.class), any(), any()))
+                    .willReturn(new InboxTriageService.SnoozeResult(null, null, List.of()));
+
             service.bulk(USER_ID, req);
 
             verify(snoozeService).snooze(USER_ID, new InboxItemRef(InboxSourceType.NOTIFICATION, 1L), List.of(), until);
@@ -140,6 +143,8 @@ class InboxBulkServiceTest {
             InboxItemRef first = new InboxItemRef(InboxSourceType.CONFIRMABLE, 9L);
             InboxItemRef second = new InboxItemRef(InboxSourceType.NOTIFICATION, 1L);
             given(aggregationService.companionsOf(any(), any(), eq(first))).willReturn(List.of(second));
+            given(snoozeService.snooze(USER_ID, first, List.of(second), until))
+                    .willReturn(new InboxTriageService.SnoozeResult(null, second, List.of(second, first)));
             BulkInboxRequest req = new BulkInboxRequest(
                     BulkInboxRequest.BulkAction.SNOOZE,
                     List.of(target(InboxSourceType.CONFIRMABLE, 9L), target(InboxSourceType.NOTIFICATION, 1L)),

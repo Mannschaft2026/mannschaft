@@ -81,6 +81,12 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
             + " WHERE n.id = :id AND n.userId = :userId AND n.isRead = true")
     int markAsUnreadByIdAndUserId(@Param("id") Long id, @Param("userId") Long userId);
 
+    /** 本人宛ての指定した通知のうち、指定した種別のものの ID（スヌーズの知らせ役を選ぶ。CMP-261231-2120）。 */
+    @Query("SELECT n.id FROM NotificationEntity n WHERE n.userId = :userId AND n.id IN :ids"
+            + " AND n.notificationType IN :types")
+    List<Long> findIdsByUserIdAndIdInAndNotificationTypeIn(@Param("userId") Long userId,
+            @Param("ids") Collection<Long> ids, @Param("types") Collection<String> types);
+
     /**
      * ユーザーの通知一覧をページング取得する（作成日時降順）。
      */

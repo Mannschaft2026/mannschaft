@@ -117,7 +117,8 @@ public class InboxBulkService {
 
     /**
      * 1 件をスヌーズする（CMP-261231-2120）。受信箱のカードからは畳まれた全員が並んで届くので、同じカードの先の 1 件で
-     * 一緒にスヌーズ済みのものは処理済みとして数え、やり直さない（やり直すと知らせる項目がカードの中で増え、二重に知らせる）。
+     * 一緒にスヌーズ済みのものは処理済みとして数え、やり直さない。保管済みで触られなかった
+     * 相手は、並んでいればあらためて対象としてスヌーズする（保管が解け、知らせ役はカードの中で決め直されるので 1 回のまま）。
      */
     private void snoozeOne(Long userId, BulkInboxRequest request, InboxItemRef target,
                            InboxFoldIndex foldIndex, Set<InboxItemRef> snoozed) {
@@ -125,8 +126,6 @@ public class InboxBulkService {
             return;
         }
         List<InboxItemRef> companions = aggregationService.companionsOf(userId, foldIndex, target);
-        snoozeService.snooze(userId, target, companions, request.getSnoozedUntil());
-        snoozed.add(target);
-        snoozed.addAll(companions);
+        snoozed.addAll(snoozeService.snooze(userId, target, companions, request.getSnoozedUntil()).snoozed());
     }
 }

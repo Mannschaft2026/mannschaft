@@ -108,7 +108,7 @@
 - `snoozedUntil` は**絶対時刻・ISO8601（オフセット必須）**。フロントがプリセット（3 時間後 / 今晩 / 明日朝 / 来週）から**日時を計算して送る**（[03](./03_business_logic.md) §6。通知一覧のスヌーズもこの API を使う）。
   - BE は `OffsetDateTime` で受け、Service 層で JST 壁時計へ変換してから保存する。フロントは `.toISOString()`（UTC・`Z` 付き）で送るため、`LocalDateTime` で受けると Jackson がオフセットを捨て JST 固定 JVM の壁時計と約 9 時間ずれる（根治済み）。
 - サーバは過去時刻を拒否（`INBOX_INVALID_SNOOZE_TIME`）。DTO の `@Future` でも弾く。
-- upsert：`(user_id, source_type, source_id)` で `inbox_item_states` を作成/更新。受信箱で 1 枚に畳まれる相手も同じ時刻まで一緒にスヌーズし、知らせる通知が既読なら未読へ戻す（[03](./03_business_logic.md) §5）。
+- upsert：`(user_id, source_type, source_id)` で `inbox_item_states` を作成/更新。保管済みなら保管を解く。受信箱で 1 枚に畳まれる相手も同じ時刻まで一緒にスヌーズし、知らせる通知が既読なら未読へ戻す（[03](./03_business_logic.md) §5）。
 
 **`POST /api/v1/inbox/archive` リクエストボディ**
 ```json
