@@ -17,7 +17,8 @@ routes:
     expect:
       ADMIN: STATUS:409
       DEPUTY_ADMIN: STATUS:409
-      MEMBER: STATUS:403
+      # 提出者（SUPPORTER）でも管理者でもないので、他人の提出の PDF は詳細 API と同じ404（CMP-261226-1705 AC-4）
+      MEMBER: STATUS:404
   - id: R-forms-3
     method: GET
     path: /api/v1/teams/{teamId}/form-presets
