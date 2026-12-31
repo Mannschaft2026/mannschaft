@@ -7,7 +7,7 @@
     "dev": "nuxt dev",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
-    "postinstall": "node scripts/patch-nuxt-devtools-simple-git.mjs && node scripts/patch-nitro-module-resolution.mjs && nuxt prepare",
+    "postinstall": "node scripts/patch-nitro-module-resolution.mjs && nuxt prepare",
     "prepare": "husky",
     "typecheck": "node scripts/typecheck/run.mjs",
     "typecheck:shard": "node scripts/typecheck/run.mjs --shard",
@@ -62,7 +62,7 @@
     "jsbarcode": "^3.12.3",
     "marked": "^18.2.0",
     "nosleep.js": "^0.12.0",
-    "nuxt": "3.21.11",
+    "nuxt": "4.7.1",
     "ofetch": "^1.5.1",
     "pinia": "^3.0.4",
     "primeicons": "^7.0.0",
@@ -94,9 +94,10 @@
     "openapi-typescript": "^7.13.0",
     "otplib": "^13.4.0",
     "prettier": "^3.8.1",
-    "vite": "^7.3.8",
+    "vite": "^8.4.0",
     "vitest": "^4.1.0",
-    "vue-tsc": "3.3.14"
+    "vue-tsc": "3.3.14",
+    "@nuxt/devtools": "4.4.0"
   },
   "overrides": {
     "@intlify/unplugin-vue-i18n@11.2.8": {
@@ -104,7 +105,6 @@
     },
     "brace-expansion": "^5.0.12",
     "cac": "^6.7.14",
-    "devalue": "^5.9.4",
     "moment": "^2.31.0",
     "commander": "^13.1.0",
     "esbuild": "^0.28.1",
@@ -125,7 +125,6 @@
     "tar": "7.5.21",
     "js-yaml": "^4.3.3",
     "postcss-selector-parser": "^7.1.6",
-    "@nuxt/devtools": "3.4.1",
     "@simple-git/argv-parser": "2.0.1",
     "svgo": {
       "css-select": "^7.0.0",

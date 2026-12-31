@@ -3,14 +3,8 @@ import { lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// 公式固定配布物の外部化解決だけを補正する。対象追加や未知bytesの受理は禁止。
+// 公式固定配布物のMLlyモジュール解決だけを補正する。対象追加や未知bytesの受理は禁止。
 export const TARGETS = [
-  {
-    package: 'nitropack', version: '2.13.4', file: 'dist/rollup/index.mjs',
-    originalSha: '847ad3149fd532c8241293de7d8d08b1b181fe2ddc4793f1b1add59c4ad5a5ae',
-    patchedSha: 'fad016c0a5be7bbf31874aee444272e02807ceab06107c942cfe7f61aee743aa',
-    edits: [['return res?.startsWith("file://") ? fileURLToPath(res) : res;', 'return res?.startsWith("file://") ? normalize(fileURLToPath(res)) : res;']],
-  },
   {
     package: 'mlly', version: '1.8.2', file: 'dist/index.cjs',
     originalSha: '5eff0719b8c589ec720f013928a4b61063077b6220e5babc6133d81febf8d901',

@@ -39,7 +39,7 @@ const nitro = readFileSync(new URL('../node_modules/nitropack/dist/rollup/index.
 const tryResolveSource = nitro.match(/const tryResolve = \(id, importer\) => \{[\s\S]*?\n {2}\};/)?.[0]
 assert.ok(tryResolveSource)
 const runTryResolve = urlToPath => vm.runInNewContext(`(() => { ${tryResolveSource}; return tryResolve })()`, {
-  resolveModuleURL, fileURLToPath: urlToPath, pathToFileURL, normalize, isAbsolute,
+  resolveModuleURL, fileURLToPath: urlToPath, pathToFileURL, normalize, isAbsolute, dirname, resolveCache: new Map(),
   opts: { exportConditions: conditions, moduleDirectories: [] },
 })
 
@@ -95,7 +95,7 @@ function fixture(t) {
   return { root, paths, run: (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' }) }
 }
 
-test('所有実dirの全3対象を補正し再実行でも同一bytesを維持する', t => {
+test('所有実dirの全2対象を補正し再実行でも同一bytesを維持する', t => {
   const f = fixture(t)
   assert.equal(f.run().status, 0)
   assert.deepEqual(f.paths.map(path => digest(readFileSync(path))), TARGETS.map(target => target.patchedSha))
@@ -104,9 +104,9 @@ test('所有実dirの全3対象を補正し再実行でも同一bytesを維持�
 })
 
 for (const kind of ['最終targetの未知bytes', '後段packageの未知版', '任意path引数']) {
-  test(`${kind}は非0で全3対象を書き込まない`, t => {
+  test(`${kind}は非0で全2対象を書き込まない`, t => {
     const f = fixture(t)
-    if (kind === '最終targetの未知bytes') writeFileSync(f.paths[2], Buffer.concat([originals[2], Buffer.from('\n')]))
+    if (kind === '最終targetの未知bytes') writeFileSync(f.paths[1], Buffer.concat([originals[1], Buffer.from('\n')]))
     if (kind === '後段packageの未知版') writeFileSync(join(f.root, 'node_modules/mlly/package.json'), '{"version":"0.0.0"}')
     const before = f.paths.map(path => readFileSync(path))
     const result = f.run(...(kind === '任意path引数' ? ['outside'] : []))
@@ -116,7 +116,7 @@ for (const kind of ['最終targetの未知bytes', '後段packageの未知版', '
   })
 }
 
-test('後段packageのdirectory linkを拒否し先行targetも書き込まない', t => {
+test('対象packageのdirectory linkを拒否する', t => {
   const f = fixture(t)
   const linked = join(f.root, 'linked-mlly')
   mkdirSync(linked)
@@ -124,5 +124,4 @@ test('後段packageのdirectory linkを拒否し先行targetも書き込まな�
   rmSync(join(f.root, 'node_modules/mlly'), { recursive: true })
   symlinkSync(linked, join(f.root, 'node_modules/mlly'), process.platform === 'win32' ? 'junction' : 'dir')
   assert.notEqual(f.run().status, 0)
-  assert.deepEqual(readFileSync(f.paths[0]), originals[0])
 })

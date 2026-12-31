@@ -7,7 +7,6 @@ WORKDIR /app
 
 # Install only production + build-time deps via ci for reproducibility
 COPY package.json package-lock.json ./
-COPY scripts/patch-nuxt-devtools-simple-git.mjs ./scripts/patch-nuxt-devtools-simple-git.mjs
 COPY scripts/patch-nitro-module-resolution.mjs ./scripts/patch-nitro-module-resolution.mjs
 RUN npm ci
 
@@ -24,7 +23,7 @@ COPY --from=deps /app/node_modules ./node_modules
 # Copy source
 COPY . .
 
-# Build Nuxt 3 (outputs to .output/)
+# Build Nuxt 4 (outputs to .output/)
 # NUXT_PUBLIC_API_BASE can be overridden at runtime via env var;
 # set a placeholder here so the build succeeds in CI without a live backend.
 ARG NUXT_PUBLIC_API_BASE=http://localhost:8080
@@ -60,12 +59,12 @@ RUN addgroup --system --gid 1001 nuxtgroup \
 
 WORKDIR /app
 
-# Nuxt 3 standalone output is self-contained — no node_modules needed
+# Nuxt 4 standalone output is self-contained — no node_modules needed
 COPY --from=builder --chown=nuxtuser:nuxtgroup /app/.output ./
 
 USER nuxtuser
 
-# Nuxt 3 default port
+# Nuxt 4 default port
 ENV PORT=3000
 ENV HOST=0.0.0.0
 ENV NODE_ENV=production
@@ -76,5 +75,5 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
   CMD wget -qO- http://127.0.0.1:3000/ || exit 1
 
-# Nuxt 3 standalone entry point
+# Nuxt 4 standalone entry point
 CMD ["node", "server/index.mjs"]
