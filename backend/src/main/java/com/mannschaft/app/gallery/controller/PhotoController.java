@@ -6,7 +6,6 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.gallery.dto.DownloadResponse;
 import com.mannschaft.app.gallery.dto.PhotoResponse;
 import com.mannschaft.app.gallery.dto.UpdatePhotoRequest;
-import com.mannschaft.app.gallery.service.GalleryAlbumAccessGuard;
 import com.mannschaft.app.gallery.service.PhotoService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -31,8 +30,6 @@ import org.springframework.web.bind.annotation.RestController;
 public class PhotoController {
 
     private final PhotoService photoService;
-    /** ID を受ける入口の門。サービス呼び出しを包み、見られないアルバムの写真は 404 にする。 */
-    private final GalleryAlbumAccessGuard albumAccessGuard;
 
     /**
      * 写真情報を更新する（キャプション等）。
@@ -43,9 +40,7 @@ public class PhotoController {
     public ResponseEntity<ApiResponse<PhotoResponse>> updatePhoto(
             @PathVariable Long id,
             @Valid @RequestBody UpdatePhotoRequest request) {
-        PhotoResponse response = albumAccessGuard.withViewablePhoto(
-                id, SecurityUtils.getCurrentUserId(),
-                () -> photoService.updatePhoto(id, SecurityUtils.getCurrentUserId(), request));
+        PhotoResponse response = photoService.updatePhoto(id, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -56,9 +51,7 @@ public class PhotoController {
     @Operation(summary = "写真削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
     public ResponseEntity<Void> deletePhoto(@PathVariable Long id) {
-        albumAccessGuard.withViewablePhoto(
-                id, SecurityUtils.getCurrentUserId(),
-                () -> photoService.deletePhoto(id, SecurityUtils.getCurrentUserId()));
+        photoService.deletePhoto(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
 
@@ -70,9 +63,7 @@ public class PhotoController {
     @Operation(summary = "写真ダウンロード")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "ダウンロードURL生成成功")
     public ResponseEntity<ApiResponse<DownloadResponse>> downloadPhoto(@PathVariable Long id) {
-        DownloadResponse response = albumAccessGuard.withViewablePhoto(
-                id, SecurityUtils.getCurrentUserId(),
-                () -> photoService.getPhotoDownloadUrl(id, SecurityUtils.getCurrentUserId()));
+        DownloadResponse response = photoService.getPhotoDownloadUrl(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

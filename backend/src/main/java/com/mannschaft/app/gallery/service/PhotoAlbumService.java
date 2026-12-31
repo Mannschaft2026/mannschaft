@@ -39,9 +39,8 @@ import org.springframework.transaction.annotation.Transactional;
  * {@link AlbumVisibility} → {@link com.mannschaft.app.common.visibility.StandardVisibility} を
  * 変換し、呼び出し元ユーザーのメンバーシップに基づいてフィルタリングする。</p>
  *
- * <p><b>CMP-261230-0622</b>: アルバム・写真の ID を受ける操作は、入口の門（{@link GalleryAlbumAccessGuard}）に加え、
- * 取引の中でも {@link #findViewableAlbum} / {@link #lockViewableAlbum} で公開範囲を判定する。見られないアルバムは
- * 存在しないものと同じ 404。在籍・権限・DL可否・投稿可否の判定はその後に行う。</p>
+ * <p><b>CMP-261230-0622</b>: アルバム・写真の ID を受ける操作は、{@link #findViewableAlbum} / {@link #lockViewableAlbum}
+ * で公開範囲を判定する。見られないアルバムは存在しないものと同じ 404。在籍・権限・DL可否・投稿可否の判定はその後に行う。</p>
  */
 @Slf4j
 @Service
@@ -153,11 +152,13 @@ public class PhotoAlbumService {
     /**
      * アルバム詳細を取得する。
      *
-     * <p>閲覧不可・不在はどちらも {@link GalleryErrorCode#ALBUM_NOT_FOUND}（{@link #findViewableAlbum}）。</p>
+     * <p>閲覧不可・不在はどちらも {@link GalleryErrorCode#ALBUM_NOT_FOUND}。{@link #requireViewable} を直接呼ぶのは、
+     * 認可の番人（{@code AuthzControllerGuardArchTest}）が Controller から 2 ホップ以内の判定だけを辿るため。</p>
      */
     public AlbumResponse getAlbum(Long albumId) {
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
-        PhotoAlbumEntity entity = findViewableAlbum(albumId, viewerUserId, GalleryErrorCode.ALBUM_NOT_FOUND);
+        PhotoAlbumEntity entity = requireViewable(
+                albumRepository.findById(albumId), albumId, viewerUserId, GalleryErrorCode.ALBUM_NOT_FOUND);
         return galleryMapper.toAlbumResponse(entity);
     }
 
@@ -249,8 +250,9 @@ public class PhotoAlbumService {
     /**
      * 見られるアルバムを取得する。存在しない場合と閲覧者が見られない場合は、同じ {@code notFound} を投げる。
      *
-     * <p>取引の中の正の判定。例外を投げない {@link ContentVisibilityChecker#canView} で判定する
-     * （{@code assertCanView} は監査を書くため取引の中から呼ばない。監査は入口の門が残す）。</p>
+     * <p>拒否の監査は {@link ContentVisibilityChecker#decide} が拒否の時点で記録する。非同期の別取引なので業務の取引に
+     * 入らず、ロールバックでも消えない。{@code assertCanView} は取引の中から監査の Repository へ届くため使わない
+     * （番人 D-3T）。</p>
      *
      * @param notFound アルバム ID の入口は GALLERY_001、写真 ID の入口は GALLERY_002
      */
@@ -269,7 +271,8 @@ public class PhotoAlbumService {
     private PhotoAlbumEntity requireViewable(Optional<PhotoAlbumEntity> album, Long albumId, Long userId,
                                              GalleryErrorCode notFound) {
         return album
-                .filter(found -> contentVisibilityChecker.canView(ReferenceType.PHOTO_ALBUM, albumId, userId))
+                .filter(found -> contentVisibilityChecker
+                        .decide(ReferenceType.PHOTO_ALBUM, albumId, userId).allowed())
                 .orElseThrow(() -> new BusinessException(notFound));
     }
 
