@@ -6,7 +6,7 @@ import MaintenanceGate from '~/components/maintenance/MaintenanceGate.vue'
  *
  * - ログイン画面風の中央カード（auth レイアウト）。認証ストアには触れない
  *   （認証初期化前・失敗時にも描画できなければならないため）。
- * - statusCode 404 は not_found_*、それ以外は generic_*。
+ * - statusCode 404 は not_found_*、それ以外は generic_*（完全メンテナンス中は停止中の文言）。
  * - statusCode 以外の情報（message / statusMessage / stack / data）は一切描画しない。
  *   他テナント資源の 404 と不存在 URL の 404 を画面から区別できなくするため（情報漏洩防止）。
  * - 例外は先行リリースの範囲外ルートの閉鎖（A4-1。CMP-261201-2347）だけ: `data.reason === 'FEATURE_DISABLED'`
@@ -52,6 +52,8 @@ const FALLBACK = {
   feature_disabled_title: '現在この機能は提供していません',
   feature_disabled_description:
     'この機能は現在提供しておりません。提供を開始するまでお待ちください。',
+  maintenance_title: 'メンテナンス中です',
+  maintenance_description: '運営の操作を除き、現在サービスを利用できません。',
 } as const
 
 type FallbackKey = keyof typeof FALLBACK
@@ -65,6 +67,8 @@ const KEYS: Record<FallbackKey, string> = {
   back_home: 'error_page.back_home',
   feature_disabled_title: 'loadErrorState.states.featureDisabled.title',
   feature_disabled_description: 'loadErrorState.states.featureDisabled.message',
+  maintenance_title: 'maintenance_mode.screen.title',
+  maintenance_description: 'maintenance_mode.banner.stopped',
 }
 
 const text = (key: FallbackKey): string => {
@@ -88,12 +92,18 @@ const isFeatureDisabled = computed(() => {
   )
 })
 const isNotFound = computed(() => props.error?.statusCode === 404)
+// 案内（MaintenanceGate）で覆わない管理画面でも、開けなかったのが完全メンテナンスのためだと示す。
+// バナーの部品は認証ストアに触れるため、このページには置かない
+const { status: maintenanceStatus } = useMaintenanceStatus()
+const isStopped = computed(() => !isNotFound.value && maintenanceStatus.value?.mode === 'MAINTENANCE')
 const title = computed(() => {
   if (isFeatureDisabled.value) return text('feature_disabled_title')
+  if (isStopped.value) return text('maintenance_title')
   return text(isNotFound.value ? 'not_found_title' : 'generic_title')
 })
 const description = computed(() => {
   if (isFeatureDisabled.value) return text('feature_disabled_description')
+  if (isStopped.value) return text('maintenance_description')
   return text(isNotFound.value ? 'not_found_description' : 'generic_description')
 })
 const backHome = computed(() => text('back_home'))

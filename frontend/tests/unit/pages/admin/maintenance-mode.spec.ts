@@ -2,6 +2,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import MaintenancePage from '~/pages/admin/maintenance.vue'
+import { MAINTENANCE_STATUS_STATE_KEY } from '~/composables/useMaintenanceStatus'
+import type { MaintenanceStatus } from '~/utils/maintenance'
 
 /**
  * CMP-261224-2207 第3陣: 管理画面の現在のモード・即時切替・「開始」の確認（AC-30・AC-32）と 409 の見分け。
@@ -113,6 +115,21 @@ describe('AC-30 現在のモードと即時切替', () => {
     await click(error!.querySelector('button'))
     expect(q('maintenance-mode-load-error')).toBeNull()
     expect(q('maintenance-current-mode')?.textContent).toContain('完全メンテナンス')
+  })
+
+  it('予定の自動開始などで稼働モードが変わったら、開いたままでもカードと一覧を取り直す', async () => {
+    const shared = useState<MaintenanceStatus | null>(MAINTENANCE_STATUS_STATE_KEY)
+    shared.value = { mode: 'NORMAL', endsAt: null, upcoming: [] }
+    await mountPage()
+    expect(q('maintenance-current-mode')?.textContent).toContain('通常')
+    api.getMaintenanceSchedules.mockClear()
+
+    serverMode = 'READ_ONLY'
+    shared.value = { mode: 'READ_ONLY', endsAt: null, upcoming: [] }
+    await flushPromises()
+    expect(q('maintenance-current-mode')?.textContent).toContain('読み取り専用')
+    expect(api.getMaintenanceSchedules).toHaveBeenCalledTimes(1)
+    shared.value = null
   })
 
   it('切替に失敗したら理由を出し、表示は元のモードのまま', async () => {
