@@ -225,7 +225,8 @@ async function onDrop(ms: MilestoneResponse, toIndex: number) {
             <Checkbox
               :model-value="ms.completed"
               :binary="true"
-              :disabled="ms.locked"
+              :disabled="!canEdit || ms.locked"
+              :aria-label="$t('project.milestone_complete_aria', { title: ms.title })"
               @update:model-value="emit('toggleComplete', ms)"
             />
             <div class="flex-1">

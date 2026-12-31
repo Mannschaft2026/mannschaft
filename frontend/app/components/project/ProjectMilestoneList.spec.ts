@@ -64,4 +64,57 @@ describe('ProjectMilestoneList', () => {
     expect(w.text()).not.toContain('Locked')
     expect(w.find('input[type="checkbox"]').attributes('disabled')).toBeUndefined()
   })
+
+  // CMP-261230-1946: マイルストーンの完了は管理者・副管理者（個人は持ち主）だけ。一般メンバーは見るだけ。
+  // 実物の Checkbox で確かめる（disabled・状態・名前が input まで届くこと）
+  describe('完了チェックの権限', () => {
+    async function mountReal(props: { canEdit: boolean; ms?: Partial<MilestoneResponse> }) {
+      const w = await mountSuspended(ProjectMilestoneList, {
+        props: { milestones: [milestone(props.ms ?? {})], canEdit: props.canEdit },
+        global: { stubs: { ...stubs, Checkbox: false }, directives: { tooltip: {} } },
+        // 文書に付いていないチェックボックスは click() しても change を出さない
+        attachTo: document.body,
+      })
+      return { w, input: w.find<HTMLInputElement>('input[type="checkbox"]') }
+    }
+
+    it.each([false, true])('canEdit: false なら押せず、完了状態（%s）は見える', async (completed) => {
+      const { w, input } = await mountReal({ canEdit: false, ms: { completed } })
+      expect(input.element.disabled).toBe(true)
+      expect(input.element.checked).toBe(completed)
+      w.unmount()
+    })
+
+    it('canEdit: false なら押しても toggleComplete が出ない', async () => {
+      const { w, input } = await mountReal({ canEdit: false })
+      input.element.click()
+      expect(w.emitted('toggleComplete')).toBeUndefined()
+      w.unmount()
+    })
+
+    it('canEdit: true なら押せて toggleComplete が出る', async () => {
+      const { w, input } = await mountReal({ canEdit: true })
+      expect(input.element.disabled).toBe(false)
+      input.element.click()
+      expect(w.emitted('toggleComplete')).toHaveLength(1)
+      expect(w.emitted('toggleComplete')![0]).toEqual([expect.objectContaining({ id: 1 })])
+      w.unmount()
+    })
+
+    it('canEdit: true でもロック中は押せない', async () => {
+      const { w, input } = await mountReal({ canEdit: true, ms: { locked: true } })
+      expect(input.element.disabled).toBe(true)
+      input.element.click()
+      expect(w.emitted('toggleComplete')).toBeUndefined()
+      w.unmount()
+    })
+
+    it.each([true, false])('チェックの読み上げ名に題名が入る（canEdit: %s）', async (canEdit) => {
+      const { w, input } = await mountReal({ canEdit, ms: { title: '会場を決める' } })
+      const label = input.attributes('aria-label')
+      expect(label).toContain('会場を決める')
+      expect(label).toBe(w.vm.$t('project.milestone_complete_aria', { title: '会場を決める' }))
+      w.unmount()
+    })
+  })
 })

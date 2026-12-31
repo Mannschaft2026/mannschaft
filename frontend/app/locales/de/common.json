@@ -1377,6 +1377,7 @@
     "related_todo_open": "TODO-Details öffnen",
     "milestones": "Meilensteine",
     "no_milestones": "Keine Meilensteine",
+    "milestone_complete_aria": "Abschluss von „{title}“",
     "due_date": "Fälligkeitsdatum",
     "gate_progress": "Gate-Fortschritt",
     "next_gate": "Nächstes Gate",
@@ -1481,7 +1482,7 @@
         "personal_title": "Persönliches Projekt",
         "personal_desc": "Nur Sie können es anzeigen und verwalten. Zugriff über 'Meine Seite' → 'Projekte'.",
         "team_title": "Team-Projekt",
-        "team_desc": "Mit Teammitgliedern teilen und gemeinsam verwalten. Zugriff über den Tab 'Projekte' auf der Teamseite."
+        "team_desc": "Alle Teammitglieder können es ansehen. Nur Administratoren und stellvertretende Administratoren des Teams können Projekte und Meilensteine erstellen, ändern, löschen oder abschließen. Zugriff über den Tab 'Projekte' auf der Teamseite."
       },
       "back_to_projects": "Zurück zur Projektliste"
     },
