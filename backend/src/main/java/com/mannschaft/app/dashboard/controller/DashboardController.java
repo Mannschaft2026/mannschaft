@@ -28,7 +28,7 @@ import com.mannschaft.app.dashboard.dto.TeamDashboardResponse;
 import com.mannschaft.app.dashboard.dto.UpdateWidgetSettingsRequest;
 import com.mannschaft.app.dashboard.dto.WidgetSettingResponse;
 import com.mannschaft.app.dashboard.service.ActivityFeedService;
-import com.mannschaft.app.dashboard.service.ChatHubService;
+import com.mannschaft.app.dashboard.service.ChatHubFacade;
 import com.mannschaft.app.dashboard.service.DashboardService;
 import com.mannschaft.app.dashboard.service.DashboardWidgetService;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
@@ -106,7 +106,7 @@ public class DashboardController {
     private final DashboardService dashboardService;
     private final DashboardWidgetService widgetService;
     private final ActivityFeedService activityFeedService;
-    private final ChatHubService chatHubService;
+    private final ChatHubFacade chatHubFacade;
     private final AccessControlService accessControlService;
     private final NotificationRepository notificationRepository;
     private final TimelinePostRepository timelinePostRepository;
@@ -650,14 +650,14 @@ public class DashboardController {
     /**
      * チャットハブデータ取得。
      */
-    @SelfScopedEndpoint("chatHubService.getChatHub の検索キーが SecurityUtils.getCurrentUserId() の"
-            + "userId のみで、リクエストは他ユーザーの識別子を受け取らない（DashboardController.java:437）")
+    @SelfScopedEndpoint("chatHubFacade.getChatHub の検索キーが SecurityUtils.getCurrentUserId() の"
+            + "userId のみで、リクエストは他ユーザーの識別子を受け取らない")
     @GetMapping("/chat-hub")
     @Operation(summary = "チャットハブ", description = "グループチャンネル・DM・フォルダ別連絡先の一覧を返す")
     public ResponseEntity<ApiResponse<ChatHubResponse>> getChatHub() {
         Long userId = SecurityUtils.getCurrentUserId();
-        // CMP-261230-0000: 閲覧できないチャンネルの判定は他ドメインを読むため、ハブの取引の外で除く
-        ChatHubResponse response = dashboardService.hideUnviewableChatChannels(userId, chatHubService.getChatHub(userId));
+        // 閲覧できないチャンネル（CMP-261230-0000）と関係の無い連絡先（CMP-261231-2005）は、ハブの取引の外で除く
+        ChatHubResponse response = chatHubFacade.getChatHub(userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 

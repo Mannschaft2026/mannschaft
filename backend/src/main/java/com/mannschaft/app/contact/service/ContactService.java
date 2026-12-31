@@ -7,6 +7,8 @@ import com.mannschaft.app.common.storage.MediaUrlResolver;
 import com.mannschaft.app.contact.ContactErrorCode;
 import com.mannschaft.app.contact.dto.ContactResponse;
 import com.mannschaft.app.contact.dto.ContactUserDto;
+import com.mannschaft.app.contact.entity.ContactRequestEntity;
+import com.mannschaft.app.contact.repository.ContactRequestRepository;
 import com.mannschaft.app.dashboard.FolderItemType;
 import com.mannschaft.app.dashboard.entity.ChatContactFolderEntity;
 import com.mannschaft.app.dashboard.entity.ChatContactFolderItemEntity;
@@ -31,18 +33,23 @@ public class ContactService {
     private final ChatContactFolderRepository folderRepository;
     private final ChatContactFolderItemRepository folderItemRepository;
     private final UserRepository userRepository;
+    private final ContactRequestRepository contactRequestRepository;
     private final MediaUrlResolver mediaUrlResolver;
 
     /**
      * 連絡先一覧を取得する。
      * デフォルトフォルダ（全フォルダ）またはフォルダIDを指定して取得。
      *
+     * <p><b>ここでは連絡先の関係を判定しない</b>（戻り値は関係の無い相手の氏名も含む）。判定は他ドメインを読むため
+     * このトランザクションの外で行う必要があり、入口は {@link ContactListFacade} の 1 つだけにする。
+     * そのため本メソッドは package-private である（public に戻さないこと。CMP-261231-2005）。</p>
+     *
      * @param userId   取得するユーザーID
      * @param folderId フォルダID（null=全フォルダ）
      * @param q        キーワード検索（null=全件）
      * @return 連絡先一覧
      */
-    public List<ContactResponse> listContacts(Long userId, Long folderId, String q) {
+    List<ContactResponse> listContacts(Long userId, Long folderId, String q) {
         // ユーザーのフォルダ一覧を取得
         List<ChatContactFolderEntity> folders = folderRepository.findByUserIdOrderBySortOrder(userId);
 
@@ -152,13 +159,15 @@ public class ContactService {
     /**
      * ユーザーの連絡先フォルダにアイテムを追加する。
      * 既に追加済みの場合は何もしない。
+     *
+     * @return 今回追加した場合 true、既に追加済みなら false
      */
     @Transactional
-    public void addToDefaultFolder(Long ownerId, Long contactUserId) {
+    public boolean addToDefaultFolder(Long ownerId, Long contactUserId) {
         // 既に登録されているか確認
         boolean alreadyExists = folderItemRepository.existsByFolderOwnerAndItemTypeAndItemId(
                 ownerId, FolderItemType.CONTACT, contactUserId);
-        if (alreadyExists) return;
+        if (alreadyExists) return false;
 
         // デフォルトフォルダを取得または作成
         List<ChatContactFolderEntity> folders = folderRepository.findByUserIdOrderBySortOrder(ownerId);
@@ -178,5 +187,65 @@ public class ContactService {
                 .itemType(FolderItemType.CONTACT)
                 .itemId(contactUserId)
                 .build());
+        return true;
+    }
+
+    /**
+     * 招待リンクの自動承認で成立した関係を {@code contact_requests} に記録する（CMP-261231-2005）。
+     * 記録が連絡先の関係の根拠になるため、どちらかが自分側の行を削除しても関係は残る。
+     *
+     * <ul>
+     *   <li>どちら向きの PENDING も承認する（関係が成立したので未処理の申請を残さない）。</li>
+     *   <li>ただし同じ向きに ACCEPTED がある PENDING は触らない。{@code (requester_id, target_id, status)} の
+     *       一意制約があるため ACCEPTED へ変えられず、CANCELLED へ変えるのも過去の CANCELLED 行と衝突しうる。
+     *       関係は既存の ACCEPTED が示しているので、残しても判定に影響しない。</li>
+     *   <li>ACCEPTED も PENDING も無いときだけ、使った人 → 発行者の ACCEPTED を新規に作る。</li>
+     * </ul>
+     *
+     * @param userId   招待リンクを使ったユーザー
+     * @param issuerId 招待リンクの発行者
+     * @param tokenId  招待トークン ID
+     */
+    @Transactional
+    public void recordInviteAcceptance(Long userId, Long issuerId, Long tokenId) {
+        boolean recorded = acceptPendingOrFindAccepted(userId, issuerId);
+        recorded = acceptPendingOrFindAccepted(issuerId, userId) || recorded;
+        if (!recorded) {
+            ContactRequestEntity request = ContactRequestEntity.builder()
+                    .requesterId(userId)
+                    .targetId(issuerId)
+                    .sourceType("INVITE_URL")
+                    .sourceId(tokenId)
+                    .build();
+            // 状態と応答日時は、申請の承認と同じ操作で設定する
+            request.accept();
+            contactRequestRepository.save(request);
+        }
+    }
+
+    /**
+     * 2 人の間の ACCEPTED を両向きとも削除する（ブロック時。CANCELLED への更新は一意制約に当たりうるので削除する）。
+     * ブロックを解除しても戻らず、関係には再申請が必要（F04.8 §4.5）。
+     */
+    @Transactional
+    public void removeAcceptedRelations(Long userA, Long userB) {
+        contactRequestRepository.findByRequesterIdAndTargetIdAndStatus(userA, userB, "ACCEPTED")
+                .ifPresent(contactRequestRepository::delete);
+        contactRequestRepository.findByRequesterIdAndTargetIdAndStatus(userB, userA, "ACCEPTED")
+                .ifPresent(contactRequestRepository::delete);
+    }
+
+    /** 指定の向きに ACCEPTED があるか、PENDING を承認して ACCEPTED にできれば true。 */
+    private boolean acceptPendingOrFindAccepted(Long requesterId, Long targetId) {
+        if (contactRequestRepository.findByRequesterIdAndTargetIdAndStatus(requesterId, targetId, "ACCEPTED")
+                .isPresent()) {
+            return true;
+        }
+        return contactRequestRepository.findByRequesterIdAndTargetIdAndStatus(requesterId, targetId, "PENDING")
+                .map(pending -> {
+                    pending.accept();
+                    return true;
+                })
+                .orElse(false);
     }
 }

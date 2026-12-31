@@ -9,6 +9,7 @@ import com.mannschaft.app.dashboard.dto.CreateChatFolderRequest;
 import com.mannschaft.app.dashboard.dto.FolderItemResponse;
 import com.mannschaft.app.dashboard.dto.UpdateChatFolderRequest;
 import com.mannschaft.app.dashboard.dto.UpdateFolderItemRequest;
+import com.mannschaft.app.dashboard.service.ChatFolderAssignmentFacade;
 import com.mannschaft.app.dashboard.service.ChatFolderService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -43,6 +44,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
 public class ChatFolderController {
 
     private final ChatFolderService chatFolderService;
+    private final ChatFolderAssignmentFacade chatFolderAssignmentFacade;
 
     /**
      * カスタムフォルダ一覧を取得する。
@@ -123,8 +125,8 @@ public class ChatFolderController {
     /**
      * フォルダにアイテムを割り当てる。
      */
-    // 認可根治戦役 Wave4 ロットD: chatFolderService.assignItem が冒頭で
-    // findOwnedFolder(userId, folderId)（ChatFolderService.java:263-271）を通す。
+    // chatFolderService.assignItem が冒頭で findOwnedFolder(userId, folderId) を通す。
+    // CONTACT は chatFolderAssignmentFacade が判定した「連絡先の関係がある相手」以外を DASHBOARD_016 で拒否する。
     @AuthorizedInService
     @PutMapping("/{id}/items")
     @Operation(summary = "アイテム割り当て", description = "フォルダにDM / 連絡先を割り当てる（既に別フォルダの場合は移動）")
@@ -132,16 +134,15 @@ public class ChatFolderController {
             @PathVariable Long id,
             @Valid @RequestBody AssignFolderItemRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        ChatFolderResponse response = chatFolderService.assignItem(userId, id, request);
+        ChatFolderResponse response = chatFolderAssignmentFacade.assignItem(userId, id, request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
     /**
      * フォルダからアイテムを外す。
      */
-    // 認可根治戦役 Wave4 ロットD: chatFolderService.removeItem がアイテム所属フォルダを解決したうえで
-    // findOwnedFolder(userId, item.getFolderId())（ChatFolderService.java:182, 263-271）を通してから
-    // 削除する。所有者不一致の場合は findOwnedFolder が例外を投げ、削除は実行されない。
+    // chatFolderService.removeItem は認証主体のフォルダ配下の行だけを検索・削除する。
+    // 自分の行が無ければ何もせず 204（他人の登録の有無を応答に出さない）。
     @AuthorizedInService
     @DeleteMapping("/items/{itemType}/{itemId}")
     @Operation(summary = "アイテム解除", description = "フォルダからアイテムを外して未分類に戻す")
@@ -157,9 +158,8 @@ public class ChatFolderController {
      * フォルダアイテムの属性（カスタム表示名・ピン留め・メモ）を更新する。
      * CONTACT タイプのみ対象。
      */
-    // 認可根治戦役 Wave4 ロットD: chatFolderService.updateItemAttributes がアイテム所属フォルダを解決し
-    // findOwnedFolder(userId, item.getFolderId())（ChatFolderService.java:249, 263-271）を通してから
-    // 属性を更新する。
+    // chatFolderService.updateItemAttributes は認証主体のフォルダ配下の行だけを取得して更新する。
+    // 自分の行が無ければ、誰も登録していない場合と同じ DASHBOARD_016。
     @AuthorizedInService
     @PatchMapping("/items/{itemType}/{itemId}")
     @Operation(summary = "アイテム属性更新", description = "連絡先のカスタム表示名・ピン留め・プライベートメモを更新する（CONTACT のみ）")
@@ -175,11 +175,8 @@ public class ChatFolderController {
     /**
      * フォルダにアイテムを一括割り当てする。
      */
-    // 認可根治戦役 Wave4 ロットD: chatFolderService.bulkAssignItems が冒頭で
-    // findOwnedFolder(userId, folderId)（ChatFolderService.java:195, 263-271）を通してから
-    // 一括割り当てを行う。対象フォルダは 1 件のみで、リクエスト内の各アイテムは全て
-    // 同一の認可済みフォルダへ割り当てられる（フォルダ単位で認可済みのため 1 件ずつの
-    // 追加認可呼び出しは不要）。
+    // chatFolderService.bulkAssignItems が冒頭で findOwnedFolder(userId, folderId) を通す。割り当て先は
+    // この 1 フォルダだけ。関係の無い CONTACT は assignItem と同じ判定でスキップする（判定は一括で 1 回）。
     @AuthorizedInService
     @PutMapping("/{id}/items/bulk")
     @Operation(summary = "アイテム一括割り当て", description = "複数のDM / 連絡先をフォルダに一括割り当てする（最大20件）")
@@ -187,7 +184,7 @@ public class ChatFolderController {
             @PathVariable Long id,
             @Valid @RequestBody BulkAssignFolderItemsRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        BulkAssignResultResponse response = chatFolderService.bulkAssignItems(userId, id, request);
+        BulkAssignResultResponse response = chatFolderAssignmentFacade.bulkAssignItems(userId, id, request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

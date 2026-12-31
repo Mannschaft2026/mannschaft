@@ -19,7 +19,7 @@ import com.mannschaft.app.dashboard.dto.TeamDashboardResponse;
 import com.mannschaft.app.dashboard.dto.UpdateWidgetSettingsRequest;
 import com.mannschaft.app.dashboard.dto.WidgetSettingResponse;
 import com.mannschaft.app.dashboard.service.ActivityFeedService;
-import com.mannschaft.app.dashboard.service.ChatHubService;
+import com.mannschaft.app.dashboard.service.ChatHubFacade;
 import com.mannschaft.app.dashboard.service.DashboardService;
 import com.mannschaft.app.dashboard.service.DashboardWidgetService;
 import com.mannschaft.app.notification.repository.NotificationRepository;
@@ -82,7 +82,7 @@ class DashboardControllerTest {
     @Mock private DashboardService dashboardService;
     @Mock private DashboardWidgetService widgetService;
     @Mock private ActivityFeedService activityFeedService;
-    @Mock private ChatHubService chatHubService;
+    @Mock private ChatHubFacade chatHubFacade;
     @Mock private AccessControlService accessControlService;
     @Mock private NotificationRepository notificationRepository;
     @Mock private TimelinePostRepository timelinePostRepository;
@@ -255,8 +255,7 @@ class DashboardControllerTest {
         void getChatHub_正常_200() {
             // Given
             ChatHubResponse hubResponse = new ChatHubResponse(List.of(), List.of(), List.of(), null);
-            given(chatHubService.getChatHub(USER_ID)).willReturn(hubResponse);
-            given(dashboardService.hideUnviewableChatChannels(USER_ID, hubResponse)).willReturn(hubResponse);
+            given(chatHubFacade.getChatHub(USER_ID)).willReturn(hubResponse);
 
             // When
             ResponseEntity<ApiResponse<ChatHubResponse>> response = dashboardController.getChatHub();

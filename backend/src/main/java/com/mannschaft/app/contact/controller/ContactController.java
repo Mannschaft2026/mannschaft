@@ -5,6 +5,7 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.contact.dto.ContactResponse;
+import com.mannschaft.app.contact.service.ContactListFacade;
 import com.mannschaft.app.contact.service.ContactService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -29,6 +30,7 @@ import java.util.List;
 public class ContactController {
 
     private final ContactService contactService;
+    private final ContactListFacade contactListFacade;
 
     /**
      * 連絡先一覧を取得する。
@@ -38,17 +40,20 @@ public class ContactController {
      * 自分のフォルダ集合との積で絞り込むだけであり（{@code ContactService.java:51}）、
      * 他ユーザーのフォルダ ID を指定しても自分の連絡先しか返らない（自己スコープ）。
      * 契約は {@code ContactScopeContractIT} で固定する。</p>
+     *
+     * <p>連絡先の関係が無い相手の行は {@link ContactListFacade} が除く（契約は
+     * {@code ContactRelationConcealmentContractIT}）。</p>
      */
     @SelfScopedEndpoint("フォルダ集合は SecurityUtils.getCurrentUserId() で確定した認証主体から解決し、"
             + "folderId は自分のフォルダ集合との積で絞り込むだけのため他ユーザーのフォルダへは到達できない"
-            + "（ContactService#listContacts）。認可根治戦役 Wave6/Wave7 で重複監査・双方一致。")
+            + "（ContactListFacade#listContacts → ContactService#listContacts）。認可根治戦役 Wave6/Wave7 で重複監査・双方一致。")
     @GetMapping
     @Operation(summary = "連絡先一覧取得")
     public ResponseEntity<ApiResponse<List<ContactResponse>>> listContacts(
             @RequestParam(required = false) Long folderId,
             @RequestParam(required = false) String q) {
         Long userId = SecurityUtils.getCurrentUserId();
-        List<ContactResponse> result = contactService.listContacts(userId, folderId, q);
+        List<ContactResponse> result = contactListFacade.listContacts(userId, folderId, q);
         return ResponseEntity.ok(ApiResponse.of(result));
     }
 

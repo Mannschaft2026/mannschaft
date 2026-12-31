@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,11 +27,6 @@ public interface ChatContactFolderItemRepository extends JpaRepository<ChatConta
      * 呼び出し側は {@code folderIds} が空の場合に本メソッドを呼ばないこと。
      */
     List<ChatContactFolderItemEntity> findByFolderIdInOrderByIdAsc(Collection<Long> folderIds);
-
-    /**
-     * アイテム種別×アイテムIDで取得する（1アイテム1フォルダの制約）。
-     */
-    Optional<ChatContactFolderItemEntity> findByItemTypeAndItemId(FolderItemType itemType, Long itemId);
 
     /**
      * フォルダ内アイテムを最終DM日時の降順で取得する。
@@ -71,10 +67,8 @@ public interface ChatContactFolderItemRepository extends JpaRepository<ChatConta
     /**
      * 指定ユーザー（フォルダ所有者）配下の既存割り当てをアイテム種別×アイテムIDで取得する。
      *
-     * <p>BOLA対策: {@link #findByItemTypeAndItemId} はフォルダ所有者を問わずグローバルに
-     * 1件を返すため、assignItem/bulkAssignItems の「既存割り当て移動」処理でそのまま使うと
-     * 他人のフォルダに同一 itemType/itemId の行があった場合にそちらを取得・削除してしまう
-     * （eviction BOLA）。owner-scoped 版はリクエストユーザー自身のフォルダ配下のみを対象にする。</p>
+     * <p>BOLA対策: フォルダ所有者を問わずに検索すると、他人のフォルダの同一 itemType/itemId の行を
+     * 取得・削除してしまう。リクエストユーザー起点の操作（割り当て・解除・属性更新）は必ずこれを使う。</p>
      */
     @Query("SELECT i FROM ChatContactFolderItemEntity i " +
             "JOIN ChatContactFolderEntity f ON i.folderId = f.id " +
@@ -108,6 +102,18 @@ public interface ChatContactFolderItemRepository extends JpaRepository<ChatConta
             "WHERE f.userId = :userId AND i.itemType = :itemType AND i.itemId = :itemId")
     boolean existsByFolderOwnerAndItemTypeAndItemId(
             @Param("userId") Long userId,
+            @Param("itemType") FolderItemType itemType,
+            @Param("itemId") Long itemId);
+
+    /**
+     * {@code ownerIds} のうち、自分のフォルダに {@code itemId} を {@code itemType} として登録している利用者の ID を返す。
+     * {@code item_id} に索引が無いので、所有者からフォルダ・行をたどる。{@code ownerIds} は空にしないこと。
+     */
+    @Query("SELECT f.userId FROM ChatContactFolderEntity f " +
+            "JOIN ChatContactFolderItemEntity i ON i.folderId = f.id " +
+            "WHERE f.userId IN :ownerIds AND i.itemType = :itemType AND i.itemId = :itemId")
+    List<Long> findOwnerIdsRegisteringItem(
+            @Param("ownerIds") Collection<Long> ownerIds,
             @Param("itemType") FolderItemType itemType,
             @Param("itemId") Long itemId);
 

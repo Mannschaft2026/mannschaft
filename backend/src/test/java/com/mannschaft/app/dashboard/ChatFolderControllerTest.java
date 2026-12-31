@@ -8,6 +8,7 @@ import com.mannschaft.app.dashboard.dto.BulkAssignResultResponse;
 import com.mannschaft.app.dashboard.dto.ChatFolderResponse;
 import com.mannschaft.app.dashboard.dto.CreateChatFolderRequest;
 import com.mannschaft.app.dashboard.dto.UpdateChatFolderRequest;
+import com.mannschaft.app.dashboard.service.ChatFolderAssignmentFacade;
 import com.mannschaft.app.dashboard.service.ChatFolderService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +40,9 @@ class ChatFolderControllerTest {
 
     @Mock
     private ChatFolderService chatFolderService;
+
+    @Mock
+    private ChatFolderAssignmentFacade chatFolderAssignmentFacade;
 
     @InjectMocks
     private ChatFolderController chatFolderController;
@@ -169,7 +173,7 @@ class ChatFolderControllerTest {
             // Given
             AssignFolderItemRequest request = new AssignFolderItemRequest("DM_CHANNEL", 50L);
             ChatFolderResponse result = new ChatFolderResponse(1L, "お気に入り", "star", "#FFD700", 0, List.of());
-            given(chatFolderService.assignItem(USER_ID, 1L, request)).willReturn(result);
+            given(chatFolderAssignmentFacade.assignItem(USER_ID, 1L, request)).willReturn(result);
 
             // When
             ResponseEntity<ApiResponse<ChatFolderResponse>> response = chatFolderController.assignItem(1L, request);
@@ -216,7 +220,7 @@ class ChatFolderControllerTest {
                     List.of(new AssignFolderItemRequest("DM_CHANNEL", 10L))
             );
             BulkAssignResultResponse result = new BulkAssignResultResponse(1, 0);
-            given(chatFolderService.bulkAssignItems(USER_ID, 1L, request)).willReturn(result);
+            given(chatFolderAssignmentFacade.bulkAssignItems(USER_ID, 1L, request)).willReturn(result);
 
             // When
             ResponseEntity<ApiResponse<BulkAssignResultResponse>> response =

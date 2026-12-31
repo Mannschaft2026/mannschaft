@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * チャット・連絡先カスタムフォルダの管理サービス。
@@ -148,12 +149,17 @@ public class ChatFolderService {
     /**
      * フォルダにアイテムを割り当てる。既に別フォルダに属している場合は移動。
      *
-     * @throws BusinessException フォルダ不存在 / 所有者不一致 / 無効なアイテム種別時
+     * @param relatedContactIds 連絡先の関係がある利用者 ID。{@link ChatFolderAssignmentFacade} がこのトランザクションの
+     *                          外で判定して渡す。CONTACT はこの集合に無い ID を登録しない
+     * @throws BusinessException フォルダ不存在 / 所有者不一致 / 無効なアイテム種別 / 登録できない連絡先の場合
      */
     @Transactional
-    public ChatFolderResponse assignItem(Long userId, Long folderId, AssignFolderItemRequest request) {
+    public ChatFolderResponse assignItem(Long userId, Long folderId, AssignFolderItemRequest request,
+                                         Set<Long> relatedContactIds) {
         ChatContactFolderEntity folder = findOwnedFolder(userId, folderId);
         FolderItemType itemType = parseFolderItemType(request.getItemType());
+        // 拒否する場合は既存の行も消さない（削除より前に判定する）
+        requireRegistrable(itemType, request.getItemId(), relatedContactIds);
 
         // 既存のアイテム割り当てを削除（1アイテム1フォルダの制約）。
         // BOLA対策: owner-scoped 版を使い、リクエストユーザー自身のフォルダ配下の行のみ対象にする
@@ -183,11 +189,11 @@ public class ChatFolderService {
     public void removeItem(Long userId, String itemTypeStr, Long itemId) {
         FolderItemType itemType = parseFolderItemType(itemTypeStr);
 
-        // アイテムの所有者検証: アイテムが属するフォルダの所有者がリクエストユーザーであること
-        folderItemRepository.findByItemTypeAndItemId(itemType, itemId)
+        // 自分のフォルダ配下の行だけを対象にする。自分の行が無ければ何もしない（他人の登録の有無を応答に出さない）。
+        // 連絡先の関係は問わない（関係の無い行を本人が掃除できるようにする）。
+        folderItemRepository.findByFolderOwnerAndItemTypeAndItemId(userId, itemType, itemId)
                 .ifPresent(item -> {
-                    findOwnedFolder(userId, item.getFolderId());
-                    folderItemRepository.deleteByItemTypeAndItemId(itemType, itemId);
+                    folderItemRepository.deleteByFolderOwnerAndItemTypeAndItemId(userId, itemType, itemId);
                     log.info("フォルダアイテム解除 userId={}, itemType={}, itemId={}", userId, itemType, itemId);
                 });
     }
@@ -195,10 +201,13 @@ public class ChatFolderService {
     /**
      * フォルダにアイテムを一括割り当てする。不正なアイテムはスキップ。
      *
+     * @param relatedContactIds 連絡先の関係がある利用者 ID（{@link #assignItem} と同じ）。
+     *                          登録できない連絡先はスキップする
      * @throws BusinessException フォルダ不存在 / 所有者不一致時
      */
     @Transactional
-    public BulkAssignResultResponse bulkAssignItems(Long userId, Long folderId, BulkAssignFolderItemsRequest request) {
+    public BulkAssignResultResponse bulkAssignItems(Long userId, Long folderId, BulkAssignFolderItemsRequest request,
+                                                    Set<Long> relatedContactIds) {
         findOwnedFolder(userId, folderId);
 
         int assignedCount = 0;
@@ -207,6 +216,7 @@ public class ChatFolderService {
         for (AssignFolderItemRequest itemRequest : request.getItems()) {
             try {
                 FolderItemType itemType = parseFolderItemType(itemRequest.getItemType());
+                requireRegistrable(itemType, itemRequest.getItemId(), relatedContactIds);
 
                 // 既存割り当ての削除（BOLA対策: owner-scoped 版。assignItem と同様の理由）
                 folderItemRepository.findByFolderOwnerAndItemTypeAndItemId(userId, itemType, itemRequest.getItemId())
@@ -237,7 +247,7 @@ public class ChatFolderService {
      * フォルダアイテムの属性（カスタム表示名・ピン留め・メモ）を更新する。
      * CONTACT タイプのみ対象。itemType と itemId でアイテムを特定する。
      *
-     * @throws BusinessException アイテム不存在 / フォルダ所有者不一致 / CONTACT 以外のアイテム種別時
+     * @throws BusinessException 自分のアイテムに不存在 / CONTACT 以外のアイテム種別時
      */
     @Transactional
     public FolderItemResponse updateItemAttributes(Long userId, String itemTypeStr, Long itemId, UpdateFolderItemRequest request) {
@@ -248,12 +258,10 @@ public class ChatFolderService {
             throw new BusinessException(DashboardErrorCode.DASHBOARD_010);
         }
 
-        // アイテムを取得
-        ChatContactFolderItemEntity item = folderItemRepository.findByItemTypeAndItemId(itemType, itemId)
+        // 自分のフォルダ配下の行だけを取得する（他人だけが登録している場合も、未登録と同じ応答にする）
+        ChatContactFolderItemEntity item = folderItemRepository
+                .findByFolderOwnerAndItemTypeAndItemId(userId, itemType, itemId)
                 .orElseThrow(() -> new BusinessException(DashboardErrorCode.DASHBOARD_016));
-
-        // アイテムが属するフォルダの所有者確認
-        findOwnedFolder(userId, item.getFolderId());
 
         // 属性を更新
         item.updateAttributes(request.getCustomName(), request.getIsPinned(), request.getPrivateNote());
@@ -278,13 +286,19 @@ public class ChatFolderService {
     }
 
     /**
+     * 関係の無い利用者は連絡先として登録させない。不在・自分自身・ブロック中も同じ応答にする（存在を明かさない）。
+     */
+    private void requireRegistrable(FolderItemType itemType, Long itemId, Set<Long> relatedContactIds) {
+        if (itemType == FolderItemType.CONTACT && !relatedContactIds.contains(itemId)) {
+            throw new BusinessException(DashboardErrorCode.DASHBOARD_016);
+        }
+    }
+
+    /**
      * アイテム種別文字列をEnumにパースする。
      */
     private FolderItemType parseFolderItemType(String itemTypeStr) {
-        try {
-            return FolderItemType.valueOf(itemTypeStr.toUpperCase());
-        } catch (IllegalArgumentException e) {
-            throw new BusinessException(DashboardErrorCode.DASHBOARD_010);
-        }
+        return FolderItemType.parse(itemTypeStr)
+                .orElseThrow(() -> new BusinessException(DashboardErrorCode.DASHBOARD_010));
     }
 }

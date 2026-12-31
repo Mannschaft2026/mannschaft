@@ -10,7 +10,7 @@ import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.dashboard.controller.DashboardController;
 import com.mannschaft.app.dashboard.dto.ActivityFeedPageResponse;
 import com.mannschaft.app.dashboard.service.ActivityFeedService;
-import com.mannschaft.app.dashboard.service.ChatHubService;
+import com.mannschaft.app.dashboard.service.ChatHubFacade;
 import com.mannschaft.app.dashboard.service.DashboardService;
 import com.mannschaft.app.dashboard.service.DashboardWidgetService;
 import com.mannschaft.app.dashboard.service.ScopeActionRequiredFacade;
@@ -65,7 +65,7 @@ class DashboardActivityValidationTest {
     @Mock private DashboardService dashboardService;
     @Mock private DashboardWidgetService widgetService;
     @Mock private ActivityFeedService activityFeedService;
-    @Mock private ChatHubService chatHubService;
+    @Mock private ChatHubFacade chatHubFacade;
     @Mock private AccessControlService accessControlService;
     @Mock private NotificationRepository notificationRepository;
     @Mock private TimelinePostRepository timelinePostRepository;

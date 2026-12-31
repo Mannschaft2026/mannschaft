@@ -59,10 +59,14 @@ public class ChatHubService {
     /**
      * 指定ユーザーのチャットハブデータを取得する。
      *
+     * <p><b>ここでは連絡先の関係を判定しない</b>（戻り値は関係の無い相手の氏名も含む）。判定は他ドメインを読むため
+     * このトランザクションの外で行う必要があり、入口は {@link ChatHubFacade} の 1 つだけにする。
+     * そのため本メソッドは package-private である（public に戻さないこと。CMP-261231-2005）。</p>
+     *
      * @param userId ログインユーザーID
      * @return チャットハブ全体レスポンス
      */
-    public ChatHubResponse getChatHub(Long userId) {
+    ChatHubResponse getChatHub(Long userId) {
 
         // ── 1. 自分が参加しているチャンネルのメンバーシップを取得 ──────────────────
         List<ChatChannelMemberEntity> memberships = chatChannelMemberRepository.findByUserId(userId);

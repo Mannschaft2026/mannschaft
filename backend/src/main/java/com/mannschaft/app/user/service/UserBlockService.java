@@ -90,6 +90,8 @@ public class UserBlockService {
         // 1. 双方の連絡先フォルダから相手を削除
         contactService.removeContactFromFolder(blockerId, targetId);
         contactService.removeContactFromFolder(targetId, blockerId);
+        // 承認済みの関係も消す（残すと解除後に再申請なしで連絡先へ戻せてしまう。CMP-261231-2005）
+        contactService.removeAcceptedRelations(blockerId, targetId);
 
         // 2. PENDING 申請をキャンセル
         contactRequestRepository.findByRequesterIdAndTargetIdAndStatus(blockerId, targetId, "PENDING")
