@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BillingCampaignPurchaseStart from '~/components/billing/CampaignPurchaseStart.vue'
 /**
  * F20.1 U-1: プラン一覧（カタログ）。
  *
@@ -46,6 +47,8 @@ const commerceModalVisible = ref(false)
 
 // === 確認モーダル ===
 const confirmVisible = ref(false)
+const campaignMode = ref(false)
+const campaignBusy = ref(false)
 const confirmTarget = ref<BillingPlanItem | null>(null)
 const confirmSubmitting = ref(false)
 const checkoutRedirecting = ref(false)
@@ -101,6 +104,7 @@ function computeLost(plan: BillingPlanItem): string[] {
 function openConfirm(plan: BillingPlanItem) {
   if (isComingSoon(plan)) return
   if (plan.planKey === currentPlanKey.value) return
+  campaignMode.value = false
   confirmTarget.value = plan
   confirmVisible.value = true
 }
@@ -295,6 +299,8 @@ onMounted(async () => {
     <!-- 変更確認モーダル -->
     <Dialog
       v-model:visible="confirmVisible"
+      :closable="!campaignBusy"
+      :close-on-escape="!campaignBusy"
       modal
       :header="t('billing.plans.changeConfirmTitle')"
       class="w-full max-w-md"
@@ -325,9 +331,12 @@ onMounted(async () => {
           {{ t('billing.plans.freeInstantTitle') }}
         </p>
       </div>
+      <label><input v-model="campaignMode" type="checkbox" :disabled="campaignBusy"> {{ t('campaignPurchase.useCode') }}</label>
+      <BillingCampaignPurchaseStart v-if="campaignMode && confirmTarget?.planKey" :scope-kind="scopeKind" :scope-id="scopeId" product-kind="PLAN" :product-key="confirmTarget.planKey" @busy="campaignBusy = $event" />
       <template #footer>
-        <Button :label="t('billing.plans.changeConfirmCancel')" text severity="secondary" @click="confirmVisible = false" />
+        <Button :label="t('billing.plans.changeConfirmCancel')" :disabled="campaignBusy" text severity="secondary" @click="confirmVisible = false" />
         <Button
+          v-if="!campaignMode"
           :label="t('billing.plans.changeConfirmCta')"
           :loading="confirmSubmitting"
           data-testid="billing-plan-confirm-submit"
