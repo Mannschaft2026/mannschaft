@@ -6,7 +6,10 @@ import com.jayway.jsonpath.JsonPath;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.gdpr.service.PersonalDataCollector;
 import com.mannschaft.app.inbox.batch.InboxSnoozeRevivalBatchService;
+import com.mannschaft.app.inbox.entity.InboxItemStateEntity;
+import com.mannschaft.app.inbox.repository.InboxItemStateRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.mention.entity.MentionEntity;
 import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationEntity;
@@ -47,6 +50,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -85,6 +89,7 @@ class NotificationSnoozeUnifyIT extends AbstractMySqlIntegrationTest {
     @Autowired private MyScopeFolderItemRepository folderItemRepository;
     @Autowired private PersonalDataCollector personalDataCollector;
     @Autowired private InboxSnoozeRevivalBatchService revivalBatch;
+    @Autowired private InboxItemStateRepository stateRepository;
     @Autowired private ConfirmableNotificationService confirmableNotificationService;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired @Qualifier("brokerChannel") private AbstractMessageChannel brokerChannel;
@@ -140,6 +145,7 @@ class NotificationSnoozeUnifyIT extends AbstractMySqlIntegrationTest {
         for (long id : List.of(userId, otherUserId)) {
             jdbc.update("DELETE FROM inbox_item_states WHERE user_id = ?", id);
             jdbc.update("DELETE FROM notifications WHERE user_id = ?", id);
+            jdbc.update("DELETE FROM mentions WHERE mentioned_user_id = ?", id);
             jdbc.update("DELETE FROM my_scope_folder_items WHERE folder_id IN "
                     + "(SELECT id FROM my_scope_folders WHERE user_id = ?)", id);
             jdbc.update("DELETE FROM my_scope_folders WHERE user_id = ?", id);
@@ -443,6 +449,160 @@ class NotificationSnoozeUnifyIT extends AbstractMySqlIntegrationTest {
         assertThat(pendingRevivals()).isZero();
     }
 
+    // ───────── 保管済みの通知のスヌーズ（あとからのスヌーズを正とする） ─────────
+
+    @Test
+    @DisplayName("保管した通知を一覧からスヌーズすると、保管が解けて「スヌーズ中」に出て、時刻に未読で戻り 1 回知らせる")
+    void 保管済みの通知のスヌーズ() throws Exception {
+        long id = notification("保管してからスヌーズ");
+        archive("NOTIFICATION", id);
+
+        snooze(userId, id, Instant.now().plus(Duration.ofHours(3)));
+
+        assertThat(inboxIds("SNOOZED")).containsExactly(id);
+        assertThat(inboxIds("ARCHIVED")).isEmpty();
+        assertThat(listIds()).doesNotContain(id);
+
+        expireAll();
+        runBatch();
+        runBatch();
+
+        assertThat(unreadIds()).contains(id);
+        assertThat(inboxIds("INBOX")).containsExactly(id);
+        assertThat(deliveredIds()).containsExactly(id);
+    }
+
+    @Test
+    @DisplayName("カード丸ごと保管した確認通知を一覧からスヌーズすると、保管済みの相手も一緒に隠れ、知らせは 1 回")
+    void カードごと保管した確認通知のスヌーズ() throws Exception {
+        Confirmable c = confirmable();
+        archive("CONFIRMABLE", c.recipientId());
+        archive("NOTIFICATION", c.notificationId());
+
+        snooze(userId, c.notificationId(), Instant.now().plus(Duration.ofHours(3)));
+
+        assertSnoozedAsOneCardThenNotifiedOnce(c);
+    }
+
+    @Test
+    @DisplayName("保管したカードを受信箱の一括操作でスヌーズしても同じ（相手も隠れ、知らせは 1 回）")
+    void 保管したカードの一括スヌーズ() throws Exception {
+        Confirmable c = confirmable();
+        archive("CONFIRMABLE", c.recipientId());
+        archive("NOTIFICATION", c.notificationId());
+
+        bulkSnooze(c);
+
+        assertSnoozedAsOneCardThenNotifiedOnce(c);
+    }
+
+    @Test
+    @DisplayName("カードの片方だけが保管済みでも、一括操作で両方を選べば両方隠れ、知らせは 1 回")
+    void 片方だけ保管したカードの一括スヌーズ() throws Exception {
+        Confirmable c = confirmable();
+        archive("NOTIFICATION", c.notificationId());
+
+        bulkSnooze(c);
+
+        assertSnoozedAsOneCardThenNotifiedOnce(c);
+    }
+
+    @Test
+    @DisplayName("スヌーズしたあとに保管した通知は、時刻が来ても知らせない")
+    void スヌーズ後に保管したら知らせない() throws Exception {
+        long id = notification("スヌーズしてから保管");
+        snooze(userId, id, Instant.now().plus(Duration.ofHours(3)));
+        archive("NOTIFICATION", id);
+
+        expireAll();
+        runBatch();
+
+        assertThat(delivered).isEmpty();
+        assertThat(inboxIds("ARCHIVED")).containsExactly(id);
+    }
+
+    @Test
+    @DisplayName("claimRevival: 1 回目だけ取れ、2 回目・未来へ再スヌーズした後・保管した後は取れない")
+    void 復帰の確保は条件を満たす行を一度だけ() {
+        LocalDateTime now = LocalDateTime.now();
+        InboxItemStateEntity row = new InboxItemStateEntity();
+        row.setUserId(userId);
+        row.setSourceType(InboxSourceType.NOTIFICATION);
+        row.setSourceId(notification("確保の対象"));
+        row.setSnoozedUntil(now.minusMinutes(1));
+        UUID id = stateRepository.saveAndFlush(row).getId();
+
+        assertThat(stateRepository.claimRevival(id, userId, now)).as("1 回目").isEqualTo(1);
+        assertThat(stateRepository.claimRevival(id, userId, now)).as("2 回目").isZero();
+
+        updateState(id, now.plusHours(1), null);
+        assertThat(stateRepository.claimRevival(id, userId, now)).as("未来へ再スヌーズした後").isZero();
+
+        updateState(id, now.minusMinutes(1), now);
+        assertThat(stateRepository.claimRevival(id, userId, now)).as("保管した後").isZero();
+
+        updateState(id, now.minusMinutes(1), null);
+        assertThat(stateRepository.claimRevival(id, otherUserId, now)).as("他人").isZero();
+        assertThat(stateRepository.claimRevival(id, userId, now)).as("再び時刻が来たら取れる").isEqualTo(1);
+    }
+
+    // ───────── 知らせ役（通知以外をスヌーズしたとき） ─────────
+
+    @Test
+    @DisplayName("メンションをスヌーズすると相手の通知も隠れるが、知らせるのは従来どおり総称文の 1 回だけ")
+    void 通知以外の対象は総称文で知らせる() throws Exception {
+        long postId = 926_123_900L;
+        Long mentionId = tx.execute(t -> {
+            MentionEntity mention = MentionEntity.builder().mentionedUserId(userId).mentionedById(otherUserId)
+                    .targetType("TIMELINE_POST").targetId(postId).contentSnippet("メンション").build();
+            em.persist(mention);
+            em.flush();
+            return mention.getId();
+        });
+        long companion = saveNotification(userId, "投稿の通知", "/timeline/" + postId, "TIMELINE_POST", postId,
+                "SNOOZE_UNIFY_IT");
+        assertThat(inboxIds("INBOX")).as("1 枚に畳まれる").hasSize(1);
+
+        snooze(userId, "MENTION", mentionId, Instant.now().plus(Duration.ofHours(3)));
+        assertThat(listIds()).doesNotContain(companion);
+        assertThat(inboxIds("INBOX")).isEmpty();
+
+        expireAll();
+        runBatch();
+        runBatch();
+
+        Long revival = jdbc.queryForObject("SELECT id FROM notifications WHERE user_id = ? "
+                + "AND notification_type = 'INBOX_SNOOZE_REVIVAL'", Long.class, userId);
+        assertThat(deliveredIds()).containsExactly(revival);
+    }
+
+    @Test
+    @DisplayName("送信者を兼ねる受信者が確認通知をスヌーズしたら、送信者向けアラートではなく受信者向けの通知が知らせる")
+    void 知らせ役は受信者向けの通知() throws Exception {
+        Confirmable c = confirmable();
+        senderAlert(c);
+
+        snooze(userId, "CONFIRMABLE", c.recipientId(), Instant.now().plus(Duration.ofHours(3)));
+        expireAll();
+        runBatch();
+
+        assertThat(deliveredIds()).containsExactly(c.notificationId());
+    }
+
+    @Test
+    @DisplayName("送信者を兼ねる受信者がスヌーズ中に確認したら、送信者向けアラートが残っていても知らせない")
+    void 確認後は送信者向けアラートでも知らせない() throws Exception {
+        Confirmable c = confirmable();
+        senderAlert(c);
+        snooze(userId, "CONFIRMABLE", c.recipientId(), Instant.now().plus(Duration.ofHours(3)));
+
+        confirmableNotificationService.confirm(c.parentId(), userId);
+        expireAll();
+        runBatch();
+
+        assertThat(delivered).isEmpty();
+    }
+
     // ───────── AC-10: 他人・廃止した入口 ─────────
 
     @Test
@@ -475,6 +635,68 @@ class NotificationSnoozeUnifyIT extends AbstractMySqlIntegrationTest {
     }
 
     // ───────── ヘルパー ─────────
+
+    private void archive(String sourceType, long id) throws Exception {
+        mockMvc.perform(post("/api/v1/inbox/archive").with(user(String.valueOf(userId))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sourceType\":\"" + sourceType + "\",\"sourceId\":" + id + "}"))
+                .andExpect(status().isOk());
+    }
+
+    /** 受信箱のカードと同じく、畳まれた 2 件を並べて一括スヌーズする。 */
+    private void bulkSnooze(Confirmable c) throws Exception {
+        mockMvc.perform(post("/api/v1/inbox/bulk").with(user(String.valueOf(userId))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"SNOOZE\",\"snoozedUntil\":\""
+                                + Instant.now().plus(Duration.ofHours(3)) + "\",\"items\":["
+                                + "{\"sourceType\":\"CONFIRMABLE\",\"sourceId\":" + c.recipientId() + "},"
+                                + "{\"sourceType\":\"NOTIFICATION\",\"sourceId\":" + c.notificationId() + "}]}"))
+                .andExpect(status().isOk());
+    }
+
+    private void assertSnoozedAsOneCardThenNotifiedOnce(Confirmable c) throws Exception {
+        assertThat(inboxIds("SNOOZED")).as("スヌーズ中に 1 枚").hasSize(1);
+        assertThat(inboxIds("INBOX")).isEmpty();
+        assertThat(inboxIds("ARCHIVED")).isEmpty();
+        assertThat(listIds()).doesNotContain(c.notificationId());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inbox_item_states WHERE user_id = ? "
+                + "AND archived_at IS NULL AND snoozed_until > UTC_TIMESTAMP(6)", Long.class, userId))
+                .as("2 件とも隠れている").isEqualTo(2);
+
+        expireAll();
+        runBatch();
+        runBatch();
+
+        assertThat(deliveredIds()).containsExactly(c.notificationId());
+        assertThat(unreadIds()).contains(c.notificationId());
+    }
+
+    /** 送信者向けの未確認アラート（{@code ConfirmableNotificationReminderRunner} が作る行と同じ種別・優先度）。 */
+    private void senderAlert(Confirmable c) {
+        jdbc.update("INSERT INTO notifications (user_id, notification_type, priority, title, body, source_type, "
+                + "source_id, scope_type, scope_id, action_url, is_read, created_at) VALUES (?, "
+                + "'CONFIRMABLE_NOTIFICATION_SENDER_ALERT', 'HIGH', '未確認者がいます', '本文', "
+                + "'CONFIRMABLE_NOTIFICATION', ?, 'TEAM', ?, '/sent', 0, UTC_TIMESTAMP())",
+                userId, c.parentId(), teamId);
+    }
+
+    /** 本人のスヌーズをすべて時刻が来たことにする（格納値は UTC の壁時計）。 */
+    private void expireAll() {
+        assertThat(jdbc.update("UPDATE inbox_item_states SET snoozed_until = UTC_TIMESTAMP(6) - INTERVAL 1 MINUTE "
+                + "WHERE user_id = ?", userId)).isPositive();
+    }
+
+    private void updateState(UUID id, LocalDateTime snoozedUntil, LocalDateTime archivedAt) {
+        InboxItemStateEntity row = stateRepository.findById(id).orElseThrow();
+        row.setSnoozedUntil(snoozedUntil);
+        row.setArchivedAt(archivedAt);
+        row.setSnoozeNotifiedAt(null);
+        stateRepository.saveAndFlush(row);
+    }
+
+    private List<Long> deliveredIds() {
+        return delivered.stream().map(p -> p.path("id").asLong()).toList();
+    }
 
     private record Confirmable(long parentId, long recipientId, long notificationId) {
     }
@@ -532,13 +754,21 @@ class NotificationSnoozeUnifyIT extends AbstractMySqlIntegrationTest {
     }
 
     private static String snoozeBody(long id, Instant until) {
-        return "{\"sourceType\":\"NOTIFICATION\",\"sourceId\":" + id + ",\"snoozedUntil\":\""
+        return snoozeBody("NOTIFICATION", id, until);
+    }
+
+    private static String snoozeBody(String sourceType, long id, Instant until) {
+        return "{\"sourceType\":\"" + sourceType + "\",\"sourceId\":" + id + ",\"snoozedUntil\":\""
                 + OffsetDateTime.ofInstant(until, ZoneOffset.UTC) + "\"}";
     }
 
     private void snooze(long actor, long id, Instant until) throws Exception {
+        snooze(actor, "NOTIFICATION", id, until);
+    }
+
+    private void snooze(long actor, String sourceType, long id, Instant until) throws Exception {
         mockMvc.perform(post("/api/v1/inbox/snooze").with(user(String.valueOf(actor))).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON).content(snoozeBody(id, until)))
+                        .contentType(MediaType.APPLICATION_JSON).content(snoozeBody(sourceType, id, until)))
                 .andExpect(status().isOk());
     }
 
