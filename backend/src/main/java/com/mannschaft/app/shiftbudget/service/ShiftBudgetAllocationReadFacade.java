@@ -1,6 +1,7 @@
 package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionDelta;
+import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService;
 import com.mannschaft.app.shiftbudget.dto.AllocationListResponse;
 import com.mannschaft.app.shiftbudget.dto.AllocationResponse;
@@ -26,13 +27,14 @@ import java.util.Map;
 public class ShiftBudgetAllocationReadFacade {
 
     private final ShiftBudgetAllocationService allocationService;
+    private final ShiftBudgetScopeAccessPolicy scopeAccessPolicy;
     private final ShiftBudgetCorrectionQueryService correctionQueryService;
     private final ShiftBudgetCorrectionConsistentRead consistentRead;
 
     // 機能・権限の確認は割当サービスの既存の判定（SYSTEM_ADMIN の扱いも既存どおり）をそのまま先に呼ぶ。
     // 判定を複製しない（SYSTEM_ADMIN 短絡の直書きを増やさない。docs/security/03 §3.6）。業務 TX 側の同じ確認も残る。
     public AllocationListResponse list(Long organizationId, int page, int size) {
-        allocationService.requireBudgetView(organizationId);
+        scopeAccessPolicy.requireBudgetView(SecurityUtils.getCurrentUserId(), organizationId);
         // 割当の基準額と訂正差額を同じ時点で整合した値として読む（間に締めと訂正が確定すると「締め前の基準額＋締め後の差額」に
         // なる。Codex r9 P2）。読む割当は一覧の結果で決まるため、読んだ割当について訂正番号を照合する
         return consistentRead.read(List.of(), null,
@@ -53,7 +55,7 @@ public class ShiftBudgetAllocationReadFacade {
     }
 
     public AllocationResponse get(Long organizationId, Long allocationId) {
-        allocationService.requireBudgetView(organizationId);
+        scopeAccessPolicy.requireBudgetView(SecurityUtils.getCurrentUserId(), organizationId);
         return consistentRead.read(List.of(allocationId),
                 () -> withCorrection(allocationService.getAllocation(organizationId, allocationId)));
     }
