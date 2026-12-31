@@ -68,6 +68,8 @@ class AnnouncementSourcePublicationGuardBulletinThreadTest {
                 .doesNotThrowAnyException();
     }
 
+    // CMP-261231-1138（S3）の直す対象: 実在を見せるモックなしで「公開済み」と固定している（retainPublished_dropsDraftSurveyThreads の
+    // plainThread 行も同じ）。S3-C では生存スレッドのモックを足す形に直す。
     @Test
     @DisplayName("回帰: アンケートと無関係のスレッドはアンケート側を照会せず公開済み扱い（従来どおり）")
     void plainThread_untouched() {
