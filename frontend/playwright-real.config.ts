@@ -108,6 +108,8 @@ export default defineConfig({
         '**/real/cmp-261227-0843-todo-delete.real.spec.ts',
         // 専用設定 playwright-cmp261227-2202.config.ts でのみ実行（専用 DB・MinIO が前提で、閉鎖キーを一時的に開く）
         '**/real/cmp-261227-2202-*.real.spec.ts',
+        // 専用設定 playwright-cmp261230-0622.config.ts でのみ実行（専用 DB・MinIO が前提で、DB を直接書き換え、閉鎖キーを一時的に開く）
+        '**/real/cmp-261230-0622-*.real.spec.ts',
         ...(process.env.L1M_E2E === '1' ? [] : ['**/real/l1m-module-events.real.spec.ts']),
       ],
       dependencies: ['setup-real-user', 'setup-real-admin'],
