@@ -55,6 +55,7 @@ class ShiftBudgetCorrectionConsistentReadTest {
 
     @Mock private ShiftBudgetCorrectionQueryService correctionQueryService;
     @Mock private ShiftBudgetAllocationService allocationService;
+    @Mock private ShiftBudgetScopeAccessPolicy scopeAccessPolicy;
     @Mock private ShiftBudgetFeatureService featureService;
     @Mock private ShiftBudgetSummaryAccessPolicy summaryPolicy;
     @Mock private ShiftBudgetSummaryService summaryService;
@@ -70,7 +71,7 @@ class ShiftBudgetCorrectionConsistentReadTest {
     @BeforeEach
     void setUp() {
         consistentRead = new ShiftBudgetCorrectionConsistentRead(correctionQueryService);
-        readFacade = new ShiftBudgetAllocationReadFacade(allocationService, correctionQueryService, consistentRead);
+        readFacade = new ShiftBudgetAllocationReadFacade(allocationService, correctionQueryService, consistentRead, scopeAccessPolicy);
         // 訂正差額は締め・訂正の確定後に読まれる（+200 円）
         given(correctionQueryService.correctionDeltas(any())).willReturn(
                 Map.of(ALLOCATION_ID, new ShiftBudgetCorrectionDelta(new BigDecimal("200"), new BigDecimal("200.00"))));
