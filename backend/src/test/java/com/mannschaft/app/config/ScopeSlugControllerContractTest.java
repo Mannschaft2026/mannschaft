@@ -11,14 +11,10 @@ import com.mannschaft.app.template.controller.OrganizationModuleController;
 import com.mannschaft.app.template.controller.TeamModuleController;
 import com.mannschaft.app.todo.controller.OrgProjectController;
 import com.mannschaft.app.tournament.entry.TournamentEntryTemplateController;
-import io.swagger.v3.oas.models.media.IntegerSchema;
-import io.swagger.v3.oas.models.media.StringSchema;
-import io.swagger.v3.oas.models.parameters.Parameter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -34,8 +30,11 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** CMP-112の25入口とCMP-260826-1921の21入口のslug／数値ID契約を見張る。 */
-@DisplayName("Controllerの正準スコープ型とOpenAPI契約")
+/**
+ * CMP-112の25入口とCMP-260826-1921の21入口のslug／数値ID契約を見張る（反射とソースの検査）。
+ * OpenAPI の型（{@code string}・{@code format} なし）は {@code ScopeIdGeneratedOpenApiContractIT} が検査する。
+ */
+@DisplayName("Controllerの正準スコープ型の契約")
 class ScopeSlugControllerContractTest {
 
     private record ControllerCase(
@@ -92,20 +91,6 @@ class ScopeSlugControllerContractTest {
                 .doesNotContainPattern("\\.\\s*resolve(?:Team|Org)Id\\s*\\(");
     }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("controllers")
-    @DisplayName("OpenAPIはslugを表せるstring契約を維持する")
-    void openApiのスコープ契約を狭めない(ControllerCase target) {
-        Method endpoint = endpoints(target.controller()).getFirst();
-        Parameter parameter = new Parameter().schema(new StringSchema());
-
-        Parameter customized = new OpenApiConfig().scopeIdParameterCustomizer()
-                .customize(parameter, new MethodParameter(endpoint, 0));
-
-        assertThat(customized.getSchema()).isSameAs(parameter.getSchema());
-        assertThat(customized.getSchema().getType()).isEqualTo("string");
-    }
-
     private record MatchControllerCase(Class<?> controller, int endpointCount, int scopeParameterCount) {
         @Override
         public String toString() {
@@ -122,8 +107,8 @@ class ScopeSlugControllerContractTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("matchControllers")
-    @DisplayName("CMP-260826-1921: 全21入口の38スコープ変数はstringで数値専用変数は維持する")
-    void 試合とテンプレートの全入口でスコープ契約を狭めない(MatchControllerCase target) {
+    @DisplayName("CMP-260826-1921: 全21入口の38スコープ変数は正準スコープ型である")
+    void 試合とテンプレートの全入口のスコープ変数の数を固定する(MatchControllerCase target) {
         List<Method> methods = endpoints(target.controller());
         assertThat(methods).hasSize(target.endpointCount());
         int scopeParameterCount = 0;
@@ -137,28 +122,6 @@ class ScopeSlugControllerContractTest {
                 Class<?> type = methodParameter.getParameterType();
                 if (type == OrgScopeId.class || type == TeamScopeId.class) {
                     scopeParameterCount++;
-                    StringSchema schema = new StringSchema();
-                    Parameter parameter = new Parameter().schema(schema);
-
-                    Parameter customized = new OpenApiConfig().scopeIdParameterCustomizer()
-                            .customize(parameter, methodParameter);
-
-                    assertThat(customized).isSameAs(parameter);
-                    assertThat(customized.getSchema())
-                            .as("%s#%s 引数%d", target.controller().getSimpleName(), endpoint.getName(), index)
-                            .isSameAs(schema);
-                    assertThat(customized.getSchema().getType()).isEqualTo("string");
-                    assertThat(customized.getSchema().getFormat()).isNull();
-                } else if (type == Long.class) {
-                    IntegerSchema schema = new IntegerSchema().format("int64");
-                    Parameter parameter = new Parameter().schema(schema);
-
-                    Parameter customized = new OpenApiConfig().scopeIdParameterCustomizer()
-                            .customize(parameter, methodParameter);
-
-                    assertThat(customized.getSchema()).isSameAs(schema);
-                    assertThat(customized.getSchema().getType()).isEqualTo("integer");
-                    assertThat(customized.getSchema().getFormat()).isEqualTo("int64");
                 }
             }
         }
@@ -166,69 +129,12 @@ class ScopeSlugControllerContractTest {
     }
 
     @Test
-    @DisplayName("組織離脱のteamSlugはslugを表せるstring契約を維持する")
-    void 組織離脱のteamSlug契約を狭めない() throws NoSuchMethodException {
+    @DisplayName("組織離脱の第1引数は teamSlug の正準スコープ型パス変数である")
+    void 組織離脱のteamSlugは正準スコープ型である() throws NoSuchMethodException {
         Method endpoint = TeamOrgMembershipLeaveController.class.getDeclaredMethod(
                 "leave", TeamScopeId.class, String.class);
         MethodParameter methodParameter = new MethodParameter(endpoint, 0);
         assertThat(methodParameter.getParameterAnnotation(PathVariable.class).value()).isEqualTo("teamSlug");
-        StringSchema schema = new StringSchema();
-        Parameter parameter = new Parameter().schema(schema);
-
-        Parameter customized = new OpenApiConfig().scopeIdParameterCustomizer()
-                .customize(parameter, methodParameter);
-
-        assertThat(customized).isSameAs(parameter);
-        assertThat(customized.getSchema()).isSameAs(schema);
-        assertThat(customized.getSchema().getType()).isEqualTo("string");
-        assertThat(customized.getSchema().getFormat()).isNull();
-    }
-
-    @Test
-    void nullのパラメータモデルはnullのまま返す() throws NoSuchMethodException {
-        MethodParameter methodParameter = new MethodParameter(scopeFixture(), 0);
-
-        Parameter customized = new OpenApiConfig().scopeIdParameterCustomizer()
-                .customize(null, methodParameter);
-
-        assertThat(customized).isNull();
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {2, 3})
-    void 正準スコープ以外の型は既存スキーマを変更しない(int index) throws NoSuchMethodException {
-        StringSchema schema = new StringSchema();
-        Parameter parameter = new Parameter().schema(schema);
-
-        Parameter customized = new OpenApiConfig().scopeIdParameterCustomizer()
-                .customize(parameter, new MethodParameter(scopeFixture(), index));
-
-        assertThat(customized).isSameAs(parameter);
-        assertThat(customized.getSchema()).isSameAs(schema);
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {0, 1})
-    void slug互換対象外の正準スコープは整数契約を維持する(int index) throws NoSuchMethodException {
-        Parameter parameter = new Parameter().schema(new StringSchema());
-
-        Parameter customized = new OpenApiConfig().scopeIdParameterCustomizer()
-                .customize(parameter, new MethodParameter(scopeFixture(), index));
-
-        assertThat(customized).isSameAs(parameter);
-        assertThat(customized.getSchema().getType()).isEqualTo("integer");
-        assertThat(customized.getSchema().getFormat()).isEqualTo("int64");
-    }
-
-    private static Method scopeFixture() throws NoSuchMethodException {
-        return ScopeParameterFixture.class.getDeclaredMethod(
-                "parameters", OrgScopeId.class, TeamScopeId.class, Long.class, String.class);
-    }
-
-    /** Customizerの型境界を実パラメータの反射情報で検証する検体。 */
-    private static class ScopeParameterFixture {
-        public void parameters(OrgScopeId orgId, TeamScopeId teamId, Long numericId, String slug) {
-        }
     }
 
     private static List<Method> endpoints(Class<?> controller) {
