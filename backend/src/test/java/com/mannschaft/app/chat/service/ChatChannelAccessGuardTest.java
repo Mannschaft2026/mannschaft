@@ -786,10 +786,15 @@ class ChatChannelAccessGuardTest {
         }
 
         @Test
-        @DisplayName("境界: 村ロビー等メンバーシップで判定しない種別は素通しする")
-        void 村ロビーは素通しする() {
-            assertThatCode(() -> guard.requireSelfJoinable(channel(ChannelType.VILLAGE_LOBBY, null, null), USER_ID))
-                    .doesNotThrowAnyException();
+        @DisplayName("境界: 村ロビー等メンバーシップで判定しない種別は、閲覧できる人だけが通る（CMP-261230-0000）")
+        void 村ロビーは村民だけが通る() {
+            ChatChannelEntity lobby = channel(ChannelType.VILLAGE_LOBBY, null, null);
+            java.util.UUID villageId = java.util.UUID.randomUUID();
+            ReflectionTestUtils.setField(lobby, "villageId", villageId);
+            given(postingIdentityService.isUserVillageMember(villageId, USER_ID)).willReturn(true, false);
+
+            assertThatCode(() -> guard.requireSelfJoinable(lobby, USER_ID)).doesNotThrowAnyException();
+            assertDenied(() -> guard.requireSelfJoinable(lobby, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
             verifyNoInteractions(accessControlService);
         }
     }

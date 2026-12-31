@@ -11,6 +11,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
 /**
  * イベントスコープ認可ガード（F03.8 IDOR 根治）。
  *
@@ -163,6 +168,38 @@ public class EventScopeAccessGuard {
             throw e;
         }
         return scopeContentAccessGate.canAccessScopeContent(userId, event.getScopeId(), event.getScopeType().name());
+    }
+
+    /**
+     * {@link #isEventScopeMember} の一括版（CMP-261230-0000）。当該イベントスコープのメンバーであるイベントの ID を返す。
+     *
+     * <p>イベントはまとめて 1 本で引き、チームは {@link ScopeContentAccessGate#filterAccessibleTeamIds} の一括判定、
+     * 組織は組織ごとに 1 回の判定にする（イベント数に比例しない）。不在・論理削除済みのイベントは含めない。</p>
+     *
+     * @param userId   操作者ユーザー ID
+     * @param eventIds 対象イベント ID 群
+     * @return メンバーであるイベントの ID
+     */
+    public Set<Long> filterEventScopeMemberEventIds(Long userId, Collection<Long> eventIds) {
+        if (userId == null || eventIds == null || eventIds.isEmpty()) {
+            return Set.of();
+        }
+        List<EventEntity> events = eventService.findExistingEvents(eventIds);
+        Set<Long> teamIds = scopeContentAccessGate.filterAccessibleTeamIds(userId, events.stream()
+                .filter(event -> event.getScopeType() == EventScopeType.TEAM)
+                .map(EventEntity::getScopeId).distinct().toList());
+        Set<Long> organizationIds = events.stream()
+                .filter(event -> event.getScopeType() == EventScopeType.ORGANIZATION)
+                .map(EventEntity::getScopeId).distinct()
+                .filter(id -> scopeContentAccessGate.canAccessScopeContent(
+                        userId, id, EventScopeType.ORGANIZATION.name()))
+                .collect(Collectors.toSet());
+        return events.stream()
+                .filter(event -> event.getScopeType() == EventScopeType.TEAM
+                        ? teamIds.contains(event.getScopeId())
+                        : organizationIds.contains(event.getScopeId()))
+                .map(EventEntity::getId)
+                .collect(Collectors.toSet());
     }
 
     /**
