@@ -112,13 +112,25 @@ function onDialogVisibleChange(value: boolean) {
 }
 
 /**
+ * 送信を始めたら、押したボタンからモーダルの中へフォーカスを移す。
+ * ボタンは送信中に disabled になる・消えるためフォーカスが body に落ち、そこへ後から出る通知
+ * （useApi は catch より前に出す）の×が autofocus で取ってしまう。
+ */
+function holdFocus() {
+  contentRoot.value?.focus({ preventScroll: true })
+}
+
+/**
  * 操作に使ったボタンが消えてフォーカスが行き場を失ったら、モーダルの中へ戻す。
+ * holdFocus で置いたままなら、出し直した再試行ボタンへ移す。
  * 利用者がほかの要素へ移したフォーカスは奪わない。
  */
 async function restoreFocus(current: number) {
   await nextTick()
   const active = document.activeElement
-  if (!isCurrent(current) || (active && active !== document.body && active.isConnected)) return
+  if (!isCurrent(current)) return
+  const userMoved = active && active !== document.body && active !== contentRoot.value
+  if (userMoved && active.isConnected) return
   const retryButton = contentRoot.value?.querySelector<HTMLElement>(
     '[data-testid="circulation-confirm-retry"]',
   )
@@ -129,6 +141,7 @@ async function restoreFocus(current: number) {
 /** 再試行。押したボタンが消えたらフォーカスを戻す。 */
 async function onRetry() {
   const current = currentGeneration()
+  holdFocus()
   await retry()
   await restoreFocus(current)
 }
@@ -146,6 +159,7 @@ async function onConfirm() {
   // 送る対象と世代は開始時に固定する。
   const documentId = Number(props.item.id)
   const current = currentGeneration()
+  holdFocus()
   stamping.value = true
   let failed = false
   let outOfTurn = false
@@ -195,6 +209,7 @@ async function onSkipConfirm() {
   if (!confirmingSkip.value || !canAct.value || busy.value) return
   const documentId = Number(props.item.id)
   const current = currentGeneration()
+  holdFocus()
   skipping.value = true
   let failed = false
   try {
