@@ -108,6 +108,8 @@ class DashboardAnnouncementSourceReadabilityIT extends AbstractMySqlIntegrationT
     @Autowired private DashboardService dashboardService;
     @Autowired private AnnouncementSourceReadability readability;
     @Autowired private RoleResolver roleResolver;
+    @Autowired private OrgAnnouncementAudienceAccess audienceAccess;
+    @Autowired private com.mannschaft.app.social.announcement.audience.AnnouncementAudienceMatcher audienceMatcher;
     @PersistenceContext private EntityManager em;
 
     private String key;
@@ -436,7 +438,7 @@ class DashboardAnnouncementSourceReadabilityIT extends AbstractMySqlIntegrationT
 
     @Test
     @DisplayName("S AC-1620-13(e) 組織の数 1 と 3（告知の数も独立に変える）で、部品の SQL 本数（直属の役割の解決を含む）が同じ。組織ごとに所属グループが違っても各組織のグループで照合する")
-    void e_組織の数に比例しない() {
+    void e_組織の数に比例しない() throws Exception {
         Long viewer = people.get("T1M");
         Long orgB = TeamOrgFixtureHelper.insertOrganization(em, "S7Sの組織B", "s7s-b-" + key);
         Long orgC = TeamOrgFixtureHelper.insertOrganization(em, "S7Sの組織C", "s7s-c-" + key);
@@ -473,6 +475,29 @@ class DashboardAnnouncementSourceReadabilityIT extends AbstractMySqlIntegrationT
         Map<Long, SourceState> states = readability.classify(all, viewer, directRoles(viewer, all));
         threeOrgs.forEach(f -> assertThat(states).containsEntry(f.getId(), SourceState.FULL));
         assertThat(states).containsEntry(bOther.getId(), SourceState.DENIED).containsEntry(cCross.getId(), SourceState.DENIED);
+
+        // 一括の判定（複数組織）を、同じ入力の 1 組織用の判定・単件プレビューと突き合わせる（検分 再中）
+        Map<Long, ViewerRole> orgRoles = new LinkedHashMap<>();
+        directRoles(viewer, all).forEach((scope, role) -> orgRoles.put(scope.scopeId(), role));
+        Map<Long, OrgAnnouncementAudienceAccess.Access> across = audienceAccess.evaluateAcross(all, viewer, orgRoles);
+        Map<Long, Set<Long>> pairsAcross = audienceMatcher.matchingPairsAcross(all, List.of(t1));
+        Map<Long, List<AnnouncementFeedEntity>> byOrg = new LinkedHashMap<>();
+        all.forEach(f -> byOrg.computeIfAbsent(f.getScopeId(), k -> new ArrayList<>()).add(f));
+        for (Map.Entry<Long, List<AnnouncementFeedEntity>> e : byOrg.entrySet()) {
+            Map<Long, OrgAnnouncementAudienceAccess.Access> single = audienceAccess.evaluateAll(e.getValue(), viewer);
+            Map<Long, Set<Long>> pairs = audienceMatcher.matchingPairs(e.getValue(), List.of(t1));
+            for (AnnouncementFeedEntity f : e.getValue()) {
+                assertThat(across.get(f.getId())).as("告知 %d: evaluateAcross ⇔ 1 組織用 evaluateAll", f.getId())
+                        .isEqualTo(single.get(f.getId()));
+                assertThat(pairsAcross.getOrDefault(f.getId(), Set.of()))
+                        .as("告知 %d: matchingPairsAcross ⇔ 1 組織用 matchingPairs", f.getId())
+                        .isEqualTo(pairs.getOrDefault(f.getId(), Set.of()));
+            }
+        }
+        for (AnnouncementFeedEntity f : all) {
+            assertThat(expectedPreview(states.get(f.getId()))).as("告知 %d の元の判定⇔単件プレビュー", f.getId())
+                    .isEqualTo(previewState(f, viewer));
+        }
     }
 
     @Test
