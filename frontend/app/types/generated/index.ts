@@ -114243,7 +114243,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
                 membershipId: number;
             };
             cookie?: never;
@@ -114297,7 +114297,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
                 membershipId: number;
             };
             cookie?: never;
@@ -114350,7 +114350,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
             };
             cookie?: never;
         };
@@ -114381,7 +114381,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
             };
             cookie?: never;
         };
@@ -166159,7 +166159,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
             };
             cookie?: never;
         };
@@ -166193,7 +166193,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
             };
             cookie?: never;
         };
@@ -187882,7 +187882,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
                 membershipId: number;
             };
             cookie?: never;
@@ -187924,7 +187924,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
                 restrictionId: string;
             };
             cookie?: never;
