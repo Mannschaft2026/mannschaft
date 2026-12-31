@@ -37,14 +37,9 @@ import static org.junit.jupiter.api.Assertions.fail;
  * 静的な番人で機械的に担保する。</p>
  *
  * <h2>対象言語ファイルの選定理由</h2>
- * <p>{@code messages.properties}（既定・フォールバック先）と {@code messages_ja.properties} /
- * {@code messages_en.properties} を<b>必須</b>とする。実測の結果、{@code messages_de/es/ko/zh.properties}
- * には {@code notification.type.*} キーが<b>1件も定義されていない</b>（部分的な欠落ではなく、
- * この区分をそもそも持たない設計）。これらは Spring の {@code MessageSource} 親子解決により
- * 既定 {@code messages.properties}（日本語）へフォールバックする前提であり、CMP-260919-1446 の
- * 欠落パターン（3ファイルのうち9件だけが漏れている）とは性質が異なる。よって
- * de/es/ko/zh を必須対象に含めると「そもそも維持していない設計」を無理に赤くしてしまうため、
- * ja/en/既定の3ファイルのみを必須とする。</p>
+ * <p>画面が対応する6言語（ja/en/zh/ko/es/de）と、既定の {@code messages.properties} をすべて必須とする。
+ * de/es/ko/zh は以前は対象外で、定義の無い種別が既定の日本語で表示されていた。通知設定画面の住民探索で
+ * 利用者に見える問題と確認したため、2026-12-31 に必須へ加えた（CMP-260905-2214）。</p>
  *
  * <h2>空虚 green の防止</h2>
  * <p>{@link NotificationType#values()} が万一 0 件になっても「違反 0 件＝緑」で通ってしまうため、
@@ -55,14 +50,15 @@ class NotificationTypeLabelGuardTest {
     /** 走査対象のリソースルート（{@code backend/} を CWD とする Gradle テスト実行に合わせた相対パス）。 */
     private static final Path RESOURCE_ROOT = Paths.get("src", "main", "resources");
 
-    /**
-     * ラベル定義を必須とするリソースファイル名一覧。
-     * de/es/ko/zh を含めない理由は本クラス Javadoc を参照。
-     */
+    /** ラベル定義を必須とするリソースファイル名一覧（既定＋画面の対応6言語）。 */
     private static final List<String> REQUIRED_BUNDLES = List.of(
         "messages.properties",
         "messages_ja.properties",
-        "messages_en.properties");
+        "messages_en.properties",
+        "messages_zh.properties",
+        "messages_ko.properties",
+        "messages_es.properties",
+        "messages_de.properties");
 
     @Test
     @DisplayName("NotificationType の全 enum 値に notification.type.<NAME>.label 定義が存在すること")
@@ -139,13 +135,13 @@ class NotificationTypeLabelGuardTest {
         StringBuilder sb = new StringBuilder();
         sb.append("NotificationType のラベル定義が欠落しています（")
             .append(violations.size()).append(" 件）。\n")
-            .append("定義の無いキーは MessageSource からコードがそのまま返り、通知設定画面に"
-                + "英語の列挙定数がそのまま表示されます（CMP-260919-1446 参照）。\n\n");
+            .append("定義の無いキーは、既定の日本語か英語の列挙定数のまま通知設定画面に表示されます"
+                + "（CMP-260919-1446・CMP-260905-2214 参照）。\n\n");
         for (String v : violations) {
             sb.append("  ✗ ").append(v).append('\n');
         }
-        sb.append("\n対処: backend/src/main/resources/messages.properties, messages_ja.properties, "
-            + "messages_en.properties のそれぞれに notification.type.<NAME>.label を追加してください。");
+        sb.append("\n対処: backend/src/main/resources/ の messages.properties と messages_{ja,en,zh,ko,es,de}.properties に、"
+            + "それぞれの言語の notification.type.<NAME>.label を追加してください。");
         return sb.toString();
     }
 
