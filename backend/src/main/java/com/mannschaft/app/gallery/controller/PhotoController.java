@@ -31,7 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class PhotoController {
 
     private final PhotoService photoService;
-    /** ID を受ける入口の門。見られないアルバムの写真は、サービスを呼ぶ前に 404 にする。 */
+    /** ID を受ける入口の門。サービス呼び出しを包み、見られないアルバムの写真は 404 にする。 */
     private final GalleryAlbumAccessGuard albumAccessGuard;
 
     /**
@@ -43,8 +43,9 @@ public class PhotoController {
     public ResponseEntity<ApiResponse<PhotoResponse>> updatePhoto(
             @PathVariable Long id,
             @Valid @RequestBody UpdatePhotoRequest request) {
-        albumAccessGuard.requireViewablePhoto(id, SecurityUtils.getCurrentUserId());
-        PhotoResponse response = photoService.updatePhoto(id, SecurityUtils.getCurrentUserId(), request);
+        PhotoResponse response = albumAccessGuard.withViewablePhoto(
+                id, SecurityUtils.getCurrentUserId(),
+                () -> photoService.updatePhoto(id, SecurityUtils.getCurrentUserId(), request));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -55,8 +56,9 @@ public class PhotoController {
     @Operation(summary = "写真削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
     public ResponseEntity<Void> deletePhoto(@PathVariable Long id) {
-        albumAccessGuard.requireViewablePhoto(id, SecurityUtils.getCurrentUserId());
-        photoService.deletePhoto(id, SecurityUtils.getCurrentUserId());
+        albumAccessGuard.withViewablePhoto(
+                id, SecurityUtils.getCurrentUserId(),
+                () -> photoService.deletePhoto(id, SecurityUtils.getCurrentUserId()));
         return ResponseEntity.noContent().build();
     }
 
@@ -68,8 +70,9 @@ public class PhotoController {
     @Operation(summary = "写真ダウンロード")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "ダウンロードURL生成成功")
     public ResponseEntity<ApiResponse<DownloadResponse>> downloadPhoto(@PathVariable Long id) {
-        albumAccessGuard.requireViewablePhoto(id, SecurityUtils.getCurrentUserId());
-        DownloadResponse response = photoService.getPhotoDownloadUrl(id, SecurityUtils.getCurrentUserId());
+        DownloadResponse response = albumAccessGuard.withViewablePhoto(
+                id, SecurityUtils.getCurrentUserId(),
+                () -> photoService.getPhotoDownloadUrl(id, SecurityUtils.getCurrentUserId()));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

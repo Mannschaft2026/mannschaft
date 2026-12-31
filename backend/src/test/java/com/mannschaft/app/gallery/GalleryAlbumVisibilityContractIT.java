@@ -563,6 +563,8 @@ class GalleryAlbumVisibilityContractIT extends AbstractMySqlIntegrationTest {
         assertThat(albumRow(target.albumId())).as("前提: 変更は確定した").containsEntry("visibility", "ADMIN_ONLY");
         assertError("登録", registration, 404, ALBUM_NOT_FOUND);
         assertNothingRegistered(target, Scope.TEAM, key);
+        awaitAsyncIdle();
+        assertThat(denials(target.albumId())).as("取引の中で断った拒否も監査に残る").isPositive();
     }
 
     @Test
@@ -726,6 +728,7 @@ class GalleryAlbumVisibilityContractIT extends AbstractMySqlIntegrationTest {
         softly.assertThat(summary(actual)).as("存在しない写真との一致").isEqualTo(summary(absent));
         softly.assertThat(albumRow(target.albumId())).as("アルバムの行").isEqualTo(before);
         softly.assertAll();
+        assertError("表紙の変更", actual, 404, PHOTO_NOT_FOUND);
     }
 
     @ParameterizedTest(name = "AC-11c 削除が先={0}")
@@ -743,7 +746,7 @@ class GalleryAlbumVisibilityContractIT extends AbstractMySqlIntegrationTest {
         try {
             if (deleteFirst) {
                 MvcResult waited = whileHolding(() -> assertThat(status(deletion.call())).isEqualTo(204), edit);
-                assertThat(status(waited)).as("表紙の変更: %s", summary(waited)).isBetween(400, 499);
+                assertError("表紙の変更", waited, 404, PHOTO_NOT_FOUND);
                 assertThat(summary(waited)).as("存在しない写真との一致").isEqualTo(summary(absent));
                 assertThat(albumRow(target.albumId())).containsEntry("title", TITLE).containsEntry("visibility", "ALL_MEMBERS");
             } else {
