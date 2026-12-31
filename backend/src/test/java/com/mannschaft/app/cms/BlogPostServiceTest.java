@@ -1069,7 +1069,7 @@ class BlogPostServiceTest {
         @DisplayName("issuePreviewToken: shareService に委譲される")
         void プレビュートークン発行_委譲() {
             com.mannschaft.app.cms.dto.BlogPreviewTokenResponse expected = new com.mannschaft.app.cms.dto.BlogPreviewTokenResponse(
-                    POST_ID, "tok", "https://example.com/blog/preview/tok", java.time.OffsetDateTime.now());
+                    POST_ID, "tok", "https://example.com/blog/preview/tok", java.time.OffsetDateTime.now(), 4);
             given(shareService.issuePreviewToken(POST_ID, USER_ID)).willReturn(expected);
 
             com.mannschaft.app.cms.dto.BlogPreviewTokenResponse result = service.issuePreviewToken(POST_ID, USER_ID);
@@ -1081,7 +1081,11 @@ class BlogPostServiceTest {
         @Test
         @DisplayName("revokePreviewToken: shareService に委譲される")
         void プレビュートークン無効化_委譲() {
-            service.revokePreviewToken(POST_ID, USER_ID);
+            com.mannschaft.app.cms.dto.BlogPreviewTokenRevokeResponse expected =
+                    new com.mannschaft.app.cms.dto.BlogPreviewTokenRevokeResponse(POST_ID, 5);
+            given(shareService.revokePreviewToken(POST_ID, USER_ID)).willReturn(expected);
+
+            assertThat(service.revokePreviewToken(POST_ID, USER_ID)).isSameAs(expected);
 
             verify(shareService).revokePreviewToken(POST_ID, USER_ID);
         }
