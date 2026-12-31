@@ -782,17 +782,15 @@ public class ChatChannelAccessGuard {
         if (userId == null) {
             return false;
         }
-        // CMP-261230-0000: メンバー行で判定しない種別は、閲覧できない人にモデレーションを許さない
-        if (!channel.getChannelType().isMembershipGated() && !canViewChannel(channel, userId)) {
-            return false;
-        }
         if (accessControlService.isSystemAdmin(userId)) {
             return true;
         }
         var member = memberRepository.findByChannelIdAndUserId(channel.getId(), userId);
         if (member.isPresent()) {
             ChannelMemberRole role = member.get().getRole();
-            if (role == ChannelMemberRole.OWNER || role == ChannelMemberRole.ADMIN) {
+            // CMP-261230-0000: メンバー行で判定しない種別は、行のロールだけを根拠にしない（閲覧できることも要る）
+            if ((role == ChannelMemberRole.OWNER || role == ChannelMemberRole.ADMIN)
+                    && (channel.getChannelType().isMembershipGated() || canViewChannel(channel, userId))) {
                 return true;
             }
         }

@@ -292,6 +292,18 @@ class ChatNonGatedChannelConcealmentContractIT extends AbstractMySqlIntegrationT
         }
     }
 
+    @Test
+    @DisplayName("メンバー行を持たないSYSTEM_ADMINとスコープ管理者は、イベントチャットの他人の投稿を従来どおり削除できる")
+    void モデレーションの既存挙動は変わらない() throws Exception {
+        for (Long userId : List.of(systemAdminId, organizerAdminId)) {
+            Long messageId = messageRepository.save(ChatMessageEntity.builder()
+                    .channelId(orgEventChatId).senderId(orgMemberId).body("削除対象の本文").build()).getId();
+            em.flush();
+            JsonNode deleted = perform(userId, delete("/api/v1/chat/messages/{id}", messageId));
+            assertThat(deleted.path("status").asInt()).as("user %s: %s", userId, deleted).isEqualTo(204);
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(value = ScopeType.class, names = {"TEAM", "ORGANIZATION"})
     @DisplayName("AC-7: 参加後に離脱した人の残留行は出ず、再加入すれば再び出る")
