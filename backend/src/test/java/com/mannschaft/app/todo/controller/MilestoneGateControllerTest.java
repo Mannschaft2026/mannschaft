@@ -271,7 +271,7 @@ class MilestoneGateControllerTest {
                                 .content(objectMapper.writeValueAsString(request)))
                         .andExpect(status().isOk());
 
-                verify(milestoneGateService).forceUnlock(MILESTONE_ID, USER_ID, "リハーサル先行のため");
+                verify(milestoneGateService).forceUnlock(PROJECT_ID, MILESTONE_ID, USER_ID, "リハーサル先行のため");
             }
         }
     }
