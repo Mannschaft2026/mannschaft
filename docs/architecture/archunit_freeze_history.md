@@ -1214,3 +1214,14 @@ D-3T は 6 行削除、D-5・D-3 は 2 行ずつの付け替え（行数の増�
 | D-3T（296295dd） | `MilestoneGateService.forceUnlock`・`initializeGate` | `auth.repository.AuditLogRepository`（2） | 引数の追加による署名の付け替え。依存先は従来と同じ |
 
 D-3T は 2 行の付け替えのみ（行数の増減 0）。新しい依存先・入口は 0、refreeze はしない。上限定数と他のストアは変更していない。付け替えはマスター裁可待ち。
+
+## 2026-12-31 CMP-261230-1946 プロジェクトの可否を窓口へ集めたことによる削除と署名の付け替え（要マスター裁可）
+
+プロジェクトの一覧に「見られる公開範囲」を検索条件として渡すため `ProjectService#listProjects` に引数を足し、マイページの集約 2 本は所属の解決を `MembershipService` から窓口 `ProjectAccessGuard#findViewableScopes`（`common.ScopeContentAccessGate`）へ移した。
+
+| ストア | クラス・メソッド | 依存先 Repository | 変更 |
+|---|---|---|---|
+| D-3T（296295dd） | `ProjectService.listTeamProjectsForUser`・`listOrgProjectsForUser` | `membership.repository.MembershipRepository`（2） | 削除（門は D-3T の認可境界で、展開はそこで止まる。境界の定義による付け替えで返済ではない） |
+| D-3T（296295dd） | `ProjectService.listProjects` | `auth.repository.UserRepository`（1） | 署名に `Set`（見られる公開範囲）を足した付け替え。依存先は従来と同じ |
+
+D-3T は 2 行削除・1 行付け替え（差し引き −2）。新しい依存先・入口は 0、refreeze はしない。上限定数は変更しない。他のストアは変更していない。付け替えはマスター裁可待ち。
