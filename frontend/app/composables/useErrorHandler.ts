@@ -1,3 +1,4 @@
+import { isMaintenanceRejection } from '~/utils/maintenance'
 import { resolveApiErrorMessage } from '~/utils/resolveApiErrorMessage'
 
 // サーバーのフィールドエラーメッセージ（英語）→ i18n バリデーションキーのマッピング
@@ -49,7 +50,8 @@ export const useErrorHandler = () => {
           return new Error(`Team loyalty API error (${code}; HTTP ${status})`)
         })()
       : error
-    errorReport.captureQuiet(reportedError, { context })
+    // メンテナンスで止められた要求は不具合ではないので記録しない
+    if (!isMaintenanceRejection(error)) errorReport.captureQuiet(reportedError, { context })
 
     // CMP-261125-1951: 5xx のエラートーストは useApi の onResponseError が一元的に出す（業務コードの文言を含む）。
     // ここでも出すと 1 操作で 2 枚になるため、5xx はレポートだけ残して通知しない。

@@ -4,6 +4,7 @@ import type {
   PerformanceRecord,
   TeamPerformanceStats,
   MemberPerformance,
+  MyTeamPerformance,
 } from '~/types/performance'
 
 interface MetricTemplate {
@@ -114,7 +115,7 @@ export function usePerformanceApi() {
   }
 
   async function getMyPerformance() {
-    return api<{ data: MemberPerformance }>('/api/v1/performance/me')
+    return api<{ data: MyTeamPerformance[] }>('/api/v1/performance/me')
   }
 
   async function getDashboardPerformance() {

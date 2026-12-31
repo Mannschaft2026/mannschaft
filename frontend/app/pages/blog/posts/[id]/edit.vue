@@ -8,7 +8,7 @@ const postId = Number(route.params.id)
 // 著者本人かの判定（CMP-261202-1046）に現在のユーザー ID を使う。管理者レビュー欄は戦役 Z-C1 で撤去済み
 const authStore = useAuthStore()
 
-const { getEditablePost, getMyPostIdentity, updateMyPost, publishMyPost, selfReviewPost, autoSave, patchPublicVisible } = useBlogApi()
+const { getEditablePost, getMyPostIdentity, updateMyPost, publishMyPost, selfReviewPost, autoSave, patchPublicVisible, createPreviewToken, deletePreviewToken } = useBlogApi()
 const { success, info, error: showError } = useNotification()
 const { buildOffsetDateTimeStr } = useDatetime()
 // 複製（CMP-261206-2114）: 状態を問わず出す。保存済みの内容を新しい下書きへ複製し、その編集画面へ移る
@@ -21,6 +21,8 @@ const editVersion = useBlogEditVersion({
   onConflict: () => showError($t('blog.post.versionConflict')),
 })
 const conflict = editVersion.conflict
+/** 保存・自動保存・PATCH・プレビュー用リンクの発行/無効化の通信中（待機中を含む）。 */
+const editBusy = editVersion.busy
 
 const title = ref(route.query.title ? String(route.query.title) : '')
 const body = ref('')
@@ -236,8 +238,14 @@ function blockedByConflict(): boolean {
   return true
 }
 
-/** 「最新の内容を読み込み直す」: 入力中の内容が消えるので、確認してから読み込む。 */
+/**
+ * 「最新の内容を読み込み直す」: 入力中の内容が消えるので、確認してから読み込む。
+ * 読込は editVersion の直列化の外にあるので、通信中は行わない（発行の応答と重なると、1 度しか返らないリンクを
+ * 受け取れず、偽の競合も出るため。CMP-261230-1201）。ボタンも通信中は無効だが、無効化が描画される前の押下をここで止める。
+ * confirm は同期で、開いている間に他の通信は始まらないため、確認の後の再検査は要らない。
+ */
 async function reloadLatest() {
+  if (editBusy.value) return
   if (!confirm($t('blog.post.versionConflictReloadConfirm'))) return
   await load()
 }
@@ -525,6 +533,7 @@ onUnmounted(() => {
             size="small"
             outlined
             class="self-start"
+            :disabled="editBusy"
             @click="reloadLatest"
           />
         </div>
@@ -635,6 +644,7 @@ onUnmounted(() => {
           icon="pi pi-refresh"
           size="small"
           text
+          :disabled="editBusy"
           @click="reloadLatest"
         />
       </div>
@@ -651,8 +661,12 @@ onUnmounted(() => {
       <!-- Markdownエディタ（ツールバー + 編集/プレビュー） -->
       <MarkdownEditor v-model="body" />
 
-      <!-- プレビュー用リンク（下書きのときだけ。外部レビュワーに下書きを見せる） -->
-      <BlogPreviewLinkPanel :post-id="postId" :status="status" />
+      <!-- プレビュー用リンク（下書き（DRAFT）と審査待ち（PENDING_REVIEW）のときだけ。外部レビュワーに下書きを見せる） -->
+      <BlogPreviewLinkPanel
+        :status="status"
+        :submit-issue="() => editVersion.patch(() => createPreviewToken(postId))"
+        :submit-revoke="() => editVersion.patch(() => deletePreviewToken(postId))"
+      />
 
       <!-- 公開範囲（個人ブログのみ。FOLLOWERS_ONLY は実名のときだけ。CMP-261008-1704） -->
       <BlogVisibilitySelect

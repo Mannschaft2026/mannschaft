@@ -164,6 +164,31 @@ describe('useBlogEditVersion', () => {
       expect(autoSave).not.toHaveBeenCalled()
     })
 
+    it('CMP-261230-1201: 応答の version が保持値と同じなら「変更なし・他者の更新なし」として競合にせず、自動保存を続けられる', async () => {
+      const { autoSave, onConflict, state } = setup()
+      state.adopt(okResponse(3))
+      autoSave.mockResolvedValue(okResponse(4))
+
+      await state.patch(() => Promise.resolve({ data: { postId: 10, version: 3 } }))
+
+      expect(state.version.value).toBe(3)
+      expect(state.conflict.value).toBe(false)
+      expect(onConflict).not.toHaveBeenCalled()
+      expect(await state.runAutoSave(10, { title: 't', body: 'b', excerpt: null })).toBe('ok')
+      expect(autoSave).toHaveBeenCalledWith(10, { title: 't', body: 'b', excerpt: null, version: 3 })
+    })
+
+    it('CMP-261230-1201: 応答の version が保持値より小さければ、従来どおり競合として扱う', async () => {
+      const { onConflict, state } = setup()
+      state.adopt(okResponse(3))
+
+      await state.patch(() => Promise.resolve({ data: { version: 2 } }))
+
+      expect(state.version.value).toBe(3)
+      expect(state.conflict.value).toBe(true)
+      expect(onConflict).toHaveBeenCalledTimes(1)
+    })
+
     it('応答に version が無ければ、検証できないので競合として扱う', async () => {
       const { onConflict, state } = setup()
       state.adopt(okResponse(1))

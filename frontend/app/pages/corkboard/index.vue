@@ -1,82 +1,158 @@
 <script setup lang="ts">
-/**
- * F09.8.1 Phase 5 + Phase A2: コルクボード一覧。
- *
- * 既存 corkboard index 画面はボード一覧のみで、個別カードは描画されない。
- * Phase 5 ではピン止め一覧（マイコルクボード）への動線とピン可能マークを追加。
- * Phase A2 ではバックエンド `CorkboardResponse` の実フィールド名（`name` /
- * `backgroundStyle`）に追従し、ボードカードクリックで scope-agnostic GET API
- * `/api/v1/corkboards/{boardId}` を叩く詳細ページ `/corkboard/{id}` へ遷移する。
- */
 import type { CorkboardResponse } from '~/types/corkboard'
+import { resolveApiErrorMessage } from '~/utils/resolveApiErrorMessage'
 
 definePageMeta({ middleware: 'auth' })
-const { t } = useI18n()
-const { getMyBoards } = useCorkboardApi()
-const { showError } = useNotification()
+const { t, te } = useI18n()
+const { getMyBoards, getSharedTeamBoards, createMyBoard } = useCorkboardApi()
 const boards = ref<CorkboardResponse[]>([])
-const loading = ref(false)
+const shared = ref<Array<{ board: CorkboardResponse; teamName: string }>>([])
+const personalLoading = ref(false)
+const sharedLoading = ref(false)
+const personalError = ref(false)
+const sharedError = ref(false)
+const page = ref(0)
+const hasNext = ref(false)
+const requestedPage = ref(0)
+const createdId = ref<number | null>(null)
+const name = ref('')
+const saving = ref(false)
+const createError = ref('')
 
-async function load() {
-  loading.value = true
+async function loadPersonal() {
+  personalLoading.value = true
+  personalError.value = false
   try {
-    const res = await getMyBoards()
-    boards.value = res.data
+    boards.value = (await getMyBoards()).data
   } catch {
-    showError('コルクボードの取得に失敗しました')
+    personalError.value = true
   } finally {
-    loading.value = false
+    personalLoading.value = false
   }
 }
-
-onMounted(() => load())
+async function loadShared(nextPage = 0) {
+  if (sharedLoading.value) return
+  requestedPage.value = nextPage
+  sharedLoading.value = true
+  sharedError.value = false
+  try {
+    const data = (await getSharedTeamBoards(nextPage)).data
+    shared.value = data.content
+    page.value = data.page
+    hasNext.value = data.hasNext
+  } catch {
+    sharedError.value = true
+  } finally {
+    sharedLoading.value = false
+  }
+}
+async function create() {
+  if (saving.value || createdId.value !== null || !name.value.trim() || name.value.length > 100)
+    return
+  saving.value = true
+  createError.value = ''
+  try {
+    const result = await createMyBoard({ name: name.value.trim() })
+    createdId.value = result.data.id
+  } catch (e) {
+    const error = (e as { data?: { error?: { code?: string; message?: string } } })?.data?.error
+    createError.value = error?.code
+      ? resolveApiErrorMessage({ t, te }, error.code, error.message)
+      : t('corkboard.createError')
+  } finally {
+    saving.value = false
+  }
+  if (createdId.value !== null) {
+    try {
+      await navigateTo(`/corkboard/${createdId.value}`)
+    } catch {
+      /* The created-board link remains available. */
+    }
+  }
+}
+onMounted(() => {
+  void loadPersonal()
+  void loadShared()
+})
 </script>
 <template>
   <div>
-    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <h1 class="text-2xl font-bold">コルクボード</h1>
-      <div class="flex items-center gap-2">
-        <NuxtLink to="/my/corkboard">
-          <Button
-            :label="t('corkboard.pageTitle')"
-            icon="pi pi-bookmark-fill"
-            size="small"
-            severity="secondary"
-            text
-          />
+    <h1 class="mb-4 text-2xl font-bold">{{ t('corkboard.listTitle') }}</h1>
+    <NuxtLink to="/my/corkboard">{{ t('corkboard.pageTitle') }}</NuxtLink>
+    <form class="my-4 flex flex-wrap gap-2" @submit.prevent="create">
+      <label for="board-name">{{ t('corkboard.boardName') }}</label>
+      <InputText
+        id="board-name"
+        v-model="name"
+        maxlength="101"
+        :disabled="saving || createdId !== null"
+      />
+      <Button
+        type="submit"
+        :label="t('corkboard.createBoard')"
+        :loading="saving"
+        :disabled="saving || createdId !== null || !name.trim() || name.length > 100"
+      />
+      <NuxtLink v-if="createdId !== null" :to="`/corkboard/${createdId}`">{{
+        t('corkboard.openCreated')
+      }}</NuxtLink>
+    </form>
+    <p v-if="name.length > 100" role="alert">{{ t('corkboard.nameTooLong') }}</p>
+    <p v-if="createError" role="alert">{{ createError }}</p>
+    <section class="my-6">
+      <h2 class="text-xl font-semibold">{{ t('corkboard.personalBoards') }}</h2>
+      <PageLoading v-if="personalLoading" />
+      <div v-else-if="personalError" role="alert">
+        {{ t('corkboard.loadError') }}
+        <button @click="loadPersonal">{{ t('corkboard.retryList') }}</button>
+      </div>
+      <p v-else-if="!boards.length">{{ t('corkboard.emptyBoards') }}</p>
+      <div v-else class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <NuxtLink
+          v-for="board in boards"
+          :key="board.id"
+          :to="`/corkboard/${board.id}`"
+          class="block rounded-xl border border-surface-300 bg-surface-0 p-4 transition hover:border-primary-400 hover:shadow-sm"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <h3 class="text-sm font-semibold">{{ board.name }}</h3>
+            <span
+              v-if="board.scope.scopeType === 'PERSONAL'"
+              class="inline-flex items-center gap-0.5 text-[10px] text-surface-400"
+              :title="t('corkboard.addNewPinHint')"
+              :aria-label="t('corkboard.addNewPinHint')"
+              ><i class="pi pi-bookmark text-[10px]" />{{ t('corkboard.pin') }}</span
+            >
+          </div>
+          <p v-if="board.settings.backgroundStyle" class="mt-2 text-xs text-surface-400">
+            {{ board.settings.backgroundStyle }}
+          </p>
         </NuxtLink>
-        <Button label="ボードを作成" icon="pi pi-plus" />
       </div>
-    </div>
-    <PageLoading v-if="loading" size="40px" />
-    <div v-else class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      <NuxtLink
-        v-for="b in boards"
-        :key="b.id"
-        :to="`/corkboard/${b.id}`"
-        class="block rounded-xl border border-surface-300 bg-surface-0 p-4 transition hover:border-primary-400 hover:shadow-sm"
-      >
-        <div class="flex items-start justify-between gap-2">
-          <h3 class="text-sm font-semibold">{{ b.name }}</h3>
-          <!-- F09.8.1 Phase 5: 個人ボードのみ「ピン止め可能」マークを表示 -->
-          <span
-            v-if="b.scopeType === 'PERSONAL'"
-            class="inline-flex items-center gap-0.5 text-[10px] text-surface-400"
-            :title="t('corkboard.addNewPinHint')"
-            :aria-label="t('corkboard.addNewPinHint')"
-          >
-            <i class="pi pi-bookmark text-[10px]" />
-            {{ t('corkboard.pin') }}
-          </span>
+    </section>
+    <section class="my-6">
+      <h2 class="text-xl font-semibold">{{ t('corkboard.sharedTeams') }}</h2>
+      <PageLoading v-if="sharedLoading" />
+      <div v-if="sharedError" role="alert">
+        {{ t('corkboard.loadError') }}
+        <button @click="loadShared(requestedPage)">{{ t('corkboard.retryList') }}</button>
+      </div>
+      <template v-if="!sharedLoading">
+        <p v-if="!sharedError && !shared.length">{{ t('corkboard.emptyBoards') }}</p>
+        <ul v-if="shared.length">
+          <li v-for="item in shared" :key="item.board.id">
+            <NuxtLink :to="`/corkboard/${item.board.id}`">{{ item.board.name }}</NuxtLink> —
+            {{ item.teamName }}
+          </li>
+        </ul>
+        <div class="flex gap-4">
+          <button v-if="page > 0" @click="loadShared(page - 1)">
+            {{ t('corkboard.previousPage') }}</button
+          ><button v-if="hasNext" data-testid="corkboard-next-page" @click="loadShared(page + 1)">
+            {{ t('corkboard.nextPage') }}</button
+          ><button v-if="page > 0" @click="loadShared(0)">{{ t('corkboard.refreshList') }}</button>
         </div>
-        <p v-if="b.backgroundStyle" class="mt-2 text-xs text-surface-400">
-          {{ b.backgroundStyle }}
-        </p>
-      </NuxtLink>
-      <div v-if="boards.length === 0" class="col-span-full py-12 text-center">
-        <i class="pi pi-th-large mb-3 text-4xl text-surface-300" />
-        <p class="text-surface-400">コルクボードがありません</p>
-      </div>
-    </div>
+      </template>
+    </section>
   </div>
 </template>

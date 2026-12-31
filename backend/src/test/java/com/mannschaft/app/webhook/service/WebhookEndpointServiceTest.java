@@ -3,9 +3,11 @@ package com.mannschaft.app.webhook.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.webhook.repository.WebhookDeliveryLogRepository;
+import com.mannschaft.app.webhook.repository.WebhookDeliveryQueueRepository;
 import com.mannschaft.app.webhook.repository.WebhookEndpointRepository;
 import com.mannschaft.app.webhook.repository.WebhookEndpointRepository.EndpointTarget;
 import com.mannschaft.app.webhook.repository.WebhookEventSubscriptionRepository;
+import com.mannschaft.app.webhook.repository.WebhookScopeLockRepository;
 import com.mannschaft.app.webhook.service.WebhookEndpointService.CreateWebhookEndpointRequest;
 import com.mannschaft.app.webhook.service.WebhookEndpointService.UpdateWebhookEndpointRequest;
 import com.mannschaft.app.webhook.util.SsrfGuard;
@@ -31,10 +33,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
- * {@link WebhookEndpointService} の単体テスト。名前解決の失敗を DNS に頼らず再現する。
+ * {@link WebhookEndpointService} の単体テスト。名前解決の失敗と順番待ちの時間切れを、DNS・DB に頼らず再現する。
  */
 @ExtendWith(MockitoExtension.class)
-@DisplayName("WebhookEndpointService: 宛先のホスト名を解決できないとき")
+@DisplayName("WebhookEndpointService: 宛先の名前解決の失敗と、作成の順番待ちの時間切れ")
 class WebhookEndpointServiceTest {
 
     private static final String URL = "https://unknown.example.com/hook";
@@ -46,9 +48,14 @@ class WebhookEndpointServiceTest {
     @Mock
     private WebhookDeliveryLogRepository deliveryLogRepository;
     @Mock
+    private WebhookDeliveryQueueRepository deliveryQueueRepository;
+    @Mock
     private SsrfGuard ssrfGuard;
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock
+    private WebhookScopeLockRepository scopeLockRepository;
 
     @InjectMocks
     private WebhookEndpointService service;
@@ -60,7 +67,7 @@ class WebhookEndpointServiceTest {
 
         BusinessException ex = catchThrowableOfType(BusinessException.class,
                 () -> service.createEndpoint(1L, new CreateWebhookEndpointRequest(
-                        "TEAM", 10L, "名前", URL, null, null, List.of())));
+                        "TEAM", 10L, "名前", URL, null, null, List.of(), null)));
 
         assertThat(ex.getErrorCode().getCode()).isEqualTo("WEBHOOK_015");
         verify(endpointRepository, never()).save(any());
@@ -76,10 +83,23 @@ class WebhookEndpointServiceTest {
 
         BusinessException ex = catchThrowableOfType(BusinessException.class,
                 () -> service.updateEndpoint(1L, 5L, new UpdateWebhookEndpointRequest(
-                        null, URL, null, null, null, null)));
+                        null, URL, null, null, null, null, null)));
 
         assertThat(ex.getErrorCode().getCode()).isEqualTo("WEBHOOK_015");
         verify(endpointRepository, never()).findByIdForUpdate(any());
+        verify(endpointRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("作成の順番待ちが時間内に終わらなければ COMMON_003 になり、保存しない")
+    void 順番待ちの時間切れはCOMMON_003() {
+        given(scopeLockRepository.lockUntilTransactionEnds("TEAM", 10L)).willReturn(false);
+
+        BusinessException ex = catchThrowableOfType(BusinessException.class,
+                () -> service.createEndpoint(1L, new CreateWebhookEndpointRequest(
+                        "TEAM", 10L, "名前", URL, null, null, List.of(), null)));
+
+        assertThat(ex.getErrorCode().getCode()).isEqualTo("COMMON_003");
         verify(endpointRepository, never()).save(any());
     }
 }

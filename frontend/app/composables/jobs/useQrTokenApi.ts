@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE } from '~/utils/maintenance'
 import type { ApiResponse } from '~/types/api'
 import type {
   IssueQrTokenRequest,
@@ -35,7 +36,7 @@ export function useQrTokenApi() {
     if (ttlSeconds != null) body.ttlSeconds = ttlSeconds
     return api<ApiResponse<QrTokenResponse>>(
       `/api/v1/contracts/${contractId}/qr-tokens`,
-      { method: 'POST', body },
+      { method: 'POST', body, ...AUTOMATIC_WRITE },
     )
   }
 

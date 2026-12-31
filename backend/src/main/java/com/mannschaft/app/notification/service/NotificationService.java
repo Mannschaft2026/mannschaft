@@ -309,6 +309,16 @@ public class NotificationService {
     }
 
     /**
+     * 同じ利用者・種別・発生元の通知が、指定した時刻以降に作られているか（同日の重複送信を防ぐための照会）。
+     */
+    public boolean existsSince(Long userId, String notificationType, String sourceType, Long sourceId,
+                               LocalDateTime since) {
+        return notificationRepository
+                .existsByUserIdAndNotificationTypeAndSourceTypeAndSourceIdAndCreatedAtGreaterThanEqual(
+                        userId, notificationType, sourceType, sourceId, since);
+    }
+
+    /**
      * 通知を作成する（内部利用）。organizationId なし版（後方互換）。
      *
      * @param userId           宛先ユーザーID

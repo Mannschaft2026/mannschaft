@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -314,13 +315,23 @@ class EventScopeAccessGuardTest {
         @DisplayName("isEventScopeMember（チャット用）: 在籍の判定は共通の門を通る（上限越えは false）")
         void isEventScopeMember_usesGate() {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(teamEvent(TEAM_ID));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
             given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             assertThat(guard.isEventScopeMember(USER_ID, EVENT_ID)).isFalse();
 
             given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             assertThat(guard.isEventScopeMember(USER_ID, EVENT_ID)).isTrue();
+        }
+
+        @Test
+        @DisplayName("isEventScopeMember（チャット用）: SYSTEM_ADMIN でも在籍が無ければ false（CMP-261227-2127）")
+        void isEventScopeMember_systemAdminWithoutMembership() {
+            // 本来は照会されない。SYSTEM_ADMIN の短絡が戻ったときに true になって落ちるよう lenient で置く
+            lenient().when(accessControlService.isSystemAdmin(USER_ID)).thenReturn(true);
+            given(eventService.findEventOrThrow(EVENT_ID)).willReturn(teamEvent(TEAM_ID));
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+
+            assertThat(guard.isEventScopeMember(USER_ID, EVENT_ID)).isFalse();
         }
     }
 }

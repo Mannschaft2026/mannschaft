@@ -11,6 +11,7 @@ import com.mannschaft.app.cms.Visibility;
 import com.mannschaft.app.cms.dto.AutoSaveRequest;
 import com.mannschaft.app.cms.dto.BlogPostResponse;
 import com.mannschaft.app.cms.dto.BlogPreviewTokenResponse;
+import com.mannschaft.app.cms.dto.BlogPreviewTokenRevokeResponse;
 import com.mannschaft.app.cms.dto.BulkActionRequest;
 import com.mannschaft.app.cms.dto.BulkActionResponse;
 import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
@@ -717,8 +718,8 @@ public class BlogPostService {
      * プレビュートークンを無効化する（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
      */
     @Transactional
-    public void revokePreviewToken(Long id, Long userId) {
-        shareService.revokePreviewToken(id, userId);
+    public BlogPreviewTokenRevokeResponse revokePreviewToken(Long id, Long userId) {
+        return shareService.revokePreviewToken(id, userId);
     }
 
     /**

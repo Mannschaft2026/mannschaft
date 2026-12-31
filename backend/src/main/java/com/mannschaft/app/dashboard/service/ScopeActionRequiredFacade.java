@@ -107,15 +107,23 @@ public class ScopeActionRequiredFacade {
     }
 
     /**
-     * 個人ダッシュボードの「自分の TODO」の表示候補（TODO ID）のうち、所属チームで親チーム上限を越えるもの
-     * （CMP-261124-0159・AC-0159-23。todo ドメインの照会 Service への委譲）。
+     * 個人ダッシュボードの「自分の TODO」の表示候補（TODO ID）のうち、いま見られないもの
+     * （CMP-261124-0159・CMP-261230-1248。todo ドメインの照会 Service への委譲）。
      *
-     * <p>表示候補として取得した行の ID をそのまま渡し、同じ行のチーム ID で 1 回だけ判定する（状態で引き直さないため、途中で
+     * <p>表示候補として取得した行の ID をそのまま渡し、同じ行のスコープで 1 回だけ判定する（状態で引き直さないため、途中で
      * 完了した TODO も除外から漏れない）。呼び出し側は除外後の同じ集合から一覧と件数を出す。
      * {@link DashboardService} は注入を変えられない（凍結ストアの照合キー）ため本ファサードを経由する。</p>
      */
-    public Set<Long> findTodoIdsBeyondTeamContentCap(Long userId, java.util.Collection<Long> candidateTodoIds) {
-        return todoTeamContentCapQueryService.findTodoIdsBeyondTeamContentCap(userId, candidateTodoIds);
+    public Set<Long> findHiddenTodoIds(Long userId, java.util.Collection<Long> candidateTodoIds) {
+        return todoTeamContentCapQueryService.findHiddenTodoIds(userId, candidateTodoIds);
+    }
+
+    /**
+     * チーム・組織のダッシュボードで TODO のウィジェットを出してよいか（CMP-261230-1248）。サポーター・ゲストには、
+     * ウィジェットの公開設定で開けていても TODO を見せない。
+     */
+    public boolean canViewTodosIn(Long userId, String scopeType, Long scopeId) {
+        return todoTeamContentCapQueryService.canViewTodosIn(userId, scopeType, scopeId);
     }
 
     /**

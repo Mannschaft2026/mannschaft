@@ -1,0 +1,385 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261227-2202",
+  "scope": "app",
+  "implementation": {
+    "pr": 6850,
+    "sha": "8c1b67fb64537ccf2d3b4b40bf2878025a49fd4f"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "正規に発行・アップロードした写真/動画/動画サムネイルは登録できる",
+      "tests": [
+        {
+          "name": "AC-1: 発行すると本人・スコープ・アルバムの期限付き台帳ができ、登録すると写真・動画の行へ束縛される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-1: 動画用サムネイルを発行でき（キーは thumbnails/ の下）、動画と一緒に登録すると動画の行へ束縛される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-1: 別々のキーを同じアルバムへ同時に登録すると両方 201 で、枚数・容量は2件分",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-1: 同じチームの別々のアルバムへ複数枚を同時に登録しても、両方 201 で容量は全件分",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-1 の実機確認",
+          "evidence": "docs/evidence/CMP-261227-2202-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "他人・他アルバム・他チーム/組織・他機能・未発行のキーは404で、DB に何も残らない",
+      "tests": [
+        {
+          "name": "AC-2: 他人・他アルバム・他チーム/組織・他機能・未発行・大小文字違いのキーは 404 で、DB に何も残らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-2: 他人の動画キーは、実体の有無によらず同じ 404（存在を答えない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-2: 自分の動画に他人のサムネイルを付けると 404 で、動画の台帳も未使用のまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-2: 使えないキーの台帳の型が写真の行に入らない長さでも、未発行のキーと同じ 404 で区別できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-2・AC-7: 範囲外の入力は、キーが自分のものでも他人のものでも未発行でも同じ 400 で、何も残らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-2 の実機確認",
+          "evidence": "docs/evidence/CMP-261227-2202-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "用途違い（写真⇔動画、本体⇔サムネイル）は断る",
+      "tests": [
+        {
+          "name": "AC-3: 発行時と違う用途では登録できない（404）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-3 の実機確認",
+          "evidence": "docs/evidence/CMP-261227-2202-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "登録済みの再送、同一要求内の重複、期限切れは409",
+      "tests": [
+        {
+          "name": "AC-4: 登録済みのキーの再送は 409 で、枚数・容量・元の束縛は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-4: 同じ要求の中で同じキーを2回使うと 409 で、1件も登録されない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-4: 期限切れのキーは 409",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-4: 同じキーを同時に2本登録すると 201 と 409 になり、写真・枚数・容量は1件分",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-4 の実機確認",
+          "evidence": "docs/evidence/CMP-261227-2202-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "20件中1件でも不正なら写真・枚数・容量・ACL のすべてが巻き戻る",
+      "tests": [
+        {
+          "name": "AC-5: 20件中の最後の1件が不正なら全件が巻き戻り、残り19件はそのまま登録し直せる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-5: アルバムの編集と登録が重なっても、編集が枚数を古い値へ戻さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-5 の実機確認",
+          "evidence": "docs/evidence/CMP-261227-2202-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "実体が無ければ断り、アップロード後に再試行できる",
+      "tests": [
+        {
+          "name": "AC-6: 実体が無ければ断って台帳は未使用のまま、アップロード後に同じキーで登録できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-6 の実機確認",
+          "evidence": "docs/evidence/CMP-261227-2202-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "不正な種別、PHOTO への thumbnailR2Key 指定は400。contentType は台帳の値を保存",
+      "tests": [
+        {
+          "name": "AC-2・AC-7: 範囲外の入力は、キーが自分のものでも他人のものでも未発行でも同じ 400 で、何も残らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-7（回帰の守り）: 上限・下限ちょうどの入力は登録できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-7: 登録時の不正な種別は 400（500 にしない）で何も残らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-7: 写真に thumbnailR2Key を付けると 400（種別を省略した写真も同じ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-7: 保存する contentType は要求の値ではなく発行時に台帳へ記録した値",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-7（回帰の守り）: 発行時の不正な種別・種別に合わない型は 400 で台帳を作らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-7 の実機確認",
+          "evidence": "docs/evidence/CMP-261227-2202-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "登録済みの不正なキーは署名せず404。ZIP から除き、件数にも数えない。照合のクエリ数は写真数に比例しない",
+      "tests": [
+        {
+          "name": "AC-8: 登録済みの写真でも、台帳と一致しないキーは署名せず 404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-8（回帰の守り）: 台帳と一致する写真は、投稿者以外のメンバーにも署名 URL を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-8: ZIP は一致しないキーの写真を読まずに除き、件数は実際に入れた数（動画も数えない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-8: ZIP の台帳照合は写真数に比例しない（2枚でも12枚でも同じクエリ数で、必ず台帳を引く）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-8 の実機確認",
+          "evidence": "docs/evidence/CMP-261227-2202-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "不正なキーの写真を消すと DB 行だけ消え、実体の削除は起きない",
+      "tests": [
+        {
+          "name": "AC-9: 台帳と一致しないキーの写真を消すと DB の行だけ消え、実体・サムネイル・台帳は触らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-9: 本体が正規でもサムネイルのキーが不正なら、サムネイルの実体は消さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-9 の実機確認",
+          "evidence": "docs/evidence/CMP-261227-2202-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "正規の写真を消すと本体とサムネイルの両方が消える。投稿者以外の管理者でも消せる",
+      "tests": [
+        {
+          "name": "AC-10: 正規の写真・動画を投稿者以外の管理者が消すと、本体とサムネイルの両方の実体が消え、台帳が失効する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-10: 削除が写真を読んだ後にサムネイルの生成が重なっても、実体も有効な台帳も残らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-10: 生成の確定中に削除が重なっても、確定した新しいサムネイルまで消える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-10: 同じアルバムの別々の写真を同時に消しても、枚数の減算が失われない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-10: 登録と削除が同じアルバムで重なっても、両方通り枚数が合う",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-10: 表紙への設定と、その写真の削除が重なっても、デッドロックにならない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-10 の実機確認",
+          "evidence": "docs/evidence/CMP-261227-2202-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "生成・再生成で原本が変わらない（原本 .webp と .jpg）。不正なキーは読まず書かない",
+      "tests": [
+        {
+          "name": "AC-11: 登録後の自動生成で原本のバイト列は変わらず、サムネイルは thumbnails/ の下の別キーで写真へ束縛される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-11: 再生成は新しい別キーへ書いて旧サムネイルを失効・削除し、原本は変えない（投稿者が NULL でも台帳の所有者を引き継ぐ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-11: 台帳と一致しないキーは、自動生成でも再生成でも読まず・書かず・消さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-11: サムネイルを書いた後に DB の確定が失敗したら、新しい実体を消して原本と旧サムネイルを残す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-11: 再生成ジョブの処理件数は実際に作った件数だけ（動画・台帳と一致しない写真・画像でないものは数えない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-11: 同じ写真の生成が2つ重なっても、残るサムネイルの実体と有効な台帳は1つだけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-11: 生成と写真の編集が重なっても、編集は新しいサムネイルを古いキーへ戻さず、生成は編集を消さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "部外者・権限なし・他テナントは発行/登録/取得/削除のすべてで断られる",
+      "tests": [
+        {
+          "name": "AC-12（回帰の守り）: 部外者・他テナントの管理者・SYSTEM_ADMIN は発行・登録・取得・ZIP・削除のすべてで 403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-12（回帰の守り）: 投稿を許さないアルバムでは一般メンバーは発行・登録できず、削除は常にできない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-12（回帰の守り）: ダウンロードを許さないアルバムでは管理者も署名 URL を受け取れない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-12（回帰の守り）: 未認証は全操作で 401",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        },
+        {
+          "name": "AC-12 の実機確認",
+          "evidence": "docs/evidence/CMP-261227-2202-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "欠席連絡は添付なし（null・空）で送れる。添付ありは400で保存されない。保存済みキーは5つの応答のどれでも署名しない",
+      "tests": [
+        {
+          "name": "AC-13（回帰の守り）: 添付の項目なし・null・空配列なら従来どおり 201 で送れ、添付 URL は空",
+          "evidence": "backend/src/test/java/com/mannschaft/app/school/FamilyNoticeAttachmentContractIT.java"
+        },
+        {
+          "name": "AC-13: 添付キーがあれば 400 で、連絡は保存されず署名もしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/school/FamilyNoticeAttachmentContractIT.java"
+        },
+        {
+          "name": "AC-13（回帰の守り）: ケアリンクの無い送信者は、添付があっても先に認可で 403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/school/FamilyNoticeAttachmentContractIT.java"
+        },
+        {
+          "name": "AC-13（回帰の守り）: ケアリンクのある保護者でも、児童の在籍しないクラス宛ては添付より先に 403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/school/FamilyNoticeAttachmentContractIT.java"
+        },
+        {
+          "name": "AC-13: 保存済みの添付キーは、確認・反映・担任一覧・自分の履歴のどの応答でも署名せず空配列",
+          "evidence": "backend/src/test/java/com/mannschaft/app/school/FamilyNoticeAttachmentContractIT.java"
+        },
+        {
+          "name": "AC-13 の実機確認",
+          "evidence": "docs/evidence/CMP-261227-2202-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52706434036
+    },
+    {
+      "runId": 52706434079
+    },
+    {
+      "runId": 52706434062
+    },
+    {
+      "runId": 52706434038
+    },
+    {
+      "runId": 52706434073
+    },
+    {
+      "runId": 52706434059
+    },
+    {
+      "runId": 52706434101
+    },
+    {
+      "runId": 52706434035
+    },
+    {
+      "runId": 52706434042
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6850"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-2202-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-2202-exploratory.md"
+    }
+  },
+  "regressions": []
+}

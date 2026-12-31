@@ -492,7 +492,9 @@
     "ROLE_011": "已存在有效的移交邀请",
     "ROLE_012": "该移交邀请已处理或已失效",
     "ROLE_013": "未找到对象",
-    "ROLE_014": "无法移交给自己"
+    "ROLE_014": "无法移交给自己",
+    "ADMIN_010": "当前仅可浏览。请在维护结束后再尝试保存或修改。",
+    "ADMIN_011": "系统正在维护中。请稍后再试。"
   },
   "annual_plan": {
     "title": "年度行事计划",
@@ -1222,6 +1224,7 @@
       "description_placeholder": "详情或补充说明",
       "scope_label": "分享给",
       "scope_personal": "个人",
+      "scope_reselect": "无法在此共享对象中创建 TODO。请重新选择",
       "priority_label": "优先级",
       "start_date_label": "开始日期（可选）",
       "due_date_label": "截止日期（可选）",
@@ -1229,6 +1232,8 @@
       "cancel_button": "取消",
       "draft_restored": "已恢复草稿",
       "create_success": "TODO已创建",
+      "create_success_in": "已在“{name}”中创建TODO",
+      "open_scope_list": "打开TODO列表",
       "create_failed": "创建失败"
     }
   },
@@ -1625,7 +1630,7 @@
     "description": "设置在希望提交截止日期前的提醒通知时间，以及副管理员的查看权限",
     "reminder48h": "提前48小时提醒",
     "reminder24h": "提前24小时提醒",
-    "reminder12h": "提前12小时提醒（将来对应）",
+    "reminder12h": "提前12小时提醒（即将推出）",
     "atLeastOneRequired": "请至少启用一个提醒",
     "saved": "设置已保存",
     "deputyViewTitle": "副管理员的查看权限",
@@ -1638,6 +1643,20 @@
     "readOnlyNotice": "管理员和拥有“管理排班”权限的副管理员可以更改这些设置。时薪的查看权限只有管理员可以更改。"
   },
   "corkboard": {
+    "openCreated": "打开已创建的板",
+    "listTitle": "软木板",
+    "boardName": "板名称",
+    "createBoard": "创建板",
+    "nameTooLong": "板名称最多为100个字符",
+    "createError": "无法创建板",
+    "personalBoards": "个人板",
+    "sharedTeams": "团队共享板",
+    "emptyBoards": "没有板",
+    "retryList": "重试",
+    "previousPage": "上一页",
+    "nextPage": "下一页",
+    "refreshList": "从头刷新",
+
     "pin": "固定",
     "unpin": "取消固定",
     "pinned": "已固定",
@@ -2006,6 +2025,7 @@
       "milestoneLocked": "里程碑锁定中的待办无法传递",
       "validation": "输入内容有误",
       "notFound": "找不到待办（可能已删除或无权限）",
+      "forbidden": "无法传递待办（可能没有权限，或所属关系已变更）",
       "generic": "传递待办失败"
     },
     "timeline": {
@@ -2160,7 +2180,7 @@
       "join_request_applied": "已提交加入申请",
       "follow_fetch_error": "无法获取关注状态",
       "follow_permission_sync_error_title": "权限信息更新失败",
-      "follow_permission_sync_error_body": "已取消关注，但权限信息刷新失败。请重试。"
+      "follow_permission_sync_error_body": "更改已完成，但权限信息刷新失败。请重试。"
     },
     "unsavedChanges": {
       "title": "未保存的更改",
@@ -2168,6 +2188,8 @@
     },
     "moreActions": "更多操作",
     "openNavigation": "打开导航",
+    "noAvailableMenu": "没有可用的菜单",
+    "menuLoadFailed": "无法加载菜单",
     "supporterEntry": {
       "title": "正在招募支持者",
       "description": "成为支持者后即可查看此页面。申请需经管理员批准。",
@@ -2746,6 +2768,7 @@
     "regionCode": {
       "label": "所在地（都道府县・市区町村）",
       "help": "选择都道府县和市区町村后，将用作地区搜索和发布的默认值。",
+      "help_closed": "选择都道府县和市区町村后，将用于地区搜索。",
       "prefecture": "都道府县",
       "city": "市区町村",
       "prefecturePlaceholder": "选择都道府县",
@@ -4213,9 +4236,119 @@
       "autoApproveRestricted": "限定公开时始终需要批准"
     }
   },
+  "campaigns": {
+    "title": "折扣活动",
+    "viewConditions": "查看条件",
+    "draftOnly": "目前只能创建和编辑草稿，发布功能尚未开放。",
+    "create": "新建",
+    "loadFailed": "无法加载活动",
+    "retry": "重试",
+    "empty": "暂无活动",
+    "name": "名称",
+    "status": "状态",
+    "campaignStatus": {
+      "DRAFT": "草稿",
+      "PUBLISHED": "已发布",
+      "STOPPED": "已停止"
+    },
+    "bps": "折扣率（bps）",
+    "actions": "操作",
+    "edit": "编辑",
+    "more": "加载更多",
+    "draft": "草稿",
+    "productKind": "商品类型",
+    "productKey": "商品键",
+    "scope": "范围",
+    "startsAt": "开始时间（日本时间）",
+    "endsAt": "结束时间（日本时间）",
+    "duration": "适用期限",
+    "firstInvoice": "仅首张账单",
+    "months": "月数",
+    "limit": "使用上限（留空为不限）",
+    "cancel": "取消",
+    "save": "保存",
+    "invalid": "请检查输入",
+    "saved": "已保存",
+    "saveFailed": "无法确认保存结果，请重新加载后确认。",
+    "addProduct": "添加商品",
+    "remove": "移除",
+    "retryHelp": "保存结果未知，请重试同一操作。",
+    "retrySame": "重试同一操作",
+    "refreshExact": "刷新此活动",
+    "latest": "已确认状态",
+    "lifecycleNotice": "管理符合发布条件的活动。",
+    "lifecycleFailed": "无法确认结果，请重试同一操作。",
+    "publishConfirm": "发布此活动？",
+    "stopConfirm": "停止接受新申请？",
+    "codeOnce": "代码仅显示一次，请妥善保存。",
+    "codeUnavailable": "无法查看代码，请停止并发布新版本。",
+    "close": "关闭",
+    "publish": "发布",
+    "stop": "停止",
+    "usages": "使用情况",
+    "emptyUsages": "暂无使用记录",
+    "scopeId": "范围 ID",
+    "amount": "金额",
+    "currency": "货币",
+    "createdAt": "创建时间"
+  },
+  "campaignPurchase": {
+    "useCode": "使用折扣码",
+    "code": "折扣码",
+    "quote": "获取报价",
+    "failed": "无法完成请求，请重试。",
+    "initial": "首次总额",
+    "next": "下次总额",
+    "expires": "到期时间",
+    "setup": "设置付款方式",
+    "title": "折扣购买",
+    "state": "状态",
+    "applied": "购买已生效",
+    "confirm": "确认金额",
+    "continue": "继续付款",
+    "refresh": "刷新状态",
+    "discount": "折扣额（首次 / 下次）",
+    "regular": "原价（含税）",
+    "discountLabel": "折扣额",
+    "tax": "税额",
+    "total": "合计",
+    "belowMinimum": "折扣后的首次付款不足50日元，无法付款。请移除优惠券并重新获取报价。",
+    "ineligible": "此优惠码不适用于本次购买。请查看使用条件，或移除优惠码后重新获取报价。",
+    "states": {
+      "SETUP_REQUIRED": "需要设置付款方式",
+      "CONSENT_REQUIRED": "需要确认",
+      "PAYMENT_REQUIRED": "需要付款",
+      "APPLIED": "已生效",
+      "EXPIRED": "已过期",
+      "REVIEW": "需要审核",
+      "PENDING": "处理中"
+    }
+  },
   "extended_scope": {
     "reloaded": "可用功能已发生变化，页面已重新加载。请确认内容后重新操作。",
     "resynced_retry": "已重新获取最新内容，请再操作一次。",
     "resync_failed": "无法重新获取最新内容，因此未发送。请稍后再操作一次。"
+  },
+  "maintenance_mode": {
+    "screen": {
+      "title": "系统维护中",
+      "description": "给您带来不便，敬请谅解。维护结束后，本页面会自动恢复。",
+      "ends_at": "预计结束时间: {time}",
+      "admin_link": "打开运行模式管理页面",
+      "operator_login": "运营人员登录"
+    },
+    "banner": {
+      "read_only": "当前仅可浏览，无法保存或修改。",
+      "upcoming": "维护预告",
+      "period": "{start} 至 {end}",
+      "stopped": "除运营操作外，当前无法使用本服务。"
+    },
+    "mode": {
+      "read_only": "仅可浏览",
+      "maintenance": "完全维护"
+    },
+    "toast": {
+      "read_only": "未能保存"
+    }
   }
 }

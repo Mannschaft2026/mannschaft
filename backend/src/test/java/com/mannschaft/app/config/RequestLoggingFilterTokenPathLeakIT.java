@@ -125,7 +125,7 @@ class RequestLoggingFilterTokenPathLeakIT extends AbstractMySqlIntegrationTest {
                 Arguments.of("GET", "/api/v1/contact-invite/{t}"),
                 Arguments.of("GET", "/api/v1/care-links/invitations/{t}"),
                 Arguments.of("GET", "/ical/{t}.ics"),
-                Arguments.of("POST", "/incoming/{t}"),
+                Arguments.of("POST", "/api/v1/webhooks/incoming/{t}"),
                 Arguments.of("POST", "/api/v1/public/confirm/{t}"),
                 Arguments.of("GET", "/api/v1/public/blog-posts/preview/{t}"),
                 // ハンドラが解決されない 404（ルート テンプレートが無いときのフォールバック経路）

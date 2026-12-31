@@ -12,7 +12,9 @@ import com.mannschaft.app.incident.service.IncidentService.IncidentResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.util.Collection;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -56,6 +58,18 @@ public class IncidentAccessGuard {
     public boolean canViewDetail(IncidentResponse incident, Long userId) {
         return resolveDetailVisibility(incident.id(), incident.reportedBy(),
                 incident.scopeId(), incident.scopeType(), userId) != DetailVisibility.HIDDEN;
+    }
+
+    /**
+     * 候補のうち、{@link #requireVisibleOrConceal} と同じ条件でその件の詳細を今開ける人だけを、重複なく候補の順で返す
+     * （通知の宛先の絞り込み用）。利用者が有効（未削除かつ ACTIVE）かは見ないので、呼び出し側で先に絞ること。
+     */
+    public List<Long> filterDetailViewers(IncidentEntity incident, Collection<Long> candidateUserIds) {
+        return candidateUserIds.stream()
+                .distinct()
+                .filter(userId -> resolveDetailVisibility(incident.getId(), incident.getReportedBy(),
+                        incident.getScopeId(), incident.getScopeType(), userId) != DetailVisibility.HIDDEN)
+                .toList();
     }
 
     private DetailVisibility resolveDetailVisibility(

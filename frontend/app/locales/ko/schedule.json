@@ -266,6 +266,7 @@
       "updateFailed": "구성원 일정 색상을 업데이트할 수 없습니다",
       "colorLabel": "{name}의 일정 색상"
     },
+    "gantt_denied": "이 팀·조직의 TODO는 소속 멤버만 볼 수 있습니다",
     "todo_load_error": {
       "summary": "TODO 불러오기에 실패했습니다",
       "detail": "TODO를 캘린더에 표시할 수 없습니다. 일정은 표시되어 있습니다. 잠시 후 다시 불러오세요."

@@ -20,6 +20,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +37,15 @@ import java.util.TreeMap;
  * <ul>
  *   <li>毎月1日 AM 2:00 JST に実行</li>
  *   <li>ShedLock により複数インスタンス起動時の重複実行を防止</li>
+ * </ul>
+ *
+ * <h2>月の基準と {@code created_at} の形式</h2>
+ * <ul>
+ *   <li>ファイル名の月は <b>UTC</b>（{@code audit_logs} のパーティションと同じ基準）</li>
+ *   <li>JSON の {@code created_at} は ISO-8601 の UTC、{@code Z} 付き、秒まで固定
+ *       （秒が 0 でも {@code :00} を出し、秒未満は切り捨てる。例 {@code 2026-10-31T15:30:00Z}）。
+ *       値が無ければキーを残して JSON の {@code null}。{@code metadata} は保存済みの文字列のまま出す</li>
+ *   <li>オフセットの無い {@code created_at} は旧形式（JST の壁時計）。過去分は変換しない</li>
  * </ul>
  *
  * <h2>処理フロー</h2>
@@ -63,6 +73,10 @@ import java.util.TreeMap;
 @Service
 @RequiredArgsConstructor
 public class AuditLogArchiveBatchService {
+
+    /** アーカイブ JSON の {@code created_at} の形式。秒未満は出さない（切り捨て）。*/
+    private static final DateTimeFormatter CREATED_AT_FORMAT =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss'Z'");
 
     private static final int RETENTION_YEARS = 2;
     private static final int PAGE_SIZE = 1000;
@@ -283,7 +297,7 @@ public class AuditLogArchiveBatchService {
         record.put("session_hash", entity.getSessionHash());
         record.put("metadata", entity.getMetadata());
         record.put("created_at", entity.getCreatedAt() != null
-                ? entity.getCreatedAt().toString() : null);
+                ? CREATED_AT_FORMAT.format(toUtcWallClock(entity.getCreatedAt())) : null);
         return record;
     }
 }

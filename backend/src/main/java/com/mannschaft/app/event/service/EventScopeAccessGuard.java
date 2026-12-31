@@ -11,6 +11,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
 /**
  * イベントスコープ認可ガード（F03.8 IDOR 根治）。
  *
@@ -134,7 +139,9 @@ public class EventScopeAccessGuard {
      *
      * <p>chat ドメインの {@code EVENT_CHAT} 閲覧・投稿認可のように、越境呼出し側が自ドメインの
      * エラーコード（例: {@code CHANNEL_ACCESS_DENIED}）で拒否したい場合に、
-     * 「当該イベントスコープのメンバー（または SYSTEM_ADMIN）か」を真偽で返す越境窓口。
+     * 「当該イベントスコープのメンバーか」を真偽で返す越境窓口。SYSTEM_ADMIN であることだけでは真にならない
+     * （docs/security/03_role_authority_model.md §3.6・CMP-261227-2127。Controller 入口の判定
+     * {@code assertMember}・{@code assertAdmin} とは扱いが異なる）。
      * village ドメインの {@code PostingIdentityService#isUserVillageMember} と同じ思想
      * （プリミティブのみ返却・ドメイン境界原則1／エンティティを他ドメインへ漏らさない）。</p>
      *
@@ -144,7 +151,7 @@ public class EventScopeAccessGuard {
      *
      * @param userId  操作者ユーザー ID
      * @param eventId 対象イベント ID
-     * @return 当該イベントスコープのメンバー（または SYSTEM_ADMIN）なら {@code true}
+     * @return 当該イベントスコープのメンバーなら {@code true}
      */
     public boolean isEventScopeMember(Long userId, Long eventId) {
         if (userId == null || eventId == null) {
@@ -160,10 +167,39 @@ public class EventScopeAccessGuard {
             }
             throw e;
         }
-        if (accessControlService.isSystemAdmin(userId)) {
-            return true;
-        }
         return scopeContentAccessGate.canAccessScopeContent(userId, event.getScopeId(), event.getScopeType().name());
+    }
+
+    /**
+     * {@link #isEventScopeMember} の一括版（CMP-261230-0000）。当該イベントスコープのメンバーであるイベントの ID を返す。
+     *
+     * <p>イベントはまとめて 1 本で引き、チームは {@link ScopeContentAccessGate#filterAccessibleTeamIds} の一括判定、
+     * 組織は組織ごとに 1 回の判定にする（イベント数に比例しない）。不在・論理削除済みのイベントは含めない。</p>
+     *
+     * @param userId   操作者ユーザー ID
+     * @param eventIds 対象イベント ID 群
+     * @return メンバーであるイベントの ID
+     */
+    public Set<Long> filterEventScopeMemberEventIds(Long userId, Collection<Long> eventIds) {
+        if (userId == null || eventIds == null || eventIds.isEmpty()) {
+            return Set.of();
+        }
+        List<EventEntity> events = eventService.findExistingEvents(eventIds);
+        Set<Long> teamIds = scopeContentAccessGate.filterAccessibleTeamIds(userId, events.stream()
+                .filter(event -> event.getScopeType() == EventScopeType.TEAM)
+                .map(EventEntity::getScopeId).distinct().toList());
+        Set<Long> organizationIds = events.stream()
+                .filter(event -> event.getScopeType() == EventScopeType.ORGANIZATION)
+                .map(EventEntity::getScopeId).distinct()
+                .filter(id -> scopeContentAccessGate.canAccessScopeContent(
+                        userId, id, EventScopeType.ORGANIZATION.name()))
+                .collect(Collectors.toSet());
+        return events.stream()
+                .filter(event -> event.getScopeType() == EventScopeType.TEAM
+                        ? teamIds.contains(event.getScopeId())
+                        : organizationIds.contains(event.getScopeId()))
+                .map(EventEntity::getId)
+                .collect(Collectors.toSet());
     }
 
     /**

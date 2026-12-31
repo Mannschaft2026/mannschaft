@@ -1,5 +1,9 @@
 package com.mannschaft.app.actionmemo.service;
 
+import com.mannschaft.app.role.service.PermissionScopeQueryService;
+import com.mannschaft.app.todo.security.AuthorizedTodo;
+import com.mannschaft.app.todo.security.TodoAccessGuard;
+import com.mannschaft.app.todo.policy.TodoAction;
 import com.mannschaft.app.actionmemo.ActionMemoErrorCode;
 import com.mannschaft.app.actionmemo.ActionMemoMetrics;
 import com.mannschaft.app.actionmemo.ActionMemoMood;
@@ -20,13 +24,10 @@ import com.mannschaft.app.actionmemo.repository.ActionMemoTagRepository;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.timezone.TimezoneContextHolder;
-import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.TodoStatus;
 import com.mannschaft.app.todo.dto.TodoStatusChangeRequest;
 import com.mannschaft.app.todo.dto.TodoStatusTarget;
-import com.mannschaft.app.todo.entity.TodoEntity;
-import com.mannschaft.app.todo.repository.TodoRepository;
 import com.mannschaft.app.todo.service.TodoMutationScope;
 import com.mannschaft.app.todo.service.TodoService;
 import com.mannschaft.app.todo.service.TodoStatusService;
@@ -86,10 +87,10 @@ public class ActionMemoService {
     private final ActionMemoRepository memoRepository;
     private final ActionMemoTagRepository tagRepository;
     private final ActionMemoTagLinkRepository tagLinkRepository;
-    private final TodoRepository todoRepository;
+    private final TodoAccessGuard todoAccessGuard;
     private final TodoService todoService;
     private final TodoStatusService todoStatusService;
-    private final UserRoleRepository userRoleRepository;
+    private final PermissionScopeQueryService permissionScopeQueryService;
     private final ActionMemoSettingsService settingsService;
     private final AuditLogService auditLogService;
     private final ActionMemoMetrics metrics;
@@ -103,7 +104,7 @@ public class ActionMemoService {
      *
      * <p>Phase 3 拡張: category / duration_minutes / progress_rate / completes_todo に対応。</p>
      */
-    // TODO: actionmemoドメインがtodoドメイン(TodoRepository/TodoService)・timelineドメイン(TimelinePostRepository)・roleドメイン(UserRoleRepository)・organizationドメイン(OrganizationRepository)・authドメイン(AuditLogService)をまたいでいる。将来はイベント駆動で分離予定
+    // TODO: actionmemoドメインがtodoドメイン(TodoService/TodoAccessGuard)・timelineドメイン(TimelinePostRepository)・roleドメイン(PermissionScopeQueryService)・organizationドメイン(OrganizationRepository)・authドメイン(AuditLogService)をまたいでいる。将来はイベント駆動で分離予定
     @Transactional
     public ActionMemoResponse createMemo(CreateActionMemoRequest request, Long userId) {
         // 1. 本文の空チェック（@NotBlank に加えて Service 層でも保険）
@@ -135,7 +136,9 @@ public class ActionMemoService {
 
         // 5. related_todo_id のスコープ整合性検証
         if (request.getRelatedTodoId() != null) {
-            validateTodoScope(request.getRelatedTodoId(), userId);
+            boolean writesTodo = request.isCompletesTodo() || request.getProgressRate() != null;
+            requireUsable(todoAccessGuard.findAuthorized(
+                    todoAction(writesTodo), request.getRelatedTodoId(), userId));
         }
 
         // 6. タグの所有権検証
@@ -150,7 +153,7 @@ public class ActionMemoService {
 
         // Phase 4-α: 組織スコープ検証
         if (request.getOrganizationId() != null) {
-            if (!userRoleRepository.existsByUserIdAndOrganizationId(userId, request.getOrganizationId())) {
+            if (!permissionScopeQueryService.existsByUserIdAndOrganizationId(userId, request.getOrganizationId())) {
                 throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_ORG_NOT_FOUND);
             }
         }
@@ -327,7 +330,7 @@ public class ActionMemoService {
      *
      * <p>Phase 3 拡張: category / duration_minutes / progress_rate / completes_todo に対応。</p>
      */
-    // TODO: actionmemoドメインがtodoドメイン(TodoService)・roleドメイン(UserRoleRepository)・authドメイン(AuditLogService)をまたいでいる。将来はイベント駆動で分離予定
+    // TODO: actionmemoドメインがtodoドメイン(TodoService)・roleドメイン(PermissionScopeQueryService)・authドメイン(AuditLogService)をまたいでいる。将来はイベント駆動で分離予定
     @Transactional
     public ActionMemoResponse updateMemo(Long memoId, UpdateActionMemoRequest request, Long userId) {
         ActionMemoEntity memo = findOwnMemoOrThrow(memoId, userId);
@@ -347,8 +350,10 @@ public class ActionMemoService {
                 throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_FUTURE_DATE);
             }
         }
+        boolean writesTodo = Boolean.TRUE.equals(request.getCompletesTodo()) || request.getProgressRate() != null;
         if (request.getRelatedTodoId() != null) {
-            validateTodoScope(request.getRelatedTodoId(), userId);
+            requireUsable(todoAccessGuard.findAuthorized(
+                    todoAction(writesTodo), request.getRelatedTodoId(), userId));
         }
         Long effectiveTodoId = request.getRelatedTodoId() != null
                 ? request.getRelatedTodoId() : memo.getRelatedTodoId();
@@ -356,10 +361,13 @@ public class ActionMemoService {
                 ? request.getCompletesTodo() : Boolean.TRUE.equals(memo.getCompletesTodo());
         validatePhase3Fields(request.getProgressRate(), effectiveCompletesTodo, effectiveTodoId);
 
-        boolean writesTodo = Boolean.TRUE.equals(request.getCompletesTodo()) || request.getProgressRate() != null;
         TodoMutationScope todoMutation = null;
         if (writesTodo && effectiveTodoId != null) {
             TodoStatusTarget target = todoService.findStatusTarget(effectiveTodoId).orElse(null);
+            if (target != null && request.getRelatedTodoId() == null) {
+                // 紐付けた後に脱退していることがあるため、以前に紐付けた TODO へ書くときも毎回確かめる
+                requireUsable(todoAccessGuard.findAuthorized(TodoAction.PROGRESS, effectiveTodoId, userId));
+            }
             todoMutation = lockRelatedTodoWrite(effectiveTodoId, target, request.getTodoWriteScope());
         }
 
@@ -422,7 +430,7 @@ public class ActionMemoService {
                 memo.setOrganizationId(null);
                 memo.setOrgVisibility(null);
             } else {
-                if (!userRoleRepository.existsByUserIdAndOrganizationId(userId, orgId)) {
+                if (!permissionScopeQueryService.existsByUserIdAndOrganizationId(userId, orgId)) {
                     throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_ORG_NOT_FOUND);
                 }
                 memo.setOrganizationId(orgId);
@@ -517,11 +525,11 @@ public class ActionMemoService {
     /**
      * 自分のメモに TODO を紐付ける。他人の TODO / スコープ違反は 404。
      */
-    // TODO: actionmemoドメインとtodoドメイン(TodoRepository)をまたいでいる。将来はTodoLinkedEventで分離予定
+    // TODO: actionmemoドメインとtodoドメイン(TodoAccessGuard)をまたいでいる。将来はTodoLinkedEventで分離予定
     @Transactional
     public ActionMemoResponse linkTodo(Long memoId, LinkTodoRequest request, Long userId) {
         ActionMemoEntity memo = findOwnMemoOrThrow(memoId, userId);
-        validateTodoScope(request.getTodoId(), userId);
+        requireUsable(todoAccessGuard.findAuthorized(TodoAction.VIEW, request.getTodoId(), userId));
 
         memo.setRelatedTodoId(request.getTodoId());
         ActionMemoEntity saved = memoRepository.save(memo);
@@ -558,33 +566,18 @@ public class ActionMemoService {
     }
 
     /**
-     * 紐付け対象 TODO のスコープを検証する（Phase 4-β 拡張）。
+     * 関連 TODO に触れてよいかの窓口（{@link TodoAccessGuard#findAuthorized}）の答えを確かめる（CMP-261230-1248）。
+     * 紐付けるだけなら「見る」、完了・進捗を書くなら「状態・進捗を変える」で尋ねる。だめなら不存在と区別せず 404。
      *
-     * <ul>
-     *   <li>PERSONAL スコープ: 自分の TODO のみ許可</li>
-     *   <li>TEAM スコープ: 自分が所属するチームの TODO のみ許可</li>
-     * </ul>
-     * 違反時は 404（IDOR 対策）。
+     * <p>組織の TODO は行動メモから扱えない（機能の制約。権限の判定ではない）。</p>
      */
-    private void validateTodoScope(Long todoId, Long userId) {
-        Optional<TodoEntity> todoOpt = todoRepository.findByIdAndDeletedAtIsNull(todoId);
-        if (todoOpt.isEmpty()) {
-            throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TODO_NOT_FOUND);
-        }
-        TodoEntity todo = todoOpt.get();
-        if (todo.getScopeType() == TodoScopeType.PERSONAL) {
-            if (!Objects.equals(todo.getScopeId(), userId)) {
-                throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TODO_NOT_FOUND);
-            }
-        } else if (todo.getScopeType() == TodoScopeType.TEAM) {
-            // Phase 4-β: TEAM スコープ TODO は所属チームのもののみ許可
-            if (!userRoleRepository.existsByUserIdAndTeamId(userId, todo.getScopeId())) {
-                throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TODO_NOT_FOUND);
-            }
-        } else {
-            // ORGANIZATION スコープは未対応
-            throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TODO_NOT_FOUND);
-        }
+    private static void requireUsable(Optional<AuthorizedTodo> authorized) {
+        authorized.filter(todo -> todo.scopeType() != TodoScopeType.ORGANIZATION)
+                .orElseThrow(() -> new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TODO_NOT_FOUND));
+    }
+
+    private static TodoAction todoAction(boolean writesTodo) {
+        return writesTodo ? TodoAction.PROGRESS : TodoAction.VIEW;
     }
 
     Long findOwnRelatedTodoId(Long memoId, Long userId) {

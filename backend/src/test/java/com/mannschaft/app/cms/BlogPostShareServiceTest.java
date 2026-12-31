@@ -181,9 +181,13 @@ class BlogPostShareServiceTest {
 
             entity.issuePreviewToken("h".repeat(64), java.time.LocalDateTime.now().plusHours(1));
 
-            service.revokePreviewToken(POST_ID, USER_ID);
+            com.mannschaft.app.cms.dto.BlogPreviewTokenRevokeResponse result =
+                    service.revokePreviewToken(POST_ID, USER_ID);
 
             verify(postRepository).save(entity);
+            verify(postRepository).flush();
+            assertThat(result.postId()).isEqualTo(POST_ID);
+            assertThat(result.version()).isEqualTo(entity.getVersion());
             assertThat(entity.getPreviewTokenHash()).isNull();
             assertThat(entity.getPreviewTokenExpiresAt()).isNull();
         }

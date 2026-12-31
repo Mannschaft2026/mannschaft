@@ -17,6 +17,8 @@ import com.mannschaft.app.billing.api.BillingInvoiceJpaRepository;
 import com.mannschaft.app.billing.api.BillingInvoiceEntity;
 import com.mannschaft.app.billing.api.BillingInvoiceLineEntity;
 import com.mannschaft.app.billing.api.BillingInvoiceLineJpaRepository;
+import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseEntity;
+import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceLineView;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceView;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.EventEnvelope;
@@ -31,6 +33,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
@@ -90,6 +93,10 @@ class BillingInvoiceProjectionServiceTest {
     private StripeInvoiceRetriever invoiceRetriever;
     @Mock
     private BillingPriceBandVersionRepository bandRepository;
+    @Mock
+    private CampaignPurchaseRepository campaignPurchaseRepository;
+    @Spy
+    private ObjectMapper objectMapper = new ObjectMapper();
 
     @InjectMocks
     private BillingInvoiceProjectionService service;
@@ -497,6 +504,118 @@ class BillingInvoiceProjectionServiceTest {
             assertThatThrownBy(() -> service.validate(realParser.parseInvoiceObject(unsupported).orElseThrow()))
                     .isInstanceOf(BillingInvoiceProjectionRejectedException.class)
                     .hasMessageContaining("line の金額が負");
+        }
+    }
+
+    @Nested
+    @DisplayName("単発キャンペーン請求の契約所有者")
+    class CampaignInvoiceBinding {
+        private final UUID customerId = UUID.randomUUID();
+        private final UUID contractId = UUID.randomUUID();
+
+        private InvoiceView singleInvoice() {
+            return new InvoiceView("in_campaign", CUSTOMER_REF, null, "paid", "manual",
+                    "jpy", 1_000L, 0L, 100L, 1_100L, 1_767_225_600L, 1_769_904_000L,
+                    "請求先", null, null, List.of(), true);
+        }
+
+        private CampaignPurchaseEntity purchase() {
+            return CampaignPurchaseEntity.builder().contractId(contractId).status("APPLIED")
+                    .scopeKind("USER").scopeId(SCOPE_ID).productKind("PLAN").productKey("BASIC")
+                    .stripeInvoiceId("in_campaign").currency("jpy").expectedAmount(1_100L)
+                    .quoteSnapshot("{\"customer\":\"" + CUSTOMER_REF + "\"}").build();
+        }
+
+        private BillingContractEntity ownedContract() {
+            return contract(contractId, SCOPE_ID).toBuilder().billingCustomerId(customerId)
+                    .pspCustomerRef(CUSTOMER_REF).build();
+        }
+
+        private void knownPurchase(CampaignPurchaseEntity purchase) {
+            when(billingCustomerRepository.findByPspCustomerRefAndDeletedAtIsNull(CUSTOMER_REF))
+                    .thenReturn(Optional.of(customer(customerId)));
+            when(campaignPurchaseRepository.findByStripeInvoiceId("in_campaign"))
+                    .thenReturn(Optional.of(purchase));
+        }
+
+        @Test
+        void 確定済み購入と契約と保存済みCustomerが一致すると紐付ける() {
+            knownPurchase(purchase());
+            when(billingContractRepository.findByIdAndDeletedAtIsNull(contractId))
+                    .thenReturn(Optional.of(ownedContract()));
+            assertThat(service.resolveOwner(singleInvoice()).orElseThrow().contractId()).isEqualTo(contractId);
+            verifyNoInteractions(subscriptionMetadataVerifier);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"QUOTED", "RESERVED", "CONFIRMED", "REVIEW", "RELEASED"})
+        void 未確定購入には契約を紐付けない(String status) {
+            knownPurchase(purchase().toBuilder().status(status).build());
+            assertThat(service.resolveOwner(singleInvoice()).orElseThrow().contractId()).isNull();
+            verifyNoInteractions(billingContractRepository);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"scope", "customer", "customerRef", "product", "missing"})
+        void 別所有者または別商品の契約には紐付けない(String mismatch) {
+            knownPurchase(purchase());
+            var saved = ownedContract().toBuilder();
+            switch (mismatch) {
+                case "scope" -> saved.scopeId(SCOPE_ID + 1);
+                case "customer" -> saved.billingCustomerId(UUID.randomUUID());
+                case "customerRef" -> saved.pspCustomerRef("cus_other");
+                case "product" -> saved.planKey("FULL");
+                default -> { }
+            }
+            when(billingContractRepository.findByIdAndDeletedAtIsNull(contractId))
+                    .thenReturn("missing".equals(mismatch) ? Optional.empty() : Optional.of(saved.build()));
+            assertThat(service.resolveOwner(singleInvoice()).orElseThrow().contractId()).isNull();
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"scope", "customer", "amount", "currency", "contract"})
+        void 購入スナップショットが一致しなければ紐付けない(String mismatch) {
+            var saved = purchase().toBuilder();
+            switch (mismatch) {
+                case "scope" -> saved.scopeId(SCOPE_ID + 1);
+                case "customer" -> saved.quoteSnapshot("{\"customer\":\"cus_other\"}");
+                case "amount" -> saved.expectedAmount(1_101L);
+                case "currency" -> saved.currency("usd");
+                case "contract" -> saved.contractId(null);
+                default -> { }
+            }
+            knownPurchase(saved.build());
+            // 不一致の検出順を固定せず、最終的に他契約へ紐付かないことを確認する。
+            lenient().when(billingContractRepository.findByIdAndDeletedAtIsNull(contractId))
+                    .thenReturn(Optional.of(ownedContract()));
+            assertThat(service.resolveOwner(singleInvoice()).orElseThrow().contractId()).isNull();
+        }
+
+        @Test
+        void 購入のない通常単発請求は従来どおりCustomerだけ解決する() {
+            when(billingCustomerRepository.findByPspCustomerRefAndDeletedAtIsNull(CUSTOMER_REF))
+                    .thenReturn(Optional.of(customer(customerId)));
+            assertThat(service.resolveOwner(singleInvoice()).orElseThrow().contractId()).isNull();
+            verifyNoInteractions(billingContractRepository, subscriptionMetadataVerifier);
+        }
+
+        @Test
+        void 破損した保存済み見積は投影を拒否する() {
+            knownPurchase(purchase().toBuilder().quoteSnapshot("{").build());
+            assertThatThrownBy(() -> service.resolveOwner(singleInvoice()))
+                    .isInstanceOf(BillingInvoiceProjectionRejectedException.class);
+            verifyNoInteractions(billingContractRepository, invoiceRepository, invoiceLineRepository);
+        }
+
+        @Test
+        void 継続請求は購入台帳を参照しない() {
+            when(billingCustomerRepository.findByPspCustomerRefAndDeletedAtIsNull(CUSTOMER_REF))
+                    .thenReturn(Optional.of(customer(customerId)));
+            when(billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(SUBSCRIPTION_REF))
+                    .thenReturn(Optional.of(ownedContract()));
+            assertThat(service.resolveOwner(invoice("jpy", 1_000L, 0L, 100L, 1_100L, List.of()))
+                    .orElseThrow().contractId()).isEqualTo(contractId);
+            verifyNoInteractions(campaignPurchaseRepository);
         }
     }
 

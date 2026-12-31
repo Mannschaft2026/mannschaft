@@ -84,8 +84,8 @@ public class TimetableSlotService {
     public List<TimetableSlotEntity> replaceSlots(Long timetableId, List<SlotData> slots,
                                                    String dayOfWeek, Long actorUserId) {
         TimetableEntity timetable = findTimetableOrThrow(timetableId);
-        // 変更系は entity 由来 scope で checkAdminOrAbove。
-        accessControlService.checkAdminOrAbove(actorUserId, timetable.getTeamId(), SCOPE_TEAM);
+        // 変更系は entity 由来 scope で ADMIN または MANAGE_TIMETABLE を確認する。
+        accessControlService.checkAdminOrHasPermissionInScope(actorUserId, timetable.getTeamId(), SCOPE_TEAM, "MANAGE_TIMETABLE");
         // DRAFT状態チェック（設計書要件: スロット編集はDRAFT状態の時間割のみ可能）
         if (!timetable.isDraft()) {
             throw new BusinessException(TimetableErrorCode.TIMETABLE_NOT_DRAFT);

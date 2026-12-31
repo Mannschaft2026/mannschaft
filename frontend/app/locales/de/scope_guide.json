@@ -14,7 +14,7 @@
       "qa2Answer": "Ein Team-Administrator wählt sie in den Funktionseinstellungen aus. Mitglieder sehen auf dieser Seite, welche Funktionen verfügbar sind und welchen Status sie haben.",
       "qa3Question": "Worin unterscheidet sich ein Team von einer Organisation?",
       "qa3Answer": "Ein Team ist die Einheit für den Alltag, Spiele und Ähnliches. Organisationen haben einen eigenen Funktionskatalog und ein eigenes Speicherkontingent und dienen der Verwaltung der gesamten Organisation.",
-      "qa3Answer_closed": "Ein Team ist die Einheit für den Alltag. Organisationen haben einen eigenen Funktionskatalog und ein eigenes Speicherkontingent und dienen der Verwaltung der gesamten Organisation."
+      "qa3Answer_closed": "Ein Team ist die Einheit für den Alltag. Organisationen haben einen eigenen Funktionskatalog und dienen der Verwaltung der gesamten Organisation."
     },
     "organization": {
       "title": "Organisations-Anleitung und Limits",
@@ -37,7 +37,7 @@
     "featuresUnavailable": "Die Funktionsliste kann derzeit nicht angezeigt werden. Bitte prüfen Sie es später erneut.",
     "loadError": "Die Anleitung konnte nicht geladen werden. Prüfen Sie, ob Sie dem betreffenden Team oder der Organisation angehören.",
     "limitsTitle": "Funktionen, Preise und Speicher",
-    "limitsTitle_closed": "Funktionen und Speicher",
+    "limitsTitle_closed": "Anzahl der Funktionen",
     "optionalLimitQuestion": "Wie viele Funktionen kann ich im kostenlosen Tarif nutzen?",
     "optionalLimitQuestion_closed": "Wie viele optionale Funktionen kann ich nutzen?",
     "optionalLimitAnswer": "Im kostenlosen Tarif können bis zu {count} optionale Funktionen neu aktiviert werden. Derzeit belegen {enabled} dieses Kontingent. Dauerhaft verfügbare Grundfunktionen und bereits zuvor weitergeführte Funktionen zählen nicht dazu.",
@@ -49,10 +49,8 @@
     "viewPlans": "Tarife ansehen",
     "storageQuestion": "Wie hoch ist das Speicherlimit?",
     "storageUsage": "Aktuell genutzt: {used}, im Tarif enthalten: {included}. Das Kontingent ändert sich je nach Vertrag und Verwaltungseinstellungen.",
-    "storageUsage_closed": "Aktuell genutzt: {used}, verfügbares Kontingent: {included}. Das Kontingent ändert sich je nach Verwaltungseinstellungen.",
     "storageMax": "Die aktuelle Höchstkapazität beträgt {max}.",
     "storageDynamic": "Das Kontingent ändert sich je nach Vertrag und Verwaltungseinstellungen.",
-    "storageDynamic_closed": "Das Kontingent ändert sich je nach Verwaltungseinstellungen.",
     "viewStorage": "Nutzung prüfen",
     "setup": {
       "title": "Standardberechtigungen für Mitglieder festlegen",

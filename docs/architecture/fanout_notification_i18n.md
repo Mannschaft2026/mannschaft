@@ -161,3 +161,13 @@ VILLAGE を **`LEFT JOIN`** にしているのは意図的である。このク�
 `Locale.JAPANESE` で描画済みの文字列を再送する問題）は fan-out とは別の作りなので**別途対応する**。
 payload には再組み立てに必要な `threshold_percent` が既に保存されており、キー 2 本を足せば
 `notifyAllLocalized` へ切り替えられる見込み。
+
+---
+
+## 9. 全利用者宛て（`ALL_USERS`・F10.1 メンテナンス事前通知）
+
+- 受信者ソースは `auth.fanout.AllUsersFanoutRecipientSource`。`scope_ref` は固定値 `ALL`、宛先は `ACTIVE` かつ論理削除なしの利用者
+- `users.id` のカーソルで1チャンクずつ読む（OFFSET を使わない）。`countRecipients` を持つため、母集団が多いと Worker がシャード分割し、各シャードは `MOD(id, shardCount) = shardIndex` の区画を読む
+- 文面の種別は `MAINTENANCE_{REGISTERED,DAY_BEFORE,HOUR_BEFORE}_{READ_ONLY,FULL}` の6つ。引数は予定の題名だけ
+- 同じ回を毎分拾う呼び出し元は、`NotificationFanoutJobService#isEnqueued` で登録済みを除いてから `enqueue` する
+- 回と送信の条件は [F10.1](../features/F10.1_admin_dashboard.md) の「事前通知」を参照

@@ -219,11 +219,16 @@ class AuthzTxFacadeRegistryArchTest {
                 "convertToGroup", "updateInquiryChannel", "addMembers", "removeMember", "joinChannel", "changeRole",
                 "updateSettings", "updateMySettings");
         add(list, "W8", CHAT + "controller.ChatReadController", CHAT + "service.ChatChannelFacade", "markAsRead");
+        // CMP-261230-0000: 承諾型招待の発行は、入口の存在秘匿を Facade（tx なし）で済ませてから role の Service を呼ぶ
+        add(list, "W8", CHAT + "controller.ChatMembershipInviteController", CHAT + "service.ChatChannelFacade",
+                "issueMembershipInvite");
         add(list, "W8", CHAT + "controller.ChatChannelController", CHAT + "service.ChatMessageFacade",
                 "getActiveThreads");
         add(list, "W8", CHAT + "controller.ChatMessageController", CHAT + "service.ChatMessageFacade",
                 "listMessages", "sendMessage", "editMessage", "deleteMessage", "getThread", "togglePin",
                 "forwardMessage", "searchMessages");
+        add(list, "W8", CHAT + "controller.ChatBoardMigrationController", CHAT + "service.ChatBoardMigrationFacade",
+                "migrateToBoard");
         add(list, "W8", CHAT + "controller.ChatReactionController", CHAT + "service.ChatMessageInteractionFacade",
                 "addReaction", "removeReaction");
         add(list, "W8", CHAT + "controller.ChatBookmarkController", CHAT + "service.ChatMessageInteractionFacade",
@@ -303,6 +308,9 @@ class AuthzTxFacadeRegistryArchTest {
                 cls(CHAT + "service.ChatChannelWriteTransaction"),
                 method(CHAT + "service.ChatMessageService"),
                 method(CHAT + "service.ChatChannelService")));
+        map.put(CHAT + "service.ChatBoardMigrationFacade", List.of(
+                cls(CHAT + "service.ChatChannelWriteTransaction"),
+                cls(CHAT + "service.ChatBoardMigrationService")));
         map.put(CHAT + "service.ChatMessageInteractionFacade", List.of(
                 cls(CHAT + "service.ChatChannelWriteTransaction"),
                 method(CHAT + "service.ChatMessageService"),
@@ -386,10 +394,10 @@ class AuthzTxFacadeRegistryArchTest {
                 Map.entry("W5周辺", 1L),
                 Map.entry("W6a", 19L), // CMP-261203-1211: アーカイブ解除・影響件数照会の 2 EP を追加
                 Map.entry("W7", 4L),
-                Map.entry("W8", 29L),
+                Map.entry("W8", 31L),
                 Map.entry("CMP1559", 1L))); // CMP1559: summary認可/TX分離で +1 / 2114: CMP-261125-2114 勤務制約 Facade の 5 メソッド / 2259: CMP-261204-2259 シフト希望の管理者入力 1 メソッド / CMP2152: シフト予算の締め期間 α / W6a: CMP-261010-1432 枠間移動で +1 / W8: CMP-261105-1507 chat
-        assertThat(ENTRIES).hasSize(117); // CMP-261004-1817 の募集詳細・試算を +2。チャット作成・個人設定・既読・リアクション・ブックマーク追加を +7。CMP1559 の +1。main の 105 に CMP-261203-1211（アーカイブ解除・影響件数照会）の +2。main の 99 に CMP2152 α の +6。 2155: CMP-260909-2155 休憩不足の警告で +1 / 2259: CMP-261204-2259 管理者入力で +1
-        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(117);
+        assertThat(ENTRIES).hasSize(119); // main の117件に CMP-261004-1817 の募集詳細・試算を追加。
+        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(119);
         assertThat(ENTRIES.stream().map(Entry::facade).collect(Collectors.toSet()))
                 .as("登録表の Facade と tx 本体の表の Facade が一致する").isEqualTo(TX_BODIES.keySet());
     }

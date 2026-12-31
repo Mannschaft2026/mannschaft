@@ -18,6 +18,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.SQLRestriction;
 
 import java.time.LocalDate;
@@ -25,8 +26,13 @@ import java.time.LocalDateTime;
 
 /**
  * 回覧文書エンティティ。回覧板の文書情報を管理する。
+ *
+ * <p>{@code @DynamicUpdate} は CMP-261227-0758: 文書の行をロックせずに更新する経路（コメント・押印・証跡 PDF の生成など）が
+ * 全列を書き戻すと、その間に確定した添付の件数・配布状態・論理削除を読み込み時の古い値へ戻してしまう。
+ * 変えた列だけを更新する。</p>
  */
 @Entity
+@DynamicUpdate
 @Table(name = "circulation_documents")
 @SQLRestriction("deleted_at IS NULL")
 @Getter
