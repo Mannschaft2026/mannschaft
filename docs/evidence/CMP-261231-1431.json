@@ -14,6 +14,10 @@
         {
           "name": "削除対象と別の枝、再作成、APIエラー、重複ID、通常監視とdry-runを検証。実APIは削除後の枝の絞り込みとdry-runのみ実施。",
           "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/caafefc4006cec560f8bcbed4d1744a984933a12/scripts/merge-queue-sweep.test.mjs"
+        },
+        {
+          "name": "正常マージ後の軽量検査を保護。削除・定期・通常の確認でブランチ消失による停止候補を完了必須の4つのパスに限定し、不明なパスも保護。関連115件に合格。",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7012"
         }
       ]
     },
