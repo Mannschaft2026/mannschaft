@@ -155,10 +155,10 @@
     }
   },
   "calendar_sync_help": {
-    "title": "So funktioniert die Google Calendar Integration",
+    "title": "So funktioniert die Google Kalender-Integration",
     "description": "Synchronisiert Ihre Termine automatisch mit Google Calendar, damit Sie sie auch auf dem Smartphone oder in anderen Apps einsehen können.",
     "what": {
-      "title": "Was ist die Google Calendar Integration?",
+      "title": "Was ist die Google Kalender-Integration?",
       "body": "Termine aus Mannschaft (persönlich, Team und Organisation) werden automatisch in Google Calendar übernommen. Nach der Verbindung können Sie Ihre Termine jederzeit auf jedem Gerät oder in jeder App abrufen, die Google Calendar unterstützt."
     },
     "connect": {
