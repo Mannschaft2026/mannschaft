@@ -46,6 +46,14 @@ const mocks = vi.hoisted(() => ({
   gateOpen: null as unknown as Ref<boolean>,
 }))
 mocks.gateOpen = ref(true)
+// Nuxt 4 はテンプレートのリンクを直接生成するため、happy-dom でも既存のリンク stub を使う。
+vi.mock('#app/components/nuxt-link', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('#app/components/nuxt-link')>()
+  const { h } = await import('vue')
+  const link = (_component: unknown, props: { to?: string } | null, slots: import('vue').Slots | null) =>
+    h('a', { href: props?.to ?? '#' }, slots?.default?.() ?? [])
+  return { ...actual, createNuxtLinkVNode: link, createNuxtLinkBlock: link }
+})
 vi.mock('~/composables/useApi', () => ({ useApi: () => mocks.api }))
 vi.mock('~/composables/useRouteAvailability', async () => {
   const { computed } = await import('vue')

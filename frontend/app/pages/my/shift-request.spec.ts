@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 // query はクエリだけが変わる遷移を再現するため、リアクティブなオブジェクトを差し替えて使う
 const teamState = vi.hoisted(() => ({
   myTeams: [] as Array<{ id: number, name: string, iconUrl: string | null, nickname1: string | null, role?: string }>,
-  route: { query: {} as Record<string, string>, params: {} },
+  route: { query: {} as Record<string, string>, params: {}, matched: [] },
   // 実ストアと同じく変更を検知できるよう、beforeEach でリアクティブなオブジェクトを差し込む
   auth: { user: { id: 1 } as { id: number } | null },
 }))
@@ -96,7 +96,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.fetchMyTeamsWithResult.mockResolvedValue({ ok: true })
   teamState.myTeams = [{ id: 1, name: 'チームA', iconUrl: null, nickname1: null, role: 'MEMBER' }]
-  teamState.route = reactive({ query: {} as Record<string, string>, params: {} })
+  teamState.route = reactive({ query: {} as Record<string, string>, params: {}, matched: [] })
   teamState.auth = reactive({ user: { id: 1 } as { id: number } | null })
   history.entries = [{}]
   history.index = 0
