@@ -208,6 +208,17 @@ export default {
       "createListing": "创建招募",
       "cancellationPolicies": "取消政策"
     },
+    "detail": {
+      "participationError": {
+        "title": "无法加载您的参加状态",
+        "message": "由于无法确认您是否已报名，报名和取消操作暂时不可用。请重新加载。"
+      },
+      "backToList": "返回招募列表",
+      "notFound": {
+        "title": "未找到该招募",
+        "message": "该招募可能已被删除、尚未公开，或链接地址有误。"
+      }
+    },
     "page": {
       "myRecruitmentListings": "我的参加预定",
       "teamRecruitmentListings": "招募管理",
