@@ -156,6 +156,15 @@ async function expectReadOnly(page: Page): Promise<void> {
   await expect(page.getByTestId('completion-mode-toggle')).toHaveCount(0)
   await expect(page.locator('[draggable="true"]')).toHaveCount(0)
 }
+/** 完了を変えられない人の案内。すべてのチェックから読み上げで結ばれていること。 */
+async function expectCompleteNotice(page: Page): Promise<void> {
+  const notice = page.getByText('完了にできるのは管理者と副管理者です', { exact: true })
+  await expect(notice).toHaveCount(1)
+  await expect(notice).toBeVisible()
+  const boxes = page.getByRole('checkbox', { name: /」の完了$/ })
+  await expect(boxes).toHaveCount(3)
+  for (const box of await boxes.all()) await expect(box).toHaveAccessibleDescription('完了にできるのは管理者と副管理者です')
+}
 /** 題名・節目・仕事のどれも出ていないこと。 */
 async function expectHidden(page: Page, project: Seed): Promise<void> {
   await page.waitForLoadState('networkidle')
@@ -385,6 +394,107 @@ for (const device of DEVICES) {
   })
 }
 
+// ── 1b. マイルストーンの完了チェックと、解除の通知の行き先 ───────────────
+
+for (const device of DEVICES) {
+  for (const [label, type] of [...SCOPES, ['個人', null]] as [string, SharedScopeType | null][]) {
+    const name = type ?? 'PERSONAL'
+    test(`C-1 ${label} ${device} 変更できる人: 素早く2度押しても完了は1度だけ送られ、完了済みは押せず、案内は出ない`, async ({ browser }) => {
+      const scope = type ? scopeOf(type) : null
+      const actor = scope ? world.deputy : world.member
+      const project = await seed(scope ? world.admin : world.member, scope)
+      const api = scope ? projectsApi(scope) : PERSONAL_PROJECTS
+      const page = await openPage(browser, actor, device)
+      await loadDetail(page, `${api}/${project.id}`, `${scope ? scope.page : '/my'}/projects/${project.id}`)
+      await page.waitForLoadState('networkidle')
+      await expect(page.getByTestId('milestone-complete-notice')).toHaveCount(0)
+      const completes: string[] = []
+      page.on('request', (request) => {
+        if (request.method() === 'PATCH' && request.url().endsWith('/complete')) completes.push(new URL(request.url()).pathname)
+      })
+      const first = milestoneCheck(page, `途中の節目 ${RUN}`)
+      const path = `${api}/${project.id}/milestones/${project.first}/complete`
+      await during(page, 'PATCH', path, 200, () => first.evaluate((input: HTMLInputElement) => {
+        input.click()
+        input.click()
+      }))
+      await page.waitForLoadState('networkidle')
+      expect(completes, '2度押しで送られた完了').toEqual([path])
+      await expect(page.locator('.p-toast-message-error')).toHaveCount(0)
+      expect(milestoneColumn(project.first, 'is_completed')).toBe('1')
+      const before = snapshot(project)
+      for (const title of [`途中の節目 ${RUN}`, `節目 ${RUN}`]) {
+        await expect(milestoneCheck(page, title)).toBeChecked()
+        await expect(milestoneCheck(page, title), '完了済みは押せない').toBeDisabled()
+        await milestoneCard(page, title).locator('.p-checkbox').click({ force: true })
+        await expect(milestoneCheck(page, title), '押しても外れて見えない').toBeChecked()
+      }
+      expect(completes, '完了済みを押したとき').toHaveLength(1)
+      expect(snapshot(project)).toBe(before)
+      await shot(page, `c1-${name}-${device}`)
+    })
+
+    test(`C-2 ${label} ${device} 変更できる人: 別の画面で先に完了されていたら、伝えて読み直し、チェックは DB と同じになる`, async ({ browser }) => {
+      const scope = type ? scopeOf(type) : null
+      const project = await seed(scope ? world.admin : world.member, scope)
+      const api = scope ? projectsApi(scope) : PERSONAL_PROJECTS
+      const path = `${api}/${project.id}/milestones/${project.first}/complete`
+      const page = await openPage(browser, scope ? world.admin : world.member, device)
+      await loadDetail(page, `${api}/${project.id}`, `${scope ? scope.page : '/my'}/projects/${project.id}`)
+      await page.waitForLoadState('networkidle')
+      await must(scope ? world.admin : world.member, 'PATCH', path)
+      await during(page, 'PATCH', path, 409, () => milestoneCheck(page, `途中の節目 ${RUN}`).click())
+      await expect(page.locator('.p-toast-message-error').first(), '失敗を伝える').toBeVisible()
+      await expect(milestoneCheck(page, `途中の節目 ${RUN}`)).toBeChecked()
+      await expect(milestoneCheck(page, `途中の節目 ${RUN}`)).toBeDisabled()
+      expect(milestoneColumn(project.first, 'is_completed')).toBe('1')
+      await shot(page, `c2-${name}-${device}`)
+    })
+  }
+
+  test(`C-3 ${device} 一般メンバー: マイルストーンが0件なら案内を出さない`, async ({ browser }) => {
+    for (const [, type] of SCOPES) {
+      const scope = scopeOf(type)
+      const { id, milestoneId } = await seedProject(world.admin, projectsApi(scope))
+      await must(world.admin, 'DELETE', `${projectsApi(scope)}/${id}/milestones/${milestoneId}`)
+      const page = await openPage(browser, world.member, device)
+      await loadDetail(page, `${projectsApi(scope)}/${id}`, `${scope.page}/projects/${id}`)
+      await page.waitForLoadState('networkidle')
+      await expect(page.getByRole('heading', { name: 'マイルストーン', exact: true })).toBeVisible()
+      await expect(page.getByTestId('milestone-complete-notice')).toHaveCount(0)
+      await shot(page, `c3-${type}-${device}`)
+    }
+  })
+
+  for (const [label, personal] of [['個人', true], ['チーム', false]] as const) {
+    test(`N-1 ${label} ${device}: マイルストーンの解除の通知を押すと、そのプロジェクトの詳細が開く`, async ({ browser }) => {
+      const actor = personal ? world.member : world.admin
+      const base = personal ? PERSONAL_PROJECTS : projectsApi(world.team)
+      const pathname = `${personal ? '/my' : world.team.page}/projects`
+      const project = await seed(actor, personal ? null : world.team)
+      await lockGate(actor, base, project)
+      const page = await openPage(browser, actor, device)
+      await loadDetail(page, `${base}/${project.id}`, `${pathname}/${project.id}`)
+      await page.getByTestId(`force-unlock-trigger-${project.second}`).click()
+      await page.getByTestId('force-unlock-reason-input').fill('通知の確認')
+      await during(page, 'PATCH', `${base}/${project.id}/milestones/${project.second}/force-unlock`, 200, () => page.getByTestId('force-unlock-submit').click())
+      const received = () => sql(`SELECT action_url FROM notifications WHERE user_id=${actor.id} AND source_type='MILESTONE' AND source_id=${project.second};`)
+      await expect.poll(received, { message: '通知の行き先' }).toBe(`${pathname}/${project.id}?milestone=${project.second}`)
+
+      await gotoAndHydrate(page, '/notifications')
+      // 新しい順に並ぶので、いま届いたものが先頭になる
+      const notice = page.getByText(`「次の節目 ${RUN}」が操作可能になりました`).first()
+      await expect(notice).toBeVisible()
+      await shot(page, `n1-list-${personal ? 'PERSONAL' : 'TEAM'}-${device}`)
+      await during(page, 'GET', `${base}/${project.id}`, 200, () => notice.click())
+      await expect(page).toHaveURL(`${FE}${pathname}/${project.id}?milestone=${project.second}`)
+      await expect(heading(page, project.title)).toBeVisible()
+      await expect(milestoneCard(page, `次の節目 ${RUN}`)).toBeVisible()
+      await shot(page, `n1-detail-${personal ? 'PERSONAL' : 'TEAM'}-${device}`)
+    })
+  }
+}
+
 // ── 2. 一般メンバー・サポーター・見られない人の画面 ─────────────────────
 
 for (const [label, type] of SCOPES) {
@@ -419,6 +529,7 @@ for (const [label, type] of SCOPES) {
             await milestoneCard(page, name).locator('.p-checkbox').click({ force: true })
           }
           if (type === 'TEAM') await expect(milestoneCard(page, `次の節目 ${RUN}`)).toContainText('ロック中')
+          await expectCompleteNotice(page)
           await expectNoSideScroll(page)
           await shot(page, `m1-${role}-detail-${type}-${device}`)
 
@@ -444,6 +555,7 @@ for (const [label, type] of SCOPES) {
         await expect(heading(page, open.title)).toBeVisible()
         await expectReadOnly(page)
         await expect(milestoneCheck(page, `途中の節目 ${RUN}`)).toBeDisabled()
+        await expectCompleteNotice(page)
         await expect(page.getByTestId('project-related-todos-denied')).toContainText('所属メンバーだけが見られます')
         await expect(page.locator('body')).not.toContainText('企画の仕事')
         await expectNoSideScroll(page)
