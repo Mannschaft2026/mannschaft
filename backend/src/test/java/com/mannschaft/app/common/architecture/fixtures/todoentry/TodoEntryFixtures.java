@@ -3,10 +3,14 @@ package com.mannschaft.app.common.architecture.fixtures.todoentry;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.entity.TodoEntity;
+import com.mannschaft.app.todo.policy.ProjectAction;
 import com.mannschaft.app.todo.policy.TodoAction;
+import com.mannschaft.app.todo.repository.ProjectRepository;
 import com.mannschaft.app.todo.repository.TodoRepository;
+import com.mannschaft.app.todo.security.ProjectAccessGuard;
 import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.todo.security.TodoEntry;
+import com.mannschaft.app.todo.service.ProjectService;
 import com.mannschaft.app.todo.service.TodoService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -99,6 +103,69 @@ public final class TodoEntryFixtures {
 
         public void read() {
             todoRepository.findById(1L);
+        }
+    }
+
+    /** 合格: プロジェクトの操作の名前を窓口に渡す。 */
+    @RestController
+    @RequestMapping("/fixtures/todo-entry/project-compliant")
+    public abstract static class CompliantProjectController {
+        private final ProjectAccessGuard guard;
+        private final ProjectService projectService;
+
+        protected CompliantProjectController(ProjectAccessGuard guard, ProjectService projectService) {
+            this.guard = guard;
+            this.projectService = projectService;
+        }
+
+        @DeleteMapping("/edit")
+        public void edit() {
+            guard.authorize(ProjectAction.EDIT, 1L, TodoScopeType.TEAM, 1L, 1L);
+            projectService.deleteProject(1L);
+        }
+
+        @GetMapping("/list")
+        public void list() {
+            guard.findViewableScopes(TodoScopeType.TEAM, 1L);
+        }
+    }
+
+    /** 不合格: 窓口を通らないプロジェクトの入口と、TODO の窓口だけを通るプロジェクトの入口。 */
+    @RestController
+    @RequestMapping("/fixtures/todo-entry/project-rogue")
+    public abstract static class RogueProjectController {
+        private final TodoAccessGuard todoGuard;
+        private final ProjectService projectService;
+
+        protected RogueProjectController(TodoAccessGuard todoGuard, ProjectService projectService) {
+            this.todoGuard = todoGuard;
+            this.projectService = projectService;
+        }
+
+        @DeleteMapping("/unauthorized")
+        public String unauthorized() {
+            projectService.deleteProject(1L);
+            return ProjectAction.EDIT.name();
+        }
+
+        @GetMapping("/wrong-window")
+        public void wrongWindow() {
+            todoGuard.authorizeScope(TodoAction.VIEW, TodoScopeType.TEAM, 1L, 1L);
+            projectService.getProject(1L);
+        }
+    }
+
+    /** 不合格: 窓口を通らずにプロジェクトを読む他機能。 */
+    public static class RogueProjectFeature {
+        private final ProjectRepository projectRepository;
+
+        public RogueProjectFeature(ProjectRepository projectRepository) {
+            this.projectRepository = projectRepository;
+        }
+
+        public Object read() {
+            Supplier<Object> title = () -> projectRepository.findByIdAndDeletedAtIsNull(1L);
+            return title.get();
         }
     }
 

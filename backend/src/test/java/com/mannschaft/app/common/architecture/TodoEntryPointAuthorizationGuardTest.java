@@ -32,7 +32,7 @@ import java.util.stream.Collectors;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * TODO の認可の番人（CMP-261230-1248。{@code docs/security/todo_access_policy_design.md} §3）。
+ * TODO とプロジェクトの認可の番人（CMP-261230-1248・CMP-261230-1946。{@code docs/security/todo_access_policy_design.md} §3）。
  *
  * <h2>止めるもの</h2>
  * <ol>
@@ -42,13 +42,17 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li><b>逆戻り</b>: 他機能が窓口を通らずに TODO の Service・Repository を呼ぶこと、TODO の処理が所属・ロール・担当者を
  *       自前で照合することを禁じる。例外は本クラスに理由付きで載せ、使われなくなった例外も不合格にする。{@code todo} の Service・Repository は
  *       コードから列挙するので、足したものは自動で対象になる。</li>
+ *   <li><b>プロジェクト・マイルストーンの逆戻り</b>（CMP-261230-1946。{@code docs/security/project_access_policy_design.md} §3）:
+ *       窓口 {@code ProjectAccessGuard} へ操作（{@code ProjectAction}）を渡さずにプロジェクトの処理を呼ぶ入口は、台帳に
+ *       何と書いても不合格。{@code todo} の内外を問わず、窓口を通らずにプロジェクトを読み書きするクラスは
+ *       {@link #PROJECT_EXEMPT} に理由付きで載せたものだけを認める。</li>
  *   <li><b>別スコープの参照</b>: TODO の親・プロジェクト・マイルストーンを、同じスコープのものかを照合せずに書くことを禁じる。</li>
  * </ol>
  *
  * <p>静的な検査なので、渡した操作が業務として正しいか・認可が処理より先かまでは分からない。それは実際に叩いて比べる
- * {@code TodoAccessPolicyMatrixIT} が確かめる。</p>
+ * {@code TodoAccessPolicyMatrixIT}・{@code ProjectAccessPolicyMatrixIT} が確かめる。</p>
  */
-@DisplayName("CMP-261230-1248 TODO の入口の認可の番人")
+@DisplayName("CMP-261230-1248・1946 TODO とプロジェクトの入口の認可の番人")
 @Tag(ArchUnitTestTag.ARCHUNIT)
 class TodoEntryPointAuthorizationGuardTest {
 
@@ -59,6 +63,39 @@ class TodoEntryPointAuthorizationGuardTest {
     private static final Set<String> AUTHORIZE_METHODS =
             Set.of("authorize", "findAuthorized", "authorizeScope", "filterAuthorized", "findViewableAssignedScopes");
 
+    private static final String PROJECT_ACTION = TODO + "policy.ProjectAction";
+    private static final String PROJECT_GUARD = TODO + "security.ProjectAccessGuard";
+    private static final String PROJECT_POLICY = TODO + "policy.ProjectAccessPolicy";
+    /** 台帳で、プロジェクトの操作に付ける接頭辞（TODO の操作と名前が重なるため）。 */
+    private static final String PROJECT_PREFIX = "PROJECT.";
+    private static final Set<String> PROJECT_AUTHORIZE_METHODS =
+            Set.of("authorize", "authorizeScope", "findViewableScopes", "findViewableVisibilities", "filterViewers");
+    /** 操作を引数に取らず、「見る」の可否で絞る窓口のメソッド。 */
+    private static final Set<String> VIEW_FILTER_METHODS = Set.of("findViewableAssignedScopes", "findViewableScopes",
+            "findViewableVisibilities", "filterViewers");
+    /** 判定と断り方を持つ場所。呼び出しをたどるときも、自前の照合を探すときも、この内側は見ない。 */
+    private static final Set<String> AUTHORIZATION_CORE = Set.of(GUARD, POLICY, PROJECT_GUARD, PROJECT_POLICY);
+
+    /** プロジェクト・マイルストーンを読み書きするもの。呼ぶ側は {@code ProjectAccessGuard} を通す。 */
+    private static final Set<String> PROJECT_DATA = Set.of(TODO + "service.ProjectService",
+            TODO + "service.MilestoneGateService", TODO + "repository.ProjectRepository",
+            TODO + "repository.ProjectMilestoneRepository");
+
+    /** 窓口なしでプロジェクト・マイルストーンを読み書きしてよいクラスと理由。 */
+    private static final Map<String, String> PROJECT_EXEMPT = Map.ofEntries(
+            Map.entry(TODO + "service.MilestoneGateService", "入口が認可した後に呼ぶ業務処理と、TODO の完了に伴う自動の開放"),
+            Map.entry(TODO + "controller.MyTeamProjectController", "集約の ProjectService#listTeamProjectsForUser が窓口に尋ねる"),
+            Map.entry(TODO + "controller.MyOrgProjectController", "集約の ProjectService#listOrgProjectsForUser が窓口に尋ねる"),
+            Map.entry(TODO + "batch.MilestoneReconciliationBatch", "進捗とロックの整合を直すバッチ（人の操作ではない）"),
+            Map.entry(TODO + "service.ProjectListLookupLoader", "見られるものに絞った後の一覧に、件数と名前を付けるだけ"),
+            Map.entry(TODO + "service.TodoService", "TODO の進捗の反映と、TODO に付けるマイルストーンの照合（人のプロジェクト操作ではない）"),
+            Map.entry(TODO + "service.TodoStatusService", "TODO の状態の変化に伴う進捗・ロックの反映（人のプロジェクト操作ではない）"),
+            Map.entry(GUARD, "TODO に指定するプロジェクトが同じスコープのものかの照合"),
+            Map.entry("com.mannschaft.app.shiftbudget.service.ShiftBudgetAllocationService",
+                    "予算を割り当てるプロジェクトが同じスコープのものかの照合。予算の管理者だけが使う別の権限"),
+            Map.entry("com.mannschaft.app.shiftbudget.service.TodoBudgetLinkService",
+                    "予算に紐付けるプロジェクトが同じスコープのものかの照合。予算の管理者だけが使う別の権限"));
+
     private static final Path REGISTRY = Path.of("src", "test", "resources", "todo_access", "entry_actions.tsv");
 
     /**
@@ -66,9 +103,9 @@ class TodoEntryPointAuthorizationGuardTest {
      * 含めてすべて「TODO を読み書きするもの」として扱う（一覧は {@link #todoDataClasses} がコードから求める）。
      */
     private static final Map<String, String> DATA_EXEMPT = Map.ofEntries(
-            Map.entry("service.ProjectService", "プロジェクトの操作（CMP-261230-1248 の対象外）"),
-            Map.entry("service.MilestoneGateService", "マイルストーンの操作（CMP-261230-1248 の対象外）"),
-            Map.entry("service.ShiftBudgetOptionProjectReadService", "シフト予算の選択肢に出すプロジェクトの閲覧"),
+            Map.entry("service.ProjectService", "プロジェクトの操作（PROJECT_DATA として見張る）"),
+            Map.entry("service.MilestoneGateService", "マイルストーンの操作（PROJECT_DATA として見張る）"),
+            Map.entry("service.ShiftBudgetOptionProjectReadService", "自分でプロジェクトの窓口に尋ねてから返す"),
             Map.entry("service.TodoStatusLabelService", "状態ラベルの定義（TODO への操作ではない）"),
             Map.entry("service.ShiftSlotTodoCreateService", "シフトの公開に伴うシステムの処理（利用者の操作ではない）"),
             Map.entry("service.ShiftSlotTodoCancelService", "シフトの割当解除に伴うシステムの処理（利用者の操作ではない）"),
@@ -76,8 +113,8 @@ class TodoEntryPointAuthorizationGuardTest {
             Map.entry("service.TodoDueQueryService", "自分で窓口に尋ねてから返す"),
             Map.entry("service.TodoTeamContentCapQueryService", "自分で窓口に尋ねてから返す"),
             Map.entry("service.TodoWriteLifecycleService", "チーム・組織の生存確認だけ（TODO を読み書きしない）"),
-            Map.entry("repository.ProjectRepository", "プロジェクトの表（CMP-261230-1248 の対象外）"),
-            Map.entry("repository.ProjectMilestoneRepository", "マイルストーンの表（CMP-261230-1248 の対象外）"),
+            Map.entry("repository.ProjectRepository", "プロジェクトの表（PROJECT_DATA として見張る）"),
+            Map.entry("repository.ProjectMilestoneRepository", "マイルストーンの表（PROJECT_DATA として見張る）"),
             Map.entry("repository.TodoStatusLabelRepository", "状態ラベルの定義の表"));
 
     /** TODO の親・プロジェクト・マイルストーンの列 → 書く前に通すべき照合。 */
@@ -108,10 +145,7 @@ class TodoEntryPointAuthorizationGuardTest {
 
     /** {@code todo} の中で、窓口以外が所属・ロール・担当者を照合してよいクラスと理由。 */
     private static final Map<String, String> SELF_CHECK_EXEMPT = Map.of(
-            TODO + "security.ProjectAccessGuard", "プロジェクトの権限（CMP-261230-1248 の対象外）",
             TODO + "service.TodoStatusLabelService", "状態ラベルの定義の権限（TODO への操作ではない）",
-            TODO + "controller.MilestoneGateController", "マイルストーンの権限（CMP-261230-1248 の対象外）",
-            TODO + "service.ShiftBudgetOptionProjectReadService", "シフト予算の選択肢に出すプロジェクトの閲覧（TODO への操作ではない）",
             TODO + "service.TodoAssigneeService", "二重登録を断るための照合（可否の判定ではない）",
             TODO + "service.TodoDueQueryService", "担当している TODO かの絞り込み（可否は窓口に尋ねる）");
 
@@ -144,6 +178,20 @@ class TodoEntryPointAuthorizationGuardTest {
         Set<String> violations = featureViolations(ProductionClasses.get());
         assertThat(violations).as("窓口を呼ばずに TODO の Service・Repository を使う他機能（例外は理由付きで登録したものだけ。"
                 + "余る例外も不合格）").containsExactlyInAnyOrderElementsOf(FEATURE_EXEMPT.keySet());
+    }
+
+    @Test
+    @DisplayName("プロジェクト・マイルストーンの処理を呼ぶ入口は、すべて操作の名前を窓口に渡す")
+    void プロジェクトの入口は操作の名前を渡す() {
+        assertThat(unnamedProjectEntries(ProductionClasses.get(), TODO + "controller."))
+                .as("ProjectAccessGuard へ操作を渡さずにプロジェクトの処理を呼ぶ入口（例外は無い）").isEmpty();
+    }
+
+    @Test
+    @DisplayName("窓口を通らずにプロジェクト・マイルストーンを読み書きするクラスは、理由を登録したものだけ")
+    void プロジェクトの処理は窓口を通る() {
+        assertThat(projectViolations(ProductionClasses.get())).as("ProjectAccessGuard を呼ばずに使うクラス（余る例外も不合格）")
+                .containsExactlyInAnyOrderElementsOf(PROJECT_EXEMPT.keySet());
     }
 
     @Test
@@ -194,6 +242,10 @@ class TodoEntryPointAuthorizationGuardTest {
             assertThat(entryActions(fixtures, TodoEntryFixtures.class.getName())).containsExactlyInAnyOrderEntriesOf(Map.of(
                     "TodoEntryFixtures$CompliantController#direct", "VIEW",
                     "TodoEntryFixtures$CompliantController#delegated", "EDIT",
+                    "TodoEntryFixtures$CompliantProjectController#edit", "PROJECT.EDIT",
+                    "TodoEntryFixtures$CompliantProjectController#list", "PROJECT.VIEW",
+                    "TodoEntryFixtures$RogueProjectController#unauthorized", "-",
+                    "TodoEntryFixtures$RogueProjectController#wrongWindow", "VIEW",
                     "TodoEntryFixtures$RogueController#unauthorized", "-",
                     "TodoEntryFixtures$RogueController#nameOnly", "-"));
         }
@@ -203,6 +255,22 @@ class TodoEntryPointAuthorizationGuardTest {
         void 窓口を通らない他機能を見つける() {
             assertThat(featureViolations(fixtures)).containsExactlyInAnyOrder(
                     TodoEntryFixtures.RogueFeature.class.getName(), TodoEntryFixtures.RogueController.class.getName());
+        }
+
+        @Test
+        @DisplayName("操作の名前を渡さない入口と、TODO の窓口だけを通るプロジェクトの入口を見つける")
+        void 操作の無いプロジェクトの入口を見つける() {
+            assertThat(unnamedProjectEntries(fixtures, TodoEntryFixtures.class.getName())).containsExactlyInAnyOrder(
+                    "TodoEntryFixtures$RogueProjectController#unauthorized",
+                    "TodoEntryFixtures$RogueProjectController#wrongWindow");
+        }
+
+        @Test
+        @DisplayName("窓口を通らずにプロジェクトを読み書きするクラス（ラムダの中を含む）を見つける")
+        void 窓口を通らないプロジェクトの処理を見つける() {
+            assertThat(projectViolations(fixtures)).containsExactlyInAnyOrder(
+                    TodoEntryFixtures.RogueProjectFeature.class.getName(),
+                    TodoEntryFixtures.RogueProjectController.class.getName());
         }
 
         @Test
@@ -251,23 +319,62 @@ class TodoEntryPointAuthorizationGuardTest {
         while (!queue.isEmpty()) {
             List<JavaAccess<?>> own = accesses.getOrDefault(queue.remove(), List.of());
             if (own.stream().anyMatch(TodoEntryPointAuthorizationGuardTest::isAuthorizeCall)) {
-                own.stream().filter(access -> access.getTargetOwner().getName().equals(ACTION))
-                        .map(access -> access.getTarget().getName())
-                        .filter(name -> name.equals(name.toUpperCase(java.util.Locale.ROOT))).forEach(actions::add);
-                if (own.stream().anyMatch(access -> isAuthorizeCall(access)
-                        && access.getTarget().getName().equals("findViewableAssignedScopes"))) {
-                    actions.add("VIEW");
-                }
+                addActions(own, ACTION, "", actions);
             }
+            if (own.stream().anyMatch(TodoEntryPointAuthorizationGuardTest::isProjectAuthorizeCall)) {
+                addActions(own, PROJECT_ACTION, PROJECT_PREFIX, actions);
+            }
+            own.stream().filter(access -> VIEW_FILTER_METHODS.contains(access.getTarget().getName())).forEach(access -> {
+                if (isAuthorizeCall(access)) {
+                    actions.add("VIEW");
+                } else if (isProjectAuthorizeCall(access)) {
+                    actions.add(PROJECT_PREFIX + "VIEW");
+                }
+            });
             for (JavaAccess<?> access : own) {
                 String owner = access.getTargetOwner().getName();
                 String key = owner + "#" + access.getTarget().getName();
-                if (!owner.equals(GUARD) && !owner.equals(POLICY) && accesses.containsKey(key) && visited.add(key)) {
+                if (!AUTHORIZATION_CORE.contains(owner) && accesses.containsKey(key) && visited.add(key)) {
                     queue.add(key);
                 }
             }
         }
         return actions;
+    }
+
+    /** そのメソッドが触れている操作の列挙値を集める。 */
+    private static void addActions(List<JavaAccess<?>> own, String actionType, String prefix, Set<String> actions) {
+        own.stream().filter(access -> access.getTargetOwner().getName().equals(actionType))
+                .map(access -> access.getTarget().getName())
+                .filter(name -> name.equals(name.toUpperCase(java.util.Locale.ROOT)))
+                .forEach(name -> actions.add(prefix + name));
+    }
+
+    /** プロジェクトの処理を直接呼ぶのに、プロジェクトの操作を窓口へ渡していない入口。 */
+    static Set<String> unnamedProjectEntries(JavaClasses classes, String classNamePrefix) {
+        Map<String, List<JavaAccess<?>>> accesses = accessesByMethod(classes);
+        Set<String> usesProject = accesses.entrySet().stream()
+                .filter(entry -> entry.getValue().stream()
+                        .anyMatch(access -> PROJECT_DATA.contains(access.getTargetOwner().getName())))
+                .map(entry -> entry.getKey().substring(entry.getKey().lastIndexOf('.') + 1)).collect(Collectors.toSet());
+        return entryActions(classes, classNamePrefix).entrySet().stream()
+                .filter(entry -> usesProject.contains(entry.getKey()) && !entry.getValue().contains(PROJECT_PREFIX))
+                .map(Map.Entry::getKey).collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    /** 窓口を呼ばずにプロジェクト・マイルストーンを読み書きするクラス（{@code todo} の内外を問わない）。 */
+    static Set<String> projectViolations(JavaClasses classes) {
+        Set<String> violations = new TreeSet<>();
+        for (JavaClass javaClass : classes) {
+            Set<JavaAccess<?>> own = javaClass.getAccessesFromSelf();
+            if (own.stream().anyMatch(access -> PROJECT_DATA.contains(access.getTargetOwner().getName())
+                            && !access.getTargetOwner().equals(javaClass))
+                    && own.stream().noneMatch(TodoEntryPointAuthorizationGuardTest::isProjectAuthorizeCall)
+                    && !javaClass.getName().equals(PROJECT_GUARD)) {
+                violations.add(javaClass.getName());
+            }
+        }
+        return violations;
     }
 
     /** 窓口を呼ばずに TODO の Service・Repository を使う、{@code todo} の外の最上位クラス。 */
@@ -335,7 +442,7 @@ class TodoEntryPointAuthorizationGuardTest {
     static Set<String> selfCheckViolations(Iterable<JavaClass> classes) {
         Set<String> violations = new TreeSet<>();
         for (JavaClass javaClass : classes) {
-            if (javaClass.getName().equals(GUARD) || javaClass.getName().equals(POLICY)) {
+            if (AUTHORIZATION_CORE.contains(javaClass.getName())) {
                 continue;
             }
             boolean checks = javaClass.getMethodCallsFromSelf().stream().anyMatch(call ->
@@ -351,6 +458,11 @@ class TodoEntryPointAuthorizationGuardTest {
 
     private static boolean isAuthorizeCall(JavaAccess<?> access) {
         return access.getTargetOwner().getName().equals(GUARD) && AUTHORIZE_METHODS.contains(access.getTarget().getName());
+    }
+
+    private static boolean isProjectAuthorizeCall(JavaAccess<?> access) {
+        return access.getTargetOwner().getName().equals(PROJECT_GUARD)
+                && PROJECT_AUTHORIZE_METHODS.contains(access.getTarget().getName());
     }
 
     /** メソッドごとの、自分が行うアクセス（ラムダの中は外側のメソッドのものとして数える）。 */
