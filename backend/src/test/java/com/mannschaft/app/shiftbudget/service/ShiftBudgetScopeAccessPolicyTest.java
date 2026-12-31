@@ -29,8 +29,6 @@ class ShiftBudgetScopeAccessPolicyTest {
     void 他組織または未所属はBUDGET_VIEWを拒否する() {
         given(scopeContentAccessGate.canAccessScopeContent(USER_ID, ORGANIZATION_ID, "ORGANIZATION"))
                 .willReturn(false);
-        given(accessControlService.hasPermission(USER_ID, ORGANIZATION_ID, "ORGANIZATION", "BUDGET_VIEW"))
-                .willReturn(true);
 
         var policy = new ShiftBudgetScopeAccessPolicy(accessControlService, scopeContentAccessGate);
 
