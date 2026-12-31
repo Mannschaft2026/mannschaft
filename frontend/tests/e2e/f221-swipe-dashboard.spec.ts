@@ -735,6 +735,10 @@ for (const locale of ['ja', 'de']) {
 
 for (const width of [360, 390, 1024]) {
   test(`INSIGHT-I6-DOTS: ${width}pxで下部ドットを44pxの領域で操作できる`, async ({ page }, testInfo) => {
+    // Nuxt 4 の開発用警告バッジと下部ドットが狭幅で重ならないよう、バッジの配置設定を使う。
+    await page.addInitScript(() => localStorage.setItem('my-bad:overlay:dock', 'top-left'))
+    const pageErrors: Error[] = []
+    page.on('pageerror', error => pageErrors.push(error))
     await page.setViewportSize({ width, height: 900 })
     await loginAsMember(page)
     await mockDashboardApis(page, { withSlug: true })
@@ -781,6 +785,7 @@ for (const width of [360, 390, 1024]) {
       expect(await visual.evaluate(element => getComputedStyle(element).borderRadius)).toBe('9999px')
     }
     await testInfo.attach(`dot-visuals-${width}`, { body: JSON.stringify({ width, visuals }), contentType: 'application/json' })
+    expect(pageErrors).toEqual([])
   })
 }
 
