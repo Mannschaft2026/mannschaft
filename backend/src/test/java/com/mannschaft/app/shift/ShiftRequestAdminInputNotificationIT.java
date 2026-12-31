@@ -74,6 +74,8 @@ class ShiftRequestAdminInputNotificationIT extends AbstractMySqlIntegrationTest 
     private Long adminId;
     private Long memberId;
     private Long member2Id;
+    /** MANAGE_SHIFTS 付きの DEPUTY_ADMIN（CMP-261229-1304 M-3: 権限あり副部長の管理者入力の通知）。 */
+    private Long deputyWithId;
     private Long scheduleId;
 
     @BeforeEach
@@ -85,10 +87,13 @@ class ShiftRequestAdminInputNotificationIT extends AbstractMySqlIntegrationTest 
             adminId = insertUser("ai-admin-" + sfx + "@example.com", "管理 太郎");
             memberId = insertUser("ai-member-" + sfx + "@example.com", "メンバー 花子");
             member2Id = insertUser("ai-member2-" + sfx + "@example.com", "メンバー 次郎");
-            for (Long uid : List.of(adminId, memberId, member2Id)) {
+            deputyWithId = insertUser("ai-deputy-" + sfx + "@example.com", "副部長 三郎");
+            for (Long uid : List.of(adminId, memberId, member2Id, deputyWithId)) {
                 MembershipTestHelper.insertMembership(em, uid, ScopeType.TEAM, teamId, RoleKind.MEMBER);
             }
             MembershipTestHelper.insertUserRole(em, adminId, "ADMIN", teamId, null);
+            MembershipTestHelper.insertUserRole(em, deputyWithId, "DEPUTY_ADMIN", teamId, null);
+            MembershipTestHelper.grantTeamDeputyPermission(em, deputyWithId, teamId, "MANAGE_SHIFTS");
             scheduleId = scheduleRepository.save(ShiftScheduleEntity.builder()
                     .teamId(teamId)
                     .title("管理者入力通知 " + sfx)
@@ -139,6 +144,26 @@ class ShiftRequestAdminInputNotificationIT extends AbstractMySqlIntegrationTest 
     }
 
     @Test
+    @DisplayName("CMP-261229-1304（M-3）: 権限あり副部長の変更・削除も、それぞれの文言で持ち主にだけ通知され、本文に操作者名を含む")
+    void 権限あり副部長の変更と削除も持ち主に通知() throws Exception {
+        Long requestId = insertSelfRequest(memberId);
+
+        setAuth(deputyWithId);
+        mockMvc.perform(patch("/api/v1/shifts/requests/{id}", requestId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("preference", "ABSOLUTE_REST"))))
+                .andExpect(status().isOk());
+        assertRecipients(requestId, List.of(memberId));
+        assertThat(column("title", requestId, memberId)).isEqualTo("管理者があなたのシフト希望を変更しました");
+        assertThat(column("body", requestId, memberId)).contains("副部長 三郎");
+
+        mockMvc.perform(delete("/api/v1/shifts/requests/{id}", requestId)).andExpect(status().isNoContent());
+        await().atMost(10, TimeUnit.SECONDS).untilAsserted(() ->
+                assertThat(titles(requestId, memberId)).contains("管理者があなたのシフト希望を削除しました"));
+        assertThat(recipients(requestId)).containsOnly(memberId);
+    }
+
+    @Test
     @DisplayName("本人の更新・拒否された操作では通知されない")
     void 本人の更新と拒否は通知しない() throws Exception {
         Long requestId = insertSelfRequest(memberId);
@@ -149,11 +174,12 @@ class ShiftRequestAdminInputNotificationIT extends AbstractMySqlIntegrationTest 
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("preference", "AVAILABLE"))))
                 .andExpect(status().isConflict());
+        // CMP-261229-1304: 他人の希望を閲覧できない一般メンバーの変更は、不在の希望と同一の 404（拒否なので通知は無い）。
         setAuth(member2Id);
         mockMvc.perform(patch("/api/v1/shifts/requests/{id}", requestId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("preference", "AVAILABLE"))))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
 
         await().during(2, TimeUnit.SECONDS).atMost(4, TimeUnit.SECONDS).untilAsserted(() ->
                 assertThat(recipients(requestId)).isEmpty());
