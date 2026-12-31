@@ -16,6 +16,10 @@ dayjs.extend(timezone)
 
 type ConfirmableNotificationFixture = NotificationResponse & { isConfirmed?: boolean | null }
 
+// ベルの件数だけは NotificationBell と共有するので、テストから観測できる ref を返す。
+const sharedState = (key: string, init: () => unknown) =>
+  key === 'badge:notifCount' ? mocks.badge : ref(init())
+
 const mocks = vi.hoisted(() => ({
   authStore: {
     user: { id: 42, timezone: 'Asia/Tokyo' } as { id: number; timezone: string } | null,
@@ -26,8 +30,10 @@ const mocks = vi.hoisted(() => ({
     markAsRead: vi.fn(),
     markAsUnread: vi.fn(),
     markAllAsRead: vi.fn(),
-    snooze: vi.fn(),
+    getUnreadCount: vi.fn(),
   },
+  inboxApi: { snooze: vi.fn() },
+  badge: { value: 0 },
   confirmableApi: {
     confirmNotification: vi.fn(),
     confirmPersonalNotification: vi.fn(),
@@ -42,6 +48,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('~/composables/useNotificationApi', () => ({
   useNotificationApi: () => mocks.notificationApi,
+}))
+vi.mock('~/composables/useInboxApi', () => ({
+  useInboxApi: () => mocks.inboxApi,
 }))
 vi.mock('~/composables/useConfirmableNotificationApi', () => ({
   useConfirmableNotificationApi: () => mocks.confirmableApi,
@@ -69,7 +78,7 @@ vi.mock('nuxt/app', async () => {
   return {
     ...actual,
     useRouter: () => ({ push: mocks.routerPush }),
-    useState: (_key: string, init: () => unknown) => ref(init()),
+    useState: (key: string, init: () => unknown) => sharedState(key, init),
   }
 })
 vi.mock('#app/composables/router', async () => {
@@ -80,7 +89,7 @@ vi.mock('#app/composables/router', async () => {
 vi.mock('#app/composables/state', async () => {
   const actual =
     await vi.importActual<typeof import('#app/composables/state')>('#app/composables/state')
-  return { ...actual, useState: (_key: string, init: () => unknown) => ref(init()) }
+  return { ...actual, useState: (key: string, init: () => unknown) => sharedState(key, init) }
 })
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: mocks.toastAdd }) }))
 
@@ -89,8 +98,9 @@ vi.mock('#imports', () => ({
   watch,
   onMounted,
   onUnmounted,
-  useState: (_key: string, init: () => unknown) => ref(init()),
+  useState: (key: string, init: () => unknown) => sharedState(key, init),
   useNotificationApi: () => mocks.notificationApi,
+  useInboxApi: () => mocks.inboxApi,
   useConfirmableNotificationApi: () => mocks.confirmableApi,
   useEmergencyClosureApi: () => ({ confirmClosure: mocks.confirmClosure }),
   useErrorReport: () => ({ captureQuiet: mocks.captureQuiet }),
@@ -195,7 +205,9 @@ describe('N3–N5: 通知一覧のリアルタイム取得境界', () => {
     mocks.notificationApi.markAsRead.mockResolvedValue(undefined)
     mocks.confirmableApi.confirmNotification.mockResolvedValue(undefined)
     mocks.notificationApi.markAllAsRead.mockResolvedValue(undefined)
-    mocks.notificationApi.snooze.mockReset().mockResolvedValue(undefined)
+    mocks.inboxApi.snooze.mockReset().mockResolvedValue(undefined)
+    mocks.notificationApi.getUnreadCount.mockReset().mockResolvedValue({ data: { unreadCount: 4 } })
+    mocks.badge = ref(5)
   })
 
   it('N3: 空一覧でも受信後に正規APIを再取得し、新しい通知を表示する', async () => {
@@ -437,7 +449,7 @@ describe('N3–N5: 通知一覧のリアルタイム取得境界', () => {
     // PrimeVue Menuへ渡された公開modelから、実際のプリセットcommandを実行する。
     wrapper.getComponent(stubs.Menu).props('model')[0].command()
     await flushPromises()
-    expect(mocks.notificationApi.snooze).toHaveBeenCalledWith(1, expect.any(String))
+    expect(mocks.inboxApi.snooze).toHaveBeenCalledWith('NOTIFICATION', 1, expect.any(String))
     expect(mocks.toastAdd).toHaveBeenCalledWith(
       expect.objectContaining({ summary: 'inbox.action.snoozed' }),
     )
@@ -463,7 +475,7 @@ describe('N3–N5: 通知一覧のリアルタイム取得境界', () => {
           completeOld = resolve
         }),
     )
-    mocks.notificationApi.snooze.mockImplementationOnce(
+    mocks.inboxApi.snooze.mockImplementationOnce(
       () =>
         new Promise<void>((_resolve, reject) => {
           rejectSnooze = reject
@@ -473,7 +485,7 @@ describe('N3–N5: 通知一覧のリアルタイム取得境界', () => {
     expect(mocks.notificationApi.getNotifications).toHaveBeenCalledTimes(2)
     wrapper.getComponent(stubs.Menu).props('model')[0].command()
     await flushPromises()
-    expect(mocks.notificationApi.snooze).toHaveBeenCalledWith(1, expect.any(String))
+    expect(mocks.inboxApi.snooze).toHaveBeenCalledWith('NOTIFICATION', 1, expect.any(String))
     wrapper.getComponent(stubs.SelectButton).vm.$emit('update:modelValue', 'unread')
     await flushPromises()
     rejectSnooze(new Error('fixture snooze failure'))
@@ -491,6 +503,67 @@ describe('N3–N5: 通知一覧のリアルタイム取得境界', () => {
       isRead: false,
     })
     expect(mocks.showError).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('AC-13: スヌーズすると受信箱の API を呼び、行を消し、ベルの件数と一覧を取り直す', async () => {
+    const wrapper = await mountList(liveRow(1))
+    mocks.notificationApi.getNotifications.mockResolvedValueOnce(
+      listResponse([liveRow(1), liveRow(2)]),
+    )
+    await receiveNotification(2)
+    expect(wrapper.find('[data-notification-id="1"]').exists()).toBe(true)
+    // 1 枚に畳まれる相手（リマインドの通知など）も BE が隠すので、一覧も取り直す
+    mocks.notificationApi.getNotifications.mockResolvedValue(listResponse([liveRow(3)]))
+
+    wrapper.getComponent(stubs.Menu).props('model')[0].command()
+    await flushPromises()
+
+    expect(mocks.inboxApi.snooze).toHaveBeenCalledExactlyOnceWith(
+      'NOTIFICATION',
+      1,
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+    )
+    expect(wrapper.find('[data-notification-id="1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-notification-id="2"]').exists()).toBe(false)
+    expect(wrapper.find('[data-notification-id="3"]').exists()).toBe(true)
+    expect(mocks.notificationApi.getUnreadCount).toHaveBeenCalledTimes(1)
+    expect(mocks.badge.value).toBe(4)
+    wrapper.unmount()
+  })
+
+  it('AC-13: スヌーズに失敗したら行を元の位置へ戻し、ベルの件数は変えない', async () => {
+    const wrapper = await mountList(liveRow(1))
+    mocks.notificationApi.getNotifications.mockResolvedValue(
+      listResponse([liveRow(1), liveRow(2)]),
+    )
+    await receiveNotification(2)
+    mocks.inboxApi.snooze.mockRejectedValueOnce(new Error('fixture snooze failure'))
+
+    wrapper.getComponent(stubs.Menu).props('model')[0].command()
+    await flushPromises()
+
+    expect(mocks.showError).toHaveBeenCalledWith('inbox.action.snoozeFailed')
+    expect(
+      wrapper.findAll('[data-notification-id]').map((row) => row.attributes('data-notification-id')),
+    ).toEqual(['1', '2'])
+    expect(mocks.notificationApi.getUnreadCount).not.toHaveBeenCalled()
+    expect(mocks.badge.value).toBe(5)
+    wrapper.unmount()
+  })
+
+  it('AC-13: ベルの件数の取り直しに失敗しても、スヌーズの成功は取り消さない', async () => {
+    const wrapper = await mountList(liveRow(1))
+    await flushPromises()
+    mocks.notificationApi.getNotifications.mockResolvedValue(listResponse([]))
+    mocks.notificationApi.getUnreadCount.mockRejectedValueOnce(new Error('fixture count failure'))
+
+    wrapper.getComponent(stubs.Menu).props('model')[0].command()
+    await flushPromises()
+
+    expect(wrapper.find('[data-notification-id="1"]').exists()).toBe(false)
+    expect(mocks.showError).not.toHaveBeenCalled()
+    expect(mocks.captureQuiet).toHaveBeenCalled()
     wrapper.unmount()
   })
 
