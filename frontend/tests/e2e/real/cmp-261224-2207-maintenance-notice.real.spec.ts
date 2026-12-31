@@ -141,13 +141,49 @@ test('予定の時刻になると、運営が何もしなくても閲覧のみ�
   const id = await createSchedule(`E2E${RUN}-自動`, 'READ_ONLY', after(MINUTE), 2 * MINUTE)
   const { context, page } = await openAs(browser, 'MEMBER')
   await goto(page, '/dashboard')
+  // 開いたままの管理画面も、読み直さずに追いつく
+  const admin = await openAs(browser, 'SYSADMIN')
+  await goto(admin.page, '/admin/maintenance')
+  const card = admin.page.getByTestId('maintenance-current-mode')
+  const row = admin.page.getByRole('row').filter({ hasText: `E2E${RUN}-自動` })
+  await expect(card).toContainText('通常')
   // 切替の1分間隔＋反映の5秒＋画面の見直しの60秒
   await expect(page.getByTestId('maintenance-read-only-banner')).toBeVisible({ timeout: 5 * MINUTE })
   expect(await statusOf(id)).toBe('ACTIVE')
   const write = await page.request.put(`${API}/api/v1/users/me/profile`, { data: {} })
   expect(write.status()).toBe(503)
+  await expect(card).toContainText('読み取り専用', { timeout: 70_000 })
+  await expect(row).toContainText('実施中')
+
+  // 断られたパスワード再設定を「送信しました」と見せない
+  const guest = await browser.newContext({ baseURL: FE, storageState: { cookies: [], origins: [] }, locale: 'ja-JP' })
+  const forgot = await guest.newPage()
+  await goto(forgot, '/forgot-password')
+  await forgot.locator('#email').fill('nobody@example.com')
+  const [refused] = await Promise.all([
+    forgot.waitForResponse((r) => r.url().includes('/auth/password-reset/request') && r.request().method() === 'POST'),
+    forgot.locator('button[type="submit"]').click(),
+  ])
+  expect(refused.status()).toBe(503)
+  await expect(forgot.getByText('現在は閲覧のみ可能です。保存や変更はメンテナンスの終了後にお試しください')).toBeVisible()
+  await expect(forgot.locator('#email')).toHaveValue('nobody@example.com')
+  await guest.close()
+
   await expect(page.getByTestId('maintenance-read-only-banner')).toHaveCount(0, { timeout: 6 * MINUTE })
   expect(await statusOf(id)).toBe('COMPLETED')
   await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(card).toContainText('通常', { timeout: 70_000 })
+  await expect(row).toContainText('完了')
+  await admin.context.close()
+  await context.close()
+})
+
+test('完全メンテナンス中に開けない管理画面は、停止中のためだと示す', async ({ browser }) => {
+  const { context, page } = await openAs(browser, 'SYSADMIN')
+  await asOperator('put', '/api/v1/system-admin/maintenance-mode', { mode: 'MAINTENANCE' })
+  await page.waitForTimeout(6_000) // 各サーバーへの反映（最大5秒）
+  await page.goto(`${FE}/admin/moderation`)
+  await expect(page.getByTestId('error-page-title')).toHaveText('メンテナンス中です')
+  await expect(page.getByTestId('error-page-description')).toHaveText('運営の操作を除き、現在サービスを利用できません。')
   await context.close()
 })
