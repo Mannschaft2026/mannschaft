@@ -109,8 +109,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *
  * <p>実 JWT・実 Security フィルタ・実 Facade/Service・Testcontainers MySQL を通す。fixture はテスト TX 内で作って rollback する
  * （チーム行だけは独立した照会が読むので先に commit し、後で消す）。rollback するので AFTER_COMMIT の通知は起きない。
- * 管理者入力の通知は、その元になる {@link ShiftRequestAdminInputEvent} の発行を {@link RecordApplicationEvents} で数えて代える
- * （commit して実際の通知行まで見るのは {@code ShiftRequestAdminInputNotificationIT}）。</p>
+ * 通知は AFTER_COMMIT のため、この IT では {@link ShiftRequestAdminInputEvent} の発行件数（{@link RecordApplicationEvents}）で代え、
+ * 実際の通知行は {@code ShiftRequestAdminInputNotificationIT} で見る（{@code notifications} テーブルは読まない。
+ * 読んでも常に 0 で何も確かめないため。番人 {@code TransactionalTestNotificationObservationGuardTest}）。</p>
  */
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE, addFilters = true)
 @Transactional
@@ -988,8 +989,6 @@ class ShiftRequestUpdateDeleteConcealmentContractIT extends AbstractMySqlIntegra
                 + "(SELECT id FROM shift_schedules WHERE team_id IN (:tid, :pid)) ORDER BY id"));
         result.put("shift_requests_total", String.valueOf(scalar("SELECT COUNT(*) FROM shift_requests")));
         result.put("audit_logs_total", String.valueOf(scalar("SELECT COUNT(*) FROM audit_logs")));
-        result.put("admin_input_notifications", String.valueOf(scalar(
-                "SELECT COUNT(*) FROM notifications WHERE notification_type = 'SHIFT_REQUEST_ADMIN_INPUT'")));
         result.put("admin_input_events", String.valueOf(applicationEvents.stream(ShiftRequestAdminInputEvent.class).count()));
         return result;
     }
