@@ -6,6 +6,7 @@ import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
 import com.mannschaft.app.gdpr.service.AccountPurgeCompletionService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -35,8 +36,22 @@ class BillingPurgeEventListenerTest {
     @Mock private BillingContractService billingContractService;
     @Mock private BillingPaymentGateway billingPaymentGateway;
     @Mock private AccountPurgeCompletionService accountPurgeCompletionService;
+    @Mock private CampaignPreStartCancelService campaignPreStartCancelService;
 
     @InjectMocks private BillingPurgeEventListener listener;
+
+    @BeforeEach
+    void campaignCancellationConfirmed() {
+        org.mockito.Mockito.lenient().when(campaignPreStartCancelService.cancelUserSchedulesForPurge(any())).thenReturn(true);
+    }
+
+    @Test
+    void キャンペーン停止未確認ならpurge成功にしない() {
+        given(campaignPreStartCancelService.cancelUserSchedulesForPurge(9L)).willReturn(false);
+        listener.onAccountPurged(new AccountPurgedEvent(9L, "hash"));
+        verifyNoInteractions(billingContractService, billingPaymentGateway, accountPurgeCompletionService);
+        assertThat(listener.retryPurge(9L)).isFalse();
+    }
 
     @Test
     @DisplayName("AC-45: purge 確定で DB 全解約（サービス委譲）＋有償契約の Stripe サブスク即時解約")

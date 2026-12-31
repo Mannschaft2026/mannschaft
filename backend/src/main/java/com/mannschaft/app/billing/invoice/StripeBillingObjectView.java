@@ -72,7 +72,19 @@ public final class StripeBillingObjectView {
             Long periodStartEpochSec,
             Long periodEndEpochSec,
             boolean comparableNumbersPresent,
-            boolean subscriptionItem) {
+            boolean subscriptionItem,
+            String taxRateRef,
+            String productRef) {
+        public InvoiceLineView(String id, String description, BigDecimal quantity, long amount,
+                long discountAmount, long taxAmount, boolean taxInclusive, boolean proration,
+                Integer taxRateBasisPoints, String taxName, String priceRef,
+                Long periodStartEpochSec, Long periodEndEpochSec, boolean comparableNumbersPresent,
+                boolean subscriptionItem) {
+            this(id, description, quantity, amount, discountAmount, taxAmount, taxInclusive, proration,
+                    taxRateBasisPoints, taxName, priceRef, periodStartEpochSec, periodEndEpochSec,
+                    comparableNumbersPresent, subscriptionItem, null, null);
+        }
+
         public InvoiceLineView(String id, String description, BigDecimal quantity, long amount,
                 long discountAmount, long taxAmount, boolean taxInclusive, boolean proration,
                 Integer taxRateBasisPoints, String taxName, String priceRef,

@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -62,4 +63,20 @@ public interface AdminMaintenanceScheduleRepository extends JpaRepository<Mainte
                      s.startsAt, s.id
             """)
     List<Long> findDueIds(@Param("now") LocalDateTime now);
+
+    /**
+     * 事前通知を送る回があるかもしれない、開始前の SCHEDULED の予定。
+     *
+     * @param registeredSince この時刻以降に登録した予定は、登録時の回の候補
+     * @param startsUntil     開始がこの時刻以前の予定は、24時間前・1時間前の回の候補
+     */
+    @Query("""
+            SELECT s FROM AdminMaintenanceScheduleEntity s
+            WHERE s.status = com.mannschaft.app.admin.MaintenanceStatus.SCHEDULED AND s.startsAt > :now
+              AND (s.registeredNoticeBaseAt >= :registeredSince OR s.startsAt <= :startsUntil)
+            ORDER BY s.startsAt, s.id
+            """)
+    List<MaintenanceScheduleEntity> findNoticeCandidates(@Param("now") LocalDateTime now,
+                                                        @Param("registeredSince") Instant registeredSince,
+                                                        @Param("startsUntil") LocalDateTime startsUntil);
 }
