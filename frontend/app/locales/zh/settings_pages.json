@@ -20,6 +20,11 @@
       "token_reuse": "检测到令牌重复使用",
       "device_changed": "检测到设备变更",
       "new_device": "新设备登录",
+      "webauthn_registered": "已注册 WebAuthn 凭据",
+      "webauthn_removed": "已删除 WebAuthn 凭据",
+      "reauth_succeeded": "身份验证成功",
+      "reauth_failed": "身份验证失败",
+      "same_device_reconnected": "同一设备重新连接",
       "from": "开始日期",
       "to": "结束日期",
       "clear": "清除"

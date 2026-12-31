@@ -190,11 +190,25 @@ class ChatChannelAccessGuardTest {
         }
 
         @Test
-        @DisplayName("境界: メンバーシップ非依存種別（VILLAGE_LOBBY）は素通しし、メンバー照会もしない")
-        void 村ロビーは素通しする() {
+        @DisplayName("異常系: 村ロビー非メンバーは不在と同一の CHANNEL_NOT_FOUND")
+        void 村ロビー非メンバーは不在と同一() {
             ChatChannelEntity lobby = channel(ChannelType.VILLAGE_LOBBY, null, null);
+            UUID villageId = UUID.randomUUID();
+            ReflectionTestUtils.setField(lobby, "villageId", villageId);
+            given(postingIdentityService.isUserVillageMember(villageId, USER_ID)).willReturn(false);
 
-            assertThatCode(() -> guard.requireChannelMembership(lobby, USER_ID)).doesNotThrowAnyException();
+            assertDenied(() -> guard.requireChannelMembership(lobby, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
+            verifyNoInteractions(memberRepository);
+        }
+
+        @Test
+        @DisplayName("異常系: イベント非参加者は不在と同一の CHANNEL_NOT_FOUND")
+        void イベント非参加者は不在と同一() {
+            ChatChannelEntity event = channel(ChannelType.EVENT_CHAT, null, null);
+            ReflectionTestUtils.setField(event, "sourceId", 77L);
+            given(eventScopeAccessGuard.isEventScopeMember(USER_ID, 77L)).willReturn(false);
+
+            assertDenied(() -> guard.requireChannelMembership(event, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
             verifyNoInteractions(memberRepository);
         }
 
