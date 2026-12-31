@@ -33,6 +33,7 @@ mockNuxtImport('useRoute', () => () => ({ params: { id: '91' } }))
 mockNuxtImport('useTeamStore', () => () => ({
   myTeams: [{ id: 1, role: 'ADMIN' }],
   fetchMyTeams: vi.fn(async () => {}),
+  fetchMyTeamsShared: async () => ({ ok: true }),
 }))
 mockNuxtImport('useShiftApi', () => () => ({
   getSchedule,

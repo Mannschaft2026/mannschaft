@@ -21,6 +21,7 @@ const teamStore = {
     return [{ id: 1, role }]
   },
   fetchMyTeams: vi.fn(async () => {}),
+  fetchMyTeamsShared: async () => ({ ok: true }),
 }
 
 // 出し分けの判定本体は useShiftPermission（app/composables/useShiftPermission.spec.ts で真理値表を検証済み）。
