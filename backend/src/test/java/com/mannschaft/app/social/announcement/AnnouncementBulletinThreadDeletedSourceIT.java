@@ -715,21 +715,35 @@ class AnnouncementBulletinThreadDeletedSourceIT extends AbstractMySqlIntegration
         @DisplayName("G AC-1138-11 受信箱の一覧取得: 同じスコープで掲示板の告知が1件と20件で SQL 本数（全体・bulletin_threads）が同じ")
         void 受信箱の一覧取得は件数に比例しない() {
             orgFeed(orgThread().getId(), AnnouncementVisibility.MEMBERS_AND_ABOVE, null, null);
-            countInboxFetch(1);
-            int[] one = countInboxFetch(1);
+            countInboxFetch("OM", 1);
+            int[] one = countInboxFetch("OM", 1);
             for (int i = 0; i < 19; i++) {
                 orgFeed(orgThread().getId(), AnnouncementVisibility.MEMBERS_AND_ABOVE, null, null);
             }
-            int[] twenty = countInboxFetch(20);
+            int[] twenty = countInboxFetch("OM", 20);
             assertThat(twenty[0]).as("全体 1件: %d 本 / 20件: %d 本", one[0], twenty[0]).isEqualTo(one[0]);
             assertThat(twenty[1]).as("bulletin_threads 1件: %d 本 / 20件: %d 本", one[1], twenty[1]).isEqualTo(one[1]);
         }
 
-        /** OM の受信箱を1回取得し、{全体, bulletin_threads} の本数を返す。 */
-        private int[] countInboxFetch(int expected) {
+        @Test
+        @DisplayName("G AC-1138-11 受信箱の一覧取得（T1M・チーム所属のスコープ）: 掲示板のチーム告知が1件と20件で SQL 本数（全体・bulletin_threads）が同じ")
+        void 受信箱の一覧取得はチーム所属でも件数に比例しない() {
+            teamFeed(teamThread().getId(), AnnouncementVisibility.MEMBERS_AND_ABOVE);
+            countInboxFetch("T1M", 1);
+            int[] one = countInboxFetch("T1M", 1);
+            for (int i = 0; i < 19; i++) {
+                teamFeed(teamThread().getId(), AnnouncementVisibility.MEMBERS_AND_ABOVE);
+            }
+            int[] twenty = countInboxFetch("T1M", 20);
+            assertThat(twenty[0]).as("全体 1件: %d 本 / 20件: %d 本", one[0], twenty[0]).isEqualTo(one[0]);
+            assertThat(twenty[1]).as("bulletin_threads 1件: %d 本 / 20件: %d 本", one[1], twenty[1]).isEqualTo(one[1]);
+        }
+
+        /** 指定の閲覧者の受信箱を1回取得し、{全体, bulletin_threads} の本数を返す。 */
+        private int[] countInboxFetch(String who, int expected) {
             flushAndClear();
             SqlIntentCounter.reset();
-            int size = inboxAdapter.fetch(people.get("OM"), 50).size();
+            int size = inboxAdapter.fetch(people.get(who), 50).size();
             int total = SqlIntentCounter.totalCount();
             int bulletin = SqlIntentCounter.intentCount("bulletin_threads");
             assertThat(size).as("前提: 告知が全件受信箱に出る").isEqualTo(expected);
