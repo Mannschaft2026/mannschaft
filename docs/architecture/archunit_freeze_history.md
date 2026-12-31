@@ -1204,3 +1204,13 @@ D-3T は 6 行削除、D-5・D-3 は 2 行ずつの付け替え（行数の増�
 偵察の一覧（`out22.txt`）とは、凍結キーの単純名表示への射影で全件一致した（入れ子クラスの表記が `$` の binary name になる 4 件は表示の差で、同じメソッド）。既存 7 ストア・その上限・UUID は変更していない。
 
 番人の走査の除外（マスター裁可済み 2026-12-29）: `MonthlyCloseCorrectionBoundaryArchTest` 試練15 と `ShiftBudgetClosePeriodArchTest` 試練133a・133b の凍結ストア走査から、第 8 ストア `51f34aa5-95b9-401b-a9fb-a3413dafa0ac` の 1 本だけを除外した（認可の入口の負債は、締めのクラスに凍結させないことを見張る境界の負債と種類が違うため。今後増えるストアは走査に入る）。
+
+## 2026-12-31 CMP-261230-0622 アルバム詳細の公開範囲の判定を取引の中の `canView` に置き換えたことによる削除
+
+ID を受ける入口の公開範囲の判定を、取引の外の門（`GalleryAlbumAccessGuard`。拒否の監査はここで残る）と、取引の中の監査を書かない `ContentVisibilityChecker#canView` の2段にした。`PhotoAlbumService#getAlbum` は取引の中で `assertCanView` を呼ばなくなり、監査の Repository へ届かない。
+
+| ストア | クラス・メソッド | 依存先 Repository | 変更 |
+|---|---|---|---|
+| D-3T（296295dd） | `PhotoAlbumService.getAlbum` | `auth.repository.AuditLogRepository`（1） | 削除（違反の解消） |
+
+追加・付け替えは 0、refreeze はしない。

@@ -27,7 +27,7 @@ import java.util.List;
  * <ul>
  *   <li>{@link AlbumVisibility#ALL_MEMBERS} → {@link StandardVisibility#SCOPE_AFFILIATED}</li>
  *   <li>{@link AlbumVisibility#SUPPORTERS_AND_ABOVE} → {@link StandardVisibility#SUPPORTERS_AND_ABOVE}</li>
- *   <li>{@link AlbumVisibility#ADMIN_ONLY} → {@link StandardVisibility#ADMINS_AND_ABOVE}</li>
+ *   <li>{@link AlbumVisibility#ADMIN_ONLY} → {@link StandardVisibility#DEPUTY_ADMINS_AND_ABOVE}</li>
  * </ul>
  *
  * <p><strong>status × visibility 合成</strong>:

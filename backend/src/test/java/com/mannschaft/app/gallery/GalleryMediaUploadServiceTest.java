@@ -15,6 +15,7 @@ import com.mannschaft.app.gallery.dto.MediaUploadUrlResponse;
 import com.mannschaft.app.gallery.entity.PhotoAlbumEntity;
 import com.mannschaft.app.gallery.repository.PhotoAlbumRepository;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
+import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.gallery.service.GalleryMediaUploadService;
 import com.mannschaft.app.gallery.service.GalleryStorageAcl;
 import com.mannschaft.app.gallery.service.PhotoAlbumService;
@@ -50,6 +51,7 @@ class GalleryMediaUploadServiceTest {
 
     @Mock private R2StorageService r2StorageService;
     @Mock private PhotoAlbumRepository albumRepository;
+    @Mock private com.mannschaft.app.gallery.repository.PhotoRepository photoRepository;
     @Mock private GalleryMapper galleryMapper;
     @Mock private StorageQuotaService storageQuotaService;
     /** F00 Phase E-5: ContentVisibilityChecker モック追加。 */
@@ -73,13 +75,16 @@ class GalleryMediaUploadServiceTest {
     @BeforeEach
     void setUp() {
         albumService = new PhotoAlbumService(albumRepository, galleryMapper, contentVisibilityChecker,
-                accessControlService, membershipBatchQueryService);
+                accessControlService, membershipBatchQueryService, photoRepository);
+        // 公開範囲の判定は通る前提（見られない場合は GalleryAlbumVisibilityContractIT が実 DB で確かめる）
+        org.mockito.Mockito.lenient()
+                .when(contentVisibilityChecker.canView(eq(ReferenceType.PHOTO_ALBUM), anyLong(), anyLong()))
+                .thenReturn(true);
         service = new GalleryMediaUploadService(r2StorageService, albumService, storageQuotaService,
                 accessControlService, scopeContentAccessGate,
                 new GalleryStorageAcl(storageAccessService, storageAclService), storageAclService);
         // 認可根治戦役 Wave3-B5: 本テストは「アップロード可否」以外（R2Key形式/MIME検証/クォータ）に
-        // 主眼があるため、ADMIN 相当として扱い認可チェックを通過させる（lenient: 非対応MIME系テストは
-        // validateContentType が先に例外を投げるため本スタブへ到達しない）。
+        // 主眼があるため、ADMIN 相当として扱い認可チェックを通過させる（lenient: 認可の前に終わるテストがある）。
         org.mockito.Mockito.lenient()
                 .when(accessControlService.isAdminOrAbove(anyLong(), anyLong(), anyString()))
                 .thenReturn(true);

@@ -15,10 +15,12 @@ import com.mannschaft.app.gallery.dto.CreateAlbumRequest;
 import com.mannschaft.app.gallery.dto.UpdateAlbumRequest;
 import com.mannschaft.app.gallery.entity.PhotoAlbumEntity;
 import com.mannschaft.app.gallery.repository.PhotoAlbumRepository;
+import com.mannschaft.app.gallery.repository.PhotoRepository;
 import lombok.RequiredArgsConstructor;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +38,10 @@ import org.springframework.transaction.annotation.Transactional;
  * {@link PhotoAlbumVisibilityResolver}（Phase D-β 実装済み）が
  * {@link AlbumVisibility} → {@link com.mannschaft.app.common.visibility.StandardVisibility} を
  * 変換し、呼び出し元ユーザーのメンバーシップに基づいてフィルタリングする。</p>
+ *
+ * <p><b>CMP-261230-0622</b>: アルバム・写真の ID を受ける操作は、入口の門（{@link GalleryAlbumAccessGuard}）に加え、
+ * 取引の中でも {@link #findViewableAlbum} / {@link #lockViewableAlbum} で公開範囲を判定する。見られないアルバムは
+ * 存在しないものと同じ 404。在籍・権限・DL可否・投稿可否の判定はその後に行う。</p>
  */
 @Slf4j
 @Service
@@ -51,6 +57,8 @@ public class PhotoAlbumService {
     private final AccessControlService accessControlService;
     /** CMP-028 Phase B: 可視レベル解決に用いる F00 メンバーシップ照会サービス。 */
     private final com.mannschaft.app.common.visibility.MembershipBatchQueryService membershipBatchQueryService;
+    /** 表紙に指定された写真がこのアルバムのものかを確かめる。 */
+    private final PhotoRepository photoRepository;
 
     /**
      * アルバム一覧をページング取得する。
@@ -145,13 +153,11 @@ public class PhotoAlbumService {
     /**
      * アルバム詳細を取得する。
      *
-     * <p><b>F00 Phase E-5</b>: {@link ContentVisibilityChecker#assertCanView(ReferenceType, Long, Long)}
-     * 経由で可視性チェックを行う。閲覧不可の場合は {@link com.mannschaft.app.common.BusinessException} をスローする。</p>
+     * <p>閲覧不可・不在はどちらも {@link GalleryErrorCode#ALBUM_NOT_FOUND}（{@link #findViewableAlbum}）。</p>
      */
     public AlbumResponse getAlbum(Long albumId) {
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
-        contentVisibilityChecker.assertCanView(ReferenceType.PHOTO_ALBUM, albumId, viewerUserId);
-        PhotoAlbumEntity entity = findAlbumOrThrow(albumId);
+        PhotoAlbumEntity entity = findViewableAlbum(albumId, viewerUserId, GalleryErrorCode.ALBUM_NOT_FOUND);
         return galleryMapper.toAlbumResponse(entity);
     }
 
@@ -198,13 +204,16 @@ public class PhotoAlbumService {
      * <p><b>認可根治戦役 Wave3-B5</b>: entity 由来 scope（teamId/organizationId）の
      * ADMIN/DEPUTY_ADMIN のみ更新可。id 指定エンドポイント（scope が path に無い）のため、
      * scope は必ず entity 側から解決する（digest 等の既存 ID-only ドメインと同じ手本）。</p>
+     *
+     * <p>表紙（{@code coverPhotoId}）はこのアルバムの写真だけを受け付ける。null は表紙を外す。</p>
      */
     @Transactional
     public AlbumResponse updateAlbum(Long albumId, Long userId, UpdateAlbumRequest request) {
-        PhotoAlbumEntity entity = lockAlbumOrThrow(albumId);
+        PhotoAlbumEntity entity = lockViewableAlbum(albumId, userId, GalleryErrorCode.ALBUM_NOT_FOUND);
         accessControlService.checkAdminOrAbove(userId,
                 resolveScopeId(entity.getTeamId(), entity.getOrganizationId()),
                 resolveScopeType(entity.getTeamId()));
+        requireCoverOfAlbum(albumId, request.getCoverPhotoId());
 
         AlbumVisibility visibility = request.getVisibility() != null
                 ? EnumInputParser.parse(AlbumVisibility.class, request.getVisibility(), "visibility") : entity.getVisibility();
@@ -228,7 +237,7 @@ public class PhotoAlbumService {
      */
     @Transactional
     public void deleteAlbum(Long albumId, Long userId) {
-        PhotoAlbumEntity entity = lockAlbumOrThrow(albumId);
+        PhotoAlbumEntity entity = lockViewableAlbum(albumId, userId, GalleryErrorCode.ALBUM_NOT_FOUND);
         accessControlService.checkAdminOrAbove(userId,
                 resolveScopeId(entity.getTeamId(), entity.getOrganizationId()),
                 resolveScopeType(entity.getTeamId()));
@@ -238,17 +247,40 @@ public class PhotoAlbumService {
     }
 
     /**
-     * アルバムエンティティを取得する。存在しない場合は例外をスローする。
+     * 見られるアルバムを取得する。存在しない場合と閲覧者が見られない場合は、同じ {@code notFound} を投げる。
+     *
+     * <p>取引の中の正の判定。例外を投げない {@link ContentVisibilityChecker#canView} で判定する
+     * （{@code assertCanView} は監査を書くため取引の中から呼ばない。監査は入口の門が残す）。</p>
+     *
+     * @param notFound アルバム ID の入口は GALLERY_001、写真 ID の入口は GALLERY_002
      */
-    PhotoAlbumEntity findAlbumOrThrow(Long albumId) {
-        return albumRepository.findById(albumId)
-                .orElseThrow(() -> new BusinessException(GalleryErrorCode.ALBUM_NOT_FOUND));
+    PhotoAlbumEntity findViewableAlbum(Long albumId, Long userId, GalleryErrorCode notFound) {
+        return requireViewable(albumRepository.findById(albumId), albumId, userId, notFound);
     }
 
-    /** アルバムの行をロックして取得する。枚数を変える処理と、行全体を書き戻す処理が使う。 */
-    PhotoAlbumEntity lockAlbumOrThrow(Long albumId) {
-        return albumRepository.findByIdForUpdate(albumId)
-                .orElseThrow(() -> new BusinessException(GalleryErrorCode.ALBUM_NOT_FOUND));
+    /**
+     * {@link #findViewableAlbum} の行ロック版。枚数を変える処理と、行全体を書き戻す処理が使う。
+     * 公開範囲はロックの後に判定し、待っている間に確定した変更を反映する。
+     */
+    PhotoAlbumEntity lockViewableAlbum(Long albumId, Long userId, GalleryErrorCode notFound) {
+        return requireViewable(albumRepository.findByIdForUpdate(albumId), albumId, userId, notFound);
+    }
+
+    private PhotoAlbumEntity requireViewable(Optional<PhotoAlbumEntity> album, Long albumId, Long userId,
+                                             GalleryErrorCode notFound) {
+        return album
+                .filter(found -> contentVisibilityChecker.canView(ReferenceType.PHOTO_ALBUM, albumId, userId))
+                .orElseThrow(() -> new BusinessException(notFound));
+    }
+
+    /** 表紙の写真がこのアルバムのものでなければ、存在しない写真と同じ 404。null は対象外。 */
+    private void requireCoverOfAlbum(Long albumId, Long coverPhotoId) {
+        if (coverPhotoId == null) {
+            return;
+        }
+        if (!photoRepository.findAlbumIdById(coverPhotoId).filter(albumId::equals).isPresent()) {
+            throw new BusinessException(GalleryErrorCode.PHOTO_NOT_FOUND);
+        }
     }
 
     /**
