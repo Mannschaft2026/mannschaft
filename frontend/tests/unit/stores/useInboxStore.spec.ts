@@ -1107,7 +1107,7 @@ describe('useInboxStore', () => {
 
     /** 件数 total のサーバー。gate に入れた約束が済むまで一覧の応答を止める（中身は応答する時点のもの）。 */
     function serve(total: number) {
-      const server = { items: rows(...Array.from({ length: total }, (_, i) => i + 1)), gates: [] as Promise<void>[] }
+      const server = { items: rows(...Array.from({ length: total }, (_, i) => i + 1)), gates: [] as Promise<unknown>[] }
       apiMock.getInbox.mockImplementation(async ({ page, size }: { page: number; size: number }) => {
         await server.gates.shift()
         return {
@@ -1138,20 +1138,20 @@ describe('useInboxStore', () => {
       const server = serve(100)
       const store = await loaded(3)
       const archive = deferred<unknown>()
-      const list = deferred<void>()
+      const list = deferred<undefined>()
       apiMock.archive.mockReturnValueOnce(archive.promise)
 
       const archiving = store.archive('NOTIFICATION', 1)
       server.gates.push(list.promise)
       const filtering = store.setPriorityFilter(['NORMAL'])
       if (when === '一覧の取得後') {
-        list.resolve()
+        list.resolve(undefined)
         await filtering
       }
       server.items = server.items.filter((i) => i.sourceId !== 1)
       archive.resolve({})
       await archiving
-      list.resolve()
+      list.resolve(undefined)
       await filtering
       await flushPromises()
 
@@ -1162,7 +1162,7 @@ describe('useInboxStore', () => {
     it('補充の応答前にフィルタを変えたら、補充の応答を捨てる', async () => {
       const server = serve(100)
       const store = await loaded(3)
-      const refill = deferred<void>()
+      const refill = deferred<undefined>()
       server.gates.push(refill.promise)
       apiMock.archive.mockImplementationOnce(async () => {
         server.items = server.items.filter((i) => i.sourceId !== 1)
@@ -1170,7 +1170,7 @@ describe('useInboxStore', () => {
 
       await store.archive('NOTIFICATION', 1)
       await store.setPriorityFilter(['NORMAL'])
-      refill.resolve()
+      refill.resolve(undefined)
       await flushPromises()
 
       expect(store.items).toHaveLength(20)
@@ -1180,8 +1180,8 @@ describe('useInboxStore', () => {
     it('「もっと読む」の取得中に保管しても、ページの境目が抜けない', async () => {
       const server = serve(60)
       const store = await loaded(1)
-      const more = deferred<void>()
-      const next = deferred<void>()
+      const more = deferred<undefined>()
+      const next = deferred<undefined>()
       server.gates.push(more.promise, next.promise)
       apiMock.archive.mockImplementationOnce(async () => {
         server.items = server.items.filter((i) => i.sourceId !== 1)
@@ -1189,9 +1189,9 @@ describe('useInboxStore', () => {
 
       const loadingMore = store.fetchMore()
       await store.archive('NOTIFICATION', 1)
-      more.resolve()
+      more.resolve(undefined)
       await flushPromises()
-      next.resolve()
+      next.resolve(undefined)
       await loadingMore
       await flushPromises()
 
