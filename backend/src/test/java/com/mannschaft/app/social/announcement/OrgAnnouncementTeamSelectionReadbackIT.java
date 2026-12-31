@@ -3,12 +3,18 @@ package com.mannschaft.app.social.announcement;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.bulletin.TargetType;
+import com.mannschaft.app.bulletin.entity.BulletinAttachmentEntity;
 import com.mannschaft.app.bulletin.entity.BulletinThreadEntity;
 import com.mannschaft.app.cms.PostStatus;
 import com.mannschaft.app.cms.PostType;
 import com.mannschaft.app.cms.Visibility;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.storage.acl.StorageAclEntity;
+import com.mannschaft.app.common.storage.acl.StorageAclMode;
+import com.mannschaft.app.common.storage.acl.StorageAclScopeType;
+import com.mannschaft.app.common.storage.acl.StorageAclStatus;
 import com.mannschaft.app.dashboard.dto.TeamDashboardResponse;
 import com.mannschaft.app.dashboard.service.DashboardService;
 import com.mannschaft.app.membership.domain.RoleKind;
@@ -57,6 +63,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /**
  * CMP-261231-1134（CMP-261020-1559 から分離）試練: 「チームを選ぶ」の 2 番目以降の宛先チームを、
  * Matcher を通るすべての経路で取りこぼさないこと・広がりすぎないこと（陣立て書 PR-B の AC-B1・B2・B2q・B2r・B6・B6m・B8）。
+ * あわせて、②が T3 へ新しく起こす露出・押し出しを新旧で比較できる形で記録する（AC-B2d・B8d・B8・B8f・B8s。
+ * Codex 検分 1134 の差し戻し対応。事項7・11 の材料）。
  *
  * <p><b>なぜ既存の IT で拾えなかったか</b>: 既存の IT は告知を {@code em.persist} した直後、同じ永続化文脈のまま観測する。
  * 文脈に残った Entity の {@code targetTeamIds} は Java が書いた空白なしの {@code [1,3]} なので、旧 Matcher の正規表現でも一致する。
@@ -221,19 +229,24 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
             assertThat(singleReadStatus(feed, "M2")).isEqualTo(404);
         }
 
+        /**
+         * 入口の拒否を、告知の判定とは独立に検査する（Codex 検分 1134 指摘4）。T2 だけの人は T3 に在籍しないので、
+         * {@code DashboardService#getTeamDashboard} 冒頭の共通の門 {@code checkScopeContentAccess}
+         * （{@code DashboardService.java:474-477} → {@code ScopeContentAccessGate#checkScopeContentAccess} の
+         * {@code isMember} 偽）で 403 {@code COMMON_002} になる。正常応答・別の例外・別のコードはすべて失敗にする
+         * （告知一覧が空で通ってしまう抜け道を塞ぐ）。陽性対照として、同じ告知が T3 の MEMBER の T3 の応答には出ることも主張する。
+         */
         @Test
-        @DisplayName("T2 だけの人が T3 のダッシュボードを直打ちしても、MEMBERS 告知は出ない（入口で拒否されるか、一覧に無い）")
-        void t2OnlyOpeningT3DashboardDoesNotSeeMembersFeed() {
+        @DisplayName("T2 だけの人が T3 のダッシュボードを直打ちすると、入口で 403 COMMON_002（応答が返らない。陽性対照: T3 の MEMBER には同じ告知が出る）")
+        void t2OnlyOpeningT3DashboardIsDeniedAtEntry() {
             AnnouncementFeedEntity feed = bulletinFeed(AnnouncementVisibility.MEMBERS_AND_ABOVE, t1, t3);
+            assertThat(teamNotice("M3", t3, feed.getId())).as("陽性対照: T3 の MEMBER の T3 の応答には出る").isPresent();
             flushAndClear();
-            TeamDashboardResponse response;
-            try {
-                response = dashboardService.getTeamDashboard(people.get("M2"), t3, "WEEK");
-            } catch (BusinessException denied) {
-                return;
-            }
-            List<Map<String, Object>> items = response.getTeamNotices() == null ? List.of() : response.getTeamNotices();
-            assertThat(items).noneMatch(i -> ((Number) i.get("id")).longValue() == feed.getId());
+
+            assertThatThrownBy(() -> dashboardService.getTeamDashboard(people.get("M2"), t3, "WEEK"))
+                    .as("T2 だけの人の T3 のダッシュボード")
+                    .isExactlyInstanceOf(BusinessException.class)
+                    .satisfies(e -> assertThat(((BusinessException) e).getErrorCode().getCode()).isEqualTo("COMMON_002"));
         }
 
         @ParameterizedTest(name = "告知={0}")
@@ -570,6 +583,556 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
         assertThat(teamNotice("M3", t3, feed.getId())).isEmpty();
     }
 
+    // ═════════════════════ AC-B2d 告知と元コンテンツの資格が違う組み合わせ（ダッシュボードの返却項目。H2・指摘1） ═════════════════════
+
+    /**
+     * T3 の閲覧者（直属なし）について、ダッシュボードの返却項目（id・title_cache・source_type・source_id・excerpt_cache・
+     * access_state）とプレビューを組み合わせて記録・主張する（陣立て書 AC-B2d の表。Codex 検分 1134 指摘1）。
+     *
+     * <p>ダッシュボードは告知自身の課金（{@code ContentGateType.ANNOUNCEMENT}）だけを評価し、元ブログの個別の可視性・課金を
+     * 評価しない（{@code DashboardService.java:1119-1146}）。告知が FULL なら {@code source_type}・{@code source_id}・
+     * {@code excerpt_cache} を返す（{@code :1072-1085}）。修正後は T3 が [t1,t3] の 2 番目として新しく一致するので、
+     * <b>元記事の資格で読めない T3 の者に、これらの項目が新しく返る</b>。これは②が T3 へ新たに広げる露出で、根治は S7
+     * （事項11）。本 IT はその実測値を「キーがある／値が null／非空」の区別で固定する（{@link #fields}）。S7 で是正されたら、
+     * ここの「露出の記録」の期待を反転させること（期待を緩めて通さない）。</p>
+     *
+     * <p>新旧の比較: 各ケースで、DB から読み戻した保存値（{@code [t1, t3]}）が旧照合（{@link #legacyTeamSelected}。
+     * 35b89408 の {@code teamSelected} の再現）では T3 に一致しないことを前提として主張する。つまり修正前の T3 の
+     * ダッシュボードにはこの告知の項目が1つも無い（修正を一時的に戻した実行の記録は scratchpad/b/ に残す）。</p>
+     */
+    @Nested
+    @DisplayName("AC-B2d 告知×元ブログの資格差（T3・直属なし）: ダッシュボードの返却項目とプレビュー")
+    class B2dSourceEligibility {
+
+        @Test
+        @DisplayName("PUBLIC 告知×会員限定記事・T3 の SUPPORTER: プレビュー 404。ダッシュボードには【露出の記録】source_type・source_id・非空の excerpt_cache が FULL で新しく返る（S7）")
+        void publicFeedOverMembersBlogForSupporter() throws Exception {
+            BlogPostEntity post = saveBlog(Visibility.MEMBERS_AND_ABOVE);
+            AnnouncementFeedEntity feed = saveFeed(AnnouncementSourceType.BLOG_POST, post.getId(), author,
+                    AnnouncementVisibility.PUBLIC, teams(t1, t3));
+            assertLegacyMissesT3(feed);
+
+            Observed o = observe("PUBLIC×会員限定/S3", feed, "S3");
+            assertThat(o.preview()).as("プレビュー（AC-ALIC1-B03 と同じ）").isEqualTo("404");
+            assertExposedFull(o, feed, post.getId());
+        }
+
+        @ParameterizedTest(name = "元記事={0} 閲覧者={1}")
+        @org.junit.jupiter.params.provider.CsvSource({"PRIVATE, M3", "PRIVATE, A3", "ADMINS_AND_ABOVE, M3",
+                "ADMINS_AND_ABOVE, A3"})
+        @DisplayName("PUBLIC 告知×PRIVATE／管理者限定記事・T3 の MEMBER・ADMIN: 委任でもプレビュー 404。ダッシュボードには【露出の記録】元の ID・抜粋が FULL で新しく返る（S7）")
+        void publicFeedOverPrivateOrAdminBlog(String blogVisibility, String who) throws Exception {
+            BlogPostEntity post = saveBlog(Visibility.valueOf(blogVisibility));
+            AnnouncementFeedEntity feed = saveFeed(AnnouncementSourceType.BLOG_POST, post.getId(), author,
+                    AnnouncementVisibility.PUBLIC, teams(t1, t3));
+            assertLegacyMissesT3(feed);
+
+            Observed o = observe("PUBLIC×" + blogVisibility + "/" + who, feed, who);
+            assertThat(o.preview()).as("プレビュー（AC-ALIC1-B04 と同じ）").isEqualTo("404");
+            assertExposedFull(o, feed, post.getId());
+        }
+
+        @Test
+        @DisplayName("告知 FULL×元ブログ HIDDEN・T3 の MEMBER: プレビュー 404（C05）。ダッシュボードには【露出の記録】元の ID・抜粋が FULL で新しく返る（S7）")
+        void fullFeedOverHiddenBlog() throws Exception {
+            BlogPostEntity post = saveBlog(Visibility.MEMBERS_AND_ABOVE);
+            AnnouncementFeedEntity feed = saveFeed(AnnouncementSourceType.BLOG_POST, post.getId(), author,
+                    AnnouncementVisibility.MEMBERS_AND_ABOVE, teams(t1, t3));
+            String beforeGate = observePreview(feed, "M3");
+            addOrgGate("POST", post.getId(), true);
+            assertLegacyMissesT3(feed);
+
+            Observed o = observe("FULL×HIDDEN/M3（課金前のプレビュー=" + beforeGate + "）", feed, "M3");
+            assertThat(beforeGate).as("陽性対照: 課金を掛ける前は委任 200").isEqualTo("委");
+            assertThat(o.preview()).as("元ブログ HIDDEN のプレビュー").isEqualTo("404");
+            assertExposedFull(o, feed, post.getId());
+        }
+
+        @Test
+        @DisplayName("告知 FULL×元ブログ LOCKED・T3 の MEMBER: プレビューは LOCKED で本文・ID・URL が null（C04）。ダッシュボードには【露出の記録】元の ID・抜粋が FULL で新しく返る（S7）")
+        void fullFeedOverLockedBlog() throws Exception {
+            BlogPostEntity post = saveBlog(Visibility.CUSTOM);
+            addOrgGate("POST", post.getId(), false);
+            AnnouncementFeedEntity feed = saveFeed(AnnouncementSourceType.BLOG_POST, post.getId(), author,
+                    AnnouncementVisibility.MEMBERS_AND_ABOVE, teams(t1, t3));
+            assertLegacyMissesT3(feed);
+
+            Observed o = observe("FULL×LOCKED/M3", feed, "M3");
+            assertThat(o.preview()).as("プレビュー").isEqualTo("200(LOCKED)");
+            assertLockedPreviewHidesSource(o.previewData());
+            assertExposedFull(o, feed, post.getId());
+        }
+
+        @Test
+        @DisplayName("告知 LOCKED・T3 のチーム ADMIN: プレビューは LOCKED（組織の課金を素通ししない C08）。ダッシュボードは access_state=LOCKED で source_*・excerpt・target_audience のキーが無い（露出なし）")
+        void lockedFeedForTeamAdmin() throws Exception {
+            BlogPostEntity post = saveBlog(Visibility.MEMBERS_AND_ABOVE);
+            AnnouncementFeedEntity feed = saveFeed(AnnouncementSourceType.BLOG_POST, post.getId(), author,
+                    AnnouncementVisibility.MEMBERS_AND_ABOVE, teams(t1, t3));
+            addOrgGate("ANNOUNCEMENT", feed.getId(), false);
+            assertLegacyMissesT3(feed);
+
+            Observed o = observe("LOCKED/A3", feed, "A3");
+            assertThat(o.preview()).as("プレビュー").isEqualTo("200(LOCKED)");
+            assertLockedPreviewHidesSource(o.previewData());
+            assertThat(o.fields()).as("T3 の ADMIN のダッシュボードに出る（access_state=LOCKED）")
+                    .containsEntry("id", "値:" + feed.getId())
+                    .containsEntry("title_cache", "非空")
+                    .containsEntry("access_state", "値:LOCKED")
+                    .containsEntry("source_type", "キーなし")
+                    .containsEntry("source_id", "キーなし")
+                    .containsEntry("excerpt_cache", "キーなし")
+                    .containsEntry("target_audience", "キーなし");
+        }
+
+        /**
+         * 組織直属 SUPPORTER 兼 T3 MEMBER（T1 には所属しない。第6回 H1）。直属の宛先資格と委任資格 Qa は独立に算出され
+         * （{@code OrgAnnouncementAudienceAccess.java:113-119}）、直属経路が既知の拒否なら委任経路を試す
+         * （{@code AnnouncementPreviewService.java:94-108}）。AC-ALIC1-B01/B02 のグループ宛てを [t1,t3] のチーム指定に置き換えた版。
+         */
+        @Test
+        @DisplayName("組織直属 SUPPORTER 兼 T3 MEMBER: SUPPORTERS 告知×会員限定ブログは委任で 200（sourceUrl=null・attachments=[]。修正前は 404）、SUPPORTERS 告知×掲示板は直属経路で 200・添付ありのまま。ダッシュボードの返却項目も記録する")
+        void orgSupporterAndT3Member() throws Exception {
+            Long u = teamPerson("os3m", t3, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, u, ScopeType.ORGANIZATION, orgX, RoleKind.SUPPORTER);
+            people.put("OS_M3", u);
+            BlogPostEntity post = saveBlog(Visibility.MEMBERS_AND_ABOVE);
+            AnnouncementFeedEntity blog = saveFeed(AnnouncementSourceType.BLOG_POST, post.getId(), author,
+                    AnnouncementVisibility.SUPPORTERS_AND_ABOVE, teams(t1, t3));
+            BulletinThreadEntity thread = orgThread(author);
+            saveThreadAttachment(thread);
+            AnnouncementFeedEntity bulletin = saveFeed(AnnouncementSourceType.BULLETIN_THREAD, thread.getId(), author,
+                    AnnouncementVisibility.SUPPORTERS_AND_ABOVE, teams(t1, t3));
+            assertLegacyMissesT3(blog);
+            assertLegacyMissesT3(bulletin);
+
+            Observed b = observe("OS兼T3M/SUPPORTERS×会員限定", blog, "OS_M3");
+            Observed d = observe("OS兼T3M/SUPPORTERS×掲示板", bulletin, "OS_M3");
+            assertThat(b.preview()).as("SUPPORTERS×会員限定ブログ（Qa が新しく成り立つ）").isEqualTo("委");
+            assertThat(d.preview()).as("掲示板は直属経路（sourceUrl あり）のまま").isEqualTo("直");
+            assertThat(d.previewData().path("attachments").size()).as("直属経路の添付の取得は維持").isEqualTo(1);
+            assertExposedFull(b, blog, post.getId());
+            assertExposedFull(d, bulletin, thread.getId());
+        }
+
+        private record Observed(String label, String preview, JsonNode previewData, Map<String, String> fields) { }
+
+        /** プレビューと T3 のダッシュボードの返却項目を観測し、主張の前に RECORD 行へ書く（修正を戻した実行でも記録を残す）。 */
+        private Observed observe(String label, AnnouncementFeedEntity feed, String who) throws Exception {
+            String summary = observePreview(feed, who);
+            MvcResult result = preview(feed, who).andReturn();
+            JsonNode data = objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
+            Optional<Map<String, Object>> item = teamNotice(who, t3, feed.getId());
+            Map<String, String> f = item.map(OrgAnnouncementTeamSelectionReadbackIT::fields)
+                    .orElseGet(() -> Map.of("掲載", "なし"));
+            System.out.println("AC-B2d RECORD " + label + " feed=" + feed.getId() + " プレビュー=" + summary
+                    + " ダッシュボード(T3)=" + f);
+            return new Observed(label, summary, data, f);
+        }
+
+        /** 告知 FULL の項目として元の種別・ID・非空の抜粋が返ったこと（露出の記録）を区別付きで主張する。 */
+        private void assertExposedFull(Observed o, AnnouncementFeedEntity feed, Long sourceId) {
+            assertThat(o.fields()).as(o.label() + "（T3 のダッシュボード）")
+                    .containsEntry("id", "値:" + feed.getId())
+                    .containsEntry("title_cache", "非空")
+                    .containsEntry("access_state", "値:FULL")
+                    .containsEntry("source_type", "値:" + feed.getSourceType().name())
+                    .containsEntry("source_id", "値:" + sourceId)
+                    .containsEntry("excerpt_cache", "非空")
+                    // チームのダッシュボードには宛先の記録を出さない（キーはあるが値は null）
+                    .containsEntry("target_audience", "null");
+        }
+
+        private void assertLockedPreviewHidesSource(JsonNode data) {
+            assertThat(data.path("accessState").asText()).isEqualTo("LOCKED");
+            assertThat(data.path("sourceId").isNull()).as("プレビューの sourceId は null").isTrue();
+            assertThat(data.path("sourceUrl").isNull()).as("プレビューの sourceUrl は null").isTrue();
+            assertThat(data.path("blogPost").isNull()).as("プレビューの本文は null").isTrue();
+        }
+    }
+
+    // ═════════════════════ AC-B8d 正式に削除した通常の掲示板（H3・指摘2） ═════════════════════
+
+    /**
+     * 正式の削除操作 {@code BulletinThreadService#deleteThread}（{@code softDelete}）で元スレッドを消した同じ告知 ID について、
+     * T3 の閲覧者でダッシュボード・プレビュー・単件の既読・read-batch を確かめる（陣立て書 AC-B8d。SQL の
+     * {@code source_deleted_at} 直書きの試験 {@link #b8_existingExclusionsStillApply} とは別条件）。
+     *
+     * <p>正式の削除は {@code bulletin_threads.deleted_at} を立てるだけで、告知の {@code source_deleted_at} を立てない
+     * （{@code BulletinThreadService.java:439-467}）。告知の検索条件は通常スレッドの論理削除を除かない
+     * （{@code AnnouncementFeedQueryRepository.java:73-110}。S3）。したがって修正後の T3 には、削除済みスレッドの告知が
+     * <b>新しく掲載され、既読にもできる</b>（②が T3 へ新たに起こす露出。事項7で裁可）。プレビューは元スレッドが読めないので
+     * 404。修正前の T3 は旧照合で不一致なので、ダッシュボード不掲載・単件の既読 404・read-batch 0件（前提として
+     * {@link #legacyTeamSelected} で主張。修正を戻した実行の記録は scratchpad/b/）。</p>
+     */
+    @Nested
+    @DisplayName("AC-B8d 正式に削除した通常の掲示板の告知（[t1,t3]・T3 の MEMBER）")
+    class B8dFormalBulletinDelete {
+
+        @Autowired private com.mannschaft.app.bulletin.service.BulletinThreadService bulletinThreadService;
+
+        @Test
+        @DisplayName("BulletinThreadService#deleteThread の後: source_deleted_at は未設定のまま、T3 のダッシュボードに【露出の記録】掲載・単件の既読 200・read-batch 1件。プレビューは 404")
+        void formallyDeletedThreadFeed() throws Exception {
+            BulletinThreadEntity thread1 = orgThread(author);
+            AnnouncementFeedEntity single = saveFeed(AnnouncementSourceType.BULLETIN_THREAD, thread1.getId(), author,
+                    AnnouncementVisibility.MEMBERS_AND_ABOVE, teams(t1, t3));
+            BulletinThreadEntity thread2 = orgThread(author);
+            AnnouncementFeedEntity batch = saveFeed(AnnouncementSourceType.BULLETIN_THREAD, thread2.getId(), author,
+                    AnnouncementVisibility.MEMBERS_AND_ABOVE, teams(t1, t3));
+            String beforeDelete = observePreview(single, "M3");
+            assertLegacyMissesT3(single);
+            assertLegacyMissesT3(batch);
+
+            flushAndClear();
+            bulletinThreadService.deleteThread(com.mannschaft.app.bulletin.ScopeType.ORGANIZATION, orgX,
+                    thread1.getId(), author);
+            bulletinThreadService.deleteThread(com.mannschaft.app.bulletin.ScopeType.ORGANIZATION, orgX,
+                    thread2.getId(), author);
+            flushAndClear();
+            assertThat(threadDeletedAt(thread1.getId())).as("正式の削除で元スレッドの deleted_at が立つ").isNotNull();
+            assertThat(threadDeletedAt(thread2.getId())).isNotNull();
+            assertThat(row(single.getId()).get("source_deleted_at")).as("告知の source_deleted_at は立たない（S3）")
+                    .isNull();
+            assertThat(row(batch.getId()).get("source_deleted_at")).isNull();
+
+            boolean onDashboardSingle = teamNotice("M3", t3, single.getId()).isPresent();
+            boolean onDashboardBatch = teamNotice("M3", t3, batch.getId()).isPresent();
+            String previewSingle = observePreview(single, "M3");
+            String previewBatch = observePreview(batch, "M3");
+            int singleRead = singleReadStatus(single, "M3");
+            int batchMarked = readBatchMarked(List.of(batch.getId()), "M3");
+            boolean onT1 = teamNotice("M1", t1, single.getId()).isPresent();
+            System.out.println("AC-B8d RECORD 削除前のプレビュー=" + beforeDelete + " single=" + single.getId()
+                    + " dashboardT3=" + onDashboardSingle
+                    + " preview=" + previewSingle + " singleRead=" + singleRead + " | batch=" + batch.getId()
+                    + " dashboardT3=" + onDashboardBatch + " preview=" + previewBatch + " readBatchMarked=" + batchMarked
+                    + " | T1(既存の S3 の対照) dashboard=" + onT1);
+
+            assertThat(beforeDelete).as("陽性対照: 削除前は委任 200").isEqualTo("委");
+            assertThat(onDashboardSingle).as("【露出の記録】T3 のダッシュボードに新しく掲載される").isTrue();
+            assertThat(onDashboardBatch).isTrue();
+            assertThat(previewSingle).as("プレビューは元スレッドが読めないので 404").isEqualTo("404");
+            assertThat(previewBatch).isEqualTo("404");
+            assertThat(singleRead).as("【露出の記録】単件の既読が新しく通る").isEqualTo(200);
+            assertThat(countRead(single.getId(), people.get("M3"))).isEqualTo(1);
+            assertThat(batchMarked).as("【露出の記録】read-batch で新しく既読になる").isEqualTo(1);
+            assertThat(countRead(batch.getId(), people.get("M3"))).isEqualTo(1);
+            assertThat(onT1).as("T1（先頭）は修正前から掲載されていた既存の S3 の対照").isTrue();
+        }
+    }
+
+    // ═════════════════════ AC-B8・B8f・B8s 押し出しと開始前告知（新旧の比較・指摘3） ═════════════════════
+
+    /**
+     * 新しく一致した [t1,t3] の告知 X が、従来から T3 に一致していた告知（全チーム宛て）を上限から押し出すこと、
+     * FE の描画 ID と一括既読の ID が変わること、開始前の告知が掲載・既読になることを、新旧で比較できる形で固定する
+     * （陣立て書 AC-B8・B8f・B8s。Codex 検分 1134 指摘3）。
+     *
+     * <p>新旧の比較の作り: 各試験は、(1) X の読み戻し値が旧照合では T3 に一致しないこと（{@link #legacyTeamSelected}）、
+     * (2) 旧判定での期待（X を候補から除いた結果）、(3) 新判定での期待を、それぞれ RECORD 行に書いてから新判定の期待を主張する。
+     * 修正を一時的に戻した実行では、RECORD 行の実測値が (2) に一致する（scratchpad/b/ の記録）。</p>
+     *
+     * <p>FE の描画・一括既読は {@code WidgetAnnouncements.vue} の規則を {@link #feView} で再現する（ピン留めは 3 件まで
+     * 〔チームの全件ページがあるとき。{@code :135-144}〕、通常は 5 件まで、一括既読はチーム項目のスコープごとの team read-all と、
+     * 取得済み一覧の組織の未読の read-batch〔{@code :222-239}〕）。FE の処理自体は②で変わらない（是正は S2）。</p>
+     */
+    @Nested
+    @DisplayName("AC-B8・B8f・B8s 新しく一致した [t1,t3] による押し出し・描画と一括既読・開始前告知（T3 の MEMBER）")
+    class B8Displacement {
+
+        @Autowired private com.mannschaft.app.social.announcement.audience.AnnouncementAudienceMatcher matcher;
+
+        @Test
+        @DisplayName("AC-B8 BE の応答の5件目・6件目: 新しい X が先頭に入り、従来5件目だった E が押し出される（旧判定 A〜E → 新判定 X・A〜D）")
+        void beFiveSixBoundary() throws Exception {
+            List<AnnouncementFeedEntity> olds = allTeamFeeds(5, 1);
+            AnnouncementFeedEntity x = bulletinFeed(AnnouncementVisibility.MEMBERS_AND_ABOVE, t1, t3);
+            setCreatedAt(x.getId(), 0);
+            assertLegacyMissesT3(x);
+
+            List<Long> be = dashboardIds("M3", t3);
+            List<Long> legacy = ids(olds);
+            List<Long> expected = List.of(x.getId(), olds.get(0).getId(), olds.get(1).getId(), olds.get(2).getId(),
+                    olds.get(3).getId());
+            System.out.println("AC-B8 RECORD 5/6 X=" + x.getId() + " BE=" + be + " 旧判定の期待=" + legacy
+                    + " 新判定の期待=" + expected + " 押し出し=" + olds.get(4).getId());
+            assertThat(be).as("新判定の BE の5件").containsExactlyElementsOf(expected);
+            assertThat(be).as("従来5件目だった E は外れる").doesNotContain(olds.get(4).getId());
+            assertThat(dashboardIds("M1", t1)).as("T1（先頭）は前後とも同じ X・A〜D（対照）").containsExactlyElementsOf(expected);
+        }
+
+        @Test
+        @DisplayName("AC-B8 Matcher の20件目・21件目: 新しい X が入り、従来20件目だった告知が Matcher の結果から外れる")
+        void matcherTwentyTwentyOneBoundary() {
+            List<AnnouncementFeedEntity> olds = allTeamFeeds(20, 1);
+            AnnouncementFeedEntity x = bulletinFeed(AnnouncementVisibility.MEMBERS_AND_ABOVE, t1, t3);
+            setCreatedAt(x.getId(), 0);
+            assertLegacyMissesT3(x);
+
+            List<Long> picked = matcherIds(t3);
+            List<Long> expected = new ArrayList<>();
+            expected.add(x.getId());
+            expected.addAll(ids(olds).subList(0, 19));
+            System.out.println("AC-B8 RECORD 20/21 X=" + x.getId() + " Matcher=" + picked + " 旧判定の期待=" + ids(olds)
+                    + " 押し出し=" + olds.get(19).getId());
+            assertThat(picked).as("新判定の Matcher の20件").containsExactlyElementsOf(expected);
+        }
+
+        @Test
+        @DisplayName("AC-B8 Matcher の20件目・21件目（ピン留め優先）: 最も古いピン留めの X が先頭に入り、従来20件目の告知が外れる。BE の5件は作成日時順なので X は出ない")
+        void matcherPinnedPriority() throws Exception {
+            List<AnnouncementFeedEntity> olds = allTeamFeeds(20, 1);
+            AnnouncementFeedEntity x = bulletinFeed(AnnouncementVisibility.MEMBERS_AND_ABOVE, t1, t3);
+            setCreatedAt(x.getId(), 60);
+            pin(x.getId());
+            assertLegacyMissesT3(x);
+
+            List<Long> picked = matcherIds(t3);
+            List<Long> expected = new ArrayList<>();
+            expected.add(x.getId());
+            expected.addAll(ids(olds).subList(0, 19));
+            List<Long> be = dashboardIds("M3", t3);
+            System.out.println("AC-B8 RECORD 20/21 pinned X=" + x.getId() + " Matcher=" + picked + " BE=" + be
+                    + " 旧判定の期待 Matcher=" + ids(olds) + " BE=" + ids(olds).subList(0, 5));
+            assertThat(picked).as("ピン留めの X が先頭、従来20件目は外れる").containsExactlyElementsOf(expected);
+            assertThat(be).as("BE の5件は作成日時の新しい順で、古い X は入らない（前後で同じ）")
+                    .containsExactlyElementsOf(ids(olds).subList(0, 5));
+        }
+
+        @Test
+        @DisplayName("AC-B8f ピン留め A・B・C＋通常2件に、新しいピン留め X: 描画は X・A・B（＋通常1件）、C は描画されないのに一括既読に入る。通常の2件目は BE から外れる")
+        void newPinnedPushesOutC() throws Exception {
+            List<AnnouncementFeedEntity> pinned = allTeamFeeds(3, 1);
+            pinned.forEach(f -> pin(f.getId()));
+            List<AnnouncementFeedEntity> normal = allTeamFeeds(2, 4);
+            AnnouncementFeedEntity x = bulletinFeed(AnnouncementVisibility.MEMBERS_AND_ABOVE, t1, t3);
+            setCreatedAt(x.getId(), 0);
+            pin(x.getId());
+            assertLegacyMissesT3(x);
+            Long a = pinned.get(0).getId();
+            Long b = pinned.get(1).getId();
+            Long c = pinned.get(2).getId();
+            Long n1 = normal.get(0).getId();
+            Long n2 = normal.get(1).getId();
+
+            FeView view = observeFe("B8f-C", List.of(a, b, c, n1, n2), List.of(a, b, c, n1, n2), List.of(a, b, c, n1, n2));
+            assertThat(view.be()).containsExactly(x.getId(), a, b, c, n1);
+            assertThat(view.rendered()).as("描画: ピン留め3件（X・A・B）＋通常").containsExactly(x.getId(), a, b, n1);
+            assertThat(view.orgReadBatch()).as("一括既読: 描画されない C を含む").containsExactly(x.getId(), a, b, c, n1);
+            assertThat(view.teamReadAll()).isEmpty();
+            assertThat(view.dbRead()).containsExactlyInAnyOrder(x.getId(), a, b, c, n1);
+            assertThat(view.dbRead()).as("BE から外れた通常の2件目は既読にならない").doesNotContain(n2);
+        }
+
+        @Test
+        @DisplayName("AC-B8f ピン留め A・B・C より古いピン留め X: X 自身は描画されず、一括既読だけされる。通常の2件目は BE から外れる")
+        void newPinnedItselfNotRendered() throws Exception {
+            List<AnnouncementFeedEntity> pinned = allTeamFeeds(3, 1);
+            pinned.forEach(f -> pin(f.getId()));
+            AnnouncementFeedEntity x = bulletinFeed(AnnouncementVisibility.MEMBERS_AND_ABOVE, t1, t3);
+            setCreatedAt(x.getId(), 4);
+            pin(x.getId());
+            List<AnnouncementFeedEntity> normal = allTeamFeeds(2, 5);
+            assertLegacyMissesT3(x);
+            Long a = pinned.get(0).getId();
+            Long b = pinned.get(1).getId();
+            Long c = pinned.get(2).getId();
+            Long n1 = normal.get(0).getId();
+            Long n2 = normal.get(1).getId();
+
+            FeView view = observeFe("B8f-X", List.of(a, b, c, n1, n2), List.of(a, b, c, n1, n2), List.of(a, b, c, n1, n2));
+            assertThat(view.be()).containsExactly(a, b, c, x.getId(), n1);
+            assertThat(view.rendered()).as("描画: X は4件目のピン留めで出ない").containsExactly(a, b, c, n1);
+            assertThat(view.orgReadBatch()).as("一括既読: 描画されない X を含む").containsExactly(a, b, c, x.getId(), n1);
+            assertThat(view.dbRead()).containsExactlyInAnyOrder(a, b, c, x.getId(), n1);
+        }
+
+        @Test
+        @DisplayName("AC-B8f チーム告知と組織告知の混在: 新しい組織 X がチーム告知 E を押し出し、チーム read-all が送られなくなる（1回→0回）。E・F は未読のまま")
+        void mixedTeamAndOrgFeeds() throws Exception {
+            List<AnnouncementFeedEntity> orgs = allTeamFeeds(4, 1);
+            AnnouncementFeedEntity e = teamFeed(5);
+            AnnouncementFeedEntity f = teamFeed(6);
+            AnnouncementFeedEntity x = bulletinFeed(AnnouncementVisibility.MEMBERS_AND_ABOVE, t1, t3);
+            setCreatedAt(x.getId(), 0);
+            assertLegacyMissesT3(x);
+            List<Long> abcd = ids(orgs);
+            List<Long> legacyBe = new ArrayList<>(abcd);
+            legacyBe.add(e.getId());
+
+            FeView view = observeFe("B8f-mix", legacyBe, legacyBe, abcd);
+            System.out.println("AC-B8f RECORD mix 旧判定の期待: team read-all=[" + t3 + "] DB 既読=" + abcd + "+E=" + e.getId()
+                    + "+F=" + f.getId());
+            List<Long> expectedBe = new ArrayList<>();
+            expectedBe.add(x.getId());
+            expectedBe.addAll(abcd);
+            assertThat(view.be()).containsExactlyElementsOf(expectedBe);
+            assertThat(view.teamReadAll()).as("チーム read-all の送信（旧判定では T3 に1回）").isEmpty();
+            assertThat(view.orgReadBatch()).as("組織 read-batch の ID").containsExactlyElementsOf(expectedBe);
+            assertThat(view.dbRead()).containsExactlyInAnyOrderElementsOf(expectedBe);
+            assertThat(view.dbRead()).as("チーム告知 E（押し出し）・F（取得範囲外）は未読のまま").doesNotContain(e.getId(), f.getId());
+        }
+
+        @Test
+        @DisplayName("AC-B8s 開始前の [t1,t3] 告知: T3 のダッシュボードに掲載され、単件の既読 200・read-batch 1件（修正前は不掲載・404・0件）。組織一覧は除き、プレビューは 404（前後で同じ）")
+        void notYetStartedFeed() throws Exception {
+            AnnouncementFeedEntity single = blogFeed(AnnouncementVisibility.PUBLIC, Visibility.PUBLIC, t1, t3);
+            AnnouncementFeedEntity batch = blogFeed(AnnouncementVisibility.PUBLIC, Visibility.PUBLIC, t1, t3);
+            AnnouncementFeedEntity started = blogFeed(AnnouncementVisibility.PUBLIC, Visibility.PUBLIC, t1, t3);
+            setStartsInFuture(single.getId());
+            setStartsInFuture(batch.getId());
+            assertLegacyMissesT3(single);
+            assertLegacyMissesT3(batch);
+
+            boolean dashSingle = teamNotice("M3", t3, single.getId()).isPresent();
+            boolean dashBatch = teamNotice("M3", t3, batch.getId()).isPresent();
+            List<Long> listed = orgList("M3").ids();
+            String preview = observePreview(single, "M3");
+            int singleRead = singleReadStatus(single, "M3");
+            int batchMarked = readBatchMarked(List.of(batch.getId()), "M3");
+            System.out.println("AC-B8s RECORD single=" + single.getId() + " batch=" + batch.getId() + " dashboardT3="
+                    + dashSingle + "/" + dashBatch + " orgList=" + listed + " preview=" + preview + " singleRead="
+                    + singleRead + " readBatchMarked=" + batchMarked + " 旧判定の期待: dashboard=false/false singleRead=404"
+                    + " readBatchMarked=0");
+
+            assertThat(listed).as("陽性対照: 開始済みの同じ形の告知は組織一覧に出る").contains(started.getId());
+            assertThat(dashSingle).as("T3 のダッシュボードに掲載（S5）").isTrue();
+            assertThat(dashBatch).isTrue();
+            assertThat(listed).as("組織一覧は開始前を除く（前後で同じ）").doesNotContain(single.getId(), batch.getId());
+            assertThat(preview).as("プレビューは開始前を除く（前後で同じ）").isEqualTo("404");
+            assertThat(singleRead).as("単件の既読が新しく通る").isEqualTo(200);
+            assertThat(batchMarked).as("read-batch で新しく既読になる").isEqualTo(1);
+        }
+
+        // ─── B8 の観測ヘルパー ───
+
+        private record FeView(List<Long> be, List<Long> rendered, List<Long> orgReadBatch, List<Long> teamReadAll,
+                              List<Long> dbRead) { }
+
+        /**
+         * T3 の MEMBER のダッシュボードの BE の取得 ID から、FE の描画 ID・一括既読で送る ID を {@code WidgetAnnouncements.vue}
+         * の規則で求め、実際に team read-all・組織 read-batch を送って DB 上の既読 ID を読む。旧判定の期待も RECORD に残す。
+         */
+        private FeView observeFe(String label, List<Long> legacyBe, List<Long> legacyRendered, List<Long> legacyBatch)
+                throws Exception {
+            List<Map<String, Object>> items = teamNotices(people.get("M3"), t3);
+            List<Long> be = items.stream().map(i -> ((Number) i.get("id")).longValue()).toList();
+            List<Long> pinnedIds = items.stream().filter(i -> Boolean.TRUE.equals(i.get("is_pinned")))
+                    .limit(3).map(i -> ((Number) i.get("id")).longValue()).toList();
+            List<Long> normalIds = items.stream().filter(i -> !Boolean.TRUE.equals(i.get("is_pinned")))
+                    .limit(5).map(i -> ((Number) i.get("id")).longValue()).toList();
+            List<Long> rendered = new ArrayList<>(pinnedIds);
+            rendered.addAll(normalIds);
+            List<Long> teamScopes = items.stream().filter(i -> "TEAM".equals(i.get("scope_type")))
+                    .map(i -> ((Number) i.get("scope_id")).longValue()).distinct().toList();
+            List<Long> orgUnread = items.stream()
+                    .filter(i -> "ORGANIZATION".equals(i.get("scope_type")) && !Boolean.TRUE.equals(i.get("is_read")))
+                    .map(i -> ((Number) i.get("id")).longValue()).toList();
+            for (Long team : teamScopes) {
+                teamReadAll(team, "M3");
+            }
+            if (!orgUnread.isEmpty()) {
+                readBatchMarked(orgUnread, "M3");
+            }
+            List<Long> dbRead = readFeedIds(people.get("M3"));
+            System.out.println("AC-B8f RECORD " + label + " BE=" + be + " 描画=" + rendered + " read-batch=" + orgUnread
+                    + " team-read-all=" + teamScopes + " DB既読=" + dbRead + " | 旧判定の期待 BE=" + legacyBe
+                    + " 描画=" + legacyRendered + " read-batch=" + legacyBatch);
+            return new FeView(be, rendered, orgUnread, teamScopes, dbRead);
+        }
+
+        private List<Long> matcherIds(Long teamId) {
+            flushAndClear();
+            return matcher.findVisibleOrgFeeds(teamId, java.util.Set.of(AnnouncementVisibility.PUBLIC,
+                            AnnouncementVisibility.SUPPORTERS_AND_ABOVE, AnnouncementVisibility.MEMBERS_AND_ABOVE), 20)
+                    .stream().map(AnnouncementFeedEntity::getId).toList();
+        }
+
+        /** 全チーム宛て（従来から T3 に一致していた告知）を n 件、作成日時を startMinutes 分前から1分ずつ古くして作る。 */
+        private List<AnnouncementFeedEntity> allTeamFeeds(int n, int startMinutes) {
+            List<AnnouncementFeedEntity> feeds = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                AnnouncementFeedEntity feed = bulletinFeed(AnnouncementVisibility.MEMBERS_AND_ABOVE);
+                setCreatedAt(feed.getId(), startMinutes + i);
+                feeds.add(feed);
+            }
+            return feeds;
+        }
+
+        /** T3 のチーム告知（掲示板）を作り、作成日時を minutesAgo 分前にする。 */
+        private AnnouncementFeedEntity teamFeed(int minutesAgo) {
+            BulletinThreadEntity thread = BulletinThreadEntity.builder()
+                    .scopeType(com.mannschaft.app.bulletin.ScopeType.TEAM).scopeId(t3)
+                    .authorId(people.get("A3")).title("T3 の掲示板").body("本文").build();
+            em.persist(thread);
+            AnnouncementFeedEntity feed = AnnouncementFeedEntity.builder().scopeType(AnnouncementScopeType.TEAM)
+                    .scopeId(t3).sourceType(AnnouncementSourceType.BULLETIN_THREAD).sourceId(thread.getId())
+                    .authorId(people.get("A3")).titleCache("T3 のチーム告知").excerptCache("T3 の要約")
+                    .visibility(AnnouncementVisibility.MEMBERS_AND_ABOVE).build();
+            em.persist(feed);
+            setCreatedAt(feed.getId(), minutesAgo);
+            return feed;
+        }
+
+        private List<Long> dashboardIds(String who, Long teamId) {
+            return teamNotices(people.get(who), teamId).stream().map(i -> ((Number) i.get("id")).longValue()).toList();
+        }
+
+        private List<Long> ids(List<AnnouncementFeedEntity> feeds) {
+            return feeds.stream().map(AnnouncementFeedEntity::getId).toList();
+        }
+
+        private void teamReadAll(Long teamId, String who) throws Exception {
+            flushAndClear();
+            String path = "/api/v1/teams/" + teamId + "/announcements/read-all";
+            int status = mockMvc.perform(post(path).servletPath(path).with(user(people.get(who).toString())))
+                    .andReturn().getResponse().getStatus();
+            assertThat(status).as("team read-all").isEqualTo(200);
+            em.flush();
+        }
+    }
+
+    // ═════════════════════ 旧照合の再現（新旧の比較の前提） ═════════════════════
+
+    /**
+     * 35b89408 の {@code AnnouncementAudienceMatcher#teamSelected}（修正前の照合）をそのまま再現する。
+     * 新旧の比較の前提（「旧照合ではこの告知は T3 に一致しない」）を試験の中で主張するために使う。
+     */
+    static boolean legacyTeamSelected(String targetTeamIds, Long teamId) {
+        String needle = teamId.toString();
+        return targetTeamIds.contains("\"" + needle + "\"")
+                || targetTeamIds.matches(".*[\\[,]" + needle + "[,\\]].*");
+    }
+
+    /** DB から読み戻した保存値が、旧照合では T1 に一致し T3 に一致しないこと（新しい判定でだけ T3 に一致する告知であること）。 */
+    private void assertLegacyMissesT3(AnnouncementFeedEntity feed) {
+        flushAndClear();
+        String stored = em.find(AnnouncementFeedEntity.class, feed.getId()).getTargetTeamIds();
+        assertThat(stored).as("MySQL の JSON 列の読み戻し（AC-B0）").isEqualTo("[" + t1 + ", " + t3 + "]");
+        assertThat(legacyTeamSelected(stored, t1)).as("旧照合: 先頭の T1 は一致").isTrue();
+        assertThat(legacyTeamSelected(stored, t3)).as("旧照合: 2 番目の T3 は不一致（修正前の T3 には出ない）").isFalse();
+        flushAndClear();
+    }
+
+    /** ダッシュボードの項目の返却状態を「キーなし」「null」「空」「非空」「値:…」で区別して記録する（第7回 L1）。 */
+    private static Map<String, String> fields(Map<String, Object> item) {
+        Map<String, String> f = new LinkedHashMap<>();
+        for (String k : List.of("id", "title_cache", "access_state", "source_type", "source_id", "excerpt_cache",
+                "target_audience")) {
+            if (!item.containsKey(k)) {
+                f.put(k, "キーなし");
+            } else if (item.get(k) == null) {
+                f.put(k, "null");
+            } else if (k.equals("title_cache") || k.equals("excerpt_cache")) {
+                f.put(k, item.get(k).toString().isEmpty() ? "空" : "非空");
+            } else {
+                f.put(k, "値:" + item.get(k));
+            }
+        }
+        return f;
+    }
+
     // ═════════════════════ 観測ヘルパー ═════════════════════
 
     private record OrgList(List<Long> ids, long unreadCount) { }
@@ -735,20 +1298,73 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
     }
 
     private AnnouncementFeedEntity bulletinFeedBy(Long feedAuthor, String visibility, Long... targetTeams) {
-        BulletinThreadEntity thread = BulletinThreadEntity.builder()
-                .scopeType(com.mannschaft.app.bulletin.ScopeType.ORGANIZATION).scopeId(orgX)
-                .authorId(author).title("宛先2番目の掲示板").body("掲示板の本文").build();
-        em.persist(thread);
+        BulletinThreadEntity thread = orgThread(author);
         return saveFeed(AnnouncementSourceType.BULLETIN_THREAD, thread.getId(), feedAuthor, visibility,
                 teams(targetTeams));
     }
 
     private AnnouncementFeedEntity blogFeed(String feedVisibility, Visibility blogVisibility, Long... targetTeams) {
+        BlogPostEntity post = saveBlog(blogVisibility);
+        return saveFeed(AnnouncementSourceType.BLOG_POST, post.getId(), author, feedVisibility, teams(targetTeams));
+    }
+
+    private BlogPostEntity saveBlog(Visibility blogVisibility) {
         BlogPostEntity post = BlogPostEntity.builder().organizationId(orgX).authorId(author)
                 .title("宛先2番目の記事").slug("ts-" + UUID.randomUUID()).body("記事の本文").visibility(blogVisibility)
                 .status(PostStatus.PUBLISHED).postType(PostType.BLOG).build();
         em.persist(post);
-        return saveFeed(AnnouncementSourceType.BLOG_POST, post.getId(), author, feedVisibility, teams(targetTeams));
+        return post;
+    }
+
+    private BulletinThreadEntity orgThread(Long writer) {
+        BulletinThreadEntity thread = BulletinThreadEntity.builder()
+                .scopeType(com.mannschaft.app.bulletin.ScopeType.ORGANIZATION).scopeId(orgX)
+                .authorId(writer).title("宛先2番目の掲示板").body("掲示板の本文").build();
+        em.persist(thread);
+        return thread;
+    }
+
+    /** 掲示板スレッドの添付（直属経路の添付の取得の確認用。OrgAnnouncementDelegatedPreviewIT#saveOrgAttachment と同じ形）。 */
+    private void saveThreadAttachment(BulletinThreadEntity thread) {
+        String fileKey = "ts-readback/" + UUID.randomUUID();
+        BulletinAttachmentEntity attachment = BulletinAttachmentEntity.builder()
+                .targetType(TargetType.THREAD).targetId(thread.getId()).fileKey(fileKey)
+                .originalFilename("試練.pdf").fileSize(20L).contentType("application/pdf").createdBy(author).build();
+        em.persist(attachment);
+        em.persist(StorageAclEntity.builder().fileKey(fileKey).ownerId(author)
+                .scopeType(StorageAclScopeType.ORGANIZATION).scopeKey(orgX.toString())
+                .aclMode(StorageAclMode.CONTENT_BOUND).status(StorageAclStatus.CLAIMED)
+                .contentType("application/pdf").parentContentReferenceType("BULLETIN_THREAD")
+                .parentContentReferenceKey(thread.getId().toString())
+                .attachmentBindingType("BULLETIN_ATTACHMENT")
+                .attachmentBindingKey(attachment.getId().toString())
+                .expiresAt(java.time.Instant.now().plusSeconds(3600)).build());
+    }
+
+    private Object threadDeletedAt(Long threadId) {
+        em.flush();
+        return em.createNativeQuery("SELECT deleted_at FROM bulletin_threads WHERE id = :id")
+                .setParameter("id", threadId).getSingleResult();
+    }
+
+    /** 作成日時を「DB の現在時刻の minutesAgo 分前」にする（並びを固定するため。比較はすべて DB の時刻どうし）。 */
+    private void setCreatedAt(Long feedId, int minutesAgo) {
+        em.flush();
+        em.createNativeQuery("UPDATE announcement_feeds SET created_at = NOW() - INTERVAL :m MINUTE WHERE id = :id")
+                .setParameter("m", minutesAgo).setParameter("id", feedId).executeUpdate();
+    }
+
+    private void pin(Long feedId) {
+        em.flush();
+        em.createNativeQuery("UPDATE announcement_feeds SET is_pinned = TRUE, pinned_at = NOW(), pinned_by = :by "
+                        + "WHERE id = :id")
+                .setParameter("by", author).setParameter("id", feedId).executeUpdate();
+    }
+
+    private void setStartsInFuture(Long feedId) {
+        em.flush();
+        em.createNativeQuery("UPDATE announcement_feeds SET starts_at = NOW() + INTERVAL 1 DAY WHERE id = :id")
+                .setParameter("id", feedId).executeUpdate();
     }
 
     private AnnouncementFeedEntity foreignFeed() {
