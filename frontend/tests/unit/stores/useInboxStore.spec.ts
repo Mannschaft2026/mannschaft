@@ -1090,6 +1090,173 @@ describe('useInboxStore', () => {
   })
 
   // ──────────────────────────────────────────────
+  // CMP-261231-2120: 応答待ちのあいだに一覧が変わったとき
+  // ──────────────────────────────────────────────
+
+  describe('CMP-261231-2120: 応答待ちのあいだの一覧の変化', () => {
+    const rows = (...ids: number[]) => ids.map((n) => makeItem({ id: `NOTIFICATION:${n}`, sourceId: n, title: `通知${n}` }))
+    const ids = (items: InboxItem[]) => items.map((i) => i.sourceId)
+    const label = { id: 'label-1', name: '要返信', color: '#ef4444', icon: null, sortOrder: 0 }
+
+    function deferred<T>() {
+      let resolve!: (value: T) => void
+      let reject!: (reason: unknown) => void
+      const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail })
+      return { promise, resolve, reject }
+    }
+
+    /** 件数 total のサーバー。gate に入れた約束が済むまで一覧の応答を止める（中身は応答する時点のもの）。 */
+    function serve(total: number) {
+      const server = { items: rows(...Array.from({ length: total }, (_, i) => i + 1)), gates: [] as Promise<void>[] }
+      apiMock.getInbox.mockImplementation(async ({ page, size }: { page: number; size: number }) => {
+        await server.gates.shift()
+        return {
+          data: {
+            items: server.items.slice(page * size, (page + 1) * size), page, size,
+            totalEstimated: server.items.length, hasMore: server.items.length > (page + 1) * size,
+          },
+        }
+      })
+      return server
+    }
+
+    async function loaded(pages: number) {
+      const store = useInboxStore()
+      await store.fetchInbox()
+      for (let i = 1; i < pages; i++) await store.fetchMore()
+      apiMock.getInbox.mockClear()
+      return store
+    }
+
+    async function expectNoGap(store: ReturnType<typeof useInboxStore>, server: { items: InboxItem[] }) {
+      expect(ids(store.items)).toEqual(ids(server.items.slice(0, store.items.length)))
+      while (store.hasMore) await store.fetchMore()
+      expect(ids(store.items)).toEqual(ids(server.items))
+    }
+
+    it.each(['一覧の取得中', '一覧の取得後'])('保管の応答前にフィルタを変え、%sに応答が来ても、途中のページが抜けない', async (when) => {
+      const server = serve(100)
+      const store = await loaded(3)
+      const archive = deferred<unknown>()
+      const list = deferred<void>()
+      apiMock.archive.mockReturnValueOnce(archive.promise)
+
+      const archiving = store.archive('NOTIFICATION', 1)
+      server.gates.push(list.promise)
+      const filtering = store.setPriorityFilter(['NORMAL'])
+      if (when === '一覧の取得後') {
+        list.resolve()
+        await filtering
+      }
+      server.items = server.items.filter((i) => i.sourceId !== 1)
+      archive.resolve({})
+      await archiving
+      list.resolve()
+      await filtering
+      await flushPromises()
+
+      expect(apiMock.getInbox).toHaveBeenCalledTimes(1)
+      await expectNoGap(store, server)
+    })
+
+    it('補充の応答前にフィルタを変えたら、補充の応答を捨てる', async () => {
+      const server = serve(100)
+      const store = await loaded(3)
+      const refill = deferred<void>()
+      server.gates.push(refill.promise)
+      apiMock.archive.mockImplementationOnce(async () => {
+        server.items = server.items.filter((i) => i.sourceId !== 1)
+      })
+
+      await store.archive('NOTIFICATION', 1)
+      await store.setPriorityFilter(['NORMAL'])
+      refill.resolve()
+      await flushPromises()
+
+      expect(store.items).toHaveLength(20)
+      await expectNoGap(store, server)
+    })
+
+    it('「もっと読む」の取得中に保管しても、ページの境目が抜けない', async () => {
+      const server = serve(60)
+      const store = await loaded(1)
+      const more = deferred<void>()
+      const next = deferred<void>()
+      server.gates.push(more.promise, next.promise)
+      apiMock.archive.mockImplementationOnce(async () => {
+        server.items = server.items.filter((i) => i.sourceId !== 1)
+      })
+
+      const loadingMore = store.fetchMore()
+      await store.archive('NOTIFICATION', 1)
+      more.resolve()
+      await flushPromises()
+      next.resolve()
+      await loadingMore
+      await flushPromises()
+
+      expect(store.loading).toBe(false)
+      await expectNoGap(store, server)
+    })
+
+    it('提案ラベルの応答前に別のカードを保管しても、保管したカードは戻らず、ラベルは正しいカードに付く', async () => {
+      const store = useInboxStore()
+      store.items = rows(1, 2, 3)
+      const suggest = deferred<unknown>()
+      apiMock.suggestApply.mockReturnValueOnce(suggest.promise)
+      apiMock.archive.mockResolvedValueOnce({})
+
+      const applying = store.suggestApply('NOTIFICATION', 3, { suggestionKey: 'NEEDS_REPLY', color: '#ef4444' } as never, '要返信')
+      await store.archive('NOTIFICATION', 1)
+      suggest.resolve(label)
+
+      expect(await applying).toBe(true)
+      expect(ids(store.items)).toEqual([2, 3])
+      expect(store.items.map((i) => i.labels)).toEqual([[], [label]])
+      expect(store.error).toBeNull()
+    })
+
+    it('提案ラベルの応答前にそのカード自身を保管しても、成功のまま', async () => {
+      const store = useInboxStore()
+      store.items = rows(1)
+      const suggest = deferred<unknown>()
+      apiMock.suggestApply.mockReturnValueOnce(suggest.promise)
+      apiMock.archive.mockResolvedValueOnce({})
+
+      const applying = store.suggestApply('NOTIFICATION', 1, { suggestionKey: 'NEEDS_REPLY', color: '#ef4444' } as never, '要返信')
+      await store.archive('NOTIFICATION', 1)
+      suggest.resolve(label)
+
+      expect(await applying).toBe(true)
+      expect(store.items).toEqual([])
+      expect(store.labels).toEqual([label])
+    })
+
+    it.each(['suggestApply', 'assignLabel', 'unassignLabel'] as const)(
+      '%s の失敗: 待っているあいだに保管したカードは戻さず、対象のカードだけを戻す',
+      async (op) => {
+        const suggestion = { suggestionKey: 'NEEDS_REPLY', color: '#ef4444' } as never
+        const store = useInboxStore()
+        store.labels = [label]
+        const target = { ...rows(2)[0]!, labels: op === 'unassignLabel' ? [label] : [], suggestedLabels: [suggestion] }
+        store.items = [rows(1)[0]!, target, rows(3)[0]!]
+        const response = deferred<unknown>()
+        apiMock[op].mockReturnValueOnce(response.promise)
+        apiMock.archive.mockResolvedValueOnce({})
+
+        const applying = op === 'suggestApply'
+          ? store.suggestApply('NOTIFICATION', 2, suggestion, '要返信')
+          : store[op]('NOTIFICATION', 2, label.id)
+        await store.archive('NOTIFICATION', 1)
+        response.reject({ status: 500 })
+
+        expect(await applying).toBe(false)
+        expect(store.items).toEqual([target, rows(3)[0]])
+      },
+    )
+  })
+
+  // ──────────────────────────────────────────────
   // suggestApply (wave3b): 自動ラベリング提案付与 楽観更新 + ロールバック
   // ──────────────────────────────────────────────
 
