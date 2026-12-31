@@ -10,15 +10,16 @@ import Page from './index.vue'
 const getSchedule = vi.fn()
 const listSlots = vi.fn()
 const loadPermissions = vi.fn()
-const fetchMyTeams = vi.fn(async () => {})
+const fetchMyTeamsShared = vi.fn()
 let role = 'ADMIN'
+let hasTeam = true
 
 mockNuxtImport('useRoute', () => () => ({ params: { id: '4' } }))
 mockNuxtImport('useTeamStore', () => () => ({
   get myTeams() {
-    return [{ id: 12, slug: 'owned-team', role }]
+    return hasTeam ? [{ id: 12, slug: 'owned-team', role }] : []
   },
-  fetchMyTeams,
+  fetchMyTeamsShared,
 }))
 mockNuxtImport('useShiftApi', () => () => ({
   getSchedule,
@@ -28,13 +29,13 @@ mockNuxtImport('useShiftApi', () => () => ({
 }))
 mockNuxtImport('useShiftSlotApi', () => () => ({ listSlots }))
 mockNuxtImport('useShiftPermission', () => () => {
-  const canManage = computed(() => role === 'ADMIN')
+  const canManage = computed(() => hasTeam && role === 'ADMIN')
   return {
     canManageShift: canManage,
     canViewShift: canManage,
     canViewHourlyRate: canManage,
     isDeputyWithoutManage: computed(() => false),
-    isScopeAdmin: computed(() => role === 'ADMIN'),
+    isScopeAdmin: computed(() => hasTeam && role === 'ADMIN'),
     loadPermissions,
   }
 })
@@ -62,10 +63,11 @@ async function retry(wrapper: Awaited<ReturnType<typeof mountPage>>) {
 
 beforeEach(() => {
   role = 'ADMIN'
+  hasTeam = true
   getSchedule.mockReset().mockResolvedValue(schedule)
   listSlots.mockReset().mockResolvedValue([])
   loadPermissions.mockReset().mockResolvedValue({ ok: true })
-  fetchMyTeams.mockClear()
+  fetchMyTeamsShared.mockReset().mockResolvedValue({ ok: true })
 })
 
 describe('シフト詳細の取得失敗と再試行', () => {
@@ -102,6 +104,26 @@ describe('シフト詳細の取得失敗と再試行', () => {
     expect(listSlots).toHaveBeenCalledTimes(2)
   })
 
+  it('所属一覧の失敗を表示し、再試行で所属一覧から全取得をやり直す', async () => {
+    const error = { statusCode: 500 }
+    fetchMyTeamsShared.mockResolvedValueOnce({ ok: false, error })
+    const wrapper = await mountPage()
+    expect(wrapper.getComponent(DashboardErrorState).props('error')).toEqual(error)
+    expect(wrapper.text()).not.toContain(schedule.content.title)
+    expect(wrapper.find('[data-testid="shift-schedule-delete"]').exists()).toBe(false)
+    expect(getSchedule).not.toHaveBeenCalled()
+    expect(listSlots).not.toHaveBeenCalled()
+
+    await retry(wrapper)
+    expect(wrapper.find('[data-testid="shift-load-error"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain(schedule.content.title)
+    expect(wrapper.find('[data-testid="shift-schedule-delete"]').exists()).toBe(true)
+    expect(fetchMyTeamsShared).toHaveBeenCalledTimes(2)
+    expect(getSchedule).toHaveBeenCalledTimes(1)
+    expect(listSlots).toHaveBeenCalledTimes(1)
+    expect(loadPermissions).toHaveBeenCalledTimes(1)
+  })
+
   it('slotsだけ失敗しても正常な本文を装わず、再試行で詳細とslotsを再取得する', async () => {
     listSlots.mockRejectedValueOnce({ statusCode: 500 })
     const wrapper = await mountPage()
@@ -123,6 +145,14 @@ describe('シフト詳細の取得失敗と再試行', () => {
     await retry(wrapper)
     expect(wrapper.text()).toContain(schedule.content.title)
     expect(loadPermissions).toHaveBeenCalledTimes(2)
+  })
+
+  it('所属なしの正常応答はエラーにせず本文を表示する', async () => {
+    hasTeam = false
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="shift-load-error"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain(schedule.content.title)
+    expect(wrapper.find('[data-testid="shift-schedule-delete"]').exists()).toBe(false)
   })
 
   it.each(['ADMIN', 'MEMBER'])('正常取得時の%s管理CTA境界を維持する', async (actorRole) => {

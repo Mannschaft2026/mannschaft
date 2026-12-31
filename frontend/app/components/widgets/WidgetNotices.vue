@@ -491,7 +491,7 @@ function onActionItemClick(item: PersonalActionItem) {
       item: {
         id: item.itemId,
         title: item.title,
-        circulatedAt: '',
+        circulatedAt: item.circulatedAt ?? '',
         deadline: item.deadline,
       },
       scopeType: item.scopeType,

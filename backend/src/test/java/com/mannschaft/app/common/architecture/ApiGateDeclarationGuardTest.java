@@ -44,7 +44,7 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3912);   // 3912 = 3911 (main) + CMP-261225-1649 送信 Webhook のテスト送信（WebhookEndpointController）1本。
+                .isEqualTo(3921);   // 3921 = 3912 + 割引購入 GET/confirm 2本と運営 API 7本（全て宣言済み）
                                     //   （同クラスはクラス単位の閉鎖キーで宣言済み。0|5 → 0|6）。
                                     // 3911 = 3910 + CMP-261105-0350 所属チームの共有コルクボード一覧1本。
                                     // 3910 = 3898 (main) + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側

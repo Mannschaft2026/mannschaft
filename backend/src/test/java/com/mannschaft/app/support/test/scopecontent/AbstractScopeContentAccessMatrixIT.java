@@ -251,12 +251,27 @@ public abstract class AbstractScopeContentAccessMatrixIT extends AbstractMySqlIn
             if (!"ALLOW".equals(route.expectationOf(Viewer.MEMBER))) {
                 continue;
             }
+            if (deniesSupporterEvenInPublicTeam(route)) {
+                tests.add(DynamicTest.dynamicTest("公開チーム " + route.id() + " SUPPORTER は部外者と同一応答", () -> {
+                    Response outsider = perform(route, Actor.OUTSIDER);
+                    Response actual = perform(route, Actor.SUPPORTER);
+                    assertThat(isRejection(outsider)).as("%s 部外者の応答は拒否: %s", route.id(), outsider).isTrue();
+                    assertThat(sameAsOutsider(actual, outsider))
+                            .as("%s 公開チームのサポーター: %s / 部外者: %s", route.id(), actual, outsider).isTrue();
+                }));
+                continue;
+            }
             tests.add(DynamicTest.dynamicTest("公開チーム " + route.id() + " SUPPORTER は本戦役前どおり 2xx", () -> {
                 Response actual = perform(route, Actor.SUPPORTER);
                 assertThat(actual.status()).as("%s 公開チームのサポーター: %s", route.id(), actual).isBetween(200, 299);
             }));
         }
         return tests.stream();
+    }
+
+    /** 公開チームでもサポーターに見せないと決めた経路か（既定は無い。決定のある機能だけが上書きし、根拠を書く）。 */
+    protected boolean deniesSupporterEvenInPublicTeam(Route route) {
+        return false;
     }
 
     /**

@@ -417,6 +417,18 @@ public class EventService {
     }
 
     /**
+     * 実在する（論理削除されていない）イベントをまとめて取得する（内部用。CMP-261230-0000）。
+     * 不在の ID は結果に含まれない。
+     * <p>同じパッケージの認可ガード専用。Entity を公開 API に出さないため public にしない。</p>
+     *
+     * @param eventIds イベントID群
+     * @return イベントエンティティ
+     */
+    java.util.List<EventEntity> findExistingEvents(java.util.Collection<Long> eventIds) {
+        return eventRepository.findAllById(eventIds);
+    }
+
+    /**
      * 作成時の slug を解決する（{@link com.mannschaft.app.team.service.TeamService#createUniqueSlug} と同パターン）。
      *
      * <p>ユーザーが slug を指定した場合は一意性を検証して採用する。

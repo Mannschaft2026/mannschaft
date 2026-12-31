@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261230-1144",
+  "scope": "app",
+  "implementation": {
+    "pr": 6970,
+    "sha": "bdd8f6c964572711b8416db416054eac8ccc1e42"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "公開後の匿名アンケートは、回答の有無・締切・チームと組織の別によらず記名へ変えられない",
+      "tests": [
+        {
+          "name": "AC-1: 回答のある匿名アンケートは作成者・ADMIN・MANAGE_SURVEYS 保有者でも記名へ変更できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymityFreezeIT.java"
+        },
+        {
+          "name": "AC-2: 回答が0件でも公開済みの匿名設定は変更できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymityFreezeIT.java"
+        },
+        {
+          "name": "AC-3: 締切後（CLOSED）は匿名設定を変更できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymityFreezeIT.java"
+        },
+        {
+          "name": "AC-3: ARCHIVED は匿名設定を変更できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymityFreezeIT.java"
+        },
+        {
+          "name": "AC-8: 組織スコープでも公開済みの匿名アンケートは記名へ変更できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymityFreezeIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "公開後は記名から匿名へも、題名など他の項目も変えられない",
+      "tests": [
+        {
+          "name": "AC-4: 公開済みの記名アンケート（回答あり・なし）は匿名へも変更できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymityFreezeIT.java"
+        },
+        {
+          "name": "AC-5: isAnonymous を含まない更新も公開後は拒否し、どの項目も変えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymityFreezeIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "下書きは匿名・記名のどちらへも変えられ、公開と更新が重なっても匿名が外れない",
+      "tests": [
+        {
+          "name": "AC-6: 下書きは匿名・記名のどちらへも変更できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymityFreezeIT.java"
+        },
+        {
+          "name": "AC-9: 下書きを読んだ後に公開されて version が進んだら、楽観ロックで上書きしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymityFreezeIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "権限の無い人への応答は変わらない",
+      "tests": [
+        {
+          "name": "AC-7: 権限の無い者には状態より先に認可の応答を返し、409 にしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymityFreezeIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52853694173
+    },
+    {
+      "runId": 52853694233
+    },
+    {
+      "runId": 52853694257
+    },
+    {
+      "runId": 52853694264
+    },
+    {
+      "runId": 52853694287
+    },
+    {
+      "runId": 52853694463
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6970"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-1144-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-1144-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "公開後のアンケートの匿名設定を外せた",
+      "test": "AC-1: 回答のある匿名アンケートは作成者・ADMIN・MANAGE_SURVEYS 保有者でも記名へ変更できない",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6970",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52853694173"
+    }
+  ]
+}

@@ -199,6 +199,32 @@ class SurveyServiceTest {
     }
 
     @Nested
+    @DisplayName("updateSurvey")
+    class UpdateSurvey {
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.EnumSource(value = SurveyStatus.class, mode =
+                org.junit.jupiter.params.provider.EnumSource.Mode.EXCLUDE, names = "DRAFT")
+        @DisplayName("AC-1/AC-3/AC-5: DRAFT 以外の更新は INVALID_SURVEY_STATUS で何も変えず保存しない")
+        void DRAFT以外は更新できない(SurveyStatus status) {
+            SurveyEntity entity = createDraftSurvey().toBuilder().status(status).isAnonymous(true).build();
+            given(surveyRepository.findByIdAndScopeTypeAndScopeId(SURVEY_ID, SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(entity));
+            com.mannschaft.app.survey.dto.UpdateSurveyRequest request =
+                    new com.mannschaft.app.survey.dto.UpdateSurveyRequest(
+                            "改題", null, false, null, null, null, null, null, null, null, null);
+
+            assertThatThrownBy(() -> surveyService.updateSurvey(SCOPE_TYPE, SCOPE_ID, SURVEY_ID, request))
+                    .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getErrorCode())
+                            .isEqualTo(SurveyErrorCode.INVALID_SURVEY_STATUS));
+
+            assertThat(entity.getTitle()).isEqualTo("テストアンケート");
+            assertThat(entity.getIsAnonymous()).isTrue();
+            verify(surveyRepository, never()).save(any());
+        }
+    }
+
+    @Nested
     @DisplayName("publishSurvey")
     class PublishSurvey {
 

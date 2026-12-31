@@ -313,6 +313,11 @@ public class SurveyService {
                                         UpdateSurveyRequest request) {
         SurveyEntity entity = findSurveyOrThrow(scopeType, scopeId, surveyId);
 
+        // 回答者は画面の匿名／記名の表示を前提に答えるため、公開後は一切変更させない（CMP-261230-1144）。
+        if (!entity.isEditable()) {
+            throw new BusinessException(SurveyErrorCode.INVALID_SURVEY_STATUS);
+        }
+
         if (request.getTitle() != null) {
             entity.changeTitle(request.getTitle());
         }

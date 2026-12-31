@@ -419,7 +419,8 @@ public class ScopeContentAccessGate {
      * {@code isAdminOrAbove} と同一（在籍行を持たない管理者の既存契約を変えない）。</p>
      *
      * <p>使う所: 中身の書き込み・管理操作（ファイル共有のファイルの作成・更新・移動・版の追加・削除、フォルダの更新・削除、
-     * 公開リンクの一覧・作成・削除）、ダイジェストの ID 指定操作の所属外判定（CMP-261226-0124）。閲覧者本人の読み取りで既存の SYSTEM_ADMIN の許可を回復する所は
+     * 公開リンクの一覧・作成・削除）、ダイジェストの ID 指定操作の所属外判定（CMP-261226-0124）、ダイジェストの手動生成と自動生成設定の作成・更新・削除
+     * （CMP-261229-0332）。閲覧者本人の読み取りで既存の SYSTEM_ADMIN の許可を回復する所は
      * {@link #isScopeAdminOrAbove}（区分 (a)）を使う。</p>
      */
     public boolean isScopeAdminOrAboveWithoutExemption(Long userId, Long scopeId, String scopeType) {

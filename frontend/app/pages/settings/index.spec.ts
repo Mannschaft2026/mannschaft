@@ -9,7 +9,7 @@ import SettingsIndexPage from './index.vue'
 import SettingsRanchSection from '~/components/settings/SettingsRanchSection.vue'
 import { useAuthStore } from '~/stores/useAuthStore'
 import { useFeatureFlagStore } from '~/stores/featureFlags'
-import type { ClosureState } from '~/constants/featureGates'
+import { matchesExtendedScopeClosure, type ClosureState } from '~/constants/featureGates'
 
 const external = vi.hoisted(() => ({ api: vi.fn() }))
 mockNuxtImport('useApi', () => () => external.api)
@@ -99,7 +99,8 @@ describe('設定ハブの常時表示する本人牧場入口', () => {
 
 describe('設定ハブの範囲外項目（先行リリース A4-2・AC-1/2/4）', () => {
   const closedLinks = ['/my/ranch', '/my/ranch/results']
-  const closedHubItems = ['/settings/billing', '/settings/ad-preferences']
+  // /settings/storage は陣 A4-7 T15（マスター裁可 2026-12-30「どちらも閉鎖中は隠す」）で範囲外ルートにした
+  const closedHubItems = ['/settings/billing', '/settings/ad-preferences', '/settings/storage']
 
   async function mountWith(closure: ClosureState) {
     useFeatureFlagStore().$patch({ closureState: closure, flags: { FEATURE_BILLING_PAYMENT_ENABLED: true, FEATURE_PROMOTION_ENABLED: true } })
@@ -135,6 +136,12 @@ describe('設定ハブの範囲外項目（先行リリース A4-2・AC-1/2/4）
   it.each<ClosureState>(['closed', 'unknown', 'open'])('閉鎖状態 %s でも印鑑の項目（/settings/seals）を出す', async closure => {
     const wrapper = await mountWith(closure)
     expect(wrapper.find('a[href="/settings/seals"]').exists()).toBe(true)
+  })
+
+  it('ストレージの画面（/settings/storage）は閉鎖表に入っていて、直打ちも閉鎖表示になる（陣 A4-7 T15）', () => {
+    expect(matchesExtendedScopeClosure('/settings/storage')).toBe(true)
+    // 範囲内の設定は閉鎖表に入らない（全部閉じる退化を殺す対）
+    expect(matchesExtendedScopeClosure('/settings/account')).toBe(false)
   })
 
   it('閉鎖が開なら従来どおり出す', async () => {

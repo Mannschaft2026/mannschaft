@@ -4,6 +4,9 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import AnnouncementToggle from '~/components/announcement/AnnouncementToggle.vue'
 import MarkdownEditor from '~/components/blog/MarkdownEditor.vue'
 
+// happy-dom では DOMPurify が要素を正しく残せない。目次はプレビューと同じ消毒済み HTML から作るので素通しにする。
+vi.mock('dompurify', () => ({ default: () => ({ sanitize: (dirty: string) => dirty, addHook: () => {} }) }))
+
 /**
  * Markdown エディタの文言（CMP-260905-2214）。
  * 本文へ差し込む文言が置き換え前の日本語と同じであることと、6言語で直書き・未解決のキーが残らないことを確かめる。

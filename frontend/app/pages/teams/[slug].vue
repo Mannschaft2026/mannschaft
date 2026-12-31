@@ -131,6 +131,7 @@ const {
   followStatus,
   followLoading,
   followPermissionSyncError,
+  followPermissionReloading,
   showCancelSupporterConfirm,
   fetchFollowStatus,
   applySupporter,
@@ -144,7 +145,7 @@ const {
     unfollow: teamApi.unfollowTeam,
     getStatus: teamApi.getFollowStatus,
   },
-  roleAccess: { roleName, loadPermissions },
+  roleAccess: { roleName, roleLoadFailed, loadPermissions },
   refreshDetail: fetchTeam,
   // フォロー（サポーター）は先行リリースの範囲外機能。閉鎖中はフォロー API を呼ばない（陣 A4-2 T5・CMP-261201-2347）。
   extendedScopeOpen: useExtendedScopeOpen(),
@@ -858,7 +859,8 @@ provideTeamShellContext({
 
     <!-- シェル対象ルート（8 タブ）: 永続シェルで包む -->
     <template v-else>
-      <div v-if="loading || roleLoading">
+      <!-- サポーター登録後の権限の取り直しは裏で行い、本文を読み込み表示へ戻さない（開いているタブのページは残る。CMP-261226-0029 A-13） -->
+      <div v-if="loading || (roleLoading && !followPermissionReloading)">
         <div class="flex justify-center px-6 py-12">
           <LoadingBounce />
         </div>
@@ -921,7 +923,7 @@ provideTeamShellContext({
           />
         </template>
 
-        <!-- メニューの判定に使う権限の取得失敗。「つながり」タブと、解除直後のヘッダー（followPermissionSyncError）は同じ失敗を自分で出すので重ねない -->
+        <!-- メニューの判定に使う権限の取得失敗。「つながり」タブと、登録・解除直後のヘッダー（followPermissionSyncError）は同じ失敗を自分で出すので重ねない -->
         <template #notice>
           <ScopeMenuLoadError v-if="activeTab !== 'nav' && !followPermissionSyncError" :failed="roleLoadFailed" :error="roleLoadError" @retry="retryShellData" />
         </template>

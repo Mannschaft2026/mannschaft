@@ -480,7 +480,13 @@
         "goToSealSettings": "Zu den Siegeleinstellungen",
         "stampSuccess": "Gestempelt",
         "stampError": "Stempeln fehlgeschlagen",
-        "sealLoadError": "Ihre Siegel konnten nicht geladen werden. Sie können jetzt nicht stempeln, aber überspringen."
+        "sealLoadError": "Ihre Siegel konnten nicht geladen werden. Sie können jetzt nicht stempeln, aber überspringen.",
+        "attachmentCount": "Anhänge: {count}",
+        "loading": "Wird geladen",
+        "notActive": "Dieses Rundschreiben hat den Status „{status}“ und kann weder gestempelt noch übersprungen werden.",
+        "alreadyHandled": "Sie haben dieses Rundschreiben bereits bearbeitet ({status}).",
+        "waitingTurn": "Sie sind noch nicht an der Reihe und können nicht stempeln. Überspringen ist möglich.",
+        "recipientsLoadError": "Der Status der Empfänger konnte nicht abgerufen werden."
       },
       "surveyModal": {
         "loadError": "Umfrage konnte nicht geladen werden"

@@ -1,10 +1,10 @@
 package com.mannschaft.app.todo.batch;
 
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.common.timezone.UserTimezoneCache;
+import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.entity.NotificationEntity;
-import com.mannschaft.app.notification.repository.NotificationRepository;
 import com.mannschaft.app.notification.service.NotificationDispatchService;
 import com.mannschaft.app.notification.service.NotificationService;
 import com.mannschaft.app.todo.TodoPriority;
@@ -27,6 +27,7 @@ import org.mockito.quality.Strictness;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -46,8 +47,8 @@ import static org.mockito.Mockito.verify;
  *
  * <p>検証対象:
  * <ol>
- *   <li>明日期限の未完了 TODO に対して UserRepository.findTimezoneById が担当者ごとに呼ばれること</li>
- *   <li>期限超過の未完了 TODO に対して UserRepository.findTimezoneById が呼ばれること</li>
+ *   <li>明日期限の未完了 TODO に対して UserTimezoneCache.getTimezone が担当者ごとに呼ばれること</li>
+ *   <li>期限超過の未完了 TODO に対して UserTimezoneCache.getTimezone が呼ばれること</li>
  *   <li>ロック中 TODO は Repository クエリで既に除外され、通知対象にならないこと</li>
  *   <li>担当者不在 TODO では作成者のTZが確認されること</li>
  *   <li>完了済み TODO は Repository クエリで既に除外されていること</li>
@@ -78,10 +79,10 @@ class TodoDueReminderBatchTest {
     private NotificationDispatchService notificationDispatchService;
 
     @Mock
-    private NotificationRepository notificationRepository;
+    private TodoAccessGuard todoAccessGuard;
 
     @Mock
-    private UserRepository userRepository;
+    private UserTimezoneCache userTimezoneCache;
 
     @InjectMocks
     private TodoDueReminderBatch batch;
@@ -119,41 +120,66 @@ class TodoDueReminderBatchTest {
                 .sortOrder(0)
                 .build();
 
+        given(todoAccessGuard.canViewScope(any(), anyLong(), anyLong())).willReturn(true);
         // 通知関連のスタブを共通で設定（lenient strictness のため未使用でも警告なし）
         given(notificationService.createNotification(anyLong(), anyString(),
                 any(NotificationPriority.class), anyString(), anyString(),
                 anyString(), anyLong(), any(NotificationScopeType.class),
                 anyLong(), anyString(), any()))
                 .willReturn(NotificationEntity.builder().id(1L).build());
-        given(notificationRepository
-                .existsByUserIdAndNotificationTypeAndSourceTypeAndSourceIdAndCreatedAtGreaterThanEqual(
+        given(notificationService.existsSince(
                         anyLong(), anyString(), anyString(), anyLong(), any(LocalDateTime.class)))
                 .willReturn(false);
     }
 
     @Test
-    @DisplayName("明日期限の TODO に対して UserRepository.findTimezoneById が担当者数分呼ばれる")
+    @DisplayName("脱退などで TODO を見られなくなった担当者には送らない（残る担当者には送る）")
+    void sendDueTomorrowReminders_skipsRecipientWhoCannotView() {
+        given(todoRepository.findDueTomorrowForReminder(any(LocalDate.class)))
+                .willReturn(List.of(todoWithAssignees));
+        given(todoAssigneeRepository.findByTodoId(10L))
+                .willReturn(List.of(assignee(10L, 101L), assignee(10L, 102L)));
+        // 実行時刻によらず送信時刻（現地 08 時台）になる時差を、呼ばれた時点で返す
+        given(userTimezoneCache.getTimezone(anyLong())).willAnswer(invocation -> ZoneOffset.ofHours(
+                Math.floorMod(8 - LocalDateTime.now(ZoneOffset.UTC).getHour() + 11, 24) - 11).getId());
+        given(todoAccessGuard.canViewScope(TodoScopeType.PERSONAL, 1L, 101L)).willReturn(false);
+
+        batch.sendDueTomorrowReminders();
+
+        verifyCreated(101L, 0);
+        verifyCreated(102L, 1);
+    }
+
+    private void verifyCreated(Long userId, int count) {
+        verify(notificationService, times(count)).createNotification(eq(userId), anyString(),
+                any(NotificationPriority.class), anyString(), anyString(),
+                anyString(), anyLong(), any(NotificationScopeType.class),
+                anyLong(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("明日期限の TODO に対して UserTimezoneCache.getTimezone が担当者数分呼ばれる")
     void sendDueTomorrowReminders_callsTimezoneForEachAssignee() {
         // given
         given(todoRepository.findDueTomorrowForReminder(any(LocalDate.class)))
                 .willReturn(List.of(todoWithAssignees));
         given(todoAssigneeRepository.findByTodoId(10L))
                 .willReturn(List.of(assignee(10L, 101L), assignee(10L, 102L)));
-        given(userRepository.findTimezoneById(101L)).willReturn(Optional.of("Asia/Tokyo"));
-        given(userRepository.findTimezoneById(102L)).willReturn(Optional.of("Asia/Tokyo"));
+        given(userTimezoneCache.getTimezone(101L)).willReturn("Asia/Tokyo");
+        given(userTimezoneCache.getTimezone(102L)).willReturn("Asia/Tokyo");
 
         // when
         int count = batch.sendDueTomorrowReminders();
 
         // then: todosは1件
         assertThat(count).isEqualTo(1);
-        // UserRepositoryのfindTimezoneByIdが各ユーザーに対して呼ばれること
-        verify(userRepository).findTimezoneById(101L);
-        verify(userRepository).findTimezoneById(102L);
+        // UserTimezoneCacheのgetTimezoneが各ユーザーに対して呼ばれること
+        verify(userTimezoneCache).getTimezone(101L);
+        verify(userTimezoneCache).getTimezone(102L);
     }
 
     @Test
-    @DisplayName("期限超過の TODO に対して UserRepository.findTimezoneById が担当者数分呼ばれる")
+    @DisplayName("期限超過の TODO に対して UserTimezoneCache.getTimezone が担当者数分呼ばれる")
     void sendOverdueReminders_callsTimezoneForAssignees() {
         // given
         TodoEntity overdue = todoWithAssignees.toBuilder()
@@ -164,14 +190,14 @@ class TodoDueReminderBatchTest {
                 .willReturn(List.of(overdue));
         given(todoAssigneeRepository.findByTodoId(30L))
                 .willReturn(List.of(assignee(30L, 101L)));
-        given(userRepository.findTimezoneById(101L)).willReturn(Optional.of("Asia/Tokyo"));
+        given(userTimezoneCache.getTimezone(101L)).willReturn("Asia/Tokyo");
 
         // when
         int count = batch.sendOverdueReminders();
 
         // then
         assertThat(count).isEqualTo(1);
-        verify(userRepository).findTimezoneById(101L);
+        verify(userTimezoneCache).getTimezone(101L);
     }
 
     @Test
@@ -187,7 +213,7 @@ class TodoDueReminderBatchTest {
         batch.run();
 
         // then: UserRepositoryもNotificationServiceも呼ばれない
-        verify(userRepository, never()).findTimezoneById(anyLong());
+        verify(userTimezoneCache, never()).getTimezone(anyLong());
         verify(notificationService, never()).createNotification(anyLong(), anyString(),
                 any(NotificationPriority.class), anyString(), anyString(),
                 anyString(), anyLong(), any(NotificationScopeType.class),
@@ -206,7 +232,7 @@ class TodoDueReminderBatchTest {
 
         // then
         assertThat(count).isZero();
-        verify(userRepository, never()).findTimezoneById(anyLong());
+        verify(userTimezoneCache, never()).getTimezone(anyLong());
     }
 
     @Test
@@ -218,13 +244,13 @@ class TodoDueReminderBatchTest {
         // 担当者空リスト → 作成者999Lにフォールバック
         given(todoAssigneeRepository.findByTodoId(20L))
                 .willReturn(Collections.emptyList());
-        given(userRepository.findTimezoneById(999L)).willReturn(Optional.of("Asia/Tokyo"));
+        given(userTimezoneCache.getTimezone(999L)).willReturn("Asia/Tokyo");
 
         // when
         batch.sendDueTomorrowReminders();
 
         // then: 作成者(999L)のTZが確認される
-        verify(userRepository).findTimezoneById(999L);
+        verify(userTimezoneCache).getTimezone(999L);
     }
 
     // =============================================
@@ -244,13 +270,13 @@ class TodoDueReminderBatchTest {
             given(todoAssigneeRepository.findByTodoId(10L))
                     .willReturn(List.of(assignee(10L, 101L)));
             // timezoneが空文字 → JSTにフォールバック（警告ログが出るが正常動作）
-            given(userRepository.findTimezoneById(101L)).willReturn(Optional.of(""));
+            given(userTimezoneCache.getTimezone(101L)).willReturn("");
 
             // when
             batch.sendDueTomorrowReminders();
 
             // then: UserRepositoryは呼ばれる（フォールバック動作）
-            verify(userRepository).findTimezoneById(101L);
+            verify(userTimezoneCache).getTimezone(101L);
         }
 
         @Test
@@ -262,13 +288,13 @@ class TodoDueReminderBatchTest {
             given(todoAssigneeRepository.findByTodoId(10L))
                     .willReturn(List.of(assignee(10L, 101L)));
             // UserEntityが存在しない場合（退会済みなど）
-            given(userRepository.findTimezoneById(101L)).willReturn(Optional.empty());
+            given(userTimezoneCache.getTimezone(101L)).willReturn("Asia/Tokyo");
 
             // when
             batch.sendDueTomorrowReminders();
 
             // then: UserRepositoryは呼ばれる
-            verify(userRepository).findTimezoneById(101L);
+            verify(userTimezoneCache).getTimezone(101L);
         }
 
         @Test
@@ -280,32 +306,32 @@ class TodoDueReminderBatchTest {
             given(todoAssigneeRepository.findByTodoId(10L))
                     .willReturn(List.of(assignee(10L, 101L)));
             // 無効なtimezone文字列 → ZoneId.of()が例外 → JSTにフォールバック
-            given(userRepository.findTimezoneById(101L)).willReturn(Optional.of("Invalid/Zone"));
+            given(userTimezoneCache.getTimezone(101L)).willReturn("Invalid/Zone");
 
             // when（例外が外に出ないことを確認）
             batch.sendDueTomorrowReminders();
 
             // then: UserRepositoryは呼ばれる（フォールバック動作で継続）
-            verify(userRepository).findTimezoneById(101L);
+            verify(userTimezoneCache).getTimezone(101L);
         }
 
         @Test
-        @DisplayName("複数担当者の場合、それぞれのUserRepository.findTimezoneByIdが呼ばれる")
+        @DisplayName("複数担当者の場合、それぞれのUserTimezoneCache.getTimezoneが呼ばれる")
         void 複数担当者_各TZが確認される() {
             // given: 担当者2人（101=JST, 102=America/New_York）
             given(todoRepository.findDueTomorrowForReminder(any(LocalDate.class)))
                     .willReturn(List.of(todoWithAssignees));
             given(todoAssigneeRepository.findByTodoId(10L))
                     .willReturn(List.of(assignee(10L, 101L), assignee(10L, 102L)));
-            given(userRepository.findTimezoneById(101L)).willReturn(Optional.of("Asia/Tokyo"));
-            given(userRepository.findTimezoneById(102L)).willReturn(Optional.of("America/New_York"));
+            given(userTimezoneCache.getTimezone(101L)).willReturn("Asia/Tokyo");
+            given(userTimezoneCache.getTimezone(102L)).willReturn("America/New_York");
 
             // when
             batch.sendDueTomorrowReminders();
 
             // then: 各ユーザーのtimezoneがUserRepositoryから取得される
-            verify(userRepository).findTimezoneById(101L);
-            verify(userRepository).findTimezoneById(102L);
+            verify(userTimezoneCache).getTimezone(101L);
+            verify(userTimezoneCache).getTimezone(102L);
         }
     }
 
@@ -327,7 +353,7 @@ class TodoDueReminderBatchTest {
         // 実行時刻に依存しないよう、ちょうど現地 08 時台になるオフセットを選ぶ。
         int utcHour = java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).getHour();
         String zoneAtEight = java.time.ZoneOffset.ofHours(8 - utcHour).getId();
-        given(userRepository.findTimezoneById(anyLong())).willReturn(Optional.of(zoneAtEight));
+        given(userTimezoneCache.getTimezone(anyLong())).willReturn(zoneAtEight);
         given(todoRepository.findDueTomorrowForReminder(any(LocalDate.class)))
                 .willReturn(List.of(todoWithAssignees));
         given(todoAssigneeRepository.findByTodoId(10L)).willReturn(List.of(

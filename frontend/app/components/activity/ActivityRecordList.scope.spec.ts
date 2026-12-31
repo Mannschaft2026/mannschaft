@@ -14,7 +14,11 @@ const mocks = vi.hoisted(() => ({
 mockNuxtImport('useApi', () => () => mocks.api)
 mockNuxtImport('useActivityApi', () => () => ({ getActivities: mocks.getActivities }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.handleApiError }))
-mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
+mockNuxtImport('useI18n', async () => {
+  const { ref } = await import('vue')
+  const locale = ref('ja')
+  return () => ({ t: (key: string) => key, locale })
+})
 
 const stubs = {
   PageLoading: { template: '<div data-testid="loading" />' },

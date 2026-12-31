@@ -261,7 +261,7 @@ async function onRemoveMember(userId: number, displayName: string) {
 }
 
 async function onLeave() {
-  if (!confirm(t('committee.detail.leave') + 'しますか？')) return
+  if (!confirm(t('committee.detail.leave_confirm'))) return
   try {
     await committeeApi.leaveCommittee(committeeId)
     notification.success(t('committee.detail.leave'))
@@ -455,7 +455,11 @@ onMounted(async () => {
           <template #header>
             <div class="flex items-center justify-between">
               <h3 class="font-semibold text-gray-800">
-                {{ $t('committee.detail.members') }}<template v-if="!membersLoadFailed">（{{ members.length }}）</template>
+                {{
+                  membersLoadFailed
+                    ? $t('committee.detail.members')
+                    : $t('committee.detail.members_with_count', { count: members.length })
+                }}
               </h3>
               <Button
                 v-if="isChair"
@@ -526,7 +530,7 @@ onMounted(async () => {
       <div class="flex flex-col gap-4">
         <div>
           <label class="mb-1 block text-sm font-medium text-gray-700">
-            {{ $t('committee.invitation.invitee') }}（ユーザーID、カンマ区切り）
+            {{ $t('committee.invitation.invitee_ids') }}
           </label>
           <InputText
             v-model="inviteForm.inviteeUserIds"

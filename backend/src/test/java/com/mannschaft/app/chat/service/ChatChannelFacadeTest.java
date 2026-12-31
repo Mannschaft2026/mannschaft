@@ -155,7 +155,7 @@ class ChatChannelFacadeTest {
             InOrder order = inOrder(scopeLifecycleLockService, accessControlService, teamLifecycleQuery,
                     channelWriteTransaction, channelService);
             order.verify(scopeLifecycleLockService).readGeneration(ScopeLifecycleKind.TEAM, TEAM_ID);
-            order.verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+            order.verify(accessControlService).checkAdminOrHasPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT");
             order.verify(teamLifecycleQuery).readCommittedState(TEAM_ID);
             order.verify(channelWriteTransaction).executeCreation(eq(scope), eq(7L), eq(ChatErrorCode.CHANNEL_NOT_FOUND), any());
             order.verify(channelService).createChannel(request, USER_ID);
@@ -167,7 +167,7 @@ class ChatChannelFacadeTest {
             var request = new CreateChannelRequest("TEAM_PRIVATE", TEAM_ID, null,
                     "新チャンネル", null, null, true, null);
             willThrow(new BusinessException(ChatErrorCode.CHANNEL_ACCESS_DENIED)).given(accessControlService)
-                    .checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+                    .checkAdminOrHasPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT");
 
             assertDenied(() -> facade.createChannel(request, USER_ID), ChatErrorCode.CHANNEL_ACCESS_DENIED);
 
@@ -241,7 +241,7 @@ class ChatChannelFacadeTest {
         void チームADMINはアーカイブできる() {
             ChatChannelEntity channel = channel(ChannelType.TEAM_PUBLIC, TEAM_ID);
             given(scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, TEAM_ID)).willReturn(7L);
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(accessControlService.hasAdminOrPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT")).willReturn(true);
 
             facade.archiveChannel(CHANNEL_ID, USER_ID);
 
@@ -249,7 +249,7 @@ class ChatChannelFacadeTest {
             InOrder order = inOrder(scopeLifecycleLockService, accessControlService, teamLifecycleQuery,
                     channelWriteTransaction, channelService);
             order.verify(scopeLifecycleLockService).readGeneration(ScopeLifecycleKind.TEAM, TEAM_ID);
-            order.verify(accessControlService).isAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+            order.verify(accessControlService).hasAdminOrPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT");
             order.verify(teamLifecycleQuery).readCommittedState(TEAM_ID);
             order.verify(channelWriteTransaction).execute(eq(snapshot), eq(ChatErrorCode.CHANNEL_NOT_FOUND), any());
             order.verify(channelService).archiveChannel(CHANNEL_ID, USER_ID);
@@ -259,7 +259,7 @@ class ChatChannelFacadeTest {
         @DisplayName("archiveChannel: 認可後の生存確認で親の論理削除を検知したら業務 TX に入らない")
         void 削除済みチームのチャンネルはアーカイブできない() {
             channel(ChannelType.TEAM_PUBLIC, TEAM_ID);
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(accessControlService.hasAdminOrPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT")).willReturn(true);
             given(teamLifecycleQuery.readCommittedState(TEAM_ID))
                     .willReturn(Optional.of(new ScopeClosureState(true, 1L)));
 
@@ -298,7 +298,7 @@ class ChatChannelFacadeTest {
                     ChatErrorCode.CHANNEL_NOT_FOUND);
             verify(channelService, never()).updateInquiryChannel(any(), any(), any());
 
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(accessControlService.hasAdminOrPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT")).willReturn(true);
             facade.updateInquiryChannel(CHANNEL_ID, req, USER_ID);
             verify(channelService).updateInquiryChannel(CHANNEL_ID, req, USER_ID);
         }

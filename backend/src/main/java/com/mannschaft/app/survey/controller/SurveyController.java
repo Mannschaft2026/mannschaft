@@ -125,6 +125,8 @@ public class SurveyController {
      *
      * <p>認可: 作成者または ADMIN+。パス変数のスコープと実体のスコープが一致しない場合は
      * 404（存在秘匿）。</p>
+     *
+     * <p>下書き（DRAFT）以外は 409（SURVEY_004）。公開後は匿名設定を含めて変更できない。</p>
      */
     @PatchMapping("/{surveyId}")
     @Operation(summary = "アンケート更新")

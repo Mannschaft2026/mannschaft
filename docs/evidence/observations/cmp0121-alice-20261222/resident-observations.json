@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260917-0121",
+  "runId": "cmp0121-alice-20261222",
+  "sourceHead": "ae6d7588",
+  "registrationSource": "actual-resident-artifacts",
+  "trusted": false,
+  "status": "observed-unverified",
+  "coveragePassed": false,
+  "evidencePath": "docs/evidence/CMP-260917-0121-verification.md",
+  "idAssignment": "personaIdは原residentを保持。journey/insight IDは登録時付与。",
+  "residents": [
+    {
+      "residentId": "cmp0121-operator",
+      "journeyId": "cmp0121-operator-20261222-J1",
+      "insightId": "ALIC-CMP0121-OPERATOR-20261222-I001",
+      "purpose": "キャンペーン条件と履歴を確認し、受付終了の操作へ到達する",
+      "executionCompleted": true,
+      "allGoalsReached": false,
+      "observation": "運営担当の当初探索ではナビゲーションから管理入口を発見できず、条件確認・受付終了の目的を達成できなかった。rootの標準fixtureでは /admin/campaigns の直接表示に成功している。認可不具合とは判定せず、課金マスタから管理画面への導線を発見できない観測として登録する。",
+      "rootDisposition": "accepted-navigation-observation",
+      "artifactBinding": {
+        "personaId": "cmp0121-operator",
+        "artifactId": "operator/observations.md",
+        "sha256": "9d5b630a0d60a6b3de09ab08c6b248ec1df34e32f79b8772f8d0fdfb8d91044e"
+      },
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "residentId": "cmp0121-mobile",
+      "journeyId": "cmp0121-mobile-20261222-J1",
+      "insightId": "ALIC-CMP0121-MOBILE-20261222-I001",
+      "purpose": "初回と次回の金額を識別し、同画面で中断後に再見積する",
+      "executionCompleted": true,
+      "allGoalsReached": true,
+      "observation": "390×844で初回税込284円と次回税込1100円を識別できた。次回合計と決済手段登録は下スクロール後に表示された。横幅390pxで横パンなし、主操作は高さ44px。明示的に閉じて選び直すと入力は初期化され、再入力・再見積で復帰した。スクロールが必要という中立観測であり、課題化しない。外部決済への遷移や確定、中断復帰は未検証。",
+      "rootDisposition": "neutral-observation-no-action",
+      "artifactBinding": {
+        "personaId": "cmp0121-mobile",
+        "artifactId": "mobile/observations.md",
+        "sha256": "d4621068f99b2d815cd46d86b9ced32b74805e26952210839026342fb2b80864"
+      },
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "residentId": "cmp0121-ineligible",
+      "journeyId": "cmp0121-ineligible-20261222-J1",
+      "insightId": "ALIC-CMP0121-INELIGIBLE-20261222-I001",
+      "purpose": "券の適用可否と拒否理由を理解し、通常選択へ戻る",
+      "executionCompleted": true,
+      "allGoalsReached": false,
+      "observation": "英語画面で対象外の券を見積もるとAPIはHTTP400 ENTITLEMENT_042を返したが、画面は汎用の英語エラーのみを表示した。対象外の理由を判断できなかった。チェックを外すと通常の選択に戻れたが購入は確定していない。これはae6d7588の原観測であり、rootによる後続の修正・再確認とは分離する。",
+      "rootDisposition": "accepted-fixed-by-root",
+      "artifactBinding": {
+        "personaId": "cmp0121-ineligible",
+        "artifactId": "ineligible/observations.txt",
+        "sha256": "023dd31f8c2eb63e8cb4fcd543488f7f5d232a4e02118fc50d2518ed3b7fe29c"
+      },
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    }
+  ],
+  "confirmedDefects": [
+    {
+      "confirmedBy": "root",
+      "status": "fixed-and-ui-rechecked",
+      "summary": "ENTITLEMENT_042の理由を表示する修正についてred→greenと実画面を確認し、通常選択へ戻れることも確認した。",
+      "evidencePath": "docs/evidence/CMP-260917-0121-verification.md",
+      "sourceObservationHead": "ae6d7588",
+      "note": "原住民観測の未実証ラベル・coverageを昇格しない。修正headと詳細は検証記録を正本とする。"
+    }
+  ],
+  "excludedFromConfirmedDefects": [
+    "運営入口の当初fixture遷移を認可不具合と断定しない。",
+    "フォント403・SSR通知との因果は未確認。",
+    "beta期間の案内は今回の確定不備にしない。"
+  ],
+  "privacy": "秘密・券文字列・アカウント・Stripe ID・画面rawを収録しない。原報告をSHA256で結び、画像はコミットしない。",
+  "registrationValidation": {
+    "canonicalBefore": {
+      "personas": 121,
+      "journeys": 121,
+      "insights": 205,
+      "runs": 33
+    },
+    "canonicalAfter": {
+      "personas": 124,
+      "journeys": 124,
+      "insights": 208,
+      "runs": 34
+    },
+    "boardBefore": {
+      "personas": 118,
+      "journeys": 118,
+      "insights": 204,
+      "runs": 32
+    },
+    "priorUnsynchronizedRecordsIncluded": {
+      "personas": 3,
+      "journeys": 3,
+      "insights": 1,
+      "runs": 1
+    },
+    "preservation": {
+      "existingCanonicalRecords": "全field deepEqual、削除0・変更0",
+      "topRunIdAndEnvironment": "変更0",
+      "boardOutsideB0RunOverlay": "deepEqual",
+      "insightStatusSource": "byteEqual・既存3件維持",
+      "canonicalLocalAndGeneratedOverlay": "一致",
+      "duplicateIds": 0,
+      "trustPromotions": 0
+    },
+    "officialGenerator": {
+      "command": "B0_INCLUDE_LOCAL_OVERLAY=true python3 docs/prototypes/generate-beta-inventory-board-data.py",
+      "exitCode": 1,
+      "reason": "既存Phase 2分類の45機能・表示能力集合との不一致",
+      "fallback": "公式生成は不合格。既存board globalを保持しb0RunOverlayのみ正本から同期。"
+    },
+    "fullValidator": {
+      "command": "node docs/prototypes/validate-beta-inventory-board.mjs",
+      "exitCode": 1,
+      "reason": "L79 CMP正本行数と参照抽出数が一致しない。変更前boardでも同じ失敗を確認。状態正本の3件検証は成功。"
+    },
+    "fullSelfTest": {
+      "command": "node docs/prototypes/validate-beta-inventory-board.mjs --self-test-overlay",
+      "exitCode": 1,
+      "reason": "既存CMP照合で自己検証部分に到達しない。"
+    },
+    "overlayOnlyValidation": {
+      "method": "既存validatorのvalidateRunOverlayと--self-test-overlayブロックを抽出してメモリ上の正本に適用。実データへ合成insightを書き込まない。",
+      "exitCode": 0,
+      "invalidCasesRejected": 10,
+      "acceptsMultipleRunAndSourceHeads": true,
+      "notEquivalentToFullValidator": true
+    },
+    "productScope": "この登録作業は製品実機・ボードUIの再試験やcoverage昇格を意味しない。rootの製品検証は別記録を参照。",
+    "reproduction": [
+      "既存正本・board・状態正本を作業外で保存し、全旧record保持を照合する。",
+      "実報告に対応するpersona/journey/insightだけを別runに追加する。",
+      ".b0-local/run-cmp0121-alice-20261222.jsonへ累積正本をcopyし、run-*.json/blocked-*.jsonの最新mtimeとして選択されることを確認する。",
+      "公式generatorと通常validatorを実行する。既知失敗を合格扱いにしない。",
+      "広範なglobalの書換えを採用せずb0RunOverlayだけ同期し、旧records・global・状態正本の保持、相互参照・ID一意・trust状態を検証する。"
+    ]
+  }
+}

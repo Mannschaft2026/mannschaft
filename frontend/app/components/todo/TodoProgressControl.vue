@@ -1,10 +1,12 @@
 <script setup lang="ts">
 const { t } = useI18n()
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   progressRate: string
   progressManual: boolean
-}>()
+  /** 計算方法を切り替えられる人か（内容を直せる人。チーム・組織では管理者・副管理者・作成者・担当者だけ） */
+  canSwitchMode?: boolean
+}>(), { canSwitchMode: true })
 
 const emit = defineEmits<{
   'update:progressRate': [value: string]
@@ -99,7 +101,7 @@ function switchToManual() {
     </div>
 
     <!-- モード切替ボタン -->
-    <div class="flex gap-2">
+    <div v-if="canSwitchMode" class="flex gap-2" data-testid="todo-progress-mode-switch">
       <button
         v-if="progressManual"
         type="button"

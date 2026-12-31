@@ -275,7 +275,10 @@ BE が範囲外の内容を隠して返す GET は、応答ヘッダで取得時
 ## 7. セキュリティ (Security)
 - **`/admin/*` ページの入口ガード（CMP-261121-2127）**: `pages/admin/` に置く SYSTEM_ADMIN 専用以外のページは、スコープの管理ロールを要求する入口ガードを必ず付ける。選択中スコープで判定するなら `useAdminScopeGuard(minRole)`、スコープ切替に依らず所属先で判定するなら `useAdminAnyScopeGuard(kind)`。最低ロールはページごとに決めて `docs/security/admin_pages_fe_guard_inventory.md` に記録する（BE の最低ロールは `docs/security/03_role_authority_model.md` に合わせる）。admin API は `scopeType`・`scopeId` が必須のため、スコープが決まる画面だけ付けて呼び、個人スコープでは API を呼ばず `PersonalScopeUnsupportedNotice` を出す。ガードは `{ ready }` を返すので、本文を `v-if="ready"` で隠し、初回読み込みは `whenAdminGuardReady(ready, load)` で判定後に走らせる（描画後に弾くだけだと権限なしでも admin API に届く）。所属一覧の取得失敗（`loadError`）のとき `ready` は false のままなので、`ready` だけで本文を隠すと空白のまま戻れなくなる。ガードの `loadError` を読んで失敗を表示し、`retry` で判定をやり直せるようにする（通れば `whenAdminGuardReady` の読み込みが走り、再読み込みなしで回復する。CMP-261225-0902。例: `/admin/permission-groups`）。予算管理（`/admin/shift-budget/*`）は BE が在籍＋BUDGET_VIEW で判定するため `useShiftBudgetViewGuard` を使う。番人: `tests/unit/middleware/admin-pages-guard.spec.ts`・`tests/unit/pages/admin/admin-guard-before-api.spec.ts`。
 - **URL パスにトークンを載せるページ（CMP-261212-1303）**: 招待・共有・プレビューのように capability をパスで受けるページは、パラメータを `[token]` と名付ける（`[id]`・`[slug]` で受けない）。ページを足したら BE の `CapabilityUrlPaths` のルート表にも足す。CSP 違反レポートの URL からトークンを伏せる表で、漏れると番人 `CapabilityPageRouteCoverageGuardTest`（BE）が赤になる。詳細は `docs/security/03_security_headers_and_csp.md` §4.1。
-- **XSS対策**: `v-html` は原則禁止。使用する場合はサニタイズ処理を必須とする。
+- **XSS対策**: `v-html` は原則禁止。使う場合は `app/utils/sanitizeHtml.ts` の `sanitizeHtml()` を必ず通す（詳細: `docs/security/05_injection_and_input_validation.md` §2）。
+    - 許可リスト方式。許可表の正本は `app/utils/sanitizePolicy.ts`。`class`・`id`・`data-*` は落ちる（Tailwind の `class` だけで画面を覆えるため）。本文の見た目は親要素からのスタイルで付ける。
+    - サーバー（SSR）では `sanitizeHtml()` は空を返す。SSR で本文を出す画面は `htmlToPlainText()` を `{{ }}` で出し、mount 後に切り替える。
+    - 消毒の試験は happy-dom ではなく実 Chromium（`tests/e2e/sanitize/`）で行う。
 - **Validation**: フォーム入力は **Zod** と **VeeValidate** を併用する。Zod でバリデーションスキーマ（ルール）を定義し、VeeValidate の `useForm` 等に渡してフォーム管理を行う。Zod の `z.infer<>` を活用して TypeScript 型も抽出すること。
 - **Environment Variables**: APIキー等の機密情報は `runtimeConfig` を介し、ブラウザに公開するもの（public）とサーバー側限定のもの（private）を厳密に区別する。
 
@@ -653,6 +656,8 @@ onUnmounted(() => {
 UI に表示する文字列は **直書き禁止**。必ずロケールファイル（`app/locales/{ja,en,zh,ko,es,de}/*.json`）に追加してから `$t('key')` / `t('key')` で参照する。デフォルトロケールは `ja`。対応言語は日本語・英語・中国語（簡体）・韓国語・スペイン語・ドイツ語の 6 言語。
 
 **PrimeVue 既定文言**（aria-label・日付・ページ送り等）は `app/utils/primevueLocales.ts` で 6 言語の完全辞書として管理し、`plugins/primevue-locale.ts` が `i18n.locale` に追従させる（SSR 対応）。`app/error.vue` の文言は `common.json` の `error_page.*`。
+
+**初回の辞書登録**（CMP-261231-1932）は `plugins/i18nInitialMessages.client.ts` の宣言 hook で扱う。最初の `i18n:beforeLocaleSwitch` の対象言語だけ、実際の merge 時点でも辞書が空なら、vue-i18n と同じ `@intlify/shared.deepCopy` で plain object にコピーしてから公開 `setLocaleMessage` で登録する。既存訳があれば元の merge を使う。依存更新時は、直接依存の `@intlify/shared` と vue-i18n が同じ版のコピー処理を使うことを確認する。対象を呼んだ直後、未到達なら `app:created` / `app:error` で元の関数へ戻し、他 plugin による上書きは戻さない。`no_prefix` では後続も `initialSetup=true` になり得るため、app 単位で一度だけ適用する。SSR・言語切替・HMR・フォールバックの処理と辞書登録リストは維持する。空辞書の参照は初回登録で置き換わるため、初期化前に `getLocaleMessage` の返却値を保持せず、翻訳 API または辞書を取得する Vue watch を使う。Nuxt i18n / vue-i18n の公式実装が空辞書への Proxy 経由のコピーを不要にし、初期化・既存訳・切替・SSR の回帰と実測を通ったら、この限定処理を撤去する。
 
 ### ロケール別フォーマット関数を呼ぶ際の注意
 

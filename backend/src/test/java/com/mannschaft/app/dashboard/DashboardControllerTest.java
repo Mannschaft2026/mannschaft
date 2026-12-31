@@ -256,6 +256,7 @@ class DashboardControllerTest {
             // Given
             ChatHubResponse hubResponse = new ChatHubResponse(List.of(), List.of(), List.of(), null);
             given(chatHubService.getChatHub(USER_ID)).willReturn(hubResponse);
+            given(dashboardService.hideUnviewableChatChannels(USER_ID, hubResponse)).willReturn(hubResponse);
 
             // When
             ResponseEntity<ApiResponse<ChatHubResponse>> response = dashboardController.getChatHub();

@@ -61,7 +61,7 @@ async function mountOnActionTab() {
         DashboardEmptyState: { props: ['message'], template: '<p>{{ message }}</p>' },
         NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
         Badge: { props: ['value'], template: '<span data-testid="badge">{{ value }}</span>' },
-        CirculationConfirmModal: { props: ['visible', 'item'], template: '<div data-testid="circulation-modal" />' },
+        CirculationConfirmModal: { name: 'CirculationConfirmModal', props: ['visible', 'item', 'scopeType', 'scopeId'], template: '<div data-testid="circulation-modal" />' },
       },
     },
   })
@@ -110,5 +110,22 @@ describe('WidgetNotices 要対応タブの確認通知', () => {
     await row.trigger('click')
     expect(requests.navigateTo).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="circulation-modal"]').exists()).toBe(true)
+  })
+
+  it.each([
+    ['TEAM', 1],
+    ['ORGANIZATION', 3],
+  ] as const)('AC-1: %s の回覧は scopeType・scopeId・item を確認モーダルへ渡す', async (scopeType, scopeId) => {
+    requests.actions.mockResolvedValue({
+      items: [actionItem({ itemId: '100', title: '回覧板A', scopeType, scopeId })],
+      totalCount: 1,
+    })
+    const wrapper = await mountOnActionTab()
+    await wrapper.get('[data-testid="action-required-item-CIRCULATION-100"]').trigger('click')
+
+    const modal = wrapper.findComponent({ name: 'CirculationConfirmModal' })
+    expect(modal.props('scopeType')).toBe(scopeType)
+    expect(modal.props('scopeId')).toBe(String(scopeId))
+    expect(modal.props('item')).toMatchObject({ id: '100', title: '回覧板A' })
   })
 })

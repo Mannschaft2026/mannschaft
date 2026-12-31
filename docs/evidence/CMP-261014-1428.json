@@ -1,0 +1,322 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261014-1428",
+  "scope": "app",
+  "implementation": {
+    "pr": 6971,
+    "sha": "412d25478f7217c9665e034dea4660f7912ef8ec"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "run 38425111179 shard 3 の原因の判定（全テスト終了後に job 上限へ到達。テスト実行中のハングを裏付ける記録はなく、終了後の処理が長引いた原因は未確定）を、観測した事実と推定を分け、標本の母数と内訳（全数ではない）・run 38666544949 の参考とともに記録する",
+      "tests": [
+        {
+          "name": "原因判定の証跡（F1〜F6・H1/H2・標本・参考）",
+          "evidence": "docs/evidence/CMP-261014-1428.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "finalize が実行され class-progress.log を読めた場合に、未終了クラスの候補を ::warning 1 行（本文 4,096 文字以内、開始の古い順に最大 20 件と他 N 件、表示は許可文字の名前だけ）と固定語彙の補助行で出す。job timeout・cancel・runner 喪失での回収は保証しない",
+      "tests": [
+        {
+          "name": "OpenClassSummaryTest.test_only_unfinished_class_is_listed",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_oldest_start_first",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_twenty_one_open_classes",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_body_4097_characters",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_body_limit_counts_characters_not_bytes",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_disallowed_name_still_open_is_counted_but_not_shown",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_disallowed_task_still_open_is_counted_but_not_shown",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_raw_input_and_exception_text_are_never_printed",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "境界の表（ログ無し・空、(task, class) の区別、入れ子、重複開始・再開始、壊れた行・実在しない日時、孤立した end、表示できない名前、19／20／21 件、本文 4,095／4,096／4,097 文字、全件終了、success）の期待結果を満たす",
+      "tests": [
+        {
+          "name": "OpenClassSummaryTest.test_missing_log",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_empty_log",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_only_unfinished_class_is_listed",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_same_class_name_in_different_tasks",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_nested_end_does_not_close_outer",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_duplicate_start_keeps_first_and_one_end_closes",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_duplicate_start_keeps_first_start_time_for_order",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_restart_after_end_is_open",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_broken_end_line_does_not_close",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_end_line_cut_before_newline_does_not_close",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_complete_end_line_without_newline_does_not_close",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_end_line_with_invalid_datetime_does_not_close",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_end_line_with_fullwidth_digits_in_datetime_does_not_close",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_start_line_with_invalid_datetime_is_not_counted",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_orphan_end_is_ignored",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_disallowed_name_closed_normally",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_disallowed_name_still_open_is_counted_but_not_shown",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_disallowed_task_closed_normally",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_disallowed_task_still_open_is_counted_but_not_shown",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_mixed_broken_line_and_open_class",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_nineteen_open_classes",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_twenty_open_classes",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_twenty_one_open_classes",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_body_4095_characters",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_body_4096_characters",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_body_4097_characters",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_single_name_longer_than_limit",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_all_classes_finished",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_success_outcome_also_summarizes",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "非干渉: 既存の診断ファイル・result.json の 12 キー・finalize の終了コード・公開診断の検証器・重み表再生成の parse_run() の結果を変えず、要約の失敗は固定の 1 行に局所化する",
+      "tests": [
+        {
+          "name": "OpenClassSummaryNonInterferenceTest.test_diagnostic_files_are_unchanged_and_none_added",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryNonInterferenceTest.test_result_json_is_the_same_with_and_without_summary",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryNonInterferenceTest.test_read_failure_prints_only_fixed_error_line",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryNonInterferenceTest.test_crashing_summary_script_is_contained",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryNonInterferenceTest.test_published_diagnostics_verdict_is_unchanged",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryNonInterferenceTest.test_context_group_parse_is_unchanged",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "AC-2〜4 の試験を test_run_ci_observability_patterns.py に置き（実装前に赤、実装後に緑）、CI の regen_test step で実行する",
+      "tests": [
+        {
+          "name": "OpenClassSummaryTest と OpenClassSummaryNonInterferenceTest",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "先に赤を確認した記録と緑の件数（PR 本文「試験」）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6971"
+        },
+        {
+          "name": "backend-ci.yml の regen_test step が当該試験を実行する",
+          "evidence": ".github/workflows/backend-ci.yml"
+        },
+        {
+          "name": "PR head 412d2547 の Backend — CI (PR Check) success",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52854980233"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "偽の Gradle で、未終了クラスを残して非 0 で終わる場合と timeout で止める場合に、--finalize failure・cancelled で warning が出ることを手元で確かめ、GitHub 側の step の実行保証とは区別して記録する",
+      "tests": [
+        {
+          "name": "偽の Gradle による実地確認（A: failure／B: cancelled）",
+          "evidence": "docs/evidence/CMP-261014-1428-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "観測の節に、要約の形式・保証範囲・通常 CI と nightly full の両方に効くこと・スレッドダンプは別行であることを書く",
+      "tests": [
+        {
+          "name": "31-ci-shard-weighting.md の観測の節への追記",
+          "evidence": "docs/conventions/backend/31-ci-shard-weighting.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "スレッドダンプ採取と並列下の停止検知（ウォッチドッグ）を、完了条件の要約・未解決の指摘・引き継ぎ資料を持つ新しい P4 行として起こす",
+      "tests": [
+        {
+          "name": "別行を追加した申告（PR #6971 の docs/task-list/changes/）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6971/files"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "権限・認証情報・API・workflow permissions を変えない（認可は該当なし）。通常規模（2MiB 程度）の進捗ログを 1 回の走査で処理する",
+      "tests": [
+        {
+          "name": "OpenClassSummaryTest.test_two_mebibyte_log_is_processed_quickly",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "OpenClassSummaryTest.test_log_is_read_once",
+          "evidence": "backend/scripts/test_run_ci_observability_patterns.py"
+        },
+        {
+          "name": "差分が backend/scripts と docs だけであること（workflow・権限の変更なし）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6971/files"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52854980233,
+      "note": "PR #6971 head 412d2547: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 52854980306,
+      "note": "PR #6971 head 412d2547: PR 軽量検査 success"
+    },
+    {
+      "runId": 52854980604,
+      "note": "PR #6971 head 412d2547: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 52854980607,
+      "note": "PR #6971 head 412d2547: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 52872454023,
+      "note": "PR #6971 head 412d2547: Task-List PR Gate (trigger) success"
+    },
+    {
+      "runId": 52854980618,
+      "note": "PR #6971 head 412d2547: Task-List PR Gate (trigger) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6971"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261014-1428-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261014-1428-exploratory.md"
+    }
+  },
+  "regressions": []
+}

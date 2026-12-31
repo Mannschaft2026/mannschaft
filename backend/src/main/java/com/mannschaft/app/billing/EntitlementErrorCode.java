@@ -235,7 +235,10 @@ public enum EntitlementErrorCode implements ErrorCode {
      * または TEAM 以外のスコープで組織を指定した → 400（F01.2.1 §9.2 #17・部隊 3-D）。
      */
     ORGANIZATION_NOT_PARENT_OF_TEAM("ENTITLEMENT_041",
-            "指定した組織はこのチームの親組織ではありません", Severity.WARN);
+            "指定した組織はこのチームの親組織ではありません", Severity.WARN),
+
+    CAMPAIGN_INELIGIBLE("ENTITLEMENT_042", "この申込みに割引コードを適用できません", Severity.WARN),
+    CAMPAIGN_BELOW_MINIMUM("ENTITLEMENT_043", "割引後のお支払いが50円未満です。クーポンを外して再見積してください", Severity.WARN);
 
     private final String code;
     private final String message;

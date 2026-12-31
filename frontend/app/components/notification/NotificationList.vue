@@ -573,7 +573,7 @@ defineExpose({ refresh: () => loadNotifications() })
           </div>
           <p
             v-if="notif.body"
-            class="mt-0.5 break-words whitespace-normal text-xs text-surface-400 sm:truncate"
+            class="mt-0.5 break-words whitespace-normal text-xs text-surface-400"
           >
             {{ notif.body }}
           </p>

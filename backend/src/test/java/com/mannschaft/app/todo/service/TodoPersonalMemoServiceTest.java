@@ -1,5 +1,7 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.todo.security.TodoEntry;
+import com.mannschaft.app.todo.policy.TodoAction;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.todo.TodoErrorCode;
@@ -36,7 +38,7 @@ import static org.mockito.Mockito.verify;
  * 個人メモのCRUD・存在確認を検証する。
  *
  * <p>認可根治（Wave5 todo硬化B）で TODO 存在＋scope 束縛＋membership 検証は
- * {@link TodoAccessGuard#verifyScopeAndMembership} へ集約された。旧 {@code verifyTodoExists} は撤去済みのため、
+ * {@link TodoAccessGuard#authorize} へ集約された。旧 {@code verifyTodoExists} は撤去済みのため、
  * 「TODO 不在→TODO_010」はガードが送出する例外を Service が透過することで担保する（ガードを {@code doThrow} で駆動）。
  * scope 束縛・membership 判定そのものは {@code TodoScopePartBContractIT} が実 MySQL で検証する。</p>
  */
@@ -112,7 +114,7 @@ class TodoPersonalMemoServiceTest {
             assertThat(response.getData()).isNotNull();
             assertThat(response.getData().getMemo()).isEqualTo("テスト個人メモ");
             assertThat(response.getData().getTodoId()).isEqualTo(TODO_ID);
-            verify(todoAccessGuard).verifyScopeAndMembership(TODO_ID, SCOPE_TYPE, SCOPE_ID, USER_ID);
+            verify(todoAccessGuard).authorize(TodoAction.VIEW, TODO_ID, TodoEntry.of(SCOPE_TYPE, SCOPE_ID), USER_ID);
         }
 
         @Test
@@ -135,7 +137,7 @@ class TodoPersonalMemoServiceTest {
         void getPersonalMemo_TODO不在_TODO010例外() {
             // Given: ガードが scope 束縛で TODO_010 を送出する
             doThrow(new BusinessException(TodoErrorCode.TODO_NOT_FOUND))
-                    .when(todoAccessGuard).verifyScopeAndMembership(eq(TODO_ID), eq(SCOPE_TYPE), eq(SCOPE_ID), anyLong());
+                    .when(todoAccessGuard).authorize(eq(TodoAction.VIEW), eq(TODO_ID), eq(TodoEntry.of(SCOPE_TYPE, SCOPE_ID)), anyLong());
 
             // When / Then
             assertThatThrownBy(() ->
@@ -169,7 +171,7 @@ class TodoPersonalMemoServiceTest {
             // Then
             assertThat(response.getData().getMemo()).isEqualTo("新規メモ");
             verify(personalMemoRepository).save(any(TodoPersonalMemoEntity.class));
-            verify(todoAccessGuard).verifyScopeAndMembership(TODO_ID, SCOPE_TYPE, SCOPE_ID, USER_ID);
+            verify(todoAccessGuard).authorize(TodoAction.VIEW, TODO_ID, TodoEntry.of(SCOPE_TYPE, SCOPE_ID), USER_ID);
         }
 
         @Test
@@ -196,7 +198,7 @@ class TodoPersonalMemoServiceTest {
             // Given
             PersonalMemoRequest request = new PersonalMemoRequest("メモ");
             doThrow(new BusinessException(TodoErrorCode.TODO_NOT_FOUND))
-                    .when(todoAccessGuard).verifyScopeAndMembership(eq(TODO_ID), eq(SCOPE_TYPE), eq(SCOPE_ID), anyLong());
+                    .when(todoAccessGuard).authorize(eq(TodoAction.VIEW), eq(TODO_ID), eq(TodoEntry.of(SCOPE_TYPE, SCOPE_ID)), anyLong());
 
             // When / Then
             assertThatThrownBy(() ->
@@ -228,7 +230,7 @@ class TodoPersonalMemoServiceTest {
 
             // Then: deleteByTodoIdAndUserIdが呼ばれる（物理削除）
             verify(personalMemoRepository).deleteByTodoIdAndUserId(TODO_ID, USER_ID);
-            verify(todoAccessGuard).verifyScopeAndMembership(TODO_ID, SCOPE_TYPE, SCOPE_ID, USER_ID);
+            verify(todoAccessGuard).authorize(TodoAction.VIEW, TODO_ID, TodoEntry.of(SCOPE_TYPE, SCOPE_ID), USER_ID);
         }
 
         @Test
@@ -251,7 +253,7 @@ class TodoPersonalMemoServiceTest {
         void deletePersonalMemo_TODO不在_TODO010例外() {
             // Given
             doThrow(new BusinessException(TodoErrorCode.TODO_NOT_FOUND))
-                    .when(todoAccessGuard).verifyScopeAndMembership(eq(TODO_ID), eq(SCOPE_TYPE), eq(SCOPE_ID), anyLong());
+                    .when(todoAccessGuard).authorize(eq(TodoAction.VIEW), eq(TODO_ID), eq(TodoEntry.of(SCOPE_TYPE, SCOPE_ID)), anyLong());
 
             // When / Then
             assertThatThrownBy(() ->

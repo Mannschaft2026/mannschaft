@@ -1369,6 +1369,42 @@
       "trusted": false,
       "status": "observed-unverified",
       "coveragePassed": false
+    },
+    {
+      "id": "cmp0121-operator",
+      "personaArchetype": "運営担当×通常導線からキャンペーン管理を探す",
+      "registrationSource": "actual-resident-artifacts",
+      "idAssignment": "personaIdは原residentを保持。journey/insight IDは登録時付与。固定P01-P20へ変換しない。",
+      "runId": "cmp0121-alice-20261222",
+      "sourceHead": "ae6d7588",
+      "evidencePath": "docs/evidence/observations/cmp0121-alice-20261222/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "cmp0121-mobile",
+      "personaArchetype": "スマートフォン利用者×割引見積を比較し中断から再開する",
+      "registrationSource": "actual-resident-artifacts",
+      "idAssignment": "personaIdは原residentを保持。journey/insight IDは登録時付与。固定P01-P20へ変換しない。",
+      "runId": "cmp0121-alice-20261222",
+      "sourceHead": "ae6d7588",
+      "evidencePath": "docs/evidence/observations/cmp0121-alice-20261222/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "cmp0121-ineligible",
+      "personaArchetype": "対象外の券を受け取った利用者×適用可否を判断する",
+      "registrationSource": "actual-resident-artifacts",
+      "idAssignment": "personaIdは原residentを保持。journey/insight IDは登録時付与。固定P01-P20へ変換しない。",
+      "runId": "cmp0121-alice-20261222",
+      "sourceHead": "ae6d7588",
+      "evidencePath": "docs/evidence/observations/cmp0121-alice-20261222/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
     }
   ],
   "journeys": [
@@ -3326,6 +3362,48 @@
       "runId": "cmp2235-stage2-20261220",
       "sourceHead": "ce190189834efc2982c5216ef20ddc74005d2352",
       "evidencePath": "docs/evidence/observations/cmp2235-stage2-20261220/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "cmp0121-operator-20261222-J1",
+      "personaId": "cmp0121-operator",
+      "purpose": "キャンペーン条件と履歴を確認し、受付終了の操作へ到達する",
+      "executionCompleted": true,
+      "allGoalsReached": false,
+      "observedOutcome": "運営担当の当初探索ではナビゲーションから管理入口を発見できず、条件確認・受付終了の目的を達成できなかった。rootの標準fixtureでは /admin/campaigns の直接表示に成功している。認可不具合とは判定せず、課金マスタから管理画面への導線を発見できない観測として登録する。",
+      "runId": "cmp0121-alice-20261222",
+      "sourceHead": "ae6d7588",
+      "evidencePath": "docs/evidence/observations/cmp0121-alice-20261222/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "cmp0121-mobile-20261222-J1",
+      "personaId": "cmp0121-mobile",
+      "purpose": "初回と次回の金額を識別し、同画面で中断後に再見積する",
+      "executionCompleted": true,
+      "allGoalsReached": true,
+      "observedOutcome": "390×844で初回税込284円と次回税込1100円を識別できた。次回合計と決済手段登録は下スクロール後に表示された。横幅390pxで横パンなし、主操作は高さ44px。明示的に閉じて選び直すと入力は初期化され、再入力・再見積で復帰した。スクロールが必要という中立観測であり、課題化しない。外部決済への遷移や確定、中断復帰は未検証。",
+      "runId": "cmp0121-alice-20261222",
+      "sourceHead": "ae6d7588",
+      "evidencePath": "docs/evidence/observations/cmp0121-alice-20261222/resident-observations.json",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "cmp0121-ineligible-20261222-J1",
+      "personaId": "cmp0121-ineligible",
+      "purpose": "券の適用可否と拒否理由を理解し、通常選択へ戻る",
+      "executionCompleted": true,
+      "allGoalsReached": false,
+      "observedOutcome": "英語画面で対象外の券を見積もるとAPIはHTTP400 ENTITLEMENT_042を返したが、画面は汎用の英語エラーのみを表示した。対象外の理由を判断できなかった。チェックを外すと通常の選択に戻れたが購入は確定していない。これはae6d7588の原観測であり、rootによる後続の修正・再確認とは分離する。",
+      "runId": "cmp0121-alice-20261222",
+      "sourceHead": "ae6d7588",
+      "evidencePath": "docs/evidence/observations/cmp0121-alice-20261222/resident-observations.json",
       "trusted": false,
       "status": "observed-unverified",
       "coveragePassed": false
@@ -7933,6 +8011,86 @@
       "trusted": false,
       "status": "observed-unverified",
       "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP0121-OPERATOR-20261222-I001",
+      "featureKey": "billing-payment-billing",
+      "featureDetail": "割引キャンペーンの管理・新規契約見積",
+      "personaId": "cmp0121-operator",
+      "journeyId": "cmp0121-operator-20261222-J1",
+      "personaArchetype": "運営担当×通常導線からキャンペーン管理を探す",
+      "originalRunId": "cmp0121-alice-20261222",
+      "sourceHead": "ae6d7588",
+      "evidencePath": "docs/evidence/observations/cmp0121-alice-20261222/resident-observations.json",
+      "sourceEvidencePath": "docs/evidence/CMP-260917-0121-verification.md",
+      "originalObservationId": "operator/observations.md",
+      "title": "課金マスタからキャンペーン管理への導線が見つからない",
+      "detail": "運営担当の当初探索ではナビゲーションから管理入口を発見できず、条件確認・受付終了の目的を達成できなかった。rootの標準fixtureでは /admin/campaigns の直接表示に成功している。認可不具合とは判定せず、課金マスタから管理画面への導線を発見できない観測として登録する。",
+      "page": "/admin/campaigns",
+      "screenshotPath": null,
+      "urgency": "normal",
+      "priority": "should",
+      "registrationSource": "actual-resident-artifacts",
+      "rootDisposition": "accepted-navigation-observation",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP0121-MOBILE-20261222-I001",
+      "featureKey": "billing-payment-billing",
+      "featureDetail": "割引キャンペーンの管理・新規契約見積",
+      "personaId": "cmp0121-mobile",
+      "journeyId": "cmp0121-mobile-20261222-J1",
+      "personaArchetype": "スマートフォン利用者×割引見積を比較し中断から再開する",
+      "originalRunId": "cmp0121-alice-20261222",
+      "sourceHead": "ae6d7588",
+      "evidencePath": "docs/evidence/observations/cmp0121-alice-20261222/resident-observations.json",
+      "sourceEvidencePath": "docs/evidence/CMP-260917-0121-verification.md",
+      "originalObservationId": "mobile/observations.md",
+      "title": "390pxでは次回合計と決済手段登録に下スクロールが必要",
+      "detail": "390×844で初回税込284円と次回税込1100円を識別できた。次回合計と決済手段登録は下スクロール後に表示された。横幅390pxで横パンなし、主操作は高さ44px。明示的に閉じて選び直すと入力は初期化され、再入力・再見積で復帰した。スクロールが必要という中立観測であり、課題化しない。外部決済への遷移や確定、中断復帰は未検証。",
+      "page": "/billing/plans",
+      "screenshotPath": null,
+      "urgency": "normal",
+      "priority": "could",
+      "registrationSource": "actual-resident-artifacts",
+      "rootDisposition": "neutral-observation-no-action",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false
+    },
+    {
+      "id": "ALIC-CMP0121-INELIGIBLE-20261222-I001",
+      "featureKey": "billing-payment-billing",
+      "featureDetail": "割引キャンペーンの管理・新規契約見積",
+      "personaId": "cmp0121-ineligible",
+      "journeyId": "cmp0121-ineligible-20261222-J1",
+      "personaArchetype": "対象外の券を受け取った利用者×適用可否を判断する",
+      "originalRunId": "cmp0121-alice-20261222",
+      "sourceHead": "ae6d7588",
+      "evidencePath": "docs/evidence/observations/cmp0121-alice-20261222/resident-observations.json",
+      "sourceEvidencePath": "docs/evidence/CMP-260917-0121-verification.md",
+      "originalObservationId": "ineligible/observations.txt",
+      "title": "適用対象外の券に対する拒否理由が画面に表示されない",
+      "detail": "英語画面で対象外の券を見積もるとAPIはHTTP400 ENTITLEMENT_042を返したが、画面は汎用の英語エラーのみを表示した。対象外の理由を判断できなかった。チェックを外すと通常の選択に戻れたが購入は確定していない。これはae6d7588の原観測であり、rootによる後続の修正・再確認とは分離する。",
+      "page": "/billing/plans",
+      "screenshotPath": null,
+      "urgency": "normal",
+      "priority": "should",
+      "registrationSource": "actual-resident-artifacts",
+      "rootDisposition": "accepted-fixed-by-root",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false,
+      "confirmedDefect": {
+        "confirmedBy": "root",
+        "status": "fixed-and-ui-rechecked",
+        "summary": "ENTITLEMENT_042の理由を表示する修正についてred→greenと実画面を確認し、通常選択へ戻れることも確認した。",
+        "evidencePath": "docs/evidence/CMP-260917-0121-verification.md",
+        "sourceObservationHead": "ae6d7588",
+        "note": "原住民観測の未実証ラベル・coverageを昇格しない。修正headと詳細は検証記録を正本とする。"
+      }
     }
   ],
   "runEnvironments": {
@@ -8761,6 +8919,37 @@
           "personaId": "ALIC-CMP2235-S2-R3-20261220",
           "artifactId": "resident-otherAdmin-52a46b1b-b36e-4725-9da3-7b82d6e5d51d.json",
           "sha256": "fca93d4d4665d37aa5fbed94515fefa45ed2e221392e6df1f478b3e7e79c2e2f"
+        }
+      ]
+    },
+    "cmp0121-alice-20261222": {
+      "runId": "cmp0121-alice-20261222",
+      "sourceHead": "ae6d7588",
+      "evidencePath": "docs/evidence/observations/cmp0121-alice-20261222/resident-observations.json",
+      "sourceEvidencePath": "docs/evidence/CMP-260917-0121-verification.md",
+      "registrationSource": "actual-resident-artifacts",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false,
+      "executionCompleted": true,
+      "allGoalsReached": false,
+      "independentResidentCount": 3,
+      "rootTriage": "Aは導線観測のみ採用、認可不具合ではない。Bは中立のスクロール観測で課題化しない。Cは理由欠落を採用しroot修正・再確認と原観測を分離。対象外403・beta案内は確定不備にしない。",
+      "sourceArtifactBindings": [
+        {
+          "personaId": "cmp0121-operator",
+          "artifactId": "operator/observations.md",
+          "sha256": "9d5b630a0d60a6b3de09ab08c6b248ec1df34e32f79b8772f8d0fdfb8d91044e"
+        },
+        {
+          "personaId": "cmp0121-mobile",
+          "artifactId": "mobile/observations.md",
+          "sha256": "d4621068f99b2d815cd46d86b9ced32b74805e26952210839026342fb2b80864"
+        },
+        {
+          "personaId": "cmp0121-ineligible",
+          "artifactId": "ineligible/observations.txt",
+          "sha256": "023dd31f8c2eb63e8cb4fcd543488f7f5d232a4e02118fc50d2518ed3b7fe29c"
         }
       ]
     }

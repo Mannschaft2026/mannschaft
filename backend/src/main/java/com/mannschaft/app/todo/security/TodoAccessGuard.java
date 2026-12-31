@@ -1,177 +1,250 @@
 package com.mannschaft.app.todo.security;
 
-import com.mannschaft.app.common.AccessControlService;
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.todo.TodoErrorCode;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.entity.TodoEntity;
+import com.mannschaft.app.todo.policy.TodoAccessPolicy;
+import com.mannschaft.app.todo.policy.TodoAction;
+import com.mannschaft.app.todo.policy.TodoTarget;
+import com.mannschaft.app.todo.repository.ProjectRepository;
 import com.mannschaft.app.todo.repository.TodoAssigneeRepository;
 import com.mannschaft.app.todo.repository.TodoRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 
 /**
- * TODO アクセス認可ガード（認可根治戦役 Wave5・todo 硬化 PR-A / IDOR・BOLA 対策）。
+ * TODO の認可の<b>唯一の窓口</b>（CMP-261230-1248。正本: {@code docs/security/todo_access_policy_design.md}）。
  *
- * <p>背景: {@code TodoService} は {@code AccessControlService} を注入しておらず、
- * TEAM / ORGANIZATION スコープの TODO EP（一覧・詳細・更新・ステータス変更・担当者・削除・復元・
- * 一括変更）が <b>membership 認可を一切行っていなかった</b>。Controller が呼ぶ
- * {@code assertTodoScope} は「TODO が指定 scope に属するか」の束縛（IDOR 秘匿 404）だけを行い、
- * 「操作ユーザーが当該 scope のメンバーか」を検証しないため、TODO の内部 id や scopeId を推測できる
- * 任意の認証ユーザーが所属外チーム/組織の TODO を越境操作できる BOLA/IDOR が成立していた。</p>
+ * <p>最終的な可否 ＝ ①いま所属していて中身を見られる ∧ ②操作の表で○ ∧ ③入口の条件。
+ * ①②は {@link TodoAccessPolicy}、③と断り方は {@link TodoEntry} と本クラスが持つ。入口と、TODO を書き換える他機能は
+ * {@link #authorize}（1件）・{@link #authorizeScope}（スコープ全体）・{@link #filterAuthorized}（一括）のどれかへ
+ * <b>操作の名前だけ</b>を渡し、所属・作成者・担当者を自前で照合しない。</p>
  *
- * <p>本ガードは既存 {@link com.mannschaft.app.todo.security.ProjectAccessGuard} と同格・同居・同流儀で、
- * {@code TeamTodoController} / {@code OrgTodoController} の各 EP 入口から呼び出す。
- * {@code #2354} で {@code TodoCommentService#verifyScopeAndMembership} が確立した
- * 「scope 束縛（404 秘匿）＋ membership（403）」を昇格し、todo CRUD 全体に敷く。</p>
- *
- * <p>秘匿方針: 他 scope での ID 存在を漏らさないため、scope 不一致は 403 ではなく
- * {@link TodoErrorCode#TODO_NOT_FOUND}（{@code TODO_010} → 404）にまとめる。非メンバーは
- * {@code AccessControlService.checkMembership}（{@code COMMON_002} → 403）で弾く。</p>
+ * <p>断り方: 個人の入口と他機能は {@code TODO_010}（404）。チーム・組織の入口は、別の所の TODO・不存在なら
+ * {@code TODO_010}（404。ID の存在を漏らさない）、非所属・権限不足なら {@code COMMON_002}（403）。</p>
  */
 @Component
 @RequiredArgsConstructor
 public class TodoAccessGuard {
 
+    /** 親1件に付けられる子の上限。 */
+    private static final int MAX_CHILDREN = 50;
+    /** 階層の上限（根が 0 の3階層）。 */
+    private static final int MAX_DEPTH = 2;
+
     private final TodoRepository todoRepository;
     private final TodoAssigneeRepository assigneeRepository;
-    private final AccessControlService accessControlService;
+    private final ProjectRepository projectRepository;
+    private final TodoAccessPolicy policy;
     private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
-     * 個人TODO EP の担当者本人認可（認可根治戦役 Wave6）。
+     * TODO 1件への操作を認可する。
      *
-     * <p>{@code PersonalTodoController} の詳細・更新・PATCH・ステータス変更・トグル EP が使う。
-     * 削除・復元 EP は本メソッドではなく {@link #verifyPersonalScopeAssigneeForDeleteOrRestore} を使う。</p>
-     *
-     * <p>「対象 TODO の担当者であること」を唯一の条件とし、スコープ種別では絞らない
-     * （{@code TodoService#patchTodo} の担当者照合と同じ）。{@code GET /api/v1/todos/my} が全スコープ横断
-     * （担当者経由）で TODO を返す以上、その詳細・更新 EP を PERSONAL スコープ限定にすると、
-     * 担当しているチーム TODO を開けなくなり正常系を破壊するためである。</p>
-     *
-     * <p>秘匿方針: 担当外・不存在をいずれも {@link TodoErrorCode#TODO_NOT_FOUND}
-     * （{@code TODO_010} → 404）にまとめ、TODO id の存在有無を漏らさない。</p>
-     *
-     * <p>本メソッドは共有 Service ではなく <b>public な入口（Controller）</b>から呼ぶこと。
-     * 共有 Service 内部に置くと、同メソッドを使うバッチ・他ドメイン連携が巻き添えで 404 になる
-     * （{@code feedback_authz_gate_on_public_entry_not_shared_method}）。</p>
-     *
-     * @param todoId Todo ID
-     * @param userId 操作ユーザー ID
+     * @param action 操作の名前
+     * @param todoId TODO ID
+     * @param entry  入口
+     * @param userId 操作する人
+     * @return 認可を通った TODO（スコープは実際のもの）
      */
-    public void verifyPersonalAssignee(Long todoId, Long userId) {
-        // 担当者照合はリポジトリ引きの時点で userId と複合キー化する（後から所有者比較しない）。
-        if (!assigneeRepository.existsByTodoIdAndUserId(todoId, userId)) {
-            throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
+    public AuthorizedTodo authorize(TodoAction action, Long todoId, TodoEntry entry, Long userId) {
+        TodoTarget target = findTarget(action, todoId).orElseThrow(TodoAccessGuard::notFound);
+        if (!satisfiesEntry(action, target, entry, userId)) {
+            throw notFound();
+        }
+        if (!policy.isAllowed(action, target, userId)) {
+            throw entry.kind() == TodoEntry.Kind.SCOPE
+                    ? new BusinessException(CommonErrorCode.COMMON_002) : notFound();
+        }
+        return new AuthorizedTodo(target.todoId(), target.scopeType(), target.scopeId());
+    }
+
+    /**
+     * 他機能が、自分のエラーで断るために可否だけを知る版（入口の条件は無い）。許されなければ（不存在を含む）空。
+     *
+     * <p>所属していれば誰でもできる操作（見る・状態や進捗を変える・引き継ぐ）だけを受け付ける。作成者・担当者かで
+     * 変わる操作は、各スコープの入口（{@link #authorize}）から行う。</p>
+     */
+    public Optional<AuthorizedTodo> findAuthorized(TodoAction action, Long todoId, Long userId) {
+        if (!TodoAccessPolicy.isOpenToEveryMember(action)) {
+            throw new IllegalArgumentException("他機能からは行えない操作: " + action);
+        }
+        return findTarget(action, todoId)
+                .filter(target -> policy.isAllowedInScope(action, target.scopeType(), target.scopeId(), userId))
+                .map(target -> new AuthorizedTodo(target.todoId(), target.scopeType(), target.scopeId()));
+    }
+
+    /**
+     * 対象の TODO が決まっていない操作（一覧・ガント・作成・一括変更の入口）を、スコープに対して認可する。
+     * 許されなければ 403（{@code COMMON_002}）。
+     */
+    public void authorizeScope(TodoAction action, TodoScopeType scopeType, Long scopeId, Long userId) {
+        if (!policy.isAllowedInScope(action, scopeType, scopeId, userId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
 
     /**
-     * 個人TODO の削除・復元 EP の認可。<b>担当者本人</b>であり、かつ TODO が<b>個人スコープ</b>であることを
-     * 検証する（CMP-261229-1259）。
-     *
-     * <p>チーム・組織の TODO を削除・復元できるのは作成者か ADMIN/DEPUTY_ADMIN だけである
-     * （{@link #verifyScopeAndOwnerOrAdmin}）。担当者照合だけで通すと、担当者の一般メンバーが個人用 EP で
-     * その認可を迂回できるため、個人スコープ以外は作成者本人であっても通さない
-     * （チーム・組織用の EP を使う）。</p>
-     *
-     * <p>復元は論理削除済み TODO を対象とするため、{@code findById}（削除状態非依存）で取得する。
-     * 担当外・個人スコープ以外・不存在はいずれも {@link TodoErrorCode#TODO_NOT_FOUND}
-     * （{@code TODO_010} → 404）にまとめる。{@link #verifyPersonalAssignee} と同じ理由で、共有 Service ではなく
-     * public な入口（Controller）から呼ぶこと。</p>
-     *
-     * @param todoId Todo ID
-     * @param userId 操作ユーザー ID
+     * 一括変更で、指定したスコープの TODO のうち操作を許すものだけを残す。別スコープの TODO も落とす。
+     * 照会は件数に比例しない。
      */
-    public void verifyPersonalScopeAssigneeForDeleteOrRestore(Long todoId, Long userId) {
-        verifyPersonalAssignee(todoId, userId);
-        TodoEntity todo = todoRepository.findById(todoId)
-                .orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
-        if (todo.getScopeType() != TodoScopeType.PERSONAL) {
-            throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
-        }
+    public List<TodoEntity> filterAuthorized(TodoAction action, TodoScopeType scopeType, Long scopeId,
+                                             Collection<TodoEntity> todos, Long userId) {
+        Set<Long> allowed = policy.filterAllowed(action, scopeType, scopeId,
+                todos.stream().map(TodoAccessGuard::toTarget).toList(), userId);
+        return todos.stream().filter(todo -> allowed.contains(todo.getId())).toList();
+    }
+
+    /** 認可済みの TODO について、管理者・副管理者（個人の TODO は持ち主）か。他人のコメント・共有メモの削除に使う。 */
+    public boolean isManager(AuthorizedTodo todo, Long userId) {
+        return policy.isManager(todo.scopeType(), todo.scopeId(), userId);
+    }
+
+    /** スコープの TODO を見られる人か（ダッシュボードのように、断らずに中身を伏せる画面用）。 */
+    public boolean canViewScope(TodoScopeType scopeType, Long scopeId, Long userId) {
+        return policy.isAllowedInScope(TodoAction.VIEW, scopeType, scopeId, userId);
     }
 
     /**
-     * スコープ級の membership のみを検証する（todoId を持たない EP 用）。
+     * 担当者に指定できる人か（作成・追加・引き継ぎの共通の照合）。チーム・組織は<b>有効な正式メンバー</b>
+     * （サポーター・ゲスト・脱退者・部外者を除く）、個人の TODO は持ち主本人だけ。照会は人数に比例しない。
      *
-     * <p>一覧（listTodos）・ガント（getGanttTodos）・作成（createTodo）・一括変更（bulkChangeStatus）など、
-     * 対象が特定の TODO ではなく scope 全体に及ぶ EP で使用する。非メンバーは 403（{@code COMMON_002}）。</p>
-     *
-     * @param scopeType スコープ種別（TEAM / ORGANIZATION）
-     * @param scopeId   内部スコープ ID（内部 teamId / orgId）
-     * @param userId    操作ユーザー ID
+     * @param rejection 指定できない人が1人でも居るときに投げるエラー
      */
-    public void requireScopeMember(TodoScopeType scopeType, Long scopeId, Long userId) {
-        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType.name());
-    }
-
-    /**
-     * 対象 TODO が path scope に属することを束縛し、操作ユーザーが当該 scope のメンバーであることを
-     * 検証する（{@code #2354} {@code TodoCommentService#verifyScopeAndMembership} の昇格）。
-     *
-     * <p>検証順:</p>
-     * <ol>
-     *   <li><b>存在＋scope 束縛</b>: {@code findByIdAndDeletedAtIsNull} で TODO を取得し、
-     *       {@code scopeType}/{@code scopeId} が path と一致しなければ
-     *       {@link TodoErrorCode#TODO_NOT_FOUND}（404 秘匿）。</li>
-     *   <li><b>membership 認可</b>: 非メンバーを 403（{@code COMMON_002}）にする。</li>
-     * </ol>
-     *
-     * @param todoId    Todo ID
-     * @param scopeType スコープ種別（TEAM / ORGANIZATION）
-     * @param scopeId   内部スコープ ID
-     * @param userId    操作ユーザー ID
-     */
-    public void verifyScopeAndMembership(Long todoId, TodoScopeType scopeType, Long scopeId, Long userId) {
-        TodoEntity todo = todoRepository.findByIdAndDeletedAtIsNull(todoId)
-                .orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
-        if (todo.getScopeType() != scopeType
-                || !Objects.equals(todo.getScopeId(), scopeId)) {
-            // IDOR 秘匿: 他 scope の TODO id を推測して叩くケースを 404 にまとめる。
-            throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
+    public void requireAssignable(TodoScopeType scopeType, Long scopeId, Collection<Long> userIds,
+                                  TodoErrorCode rejection) {
+        if (!userIds.stream().allMatch(Objects::nonNull)) {
+            throw new BusinessException(rejection);
         }
-        if (scopeType == TodoScopeType.PERSONAL) {
-            // PERSONAL スコープは membership 概念を持たない（AccessControlService に PERSONAL を渡すと 500。
-            // project_scopetype_cross_domain_personal_mismatch）。所有権＝scopeId(=userId) 一致で認可し、
-            // 上の scope 束縛が既に「todo.scopeId == scopeId」を保証しているため、呼び出し元が scopeId=userId を
-            // 渡す限り所有者本人であることは担保済み。念のため明示照合して越境（scopeId≠userId 呼び出し）も 404 に落とす。
-            if (!Objects.equals(scopeId, userId)) {
-                throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
-            }
+        Set<Long> candidates = new HashSet<>(userIds);
+        if (candidates.isEmpty()) {
             return;
         }
-        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType.name());
+        boolean assignable;
+        if (scopeType == TodoScopeType.PERSONAL) {
+            assignable = candidates.equals(Set.of(scopeId));
+        } else if (candidates.size() == 1) {
+            assignable = scopeContentAccessGate.isActiveRegularMember(
+                    candidates.iterator().next(), scopeId, scopeType.name());
+        } else {
+            assignable = new HashSet<>(scopeContentAccessGate.listActiveRegularMemberIds(scopeId, scopeType.name()))
+                    .containsAll(candidates);
+        }
+        if (!assignable) {
+            throw new BusinessException(rejection);
+        }
     }
 
     /**
-     * 対象 TODO が path scope に属することを束縛し、操作ユーザーが <b>作成者本人または当該 scope の
-     * ADMIN/DEPUTY_ADMIN</b> であることを検証する（削除・復元 EP 用・マスター御裁可）。
-     *
-     * <p>削除（deleteTodo）は活性 TODO、復元（restoreTodo）は論理削除済み TODO を対象とするため、
-     * 両者を 1 メソッドで扱えるよう {@code findById}（削除状態非依存）で取得する。scope 不一致・不存在は
-     * {@link TodoErrorCode#TODO_NOT_FOUND}（404 秘匿）。作成者でなければ
-     * {@code checkAdminOrAbove}（非該当は {@code COMMON_002} → 403）。</p>
-     *
-     * @param todoId    Todo ID
-     * @param scopeType スコープ種別（TEAM / ORGANIZATION）
-     * @param scopeId   内部スコープ ID
-     * @param userId    操作ユーザー ID
+     * プロジェクトに指定できるか（作成・更新・他機能からの作成の共通の照合）。同じスコープのプロジェクトだけを許し、
+     * 別のスコープのものは、不存在・削除済みと同じ {@code TODO_001}（404）で断る。
      */
-    public void verifyScopeAndOwnerOrAdmin(Long todoId, TodoScopeType scopeType, Long scopeId, Long userId) {
-        TodoEntity todo = todoRepository.findById(todoId)
-                .orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
-        if (todo.getScopeType() != scopeType
-                || !Objects.equals(todo.getScopeId(), scopeId)) {
-            // IDOR 秘匿: 他 scope の TODO id を推測して叩くケースを 404 にまとめる。
-            throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
+    public void requireProject(TodoScopeType scopeType, Long scopeId, Long projectId) {
+        projectRepository.findByIdAndDeletedAtIsNull(projectId)
+                .filter(project -> project.getScopeType() == scopeType && Objects.equals(project.getScopeId(), scopeId))
+                .orElseThrow(() -> new BusinessException(TodoErrorCode.PROJECT_NOT_FOUND));
+    }
+
+    /**
+     * 新しく作る TODO の親に指定できるか。同じスコープ・同じプロジェクトの TODO だけを許す。別のスコープのものは、
+     * 不存在・削除済みと同じ {@code TODO_010}（404）で断る。
+     *
+     * @return 子になる TODO の階層
+     */
+    public int requireParent(TodoScopeType scopeType, Long scopeId, Long projectId, Long parentId) {
+        return requireParent(scopeType, scopeId, projectId, parentId, 0);
+    }
+
+    /**
+     * 既にある TODO の親を付け替えられるか。{@link #requireParent(TodoScopeType, Long, Long, Long)} の照合に加え、
+     * 自分自身・自分の子孫を親にすることと、子孫ごと動かして階層の上限を超えることを断る。
+     *
+     * @return 付け替えた後の階層
+     */
+    public int requireParentFor(TodoEntity todo, Long parentId) {
+        List<Long> childIds = todoRepository.findByParentIdAndDeletedAtIsNullOrderByIdAsc(todo.getId()).stream()
+                .map(TodoEntity::getId).toList();
+        int height = 0;
+        if (!childIds.isEmpty()) {
+            height = todoRepository.countDescendants(todo.getId()) > childIds.size() ? 2 : 1;
         }
-        if (!Objects.equals(todo.getCreatedBy(), userId)) {
-            // 作成者以外は ADMIN/DEPUTY_ADMIN のみ許可（非該当は 403）。
-            accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
+        int depth = requireParent(todo.getScopeType(), todo.getScopeId(), todo.getProjectId(), parentId, height);
+        // 孫を親にする指定は、高さ 2 の時点で必ず階層の上限を超えるので、上で断っている
+        if (parentId.equals(todo.getId()) || childIds.contains(parentId)) {
+            throw new BusinessException(TodoErrorCode.MAX_DEPTH_EXCEEDED);
         }
+        return depth;
+    }
+
+    private int requireParent(TodoScopeType scopeType, Long scopeId, Long projectId, Long parentId, int height) {
+        TodoEntity parent = todoRepository.findByIdAndDeletedAtIsNull(parentId)
+                .filter(todo -> todo.getScopeType() == scopeType && Objects.equals(todo.getScopeId(), scopeId))
+                .orElseThrow(TodoAccessGuard::notFound);
+        int depth = parent.getDepth() + 1;
+        if (depth + height > MAX_DEPTH) {
+            throw new BusinessException(TodoErrorCode.MAX_DEPTH_EXCEEDED);
+        }
+        if (!Objects.equals(parent.getProjectId(), projectId)) {
+            throw new BusinessException(TodoErrorCode.SCOPE_MISMATCH);
+        }
+        if (todoRepository.countByParentIdAndDeletedAtIsNull(parentId) >= MAX_CHILDREN) {
+            throw new BusinessException(TodoErrorCode.CHILD_LIMIT_EXCEEDED);
+        }
+        return depth;
+    }
+
+    /**
+     * 担当している TODO のスコープのうち、いま見られるもの（{@code /my}・インボックス・カレンダー用）。
+     * 担当の行は脱退しても残るので、一覧は必ずこれで絞る。照会はスコープの数だけで、TODO の件数に比例しない。
+     */
+    public ViewableTodoScopes findViewableAssignedScopes(Long userId) {
+        Map<TodoScopeType, Set<Long>> viewable = new EnumMap<>(TodoScopeType.class);
+        for (TodoRepository.ScopeRef scope : todoRepository.findAssignedScopes(userId)) {
+            if (scope.getScopeType() != TodoScopeType.PERSONAL
+                    && canViewScope(scope.getScopeType(), scope.getScopeId(), userId)) {
+                viewable.computeIfAbsent(scope.getScopeType(), type -> new HashSet<>()).add(scope.getScopeId());
+            }
+        }
+        return new ViewableTodoScopes(userId,
+                viewable.getOrDefault(TodoScopeType.TEAM, Set.of()),
+                viewable.getOrDefault(TodoScopeType.ORGANIZATION, Set.of()));
+    }
+
+    /** 消す・戻すは削除状態を問わずに引く（済んでいるかは業務処理が判定する）。他の操作は未削除だけ。 */
+    private Optional<TodoTarget> findTarget(TodoAction action, Long todoId) {
+        Optional<TodoEntity> todo = action == TodoAction.DELETE || action == TodoAction.RESTORE
+                ? todoRepository.findById(todoId) : todoRepository.findByIdAndDeletedAtIsNull(todoId);
+        return todo.map(TodoAccessGuard::toTarget);
+    }
+
+    /** 式の③。満たさなければ、どの入口でも 404（他所の TODO の存在を漏らさない）。 */
+    private boolean satisfiesEntry(TodoAction action, TodoTarget target, TodoEntry entry, Long userId) {
+        return switch (entry.kind()) {
+            case SCOPE -> target.scopeType() == entry.scopeType() && Objects.equals(target.scopeId(), entry.scopeId());
+            case PERSONAL -> target.scopeType() == TodoScopeType.PERSONAL
+                    // 個人の TODO は持ち主だけのものなので、担当の行の有無を問わず②の持ち主の判定に任せる
+                    || (action != TodoAction.DELETE && action != TodoAction.RESTORE
+                            && assigneeRepository.existsByTodoIdAndUserId(target.todoId(), userId));
+        };
+    }
+
+    private static TodoTarget toTarget(TodoEntity todo) {
+        return new TodoTarget(todo.getId(), todo.getScopeType(), todo.getScopeId(), todo.getCreatedBy());
+    }
+
+    private static BusinessException notFound() {
+        return new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
     }
 }

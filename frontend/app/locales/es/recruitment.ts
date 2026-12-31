@@ -208,6 +208,17 @@ export default {
       "createListing": "Crear convocatoria",
       "cancellationPolicies": "Políticas de cancelación"
     },
+    "detail": {
+      "participationError": {
+        "title": "No se pudo cargar tu estado de participación",
+        "message": "No podemos confirmar si ya te has inscrito, por lo que la inscripción y la cancelación no están disponibles. Vuelve a cargar."
+      },
+      "backToList": "Volver a las convocatorias",
+      "notFound": {
+        "title": "Convocatoria no encontrada",
+        "message": "Puede que se haya eliminado, que no esté publicada o que la URL sea incorrecta."
+      }
+    },
     "page": {
       "myRecruitmentListings": "Mis próximas participaciones",
       "teamRecruitmentListings": "Gestión de convocatorias",

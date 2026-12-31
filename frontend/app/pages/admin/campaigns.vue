@@ -1,297 +1,251 @@
 <script setup lang="ts">
-import type {
-  DiscountCampaignResponse, CampaignCouponResponse, CampaignStatus,
-  DiscountType, CampaignTarget, CouponUsageResponse,
-} from '~/types/campaign'
+import type { CampaignDraft, CampaignUsage, DiscountCampaignResponse } from '~/types/campaign'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
-
-const campaignApi = useCampaignApi()
 const { t, locale } = useI18n()
+const percentFormat = computed(() => new Intl.NumberFormat(locale.value, {
+  style: 'percent',
+  maximumFractionDigits: 2,
+}))
+const dateTimeFormat = computed(() => new Intl.DateTimeFormat(locale.value, {
+  dateStyle: 'short',
+  timeStyle: 'short',
+  timeZone: 'Asia/Tokyo',
+}))
+const api = useCampaignApi()
 const { success, error: showError } = useNotification()
-const { formatDate, formatDateTime } = useDatetime()
-
-const activeTab = ref('campaigns')
-const loading = ref(false)
 const campaigns = ref<DiscountCampaignResponse[]>([])
-
-const showCampaignDialog = ref(false)
-const campaignSubmitting = ref(false)
-const campaignForm = ref({
-  name: '', description: '', discountType: 'PERCENTAGE' as DiscountType,
-  discountValue: 10, target: 'ALL' as CampaignTarget,
-  targetModuleId: '', targetPackageId: '', startDate: '', endDate: '',
-})
-const discountTypeOptions = computed(() => [
-  { label: t('admin_ads.discount_campaigns.discount_percentage'), value: 'PERCENTAGE' },
-  { label: t('admin_ads.discount_campaigns.discount_fixed'), value: 'FIXED_AMOUNT' },
-])
-const targetOptions = computed(() => [
-  { label: t('admin_ads.discount_campaigns.target_all'), value: 'ALL' },
-  { label: t('admin_ads.discount_campaigns.target_module_option'), value: 'MODULE' },
-  { label: t('admin_ads.discount_campaigns.target_package_option'), value: 'PACKAGE' },
-])
-
-const selectedCampaignId = ref<number | null>(null)
-const coupons = ref<CampaignCouponResponse[]>([])
-const couponsLoading = ref(false)
-const showCouponDialog = ref(false)
-const couponSubmitting = ref(false)
-const couponForm = ref({ code: '', maxRedemptions: '' })
-
-const showUsageDialog = ref(false)
-const usageList = ref<CouponUsageResponse[]>([])
+const cursor = ref<string | null>(null)
+const loading = ref(false)
+const failed = ref(false)
+const visible = ref(false)
+const submitting = ref(false)
+type Pending = { kind: 'create'; key: string; body: CampaignDraft } | { kind: 'update'; id: string; body: CampaignDraft & { expectedVersion: number } }
+const pending = ref<Pending | null>(null)
+const saveUnknown = computed(() => pending.value !== null)
+const refreshed = ref<DiscountCampaignResponse | null>(null)
+const selected = ref<DiscountCampaignResponse | null>(null)
+const conditions = ref<DiscountCampaignResponse | null>(null)
+const lifecycle = ref<{ kind: 'publish' | 'stop'; id: string; version: number; key: string } | null>(null)
+const publication = ref<{ code: string | null; maskedCode: string } | null>(null)
+const usageCampaign = ref<string | null>(null)
+const usageRows = ref<CampaignUsage[]>([])
+const usageCursor = ref<string | null>(null)
+const usageFailed = ref(false)
 const usageLoading = ref(false)
-
-async function loadCampaigns() {
-  loading.value = true
-  try { campaigns.value = (await campaignApi.getCampaigns()).data }
-  catch { showError(t('admin_ads.discount_campaigns.load_failed')) }
-  finally { loading.value = false }
-}
-
-async function loadCoupons() {
-  if (!selectedCampaignId.value) return
-  couponsLoading.value = true
-  try { coupons.value = (await campaignApi.getCampaignCoupons(selectedCampaignId.value)).data }
-  catch { showError(t('admin_ads.discount_campaigns.coupons_load_failed')) }
-  finally { couponsLoading.value = false }
-}
-
-function openCampaignDialog() {
-  campaignForm.value = {
-    name: '', description: '', discountType: 'PERCENTAGE', discountValue: 10,
-    target: 'ALL', targetModuleId: '', targetPackageId: '', startDate: '', endDate: '',
-  }
-  showCampaignDialog.value = true
-}
-
-async function submitCampaign() {
-  const f = campaignForm.value
-  if (!f.name || !f.startDate || !f.endDate) return
-  campaignSubmitting.value = true
+async function runLifecycle() {
+  if (!lifecycle.value || submitting.value) return
+  const op = lifecycle.value
+  submitting.value = true
   try {
-    await campaignApi.createCampaign({
-      name: f.name, description: f.description || undefined,
-      discountType: f.discountType, discountValue: f.discountValue, target: f.target,
-      targetModuleId: f.targetModuleId || undefined,
-      targetPackageId: f.targetPackageId || undefined,
-      startDate: f.startDate, endDate: f.endDate,
-    })
-    success(t('admin_ads.discount_campaigns.created'))
-    showCampaignDialog.value = false
-    loadCampaigns()
-  } catch { showError(t('admin_ads.discount_campaigns.create_failed')) }
-  finally { campaignSubmitting.value = false }
+    if (op.kind === 'publish') {
+      const result = await api.publish(op.id, op.version, op.key)
+      publication.value = result.data
+    } else await api.stop(op.id, op.version, op.key)
+    lifecycle.value = null
+    await load()
+  } catch { showError(t('campaigns.lifecycleFailed')) }
+  finally { submitting.value = false }
 }
-
-async function handleDelete(id: number) {
-  try { await campaignApi.deleteCampaign(id); success(t('admin_ads.discount_campaigns.deleted')); loadCampaigns() }
-  catch { showError(t('admin_ads.discount_campaigns.delete_failed')) }
-}
-
-function selectForCoupons(id: number) {
-  selectedCampaignId.value = id
-  activeTab.value = 'coupons'
-  loadCoupons()
-}
-
-async function submitCoupon() {
-  if (!selectedCampaignId.value || !couponForm.value.code) return
-  couponSubmitting.value = true
+async function refreshLifecycle() {
+  if (!lifecycle.value || submitting.value) return
+  const op = lifecycle.value
+  submitting.value = true
   try {
-    await campaignApi.createCampaignCoupon(selectedCampaignId.value, {
-      code: couponForm.value.code,
-      maxRedemptions: couponForm.value.maxRedemptions ? Number(couponForm.value.maxRedemptions) : undefined,
-    })
-    success(t('admin_ads.discount_campaigns.coupon_issued'))
-    showCouponDialog.value = false
-    loadCoupons()
-  } catch { showError(t('admin_ads.discount_campaigns.coupon_issue_failed')) }
-  finally { couponSubmitting.value = false }
+    const result = await api.getCampaign(op.id)
+    refreshed.value = result.data
+    if (op.kind === 'publish' && result.data.status === 'PUBLISHED') publication.value = { code: null, maskedCode: '—' }
+    lifecycle.value = null
+    await load()
+  } catch { showError(t('campaigns.loadFailed')) }
+  finally { submitting.value = false }
 }
-
-async function viewUsage(couponId: number) {
-  if (!selectedCampaignId.value) return
-  usageLoading.value = true
-  showUsageDialog.value = true
-  try { usageList.value = (await campaignApi.getCouponUsage(selectedCampaignId.value, couponId)).data }
-  catch { showError(t('admin_ads.discount_campaigns.usage_load_failed')) }
+function startLifecycle(kind: 'publish' | 'stop', item: DiscountCampaignResponse) {
+  if (lifecycle.value || pending.value || submitting.value) return
+  if (!window.confirm(t(kind === 'publish' ? 'campaigns.publishConfirm' : 'campaigns.stopConfirm'))) return
+  lifecycle.value = { kind, id: item.id, version: item.version, key: crypto.randomUUID() }
+  void runLifecycle()
+}
+async function loadUsages(id: string, next?: string) {
+  if (usageLoading.value) return
+  if (!next) { usageCampaign.value = id; usageRows.value = []; usageCursor.value = null }
+  usageLoading.value = true; usageFailed.value = false
+  try {
+    const result = await api.usages(id, next)
+    usageRows.value = next ? [...usageRows.value, ...result.data] : result.data
+    usageCursor.value = result.meta.hasNext ? result.meta.nextCursor : null
+  } catch { usageFailed.value = true }
   finally { usageLoading.value = false }
 }
+const form = ref({ name: '', products: [{ productKind: 'PLAN' as 'PLAN' | 'ADDON', productKey: '' }], scopeKinds: ['ORG'] as ('USER' | 'TEAM' | 'ORG')[], startsAt: '', endsAt: '', discountBps: 1000, duration: 'FIRST_INVOICE' as 'FIRST_INVOICE' | 'MONTHS', months: 1, usageLimit: '' })
 
-const statusMap = computed<Record<CampaignStatus, { label: string; severity: string }>>(() => ({
-  DRAFT: { label: t('admin_ads.discount_campaigns.status_draft'), severity: 'secondary' },
-  ACTIVE: { label: t('admin_ads.discount_campaigns.status_active'), severity: 'success' },
-  PAUSED: { label: t('admin_ads.discount_campaigns.status_paused'), severity: 'warning' },
-  ENDED: { label: t('admin_ads.discount_campaigns.status_ended'), severity: 'info' },
-  CANCELLED: { label: t('admin_ads.discount_campaigns.status_cancelled'), severity: 'danger' },
-}))
-function discountLabel(type: DiscountType, v: number) {
-  return type === 'PERCENTAGE' ? `${v}%` : t('admin_ads.discount_campaigns.amount_yen', { amount: v.toLocaleString(locale.value) })
+// 入力は JST の暦時刻。表示環境のタイムゾーンに依存せず UTC に変換する。
+function asUtc(value: string): string { return new Date(`${value}:00+09:00`).toISOString() }
+function asJst(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 16)
 }
-const targetMap = computed<Record<CampaignTarget, string>>(() => ({ ALL: t('admin_ads.discount_campaigns.target_all'), MODULE: t('admin_ads.discount_campaigns.target_module'), PACKAGE: t('admin_ads.discount_campaigns.target_package') }))
-
-onMounted(loadCampaigns)
+async function load(next?: string) {
+  if (loading.value) return
+  loading.value = true
+  failed.value = false
+  try {
+    const result = await api.getCampaigns(next)
+    campaigns.value = next ? [...campaigns.value, ...result.data] : result.data
+    cursor.value = result.meta.hasNext ? result.meta.nextCursor : null
+  } catch {
+    failed.value = true
+    if (!next) campaigns.value = []
+  } finally { loading.value = false }
+}
+function open(item?: DiscountCampaignResponse) {
+  selected.value = item ?? null
+  form.value = item ? {
+    name: item.name, products: item.products.map(product => ({ ...product })), scopeKinds: [...item.scopeKinds], startsAt: asJst(item.startsAt), endsAt: asJst(item.endsAt),
+    discountBps: item.discountBps, duration: item.duration, months: item.months ?? 1, usageLimit: item.usageLimit?.toString() ?? '',
+  } : { name: '', products: [{ productKind: 'PLAN', productKey: '' }], scopeKinds: ['ORG'], startsAt: '', endsAt: '', discountBps: 1000, duration: 'FIRST_INVOICE', months: 1, usageLimit: '' }
+  visible.value = true
+}
+async function submit() {
+  if (submitting.value || saveUnknown.value) return
+  const f = form.value
+  const limit = f.usageLimit ? Number(f.usageLimit) : null
+  if (!f.name.trim() || (!f.products.length || f.products.some(p => !p.productKey.trim()) || !f.scopeKinds.length) || !f.startsAt || !f.endsAt || !Number.isInteger(f.discountBps) || f.discountBps < 1 || f.discountBps > 10000 || (f.duration === 'MONTHS' && (!Number.isInteger(f.months) || f.months < 1)) || (limit !== null && (!Number.isSafeInteger(limit) || limit < 1))) { showError(t('campaigns.invalid')); return }
+  let startsAt: string
+  let endsAt: string
+  try {
+    startsAt = selected.value && f.startsAt === asJst(selected.value.startsAt) ? selected.value.startsAt : asUtc(f.startsAt)
+    endsAt = selected.value && f.endsAt === asJst(selected.value.endsAt) ? selected.value.endsAt : asUtc(f.endsAt)
+  } catch { showError(t('campaigns.invalid')); return }
+  if (new Date(startsAt).getTime() >= new Date(endsAt).getTime()) { showError(t('campaigns.invalid')); return }
+  const body: CampaignDraft = { name: f.name.trim(), products: f.products.map(p => ({ productKind: p.productKind, productKey: p.productKey.trim() })), scopeKinds: [...f.scopeKinds], startsAt, endsAt, discountBps: f.discountBps, duration: f.duration, months: f.duration === 'MONTHS' ? f.months : null, usageLimit: limit }
+  pending.value = selected.value
+    ? { kind: 'update', id: selected.value.id, body: { ...body, expectedVersion: selected.value.version } }
+    : { kind: 'create', key: crypto.randomUUID(), body }
+  await retryPending()
+}
+async function retryPending() {
+  if (submitting.value || !pending.value) return
+  const operation = pending.value
+  submitting.value = true
+  try {
+    const result = operation.kind === 'create'
+      ? await api.createCampaign(operation.body, operation.key)
+      : await api.updateCampaign(operation.id, operation.body)
+    pending.value = null
+    refreshed.value = result.data
+    visible.value = false
+    success(t('campaigns.saved'))
+    await load()
+  } catch {
+    visible.value = false
+    showError(t('campaigns.saveFailed'))
+  } finally { submitting.value = false }
+}
+async function refreshPendingUpdate() {
+  if (submitting.value || pending.value?.kind !== 'update') return
+  const operation = pending.value
+  submitting.value = true
+  try {
+    const result = await api.getCampaign(operation.id)
+    refreshed.value = result.data
+    pending.value = null
+    visible.value = false
+    await load()
+  } catch { showError(t('campaigns.loadFailed')) }
+  finally { submitting.value = false }
+}
+onMounted(() => load())
 </script>
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <PageHeader :title="$t('admin_ads.discount_campaigns.title')" />
+    <PageHeader :title="t('campaigns.title')" />
+    <p class="mb-4">{{ t('campaigns.lifecycleNotice') }}</p>
+    <div v-if="lifecycle" role="alert">{{ t('campaigns.lifecycleFailed') }} <Button :label="t('campaigns.retrySame')" :disabled="submitting" @click="runLifecycle" /><Button :label="t('campaigns.refreshExact')" :disabled="submitting" @click="refreshLifecycle" /></div>
+    <div v-if="publication" role="status"><p>{{ t('campaigns.codeOnce') }}</p><code>{{ publication.code ?? publication.maskedCode }}</code><p v-if="!publication.code">{{ t('campaigns.codeUnavailable') }}</p><Button :label="t('campaigns.close')" @click="publication = null" /></div>
+    <div v-if="saveUnknown" role="alert">{{ t('campaigns.retryHelp') }}
+      <Button :label="t('campaigns.retrySame')" :disabled="submitting" @click="retryPending" />
+      <Button v-if="pending?.kind === 'update'" :label="t('campaigns.refreshExact')" :disabled="submitting" @click="refreshPendingUpdate" />
+    </div>
+    <p v-if="refreshed" role="status">{{ t('campaigns.latest') }}: {{ refreshed.name }} · {{ refreshed.id }} · v{{ refreshed.version }} · {{ refreshed.status }}</p>
+    <Button :label="t('campaigns.create')" :disabled="saveUnknown || !!lifecycle" @click="open()" />
     <PageLoading v-if="loading" />
-    <template v-else>
-      <Tabs v-model:value="activeTab">
-        <TabList>
-          <Tab value="campaigns">{{ $t('admin_ads.discount_campaigns.tab_campaigns') }}</Tab>
-          <Tab value="coupons">{{ $t('admin_ads.discount_campaigns.tab_coupons') }}</Tab>
-        </TabList>
-        <TabPanels>
-          <TabPanel value="campaigns">
-            <div class="mb-3 flex justify-end">
-              <Button :label="$t('admin_ads.discount_campaigns.create_new')" icon="pi pi-plus" @click="openCampaignDialog" />
-            </div>
-            <DataTable :value="campaigns" data-key="id" striped-rows>
-              <template #empty>
-                <div class="py-12 text-center"><p class="text-surface-400">{{ $t('admin_ads.discount_campaigns.empty') }}</p></div>
-              </template>
-              <Column field="name" :header="$t('admin_ads.discount_campaigns.name')" />
-              <Column :header="$t('label.status')" style="width: 110px">
-                <template #body="{ data }">
-                  <Tag :value="statusMap[data.status as CampaignStatus]?.label ?? data.status" :severity="statusMap[data.status as CampaignStatus]?.severity ?? 'secondary'" />
-                </template>
-              </Column>
-              <Column :header="$t('admin_ads.discount_campaigns.column_discount')" style="width: 110px">
-                <template #body="{ data }"><span class="text-sm font-medium">{{ discountLabel(data.discountType, data.discountValue) }}</span></template>
-              </Column>
-              <Column :header="$t('admin_ads.discount_campaigns.target')" style="width: 100px">
-                <template #body="{ data }"><span class="text-sm">{{ targetMap[data.target as CampaignTarget] ?? data.target }}</span></template>
-              </Column>
-              <Column :header="$t('admin_ads.discount_campaigns.column_period')" style="width: 220px">
-                <template #body="{ data }"><span class="text-sm">{{ $t('admin_ads.discount_campaigns.period_range', { from: formatDate(data.startDate), until: formatDate(data.endDate) }) }}</span></template>
-              </Column>
-              <Column :header="$t('label.actions')" style="width: 170px">
-                <template #body="{ data }">
-                  <div class="flex gap-1">
-                    <Button :label="$t('admin_ads.discount_campaigns.tab_coupons')" size="small" severity="info" outlined @click="selectForCoupons(data.id)" />
-                    <Button v-tooltip="$t('button.delete')" icon="pi pi-trash" size="small" severity="danger" text @click="handleDelete(data.id)" />
-                  </div>
-                </template>
-              </Column>
-            </DataTable>
-          </TabPanel>
-
-          <TabPanel value="coupons">
-            <div v-if="!selectedCampaignId" class="py-12 text-center">
-              <p class="text-surface-400">{{ $t('admin_ads.discount_campaigns.select_campaign') }}</p>
-            </div>
-            <template v-else>
-              <div class="mb-3 flex items-center justify-between">
-                <span class="text-sm text-surface-500">{{ $t('admin_ads.discount_campaigns.campaign_id') }} {{ selectedCampaignId }}</span>
-                <Button :label="$t('admin_ads.discount_campaigns.issue_coupon')" icon="pi pi-plus" @click="couponForm = { code: '', maxRedemptions: '' }; showCouponDialog = true" />
-              </div>
-              <PageLoading v-if="couponsLoading" />
-              <DataTable v-else :value="coupons" data-key="id" striped-rows>
-                <template #empty>
-                  <div class="py-12 text-center"><p class="text-surface-400">{{ $t('admin_ads.discount_campaigns.coupons_empty') }}</p></div>
-                </template>
-                <Column field="code" :header="$t('admin_ads.discount_campaigns.column_code')" />
-                <Column :header="$t('admin_ads.discount_campaigns.column_usage')" style="width: 140px">
-                  <template #body="{ data }"><span class="text-sm">{{ data.currentRedemptions }} / {{ data.maxRedemptions ?? $t('admin_ads.discount_campaigns.unlimited') }}</span></template>
-                </Column>
-                <Column :header="$t('admin_ads.discount_campaigns.column_state')" style="width: 90px">
-                  <template #body="{ data }"><Tag :value="data.isActive ? $t('admin_ads.discount_campaigns.coupon_active') : $t('admin_ads.discount_campaigns.coupon_inactive')" :severity="data.isActive ? 'success' : 'secondary'" /></template>
-                </Column>
-                <Column :header="$t('admin_ads.discount_campaigns.column_issued_at')" style="width: 140px">
-                  <template #body="{ data }"><span class="text-sm">{{ formatDate(data.createdAt) }}</span></template>
-                </Column>
-                <Column :header="$t('label.actions')" style="width: 110px">
-                  <template #body="{ data }"><Button :label="$t('admin_ads.discount_campaigns.usage_history')" size="small" severity="secondary" outlined @click="viewUsage(data.id)" /></template>
-                </Column>
-              </DataTable>
-            </template>
-          </TabPanel>
-        </TabPanels>
-      </Tabs>
-    </template>
-
-    <!-- Campaign Create -->
-    <Dialog v-model:visible="showCampaignDialog" :header="$t('admin_ads.discount_campaigns.create_dialog_title')" :style="{ width: '560px' }" modal :draggable="false">
-      <div class="flex flex-col gap-4">
-        <div>
-          <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.discount_campaigns.name') }} <span class="text-red-500">*</span></label>
-          <InputText v-model="campaignForm.name" class="w-full" :placeholder="$t('admin_ads.discount_campaigns.name_placeholder')" />
-        </div>
-        <div>
-          <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.discount_campaigns.description') }}</label>
-          <Textarea v-model="campaignForm.description" class="w-full" rows="2" :placeholder="$t('admin_ads.discount_campaigns.description_placeholder')" />
-        </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.discount_campaigns.discount_type') }}</label>
-            <Select v-model="campaignForm.discountType" :options="discountTypeOptions" option-label="label" option-value="value" class="w-full" />
-          </div>
-          <div>
-            <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.discount_campaigns.discount_value') }}</label>
-            <InputNumber v-model="campaignForm.discountValue" :min="1" class="w-full" />
-          </div>
-        </div>
-        <div>
-          <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.discount_campaigns.target') }}</label>
-          <Select v-model="campaignForm.target" :options="targetOptions" option-label="label" option-value="value" class="w-full" />
-        </div>
-        <div v-if="campaignForm.target === 'MODULE'">
-          <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.discount_campaigns.module_id') }}</label>
-          <InputText v-model="campaignForm.targetModuleId" class="w-full" :placeholder="$t('admin_ads.discount_campaigns.module_id_placeholder')" />
-        </div>
-        <div v-if="campaignForm.target === 'PACKAGE'">
-          <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.discount_campaigns.package_id') }}</label>
-          <InputText v-model="campaignForm.targetPackageId" class="w-full" :placeholder="$t('admin_ads.discount_campaigns.package_id_placeholder')" />
-        </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.discount_campaigns.start_date') }} <span class="text-red-500">*</span></label>
-            <InputText v-model="campaignForm.startDate" type="date" class="w-full" />
-          </div>
-          <div>
-            <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.discount_campaigns.end_date') }} <span class="text-red-500">*</span></label>
-            <InputText v-model="campaignForm.endDate" type="date" class="w-full" />
-          </div>
-        </div>
-      </div>
-      <template #footer>
-        <Button :label="$t('button.cancel')" severity="secondary" text @click="showCampaignDialog = false" />
-        <Button :label="$t('admin_ads.discount_campaigns.create_submit')" icon="pi pi-check" :loading="campaignSubmitting" :disabled="!campaignForm.name || !campaignForm.startDate || !campaignForm.endDate" @click="submitCampaign" />
-      </template>
+    <div v-else-if="failed" role="alert">{{ t('campaigns.loadFailed') }} <Button :label="t('campaigns.retry')" @click="load()" /></div>
+    <DataTable v-else :value="campaigns" data-key="id">
+      <template #empty>{{ t('campaigns.empty') }}</template>
+      <Column field="name" :header="t('campaigns.name')" />
+      <Column field="status" :header="t('campaigns.status')">
+        <template #body="{ data }">{{ t(`campaigns.campaignStatus.${data.status}`) }}</template>
+      </Column>
+      <Column field="discountBps" :header="t('campaigns.bps')">
+        <template #body="{ data }">{{ data.discountBps }} ({{ percentFormat.format(data.discountBps / 10000) }})</template>
+      </Column>
+      <Column :header="t('campaigns.actions')"><template #body="{ data }">
+        <Button :label="t('campaigns.viewConditions')" outlined @click="conditions = data" />
+        <Button v-if="data.status === 'DRAFT'" :label="t('campaigns.edit')" :disabled="saveUnknown || !!lifecycle" @click="open(data)" />
+        <Button v-if="data.status === 'DRAFT'" :label="t('campaigns.publish')" :disabled="saveUnknown || !!lifecycle" @click="startLifecycle('publish', data)" />
+        <Button v-if="data.status === 'PUBLISHED'" :label="t('campaigns.stop')" :disabled="saveUnknown || !!lifecycle" @click="startLifecycle('stop', data)" />
+        <Button :label="t('campaigns.usages')" @click="loadUsages(data.id)" />
+      </template></Column>
+    </DataTable>
+    <Button v-if="cursor && !failed" :label="t('campaigns.more')" :disabled="loading" @click="load(cursor)" />
+    <section v-if="usageCampaign" class="mt-4">
+      <h2>{{ t('campaigns.usages') }}: {{ usageCampaign }}</h2>
+      <div v-if="usageFailed" role="alert">{{ t('campaigns.loadFailed') }} <Button :label="t('campaigns.retry')" @click="loadUsages(usageCampaign)" /></div>
+      <DataTable v-else :value="usageRows" data-key="id"><template #empty>{{ t('campaigns.emptyUsages') }}</template><Column field="scopeKind" :header="t('campaigns.scope')" /><Column field="scopeId" :header="t('campaigns.scopeId')" /><Column field="productKey" :header="t('campaigns.productKey')" /><Column field="status" :header="t('campaigns.status')" /><Column field="expectedAmount" :header="t('campaigns.amount')" /><Column field="currency" :header="t('campaigns.currency')" /><Column field="createdAt" :header="t('campaigns.createdAt')" /></DataTable>
+      <Button v-if="usageCursor && !usageFailed" :label="t('campaigns.more')" :disabled="usageLoading" @click="loadUsages(usageCampaign, usageCursor)" />
+    </section>
+    <Dialog
+      :visible="conditions !== null"
+      :header="t('campaigns.viewConditions')"
+      modal
+      :draggable="false"
+      :style="{ width: 'min(560px, 95vw)' }"
+      @update:visible="conditions = $event ? conditions : null"
+    >
+      <dl v-if="conditions" class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
+        <dt>{{ t('campaigns.name') }}</dt>
+        <dd>{{ conditions.name }}</dd>
+        <dt>{{ t('campaigns.productKey') }}</dt>
+        <dd>
+          <ul>
+            <li v-for="product in conditions.products" :key="`${product.productKind}:${product.productKey}`">
+              {{ product.productKind }} / {{ product.productKey }}
+            </li>
+          </ul>
+        </dd>
+        <dt>{{ t('campaigns.scope') }}</dt>
+        <dd>{{ conditions.scopeKinds.join(', ') }}</dd>
+        <dt>{{ t('campaigns.startsAt') }}</dt>
+        <dd>{{ dateTimeFormat.format(new Date(conditions.startsAt)) }}</dd>
+        <dt>{{ t('campaigns.endsAt') }}</dt>
+        <dd>{{ dateTimeFormat.format(new Date(conditions.endsAt)) }}</dd>
+        <dt>{{ t('campaigns.bps') }}</dt>
+        <dd>{{ conditions.discountBps }} ({{ percentFormat.format(conditions.discountBps / 10000) }})</dd>
+        <dt>{{ t('campaigns.duration') }}</dt>
+        <dd>{{ conditions.duration === 'FIRST_INVOICE' ? t('campaigns.firstInvoice') : `${t('campaigns.months')}: ${conditions.months}` }}</dd>
+      </dl>
     </Dialog>
-
-    <!-- Coupon Create -->
-    <Dialog v-model:visible="showCouponDialog" :header="$t('admin_ads.discount_campaigns.issue_dialog_title')" :style="{ width: '440px' }" modal :draggable="false">
-      <div class="flex flex-col gap-4">
-        <div>
-          <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.discount_campaigns.coupon_code') }} <span class="text-red-500">*</span></label>
-          <InputText v-model="couponForm.code" class="w-full" :placeholder="$t('admin_ads.discount_campaigns.coupon_code_placeholder')" />
+    <Dialog v-model:visible="visible" :header="t('campaigns.draft')" modal :draggable="false" :style="{ width: 'min(560px, 95vw)' }">
+      <div class="flex flex-col gap-3">
+        <label>{{ t('campaigns.name') }} <InputText v-model="form.name" class="w-full" /></label>
+        <div v-for="(product, index) in form.products" :key="index" class="flex flex-wrap gap-2">
+          <label>{{ t('campaigns.productKind') }} <select v-model="product.productKind"><option value="PLAN">PLAN</option><option value="ADDON">ADDON</option></select></label>
+          <label>{{ t('campaigns.productKey') }} <InputText v-model="product.productKey" /></label>
+          <Button :label="t('campaigns.remove')" :disabled="form.products.length === 1" @click="form.products.splice(index, 1)" />
         </div>
-        <div>
-          <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.discount_campaigns.max_redemptions') }}</label>
-          <InputText v-model="couponForm.maxRedemptions" type="number" class="w-full" :placeholder="$t('admin_ads.discount_campaigns.max_redemptions_placeholder')" />
-        </div>
+        <Button :label="t('campaigns.addProduct')" @click="form.products.push({ productKind: 'PLAN', productKey: '' })" />
+        <fieldset><legend>{{ t('campaigns.scope') }}</legend><label v-for="kind in (['USER', 'TEAM', 'ORG'] as const)" :key="kind" class="mr-3"><input v-model="form.scopeKinds" type="checkbox" :value="kind"> {{ kind }}</label></fieldset>
+        <label>{{ t('campaigns.startsAt') }} <InputText v-model="form.startsAt" type="datetime-local" /></label>
+        <label>{{ t('campaigns.endsAt') }} <InputText v-model="form.endsAt" type="datetime-local" /></label>
+        <label>{{ t('campaigns.bps') }} <input v-model.number="form.discountBps" type="number" min="1" max="10000"></label>
+        <label>{{ t('campaigns.duration') }} <select v-model="form.duration"><option value="FIRST_INVOICE">{{ t('campaigns.firstInvoice') }}</option><option value="MONTHS">{{ t('campaigns.months') }}</option></select></label>
+        <label v-if="form.duration === 'MONTHS'">{{ t('campaigns.months') }} <input v-model.number="form.months" type="number" min="1"></label>
+        <label>{{ t('campaigns.limit') }} <input v-model="form.usageLimit" type="number" min="1"></label>
       </div>
-      <template #footer>
-        <Button :label="$t('button.cancel')" severity="secondary" text @click="showCouponDialog = false" />
-        <Button :label="$t('admin_ads.discount_campaigns.issue_submit')" icon="pi pi-check" :loading="couponSubmitting" :disabled="!couponForm.code" @click="submitCoupon" />
-      </template>
-    </Dialog>
-
-    <!-- Usage -->
-    <Dialog v-model:visible="showUsageDialog" :header="$t('admin_ads.discount_campaigns.usage_dialog_title')" :style="{ width: '520px' }" modal :draggable="false">
-      <PageLoading v-if="usageLoading" />
-      <DataTable v-else :value="usageList" data-key="id" striped-rows>
-        <template #empty><div class="py-8 text-center"><p class="text-surface-400">{{ $t('admin_ads.discount_campaigns.usage_empty') }}</p></div></template>
-        <Column field="userDisplayName" :header="$t('admin_ads.discount_campaigns.column_user')" />
-        <Column :header="$t('admin_ads.discount_campaigns.column_redeemed_at')" style="width: 180px">
-          <template #body="{ data }"><span class="text-sm">{{ formatDateTime(data.redeemedAt) }}</span></template>
-        </Column>
-      </DataTable>
+      <template #footer><Button :label="t('campaigns.cancel')" :disabled="submitting" @click="visible = false" /><Button :label="t('campaigns.save')" :loading="submitting" :disabled="submitting" @click="submit" /></template>
     </Dialog>
   </div>
 </template>

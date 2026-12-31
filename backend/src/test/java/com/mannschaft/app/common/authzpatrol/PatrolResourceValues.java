@@ -16,7 +16,8 @@ import java.util.regex.Pattern;
  * パス変数・クエリ引数の名前から、作った実在資源の値を引く表（戦役 CMP-261216-0851 第2段、資源隊。{@code RealUrls#value} が呼ぶ）。
  *
  * <p>資源 ID は変数名だけでは決まらない（{@code {id}} はどの資源か）ので、<b>行のパスの断片 + 変数名</b>で規則を引く
- * （最初に一致した規則）。規則が無い変数は {@link Optional#empty()}（従来どおり存在しない値で埋まり、
+ * （最初に一致した規則。同じパスでもメソッドで資源の状態を変える規則は
+ * {@link Rule#method()} を持つ。この規則は操作を成立させる引き当てだけに使い、子資源の存在秘匿の比較には使わない）。規則が無い変数は {@link Optional#empty()}（従来どおり存在しない値で埋まり、
  * 未到達の理由は「資源未対応」になる）。</p>
  */
 final class PatrolResourceValues {
@@ -24,7 +25,22 @@ final class PatrolResourceValues {
     private static final Pattern VAR = Pattern.compile("\\{([^}/]+)}");
 
     /** 規則 1 件。{@code holder} が null なら行のパスから決める（チーム変数→TEAM、組織変数→ORG、種別変数→{@link UrlSpec#generic()}、無ければ TEAM）。 */
-    record Rule(String pathContains, String var, PatrolResourceKind kind, String field, Holder holder) {
+    record Rule(String method, String pathContains, String var, PatrolResourceKind kind, String field, Holder holder) {
+        /** メソッドを問わない規則。 */
+        Rule(String pathContains, String var, PatrolResourceKind kind, String field, Holder holder) {
+            this(null, pathContains, var, kind, field, holder);
+        }
+
+        /**
+         * この行に当たる規則か（変数名は見ない）。クエリ引数の規則は {@link #queryRule}。
+         *
+         * @param existenceCheck 子資源の存在秘匿（AC-12・13）の引き当てなら true。{@link #method} を持つ規則は使わない。
+         *                       下書きは他人には「不在」扱いなので、下書きを引くと公開済みに残る応答差が見えなくなる
+         */
+        boolean matchesRow(PatrolRow row, boolean existenceCheck) {
+            return (method == null || (!existenceCheck && method.equals(row.method())))
+                    && (pathContains.startsWith("/") ? row.path().contains(pathContains) : queryRule(row, this));
+        }
     }
 
     private static Rule r(String pathContains, String var, PatrolResourceKind kind) {
@@ -37,6 +53,11 @@ final class PatrolResourceValues {
 
     private static Rule slug(String pathContains, String var, PatrolResourceKind kind, Holder holder) {
         return new Rule(pathContains, var, kind, "slug", holder);
+    }
+
+    /** {@code method} の行だけに当たる規則。 */
+    private static Rule only(String method, String pathContains, String var, PatrolResourceKind kind) {
+        return new Rule(method, pathContains, var, kind, "id", null);
     }
 
     /** 規則の表（上ほど先に引く）。 */
@@ -77,6 +98,8 @@ final class PatrolResourceValues {
             r("/confirmable-recipient-groups/{groupId}", "groupId", PatrolResourceKind.CONFIRMABLE_RECIPIENT_GROUP),
             // アンケート
             r("/surveys/{surveyId}/publish", "surveyId", PatrolResourceKind.SURVEY_DRAFT),
+            // 更新は下書きだけ（公開後は 409 SURVEY_004。公開済みを引くと正常対照が成立しない。CMP-261230-1144）
+            only("PATCH", "/surveys/{surveyId}", "surveyId", PatrolResourceKind.SURVEY_DRAFT),
             r("/surveys/{surveyId}", "surveyId", PatrolResourceKind.SURVEY),
             // チームページ・メンバー
             r("/team/pages/{id}", "id", PatrolResourceKind.TEAM_PAGE),
@@ -103,22 +126,20 @@ final class PatrolResourceValues {
     /**
      * @param allowPublic false なら PUBLIC 区分の行でも公開テナント D でなく A の（非公開の）資源を引く。子資源の存在秘匿（AC-12・13）は
      *                    「非公開の実在資源」と「不在」を比べるので false で引く（公開資源は 200 が正しく、比べる意味がない）。
+     *                    false のときはメソッドで絞る規則も使わない（{@link Rule#matchesRow}）。
      */
     static Optional<String> valueFor(PatrolResources resources, PatrolRow row, String varName, String prevSegment, UrlSpec spec,
                                      boolean allowPublic) {
-        for (Rule rule : RULES) {
-            if (!rule.var().equals(varName) || !(rule.pathContains().startsWith("/") ? row.path().contains(rule.pathContains())
-                    : queryRule(row, rule))) {
-                continue;
-            }
-            Holder holder = rule.holder() != null ? rule.holder() : holderOf(row, spec);
-            // PUBLIC 区分の行は公開テナント D の資源（公開範囲の成立する資源）を使う
-            PatrolResources.Side side = allowPublic && "PUBLIC".equals(row.classification()) && resources.hasPublicTenant()
-                    ? PatrolResources.Side.D : PatrolResources.Side.A;
-            // 資源変数のテナントは spec.resource()（既定はスコープと同じ。スコープの存在秘匿の比較側はスコープだけ不在・資源は A。指摘2）
-            return resources.field(rule.kind(), holder, spec.resource(), rule.field(), side);
+        Rule rule = ruleFor(row, varName, !allowPublic);
+        if (rule == null) {
+            return Optional.empty();
         }
-        return Optional.empty();
+        Holder holder = rule.holder() != null ? rule.holder() : holderOf(row, spec);
+        // PUBLIC 区分の行は公開テナント D の資源（公開範囲の成立する資源）を使う
+        PatrolResources.Side side = allowPublic && "PUBLIC".equals(row.classification()) && resources.hasPublicTenant()
+                ? PatrolResources.Side.D : PatrolResources.Side.A;
+        // 資源変数のテナントは spec.resource()（既定はスコープと同じ。スコープの存在秘匿の比較側はスコープだけ不在・資源は A。指摘2）
+        return resources.field(rule.kind(), holder, spec.resource(), rule.field(), side);
     }
 
     /**
@@ -126,7 +147,7 @@ final class PatrolResourceValues {
      * 作っていなければ empty。
      */
     static Optional<String> authorValueFor(PatrolResources resources, PatrolRow row, String varName, String prevSegment, UrlSpec spec) {
-        Rule rule = ruleFor(row, varName);
+        Rule rule = ruleFor(row, varName, false);
         if (rule == null) {
             return Optional.empty();
         }
@@ -136,14 +157,13 @@ final class PatrolResourceValues {
 
     /** 変数に当たる規則の資源種別（規則が無ければ empty）。 */
     static Optional<PatrolResourceKind> kindFor(PatrolRow row, String varName) {
-        Rule rule = ruleFor(row, varName);
+        Rule rule = ruleFor(row, varName, false);
         return rule == null ? Optional.empty() : Optional.of(rule.kind());
     }
 
-    private static Rule ruleFor(PatrolRow row, String varName) {
+    private static Rule ruleFor(PatrolRow row, String varName, boolean existenceCheck) {
         for (Rule rule : RULES) {
-            if (rule.var().equals(varName) && (rule.pathContains().startsWith("/") ? row.path().contains(rule.pathContains())
-                    : queryRule(row, rule))) {
+            if (rule.var().equals(varName) && rule.matchesRow(row, existenceCheck)) {
                 return rule;
             }
         }
@@ -206,7 +226,7 @@ final class PatrolResourceValues {
     /** 規則に載っている、この種別を引く変数があるか（作れていない種別の理由づけ用）。 */
     static boolean hasRuleFor(PatrolRow row) {
         for (Rule rule : RULES) {
-            if (rule.pathContains().startsWith("/") && row.path().contains(rule.pathContains())) {
+            if (rule.pathContains().startsWith("/") && rule.matchesRow(row, false)) {
                 return true;
             }
         }

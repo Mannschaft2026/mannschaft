@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261230-1248",
+  "scope": "app",
+  "implementation": {
+    "pr": 6951,
+    "sha": "a376c173324174e773b43e838a6080587eff5d17"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "操作×ロールの可否を1か所の表で決め、個人・チーム・組織の全入口がその表と一致する",
+      "tests": [
+        {
+          "name": "チーム・組織の TODO: 全入口が設計の式と一致する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/TodoAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "個人の TODO: 持ち主（scope_id）だけが全操作をできる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/TodoAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "A-1 ${role}: ${label}の入口は表のとおり。拒否は${denied}で DB は変わらない",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1248-todo-access-policy.real.spec.ts"
+        },
+        {
+          "name": "A-2 ${role}: 個人の入口は所属中の担当者だけ。消す・戻すは誰でも拒否",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1248-todo-access-policy.real.spec.ts"
+        },
+        {
+          "name": "E-5 ${role}: ${label}の一覧では自分の行にだけ編集が出て、直すと再読込後も残り、プロジェクトから外れない",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1248-todo-access-policy.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "所属していない人は、担当者・作成者でも何もできない。担当者に指定できるのは所属者だけ",
+      "tests": [
+        {
+          "name": "脱退すると担当の TODO が消え、担当の行は残り、再加入すると戻る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/TodoAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "担当者に指定できるのは所属者だけ（作成・追加・引き継ぎ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/TodoAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "L-1 担当者が脱退すると、マイTODO・ガント・カレンダー・ダッシュボード・URL 直打ちのどこにも出ず、再加入で戻る",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1248-todo-access-policy.real.spec.ts"
+        },
+        {
+          "name": "C-1 ${role} は担当者にできない: 作成・追加は TODO_082、引き継ぎは TODO_081 で、DB は変わらない",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1248-todo-access-policy.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "行動メモ・差し戻し・告知・一覧・ダッシュボードなど、TODO に触る他機能も同じ判定に従う",
+      "tests": [
+        {
+          "name": "行動メモ: チームの TODO の紐付け・完了・進捗は、表で○の人だけ（だめなら 404）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/TodoAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "行動メモの差し戻しは、投稿先チームの TODO だけを戻せる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/TodoAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "告知ウィザードからの TODO 作成は、作成を許された人だけ（だめなら 403）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/TodoAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "横断の一覧・件数は、いま所属していて見られる TODO だけを出す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/TodoAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "N-2 脱退後は、新しいメモからも以前に紐付けたメモからも完了・進捗を書けない。再加入で書ける",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1248-todo-access-policy.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "別のスコープの親・プロジェクト・マイルストーンには紐付けられない",
+      "tests": [
+        {
+          "name": "別スコープの親・プロジェクト・マイルストーンは、不存在の ID と同じ 404 で断り、書かない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/TodoAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "K-1 ${label}の TODO の親: 別の所・不在は同じ404、自分自身・子孫は拒否で DB は変わらない。同じ所の親なら通る",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1248-todo-access-policy.real.spec.ts"
+        },
+        {
+          "name": "Q-1 クイックメモの TODO 化: 他人・チーム・組織・不在のプロジェクトは同じ404で DB は変わらず、本人の個人プロジェクトなら通る",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1248-todo-access-policy.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "判定の窓口を通らない入口や書き換えを足すと、必須の試験が不合格になる",
+      "tests": [
+        {
+          "name": "TODO の全エンドポイントが、台帳どおりの操作で窓口を通る（登録漏れ・食い違い・消えた行が無い）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/TodoEntryPointAuthorizationGuardTest.java"
+        },
+        {
+          "name": "他機能は、窓口を通らずに TODO を読み書きしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/TodoEntryPointAuthorizationGuardTest.java"
+        },
+        {
+          "name": "TODO の親・プロジェクト・マイルストーンは、同じスコープのものかを照合してから書く",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/TodoEntryPointAuthorizationGuardTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52819108438
+    },
+    {
+      "runId": 52819108443
+    },
+    {
+      "runId": 52819108450
+    },
+    {
+      "runId": 52819108476
+    },
+    {
+      "runId": 52819108477
+    },
+    {
+      "runId": 52819108497
+    },
+    {
+      "runId": 52819108585
+    },
+    {
+      "runId": 52819108590
+    },
+    {
+      "runId": 52819108614
+    },
+    {
+      "runId": 52819108623
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6951"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-1248-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-1248-exploratory.md"
+    }
+  },
+  "regressions": []
+}
