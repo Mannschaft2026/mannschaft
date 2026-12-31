@@ -145,6 +145,9 @@ export default defineNuxtConfig({
     host: '::',
   },
 
+  // main.css が Tailwind の各 directive を含むため、既定 CSS の重複注入を防ぐ。
+  tailwindcss: { cssPath: false },
+
   modules: [
     '@nuxtjs/i18n',
     '@primevue/nuxt-module',
