@@ -54,8 +54,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *
  * <h2>受け入れ条件（AC）と本クラスの対応</h2>
  * <pre>
- * AC-1 権限: ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN は可。一般メンバー・SUPPORTER・MANAGE_SHIFTS 無しの副管理者は 403、
- *      他チームの ADMIN・部外者は 404（不在と同一）、未認証は 401 …… {@link Authorization}
+ * AC-1 権限: ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN は可。新規入力は一般メンバー・SUPPORTER・MANAGE_SHIFTS 無しの副管理者は 403、
+ *      他チームの ADMIN・部外者は 404（不在と同一）、未認証は 401。他人分の変更・削除は CMP-261229-1304 で、他人の希望を
+ *      閲覧できない人（一般メンバー・SUPPORTER・閲覧切替 OFF の副管理者）も 404 SHIFT_003（不在と同一。網羅は
+ *      ShiftRequestUpdateDeleteConcealmentContractIT） …… {@link Authorization}
  * AC-2 状態: COLLECTING・ADJUSTING は可（提出期限後も可）。DRAFT・PUBLISHED・ARCHIVED は 409 SHIFT_012 で DB 不変 …… {@link Status}
  * AC-3 印: 管理者入力の希望は inputSource=ADMIN・adminInputBy・adminInputAt を持ち、本人の一覧でも分かる。
  *      本人が更新し直すと印は外れる。管理者の削除は ADMIN_DELETED …… {@link Marker}
@@ -186,12 +188,12 @@ class ShiftRequestAdminInputContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("他人分の変更・削除: ADMIN は可、一般メンバー・SUPPORTER・副管理者(権限無し)は 403、他チームは 404 SHIFT_003")
+        @DisplayName("他人分の変更・削除: ADMIN は可、一般メンバー・SUPPORTER・副管理者(権限無し・閲覧切替 OFF)は 404 SHIFT_003（CMP-261229-1304 で 403 から改訂）、他チームは 404 SHIFT_003")
         void 他人分の変更削除の行列() throws Exception {
             for (Long actor : List.of(member2AId, supporterAId, deputyWithoutId)) {
                 setAuth(actor);
-                expectError(patchRequest(memberRequestId, "AVAILABLE"), 403, "COMMON_002");
-                expectError(delete("/api/v1/shifts/requests/{id}", memberRequestId), 403, "COMMON_002");
+                expectError(patchRequest(memberRequestId, "AVAILABLE"), 404, "SHIFT_003");
+                expectError(delete("/api/v1/shifts/requests/{id}", memberRequestId), 404, "SHIFT_003");
             }
             for (Long actor : List.of(adminBId, outsiderId)) {
                 setAuth(actor);
@@ -408,7 +410,8 @@ class ShiftRequestAdminInputContractIT extends AbstractMySqlIntegrationTest {
             setAuth(memberAId);
             expectStatus(patchRequest(memberRequestId, "AVAILABLE"), 200);
             setAuth(member2AId);
-            expectError(patchRequest(memberRequestId, "WEAK_REST"), 403, "COMMON_002");
+            // CMP-261229-1304: 他人の希望の変更は不在と同一の 404。管理者の新規入力の 403 は範囲外（CMP-261216-1416）で変えない。
+            expectError(patchRequest(memberRequestId, "WEAK_REST"), 404, "SHIFT_003");
             expectError(adminInput(memberAId, slot2Id, "PREFERRED"), 403, "COMMON_002");
             em.flush();
             assertThat(countAudit()).isZero();
