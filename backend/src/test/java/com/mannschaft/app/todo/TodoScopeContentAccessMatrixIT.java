@@ -106,7 +106,11 @@ class TodoScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT 
         return publicTeamSupporterKeepsAccess();
     }
 
-    /** TODO は公開チームでもサポーターに見せない（CMP-261230-1248 判断2）。プロジェクト・ゲート・ラベルの定義は対象外。 */
+    /**
+     * TODO は公開チームでもサポーターに見せない（CMP-261230-1248 判断2）。プロジェクトとゲートは「公開」のものだけを
+     * サポーターに見せる（CMP-261230-1946）。この表の準備データは「公開」なので、ここには載せない（「メンバーのみ」は
+     * {@code ProjectAccessPolicyMatrixIT} が見る）。ラベルの定義は対象外。
+     */
     @Override
     protected boolean deniesSupporterEvenInPublicTeam(ScopeContentMatrixTable.Route route) {
         return Set.of("R-todo-4", "R-todo-6", "R-todo-7", "R-todo-8", "R-todo-9", "R-todo-10", "R-todo-11", "R-todo-12",

@@ -296,6 +296,30 @@ class ShiftBudgetAllocationOptionsContractIT extends AbstractMySqlIntegrationTes
         assertThat(data.path("items").get(0).path("name").asText()).isEqualTo("公開");
     }
 
+    /**
+     * CMP-261230-1946: 組織側も同じ。サポーターには委譲された予算の権限が効かず、候補の入口で断られる。入口を通れる
+     * サポーターは、サポーターとして在籍する SYSTEM_ADMIN だけで、公開のものだけを出し、件数にも含めない。
+     */
+    @Test
+    void サポーターの組織は公開のプロジェクトだけを候補に出す() throws Exception {
+        em.createNativeQuery("UPDATE memberships SET role_kind = 'SUPPORTER' WHERE user_id = :u "
+                        + "AND scope_type = 'ORGANIZATION' AND scope_id = :o")
+                .setParameter("u", delegated).setParameter("o", org).executeUpdate();
+        em.clear();
+        http(request("projects"), delegated).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("SHIFT_BUDGET_027"));
+        Long systemAdmin = user("組織のサポーターでもあるシステム管理者");
+        MembershipTestHelper.insertUserRole(em, systemAdmin, "SYSTEM_ADMIN", null, null);
+        MembershipTestHelper.insertMembership(em, systemAdmin, ScopeType.ORGANIZATION, org, RoleKind.SUPPORTER);
+        Long open = projects.saveAndFlush(ProjectEntity.builder().scopeType(TodoScopeType.ORGANIZATION).scopeId(org)
+                .title("公開").status(ProjectStatus.ACTIVE).visibility(ProjectVisibility.PUBLIC).createdBy(admin)
+                .build()).getId();
+        JsonNode data = data(request("projects"), systemAdmin);
+        assertThat(ids(data)).containsExactly(open);
+        assertThat(data.path("total").asLong()).isEqualTo(1);
+        assertThat(ids(data(request("projects"), admin))).as("正式メンバーには両方").hasSize(2).contains(open);
+    }
+
     @Test
     void 閲覧不可のチームは空でも組織候補は維持() throws Exception {
         project(TodoScopeType.TEAM, team, "非所属チーム", ProjectStatus.ACTIVE);

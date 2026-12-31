@@ -250,7 +250,10 @@ class ProjectAccessPolicyMatrixIT extends AbstractMySqlIntegrationTest {
             return (place.type == TodoScopeType.TEAM ? "/api/v1/teams/" : "/api/v1/organizations/") + slug + "/projects";
         }
 
-        /** チームのゲートの入口は数値の ID だけを、それ以外のチームの入口は slug だけを受ける。 */
+        /**
+         * チームのゲートの入口は数値の ID でも slug でも受ける（{@code config.ScopeSlugIdConverter} が内部 ID に直す）。表の照合は
+         * 数値の ID で行い、slug は {@link #gateEntriesAcceptSlug} で見る。それ以外のチームの入口は slug だけを受ける。
+         */
         private String base(Operation operation) {
             return operation.gate() ? gates() : projects();
         }
@@ -601,6 +604,29 @@ class ProjectAccessPolicyMatrixIT extends AbstractMySqlIntegrationTest {
             }
             assertThat(problems).isEmpty();
         }));
+    }
+
+    @TestFactory
+    @DisplayName("ゲートの入口は slug でも同じ可否になる（許される人・見られるが権限の無い人・所属していない人）")
+    Stream<DynamicTest> gateEntriesAcceptSlug() {
+        Scope scope = scopes.get(Place.PUBLIC_TEAM);
+        return OPERATIONS.stream().filter(Operation::gate)
+                .map(operation -> DynamicTest.dynamicTest("slug: " + operation.name(), () -> {
+                    List<String> problems = new ArrayList<>();
+                    for (Actor actor : List.of(Actor.ADMIN, Actor.MEMBER, Actor.SUPPORTER, Actor.OUTSIDER)) {
+                        Target target = persistTarget(scope.place.type, scope.id, scope.users.get(Actor.ADMIN),
+                                ProjectVisibility.MEMBERS_ONLY, operation, List.of());
+                        String before = snapshot(scope.place.type, scope.id, target);
+                        MockHttpServletResponse response = perform(operation, scope.users.get(actor), scope.projects(),
+                                target, target.secondId());
+                        boolean changed = !before.equals(snapshot(scope.place.type, scope.id, target));
+                        verify(problems, scope.place + "(slug)", operation.name(), actor.name(), "MEMBERS_ONLY",
+                                expect(operation.row(), scope.place, actor, ProjectVisibility.MEMBERS_ONLY), response,
+                                operation.writes(), changed);
+                        clearProjects();
+                    }
+                    assertThat(problems).as(operation.name()).isEmpty();
+                }));
     }
 
     private long countProjects(TodoScopeType type, Long scopeId) {
