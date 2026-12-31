@@ -350,6 +350,7 @@
 文言	teamAffiliations.group_form.member_group_notice	ファイル	1	開放中だけ使う文言（閉鎖中・未取得・取得失敗・表示版の食い違いは teamAffiliations.group_form.member_group_notice_closed を引く。陣 A4-7 T13。試験 TeamPermissionGroupFormDialog.closure.spec.ts）
 文言	teamAffiliations.group_form.role_reason	課金	1	権限グループのダイアログで、範囲外の権限を選んだとき・付与できないときだけ出す注記。閉鎖中は BE が範囲外の名前を出さない（T3b）
 文言	teamAffiliations.group_form.shift_role_notice	シフト	1	権限グループのダイアログで、範囲外の権限を選んだとき・付与できないときだけ出す注記。閉鎖中は BE が範囲外の名前を出さない（T3b）
+文言	teamAffiliations.permission_names.MANAGE_TIMETABLE	時間割	1	要確認: 時間割は閉鎖先だが、BE の PermissionExtendedScope で範囲内の印のため、閉鎖中も権限名の一覧に出うる（下の BE印漏れ PermissionExtendedScope MANAGE_TIMETABLE と同じ原因。CMP-261107-2134）
 文言	teamShiftSettings.title	シフト	1	設定ハブのシフト設定の項目名。useScopeAdminMenuItems の settings 項目（閉鎖先 /teams/*/settings/shift）。出し分けは要確認
 文言	teamSidebar.category.facility	施設	1	要確認: サイドバーの分類見出し（項目は isRouteAvailable で閉鎖先を出さないが、見出しの出し分けは未確認）
 文言	teamSidebar.category.match	試合	1	要確認: サイドバーの分類見出し（項目は isRouteAvailable で閉鎖先を出さないが、見出しの出し分けは未確認）
@@ -550,6 +551,7 @@
 動的キー	utils/resolveApiErrorMessage.ts ${tournamentKey}	展開できない	2	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	utils/resolveApiErrorMessage.ts ${unresolvedKey}	展開できない	1	要確認: 展開できない。変数（props・ref・引数・別ファイルの値）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 BE印漏れ	NotificationType ADMIN_SUCCESSION_FORCED	範囲内の印で名前に範囲外の語 SUCCESSION	1	管理者の強制交代（チーム・組織の管理者の後継。範囲内の USER 種別）で、範囲外の succession パッケージ（引継ぎの封印）とは別。NotificationTypeExtendedScopeTest でも範囲内
+BE印漏れ	PermissionExtendedScope MANAGE_TIMETABLE	範囲内の印で名前に範囲外の語 TIMETABLE	1	要確認: BE の分類表の印を確かめる
 BE印漏れ	WidgetKey TIMETABLE_NOTES	範囲内の印で名前に範囲外の語 TIMETABLE	1	名前に反して FE「クイックメモ」（範囲内の quickmemo）に対応するため範囲内（WidgetKey の注記・WidgetKeyExtendedScopeTest と同じ）
 権限名参照	admin/service/AdminBusinessAlertService.java: MANAGE_RESERVATIONS	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
 権限名参照	common/TeamRecipientAccessQuery.java: SERVE_AS_STAFF	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
@@ -561,4 +563,3 @@ BE印漏れ	WidgetKey TIMETABLE_NOTES	範囲内の印で名前に範囲外の語
 権限名参照	role/security/BillingPermissionGroupGuard.java: MANAGE_TEAM_BILLING	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
 権限名参照	role/service/MemberDefaultPermissionService.java: MANAGE_FILES	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
 権限名参照	team/controller/TeamShiftSettingsController.java: MANAGE_SHIFTS	範囲外の権限名	1	S5d の凍結表（PermissionExtendedScopeUsageGuardTest#FROZEN）と同じ参照。閉鎖中の実効は陣立て書 §3 の表のとおり（増減は S5d と同時に直す）
-BE印漏れ	PermissionExtendedScope MANAGE_TIMETABLE	範囲内の印で名前に範囲外の語 TIMETABLE	1	要確認: BE の分類表の印を確かめる
