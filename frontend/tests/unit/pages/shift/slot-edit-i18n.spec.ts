@@ -44,7 +44,7 @@ mockNuxtImport('useShiftSlotApi', () => () => ({
 mockNuxtImport('useShiftRequestApi', () => () => ({ listRequests: async () => [] }))
 mockNuxtImport('useShiftPositionApi', () => () => ({ listPositions: async () => [] }))
 mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
-mockNuxtImport('useNotification', () => () => ({ success: vi.fn() }))
+mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn() }))
 
 /** 2026-10-10 は土曜日。 */
 const EXPECTED = {
@@ -93,5 +93,34 @@ describe('シフト編集画面の日付・曜日・時間帯', () => {
     await weekButtons(w).find((b) => b.text() === 'Mon')!.trigger('click')
     await vm.handleBulkCreate()
     expect(bulkCreateSlots.mock.calls[0]![1].slots.map((s: { slotDate: string }) => s.slotDate)).toEqual(['2026-10-05', '2026-10-12'])
+  }, SLOW)
+})
+
+describe('一括作成の再入防止', () => {
+  it('成功後に閉じたダイアログでは再送せず、開き直すと再度作成できる', async () => {
+    const w = await mountIn('en')
+    const vm = w.vm as unknown as Vm
+    vm.showBulkDialog = true
+    Object.assign(vm.bulkForm, { fromDate: '2026-10-10', toDate: '2026-10-10' })
+    await vm.handleBulkCreate()
+    expect(vm.showBulkDialog).toBe(false)
+    await vm.handleBulkCreate()
+    expect(bulkCreateSlots).toHaveBeenCalledTimes(1)
+    vm.showBulkDialog = true
+    await vm.handleBulkCreate()
+    expect(bulkCreateSlots).toHaveBeenCalledTimes(2)
+  }, SLOW)
+
+  it('失敗後はダイアログを開いたまま再試行できる', async () => {
+    bulkCreateSlots.mockRejectedValueOnce(new Error('失敗'))
+    const w = await mountIn('en')
+    const vm = w.vm as unknown as Vm
+    vm.showBulkDialog = true
+    Object.assign(vm.bulkForm, { fromDate: '2026-10-10', toDate: '2026-10-10' })
+    await vm.handleBulkCreate()
+    expect(vm.showBulkDialog).toBe(true)
+    await vm.handleBulkCreate()
+    expect(bulkCreateSlots).toHaveBeenCalledTimes(2)
+    expect(vm.showBulkDialog).toBe(false)
   }, SLOW)
 })
