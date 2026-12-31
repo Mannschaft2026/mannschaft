@@ -2,6 +2,7 @@ package com.mannschaft.app.common.architecture.fixtures.todoentry;
 
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.todo.TodoScopeType;
+import com.mannschaft.app.todo.entity.ProjectMilestoneEntity;
 import com.mannschaft.app.todo.entity.TodoEntity;
 import com.mannschaft.app.todo.policy.ProjectAction;
 import com.mannschaft.app.todo.policy.TodoAction;
@@ -12,6 +13,9 @@ import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.todo.security.TodoEntry;
 import com.mannschaft.app.todo.service.ProjectService;
 import com.mannschaft.app.todo.service.TodoService;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.Repository;
+import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -166,6 +170,82 @@ public final class TodoEntryFixtures {
         public Object read() {
             Supplier<Object> title = () -> projectRepository.findByIdAndDeletedAtIsNull(1L);
             return title.get();
+        }
+    }
+
+    /** {@code read} は合格、{@code leak} は不合格: 窓口を呼ぶクラスに、窓口の無いメソッドを足す。 */
+    public static class PartlyRogueProjectFeature {
+        private final ProjectAccessGuard guard;
+        private final ProjectRepository projectRepository;
+
+        public PartlyRogueProjectFeature(ProjectAccessGuard guard, ProjectRepository projectRepository) {
+            this.guard = guard;
+            this.projectRepository = projectRepository;
+        }
+
+        public Object read() {
+            guard.authorize(ProjectAction.VIEW, 1L, TodoScopeType.TEAM, 1L, 1L);
+            return load();
+        }
+
+        public Object leak() {
+            return load();
+        }
+
+        private Object load() {
+            return projectRepository.findByIdAndDeletedAtIsNull(1L);
+        }
+    }
+
+    /** 新設: マイルストーンの Entity を扱う Repository（入れ子なので Spring Data は拾わない）。 */
+    public interface NewProjectBoardRepository extends Repository<ProjectMilestoneEntity, Long> {
+        long countByProjectId(Long projectId);
+    }
+
+    /** 新設: Entity に触れず、SQL でマイルストーンの表を読む Repository。 */
+    public interface NewNativeProjectRepository extends Repository<TodoEntity, Long> {
+        @Query(value = "SELECT COUNT(*) FROM project_milestones", nativeQuery = true)
+        long countAllMilestones();
+    }
+
+    /** 新設: プロジェクトを読む Service。呼ぶ側にも窓口を求める。 */
+    @Service
+    public abstract static class NewProjectSummaryService {
+        private final ProjectRepository projectRepository;
+
+        protected NewProjectSummaryService(ProjectRepository projectRepository) {
+            this.projectRepository = projectRepository;
+        }
+
+        public Object summarize() {
+            return projectRepository.findByIdAndDeletedAtIsNull(1L);
+        }
+    }
+
+    /** 不合格: 新設した Service・Repository を窓口なしで使う。 */
+    public static class RogueNewProjectDataUser {
+        private final NewProjectBoardRepository boardRepository;
+        private final NewNativeProjectRepository nativeRepository;
+        private final NewProjectSummaryService summaryService;
+
+        public RogueNewProjectDataUser(NewProjectBoardRepository boardRepository,
+                                       NewNativeProjectRepository nativeRepository,
+                                       NewProjectSummaryService summaryService) {
+            this.boardRepository = boardRepository;
+            this.nativeRepository = nativeRepository;
+            this.summaryService = summaryService;
+        }
+
+        public long byEntity() {
+            return boardRepository.countByProjectId(1L);
+        }
+
+        public long byNativeQuery() {
+            return nativeRepository.countAllMilestones();
+        }
+
+        public Object byService() {
+            return summaryService.summarize();
         }
     }
 
