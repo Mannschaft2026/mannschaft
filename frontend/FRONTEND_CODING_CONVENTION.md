@@ -657,6 +657,8 @@ UI に表示する文字列は **直書き禁止**。必ずロケールファイ
 
 **PrimeVue 既定文言**（aria-label・日付・ページ送り等）は `app/utils/primevueLocales.ts` で 6 言語の完全辞書として管理し、`plugins/primevue-locale.ts` が `i18n.locale` に追従させる（SSR 対応）。`app/error.vue` の文言は `common.json` の `error_page.*`。
 
+**初回の辞書登録**（CMP-261231-1932）は `plugins/i18nInitialMessages.client.ts` の宣言 hook で扱う。最初の `i18n:beforeLocaleSwitch` の対象言語だけ、実際の merge 時点でも辞書が空なら、vue-i18n と同じ `@intlify/shared.deepCopy` で plain object にコピーしてから公開 `setLocaleMessage` で登録する。既存訳があれば元の merge を使う。依存更新時は、直接依存の `@intlify/shared` と vue-i18n が同じ版のコピー処理を使うことを確認する。対象を呼んだ直後、未到達なら `app:created` / `app:error` で元の関数へ戻し、他 plugin による上書きは戻さない。`no_prefix` では後続も `initialSetup=true` になり得るため、app 単位で一度だけ適用する。SSR・言語切替・HMR・フォールバックの処理と辞書登録リストは維持する。空辞書の参照は初回登録で置き換わるため、初期化前に `getLocaleMessage` の返却値を保持せず、翻訳 API または辞書を取得する Vue watch を使う。Nuxt i18n / vue-i18n の公式実装が空辞書への Proxy 経由のコピーを不要にし、初期化・既存訳・切替・SSR の回帰と実測を通ったら、この限定処理を撤去する。
+
 ### ロケール別フォーマット関数を呼ぶ際の注意
 
 `toLocaleDateString` / `toLocaleString` / `Intl.DateTimeFormat` 等にロケールを渡す場合、`useI18n()` から取り出した `locale` は `WritableComputedRef<string>` なので、**必ず `locale.value` を渡すこと**。`locale` をそのまま渡すと実行時に `Ref` オブジェクトが toString されて `[object Object]` となる、または `RangeError: Invalid language tag` を投げる恐れがある。
