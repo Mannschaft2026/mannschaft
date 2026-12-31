@@ -31,4 +31,18 @@ public class ContactFolderRegistrationQueryService {
         return new HashSet<>(folderItemRepository.findOwnerIdsRegisteringItem(
                 ownerIds, FolderItemType.CONTACT, contactUserId));
     }
+
+    /**
+     * {@code contactUserIds} のうち、{@code ownerId} が自分のフォルダに連絡先として登録している利用者を返す。
+     *
+     * @param ownerId        登録している側の利用者
+     * @param contactUserIds 候補の利用者（空なら照会しない）
+     */
+    public Set<Long> findRegisteredContactIds(Long ownerId, Collection<Long> contactUserIds) {
+        if (contactUserIds.isEmpty()) {
+            return Set.of();
+        }
+        return new HashSet<>(folderItemRepository.findRegisteredItemIds(
+                ownerId, FolderItemType.CONTACT, contactUserIds));
+    }
 }

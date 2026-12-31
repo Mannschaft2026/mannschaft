@@ -142,7 +142,7 @@ public class ContactInviteTokenService {
 
         // サイレントブロックチェック
         boolean blocked = userBlockRepository.existsByBlockerIdAndBlockedId(currentUserId, issuerId)
-                || userBlockRepository.existsByBlockedIdAndBlockerId(issuerId, currentUserId);
+                || userBlockRepository.existsByBlockedIdAndBlockerId(currentUserId, issuerId);
         if (blocked) {
             return new SendContactRequestResponse(null, "PENDING");
         }

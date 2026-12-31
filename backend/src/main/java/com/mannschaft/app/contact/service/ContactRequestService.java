@@ -63,22 +63,27 @@ public class ContactRequestService {
 
         // サイレントブロックチェック（ブロック関係あり → 200 OK を返すが INSERT しない）
         boolean blocked = userBlockRepository.existsByBlockerIdAndBlockedId(requesterId, targetId)
-                || userBlockRepository.existsByBlockedIdAndBlockerId(targetId, requesterId);
-        // 申請事前拒否チェック（サイレント）
-        boolean requestBlocked = contactRequestBlockRepository.existsByBlockedIdAndUserId(requesterId, targetId);
+                || userBlockRepository.existsByBlockedIdAndBlockerId(requesterId, targetId);
+        if (blocked) {
+            return new SendContactRequestResponse(null, "PENDING");
+        }
         Optional<UserEntity> foundTarget = userRepository.findById(targetId);
 
         // 既に連絡先チェック。自分側の連絡先だけを削除していて関係がまだ有効なら、自分側の行だけを戻す（CMP-261231-2005）。
-        // 相手側の行と申請の記録には触れない。
+        // 相手側の行と申請の記録には触れない。相手の申請事前拒否は、成立済みの関係には適用しない。
         if (contactRequestRepository.isContact(requesterId, targetId)) {
-            if (blocked || requestBlocked || foundTarget.isEmpty()
-                    || !contactService.addToDefaultFolder(requesterId, targetId)) {
+            // 論理削除済みの相手は、不在の利用者と同じ応答にする
+            if (foundTarget.isEmpty()) {
+                throw new BusinessException(ContactErrorCode.CONTACT_015);
+            }
+            if (!contactService.addToDefaultFolder(requesterId, targetId)) {
                 throw new BusinessException(ContactErrorCode.CONTACT_005);
             }
             return new SendContactRequestResponse(null, "ACCEPTED");
         }
 
-        if (blocked || requestBlocked) {
+        // 申請事前拒否チェック（サイレント）
+        if (contactRequestBlockRepository.existsByBlockedIdAndUserId(requesterId, targetId)) {
             return new SendContactRequestResponse(null, "PENDING");
         }
 

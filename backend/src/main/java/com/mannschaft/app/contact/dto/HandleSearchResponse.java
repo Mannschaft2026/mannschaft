@@ -8,7 +8,7 @@ import lombok.Getter;
  * isValid=false の場合は結果なし（ブロック・検索不可）。
  */
 @Getter
-@Builder
+@Builder(toBuilder = true)
 public class HandleSearchResponse {
     private boolean found;
     private Long userId;

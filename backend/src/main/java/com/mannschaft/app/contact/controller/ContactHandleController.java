@@ -8,6 +8,7 @@ import com.mannschaft.app.contact.dto.ContactHandleResponse;
 import com.mannschaft.app.contact.dto.HandleCheckResponse;
 import com.mannschaft.app.contact.dto.HandleSearchResponse;
 import com.mannschaft.app.contact.dto.UpdateHandleRequest;
+import com.mannschaft.app.contact.service.ContactDiscoveryFacade;
 import com.mannschaft.app.contact.service.ContactHandleService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -48,6 +49,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ContactHandleController {
 
     private final ContactHandleService contactHandleService;
+    private final ContactDiscoveryFacade contactDiscoveryFacade;
 
     @SelfScopedEndpoint("取得対象は SecurityUtils.getCurrentUserId() で確定した認証主体固定であり、"
             + "リクエストから他ユーザーのハンドル情報を指定する余地がない（ContactHandleService#getMyHandle）")
@@ -92,6 +94,6 @@ public class ContactHandleController {
     public ResponseEntity<ApiResponse<HandleSearchResponse>> searchByHandle(
             @PathVariable String handle) {
         Long userId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(ApiResponse.of(contactHandleService.searchByHandle(userId, handle)));
+        return ResponseEntity.ok(ApiResponse.of(contactDiscoveryFacade.searchByHandle(userId, handle)));
     }
 }

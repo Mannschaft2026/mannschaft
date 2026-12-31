@@ -8,7 +8,6 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -116,6 +115,18 @@ public interface ChatContactFolderItemRepository extends JpaRepository<ChatConta
             @Param("ownerIds") Collection<Long> ownerIds,
             @Param("itemType") FolderItemType itemType,
             @Param("itemId") Long itemId);
+
+    /**
+     * {@code itemIds} のうち、{@code userId} のフォルダに {@code itemType} として登録されている ID を返す。
+     * {@code itemIds} は空にしないこと。
+     */
+    @Query("SELECT i.itemId FROM ChatContactFolderItemEntity i " +
+            "JOIN ChatContactFolderEntity f ON i.folderId = f.id " +
+            "WHERE f.userId = :userId AND i.itemType = :itemType AND i.itemId IN :itemIds")
+    List<Long> findRegisteredItemIds(
+            @Param("userId") Long userId,
+            @Param("itemType") FolderItemType itemType,
+            @Param("itemIds") Collection<Long> itemIds);
 
     /** 強匿名化専用。対象利用者の行を論理削除済みも含めて物理削除する。 */
     @Modifying

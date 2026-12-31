@@ -7,7 +7,7 @@ import com.mannschaft.app.contact.ContactErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.contact.dto.ContactableMemberResponse;
-import com.mannschaft.app.contact.service.ContactableMemberService;
+import com.mannschaft.app.contact.service.ContactDiscoveryFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -42,7 +42,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ContactableMemberController {
 
-    private final ContactableMemberService contactableMemberService;
+    private final ContactDiscoveryFacade contactDiscoveryFacade;
     /** 親チーム上限（CMP-261124-0159 PR-Z4）。Service の構築子の署名が凍結されているためコントローラで AND する。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
 
@@ -61,7 +61,7 @@ public class ContactableMemberController {
             throw new BusinessException(ContactErrorCode.CONTACT_007);
         }
         List<ContactableMemberResponse> result =
-                contactableMemberService.getTeamContactableMembers(userId, teamId, q, page, size);
+                contactDiscoveryFacade.getTeamContactableMembers(userId, teamId, q, page, size);
         return ResponseEntity.ok(ApiResponse.of(result));
     }
 
@@ -74,7 +74,7 @@ public class ContactableMemberController {
             @RequestParam(defaultValue = "20") int size) {
         Long userId = SecurityUtils.getCurrentUserId();
         List<ContactableMemberResponse> result =
-                contactableMemberService.getOrgContactableMembers(userId, orgId, q, page, size);
+                contactDiscoveryFacade.getOrgContactableMembers(userId, orgId, q, page, size);
         return ResponseEntity.ok(ApiResponse.of(result));
     }
 }
