@@ -5,7 +5,34 @@
   "implementation": {
     "pr": 4957,
     "sha": "153e2d83bddb1589cdf478bc7f9aeaf19da7a6b8",
-    "note": "マスター裁可の例外（2026-12-31 JST、回答「#6746 後に例外」＝修正が main に入った後に、この1件だけ決まりの例外として認め、理由と修正 PR を証拠に書いて完了にする）。head 153e2d83bd の Frontend — CI（run 52400131091）は Install（Unit test (vitest)）と集約 Type check が failure。原因は #4957 が撤去した useAdminImpersonationStore を、main 側の試験 frontend/tests/unit/composables/useApi.errorClassification.spec.ts（#6594 由来）が mockNuxtImport で参照していたことで、#4957 自身の変更による。修正は #6614（8555ecf00b、2026-12-29T07:21Z マージ）で同試験が useSupportAccessStore に直り、main の Frontend CI（run 52752589749、5760ea5434 など）は Install・Type check とも success。完了証拠ゲートに既存の仕組みでこの例外を記録する方法は無い（baseFailureWaivers は main 側の故障に巻き込まれた場合に限るため使わない）。"
+    "masterApprovedCheckWaivers": [
+      {
+        "check": "Install",
+        "checkRunId": 162086164358,
+        "failedRunId": 52400131091,
+        "failedRunUrl": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52400131091",
+        "reason": "Unit test (vitest) が failure。#4957 が旧代理ログインのストア useAdminImpersonationStore を撤去したのに、main 側の試験 frontend/tests/unit/composables/useApi.errorClassification.spec.ts（#6594 由来）が旧名を mockNuxtImport に渡していて、収集時に落ちた（#4957 自身の変更が原因）。修正は #6746 ではなく #6614（8555ecf00b）に同梱されて main に入り、同試験は useSupportAccessStore に直った",
+        "fixPr": 6614,
+        "fixCommitSha": "8555ecf00ba1d838a6a475eed7ced045fb6aa153",
+        "mainFailedRunId": 52436315785,
+        "mainSuccessRunId": 52752589749,
+        "approvedDate": "2026-12-31",
+        "approvalQuote": "「#6746 後に例外」「例外の欄を足す」"
+      },
+      {
+        "check": "Type check",
+        "checkRunId": 162108700327,
+        "failedRunId": 52400131091,
+        "failedRunUrl": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52400131091",
+        "reason": "集約ジョブが needs の Install の failure を受けて failure（Require all needs to succeed）。型検査の5分割自体は success。#4957 が旧代理ログインのストア useAdminImpersonationStore を撤去したのに、main 側の試験 frontend/tests/unit/composables/useApi.errorClassification.spec.ts（#6594 由来）が旧名を mockNuxtImport に渡していて、収集時に落ちた（#4957 自身の変更が原因）。修正は #6746 ではなく #6614（8555ecf00b）に同梱されて main に入り、同試験は useSupportAccessStore に直った",
+        "fixPr": 6614,
+        "fixCommitSha": "8555ecf00ba1d838a6a475eed7ced045fb6aa153",
+        "mainFailedRunId": 52436315785,
+        "mainSuccessRunId": 52752589749,
+        "approvedDate": "2026-12-31",
+        "approvalQuote": "「#6746 後に例外」「例外の欄を足す」"
+      }
+    ]
   },
   "acceptanceCriteria": [
     {
