@@ -480,7 +480,13 @@
         "goToSealSettings": "Ir a configuración de sello",
         "stampSuccess": "Sellado correctamente",
         "stampError": "Error al sellar",
-        "sealLoadError": "No se pudieron cargar tus sellos. Ahora no puedes sellar, pero puedes omitir."
+        "sealLoadError": "No se pudieron cargar tus sellos. Ahora no puedes sellar, pero puedes omitir.",
+        "attachmentCount": "Archivos adjuntos: {count}",
+        "loading": "Cargando",
+        "notActive": "Esta circular está en estado «{status}», por lo que no puede sellarla ni omitirla.",
+        "alreadyHandled": "Ya ha respondido a esta circular ({status}).",
+        "waitingTurn": "Todavía no es su turno, así que no puede sellar. Puede omitirla.",
+        "recipientsLoadError": "No se pudo obtener el estado de los destinatarios."
       },
       "surveyModal": {
         "loadError": "Error al cargar la encuesta"

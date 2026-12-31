@@ -7,11 +7,11 @@ import type {
 } from '~/types/circulation'
 import type { ElectronicSeal } from '~/types/seal'
 import { useTeamMembers } from '~/composables/team/useTeamMembers'
-import { isInfrastructureRateLimit } from '~/composables/useApi'
 import {
   circulationErrorCode,
   useCirculationAttachmentUpload,
 } from '~/composables/circulation/useCirculationAttachmentUpload'
+import CirculationAttachmentDownloadButton from './CirculationAttachmentDownloadButton.vue'
 import CirculationAttachmentNotices from './CirculationAttachmentNotices.vue'
 import CirculationAttachmentPicker from './CirculationAttachmentPicker.vue'
 
@@ -62,7 +62,6 @@ const {
   getComments,
   createComment,
   getAttachments,
-  getCirculationAttachmentDownloadUrl,
   stampDocument,
   skipStamp,
   adminSkipRecipient,
@@ -97,8 +96,8 @@ const attachments = ref<CirculationAttachment[]>([])
 /** 添付一覧の取得に失敗した（添付 0 件とは区別する）。 */
 const attachmentsLoadFailed = ref(false)
 const attachmentsRetrying = ref(false)
-/** 保存用 URL を取得中の添付 ID（添付ごとに二重呼び出しを防ぐ）。 */
-const downloadingIds = ref(new Set<number>())
+/** 添付の保存（二重呼び出し防止・表示を切り替えた後の応答の破棄）。 */
+const attachmentDownload = useCirculationAttachmentDownload()
 /** 削除の確認中の添付 ID。 */
 const deleteTarget = ref<number | null>(null)
 const deleting = ref(false)
@@ -223,38 +222,9 @@ function attachmentName(attachment: CirculationAttachment): string {
   return attachment.originalFilename?.trim() || t('circulation.detail.attachment.unnamed')
 }
 
-/**
- * 同じタブで保存を始める。保存名と `attachment` 指定は署名付き URL 側が持つ。
- * URL を残さないため、要素は DOM に追加せず使い捨てる。
- */
-function startDownload(url: string) {
-  // この画面の `document` は回覧の ref なので、ブラウザの方は window から取る。
-  const anchor = window.document.createElement('a')
-  anchor.href = url
-  anchor.click()
-}
-
-async function downloadAttachment(attachmentId: number) {
-  const docId = props.documentId
-  if (docId === null || downloadingIds.value.has(attachmentId)) return
-  const generation = displayGeneration
-  downloadingIds.value.add(attachmentId)
-  try {
-    const res = await getCirculationAttachmentDownloadUrl(docId, attachmentId)
-    // モーダルを閉じた・別の回覧に切り替えた後の応答では保存を始めない。
-    if (generation === displayGeneration) startDownload(res.data.downloadUrl)
-  } catch (err) {
-    // 5xx（CMP-261125-1951）と基盤のレート制限 429 のトーストは useApi が一元的に出す。ここでは重ねない。
-    const error = err as { statusCode?: number, response?: { status?: number }, data?: unknown }
-    const status = error.statusCode ?? error.response?.status
-    const notified = status !== undefined
-      && (status >= 500 || (status === 429 && isInfrastructureRateLimit(error.data)))
-    if (generation === displayGeneration && !notified) {
-      showError(t('circulation.detail.attachment.download_failed'))
-    }
-  } finally {
-    if (generation === displayGeneration) downloadingIds.value.delete(attachmentId)
-  }
+function downloadAttachment(attachment: CirculationAttachment) {
+  if (props.documentId === null) return
+  attachmentDownload.download(props.documentId, attachment)
 }
 
 /** 添付の追加・削除は、下書きの作成者本人かスコープの管理者だけ（BE と同じ）。 */
@@ -677,7 +647,7 @@ watch(
     displayGeneration++
     attachmentsGeneration++
     // 取得中の表示状態は前の表示のもの。持ち越さない。
-    downloadingIds.value.clear()
+    attachmentDownload.invalidate()
     attachmentsRetrying.value = false
     upload.reset()
     deleteTarget.value = null
@@ -693,6 +663,7 @@ watch(
 
 onBeforeUnmount(() => {
   displayGeneration++
+  attachmentDownload.invalidate()
   attachmentsGeneration++
   upload.reset()
 })
@@ -899,24 +870,12 @@ onBeforeUnmount(() => {
         <ul v-else class="flex flex-col gap-1">
           <li v-for="a in attachments" :key="a.id" class="flex flex-col gap-1">
             <div class="flex items-center gap-2">
-            <!-- 処理中も disabled にしない（キーボードのフォーカスを失わせない）。二重呼び出しは関数側で止める。 -->
-            <button
-              type="button"
+            <CirculationAttachmentDownloadButton
               :data-testid="`attachment-download-${a.id}`"
-              :aria-label="t(downloadingIds.has(a.id) ? 'circulation.detail.attachment.preparing_label' : 'circulation.detail.attachment.download_label', { name: attachmentName(a) })"
-              :aria-busy="downloadingIds.has(a.id)"
-              :aria-disabled="downloadingIds.has(a.id)"
-              class="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg border border-surface-200 px-3 py-2 text-left text-sm hover:border-primary-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary aria-disabled:cursor-wait"
-              @click="downloadAttachment(a.id)"
-            >
-              <i class="pi pi-paperclip shrink-0 text-surface-400" aria-hidden="true" />
-              <span class="min-w-0 flex-1 break-all">{{ attachmentName(a) }}</span>
-              <span v-if="downloadingIds.has(a.id)" class="flex shrink-0 items-center gap-1 text-xs text-surface-500">
-                <i class="pi pi-spin pi-spinner" aria-hidden="true" />
-                {{ t('circulation.detail.attachment.preparing') }}
-              </span>
-              <i v-else class="pi pi-download shrink-0 text-surface-400" aria-hidden="true" />
-            </button>
+              :attachment="a"
+              :loading="attachmentDownload.isDownloading(a.id)"
+              @download="downloadAttachment(a)"
+            />
             <button
               v-if="canEditAttachments"
               type="button"
