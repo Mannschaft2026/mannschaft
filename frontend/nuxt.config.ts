@@ -105,7 +105,7 @@ export default defineNuxtConfig({
     },
   },
   // 本番では Nuxt DevTools を無効化（情報露出・バンドル肥大の抑止）。
-  // Nuxt DevTools の専用パネルは利用方針により全環境で無効化する（インストール時の互換パッチは維持）。
+  // Nuxt DevTools の専用パネルは利用方針により全環境で無効化する。
   devtools: { enabled: false },
 
   app: {
@@ -164,6 +164,9 @@ export default defineNuxtConfig({
     // 残り根治しなかったため、この host 変更が正しい根治策）。
     host: '::',
   },
+
+  // main.css が Tailwind の各 directive を含むため、既定 CSS の重複注入を防ぐ。
+  tailwindcss: { cssPath: false },
 
   modules: [
     '@nuxtjs/i18n',

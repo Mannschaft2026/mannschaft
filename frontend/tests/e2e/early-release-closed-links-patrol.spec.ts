@@ -51,6 +51,18 @@ import { GATE_ROUTE_MAP, matchesExtendedScopeClosure } from '../../app/constants
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
+test.beforeEach(async ({ context, baseURL }) => {
+  if (!baseURL) return
+
+  // Nuxt 4 の開発用エラー通知は SSE 接続を維持する。アプリの通信が落ち着くまで待てるよう、
+  // このテストでは同一オリジンのエラー通知ストリームだけを HTTP 204 で終了させる。
+  const errorEvents = new URL('/__nuxt_dev__/error/events', baseURL)
+  await context.route(
+    url => url.origin === errorEvents.origin && url.pathname === errorEvents.pathname,
+    route => route.fulfill({ status: 204 }),
+  )
+})
+
 type ClosureMode = 'open' | 'closed' | 'fail'
 
 interface PatrolScreen {
