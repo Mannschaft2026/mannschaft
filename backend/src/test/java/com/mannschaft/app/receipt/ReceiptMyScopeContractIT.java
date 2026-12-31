@@ -19,8 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.Year;
 import java.util.List;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -57,6 +55,9 @@ class ReceiptMyScopeContractIT extends AbstractMySqlIntegrationTest {
 
     /** 領収書が見つからない（404・宛先不一致も同一応答で秘匿）。 */
     private static final String RECEIPT_NOT_FOUND = "RECEIPT_002";
+
+    // 認可契約のための標本。JST と UTC の年が異なる時間帯にも、同じ発行年を集計する。
+    private static final LocalDate ISSUED_DATE = LocalDate.of(2026, 6, 15);
 
     @Autowired
     private MockMvc mockMvc;
@@ -123,7 +124,7 @@ class ReceiptMyScopeContractIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("年間サマリーは他人宛の領収書の金額を合算しない")
     void 年間サマリーは宛先本人に閉じる() throws Exception {
-        int year = Year.now().getValue();
+        int year = ISSUED_DATE.getYear();
 
         setAuthentication(recipientId);
         mockMvc.perform(get("/api/v1/my/receipts/annual-summary").param("year", String.valueOf(year)))
@@ -177,8 +178,8 @@ class ReceiptMyScopeContractIT extends AbstractMySqlIntegrationTest {
                 .taxRate(new BigDecimal("10.00"))
                 .taxAmount(new BigDecimal("100"))
                 .amountExclTax(new BigDecimal("1000"))
-                .paymentDate(LocalDate.now())
-                .issuedAt(LocalDateTime.now())
+                .paymentDate(ISSUED_DATE)
+                .issuedAt(ISSUED_DATE.atTime(12, 0))
                 .issuedBy(ownerUserId)
                 .build();
         return receiptRepository.save(receipt).getId();
