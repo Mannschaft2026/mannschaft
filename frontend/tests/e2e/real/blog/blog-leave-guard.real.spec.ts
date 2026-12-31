@@ -510,17 +510,38 @@ test('11: 画像のアップロードが成功して本文へ挿入された後�
   })
 })
 
-test('12: 書きかけのままログアウトを押して確認を取り消すと入力が残り、自動保存も確認の繰り返しも起きない', async ({ browser }) => {
+const logoutButton = (page: Page) => page.getByRole('button', { name: 'ログアウト', exact: true }).filter({ visible: true }).first()
+const SESSION_ENDED = 'ログインが切れているため保存できません。入力した内容を書き写してから、ログインし直してください。'
+
+/** ログアウトの入口。ヘッダーはデスクトップ幅、サイドメニューはモバイル幅のドロワーにだけ出る。 */
+const LOGOUT_ENTRIES = [
+  { id: '12a', name: 'ヘッダー', viewport: { width: 1280, height: 720 }, open: async (_page: Page) => {} },
+  {
+    id: '12b',
+    name: 'サイドメニュー',
+    viewport: { width: 390, height: 844 },
+    open: async (page: Page) => {
+      if (await logoutButton(page).isVisible()) return
+      await page.getByRole('button', { name: 'メニューを開く', exact: true }).click()
+      await expect(logoutButton(page)).toBeVisible()
+    },
+  },
+]
+
+/** ログアウトやセッション切れでそのセッションは使えなくなるので、使い回さない専用のログインで開く。 */
+async function withDedicatedSession(
+  browser: Browser,
+  options: BrowserContextOptions,
+  body: (s: Session, id: number, requests: string[]) => Promise<void>,
+) {
   const owner = await openAs(browser, OWNER)
   const id = await createPost(owner.page)
-  // ログアウトでそのセッションは使えなくなるので、使い回さない専用のログインで開く
   const cached = states.get(OWNER)
   states.delete(OWNER)
-  const s = await openAs(browser, OWNER)
+  const s = await openAs(browser, OWNER, options)
   states.set(OWNER, cached)
   try {
     await openEditor(s.page, id)
-    await expect(s.page.locator('#autosave-toggle')).toBeChecked()
     await bodyInput(s.page).click()
     await bodyInput(s.page).fill('ログアウト前の書きかけ')
     const requests: string[] = []
@@ -529,38 +550,78 @@ test('12: 書きかけのままログアウトを押して確認を取り消す�
       if (path.startsWith('/api/')) requests.push(`${request.method()} ${path}`)
     })
     s.dialogs.log = []
-    s.dialogs.accept = false
-    await s.page.getByRole('button', { name: 'ログアウト', exact: true }).filter({ visible: true }).first().click()
-    await expect.poll(() => s.dialogs.log.length, { timeout: 15_000 }).toBeGreaterThan(0)
-    await s.page.waitForTimeout(1_000)
-    await s.page.screenshot({ path: test.info().outputPath('after-cancel.png'), fullPage: true })
-    console.log(`[logout] 取り消し直後: dialogs=${JSON.stringify(s.dialogs.log)}`)
-    console.log(`[logout] 取り消し直後: url=${new URL(s.page.url()).pathname} requests=${JSON.stringify(requests)}`)
-
-    // 自動保存の周期（30 秒）の 2 回分を超えて待つ
-    await s.page.waitForTimeout(65_000)
-    await s.page.screenshot({ path: test.info().outputPath('after-wait.png'), fullPage: true })
-    console.log(`[logout] 65 秒後: dialogs=${s.dialogs.log.length} requests=${JSON.stringify(requests)}`)
-    expect(s.dialogs.log, 'ログアウトの確認は 1 回だけ').toEqual([{ type: 'confirm', message: UNSAVED }])
-    expect(requests.filter(r => r.includes('/auto-save'))).toEqual([])
-    await expect(s.page).toHaveURL(onEditor(id))
-    await expect(bodyInput(s.page)).toHaveValue('ログアウト前の書きかけ')
-
-    // 観測: 取り消した後に「保存」を押すとどうなるか（確認は承諾しない）
-    s.dialogs.log = []
-    requests.length = 0
-    await s.page.getByRole('button', { name: '保存', exact: true }).click()
-    await s.page.waitForTimeout(5_000)
-    await s.page.screenshot({ path: test.info().outputPath('after-save.png'), fullPage: true })
-    console.log(`[logout] 保存を押した後: url=${new URL(s.page.url()).pathname} dialogs=${JSON.stringify(s.dialogs.log)} requests=${JSON.stringify(requests)}`)
-    console.log(`[logout] 保存を押した後の画面: ${(await s.page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 700)}`)
-    await expect(bodyInput(s.page)).toHaveValue('ログアウト前の書きかけ')
+    await body(s, id, requests)
   }
   finally {
     await s.context.close()
     await deletePost(owner.page, id)
     await owner.context.close()
   }
+}
+
+const saveButton = (page: Page) => page.getByRole('button', { name: '保存', exact: true })
+
+for (const entry of LOGOUT_ENTRIES) {
+  test(`${entry.id}: ${entry.name}のログアウトを取り消すとログアウトせず、「保存」が成功する`, async ({ browser }) => {
+    await withDedicatedSession(browser, { viewport: entry.viewport }, async (s, id, requests) => {
+      await disableAutoSave(s.page)
+      await entry.open(s.page)
+      s.dialogs.accept = false
+      await logoutButton(s.page).click()
+      await expect.poll(() => s.dialogs.log.length, { timeout: 15_000 }).toBeGreaterThan(0)
+      await s.page.waitForTimeout(1_000)
+      expect(s.dialogs.log).toEqual([{ type: 'confirm', message: UNSAVED }])
+      expect(requests.filter(r => r.includes('/auth/logout')), 'ログアウトは送らない').toEqual([])
+      await expect(s.page).toHaveURL(onEditor(id))
+      await expect(bodyInput(s.page)).toHaveValue('ログアウト前の書きかけ')
+
+      // サイドメニューのドロワーを閉じてから保存する
+      if (entry.id === '12b') await s.page.keyboard.press('Escape')
+      const saved = s.page.waitForResponse(
+        r => r.request().method() === 'PUT' && new URL(r.url()).pathname === `/api/v1/users/me/blog/posts/${id}`,
+        { timeout: 60_000 },
+      )
+      await saveButton(s.page).click()
+      expect((await saved).status()).toBe(200)
+      console.log(`[logout ${entry.name}] 取り消し後の保存: 200 requests=${JSON.stringify(requests)}`)
+    })
+  })
+
+  test(`${entry.id}: ${entry.name}のログアウトを承諾すると、確認は 1 回だけで /login へ移る`, async ({ browser }) => {
+    await withDedicatedSession(browser, { viewport: entry.viewport }, async (s, _id, requests) => {
+      await disableAutoSave(s.page)
+      await entry.open(s.page)
+      s.dialogs.accept = true
+      await logoutButton(s.page).click()
+      await expect(s.page).toHaveURL(url => url.pathname === '/login', { timeout: 60_000 })
+      await s.page.waitForTimeout(1_000)
+      expect(s.dialogs.log).toEqual([{ type: 'confirm', message: UNSAVED }])
+      expect(requests.filter(r => r.includes('/auth/logout'))).toHaveLength(1)
+    })
+  })
+}
+
+test('12c: セッションが切れて確認を取り消した後は、確認が繰り返されず、「保存」は送らずに案内を出す', async ({ browser }) => {
+  await withDedicatedSession(browser, {}, async (s, id, requests) => {
+    await expect(s.page.locator('#autosave-toggle')).toBeChecked()
+    s.dialogs.accept = false
+    await s.context.clearCookies()
+    // 自動保存（30 秒ごと）が 401 になり、/login への遷移で確認が出る
+    await expect.poll(() => s.dialogs.log.length, { timeout: 90_000 }).toBeGreaterThan(0)
+    // 自動保存の周期の 2 回分を超えて待つ
+    await s.page.waitForTimeout(65_000)
+    expect(s.dialogs.log, '確認は 1 回だけ').toEqual([{ type: 'confirm', message: UNSAVED }])
+    await expect(s.page).toHaveURL(onEditor(id))
+
+    requests.length = 0
+    await saveButton(s.page).click()
+    await expect(s.page.getByText(SESSION_ENDED).first()).toBeVisible()
+    await s.page.waitForTimeout(2_000)
+    expect(requests.filter(r => r.startsWith('PUT ')), 'PUT は送らない').toEqual([])
+    expect(s.dialogs.log).toHaveLength(1)
+    await expect(bodyInput(s.page)).toHaveValue('ログアウト前の書きかけ')
+    console.log(`[session-ended] dialogs=${JSON.stringify(s.dialogs.log)} requests=${JSON.stringify(requests)}`)
+  })
 })
 
 test('13: お知らせ登録の応答待ちの間は「送信中」の確認が出て、公開後の自動遷移では出ない', async ({ browser }) => {

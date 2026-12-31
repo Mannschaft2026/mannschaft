@@ -957,6 +957,7 @@
       "loadFailed": "No se pudo cargar el artículo",
       "notFound": "No se encontró la publicación o no se puede mostrar",
       "scheduledPublishUnavailable": "La publicación programada no está disponible por ahora. Al publicar, la entrada se hace pública de inmediato.",
+      "sessionEnded": "Su sesión ha terminado, por lo que no se puede guardar. Copie lo que escribió y vuelva a iniciar sesión.",
       "versionConflict": "La entrada se actualizó en otro lugar, por lo que no se pudieron guardar sus cambios. Lo que escribió sigue en esta pantalla. El guardado automático se ha detenido.",
       "saveFailed": "No se pudo guardar. Lo que escribió sigue en esta pantalla. Espere un momento y vuelva a pulsar \"Guardar\".",
       "saveInvalid": "No se pudo guardar porque parte del contenido no se puede aceptar (título de hasta 200 caracteres y cuerpo de hasta 50.000). Lo que escribió sigue en esta pantalla.",

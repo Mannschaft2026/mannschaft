@@ -23,6 +23,7 @@ import {
   UNSAVED_CHANGES_MESSAGE_KEY,
   type UseUnsavedChangesGuardOptions,
   type UseUnsavedChangesGuardReturn,
+  confirmUnsavedBeforeLogout,
 } from '~/composables/useUnsavedChangesGuard'
 
 /**
@@ -330,5 +331,82 @@ describe('useUnsavedChangesGuard', () => {
     // ロケールファイルから引けていることの裏取り（空文字やキー名そのままではない）
     expect(expected).toContain('保存されていない変更があります')
     expect(confirm).not.toHaveBeenCalledWith(UNSAVED_CHANGES_MESSAGE_KEY)
+  })
+})
+
+describe('confirmUnsavedBeforeLogout（ログアウトの前の確認。CMP-261231-0025）', () => {
+  const dirtyForm = () => ref<Form>({ nickname: '太郎', phoneNumber: '' })
+  const edit = async (form: ReturnType<typeof dirtyForm>) => {
+    form.value = { ...form.value, nickname: '次郎' }
+    await nextTick()
+  }
+  const warnsOnUnload = () => {
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+
+  it('dirty なガードが無ければ確認せずに true', async () => {
+    const confirm = vi.fn<(message: string) => boolean>(() => false)
+    await mountGuard(dirtyForm(), { message: 'm', confirm })
+    expect(confirmUnsavedBeforeLogout()).toBe(true)
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
+  it('取り消すと false で、ガードは残る', async () => {
+    const form = dirtyForm()
+    const confirm = vi.fn<(message: string) => boolean>(() => false)
+    const { router } = await mountGuard(form, { message: 'm', confirm })
+    await edit(form)
+    expect(confirmUnsavedBeforeLogout()).toBe(false)
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(warnsOnUnload()).toBe(true)
+    await router.push('/other')
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(router.currentRoute.value.path).toBe('/')
+  })
+
+  it('承諾すると true で、その後の遷移と beforeunload で確認を出さない', async () => {
+    const form = dirtyForm()
+    const confirm = vi.fn<(message: string) => boolean>(() => true)
+    const { api, router } = await mountGuard(form, { message: 'm', confirm })
+    await edit(form)
+    expect(confirmUnsavedBeforeLogout()).toBe(true)
+    expect(warnsOnUnload()).toBe(false)
+    expect(api.confirmLeave()).toBe(true)
+    await router.push('/other')
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/other')
+  })
+
+  it('破棄した画面のガードは登録に残らない', async () => {
+    const form = dirtyForm()
+    const confirm = vi.fn<(message: string) => boolean>(() => false)
+    const { wrapper } = await mountGuard(form, { message: 'm', confirm })
+    await edit(form)
+    wrapper.unmount()
+    mountedWrappers.length = 0
+    expect(confirmUnsavedBeforeLogout()).toBe(true)
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
+  it('複数が dirty で途中で取り消したら、先に承諾した分も解放しない', async () => {
+    const first = dirtyForm()
+    const second = dirtyForm()
+    const firstConfirm = vi.fn<(message: string) => boolean>(() => true)
+    const secondConfirm = vi.fn<(message: string) => boolean>(() => false)
+    const a = await mountGuard(first, { message: 'a', confirm: firstConfirm })
+    await mountGuard(second, { message: 'b', confirm: secondConfirm })
+    await edit(first)
+    await edit(second)
+    expect(confirmUnsavedBeforeLogout()).toBe(false)
+    expect(firstConfirm).toHaveBeenCalledTimes(1)
+    expect(secondConfirm).toHaveBeenCalledTimes(1)
+    a.api.confirmLeave()
+    expect(firstConfirm, '解放されていないので、もう一度確認する').toHaveBeenCalledTimes(2)
+
+    secondConfirm.mockReturnValue(true)
+    expect(confirmUnsavedBeforeLogout()).toBe(true)
+    expect(warnsOnUnload()).toBe(false)
   })
 })

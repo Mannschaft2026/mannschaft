@@ -19,6 +19,7 @@ import {
 } from 'vue-router'
 import { NuxtPage } from '#components'
 import BlogEditPage from '~/pages/blog/posts/[id]/edit.vue'
+import { confirmUnsavedBeforeLogout } from '~/composables/useUnsavedChangesGuard'
 import BlogVisibilitySelect from '~/components/blog/BlogVisibilitySelect.vue'
 
 const A = 10
@@ -904,5 +905,72 @@ describe('検分5 読込中のページ内遷移', () => {
     const { router } = await open(`${EDIT_A}?title=${encodeURIComponent('仮の題')}`)
     await expectLeavesFreely(router, '読込中')
     await held.release()
+  })
+})
+
+describe('ログアウトの前の確認との連携（本物の部品）', () => {
+  it('CMP-261231-0025: 承諾した後は、ログアウトの遷移で離脱の確認が重ならない', async () => {
+    const { page, router } = await open()
+    await type(page, 'body', '書きかけ')
+    external.confirm.mockReturnValue(true)
+    expect(confirmUnsavedBeforeLogout()).toBe(true)
+    external.auth!.currentUser = null
+    await settle()
+    expectNoWarning('承諾後')
+    await router.push('/other')
+    await settle()
+    expect(confirmTexts()).toEqual([UNSAVED_TEXT])
+    expect(router.currentRoute.value.path).toBe('/other')
+  })
+
+  it('CMP-261231-0025: 取り消した後は、入力が残り「保存」が送れる', async () => {
+    const { page } = await open()
+    await type(page, 'body', '書きかけ')
+    external.confirm.mockReturnValue(false)
+    expect(confirmUnsavedBeforeLogout()).toBe(false)
+    await pressSave(page)
+    expect(countOf('put')).toBe(1)
+  })
+})
+
+describe('セッションが切れた後の保存', () => {
+  const SESSION_ENDED = jaText('common', 'blog.post.sessionEnded')
+
+  it('CMP-261231-0025: 保存を押しても PUT を送らず、ログインし直す案内を出す', async () => {
+    const { page } = await open()
+    await type(page, 'body', '書きかけ')
+    external.auth!.currentUser = null
+    await pressSave(page)
+    expect(countOf('put')).toBe(0)
+    expect(SESSION_ENDED).toBeTruthy()
+    expect(external.error.mock.calls.map(c => c[0])).toEqual([SESSION_ENDED])
+    expect(valueOf(page, 'body')).toBe('書きかけ')
+  })
+
+  it('CMP-261231-0025: 公開を押しても PUT も公開も送らない', async () => {
+    const { page } = await open()
+    await type(page, 'body', '書きかけ')
+    external.auth!.currentUser = null
+    await click(page, 'blog-publish-now-button')
+    expect(countOf('put')).toBe(0)
+    expect(countOf('publish')).toBe(0)
+    expect(external.error.mock.calls.map(c => c[0])).toEqual([SESSION_ENDED])
+  })
+
+  it('CMP-261231-0025: 保存が 401 で失敗して切れた場合も、「しばらくしてから」の案内を出さない', async () => {
+    const { page } = await open()
+    await type(page, 'body', '書きかけ')
+    const put = hold('put')
+    await pressSave(page)
+    external.auth!.currentUser = null
+    await put.fail(httpError(401))
+    expect(external.error.mock.calls.map(c => c[0])).toEqual([SESSION_ENDED])
+    expect(page.text()).toContain(SESSION_ENDED)
+    expect(page.text()).not.toContain(jaText('common', 'blog.post.saveInvalid'))
+  })
+
+  it.each(['ja', 'en', 'zh', 'ko', 'es', 'de'])('CMP-261231-0025: %s に blog.post.sessionEnded がある', (locale) => {
+    const raw = readFileSync(resolve(process.cwd(), `app/locales/${locale}/common.json`), 'utf-8').replace(/^\uFEFF/, '')
+    expect((JSON.parse(raw) as { blog: { post: Record<string, string> } }).blog.post.sessionEnded?.trim()).toBeTruthy()
   })
 })

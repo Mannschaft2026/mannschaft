@@ -134,6 +134,8 @@ const saveFailure = ref<{ kind: 'save' | 'autoSave', invalid: boolean, code?: st
 const saveFailureMessageKey = computed(() => {
   const failure = saveFailure.value
   if (!failure) return null
+  // セッション切れ（401）は時間をおいても直らないので、ログインし直す案内にする
+  if (!authStore.currentUser) return 'blog.post.sessionEnded'
   // BE の 400 CMS_035（FOLLOWERS_ONLY は実名の個人ブログだけ）は専用の文言で示す
   if (failure.code === 'CMS_035') return 'blog.visibility.followersOnlyNotAllowed'
   if (failure.kind === 'autoSave') return failure.invalid ? 'blog.autoSave.failedInvalid' : 'blog.autoSave.failed'
@@ -321,6 +323,11 @@ async function saveAll(): Promise<boolean> {
 
 async function save(): Promise<boolean> {
   if (loading.value || loadError.value) return false
+  // ログアウト・失効後に離脱を取り消して残った画面。送っても 401 になるので送らず、復旧の手順を知らせる
+  if (!authStore.currentUser) {
+    showError($t('blog.post.sessionEnded'))
+    return false
+  }
   if (!title.value.trim()) return false
   saving.value = true
   try {
