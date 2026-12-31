@@ -677,3 +677,43 @@ describe('確認モーダル: 取得の回数', () => {
     expect(pressable(w, STAMP)).toBe(true)
   })
 })
+
+describe('確認モーダル: 回覧日と締切', () => {
+  const CIRCULATED = 'swipeWidgets.actionRequired.circulationModal.circulatedAt'
+  const DEADLINE = 'swipeWidgets.actionRequired.circulationModal.deadline'
+  const fromDetail = { createdAt: '2026-11-02T09:00:00', dueDate: '2026-11-30' }
+
+  it('AC-15: 入口が回覧日を渡さなくても、本体の回覧日と締切を出す', async () => {
+    mocks.detail.mockResolvedValue(detailOf(100, fromDetail))
+    const w = await mountModal()
+
+    expect(w.text()).toContain('2026-11-02T09:00:00')
+    expect(w.text()).toContain('2026-11-30')
+  })
+
+  it('AC-15: 読み込み前は item の値を使い、読み込み後は本体の値を優先する', async () => {
+    const detail = deferred()
+    mocks.detail.mockReturnValueOnce(detail.promise)
+    const w = await mountModal({
+      item: { ...item(), circulatedAt: 'item-circulated', deadline: 'item-deadline' },
+    })
+    expect(w.text()).toContain('item-circulated')
+    expect(w.text()).toContain('item-deadline')
+
+    detail.resolve(detailOf(100, fromDetail))
+    await flushPromises()
+
+    expect(w.text()).toContain('2026-11-02T09:00:00')
+    expect(w.text()).toContain('2026-11-30')
+    expect(w.text()).not.toContain('item-circulated')
+    expect(w.text()).not.toContain('item-deadline')
+  })
+
+  it('AC-15: 値がどちらにも無ければラベルごと出さない', async () => {
+    mocks.detail.mockResolvedValue(detailOf(100, { createdAt: null, dueDate: null }))
+    const w = await mountModal()
+
+    expect(w.text()).not.toContain(CIRCULATED)
+    expect(w.text()).not.toContain(DEADLINE)
+  })
+})
