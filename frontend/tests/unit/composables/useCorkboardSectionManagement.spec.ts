@@ -64,7 +64,7 @@ vi.mock('~/composables/useErrorReport', () => ({
 
 vi.mock('~/composables/useConfirmDialog', () => ({
   useConfirmDialog: () => ({ confirmAction: mockConfirmAction }),
-}))
+}));
 
 // Nuxt auto-import 相当: globalThis にも同じモックを差し込む
 ;(globalThis as Record<string, unknown>).useCorkboardApi = () => ({

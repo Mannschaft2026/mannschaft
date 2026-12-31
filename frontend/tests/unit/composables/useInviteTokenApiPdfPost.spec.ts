@@ -8,7 +8,7 @@
  *
  * red の理由: いまの composable は tokenId を URL に載せて GET `/invite-tokens/{tokenId}/pdf` を呼ぶ。
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { useInviteTokenApi } from '~/composables/useInviteTokenApi'
 
@@ -21,16 +21,12 @@ interface PlaintextPdfApi {
   downloadInviteTokenPdf: (scopeType: 'team' | 'organization', scopeId: string, plaintext: string) => Promise<Blob>
 }
 
-const fetchMock = vi.fn()
+const fetchMock = vi.hoisted(() => vi.fn())
+mockNuxtImport('$fetch', () => fetchMock)
 
 beforeEach(() => {
   fetchMock.mockReset()
   fetchMock.mockResolvedValue(new Blob(['%PDF'], { type: 'application/pdf' }))
-  vi.stubGlobal('$fetch', fetchMock)
-})
-
-afterEach(() => {
-  vi.unstubAllGlobals()
 })
 
 describe('useInviteTokenApi: QR-PDF は平文を POST する（CMP-260826-1457 W1 P1）', () => {

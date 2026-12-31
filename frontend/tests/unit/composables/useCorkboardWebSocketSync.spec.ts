@@ -52,7 +52,7 @@ const { mockConnect, mockDisconnect, mockUseCorkboardEventListener } = vi.hoiste
 
 vi.mock('~/composables/useCorkboardEventListener', () => ({
   useCorkboardEventListener: mockUseCorkboardEventListener,
-}))
+}));
 
 // Nuxt auto-import 相当: globalThis にも同じモックを差し込む（composable が自動 import 経由で解決するため）
 ;(globalThis as Record<string, unknown>).useCorkboardEventListener = mockUseCorkboardEventListener

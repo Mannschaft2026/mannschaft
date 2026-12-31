@@ -1,4 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { runInNewContext } from 'node:vm'
+import { transformSync } from 'esbuild'
+import { createSourceFile, isFunctionDeclaration, ScriptTarget } from 'typescript'
 import { getAuthSessionContext } from '~/composables/authSessionContext'
 
 /**
@@ -196,17 +201,31 @@ describe('armProactiveRefresh / disarmProactiveRefresh', () => {
     expect(vi.getTimerCount()).toBe(1)
   })
 
-  // AC-6（クライアント限定・SSR でタイマーを張らない）について:
-  // Nuxt/Vite は import.meta.client をビルド時に静的な真偽値へ置換するため、
-  // vi.stubGlobal('import', ...) による実行時の動的な差し替えは効果を持たない
-  // （本リポジトリの他の import.meta.client ガード付きコード（useAuthStore の
-  // setTokens/logout・auth.client プラグイン等）についても同様の理由から
-  // false 分岐を実行時トグルで unit test している例は無い）。
-  // そのため AC-6 は armProactiveRefresh 冒頭の `if (!import.meta.client) return`
-  // ガード（実装済み・他の client 限定処理と同一パターン）で担保し、
-  // ここでは動的トグルに依らない静的な存在確認のみ行う。
-  it('AC-6: armProactiveRefresh は import.meta.client ガードを持つ（静的確認。動的トグルは Vite の静的置換のため unit test 不可）', () => {
-    expect(armProactiveRefresh.toString()).toContain('import.meta.client')
+  it('AC-6: server 向けに変換した実関数はセッション・ブラウザAPI・タイマーに触れず終了する', () => {
+    // Vitest に読み込まれた関数は既に client=true のため、実ソースの宣言を client=false で変換する。
+    const source = readFileSync(resolve('app/composables/useApi.ts'), 'utf8')
+    const declaration = createSourceFile('useApi.ts', source, ScriptTarget.Latest, true).statements.find(
+      statement => isFunctionDeclaration(statement) && statement.name?.text === 'armProactiveRefresh',
+    )
+    expect(declaration).toBeDefined()
+    const { code } = transformSync(declaration!.getText(), {
+      loader: 'ts', format: 'cjs', define: { 'import.meta.client': 'false' },
+    })
+    const serverModule = { exports: {} as { armProactiveRefresh: typeof armProactiveRefresh } }
+    const sideEffect = vi.fn(() => { throw new Error('server でクライアント処理が呼ばれました') })
+    runInNewContext(code, {
+      module: serverModule,
+      disarmProactiveRefresh: sideEffect,
+      getAuthSessionContext: sideEffect,
+      localStorage: { getItem: sideEffect },
+      setTimeout: sideEffect,
+    })
+
+    serverModule.exports.armProactiveRefresh(makeConfig(), asAuthStore(makeAuthStore()))
+
+    expect(sideEffect).not.toHaveBeenCalled()
+    expect(mockOfetch).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('AC-7: 先回りリフレッシュが失敗（transient）した場合、短い遅延(30秒)で再武装しリトライする', async () => {

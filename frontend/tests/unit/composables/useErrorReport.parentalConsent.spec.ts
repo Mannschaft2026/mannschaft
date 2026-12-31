@@ -29,12 +29,12 @@ let authStub: AuthStub = {
 }
 mockNuxtImport('useAuthStore', () => () => authStub)
 
-const fetchMock = vi.fn()
+const fetchMock = vi.hoisted(() => vi.fn())
+mockNuxtImport('$fetch', () => fetchMock)
 
 beforeEach(() => {
   fetchMock.mockReset()
   fetchMock.mockResolvedValue({})
-  vi.stubGlobal('$fetch', fetchMock)
   authStub = { ...authStub, isPendingParentalConsent: false, accessToken: null, currentUser: null }
   useErrorReport().close()
 })

@@ -21,6 +21,8 @@ const { notice, api, records, performance } = vi.hoisted(() => ({
   notice: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn(), showError: vi.fn() },
   api: vi.fn(), records: vi.fn(), performance: vi.fn(),
 }))
+const fetchMock = vi.hoisted(() => vi.fn())
+mockNuxtImport('$fetch', () => fetchMock)
 mockNuxtImport('useNotification', () => () => notice)
 mockNuxtImport('useApi', () => () => api)
 mockNuxtImport('usePerformanceApi', () => () => ({ getMyPerformance: performance }))
@@ -49,6 +51,7 @@ const setLocale = (code: string) => useNuxtApp().$i18n.setLocale(code as 'ja')
 
 beforeEach(async () => {
   vi.resetAllMocks()
+  fetchMock.mockResolvedValue({})
   await setLocale('ja')
 })
 afterEach(() => wrapper?.unmount())
@@ -162,7 +165,6 @@ describe('個人向けの部品', () => {
       visible: true, expanded: true, submitting: true, submitted: false, commentSent: false, errorMessage: 'boom',
       stackTrace: '', pageUrl: '', userAgent: '', requestId: '', context: '',
     }
-    vi.stubGlobal('$fetch', vi.fn().mockResolvedValue({}))
     try {
       await mount(ErrorReportDialog)
       state.value = base
@@ -180,7 +182,6 @@ describe('個人向けの部品', () => {
       expect(panel().textContent).toContain('ご協力ありがとうございます！')
     } finally {
       state.value = { ...base, visible: false }
-      vi.unstubAllGlobals()
     }
   }, SLOW)
 
