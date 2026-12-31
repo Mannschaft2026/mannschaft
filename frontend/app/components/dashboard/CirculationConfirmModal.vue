@@ -74,6 +74,8 @@ const waitingTurn = ref(false)
 /** 表示する回覧が変わるたびに進める。古い世代の応答は反映しない。 */
 let generation = 0
 const contentRoot = ref<HTMLElement | null>(null)
+const footerRoot = ref<HTMLElement | null>(null)
+const skipMessageId = useId()
 
 // 回覧日と締切は本体の値（要対応の集計 API の circulatedAt / deadline と同じ作成日時と dueDate）を出す。
 // 本体を読むまでは入口から受け取った値を使う（入口によっては空）。
@@ -109,14 +111,13 @@ const busy = computed(() => contentLoading.value || stamping.value || skipping.v
 const submitting = computed(() => stamping.value || skipping.value)
 
 const stateMessage = computed(() => {
-  if (notFound.value || !detail.value) return null
-  if (detail.value.status !== 'ACTIVE') {
+  if (notFound.value) return null
+  if (detail.value && detail.value.status !== 'ACTIVE') {
     return t('swipeWidgets.actionRequired.circulationModal.notActive', {
       status: t(`circulation.status.${detail.value.status}`),
     })
   }
-  if (!myRecipient.value) return null
-  if (myRecipient.value.status !== 'PENDING') {
+  if (myRecipient.value && myRecipient.value.status !== 'PENDING') {
     return t('swipeWidgets.actionRequired.circulationModal.alreadyHandled', {
       status: t(`circulation.recipient_status.${myRecipient.value.status}`),
     })
@@ -136,15 +137,16 @@ function onDialogVisibleChange(value: boolean) {
 
 async function loadSeals() {
   if (userId.value === null) return
+  const current = generation
   loadingSeals.value = true
-  sealLoadFailed.value = false
   try {
-    seals.value = await getSeals(userId.value)
+    const res = await getSeals(userId.value)
+    if (current !== generation) return
+    seals.value = res
   } catch {
-    seals.value = []
-    sealLoadFailed.value = true
+    if (current === generation) sealLoadFailed.value = true
   } finally {
-    loadingSeals.value = false
+    if (current === generation) loadingSeals.value = false
   }
 }
 
@@ -154,6 +156,12 @@ function markNotFound() {
   detail.value = null
   attachments.value = null
   recipients.value = null
+  detailFailed.value = false
+  attachmentsFailed.value = false
+  recipientsFailed.value = false
+  detailLoading.value = false
+  attachmentsLoading.value = false
+  recipientsLoading.value = false
   confirmingSkip.value = false
   attachmentDownload.invalidate()
 }
@@ -166,7 +174,7 @@ async function loadAttachments(documentId: number, current: number) {
     attachments.value = res.data
     attachmentsFailed.value = false
   } catch (err) {
-    if (current !== generation) return
+    if (current !== generation || notFound.value) return
     attachments.value = null
     if (parseApiError(err).status === 404) markNotFound()
     else attachmentsFailed.value = true
@@ -183,7 +191,7 @@ async function loadRecipients(documentId: number, current: number) {
     recipients.value = res.data
     recipientsFailed.value = false
   } catch (err) {
-    if (current !== generation) return
+    if (current !== generation || notFound.value) return
     recipients.value = null
     if (parseApiError(err).status === 404) markNotFound()
     else recipientsFailed.value = true
@@ -194,6 +202,8 @@ async function loadRecipients(documentId: number, current: number) {
 
 /** 本体を取り、読めたら添付一覧とあて先を並行で取る。 */
 async function loadContent() {
+  // 404 は終端。取り直さない。
+  if (notFound.value) return
   const current = generation
   const documentId = Number(props.item.id)
   detailLoading.value = true
@@ -237,6 +247,7 @@ async function restoreFocus(current: number) {
 
 /** 失敗した取得だけをやり直す。取得中のものは重ねない。 */
 async function retry() {
+  if (notFound.value) return
   const current = generation
   const documentId = Number(props.item.id)
   if (detailFailed.value) {
@@ -264,12 +275,13 @@ async function reloadAfterFailure(current: number) {
 
 async function onConfirm() {
   const seal = defaultSeal.value
-  if (!seal || !canAct.value || busy.value || waitingTurn.value) return
+  if (!seal || loadingSeals.value || !canAct.value || busy.value || waitingTurn.value) return
   // 送る対象と世代は開始時に固定する。
   const documentId = Number(props.item.id)
   const current = generation
   stamping.value = true
   let failed = false
+  let outOfTurn = false
   try {
     await stampDocument(documentId, { sealId: seal.sealId, sealVariant: seal.variant })
     showSuccess(t('swipeWidgets.actionRequired.circulationModal.stampSuccess'))
@@ -279,27 +291,40 @@ async function onConfirm() {
     }
   } catch (err) {
     failed = true
-    const outOfTurn = parseApiError(err).code === 'CIRCULATION_008'
-    if (outOfTurn && current === generation) waitingTurn.value = true
-    if (!isNotifiedByUseApi(err)) {
-      showError(t(outOfTurn
-        ? 'swipeWidgets.actionRequired.circulationModal.waitingTurn'
-        : 'swipeWidgets.actionRequired.circulationModal.stampError'))
+    // 順番待ちは画面内の案内で知らせる（トーストと重ねない）。
+    outOfTurn = parseApiError(err).code === 'CIRCULATION_008'
+    if (outOfTurn) {
+      if (current === generation) waitingTurn.value = true
+    } else if (!isNotifiedByUseApi(err)) {
+      showError(t('swipeWidgets.actionRequired.circulationModal.stampError'))
     }
   } finally {
     stamping.value = false
   }
-  if (failed) await reloadAfterFailure(current)
+  if (!failed) return
+  await reloadAfterFailure(current)
+  if (!outOfTurn) return
+  // 画面内の案内を出せないときだけ、トーストで知らせる。
+  if (current !== generation) showError(t('swipeWidgets.actionRequired.circulationModal.waitingTurn'))
+  else if (notFound.value) showError(t('swipeWidgets.actionRequired.circulationModal.stampError'))
 }
 
-function openSkipConfirmation() {
+/** 入れ替わった footer のボタンへフォーカスを移す。 */
+async function focusFooterButton(testId: string) {
+  await nextTick()
+  footerRoot.value?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus()
+}
+
+async function openSkipConfirmation() {
   if (!canAct.value || busy.value) return
   confirmingSkip.value = true
+  await focusFooterButton('circulation-skip-cancel')
 }
 
-function cancelSkipConfirmation() {
+async function cancelSkipConfirmation() {
   if (skipping.value) return
   confirmingSkip.value = false
+  await focusFooterButton('circulation-skip-self')
 }
 
 async function onSkipConfirm() {
@@ -334,6 +359,9 @@ function discardPending() {
 /** 前に表示した内容を消す。 */
 function resetContent() {
   confirmingSkip.value = false
+  seals.value = []
+  loadingSeals.value = false
+  sealLoadFailed.value = false
   detail.value = null
   attachments.value = null
   recipients.value = null
@@ -388,7 +416,7 @@ onBeforeUnmount(discardPending)
         </p>
       </div>
 
-      <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-surface-500 dark:text-surface-400">
+      <div v-if="!notFound" class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-surface-500 dark:text-surface-400">
         <span v-if="circulatedAt">
           <i class="pi pi-calendar mr-1" />
           {{ $t('swipeWidgets.actionRequired.circulationModal.circulatedAt') }}:
@@ -528,55 +556,59 @@ onBeforeUnmount(discardPending)
             {{ $t('swipeWidgets.actionRequired.circulationModal.goToSealSettings') }}
           </GuardedLink>
         </div>
-
-        <div v-if="confirmingSkip" class="rounded border border-surface-200 p-3 text-sm dark:border-surface-700">
-          <p>{{ $t('circulation.detail.skip.confirm_self') }}</p>
-        </div>
       </template>
     </div>
 
     <template #footer>
-      <template v-if="confirmingSkip && canAct">
-        <Button
-          data-testid="circulation-skip-cancel"
-          :label="$t('circulation.detail.cancel')"
-          severity="secondary"
-          :disabled="skipping"
-          @click="cancelSkipConfirmation"
-        />
-        <Button
-          data-testid="circulation-skip-confirm"
-          :label="$t('circulation.detail.skip.confirm')"
-          :loading="skipping"
-          :disabled="busy"
-          @click="onSkipConfirm"
-        />
-      </template>
-      <template v-else>
-        <Button
-          :label="$t('button.cancel')"
-          severity="secondary"
-          :disabled="submitting"
-          @click="close"
-        />
-        <Button
-          v-if="canAct"
-          data-testid="circulation-skip-self"
-          :label="$t('circulation.detail.skip.button')"
-          severity="secondary"
-          :disabled="busy"
-          @click="openSkipConfirmation"
-        />
-        <Button
-          v-if="canAct && hasSeal"
-          data-testid="circulation-confirm-submit"
-          :label="$t('swipeWidgets.actionRequired.circulationModal.confirm')"
-          :loading="stamping"
-          :disabled="busy || waitingTurn"
-          icon="pi pi-verified"
-          @click="onConfirm"
-        />
-      </template>
+      <div ref="footerRoot" class="flex w-full flex-wrap justify-end gap-2">
+        <template v-if="confirmingSkip && canAct">
+          <!-- 本文が長くても隠れないよう、確認文はスクロールしない footer に出す。 -->
+          <p :id="skipMessageId" data-testid="circulation-skip-message" class="w-full text-left text-sm">
+            {{ $t('circulation.detail.skip.confirm_self') }}
+          </p>
+          <Button
+            data-testid="circulation-skip-cancel"
+            :aria-describedby="skipMessageId"
+            :label="$t('circulation.detail.cancel')"
+            severity="secondary"
+            :disabled="skipping"
+            @click="cancelSkipConfirmation"
+          />
+          <Button
+            data-testid="circulation-skip-confirm"
+            :aria-describedby="skipMessageId"
+            :label="$t('circulation.detail.skip.confirm')"
+            :loading="skipping"
+            :disabled="busy"
+            @click="onSkipConfirm"
+          />
+        </template>
+        <template v-else>
+          <Button
+            :label="$t('button.cancel')"
+            severity="secondary"
+            :disabled="submitting"
+            @click="close"
+          />
+          <Button
+            v-if="canAct"
+            data-testid="circulation-skip-self"
+            :label="$t('circulation.detail.skip.button')"
+            severity="secondary"
+            :disabled="busy"
+            @click="openSkipConfirmation"
+          />
+          <Button
+            v-if="canAct && hasSeal"
+            data-testid="circulation-confirm-submit"
+            :label="$t('swipeWidgets.actionRequired.circulationModal.confirm')"
+            :loading="stamping"
+            :disabled="busy || waitingTurn || loadingSeals"
+            icon="pi pi-verified"
+            @click="onConfirm"
+          />
+        </template>
+      </div>
     </template>
   </Dialog>
 </template>

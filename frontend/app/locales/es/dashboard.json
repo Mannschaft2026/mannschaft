@@ -483,9 +483,9 @@
         "sealLoadError": "No se pudieron cargar tus sellos. Ahora no puedes sellar, pero puedes omitir.",
         "attachmentCount": "Archivos adjuntos: {count}",
         "loading": "Cargando",
-        "notActive": "Esta circular está en estado «{status}», por lo que no puede sellarla ni omitirla.",
-        "alreadyHandled": "Ya ha respondido a esta circular ({status}).",
-        "waitingTurn": "Todavía no es su turno, así que no puede sellar. Puede omitirla.",
+        "notActive": "Esta circular está en estado «{status}», por lo que no puedes sellarla ni omitirla.",
+        "alreadyHandled": "Ya has respondido a esta circular ({status}).",
+        "waitingTurn": "Todavía no es tu turno, así que no puedes sellar. Puedes omitirla.",
         "recipientsLoadError": "No se pudo obtener el estado de los destinatarios."
       },
       "surveyModal": {
