@@ -1,0 +1,304 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261230-2247",
+  "scope": "app",
+  "implementation": {
+    "sha": "5d10c4985352c90eaaaaf02e2db3a670a76c430e"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "isEnabled の遷移。未設定は省略・null で true、false 指定で false。更新は省略・null で現状維持、指定すれば反映する。更新は同一 id のまま、新規は 201、更新は 200",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.ConfigPersistence.AC1_isEnabledの遷移",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        },
+        {
+          "name": "DigestConfigServiceTest.CreateOrUpdateConfig.AC1_isEnabledの遷移",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestConfigServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "isEnabled=false で更新しても他の全項目は送った値のまま",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.ConfigPersistence.AC2_OFF更新でも他の項目は保持",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "WEEKLY・曜日3・21:15・America/New_York が API と Entity で往復する（DB の生値は UTC 壁時計の既存基準のまま）",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.ConfigPersistence.AC3_時刻とタイムゾーンの往復",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "曜日 0・6 は成功し -1・7 は 400。00:00 と 23:59 は往復で同値。WEEKLY の曜日省略は DIGEST_016、非 MANUAL の時刻省略は DIGEST_023。MANUAL は時刻 null のまま保存できる",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.ConfigPersistence.AC4_曜日の境界",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        },
+        {
+          "name": "DigestScopeContractIT.ConfigPersistence.AC4_時刻の境界",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        },
+        {
+          "name": "DigestScopeContractIT.ConfigPersistence.AC4_必須項目の欠落",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        },
+        {
+          "name": "DigestScopeContractIT.ConfigPersistence.AC4_MANUALの時刻null",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "一般メンバー・所属外・ロールだけの元管理者（非公開チーム）・他チーム ADMIN が isEnabled を反転する PUT は 403 COMMON_002 で行が変わらない。他組織の管理者による組織設定の更新も同様",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.ConfigPersistence.AC5_権限なしの反転は403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        },
+        {
+          "name": "DigestScopeContractIT.ConfigPersistence.AC5_他組織の管理者は403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "チームの DEPUTY_ADMIN と組織の管理者は ON/OFF を保存・再取得できる",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.ConfigPersistence.AC6_副管理者は保存できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        },
+        {
+          "name": "DigestScopeContractIT.ConfigPersistence.AC6_組織の管理者は保存できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7a",
+      "description": "isEnabled=false の設定があるスコープでも TEMPLATE の手動生成は 201 で、生成レコードは当該設定を参照する",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.ConfigPersistence.AC7a_OFFでも手動生成できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7b",
+      "description": "findScheduledConfigs は isEnabled=false を対象外、true を対象にする",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.ConfigPersistence.AC7b_スケジュール対象はONのみ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "未設定（404 DIGEST_014）はエラートーストを出さず既定値を表示し、そのまま isEnabled=false を含む PUT で保存できる",
+      "tests": [
+        {
+          "name": "AC-8 未設定(404 DIGEST_014)は通知せず既定値を表示し、そのまま isEnabled=false で保存できる",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "それ以外の取得失敗はエラーを表示して保存させず、再読み込みで復帰する",
+      "tests": [
+        {
+          "name": "AC-9 取得失敗(%s)は保存させず、再読み込みで復帰する",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-10a",
+      "description": "送信本文は契約どおりで cron 文字列を含まない。曜日は WEEKLY のときだけ送り、0 も送れる",
+      "tests": [
+        {
+          "name": "AC-10a 契約どおりの本文を送り、cron 文字列を含まない",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        },
+        {
+          "name": "AC-10a %s へ切り替えたら曜日を送らない",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        },
+        {
+          "name": "AC-10a 曜日0(日曜)を未選択扱いせず送る",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        },
+        {
+          "name": "DigestConfigForm.scope.spec: %s propsの数値IDを保存bodyへ渡す",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.scope.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-10b",
+      "description": "設定フォームの実送信本文が openapi.json の DigestConfigRequest に適合し、isEnabled が既知キーである",
+      "tests": [
+        {
+          "name": "設定フォームが送る本文（%s）がスキーマに適合する",
+          "evidence": "frontend/tests/unit/composables/requestBodySchemaConformance.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "非既定値の設定はトグルだけ変えて保存しても他の全項目が読み込み値のまま送られる",
+      "tests": [
+        {
+          "name": "AC-11 トグルだけ変えると他の全項目は読み込んだ値のまま送る",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "autoTagIds の文字列を配列へ戻して送り、不正な値はエラーを表示して PUT を出さない",
+      "tests": [
+        {
+          "name": "AC-12 autoTagIds %s を配列へ戻して送る",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        },
+        {
+          "name": "AC-12 不正な autoTagIds %s はエラーを表示し PUT を出さない",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "MANUAL は時刻 null と isEnabled の読み込み値を保ち、トグルは操作不可。WEEKLY へ切り替えたら曜日・時刻を満たすまで PUT を出さない",
+      "tests": [
+        {
+          "name": "AC-13a MANUAL・時刻nullはスタイルだけ変えてもそのまま送る",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        },
+        {
+          "name": "AC-13b MANUAL ではトグルが操作不可で「手動のみ」を表示し、時刻欄を出さない",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        },
+        {
+          "name": "AC-13b 自動生成から MANUAL へ切り替えても isEnabled・時刻は読み込み値を送る",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        },
+        {
+          "name": "AC-13c MANUAL から WEEKLY へは曜日・時刻を満たすまで PUT を出さない",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "時刻欄を触らなければ秒を保持し、編集したら HH:mm で送る",
+      "tests": [
+        {
+          "name": "AC-14 時刻欄を触らなければ秒を保持し、編集したら HH:mm で送る",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "OFF でもスケジュール入力を表示し、isEnabled=false と選択中の値を送る",
+      "tests": [
+        {
+          "name": "AC-15 OFF でもスケジュール入力を表示し、選択中の値を送る",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "選択肢に無い保存済みタイムゾーンも表示し、そのまま再送する",
+      "tests": [
+        {
+          "name": "AC-16 一覧に無い保存済みタイムゾーンも選択肢の先頭に出し、そのまま再送する",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "保存失敗は成功通知を出さず、編集内容を保って再試行できる",
+      "tests": [
+        {
+          "name": "AC-17 保存失敗(%s)は成功通知せず、編集内容を保って再試行できる",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-18",
+      "description": "匿名メンバーチェックと cron 欄を表示せず、画面のキーが6言語に揃う",
+      "tests": [
+        {
+          "name": "AC-18 匿名メンバーチェックと cron 欄を表示しない",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        },
+        {
+          "name": "AC-18 %s に画面の全キーが揃う",
+          "evidence": "frontend/app/components/timeline-digest/DigestConfigForm.save.spec.ts"
+        },
+        {
+          "name": "%s は確定した71キーと文言を保持して名前空間付き翻訳を解決する",
+          "evidence": "frontend/app/locales/timeline-digest.i18n.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-19",
+      "description": "実 DB の E2E で、ADMIN が初回に開いて WEEKLY・水曜・21:15・Asia/Tokyo・ON で保存し、開き直すと同値。OFF で保存しても曜日・時刻・TZ が残る",
+      "tests": [
+        {
+          "name": "AC-19 自動生成設定を ON で保存して読み直し、OFF にしても曜日・時刻・TZ が残る",
+          "evidence": "frontend/tests/e2e/real/cmp261230-2247-digest-config-real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-2247/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-2247/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-2247/exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "ダイジェスト自動生成設定を画面から保存できない（送信本文が BE の契約と合わない）",
+      "test": "AC-10a 契約どおりの本文を送り、cron 文字列を含まない",
+      "redEvidence": "docs/evidence/CMP-261230-2247/test-results.md",
+      "greenEvidence": "docs/evidence/CMP-261230-2247/test-results.md"
+    }
+  ],
+  "note": "下書き（完了証拠としてはまだ使えない）。作成時点で実装 PR が無いため implementation.pr が無く、CI も未実行のため ci は空。implementation.pr、implementation.sha（実装 PR の head）、ci の runId を記入してから docs/evidence/CMP-261230-2247.json へ移す（移すまでは検査器の対象外。未記入のまま移すと completion-evidence.test.mjs の全件検査が失敗する）。実機の FE は 5d10c4985 で再確認中（real.md）"
+}
