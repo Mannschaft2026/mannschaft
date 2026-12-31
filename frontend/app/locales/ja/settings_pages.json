@@ -20,6 +20,11 @@
       "token_reuse": "トークン再利用検知",
       "device_changed": "デバイス変更検知",
       "new_device": "新規デバイスログイン",
+      "webauthn_registered": "WebAuthn の認証情報を登録",
+      "webauthn_removed": "WebAuthn の認証情報を削除",
+      "reauth_succeeded": "本人確認の成功",
+      "reauth_failed": "本人確認の失敗",
+      "same_device_reconnected": "同じデバイスからの再接続",
       "from": "開始日",
       "to": "終了日",
       "clear": "クリア"

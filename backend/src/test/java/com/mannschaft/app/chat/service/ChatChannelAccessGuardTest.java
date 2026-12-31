@@ -190,11 +190,25 @@ class ChatChannelAccessGuardTest {
         }
 
         @Test
-        @DisplayName("境界: メンバーシップ非依存種別（VILLAGE_LOBBY）は素通しし、メンバー照会もしない")
-        void 村ロビーは素通しする() {
+        @DisplayName("異常系: 村ロビー非メンバーは不在と同一の CHANNEL_NOT_FOUND")
+        void 村ロビー非メンバーは不在と同一() {
             ChatChannelEntity lobby = channel(ChannelType.VILLAGE_LOBBY, null, null);
+            UUID villageId = UUID.randomUUID();
+            ReflectionTestUtils.setField(lobby, "villageId", villageId);
+            given(postingIdentityService.isUserVillageMember(villageId, USER_ID)).willReturn(false);
 
-            assertThatCode(() -> guard.requireChannelMembership(lobby, USER_ID)).doesNotThrowAnyException();
+            assertDenied(() -> guard.requireChannelMembership(lobby, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
+            verifyNoInteractions(memberRepository);
+        }
+
+        @Test
+        @DisplayName("異常系: イベント非参加者は不在と同一の CHANNEL_NOT_FOUND")
+        void イベント非参加者は不在と同一() {
+            ChatChannelEntity event = channel(ChannelType.EVENT_CHAT, null, null);
+            ReflectionTestUtils.setField(event, "sourceId", 77L);
+            given(eventScopeAccessGuard.isEventScopeMember(USER_ID, 77L)).willReturn(false);
+
+            assertDenied(() -> guard.requireChannelMembership(event, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
             verifyNoInteractions(memberRepository);
         }
 
@@ -772,10 +786,15 @@ class ChatChannelAccessGuardTest {
         }
 
         @Test
-        @DisplayName("境界: 村ロビー等メンバーシップで判定しない種別は素通しする")
-        void 村ロビーは素通しする() {
-            assertThatCode(() -> guard.requireSelfJoinable(channel(ChannelType.VILLAGE_LOBBY, null, null), USER_ID))
-                    .doesNotThrowAnyException();
+        @DisplayName("境界: 村ロビー等メンバーシップで判定しない種別は、閲覧できる人だけが通る（CMP-261230-0000）")
+        void 村ロビーは村民だけが通る() {
+            ChatChannelEntity lobby = channel(ChannelType.VILLAGE_LOBBY, null, null);
+            java.util.UUID villageId = java.util.UUID.randomUUID();
+            ReflectionTestUtils.setField(lobby, "villageId", villageId);
+            given(postingIdentityService.isUserVillageMember(villageId, USER_ID)).willReturn(true, false);
+
+            assertThatCode(() -> guard.requireSelfJoinable(lobby, USER_ID)).doesNotThrowAnyException();
+            assertDenied(() -> guard.requireSelfJoinable(lobby, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
             verifyNoInteractions(accessControlService);
         }
     }
