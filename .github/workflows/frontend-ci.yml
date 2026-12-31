@@ -123,7 +123,23 @@ jobs:
       # では未指定（vitest既定）のまま動くため、typecheck と同様の
       # メモリ配慮は不要（多コア機のみで踏む問題のため）。
       - name: Unit test (vitest)
-        run: npm run test:unit
+        id: unit-tests
+        run: |
+          set -o pipefail
+          npm run test:unit 2>&1 | tee "$RUNNER_TEMP/frontend-unit-tests.log"
+
+      # GitHub の注釈上限を超えても Vitest の最終エラー一覧を取得できるようにする。
+      - name: Save unit test failures
+        if: failure() && steps.unit-tests.outcome == 'failure'
+        run: tail -n 4000 "$RUNNER_TEMP/frontend-unit-tests.log" > "$RUNNER_TEMP/frontend-unit-failures.log"
+
+      - name: Upload unit test failures
+        if: failure() && steps.unit-tests.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-unit-test-failures
+          path: ${{ runner.temp }}/frontend-unit-failures.log
+          retention-days: 14
 
   # ===========================================================================
   # 型検査の分割（CMP-261224-2242）

@@ -154,6 +154,9 @@ async function mockDashboardApis(page: Page, opts: MockOptions = {}): Promise<vo
   ] as const) {
     await page.route(`**/api/v1/dashboard/${path}`, route => route.fulfill({ json: { data } }))
   }
+  await page.route('**/api/v1/timeline/feed?**', route => route.fulfill({
+    json: { data: { pinned: [], posts: [] }, meta: { nextCursor: null, limit: 3, hasNext: false } },
+  }))
 
   // ストアと設定取得は配列契約。空objectを渡すとrenderが停止するため専用fixtureを返す。
   for (const endpoint of ['me/teams', 'me/organizations', 'dashboard/widgets?**']) {
@@ -724,7 +727,7 @@ for (const locale of ['ja', 'de']) {
     }
     expect(homeContactRequests).toEqual([])
     await qr.click()
-    await expect(page).toHaveURL(/\/settings\/contact-invite-tokens$/)
+    await page.waitForURL(/\/settings\/contact-invite-tokens$/, { waitUntil: 'domcontentloaded' })
     await expect(page.locator('h1')).toContainText(locale === 'de' ? 'Kontakt' : '連絡先QR')
     expect(contactMutations).toEqual([])
   })
