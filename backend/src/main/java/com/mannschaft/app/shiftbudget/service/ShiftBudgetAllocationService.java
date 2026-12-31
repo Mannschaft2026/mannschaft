@@ -66,7 +66,6 @@ public class ShiftBudgetAllocationService {
     private final ProjectRepository projectRepository;
     private final ShiftBudgetFeatureService featureService;
     private final AccessControlService accessControlService;
-    private final ShiftBudgetScopeAccessPolicy scopeAccessPolicy;
     private final AuditLogService auditLogService;
 
     // ====================================================================
@@ -426,7 +425,11 @@ public class ShiftBudgetAllocationService {
      * 同じ判定を呼べるよう public にする（判定を複製しない）。</p>
      */
     public void requireBudgetView(Long organizationId) {
-        scopeAccessPolicy.requireBudgetView(SecurityUtils.getCurrentUserId(), organizationId);
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        if (!accessControlService.isSystemAdmin(currentUserId)
+                && !hasOrgPermission(currentUserId, organizationId, "BUDGET_VIEW")) {
+            throw new BusinessException(ShiftBudgetErrorCode.BUDGET_VIEW_REQUIRED);
+        }
     }
 
     /** 作成と作成候補に共通の機能・権限判定。既存の判定順とエラーを維持する。 */
