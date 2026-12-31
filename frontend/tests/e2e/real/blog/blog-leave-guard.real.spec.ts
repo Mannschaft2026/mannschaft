@@ -27,6 +27,12 @@ const UNSAVED = '保存されていない変更があります。このページ
 const PENDING = '送信中の処理があります。このページを離れると、完了しないことや結果を受け取れないことがあります。よろしいですか？'
 const AUTO_SAVE_TIMEOUT = 45_000
 
+const PNG = {
+  name: 'cmp0025.png',
+  mimeType: 'image/png',
+  buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'),
+}
+
 type Op = 'reload' | 'arrow' | 'browserBack' | 'link'
 const OPS: Op[] = ['reload', 'arrow', 'browserBack', 'link']
 const OP_LABEL: Record<Op, string> = { reload: '再読み込み', arrow: '画面の戻る矢印', browserBack: 'ブラウザの戻る', link: '画面内リンク' }
@@ -208,6 +214,10 @@ async function typeDraft(page: Page, text: string) {
   await bodyInput(page).fill(text)
 }
 
+async function selectImage(page: Page) {
+  await page.locator('input[type="file"][accept="image/*"]').setInputFiles(PNG)
+}
+
 async function pressSave(page: Page, expected: number) {
   const put = page.waitForResponse(r => r.request().method() === 'PUT' && /\/blog\/posts\/\d+$/.test(new URL(r.url()).pathname))
   await page.getByRole('button', { name: '保存', exact: true }).click()
@@ -306,19 +316,20 @@ test('3c: 画像のアップロード中（アップロード先の発行を待�
     await waitEditor(s.page)
     const hold = await holdRequest(s.page, 'POST', p => p.startsWith('/api/') && /upload|media|presign/.test(p))
     await titleInput(s.page).click()
-    await s.page.locator('input[type="file"][accept="image/*"]').setInputFiles({
-      name: 'cmp0025.png',
-      mimeType: 'image/png',
-      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'),
-    })
+    await selectImage(s.page)
     await expect.poll(() => hold.held.length).toBe(1)
     console.log(`[upload] 待たせた API: ${new URL(hold.held[0]!).pathname}`)
     for (const op of OPS) await expectConfirmAndStay(s, id, op, PENDING)
-    // この環境にはオブジェクトストレージが無いので、アップロードの成功（本文への挿入）はここでは確かめない。
-    // 送信を再開して「アップロード中」の表示が消えれば（失敗で終わる）、確認は出なくなる
+    // 送信を再開して「アップロード中」の表示が消えれば「送信中」の確認は終わる。
+    // 保存先があれば本文へ挿入されて未保存の確認になり、無ければ失敗で終わって確認は出ない（成功の確認は 11）
     hold.release()
     await expect(s.page.locator('progress')).toHaveCount(0, { timeout: 90_000 })
-    await expectLeaveFreely(s, id, 'arrow', 'アップロードの終了後')
+    if ((await bodyInput(s.page).inputValue()).includes(`![${PNG.name}](`)) {
+      await expectConfirmAndStay(s, id, 'arrow', UNSAVED)
+    }
+    else {
+      await expectLeaveFreely(s, id, 'arrow', 'アップロードの終了後')
+    }
   })
 })
 
@@ -466,4 +477,144 @@ test('10: 390px 幅でも、書きかけの離脱で確認が出て、取り消�
       await expectConfirmAndLeave(s, id, op, UNSAVED)
     }
   }, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+})
+
+test('11: 画像のアップロードが成功して本文へ挿入された後は、保存するまで未保存の確認が出る', async ({ browser }) => {
+  await withPost(browser, TEAM_ADMIN, { teamId: '1', visibility: 'MEMBERS_ONLY' }, async (s, id) => {
+    await openEditorByRouter(s.page, id)
+    await waitEditor(s.page)
+    await disableAutoSave(s.page)
+    const issued = s.page.waitForResponse(r => r.url().endsWith('/api/v1/blog/media/upload-url'))
+    await titleInput(s.page).click()
+    await selectImage(s.page)
+    const res = await issued
+    expect(res.status()).toBe(200)
+    const data = ((await res.json()) as { data: { media_id: number, upload_url: string, file_key: string } }).data
+    console.log(`[cleanup-target] post=${id} media=${data.media_id} key=${data.file_key}`)
+    // 保存先の有無は、BE が発行した送信先へ実際につながるかで決める（HTTP の応答があれば到達できる）
+    const origin = new URL(data.upload_url).origin
+    const reachable = await s.page.request.get(origin, { timeout: 5_000 }).then(() => true, () => false)
+    test.skip(!reachable, `オブジェクトストレージ（${origin}）につながらないので、アップロードの成功は確かめられない`)
+
+    await expect(bodyInput(s.page)).toHaveValue(`はじめ\n\n![${PNG.name}](${data.file_key})`, { timeout: 60_000 })
+    await expect(s.page.locator('progress')).toHaveCount(0)
+    for (const op of OPS) await expectConfirmAndStay(s, id, op, UNSAVED)
+    await pressSave(s.page, 200)
+    await expectLeaveFreely(s, id, 'arrow', '画像を挿入して保存した後')
+    await openEditorByRouter(s.page, id)
+    await waitEditor(s.page)
+    await expect(bodyInput(s.page)).toHaveValue(new RegExp(`!\\[${PNG.name}\\]\\(`))
+    console.log(`[upload] 読み直した本文: ${JSON.stringify((await bodyInput(s.page).inputValue()).slice(0, 160))}`)
+    await titleInput(s.page).click()
+    await expectLeaveFreely(s, id, 'reload', '画像を挿入して保存した後')
+  })
+})
+
+test('12: 書きかけのままログアウトを押して確認を取り消すと入力が残り、自動保存も確認の繰り返しも起きない', async ({ browser }) => {
+  const owner = await openAs(browser, OWNER)
+  const id = await createPost(owner.page)
+  // ログアウトでそのセッションは使えなくなるので、使い回さない専用のログインで開く
+  const cached = states.get(OWNER)
+  states.delete(OWNER)
+  const s = await openAs(browser, OWNER)
+  states.set(OWNER, cached)
+  try {
+    await openEditor(s.page, id)
+    await expect(s.page.locator('#autosave-toggle')).toBeChecked()
+    await bodyInput(s.page).click()
+    await bodyInput(s.page).fill('ログアウト前の書きかけ')
+    const requests: string[] = []
+    s.page.on('request', (request) => {
+      const path = new URL(request.url()).pathname
+      if (path.startsWith('/api/')) requests.push(`${request.method()} ${path}`)
+    })
+    s.dialogs.log = []
+    s.dialogs.accept = false
+    await s.page.getByRole('button', { name: 'ログアウト', exact: true }).filter({ visible: true }).first().click()
+    await expect.poll(() => s.dialogs.log.length, { timeout: 15_000 }).toBeGreaterThan(0)
+    await s.page.waitForTimeout(1_000)
+    await s.page.screenshot({ path: test.info().outputPath('after-cancel.png'), fullPage: true })
+    console.log(`[logout] 取り消し直後: dialogs=${JSON.stringify(s.dialogs.log)}`)
+    console.log(`[logout] 取り消し直後: url=${new URL(s.page.url()).pathname} requests=${JSON.stringify(requests)}`)
+
+    // 自動保存の周期（30 秒）の 2 回分を超えて待つ
+    await s.page.waitForTimeout(65_000)
+    await s.page.screenshot({ path: test.info().outputPath('after-wait.png'), fullPage: true })
+    console.log(`[logout] 65 秒後: dialogs=${s.dialogs.log.length} requests=${JSON.stringify(requests)}`)
+    expect(s.dialogs.log, 'ログアウトの確認は 1 回だけ').toEqual([{ type: 'confirm', message: UNSAVED }])
+    expect(requests.filter(r => r.includes('/auto-save'))).toEqual([])
+    await expect(s.page).toHaveURL(onEditor(id))
+    await expect(bodyInput(s.page)).toHaveValue('ログアウト前の書きかけ')
+
+    // 観測: 取り消した後に「保存」を押すとどうなるか（確認は承諾しない）
+    s.dialogs.log = []
+    requests.length = 0
+    await s.page.getByRole('button', { name: '保存', exact: true }).click()
+    await s.page.waitForTimeout(5_000)
+    await s.page.screenshot({ path: test.info().outputPath('after-save.png'), fullPage: true })
+    console.log(`[logout] 保存を押した後: url=${new URL(s.page.url()).pathname} dialogs=${JSON.stringify(s.dialogs.log)} requests=${JSON.stringify(requests)}`)
+    console.log(`[logout] 保存を押した後の画面: ${(await s.page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 700)}`)
+    await expect(bodyInput(s.page)).toHaveValue('ログアウト前の書きかけ')
+  }
+  finally {
+    await s.context.close()
+    await deletePost(owner.page, id)
+    await owner.context.close()
+  }
+})
+
+test('13: お知らせ登録の応答待ちの間は「送信中」の確認が出て、公開後の自動遷移では出ない', async ({ browser }) => {
+  await withPost(browser, TEAM_ADMIN, { teamId: '1', visibility: 'MEMBERS_ONLY' }, async (s, id) => {
+    let announcementId: number | undefined
+    try {
+      await openEditorByRouter(s.page, id)
+      await waitEditor(s.page)
+      await disableAutoSave(s.page)
+      await s.page.locator('#displayInAnnouncement').check()
+      const hold = await holdRequest(s.page, 'POST', p => p === '/api/v1/teams/1/announcements')
+      const registered = s.page.waitForResponse(
+        r => new URL(r.url()).pathname === '/api/v1/teams/1/announcements' && r.request().method() === 'POST',
+        { timeout: 180_000 },
+      )
+      await s.page.getByTestId('blog-publish-now-button').click()
+      await expect.poll(() => hold.held.length, { timeout: 30_000 }).toBe(1)
+      for (const op of OPS) await expectConfirmAndStay(s, id, op, PENDING)
+      s.dialogs.log = []
+      hold.release()
+      const res = await registered
+      expect([200, 201]).toContain(res.status())
+      announcementId = ((await res.json()) as { data: { id: number } }).data.id
+      console.log(`[cleanup-target] post=${id} announcement=${announcementId}`)
+      await expect(s.page).not.toHaveURL(onEditor(id), { timeout: 60_000 })
+      await s.page.waitForTimeout(1_000)
+      expect(s.dialogs.log, '公開後の自動遷移の確認').toEqual([])
+    }
+    finally {
+      if (announcementId !== undefined) {
+        const res = await s.page.request.delete(`${API}/api/v1/teams/1/announcements/${announcementId}`)
+        expect([200, 204], `お知らせ ${announcementId} の削除: ${res.status()}`).toContain(res.status())
+      }
+    }
+  })
+})
+
+test('14: 公開範囲を変えて元に戻すと、離脱で出ない', async ({ browser }) => {
+  await withPost(browser, OWNER, {}, async (s, id) => {
+    for (const op of OPS) {
+      await openEditor(s.page, id)
+      await disableAutoSave(s.page)
+      const select = s.page.getByTestId('blog-visibility-select')
+      const options = s.page.getByRole('option')
+      await select.click()
+      const original = (await s.page.getByRole('option', { selected: true }).innerText()).trim()
+      await s.page.getByRole('option', { selected: false }).first().click()
+      await expect(options).toHaveCount(0)
+      await expect(select).not.toContainText(original)
+      await select.click()
+      await s.page.getByRole('option', { name: original, exact: true }).click()
+      await expect(options).toHaveCount(0)
+      await expect(select).toContainText(original)
+      await expectLeaveFreely(s, id, op, '公開範囲を元に戻した後')
+    }
+  })
 })
