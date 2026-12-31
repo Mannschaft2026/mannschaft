@@ -215,6 +215,8 @@
       "MANAGE_PARKING": "管理停车场",
       "MANAGE_SHIFTS": "管理排班",
       "MANAGE_CHARTS": "管理病历",
+      "MANAGE_CHAT": "管理聊天",
+      "MANAGE_TIMETABLE": "管理课程表",
       "SERVE_AS_STAFF": "可被指定为负责人员",
       "RECEIPT_MANAGE": "管理收据",
       "MANAGE_SURVEYS": "管理问卷和投票",

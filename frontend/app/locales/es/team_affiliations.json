@@ -215,6 +215,8 @@
       "MANAGE_PARKING": "Gestionar aparcamiento",
       "MANAGE_SHIFTS": "Gestionar turnos",
       "MANAGE_CHARTS": "Gestionar fichas",
+      "MANAGE_CHAT": "Gestionar el chat",
+      "MANAGE_TIMETABLE": "Gestionar horarios de clases",
       "SERVE_AS_STAFF": "Puede asignarse como personal a cargo",
       "RECEIPT_MANAGE": "Gestionar recibos",
       "MANAGE_SURVEYS": "Gestionar encuestas y votaciones",
