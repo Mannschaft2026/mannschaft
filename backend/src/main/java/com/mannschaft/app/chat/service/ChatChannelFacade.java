@@ -17,6 +17,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -60,6 +61,20 @@ public class ChatChannelFacade {
         channelLifecycleAccess.requireParentPresent(scope, ChatErrorCode.CHANNEL_NOT_FOUND);
         return channelWriteTransaction.executeCreation(scope, generation, ChatErrorCode.CHANNEL_NOT_FOUND,
                 () -> channelService.createChannel(request, userId));
+    }
+
+    /**
+     * 承諾型招待の発行（F04.12）の入口の存在秘匿。メンバー行で判定しない種別は行を根拠にせず、閲覧できない人には
+     * 不在と同一の応答にする（CMP-261230-0000）。メンバーシップ管理種別と不在は素通しし、従来の招待の検証に任せる。
+     * 招待の検証は chat の {@code @Transactional} の内側にあるため、他ドメインを読むこの判定は先にここで行う。
+     */
+    public void requireMembershipInviteEntry(Long channelId, Long userId) {
+        channelService.findChannel(channelId)
+                .filter(channel -> !channel.getChannelType().isMembershipGated())
+                .filter(channel -> !channelAccessGuard.canViewChannel(channel, userId))
+                .ifPresent(channel -> {
+                    throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND, HttpStatus.NOT_FOUND);
+                });
     }
 
     /**

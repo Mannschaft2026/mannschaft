@@ -54,6 +54,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -328,6 +329,85 @@ class ChatNonGatedChannelConcealmentContractIT extends AbstractMySqlIntegrationT
                 assertThat(denied.path("body").path("error").path("code").asText()).isEqualTo("CHAT_005");
             }
         }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 承諾型招待の入口（F04.12）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("不正な行を持つ部外者の招待発行は不在と同一の404。閲覧できる会員の応答は行の有無ごとに従来どおり")
+    void 招待発行は不正な行があっても不在と同一() throws Exception {
+        for (Long channelId : nonGatedChannelIds()) {
+            saveMember(channelId, outsiderId, ChannelMemberRole.MEMBER);
+            saveMember(channelId, systemAdminId, ChannelMemberRole.MEMBER);
+        }
+        record Case(Long userId, Long channelId) {
+        }
+        List<Case> withRow = List.of(new Case(teamMemberId, publicTeamEventChatId),
+                new Case(villagerId, villageLobbyId),
+                new Case(organizerAdminId, tournamentChatId),
+                new Case(organizerAdminId, divisionChatId));
+        withRow.forEach(c -> saveMember(c.channelId(), c.userId(), ChannelMemberRole.MEMBER));
+        // 招待の発行は周囲の tx を停止する（NOT_SUPPORTED）ため、試験データを確定させてから呼ぶ
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+        try {
+            for (Long userId : List.of(outsiderId, systemAdminId)) {
+                for (Long channelId : nonGatedChannelIds()) {
+                    JsonNode hidden = perform(userId, membershipInvite(channelId));
+                    JsonNode missing = perform(userId, membershipInvite(MISSING_ID));
+                    assertThat(hidden).as("user %s channel %s", userId, channelId).isEqualTo(missing);
+                    assertThat(hidden.path("status").asInt()).isEqualTo(404);
+                    assertThat(hidden.path("body").path("error").path("code").asText()).isEqualTo("CHAT_001");
+                }
+            }
+            for (Case c : withRow) {
+                JsonNode notDm = perform(c.userId(), membershipInvite(c.channelId()));
+                assertThat(notDm.path("status").asInt()).as("channel %s: %s", c.channelId(), notDm).isEqualTo(422);
+                assertThat(notDm.path("body").path("error").path("code").asText()).isEqualTo("CHAT_016");
+            }
+            JsonNode noRow = perform(orgMemberId, membershipInvite(orgEventChatId));
+            assertThat(noRow).isEqualTo(perform(orgMemberId, membershipInvite(MISSING_ID)));
+            assertThat(noRow.path("status").asInt()).isEqualTo(404);
+        } finally {
+            deleteCommittedFixtures();
+        }
+    }
+
+    private MockHttpServletRequestBuilder membershipInvite(Long channelId) {
+        return post("/api/v1/chat/channels/{id}/membership-invite", channelId)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"scopeType\":\"TEAM\",\"scopeId\":" + publicTeam.id() + "}");
+    }
+
+    /** 確定させた試験データだけを片付ける（チーム・組織は {@link #tearDown()} が消す）。 */
+    private void deleteCommittedFixtures() {
+        List<Long> users = List.of(teamMemberId, orgMemberId, supporterId, villagerId, organizerAdminId,
+                outsiderId, systemAdminId);
+        new TransactionTemplate(transactionManager).executeWithoutResult(s -> {
+            List<?> eventIds = em.createNativeQuery(
+                            "SELECT source_id FROM chat_channels WHERE id IN (:ids) AND source_type = 'EVENT'")
+                    .setParameter("ids", nonGatedChannelIds()).getResultList();
+            deleteIn("DELETE FROM chat_channel_members WHERE channel_id IN (:ids)", nonGatedChannelIds());
+            deleteIn("DELETE FROM tournament_contact_space WHERE ref_id IN (:ids)", nonGatedChannelIds());
+            deleteIn("DELETE FROM chat_channels WHERE id IN (:ids)", nonGatedChannelIds());
+            deleteIn("DELETE FROM events WHERE id IN (:ids)", eventIds);
+            deleteIn("DELETE FROM tournament_divisions WHERE tournament_id IN "
+                    + "(SELECT id FROM tournaments WHERE organization_id IN (:ids))", List.of(orgId));
+            deleteIn("DELETE FROM tournaments WHERE organization_id IN (:ids)", List.of(orgId));
+            em.createQuery("DELETE FROM VillageMembershipEntity m WHERE m.villageId = :id")
+                    .setParameter("id", villageId).executeUpdate();
+            em.createQuery("DELETE FROM VillageEntity v WHERE v.id = :id")
+                    .setParameter("id", villageId).executeUpdate();
+            deleteIn("DELETE FROM memberships WHERE user_id IN (:ids)", users);
+            deleteIn("DELETE FROM user_roles WHERE user_id IN (:ids)", users);
+            deleteIn("DELETE FROM users WHERE id IN (:ids)", users);
+        });
+    }
+
+    private void deleteIn(String sql, List<?> ids) {
+        em.createNativeQuery(sql).setParameter("ids", ids).executeUpdate();
     }
 
     private List<LongFunction<MockHttpServletRequestBuilder>> channelAdminRequests() {
