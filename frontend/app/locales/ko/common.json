@@ -1378,6 +1378,7 @@
     "milestones": "마일스톤",
     "no_milestones": "마일스톤이 없습니다",
     "milestone_complete_aria": "'{title}' 완료",
+    "milestone_complete_notice": "마일스톤을 완료로 표시할 수 있는 사람은 관리자와 부관리자입니다.",
     "due_date": "기한",
     "gate_progress": "게이트 진행 상황",
     "next_gate": "다음 관문",

@@ -1378,6 +1378,7 @@
     "milestones": "里程碑",
     "no_milestones": "暂无里程碑",
     "milestone_complete_aria": "“{title}”的完成状态",
+    "milestone_complete_notice": "只有管理员和副管理员可以将里程碑标记为完成。",
     "due_date": "截止日期",
     "gate_progress": "关卡进度",
     "next_gate": "下一个关卡",

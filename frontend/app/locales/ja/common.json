@@ -1378,6 +1378,7 @@
     "milestones": "マイルストーン",
     "no_milestones": "マイルストーンがありません",
     "milestone_complete_aria": "「{title}」の完了",
+    "milestone_complete_notice": "完了にできるのは管理者と副管理者です",
     "due_date": "期限",
     "gate_progress": "ゲート進捗",
     "next_gate": "次の関所",

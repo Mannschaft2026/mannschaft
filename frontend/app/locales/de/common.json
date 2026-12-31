@@ -1378,6 +1378,7 @@
     "milestones": "Meilensteine",
     "no_milestones": "Keine Meilensteine",
     "milestone_complete_aria": "Abschluss von „{title}“",
+    "milestone_complete_notice": "Nur Administratoren und stellvertretende Administratoren können Meilensteine als abgeschlossen markieren.",
     "due_date": "Fälligkeitsdatum",
     "gate_progress": "Gate-Fortschritt",
     "next_gate": "Nächstes Gate",

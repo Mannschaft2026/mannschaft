@@ -1378,6 +1378,7 @@
     "milestones": "Hitos",
     "no_milestones": "No hay hitos",
     "milestone_complete_aria": "Finalización de «{title}»",
+    "milestone_complete_notice": "Solo los administradores y subadministradores pueden marcar los hitos como completados.",
     "due_date": "Fecha límite",
     "gate_progress": "Progreso de la puerta",
     "next_gate": "Próxima puerta",

@@ -156,14 +156,10 @@ async function saveMilestone(form: CreateMilestoneRequest) {
   }
 }
 
-async function toggleMilestoneComplete(ms: MilestoneResponse) {
-  try {
-    await projectApi.completeMilestone(null, projectId, ms.id)
-    await load()
-  } catch {
-    showError(t('project.error.update_failed'))
-  }
-}
+const { completing, completeMilestone } = useMilestoneCompletion(
+  (milestoneId) => projectApi.completeMilestone(null, projectId, milestoneId),
+  load,
+)
 
 function removeMilestone(ms: MilestoneResponse) {
   confirmDialog.require({
@@ -317,9 +313,10 @@ onMounted(async () => {
         :milestones="milestones"
         :can-edit="isCreator"
         :can-force-unlock="isCreator"
+        :completing="completing"
         @create="openCreateMilestone"
         @edit="openEditMilestone"
-        @toggle-complete="toggleMilestoneComplete"
+        @toggle-complete="completeMilestone"
         @remove="removeMilestone"
         @force-unlock="openForceUnlock"
         @change-completion-mode="handleChangeCompletionMode"

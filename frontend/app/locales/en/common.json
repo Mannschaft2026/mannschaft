@@ -1378,6 +1378,7 @@
     "milestones": "Milestones",
     "no_milestones": "No milestones",
     "milestone_complete_aria": "Completion of “{title}”",
+    "milestone_complete_notice": "Only administrators and deputy administrators can mark milestones as complete.",
     "due_date": "Due date",
     "gate_progress": "Gate progress",
     "next_gate": "Next gate",

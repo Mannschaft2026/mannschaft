@@ -68,9 +68,9 @@ describe('ProjectMilestoneList', () => {
   // CMP-261230-1946: マイルストーンの完了は管理者・副管理者（個人は持ち主）だけ。一般メンバーは見るだけ。
   // 実物の Checkbox で確かめる（disabled・状態・名前が input まで届くこと）
   describe('完了チェックの権限', () => {
-    async function mountReal(props: { canEdit: boolean; ms?: Partial<MilestoneResponse> }) {
+    async function mountReal(props: { canEdit: boolean; completing?: boolean; ms?: Partial<MilestoneResponse> }) {
       const w = await mountSuspended(ProjectMilestoneList, {
-        props: { milestones: [milestone(props.ms ?? {})], canEdit: props.canEdit },
+        props: { milestones: [milestone(props.ms ?? {})], canEdit: props.canEdit, completing: props.completing },
         global: { stubs: { ...stubs, Checkbox: false }, directives: { tooltip: {} } },
         // 文書に付いていないチェックボックスは click() しても change を出さない
         attachTo: document.body,
@@ -107,6 +107,40 @@ describe('ProjectMilestoneList', () => {
       input.element.click()
       expect(w.emitted('toggleComplete')).toBeUndefined()
       w.unmount()
+    })
+
+    // 完了を取り消す API は無い。押せると完了が再送されて 409 になり、欄だけ外れて見える
+    it.each([
+      ['完了済み', { ms: { completed: true } }],
+      ['完了の送信中', { completing: true }],
+    ])('canEdit: true でも%sは押せない', async (_name, props) => {
+      const { w, input } = await mountReal({ canEdit: true, ...props })
+      expect(input.element.disabled).toBe(true)
+      input.element.click()
+      expect(w.emitted('toggleComplete')).toBeUndefined()
+      w.unmount()
+    })
+
+    it('canEdit: false なら、完了にできる人の案内を1つ出し、全部のチェックから読み上げで結ぶ', async () => {
+      const w = await mountSuspended(ProjectMilestoneList, {
+        props: { milestones: [milestone({ id: 1 }), milestone({ id: 2, completed: true })], canEdit: false },
+        global: { stubs: { ...stubs, Checkbox: false }, directives: { tooltip: {} } },
+      })
+      const notices = w.findAll('[data-testid="milestone-complete-notice"]')
+      expect(notices).toHaveLength(1)
+      expect(notices[0]!.text()).toBe(w.vm.$t('project.milestone_complete_notice'))
+      const id = notices[0]!.attributes('id')
+      expect(id).toBeTruthy()
+      expect(w.findAll('input[type="checkbox"]').map(input => input.attributes('aria-describedby'))).toEqual([id, id])
+    })
+
+    it.each([
+      ['canEdit: true', { canEdit: true, milestones: [milestone({})] }],
+      ['マイルストーンが0件', { canEdit: false, milestones: [] }],
+    ])('%s なら案内を出さない', async (_name, props) => {
+      const w = await mountSuspended(ProjectMilestoneList, { props, global: { stubs: { ...stubs, Checkbox: false }, directives: { tooltip: {} } } })
+      expect(w.find('[data-testid="milestone-complete-notice"]').exists()).toBe(false)
+      expect(w.find('[aria-describedby]').exists()).toBe(false)
     })
 
     it.each([true, false])('チェックの読み上げ名に題名が入る（canEdit: %s）', async (canEdit) => {
