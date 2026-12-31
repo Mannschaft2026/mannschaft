@@ -10,6 +10,9 @@ async function prepare(page: Page) {
   await page.route('**/api/v1/**', route => route.fulfill({ json: { data: [], meta: {} } }))
   await mockTeam(page)
   await mockTeamFeatureApis(page)
+  await page.route(`**/api/v1/teams/${TEAM_ID}/invite-reissue-requests?**`, route =>
+    route.fulfill({ json: { data: { content: [], totalElements: 0 } } }),
+  )
   await page.route('**/api/v1/admin/member-permissions?**', route => route.fulfill({ json: { data: { permissions: [] } } }))
 }
 
@@ -31,11 +34,11 @@ async function routeInviteIssue(page: Page) {
 }
 
 /** 招待を発行し、平文を一度だけ見せる発行済みダイアログを開いた状態にする。 */
-async function issueInviteLink(page: Page) {
+async function issueInviteLink(page: Page, title = '招待リンクを作成') {
   await page.goto(`/teams/${TEAM_ID}/invites`, { waitUntil: 'domcontentloaded' })
   await waitForHydratedShell(page)
   await page.locator('button:has(.pi-plus)').last().click()
-  const createDialog = page.getByRole('dialog')
+  const createDialog = page.getByRole('dialog', { name: title, exact: true })
   await expect(createDialog).toBeVisible()
   await expect(createDialog).not.toHaveClass(/p-dialog-enter-active/)
   await createDialog.locator('button:has(.pi-check)').click()
@@ -111,7 +114,7 @@ test('INSIGHT-I1-DE: 360pxの長い翻訳と200%文字でもPDF操作を読め�
   await page.context().addCookies([{ name: 'i18n_locale', value: 'de', url: baseURL! }])
   await prepare(page)
   await routeInviteIssue(page)
-  const issued = await issueInviteLink(page)
+  const issued = await issueInviteLink(page, 'Einladungslink erstellen')
   const pdf = issued.getByRole('button', { name: 'QR-Code als PDF speichern', exact: true })
   await expect(pdf).toBeVisible()
   await pdf.evaluate(element => { element.style.setProperty('font-size', `${parseFloat(getComputedStyle(element).fontSize) * 2}px`, 'important') })
@@ -199,7 +202,7 @@ for (const width of [360, 390, 1024, 1280]) {
     const open = page.locator('button:has(.pi-plus)').last()
     await expect.soft(open).toHaveAccessibleName('New invite link', { timeout: 1000 })
     await open.click()
-    const dialog = page.getByRole('dialog')
+    const dialog = page.getByRole('dialog', { name: 'Create invite link', exact: true })
     await expect.soft(dialog).toHaveAccessibleName('Create invite link', { timeout: 1000 })
     await expect(dialog).toBeVisible()
     await expect(dialog).not.toHaveClass(/p-dialog-enter-active/)
