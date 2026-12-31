@@ -44,6 +44,9 @@ import { GATE_ROUTE_MAP, matchesExtendedScopeClosure } from '../../app/constants
  *  - 状態は開放・閉鎖・取得失敗に加え、「BE は開放・FE は失敗」（GET の応答は表示版 `OPEN` の開放版なのに、
  *    FE の公開フラグの取得だけが失敗する）。範囲の絞り込みは BE が持つので、BE の一覧はそのまま表示し、
  *    FE 側の出し分け（有料の案内・容量カード・翻訳管理の画面）は閉鎖側に倒れることを確かめる。
+ *
+ * 陣 A4-7 T15（マスター裁可 2026-12-30）で、ご利用ガイドの容量の問い・導線・使用量 API を開放のときだけにし、
+ * 設定のストレージ画面（`/settings/storage`。範囲外にした画面）の直打ちを足した。
  */
 
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -637,7 +640,7 @@ test.describe('先行リリース動的番人: 機能設定の直打ち（CMP-26
 test.describe('先行リリース動的番人: ご利用ガイドの直打ち（CMP-261217-2355 陣 A4-7 T10）', () => {
   for (const scope of SCOPES) {
     for (const state of STATES) {
-      test(`${scope.label}のご利用ガイド（${state.title}）: 有料の案内とプランへの導線は両方が開放のときだけ`, async ({ context }) => {
+      test(`${scope.label}のご利用ガイド（${state.title}）: 有料の案内・プランへの導線・容量の問いは両方が開放のときだけ`, async ({ context }) => {
         const catalogApi = `${scope.api}/modules/catalog`
         const { page, apiCalls } = await openPage(context, {
           path: `${scope.base}/guide`, mode: state.fe, actor: ADMIN_ACTOR,
@@ -646,24 +649,29 @@ test.describe('先行リリース動的番人: ご利用ガイドの直打ち（
           rawBodies: { '/api/v1/me/storage/usage': STORAGE_USAGES },
         })
         const guide = page.locator('main').getByTestId('scope-guide')
-        await expect(guide.getByRole('link', { name: '使用量を確認' }),
-          '容量の画面への導線はどの状態でも出る').toBeVisible()
+        // 案内の本体（Q&A の節）が描画されるまで待つ
+        await expect(guide.getByText(scope.scopeType === 'team' ? 'チームの Q&A' : '組織の Q&A', { exact: true }), '案内の描画').toBeVisible()
         await page.waitForLoadState('networkidle')
         const guideOpen = state.id === 'open'
         const unavailable = state.id === 'beOpenFeFail'
         expect(apiCalls(), 'モジュールカタログを要求する').toContain(`GET ${catalogApi}`)
-        expect(apiCalls(), '使用量を要求する').toContain(STORAGE_API)
-        // 表示中のチーム・組織の使用量（ほかのスコープのものではない）が本文に出る。
-        const used = scope.scopeType === 'team' ? '2.0 KB' : '3.0 KB'
-        await expect(guide, '使用量の描画').toContainText(`現在の使用量は ${used}`)
-        await expect(guide, '最大容量の描画').toContainText('現在の最大容量は 2.0 MB です。')
+        // 容量の問い・「使用量を確認」の導線・使用量 API は、開放側の案内を出せるときだけ（陣 A4-7 T15。マスター裁可 2026-12-30）
+        expect(apiCalls().includes(STORAGE_API), '使用量 API の呼び出し').toBe(guideOpen)
+        await expect(guide.getByRole('link', { name: '使用量を確認' }), '容量の画面への導線').toHaveCount(guideOpen ? 1 : 0)
+        await expect(guide.getByText('ストレージの上限は？'), '容量の問い').toHaveCount(guideOpen ? 1 : 0)
+        if (guideOpen) {
+          // 表示中のチーム・組織の使用量（ほかのスコープのものではない）が本文に出る。
+          const used = scope.scopeType === 'team' ? '2.0 KB' : '3.0 KB'
+          await expect(guide, '使用量の描画').toContainText(`現在の使用量は ${used}`)
+          await expect(guide, '最大容量の描画').toContainText('現在の最大容量は 2.0 MB です。')
+        }
         await expect(guide.getByTestId('scope-guide-features-unavailable')).toHaveCount(unavailable ? 1 : 0)
         await expect(guide.getByText(IN_SCOPE_MODULE.name, { exact: true })).toHaveCount(unavailable ? 0 : 1)
         await expect(guide.getByText(OUT_OF_SCOPE_MODULE.name, { exact: true }), '範囲外の機能').toHaveCount(guideOpen ? 1 : 0)
         await expect(guide.getByText('有料プランが必要', { exact: true }), '有料の札').toHaveCount(guideOpen ? 1 : 0)
         await expect(guide.getByText('有料になるのはどんなときですか？'), '料金の Q&A').toHaveCount(guideOpen ? 1 : 0)
         await expect.poll(async () => closedPaths(await renderedPaths(page, '[data-testid="scope-guide"] a[href]')), { message: '閉鎖先（プラン）への導線' })
-          .toEqual(guideOpen ? ['/billing/plans'] : [])
+          .toEqual(guideOpen ? ['/billing/plans', '/settings/storage'] : [])
         await page.close()
       })
     }
@@ -821,6 +829,29 @@ test.describe('先行リリース動的番人: 組織の翻訳管理の直打ち
         expect(translationCalls, 'ダッシュボードの集計を要求する').toContain(`GET ${TRANSLATION_DASHBOARD_API}`)
       }
       else expect(translationCalls, '翻訳 API を要求しない').toEqual([])
+      await page.close()
+    })
+  }
+})
+
+const STORAGE_SETTINGS_PATH = '/settings/storage'
+
+// 陣 A4-7 T15（マスター裁可 2026-12-30「どちらも閉鎖中は隠す」）: 設定のストレージ画面は範囲外ルート。
+// 使用量 API は範囲内のまま（ダッシュボード・ご利用ガイドが開放中に使う）なので、「BE は開放・FE は失敗」は取得失敗と同じ扱いになる。
+test.describe('先行リリース動的番人: 設定のストレージ画面の直打ち（CMP-261217-2355 陣 A4-7 T15）', () => {
+  for (const state of STATES) {
+    test(`${STORAGE_SETTINGS_PATH}（${state.title}）: 画面と使用量 API は開放のときだけ`, async ({ context }) => {
+      expect(matchesExtendedScopeClosure(STORAGE_SETTINGS_PATH), 'ストレージの画面は範囲外').toBe(true)
+      const { page, apiCalls } = await openPage(context, {
+        path: STORAGE_SETTINGS_PATH, mode: state.fe, actor: ADMIN_ACTOR,
+        rawBodies: { '/api/v1/me/storage/usage': STORAGE_USAGES },
+      })
+      const screenBody = page.locator('main').getByRole('progressbar').first()
+      if (state.fe === 'open') await expect(screenBody).toBeVisible()
+      else if (state.fe === 'closed') await expect(page.getByText('現在この機能は提供していません')).toBeVisible()
+      else await expect(page.getByText('エラーが発生しました')).toBeVisible()
+      await page.waitForLoadState('networkidle')
+      expect(apiCalls().includes(STORAGE_API), '使用量 API の呼び出し').toBe(state.fe === 'open')
       await page.close()
     })
   }

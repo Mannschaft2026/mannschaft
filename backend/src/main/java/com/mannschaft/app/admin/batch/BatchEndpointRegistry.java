@@ -2,16 +2,22 @@ package com.mannschaft.app.admin.batch;
 
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.springframework.aop.scope.ScopedProxyUtils;
 import org.springframework.aop.support.AopUtils;
+import org.springframework.beans.BeansException;
+import org.springframework.beans.factory.FactoryBean;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.MethodIntrospector;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.stereotype.Component;
+import org.springframework.util.ClassUtils;
 import org.springframework.util.ReflectionUtils;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,16 +27,21 @@ import java.util.Optional;
 /**
  * F10.X 第一陣 — {@link BatchEndpoint} 付きメソッドの登録レジストリ。
  *
- * <p>Spring の全 Bean を起動完了時に走査し、{@link BatchEndpoint} が付いたメソッドを
- * {@link BatchEndpointDescriptor} として収集する。重複した {@link BatchEndpoint#name()} が
+ * <p>Spring の全 Bean 定義を起動完了時に走査し、{@link BatchEndpoint} が付いたメソッドを
+ * {@link BatchEndpointDescriptor} として収集する。生成済みの singleton は実体のクラスを、未生成の Bean は
+ * 生成せずに型だけを調べる。そのため遅延 Bean は一覧に載っていても未生成のことがあり、初回の
+ * {@link #invoke(String)} で生成される（生成に失敗する Bean なら、その時点で例外になる）。重複した {@link BatchEndpoint#name()} が
  * 検出された場合は {@link IllegalStateException} で起動失敗させる（FAIL FAST）。</p>
  *
  * <p>運用画面からの実機実行や、第二陣以降の REST 起点呼び出しは {@link #invoke(String)} を経由する。
  * リフレクションで Bean のメソッドを呼ぶため、{@code @Transactional} などの AOP は通常通り効く。</p>
  *
- * <p>{@link SmartInitializingSingleton} を実装するのは、全シングルトン Bean が生成された後で
- * 走査するためである。{@code @PostConstruct} だと自分自身を含む一部の Bean が未生成のまま参照され、
- * 走査もれが発生するため避ける。</p>
+ * <p>{@link SmartInitializingSingleton} を実装するのは、遅延でない全シングルトン Bean が生成された後で
+ * 走査するためである。宣言型が interface の {@code @Bean} などは実体が無いと実装クラスの注釈を読めず、
+ * {@code @PostConstruct} の時点では走査もれが発生するため避ける。</p>
+ *
+ * <p>同じ理由で、未生成の Bean と FactoryBean の産物は、宣言された型（{@code getObjectType()}）に
+ * {@link BatchEndpoint} が見えなければ登録されない。バッチを持つ Bean をそう定義するときは具象型で宣言すること。</p>
  */
 @Slf4j
 @Component
@@ -42,12 +53,10 @@ public class BatchEndpointRegistry implements SmartInitializingSingleton {
     /**
      * 全 Bean 走査を行うか。
      *
-     * <p>この走査は {@code applicationContext.getBean(beanName)} を全 Bean 定義に対して呼ぶため、
-     * {@code spring.main.lazy-initialization=true} を指定していても**コンテキスト全体を強制的に生成する**。
-     * 通常起動では必要な処理だが、バッチを一度も実行しない用途（{@code openapi-gen} プロファイルでの
-     * {@code generateOpenApiDocs}）では、この走査だけで起動が数十分伸びて意味がない
-     * （CMP-260912-1526 の実測では起動 30 分のうち約 22 分がこの走査だった）。
-     * そのため、走査を明示的に無効化できるようにしてある。既定は有効。</p>
+     * <p>走査は未生成の Bean を作らないので、{@code spring.main.lazy-initialization=true} を打ち消さない。
+     * それでも全 Bean 定義の型とメソッドを調べるため、バッチを一度も実行しない用途
+     * （{@code openapi-gen} プロファイルでの {@code generateOpenApiDocs}）では無効化できるようにしてある。
+     * 既定は有効。</p>
      */
     private final boolean scanEnabled;
 
@@ -64,18 +73,20 @@ public class BatchEndpointRegistry implements SmartInitializingSingleton {
             log.info("バッチエンドポイント走査は無効化されています（mannschaft.batch.registry.scan-enabled=false）");
             return;
         }
-        String[] beanNames = applicationContext.getBeanDefinitionNames();
-        for (String beanName : beanNames) {
-            Object bean;
-            try {
-                bean = applicationContext.getBean(beanName);
-            } catch (Exception ex) {
-                // 一部の Bean は遅延初期化やプロファイル不一致で取れないことがある。
-                // 走査対象外として握り、レジストリの構築は継続する。
-                log.debug("Bean を取得できなかったためスキップ: beanName={}, ex={}", beanName, ex.toString());
+        ConfigurableListableBeanFactory beanFactory =
+                (ConfigurableListableBeanFactory) applicationContext.getAutowireCapableBeanFactory();
+        List<String> unresolvedBeanNames = new ArrayList<>();
+        for (String beanName : beanFactory.getBeanDefinitionNames()) {
+            // abstract な親定義は Bean にならない。scoped proxy の実体は proxy 側の名前で1回だけ調べる
+            // （実行時に proxy を経由させるため、登録する Bean 名は proxy 側にする）。
+            if (beanFactory.getBeanDefinition(beanName).isAbstract() || ScopedProxyUtils.isScopedTarget(beanName)) {
                 continue;
             }
-            Class<?> targetClass = AopUtils.getTargetClass(bean);
+            Class<?> targetClass = resolveTargetClass(beanFactory, beanName);
+            if (targetClass == null) {
+                unresolvedBeanNames.add(beanName);
+                continue;
+            }
             Map<Method, BatchEndpoint> annotatedMethods = MethodIntrospector.selectMethods(
                     targetClass,
                     (MethodIntrospector.MetadataLookup<BatchEndpoint>) method ->
@@ -110,7 +121,33 @@ public class BatchEndpointRegistry implements SmartInitializingSingleton {
                         name, beanName, targetClass.getSimpleName(), method.getName(), lockName);
             }
         }
+        if (!unresolvedBeanNames.isEmpty()) {
+            // 件数によらず起動ごとに1行にまとめる。
+            log.warn("型を判定できず、バッチの有無を調べられなかった Bean があります: {}", unresolvedBeanNames);
+        }
         log.info("バッチエンドポイント走査完了: 登録数={}", endpoints.size());
+    }
+
+    /**
+     * Bean を生成せずに、注釈を調べる対象のクラスを求める。
+     *
+     * @return 対象クラス。判定できなければ {@code null}
+     */
+    private static Class<?> resolveTargetClass(ConfigurableListableBeanFactory beanFactory, String beanName) {
+        // getSingleton は生成済みの実体だけを返す。FactoryBean は自身ではなく産物の型を調べる。
+        Object singleton = beanFactory.getSingleton(beanName);
+        if (singleton != null && !(singleton instanceof FactoryBean<?>)) {
+            return ClassUtils.getUserClass(AopUtils.getTargetClass(singleton));
+        }
+        String scopedTargetName = ScopedProxyUtils.getTargetBeanName(beanName);
+        String typeSource = beanFactory.containsBeanDefinition(scopedTargetName) ? scopedTargetName : beanName;
+        try {
+            Class<?> predicted = beanFactory.getType(typeSource, false);
+            return predicted == null ? null : ClassUtils.getUserClass(predicted);
+        } catch (BeansException ex) {
+            log.debug("Bean の型を解決できませんでした: beanName={}, ex={}", beanName, ex.toString());
+            return null;
+        }
     }
 
     /**
@@ -129,7 +166,7 @@ public class BatchEndpointRegistry implements SmartInitializingSingleton {
      * @return ディスクリプタ一覧（不変ビュー）
      */
     public List<BatchEndpointDescriptor> listAll() {
-        return Collections.unmodifiableList(new java.util.ArrayList<>(endpoints.values()));
+        return Collections.unmodifiableList(new ArrayList<>(endpoints.values()));
     }
 
     /**

@@ -1,5 +1,8 @@
 package com.mannschaft.app.actionmemo.service;
 
+import com.mannschaft.app.todo.security.AuthorizedTodo;
+import com.mannschaft.app.todo.policy.TodoAction;
+import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.actionmemo.ActionMemoErrorCode;
 import com.mannschaft.app.actionmemo.ActionMemoMetrics;
 import com.mannschaft.app.actionmemo.ActionMemoMood;
@@ -23,18 +26,13 @@ import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.organization.repository.OrganizationRepository;
 import com.mannschaft.app.role.entity.UserRoleEntity;
-import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
 import com.mannschaft.app.timeline.PostScopeType;
 import com.mannschaft.app.timeline.entity.TimelinePostEntity;
 import com.mannschaft.app.timeline.repository.TimelinePostRepository;
-import com.mannschaft.app.todo.TodoPriority;
 import com.mannschaft.app.todo.TodoScopeType;
-import com.mannschaft.app.todo.TodoStatus;
 import com.mannschaft.app.todo.dto.TodoStatusChangeRequest;
-import com.mannschaft.app.todo.entity.TodoEntity;
-import com.mannschaft.app.todo.repository.TodoRepository;
 import com.mannschaft.app.todo.service.TodoService;
 import com.mannschaft.app.todo.service.TodoStatusService;
 import org.junit.jupiter.api.Disabled;
@@ -90,7 +88,7 @@ class ActionMemoServiceCoreTest {
     private ActionMemoTagLinkRepository tagLinkRepository;
 
     @Mock
-    private TodoRepository todoRepository;
+    private TodoAccessGuard todoAccessGuard;
 
     @Mock
     private TimelinePostRepository timelinePostRepository;
@@ -111,9 +109,6 @@ class ActionMemoServiceCoreTest {
     private TodoStatusService todoStatusService;
 
     @Mock
-    private UserRoleRepository userRoleRepository;
-
-    @Mock
     private TeamRepository teamRepository;
 
     @Mock
@@ -121,6 +116,9 @@ class ActionMemoServiceCoreTest {
 
     @Mock
     private OrganizationRepository organizationRepository;
+
+    @Mock
+    private com.mannschaft.app.role.service.PermissionScopeQueryService permissionScopeQueryService;
 
     @InjectMocks
     private ActionMemoService actionMemoService;
@@ -262,18 +260,7 @@ class ActionMemoServiceCoreTest {
             given(memoRepository.countByUserIdAndMemoDateAndDeletedAtIsNull(eq(USER_ID), any()))
                     .willReturn(0L);
 
-            // 他人所有の PERSONAL TODO
-            TodoEntity otherUsersTodo = TodoEntity.builder()
-                    .scopeType(TodoScopeType.PERSONAL)
-                    .scopeId(OTHER_USER_ID)
-                    .title("他人のタスク")
-                    .status(TodoStatus.OPEN)
-                    .priority(TodoPriority.MEDIUM)
-                    .createdBy(OTHER_USER_ID)
-                    .sortOrder(0)
-                    .build();
-            given(todoRepository.findByIdAndDeletedAtIsNull(42L))
-                    .willReturn(Optional.of(otherUsersTodo));
+            given(todoAccessGuard.findAuthorized(TodoAction.VIEW, 42L, USER_ID)).willReturn(Optional.empty());
 
             assertThatThrownBy(() -> actionMemoService.createMemo(req, USER_ID))
                     .isInstanceOf(BusinessException.class)
@@ -282,8 +269,8 @@ class ActionMemoServiceCoreTest {
         }
 
         @Test
-        @DisplayName("スコープ違反 TODO 紐付け: 自分の TEAM TODO も 404")
-        void create_failsWithOwnTeamTodo() {
+        @DisplayName("組織の TODO は見られる人でも行動メモに紐付けられない（404）")
+        void create_failsWithOrganizationTodo() {
             CreateActionMemoRequest req = new CreateActionMemoRequest();
             req.setContent("メモ");
             req.setRelatedTodoId(42L);
@@ -291,17 +278,8 @@ class ActionMemoServiceCoreTest {
             given(memoRepository.countByUserIdAndMemoDateAndDeletedAtIsNull(eq(USER_ID), any()))
                     .willReturn(0L);
 
-            TodoEntity teamTodo = TodoEntity.builder()
-                    .scopeType(TodoScopeType.TEAM)
-                    .scopeId(500L)
-                    .title("チームタスク")
-                    .status(TodoStatus.OPEN)
-                    .priority(TodoPriority.MEDIUM)
-                    .createdBy(USER_ID)
-                    .sortOrder(0)
-                    .build();
-            given(todoRepository.findByIdAndDeletedAtIsNull(42L))
-                    .willReturn(Optional.of(teamTodo));
+            given(todoAccessGuard.findAuthorized(TodoAction.VIEW, 42L, USER_ID)).willReturn(Optional.of(
+                    new AuthorizedTodo(42L, TodoScopeType.ORGANIZATION, 500L)));
 
             assertThatThrownBy(() -> actionMemoService.createMemo(req, USER_ID))
                     .isInstanceOf(BusinessException.class)

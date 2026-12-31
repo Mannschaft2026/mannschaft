@@ -102,7 +102,7 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
     /** 経路 E（記事 ID を受ける書込系。チーム・組織スコープ共通の {@code /blog/posts/{id}} 配下）。 */
     enum Op {
         PUT(200), DELETE(204), PUBLISH(200), AUTO_SAVE(200), DUPLICATE(201), RESTORE(200),
-        PREVIEW_TOKEN_ISSUE(200), PREVIEW_TOKEN_REVOKE(204);
+        PREVIEW_TOKEN_ISSUE(200), PREVIEW_TOKEN_REVOKE(200);
 
         final int success;
 

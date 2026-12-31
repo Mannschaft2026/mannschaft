@@ -8,6 +8,8 @@ import { GATE_ROUTE_MAP } from '~/constants/featureGates'
 
 // 陣 A4-7 T5（CMP-261217-2355。AC-10）: 使い方と上限のガイドは、閉鎖中・未取得・取得失敗では
 // 有料の札・有料の Q&A を出さず、範囲外の語を含む文言は `*_closed` に差し替える。
+// 陣 A4-7 T15（マスター裁可 2026-12-30「どちらも閉鎖中は隠す」）: 同じ条件で容量（ストレージ）の問い・導線・Q&A を出さず、
+// 使用量 API も呼ばない。
 const h = vi.hoisted(() => ({ catalog: vi.fn(), storage: vi.fn(), anonymous: vi.fn().mockResolvedValue([]) }))
 mockNuxtImport('useAdminDashboardApi', () => () => ({ getModuleCatalogWithView: h.catalog }))
 mockNuxtImport('useStorageUsageApi', () => () => ({ getMyStorageUsage: h.storage }))
@@ -18,6 +20,8 @@ mockNuxtImport('useFeatureFlagsApi', () => () => ({
 
 const PAID_TAG = '有料プランが必要'
 const FORBIDDEN = /試合|ファイル|有料|プラン|料金|契約/
+/** 容量（ストレージ）は範囲内の機能も使うが、閉鎖中のガイドでは触れない（陣 A4-7 T15。マスター裁可 2026-12-30）。 */
+const STORAGE_WORDS = /ストレージ|容量/
 
 type State = 'closed' | 'unknown' | 'failed' | 'open'
 
@@ -101,13 +105,27 @@ describe('ScopeGuideContent の閉鎖（AC-10）', () => {
     expect(text).not.toContain('有料になるのはどんなときですか')
     expect(wrapper.find('a[href^="/billing/plans"]').exists()).toBe(false)
     expect(text).not.toMatch(FORBIDDEN)
-    // 容量の Q&A と導線は残す
-    expect(text).toContain('ストレージの上限は？')
-    expect(wrapper.find('a[href="/settings/storage"]').exists()).toBe(true)
-    expect(text).toContain('機能数とストレージ')
+    // 容量の問いと「使用量を確認」の導線は出さず、使用量 API も呼ばない（陣 A4-7 T15。マスター裁可 2026-12-30）
+    expect(text).not.toContain('ストレージの上限は？')
+    expect(wrapper.find('a[href="/settings/storage"]').exists()).toBe(false)
+    expect(h.storage).not.toHaveBeenCalled()
+    expect(text).not.toMatch(STORAGE_WORDS)
+    // 選択式の機能の数の問いは残す
+    expect(text).toContain('使える機能の数')
+    expect(text).toContain('選択式の機能はいくつ使えますか？')
     expect(text).toContain('新たに有効化できる選択式機能は最大 10 個です')
-    if (!withStorage) expect(text).toContain('容量枠は管理設定によって変わります。')
-    else expect(text).toContain('利用できる容量枠は')
+  })
+
+  it.each<State>(['closed', 'unknown', 'failed'])('%s の組織では容量の Q&A（チームとストレージ容量は共通ですか？）を出さない', async (state) => {
+    await setState(state)
+    const wrapper = await mountGuide('organization', true)
+    const text = wrapper.text()
+    expect(text).not.toContain('チームとストレージ容量は共通ですか？')
+    expect(text).not.toMatch(STORAGE_WORDS)
+    // ほかの Q&A は残る
+    expect(text).toContain('組織の機能を有効にするのは誰ですか？')
+    expect(text).toContain('メンバーの管理権限はどう決まりますか？')
+    expect(h.storage).not.toHaveBeenCalled()
   })
 
   it('閉鎖中は機能数の上限が取れないときも閉鎖用の文言にする', async () => {
@@ -131,6 +149,21 @@ describe('ScopeGuideContent の閉鎖（AC-10）', () => {
     expect(text).toContain('予定、試合、タスク、資料')
     expect(text).toContain('予定・ファイル・投稿の操作')
     expect(text).toContain('容量枠は契約内容や管理設定によって変わります。')
+    // 開放中は容量の問いと導線を従来どおり出し、使用量を 1 回取る
+    expect(text).toContain('ストレージの上限は？')
+    expect(wrapper.find('a[href="/settings/storage"]').exists()).toBe(true)
+    expect(h.storage).toHaveBeenCalledTimes(1)
+  })
+
+  it('開放中は取得した使用量を出し、組織では容量の Q&A も出す', async () => {
+    await setState('open')
+    h.anonymous.mockResolvedValue(publicFlag(true))
+    h.catalog.mockResolvedValue(catalogResponse('OPEN'))
+    const wrapper = await mountGuide('organization', true)
+    const text = wrapper.text()
+    expect(text).toContain('プランに含まれる容量は 100 B')
+    expect(text).toContain('チームとストレージ容量は共通ですか？')
+    expect(h.storage).toHaveBeenCalledTimes(1)
   })
 
   it('閉鎖状態が後から開放に確定すると追従する', async () => {
@@ -141,6 +174,51 @@ describe('ScopeGuideContent の閉鎖（AC-10）', () => {
     useFeatureFlagStore().closureState = 'open'
     await flushPromises()
     expect(wrapper.text()).toContain('有料になるのはどんなときですか')
+  })
+
+  it('未取得のあいだは使用量を取らず、開放に確定したら 1 回取って容量の問いを出す', async () => {
+    await setState('unknown')
+    const wrapper = await mountGuide('team', true)
+    expect(h.storage).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('ストレージの上限は？')
+    h.catalog.mockResolvedValue(catalogResponse('OPEN'))
+    useFeatureFlagStore().closureState = 'open'
+    await flushPromises()
+    expect(h.storage).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('ストレージの上限は？')
+    expect(wrapper.text()).toContain('プランに含まれる容量は 100 B')
+  })
+
+  it('開放から閉鎖に変わったら容量の問いと取得済みの使用量を消す', async () => {
+    await setState('open')
+    h.anonymous.mockResolvedValue(publicFlag(true))
+    h.catalog.mockResolvedValue(catalogResponse('OPEN'))
+    const wrapper = await mountGuide('team', true)
+    expect(wrapper.text()).toContain('プランに含まれる容量は 100 B')
+    h.catalog.mockResolvedValue(catalogResponse('CLOSED'))
+    useFeatureFlagStore().closureState = 'closed'
+    await flushPromises()
+    expect(wrapper.text()).not.toMatch(STORAGE_WORDS)
+    expect(wrapper.find('a[href="/settings/storage"]').exists()).toBe(false)
+    expect(h.storage).toHaveBeenCalledTimes(1)
+  })
+
+  it('閉鎖に変わる前に出した使用量の要求の応答が後から届いても、容量を出さない', async () => {
+    await setState('open')
+    h.anonymous.mockResolvedValue(publicFlag(true))
+    h.catalog.mockResolvedValue(catalogResponse('OPEN'))
+    let finish!: (value: unknown) => void
+    h.storage.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    // 1 回目の要求だけ保留にする（mountGuide の既定の応答より先に使われる）
+    const wrapper = await mountGuide('team', true)
+    expect(h.storage).toHaveBeenCalledTimes(1)
+    h.catalog.mockResolvedValue(catalogResponse('CLOSED'))
+    useFeatureFlagStore().closureState = 'closed'
+    await flushPromises()
+    finish([{ scopeType: 'TEAM', scopeId: 1, scopeName: 'x', slug: 'a', usedBytes: 80, fileCount: 1, includedBytes: 100, maxBytes: 100, usagePercent: 80 }])
+    await flushPromises()
+    expect(wrapper.text()).not.toMatch(STORAGE_WORDS)
+    wrapper.unmount()
   })
 })
 
@@ -218,8 +296,9 @@ describe('ScopeGuideContent の案内の開放判定（AC-10）', () => {
     expect(text).not.toContain('有料になるのはどんなときですか')
     expect(wrapper.find('a[href^="/billing/plans"]').exists()).toBe(false)
     expect(text).not.toMatch(FORBIDDEN)
-    expect(text).toContain('機能数とストレージ')
-    expect(text).toContain('利用できる容量枠は')
+    expect(text).toContain('使える機能の数')
+    expect(text).not.toMatch(STORAGE_WORDS)
+    expect(h.storage).not.toHaveBeenCalled()
     expect(text).toContain('チームでは日々の予定やタスクなど')
   }
 

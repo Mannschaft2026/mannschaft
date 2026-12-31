@@ -1,0 +1,233 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261228-0832",
+  "scope": "app",
+  "implementation": {
+    "pr": 6836,
+    "sha": "c16a2a7a452dc6aeff4918fb7135d9bf32c32c69"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "詳細は、公開範囲4種と4ロールの組み合わせが F09.13 §5.5 の表どおりになる（組織は代表の組み合わせ）",
+      "tests": [
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC1_チームの詳細は表どおり",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC1_組織の詳細も表どおり",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "実機 結果2・結果5",
+          "evidence": "docs/evidence/CMP-261228-0832-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "閲覧できない詳細の応答は、存在しない ID の応答と同一で、件名・説明・経緯を含まない",
+      "tests": [
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC2_不可視の詳細は不在と同一",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "実機 結果1",
+          "evidence": "docs/evidence/CMP-261228-0832-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "一覧の data・meta.total・totalPages は、見えるものだけになる",
+      "tests": [
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC3_チームの一覧は可視だけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC3_組織の一覧も可視だけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "実機 結果3",
+          "evidence": "docs/evidence/CMP-261228-0832-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "見えないものが混ざってもページが欠けず、見えるものが1回ずつ出る。0件なら空と 200",
+      "tests": [
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC4_全ページで重複も欠落もない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC4_可視0件は空",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC4_0件は空",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "絞り込み（複数同時も）を付けたときの件数が、条件に合う見えるものの件数になる",
+      "tests": [
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC5_絞り込みと件数が一致",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "閲覧できない単票出力は存在しない ID と同一の 404、見えるものは従来どおり出力できる",
+      "tests": [
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC6_不可視は不在と同一",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC6_可視は従来どおり",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "実機 結果4",
+          "evidence": "docs/evidence/CMP-261228-0832-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "部外者・権限の無いメンバーには、ID の実在に関わらず同じ応答を返す",
+      "tests": [
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC7_実在に関わらず同じ応答",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC7_SYSTEM_ADMINの読み取りも実在を漏らさない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "実機 結果7",
+          "evidence": "docs/evidence/CMP-261228-0832-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "カテゴリ候補に、見えないパッケージのカテゴリも件数も出ない",
+      "tests": [
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC8_候補は可視だけで数える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC8_可視0件は空",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "実機 結果4",
+          "evidence": "docs/evidence/CMP-261228-0832-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "タイムライン・ガント・一覧出力に見えないものが出ず、出力の件数上限は見えるものだけで数える",
+      "tests": [
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC9_不可視は出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC9_出力の上限は可視だけで数える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "見える場合の金額の伏せ方と、管理者の作成・更新・状態変更・削除は従来どおり",
+      "tests": [
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC10_金額のマスク",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC10_管理者の変更系",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "PropertyWorkPackageVisibilityIT AC10_管理者の不在IDは404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackageVisibilityIT.java"
+        },
+        {
+          "name": "実機 結果2・結果6",
+          "evidence": "docs/evidence/CMP-261228-0832-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "インシデントの確認で自動作成された管理者限定のパッケージは、一般メンバーとサポーターが詳細の URL を直打ちしても内容が出ない",
+      "tests": [
+        {
+          "name": "実機 結果1",
+          "evidence": "docs/evidence/CMP-261228-0832-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52747257253
+    },
+    {
+      "runId": 52747257105
+    },
+    {
+      "runId": 52747257040
+    },
+    {
+      "runId": 52747257143
+    },
+    {
+      "runId": 52747257211
+    },
+    {
+      "runId": 52747257004
+    },
+    {
+      "runId": 52747257066
+    },
+    {
+      "runId": 52747257074
+    },
+    {
+      "runId": 52747257200
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-0832-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-0832-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-0832-exploratory.md"
+    }
+  },
+  "regressions": []
+}

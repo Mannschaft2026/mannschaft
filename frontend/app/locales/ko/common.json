@@ -1224,6 +1224,7 @@
       "description_placeholder": "세부 내용이나 보충 설명",
       "scope_label": "공유 대상",
       "scope_personal": "개인",
+      "scope_reselect": "이 공유 대상에는 TODO를 만들 수 없습니다. 공유 대상을 다시 선택해 주세요",
       "priority_label": "우선순위",
       "start_date_label": "시작일（선택사항）",
       "due_date_label": "마감일（선택사항）",
@@ -1231,6 +1232,8 @@
       "cancel_button": "취소",
       "draft_restored": "임시 저장 내용을 복원했습니다",
       "create_success": "TODO를 만들었습니다",
+      "create_success_in": "“{name}”에 TODO를 만들었습니다",
+      "open_scope_list": "TODO 목록 열기",
       "create_failed": "만들기에 실패했습니다"
     }
   },
@@ -2022,6 +2025,7 @@
       "milestoneLocked": "마일스톤이 잠긴 할 일은 넘길 수 없습니다",
       "validation": "입력 내용에 문제가 있습니다",
       "notFound": "할 일을 찾을 수 없습니다（삭제되었거나 권한이 없을 수 있습니다）",
+      "forbidden": "할 일을 넘길 수 없습니다（권한이 없거나 소속이 변경되었을 수 있습니다）",
       "generic": "할 일 넘기기에 실패했습니다"
     },
     "timeline": {
@@ -2176,7 +2180,7 @@
       "join_request_applied": "가입 신청을 보냈습니다",
       "follow_fetch_error": "팔로우 상태를 가져올 수 없습니다",
       "follow_permission_sync_error_title": "권한 정보 갱신에 실패했습니다",
-      "follow_permission_sync_error_body": "팔로우 해제는 완료되었지만 권한 정보 재취득에 실패했습니다. 다시 시도해 주세요."
+      "follow_permission_sync_error_body": "변경은 완료되었지만 권한 정보를 갱신하지 못했습니다. 다시 시도해 주세요."
     },
     "unsavedChanges": {
       "title": "저장되지 않은 변경 사항",
@@ -2764,6 +2768,7 @@
     "regionCode": {
       "label": "소재지(도도부현・시구정촌)",
       "help": "도도부현과 시구정촌을 선택하면 지역 검색과 모집 게시의 초기값으로 사용됩니다.",
+      "help_closed": "도도부현과 시구정촌을 선택하면 지역 검색에 사용됩니다.",
       "prefecture": "도도부현",
       "city": "시구정촌",
       "prefecturePlaceholder": "도도부현 선택",

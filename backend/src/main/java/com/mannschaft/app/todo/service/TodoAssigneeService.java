@@ -1,5 +1,6 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.todo.TodoErrorCode;
@@ -9,6 +10,7 @@ import com.mannschaft.app.todo.entity.TodoAssigneeEntity;
 import com.mannschaft.app.todo.entity.TodoEntity;
 import com.mannschaft.app.todo.repository.TodoAssigneeRepository;
 import lombok.RequiredArgsConstructor;
+import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +25,7 @@ public class TodoAssigneeService {
     private final TodoAssigneeRepository assigneeRepository;
     private final TodoResponseConverter responseConverter;
     private final TodoService todoService;
+    private final TodoAccessGuard todoAccessGuard;
 
     /**
      * 担当者を追加する。
@@ -41,6 +44,8 @@ public class TodoAssigneeService {
         if (assigneeRepository.existsByTodoIdAndUserId(todoId, request.getUserId())) {
             throw new BusinessException(TodoErrorCode.ASSIGNEE_ALREADY_EXISTS);
         }
+        todoAccessGuard.requireAssignable(todo.getScopeType(), todo.getScopeId(),
+                List.of(request.getUserId()), TodoErrorCode.ASSIGNEE_NOT_MEMBER);
 
         TodoAssigneeEntity assignee = TodoAssigneeEntity.builder()
                 .todoId(todoId)
