@@ -54,6 +54,9 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class MilestoneNotificationListener {
 
+    /** マイページのプロジェクト一覧の画面。 */
+    private static final String MY_PROJECTS = "/my/projects";
+
     private final NotificationService notificationService;
     private final NotificationDispatchService notificationDispatchService;
     private final ProjectMilestoneRepository milestoneRepository;
@@ -219,7 +222,8 @@ public class MilestoneNotificationListener {
      * 通知タップ時の遷移先 URL を組み立てる。
      *
      * <p>TEAM / ORGANIZATION は slug ベースの URL を生成する。
-     * slug が取得できない場合（チーム/組織が論理削除済み等）は /projects/{id} にフォールバックする。</p>
+     * 個人のプロジェクトはマイページの詳細。slug が取得できない場合（解除から通知までの間にチーム/組織が
+     * 論理削除された等）は、開ける詳細ページが無いのでマイページの一覧にする。</p>
      *
      * @param project     プロジェクトエンティティ
      * @param milestoneId マイルストーン ID
@@ -233,8 +237,7 @@ public class MilestoneNotificationListener {
                 yield slug != null
                         ? String.format("/teams/%s/projects/%d?milestone=%d",
                                 slug, project.getId(), milestoneId)
-                        : String.format("/projects/%d?milestone=%d",
-                                project.getId(), milestoneId);
+                        : MY_PROJECTS;
             }
             case ORGANIZATION -> {
                 // OrganizationService 経由で slug 解決（org Entity の直接参照を排除 / ドメイン境界遵守）
@@ -242,11 +245,9 @@ public class MilestoneNotificationListener {
                 yield slug != null
                         ? String.format("/organizations/%s/projects/%d?milestone=%d",
                                 slug, project.getId(), milestoneId)
-                        : String.format("/projects/%d?milestone=%d",
-                                project.getId(), milestoneId);
+                        : MY_PROJECTS;
             }
-            case PERSONAL -> String.format("/projects/%d?milestone=%d",
-                    project.getId(), milestoneId);
+            case PERSONAL -> String.format("%s/%d?milestone=%d", MY_PROJECTS, project.getId(), milestoneId);
         };
     }
 }
