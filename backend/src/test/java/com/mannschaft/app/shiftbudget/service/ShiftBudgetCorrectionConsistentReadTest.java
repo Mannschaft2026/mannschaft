@@ -71,7 +71,7 @@ class ShiftBudgetCorrectionConsistentReadTest {
     @BeforeEach
     void setUp() {
         consistentRead = new ShiftBudgetCorrectionConsistentRead(correctionQueryService);
-        readFacade = new ShiftBudgetAllocationReadFacade(allocationService, correctionQueryService, consistentRead, scopeAccessPolicy);
+        readFacade = new ShiftBudgetAllocationReadFacade(allocationService, scopeAccessPolicy, correctionQueryService, consistentRead);
         // 訂正差額は締め・訂正の確定後に読まれる（+200 円）
         given(correctionQueryService.correctionDeltas(any())).willReturn(
                 Map.of(ALLOCATION_ID, new ShiftBudgetCorrectionDelta(new BigDecimal("200"), new BigDecimal("200.00"))));
