@@ -313,6 +313,8 @@
 文言	proxy.scope.shift_request	シフト	3	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
 文言	reservation.tab.team_page	予約	2	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
 文言	schedule.calendar_guide.detail.item_match	試合	1	要確認: 範囲内の画面に範囲外の語が出うる（閉鎖中の描画は未確認）
+文言	schedule.fieldName.scheduledAttendance	予約	1	「予約」は日時を指定した作成（範囲内の予定の予約作成）で、予約機能ではない
+文言	schedule.fieldName.scheduledSurveys	予約	1	「予約」は日時を指定した作成（範囲内の予定の予約作成）で、予約機能ではない
 文言	schedule.scheduled_attendance.label	予約	1	「予約」は日時を指定した作成（範囲内の予定の予約作成）で、予約機能ではない
 文言	schedule.scheduled_survey.label	予約	1	「予約」は日時を指定した作成（範囲内の予定の予約作成）で、予約機能ではない
 文言	schedule.scheduled_task.cancel_failed	予約	1	「予約」は日時を指定した作成（範囲内の予定の予約作成）で、予約機能ではない
