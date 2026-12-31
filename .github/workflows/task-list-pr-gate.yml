@@ -394,12 +394,33 @@ jobs:
                     });
                     core.info(`Implementation PR #${prNumber}: Task-List PR Gate failure for the CMP-ID count only is waived (${JSON.stringify(waivedTaskListGateFailure)}).`);
                   }
+                  // マスターが個別に裁可した例外（CMP-261126-2156）。証拠JSONが implementation.masterApprovedCheckWaivers を申告したときだけ、
+                  // 失敗 run・修正後の main の run（最新試行のジョブを含む）・修正PR・コミット比較を API から取得し、trusted validator で照合する。
+                  // 取得の失敗（404・権限不足・APIエラー）や照合の不一致は例外のままゲートを失敗させ、外さない。同じ実装PRを指す証拠が複数あれば、
+                  // 申告のある最初の証拠で照合し、validateEvidence が各証拠の申告と照合結果の一致を確かめる。
+                  let masterApprovedCheckWaivers = [];
+                  const declaredMasterApprovedWaivers = evidenceObjects.find(other => other.implementation?.pr === prNumber && other.implementation?.masterApprovedCheckWaivers !== undefined)?.implementation.masterApprovedCheckWaivers;
+                  if (declaredMasterApprovedWaivers !== undefined && implementationPr.merged_at) {
+                    if (typeof trustedValidator.verifyMasterApprovedCheckWaivers !== 'function') {
+                      throw new Error('The trusted validator does not support implementation.masterApprovedCheckWaivers yet.');
+                    }
+                    masterApprovedCheckWaivers = await trustedValidator.verifyMasterApprovedCheckWaivers({
+                      waivers: declaredMasterApprovedWaivers, checkRuns, repository: `${owner}/${repo}`, prNumber,
+                      headSha: implementationPr.head.sha, mergedAt: implementationPr.merged_at, implementationMergeSha: implementationPr.merge_commit_sha,
+                      getRun: async run_id => (await github.rest.actions.getWorkflowRun({ owner, repo, run_id })).data,
+                      listJobs: run_id => github.paginate(github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id, filter: 'latest', per_page: 100 }),
+                      getPull: async pull_number => (await github.rest.pulls.get({ owner, repo, pull_number })).data,
+                      compareCommits: async (base, head) => (await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead: `${base}...${head}` })).data,
+                    });
+                    core.info(`Implementation PR #${prNumber}: master-approved check waivers verified for ${masterApprovedCheckWaivers.map(waiver => `${waiver.check} (check run ${waiver.checkRunId})`).join(', ')}.`);
+                  }
                   implementations[prNumber] = {
                     repository: implementationPr.base.repo?.full_name,
                     merged: Boolean(implementationPr.merged_at),
                     sha: implementationPr.head.sha,
-                    checks: implementationPr.merged_at ? trustedValidator.summarizeImplementationChecks({ checkRuns, statuses, mergedAt: implementationPr.merged_at, waivedFailures, supersededTaskListGateChecks, waivedTaskListGateFailure }) : [],
+                    checks: implementationPr.merged_at ? trustedValidator.summarizeImplementationChecks({ checkRuns, statuses, mergedAt: implementationPr.merged_at, waivedFailures, supersededTaskListGateChecks, waivedTaskListGateFailure, masterApprovedCheckWaivers }) : [],
                     waivedTaskListGateFailure,
+                    masterApprovedCheckWaivers,
                     files: implementationFiles.map(file => ({ filename: file.filename, previous_filename: file.previous_filename, status: file.status, patch: file.patch, additions: file.additions, deletions: file.deletions })),
                   };
                 }

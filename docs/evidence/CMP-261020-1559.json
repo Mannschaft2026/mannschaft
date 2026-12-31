@@ -1,0 +1,280 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261020-1559",
+  "scope": "app",
+  "implementation": {
+    "pr": 7013,
+    "sha": "b72b44abb7d481e0d5f36b079dd91f4552cdf34d",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 52917104509,
+        "baseEvidenceRunIds": [
+          52904425177,
+          52921688618
+        ],
+        "fixPr": 6107,
+        "reason": "main の権限名訳（MANAGE_CHAT・MANAGE_TIMETABLE）の不足で permission-names-coverage.spec の6件が失敗。#6107 のマージで解消"
+      },
+      {
+        "check": "Type check",
+        "failedRunId": 52917104509,
+        "baseEvidenceRunIds": [
+          52904425177,
+          52921688618
+        ],
+        "fixPr": 6107,
+        "reason": "同じ run の Install の失敗を受けた集約ジョブ（Require all needs to succeed）の失敗。型検査の各分割は成功"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-A1",
+      "description": "PR-A: チーム側の加盟 API 8本の teamSlug が OpenAPI 上 format なしの string で、membershipId・restrictionId は変わらない",
+      "tests": [
+        {
+          "name": "ScopeIdGeneratedOpenApiContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/ScopeIdGeneratedOpenApiContractIT.java"
+        },
+        {
+          "name": "実機の /v3/api-docs 照合",
+          "evidence": "docs/evidence/CMP-261020-1559-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-A2",
+      "description": "PR-A: 生成物を Controller の反射と突き合わせ、入口106・正準型を持つ入口105・引数123・URL 展開後の変数133がすべて string であることを固定する",
+      "tests": [
+        {
+          "name": "ScopeIdGeneratedOpenApiContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/ScopeIdGeneratedOpenApiContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-A3",
+      "description": "PR-A: 非正準型のパス変数（Long・UUID・String）は生成物で元の型のまま",
+      "tests": [
+        {
+          "name": "ScopeIdGeneratedOpenApiContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/ScopeIdGeneratedOpenApiContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-A4",
+      "description": "PR-A: 旧 Customizer を戻して OpenAPI を作り直すと番人が8件を列挙して赤になる",
+      "tests": [
+        {
+          "name": "PR-A 本文の変異の記録",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7013"
+        }
+      ]
+    },
+    {
+      "id": "AC-A5",
+      "description": "PR-A: Customizer を前提にした既存の期待を、生成物の検査へ移すか理由のあるものを廃止する",
+      "tests": [
+        {
+          "name": "ScopeSlugControllerContractTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/ScopeSlugControllerContractTest.java"
+        },
+        {
+          "name": "ScheduleKeepScopeIdContractTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/schedule/ScheduleKeepScopeIdContractTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-A6",
+      "description": "PR-A: openapi.json の差分は8変数だけで、Drift Check が緑",
+      "tests": [
+        {
+          "name": "OpenAPI Drift Check（PR-A head）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52917104441"
+        },
+        {
+          "name": "実機でのパス変数の差の照合",
+          "evidence": "docs/evidence/CMP-261020-1559-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-A7",
+      "description": "PR-A: 生成型を作り直し、生成型の差分検査と型検査の各分割が成功する",
+      "tests": [
+        {
+          "name": "型定義自動生成チェック（PR-A head）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52917104438"
+        },
+        {
+          "name": "型検査の各分割の結果と、集約ジョブの失敗の理由",
+          "evidence": "docs/evidence/CMP-261020-1559-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-A8",
+      "description": "PR-A: 8入口は slug と数値 ID で同じ契約（成功・拒否・越境・不在・副作用なし）",
+      "tests": [
+        {
+          "name": "TeamScopeSlugOrIdContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/TeamScopeSlugOrIdContractIT.java"
+        },
+        {
+          "name": "変異4種と実機E2E",
+          "evidence": "docs/evidence/CMP-261020-1559-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-A9",
+      "description": "PR-A: Javadoc と openapi_json_regeneration.md を実装に合わせる",
+      "tests": [
+        {
+          "name": "openapi_json_regeneration.md",
+          "evidence": "docs/development/openapi_json_regeneration.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-C0",
+      "description": "PR-C: 発見元のころの CI ログを取得できる範囲で分類し、取得できなかった分も記録する",
+      "tests": [
+        {
+          "name": "215 run・216ジョブの分類",
+          "evidence": "docs/evidence/CMP-261020-1559-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-C1",
+      "description": "PR-C: 直す前の版を独立に50回以上（CPU 制限を含む）実行する。TabList の障害は再現しなかった",
+      "tests": [
+        {
+          "name": "直す前の版の反復（通常50回・CPU 1つ30回）",
+          "evidence": "docs/evidence/CMP-261020-1559-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-C2",
+      "description": "PR-C: 状態の待ち・ref の mock・通信の停止に直し、警告と fetch failed を0件にする。unmount と非同期の残留を確かめる",
+      "tests": [
+        {
+          "name": "join-request.spec（JR-004・JR-005 を含む）",
+          "evidence": "frontend/tests/unit/pages/villages/join-request.spec.ts"
+        },
+        {
+          "name": "PR-C",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7015"
+        }
+      ]
+    },
+    {
+      "id": "AC-C3",
+      "description": "PR-C: JR-001〜003 の既存の期待を保ったまま検査を足す",
+      "tests": [
+        {
+          "name": "JR-001〜003",
+          "evidence": "frontend/tests/unit/pages/villages/join-request.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-C4",
+      "description": "PR-C: 申請者本人の spec の検査は変えない（PR-C の変更は審査一覧の spec 1ファイルだけ）",
+      "tests": [
+        {
+          "name": "PR-C の変更ファイル",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7015/files"
+        }
+      ]
+    },
+    {
+      "id": "AC-C5",
+      "description": "PR-C: 直した版を50回以上実行して全部緑（1回目の時間切れ3回と再実施の結果を記録）",
+      "tests": [
+        {
+          "name": "直した版の反復",
+          "evidence": "docs/evidence/CMP-261020-1559-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-C6",
+      "description": "③-d: EventDetailPanel の再確認を消すと EDP-010 が赤になり、戻すと緑になる",
+      "tests": [
+        {
+          "name": "EDP-010 の変異の実測",
+          "evidence": "docs/evidence/CMP-261020-1559-real.md"
+        },
+        {
+          "name": "EventDetailPanel.spec",
+          "evidence": "frontend/tests/unit/components/schedule/EventDetailPanel.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "③-c",
+      "description": "G102 の全テストを実際に20回実行し、各回の件数と結果を記録する（中断した3回も記録）",
+      "tests": [
+        {
+          "name": "23回の試行の記録",
+          "evidence": "docs/evidence/CMP-261020-1559-real.md"
+        },
+        {
+          "name": "OrgTeamGroupAssignmentRateLimitWiringIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/organization/teamgroup/OrgTeamGroupAssignmentRateLimitWiringIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52917104426,
+      "note": "PR #7013 head b72b44ab: Backend — CI success"
+    },
+    {
+      "runId": 52917104441,
+      "note": "PR #7013 head b72b44ab: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 52917104438,
+      "note": "PR #7013 head b72b44ab: 型定義自動生成チェック success"
+    },
+    {
+      "runId": 52917104499,
+      "note": "PR #7013 head b72b44ab: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 52917104481,
+      "note": "PR #7013 head b72b44ab: Frontend — E2E success"
+    },
+    {
+      "runId": 52917104428,
+      "note": "PR #7013 head b72b44ab: PR 軽量検査 success"
+    },
+    {
+      "runId": 52917104530,
+      "note": "PR #7013 head b72b44ab: Task-List PR Gate (trigger) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7013"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261020-1559-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261020-1559-exploratory.md"
+    }
+  },
+  "regressions": []
+}

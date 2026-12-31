@@ -261,14 +261,14 @@ POST	/api/v1/chat/messages/{messageId}/pin	in	chat	ChatMessageController		7
 DELETE	/api/v1/chat/messages/{messageId}/reactions	in	chat	ChatReactionController		7
 POST	/api/v1/chat/messages/{messageId}/reactions	in	chat	ChatReactionController		7
 GET	/api/v1/chat/messages/{messageId}/thread	in	chat	ChatMessageController		7
-GET	/api/v1/circulations/{documentId}/attachments	in	circulation	CirculationAttachmentController		2
+GET	/api/v1/circulations/{documentId}/attachments	in	circulation	CirculationAttachmentController		3
 POST	/api/v1/circulations/{documentId}/attachments	in	circulation	CirculationAttachmentController		2
 POST	/api/v1/circulations/{documentId}/attachments/upload-url	in	circulation	CirculationAttachmentController		2
 DELETE	/api/v1/circulations/{documentId}/attachments/{attachmentId}	in	circulation	CirculationAttachmentController		2
-GET	/api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url	in	circulation	CirculationAttachmentController		2
+GET	/api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url	in	circulation	CirculationAttachmentController		3
 GET	/api/v1/circulations/{documentId}/comments	in	circulation	CirculationCommentController		2
 POST	/api/v1/circulations/{documentId}/comments	in	circulation	CirculationCommentController		3
-GET	/api/v1/circulations/{documentId}/recipients	in	circulation	CirculationRecipientController		2
+GET	/api/v1/circulations/{documentId}/recipients	in	circulation	CirculationRecipientController		3
 POST	/api/v1/circulations/{documentId}/recipients/{userId}/skip	in	circulation	CirculationRecipientController		2
 POST	/api/v1/circulations/{documentId}/stamp	in	circulation	CirculationStampController		3
 POST	/api/v1/circulations/{documentId}/stamp/skip	in	circulation	CirculationStampController		3
@@ -570,9 +570,9 @@ GET	/api/v1/me/org-affiliation-eligibility	in	organization	OrgAffiliationEligibi
 POST	/api/v1/organizations	in	organization	OrganizationController		7
 GET	/api/v1/organizations/search	in	organization	OrganizationController		1
 GET	/api/v1/organizations/slug-available	in	organization	OrganizationController		7
-DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		14
+DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		15
 GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		61
-PATCH	/api/v1/organizations/{slug}	in	organization	OrganizationController		15
+PATCH	/api/v1/organizations/{slug}	in	organization	OrganizationController		16
 GET	/api/v1/organizations/{slug}/ancestors	in	organization	OrganizationController		1
 GET	/api/v1/organizations/{slug}/children	in	organization	OrganizationController		3
 GET	/api/v1/organizations/{slug}/custom-fields	in	organization	OrganizationExtendedProfileController		2
@@ -688,8 +688,8 @@ POST	/api/v1/invite/invitations/{tokenId}/decline	in	role	InviteController		3
 GET	/api/v1/invite/{token}	in	role	InviteController		1
 POST	/api/v1/invite/{token}/join	in	role	InviteController		1
 GET	/api/v1/me/invitable-scopes	in	role	MeInvitableScopesController		3
-GET	/api/v1/me/organizations	in	role	MeController		34
-GET	/api/v1/me/teams	in	role	MeController		35
+GET	/api/v1/me/organizations	in	role	MeController		35
+GET	/api/v1/me/teams	in	role	MeController		36
 GET	/api/v1/organizations/{slug}/invite-reissue-requests	in	role	InviteReissueRequestController		2
 POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/decline	in	role	InviteReissueRequestController		2
 POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/reissue	in	role	InviteReissueRequestController		2
@@ -894,9 +894,9 @@ GET	/api/v1/public/teams/{slug}	in	team	PublicTeamController		1
 POST	/api/v1/teams	in	team	TeamController		7
 GET	/api/v1/teams/search	in	team	TeamController		4
 GET	/api/v1/teams/slug-available	in	team	TeamController		7
-DELETE	/api/v1/teams/{slug}	in	team	TeamController		14
+DELETE	/api/v1/teams/{slug}	in	team	TeamController		15
 GET	/api/v1/teams/{slug}	in	team	TeamController		58
-PATCH	/api/v1/teams/{slug}	in	team	TeamController		15
+PATCH	/api/v1/teams/{slug}	in	team	TeamController		16
 PATCH	/api/v1/teams/{slug}/archive	in	team	TeamController		2
 GET	/api/v1/teams/{slug}/custom-fields	in	team	TeamExtendedProfileController		2
 POST	/api/v1/teams/{slug}/custom-fields	in	team	TeamExtendedProfileController		1
@@ -1022,7 +1022,9 @@ POST	/api/v1/system-admin/affiliate-configs	out	advertising	AffiliateConfigAdmin
 DELETE	/api/v1/system-admin/affiliate-configs/{id}	out	advertising	AffiliateConfigAdminController	A4	10
 PUT	/api/v1/system-admin/affiliate-configs/{id}	out	advertising	AffiliateConfigAdminController	A4	10
 PATCH	/api/v1/system-admin/affiliate-configs/{id}/toggle	out	advertising	AffiliateConfigAdminController	A4	10
+POST	/api/v1/me/billing/checkout-sessions	out	billing	BillingCheckoutController	A3-2	1
 POST	/api/v1/me/billing/contracts	out	billing	BillingContractController	A3-2	1
+POST	/api/v1/me/billing/quotes	out	billing	BillingCheckoutController	A3-2	1
 POST	/api/v1/organizations/{orgId}/billing/contracts	out	billing	BillingContractController	A3-2	1
 GET	/api/v1/system-admin/billing/price-revisions	out	billing	PriceRevisionController	A3-2	1
 POST	/api/v1/system-admin/billing/price-revisions	out	billing	PriceRevisionController	A3-2	1
@@ -1049,7 +1051,7 @@ POST	/api/v1/admin/stripe/reconcile/{paymentId}	out	payment	AdminPaymentControll
 GET	/api/v1/system-admin/promotion-billing	out	promotion	SystemAdminBillingController	A4	10
 POST	/api/v1/teams/{teamId}/emergency-closures/{closureId}/confirm	out	reservation	TeamEmergencyClosureController	A4	1
 GET	/api/v1/teams/{teamId}/attendance/permissions	out	school	AttendancePermissionController	A4	2
-POST	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	2
+POST	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	3
 GET	/api/v1/system-admin/tournament-presets	out	tournament	SystemPresetController	A4	10
 POST	/api/v1/system-admin/tournament-presets	out	tournament	SystemPresetController	A4	10
 DELETE	/api/v1/system-admin/tournament-presets/{presetId}	out	tournament	SystemPresetController	A4	10

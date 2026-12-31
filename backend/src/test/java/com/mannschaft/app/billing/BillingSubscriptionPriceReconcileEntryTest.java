@@ -1,5 +1,8 @@
 package com.mannschaft.app.billing;
 
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.billing.invoice.BillingInvoiceProjectionService;
 import com.mannschaft.app.billing.invoice.BillingWebhookEventGate;
@@ -49,7 +52,9 @@ class BillingSubscriptionPriceReconcileEntryTest {
         var parser = new StripeBillingPayloadParser(new ObjectMapper());
         service = new BillingSubscriptionWebhookService(provider, idempotency, contracts, repository,
                 invoices, new BillingWebhookEventGate(idempotency, parser), parser, handovers,
-                recovery, confirmations, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC), events, customers, requests);
+                recovery, confirmations, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC), events, customers, requests,
+                org.mockito.Mockito.mock(com.mannschaft.app.billing.api.CampaignCheckoutService.class),
+                new TransactionTemplate(org.mockito.Mockito.mock(PlatformTransactionManager.class)));
     }
 
     @Test

@@ -30,7 +30,11 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class BillingCheckoutApplicationService {
-    public record CheckoutSessionResponse(String checkoutUrl, Instant expiresAt) { }
+    public record CheckoutSessionResponse(String checkoutUrl, Instant expiresAt, UUID campaignPurchaseId) {
+        public CheckoutSessionResponse(String checkoutUrl, Instant expiresAt) {
+            this(checkoutUrl, expiresAt, null);
+        }
+    }
 
     /** 耐久冪等性（BC-23）が本 API を識別するための HTTP method / path の正本。 */
     static final String IDEMPOTENCY_METHOD = "POST";

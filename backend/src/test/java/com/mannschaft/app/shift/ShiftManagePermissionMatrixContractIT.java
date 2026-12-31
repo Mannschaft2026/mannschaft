@@ -90,7 +90,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       MANAGE_SHIFTS 無しの DEPUTY_ADMIN にも許すかを決める（既定 OFF）。OFF なら一般メンバーと同じ。</li>
  *   <li>チームロールを持たない SYSTEM_ADMIN は操作も閲覧も拒否（docs/security/03 §3.6）。</li>
  *   <li>本人の操作（希望の更新・削除、交代のキャンセル、自分の時給の閲覧）は維持。</li>
- *   <li>秘匿は現行どおり（越境 404、同チームの権限不足 403、run 系は同チーム非管理者も 404）。</li>
+ *   <li>秘匿は現行どおり（越境 404、同チームの権限不足 403、run 系は同チーム非管理者も 404）。ただし交代の承認/却下・他人の取消
+ *       （CMP-261224-1608）と他人の希望の更新・削除（CMP-261229-1304）は、管理者の形で閲覧できない所属者にも不在と同じ 404
+ *       （403 を残すのは閲覧切替 ON の権限なし DEPUTY だけ。{@link #memberDeny(Op, Actor, boolean)}）。</li>
  * </ol>
  *
  * <p><b>切替の設定 API（仮置き。出陣で確定する）</b>: {@code PATCH /api/v1/teams/{slug}/shift-settings} の本文に
@@ -192,7 +194,8 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
         C_ASSIGNMENT_RUN_VISUAL_REVIEW('c', 404, 404),
         D_REQUEST_UPDATE_OTHERS('d', 403, 404),
         D_REQUEST_DELETE_OTHERS('d', 403, 404),
-        // CMP-261224-1608: 交代の 2 つは主体で応答が分かれる（memberDeny(Op, Actor, boolean)。ここの 403 は使わない）。
+        // CMP-261229-1304（上の 2 つ）・CMP-261224-1608（下の 2 つ）: 主体で応答が分かれる（memberDeny(Op, Actor, boolean)。
+        // ここの 403 は使わない）。
         E_SWAP_RESOLVE('e', 403, 404),
         E_SWAP_CANCEL_OTHERS('e', 403, 404),
         F_CHANGE_REQUEST_REVIEW('f', 403, 404),
@@ -226,11 +229,18 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
      * <p>CMP-261224-1608（マスター裁定 Q1 A′・Q2 a・Q4）: 交代の承認/却下・他人の取消（{@code E_SWAP_*}）は、依頼を
      * 管理者の形で閲覧できない人（一般メンバー・切替 OFF の権限なし DEPUTY・空の権限グループ・他チームでだけ権限のある DEPUTY・
      * SUPPORTER・user_roles だけの元管理者）に不在の依頼と同じ 404 を返す。403 を残すのは閲覧切替 ON の権限なし DEPUTY と、
-     * 依頼者本人の承認/却下だけ（{@code acceptedSwapId} の申請者は MEMBER）。他の EP は従来どおり {@link Op#memberDeny}。</p>
+     * 依頼者本人の承認/却下だけ（{@code acceptedSwapId} の申請者は MEMBER）。</p>
+     *
+     * <p>CMP-261229-1304（1608 に倣う）: 他人の希望の更新・削除（{@code D_REQUEST_*_OTHERS}。対象は MEMBER2 の希望）も、
+     * 他人の希望を管理者の形で閲覧できない人に不在の希望と同じ 404 を返す。403 を残すのは閲覧切替 ON の権限なし DEPUTY だけ
+     * （持ち主本人ではないので、交代の承認/却下の MEMBER のような例外は無い）。他の EP は従来どおり {@link Op#memberDeny}。</p>
      *
      * @param shiftViewToggle 閲覧切替（{@value #TOGGLE_SHIFT_VIEW}）が ON か
      */
     static int memberDeny(Op op, Actor actor, boolean shiftViewToggle) {
+        if (op == Op.D_REQUEST_UPDATE_OTHERS || op == Op.D_REQUEST_DELETE_OTHERS) {
+            return actor == Actor.DEPUTY_WITHOUT && shiftViewToggle ? 403 : 404;
+        }
         if (op != Op.E_SWAP_RESOLVE && op != Op.E_SWAP_CANCEL_OTHERS) {
             return op.memberDeny;
         }
@@ -772,7 +782,7 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
 
     @ParameterizedTest(name = "AC-10 {0}")
     @EnumSource(Op.class)
-    @DisplayName("AC-10: user_roles にだけ DEPUTY（MANAGE_SHIFTS 無し）がある所属者は拒否され、応答は 404 でなく所属者向け（run 系と、CMP-261224-1608 の交代の承認/却下・他人の取消は 404）")
+    @DisplayName("AC-10: user_roles にだけ DEPUTY（MANAGE_SHIFTS 無し）がある所属者は拒否され、応答は 404 でなく所属者向け（run 系と、CMP-261224-1608 の交代の承認/却下・他人の取消、CMP-261229-1304 の他人の希望の更新・削除は 404）")
     void AC10_userRolesのみの権限なし副管理者は所属者として拒否(Op op) throws Exception {
         String before = fingerprint();
         assertStatus(perform(Actor.USER_ROLES_ONLY_DEPUTY, request(op)), memberDeny(op, Actor.USER_ROLES_ONLY_DEPUTY, false),
@@ -794,7 +804,7 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
 
     @ParameterizedTest(name = "AC-10 退会済みADMIN {0}")
     @EnumSource(Op.class)
-    @DisplayName("AC-10: 退会済み（user_roles にだけ ADMIN が残り在籍が無い）ADMIN は管理操作を拒否され、所属者向けの応答（run 系と、CMP-261224-1608 の交代の承認/却下・他人の取消は 404）で、副作用が無い")
+    @DisplayName("AC-10: 退会済み（user_roles にだけ ADMIN が残り在籍が無い）ADMIN は管理操作を拒否され、所属者向けの応答（run 系と、CMP-261224-1608 の交代の承認/却下・他人の取消、CMP-261229-1304 の他人の希望の更新・削除は 404）で、副作用が無い")
     void AC10_退会済みADMINは管理操作を拒否(Op op) throws Exception {
         String before = fingerprint();
         assertStatus(perform(Actor.USER_ROLES_ONLY_ADMIN, request(op)), memberDeny(op, Actor.USER_ROLES_ONLY_ADMIN, false),
