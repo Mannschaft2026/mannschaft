@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 /**
  * 村寄合詳細 + 投票 Dialog — 表示専用の子コンポーネント。
  *
@@ -69,7 +70,7 @@ const emit = defineEmits<{
   releaseTodo: [todoId: string]
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 function severityForStatus(
   status: VillageMeetupStatus,
@@ -169,7 +170,7 @@ const canManageBackHalf = computed(() => props.isDetailOrganizer || props.isAdmi
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div class="flex items-center gap-2">
                 <i class="pi pi-calendar" />
-                <span>{{ c.candidateDate }}</span>
+                <span>{{ formatNumericLocalDate(c.candidateDate, locale) }}</span>
                 <span
                   class="inline-flex items-center gap-1 text-surface-600 dark:text-surface-300"
                   :class="c.candidateTime ? '' : 'italic'"

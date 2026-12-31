@@ -1,11 +1,11 @@
 /**
  * 日付だけの値（期限・活動日など）を画面の言語の書き方で出す — 実機 E2E（CMP-260905-2214）
  *
- * 対象: チームのプロジェクト一覧と年間計画。API モックなし。プロジェクトは自分で作り、最後に消す。
+ * 対象: チームのプロジェクト一覧と年間計画、システム管理の組織一覧。API モックなし。プロジェクトは自分で作り、最後に消す。
  */
 import { expect, test } from '@playwright/test'
 import { loginViaApi } from '../fixtures/auth'
-import { BE, LANGS, open, PASSWORD, shot, switchLanguage, TEAM_ADMIN, type Lang } from './helpers/admin-i18n'
+import { BE, LANGS, loginAsOperator, open, PASSWORD, shot, switchLanguage, TEAM_ADMIN, type Lang } from './helpers/admin-i18n'
 
 test.use({ storageState: { cookies: [], origins: [] }, actionTimeout: 30_000 })
 
@@ -48,6 +48,31 @@ test('プロジェクトの期限と年間計画の月が、6言語それぞれ�
     }
   } finally {
     expect((await page.request.delete(`${BE}/api/v1/teams/${team.slug}/projects/${id}`)).ok(), 'プロジェクトの後始末').toBe(true)
+    await switchLanguage(page, current, original)
+  }
+})
+
+test('システム管理の組織一覧の登録日が、6言語それぞれの書き方で出る', async ({ page }, info) => {
+  test.setTimeout(600_000)
+  await loginAsOperator(page)
+  const me = (await (await page.request.get(`${BE}/api/v1/users/me`)).json()) as { data: { locale: Lang | null } }
+  const original = me.data.locale ?? 'ja'
+  const SHAPE: Record<Lang, RegExp> = {
+    ja: /^\d{4}\/\d{2}\/\d{2}$/, en: /^\d{2}\/\d{2}\/\d{4}$/, zh: /^\d{4}\/\d{2}\/\d{2}$/,
+    ko: /^\d{4}\. \d{2}\. \d{2}\.$/, es: /^\d{2}\/\d{2}\/\d{4}$/, de: /^\d{2}\.\d{2}\.\d{4}$/,
+  }
+  let current: Lang = original
+  try {
+    for (const lang of LANGS) {
+      await switchLanguage(page, current, lang)
+      current = lang
+      await open(page, '/admin/organizations', lang)
+      const rows = page.locator('main tbody tr')
+      await expect(rows.first().getByText(SHAPE[lang])).toBeVisible({ timeout: 60_000 })
+      await expect(rows.getByText(/\d{4}-\d{2}-\d{2}/)).toHaveCount(0)
+      await shot(page, info, `organizations-${lang}`)
+    }
+  } finally {
     await switchLanguage(page, current, original)
   }
 })

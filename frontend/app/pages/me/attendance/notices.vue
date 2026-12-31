@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import { ref, onMounted } from 'vue'
 import type { FamilyAttendanceNoticeRequest, FamilyNoticeStatus } from '~/types/school'
 
@@ -9,7 +10,7 @@ definePageMeta({
 const { submitting, myNotices, historyLoading, submitNotice, loadMyNotices } =
   useFamilyAttendanceNoticeForm()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 // 対象生徒・チームは実際にはユーザーのコンテキストから取得する
 // ここではルートパラメータまたはクエリから受け取る設計とする
@@ -123,7 +124,7 @@ onMounted(async () => {
             >
               <div class="flex items-center justify-between mb-1">
                 <span class="font-medium text-surface-800 dark:text-surface-100">
-                  {{ notice.attendanceDate }}
+                  {{ formatNumericLocalDate(notice.attendanceDate, locale) }}
                   — {{ $t(`school.familyNotice.noticeType.${notice.noticeType}`) }}
                 </span>
                 <span
