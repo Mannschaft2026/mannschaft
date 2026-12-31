@@ -52,8 +52,6 @@ const FALLBACK = {
   feature_disabled_title: '現在この機能は提供していません',
   feature_disabled_description:
     'この機能は現在提供しておりません。提供を開始するまでお待ちください。',
-  maintenance_title: 'メンテナンス中です',
-  maintenance_description: '運営の操作を除き、現在サービスを利用できません。',
 } as const
 
 type FallbackKey = keyof typeof FALLBACK
@@ -67,14 +65,12 @@ const KEYS: Record<FallbackKey, string> = {
   back_home: 'error_page.back_home',
   feature_disabled_title: 'loadErrorState.states.featureDisabled.title',
   feature_disabled_description: 'loadErrorState.states.featureDisabled.message',
-  maintenance_title: 'maintenance_mode.screen.title',
-  maintenance_description: 'maintenance_mode.banner.stopped',
 }
 
-const text = (key: FallbackKey): string => {
+/** 訳を引けないときは `key` の縮退文言にする。 */
+const text = (key: FallbackKey, fullKey = KEYS[key]): string => {
   if (!translate) return FALLBACK[key]
   try {
-    const fullKey = KEYS[key]
     const value = translate(fullKey)
     return value && value !== fullKey ? value : FALLBACK[key]
   } catch {
@@ -98,12 +94,12 @@ const { status: maintenanceStatus } = useMaintenanceStatus()
 const isStopped = computed(() => !isNotFound.value && maintenanceStatus.value?.mode === 'MAINTENANCE')
 const title = computed(() => {
   if (isFeatureDisabled.value) return text('feature_disabled_title')
-  if (isStopped.value) return text('maintenance_title')
+  if (isStopped.value) return text('generic_title', 'maintenance_mode.screen.title')
   return text(isNotFound.value ? 'not_found_title' : 'generic_title')
 })
 const description = computed(() => {
   if (isFeatureDisabled.value) return text('feature_disabled_description')
-  if (isStopped.value) return text('maintenance_description')
+  if (isStopped.value) return text('generic_description', 'maintenance_mode.banner.stopped')
   return text(isNotFound.value ? 'not_found_description' : 'generic_description')
 })
 const backHome = computed(() => text('back_home'))
