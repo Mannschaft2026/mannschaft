@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261231-1431",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 7011,
+    "sha": "caafefc4006cec560f8bcbed4d1744a984933a12"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "キュー離脱を削除通知で検知し、対象ブランチの消失を確認して残った実行だけを止める。",
+      "tests": [
+        {
+          "name": "削除対象と別の枝、再作成、APIエラー、重複ID、通常監視とdry-runを検証。実APIは削除後の枝の絞り込みとdry-runのみ実施。",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/caafefc4006cec560f8bcbed4d1744a984933a12/scripts/merge-queue-sweep.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "同じPRに後続のコミットがあるときだけ旧軽量検査を打ち切る。最新の検査・秘密情報スキャン・再実行・merge_groupは維持する。",
+      "tests": [
+        {
+          "name": "一致、先行、巻き戻し、分岐、API異常と全21項目の条件を確認。実際のPRの現在のheadとその親を入力し、親のみ打ち切りとなることを読み取り専用で確認。",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/caafefc4006cec560f8bcbed4d1744a984933a12/scripts/pr-light-checks-merge-group.test.mjs"
+        },
+        {
+          "name": "関連4スイート113件、actionlint、シェル構文検査に合格。公開リポジトリの標準ランナーを維持し、既存ジョブを使用。削除時の追加確認を含む正味の短縮量は未確定。",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7011/files"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52910748681
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7011"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "GitHub Actions とその回帰試験・文書が対象で、画面やアプリの挙動を変更しない。"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "利用者向けの画面や操作導線の変更がない。"
+    }
+  },
+  "regressions": []
+}
