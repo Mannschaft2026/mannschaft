@@ -50,10 +50,12 @@ class TodoScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT 
     @Override
     protected void seed(ScopeContentFixture fx) {
         LocalDateTime now = LocalDateTime.now();
+        // サポーターに見せるのは「公開」のプロジェクトだけ（CMP-261230-1946）。非公開チームで隠れることと、公開チームで
+        // 見えることの両方を確かめるため、公開にしておく。「メンバーのみ」は ProjectAccessPolicyMatrixIT が見る
         projectId = projectRepository.save(ProjectEntity.builder().scopeType(TodoScopeType.TEAM).scopeId(fx.teamId)
                 .title("PRD3 プロジェクト").description("PR-D3（権限なしに見せてはならない）").status(ProjectStatus.ACTIVE)
                 .progressRate(BigDecimal.ZERO).totalTodos((short) 1).completedTodos((short) 0)
-                .visibility(ProjectVisibility.MEMBERS_ONLY).createdBy(fx.user(ScopeContentFixture.Actor.ADMIN))
+                .visibility(ProjectVisibility.PUBLIC).createdBy(fx.user(ScopeContentFixture.Actor.ADMIN))
                 .createdAt(now).updatedAt(now).build()).getId();
         todoId = todoRepository.save(TodoEntity.builder().scopeType(TodoScopeType.TEAM).scopeId(fx.teamId)
                 .projectId(projectId).title("PRD3 TODO").description("PR-D3 本文（権限なしに見せてはならない）")
@@ -99,7 +101,7 @@ class TodoScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT 
     }
 
     @TestFactory
-    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）の在籍サポーター: プロジェクトは従来どおり、TODO は部外者と同一応答")
+    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）の在籍サポーター: 公開のプロジェクトは見え、TODO は部外者と同一応答")
     Stream<DynamicTest> 公開チームのサポーターは従来どおり() {
         return publicTeamSupporterKeepsAccess();
     }

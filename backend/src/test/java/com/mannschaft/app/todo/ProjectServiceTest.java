@@ -17,6 +17,8 @@ import com.mannschaft.app.todo.entity.ProjectMilestoneEntity;
 import com.mannschaft.app.todo.repository.ProjectMilestoneRepository;
 import com.mannschaft.app.todo.repository.ProjectRepository;
 import com.mannschaft.app.todo.repository.TodoRepository;
+import com.mannschaft.app.todo.security.ProjectAccessGuard;
+import com.mannschaft.app.todo.security.ViewableProjectScopes;
 import com.mannschaft.app.todo.service.ProjectListLookupLoader;
 import com.mannschaft.app.todo.service.ProjectService;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,6 +39,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -73,7 +76,7 @@ class ProjectServiceTest {
     private com.mannschaft.app.auth.service.AuditLogService auditLogService;
 
     @Mock
-    private com.mannschaft.app.membership.service.MembershipService membershipService;
+    private ProjectAccessGuard projectAccessGuard;
 
     @Mock
     private com.mannschaft.app.team.service.TeamService teamService;
@@ -105,6 +108,11 @@ class ProjectServiceTest {
     private static final Long USER_ID = 100L;
     private static final Long MILESTONE_ID = 50L;
     private static final TodoScopeType SCOPE_TYPE = TodoScopeType.TEAM;
+
+    /** 正式メンバー以上として入っている所だけを持つ利用者。 */
+    private static ViewableProjectScopes regularIn(Long... scopeIds) {
+        return new ViewableProjectScopes(Set.of(scopeIds), Set.of(), Set.of(ProjectVisibility.PUBLIC));
+    }
 
     private ProjectEntity createActiveProject() {
         return ProjectEntity.builder()
@@ -169,15 +177,16 @@ class ProjectServiceTest {
             // Given
             ProjectEntity project = createActiveProject().toBuilder().id(PROJECT_ID).build();
             Page<ProjectEntity> page = new PageImpl<>(List.of(project));
-            given(projectRepository.findByScopeTypeAndScopeIdAndStatusAndDeletedAtIsNull(
-                    eq(SCOPE_TYPE), eq(SCOPE_ID), eq(ProjectStatus.ACTIVE), any(Pageable.class)))
+            given(projectRepository.findByScopeTypeAndScopeIdAndStatusAndVisibilityInAndDeletedAtIsNull(
+                    eq(SCOPE_TYPE), eq(SCOPE_ID), eq(ProjectStatus.ACTIVE), eq(Set.of(ProjectVisibility.PUBLIC)),
+                    any(Pageable.class)))
                     .willReturn(page);
             given(milestoneRepository.countSummaryByProjectIds(any()))
                     .willReturn(List.<Object[]>of(new Object[]{PROJECT_ID, 2L, 1L}));
 
             // When
             PagedResponse<ProjectResponse> response = projectService.listProjects(
-                    SCOPE_TYPE, SCOPE_ID, ProjectStatus.ACTIVE, 0, 20);
+                    SCOPE_TYPE, SCOPE_ID, ProjectStatus.ACTIVE, Set.of(ProjectVisibility.PUBLIC), 0, 20);
 
             // Then
             assertThat(response.getData()).hasSize(1);
@@ -898,13 +907,14 @@ class ProjectServiceTest {
         @DisplayName("AC-2: 複数チーム所属_所属teamId集合で集約クエリが呼ばれ全projが返る")
         void AC2_複数チーム所属_集約クエリのscopeId集合で全proj返却() {
             // Given: TEAM_A / TEAM_B の 2 チームに所属
-            given(membershipService.getActiveTeamIdsByUser(USER_ID))
-                    .willReturn(List.of(TEAM_A, TEAM_B));
+            given(projectAccessGuard.findViewableScopes(TodoScopeType.TEAM, USER_ID))
+                    .willReturn(regularIn(TEAM_A, TEAM_B));
             Page<ProjectEntity> page = new PageImpl<>(List.of(
                     teamProject(TEAM_A, "Aプロジェクト"),
                     teamProject(TEAM_B, "Bプロジェクト")));
-            given(projectRepository.findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.TEAM), anyCollection(), eq(ProjectStatus.ACTIVE), any(Pageable.class)))
+            given(projectRepository.findViewableAcrossScopes(
+                    eq(TodoScopeType.TEAM), eq(ProjectStatus.ACTIVE), anyCollection(),
+                    anyCollection(), anyCollection(), any(Pageable.class)))
                     .willReturn(page);
             given(teamService.getNamesByIds(anyCollection()))
                     .willReturn(Map.of(TEAM_A, "チームA", TEAM_B, "チームB"));
@@ -920,9 +930,9 @@ class ProjectServiceTest {
             @SuppressWarnings("unchecked")
             ArgumentCaptor<java.util.Collection<Long>> scopeIdsCaptor =
                     ArgumentCaptor.forClass(java.util.Collection.class);
-            verify(projectRepository).findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.TEAM), scopeIdsCaptor.capture(),
-                    eq(ProjectStatus.ACTIVE), any(Pageable.class));
+            verify(projectRepository).findViewableAcrossScopes(
+                    eq(TodoScopeType.TEAM), eq(ProjectStatus.ACTIVE), scopeIdsCaptor.capture(),
+                    anyCollection(), anyCollection(), any(Pageable.class));
             assertThat(scopeIdsCaptor.getValue()).containsExactlyInAnyOrder(TEAM_A, TEAM_B);
             assertThat(response.getData()).hasSize(2);
             assertThat(response.getData()).extracting(
@@ -933,10 +943,11 @@ class ProjectServiceTest {
         @Test
         @DisplayName("AC-3: 各レスポンスにteamId/teamName/teamSlugが正しく付与される")
         void AC3_teamId_teamName_teamSlugが付与される() {
-            given(membershipService.getActiveTeamIdsByUser(USER_ID))
-                    .willReturn(List.of(TEAM_A, TEAM_B));
-            given(projectRepository.findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.TEAM), anyCollection(), eq(ProjectStatus.ACTIVE), any(Pageable.class)))
+            given(projectAccessGuard.findViewableScopes(TodoScopeType.TEAM, USER_ID))
+                    .willReturn(regularIn(TEAM_A, TEAM_B));
+            given(projectRepository.findViewableAcrossScopes(
+                    eq(TodoScopeType.TEAM), eq(ProjectStatus.ACTIVE), anyCollection(),
+                    anyCollection(), anyCollection(), any(Pageable.class)))
                     .willReturn(new PageImpl<>(List.of(
                             teamProject(TEAM_A, "Aプロジェクト"),
                             teamProject(TEAM_B, "Bプロジェクト"))));
@@ -957,13 +968,14 @@ class ProjectServiceTest {
         }
 
         @Test
-        @DisplayName("AC-4: membershipが返さないチームのprojは含まれない（scopeIds集合に無い）")
+        @DisplayName("AC-4: 見られる所に無いチームのprojは含まれない（scopeIds集合に無い）")
         void AC4_所属外チームのscopeIdは集約クエリに渡らない() {
             // Given: 所属は TEAM_A のみ（TEAM_C には未所属）
-            given(membershipService.getActiveTeamIdsByUser(USER_ID))
-                    .willReturn(List.of(TEAM_A));
-            given(projectRepository.findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.TEAM), anyCollection(), eq(ProjectStatus.ACTIVE), any(Pageable.class)))
+            given(projectAccessGuard.findViewableScopes(TodoScopeType.TEAM, USER_ID))
+                    .willReturn(regularIn(TEAM_A));
+            given(projectRepository.findViewableAcrossScopes(
+                    eq(TodoScopeType.TEAM), eq(ProjectStatus.ACTIVE), anyCollection(),
+                    anyCollection(), anyCollection(), any(Pageable.class)))
                     .willReturn(new PageImpl<>(List.of(teamProject(TEAM_A, "Aプロジェクト"))));
             given(teamService.getNamesByIds(anyCollection())).willReturn(Map.of(TEAM_A, "チームA"));
             given(teamService.getSlugsByIds(anyCollection())).willReturn(Map.of(TEAM_A, "team-a"));
@@ -975,22 +987,23 @@ class ProjectServiceTest {
             @SuppressWarnings("unchecked")
             ArgumentCaptor<java.util.Collection<Long>> scopeIdsCaptor =
                     ArgumentCaptor.forClass(java.util.Collection.class);
-            verify(projectRepository).findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.TEAM), scopeIdsCaptor.capture(),
-                    eq(ProjectStatus.ACTIVE), any(Pageable.class));
+            verify(projectRepository).findViewableAcrossScopes(
+                    eq(TodoScopeType.TEAM), eq(ProjectStatus.ACTIVE), scopeIdsCaptor.capture(),
+                    anyCollection(), anyCollection(), any(Pageable.class));
             assertThat(scopeIdsCaptor.getValue()).containsExactly(TEAM_A);
             assertThat(scopeIdsCaptor.getValue()).doesNotContain(TEAM_C_NOT_JOINED);
         }
 
         @Test
-        @DisplayName("AC-5: 非アクティブ/退会チームはgetActiveTeamIdsByUserが返さず除外される")
+        @DisplayName("AC-5: 非アクティブ/退会チームは見られる所に入らず除外される")
         void AC5_非アクティブ所属は集約対象に含まれない() {
-            // Given: getActiveTeamIdsByUser は active な TEAM_A のみ返す
-            //        （退会済み TEAM_B は MembershipService が left_at IS NOT NULL で除外する前提）
-            given(membershipService.getActiveTeamIdsByUser(USER_ID))
-                    .willReturn(List.of(TEAM_A));
-            given(projectRepository.findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.TEAM), anyCollection(), eq(ProjectStatus.ACTIVE), any(Pageable.class)))
+            // Given: findViewableScopes は在籍中の TEAM_A のみ返す
+            //        （退会済み TEAM_B は 在籍が無いので入らない。実 DB では ProjectAccessPolicyMatrixIT が確かめる）
+            given(projectAccessGuard.findViewableScopes(TodoScopeType.TEAM, USER_ID))
+                    .willReturn(regularIn(TEAM_A));
+            given(projectRepository.findViewableAcrossScopes(
+                    eq(TodoScopeType.TEAM), eq(ProjectStatus.ACTIVE), anyCollection(),
+                    anyCollection(), anyCollection(), any(Pageable.class)))
                     .willReturn(new PageImpl<>(List.of(teamProject(TEAM_A, "Aプロジェクト"))));
             given(teamService.getNamesByIds(anyCollection())).willReturn(Map.of(TEAM_A, "チームA"));
             given(teamService.getSlugsByIds(anyCollection())).willReturn(Map.of(TEAM_A, "team-a"));
@@ -1001,9 +1014,9 @@ class ProjectServiceTest {
             @SuppressWarnings("unchecked")
             ArgumentCaptor<java.util.Collection<Long>> scopeIdsCaptor =
                     ArgumentCaptor.forClass(java.util.Collection.class);
-            verify(projectRepository).findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.TEAM), scopeIdsCaptor.capture(),
-                    eq(ProjectStatus.ACTIVE), any(Pageable.class));
+            verify(projectRepository).findViewableAcrossScopes(
+                    eq(TodoScopeType.TEAM), eq(ProjectStatus.ACTIVE), scopeIdsCaptor.capture(),
+                    anyCollection(), anyCollection(), any(Pageable.class));
             assertThat(scopeIdsCaptor.getValue()).containsExactly(TEAM_A);
             assertThat(scopeIdsCaptor.getValue()).doesNotContain(TEAM_B);
         }
@@ -1011,10 +1024,11 @@ class ProjectServiceTest {
         @Test
         @DisplayName("AC-6: status引数がfindBy...Statusに渡る（COMPLETED指定）")
         void AC6_status引数が集約クエリに渡る() {
-            given(membershipService.getActiveTeamIdsByUser(USER_ID))
-                    .willReturn(List.of(TEAM_A));
-            given(projectRepository.findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.TEAM), anyCollection(), eq(ProjectStatus.COMPLETED), any(Pageable.class)))
+            given(projectAccessGuard.findViewableScopes(TodoScopeType.TEAM, USER_ID))
+                    .willReturn(regularIn(TEAM_A));
+            given(projectRepository.findViewableAcrossScopes(
+                    eq(TodoScopeType.TEAM), eq(ProjectStatus.COMPLETED), anyCollection(),
+                    anyCollection(), anyCollection(), any(Pageable.class)))
                     .willReturn(new PageImpl<>(List.of()));
             lenient().when(teamService.getNamesByIds(anyCollection())).thenReturn(Map.of());
             lenient().when(teamService.getSlugsByIds(anyCollection())).thenReturn(Map.of());
@@ -1023,36 +1037,51 @@ class ProjectServiceTest {
             projectService.listTeamProjectsForUser(USER_ID, ProjectStatus.COMPLETED, 0, 20);
 
             // Then: status=COMPLETED が集約クエリに渡る
-            verify(projectRepository).findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.TEAM), anyCollection(),
-                    eq(ProjectStatus.COMPLETED), any(Pageable.class));
+            verify(projectRepository).findViewableAcrossScopes(
+                    eq(TodoScopeType.TEAM), eq(ProjectStatus.COMPLETED), anyCollection(),
+                    anyCollection(), anyCollection(), any(Pageable.class));
         }
 
         @Test
-        @DisplayName("AC-7: 所属0（membershipが空）→所属解決のみ実施し集約クエリは呼ばず空リスト")
+        @DisplayName("サポーターのチームは、正式メンバーのチームと分けて、見られる公開範囲ごと検索条件に渡る")
+        void サポーターのチームは公開範囲を検索条件に渡す() {
+            given(projectAccessGuard.findViewableScopes(TodoScopeType.TEAM, USER_ID)).willReturn(new ViewableProjectScopes(
+                    Set.of(TEAM_A), Set.of(TEAM_B), Set.of(ProjectVisibility.PUBLIC)));
+            given(projectRepository.findViewableAcrossScopes(any(), any(), anyCollection(), anyCollection(),
+                    anyCollection(), any(Pageable.class))).willReturn(new PageImpl<>(List.of()));
+
+            projectService.listTeamProjectsForUser(USER_ID, ProjectStatus.ACTIVE, 0, 20);
+
+            verify(projectRepository).findViewableAcrossScopes(eq(TodoScopeType.TEAM), eq(ProjectStatus.ACTIVE),
+                    eq(Set.of(TEAM_A)), eq(Set.of(TEAM_B)), eq(Set.of(ProjectVisibility.PUBLIC)), any(Pageable.class));
+        }
+
+        @Test
+        @DisplayName("AC-7: 所属0（見られる所が空）→所属解決のみ実施し集約クエリは呼ばず空リスト")
         void AC7_所属0_集約クエリを呼ばず空リスト() {
-            given(membershipService.getActiveTeamIdsByUser(USER_ID))
-                    .willReturn(List.of());
+            given(projectAccessGuard.findViewableScopes(TodoScopeType.TEAM, USER_ID))
+                    .willReturn(regularIn());
 
             PagedResponse<com.mannschaft.app.todo.dto.TeamProjectSummaryResponse> response =
                     projectService.listTeamProjectsForUser(USER_ID, ProjectStatus.ACTIVE, 0, 20);
 
-            // Then: 所属解決（getActiveTeamIdsByUser）は実施するが、
+            // Then: 見られる所の解決（findViewableScopes）は実施するが、
             //       teamIds が空なので集約クエリは 1 度も呼ばず、空リストを返す。
-            verify(membershipService).getActiveTeamIdsByUser(USER_ID);
+            verify(projectAccessGuard).findViewableScopes(TodoScopeType.TEAM, USER_ID);
             verify(projectRepository, org.mockito.Mockito.never())
-                    .findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                            any(), anyCollection(), any(), any(Pageable.class));
+                    .findViewableAcrossScopes(
+                            any(), any(), anyCollection(), anyCollection(), anyCollection(), any(Pageable.class));
             assertThat(response.getData()).isEmpty();
         }
 
         @Test
         @DisplayName("AC-8: teamName/slug解決はgetNamesByIds/getSlugsByIdsを各1回だけ呼ぶ（N+1でない）")
         void AC8_名前slug解決はバッチで各1回() {
-            given(membershipService.getActiveTeamIdsByUser(USER_ID))
-                    .willReturn(List.of(TEAM_A, TEAM_B));
-            given(projectRepository.findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.TEAM), anyCollection(), eq(ProjectStatus.ACTIVE), any(Pageable.class)))
+            given(projectAccessGuard.findViewableScopes(TodoScopeType.TEAM, USER_ID))
+                    .willReturn(regularIn(TEAM_A, TEAM_B));
+            given(projectRepository.findViewableAcrossScopes(
+                    eq(TodoScopeType.TEAM), eq(ProjectStatus.ACTIVE), anyCollection(),
+                    anyCollection(), anyCollection(), any(Pageable.class)))
                     .willReturn(new PageImpl<>(List.of(
                             teamProject(TEAM_A, "Aプロジェクト"),
                             teamProject(TEAM_B, "Bプロジェクト"))));
@@ -1117,13 +1146,14 @@ class ProjectServiceTest {
         @DisplayName("AC-O-2: 複数組織所属_所属orgId集合で集約クエリが呼ばれ全projが返る")
         void ACO2_複数組織所属_集約クエリのscopeId集合で全proj返却() {
             // Given: ORG_A / ORG_B の 2 組織に所属
-            given(membershipService.getActiveOrgIdsByUser(USER_ID))
-                    .willReturn(List.of(ORG_A, ORG_B));
+            given(projectAccessGuard.findViewableScopes(TodoScopeType.ORGANIZATION, USER_ID))
+                    .willReturn(regularIn(ORG_A, ORG_B));
             Page<ProjectEntity> page = new PageImpl<>(List.of(
                     orgProject(ORG_A, "A組織プロジェクト"),
                     orgProject(ORG_B, "B組織プロジェクト")));
-            given(projectRepository.findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.ORGANIZATION), anyCollection(), eq(ProjectStatus.ACTIVE), any(Pageable.class)))
+            given(projectRepository.findViewableAcrossScopes(
+                    eq(TodoScopeType.ORGANIZATION), eq(ProjectStatus.ACTIVE), anyCollection(),
+                    anyCollection(), anyCollection(), any(Pageable.class)))
                     .willReturn(page);
             given(organizationService.getNamesByIds(anyCollection()))
                     .willReturn(Map.of(ORG_A, "組織A", ORG_B, "組織B"));
@@ -1139,9 +1169,9 @@ class ProjectServiceTest {
             @SuppressWarnings("unchecked")
             ArgumentCaptor<java.util.Collection<Long>> scopeIdsCaptor =
                     ArgumentCaptor.forClass(java.util.Collection.class);
-            verify(projectRepository).findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.ORGANIZATION), scopeIdsCaptor.capture(),
-                    eq(ProjectStatus.ACTIVE), any(Pageable.class));
+            verify(projectRepository).findViewableAcrossScopes(
+                    eq(TodoScopeType.ORGANIZATION), eq(ProjectStatus.ACTIVE), scopeIdsCaptor.capture(),
+                    anyCollection(), anyCollection(), any(Pageable.class));
             assertThat(scopeIdsCaptor.getValue()).containsExactlyInAnyOrder(ORG_A, ORG_B);
             assertThat(response.getData()).hasSize(2);
             assertThat(response.getData()).extracting(OrgProjectSummaryResponse::title)
@@ -1151,10 +1181,11 @@ class ProjectServiceTest {
         @Test
         @DisplayName("AC-O-3: 各レスポンスにorgId/orgName/orgSlugが正しく付与される")
         void ACO3_orgId_orgName_orgSlugが付与される() {
-            given(membershipService.getActiveOrgIdsByUser(USER_ID))
-                    .willReturn(List.of(ORG_A, ORG_B));
-            given(projectRepository.findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.ORGANIZATION), anyCollection(), eq(ProjectStatus.ACTIVE), any(Pageable.class)))
+            given(projectAccessGuard.findViewableScopes(TodoScopeType.ORGANIZATION, USER_ID))
+                    .willReturn(regularIn(ORG_A, ORG_B));
+            given(projectRepository.findViewableAcrossScopes(
+                    eq(TodoScopeType.ORGANIZATION), eq(ProjectStatus.ACTIVE), anyCollection(),
+                    anyCollection(), anyCollection(), any(Pageable.class)))
                     .willReturn(new PageImpl<>(List.of(
                             orgProject(ORG_A, "A組織プロジェクト"),
                             orgProject(ORG_B, "B組織プロジェクト"))));
@@ -1175,13 +1206,14 @@ class ProjectServiceTest {
         }
 
         @Test
-        @DisplayName("AC-O-4: membershipが返さない組織のprojは含まれない（scopeIds集合に無い）")
+        @DisplayName("AC-O-4: 見られる所に無い組織のprojは含まれない（scopeIds集合に無い）")
         void ACO4_所属外組織のscopeIdは集約クエリに渡らない() {
             // Given: 所属は ORG_A のみ（ORG_C には未所属）
-            given(membershipService.getActiveOrgIdsByUser(USER_ID))
-                    .willReturn(List.of(ORG_A));
-            given(projectRepository.findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.ORGANIZATION), anyCollection(), eq(ProjectStatus.ACTIVE), any(Pageable.class)))
+            given(projectAccessGuard.findViewableScopes(TodoScopeType.ORGANIZATION, USER_ID))
+                    .willReturn(regularIn(ORG_A));
+            given(projectRepository.findViewableAcrossScopes(
+                    eq(TodoScopeType.ORGANIZATION), eq(ProjectStatus.ACTIVE), anyCollection(),
+                    anyCollection(), anyCollection(), any(Pageable.class)))
                     .willReturn(new PageImpl<>(List.of(orgProject(ORG_A, "A組織プロジェクト"))));
             given(organizationService.getNamesByIds(anyCollection())).willReturn(Map.of(ORG_A, "組織A"));
             given(organizationService.getSlugsByIds(anyCollection())).willReturn(Map.of(ORG_A, "org-a"));
@@ -1193,22 +1225,23 @@ class ProjectServiceTest {
             @SuppressWarnings("unchecked")
             ArgumentCaptor<java.util.Collection<Long>> scopeIdsCaptor =
                     ArgumentCaptor.forClass(java.util.Collection.class);
-            verify(projectRepository).findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.ORGANIZATION), scopeIdsCaptor.capture(),
-                    eq(ProjectStatus.ACTIVE), any(Pageable.class));
+            verify(projectRepository).findViewableAcrossScopes(
+                    eq(TodoScopeType.ORGANIZATION), eq(ProjectStatus.ACTIVE), scopeIdsCaptor.capture(),
+                    anyCollection(), anyCollection(), any(Pageable.class));
             assertThat(scopeIdsCaptor.getValue()).containsExactly(ORG_A);
             assertThat(scopeIdsCaptor.getValue()).doesNotContain(ORG_C_NOT_JOINED);
         }
 
         @Test
-        @DisplayName("AC-O-5: 非アクティブ/退会組織はgetActiveOrgIdsByUserが返さず除外される")
+        @DisplayName("AC-O-5: 非アクティブ/退会組織は見られる所に入らず除外される")
         void ACO5_非アクティブ所属は集約対象に含まれない() {
-            // Given: getActiveOrgIdsByUser は active な ORG_A のみ返す
-            //        （退会済み ORG_B は MembershipService が left_at IS NOT NULL で除外する前提）
-            given(membershipService.getActiveOrgIdsByUser(USER_ID))
-                    .willReturn(List.of(ORG_A));
-            given(projectRepository.findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.ORGANIZATION), anyCollection(), eq(ProjectStatus.ACTIVE), any(Pageable.class)))
+            // Given: findViewableScopes は在籍中の ORG_A のみ返す
+            //        （退会済み ORG_B は 在籍が無いので入らない。実 DB では ProjectAccessPolicyMatrixIT が確かめる）
+            given(projectAccessGuard.findViewableScopes(TodoScopeType.ORGANIZATION, USER_ID))
+                    .willReturn(regularIn(ORG_A));
+            given(projectRepository.findViewableAcrossScopes(
+                    eq(TodoScopeType.ORGANIZATION), eq(ProjectStatus.ACTIVE), anyCollection(),
+                    anyCollection(), anyCollection(), any(Pageable.class)))
                     .willReturn(new PageImpl<>(List.of(orgProject(ORG_A, "A組織プロジェクト"))));
             given(organizationService.getNamesByIds(anyCollection())).willReturn(Map.of(ORG_A, "組織A"));
             given(organizationService.getSlugsByIds(anyCollection())).willReturn(Map.of(ORG_A, "org-a"));
@@ -1219,9 +1252,9 @@ class ProjectServiceTest {
             @SuppressWarnings("unchecked")
             ArgumentCaptor<java.util.Collection<Long>> scopeIdsCaptor =
                     ArgumentCaptor.forClass(java.util.Collection.class);
-            verify(projectRepository).findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.ORGANIZATION), scopeIdsCaptor.capture(),
-                    eq(ProjectStatus.ACTIVE), any(Pageable.class));
+            verify(projectRepository).findViewableAcrossScopes(
+                    eq(TodoScopeType.ORGANIZATION), eq(ProjectStatus.ACTIVE), scopeIdsCaptor.capture(),
+                    anyCollection(), anyCollection(), any(Pageable.class));
             assertThat(scopeIdsCaptor.getValue()).containsExactly(ORG_A);
             assertThat(scopeIdsCaptor.getValue()).doesNotContain(ORG_B);
         }
@@ -1229,10 +1262,11 @@ class ProjectServiceTest {
         @Test
         @DisplayName("AC-O-6: status引数がfindBy...Statusに渡る（COMPLETED指定）")
         void ACO6_status引数が集約クエリに渡る() {
-            given(membershipService.getActiveOrgIdsByUser(USER_ID))
-                    .willReturn(List.of(ORG_A));
-            given(projectRepository.findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.ORGANIZATION), anyCollection(), eq(ProjectStatus.COMPLETED), any(Pageable.class)))
+            given(projectAccessGuard.findViewableScopes(TodoScopeType.ORGANIZATION, USER_ID))
+                    .willReturn(regularIn(ORG_A));
+            given(projectRepository.findViewableAcrossScopes(
+                    eq(TodoScopeType.ORGANIZATION), eq(ProjectStatus.COMPLETED), anyCollection(),
+                    anyCollection(), anyCollection(), any(Pageable.class)))
                     .willReturn(new PageImpl<>(List.of()));
             lenient().when(organizationService.getNamesByIds(anyCollection())).thenReturn(Map.of());
             lenient().when(organizationService.getSlugsByIds(anyCollection())).thenReturn(Map.of());
@@ -1241,36 +1275,37 @@ class ProjectServiceTest {
             projectService.listOrgProjectsForUser(USER_ID, ProjectStatus.COMPLETED, 0, 20);
 
             // Then: status=COMPLETED が集約クエリに渡る
-            verify(projectRepository).findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.ORGANIZATION), anyCollection(),
-                    eq(ProjectStatus.COMPLETED), any(Pageable.class));
+            verify(projectRepository).findViewableAcrossScopes(
+                    eq(TodoScopeType.ORGANIZATION), eq(ProjectStatus.COMPLETED), anyCollection(),
+                    anyCollection(), anyCollection(), any(Pageable.class));
         }
 
         @Test
-        @DisplayName("AC-O-7: 所属0（membershipが空）→所属解決のみ実施し集約クエリは呼ばず空リスト")
+        @DisplayName("AC-O-7: 所属0（見られる所が空）→所属解決のみ実施し集約クエリは呼ばず空リスト")
         void ACO7_所属0_集約クエリを呼ばず空リスト() {
-            given(membershipService.getActiveOrgIdsByUser(USER_ID))
-                    .willReturn(List.of());
+            given(projectAccessGuard.findViewableScopes(TodoScopeType.ORGANIZATION, USER_ID))
+                    .willReturn(regularIn());
 
             PagedResponse<OrgProjectSummaryResponse> response =
                     projectService.listOrgProjectsForUser(USER_ID, ProjectStatus.ACTIVE, 0, 20);
 
-            // Then: 所属解決（getActiveOrgIdsByUser）は実施するが、
+            // Then: 見られる所の解決（findViewableScopes）は実施するが、
             //       orgIds が空なので集約クエリは 1 度も呼ばず、空リストを返す。
-            verify(membershipService).getActiveOrgIdsByUser(USER_ID);
+            verify(projectAccessGuard).findViewableScopes(TodoScopeType.ORGANIZATION, USER_ID);
             verify(projectRepository, org.mockito.Mockito.never())
-                    .findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                            any(), anyCollection(), any(), any(Pageable.class));
+                    .findViewableAcrossScopes(
+                            any(), any(), anyCollection(), anyCollection(), anyCollection(), any(Pageable.class));
             assertThat(response.getData()).isEmpty();
         }
 
         @Test
         @DisplayName("AC-O-8: orgName/slug解決はgetNamesByIds/getSlugsByIdsを各1回だけ呼ぶ（N+1でない）")
         void ACO8_名前slug解決はバッチで各1回() {
-            given(membershipService.getActiveOrgIdsByUser(USER_ID))
-                    .willReturn(List.of(ORG_A, ORG_B));
-            given(projectRepository.findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                    eq(TodoScopeType.ORGANIZATION), anyCollection(), eq(ProjectStatus.ACTIVE), any(Pageable.class)))
+            given(projectAccessGuard.findViewableScopes(TodoScopeType.ORGANIZATION, USER_ID))
+                    .willReturn(regularIn(ORG_A, ORG_B));
+            given(projectRepository.findViewableAcrossScopes(
+                    eq(TodoScopeType.ORGANIZATION), eq(ProjectStatus.ACTIVE), anyCollection(),
+                    anyCollection(), anyCollection(), any(Pageable.class)))
                     .willReturn(new PageImpl<>(List.of(
                             orgProject(ORG_A, "A組織プロジェクト"),
                             orgProject(ORG_B, "B組織プロジェクト"))));

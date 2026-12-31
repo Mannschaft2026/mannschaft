@@ -27,7 +27,8 @@ import com.mannschaft.app.todo.dto.TeamProjectSummaryResponse;
 import com.mannschaft.app.todo.repository.ProjectMilestoneRepository;
 import com.mannschaft.app.todo.repository.ProjectRepository;
 import com.mannschaft.app.todo.repository.TodoRepository;
-import com.mannschaft.app.membership.service.MembershipService;
+import com.mannschaft.app.todo.security.ProjectAccessGuard;
+import com.mannschaft.app.todo.security.ViewableProjectScopes;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
@@ -57,6 +58,8 @@ public class ProjectService {
 
     private static final int MAX_ACTIVE_PROJECTS = 20;
     private static final int MAX_MILESTONES_PER_PROJECT = 50;
+    /** 一覧の並び。期限が同じ・無いプロジェクトがページをまたいで重複・欠落しないよう、一意な id で決着させる。 */
+    private static final Sort LIST_SORT = Sort.by("dueDate").ascending().and(Sort.by("id").ascending());
 
     private final ProjectRepository projectRepository;
     private final ProjectMilestoneRepository milestoneRepository;
@@ -64,7 +67,7 @@ public class ProjectService {
     private final NameResolverService nameResolverService;
     private final MilestoneGateService milestoneGateService;
     private final AuditLogService auditLogService;
-    private final MembershipService membershipService;
+    private final ProjectAccessGuard projectAccessGuard;
     private final TeamService teamService;
     private final OrganizationService organizationService;
     private final ProjectListLookupLoader lookupLoader;
@@ -75,15 +78,18 @@ public class ProjectService {
      * @param scopeType スコープ種別
      * @param scopeId   スコープID
      * @param status    ステータスフィルタ
+     * @param visibilities 見られる公開範囲（{@link ProjectAccessGuard#authorizeScope} の戻り値）
      * @param page      ページ番号（0始まり）
      * @param size      ページサイズ
      * @return プロジェクト一覧
      */
     public PagedResponse<ProjectResponse> listProjects(TodoScopeType scopeType, Long scopeId,
-                                                        ProjectStatus status, int page, int size) {
-        PageRequest pageable = PageRequest.of(page, size, Sort.by("dueDate").ascending());
+                                                        ProjectStatus status, Set<ProjectVisibility> visibilities,
+                                                        int page, int size) {
+        PageRequest pageable = PageRequest.of(page, size, LIST_SORT);
         Page<ProjectEntity> pageResult = projectRepository
-                .findByScopeTypeAndScopeIdAndStatusAndDeletedAtIsNull(scopeType, scopeId, status, pageable);
+                .findByScopeTypeAndScopeIdAndStatusAndVisibilityInAndDeletedAtIsNull(
+                        scopeType, scopeId, status, visibilities, pageable);
 
         ProjectListLookupLoader.Lookups lookups = lookupLoader.load(pageResult.getContent());
         List<ProjectResponse> responses = pageResult.getContent().stream()
@@ -99,13 +105,13 @@ public class ProjectService {
      * ログインユーザーが所属する全チームのプロジェクトを集約して取得する
      * （マイページ チームプロジェクト集約 {@code GET /api/v1/me/team-projects}）。
      *
-     * <p>所属チーム ID 集合を {@code MembershipService.getActiveTeamIdsByUser(userId)}
-     * から取得し、{@code findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(TEAM, teamIds, status, pageable)}
-     * で 1 クエリ取得する。各プロジェクトに {@link TeamService#getNamesByIds} / {@link TeamService#getSlugsByIds}
+     * <p>見られる所を {@link ProjectAccessGuard#findViewableScopes} で求め、正式メンバー以上のチームは全件、
+     * サポーターのチームは公開のものだけを 1 クエリで取得する（見られないものは件数にも含めない）。
+     * 各プロジェクトに {@link TeamService#getNamesByIds} / {@link TeamService#getSlugsByIds}
      * のバッチ結果から teamName / teamSlug を付与して {@link TeamProjectSummaryResponse} のページを返す。</p>
      *
      * <p><b>認可</b>: 集約対象のチームは引数の {@code userId}（認証主体）の所属から解決するため、
-     * 呼び出し元が他ユーザーのチームを指定する余地がない（自己スコープ）。所属チームが無い場合は
+     * 呼び出し元が他ユーザーのチームを指定する余地がない（自己スコープ）。見られるチームが無い場合は
      * 集約クエリを呼ばず空ページを返す。</p>
      *
      * @param userId ログインユーザー ID
@@ -116,19 +122,17 @@ public class ProjectService {
      */
     public PagedResponse<TeamProjectSummaryResponse> listTeamProjectsForUser(
             Long userId, ProjectStatus status, int page, int size) {
-        // AC-7: 所属チーム ID 集合を取得。MembershipService 経由でプリミティブのみ受け取り
-        //        MembershipRepository への直接依存を避ける（D-3 ArchUnit 準拠）。
-        List<Long> teamIds = membershipService.getActiveTeamIdsByUser(userId);
-        if (teamIds.isEmpty()) {
-            // AC-7: teamIds が空なら集約クエリを呼ばず空ページを返す
+        ViewableProjectScopes viewable = projectAccessGuard.findViewableScopes(TodoScopeType.TEAM, userId);
+        if (viewable.isEmpty()) {
+            // 見られる所が無ければ集約クエリを呼ばず空ページを返す
             PagedResponse.PageMeta emptyMeta = new PagedResponse.PageMeta(0L, page, size, 0);
             return PagedResponse.of(List.of(), emptyMeta);
         }
 
-        PageRequest pageable = PageRequest.of(page, size, Sort.by("dueDate").ascending());
+        PageRequest pageable = PageRequest.of(page, size, LIST_SORT);
         Page<ProjectEntity> pageResult = projectRepository
-                .findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                        TodoScopeType.TEAM, teamIds, status, pageable);
+                .findViewableAcrossScopes(TodoScopeType.TEAM, status, viewable.regularScopeIds(),
+                        viewable.supporterScopeIds(), viewable.supporterVisibilities(), pageable);
 
         // AC-8: teamName / teamSlug はバッチで各 1 回（N+1 回避）
         Set<Long> scopeIds = pageResult.getContent().stream()
@@ -174,9 +178,9 @@ public class ProjectService {
      * ログインユーザーが所属する全組織のプロジェクトを集約して取得する
      * （マイページ 組織プロジェクト集約 {@code GET /api/v1/me/org-projects}）。
      *
-     * <p>所属組織 ID 集合を {@code MembershipService.getActiveOrgIdsByUser(userId, ORGANIZATION)}
-     * から取得し、{@code findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(ORGANIZATION, orgIds, status, pageable)}
-     * で 1 クエリ取得する。各プロジェクトに {@link OrganizationService#getNamesByIds} /
+     * <p>見られる所を {@link ProjectAccessGuard#findViewableScopes} で求め、正式メンバー以上の組織は全件、
+     * サポーターの組織は公開のものだけを 1 クエリで取得する（見られないものは件数にも含めない）。
+     * 各プロジェクトに {@link OrganizationService#getNamesByIds} /
      * {@link OrganizationService#getSlugsByIds} のバッチ結果から orgName / orgSlug を付与して
      * {@link OrgProjectSummaryResponse} のページを返す。</p>
      *
@@ -190,19 +194,17 @@ public class ProjectService {
      */
     public PagedResponse<OrgProjectSummaryResponse> listOrgProjectsForUser(
             Long userId, ProjectStatus status, int page, int size) {
-        // 所属組織 ID 集合を取得。MembershipService 経由でプリミティブのみ受け取り
-        // MembershipRepository への直接依存を避ける（D-3 ArchUnit 準拠）。
-        List<Long> orgIds = membershipService.getActiveOrgIdsByUser(userId);
-        if (orgIds.isEmpty()) {
-            // orgIds が空なら集約クエリを呼ばず空ページを返す
+        ViewableProjectScopes viewable = projectAccessGuard.findViewableScopes(TodoScopeType.ORGANIZATION, userId);
+        if (viewable.isEmpty()) {
+            // 見られる所が無ければ集約クエリを呼ばず空ページを返す
             PagedResponse.PageMeta emptyMeta = new PagedResponse.PageMeta(0L, page, size, 0);
             return PagedResponse.of(List.of(), emptyMeta);
         }
 
-        PageRequest pageable = PageRequest.of(page, size, Sort.by("dueDate").ascending());
+        PageRequest pageable = PageRequest.of(page, size, LIST_SORT);
         Page<ProjectEntity> pageResult = projectRepository
-                .findByScopeTypeAndScopeIdInAndStatusAndDeletedAtIsNull(
-                        TodoScopeType.ORGANIZATION, orgIds, status, pageable);
+                .findViewableAcrossScopes(TodoScopeType.ORGANIZATION, status, viewable.regularScopeIds(),
+                        viewable.supporterScopeIds(), viewable.supporterVisibilities(), pageable);
 
         // orgName / orgSlug はバッチで各 1 回（N+1 回避）
         Set<Long> scopeIds = pageResult.getContent().stream()

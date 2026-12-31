@@ -280,6 +280,22 @@ class ShiftBudgetAllocationOptionsContractIT extends AbstractMySqlIntegrationTes
         assertThat(ids(data)).containsExactly(chosen);
     }
 
+    /** CMP-261230-1946: 候補に出すのは「見る」ができるプロジェクトだけ。サポーターには公開のものだけを出し、件数にも含めない。 */
+    @Test
+    void サポーターのチームは公開のプロジェクトだけを候補に出す() throws Exception {
+        MembershipTestHelper.insertMembership(em, delegated, ScopeType.TEAM, team, RoleKind.SUPPORTER);
+        em.createNativeQuery("UPDATE teams SET visibility = 'PUBLIC', supporter_enabled = 1 WHERE id = :id")
+                .setParameter("id", team).executeUpdate();
+        project(TodoScopeType.TEAM, team, "メンバーのみ", ProjectStatus.ACTIVE);
+        Long open = projects.saveAndFlush(ProjectEntity.builder().scopeType(TodoScopeType.TEAM).scopeId(team)
+                .title("公開").status(ProjectStatus.ACTIVE).visibility(ProjectVisibility.PUBLIC).createdBy(admin)
+                .build()).getId();
+        JsonNode data = data(request("projects").param("projectScope", "team").param("teamId", team.toString()), delegated);
+        assertThat(ids(data)).containsExactly(open);
+        assertThat(data.path("total").asLong()).isEqualTo(1);
+        assertThat(data.path("items").get(0).path("name").asText()).isEqualTo("公開");
+    }
+
     @Test
     void 閲覧不可のチームは空でも組織候補は維持() throws Exception {
         project(TodoScopeType.TEAM, team, "非所属チーム", ProjectStatus.ACTIVE);

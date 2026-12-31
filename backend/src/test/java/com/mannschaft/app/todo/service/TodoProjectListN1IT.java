@@ -3,6 +3,11 @@ package com.mannschaft.app.todo.service;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
@@ -34,6 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -70,6 +76,11 @@ class TodoProjectListN1IT extends AbstractMySqlIntegrationTest {
     private ProjectMilestoneRepository milestoneRepository;
     @PersistenceContext
     private EntityManager em;
+
+    private static final Set<ProjectVisibility> ALL_VISIBILITIES = Set.of(ProjectVisibility.values());
+
+    @Autowired
+    private ScopeContentAccessGate gate;
 
     private Statistics stats() {
         Statistics s = em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
@@ -250,19 +261,19 @@ class TodoProjectListN1IT extends AbstractMySqlIntegrationTest {
         em.clear();
 
         // キャッシュ・遅延初期化の初回 SQL が小さい側だけに乗らないよう、測定前に温める
-        projectService.listProjects(TodoScopeType.TEAM, teamSmall, ProjectStatus.ACTIVE, 0, 50);
+        projectService.listProjects(TodoScopeType.TEAM, teamSmall, ProjectStatus.ACTIVE, ALL_VISIBILITIES, 0, 50);
         em.clear();
 
         Statistics s = stats();
         PagedResponse<ProjectResponse> small =
-                projectService.listProjects(TodoScopeType.TEAM, teamSmall, ProjectStatus.ACTIVE, 0, 50);
+                projectService.listProjects(TodoScopeType.TEAM, teamSmall, ProjectStatus.ACTIVE, ALL_VISIBILITIES, 0, 50);
         long smallCount = s.getPrepareStatementCount();
         assertThat(small.getData()).hasSize(1);
 
         em.clear();
         s.clear();
         PagedResponse<ProjectResponse> big =
-                projectService.listProjects(TodoScopeType.TEAM, teamLarge, ProjectStatus.ACTIVE, 0, 50);
+                projectService.listProjects(TodoScopeType.TEAM, teamLarge, ProjectStatus.ACTIVE, ALL_VISIBILITIES, 0, 50);
         long bigCount = s.getPrepareStatementCount();
         System.out.println("P1D projectList SQL small=" + smallCount + " large=" + bigCount);
 
@@ -289,7 +300,63 @@ class TodoProjectListN1IT extends AbstractMySqlIntegrationTest {
         em.flush();
         em.clear();
         PagedResponse<ProjectResponse> r =
-                projectService.listProjects(TodoScopeType.TEAM, team, ProjectStatus.ACTIVE, 0, 50);
+                projectService.listProjects(TodoScopeType.TEAM, team, ProjectStatus.ACTIVE, ALL_VISIBILITIES, 0, 50);
         assertThat(r.getData()).isEmpty();
+    }
+
+    // ---------------- マイページの集約 ----------------
+
+    /** 会員・サポーター・在籍の種別がサポーターの管理者・非公開チームのサポーターの4チームに、1件ずつプロジェクトを置く。 */
+    private List<Long> joinFourTeams(Long userId) {
+        List<Long> teamIds = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            Long team = insertTeam();
+            MembershipTestHelper.insertMembership(em, userId, ScopeType.TEAM, team,
+                    i == 0 ? RoleKind.MEMBER : RoleKind.SUPPORTER);
+            if (i == 2) {
+                MembershipTestHelper.insertUserRole(em, userId, "ADMIN", team, null);
+            } else if (i == 3) {
+                em.createNativeQuery("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = :id")
+                        .setParameter("id", team).executeUpdate();
+            }
+            project(team, "MEMBERS_ONLY" + i, userId);
+            teamIds.add(team);
+        }
+        return teamIds;
+    }
+
+    @Test
+    @DisplayName("CMP-261230-1946: 集約は、所属数が増えても SQL 数が一定で、所ごとの判定は1つずつ調べた結果と一致する")
+    void aggregateSqlCountIndependentOfMemberships() {
+        RoleSeedSupport.ensureCanonical(em, "ADMIN");
+        Long few = insertUser("所属が少ない");
+        Long many = insertUser("所属が多い");
+        joinFourTeams(few);
+        List<Long> teamIds = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            teamIds.addAll(joinFourTeams(many));
+        }
+        em.flush();
+        em.clear();
+        projectService.listTeamProjectsForUser(few, ProjectStatus.ACTIVE, 0, 50);
+        em.clear();
+
+        Statistics s = stats();
+        assertThat(projectService.listTeamProjectsForUser(few, ProjectStatus.ACTIVE, 0, 50).getData())
+                .extracting("title").containsExactlyInAnyOrder("MEMBERS_ONLY0", "MEMBERS_ONLY2");
+        long fewCount = s.getPrepareStatementCount();
+        em.clear();
+        s.clear();
+        assertThat(projectService.listTeamProjectsForUser(many, ProjectStatus.ACTIVE, 0, 50).getData()).hasSize(10);
+        assertThat(s.getPrepareStatementCount()).as("20チームでも4チームと同じ SQL 数").isEqualTo(fewCount);
+
+        ScopeContentAccessGate.ContentScopes scopes = gate.findContentScopesWithoutExemption(many, "TEAM");
+        for (Long teamId : teamIds) {
+            boolean regular = gate.isScopeRegularMemberOrAbove(many, teamId, "TEAM");
+            assertThat(scopes.regular().contains(teamId)).isEqualTo(regular);
+            assertThat(scopes.supporter().contains(teamId))
+                    .isEqualTo(!regular && gate.canAccessScopeContentWithoutExemption(many, teamId, "TEAM"));
+        }
+        assertThat(scopes.supporter()).hasSize(5);
     }
 }
