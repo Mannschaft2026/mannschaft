@@ -36,6 +36,7 @@ const editingMilestone = ref<MilestoneResponse | null>(null)
 const showForceUnlockDialog = ref(false)
 const forceUnlockTarget = ref<MilestoneResponse | null>(null)
 const forceUnlockSubmitting = ref(false)
+const initializeGateLoading = ref(false)
 
 const editForm = reactive<UpdateProjectRequest>({
   title: '',
@@ -218,15 +219,19 @@ async function handleChangeCompletionMode(milestoneId: number, mode: MilestoneCo
 
 async function handleInitializeGate() {
   if (milestones.value.length === 0) return
+  initializeGateLoading.value = true
   try {
-    // 全マイルストーンに対して初期化 API を発行（バックエンドは冪等）
-    await Promise.all(
-      milestones.value.map((ms) => projectApi.initializeGate(null, projectId, ms.id)),
-    )
+    // sort_order 昇順で1件ずつ初期化する（同時に送ると、同じ節目の更新がぶつかって 409 になる）
+    const ordered = [...milestones.value].sort((a, b) => a.sortOrder - b.sortOrder)
+    for (const ms of ordered) {
+      await projectApi.initializeGate(null, projectId, ms.id)
+    }
     showSuccess(t('project.initialize_gate_success'))
     await load()
   } catch {
     showError(t('project.error.gate_init_failed'))
+  } finally {
+    initializeGateLoading.value = false
   }
 }
 
@@ -261,6 +266,7 @@ onMounted(async () => {
             />
             <InitializeGateButton
               v-if="milestones.length > 0"
+              :loading="initializeGateLoading"
               @confirm="handleInitializeGate"
             />
           </div>
