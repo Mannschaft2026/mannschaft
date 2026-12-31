@@ -35,7 +35,7 @@ const {
 const { showSuccess, showError } = useNotification()
 const { relativeTime } = useRelativeTime()
 const { t } = useI18n()
-const confirm = useConfirm()
+const { confirmAction } = useConfirmDialog()
 const authStore = useAuthStore()
 
 const thread = ref<BulletinThreadResponse | null>(null)
@@ -56,6 +56,12 @@ const submitting = ref(false)
 const downloadingIds = ref<Set<number>>(new Set())
 /** 削除確認中の attachment id */
 const deletingId = ref<number | null>(null)
+
+/**
+ * 削除を送信中、または削除に成功したスレッドの ID。ここにある間は削除を受け付けない
+ * （2回目以降は 404 になり、削除できたのに失敗の通知が出る）。失敗したら外して再試行できるようにする。
+ */
+const deleteLockedThreadIds = ref<Set<number>>(new Set())
 
 /** 現在のユーザー ID */
 const currentUserId = computed(() => authStore.currentUser?.id ?? null)
@@ -161,23 +167,26 @@ async function onLock() {
 
 /** スレッドの削除は取り消せないので、確認を通してから送る。 */
 function onDelete() {
-  confirm.require({
+  const threadId = props.threadId
+  if (deleteLockedThreadIds.value.has(threadId)) return
+  confirmAction({
     header: t('bulletin.thread.deleteConfirmHeader'),
     message: t('bulletin.thread.deleteConfirmMessage'),
-    icon: 'pi pi-exclamation-triangle',
-    acceptClass: 'p-button-danger',
     acceptLabel: t('bulletin.thread.deleteAccept'),
     rejectLabel: t('bulletin.thread.deleteCancel'),
-    accept: () => doDeleteThread(),
+    onAccept: () => doDeleteThread(threadId),
   })
 }
 
-async function doDeleteThread() {
+async function doDeleteThread(threadId: number) {
+  if (deleteLockedThreadIds.value.has(threadId)) return
+  deleteLockedThreadIds.value.add(threadId)
   try {
-    await deleteThread(props.threadId)
+    await deleteThread(threadId)
     showSuccess(t('bulletin.detail.deleted'))
     emit('back')
   } catch {
+    deleteLockedThreadIds.value.delete(threadId)
     showError(t('bulletin.detail.delete_failed'))
   }
 }
@@ -196,7 +205,7 @@ watch(() => props.threadId, () => loadThread())
           <Button :icon="thread.isPinned ? 'pi pi-thumbtack' : 'pi pi-thumbtack'" :label="thread.isPinned ? $t('bulletin.detail.unpin') : $t('bulletin.detail.pin')" text size="small" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="onPin" />
           <Button :icon="thread.isLocked ? 'pi pi-unlock' : 'pi pi-lock'" :label="thread.isLocked ? $t('bulletin.detail.unlock') : $t('bulletin.detail.lock')" text size="small" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="onLock" />
         </template>
-        <Button v-if="canDeleteThread" icon="pi pi-trash" :label="$t('bulletin.thread.deleteAccept')" text size="small" severity="danger" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="onDelete" />
+        <Button v-if="canDeleteThread" icon="pi pi-trash" :label="$t('bulletin.thread.deleteAccept')" text size="small" severity="danger" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" :loading="deleteLockedThreadIds.has(props.threadId)" @click="onDelete" />
       </div>
     </div>
 

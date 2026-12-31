@@ -60,6 +60,8 @@ const editingId = ref<string | null>(null)
 const editSubmitting = ref(false)
 const replyTarget = ref<ScheduleCommentResponse | null>(null)
 const settingsSubmitting = ref(false)
+/** 削除を処理中（DELETE と一覧の再読み込みが終わるまで）のコメント ID。 */
+const deletingIds = ref<Set<string>>(new Set())
 
 const expandedReplies = ref<Record<string, ScheduleCommentResponse[]>>({})
 // 全件取得済みの返信ページ（0始まり）。「もっと見る」で続きを取得するために保持する（是正5）。
@@ -229,12 +231,17 @@ async function saveEdit(commentId: string, body: string) {
 }
 
 async function remove(commentId: string) {
+  // 応答を待つ間に同じコメントの削除を重ねて送ると、2回目以降は 404 になり失敗の通知が出る。
+  if (deletingIds.value.has(commentId)) return
+  deletingIds.value.add(commentId)
   try {
     await deleteComment(props.scheduleId, commentId)
     notification.success(t('schedule.comment.deleteSuccess'))
     await loadComments(page.value)
   } catch {
     notification.error(t('schedule.comment.error.generic'))
+  } finally {
+    deletingIds.value.delete(commentId)
   }
 }
 
@@ -330,6 +337,7 @@ onBeforeUnmount(() => {
             :can-reply="!!meta?.canPost"
             :editing="editingId === c.id"
             :edit-submitting="editSubmitting"
+            :deleting="deletingIds.has(c.id)"
             @reply="startReply"
             @start-edit="startEdit"
             @cancel-edit="editingId = null"
@@ -363,6 +371,7 @@ onBeforeUnmount(() => {
               :can-reply="false"
               :editing="editingId === r.id"
               :edit-submitting="editSubmitting"
+              :deleting="deletingIds.has(r.id)"
               @start-edit="startEdit"
               @cancel-edit="editingId = null"
               @save-edit="saveEdit"

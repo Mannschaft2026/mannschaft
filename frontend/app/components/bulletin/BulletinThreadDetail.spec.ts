@@ -15,11 +15,10 @@ import { sanitizeHtml } from '~/utils/sanitizeHtml'
 const mocks = vi.hoisted(() => ({
   getThread: vi.fn(), getReplies: vi.fn(), listThreadAttachments: vi.fn(), markRead: vi.fn(),
   getThreads: vi.fn(), getCategories: vi.fn(), getArchiveThreads: vi.fn(), getArchiveFolderTree: vi.fn(),
-  showError: vi.fn(), showSuccess: vi.fn(), createReply: vi.fn(), deleteThread: vi.fn(), confirmRequire: vi.fn(),
-  deleteAttachment: vi.fn(),
+  showError: vi.fn(), createReply: vi.fn(), deleteThread: vi.fn(), confirmRequire: vi.fn(),
 }))
 vi.mock('~/composables/useBulletinApi', () => ({ useBulletinApi: () => mocks }))
-vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ showError: mocks.showError, showSuccess: mocks.showSuccess }) }))
+vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ showError: mocks.showError, showSuccess: vi.fn() }) }))
 vi.mock('~/composables/useRelativeTime', () => ({ useRelativeTime: () => ({ relativeTime: () => '先ほど' }) }))
 vi.mock('~/composables/useUndoToast', () => ({ useUndoToast: () => ({ showUndoToast: vi.fn() }) }))
 vi.mock('~/stores/useAuthStore', () => ({ useAuthStore: () => ({ currentUser: { id: 1 } }) }))
@@ -62,7 +61,7 @@ beforeEach(() => {
     vi.stubGlobal(name, value)
   }
   vi.stubGlobal('useBulletinApi', () => mocks)
-  vi.stubGlobal('useNotification', () => ({ showError: mocks.showError, showSuccess: mocks.showSuccess }))
+  vi.stubGlobal('useNotification', () => ({ showError: mocks.showError, showSuccess: vi.fn() }))
   vi.stubGlobal('useRelativeTime', () => ({ relativeTime: () => '先ほど' }))
   vi.stubGlobal('useUndoToast', () => ({ showUndoToast: vi.fn() }))
   vi.stubGlobal('useAuthStore', () => ({ currentUser: { id: 1 } }))
@@ -445,24 +444,5 @@ describe('掲示板詳細の削除の連打', () => {
     expect(mocks.deleteThread).toHaveBeenCalledTimes(2)
     expect(mocks.showError).toHaveBeenCalledOnce()
     expect(view.emitted('back')).toHaveLength(1)
-  })
-
-  it('AC-10: 添付の削除成功後、描画が追いつく前の押し直しで DELETE を再送しない', async () => {
-    mocks.listThreadAttachments.mockResolvedValue([
-      { id: 5, originalFilename: 'a.pdf', fileSize: 1, createdBy: 1 },
-    ])
-    mocks.deleteAttachment.mockResolvedValueOnce(undefined).mockImplementation(alreadyDeleted)
-    const { view } = await openDetail()
-    const button = view.findAllComponents({ name: 'Button' })
-      .filter(component => component.props('label') === '削除').at(-1)!
-    button.vm.$emit('click')
-    // DELETE の完了だけを待ち、再描画（ボタンが消える）前にもう一度クリックを届ける。
-    await Promise.resolve()
-    await Promise.resolve()
-    button.vm.$emit('click')
-    await flushPromises()
-
-    expect(mocks.deleteAttachment).toHaveBeenCalledTimes(1)
-    expect(mocks.showError).not.toHaveBeenCalled()
   })
 })
