@@ -598,3 +598,99 @@ describe('再検分4: 操作が拒否されても、通知の×にフォーカ�
     expect(document.activeElement).toBe(close)
   })
 })
+
+const CM = 'swipeWidgets.actionRequired.circulationModal'
+const notActiveText = (status: string) => `${CM}.notActive:circulation.status.${status}`
+const handledText = (status: string) => `${CM}.alreadyHandled:circulation.recipient_status.${status}`
+const stateText = (w: VueWrapper) => (tid(w, STATE).exists() ? tid(w, STATE).text() : null)
+const footerLabels = (w: VueWrapper) =>
+  w.get('[data-testid="stub-footer"]').findAll('button').map(b => b.text())
+
+describe('探索1: 完了した回覧では、自分が済ませたことを先に伝える', () => {
+  const completed = () => mocks.detail.mockResolvedValue(detailOf(100, { status: 'COMPLETED' }))
+
+  it.each(['STAMPED', 'SKIPPED', 'REJECTED'])('COMPLETED で本人が %s なら対応済みと示す', async (status) => {
+    completed()
+    mocks.recipients.mockResolvedValue(recipientsOf(status))
+    const w = await mountModal()
+
+    expect(stateText(w)).toBe(handledText(status))
+  })
+
+  it('CANCELLED は本人が押印済みでも取消の案内を出す', async () => {
+    mocks.detail.mockResolvedValue(detailOf(100, { status: 'CANCELLED' }))
+    mocks.recipients.mockResolvedValue(recipientsOf('STAMPED'))
+    const w = await mountModal()
+
+    expect(stateText(w)).toBe(notActiveText('CANCELLED'))
+  })
+
+  it.each([
+    ['本人が PENDING のまま', () => mocks.recipients.mockResolvedValue(recipientsOf())],
+    ['本人の行が無い', () => mocks.recipients.mockResolvedValue(recipientsOf('STAMPED', 7))],
+    ['あて先の取得に失敗した', () => mocks.recipients.mockRejectedValue(httpError(500))],
+  ])('COMPLETED で%sなら完了の案内を出す', async (_name, arrange) => {
+    completed()
+    arrange()
+    const w = await mountModal()
+
+    expect(stateText(w)).toBe(notActiveText('COMPLETED'))
+  })
+
+  it('あて先の取得が終わるまで案内を出さず、終わったら対応済みを出す', async () => {
+    completed()
+    const pending = deferred()
+    mocks.recipients.mockReturnValueOnce(pending.promise)
+    const w = await mountModal()
+    expect(stateText(w)).toBeNull()
+
+    pending.resolve(recipientsOf('STAMPED'))
+    await flushPromises()
+    expect(stateText(w)).toBe(handledText('STAMPED'))
+  })
+
+  it('拒否後の取り直しでも、古い PENDING のあて先で完了の案内を先に出さない', async () => {
+    const w = await mountModal()
+    mocks.stamp.mockRejectedValueOnce(httpError(409, 'CIRCULATION_002'))
+    completed()
+    const pending = deferred()
+    mocks.recipients.mockReturnValueOnce(pending.promise)
+    await click(w, STAMP)
+    expect(stateText(w)).toBeNull()
+
+    pending.resolve(recipientsOf('STAMPED'))
+    await flushPromises()
+    expect(stateText(w)).toBe(handledText('STAMPED'))
+  })
+})
+
+describe('探索2: 押印もスキップもできないとき、残るボタンは「閉じる」', () => {
+  it.each([
+    ['対応済み', () => mocks.recipients.mockResolvedValue(recipientsOf('STAMPED'))],
+    ['取消', () => mocks.detail.mockResolvedValue(detailOf(100, { status: 'CANCELLED' }))],
+    ['完了', () => mocks.detail.mockResolvedValue(detailOf(100, { status: 'COMPLETED' }))],
+    ['見つからない', () => mocks.detail.mockRejectedValue(httpError(404, 'CIRCULATION_001'))],
+    ['取得に失敗', () => mocks.detail.mockRejectedValue(httpError(500))],
+  ])('%sなら「閉じる」で閉じられる', async (_name, arrange) => {
+    arrange()
+    const w = await mountModal()
+    expect(footerLabels(w)).toEqual(['button.close'])
+
+    await w.get('[data-testid="stub-footer"] button').trigger('click')
+    expect(w.emitted('update:visible')).toEqual([[false]])
+  })
+
+  it('読み込み中は「キャンセル」のまま', async () => {
+    mocks.detail.mockReturnValueOnce(deferred().promise)
+    const w = await mountModal()
+
+    expect(footerLabels(w)).toEqual(['button.cancel'])
+  })
+
+  it('押印・スキップを出せるときは「キャンセル」のまま', async () => {
+    const w = await mountModal()
+
+    expect(footerLabels(w)).toContain('button.cancel')
+    expect(footerLabels(w)).not.toContain('button.close')
+  })
+})
