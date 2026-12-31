@@ -7,15 +7,17 @@
 ## A. git pre-commit フック（最終防衛線・全アクターに有効）
 
 `.githooks/pre-commit` が本陣（git-dir == git-common-dir）での commit を exit 1 で拒否する。worktree では許可。
-インストール（どちらか一方）:
+Git のフックは push するクローンごとに設定する。既存の独自フックや Husky を使っている場合は切り替えず、各フックを手動で統合する。送信前検査の前提は次節を参照。
 
 ```bash
-# 推奨: hooksPath を切り替える（コミットされた .githooks をそのまま使う。更新も自動追従）
-git config core.hooksPath .githooks
+# 信頼できる本陣のルートで、既定の .git/hooks に両方を導入する
+node scripts/harness-doctor.mjs --install-hooks
 
-# あるいは: 既定の .git/hooks にコピー（hooksPath 既定のまま）
-cp .githooks/pre-commit .git/hooks/pre-commit   # PowerShell: Copy-Item .githooks\pre-commit .git\hooks\pre-commit -Force
+# 送信する作業環境で pre-commit と pre-push が両方 installed であることを確認する
+node scripts/harness-doctor.mjs
 ```
+
+既存の `core.hooksPath=.githooks` を使う場合も、上記の手順で実行権限を確認・付与できる。こちらはチェックアウトした各ブランチのフックをそのまま使うため、各作業木でも診断する。既定の `.git/hooks` にコピーした場合は、正本更新時に差分を確認して手動で差し替える。詳しくは[環境診断](harness-environment.md#doctorの判定)を参照。
 
 人間が緊急で本陣 commit したい場合の脱出口は `git commit --no-verify`。**Claude は `--no-verify` 禁止**なので迂回できない。
 
@@ -26,14 +28,7 @@ cp .githooks/pre-commit .git/hooks/pre-commit   # PowerShell: Copy-Item .githook
 送信するコミットのコードを実行するため、信頼できるブランチで使用する。
 
 - Git、sh、Python 3、Node.js、npm と、一時 clone 用の空き容量が必要。構文解析の依存は一時 clone 内でロックファイルから取得する。初回など npm キャッシュにない場合はネットワーク接続が必要。取得結果は環境変数 `npm_config_cache` の指定先、未指定時は Git 共通ディレクトリの `pr-preflight-npm` に保存する。
-- `core.hooksPath=.githooks` なら実行権限のある pre-push がそのまま働く。既定の Git hooks を使う場合は、リポジトリ直下で次を実行する。`harness-doctor.mjs --install-hooks` は pre-commit 専用。
-  ```sh
-  hook=$(git rev-parse --git-path hooks/pre-push)
-  if [ ! -e "$hook" ] && [ ! -L "$hook" ]; then
-      install -m 755 .githooks/pre-push "$hook"
-  fi
-  ```
-  コピー方式では更新時に内容を比較して差し替える。既存の独自フックや Husky がある場合は設定を切り替えず、その pre-push のリポジトリ直下で動く部分に `sh .githooks/pre-push "$@" || exit 1` を追加する。別の処理も標準入力の ref 一覧を読む場合は両方に同じ入力を渡す。
+- 以前の手順で pre-commit だけを導入していた場合も、上記の `--install-hooks` で pre-push を補える。独自フックや Husky がある場合は、その pre-push のリポジトリ直下で動く部分に `sh .githooks/pre-push "$@" || exit 1` を追加する。別の処理も標準入力の ref 一覧を読む場合は両方に同じ入力を渡す。
 - 同一コミットは一度だけ検査する。ブランチ削除・タグは対象外。導入前の枝に検査スクリプトがない場合は警告して続ける。
 - 画面 API 一覧、ページ棚卸し、閉鎖先リンク、範囲外の言及、worktree のパスとスクリプト構文を確認する。閉鎖先リンクの増加は `origin/main` との共通祖先があるときに比較する。基点がなければ警告し、増加判定は CI に任せる。
 - GitHub の検査はすべて維持する。マージ結果の検査、実行環境別の依存検査や秘密情報スキャンなどは引き続き CI が行う。フックの回帰試験は `python3 -B scripts/test_pr_preflight.py`。
