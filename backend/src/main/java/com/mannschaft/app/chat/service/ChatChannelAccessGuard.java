@@ -685,6 +685,7 @@ public class ChatChannelAccessGuard {
     /**
      * チャンネル管理操作（更新・削除・アーカイブ・グループ変換）の認可を保証する。
      * チーム/組織チャンネルは当該スコープの ADMIN 以上、DM / GROUP_DM はチャンネル OWNER のみを許可する。
+     * スコープを持たない村ロビー・大会チャットは、閲覧できる OWNER のみ（閲覧できない人には不在と同一）。
      */
     void requireChannelAdminAccess(ChatChannelEntity channel, Long userId) {
         if (accessControlService.isSystemAdmin(userId)) {
@@ -696,6 +697,10 @@ public class ChatChannelAccessGuard {
             }
             // 越境は不在と同一（CHANNEL_NOT_FOUND）、存在を知り得る利用者の権限不足は従来どおり COMMON_002。
             throw concealOrForbid(channel, userId, ChatErrorCode.CHANNEL_NOT_FOUND, CommonErrorCode.COMMON_002);
+        }
+        // CMP-261230-0000: メンバー行で判定しない種別は、閲覧できない人の行（OWNER を含む）を根拠にしない
+        if (!channel.getChannelType().isMembershipGated() && !canViewChannel(channel, userId)) {
+            throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
         }
         ChatChannelMemberEntity member = memberRepository.findByChannelIdAndUserId(channel.getId(), userId)
                 .orElseThrow(() -> new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND));

@@ -75,6 +75,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
@@ -290,6 +291,61 @@ class ChatNonGatedChannelConcealmentContractIT extends AbstractMySqlIntegrationT
                     () -> assertThat(deleted.path("status").asInt()).isEqualTo(404),
                     () -> assertThat(memberRepository.existsByChannelIdAndUserId(channelId, teamMemberId)).isTrue());
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ChannelMemberRole.class, names = {"MEMBER", "OWNER"})
+    @DisplayName("不正な行を持つ部外者の村ロビー・大会チャットの更新・削除・アーカイブ・解除は不在と同一の404で、変化しない")
+    void 不正な行ではチャンネル管理は不在と同一(ChannelMemberRole role) throws Exception {
+        for (Long channelId : List.of(villageLobbyId, tournamentChatId, divisionChatId)) {
+            saveMember(channelId, outsiderId, role);
+            em.flush();
+            em.clear();
+            String before = channelState(channelId);
+            for (LongFunction<MockHttpServletRequestBuilder> request : channelAdminRequests()) {
+                JsonNode hidden = perform(outsiderId, request.apply(channelId));
+                JsonNode missing = perform(outsiderId, request.apply(MISSING_ID));
+                assertThat(hidden).as("role %s channel %s", role, channelId).isEqualTo(missing);
+                assertThat(hidden.path("status").asInt()).isEqualTo(404);
+                assertThat(hidden.path("body").path("error").path("code").asText()).isEqualTo("CHAT_001");
+                assertThat(channelState(channelId)).as("channel %s", channelId).isEqualTo(before);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("閲覧できる人のMEMBER行では、村ロビー・大会チャットの管理操作は従来どおり403 CHAT_005")
+    void 閲覧できる人のMEMBER行の管理操作は403() throws Exception {
+        record Case(Long userId, Long channelId) {
+        }
+        for (Case c : List.of(new Case(villagerId, villageLobbyId),
+                new Case(organizerAdminId, tournamentChatId),
+                new Case(organizerAdminId, divisionChatId))) {
+            saveMember(c.channelId(), c.userId(), ChannelMemberRole.MEMBER);
+            for (LongFunction<MockHttpServletRequestBuilder> request : channelAdminRequests()) {
+                JsonNode denied = perform(c.userId(), request.apply(c.channelId()));
+                assertThat(denied.path("status").asInt()).as("channel %s: %s", c.channelId(), denied).isEqualTo(403);
+                assertThat(denied.path("body").path("error").path("code").asText()).isEqualTo("CHAT_005");
+            }
+        }
+    }
+
+    private List<LongFunction<MockHttpServletRequestBuilder>> channelAdminRequests() {
+        return List.of(
+                id -> patch("/api/v1/chat/channels/{id}", id)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"乗っ取り\"}"),
+                id -> delete("/api/v1/chat/channels/{id}", id),
+                id -> post("/api/v1/chat/channels/{id}/archive", id),
+                id -> delete("/api/v1/chat/channels/{id}/archive", id));
+    }
+
+    private String channelState(Long channelId) {
+        em.flush();
+        em.clear();
+        return em.createNativeQuery("SELECT CAST(CONCAT_WS('|', name, is_archived + 0, IFNULL(deleted_at, '-')) AS CHAR) "
+                        + "FROM chat_channels WHERE id = :id")
+                .setParameter("id", channelId).getSingleResult().toString();
     }
 
     @Test
