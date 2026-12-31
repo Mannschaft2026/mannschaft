@@ -2834,6 +2834,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/discount-campaigns/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 割引キャンペーンの詳細 */
+        get: operations["getDiscountCampaignDraft"];
+        /** 割引キャンペーンの下書きを更新 */
+        put: operations["updateDiscountCampaignDraft"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/billing/tax-codes/{id}": {
         parameters: {
             query?: never;
@@ -5981,6 +5999,22 @@ export interface paths {
         get: operations["listEndpoints"];
         put?: never;
         post: operations["createEndpoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/webhooks/endpoints/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["sendTest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14705,6 +14739,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/discount-campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 割引キャンペーンの一覧 */
+        get: operations["listDiscountCampaignDrafts"];
+        put?: never;
+        /** 割引キャンペーンの下書きを作成 */
+        post: operations["createDiscountCampaignDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/discount-campaigns/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 割引キャンペーンを停止 */
+        post: operations["stopDiscountCampaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/discount-campaigns/{id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 割引キャンペーンを公開 */
+        post: operations["publishDiscountCampaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/billing/tax-codes": {
         parameters: {
             query?: never;
@@ -22934,6 +23020,22 @@ export interface paths {
          * @description quote の所有者・scope・価格・月境界を再検証してから Stripe Checkout を作成する。Idempotency-Key 必須。
          */
         post: operations["createCheckoutSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/campaign-purchases/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirmCampaignPurchase"];
         delete?: never;
         options?: never;
         head?: never;
@@ -40015,6 +40117,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/discount-campaigns/{id}/usages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 割引キャンペーンの利用状況 */
+        get: operations["listDiscountCampaignUsages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/dashboard": {
         parameters: {
             query?: never;
@@ -47397,6 +47516,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/billing/campaign-purchases/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["campaignPurchase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/beta-perks": {
         parameters: {
             query?: never;
@@ -52585,6 +52720,8 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         UpdateWebhookEndpointRequest: {
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
             description?: string;
             eventTypes?: string[];
             isActive?: boolean;
@@ -52601,6 +52738,8 @@ export interface components {
             autoDisabledAt?: string;
             /** Format: date-time */
             createdAt?: string;
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
             description?: string;
             eventTypes?: string[];
             /** Format: int32 */
@@ -57469,6 +57608,57 @@ export interface components {
             /** Format: int64 */
             updatedBy?: number;
         };
+        DiscountCampaignDraftRequest: {
+            /** Format: int32 */
+            discountBps: number;
+            /** @enum {string} */
+            duration: "FIRST_INVOICE" | "MONTHS";
+            /** Format: date-time */
+            endsAt: string;
+            /** Format: int64 */
+            expectedVersion?: number;
+            /** Format: int32 */
+            months?: number;
+            name: string;
+            products: components["schemas"]["DiscountCampaignProduct"][];
+            scopeKinds: ("USER" | "TEAM" | "ORG")[];
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: int32 */
+            usageLimit?: number;
+        };
+        DiscountCampaignProduct: {
+            productKey: string;
+            /** @enum {string} */
+            productKind: "PLAN" | "ADDON";
+        };
+        ApiResponseDiscountCampaignResponse: {
+            data?: components["schemas"]["DiscountCampaignResponse"];
+        };
+        DiscountCampaignResponse: {
+            /** Format: int32 */
+            discountBps?: number;
+            /** @enum {string} */
+            duration?: "FIRST_INVOICE" | "MONTHS";
+            /** Format: date-time */
+            endsAt?: string;
+            /** Format: uuid */
+            id?: string;
+            /** Format: int32 */
+            months?: number;
+            name?: string;
+            products?: components["schemas"]["DiscountCampaignProduct"][];
+            /** Format: int32 */
+            revision?: number;
+            scopeKinds?: ("USER" | "TEAM" | "ORG")[];
+            /** Format: date-time */
+            startsAt?: string;
+            status?: string;
+            /** Format: int32 */
+            usageLimit?: number;
+            /** Format: int64 */
+            version?: number;
+        };
         BillingTaxCodeUpdateRequest: {
             displayName?: string;
             enabled?: boolean;
@@ -60735,6 +60925,8 @@ export interface components {
             webhookUrl?: string;
         };
         CreateWebhookEndpointRequest: {
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
             description?: string;
             eventTypes?: string[];
             name: string;
@@ -60751,6 +60943,8 @@ export interface components {
         WebhookEndpointCreatedResponse: {
             /** Format: date-time */
             createdAt?: string;
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
             description?: string;
             eventTypes?: string[];
             /** Format: int64 */
@@ -60764,6 +60958,18 @@ export interface components {
             /** Format: int32 */
             timeoutMs?: number;
             url?: string;
+        };
+        ApiResponseWebhookTestSendResponse: {
+            data?: components["schemas"]["WebhookTestSendResponse"];
+        };
+        WebhookTestSendResponse: {
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
+            /** @enum {string} */
+            failureReason?: "HTTP_STATUS" | "TIMEOUT" | "INVALID_URL" | "UNRESOLVED_HOST" | "BLOCKED_ADDRESS" | "TLS" | "CONNECTION" | "EXPIRED" | "ENDPOINT_STOPPED" | "NO_LONGER_DELIVERABLE";
+            /** Format: int32 */
+            statusCode?: number;
+            success?: boolean;
         };
         PropertyWorkDocumentRequest: {
             /** Format: int32 */
@@ -68234,6 +68440,27 @@ export interface components {
             teamId?: number;
             teamName?: string;
         };
+        DiscountCampaignLifecycleRequest: {
+            /** Format: int64 */
+            expectedVersion: number;
+            /** Format: uuid */
+            idempotencyKey: string;
+        };
+        ApiResponseStopResponse: {
+            data?: components["schemas"]["StopResponse"];
+        };
+        StopResponse: {
+            status?: string;
+        };
+        ApiResponsePublication: {
+            data?: components["schemas"]["Publication"];
+        };
+        Publication: {
+            code?: string;
+            maskedCode?: string;
+            /** Format: uuid */
+            revisionId?: string;
+        };
         BillingTaxCodeCreateRequest: {
             code?: string;
             displayName?: string;
@@ -72844,6 +73071,7 @@ export interface components {
             status?: string;
         };
         CreateBillingQuoteRequest: {
+            couponCode?: string;
             productKey?: string;
             productKind?: string;
             /** Format: int64 */
@@ -72855,6 +73083,7 @@ export interface components {
             data?: components["schemas"]["BillingQuoteResponse"];
         };
         BillingQuoteResponse: {
+            campaignDiscount?: components["schemas"]["CampaignDiscount"];
             /** Format: date-time */
             expiresAt?: string;
             initialTotal?: components["schemas"]["Money"];
@@ -72868,6 +73097,14 @@ export interface components {
             productKind?: "PLAN" | "ADDON";
             /** Format: uuid */
             quoteId?: string;
+        };
+        CampaignDiscount: {
+            /** Format: int64 */
+            initialDiscountAmount?: number;
+            initialRegularTotal?: components["schemas"]["Money"];
+            /** Format: int64 */
+            nextDiscountAmount?: number;
+            nextRegularTotal?: components["schemas"]["Money"];
         };
         Money: {
             /** Format: int64 */
@@ -72993,9 +73230,25 @@ export interface components {
             data?: components["schemas"]["CheckoutSessionResponse"];
         };
         CheckoutSessionResponse: {
+            /** Format: uuid */
+            campaignPurchaseId?: string;
             checkoutUrl?: string;
             /** Format: date-time */
             expiresAt?: string;
+        };
+        ApiResponseResult: {
+            data?: components["schemas"]["Result"];
+        };
+        Result: {
+            campaignDiscount?: components["schemas"]["CampaignDiscount"];
+            checkoutUrl?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: uuid */
+            id?: string;
+            initialTotal?: components["schemas"]["Money"];
+            nextMonthlyTotal?: components["schemas"]["Money"];
+            state?: string;
         };
         FamilyAttendanceNoticeRequest: {
             attachedFileKeys?: string[];
@@ -83823,6 +84076,31 @@ export interface components {
             queueDepthSending?: number;
             /** Format: double */
             successRate24h?: number;
+        };
+        CursorPagedResponseDiscountCampaignResponse: {
+            data?: components["schemas"]["DiscountCampaignResponse"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        CursorPagedResponseDiscountCampaignUsage: {
+            data?: components["schemas"]["DiscountCampaignUsage"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        DiscountCampaignUsage: {
+            /** Format: date-time */
+            createdAt?: string;
+            currency?: string;
+            /** Format: int64 */
+            expectedAmount?: number;
+            /** Format: uuid */
+            id?: string;
+            productKey?: string;
+            productKind?: string;
+            /** Format: uuid */
+            revisionId?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeKind?: string;
+            status?: string;
         };
         ApiResponseSystemAdminDashboardResponse: {
             data?: components["schemas"]["SystemAdminDashboardResponse"];
@@ -100038,6 +100316,54 @@ export interface operations {
             };
         };
     };
+    getDiscountCampaignDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDiscountCampaignResponse"];
+                };
+            };
+        };
+    };
+    updateDiscountCampaignDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscountCampaignDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDiscountCampaignResponse"];
+                };
+            };
+        };
+    };
     update_25: {
         parameters: {
             query?: never;
@@ -108770,6 +109096,28 @@ export interface operations {
             };
         };
     };
+    sendTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWebhookTestSendResponse"];
+                };
+            };
+        };
+    };
     retryDelivery: {
         parameters: {
             query?: never;
@@ -113895,7 +114243,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
                 membershipId: number;
             };
             cookie?: never;
@@ -113949,7 +114297,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
                 membershipId: number;
             };
             cookie?: never;
@@ -114002,7 +114350,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
             };
             cookie?: never;
         };
@@ -114033,7 +114381,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
             };
             cookie?: never;
         };
@@ -126482,6 +126830,107 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listDiscountCampaignDrafts: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseDiscountCampaignResponse"];
+                };
+            };
+        };
+    };
+    createDiscountCampaignDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscountCampaignDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDiscountCampaignResponse"];
+                };
+            };
+        };
+    };
+    stopDiscountCampaign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscountCampaignLifecycleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseStopResponse"];
+                };
+            };
+        };
+    };
+    publishDiscountCampaign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscountCampaignLifecycleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublication"];
+                };
             };
         };
     };
@@ -142037,6 +142486,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseCheckoutSessionResponse"];
+                };
+            };
+        };
+    };
+    confirmCampaignPurchase: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseResult"];
                 };
             };
         };
@@ -165686,7 +166159,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
             };
             cookie?: never;
         };
@@ -165720,7 +166193,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
             };
             cookie?: never;
         };
@@ -172071,6 +172544,31 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseEmailOutboxMetricsResponse"];
+                };
+            };
+        };
+    };
+    listDiscountCampaignUsages: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseDiscountCampaignUsage"];
                 };
             };
         };
@@ -182406,6 +182904,28 @@ export interface operations {
             };
         };
     };
+    campaignPurchase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseResult"];
+                };
+            };
+        };
+    };
     getMyBetaPerks: {
         parameters: {
             query?: never;
@@ -187362,7 +187882,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
                 membershipId: number;
             };
             cookie?: never;
@@ -187404,7 +187924,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
                 restrictionId: string;
             };
             cookie?: never;

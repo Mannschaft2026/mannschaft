@@ -1,5 +1,6 @@
 package com.mannschaft.app.billing.api;
 
+import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository;
 import com.mannschaft.app.billing.BillingCancelState;
 import com.mannschaft.app.billing.BillingContractChangeEntity;
 import com.mannschaft.app.billing.BillingContractChangeKind;
@@ -56,6 +57,7 @@ public class BillingEntitlementSummaryReader {
     private final PlanRepository planRepository;
     private final BillingCurrentBandResolver currentBandResolver;
     private final Clock clock;
+    private final CampaignPurchaseRepository campaignPurchases;
 
     /** 権利サマリの投影に載せる契約状態（AC-65。PAST_DUE は期末まで利用でき解約もできる・D4）。 */
     private static final List<ContractStatus> DISPLAYED_CONTRACT_STATUSES =
@@ -88,12 +90,16 @@ public class BillingEntitlementSummaryReader {
         Map<UUID, BillingPlanChangeCancellationResponse> cancellations = canManage && !active.isEmpty()
                 ? loadCancellations(active) : Map.of();
 
+        var cancelledIds = active.stream().filter(c -> c.getCancelledAt() != null)
+                .map(BillingContractEntity::getId).toList();
+        Set<UUID> campaignStops = cancelledIds.isEmpty() ? Set.of()
+                : Set.copyOf(campaignPurchases.findConfirmedCancellationContractIds(cancelledIds));
         ActiveContract activePlan = null;
         ContractStatus activePlanStatus = null;
         List<ActiveContract> activeAddons = new ArrayList<>();
         for (BillingContractEntity c : active) {
             ActiveContract dto = toActiveContract(c, pendingChangeByContractId.get(c.getId()),
-                    canManage, cancellations.get(c.getId()), memberCount);
+                    canManage, cancellations.get(c.getId()), memberCount, campaignStops.contains(c.getId()));
             if (c.getContractKind() == ContractKind.PLAN) {
                 // ACTIVE と PAST_DUE が同時に並ぶ異常時でも見え方を一意にする（ACTIVE を優先）。
                 if (activePlan == null || (activePlanStatus != ContractStatus.ACTIVE
@@ -124,7 +130,7 @@ public class BillingEntitlementSummaryReader {
      */
     private ActiveContract toActiveContract(
             BillingContractEntity c, BillingContractChangeEntity pendingChange, boolean canManage,
-            BillingPlanChangeCancellationResponse cancellation, int memberCount) {
+            BillingPlanChangeCancellationResponse cancellation, int memberCount, boolean campaignStop) {
         var now = LocalDateTime.now(clock);
         var endAt = c.getCurrentPeriodEnd();
         boolean scheduled = BillingCancelState.scheduled(c.getStatus(), c.getCancelledAt());
@@ -139,7 +145,7 @@ public class BillingEntitlementSummaryReader {
                 .version(c.getVersion())
                 .currentPeriodEnd(toOffset(endAt))
                 .canCancel(BillingCancelState.canCancel(c.getStatus(), c.getCancelledAt()))
-                .canResume(BillingCancelState.canResume(c.getStatus(), c.getCancelledAt(), endAt, now))
+                .canResume(!campaignStop && BillingCancelState.canResume(c.getStatus(), c.getCancelledAt(), endAt, now))
                 .cancel(scheduled
                         ? ActiveContract.ScheduledCancel.builder()
                                 .scheduledAt(toOffset(c.getCancelledAt()))

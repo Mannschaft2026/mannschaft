@@ -66,6 +66,7 @@ ROUTE_RULES = [
     # --- 個人設定 ---
     ("/settings/seals", IN, "A4-5 Q1 裁可: 印鑑の一覧・再生成のみ範囲内。既定・押印履歴は画面内で閉鎖中に隠す"),
     ("/settings/billing", OUT, "課金（billing）は範囲外"),
+    ("/billing/campaign-purchase/*", OUT, "CMP-260917-0121: 割引購入の確認・決済手段登録後の復帰。既存 /billing/plans と同じ課金（billing）の範囲外"),
     ("/settings/ad-preferences", OUT, "広告（advertising）は範囲外"),
     ("/settings/storage", OUT, "マスター裁可 2026-12-30「どちらも閉鎖中は隠す」: 容量（ストレージ）の使用量の画面は閉鎖中は出さない（ダッシュボードの容量カード（陣 A4-7 T5）と同じ扱い。CMP-261217-2355 T15）"),
     ("/settings/**", IN, "個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる"),

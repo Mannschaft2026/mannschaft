@@ -70,6 +70,11 @@
 文言	bulletin.attachment.addFile	ファイル	1	範囲内: 掲示板の添付ファイルの追加・アップロードの失敗の文言（範囲内の files パッケージ。ファイル共有ではない。陣 A4-7 T13 で語彙に「ファイル」単独を足して拾った）
 文言	bulletin.attachment.sizeLimitExceeded	ファイル	1	範囲内: 掲示板の添付ファイルの追加・アップロードの失敗の文言（範囲内の files パッケージ。ファイル共有ではない。陣 A4-7 T13 で語彙に「ファイル」単独を足して拾った）
 文言	bulletin.attachment.uploadFailed	ファイル	1	範囲内: 掲示板の添付ファイルの追加・アップロードの失敗の文言（範囲内の files パッケージ。ファイル共有ではない。陣 A4-7 T13 で語彙に「ファイル」単独を足して拾った）
+文言	campaignPurchase.belowMinimum	請求・決済	2	割引見積もりの最低決済額エラー。プラン画面は閉鎖対象で、PaywallModal の割引購入フォームは課金と販促の両ルートが開く場合にだけマウントされる。
+文言	campaignPurchase.continue	決済	1	割引購入の復帰画面にある支払再開リンクの文言。復帰画面は閉鎖対象。走査上は CampaignAmountBreakdown の動的キー展開にも含まれる。
+文言	campaignPurchase.setup	決済	2	割引購入の決済手段登録ボタンの文言。プラン画面は閉鎖対象で、PaywallModal の割引購入フォームは課金と販促の両ルートが開く場合にだけマウントされる。
+文言	campaignPurchase.states.PAYMENT_REQUIRED	決済	1	割引購入の復帰画面の決済待ち状態。復帰画面は閉鎖対象。走査上は CampaignAmountBreakdown の動的キー展開にも含まれる。
+文言	campaignPurchase.states.SETUP_REQUIRED	決済	1	割引購入の復帰画面の決済手段登録待ち状態。復帰画面は閉鎖対象。走査上は CampaignAmountBreakdown の動的キー展開にも含まれる。
 文言	chartRecord.error.CHART_022	カルテ	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
 文言	checkinLocationManager.autoComplete	予約	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
 文言	checkinLocationManager.autoCompleteHint	予約	1	要確認: 範囲外機能の名前空間の文言（範囲内からの到達は部品名・自動 import の近似。閉鎖中の描画は未確認）
@@ -350,7 +355,7 @@
 文言	teamAffiliations.group_form.member_group_notice	ファイル	1	開放中だけ使う文言（閉鎖中・未取得・取得失敗・表示版の食い違いは teamAffiliations.group_form.member_group_notice_closed を引く。陣 A4-7 T13。試験 TeamPermissionGroupFormDialog.closure.spec.ts）
 文言	teamAffiliations.group_form.role_reason	課金	1	権限グループのダイアログで、範囲外の権限を選んだとき・付与できないときだけ出す注記。閉鎖中は BE が範囲外の名前を出さない（T3b）
 文言	teamAffiliations.group_form.shift_role_notice	シフト	1	権限グループのダイアログで、範囲外の権限を選んだとき・付与できないときだけ出す注記。閉鎖中は BE が範囲外の名前を出さない（T3b）
-文言	teamAffiliations.permission_names.MANAGE_TIMETABLE	時間割	1	要確認: 時間割は閉鎖先だが、BE の PermissionExtendedScope で範囲内の印のため、閉鎖中も権限名の一覧に出うる（下の BE印漏れ PermissionExtendedScope MANAGE_TIMETABLE と同じ原因。CMP-261107-2134）
+文言	teamAffiliations.permission_names.MANAGE_TIMETABLE	時間割	1	Flyway の権限名に対応する表示訳。閉鎖中の権限カタログでの扱いは既存の BE 印漏れ行（PermissionExtendedScope MANAGE_TIMETABLE）に従う。画面の開閉はルート台帳で判定する
 文言	teamShiftSettings.title	シフト	1	設定ハブのシフト設定の項目名。useScopeAdminMenuItems の settings 項目（閉鎖先 /teams/*/settings/shift）。出し分けは要確認
 文言	teamSidebar.category.facility	施設	1	要確認: サイドバーの分類見出し（項目は isRouteAvailable で閉鎖先を出さないが、見出しの出し分けは未確認）
 文言	teamSidebar.category.match	試合	1	要確認: サイドバーの分類見出し（項目は isRouteAvailable で閉鎖先を出さないが、見出しの出し分けは未確認）
@@ -406,6 +411,7 @@
 動的キー	components/admin/AdminMenuCardGroups.vue ${item.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/announcement/BroadcastAudienceSummary.vue <数え合わせ 参照 t: 値として使う>	展開できない	1	要対応: 翻訳関数・i18n のオブジェクトを値として渡す・返す・代入する（受け取った側での呼び出しは、その名前が翻訳関数の名前のときだけ番人が照合する。番人はそれを示せない）
 動的キー	components/announcement/BroadcastStep2Channel.vue ${ch.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
+動的キー	components/billing/CampaignPurchaseStart.vue ${failureKey}	展開できない	1	campaignPurchaseErrorKey が選ぶ見積もり・購入エラーの3種類の文言。プラン画面は閉鎖対象で、PaywallModal の割引購入フォームは課金と販促の両ルートが開く場合にだけマウントされる。
 動的キー	components/contact/UserHandleInput.vue ${validationError}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/dashboard/DashboardAdminWidgetGrid.vue ${w.labelKey}	展開できない	1	要確認: 展開できない。対応表の要素（ループ変数・props・別ファイルの表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
 動的キー	components/dashboard/DashboardOrgPanel.vue ${errorKey}	展開できない	1	要確認: 展開できない。検証・API の失敗の文言キー（変数・ストア・別ファイルの対応表）（式に入るキー文字列が到達ファイルに書かれていれば文言として別に数えている。BE から届くキーは未確認）
