@@ -284,10 +284,18 @@ test.describe('F04.11 統合通知インボックス', () => {
   test('INBOX-E2E-005: スヌーズ中アイテムを unsnooze すると受信箱に戻る', async ({ page }) => {
     const itemId = `${SOURCE_TYPE}:${SOURCE_ID}`
 
-    // スヌーズ中の状態から開始
+    // スヌーズ中の状態から開始（解除のあとは件数が変わる）
+    let unsnoozed = false
     await page.route('**/api/v1/inbox/summary', (route) =>
-      route.fulfill({ json: makeSummary({ inbox: 0, snoozed: 1 }) }),
+      route.fulfill({ json: makeSummary(unsnoozed ? { inbox: 1, snoozed: 0 } : { inbox: 0, snoozed: 1 }) }),
     )
+    // BE の応答は状態だけの軽量 DTO（題名などは null）
+    await page.route('**/api/v1/inbox/unsnooze', (route) => {
+      unsnoozed = true
+      return route.fulfill({
+        json: { data: { ...INBOX_ITEM, title: null, excerpt: null, priority: null, occurredAt: null } },
+      })
+    })
     await page.route('**/api/v1/inbox?**', (route) => {
       const url = new URL(route.request().url())
       const state = url.searchParams.get('state')
@@ -306,6 +314,11 @@ test.describe('F04.11 統合通知インボックス', () => {
     // unsnooze ボタンをクリック
     const unsnoozeBtn = page.getByTestId(`inbox-unsnooze-btn-${itemId}`)
     await unsnoozeBtn.click()
+
+    // スヌーズ中タブに空の行を残さず、タブの件数も減る（CMP-261231-2120）
+    await expect(unsnoozeBtn).toHaveCount(0)
+    await expect(page.getByTestId('inbox-empty-state')).toBeVisible()
+    await expect(page.getByTestId('inbox-tab-snoozed')).not.toContainText('1')
 
     // 受信箱タブへ移動して確認
     await page.getByTestId('inbox-tab-inbox').click()

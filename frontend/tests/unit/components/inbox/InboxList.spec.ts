@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { setActivePinia, createPinia } from 'pinia'
 import InboxList from '~/components/inbox/InboxList.vue'
@@ -70,6 +71,11 @@ const storeMock = {
   updateLabel: vi.fn().mockResolvedValue(undefined),
   deleteLabel: vi.fn().mockResolvedValue(undefined),
 }
+
+const getUnreadCount = vi.fn()
+vi.mock('~/composables/useNotificationApi', () => ({
+  useNotificationApi: () => ({ getUnreadCount }),
+}))
 
 vi.mock('~/stores/useInboxStore', () => ({
   useInboxStore: () => storeMock,
@@ -316,6 +322,80 @@ describe('InboxList.vue', () => {
       const unsnoozeBtn = wrapper.find('[data-testid="inbox-unsnooze-btn-NOTIFICATION:1"]')
       expect(unsnoozeBtn.exists()).toBe(false)
     })
+  })
+
+  // ──────────────────────────────────────────────
+  // CMP-261231-2120: ベルの件数・続きの読み込み
+  // ──────────────────────────────────────────────
+
+  describe('CMP-261231-2120: ベルの件数を合わせる', () => {
+    const badge = () => useState<number>('badge:notifCount', () => 0)
+
+    beforeEach(() => {
+      getUnreadCount.mockReset().mockResolvedValue({ data: { unreadCount: 7 } })
+      badge().value = 3
+    })
+
+    async function clickSnoozePreset(ok: boolean) {
+      storeMock.items = [makeItem()]
+      storeMock.snooze.mockResolvedValue(ok)
+      const wrapper = await mountSuspended(InboxList)
+      await wrapper.find('[data-testid="inbox-snooze-btn-NOTIFICATION:1"]').trigger('click')
+      wrapper.vm.$forceUpdate()
+      await flushPromises()
+      const preset = wrapper.findAll('button').find((b) => b.text().includes('3時間後'))
+      await preset!.trigger('click')
+      await flushPromises()
+    }
+
+    async function clickUnsnooze(ok: boolean) {
+      storeMock.items = [makeItem({ state: 'SNOOZED', snoozedUntil: '2099-06-01T12:00:00Z' })]
+      storeMock.unsnooze.mockResolvedValue(ok)
+      const wrapper = await mountSuspended(InboxList)
+      await wrapper.find('[data-testid="inbox-unsnooze-btn-NOTIFICATION:1"]').trigger('click')
+      await flushPromises()
+    }
+
+    async function clickBulkSnooze(ok: boolean) {
+      storeMock.selectionMode = true
+      storeMock.selectedKeys = new Set(['NOTIFICATION:1'])
+      storeMock.runBulk.mockResolvedValue(ok ? { processed: 1, skipped: 0 } : null)
+      const wrapper = await mountSuspended(InboxList)
+      await wrapper.find('[data-testid="inbox-bulk-snooze-btn"]').trigger('click')
+      const preset = wrapper.findAll('button').find((b) => b.text().includes('3時間後'))
+      await preset!.trigger('click')
+      await flushPromises()
+      storeMock.selectionMode = false
+      storeMock.selectedKeys = new Set()
+    }
+
+    it.each([['スヌーズ', clickSnoozePreset], ['解除', clickUnsnooze], ['一括スヌーズ', clickBulkSnooze]])(
+      '%s の成功後は BE の未読件数に合わせ、失敗したら取り直さない',
+      async (_, act) => {
+        await act(true)
+        expect(badge().value).toBe(7)
+
+        getUnreadCount.mockClear()
+        badge().value = 3
+        await act(false)
+        expect(getUnreadCount).not.toHaveBeenCalled()
+        expect(badge().value).toBe(3)
+      },
+    )
+
+    it('件数の取得に失敗したら、いまの件数を保つ', async () => {
+      getUnreadCount.mockRejectedValue(new Error('fixture count failure'))
+      await clickUnsnooze(true)
+      expect(badge().value).toBe(3)
+    })
+  })
+
+  it('CMP-261231-2120: 一覧が空でも続きがあれば「もっと読む」を出し、「通知はありません」とは言わない', async () => {
+    storeMock.hasMore = true
+    const wrapper = await mountSuspended(InboxList)
+
+    expect(wrapper.find('[data-testid="inbox-empty-state"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('もっと')
   })
 
   // ──────────────────────────────────────────────
