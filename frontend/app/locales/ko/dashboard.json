@@ -480,7 +480,13 @@
         "goToSealSettings": "도장 설정으로 이동",
         "stampSuccess": "날인했습니다",
         "stampError": "날인에 실패했습니다",
-        "sealLoadError": "도장을 불러오지 못했습니다. 지금은 날인할 수 없지만 건너뛸 수는 있습니다."
+        "sealLoadError": "도장을 불러오지 못했습니다. 지금은 날인할 수 없지만 건너뛸 수는 있습니다.",
+        "attachmentCount": "첨부 {count}건",
+        "loading": "불러오는 중",
+        "notActive": "이 회람은 '{status}' 상태이므로 날인하거나 건너뛸 수 없습니다.",
+        "alreadyHandled": "이 회람은 이미 처리했습니다({status}).",
+        "waitingTurn": "아직 차례가 아니어서 날인할 수 없습니다. 건너뛰기는 가능합니다.",
+        "recipientsLoadError": "수신자 현황을 가져오지 못했습니다."
       },
       "surveyModal": {
         "loadError": "설문 불러오기 실패"
