@@ -483,7 +483,7 @@
       "event_mfa_verify": "2FA-Verifizierung"
     },
     "gcal": {
-      "section_title": "Google Calendar Integration",
+      "section_title": "Google Kalender-Integration",
       "connection_status_title": "Verbindungsstatus",
       "connected_label": "Verbunden",
       "last_synced": "Zuletzt synchronisiert: {date}",

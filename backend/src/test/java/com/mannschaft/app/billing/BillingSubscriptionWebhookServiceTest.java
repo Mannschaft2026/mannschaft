@@ -1,5 +1,8 @@
 package com.mannschaft.app.billing;
 
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.billing.invoice.BillingInvoiceProjectionService;
 import com.mannschaft.app.billing.invoice.BillingWebhookEventGate;
@@ -84,7 +87,9 @@ class BillingSubscriptionWebhookServiceTest {
                 payerHandoverService, operationRecoveryService, planChangeConfirmationService, FIXED_CLOCK,
                 org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class),
                 org.mockito.Mockito.mock(com.mannschaft.app.billing.api.BillingCustomerJpaRepository.class),
-                org.mockito.Mockito.mock(BillingContractPriceReconcileRequestRecorder.class));
+                org.mockito.Mockito.mock(BillingContractPriceReconcileRequestRecorder.class),
+                org.mockito.Mockito.mock(com.mannschaft.app.billing.api.CampaignCheckoutService.class),
+                new TransactionTemplate(org.mockito.Mockito.mock(PlatformTransactionManager.class)));
     }
 
     private BillingSubscriptionWebhookEventInfo event(

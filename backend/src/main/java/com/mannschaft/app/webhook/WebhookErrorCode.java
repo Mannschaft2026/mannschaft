@@ -59,7 +59,7 @@ public enum WebhookErrorCode implements ErrorCode {
     /** APIキーの有効期限が切れています（認証失敗のため401） */
     WEBHOOK_011("WEBHOOK_011", "APIキーの有効期限が切れています", Severity.WARN),
 
-    /** レートリミットを超過しました */
+    /** レートリミットを超過しました（429） */
     WEBHOOK_012("WEBHOOK_012", "レートリミットを超過しました", Severity.WARN),
 
     /** 管理系CRUDで対象の Incoming トークンが存在しない（404） */

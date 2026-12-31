@@ -1,23 +1,7 @@
 package com.mannschaft.app.config;
 
-import com.mannschaft.app.analytics.controller.OrganizationAnalyticsController;
-import com.mannschaft.app.analytics.controller.TeamAnalyticsController;
-import com.mannschaft.app.match.controller.MatchRecordController;
-import com.mannschaft.app.match.controller.MatchStatsController;
 import com.mannschaft.app.reflection.RecallDirection;
-import com.mannschaft.app.schedule.controller.OrgScheduleController;
-import com.mannschaft.app.schedule.controller.OrgScheduleKeepController;
-import com.mannschaft.app.schedule.controller.TeamScheduleController;
-import com.mannschaft.app.schedule.controller.TeamScheduleKeepController;
-import com.mannschaft.app.team.controller.OrganizationTeamSearchController;
-import com.mannschaft.app.team.controller.TeamOrgMembershipLeaveController;
-import com.mannschaft.app.team.controller.TeamShiftSettingsController;
-import com.mannschaft.app.template.controller.OrganizationModuleController;
-import com.mannschaft.app.template.controller.TeamModuleController;
-import com.mannschaft.app.todo.controller.OrgProjectController;
-import com.mannschaft.app.tournament.entry.TournamentEntryTemplateController;
 import io.swagger.v3.oas.models.Components;
-import io.swagger.v3.oas.models.media.IntegerSchema;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.servers.Server;
@@ -43,80 +27,16 @@ import java.util.stream.Collectors;
  *
  * <p>ネストされた record / enum など springdoc が自動で named component として
  * 登録しないスキーマを明示的に {@code components/schemas} に追加する。</p>
+ *
+ * <p><b>正準スコープ型のパス変数（{@link OrgScopeId} / {@link TeamScopeId}）:</b> 数値IDと slug の
+ * どちらも受け付けるため、OpenAPI では型を上書きせず springdoc の既定推論（登録済み
+ * {@code Converter<String, ...>} のソース型＝{@code string}・{@code format} なし）に委ねる。
+ * {@code integer/int64} への上書き（旧 {@code scopeIdParameterCustomizer}）は実装より狭い契約に
+ * なるので置かない（CMP-261020-1559）。番人は {@code ScopeIdGeneratedOpenApiContractIT}
+ * （生成した {@code /v3/api-docs} を全 Controller の反射と突き合わせる）。</p>
  */
 @Configuration
 public class OpenApiConfig {
-
-    /** 数値IDとslugの両方を受け付けるため、OpenAPIをstringのまま維持するController。 */
-    private static final Set<Class<?>> SLUG_COMPATIBLE_SCOPE_CONTROLLERS = Set.of(
-            TeamScheduleController.class,
-            OrgScheduleController.class,
-            TeamScheduleKeepController.class,
-            OrgScheduleKeepController.class,
-            OrganizationAnalyticsController.class,
-            TeamAnalyticsController.class,
-            OrganizationTeamSearchController.class,
-            TeamOrgMembershipLeaveController.class,
-            TeamShiftSettingsController.class,
-            OrganizationModuleController.class,
-            TeamModuleController.class,
-            OrgProjectController.class,
-            MatchRecordController.class,
-            MatchStatsController.class,
-            TournamentEntryTemplateController.class);
-
-    /**
-     * 型付きパス変数 {@link OrgScopeId} / {@link TeamScopeId}（課題 #12・案A）を、OpenAPI 上では
-     * 素の {@code Long}（{@code integer/int64}）として出力する。
-     *
-     * <p><b>なぜ {@code ParameterCustomizer} なのか（根本原因）:</b> これらの型には
-     * {@code Converter<String, OrgScopeId>} / {@code Converter<String, TeamScopeId>} が登録されている。
-     * springdoc はパス変数のスキーマを解決する際、登録済みコンバータの<b>ソース型（String）</b>を見て
-     * {@code {type: string}} と推論する。この推論はパラメータ処理段で行われ、モデル層の型置換
-     * （{@code SpringDocUtils.replaceWithClass}）を<b>素通り</b>するため、置換方式では
-     * {@code {orgId}}/{@code {teamId}} が {@code integer} から {@code string} へドリフトしてしまう
-     * （当初 replaceWithClass を試みたが CI の OpenAPI Drift Check で string 化が判明）。
-     * そこでパラメータ処理の正当な拡張点である {@code ParameterCustomizer} で、対象型のパス変数の
-     * スキーマを {@code integer/int64} に明示上書きし、従来（{@code Long} 時代）の表現を維持して
-     * 生成物のドリフトを根治する。対象は本 2 型のパス変数のみ（3 コントローラ計 11 箇所）。</p>
-     *
-     * <p><b>slug互換Controllerは対象外（CMP-054 P1・CMP-260826-1920・CMP-112）:</b>
-     * {@link TeamScheduleController} / {@link OrgScheduleController} の {@code teamPublicId} /
-     * {@code orgPublicId} と、{@link TeamScheduleKeepController} /
-     * {@link OrgScheduleKeepController} の同名パス変数は、実装が数値ID・slug の両方を受け付ける
-     * （{@code ScopeSlugResolution} の
-     * 数値高速パス＋slug 解決）。{@code integer/int64} と描画するのは実装より狭い契約を宣言する嘘に
-     * なるため、これらのコントローラにはこの Customizer を適用せず、springdoc の既定推論
-     * （登録済み {@code Converter<String, ...>} のソース型＝{@code string}）に委ねる。
-     * 既存4コントローラ（{@code EventDismissalController} 等）も同様に slug を受け付けており
-     * 同じ嘘を抱えているが、それらの契約修正は本変更の対象外（別課題）。CMP-112で正準型へ
-     * 移行したAnalytics・組織チーム検索・Shift設定・Module・OrgProjectも同じ理由で対象外とする。</p>
-     *
-     * <p>CMP-260826-1921の試合記録・統計・エントリーテンプレートも、正準スコープ型の
-     * パス変数は数値IDとslugを受け付けるためstringを維持する。テンプレート適用の
-     * {@code Long orgId}など、正準スコープ型以外の数値専用変数は変更しない。</p>
-     *
-     * <p>組織離脱の {@link TeamOrgMembershipLeaveController} の {@code teamSlug} も
-     * 数値IDとslugを受け付けるため、同じくstringを維持する。</p>
-     */
-    @Bean
-    public ParameterCustomizer scopeIdParameterCustomizer() {
-        return (parameterModel, methodParameter) -> {
-            if (parameterModel == null) {
-                return null;
-            }
-            Class<?> type = methodParameter.getParameterType();
-            if (type != OrgScopeId.class && type != TeamScopeId.class) {
-                return parameterModel;
-            }
-            Class<?> declaringClass = methodParameter.getDeclaringClass();
-            if (SLUG_COMPATIBLE_SCOPE_CONTROLLERS.contains(declaringClass)) {
-                return parameterModel;
-            }
-            parameterModel.setSchema(new IntegerSchema().format("int64"));
-            return parameterModel;
-        };
-    }
 
     /** LocalTime のクエリ引数について、既存の OpenAPI 形式を維持する。 */
     @Bean

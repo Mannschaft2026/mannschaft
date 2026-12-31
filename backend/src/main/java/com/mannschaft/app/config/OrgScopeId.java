@@ -11,8 +11,8 @@ package com.mannschaft.app.config;
  * {@code String→TeamScopeId} の適切な変換器を <b>型で一意に</b>選び、推定を排して根治する。</p>
  *
  * <p>値のみを保持する。Controller 境界で {@link #value()} を取り出し、Service 以下は従来どおり
- * {@code Long} を受ける（改修を Controller に閉じ込める）。OpenAPI 上は {@code Long}（integer int64）へ
- * マップされる（{@link OpenApiConfig} の springdoc 型置換）。</p>
+ * {@code Long} を受ける（改修を Controller に閉じ込める）。数値ID と slug の両方を受け付けるため、
+ * OpenAPI 上は {@code string}（{@code format} なし）として生成される（{@link OpenApiConfig} 参照）。</p>
  *
  * @param value 組織の内部 BIGINT ID
  */

@@ -224,3 +224,31 @@ describe('ScopeActionRequiredWidget 確認通知の区分', () => {
     wrapper.unmount()
   })
 })
+
+/** CMP-261228-2324: パネルの「要対応」から開く回覧の確認モーダルへ渡す値（slug をそのまま渡す）。 */
+describe('ScopeActionRequiredWidget 回覧の確認モーダル', () => {
+  it.each([
+    ['TEAM', 'team-a'],
+    ['ORGANIZATION', 'org-a'],
+  ])('AC-1: %s の回覧は scopeType・slug の scopeId・item を確認モーダルへ渡す', async (scopeType, scopeId) => {
+    const item = { id: 'c', title: '回覧', circulatedAt: '', deadline: null }
+    getActionRequired.mockReset().mockResolvedValue({
+      circulation: { unconfirmedCount: 1, items: [item] },
+      survey: { unansweredCount: 0, items: [] },
+      attendance: { unansweredCount: 0, items: [] },
+      confirmable: { unconfirmedCount: 0, items: [] },
+      totalActionCount: 1,
+    })
+    const wrapper = render({ circulation: true, survey: true, attendance: true })
+    await wrapper.setProps({ scopeType: scopeType as 'TEAM', scopeId })
+    await (wrapper.vm as unknown as { fetchSummary: () => Promise<void> }).fetchSummary()
+    await flushPromises()
+    await wrapper.get('[data-testid="action-required-circulation-c"]').trigger('click')
+
+    const modal = wrapper.findComponent({ name: 'CirculationConfirmModal' })
+    expect(modal.props('scopeType')).toBe(scopeType)
+    expect(modal.props('scopeId')).toBe(scopeId)
+    expect(modal.props('item')).toMatchObject({ id: 'c', title: '回覧' })
+    wrapper.unmount()
+  })
+})

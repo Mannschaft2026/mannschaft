@@ -656,7 +656,8 @@ public class DashboardController {
     @Operation(summary = "チャットハブ", description = "グループチャンネル・DM・フォルダ別連絡先の一覧を返す")
     public ResponseEntity<ApiResponse<ChatHubResponse>> getChatHub() {
         Long userId = SecurityUtils.getCurrentUserId();
-        ChatHubResponse response = chatHubService.getChatHub(userId);
+        // CMP-261230-0000: 閲覧できないチャンネルの判定は他ドメインを読むため、ハブの取引の外で除く
+        ChatHubResponse response = dashboardService.hideUnviewableChatChannels(userId, chatHubService.getChatHub(userId));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 

@@ -92,10 +92,11 @@ public class WebhookEndpointEntity extends BaseEntity {
      * managed エンティティを直接ミューテートして id を保持したまま UPDATE を発行する。
      * （toBuilder().build() は継承フィールド id を引き継がず INSERT 化するため使用しない）
      */
-    public void applyUpdate(String name, String url, Integer timeoutMs) {
+    public void applyUpdate(String name, String url, Integer timeoutMs, WebhookDeliveryFormat deliveryFormat) {
         this.name = name;
         this.url = url;
         this.timeoutMs = timeoutMs;
+        this.deliveryFormat = deliveryFormat;
     }
 
     /**
@@ -119,7 +120,7 @@ public class WebhookEndpointEntity extends BaseEntity {
     }
 
     /**
-     * エンドポイントを無効化する。
+     * 利用者の操作で一時停止する。自動停止の時刻は付けない。
      */
     public void deactivate() {
         this.isActive = false;
