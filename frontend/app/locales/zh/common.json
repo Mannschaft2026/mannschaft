@@ -912,6 +912,9 @@
     "uploadVideo": "上传视频"
   },
   "blog": {
+    "leaveGuard": {
+      "pendingConfirm": "有正在发送中的操作。离开此页面后，该操作可能无法完成，或无法收到结果。要继续吗？"
+    },
     "media": {
       "uploadImage": "插入图片",
       "uploadVideo": "插入视频",

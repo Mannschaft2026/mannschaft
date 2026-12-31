@@ -912,6 +912,9 @@
     "uploadVideo": "Video hochladen"
   },
   "blog": {
+    "leaveGuard": {
+      "pendingConfirm": "Einige Vorgänge werden noch übertragen. Wenn Sie diese Seite verlassen, werden sie möglicherweise nicht abgeschlossen oder Sie erhalten das Ergebnis nicht. Fortfahren?"
+    },
     "media": {
       "uploadImage": "Bild einfügen",
       "uploadVideo": "Video einfügen",

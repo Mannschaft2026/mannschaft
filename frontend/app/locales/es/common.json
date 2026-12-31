@@ -912,6 +912,9 @@
     "uploadVideo": "Subir video"
   },
   "blog": {
+    "leaveGuard": {
+      "pendingConfirm": "Hay operaciones que aún se están enviando. Si sales de esta página, es posible que no se completen o que no recibas el resultado. ¿Continuar?"
+    },
     "media": {
       "uploadImage": "Insertar imagen",
       "uploadVideo": "Insertar video",

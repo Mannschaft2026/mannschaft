@@ -912,6 +912,9 @@
     "uploadVideo": "Upload video"
   },
   "blog": {
+    "leaveGuard": {
+      "pendingConfirm": "Some requests are still in progress. If you leave this page, they may not complete or you may not receive the results. Continue?"
+    },
     "media": {
       "uploadImage": "Insert Image",
       "uploadVideo": "Insert Video",

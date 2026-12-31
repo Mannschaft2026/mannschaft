@@ -1,4 +1,7 @@
 <script setup lang="ts">
+// Nuxt の自動 import 版は beforeEach に登録されて確認が二重になるので、vue-router から明示 import する
+import { onBeforeRouteUpdate } from 'vue-router'
+
 definePageMeta({ middleware: 'auth' })
 
 const { t: $t, locale } = useI18n()
@@ -81,6 +84,37 @@ watch(status, (next) => {
 })
 let autoSaveTimer: ReturnType<typeof setInterval> | null = null
 
+// 離脱前の確認（CMP-261231-0025）
+/** 本文の '.' は空本文の送信値なので同じものとして比べる。 */
+const contentOf = (nextTitle: string, nextBody: string) => ({ title: nextTitle, body: nextBody === '.' ? '' : nextBody })
+/** 最後に読み込んだ、または保存できた題名・本文。応答時点ではなく送信した時点の値を入れる（待つ間の入力を落とさないため）。 */
+const savedContent = ref(contentOf(title.value, body.value))
+const contentDirty = computed(() => {
+  const current = contentOf(title.value, body.value)
+  return current.title !== savedContent.value.title || current.body !== savedContent.value.body
+})
+/** 匿名の FOLLOWERS_ONLY を PRIVATE に倒しただけの状態は、利用者の入力ではないので数えない。 */
+const unsavedInput = computed(
+  () => contentDirty.value || (visibilityDraft.dirty.value && !visibilityDraft.downgraded.value),
+)
+const mediaUploading = ref(false)
+/** 変更のない自動保存を送信中か。送信開始時に決めて応答まで固定する（待つ間の入力は unsavedInput が拾う）。 */
+const idleAutoSaving = ref(false)
+/** 記事を削除した後は、残った入力を守る意味が無い。 */
+const deleted = ref(false)
+const needsLeaveConfirm = computed(() =>
+  !loading.value && !loadError.value && !deleted.value && (
+    unsavedInput.value
+    || mediaUploading.value
+    || editVersion.pending.value > (idleAutoSaving.value ? 1 : 0)
+  ),
+)
+const { confirmLeave } = useUnsavedChangesGuard(() => needsLeaveConfirm.value, {
+  message: () => $t(unsavedInput.value ? 'common.unsavedChanges.confirmLeave' : 'blog.leaveGuard.pendingConfirm'),
+})
+// 別の記事の編集画面への遷移はルート離脱にならない（同じルートレコード）ので、ここで確認する
+onBeforeRouteUpdate((to, from) => to.params.id === from.params.id || confirmLeave())
+
 /**
  * 直近の保存（PUT）・自動保存の失敗（CMP-261208-0559）。次に保存・自動保存が成功するか読み込み直すまで、画面に出し続ける。
  * invalid は 4xx（本文の字数超過など入力内容を BE が受け付けない）。それ以外（5xx・通信失敗）は時間をおいて保存し直せば
@@ -128,9 +162,16 @@ function onAutoSaveToggle() {
 async function runAutoSave() {
   if (loadError.value || !autoSaveEnabled.value || autoSaveSuspended.value || saving.value || !postId) return
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+  // 実際に送るときにだけ値が入る（見送り 'skipped' では、送信中の別の自動保存の状態に触れない）
+  let sent: ReturnType<typeof contentOf> | undefined
   try {
-    const result = await editVersion.runAutoSave(postId, { title: title.value, body: body.value || '.', excerpt: excerpt.value })
+    const result = await editVersion.runAutoSave(postId, () => {
+      idleAutoSaving.value = !contentDirty.value
+      sent = contentOf(title.value, body.value)
+      return { title: title.value, body: body.value || '.', excerpt: excerpt.value }
+    })
     if (result === 'ok') {
+      if (sent) savedContent.value = sent
       lastAutoSavedAt.value = new Date()
       saveFailure.value = null
       info($t('blog.autoSave.saved'))
@@ -145,6 +186,8 @@ async function runAutoSave() {
     // runAutoSave は通信の失敗を 'error' で返すので、ここへ来るのは本文の組み立て等の想定外の例外だけ。握りつぶさずに知らせる
     console.error('[blog] 自動保存で想定外の例外が発生しました:', err)
     saveFailure.value = { kind: 'autoSave', invalid: false }
+  } finally {
+    if (sent) idleAutoSaving.value = false
   }
 }
 
@@ -218,6 +261,7 @@ async function load() {
       visibility: post.meta?.visibility ?? 'PRIVATE',
     })
     rejectionReason.value = (post as unknown as Record<string, unknown>).rejectionReason as string | null ?? null
+    savedContent.value = contentOf(title.value, body.value)
     editVersion.adopt(res)
     editVersion.clearConflict()
     autoSaveRejected.value = false
@@ -270,8 +314,10 @@ async function save(): Promise<boolean> {
     // 公開範囲は「実際に送信する時点」の値を送り、その版までしか保存済みにしない。
     // 待機中の保存に合流した場合は自分のボディは送られない（sent は undefined）ので、未保存のまま残して saveAll が送り直す
     let sent: ReturnType<typeof visibilityDraft.beginSave> | undefined
+    let sentContent: ReturnType<typeof contentOf> | undefined
     const result = await editVersion.save(postId, () => {
       sent = visibilityDraft.beginSave()
+      sentContent = contentOf(title.value, body.value)
       return {
         title: title.value,
         body: body.value || '.',
@@ -282,6 +328,7 @@ async function save(): Promise<boolean> {
     })
     if (result === 'ok') {
       if (sent) visibilityDraft.commit(sent)
+      if (sentContent) savedContent.value = sentContent
       saveFailure.value = null
       success($t('blog_pages.edit.saved'))
     } else if (result === 'error') {
@@ -390,6 +437,7 @@ async function selfReviewDelete() {
   try {
     await editVersion.patch(() => selfReviewPost(postId, { action: 'DELETE' }))
     success($t('blog_pages.edit.deleted'))
+    deleted.value = true
     await navigateTo(publishRedirectPath())
   } catch {
     showError($t('blog.post.deleteFailed'))
@@ -656,6 +704,7 @@ onUnmounted(() => {
         :scope-id="scopeId"
         :blog-post-id="postId"
         @inserted="onMediaInserted"
+        @uploading-change="mediaUploading = $event"
       />
 
       <!-- Markdownエディタ（ツールバー + 編集/プレビュー） -->

@@ -912,6 +912,9 @@
     "uploadVideo": "動画をアップロード"
   },
   "blog": {
+    "leaveGuard": {
+      "pendingConfirm": "送信中の処理があります。このページを離れると、完了しないことや結果を受け取れないことがあります。よろしいですか？"
+    },
     "media": {
       "uploadImage": "画像を挿入",
       "uploadVideo": "動画を挿入",
