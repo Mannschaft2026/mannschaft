@@ -5,6 +5,7 @@ import type { CalendarViewMode } from '~/composables/useMyCalendarData'
 import { dateToOrdinal, shiftDate, todayInTimezone, weekStartOf } from '~/utils/calendarWeek'
 import { PERSONAL_SCOPE_KEY } from '~/utils/scheduleScopeKey'
 import { toCalendarPanelEvent, type NestedScheduleResponse } from '~/utils/scheduleCalendar'
+import { useScheduleDetailAccess } from '~/composables/schedule/useScheduleDetailAccess'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -18,6 +19,7 @@ const scheduleApi = useScheduleApi()
 const ganttApi = useTodoGantt()
 const notification = useNotification()
 const errorReport = useErrorReport()
+const { handleApiError } = useErrorHandler()
 
 type CalendarTab = 'calendar' | 'gantt'
 const route = useRoute()
@@ -117,6 +119,8 @@ interface EventDetail {
   myAttendance?: string | null
   attendanceStats?: { yes: number; no: number; maybe: number; pending: number; total: number } | null
   createdBy?: { displayName: string }
+  /** 予定の作成者のユーザー ID（詳細 GET の createdBy）。分からなければ null。 */
+  createdById?: number | null
   status?: string
   categoryName?: string | null
   categoryColor?: string | null
@@ -135,6 +139,23 @@ interface PersonalScheduleRaw {
 }
 
 const selectedEvent = ref<EventDetail | null>(null)
+
+/**
+ * 予定詳細のボタン（編集・削除・コメント欄の受付の開閉）と管理者向けの補助表示の可否。
+ * 予定ごとにスコープ（チーム／組織）が違うため、表示中の予定のスコープで自分の権限を取得して判定する。
+ * 以前は `:can-edit="true"` 固定で、権限の無い MEMBER にも出ていた（CMP-261230-0440 AC-7）。
+ */
+const detailAccess = useScheduleDetailAccess(() => {
+  const ev = selectedEvent.value
+  if (!ev) return null
+  const scopeType = (ev.scopeType ?? '').toLowerCase()
+  return {
+    isPersonal: selectedEventIsPersonal.value,
+    scopeType: scopeType === 'team' || scopeType === 'organization' ? scopeType : null,
+    scopeId: ev.scopeId ?? '',
+    createdById: ev.createdById ?? null,
+  }
+})
 
 const ganttTodos = ref<GanttTodo[]>([])
 const ganttFromDate = ref('')
@@ -248,12 +269,13 @@ async function onEventClick(eventId: number, isPersonal: boolean) {
     return
   }
   try {
-    selectedEventId.value = eventId
-    selectedEventIsPersonal.value = isPersonal
+    // 選択中の予定 ID・個人予定か・表示する予定は、詳細の取得後にまとめて切り替える
+    // （取得中に前の予定の表示へ新しい予定の個人/スコープの判定を混ぜない。CMP-261230-0440 AC-8）。
+    let next: EventDetail
     if (isPersonal) {
       const res = await scheduleApi.getMyScheduleDetail(eventId)
       const d = res.data as PersonalScheduleRaw
-      selectedEvent.value = {
+      next = {
         id: d.id,
         // 個人予定はコメント機能の対象外（設計書 §AC-17。本人からの全 API も 404）。
         // scheduleId を渡すとコメント欄の表示ガードを通過し、空のコメント欄とエラー通知が出る。
@@ -286,7 +308,7 @@ async function onEventClick(eventId: number, isPersonal: boolean) {
       // 題名が空・日時が区切り記号だけ）。個人予定側と同じく明示的に詰め替える。
       // 変換はチーム／組織カレンダーと同じ toCalendarPanelEvent に一本化する
       // （画面ごとに詰め替えを書くと、また1画面だけ取り残される）。
-      selectedEvent.value = toCalendarPanelEvent(res.data as NestedScheduleResponse, {
+      next = toCalendarPanelEvent(res.data as NestedScheduleResponse, {
         scheduleId: ext.scheduleId ?? null,
         scopeType: ext.scopeType,
         scopeId: ext.scopeRouteId,
@@ -296,6 +318,9 @@ async function onEventClick(eventId: number, isPersonal: boolean) {
         targets: ext.targets,
       })
     }
+    selectedEventId.value = eventId
+    selectedEventIsPersonal.value = isPersonal
+    selectedEvent.value = next
     showEventPanel.value = true
     showDayPanel.value = false
   }
@@ -311,11 +336,13 @@ async function onEventClick(eventId: number, isPersonal: boolean) {
 }
 
 function onEditEvent() {
+  if (!detailAccess.value.canEdit) return
   showEventPanel.value = false
   showEditDialog.value = true
 }
 
 async function onDeleteEvent() {
+  if (!detailAccess.value.canDelete) return
   if (!selectedEventId.value || !confirm(t('schedule.confirmDelete'))) return
   try {
     if (selectedEventIsPersonal.value) {
@@ -329,13 +356,16 @@ async function onDeleteEvent() {
       const sid = ext.scopeRouteId ?? ''
       await scheduleApi.deleteSchedule(st, sid, selectedEventId.value)
     }
-    showEventPanel.value = false
-    selectedEvent.value = null
-    await refresh()
   }
-  catch {
-    // エラーは api 側で処理
+  catch (error) {
+    // 4xx（権限なしの 403 等）は useApi では知らせない。以前はここで握りつぶしており、拒否されても
+    // 何も出ず予定が残るだけだった（CMP-261230-0440 AC-12）。予定は残っているので詳細も閉じない。
+    handleApiError(error, t('schedule.operation.delete'))
+    return
   }
+  showEventPanel.value = false
+  selectedEvent.value = null
+  await refresh()
 }
 
 async function onSaved() {
@@ -944,7 +974,10 @@ onMounted(async () => {
             }"
             :scope-type="selectedEventIsPersonal ? 'team' : ((selectedEvent.scopeType ?? '').toLowerCase() as 'team' | 'organization')"
             :scope-id="selectedEvent.scopeId ?? ''"
-            :can-edit="true"
+            :can-edit="detailAccess.canAdminister"
+            :can-manage-schedule="detailAccess.canEdit"
+            :can-delete="detailAccess.canDelete"
+            :can-manage-comment-settings="detailAccess.canManageCommentSettings"
             :skip-delegations="selectedEventIsPersonal"
             :scope-name="selectedEvent.scopeName ?? null"
             :scope-icon-url="selectedEvent.scopeIconUrl ?? null"
@@ -1076,7 +1109,10 @@ onMounted(async () => {
               }"
               :scope-type="selectedEventIsPersonal ? 'team' : ((selectedEvent.scopeType ?? '').toLowerCase() as 'team' | 'organization')"
               :scope-id="selectedEvent.scopeId ?? ''"
-              :can-edit="true"
+              :can-edit="detailAccess.canAdminister"
+              :can-manage-schedule="detailAccess.canEdit"
+              :can-delete="detailAccess.canDelete"
+              :can-manage-comment-settings="detailAccess.canManageCommentSettings"
               :skip-delegations="selectedEventIsPersonal"
               :scope-name="selectedEvent.scopeName ?? null"
               :scope-icon-url="selectedEvent.scopeIconUrl ?? null"

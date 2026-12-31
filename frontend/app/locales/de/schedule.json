@@ -1,6 +1,6 @@
 {
   "schedule": {
-    "operation": { "update": "Terminplan aktualisieren", "create": "Terminplan erstellen", "detail": "Termindetails" },
+    "operation": { "update": "Terminplan aktualisieren", "create": "Terminplan erstellen", "detail": "Termindetails", "delete": "Termin löschen" },
     "dayEvents": "Termine für {date}",
     "noDayEvents": "Keine Termine",
     "form": {

@@ -1,6 +1,6 @@
 {
   "schedule": {
-    "operation": { "update": "更新日程", "create": "创建日程", "detail": "日程详情" },
+    "operation": { "update": "更新日程", "create": "创建日程", "detail": "日程详情", "delete": "删除日程" },
     "dayEvents": "{date}的日程",
     "noDayEvents": "没有日程",
     "form": {

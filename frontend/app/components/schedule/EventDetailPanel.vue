@@ -33,8 +33,17 @@ const props = defineProps<{
   }
   scopeType: 'team' | 'organization'
   scopeId: string
+  /**
+   * 管理者向けの補助表示（予約タスク・代理出席件数・組織出欠の内訳）を出せるか（ADMIN/DEPUTY_ADMIN）。
+   * 編集・削除・コメント欄の受付の開閉の可否には使わない（それぞれ下の専用の props で渡す）。
+   */
   canEdit: boolean
+  /** 編集ボタン（BE の PATCH と同じ条件。utils/scheduleDetailAccess.ts）。 */
   canManageSchedule?: boolean
+  /** 削除ボタン（BE の DELETE と同じ条件。MEMBER は本人作成か DELETE_OTHERS_CONTENT が要る）。 */
+  canDelete?: boolean
+  /** コメント欄の受付の開閉（スコープ ADMIN か予定の作成者だけ。DEPUTY_ADMIN は不可）。 */
+  canManageCommentSettings?: boolean
   skipDelegations?: boolean
   scopeName?: string | null
   scopeIconUrl?: string | null
@@ -224,15 +233,20 @@ const taskStatusConfig = computed<Record<string, { label: string; severity: stri
   FAILED: { label: t('schedule.scheduled_task.status_failed'), severity: 'danger' },
 }))
 
+/** 予約タスクの取得の世代。予定・権限が切り替わった後に届いた前の応答を反映しない。 */
+let scheduledTasksGeneration = 0
+
 async function loadScheduledTasks() {
+  const generation = ++scheduledTasksGeneration
   try {
     const res = await scheduleApi.getSchedule(props.scopeType, props.scopeId, props.event.id)
+    if (generation !== scheduledTasksGeneration) return
     const data = (res as { data: Record<string, unknown> }).data ?? {}
     const raw = (data.scheduledTasks as ScheduledTaskView[] | undefined) ?? []
     scheduledTasks.value = raw
   } catch {
     // 補助表示なので失敗時は空扱いで継続
-    scheduledTasks.value = []
+    if (generation === scheduledTasksGeneration) scheduledTasks.value = []
   }
 }
 
@@ -266,13 +280,19 @@ const { count: delegationCount, error: delegationError, reload: reloadDelegation
     skip: props.skipDelegations ?? false,
   }))
 
-onMounted(async () => {
-  // 機能55: 予約タスクは編集権限者かつチーム/組織スコープにのみ表示・取消可能
-  // 個人予定（scopeId が空）の場合は GET /teams//schedules/{id} の二重スラッシュを避けるためスキップ
-  if (props.canEdit && props.scopeId) {
-    await loadScheduledTasks()
-  }
-})
+// 機能55: 予約タスクは編集権限者かつチーム/組織スコープにのみ表示・取消可能。
+// 個人予定（scopeId が空）の場合は GET /teams//schedules/{id} の二重スラッシュを避けるためスキップする。
+// 呼び出し元が権限を非同期に確定する（/calendar 等）ため、マウント時の一度きりではなく、
+// 権限の確定・予定の切替のたびに読み直す（CMP-261230-0440 AC-8。確定前に見て読み込まないままにしない）。
+watch(
+  () => [props.canEdit, props.scopeType, props.scopeId, props.event.id] as const,
+  ([canEdit, , scopeId]) => {
+    ++scheduledTasksGeneration
+    scheduledTasks.value = []
+    if (canEdit && scopeId) void loadScheduledTasks()
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -296,9 +316,9 @@ onMounted(async () => {
           rounded
         />
       </div>
-      <div v-if="canEdit || canManageSchedule" class="flex gap-1">
-        <Button icon="pi pi-pencil" text rounded size="small" class="min-h-11 min-w-11" :aria-label="t('button.edit')" data-testid="schedule-edit" @click="emit('edit')" />
-        <Button icon="pi pi-trash" text rounded size="small" severity="danger" class="min-h-11 min-w-11" :aria-label="t('button.delete')" @click="emit('delete')" />
+      <div v-if="canManageSchedule || canDelete" class="flex gap-1">
+        <Button v-if="canManageSchedule" icon="pi pi-pencil" text rounded size="small" class="min-h-11 min-w-11" :aria-label="t('button.edit')" data-testid="schedule-edit" @click="emit('edit')" />
+        <Button v-if="canDelete" icon="pi pi-trash" text rounded size="small" severity="danger" class="min-h-11 min-w-11" :aria-label="t('button.delete')" data-testid="schedule-delete" @click="emit('delete')" />
       </div>
     </div>
 
@@ -445,7 +465,7 @@ onMounted(async () => {
     <div v-if="event.scheduleId !== null && event.scheduleId !== undefined" class="border-t border-surface-200 pt-4 dark:border-surface-700">
       <ScheduleCommentSection
         :schedule-id="event.scheduleId"
-        :can-manage-settings="canEdit"
+        :can-manage-settings="canManageCommentSettings"
         :highlight-comment-id="highlightCommentId"
         @highlighted="emit('comment-highlighted')"
       />

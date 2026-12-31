@@ -3,6 +3,7 @@ import { useMyCalendarData, FILTER_OVERFLOW } from '~/composables/useMyCalendarD
 import { toCalendarPanelEvent, type NestedScheduleResponse, type CalendarPanelEvent } from '~/utils/scheduleCalendar'
 import type { CalendarEventItem } from '~/composables/useCalendarEvents'
 import { eventOccupiesDate } from '~/utils/calendarWeek'
+import { useScheduleDetailAccess } from '~/composables/schedule/useScheduleDetailAccess'
 
 const { t } = useI18n()
 const { isRouteAvailable } = useRouteAvailability()
@@ -16,6 +17,7 @@ interface PersonalScheduleRaw {
 }
 
 const scheduleApi = useScheduleApi()
+const { handleApiError } = useErrorHandler()
 
 const {
   currentYear, currentMonth, loading, calendarLoading, loadError, refresh,
@@ -27,6 +29,22 @@ const {
 const selectedEventId = ref<number | null>(null)
 const selectedEvent = ref<CalendarPanelEvent | null>(null)
 const selectedEventIsPersonal = ref(false)
+
+/**
+ * 予定詳細のボタン（編集・削除・コメント欄の受付の開閉）と管理者向けの補助表示の可否。
+ * 表示中の予定のスコープで自分の権限を取得して判定する（以前は `:can-edit="true"` 固定。CMP-261230-0440 AC-7）。
+ */
+const detailAccess = useScheduleDetailAccess(() => {
+  const ev = selectedEvent.value
+  if (!ev) return null
+  const scopeType = (ev.scopeType ?? '').toLowerCase()
+  return {
+    isPersonal: selectedEventIsPersonal.value,
+    scopeType: scopeType === 'team' || scopeType === 'organization' ? scopeType : null,
+    scopeId: ev.scopeId ?? '',
+    createdById: ev.createdById ?? null,
+  }
+})
 const showEventDialog = ref(false)
 const showEditDialog = ref(false)
 const selectedDate = ref('')
@@ -100,12 +118,12 @@ async function onEventClick(eventId: number, isPersonal: boolean) {
     return
   }
   try {
-    selectedEventId.value = eventId
-    selectedEventIsPersonal.value = isPersonal
+    // 選択中の予定 ID・個人予定か・表示する予定は、詳細の取得後にまとめて切り替える（CMP-261230-0440 AC-8）。
+    let next: CalendarPanelEvent
     if (isPersonal) {
       const res = await scheduleApi.getMyScheduleDetail(eventId)
       const d = res.data as PersonalScheduleRaw
-      selectedEvent.value = {
+      next = {
         ...toCalendarPanelEvent(d),
         description: d.content?.description ?? null,
         color: d.content?.color ?? null,
@@ -123,7 +141,7 @@ async function onEventClick(eventId: number, isPersonal: boolean) {
       // F03.19 実機E2E 欠陥1 と同型の欠陥がここにもあった（calendar.vue と同じ嘘のキャスト＋
       // スプレッドで、題名・日時が常に undefined になっていた）。詰め替えは共通の
       // toCalendarPanelEvent に委ねる（画面ごとに書くから1画面だけ取り残される）。
-      selectedEvent.value = toCalendarPanelEvent(res.data as NestedScheduleResponse, {
+      next = toCalendarPanelEvent(res.data as NestedScheduleResponse, {
         scopeType: ext.scopeType,
         scopeId: ext.scopeRouteId,
         scopeName: ext.scopeName,
@@ -132,6 +150,9 @@ async function onEventClick(eventId: number, isPersonal: boolean) {
         targets: ext.targets,
       })
     }
+    selectedEventId.value = eventId
+    selectedEventIsPersonal.value = isPersonal
+    selectedEvent.value = next
     showEventDialog.value = true
   }
   catch {
@@ -140,27 +161,30 @@ async function onEventClick(eventId: number, isPersonal: boolean) {
 }
 
 function onEditEvent() {
+  if (!detailAccess.value.canEdit) return
   showEventDialog.value = false
   showEditDialog.value = true
 }
 
 async function onDeleteEvent() {
+  if (!detailAccess.value.canDelete) return
   if (!selectedEventId.value) return
+  if (!selectedEventIsPersonal.value) {
+    showEventDialog.value = false
+    await navigateTo('/calendar')
+    return
+  }
   try {
-    if (selectedEventIsPersonal.value) {
-      await scheduleApi.deletePersonalSchedule(selectedEventId.value)
-      showEventDialog.value = false
-      selectedEvent.value = null
-      await refresh()
-    }
-    else {
-      showEventDialog.value = false
-      await navigateTo('/calendar')
-    }
+    await scheduleApi.deletePersonalSchedule(selectedEventId.value)
   }
-  catch {
-    // エラーはapi側で処理
+  catch (error) {
+    // 4xx は useApi では知らせない。以前はここで握りつぶし、拒否されても何も出なかった（CMP-261230-0440 AC-12）。
+    handleApiError(error, t('schedule.operation.delete'))
+    return
   }
+  showEventDialog.value = false
+  selectedEvent.value = null
+  await refresh()
 }
 
 async function onSaved() {
@@ -290,7 +314,10 @@ onMounted(async () => {
         }"
         :scope-type="selectedEventIsPersonal ? 'team' : ((selectedEvent.scopeType ?? '').toLowerCase() as 'team' | 'organization')"
         :scope-id="selectedEvent.scopeId ?? ''"
-        :can-edit="true"
+        :can-edit="detailAccess.canAdminister"
+        :can-manage-schedule="detailAccess.canEdit"
+        :can-delete="detailAccess.canDelete"
+        :can-manage-comment-settings="detailAccess.canManageCommentSettings"
         :skip-delegations="selectedEventIsPersonal"
         :scope-name="selectedEvent.scopeName ?? null"
         :scope-icon-url="selectedEvent.scopeIconUrl ?? null"

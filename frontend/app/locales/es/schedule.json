@@ -1,6 +1,6 @@
 {
   "schedule": {
-    "operation": { "update": "Actualizar agenda", "create": "Crear agenda", "detail": "Detalles del evento" },
+    "operation": { "update": "Actualizar agenda", "create": "Crear agenda", "detail": "Detalles del evento", "delete": "Eliminar evento" },
     "dayEvents": "Eventos del {date}",
     "noDayEvents": "No hay eventos",
     "form": {
