@@ -1,5 +1,6 @@
 package com.mannschaft.app.team.affiliation;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,6 +13,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -20,8 +22,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -44,6 +48,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class TeamScopeSlugOrIdContractIT extends TeamOrgInviteItSupport {
 
     private static final long MISSING_ID = 987_654_321L;
+
+    /**
+     * SYSTEM_ADMIN として送る主体。本番の {@code JwtAuthenticationFilter} は access token の roles
+     * （SYSTEM_ADMIN は {@code ["MEMBER", "SYSTEM_ADMIN"]}）に {@code ROLE_} を付けた権限を与えるので、
+     * {@link #expect} も同じ権限を付ける。
+     */
+    private final Set<Long> systemAdminActors = new HashSet<>();
 
     @Autowired
     private MockMvc mockMvc;
@@ -97,17 +108,17 @@ class TeamScopeSlugOrIdContractIT extends TeamOrgInviteItSupport {
         MvcResult created = expect(actor, applyRequest(key, applied), 201);
         long applicationId = objectMapper.readTree(created.getResponse().getContentAsString())
                 .path("data").path("id").asLong();
-        expect(actor, get("/api/v1/teams/{team}/org-applications", key), 200);
+        assertSameList(actor, team, "org-applications", String.valueOf(applicationId));
         expect(actor, delete("/api/v1/teams/{team}/org-applications/{id}", key, applicationId), 204);
         assertThat(count("team_org_memberships", team.id())).isZero();
 
         long acceptId = inTx(() -> invite(team, accepted));
         long declineId = inTx(() -> invite(team, declined));
-        expect(actor, get("/api/v1/teams/{team}/org-invites", key), 200);
+        assertSameList(actor, team, "org-invites", String.valueOf(acceptId), String.valueOf(declineId));
         expect(actor, post("/api/v1/teams/{team}/org-invites/{id}/accept", key, acceptId), 200);
         expect(actor, rejectRequest(key, declineId), 200);
-        expect(actor, get("/api/v1/teams/{team}/org-affiliation-restrictions", key), 200);
         UUID restrictionId = inTx(() -> restrictionIdOf(declined.id(), team.id(), "ORG_INVITE"));
+        assertSameList(actor, team, "org-affiliation-restrictions", restrictionId.toString());
         expect(actor, delete("/api/v1/teams/{team}/org-affiliation-restrictions/{id}", key, restrictionId), 204);
         // 取下げ側の制限行（別の向き）は残るので、解除した招待の制限だけが消えたことを見る
         assertThat(inTx(() -> countRestrictions(declined.id(), team.id()))).isZero();
@@ -119,9 +130,10 @@ class TeamScopeSlugOrIdContractIT extends TeamOrgInviteItSupport {
 
     @ParameterizedTest
     @ValueSource(strings = {"SLUG", "ID"})
-    @DisplayName("拒否: 付与なし MEMBER・未所属・SYSTEM_ADMIN だけ・同じ組織の別チームの操作者は8本すべて 403 で副作用なし")
+    @DisplayName("拒否: 付与なし MEMBER・未所属・SYSTEM_ADMIN だけ・同じ組織に加盟する別チームの ADMIN は8本すべて 403 で副作用なし")
     void 加盟操作者でなければ8本すべて403(String keyKind) throws Exception {
         Fixture fixture = newFixture();
+        OrgFx common = inTx(this::newOrg);
         List<Long> actors = inTx(() -> {
             long member = newUser();
             long outsider = newUser();
@@ -129,12 +141,19 @@ class TeamScopeSlugOrIdContractIT extends TeamOrgInviteItSupport {
             long sibling = newUser();
             TeamFx siblingTeam = newTeam();
             insertMembershipRow(siblingTeam.id(), fixture.org.id(), "ACTIVE", "TEAM_APPLY", null, LocalDateTime.now());
+            // 対象チームと別チームが、共通の組織にどちらも ACTIVE で加盟している
+            insertMembershipRow(fixture.team.id(), common.id(), "ACTIVE", "TEAM_APPLY", null, LocalDateTime.now());
+            insertMembershipRow(siblingTeam.id(), common.id(), "ACTIVE", "TEAM_APPLY", null, LocalDateTime.now());
             makeTeamMember(member, fixture.team.id());
             makeSystemAdmin(systemAdmin);
+            systemAdminActors.add(systemAdmin);
             makeTeamAdmin(sibling, siblingTeam.id());
             return List.of(member, outsider, systemAdmin, sibling);
         });
         OrgFx target = inTx(this::newOrg);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM team_org_memberships WHERE organization_id = ? AND status = 'ACTIVE'",
+                Long.class, common.id())).as("前提: 2チームが共通の組織に ACTIVE で加盟").isEqualTo(2L);
 
         for (long actor : actors) {
             for (MockHttpServletRequestBuilder request : allRequests(key(fixture.team, keyKind), target,
@@ -168,10 +187,9 @@ class TeamScopeSlugOrIdContractIT extends TeamOrgInviteItSupport {
     // 越境・存在しない対象
     // =====================================================================
 
-    @ParameterizedTest
-    @ValueSource(strings = {"SLUG", "ID"})
-    @DisplayName("越境: 他チームの実在 ID と存在しない ID は、同じ 404（TEAM_070／COMMON_005）で副作用なし")
-    void 越境は存在しないIDと同じ404(String keyKind) throws Exception {
+    @Test
+    @DisplayName("越境: 他チームの実在 ID と存在しない ID は、slug でも数値 ID でも同じ 404（TEAM_070／COMMON_005）で副作用なし")
+    void 越境は存在しないIDと同じ404() throws Exception {
         Fixture fixture = newFixture();
         TeamFx other = inTx(this::newTeam);
         long otherAdmin = inTx(() -> {
@@ -179,24 +197,36 @@ class TeamScopeSlugOrIdContractIT extends TeamOrgInviteItSupport {
             makeTeamAdmin(u, other.id());
             return u;
         });
-        String key = key(other, keyKind);
-        record Case(MockHttpServletRequestBuilder crossed, MockHttpServletRequestBuilder missing, String code) {
+        List<CrossCase> bySlug = crossCases(key(other, "SLUG"), fixture);
+        List<CrossCase> byId = crossCases(key(other, "ID"), fixture);
+
+        for (int i = 0; i < bySlug.size(); i++) {
+            List<String> crossedBodies = new ArrayList<>();
+            for (CrossCase c : List.of(bySlug.get(i), byId.get(i))) {
+                String crossed = assertDenied(fixture, otherAdmin, c.crossed(), 404, c.code());
+                String missing = assertDenied(fixture, otherAdmin, c.missing(), 404, c.code());
+                assertThat(crossed).as("越境と不存在は本文まで同じ").isEqualTo(missing);
+                crossedBodies.add(crossed);
+            }
+            assertThat(crossedBodies.get(0)).as("slug と数値 ID は本文まで同じ").isEqualTo(crossedBodies.get(1));
         }
-        List<Case> cases = List.of(
-                new Case(delete("/api/v1/teams/{team}/org-applications/{id}", key, fixture.applicationId),
+    }
+
+    private record CrossCase(MockHttpServletRequestBuilder crossed, MockHttpServletRequestBuilder missing,
+                             String code) {
+    }
+
+    private static List<CrossCase> crossCases(String key, Fixture fixture) {
+        return List.of(
+                new CrossCase(delete("/api/v1/teams/{team}/org-applications/{id}", key, fixture.applicationId),
                         delete("/api/v1/teams/{team}/org-applications/{id}", key, MISSING_ID), "TEAM_070"),
-                new Case(post("/api/v1/teams/{team}/org-invites/{id}/accept", key, fixture.inviteId),
+                new CrossCase(post("/api/v1/teams/{team}/org-invites/{id}/accept", key, fixture.inviteId),
                         post("/api/v1/teams/{team}/org-invites/{id}/accept", key, MISSING_ID), "TEAM_070"),
-                new Case(rejectRequest(key, fixture.inviteId), rejectRequest(key, MISSING_ID), "TEAM_070"),
-                new Case(delete("/api/v1/teams/{team}/org-affiliation-restrictions/{id}", key, fixture.restrictionId),
+                new CrossCase(rejectRequest(key, fixture.inviteId), rejectRequest(key, MISSING_ID), "TEAM_070"),
+                new CrossCase(
+                        delete("/api/v1/teams/{team}/org-affiliation-restrictions/{id}", key, fixture.restrictionId),
                         delete("/api/v1/teams/{team}/org-affiliation-restrictions/{id}", key, UUID.randomUUID()),
                         "COMMON_005"));
-
-        for (Case c : cases) {
-            String crossed = assertDenied(fixture, otherAdmin, c.crossed(), 404, c.code());
-            String missing = assertDenied(fixture, otherAdmin, c.missing(), 404, c.code());
-            assertThat(crossed).as("越境と不存在は本文まで同じ").isEqualTo(missing);
-        }
     }
 
     @Test
@@ -291,12 +321,38 @@ class TeamScopeSlugOrIdContractIT extends TeamOrgInviteItSupport {
     }
 
     private MvcResult expect(long actor, MockHttpServletRequestBuilder request, int status) throws Exception {
-        MvcResult result = mockMvc.perform(request.with(user(String.valueOf(actor)))).andReturn();
+        List<SimpleGrantedAuthority> authorities = new ArrayList<>();
+        authorities.add(new SimpleGrantedAuthority("ROLE_MEMBER"));
+        if (systemAdminActors.contains(actor)) {
+            authorities.add(new SimpleGrantedAuthority("ROLE_SYSTEM_ADMIN"));
+        }
+        MvcResult result = mockMvc.perform(request.with(user(String.valueOf(actor)).authorities(authorities)))
+                .andReturn();
         assertThat(result.getResponse().getStatus())
                 .as("%s %s → %s", result.getRequest().getMethod(), result.getRequest().getRequestURI(),
                         result.getResponse().getContentAsString())
                 .isEqualTo(status);
         return result;
+    }
+
+    /**
+     * 一覧を slug と数値 ID の両方で取得し、どちらも登録済みの行（{@code expectedIds}）だけを返し、
+     * 本文まで一致することを確かめる。
+     */
+    private void assertSameList(long actor, TeamFx team, String path, String... expectedIds) throws Exception {
+        List<JsonNode> bodies = new ArrayList<>();
+        for (String keyKind : List.of("SLUG", "ID")) {
+            JsonNode body = objectMapper.readTree(
+                    expect(actor, get("/api/v1/teams/{team}/" + path, key(team, keyKind)), 200)
+                            .getResponse().getContentAsString());
+            List<String> ids = new ArrayList<>();
+            body.path("data").forEach(row -> ids.add(row.path("id").asText()));
+            assertThat(ids).as("%s（%s）は登録済みの行だけを返す（空でない）: %s", path, keyKind, body).containsExactlyInAnyOrder(expectedIds);
+            assertThat(body.path("meta").path("total").asLong(-1)).as("%s（%s）の総件数", path, keyKind)
+                    .isEqualTo(expectedIds.length);
+            bodies.add(body);
+        }
+        assertThat(bodies.get(0)).as("%s は slug と数値 ID で本文まで同じ", path).isEqualTo(bodies.get(1));
     }
 
     private String assertDenied(Fixture fixture, long actor, MockHttpServletRequestBuilder request,
