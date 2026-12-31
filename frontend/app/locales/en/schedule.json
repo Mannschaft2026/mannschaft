@@ -1,6 +1,6 @@
 {
   "schedule": {
-    "operation": { "update": "Update schedule", "create": "Create schedule", "detail": "Event details" },
+    "operation": { "update": "Update schedule", "create": "Create schedule", "detail": "Event details", "delete": "Delete event" },
     "dayEvents": "Events for {date}",
     "noDayEvents": "No events",
     "form": {

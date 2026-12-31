@@ -64,6 +64,8 @@ export interface NestedScheduleDetailResponse extends NestedScheduleResponse {
     color?: string | null
     commentOption?: string | null
   } | null
+  /** 予定の作成者のユーザー ID（ScheduleDetailResponse.createdBy）。返さない応答では undefined/null。 */
+  createdBy?: number | null
 }
 
 /** EventDetailPanel.vue が期待する平坦な予定詳細型。 */
@@ -83,6 +85,11 @@ export interface FlatScheduleEvent {
   categoryName: string | null
   categoryColor: string | null
   createdBy: { displayName: string }
+  /**
+   * 予定の作成者のユーザー ID（詳細 GET の createdBy）。予定詳細の削除・コメント欄の受付の開閉の
+   * 「本人作成」判定に使う（CMP-261230-0440 AC-6）。応答に無ければ null（本人作成とはみなさない）。
+   */
+  createdById: number | null
   attendanceRequired: boolean
   myAttendance: string | null
   attendanceStats: { yes: number; no: number; maybe: number; pending: number; total: number } | null
@@ -174,6 +181,7 @@ export function toFlatScheduleEvent(raw: NestedScheduleDetailResponse): FlatSche
     categoryName: category?.name ?? null,
     categoryColor: category?.color ?? null,
     createdBy: { displayName: raw.audit?.createdByDisplayName ?? '' },
+    createdById: typeof raw.createdBy === 'number' ? raw.createdBy : null,
     attendanceRequired: content.attendanceRequired ?? false,
     myAttendance: raw.myAttendanceStatus ?? null,
     attendanceStats: null,
