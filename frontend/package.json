@@ -39,6 +39,7 @@
     ]
   },
   "dependencies": {
+    "@intlify/shared": "11.4.25",
     "@nuxt/image": "^2.0.0",
     "@nuxtjs/i18n": "^10.4.0",
     "@nuxtjs/tailwindcss": "^6.14.0",
