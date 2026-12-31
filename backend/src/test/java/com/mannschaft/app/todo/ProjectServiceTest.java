@@ -92,6 +92,9 @@ class ProjectServiceTest {
 
     @BeforeEach
     void setUpNameResolver() {
+        // 在籍している所はすべて開いている（削除済み・承認前の除外は TodoProjectListN1IT が実 DB で見る）
+        lenient().when(teamService.filterOpenIds(any())).thenAnswer(call -> call.getArgument(0));
+        lenient().when(organizationService.filterOpenIds(any())).thenAnswer(call -> call.getArgument(0));
         lenient().when(nameResolverService.resolveUserDisplayNames(any()))
                 .thenReturn(Map.of(USER_ID, "テストユーザー"));
         // 一括参照ローダーは本物の実装を、同じモック Repository / NameResolver に被せて使う

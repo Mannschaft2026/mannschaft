@@ -106,7 +106,8 @@ public class ProjectService {
      * （マイページ チームプロジェクト集約 {@code GET /api/v1/me/team-projects}）。
      *
      * <p>見られる所を {@link ProjectAccessGuard#findViewableScopes} で求め、正式メンバー以上のチームは全件、
-     * サポーターのチームは公開のものだけを 1 クエリで取得する（見られないものは件数にも含めない）。
+     * サポーターのチームは公開のものだけを 1 クエリで取得する（見られないものは件数にも含めない）。在籍の行が残る
+     * 削除済み・承認前のチームは、個別の入口と同じく出さない。
      * 各プロジェクトに {@link TeamService#getNamesByIds} / {@link TeamService#getSlugsByIds}
      * のバッチ結果から teamName / teamSlug を付与して {@link TeamProjectSummaryResponse} のページを返す。</p>
      *
@@ -122,7 +123,8 @@ public class ProjectService {
      */
     public PagedResponse<TeamProjectSummaryResponse> listTeamProjectsForUser(
             Long userId, ProjectStatus status, int page, int size) {
-        ViewableProjectScopes viewable = projectAccessGuard.findViewableScopes(TodoScopeType.TEAM, userId);
+        ViewableProjectScopes viewable = projectAccessGuard.findViewableScopes(TodoScopeType.TEAM, userId)
+                .keepOpen(teamService::filterOpenIds);
         if (viewable.isEmpty()) {
             // 見られる所が無ければ集約クエリを呼ばず空ページを返す
             PagedResponse.PageMeta emptyMeta = new PagedResponse.PageMeta(0L, page, size, 0);
@@ -179,7 +181,8 @@ public class ProjectService {
      * （マイページ 組織プロジェクト集約 {@code GET /api/v1/me/org-projects}）。
      *
      * <p>見られる所を {@link ProjectAccessGuard#findViewableScopes} で求め、正式メンバー以上の組織は全件、
-     * サポーターの組織は公開のものだけを 1 クエリで取得する（見られないものは件数にも含めない）。
+     * サポーターの組織は公開のものだけを 1 クエリで取得する（見られないものは件数にも含めない）。在籍の行が残る
+     * 削除済み・承認前の組織は、個別の入口と同じく出さない。
      * 各プロジェクトに {@link OrganizationService#getNamesByIds} /
      * {@link OrganizationService#getSlugsByIds} のバッチ結果から orgName / orgSlug を付与して
      * {@link OrgProjectSummaryResponse} のページを返す。</p>
@@ -194,7 +197,8 @@ public class ProjectService {
      */
     public PagedResponse<OrgProjectSummaryResponse> listOrgProjectsForUser(
             Long userId, ProjectStatus status, int page, int size) {
-        ViewableProjectScopes viewable = projectAccessGuard.findViewableScopes(TodoScopeType.ORGANIZATION, userId);
+        ViewableProjectScopes viewable = projectAccessGuard.findViewableScopes(TodoScopeType.ORGANIZATION, userId)
+                .keepOpen(organizationService::filterOpenIds);
         if (viewable.isEmpty()) {
             // 見られる所が無ければ集約クエリを呼ばず空ページを返す
             PagedResponse.PageMeta emptyMeta = new PagedResponse.PageMeta(0L, page, size, 0);

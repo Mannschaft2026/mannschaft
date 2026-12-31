@@ -8,6 +8,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.RoleSeedSupport;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
@@ -33,6 +34,9 @@ import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -358,5 +362,121 @@ class TodoProjectListN1IT extends AbstractMySqlIntegrationTest {
                     .isEqualTo(!regular && gate.canAccessScopeContentWithoutExemption(many, teamId, "TEAM"));
         }
         assertThat(scopes.supporter()).hasSize(5);
+    }
+
+    private void closeScope(String table, Long id, String assignment) {
+        em.createNativeQuery("UPDATE " + table + " SET " + assignment + " WHERE id = :id").setParameter("id", id)
+                .executeUpdate();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = TodoScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("CMP-261230-1946: 在籍の行が残っていても、削除済み・承認前の所は集約に出さず、件数にも含めない（個別の入口と同じ。休止中は出す）")
+    void aggregateHidesClosedScopes(TodoScopeType type) {
+        Long user = insertUser("在籍が残る人");
+        boolean team = type == TodoScopeType.TEAM;
+        String table = team ? "teams" : "organizations";
+        for (RoleKind kind : List.of(RoleKind.MEMBER, RoleKind.SUPPORTER)) {
+            for (String state : List.of("有効", "削除済み", "承認前", "休止中")) {
+                String slug = "n1c-" + UUID.randomUUID().toString().substring(0, 12);
+                Long scopeId = team ? TeamOrgFixtureHelper.insertTeam(em, "所" + state, slug)
+                        : TeamOrgFixtureHelper.insertOrganization(em, "所" + state, slug);
+                MembershipTestHelper.insertMembership(em, user, ScopeType.valueOf(type.name()), scopeId, kind);
+                projectRepository.saveAndFlush(ProjectEntity.builder().scopeType(type).scopeId(scopeId)
+                        .title(kind + state).status(ProjectStatus.ACTIVE).visibility(ProjectVisibility.PUBLIC)
+                        .createdBy(user).build());
+                switch (state) {
+                    case "削除済み" -> closeScope(table, scopeId, "deleted_at = NOW()");
+                    case "承認前" -> closeScope(table, scopeId, "lifecycle_status = 'PROVISIONED'");
+                    case "休止中" -> closeScope(table, scopeId, "archived_at = NOW()");
+                    default -> { }
+                }
+            }
+        }
+        em.flush();
+        em.clear();
+
+        List<String> shown = new ArrayList<>();
+        long total;
+        if (team) {
+            var page = projectService.listTeamProjectsForUser(user, ProjectStatus.ACTIVE, 0, 50);
+            page.getData().forEach(row -> shown.add(row.title() + "@" + row.teamName()));
+            total = page.getMeta().getTotal();
+        } else {
+            var page = projectService.listOrgProjectsForUser(user, ProjectStatus.ACTIVE, 0, 50);
+            page.getData().forEach(row -> shown.add(row.title() + "@" + row.orgName()));
+            total = page.getMeta().getTotal();
+        }
+        assertThat(shown).containsExactlyInAnyOrder("MEMBER有効@所有効", "MEMBER休止中@所休止中",
+                "SUPPORTER有効@所有効", "SUPPORTER休止中@所休止中");
+        assertThat(total).isEqualTo(4);
+    }
+
+    /** 立場と利用者の状態。 */
+    private enum Standing {
+        MEMBER(RoleKind.MEMBER, null), SUPPORTER(RoleKind.SUPPORTER, null),
+        SUPPORTER_WITH_ADMIN_ROLE(RoleKind.SUPPORTER, "ADMIN"),
+        SUPPORTER_WITH_DEPUTY_ROLE(RoleKind.SUPPORTER, "DEPUTY_ADMIN"),
+        ROLE_ONLY(null, "ADMIN");
+
+        private final RoleKind kind;
+        private final String role;
+
+        Standing(RoleKind kind, String role) {
+            this.kind = kind;
+            this.role = role;
+        }
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({"MEMBER,ACTIVE", "MEMBER,FROZEN", "MEMBER,ARCHIVED", "SUPPORTER,ACTIVE", "SUPPORTER,FROZEN",
+            "SUPPORTER_WITH_ADMIN_ROLE,ACTIVE", "SUPPORTER_WITH_ADMIN_ROLE,FROZEN", "SUPPORTER_WITH_ADMIN_ROLE,ARCHIVED",
+            "SUPPORTER_WITH_DEPUTY_ROLE,ACTIVE", "SUPPORTER_WITH_DEPUTY_ROLE,FROZEN",
+            "ROLE_ONLY,ACTIVE", "ROLE_ONLY,FROZEN"})
+    @DisplayName("CMP-261230-1946: 停止中・ロールだけの人も、一括の判定と1件ずつの判定が一致する（公開・非公開チームと組織）")
+    void bulkAndSingleJudgementsAgree(Standing standing, UserEntity.UserStatus status) {
+        RoleSeedSupport.ensureCanonical(em, "ADMIN");
+        RoleSeedSupport.ensureCanonical(em, "DEPUTY_ADMIN");
+        Long user = insertUser(standing + " " + status);
+        Long publicTeam = insertTeam();
+        Long privateTeam = insertTeam();
+        closeScope("teams", privateTeam, "visibility = 'MEMBERS_AND_ABOVE'");
+        Long organization = TeamOrgFixtureHelper.insertOrganization(em, "一括判定",
+                "n1o-" + UUID.randomUUID().toString().substring(0, 12));
+        join(user, standing, true, publicTeam);
+        join(user, standing, true, privateTeam);
+        join(user, standing, false, organization);
+        em.createNativeQuery("UPDATE users SET status = :s WHERE id = :id").setParameter("s", status.name())
+                .setParameter("id", user).executeUpdate();
+        em.flush();
+        em.clear();
+
+        // 期待値は規則から独立に書く: 正式メンバー種別は状態を問わない。管理者ロールは、在籍があり停止中でないときだけ効く
+        boolean regular = standing.kind == RoleKind.MEMBER
+                || (standing.kind != null && standing.role != null && status == UserEntity.UserStatus.ACTIVE);
+        boolean supporter = standing.kind != null && !regular;
+        assertJudgements(user, "TEAM", publicTeam, regular, supporter);
+        assertJudgements(user, "TEAM", privateTeam, regular, false);
+        assertJudgements(user, "ORGANIZATION", organization, regular, supporter);
+    }
+
+    private void join(Long user, Standing standing, boolean team, Long scopeId) {
+        if (standing.kind != null) {
+            MembershipTestHelper.insertMembership(em, user, team ? ScopeType.TEAM : ScopeType.ORGANIZATION, scopeId,
+                    standing.kind);
+        }
+        if (standing.role != null) {
+            MembershipTestHelper.insertUserRole(em, user, standing.role, team ? scopeId : null, team ? null : scopeId);
+        }
+    }
+
+    private void assertJudgements(Long user, String type, Long scopeId, boolean regular, boolean supporter) {
+        ScopeContentAccessGate.ContentScopes bulk = gate.findContentScopesWithoutExemption(user, type);
+        boolean singleRegular = gate.isScopeRegularMemberOrAbove(user, scopeId, type);
+        boolean singleVisible = gate.canAccessScopeContentWithoutExemption(user, scopeId, type);
+        assertThat(List.of(bulk.regular().contains(scopeId), bulk.supporter().contains(scopeId)))
+                .as("一括: 正式メンバー以上・サポーター").containsExactly(regular, supporter);
+        assertThat(List.of(singleRegular, singleVisible && !singleRegular))
+                .as("1件ずつ: 正式メンバー以上・サポーター").containsExactly(regular, supporter);
     }
 }
