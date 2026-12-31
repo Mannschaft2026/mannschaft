@@ -129,8 +129,10 @@ public class AnnouncementFeedEntity extends BaseEntity {
     /**
      * 組織告知でのチーム絞り込み対象（JSON 配列で team.id を保持）。
      * NULL = スコープの全対象者。TEAM スコープでは常に NULL。
-     * 値例: "[1,3,5]"（team.id の JSON 配列文字列）
-     * UI フィルタのみに使用。コンテンツアクセス制御ではない（F02.8 §7 参照）。
+     * 値例: "[1,3,5]"（team.id の JSON 配列文字列。MySQL の JSON 列は "[1, 3, 5]" と空白入りで読み戻す）
+     * 照合は {@code AnnouncementAudienceMatcher} の厳密な JSON の解析で行い、不正な配列はどのチームにも一致しない。
+     * ダッシュボードの表示に加え、組織告知の閲覧資格（直属の宛先資格・宛先チームへの委任。プレビュー・既読・組織一覧・
+     * 削除とピン留めの入口）にも使う。元コンテンツ自身の閲覧資格とは独立（F02.8 §7 参照）。
      */
     @Column(columnDefinition = "JSON")
     private String targetTeamIds;

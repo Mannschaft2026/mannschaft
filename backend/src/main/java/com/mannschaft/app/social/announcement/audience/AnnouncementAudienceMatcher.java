@@ -1,7 +1,10 @@
 package com.mannschaft.app.social.announcement.audience;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.mannschaft.app.organization.teamgroup.service.OrgTeamGroupService;
 import com.mannschaft.app.social.announcement.AnnouncementFeedEntity;
 import com.mannschaft.app.social.announcement.AnnouncementFeedGroupSnapshotEntity;
@@ -24,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * 組織告知がチームのダッシュボードに表示されるかの判定（F01.2.1 §8.2）。
@@ -32,7 +36,8 @@ import java.util.UUID;
  * 全チーム宛て・チームを選ぶも同じ。AC-E01・H25）。</p>
  * <ul>
  *   <li>全チーム宛て（宛先の記録なし）: 表示する</li>
- *   <li>チームを選ぶ（{@code target_team_ids}）: 選ばれていれば表示する（グループの移動・削除に影響されない。AC-H29）</li>
+ *   <li>チームを選ぶ（{@code target_team_ids}）: 選ばれていれば表示する（グループの移動・削除に影響されない。AC-H29）。
+ *       保存値は厳密な JSON の配列として解析する（{@link #parseTeamSelection}。CMP-261231-1134）</li>
  *   <li>グループ宛て: 次のいずれかで表示する（OR）
  *     <ol>
  *       <li>動的: チームの現在の所属グループが生存していて宛先グループに含まれる（AC-H01・H02・H04）</li>
@@ -54,6 +59,16 @@ import java.util.UUID;
 public class AnnouncementAudienceMatcher {
 
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** {@code target_team_ids} の解析器。配列の後に別の値が続くもの（{@code [3] [4]}）も不正として扱う。 */
+    private static final ObjectReader TEAM_IDS_READER = JSON.reader()
+            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+
+    /** 文字列の要素として受ける正準形（{@code Long.toString()} の正の値。先頭の 0・符号・空白・小数点なし）。 */
+    private static final Pattern CANONICAL_POSITIVE_LONG = Pattern.compile("[1-9][0-9]{0,18}");
+
+    /** WARN に載せる保存値の最大文字数（500 チームの配列でもログを肥大させない）。 */
+    private static final int WARN_VALUE_MAX_CHARS = 200;
 
     /** 組織告知を読み進める 1 ページの行数。 */
     static final int PAGE_SIZE = 50;
@@ -228,8 +243,21 @@ public class AnnouncementAudienceMatcher {
      */
     static boolean judgeOne(AnnouncementFeedEntity feed, Long teamId, UUID currentGroup, Set<UUID> liveGroups,
                             Set<String> snapshotGroups) {
-        if (hasTeamSelection(feed)) {
-            return teamSelected(feed.getTargetTeamIds(), teamId);
+        Set<Long> selectedTeams = hasTeamSelection(feed) ? parseTeamSelection(feed) : null;
+        return judgeOne(feed, selectedTeams, teamId, currentGroup, liveGroups, snapshotGroups);
+    }
+
+    /**
+     * {@link #judgeOne(AnnouncementFeedEntity, Long, UUID, Set, Set)} の、チームの指定を解析済みで受ける版
+     * （複数チームを照合するときに、告知1件につき1回だけ解析するため。AC-B10）。
+     *
+     * @param selectedTeams {@link #parseTeamSelection} の結果。「チームを選ぶ」でない告知は null
+     */
+    private static boolean judgeOne(AnnouncementFeedEntity feed, Set<Long> selectedTeams, Long teamId,
+                                    UUID currentGroup, Set<UUID> liveGroups, Set<String> snapshotGroups) {
+        if (selectedTeams != null) {
+            // 不正な保存値は空集合（どのチームにも一致しない）。グループ宛て・全チーム宛てへは転じない
+            return selectedTeams.contains(teamId);
         }
         if (isGroupAudience(feed)) {
             return matchesGroups(feed, currentGroup, liveGroups, snapshotGroups);
@@ -298,10 +326,12 @@ public class AnnouncementAudienceMatcher {
                 }
             }
             for (AnnouncementFeedEntity feed : orgFeeds) {
+                // チームの指定は告知1件につき1回だけ解析する（チームごとの照合の内側で解析しない。AC-B10）
+                Set<Long> selectedTeams = hasTeamSelection(feed) ? parseTeamSelection(feed) : null;
                 for (Map.Entry<Long, UUID> team : groupByTeam.entrySet()) {
                     Set<String> snapshotGroups = snapshots.getOrDefault(feed.getId(), Map.of())
                             .getOrDefault(team.getKey(), Set.of());
-                    if (judgeOne(feed, team.getKey(), team.getValue(), liveGroups, snapshotGroups)) {
+                    if (judgeOne(feed, selectedTeams, team.getKey(), team.getValue(), liveGroups, snapshotGroups)) {
                         result.computeIfAbsent(feed.getId(), k -> new LinkedHashSet<>()).add(team.getKey());
                     }
                 }
@@ -355,10 +385,72 @@ public class AnnouncementAudienceMatcher {
         return json != null && !json.isBlank() && !"null".equals(json);
     }
 
-    private static boolean teamSelected(String targetTeamIds, Long teamId) {
-        String needle = teamId.toString();
-        return targetTeamIds.contains("\"" + needle + "\"")
-                || targetTeamIds.matches(".*[\\[,]" + needle + "[,\\]].*");
+    /**
+     * 「チームを選ぶ」の保存値（{@code target_team_ids}）を厳密な JSON として解析し、選ばれたチーム ID の集合を返す
+     * （CMP-261231-1134。呼び出し側が {@link #hasTeamSelection} を確かめてから呼ぶ）。
+     *
+     * <p>受けるのは JSON の配列で、要素がすべて次のどちらかのものだけ:</p>
+     * <ul>
+     *   <li>JSON の整数型で、正・long の範囲（保存の正規形。MySQL の JSON 列は {@code [1, 3]} のように空白入りで読み戻す）</li>
+     *   <li>{@code Long.toString()} の正準形の文字列（{@code "3"}。先頭の 0・符号・空白・小数点を含むものは受けない）</li>
+     * </ul>
+     *
+     * <p>それ以外（小数・指数・0・負数・long 超過・真偽値・null・入れ子・オブジェクト・配列でない値・壊れた JSON・
+     * 配列の後に続く値）は、要素が1つでも当たれば<b>配列全体を不正</b>とし、空集合（どのチームにも一致しない）を返して
+     * WARN を残す。不正でも「制限あり」のまま扱い、グループ宛て・全チーム宛てには転じない（閉じる側に倒す）。</p>
+     */
+    private static Set<Long> parseTeamSelection(AnnouncementFeedEntity feed) {
+        String json = feed.getTargetTeamIds();
+        JsonNode root;
+        try {
+            root = TEAM_IDS_READER.readTree(json);
+        } catch (JsonProcessingException e) {
+            return invalidTeamSelection(feed, "JSON として読めない");
+        }
+        if (root == null || !root.isArray()) {
+            return invalidTeamSelection(feed, "JSON の配列ではない");
+        }
+        Set<Long> teams = new HashSet<>(Math.max(16, root.size() * 2));
+        for (JsonNode element : root) {
+            Long teamId = canonicalTeamId(element);
+            if (teamId == null) {
+                return invalidTeamSelection(feed, "正の long の整数・正準形の文字列でない要素を含む");
+            }
+            teams.add(teamId);
+        }
+        return teams;
+    }
+
+    /** 要素が受け入れる形ならチーム ID を、そうでなければ null を返す。 */
+    private static Long canonicalTeamId(JsonNode element) {
+        if (element.isIntegralNumber()) {
+            if (!element.canConvertToLong()) {
+                return null;
+            }
+            long value = element.longValue();
+            return value > 0 ? value : null;
+        }
+        if (element.isTextual()) {
+            String text = element.textValue();
+            if (!CANONICAL_POSITIVE_LONG.matcher(text).matches()) {
+                return null;
+            }
+            try {
+                return Long.parseLong(text);
+            } catch (NumberFormatException e) {
+                // 19 桁で long を超えるもの
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static Set<Long> invalidTeamSelection(AnnouncementFeedEntity feed, String reason) {
+        String json = feed.getTargetTeamIds();
+        String shown = json.length() > WARN_VALUE_MAX_CHARS ? json.substring(0, WARN_VALUE_MAX_CHARS) + "…" : json;
+        log.warn("target_team_ids が不正（{}）なため、どのチームにも一致しない宛先として扱います（feedId={}）: {}",
+                reason, feed.getId(), shown);
+        return Set.of();
     }
 
     private static Set<String> parseGroupIds(String json) {
