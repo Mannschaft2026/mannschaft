@@ -95,6 +95,7 @@ class ShiftBudgetCorrectionConsistentReadTest {
 
         AllocationResponse item = readFacade.list(ORG_ID, 0, 20).items().get(0);
 
+        verify(scopeAccessPolicy).requireBudgetView(7L, ORG_ID);
         assertThat(item.confirmedAmount()).isEqualByComparingTo("1200");
         assertThat(item.consumedAmount()).isEqualByComparingTo("1200");
     }
