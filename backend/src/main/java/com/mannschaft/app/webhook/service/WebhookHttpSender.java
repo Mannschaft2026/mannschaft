@@ -1,5 +1,6 @@
 package com.mannschaft.app.webhook.service;
 
+import com.mannschaft.app.webhook.WebhookDeliveryFormat;
 import com.mannschaft.app.webhook.util.HmacSignatureUtil;
 import com.mannschaft.app.webhook.util.SsrfGuard;
 import io.netty.buffer.Unpooled;
@@ -130,9 +131,12 @@ public class WebhookHttpSender implements WebhookSender {
 
     private Mono<Integer> post(URI uri, List<InetAddress> addresses, ClaimedWebhookDelivery delivery,
                                Duration timeout) {
-        byte[] body = delivery.payload().getBytes(StandardCharsets.UTF_8);
+        // 署名は実際に送る本文に付けるので、宛先の形式への変換を先に行う
+        String text = delivery.deliveryFormat() == WebhookDeliveryFormat.SLACK
+                ? WebhookSlackBody.from(delivery.payload()) : delivery.payload();
+        byte[] body = text.getBytes(StandardCharsets.UTF_8);
         String timestamp = Long.toString(Instant.now(clock).getEpochSecond());
-        String signature = signatureUtil.sign(timestamp + "." + delivery.payload(), delivery.signingSecret());
+        String signature = signatureUtil.sign(timestamp + "." + text, delivery.signingSecret());
         CheckedAddresses resolver = new CheckedAddresses(addresses);
 
         HttpClient client = HttpClient.create(ConnectionProvider.newConnection())

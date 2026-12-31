@@ -1,0 +1,193 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261225-1346",
+  "scope": "app",
+  "implementation": {
+    "pr": 6832,
+    "sha": "395a35e61a4e4738c05a2e8056a4dd9e746b5ec4"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "①発行した受信 URL が一度だけ表示・コピーでき、その URL への送信が受け付けられる",
+      "tests": [
+        {
+          "name": "受信 Webhook の作成応答だけが受信 URL を返し、その URL への送信を受け付ける。一覧は伏せ字だけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookContractIT.java"
+        },
+        {
+          "name": "作成した直後だけ受信 URL を表示・コピーでき、閉じると画面から消える",
+          "evidence": "frontend/tests/unit/components/webhooks/webhook-contract.spec.ts"
+        },
+        {
+          "name": "チームの ADMIN: メニューから入り、作成の連打・受信・当日の期限・失敗の理由が正しく扱われる",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-webhooks-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "②チームの ADMIN がメニューから画面へ着け、ADMIN 以外には入口も中身も見えない",
+      "tests": [
+        {
+          "name": "AC-1531-01: 基準の状態で、全項目 × 全類型の可視が期待表と一致する",
+          "evidence": "frontend/tests/unit/components/SidebarVisibilityMatrix.spec.ts"
+        },
+        {
+          "name": "チームの ADMIN: メニューから入り、作成の連打・受信・当日の期限・失敗の理由が正しく扱われる",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-webhooks-i18n.real.spec.ts"
+        },
+        {
+          "name": "管理者でない利用者・SYSTEM_ADMIN・未ログイン: URL を直打ちしても Webhook の API を呼ばない",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-webhooks-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "③配信ログの取得に失敗しても、前の送り先のログが残らない（#6515 で対応）",
+      "tests": [
+        {
+          "name": "配信ログの取得に失敗したら、前の宛先の配信ログも「ありません」も出さず、更新で取り直せる",
+          "evidence": "frontend/tests/unit/components/webhooks/webhook-contract.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "④API キーは選んだ期限の日の終わり（日本時間）まで有効で、過去の日付は 400 になる",
+      "tests": [
+        {
+          "name": "有効期限に当日を選んだキーは、その日のうちは使え、選んだ日のまま表示される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookContractIT.java"
+        },
+        {
+          "name": "期限の翌日になったキーは WEBHOOK_011。修正前に発行したキー（0時で保存）も同じ扱い",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookContractIT.java"
+        },
+        {
+          "name": "過去の日付を期限にした発行は400 WEBHOOK_019 で、キーは作られない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookContractIT.java"
+        },
+        {
+          "name": "選べる最も早い日は、端末の時刻帯によらず日本の今日",
+          "evidence": "frontend/app/components/webhooks/WebhookApiKeyTab.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "⑤同じ送信 Webhook を2人が同時に更新しても 500 にならない（#6515 で対応）",
+      "tests": [
+        {
+          "name": "同じ種別を足す更新が重なっても、どちらも成功して購読は1件になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookManagementConcurrencyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "⑥作成・更新・発行の失敗で、BE が返す理由を画面に出す",
+      "tests": [
+        {
+          "name": "%s を断られたら、BE が返す理由を出す（%s）。知らない理由は従来の文言",
+          "evidence": "frontend/tests/unit/components/webhooks/webhook-contract.spec.ts"
+        },
+        {
+          "name": "送信Webhookの更新も、BE が返す理由を出す",
+          "evidence": "frontend/tests/unit/components/webhooks/webhook-contract.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "⑦タイムアウトの薄字が実際の既定値と同じ",
+      "tests": [
+        {
+          "name": "タイムアウトの薄字は、BE の既定値と同じ",
+          "evidence": "frontend/tests/unit/components/webhooks/webhook-contract.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "⑧コピーボタンに読み上げ用の名前がある",
+      "tests": [
+        {
+          "name": "発行したキーのコピーボタンに、読み上げ用の名前がある",
+          "evidence": "frontend/tests/unit/components/webhooks/webhook-contract.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "⑨スマートフォン幅で見出し・ボタン・状態の文字が縦に折れない",
+      "tests": [
+        {
+          "name": "スマホ幅: 見出し・ボタン・状態が縦に折れず、ダイアログが画面に収まる",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-webhooks-i18n.real.spec.ts"
+        },
+        {
+          "name": "スマートフォン幅の実機の画像",
+          "evidence": "docs/evidence/CMP-261225-1346-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "⑩送信・受信とも、続けて押しても登録は1件だけで、同時に作成しても上限を超えない",
+      "tests": [
+        {
+          "name": "%s: 保存中に続けて送っても、登録は1回だけ",
+          "evidence": "frontend/tests/unit/components/webhooks/webhook-contract.spec.ts"
+        },
+        {
+          "name": "上限まで残り1件のときに作成が重なると、後の1件は上限超過（WEBHOOK_004・006・008）になり、上限を超えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookManagementConcurrencyIT.java"
+        },
+        {
+          "name": "チームの ADMIN: メニューから入り、作成の連打・受信・当日の期限・失敗の理由が正しく扱われる",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-webhooks-i18n.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52734573394
+    },
+    {
+      "runId": 52734573380
+    },
+    {
+      "runId": 52734573294
+    },
+    {
+      "runId": 52734573289
+    },
+    {
+      "runId": 52734573377
+    },
+    {
+      "runId": 52734573457
+    },
+    {
+      "runId": 52734573320
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1346-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1346-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1346-verification.md"
+    }
+  },
+  "regressions": []
+}

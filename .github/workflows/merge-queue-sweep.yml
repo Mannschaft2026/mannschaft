@@ -9,7 +9,8 @@
 # 行うこと:
 #   1. 孤児 run の掃除: 一時ブランチ gh-readonly-queue/... が消えた（もう queue に無い）グループの run を cancel。
 #   2. 早期打ち切り: 数分で終わる必須チェックが merge group で赤になったら、同じ head_sha の他の run を cancel。
-# 起動: 監視対象 workflow の run の開始・完了ごと（グループの組み直しは新しい run の開始として現れる）と、10 分ごとの定期実行。
+# 起動: 一時ブランチの削除通知を受けたらその枝だけを確認する。通知されない場合にも備え、
+# 監視対象 workflow の run の開始・完了ごとと、10 分ごとの定期実行で全体を確認する。
 #
 # 安全性:
 #   - 触るのは event=merge_group の run だけ。PR 側の run には触れない。
@@ -22,6 +23,7 @@
 name: Merge Queue — Sweep
 
 on:
+  delete:
   workflow_run:
     workflows:
       - "Backend — CI (PR Check)"
@@ -42,16 +44,19 @@ permissions:
   actions: write
   contents: read
 
-# 掃除は冪等なので重ねて走らせる必要はない。走行中の掃除は止めず、次の 1 回だけ待たせる。
-concurrency:
-  group: merge-queue-sweep
-  cancel-in-progress: false
-
 jobs:
   sweep:
     name: merge queue の孤児 run・赤のグループの run を止める
-    # PR 側の run の開始・完了では起動しない（merge_group の run のときだけ）。
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'merge_group'
+    # PR 側の run や通常ブランチ・タグの削除ではランナーを確保しない。
+    if: >-
+      (github.event_name == 'delete' && github.event.ref_type == 'branch'
+        && startsWith(github.event.ref, 'gh-readonly-queue/main/pr-'))
+      || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'merge_group')
+      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # 条件を満たしたジョブだけを直列化。枝単位の掃除が必須検査失敗の通知や別の枝の待機を上書きしないようにする。
+    concurrency:
+      group: ${{ github.event_name == 'delete' && format('merge-queue-sweep-{0}', github.event.ref) || 'merge-queue-sweep' }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -67,6 +72,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          DELETED_BRANCH: ${{ github.event.ref }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
           # 早期打ち切りの合図: 監視対象のうち数分で終わる必須チェック（Backend — CI 以外）が merge group で failure になったとき。
           FAILED_HEAD_SHA: >-
