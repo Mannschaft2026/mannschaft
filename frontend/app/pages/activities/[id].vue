@@ -82,7 +82,7 @@ async function publish(): Promise<void> {
     return
   publishing.value = true
   try {
-    if (record.value.version === null) throw new Error('活動記録の更新版を取得できません')
+    if (record.value.version === null) throw new Error('Activity record has no version')
     await publishActivity(record.value.id, record.value.version)
     notification.success(t('activity.publish.success'))
     await load()
@@ -166,7 +166,7 @@ watch(() => route.params.id, load)
         <!-- eslint-disable vue/no-v-html -- 既存sanitize済みMarkdown描画 -->
         <div
           v-if="!record.metadataOnly && record.description"
-          class="prose mt-3 max-w-none overflow-x-auto break-words dark:prose-invert"
+          class="user-html prose mt-3 max-w-none break-words dark:prose-invert"
           data-testid="activity-description"
           v-html="descriptionHtml"
         />

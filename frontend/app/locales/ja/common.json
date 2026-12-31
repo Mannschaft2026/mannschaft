@@ -492,7 +492,9 @@
     "ROLE_011": "既に有効な委譲オファーが存在します",
     "ROLE_012": "委譲オファーは既に処理済みか無効です",
     "ROLE_013": "対象が見つかりません",
-    "ROLE_014": "自分自身への委譲はできません"
+    "ROLE_014": "自分自身への委譲はできません",
+    "ADMIN_010": "現在は閲覧のみ可能です。保存や変更はメンテナンスの終了後にお試しください",
+    "ADMIN_011": "ただいまメンテナンス中です。しばらくしてからもう一度お試しください"
   },
   "annual_plan": {
     "title": "年間行事計画",
@@ -1222,6 +1224,7 @@
       "description_placeholder": "詳細や補足",
       "scope_label": "共有先",
       "scope_personal": "個人",
+      "scope_reselect": "この共有先にはTODOを作成できません。共有先を選び直してください",
       "priority_label": "優先度",
       "start_date_label": "開始日（任意）",
       "due_date_label": "期限（任意）",
@@ -1229,6 +1232,8 @@
       "cancel_button": "キャンセル",
       "draft_restored": "下書きを復元しました",
       "create_success": "TODOを作成しました",
+      "create_success_in": "「{name}」にTODOを作成しました",
+      "open_scope_list": "TODO一覧を開く",
       "create_failed": "作成に失敗しました"
     }
   },
@@ -1638,6 +1643,20 @@
     "readOnlyNotice": "この設定は管理者と「シフトの管理」権限を持つ副管理者が変更できます。時給の閲覧許可は管理者だけが変更できます。"
   },
   "corkboard": {
+    "openCreated": "作成したボードを開く",
+    "listTitle": "コルクボード",
+    "boardName": "ボード名",
+    "createBoard": "ボードを作成",
+    "nameTooLong": "ボード名は100文字以内で入力してください",
+    "createError": "ボードの作成に失敗しました",
+    "personalBoards": "個人ボード",
+    "sharedTeams": "所属チームの共有ボード",
+    "emptyBoards": "ボードがありません",
+    "retryList": "再試行",
+    "previousPage": "前へ",
+    "nextPage": "次へ",
+    "refreshList": "先頭から更新",
+
     "pin": "ピン止めする",
     "unpin": "ピン止めを外す",
     "pinned": "ピン止め済み",
@@ -2006,6 +2025,7 @@
       "milestoneLocked": "マイルストーンロック中の TODO は渡せません",
       "validation": "入力内容に不備があります",
       "notFound": "TODO が見つかりません（削除されたか、権限がない可能性があります）",
+      "forbidden": "TODO を渡せませんでした（権限がないか、所属が変わった可能性があります）",
       "generic": "TODO の引き渡しに失敗しました"
     },
     "timeline": {
@@ -2135,6 +2155,8 @@
     "menu": "メニュー",
     "moreActions": "その他の操作",
     "openNavigation": "ナビゲーションを開く",
+    "noAvailableMenu": "利用できるメニューはありません",
+    "menuLoadFailed": "メニューを読み込めませんでした",
     "scopeNotFound": {
       "title": "見つかりません",
       "body": "お探しのページは表示できません。"
@@ -2162,7 +2184,7 @@
       "join_request_applied": "参加申請を送信しました",
       "follow_fetch_error": "フォロー状態を取得できませんでした",
       "follow_permission_sync_error_title": "権限情報の更新に失敗しました",
-      "follow_permission_sync_error_body": "フォロー解除は完了しましたが、権限情報の再取得に失敗しました。再試行してください。"
+      "follow_permission_sync_error_body": "変更は完了しましたが、権限情報の更新に失敗しました。再試行してください。"
     },
     "unsavedChanges": {
       "title": "未保存の変更",
@@ -2746,6 +2768,7 @@
     "regionCode": {
       "label": "所在地（都道府県・市区町村）",
       "help": "都道府県・市区町村を選択すると、地域検索や札立ての初期値に使われます。",
+      "help_closed": "都道府県・市区町村を選択すると、地域検索に使われます。",
       "prefecture": "都道府県",
       "city": "市区町村",
       "prefecturePlaceholder": "都道府県を選択",
@@ -4217,5 +4240,27 @@
     "reloaded": "提供中の機能が変わったため、画面を読み直しました。内容を確認して、もう一度操作してください。",
     "resynced_retry": "最新を取り直したので、もう一度操作してください。",
     "resync_failed": "最新を取り直せなかったため、送信していません。時間をおいて、もう一度操作してください。"
+  },
+  "maintenance_mode": {
+    "screen": {
+      "title": "メンテナンス中です",
+      "description": "ご不便をおかけします。終了すると、この画面は自動で元に戻ります。",
+      "ends_at": "終了予定: {time}",
+      "admin_link": "稼働モードの管理画面を開く",
+      "operator_login": "運営の方はログイン"
+    },
+    "banner": {
+      "read_only": "現在は閲覧のみ可能です。保存や変更はできません",
+      "upcoming": "メンテナンス予告",
+      "period": "{start} 〜 {end}",
+      "stopped": "運営の操作を除き、現在サービスを利用できません。"
+    },
+    "mode": {
+      "read_only": "閲覧のみ",
+      "maintenance": "完全メンテナンス"
+    },
+    "toast": {
+      "read_only": "保存できませんでした"
+    }
   }
 }

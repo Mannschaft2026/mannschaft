@@ -5,7 +5,12 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.webhook.service.WebhookDeliveryService;
+import com.mannschaft.app.webhook.service.ApiKeyService;
+import com.mannschaft.app.webhook.service.ApiKeyService.IssueApiKeyRequest;
+import com.mannschaft.app.webhook.service.IncomingWebhookService;
+import com.mannschaft.app.webhook.service.IncomingWebhookService.CreateIncomingWebhookRequest;
 import com.mannschaft.app.webhook.service.WebhookEndpointService;
+import com.mannschaft.app.webhook.service.WebhookEndpointService.CreateWebhookEndpointRequest;
 import com.mannschaft.app.webhook.service.WebhookEndpointService.UpdateWebhookEndpointRequest;
 import com.mannschaft.app.webhook.service.WebhookEndpointService.WebhookEndpointResponse;
 import jakarta.persistence.EntityManager;
@@ -47,6 +52,12 @@ class WebhookManagementConcurrencyIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private WebhookEndpointService endpointService;
+
+    @Autowired
+    private IncomingWebhookService incomingService;
+
+    @Autowired
+    private ApiKeyService apiKeyService;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -101,7 +112,9 @@ class WebhookManagementConcurrencyIT extends AbstractMySqlIntegrationTest {
         executor.shutdownNow();
         jdbc.update("DELETE FROM webhook_delivery_logs WHERE endpoint_id = ?", endpointId);
         jdbc.update("DELETE FROM webhook_event_subscriptions WHERE endpoint_id = ?", endpointId);
-        jdbc.update("DELETE FROM webhook_endpoints WHERE id = ?", endpointId);
+        for (String table : List.of("webhook_endpoints", "incoming_webhook_tokens", "api_keys")) {
+            jdbc.update("DELETE FROM " + table + " WHERE scope_type = 'TEAM' AND scope_id = ?", teamId);
+        }
         jdbc.update("DELETE FROM user_roles WHERE user_id = ?", adminId);
         jdbc.update("DELETE FROM teams WHERE id = ?", teamId);
         jdbc.update("DELETE FROM users WHERE id = ?", adminId);
@@ -157,6 +170,67 @@ class WebhookManagementConcurrencyIT extends AbstractMySqlIntegrationTest {
         assertThat(second.get(20, TimeUnit.SECONDS).eventTypes()).containsExactly("team.member.joined");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM webhook_event_subscriptions WHERE endpoint_id = ?",
                 Integer.class, endpointId)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("上限まで残り1件のときに作成が重なると、後の1件は上限超過（WEBHOOK_004・006・008）になり、上限を超えない")
+    void 同時の作成でも上限を超えない() throws Exception {
+        fill("webhook_endpoints", 10, () -> createEndpoint());
+        assertSecondCreateRejected(this::createEndpoint, "webhook_endpoints", 10, "WEBHOOK_004");
+        fill("incoming_webhook_tokens", 5, () -> createIncoming());
+        assertSecondCreateRejected(this::createIncoming, "incoming_webhook_tokens", 5, "WEBHOOK_006");
+        fill("api_keys", 5, () -> issueApiKey());
+        assertSecondCreateRejected(this::issueApiKey, "api_keys", 5, "WEBHOOK_008");
+    }
+
+    @Test
+    @DisplayName("上限に余裕があれば、作成が重なってもどちらも成功する")
+    void 余裕があれば同時の作成はどちらも成功する() throws Exception {
+        Future<Object> second = whileHoldingLocks(this::createEndpoint, () -> {
+            createEndpoint();
+            return null;
+        });
+
+        second.get(20, TimeUnit.SECONDS);
+        assertThat(rows("webhook_endpoints")).isEqualTo(3);
+    }
+
+    private void assertSecondCreateRejected(Runnable create, String table, int limit, String code) {
+        Future<Object> second = whileHoldingLocks(create, () -> {
+            create.run();
+            return null;
+        });
+        assertThatThrownBy(() -> second.get(20, TimeUnit.SECONDS))
+                .hasCauseInstanceOf(BusinessException.class)
+                .cause().extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                .isEqualTo(code);
+        assertThat(rows(table)).isEqualTo(limit);
+    }
+
+    /** 上限まで残り1件にする。 */
+    private void fill(String table, int limit, Runnable create) {
+        while (rows(table) < limit - 1) {
+            create.run();
+        }
+    }
+
+    private int rows(String table) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE scope_type = 'TEAM' AND scope_id = ?",
+                Integer.class, teamId);
+    }
+
+    private void createEndpoint() {
+        endpointService.createEndpoint(adminId, new CreateWebhookEndpointRequest(
+                "TEAM", teamId, "競合", "https://203.0.113.10/hook", null, null, List.of()));
+    }
+
+    private void createIncoming() {
+        incomingService.createToken(adminId, new CreateIncomingWebhookRequest("TEAM", teamId, "競合", null, null));
+    }
+
+    private void issueApiKey() {
+        apiKeyService.issueApiKey(adminId, new IssueApiKeyRequest(
+                "TEAM", teamId, "競合", null, ApiKeyScopePermission.READ_ONLY, null));
     }
 
     /** {@code first} を実行して commit する前に {@code second} を別スレッドで始め、待たされたことを確かめて commit する。 */

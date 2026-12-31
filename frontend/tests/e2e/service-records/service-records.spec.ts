@@ -8,7 +8,7 @@ import { serviceRecordSettingsWire, serviceRecordWire } from '../../unit/pages/t
 /**
  * F07.1 サービス履歴 — Playwright E2E テスト
  *
- * テストID: SVC-001 〜 SVC-006
+ * テストID: SVC-001 〜 SVC-007
  *
  * 仕様書: docs/features/F07.1_service_records.md
  */
@@ -75,7 +75,7 @@ async function mockServiceRecordApis(page: Page): Promise<void> {
 // テストケース
 // ---------------------------------------------------------------------------
 
-test.describe('SVC-001〜006: F07.1 サービス履歴', () => {
+test.describe('SVC-001〜007: F07.1 サービス履歴', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem(
@@ -213,5 +213,23 @@ test.describe('SVC-001〜006: F07.1 サービス履歴', () => {
     await expect(page.getByRole('heading', { name: 'マイカルテ' })).toBeVisible({
       timeout: 10_000,
     })
+  })
+
+  test('SVC-007: マイサービス履歴に、チーム名付きで自分の記録が表示される（/my/service-records）', async ({ page }) => {
+    await mockServiceRecordApis(page)
+    await page.route('**/api/v1/service-records/me**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(MOCK_RECORDS_LIST),
+      })
+    })
+
+    await page.goto('/my/service-records')
+    await waitForHydration(page)
+
+    await expect(page.getByRole('heading', { name: 'カット・カラー施術' })).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('テストチーム')).toBeVisible()
+    await expect(page.getByText('初回来店')).toBeVisible()
   })
 })

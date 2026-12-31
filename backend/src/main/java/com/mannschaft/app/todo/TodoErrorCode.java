@@ -138,6 +138,9 @@ public enum TodoErrorCode implements ErrorCode {
     /** 宛先メンバーがスコープに属していない */
     HANDOFF_RECIPIENT_NOT_MEMBER("TODO_081", "宛先メンバーが見つかりません", Severity.WARN),
 
+    /** 担当者に指定した利用者が、そのスコープの所属者（個人の TODO は本人）ではない */
+    ASSIGNEE_NOT_MEMBER("TODO_082", "担当者に指定できない利用者が含まれています", Severity.WARN),
+
     // CMP-261202-1548 ALZ-1 シフト ToDo の取り消し
     /**
      * シフト側の都合（割当解除・シフト表のアーカイブ）で取り消された（CANCELLED）シフト ToDo の状態変更・復元（409）。

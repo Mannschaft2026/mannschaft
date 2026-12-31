@@ -294,14 +294,14 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
     private static final Pattern LINE_WEBHOOK_PATH =
             Pattern.compile("^/api/v1/line/webhook/([^/]+)$");
     /**
-     * Incoming Webhook 受信口（{@code POST /incoming/{token}}）。
+     * Incoming Webhook 受信口（{@code POST /api/v1/webhooks/incoming/{token}}）。
      *
      * <p>ハンドラは {@code IncomingWebhookController#processIncoming} に実在する
      * （{@code @AuthorizedInService} 付与・認可根治戦役 Wave5 監査済）。パスに含まれる
      * トークンのみで認証するため、<b>トークン総当りの抑止が要る</b>のでレート制限対象に含める。</p>
      */
     private static final Pattern INCOMING_WEBHOOK_PATH =
-            Pattern.compile("^/incoming/([^/]+)$");
+            Pattern.compile("^/api/v1/webhooks/incoming/([^/]+)$");
 
     /** レート制限の種別。zone 名前空間の隔離と監査ログ種別の分岐に用いる。 */
     private enum Target {
@@ -548,7 +548,7 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
                 "/api/v1/public/blog-posts/preview/[^/]+",
                 "/api/v1/public/blog-posts/preview/*");
         // CMP-261224-1347: Webhook の URL の合言葉（LINE・Incoming）も同じ理由で載せない。
-        normalized = normalized.replaceAll("^(/api/v1/line/webhook|/incoming)/[^/]+", "$1/*");
+        normalized = normalized.replaceAll("^(/api/v1/line/webhook|/api/v1/webhooks/incoming)/[^/]+", "$1/*");
         // 数値（Long range）を * に置換
         return normalized.replaceAll("/[0-9]+", "/*");
     }

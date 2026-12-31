@@ -492,7 +492,9 @@
     "ROLE_011": "An active transfer offer already exists",
     "ROLE_012": "This transfer offer has already been resolved or is invalid",
     "ROLE_013": "The target was not found",
-    "ROLE_014": "You cannot transfer ownership to yourself"
+    "ROLE_014": "You cannot transfer ownership to yourself",
+    "ADMIN_010": "The service is currently read-only. Please try saving or editing again after maintenance ends.",
+    "ADMIN_011": "The service is under maintenance. Please try again later."
   },
   "annual_plan": {
     "title": "Annual Event Plan",
@@ -1222,6 +1224,7 @@
       "description_placeholder": "Details or notes",
       "scope_label": "Share with",
       "scope_personal": "Personal",
+      "scope_reselect": "You can’t create TODOs in this destination. Please choose another one.",
       "priority_label": "Priority",
       "start_date_label": "Start date (optional)",
       "due_date_label": "Due date (optional)",
@@ -1229,6 +1232,8 @@
       "cancel_button": "Cancel",
       "draft_restored": "Draft restored",
       "create_success": "TODO created",
+      "create_success_in": "TODO created in “{name}”",
+      "open_scope_list": "Open TODO list",
       "create_failed": "Failed to create TODO"
     }
   },
@@ -1638,6 +1643,20 @@
     "readOnlyNotice": "Administrators and deputy administrators with the \"Manage shifts\" permission can change these settings. Only administrators can change the permission to view hourly rates."
   },
   "corkboard": {
+    "openCreated": "Open created board",
+    "listTitle": "Corkboards",
+    "boardName": "Board name",
+    "createBoard": "Create board",
+    "nameTooLong": "Board name must be at most 100 characters",
+    "createError": "Could not create board",
+    "personalBoards": "Personal boards",
+    "sharedTeams": "Shared team boards",
+    "emptyBoards": "No boards",
+    "retryList": "Retry",
+    "previousPage": "Previous",
+    "nextPage": "Next",
+    "refreshList": "Refresh from start",
+
     "pin": "Pin",
     "unpin": "Unpin",
     "pinned": "Pinned",
@@ -2006,6 +2025,7 @@
       "milestoneLocked": "Cannot pass a TODO while its milestone is locked",
       "validation": "Input validation failed",
       "notFound": "TODO not found (it may have been deleted or you may lack permission)",
+      "forbidden": "Could not pass the TODO (you may lack permission, or your membership may have changed)",
       "generic": "Failed to pass TODO"
     },
     "timeline": {
@@ -2135,6 +2155,8 @@
     "menu": "Menu",
     "moreActions": "More actions",
     "openNavigation": "Open navigation",
+    "noAvailableMenu": "No menu items are available",
+    "menuLoadFailed": "The menu couldn't be loaded",
     "scopeNotFound": {
       "title": "Not found",
       "body": "The page you are looking for cannot be displayed."
@@ -2162,7 +2184,7 @@
       "join_request_applied": "Join request sent",
       "follow_fetch_error": "Could not get follow status",
       "follow_permission_sync_error_title": "Failed to refresh permissions",
-      "follow_permission_sync_error_body": "You stopped following, but refreshing your permissions failed. Please retry."
+      "follow_permission_sync_error_body": "Your change was saved, but refreshing your permissions failed. Please retry."
     },
     "unsavedChanges": {
       "title": "Unsaved changes",
@@ -2746,6 +2768,7 @@
     "regionCode": {
       "label": "Location (prefecture / city)",
       "help": "Selecting a prefecture and city sets the defaults for regional search and listings.",
+      "help_closed": "The selected prefecture and city are used for regional search.",
       "prefecture": "Prefecture",
       "city": "City",
       "prefecturePlaceholder": "Select prefecture",
@@ -4217,5 +4240,27 @@
     "reloaded": "The available features have changed, so the screen was reloaded. Please check the content and try again.",
     "resynced_retry": "The latest data has been reloaded. Please try the operation again.",
     "resync_failed": "The latest data could not be reloaded, so nothing was sent. Please wait a moment and try again."
+  },
+  "maintenance_mode": {
+    "screen": {
+      "title": "Under maintenance",
+      "description": "Sorry for the inconvenience. This page will come back on its own once the maintenance is finished.",
+      "ends_at": "Expected to end: {time}",
+      "admin_link": "Open the operation mode settings",
+      "operator_login": "Operator sign-in"
+    },
+    "banner": {
+      "read_only": "The service is read-only. You cannot save or change anything right now.",
+      "upcoming": "Scheduled maintenance",
+      "period": "{start} – {end}",
+      "stopped": "The service is currently unavailable except for operator tasks."
+    },
+    "mode": {
+      "read_only": "Read-only",
+      "maintenance": "Full maintenance"
+    },
+    "toast": {
+      "read_only": "Could not save"
+    }
   }
 }

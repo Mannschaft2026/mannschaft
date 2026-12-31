@@ -1,6 +1,10 @@
 package com.mannschaft.app.support.test.scopecontent;
 
 import com.mannschaft.app.common.storage.R2StorageService;
+import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
+import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
+import com.mannschaft.app.common.storage.acl.StorageAclScope;
+import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.gallery.GalleryMediaType;
 import com.mannschaft.app.gallery.GalleryProcessingStatus;
 import com.mannschaft.app.gallery.entity.PhotoAlbumEntity;
@@ -20,6 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -42,6 +47,7 @@ class GalleryScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrix
     @Autowired private PhotoAlbumRepository albumRepository;
     @Autowired private PhotoRepository photoRepository;
     @Autowired private PlatformTransactionManager tm;
+    @Autowired private StorageAclService storageAclService;
 
     private static final String ALBUM_TITLE = "上限試練のアルバム";
 
@@ -73,6 +79,12 @@ class GalleryScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrix
                 .r2Key("gallery/TEAM/" + fx.teamId + "/album-" + albumId + "/photo-c59.jpg")
                 .originalFilename("c59.jpg").contentType("image/jpeg").fileSize(1024L)
                 .mediaType(GalleryMediaType.PHOTO).processingStatus(GalleryProcessingStatus.READY).build()).getId();
+        // 署名と ZIP は保存先台帳と一致するキーだけが対象なので、登録済みと同じ台帳の行を置く。
+        storageAclService.registerClaimed(List.of(new StorageAclService.ClaimedRegistration(
+                "gallery/TEAM/" + fx.teamId + "/album-" + albumId + "/photo-c59.jpg", fx.user(Actor.ADMIN),
+                StorageAclScope.team(fx.teamId), "image/jpeg",
+                new StorageAclContentReference("GALLERY_ALBUM_PHOTO", String.valueOf(albumId)),
+                new StorageAclAttachmentBinding("GALLERY_PHOTO", String.valueOf(photoId)))));
     }
 
     @Test
@@ -102,6 +114,8 @@ class GalleryScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrix
             return;
         }
         new TransactionTemplate(tm).executeWithoutResult(t -> {
+            em.createNativeQuery("DELETE FROM storage_acls WHERE scope_type = 'TEAM' AND scope_key = :key")
+                    .setParameter("key", String.valueOf(fixture.teamId)).executeUpdate();
             em.createNativeQuery("DELETE FROM photos WHERE album_id IN (SELECT id FROM photo_albums WHERE team_id = :id)")
                     .setParameter("id", fixture.teamId).executeUpdate();
             em.createNativeQuery("DELETE FROM photo_albums WHERE team_id = :id")

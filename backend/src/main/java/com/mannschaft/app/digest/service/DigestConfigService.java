@@ -1,8 +1,8 @@
 package com.mannschaft.app.digest.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.digest.DigestErrorCode;
 import com.mannschaft.app.digest.DigestMapper;
@@ -34,7 +34,6 @@ public class DigestConfigService {
     private final TimelineDigestConfigRepository configRepository;
     private final DigestMapper digestMapper;
     private final DigestProperties digestProperties;
-    private final AccessControlService accessControlService;
     /** CMP-261124-0159: 設定の読み取りの共通の門（親チーム上限）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
 
@@ -74,7 +73,10 @@ public class DigestConfigService {
         DigestStyle digestStyle = EnumInputParser.parse(DigestStyle.class, request.getDigestStyle(), "digestStyle");
 
         // 認可根治戦役 Wave2-2C: 変更系はリクエスト先スコープの ADMIN/DEPUTY_ADMIN のみ
-        accessControlService.checkAdminOrAbove(userId, request.getScopeId(), scopeType.name());
+        // CMP-261229-0332: 非公開チームの在籍の無いロールだけの元管理者は拒否（F00 §20.2 規則 9。SYSTEM_ADMIN 免除なし）
+        if (!scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(userId, request.getScopeId(), scopeType.name())) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
 
         // バリデーション
         validateTimezone(request.getTimezone());
@@ -150,7 +152,10 @@ public class DigestConfigService {
         DigestScopeType scope = DigestScopeType.valueOf(scopeType);
 
         // 認可根治戦役 Wave2-2C: 変更系は対象スコープの ADMIN/DEPUTY_ADMIN のみ
-        accessControlService.checkAdminOrAbove(actorUserId, scopeId, scope.name());
+        // CMP-261229-0332: 非公開チームのロールだけの元管理者は、設定の有無を知る前に拒否する
+        if (!scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(actorUserId, scopeId, scope.name())) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
 
         TimelineDigestConfigEntity config = configRepository
                 .findByScopeTypeAndScopeId(scope, scopeId)

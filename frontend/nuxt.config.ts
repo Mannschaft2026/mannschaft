@@ -333,6 +333,13 @@ export default defineNuxtConfig({
       // 正式画像は必要時だけ取得し、SW installで全packを先読みしない。
       globIgnores: ['**/node_modules/**/*', 'ranch/approved/**'],
       runtimeCaching: [
+        // メンテナンス状態は古い応答を返すと停止・復旧を取り違えるため、キャッシュしない（F10.1）。
+        // 汎用の /public/ ルールより前（先勝ち）に置く。
+        {
+          urlPattern: /\/api\/v1\/public\/maintenance-status(?=[?#]|$)/,
+          handler: 'NetworkOnly' as const,
+          method: 'GET',
+        },
         // 閲覧者ごとに応答が変わる公開コメント一覧（mine = 自分のコメントか。CMP-261218-1621）は
         // 端末の共有キャッシュに残さない。汎用の /public/ ルールより前（先勝ち）に置く。
         // NetworkFirst だと 3 秒超でキャッシュを返し、別ユーザーの mine を表示しうる。
@@ -1422,5 +1429,8 @@ export default defineNuxtConfig({
   // 開発・本番を区別せず参照するため、影響範囲が広い）。
   $production: {
     sourcemap: { server: false, client: false },
+    // Nitro が多数の SSR チャンクを同時に読むと、各チャンクの依存解決でも
+    // ファイルが開かれる。Rollup の読み書き並列数を既定の 1000 から絞り、EMFILE を防ぐ。
+    nitro: { rollupConfig: { maxParallelFileOps: 32 } },
   },
 })

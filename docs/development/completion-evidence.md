@@ -14,6 +14,31 @@ PR 側ゲート（受付の `pull_request` → `workflow_run`）は `merge_group
 - merge_group 側: PR 本文検査・完了証拠検査は各 PR の PR 側ゲートで済んでいるため行わない。合成コミット（`merge_group.head_sha`）の台帳（`docs/task-list.md`、新配置では `docs/task-list/*.md` も横断）の構造だけを `scripts/task-list-structure-check.mjs` で検査する。新配置のときだけ配置違反（ID の月以外のファイル・旧形式 ID が legacy 以外・legacy に新形式・ファイル名が YYYY-MM.md / legacy.md 以外・索引に CMP 行）もファイル名付きで fail にする。CMP-ID（新旧両形式）の重複、列数≠7、未完行の状態セル先頭の優先度 `P1`〜`P5` 欠落、ファイル不在・空・CMP 行0件・緩い走査と厳密抽出の件数不一致はいずれも理由を出力して fail にする。判定規則は Java 番人 `TaskListCmpIdDuplicateGuardTest` の移植で、行終端（LF・CRLF・CR・NEL・U+2028・U+2029）や空白・trim の扱いも Java に合わせている。規則を変えるときは両方と共有 fixture `scripts/fixtures/task-list-ledger-cases.json`（Node・Java の両方が読む）を同時に直す。
 - 検査器は確定した main の先端（`merge_group.base_ref`）からワークスペース直下へ checkout したものだけを実行し（`base_sha` は queue で先行する未マージのエントリを含みうる合成コミットなので検査器の取得元にしない。CMP-261124-1222 ④）、`base_sha`・`head_sha` からは台帳（索引と `docs/task-list/`）だけを sparse checkout で別ディレクトリ（`.merge-group-base/`・`.merge-group-head/`）へ取得する。キュー内の PR が改変した検査器で自己承認することはできない。main に検査器が無い場合は合格にせず fail する（本 workflow を入れた PR が main に入るまでは merge queue を有効化しないこと）。権限は `contents: read` のみ、`persist-credentials: false`。
 
+## 着手前と完了申告前の照合
+
+リポジトリのルートで、GitHub CLI が PR・Checks・Actions を読める状態で実行する。対象は Mannschaft2026/mannschaft。台帳、連絡板、PR は書き換えない。
+
+```sh
+git fetch origin main
+node scripts/task-list-audit.mjs CMP-261229-1255 CMP-261123-1334
+node scripts/task-list-audit.mjs --active
+node scripts/task-list-audit.mjs CMP-261123-1334 --pr 4808
+```
+
+- `--active` は実効台帳で状態が P1〜P5 の行を対象にする。新規登録前や完了済みの案件は ID を直接指定する。
+- 出力の `main` と `board` は照合時のコミット。`claims` は連絡板の担当、`mentions` は公開中の PR の件名・本文での言及、`updates` は申告・証拠ファイルを変更する PR 番号。自分の PR や申告の畳み込みも含む。担当の分担や言及だけでは競合と判定しない。作業範囲と申告の新旧を確認する。
+- `references` は台帳の証拠欄から拾った番号、`records` は main の証拠パス。どちらも候補で、証拠の内容や受入条件の達成は別途確認する。
+- `--pr` は ID ひとつと実装 PR 番号を指定する。マージ時点の検査、実装 head、変更範囲、成功した CI 実行の候補を取得する。作業ツリーの `docs/evidence/<CMP-ID>.json` があれば既存の検証器で実装 PR、CI、参照ファイルと照合する。候補だけでは案件との対応を保証しない。
+
+| 終了コード | 判定 |
+|---|---|
+| 0 | 照合が終了し、同じ申告・証拠の変更なし。`--pr` 指定時は証拠 JSON も検証済み |
+| 1 | 未登録、取得失敗、古い origin/main、証拠不整合など。取得・検証エラーは標準エラーを確認する |
+| 2 | 同じ申告・証拠の変更あり。未登録や候補のみでも変更があれば 2 を優先する |
+| 3 | 実装 PR の候補を取得したが、証拠 JSON がなく未検証 |
+
+終了コードとあわせて各行の状態、`--pr` 指定時は `implementation.evidenceValidated` を確認する。完了申告は従来どおり差分検査と Task-List PR Gate を通す。
+
 ## JSON形式
 
 ```json
@@ -236,7 +261,7 @@ workflowは固定したbase SHA・head SHAの比較APIから共通祖先SHAを�
 
 head側でも行を変更した場合はこの免除を適用せず、mainの過去完了行・リンクの保護を維持する。行が共通祖先から無変更でも、PRによる証拠JSONの変更・削除・改名があれば免除しない。改名は旧pathも検査する。PR自身の新規完了化・証拠リンク追加は共通祖先から検出し、mainも独立に完了化済みの場合でも検査する。比較APIの失敗、共通祖先SHAの不正、台帳の取得失敗は拒否する。現在PRの変更ファイル一覧も `changed_files` の非負整数と取得件数の一致を要求し、欠測・不正・一覧不足からJSON操作を見逃さない。
 
-この判定は `ready_for_review`・`edited`・`synchronize` で共通であり、実行するvalidatorは引き続きtrusted baseのものだけである。ローカルCLIの明示的な `--base` / `--head` 比較は従来どおり指定した2時点を比較する。CLIの `git show` 読取は台帳・証拠JSON・参照ファイルそれぞれに有限の16 MiB上限を設ける。
+この判定は `ready_for_review`・`edited`・`synchronize` で共通であり、実行するvalidatorは引き続きtrusted baseのものだけである。ローカルCLIの明示的な `--base` / `--head` 比較は従来どおり指定した2時点を比較する。CLIの `git show` 読取は台帳・証拠JSON・参照ファイルそれぞれに有限の16 MiB上限を設ける。head の参照先の存在確認に使う `git show` は、同一のパス文字列ごとに一度だけ実行する。読み取れない参照先は従来どおり欠落として扱う。証拠JSON本体の読み取りは別に行う。
 
 ## 検証限界
 

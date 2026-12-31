@@ -6,22 +6,20 @@ import { describe, it, expect, vi } from 'vitest'
  * テストケース:
  * 1. renderMarkdown — `**bold**` が `<strong>bold</strong>` に変換されること
  * 2. renderMarkdown — `<script>alert('xss')</script>` がサニタイズされること（XSSテスト）
- * 3. renderMarkdownWithHeadings — `## About` から `{ id: 'about', level: 2, text: 'About' }` が抽出されること
+ * 3. renderMarkdownWithHeadings — `## About` から `{ id: 'h-about', level: 2, text: 'About' }` が抽出されること
  * 4. renderMarkdownWithHeadings — 複数見出しが順序通りに返ること
  */
 
 // DOMPurify のモック（jsdom 環境では DOMPurify が動作しないため）
-vi.mock('dompurify', () => ({
-  default: {
-    sanitize: (dirty: string) => {
-      // XSSテスト用: <script> タグを除去するシンプルなモック
-      return dirty.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    },
-  },
-}))
+vi.mock('dompurify', () => {
+  // XSSテスト用: <script> タグを除去するシンプルなモック
+  const sanitize = (dirty: string) => dirty.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+  // アプリは DOMPurify(window) で専用インスタンスを作り、フックを登録する。
+  return { default: () => ({ sanitize, addHook: () => {} }) }
+})
 
 // テスト対象を動的 import（モック設定後に import する必要がある）
-const { useMarkdownRenderer, toHeadingSlug } = await import('~/composables/useMarkdownRenderer')
+const { useMarkdownRenderer, toHeadingSlug, createHeadingIdAllocator } = await import('~/composables/useMarkdownRenderer')
 
 describe('useMarkdownRenderer', () => {
   describe('toHeadingSlug', () => {
@@ -69,18 +67,18 @@ describe('useMarkdownRenderer', () => {
     it('見出しにid属性が付与されること', () => {
       const { renderMarkdown } = useMarkdownRenderer()
       const result = renderMarkdown('## About')
-      expect(result).toContain('id="about"')
+      expect(result).toContain('id="h-about"')
     })
   })
 
   describe('renderMarkdownWithHeadings', () => {
-    it('`## About` から { id: "about", level: 2, text: "About" } が抽出されること', () => {
+    it('`## About` から { id: "h-about", level: 2, text: "About" } が抽出されること', () => {
       const { renderMarkdownWithHeadings } = useMarkdownRenderer()
       const { html, headings } = renderMarkdownWithHeadings('## About')
 
       expect(headings).toHaveLength(1)
-      expect(headings[0]).toEqual({ id: 'about', level: 2, text: 'About' })
-      expect(html).toContain('id="about"')
+      expect(headings[0]).toEqual({ id: 'h-about', level: 2, text: 'About' })
+      expect(html).toContain('id="h-about"')
     })
 
     it('空文字列を渡すと空のhtmlと空の見出し配列が返ること', () => {
@@ -96,9 +94,9 @@ describe('useMarkdownRenderer', () => {
       const { headings } = renderMarkdownWithHeadings(markdown)
 
       expect(headings).toHaveLength(3)
-      expect(headings[0]).toEqual({ id: 'はじめに', level: 1, text: 'はじめに' })
-      expect(headings[1]).toEqual({ id: 'about', level: 2, text: 'About' })
-      expect(headings[2]).toEqual({ id: '詳細', level: 3, text: '詳細' })
+      expect(headings[0]).toEqual({ id: 'h-はじめに', level: 1, text: 'はじめに' })
+      expect(headings[1]).toEqual({ id: 'h-about', level: 2, text: 'About' })
+      expect(headings[2]).toEqual({ id: 'h-詳細', level: 3, text: '詳細' })
     })
 
     it('h1〜h3のみ抽出され、h4以降は含まれないこと', () => {
@@ -116,7 +114,7 @@ describe('useMarkdownRenderer', () => {
       const { headings } = renderMarkdownWithHeadings('## Hello World')
 
       expect(headings).toHaveLength(1)
-      expect(headings[0]).toEqual({ id: 'hello-world', level: 2, text: 'Hello World' })
+      expect(headings[0]).toEqual({ id: 'h-hello-world', level: 2, text: 'Hello World' })
     })
   })
 
@@ -173,6 +171,32 @@ describe('useMarkdownRenderer', () => {
 
     it('全角文字を含む混在テキストのslug変換が正しく行われること', () => {
       expect(toHeadingSlug('Hello 世界')).toBe('hello-世界')
+    })
+  })
+
+  describe('見出し id の払い出し', () => {
+    it('同じ見出しが 1 万 2 千件でも 1 秒未満で、すべて異なる', () => {
+      const allocate = createHeadingIdAllocator()
+      const started = performance.now()
+      const ids = Array.from({ length: 12_000 }, () => allocate('a'))
+      expect(performance.now() - started).toBeLessThan(1000)
+      expect(new Set(ids).size).toBe(12_000)
+      expect(ids.slice(0, 3)).toEqual(['h-a', 'h-a-2', 'h-a-3'])
+    })
+
+    it.each([[['a', 'a', 'a-2']], [['a-2', 'a', 'a', 'a']]])('連番が別の見出しとぶつかっても一意: %j', (texts) => {
+      const allocate = createHeadingIdAllocator()
+      const ids = texts.map(allocate)
+      expect(new Set(ids).size).toBe(texts.length)
+    })
+  })
+
+  describe('接頭辞なしのリンクの読み替え', () => {
+    it('新しい id をそのまま指すリンクは読み替えない', () => {
+      const { renderMarkdown } = useMarkdownRenderer()
+      const result = renderMarkdown('[x](#h-a)\n\n## a\n\n## h-a')
+      expect(result).toContain('href="#h-a"')
+      expect(result).not.toContain('href="#h-h-a"')
     })
   })
 })

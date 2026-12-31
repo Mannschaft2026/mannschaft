@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE } from '~/utils/maintenance'
 import type {
   ConfirmableNotificationSettings,
   ConfirmableNotificationSummary,
@@ -229,7 +230,7 @@ export function useConfirmableNotificationApi() {
     data: ConfirmableRecipientPreviewRequest,
   ) {
     return api<{ data: ConfirmableRecipientPreview }>(`${buildBaseUrl(scopeType, scopeId)}/recipient-preview`, {
-      method: 'POST', body: data,
+      method: 'POST', body: data, ...AUTOMATIC_WRITE,
     })
   }
 

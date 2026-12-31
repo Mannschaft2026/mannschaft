@@ -1,0 +1,412 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-1608",
+  "scope": "app",
+  "implementation": {
+    "pr": 6833,
+    "sha": "04eb7e71d4a55ee213e5fd5d4eac0c0e659ac0a5"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "取消・閲覧できない部員（指名された相手・承諾者・全体募集を見ている部員・無関係の部員・閲覧切替 OFF の権限なし副部長）は、代表の全組み合わせで不在と同一の 404 SHIFT_005、DB 不変",
+      "tests": [
+        {
+          "name": "ShiftSwapCancelResolveConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapCancelResolveConcealmentContractIT.java"
+        },
+        {
+          "name": "ShiftSwapScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapScopeContractIT.java"
+        },
+        {
+          "name": "ShiftManagePermissionMatrixContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftManagePermissionMatrixContractIT.java"
+        },
+        {
+          "name": "実機 群 1",
+          "evidence": "docs/evidence/CMP-261224-1608-real.md"
+        },
+        {
+          "name": "アリシゼーション 住民4",
+          "evidence": "docs/evidence/CMP-261224-1608-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "取消・サポーターと user_roles だけの元管理者は、代表の全組み合わせで不在と同一の 404、DB 不変",
+      "tests": [
+        {
+          "name": "ShiftSwapCancelResolveConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapCancelResolveConcealmentContractIT.java"
+        },
+        {
+          "name": "ShiftSwapUnpublishedConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapUnpublishedConcealmentContractIT.java"
+        },
+        {
+          "name": "ShiftDeletedParentConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftDeletedParentConcealmentContractIT.java"
+        },
+        {
+          "name": "実機 群 1",
+          "evidence": "docs/evidence/CMP-261224-1608-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "承認/却下・AC-1・AC-2 の主体は APPROVE・REJECT とも不在と同一の 404、交代・枠の担当・割当履歴が不変",
+      "tests": [
+        {
+          "name": "ShiftSwapCancelResolveConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapCancelResolveConcealmentContractIT.java"
+        },
+        {
+          "name": "ShiftManagePermissionMatrixContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftManagePermissionMatrixContractIT.java"
+        },
+        {
+          "name": "ShiftSwapApprovalAssignmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapApprovalAssignmentContractIT.java"
+        },
+        {
+          "name": "実機 群 1",
+          "evidence": "docs/evidence/CMP-261224-1608-real.md"
+        },
+        {
+          "name": "アリシゼーション 住民4",
+          "evidence": "docs/evidence/CMP-261224-1608-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "照会順序: 状態違い・action の不正値でも、門で落ちる人には 409・400 でなく不在と同一の 404。tx 本体へ入らず scope の解決は 1 回",
+      "tests": [
+        {
+          "name": "ShiftSwapCancelResolveConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapCancelResolveConcealmentContractIT.java"
+        },
+        {
+          "name": "ShiftUnpublishedReadConcealmentFacadeTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftUnpublishedReadConcealmentFacadeTest.java"
+        },
+        {
+          "name": "実機 群 1（CANCELLED・REJECTED・APPROVED・HOLD）",
+          "evidence": "docs/evidence/CMP-261224-1608-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "越境・システム管理者（他チームの部長・部外者・チームロールの無い SYSTEM_ADMIN）は不在と同一の 404、DB 不変",
+      "tests": [
+        {
+          "name": "ShiftSwapCancelResolveConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapCancelResolveConcealmentContractIT.java"
+        },
+        {
+          "name": "ShiftManagePermissionMatrixContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftManagePermissionMatrixContractIT.java"
+        },
+        {
+          "name": "実機 群 1・2",
+          "evidence": "docs/evidence/CMP-261224-1608-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "閲覧切替 ON の権限なし副部長は取消・承認/却下とも 403 COMMON_002、DB 不変",
+      "tests": [
+        {
+          "name": "ShiftSwapCancelResolveConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapCancelResolveConcealmentContractIT.java"
+        },
+        {
+          "name": "ShiftSwapUnpublishedConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapUnpublishedConcealmentContractIT.java"
+        },
+        {
+          "name": "実機 群 4",
+          "evidence": "docs/evidence/CMP-261224-1608-real.md"
+        },
+        {
+          "name": "アリシゼーション 住民6",
+          "evidence": "docs/evidence/CMP-261224-1608-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "部長・権限あり副部長の正当な操作（取消 204・却下 200・承認 200 と割当の移動、状態違い 409 SHIFT_013、公開以外の承認 409 SHIFT_012、受諾者の資格 409 SHIFT_018、時間の重なり 409 SHIFT_042、指名外の受諾の承認 403）は変わらない",
+      "tests": [
+        {
+          "name": "ShiftSwapCancelResolveConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapCancelResolveConcealmentContractIT.java"
+        },
+        {
+          "name": "ShiftSwapApprovalAssignmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapApprovalAssignmentContractIT.java"
+        },
+        {
+          "name": "ShiftSwapApprovalAtomicityConcurrencyIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapApprovalAtomicityConcurrencyIT.java"
+        },
+        {
+          "name": "ShiftSlotAssignOverlapConcurrencyIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSlotAssignOverlapConcurrencyIT.java"
+        },
+        {
+          "name": "実機 群 6・画面",
+          "evidence": "docs/evidence/CMP-261224-1608-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "依頼者本人: 取消は PENDING で 204（未公開・親の論理削除後も）、他は 409、承認/却下は 403、非公開チームで上限越えの取消は 404",
+      "tests": [
+        {
+          "name": "ShiftSwapCancelResolveConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapCancelResolveConcealmentContractIT.java"
+        },
+        {
+          "name": "ShiftSwapScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapScopeContractIT.java"
+        },
+        {
+          "name": "ShiftDeletedParentConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftDeletedParentConcealmentContractIT.java"
+        },
+        {
+          "name": "実機 群 5・6・画面",
+          "evidence": "docs/evidence/CMP-261224-1608-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "承諾: サポーター・元管理者は公開・未公開とも不在と同一の 404。管理者の形で閲覧できる人の指名外は 403 のまま",
+      "tests": [
+        {
+          "name": "ShiftSwapCancelResolveConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapCancelResolveConcealmentContractIT.java"
+        },
+        {
+          "name": "ShiftSwapAcceptDesignationContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapAcceptDesignationContractIT.java"
+        },
+        {
+          "name": "ShiftSwapUnpublishedConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapUnpublishedConcealmentContractIT.java"
+        },
+        {
+          "name": "実機 群 2・4・5",
+          "evidence": "docs/evidence/CMP-261224-1608-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "承諾の成功条件と可視性は不変（指名・全体募集の PENDING 200、未公開の親で閲覧できない部員は 404、自己承諾 400 SHIFT_016、同時承諾は 1 人だけ成功）",
+      "tests": [
+        {
+          "name": "ShiftSwapAcceptDesignationContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapAcceptDesignationContractIT.java"
+        },
+        {
+          "name": "ShiftSwapAcceptDesignationConcurrencyIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapAcceptDesignationConcurrencyIT.java"
+        },
+        {
+          "name": "ShiftSwapServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapServiceTest.java"
+        },
+        {
+          "name": "実機 群 2・6・画面",
+          "evidence": "docs/evidence/CMP-261224-1608-real.md"
+        },
+        {
+          "name": "アリシゼーション 住民4",
+          "evidence": "docs/evidence/CMP-261224-1608-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "未認証は取消・承認/却下・承諾とも実在・不在で同じ 401",
+      "tests": [
+        {
+          "name": "ShiftSwapCancelResolveConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapCancelResolveConcealmentContractIT.java"
+        },
+        {
+          "name": "実機 群 3",
+          "evidence": "docs/evidence/CMP-261224-1608-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "境界の ID（0・-1・最大値）は不在と同じ 404、数値でない ID は 400",
+      "tests": [
+        {
+          "name": "ShiftSwapCancelResolveConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapCancelResolveConcealmentContractIT.java"
+        },
+        {
+          "name": "ShiftSwapScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapScopeContractIT.java"
+        },
+        {
+          "name": "実機 群 0・7",
+          "evidence": "docs/evidence/CMP-261224-1608-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "resolve の本文の検証違反（未知の項目・action 欠落）は実在・不在とも同じ 400 COMMON_001",
+      "tests": [
+        {
+          "name": "ShiftSwapCancelResolveConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapCancelResolveConcealmentContractIT.java"
+        },
+        {
+          "name": "ShiftErrorHandlingContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftErrorHandlingContractIT.java"
+        },
+        {
+          "name": "実機 群 7",
+          "evidence": "docs/evidence/CMP-261224-1608-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "一覧の中身は是正前と同じ",
+      "tests": [
+        {
+          "name": "ShiftSwapScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapScopeContractIT.java"
+        },
+        {
+          "name": "ShiftOwnHistoryContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftOwnHistoryContractIT.java"
+        },
+        {
+          "name": "実機 群 8",
+          "evidence": "docs/evidence/CMP-261224-1608-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "非公開チームのサポーターの他人の取消・承諾は 404",
+      "tests": [
+        {
+          "name": "ShiftMembersOnlyTeamSupporterConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftMembersOnlyTeamSupporterConcealmentContractIT.java"
+        },
+        {
+          "name": "ShiftW5ScopeContentCapTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftW5ScopeContentCapTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "照会本数: 全 56 キーで是正前の基準値以下、scope の解決は各 EP 1 回",
+      "tests": [
+        {
+          "name": "ShiftSwapCancelResolveConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapCancelResolveConcealmentContractIT.java"
+        },
+        {
+          "name": "ShiftTxFacadeRaceAndQueryIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftTxFacadeRaceAndQueryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "認可の判定の直後に親が消える競合は解決時と同じ 404 SHIFT_005 で DB 不変（K1・K7）。承諾の判定の途中の SUPPORTER 加入でも承諾されない（K8）",
+      "tests": [
+        {
+          "name": "ShiftTxFacadeRaceAndQueryIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftTxFacadeRaceAndQueryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-18",
+      "description": "文書: ShiftSwapFacade の Javadoc の認可表、F03.5 の 02〜05・README",
+      "tests": [
+        {
+          "name": "F03.5 04_security_operations.md §6",
+          "evidence": "docs/features/F03.5_shift/04_security_operations.md"
+        },
+        {
+          "name": "F03.5 05_unpublished_visibility.md §3.7.4",
+          "evidence": "docs/features/F03.5_shift/05_unpublished_visibility.md"
+        },
+        {
+          "name": "F03.5 02_api_design.md",
+          "evidence": "docs/features/F03.5_shift/02_api_design.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-19",
+      "description": "実機・アリシゼーション: 実 BE・実 FE・実 DB で、画面から部長・権限あり副部長が承認・却下、依頼者が取り下げ、指名された人が承諾でき、閲覧できない人の画面に釦が出ない。API で実在 ID と不在 ID が同一。部長の他人の取消は画面に入口が無いので API で確かめた",
+      "tests": [
+        {
+          "name": "実機 全群・画面",
+          "evidence": "docs/evidence/CMP-261224-1608-real.md"
+        },
+        {
+          "name": "アリシゼーション 全住民",
+          "evidence": "docs/evidence/CMP-261224-1608-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52608902522
+    },
+    {
+      "runId": 52608902550
+    },
+    {
+      "runId": 52608902559
+    },
+    {
+      "runId": 52608902579
+    },
+    {
+      "runId": 52608902582
+    },
+    {
+      "runId": 52608902584
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6833"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1608-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1608-exploratory.md"
+    }
+  },
+  "regressions": []
+}

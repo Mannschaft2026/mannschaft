@@ -902,7 +902,7 @@ public class GlobalExceptionHandler {
             Map.entry("TODO_052", HttpStatus.CONFLICT),                      // SHARED_MEMO_LIMIT_EXCEEDED（件数上限 → 409）
             Map.entry("TODO_053", HttpStatus.CONFLICT),                      // SHARED_MEMO_EDIT_EXPIRED（編集可能期間経過という状態競合 → 409）
             Map.entry("TODO_090", HttpStatus.CONFLICT),                      // SHIFT_TODO_CANCELLED（取り消し済みシフトToDoの状態変更・復元という状態競合 → 409）
-            // TODO_004/011/013/018/021/030/031/040/074/075/080/081 は入力値・組み合わせのバリデーション
+            // TODO_004/011/013/018/021/030/031/040/074/075/080/081/082 は入力値・組み合わせのバリデーション
             // 違反であり Severity.WARN 既定の 400 が妥当と判定、変更なし（ロットA調査で確認済み）。
             // F14.2 メンバー情報収集
             Map.entry("MEMBER_INFO_002", HttpStatus.FORBIDDEN),              // FIELD_BELONGS_TO_OTHER_TEAM
@@ -2026,8 +2026,7 @@ public class GlobalExceptionHandler {
             Map.entry("ERANK_004", HttpStatus.NOT_FOUND),                // 除外設定不在 → 404
             Map.entry("ERANK_005", HttpStatus.CONFLICT),                 // 集計バッチの二重起動 → 409
             Map.entry("ERANK_006", HttpStatus.CONFLICT),                 // 除外設定の重複 → 409
-            // F09.13 物件履歴台帳 §4 エラー表: 403/409/413/422/429 を契約として明示している。
-            Map.entry("PROPERTY_002", HttpStatus.FORBIDDEN),             // 閲覧権限なし → 403
+            // F09.13 物件履歴台帳 §4 エラー表: 409/413/422/429 を契約として明示している。
             Map.entry("PROPERTY_003", HttpStatus.CONFLICT),              // バージョン競合（楽観ロック）→ 409
             Map.entry("PROPERTY_006", HttpStatus.CONFLICT),              // 業者名重複 → 409
             Map.entry("PROPERTY_007", HttpStatus.UNPROCESSABLE_ENTITY),  // BudgetTransaction 連携エラー → 422
@@ -2102,6 +2101,11 @@ public class GlobalExceptionHandler {
             Map.entry("CIRCULATION_021", HttpStatus.CONFLICT),           // EXPORT_NOT_AVAILABLE_NON_COMPLETED
             Map.entry("CIRCULATION_022", HttpStatus.CONFLICT),           // EXPORT_NOT_REQUESTED
             Map.entry("CIRCULATION_023", HttpStatus.BAD_REQUEST),        // INVALID_SEAL（他人・不在・削除済みを畳む。A4-5 T9）
+            Map.entry("CIRCULATION_024", HttpStatus.BAD_REQUEST),        // ATTACHMENT_LIMIT_EXCEEDED（CMP-261227-0758）
+            Map.entry("CIRCULATION_025", HttpStatus.PAYLOAD_TOO_LARGE),  // ATTACHMENT_SIZE_EXCEEDED
+            Map.entry("CIRCULATION_026", HttpStatus.PAYLOAD_TOO_LARGE),  // ATTACHMENT_TOTAL_SIZE_EXCEEDED
+            Map.entry("CIRCULATION_027", HttpStatus.BAD_REQUEST),        // ATTACHMENT_INVALID_CONTENT_TYPE
+            Map.entry("CIRCULATION_028", HttpStatus.BAD_REQUEST),        // ATTACHMENT_OBJECT_MISMATCH
 
             // ─────────────────────────────────────────────────────────────
             // 認可監査 Wave6 ロットB（ErrorCode HTTP ステータス写像是正）

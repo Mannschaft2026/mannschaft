@@ -492,7 +492,9 @@
     "ROLE_011": "Ya existe una oferta de transferencia activa",
     "ROLE_012": "La oferta de transferencia ya se ha resuelto o no es válida",
     "ROLE_013": "No se encontró el destino",
-    "ROLE_014": "No puedes transferirte la administración a ti mismo"
+    "ROLE_014": "No puedes transferirte la administración a ti mismo",
+    "ADMIN_010": "El servicio está en modo de solo lectura. Vuelva a intentar guardar o modificar cuando termine el mantenimiento.",
+    "ADMIN_011": "El servicio está en mantenimiento. Inténtelo de nuevo más tarde."
   },
   "annual_plan": {
     "title": "Plan anual de eventos",
@@ -1222,6 +1224,7 @@
       "description_placeholder": "Detalles o notas",
       "scope_label": "Compartir con",
       "scope_personal": "Personal",
+      "scope_reselect": "No puedes crear tareas (TODO) en este destino. Elige otro.",
       "priority_label": "Prioridad",
       "start_date_label": "Fecha de inicio (opcional)",
       "due_date_label": "Fecha límite (opcional)",
@@ -1229,6 +1232,8 @@
       "cancel_button": "Cancelar",
       "draft_restored": "Borrador restaurado",
       "create_success": "TODO creado",
+      "create_success_in": "TODO creado en «{name}»",
+      "open_scope_list": "Abrir la lista de TODO",
       "create_failed": "Error al crear el TODO"
     }
   },
@@ -1638,6 +1643,20 @@
     "readOnlyNotice": "Los administradores y los adjuntos con el permiso \"Gestionar turnos\" pueden cambiar esta configuración. El permiso para ver el salario por hora solo lo pueden cambiar los administradores."
   },
   "corkboard": {
+    "openCreated": "Abrir tablero creado",
+    "listTitle": "Tableros",
+    "boardName": "Nombre del tablero",
+    "createBoard": "Crear tablero",
+    "nameTooLong": "El nombre debe tener como máximo 100 caracteres",
+    "createError": "No se pudo crear el tablero",
+    "personalBoards": "Tableros personales",
+    "sharedTeams": "Tableros compartidos del equipo",
+    "emptyBoards": "No hay tableros",
+    "retryList": "Reintentar",
+    "previousPage": "Anterior",
+    "nextPage": "Siguiente",
+    "refreshList": "Actualizar desde el inicio",
+
     "pin": "Fijar",
     "unpin": "Desfijar",
     "pinned": "Fijado",
@@ -2006,6 +2025,7 @@
       "milestoneLocked": "No se puede pasar una tarea con un hito bloqueado",
       "validation": "Error de validación",
       "notFound": "Tarea no encontrada (puede haber sido eliminada o no tienes permiso)",
+      "forbidden": "No se pudo pasar la tarea (puede que no tengas permiso o que tu pertenencia haya cambiado)",
       "generic": "Error al pasar la tarea"
     },
     "timeline": {
@@ -2160,7 +2180,7 @@
       "join_request_applied": "Se envió la solicitud de ingreso",
       "follow_fetch_error": "No se pudo obtener el estado de seguimiento",
       "follow_permission_sync_error_title": "Error al actualizar los permisos",
-      "follow_permission_sync_error_body": "Dejaste de seguir, pero no se pudieron actualizar tus permisos. Inténtalo de nuevo."
+      "follow_permission_sync_error_body": "El cambio se ha guardado, pero no se pudieron actualizar tus permisos. Inténtalo de nuevo."
     },
     "unsavedChanges": {
       "title": "Cambios sin guardar",
@@ -2168,6 +2188,8 @@
     },
     "moreActions": "Más acciones",
     "openNavigation": "Abrir navegación",
+    "noAvailableMenu": "No hay opciones de menú disponibles",
+    "menuLoadFailed": "No se pudo cargar el menú",
     "supporterEntry": {
       "title": "Se buscan simpatizantes",
       "description": "Hazte simpatizante para ver esta página. Un administrador debe aprobar la solicitud.",
@@ -2746,6 +2768,7 @@
     "regionCode": {
       "label": "Ubicación (prefectura / municipio)",
       "help": "Al seleccionar una prefectura y un municipio se establecen los valores predeterminados para la búsqueda regional y las publicaciones.",
+      "help_closed": "La prefectura y el municipio seleccionados se usan para la búsqueda regional.",
       "prefecture": "Prefectura",
       "city": "Municipio",
       "prefecturePlaceholder": "Seleccionar prefectura",
@@ -4217,5 +4240,27 @@
     "reloaded": "Las funciones disponibles han cambiado, así que se ha vuelto a cargar la pantalla. Revise el contenido e inténtelo de nuevo.",
     "resynced_retry": "Se han vuelto a cargar los datos más recientes. Repita la operación.",
     "resync_failed": "No se han podido volver a cargar los datos más recientes, así que no se ha enviado nada. Espere un momento e inténtelo de nuevo."
+  },
+  "maintenance_mode": {
+    "screen": {
+      "title": "En mantenimiento",
+      "description": "Disculpe las molestias. Esta pantalla volverá automáticamente cuando termine el mantenimiento.",
+      "ends_at": "Fin previsto: {time}",
+      "admin_link": "Abrir el modo de funcionamiento",
+      "operator_login": "Acceso de operadores"
+    },
+    "banner": {
+      "read_only": "El servicio está en modo de solo lectura. No se puede guardar ni modificar.",
+      "upcoming": "Aviso de mantenimiento",
+      "period": "{start} – {end}",
+      "stopped": "El servicio no está disponible en este momento, salvo para las tareas del operador."
+    },
+    "mode": {
+      "read_only": "Solo lectura",
+      "maintenance": "Mantenimiento total"
+    },
+    "toast": {
+      "read_only": "No se pudo guardar"
+    }
   }
 }

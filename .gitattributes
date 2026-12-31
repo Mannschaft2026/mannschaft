@@ -22,3 +22,7 @@ docs/task-list/*.md text eol=lf
 # 変更申告（docs/task-list/changes/*.md。CMP-261124-1222 ④）は1ファイル1変更で衝突しない。LF に固定し、union は付けない
 # （申告は追加のみで、同名の申告どうしを union で混ぜると2行固定の形式が壊れるため）。
 docs/task-list/changes/*.md text eol=lf
+
+# Git for Windows の sh でも push 前検査を LF で実行する。
+.githooks/pre-push text eol=lf
+scripts/pr-preflight.sh text eol=lf

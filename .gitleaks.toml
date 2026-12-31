@@ -63,6 +63,9 @@ regexes = ['''^\n \* E2E_JOB_ADMIN_PASSWORD, E2E_DISPOSABLE_DB=1$''']
 #             allowlist 無しでマージされ、origin/main を取り込む PR の差分スキャン
 #             （merge commit の first-parent 差分）を赤にしていたため、当該3path＋
 #             当該2値の AND allowlist を追加（末尾）
+# 2026-12-29: CMP-261225-2113 — commit a6dcfacea9 の Web Push 受け手の単体テストが置いた
+#             RFC 8291 Appendix A の公開試験ベクトル（auth secret）が generic-api-key に
+#             当たったため、当該path＋当該値の AND allowlist を追加（末尾）
 # =============================================================================
 
 [extend]
@@ -988,4 +991,41 @@ paths = [
 ]
 regexes = [
   '''^abcdef123456$''',
+]
+
+# -----------------------------------------------------------------------------
+# CMP-261225-1346: Webhook 画面の単体テストの受信トークン（履歴のみ）
+# -----------------------------------------------------------------------------
+[[allowlists]]
+description = "Webhook 画面の単体テストに置いた受信トークンの手作りのダミー値。作業木では低エントロピーの値へ改名済みで、履歴（commit cccae9be）にだけ残る。発行済みのトークンではない"
+condition = "AND"
+paths = ['''^frontend/tests/unit/components/webhooks/webhook-contract\.spec\.ts$''']
+regexes = ['''^7c1e5d2a-0b34-4f6e-9a7d-112233445566$''']
+
+# CMP-261225-2113: Web Push 受け手の単体テストが RFC 8291（Message Encryption for Web Push）
+# Appendix A の試験ベクトルにある auth secret を使う。RFC で公開されている値で、秘密ではない。
+# 独立した正解との照合のため値は差し替えない。別ファイルへ移しても base..head の各 commit
+# （a6dcfacea9）が走査されて消えないため、値と path の AND で許可する。
+[[allowlists]]
+description = "CMP-261225-2113: RFC 8291 Appendix A の公開試験ベクトル（Web Push の auth secret）"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^frontend/tests/unit/helpers/webPushReceiver\.spec\.ts$''',
+]
+regexes = [
+  '''^BTBZMqHH6r4Tts7J_aSIgg$''',
+]
+
+# CMP-261014-1428: CI 観測の試験が、[ci-ctx] ログ行の構成キー（12桁の16進）にダミー値を使い、
+# generic-api-key に当たる。commit 2f5a2832 が履歴に残るため、当該path＋当該行の AND で許可する。
+[[allowlists]]
+description = "CMP-261014-1428: ci-ctx ログ形式の試験用ダミーキー（秘密値ではない）"
+condition = "AND"
+regexTarget = "line"
+paths = [
+  '''^backend/scripts/test_run_ci_observability_patterns\.py$''',
+]
+regexes = [
+  '''^\n?\s*f"2026-12-30T01:00:0\{i\}\.0Z \{stamp\(i\)\} \[ci-ctx\] jvm=7 seq=\{i\} class=x\.C\{i\} key=0123456789ab "$''',
 ]

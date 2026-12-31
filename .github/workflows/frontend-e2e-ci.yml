@@ -5,7 +5,7 @@
 #
 # 設計方針:
 #   - 全 1809 spec を CI で走らせると約 7.5 時間と非現実的のため、
-#     smoke subset のみを実行（F15.4-org-team-search・f221-swipe-dashboard・F15.4-slug-navigation・mobile/insight-ui-regressions、拡大予定）。
+#     smoke subset のみを実行（F15.4-org-team-search・f221-swipe-dashboard・F15.4-slug-navigation・mobile/insight-ui-regressions・sanitize、拡大予定）。
 #   - これらの spec は `page.route()` で全 API をモック化しているため、バックエンド非依存。
 #   - dev サーバは playwright.config.ts の `webServer` 設定で自動起動。
 #   - Playwright Chromium ブラウザは package-lock.json ハッシュをキーにキャッシュ。
@@ -126,7 +126,7 @@ jobs:
             })
           })().catch(error => { console.error(error); process.exitCode = 1 })
           NODE
-          npx playwright test F15.4-org-team-search f221-swipe-dashboard F15.4-slug-navigation mobile/insight-ui-regressions mobile/common-controls mobile/calendar-layout mobile/emergency-closure-layout mobile/my-shift-touch-targets mobile/lp-under-construction-layout early-release-closed-links-patrol auth/2fa.spec.ts --project=chromium --workers=1 --timeout=120000 --trace=retain-on-failure --output=test-results/smoke --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+          npx playwright test F15.4-org-team-search f221-swipe-dashboard F15.4-slug-navigation mobile/insight-ui-regressions mobile/common-controls mobile/calendar-layout mobile/emergency-closure-layout mobile/my-shift-touch-targets mobile/lp-under-construction-layout early-release-closed-links-patrol auth/2fa.spec.ts sanitize/ --project=chromium --workers=1 --timeout=120000 --trace=retain-on-failure --output=test-results/smoke --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: smoke E2Eの失敗時証跡を保存
         if: always()

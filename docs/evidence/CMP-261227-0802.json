@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261227-0802",
+  "scope": "app",
+  "implementation": {
+    "pr": 6813,
+    "sha": "1989c9ba3e3e04d38fecbd51e1e9cb98c38d68a8"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "成功・401・404・405・Webhook のどの通信でも、送り出す span の名前・属性・event・status に URL の秘密が残らない",
+      "tests": [
+        {
+          "name": "401（Security フィルタで止まる）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/TraceUrlSecretLeakIT.java"
+        },
+        {
+          "name": "404（ログイン後の存在しないパス）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/TraceUrlSecretLeakIT.java"
+        },
+        {
+          "name": "405",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/TraceUrlSecretLeakIT.java"
+        },
+        {
+          "name": "LINE Webhook",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/TraceUrlSecretLeakIT.java"
+        },
+        {
+          "name": "Incoming Webhook",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/TraceUrlSecretLeakIT.java"
+        },
+        {
+          "name": "成功（200）: 有効な招待の QR でも平文が載らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/TraceUrlSecretLeakIT.java"
+        },
+        {
+          "name": "実機: 30通りの通信で、目印の残りは修正前の26か所から0か所",
+          "evidence": "docs/evidence/CMP-261227-0802/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "ひな形が決まらない通信は、全セグメントを伏せる",
+      "tests": [
+        {
+          "name": "ひな形が無いとき: http.url は全セグメントが {segment}",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/RouteTemplateServerRequestObservationConventionTest.java"
+        },
+        {
+          "name": "405",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/TraceUrlSecretLeakIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "例外の文面とスタックトレースにも URL の秘密が残らない",
+      "tests": [
+        {
+          "name": "例外が observation まで届く要求（HttpFirewall が拒否）: 例外の event にも平文が載らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/TraceUrlSecretLeakIT.java"
+        },
+        {
+          "name": "招待の QR のエラー応答（GlobalExceptionHandler で処理される・Accept: image/png）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/TraceUrlSecretLeakIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "非同期の応答でも、完了時に生の URI に戻らない",
+      "tests": [
+        {
+          "name": "非同期の応答（StreamingResponseBody）: 完了時も生の URI に戻らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/TraceUrlSecretLeakIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "path.ids には数字の ID だけが入り、無ければ属性を付けない",
+      "tests": [
+        {
+          "name": "path.ids: 変数名が id／*Id で値が数字だけのものだけを入れる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/RouteTemplateServerRequestObservationConventionTest.java"
+        },
+        {
+          "name": "path.ids: 数字の ID が無ければ属性を付けない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/RouteTemplateServerRequestObservationConventionTest.java"
+        },
+        {
+          "name": "実機: teamId=1 が path.ids に載る",
+          "evidence": "docs/evidence/CMP-261227-0802/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "メトリクスのタグは増えない",
+      "tests": [
+        {
+          "name": "低カーディナリティ（Prometheus のタグになる側）は既定の convention と完全に同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/RouteTemplateServerRequestObservationConventionTest.java"
+        },
+        {
+          "name": "成功（200）: 数字の ID は path.ids に入り、Prometheus のタグには入らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/TraceUrlSecretLeakIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "span が届かないときは、テストが成功にならない",
+      "tests": [
+        {
+          "name": "例外が observation まで届く要求（HttpFirewall が拒否）: 例外の event にも平文が載らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/TraceUrlSecretLeakIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52599126529
+    },
+    {
+      "runId": 52599126450
+    },
+    {
+      "runId": 52599126708
+    },
+    {
+      "runId": 52599126510
+    },
+    {
+      "runId": 52599126463
+    },
+    {
+      "runId": 52599126588
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-0802/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-0802/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-0802/exploratory.md"
+    }
+  },
+  "regressions": []
+}

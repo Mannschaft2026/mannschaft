@@ -122,7 +122,6 @@ com.mannschaft.app.inbox.service.InboxAggregationService#getInbox×1
 com.mannschaft.app.inbox.service.InboxAggregationService#requiredWindow×1
 com.mannschaft.app.inbox.service.adapter.ConfirmableInboxAdapter#fetch×1
 com.mannschaft.app.inbox.service.adapter.MentionInboxAdapter#fetch×1
-com.mannschaft.app.inbox.service.adapter.TodoDueInboxAdapter#fetch×1
 com.mannschaft.app.incident.controller.IncidentController#listIncidents×1
 com.mannschaft.app.incidentbanner.controller.SystemAdminIncidentBannerController#list×1
 com.mannschaft.app.jobmatching.controller.JobApplicationController#listByPosting×1

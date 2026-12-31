@@ -1,6 +1,8 @@
 package com.mannschaft.app.todo.service;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.todo.security.AuthorizedTodo;
+import com.mannschaft.app.todo.security.TodoEntry;
+import com.mannschaft.app.todo.policy.TodoAction;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
@@ -13,7 +15,6 @@ import com.mannschaft.app.todo.dto.SharedMemoEntryRequest;
 import com.mannschaft.app.todo.dto.SharedMemoEntryResponse;
 import com.mannschaft.app.todo.entity.TodoEntity;
 import com.mannschaft.app.todo.entity.TodoSharedMemoEntryEntity;
-import com.mannschaft.app.todo.repository.TodoRepository;
 import com.mannschaft.app.todo.repository.TodoSharedMemoEntryRepository;
 import com.mannschaft.app.todo.security.TodoAccessGuard;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,12 +52,6 @@ class TodoSharedMemoServiceTest {
 
     @Mock
     private TodoSharedMemoEntryRepository sharedMemoRepository;
-
-    @Mock
-    private TodoRepository todoRepository;
-
-    @Mock
-    private AccessControlService accessControlService;
 
     @Mock
     private NameResolverService nameResolverService;
@@ -166,7 +161,7 @@ class TodoSharedMemoServiceTest {
             assertThat(response.getData().getMemo()).isEqualTo("新規共有メモ");
             assertThat(response.getData().getUserId()).isEqualTo(USER_ID);
             verify(sharedMemoRepository).save(any(TodoSharedMemoEntryEntity.class));
-            verify(todoAccessGuard).verifyScopeAndMembership(TODO_ID, SCOPE_TYPE, SCOPE_ID, USER_ID);
+            verify(todoAccessGuard).authorize(TodoAction.PROGRESS, TODO_ID, TodoEntry.of(SCOPE_TYPE, SCOPE_ID), USER_ID);
         }
 
         @Test
@@ -176,7 +171,7 @@ class TodoSharedMemoServiceTest {
             SharedMemoEntryRequest request = new SharedMemoEntryRequest("メモ", null);
             doThrow(new BusinessException(TodoErrorCode.TODO_NOT_FOUND))
                     .when(todoAccessGuard)
-                    .verifyScopeAndMembership(eq(TODO_ID), eq(SCOPE_TYPE), eq(SCOPE_ID), anyLong());
+                    .authorize(eq(TodoAction.PROGRESS), eq(TODO_ID), eq(TodoEntry.of(SCOPE_TYPE, SCOPE_ID)), anyLong());
 
             // When / Then
             assertThatThrownBy(() ->
@@ -303,10 +298,10 @@ class TodoSharedMemoServiceTest {
             // Given
             Long adminUserId = 999L;
             TodoSharedMemoEntryEntity memo = createMemo(OTHER_USER_ID);
-            TodoEntity todo = createTodo();
+            AuthorizedTodo todo = new AuthorizedTodo(TODO_ID, SCOPE_TYPE, SCOPE_ID);
             given(sharedMemoRepository.findById(MEMO_ID)).willReturn(Optional.of(memo));
-            given(todoRepository.findById(TODO_ID)).willReturn(Optional.of(todo));
-            given(accessControlService.isAdminOrAbove(adminUserId, SCOPE_ID, "TEAM")).willReturn(true);
+            given(todoAccessGuard.authorize(TodoAction.PROGRESS, TODO_ID, TodoEntry.of(SCOPE_TYPE, SCOPE_ID), adminUserId)).willReturn(todo);
+            given(todoAccessGuard.isManager(todo, adminUserId)).willReturn(true);
 
             // When
             todoSharedMemoService.deleteSharedMemo(TODO_ID, SCOPE_TYPE, SCOPE_ID, MEMO_ID, adminUserId);
@@ -321,10 +316,10 @@ class TodoSharedMemoServiceTest {
             // Given
             Long nonAdminUserId = 888L;
             TodoSharedMemoEntryEntity memo = createMemo(OTHER_USER_ID);
-            TodoEntity todo = createTodo();
+            AuthorizedTodo todo = new AuthorizedTodo(TODO_ID, SCOPE_TYPE, SCOPE_ID);
             given(sharedMemoRepository.findById(MEMO_ID)).willReturn(Optional.of(memo));
-            given(todoRepository.findById(TODO_ID)).willReturn(Optional.of(todo));
-            given(accessControlService.isAdminOrAbove(nonAdminUserId, SCOPE_ID, "TEAM")).willReturn(false);
+            given(todoAccessGuard.authorize(TodoAction.PROGRESS, TODO_ID, TodoEntry.of(SCOPE_TYPE, SCOPE_ID), nonAdminUserId)).willReturn(todo);
+            given(todoAccessGuard.isManager(todo, nonAdminUserId)).willReturn(false);
 
             // When / Then
             assertThatThrownBy(() ->

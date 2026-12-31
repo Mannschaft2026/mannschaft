@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import MaintenanceGate from '~/components/maintenance/MaintenanceGate.vue'
+
 /**
  * error.vue — Nuxt のエラーページ（404 / 500 等）。表示言語に追従する（CMP-261007-2053）。
  *
@@ -127,17 +129,20 @@ const goHome = async () => {
 </script>
 
 <template>
-  <NuxtLayout name="auth">
-    <div class="flex flex-col items-center gap-4 text-center" data-testid="error-page">
-      <span v-if="isFeatureDisabled" class="hidden" data-testid="error-page-feature-disabled" />
-      <h2 class="text-xl font-bold" data-testid="error-page-title">{{ title }}</h2>
-      <p
-        class="text-sm text-surface-600 dark:text-surface-300"
-        data-testid="error-page-description"
-      >
-        {{ description }}
-      </p>
-      <Button :label="backHome" data-testid="error-page-home" @click="goHome" />
-    </div>
-  </NuxtLayout>
+  <!-- 完全メンテナンスの 503 でこのページになったときも案内を出す（app.vue はこのページに置き換わる） -->
+  <MaintenanceGate error-page>
+    <NuxtLayout name="auth">
+      <div class="flex flex-col items-center gap-4 text-center" data-testid="error-page">
+        <span v-if="isFeatureDisabled" class="hidden" data-testid="error-page-feature-disabled" />
+        <h2 class="text-xl font-bold" data-testid="error-page-title">{{ title }}</h2>
+        <p
+          class="text-sm text-surface-600 dark:text-surface-300"
+          data-testid="error-page-description"
+        >
+          {{ description }}
+        </p>
+        <Button :label="backHome" data-testid="error-page-home" @click="goHome" />
+      </div>
+    </NuxtLayout>
+  </MaintenanceGate>
 </template>

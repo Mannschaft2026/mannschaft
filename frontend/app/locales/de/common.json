@@ -492,7 +492,9 @@
     "ROLE_011": "Es besteht bereits ein aktives Übertragungsangebot",
     "ROLE_012": "Das Übertragungsangebot wurde bereits bearbeitet oder ist ungültig",
     "ROLE_013": "Das Ziel wurde nicht gefunden",
-    "ROLE_014": "Du kannst die Rolle nicht an dich selbst übertragen"
+    "ROLE_014": "Du kannst die Rolle nicht an dich selbst übertragen",
+    "ADMIN_010": "Der Dienst ist derzeit nur lesbar. Bitte speichern oder ändern Sie nach dem Ende der Wartung erneut.",
+    "ADMIN_011": "Der Dienst wird gerade gewartet. Bitte versuchen Sie es später erneut."
   },
   "annual_plan": {
     "title": "Jahresveranstaltungsplan",
@@ -1222,6 +1224,7 @@
       "description_placeholder": "Details oder Notizen",
       "scope_label": "Teilen mit",
       "scope_personal": "Persönlich",
+      "scope_reselect": "Hier kannst du keine TODOs erstellen. Bitte wähle ein anderes Ziel.",
       "priority_label": "Priorität",
       "start_date_label": "Startdatum (optional)",
       "due_date_label": "Fälligkeitsdatum (optional)",
@@ -1229,6 +1232,8 @@
       "cancel_button": "Abbrechen",
       "draft_restored": "Entwurf wiederhergestellt",
       "create_success": "TODO erstellt",
+      "create_success_in": "TODO in „{name}“ erstellt",
+      "open_scope_list": "TODO-Liste öffnen",
       "create_failed": "Erstellen fehlgeschlagen"
     }
   },
@@ -1638,6 +1643,20 @@
     "readOnlyNotice": "Diese Einstellungen können Administratoren und stellvertretende Administratoren mit der Berechtigung „Schichten verwalten“ ändern. Die Einsicht in Stundenlöhne können nur Administratoren ändern."
   },
   "corkboard": {
+    "openCreated": "Erstellte Pinnwand öffnen",
+    "listTitle": "Pinnwände",
+    "boardName": "Name der Pinnwand",
+    "createBoard": "Pinnwand erstellen",
+    "nameTooLong": "Der Name darf höchstens 100 Zeichen enthalten",
+    "createError": "Pinnwand konnte nicht erstellt werden",
+    "personalBoards": "Persönliche Pinnwände",
+    "sharedTeams": "Geteilte Team-Pinnwände",
+    "emptyBoards": "Keine Pinnwände",
+    "retryList": "Erneut versuchen",
+    "previousPage": "Zurück",
+    "nextPage": "Weiter",
+    "refreshList": "Von Anfang aktualisieren",
+
     "pin": "Anheften",
     "unpin": "Abheften",
     "pinned": "Angeheftet",
@@ -2006,6 +2025,7 @@
       "milestoneLocked": "Aufgaben mit gesperrtem Meilenstein können nicht weitergegeben werden",
       "validation": "Eingabevalidierung fehlgeschlagen",
       "notFound": "Aufgabe nicht gefunden (möglicherweise gelöscht oder keine Berechtigung)",
+      "forbidden": "Aufgabe konnte nicht weitergegeben werden (möglicherweise fehlt die Berechtigung oder deine Mitgliedschaft hat sich geändert)",
       "generic": "Aufgabe konnte nicht weitergegeben werden"
     },
     "timeline": {
@@ -2160,7 +2180,7 @@
       "join_request_applied": "Beitrittsanfrage gesendet",
       "follow_fetch_error": "Follow-Status konnte nicht abgerufen werden",
       "follow_permission_sync_error_title": "Aktualisierung der Berechtigungen fehlgeschlagen",
-      "follow_permission_sync_error_body": "Du folgst nicht mehr, aber die Aktualisierung deiner Berechtigungen ist fehlgeschlagen. Bitte versuche es erneut."
+      "follow_permission_sync_error_body": "Die Änderung wurde gespeichert, aber die Aktualisierung deiner Berechtigungen ist fehlgeschlagen. Bitte versuche es erneut."
     },
     "unsavedChanges": {
       "title": "Ungespeicherte Änderungen",
@@ -2168,6 +2188,8 @@
     },
     "moreActions": "Weitere Aktionen",
     "openNavigation": "Navigation öffnen",
+    "noAvailableMenu": "Keine Menüpunkte verfügbar",
+    "menuLoadFailed": "Das Menü konnte nicht geladen werden",
     "supporterEntry": {
       "title": "Unterstützer gesucht",
       "description": "Werde Unterstützer, um diese Seite zu sehen. Ein Administrator muss den Antrag genehmigen.",
@@ -2746,6 +2768,7 @@
     "regionCode": {
       "label": "Standort (Präfektur / Stadt)",
       "help": "Die Auswahl von Präfektur und Stadt legt die Standardwerte für regionale Suche und Inserate fest.",
+      "help_closed": "Die ausgewählte Präfektur und Stadt werden für die regionale Suche verwendet.",
       "prefecture": "Präfektur",
       "city": "Stadt",
       "prefecturePlaceholder": "Präfektur auswählen",
@@ -4217,5 +4240,27 @@
     "reloaded": "Die verfügbaren Funktionen haben sich geändert, daher wurde die Ansicht neu geladen. Bitte prüfen Sie den Inhalt und versuchen Sie es erneut.",
     "resynced_retry": "Die neuesten Daten wurden neu geladen. Bitte führen Sie den Vorgang erneut aus.",
     "resync_failed": "Die neuesten Daten konnten nicht neu geladen werden, daher wurde nichts gesendet. Bitte versuchen Sie es in Kürze erneut."
+  },
+  "maintenance_mode": {
+    "screen": {
+      "title": "Wartungsarbeiten",
+      "description": "Entschuldigen Sie die Unannehmlichkeiten. Sobald die Wartung abgeschlossen ist, geht es hier von selbst weiter.",
+      "ends_at": "Voraussichtliches Ende: {time}",
+      "admin_link": "Betriebsmodus verwalten",
+      "operator_login": "Anmeldung für Betreiber"
+    },
+    "banner": {
+      "read_only": "Der Dienst ist nur lesbar. Speichern und Ändern sind derzeit nicht möglich.",
+      "upcoming": "Angekündigte Wartung",
+      "period": "{start} – {end}",
+      "stopped": "Der Dienst ist derzeit nicht verfügbar, ausgenommen Betreiberaufgaben."
+    },
+    "mode": {
+      "read_only": "Nur lesen",
+      "maintenance": "Vollständige Wartung"
+    },
+    "toast": {
+      "read_only": "Speichern nicht möglich"
+    }
   }
 }

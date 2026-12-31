@@ -260,7 +260,7 @@ class PhotoAlbumServiceTest {
         @DisplayName("正常系: アルバムが論理削除される")
         void 削除_正常_論理削除() {
             PhotoAlbumEntity entity = PhotoAlbumEntity.builder().teamId(TEAM_ID).title("削除用").build();
-            given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(entity));
+            given(albumRepository.findByIdForUpdate(ALBUM_ID)).willReturn(Optional.of(entity));
             service.deleteAlbum(ALBUM_ID, USER_ID);
             verify(albumRepository).save(entity);
         }
@@ -269,7 +269,7 @@ class PhotoAlbumServiceTest {
         @DisplayName("異常系: ADMIN権限なしはBusinessException（認可根治戦役 Wave3-B5）")
         void 削除_非ADMIN_例外() {
             PhotoAlbumEntity entity = PhotoAlbumEntity.builder().teamId(TEAM_ID).title("削除用").build();
-            given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(entity));
+            given(albumRepository.findByIdForUpdate(ALBUM_ID)).willReturn(Optional.of(entity));
             doThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
                     .when(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
 
