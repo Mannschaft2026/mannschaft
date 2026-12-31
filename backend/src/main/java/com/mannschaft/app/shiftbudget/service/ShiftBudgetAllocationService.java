@@ -1,6 +1,7 @@
 package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
+import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
@@ -64,6 +65,7 @@ public class ShiftBudgetAllocationService {
     private final ShiftBudgetRateQueryRepository rateQueryRepository;
     private final ProjectRepository projectRepository;
     private final ShiftBudgetFeatureService featureService;
+    private final AccessControlService accessControlService;
     private final ShiftBudgetScopeAccessPolicy scopeAccessPolicy;
     private final AuditLogService auditLogService;
 
@@ -430,7 +432,21 @@ public class ShiftBudgetAllocationService {
     /** 作成と作成候補に共通の機能・権限判定。既存の判定順とエラーを維持する。 */
     public void requireAllocationCreationAccess(Long organizationId) {
         featureService.requireEnabled(organizationId);
-        scopeAccessPolicy.requireBudgetAdmin(SecurityUtils.getCurrentUserId(), organizationId);
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        if (!accessControlService.isSystemAdmin(currentUserId)
+                && !hasOrgPermission(currentUserId, organizationId, "BUDGET_ADMIN")) {
+            throw new BusinessException(ShiftBudgetErrorCode.BUDGET_ADMIN_REQUIRED);
+        }
+    }
+
+    /**
+     * 組織スコープでの権限保有判定（メンバーでない場合は false で安全側）。
+     */
+    private boolean hasOrgPermission(Long userId, Long organizationId, String permissionName) {
+        if (!accessControlService.isMember(userId, organizationId, "ORGANIZATION")) {
+            return false;
+        }
+        return accessControlService.hasPermission(userId, organizationId, "ORGANIZATION", permissionName);
     }
 
     /**
