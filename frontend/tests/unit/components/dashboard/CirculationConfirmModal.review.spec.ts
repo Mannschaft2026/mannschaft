@@ -488,6 +488,14 @@ describe('再検分4: 操作が拒否されても、通知の×にフォーカ�
   async function press(w: VueWrapper, id: string) {
     ;(w.get(`[data-testid="${id}"]`).element as HTMLElement).focus()
     await click(w, id)
+    // happy-dom は disabled になったボタンにフォーカスを残すので、実ブラウザと同じく body へ落とす。
+    // disabled のままでは blur() が効かないため、いったん外して戻す。
+    const active = document.activeElement as HTMLButtonElement | null
+    if (active?.disabled) {
+      active.disabled = false
+      active.blur()
+      active.disabled = true
+    }
   }
 
   const operations = [
@@ -508,26 +516,56 @@ describe('再検分4: 操作が拒否されても、通知の×にフォーカ�
     expect(inModal(w)).toBe(true)
   })
 
-  it.each(operations)('%sの失敗を useApi が先に通知しても、フォーカスはモーダル内に残る', async (_name, run, target) => {
+  it.each(operations)('%sの 429 を useApi が拒否の前に通知しても、フォーカスはモーダル内に残る', async (_name, run, target) => {
     const pending = deferred()
     target().mockReturnValueOnce(pending.promise)
     const w = await mountModal()
     await run(w)
     showToast()
-    pending.reject(httpError(500))
+    pending.reject(httpError(429))
     await flushPromises()
 
     expect(inModal(w)).toBe(true)
   })
 
-  it('再試行の失敗を先に通知されてもモーダル内に残り、出し直した再試行へ移る', async () => {
+  // useApi は 5xx の通知を 500ms まとめてから出すので、拒否の後に出る。
+  it.each(operations)('%sの 500 の通知が取り直し中に遅れて出ても、フォーカスはモーダル内に残る', async (_name, run, target) => {
+    const pending = deferred()
+    target().mockReturnValueOnce(pending.promise)
+    const w = await mountModal()
+    await run(w)
+    const reload = deferred()
+    mocks.detail.mockReturnValueOnce(reload.promise)
+    pending.reject(httpError(500))
+    await flushPromises()
+    showToast()
+    reload.resolve(detailOf(100))
+    await flushPromises()
+
+    expect(inModal(w)).toBe(true)
+  })
+
+  it.each(operations)('%sの 500 の通知が取り直しの後に遅れて出ても、フォーカスはモーダル内に残る', async (_name, run, target) => {
+    const pending = deferred()
+    target().mockReturnValueOnce(pending.promise)
+    const w = await mountModal()
+    await run(w)
+    pending.reject(httpError(500))
+    await flushPromises()
+    expect(mocks.detail).toHaveBeenCalledTimes(2)
+    showToast()
+
+    expect(inModal(w)).toBe(true)
+  })
+
+  it('再試行の 429 を先に通知されてもモーダル内に残り、出し直した再試行へ移る', async () => {
     mocks.detail.mockRejectedValueOnce(httpError(500))
     const w = await mountModal()
     const pending = deferred()
     mocks.detail.mockReturnValueOnce(pending.promise)
     await press(w, RETRY)
     showToast()
-    pending.reject(httpError(500))
+    pending.reject(httpError(429))
     await flushPromises()
 
     expect(document.activeElement).toBe(tid(w, RETRY).element)
@@ -540,7 +578,7 @@ describe('再検分4: 操作が拒否されても、通知の×にフォーカ�
     await run(w)
     const close = showToast()
     close.focus()
-    pending.reject(httpError(500))
+    pending.reject(httpError(429))
     await flushPromises()
 
     expect(document.activeElement).toBe(close)
@@ -554,7 +592,7 @@ describe('再検分4: 操作が拒否されても、通知の×にフォーカ�
     await press(w, RETRY)
     const close = showToast()
     close.focus()
-    pending.reject(httpError(500))
+    pending.reject(httpError(429))
     await flushPromises()
 
     expect(document.activeElement).toBe(close)
