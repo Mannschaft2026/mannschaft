@@ -29,6 +29,7 @@ node scripts/harness-doctor.mjs
 
 - Git、sh、Python 3、Node.js、npm と、一時 clone 用の空き容量が必要。構文解析の依存は一時 clone 内でロックファイルから取得する。初回など npm キャッシュにない場合はネットワーク接続が必要。取得結果は環境変数 `npm_config_cache` の指定先、未指定時は Git 共通ディレクトリの `pr-preflight-npm` に保存する。
 - 以前の手順で pre-commit だけを導入していた場合も、上記の `--install-hooks` で pre-push を補える。独自フックや Husky がある場合は、その pre-push のリポジトリ直下で動く部分に `sh .githooks/pre-push "$@" || exit 1` を追加する。別の処理も標準入力の ref 一覧を読む場合は両方に同じ入力を渡す。
+- GitHub API などローカルの Git フックが動かない経路では、送信予定のコミットを取り出したクリーンな一時 clone で、送信前に `base=$(git merge-base origin/main HEAD) && sh scripts/pr-preflight.sh "$base"` を実行し、成功した内容だけを送信する。
 - 同一コミットは一度だけ検査する。ブランチ削除・タグは対象外。導入前の枝に検査スクリプトがない場合は警告して続ける。
 - 画面 API 一覧、ページ棚卸し、閉鎖先リンク、範囲外の言及、worktree のパスとスクリプト構文を確認する。閉鎖先リンクの増加は `origin/main` との共通祖先があるときに比較する。基点がなければ警告し、増加判定は CI に任せる。
 - GitHub の検査はすべて維持する。マージ結果の検査、実行環境別の依存検査や秘密情報スキャンなどは引き続き CI が行う。フックの回帰試験は `python3 -B scripts/test_pr_preflight.py`。
