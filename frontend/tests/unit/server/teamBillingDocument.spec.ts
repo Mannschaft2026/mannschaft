@@ -23,7 +23,7 @@ async function requestDocument(path: string, options?: RequestInit) {
   const { default: middleware } = await import('../../../server/middleware/extended-scope-closure')
   const app = createApp()
   app.use(defineEventHandler((event) => {
-    event.context.nuxt = { otherSetting: 'kept' }
+    event.context.nuxt = { prerenderRoutes: ['/kept'] }
   }))
   app.use(middleware)
   app.use(defineEventHandler((event) => ({ nuxt: event.context.nuxt })))
@@ -49,7 +49,7 @@ describe('チーム請求設定を URL から直接表示する', () => {
     const response = await requestDocument('/TEAMS/Current-Team/Settings/Billing/')
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ nuxt: { otherSetting: 'kept', noSSR: true } })
+    expect(await response.json()).toEqual({ nuxt: { prerenderRoutes: ['/kept'], noSSR: true } })
     expect(fetchApi).toHaveBeenNthCalledWith(1, '/api/v1/public/feature-flags', expect.anything())
     expect(fetchApi).toHaveBeenNthCalledWith(2, '/api/v1/public/teams/slug-resolve', {
       baseURL: 'http://backend.internal', query: { slug: 'Current-Team' }, timeout: 5_000, retry: 0,
@@ -82,7 +82,7 @@ describe('チーム請求設定を URL から直接表示する', () => {
     const response = await requestDocument('/teams/%FF/settings/billing')
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ nuxt: { otherSetting: 'kept', noSSR: true } })
+    expect(await response.json()).toEqual({ nuxt: { prerenderRoutes: ['/kept'], noSSR: true } })
     expect(fetchApi).toHaveBeenCalledTimes(1)
   })
 
@@ -94,7 +94,7 @@ describe('チーム請求設定を URL から直接表示する', () => {
       const response = await requestDocument('/teams/current-team/settings/billing')
 
       expect(response.status).toBe(200)
-      expect(await response.json()).toEqual({ nuxt: { otherSetting: 'kept', noSSR: true } })
+      expect(await response.json()).toEqual({ nuxt: { prerenderRoutes: ['/kept'], noSSR: true } })
       expect(warn).toHaveBeenCalledWith('[slugRedirect] slug 解決に失敗しました', {
         path: '/teams/current-team/settings/billing',
       })
@@ -110,7 +110,7 @@ describe('チーム請求設定を URL から直接表示する', () => {
       const response = await requestDocument(path)
 
       expect(response.status).toBe(200)
-      expect(await response.json()).toEqual({ nuxt: { otherSetting: 'kept' } })
+      expect(await response.json()).toEqual({ nuxt: { prerenderRoutes: ['/kept'] } })
       expect(fetchApi).toHaveBeenCalledTimes(1)
     },
   )
@@ -119,7 +119,7 @@ describe('チーム請求設定を URL から直接表示する', () => {
     const response = await requestDocument('/teams/old-team/settings/billing', { method: 'POST' })
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ nuxt: { otherSetting: 'kept' } })
+    expect(await response.json()).toEqual({ nuxt: { prerenderRoutes: ['/kept'] } })
     expect(fetchApi).not.toHaveBeenCalled()
   })
 })

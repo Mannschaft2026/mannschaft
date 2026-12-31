@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { resolveTags } from 'unhead/utils'
 import { useFeatureFlagStore } from '~/stores/featureFlags'
 import type { ClosureState } from '~/constants/featureGates'
 
@@ -378,7 +379,7 @@ describe('LP の範囲外機能を工事中の札で出す（A4-2 T7 → A4-5 T1
   describe('SEO（OGP は SSR で出る）', () => {
     async function ogDescription(): Promise<string> {
       const head = await useNuxtApp().runWithContext(() => injectHead())
-      const tags = await head.resolveTags()
+      const tags = resolveTags(head)
       return String(tags.find((tag) => tag.tag === 'meta' && tag.props.property === 'og:description')?.props.content ?? '')
     }
     it.each(CLOSED_STATES)('(AC-8m) %s では決済に触れない説明文', async (state) => {
