@@ -1,4 +1,6 @@
 {
-  // https://nuxt.com/docs/guide/concepts/typescript
-  "extends": "./.nuxt/tsconfig.json"
+  // Nuxt 4 の既定は app に限定されるため、従来の全ソース・テストを型検査する。
+  "extends": "./.nuxt/tsconfig.json",
+  "include": ["**/*", ".nuxt/nuxt.d.ts", ".nuxt/nuxt.node.d.ts"],
+  "exclude": ["test-results/**", "dist", ".data", "node_modules", ".nuxt/dev"]
 }
