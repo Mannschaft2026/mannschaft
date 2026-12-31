@@ -413,6 +413,66 @@ class OrgAnnouncementReadBatchIT extends AbstractMySqlIntegrationTest {
         assertThat(readFeedIds(memberM)).containsExactly(publicFeed);
     }
 
+    // ── CMP-261231-1134 AC-B6: [t1,t3] の 2 番目の宛先チーム T3 の利用者（読み戻しは [t1, t3]） ──────────
+
+    /** T3（組織 X に ACTIVE 加盟）と、その MEMBER（組織ロールなし）を作り、[t1,t3] 宛ての告知 2 件を保存して文脈を消す。 */
+    private Long[] t3MemberWithTwoFeeds() {
+        String key = UUID.randomUUID().toString().substring(0, 8);
+        Long t3 = TeamOrgFixtureHelper.insertTeam(em, "東T3", "ts-rb-t3-" + key);
+        TeamOrgFixtureHelper.insertTeamOrgMembership(em, t3, orgX, "ACTIVE", LocalDateTime.now().minusDays(10));
+        Long m3 = insertUser("m3-" + key);
+        MembershipTestHelper.insertMembership(em, m3, ScopeType.TEAM, t3, RoleKind.MEMBER);
+        Long a = orgFeed(orgX, "[" + t1 + "," + t3 + "]", AnnouncementVisibility.MEMBERS_AND_ABOVE);
+        Long b = orgFeed(orgX, "[" + t1 + "," + t3 + "]", AnnouncementVisibility.MEMBERS_AND_ABOVE);
+        em.flush();
+        em.clear();
+        return new Long[] {m3, a, b};
+    }
+
+    @Test
+    @DisplayName("CMP-261231-1134 AC-B6 T3 の MEMBER: [t1,t3] 宛ての1件は既読になる（入力1件の境界）")
+    void B6_t3Member_singleId() throws Exception {
+        Long[] f = t3MemberWithTwoFeeds();
+        readBatch(orgX, f[0], List.of(f[1])).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.markedCount").value(1));
+        em.flush();
+        assertThat(readFeedIds(f[0])).containsExactly(f[1]);
+    }
+
+    @Test
+    @DisplayName("CMP-261231-1134 AC-B6 T3 の MEMBER: 51件は 400 COMMON_001・書き込みなし、ちょうど50件は [t1,t3] の1件だけ既読")
+    void B6_t3Member_fiftyOneAndFifty() throws Exception {
+        Long[] f = t3MemberWithTwoFeeds();
+        List<Long> fiftyOne = new ArrayList<>();
+        fiftyOne.add(f[1]);
+        for (int i = 1; i <= 50; i++) {
+            fiftyOne.add(missingId + i);
+        }
+        readBatch(orgX, f[0], fiftyOne).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_001"));
+        em.flush();
+        assertThat(readFeedIds(f[0])).as("51件は1行も書かない").isEmpty();
+
+        readBatch(orgX, f[0], new ArrayList<>(fiftyOne.subList(0, 50))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.markedCount").value(1));
+        em.flush();
+        assertThat(readFeedIds(f[0])).containsExactly(f[1]);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"NULL", "THROW"})
+    @DisplayName("CMP-261231-1134 AC-B6 T3 の MEMBER: [t1,t3] 宛ての判定の途中の課金評価の null/例外は 500・全件書き込みなし")
+    void B6_t3Member_evaluationFailureIs500(String mode) throws Exception {
+        Long[] f = t3MemberWithTwoFeeds();
+        Answer<Object> answer = "NULL".equals(mode)
+                ? invocation -> null
+                : invocation -> { throw new IllegalStateException("試練: 一括課金評価障害"); };
+        stubByName(paymentGateService, "checkAccessBatchForPreview", answer);
+        readBatch(orgX, f[0], List.of(f[1], f[2])).andExpect(status().isInternalServerError());
+        em.flush();
+        assertThat(readFeedIds(f[0])).isEmpty();
+    }
+
     // ── ヘルパー ─────────────────────────────────────────────────
 
     /**

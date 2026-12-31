@@ -279,6 +279,62 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
         }
     }
 
+    // ═════════════════════ AC-B2d（第7回 M1）両方の宛先チームに所属する者の Qa の上昇 ═════════════════════
+
+    @Nested
+    @DisplayName("AC-B2d Qa の上限（直属なし・課金制限なし・[t1,t3] 宛て。delegatedRole は一致した宛先チームの役割の最大）")
+    class B2dQa {
+
+        @Test
+        @DisplayName("宛先 T1 SUPPORTER 兼 宛先 T3 MEMBER: Qa は SUPPORTER → MEMBER。MEMBERS 告知のプレビューは委任 200・単件の既読と read-batch が許可、SUPPORTERS 告知×会員限定ブログも委任 200。T1 のダッシュボードには MEMBERS 告知は出ない")
+        void supporterOfT1AndMemberOfT3RisesToMember() throws Exception {
+            Long u = teamPerson("s1m3", t1, RoleKind.SUPPORTER);
+            MembershipTestHelper.insertMembership(em, u, ScopeType.TEAM, t3, RoleKind.MEMBER);
+            people.put("S1M3", u);
+            AnnouncementFeedEntity members = bulletinFeed(AnnouncementVisibility.MEMBERS_AND_ABOVE, t1, t3);
+            AnnouncementFeedEntity membersForBatch = bulletinFeed(AnnouncementVisibility.MEMBERS_AND_ABOVE, t1, t3);
+            AnnouncementFeedEntity supportersOverMembersBlog = blogFeed(AnnouncementVisibility.SUPPORTERS_AND_ABOVE,
+                    Visibility.MEMBERS_AND_ABOVE, t1, t3);
+
+            assertThat(teamNotice("S1M3", t1, members.getId())).as("T1（SUPPORTER）のダッシュボードには前後とも出ない")
+                    .isEmpty();
+            assertThat(observePreview(members, "S1M3")).as("MEMBERS 告知のプレビュー").isEqualTo("委");
+            assertThat(observePreview(supportersOverMembersBlog, "S1M3")).as("SUPPORTERS 告知×会員限定ブログ")
+                    .isEqualTo("委");
+            assertThat(singleReadStatus(members, "S1M3")).as("単件の既読").isEqualTo(200);
+            assertThat(readBatchMarked(List.of(membersForBatch.getId()), "S1M3")).as("read-batch").isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("宛先 T1 MEMBER 兼 宛先 T3 SUPPORTER: 前後とも Qa は MEMBER（MEMBERS 告知は委任 200。対照）")
+        void memberOfT1AndSupporterOfT3StaysMember() throws Exception {
+            Long u = teamPerson("m1s3", t1, RoleKind.MEMBER);
+            MembershipTestHelper.insertMembership(em, u, ScopeType.TEAM, t3, RoleKind.SUPPORTER);
+            people.put("M1S3", u);
+            AnnouncementFeedEntity members = bulletinFeed(AnnouncementVisibility.MEMBERS_AND_ABOVE, t1, t3);
+
+            assertThat(observePreview(members, "M1S3")).isEqualTo("委");
+            assertThat(singleReadStatus(members, "M1S3")).isEqualTo(200);
+        }
+
+        @Test
+        @DisplayName("宛先 T1 SUPPORTER 兼 宛先外 T2 ADMIN: 前後とも Qa は SUPPORTER（MEMBERS 告知は 404・既読不可、SUPPORTERS 告知×会員限定ブログも 404。対照）")
+        void supporterOfT1AndAdminOfOutsideT2StaysSupporter() throws Exception {
+            Long u = teamPerson("s1a2", t1, RoleKind.SUPPORTER);
+            MembershipTestHelper.insertMembership(em, u, ScopeType.TEAM, t2, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, u, "ADMIN", t2, null);
+            people.put("S1A2", u);
+            AnnouncementFeedEntity members = bulletinFeed(AnnouncementVisibility.MEMBERS_AND_ABOVE, t1, t3);
+            AnnouncementFeedEntity supportersOverMembersBlog = blogFeed(AnnouncementVisibility.SUPPORTERS_AND_ABOVE,
+                    Visibility.MEMBERS_AND_ABOVE, t1, t3);
+
+            assertThat(observePreview(members, "S1A2")).isEqualTo("404");
+            assertThat(observePreview(supportersOverMembersBlog, "S1A2")).isEqualTo("404");
+            assertThat(singleReadStatus(members, "S1A2")).isEqualTo(404);
+            assertThat(countRead(members.getId(), people.get("S1A2"))).isZero();
+        }
+    }
+
     // ═════════════════════ AC-B2q 組織一覧・未読件数 ═════════════════════
 
     @Nested
