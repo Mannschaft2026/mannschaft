@@ -442,3 +442,23 @@ describe('再検分2: 画面内に出した順番待ちの理由を、閉じた�
     expect(mocks.showError).not.toHaveBeenCalled()
   })
 })
+
+describe('再検分3: 前の回覧の取り直し中に切り替えた先が 404 でも、前の回覧の通知を出さない', () => {
+  it('閉じて別の回覧を開き、そちらが 404', async () => {
+    const w = await mountModal()
+    mocks.stamp.mockRejectedValueOnce(httpError(409, 'CIRCULATION_008'))
+    const reload = deferred()
+    mocks.detail.mockReturnValueOnce(reload.promise)
+    await click(w, STAMP)
+
+    await w.setProps({ visible: false })
+    mocks.detail.mockRejectedValue(httpError(404, 'CIRCULATION_001'))
+    await w.setProps({ visible: true, item: item(101) })
+    await flushPromises()
+    expect(tid(w, NOT_FOUND).exists()).toBe(true)
+    reload.resolve(detailOf(100))
+    await flushPromises()
+
+    expect(mocks.showError).not.toHaveBeenCalled()
+  })
+})
