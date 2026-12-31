@@ -25,7 +25,7 @@ const emit = defineEmits<{
 const appShellStore = useAppShellStore()
 const { groups, allPaths } = useAppNavGroups()
 const route = useRoute()
-const authStore = useAuthStore()
+const logout = useGuardedLogout()
 const inboxStore = useInboxStore()
 const { t } = useI18n()
 
@@ -166,7 +166,7 @@ function isItemActive(path: string): boolean {
       <button
         type="button"
         class="flex min-h-11 items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm text-surface-600 transition-colors hover:bg-surface-100 dark:text-surface-400 dark:hover:bg-surface-800"
-        @click="authStore.serverLogout()"
+        @click="logout"
       >
         <i class="pi pi-sign-out text-base text-surface-500 dark:text-surface-400" aria-hidden="true" />
         {{ t('button.logout') }}

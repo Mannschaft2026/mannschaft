@@ -65,6 +65,11 @@ function text(key: string): string {
   expect(value).not.toBe(key) // 現在のロケールに訳がある
   return value
 }
+/**
+ * 画面が呼んだ console.warn。この spec は RouterView の下に置かないので、離脱ガード（CMP-261231-0025）の登録に
+ * vue-router が出す「ルートレコードが無い」警告だけは除く。
+ */
+const pageWarnings = (calls: unknown[][]) => calls.filter(([message]) => !String(message).includes('No active route record'))
 const failure = (wrapper: VueWrapper) => wrapper.find('[data-testid="blog-save-failed"]')
 
 beforeEach(() => {
@@ -109,7 +114,7 @@ describe('自動保存の失敗を知らせる（CMP-261208-0559）', () => {
     expect(failure(wrapper).exists()).toBe(true)
     expect(failure(wrapper).text()).toBe(text('blog.autoSave.failed'))
     expect(external.error).not.toHaveBeenCalled()
-    expect(warn).not.toHaveBeenCalled()
+    expect(pageWarnings(warn.mock.calls)).toEqual([])
     warn.mockRestore()
   })
 

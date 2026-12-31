@@ -15,6 +15,7 @@ const emit = defineEmits<{
 }>()
 
 const authStore = useAuthStore()
+const logout = useGuardedLogout()
 const inboxStore = useInboxStore()
 const appShellStore = useAppShellStore()
 const router = useRouter()
@@ -181,7 +182,7 @@ function handleLogoClick() {
                 text
                 rounded
                 severity="secondary"
-                @click="authStore.serverLogout()"
+                @click="logout"
               />
             </div>
 

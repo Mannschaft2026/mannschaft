@@ -7,6 +7,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   inserted: [markdownText: string]
+  uploadingChange: [uploading: boolean]
 }>()
 
 const { t } = useI18n()
@@ -32,6 +33,12 @@ const videoInputRef = ref<HTMLInputElement | null>(null)
 
 const uploading = ref(false)
 const progress = ref(0)
+
+// 親の離脱前の確認へ知らせる。送信中に破棄される（読み込み直し等）と以後の変化は届かないので、解除も伝える
+watch(uploading, (value) => emit('uploadingChange', value))
+onBeforeUnmount(() => {
+  if (uploading.value) emit('uploadingChange', false)
+})
 
 /** 画像アップロードボタンクリック */
 function onClickUploadImage() {
