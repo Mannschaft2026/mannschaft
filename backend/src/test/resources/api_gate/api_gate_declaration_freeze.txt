@@ -816,7 +816,7 @@ HTTP|com.mannschaft.app.weather.controller.WeatherController|2|2
 HTTP|com.mannschaft.app.webhook.controller.ApiKeyController|0|3
 HTTP|com.mannschaft.app.webhook.controller.IncomingWebhookController|0|4
 HTTP|com.mannschaft.app.webhook.controller.WebhookDeliveryController|0|2
-HTTP|com.mannschaft.app.webhook.controller.WebhookEndpointController|0|5
+HTTP|com.mannschaft.app.webhook.controller.WebhookEndpointController|0|6
 HTTP|com.mannschaft.app.workflow.controller.WorkflowApprovalController|0|1
 HTTP|com.mannschaft.app.workflow.controller.WorkflowCommentController|0|8
 HTTP|com.mannschaft.app.workflow.controller.WorkflowRequestController|0|7

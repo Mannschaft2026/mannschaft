@@ -6005,6 +6005,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/webhooks/endpoints/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["sendTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/webhooks/deliveries/{id}/retry": {
         parameters: {
             query?: never;
@@ -52704,6 +52720,8 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         UpdateWebhookEndpointRequest: {
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
             description?: string;
             eventTypes?: string[];
             isActive?: boolean;
@@ -52720,6 +52738,8 @@ export interface components {
             autoDisabledAt?: string;
             /** Format: date-time */
             createdAt?: string;
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
             description?: string;
             eventTypes?: string[];
             /** Format: int32 */
@@ -60905,6 +60925,8 @@ export interface components {
             webhookUrl?: string;
         };
         CreateWebhookEndpointRequest: {
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
             description?: string;
             eventTypes?: string[];
             name: string;
@@ -60921,6 +60943,8 @@ export interface components {
         WebhookEndpointCreatedResponse: {
             /** Format: date-time */
             createdAt?: string;
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
             description?: string;
             eventTypes?: string[];
             /** Format: int64 */
@@ -60934,6 +60958,18 @@ export interface components {
             /** Format: int32 */
             timeoutMs?: number;
             url?: string;
+        };
+        ApiResponseWebhookTestSendResponse: {
+            data?: components["schemas"]["WebhookTestSendResponse"];
+        };
+        WebhookTestSendResponse: {
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
+            /** @enum {string} */
+            failureReason?: "HTTP_STATUS" | "TIMEOUT" | "INVALID_URL" | "UNRESOLVED_HOST" | "BLOCKED_ADDRESS" | "TLS" | "CONNECTION" | "EXPIRED" | "ENDPOINT_STOPPED" | "NO_LONGER_DELIVERABLE";
+            /** Format: int32 */
+            statusCode?: number;
+            success?: boolean;
         };
         PropertyWorkDocumentRequest: {
             /** Format: int32 */
@@ -109056,6 +109092,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseWebhookEndpointCreatedResponse"];
+                };
+            };
+        };
+    };
+    sendTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWebhookTestSendResponse"];
                 };
             };
         };

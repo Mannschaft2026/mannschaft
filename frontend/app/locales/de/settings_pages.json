@@ -20,6 +20,11 @@
       "token_reuse": "Token-Wiederverwendung erkannt",
       "device_changed": "Gerätewechsel erkannt",
       "new_device": "Anmeldung mit neuem Gerät",
+      "webauthn_registered": "WebAuthn-Anmeldedaten registriert",
+      "webauthn_removed": "WebAuthn-Anmeldedaten entfernt",
+      "reauth_succeeded": "Identitätsprüfung erfolgreich",
+      "reauth_failed": "Identitätsprüfung fehlgeschlagen",
+      "same_device_reconnected": "Erneute Verbindung vom selben Gerät",
       "from": "Von",
       "to": "Bis",
       "clear": "Zurücksetzen"

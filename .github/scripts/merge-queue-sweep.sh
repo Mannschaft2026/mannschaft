@@ -17,6 +17,16 @@ DRY_RUN="${DRY_RUN:-false}"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 cancelled=0
 
+# delete は確認の合図だけに使う。対象を限定できない場合は全体掃除に切り替えない。
+target_branch=''
+branch_filter=''
+if [[ "${GITHUB_EVENT_NAME:-}" == delete ]]; then
+  [[ "${DELETED_BRANCH:-}" =~ ^gh-readonly-queue/main/pr-[0-9]+-[0-9a-f]{40}$ ]] || exit 0
+  target_branch="$DELETED_BRANCH"
+  branch_filter="&branch=${target_branch}"
+  FAILED_HEAD_SHA=''
+fi
+
 cancel_run() {
   local id="$1" label="$2" reason="$3"
   if [ "${DRY_RUN}" = "true" ]; then
@@ -37,13 +47,14 @@ active_runs() {
   # 出力: id<TAB>name<TAB>head_branch<TAB>head_sha
   local status
   for status in queued in_progress; do
-    gh api --paginate "repos/${REPO}/actions/runs?event=merge_group&status=${status}&per_page=100" \
-      --jq '.workflow_runs[] | [.id, .name, .head_branch, .head_sha] | @tsv'
+    gh api --paginate "repos/${REPO}/actions/runs?event=merge_group&status=${status}&per_page=100${branch_filter}" \
+      --jq '.workflow_runs[] | [.id, .name, .head_branch, .head_sha] | @tsv' || return 1
   done
 }
 
 echo "### merge queue の掃除" >> "${SUMMARY}"
-runs="$(active_runs)"
+# queued 取得後に in_progress へ遷移した同じ run を重複して止めない。
+runs="$(active_runs | awk -F '\t' '!seen[$1]++')"
 
 # 2. 早期打ち切り（先に行う。同じ run を二重に cancel しないよう、ここで止めた id を覚えておく）
 declare -A handled=()
@@ -61,6 +72,7 @@ declare -A ref_state=()
 if [ -n "${runs}" ]; then
   while IFS=$'\t' read -r id name branch sha; do
     [ -n "${handled[${id}]:-}" ] && continue
+    [[ -z "$target_branch" || "$branch" == "$target_branch" ]] || continue
     case "${branch}" in
       gh-readonly-queue/*) ;;
       *) continue ;;

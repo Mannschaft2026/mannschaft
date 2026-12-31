@@ -222,6 +222,18 @@ public class NotificationFanoutJobService {
     }
 
     /**
+     * 冪等キーのジョブが登録済みか。定期実行が同じ回を何度も拾う呼び出し元が、登録の前に確かめる。
+     *
+     * <p>シャード分割の後は同じキーの行が複数になるため、一覧で引く。</p>
+     */
+    public boolean isEnqueued(String scopeType, String scopeRef, String notificationType, UUID sourceEventUuid) {
+        return !jobRepository
+                .findByScopeTypeAndScopeRefAndNotificationTypeAndSourceEventUuidOrderByShardIndexAsc(
+                        scopeType, scopeRef, notificationType, sourceEventUuid)
+                .isEmpty();
+    }
+
+    /**
      * CMP-260920-1040: 呼び出し側の進行中トランザクションに<b>同じ TX で</b> fan-out ジョブを1件 enqueue する
      * （軍議第8版確定稿 §3.3「送信 API」・AC-22）。
      *
