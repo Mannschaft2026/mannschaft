@@ -50,9 +50,15 @@ export default defineConfig({
       // F01.2.1 の実機E2E は作成データの後始末を globalTeardown で行うため、専用設定 playwright-f0121.config.ts で実行する。
       // L1-M の実機E2Eは検体入り BE（./gradlew bootRunModuleEventE2e）が無いと必ず失敗するため、L1M_E2E=1 の時だけ流す。
       testIgnore: [
+        // 廃棄専用 DB を使う専用設定でのみ実行する。
+        '**/real/cmp-261127-1119-job-draft.real.spec.ts',
+        // 専用の破棄可能DBを使うコルクボード実機は専用設定で実行する。
+        '**/real/cmp-261105-0350.real.spec.ts',
         // CMP-260917-0122 は閉鎖フラグを変更するため専用 DB と専用設定だけで実行する。
         '**/real/cmp-260917-0122-packages.real.spec.ts',
         '**/real/team-restore-ui.spec.ts',
+        // CMP-261224-2207 は稼働モードを切り替えてサービス全体を止めるため、専用サーバー・専用DB の専用設定 playwright-cmp261224-2207.config.ts でのみ実行する。
+        '**/real/cmp-261224-2207-maintenance-mode.real.spec.ts',
         '**/real/f0121-*.real.spec.ts',
         '**/real/n1p1-regression.real.spec.ts',
         '**/real/cmp1507-*.real.spec.ts',
@@ -78,6 +84,8 @@ export default defineConfig({
         '**/real/cmp-261201-2347-closed-links.real.spec.ts',
         // 同上（容量カードの実機E2E。閉鎖キーを切り替えるため専用設定でだけ流す。CMP-261217-2355）
         '**/real/cmp-261217-2355-dashboard-storage.real.spec.ts',
+        // 同上（陣 A4-7 の管理画面の閉鎖表示。閉鎖キーを切り替え、MySQL へ前提データを直接入れる。CMP-261217-2355）
+        '**/real/cmp-261217-2355-a4-7-admin-closure.real.spec.ts',
         // 専用設定 playwright-cmp261217-2357.config.ts でのみ実行（招待で所属を足し、同じユーザー・同じスコープのアルバム件数を数えるため、並列に流すと衝突する）
         '**/real/cmp-261217-2357-*.real.spec.ts',
         // 専用設定 playwright-actionmemo-split.config.ts でのみ実行（wsl.exe と専用コンテナを使う）
@@ -90,6 +98,16 @@ export default defineConfig({
         '**/real/cmp260901-1246-calendar-color.real.spec.ts',
         // 専用設定 playwright-cmp-261224-0933.config.ts でのみ実行（検証専用の使い捨て DB と後始末の SQL を使う）
         '**/real/cmp-261224-0933-family-team.real.spec.ts',
+        // 送信 Webhook の実配信（CMP-261225-1649）は、検証用の HTTPS 受信先と検証用 DB を環境変数で渡した時だけ流す。
+        ...(process.env.WEBHOOK_RECEIVER_CONTROL_URL ? [] : ['**/real/cmp-261225-1649-webhook-delivery.real.spec.ts']),
+        // 戦役 Z-B（F10.9 サポート閲覧）は利用者の登録・有効化・運営権限の付与を SQL で行うため、専用設定 playwright-z-b-support-access.config.ts でだけ流す。
+        '**/real/z-b-support-access.real.spec.ts',
+        // 専用設定 playwright-cmp261227-0056.config.ts でのみ実行（検証用 DB へ docker exec して永続化確認・後始末をする）
+        '**/real/cmp-261227-0056-todo.real.spec.ts',
+        // 専用設定 playwright-cmp261227-0843.config.ts でのみ実行（検証用 DB へ docker exec して永続化確認・後始末をする）
+        '**/real/cmp-261227-0843-todo-delete.real.spec.ts',
+        // 専用設定 playwright-cmp261227-2202.config.ts でのみ実行（専用 DB・MinIO が前提で、閉鎖キーを一時的に開く）
+        '**/real/cmp-261227-2202-*.real.spec.ts',
         ...(process.env.L1M_E2E === '1' ? [] : ['**/real/l1m-module-events.real.spec.ts']),
       ],
       dependencies: ['setup-real-user', 'setup-real-admin'],

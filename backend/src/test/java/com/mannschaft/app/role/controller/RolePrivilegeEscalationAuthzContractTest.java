@@ -1,5 +1,6 @@
 package com.mannschaft.app.role.controller;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.entity.MembershipEntity;
@@ -305,7 +306,7 @@ class RolePrivilegeEscalationAuthzContractTest extends AbstractMySqlIntegrationT
     @WithMockUser(username = "2004")
     @DisplayName("AC-1-2a: 別スコープADMINが他スコープの権限グループを更新 → 404 ROLE_006（存在秘匿。docs/security/01 §3.3.2）")
     void permissionGroupUpdate_byCrossScopeAdmin_concealed() throws Exception {
-        mockMvc.perform(put("/api/v1/admin/permission-groups/" + pgAId)
+        mockMvc.perform(put("/api/v1/admin/permission-groups/" + pgAId).header(ExtendedScopeView.HEADER_NAME, "OPEN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(permissionGroupBody()))
                 .andExpect(status().isNotFound())

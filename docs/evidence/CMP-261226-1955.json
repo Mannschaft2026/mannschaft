@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-1955",
+  "scope": "app",
+  "implementation": {
+    "pr": 6789,
+    "sha": "504e96cef2540aa13e41939c2c1c110f108f5380"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "設定行の無いチームでも設定を読め、初期値（共有しない）が返り、行は作られない",
+      "tests": [
+        {
+          "name": "AC-1: 設定行が無いチームの GET は 200 で、両方とも無効を返し、行を保存しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordShareSettingsContractIT.java"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261226-1955/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "管理者・副管理者が画面で共有を有効・無効に切り替えられ、有効にする前に確認が出る",
+      "tests": [
+        {
+          "name": "AC-2: 行が無いチームへ isDashboardEnabled だけを PUT すると、行が 1 つ作られて有効になり、また無効に戻せる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordShareSettingsContractIT.java"
+        },
+        {
+          "name": "AC-3: ADMIN と DEPUTY_ADMIN は切り替えられる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordShareSettingsContractIT.java"
+        },
+        {
+          "name": "AC-6: 無効→有効は確認を出し、確定するまで送らない。確定すると isDashboardEnabled だけを送って有効になる",
+          "evidence": "frontend/tests/unit/pages/teams/team-business-contract.spec.ts"
+        },
+        {
+          "name": "AC-6: 有効→無効は確認を出さず、すぐに isDashboardEnabled だけを送る",
+          "evidence": "frontend/tests/unit/pages/teams/team-business-contract.spec.ts"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261226-1955/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "管理者・副管理者以外は切り替えられない",
+      "tests": [
+        {
+          "name": "AC-3: MEMBER・SUPPORTER・部外者・他チームの ADMIN・SYSTEM_ADMIN は 403 COMMON_002 で、値も行も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordShareSettingsContractIT.java"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261226-1955/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "有効にすると本人の確定済みの記録だけが一般メンバーの一覧に出て、無効に戻すと出ない",
+      "tests": [
+        {
+          "name": "AC-4: PUT で有効にすると本人の一覧に過去の確定済みの記録だけが出て、無効に戻すと 0 件になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordShareSettingsContractIT.java"
+        },
+        {
+          "name": "並行の取得: 設定が無効で届いた後に、有効時の記録が届いても、一般メンバーに出さない",
+          "evidence": "frontend/tests/unit/pages/teams/team-business-contract.spec.ts"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261226-1955/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "無効のときは一般メンバーに理由が分かる",
+      "tests": [
+        {
+          "name": "AC-8: 一般メンバーで共有が無効なら、記録の代わりに「共有されていません」を出す",
+          "evidence": "frontend/tests/unit/pages/teams/team-business-contract.spec.ts"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261226-1955/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "左メニューからサービス履歴の画面へ入れる",
+      "tests": [
+        {
+          "name": "6言語すべてに teamSidebar.item.serviceRecords がある",
+          "evidence": "frontend/tests/unit/components/TeamSidebarServiceRecords.spec.ts"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261226-1955/real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52475610311
+    },
+    {
+      "runId": 52475610282
+    },
+    {
+      "runId": 52475610298
+    },
+    {
+      "runId": 52475610328
+    },
+    {
+      "runId": 52475610411
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-1955/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-1955/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-1955/exploratory.md"
+    }
+  },
+  "regressions": []
+}

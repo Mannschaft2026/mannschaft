@@ -1,7 +1,9 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.todo.security.AuthorizedTodo;
+import com.mannschaft.app.todo.policy.TodoAction;
+import com.mannschaft.app.todo.security.TodoEntry;
 import com.mannschaft.app.common.paging.PageRequests;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
@@ -11,7 +13,6 @@ import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.dto.SharedMemoEntryRequest;
 import com.mannschaft.app.todo.dto.SharedMemoEntryResponse;
 import com.mannschaft.app.todo.entity.TodoSharedMemoEntryEntity;
-import com.mannschaft.app.todo.repository.TodoRepository;
 import com.mannschaft.app.todo.repository.TodoSharedMemoEntryRepository;
 import com.mannschaft.app.todo.security.TodoAccessGuard;
 import lombok.RequiredArgsConstructor;
@@ -19,7 +20,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.util.HtmlUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -30,6 +30,9 @@ import java.util.stream.Collectors;
 /**
  * TODO共有メモサービス。
  * チームメンバー全員が参照・投稿可能なスレッド形式のメモ管理を担当する。
+ *
+ * <p>本文はプレーンテキストの原文を保存する。HTML エスケープは表示側（Vue の {@code {{ }}}）が行うので、
+ * ここで逃がすと記号が二重に逃げて化ける（docs/security/05・F02.3.1 §6.4）。</p>
  */
 @Slf4j
 @Service
@@ -41,13 +44,11 @@ public class TodoSharedMemoService {
     private static final int QUOTED_MEMO_PREVIEW_LENGTH = 100;
 
     private final TodoSharedMemoEntryRepository sharedMemoRepository;
-    private final TodoRepository todoRepository;
-    private final AccessControlService accessControlService;
     private final NameResolverService nameResolverService;
     private final TodoAccessGuard todoAccessGuard;
 
     /**
-     * 共有メモ一覧を取得する（時系列昇順、ページネーション）。
+     * 共有メモ一覧を取得する（時系列昇順・同時刻は id 昇順、ページネーション）。
      *
      * @param todoId        対象TODO ID
      * @param scopeType     path スコープ種別（TEAM / ORGANIZATION）
@@ -61,10 +62,9 @@ public class TodoSharedMemoService {
                                                                    TodoScopeType scopeType, Long scopeId,
                                                                    int page, int perPage,
                                                                    Long currentUserId) {
-        // 認可根治（Wave5 todo硬化B）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
-        todoAccessGuard.verifyScopeAndMembership(todoId, scopeType, scopeId, currentUserId);
+        todoAccessGuard.authorize(TodoAction.VIEW, todoId, TodoEntry.of(scopeType, scopeId), currentUserId);
         Page<TodoSharedMemoEntryEntity> pageResult = sharedMemoRepository
-                .findByTodoIdOrderByCreatedAtAsc(todoId, PageRequests.of(page, perPage));
+                .findByTodoIdOrderByCreatedAtAscIdAsc(todoId, PageRequests.of(page, perPage));
 
         // 全投稿者IDを一括収集して名前解決（N+1防止）
         Set<Long> userIds = pageResult.getContent().stream()
@@ -108,8 +108,7 @@ public class TodoSharedMemoService {
                                                                Long userId,
                                                                SharedMemoEntryRequest request,
                                                                Long currentUserId) {
-        // 認可根治（Wave5 todo硬化B）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
-        todoAccessGuard.verifyScopeAndMembership(todoId, scopeType, scopeId, currentUserId);
+        todoAccessGuard.authorize(TodoAction.PROGRESS, todoId, TodoEntry.of(scopeType, scopeId), currentUserId);
 
         // 500件上限チェック
         long memoCount = sharedMemoRepository.countByTodoId(todoId);
@@ -128,13 +127,10 @@ public class TodoSharedMemoService {
             }
         }
 
-        // XSSエスケープ
-        String escapedMemo = HtmlUtils.htmlEscape(request.getMemo());
-
         TodoSharedMemoEntryEntity entry = TodoSharedMemoEntryEntity.builder()
                 .todoId(todoId)
                 .userId(userId)
-                .memo(escapedMemo)
+                .memo(request.getMemo())
                 .quotedEntryId(quotedEntryId)
                 .build();
 
@@ -167,9 +163,8 @@ public class TodoSharedMemoService {
                                                                    Long memoId,
                                                                    Long userId,
                                                                    SharedMemoEntryRequest request) {
-        // 認可根治（Wave5 todo硬化B）: 前段で scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
         // 既存の投稿者本人チェック（TODO_051）は維持し、その手前に scope＋membership を敷く。
-        todoAccessGuard.verifyScopeAndMembership(todoId, scopeType, scopeId, userId);
+        todoAccessGuard.authorize(TodoAction.PROGRESS, todoId, TodoEntry.of(scopeType, scopeId), userId);
         TodoSharedMemoEntryEntity entry = findMemoOrThrow(memoId, todoId);
 
         if (!entry.getUserId().equals(userId)) {
@@ -181,10 +176,7 @@ public class TodoSharedMemoService {
             throw new BusinessException(TodoErrorCode.SHARED_MEMO_EDIT_EXPIRED);
         }
 
-        // XSSエスケープ
-        String escapedMemo = HtmlUtils.htmlEscape(request.getMemo());
-
-        entry.updateMemo(escapedMemo);
+        entry.updateMemo(request.getMemo());
         entry = sharedMemoRepository.save(entry);
 
         Map<Long, String> nameMap = nameResolverService.resolveUserDisplayNames(Set.of(entry.getUserId()));
@@ -206,17 +198,14 @@ public class TodoSharedMemoService {
     @Transactional
     public void deleteSharedMemo(Long todoId, TodoScopeType scopeType, Long scopeId,
                                  Long memoId, Long userId) {
-        // 認可根治（Wave5 todo硬化B）: 前段で scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
         // 既存の投稿者本人 or ADMIN/DEPUTY_ADMIN チェック（TODO_051）は維持し、その手前に敷く。
-        todoAccessGuard.verifyScopeAndMembership(todoId, scopeType, scopeId, userId);
+        AuthorizedTodo todo = todoAccessGuard.authorize(
+                TodoAction.PROGRESS, todoId, TodoEntry.of(scopeType, scopeId), userId);
         TodoSharedMemoEntryEntity entry = findMemoOrThrow(memoId, todoId);
 
         // 本人またはADMIN/DEPUTY_ADMINが削除可能
-        if (!entry.getUserId().equals(userId)) {
-            var todo = todoRepository.findById(todoId).orElse(null);
-            if (todo == null || !accessControlService.isAdminOrAbove(userId, todo.getScopeId(), todo.getScopeType().name())) {
-                throw new BusinessException(TodoErrorCode.SHARED_MEMO_NOT_OWNER);
-            }
+        if (!entry.getUserId().equals(userId) && !todoAccessGuard.isManager(todo, userId)) {
+            throw new BusinessException(TodoErrorCode.SHARED_MEMO_NOT_OWNER);
         }
 
         entry.softDelete();

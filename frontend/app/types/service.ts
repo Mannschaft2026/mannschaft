@@ -27,10 +27,24 @@ export interface ServiceRecordResponse {
   createdAt: NonNullable<ServiceRecordWire['createdAt']>
 }
 
+/** 記録の一覧の 1 ページ分。 */
+export interface ServiceRecordPage {
+  data: ServiceRecordResponse[]
+  meta: Required<components['schemas']['PageMeta']>
+}
+
 export type CreateServiceRecordRequest = components['schemas']['CreateServiceRecordRequest'] & {
   title: string
   status: ServiceRecordStatus
 }
+
+type ServiceRecordSettingsWire = components['schemas']['SettingsResponse']
+
+/** チームの機能設定の応答（生成型から導く）。BE は設定行が無くても全項目を返す。 */
+export type ServiceRecordSettings = { [K in keyof ServiceRecordSettingsWire]-?: NonNullable<ServiceRecordSettingsWire[K]> }
+
+/** 機能設定の更新。送った項目だけが変わる。 */
+export type UpdateServiceRecordSettingsRequest = components['schemas']['UpdateSettingsRequest']
 
 export interface ServiceRecordTemplate {
   id: number

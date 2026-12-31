@@ -105,7 +105,7 @@ const formattedPublishedAt = computed(() => {
     <!-- eslint-disable vue/no-v-html -->
     <div
       v-if="renderedBody"
-      class="article-body max-w-none text-surface-800 dark:text-surface-100"
+      class="article-body user-html max-w-none text-surface-800 dark:text-surface-100"
       v-html="renderedBody"
     />
     <!-- eslint-enable vue/no-v-html -->

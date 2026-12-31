@@ -10,6 +10,7 @@ import com.mannschaft.app.filesharing.dto.LinkIssuedResponse;
 import com.mannschaft.app.filesharing.dto.LinkResponse;
 import com.mannschaft.app.filesharing.service.FolderScopeAccessGuard;
 import com.mannschaft.app.filesharing.service.SharedFileLinkService;
+import com.mannschaft.app.filesharing.service.SharedFileLinkParentGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 
 /**
  * ファイル共有リンクコントローラー。外部共有リンク管理APIを提供する。
@@ -45,6 +47,7 @@ public class FileLinkController {
     /**
      * ファイルの共有リンク一覧を取得する。
      */
+    @SupportAccessDenied
     @GetMapping("/files/{fileId}/links")
     @Operation(summary = "共有リンク一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
@@ -80,8 +83,10 @@ public class FileLinkController {
     public ResponseEntity<Void> deleteLink(
             @PathVariable Long fileId,
             @PathVariable Long linkId) {
-        linkService.deleteLink(linkId);
-        return ResponseEntity.noContent().build();
+        try (var ignored = SharedFileLinkParentGuard.bind(fileId, linkId)) {
+            linkService.deleteLink(linkId);
+            return ResponseEntity.noContent().build();
+        }
     }
 
     /**

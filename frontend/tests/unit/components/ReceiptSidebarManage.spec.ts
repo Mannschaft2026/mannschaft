@@ -25,6 +25,7 @@ vi.setConfig({ testTimeout: 30000 })
 
 mockNuxtImport('useScopeFeatureVisibility', () => () => ({
   loading: ref(false),
+  ready: ref(true),
   error: ref(undefined),
   refresh: vi.fn(),
   isVisible: () => true,
@@ -37,6 +38,8 @@ vi.mock('~/composables/useRoleAccess', () => ({
     roleName,
     permissions,
     isScopeAdmin: computed(() => roleName.value === 'ADMIN'),
+    // クイック確認の資格（CMP-261020-1531。実体は BE の canManageConfirmable、旧 BE は isScopeAdmin か SEND_NOTIFICATION 付きの DEPUTY_ADMIN）
+    canManageConfirmable: computed(() => roleName.value === 'ADMIN' || (roleName.value === 'DEPUTY_ADMIN' && permissions.value.includes('SEND_NOTIFICATION'))),
     can: (permission: string) => permissions.value.includes(permission),
     isAdmin: computed(() => roleName.value === 'ADMIN' || roleName.value === 'SYSTEM_ADMIN'),
     // スコープの ADMIN・DEPUTY_ADMIN 割当（BE の scopeAdminOrDeputy。組織メニューの権限グループ。CMP-261211-1354）

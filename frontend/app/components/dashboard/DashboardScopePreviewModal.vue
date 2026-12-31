@@ -94,7 +94,7 @@ function restoreFocus(): void {
         <!-- eslint-disable-next-line vue/no-v-html -- サニタイズ済み本文のみ -->
         <div
           v-else-if="body"
-          class="scope-preview-body article-body min-w-0 break-words"
+          class="scope-preview-body article-body user-html min-w-0 break-words"
           data-testid="scope-widget-preview-body"
           v-html="body"
         />

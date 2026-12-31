@@ -414,6 +414,7 @@
     "term_name_placeholder": "例: 1学期",
     "term_academic_year_range": "年度は{min}〜{max}の範囲で入力してください",
     "term_end_before_start": "終了日は開始日より後の日付にしてください",
+    "term_name_duplicate": "同じ年度に同名の学期が既に存在します",
     "term_date_overlap": "学期の期間が他の学期と重なっています。開始日と終了日を見直してください",
     "term_delete_confirm": "学期「{name}」を削除しますか？この操作は取り消せません。",
     "term_delete_success": "学期を削除しました",
@@ -485,12 +486,15 @@
     "SCHEDULE_KEEP_010": "キープの上限に達しました",
     "SCHEDULE_KEEP_012": "並び替えの指定が正しくありません",
     "TIMELINE_017": "ミュートの上限（200件）に達しています。「非表示にしている相手」から不要な設定を解除してください。",
+    "ROLE_004": "最後の管理者は退出・除名・ロール変更ができません。メンバー画面でオーナー委譲の状況を確認し、他のメンバーに引き継いでください。他にメンバーがいない場合は、先に招待してください。",
     "ROLE_009": "この打診はあなた宛てではありません",
     "ROLE_010": "管理者になるには2段階認証の設定が必要です",
     "ROLE_011": "既に有効な委譲オファーが存在します",
     "ROLE_012": "委譲オファーは既に処理済みか無効です",
     "ROLE_013": "対象が見つかりません",
-    "ROLE_014": "自分自身への委譲はできません"
+    "ROLE_014": "自分自身への委譲はできません",
+    "ADMIN_010": "現在は閲覧のみ可能です。保存や変更はメンテナンスの終了後にお試しください",
+    "ADMIN_011": "ただいまメンテナンス中です。しばらくしてからもう一度お試しください"
   },
   "annual_plan": {
     "title": "年間行事計画",
@@ -1220,6 +1224,7 @@
       "description_placeholder": "詳細や補足",
       "scope_label": "共有先",
       "scope_personal": "個人",
+      "scope_reselect": "この共有先にはTODOを作成できません。共有先を選び直してください",
       "priority_label": "優先度",
       "start_date_label": "開始日（任意）",
       "due_date_label": "期限（任意）",
@@ -1227,6 +1232,8 @@
       "cancel_button": "キャンセル",
       "draft_restored": "下書きを復元しました",
       "create_success": "TODOを作成しました",
+      "create_success_in": "「{name}」にTODOを作成しました",
+      "open_scope_list": "TODO一覧を開く",
       "create_failed": "作成に失敗しました"
     }
   },
@@ -1636,6 +1643,20 @@
     "readOnlyNotice": "この設定は管理者と「シフトの管理」権限を持つ副管理者が変更できます。時給の閲覧許可は管理者だけが変更できます。"
   },
   "corkboard": {
+    "openCreated": "作成したボードを開く",
+    "listTitle": "コルクボード",
+    "boardName": "ボード名",
+    "createBoard": "ボードを作成",
+    "nameTooLong": "ボード名は100文字以内で入力してください",
+    "createError": "ボードの作成に失敗しました",
+    "personalBoards": "個人ボード",
+    "sharedTeams": "所属チームの共有ボード",
+    "emptyBoards": "ボードがありません",
+    "retryList": "再試行",
+    "previousPage": "前へ",
+    "nextPage": "次へ",
+    "refreshList": "先頭から更新",
+
     "pin": "ピン止めする",
     "unpin": "ピン止めを外す",
     "pinned": "ピン止め済み",
@@ -2004,6 +2025,7 @@
       "milestoneLocked": "マイルストーンロック中の TODO は渡せません",
       "validation": "入力内容に不備があります",
       "notFound": "TODO が見つかりません（削除されたか、権限がない可能性があります）",
+      "forbidden": "TODO を渡せませんでした（権限がないか、所属が変わった可能性があります）",
       "generic": "TODO の引き渡しに失敗しました"
     },
     "timeline": {
@@ -2133,6 +2155,8 @@
     "menu": "メニュー",
     "moreActions": "その他の操作",
     "openNavigation": "ナビゲーションを開く",
+    "noAvailableMenu": "利用できるメニューはありません",
+    "menuLoadFailed": "メニューを読み込めませんでした",
     "scopeNotFound": {
       "title": "見つかりません",
       "body": "お探しのページは表示できません。"
@@ -2160,7 +2184,7 @@
       "join_request_applied": "参加申請を送信しました",
       "follow_fetch_error": "フォロー状態を取得できませんでした",
       "follow_permission_sync_error_title": "権限情報の更新に失敗しました",
-      "follow_permission_sync_error_body": "フォロー解除は完了しましたが、権限情報の再取得に失敗しました。再試行してください。"
+      "follow_permission_sync_error_body": "変更は完了しましたが、権限情報の更新に失敗しました。再試行してください。"
     },
     "unsavedChanges": {
       "title": "未保存の変更",
@@ -2350,10 +2374,6 @@
       "storagePlans": "ストレージプラン",
       "pointCardSynonyms": "ポイントカード同義語",
       "appeals": "異議申立"
-    },
-    "impersonation": {
-      "banner": "管理者変身中: {label} のアカウントで操作しています",
-      "exit": "変身を終了"
     },
     "businessAlert": {
       "title": "業務アラート",
@@ -2748,6 +2768,7 @@
     "regionCode": {
       "label": "所在地（都道府県・市区町村）",
       "help": "都道府県・市区町村を選択すると、地域検索や札立ての初期値に使われます。",
+      "help_closed": "都道府県・市区町村を選択すると、地域検索に使われます。",
       "prefecture": "都道府県",
       "city": "市区町村",
       "prefecturePlaceholder": "都道府県を選択",
@@ -2967,6 +2988,10 @@
         "paid": "「有料プラン」… 有料プランに加入すると使える機能です。",
         "limit": "「上限（10）に達しています」… 無料プランで同時に ON にできる機能の数が上限に達しています。ほかの機能を OFF にすると新しく ON にできます。",
         "level": "「このレベルでは利用できません」… このチーム・組織の種別では使えない機能です。"
+      },
+      "closedItems": {
+        "paid": "「利用できません」… 現在は利用できない機能です。",
+        "limit": "「上限（10）に達しています」… 同時に ON にできる機能の数が上限に達しています。ほかの機能を OFF にすると新しく ON にできます。"
       }
     },
     "empty": {
@@ -3164,6 +3189,8 @@
     }
   },
   "member": {
+    "loadFailed": "メンバー一覧を取得できませんでした",
+    "staleList": "変更後の一覧を取得できていないため、操作できません。再試行してください",
     "columns": {
       "name": "メンバー",
       "role": "ロール",
@@ -3966,6 +3993,163 @@
     "reissue_context": "再招待",
     "decline_context": "再招待を見送る操作"
   },
+  "supportAccess": {
+    "photoHidden": "代理閲覧中は写真を表示しません",
+    "banner": {
+      "viewing": "{name} さんの画面を閲覧中",
+      "readOnly": "閲覧のみ（変更はできません）",
+      "remaining": "残り {hours}時間{minutes}分",
+      "end": "閲覧を終了",
+      "endError": "閲覧の終了を記録できませんでした。画面を運営者本人の表示に戻します",
+      "expired": "サポート閲覧が終了しました（期限切れまたは取消）"
+    },
+    "status": {
+      "PENDING": "依頼中",
+      "APPROVED": "許可済み",
+      "DENIED": "拒否",
+      "REVOKED": "本人が取消",
+      "EXPIRED": "期限切れ",
+      "CANCELLED": "運営が撤回"
+    },
+    "endedReason": {
+      "USER_REVOKED": "本人が許可を取り消しました",
+      "OPERATOR_CANCELLED": "運営が依頼を撤回しました",
+      "EXPIRED": "期限が切れました",
+      "WITHDRAWAL": "本人の退会により終了しました",
+      "OPERATOR_INELIGIBLE": "運営アカウントの状態変更により終了しました"
+    },
+    "eventKind": {
+      "SESSION_START": "閲覧開始",
+      "VIEW": "閲覧",
+      "DENIED": "拒否された操作",
+      "SESSION_END": "閲覧終了"
+    },
+    "scopeType": {
+      "TEAM": "チーム",
+      "ORGANIZATION": "組織",
+      "PERSONAL": "個人"
+    },
+    "reference": {
+      "FEEDBACK": "目安箱"
+    },
+    "error": {
+      "notActive": "サポート閲覧の許可が有効ではありません。閲覧を終了します",
+      "readOnly": "サポート閲覧中は閲覧のみです。変更・投稿・削除・送信はできません",
+      "forbidden": "サポート閲覧中はこの操作を行えません",
+      "legacyHeader": "廃止された旧方式の代理ログインが使われました。サポート閲覧の許可を依頼してください",
+      "unavailable": "サポート閲覧を現在利用できません（記録を保存できませんでした）。時間をおいて再度お試しください"
+    },
+    "guardianWaiting": "保護者の承認待ち",
+    "logs": {
+      "when": "日時",
+      "operator": "運営者",
+      "kind": "種別",
+      "path": "画面（パス）",
+      "scope": "対象スコープ"
+    },
+    "admin": {
+      "title": "サポート閲覧",
+      "description": "利用者本人の許可を得て、その人の画面を閲覧のみで確認します",
+      "notice": "代理閲覧は見るだけです。許可は許可から24時間で切れ、本人はいつでも取り消せます。依頼理由と閲覧の記録は本人に表示されます。",
+      "request": "閲覧許可を依頼",
+      "tabAll": "すべて",
+      "createDescription": "対象者に通知が届きます。本人が再認証のうえ許可すると、許可から24時間だけ閲覧のみで確認できます。",
+      "targetUserId": "対象ユーザーID",
+      "reason": "依頼理由",
+      "reasonHint": "本人に表示されます。{min}〜{max}文字で、閲覧が必要な理由を具体的に書いてください",
+      "reference": "参照（任意）",
+      "referenceNone": "なし",
+      "referenceId": "参照ID",
+      "submit": "依頼する",
+      "requested": "閲覧許可を依頼しました。本人の許可をお待ちください",
+      "requestError": "依頼を送信できませんでした",
+      "start": "代理閲覧を開始",
+      "started": "{name} さんの画面の閲覧を開始しました（閲覧のみ）",
+      "startError": "閲覧を開始できませんでした",
+      "cancel": "撤回",
+      "cancelled": "依頼・許可を撤回しました",
+      "cancelError": "撤回できませんでした",
+      "cancelConfirm": "{name} さんへの依頼・許可を撤回しますか？撤回すると、次のリクエストから閲覧できなくなります。",
+      "detail": "詳細",
+      "logs": "閲覧記録",
+      "noLogs": "閲覧記録はまだありません",
+      "loadError": "読み込めませんでした",
+      "retry": "再読み込み",
+      "empty": "依頼はありません",
+      "loadMore": "さらに読み込む",
+      "viewingNow": "閲覧中",
+      "requestUntil": "{date} まで回答待ち",
+      "columns": {
+        "target": "対象者",
+        "status": "状態",
+        "requestedAt": "依頼日時",
+        "expiresAt": "期限"
+      }
+    },
+    "settings": {
+      "title": "サポート閲覧の許可",
+      "description": "運営から「あなたの画面を見せてほしい」という依頼が届いたときに、許可するか拒否するかを決めます。許可しない限り、運営があなたの画面を見ることはありません。",
+      "hubDescription": "運営からの閲覧依頼の許可・拒否、許可の取消、閲覧記録を確認します",
+      "hubKeywords": "サポート 代理ログイン 閲覧 運営 許可 取消 記録",
+      "pending": "依頼中",
+      "active": "有効な許可",
+      "logs": "閲覧記録",
+      "logsDescription": "運営があなたの画面を閲覧した日時・画面・対象を新しい順に表示します",
+      "noPending": "届いている依頼はありません",
+      "noActive": "有効な許可はありません",
+      "noLogs": "閲覧記録はありません",
+      "loadError": "読み込めませんでした",
+      "requestedBy": "依頼した運営者",
+      "requestReason": "依頼理由",
+      "reference": "関連",
+      "requestedAt": "依頼日時",
+      "requestUntil": "回答の期限",
+      "validUntil": "許可の期限",
+      "approve": "許可する",
+      "deny": "拒否する",
+      "revoke": "許可を取り消す",
+      "revokeConfirm": "許可を取り消しますか？取り消すと、運営は次のリクエストからあなたの画面を見られなくなります。",
+      "denyComment": "拒否の理由（任意）",
+      "denyConfirm": "拒否を確定する",
+      "approved": "許可しました。許可から24時間だけ、運営は閲覧のみで確認できます",
+      "denied": "拒否しました",
+      "revoked": "許可を取り消しました",
+      "actionError": "操作に失敗しました。時間をおいて再度お試しください",
+      "reauthRequired": "許可には本人確認が必要です。パスワードまたはパスキーで確認してください。",
+      "approveNotice": "許可すると、運営は許可から24時間だけ、あなたの画面を閲覧のみで確認できます。変更・投稿・削除・送信はできません。",
+      "password": "パスワード",
+      "approveWithPassword": "パスワードで確認して許可",
+      "approveWithPasskey": "パスキーで確認して許可",
+      "passkeyUnsupported": "この端末・ブラウザではパスキーを使えません。パスワードで確認してください",
+      "guardianRole": "{name} さんの画面の閲覧依頼です。保護者としての判断が必要です",
+      "guardianToo": "未成年または後見下の利用者のため、あなたの許可に加えて保護者の許可が必要です。"
+    },
+    "help": {
+      "title": "サポート閲覧の許可の使い方",
+      "description": "不具合の調査などで、運営があなたの画面を確認したいことがあります。必ずあなたの許可を得てから、見るだけで確認します。",
+      "what": {
+        "title": "どんなときに依頼が届く？",
+        "body": "目安箱への投稿などをきっかけに、運営から閲覧依頼が届きます。依頼には理由が書かれており、通知とメールでお知らせします。"
+      },
+      "allow": {
+        "title": "許可するには",
+        "body": "依頼の理由を読み、「許可する」を押して、パスワードまたはパスキーで本人確認をします。メールのリンクだけで許可することはできません。心当たりのない依頼は「拒否する」を選んでください。"
+      },
+      "limits": {
+        "title": "運営にできること・できないこと",
+        "body": "許可から24時間だけ、あなたの画面を見るだけで確認できます。変更・投稿・削除・送信、パスワードや決済の操作、データの書き出しはできません。未成年・後見下の方は、保護者の許可も必要です。",
+        "body_closed": "許可から24時間だけ、あなたの画面を見るだけで確認できます。変更・投稿・削除・送信、パスワードの操作、データの書き出しはできません。未成年・後見下の方は、保護者の許可も必要です。"
+      },
+      "revoke": {
+        "title": "取り消すには",
+        "body": "「有効な許可」の「許可を取り消す」でいつでも取り消せます。取り消した次のリクエストから、運営はあなたの画面を見られなくなります。"
+      },
+      "logs": {
+        "title": "閲覧記録の確認",
+        "body": "運営が見た日時・画面・対象は「閲覧記録」にすべて残り、あなたもここで確認できます。"
+      }
+    }
+  },
   "promotions": {
     "heading": "プロモーション管理",
     "team": "チーム",
@@ -4052,7 +4236,119 @@
       "autoApproveRestricted": "限定公開では常に承認が必要です"
     }
   },
+  "campaigns": {
+    "title": "割引キャンペーン",
+    "viewConditions": "条件を表示",
+    "draftOnly": "下書きの作成・編集のみ利用できます。公開は準備中です。",
+    "create": "新規作成",
+    "loadFailed": "取得に失敗しました",
+    "retry": "再試行",
+    "empty": "キャンペーンはありません",
+    "name": "名前",
+    "status": "状態",
+    "campaignStatus": {
+      "DRAFT": "下書き",
+      "PUBLISHED": "公開済み",
+      "STOPPED": "停止済み"
+    },
+    "bps": "割引率（bps）",
+    "actions": "操作",
+    "edit": "編集",
+    "more": "さらに表示",
+    "draft": "下書き",
+    "productKind": "商品種別",
+    "productKey": "商品キー",
+    "scope": "対象スコープ",
+    "startsAt": "受付開始（日本時間）",
+    "endsAt": "受付終了（日本時間）",
+    "duration": "適用期間",
+    "firstInvoice": "初回請求のみ",
+    "months": "月数",
+    "limit": "利用上限（空欄は無制限）",
+    "cancel": "キャンセル",
+    "save": "保存",
+    "invalid": "入力内容を確認してください",
+    "saved": "保存しました",
+    "saveFailed": "保存結果を確認できません。再読み込みして確認してください",
+    "addProduct": "商品を追加",
+    "remove": "削除",
+    "retryHelp": "保存結果が不明です。同じ操作を再試行してください。",
+    "retrySame": "同じ操作を再試行",
+    "refreshExact": "対象を最新取得",
+    "latest": "確認した状態",
+    "lifecycleNotice": "公開できる条件を満たしたキャンペーンを管理します。",
+    "lifecycleFailed": "公開結果を確認できません。同じ操作を再試行してください。",
+    "publishConfirm": "公開しますか？",
+    "stopConfirm": "新規受付を停止しますか？",
+    "codeOnce": "コードは初回のみ表示されます。安全に控えてください。",
+    "codeUnavailable": "コードを確認できません。停止して新しい版を公開してください。",
+    "close": "閉じる",
+    "publish": "公開",
+    "stop": "停止",
+    "usages": "利用状況",
+    "emptyUsages": "利用履歴はありません",
+    "scopeId": "スコープID",
+    "amount": "金額",
+    "currency": "通貨",
+    "createdAt": "日時"
+  },
+  "campaignPurchase": {
+    "useCode": "割引コードを使う",
+    "code": "割引コード",
+    "quote": "見積もる",
+    "failed": "処理を確認できません。再試行してください。",
+    "initial": "初回（税込）",
+    "next": "次回（税込）",
+    "expires": "有効期限",
+    "setup": "決済手段を登録",
+    "title": "割引購入",
+    "state": "状態",
+    "applied": "利用が確定しました",
+    "confirm": "金額を確認して同意",
+    "continue": "決済を続ける",
+    "refresh": "状態を更新",
+    "discount": "割引額（初回 / 次回）",
+    "regular": "通常額（税込）",
+    "discountLabel": "割引額",
+    "tax": "税額",
+    "total": "合計（税込）",
+    "belowMinimum": "割引後の初回請求額が50円未満のため決済できません。クーポンを外して再見積りしてください。",
+    "ineligible": "この割引コードはこの申込みに使えません。利用条件を確認するか、コードを外して再見積りしてください。",
+    "states": {
+      "SETUP_REQUIRED": "決済手段の登録待ち",
+      "CONSENT_REQUIRED": "金額の確認待ち",
+      "PAYMENT_REQUIRED": "決済待ち",
+      "APPLIED": "適用済み",
+      "EXPIRED": "期限切れ",
+      "REVIEW": "確認が必要",
+      "PENDING": "処理中"
+    }
+  },
   "extended_scope": {
-    "reloaded": "提供中の機能が変わったため、画面を読み直しました。内容を確認して、もう一度操作してください。"
+    "reloaded": "提供中の機能が変わったため、画面を読み直しました。内容を確認して、もう一度操作してください。",
+    "resynced_retry": "最新を取り直したので、もう一度操作してください。",
+    "resync_failed": "最新を取り直せなかったため、送信していません。時間をおいて、もう一度操作してください。"
+  },
+  "maintenance_mode": {
+    "screen": {
+      "title": "メンテナンス中です",
+      "description": "ご不便をおかけします。終了すると、この画面は自動で元に戻ります。",
+      "ends_at": "終了予定: {time}",
+      "admin_link": "稼働モードの管理画面を開く",
+      "operator_login": "運営の方はログイン"
+    },
+    "banner": {
+      "read_only": "現在は閲覧のみ可能です。保存や変更はできません",
+      "upcoming": "メンテナンス予告",
+      "period": "{start} 〜 {end}",
+      "stopped": "運営の操作を除き、現在サービスを利用できません。"
+    },
+    "mode": {
+      "read_only": "閲覧のみ",
+      "maintenance": "完全メンテナンス"
+    },
+    "toast": {
+      "read_only": "保存できませんでした"
+    }
   }
 }

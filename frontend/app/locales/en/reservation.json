@@ -78,6 +78,7 @@
       "unauthenticated": "Login required"
     },
     "dialog": {
+      "duplicate_period_warning": "A closure for the same period has already been sent. Sending again will notify the recipients again.",
       "title": "Confirm Send",
       "confirm_message": "Send bulk notification with the following details?",
       "cancel_warning": "* Affected reservations will be cancelled",
@@ -86,6 +87,7 @@
       "label_reason": "Reason"
     },
     "error": {
+      "duplicate_check_failed": "Could not check previously sent closures. Please try again later.",
       "time_range_required": "Please select both start and end times",
       "time_range_order": "Start time must be before end time",
       "period_required": "Please select a period",

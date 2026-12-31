@@ -7,6 +7,8 @@ const props = defineProps<{
   scopeType: 'TEAM' | 'ORGANIZATION'
   /** 数値の内部 ID。別のスコープの安否確認をこの画面に出さないための照合に使う。 */
   scopeId: number
+  /** チーム・組織の正式名。取れていなければ出さない。 */
+  scopeName: string | null
   /** スコープの ADMIN / DEPUTY_ADMIN か。偽なら結果 API（403）を呼ばない。 */
   canManage: boolean
   /**
@@ -42,8 +44,8 @@ const busy = computed(() => running.get(props.checkId) ?? null)
 let requestSeq = 0
 
 /**
- * 詳細を先に取り、成功してから結果と未回答者を取る。見られない ID では詳細が 404・結果が 403 になるので、
- * 同時に呼ぶと先に届いた方で案内が変わってしまう。
+ * 詳細を先に取り、成功してから結果と未回答者を取る。見られない ID ではどの API も 404 になるので、
+ * 詳細の失敗だけで案内でき、結果と未回答者は呼ばずに済む。
  */
 async function fetchDetail(checkId: number): Promise<Detail> {
   const { data: check } = await safetyApi.getSafetyCheck(checkId)
@@ -143,6 +145,10 @@ watch(() => [props.checkId, props.canManage], reset, { immediate: true })
   <div v-else class="space-y-6" data-testid="safety-check-detail">
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div class="min-w-0">
+        <!-- 1 列表示では詳細まで画面が送られ見出しが隠れるため、ここにも出す -->
+        <p v-if="scopeName" class="text-sm text-surface-500 [overflow-wrap:anywhere]" data-testid="safety-detail-scope-name">
+          {{ $t(`safetyCheck.scope_type.${scopeType}`) }} {{ scopeName }}
+        </p>
         <h2 class="break-words text-xl font-bold">
           <span v-if="detail.check.isDrill" class="text-yellow-600">{{ $t('safetyCheck.drill') }}</span>
           {{ detail.check.title }}

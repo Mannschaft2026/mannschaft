@@ -1,5 +1,14 @@
 import { buildApiQuery } from '~/utils/apiQuery'
-import type { CreateServiceRecordRequest, ServiceRecordResponse, ServiceRecordTemplate } from '~/types/service'
+import { isClientRuntime } from '~/utils/isClientRuntime'
+import { requestWithTimeout } from '~/utils/requestTimeout'
+import type {
+  CreateServiceRecordRequest,
+  ServiceRecordPage,
+  ServiceRecordResponse,
+  ServiceRecordSettings,
+  ServiceRecordTemplate,
+  UpdateServiceRecordSettingsRequest,
+} from '~/types/service'
 
 interface ServiceRecordField {
   id: number
@@ -9,9 +18,18 @@ interface ServiceRecordField {
   sortOrder: number
 }
 
-interface ServiceRecordSettings {
-  requireConfirmation: boolean
-  allowSelfRecord: boolean
+/**
+ * このタブで保存中の機能設定（チームごと。成否を問わず終わったら消える）。保存中に画面へ入り直しても、保存前の値を
+ * 読まないために使う。SSR では利用者間で共有されるので登録しない。
+ */
+const settingsWrites = new Map<string, Promise<unknown>>()
+
+function trackSettingsWrite(teamId: string, write: Promise<unknown>) {
+  if (!isClientRuntime()) return
+  const settled: Promise<unknown> = Promise.allSettled([settingsWrites.get(teamId), write]).then(() => {
+    if (settingsWrites.get(teamId) === settled) settingsWrites.delete(teamId)
+  })
+  settingsWrites.set(teamId, settled)
 }
 
 export function useServiceRecordApi() {
@@ -20,10 +38,7 @@ export function useServiceRecordApi() {
   // === Records ===
   async function getRecords(teamId: string, params?: Record<string, unknown>) {
     const qs = buildApiQuery(params ?? {})
-    return api<{
-      data: ServiceRecordResponse[]
-      meta: { page: number; size: number; total: number; totalPages: number }
-    }>(`/api/v1/teams/${teamId}/service-records?${qs}`)
+    return api<ServiceRecordPage>(`/api/v1/teams/${teamId}/service-records?${qs}`)
   }
 
   async function getRecord(teamId: string, recordId: number) {
@@ -114,12 +129,26 @@ export function useServiceRecordApi() {
   }
 
   // === Settings ===
+  /** このタブで保存中なら、その完了を待ってから取る（保存前の値を返さない）。 */
   async function getSettings(teamId: string) {
+    while (settingsWrites.has(teamId)) await settingsWrites.get(teamId)
     return api<{ data: ServiceRecordSettings }>(`/api/v1/teams/${teamId}/service-records/settings`)
   }
 
-  async function updateSettings(teamId: string, body: Record<string, unknown>) {
-    return api(`/api/v1/teams/${teamId}/service-records/settings`, { method: 'PUT', body })
+  /**
+   * 応答が無いまま画面と `getSettings` の待ちが固まらないよう、時間の上限を付ける（401 の後の認証更新・再送も含む）。
+   * 超えたら中断し、成否の分からない失敗（`RequestTimeoutError`）になる。
+   */
+  async function updateSettings(teamId: string, body: UpdateServiceRecordSettingsRequest) {
+    const write = requestWithTimeout(signal =>
+      api<{ data: ServiceRecordSettings }>(`/api/v1/teams/${teamId}/service-records/settings`, { method: 'PUT', body, signal }))
+    trackSettingsWrite(teamId, write)
+    return write
+  }
+
+  /** このタブで機能設定を保存中か（入り直す前の画面が始めた保存も含む）。 */
+  function isUpdatingSettings(teamId: string): boolean {
+    return settingsWrites.has(teamId)
   }
 
   // === Fields ===
@@ -232,8 +261,9 @@ export function useServiceRecordApi() {
   }
 
   // === My History ===
-  async function getMyHistory() {
-    return api<{ data: ServiceRecordResponse[] }>('/api/v1/service-records/me')
+  /** 自分の確定済みの記録（在籍する全チーム、施術日の新しい順）。`page` は 0 始まり。 */
+  async function getMyHistory(params: { page: number }) {
+    return api<ServiceRecordPage>(`/api/v1/service-records/me?${buildApiQuery(params)}`)
   }
 
   return {
@@ -253,6 +283,7 @@ export function useServiceRecordApi() {
     removeReaction,
     getSettings,
     updateSettings,
+    isUpdatingSettings,
     getFields,
     createField,
     updateField,

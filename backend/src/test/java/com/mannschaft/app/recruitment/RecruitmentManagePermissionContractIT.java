@@ -18,6 +18,7 @@ import com.mannschaft.app.recruitment.repository.RecruitmentTemplateRepository;
 import com.mannschaft.app.recruitment.service.RecruitmentManageAccessGate;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,10 +34,14 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.transaction.AfterTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.RequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -123,6 +128,16 @@ class RecruitmentManagePermissionContractIT extends AbstractMySqlIntegrationTest
     @PersistenceContext
     private EntityManager em;
 
+    /**
+     * 親スコープ（チーム・組織）だけを独立に commit するための取引管理（CMP-261004-1821 の共通ロック以降、Facade は
+     * 認可の後に親の生存を PRIMARY の commit 済みの状態で確かめるため、試験の取引の中だけの親は「不在」になる）。
+     */
+    @Autowired
+    private PlatformTransactionManager lifecycleTransactionManager;
+    /** この試験が commit した親（ID → slug）。片付けのときに所有を確かめる。 */
+    private final Map<Long, String> committedLifecycleTeams = new LinkedHashMap<>();
+    private final Map<Long, String> committedLifecycleOrganizations = new LinkedHashMap<>();
+
     private Long categoryId;
     private Long systemAdminId;
     private final Map<Kind, Fx> fx = new LinkedHashMap<>();
@@ -157,6 +172,12 @@ class RecruitmentManagePermissionContractIT extends AbstractMySqlIntegrationTest
     @BeforeEach
     void setUp() {
         fx.clear();
+        // 親スコープは試験の取引が最初の読み取り（一貫読み取りの snapshot）を行う前に commit しておく
+        // （REPEATABLE READ の snapshot より後に commit した親は、試験の取引からは見えないため）。
+        Map<Kind, Long[]> parents = new LinkedHashMap<>();
+        parents.put(Kind.TEAM, new Long[] {insertTeam("MRPERM チーム"), insertTeam("MRPERM 他チーム")});
+        parents.put(Kind.ORGANIZATION,
+                new Long[] {insertOrganization("MRPERM 組織"), insertOrganization("MRPERM 他組織")});
         categoryId = categoryRepository.save(RecruitmentCategoryEntity.builder()
                 .code("MRPERM_TEST")
                 .nameI18nKey("recruitment.category.mrpermTest")
@@ -167,16 +188,14 @@ class RecruitmentManagePermissionContractIT extends AbstractMySqlIntegrationTest
         systemAdminId = insertUser("mrperm-sysadmin@example.com");
         MembershipTestHelper.insertUserRole(em, systemAdminId, "SYSTEM_ADMIN", null, null);
         for (Kind kind : Kind.values()) {
-            fx.put(kind, build(kind));
+            fx.put(kind, build(kind, parents.get(kind)[0], parents.get(kind)[1]));
         }
         em.flush();
         em.clear();
     }
 
-    private Fx build(Kind kind) {
+    private Fx build(Kind kind, Long scopeId, Long otherScopeId) {
         String p = kind == Kind.TEAM ? "t" : "o";
-        Long scopeId = kind == Kind.TEAM ? insertTeam("MRPERM チーム") : insertOrganization("MRPERM 組織");
-        Long otherScopeId = kind == Kind.TEAM ? insertTeam("MRPERM 他チーム") : insertOrganization("MRPERM 他組織");
         ScopeType scopeType = kind == Kind.TEAM ? ScopeType.TEAM : ScopeType.ORGANIZATION;
 
         Long admin = insertUser("mrperm-" + p + "-admin@example.com");
@@ -226,7 +245,7 @@ class RecruitmentManagePermissionContractIT extends AbstractMySqlIntegrationTest
 
     @Nested
     @DisplayName("AC-9/10/11: 札の PATCH・publish・cancel・archive・配信対象・参加者一覧・出席・申込確定")
-    class ListingManagement {
+    class ListingManagement extends CommittedParentCleanup {
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(ListingEp.class)
@@ -292,7 +311,7 @@ class RecruitmentManagePermissionContractIT extends AbstractMySqlIntegrationTest
 
     @Nested
     @DisplayName("AC-12: テンプレートの作成・編集・アーカイブ")
-    class TemplateManagement {
+    class TemplateManagement extends CommittedParentCleanup {
 
         @ParameterizedTest(name = "{0}")
         @EnumSource(TemplateEp.class)
@@ -356,7 +375,7 @@ class RecruitmentManagePermissionContractIT extends AbstractMySqlIntegrationTest
 
     @Nested
     @DisplayName("AC-13: 札の作成と from-template")
-    class Create {
+    class Create extends CommittedParentCleanup {
 
         @Test
         @DisplayName("在籍していない ADMIN（user_roles だけ残る）は作成・from-template とも 403 COMMON_002 で札は作られない")
@@ -391,7 +410,7 @@ class RecruitmentManagePermissionContractIT extends AbstractMySqlIntegrationTest
 
     @Nested
     @DisplayName("AC-14: me/permissions の canManageRecruitments")
-    class MyPermissions {
+    class MyPermissions extends CommittedParentCleanup {
 
         @Test
         @DisplayName("チーム・組織とも、ADMIN・作成者でない ADMIN・権限ありの DEPUTY だけ true で、全主体で門の結果と一致する")
@@ -430,7 +449,7 @@ class RecruitmentManagePermissionContractIT extends AbstractMySqlIntegrationTest
 
     @Nested
     @DisplayName("在籍の基準: SUPPORTER 種別の在籍しか無い ADMIN は管理者扱いしない（チーム・組織とも同じ基準）")
-    class SupporterOnlyAdmin {
+    class SupporterOnlyAdmin extends CommittedParentCleanup {
 
         /**
          * チームの在籍は「MEMBER 種別・SUPPORTER 行なし・アーカイブなし」（予約の門と同じ）。組織も同じ基準で判定する。
@@ -700,30 +719,84 @@ class RecruitmentManagePermissionContractIT extends AbstractMySqlIntegrationTest
 
     private Long insertTeam(String name) {
         String unique = name + "-" + System.nanoTime();
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('mrp-', LEFT(REPLACE(UUID(),'-',''),12)), NOW(), NOW())")
-                .setParameter("name", unique)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", unique)
-                .getSingleResult()).longValue();
+        return committedLifecycleFixture().execute(status -> {
+            em.createNativeQuery(
+                            "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
+                                    + "created_at, updated_at) "
+                                    + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
+                                    + "CONCAT('mrp-', LEFT(REPLACE(UUID(),'-',''),12)), NOW(), NOW())")
+                    .setParameter("name", unique)
+                    .executeUpdate();
+            Long id = ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
+                    .setParameter("name", unique)
+                    .getSingleResult()).longValue();
+            String slug = (String) em.createNativeQuery("SELECT slug FROM teams WHERE id = :id")
+                    .setParameter("id", id).getSingleResult();
+            committedLifecycleTeams.put(id, slug);
+            return id;
+        });
     }
 
     private Long insertOrganization(String name) {
         String unique = name + "-" + System.nanoTime();
-        em.createNativeQuery(
-                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                                + "supporter_enabled, version, slug, created_at, updated_at) "
-                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, "
-                                + "CONCAT('mrp-o-', LEFT(REPLACE(UUID(),'-',''),12)), NOW(), NOW())")
-                .setParameter("name", unique)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :name")
-                .setParameter("name", unique)
-                .getSingleResult()).longValue();
+        return committedLifecycleFixture().execute(status -> {
+            em.createNativeQuery(
+                            "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
+                                    + "supporter_enabled, version, slug, created_at, updated_at) "
+                                    + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, "
+                                    + "CONCAT('mrp-o-', LEFT(REPLACE(UUID(),'-',''),12)), NOW(), NOW())")
+                    .setParameter("name", unique)
+                    .executeUpdate();
+            Long id = ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :name")
+                    .setParameter("name", unique)
+                    .getSingleResult()).longValue();
+            String slug = (String) em.createNativeQuery("SELECT slug FROM organizations WHERE id = :id")
+                    .setParameter("id", id).getSingleResult();
+            committedLifecycleOrganizations.put(id, slug);
+            return id;
+        });
+    }
+
+    /** 親だけを独立 commit し、利用者・募集・参加者などの行は試験の取引の rollback に任せる。 */
+    private TransactionTemplate committedLifecycleFixture() {
+        TransactionTemplate template = new TransactionTemplate(lifecycleTransactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return template;
+    }
+
+    /** Nested の試験でも、試験の取引の rollback の後にだけ、所有を確かめた親を片付ける。 */
+    abstract class CommittedParentCleanup {
+        @AfterTransaction
+        void cleanParentsAfterNestedRollback() {
+            RecruitmentManagePermissionContractIT.this.cleanCommittedLifecycleParents();
+        }
+    }
+
+    @AfterTransaction
+    void cleanCommittedLifecycleParents() {
+        committedLifecycleFixture().executeWithoutResult(status -> {
+            for (var entry : committedLifecycleTeams.entrySet()) {
+                long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue())
+                        .getSingleResult()).longValue();
+                assertThat(owned).as("この試験が commit した親の ID と slug が一致する").isEqualTo(1L);
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", entry.getKey());
+                em.createNativeQuery("DELETE FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).executeUpdate();
+            }
+            for (var entry : committedLifecycleOrganizations.entrySet()) {
+                long owned = ((Number) em.createNativeQuery(
+                                "SELECT COUNT(*) FROM organizations WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue())
+                        .getSingleResult()).longValue();
+                assertThat(owned).as("この試験が commit した親の ID と slug が一致する").isEqualTo(1L);
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "ORGANIZATION", entry.getKey());
+                em.createNativeQuery("DELETE FROM organizations WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).executeUpdate();
+            }
+        });
+        committedLifecycleTeams.clear();
+        committedLifecycleOrganizations.clear();
     }
 
     private String slugOf(Kind kind, Long scopeId) {

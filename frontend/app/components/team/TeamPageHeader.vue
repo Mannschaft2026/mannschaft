@@ -69,6 +69,11 @@ const archiveLabel = computed(() => t(archived.value ? 'teamShell.archive.unarch
 
 // F02.8 告知ウィザード（ローカル管理）
 const showBroadcastWizard = ref(false)
+const broadcastWizardMounted = ref(false)
+function openBroadcastWizard() {
+  broadcastWizardMounted.value = true
+  showBroadcastWizard.value = true
+}
 
 /**
  * ヘッダ人数表示（CMP-261004-1943）。
@@ -124,11 +129,11 @@ const overflowMenuItems = computed(() => {
     items.push({
       label: t('announcement.broadcast_button_team'),
       icon: 'pi pi-megaphone',
-      command: () => { showBroadcastWizard.value = true },
+      command: openBroadcastWizard,
     })
   }
-  // AC-2/AC-3: 応援者(SUPPORTER)には退出を出さない（退出できるのは MEMBER 等の正規加入者のみ）。
-  if (!props.isAdmin && props.roleName && props.roleName !== 'SUPPORTER') {
+  // AC-2/AC-3: 応援者(SUPPORTER)には退出を出さない（退出できるのは ADMIN・MEMBER 等の正規加入者のみ）。
+  if (props.roleName && props.roleName !== 'SUPPORTER') {
     items.push({
       label: t('teamShell.action.leave_button'),
       icon: 'pi pi-sign-out',
@@ -222,7 +227,25 @@ defineExpose({ focusHeading: () => heading.value?.focus() })
         -->
         <!-- フォロー（サポーター）は先行リリースの範囲外機能。閉鎖中（未取得・取得失敗を含む）は出さない（陣 A4-2 T5・CMP-261201-2347）。 -->
         <template v-if="extendedScopeOpen">
-          <template v-if="followStatus === 'APPROVED'">
+          <!-- AC-9: 登録・解除は成功済みだが権限再取得が未同期。フォロー系操作は出さず再試行のみ出す。シェルはこの間、枠のエラーを隠すので、
+               followStatus より先に判定して必ず出す（登録後は APPROVED。CMP-261226-0029 A-13）。 -->
+          <span
+            v-if="followPermissionSyncError"
+            class="flex items-center gap-2 text-sm text-red-500"
+            data-testid="follow-permission-sync-error"
+          >
+            <i class="pi pi-exclamation-triangle" />{{ $t('common.scopeShell.follow_permission_sync_error_body') }}
+            <Button
+              :label="$t('common.scopeShell.retry')"
+              text
+              size="small"
+              class="min-h-11 min-w-11 shrink-0 whitespace-nowrap"
+              data-testid="follow-permission-sync-retry-button"
+              :loading="followLoading"
+              @click="emit('retryFollowPermissionSync')"
+            />
+          </span>
+          <template v-else-if="followStatus === 'APPROVED'">
             <Button
               icon="pi pi-heart-fill"
               :label="$t('common.scopeShell.follow_approved_badge')"
@@ -265,23 +288,9 @@ defineExpose({ focusHeading: () => heading.value?.focus() })
               :label="$t('common.scopeShell.retry')"
               text
               size="small"
+              class="min-h-11 min-w-11 shrink-0 whitespace-nowrap"
               data-testid="follow-retry-button"
               @click="emit('retryFollowStatus')"
-            />
-          </span>
-          <!-- AC-9: 解除は成功済みだが権限再取得が未同期。フォロー系操作は出さず再試行のみ出す。 -->
-          <span
-            v-else-if="followPermissionSyncError"
-            class="flex items-center gap-2 text-sm text-red-500"
-            data-testid="follow-permission-sync-error"
-          >
-            <i class="pi pi-exclamation-triangle" />{{ $t('common.scopeShell.follow_permission_sync_error_body') }}
-            <Button
-              :label="$t('common.scopeShell.retry')"
-              text
-              size="small"
-              data-testid="follow-permission-sync-retry-button"
-              @click="emit('retryFollowPermissionSync')"
             />
           </span>
           <Button
@@ -326,11 +335,11 @@ defineExpose({ focusHeading: () => heading.value?.focus() })
           severity="secondary"
           size="small"
           class="hidden md:inline-flex"
-          @click="showBroadcastWizard = true"
+          @click="openBroadcastWizard"
         />
-        <!-- AC-2/AC-3: 応援者(SUPPORTER)には退出を出さない（退出できるのは MEMBER 等の正規加入者のみ）。 -->
+        <!-- AC-2/AC-3: 応援者(SUPPORTER)には退出を出さない（退出できるのは ADMIN・MEMBER 等の正規加入者のみ）。 -->
         <Button
-          v-if="!isAdmin && roleName && roleName !== 'SUPPORTER'"
+          v-if="roleName && roleName !== 'SUPPORTER'"
           :label="$t('teamShell.action.leave_button')"
           icon="pi pi-sign-out"
           severity="danger"
@@ -382,7 +391,8 @@ defineExpose({ focusHeading: () => heading.value?.focus() })
     </div>
   </ProfileHeader>
 
-  <BroadcastWizard
+  <LazyBroadcastWizard
+    v-if="broadcastWizardMounted"
     v-model:visible="showBroadcastWizard"
     scope-type="TEAM"
     :scope-id="String(team.id)"

@@ -17,7 +17,7 @@ import {
 import { isSlotUnderStaffed } from '~/utils/shiftSlot'
 import { isShiftStatusConflict, parseShiftUnarchiveError, shiftUnarchiveBlockReason } from '~/utils/shiftUnarchive'
 import { parseShiftPublishError, type ShiftPublishErrorInfo } from '~/utils/shiftPublishError'
-import { formatNumericLocalDate, ymdToUtcDate } from '~/utils/localDate'
+import { formatCalendarWeekday, formatNumericLocalDate, formatShortCalendarDate, formatTimeRange, spacedRangeSeparator, ymdToUtcDate } from '~/utils/localDate'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -264,14 +264,11 @@ function parseLocalDate(dateStr: string): Date {
 }
 
 function formatDateShort(dateStr: string): string {
-  const d = parseLocalDate(dateStr)
-  return `${d.getMonth() + 1}/${d.getDate()}`
+  return formatShortCalendarDate(dateStr, locale.value)
 }
 
 function formatDayOfWeek(dateStr: string): string {
-  const days = ['日', '月', '火', '水', '木', '金', '土']
-  const d = parseLocalDate(dateStr)
-  return days[d.getDay()] ?? ''
+  return formatCalendarWeekday(dateStr, locale.value)
 }
 
 function isWeekend(dateStr: string): boolean {
@@ -371,7 +368,7 @@ const currentStep = computed(() =>
           <ShiftStatusBadge :status="schedule.status.status" />
         </PageHeader>
         <p class="mb-3 text-sm text-surface-500">
-          {{ formatNumericLocalDate(schedule.period.startDate, locale) }} 〜 {{ formatNumericLocalDate(schedule.period.endDate, locale) }}
+          {{ formatNumericLocalDate(schedule.period.startDate, locale) }}{{ spacedRangeSeparator(locale) }}{{ formatNumericLocalDate(schedule.period.endDate, locale) }}
         </p>
         <NuxtLink
           v-if="changeRequestPath"
@@ -541,9 +538,7 @@ const currentStep = computed(() =>
                       "
                     >
                       <span class="shrink-0 whitespace-nowrap"
-                        >{{ slot.time.startTime.slice(0, 5) }}〜{{
-                          slot.time.endTime.slice(0, 5)
-                        }}</span
+                        >{{ formatTimeRange(slot.time.startTime, slot.time.endTime, locale) }}</span
                       >
                       <span v-if="slot.position.positionName" class="min-w-0 text-surface-400 [overflow-wrap:anywhere]"
                         >/{{ slot.position.positionName }}</span

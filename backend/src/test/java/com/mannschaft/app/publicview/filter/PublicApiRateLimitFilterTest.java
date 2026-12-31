@@ -12,6 +12,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -67,6 +69,8 @@ import static org.mockito.Mockito.when;
 class PublicApiRateLimitFilterTest {
 
     private static final String TARGET_PATH = "/api/v1/organizations/100/teams/search";
+
+    private static final String MAINTENANCE_STATUS_PATH = "/api/v1/public/maintenance-status";
 
     private static final long RESET_EPOCH = 1_750_000_020L;
     private static final long RETRY_AFTER = 20L;
@@ -1118,6 +1122,72 @@ class PublicApiRateLimitFilterTest {
     }
 
     @Test
+    @DisplayName("F10.1 公開のメンテナンス状態は専用の枠で、未ログインは 300 回まで通り、301 回目で 429（標準ヘッダーと本文付き）")
+    void maintenanceStatus_anonymous_300PerMinute_then429() throws Exception {
+        String ip = "198.51.100.236";
+        for (int i = 0; i < 300; i++) {
+            assertThat(getMaintenanceStatus(ip).getStatus()).as("未ログイン %d 回目", i + 1).isEqualTo(200);
+        }
+
+        MockHttpServletResponse rejected = getMaintenanceStatus(ip);
+        assertThat(rejected.getStatus()).isEqualTo(429);
+        assertThat(rejected.getHeader("Retry-After")).isEqualTo(String.valueOf(RETRY_AFTER));
+        assertThat(rejected.getHeader("X-RateLimit-Limit")).isEqualTo("300");
+        assertThat(rejected.getHeader("X-RateLimit-Remaining")).isEqualTo("0");
+        assertThat(rejected.getContentAsString()).isNotBlank();
+        verify(rateLimiter, times(301)).tryConsume(
+                eq("public-api:MAINTENANCE_STATUS"), eq("ip:" + ip), eq(300), eq(Duration.ofMinutes(1)));
+        assertThat(getMaintenanceStatus("198.51.100.237").getStatus()).as("別の IP は影響を受けない").isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("F10.1 公開のメンテナンス状態を使い切っても、障害情報（MISC_LOW）の枠は減らない")
+    void maintenanceStatus_exhausted_doesNotConsumeMiscLow() throws Exception {
+        String ip = "198.51.100.238";
+        for (int i = 0; i < 300; i++) {
+            getMaintenanceStatus(ip);
+        }
+        assertThat(getMaintenanceStatus(ip).getStatus()).as("前提: 使い切っている").isEqualTo(429);
+
+        assertMisc30PerMinute("/api/v1/active-incidents", ip);
+    }
+
+    @Test
+    @DisplayName("F10.1 障害情報（MISC_LOW）を使い切っても、公開のメンテナンス状態の枠は減らない")
+    void miscLow_exhausted_doesNotConsumeMaintenanceStatus() throws Exception {
+        String ip = "198.51.100.240";
+        assertMisc30PerMinute("/api/v1/active-incidents", ip);
+
+        MockHttpServletResponse first = getMaintenanceStatus(ip);
+        assertThat(first.getStatus()).isEqualTo(200);
+        assertThat(first.getHeader("X-RateLimit-Remaining")).isEqualTo("299");
+    }
+
+    @Test
+    @DisplayName("F10.1 公開のメンテナンス状態は、ログイン済みなら同じ IP でも利用者ごとに数え、121 回目で 429")
+    void maintenanceStatus_authenticated_120PerMinutePerUser_then429() throws Exception {
+        String ip = "198.51.100.239";
+        setAuthenticated("1");
+        for (int i = 0; i < 120; i++) {
+            assertThat(getMaintenanceStatus(ip).getStatus()).as("利用者1の %d 回目", i + 1).isEqualTo(200);
+        }
+        assertThat(getMaintenanceStatus(ip).getStatus()).isEqualTo(429);
+        verify(rateLimiter, times(121)).tryConsume(
+                eq("public-api:MAINTENANCE_STATUS"), eq("u:1"), eq(120), eq(Duration.ofMinutes(1)));
+
+        setAuthenticated("2");
+        assertThat(getMaintenanceStatus(ip).getStatus()).as("同じ IP の別の利用者").isEqualTo(200);
+    }
+
+    private MockHttpServletResponse getMaintenanceStatus(String ip) throws Exception {
+        MockHttpServletRequest request = buildRequest(MAINTENANCE_STATUS_PATH, "GET");
+        request.setRemoteAddr(ip);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, mock(FilterChain.class));
+        return response;
+    }
+
+    @Test
     @DisplayName("F15.4 都道府県マスタGETはレート対象（MISC_LOW zone）")
     void regionMasterPrefectures_isRateLimited() throws Exception {
         assertRateLimited("/api/v1/master/prefectures", "198.51.100.234", "public-api:MISC_LOW", 30);
@@ -1167,6 +1237,48 @@ class PublicApiRateLimitFilterTest {
     @DisplayName("(是正) LINE Webhook POST はレート対象（WEBHOOK zone）")
     void gap_lineWebhook_isRateLimited() throws Exception {
         assertWebhookRateLimited("/api/v1/line/webhook/channel1", "198.51.100.245");
+    }
+
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource({
+            "/api/v1/line/webhook/3f9a0c1d2e4b5a69788796a5b4c3d2e13f9a0c1d2e4b5a69788796a5b4c3d2e1, /api/v1/line/webhook/*",
+            "/api/v1/line/webhook/af9a0c1d2e4b5a69788796a5b4c3d2e13f9a0c1d2e4b5a69788796a5b4c3d2e1, /api/v1/line/webhook/*",
+            "/api/v1/webhooks/incoming/7c1e5d2a-0b34-4f6e-9a7d-112233445566, /api/v1/webhooks/incoming/*",
+            "/api/v1/webhooks/incoming/ac1e5d2a-0b34-4f6e-9a7d-112233445566, /api/v1/webhooks/incoming/*"
+    })
+    @DisplayName("CMP-261224-1347: Webhook のパスの合言葉は、通過・超過どちらのメトリクスのタグにも残らない")
+    void webhookSecret_isMaskedInMetricTags(String path, String expectedTag) throws Exception {
+        SecurityContextHolder.clearContext();
+        FilterChain chain = mock(FilterChain.class);
+        int last = 0;
+        for (int i = 0; i < 121; i++) {
+            MockHttpServletRequest request = buildRequest(path, "POST");
+            request.setRemoteAddr("198.51.100.247");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(request, response, chain);
+            last = response.getStatus();
+        }
+        assertThat(last).isEqualTo(429);
+
+        assertThat(meterRegistry.get("public.api.requests").tag("path", expectedTag).counter().count())
+                .isEqualTo(120);
+        assertThat(meterRegistry.get("public.api.rate_limit.exceeded").tag("path", expectedTag).counter().count())
+                .isEqualTo(1);
+        assertThat(meterRegistry.getMeters()).extracting(m -> m.getId().getTag("path"))
+                .containsOnly(expectedTag);
+    }
+
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource({
+            "/api/v1/webhooks/stripe/connect, /api/v1/webhooks/stripe/connect",
+            "/api/v1/webhooks/google-calendar, /api/v1/webhooks/google-calendar",
+            "/api/v1/public/teams/123/posts/456, /api/v1/public/teams/*/posts/*",
+            "/api/v1/public/blog-posts/preview/abc-token, /api/v1/public/blog-posts/preview/*",
+            "/api/v1/public/file-links/abc-token/access, /api/v1/public/file-links/*/access"
+    })
+    @DisplayName("合言葉を含まないパスと、既存のトークンのパスの正規化は変わらない")
+    void normalizePath_existingResultsAreUnchanged(String path, String expected) {
+        assertThat(PublicApiRateLimitFilter.normalizePath(path)).isEqualTo(expected);
     }
 
     @Test

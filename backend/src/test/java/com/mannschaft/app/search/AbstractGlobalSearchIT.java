@@ -19,6 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -290,6 +291,13 @@ abstract class AbstractGlobalSearchIT extends AbstractMySqlIntegrationTest {
         String body = http(request, actor).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         return mapper.readTree(body);
+    }
+
+    /** {@code GET /api/v1/search} を actor として呼び、200 を確認して応答（ヘッダを含む）を返す。 */
+    protected MockHttpServletResponse searchResponse(Long actor, Map<String, String> params) throws Exception {
+        MockHttpServletRequestBuilder request = get(SEARCH);
+        params.forEach(request::param);
+        return http(request, actor).andExpect(status().isOk()).andReturn().getResponse();
     }
 
     protected JsonNode search(Long actor, String q) throws Exception {

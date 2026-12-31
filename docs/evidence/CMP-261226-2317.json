@@ -1,0 +1,324 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-2317",
+  "scope": "app",
+  "implementation": {
+    "pr": 6572,
+    "sha": "e4d26fb545dcbd1ac71337591ee3ade3d69e21fc"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "正当な親: 主催組織の管理者・参加チームの部長・副部長が P5（大会）・P6（ディビジョン）で同じ大会（ディビジョン）のルート・配下（孫）を親にすると 201、parentId と scope_type・scope_ref_id・organization_id が作成先と一致し 1 行増える",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ParentScope2317 ac1_正当な親は201",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果1",
+          "evidence": "docs/evidence/CMP-261226-2317-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "他スコープの親（同じ大会の別ディビジョン、大会⇔ディビジョンをまたぐ親〔Q1〕、別大会・他組織の大会、主催組織・投稿者側のチーム・非公開の他チーム・他組織・個人、数値一致の種別違い）は不在の親と status・code・message・本文全体が一致する 404 FILE_SHARING_001",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ParentScope2317 ac2_ac6_ac7_他スコープの親は不在と同一で照会も保存もしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果0・結果2",
+          "evidence": "docs/evidence/CMP-261226-2317-real.md"
+        },
+        {
+          "name": "アリシゼーション 住民4",
+          "evidence": "docs/evidence/CMP-261226-2317-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "同じ大会（ディビジョン）の論理削除済みの親も不在と同一の 404 FILE_SHARING_001",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ParentScope2317 ac3_論理削除済みの親は不在と同一",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果2（K11）",
+          "evidence": "docs/evidence/CMP-261226-2317-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "子の名前のオラクル解消: 他チームのフォルダの下に同名の子が「ある」名前と「ない」名前で同一の 404 FILE_SHARING_001",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ParentScope2317 ac4_他スコープの親の子の名前は漏れない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果3",
+          "evidence": "docs/evidence/CMP-261226-2317-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "不在の親 ID は 404 FILE_SHARING_001 で 500 にならない",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ParentScope2317 ac5_不在の親IDは404で500にならない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果0（実スキーマの自己参照 FK あり）",
+          "evidence": "docs/evidence/CMP-261226-2317-real.md"
+        },
+        {
+          "name": "アリシゼーション 住民4（不在 ID 3 つ）",
+          "evidence": "docs/evidence/CMP-261226-2317-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "拒否で DB 不変（総件数、他スコープの親の子の件数、大会・ディビジョンの行、他チームのルート・子一覧の応答）",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ParentScope2317 ac2_ac6_ac7_他スコープの親は不在と同一で照会も保存もしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 全群（要求の前後で shared_folders の全行を比較）",
+          "evidence": "docs/evidence/CMP-261226-2317-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "照会の抑止: 拒否では名前の照会 0・INSERT 0・親の SELECT 1 本で、親の種類によらず同じ本数",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ParentScope2317 ac2_ac6_ac7_他スコープの親は不在と同一で照会も保存もしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "認可が先: 参加チームの部員（403 TOUR_031）、主催組織の副管理者（非公開 404 TOUR_029・公開 403 TOUR_031）、閲覧できない人と SYSTEM_ADMIN（404 TOUR_029）は親によらず同一で、親・名前を引かず DB 不変。大会とディビジョンの帰属不一致は 404 TOUR_029",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ParentScope2317 ac8_認可が親の検証より先",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果4",
+          "evidence": "docs/evidence/CMP-261226-2317-real.md"
+        },
+        {
+          "name": "アリシゼーション 住民3・住民5",
+          "evidence": "docs/evidence/CMP-261226-2317-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "未認証は親の種類によらず同一の 401",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ParentScope2317 ac9_未認証は親によらず同一の401",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果4",
+          "evidence": "docs/evidence/CMP-261226-2317-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "接ぎ木の実害なし: 拒否の後、他チームの部長の子一覧・フォルダ詳細に大会フォルダが無く、そのフォルダを配下ごと消しても大会側の行が不変",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ParentScope2317 ac10_接ぎ木の実害なし",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果6",
+          "evidence": "docs/evidence/CMP-261226-2317-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "回帰（配下の重複）: 正当な親の下の同名は 409 FILE_SHARING_013 で DB 不変、別の親なら 201",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ParentScope2317 ac11_配下の重複は409でDB不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果5",
+          "evidence": "docs/evidence/CMP-261226-2317-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "回帰（ルート）: parentId のキーなし・null 明示とも 201、親の SELECT 0 本",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ParentScope2317 ac12_ルート作成は親を引かない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果5",
+          "evidence": "docs/evidence/CMP-261226-2317-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "回帰（移動）: 大会フォルダの PATCH 移動で他スコープ・論理削除済み・不在の親は 404 FILE_SHARING_001 で parent_id は元のまま、同じ大会内は 200 で移動先になる",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ParentScope2317 ac13_移動の親の検証は不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果5",
+          "evidence": "docs/evidence/CMP-261226-2317-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "回帰（チーム・組織・個人）: 接ぎ木の封鎖が緑。大会フォルダを親にしたチーム・組織・個人の作成は 404",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果5",
+          "evidence": "docs/evidence/CMP-261226-2317-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "UT（Service）: parentId ありは 親の取得 → ガード → 名前判定 → 保存 の順。ガードが 404 なら名前判定も保存もしない。親が不在なら 404 でガードを呼ばない。parentId なしなら親の取得もガードも呼ばない",
+      "tests": [
+        {
+          "name": "SharedFolderServiceAdditionalTest CreateTournamentScopedFolder（CMP-261226-2317 AC-15）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderServiceAdditionalTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "UT（ガード）: 大会系で scopeRefId 違い、TOURNAMENT と TOURNAMENT_DIVISION の種別違い（数値は同じ）は 404",
+      "tests": [
+        {
+          "name": "SharedFolderAccessGuardTest（CMP-261226-2317 AC-16）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderAccessGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "不変条件: 親子のスコープが食い違う生きた行が 0 件（各テストの後・所有行の削除前）",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ParentScope2317 ac17_親子のスコープが食い違う生きた行が無い（@AfterEach）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 最初の照会と総当たり後の照会（0 行）",
+          "evidence": "docs/evidence/CMP-261226-2317-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-18",
+      "description": "番人と文書: AuthzControllerGuardArchTest・CrossDomainTransactionalTransitiveArchTest・SysAdminBypassGuardTest・TournamentFolderServiceTest が緑、F05.5 §3 の備考・§9 変更履歴、F08.7.1 の 04_file_storage.md §3 の IDOR チェーン",
+      "tests": [
+        {
+          "name": "AuthzControllerGuardArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AuthzControllerGuardArchTest.java"
+        },
+        {
+          "name": "CrossDomainTransactionalTransitiveArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/CrossDomainTransactionalTransitiveArchTest.java"
+        },
+        {
+          "name": "SysAdminBypassGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/SysAdminBypassGuardTest.java"
+        },
+        {
+          "name": "TournamentFolderServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/service/TournamentFolderServiceTest.java"
+        },
+        {
+          "name": "F05.5 §3・§9",
+          "evidence": "docs/features/F05.5_file_sharing.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-E2E",
+      "description": "画面: チーム・組織のファイル画面で従来どおり作れ、他チームの画面に大会のフォルダが出ず、直打ちは見つからない。大会のファイル置き場の画面からの作成は別件 CMP-261227-2237 の 400 のため未実施・失敗（成功扱いにしない）",
+      "tests": [
+        {
+          "name": "実機 結果7 画面",
+          "evidence": "docs/evidence/CMP-261226-2317-real.md"
+        },
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261226-2317-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52177153428
+    },
+    {
+      "runId": 52177153452
+    },
+    {
+      "runId": 52177153458
+    },
+    {
+      "runId": 52177153478
+    },
+    {
+      "runId": 52177153485
+    },
+    {
+      "runId": 52177153541
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6572"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-2317-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-2317-exploratory.md"
+    }
+  },
+  "regressions": []
+}

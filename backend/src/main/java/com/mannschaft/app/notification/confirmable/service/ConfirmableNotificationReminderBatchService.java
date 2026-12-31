@@ -12,6 +12,7 @@ import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotific
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationReminderRunner.ReminderCommit;
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationReminderRunner.SenderAlertContext;
 import com.mannschaft.app.notification.service.NotificationDispatchService;
+import com.mannschaft.app.notification.service.NotificationDispatchService.ReminderWebSocketMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -37,8 +38,8 @@ import java.util.Locale;
  * （同一クラス内の自己呼び出しでは {@code @Transactional} が効かず、遅延読み込みが失敗していた）。
  * 送信対象の絞り込みは通知1件につき1回の一括クエリ＋メモリ上の判定で行い、対象者だけを
  * {@link ConfirmableNotificationReminderRunner}（{@code REQUIRES_NEW}）へチャンクで渡す。
- * 送信済み記録と通知行は Runner の同一トランザクションで確定する。WebSocket / Push の配信だけを
- * commit 後にここから起動するため、配信プールが拒否・失敗しても通知行は受信箱に残る。</p>
+ * 送信済み記録と通知行は Runner の同一トランザクションで確定する。WebSocket の配信を
+ * commit 後にここから起動する。プッシュ用予約も同じ取引で確定するため、配信プールが拒否・失敗しても通知行は受信箱に残る。</p>
  */
 @Slf4j
 @Service
@@ -133,11 +134,15 @@ public class ConfirmableNotificationReminderBatchService {
         Locale locale = Locale.forLanguageTag(userLocaleCache.getLocale(ctx.senderId()));
         String title = messageSource.getMessage(
                 "notification.confirmable.senderAlert.title", null, "確認通知のアラート", locale);
+        // 募集確定の固定件名だけを送信者の言語で組み立てる。同じ文面でも自由入力は訳さない。
+        String notificationTitle = "MARKET_FINALIZE".equals(ctx.sourceType())
+                ? messageSource.getMessage("notification.confirmable.senderAlert.marketFinalizeTitle",
+                        null, ctx.notificationTitle(), locale)
+                : ctx.notificationTitle();
         String body = messageSource.getMessage(
                 "notification.confirmable.senderAlert.body",
-                new Object[]{ctx.confirmRate(), ctx.alertThreshold(), ctx.notificationTitle()},
-                "確認率が " + ctx.confirmRate() + "% です（閾値: " + ctx.alertThreshold() + "%）: "
-                        + ctx.notificationTitle(),
+                new Object[]{ctx.confirmRate(), ctx.alertThreshold(), notificationTitle},
+                "確認率が " + ctx.confirmRate() + "% です（閾値: " + ctx.alertThreshold() + "%）: " + notificationTitle,
                 locale);
         var commit = reminderRunner.commitSenderAlert(ctx, title, body);
         if (commit.isEmpty()) {
@@ -187,14 +192,15 @@ public class ConfirmableNotificationReminderBatchService {
         }
     }
 
-    /** Runner で commit した後に、WebSocket / Push の配信だけを起動する。配信の失敗は通知行に影響しない。 */
+    /** Runner で commit した後に、WebSocket の配信を起動する。配信の失敗は通知行に影響しない。 */
     private int commitAndDispatch(Long notificationId, List<Long> userIds, boolean isFirst, LocalDateTime now) {
         ReminderCommit commit = reminderRunner.commitReminders(notificationId, userIds, isFirst, now);
         if (!commit.notifications().isEmpty()) {
             try {
-                dispatchService.dispatchBatch(commit.notifications());
+                dispatchService.dispatchReminderWebSocketBatch(commit.notifications().stream()
+                        .map(ReminderWebSocketMessage::from).toList());
             } catch (Exception e) {
-                // 通知行は commit 済みで受信箱に残る。リアルタイム配信（WebSocket / Push）だけが欠ける。
+                // 通知行は commit 済みで受信箱に残る。WebSocket だけが欠ける。
                 log.error("リマインド通知のリアルタイム配信の起動に失敗（通知行は作成済み）: notificationId={}, count={}",
                         notificationId, commit.notifications().size(), e);
             }

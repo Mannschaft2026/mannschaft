@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { canAccessScopeTodos } from '~/utils/todoScopeAccess'
 import type { MemberResponse } from '~/types/member'
 import type { HandoffRequest } from '~/types/todoHandoff'
 import type { TodoStatusLabel } from '~/types/todoStatusLabel'
@@ -32,6 +33,10 @@ const notification = useNotification()
 const allLabels = ref<TodoStatusLabel[]>([])
 
 const members = ref<MemberResponse[]>([])
+/** 引き渡せる相手。サポーター・ゲストは TODO を見られないので出さない（BE も断る） */
+const recipients = computed(() =>
+  members.value.filter(m => canAccessScopeTodos(m.roleName)),
+)
 const loadingMembers = ref(false)
 const selectedUserIds = ref<number[]>([])
 const selectedLabelId = ref<number | null>(null)
@@ -159,6 +164,9 @@ async function execute() {
     } else if (code === 'TODO_010') {
       // TODO_NOT_FOUND — IDOR 対策で 404
       notification.error(t('handoff.error.notFound'))
+    } else if (code === 'COMMON_002') {
+      // 403 — 開いている間に権限や所属が変わった
+      notification.error(t('handoff.error.forbidden'))
     } else {
       notification.error(t('handoff.error.generic'))
     }
@@ -187,7 +195,7 @@ function close() {
         <label class="mb-1 block text-sm font-medium">{{ t('handoff.field.recipients') }}</label>
         <MultiSelect
           v-model="selectedUserIds"
-          :options="members"
+          :options="recipients"
           option-label="displayName"
           option-value="userId"
           :loading="loadingMembers"

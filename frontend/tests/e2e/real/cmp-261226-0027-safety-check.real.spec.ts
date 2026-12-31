@@ -289,7 +289,7 @@ for (const type of SCOPES) {
 
     // 一般メンバーがお知らせを押して開き、回答する
     const member = await signIn(browser, world.member)
-    await openFromNotification(member.page, world.member, '緊急安否確認', `「${title}」の安否確認が届きました。`, scope, id)
+    await openFromNotification(member.page, world.member, '緊急安否確認', `${label(type)}「${scope.name}」の安否確認「${title}」が届きました。`, scope, id)
     await expect(item(member.page, id)).toContainText(ja('results.unresponded'))
     await expect(item(member.page, id)).not.toContainText('%')
     await shot(member.page, `${type}-03-member-form`)
@@ -358,7 +358,7 @@ for (const type of SCOPES) {
 
     // サポーターも対象者として回答できる（メッセージなし）
     const supporter = await signIn(browser, world.supporter)
-    await openFromNotification(supporter.page, world.supporter, '安否確認リマインド', `「${title}」の安否確認に未回答です。`, scope, id)
+    await openFromNotification(supporter.page, world.supporter, '安否確認リマインド', `${label(type)}「${scope.name}」の安否確認「${title}」に未回答です。`, scope, id)
     expect(await respond(supporter.page, 'OTHER')).toBe(201)
     await expect(supporter.page.getByTestId('safety-my-response')).toContainText(ja('response.OTHER'))
     await expectNoManagement(supporter)
@@ -384,7 +384,7 @@ for (const type of SCOPES) {
 
     // 終了後に開いた未回答のメンバー（表示言語は英語）には、受付終了の案内だけが出る
     const silent = await signIn(browser, world.silent)
-    await openFromNotification(silent.page, world.silent, 'Safety check reminder', `You have not responded to the safety check: "${title}".`, scope, id)
+    await openFromNotification(silent.page, world.silent, 'Safety check reminder', `${type === 'TEAM' ? 'Team' : 'Organization'} "${scope.name}": you have not responded to the safety check: "${title}".`, scope, id)
     await expect(silent.page.getByTestId('safety-respond-closed')).toHaveText(en('respond.closed'))
     await expect(silent.page.getByTestId('safety-check-status')).toHaveText(en('closed'))
     await expect(silent.page.getByTestId('safety-respond-submit')).toHaveCount(0)
@@ -548,7 +548,7 @@ for (const type of SCOPES) {
     expectProblems(admin)
     const next = await seedCheck(world.admin, scope, `${title}-next`)
     await expect.poll(() => recipients(next, 'SAFETY_CHECK'), { timeout: 30_000 }).toEqual(ids(world.admin, stay, late, afterClose))
-    await openFromNotification(joined.page, late, 'Verificación de seguridad urgente', `Has recibido una verificación de seguridad: «${title}-next»`, scope, next)
+    await openFromNotification(joined.page, late, 'Verificación de seguridad urgente', `${type === 'TEAM' ? 'Equipo' : 'Organización'} «${scope.name}»: has recibido una verificación de seguridad: «${title}-next»`, scope, next)
     expectProblems(joined)
   })
 
@@ -674,7 +674,7 @@ test('記録 0 件と管理者 1 人だけのチームで崩れず、発動か�
 })
 
 test('管理者が他チームの ID を開いたとき、詳細の応答が結果より遅くても「見つからない」と案内する', async ({ browser }) => {
-  // 他スコープの ID では詳細が 404、結果・未回答者が 403 を返す。403 に引きずられて案内が変わらないこと
+  // 他スコープの ID では詳細・結果・未回答者がどれも 404 を返す。詳細が遅くても案内は1つで、結果・未回答者は呼ばないこと
   const title = `Foreign-${RUN}`
   const id = await seedCheck(world.outsider, world.otherTeam, title)
   const session = await signIn(browser, world.admin)
@@ -774,7 +774,10 @@ async function expectReadable(region: Locator, lang: Lang, where: string): Promi
   const lines = [await region.innerText(), ...placeholders].flatMap((t) => t.split(/[\n\t]/)).map((l) => l.trim()).filter(Boolean)
   expect(lines.length, where).toBeGreaterThan(3)
   expect.soft(lines.filter((l) => /safetyCheck\.|^(button|label|dialog)\.\w+/.test(l)), `${where} 未解決のキー`).toEqual([])
-  if (lang !== 'ja') expect.soft(lines.filter((l) => (lang === 'zh' ? KANA : KANA_OR_KANJI).test(l)), `${where} 日本語の残り`).toEqual([])
+  // 見出しと詳細のチーム名・組織名（CMP-261229-0547）は利用者が付けた名前で、訳の対象ではない。名前の部分だけを取り除き、
+  // 同じ行の種別（「チーム」「組織」の訳）などの残りは検査する
+  const withoutNames = lines.map((l) => [world.team.name, world.org.name].reduce((rest, name) => rest.replaceAll(name, ''), l))
+  if (lang !== 'ja') expect.soft(withoutNames.filter((l) => (lang === 'zh' ? KANA : KANA_OR_KANJI).test(l)), `${where} 日本語の残り`).toEqual([])
 }
 
 /** 文字が部品の枠からはみ出したり、切れたりしていない（共通シェルのメニューボタンはアイコンだけなので見ない）。 */

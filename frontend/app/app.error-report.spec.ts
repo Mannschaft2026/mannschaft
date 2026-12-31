@@ -4,7 +4,6 @@ import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import App from '~/app.vue'
 import DefaultLayout from '~/layouts/default.vue'
 import AuthLayout from '~/layouts/auth.vue'
-import ErrorReportModal from '~/components/ErrorReportModal.vue'
 import type { ErrorReportState } from '~/composables/useErrorReport'
 
 mockNuxtImport('useAuthStore', () => () => ({
@@ -84,7 +83,7 @@ describe('アプリ全体のエラー報告UI', () => {
           IosInstallGuideModal: true,
           QuickMemoCaptureModal: true,
           FeedbackSubmitModal: true,
-          AdminImpersonationBanner: true,
+          SupportAccessBanner: true,
           OfflineStatusBanner: true,
         },
       },
@@ -102,8 +101,6 @@ describe('アプリ全体のエラー報告UI', () => {
     expect(badges).toHaveLength(1)
     expect(document.body.querySelector('.w-80')).toBeNull()
     expect(document.body.querySelector('.p-dialog-mask')).toBeNull()
-    // 旧Modalは開発モードでは非表示でも本番でvisibleに反応するため、mount自体を許さない。
-    expect(wrapper.findComponent(ErrorReportModal).exists()).toBe(false)
     await wrapper.get('[data-testid="resume"]').trigger('click')
     expect(resume).toHaveBeenCalledOnce()
 

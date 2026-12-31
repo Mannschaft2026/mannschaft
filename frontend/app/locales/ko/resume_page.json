@@ -1,0 +1,7 @@
+{
+  "resumePage": {
+    "label_with_type": "{label}({type})",
+    "optional": "(선택)",
+    "profile_title": "이름·생년월일·성별"
+  }
+}

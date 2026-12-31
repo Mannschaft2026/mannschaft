@@ -86,6 +86,10 @@ class ChatMessageFacadeTest {
     @Mock
     private ChatInviteCardPreviewRefresher inviteCardPreviewRefresher;
 
+    @Mock private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+    @Mock private com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
+    @Mock private com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery organizationLifecycleQuery;
+
     private ChatMessageFacade facade;
 
     @BeforeEach
@@ -94,7 +98,9 @@ class ChatMessageFacadeTest {
                 accessControlService, new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class)),
                 tournamentContactSpaceAccessGate, eventScopeAccessGuard, postingIdentityService,
                 org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
-        facade = new ChatMessageFacade(messageService, channelService, guard, inviteCardPreviewRefresher);
+        facade = new ChatMessageFacade(messageService, channelService, guard, inviteCardPreviewRefresher,
+                new ChatChannelLifecycleAccess(scopeLifecycleLockService, teamLifecycleQuery, organizationLifecycleQuery),
+                new ChatChannelWriteTransaction(scopeLifecycleLockService, channelRepository));
     }
 
     private ChatChannelEntity dm(Long id) {
@@ -245,7 +251,7 @@ class ChatMessageFacadeTest {
 
             assertDenied(() -> facade.deleteMessage(MESSAGE_ID, OTHER_USER_ID), ChatErrorCode.MESSAGE_DELETE_DENIED);
             verify(messageService, never()).deleteMessage(any(), any());
-        verify(inviteCardPreviewRefresher, never()).refresh(any());
+            verify(inviteCardPreviewRefresher, never()).refresh(any());
         }
 
         @Test
@@ -260,8 +266,9 @@ class ChatMessageFacadeTest {
             facade.deleteMessage(MESSAGE_ID, OTHER_USER_ID);
 
             verify(messageService).deleteMessage(MESSAGE_ID, OTHER_USER_ID);
-        // 削除後に、招待カードの一覧プレビュー文言をトランザクションの外で確定する
-        verify(inviteCardPreviewRefresher).refresh(CHANNEL_ID);
+            // 削除後に、招待カードの一覧プレビュー文言をトランザクションの外で確定する
+            verify(inviteCardPreviewRefresher).refresh(
+                    new ChatChannelMutationScope.Snapshot(CHANNEL_ID, ChatChannelMutationScope.of(channel), 0));
         }
 
         @Test

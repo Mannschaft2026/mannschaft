@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SidebarCategory, SidebarItem } from '~/types/sidebar'
-import { isSidebarItemVisible } from '~/composables/useSidebarItemVisibility'
+import { canOpenScopeSidebar, isSidebarItemVisible } from '~/composables/useSidebarItemVisibility'
 
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -18,12 +18,8 @@ const props = defineProps<{
   memberLensActive?: boolean
 }>()
 
-const emit = defineEmits<{
-  tabNavigate: [item: SidebarItem]
-}>()
-
 // ロールアクセス
-const { roleName, isAdmin, isScopeAdmin, canManageScope, can, isAdminOrDeputy, loadPermissions } = useRoleAccess(props.scopeType, toRef(props, 'scopeId'))
+const { roleName, isAdmin, isScopeAdmin, canManageScope, canManageConfirmable, can, isAdminOrDeputy, loadPermissions } = useRoleAccess(props.scopeType, toRef(props, 'scopeId'))
 
 // 時給設定の導線（CMP-261125-2114）: MANAGE_SHIFTS 無しの副管理者は、チームのシフト設定の「他メンバーの時給の閲覧を許可」が
 // ON のときだけ見られる。切替の値は副管理者のときだけ取得する（管理者・一般メンバーに無駄な要求を撃たない）。
@@ -45,11 +41,10 @@ const featureVisibility = useScopeFeatureVisibility(() => props.scopeType, () =>
 
 const loyaltyAccess = useLoyaltyStaffAccess(computed(() => props.scopeType === 'team' ? roleName.value : null), isScopeAdmin, can)
 
-// MEMBER以上判定（SUPPORTER/GUEST/未加入は除外）。実ロールの列挙で判定し、未知の値はメンバー扱いにしない（fail-closed）。
-const MEMBER_OR_ABOVE_ROLES: readonly string[] = ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER']
-const isMember = computed(() =>
-  roleName.value !== null && MEMBER_OR_ABOVE_ROLES.includes(roleName.value),
-)
+// メニューを出すロールか（枠と共通の判定。GUEST・未加入・未知の値は出さない）。
+const canOpen = computed(() => canOpenScopeSidebar(roleName.value))
+// サポーターには許可した項目（supporterAccess）だけを、分類の見出しなしで直接並べる（CMP-261226-0029）。
+const isSupporter = computed(() => roleName.value === 'SUPPORTER')
 
 // モジュール有効スラッグセット
 const enabledSlugs = ref<Set<string>>(new Set())
@@ -61,9 +56,14 @@ const { getOrganizationModules } = useOrganizationModuleApi()
 const { getTeamModules } = useModuleApi()
 
 const { isRouteAvailable } = useRouteAvailability()
+const extendedScopeOpen = useExtendedScopeOpen()
+/** 項目名の i18n キー。閉鎖用の名前を持つ項目は、閉鎖中・未取得・取得失敗ではそちらを引く（陣 A4-7 T12）。 */
+function itemLabelKey(item: SidebarItem): string {
+  return item.closedLabelKey && !extendedScopeOpen.value ? item.closedLabelKey : item.labelKey
+}
 
 // 項目表示判定。判定本体は管理メニュー（設定ハブ）と共有する純関数 isSidebarItemVisible（CMP-260902-1016）。
-// 運営の素通しはサイドバーでも持たない（operatorBypass は常に false。戦役 Z-A PR5）。
+// 運営の素通しは持たない（運営専用アカウントはテナントに所属しない。戦役 Z-A PR5、03_role_authority_model.md §3.6）。
 function isItemVisible(item: SidebarItem): boolean {
   return isSidebarItemVisible(item, {
     scopeType: props.scopeType,
@@ -72,16 +72,15 @@ function isItemVisible(item: SidebarItem): boolean {
     isAdmin: isAdmin.value,
     isAdminOrDeputy: isAdminOrDeputy.value,
     canManageScope: canManageScope.value,
+    canManageConfirmable: canManageConfirmable.value,
     can,
     enabledModuleSlugs: enabledSlugs.value,
     memberLensActive: !!props.memberLensActive,
-    // 運営の素通しは持たない（運営専用アカウントはテナントに所属しない。戦役 Z-A PR5、03_role_authority_model.md §3.6）
-    operatorBypass: false,
     deputyHourlyRateViewEnabled: deputyHourlyRateViewEnabled.value,
     loyaltyAllowed: loyaltyAccess.allowed.value,
     isFeatureVisible: featureVisibility.isVisible,
     isRouteAvailable: to => isRouteAvailable(to),
-    linkTo: item => (isLinkItem(item) ? itemLinkTo(item) : null),
+    linkTo: item => itemLinkTo(item),
   })
 }
 
@@ -89,6 +88,11 @@ function isItemVisible(item: SidebarItem): boolean {
 function isCategoryVisible(category: SidebarCategory): boolean {
   return category.items.some(item => isItemVisible(item))
 }
+
+/** 出せる項目が無いことが確定したか。表示設定の読み込み中・取得失敗でも項目は 0 件になるため、取得が済むまでは案内しない。 */
+const showSupporterEmpty = computed(() =>
+  isSupporter.value && featureVisibility.ready.value && !props.categories.some(isCategoryVisible),
+)
 
 // ベースパス
 const basePath = computed(() =>
@@ -133,9 +137,9 @@ async function loadSidebar() {
   try {
     const result = await loadPermissions()
     if (!result.ok) throw result.error
-    // メンバーでない人（未所属・SUPPORTER・GUEST・運営アカウント）には項目を出さないので、
-    // モジュールを取らない（取ると 403 でエラー面が出る）。権限取得の失敗は上で従来どおりエラー面へ送る。
-    if (!isMember.value) {
+    // メニューを出さない人（未所属・GUEST・運営アカウント）には、モジュールを取らない。
+    // 在籍中のサポーターはモジュール一覧を取得できる。権限取得の失敗は上で従来どおりエラー面へ送る。
+    if (!canOpen.value) {
       loadState.value = 'loaded'
       return
     }
@@ -192,15 +196,12 @@ function itemLinkTo(item: SidebarItem): string {
   return item.absolutePath ?? `${basePath.value}/${item.path}`
 }
 
-/** リンクとして描画する項目か（false ならタブ遷移ボタンとして描画する）。 */
-function isLinkItem(item: SidebarItem): boolean {
-  return item.absolutePath !== undefined || item.path !== ''
-}
-
 function isItemActive(item: SidebarItem): boolean {
-  if (!isLinkItem(item)) return false
   // 管理メニューの /admin/* 項目は対象スコープをクエリで運ぶ（CMP-260902-1016 AC-7）。照合はパス部分で行う。
-  return route.path.startsWith(itemLinkTo(item).split('?')[0] ?? '')
+  const target = itemLinkTo(item).split('?')[0] ?? ''
+  // スコープのトップ（ダッシュボード）は配下の全ページの接頭辞になるので、完全一致で照合する。
+  // 末尾スラッシュ付き（`/teams/{slug}/`）も同じトップのルートに一致するので、落としてから比べる。
+  return target === basePath.value ? route.path.replace(/\/+$/, '') === target : route.path.startsWith(target)
 }
 </script>
 
@@ -214,15 +215,19 @@ function isItemActive(item: SidebarItem): boolean {
     class="[&_button]:min-h-11 [&_button]:min-w-11"
     @retry="loadSidebar"
   />
-  <nav v-else-if="isMember" class="flex flex-col gap-0.5 py-2 px-1">
+  <nav v-else-if="canOpen" class="flex flex-col gap-0.5 py-2 px-1">
     <PageLoading v-if="featureVisibility.loading.value" class="!min-h-0 py-4" />
     <DashboardErrorState v-if="featureVisibility.error.value" :error="featureVisibility.error.value" @retry="featureVisibility.refresh(true)" />
-    <!-- 呼び出し元（Team/OrganizationSidebar）固有の取得失敗（例: /admin/* 項目用の所属一覧）を箇所ごとに出す枠 -->
-    <slot name="notices" />
+    <!-- 呼び出し元（Team/OrganizationSidebar）固有の取得失敗（例: /admin/* 項目用の所属一覧）を箇所ごとに出す枠。管理メニュー用なのでサポーターには出さない -->
+    <slot v-if="!isSupporter" name="notices" />
+    <p v-if="showSupporterEmpty" class="px-3 py-4 text-sm text-surface-500 dark:text-surface-400" data-testid="scope-sidebar-empty">
+      {{ $t('common.noAvailableMenu') }}
+    </p>
     <template v-for="category in categories" :key="category.key">
       <div v-if="isCategoryVisible(category)">
-        <!-- カテゴリヘッダー（クリックで展開/折り畳み） -->
+        <!-- カテゴリヘッダー（クリックで展開/折り畳み）。サポーターには出さず、項目を常に見せる -->
         <button
+          v-if="!isSupporter"
           class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold uppercase tracking-wide text-surface-500 dark:text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-700 transition-colors"
           @click="toggleCategory(category.key)"
         >
@@ -232,26 +237,17 @@ function isItemActive(item: SidebarItem): boolean {
         </button>
 
         <!-- カテゴリ内アイテム -->
-        <div v-show="openCategories.includes(category.key)" class="ml-2 flex flex-col gap-0.5">
+        <div v-show="isSupporter || openCategories.includes(category.key)" class="flex flex-col gap-0.5" :class="{ 'ml-2': !isSupporter }">
           <template v-for="item in category.items" :key="item.labelKey">
             <NuxtLink
-              v-if="isItemVisible(item) && isLinkItem(item)"
+              v-if="isItemVisible(item)"
               :to="itemLinkTo(item)"
               class="flex min-h-11 items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors hover:bg-surface-100 dark:hover:bg-surface-700"
               :class="isItemActive(item) ? 'bg-primary/10 text-primary font-medium' : 'text-surface-600 dark:text-surface-300'"
             >
               <i :class="item.icon" class="text-sm w-4" />
-              {{ $t(item.labelKey) }}
+              {{ $t(itemLabelKey(item)) }}
             </NuxtLink>
-            <!-- タブ遷移アイテム（path === ''） -->
-            <button
-              v-else-if="isItemVisible(item) && !isLinkItem(item)"
-              class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-surface-600 dark:text-surface-300 transition-colors hover:bg-surface-100 dark:hover:bg-surface-700 text-left"
-              @click="emit('tabNavigate', item)"
-            >
-              <i :class="item.icon" class="text-sm w-4" />
-              {{ $t(item.labelKey) }}
-            </button>
           </template>
         </div>
       </div>

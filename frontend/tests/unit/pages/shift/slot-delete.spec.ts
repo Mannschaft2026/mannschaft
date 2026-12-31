@@ -1,4 +1,4 @@
-import { computed } from 'vue'
+import { computed, reactive } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
@@ -45,13 +45,13 @@ mockNuxtImport('useConfirm', () => () => ({
   require: (options: NonNullable<typeof confirmation>) => { confirmation = options },
 }))
 
-const schedule: ShiftScheduleResponse = {
+const schedule: ShiftScheduleResponse = reactive({
   id: 91, teamId: 1,
   content: { title: '希望提出済み枠のあるシフト', periodType: 'WEEKLY', note: null },
   period: { startDate: '2026-10-10', endDate: '2026-10-11', requestDeadline: null },
   status: { status: 'COLLECTING', publishedAt: null, publishedBy: null },
   audit: { createdBy: 3, createdAt: '2026-09-29T00:00:00', updatedAt: '2026-09-29T00:00:00' },
-}
+})
 const slot: ShiftSlotResponse = {
   version: 0, id: 301, scheduleId: 91,
   time: { slotDate: '2026-10-10', startTime: '09:00:00', endTime: '12:00:00', endsNextDay: false },
@@ -60,7 +60,7 @@ const slot: ShiftSlotResponse = {
 }
 
 async function mountPage() {
-  const wrapper = await mountSuspended(ShiftEditPage)
+  const wrapper = await mountSuspended(ShiftEditPage, { global: { stubs: { ShiftStatusBadge: true } } })
   await flushPromises()
   return wrapper
 }
@@ -68,6 +68,7 @@ async function mountPage() {
 beforeEach(() => {
   vi.clearAllMocks()
   role = 'ADMIN'
+  schedule.status.status = 'COLLECTING'
   confirmation = null
   getSchedule.mockResolvedValue(schedule)
   listSlots.mockResolvedValue([slot])
@@ -77,6 +78,41 @@ beforeEach(() => {
 })
 
 describe('シフト枠削除 — 警告と明示確認（CMP-260909-2153）', () => {
+  it.each(['DRAFT', 'COLLECTING', 'ADJUSTING'] as const)('%s では管理者に削除操作を表示する', async (status) => {
+    schedule.status.status = status
+    const wrapper = await mountPage()
+    expect(wrapper.findAllComponents(Button).filter(button => button.props('icon') === 'pi pi-trash')).toHaveLength(1)
+  })
+
+  it.each(['PUBLISHED', 'ARCHIVED', 'UNKNOWN'] as const)('%s では削除を表示せず編集は残す', async (status) => {
+    schedule.status.status = status as ShiftScheduleResponse['status']['status']
+    const wrapper = await mountPage()
+    expect(wrapper.findAllComponents(Button).filter(button => button.props('icon') === 'pi pi-trash')).toHaveLength(0)
+    expect(wrapper.findAllComponents(Button).filter(button => button.props('icon') === 'pi pi-pencil')).toHaveLength(1)
+    expect(listRequests).not.toHaveBeenCalled()
+  })
+
+  it('希望取得中に公開されたら確認を開かない', async () => {
+    let finish!: (value: never[]) => void
+    listRequests.mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = await mountPage()
+    await wrapper.findAllComponents(Button).find(button => button.props('icon') === 'pi pi-trash')!.trigger('click')
+    schedule.status.status = 'PUBLISHED'
+    finish([])
+    await flushPromises()
+    expect(confirmation).toBeNull()
+    expect(deleteSlot).not.toHaveBeenCalled()
+  })
+
+  it('確認後に公開されたら承諾しても送信しない', async () => {
+    const wrapper = await mountPage()
+    await wrapper.findAllComponents(Button).find(button => button.props('icon') === 'pi pi-trash')!.trigger('click')
+    expect(confirmation).not.toBeNull()
+    schedule.status.status = 'PUBLISHED'
+    await confirmation!.accept()
+    expect(deleteSlot).not.toHaveBeenCalled()
+  })
+
   it('希望0件・割当0件でも希望への影響を警告し、確認前はDELETEしない', async () => {
     const wrapper = await mountPage()
     await wrapper.findAllComponents(Button).find(button => button.props('icon') === 'pi pi-trash')!.trigger('click')
@@ -124,7 +160,7 @@ describe('シフト枠削除 — 警告と明示確認（CMP-260909-2153）', ()
   })
 
   it('DELETE失敗時は枠を保持し、エラーを表示して再操作できる', async () => {
-    const error = new Error('削除失敗')
+    const error = { response: { status: 409 }, data: { code: 'SHIFT_012' } }
     deleteSlot.mockRejectedValue(error)
     const wrapper = await mountPage()
     await wrapper.findAllComponents(Button).find(button => button.props('icon') === 'pi pi-trash')!.trigger('click')

@@ -1,4 +1,5 @@
 import type { GanttResponse, GanttTodo } from '~/types/todo'
+import { canAccessScopeTodos } from '~/utils/todoScopeAccess'
 
 /**
  * マイTODOページ内ガントビュー用ロジック。
@@ -10,6 +11,7 @@ export interface GanttScopeOption {
   label: string
   value: string
   scopeType: 'personal' | 'team' | 'organization'
+  /** API と画面の URL に使う slug（個人は空）。番号ではチームの API が 404 になる */
   scopeId: string
 }
 
@@ -17,6 +19,7 @@ export function useTodoGanttView() {
   const ganttApi = useTodoGantt()
   const teamStore = useTeamStore()
   const orgStore = useOrganizationStore()
+  const errorReport = useErrorReport()
   const { t } = useI18n()
 
   const pad = (n: number) => String(n).padStart(2, '0')
@@ -32,25 +35,30 @@ export function useTodoGanttView() {
   const ganttFromDate = ref('')
   const ganttToDate = ref('')
   const ganttLoading = ref(false)
+  const ganttLoadError = ref<unknown>(null)
+  let loadSeq = 0
   // スコープ変更時にフェードで再描画するためのキー
   const ganttKey = ref(0)
 
-  // スコープ選択肢（個人 + 所属チーム + 所属組織）
+  // スコープ選択肢（個人 + TODO を見られる所属チーム・所属組織）
   const scopeOptions = computed<GanttScopeOption[]>(() => [
     { label: t('todo_page.scope.personal'), value: 'personal', scopeType: 'personal', scopeId: '' },
-    ...teamStore.myTeams.map(team => ({
+    ...teamStore.myTeams.filter(scope => canAccessScopeTodos(scope.role)).map(team => ({
       label: team.nickname1 || team.name,
       value: `team:${team.id}`,
       scopeType: 'team' as const,
-      scopeId: String(team.id),
+      scopeId: team.slug,
     })),
-    ...orgStore.myOrganizations.map(o => ({
+    ...orgStore.myOrganizations.filter(scope => canAccessScopeTodos(scope.role)).map(o => ({
       label: o.nickname1 || o.name,
       value: `org:${o.id}`,
       scopeType: 'organization' as const,
-      scopeId: String(o.id),
+      scopeId: o.slug,
     })),
   ])
+
+  /** 所属チーム・組織の一覧を取得できていない（選択肢が足りない）か */
+  const scopesLoadFailed = computed(() => Boolean(teamStore.lastFetchError || orgStore.lastFetchError))
 
   function getMonthRange(year: number, month: number): { from: string; to: string } {
     const lastDay = new Date(year, month, 0).getDate()
@@ -74,7 +82,8 @@ export function useTodoGanttView() {
 
     const { from, to } = getMonthRange(year, month)
     const scope = scopeOptions.value.find(o => o.value === scopeKey.value)
-    if (!scope) return []
+    // 選んでいたチーム・組織が選択肢に無い。0件と区別するため失敗として扱う
+    if (!scope) throw new Error(`gantt scope not found: ${scopeKey.value}`)
 
     let res: GanttResponse
     if (scope.scopeType === 'personal') {
@@ -109,19 +118,28 @@ export function useTodoGanttView() {
     ganttFromDate.value = from
     ganttToDate.value = to
 
+    const seq = ++loadSeq
+    ganttLoadError.value = null
+
     const cached = ganttCache.get(ganttCacheKey(year, month))
     if (cached) {
-      // キャッシュヒット: ローディングなしで即表示
+      // キャッシュヒット: ローディングなしで即表示（取得中の古い要求の読み込み表示も終える）
       ganttTodos.value = cached
+      ganttLoading.value = false
     } else {
       ganttLoading.value = true
       try {
-        ganttTodos.value = await fetchGanttMonth(year, month)
-      } catch {
+        const data = await fetchGanttMonth(year, month)
+        // 月・スコープを切り替えた後に届いた古い応答は捨てる
+        if (seq !== loadSeq) return
+        ganttTodos.value = data
+      } catch (error) {
+        if (seq !== loadSeq) return
         ganttTodos.value = []
-      } finally {
-        ganttLoading.value = false
+        ganttLoadError.value = error
+        errorReport.captureQuiet(error, { context: 'todos.loadGantt' })
       }
+      ganttLoading.value = false
     }
 
     // 表示後に前後2か月をバックグラウンドでプリフェッチ
@@ -157,6 +175,21 @@ export function useTodoGanttView() {
     if (tasks.length > 0) await Promise.all(tasks)
   }
 
+  /** ガントを開く・取得し直す。選択肢の取得を待たずに表示し、選んだスコープが選択肢に無いときだけ待つ。 */
+  async function openGantt() {
+    const scopes = ensureScopes()
+    if (!scopeOptions.value.some(o => o.value === scopeKey.value)) await scopes
+    await Promise.all([scopes, loadGantt()])
+  }
+
+  /** 表示中のスコープの TODO 詳細の URL。/todos/{id} は個人用で、チーム・組織の TODO は開けない。 */
+  function todoDetailPath(todoId: number): string {
+    const scope = scopeOptions.value.find(o => o.value === scopeKey.value)
+    if (scope?.scopeType === 'team') return `/teams/${scope.scopeId}/todos/${todoId}`
+    if (scope?.scopeType === 'organization') return `/organizations/${scope.scopeId}/todos/${todoId}`
+    return `/todos/${todoId}`
+  }
+
   return {
     currentYear,
     currentMonth,
@@ -166,8 +199,11 @@ export function useTodoGanttView() {
     ganttFromDate,
     ganttToDate,
     ganttLoading,
+    ganttLoadError,
+    scopesLoadFailed,
     ganttKey,
-    loadGantt,
+    openGantt,
+    todoDetailPath,
     onPrevMonth,
     onNextMonth,
     ensureScopes,

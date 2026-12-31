@@ -2,6 +2,7 @@ package com.mannschaft.app.recruitment.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorResponse;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
@@ -64,6 +65,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -92,6 +94,7 @@ public class RecruitmentListingService {
     private static final int MAX_FOLLOWER_RECIPIENTS = 10_000;
 
     private final RecruitmentListingRepository listingRepository;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
     private final RecruitmentCategoryRepository categoryRepository;
     private final RecruitmentDistributionTargetRepository distributionTargetRepository;
     private final RecruitmentReminderRepository reminderRepository;
@@ -459,6 +462,7 @@ public class RecruitmentListingService {
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public RecruitmentListingResponse update(Long listingId, Long userId, UpdateRecruitmentListingRequest request) {
+        request.getMutationScope().lock(scopeLifecycleLockService, RecruitmentErrorCode.LISTING_NOT_FOUND);
         return updateInternal(listingId, userId, request, false);
     }
 
@@ -482,8 +486,7 @@ public class RecruitmentListingService {
                         listingId, RecruitmentScopeType.PERSONAL, userId)
                         .orElseThrow(() -> new BusinessException(
                                 com.mannschaft.app.market.MarketErrorCode.LISTING_NOT_FOUND))
-                : listingRepository.findByIdForUpdate(listingId)
-                        .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
+                : findAuthorizedWriteTarget(listingId, request.getMutationScope());
         if (!personalRoute && entity.getScopeType() == RecruitmentScopeType.PERSONAL) {
             // 汎用編集 EP は個人札を扱わない。不在と同じコードで隠す（認可ファサードが先に弾くため通常は到達しない）。
             throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
@@ -576,8 +579,9 @@ public class RecruitmentListingService {
      */
     @Transactional
     public RecruitmentListingResponse publish(Long listingId, Long userId) {
-        RecruitmentListingEntity entity = listingRepository.findByIdForUpdate(listingId)
-                .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
+        RecruitmentMutationScope mutation = RecruitmentListingAuthorizedMutation.requirePublish(listingId, userId);
+        mutation.lock(scopeLifecycleLockService, RecruitmentErrorCode.LISTING_NOT_FOUND);
+        RecruitmentListingEntity entity = findAuthorizedWriteTarget(listingId, mutation);
         RecruitmentOperationalScopeGuard.requireVisibilityConfigurable(entity);
 
         // F22.1 市: FRIEND_TEAMS_ONLY は distribution_targets を使わず、フレンド宛先で配信する（§3 / §7）。
@@ -725,12 +729,16 @@ public class RecruitmentListingService {
      * @return 更新された参加者レスポンス
      */
     @Transactional
-    public RecruitmentParticipantResponse confirmApplication(Long participantId, Long adminId) {
+    public RecruitmentParticipantResponse confirmApplication(Long listingId, Long participantId, Long adminId,
+            RecruitmentMutationScope mutation) {
+        mutation.lock(scopeLifecycleLockService, RecruitmentErrorCode.LISTING_NOT_FOUND);
         RecruitmentParticipantEntity participant = participantRepository.findByIdForUpdate(participantId)
                 .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
 
-        RecruitmentListingEntity listing = listingRepository.findByIdForUpdate(participant.getListingId())
-                .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
+        if (!Objects.equals(listingId, participant.getListingId())) {
+            throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
+        }
+        RecruitmentListingEntity listing = findAuthorizedWriteTarget(listingId, mutation);
         requireConfirmableScope(listing);
 
         if (participant.getStatus() != RecruitmentParticipantStatus.APPLIED) {
@@ -837,8 +845,11 @@ public class RecruitmentListingService {
      * FOR UPDATE で読み直し（論理削除済みなら 404・DB 不変）、状態の判定（中止済みは 409）もここで行う。</p>
      */
     @Transactional
-    public RecruitmentListingResponse cancelByAdmin(Long listingId, Long userId, CancelRecruitmentListingRequest request) {
-        return cancelInternal(listingId, userId, request, false);
+    public RecruitmentListingResponse cancelByAdmin(Long listingId, Long userId, CancelRecruitmentListingRequest request,
+            RecruitmentMutationScope mutation) {
+        mutation.lock(scopeLifecycleLockService, RecruitmentErrorCode.LISTING_NOT_FOUND);
+        RecruitmentListingEntity entity = findAuthorizedWriteTarget(listingId, mutation);
+        return cancelInternal(listingId, entity, userId, request, false);
     }
 
     @Transactional
@@ -850,18 +861,11 @@ public class RecruitmentListingService {
                 .orElseThrow(() -> new BusinessException(
                         com.mannschaft.app.market.MarketErrorCode.LISTING_NOT_FOUND));
         checkListingManagementAccess(owned.getScopeType(), owned.getScopeId(), userId, owned.getCreatedBy());
-        return cancelInternal(listingId, userId, request, true);
+        return cancelInternal(listingId, owned, userId, request, true);
     }
 
-    private RecruitmentListingResponse cancelInternal(Long listingId, Long userId,
+    private RecruitmentListingResponse cancelInternal(Long listingId, RecruitmentListingEntity entity, Long userId,
             CancelRecruitmentListingRequest request, boolean personalRoute) {
-        RecruitmentListingEntity entity = personalRoute
-                ? listingRepository.findByIdAndScopeTypeAndScopeIdForUpdate(
-                        listingId, RecruitmentScopeType.PERSONAL, userId)
-                        .orElseThrow(() -> new BusinessException(
-                                com.mannschaft.app.market.MarketErrorCode.LISTING_NOT_FOUND))
-                : listingRepository.findByIdForUpdate(listingId)
-                        .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
         if (!personalRoute) {
             // 汎用の中止 EP は個人札を扱わない。不在と同じコードで隠す（認可ファサードが先に弾くため通常は到達しない）。
             RecruitmentOperationalScopeGuard.requireTeamOrOrganizationOrNotFound(entity);
@@ -939,8 +943,9 @@ public class RecruitmentListingService {
      */
     @Transactional
     public void archive(Long listingId, Long userId) {
-        RecruitmentListingEntity entity = listingRepository.findByIdForUpdate(listingId)
-                .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
+        RecruitmentMutationScope mutation = RecruitmentListingAuthorizedMutation.requireArchive(listingId, userId);
+        mutation.lock(scopeLifecycleLockService, RecruitmentErrorCode.LISTING_NOT_FOUND);
+        RecruitmentListingEntity entity = findAuthorizedWriteTarget(listingId, mutation);
         RecruitmentOperationalScopeGuard.requireTeamOrOrganizationOrNotFound(entity);
 
         entity.softDelete();
@@ -971,11 +976,18 @@ public class RecruitmentListingService {
     @Transactional
     public List<com.mannschaft.app.recruitment.dto.RecruitmentDistributionTargetResponse> setDistributionTargets(
             Long listingId,
-            List<RecruitmentDistributionTargetType> targetTypes) {
-        RecruitmentListingEntity entity = listingRepository.findByIdForUpdate(listingId)
-                .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
+            List<RecruitmentDistributionTargetType> targetTypes, RecruitmentMutationScope mutation) {
+        mutation.lock(scopeLifecycleLockService, RecruitmentErrorCode.LISTING_NOT_FOUND);
+        RecruitmentListingEntity entity = findAuthorizedWriteTarget(listingId, mutation);
         RecruitmentOperationalScopeGuard.requireVisibilityConfigurable(entity);
         return replaceDistributionTargets(listingId, targetTypes);
+    }
+
+    private RecruitmentListingEntity findAuthorizedWriteTarget(Long listingId, RecruitmentMutationScope mutation) {
+        RecruitmentListingEntity entity = listingRepository.findByIdForUpdate(listingId)
+                .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
+        mutation.checkTarget(entity.getScopeType(), entity.getScopeId(), RecruitmentErrorCode.LISTING_NOT_FOUND);
+        return entity;
     }
 
     private List<com.mannschaft.app.recruitment.dto.RecruitmentDistributionTargetResponse> replaceDistributionTargets(

@@ -153,7 +153,6 @@ com.mannschaft.app.schedule.repository.ScheduleMediaUploadRepository#findBySched
 com.mannschaft.app.schedule.repository.ScheduleMediaUploadRepository#findByScheduleIdAndMediaTypeOrderByCreatedAtDesc×1
 com.mannschaft.app.schedule.repository.ScheduleMediaUploadRepository#findByScheduleIdOrderByCreatedAtDesc×1
 com.mannschaft.app.service.repository.ServiceRecordRepository#findByTeamIdOrderByServiceDateDesc×1
-com.mannschaft.app.service.repository.ServiceRecordRepository#findMyRecords×1
 com.mannschaft.app.social.repository.TeamFriendRepository#findVisibleByTeamAIdOrTeamBId×1
 com.mannschaft.app.survey.repository.SurveyRepository#findVisibleByScope×1
 com.mannschaft.app.survey.repository.SurveyRepository#findVisibleByScopeAndStatus×1
@@ -164,7 +163,6 @@ com.mannschaft.app.ticket.repository.TicketPaymentRepository#findByTeamIdOrderBy
 com.mannschaft.app.timeline.repository.TimelinePostRepository#findPublicByOrganizationId×1
 com.mannschaft.app.timeline.repository.TimelinePostRepository#findPublicByTeamId×1
 com.mannschaft.app.todo.repository.TodoCommentRepository#findByTodoIdOrderByCreatedAtAsc×1
-com.mannschaft.app.todo.repository.TodoSharedMemoEntryRepository#findByTodoIdOrderByCreatedAtAsc×1
 com.mannschaft.app.tournament.repository.SystemTournamentPresetRepository#findAllByOrderBySortOrderAsc×1
 com.mannschaft.app.tournament.repository.SystemTournamentPresetRepository#findBySportCategoryOrderBySortOrderAsc×1
 com.mannschaft.app.tournament.repository.TournamentIndividualRankingRepository#findByTournamentIdAndStatKeyOrderByRankAsc×1

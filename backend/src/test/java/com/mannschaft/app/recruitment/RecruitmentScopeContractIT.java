@@ -1,5 +1,10 @@
 package com.mannschaft.app.recruitment;
 
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.context.transaction.AfterTransaction;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -114,6 +119,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("recruitment 兄弟EP 認可回帰固定（裏目付C・AC-R7）")
 class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
+
+    @Autowired
+    private PlatformTransactionManager lifecycleTransactionManager;
+    private final java.util.Map<Long, String> committedLifecycleTeams = new java.util.LinkedHashMap<>();
+    private final java.util.Map<Long, String> committedLifecycleOrganizations = new java.util.LinkedHashMap<>();
+
 
     /** 実在しないリソース ID（実在オラクルの対照）。 */
     private static final long ABSENT_ID = 999_999_999L;
@@ -256,7 +267,7 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("1. PATCH /recruitment-listings/{listingId}/participants/{participantId}/attend（出席チェック）")
-    class MarkAttended {
+    class MarkAttended extends CommittedParentCleanup {
 
         /** AC-R7: 別募集の participantId を自募集の URL に差し込むと 404（{@code findByIdAndListingId} が空に畳み込む）。 */
         @Test
@@ -360,7 +371,7 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("2. POST /recruitment-listings/{listingId}/participants/{participantId}/confirm（申込確定）")
-    class ConfirmApplication {
+    class ConfirmApplication extends CommittedParentCleanup {
 
         /**
          * AC-R7: 別募集の participantId を差し込んでも越境書き込みは成立しない。
@@ -454,7 +465,7 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("3. RecruitmentMoneyFacade のペナルティ手動解除")
-    class LiftPenalty {
+    class LiftPenalty extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-R7/W4: 正当ADMINが別スコープのpenaltyIdを差し込むと不在と同じエラー")
@@ -549,7 +560,7 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("4. POST /teams/{teamId}/recruitment-subcategories/{subcategoryId}/archive（サブカテゴリ削除）")
-    class ArchiveSubcategory {
+    class ArchiveSubcategory extends CommittedParentCleanup {
 
         /** AC-R7: 別チームの subcategoryId を自チーム URL に差し込むと 404（スコープ済みクエリで遮断・存在秘匿）。 */
         @Test
@@ -639,7 +650,7 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("5. POST /teams/{teamId}/recruitment-listings/from-template（テンプレートから作成）")
-    class CreateFromTemplate {
+    class CreateFromTemplate extends CommittedParentCleanup {
 
         /**
          * AC-R7/W5（C3）: 別チームの templateId を自チーム URL で使おうとすると、不在と完全一致の 404
@@ -740,7 +751,7 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("6. GET /teams/{teamId}/recruitment-subcategories（認可根治 Wave7）")
-    class ListSubcategories {
+    class ListSubcategories extends CommittedParentCleanup {
 
         /**
          * 認可根治戦役 Wave7: 兄弟の {@code RecruitmentSubcategoryService#create}/{@code archive}
@@ -773,7 +784,7 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("7. ロットA追加404: template / penalty")
-    class LotAAdditionalNotFound {
+    class LotAAdditionalNotFound extends CommittedParentCleanup {
 
         @Test
         @DisplayName("TEMPLATE_NOT_FOUND(RECRUITMENT_313): 不在templateIdの取得は404")
@@ -932,15 +943,60 @@ class RecruitmentScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('rcrts-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        return committedLifecycleFixture().execute(status -> {
+            em.createNativeQuery(
+                            "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
+                                    + "created_at, updated_at) "
+                                    + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
+                                    + "CONCAT('rcrts-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
+                    .setParameter("name", name)
+                    .executeUpdate();
+            Long id = ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
+                    .setParameter("name", name)
+                    .getSingleResult()).longValue();
+            String slug = (String) em.createNativeQuery("SELECT slug FROM teams WHERE id = :id")
+                    .setParameter("id", id).getSingleResult();
+            committedLifecycleTeams.put(id, slug);
+            return id;
+        });
     }
+    /** 親だけを独立commitし、利用者・募集・参加行は既存テストTXのrollbackに任せる。 */
+    private TransactionTemplate committedLifecycleFixture() {
+        TransactionTemplate template = new TransactionTemplate(lifecycleTransactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return template;
+    }
+
+    /** Nestedでも業務TXのrollback後にだけ、所有を確認した親を片付ける。 */
+    abstract class CommittedParentCleanup {
+        @AfterTransaction
+        void cleanParentsAfterNestedRollback() {
+            RecruitmentScopeContractIT.this.cleanCommittedLifecycleParents();
+        }
+    }
+
+    @AfterTransaction
+    void cleanCommittedLifecycleParents() {
+        committedLifecycleFixture().executeWithoutResult(status -> {
+            for (var entry : committedLifecycleTeams.entrySet()) {
+                long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).getSingleResult()).longValue();
+                assertThat(owned).as("この試験がcommitした親のIDとslugが一致する").isEqualTo(1L);
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", entry.getKey());
+                em.createNativeQuery("DELETE FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).executeUpdate();
+            }
+            for (var entry : committedLifecycleOrganizations.entrySet()) {
+                long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM organizations WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).getSingleResult()).longValue();
+                assertThat(owned).as("この試験がcommitした親のIDとslugが一致する").isEqualTo(1L);
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "ORGANIZATION", entry.getKey());
+                em.createNativeQuery("DELETE FROM organizations WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).executeUpdate();
+            }
+        });
+        committedLifecycleTeams.clear();
+        committedLifecycleOrganizations.clear();
+    }
+
 }

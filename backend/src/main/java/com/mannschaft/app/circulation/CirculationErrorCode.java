@@ -85,7 +85,23 @@ public enum CirculationErrorCode implements ErrorCode {
      * <p>押印される受信者行の所有者の有効な印鑑でないとき（他人の印鑑・存在しない ID・論理削除済み）に、
      * 区別せず同じ応答で拒否する（存在のオラクルを作らないため）。</p>
      */
-    INVALID_SEAL("CIRCULATION_023", "押印に使える印鑑ではありません", Severity.WARN);
+    INVALID_SEAL("CIRCULATION_023", "押印に使える印鑑ではありません", Severity.WARN),
+
+    /** 1回覧の添付が10件を超える（400）。CMP-261227-0758。 */
+    ATTACHMENT_LIMIT_EXCEEDED("CIRCULATION_024", "添付できるファイルは1つの回覧につき10件までです", Severity.WARN),
+
+    /** 添付1件が20MBを超える（413）。CMP-261227-0758。 */
+    ATTACHMENT_SIZE_EXCEEDED("CIRCULATION_025", "添付ファイルは1件20MBまでです", Severity.WARN),
+
+    /** 1回覧の添付の合計が50MBを超える（413）。CMP-261227-0758。 */
+    ATTACHMENT_TOTAL_SIZE_EXCEEDED("CIRCULATION_026", "添付ファイルの合計は1つの回覧につき50MBまでです", Severity.WARN),
+
+    /** 許可していない形式の添付（400）。CMP-261227-0758。 */
+    ATTACHMENT_INVALID_CONTENT_TYPE("CIRCULATION_027", "この形式のファイルは添付できません", Severity.WARN),
+
+    /** アップロードされた実体が無い、または大きさ・形式が申告と違う（400）。CMP-261227-0758。 */
+    ATTACHMENT_OBJECT_MISMATCH("CIRCULATION_028",
+            "アップロードされたファイルを確認できませんでした。もう一度アップロードしてください", Severity.WARN);
 
     private final String code;
     private final String message;

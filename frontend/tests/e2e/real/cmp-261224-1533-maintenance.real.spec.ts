@@ -8,6 +8,7 @@
  *   - 作成と削除の承諾をダブルクリックしても、要求は1回しか飛ばない
  *   - スマートフォンの幅で、日時欄が縦に並んで値が切れず、一覧のボタンなどが折れない
  *   - 一覧が6言語とも、PC とスマートフォンの幅でモード名を1行に収め、PC の幅でタイトル列が潰れない
+ *   - モードの選択肢に説明が付き、説明が長い言語でも選択肢の枠が欄からはみ出さない
  *   - 入力が足りないと送られず、欄のそばに理由が出る
  *   - ロール横断: 一般ユーザー・チーム ADMIN・未ログインは URL 直打ちで入れない
  *
@@ -29,8 +30,14 @@ test.setTimeout(300_000)
 const PATH = '/api/v1/system-admin/maintenance-schedules'
 const API = `${BE}${PATH}`
 const RUN = `cmp1533-${Date.now().toString(36)}`
-const STARTS_AT = '2099-01-01T10:15'
-const ENDS_AT = '2099-01-01T12:45'
+const STARTS_AT = '2099-02-01T10:15'
+const ENDS_AT = '2099-02-01T12:45'
+/** 期間が重なる予定は登録できない（ADMIN_012）ので、2つのモードを並べるときは続きの時間にする。 */
+const PERIODS = {
+  READ_ONLY: { startsAt: STARTS_AT, endsAt: ENDS_AT },
+  MAINTENANCE: { startsAt: ENDS_AT, endsAt: '2099-02-01T14:45' },
+}
+const MODES = ['READ_ONLY', 'MAINTENANCE'] as const
 
 type Schedule = { id: number; title: string; mode: string; status: string; startsAt: string; endsAt: string }
 
@@ -86,17 +93,24 @@ test('SYSTEM_ADMIN: 予定を画面から作成・編集・削除できる', asy
 
     // 作成: 読み取り専用は選び、完全メンテナンスは初期値のまま送る
     const created = { READ_ONLY: `${RUN}-ro`, MAINTENANCE: `${RUN}-full` }
-    for (const [mode, title] of Object.entries(created)) {
+    for (const mode of MODES) {
+      const title = created[mode]
       const dialog = await openCreate(page)
       await expect(dialog.locator('.p-select')).toContainText(ja.mode_maintenance!)
       if (mode === 'READ_ONLY') {
         await dialog.locator('.p-select').click()
-        await expect(page.getByRole('option')).toHaveText([ja.mode_read_only!, ja.mode_maintenance!])
+        // 選択肢ごとに、利用者に何が起きるかの説明が付く
+        await expect(page.getByRole('option')).toHaveText([
+          `${ja.mode_read_only}${ja.mode_read_only_description}`,
+          `${ja.mode_maintenance}${ja.mode_maintenance_description}`,
+        ])
+        await shot(page, info, 'mode-options')
         await page.getByRole('option', { name: ja.mode_read_only!, exact: true }).click()
+        await expect(dialog.getByText(ja.mode_read_only_description!, { exact: true })).toBeVisible()
       }
       await dialog.getByLabel(ja.field_title!, { exact: true }).fill(title)
-      await dialog.getByLabel(ja.field_starts_at!, { exact: true }).fill(STARTS_AT)
-      await dialog.getByLabel(ja.field_ends_at!, { exact: true }).fill(ENDS_AT)
+      await dialog.getByLabel(ja.field_starts_at!, { exact: true }).fill(PERIODS[mode].startsAt)
+      await dialog.getByLabel(ja.field_ends_at!, { exact: true }).fill(PERIODS[mode].endsAt)
       const [response] = await Promise.all([
         written(page, 'POST'),
         dialog.getByRole('button', { name: jaButton.create!, exact: true }).click(),
@@ -239,9 +253,9 @@ test('SYSTEM_ADMIN: 一覧は6言語とも、モード名が1行に収まり、P
   let current: Lang = 'ja'
   try {
     const title = `${RUN}-lines`
-    for (const mode of ['READ_ONLY', 'MAINTENANCE']) {
+    for (const mode of MODES) {
       const created = await page.request.post(API, {
-        data: { title, message: '', mode, startsAt: STARTS_AT, endsAt: ENDS_AT },
+        data: { title, message: '', mode, ...PERIODS[mode] },
       })
       expect(created.status()).toBe(201)
     }
@@ -290,6 +304,40 @@ test('SYSTEM_ADMIN: 一覧は6言語とも、モード名が1行に収まり、P
       await page.setViewportSize({ width: 1280, height: 720 })
       if (current !== 'ja') await switchLanguage(page, current, 'ja')
     }
+  }
+})
+
+test('SYSTEM_ADMIN: モードの説明が長い言語でも、選択肢の枠が欄からはみ出さない', async ({ page }) => {
+  await loginAsOperator(page)
+  let current: Lang = 'ja'
+  try {
+    for (const lang of ['es', 'de'] as const) {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await switchLanguage(page, current, lang)
+      current = lang
+      await open(page, '/admin/maintenance', lang)
+      const w = messages(lang, 'admin_platform').maintenance!
+      await page.getByRole('button', { name: w.create_new!, exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: w.dialog_create_title! })
+      await settled(dialog)
+      for (const [width, height] of [[1280, 800], [360, 800]] as const) {
+        await page.setViewportSize({ width, height })
+        await dialog.locator('.p-select').click()
+        const overlay = page.locator('.p-select-overlay')
+        await settled(overlay)
+        const field = (await dialog.locator('.p-select').boundingBox())!
+        const box = (await overlay.boundingBox())!
+        expect.soft(box.width, `${lang} ${width}px 選択肢の枠の幅`).toBeLessThanOrEqual(field.width + 1)
+        for (const option of await page.getByRole('option').all()) {
+          expect.soft(await option.evaluate((el) => el.scrollWidth - el.clientWidth), `${lang} ${width}px 切れ`).toBe(0)
+        }
+        await dialog.locator('.p-select').click()
+        await expect(overlay).toBeHidden()
+      }
+    }
+  } finally {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    if (current !== 'ja') await switchLanguage(page, current, 'ja')
   }
 })
 

@@ -25,7 +25,24 @@
 
 孤児 run と落ちたグループの後始末（CMP-261126-1645 (1)）: キューから外れたグループの run は `.github/workflows/merge-queue-sweep.yml` が取り消し、数分で終わる必須チェックが赤になったら同じグループの他の run も止める。merge queue 内の BE CI は shard が1つ落ちたら残りを止める（PR 時は最後まで流す）。
 
+一時ブランチの削除時（CMP-261231-1431）には、次の定期実行を待たずに同じ掃除をそのブランチに限定して行う。
+
+- 対象は `gh-readonly-queue/main/pr-<PR番号>-<40桁のSHA>` の削除イベント。該当する `merge_group` の待機中・実行中の run だけを調べる。PR 本体の run や別グループは対象外。
+- 正常にマージされても一時ブランチは消える。消失だけで止める対象は、マージに完了が必須の Backend CI、ER 図照合、OpenAPI 照合、台帳ゲートに限る。削除通知と通常の掃除の両方でこの制限を適用する。
+- `pr-light-checks.yml` では、必須の秘密情報スキャンが終わっても合成コミットの軽量検査が続くことがある。ブランチの消失だけではこの検査を取り消さない。必須チェックの失敗が確定したグループに対する従来の早期打ち切りは維持する。
+- GitHub API で一時ブランチの消失（HTTP 404）を確認してから取り消す。ブランチが再作成されている場合や、権限・通信などの理由で確認できない場合は止めない。
+- 削除イベントが届かない場合にも備え、従来の開始・完了時の確認と10分ごとの定期実行を残す。削除時の掃除はブランチごとに独立させ、通常の掃除の実行待ちを置き換えない。
+- 運用確認では Actions の `Merge Queue — Sweep` をイベント `delete` で絞り、削除時刻、取り消した run とその終了時刻、掃除自体の実行時間を確認する。正常なマージ後にも短い確認処理が発生する。
+
 必須チェック5本（Compile & Test / OpenAPI Drift Check / Task-List PR Gate / ER Diagram Drift Check / Secret Scan (gitleaks)）は `merge_group` イベントに対応済み。Secret Scan (gitleaks) は `.github/workflows/pr-light-checks.yml` のジョブ `secret-scan`（2026-12-16 に必須化。PR 軽量検査の他の検査は非必須のまま）。Task-List PR Gate の merge_group 経路は `.github/workflows/task-list-pr-gate-merge-group.yml`（合成コミットの `docs/task-list.md` 構造検査）。merge group の差分は「そのエントリ自身の変更」で判定する（先行エントリは各自の group で検証済み。失敗時は queue が再構築する）。
+
+## 差分の重複を調べるとき（queue 有効・無効共通）
+
+旧 `wait-merge.sh` は比較失敗を `overlap=[]` と誤認するため使わない（CMP-261108-1105）。
+
+1. 予約前に PR の head と比較対象（main など）の ref を `git fetch` し、取得した各コミットの SHA を GitHub 上の最新の SHA（PR は `headRefOid`）と照合する。
+2. 照合した SHA を固定して双方の変更パスを調べる。**差分取得と重複抽出の全工程が成功し、重複が 0 件のときだけ「重複なし」**と判定する。出力が空でも各コマンドの終了コードを確認する。
+3. 予約・投入・マージの直前に両 SHA を再確認する。取得・照合・比較・抽出の失敗や SHA の変化があれば、**auto-merge の予約・queue 投入・マージを止める**。原因を解消し、fetch からやり直す。
 
 ## 投入とマージ（queue 有効時）
 

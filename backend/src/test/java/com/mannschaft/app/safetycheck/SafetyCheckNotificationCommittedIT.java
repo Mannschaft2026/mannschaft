@@ -75,6 +75,8 @@ class SafetyCheckNotificationCommittedIT extends AbstractMySqlIntegrationTest {
     private EntityManager em;
 
     private SafetyCheckTestFixtures fixtures;
+    /** 2つ目のスコープを使うテストの、先に作った側（後始末用）。 */
+    private SafetyCheckTestFixtures firstFixtures;
     private final List<Long> templateIds = new ArrayList<>();
 
     @AfterEach
@@ -83,6 +85,9 @@ class SafetyCheckNotificationCommittedIT extends AbstractMySqlIntegrationTest {
         templateIds.forEach(id -> jdbcTemplate.update("DELETE FROM safety_check_templates WHERE id = ?", id));
         if (fixtures != null) {
             fixtures.deleteCommitted(jdbcTemplate);
+        }
+        if (firstFixtures != null) {
+            firstFixtures.deleteCommitted(jdbcTemplate);
         }
     }
 
@@ -217,6 +222,53 @@ class SafetyCheckNotificationCommittedIT extends AbstractMySqlIntegrationTest {
         awaitRecipients(id, "SAFETY_CHECK", fixtures.expectedTargets());
         assertThat(notifications(id, "SAFETY_CHECK"))
                 .allSatisfy(row -> assertThat(row.get("action_url")).isEqualTo(fixtures.expectedActionUrl(id)));
+    }
+
+    @Test
+    @DisplayName("B-1/B-2/B-3/B-5: 同名のチームと組織でも本文が種別で区別でき、名前100字・タイトル200字でも保存できる")
+    void 同名のチームと組織を本文で区別できる() throws Exception {
+        String name = "同".repeat(100);
+        String title = "題".repeat(200);
+        setUpFixtures(ScopeType.TEAM);
+        rename("teams", name);
+        Long teamCheck = trigger(title);
+        awaitRecipients(teamCheck, "SAFETY_CHECK", fixtures.expectedTargets());
+        remind(teamCheck);
+        awaitRecipients(teamCheck, "SAFETY_CHECK_REMINDER", fixtures.expectedTargets());
+        assertThat(bodyOf(teamCheck, "SAFETY_CHECK", fixtures.memberBId()))
+                .isEqualTo("チーム「" + name + "」の安否確認「" + title + "」が届きました。至急回答をお願いします。");
+        assertThat(bodyOf(teamCheck, "SAFETY_CHECK_REMINDER", fixtures.memberBId()))
+                .isEqualTo("チーム「" + name + "」の安否確認「" + title + "」に未回答です。至急回答をお願いします。");
+        assertThat(bodyOf(teamCheck, "SAFETY_CHECK", fixtures.memberAId()))
+                .startsWith("Team \"" + name + "\"").contains(title);
+
+        firstFixtures = fixtures;
+        setUpFixtures(ScopeType.ORGANIZATION);
+        rename("organizations", name);
+        Long orgCheck = trigger(title);
+        awaitRecipients(orgCheck, "SAFETY_CHECK", fixtures.expectedTargets());
+        remind(orgCheck);
+        awaitRecipients(orgCheck, "SAFETY_CHECK_REMINDER", fixtures.expectedTargets());
+        assertThat(bodyOf(orgCheck, "SAFETY_CHECK", fixtures.memberBId()))
+                .isEqualTo("組織「" + name + "」の安否確認「" + title + "」が届きました。至急回答をお願いします。");
+        assertThat(bodyOf(orgCheck, "SAFETY_CHECK_REMINDER", fixtures.memberBId()))
+                .isEqualTo("組織「" + name + "」の安否確認「" + title + "」に未回答です。至急回答をお願いします。");
+    }
+
+    private void rename(String table, String name) {
+        jdbcTemplate.update("UPDATE " + table + " SET name = ? WHERE id = ?", name, fixtures.scopeId());
+    }
+
+    private Long trigger(String title) throws Exception {
+        String body = call(fixtures.adminId(), post(BASE), Map.of(
+                "title", title, "scopeType", fixtures.scopeType().name(), "scopeId", fixtures.scopeId()), 201);
+        return objectMapper.readTree(body).path("data").path("id").asLong();
+    }
+
+    private String bodyOf(Long id, String type, Long userId) {
+        return notifications(id, type).stream()
+                .filter(row -> ((Number) row.get("user_id")).longValue() == userId)
+                .map(row -> (String) row.get("body")).findFirst().orElseThrow();
     }
 
     /**

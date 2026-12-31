@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ElectronicSeal } from '~/types/seal'
+import { sanitizeHtml } from '~/utils/sanitizeHtml'
 
 const visible = defineModel<boolean>('visible', { required: true })
 
@@ -98,9 +99,9 @@ function onSubmit() {
         >
           <template #option="{ option }">
             <div class="flex items-center gap-3">
-              <!-- svgData は内部で生成された静的 SVG（外部入力を含まないため XSS リスクなし） -->
+              <!-- svgData は印影の描画に要る要素だけを通す -->
               <!-- eslint-disable-next-line vue/no-v-html -->
-              <div class="size-8 shrink-0" v-html="option.svgData" />
+              <div class="size-8 shrink-0" v-html="sanitizeHtml(option.svgData, { allowSvg: true })" />
               <span>{{ option.displayText }}</span>
             </div>
           </template>

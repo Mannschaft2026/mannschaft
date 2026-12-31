@@ -99,6 +99,9 @@
     "vue-tsc": "3.3.14"
   },
   "overrides": {
+    "@intlify/unplugin-vue-i18n@11.2.8": {
+      "@rollup/pluginutils": "5.5.1"
+    },
     "brace-expansion": "^5.0.12",
     "cac": "^6.7.14",
     "devalue": "^5.9.4",
@@ -116,11 +119,11 @@
     "sharp": "^0.35.5",
     "shell-quote": "^1.11.0",
     "@redocly/openapi-core": {
-      "js-yaml": "^4.3.2"
+      "js-yaml": "^4.3.3"
     },
     "fast-uri": "^3.1.8",
     "tar": "7.5.21",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
     "postcss-selector-parser": "^7.1.6",
     "@nuxt/devtools": "3.4.1",
     "@simple-git/argv-parser": "2.0.1",

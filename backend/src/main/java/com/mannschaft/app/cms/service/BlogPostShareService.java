@@ -4,6 +4,7 @@ import com.mannschaft.app.cms.CmsErrorCode;
 import com.mannschaft.app.cms.CmsMapper;
 import com.mannschaft.app.cms.PostStatus;
 import com.mannschaft.app.cms.dto.BlogPreviewTokenResponse;
+import com.mannschaft.app.cms.dto.BlogPreviewTokenRevokeResponse;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.common.AccessControlService;
@@ -83,24 +84,35 @@ public class BlogPostShareService {
         LocalDateTime expiresAt = LocalDateTime.now(wallClock).plusHours(PREVIEW_TOKEN_TTL_HOURS);
         entity.issuePreviewToken(issued.hash(), expiresAt);
         postRepository.save(entity);
+        // flush して、加算後の version を返す（編集画面が次の保存へ送る version になる。CMP-261230-1201）
+        postRepository.flush();
         log.info("プレビュートークン発行: postId={}", id);
         return new BlogPreviewTokenResponse(
                 id,
                 issued.plaintext(),
                 appBaseUrl + PREVIEW_PAGE_PATH + issued.plaintext(),
-                expiresAt.atZone(wallClock.getZone()).toOffsetDateTime());
+                expiresAt.atZone(wallClock.getZone()).toOffsetDateTime(),
+                entity.getVersion());
     }
 
     /**
      * プレビュートークンを無効化する。
+     *
+     * <p>有効なリンクが無くても version を必ず 1 進める（PUT・リビジョン復元と同じ）。進めないと、間に他者の更新が
+     * 1 回入ったときの応答が「読込時 + 1」になり、編集画面が自分の操作の結果と取り違えて他者の更新を上書きする
+     * （CMP-261230-1201）。</p>
      */
     @Transactional
-    public void revokePreviewToken(Long id, Long userId) {
+    public BlogPreviewTokenRevokeResponse revokePreviewToken(Long id, Long userId) {
         BlogPostEntity entity = findPostOrThrow(id);
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
         entity.clearPreviewToken();
+        entity.forceVersionIncrement();
         postRepository.save(entity);
+        // flush して、加算後の version を返す（編集画面が次の保存へ送る version になる）
+        postRepository.flush();
         log.info("プレビュートークン無効化: postId={}", id);
+        return new BlogPreviewTokenRevokeResponse(id, entity.getVersion());
     }
 
     /**

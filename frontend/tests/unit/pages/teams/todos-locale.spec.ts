@@ -43,6 +43,7 @@ const pick = vi.hoisted(() => (names: string[]) => Object.fromEntries(names.map(
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 's', todoId: '1' }, query: {}, path: '/' }))
 mockNuxtImport('useRouter', () => () => ({ push: vi.fn(), back: vi.fn() }))
 mockNuxtImport('useNotification', () => () => notify)
+mockNuxtImport('useErrorReport', () => () => ({ captureQuiet: vi.fn() }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn(), getFieldErrors: () => ({}) }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: ref(true), isAdminOrDeputy: ref(true), isMember: ref(true), loadPermissions: vi.fn() }))
 mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
@@ -51,8 +52,8 @@ mockNuxtImport('useAuthStore', () => () => ({ currentUser: { id: 1 } }))
 mockNuxtImport('useUndoToast', () => () => ({ showUndoToast: vi.fn() }))
 mockNuxtImport('useConfirm', () => () => ({ require: vi.fn(), close: vi.fn() }))
 mockNuxtImport('useHolidays', () => () => ({ getHoliday: () => null }))
-mockNuxtImport('useTeamStore', () => () => ({ myTeams: [{ id: 't1', name: 'Reds' }], fetchMyTeams: vi.fn() }))
-mockNuxtImport('useOrganizationStore', () => () => ({ myOrganizations: [{ id: 'o1', name: 'Club' }], fetchMyOrganizations: vi.fn() }))
+mockNuxtImport('useTeamStore', () => () => ({ myTeams: [{ id: 't1', slug: 'reds', name: 'Reds' }], fetchMyTeams: vi.fn() }))
+mockNuxtImport('useOrganizationStore', () => () => ({ myOrganizations: [{ id: 'o1', slug: 'club', name: 'Club' }], fetchMyOrganizations: vi.fn() }))
 mockNuxtImport('useTodoGantt', () => () => pick(['getPersonalGanttTodos', 'getGanttTodos']))
 mockNuxtImport('useTodoProgress', () => () => pick(['updateProgress', 'updateProgressMode']))
 mockNuxtImport('useTodoMemo', () => () => pick(['getSharedMemos']))
@@ -185,7 +186,7 @@ describe.each(locales)('TODO（%s）', (locale) => {
 
   it('一覧の列見出し・絞り込み・優先度', async () => {
     api.listTodos!.mockResolvedValue({ data: [...PRIORITIES, 'NEW_CODE'].map((priority, i) => my(i + 1, { priority, schedule: { dueDate: '2026-12-26' } })), meta: { total: 5 } })
-    const { wrapper } = await render(TodoListTable, locale, { ...SCOPE, canEdit: true, canDelete: true })
+    const { wrapper } = await render(TodoListTable, locale, { ...SCOPE, isAdminOrDeputy: true, canDelete: true })
     expect(attr(wrapper, 'column')).toEqual([...['title', 'status', 'priority', 'dueDate'].map(k => c(`todo.field.${k}`)), p('actions')])
     expect(options(wrapper, 0)).toEqual([[p('filter_all'), ''], ...STATUSES.map(v => [p(`status.${v}`), v])])
     expect(options(wrapper, 1)).toEqual([[p('filter_all_priority'), ''], ...priorities])
@@ -195,7 +196,7 @@ describe.each(locales)('TODO（%s）', (locale) => {
 
   it('一覧の状態変更と一括変更の通知', async () => {
     api.listTodos!.mockResolvedValue({ data: [my(1)], meta: { total: 1 } })
-    const { wrapper } = await render(TodoListTable, locale, { ...SCOPE, canEdit: true, canDelete: true })
+    const { wrapper } = await render(TodoListTable, locale, { ...SCOPE, isAdminOrDeputy: true, canDelete: true })
     const table = wrapper.vm as unknown as { changeStatus: (id: number, s: string) => Promise<void> }
     await table.changeStatus(1, 'COMPLETED')
     expect(last('success')).toBe(p('notice.status_changed'))
@@ -301,9 +302,16 @@ describe.each(locales)('TODO（%s）', (locale) => {
   })
 
   it('共有メモの日時', async () => {
-    api.getSharedMemos!.mockResolvedValue({ data: [{ id: 1, memo: 'M', userDisplayName: 'N', createdAt: '2026-12-26T00:05:00Z', quotedEntryId: null }], meta: { page: 0, totalPages: 1 } })
+    api.getSharedMemos!.mockResolvedValue({ data: [{ id: 1, memo: 'M', userDisplayName: 'N', createdAt: '2026-12-26T00:05:00Z', quotedEntryId: null, editable: true, ownMemo: true }], meta: { page: 0, totalPages: 1 } })
     const { wrapper } = await render(TodoSharedMemo, locale, { ...SCOPE, todoId: 1 })
     expect(wrapper.text()).toContain({ ja: '12月26日 09:05', en: 'Dec 26 09:05', zh: '12月26日 09:05', ko: '12월 26일 09:05', es: '26 dic 09:05', de: '26. Dez. 09:05' }[locale])
+  })
+
+  it('AC-15: 取得・保存の失敗の文言がこの言語で入っている', () => {
+    for (const key of ['notice.refresh_failed', 'memo.save_failed', 'memo.leave_save_failed', 'memo.hidden_save_failed', 'memo.refresh_failed', 'gantt.scopes_failed']) {
+      expect(p(key).trim()).not.toBe('')
+      if (locale !== 'ja') expect(p(key)).not.toBe(text('ja', `todo_page.${key}`))
+    }
   })
 
   it('マイTODOのリスト', async () => {
@@ -320,6 +328,10 @@ describe.each(locales)('TODO（%s）', (locale) => {
     ;[p('scope.personal'), p('scope.team'), p('scope.organization'), 'Reds'].forEach((name, i) => expect(cards[i]).toContain(name))
     ;['URGENT', 'HIGH', 'MEDIUM'].forEach((v, i) => expect(cards[i]).toContain(c(`todo.priorityValue.${v}`)))
     expect(cards[3]).toContain('NEW_CODE')
+    // 削除できるのは個人の TODO（1・5・6）だけ
+    const deletes = wrapper.findAll('[data-testid^="todo-delete-"]')
+    expect(deletes.map(b => b.attributes('data-testid'))).toEqual([1, 5, 6].map(id => `todo-delete-${id}`))
+    for (const button of deletes) expect(button.attributes('aria-label')).toBe(c('todo.list.deleteAriaLabel'))
     assertClean(wrapper, locale)
   })
 
@@ -337,6 +349,9 @@ describe.each(locales)('TODO（%s）', (locale) => {
     await flushPromises()
     expect(wrapper.text()).toContain({ ja: '2026年12月', en: 'December 2026', zh: '2026年12月', ko: '2026년 12월', es: 'diciembre de 2026', de: 'Dezember 2026' }[locale])
     expect(options(wrapper)).toEqual([[p('scope.personal'), 'personal'], ['Reds', 'team:t1'], ['Club', 'org:o1']])
+    api.getGanttTodos!.mockResolvedValue({ data: [] })
+    await setModel(wrapper, 'Select', 'team:t1')
+    expect(api.getGanttTodos).toHaveBeenCalledWith('team', 'reds', '2026-12-01', '2026-12-31')
     assertClean(wrapper, locale)
   })
 
@@ -347,13 +362,11 @@ describe.each(locales)('TODO（%s）', (locale) => {
     api.changeTodoStatusById!.mockRejectedValue(new Error('x'))
     await list.changeStatus(my(1) as unknown as MyTodo, 'COMPLETED')
     expect(last('error')).toBe(p('notice.status_update_failed'))
-    await list.deleteTodo(my(2, { scopeType: 'TEAM', scopeId: 't1' }) as unknown as MyTodo)
-    expect(last('error')).toBe(p('notice.delete_from_detail'))
   })
 })
 
 it('表示中に言語を切り替えると、選択肢と区分名も変わる', async () => {
-  const table = await render(TodoListTable, 'ja', { ...SCOPE, canEdit: true, canDelete: true })
+  const table = await render(TodoListTable, 'ja', { ...SCOPE, isAdminOrDeputy: true, canDelete: true })
   const form = await render(TodoForm, 'ja', { ...SCOPE, visible: true })
   const mine = await render(MyTodos, 'ja')
   for (const { i18n } of [table, form, mine]) (i18n.global.locale as unknown as Ref<string>).value = 'de'
@@ -408,7 +421,12 @@ it('日本語の文言は変更前と同じ', () => {
     'notice.status_change_failed': 'ステータス変更に失敗しました',
     'notice.status_update_failed': 'ステータスの更新に失敗しました',
     'notice.bulk_failed': '一括変更に失敗しました',
-    'notice.delete_from_detail': 'チーム・組織TODOの削除はTODO詳細画面から行ってください',
+    'notice.refresh_failed': '最新のTODO一覧の再取得に失敗しました',
+    'memo.save_failed': '保存できませんでした。入力した内容はこの欄に残っています。',
+    'memo.leave_save_failed': '個人メモを保存できませんでした。最後に入力した内容は保存されていません。',
+    'memo.hidden_save_failed': '個人メモを保存できませんでした。入力した内容は「個人メモ」タブに残っています。',
+    'memo.refresh_failed': '最新の共有メモを取得できませんでした',
+    'gantt.scopes_failed': '所属チーム・組織の一覧を取得できませんでした',
     'comment.title': 'コメント',
     'comment.empty': 'コメントはまだありません',
     'comment.placeholder': 'コメントを入力...',

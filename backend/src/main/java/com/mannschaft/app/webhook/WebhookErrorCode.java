@@ -14,8 +14,8 @@ public enum WebhookErrorCode implements ErrorCode {
     /** Webhookエンドポイントが見つかりません（404） */
     WEBHOOK_001("WEBHOOK_001", "Webhookエンドポイントが見つかりません", Severity.WARN),
 
-    /** URLはHTTPSである必要があります */
-    WEBHOOK_002("WEBHOOK_002", "URLはHTTPSである必要があります", Severity.WARN),
+    /** 宛先の URL が HTTPS でない、または送信できる形式でない（400） */
+    WEBHOOK_002("WEBHOOK_002", "URLの形式が正しくありません。https:// で始まる有効なURLを指定してください", Severity.WARN),
 
     /** プライベートIPアドレスへの接続は許可されていません（SSRF防止） */
     WEBHOOK_003("WEBHOOK_003", "プライベートIPアドレスへの接続は許可されていません", Severity.WARN),
@@ -59,7 +59,7 @@ public enum WebhookErrorCode implements ErrorCode {
     /** APIキーの有効期限が切れています（認証失敗のため401） */
     WEBHOOK_011("WEBHOOK_011", "APIキーの有効期限が切れています", Severity.WARN),
 
-    /** レートリミットを超過しました */
+    /** レートリミットを超過しました（429） */
     WEBHOOK_012("WEBHOOK_012", "レートリミットを超過しました", Severity.WARN),
 
     /** 管理系CRUDで対象の Incoming トークンが存在しない（404） */
@@ -69,7 +69,19 @@ public enum WebhookErrorCode implements ErrorCode {
     WEBHOOK_014("WEBHOOK_014", "APIキーが見つかりません", Severity.WARN),
 
     /** 送信 Webhook の宛先ホスト名を解決できない（400） */
-    WEBHOOK_015("WEBHOOK_015", "宛先のホスト名を解決できません", Severity.WARN);
+    WEBHOOK_015("WEBHOOK_015", "宛先のホスト名を解決できません", Severity.WARN),
+
+    /** 購読に指定できない通知の種別（廃止した種別・scope と接頭辞が違う種別・未知の値）（400） */
+    WEBHOOK_016("WEBHOOK_016", "指定できない通知の種別が含まれています", Severity.WARN),
+
+    /** 失敗（FAILED）以外の配信ログを手動で再送しようとした（409） */
+    WEBHOOK_017("WEBHOOK_017", "再送できるのは失敗した配信だけです", Severity.WARN),
+
+    /** 無効または削除済みの宛先へ手動で再送しようとした（409） */
+    WEBHOOK_018("WEBHOOK_018", "無効または削除済みの宛先には再送できません", Severity.WARN),
+
+    /** API キーの有効期限に過去の日付を指定した（400） */
+    WEBHOOK_019("WEBHOOK_019", "有効期限には今日以降の日付を指定してください", Severity.WARN);
 
     private final String code;
     private final String message;

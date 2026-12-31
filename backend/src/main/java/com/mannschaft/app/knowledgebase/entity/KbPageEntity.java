@@ -71,7 +71,8 @@ public class KbPageEntity extends BaseEntity {
     @Builder.Default
     private PageStatus status = PageStatus.DRAFT;
 
-    @Column(nullable = false)
+    /** 閲覧数。加算は KbPageRepository#incrementViewCount だけが行い、内容の保存では古い値を書き戻さない。 */
+    @Column(nullable = false, updatable = false)
     @Builder.Default
     private Integer viewCount = 0;
 
@@ -93,23 +94,24 @@ public class KbPageEntity extends BaseEntity {
     }
 
     /**
-     * 閲覧数を1増加させる。
-     */
-    public void incrementViewCount() {
-        this.viewCount = this.viewCount + 1;
-    }
-
-    /**
      * ページ内容を更新する（toBuilder → UPDATE 化バグを防ぐドメインメソッド）。
+     * null は変更なし。本文・アイコンは空文字で空にする。
      * 呼び出し前に旧値をローカル変数へ捕捉し、比較・監査ログに使用すること。
      */
     public void applyUpdate(String title, String body, String icon,
                             PageAccessLevel accessLevel, Long lastEditedBy) {
         if (title != null) this.title = title;
         if (body != null) this.body = body;
-        if (icon != null) this.icon = icon;
+        if (icon != null) this.icon = icon.isEmpty() ? null : icon;
         if (accessLevel != null) this.accessLevel = accessLevel;
         if (lastEditedBy != null) this.lastEditedBy = lastEditedBy;
+    }
+
+    /** リビジョンの内容へ戻す。本文なしの版なら本文も空に戻す（{@link #applyUpdate} と違い null を「変更なし」と扱わない）。 */
+    public void applyRevision(String title, String body, Long lastEditedBy) {
+        this.title = title;
+        this.body = body;
+        this.lastEditedBy = lastEditedBy;
     }
 
     /**

@@ -291,7 +291,7 @@ describe('BaseSidebar の取得状態', () => {
     expect(apiMock).toHaveBeenCalledWith('/api/v1/teams/team-a/me/permissions')
   })
 
-  it.each([null, 'SUPPORTER', 'GUEST', 'SYSTEM_ADMIN'])('メンバーでない roleName=%s はモジュールAPIを呼ばず、メニューもエラー面も出さない（戦役Z-A PR5）', async (role) => {
+  it.each([null, 'GUEST', 'SYSTEM_ADMIN'])('メンバーでもサポーターでもない roleName=%s はモジュールAPIを呼ばず、メニューもエラー面も出さない（戦役Z-A PR5）', async (role) => {
     apiMock.mockImplementation((url: string) => url.endsWith('/me/permissions')
       ? Promise.resolve(permissions(role as unknown as string))
       : Promise.reject(Object.assign(new Error('membership required'), { statusCode: 403 })))
@@ -302,6 +302,19 @@ describe('BaseSidebar の取得状態', () => {
     expect(wrapper.findComponent({ name: 'DashboardErrorState' }).exists()).toBe(false)
     expect(apiMock).toHaveBeenCalledWith('/api/v1/teams/team-a/me/permissions')
     expect(apiMock).not.toHaveBeenCalledWith('/api/v1/teams/team-a/modules')
+  })
+
+  // CMP-261226-0029: SUPPORTER は安否確認（supporterAccess）だけの例外。モジュールは取得し、取得失敗は再試行できるエラー面へ送る。
+  it('SUPPORTER はモジュールAPIを呼び、取得失敗はエラー面を表示する（安否確認の例外）', async () => {
+    apiMock.mockImplementation((url: string) => url.endsWith('/me/permissions')
+      ? Promise.resolve(permissions('SUPPORTER'))
+      : Promise.reject(Object.assign(new Error('membership required'), { statusCode: 403 })))
+    const wrapper = await mountSidebar()
+    await flushPromises()
+
+    expect(wrapper.find('a[href="/teams/team-a/admin"]').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'DashboardErrorState' }).exists()).toBe(true)
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/teams/team-a/modules')
   })
 
   it('メンバー（MEMBER）のモジュール取得失敗はエラー面を表示する（回帰）', async () => {
@@ -356,7 +369,7 @@ describe('BaseSidebar の取得状態', () => {
     { role: 'ADMIN', enabled: false, visible: false },
     { role: 'MEMBER', enabled: false, visible: false },
     { role: 'SUPPORTER', enabled: true, visible: false },
-    // 戦役Z-A PR5: 旧応答 roleName=SYSTEM_ADMIN はメンバーでない人として扱う（SUPPORTER と同じく出さず、モジュールも取らない）
+    // 戦役Z-A PR5: 旧応答 roleName=SYSTEM_ADMIN はメンバーでない人として扱う（出さず、モジュールも取らない）
     { role: 'SYSTEM_ADMIN', enabled: false, visible: false },
     { role: 'SYSTEM_ADMIN', enabled: true, visible: false },
   ])('回覧導線: $role、circular=$enabled の表示は $visible', async ({ role, enabled, visible }) => {
@@ -435,7 +448,9 @@ describe('BaseSidebar の取得状態', () => {
     await flushPromises()
 
     expect(wrapper.find('a[href="/teams/team-a/admin"]').exists()).toBe(false)
-    if (role !== 'MEMBER') expect(wrapper.find('nav').exists()).toBe(false)
+    if (role === 'GUEST') expect(wrapper.find('nav').exists()).toBe(false)
+    // SUPPORTER には安否確認の例外でメニューの枠を出すが、許可していない項目は 1 つも出さない（CMP-261226-0029）
+    if (role === 'SUPPORTER') expect(wrapper.findAll('nav a')).toHaveLength(0)
   })
 
   it.each(['members', 'invites', 'permission-groups', 'modules'])('組織の%s項目は実際の子ルートへのリンクを描画する', async path => {

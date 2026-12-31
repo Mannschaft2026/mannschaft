@@ -1,0 +1,60 @@
+{
+  "createdAt": "2026-12-30T04:33:16.492224+00:00",
+  "owner": "own_history_real_followup_261230",
+  "phase": "CMP-260903-0653-cleaned-to-CMP-260903-0657-sequential-use",
+  "sourceHead": "1181398b169991e1c1656673b615b32f1a21799b",
+  "BE": "http://localhost:18083",
+  "FE": "http://localhost:13083",
+  "mysqlContainer": "cmp0653-real-261230-mysql",
+  "mysqlDatabase": "cmp0653_real_261230",
+  "mysqlPort": 13383,
+  "valkeyContainer": "cmp0653-real-261230-valkey",
+  "valkeyPort": 16383,
+  "featureFlags": {
+    "FEATURE_EXTENDED_SCOPE_ENABLED": false,
+    "FEATURE_SHIFT_AUTO_ASSIGN_ENABLED": false
+  },
+  "fresh0653Cleanup": {
+    "actors": [
+      20,
+      19,
+      18,
+      17,
+      16
+    ],
+    "scheduleIds": [
+      3
+    ],
+    "scopeFlagOriginal": false,
+    "flagRestored": true,
+    "publicFlagRestored": true,
+    "failures": []
+  },
+  "processes": {
+    "be": {
+      "sourceHead": "1181398b169991e1c1656673b615b32f1a21799b",
+      "scratch": "/var/tmp/mannschaft-verification-1000/run-Vf5V8r",
+      "pid": 2286687,
+      "start": "56427688",
+      "cwd": "/var/tmp/mannschaft-verification-1000/run-Vf5V8r/tree/backend",
+      "runnerReceipt": "/home/kenta/verification-evidence/cmp0653-real-261230/be-run1/receipt.json"
+    },
+    "fe": {
+      "sourceHead": "1181398b169991e1c1656673b615b32f1a21799b",
+      "scratch": "/var/tmp/mannschaft-verification-1000/run-GhoPzn",
+      "pid": 2284517,
+      "start": "56380654",
+      "cwd": "/var/tmp/mannschaft-verification-1000/run-GhoPzn/tree/frontend",
+      "runnerReceipt": "/home/kenta/verification-evidence/cmp0653-real-261230/fe-run1/receipt.json"
+    }
+  },
+  "health": {
+    "be": "UP",
+    "db": "UP",
+    "redis": "UP",
+    "feStatus": 200
+  },
+  "managerControls": "Root\u306e\u6307\u793a\u306b\u5f93\u3044owner\u3060\u3051\u304c\u6b63\u898f\u7ba1\u7406API\u3067\u5fc5\u8981flag\u3092\u4e00\u6642\u8a2d\u5b9a\u30fb\u5fa9\u5143\u3057\u3001\u6700\u7d42\u74b0\u5883\u89e3\u653e\u5f8c\u306brunner/\u5c02\u7528container\u3092\u64a4\u53bb\u3059\u308b",
+  "credentialsIncluded": false,
+  "recheckAt": "2026-12-30T05:15:00Z"
+}

@@ -44,8 +44,8 @@
       "status_change_failed": "상태를 변경하지 못했습니다",
       "status_update_failed": "상태를 업데이트하지 못했습니다",
       "bulk_failed": "일괄 변경하지 못했습니다",
-      "delete_from_detail": "팀·조직 TODO는 상세 화면에서 삭제해 주세요",
-      "created": "TODO를 만들었습니다"
+      "created": "TODO를 만들었습니다",
+      "refresh_failed": "최신 TODO 목록을 다시 불러오지 못했습니다"
     },
     "comment": {
       "title": "댓글",
@@ -59,6 +59,15 @@
     },
     "create_title": "TODO 만들기",
     "title_placeholder": "TODO 제목",
-    "filter_all_priority": "전체"
+    "filter_all_priority": "전체",
+    "memo": {
+      "save_failed": "저장하지 못했습니다. 입력한 내용은 이 칸에 남아 있습니다.",
+      "leave_save_failed": "개인 메모를 저장하지 못했습니다. 마지막으로 입력한 내용은 저장되지 않았습니다.",
+      "hidden_save_failed": "개인 메모를 저장하지 못했습니다. 입력한 내용은 개인 메모 탭에 남아 있습니다.",
+      "refresh_failed": "최신 공유 메모를 불러오지 못했습니다"
+    },
+    "gantt": {
+      "scopes_failed": "소속 팀·조직 목록을 불러오지 못했습니다"
+    }
   }
 }

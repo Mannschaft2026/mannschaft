@@ -21,6 +21,7 @@ HTTP|com.mannschaft.app.admin.controller.AdminPermissionGroupController|7|7
 HTTP|com.mannschaft.app.admin.controller.FeatureFlagController|0|1
 HTTP|com.mannschaft.app.admin.controller.FeedbackController|4|4
 HTTP|com.mannschaft.app.admin.controller.PublicFeatureFlagController|0|1
+HTTP|com.mannschaft.app.admin.controller.PublicMaintenanceStatusController|0|1
 HTTP|com.mannschaft.app.admin.controller.StorageMigrationAdminController|2|2
 HTTP|com.mannschaft.app.admin.controller.SystemAdminAnnouncementController|5|5
 HTTP|com.mannschaft.app.admin.controller.SystemAdminBatchController|3|4
@@ -32,6 +33,7 @@ HTTP|com.mannschaft.app.admin.controller.SystemAdminFeatureFlagController|0|2
 HTTP|com.mannschaft.app.admin.controller.SystemAdminFeedbackController|3|3
 HTTP|com.mannschaft.app.admin.controller.SystemAdminGdprPurgeController|0|5
 HTTP|com.mannschaft.app.admin.controller.SystemAdminMaintenanceController|7|7
+HTTP|com.mannschaft.app.admin.controller.SystemAdminMaintenanceModeController|0|2
 HTTP|com.mannschaft.app.admin.controller.SystemAdminNotificationStatsController|1|1
 HTTP|com.mannschaft.app.admin.controller.SystemAdminScopeForceUnarchiveController|1|1
 HTTP|com.mannschaft.app.admin.controller.SystemAdminSecurityScanController|1|1
@@ -91,7 +93,7 @@ HTTP|com.mannschaft.app.auth.controller.ParentalConsentController|9|9
 HTTP|com.mannschaft.app.auth.controller.PostalCodePolicyController|1|1
 HTTP|com.mannschaft.app.auth.controller.UserController|10|12
 HTTP|com.mannschaft.app.auth.controller.UserOAuthLinkController|2|2
-HTTP|com.mannschaft.app.billing.api.BillingCheckoutController|0|2
+HTTP|com.mannschaft.app.billing.api.BillingCheckoutController|0|4
 HTTP|com.mannschaft.app.billing.api.BillingContractCancelResumeController|0|2
 HTTP|com.mannschaft.app.billing.api.BillingContractController|0|9
 HTTP|com.mannschaft.app.billing.api.BillingCustomerPortalController|0|1
@@ -110,6 +112,7 @@ HTTP|com.mannschaft.app.billing.api.PublicBillingCatalogController|0|1
 HTTP|com.mannschaft.app.billing.api.SystemAdminBillingController|0|15
 HTTP|com.mannschaft.app.billing.beta.api.BetaPerkController|0|3
 HTTP|com.mannschaft.app.billing.beta.api.SystemAdminBetaPerkController|0|9
+HTTP|com.mannschaft.app.billing.campaign.DiscountCampaignAdminController|0|7
 HTTP|com.mannschaft.app.billing.tax.SystemAdminTaxCodeController|0|4
 HTTP|com.mannschaft.app.budget.controller.BudgetAllocationController|0|2
 HTTP|com.mannschaft.app.budget.controller.BudgetCategoryController|0|5
@@ -150,7 +153,7 @@ HTTP|com.mannschaft.app.chat.controller.ChatReactionController|2|2
 HTTP|com.mannschaft.app.chat.controller.ChatReadController|1|1
 HTTP|com.mannschaft.app.chat.controller.ChatUploadController|2|2
 HTTP|com.mannschaft.app.circulation.controller.CirculationAdminController|5|5
-HTTP|com.mannschaft.app.circulation.controller.CirculationAttachmentController|4|4
+HTTP|com.mannschaft.app.circulation.controller.CirculationAttachmentController|5|5
 HTTP|com.mannschaft.app.circulation.controller.CirculationCommentController|3|3
 HTTP|com.mannschaft.app.circulation.controller.CirculationExportController|2|2
 HTTP|com.mannschaft.app.circulation.controller.CirculationRecipientController|4|4
@@ -186,7 +189,7 @@ HTTP|com.mannschaft.app.contact.controller.ContactableMemberController|2|2
 HTTP|com.mannschaft.app.corkboard.controller.CorkboardCardController|0|6
 HTTP|com.mannschaft.app.corkboard.controller.CorkboardGroupController|0|5
 HTTP|com.mannschaft.app.corkboard.controller.CorkboardLookupController|0|1
-HTTP|com.mannschaft.app.corkboard.controller.MyCorkboardController|0|5
+HTTP|com.mannschaft.app.corkboard.controller.MyCorkboardController|0|6
 HTTP|com.mannschaft.app.corkboard.controller.MyPinnedCardsController|0|1
 HTTP|com.mannschaft.app.corkboard.controller.OrganizationCorkboardController|0|3
 HTTP|com.mannschaft.app.corkboard.controller.TeamCorkboardController|0|5
@@ -289,7 +292,7 @@ HTTP|com.mannschaft.app.gamification.controller.GamificationSettingController|0|
 HTTP|com.mannschaft.app.gdpr.controller.GdprController|0|4
 HTTP|com.mannschaft.app.inbox.controller.InboxController|14|14
 HTTP|com.mannschaft.app.incident.controller.IncidentCategoryController|0|4
-HTTP|com.mannschaft.app.incident.controller.IncidentController|0|9
+HTTP|com.mannschaft.app.incident.controller.IncidentController|0|10
 HTTP|com.mannschaft.app.incident.controller.MaintenanceScheduleController|0|5
 HTTP|com.mannschaft.app.incidentbanner.controller.SystemAdminIncidentBannerController|0|8
 HTTP|com.mannschaft.app.jobmatching.controller.JobApplicationController|0|7
@@ -303,6 +306,10 @@ HTTP|com.mannschaft.app.knowledgebase.controller.KbPageController|0|12
 HTTP|com.mannschaft.app.knowledgebase.controller.KbRevisionController|0|3
 HTTP|com.mannschaft.app.knowledgebase.controller.KbSearchController|0|2
 HTTP|com.mannschaft.app.knowledgebase.controller.KbTemplateController|0|4
+HTTP|com.mannschaft.app.knowledgebase.controller.OrganizationKbFavoriteController|0|3
+HTTP|com.mannschaft.app.knowledgebase.controller.OrganizationKbPageController|0|12
+HTTP|com.mannschaft.app.knowledgebase.controller.OrganizationKbRevisionController|0|3
+HTTP|com.mannschaft.app.knowledgebase.controller.OrganizationKbSearchController|0|1
 HTTP|com.mannschaft.app.landing.controller.PublicStatsController|1|1
 HTTP|com.mannschaft.app.line.controller.LineBotConfigController|0|12
 HTTP|com.mannschaft.app.line.controller.LineWebhookController|0|1
@@ -677,6 +684,8 @@ HTTP|com.mannschaft.app.succession.controller.DelinquencyEscalationController|0|
 HTTP|com.mannschaft.app.succession.controller.LegalFilingController|0|6
 HTTP|com.mannschaft.app.succession.controller.SuccessionCovenantController|0|5
 HTTP|com.mannschaft.app.succession.controller.UnsealRequestController|0|6
+HTTP|com.mannschaft.app.supportaccess.controller.MySupportAccessController|0|5
+HTTP|com.mannschaft.app.supportaccess.controller.SystemAdminSupportAccessController|0|7
 HTTP|com.mannschaft.app.survey.controller.SurveyController|12|12
 HTTP|com.mannschaft.app.survey.controller.SurveyQuestionController|2|2
 HTTP|com.mannschaft.app.survey.controller.SurveyResponseController|3|3
@@ -807,7 +816,7 @@ HTTP|com.mannschaft.app.weather.controller.WeatherController|2|2
 HTTP|com.mannschaft.app.webhook.controller.ApiKeyController|0|3
 HTTP|com.mannschaft.app.webhook.controller.IncomingWebhookController|0|4
 HTTP|com.mannschaft.app.webhook.controller.WebhookDeliveryController|0|2
-HTTP|com.mannschaft.app.webhook.controller.WebhookEndpointController|0|5
+HTTP|com.mannschaft.app.webhook.controller.WebhookEndpointController|0|6
 HTTP|com.mannschaft.app.workflow.controller.WorkflowApprovalController|0|1
 HTTP|com.mannschaft.app.workflow.controller.WorkflowCommentController|0|8
 HTTP|com.mannschaft.app.workflow.controller.WorkflowRequestController|0|7

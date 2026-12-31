@@ -1,5 +1,10 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.todo.policy.TodoAction;
+import com.mannschaft.app.todo.security.ViewableTodoScopes;
+import com.mannschaft.app.todo.security.TodoAccessGuard;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
@@ -9,11 +14,11 @@ import com.mannschaft.app.todo.TodoErrorCode;
 import com.mannschaft.app.todo.TodoPriority;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.TodoStatus;
+import com.mannschaft.app.todo.dto.TodoStatusTarget;
 import com.mannschaft.app.todo.dto.CreateTodoRequest;
 import com.mannschaft.app.todo.dto.PatchTodoRequest;
 import com.mannschaft.app.todo.dto.TodoResponse;
 import com.mannschaft.app.todo.dto.UpdateTodoRequest;
-import com.mannschaft.app.todo.entity.ProjectEntity;
 import com.mannschaft.app.todo.entity.ProjectMilestoneEntity;
 import com.mannschaft.app.todo.entity.TodoAssigneeEntity;
 import com.mannschaft.app.todo.entity.TodoEntity;
@@ -32,6 +37,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * TODOサービス。TODOのCRUD・取得・進捗管理を担当する。
@@ -45,15 +51,16 @@ import java.util.List;
 public class TodoService {
 
     private static final int MAX_BULK_SIZE = 50;
-    private static final int MAX_CHILD_SIZE = 50;
 
     private final TodoRepository todoRepository;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
     private final TodoAssigneeRepository assigneeRepository;
     private final ProjectRepository projectRepository;
     private final ProjectMilestoneRepository milestoneRepository;
     private final ProjectService projectService;
     private final TodoProgressService todoProgressService;
     private final TodoResponseConverter responseConverter;
+    private final TodoAccessGuard todoAccessGuard;
 
     /**
      * TODO一覧を取得する。
@@ -148,41 +155,19 @@ public class TodoService {
     @Transactional
     public ApiResponse<TodoResponse> createTodo(TodoScopeType scopeType, Long scopeId,
                                                  CreateTodoRequest request, Long userId) {
-        // 親TODO処理
-        Integer depth = 0;
-        Long parentId = request.getParentId();
-        if (parentId != null) {
-            // IDOR対策: スコープフィルタ付きで検索し、他スコープのID存在を推測させない
-            TodoEntity parent = todoRepository.findByIdAndDeletedAtIsNull(parentId)
-                    .filter(p -> p.getScopeType() == scopeType && p.getScopeId().equals(scopeId))
-                    .orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
-
-            // 深度チェック（最大3階層: depth 0,1,2）
-            if (parent.getDepth() >= 2) {
-                throw new BusinessException(TodoErrorCode.MAX_DEPTH_EXCEEDED);
-            }
-
-            // プロジェクト一致チェック
-            if (!java.util.Objects.equals(parent.getProjectId(), request.getProjectId())) {
-                throw new BusinessException(TodoErrorCode.SCOPE_MISMATCH);
-            }
-
-            // 子TODO上限チェック
-            long childCount = todoRepository.countByParentIdAndDeletedAtIsNull(parentId);
-            if (childCount >= MAX_CHILD_SIZE) {
-                throw new BusinessException(TodoErrorCode.CHILD_LIMIT_EXCEEDED);
-            }
-
-            depth = parent.getDepth() + 1;
-        }
-
-        // プロジェクト整合性チェック
+        TodoMutationScope mutationScope = request.getMutationScope();
+        lockMutationScope(mutationScope);
+        requireSameMutationScope(scopeType, scopeId, mutationScope);
+        // 担当者に指定できるのは、そのスコープの所属者（個人の TODO は本人）だけ
+        List<Long> assigneeIds = request.getAssigneeIds() != null ? request.getAssigneeIds() : List.of();
+        todoAccessGuard.requireAssignable(scopeType, scopeId, assigneeIds, TodoErrorCode.ASSIGNEE_NOT_MEMBER);
+        // 親・プロジェクトは同じスコープのものだけ（別スコープは不存在と同じ応答）
         Long projectId = request.getProjectId();
+        Long parentId = request.getParentId();
+        int depth = parentId != null
+                ? todoAccessGuard.requireParent(scopeType, scopeId, projectId, parentId) : 0;
         if (projectId != null) {
-            ProjectEntity project = projectService.findProjectOrThrow(projectId);
-            if (project.getScopeType() != scopeType || !project.getScopeId().equals(scopeId)) {
-                throw new BusinessException(TodoErrorCode.SCOPE_MISMATCH);
-            }
+            todoAccessGuard.requireProject(scopeType, scopeId, projectId);
         }
 
         // マイルストーン整合性チェック
@@ -225,15 +210,12 @@ public class TodoService {
         todo = todoRepository.save(todo);
 
         // 担当者割り当て
-        if (request.getAssigneeIds() != null && !request.getAssigneeIds().isEmpty()) {
-            for (Long assigneeId : request.getAssigneeIds()) {
-                TodoAssigneeEntity assignee = TodoAssigneeEntity.builder()
-                        .todoId(todo.getId())
-                        .userId(assigneeId)
-                        .assignedBy(userId)
-                        .build();
-                assigneeRepository.save(assignee);
-            }
+        for (Long assigneeId : assigneeIds) {
+            assigneeRepository.save(TodoAssigneeEntity.builder()
+                    .todoId(todo.getId())
+                    .userId(assigneeId)
+                    .assignedBy(userId)
+                    .build());
         }
 
         // プロジェクト進捗再計算
@@ -259,7 +241,11 @@ public class TodoService {
      */
     @Transactional
     public ApiResponse<TodoResponse> updateTodo(Long todoId, UpdateTodoRequest request) {
-        TodoEntity todo = findTodoOrThrow(todoId);
+        TodoMutationScope mutationScope = request.getMutationScope();
+        lockMutationScope(mutationScope);
+        TodoEntity todo = todoRepository.findByIdForUpdate(todoId)
+                .orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
+        requireSameMutationScope(todo.getScopeType(), todo.getScopeId(), mutationScope);
         // CMP-261202-1548 後続: 取り消し済みのシフト ToDo は内容も更新させない（システムが取り消した記録）
         assertNotCancelledShiftTodo(todo);
         // F02.7: ロック中 TODO の編集（タイトル・説明・期限・優先度）は 423 Locked
@@ -267,21 +253,20 @@ public class TodoService {
 
         Long oldProjectId = todo.getProjectId();
         Long newProjectId = request.getProjectId();
+        boolean projectChanged = !java.util.Objects.equals(oldProjectId, newProjectId);
 
         // 子TODOがある場合はプロジェクト変更を拒否
-        if (!java.util.Objects.equals(todo.getProjectId(), request.getProjectId())) {
+        if (projectChanged) {
             long childCount = todoRepository.countByParentIdAndDeletedAtIsNull(todoId);
             if (childCount > 0) {
                 throw new BusinessException(TodoErrorCode.SCOPE_MISMATCH);
             }
         }
 
-        // プロジェクト変更時の整合性チェック
-        if (newProjectId != null) {
-            ProjectEntity newProject = projectService.findProjectOrThrow(newProjectId);
-            if (newProject.getScopeType() != todo.getScopeType() || !newProject.getScopeId().equals(todo.getScopeId())) {
-                throw new BusinessException(TodoErrorCode.SCOPE_MISMATCH);
-            }
+        // 付け替える先は同じスコープのプロジェクトだけ（別スコープは不存在と同じ応答）。
+        // 変えないときは照合しない（削除済みプロジェクトの TODO も、題名などは直せる）
+        if (projectChanged && newProjectId != null) {
+            todoAccessGuard.requireProject(todo.getScopeType(), todo.getScopeId(), newProjectId);
         }
 
         // マイルストーン整合性チェック
@@ -300,7 +285,6 @@ public class TodoService {
                 : todo.getPriority();
 
         // プロジェクト間移動の場合、milestoneIdをリセット
-        boolean projectChanged = !java.util.Objects.equals(oldProjectId, newProjectId);
         Long effectiveMilestoneId = projectChanged ? null : (milestoneId != null ? milestoneId : todo.getMilestoneId());
 
         todo = todo.toBuilder()
@@ -333,22 +317,6 @@ public class TodoService {
     }
 
     /**
-     * 個人TODOを論理削除する。担当者であることを検証する（IDOR対策）。
-     *
-     * @param todoId Todo ID
-     * @param userId 操作ユーザーID
-     */
-    @Transactional
-    public void deletePersonalTodo(Long todoId, Long userId) {
-        // 担当者であることを検証（IDOR対策: 他人のTODOはNOT_FOUNDで返す）
-        boolean isAssignee = assigneeRepository.existsByTodoIdAndUserId(todoId, userId);
-        if (!isAssignee) {
-            throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
-        }
-        deleteTodo(todoId);
-    }
-
-    /**
      * TODOを論理削除する。
      *
      * @param todoId Todo ID
@@ -371,26 +339,6 @@ public class TodoService {
         }
 
         log.info("TODO削除: id={}", todoId);
-    }
-
-    /**
-     * 個人TODOを復元する（論理削除の取り消し）。担当者であることを検証する（IDOR対策）。
-     *
-     * <p>削除EP {@link #deletePersonalTodo(Long, Long)} と同じ認可境界を採用する。
-     * 他人の（担当者でない）TODOの復元要求は、他スコープでの ID 存在を漏らさないため
-     * {@link TodoErrorCode#TODO_NOT_FOUND}（404）で返す。</p>
-     *
-     * @param todoId Todo ID
-     * @param userId 操作ユーザーID
-     */
-    @Transactional
-    public void restorePersonalTodo(Long todoId, Long userId) {
-        // 担当者であることを検証（IDOR対策: 他人のTODOはNOT_FOUNDで返す）
-        boolean isAssignee = assigneeRepository.existsByTodoIdAndUserId(todoId, userId);
-        if (!isAssignee) {
-            throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
-        }
-        restoreTodo(todoId);
     }
 
     /**
@@ -422,7 +370,7 @@ public class TodoService {
 
     /**
      * TODOを部分更新する（PATCH）。
-     * 個人TODOの担当者本人のみ更新可能。IDOR対策としてTODO_NOT_FOUNDで統一する。
+     * 可否は入口が窓口（{@link TodoAccessGuard}）で確かめる。
      *
      * @param todoId  Todo ID
      * @param userId  操作ユーザーID
@@ -433,12 +381,6 @@ public class TodoService {
     public ApiResponse<TodoResponse> patchTodo(Long todoId, Long userId, PatchTodoRequest request) {
         TodoEntity todo = todoRepository.findByIdAndDeletedAtIsNull(todoId)
                 .orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
-
-        // 担当者であることを検証（IDOR対策: 他人のTODOはNOT_FOUNDで返す）
-        boolean isAssignee = assigneeRepository.existsByTodoIdAndUserId(todoId, userId);
-        if (!isAssignee) {
-            throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
-        }
 
         // CMP-261202-1548 後続: 取り消し済みのシフト ToDo は内容も更新させない（システムが取り消した記録）
         assertNotCancelledShiftTodo(todo);
@@ -461,7 +403,11 @@ public class TodoService {
      * @return 自分のTODO一覧
      */
     public ApiResponse<List<TodoResponse>> getMyTodos(Long userId) {
-        List<TodoEntity> entities = todoRepository.findMyTodos(userId);
+        // 担当の行は脱退しても残るので、いま見られるスコープの TODO だけを出す（再加入すれば戻る）
+        ViewableTodoScopes viewable = todoAccessGuard.findViewableAssignedScopes(userId);
+        List<TodoEntity> entities = todoRepository.findMyTodos(userId).stream()
+                .filter(todo -> viewable.contains(todo.getScopeType(), todo.getScopeId()))
+                .toList();
         return ApiResponse.of(responseConverter.toTodoResponseList(entities));
     }
 
@@ -540,16 +486,18 @@ public class TodoService {
     // --- ヘルパーメソッド（他サービスからも利用可能） ---
 
     /**
-     * 削除されていない TODO のタイトルを返す。存在しない・論理削除済みなら空を返す。
+     * 利用者が見られる TODO のタイトルを返す。存在しない・論理削除済み・見られないなら空を返す。
      *
      * <p>他ドメイン（行動メモの関連 TODO 表示など）が {@code TodoRepository} を直接参照せずに
      * タイトルだけを引くための公開口。</p>
      *
      * @param todoId TODO ID
-     * @return タイトル（未削除の TODO が無ければ empty）
+     * @param userId 見る人
      */
-    public java.util.Optional<String> findActiveTitle(Long todoId) {
-        return todoRepository.findByIdAndDeletedAtIsNull(todoId).map(TodoEntity::getTitle);
+    public Optional<String> findViewableTitle(Long todoId, Long userId) {
+        return todoAccessGuard.findAuthorized(TodoAction.VIEW, todoId, userId)
+                .flatMap(todo -> todoRepository.findByIdAndDeletedAtIsNull(todo.todoId()))
+                .map(TodoEntity::getTitle);
     }
 
     /**
@@ -568,50 +516,6 @@ public class TodoService {
     public TodoEntity findDeletedTodoOrThrow(Long todoId) {
         return todoRepository.findByIdAndDeletedAtIsNotNull(todoId)
                 .orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
-    }
-
-    /**
-     * 復元対象の論理削除済み TODO について、path で指定された scope と一致することを検証する。
-     *
-     * <p>{@link #assertTodoScope(Long, TodoScopeType, Long)} の削除済み版。
-     * {@code /api/v1/teams/{teamId}/todos/{id}/restore} などで path scope と
-     * 削除済み todo の scope が不一致のとき、他スコープでの ID 存在を漏らさないため
-     * {@link TodoErrorCode#TODO_NOT_FOUND}（404）で返す。</p>
-     *
-     * @param todoId    検証する TODO の ID
-     * @param scopeType path のスコープ種別
-     * @param scopeId   path のスコープ ID
-     * @throws BusinessException 不一致 / 未削除 / 不存在のとき TODO_NOT_FOUND
-     */
-    public void assertDeletedTodoScope(Long todoId, TodoScopeType scopeType, Long scopeId) {
-        TodoEntity todo = findDeletedTodoOrThrow(todoId);
-        if (todo.getScopeType() != scopeType
-                || !java.util.Objects.equals(todo.getScopeId(), scopeId)) {
-            throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
-        }
-    }
-
-    /**
-     * path で指定された scope と、対象 TODO の scope が一致することを検証する（F02.3.1 後続 C-7）。
-     *
-     * <p>IDOR 対策。{@code /api/v1/teams/{teamId}/todos/{id}} などのエンドポイントで、
-     * path の {@code teamId} と todo の {@code scopeId} が不一致のとき
-     * {@link TodoErrorCode#TODO_NOT_FOUND}（404）で返す（403 ではなく 404 — 他スコープでの ID 存在を漏らさない）。</p>
-     *
-     * <p>論理削除済み TODO も TODO_NOT_FOUND として扱う。</p>
-     *
-     * @param todoId    検証する TODO の ID
-     * @param scopeType path のスコープ種別
-     * @param scopeId   path のスコープ ID
-     * @throws BusinessException 不一致 / 削除済み / 不存在のとき TODO_NOT_FOUND
-     */
-    public void assertTodoScope(Long todoId, TodoScopeType scopeType, Long scopeId) {
-        TodoEntity todo = todoRepository.findByIdAndDeletedAtIsNull(todoId)
-                .orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
-        if (todo.getScopeType() != scopeType
-                || !java.util.Objects.equals(todo.getScopeId(), scopeId)) {
-            throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
-        }
     }
 
     /**
@@ -662,4 +566,45 @@ public class TodoService {
         }
         throw new MilestoneLockedException(milestoneId, blockingTitle);
     }
+    /** 認可前のスコープ解決。所有ドメインの照会は業務TX外の呼出元へ任せる。 */
+    public TodoMutationScope resolveMutationScope(Long todoId) {
+        return findMutationScope(todoId).orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
+    }
+
+    /** 関連先が消えた場合に既存の省略動作を保つため、見つからなければ空で返す。 */
+    public Optional<TodoMutationScope> findMutationScope(Long todoId) {
+        return todoRepository.findByIdAndDeletedAtIsNull(todoId)
+                .map(todo -> new TodoMutationScope(todo.getScopeType(), todo.getScopeId(), 0L));
+    }
+
+    /** 関連ドメインに対象の状態とスコープを返す。 */
+    public Optional<TodoStatusTarget> findStatusTarget(Long todoId) {
+        return todoRepository.findByIdAndDeletedAtIsNull(todoId)
+                .map(todo -> new TodoStatusTarget(todo.getScopeType(), todo.getScopeId(), todo.getStatus()));
+    }
+
+    /** 認可と親の生存確認を終えたスコープを、書込側の業務トランザクションで保護する。 */
+    public void lockMutationScope(TodoMutationScope scope) {
+        if (scope.scopeType() != TodoScopeType.PERSONAL) {
+            scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.valueOf(scope.scopeType().name()),
+                    scope.scopeId(), scope.generation(), scope.rejectionCode());
+        }
+    }
+
+    void lockMutationScopes(TodoMutationScope authorizationScope, TodoMutationScope todoScope) {
+        List<ScopeLifecycleLockService.ExpectedGeneration> expected = List.of(authorizationScope, todoScope).stream()
+                .filter(scope -> scope.scopeType() != TodoScopeType.PERSONAL)
+                .map(scope -> new ScopeLifecycleLockService.ExpectedGeneration(
+                        ScopeLifecycleKind.valueOf(scope.scopeType().name()), scope.scopeId(),
+                        scope.generation(), scope.rejectionCode()))
+                .toList();
+        scopeLifecycleLockService.lockAndCheckGenerations(expected);
+    }
+
+    void requireSameMutationScope(TodoScopeType type, Long id, TodoMutationScope scope) {
+        if (type != scope.scopeType() || !java.util.Objects.equals(id, scope.scopeId())) {
+            throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
+        }
+    }
+
 }

@@ -453,6 +453,22 @@
         "save_button": "Speichern",
         "cancel_button": "Abbrechen",
         "add_scope_button": "Hinzufügen"
+      },
+      "history": {
+        "load_failed": "Stempelverlauf konnte nicht geladen werden",
+        "load_more_failed": "Weitere Einträge konnten nicht geladen werden",
+        "empty": "Kein Stempelverlauf vorhanden",
+        "stamped_at": "Gestempelt am",
+        "variant": "Variante",
+        "target": "Ziel",
+        "status": "Status",
+        "revoked": "Widerrufen",
+        "valid": "Gültig",
+        "target_types": {
+          "CIRCULATION": "Umlauf",
+          "WORKFLOW": "Workflow",
+          "CHART": "Formular"
+        }
       }
     },
     "login_history": {
@@ -467,7 +483,7 @@
       "event_mfa_verify": "2FA-Verifizierung"
     },
     "gcal": {
-      "section_title": "Google Calendar Integration",
+      "section_title": "Google Kalender-Integration",
       "connection_status_title": "Verbindungsstatus",
       "connected_label": "Verbunden",
       "last_synced": "Zuletzt synchronisiert: {date}",

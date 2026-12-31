@@ -219,6 +219,43 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             nativeQuery = true)
     long countActiveUserById(@Param("userId") Long userId);
 
+    /**
+     * 有効な利用者（{@link #countActiveUserById} と同じ条件）の、チームのロール名（CMP-261224-1608）。
+     * {@code isActiveUser} ＋ {@link #findByUserIdAndTeamId} ＋ roles の主キー読みを 1 本にしたもの。user_roles はスコープごとに
+     * 1 行（{@code uq_user_roles_user_scope}）。行が無い・利用者が無効なら空。
+     */
+    @Query(value = "SELECT r.name FROM user_roles ur "
+            + "JOIN roles r ON r.id = ur.role_id "
+            + "JOIN users u ON u.id = ur.user_id "
+            + "WHERE ur.user_id = :userId AND ur.team_id = :teamId "
+            + "AND u.deleted_at IS NULL AND u.status = 'ACTIVE'",
+            nativeQuery = true)
+    Optional<String> findActiveUserRoleNameInTeam(@Param("userId") Long userId, @Param("teamId") Long teamId);
+
+    /**
+     * 当該スコープの在籍中（{@code left_at IS NULL}）の所属ロール種別（MEMBER / SUPPORTER）を 1 本で返す（CMP-261224-1608）。
+     * 在籍の条件は {@code MembershipRepository#existsActiveByUserAndScope}・{@code #existsActiveByUserAndScopeAndRoleKind}
+     * （{@code AccessControlService#isMember}・{@code #isSupporter}）と同じ。在籍と SUPPORTER であることを同じ読み取りから
+     * 判定するための照会で、本リポジトリの他の在籍判定（{@link #existsByUserIdAndTeamId} など）と同じく memberships を native で読む
+     * （role ドメインの認可の実装から membership の Repository へ依存しない。D-5・D-3T）。
+     */
+    @Query(value = "SELECT DISTINCT m.role_kind FROM memberships m "
+            + "WHERE m.user_id = :userId AND m.scope_type = :scopeType AND m.scope_id = :scopeId "
+            + "AND m.left_at IS NULL",
+            nativeQuery = true)
+    List<String> findActiveMembershipRoleKinds(
+            @Param("userId") Long userId, @Param("scopeType") String scopeType, @Param("scopeId") Long scopeId);
+
+    /** {@link #findActiveUserRoleNameInTeam} の組織版（CMP-261224-1608）。 */
+    @Query(value = "SELECT r.name FROM user_roles ur "
+            + "JOIN roles r ON r.id = ur.role_id "
+            + "JOIN users u ON u.id = ur.user_id "
+            + "WHERE ur.user_id = :userId AND ur.organization_id = :organizationId "
+            + "AND u.deleted_at IS NULL AND u.status = 'ACTIVE'",
+            nativeQuery = true)
+    Optional<String> findActiveUserRoleNameInOrganization(
+            @Param("userId") Long userId, @Param("organizationId") Long organizationId);
+
     /** 退会と支払いを直列化し、現在も操作できるアカウントだけを返す。 */
     @Query(value = "SELECT u.id FROM users u "
             + "WHERE u.id = :userId AND u.deleted_at IS NULL AND u.status = 'ACTIVE' FOR UPDATE", nativeQuery = true)
@@ -544,6 +581,31 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "AND ur.team_id IS NULL AND ur.organization_id IS NULL",
             nativeQuery = true)
     long existsPlatformAdminRoleByUserId(@Param("userId") Long userId);
+
+    /**
+     * 指定ユーザーが、いまテナントに所属している（または本人の申請で所属待ちにある）種類の数（0 なら所属なし）。
+     * アカウントの状態（停止中・退会待ち）を問わない。運営アカウントのテナント所属禁止の照合用
+     * （F10.9 サポート閲覧の SUPPORT_ACCESS_010・戦役 Z-A PR2 の点検 SQL
+     * {@code platform_account_affiliation/inspection.sql} の「本人が持つ行」と同じ条件）。
+     * 他人が作った招待・移管の申し出（本人の操作でない所属待ち）は数えない（第三者の操作で運営の業務を止めさせない）。
+     * 公式村の作成者としての村長所属は唯一の例外として数えない
+     * （{@code PlatformAccountAffiliationPolicy.isOfficialVillageCreatorHeadman} と対応。変えるときは両方同時に直す）。
+     */
+    @Query(value = "SELECT "
+            + "(SELECT EXISTS(SELECT 1 FROM memberships m WHERE m.user_id = :userId AND m.left_at IS NULL)) "
+            + "+ (SELECT EXISTS(SELECT 1 FROM user_roles ur WHERE ur.user_id = :userId "
+            + "   AND (ur.team_id IS NOT NULL OR ur.organization_id IS NOT NULL))) "
+            + "+ (SELECT EXISTS(SELECT 1 FROM committee_members cm WHERE cm.user_id = :userId AND cm.left_at IS NULL)) "
+            + "+ (SELECT EXISTS(SELECT 1 FROM village_memberships vm WHERE vm.subject_type = 'USER' AND vm.subject_id = :userId "
+            + "   AND vm.left_at IS NULL AND NOT EXISTS (SELECT 1 FROM villages v WHERE v.id = vm.village_id "
+            + "   AND v.type = 'OFFICIAL' AND v.created_by_user_id = vm.subject_id AND vm.role = 'HEADMAN'))) "
+            + "+ (SELECT EXISTS(SELECT 1 FROM supporter_applications s WHERE s.user_id = :userId AND s.status = 'PENDING')) "
+            + "+ (SELECT EXISTS(SELECT 1 FROM join_requests j WHERE j.requester_user_id = :userId AND j.status = 'PENDING')) "
+            + "+ (SELECT EXISTS(SELECT 1 FROM village_join_requests vj WHERE vj.subject_type = 'USER' AND vj.subject_id = :userId "
+            + "   AND vj.status = 'PENDING')) "
+            + "+ (SELECT EXISTS(SELECT 1 FROM follows f WHERE f.follower_type = 'USER' AND f.follower_id = :userId))",
+            nativeQuery = true)
+    long countTenantAffiliationKindsByUserId(@Param("userId") Long userId);
 
     /**
      * 指定ユーザーのうち、プラットフォームレベルの SYSTEM_ADMIN ロールを持つ者の ID を1回の照会で返す
@@ -3295,6 +3357,31 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             nativeQuery = true)
     List<Object[]> findOrganizationAdminUserIdsKeyset(
             @Param("organizationId") long organizationId,
+            @Param("cursor") long cursor,
+            @Param("limit") int limit);
+
+    /**
+     * 在籍中・ACTIVE のチーム ADMIN を user_id 昇順のキーセットで返す（fan-out 受信者ソース {@code TEAM_ADMINS} 用。
+     * {@link #findOrganizationAdminUserIdsKeyset} のチーム版で、条件は同じ）。
+     *
+     * @return {@code [user_id, locale]} を昇順に最大 limit 件
+     */
+    @Query(value =
+            "SELECT DISTINCT CAST(u.id AS SIGNED) AS uid, u.locale AS locale " +
+            "FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "JOIN users u ON u.id = ur.user_id " +
+            "WHERE ur.team_id = :teamId AND r.name = 'ADMIN' " +
+            "  AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            "  AND ur.user_id > :cursor " +
+            "  AND EXISTS ( " +
+            "    SELECT 1 FROM memberships ms " +
+            "    WHERE ms.user_id = ur.user_id AND ms.scope_type = 'TEAM' " +
+            "      AND ms.scope_id = :teamId AND ms.left_at IS NULL ) " +
+            "ORDER BY uid ASC LIMIT :limit",
+            nativeQuery = true)
+    List<Object[]> findTeamAdminUserIdsKeyset(
+            @Param("teamId") long teamId,
             @Param("cursor") long cursor,
             @Param("limit") int limit);
 

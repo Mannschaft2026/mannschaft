@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261124-2324",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 4849,
+    "sha": "7a1870de3242b0635fe2cd4f729158a49571ccc9"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "B0〜B4以外の気づきを全ステージで表示し、ステージ未設定の目印を付ける",
+      "tests": [
+        {
+          "name": "CMP-261124-2324 AC1〜AC4 ステージ未設定の気づきの表示",
+          "evidence": "docs/prototypes/test-insight-status.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "ステージを切り替えて155件すべてに到達できる",
+      "tests": [
+        {
+          "name": "CMP-261124-2324 AC5 全件到達",
+          "evidence": "docs/prototypes/test-insight-status.mjs"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 45509629893
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261124-insight-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4849"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "開発者専用の静的な棚卸しボードだけを変更し、製品画面・APIや利用者の導線に変更がないため。"
+    }
+  },
+  "regressions": [
+    {
+      "description": "未設定・未登録の16件が全ステージから漏れる",
+      "test": "CMP-261124-2324 AC1・AC5",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/4849",
+      "greenEvidence": "docs/evidence/CMP-261124-insight-review.md"
+    }
+  ]
+}

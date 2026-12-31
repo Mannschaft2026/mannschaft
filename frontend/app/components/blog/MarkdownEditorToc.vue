@@ -22,12 +22,12 @@ defineEmits<{
     <div v-show="showToc" class="toc-pane flex flex-col overflow-hidden">
       <div class="toc-header flex items-center gap-2 px-3 py-2">
         <span class="h-1.5 w-1.5 rounded-full bg-green-500" />
-        <span class="text-xs font-bold tracking-wide text-green-700">目次</span>
-        <span class="ml-auto text-xs text-surface-400">{{ headings.length }}項目</span>
+        <span class="text-xs font-bold tracking-wide text-green-700">{{ $t('markdown_editor.toc.title') }}</span>
+        <span class="ml-auto text-xs text-surface-400">{{ $t('markdown_editor.toc.count', { count: headings.length }) }}</span>
         <button
           type="button"
           class="toc-close-btn flex h-5 w-5 items-center justify-center rounded text-surface-400 transition-all hover:bg-green-100 hover:text-green-700"
-          title="目次を閉じる"
+          :title="$t('markdown_editor.toc.close')"
           @click="$emit('update:showToc', false)"
         >
           <i class="pi pi-chevron-left text-xs" />
@@ -37,22 +37,22 @@ defineEmits<{
       <div class="flex-1 overflow-y-auto px-2 pb-4">
         <div v-if="headings.length === 0" class="toc-empty px-2 py-4 text-center">
           <div class="mb-2 text-xl">☰</div>
-          <p class="mb-1 text-xs font-semibold text-green-700">まず目次を作りましょう！</p>
+          <p class="mb-1 text-xs font-semibold text-green-700">{{ $t('markdown_editor.toc.start') }}</p>
           <p class="text-xs leading-relaxed text-surface-400">
-            <code class="rounded bg-green-50 px-1 text-green-700">#</code> 大見出し<br >
-            <code class="rounded bg-green-50 px-1 text-green-700">##</code> 中見出し<br >
-            <code class="rounded bg-green-50 px-1 text-green-700">###</code> 小見出し
+            <code class="rounded bg-green-50 px-1 text-green-700">#</code> {{ $t('markdown_editor.toc.level1') }}<br >
+            <code class="rounded bg-green-50 px-1 text-green-700">##</code> {{ $t('markdown_editor.toc.level2') }}<br >
+            <code class="rounded bg-green-50 px-1 text-green-700">###</code> {{ $t('markdown_editor.toc.level3') }}
           </p>
           <div
             class="mt-3 rounded-lg border border-dashed border-green-200 bg-green-50/60 p-2 text-left"
           >
             <p class="font-mono text-xs leading-relaxed text-green-600">
-              # はじめに<br >
-              ## 背景<br >
-              ## 目的<br >
-              # 本題<br >
-              ## ポイント1<br >
-              # まとめ
+              # {{ $t('markdown_editor.sample.intro') }}<br >
+              ## {{ $t('markdown_editor.sample.background') }}<br >
+              ## {{ $t('markdown_editor.sample.purpose') }}<br >
+              # {{ $t('markdown_editor.sample.main') }}<br >
+              ## {{ $t('markdown_editor.sample.point') }}<br >
+              # {{ $t('markdown_editor.sample.summary') }}
             </p>
           </div>
         </div>
@@ -60,7 +60,7 @@ defineEmits<{
         <nav v-else class="pt-1">
           <button
             v-for="h in headings"
-            :key="h.lineIndex"
+            :key="h.id"
             type="button"
             class="toc-item flex w-full items-start gap-1.5 rounded-lg py-1.5 text-left text-xs transition-all"
             :style="{ paddingLeft: `${(h.level - 1) * 12 + 8}px`, paddingRight: '8px' }"

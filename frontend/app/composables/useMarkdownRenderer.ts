@@ -5,7 +5,7 @@ import { sanitizeHtml } from '~/utils/sanitizeHtml'
  * 見出し情報（TOC生成用）
  */
 export interface Heading {
-  /** slug化したID（例: "はじめに" → "はじめに"、"About" → "about"） */
+  /** 見出しに付けた id（例: "はじめに" → "h-はじめに"、"About" → "h-about"） */
   id: string
   /** 見出しレベル（1〜6） */
   level: number
@@ -30,34 +30,74 @@ export function toHeadingSlug(text: string): string {
 }
 
 /**
- * HTML文字列に含まれるh1〜h3タグにid属性を付与する。
- * 例: `<h2>About</h2>` → `<h2 id="about">About</h2>`
+ * 見出しの id を順に払い出す関数を作る。編集画面の目次・プレビュー・閲覧ページはすべてこれを使う。
+ * 固定の接頭辞 `h-` で、アプリ側の id（`__NUXT_DATA__` 等）との衝突を避ける。
+ * 同じ見出しが続くときは `-2`, `-3` を足して、それぞれを指せるようにする。
  */
-function addHeadingIds(html: string): string {
-  return html.replace(/<(h[1-3])>(.+?)<\/h[1-3]>/gi, (_, tag: string, inner: string) => {
-    const plain = inner.replace(/<[^>]+>/g, '')
-    const id = toHeadingSlug(plain)
-    return `<${tag} id="${id}">${inner}</${tag}>`
-  })
+export function createHeadingIdAllocator(): (text: string) => string {
+  const used = new Set<string>()
+  // 同じ見出しが大量に続いても、毎回 -2 から探し直さないように、次の番号を覚えておく。
+  const nextNumber = new Map<string, number>()
+  return (text: string) => {
+    const base = 'h-' + text
+      .trim()
+      .replace(/[^\w\u3040-\u9fff]+/g, '-')
+      .toLowerCase()
+      .replace(/^-|-$/g, '')
+    let id = base
+    if (used.has(id)) {
+      let n = nextNumber.get(base) ?? 2
+      // 連番が別の見出し（`a-2` など）と重なる場合は、次の番号へ進む。
+      do id = `${base}-${n++}`
+      while (used.has(id))
+      nextNumber.set(base, n)
+    }
+    used.add(id)
+    return id
+  }
 }
 
 /**
- * HTML文字列からh1〜h3タグを抽出してHeading配列を返す。
+ * **消毒済みの** HTML の h1〜h3 に id を付け、TOC 用の見出し一覧とともに返す。
+ * id は消毒で全部落ちるので、必ず消毒の後に呼ぶこと。
+ *
+ * 本文に書かれた接頭辞なしの見出しリンク（`#まとめ`）は、該当する見出しがあれば新しい id へ読み替える。
  */
-function extractHeadings(html: string): Heading[] {
-  const headings: Heading[] = []
-  const headingRe = /<h([1-3])[^>]*>(.+?)<\/h[1-3]>/gi
-  let match: RegExpExecArray | null
+export function applyHeadingIds(cleanHtml: string): { html: string; headings: Heading[] } {
+  if (!cleanHtml) return { html: '', headings: [] }
 
-  while ((match = headingRe.exec(html)) !== null) {
-    const level = parseInt(match[1]!, 10)
-    const inner = match[2]!
-    const text = inner.replace(/<[^>]+>/g, '').trim()
-    const id = toHeadingSlug(text)
-    headings.push({ id, level, text })
+  // template の中身は非活性なので、画像の取得などは起きない。
+  const template = document.createElement('template')
+  template.innerHTML = cleanHtml
+  const headings: Heading[] = []
+  const legacyTargets = new Map<string, string>()
+  const currentTargets = new Set<string>()
+  const allocate = createHeadingIdAllocator()
+
+  for (const element of template.content.querySelectorAll('h1, h2, h3')) {
+    const text = (element.textContent ?? '').trim()
+    const id = allocate(text)
+    element.setAttribute('id', id)
+    headings.push({ id, level: Number(element.localName.slice(1)), text })
+    currentTargets.add(`#${id}`).add(`#${encodeURI(id)}`)
+
+    const legacy = toHeadingSlug(element.innerHTML.replace(/<[^>]+>/g, ''))
+    if (!legacy) continue
+    // marked はリンク先を URL エンコードするので、両方の書き方を受ける。
+    for (const href of [`#${legacy}`, `#${encodeURI(legacy)}`]) {
+      if (!legacyTargets.has(href)) legacyTargets.set(href, `#${id}`)
+    }
+  }
+  if (headings.length === 0) return { html: cleanHtml, headings }
+
+  for (const link of template.content.querySelectorAll('a[href^="#"]')) {
+    const href = link.getAttribute('href')!
+    // すでに新しい id を指しているリンクは、そのままにする。
+    const target = currentTargets.has(href) ? undefined : legacyTargets.get(href)
+    if (target) link.setAttribute('href', target)
   }
 
-  return headings
+  return { html: template.innerHTML, headings }
 }
 
 /**
@@ -71,25 +111,17 @@ export function useMarkdownRenderer() {
    * h1〜h3見出しにはid属性が付与される。
    */
   function renderMarkdown(markdown: string): string {
-    if (!markdown) return ''
-    const rawHtml = marked(markdown) as string
-    return sanitizeHtml(addHeadingIds(rawHtml))
+    return renderMarkdownWithHeadings(markdown).html
   }
 
   /**
    * Markdown文字列をHTML + 見出しリストに変換する（TOC生成用）。
    * 返却されるhtmlはサニタイズ済み。
-   * 各見出しには id属性が付与される（例: `<h2 id="about">About</h2>`）。
+   * 各見出しには id属性が付与される（例: `<h2 id="h-about">About</h2>`）。
    */
   function renderMarkdownWithHeadings(markdown: string): { html: string; headings: Heading[] } {
     if (!markdown) return { html: '', headings: [] }
-
-    const rawHtml = marked(markdown) as string
-    const htmlWithIds = addHeadingIds(rawHtml)
-    const headings = extractHeadings(htmlWithIds)
-    const html = sanitizeHtml(htmlWithIds)
-
-    return { html, headings }
+    return applyHeadingIds(sanitizeHtml(marked(markdown) as string))
   }
 
   return { renderMarkdown, renderMarkdownWithHeadings }

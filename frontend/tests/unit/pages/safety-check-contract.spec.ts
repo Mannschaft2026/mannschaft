@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { reactive, ref, type Component } from 'vue'
+import { readFileSync } from 'node:fs'
 import TeamSafety from '~/pages/teams/[slug]/safety.vue'
 import OrgSafety from '~/pages/organizations/[slug]/safety.vue'
+import { generateRouteKey } from '../../../node_modules/nuxt/dist/pages/runtime/utils'
 import { createSafetyCheckServer, FakeApiError, ME, NUMERIC_SCOPE_ID, type FakeCall, type FakeCheck } from './safetyCheckFakeServer'
 
 /**
@@ -210,12 +212,30 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
 
     it('擬似サーバーは、入っていないスコープの ID に実際の API と同じ失敗を返す', async () => {
       server.state.checks = [check(scopeType, { scopeId: NUMERIC_SCOPE_ID + 1, foreign: true })]
-      const failure = (path: string, method = 'GET') => server.api(`/api/v1/safety-checks/5${path}`, { method, body: { status: 'SAFE' } })
+      const bulk = { items: [{ userId: 4, status: 'SAFE' }] }
+      const failure = (path: string, method = 'GET', body: Record<string, unknown> = path === '/respond/bulk' ? bulk : { status: 'SAFE' }) => server.api(`/api/v1/safety-checks/5${path}`, { method, body })
         .then(() => 'ok', (e: FakeApiError) => `${e.statusCode} ${e.data.error.code}`)
-      expect(await failure('')).toBe('404 SAFETY_001')
-      expect(await failure('/respond', 'POST')).toBe('404 SAFETY_001')
-      expect(await failure('/results')).toBe('403 COMMON_002')
-      expect(await failure('/unresponded')).toBe('403 COMMON_002')
+      const operations = [['', 'GET'], ['/respond', 'POST'], ['/results', 'GET'], ['/unresponded', 'GET'], ['/respond/bulk', 'POST'], ['/remind', 'POST'], ['/close', 'POST']] as const
+      for (const [path, method] of operations) {
+        expect(await failure(path, method), `他スコープ ${method} ${path}`).toBe('404 SAFETY_001')
+      }
+      server.state.checks = [check(scopeType)]
+      server.state.guest = true
+      for (const [path, method] of operations) {
+        expect(await failure(path, method), `GUEST ${method} ${path}`).toBe('404 SAFETY_001')
+      }
+      server.state.guest = false
+      server.state.role = 'MEMBER'
+      for (const [path, method] of [['/results', 'GET'], ['/unresponded', 'GET'], ['/respond/bulk', 'POST'], ['/remind', 'POST'], ['/close', 'POST']] as const) {
+        expect(await failure(path, method), `一般メンバー ${method} ${path}`).toBe('403 COMMON_002')
+      }
+      for (const body of [{}, { items: [] }]) {
+        expect(await failure('/respond/bulk', 'POST', body), `items 不備 ${JSON.stringify(body)}`).toBe('400 COMMON_001')
+      }
+      expect(server.state.checks[0]).toMatchObject({ status: 'ACTIVE', answers: check(scopeType).answers })
+      server.state.role = 'ADMIN'
+      expect(await failure('/respond/bulk', 'POST')).toBe('ok')
+      expect(server.state.checks[0]!.answers).toContainEqual({ userId: 4, status: 'SAFE', message: null })
     })
 
     it('他のスコープの ID では、詳細の 404 が遅れて届いても「見つからない」と案内し、結果は取りに行かない', async () => {
@@ -322,7 +342,7 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
 
   describe('一般メンバー', () => {
     beforeEach(() => { server.state.role = 'MEMBER' })
-    const adminCalls = () => server.state.calls.filter((c: FakeCall) => /(results|unresponded|remind|close)$/.test(c.path))
+    const adminCalls = () => server.state.calls.filter((c: FakeCall) => /(results|unresponded|respond\/bulk|remind|close)$/.test(c.path))
 
     it('AC-10・12: 回答でき、自分の回答と一覧の札に反映される。結果 API は呼ばず、回答率も出さない', async () => {
       server.state.checks = [check(scopeType)]
@@ -594,5 +614,84 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
     await press(`${listErrorId}-retry`)
     expect(rows()).toHaveLength(1)
     expect(q('safety-check-start')).not.toBeNull()
+  })
+
+  describe('チーム名・組織名の表示（CMP-261229-0547）', () => {
+    const [plural, kind] = scopeType === 'TEAM' ? ['teams', 'チーム'] as const : ['organizations', '組織'] as const
+    const name = () => server.state.scopeNames[plural]
+    const detailCalls = () => calls('GET', /\/(teams|organizations)\/scope-slug$/)
+
+    it.each(['ADMIN', 'MEMBER'] as const)('B-9: 見出しの下に種別と正式名が出る。一覧が0件でも出る（%s）', async (role) => {
+      server.state.role = role
+      await open(page)
+      expect(rows()).toHaveLength(0)
+      expect(text('safety-scope-name')).toBe(`${kind} ${name()}`)
+      expect(detailCalls()).toHaveLength(1)
+    })
+
+    it('B-10: お知らせのリンク（?check=）から開いた詳細にも種別と名前が出る。詳細 API の取得は1回のまま', async () => {
+      server.state.role = 'MEMBER'
+      server.state.checks = [check(scopeType)]
+      await open(page, { check: '5' })
+      expect(must('safety-check-detail').querySelector('[data-testid="safety-detail-scope-name"]')?.textContent?.replace(/\s+/g, ' ').trim())
+        .toBe(`${kind} ${name()}`)
+      expect(detailCalls()).toHaveLength(1)
+    })
+
+    it('B-11: チーム・組織を見られない人には名前を出さない', async () => {
+      server.state.scopeVisible = false
+      server.state.checks = [check(scopeType)]
+      await open(page, { check: '5' })
+      expect(q('safety-scope-name')).toBeNull()
+      expect(q('safety-detail-scope-name')).toBeNull()
+      expect(document.body.textContent).not.toContain(name())
+      expect(q(listErrorId)).not.toBeNull()
+    })
+
+    it('B-12: 100字の区切りのない名前でも折り返せる指定が付く', async () => {
+      server.state.scopeNames[plural] = 'W'.repeat(100)
+      server.state.checks = [check(scopeType)]
+      await open(page, { check: '5' })
+      for (const id of ['safety-scope-name', 'safety-detail-scope-name']) {
+        expect(text(id)).toContain('W'.repeat(100))
+        expect(must(id).closest('[class*="overflow-wrap:anywhere"]'), id).not.toBeNull()
+        expect(must(id).closest('.min-w-0'), id).not.toBeNull()
+      }
+    })
+
+    it('B-9: 種別は表示言語で出る（英語の画面）', async () => {
+      await useNuxtApp().$i18n.setLocale('en')
+      await open(page)
+      expect(text('safety-scope-name')).toBe(`${scopeType === 'TEAM' ? 'Team' : 'Organization'} ${name()}`)
+    })
+
+    // 残りの言語は画面を切り替えず文言ファイルで確かめる（言語の読み込みが遅く、時間切れが後続の試験を汚すため）
+    it.each([
+      ['ja', 'チーム', '組織'], ['en', 'Team', 'Organization'], ['de', 'Team', 'Organisation'],
+      ['es', 'Equipo', 'Organización'], ['ko', '팀', '조직'], ['zh', '团队', '组织'],
+    ])('B-9: %s に種別の文言がある', (locale, team, organization) => {
+      const messages = JSON.parse(readFileSync(`app/locales/${locale}/safety_check.json`, 'utf-8'))
+      expect(messages.safetyCheck.scope_type).toEqual({ TEAM: team, ORGANIZATION: organization })
+    })
+  })
+})
+
+/**
+ * CMP-261229-0547: SafetyCheckPanel は slug の変化を監視せず、数値 ID と名前を持ち越す。
+ * 別のチーム・組織の安否確認へ移るとページが作り直される（NuxtPage の key が slug ごとに変わる）ことが前提なので、ここで固定する。
+ */
+describe('別のチーム・組織の安否確認へ移るとページが作り直される', () => {
+  it.each(['teams', 'organizations'])('/%s/{slug}/safety は、親と子のどちらの key も slug ごとに変わる', (base) => {
+    const router = useRouter()
+    const keys = (slug: string) => {
+      const route = router.resolve(`/${base}/${slug}/safety`)
+      expect(route.matched).toHaveLength(2)
+      return route.matched.map((record) => {
+        const Component = { type: record.components!.default }
+        return generateRouteKey({ route, Component } as unknown as Parameters<typeof generateRouteKey>[0])
+      })
+    }
+    const before = keys('scope-a')
+    keys('scope-b').forEach((key, depth) => expect(key, `depth ${depth}`).not.toBe(before[depth]))
   })
 })

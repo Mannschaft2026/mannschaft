@@ -414,6 +414,7 @@
     "term_name_placeholder": "ej: 1er Trimestre",
     "term_academic_year_range": "Introduzca un año académico entre {min} y {max}",
     "term_end_before_start": "La fecha de fin debe ser posterior a la fecha de inicio",
+    "term_name_duplicate": "Ya existe un trimestre con este nombre en el mismo año académico",
     "term_date_overlap": "Este trimestre se superpone con otro. Revise las fechas de inicio y fin",
     "term_delete_confirm": "¿Eliminar el trimestre \"{name}\"? Esta acción no se puede deshacer.",
     "term_delete_success": "Trimestre eliminado",
@@ -485,12 +486,15 @@
     "SCHEDULE_KEEP_010": "Se alcanzó el límite de planes en espera",
     "SCHEDULE_KEEP_012": "La indicación de ordenación no es válida",
     "TIMELINE_017": "Has alcanzado el límite de 200 elementos ocultos. Muestra de nuevo alguno que ya no necesites.",
+    "ROLE_004": "El último administrador no puede salir, ser expulsado ni cambiar de rol. Comprueba el estado de la transferencia de propiedad en la página de miembros y cede la administración a otro miembro. Si no hay más miembros, invita primero a alguien.",
     "ROLE_009": "Esta oferta no está dirigida a ti",
     "ROLE_010": "Para ser administrador debes configurar la autenticación en dos pasos",
     "ROLE_011": "Ya existe una oferta de transferencia activa",
     "ROLE_012": "La oferta de transferencia ya se ha resuelto o no es válida",
     "ROLE_013": "No se encontró el destino",
-    "ROLE_014": "No puedes transferirte la administración a ti mismo"
+    "ROLE_014": "No puedes transferirte la administración a ti mismo",
+    "ADMIN_010": "El servicio está en modo de solo lectura. Vuelva a intentar guardar o modificar cuando termine el mantenimiento.",
+    "ADMIN_011": "El servicio está en mantenimiento. Inténtelo de nuevo más tarde."
   },
   "annual_plan": {
     "title": "Plan anual de eventos",
@@ -1220,6 +1224,7 @@
       "description_placeholder": "Detalles o notas",
       "scope_label": "Compartir con",
       "scope_personal": "Personal",
+      "scope_reselect": "No puedes crear tareas (TODO) en este destino. Elige otro.",
       "priority_label": "Prioridad",
       "start_date_label": "Fecha de inicio (opcional)",
       "due_date_label": "Fecha límite (opcional)",
@@ -1227,6 +1232,8 @@
       "cancel_button": "Cancelar",
       "draft_restored": "Borrador restaurado",
       "create_success": "TODO creado",
+      "create_success_in": "TODO creado en «{name}»",
+      "open_scope_list": "Abrir la lista de TODO",
       "create_failed": "Error al crear el TODO"
     }
   },
@@ -1636,6 +1643,20 @@
     "readOnlyNotice": "Los administradores y los adjuntos con el permiso \"Gestionar turnos\" pueden cambiar esta configuración. El permiso para ver el salario por hora solo lo pueden cambiar los administradores."
   },
   "corkboard": {
+    "openCreated": "Abrir tablero creado",
+    "listTitle": "Tableros",
+    "boardName": "Nombre del tablero",
+    "createBoard": "Crear tablero",
+    "nameTooLong": "El nombre debe tener como máximo 100 caracteres",
+    "createError": "No se pudo crear el tablero",
+    "personalBoards": "Tableros personales",
+    "sharedTeams": "Tableros compartidos del equipo",
+    "emptyBoards": "No hay tableros",
+    "retryList": "Reintentar",
+    "previousPage": "Anterior",
+    "nextPage": "Siguiente",
+    "refreshList": "Actualizar desde el inicio",
+
     "pin": "Fijar",
     "unpin": "Desfijar",
     "pinned": "Fijado",
@@ -2004,6 +2025,7 @@
       "milestoneLocked": "No se puede pasar una tarea con un hito bloqueado",
       "validation": "Error de validación",
       "notFound": "Tarea no encontrada (puede haber sido eliminada o no tienes permiso)",
+      "forbidden": "No se pudo pasar la tarea (puede que no tengas permiso o que tu pertenencia haya cambiado)",
       "generic": "Error al pasar la tarea"
     },
     "timeline": {
@@ -2158,7 +2180,7 @@
       "join_request_applied": "Se envió la solicitud de ingreso",
       "follow_fetch_error": "No se pudo obtener el estado de seguimiento",
       "follow_permission_sync_error_title": "Error al actualizar los permisos",
-      "follow_permission_sync_error_body": "Dejaste de seguir, pero no se pudieron actualizar tus permisos. Inténtalo de nuevo."
+      "follow_permission_sync_error_body": "El cambio se ha guardado, pero no se pudieron actualizar tus permisos. Inténtalo de nuevo."
     },
     "unsavedChanges": {
       "title": "Cambios sin guardar",
@@ -2166,6 +2188,8 @@
     },
     "moreActions": "Más acciones",
     "openNavigation": "Abrir navegación",
+    "noAvailableMenu": "No hay opciones de menú disponibles",
+    "menuLoadFailed": "No se pudo cargar el menú",
     "supporterEntry": {
       "title": "Se buscan simpatizantes",
       "description": "Hazte simpatizante para ver esta página. Un administrador debe aprobar la solicitud.",
@@ -2350,10 +2374,6 @@
       "storagePlans": "Planes de almacenamiento",
       "pointCardSynonyms": "Sinónimos de tarjetas de puntos",
       "appeals": "Apelaciones"
-    },
-    "impersonation": {
-      "banner": "Suplantando a: {label}",
-      "exit": "Salir"
     },
     "businessAlert": {
       "title": "Alertas de negocio",
@@ -2748,6 +2768,7 @@
     "regionCode": {
       "label": "Ubicación (prefectura / municipio)",
       "help": "Al seleccionar una prefectura y un municipio se establecen los valores predeterminados para la búsqueda regional y las publicaciones.",
+      "help_closed": "La prefectura y el municipio seleccionados se usan para la búsqueda regional.",
       "prefecture": "Prefectura",
       "city": "Municipio",
       "prefecturePlaceholder": "Seleccionar prefectura",
@@ -2967,6 +2988,10 @@
         "paid": "«Plan de pago»: una función que puedes usar al contratar un plan de pago.",
         "limit": "«Se alcanzó el límite (10)»: el número de funciones que se pueden tener activadas a la vez en el plan gratuito ha llegado al máximo. Desactiva otra función para poder activar una nueva.",
         "level": "«No disponible en este nivel»: una función que no se puede usar con este tipo de equipo u organización."
+      },
+      "closedItems": {
+        "paid": "«No disponible»: una función que no está disponible por ahora.",
+        "limit": "«Se alcanzó el límite (10)»: el número de funciones que se pueden tener activadas a la vez ha llegado al máximo. Desactiva otra función para poder activar una nueva."
       }
     },
     "empty": {
@@ -3164,6 +3189,8 @@
     }
   },
   "member": {
+    "loadFailed": "No se pudo cargar la lista de miembros",
+    "staleList": "No se pudo volver a cargar la lista tras el cambio, por lo que las acciones no están disponibles. Inténtalo de nuevo",
     "columns": {
       "name": "Miembro",
       "role": "Rol",
@@ -3966,6 +3993,163 @@
     "reissue_context": "reinvitar",
     "decline_context": "rechazar la solicitud de nueva invitación"
   },
+  "supportAccess": {
+    "photoHidden": "Las fotos no se muestran durante la visualización de soporte",
+    "banner": {
+      "viewing": "Viendo la pantalla de {name}",
+      "readOnly": "Solo lectura (no se pueden hacer cambios)",
+      "remaining": "Quedan {hours} h {minutes} min",
+      "end": "Finalizar la visualización",
+      "endError": "No se pudo registrar el fin de la visualización. Volviendo a su propia vista de operador",
+      "expired": "La visualización de soporte ha finalizado (caducada o revocada)"
+    },
+    "status": {
+      "PENDING": "Solicitada",
+      "APPROVED": "Aprobada",
+      "DENIED": "Rechazada",
+      "REVOKED": "Revocada por el usuario",
+      "EXPIRED": "Caducada",
+      "CANCELLED": "Retirada por el operador"
+    },
+    "endedReason": {
+      "USER_REVOKED": "El usuario revocó el permiso",
+      "OPERATOR_CANCELLED": "El operador retiró la solicitud",
+      "EXPIRED": "El permiso caducó",
+      "WITHDRAWAL": "Finalizada porque el usuario se dio de baja",
+      "OPERATOR_INELIGIBLE": "Finalizada por un cambio en la cuenta del operador"
+    },
+    "eventKind": {
+      "SESSION_START": "Inicio de la visualización",
+      "VIEW": "Visualización",
+      "DENIED": "Acción bloqueada",
+      "SESSION_END": "Fin de la visualización"
+    },
+    "scopeType": {
+      "TEAM": "Equipo",
+      "ORGANIZATION": "Organización",
+      "PERSONAL": "Personal"
+    },
+    "reference": {
+      "FEEDBACK": "Buzón de sugerencias"
+    },
+    "error": {
+      "notActive": "El permiso de visualización de soporte ya no es válido. La visualización terminará",
+      "readOnly": "La visualización de soporte es de solo lectura. No se puede cambiar, publicar, eliminar ni enviar nada",
+      "forbidden": "Esta acción no está disponible durante la visualización de soporte",
+      "legacyHeader": "Se usó el método de suplantación retirado. Solicite en su lugar el permiso de visualización de soporte",
+      "unavailable": "La visualización de soporte no está disponible (no se pudo guardar el registro). Inténtelo de nuevo más tarde"
+    },
+    "guardianWaiting": "Pendiente de aprobación del tutor",
+    "logs": {
+      "when": "Fecha y hora",
+      "operator": "Operador",
+      "kind": "Tipo",
+      "path": "Pantalla (ruta)",
+      "scope": "Ámbito"
+    },
+    "admin": {
+      "title": "Visualización de soporte",
+      "description": "Con el permiso del usuario, revise su pantalla en modo de solo lectura",
+      "notice": "La visualización es de solo lectura. El permiso caduca 24 horas después de aprobarse y el usuario puede revocarlo en cualquier momento. El motivo de la solicitud y el registro se muestran al usuario.",
+      "request": "Solicitar permiso de visualización",
+      "tabAll": "Todas",
+      "createDescription": "Se notificará al usuario. Cuando apruebe tras volver a autenticarse, podrá ver su pantalla en solo lectura durante 24 horas.",
+      "targetUserId": "ID del usuario objetivo",
+      "reason": "Motivo de la solicitud",
+      "reasonHint": "Se mostrará al usuario. Escriba de {min} a {max} caracteres explicando concretamente por qué es necesaria la visualización",
+      "reference": "Referencia (opcional)",
+      "referenceNone": "Ninguna",
+      "referenceId": "ID de referencia",
+      "submit": "Enviar solicitud",
+      "requested": "Solicitud enviada. Espere la aprobación del usuario",
+      "requestError": "No se pudo enviar la solicitud",
+      "start": "Iniciar la visualización",
+      "started": "Se inició la visualización de la pantalla de {name} (solo lectura)",
+      "startError": "No se pudo iniciar la visualización",
+      "cancel": "Retirar",
+      "cancelled": "Se retiró la solicitud o el permiso",
+      "cancelError": "No se pudo retirar",
+      "cancelConfirm": "¿Retirar la solicitud o el permiso de {name}? La visualización se detiene desde la siguiente petición.",
+      "detail": "Detalles",
+      "logs": "Registro de visualización",
+      "noLogs": "Aún no hay registros de visualización",
+      "loadError": "No se pudo cargar",
+      "retry": "Recargar",
+      "empty": "No hay solicitudes",
+      "loadMore": "Cargar más",
+      "viewingNow": "Visualizando ahora",
+      "requestUntil": "En espera de respuesta hasta {date}",
+      "columns": {
+        "target": "Usuario objetivo",
+        "status": "Estado",
+        "requestedAt": "Solicitada el",
+        "expiresAt": "Caduca"
+      }
+    },
+    "settings": {
+      "title": "Permisos de visualización de soporte",
+      "description": "Cuando el equipo operador pide ver su pantalla, usted decide si lo permite o lo rechaza. Sin su permiso, no pueden ver su pantalla.",
+      "hubDescription": "Apruebe o rechace solicitudes de visualización, revoque permisos y revise el registro",
+      "hubKeywords": "soporte suplantación visualización operador permiso revocar registro",
+      "pending": "Solicitudes pendientes",
+      "active": "Permisos activos",
+      "logs": "Registro de visualización",
+      "logsDescription": "Muestra cuándo vio el operador su pantalla, qué pantalla y ámbito, de más reciente a más antiguo",
+      "noPending": "No tiene solicitudes pendientes",
+      "noActive": "No tiene permisos activos",
+      "noLogs": "No hay registros de visualización",
+      "loadError": "No se pudo cargar",
+      "requestedBy": "Solicitado por",
+      "requestReason": "Motivo",
+      "reference": "Relacionado con",
+      "requestedAt": "Solicitada el",
+      "requestUntil": "Responder antes de",
+      "validUntil": "Permiso válido hasta",
+      "approve": "Permitir",
+      "deny": "Rechazar",
+      "revoke": "Revocar el permiso",
+      "revokeConfirm": "¿Revocar este permiso? El operador dejará de ver su pantalla desde la siguiente petición.",
+      "denyComment": "Motivo del rechazo (opcional)",
+      "denyConfirm": "Confirmar rechazo",
+      "approved": "Permitido. El operador puede ver en solo lectura durante 24 horas",
+      "denied": "Rechazado",
+      "revoked": "Permiso revocado",
+      "actionError": "La acción falló. Inténtelo de nuevo más tarde",
+      "reauthRequired": "Para permitir se requiere confirmar su identidad. Confirme con su contraseña o una clave de acceso.",
+      "approveNotice": "Una vez permitido, el operador puede ver su pantalla en solo lectura durante 24 horas. No puede cambiar, publicar, eliminar ni enviar nada.",
+      "password": "Contraseña",
+      "approveWithPassword": "Confirmar con contraseña y permitir",
+      "approveWithPasskey": "Confirmar con clave de acceso y permitir",
+      "passkeyUnsupported": "Las claves de acceso no están disponibles en este dispositivo o navegador. Confirme con su contraseña",
+      "guardianRole": "Es una solicitud para ver la pantalla de {name}. Se necesita su decisión como tutor",
+      "guardianToo": "Al ser un menor o estar bajo tutela, además de su permiso se necesita el de un tutor."
+    },
+    "help": {
+      "title": "Cómo funcionan los permisos de visualización de soporte",
+      "description": "Para investigar un problema, el equipo operador puede querer revisar su pantalla. Siempre piden su permiso antes y solo miran, sin cambiar nada.",
+      "what": {
+        "title": "¿Cuándo llega una solicitud?",
+        "body": "El equipo operador envía una solicitud, por ejemplo tras una publicación en el buzón de sugerencias. Incluye un motivo y se le avisa en la app y por correo."
+      },
+      "allow": {
+        "title": "Cómo permitir",
+        "body": "Lea el motivo, pulse \"Permitir\" y confirme con su contraseña o una clave de acceso. Un enlace de correo por sí solo no puede conceder el permiso. Si no reconoce una solicitud, elija \"Rechazar\"."
+      },
+      "limits": {
+        "title": "Qué puede y qué no puede hacer el operador",
+        "body": "Durante 24 horas tras permitirlo, el operador solo puede mirar su pantalla. No puede cambiar, publicar, eliminar ni enviar, tocar contraseñas o pagos, ni exportar datos. Los menores y personas bajo tutela necesitan además la aprobación de un tutor.",
+        "body_closed": "Durante 24 horas tras permitirlo, el operador solo puede mirar su pantalla. No puede cambiar, publicar, eliminar ni enviar, tocar contraseñas ni exportar datos. Los menores y personas bajo tutela necesitan además la aprobación de un tutor."
+      },
+      "revoke": {
+        "title": "Cómo revocar",
+        "body": "Use \"Revocar el permiso\" en \"Permisos activos\" en cualquier momento. Desde la siguiente petición, el operador deja de ver su pantalla."
+      },
+      "logs": {
+        "title": "Revisar el registro",
+        "body": "La fecha, la pantalla y el ámbito que vio el operador quedan registrados y puede revisarlos aquí."
+      }
+    }
+  },
   "promotions": {
     "heading": "Promociones",
     "team": "Equipo",
@@ -4052,7 +4236,119 @@
       "autoApproveRestricted": "En las páginas restringidas siempre se requiere aprobación."
     }
   },
+  "campaigns": {
+    "title": "Campañas de descuento",
+    "viewConditions": "Ver condiciones",
+    "draftOnly": "Solo se pueden crear o editar borradores. La publicación aún no está disponible.",
+    "create": "Crear",
+    "loadFailed": "No se pudieron cargar las campañas",
+    "retry": "Reintentar",
+    "empty": "No hay campañas",
+    "name": "Nombre",
+    "status": "Estado",
+    "campaignStatus": {
+      "DRAFT": "Borrador",
+      "PUBLISHED": "Publicada",
+      "STOPPED": "Detenida"
+    },
+    "bps": "Descuento (bps)",
+    "actions": "Acciones",
+    "edit": "Editar",
+    "more": "Cargar más",
+    "draft": "Borrador",
+    "productKind": "Tipo de producto",
+    "productKey": "Clave de producto",
+    "scope": "Ámbito",
+    "startsAt": "Inicio (hora de Japón)",
+    "endsAt": "Fin (hora de Japón)",
+    "duration": "Duración",
+    "firstInvoice": "Primera factura",
+    "months": "Meses",
+    "limit": "Límite de uso (vacío: ilimitado)",
+    "cancel": "Cancelar",
+    "save": "Guardar",
+    "invalid": "Comprueba los datos",
+    "saved": "Guardado",
+    "saveFailed": "No se pudo confirmar el guardado. Recarga para comprobarlo.",
+    "addProduct": "Añadir producto",
+    "remove": "Quitar",
+    "retryHelp": "El resultado del guardado es desconocido. Reintenta la misma operación.",
+    "retrySame": "Reintentar la misma operación",
+    "refreshExact": "Actualizar esta campaña",
+    "latest": "Estado confirmado",
+    "lifecycleNotice": "Gestiona campañas que cumplen los requisitos de publicación.",
+    "lifecycleFailed": "No se pudo confirmar la operación. Reintenta la misma operación.",
+    "publishConfirm": "¿Publicar esta campaña?",
+    "stopConfirm": "¿Dejar de aceptar nuevos usos?",
+    "codeOnce": "El código se muestra una sola vez. Guárdalo de forma segura.",
+    "codeUnavailable": "El código no está disponible. Detén y publica una nueva revisión.",
+    "close": "Cerrar",
+    "publish": "Publicar",
+    "stop": "Detener",
+    "usages": "Uso",
+    "emptyUsages": "Sin usos",
+    "scopeId": "ID del ámbito",
+    "amount": "Importe",
+    "currency": "Moneda",
+    "createdAt": "Creado"
+  },
+  "campaignPurchase": {
+    "useCode": "Usar código de descuento",
+    "code": "Código de descuento",
+    "quote": "Obtener presupuesto",
+    "failed": "No se pudo completar la solicitud. Inténtalo de nuevo.",
+    "initial": "Total inicial",
+    "next": "Próximo total",
+    "expires": "Vence",
+    "setup": "Configurar método de pago",
+    "title": "Compra con descuento",
+    "state": "Estado",
+    "applied": "Tu compra está activa",
+    "confirm": "Confirmar importes",
+    "continue": "Continuar con el pago",
+    "refresh": "Actualizar estado",
+    "discount": "Descuento (inicial / siguiente)",
+    "regular": "Total habitual",
+    "discountLabel": "Descuento",
+    "tax": "Impuestos",
+    "total": "Total",
+    "belowMinimum": "El primer cargo con descuento es inferior a 50 ¥ y no se puede pagar. Quita el cupón y solicita un nuevo presupuesto.",
+    "ineligible": "Este código de descuento no se aplica a esta compra. Revisa sus condiciones o elimina el código y solicita un nuevo presupuesto.",
+    "states": {
+      "SETUP_REQUIRED": "Configurar pago",
+      "CONSENT_REQUIRED": "Confirmación requerida",
+      "PAYMENT_REQUIRED": "Pago requerido",
+      "APPLIED": "Aplicado",
+      "EXPIRED": "Caducado",
+      "REVIEW": "Revisión requerida",
+      "PENDING": "En proceso"
+    }
+  },
   "extended_scope": {
-    "reloaded": "Las funciones disponibles han cambiado, así que se ha vuelto a cargar la pantalla. Revise el contenido e inténtelo de nuevo."
+    "reloaded": "Las funciones disponibles han cambiado, así que se ha vuelto a cargar la pantalla. Revise el contenido e inténtelo de nuevo.",
+    "resynced_retry": "Se han vuelto a cargar los datos más recientes. Repita la operación.",
+    "resync_failed": "No se han podido volver a cargar los datos más recientes, así que no se ha enviado nada. Espere un momento e inténtelo de nuevo."
+  },
+  "maintenance_mode": {
+    "screen": {
+      "title": "En mantenimiento",
+      "description": "Disculpe las molestias. Esta pantalla volverá automáticamente cuando termine el mantenimiento.",
+      "ends_at": "Fin previsto: {time}",
+      "admin_link": "Abrir el modo de funcionamiento",
+      "operator_login": "Acceso de operadores"
+    },
+    "banner": {
+      "read_only": "El servicio está en modo de solo lectura. No se puede guardar ni modificar.",
+      "upcoming": "Aviso de mantenimiento",
+      "period": "{start} – {end}",
+      "stopped": "El servicio no está disponible en este momento, salvo para las tareas del operador."
+    },
+    "mode": {
+      "read_only": "Solo lectura",
+      "maintenance": "Mantenimiento total"
+    },
+    "toast": {
+      "read_only": "No se pudo guardar"
+    }
   }
 }

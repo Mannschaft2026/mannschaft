@@ -24,8 +24,11 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [channel: ChatChannelResponse]
   create: []
-  /** チャンネル一覧のロード完了時に件数を通知する（モバイル単一ペインの一覧/空状態切替に使用） */
-  loaded: [count: number]
+  /**
+   * チャンネル一覧のロード完了時に件数を通知する（モバイル単一ペインの一覧/空状態切替に使用）。
+   * 取得に失敗したときは count=0, failed=true。本当の0件と区別するため。
+   */
+  loaded: [count: number, failed?: boolean]
 }>()
 
 const { getChannels } = useChatApi()
@@ -79,7 +82,7 @@ async function loadChannels(options: { silent?: boolean } = {}) {
     emit('loaded', channels.value.length)
   } catch {
     showError(t('chat.channelList.loadFailed'))
-    emit('loaded', 0)
+    emit('loaded', 0, true)
   } finally {
     loading.value = false
   }

@@ -27,6 +27,7 @@ const visible = computed({
 })
 
 const names = ref<Record<number, string>>({})
+const permissionsReady = ref(false)
 const slugRef = computed(() => props.teamSlug ?? '')
 // 導線は時給の登録に必要な権限（ADMIN または MANAGE_SHIFTS 付き DEPUTY_ADMIN）を持つ人にだけ出す（CMP-261125-2114）。
 const { canManageShift: canOpenSettings, loadPermissions } = useShiftPermission(slugRef, { autoLoad: false })
@@ -41,16 +42,24 @@ function nameOf(userId: number): string {
 
 watch(
   () => [props.info, props.teamSlug] as const,
-  async ([info, slug]) => {
+  async ([info, slug], _previous, onCleanup) => {
+    let current = true
+    onCleanup(() => { current = false })
+    names.value = {}
+    permissionsReady.value = false
     if (info?.kind !== 'hourlyRateMissing' || !slug) return
     try {
       const res = await getAllMembers(slug)
+      if (!current) return
       names.value = Object.fromEntries(res.data.map(m => [m.userId, m.displayName]))
     } catch (error) {
       // 名簿が取れなくても対象者は ID で表示できる。失敗は利用者へ通知する。
+      if (!current) return
       handleApiError(error)
     }
     const result = await loadPermissions()
+    if (!current) return
+    permissionsReady.value = result.ok
     // 権限を取得できないときは導線を出さない（失敗は利用者へ通知する）。
     if (!result.ok) handleApiError(result.error)
   },
@@ -86,7 +95,7 @@ watch(
     </template>
     <template #footer>
       <NuxtLink
-        v-if="info?.kind === 'hourlyRateMissing' && canOpenSettings && teamSlug"
+        v-if="info?.kind === 'hourlyRateMissing' && permissionsReady && canOpenSettings && teamSlug"
         :to="`/teams/${teamSlug}/settings/hourly-rate`"
         class="mr-auto text-sm text-primary underline"
         data-testid="shift-publish-error-settings-link"

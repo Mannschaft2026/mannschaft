@@ -1,5 +1,10 @@
 package com.mannschaft.app.todo.controller;
 
+import com.mannschaft.app.todo.policy.TodoAction;
+import com.mannschaft.app.todo.security.TodoEntry;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.todo.service.TodoMutationScope;
+import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
@@ -67,6 +72,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class TeamTodoController {
 
     private final TodoService todoService;
+    private final TodoWriteLifecycleService writeLifecycleService;
     private final TodoStatusService todoStatusService;
     private final TodoAssigneeService todoAssigneeService;
     private final TodoCommentService commentService;
@@ -93,8 +99,7 @@ public class TeamTodoController {
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(defaultValue = "RECENT") String sort) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        // 認可根治（Wave5 todo硬化A）: scope 級 membership 検証（非メンバー 403）。
-        todoAccessGuard.requireScopeMember(TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
+        todoAccessGuard.authorizeScope(TodoAction.VIEW, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
         // 認可（所属確認）の後に検証する。未定義値は 400 COMMON_001
         TodoStatus todoStatus = status != null ? EnumInputParser.parse(TodoStatus.class, status, "status") : null;
         return ResponseEntity.ok(todoService.listTodos(
@@ -112,10 +117,11 @@ public class TeamTodoController {
             @Valid @RequestBody CreateTodoRequest request) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
         Long userId = SecurityUtils.getCurrentUserId();
-        // 認可根治（Wave5 todo硬化A）: scope 級 membership 検証（非メンバー 403）。
-        todoAccessGuard.requireScopeMember(TodoScopeType.TEAM, internalTeamId, userId);
+        TodoMutationScope mutationScope = writeLifecycleService.readGeneration(TodoScopeType.TEAM, internalTeamId);
+        todoAccessGuard.authorizeScope(TodoAction.CREATE, TodoScopeType.TEAM, internalTeamId, userId);
+        writeLifecycleService.requireLiveScope(mutationScope, CommonErrorCode.COMMON_002);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(todoService.createTodo(TodoScopeType.TEAM, internalTeamId, request, userId));
+                .body(todoService.createTodo(TodoScopeType.TEAM, internalTeamId, request.withMutationScope(mutationScope), userId));
     }
 
     /**
@@ -128,8 +134,7 @@ public class TeamTodoController {
             @PathVariable String teamId,
             @PathVariable Long id) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        // 認可根治（Wave5 todo硬化A）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
-        todoAccessGuard.verifyScopeAndMembership(id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
+        todoAccessGuard.authorize(TodoAction.VIEW, id, TodoEntry.team(internalTeamId), SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(todoService.getTodo(id));
     }
 
@@ -143,8 +148,7 @@ public class TeamTodoController {
             @PathVariable String teamId,
             @PathVariable Long id) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        // 認可根治（Wave5 todo硬化A）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
-        todoAccessGuard.verifyScopeAndMembership(id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
+        todoAccessGuard.authorize(TodoAction.VIEW, id, TodoEntry.team(internalTeamId), SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(todoService.getChildTodos(TodoScopeType.TEAM, internalTeamId, id));
     }
 
@@ -159,9 +163,10 @@ public class TeamTodoController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateTodoRequest request) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        // 認可根治（Wave5 todo硬化A）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
-        todoAccessGuard.verifyScopeAndMembership(id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.ok(todoService.updateTodo(id, request));
+        TodoMutationScope mutationScope = writeLifecycleService.readGeneration(TodoScopeType.TEAM, internalTeamId);
+        todoAccessGuard.authorize(TodoAction.EDIT, id, TodoEntry.team(internalTeamId), SecurityUtils.getCurrentUserId());
+        writeLifecycleService.requireLiveScope(mutationScope, CommonErrorCode.COMMON_002);
+        return ResponseEntity.ok(todoService.updateTodo(id, request.withMutationScope(mutationScope)));
     }
 
     /**
@@ -174,8 +179,7 @@ public class TeamTodoController {
             @PathVariable String teamId,
             @PathVariable Long id) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        // 認可根治（Wave5 todo硬化A）: scope 束縛（404 秘匿）＋ 作成者 or ADMIN 検証（非該当 403）。
-        todoAccessGuard.verifyScopeAndOwnerOrAdmin(id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
+        todoAccessGuard.authorize(TodoAction.DELETE, id, TodoEntry.team(internalTeamId), SecurityUtils.getCurrentUserId());
         todoService.deleteTodo(id);
         return ResponseEntity.noContent().build();
     }
@@ -190,8 +194,7 @@ public class TeamTodoController {
             @PathVariable String teamId,
             @PathVariable Long id) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        // 認可根治（Wave5 todo硬化A）: scope 束縛（404 秘匿）＋ 作成者 or ADMIN 検証（非該当 403）。
-        todoAccessGuard.verifyScopeAndOwnerOrAdmin(id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
+        todoAccessGuard.authorize(TodoAction.RESTORE, id, TodoEntry.team(internalTeamId), SecurityUtils.getCurrentUserId());
         todoService.restoreTodo(id);
         return ResponseEntity.ok(todoService.getTodo(id));
     }
@@ -207,9 +210,11 @@ public class TeamTodoController {
             @PathVariable Long id,
             @Valid @RequestBody TodoStatusChangeRequest request) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        // 認可根治（Wave5 todo硬化A）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
-        todoAccessGuard.verifyScopeAndMembership(id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.ok(todoStatusService.changeStatus(id, request, SecurityUtils.getCurrentUserId()));
+        TodoMutationScope mutationScope = writeLifecycleService.readGeneration(TodoScopeType.TEAM, internalTeamId);
+        todoAccessGuard.authorize(TodoAction.PROGRESS, id, TodoEntry.team(internalTeamId), SecurityUtils.getCurrentUserId());
+        writeLifecycleService.requireLiveScope(mutationScope, CommonErrorCode.COMMON_002);
+        return ResponseEntity.ok(todoStatusService.changeStatus(
+                id, request.withMutationScope(mutationScope), SecurityUtils.getCurrentUserId()));
     }
 
     /**
@@ -223,11 +228,12 @@ public class TeamTodoController {
             @Valid @RequestBody BulkStatusChangeRequest request) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
         Long userId = SecurityUtils.getCurrentUserId();
-        // 認可根治（Wave5 todo硬化A）: scope 級 membership 検証（非メンバー 403）。
-        // 越境 id 混入は Service 側の scope 絞りで対象外にする（BOLA 根治）。
-        todoAccessGuard.requireScopeMember(TodoScopeType.TEAM, internalTeamId, userId);
+        TodoMutationScope mutationScope = writeLifecycleService.readGeneration(TodoScopeType.TEAM, internalTeamId);
+        // 対象の1件ずつの可否は Service が窓口で確かめる（別スコープの ID は対象から外れる）。
+        todoAccessGuard.authorizeScope(TodoAction.PROGRESS, TodoScopeType.TEAM, internalTeamId, userId);
+        writeLifecycleService.requireLiveScope(mutationScope, CommonErrorCode.COMMON_002);
         return ResponseEntity.ok(todoStatusService.bulkChangeStatus(
-                TodoScopeType.TEAM, internalTeamId, request, userId));
+                TodoScopeType.TEAM, internalTeamId, request.withMutationScope(mutationScope), userId));
     }
 
     // --- 担当者 ---
@@ -243,8 +249,7 @@ public class TeamTodoController {
             @PathVariable Long id,
             @Valid @RequestBody AddAssigneeRequest request) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        // 認可根治（Wave5 todo硬化A）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
-        todoAccessGuard.verifyScopeAndMembership(id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
+        todoAccessGuard.authorize(TodoAction.ASSIGN, id, TodoEntry.team(internalTeamId), SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(todoAssigneeService.addAssignee(id, request, SecurityUtils.getCurrentUserId()));
     }
@@ -260,8 +265,7 @@ public class TeamTodoController {
             @PathVariable Long id,
             @PathVariable Long userId) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        // 認可根治（Wave5 todo硬化A）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
-        todoAccessGuard.verifyScopeAndMembership(id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
+        todoAccessGuard.authorize(TodoAction.ASSIGN, id, TodoEntry.team(internalTeamId), SecurityUtils.getCurrentUserId());
         todoAssigneeService.removeAssignee(id, userId);
         return ResponseEntity.noContent().build();
     }
@@ -280,7 +284,7 @@ public class TeamTodoController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        // 認可根治（早馬 BOLA 閉塞）: path scope 束縛＋membership 検証は Service で実施する。
+        // 認可は Service が窓口（TodoAccessGuard）で行う。
         return ResponseEntity.ok(commentService.listComments(
                 id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId(), page, size));
     }
@@ -324,10 +328,11 @@ public class TeamTodoController {
     @Operation(summary = "コメント削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
     public ResponseEntity<Void> deleteComment(
-            @PathVariable String teamId,
+            @PathVariable Long teamId,
             @PathVariable Long id,
             @PathVariable Long commentId) {
-        commentService.deleteComment(id, commentId, SecurityUtils.getCurrentUserId());
+        commentService.deleteComment(
+                id, TodoScopeType.TEAM, teamId, commentId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
 
@@ -343,7 +348,7 @@ public class TeamTodoController {
             @PathVariable String teamId,
             @PathVariable Long id,
             @Valid @RequestBody LinkScheduleRequest request) {
-        // 認可根治（Wave5 todo硬化B）: scope 束縛＋membership 検証は Service で実施する（署名拡張）。
+        // 認可は Service が窓口（TodoAccessGuard）で行う。
         Long internalTeamId = teamService.resolveTeamId(teamId);
         scheduleLinkService.linkScheduleToTodo(
                 request.getScheduleId(), id, TodoScopeType.TEAM, internalTeamId,
@@ -360,7 +365,7 @@ public class TeamTodoController {
     public ResponseEntity<Void> unlinkSchedule(
             @PathVariable String teamId,
             @PathVariable Long id) {
-        // 認可根治（Wave5 todo硬化B）: scope 束縛＋membership 検証は Service で実施する（署名拡張）。
+        // 認可は Service が窓口（TodoAccessGuard）で行う。
         Long internalTeamId = teamService.resolveTeamId(teamId);
         scheduleLinkService.unlinkScheduleFromTodo(
                 id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
@@ -381,8 +386,7 @@ public class TeamTodoController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        // 認可根治（Wave5 todo硬化A）: scope 級 membership 検証（非メンバー 403）。
-        todoAccessGuard.requireScopeMember(TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
+        todoAccessGuard.authorizeScope(TodoAction.VIEW, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
         if (from.isAfter(to)) {
             return ResponseEntity.badRequest().build();
         }
@@ -402,12 +406,10 @@ public class TeamTodoController {
             @PathVariable String teamId,
             @PathVariable Long id,
             @Valid @RequestBody ProgressRateRequest request) {
-        // 認可根治（Wave5 todo硬化B）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
         // setProgressRate は ActionMemoService からも呼ばれる共有メソッドのため、
         // ガードは共有メソッドではなく public 入口（本 Controller）で敷く。
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        todoAccessGuard.verifyScopeAndMembership(id, TodoScopeType.TEAM, internalTeamId,
-                SecurityUtils.getCurrentUserId());
+        todoAccessGuard.authorize(TodoAction.PROGRESS, id, TodoEntry.team(internalTeamId), SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(todoService.setProgressRate(id, request.getProgressRate()));
     }
 
@@ -421,10 +423,8 @@ public class TeamTodoController {
             @PathVariable String teamId,
             @PathVariable Long id,
             @Valid @RequestBody ProgressModeRequest request) {
-        // 認可根治（Wave5 todo硬化B）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        todoAccessGuard.verifyScopeAndMembership(id, TodoScopeType.TEAM, internalTeamId,
-                SecurityUtils.getCurrentUserId());
+        todoAccessGuard.authorize(TodoAction.EDIT, id, TodoEntry.team(internalTeamId), SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(todoService.setProgressMode(id, request.getProgressManual()));
     }
 
@@ -441,7 +441,7 @@ public class TeamTodoController {
             @PathVariable Long id,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        // 認可根治（Wave5 todo硬化B）: scope 束縛＋membership 検証は Service で実施する（署名拡張）。
+        // 認可は Service が窓口（TodoAccessGuard）で行う。
         Long internalTeamId = teamService.resolveTeamId(teamId);
         return ResponseEntity.ok(sharedMemoService.getSharedMemos(
                 id, TodoScopeType.TEAM, internalTeamId, page, size, SecurityUtils.getCurrentUserId()));
@@ -458,7 +458,7 @@ public class TeamTodoController {
             @PathVariable Long id,
             @Valid @RequestBody SharedMemoEntryRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        // 認可根治（Wave5 todo硬化B）: scope 束縛＋membership 検証は Service で実施する（署名拡張）。
+        // 認可は Service が窓口（TodoAccessGuard）で行う。
         Long internalTeamId = teamService.resolveTeamId(teamId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(sharedMemoService.addSharedMemo(
@@ -476,7 +476,7 @@ public class TeamTodoController {
             @PathVariable Long id,
             @PathVariable Long memoId,
             @Valid @RequestBody SharedMemoEntryRequest request) {
-        // 認可根治（Wave5 todo硬化B）: scope 束縛＋membership 検証は Service で実施する（署名拡張）。
+        // 認可は Service が窓口（TodoAccessGuard）で行う。
         Long internalTeamId = teamService.resolveTeamId(teamId);
         return ResponseEntity.ok(sharedMemoService.updateSharedMemo(
                 id, TodoScopeType.TEAM, internalTeamId, memoId, SecurityUtils.getCurrentUserId(), request));
@@ -492,7 +492,7 @@ public class TeamTodoController {
             @PathVariable String teamId,
             @PathVariable Long id,
             @PathVariable Long memoId) {
-        // 認可根治（Wave5 todo硬化B）: scope 束縛＋membership 検証は Service で実施する（署名拡張）。
+        // 認可は Service が窓口（TodoAccessGuard）で行う。
         Long internalTeamId = teamService.resolveTeamId(teamId);
         sharedMemoService.deleteSharedMemo(
                 id, TodoScopeType.TEAM, internalTeamId, memoId, SecurityUtils.getCurrentUserId());
@@ -510,7 +510,7 @@ public class TeamTodoController {
     public ResponseEntity<ApiResponse<PersonalMemoResponse>> getPersonalMemo(
             @PathVariable String teamId,
             @PathVariable Long id) {
-        // 認可根治（Wave5 todo硬化B）: scope 束縛＋membership 検証は Service で実施する（署名拡張）。
+        // 認可は Service が窓口（TodoAccessGuard）で行う。
         Long internalTeamId = teamService.resolveTeamId(teamId);
         return ResponseEntity.ok(personalMemoService.getPersonalMemo(
                 id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId()));
@@ -526,7 +526,7 @@ public class TeamTodoController {
             @PathVariable String teamId,
             @PathVariable Long id,
             @Valid @RequestBody PersonalMemoRequest request) {
-        // 認可根治（Wave5 todo硬化B）: scope 束縛＋membership 検証は Service で実施する（署名拡張）。
+        // 認可は Service が窓口（TodoAccessGuard）で行う。
         Long internalTeamId = teamService.resolveTeamId(teamId);
         return ResponseEntity.ok(personalMemoService.upsertPersonalMemo(
                 id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId(), request));
@@ -541,7 +541,7 @@ public class TeamTodoController {
     public ResponseEntity<Void> deletePersonalMemo(
             @PathVariable String teamId,
             @PathVariable Long id) {
-        // 認可根治（Wave5 todo硬化B）: scope 束縛＋membership 検証は Service で実施する（署名拡張）。
+        // 認可は Service が窓口（TodoAccessGuard）で行う。
         Long internalTeamId = teamService.resolveTeamId(teamId);
         personalMemoService.deletePersonalMemo(
                 id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());

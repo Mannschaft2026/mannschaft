@@ -14,6 +14,8 @@
 | `CrossDomainTransactionalArchTest` | 越境 `@Transactional` 禁止（D-3） | `f14374b1-655e-4df2-8e82-2d79c8df9174` |
 | `EntityUuidV7ConventionArchTest` | 新規テーブルの `UuidV7Entity` 継承（D-2b） | `2c0ba995-682e-4f80-a5a5-f68c835b720d` |
 | `CrossDomainRepositoryDependencyArchTest` | 越境 Repository 依存禁止（D-5。D-3 の `@Transactional` 前提を外した一般化） | `427c445d-37ce-4d6e-b095-a1733efe209f` |
+| `MoneyServiceAuthzEntryArchTest` | 金銭系 Service の public メソッドが認可を経ずに呼べないか（CMP-261012-2337。保証範囲は下の節） | `51f34aa5-95b9-401b-a9fb-a3413dafa0ac` |
+| `TransactionalSelfInvocationGuardTest` | 同じクラス内の `this` 経由で `@Transactional` メソッドを呼ぶ自己呼び出し（注釈が黙って効かない）。下の節を参照 | **ArchUnit の凍結ストアは使わない**（クラス単位の件数を `tx_self_invocation_guard/self_invocation_freeze.txt` に凍結） |
 | `ControllerEntityResponseArchTest` | Controller の JPA Entity レスポンス禁止（D-6。戻り型のジェネリクス入れ子まで走査） | **ストア無し（恒久ルール・違反0件運用）** |
 | `JsonRequestBodyCreatorArchTest` | リクエストペイロード DTO がバインダから実体生成できること（D-7。`@RequestBody`/`@RequestPart`/`@ModelAttribute` から到達する型＋フィールド閉包） | **ストア無し（恒久ルール・違反0件運用）** |
 | `SelfScopedEndpointMarkerGuardTest` | `@SelfScopedEndpoint` 付与要件の強制（根拠の記述・Controller への付与・**契約テストの実在**）。ArchUnit を使わないソース走査番人 | **ストア無し（免除リストも無し）** |
@@ -76,6 +78,57 @@ D-7 の判定は `@JsonCreator` の**存在**ではなく**採用可能な creat
 （`mode = DISABLED` は打ち消し、properties-based が 2 本以上なら衝突で 500）。
 またフォーム経路の根は「注釈が 1 つも無い引数」ではなく「**バインド元を決める注釈が無い**引数」で
 判定する（`@Valid` だけが付いた複合型引数は暗黙 `@ModelAttribute` として実体化されるため）。
+
+#### 金銭系 Service の認可入口の番人 `MoneyServiceAuthzEntryArchTest`（CMP-261012-2337）
+
+金銭系 Service = 中核パッケージ（payment・billing・receipt・budget・shiftbudget）の `@Service`、および
+登録簿にある金銭 Entity の Repository をフィールドに持つ `@Service`。その public メソッドのうち認可を持たないものについて、
+次の 2 つだけを保証する（保証範囲 S1）。
+
+| 印 | 保証する内容 |
+|---|---|
+| `[MONEY-ENTRY]`（β1） | Controller の Mapping メソッドが認可のない金銭メソッドを**直接**呼ぶ（メソッド参照を含む）なら、その EP 自身に局所の認可がある（`@PreAuthorize`・監査済マーカー 4 種・EP 本体か同じクラスの helper を深さ 3 まで辿った先からの認可クラスの直接呼び出し） |
+| `[MONEY-ORPHAN]`（γ） | 認可のない金銭メソッドが、本番のどこからも呼ばれないまま存在しない（他のトップレベルクラスからの呼び出し・メソッド参照も起動注釈も無いものを違反にする） |
+
+- Controller → W6b に登録した Facade → tx 本体の経路は、既存の番人 `AuthzTxFacadeRegistryArchTest` が受け持つ。
+- **対象外**（緑でも保証しない）: Controller 以外の部品（Facade・バックグラウンドの部品・ドメイン間の窓口など）を経由する経路、
+  認可した対象 ID と金銭メソッドに渡す ID の一致、認可と呼び出しの順序、HTTP 以外の入口（バッチ・イベント・Webhook・STOMP）、
+  リフレクション・SpEL、金銭系の定義から外れる金額。これらは Wave4・D-3T・結合試験に委ねる。
+- **現状は検出できない書き方**（CMP-261230-0815 で塞ぐ）: 注釈の無い抽象基底クラスから継承した Mapping、interface の default
+  メソッドの Mapping、`@RestController` をメタ注釈にした独自注釈の Controller（Wave4 も同じ判定を使う）。塞ぐまでこの書き方はしない。
+- 認可クラスの集合には、この番人だけ `*AccessPolicy`・`*Authorizer` を加えている（Wave4・W6b の判定は変えない）。
+  定義の詳細は番人の Javadoc を正とする。
+- 既存の違反は凍結している。新しい違反は認可を足して直し、凍結ストアへ足さない。
+- 締め後の訂正・締めの番人（`MonthlyCloseCorrectionBoundaryArchTest`・`ShiftBudgetClosePeriodArchTest`）の
+  「対象クラスの凍結行 0」の走査は、この番人のストアだけを除外する（境界の負債と認可の入口の負債は種類が違うため。
+  マスター裁可 2026-12-29）。
+
+#### `@Transactional` 自己呼び出しの番人 `TransactionalSelfInvocationGuardTest`（CMP-261009-0010）
+
+Spring の `@Transactional` はプロキシ経由の呼び出しにしか効かない。非 TX のメソッドから同じクラスの `@Transactional` を呼ぶと、
+注釈は黙って無視される。この番人は本番コード全体を走査し、既存の違反をクラス単位の件数で
+`backend/src/test/resources/tx_self_invocation_guard/self_invocation_freeze.txt` に凍結する。新しい違反と件数の増加は落ちる。
+根治して件数が減ったのに台帳が古いままでも落ちる。新しい違反を台帳へ足して通してはならない。
+
+**見ないもの**（緑でも保証しない）: メソッド参照 `this::m`、TX 内の呼び出し元からの `REQUIRES_NEW` / `readOnly` の自己呼び出し、
+インタフェース・親クラスのクラスレベル `@Transactional`、同じクラス内での違反の入れ替え、`@Transactional` 以外の注釈
+（`@Async` など。CMP-261208-2045）、自己注入を持つクラス全体。
+現状の一覧と実害の判定は [`docs/evidence/CMP-261012-2340.md`](../../evidence/CMP-261012-2340.md)。
+
+**是正の方針**
+
+1. **別 Bean への切り出し（Runner / Writer）を既定とする。**
+2. **`TransactionTemplate` も認める。** ただし `@CacheEvict` などほかの AOP を伴う場合は 1 に限る。
+3. **自己注入（`@Lazy self` / `ObjectProvider<Self>`）は新しく使わない。** 番人がそのクラスを丸ごと見なくなるためである。
+   対象は「非 TX → TX」を直すために新たに自己注入を入れること。既存の自己注入は CMP-261125-2351 で扱う。
+4. **実害の無い箇所の正規化では、外部の呼び出し元の TX 契約を保つ。** 外側で行ロックを取ってから内側で更新する形
+   （`NotificationFanoutJobService` の `tryMarkModuleEventRunning` など 5 件）を、自己注入などで内側の公開メソッドを
+   プロキシ越しに呼ぶ形に「直す」と、内側の `REQUIRES_NEW` が外側の行ロックを待ち、ロックを待ち合って壊れる。
+   **外側で取得した管理状態のエンティティを private の更新処理に渡し、同じ TX の中で更新する。**
+5. **非同期化するとき（`@Async` の自己呼び出しを直すとき）は、「別 Bean の `@Async` に移す」だけでは足りない。** 次の 3 つを完了条件にする。
+   - コミットの後に起動する（`@TransactionalEventListener(AFTER_COMMIT)` など）。
+   - 実行主体と認可を保つ（`job-pool` などは SecurityContext を伝えないので、ID を明示的に渡すか文脈を伝える）。
+   - 失敗や投入の拒否のあとの状態を決める（処理中のまま残さない）。
 
 #### §30.1 バッチ（`@Scheduled`）を書くときの規約（2026-08-05〜・番人あり）
 
@@ -153,6 +206,15 @@ D-7 の判定は `@JsonCreator` の**存在**ではなく**採用可能な creat
 2 つ以上書くと javac は `@Scheduled` を直接付けず `@Schedules` コンテナに包む。
 `areAnnotatedWith(Scheduled.class)` だけの実装は複数スケジュール指定のバッチを丸ごと取り逃すため、
 番人は `@Schedules` も対象に含めている（メタテスト `ScheduledBatchGuardConditionTest` が fixture で実証）。
+
+#### `@BatchEndpoint` の登録の形を守る番人 `BatchEndpointRegistrationGuardTest`（CMP-261004-2047）
+
+`BatchEndpointRegistry` は起動時に未生成の Bean を作らず、宣言された型だけで `@BatchEndpoint` を探す。宣言型から注釈が見えない
+バッチは、運用画面の一覧から警告なしに消える。これを防ぐため、`@BatchEndpoint` を宣言する本番クラスは次を満たすこと（例外リストなし）。
+
+- 具象クラスである。
+- `@Component` 系の注釈か、そのクラス自身を戻り値型にした `@Bean` メソッドで登録する。
+- クラス・`@Bean` メソッド・その宣言クラスに `@Lazy`・`@Scope` を付けない。
 
 #### 認可番人の「監査済マーカー」4 種と `@SelfScopedEndpoint` の運用ルール
 
@@ -329,9 +391,9 @@ full GC 後の生存ヒープが 4.1GB に達して GC が止まらなくなっ�
    必要な場合は必ずフルの `./gradlew test`（時間がかかる場合は `./gradlew compileTestJava` に
    留め、実行自体は CI に委ねる）を使うこと。
 2. 上記事故を機械的に検知する番人 `ArchUnitFreezeStoreIntegrityTest`
-   （`common/architecture`）が、7つの凍結ストアファイルの**行数（＝凍結された違反件数）**を
+   （`common/architecture`）が、8つの凍結ストアファイルの**行数（＝凍結された違反件数）**を
    定数 `EXPECTED_LINES_*` を**上限**として照合する。上限超過は fail、上限以下は pass とし、
-   行の重複・自然順の整列崩れ・七ルールそれぞれの形式不正を拒否する。
+   行の重複・自然順の整列崩れ・八ルールそれぞれの形式不正を拒否する。
 3. **根治して凍結ストアの行数が本当に減った場合の運用手順**:
    - `git diff backend/src/test/resources/archunit_store/<UUID>` で解消された違反の内容を確認する
    - 返済PRは減少行と返済内容を本文で照合し、定数を変更しない
@@ -349,7 +411,7 @@ Arch解析とguardは正本storeをinputsに持ち、cache/up-to-dateによる�
 guardだけはCLI `--tests` のincludeを解除し、必須class欠損は例外とする。
 NO-SOURCE、XML欠落、skipは合格ではない。Archが失敗した後にguardが成功しても全体は失敗のまま。
 
-登録はServiceAPIを含む7 descriptionsの閉集合で、`stored.rules` の完全key集合・UUID対応・UUID一意と
+登録はServiceAPIと金銭系の認可入口を含む8 descriptionsの閉集合で、`stored.rules` の完全key集合・UUID対応・UUID一意と
 重複キー拒否・実ファイル集合・各storeの上限と形式を検査する。`allowStoreCreation=false`、`refreeze=false` を維持する。
 新rule導入時は設計・初回違反の裁可・UUID/store/guard登録を同じ変更で検分し、初回生成だけを
 隔離した明示作業として行う。常時creation/refreezeを有効にして新違反を無断凍結しない。
@@ -371,8 +433,8 @@ per-user REQUIRES_NEW修正でgdpr→auth責務を維持したまま、旧D3の3
 裁可を検分する。今回のroot裁可はこの既知範囲の記録であり、新waiverやrule範囲変更ではない。
 
 **診断原本とstore更新の分離**: backend CIの既存XML artifactは各runnerのtest終了後の
-`src/test/resources/archunit_store` 8file（UUID7＋stored.rules）も収録する。固定正式HEADのgit blobを
-before、同runner ZIPをafterとして8SHA・UUID対応・7counterを確認する。各runnerの `archUnitTest` XMLは
+`src/test/resources/archunit_store` 9file（UUID8＋stored.rules）も収録する。固定正式HEADのgit blobを
+before、同runner ZIPをafterとして9SHA・UUID対応・8counterを確認する。各runnerの `archUnitTest` XMLは
 `backend/scripts/verify_archunit_execution.py` が現Java sourceの行頭 `@ArchTest` から導出した
 クラス別件数と照合し、全クラス一致・unique case・failure/error/skip 0を要求する。
 固定件数を永続hardcodeせず、0件・部分実行・重複を失敗にしてJSONをCI診断成果物へ残す。
@@ -385,7 +447,7 @@ fresh原本の原因検分後にだけstore/期待数を
 
 ローカルのshard指定付き全解析確認は `./scripts/gradle-turnstile.sh ./gradlew -Pshard.total=6 -Pshard.index=3 archUnitTest archUnitFreezeStoreIntegrityTest`、
 続いてbackendで `python3 scripts/verify_archunit_execution.py --output build/ci-diagnostics/archunit-execution.json` を実行する。
-`--tests` は指定せず、全解析と後段Integrity 2 caseを確認してからstore 8fileの差分を照合する。
+`--tests` は指定せず、全解析と後段Integrity 2 caseを確認してからstore 9fileの差分を照合する。
 
 専用task導入時のGradle8.14.4実証には、通常6runnerのArch→guard→業務順序、直接Arch入口、
 cache/up-to-date再実行、CLI選択、欠損class/NO-SOURCE、ArchFAIL＋guardPASSでも全体exit非0を含める。

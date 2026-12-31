@@ -1,0 +1,50 @@
+{
+  "settings_pages": {
+    "appearance": {
+      "title": "Erscheinungsbild-Einstellungen",
+      "preview": "Vorschau",
+      "card_preview": "Kartenvorschau",
+      "card_preview_note": "Die ausgewählte Hintergrundfarbe und das Design werden angewendet",
+      "tag": "Tag {n}",
+      "save": "Einstellungen speichern"
+    },
+    "email": {
+      "sent_description": "Eine Bestätigungs-E-Mail wurde an {email} gesendet. Klicken Sie auf den Link in der E-Mail, um die Änderung abzuschließen."
+    },
+    "login_history": {
+      "load_error": "Anmeldeverlauf konnte nicht geladen werden",
+      "webauthn_login": "WebAuthn-Anmeldung",
+      "webauthn_login_failed": "WebAuthn-Anmeldefehler",
+      "logout_session": "Abmeldung einer Sitzung",
+      "logout_all_sessions": "Abmeldung aller Sitzungen",
+      "token_reuse": "Token-Wiederverwendung erkannt",
+      "device_changed": "Gerätewechsel erkannt",
+      "new_device": "Anmeldung mit neuem Gerät",
+      "webauthn_registered": "WebAuthn-Anmeldedaten registriert",
+      "webauthn_removed": "WebAuthn-Anmeldedaten entfernt",
+      "reauth_succeeded": "Identitätsprüfung erfolgreich",
+      "reauth_failed": "Identitätsprüfung fehlgeschlagen",
+      "same_device_reconnected": "Erneute Verbindung vom selben Gerät",
+      "from": "Von",
+      "to": "Bis",
+      "clear": "Zurücksetzen"
+    },
+    "profile": {
+      "handle_saved": "{'@'}Handle festgelegt",
+      "handle_error": "Handle konnte nicht festgelegt werden",
+      "title": "Profileinstellungen",
+      "email_note": "Wenden Sie sich an den Support, um Ihre E-Mail-Adresse zu ändern",
+      "handle_section": "{'@'}Handle",
+      "handle_description": "Wenn Sie ein {'@'}Handle festlegen, können andere Benutzer Sie finden und zu ihren Kontakten hinzufügen."
+    },
+    "security": {
+      "load_error": "Sicherheitsinformationen konnten nicht geladen werden"
+    },
+    "social_profiles": {
+      "load_error": "Profile konnten nicht geladen werden",
+      "visibility_saved": "Sichtbarkeit der Folgeliste aktualisiert",
+      "visibility_error": "Sichtbarkeit konnte nicht aktualisiert werden",
+      "visibility_description": "Legen Sie fest, wer Ihre Listen „Gefolgt“ und „Follower“ sehen kann"
+    }
+  }
+}

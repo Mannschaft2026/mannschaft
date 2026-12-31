@@ -4,6 +4,7 @@ import com.mannschaft.app.todo.TodoCancelReason;
 import com.mannschaft.app.todo.TodoPriority;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.TodoStatus;
+import com.mannschaft.app.todo.TodoStatusBucket;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -178,16 +179,37 @@ public class TodoEntity {
     }
 
     /**
-     * ステータスを変更する（本人などの操作による変更）。
+     * ステータスだけを変更し、ステータスラベルは引き継がない（NULL にする）。
      *
-     * <p>CMP-261203-1211: システムによる取消の理由（{@code cancelReason}）は、ここを通るとどの遷移でも NULL にする。
-     * CANCELLED へ移す場合も「本人の取消」なので理由は持たない。システムの都合で取り消すときは
-     * {@link #cancelBySystem} を使う。</p>
+     * <p>システムによる取消・再開のように、現ラベルを残す余地が無い遷移で使う。現ラベルが新しいステータスと
+     * 合うなら残したい操作（本人の status 変更）は {@link #changeStatus(TodoStatus, TodoStatusBucket, Long)} を使う。</p>
      *
      * @param newStatus 新しいステータス
      * @param userId    操作ユーザーID
      */
     public void changeStatus(TodoStatus newStatus, Long userId) {
+        changeStatus(newStatus, null, userId);
+    }
+
+    /**
+     * ステータスを変更する（本人などの操作による変更）。
+     *
+     * <p>F02.3.1 §5.1: ラベルとステータスの整合はここだけで守る。現ラベルのバケットが新しいステータスと同じなら
+     * ラベルを保持し、食い違うなら外す（NULL ＝ 応答では SYSTEM 既定ラベルになる）。CANCELLED に対応するバケットは
+     * 無いので、CANCELLED へ移すと必ず外れる。</p>
+     *
+     * <p>CMP-261203-1211: システムによる取消の理由（{@code cancelReason}）は、ここを通るとどの遷移でも NULL にする。
+     * CANCELLED へ移す場合も「本人の取消」なので理由は持たない。システムの都合で取り消すときは
+     * {@link #cancelBySystem} を使う。</p>
+     *
+     * @param newStatus          新しいステータス
+     * @param currentLabelBucket 現ラベルのバケット（ラベル無し・ラベルが見つからないときは NULL）
+     * @param userId             操作ユーザーID
+     */
+    public void changeStatus(TodoStatus newStatus, TodoStatusBucket currentLabelBucket, Long userId) {
+        if (currentLabelBucket == null || currentLabelBucket.toTodoStatus() != newStatus) {
+            this.statusLabelId = null;
+        }
         if (newStatus == TodoStatus.COMPLETED) {
             complete(userId);
         } else {
@@ -203,7 +225,7 @@ public class TodoEntity {
      * システムの都合で取り消す（CMP-261203-1211）。CANCELLED にし、取消の由来を記録する。
      *
      * <p>理由の無いシステム取消を作らないため、{@code reason} は必須（NULL は {@link NullPointerException}）。
-     * 完了済みから移る場合の完了情報の扱いは {@link #changeStatus} と同じ。</p>
+     * 完了済みから移る場合の完了情報とラベルの扱いは {@link #changeStatus(TodoStatus, Long)} と同じ。</p>
      *
      * @param reason システムによる取消の由来
      */
@@ -218,7 +240,7 @@ public class TodoEntity {
      *
      * <p>戻せるのは、理由 {@link TodoCancelReason#SHIFT_ARCHIVED} で取り消された CANCELLED だけ。それ以外
      * （本人の取消＝理由 NULL・割当解除の取消 {@code SHIFT_UNASSIGNED}・未取消・完了済み）は不変条件の破れなので
-     * {@link IllegalStateException} で拒否する（呼び出し側は対象を絞ってから呼ぶ）。{@link #changeStatus} を通すので、
+     * {@link IllegalStateException} で拒否する（呼び出し側は対象を絞ってから呼ぶ）。{@link #changeStatus(TodoStatus, Long)} を通すので、
      * 取消の理由は NULL に戻る。</p>
      *
      * @throws IllegalStateException CANCELLED かつ理由 SHIFT_ARCHIVED でないとき
@@ -258,16 +280,6 @@ public class TodoEntity {
     public void changeStatusWithLabel(TodoStatus newStatus, Long labelId, Long userId) {
         changeStatus(newStatus, userId);
         this.statusLabelId = labelId;
-    }
-
-    /**
-     * プロジェクト間移動時にマイルストーンをリセットする。
-     *
-     * @param newProjectId 新しいプロジェクトID（NULLで切り離し）
-     */
-    public void moveToProject(Long newProjectId) {
-        this.projectId = newProjectId;
-        this.milestoneId = null;
     }
 
     /**

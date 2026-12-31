@@ -42,6 +42,18 @@ describe('person report administration', () => {
     // 理由は画面に出し、確認ダイアログは閉じる（実機E2E: ダイアログが開いたまま残っていた）
     expect(wrapper.find('[data-testid="person-report-block-confirm"]').exists()).toBe(false)
   })
+  it('CMP-261225-1332: ROLE_005（同じ立場以上の人のブロック）で拒否されたら理由を出し、確認ダイアログを閉じて詳細を取り直す', async () => {
+    api.mockResolvedValueOnce({ data: { content: [item], number: 0, totalPages: 1 } }).mockResolvedValueOnce({ data: item })
+      .mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'ROLE_005' } } }).mockResolvedValueOnce({ data: item })
+    const wrapper = wrapperFor(); await flushPromises()
+    await wrapper.get('[data-testid="person-report-list"] button').trigger('click'); await flushPromises()
+    await wrapper.get('[data-testid="person-report-block"]').trigger('click')
+    await wrapper.get('[data-testid="person-report-block-confirm"] button').trigger('click'); await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('adminConsole.personReports.blockHigherRole')
+    expect(wrapper.get('[role="alert"]').text()).not.toContain('blockFailed')
+    expect(wrapper.find('[data-testid="person-report-block-confirm"]').exists()).toBe(false)
+    expect(api).toHaveBeenNthCalledWith(4, expect.stringMatching(/\/person-reports\/report$/))
+  })
   it('CMP-261211-1354: keeps the generic block failure for other 403 responses', async () => {
     api.mockResolvedValueOnce({ data: { content: [item], number: 0, totalPages: 1 } }).mockResolvedValueOnce({ data: item })
       .mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'COMMON_002' } } }).mockResolvedValueOnce({ data: item })
