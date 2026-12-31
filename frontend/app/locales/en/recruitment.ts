@@ -208,6 +208,17 @@ export default {
       "createListing": "Create listing",
       "cancellationPolicies": "Cancellation policies"
     },
+    "detail": {
+      "participationError": {
+        "title": "Could not load your participation status",
+        "message": "We can't confirm whether you have applied, so applying and cancelling are unavailable. Please reload."
+      },
+      "backToList": "Back to listings",
+      "notFound": {
+        "title": "Listing not found",
+        "message": "It may have been deleted, may not be published, or the URL may be incorrect."
+      }
+    },
     "page": {
       "myRecruitmentListings": "My upcoming participations",
       "teamRecruitmentListings": "Recruitment management",
