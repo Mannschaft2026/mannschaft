@@ -15,10 +15,11 @@ import { sanitizeHtml } from '~/utils/sanitizeHtml'
 const mocks = vi.hoisted(() => ({
   getThread: vi.fn(), getReplies: vi.fn(), listThreadAttachments: vi.fn(), markRead: vi.fn(),
   getThreads: vi.fn(), getCategories: vi.fn(), getArchiveThreads: vi.fn(), getArchiveFolderTree: vi.fn(),
-  showError: vi.fn(), createReply: vi.fn(), deleteThread: vi.fn(), confirmRequire: vi.fn(),
+  showError: vi.fn(), showSuccess: vi.fn(), createReply: vi.fn(), deleteThread: vi.fn(), confirmRequire: vi.fn(),
+  deleteAttachment: vi.fn(),
 }))
 vi.mock('~/composables/useBulletinApi', () => ({ useBulletinApi: () => mocks }))
-vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ showError: mocks.showError, showSuccess: vi.fn() }) }))
+vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ showError: mocks.showError, showSuccess: mocks.showSuccess }) }))
 vi.mock('~/composables/useRelativeTime', () => ({ useRelativeTime: () => ({ relativeTime: () => '先ほど' }) }))
 vi.mock('~/composables/useUndoToast', () => ({ useUndoToast: () => ({ showUndoToast: vi.fn() }) }))
 vi.mock('~/stores/useAuthStore', () => ({ useAuthStore: () => ({ currentUser: { id: 1 } }) }))
@@ -61,7 +62,7 @@ beforeEach(() => {
     vi.stubGlobal(name, value)
   }
   vi.stubGlobal('useBulletinApi', () => mocks)
-  vi.stubGlobal('useNotification', () => ({ showError: mocks.showError, showSuccess: vi.fn() }))
+  vi.stubGlobal('useNotification', () => ({ showError: mocks.showError, showSuccess: mocks.showSuccess }))
   vi.stubGlobal('useRelativeTime', () => ({ relativeTime: () => '先ほど' }))
   vi.stubGlobal('useUndoToast', () => ({ showUndoToast: vi.fn() }))
   vi.stubGlobal('useAuthStore', () => ({ currentUser: { id: 1 } }))
@@ -375,5 +376,93 @@ describe('掲示板詳細のスレッド削除の確認', () => {
     await flushPromises()
     expect(mocks.deleteThread).toHaveBeenCalledWith(163)
     expect(view.emitted('back')).toHaveLength(1)
+  })
+})
+
+/**
+ * 削除の連打（CMP-261230-0440 AC-10）。確認ダイアログは閉じるアニメーション中も承諾を押せるので、
+ * 承諾が何度届いても DELETE は1回、成功後に失敗の通知を出さない。
+ */
+describe('掲示板詳細の削除の連打', () => {
+  type Confirm = { accept: () => Promise<void> | void, reject?: () => void }
+  const confirmAt = (index: number) => mocks.confirmRequire.mock.calls[index]![0] as Confirm
+  const alreadyDeleted = () => Promise.reject(Object.assign(new Error('not found'), { statusCode: 404 }))
+
+  async function openDetail() {
+    const rendered = renderDetail()
+    await flushPromises()
+    const press = async () => {
+      await rendered.view.findAll('button').find(button => button.text() === '削除')!.trigger('click')
+    }
+    return { ...rendered, press }
+  }
+
+  it('AC-10: 承諾が5回届いても DELETE は1回で、失敗の通知を出さない', async () => {
+    mocks.deleteThread.mockResolvedValueOnce({}).mockImplementation(alreadyDeleted)
+    const { view, press } = await openDetail()
+    await press()
+    for (let i = 0; i < 5; i++) void confirmAt(0).accept()
+    await flushPromises()
+
+    expect(mocks.deleteThread).toHaveBeenCalledTimes(1)
+    expect(mocks.showError).not.toHaveBeenCalled()
+    expect(view.emitted('back')).toHaveLength(1)
+  })
+
+  it('AC-10: 応答待ちと成功後のゴミ箱の押し直しでも DELETE は1回', async () => {
+    let resolve!: (value: unknown) => void
+    mocks.deleteThread
+      .mockImplementationOnce(() => new Promise((done) => { resolve = done }))
+      .mockImplementation(alreadyDeleted)
+    const { press } = await openDetail()
+    /** 押すたびに出る確認があれば承諾する（出さないのも可）。 */
+    const pressAndAccept = async () => {
+      const before = mocks.confirmRequire.mock.calls.length
+      await press()
+      if (mocks.confirmRequire.mock.calls.length > before) void confirmAt(before).accept()
+      await flushPromises()
+    }
+    await pressAndAccept()
+    await pressAndAccept()
+    resolve({})
+    await flushPromises()
+    await pressAndAccept()
+
+    expect(mocks.deleteThread).toHaveBeenCalledTimes(1)
+    expect(mocks.showError).not.toHaveBeenCalled()
+  })
+
+  it('AC-10: 削除に失敗したら、もう一度削除できる', async () => {
+    mocks.deleteThread.mockRejectedValueOnce(new Error('500')).mockResolvedValue({})
+    const { view, press } = await openDetail()
+    await press()
+    await confirmAt(0).accept()
+    await flushPromises()
+    await press()
+    await confirmAt(1).accept()
+    await flushPromises()
+
+    expect(mocks.deleteThread).toHaveBeenCalledTimes(2)
+    expect(mocks.showError).toHaveBeenCalledOnce()
+    expect(view.emitted('back')).toHaveLength(1)
+  })
+
+  it('AC-10: 添付の削除成功後、描画が追いつく前の押し直しで DELETE を再送しない', async () => {
+    mocks.listThreadAttachments.mockResolvedValue([
+      { id: 5, originalFilename: 'a.pdf', fileSize: 1, createdBy: 1 },
+    ])
+    mocks.deleteAttachment.mockResolvedValueOnce(undefined).mockImplementation(alreadyDeleted)
+    const { view } = await openDetail()
+    const button = view.findAllComponents({ name: 'Button' })
+      .filter(component => component.props('label') === '削除').at(-1)!
+    button.vm.$emit('click')
+    // DELETE の完了だけを待ち、再描画（ボタンが消える）前にもう一度クリックを届ける。
+    await Promise.resolve()
+    await Promise.resolve()
+    button.vm.$emit('click')
+    await flushPromises()
+
+    expect(mocks.deleteAttachment).toHaveBeenCalledTimes(1)
+    expect(mocks.showError).not.toHaveBeenCalled()
   })
 })
