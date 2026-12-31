@@ -149,6 +149,8 @@ async function onConfirm() {
   stamping.value = true
   let failed = false
   let outOfTurn = false
+  /** 順番待ちの理由を画面内に出したか（出していれば、後から閉じてもトーストで繰り返さない）。 */
+  let shownInline = false
   try {
     await stampDocument(documentId, { sealId: seal.sealId, sealVariant: seal.variant })
     showSuccess(t('swipeWidgets.actionRequired.circulationModal.stampSuccess'))
@@ -161,7 +163,10 @@ async function onConfirm() {
     // 順番待ちは画面内の案内で知らせる（トーストと重ねない）。
     outOfTurn = parseApiError(err).code === 'CIRCULATION_008'
     if (outOfTurn) {
-      if (isCurrent(current)) waitingTurn.value = true
+      if (isCurrent(current)) {
+        waitingTurn.value = true
+        shownInline = true
+      }
     } else if (!isNotifiedByUseApi(err)) {
       showError(t('swipeWidgets.actionRequired.circulationModal.stampError'))
     }
@@ -172,7 +177,7 @@ async function onConfirm() {
   await reloadAfterFailure(current)
   if (!outOfTurn) return
   // 画面内の案内を出せないときだけ、トーストで知らせる。
-  if (!isCurrent(current)) showError(t('swipeWidgets.actionRequired.circulationModal.waitingTurn'))
+  if (!shownInline) showError(t('swipeWidgets.actionRequired.circulationModal.waitingTurn'))
   else if (notFound.value) showError(t('swipeWidgets.actionRequired.circulationModal.stampError'))
 }
 
@@ -229,9 +234,11 @@ watch(
   { immediate: true },
 )
 
-// 404 になったら、開いていたスキップ確認も閉じる。
+// 404 になったら、開いていたスキップ確認も閉じる。フォーカス先が内容と一緒に消えたら戻す。
 watch(notFound, (value) => {
-  if (value) confirmingSkip.value = false
+  if (!value) return
+  confirmingSkip.value = false
+  restoreFocus(currentGeneration())
 })
 </script>
 

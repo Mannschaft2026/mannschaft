@@ -476,7 +476,7 @@
         "circulatedAt": "Fecha de circulación",
         "deadline": "Fecha límite",
         "confirm": "Confirmado",
-        "noSealMessage": "No hay sello configurado. Configure un sello antes de estampar.",
+        "noSealMessage": "No hay sello configurado. Configura un sello antes de estampar.",
         "goToSealSettings": "Ir a configuración de sello",
         "stampSuccess": "Sellado correctamente",
         "stampError": "Error al sellar",
