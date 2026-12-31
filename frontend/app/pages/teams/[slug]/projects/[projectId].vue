@@ -324,7 +324,7 @@ onMounted(async () => {
         />
       </SectionCard>
 
-      <div v-if="isAdmin && milestones.length > 0" class="mb-3 flex justify-end">
+      <div v-if="isAdminOrDeputy && milestones.length > 0" class="mb-3 flex justify-end">
         <InitializeGateButton
           :loading="initializeGateLoading"
           @confirm="handleInitializeGate"
