@@ -6,9 +6,9 @@ import { computeSnoozeUntil } from '~/utils/snoozePreset'
 import { getAuthSessionContext, type AuthSessionSnapshot } from '~/composables/authSessionContext'
 import { useNotificationStore } from '~/stores/useNotificationStore'
 
-const { getNotifications, markAsRead, markAsUnread, markAllAsRead, getUnreadCount } =
-  useNotificationApi()
+const { getNotifications, markAsRead, markAsUnread, markAllAsRead } = useNotificationApi()
 const { snooze } = useInboxApi()
+const { syncBellBadge } = useBellBadge()
 const { confirmNotification, confirmPersonalNotification, getNotificationDetail } =
   useConfirmableNotificationApi()
 const { confirmClosure } = useEmergencyClosureApi()
@@ -83,18 +83,6 @@ function toggleSnoozeMenu(event: MouseEvent, notif: NotificationResponse) {
   }
 }
 
-/** スヌーズで未読の件数が変わるので、ベルのバッジを BE の件数に合わせる（失敗しても 60 秒ごとのポーリングで追いつく）。 */
-async function refreshBellBadge(snapshot: AuthSessionSnapshot) {
-  try {
-    const res = await getUnreadCount()
-    if (!current(snapshot)) return
-    notifBadgeCount.value = res.data.unreadCount
-  } catch (error) {
-    if (!current(snapshot)) return
-    captureQuiet(error, { context: 'NotificationList: スヌーズ後のベルのバッジ更新' })
-  }
-}
-
 /** スヌーズ実行（楽観更新）。状態は受信箱と共通で、受信箱からも隠れる。 */
 async function onSnooze(notif: NotificationResponse, preset: SnoozePreset) {
   const snapshot = session.capture()
@@ -120,7 +108,7 @@ async function onSnooze(notif: NotificationResponse, preset: SnoozePreset) {
     })
     // 受信箱で 1 枚に畳まれる相手（リマインドの通知など）も一緒に隠れるので、一覧も取り直す。
     requestRefresh()
-    void refreshBellBadge(snapshot)
+    void syncBellBadge(snapshot)
   } catch {
     if (!current(snapshot)) return
     // ロールバック: 除去した通知を元の位置に戻す

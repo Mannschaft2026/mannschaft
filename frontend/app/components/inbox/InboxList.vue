@@ -30,6 +30,7 @@ const inboxStore = useInboxStore()
 const notification = useNotification()
 const { captureQuiet } = useErrorReport()
 const { relativeTime } = useRelativeTime()
+const { captureSession, syncBellBadge } = useBellBadge()
 
 // ─────────────────────────────────────────────
 // ラベル管理パネル
@@ -75,8 +76,10 @@ async function onBulkArchive() {
 async function onBulkSnooze(preset: InboxSnoozePreset) {
   const snoozedUntil = inboxStore.computeSnoozeUntil(preset)
   showBulkSnoozePanel.value = false
+  const session = captureSession()
   const result = await inboxStore.runBulk('SNOOZE', { snoozedUntil })
   if (result) {
+    void syncBellBadge(session)
     notification.success(
       t('inbox.bulk.result', { processed: result.processed, skipped: result.skipped }),
     )
@@ -114,9 +117,11 @@ async function onSnoozePreset(
 ) {
   const snoozedUntil = inboxStore.computeSnoozeUntil(preset)
   snoozeTargetId.value = null
+  const session = captureSession()
   try {
     const ok = await inboxStore.snooze(sourceType, sourceId, snoozedUntil)
     if (ok) {
+      void syncBellBadge(session)
       notification.success(t('inbox.action.snoozed'))
     } else {
       notification.error(t('error.unknown'))
@@ -153,9 +158,11 @@ async function onUnarchive(sourceType: InboxSourceType, sourceId: number) {
 }
 
 async function onUnsnooze(sourceType: InboxSourceType, sourceId: number) {
+  const session = captureSession()
   try {
     const ok = await inboxStore.unsnooze(sourceType, sourceId)
     if (ok) {
+      void syncBellBadge(session)
       notification.success(t('inbox.action.unsnoozed'))
     }
   } catch (error) {
@@ -710,9 +717,9 @@ const snoozePresets: SnoozePresetDef[] = [
       </div>
     </div>
 
-    <!-- 空状態 -->
+    <!-- 空状態（続きがあるうちは「もっと読む」を出す） -->
     <DashboardEmptyState
-      v-else-if="!inboxStore.loading"
+      v-else-if="!inboxStore.loading && !inboxStore.hasMore"
       data-testid="inbox-empty-state"
       icon="pi pi-inbox"
       :message="t('inbox.empty')"

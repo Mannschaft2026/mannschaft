@@ -1329,8 +1329,9 @@
         "body": "Kannst du eine Benachrichtigung gerade nicht bearbeiten, verschiebe sie über das Uhrsymbol. Zur gewählten Zeit erscheint sie erneut.",
         "steps": {
           "step1": "Tippe auf das Uhrsymbol rechts neben der Benachrichtigung",
-          "step2": "Wähle, wann sie wieder erscheinen soll: in 3 Stunden, heute Abend, morgen früh oder nächste Woche",
-          "step3": "Zur gewählten Zeit erscheint die Benachrichtigung wieder in der Liste"
+          "step2": "Wähle, wann sie wieder erscheinen soll: „In 3 Stunden“, „Heute Abend (21:00)“, „Morgen früh (09:00)“ oder „Nächsten Montag (09:00)“",
+          "step3": "Zur gewählten Zeit erscheint die Benachrichtigung wieder in der Liste",
+          "step4": "Verschobene Benachrichtigungen findest du unter „Posteingang“ im Bereich „Zurückgestellt“; mit „Zurückstellung aufheben“ holst du sie sofort zurück"
         }
       },
       "confirm": {

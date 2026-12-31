@@ -1329,8 +1329,9 @@
         "body": "If you cannot deal with a notification right now, postpone it with the clock icon. It shows up again at the time you choose.",
         "steps": {
           "step1": "Press the clock icon on the right of the notification",
-          "step2": "Choose when it should reappear: in 3 hours, tonight, tomorrow morning or next week",
-          "step3": "At the time you chose, the notification appears in the list again"
+          "step2": "Choose when it should reappear: “In 3 hours”, “Tonight (21:00)”, “Tomorrow morning (09:00)” or “Next Monday (09:00)”",
+          "step3": "At the time you chose, the notification appears in the list again",
+          "step4": "Find snoozed notifications under “Snoozed” in “Inbox”, and press “Unsnooze” there to bring one back right away"
         }
       },
       "confirm": {

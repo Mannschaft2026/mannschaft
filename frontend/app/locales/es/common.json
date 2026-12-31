@@ -1329,8 +1329,9 @@
         "body": "Si no puedes atender una notificación ahora, pospónla con el icono del reloj. Volverá a aparecer a la hora que elijas.",
         "steps": {
           "step1": "Pulsa el icono del reloj situado a la derecha de la notificación",
-          "step2": "Elige cuándo debe volver a mostrarse: en 3 horas, esta noche, mañana por la mañana o la próxima semana",
-          "step3": "A la hora elegida, la notificación vuelve a aparecer en la lista"
+          "step2": "Elige cuándo debe volver a mostrarse: «En 3 horas», «Esta noche (21:00)», «Mañana por la mañana (09:00)» o «El próximo lunes (09:00)»",
+          "step3": "A la hora elegida, la notificación vuelve a aparecer en la lista",
+          "step4": "Encontrarás las notificaciones pospuestas en «Pospuestos», dentro de «Bandeja de entrada»; pulsa «Cancelar posposición» para recuperarlas al momento"
         }
       },
       "confirm": {

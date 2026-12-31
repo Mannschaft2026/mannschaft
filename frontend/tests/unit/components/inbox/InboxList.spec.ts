@@ -329,6 +329,7 @@ describe('InboxList.vue', () => {
   // ──────────────────────────────────────────────
 
   describe('CMP-261231-2120: ベルの件数を合わせる', () => {
+    const presetLabel = () => useNuxtApp().$i18n.t('inbox.snoozePreset.in3h')
     const badge = () => useState<number>('badge:notifCount', () => 0)
 
     beforeEach(() => {
@@ -343,7 +344,7 @@ describe('InboxList.vue', () => {
       await wrapper.find('[data-testid="inbox-snooze-btn-NOTIFICATION:1"]').trigger('click')
       wrapper.vm.$forceUpdate()
       await flushPromises()
-      const preset = wrapper.findAll('button').find((b) => b.text().includes('3時間後'))
+      const preset = wrapper.findAll('button').find((b) => b.text() === presetLabel())
       await preset!.trigger('click')
       await flushPromises()
     }
@@ -362,7 +363,7 @@ describe('InboxList.vue', () => {
       storeMock.runBulk.mockResolvedValue(ok ? { processed: 1, skipped: 0 } : null)
       const wrapper = await mountSuspended(InboxList)
       await wrapper.find('[data-testid="inbox-bulk-snooze-btn"]').trigger('click')
-      const preset = wrapper.findAll('button').find((b) => b.text().includes('3時間後'))
+      const preset = wrapper.findAll('button').find((b) => b.text() === presetLabel())
       await preset!.trigger('click')
       await flushPromises()
       storeMock.selectionMode = false
@@ -395,7 +396,7 @@ describe('InboxList.vue', () => {
     const wrapper = await mountSuspended(InboxList)
 
     expect(wrapper.find('[data-testid="inbox-empty-state"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('もっと')
+    expect(wrapper.text()).toContain(useNuxtApp().$i18n.t('inbox.loadMore'))
   })
 
   // ──────────────────────────────────────────────
