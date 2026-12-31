@@ -4,7 +4,7 @@
   "scope": "app",
   "implementation": {
     "pr": 6825,
-    "sha": "5c0cf9462abd96ab37ce30f3327bec25321be88e"
+    "sha": "a285b204d99afaf67e39e8e9cbc1095040c4845a"
   },
   "acceptanceCriteria": [
     {
@@ -144,7 +144,22 @@
   ],
   "ci": [
     {
-      "runId": 52540741216
+      "runId": 52765595322
+    },
+    {
+      "runId": 52765595256
+    },
+    {
+      "runId": 52765595486
+    },
+    {
+      "runId": 52765595358
+    },
+    {
+      "runId": 52765595307
+    },
+    {
+      "runId": 52765595513
     }
   ],
   "stages": {
@@ -181,5 +196,5 @@
       "greenEvidence": "docs/evidence/CMP-261229-0332/test-results.md"
     }
   ],
-  "note": "作成時点で PR #6825 は未マージ。sha と ci は実機・探索を行った head 5c0cf9462 のもの。完了へ移す PR では、sha をマージされた PR head に、ci をその head の success run に更新する。Codex 検分は未実施（review.md）"
+  "note": "実装 PR #6825 は 2026-12-30T19:39:55Z にマージ（merge commit ba8b4af4c6901ca657a091b39d7d6b99033f8196）。sha と ci はマージ直前の PR head のもの。review.md・real.md・exploratory.md・test-results.md の green は main を取り込む前の head 5c0cf9462 で行い、マージされた版ではやり直していない（取り込みで PR の本体のうち ScopeContentAccessGate に main 側の変更が入った。digest 配下は差分なし）。Codex 検分は未実施（review.md）"
 }

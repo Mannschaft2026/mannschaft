@@ -1,5 +1,6 @@
 package com.mannschaft.app.webhook.service;
 
+import com.mannschaft.app.webhook.WebhookDeliveryFormat;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -108,6 +109,7 @@ class WebhookDeliveryWorkerTest {
 
     private static ClaimedWebhookDelivery delivery(long logId) {
         return new ClaimedWebhookDelivery(logId, UUID.randomUUID(), "event", "team.member.joined", "{}", 9L, "TEAM",
-                1L, "https://203.0.113.10/url-secret", "signing-secret", 5000);
+                1L, "https://203.0.113.10/url-secret", "signing-secret", 5000,
+                WebhookDeliveryFormat.GENERIC);
     }
 }

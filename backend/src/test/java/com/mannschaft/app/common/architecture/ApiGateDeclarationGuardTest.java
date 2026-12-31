@@ -44,8 +44,10 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3914);   // 3914 = 3911 + CMP-261216-1827 公開大会ページの部門一覧・参加チーム一覧・節ごとの結果の3本
-                                    //   （PublicTournamentController。クラス単位の閉鎖キーで宣言済み、未宣言増加0。0|6 → 0|9）。
+                .isEqualTo(3915);   // 3915 = 3912 (main) + CMP-261216-1827 公開大会ページの部門一覧・参加チーム一覧・節ごとの結果の3本
+                                    //   （PublicTournamentController。クラス単位の閉鎖キーで宣言済み、未宣言増加0。0|6 → 0|9。番人の実測で確認）。
+                                    // 3912 = 3911 (main) + CMP-261225-1649 送信 Webhook のテスト送信（WebhookEndpointController）1本。
+                                    //   （同クラスはクラス単位の閉鎖キーで宣言済み。0|5 → 0|6）。
                                     // 3911 = 3910 + CMP-261105-0350 所属チームの共有コルクボード一覧1本。
                                     // 3910 = 3898 (main) + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側
                                     //   MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
