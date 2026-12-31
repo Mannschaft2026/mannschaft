@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useScheduleDeleteLock } from '~/composables/schedule/useScheduleDeleteLock'
 import { useMyCalendarData, FILTER_OVERFLOW } from '~/composables/useMyCalendarData'
 import { toCalendarPanelEvent, type NestedScheduleResponse, type CalendarPanelEvent } from '~/utils/scheduleCalendar'
 import type { CalendarEventItem } from '~/composables/useCalendarEvents'
@@ -166,18 +167,24 @@ function onEditEvent() {
   showEditDialog.value = true
 }
 
+const deleteLock = useScheduleDeleteLock()
+
 async function onDeleteEvent() {
   if (!detailAccess.value.canDelete) return
-  if (!selectedEventId.value) return
+  const id = selectedEventId.value
+  if (!id) return
   if (!selectedEventIsPersonal.value) {
     showEventDialog.value = false
     await navigateTo('/calendar')
     return
   }
+  if (deleteLock.isLocked(id)) return
+  deleteLock.lock(id)
   try {
-    await scheduleApi.deletePersonalSchedule(selectedEventId.value)
+    await scheduleApi.deletePersonalSchedule(id)
   }
   catch (error) {
+    deleteLock.unlock(id)
     // 4xx は useApi では知らせない。以前はここで握りつぶし、拒否されても何も出なかった（CMP-261230-0440 AC-12）。
     handleApiError(error, t('schedule.operation.delete'))
     return
@@ -317,6 +324,7 @@ onMounted(async () => {
         :can-edit="detailAccess.canAdminister"
         :can-manage-schedule="detailAccess.canEdit"
         :can-delete="detailAccess.canDelete"
+        :deleting="deleteLock.isLocked(selectedEventId)"
         :can-manage-comment-settings="detailAccess.canManageCommentSettings"
         :skip-delegations="selectedEventIsPersonal"
         :scope-name="selectedEvent.scopeName ?? null"

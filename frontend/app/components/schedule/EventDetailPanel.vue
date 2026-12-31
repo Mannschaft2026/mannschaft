@@ -42,6 +42,8 @@ const props = defineProps<{
   canManageSchedule?: boolean
   /** 削除ボタン（BE の DELETE と同じ条件。MEMBER は本人作成か DELETE_OTHERS_CONTENT が要る）。 */
   canDelete?: boolean
+  /** この予定の削除を送信中（ゴミ箱を loading にして押せなくする）。 */
+  deleting?: boolean
   /** コメント欄の受付の開閉（スコープ ADMIN か予定の作成者だけ。DEPUTY_ADMIN は不可）。 */
   canManageCommentSettings?: boolean
   skipDelegations?: boolean
@@ -318,7 +320,7 @@ watch(
       </div>
       <div v-if="canManageSchedule || canDelete" class="flex gap-1">
         <Button v-if="canManageSchedule" icon="pi pi-pencil" text rounded size="small" class="min-h-11 min-w-11" :aria-label="t('button.edit')" data-testid="schedule-edit" @click="emit('edit')" />
-        <Button v-if="canDelete" icon="pi pi-trash" text rounded size="small" severity="danger" class="min-h-11 min-w-11" :aria-label="t('button.delete')" data-testid="schedule-delete" @click="emit('delete')" />
+        <Button v-if="canDelete" icon="pi pi-trash" text rounded size="small" severity="danger" class="min-h-11 min-w-11" :aria-label="t('button.delete')" data-testid="schedule-delete" :loading="deleting" :disabled="deleting" @click="emit('delete')" />
       </div>
     </div>
 

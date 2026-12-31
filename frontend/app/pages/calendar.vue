@@ -6,6 +6,7 @@ import { dateToOrdinal, shiftDate, todayInTimezone, weekStartOf } from '~/utils/
 import { PERSONAL_SCOPE_KEY } from '~/utils/scheduleScopeKey'
 import { toCalendarPanelEvent, type NestedScheduleResponse } from '~/utils/scheduleCalendar'
 import { useScheduleDetailAccess } from '~/composables/schedule/useScheduleDetailAccess'
+import { useScheduleDeleteLock } from '~/composables/schedule/useScheduleDeleteLock'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -341,23 +342,29 @@ function onEditEvent() {
   showEditDialog.value = true
 }
 
+const deleteLock = useScheduleDeleteLock()
+
 async function onDeleteEvent() {
   if (!detailAccess.value.canDelete) return
-  if (!selectedEventId.value || !confirm(t('schedule.confirmDelete'))) return
+  const id = selectedEventId.value
+  if (!id || deleteLock.isLocked(id) || !confirm(t('schedule.confirmDelete'))) return
+  const isPersonal = selectedEventIsPersonal.value
+  const ext = isPersonal ? undefined : extendedEvents.value.find(e => e.id === id && !e.isPersonal)
+  if (!isPersonal && !ext) return
+  deleteLock.lock(id)
   try {
-    if (selectedEventIsPersonal.value) {
-      await scheduleApi.deletePersonalSchedule(selectedEventId.value)
+    if (!ext) {
+      await scheduleApi.deletePersonalSchedule(id)
     }
     else {
-      const ext = extendedEvents.value.find(e => e.id === selectedEventId.value && !e.isPersonal)
-      if (!ext) return
       const st = (ext.scopeType ?? '').toLowerCase() as 'team' | 'organization'
       // P1修繕: 削除APIも公開スコープID（slug）が必要（詳細取得と同じ経路）。
       const sid = ext.scopeRouteId ?? ''
-      await scheduleApi.deleteSchedule(st, sid, selectedEventId.value)
+      await scheduleApi.deleteSchedule(st, sid, id)
     }
   }
   catch (error) {
+    deleteLock.unlock(id)
     // 4xx（権限なしの 403 等）は useApi では知らせない。以前はここで握りつぶしており、拒否されても
     // 何も出ず予定が残るだけだった（CMP-261230-0440 AC-12）。予定は残っているので詳細も閉じない。
     handleApiError(error, t('schedule.operation.delete'))
@@ -977,6 +984,7 @@ onMounted(async () => {
             :can-edit="detailAccess.canAdminister"
             :can-manage-schedule="detailAccess.canEdit"
             :can-delete="detailAccess.canDelete"
+            :deleting="deleteLock.isLocked(selectedEventId)"
             :can-manage-comment-settings="detailAccess.canManageCommentSettings"
             :skip-delegations="selectedEventIsPersonal"
             :scope-name="selectedEvent.scopeName ?? null"
@@ -1112,6 +1120,7 @@ onMounted(async () => {
               :can-edit="detailAccess.canAdminister"
               :can-manage-schedule="detailAccess.canEdit"
               :can-delete="detailAccess.canDelete"
+              :deleting="deleteLock.isLocked(selectedEventId)"
               :can-manage-comment-settings="detailAccess.canManageCommentSettings"
               :skip-delegations="selectedEventIsPersonal"
               :scope-name="selectedEvent.scopeName ?? null"

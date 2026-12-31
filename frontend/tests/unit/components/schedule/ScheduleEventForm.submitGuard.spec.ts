@@ -246,7 +246,7 @@ describe('AC-5 補: 日付を入れ直したら該当欄のエラーを消す', 
     ]))
     const wrapper = await openCreate()
     await click(wrapper)
-    wrapper.getComponent(ScheduleEventBasicFields).props('form')[key] = new Date(2099, 9, 1)
+    wrapper.getComponent(ScheduleEventBasicFields).props('form')[key] = new Date(2099, 8, key === 'startDate' ? 1 : 20)
     await flushPromises()
     expect(wrapper.find(`[data-testid="${cleared}"]`).exists()).toBe(false)
     expect(wrapper.find(`[data-testid="${kept}"]`).exists()).toBe(true)

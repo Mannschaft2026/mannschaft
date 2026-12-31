@@ -100,8 +100,24 @@ const submitBlocked = computed(() => submitting.value || submitted.value)
 const fieldErrors = ref<Record<string, string>>({})
 // 対応する入力欄の下に表示するフィールド。これ以外の fieldErrors は一覧で必ず表示する。
 const INLINE_ERROR_FIELDS = ['title', 'startAt', 'endAt']
+// 一覧に表示名で出せる BE のフィールド（予定の作成・更新 DTO）。ここに無いものはキーのまま出す。
+const LABELED_ERROR_FIELDS = new Set([
+  'description', 'location', 'allDay', 'eventType', 'visibility', 'minViewRole', 'minResponseRole',
+  'targetMode', 'targetUserIds', 'attendanceRequired', 'attendanceDeadline', 'commentOption',
+  'eventCategoryId', 'academicYear', 'updateScope', 'recurrenceRule', 'surveys', 'reminders',
+  'absoluteReminders', 'scheduledSurveys', 'scheduledAttendance', 'color', 'syncConfirmation',
+  'allowProxyAttendance', 'isProxyAutoAccept', 'includeSupporters', 'teamBreakdownEnabled',
+])
+/** `recurrenceRule.interval` や `reminders[0].remindAt` のような入れ子は、先頭の項目名で表示する。 */
+function errorFieldLabel(field: string): string {
+  // 件数上限の検証（BE の @AssertTrue）はリマインダーの項目として出す。
+  const root = field === 'reminderCountWithinLimit' ? 'reminders' : field.split(/[.[]/)[0]!
+  return LABELED_ERROR_FIELDS.has(root) ? t(`schedule.fieldName.${root}`) : field
+}
 const otherFieldErrors = computed(() =>
-  Object.entries(fieldErrors.value).filter(([field]) => !INLINE_ERROR_FIELDS.includes(field)),
+  Object.entries(fieldErrors.value)
+    .filter(([field]) => !INLINE_ERROR_FIELDS.includes(field))
+    .map(([field, message]) => ({ field, label: errorFieldLabel(field), message })),
 )
 type DateInputSection = { hasInvalidDateInput(): boolean }
 const basicFields = useTemplateRef<DateInputSection>('basicFields')
@@ -252,6 +268,14 @@ watch(
     }
   },
 )
+
+// 日付・時刻を入れ直したら、その欄のエラーは消す（次の送信まで残さない）。
+function clearFieldError(field: 'startAt' | 'endAt') {
+  if (!(field in fieldErrors.value)) return
+  fieldErrors.value = Object.fromEntries(Object.entries(fieldErrors.value).filter(([key]) => key !== field))
+}
+watch(() => [form.value.startDate, form.value.startTime, form.value.allDay], () => clearFieldError('startAt'))
+watch(() => [form.value.endDate, form.value.endTime, form.value.allDay], () => clearFieldError('endAt'))
 
 function savedTimeString(date: Date): string {
   return date.toTimeString().slice(0, date.getSeconds() ? 8 : 5)
@@ -1025,8 +1049,8 @@ watch(
       >
         <p class="font-medium">{{ $t('schedule.error_fields_heading') }}</p>
         <ul class="list-disc pl-5">
-          <li v-for="[field, message] in otherFieldErrors" :key="field">
-            {{ field }}: {{ message }}
+          <li v-for="error in otherFieldErrors" :key="error.field">
+            {{ error.label }}: {{ error.message }}
           </li>
         </ul>
       </div>

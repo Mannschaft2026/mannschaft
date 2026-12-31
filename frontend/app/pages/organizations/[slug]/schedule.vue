@@ -7,6 +7,7 @@ import {
   type NestedScheduleResponse,
 } from '~/utils/scheduleCalendar'
 import { scheduleDetailAccessOf } from '~/composables/schedule/useScheduleDetailAccess'
+import { useScheduleDeleteLock } from '~/composables/schedule/useScheduleDeleteLock'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -84,12 +85,17 @@ function onEditEvent() {
   showEditDialog.value = true
 }
 
+const deleteLock = useScheduleDeleteLock()
+
 async function onDeleteEvent() {
   if (!detailAccess.value.canDelete) return
-  if (!selectedEventId.value || !confirm(t('schedule.confirmDelete'))) return
+  const id = selectedEventId.value
+  if (!id || deleteLock.isLocked(id) || !confirm(t('schedule.confirmDelete'))) return
+  deleteLock.lock(id)
   try {
-    await scheduleApi.deleteSchedule('organization', orgSlug, selectedEventId.value)
+    await scheduleApi.deleteSchedule('organization', orgSlug, id)
   } catch (error) {
+    deleteLock.unlock(id)
     // 4xx（権限なしの 403 等）は useApi では知らせないため、ここで知らせる（CMP-261230-0440 AC-12）。
     // 予定は残っているので詳細も閉じない。
     handleApiError(error, t('schedule.operation.delete'))
@@ -150,6 +156,7 @@ onMounted(async () => {
             :can-edit="detailAccess.canAdminister"
             :can-manage-schedule="detailAccess.canEdit"
             :can-delete="detailAccess.canDelete"
+            :deleting="deleteLock.isLocked(selectedEventId)"
             :can-manage-comment-settings="detailAccess.canManageCommentSettings"
             @edit="onEditEvent"
             @delete="onDeleteEvent"
