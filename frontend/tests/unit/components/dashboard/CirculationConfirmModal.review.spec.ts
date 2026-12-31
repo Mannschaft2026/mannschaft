@@ -384,5 +384,61 @@ describe('指摘6: スペイン語は親称にそろえる', () => {
     expect(m.waitingTurn).toContain('tu turno')
     expect(m.alreadyHandled).toContain('has respondido')
     expect(m.notActive).toContain('puedes')
+    expect(m.noSealMessage).toContain('Configura un sello')
+  })
+})
+
+describe('再検分1: 取得中に 404 へ変わってもフォーカスを失わない', () => {
+  async function loadingThenGone(focusTarget: (w: VueWrapper) => HTMLElement) {
+    const pending = deferred()
+    mocks.recipients.mockReturnValueOnce(pending.promise)
+    const w = await mountModal()
+    const el = focusTarget(w)
+    el.focus()
+    expect(document.activeElement).toBe(el)
+    pending.reject(httpError(404, 'CIRCULATION_001'))
+    await flushPromises()
+    expect(tid(w, NOT_FOUND).exists()).toBe(true)
+    return { w, el }
+  }
+
+  it('フォーカス中の添付ボタンが消えたら、モーダルの中へ戻す', async () => {
+    const { w } = await loadingThenGone((w) => {
+      const found = w.get('[data-testid="circulation-confirm-attachment-1"]')
+      return (found.element.tagName === 'BUTTON' ? found : found.get('button')).element as HTMLElement
+    })
+
+    const active = document.activeElement
+    expect(active).not.toBe(document.body)
+    expect(active?.isConnected).toBe(true)
+    expect(w.get('[data-testid="stub-content"]').element.contains(active)).toBe(true)
+  })
+
+  it('残っているボタンにあるフォーカスは奪わない', async () => {
+    const { el } = await loadingThenGone(w =>
+      w.findAll('button').find(b => b.text() === 'button.cancel')!.element as HTMLElement)
+
+    expect(document.activeElement).toBe(el)
+  })
+})
+
+describe('再検分2: 画面内に出した順番待ちの理由を、閉じた後にトーストで繰り返さない', () => {
+  it.each([
+    ['閉じる', { visible: false }],
+    ['別の回覧へ切り替える', { item: item(101) }],
+  ])('取り直し中に%s', async (_name, props) => {
+    const w = await mountModal()
+    mocks.stamp.mockRejectedValueOnce(httpError(409, 'CIRCULATION_008'))
+    const reload = deferred()
+    mocks.detail.mockReturnValueOnce(reload.promise)
+    await click(w, STAMP)
+    expect(w.get(`[data-testid="${STATE}"]`).text()).toBe(WAITING)
+
+    await w.setProps(props)
+    await flushPromises()
+    reload.resolve(detailOf(100))
+    await flushPromises()
+
+    expect(mocks.showError).not.toHaveBeenCalled()
   })
 })
