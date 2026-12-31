@@ -11,11 +11,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * CMP-260909-2152 PR-α 認可（実DB・実HTTP）。試練123（AC46）・124（AC47）・125（AC48）。
  *
- * <p>本件で作り替える入口（手動締め・締め期間一覧・締め日設定）は {@code ShiftBudgetScopeAccessPolicy}（実所属＋権限）で判定し、
- * SYSTEM_ADMIN 単独・BUDGET_VIEW のみ（変更系）・他組織は 403／404、変更0（御裁定 追加4(1)）。
- * 既存の割当一覧・詳細は別CMP（SYSTEM_ADMIN 単独通過の是正）まで現状を固定する。</p>
+ * <p>手動締め・締め期間一覧・締め日設定・割当一覧・詳細は {@code ShiftBudgetScopeAccessPolicy}（実所属＋権限）で判定し、
+ * SYSTEM_ADMIN 単独・BUDGET_VIEW のみ（変更系）・他組織は 403／404、変更0（御裁定 追加4(1)）。</p>
  *
- * <p>実装前の red 理由: 締め日設定・期間一覧 API が無く 404（期待 200／403）。手動締めは現行 SYSTEM_ADMIN を通す（期待 403）。</p>
+ * <p>実装前の red 理由: 締め日設定・期間一覧 API が無く 404（期待 200／403）。手動締めと割当読取は SYSTEM_ADMIN 単独を拒否する。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-260909-2152 α 締め日設定・期間一覧・手動締めの認可（実DB・実HTTP）")
@@ -95,12 +94,12 @@ class ClosePeriodAuthorizationIT extends ClosePeriodTestBase {
     }
 
     @Test
-    @DisplayName("試練125 AC48 現状固定（別CMP: 既存 reader の SYSTEM_ADMIN 単独通過の是正・起票待ち）: 割当一覧・詳細は SYSTEM_ADMIN 単独で現状 200")
+    @DisplayName("試練125 AC48 割当一覧・詳細も SYSTEM_ADMIN 単独は403")
     void 試練125_既存readerの現状固定() throws Exception {
         Long sys = systemAdminOnly();
         Long own = allocation(d("2026-04-01"), d("2026-06-30"));
         mvc.perform(as(get("/api/v1/shift-budget/allocations").param("page", "0").param("size", "10"), sys, orgId))
-                .andExpect(status().isOk());
-        mvc.perform(as(get("/api/v1/shift-budget/allocations/" + own), sys, orgId)).andExpect(status().isOk());
+                .andExpect(status().isForbidden());
+        mvc.perform(as(get("/api/v1/shift-budget/allocations/" + own), sys, orgId)).andExpect(status().isForbidden());
     }
 }

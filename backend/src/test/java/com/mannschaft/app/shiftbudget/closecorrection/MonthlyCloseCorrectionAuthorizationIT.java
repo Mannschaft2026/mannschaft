@@ -27,8 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 履歴は組織 BUDGET_VIEW。SYSTEM_ADMIN 単独では拒否する。他組織の割当・組織外チームの割当は 404。
  * 実権限 DB（memberships / user_roles / permission_groups）で検証し、拒否時の変更行0を確かめる。</p>
  *
- * <p>既存 reader（割当一覧・詳細）の SYSTEM_ADMIN 単独通過はマスター御裁定3により別CMPで扱う残存リスクであり、
- * ここでは現状を固定する characterization（初回から green が正常）として置く。</p>
+ * <p>割当一覧・詳細も組織スコープ認可を適用し、SYSTEM_ADMIN 単独・他組織・未所属を拒否する。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-260909-2152 月次締め後訂正の認可（実DB・実Security）")
@@ -162,11 +161,11 @@ class MonthlyCloseCorrectionAuthorizationIT extends MonthlyCloseCorrectionTestBa
     }
 
     @Test
-    @DisplayName("試練24（現状固定・残存リスク）既存 reader の割当一覧・詳細は SYSTEM_ADMIN 単独で通り、summary は403のまま")
+    @DisplayName("試練24 SYSTEM_ADMIN 単独は割当一覧・詳細・summary をすべて403")
     void 試練24_既存readerのSYSTEM_ADMIN単独通過を現状固定() throws Exception {
         Long sys = sysAdminOnly();
-        list(sys).andExpect(status().isOk());
-        detail(sys, allocationId).andExpect(status().isOk());
+        list(sys).andExpect(status().isForbidden());
+        detail(sys, allocationId).andExpect(status().isForbidden());
         summary(sys, allocationId).andExpect(status().isForbidden());
     }
 
