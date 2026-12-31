@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useForm } from 'vee-validate'
+import { isMaintenanceRejection } from '~/utils/maintenance'
 import { toTypedSchema } from '~/utils/toTypedSchema'
 import { z } from 'zod'
 
@@ -41,13 +42,15 @@ const onSubmit = handleSubmit(async (values) => {
       body: { email: values.email },
     })
   }
-  catch {
+  catch (e) {
+    // メンテナンスの拒否は宛先を見る前に返るので、見せても登録の有無は漏れない。理由は useApi の知らせとバナーが示す
+    if (isMaintenanceRejection(e)) return
     // 列挙攻撃対策: 4xx・5xx・通信断のいずれでも成功と同じ完了画面を出す（BE の message も出さない）。
   }
   finally {
     loading.value = false
-    sent.value = true
   }
+  sent.value = true
 })
 </script>
 

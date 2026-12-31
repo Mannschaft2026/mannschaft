@@ -1,0 +1,672 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-2207",
+  "scope": "app",
+  "implementation": {
+    "pr": 6944,
+    "sha": "f070c667ef9f23f9c838c5a676335c66a3b46a16"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "MAINTENANCE 中、一般利用者の GET と POST はどちらも 503 と全面停止のコードを返し、Retry-After は終了予定までの秒数になる",
+      "tests": [
+        {
+          "name": "AC1_全面停止は読み書きとも503で終了予定までの秒数を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        },
+        {
+          "name": "AC1_終了予定が無ければRetryAfterを付けない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        },
+        {
+          "name": "AC1_文言は利用者の言語になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "READ_ONLY 中、GET は 200、POST / PUT / PATCH / DELETE は 503 と読み取り専用のコードを返し、DB は変わらない",
+      "tests": [
+        {
+          "name": "AC2_閲覧のみは書き込みだけを止める",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        },
+        {
+          "name": "AC2_HEADはGETと同じ扱い",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        },
+        {
+          "name": "AC2_許可外のメソッドは止まる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeFilterTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "READ_ONLY 中、§1 に挙げた書き込みを伴う GET は 503 になる",
+      "tests": [
+        {
+          "name": "AC3_書き込みを伴うGETは止まる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        },
+        {
+          "name": "AC3_エンコードしてもすり抜けられない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "両モードで、SYSTEM_ADMIN は /system-admin/** の読み書きができる",
+      "tests": [
+        {
+          "name": "AC4_運営者は運営APIを読み書きできる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        },
+        {
+          "name": "AC4_運営者でも運営API以外は止まる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "両モードで、一般利用者の /system-admin/** は 403、未認証は 401 のまま",
+      "tests": [
+        {
+          "name": "AC5_運営APIの認可は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "両モードで、ログアウト済みの運営者がパスワード＋2FA、またはパスキーで入り、PUT NORMAL で復旧できる",
+      "tests": [
+        {
+          "name": "AC6_本人情報は読めて変えられない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        },
+        {
+          "name": "AC6_パスワードと2FAで復旧できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/MaintenanceModeRecoveryLoginIT.java"
+        },
+        {
+          "name": "AC6_パスキーで復旧できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/MaintenanceModeRecoveryLoginIT.java"
+        },
+        {
+          "name": "AC6_入り直しに使う他の入口も通る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/MaintenanceModeRecoveryLoginIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "両モードで、/actuator/health は 200、OPTIONS は CORS ヘッダー付きで通り、503 にも CORS ヘッダーが付く",
+      "tests": [
+        {
+          "name": "AC7_ヘルスチェックとCORSは生きている",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "MAINTENANCE 中、期限切れトークンでの要求は 401 でなく 503",
+      "tests": [
+        {
+          "name": "AC8_期限切れトークンでも503",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "/api/v1/system-adminx、//、..、エンコードされたパスで例外をすり抜けられない",
+      "tests": [
+        {
+          "name": "AC9_本人情報に似たパスは例外にならない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        },
+        {
+          "name": "AC9_細工した本人情報のパスは届かない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        },
+        {
+          "name": "AC9_似たパスは例外にならない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        },
+        {
+          "name": "AC9_細工したパスですり抜けられない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "両モードで WebSocket からのチャット送信は保存も配信もされず、送信者にエラーが届き、接続は切れない。MAINTENANCE 中の新規接続は 503",
+      "tests": [
+        {
+          "name": "AC10_送信は保存も配信もされず接続は残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeWebSocketIT.java"
+        },
+        {
+          "name": "AC10_送信者にエラーが届く",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeWebSocketIT.java"
+        },
+        {
+          "name": "AC10_エラーは同じ利用者の別セッションに届かない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeWebSocketIT.java"
+        },
+        {
+          "name": "AC10_全面停止中の新規接続は503",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeWebSocketIT.java"
+        },
+        {
+          "name": "AC10_全面停止中はSockJSの情報取得も503",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeWebSocketIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "会員登録・OAuth・パスワード再設定は両モードで 503",
+      "tests": [
+        {
+          "name": "AC11_運営者の復帰に要らない認証は止まる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "Webhook 受信口は両モードで 503 になり、受信済みとして記録しない",
+      "tests": [
+        {
+          "name": "AC12_Webhookは503で記録しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeBlockingIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "「開始」でその予定のモードが全サーバーに5秒以内（Valkey 更新失敗時は35秒以内）に効き、「完了」で NORMAL に戻る",
+      "tests": [
+        {
+          "name": "AC13_開始と完了がアクセスに効く",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        },
+        {
+          "name": "AC13_別のサーバーにも5秒以内に伝わる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        },
+        {
+          "name": "AC13_Valkey更新に失敗しても35秒以内に伝わる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        },
+        {
+          "name": "AC13_写しに有効期限が付く",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        },
+        {
+          "name": "AC13_実施中の別モードへの切替は完了で戻る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        },
+        {
+          "name": "AC13_由来しない予定の完了では戻さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        },
+        {
+          "name": "AC13_古くなった値では通さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeFilterTest.java"
+        },
+        {
+          "name": "AC13_読んだ側は写しを上書きしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeFilterTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "開始時刻の1秒前のバッチでは変わらず、ちょうどで ACTIVE になる。終了時刻も同じ境界で COMPLETED と NORMAL になる",
+      "tests": [
+        {
+          "name": "AC14_開始と終了の境界",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeTransitionIT.java"
+        },
+        {
+          "name": "AC14_毎分動く",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeTransitionIT.java"
+        },
+        {
+          "name": "AC14_一覧に反映される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeTransitionIT.java"
+        },
+        {
+          "name": "AC14_遅れて動いても追いつく",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeTransitionIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "バッチを2回続けて、または2台同時に動かしても、遷移と監査ログは1回だけ",
+      "tests": [
+        {
+          "name": "AC15_続けて2回",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeTransitionIT.java"
+        },
+        {
+          "name": "AC15_2台同時",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeTransitionIT.java"
+        },
+        {
+          "name": "AC15_自動開始の途中失敗",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeTransitionIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "期間の重なりは 409。終了と次の開始が同時刻なら登録でき、同じ分のバッチで正しく引き継ぐ",
+      "tests": [
+        {
+          "name": "AC16_同じ分に引き継ぐ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeTransitionIT.java"
+        },
+        {
+          "name": "AC16_重なる登録は409",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceScheduleConflictIT.java"
+        },
+        {
+          "name": "AC16_実施中の予定と重なる登録は409",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceScheduleConflictIT.java"
+        },
+        {
+          "name": "AC16_接する予定と取消済みとの重なりは登録できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceScheduleConflictIT.java"
+        },
+        {
+          "name": "AC16_重なる変更は409",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceScheduleConflictIT.java"
+        },
+        {
+          "name": "AC16_同時の登録は1件だけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceScheduleConflictIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "§2「設計書に無かった状態遷移」の各行がそのとおり動く",
+      "tests": [
+        {
+          "name": "AC17_別の予定の実施中は見送る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeTransitionIT.java"
+        },
+        {
+          "name": "AC17_即時切替中は見送る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeTransitionIT.java"
+        },
+        {
+          "name": "AC17_丸ごと過ぎた予定は取り消す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeTransitionIT.java"
+        },
+        {
+          "name": "AC17_実施中のPUT_NORMALで完了する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeTransitionIT.java"
+        },
+        {
+          "name": "AC17_別モードへ変えても終了時刻に戻る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeTransitionIT.java"
+        },
+        {
+          "name": "AC17_即時切替は自動では戻らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeTransitionIT.java"
+        },
+        {
+          "name": "AC17_PUT_NORMALの途中失敗",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeTransitionIT.java"
+        },
+        {
+          "name": "AC17_別の予定の実施中の開始は409",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceScheduleConflictIT.java"
+        },
+        {
+          "name": "AC17_即時切替中の開始は409",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceScheduleConflictIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-18",
+      "description": "PUT の mode が null・空・未知の値なら 400。現在と同じモードなら 200 で、監査ログは増えない",
+      "tests": [
+        {
+          "name": "AC18_不正なモードは400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        },
+        {
+          "name": "AC18_同じモードなら監査は増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-19",
+      "description": "切替のトランザクションが失敗したら、DB・Valkey・監査ログのどれも変わらない",
+      "tests": [
+        {
+          "name": "AC19_即時切替の失敗で何も残らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        },
+        {
+          "name": "AC19_開始の途中失敗で何も残らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-20",
+      "description": "Valkey 停止中も DB の状態どおりに遮断し、両方読めないときは直前の状態を保つ",
+      "tests": [
+        {
+          "name": "AC20_Valkey停止中はDBに従う",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        },
+        {
+          "name": "AC20_両方読めなければ直前の状態を保つ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        },
+        {
+          "name": "AC20_一度も読めていなければ全面停止",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeFilterTest.java"
+        },
+        {
+          "name": "AC20_読めない間も復旧経路は通る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeFilterTest.java"
+        },
+        {
+          "name": "AC20_読めなければ短い間隔で読み直す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeFilterTest.java"
+        },
+        {
+          "name": "AC20_読み直しは1スレッドだけが待つ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeFilterTest.java"
+        },
+        {
+          "name": "AC20_障害が続く間は要求が並ばない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeFilterTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-21",
+      "description": "Filter は通常時、要求ごとに DB や Valkey を読まない（クエリ数で検証）",
+      "tests": [
+        {
+          "name": "AC21_要求ごとに状態を読まない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        },
+        {
+          "name": "AC21_時間がたっても要求のSQL本数は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-22",
+      "description": "切替は旧モード・新モード・実行者付きで、予定の登録も監査ログに残る",
+      "tests": [
+        {
+          "name": "AC22_即時切替が監査に残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        },
+        {
+          "name": "AC22_予定の開始と完了が監査に残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        },
+        {
+          "name": "AC22_予定の登録が監査に残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceScheduleConflictIT.java"
+        },
+        {
+          "name": "AC22_登録の監査の中身",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceScheduleConflictIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-23",
+      "description": "25時間後の予定では登録時・24時間前・1時間前の3回、30分後の予定では登録時の1回だけ届く。ちょうど24時間後なら24時間前の回は送らない",
+      "tests": [
+        {
+          "name": "AC23_25時間後は3回",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceNoticeIT.java"
+        },
+        {
+          "name": "AC23_登録時点で過ぎた回は送らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceNoticeIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-24",
+      "description": "宛先はアクティブな利用者だけ（退会・凍結を除く）。1,001人でも漏れと重複が無く、利用者の言語で届く",
+      "tests": [
+        {
+          "name": "AC24_宛先の受信者ソース",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceNoticeIT.java"
+        },
+        {
+          "name": "AC24_配信の宛先",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceNoticeIT.java"
+        },
+        {
+          "name": "AC24_1001人",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceNoticeIT.java"
+        },
+        {
+          "name": "AC24_6言語の文言",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceNoticeIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-25",
+      "description": "開始日時の変更後は、残りの回が新しい日時で1回ずつ届く。キャンセル後は届かない",
+      "tests": [
+        {
+          "name": "AC25_送る前の日時変更",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceNoticeIT.java"
+        },
+        {
+          "name": "AC25_送った後の日時変更",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceNoticeIT.java"
+        },
+        {
+          "name": "AC25_SCHEDULEDでない予定には送らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceNoticeIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-26",
+      "description": "通知の登録に失敗しても、モードの切替は止まらない",
+      "tests": [
+        {
+          "name": "AC26_登録の失敗は切替を止めない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceNoticeIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-27",
+      "description": "公開 API は予定0件・NORMAL のとき 200 で予告なしを返す。予告に載るのは開始24時間前ちょうどからで、内部 ID と作成者を含まない",
+      "tests": [
+        {
+          "name": "AC27_何も読めなくても公開APIは直前のモードを返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        },
+        {
+          "name": "AC27_Valkey停止中もレート制限で止まらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/MaintenanceModeSwitchIT.java"
+        },
+        {
+          "name": "AC27_予定が無ければ予告なし",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/PublicMaintenanceStatusIT.java"
+        },
+        {
+          "name": "AC27_予告は24時間前ちょうどから",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/PublicMaintenanceStatusIT.java"
+        },
+        {
+          "name": "AC27_内部IDと作成者を含まない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/PublicMaintenanceStatusIT.java"
+        },
+        {
+          "name": "AC27_全面停止中も読める",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/PublicMaintenanceStatusIT.java"
+        },
+        {
+          "name": "AC27_切替のメッセージは公開しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/PublicMaintenanceStatusIT.java"
+        },
+        {
+          "name": "AC27_予定を読めなければ予告は空",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/maintenance/PublicMaintenanceStatusServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-28",
+      "description": "予告バナーが 390px 幅とデスクトップで崩れず、利用者のタイムゾーンで日時が出る。message が null でも表示できる",
+      "tests": [
+        {
+          "name": "AC-28 予告と閲覧のみのバナー",
+          "evidence": "frontend/tests/unit/maintenance/gate-banner.spec.ts"
+        },
+        {
+          "name": "公開のメンテナンス状態 API",
+          "evidence": "frontend/tests/unit/maintenance/status-api.spec.ts"
+        },
+        {
+          "name": "AC-28 予告バナーが ${label} で崩れず、利用者のタイムゾーンで日時が出る（message なし）",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-2207-maintenance-mode.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-29",
+      "description": "MAINTENANCE 中は案内画面になり、復旧後60秒以内に元の画面へ戻る。ログアウトせず、汎用トーストも出ない",
+      "tests": [
+        {
+          "name": "AC-29 完全メンテナンスの案内",
+          "evidence": "frontend/tests/unit/maintenance/gate-banner.spec.ts"
+        },
+        {
+          "name": "AC-29 useApi の 503（メンテナンス）",
+          "evidence": "frontend/tests/unit/maintenance/use-api-503.spec.ts"
+        },
+        {
+          "name": "AC-29 アプリ全体への組み込み",
+          "evidence": "frontend/tests/unit/maintenance/app-wiring.spec.ts"
+        },
+        {
+          "name": "AC-29 完全メンテナンスで案内画面になり、復旧後60秒以内に同じ画面へ戻る。ログアウトも汎用トーストも出ない",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-2207-maintenance-mode.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-30",
+      "description": "MAINTENANCE 中も /login から /admin/maintenance まで進み、通常へ戻せる",
+      "tests": [
+        {
+          "name": "AC-30 現在のモードと即時切替",
+          "evidence": "frontend/tests/unit/pages/admin/maintenance-mode.spec.ts"
+        },
+        {
+          "name": "AC-30 完全メンテナンス中に /login から /admin/maintenance まで進み、通常へ戻せる",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-2207-maintenance-mode.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-31",
+      "description": "権限なしの利用者と組織の管理者は、URL 直打ちでも /admin/maintenance を操作できない",
+      "tests": [
+        {
+          "name": "AC-31 権限の無い利用者と組織の管理者は、URL 直打ちでも切り替えられない（運営には出る）",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-2207-maintenance-mode.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-32",
+      "description": "即時切替と「開始」は、確認ダイアログで取り消すと何も送らない",
+      "tests": [
+        {
+          "name": "AC-32 確認ダイアログ",
+          "evidence": "frontend/tests/unit/pages/admin/maintenance-mode.spec.ts"
+        },
+        {
+          "name": "AC-32 即時切替と「開始」は、確認を取り消すと何も送らない",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-2207-maintenance-mode.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-33",
+      "description": "文言が6言語すべてにある",
+      "tests": [
+        {
+          "name": "AC-33 6言語の文言",
+          "evidence": "frontend/tests/unit/maintenance/locales.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52780601234
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6944"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-2207-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-2207-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "管理画面を開いたまま予定が自動で始まる・終わると、カードと一覧が古いまま残る",
+      "test": "frontend/tests/unit/pages/admin/maintenance-mode.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261224-2207-exploratory.md",
+      "greenEvidence": "docs/evidence/CMP-261224-2207-exploratory.md"
+    },
+    {
+      "description": "メンテナンスで断られたパスワード再設定の依頼に「メールを送信しました」と出る",
+      "test": "frontend/tests/unit/pages/forgot-password-maintenance.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261224-2207-exploratory.md",
+      "greenEvidence": "docs/evidence/CMP-261224-2207-exploratory.md"
+    },
+    {
+      "description": "完全メンテナンス中に開けない管理画面が、理由の分からない汎用のエラーになる",
+      "test": "frontend/tests/unit/maintenance/app-wiring.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261224-2207-exploratory.md",
+      "greenEvidence": "docs/evidence/CMP-261224-2207-exploratory.md"
+    }
+  ]
+}

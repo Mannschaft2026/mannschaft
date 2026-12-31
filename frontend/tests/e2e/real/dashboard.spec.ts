@@ -111,8 +111,9 @@ test.describe('DASH-001〜008: ダッシュボード基本表示', () => {
   })
 
   test('DASH-001: /my/ が表示される（主要UIエリアの存在確認）', async () => {
-    // マイページハブのカードグリッドが存在する
-    await expect(page.locator('.grid')).toBeVisible({ timeout: 15_000 })
+    // 保護者用の出欠カードにも grid があるため、ハブ固有のリンクで区別する。
+    const hub = page.locator('.grid').filter({ has: page.locator('a[href="/my/join-requests"]') })
+    await expect(hub).toBeVisible({ timeout: 15_000 })
     // URL が /my に留まることを確認
     expect(page.url()).toContain('/my')
   })
