@@ -462,3 +462,101 @@ describe('再検分3: 前の回覧の取り直し中に切り替えた先が 404
     expect(mocks.showError).not.toHaveBeenCalled()
   })
 })
+
+describe('再検分4: 操作が拒否されても、通知の×にフォーカスを取られない', () => {
+  /**
+   * 実ブラウザの動きの模写。フォーカス中のボタンが disabled になる・消えると body に落ち、
+   * そこへ挿入された Toast の×（autofocus）がフォーカスを取る。
+   */
+  function showToast() {
+    const toast = document.createElement('div')
+    toast.className = 'p-toast'
+    const close = document.createElement('button')
+    toast.append(close)
+    document.body.append(toast)
+    const active = document.activeElement
+    const lost = !active || active === document.body || !active.isConnected
+      || (active as HTMLButtonElement).disabled === true
+    if (lost) close.focus()
+    return close
+  }
+
+  const inModal = (w: VueWrapper) =>
+    w.get('[data-testid="stub-content"]').element.contains(document.activeElement)
+
+  /** キーボード・マウス（Chromium）の操作と同じく、ボタンにフォーカスを置いてから押す。 */
+  async function press(w: VueWrapper, id: string) {
+    ;(w.get(`[data-testid="${id}"]`).element as HTMLElement).focus()
+    await click(w, id)
+  }
+
+  const operations = [
+    ['押印', async (w: VueWrapper) => press(w, STAMP), () => mocks.stamp],
+    ['スキップ', async (w: VueWrapper) => {
+      await press(w, SKIP)
+      await press(w, 'circulation-skip-confirm')
+    }, () => mocks.skip],
+  ] as const
+
+  it.each(operations)('%sの拒否を画面が通知しても、フォーカスはモーダル内に残る', async (_name, run, target) => {
+    mocks.showError.mockImplementation(() => showToast())
+    target().mockRejectedValueOnce(httpError(409, 'CIRCULATION_002'))
+    const w = await mountModal()
+    await run(w)
+
+    expect(mocks.showError).toHaveBeenCalledTimes(1)
+    expect(inModal(w)).toBe(true)
+  })
+
+  it.each(operations)('%sの失敗を useApi が先に通知しても、フォーカスはモーダル内に残る', async (_name, run, target) => {
+    const pending = deferred()
+    target().mockReturnValueOnce(pending.promise)
+    const w = await mountModal()
+    await run(w)
+    showToast()
+    pending.reject(httpError(500))
+    await flushPromises()
+
+    expect(inModal(w)).toBe(true)
+  })
+
+  it('再試行の失敗を先に通知されてもモーダル内に残り、出し直した再試行へ移る', async () => {
+    mocks.detail.mockRejectedValueOnce(httpError(500))
+    const w = await mountModal()
+    const pending = deferred()
+    mocks.detail.mockReturnValueOnce(pending.promise)
+    await press(w, RETRY)
+    showToast()
+    pending.reject(httpError(500))
+    await flushPromises()
+
+    expect(document.activeElement).toBe(tid(w, RETRY).element)
+  })
+
+  it.each(operations)('%sの送信中に利用者が通知へ移したフォーカスは奪わない', async (_name, run, target) => {
+    const pending = deferred()
+    target().mockReturnValueOnce(pending.promise)
+    const w = await mountModal()
+    await run(w)
+    const close = showToast()
+    close.focus()
+    pending.reject(httpError(500))
+    await flushPromises()
+
+    expect(document.activeElement).toBe(close)
+  })
+
+  it('再試行中に利用者がほかへ移したフォーカスは奪わない', async () => {
+    mocks.detail.mockRejectedValueOnce(httpError(500))
+    const w = await mountModal()
+    const pending = deferred()
+    mocks.detail.mockReturnValueOnce(pending.promise)
+    await press(w, RETRY)
+    const close = showToast()
+    close.focus()
+    pending.reject(httpError(500))
+    await flushPromises()
+
+    expect(document.activeElement).toBe(close)
+  })
+})
