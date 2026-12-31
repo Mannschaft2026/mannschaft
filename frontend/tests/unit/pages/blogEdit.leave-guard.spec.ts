@@ -782,11 +782,11 @@ describe('AC-13 読込中・読込失敗・離れた後', () => {
     const add = window.addEventListener.bind(window)
     const remove = window.removeEventListener.bind(window)
     vi.spyOn(window, 'addEventListener').mockImplementation((...args: Parameters<typeof add>) => {
-      if (args[0] === 'beforeunload') live.add(args[1])
+      if (String(args[0]) === 'beforeunload') live.add(args[1])
       add(...args)
     })
     vi.spyOn(window, 'removeEventListener').mockImplementation((...args: Parameters<typeof remove>) => {
-      if (args[0] === 'beforeunload') live.delete(args[1])
+      if (String(args[0]) === 'beforeunload') live.delete(args[1])
       remove(...args)
     })
     const { page, router } = await open()
