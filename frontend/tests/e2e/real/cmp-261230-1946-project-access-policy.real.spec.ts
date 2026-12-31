@@ -12,9 +12,9 @@
  */
 import path from 'node:path'
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import { API, FE, RUN, apiAs, createActor, createTeam, gotoAndHydrate, must, openAs, refreshActorToken, sql, type Actor, type ApiBody } from './helpers/n1p1-world'
+import { API, FE, RUN, apiAs, createActor, createOrg, createTeam, gotoAndHydrate, must, openAs, refreshActorToken, sql, type Actor, type ApiBody } from './helpers/n1p1-world'
 import { LEDGER, seedTodo, teardownWorld, withPaths, type SeedTodo, type SharedScopeType, type TodoScope } from './helpers/cmp261227-0056-world'
-import { PERSONAL_PROJECTS, buildPolicyWorld, purgeRows, seedProject, type PolicyWorld } from './helpers/cmp261230-1248-world'
+import { PERSONAL_PROJECTS, buildPolicyWorld, join, purgeRows, seedProject, type PolicyWorld } from './helpers/cmp261230-1248-world'
 
 const SCOPES: [string, SharedScopeType][] = [['チーム', 'TEAM'], ['組織', 'ORGANIZATION']]
 const VIEWPORTS = { pc: { width: 1280, height: 900 }, phone: { width: 390, height: 844 } }
@@ -27,6 +27,8 @@ let world: PolicyWorld
 let sysadmin: Actor
 /** 非公開チーム。world.supporter がサポーター、world.outsider は部外者。 */
 let privateTeam: TodoScope
+/** L-1 で状態を変えるチーム・組織。 */
+const extraScopes: Record<SharedScopeType, TodoScope[]> = { TEAM: [], ORGANIZATION: [] }
 /** ログインは1人1回にする（ログインの回数制限に当てない）。 */
 const contexts = new Map<string, BrowserContext>()
 let opened: Page[] = []
@@ -190,6 +192,8 @@ test.afterAll(async () => {
   if (!world) return
   expect(purgeRows(world), '残ったテストデータ').toBe(0)
   if (privateTeam) expect(purgeRows({ ...world, team: privateTeam, outsider: sysadmin }), '残ったテストデータ（非公開チーム・SYSTEM_ADMIN）').toBe(0)
+  for (const team of extraScopes.TEAM) expect(purgeRows({ ...world, team }), '残ったテストデータ（状態を変えたチーム）').toBe(0)
+  for (const org of extraScopes.ORGANIZATION) expect(purgeRows({ ...world, org }), '残ったテストデータ（状態を変えた組織）').toBe(0)
 })
 
 test('前提: 副管理者は MANAGE_TODO を持たない', async () => {
@@ -342,11 +346,10 @@ for (const device of DEVICES) {
     await unlockOnScreen(page, projectsApi(world.team), `${world.team.page}/projects`, project, `e2-${device}`)
   })
 
-  test(`E-3 チーム ${device} 副管理者: ロック中の節目に強制解除のボタンが出ない`, async ({ browser }) => {
+  test(`E-3 チーム ${device} 副管理者: 画面からゲートを初期化でき、再読込後も残る。強制解除のボタンは出ない`, async ({ browser }) => {
     const project = await seed(world.admin, world.team)
-    await lockGate(world.admin, projectsApi(world.team), project)
     const page = await openPage(browser, world.deputy, device)
-    await loadDetail(page, `${world.team.api}/projects/${project.id}`, `${world.team.page}/projects/${project.id}`)
+    await initializeOnScreen(page, projectsApi(world.team), `${world.team.page}/projects`, project, `e3-${device}`)
     await page.waitForLoadState('networkidle')
     await expect(milestoneCard(page, `次の節目 ${RUN}`).locator('button:has(.pi-pencil)')).toBeVisible()
     await expect(milestoneCard(page, `次の節目 ${RUN}`)).toContainText('ロック中')
@@ -530,6 +533,55 @@ for (const device of DEVICES) {
   })
 }
 
+// ── 在籍の行が残る、削除済み・承認前・アーカイブ済みのチームと組織 ─────────
+
+for (const [label, type] of SCOPES) {
+  test(`L-1 ${label}: 在籍の行が残っていても、削除済み・承認前のものはマイページの集約と件数に出ない。アーカイブ済みは出る`, async ({ browser }) => {
+    const table = type === 'TEAM' ? 'teams' : 'organizations'
+    const states = { 削除済み: 'deleted_at=NOW()', 承認前: `lifecycle_status='PROVISIONED'`, アーカイブ済み: 'archived_at=NOW()' }
+    const targets: { scope: TodoScope; project: Seed }[] = []
+    for (const state of Object.keys(states)) {
+      const create = type === 'TEAM' ? createTeam : createOrg
+      const scope = withPaths(type, await create(world.admin, `1946${state}${RUN}`, 'PUBLIC', LEDGER))
+      extraScopes[type].push(scope)
+      await join(world, scope, world.member)
+      // サポーターになる入口は先行リリースで閉じているため、在籍の行を直接作る
+      sql(`INSERT INTO memberships (user_id, scope_type, scope_id, role_kind) VALUES (${world.supporter.id}, '${type}', ${scope.numericId}, 'SUPPORTER');`)
+      targets.push({ scope, project: await seed(world.admin, scope, 'PUBLIC') })
+    }
+    const ids = targets.map(target => target.scope.numericId).join(',')
+    const all = targets.map(target => target.project)
+    const archived = all.slice(2)
+    /** 正式メンバーとサポーターの、集約の応答と画面。 */
+    const expectShown = async (shown: Seed[], name: string) => {
+      for (const actor of [world.member, world.supporter]) {
+        const body = await must(actor, 'GET', `${aggregateOf(type)}?size=100`)
+        expect(body.data.map((row: { id: number }) => row.id).sort(), `${name} ${actor.label}`).toEqual(shown.map(project => project.id).sort())
+        expect(body.meta.total, `${name} ${actor.label} の件数`).toBe(shown.length)
+        for (const device of DEVICES) {
+          const page = await openPage(browser, actor, device)
+          await during(page, 'GET', aggregateOf(type), 200, () => gotoAndHydrate(page, '/my/projects'))
+          const cards = page.locator(`[data-testid^="${type === 'TEAM' ? 'team' : 'org'}-project-card-"]`)
+          await expect(cards, `${name} ${actor.label} ${device}`).toHaveCount(shown.length)
+          for (const project of shown) await expect(card(page, project.title)).toBeVisible()
+          await shot(page, `l1-${name}-${actor.label}-${type}-${device}`)
+        }
+      }
+    }
+    await expectShown(all, 'before')
+    try {
+      for (const [index, change] of Object.values(states).entries()) sql(`UPDATE ${table} SET ${change} WHERE id=${targets[index]!.scope.numericId};`)
+      expect(sql(`SELECT COUNT(*) FROM memberships WHERE scope_type='${type}' AND scope_id IN (${ids}) AND left_at IS NULL
+        AND user_id IN (${world.member.id},${world.supporter.id});`), '在籍の行は残っている').toBe('6')
+      await expectShown(archived, 'after')
+    } finally {
+      // 後始末の API から消せるように戻す
+      sql(`UPDATE ${table} SET deleted_at=NULL, lifecycle_status='ACTIVE', archived_at=NULL WHERE id IN (${ids});
+        UPDATE projects SET deleted_at=NOW() WHERE id IN (${all.map(project => project.id).join(',')});`)
+    }
+  })
+}
+
 // ── 3. 操作の表の API 照合 ─────────────────────────────────────────────
 
 type Row = 'view' | 'todos' | 'manage' | 'force'
@@ -657,7 +709,7 @@ for (const [label, type] of SCOPES) {
   })
 }
 
-test('A-4 非公開チームのサポーター: 公開のものも含めて中身を返さず、変更もできず、集約の件数にも入らない', async () => {
+test('A-4 非公開チームのサポーター: 公開のものも含めて全操作が部外者と同じ403で、DB は変わらず、集約の件数にも入らない', async () => {
   for (const visibility of ['PUBLIC', 'MEMBERS_ONLY'] as const) {
     const project = await seed(world.admin, privateTeam, visibility)
     await lockGate(world.admin, projectsApi(privateTeam), project)
@@ -665,8 +717,7 @@ test('A-4 非公開チームのサポーター: 公開のものも含めて中�
     for (const op of OPS) {
       const url = `${projectsApi(privateTeam)}${op.path(project)}`
       const result = await call(world.supporter, op.method, url, op.body?.(project))
-      expect.soft([403, 404], `${visibility} ${op.name}`).toContain(result.status)
-      expect.soft(JSON.stringify(result.body), `${visibility} ${op.name}`).not.toContain(project.title)
+      expect.soft([result.status, result.body?.error?.code], `${visibility} ${op.name}`).toEqual([403, 'COMMON_002'])
       expect(snapshot(project)).toBe(before)
     }
   }
