@@ -69,6 +69,7 @@ class AnnouncementAudiencePagingConsistencyIT extends AbstractAudienceDisplayIT 
     private long g3SnapId;
     private long jsonNullId;
     private long t2PinnedId;
+    private long t1t3Id;
 
     @BeforeEach
     void setUp() {
@@ -79,7 +80,7 @@ class AnnouncementAudiencePagingConsistencyIT extends AbstractAudienceDisplayIT 
         insertFeed(null, null, false, null, false);
         insertFeed("[" + t1.getId() + "]", null, false, null, false);
         t2PinnedId = insertFeed("[" + t2.getId() + "]", null, false, null, true);
-        insertFeed("[" + t1.getId() + "," + t3.getId() + "]", null, false, null, false);
+        t1t3Id = insertFeed("[" + t1.getId() + "," + t3.getId() + "]", null, false, null, false);
         // グループ宛て（動的）・未分類を含む
         insertFeed(null, List.of(g1.getId()), false, null, false);
         insertFeed(null, List.of(g1.getId(), g2.getId()), false, null, true);
@@ -265,6 +266,16 @@ class AnnouncementAudiencePagingConsistencyIT extends AbstractAudienceDisplayIT 
         return matcher.findVisibleOrgFeeds(teamId, ALL_VISIBILITIES, limit).stream()
                 .map(AnnouncementFeedEntity::getId)
                 .toList();
+    }
+
+    @Test
+    @DisplayName("CMP-261231-1134 AC-B5: 上限 10_000 の取得に、T1・T3 では [t1,t3] の告知が含まれ、T2・T4 では含まれない（読み戻しは [t1, t3]）")
+    void b5_teamSelectionSecondTeamIsFetched() {
+        flushAndClear();
+        assertThat(fetch(t1.getId(), 10_000)).as("T1（先頭）").contains(t1t3Id);
+        assertThat(fetch(t3.getId(), 10_000)).as("T3（2 番目）").contains(t1t3Id);
+        assertThat(fetch(t2.getId(), 10_000)).as("T2（宛先外）").doesNotContain(t1t3Id);
+        assertThat(fetch(t4.getId(), 10_000)).as("T4（宛先外）").doesNotContain(t1t3Id);
     }
 
     /** 全候補を Matcher（正）に通し、取得と同じ並びで先頭 limit 件の ID を返す。 */
