@@ -214,7 +214,7 @@ async function handleChangeCompletionMode(milestoneId: number, mode: MilestoneCo
 }
 
 async function handleInitializeGate() {
-  if (milestones.value.length === 0) return
+  if (milestones.value.length === 0 || initializeGateLoading.value) return
   initializeGateLoading.value = true
   try {
     // sort_order 昇順で1件ずつ初期化する（同時に送ると、同じ節目の更新がぶつかって 409 になる）
@@ -223,12 +223,12 @@ async function handleInitializeGate() {
       await projectApi.initializeGate(null, projectId, ms.id)
     }
     showSuccess(t('project.initialize_gate_success'))
-    await load()
   } catch {
     showError(t('project.error.gate_init_failed'))
-  } finally {
-    initializeGateLoading.value = false
   }
+  // 途中で失敗しても、それまでの分のロックは変わっている
+  await load()
+  initializeGateLoading.value = false
 }
 
 onMounted(async () => {

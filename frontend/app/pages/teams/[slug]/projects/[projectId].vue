@@ -230,6 +230,7 @@ async function handleChangeCompletionMode(milestoneId: number, mode: MilestoneCo
 }
 
 async function handleInitializeGate() {
+  if (initializeGateLoading.value) return
   if (milestones.value.length === 0) {
     showWarn(t('project.no_milestones'))
     return

@@ -60,11 +60,12 @@ function holdRequests() {
 }
 const sentIds = () => projectApi.initializeGate.mock.calls.map(([, , milestoneId]) => milestoneId)
 
+/** 読み直しでボタンは作り直されるので、見るたびに引き直す。 */
 async function confirmInitialize() {
   const page = await mountSuspended(MyProjectDetail, { global: { stubs } })
   await flushPromises()
-  const button = page.find('[data-testid="initialize-gate"]')
-  await button.trigger('click')
+  const button = () => page.find('[data-testid="initialize-gate"]')
+  await button().trigger('click')
   await flushPromises()
   return button
 }
@@ -83,7 +84,7 @@ describe('個人のプロジェクトのゲート初期化', () => {
     const pending = holdRequests()
     const button = await confirmInitialize()
     expect(sentIds()).toEqual([71])
-    expect(button.attributes('data-loading'), '送っている間は押せない').toBe('true')
+    expect(button().attributes('data-loading'), '送っている間は押せない').toBe('true')
     pending[0]!.resolve()
     await flushPromises()
     expect(sentIds()).toEqual([71, 72])
@@ -108,6 +109,21 @@ describe('個人のプロジェクトのゲート初期化', () => {
     expect(sentIds()).toEqual([71, 72])
     expect(notification.showError).toHaveBeenCalledTimes(1)
     expect(notification.showSuccess).not.toHaveBeenCalled()
-    expect(button.attributes('data-loading')).toBe('false')
+    expect(button().attributes('data-loading')).toBe('false')
+    expect(projectApi.getProject, '1件目で変わったロックを画面に映す').toHaveBeenCalledTimes(2)
+  })
+
+  it('確認を続けて2度押しても、送るのは1系列だけ', async () => {
+    const pending = holdRequests()
+    const button = await confirmInitialize()
+    await button().trigger('click')
+    await flushPromises()
+    expect(sentIds()).toEqual([71])
+    for (let i = 0; i < 3; i++) {
+      pending[i]!.resolve()
+      await flushPromises()
+    }
+    expect(sentIds()).toEqual([71, 72, 73])
+    expect(notification.showSuccess).toHaveBeenCalledTimes(1)
   })
 })
