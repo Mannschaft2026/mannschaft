@@ -104,6 +104,8 @@ jobs:
       shard_coverage: ${{ steps.shard_coverage.outcome }}
       # 範囲内画面 API 一覧の照合（CMP-261212-1245）。backend の変更有無に関わらず常に走る（skipped は不合格）。
       screen_api_list: ${{ steps.screen_api_list.outputs.result }}
+      # 認可の分類台帳の照合（CMP-261227-2201）。同じく常に走る（skipped は不合格）。
+      authz_classification: ${{ steps.authz_classification.outputs.result }}
     steps:
       # base...head の変更検出に全履歴を保ち、過去の blob は必要になった時だけ取得する。
       - name: Checkout source
@@ -235,6 +237,21 @@ jobs:
           else
             echo "result=failure" >> "$GITHUB_OUTPUT"
             echo "::error title=範囲内画面 API 一覧が古い（Compile & Test は赤になる）::一覧を再生成してコミットすること: python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv --out docs/features/early_release/scope-in-screen-apis.tsv"
+          fi
+
+      # 認可の分類台帳（docs/security/authz_scope_in_classification.tsv）のキー集合が、上の範囲内画面 API 一覧の
+      # scope=in と一致することを検査する（CMP-261227-2201）。以前は夜間の認可巡回でしか分からず、API を足した PR が
+      # 台帳を追わないまま main に入って夜間検査が赤のまま溜まった。上の照合が一覧の再生成を強制するので、
+      # ここで台帳の追従もマージ前に強制できる。node だけで 1 秒未満なのでパス条件を付けない。
+      # 合否の出し方は上の step と同じ（step は失敗させず、gate が outputs.result を判定する）。
+      - name: 認可の分類台帳の照合（分類漏れ検出）
+        id: authz_classification
+        run: |
+          if node scripts/authz-scope-in-classification-check.mjs; then
+            echo "result=success" >> "$GITHUB_OUTPUT"
+          else
+            echo "result=failure" >> "$GITHUB_OUTPUT"
+            echo "::error title=認可の分類台帳が範囲内画面 API 一覧と食い違う（Compile & Test は赤になる）::docs/security/authz_scope_in_classification.md の更新手順に従って行を足す・消すこと"
           fi
 
       # backend 変更時は後続 regen_test が同じ判定を含む全回帰を実行する。
@@ -956,6 +973,8 @@ jobs:
           SHARD_COVERAGE_OUTCOME: ${{ needs.detect.outputs.shard_coverage }}
           # 範囲内画面 API 一覧の照合（常時実行。backend 無変更でも success でなければならない）
           SCREEN_API_LIST_OUTCOME: ${{ needs.detect.outputs.screen_api_list }}
+          # 認可の分類台帳の照合（常時実行。backend 無変更でも success でなければならない）
+          AUTHZ_CLASSIFICATION_OUTCOME: ${{ needs.detect.outputs.authz_classification }}
         run: |
           set -e
           echo "[INFO] needs.detect.result              = ${DETECT_RESULT}"
@@ -969,6 +988,7 @@ jobs:
           echo "[INFO] detect 同居 build_logic_test       = ${BUILD_LOGIC_TEST_OUTCOME}"
           echo "[INFO] detect 同居 shard_coverage         = ${SHARD_COVERAGE_OUTCOME}"
           echo "[INFO] detect 同居 screen_api_list        = ${SCREEN_API_LIST_OUTCOME}"
+          echo "[INFO] detect 同居 authz_classification   = ${AUTHZ_CLASSIFICATION_OUTCOME}"
 
           # (0) detect 自体が success でない（failure/cancelled/skipped）→ 判定不能につき fail。
           #     同居した検査（D-5 lint / 重み表試験 / build-logic 試験 / verifyShardCoverage）の step が
@@ -1002,6 +1022,13 @@ jobs:
           if [ "${SCREEN_API_LIST_OUTCOME}" != "success" ]; then
             echo "[NG] 範囲内画面 API 一覧の照合が success ではない（結果: '${SCREEN_API_LIST_OUTCOME}'）。" \
                  "再生成: python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv --out docs/features/early_release/scope-in-screen-apis.tsv"
+            exit 1
+          fi
+
+          # (0d) 認可の分類台帳の照合も常に走る検査。success 以外は早期成功より先に不合格とする。
+          if [ "${AUTHZ_CLASSIFICATION_OUTCOME}" != "success" ]; then
+            echo "[NG] 認可の分類台帳の照合が success ではない（結果: '${AUTHZ_CLASSIFICATION_OUTCOME}'）。" \
+                 "node scripts/authz-scope-in-classification-check.mjs で食い違いを確かめること。"
             exit 1
           fi
 

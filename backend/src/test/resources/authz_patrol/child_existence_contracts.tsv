@@ -1,6 +1,7 @@
 # 子資源の存在秘匿の要否（主体隊・AC-12/AC-13）。生成元: docs/security/authz_matrix_patrol_stage2_contracts.md §3.7（PR #5970）。両主体（別テナント管理者・非所属）で同じ結論。
 # 列: method / path / 区分 / 資源変数 / 資源種別 / 要否（要・不要・未確認）/ 現状（調査時点）
 # 追補（main 取り込み・2026-12-22）: 範囲内に新たに入った 4 行（GET /activities/{activityId}/attachments・同 /{fileId}/download-url〔#5935〕、GET /users/me/blog/posts/{id}・GET /users/{userId}/follow-state〔#6018〕）は §3.7 に無いので、製品コードを読んで足した（活動記録は GET /activities/{id} と同じ所属検証＝非所属 403・不在 404 で未是正、本人の記事は著者との複合一致で秘匿済み、フォロー状態は不在・ブロックを同じ 200 UNAVAILABLE に畳むので秘匿済み）
+# 追補（2026-12-31・CMP-261227-2201）: 分類台帳へ足した行のうち資源 ID 変数を持つ 19 行を、製品コードを読んで末尾に追加した。
 #method	path	classification	var	kind	required	status
 GET	/api/v1/teams/{teamId}/members/{memberId}/action-memos	ADMIN	memberId	行動メモ（メンバー別・管理者ダッシュボード）	要	秘匿済み
 GET	/api/v1/activities/{id}	SCOPE_MEMBER	id	活動記録	要	未是正
@@ -456,3 +457,22 @@ PUT	/api/v1/users/me/projects/{id}	SELF	id	プロジェクト（個人）	要	�
 DELETE	/api/v1/users/me/todo-status-labels/{labelId}	SELF	labelId	TODO ステータスラベル（個人）	要	秘匿済み
 PUT	/api/v1/users/me/todo-status-labels/{labelId}	SELF	labelId	TODO ステータスラベル（個人）	要	秘匿済み
 DELETE	/api/v1/visibility-templates/{id}	SELF	id	公開範囲テンプレート（本人）	要	秘匿済み
+POST	/api/v1/circulations/{documentId}/attachments	ADMIN	documentId	回覧	要	秘匿済み
+POST	/api/v1/circulations/{documentId}/attachments/upload-url	ADMIN	documentId	回覧	要	秘匿済み
+DELETE	/api/v1/circulations/{documentId}/attachments/{attachmentId}	ADMIN	documentId,attachmentId	回覧 添付	要	秘匿済み
+DELETE	/api/v1/organizations/{slug}/permission-groups/{groupId}	ADMIN	groupId	権限グループ（スコープ経路）	要	秘匿済み
+DELETE	/api/v1/teams/{slug}/permission-groups/{groupId}	ADMIN	groupId	権限グループ（スコープ経路）	要	秘匿済み
+GET	/api/v1/safety-checks/{safetyCheckId}	SCOPE_MEMBER	safetyCheckId	安否確認	要	秘匿済み
+POST	/api/v1/safety-checks/{safetyCheckId}/respond	SCOPE_MEMBER	safetyCheckId	安否確認	要	秘匿済み
+GET	/api/v1/safety-checks/{safetyCheckId}/unresponded	ADMIN	safetyCheckId	安否確認	要	秘匿済み
+DELETE	/api/v1/event-categories/{categoryId}	ADMIN	categoryId	行事カテゴリ	要	未是正
+PATCH	/api/v1/event-categories/{categoryId}	ADMIN	categoryId	行事カテゴリ	要	未是正
+GET	/api/v1/users/{userId}/followers	SELF	userId	フォロー一覧（相手ユーザー。公開設定で可否）	不要	未是正
+GET	/api/v1/users/{userId}/following	SELF	userId	フォロー一覧（相手ユーザー。公開設定で可否）	不要	未是正
+POST	/api/v1/me/support-access/grants/{id}/approve	SELF	id	サポート閲覧の依頼（本人・保護者）	要	秘匿済み
+POST	/api/v1/me/support-access/grants/{id}/deny	SELF	id	サポート閲覧の依頼（本人・保護者）	要	秘匿済み
+POST	/api/v1/me/support-access/grants/{id}/revoke	SELF	id	サポート閲覧の依頼（本人・保護者）	要	秘匿済み
+POST	/api/v1/system-admin/support-access/grants/{id}/cancel	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+GET	/api/v1/system-admin/support-access/grants/{id}/logs	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+POST	/api/v1/system-admin/support-access/grants/{id}/sessions	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+POST	/api/v1/system-admin/support-access/grants/{id}/sessions/end	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
