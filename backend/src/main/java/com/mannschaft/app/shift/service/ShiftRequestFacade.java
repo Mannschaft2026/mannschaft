@@ -29,19 +29,21 @@ import java.util.Objects;
  * {@link ShiftRequestService} を直接呼ぶ）。名前を {@code *AccessService} / {@code *AccessGate} にしないのは、
  * 呼んだだけで認可シグナル扱いになり本クラス内の認可漏れを AuthzControllerGuard が見逃すのを避けるため。</p>
  *
- * <h3>認可表（是正前＝#3461 の契約から変えていない。{@code ShiftRequestPositionScopeContractIT} の期待値と同一）</h3>
+ * <h3>認可表（#3461 の契約。他人分の更新・削除は CMP-261229-1304 で是正。{@code ShiftRequestPositionScopeContractIT}・
+ * {@code ShiftRequestUpdateDeleteConcealmentContractIT} の期待値と同一）</h3>
  * <pre>
  * 主体＼EP                    一覧/サマリー(scheduleId)  提出(POST)            更新(PATCH)            削除(DELETE)
  * 部外者(非メンバー)          404 SHIFT_001             404 SHIFT_001         404 SHIFT_003          404 SHIFT_003
- * 同チーム SUPPORTER          403 COMMON_002            403 COMMON_002        403 COMMON_002         403 COMMON_002
- * 同チーム一般メンバー        403 COMMON_002（未公開は 404 SHIFT_001）  201  403 COMMON_002(他人分)  403 COMMON_002(他人分)
+ * 同チーム SUPPORTER          403 COMMON_002            403 COMMON_002        404 SHIFT_003(他人分)  404 SHIFT_003(他人分)
+ * 同チーム一般メンバー        403 COMMON_002（未公開は 404 SHIFT_001）  201  404 SHIFT_003(他人分)  404 SHIFT_003(他人分)
  * ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN  200  201  200(状態次第)  204
  * MANAGE_SHIFTS 無しの DEPUTY_ADMIN  一覧/サマリーは切替OFF=403 COMMON_002（一般メンバーと同じ）・閲覧切替ON=200。
- *                             他人分の更新・削除は常に 403 COMMON_002。本人分は一般メンバーと同じ（CMP-261125-2114）
+ *                             他人分の更新・削除は閲覧切替ON=403 COMMON_002・OFF=404 SHIFT_003（不在と同一）。
+ *                             本人分は一般メンバーと同じ（CMP-261125-2114）
  * 提出者本人                  (一般メンバーと同じ)      201                   200(状態次第)          204
  * SYSTEM_ADMIN(チームロール無し) 部外者と同じ（CMP-261125-2114: SYSTEM_ADMIN を特別扱いしない。一覧/サマリー・提出・更新・削除とも
  *                             越境として 404。チームの ADMIN／MANAGE_SHIFTS 付き DEPUTY・在籍メンバーを兼ねる場合はその立場で判定）
- * user_roles のみの ADMIN     403 COMMON_002（在籍を要求）  403 COMMON_002   403 COMMON_002         403 COMMON_002
+ * user_roles のみの ADMIN     403 COMMON_002（在籍を要求）  403 COMMON_002   404 SHIFT_003          404 SHIFT_003
  * 対象不在(schedule/request)  404 SHIFT_001             404 SHIFT_001         404 SHIFT_003          404 SHIFT_003
  * 親だけ不在(論理削除)        404 SHIFT_001             404 SHIFT_001         404 SHIFT_003          404 SHIFT_003
  *                             (SYSTEM_ADMIN・本人を含め全主体で同一。認可より前に親の生存を確認する)
@@ -50,12 +52,16 @@ import java.util.Objects;
  * <p>一覧・サマリーの未公開（DRAFT・公開を経ない ARCHIVED）は、閲覧権限（{@code canView}。MANAGE_SHIFTS 無しの
  * DEPUTY_ADMIN は閲覧切替 ON のときだけ）の無い一般メンバーに不在と同じ 404 SHIFT_001（CMP-260905-1630）。
  * SUPPORTER・user_roles のみの管理者は状態に依らず 403。提出（POST）の未公開の扱いは書込系として今回の対象外。</p>
+ * <p>他人分の更新・削除（CMP-261229-1304）: 他人の希望を管理者の形で閲覧できない人（一般メンバー・SUPPORTER・
+ * 閲覧切替 OFF の MANAGE_SHIFTS 無し DEPUTY_ADMIN・user_roles のみの元管理者・他チーム・部外者・SYSTEM_ADMIN）は、
+ * 親の公開状態に依らず不在と同一の 404 SHIFT_003。状態確認（409）・入力値の検証（400）・監査ログ・通知より前に決まる。
+ * 403 COMMON_002 を残すのは閲覧切替 ON の MANAGE_SHIFTS 無し DEPUTY_ADMIN だけ（一覧で実在を知っている）。</p>
  * <h3>管理者入力（CMP-261204-2259）</h3>
  * <pre>
  * 主体＼EP                    管理者入力(POST /requests/admin-input)   他人分の更新(PATCH)・削除(DELETE)
  * ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN  201                     200 / 204（管理者入力として扱う）
- * 同チーム一般メンバー・SUPPORTER  403 COMMON_002                    403 COMMON_002
- * MANAGE_SHIFTS 無しの DEPUTY_ADMIN  403 COMMON_002（閲覧切替に関わらず）  403 COMMON_002
+ * 同チーム一般メンバー・SUPPORTER  403 COMMON_002                    404 SHIFT_003（CMP-261229-1304）
+ * MANAGE_SHIFTS 無しの DEPUTY_ADMIN  403 COMMON_002（閲覧切替に関わらず）  閲覧切替ON=403 COMMON_002・OFF=404 SHIFT_003
  * 部外者・他チームの ADMIN     404 SHIFT_001                          404 SHIFT_003
  * </pre>
  * <p>状態は COLLECTING・ADJUSTING だけ可（それ以外 409 SHIFT_012）・提出期限は問わない。対象メンバーがチームの

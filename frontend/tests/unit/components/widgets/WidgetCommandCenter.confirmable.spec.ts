@@ -59,7 +59,7 @@ async function render() {
         Message: { template: '<div role="alert"><slot /></div>' },
         Checkbox: true,
         DashboardEmptyState: { props: ['message'], template: '<p data-testid="empty">{{ message }}</p>' },
-        CirculationConfirmModal: { name: 'CirculationConfirmModal', props: ['visible', 'item'], template: '<div data-testid="circulation-modal" />' },
+        CirculationConfirmModal: { name: 'CirculationConfirmModal', props: ['visible', 'item', 'scopeType', 'scopeId'], template: '<div data-testid="circulation-modal" />' },
         SurveyAnswerModal: true,
         AttendanceQuickModal: true,
       },
@@ -111,5 +111,22 @@ describe('WidgetCommandCenter 確認通知の区分', () => {
     await wrapper.get('[data-testid="command-center-item-CIRCULATION-c-1-TEAM-1"] button').trigger('click')
     expect(mocks.navigateTo).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="circulation-modal"]').exists()).toBe(true)
+  })
+
+  it.each([
+    ['TEAM', 1],
+    ['ORGANIZATION', 3],
+  ] as const)('AC-1: %s の回覧は scopeType・scopeId・item を確認モーダルへ渡す', async (scopeType, scopeId) => {
+    mocks.fetchActionRequired.mockResolvedValue({
+      items: [actionItem({ itemId: '100', title: '回覧板A', scopeType, scopeId })],
+      totalCount: 1,
+    })
+    const wrapper = await render()
+    await wrapper.get(`[data-testid="command-center-item-CIRCULATION-100-${scopeType}-${scopeId}"] button`).trigger('click')
+
+    const modal = wrapper.findComponent({ name: 'CirculationConfirmModal' })
+    expect(modal.props('scopeType')).toBe(scopeType)
+    expect(modal.props('scopeId')).toBe(String(scopeId))
+    expect(modal.props('item')).toMatchObject({ id: '100', title: '回覧板A' })
   })
 })
