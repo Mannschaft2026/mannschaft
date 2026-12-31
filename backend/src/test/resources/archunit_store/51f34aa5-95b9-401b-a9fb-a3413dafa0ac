@@ -13,7 +13,6 @@ com.mannschaft.app.analytics.service.MetricCalculationService.calculateQuickRati
 com.mannschaft.app.billing.BillingContractOperationRecoveryService.recoverOperation(java.util.UUID) [MONEY-ORPHAN] is a money service method without authorization and without production callers
 com.mannschaft.app.billing.BillingContractOperationRecoveryService.staleThreshold() [MONEY-ORPHAN] is a money service method without authorization and without production callers
 com.mannschaft.app.billing.BillingContractOperationSagaService.applyAndFinalize(java.util.UUID, java.util.function.Supplier) [MONEY-ORPHAN] is a money service method without authorization and without production callers
-com.mannschaft.app.billing.BillingContractOperationSagaService.quarantine(java.util.UUID, java.lang.String) [MONEY-ORPHAN] is a money service method without authorization and without production callers
 com.mannschaft.app.billing.BillingContractOperationSagaService.reconcile(java.util.UUID, com.mannschaft.app.billing.BillingOperationStatus, java.lang.String) [MONEY-ORPHAN] is a money service method without authorization and without production callers
 com.mannschaft.app.billing.BillingContractPriceReconcileService.reconcile(java.util.UUID, long) [MONEY-ORPHAN] is a money service method without authorization and without production callers
 com.mannschaft.app.billing.api.PriceRevisionProvisionService.provision(java.util.UUID, long, java.lang.Long) [MONEY-ORPHAN] is a money service method without authorization and without production callers
