@@ -515,7 +515,7 @@ class IncidentNotificationIT extends AbstractMySqlIntegrationTest {
                 "Team \"TEAM-A\": \"TITLE-1\" has been reopened. Reason: REASON-1");
         expected.put(insertMember(RoleKind.MEMBER, "zh"), "团队“TEAM-A”：“TITLE-1”已重新打开。原因：REASON-1");
         expected.put(insertMember(RoleKind.MEMBER, "ko"),
-                "팀 「TEAM-A」: \"TITLE-1\" 인시던트가 다시 열렸습니다. 사유: REASON-1");
+                "팀 \"TEAM-A\": \"TITLE-1\" 인시던트가 다시 열렸습니다. 사유: REASON-1");
         expected.put(insertMember(RoleKind.MEMBER, "es"),
                 "Equipo «TEAM-A»: Se ha reabierto el incidente «TITLE-1». Motivo: REASON-1");
         expected.put(insertMember(RoleKind.MEMBER, "de"),

@@ -50,7 +50,7 @@ class IncidentNotificationMessagesTest {
             _ja | チーム「N」: B      | 組織「N」: B
             _en | Team "N": B         | Organization "N": B
             _zh | 团队“N”：B          | 组织“N”：B
-            _ko | 팀 「N」: B         | 조직 「N」: B
+            _ko | 팀 "N": B         | 조직 "N": B
             _es | Equipo «N»: B       | Organización «N»: B
             _de | Team „N“: B         | Organisation „N“: B
             """)

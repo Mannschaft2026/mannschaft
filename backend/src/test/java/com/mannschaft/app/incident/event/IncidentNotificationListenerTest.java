@@ -44,7 +44,8 @@ import static org.mockito.Mockito.verify;
 
 /**
  * SLA 超過と定期メンテナンスの自動生成のまとめ通知で、1件の失敗が残りを止めないことの単体テスト（CMP-261230-0855）。
- * 宛先・文面・行き先は実 DB の {@code IncidentNotificationIT} が正本。
+ * 名前を引けないときと、名前・件名に記号が入るときの本文もここで見る（CMP-261230-1619）。
+ * そのほかの宛先・文面・行き先は実 DB の {@code IncidentNotificationIT} が正本。
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("IncidentNotificationListener 単体テスト")
@@ -111,7 +112,7 @@ class IncidentNotificationListenerTest {
             ja | チーム「%s」: 「%s」が報告されました。内容を確認してください。
             en | Team "%s": "%s" has been reported. Please review the details.
             zh | 团队“%s”：“%s”已被报告。请查看详情。
-            ko | 팀 「%s」: "%s" 인시던트가 보고되었습니다. 내용을 확인해 주세요.
+            ko | 팀 "%s": "%s" 인시던트가 보고되었습니다. 내용을 확인해 주세요.
             es | Equipo «%s»: Se ha notificado el incidente «%s». Revise los detalles.
             de | Team „%s“: „%s“ wurde gemeldet. Bitte prüfen Sie die Einzelheiten.
             """)
