@@ -52,12 +52,22 @@ public class OrgAnnouncementFeedReadability {
      * @param viewerId 閲覧者
      */
     public List<AnnouncementFeedEntity> filterReadable(List<AnnouncementFeedEntity> feeds, Long viewerId) {
+        return classifyReadable(feeds, viewerId).feeds();
+    }
+
+    /**
+     * {@link #filterReadable} と同じ行（同じ SQL）を返し、あわせて行ごとの<b>元の判定</b>
+     * （{@link AnnouncementSourceReadability.SourceState}。直属の資格だけで求める）を返す（CMP-261231-1620 AC-1620-15）。
+     * 元ブログの課金が未充足の行は LOCKED（記事の所有スコープ＝この組織の ADMIN だけ素通し）。呼び出し側は告知自身の課金と
+     * {@link AnnouncementSourceReadability#compose} で合成し、LOCKED の行は抜粋・元の ID を返さない（一覧の件数・未読は変えない）。
+     */
+    public ReadableFeeds classifyReadable(List<AnnouncementFeedEntity> feeds, Long viewerId) {
         if (feeds == null || feeds.isEmpty()) {
-            return List.of();
+            return new ReadableFeeds(List.of(), Map.of());
         }
         // 準備中・論理削除された組織は、プレビューが管理者も含めて 404 にする。一覧も同じ判定で空にする（組織単位で 1 回）
         if (previewSourceService.isScopeDenied(feeds.get(0))) {
-            return List.of();
+            return new ReadableFeeds(List.of(), Map.of());
         }
         Map<Long, OrgAnnouncementAudienceAccess.Access> access = audienceAccess.evaluateAll(feeds, viewerId);
         // 同じ組織の告知（一覧は 1 組織ずつ）。組織が複数混じる入力は想定しない
@@ -71,13 +81,21 @@ public class OrgAnnouncementFeedReadability {
                 sourceIds.computeIfAbsent(type, k -> new HashSet<>()).add(feed.getSourceId());
             }
         }
-        // 元がブログの記事はプレビューと同じ strict 課金（HIDDEN は管理者でも除外）で、掲示板は F00 で一括評価する
+        // 元がブログの記事はプレビューと同じ strict 課金（HIDDEN は管理者でも除外）で、掲示板は F00 で一括評価する。
+        // ブログは読める記事ごとに課金が満たされているかも同じ SQL で受け取る（元ブログ LOCKED の行の抜粋を伏せるため）
+        Map<Long, Boolean> blogPaywall = new HashMap<>();
         Map<ReferenceType, Set<Long>> sourceReadable = new HashMap<>();
-        sourceIds.forEach((type, ids) -> sourceReadable.put(type, type == ReferenceType.BLOG_POST
-                ? blogPreviewService.filterPreviewReadable(ids, viewerId, orgId)
-                : visibilityChecker.filterAccessible(type, ids, viewerId)));
+        sourceIds.forEach((type, ids) -> {
+            if (type == ReferenceType.BLOG_POST) {
+                blogPaywall.putAll(blogPreviewService.classifyPreviewReadable(ids, viewerId, orgId));
+                sourceReadable.put(type, blogPaywall.keySet());
+            } else {
+                sourceReadable.put(type, visibilityChecker.filterAccessible(type, ids, viewerId));
+            }
+        });
 
         List<AnnouncementFeedEntity> readable = new ArrayList<>();
+        Map<Long, AnnouncementSourceReadability.SourceState> states = new HashMap<>();
         for (AnnouncementFeedEntity feed : feeds) {
             OrgAnnouncementAudienceAccess.Access a = access.get(feed.getId());
             // 結果に含まれない ID は不許可（fail-closed）
@@ -85,11 +103,30 @@ public class OrgAnnouncementFeedReadability {
                 continue;
             }
             ReferenceType type = referenceTypeOf(feed);
-            if (type == null || sourceReadable.getOrDefault(type, Set.of()).contains(feed.getSourceId())) {
+            if (type == null) {
                 readable.add(feed);
+                states.put(feed.getId(), AnnouncementSourceReadability.SourceState.NOT_APPLICABLE);
+            } else if (sourceReadable.getOrDefault(type, Set.of()).contains(feed.getSourceId())) {
+                readable.add(feed);
+                // 元ブログの課金の素通しは記事の所有スコープ（この組織）の ADMIN だけ（DEPUTY_ADMIN・SYSTEM_ADMIN は素通ししない）
+                boolean lockedBlog = type == ReferenceType.BLOG_POST
+                        && !Boolean.TRUE.equals(blogPaywall.get(feed.getSourceId()))
+                        && a.directRole() != com.mannschaft.app.dashboard.ViewerRole.ADMIN;
+                states.put(feed.getId(), lockedBlog ? AnnouncementSourceReadability.SourceState.LOCKED
+                        : AnnouncementSourceReadability.SourceState.FULL);
             }
         }
-        return readable;
+        return new ReadableFeeds(readable, states);
+    }
+
+    /**
+     * 一覧に出してよい行と、その行ごとの元の判定（FULL／LOCKED／NOT_APPLICABLE）。
+     *
+     * @param feeds        一覧に出してよい行（入力の順序のまま）
+     * @param sourceStates 告知 ID → 元の判定（{@code feeds} の全行が現れる）
+     */
+    public record ReadableFeeds(List<AnnouncementFeedEntity> feeds,
+                                Map<Long, AnnouncementSourceReadability.SourceState> sourceStates) {
     }
 
     /** 元コンテンツの F00 種別。プレビューが本文を返す種別（ブログ・掲示板）以外は null。 */

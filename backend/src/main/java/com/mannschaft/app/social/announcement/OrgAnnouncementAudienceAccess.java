@@ -82,6 +82,41 @@ public class OrgAnnouncementAudienceAccess {
             directRoles.computeIfAbsent(feed.getScopeId(),
                     orgId -> roleResolver.resolveViewerRoleForPreview(viewerId, "ORGANIZATION", orgId));
         }
+        return evaluate(feeds, orgFeeds, viewerId, directRoles, false);
+    }
+
+    /**
+     * 複数の組織の組織告知について、閲覧者の資格をまとめて判定する（CMP-261231-1620。チームのダッシュボードの組織告知は、
+     * チームが加盟している複数の組織の告知が混ざる）。判定の意味は {@link #evaluateAll} と同じで、次の 2 点だけが違う。
+     * <ul>
+     *   <li><b>直属の役割（Qd）は呼び出し側から受け取る</b>。ダッシュボードは
+     *       {@code RoleResolver#resolveViewerRolesFresh} で全組織を 1 回で解いているので、同じ役割を重ねて照会しない。
+     *       受け取った対応に無い組織は PUBLIC（資格なしの側）に倒す。</li>
+     *   <li>宛先の照合は {@link AnnouncementAudienceMatcher#matchingPairsAcross}（告知ごとに所有組織での所属グループで照合）。</li>
+     * </ul>
+     * SQL は組織の数・告知の数に比例しない（閲覧者の組織・チーム 各 1、宛先の照合 最大 3、宛先チームの役割 まとめて 1 組）。
+     *
+     * @param directRolesByOrg 組織 ID → 閲覧者の組織での役割（キャッシュなし）
+     * @return 告知 ID → 資格（入力の全告知が現れる）
+     */
+    public Map<Long, Access> evaluateAcross(Collection<AnnouncementFeedEntity> feeds, Long viewerId,
+                                            Map<Long, ViewerRole> directRolesByOrg) {
+        if (feeds == null || feeds.isEmpty()) {
+            return new LinkedHashMap<>();
+        }
+        List<AnnouncementFeedEntity> orgFeeds = feeds.stream()
+                .filter(f -> f.getScopeType() == AnnouncementScopeType.ORGANIZATION).toList();
+        Map<Long, ViewerRole> directRoles = new LinkedHashMap<>();
+        for (AnnouncementFeedEntity feed : orgFeeds) {
+            ViewerRole role = directRolesByOrg == null ? null : directRolesByOrg.get(feed.getScopeId());
+            directRoles.put(feed.getScopeId(), role == null ? ViewerRole.PUBLIC : role);
+        }
+        return evaluate(feeds, orgFeeds, viewerId, directRoles, true);
+    }
+
+    private Map<Long, Access> evaluate(Collection<AnnouncementFeedEntity> feeds, List<AnnouncementFeedEntity> orgFeeds,
+                                       Long viewerId, Map<Long, ViewerRole> directRoles, boolean acrossOrgs) {
+        Map<Long, Access> result = new LinkedHashMap<>();
         Set<Long> viewerOrgs = new HashSet<>();
         Set<Long> viewerTeams = new LinkedHashSet<>();
         boolean needsTeams = !orgFeeds.isEmpty();
@@ -90,8 +125,9 @@ public class OrgAnnouncementAudienceAccess {
             viewerTeams.addAll(membershipService.getActiveTeamIdsIncludingRoleAssignments(viewerId));
         }
         // 宛先に含まれる自分のチーム（告知ごと）
-        Map<Long, Set<Long>> matched = needsTeams
-                ? audienceMatcher.matchingPairs(orgFeeds, viewerTeams) : Map.of();
+        Map<Long, Set<Long>> matched = !needsTeams ? Map.of()
+                : acrossOrgs ? audienceMatcher.matchingPairsAcross(orgFeeds, viewerTeams)
+                : audienceMatcher.matchingPairs(orgFeeds, viewerTeams);
         // 宛先に含まれるチームの最新の役割をまとめて 1 回で解決する
         Set<Long> matchedTeams = new LinkedHashSet<>();
         matched.values().forEach(matchedTeams::addAll);

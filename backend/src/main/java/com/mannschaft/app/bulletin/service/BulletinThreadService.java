@@ -176,6 +176,21 @@ public class BulletinThreadService {
         return new PreviewMetadata(threadId, entity.getScopeType().name(), entity.getScopeId());
     }
 
+    /**
+     * {@link #getReadMetadata} の一括版（CMP-261231-1620。ダッシュボードの告知の元スレッドの所有スコープを 1 本で読む）。
+     * 不在・論理削除のスレッドは返らない。親アンケートが下書きの専用スレッドの告知は、告知の正準 WHERE 句
+     * （{@code AnnouncementFeedQueryRepository} の元の公開条件）で全員から除かれているため、ここでは下書きの判定をしない。
+     */
+    public List<PreviewMetadata> findReadMetadataIn(java.util.Collection<Long> threadIds) {
+        if (threadIds == null || threadIds.isEmpty()) {
+            return List.of();
+        }
+        return threadRepository.findAllById(threadIds.stream().filter(java.util.Objects::nonNull).distinct().toList())
+                .stream()
+                .map(entity -> new PreviewMetadata(entity.getId(), entity.getScopeType().name(), entity.getScopeId()))
+                .toList();
+    }
+
     public record PreviewMetadata(Long threadId, String scopeType, Long scopeId) {
     }
 

@@ -240,8 +240,47 @@ public class TeamOrgMembershipQueryService {
         return result;
     }
 
+    /**
+     * {@link #findActiveTeamGroupAssignmentsIn} の複数組織版（CMP-261231-1620）。組織 ID の集合とチーム ID の集合を受け、
+     * ACTIVE な加盟の (組織 ID, チーム ID, 所属グループ ID) を返す。SQL はチーム ID の 500 件ごとに 1 本で、組織の数に比例しない
+     * （組織 ID は 500 件を超えない前提。超えたら組織 ID も分割する）。アーカイブ済み・論理削除済みのチームは返らない（M3）。
+     *
+     * @param organizationIds 組織 ID（null・空なら空リスト）
+     * @param teamIds         判定したいチーム ID（null・空なら空リスト）
+     */
+    public List<OrgTeamGroupAssignment> findActiveTeamGroupAssignmentsAcross(Collection<Long> organizationIds,
+                                                                            Collection<Long> teamIds) {
+        if (organizationIds == null || organizationIds.isEmpty() || teamIds == null || teamIds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> orgs = organizationIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        List<Long> ids = teamIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        java.util.ArrayList<OrgTeamGroupAssignment> result = new java.util.ArrayList<>();
+        for (int orgFrom = 0; orgFrom < orgs.size(); orgFrom += IN_CHUNK) {
+            List<Long> orgChunk = orgs.subList(orgFrom, Math.min(orgs.size(), orgFrom + IN_CHUNK));
+            for (int from = 0; from < ids.size(); from += IN_CHUNK) {
+                List<Long> chunk = ids.subList(from, Math.min(ids.size(), from + IN_CHUNK));
+                teamOrgMembershipRepository
+                        .findActiveTeamGroupAssignmentsByOrganizationIdInAndTeamIdIn(orgChunk, chunk)
+                        .forEach(p -> result.add(
+                                new OrgTeamGroupAssignment(p.getOrganizationId(), p.getTeamId(), p.getGroupId())));
+            }
+        }
+        return result;
+    }
+
     /** IN 句 1 回あたりの最大件数。 */
     private static final int IN_CHUNK = 500;
+
+    /**
+     * ACTIVE な加盟 1 件（組織 ID・チーム ID・所属グループ ID）。{@link ActiveTeamGroupAssignment} と違い組織 ID を持つ。
+     *
+     * @param organizationId 加盟先の組織 ID
+     * @param teamId         チーム ID
+     * @param groupId        所属チームグループ ID（未分類は null）
+     */
+    public record OrgTeamGroupAssignment(Long organizationId, Long teamId, UUID groupId) {
+    }
 
     /**
      * チーム 1 件の ACTIVE な加盟（組織 ID と所属グループ ID）。

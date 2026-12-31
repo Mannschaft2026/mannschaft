@@ -6,8 +6,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -227,7 +229,41 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
      */
     @Override
     public final Set<Long> filterAccessible(Collection<Long> contentIds, Long viewerUserId) {
-        return filterAccessibleInternal(contentIds, viewerUserId, snapshot -> (rows, viewer) -> prepareAdditionalAxisContext(rows, viewer, snapshot));
+        return filterAccessibleInternal(contentIds, viewerUserId, snapshot -> (rows, viewer) -> prepareAdditionalAxisContext(rows, viewer, snapshot), null);
+    }
+
+    /**
+     * {@link #assertCanViewDelegated} の一括版（CMP-261231-1620。ダッシュボードの告知の元コンテンツを、本文プレビューの委任経路と
+     * 同じ判定で一括に評価する）。各コンテンツの所有スコープでの閲覧者の役割を委任役割に差し替えて評価する。差し替えの範囲・
+     * status・親組織の非アクティブ判定・親チーム上限は単票の {@link #assertCanViewDelegated} と同じ（所有スコープごとに
+     * 差し替えたスナップショットで行を判定する）。SQL は件数に比例しない（射影 1・スナップショット 1 組。委任役割が MEMBER 未満で
+     * 本人が MEMBER 以上のチーム所有の行があるときだけ、そのチームの非公開判定を補う）。
+     *
+     * <p>呼び出しは組織告知の正規経路に限る（ArchUnit {@code AnnouncementDelegatedAccessGuardArchTest} の F02 が名前に
+     * {@code Delegated} を含む入口の呼び出し元を縛る）。</p>
+     *
+     * @param delegatedRole 委任役割（"MEMBER" / "SUPPORTER"）
+     */
+    public final Set<Long> filterAccessibleDelegated(Collection<Long> contentIds, Long viewerUserId,
+                                                     String delegatedRole) {
+        return filterAccessibleInternal(contentIds, viewerUserId,
+                snapshot -> (rows, viewer) -> prepareAdditionalAxisContext(rows, viewer, snapshot),
+                requireDelegatedRole(delegatedRole));
+    }
+
+    /** {@link #filterAccessibleDelegated} の、追加軸（課金）の先読み結果を呼び出し側が渡す版。 */
+    protected final Set<Long> filterAccessibleDelegatedWithAdditionalAxisLoader(
+            Collection<Long> contentIds, Long viewerUserId, String delegatedRole,
+            java.util.function.BiFunction<List<P>, Long, Object> additionalAxisLoader) {
+        return filterAccessibleInternal(contentIds, viewerUserId, snapshot -> additionalAxisLoader,
+                requireDelegatedRole(delegatedRole));
+    }
+
+    private static String requireDelegatedRole(String delegatedRole) {
+        if (delegatedRole == null || delegatedRole.isBlank()) {
+            throw new IllegalArgumentException("delegatedRole must not be blank");
+        }
+        return delegatedRole;
     }
 
     /**
@@ -238,11 +274,15 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
             Collection<Long> contentIds, Long viewerUserId,
             java.util.function.BiFunction<List<P>, Long, Object> additionalAxisLoader) {
         return filterAccessibleInternal(contentIds, viewerUserId,
-                snapshot -> additionalAxisLoader);
+                snapshot -> additionalAxisLoader, null);
     }
 
+    /**
+     * @param delegatedRole 委任役割（null なら通常の判定）。非 null のときは行ごとに所有スコープの役割を差し替えたスナップショットで判定する
+     */
     private Set<Long> filterAccessibleInternal(Collection<Long> contentIds, Long viewerUserId,
-                                               java.util.function.Function<UserScopeRoleSnapshot, java.util.function.BiFunction<List<P>, Long, Object>> additionalAxisLoader) {
+                                               java.util.function.Function<UserScopeRoleSnapshot, java.util.function.BiFunction<List<P>, Long, Object>> additionalAxisLoader,
+                                               String delegatedRole) {
         if (contentIds == null || contentIds.isEmpty()) {
             return Set.of();
         }
@@ -260,22 +300,29 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
 
         // 3) snapshot 構築（最大 SQL 5、SystemAdmin なら SQL 1）。
         //    新段スコープが無ければ従来 3 引数版に委譲し SQL・挙動を完全に保存する。
-        UserScopeRoleSnapshot snapshot = buildSnapshot(
+        UserScopeRoleSnapshot ownSnapshot = buildSnapshot(
                 viewerUserId, directScopes, orgWideScopes, descendantScopes);
 
         // 3.5) 追加軸がスナップショット外の情報を要する場合の一括取得（バッチ全体で 1 回）。
         //      これをループ内で行うと件数比例の N+1 になり §9 の SQL 本数上限に反する。
-        Object additionalAxisContext = additionalAxisLoader.apply(snapshot).apply(rows, viewerUserId);
+        Object additionalAxisContext = additionalAxisLoader.apply(ownSnapshot).apply(rows, viewerUserId);
 
         // 3.6) FOLLOWERS_ONLY の閲覧可能作者を一括取得（バッチ全体で 1 回。CMP-261008-1704 §2.1-2）。
         FollowContext followContext = loadFollowContext(rows, viewerUserId);
 
-        // 4) 各 row の判定（DB アクセスなし、純メモリ）。
+        // 3.7) 委任役割の評価では、所有スコープごとに直接所属ロールを差し替えたスナップショットを作る（単票の decideInternal と同じ）。
+        Map<ScopeKey, UserScopeRoleSnapshot> delegatedSnapshots = new HashMap<>();
+
+        // 4) 各 row の判定（DB アクセスなし、純メモリ。委任役割の親チーム上限の補いだけは所有チームごとに最大 1 回）。
         Set<Long> result = new HashSet<>();
         for (P row : rows) {
             if (row == null || row.id() == null) {
                 continue;
             }
+            UserScopeRoleSnapshot snapshot = delegatedRole == null ? ownSnapshot
+                    : delegatedSnapshots.computeIfAbsent(scopeOf(row), scope -> membershipBatchQueryService
+                            .supplementMembersOnlyTeamCapForRoleOverride(ownSnapshot,
+                                    withDelegatedRole(ownSnapshot, scope, delegatedRole), scope, delegatedRole));
             if (!visibleByStatus(row, viewerUserId, snapshot)) {
                 continue;
             }

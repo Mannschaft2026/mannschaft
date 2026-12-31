@@ -90,8 +90,15 @@ class AnnouncementDashboardMineIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long saveFeed(AnnouncementScopeType scope, Long scopeId, Long authorId) {
+        // CMP-261231-1620: ダッシュボードは元スレッドの資格（実在・所有スコープ・F00）を本文プレビューと同じく見るので、
+        // 告知と同じ所有スコープの実在するスレッドを元にする（実在しない ID の告知はプレビューが 404 で、ダッシュボードにも出ない）
+        com.mannschaft.app.bulletin.entity.BulletinThreadEntity thread =
+                com.mannschaft.app.bulletin.entity.BulletinThreadEntity.builder()
+                        .scopeType(com.mannschaft.app.bulletin.ScopeType.valueOf(scope.name())).scopeId(scopeId)
+                        .authorId(viewerId).title("mine試練のスレッド").body("mine試練の本文").build();
+        em.persist(thread);
         AnnouncementFeedEntity feed = AnnouncementFeedEntity.builder().scopeType(scope).scopeId(scopeId)
-                .sourceType(AnnouncementSourceType.BULLETIN_THREAD).sourceId(System.nanoTime() % 1_000_000_000L)
+                .sourceType(AnnouncementSourceType.BULLETIN_THREAD).sourceId(thread.getId())
                 .authorId(authorId).titleCache("mine試練").visibility(AnnouncementVisibility.MEMBERS_AND_ABOVE)
                 .build();
         em.persist(feed);

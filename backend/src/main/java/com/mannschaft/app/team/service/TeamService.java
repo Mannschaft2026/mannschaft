@@ -610,6 +610,25 @@ public class TeamService {
     }
 
     /**
+     * {@link #isProvisioned} の一括版（CMP-261231-1620。チームの数によらず SQL 1 本）。不在のチームは含めない（単件と同じ）。
+     *
+     * @return 準備中のチームの ID
+     */
+    public java.util.Set<Long> findProvisionedIds(java.util.Collection<Long> teamIds) {
+        if (teamIds == null || teamIds.isEmpty()) {
+            return java.util.Set.of();
+        }
+        java.util.Set<Long> provisioned = new java.util.HashSet<>();
+        for (TeamEntity team : teamRepository.findAllById(
+                teamIds.stream().filter(java.util.Objects::nonNull).distinct().toList())) {
+            if (team.isProvisioned()) {
+                provisioned.add(team.getId());
+            }
+        }
+        return provisioned;
+    }
+
+    /**
      * 柱②-2 販促プロビジョニング専用: 指定チームの {@code lifecycle_status} を
      * {@code PROVISIONED} から {@code ACTIVE} へ遷移させ、チーム名を返す。
      * 存在しなければ empty。

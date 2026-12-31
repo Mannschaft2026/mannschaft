@@ -598,6 +598,26 @@ public class OrganizationService {
     }
 
     /**
+     * 組織の告知の本文を読ませない組織の ID を一括で返す（{@link #isProvisioned} または {@link #isActiveOrganization} が false の
+     * いずれか。CMP-261231-1620。ダッシュボードの告知を本文プレビューと同じ所有スコープの判定で絞るため、組織の数によらず SQL 1 本）。
+     *
+     * @return 準備中・不在・論理削除の組織の ID
+     */
+    public java.util.Set<Long> findProvisionedOrInactiveIds(java.util.Collection<Long> orgIds) {
+        if (orgIds == null || orgIds.isEmpty()) {
+            return java.util.Set.of();
+        }
+        List<Long> ids = orgIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        java.util.Set<Long> denied = new java.util.HashSet<>(ids);
+        for (OrganizationEntity org : organizationRepository.findAllById(ids)) {
+            if (!org.isProvisioned()) {
+                denied.remove(org.getId());
+            }
+        }
+        return denied;
+    }
+
+    /**
      * 柱②-2 販促プロビジョニング専用: 指定組織の {@code lifecycle_status} を
      * {@code PROVISIONED} から {@code ACTIVE} へ遷移させ、組織名を返す。
      * 存在しなければ empty。

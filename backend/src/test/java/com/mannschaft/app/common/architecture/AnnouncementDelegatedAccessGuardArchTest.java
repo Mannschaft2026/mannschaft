@@ -260,6 +260,126 @@ class AnnouncementDelegatedAccessGuardArchTest {
         }
     }
 
+    // ═══════════════════════════════ CMP-261231-1620 AC-1620-14 ═══════════════════════════════
+
+    static final String SOURCE_READABILITY = "com.mannschaft.app.social.announcement.AnnouncementSourceReadability";
+    static final String DASHBOARD_SERVICE = "com.mannschaft.app.dashboard.service.DashboardService";
+
+    /** 負例の材料: ダッシュボードが部品を飛ばして cms の委任入口を直接呼ぶ（F02 の規則が検出すべき辺）。 */
+    static class S7RogueDashboardDelegatedCaller {
+        private com.mannschaft.app.cms.service.BlogPostPreviewService blogPreviewService;
+
+        Set<Long> bypass(com.mannschaft.app.cms.service.BlogPostPreviewService.PreviewBatch batch) {
+            return blogPreviewService.filterPreviewReadableDelegated(batch, List.of(), "MEMBER");
+        }
+    }
+
+    @Nested
+    @DisplayName("CMP-261231-1620 AC-1620-14 ダッシュボードの元の判定の経路（F02 の許可リスト不変・F04・管理者判定を持たない）")
+    class S7SourceReadability {
+
+        @Test
+        @DisplayName("F02 負例: ダッシュボード相当のクラスが cms の委任入口を直接呼ぶと、本番と同じ許可リストで検出する")
+        void 部品を飛ばす委任の呼び出しを検出する() {
+            JavaClasses fixtures = new ClassFileImporter().importClasses(S7RogueDashboardDelegatedCaller.class);
+            Set<String> violations = callerViolations(fixtures, owner -> owner.getFullName().equals(BLOG_PREVIEW),
+                    name -> name.contains(DELEGATED_MARK), Set.of(PREVIEW_SOURCE));
+            // 辺の呼出元はトップレベルクラス名で記録する（入れ子の材料は本クラス名になる）
+            assertThat(violations).containsExactly(AnnouncementDelegatedAccessGuardArchTest.class.getName()
+                    + "#bypass -> " + BLOG_PREVIEW + "#filterPreviewReadableDelegated");
+        }
+
+        @Test
+        @DisplayName("F02 正例: DashboardService → 部品 → AnnouncementPreviewSourceService → 各ドメインの一括の委任入口 → Resolver の一括判定の辺が実在する")
+        void 新しい経路の辺が実在する() {
+            JavaClasses production = ProductionClasses.get();
+            assertThat(edges(production, owner -> owner.getFullName().equals(SOURCE_READABILITY), name -> name.equals("classify")))
+                    .as("DashboardService → AnnouncementSourceReadability#classify")
+                    .anyMatch(edge -> edge.startsWith(DASHBOARD_SERVICE + "#"));
+            assertThat(edges(production, owner -> owner.getFullName().equals(PREVIEW_SOURCE), name -> name.equals("classifySources")))
+                    .as("部品 → AnnouncementPreviewSourceService#classifySources")
+                    .anyMatch(edge -> edge.startsWith(SOURCE_READABILITY + "#"));
+            assertThat(edges(production, owner -> owner.getFullName().equals(BLOG_PREVIEW),
+                    name -> name.equals("filterPreviewReadableDelegated")))
+                    .as("AnnouncementPreviewSourceService → BlogPostPreviewService#filterPreviewReadableDelegated")
+                    .anyMatch(edge -> edge.startsWith(PREVIEW_SOURCE + "#"));
+            assertThat(edges(production, owner -> owner.getFullName().equals(BULLETIN_FACADE),
+                    name -> name.equals("filterPreviewReadableDelegated")))
+                    .as("AnnouncementPreviewSourceService → BulletinReadFacade#filterPreviewReadableDelegated")
+                    .anyMatch(edge -> edge.startsWith(PREVIEW_SOURCE + "#"));
+            List<String> resolverEdges = edges(production,
+                    owner -> owner.getFullName().equals(RESOLVER) || owner.isAssignableTo(RESOLVER),
+                    name -> name.contains(DELEGATED_MARK));
+            assertThat(resolverEdges).as("cms: BlogPostPreviewService → Resolver#filterAccessibleForPreviewDelegated（一括）")
+                    .anyMatch(edge -> edge.equals(BLOG_PREVIEW + "#filterPreviewReadableDelegated -> "
+                            + "com.mannschaft.app.cms.visibility.BlogPostVisibilityResolver#filterAccessibleForPreviewDelegated"));
+            assertThat(resolverEdges).as("bulletin: BulletinReadFacade → Resolver#filterAccessibleDelegated（一括）")
+                    .anyMatch(edge -> edge.startsWith(BULLETIN_FACADE + "#filterPreviewReadableDelegated -> ")
+                            && edge.endsWith("#filterAccessibleDelegated"));
+            // 部品・DashboardService は委任入口を直接呼ばない（許可リストを変えていないので、呼べば F02 の本番の試験が赤になる）
+            assertThat(edges(production, owner -> true, name -> name.contains(DELEGATED_MARK)))
+                    .noneMatch(edge -> edge.startsWith(SOURCE_READABILITY + "#") || edge.startsWith(DASHBOARD_SERVICE + "#"));
+        }
+
+        @Test
+        @DisplayName("F04 / D-3T: 部品は tx を持たず、部品を呼ぶメソッドも tx の外。部品 → OrgAnnouncementAudienceAccess#evaluateAcross、一覧の判定部品 → OrgAnnouncementAudienceAccess の辺を保つ")
+        void 部品はtxの外で呼ぶ() {
+            JavaClasses production = ProductionClasses.get();
+            JavaClass component = production.get(SOURCE_READABILITY);
+            assertThat(TX_ANNOTATIONS.stream().anyMatch(component::isAnnotatedWith)).as("部品のクラスに tx が無い").isFalse();
+            assertThat(component.getMethods())
+                    .noneMatch(m -> TX_ANNOTATIONS.stream().anyMatch(m::isAnnotatedWith));
+            Set<String> txCallers = calls(production)
+                    .filter(call -> call.getTarget().getOwner().getFullName().equals(SOURCE_READABILITY)
+                            && call.getTarget().getName().equals("classify"))
+                    .filter(call -> TX_ANNOTATIONS.stream().anyMatch(call.getOrigin()::isAnnotatedWith)
+                            || TX_ANNOTATIONS.stream().anyMatch(call.getOrigin().getOwner()::isAnnotatedWith))
+                    .map(AnnouncementDelegatedAccessGuardArchTest::edge)
+                    .collect(Collectors.toCollection(TreeSet::new));
+            assertThat(txCallers).as("tx の中から部品を呼ぶ辺").isEmpty();
+            List<String> accessEdges = edges(production, owner -> owner.getFullName().equals(AUDIENCE_ACCESS),
+                    name -> !name.startsWith("<"));
+            assertThat(accessEdges).as("部品 → OrgAnnouncementAudienceAccess#evaluateAcross")
+                    .contains(SOURCE_READABILITY + "#classify -> " + AUDIENCE_ACCESS + "#evaluateAcross");
+            assertThat(accessEdges).as("既存の正例: 一覧の判定部品 → OrgAnnouncementAudienceAccess")
+                    .anyMatch(edge -> edge.startsWith(FEED_READABILITY + "#"));
+        }
+
+        @Test
+        @DisplayName("AC-1620-13(g1): 部品は役割の照会・SYSTEM_ADMIN の判定（isSystemAdmin・existsSystemAdminByUserId・getRoleName）を呼ばない")
+        void 部品は管理者判定を持たない() {
+            JavaClasses production = ProductionClasses.get();
+            Set<String> forbidden = Set.of("isSystemAdmin", "existsSystemAdminByUserId", "getRoleName");
+            assertThat(calls(production)
+                    .filter(call -> topLevelOf(call).equals(SOURCE_READABILITY))
+                    .filter(call -> forbidden.contains(call.getTarget().getName())
+                            || call.getTarget().getOwner().getFullName().equals(ROLE_RESOLVER))
+                    .map(AnnouncementDelegatedAccessGuardArchTest::edge).toList())
+                    .as("部品からの管理者判定・役割の照会").isEmpty();
+        }
+
+        @Test
+        @DisplayName("合成の規則は 1 か所: ダッシュボードと組織一覧は AnnouncementSourceReadability#compose・FeedGate#of を呼び、独自の課金ロック判定（isAnnouncementLocked・isLocked）を持たない")
+        void 合成の規則は1か所() {
+            JavaClasses production = ProductionClasses.get();
+            List<String> composeEdges = edges(production, owner -> owner.getFullName().equals(SOURCE_READABILITY),
+                    name -> name.equals("compose"));
+            assertThat(composeEdges).anyMatch(edge -> edge.startsWith(DASHBOARD_SERVICE + "#"))
+                    .anyMatch(edge -> edge.startsWith(FEED_QUERY_SERVICE + "#"));
+            for (String owner : List.of(DASHBOARD_SERVICE, FEED_QUERY_SERVICE)) {
+                assertThat(production.get(owner).getMethods())
+                        .as(owner + " に独自の課金ロック判定が無い")
+                        .noneMatch(m -> m.getName().equals("isAnnouncementLocked") || m.getName().equals("isLocked"));
+            }
+        }
+
+        private static String topLevelOf(JavaMethodCall call) {
+            String full = call.getOrigin().getOwner().getFullName();
+            int dollar = full.indexOf('$');
+            return dollar < 0 ? full : full.substring(0, dollar);
+        }
+    }
+
     // ════════════════════════════════════════ 共通 ════════════════════════════════════════
 
     private static java.util.stream.Stream<JavaMethodCall> calls(JavaClasses classes) {

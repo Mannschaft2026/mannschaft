@@ -57,24 +57,95 @@ public class BlogPostPreviewService {
      * 課金・F00 とも SQL 本数は記事の数に比例しない）。
      */
     public Set<Long> filterPreviewReadable(Collection<Long> ids, Long viewerId, Long organizationId) {
-        return filterReadable(ids, viewerId, organizationId);
+        return classifyPreviewReadable(ids, viewerId, organizationId).keySet();
     }
 
-    private Set<Long> filterReadable(Collection<Long> ids, Long viewerId, Long organizationId) {
-        if (ids == null || ids.isEmpty()) return Set.of();
+    /**
+     * {@link #filterPreviewReadable} と同じ判定（同じ SQL）で、読める記事ごとに元ブログの課金が満たされているか
+     * （{@code GateCheckResponse#isAccessible}）を返す（CMP-261231-1620 AC-1620-15。組織一覧で元ブログ課金 LOCKED の行の
+     * 抜粋を伏せるため）。管理者の素通しは含めない（呼び出し側が記事の所有スコープの ADMIN かで決める）。
+     *
+     * @return 読める記事 ID → 課金が満たされているか（入力順）
+     */
+    public Map<Long, Boolean> classifyPreviewReadable(Collection<Long> ids, Long viewerId, Long organizationId) {
+        if (ids == null || ids.isEmpty()) return Map.of();
         List<Long> distinct = ids.stream().filter(Objects::nonNull).distinct().toList();
         Map<Long, ContentGateTarget> targets = new LinkedHashMap<>();
         distinct.forEach(id -> targets.put(id, new ContentGateTarget(id, null, organizationId)));
         Map<Long, GateCheckResponse> gates = paymentGateService.checkAccessBatchForPreview(
                 ContentGateType.POST, distinct, viewerId, targets);
-        if (gates == null) return Set.of();
+        if (gates == null) return Map.of();
         // 課金 HIDDEN（タイトルも隠す）は管理者でも除外する（プレビューは管理者バイパスより先に 404）。結果に無い記事も除外。
-        List<Long> titleVisible = distinct.stream().filter(id -> {
+        List<Long> titleVisible = titleVisible(distinct, gates);
+        if (titleVisible.isEmpty()) return Map.of();
+        Set<Long> readable = visibilityResolver.filterAccessibleForPreview(titleVisible, viewerId, gates);
+        Map<Long, Boolean> result = new LinkedHashMap<>();
+        titleVisible.stream().filter(readable::contains).forEach(id -> result.put(id, gates.get(id).isAccessible()));
+        return result;
+    }
+
+    /**
+     * ダッシュボードの告知の元ブログを一括で判定するための材料を読む（CMP-261231-1620）。記事は ID の集合で 1 回読み、
+     * <b>記事自身の</b> {@code team_id}／{@code organization_id} から課金の対象を作って strict 課金を 1 回で判定する
+     * （単票の {@link #getPreviewMetadata} と同じ対象。所有スコープが混ざっても SQL は増えない）。
+     * 単票で 404 になる記事（不在・論理削除・所有スコープが両方 null／両方あり・個人ブログ）は {@link PreviewBatch#scopes} に現れない。
+     *
+     * @return 判定材料。課金の一括判定が null を返したときは {@link PreviewBatch#gateUnavailable()} が true（呼び出し側は fail-closed）
+     */
+    public PreviewBatch loadPreviewBatch(Collection<Long> ids, Long viewerId) {
+        if (ids == null || ids.isEmpty()) return new PreviewBatch(viewerId, Map.of(), Map.of(), false);
+        List<Long> distinct = ids.stream().filter(Objects::nonNull).distinct().toList();
+        Map<Long, PostScope> scopes = new LinkedHashMap<>();
+        Map<Long, ContentGateTarget> targets = new LinkedHashMap<>();
+        for (BlogPostEntity entity : postRepository.findAllById(distinct)) {
+            if ((entity.getTeamId() == null) == (entity.getOrganizationId() == null) || entity.getUserId() != null) {
+                continue;
+            }
+            scopes.put(entity.getId(), new PostScope(entity.getTeamId() != null ? "TEAM" : "ORGANIZATION",
+                    entity.getTeamId() != null ? entity.getTeamId() : entity.getOrganizationId()));
+            targets.put(entity.getId(), new ContentGateTarget(entity.getId(), entity.getTeamId(), entity.getOrganizationId()));
+        }
+        if (scopes.isEmpty()) return new PreviewBatch(viewerId, Map.of(), Map.of(), false);
+        Map<Long, GateCheckResponse> gates = paymentGateService.checkAccessBatchForPreview(
+                ContentGateType.POST, List.copyOf(scopes.keySet()), viewerId, targets);
+        if (gates == null) return new PreviewBatch(viewerId, scopes, Map.of(), true);
+        return new PreviewBatch(viewerId, scopes, gates, false);
+    }
+
+    /**
+     * 判定材料 {@code batch} のうち、閲覧者本人の役割で F00 を満たし、課金 HIDDEN でない記事の ID を返す
+     * （単票 {@link #getPreviewMetadata} が 404 にしない記事。課金 LOCKED かどうかは {@link PreviewBatch#paywallSatisfied} で見る）。
+     */
+    public Set<Long> filterPreviewReadable(PreviewBatch batch, Collection<Long> ids) {
+        List<Long> candidates = candidates(batch, ids);
+        if (candidates.isEmpty()) return Set.of();
+        return visibilityResolver.filterAccessibleForPreview(candidates, batch.viewerId(), batch.gates());
+    }
+
+    /**
+     * {@link #filterPreviewReadable(PreviewBatch, Collection)} の委任版（{@link #getPreviewMetadataDelegated} と同じ判定を一括で）。
+     * 呼び出しは {@code AnnouncementPreviewSourceService} に限る（ArchUnit F02）。
+     */
+    public Set<Long> filterPreviewReadableDelegated(PreviewBatch batch, Collection<Long> ids, String delegatedRole) {
+        String role = requireDelegatedRole(delegatedRole);
+        List<Long> candidates = candidates(batch, ids);
+        if (candidates.isEmpty()) return Set.of();
+        return visibilityResolver.filterAccessibleForPreviewDelegated(candidates, batch.viewerId(), batch.gates(), role);
+    }
+
+    /** 材料に載っていて（単票で 404 にならない記事）、課金 HIDDEN でない記事。 */
+    private static List<Long> candidates(PreviewBatch batch, Collection<Long> ids) {
+        if (batch == null || batch.gateUnavailable() || ids == null || ids.isEmpty()) return List.of();
+        List<Long> known = ids.stream().filter(Objects::nonNull).distinct()
+                .filter(batch.scopes()::containsKey).toList();
+        return titleVisible(known, batch.gates());
+    }
+
+    private static List<Long> titleVisible(List<Long> ids, Map<Long, GateCheckResponse> gates) {
+        return ids.stream().filter(id -> {
             GateCheckResponse gate = gates.get(id);
             return gate != null && !gate.isTitleHidden();
         }).toList();
-        if (titleVisible.isEmpty()) return Set.of();
-        return visibilityResolver.filterAccessibleForPreview(titleVisible, viewerId, gates);
     }
 
     /**
@@ -162,4 +233,28 @@ public class BlogPostPreviewService {
      * @param lockGate {@code post.accessState=LOCKED} のときだけ、ロックの原因になった POST ゲートの判定結果。FULL のときは null
      */
     public record PreviewBody(BlogPostResponse post, GateCheckResponse lockGate) {}
+
+    /**
+     * 記事の所有スコープ。
+     *
+     * @param scopeType "TEAM" / "ORGANIZATION"
+     */
+    public record PostScope(String scopeType, Long scopeId) {}
+
+    /**
+     * ダッシュボードの告知の元ブログの一括判定の材料（{@link #loadPreviewBatch}）。
+     *
+     * @param scopes          単票で 404 にならない記事 → 所有スコープ
+     * @param gates           記事 → strict 課金の判定結果（結果に無い記事は評価不能）
+     * @param gateUnavailable 課金の一括判定が null を返した（呼び出し側は元がブログの告知を出さない。fail-closed）
+     */
+    public record PreviewBatch(Long viewerId, Map<Long, PostScope> scopes, Map<Long, GateCheckResponse> gates,
+                               boolean gateUnavailable) {
+
+        /** 元ブログの課金が満たされているか（管理者の素通しは含めない）。材料に無い・判定不能は false。 */
+        public boolean paywallSatisfied(Long postId) {
+            GateCheckResponse gate = gates.get(postId);
+            return gate != null && gate.isAccessible();
+        }
+    }
 }

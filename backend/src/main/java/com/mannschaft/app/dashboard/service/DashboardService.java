@@ -38,6 +38,8 @@ import com.mannschaft.app.social.announcement.AnnouncementFeedEntity;
 import com.mannschaft.app.social.announcement.AnnouncementFeedQueryRepository;
 import com.mannschaft.app.social.announcement.audience.AnnouncementAudienceMatcher;
 import com.mannschaft.app.social.announcement.AnnouncementScopeType;
+import com.mannschaft.app.social.announcement.AnnouncementSourceReadability;
+import com.mannschaft.app.social.announcement.AnnouncementSourceReadability.SourceState;
 import com.mannschaft.app.social.announcement.AnnouncementVisibility;
 import com.mannschaft.app.payment.constant.ContentGateType;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
@@ -98,6 +100,21 @@ public class DashboardService {
     @Autowired
     void setAggregationExecutor(@Qualifier("dashboard-aggregation-pool") Executor aggregationExecutor) {
         this.aggregationExecutor = aggregationExecutor;
+    }
+
+    /**
+     * ダッシュボードの告知の元コンテンツ（ブログ・掲示板）の資格の判定（CMP-261231-1620）。<b>セッター注入にしている理由</b>:
+     * 本クラスのコンストラクタの引数並びは凍結ストア（D-1 / D-5）の照合キーに含まれており、引数を足すと既存の越境依存の行が
+     * すべて新しい違反として再計上される（{@link #chatChannelMemberRepository} の注記と同じ事情）。凍結の行を増やさないため、
+     * 並列集計の実行先と同じくセッターで注入する。手組み（{@code @InjectMocks}）の試験は {@link #setAnnouncementSourceReadability}
+     * で渡すこと（渡さないと告知の経路で落ちる。黙って判定を飛ばさない）。
+     */
+    private com.mannschaft.app.social.announcement.AnnouncementSourceReadability announcementSourceReadability;
+
+    @Autowired
+    public void setAnnouncementSourceReadability(
+            com.mannschaft.app.social.announcement.AnnouncementSourceReadability announcementSourceReadability) {
+        this.announcementSourceReadability = announcementSourceReadability;
     }
 
     private final DashboardWidgetService widgetService;
@@ -623,11 +640,24 @@ public class DashboardService {
         // （キャッシュなし）。チームの ADMIN でも組織告知の課金は素通ししない（M2）。
         Map<Long, ViewerRole> orgRolesOfFeeds = resolveOrgRolesFresh(userId, orgAnnouncementFeeds);
 
+        // CMP-261231-1620: 元コンテンツ（ブログ・掲示板）の資格を本文プレビューと同じ判定で一括に求める。直属の役割は上で解いたもの
+        // （チームはキャッシュなしのチームの役割、組織は resolveViewerRolesFresh の 1 回の結果）を渡し、重ねて照会しない。
+        // 絞り込みは 5 件の上限の前に掛ける（DENIED で抜けた分は次の候補で埋まる）。
+        Map<com.mannschaft.app.common.visibility.ScopeKey, ViewerRole> directRoles = new HashMap<>();
+        directRoles.put(new com.mannschaft.app.common.visibility.ScopeKey("TEAM", teamId), announcementRole);
+        orgRolesOfFeeds.forEach((orgId, role) ->
+                directRoles.put(new com.mannschaft.app.common.visibility.ScopeKey("ORGANIZATION", orgId), role));
+        List<AnnouncementFeedEntity> noticeCandidates = new ArrayList<>(teamAnnouncementFeeds);
+        noticeCandidates.addAll(orgAnnouncementFeeds);
+        Map<Long, SourceState> sourceStates = classifySources(noticeCandidates, userId, directRoles);
+
         // 結合して createdAt 降順で上位5件
         List<GatedAnnouncement> teamNoticeFeeds = java.util.stream.Stream.concat(
-                        filterAnnouncementGated(teamAnnouncementFeeds, userId, feed -> announcementRole).stream(),
+                        filterAnnouncementGated(teamAnnouncementFeeds, userId, feed -> announcementRole,
+                                sourceStates).stream(),
                         filterAnnouncementGated(orgAnnouncementFeeds, userId,
-                                feed -> orgRolesOfFeeds.getOrDefault(feed.getScopeId(), ViewerRole.PUBLIC)).stream())
+                                feed -> orgRolesOfFeeds.getOrDefault(feed.getScopeId(), ViewerRole.PUBLIC),
+                                sourceStates).stream())
                 .sorted(java.util.Comparator.comparing(item -> item.feed().getCreatedAt(),
                         java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())))
                 .limit(DASHBOARD_ITEM_LIMIT)
@@ -748,8 +778,12 @@ public class DashboardService {
         Set<String> orgAllowedVisibilities = resolveVisibilityParam(orgAnnouncementRole);
         List<AnnouncementFeedEntity> orgAnnouncementFeeds = announcementFeedQueryRepository
                 .findByScope(AnnouncementScopeType.ORGANIZATION, orgId, orgAllowedVisibilities, null, 10);
+        // CMP-261231-1620: 元コンテンツの資格（本文プレビューと同じ判定。5 件の上限の前に絞る）
+        Map<Long, SourceState> orgSourceStates = classifySources(orgAnnouncementFeeds, userId,
+                java.util.Collections.singletonMap(
+                        new com.mannschaft.app.common.visibility.ScopeKey("ORGANIZATION", orgId), orgAnnouncementRole));
         List<GatedAnnouncement> orgNoticeFeeds = filterAnnouncementGated(orgAnnouncementFeeds, userId,
-                        feed -> orgAnnouncementRole).stream()
+                        feed -> orgAnnouncementRole, orgSourceStates).stream()
                 .limit(DASHBOARD_ITEM_LIMIT)
                 .toList();
         // F01.2.1 AC-H17: 送信時の宛先の記録（「宛先: …（送信時 N チーム）」）を組織お知らせ一覧と同じ判定で載せる
@@ -1130,10 +1164,26 @@ public class DashboardService {
         }).toList();
     }
 
-    /** Dashboardの告知にも一覧と同じ課金軸を適用する（ゲート判定は1回のバッチ）。 */
+    /**
+     * 告知の元コンテンツの元の判定を一括で求める（CMP-261231-1620）。候補が無ければ判定の部品を呼ばない（SQL を撃たない）。
+     */
+    private Map<Long, SourceState> classifySources(List<AnnouncementFeedEntity> feeds, Long userId,
+                                                   Map<com.mannschaft.app.common.visibility.ScopeKey, ViewerRole> directRoles) {
+        if (feeds.isEmpty()) {
+            return Map.of();
+        }
+        return announcementSourceReadability.classify(feeds, userId, directRoles);
+    }
+
+    /**
+     * Dashboardの告知にも一覧と同じ課金軸を適用する（ゲート判定は1回のバッチ）。CMP-261231-1620: 告知自身の課金と元の判定
+     * （{@code sourceStates}）を {@link AnnouncementSourceReadability#compose} で合成し、最終結果が「出さない」の告知は項目ごと除き、
+     * LOCKED は題名だけの形にする。元の判定が無い告知は fail-closed で除く。
+     */
     private List<GatedAnnouncement> filterAnnouncementGated(
             List<AnnouncementFeedEntity> feeds, Long userId,
-            java.util.function.Function<AnnouncementFeedEntity, ViewerRole> ownerRoleOf) {
+            java.util.function.Function<AnnouncementFeedEntity, ViewerRole> ownerRoleOf,
+            Map<Long, SourceState> sourceStates) {
         if (feeds.isEmpty()) {
             return List.of();
         }
@@ -1149,14 +1199,18 @@ public class DashboardService {
         if (gates == null) {
             return List.of();
         }
-        return feeds.stream().filter(feed -> {
-            GateCheckResponse gate = gates.get(feed.getId());
-            return gate != null && !gate.isTitleHidden();
-        }).map(feed -> {
-            ViewerRole ownerRole = ownerRoleOf.apply(feed);
-            boolean adminBypass = ownerRole == ViewerRole.ADMIN;
-            return new GatedAnnouncement(feed, !adminBypass && isAnnouncementLocked(gates.get(feed.getId())));
-        }).toList();
+        List<GatedAnnouncement> gated = new ArrayList<>();
+        for (AnnouncementFeedEntity feed : feeds) {
+            // 告知の課金の ADMIN 素通しは告知の所有スコープの ADMIN だけ（宛先チームの ADMIN・SYSTEM_ADMIN は素通ししない）
+            AnnouncementSourceReadability.FeedGate feedGate = AnnouncementSourceReadability.FeedGate.of(
+                    gates.get(feed.getId()), ownerRoleOf.apply(feed) == ViewerRole.ADMIN);
+            AnnouncementSourceReadability.FinalState finalState = AnnouncementSourceReadability.compose(
+                    sourceStates.getOrDefault(feed.getId(), SourceState.DENIED), feedGate);
+            if (finalState != AnnouncementSourceReadability.FinalState.OMIT) {
+                gated.add(new GatedAnnouncement(feed, finalState == AnnouncementSourceReadability.FinalState.LOCKED));
+            }
+        }
+        return gated;
     }
 
     /**
@@ -1180,10 +1234,6 @@ public class DashboardService {
             resolved.forEach((scope, role) -> roles.put(scope.scopeId(), role));
         }
         return roles;
-    }
-
-    private boolean isAnnouncementLocked(GateCheckResponse gate) {
-        return gate != null && !gate.isAccessible() && !gate.isTitleHidden();
     }
 
     private static ContentGateTarget targetOf(AnnouncementFeedEntity feed) {

@@ -310,6 +310,71 @@ public class AnnouncementAudienceMatcher {
         return result;
     }
 
+    /**
+     * {@link #matchingPairs} の複数組織版（CMP-261231-1620。チームのダッシュボードの組織告知は、チームが加盟している複数の組織の
+     * 告知が混ざる）。結果の意味は {@link #matchingPairs} と同じで、SQL は<b>組織の数にも告知・チームの数にも比例しない</b>
+     * （加盟と所属グループ 1 本〔チーム 500 件ごと〕・生存グループ 0〜1 本・スナップショット 0〜1 本〔告知 500 件ごと〕）。
+     *
+     * <p>加盟の取得結果は (組織 ID, チーム ID, 所属グループ ID) の組で、告知ごとに<b>その告知の所有組織での</b>所属グループだけで
+     * 照合する（同じチームが組織 A ではグループ g1、組織 B ではグループ g2 に属しうるため、他の組織での所属で一致させない）。
+     * スナップショットも告知 ID で引くので組織をまたがない。1 組織用の {@link #matchingPairs} は変えない。</p>
+     *
+     * @return 告知 ID → 宛先に含まれる候補チーム ID
+     */
+    public Map<Long, Set<Long>> matchingPairsAcross(Collection<AnnouncementFeedEntity> feeds, Collection<Long> teamIds) {
+        Map<Long, Set<Long>> result = new HashMap<>();
+        if (feeds == null || feeds.isEmpty() || teamIds == null || teamIds.isEmpty()) {
+            return result;
+        }
+        List<AnnouncementFeedEntity> targets = feeds.stream()
+                .filter(f -> f != null && f.getId() != null && f.getScopeId() != null).toList();
+        Set<Long> orgIds = new LinkedHashSet<>();
+        targets.forEach(f -> orgIds.add(f.getScopeId()));
+        if (orgIds.isEmpty()) {
+            return result;
+        }
+        // 組織 ID → チーム ID → 所属グループ（その組織での所属。未分類は null）
+        Map<Long, Map<Long, UUID>> groupByOrgTeam = new HashMap<>();
+        for (var a : membershipQueryService.findActiveTeamGroupAssignmentsAcross(orgIds, teamIds)) {
+            groupByOrgTeam.computeIfAbsent(a.organizationId(), k -> new HashMap<>()).put(a.teamId(), a.groupId());
+        }
+        if (groupByOrgTeam.isEmpty()) {
+            return result;
+        }
+        List<AnnouncementFeedEntity> groupFeeds = targets.stream()
+                .filter(f -> groupByOrgTeam.containsKey(f.getScopeId()) && !hasTeamSelection(f) && isGroupAudience(f))
+                .toList();
+        Set<UUID> liveGroups = Set.of();
+        Map<Long, Map<Long, Set<String>>> snapshots = Map.of();
+        if (!groupFeeds.isEmpty()) {
+            Set<Long> groupOrgs = new LinkedHashSet<>();
+            groupFeeds.forEach(f -> groupOrgs.add(f.getScopeId()));
+            liveGroups = orgTeamGroupService.findLiveGroupIds(groupOrgs);
+            Set<Long> teams = new LinkedHashSet<>();
+            groupByOrgTeam.values().forEach(m -> teams.addAll(m.keySet()));
+            snapshots = new HashMap<>();
+            List<Long> feedIds = groupFeeds.stream().map(AnnouncementFeedEntity::getId).toList();
+            for (int from = 0; from < feedIds.size(); from += SNAPSHOT_IN_CHUNK) {
+                List<Long> chunk = feedIds.subList(from, Math.min(feedIds.size(), from + SNAPSHOT_IN_CHUNK));
+                for (AnnouncementFeedGroupSnapshotEntity s : snapshotRepository.findByTeamIdInAndFeedIdIn(teams, chunk)) {
+                    snapshots.computeIfAbsent(s.getFeedId(), k -> new HashMap<>())
+                            .computeIfAbsent(s.getTeamId(), k -> new HashSet<>()).add(s.getGroupId());
+                }
+            }
+        }
+        for (AnnouncementFeedEntity feed : targets) {
+            Map<Long, UUID> groupByTeam = groupByOrgTeam.getOrDefault(feed.getScopeId(), Map.of());
+            for (Map.Entry<Long, UUID> team : groupByTeam.entrySet()) {
+                Set<String> snapshotGroups = snapshots.getOrDefault(feed.getId(), Map.of())
+                        .getOrDefault(team.getKey(), Set.of());
+                if (judgeOne(feed, team.getKey(), team.getValue(), liveGroups, snapshotGroups)) {
+                    result.computeIfAbsent(feed.getId(), k -> new LinkedHashSet<>()).add(team.getKey());
+                }
+            }
+        }
+        return result;
+    }
+
     /** スナップショット取得の IN 句 1 回あたりのフィード数。 */
     private static final int SNAPSHOT_IN_CHUNK = 500;
 

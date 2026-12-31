@@ -14,8 +14,12 @@ import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 関連詳細/添付の最新 F00 と準備中判定を leaf の読取 TX の外で行う。
@@ -82,6 +86,44 @@ public class BulletinReadFacade {
                 || !Objects.equals(metadata.scopeId(), scopeId)) throw notFound();
         assertReadableDelegated(metadata, viewer, delegatedRole);
         return authorMasker.mask(announcementPreviewReader.readThread(type, scopeId, threadId, viewer));
+    }
+
+    /**
+     * ダッシュボードの告知の元スレッドの所有スコープを一括で読む（CMP-261231-1620）。組織・チームのスレッドだけを返す
+     * （単票の {@link #getPreviewMetadata} が 404 にするスコープ外・不在・論理削除のスレッドは現れない）。
+     *
+     * @return スレッド ID → 所有スコープ
+     */
+    public Map<Long, BulletinThreadService.PreviewMetadata> findPreviewScopes(Collection<Long> threadIds) {
+        Map<Long, BulletinThreadService.PreviewMetadata> result = new LinkedHashMap<>();
+        for (var metadata : threadService.findReadMetadataIn(threadIds)) {
+            if (isManaged(metadata)) {
+                result.put(metadata.threadId(), metadata);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 閲覧者本人の役割で元スレッドの F00 を一括評価する（{@link #getPreviewMetadata} の F00 の一括版。組織告知の一覧と同じ判定）。
+     * SQL はスレッドの数に比例しない。
+     */
+    public Set<Long> filterPreviewReadable(Collection<Long> threadIds, Long viewer) {
+        if (threadIds == null || threadIds.isEmpty()) {
+            return Set.of();
+        }
+        return visibilityChecker.filterAccessible(ReferenceType.BULLETIN_THREAD, threadIds, viewer);
+    }
+
+    /**
+     * {@link #filterPreviewReadable} の委任版（{@link #getPreviewMetadataDelegated} の F00 の一括版。所有スコープでの役割を
+     * 委任役割（"MEMBER" / "SUPPORTER"）に差し替えて評価する）。呼び出しは {@code AnnouncementPreviewSourceService} に限る（ArchUnit F02）。
+     */
+    public Set<Long> filterPreviewReadableDelegated(Collection<Long> threadIds, Long viewer, String delegatedRole) {
+        if (threadIds == null || threadIds.isEmpty()) {
+            return Set.of();
+        }
+        return threadVisibilityResolver.filterAccessibleDelegated(threadIds, viewer, delegatedRole);
     }
 
     public List<AttachmentResponse> listThreadAttachments(Long threadId, Long viewer) {
