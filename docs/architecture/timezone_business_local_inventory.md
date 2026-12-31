@@ -204,7 +204,6 @@ incident/service/IncidentSlaBatchService.java:189                 ZonedDateTime.
 incident/service/MaintenanceScheduleService.java:309              ZonedDateTime.now(ZoneId.of("Asia/Tokyo"))
 membership/service/MembershipStatsQueryService.java:35             private static final ZoneId JST = ZoneId.of("Asia/Tokyo");
 notification/confirmable/dto/ConfirmableNotificationCreateRequest.java:22  private static final ZoneId ZONE_JST = ZoneId.of("Asia/Tokyo");
-notification/service/NotificationService.java:228                  snoozedUntil.atZoneSameInstant(ZoneId.of("Asia/Tokyo"))
 onboarding/service/OnboardingReminderBatchService.java:48           LocalDateTime.now(ZoneId.of("Asia/Tokyo"))
 quickmemo/service/QuickMemoReminderBatchService.java:41             private static final ZoneId ZONE_JST = ZoneId.of("Asia/Tokyo");
 quickmemo/service/QuickMemoService.java:39                          private static final ZoneId JST = ZoneId.of("Asia/Tokyo");

@@ -154,8 +154,6 @@ class PersonalDataCollectorTest {
                     anyLong(), any())).willReturn(org.springframework.data.domain.Page.empty());
             given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(anyLong(), any()))
                     .willReturn(List.of());
-            given(notificationRepository.findByUserIdOrderByCreatedAtDesc(anyLong(), any()))
-                    .willReturn(org.springframework.data.domain.Page.empty());
             given(actionMemoRepository.findByUserIdOrderByMemoDateDescCreatedAtDesc(anyLong()))
                     .willReturn(List.of());
             given(actionMemoTagRepository.findByUserIdOrderBySortOrderAsc(anyLong()))
@@ -195,6 +193,8 @@ class PersonalDataCollectorTest {
             given(effortPersonalDataService.collectForGdpr(anyLong())).willReturn(List.of());
             // コンストラクタ注入が成立するため、フィールド注入（@Autowired）の publisher は明示的に差し込む
             org.springframework.test.util.ReflectionTestUtils.setField(collector, "eventPublisher", eventPublisher);
+            org.springframework.test.util.ReflectionTestUtils.setField(collector, "notificationPersonalDataService",
+                    org.mockito.Mockito.mock(com.mannschaft.app.notification.service.NotificationPersonalDataService.class));
             org.mockito.Mockito.doAnswer(inv -> {
                 ((com.mannschaft.app.gdpr.event.PersonalDataCategoryCollectEvent) inv.getArgument(0)).respond(List.of());
                 return null;

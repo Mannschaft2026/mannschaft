@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
  * useNotificationApi ユニットテスト。
  *
  * 検証観点:
- *   NOTIF-API-001: snooze が { snoozedUntil } を body に送る（F04.11 是正の回帰テスト）
+ *   （NOTIF-API-001 は欠番。スヌーズは useInboxApi に一本化した。CMP-261231-2120）
  *   NOTIF-API-002: getNotifications → GET /api/v1/notifications?{qs}
  *   NOTIF-API-003: getUnreadCount → GET /api/v1/notifications/unread-count
  *   NOTIF-API-004: markAsRead → POST /api/v1/notifications/{id}/read
@@ -22,32 +22,6 @@ const { useNotificationApi } = await import('~/composables/useNotificationApi')
 describe('useNotificationApi', () => {
   beforeEach(() => {
     mockFetch.mockReset()
-  })
-
-  // ──────────────────────────────────────────────
-  // NOTIF-API-001: snooze 回帰テスト（F04.11 是正）
-  // ──────────────────────────────────────────────
-
-  describe('NOTIF-API-001: snooze — { snoozedUntil } を body に送る', () => {
-    it('snoozedUntil（ISO-8601 文字列）を body として POST する', async () => {
-      mockFetch.mockResolvedValueOnce(undefined)
-      const api = useNotificationApi()
-      await api.snooze(123, '2026-06-01T12:00:00.000Z')
-
-      expect(mockFetch).toHaveBeenCalledWith('/api/v1/notifications/123/snooze', {
-        method: 'POST',
-        body: { snoozedUntil: '2026-06-01T12:00:00.000Z' },
-      })
-    })
-
-    it('body に snoozedUntil 以外のキーが混入しない', async () => {
-      mockFetch.mockResolvedValueOnce(undefined)
-      const api = useNotificationApi()
-      await api.snooze(1, '2026-06-01T12:00:00.000Z')
-
-      const calledBody = (mockFetch.mock.calls[0]![1] as Record<string, unknown>)['body'] as Record<string, unknown>
-      expect(Object.keys(calledBody)).toEqual(['snoozedUntil'])
-    })
   })
 
   // ──────────────────────────────────────────────

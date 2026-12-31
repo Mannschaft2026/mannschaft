@@ -4,16 +4,21 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.inbox.dto.BulkInboxRequest;
 import com.mannschaft.app.inbox.dto.BulkResultResponse;
+import com.mannschaft.app.inbox.dto.InboxItemRef;
 import com.mannschaft.app.inbox.dto.TriageTargetRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
 /**
  * F04.11 統合通知インボックス：一括操作サービス。
  *
  * <p>設計書: 02_api_design.md §3.5。複数通知への triage / ラベル付与を一括適用する。
- * 各 item を {@link InboxTriageService} / {@link InboxLabelService} に委譲し、件数を集計する。
+ * 各 item を {@link InboxTriageService} / {@link InboxSnoozeService} / {@link InboxLabelService} に委譲し、件数を集計する。
  * 個々の item の失敗（可視性検証失敗・上限超過など {@link BusinessException}）は全体を止めず
  * スキップ件数に計上し、全体は 200 を返す（部分失敗許容・{@code BulkResultResponse} 手本）。</p>
  *
@@ -31,6 +36,8 @@ import org.springframework.stereotype.Service;
 public class InboxBulkService {
 
     private final InboxTriageService triageService;
+    private final InboxSnoozeService snoozeService;
+    private final InboxAggregationService aggregationService;
     private final InboxLabelService labelService;
     private final InboxAccessGuard inboxAccessGuard;
 
@@ -50,11 +57,16 @@ public class InboxBulkService {
             inboxAccessGuard.requireOwnedLabel(userId, request.getLabelId());
         }
 
+        // 畳まれる相手の索引はリクエストで 1 回だけ作る（item ごとに受信箱を読み直さない）
+        InboxFoldIndex foldIndex = request.getAction() == BulkInboxRequest.BulkAction.SNOOZE
+                ? aggregationService.buildFoldIndex(userId) : null;
+        Set<InboxItemRef> snoozed = new HashSet<>();
+
         int processed = 0;
         int skipped = 0;
         for (TriageTargetRequest item : request.getItems()) {
             try {
-                applyOne(userId, request, item);
+                applyOne(userId, request, item, foldIndex, snoozed);
                 processed++;
             } catch (BusinessException e) {
                 // 個々の item の業務エラー（不可視・上限超過・過去時刻など）は全体を止めずスキップ計上
@@ -88,17 +100,33 @@ public class InboxBulkService {
         }
     }
 
-    private void applyOne(Long userId, BulkInboxRequest request, TriageTargetRequest item) {
+    private void applyOne(Long userId, BulkInboxRequest request, TriageTargetRequest item,
+                          InboxFoldIndex foldIndex, Set<InboxItemRef> snoozed) {
         // 閉鎖中の範囲外スコープ（委員会）の通知は 403 FEATURE_GATE_001 でスキップ計上（陣 A3-5b）。
         // notification ドメインを照会するので、委譲先の @Transactional 入口より前（トランザクションの外）で問う（D-3T）
         inboxAccessGuard.requireSourceInScope(userId, item.getSourceType(), item.getSourceId());
         switch (request.getAction()) {
             case ARCHIVE -> triageService.archive(userId, item.getSourceType(), item.getSourceId());
             case UNARCHIVE -> triageService.unarchive(userId, item.getSourceType(), item.getSourceId());
-            case SNOOZE -> triageService.snooze(
-                    userId, item.getSourceType(), item.getSourceId(), request.getSnoozedUntil());
+            case SNOOZE -> snoozeOne(userId, request, new InboxItemRef(item.getSourceType(), item.getSourceId()),
+                    foldIndex, snoozed);
             case LABEL_ADD -> labelService.assignLabel(
                     userId, request.getLabelId(), item.getSourceType(), item.getSourceId());
         }
+    }
+
+    /**
+     * 1 件をスヌーズする（CMP-261231-2120）。受信箱のカードからは畳まれた全員が並んで届くので、同じカードの先の 1 件で
+     * 一緒にスヌーズ済みのものは処理済みとして数え、やり直さない（やり直すと知らせる項目がカードの中で増え、二重に知らせる）。
+     */
+    private void snoozeOne(Long userId, BulkInboxRequest request, InboxItemRef target,
+                           InboxFoldIndex foldIndex, Set<InboxItemRef> snoozed) {
+        if (snoozed.contains(target)) {
+            return;
+        }
+        List<InboxItemRef> companions = aggregationService.companionsOf(userId, foldIndex, target);
+        snoozeService.snooze(userId, target, companions, request.getSnoozedUntil());
+        snoozed.add(target);
+        snoozed.addAll(companions);
     }
 }

@@ -15,13 +15,18 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * F04.11 統合通知インボックス：triage サービス（スヌーズ/アーカイブ）。
  *
- * <p>{@code inbox_item_states} の upsert・遅延物理削除を行う（手本: {@code NotificationService.snoozeNotification} の検証）。
+ * <p>{@code inbox_item_states} の upsert・遅延物理削除を行う。
  * {@code @Transactional} は inbox ドメイン内に閉じる（CLAUDE.md 原則5）。設計書: 03_business_logic.md §1。</p>
  *
  * <p>IDOR 防止: 既存オーバーレイ行が無い（＝初回 triage）場合のみ、対象通知が本人に可視かを
@@ -48,25 +53,54 @@ public class InboxTriageService {
      * 変換してから保存する。これにより、フロントが {@code .toISOString()}（UTC）で送っても比較基準である
      * {@code LocalDateTime.now()}（JST 固定 JVM）と同じ土俵に揃い、約 9 時間のずれが解消する。</p>
      *
-     * @return 更新後の {@code InboxItem}（楽観更新の確定反映用）
+     * <p><b>畳まれる相手（CMP-261231-2120）</b>: 受信箱で同じカードに畳まれる {@code companions} も同じ時刻までスヌーズする
+     * （畳んだカードの状態は未処理側が勝つので、1 件だけではカードが残る）。知らせるのはカードにつき 1 件だけで、対象が通知なら
+     * 対象、そうでなければ相手の通知、通知が無ければ対象。残りの行は {@code snooze_notified_at} を先に刻み、復帰バッチが
+     * 拾わないようにする。保管済みの相手はカードに影響しないので触らない。</p>
+     *
+     * @param companions 同じカードに畳まれる相手。集約が本人の項目として返したものに限る（可視性はそこで検証済み）
+     * @return 更新後の {@code InboxItem}（楽観更新の確定反映用）と、時刻が来たときに知らせる項目
      */
     @Transactional
-    public InboxItemDto snooze(Long userId, InboxSourceType sourceType, Long sourceId, OffsetDateTime snoozedUntil) {
+    public SnoozeResult snooze(Long userId, InboxSourceType sourceType, Long sourceId,
+                               List<InboxItemRef> companions, OffsetDateTime snoozedUntil) {
         if (snoozedUntil == null) {
             throw new BusinessException(InboxErrorCode.INBOX_INVALID_SNOOZE_TIME);
         }
         // 絶対時刻 → JST 壁時計に変換（保存・比較は LocalDateTime の現状ストレージに合わせる）。
         LocalDateTime snoozedUntilJst = snoozedUntil.atZoneSameInstant(APP_ZONE).toLocalDateTime();
-        if (snoozedUntilJst.isBefore(LocalDateTime.now())) {
+        LocalDateTime now = LocalDateTime.now();
+        if (snoozedUntilJst.isBefore(now)) {
             throw new BusinessException(InboxErrorCode.INBOX_INVALID_SNOOZE_TIME);
         }
         InboxItemStateEntity row = loadOrCreate(userId, sourceType, sourceId);
+        List<InboxItemStateEntity> companionRows = loadOrCreateCompanions(userId, companions);
+        InboxItemStateEntity notifier = sourceType == InboxSourceType.NOTIFICATION ? row
+                : companionRows.stream().filter(c -> c.getSourceType() == InboxSourceType.NOTIFICATION)
+                        .findFirst().orElse(row);
+
+        for (InboxItemStateEntity companion : companionRows) {
+            companion.setSnoozedUntil(snoozedUntilJst);
+            companion.setSnoozeNotifiedAt(companion == notifier ? null : now);
+        }
+        if (!companionRows.isEmpty()) {
+            itemStateRepository.saveAll(companionRows);
+        }
         row.setSnoozedUntil(snoozedUntilJst);
         // F04.11 Phase3 ②：再スヌーズ（snoozed_until 更新）時は復帰 push 送信済みフラグを
         // NULL に戻し、新しい復帰期限到来時に再度 1 度だけ push できるようにする。
-        row.setSnoozeNotifiedAt(null);
+        row.setSnoozeNotifiedAt(row == notifier ? null : now);
         InboxItemStateEntity saved = itemStateRepository.save(row);
-        return toDto(saved);
+        return new SnoozeResult(toDto(saved), new InboxItemRef(notifier.getSourceType(), notifier.getSourceId()));
+    }
+
+    /**
+     * スヌーズの結果。
+     *
+     * @param item     対象の更新後の状態
+     * @param notifier 時刻が来たときに知らせる項目（カードにつき 1 件）
+     */
+    public record SnoozeResult(InboxItemDto item, InboxItemRef notifier) {
     }
 
     /**
@@ -121,6 +155,33 @@ public class InboxTriageService {
         }
         // 初回 triage：本人に可視な通知かを書き込み前に検証（IDOR 防止）。
         inboxAccessGuard.requireVisibleSource(userId, sourceType, sourceId);
+        return newRow(userId, sourceType, sourceId);
+    }
+
+    /** 畳まれる相手の行を種類ごとにまとめ取りし、無いものは新しく作る（永続化はしない）。保管済みの行は除く。 */
+    private List<InboxItemStateEntity> loadOrCreateCompanions(Long userId, List<InboxItemRef> companions) {
+        Map<InboxSourceType, List<Long>> idsByType = new LinkedHashMap<>();
+        for (InboxItemRef ref : companions) {
+            idsByType.computeIfAbsent(ref.sourceType(), type -> new ArrayList<>()).add(ref.sourceId());
+        }
+        List<InboxItemStateEntity> rows = new ArrayList<>();
+        idsByType.forEach((type, ids) -> {
+            Map<Long, InboxItemStateEntity> existing = itemStateRepository
+                    .findByUserIdAndSourceTypeAndSourceIdIn(userId, type, ids).stream()
+                    .collect(Collectors.toMap(InboxItemStateEntity::getSourceId, Function.identity()));
+            for (Long id : ids) {
+                InboxItemStateEntity row = existing.get(id);
+                if (row == null) {
+                    rows.add(newRow(userId, type, id));
+                } else if (row.getArchivedAt() == null) {
+                    rows.add(row);
+                }
+            }
+        });
+        return rows;
+    }
+
+    private static InboxItemStateEntity newRow(Long userId, InboxSourceType sourceType, Long sourceId) {
         InboxItemStateEntity row = new InboxItemStateEntity();
         row.setUserId(userId);
         row.setSourceType(sourceType);

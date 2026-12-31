@@ -374,7 +374,7 @@ HTTP|com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotif
 HTTP|com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationTemplateController|4|4
 HTTP|com.mannschaft.app.notification.confirmable.controller.TeamConfirmableRecipientGroupController|4|4
 HTTP|com.mannschaft.app.notification.controller.NotificationAdminController|1|1
-HTTP|com.mannschaft.app.notification.controller.NotificationController|6|6
+HTTP|com.mannschaft.app.notification.controller.NotificationController|5|5
 HTTP|com.mannschaft.app.notification.controller.NotificationPreferenceController|6|6
 HTTP|com.mannschaft.app.notification.controller.PushSubscriptionController|2|2
 HTTP|com.mannschaft.app.notification.credit.controller.NotificationCreditController|2|9

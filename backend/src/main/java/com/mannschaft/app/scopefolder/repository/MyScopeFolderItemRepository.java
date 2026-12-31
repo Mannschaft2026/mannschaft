@@ -129,6 +129,10 @@ public interface MyScopeFolderItemRepository extends JpaRepository<MyScopeFolder
      * 統一が維持されていることは {@code SchemaCollationConsistencyIT} が
      * 本番と同じ照合順序で起動したコンテナ上で全表・全文字列列について検証している。</p>
      *
+     * <p><b>スヌーズ中の通知は数えない</b>（CMP-261231-2120）: 通知一覧・ベルと同じ述語
+     * （{@code NotificationRepository#NOT_SNOOZED}。Repository の越境 import を避けてここにも書く）を LEFT JOIN の結合条件に掛ける（WHERE に置くと、全件がスヌーズ中の
+     * フォルダの行ごと消える）。</p>
+     *
      * @param userId    対象ユーザー
      * @param scopeType 対象スコープ種別
      * @return [folderId, unreadCount] の配列リスト
@@ -141,6 +145,9 @@ public interface MyScopeFolderItemRepository extends JpaRepository<MyScopeFolder
             + "  AND n.scope_type = folder.scope_type "
             + "  AND n.user_id = :userId "
             + "  AND n.is_read = FALSE "
+            + "  AND NOT EXISTS (SELECT 1 FROM inbox_item_states sz WHERE sz.user_id = n.user_id "
+            + "    AND sz.source_type = 'NOTIFICATION' AND sz.source_id = n.id "
+            + "    AND sz.snoozed_until > UTC_TIMESTAMP(6)) "
             + "WHERE folder.user_id = :userId "
             + "  AND folder.scope_type = :scopeType "
             + "  AND folder.deleted_at IS NULL "

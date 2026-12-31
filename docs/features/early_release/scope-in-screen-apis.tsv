@@ -518,7 +518,6 @@ GET	/api/v1/notifications	in	notification	NotificationController		2
 POST	/api/v1/notifications/read-all	in	notification	NotificationController		2
 GET	/api/v1/notifications/unread-count	in	notification	NotificationController		2
 POST	/api/v1/notifications/{notificationId}/read	in	notification	NotificationController		3
-POST	/api/v1/notifications/{notificationId}/snooze	in	notification	NotificationController		1
 POST	/api/v1/notifications/{notificationId}/unread	in	notification	NotificationController		1
 GET	/api/v1/organizations/{orgId}/confirmable-notification-settings	in	notification	OrgConfirmableNotificationSettingsController		2
 PUT	/api/v1/organizations/{orgId}/confirmable-notification-settings	in	notification	OrgConfirmableNotificationSettingsController		2

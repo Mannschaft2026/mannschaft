@@ -82201,48 +82201,6 @@
         }
       }
     },
-    "/api/v1/notifications/{notificationId}/snooze": {
-      "post": {
-        "tags": [
-          "通知"
-        ],
-        "summary": "通知スヌーズ",
-        "operationId": "snoozeNotification",
-        "parameters": [
-          {
-            "name": "notificationId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SnoozeRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "スヌーズ成功",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseNotificationResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/notifications/{notificationId}/read": {
       "post": {
         "tags": [
@@ -87218,7 +87176,7 @@
           "通知インボックス"
         ],
         "summary": "スヌーズ",
-        "description": "通知を指定時刻まで受信箱から隠す（upsert）。時刻到来で自動復帰する。",
+        "description": "通知を指定時刻まで受信箱と通知一覧から隠す（upsert）。1 枚に畳まれる相手も一緒に隠す。時刻到来で自動復帰する。",
         "operationId": "snooze",
         "requestBody": {
           "content": {
@@ -220241,18 +220199,6 @@
             "format": "int64"
           }
         }
-      },
-      "SnoozeRequest": {
-        "type": "object",
-        "properties": {
-          "snoozedUntil": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "snoozedUntil"
-        ]
       },
       "ApiResponseRegenerateResponse": {
         "type": "object",

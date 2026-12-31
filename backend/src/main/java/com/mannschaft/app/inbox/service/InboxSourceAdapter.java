@@ -4,6 +4,7 @@ import com.mannschaft.app.inbox.InboxSourceType;
 import com.mannschaft.app.inbox.dto.InboxItemDto;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * F04.11 統合通知インボックス：ソースアダプタ・インターフェース。
@@ -63,4 +64,16 @@ public interface InboxSourceAdapter {
      * @return 本人に可視なら true
      */
     boolean isVisibleTo(Long userId, Long sourceId);
+
+    /**
+     * 1 件の名寄せキー（{@code canonicalRef}）を返す（CMP-261231-2120）。取得の上限より古い項目をスヌーズするとき、
+     * 畳まれる相手を引くために使う。本人に見えない・引けないソースは空。
+     *
+     * @param userId   対象ユーザーID
+     * @param sourceId 各ソース PK
+     * @return 名寄せキー
+     */
+    default Optional<String> canonicalRefOf(Long userId, Long sourceId) {
+        return Optional.empty();
+    }
 }

@@ -43,11 +43,50 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
             + " WHERE cg.user_id = n.user_id AND cg.team_id = n.scope_id AND gr.name = 'GUEST')))))";
 
     /**
-     * ユーザーの通知一覧をページング取得する（作成日時降順）。
+     * スヌーズ中の通知を外す述語（CMP-261231-2120）。通知一覧・未読と全体の件数・フォルダ別・ホームの通知欄・「すべて既読」の
+     * WHERE に掛ける（本文の取得と countQuery の両方）。
+     *
+     * <p>スヌーズの正本は受信箱（F04.11）の {@code inbox_item_states} だけで、通知一覧と受信箱のどちらから操作しても同じ行になる
+     * （{@code notifications.snoozed_until} は使わない旧列）。他ドメインの表を読むのは、{@link #TEAM_CONTENT_CAP} と同じく
+     * 判定を取得と同じ 1 本の SQL に入れるため: 先に ID を集めて渡す形では、一覧・総件数・ベルの件数が別のスナップショットになり、
+     * スヌーズの数だけ IN 句が伸びる。読み取りだけで、書き込みは受信箱の Service が行う。</p>
+     *
+     * <p>{@code snoozed_until} は UTC の壁時計で格納される（{@code hibernate.jdbc.time_zone: UTC}）ので、JST の
+     * {@code LocalDateTime.now()} は束縛せず {@code UTC_TIMESTAMP(6)}（列と同じ精度）と比べる。保管（{@code archived_at}）は見ない。</p>
+     *
+     * <p><b>付けない読み手</b>: 個別取得（{@link #findByIdAndUserId}）、受信箱の取得（隠すと「スヌーズ中」タブから消える）、
+     * 個人データの出力（{@link #findAllByUserIdForExport}）、管理者統計。</p>
+     */
+    String NOT_SNOOZED = " AND NOT EXISTS (SELECT 1 FROM inbox_item_states sz WHERE sz.user_id = n.user_id"
+            + " AND sz.source_type = 'NOTIFICATION' AND sz.source_id = n.id"
+            + " AND sz.snoozed_until > UTC_TIMESTAMP(6))";
+
+    /**
+     * 本人宛ての通知を全件返す（個人データの出力専用。CMP-261231-2120）。
+     *
+     * <p>{@link #findByUserIdOrderByCreatedAtDesc} と違い、スヌーズ中の通知も含める（画面から一時的に隠しているだけで、
+     * 本人のデータであることは変わらない）。親チーム上限は従来どおり掛ける。</p>
      */
     @Query(value = "SELECT n.* FROM notifications n WHERE n.user_id = :userId" + TEAM_CONTENT_CAP
+            + " ORDER BY n.created_at DESC, n.id DESC", nativeQuery = true)
+    List<NotificationEntity> findAllByUserIdForExport(@Param("userId") Long userId);
+
+    /**
+     * 本人宛ての既読の通知を未読へ戻す（スヌーズした通知が、時刻が来たとき未読で戻るようにする。CMP-261231-2120）。
+     *
+     * @return 未読へ戻した件数（既に未読・他人宛・不在なら 0）
+     */
+    @Modifying
+    @Query("UPDATE NotificationEntity n SET n.isRead = false, n.readAt = NULL"
+            + " WHERE n.id = :id AND n.userId = :userId AND n.isRead = true")
+    int markAsUnreadByIdAndUserId(@Param("id") Long id, @Param("userId") Long userId);
+
+    /**
+     * ユーザーの通知一覧をページング取得する（作成日時降順）。
+     */
+    @Query(value = "SELECT n.* FROM notifications n WHERE n.user_id = :userId" + TEAM_CONTENT_CAP + NOT_SNOOZED
             + " ORDER BY n.created_at DESC, n.id DESC",
-            countQuery = "SELECT COUNT(*) FROM notifications n WHERE n.user_id = :userId" + TEAM_CONTENT_CAP,
+            countQuery = "SELECT COUNT(*) FROM notifications n WHERE n.user_id = :userId" + TEAM_CONTENT_CAP + NOT_SNOOZED,
             nativeQuery = true)
     Page<NotificationEntity> findByUserIdOrderByCreatedAtDesc(@Param("userId") Long userId, Pageable pageable);
 
@@ -55,9 +94,9 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
      * ユーザーの通知一覧を既読状態で絞り込んでページング取得する。
      */
     @Query(value = "SELECT n.* FROM notifications n WHERE n.user_id = :userId AND n.is_read = :isRead"
-            + TEAM_CONTENT_CAP + " ORDER BY n.created_at DESC, n.id DESC",
+            + TEAM_CONTENT_CAP + NOT_SNOOZED + " ORDER BY n.created_at DESC, n.id DESC",
             countQuery = "SELECT COUNT(*) FROM notifications n WHERE n.user_id = :userId AND n.is_read = :isRead"
-                    + TEAM_CONTENT_CAP,
+                    + TEAM_CONTENT_CAP + NOT_SNOOZED,
             nativeQuery = true)
     Page<NotificationEntity> findByUserIdAndIsReadOrderByCreatedAtDesc(
             @Param("userId") Long userId, @Param("isRead") Boolean isRead, Pageable pageable);
@@ -65,10 +104,10 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
     /**
      * ユーザーの未読通知一覧をページング取得する。
      */
-    @Query(value = "SELECT n.* FROM notifications n WHERE n.user_id = :userId AND n.is_read = 0" + TEAM_CONTENT_CAP
+    @Query(value = "SELECT n.* FROM notifications n WHERE n.user_id = :userId AND n.is_read = 0" + TEAM_CONTENT_CAP + NOT_SNOOZED
             + " ORDER BY n.created_at DESC, n.id DESC",
             countQuery = "SELECT COUNT(*) FROM notifications n WHERE n.user_id = :userId AND n.is_read = 0"
-                    + TEAM_CONTENT_CAP,
+                    + TEAM_CONTENT_CAP + NOT_SNOOZED,
             nativeQuery = true)
     Page<NotificationEntity> findByUserIdAndIsReadFalseOrderByCreatedAtDesc(@Param("userId") Long userId, Pageable pageable);
 
@@ -82,7 +121,7 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
     /**
      * ユーザーの未読通知件数を取得する。
      */
-    @Query(value = "SELECT COUNT(*) FROM notifications n WHERE n.user_id = :userId AND n.is_read = 0" + TEAM_CONTENT_CAP,
+    @Query(value = "SELECT COUNT(*) FROM notifications n WHERE n.user_id = :userId AND n.is_read = 0" + TEAM_CONTENT_CAP + NOT_SNOOZED,
             nativeQuery = true)
     long countByUserIdAndIsReadFalse(@Param("userId") Long userId);
 
@@ -109,11 +148,11 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
      * 親チーム上限は {@link #TEAM_CONTENT_CAP}）。
      */
     @Query(value = "SELECT n.* FROM notifications n WHERE n.user_id = :userId"
-            + " AND (:isRead IS NULL OR n.is_read = :isRead) AND n.scope_type NOT IN (:excluded)" + TEAM_CONTENT_CAP
+            + " AND (:isRead IS NULL OR n.is_read = :isRead) AND n.scope_type NOT IN (:excluded)" + TEAM_CONTENT_CAP + NOT_SNOOZED
             + " ORDER BY n.created_at DESC, n.id DESC",
             countQuery = "SELECT COUNT(*) FROM notifications n WHERE n.user_id = :userId"
                     + " AND (:isRead IS NULL OR n.is_read = :isRead) AND n.scope_type NOT IN (:excluded)"
-                    + TEAM_CONTENT_CAP,
+                    + TEAM_CONTENT_CAP + NOT_SNOOZED,
             nativeQuery = true)
     Page<NotificationEntity> findVisibleExcludingScopeTypeNames(
             @Param("userId") Long userId, @Param("isRead") Boolean isRead,
@@ -129,7 +168,7 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
 
     /** {@link #countByUserIdAndIsReadFalseAndScopeTypeNotIn} の実体（ネイティブ。親チーム上限つき）。 */
     @Query(value = "SELECT COUNT(*) FROM notifications n WHERE n.user_id = :userId AND n.is_read = 0"
-            + " AND n.scope_type NOT IN (:excluded)" + TEAM_CONTENT_CAP,
+            + " AND n.scope_type NOT IN (:excluded)" + TEAM_CONTENT_CAP + NOT_SNOOZED,
             nativeQuery = true)
     long countUnreadExcludingScopeTypeNames(
             @Param("userId") Long userId, @Param("excluded") Collection<String> excludedScopeTypes);
@@ -142,7 +181,7 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
     /**
      * ユーザーの全通知件数を取得する。
      */
-    @Query(value = "SELECT COUNT(*) FROM notifications n WHERE n.user_id = :userId" + TEAM_CONTENT_CAP, nativeQuery = true)
+    @Query(value = "SELECT COUNT(*) FROM notifications n WHERE n.user_id = :userId" + TEAM_CONTENT_CAP + NOT_SNOOZED, nativeQuery = true)
     long countByUserId(@Param("userId") Long userId);
 
     /**
@@ -150,7 +189,7 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
      */
     @Modifying
     @Query(value = "UPDATE notifications n SET n.is_read = 1, n.read_at = UTC_TIMESTAMP()"
-            + " WHERE n.user_id = :userId AND n.is_read = 0" + TEAM_CONTENT_CAP, nativeQuery = true)
+            + " WHERE n.user_id = :userId AND n.is_read = 0" + TEAM_CONTENT_CAP + NOT_SNOOZED, nativeQuery = true)
     int markAllAsReadByUserId(@Param("userId") Long userId);
 
     /**
@@ -183,7 +222,7 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
      */
     @Modifying
     @Query(value = "UPDATE notifications n SET n.is_read = 1, n.read_at = UTC_TIMESTAMP() "
-            + "WHERE n.user_id = :userId AND n.is_read = 0 AND n.scope_type NOT IN (:excluded)" + TEAM_CONTENT_CAP,
+            + "WHERE n.user_id = :userId AND n.is_read = 0 AND n.scope_type NOT IN (:excluded)" + TEAM_CONTENT_CAP + NOT_SNOOZED,
             nativeQuery = true)
     int markAllAsReadByUserIdExcludingScopeTypeNames(@Param("userId") Long userId,
                                                      @Param("excluded") Collection<String> excludedScopeTypes);
@@ -292,10 +331,10 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
      * @return 通知ページ
      */
     @Query(value = "SELECT n.* FROM notifications n WHERE n.user_id = :userId"
-            + " AND n.scope_type = :#{#scopeType.name()} AND n.scope_id IN (:scopeIds)" + TEAM_CONTENT_CAP
+            + " AND n.scope_type = :#{#scopeType.name()} AND n.scope_id IN (:scopeIds)" + TEAM_CONTENT_CAP + NOT_SNOOZED
             + " ORDER BY n.created_at DESC, n.id DESC",
             countQuery = "SELECT COUNT(*) FROM notifications n WHERE n.user_id = :userId"
-                    + " AND n.scope_type = :#{#scopeType.name()} AND n.scope_id IN (:scopeIds)" + TEAM_CONTENT_CAP,
+                    + " AND n.scope_type = :#{#scopeType.name()} AND n.scope_id IN (:scopeIds)" + TEAM_CONTENT_CAP + NOT_SNOOZED,
             nativeQuery = true)
     Page<NotificationEntity> findByUserIdAndScopeTypeAndScopeIdInOrderByCreatedAtDesc(
             @Param("userId") Long userId, @Param("scopeType") NotificationScopeType scopeType,
@@ -306,10 +345,10 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
      */
     @Query(value = "SELECT n.* FROM notifications n WHERE n.user_id = :userId"
             + " AND n.scope_type = :#{#scopeType.name()} AND n.scope_id IN (:scopeIds) AND n.is_read = :isRead"
-            + TEAM_CONTENT_CAP + " ORDER BY n.created_at DESC, n.id DESC",
+            + TEAM_CONTENT_CAP + NOT_SNOOZED + " ORDER BY n.created_at DESC, n.id DESC",
             countQuery = "SELECT COUNT(*) FROM notifications n WHERE n.user_id = :userId"
                     + " AND n.scope_type = :#{#scopeType.name()} AND n.scope_id IN (:scopeIds) AND n.is_read = :isRead"
-                    + TEAM_CONTENT_CAP,
+                    + TEAM_CONTENT_CAP + NOT_SNOOZED,
             nativeQuery = true)
     Page<NotificationEntity> findByUserIdAndScopeTypeAndScopeIdInAndIsReadOrderByCreatedAtDesc(
             @Param("userId") Long userId, @Param("scopeType") NotificationScopeType scopeType,

@@ -26,7 +26,7 @@
 
 | テーブル | ドメイン / フェーズ | 本機能での用途 |
 |---------|------------------|--------------|
-| `notifications` | F04.3 | コア通知ソース。`priority` / `is_read` / `snoozed_until` / `source_type` / `source_id` / `action_url` を読み取り |
+| `notifications` | F04.3 | コア通知ソース。`priority` / `is_read` / `source_type` / `source_id` / `action_url` を読み取り |
 | `announcement_feeds` ＋ `announcement_read_status` | social.announcement / F02.8 | お知らせソース。per-user 既読 join を読み取り |
 | `mentions` | mention / F04.1 | メンションソース。`mentioned_user_id` / `target_type` / `target_id` / `is_read` |
 | `confirmable_notification_recipients`（＋親 `confirmable_notifications`）| F04.9 | 確認必須通知ソース。`is_confirmed` / `excluded_at` / 親の priority・deadline |
@@ -74,7 +74,7 @@ CREATE TABLE inbox_item_states (
 | `source_type` | VARCHAR(30) | NO | — | ソース種別 enum（サービス層バリデーション）|
 | `source_id` | BIGINT | NO | — | 各ソース PK（FK なし・論理参照）|
 | `snoozed_until` | DATETIME(6) | YES | NULL | スヌーズ解除予定。集約時 `> now` で受信箱から除外 |
-| `snooze_notified_at` | DATETIME(6) | YES | NULL | スヌーズ復帰 push 送信済み時刻（Phase3 ②）。NULL=未送信。再スヌーズで NULL へリセット |
+| `snooze_notified_at` | DATETIME(6) | YES | NULL | スヌーズ復帰 push 送信済み時刻（Phase3 ②）。NULL=未送信。再スヌーズで NULL へリセット。同じカードの相手として一緒にスヌーズした行には、スヌーズした時点で刻む（知らせはカードにつき 1 回） |
 | `archived_at` | DATETIME(6) | YES | NULL | 非 NULL で保管庫へ。NULL で受信箱 |
 | `created_at` / `updated_at` | DATETIME(6) | NO | CURRENT_TIMESTAMP(6) | |
 
@@ -175,7 +175,7 @@ CREATE TABLE inbox_label_links (
 | `actionUrl` | String | notifications.action_url / 他は導出（`/announcements/{id}` 等）|
 | `occurredAt` | DateTime | created_at（TODO は due_date を基準キーに採用）|
 | `state` | enum | `UNREAD/READ/SNOOZED/ARCHIVED`（オーバーレイ＋ソース既読のマージ結果。[03](./03_business_logic.md) §4）|
-| `snoozedUntil` | DateTime? | オーバーレイ優先・無ければ `notifications.snoozed_until`（[03](./03_business_logic.md) §6）|
+| `snoozedUntil` | DateTime? | オーバーレイの値（[03](./03_business_logic.md) §6）|
 | `labels` | LabelDto[] | `inbox_label_links` から解決（id/name/color/icon）|
 
 ### 3.2 自動緊急度（priority）正規化表

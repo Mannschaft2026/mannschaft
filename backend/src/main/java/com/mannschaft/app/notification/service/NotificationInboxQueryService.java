@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 統合インボックス（F04.11）の NOTIFICATION ソース用の読み取り窓口（通知ドメイン）。
@@ -50,6 +51,18 @@ public class NotificationInboxQueryService {
      */
     public boolean isVisibleTo(Long userId, Long notificationId) {
         return notificationRepository.findByIdAndUserId(notificationId, userId).isPresent();
+    }
+
+    /**
+     * 本人宛てで、本人に見える通知 1 件の投影（見えなければ空）。
+     *
+     * @param userId         本人
+     * @param notificationId 通知 ID
+     * @return 通知の投影
+     */
+    public Optional<NotificationInboxItemView> findVisibleItem(Long userId, Long notificationId) {
+        return notificationRepository.findByIdAndUserId(notificationId, userId)
+                .map(NotificationInboxQueryService::toView);
     }
 
     private static NotificationInboxItemView toView(NotificationEntity n) {

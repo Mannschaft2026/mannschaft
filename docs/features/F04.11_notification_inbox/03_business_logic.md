@@ -15,7 +15,8 @@
 | サービス | 責務 | 手本 |
 |---------|------|------|
 | `InboxAggregationService` | 5 ソースを読み取り集約し `InboxItem` に正規化。状態/ラベルのオーバーレイをまとめ取りしてマージ | `DashboardService.getPersonalDashboard` |
-| `InboxTriageService`（`@Transactional`）| snooze/unsnooze/archive/unarchive の upsert・遅延削除 | `NotificationService.snoozeNotification`（検証）|
+| `InboxTriageService`（`@Transactional`）| snooze/unsnooze/archive/unarchive の upsert・遅延削除 | — |
+| `InboxSnoozeService`（トランザクションなし）| スヌーズの入口。1 枚に畳まれる相手を引いて `InboxTriageService.snooze` へ渡し、知らせる通知を未読へ戻す（通知ドメインの `NotificationSnoozeService`）| — |
 | `InboxLabelService`（`@Transactional`）| ラベル CRUD・付与/解除・上限検証 | `ActionMemoTagService` |
 
 `@Transactional` はすべて inbox ドメイン内に閉じる（原則 5）。ソース読み取りは各ドメイン Repository を**読み取り専用**で呼ぶ（書き込み越境なし）。
@@ -129,14 +130,17 @@ interface InboxSourceAdapter {
 
 ---
 
-## 5. スヌーズ自動復帰（バッチ不要）
+## 5. スヌーズ自動復帰（一覧へ戻すバッチは不要）
 
 B 案では復帰は **集約時判定** で実現する：
 
 - スヌーズ＝`inbox_item_states.snoozed_until = 指定時刻` を upsert。
 - 一覧 `state=INBOX` のクエリ条件に `(snoozed_until IS NULL OR snoozed_until <= now)` を含めるため、**時刻到来で自動的に受信箱へ復帰**（行の書き換え・バッチ不要）。
 - `state=SNOOZED` は `snoozed_until > now` のみ。
-- 復帰時に **push 再通知** を出したい場合のみ将来バッチを追加（Phase 3）。MVP では「開いたら戻っている」挙動で十分（ADHD 配慮＝勝手に流れてくる）。
+- 復帰時の **push 再通知** はバッチが行う（§5.1）。
+- **通知一覧（F04.3）にも効く**（CMP-261231-2120）: `source_type='NOTIFICATION'` の行がスヌーズ中の間は、通知一覧・ベル・フォルダ別・ホームの件数・「すべて既読」からも外れる（`NotificationRepository.NOT_SNOOZED`）。解除・時刻到来で元の日時の位置へ戻る。
+- **1 枚に畳まれる相手も一緒にスヌーズする**（CMP-261231-2120）: 畳んだカードの状態は未処理側が勝つ（§8.2）ので、1 件だけスヌーズするとカードが受信箱に残る。`InboxSnoozeService` が同じ `canonicalRef` の項目（保管済みを除く）を引いて同じ時刻までスヌーズする。相手の索引は各ソースの上位 500 件から作る（それより古い相手は対象外）。解除は従来どおり、受信箱の画面が `groupMembers` の全員へ送る。
+- **既読の通知は未読へ戻す**（CMP-261231-2120）: 時刻が来たときに知らせる 1 件（下記）が既読なら、スヌーズした時点で未読へ戻す。相手の通知の既読・未読は変えない。
 
 ### 5.1 スヌーズ復帰 push 再通知（Phase 3 ②・実装済み）
 
@@ -145,8 +149,11 @@ MVP の「開いたら戻っている」だけでは能動的な催促が無い�
 - **バッチ**: `inbox/batch/InboxSnoozeRevivalBatchService`（`@BatchEndpoint(name="inbox-snooze-revival")`）。
   - スケジュール: 5 分毎（`cron="0 */5 * * * *" zone="Asia/Tokyo"`）。`@SchedulerLock(lockAtMostFor="PT15M", lockAtLeastFor="PT10S")` で多重起動を防ぐ。
   - 横断クエリ: `InboxItemStateRepository.findDueForRevival(now, Pageable)` が **全ユーザー横断**で
-    `snoozed_until <= now AND snooze_notified_at IS NULL AND archived_at IS NULL` を `snoozed_until` 昇順に取得（1 回 500 件上限で暴走防止）。
-  - **復帰 push はベストエフォート 1 回**: 各行へ push を **1 度だけ**試行し、**成否に関わらず** `snooze_notified_at = now` を刻んで保存する。これにより **2 回目以降の実行では再送しない（冪等・上限 1 回）**。
+    `snoozed_until <= now AND snooze_notified_at IS NULL AND archived_at IS NULL` を `snoozed_until` 昇順に 500 件ずつ取得し、**対象が無くなるまで繰り返す**（1 件も確保できない回があれば止める）。
+  - **送る前に確保する**: 各行は `claimRevival`（同じ条件つきの UPDATE で `snooze_notified_at` を刻む）で 1 行ずつ取り、取れた行だけを送る。取得のあとに再スヌーズされた行や別の実行が取った行は送らない。1 件の失敗で他を止めない。
+  - **送り方**: `NOTIFICATION` は元の通知の行を `NotificationSnoozeService.redeliverIfUnread` で送り直す（元の題名・行き先。通知の行は増やさない。スヌーズ中に既読になった＝用が済んだもの、行が無いものは送らずに完了扱い）。それ以外のソースは下記の専用種別で送る。
+  - **カードにつき 1 回**: 一緒にスヌーズした相手の行には、スヌーズした時点で `snooze_notified_at` を刻み、バッチが拾わないようにする。知らせるのは、対象が通知なら対象、そうでなければ相手の通知、通知が無ければ対象。
+  - **復帰 push はベストエフォート 1 回**: 各行へ push を **1 度だけ**試行し、送る前に `snooze_notified_at = now` を刻む（成否に関わらず戻さない）。これにより **2 回目以降の実行では再送しない（冪等・上限 1 回）**。
     push 送信が例外でも `snooze_notified_at` を刻んで再送しない（旧仕様の「失敗行は stamp せず次回バッチで再試行」は **5 分毎の無限再試行**を招くため反転した）。
     失敗した事実は `log.error` に必ず残す（症状を隠さない＝根治原則）。`sent` カウンタは成功時のみ加算する。
     **恒久失敗のサブスク掃除は委譲**: 送信先が無効（HTTP 410/404）な Web Push サブスクは `WebPushService` が `deleteByEndpoint` で失効掃除し、429/5xx は内部で `MAX_RETRY_COUNT` までリトライしてから諦める。
@@ -159,9 +166,10 @@ MVP の「開いたら戻っている」だけでは能動的な催促が無い�
 push 基盤（`NotificationDispatchService.dispatch` → WebSocket `/user/{userId}/queue/notifications` ＋ Web Push）は
 `NotificationEntity` を引数に取る設計で、**「通知行を作らず push のみ送る」クリーンな経路は存在しない**
 （`sendViaWebSocket`/`sendViaPush` ともに `NotificationMapper.toNotificationResponse(entity)` で DTO 化するため、
-永続化されていない transient entity を渡すのは脆い）。そのため設計書 §5 が提示する **方針 2** を採用した:
+永続化されていない transient entity を渡すのは脆い）。通知の行を持つ `NOTIFICATION` は元の行をそのまま渡せる。
+通知の行を持たないソース（TODO 等）は設計書 §5 が提示する **方針 2** を採用した:
 
-- 復帰 push は `NotificationHelper.notify` で **専用通知種別 `INBOX_SNOOZE_REVIVAL`** として発行する
+- 通知以外のソースの復帰 push は `NotificationHelper.notify` で **専用通知種別 `INBOX_SNOOZE_REVIVAL`** として発行する
   （定数: `com.mannschaft.app.inbox.InboxNotificationTypes.INBOX_SNOOZE_REVIVAL`）。
   - `source_type="INBOX_REVIVAL"` / `source_id=null` とし、`NotificationService` の visibility ガードは
     fail-soft で通過する（元項目の可視性はスヌーズ時に検証済み）。`actionUrl="/inbox"`。
@@ -175,18 +183,14 @@ push 基盤（`NotificationDispatchService.dispatch` → WebSocket `/user/{userI
 
 ---
 
-## 6. 既存スヌーズの不整合是正（根治）
+## 6. 通知一覧のスヌーズとの一本化（CMP-261231-2120）
 
-現状 `notifications` のスヌーズは **フロント/バックエンドが疎通していない**：
+以前は通知一覧（ベル）のスヌーズが `POST /api/v1/notifications/{id}/snooze` で `notifications.snoozed_until` に保存するだけで、一覧からも件数からも隠れず、時刻に知らせもしなかった。受信箱のスヌーズとも互いに効かなかった。
 
-- フロント `useNotificationApi.snooze(id, duration)` は `{ duration }` を送る。
-- バックエンド `SnoozeRequest` は `snoozedUntil`（`@Future LocalDateTime`）を期待。
-- → フィールド名不一致で実質機能していない（対処療法で隠さず根治する＝CLAUDE.md 障害対応原則）。
-
-**是正方針（MVP に含む）**:
-1. インボックス API は `snoozedUntil`（ISO 日時）で統一。フロントがプリセットから日時を計算して送る。
-2. 既存ベル UI 経由の snooze も同 DTO に揃える（`useNotificationApi.snooze` を `{ snoozedUntil }` 送信に修正）。
-3. **二重管理の回避**: インボックス経路のスヌーズは `inbox_item_states` に一本化。集約の状態判定は **オーバーレイ優先 → 無ければ `notifications.snoozed_until` にフォールバック**（既存ベル経由 snooze との後方互換）。将来 `notifications.snoozed_until` をオーバーレイへ移送して deprecate（Phase 3、[04](./04_security_operations.md) §8）。
+1. スヌーズの状態は `inbox_item_states` だけに持つ。通知一覧も `POST /api/v1/inbox/snooze`（`sourceType=NOTIFICATION`）を呼び、旧 API は廃止した。
+2. `snoozedUntil`（ISO 日時・オフセット必須）は、フロントがプリセットから計算して送る。
+3. 旧列 `notifications.snoozed_until` は読み書きしない（列は残す）。まだ来ていない時刻の分は `V318.20261231131642` で `inbox_item_states` へ移した（既に受信箱の状態がある通知は上書きしない）。
+4. 通知の行に触る処理（未読へ戻す・送り直す）は、通知ドメインの窓口 `NotificationSnoozeService` に置く。受信箱は通知の Entity・Repository を触らない。
 
 ---
 
@@ -252,7 +256,7 @@ push 基盤（`NotificationDispatchService.dispatch` → WebSocket `/user/{userI
          → 状態マージ → フィルタ → ソート → ページスライス
 [退避]   POST /inbox/snooze|archive → inbox_item_states upsert（楽観更新で即UI反映）
 [復帰]   時刻到来 → 次回 GET /inbox（state=INBOX）で自動的に再表示
-         ＋ Phase3 ②: 5分毎バッチが復帰push（INBOX_SNOOZE_REVIVAL）を1度だけ送る（受信箱には増殖させない・§5.1）
+         ＋ Phase3 ②: 5分毎バッチが復帰pushを1度だけ送る（通知は元の行を送り直し、他のソースは INBOX_SNOOZE_REVIVAL。受信箱には増殖させない・§5.1）
 [ラベル] POST /inbox/labels/{id}/assign → inbox_label_links insert（重複は冪等）
 [提案]   GET /inbox の各カードに suggestedLabels[] を導出（非永続）
          → 提案チップ 1 タップ → POST /inbox/labels/suggest-apply（find-or-create + assign・冪等）

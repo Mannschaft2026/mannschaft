@@ -79,6 +79,10 @@ public class NotificationEntity {
     @Column(columnDefinition = "JSON")
     private String channelsSent;
 
+    /**
+     * 使わない旧列（CMP-261231-2120）。スヌーズの正本は受信箱（F04.11）の {@code inbox_item_states}。
+     * 新しく書き込まない。列の削除は別の変更で行う。
+     */
     private LocalDateTime snoozedUntil;
 
     @Column(nullable = false)
@@ -103,15 +107,6 @@ public class NotificationEntity {
     public void markAsUnread() {
         this.isRead = false;
         this.readAt = null;
-    }
-
-    /**
-     * 通知をスヌーズする。
-     *
-     * @param until スヌーズ解除日時
-     */
-    public void snooze(LocalDateTime until) {
-        this.snoozedUntil = until;
     }
 
     /**

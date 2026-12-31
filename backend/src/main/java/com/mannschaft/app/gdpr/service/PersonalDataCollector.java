@@ -133,6 +133,11 @@ public class PersonalDataCollector {
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.context.ApplicationEventPublisher eventPublisher;
 
+    // CMP-261231-2120: 通知はスヌーズ中も含めて通知ドメインの窓口から受け取る。フィールド注入の理由は上と同じで、
+    // コンストラクタの notificationRepository も同じ理由で残している（もう使わない）
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.mannschaft.app.notification.service.NotificationPersonalDataService notificationPersonalDataService;
+
     @PersistenceContext
     private EntityManager entityManager;
 
@@ -607,8 +612,7 @@ public class PersonalDataCollector {
 
     private String collectNotifications(Long userId) throws Exception {
         return OBJECT_MAPPER.writeValueAsString(
-                notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, Pageable.unpaged())
-                        .getContent());
+                notificationPersonalDataService.collectForExport(userId));
     }
 
     /**

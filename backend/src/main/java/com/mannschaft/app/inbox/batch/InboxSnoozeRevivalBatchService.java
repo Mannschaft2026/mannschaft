@@ -5,10 +5,12 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.inbox.InboxNotificationTypes;
+import com.mannschaft.app.inbox.InboxSourceType;
 import com.mannschaft.app.inbox.entity.InboxItemStateEntity;
 import com.mannschaft.app.inbox.repository.InboxItemStateRepository;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.service.NotificationHelper;
+import com.mannschaft.app.notification.service.NotificationSnoozeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -25,20 +27,25 @@ import java.util.Map;
 /**
  * F04.11 Phase3 ②：スヌーズ復帰 push 再通知バッチ。
  *
- * <p>スヌーズした通知の {@code snoozed_until} 到来時、現状は「次回インボックスを開くと受信箱に戻る」
- * だけで能動的な再通知が無い。本バッチは 5 分毎に <b>全ユーザー横断</b>で「復帰期限到来かつ未通知かつ
- * 非アーカイブ」の {@code inbox_item_states} を拾い、その都度ユーザーへ push（WebSocket＋Web Push）して
- * 「あとで見るがそろそろ」と促す。push は <b>1 度だけ</b>送り、{@code snooze_notified_at} に時刻を刻む。
+ * <p>5 分毎に <b>全ユーザー横断</b>で「復帰期限到来かつ未通知かつ非アーカイブ」の {@code inbox_item_states} を拾い、
+ * 本人へ push（WebSocket＋Web Push）する。push は <b>1 度だけ</b>送り、{@code snooze_notified_at} に時刻を刻む。
  * 設計書: docs/features/F04.11_notification_inbox/03_business_logic.md §5。</p>
  *
- * <h2>二重 push / 自己増殖の回避（最重要設計判断）</h2>
- * <p>push 経路は {@link NotificationHelper#notify}（通知行を作成し WebSocket＋Web Push を配信）に
- * 一本化する。push 基盤（{@code NotificationDispatchService.dispatch}）は {@code NotificationEntity}
- * を要求し「通知行を作らず push のみ送る」クリーンな経路が無いため、専用通知種別
- * {@link InboxNotificationTypes#INBOX_SNOOZE_REVIVAL} で通知を発行する方式（設計書 §5 の方針 2）を採る。
- * この種別は {@code NotificationInboxAdapter.fetch} で <b>インボックス集約から除外</b>するため、
- * ベル/通知一覧には「そろそろ」の催促として出るが、インボックス受信箱には元のスヌーズ項目が
- * 復帰するのみで <b>新規カードを生まない</b>（自己増殖の防止）。</p>
+ * <h2>送り方（ソース別）</h2>
+ * <ul>
+ *   <li><b>NOTIFICATION</b>（CMP-261231-2120）: 元の通知の行を、通知ドメインの窓口
+ *       {@link NotificationSnoozeService#redeliverIfUnread} で送り直す（元の題名・行き先。通知の行は増やさない）。
+ *       スヌーズ中に既読になった（用が済んだ）もの・行が無いものは、送らずに完了扱いにする。</li>
+ *   <li><b>それ以外</b>（TODO など通知の行を持たないソース）: 専用種別 {@link InboxNotificationTypes#INBOX_SNOOZE_REVIVAL}
+ *       の通知を {@link NotificationHelper#notify} で発行する（設計書 §5 の方針 2）。この種別は
+ *       {@code NotificationInboxAdapter.fetch} で <b>インボックス集約から除外</b>するため、ベル/通知一覧には催促として出るが、
+ *       受信箱には元のスヌーズ項目が復帰するのみで <b>新規カードを生まない</b>（自己増殖の防止）。</li>
+ * </ul>
+ *
+ * <h2>1 度だけ・打ち切らない</h2>
+ * <p>各行は送る前に {@link InboxItemStateRepository#claimRevival} で原子的に取り、取れた行だけを送る。成否に関わらず
+ * 再送しない（best-effort 1 回）。取った行は次の取得に出ないので、対象が無くなるまで繰り返し読む。1 件も取れない回が
+ * あれば止める（書き込みに失敗し続ける行で回り続けない。残りは次の 5 分後）。</p>
  *
  * <h2>スケジュール</h2>
  * <ul>
@@ -47,14 +54,14 @@ import java.util.Map;
  * </ul>
  *
  * <p>{@code @Transactional} は付けない（push は best-effort の外部 I/O を含み、トランザクション内で
- * 長時間ロックを保持しないため）。各行の stamp は {@code save} の自動コミットに委ねる。</p>
+ * 長時間ロックを保持しないため）。各行の取得は {@code claimRevival} 自身の短いトランザクションで確定する。</p>
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class InboxSnoozeRevivalBatchService {
 
-    /** 1 回の実行で処理する最大件数（暴走防止）。次回 5 分後に残りを拾う。 */
+    /** 1 度に読む件数（メモリの上限）。対象が無くなるまで繰り返し読む。 */
     private static final int BATCH_LIMIT = 500;
 
     /** 復帰 push のタイトル（ロケール鍵。日本語はフォールバック用デフォルト値）。 */
@@ -77,6 +84,7 @@ public class InboxSnoozeRevivalBatchService {
 
     private final InboxItemStateRepository itemStateRepository;
     private final NotificationHelper notificationHelper;
+    private final NotificationSnoozeService notificationSnoozeService;
     private final MessageSource messageSource;
     private final UserLocaleCache userLocaleCache;
 
@@ -90,54 +98,85 @@ public class InboxSnoozeRevivalBatchService {
     @SchedulerLock(name = "inboxSnoozeRevivalBatch", lockAtMostFor = "PT15M", lockAtLeastFor = "PT10S")
     public void run() {
         LocalDateTime now = LocalDateTime.now();
-        List<InboxItemStateEntity> due =
-                itemStateRepository.findDueForRevival(now, PageRequest.of(0, BATCH_LIMIT));
-        if (due.isEmpty()) {
-            return;
+        int claimed = 0;
+        int sent = 0;
+        while (true) {
+            List<InboxItemStateEntity> due =
+                    itemStateRepository.findDueForRevival(now, PageRequest.of(0, BATCH_LIMIT));
+            Map<Long, String> locales = resolveLocales(due);
+            int claimedInRound = 0;
+            for (InboxItemStateEntity row : due) {
+                if (!claim(row, now)) {
+                    continue;
+                }
+                claimedInRound++;
+                if (deliver(row, locales)) {
+                    sent++;
+                }
+            }
+            claimed += claimedInRound;
+            if (due.size() < BATCH_LIMIT || claimedInRound == 0) {
+                break;
+            }
         }
-        log.info("[InboxSnoozeRevivalBatch] 復帰 push 対象: {}件", due.size());
+        if (claimed > 0) {
+            log.info("[InboxSnoozeRevivalBatch] 完了: 送信={}/{}件", sent, claimed);
+        }
+    }
 
-        // Issue #2715 CMP-055 ロットC-6: 受信者ごとに locale が異なるため、ループの外で一括解決する（N+1 防止）。
-        // Codex 検分是正（PR #2873）: バルク取得自体を try で隔離し、失敗時は既定 locale ("ja") で継続する。
-        Map<Long, String> locales;
+    /** 送る権利を取る。書き込みに失敗した行は送らずに残し、他の行を続ける（次回また対象になる）。 */
+    private boolean claim(InboxItemStateEntity row, LocalDateTime now) {
         try {
-            locales = userLocaleCache.getLocales(
-                    due.stream().map(InboxItemStateEntity::getUserId).toList());
+            return itemStateRepository.claimRevival(row.getId(), row.getUserId(), now) == 1;
+        } catch (RuntimeException ex) {
+            log.error("[InboxSnoozeRevivalBatch] 復帰 push の確保に失敗: userId={}, sourceType={}, sourceId={}",
+                    row.getUserId(), row.getSourceType(), row.getSourceId(), ex);
+            return false;
+        }
+    }
+
+    private boolean deliver(InboxItemStateEntity row, Map<Long, String> locales) {
+        try {
+            if (row.getSourceType() == InboxSourceType.NOTIFICATION) {
+                return notificationSnoozeService.redeliverIfUnread(row.getUserId(), row.getSourceId());
+            }
+            Locale locale = Locale.forLanguageTag(locales.getOrDefault(row.getUserId(), "ja"));
+            // 専用種別で push（通知行は作るが、インボックス受信箱からは除外される）。
+            notificationHelper.notify(
+                    row.getUserId(),
+                    InboxNotificationTypes.INBOX_SNOOZE_REVIVAL,
+                    messageSource.getMessage(PUSH_TITLE_KEY, null, PUSH_TITLE_DEFAULT, locale),
+                    messageSource.getMessage(PUSH_BODY_KEY, null, PUSH_BODY_DEFAULT, locale),
+                    PUSH_SOURCE_TYPE,
+                    null,                              // sourceId: 集約行を生まないため持たない
+                    NotificationScopeType.PERSONAL,
+                    null,                              // scopeId: 個人スコープ
+                    ACTION_URL,
+                    null);                             // actorId: システムトリガー
+            return true;
+        } catch (RuntimeException ex) {
+            // 症状を隠さない: 失敗した事実は必ずログに残す。送る前に確保済みなので再試行しない（best-effort 1 回）。
+            // 恒久失敗のサブスク失効掃除は WebPushService の 410/404 deleteByEndpoint に委譲する。
+            log.error("[InboxSnoozeRevivalBatch] 復帰 push 失敗(best-effort・再試行しない): "
+                            + "userId={}, sourceType={}, sourceId={}",
+                    row.getUserId(), row.getSourceType(), row.getSourceId(), ex);
+            return false;
+        }
+    }
+
+    /** 総称文で知らせる行（通知以外のソース）の受信者の locale を一括解決する（N+1 防止。失敗時は既定 locale で継続）。 */
+    private Map<Long, String> resolveLocales(List<InboxItemStateEntity> due) {
+        List<Long> userIds = due.stream()
+                .filter(row -> row.getSourceType() != InboxSourceType.NOTIFICATION)
+                .map(InboxItemStateEntity::getUserId).toList();
+        if (userIds.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            return userLocaleCache.getLocales(userIds);
         } catch (Exception e) {
             log.warn("locale 一括解決に失敗（既定 locale で継続）: error={}", e.getMessage());
-            locales = Map.of();
+            return Map.of();
         }
-
-        int sent = 0;
-        for (InboxItemStateEntity row : due) {
-            try {
-                Locale locale = Locale.forLanguageTag(locales.getOrDefault(row.getUserId(), "ja"));
-                // 専用種別で push（通知行は作るが、インボックス受信箱からは除外される）。
-                notificationHelper.notify(
-                        row.getUserId(),
-                        InboxNotificationTypes.INBOX_SNOOZE_REVIVAL,
-                        messageSource.getMessage(PUSH_TITLE_KEY, null, PUSH_TITLE_DEFAULT, locale),
-                        messageSource.getMessage(PUSH_BODY_KEY, null, PUSH_BODY_DEFAULT, locale),
-                        PUSH_SOURCE_TYPE,
-                        null,                              // sourceId: 集約行を生まないため持たない
-                        NotificationScopeType.PERSONAL,
-                        null,                              // scopeId: 個人スコープ
-                        ACTION_URL,
-                        null);                             // actorId: システムトリガー
-                sent++;
-            } catch (RuntimeException ex) {
-                // 症状を隠さない: 失敗した事実は必ずログに残す。ただし stamp は下で無条件に刻むため
-                // 失敗しても再試行しない（best-effort 1 回）。恒久失敗のサブスク失効掃除は
-                // WebPushService の 410/404 deleteByEndpoint に委譲する（DLQ/リトライ上限は設けない）。
-                log.error("[InboxSnoozeRevivalBatch] 復帰 push 失敗(best-effort・再試行しない): "
-                                + "userId={}, sourceType={}, sourceId={}",
-                        row.getUserId(), row.getSourceType(), row.getSourceId(), ex);
-            }
-            // 成否に関わらず一度きり: stamp して次回バッチで再送しない（無限再試行の根絶＝上限1回・冪等）。
-            // 恒久失敗のサブスク掃除は WebPushService の 410/404 失効掃除に委譲済み。
-            row.setSnoozeNotifiedAt(now);
-            itemStateRepository.save(row);
-        }
-        log.info("[InboxSnoozeRevivalBatch] 完了: 送信={}/{}件", sent, due.size());
     }
 }

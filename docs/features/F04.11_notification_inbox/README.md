@@ -6,7 +6,7 @@
 > **モジュール種別**: デフォルト機能（個人ダッシュボードの通知集約 UX）
 > **関連ドキュメント**:
 > - [F02.2_dashboard.md](../F02.2_dashboard.md) — マイダッシュボード（通知系ウィジェットの母体・本機能はその受け皿）
-> - [F04.3_push_notification.md](../F04.3_push_notification.md) — 通知基盤（`notifications` テーブル・`snoozed_until`・既読追跡を流用）
+> - [F04.3_push_notification.md](../F04.3_push_notification.md) — 通知基盤（`notifications` テーブル・既読追跡を流用）
 > - [F04.9_confirmable_notification.md](../F04.9_confirmable_notification.md) — 確認通知（per-user 受信者ステート機。インボックスのソースの一つ）
 > - [F15.2_team_folder.md](../F15.2_team_folder.md) / [F15.3_scope_folder_integration.md](../F15.3_scope_folder_integration.md) — スコープフォルダ（ラベル/色/アイコン/未分類フォルダの設計手本）
 > - [F02.9_favorites_widget.md](../F02.9_favorites_widget.md) — お気に入り（ポリモーフィック per-user 表 `UserFavoriteEntity` の手本）
@@ -26,7 +26,7 @@
 ### 1.1 背景
 
 - 現状、通知系ウィジェット（`WidgetNotices` / `WidgetPersonalTodo` / `WidgetTodoCountdown` / `WidgetUnreadThreads` / `WidgetTeamAnnouncements` / `WidgetOrgAnnouncements`）はダッシュボード上に並列配置され、横断的な「未対応の山」を一覧・退避する手段がない。
-- `notifications` テーブルには `snoozed_until` カラムが既に存在するが、**フロントに UI が露出しておらず、かつフロント/バックエンドの DTO が不整合で現状疎通していない**（§後述・[03_business_logic.md](./03_business_logic.md) §6）。スヌーズ機能の「正しい開通」も本機能のスコープに含む。
+- 通知一覧のスヌーズも本機能の `inbox_item_states` に一本化した（CMP-261231-2120・[03_business_logic.md](./03_business_logic.md) §6）。`notifications.snoozed_until` は使わない旧列。
 - 「フォルダで仕分けたい」要望は F15.2/F15.3 のスコープフォルダ（チーム/組織の分類）と概念が近いが、対象が異なる（あちらは所属スコープの分類、本機能は通知 1 件単位の仕分け）。
 
 ### 1.2 目的 / コンセプト
@@ -97,7 +97,7 @@
 | 機能 | 関係 |
 |------|------|
 | F02.2 マイダッシュボード | **母体**。インボックスは通知系ウィジェットの「受け皿」。`WidgetInbox` を新設し既存通知ウィジェットの遷移先を `/inbox` に集約（[F02.2 追記](../F02.2_dashboard.md)） |
-| F04.3 プッシュ通知 | `notifications` テーブル・`snoozed_until`・既読 API を**読み取り/流用**。スヌーズ DTO 不整合の是正も本機能で実施 |
+| F04.3 プッシュ通知 | `notifications` テーブル・既読 API を**読み取り/流用**。スヌーズは本機能に一本化（通知一覧・件数からも隠れる） |
 | F04.9 確認通知 | `confirmable_notification_recipients` をソースとして集約。確認操作自体は F04.9 の API へ誘導（§後述・二重持ち回避） |
 | F15.2/F15.3 スコープフォルダ | ラベルの設計手本（color/icon/sort_order/上限/未分類）。テーブルは別（通知用ラベルを新設） |
 | F02.9 お気に入り / F02.5 アクションメモ | オーバーレイ表・ラベル表の**実装手本**（ポリモーフィック per-user 表・タグ多対多） |

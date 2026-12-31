@@ -86,6 +86,9 @@ class InboxControllerTest {
     private InboxTriageService triageService;
 
     @MockitoBean
+    private com.mannschaft.app.inbox.service.InboxSnoozeService snoozeService;
+
+    @MockitoBean
     private InboxLabelService labelService;
 
     @MockitoBean
@@ -251,7 +254,7 @@ class InboxControllerTest {
         @Test
         @DisplayName("正常系: 未来時刻 → 200・更新後 InboxItem が返る")
         void snooze_200() throws Exception {
-            given(triageService.snooze(eq(USER_ID), eq(InboxSourceType.NOTIFICATION), eq(123L), any()))
+            given(snoozeService.snooze(eq(USER_ID), eq(InboxSourceType.NOTIFICATION), eq(123L), any()))
                     .willReturn(sampleItem());
 
             String body = objectMapper.writeValueAsString(Map.of(
@@ -298,7 +301,7 @@ class InboxControllerTest {
         @Test
         @DisplayName("異常系: サービスが INBOX_SOURCE_NOT_FOUND → 404")
         void snooze_sourceNotFound_404() throws Exception {
-            given(triageService.snooze(eq(USER_ID), any(), any(), any()))
+            given(snoozeService.snooze(eq(USER_ID), any(), any(), any()))
                     .willThrow(new BusinessException(InboxErrorCode.INBOX_SOURCE_NOT_FOUND));
 
             String body = objectMapper.writeValueAsString(Map.of(

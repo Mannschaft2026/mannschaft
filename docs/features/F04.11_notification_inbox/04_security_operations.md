@@ -89,7 +89,7 @@
 - **境界付きウィンドウページング（Phase 3 ③ 実装済み・方針更新）**: 各ソースを `Pageable` で `window = (page+1)*size + 安全マージン` 件まで取得し（無制限 fetch を根絶）、**完全全順序**（priority → occurredAt → sourceType名 → sourceId）でマージ・スライスする。これにより**決定的（重複なし・load-more 連続）**なページングを行う。取りこぼし保証は**ソースの fetch 順がグローバル順と整合するかで分かれる**: **NOTIFICATION（priority 第一クエリ）・MENTION（一律 HIGH）・TODO_DUE（due_date 昇順 ↔ priority 降順）は取りこぼしなし**。**ANNOUNCEMENT・CONFIRMABLE は取得順が priority と独立（pinned/created_at・親 created_at＋時刻依存 24h 昇格）のため、稀な偏在で高 priority・低時刻の項目が後ページに送られうる**（pinned/保留件数は小さく実害限定。ANNOUNCEMENT は共有 `findByScope` を壊さないため据え置き。[03](./03_business_logic.md) §4.1 に保証レベルと限界を正直に明記）。複合キーセットカーソルは 5 ソースの順序キー混在で境界バグ温床になり FE レスポンス契約も壊すため採らない。旧方針（ソース毎ハードリミット＋深いページ取りこぼし許容）から置換した。
 - **並列化余地**: アダプタ呼び出しは将来 `CompletableFuture`/仮想スレッドで並列化可（`DashboardService` の構想に準拠）。MVP は直列で十分。
 - **cleanup バッチとの非干渉**: `NotificationCleanupBatchService`（`notifications` を既読 90 日で物理削除）は B 案では**無関係**（オーバーレイは別表）。ただしソースが消えた際の孤児オーバーレイ行は残存しうる → 任意の掃除バッチを Phase 3 候補とする（残っても一覧時に脱落するため実害なし）。
-- **スヌーズ復帰 push はベストエフォート 1 回**: `InboxSnoozeRevivalBatchService`（5 分毎）は復帰期限到来行へ push を **1 度だけ**試行し、**成否に関わらず** `snooze_notified_at` を刻んで再送しない（上限 1 回・冪等）。push 失敗は `log.error` に残すのみ（症状を隠さない）。**DLQ・リトライ上限列は設けない**: 送信先が無効（HTTP 410/404）な Web Push サブスクの失効掃除は `WebPushService.deleteByEndpoint` に委譲し、429/5xx は同サービスが `MAX_RETRY_COUNT` まで内部リトライしてから諦める。これにより旧仕様の「失敗行を 5 分毎に無限再試行する」挙動を根絶した（[03](./03_business_logic.md) §5.1）。
+- **スヌーズ復帰 push はベストエフォート 1 回**: `InboxSnoozeRevivalBatchService`（5 分毎）は復帰期限到来行へ push を **1 度だけ**試行し、送る前に `snooze_notified_at` を刻んで再送しない（上限 1 回・冪等）。push 失敗は `log.error` に残すのみ（症状を隠さない）。**DLQ・リトライ上限列は設けない**: 送信先が無効（HTTP 410/404）な Web Push サブスクの失効掃除は `WebPushService.deleteByEndpoint` に委譲し、429/5xx は同サービスが `MAX_RETRY_COUNT` まで内部リトライしてから諦める。これにより旧仕様の「失敗行を 5 分毎に無限再試行する」挙動を根絶した（[03](./03_business_logic.md) §5.1）。
 
 ---
 
@@ -107,7 +107,7 @@
 |----|-----------|
 | 単体（normalizer）| priority 正規化（5 ソース×各値・TODO 期限の境界：超過/当日/3 日内/対象外・confirmable 締切 24h 昇格）|
 | 単体（triage）| snooze upsert / 過去時刻拒否 / unsnooze・unarchive で両 NULL→物理削除 / ラベル上限（20・10）/ 同名重複 |
-| 単体（マージ）| ARCHIVED>SNOOZED>READ>UNREAD の優先順位 / オーバーレイ優先・notifications フォールバック |
+| 単体（マージ）| ARCHIVED>SNOOZED>READ>UNREAD の優先順位 / オーバーレイの値だけで判定 |
 | 統合（集約）| 5 アダプタ各々の取得・本人外通知の除外（IDOR）/ N+1 が発生しない（クエリ数アサート）/ state・priority・sourceType・label フィルタ |
 | 統合（認可）| 他人の `source_id` への snooze/archive/label が `INBOX_SOURCE_NOT_FOUND` / 他人ラベル操作が `INBOX_LABEL_NOT_FOUND` |
 | 統合（GDPR）| `UserAnonymizedEvent` で 3 表が即時削除される |
@@ -120,7 +120,7 @@
 設計中に検討した論点。**すべて本フェーズで解決済み**（取り消し線）。本フェーズに残す未解決事項は**ゼロ**。
 
 - ~~A 案/B 案どちらを採るか~~ → **解決**: B 案採用（[README](./README.md) §4 比較表・判断記録）。
-- ~~既存スヌーズのフロント/バックエンド DTO 不整合~~ → **解決**: `snoozedUntil` 統一・既存ベル UI も同 DTO に是正（[03](./03_business_logic.md) §6）。MVP スコープに明記。
+- ~~既存スヌーズのフロント/バックエンド DTO 不整合~~ → **解決**: 通知一覧のスヌーズを受信箱の API・状態に一本化（CMP-261231-2120。[03](./03_business_logic.md) §6）。MVP スコープに明記。
 - ~~cleanup バッチがアーカイブを誤削除するリスク~~ → **解決**: B 案はオーバーレイ別表で `notifications` 行を触らないため**発生しない**（§5）。A 案固有リスクとして比較表に記録。
 - ~~confirmable の確認状態とインボックス状態の二重持ち~~ → **解決**: archive/snooze は確認状態と独立、確認は F04.9 API へ誘導と UX で明示（[03](./03_business_logic.md) §7）。
 - ~~F22.1「要対応」ウィジェットとの重複~~ → **解決**: 棲み分け定義（個人受け皿 vs スコープ別抽出。[README](./README.md) §7）。データ重複なし。

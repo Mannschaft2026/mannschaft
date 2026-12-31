@@ -32,8 +32,7 @@ public enum NotificationErrorCode implements ErrorCode {
     /** 通知は未読状態 */
     ALREADY_UNREAD("NOTIFICATION_007", "通知は既に未読です", Severity.INFO),
 
-    /** スヌーズ日時が過去 */
-    INVALID_SNOOZE_TIME("NOTIFICATION_008", "スヌーズ日時は未来である必要があります", Severity.WARN),
+    // NOTIFICATION_008（スヌーズ日時が過去）は欠番。スヌーズは受信箱に一本化した（CMP-261231-2120。INBOX_INVALID_SNOOZE_TIME）
 
     /** 通知種別設定リクエストが不正（未知の種別・条件付き必須欠落） */
     INVALID_TYPE_PREFERENCE("NOTIFICATION_009", "通知種別設定のリクエストが不正です", Severity.WARN),

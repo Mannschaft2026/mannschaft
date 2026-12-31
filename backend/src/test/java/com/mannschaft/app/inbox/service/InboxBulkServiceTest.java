@@ -5,6 +5,7 @@ import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.inbox.InboxSourceType;
 import com.mannschaft.app.inbox.dto.BulkInboxRequest;
 import com.mannschaft.app.inbox.dto.BulkResultResponse;
+import com.mannschaft.app.inbox.dto.InboxItemRef;
 import com.mannschaft.app.inbox.dto.TriageTargetRequest;
 import com.mannschaft.app.inbox.error.InboxErrorCode;
 import org.junit.jupiter.api.DisplayName;
@@ -46,6 +47,12 @@ class InboxBulkServiceTest {
 
     @Mock
     private InboxTriageService triageService;
+
+    @Mock
+    private InboxSnoozeService snoozeService;
+
+    @Mock
+    private InboxAggregationService aggregationService;
 
     @Mock
     private InboxLabelService labelService;
@@ -123,7 +130,27 @@ class InboxBulkServiceTest {
 
             service.bulk(USER_ID, req);
 
-            verify(triageService).snooze(USER_ID, InboxSourceType.NOTIFICATION, 1L, until);
+            verify(snoozeService).snooze(USER_ID, new InboxItemRef(InboxSourceType.NOTIFICATION, 1L), List.of(), until);
+        }
+
+        @Test
+        @DisplayName("CMP-261231-2120: 同じカードの相手は先の 1 件で一緒にスヌーズし、処理済みに数えてやり直さない（索引は 1 回だけ作る）")
+        void groupMembersAreSnoozedOnce() {
+            OffsetDateTime until = OffsetDateTime.now(ZoneOffset.ofHours(9)).plusHours(3);
+            InboxItemRef first = new InboxItemRef(InboxSourceType.CONFIRMABLE, 9L);
+            InboxItemRef second = new InboxItemRef(InboxSourceType.NOTIFICATION, 1L);
+            given(aggregationService.companionsOf(any(), any(), eq(first))).willReturn(List.of(second));
+            BulkInboxRequest req = new BulkInboxRequest(
+                    BulkInboxRequest.BulkAction.SNOOZE,
+                    List.of(target(InboxSourceType.CONFIRMABLE, 9L), target(InboxSourceType.NOTIFICATION, 1L)),
+                    until, null);
+
+            BulkResultResponse result = service.bulk(USER_ID, req);
+
+            assertThat(result.getProcessed()).isEqualTo(2);
+            verify(aggregationService, times(1)).buildFoldIndex(USER_ID);
+            verify(snoozeService, times(1)).snooze(USER_ID, first, List.of(second), until);
+            verify(snoozeService, times(0)).snooze(eq(USER_ID), eq(second), any(), any());
         }
 
         @Test
@@ -139,7 +166,7 @@ class InboxBulkServiceTest {
                     .extracting("errorCode")
                     .isEqualTo(CommonErrorCode.COMMON_001);
 
-            verify(triageService, times(0)).snooze(any(), any(), any(), any());
+            verify(snoozeService, times(0)).snooze(any(), any(InboxItemRef.class), any(), any());
         }
     }
 

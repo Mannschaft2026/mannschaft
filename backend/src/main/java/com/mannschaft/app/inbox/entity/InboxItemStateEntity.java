@@ -63,6 +63,9 @@ public class InboxItemStateEntity extends UuidV7Entity {
      * （{@code InboxSnoozeRevivalBatchService}）が push（WebSocket＋Web Push）を
      * <b>1 度だけ</b>送り、その時刻を刻む（冪等の根拠）。再スヌーズ
      * （{@code snoozed_until} 更新）時は NULL に戻し、再度の復帰通知を許可する。</p>
+     *
+     * <p>同じカードに畳まれる相手として一緒にスヌーズした行には、スヌーズした時点で刻む（CMP-261231-2120。
+     * 知らせるのはカードにつき 1 件だけ）。</p>
      */
     @Column(name = "snooze_notified_at")
     private LocalDateTime snoozeNotifiedAt;

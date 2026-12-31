@@ -33,7 +33,6 @@ ZONE_LITERAL|com.mannschaft.app.incident.service.IncidentSlaBatchService|1
 ZONE_LITERAL|com.mannschaft.app.incident.service.MaintenanceScheduleService|1
 ZONE_LITERAL|com.mannschaft.app.membership.service.MembershipStatsQueryService|1
 ZONE_LITERAL|com.mannschaft.app.notification.confirmable.dto.ConfirmableNotificationCreateRequest|1
-ZONE_LITERAL|com.mannschaft.app.notification.service.NotificationService|1
 ZONE_LITERAL|com.mannschaft.app.onboarding.service.OnboardingReminderBatchService|1
 ZONE_LITERAL|com.mannschaft.app.quickmemo.service.QuickMemoReminderBatchService|1
 ZONE_LITERAL|com.mannschaft.app.quickmemo.service.QuickMemoService|1

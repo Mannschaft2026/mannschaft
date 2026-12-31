@@ -1,5 +1,8 @@
 package com.mannschaft.app.inbox.service;
 
+import org.mockito.ArgumentCaptor;
+import java.util.List;
+import com.mannschaft.app.inbox.dto.InboxItemRef;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.inbox.InboxSourceType;
 import com.mannschaft.app.inbox.entity.InboxItemStateEntity;
@@ -24,6 +27,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -97,7 +101,7 @@ class InboxTriageServiceTest {
         void pastTime_throwsInvalidSnoozeTime() {
             OffsetDateTime past = OffsetDateTime.now(JST).minusHours(1);
 
-            assertThatThrownBy(() -> triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, past))
+            assertThatThrownBy(() -> triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, List.of(), past))
                     .isInstanceOf(BusinessException.class)
                     .extracting("errorCode")
                     .isEqualTo(InboxErrorCode.INBOX_INVALID_SNOOZE_TIME);
@@ -114,7 +118,7 @@ class InboxTriageServiceTest {
             given(visibilityChecker.isVisibleTo(USER_ID, SOURCE_TYPE, SOURCE_ID)).willReturn(true);
             given(itemStateRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
-            triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, future);
+            triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, List.of(), future);
 
             verify(itemStateRepository).save(any(InboxItemStateEntity.class));
         }
@@ -128,7 +132,7 @@ class InboxTriageServiceTest {
                     .willReturn(Optional.of(row));
             given(itemStateRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
-            triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, future);
+            triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, List.of(), future);
 
             verify(itemStateRepository).save(row);
         }
@@ -150,7 +154,7 @@ class InboxTriageServiceTest {
                     .willReturn(Optional.of(row));
             given(itemStateRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
-            triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, utcInput);
+            triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, List.of(), utcInput);
 
             assertThat(row.getSnoozedUntil()).isEqualTo(expectedJst);
         }
@@ -167,11 +171,68 @@ class InboxTriageServiceTest {
                     .willReturn(Optional.of(row));
             given(itemStateRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
-            triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, future);
+            triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID, List.of(), future);
 
             assertThat(row.getSnoozeNotifiedAt()).isNull();
             assertThat(row.getSnoozedUntil()).isEqualTo(expectedJst);
             verify(itemStateRepository).save(row);
+        }
+
+        @Test
+        @DisplayName("CMP-261231-2120: 畳まれる相手も同じ時刻まで隠し、知らせるのは対象の通知だけ（相手は送信済みを刻む・保管済みは触らない）")
+        void companions_areSnoozedButOnlyTargetNotifies() {
+            InboxItemStateEntity row = existing(null, null);
+            InboxItemStateEntity archived = existing(null, LocalDateTime.now().minusDays(1));
+            archived.setSourceId(77L);
+            stubCompanions(row, List.of(archived));
+
+            InboxTriageService.SnoozeResult result = triageService.snooze(USER_ID, SOURCE_TYPE, SOURCE_ID,
+                    List.of(new InboxItemRef(InboxSourceType.CONFIRMABLE, 9L), new InboxItemRef(SOURCE_TYPE, 77L)),
+                    OffsetDateTime.now(JST).plusHours(3));
+
+            assertThat(result.notifier()).isEqualTo(new InboxItemRef(SOURCE_TYPE, SOURCE_ID));
+            assertThat(row.getSnoozeNotifiedAt()).isNull();
+            assertThat(archived.getSnoozedUntil()).isNull();
+            assertThat(savedCompanions()).singleElement().satisfies(companion -> {
+                assertThat(companion.getSourceType()).isEqualTo(InboxSourceType.CONFIRMABLE);
+                assertThat(companion.getSourceId()).isEqualTo(9L);
+                assertThat(companion.getUserId()).isEqualTo(USER_ID);
+                assertThat(companion.getSnoozedUntil()).isEqualTo(row.getSnoozedUntil());
+                assertThat(companion.getSnoozeNotifiedAt()).isNotNull();
+            });
+        }
+
+        @Test
+        @DisplayName("CMP-261231-2120: 通知でない項目（確認通知の受信者行）をスヌーズしたら、相手の通知が知らせる")
+        void nonNotificationTarget_letsNotificationCompanionNotify() {
+            InboxItemStateEntity row = existing(null, null);
+            row.setSourceType(InboxSourceType.CONFIRMABLE);
+            stubCompanions(row, List.of());
+
+            InboxTriageService.SnoozeResult result = triageService.snooze(USER_ID, InboxSourceType.CONFIRMABLE,
+                    SOURCE_ID, List.of(new InboxItemRef(SOURCE_TYPE, 5L), new InboxItemRef(SOURCE_TYPE, 6L)),
+                    OffsetDateTime.now(JST).plusHours(3));
+
+            assertThat(result.notifier()).isEqualTo(new InboxItemRef(SOURCE_TYPE, 5L));
+            assertThat(row.getSnoozeNotifiedAt()).isNotNull();
+            assertThat(savedCompanions()).filteredOn(c -> c.getSnoozeNotifiedAt() == null)
+                    .singleElement().satisfies(c -> assertThat(c.getSourceId()).isEqualTo(5L));
+        }
+
+        private void stubCompanions(InboxItemStateEntity target, List<InboxItemStateEntity> existingCompanions) {
+            given(itemStateRepository.findByUserIdAndSourceTypeAndSourceId(any(), any(), any()))
+                    .willReturn(Optional.of(target));
+            given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(eq(USER_ID), any(), any()))
+                    .willAnswer(inv -> existingCompanions.stream()
+                            .filter(e -> e.getSourceType() == inv.getArgument(1)).toList());
+            given(itemStateRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+        }
+
+        @SuppressWarnings("unchecked")
+        private List<InboxItemStateEntity> savedCompanions() {
+            ArgumentCaptor<List<InboxItemStateEntity>> captor = ArgumentCaptor.forClass(List.class);
+            verify(itemStateRepository).saveAll(captor.capture());
+            return captor.getValue();
         }
     }
 
@@ -272,7 +333,7 @@ class InboxTriageServiceTest {
             given(visibilityChecker.isVisibleTo(USER_ID, SOURCE_TYPE, 999L)).willReturn(false);
 
             assertThatThrownBy(() -> triageService.snooze(
-                    USER_ID, SOURCE_TYPE, 999L, OffsetDateTime.now(JST).plusHours(1)))
+                    USER_ID, SOURCE_TYPE, 999L, List.of(), OffsetDateTime.now(JST).plusHours(1)))
                     .isInstanceOf(BusinessException.class)
                     .extracting("errorCode")
                     .isEqualTo(InboxErrorCode.INBOX_SOURCE_NOT_FOUND);

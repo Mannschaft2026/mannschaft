@@ -5,7 +5,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -68,25 +67,6 @@ class NotificationEntityTest {
             // Then
             assertThat(notification.getIsRead()).isFalse();
             assertThat(notification.getReadAt()).isNull();
-        }
-    }
-
-    @Nested
-    @DisplayName("snooze")
-    class Snooze {
-
-        @Test
-        @DisplayName("snooze_スヌーズ設定_snoozedUntilが設定される")
-        void snooze_スヌーズ設定_snoozedUntilが設定される() {
-            // Given
-            NotificationEntity notification = createNotification();
-            LocalDateTime until = LocalDateTime.now().plusHours(2);
-
-            // When
-            notification.snooze(until);
-
-            // Then
-            assertThat(notification.getSnoozedUntil()).isEqualTo(until);
         }
     }
 
