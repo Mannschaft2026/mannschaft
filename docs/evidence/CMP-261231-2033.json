@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261231-2033",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 7060,
+    "sha": "2f528ebc342bebe3fb3260179e166aba47634a48"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "送信前検査の未導入を診断し、独自フックを上書きせずに導入できる。",
+      "tests": [
+        {
+          "name": "送信時点で8件の軽量検査失敗を再現。隔離cloneで両フック導入後、この実行の破損台帳を使ったローカルpushを拒否し、送信先に枝がないことを確認。各送信元のフック設定は不明。",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52785884638"
+        },
+        {
+          "name": "未導入・実行権限・独自フック・リンク・共有先の保護を確認。",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/2f528ebc342bebe3fb3260179e166aba47634a48/scripts/harness-doctor.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "検査を削らず、キューの通常成功時に重なる監視だけを抑える。",
+      "tests": [
+        {
+          "name": "通常成功時のworkflow_run経由の監視候補を8件から2件に限定。削除・失敗・定期・手動の経路を確認。標準ランナー維持、実時間の短縮量は未確定。",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/2f528ebc342bebe3fb3260179e166aba47634a48/scripts/merge-queue-sweep.test.mjs"
+        },
+        {
+          "name": "統合後のNode試験129件・実Git試験3件・actionlintと差分検査に合格。",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7060/files"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52986241137
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7060"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "開発用診断・GitHub Actionsの運用変更で画面やアプリの変更がない。"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "利用者向け操作の変更はなく、送信時の動作は隔離Git環境で確認した。"
+    }
+  },
+  "regressions": []
+}
