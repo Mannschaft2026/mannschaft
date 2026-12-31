@@ -13,7 +13,15 @@ const URL_ISSUED = 'https://example.com/blog/preview/abcDEF123_-abcDEF123_-abcDE
 const wrappers: VueWrapper[] = []
 
 async function mountPanel(status: string) {
-  const wrapper = await mountSuspended(BlogPreviewLinkPanel, { props: { postId: 7, status } })
+  // 編集画面と同じく、送信処理は親が渡す（ここでは直列化せず実際の API 関数をそのまま呼ぶ）
+  const { createPreviewToken, deletePreviewToken } = useBlogApi()
+  const wrapper = await mountSuspended(BlogPreviewLinkPanel, {
+    props: {
+      status,
+      submitIssue: () => createPreviewToken(7),
+      submitRevoke: () => deletePreviewToken(7),
+    },
+  })
   wrappers.push(wrapper)
   await flushPromises()
   return wrapper

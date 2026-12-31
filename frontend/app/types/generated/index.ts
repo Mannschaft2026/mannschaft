@@ -74998,6 +74998,8 @@ export interface components {
             postId?: number;
             previewToken?: string;
             previewUrl?: string;
+            /** Format: int32 */
+            version?: number;
         };
         BlogMediaUploadUrlRequest: {
             /** Format: int64 */
@@ -91902,6 +91904,15 @@ export interface components {
             id?: string;
             state?: string;
             /** Format: int64 */
+            version?: number;
+        };
+        ApiResponseBlogPreviewTokenRevokeResponse: {
+            data?: components["schemas"]["BlogPreviewTokenRevokeResponse"];
+        };
+        BlogPreviewTokenRevokeResponse: {
+            /** Format: int64 */
+            postId?: number;
+            /** Format: int32 */
             version?: number;
         };
         RemoveParticipantsRequest: {
@@ -147322,12 +147333,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 無効化成功 */
-            204: {
+            /** @description 無効化成功（加算後の version を返す） */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogPreviewTokenRevokeResponse"];
+                };
             };
         };
     };

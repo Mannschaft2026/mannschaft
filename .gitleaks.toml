@@ -1016,3 +1016,16 @@ paths = [
 regexes = [
   '''^BTBZMqHH6r4Tts7J_aSIgg$''',
 ]
+
+# CMP-261014-1428: CI 観測の試験が、[ci-ctx] ログ行の構成キー（12桁の16進）にダミー値を使い、
+# generic-api-key に当たる。commit 2f5a2832 が履歴に残るため、当該path＋当該行の AND で許可する。
+[[allowlists]]
+description = "CMP-261014-1428: ci-ctx ログ形式の試験用ダミーキー（秘密値ではない）"
+condition = "AND"
+regexTarget = "line"
+paths = [
+  '''^backend/scripts/test_run_ci_observability_patterns\.py$''',
+]
+regexes = [
+  '''^\n?\s*f"2026-12-30T01:00:0\{i\}\.0Z \{stamp\(i\)\} \[ci-ctx\] jvm=7 seq=\{i\} class=x\.C\{i\} key=0123456789ab "$''',
+]
