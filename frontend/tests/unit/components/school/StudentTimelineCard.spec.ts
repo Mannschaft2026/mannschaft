@@ -17,7 +17,7 @@ describe('StudentTimelineCard の本人タイムライン契約（CMP-261001-063
   it('対象日としてAPIの attendanceDate を表示する', async () => {
     const wrapper = await mountTimeline(realResponse)
 
-    expect(wrapper.text()).toContain('2026-10-01')
+    expect(wrapper.text()).toContain('10/01/2026')
   })
 
   it('日次情報を推測せず時限の状態・コメントを表示する', async () => {

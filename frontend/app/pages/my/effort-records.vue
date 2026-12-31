@@ -633,7 +633,7 @@ onMounted(async () => {
 
         <div v-if="periodKind !== 'custom'" class="mb-3 flex items-center gap-2">
           <Button icon="pi pi-chevron-left" :aria-label="t('effort.period.prev')" severity="secondary" outlined class="min-h-11 min-w-11" @click="periodOffset--" />
-          <span class="text-sm" data-testid="effort-range">{{ reviewRange?.dateFrom }} - {{ reviewRange?.dateTo }}</span>
+          <span class="text-sm" data-testid="effort-range">{{ formatNumericLocalDate(reviewRange?.dateFrom, locale) }} - {{ formatNumericLocalDate(reviewRange?.dateTo, locale) }}</span>
           <Button icon="pi pi-chevron-right" :aria-label="t('effort.period.next')" severity="secondary" outlined class="min-h-11 min-w-11" @click="periodOffset++" />
         </div>
         <div v-else class="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
