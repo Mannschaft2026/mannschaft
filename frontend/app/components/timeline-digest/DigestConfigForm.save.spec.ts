@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+import PrimeVue from 'primevue/config'
 import DigestConfigForm from '~/components/timeline-digest/DigestConfigForm.vue'
 
 const { getConfig, updateConfig, notifyError, notifySuccess } = vi.hoisted(() => ({
@@ -200,7 +201,14 @@ describe('CMP-261230-2247 自動生成設定の保存', () => {
     const w = await render()
     await save(w)
 
-    for (const key of ['scopeType', 'scopeId', 'scheduleType', 'timezone', 'digestStyle', 'isEnabled']) {
+    for (const key of [
+      'scopeType',
+      'scopeId',
+      'scheduleType',
+      'timezone',
+      'digestStyle',
+      'isEnabled',
+    ]) {
       expect(sent()[key], key).toBeDefined()
     }
     expect(sent().scheduleTime).toMatch(/^\d{2}:\d{2}(:\d{2})?$/)
@@ -324,7 +332,11 @@ describe('CMP-261230-2247 自動生成設定の保存', () => {
 
     await input(w, 'time', '08:30')
     await save(w)
-    expect(sent()).toMatchObject({ scheduleType: 'WEEKLY', scheduleDayOfWeek: 0, scheduleTime: '08:30' })
+    expect(sent()).toMatchObject({
+      scheduleType: 'WEEKLY',
+      scheduleDayOfWeek: 0,
+      scheduleTime: '08:30',
+    })
   })
 
   it('AC-14 時刻欄を触らなければ秒を保持し、編集したら HH:mm で送る', async () => {
@@ -387,6 +399,64 @@ describe('CMP-261230-2247 自動生成設定の保存', () => {
     expect(notifySuccess).toHaveBeenCalledOnce()
   })
 
+  it.each([
+    ['成功', () => Promise.resolve({ data: {} })],
+    ['失敗', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('保存中は全入力欄を操作不可にし、保存が%sで終わると戻す', async (_, finish) => {
+    let release!: () => void
+    updateConfig.mockReturnValue(
+      new Promise<void>((done) => {
+        release = done
+      }).then(finish),
+    )
+    const names = ['enabled', 'schedule-type', 'day-of-week', 'time', 'timezone', 'style']
+    const w = await render()
+    const disabled = () => names.map((name) => [name, w.get(id(name)).attributes('data-disabled')])
+
+    expect(disabled()).toEqual(names.map((name) => [name, 'false']))
+    await save(w)
+    expect(disabled()).toEqual(names.map((name) => [name, 'true']))
+    release()
+    await flushPromises()
+    expect(disabled()).toEqual(names.map((name) => [name, 'false']))
+  })
+
+  it('タイムゾーンは該当なしの検索をして閉じても、選択中の値を表示し検索語を残さない', async () => {
+    const others = Object.fromEntries(Object.entries(stubs).filter(([name]) => name !== 'Select'))
+    const w = mount(DigestConfigForm, {
+      props: { scopeType: 'TEAM', scopeId: 101 } as unknown as InstanceType<
+        typeof DigestConfigForm
+      >['$props'],
+      global: { mocks: { $t: (key: string) => key }, plugins: [PrimeVue], stubs: others },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const select = w
+      .findAllComponents({ name: 'Select' })
+      .find((c) => c.attributes('data-testid') === 'digest-config-timezone')!
+    const vm = select.vm as unknown as {
+      show: () => void
+      hide: () => void
+      onFilterChange: (event: unknown) => void
+      filterValue: string | null
+    }
+    const label = () => select.get('[role="combobox"]').text()
+    expect(label()).toBe('America/New_York')
+
+    vm.show()
+    await flushPromises()
+    vm.onFilterChange({ value: 'zzzz', target: { value: 'zzzz' } })
+    await flushPromises()
+    vm.hide()
+    // PrimeVue の hide は setTimeout で遅れて閉じる
+    await new Promise((done) => setTimeout(done, 10))
+    await flushPromises()
+
+    expect(vm.filterValue).toBeNull()
+    expect(label()).toBe('America/New_York')
+    w.unmount()
+  })
+
   it('AC-18 匿名メンバーチェックと cron 欄を表示しない', async () => {
     const w = await render()
     expect(w.findAllComponents({ name: 'Checkbox' })).toHaveLength(0)
@@ -422,7 +492,12 @@ describe('CMP-261230-2247 自動生成設定の保存', () => {
       'button_reload',
     ]
     expect(required.filter((k) => !keys.includes(k))).toEqual([])
-    for (const removed of ['label_include_anonymous', 'label_cron_expression', 'placeholder_cron', 'hint_cron']) {
+    for (const removed of [
+      'label_include_anonymous',
+      'label_cron_expression',
+      'placeholder_cron',
+      'hint_cron',
+    ]) {
       expect(keys).not.toContain(removed)
     }
   })

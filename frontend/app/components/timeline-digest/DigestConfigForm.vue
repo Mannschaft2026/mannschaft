@@ -146,7 +146,7 @@ onMounted(loadConfig)
             <ToggleSwitch
               input-id="digest-config-enabled"
               :model-value="isManual ? form.loadedIsEnabled : form.isEnabled"
-              :disabled="isManual"
+              :disabled="isManual || saving"
               data-testid="digest-config-enabled"
               @update:model-value="form.isEnabled = $event"
             />
@@ -171,6 +171,7 @@ onMounted(loadConfig)
             option-label="label"
             option-value="value"
             class="w-full"
+            :disabled="saving"
             data-testid="digest-config-schedule-type"
           />
           <small
@@ -198,6 +199,7 @@ onMounted(loadConfig)
             option-value="value"
             class="w-full"
             :invalid="errors.day"
+            :disabled="saving"
             data-testid="digest-config-day-of-week"
           />
           <small v-if="errors.day" class="text-red-500" data-testid="digest-config-day-error">
@@ -215,6 +217,7 @@ onMounted(loadConfig)
             :model-value="form.time"
             class="w-full"
             :invalid="errors.time"
+            :disabled="saving"
             data-testid="digest-config-time"
             @update:model-value="setTime"
           />
@@ -237,6 +240,8 @@ onMounted(loadConfig)
             :options="timeZoneOptions"
             filter
             class="w-full"
+            :disabled="saving"
+            reset-filter-on-hide
             data-testid="digest-config-timezone"
           />
         </div>
@@ -257,6 +262,7 @@ onMounted(loadConfig)
             option-value="value"
             :placeholder="$t('timeline_digest.placeholder_select_style')"
             class="w-full"
+            :disabled="saving"
             data-testid="digest-config-style"
           />
         </div>
