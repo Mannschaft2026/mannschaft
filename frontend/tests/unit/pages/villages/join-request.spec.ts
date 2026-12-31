@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, onTestFinished, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import DataTable from 'primevue/datatable'
 import TabList from 'primevue/tablist'
@@ -18,7 +18,9 @@ import JoinRequestPage from '~/pages/villages/[id]/join-request.vue'
  *   JR-001 審査一覧の取得失敗時に join-request-review-error-state が描画される
  *   JR-002（対照）取得成功・0件時はエラー状態を出さない
  *   JR-003 再試行が初回表示と同じ取得関数（loadRequests）を呼ぶ
- *   JR-004 unmount 後に TabList の遅延処理・再取得が残らない
+ *   JR-004 明示的な unmount の後に TabList の遅延処理が例外を投げず、再取得も起きない
+ *   JR-005 テスト本体で unmount しなくても、テスト終了時に自動で破棄される
+ *          （tests/setup.ts の enableAutoUnmount が外れる回帰を検出する）
  *
  * 待ちは固定回数ではなく画面の状態で行う（CMP-261020-1559 ③-a）。
  */
@@ -146,6 +148,19 @@ describe('pages/villages/[id]/join-request.vue — 審査一覧の取得失敗�
     finally {
       vi.useRealTimers()
     }
+  })
+
+  it('JR-005: テスト本体で unmount しなくても、テスト終了時に自動で破棄される', async () => {
+    listJoinRequests.mockResolvedValue({ content: [], totalElements: 0 })
+    const wrapper = await mountSuspended(JoinRequestPage)
+    const { $: tabList } = wrapper.findComponent(TabList).vm as unknown as { $: { isUnmounted: boolean } }
+    expect(tabList.isUnmounted).toBe(false)
+
+    // 破棄されないまま DOM 環境が終わると、TabList の 150ms タイマーが `HTMLElement is not defined` を投げる。
+    // onTestFinished は、tests/setup.ts の自動破棄を含むすべての afterEach の後に実行される。
+    onTestFinished(() => {
+      expect(tabList.isUnmounted).toBe(true)
+    })
   })
 })
 
