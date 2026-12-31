@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "cmpId": "CMP-261014-1428",
-  "scope": "tooling",
+  "scope": "app",
   "implementation": {
     "pr": 6971,
     "sha": "412d25478f7217c9665e034dea4660f7912ef8ec"
@@ -310,14 +310,12 @@
       "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6971"
     },
     "real": {
-      "status": "not-applicable",
-      "scope": "tooling",
-      "reason": "CI の観測スクリプトと文書だけの変更で、画面・API に触れない。Python 3.13／3.14 の単体試験と CI で確かめた"
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261014-1428-real.md"
     },
     "exploratory": {
-      "status": "not-applicable",
-      "scope": "tooling",
-      "reason": "CI の観測スクリプトと文書だけの変更で、利用者の導線を変えない"
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261014-1428-exploratory.md"
     }
   },
   "regressions": []
