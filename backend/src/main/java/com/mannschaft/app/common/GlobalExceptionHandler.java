@@ -1705,7 +1705,6 @@ public class GlobalExceptionHandler {
             Map.entry("FORM_002", HttpStatus.NOT_FOUND),                 // SUBMISSION_NOT_FOUND（IDOR 秘匿 → 404）
             Map.entry("FORM_003", HttpStatus.NOT_FOUND),                 // PRESET_NOT_FOUND → 404
             Map.entry("FORM_023", HttpStatus.BAD_REQUEST),               // INVALID_FIELD_OPTIONS
-            Map.entry("FORM_014", HttpStatus.FORBIDDEN),                 // PDF_ACCESS_DENIED → 403
             // ロットD追補: forms の残り未登録分。テンプレート/提出の状態競合系（ステータス不正・
             // 未公開・締切超過・提出後編集不可・PDF未生成/生成不可）は 409。
             Map.entry("FORM_004", HttpStatus.CONFLICT),                  // INVALID_TEMPLATE_STATUS

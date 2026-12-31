@@ -625,6 +625,25 @@ public class ScopeContentAccessGate {
                 && (userId == null || !accessControlService.isSystemAdmin(userId));
     }
 
+    /**
+     * 中身を返す読み取り相当の POST / GET（例: 提出済みフォームの PDF 生成・ダウンロード URL 発行）で、スコープの中身に
+     * 触れられる人かを返す（在籍かつ親チーム上限以内。CMP-261226-1705）。
+     *
+     * <p>{@link #canAccessScopeContent} と違い、本人が SYSTEM_ADMIN のときの上限の免除を、要求の HTTP メソッドに依らず
+     * 維持する（{@link #isBeyondTeamContentCapUnlessSystemAdminForContentRead}）。在籍の判定は免除しないので、在籍しない
+     * SYSTEM_ADMIN は false。呼び出し側の既存の認可（本人・管理者など）も免除しないため、呼び出し側はこの後にその認可を
+     * 必ず掛ける。</p>
+     *
+     * @return {@code userId} / {@code scopeId} が null の場合は false
+     */
+    public boolean canAccessScopeContentExemptingSystemAdminForContentRead(Long userId, Long scopeId, String scopeType) {
+        if (userId == null || scopeId == null) {
+            return false;
+        }
+        return accessControlService.isMember(userId, scopeId, scopeType)
+                && !isBeyondTeamContentCapUnlessSystemAdminForContentRead(userId, scopeId, scopeType);
+    }
+
     private Set<Long> computeTeamIdsBeyondContentCap(Long userId, Collection<Long> teamIds) {
         if (teamIds == null || teamIds.isEmpty()) {
             return Set.of();

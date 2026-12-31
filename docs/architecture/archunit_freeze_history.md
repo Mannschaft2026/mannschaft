@@ -1204,3 +1204,13 @@ D-3T は 6 行削除、D-5・D-3 は 2 行ずつの付け替え（行数の増�
 偵察の一覧（`out22.txt`）とは、凍結キーの単純名表示への射影で全件一致した（入れ子クラスの表記が `$` の binary name になる 4 件は表示の差で、同じメソッド）。既存 7 ストア・その上限・UUID は変更していない。
 
 番人の走査の除外（マスター裁可済み 2026-12-29）: `MonthlyCloseCorrectionBoundaryArchTest` 試練15 と `ShiftBudgetClosePeriodArchTest` 試練133a・133b の凍結ストア走査から、第 8 ストア `51f34aa5-95b9-401b-a9fb-a3413dafa0ac` の 1 本だけを除外した（認可の入口の負債は、締めのクラスに凍結させないことを見張る境界の負債と種類が違うため。今後増えるストアは走査に入る）。
+
+## 2026-12-31 CMP-261226-1705 フォーム提出 PDF の認可の変更による凍結キーの付け替え
+
+提出 PDF の認可を「提出者本人とスコープの ADMIN / DEPUTY_ADMIN」に限り、テンプレート作成者の許可を削除したため、`FormPdfService#ensureViewerCanAccess` から引数 `FormTemplateEntity` を削った。従来から凍結されていた 2 行の署名の文字列だけが変わった。
+
+| ストア | クラス・メソッド | 依存先 Repository | 変更 |
+|---|---|---|---|
+| D-3T（296295dd） | `FormPdfService.ensureViewerCanAccess` | `role.repository.RoleRepository`・`role.repository.UserRoleRepository`（2） | 引数から `FormTemplateEntity` を削ったキーの改名。依存先は従来と同じ |
+
+D-3T は 2 行の付け替えのみ（追加 0・削除 0、行数の増減 0）。新しい依存先・入口は 0、refreeze はしない。在籍の判定は共通の門（`ScopeContentAccessGate#canAccessScopeContentExemptingSystemAdminForContentRead`。D-3T の認可境界）に置き、`membership` への到達は増やしていない。

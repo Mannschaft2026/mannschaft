@@ -41,6 +41,7 @@ com/mannschaft/app/common/AccessControlService.java	checkNotLastSystemAdmin( @ -
 com/mannschaft/app/common/AccessControlService.java	checkSystemAdmin( @ -	1
 com/mannschaft/app/common/AccessControlService.java	isSystemAdmin( @ -	1
 com/mannschaft/app/common/ScopeConcealingAccessGate.java	isBeyondTeamContentCapUnlessSystemAdmin( @ isAdminWithinTeamContentCap	1
+com/mannschaft/app/common/ScopeContentAccessGate.java	canAccessScopeContentExemptingSystemAdminForContentRead( @ canAccessScopeContentExemptingSystemAdminForContentRead	1
 com/mannschaft/app/common/ScopeContentAccessGate.java	exemptsSystemAdmin( @ exemptsSystemAdmin	1
 com/mannschaft/app/common/ScopeContentAccessGate.java	exemptsSystemAdmin( @ filterAccessibleTeamIds	1
 com/mannschaft/app/common/ScopeContentAccessGate.java	exemptsSystemAdmin( @ findTeamIdsBeyondContentCap	1
@@ -51,6 +52,7 @@ com/mannschaft/app/common/ScopeContentAccessGate.java	isBeyondTeamContentCapUnle
 com/mannschaft/app/common/ScopeContentAccessGate.java	isBeyondTeamContentCapUnlessSystemAdmin( @ isBeyondTeamContentCapUnlessSystemAdmin	1
 com/mannschaft/app/common/ScopeContentAccessGate.java	isBeyondTeamContentCapUnlessSystemAdmin( @ isScopeAdmin	1
 com/mannschaft/app/common/ScopeContentAccessGate.java	isBeyondTeamContentCapUnlessSystemAdmin( @ isScopeAdminOrAbove	1
+com/mannschaft/app/common/ScopeContentAccessGate.java	isBeyondTeamContentCapUnlessSystemAdminForContentRead( @ canAccessScopeContentExemptingSystemAdminForContentRead	1
 com/mannschaft/app/common/ScopeContentAccessGate.java	isBeyondTeamContentCapUnlessSystemAdminForContentRead( @ isBeyondTeamContentCapUnlessSystemAdminForContentRead	1
 com/mannschaft/app/common/ScopeContentAccessGate.java	isSystemAdmin( @ exemptsSystemAdmin	1
 com/mannschaft/app/common/ScopeContentAccessGate.java	isSystemAdmin( @ isBeyondTeamContentCapUnlessSystemAdminForContentRead	1
@@ -95,7 +97,7 @@ com/mannschaft/app/forms/controller/FormPresetController.java	checkSystemAdmin( 
 com/mannschaft/app/forms/controller/FormPresetController.java	checkSystemAdmin( @ listPresets	1
 com/mannschaft/app/forms/controller/FormPresetController.java	checkSystemAdmin( @ updatePreset	1
 com/mannschaft/app/forms/service/FormCsvExportService.java	isBeyondTeamContentCapUnlessSystemAdmin( @ exportSubmissionsCsv	1
-com/mannschaft/app/forms/service/FormPdfService.java	isBeyondTeamContentCapUnlessSystemAdminForContentRead( @ ensureViewerCanAccess	1
+com/mannschaft/app/forms/service/FormPdfService.java	canAccessScopeContentExemptingSystemAdminForContentRead( @ ensureViewerCanAccess	1
 com/mannschaft/app/forms/service/FormSubmissionService.java	isBeyondTeamContentCapUnlessSystemAdmin( @ listSubmissionsByTemplate	1
 com/mannschaft/app/gamification/controller/GamificationBadgeController.java	isBeyondTeamContentCapUnlessSystemAdmin( @ requireAdminWithinCap	1
 com/mannschaft/app/gamification/controller/GamificationConfigController.java	isBeyondTeamContentCapUnlessSystemAdmin( @ requireAdminWithinCap	1

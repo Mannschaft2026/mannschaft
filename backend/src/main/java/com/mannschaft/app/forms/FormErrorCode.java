@@ -50,9 +50,6 @@ public enum FormErrorCode implements ErrorCode {
     /** PDF 未生成 */
     PDF_NOT_GENERATED("FORM_013", "PDF が未生成です。先に PDF 生成 API を呼び出してください", Severity.WARN),
 
-    /** PDF 生成権限なし */
-    PDF_ACCESS_DENIED("FORM_014", "PDF を閲覧する権限がありません", Severity.WARN),
-
     /** PDF 生成不可（ステータス不正） */
     PDF_GENERATION_NOT_ALLOWED("FORM_015", "提出が SUBMITTED 以降でないため PDF を生成できません", Severity.WARN),
 
