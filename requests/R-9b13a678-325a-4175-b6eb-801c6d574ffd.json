@@ -1,0 +1,12 @@
+{
+  "id": "R-9b13a678-325a-4175-b6eb-801c6d574ffd",
+  "from": {
+    "cmp": "CMP-260905-2214",
+    "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1"
+  },
+  "to": "CMP-261107-2134",
+  "text": "#6960 で PermissionExtendedScope の範囲内に入った MANAGE_TIMETABLE の印を確認してください。時間割の画面は scope-out-routes.txt で閉鎖先なので、閉鎖中も権限名の一覧に出る可能性があります。あわせて、権限名2件（MANAGE_TIMETABLE・MANAGE_CHAT）の6言語の訳が無く main の permission-names-coverage.spec.ts が赤だったので、#7000 で訳を足しました。訳の追加は不要です。",
+  "link": "https://github.com/Mannschaft2026/mannschaft/pull/7000",
+  "state": "open",
+  "createdAt": "2026-12-31T03:58:45.549Z"
+}
