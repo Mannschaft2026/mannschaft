@@ -2,7 +2,7 @@
  * CMP-261230-0622（アルバムの公開範囲を写真の入口に効かせる）の実機E2E専用設定。
  *
  * 前提: 検証専用の BE / FE と、同じ BE が使う MySQL・Valkey・MinIO のコンテナ。検証用 DB へ docker exec して
- * 前提作成・永続化確認をし、欠席連絡の確認では閉鎖キーを一時的に開くので、共有の環境では実行しない。
+ * 前提作成・永続化確認をし、サポーターの在籍を作る間だけ閉鎖キーを開くので、共有の環境では実行しない。
  *
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> CMP2202_MINIO_CONTAINER=<minio> \
  *   N1P1_MYSQL_CONTAINER=<mysql> N1P1_VALKEY_CONTAINER=<valkey> npx playwright test -c playwright-cmp261230-0622.config.ts

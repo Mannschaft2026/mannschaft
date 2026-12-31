@@ -8,7 +8,7 @@
  * 実行（frontend/ で。BE・FE・MySQL・Valkey・MinIO は検証専用のもの。SHOT_DIR を指定すると画面を保存する）:
  *   BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> CMP2202_MINIO_CONTAINER=<minio> \
  *   N1P1_MYSQL_CONTAINER=<mysql> N1P1_VALKEY_CONTAINER=<valkey> \
- *   npx playwright test -c playwright-real.config.ts --project chromium-real --no-deps tests/e2e/real/cmp-261230-0622-
+ *   npx playwright test -c playwright-cmp261230-0622.config.ts
  * 同梱と違う Chromium を使う環境では PLAYWRIGHT_CHROMIUM_EXECUTABLE に実行ファイルを指定する。
  */
 import path from 'node:path'
