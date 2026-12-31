@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * CMP-261124-0159 PR-D2: ギャラリー（写真一覧・画像 URL 発行）の親チーム上限 Matrix IT（F00 §20.9 AC-0159-18）。
  *
  * <p>非公開チームでは ADMIN / DEPUTY_ADMIN / MEMBER だけが写真一覧を読め、画像の署名付き URL を受け取れる。
- * 在籍サポーター（是正前データ）・ゲスト・部外者・他チーム・他組織は部外者と同一の 403（COMMON_002）で、
+ * 在籍サポーター（是正前データ）・ゲスト・部外者・他チーム・他組織はアルバム・写真が無いときと同じ 404 で（CMP-261230-0622。それ以前は 403）、
  * 署名付き URL は発行されない（R2 は外部依存のためモック。発行が呼ばれたかではなく応答で判定する）。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
