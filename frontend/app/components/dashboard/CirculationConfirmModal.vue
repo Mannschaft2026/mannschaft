@@ -178,7 +178,7 @@ async function onConfirm() {
   if (!outOfTurn) return
   // 画面内の案内を出せないときだけ、トーストで知らせる。
   if (!shownInline) showError(t('swipeWidgets.actionRequired.circulationModal.waitingTurn'))
-  else if (notFound.value) showError(t('swipeWidgets.actionRequired.circulationModal.stampError'))
+  else if (isCurrent(current) && notFound.value) showError(t('swipeWidgets.actionRequired.circulationModal.stampError'))
 }
 
 function openSkipConfirmation() {
