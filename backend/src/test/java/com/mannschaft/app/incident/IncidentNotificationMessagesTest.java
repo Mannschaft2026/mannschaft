@@ -2,12 +2,14 @@ package com.mannschaft.app.incident;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.text.MessageFormat;
 import java.util.List;
 import java.util.Properties;
 
@@ -40,6 +42,30 @@ class IncidentNotificationMessagesTest {
             assertThat(messages.getProperty("notification.incident." + text + ".body")).contains("{0}");
         });
         assertThat(messages.getProperty("notification.incident.reopened.body")).contains("{1}");
+    }
+
+    @ParameterizedTest(name = "messages{0}.properties")
+    @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
+            ``  | チーム「N」: B      | 組織「N」: B
+            _ja | チーム「N」: B      | 組織「N」: B
+            _en | Team "N": B         | Organization "N": B
+            _zh | 团队“N”：B          | 组织“N”：B
+            _ko | 팀 「N」: B         | 조직 「N」: B
+            _es | Equipo «N»: B       | Organización «N»: B
+            _de | Team „N“: B         | Organisation „N“: B
+            """)
+    @DisplayName("1619 AC-7: 本文を包む文面がチーム・組織の2つそろい、{0} に名前・{1} に本文が入る")
+    void 接頭辞の文面がそろっている(String suffix, String team, String organization) throws IOException {
+        Properties messages = load("/messages" + suffix + ".properties");
+
+        assertThat(format(messages, "notification.incident.scoped.team")).isEqualTo(team);
+        assertThat(format(messages, "notification.incident.scoped.organization")).isEqualTo(organization);
+    }
+
+    private static String format(Properties messages, String key) {
+        String pattern = messages.getProperty(key);
+        assertThat(pattern).as(key).isNotNull().contains("{0}", "{1}");
+        return MessageFormat.format(pattern, "N", "B");
     }
 
     private static Properties load(String path) throws IOException {

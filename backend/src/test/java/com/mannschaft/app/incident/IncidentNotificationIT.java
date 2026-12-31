@@ -437,6 +437,102 @@ class IncidentNotificationIT extends AbstractMySqlIntegrationTest {
                 .doesNotHaveDuplicates().hasSize(6);
     }
 
+    // ───────── 本文の先頭の種別と名前（CMP-261230-1619） ─────────
+
+    @ParameterizedTest(name = "{0} の件")
+    @ValueSource(strings = {"TEAM", "ORGANIZATION"})
+    @DisplayName("1619 AC-1: 8種すべての通知の本文の先頭に、種別とチーム名・組織名が入る")
+    void 全種別の本文に種別と名前が入る(String scopeType) {
+        boolean team = "TEAM".equals(scopeType);
+        Long scopeId = team ? teamId : insertOrganization();
+        Long actor = team ? adminId : insertOrganizationMember(scopeId, "ADMIN");
+        Long reporter = team ? reporterId : insertOrganizationMember(scopeId, null);
+        Long assignee = team ? assigneeId : insertOrganizationMember(scopeId, null);
+        String prefix = team ? "チーム「INC通知チーム」: " : "組織「INC通知組織」: ";
+
+        Long reported = incidentService.reportIncident(reporter,
+                new ReportIncidentRequest(scopeType, scopeId, null, "通知検証", null, "MEDIUM")).id();
+        Long assigned = insertIncident(scopeType, scopeId, "ACKNOWLEDGED", reporter);
+        incidentService.assignIncident(assigned, assignee, "USER", actor);
+        Long acknowledged = insertIncident(scopeType, scopeId, "REPORTED", reporter);
+        incidentService.changeStatus(acknowledged, actor, "ACKNOWLEDGED", null);
+        Long resolved = insertIncident(scopeType, scopeId, "IN_PROGRESS", reporter, assignee);
+        incidentService.changeStatus(resolved, assignee, "RESOLVED", null);
+        Long reopened = insertIncident(scopeType, scopeId, "RESOLVED", reporter, assignee);
+        incidentService.changeStatus(reopened, reporter, "REOPENED", "理由");
+        Long closed = insertIncident(scopeType, scopeId, "CONFIRMED", reporter);
+        incidentService.changeStatus(closed, actor, "CLOSED", null);
+        Long forceClosed = insertIncident(scopeType, scopeId, "REPORTED", reporter);
+        incidentService.changeStatus(forceClosed, actor, "CLOSED", null);
+        Long breached = insertIncident(scopeType, scopeId, "ACKNOWLEDGED", reporter, assignee);
+        jdbc.update("UPDATE incidents SET sla_deadline = DATE_SUB(NOW(), INTERVAL 2 DAY) WHERE id = ?", breached);
+        batchService.runSlaCheck();
+
+        Map<Long, String> expected = new LinkedHashMap<>();
+        expected.put(reported, REPORTED);
+        expected.put(assigned, ASSIGNED);
+        expected.put(acknowledged, ACKNOWLEDGED);
+        expected.put(resolved, RESOLVED);
+        expected.put(reopened, REOPENED);
+        expected.put(closed, CLOSED);
+        expected.put(forceClosed, FORCE_CLOSED);
+        expected.put(breached, SLA_BREACHED);
+        expected.forEach((id, type) -> {
+            await().atMost(15, TimeUnit.SECONDS).until(() -> !recipients(id, type).isEmpty());
+            awaitEventPoolIdle();
+            assertThat(rows(id)).as(type).isNotEmpty().allSatisfy(row ->
+                    assertThat((String) row.get("body")).startsWith(prefix).contains("通知検証"));
+        });
+    }
+
+    @Test
+    @DisplayName("1619 AC-2: 同じ名前のチームと組織の同じ件名の件は、本文で見分けられる")
+    void 同名のチームと組織は本文で見分けられる() {
+        Long orgId = insertOrganization();
+        Long orgAdmin = insertOrganizationMember(orgId, "ADMIN");
+        Long orgReporter = insertOrganizationMember(orgId, null);
+        jdbc.update("UPDATE teams SET name = '同じ名前' WHERE id = ?", teamId);
+        jdbc.update("UPDATE organizations SET name = '同じ名前' WHERE id = ?", orgId);
+
+        Long teamIncident = report(reporterId, "MEDIUM", "同じ件名");
+        Long orgIncident = incidentService.reportIncident(orgReporter,
+                new ReportIncidentRequest("ORGANIZATION", orgId, null, "同じ件名", null, "MEDIUM")).id();
+
+        assertRecipients(teamIncident, REPORTED, adminId, admin2Id, deputyId);
+        assertRecipients(orgIncident, REPORTED, orgAdmin);
+        assertThat(rows(teamIncident)).extracting(row -> row.get("body"))
+                .containsOnly("チーム「同じ名前」: 「同じ件名」が報告されました。内容を確認してください。");
+        assertThat(rows(orgIncident)).extracting(row -> row.get("body"))
+                .containsOnly("組織「同じ名前」: 「同じ件名」が報告されました。内容を確認してください。");
+    }
+
+    @Test
+    @DisplayName("1619 AC-3: 接頭辞も受け取る人の言語で出て、日本語が混ざらない")
+    void 接頭辞も受信者の言語で出る() {
+        Map<Long, String> expected = new LinkedHashMap<>();
+        expected.put(assigneeId, "チーム「TEAM-A」: 「TITLE-1」が再オープンされました。理由: REASON-1");
+        expected.put(insertMember(RoleKind.MEMBER, "en"),
+                "Team \"TEAM-A\": \"TITLE-1\" has been reopened. Reason: REASON-1");
+        expected.put(insertMember(RoleKind.MEMBER, "zh"), "团队“TEAM-A”：“TITLE-1”已重新打开。原因：REASON-1");
+        expected.put(insertMember(RoleKind.MEMBER, "ko"),
+                "팀 「TEAM-A」: \"TITLE-1\" 인시던트가 다시 열렸습니다. 사유: REASON-1");
+        expected.put(insertMember(RoleKind.MEMBER, "es"),
+                "Equipo «TEAM-A»: Se ha reabierto el incidente «TITLE-1». Motivo: REASON-1");
+        expected.put(insertMember(RoleKind.MEMBER, "de"),
+                "Team „TEAM-A“: „TITLE-1“ wurde wiedereröffnet. Grund: REASON-1");
+        Long id = insertIncident("RESOLVED", reporterId, expected.keySet().toArray(Long[]::new));
+        jdbc.update("UPDATE teams SET name = 'TEAM-A' WHERE id = ?", teamId);
+        jdbc.update("UPDATE incidents SET title = 'TITLE-1' WHERE id = ?", id);
+        incidentService.changeStatus(id, reporterId, "REOPENED", "REASON-1");
+
+        List<Long> all = new ArrayList<>(expected.keySet());
+        all.addAll(List.of(adminId, admin2Id, deputyId));
+        assertRecipients(id, REOPENED, all.toArray(Long[]::new));
+        Map<Long, String> actual = new LinkedHashMap<>();
+        rows(id).forEach(row -> actual.put((Long) row.get("user_id"), (String) row.get("body")));
+        assertThat(actual).containsAllEntriesOf(expected);
+    }
+
     // ───────── 定期メンテナンス（AC-13） ─────────
 
     @Test
@@ -493,17 +589,33 @@ class IncidentNotificationIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "{0} の受信者")
     @ValueSource(strings = {"ja", "en", "zh", "ko", "es", "de"})
-    @DisplayName("AC-15: 件名200字・理由500字でも、どの言語でも切れずに保存できる")
+    @DisplayName("AC-15・1619 AC-4: 名前100字・件名200字・理由500字でも、どの言語でも切れずに保存できる")
     void 長い件名と理由でも保存できる(String locale) {
         String title = "件".repeat(200);
         String reason = "由".repeat(500);
+        String name = "名".repeat(100);
         Long recipient = insertMember(RoleKind.MEMBER, locale);
         Long id = insertIncident("RESOLVED", reporterId, recipient);
+        jdbc.update("UPDATE teams SET name = ? WHERE id = ?", name, teamId);
         jdbc.update("UPDATE incidents SET title = ? WHERE id = ?", title, id);
         incidentService.changeStatus(id, reporterId, "REOPENED", reason);
 
         assertRecipients(id, REOPENED, adminId, admin2Id, deputyId, recipient);
-        assertThat(rows(id)).allSatisfy(row -> assertThat((String) row.get("body")).contains(title, reason));
+        assertThat(rows(id)).allSatisfy(row -> assertThat((String) row.get("body")).contains(name, title, reason));
+
+        // 組織の接頭辞は、チームより長い言語がある
+        Long orgId = insertOrganization();
+        Long orgReporter = insertOrganizationMember(orgId, null);
+        Long orgRecipient = insertOrganizationMember(orgId, null);
+        jdbc.update("UPDATE users SET locale = ? WHERE id = ?", locale, orgRecipient);
+        jdbc.update("UPDATE organizations SET name = ? WHERE id = ?", name, orgId);
+        Long orgIncident = insertIncident("ORGANIZATION", orgId, "RESOLVED", orgReporter, orgRecipient);
+        jdbc.update("UPDATE incidents SET title = ? WHERE id = ?", title, orgIncident);
+        incidentService.changeStatus(orgIncident, orgReporter, "REOPENED", reason);
+
+        assertRecipients(orgIncident, REOPENED, orgRecipient);
+        assertThat(rows(orgIncident)).allSatisfy(row ->
+                assertThat((String) row.get("body")).contains(name, title, reason));
     }
 
     // ───────── 検証の補助 ─────────
@@ -556,12 +668,17 @@ class IncidentNotificationIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertIncident(String status, Long reportedBy, Long... assignees) {
+        return insertIncident("TEAM", teamId, status, reportedBy, assignees);
+    }
+
+    private Long insertIncident(String scopeType, Long scopeId, String status, Long reportedBy, Long... assignees) {
         return tx.execute(s -> {
             em.createNativeQuery("INSERT INTO incidents (scope_type, scope_id, title, description, status, priority, "
                             + "is_sla_breached, reported_by, version, created_at, updated_at) "
-                            + "VALUES ('TEAM', :scopeId, '通知検証', '本文', :status, 'MEDIUM', 0, :reportedBy, 0, "
+                            + "VALUES (:scopeType, :scopeId, '通知検証', '本文', :status, 'MEDIUM', 0, :reportedBy, 0, "
                             + "NOW(), NOW())")
-                    .setParameter("scopeId", teamId).setParameter("status", status)
+                    .setParameter("scopeType", scopeType)
+                    .setParameter("scopeId", scopeId).setParameter("status", status)
                     .setParameter("reportedBy", reportedBy).executeUpdate();
             Long id = lastInsertId();
             Arrays.stream(assignees).forEach(userId -> em.createNativeQuery(
