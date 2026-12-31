@@ -541,10 +541,11 @@ class ServiceRecordScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-4: months=2147483647 は400")
-        void AC4_int上限は400() throws Exception {
+        @DisplayName("AC-4: 上限を大きく超える months=1200 は400")
+        void AC4_大きく超える値は400() throws Exception {
             setAuth(adminAId);
-            performSummary(teamAId, "2147483647")
+            // 検証が外れてもテストJVMを巻き込まず失敗するよう、int の最大値は使わない
+            performSummary(teamAId, "1200")
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error.code").value("COMMON_001"))
                     .andExpect(jsonPath("$.error.fieldErrors[*].field", hasItem("months")));
