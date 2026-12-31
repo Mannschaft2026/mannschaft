@@ -54494,7 +54494,8 @@ export interface components {
             includeDiffFromPrevious?: boolean;
             includePolls?: boolean;
             includeReactions?: boolean;
-            isEnabled?: boolean;
+            /** @description 自動生成の ON/OFF。省略・null は、更新では現状維持、新規作成では true */
+            isEnabled?: boolean | null;
             language?: string;
             /** Format: int32 */
             maxPostsPerDigest?: number;

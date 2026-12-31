@@ -157,9 +157,16 @@ onMounted(loadConfig)
         </div>
 
         <div class="flex flex-col gap-1">
-          <label class="text-sm font-medium">{{ $t('timeline_digest.label_schedule_type') }}</label>
+          <label
+            id="digest-config-schedule-type-label"
+            for="digest-config-schedule-type"
+            class="text-sm font-medium"
+            >{{ $t('timeline_digest.label_schedule_type') }}</label
+          >
           <Select
             v-model="form.scheduleType"
+            label-id="digest-config-schedule-type"
+            aria-labelledby="digest-config-schedule-type-label"
             :options="scheduleTypeOptions"
             option-label="label"
             option-value="value"
@@ -176,9 +183,16 @@ onMounted(loadConfig)
         </div>
 
         <div v-if="form.scheduleType === 'WEEKLY'" class="flex flex-col gap-1">
-          <label class="text-sm font-medium">{{ $t('timeline_digest.label_day_of_week') }}</label>
+          <label
+            id="digest-config-day-of-week-label"
+            for="digest-config-day-of-week"
+            class="text-sm font-medium"
+            >{{ $t('timeline_digest.label_day_of_week') }}</label
+          >
           <Select
             v-model="form.scheduleDayOfWeek"
+            label-id="digest-config-day-of-week"
+            aria-labelledby="digest-config-day-of-week-label"
             :options="dayOptions"
             option-label="label"
             option-value="value"
@@ -210,9 +224,16 @@ onMounted(loadConfig)
         </div>
 
         <div class="flex flex-col gap-1">
-          <label class="text-sm font-medium">{{ $t('timeline_digest.label_timezone') }}</label>
+          <label
+            id="digest-config-timezone-label"
+            for="digest-config-timezone"
+            class="text-sm font-medium"
+            >{{ $t('timeline_digest.label_timezone') }}</label
+          >
           <Select
             v-model="form.timezone"
+            label-id="digest-config-timezone"
+            aria-labelledby="digest-config-timezone-label"
             :options="timeZoneOptions"
             filter
             class="w-full"
@@ -221,9 +242,16 @@ onMounted(loadConfig)
         </div>
 
         <div class="flex flex-col gap-1">
-          <label class="text-sm font-medium">{{ $t('timeline_digest.label_digest_style') }}</label>
+          <label
+            id="digest-config-style-label"
+            for="digest-config-style"
+            class="text-sm font-medium"
+            >{{ $t('timeline_digest.label_digest_style') }}</label
+          >
           <Select
             v-model="form.digestStyle"
+            label-id="digest-config-style"
+            aria-labelledby="digest-config-style-label"
             :options="styleOptions"
             option-label="label"
             option-value="value"

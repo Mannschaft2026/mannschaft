@@ -1,5 +1,6 @@
 package com.mannschaft.app.digest.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -68,5 +69,6 @@ public class DigestConfigRequest {
     private final List<Long> autoTagIds;
 
     /** 自動生成の ON/OFF。省略・null は、更新では現状維持、新規作成では true。 */
+    @Schema(nullable = true, description = "自動生成の ON/OFF。省略・null は、更新では現状維持、新規作成では true")
     private final Boolean isEnabled;
 }

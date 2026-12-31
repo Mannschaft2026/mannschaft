@@ -170662,7 +170662,11 @@
             "type": "boolean"
           },
           "isEnabled": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "自動生成の ON/OFF。省略・null は、更新では現状維持、新規作成では true"
           },
           "language": {
             "type": "string"
