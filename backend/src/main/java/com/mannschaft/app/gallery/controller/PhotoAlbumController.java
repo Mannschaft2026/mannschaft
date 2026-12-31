@@ -15,7 +15,6 @@ import com.mannschaft.app.gallery.dto.PhotoResponse;
 import com.mannschaft.app.gallery.dto.UpdateAlbumRequest;
 import com.mannschaft.app.gallery.dto.UploadPhotosRequest;
 import com.mannschaft.app.gallery.dto.UploadPhotosResponse;
-import com.mannschaft.app.gallery.service.GalleryAlbumAccessGuard;
 import com.mannschaft.app.gallery.service.GalleryMediaUploadService;
 import com.mannschaft.app.gallery.service.PhotoAlbumService;
 import com.mannschaft.app.gallery.service.PhotoService;
@@ -55,8 +54,6 @@ public class PhotoAlbumController {
     private final PhotoAlbumService albumService;
     private final PhotoService photoService;
     private final GalleryMediaUploadService mediaUploadService;
-    /** ID を受ける入口の門。サービス呼び出しを包み、見られないアルバムは 404 にする。 */
-    private final GalleryAlbumAccessGuard albumAccessGuard;
 
 
     /**
@@ -106,8 +103,7 @@ public class PhotoAlbumController {
     @Operation(summary = "アルバム詳細")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<AlbumResponse>> getAlbum(@PathVariable Long id) {
-        AlbumResponse response = albumAccessGuard.withViewableAlbum(
-                id, SecurityUtils.getCurrentUserId(), () -> albumService.getAlbum(id));
+        AlbumResponse response = albumService.getAlbum(id);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -132,9 +128,7 @@ public class PhotoAlbumController {
     public ResponseEntity<ApiResponse<AlbumResponse>> updateAlbum(
             @PathVariable Long id,
             @Valid @RequestBody UpdateAlbumRequest request) {
-        AlbumResponse response = albumAccessGuard.withViewableAlbum(
-                id, SecurityUtils.getCurrentUserId(),
-                () -> albumService.updateAlbum(id, SecurityUtils.getCurrentUserId(), request));
+        AlbumResponse response = albumService.updateAlbum(id, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -145,9 +139,7 @@ public class PhotoAlbumController {
     @Operation(summary = "アルバム削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
     public ResponseEntity<Void> deleteAlbum(@PathVariable Long id) {
-        albumAccessGuard.withViewableAlbum(
-                id, SecurityUtils.getCurrentUserId(),
-                () -> albumService.deleteAlbum(id, SecurityUtils.getCurrentUserId()));
+        albumService.deleteAlbum(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
 
@@ -160,9 +152,7 @@ public class PhotoAlbumController {
     public ResponseEntity<ApiResponse<UploadPhotosResponse>> uploadPhotos(
             @PathVariable Long id,
             @Valid @RequestBody UploadPhotosRequest request) {
-        UploadPhotosResponse response = albumAccessGuard.withViewableAlbum(
-                id, SecurityUtils.getCurrentUserId(),
-                () -> photoService.uploadPhotos(id, SecurityUtils.getCurrentUserId(), request));
+        UploadPhotosResponse response = photoService.uploadPhotos(id, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -177,9 +167,8 @@ public class PhotoAlbumController {
             @RequestParam(defaultValue = "sort_order") String sort,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "30") int size) {
-        Page<PhotoResponse> result = albumAccessGuard.withViewableAlbum(
-                id, SecurityUtils.getCurrentUserId(),
-                () -> photoService.listPhotos(id, sort, PageRequest.of(page, size), SecurityUtils.getCurrentUserId()));
+        Page<PhotoResponse> result = photoService.listPhotos(
+                id, sort, PageRequest.of(page, size), SecurityUtils.getCurrentUserId());
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
@@ -194,9 +183,8 @@ public class PhotoAlbumController {
     public ResponseEntity<ApiResponse<MediaUploadUrlResponse>> getMediaUploadUrl(
             @PathVariable Long id,
             @Valid @RequestBody MediaUploadUrlRequest request) {
-        MediaUploadUrlResponse response = albumAccessGuard.withViewableAlbum(
-                id, SecurityUtils.getCurrentUserId(),
-                () -> mediaUploadService.generateUploadUrl(id, request, SecurityUtils.getCurrentUserId()));
+        MediaUploadUrlResponse response = mediaUploadService.generateUploadUrl(
+                id, request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -211,9 +199,8 @@ public class PhotoAlbumController {
             @PathVariable Long id,
             @RequestParam(required = false) List<Long> photoIds,
             @RequestParam(defaultValue = "100") int limit) {
-        DownloadResponse response = albumAccessGuard.withViewableAlbum(
-                id, SecurityUtils.getCurrentUserId(),
-                () -> photoService.getAlbumDownloadUrl(id, SecurityUtils.getCurrentUserId(), photoIds, limit));
+        DownloadResponse response =
+                photoService.getAlbumDownloadUrl(id, SecurityUtils.getCurrentUserId(), photoIds, limit);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

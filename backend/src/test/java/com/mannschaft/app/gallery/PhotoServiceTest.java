@@ -17,6 +17,7 @@ import com.mannschaft.app.gallery.entity.PhotoEntity;
 import com.mannschaft.app.gallery.repository.PhotoAlbumRepository;
 import com.mannschaft.app.gallery.repository.PhotoRepository;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
+import com.mannschaft.app.common.visibility.VisibilityDecision;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.gallery.service.PhotoAlbumService;
 import com.mannschaft.app.gallery.service.GalleryStorageAcl;
@@ -79,8 +80,8 @@ class PhotoServiceTest {
                 accessControlService, membershipBatchQueryService, photoRepository);
         // 公開範囲の判定は通る前提（見られない場合は GalleryAlbumVisibilityContractIT が実 DB で確かめる）
         org.mockito.Mockito.lenient()
-                .when(contentVisibilityChecker.canView(eq(ReferenceType.PHOTO_ALBUM), anyLong(), anyLong()))
-                .thenReturn(true);
+                .when(contentVisibilityChecker.decide(eq(ReferenceType.PHOTO_ALBUM), anyLong(), anyLong()))
+                .thenAnswer(call -> VisibilityDecision.allow(ReferenceType.PHOTO_ALBUM, call.getArgument(1)));
         service = new PhotoService(photoRepository, albumRepository, albumService,
                 galleryMapper, r2StorageService, eventPublisher, storageQuotaService, accessControlService,
                 scopeContentAccessGate, new GalleryStorageAcl(storageAccessService, storageAclService),
