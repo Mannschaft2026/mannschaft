@@ -9792,6 +9792,42 @@ window.BETA_INVENTORY_DATA = {
         "trusted": false,
         "status": "observed-unverified",
         "coveragePassed": false
+      },
+      {
+        "id": "ALIC-CMP033-ADMIN-53F5D15",
+        "personaArchetype": "中断の多い管理者",
+        "registrationSource": "アリシゼーションテスト",
+        "idAssignment": "役割から登録時に付与",
+        "runId": "alicization-cmp033-53f5d15",
+        "sourceHead": "53f5d15df41fb9002539354e251da8aa1e063318",
+        "evidencePath": "docs/evidence/CMP-033-review.md",
+        "trusted": false,
+        "status": "observed-unverified",
+        "coveragePassed": false
+      },
+      {
+        "id": "ALIC-CMP033-MEMBER-53F5D15",
+        "personaArchetype": "スマホ中心の一般部員",
+        "registrationSource": "アリシゼーションテスト",
+        "idAssignment": "役割から登録時に付与",
+        "runId": "alicization-cmp033-53f5d15",
+        "sourceHead": "53f5d15df41fb9002539354e251da8aa1e063318",
+        "evidencePath": "docs/evidence/CMP-033-review.md",
+        "trusted": false,
+        "status": "observed-unverified",
+        "coveragePassed": false
+      },
+      {
+        "id": "ALIC-CMP033-GUEST-53F5D15",
+        "personaArchetype": "非所属の新規利用者",
+        "registrationSource": "アリシゼーションテスト",
+        "idAssignment": "役割から登録時に付与",
+        "runId": "alicization-cmp033-53f5d15",
+        "sourceHead": "53f5d15df41fb9002539354e251da8aa1e063318",
+        "evidencePath": "docs/evidence/CMP-033-review.md",
+        "trusted": false,
+        "status": "observed-unverified",
+        "coveragePassed": false
       }
     ],
     "journeys": [
@@ -11791,6 +11827,48 @@ window.BETA_INVENTORY_DATA = {
         "runId": "cmp0121-alice-20261222",
         "sourceHead": "ae6d7588",
         "evidencePath": "docs/evidence/observations/cmp0121-alice-20261222/resident-observations.json",
+        "trusted": false,
+        "status": "observed-unverified",
+        "coveragePassed": false
+      },
+      {
+        "id": "ALIC-CMP033-ADMIN-53F5D15-J1",
+        "personaId": "ALIC-CMP033-ADMIN-53F5D15",
+        "purpose": "お気に入りと直近の連絡から再開を判断",
+        "executionCompleted": true,
+        "allGoalsReached": true,
+        "observedOutcome": "お気に入りと通知が空で対応不要と判断。過去の連絡内容は未確認。",
+        "runId": "alicization-cmp033-53f5d15",
+        "sourceHead": "53f5d15df41fb9002539354e251da8aa1e063318",
+        "evidencePath": "docs/evidence/CMP-033-review.md",
+        "trusted": false,
+        "status": "observed-unverified",
+        "coveragePassed": false
+      },
+      {
+        "id": "ALIC-CMP033-MEMBER-53F5D15-J1",
+        "personaId": "ALIC-CMP033-MEMBER-53F5D15",
+        "purpose": "お気に入りを探してチームへ戻り新着を確認",
+        "executionCompleted": true,
+        "allGoalsReached": false,
+        "observedOutcome": "個人のお知らせとチーム経由で復帰できたが、お気に入り一覧は発見できなかった。",
+        "runId": "alicization-cmp033-53f5d15",
+        "sourceHead": "53f5d15df41fb9002539354e251da8aa1e063318",
+        "evidencePath": "docs/evidence/CMP-033-review.md",
+        "trusted": false,
+        "status": "observed-unverified",
+        "coveragePassed": false
+      },
+      {
+        "id": "ALIC-CMP033-GUEST-53F5D15-J1",
+        "personaId": "ALIC-CMP033-GUEST-53F5D15",
+        "purpose": "お気に入りの使い方と新着を確認",
+        "executionCompleted": true,
+        "allGoalsReached": true,
+        "observedOutcome": "空表示から追加方法を把握し、通知の各欄で新着なしを確認。",
+        "runId": "alicization-cmp033-53f5d15",
+        "sourceHead": "53f5d15df41fb9002539354e251da8aa1e063318",
+        "evidencePath": "docs/evidence/CMP-033-review.md",
         "trusted": false,
         "status": "observed-unverified",
         "coveragePassed": false
@@ -16478,6 +16556,75 @@ window.BETA_INVENTORY_DATA = {
           "sourceObservationHead": "ae6d7588",
           "note": "原住民観測の未実証ラベル・coverageを昇格しない。修正headと詳細は検証記録を正本とする。"
         }
+      },
+      {
+        "id": "ALIC-CMP033-ADMIN-53F5D15-I001",
+        "featureKey": "dashboard",
+        "featureDetail": "ダッシュボードのお気に入りと通知",
+        "personaId": "ALIC-CMP033-ADMIN-53F5D15",
+        "journeyId": "ALIC-CMP033-ADMIN-53F5D15-J1",
+        "personaArchetype": "中断の多い管理者",
+        "originalRunId": "alicization-cmp033-53f5d15",
+        "sourceEvidencePath": "docs/evidence/CMP-033-review.md",
+        "originalObservationId": "admin-observation",
+        "title": "分類名の横の数字を未読数と見間違える",
+        "detail": "展開して空状態を見るまで、分類に含まれる項目数か新着数か迷った。",
+        "page": "/dashboard",
+        "screenshotPath": null,
+        "urgency": "when-free",
+        "priority": "could",
+        "registrationSource": "アリシゼーションテスト",
+        "sourceHead": "53f5d15df41fb9002539354e251da8aa1e063318",
+        "evidencePath": "docs/evidence/CMP-033-review.md",
+        "trusted": false,
+        "status": "observed-unverified",
+        "coveragePassed": false
+      },
+      {
+        "id": "ALIC-CMP033-MEMBER-53F5D15-I001",
+        "featureKey": "dashboard",
+        "featureDetail": "ダッシュボードのお気に入りと通知",
+        "personaId": "ALIC-CMP033-MEMBER-53F5D15",
+        "journeyId": "ALIC-CMP033-MEMBER-53F5D15-J1",
+        "personaArchetype": "スマホ中心の一般部員",
+        "originalRunId": "alicization-cmp033-53f5d15",
+        "sourceEvidencePath": "docs/evidence/CMP-033-review.md",
+        "originalObservationId": "member-observation",
+        "title": "スマホでパネルを切り替えた後に先頭が見えない",
+        "detail": "390×844ではスクロール位置が残り、新しいパネルの冒頭を見るため上へ戻った。",
+        "page": "/dashboard",
+        "screenshotPath": null,
+        "urgency": "when-free",
+        "priority": "could",
+        "registrationSource": "アリシゼーションテスト",
+        "sourceHead": "53f5d15df41fb9002539354e251da8aa1e063318",
+        "evidencePath": "docs/evidence/CMP-033-review.md",
+        "trusted": false,
+        "status": "observed-unverified",
+        "coveragePassed": false
+      },
+      {
+        "id": "ALIC-CMP033-GUEST-53F5D15-I001",
+        "featureKey": "dashboard",
+        "featureDetail": "ダッシュボードのお気に入りと通知",
+        "personaId": "ALIC-CMP033-GUEST-53F5D15",
+        "journeyId": "ALIC-CMP033-GUEST-53F5D15-J1",
+        "personaArchetype": "非所属の新規利用者",
+        "originalRunId": "alicization-cmp033-53f5d15",
+        "sourceEvidencePath": "docs/evidence/CMP-033-review.md",
+        "originalObservationId": "guest-observation",
+        "title": "お気に入りが所属の分類にあると気付きにくい",
+        "detail": "マイコンテンツ・所属を展開するまでお気に入りが見えず、探す場所に迷った。",
+        "page": "/dashboard",
+        "screenshotPath": null,
+        "urgency": "when-free",
+        "priority": "could",
+        "registrationSource": "アリシゼーションテスト",
+        "sourceHead": "53f5d15df41fb9002539354e251da8aa1e063318",
+        "evidencePath": "docs/evidence/CMP-033-review.md",
+        "trusted": false,
+        "status": "observed-unverified",
+        "coveragePassed": false
       }
     ],
     "runEnvironments": {
@@ -17339,6 +17486,37 @@ window.BETA_INVENTORY_DATA = {
             "sha256": "023dd31f8c2eb63e8cb4fcd543488f7f5d232a4e02118fc50d2518ed3b7fe29c"
           }
         ]
+      },
+      "alicization-cmp033-53f5d15": {
+        "runId": "alicization-cmp033-53f5d15",
+        "registrationSource": "actual-resident-artifacts",
+        "executionCompleted": true,
+        "allGoalsReached": false,
+        "independentResidentCount": 3,
+        "formalParentCompletion": false,
+        "idAssignment": "役割から登録時に付与",
+        "sourceArtifactBindings": [
+          {
+            "personaId": "ALIC-CMP033-ADMIN-53F5D15",
+            "artifactId": "admin.md",
+            "sha256": "8afc6725c6850be531461c4816975bccd1f07a7520305c559c4614d695e70b3e"
+          },
+          {
+            "personaId": "ALIC-CMP033-MEMBER-53F5D15",
+            "artifactId": "member.md",
+            "sha256": "abd075283668f0476a4681d1ed827fc1945ca70684d4f46bd9ad3b7e11e65a37"
+          },
+          {
+            "personaId": "ALIC-CMP033-GUEST-53F5D15",
+            "artifactId": "guest.md",
+            "sha256": "2fb042fb1e2a453450931403e1d5343167cdacb585bf625e484a2ec114e19602"
+          }
+        ],
+        "sourceHead": "53f5d15df41fb9002539354e251da8aa1e063318",
+        "evidencePath": "docs/evidence/CMP-033-review.md",
+        "trusted": false,
+        "status": "observed-unverified",
+        "coveragePassed": false
       }
     }
   },

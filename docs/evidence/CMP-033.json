@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-033",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 7044,
+    "sha": "25dd1180da0df8dec55a7d50bb7806585120df8b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "ファイルごとの新規ログインと単一セッションを維持する",
+      "tests": [
+        {
+          "name": "beforeAll と afterAll の照合、未認証 FAV-010",
+          "evidence": "docs/evidence/CMP-033-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "2ファイルの実機試験を連続で成功させる",
+      "tests": [
+        {
+          "name": "Chromium でセットアップを含む37件",
+          "evidence": "docs/evidence/CMP-033-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "住民3人が同時に独立探索する",
+      "tests": [
+        {
+          "name": "時刻の重なりと役割別の行動記録",
+          "evidence": "docs/evidence/CMP-033-review.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52963741643
+    },
+    {
+      "runId": 52963741698
+    },
+    {
+      "runId": 52963741657
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-033-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-033-review.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-033-review.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "折り畳みでお気に入りが見えず、出欠欄があるとハブに2件一致する",
+      "test": "FAV-001、002、009で展開と読込を確認し、DASH-001でハブを識別",
+      "redEvidence": "docs/evidence/CMP-033-review.md",
+      "greenEvidence": "docs/evidence/CMP-033-review.md"
+    }
+  ]
+}
