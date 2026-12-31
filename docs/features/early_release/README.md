@@ -74,7 +74,7 @@
 | A4-0 | FE 全ページ（562）の棚卸し: ルートパターンごとに範囲内／範囲外を付け（要判断はマスター裁可 2026-12-06 で 0 件。チーム間フレンドは範囲内、課金設定系 admin 5 画面は範囲外で確定）、正本 `scope-in-routes.txt`・`scope-out-routes.txt` を作る（`inventory.md` の (g)） | 実装済み（PR #5407） |
 | A4 | FE 閉鎖: 範囲外ページ（`scope-out-routes.txt`）の閉鎖と導線の確認 | A4-1（ルート閉鎖）・A4-2（導線の除去）・A4-4（文言）は実装済み。A4-5 は実装済み（下の「A4-5」節）。実機 E2E とアリシゼーションは A4-5 分が未実施（モック巡回への LP 追加 T11 も未実施） |
 | A4-5 | 範囲確定の追補（リンク以外の部品・印鑑と活動記録の添付の閲覧の編入・LP 工事中）。T0 印鑑の編入、T1 抽出の是正、T2〜T8 リンク以外の範囲外部品の閉鎖、T7 添付の閲覧口、T9 印鑑画面と回覧板の本人印鑑照合、T10 LP の工事中の札、T13 本ドキュメント | 実装済み（#5930・#5934・#5928・#5967 ほか）。実機 E2E・アリシゼーションは未実施 |
-| A4-7 | 範囲内の管理画面に残る範囲外の表示を閉鎖中は隠す（下の「A4-7」節） | T0〜T6・T8a・T8b・T3b＋T11・T9・T10・T12・T13・T14・T15 は実装済み。実機 E2E・アリシゼーションは未実施 |
+| A4-7 | 範囲内の管理画面に残る範囲外の表示を閉鎖中は隠す（下の「A4-7」節） | 完了（T0〜T6・T8a・T8b・T3b＋T11・T9・T10・T12・T13・T14・T15、実機 E2E・アリシゼーション済み。完了証拠 [`CMP-261217-2355.json`](../../evidence/CMP-261217-2355.json)） |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
 | 集約陣 | migration のベースライン（B プレフィックス）追加 | 実装中（PR #5066） |
 | C | 本番構築（`CMP-260826-2129`） | **保留** |
@@ -442,7 +442,7 @@ FE の公開フラグが未取得・取得失敗のとき、BE が絞る一覧�
   - **チーム基本情報の所在地の注記**: 「地域検索や札立ての初期値に使われます」を、閉鎖中は `team.regionCode.help_closed`（地域検索だけに触れる。6 言語）にした。
   - **番人の取りこぼし（T15 で是正）**: 範囲外の語（`WORDS`）に募集の呼び名「札立て」が無く、`team.regionCode.help` を拾えなかった。「札立て」を足し、新たに拾った 1 行を「開放中だけ使う文言」として凍結台帳に載せた。ストレージ画面が範囲外になって届かなくなった `settings.storage.file_count` と、ガイドの容量の動的キー 2 行は台帳から消えた（553 → 551 行。1 行増・3 行減）。
   - 試験はモック巡回 `frontend/tests/e2e/early-release-closed-links-patrol.spec.ts`（ご利用ガイドの容量の問いと使用量 API・`/settings/storage` の直打ち。開放・閉鎖・取得失敗・「BE は開放・FE は失敗」）と、`ScopeGuideContent.closure.spec.ts`・`DashboardStorageSummary.spec.ts`・`TeamDetailInfo.closure.spec.ts`・`pages/settings/index.spec.ts`・`tests/unit/i18n/scope-guide-closed-wording.spec.ts`・`scripts/test_page_inventory.py`・`scripts/test_scope_out_mentions.py`。
-- 実機 E2E・アリシゼーションは未実施。
+- 実機 E2E は [`CMP-261217-2355-real.md`](../../evidence/CMP-261217-2355-real.md)（#6823。23 件緑）、アリシゼーションは [`CMP-261217-2355-exploratory.md`](../../evidence/CMP-261217-2355-exploratory.md)（確定不備 2 件は T15 で是正し、T15 の実機確認は全ロール・閉鎖／開放で合格）。T14・実機 E2E の Codex 検分は 5 回、T9 は 11 回で打ち切り、最後の直しは未検分（real の「検分の打ち切り」）。
 - Cloudflare が応答ヘッダ `X-Extended-Scope-View` を転送することは、本番が未構築のため未確認。
 
 ## 機械抽出について
