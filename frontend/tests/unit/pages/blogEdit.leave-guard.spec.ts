@@ -34,9 +34,12 @@ const external = vi.hoisted(() => ({
   confirm: vi.fn<(message?: string) => boolean>(),
   /** テスト中の vue-router（navigateTo の遷移先）。 */
   push: null as null | ((to: string) => Promise<unknown>),
+  /** ログイン中の利用者（beforeEach で reactive を入れる。null はログアウト・失効後）。 */
+  auth: null as null | { currentUser: { id: number } | null, isSystemAdmin: boolean, loadFromStorage: () => void },
 }))
 mockNuxtImport('useApi', () => () => external.api)
-mockNuxtImport('useAuthStore', () => () => ({ currentUser: { id: 1 }, isSystemAdmin: false, loadFromStorage: vi.fn() }))
+mockNuxtImport('useAuthStore', () => () => external.auth
+  ?? { currentUser: { id: 1 }, isSystemAdmin: false, loadFromStorage: vi.fn() })
 mockNuxtImport('useNotification', () => () => ({
   success: vi.fn(), info: vi.fn(), error: external.error, warn: vi.fn(),
 }))
@@ -64,7 +67,7 @@ const PENDING_KEY = 'blog.leaveGuard.pendingConfirm'
 
 // ---- 擬似 BE ----
 type Opts = { method?: string, body?: Record<string, unknown> }
-type Op = 'load' | 'put' | 'autoSave' | 'issue' | 'revoke' | 'toggle' | 'publish' | 'review' | 'other'
+type Op = 'load' | 'put' | 'autoSave' | 'issue' | 'revoke' | 'toggle' | 'publish' | 'review' | 'announce' | 'other'
 interface Post { title: string, body: string, status: string, visibility: string, personal: boolean, identity: string, version: number }
 let posts: Record<number, Post>
 const calls: Op[] = []
@@ -80,6 +83,7 @@ function opOf(path: string, method: string): Op {
   if (path.endsWith('/public-visible')) return 'toggle'
   if (path.endsWith('/publish')) return 'publish'
   if (path.endsWith('/self-review')) return 'review'
+  if (path.includes('announcement')) return 'announce'
   return 'other'
 }
 /** 次の op の応答を、release / fail を呼ぶまで返さない。 */
@@ -119,6 +123,7 @@ async function fakeApi(path: string, opts?: Opts) {
   const at = interceptors.findIndex(i => i.op === op)
   if (at >= 0) await interceptors.splice(at, 1)[0]!.wait()
   if (path.endsWith('/duplicate')) return postResponse(B)
+  if (op === 'announce') return { data: { id: 1 } }
   const id = Number(/\/posts\/(\d+)/.exec(path)?.[1])
   const p = posts[id]!
   if (op === 'load' || op === 'other') return postResponse(id)
@@ -305,6 +310,7 @@ beforeEach(() => {
   external.uploadImage.mockReset()
   external.uploadVideo.mockReset()
   external.confirm.mockReset().mockReturnValue(false)
+  external.auth = reactive({ currentUser: { id: 1 }, isSystemAdmin: false, loadFromStorage: vi.fn() })
   vi.stubGlobal('confirm', external.confirm)
   window.confirm = external.confirm
 })
@@ -799,5 +805,104 @@ describe('AC-13 読込中・読込失敗・離れた後', () => {
     expect(router.currentRoute.value.path).toBe('/other')
     expectNoWarning('離れた後')
     expect(live.size, '離れた後はリスナーが無い').toBe(0)
+  })
+})
+
+describe('検分1 ログアウト・セッション失効の後', () => {
+  it('CMP-261231-0025 検分1: 未ログインの間は自動保存を送らず、未保存の入力の確認は残る', async () => {
+    const { page, router } = await open()
+    await type(page, 'body', '書きかけ')
+    external.auth!.currentUser = null
+    await tickAutoSave()
+    await tickAutoSave()
+    expect(countOf('autoSave')).toBe(0)
+    await expectUnsavedGuard(router, '失効後')
+    expect(valueOf(page, 'body')).toBe('書きかけ')
+
+    external.auth!.currentUser = { id: 1 }
+    await tickAutoSave()
+    expect(countOf('autoSave')).toBe(1)
+  })
+
+  it('CMP-261231-0025 検分1: 未ログインなら、送信中・アップロード中だけでは確認を出さない', async () => {
+    const { page, router } = await open()
+    const issue = hold('issue')
+    await click(page, 'blog-preview-issue')
+    external.uploadImage.mockReturnValueOnce(new Promise(() => undefined))
+    await selectFile(page, 'image/*', new File(['x'], 'p.png', { type: 'image/png' }))
+    await expectPendingGuard(router, 'ログイン中')
+    external.auth!.currentUser = null
+    await settle()
+    await expectLeavesFreely(router, '失効後')
+    await issue.release()
+  })
+})
+
+describe('検分2 公開後のお知らせ登録', () => {
+  it.each(['成功', '失敗'])('CMP-261231-0025 検分2: お知らせ登録の応答待ち中は送信中の確認が出て、%sの後の自動遷移では出ない', async (outcome) => {
+    const { page, router } = await open()
+    page.findComponent({ name: 'AnnouncementToggle' }).vm.$emit('update:modelValue', true)
+    await settle()
+    const held = hold('announce')
+    await click(page, 'blog-publish-now-button')
+    expect(countOf('announce')).toBe(1)
+    await expectPendingGuard(router, '登録の応答待ち')
+
+    external.confirm.mockClear()
+    if (outcome === '成功') await held.release()
+    else await held.fail(httpError(500))
+    expect(confirmTexts()).toEqual([])
+    expect(router.currentRoute.value.path).toBe('/teams/tokyo/blog')
+  })
+})
+
+describe('検分3 公開範囲は最後に読み込んだ・保存できた値と比べる', () => {
+  beforeEach(() => {
+    posts[A]!.personal = true
+  })
+
+  it('CMP-261231-0025 検分3: 変えてから元の値へ戻したら出ない', async () => {
+    const { page, router } = await open()
+    await changeVisibility(page, 'PRIVATE')
+    await expectUnsavedGuard(router, '変更後')
+    await changeVisibility(page, 'PUBLIC')
+    await expectLeavesFreely(router, '元に戻した後')
+  })
+
+  it.each([
+    { label: '元の値へ戻した', later: 'PUBLIC' },
+    { label: '別の値へ変えた', later: 'FOLLOWERS_ONLY' },
+  ])('CMP-261231-0025 検分3: PUT の応答待ち中に$label場合は出て、送った値にすると出ない', async ({ later }) => {
+    const { page, router } = await open()
+    await changeVisibility(page, 'PRIVATE')
+    const held = hold('put')
+    await pressSave(page)
+    expect(countOf('put')).toBe(1)
+    await changeVisibility(page, later)
+    await expectGuarded(router, '応答前')
+    await held.release()
+    await expectUnsavedGuard(router, '応答後')
+    await changeVisibility(page, 'PRIVATE')
+    await expectLeavesFreely(router, '送った値')
+  })
+
+  it('CMP-261231-0025 検分3: 公開範囲だけ変えて PUT が失敗したら出続け、元の値へ戻すと出ない', async () => {
+    const { page, router } = await open()
+    await changeVisibility(page, 'PRIVATE')
+    failNext('put', httpError(500))
+    await pressSave(page)
+    expect(countOf('put')).toBe(1)
+    await expectUnsavedGuard(router, '失敗後')
+    await changeVisibility(page, 'PUBLIC')
+    await expectLeavesFreely(router, '元に戻した後')
+  })
+})
+
+describe('検分5 読込中のページ内遷移', () => {
+  it('CMP-261231-0025 検分5: 読込中は確認なしで別ページへ遷移できる', async () => {
+    const held = hold('load')
+    const { router } = await open(`${EDIT_A}?title=${encodeURIComponent('仮の題')}`)
+    await expectLeavesFreely(router, '読込中')
+    await held.release()
   })
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Nuxt の自動 import 版は beforeEach に登録されて確認が二重になるので、vue-router から明示 import する
+// 自動 import でも同じ vue-router の関数だが、依存が分かるように明示して import する
 import { onBeforeRouteUpdate } from 'vue-router'
 
 definePageMeta({ middleware: 'auth' })
@@ -93,20 +93,30 @@ const contentDirty = computed(() => {
   const current = contentOf(title.value, body.value)
   return current.title !== savedContent.value.title || current.body !== savedContent.value.body
 })
-/** 匿名の FOLLOWERS_ONLY を PRIVATE に倒しただけの状態は、利用者の入力ではないので数えない。 */
+/**
+ * 最後に読み込んだ、または保存できた公開範囲。読込時は表示に使う値（匿名の FOLLOWERS_ONLY は PRIVATE に倒した後）を
+ * 入れるので、倒しただけの状態は利用者の入力に数えない。
+ */
+const savedVisibility = ref(visibilityDraft.visibility.value)
 const unsavedInput = computed(
-  () => contentDirty.value || (visibilityDraft.dirty.value && !visibilityDraft.downgraded.value),
+  () => contentDirty.value || visibilityDraft.visibility.value !== savedVisibility.value,
 )
 const mediaUploading = ref(false)
 /** 変更のない自動保存を送信中か。送信開始時に決めて応答まで固定する（待つ間の入力は unsavedInput が拾う）。 */
 const idleAutoSaving = ref(false)
+/** 公開後のお知らせ登録の応答待ち中（楽観ロックの対象外なので editVersion の件数に入らない）。 */
+const announcing = ref(false)
 /** 記事を削除した後は、残った入力を守る意味が無い。 */
 const deleted = ref(false)
 const needsLeaveConfirm = computed(() =>
   !loading.value && !loadError.value && !deleted.value && (
     unsavedInput.value
-    || mediaUploading.value
-    || editVersion.pending.value > (idleAutoSaving.value ? 1 : 0)
+    // ログアウト・セッション失効の後は送信の結果を守れないので、通信中だけでは引き止めない
+    || (!!authStore.currentUser && (
+      mediaUploading.value
+      || announcing.value
+      || editVersion.pending.value > (idleAutoSaving.value ? 1 : 0)
+    ))
   ),
 )
 const { confirmLeave } = useUnsavedChangesGuard(() => needsLeaveConfirm.value, {
@@ -160,6 +170,8 @@ function onAutoSaveToggle() {
 }
 
 async function runAutoSave() {
+  // 未ログイン（ログアウト・失効後に離脱を取り消した状態）で送ると 401 → /login 遷移 → 確認が繰り返される
+  if (!authStore.currentUser) return
   if (loadError.value || !autoSaveEnabled.value || autoSaveSuspended.value || saving.value || !postId) return
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
   // 実際に送るときにだけ値が入る（見送り 'skipped' では、送信中の別の自動保存の状態に触れない）
@@ -260,6 +272,7 @@ async function load() {
       identity: postIdentity,
       visibility: post.meta?.visibility ?? 'PRIVATE',
     })
+    savedVisibility.value = visibilityDraft.visibility.value
     rejectionReason.value = (post as unknown as Record<string, unknown>).rejectionReason as string | null ?? null
     savedContent.value = contentOf(title.value, body.value)
     editVersion.adopt(res)
@@ -328,6 +341,7 @@ async function save(): Promise<boolean> {
     })
     if (result === 'ok') {
       if (sent) visibilityDraft.commit(sent)
+      if (sent?.body.visibility !== undefined) savedVisibility.value = sent.body.visibility
       if (sentContent) savedContent.value = sentContent
       saveFailure.value = null
       success($t('blog_pages.edit.saved'))
@@ -360,12 +374,17 @@ async function publish() {
         scopeType.value as 'TEAM' | 'ORGANIZATION',
         scopeId.value,
       )
-      await createAnnouncement({
-        sourceType: 'BLOG_POST',
-        sourceId: postId,
-      }).catch(() => {
-        showError($t('blog_pages.edit.announcement_failed'))
-      })
+      announcing.value = true
+      try {
+        await createAnnouncement({
+          sourceType: 'BLOG_POST',
+          sourceId: postId,
+        }).catch(() => {
+          showError($t('blog_pages.edit.announcement_failed'))
+        })
+      } finally {
+        announcing.value = false
+      }
     }
     success($t('blog_pages.edit.published'))
     await navigateTo(publishRedirectPath())
