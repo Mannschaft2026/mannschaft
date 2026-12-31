@@ -554,7 +554,7 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
 
             setAuthentication(adminAId);
             mockMvc.perform(delete("/api/v1/blog/posts/{id}/preview-token", postId))
-                    .andExpect(status().isNoContent());
+                    .andExpect(status().isOk());
         }
     }
 

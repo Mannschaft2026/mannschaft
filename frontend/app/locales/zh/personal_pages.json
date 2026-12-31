@@ -9,11 +9,27 @@
     },
     "performance": {
       "load_error": "获取成绩数据失败",
-      "empty": "暂无成绩数据"
+      "empty": "暂无成绩数据",
+      "latest_record": "最新记录",
+      "achievement_rate": "达成率 {rate}%",
+      "target": "目标 {value}",
+      "aggregation": {
+        "SUM": "合计",
+        "AVG": "平均",
+        "MAX": "最大",
+        "MIN": "最小",
+        "LATEST": "最新"
+      }
     },
     "service_records": {
       "load_error": "获取服务记录失败",
-      "empty": "暂无服务记录"
+      "empty": "暂无服务记录",
+      "empty_hint": "不显示团队未共享的记录",
+      "load_more": "查看更多",
+      "load_more_error": "获取更多记录失败",
+      "attachments": "附件",
+      "yes": "是",
+      "no": "否"
     },
     "mentions": {
       "type_post": "帖子",

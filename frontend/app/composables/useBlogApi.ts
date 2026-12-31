@@ -6,6 +6,9 @@ import { parseBlogPostReadQuery } from '~/utils/blogPostReadQuery'
 /** プレビュー用リンクの発行応答（BE `BlogPreviewTokenResponse`。生成型が正準）。 */
 export type BlogPreviewToken = components['schemas']['BlogPreviewTokenResponse']
 
+/** プレビュー用リンクの無効化応答（BE `BlogPreviewTokenRevokeResponse`。生成型が正準）。 */
+export type BlogPreviewTokenRevoked = components['schemas']['BlogPreviewTokenRevokeResponse']
+
 /** BE `PublishRequest`（生成型が正準）。 */
 export type BlogPublishRequest = components['schemas']['PublishRequest']
 
@@ -152,8 +155,9 @@ export function useBlogApi() {
     })
   }
 
+  /** プレビュー用リンクを無効化する。応答は加算後の記事 version（編集画面が次の保存へ送る version。CMP-261230-1201）。 */
   async function deletePreviewToken(postId: number) {
-    return api(`/api/v1/blog/posts/${postId}/preview-token`, { method: 'DELETE' })
+    return api<{ data: BlogPreviewTokenRevoked }>(`/api/v1/blog/posts/${postId}/preview-token`, { method: 'DELETE' })
   }
 
   // === Revisions ===

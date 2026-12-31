@@ -1,5 +1,6 @@
 package com.mannschaft.app.actionmemo.service;
 
+import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.actionmemo.ActionMemoErrorCode;
 import com.mannschaft.app.actionmemo.ActionMemoMetrics;
@@ -24,19 +25,14 @@ import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.organization.repository.OrganizationRepository;
 import com.mannschaft.app.role.entity.UserRoleEntity;
-import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.role.service.RoleService;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
 import com.mannschaft.app.timeline.PostScopeType;
 import com.mannschaft.app.timeline.entity.TimelinePostEntity;
 import com.mannschaft.app.timeline.repository.TimelinePostRepository;
-import com.mannschaft.app.todo.TodoPriority;
 import com.mannschaft.app.todo.TodoScopeType;
-import com.mannschaft.app.todo.TodoStatus;
 import com.mannschaft.app.todo.dto.TodoStatusChangeRequest;
-import com.mannschaft.app.todo.entity.TodoEntity;
-import com.mannschaft.app.todo.repository.TodoRepository;
 import com.mannschaft.app.todo.service.TodoService;
 import com.mannschaft.app.todo.service.TodoStatusService;
 import org.junit.jupiter.api.Disabled;
@@ -91,7 +87,7 @@ class ActionMemoServiceTeamTest {
     private ActionMemoTagLinkRepository tagLinkRepository;
 
     @Mock
-    private TodoRepository todoRepository;
+    private TodoAccessGuard todoAccessGuard;
 
     @Mock
     private TimelinePostRepository timelinePostRepository;
@@ -112,9 +108,6 @@ class ActionMemoServiceTeamTest {
     private TodoStatusService todoStatusService;
 
     @Mock
-    private UserRoleRepository userRoleRepository;
-
-    @Mock
     private RoleService roles;
 
     @Mock
@@ -128,6 +121,9 @@ class ActionMemoServiceTeamTest {
 
     @Mock
     private OrganizationRepository organizationRepository;
+
+    @Mock
+    private com.mannschaft.app.role.service.PermissionScopeQueryService permissionScopeQueryService;
 
     @InjectMocks
     private ActionMemoService actionMemoService;

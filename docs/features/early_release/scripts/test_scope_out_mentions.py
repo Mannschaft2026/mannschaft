@@ -316,6 +316,13 @@ class FixtureTest(FixtureBase):
         self.page("<template><span>{{ $t('notice.member') }}</span></template>\n")
         self.assertEqual(self.mentions(), {"notice.member": "ファイル"})
 
+    def test_札立ても募集の言及として拾う(self):
+        # 陣 A4-7 T15: 「札立て」は募集（recruitment）の呼び名。語彙が「募集」だけで、チーム基本情報の所在地の注記
+        # （「地域検索や札立ての初期値に使われます」）を取りこぼした（アリシゼーション）。
+        build_ja(self.root, {**JA, "extra.json": {"region": {"help": "地域検索や札立ての初期値に使われます。"}}})
+        self.page("<template><span>{{ $t('region.help') }}</span></template>\n")
+        self.assertEqual(self.mentions(), {"region.help": "札立て"})
+
 
     def test_スクリプトの対応表とテンプレートの束縛属性のキーも拾う(self):
         self.page("""\

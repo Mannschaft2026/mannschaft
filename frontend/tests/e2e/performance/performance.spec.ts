@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
 import { TEAM_ID, mockTeam } from '../teams/helpers'
 import { metricWire, teamStatsWire } from '../../unit/pages/teams/teamBusinessWire'
+import { myMetricWire, myPerformanceWire } from '../../unit/pages/my/myRecordsWire'
 
 /**
  * F07.2 パフォーマンス管理 — Playwright E2E テスト
@@ -21,21 +22,15 @@ const MOCK_PERFORMANCE_STATS = {
 }
 
 const MOCK_MY_PERFORMANCE = {
-  data: {
-    metrics: {
-      走行距離: '9.2km',
-      シュート数: '5本',
+  data: [
+    {
+      ...myPerformanceWire,
+      metrics: [
+        { ...myMetricWire, metricId: 1, name: '走行距離', unit: 'km', aggregatedValue: 9.2 },
+        { ...myMetricWire, metricId: 2, name: 'シュート数', unit: '本', aggregatedValue: 5 },
+      ],
     },
-    records: [
-      {
-        id: 101,
-        metricName: '走行距離',
-        value: '9.2',
-        recordedAt: '2026-04-01',
-        teamName: 'テストチーム',
-      },
-    ],
-  },
+  ],
 }
 
 async function mockPerformanceApis(page: Page): Promise<void> {
@@ -178,8 +173,10 @@ test.describe('PERF-001〜005: F07.2 パフォーマンス管理', () => {
       timeout: 10_000,
     })
 
-    // メトリクスが表示される
+    // チームごとの見出しと、指標の集計済みの値が表示される
+    await expect(page.getByRole('heading', { name: 'テストチーム' })).toBeVisible({ timeout: 10_000 })
     await expect(page.getByText('走行距離')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('9.2 km')).toBeVisible()
   })
 
   test('PERF-005: パフォーマンスデータのフィルタ（期間・メンバー）', async ({ page }) => {

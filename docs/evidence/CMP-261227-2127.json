@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261227-2127",
+  "scope": "app",
+  "implementation": {
+    "pr": 6827,
+    "sha": "8738f1967cf3fd528e92dd5e03c7eea58e2a96e1"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "DM・非公開・公開チャンネルの詳細で、所属の無い SYSTEM_ADMIN の応答が部外者・不在ID と完全一致する（404 CHAT_001）",
+      "tests": [
+        {
+          "name": "AC-1・AC-4: 所属なし SYSTEM_ADMIN の応答は部外者・不在IDと完全一致（404 CHAT_001）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatExistenceConcealmentContractIT.java"
+        },
+        {
+          "name": "実HTTP の応答表",
+          "evidence": "docs/evidence/CMP-261227-2127/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "非公開チームのイベントチャットの詳細も、不在と同一になる",
+      "tests": [
+        {
+          "name": "AC-2: 非公開チームの EVENT_CHAT 詳細は SYSTEM_ADMIN にも不在と同一",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatExistenceConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "組織・公開チームのイベントチャットの詳細と本文で、SYSTEM_ADMIN の応答が部外者と同一になる（拡張機能の閉鎖中・開放中とも）",
+      "tests": [
+        {
+          "name": "AC-3: 開放中の EVENT_CHAT は詳細も本文も SYSTEM_ADMIN と部外者で同一",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatExistenceConcealmentContractIT.java"
+        },
+        {
+          "name": "AC-3: 閉鎖中の EVENT_CHAT は詳細も本文も SYSTEM_ADMIN と部外者で同一",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatExistenceConcealmentContractIT.java"
+        },
+        {
+          "name": "isEventScopeMember（チャット用）: SYSTEM_ADMIN でも在籍が無ければ false（CMP-261227-2127）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/event/service/EventScopeAccessGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "本文・検索・スレッド・投稿・参加・メンバー操作でも、SYSTEM_ADMIN は部外者と同一になる",
+      "tests": [
+        {
+          "name": "AC-1・AC-4: 所属なし SYSTEM_ADMIN の応答は部外者・不在IDと完全一致（404 CHAT_001）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatExistenceConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "メンバー・スコープ ADMIN・公開チャンネル未参加者の応答は変わらない",
+      "tests": [
+        {
+          "name": "AC-5: メンバー・スコープADMIN・公開チャンネル未参加者の詳細応答は不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatExistenceConcealmentContractIT.java"
+        },
+        {
+          "name": "所属者の応答表と画面の操作",
+          "evidence": "docs/evidence/CMP-261227-2127/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "SYSTEM_ADMIN の素通しの基準線が減り、増えない",
+      "tests": [
+        {
+          "name": "SysAdminBypassGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/SysAdminBypassGuardTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52639102321
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6827"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-2127/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-2127/exploratory.md"
+    }
+  },
+  "regressions": []
+}

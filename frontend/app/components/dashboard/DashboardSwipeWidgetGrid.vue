@@ -69,6 +69,11 @@ const calendarSummary = computed<ScopeCalendarSummary | null>(
 const todoSummary = computed<ScopeTodoSummary | null>(
   () => (team.value ? team.value.teamTodo : org.value?.orgTodo) ?? null,
 )
+/**
+ * TODO を見られない人（サポーターなど）には、BE が応答から項目を省く。0件とは分けて伝える。
+ * 本体（data）が取れるまでは親パネルがこの部品を出さないので、読み込み中・取得失敗とは混ざらない。
+ */
+const todoDenied = computed(() => todoSummary.value === null)
 const todoItems = computed<ScopeTodoItem[]>(() => todoSummary.value?.items ?? [])
 const bulletinData = computed<ScopeUnreadThreads | null>(
   () => (team.value ? team.value.teamUnreadThreads : org.value?.orgUnreadThreads) ?? null,
@@ -151,8 +156,15 @@ const bulletinThreadItems = computed<ScopeBulletinThreadItem[]>(
         :message="$t('swipeWidgets.list.calendarEmpty')"
       />
     </DashboardWidgetCard>
+    <DashboardWidgetCard
+      v-if="featureVisible('todos') && todoDenied"
+      :title="$t('swipeWidgets.todo')"
+      icon="pi pi-check-circle"
+    >
+      <DashboardEmptyState icon="pi pi-lock" :message="$t('schedule.gantt_denied')" />
+    </DashboardWidgetCard>
     <DashboardScopeListWidget
-      v-if="featureVisible('todos')"
+      v-else-if="featureVisible('todos')"
       :title="$t('swipeWidgets.todo')"
       icon="pi pi-check-circle"
       :items="todoItems"

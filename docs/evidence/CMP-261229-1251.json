@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261229-1251",
+  "scope": "app",
+  "implementation": {
+    "pr": 6819,
+    "sha": "179c66f5de487741132b7a8bb13a64b136ab597a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "手動で入力した題名・説明・経緯が、記号も改行も入力どおりに残り、画面に出る",
+      "tests": [
+        {
+          "name": "AC-1: 作成した記号・改行・空白が、DB と GET 応答で入力と完全一致する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackagePlainTextIT.java"
+        },
+        {
+          "name": "AC-1: 更新した記号・改行・空白が、DB と GET 応答で入力と完全一致する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackagePlainTextIT.java"
+        },
+        {
+          "name": "AC-6: 更新でも使えない制御文字を除き、垂直タブ・改ページは LF にする",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackagePlainTextIT.java"
+        },
+        {
+          "name": "1-記号と改行が入力どおり",
+          "evidence": "frontend/tests/e2e/real/cmp-261229-1251-property-plain-text.real.spec.ts"
+        },
+        {
+          "name": "1b-Word の段落内改行（U+000B）を貼り付けても、2行がつながらない",
+          "evidence": "frontend/tests/e2e/real/cmp-261229-1251-property-plain-text.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "保存できた工事は、触っていない項目が原因で更新を拒否されない",
+      "tests": [
+        {
+          "name": "AC-4: {0} の行は、別の項目だけ変えて再送すると 200 で値が変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackagePlainTextIT.java"
+        },
+        {
+          "name": "2-& 200字の題名と & 2,001個の説明が保存でき、題名だけ直せる",
+          "evidence": "frontend/tests/e2e/real/cmp-261229-1251-property-plain-text.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "タグだけの題名は空で保存せず入力エラーにする",
+      "tests": [
+        {
+          "name": "AC-3: 題名「{0}」は作成・更新とも 400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackagePlainTextIT.java"
+        },
+        {
+          "name": "3-<b></b> だけの題名は 400、<A棟> や <A棟 外壁塗装 は保存できる",
+          "evidence": "frontend/tests/e2e/real/cmp-261229-1251-property-plain-text.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "保存済みの値を平文へ戻す",
+      "tests": [
+        {
+          "name": "AC-8: 3 列とも実体参照を 1 段だけ戻し、NULL・空文字・該当なしの行と他の列は変えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/migration/FlywayExistingDataPropertyWorkPackagePlainTextMigrationTest.java"
+        },
+        {
+          "name": "8-移行した既存行が一覧・詳細・編集欄で入力どおり",
+          "evidence": "frontend/tests/e2e/real/cmp-261229-1251-property-plain-text.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "平文にした題名がガントで HTML として動かない",
+      "tests": [
+        {
+          "name": "HTML を含む題名がバー名とポップアップの両方で文字として表示される",
+          "evidence": "frontend/tests/unit/components/property/PropertyWorkGanttView.spec.ts"
+        },
+        {
+          "name": "5-ガント: タグを含む題名は文字のまま出て、実マウスのクリックで詳細へ移る",
+          "evidence": "frontend/tests/e2e/real/cmp-261229-1251-property-plain-text.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52581507762
+    },
+    {
+      "runId": 52581507689
+    },
+    {
+      "runId": 52581507748
+    },
+    {
+      "runId": 52581507641
+    },
+    {
+      "runId": 52581507658
+    },
+    {
+      "runId": 52581507730
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-1251-real-exploratory.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-1251-real-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-1251-real-exploratory.md"
+    }
+  },
+  "regressions": []
+}

@@ -11,8 +11,9 @@ import WebhookOutgoingTab from '~/components/webhooks/WebhookOutgoingTab.vue'
  * useApi の境界で止め、BE の実際の応答の形（`{ data: ... }`）と、画面が送る本文を固定する。
  */
 type Options = { method?: string; body?: Record<string, unknown> }
-const { request, getTeam, getOrganization, notice } = vi.hoisted(() => ({
+const { request, confirmRequire, getTeam, getOrganization, notice } = vi.hoisted(() => ({
   request: vi.fn(),
+  confirmRequire: vi.fn(),
   getTeam: vi.fn(),
   getOrganization: vi.fn(),
   notice: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
@@ -21,8 +22,10 @@ mockNuxtImport('useApi', () => () => request)
 mockNuxtImport('useTeamApi', () => () => ({ getTeam }))
 mockNuxtImport('useOrganizationApi', () => () => ({ getOrganization }))
 mockNuxtImport('useNotification', () => () => notice)
+mockNuxtImport('useConfirm', () => () => ({ require: confirmRequire, close: vi.fn() }))
 
 const createdAt = '2026-12-01T00:00:00'
+const SECRET = 'whsec_0123456789abcdef'
 const RAW_KEY = 'mft_abcdefghijklmnopqrstuvwxyz'
 const apiKey = {
   id: 3, scopeType: 'TEAM', scopeId: 42, name: '連携キー', keyPrefix: 'mft_abcd', description: null,
@@ -31,7 +34,7 @@ const apiKey = {
 const endpoint = {
   id: 1, scopeType: 'TEAM', scopeId: 42, name: '通知先', url: 'https://example.com/hook', isActive: true,
   description: null, timeoutMs: 5000, eventTypes: ['team.member.joined'], createdAt,
-  lastDeliveredAt: null as string | null, failureCount: 0, autoDisabledAt: null as string | null,
+  deliveryFormat: 'GENERIC', lastDeliveredAt: null as string | null, failureCount: 0, autoDisabledAt: null as string | null,
 }
 const log = {
   id: 1, endpointId: 1, eventType: 'team.member.joined', statusCode: null as number | null, status: 'FAILED',
@@ -74,6 +77,23 @@ function rejectOnce(method: string, error: unknown, before?: () => void) {
 }
 const conflict = (code: string) =>
   Object.assign(new Error(code), { statusCode: 409, data: { error: { code, message: 'BE の文言' } } })
+/** 失敗の応答。code を渡さなければ、基盤のレート制限と同じ文字列本文にする。 */
+const failure = (statusCode: number, code?: string) =>
+  Object.assign(new Error('x'), { statusCode, data: { error: code ? { code, message: 'BE の文言' } : 'x' } })
+/** 指定の操作の応答を、手で終わらせる。 */
+function hold(method: string) {
+  const base = request.getMockImplementation()!
+  const held: { url: string; resolve: (data: unknown) => void; reject: () => void }[] = []
+  request.mockImplementation((url: string, options?: Options) => options?.method === method
+    ? new Promise((resolve, reject) => {
+        held.push({ url, resolve: (data) => resolve({ data }), reject: () => reject(new Error('x')) })
+      })
+    : base(url, options))
+  return held
+}
+const rowButton = (row: number, label: string) =>
+  wrapper!.findAll('tbody tr')[row]!.findAll('button').find((b) => b.text() === label)
+const formatRadio = (value: string) => wrapper!.get(`input[type="radio"][value="${value}"]`)
 const submit = () => wrapper!.get('form').trigger('submit')
 const refreshButton = () => button('配信ログを更新')!
 /** 配信ログの取得を、呼んだ順に手で終わらせる。 */
@@ -99,6 +119,9 @@ beforeEach(() => {
   request.mockImplementation(async (url: string, options?: Options) => {
     if (options?.method === 'POST' && url === '/api/api-keys') {
       return { data: { ...apiKey, ...options.body, rawKey: RAW_KEY } }
+    }
+    if (options?.method === 'POST' && url === '/api/webhooks/endpoints') {
+      return { data: { ...endpoint, ...options.body, signingSecret: SECRET } }
     }
     if (options?.method === 'POST' || options?.method === 'PUT') return { data: {} }
     if (url.includes('/deliveries')) return { data: lists.deliveries }
@@ -170,19 +193,118 @@ describe('API キー', () => {
   })
 })
 
-describe('作成・発行は、画面の slug を数値の ID にして送る', () => {
-  const forms: [string, Component, string, string, string][] = [
-    ['送信Webhook', WebhookOutgoingTab, '追加', '例: Slack通知', '/api/webhooks/endpoints'],
-    ['受信Webhook', WebhookIncomingTab, '追加', '例: GitHub連携', '/api/webhooks/incoming'],
-    ['APIキー', WebhookApiKeyTab, '発行', '例: 外部連携システム', '/api/api-keys'],
-  ]
-  async function fillAndSubmit(add: string, placeholder: string) {
-    await click(add)
-    await wrapper!.get(`input[placeholder="${placeholder}"]`).setValue('新規')
-    const url = wrapper!.find('input[placeholder="https://example.com/webhook"]')
-    if (url.exists()) await url.setValue('https://example.com/new')
+const forms: [string, Component, string, string, string][] = [
+  ['送信Webhook', WebhookOutgoingTab, '追加', '例: Slack通知', '/api/webhooks/endpoints'],
+  ['受信Webhook', WebhookIncomingTab, '追加', '例: GitHub連携', '/api/webhooks/incoming'],
+  ['APIキー', WebhookApiKeyTab, '発行', '例: 外部連携システム', '/api/api-keys'],
+]
+async function fillAndSubmit(add: string, placeholder: string) {
+  await click(add)
+  await wrapper!.get(`input[placeholder="${placeholder}"]`).setValue('新規')
+  const url = wrapper!.find('input[placeholder="https://example.com/webhook"]')
+  if (url.exists()) await url.setValue('https://example.com/new')
+  await submit()
+}
+
+describe('作成・発行の連打と失敗の理由', () => {
+  it.each(forms)('%s: 保存中に続けて送っても、登録は1回だけ', async (_, tab, add, placeholder) => {
+    await mount(tab)
+    const base = request.getMockImplementation()!
+    let release = () => {}
+    request.mockImplementation(async (url: string, options?: Options) => {
+      if (options?.method === 'POST') await new Promise<void>((resolve) => { release = resolve })
+      return base(url, options)
+    })
+    await fillAndSubmit(add, placeholder)
     await submit()
+    await vi.waitFor(() => expect(posted().length).toBeGreaterThan(0))
+    await submit()
+    await flushPromises()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(posted()).toHaveLength(1)
+    release()
+    await flushPromises()
+  })
+
+  it.each([
+    [forms[0]!, 'WEBHOOK_004', '作成に失敗しました'],
+    [forms[0]!, 'WEBHOOK_015', '作成に失敗しました'],
+    [forms[1]!, 'WEBHOOK_006', '作成に失敗しました'],
+    [forms[2]!, 'WEBHOOK_008', 'APIキーの発行に失敗しました'],
+    [forms[2]!, 'WEBHOOK_019', 'APIキーの発行に失敗しました'],
+  ] as const)('%s を断られたら、BE が返す理由を出す（%s）。知らない理由は従来の文言', async (form, code, generic) => {
+    const [, tab, add, placeholder] = form
+    await mount(tab)
+    rejectOnce('POST', conflict(code))
+    await fillAndSubmit(add, placeholder)
+    await vi.waitFor(() => expect(notice.error).toHaveBeenLastCalledWith('BE の文言'))
+    rejectOnce('POST', conflict('COMMON_999'))
+    await submit()
+    await vi.waitFor(() => expect(notice.error).toHaveBeenLastCalledWith(generic))
+  })
+
+  it('送信Webhookの更新も、BE が返す理由を出す', async () => {
+    await mount(WebhookOutgoingTab)
+    await click('編集')
+    rejectOnce('PUT', conflict('WEBHOOK_015'))
+    await submit()
+    await vi.waitFor(() => expect(notice.error).toHaveBeenLastCalledWith('BE の文言'))
+  })
+})
+
+describe('受信Webhook', () => {
+  const TOKEN = '00000000-0000-4000-8000-000000005566'
+  const URL = `https://mannschaft.example/api/v1/webhooks/incoming/${TOKEN}`
+  const row = {
+    id: 2, scopeType: 'TEAM', scopeId: 42, name: '受け口', token: '00000000****5566', isActive: true, description: null, createdAt,
   }
+
+  it('作成した直後だけ受信 URL を表示・コピーでき、閉じると画面から消える', async () => {
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    await mount(WebhookIncomingTab)
+    const base = request.getMockImplementation()!
+    request.mockImplementation(async (url: string, options?: Options) => {
+      if (options?.method !== 'POST') return base(url, options)
+      lists.incoming = [row]
+      return { data: { ...row, token: TOKEN, webhookUrl: URL } }
+    })
+    await fillAndSubmit('追加', '例: GitHub連携')
+    await vi.waitFor(() => expect(text()).toContain(URL))
+    const issued = wrapper!.findAll('[role="dialog"]').find((d) => d.text().includes(URL))!
+    expect(issued.text()).toContain('一度しか表示されません')
+    await issued.get('button[aria-label="受信URLをコピー"]').trigger('click')
+    await flushPromises()
+    expect(write).toHaveBeenCalledWith(URL)
+    expect(notice.success).toHaveBeenLastCalledWith('受信URLをコピーしました')
+    await click('閉じる')
+    expect(wrapper!.html()).not.toContain(TOKEN)
+  })
+
+  it('一覧は伏せ字だけを出し、使えない値のコピー・表示切替は置かない。内容が投稿されないことを知らせる', async () => {
+    lists.incoming = [row]
+    await mount(WebhookIncomingTab)
+    const cells = wrapper!.findAll('tbody tr td')
+    expect(cells[1]!.text()).toBe('00000000****5566')
+    expect(cells[1]!.find('button').exists()).toBe(false)
+    expect(text()).toContain('受け取った内容は、まだタイムラインなどに投稿されず、この画面でも確認できません')
+  })
+})
+
+describe('入力欄とボタンの表示', () => {
+  it('タイムアウトの薄字は、BE の既定値と同じ', async () => {
+    await mount(WebhookOutgoingTab)
+    await click('追加')
+    expect(wrapper!.find('input[placeholder="10000"]').exists()).toBe(true)
+  })
+
+  it('発行したキーのコピーボタンに、読み上げ用の名前がある', async () => {
+    await mount(WebhookApiKeyTab)
+    await fillAndSubmit('発行', '例: 外部連携システム')
+    await vi.waitFor(() => expect(wrapper!.find('button[aria-label="APIキーをコピー"]').exists()).toBe(true))
+  })
+})
+
+describe('作成・発行は、画面の slug を数値の ID にして送る', () => {
 
   it.each(forms)('%s', async (_, tab, add, placeholder, path) => {
     for (const [scopeType, id] of [['TEAM', 42], ['ORGANIZATION', 77]] as const) {
@@ -500,5 +622,256 @@ describe('送信Webhook', () => {
       await vi.waitFor(() => expect(put()).toHaveLength(1))
       expect((put()[0]![1] as Options).body).toMatchObject({ timeoutMs })
     }
+  })
+
+  it('一覧に送信形式を出す', async () => {
+    lists.endpoints = [endpoint, { ...endpoint, id: 2, deliveryFormat: 'SLACK' }]
+    await mount(WebhookOutgoingTab)
+    expect(wrapper!.findAll('tbody tr').map((r) => r.findAll('td')[0]!.get('.p-tag').text())).toEqual(['汎用', 'Slack'])
+  })
+
+  it.each([
+    ['選ばなければ汎用', null, 'GENERIC'],
+    ['Slack を選べる', 'SLACK', 'SLACK'],
+  ])('作成の送信形式: %s', async (_, choice, expected) => {
+    await mount(WebhookOutgoingTab)
+    await click('追加')
+    expect(wrapper!.findAll('input[type="radio"]').map((i) => i.attributes('value'))).toEqual(['GENERIC', 'SLACK'])
+    expect(text()).not.toContain('Incoming Webhook')
+    if (choice) {
+      await formatRadio(choice).setValue()
+      expect(text()).toContain('SlackのIncoming WebhookのURLを入力してください')
+    }
+    await wrapper!.get('input[placeholder="例: Slack通知"]').setValue('新規')
+    await wrapper!.get('input[placeholder="https://example.com/webhook"]').setValue('https://example.com/new')
+    await submit()
+    await vi.waitFor(() => expect(posted()).toHaveLength(1))
+    expect((posted()[0]![1] as Options).body).toMatchObject({ deliveryFormat: expected })
+  })
+
+  it('編集では今の送信形式を保ち、変えることもできる。その後の追加は汎用に戻る', async () => {
+    lists.endpoints = [{ ...endpoint, deliveryFormat: 'SLACK' }]
+    await mount(WebhookOutgoingTab)
+    await click('編集')
+    await submit()
+    await vi.waitFor(() => expect(put()).toHaveLength(1))
+    expect((put()[0]![1] as Options).body).toMatchObject({ deliveryFormat: 'SLACK' })
+    await flushPromises()
+    await click('編集')
+    await formatRadio('GENERIC').setValue()
+    await submit()
+    await vi.waitFor(() => expect(put()).toHaveLength(2))
+    expect((put()[1]![1] as Options).body).toMatchObject({ deliveryFormat: 'GENERIC' })
+    await flushPromises()
+    await click('編集')
+    await click('キャンセル')
+    await click('追加')
+    expect((formatRadio('GENERIC').element as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('編集した後の追加に、前の宛先の値を残さない', async () => {
+    await mount(WebhookOutgoingTab)
+    await click('編集')
+    await click('キャンセル')
+    await click('追加')
+    const inputs = wrapper!.get('form').findAll('input:not([type="radio"]):not([type="checkbox"]), textarea')
+    expect(inputs.map((i) => (i.element as HTMLInputElement).value)).toEqual(['', '', '', ''])
+    await submit()
+    await vi.waitFor(() => expect(text()).toContain('名前は必須です'))
+    expect(posted()).toEqual([])
+  })
+
+  describe('署名用の鍵', () => {
+    async function create() {
+      await mount(WebhookOutgoingTab)
+      await click('追加')
+      await wrapper!.get('input[placeholder="例: Slack通知"]').setValue('新規')
+      await wrapper!.get('input[placeholder="https://example.com/webhook"]').setValue('https://example.com/new')
+      await submit()
+    }
+
+    it('作成した直後に表示・コピーでき、閉じると画面から消える', async () => {
+      const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+      await create()
+      await vi.waitFor(() => expect(text()).toContain(SECRET))
+      expect(text()).toContain('この鍵は一度しか表示されません')
+      expect(text()).toContain('届いた通知が本物か')
+      await wrapper!.get('button[aria-label="署名用の鍵をコピー"]').trigger('click')
+      await flushPromises()
+      expect(write).toHaveBeenCalledWith(SECRET)
+      expect(notice.success).toHaveBeenLastCalledWith('署名用の鍵をコピーしました')
+      await click('閉じる')
+      expect(wrapper!.html()).not.toContain(SECRET)
+    })
+
+    it('コピーできなければ知らせ、鍵は表示したまま残す', async () => {
+      vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('x'))
+      await create()
+      await vi.waitFor(() => expect(text()).toContain(SECRET))
+      await wrapper!.get('button[aria-label="署名用の鍵をコピー"]').trigger('click')
+      await flushPromises()
+      expect(notice.error).toHaveBeenLastCalledWith('コピーに失敗しました')
+      expect(text()).toContain(SECRET)
+    })
+
+    it('一覧の取り直しに失敗しても、鍵は見られる', async () => {
+      await mount(WebhookOutgoingTab)
+      const base = request.getMockImplementation()!
+      request.mockImplementation(async (url: string, options?: Options) => {
+        if (!options) throw new Error('x')
+        return base(url, options)
+      })
+      await click('追加')
+      await wrapper!.get('input[placeholder="例: Slack通知"]').setValue('新規')
+      await wrapper!.get('input[placeholder="https://example.com/webhook"]').setValue('https://example.com/new')
+      await submit()
+      await vi.waitFor(() => expect(notice.error).toHaveBeenLastCalledWith('Webhookエンドポイントの取得に失敗しました'))
+      expect(text()).toContain(SECRET)
+    })
+
+    it('続けて送信しても、宛先は1つしか作らない', async () => {
+      await mount(WebhookOutgoingTab)
+      const held = hold('POST')
+      await click('追加')
+      await wrapper!.get('input[placeholder="例: Slack通知"]').setValue('新規')
+      await wrapper!.get('input[placeholder="https://example.com/webhook"]').setValue('https://example.com/new')
+      void submit()
+      void submit()
+      await vi.waitFor(() => expect(held).toHaveLength(1))
+      await flushPromises()
+      expect(held).toHaveLength(1)
+    })
+
+    it('更新では鍵の窓を出さない', async () => {
+      await mount(WebhookOutgoingTab)
+      await click('編集')
+      await submit()
+      await vi.waitFor(() => expect(notice.success).toHaveBeenLastCalledWith('Webhookエンドポイントを更新しました'))
+      expect(wrapper!.find('[role="dialog"]').exists()).toBe(false)
+    })
+  })
+
+  describe('テスト送信', () => {
+    const result = { success: true, statusCode: 200 as number | null, failureReason: null as string | null, deliveryFormat: 'GENERIC' }
+
+    it('送信中は押せず、届いたら成功を知らせる。ほかの宛先は押せる', async () => {
+      lists.endpoints = [endpoint, { ...endpoint, id: 2, name: '別の通知先' }]
+      await mount(WebhookOutgoingTab)
+      const held = hold('POST')
+      await rowButton(0, 'テスト送信')!.trigger('click')
+      expect(rowButton(0, 'テスト送信')!.attributes('disabled')).toBeDefined()
+      await rowButton(1, 'テスト送信')!.trigger('click')
+      expect(held.map((h) => h.url)).toEqual(['/api/webhooks/endpoints/1/test', '/api/webhooks/endpoints/2/test'])
+      // 片方が終わっても、もう片方は送信中のまま
+      held[1]!.resolve(result)
+      await flushPromises()
+      expect(notice.success.mock.calls).toEqual([['「別の通知先」にテスト送信が届きました']])
+      expect(rowButton(0, 'テスト送信')!.attributes('disabled')).toBeDefined()
+      expect(rowButton(1, 'テスト送信')!.attributes('disabled')).toBeUndefined()
+      held[0]!.resolve(result)
+      await flushPromises()
+      expect(rowButton(0, 'テスト送信')!.attributes('disabled')).toBeUndefined()
+      expect(request.mock.calls.find(([url]) => (url as string).endsWith('/1/test'))).toEqual([
+        '/api/webhooks/endpoints/1/test', { method: 'POST' },
+      ])
+    })
+
+    it('停止中の宛先でも送れる', async () => {
+      lists.endpoints = [{ ...endpoint, isActive: false }]
+      await mount(WebhookOutgoingTab)
+      expect(rowButton(0, 'テスト送信')!.attributes('disabled')).toBeUndefined()
+      const held = hold('POST')
+      await click('テスト送信')
+      expect(held).toHaveLength(1)
+    })
+
+    it.each([
+      ['応答コードあり', { statusCode: 404, failureReason: 'HTTP_STATUS' }, 'HTTP 404: 送信先が、成功（2xx）以外の応答を返しました'],
+      ['応答なし', { statusCode: null, failureReason: 'TIMEOUT' }, '送信先から時間内に応答がありませんでした'],
+      ['画面が知らない理由', { statusCode: null, failureReason: 'NEW_REASON' }, '応答なし'],
+    ])('届かなかったら、理由を知らせる: %s', async (_, failed, detail) => {
+      await mount(WebhookOutgoingTab)
+      const held = hold('POST')
+      await click('テスト送信')
+      held[0]!.resolve({ ...result, success: false, ...failed })
+      await flushPromises()
+      expect(notice.error.mock.calls).toEqual([['「通知先」にテスト送信が届きませんでした', detail]])
+      expect(notice.success).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['回数の上限（WEBHOOK_012）は、少し待つよう案内する', failure(429, 'WEBHOOK_012'),
+        [['テスト送信の回数が上限に達しました。1分ほど待ってから、もう一度お試しください']]],
+      // 基盤のレート制限は useApi が案内を出すので、重ねない
+      ['基盤の 429 は useApi に任せる', failure(429), []],
+      ['その他のエラー', failure(500, 'COMMON_999'), [['テスト送信を実行できませんでした']]],
+    ])('%s', async (_, error, shown) => {
+      await mount(WebhookOutgoingTab)
+      rejectOnce('POST', error)
+      await click('テスト送信')
+      expect([...notice.warn.mock.calls, ...notice.error.mock.calls]).toEqual(shown)
+      expect(rowButton(0, 'テスト送信')!.attributes('disabled')).toBeUndefined()
+    })
+  })
+
+  describe('一時停止', () => {
+    type Confirm = { message: string; accept: () => Promise<void> }
+    const asked = () => confirmRequire.mock.calls.at(-1)![0] as Confirm
+
+    it('有効な宛先だけに出し、確認するまで何も送らない', async () => {
+      lists.endpoints = [
+        endpoint,
+        { ...endpoint, id: 2, isActive: false },
+        { ...endpoint, id: 3, isActive: false, autoDisabledAt: '2026-12-21T01:30:00Z' },
+      ]
+      await mount(WebhookOutgoingTab)
+      expect([0, 1, 2].map((i) => rowButton(i, '一時停止') !== undefined)).toEqual([true, false, false])
+      await click('一時停止')
+      expect(confirmRequire).toHaveBeenCalledTimes(1)
+      expect(asked().message).toBe(
+        '「通知先」への送信を一時停止しますか？停止している間のイベントと、送信待ち・リトライ待ちの通知は送信されません。再開しても、後から送信されることはありません。',
+      )
+      expect(put()).toEqual([])
+    })
+
+    it('確認すると止める指定だけを送り、「無効」と「再開」を出す。処理中は押せない', async () => {
+      await mount(WebhookOutgoingTab)
+      await click('一時停止')
+      const held = hold('PUT')
+      const accepted = asked().accept()
+      await flushPromises()
+      expect(rowButton(0, '一時停止')!.attributes('disabled')).toBeDefined()
+      lists.endpoints = [{ ...endpoint, isActive: false }]
+      held[0]!.resolve({})
+      await accepted
+      await flushPromises()
+      expect(put()).toEqual([['/api/webhooks/endpoints/1', { method: 'PUT', body: { isActive: false } }]])
+      expect(notice.success).toHaveBeenLastCalledWith('Webhookエンドポイントを一時停止しました')
+      expect(wrapper!.findAll('tbody tr td')[2]!.get('.p-tag').text()).toBe('無効')
+      expect(rowButton(0, '再開')).toBeDefined()
+      expect(rowButton(0, '一時停止')).toBeUndefined()
+      expect(text()).not.toContain('自動停止')
+    })
+
+    it('確認の窓が閉じきる前に続けて押しても、止めるのは1回だけ', async () => {
+      await mount(WebhookOutgoingTab)
+      await click('一時停止')
+      await asked().accept()
+      await asked().accept()
+      expect(put()).toHaveLength(1)
+      expect(notice.success).toHaveBeenCalledTimes(1)
+    })
+
+    it('失敗したら知らせ、有効の表示のまま残す', async () => {
+      await mount(WebhookOutgoingTab)
+      await click('一時停止')
+      rejectOnce('PUT', new Error('x'))
+      await asked().accept()
+      await flushPromises()
+      expect(notice.error.mock.calls).toEqual([['一時停止に失敗しました']])
+      expect(notice.success).not.toHaveBeenCalled()
+      expect(wrapper!.findAll('tbody tr td')[2]!.get('.p-tag').text()).toBe('有効')
+      expect(rowButton(0, '一時停止')!.attributes('disabled')).toBeUndefined()
+    })
   })
 })

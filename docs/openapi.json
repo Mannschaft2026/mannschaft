@@ -1179,12 +1179,12 @@
       "description": "F01.4 テンプレート壁紙"
     },
     {
-      "name": "チャット掲示板移行",
-      "description": "F04.2 チャットスレッド→掲示板移行"
-    },
-    {
       "name": "課金 - 見積り/Checkout",
       "description": "PR4 quote 発行と Stripe Checkout Session 作成"
+    },
+    {
+      "name": "チャット掲示板移行",
+      "description": "F04.2 チャットスレッド→掲示板移行"
     },
     {
       "name": "領収書発行者設定",
@@ -6969,7 +6969,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "integer",
+              "format": "int64"
             }
           },
           {
@@ -16039,6 +16040,78 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseFeatureFlagResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/discount-campaigns/{id}": {
+      "get": {
+        "tags": [
+          "discount-campaign-admin-controller"
+        ],
+        "summary": "割引キャンペーンの詳細",
+        "operationId": "getDiscountCampaignDraft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseDiscountCampaignResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "discount-campaign-admin-controller"
+        ],
+        "summary": "割引キャンペーンの下書きを更新",
+        "operationId": "updateDiscountCampaignDraft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscountCampaignDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseDiscountCampaignResponse"
                 }
               }
             }
@@ -29653,55 +29726,6 @@
         }
       }
     },
-    "/incoming/{token}": {
-      "post": {
-        "tags": [
-          "incoming-webhook-controller"
-        ],
-        "operationId": "processIncoming",
-        "parameters": [
-          {
-            "name": "token",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "eventType",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": {}
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/webhooks/incoming": {
       "get": {
         "tags": [
@@ -29761,7 +29785,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseIncomingWebhookTokenResponse"
+                  "$ref": "#/components/schemas/ApiResponseIncomingWebhookCreatedResponse"
                 }
               }
             }
@@ -29829,6 +29853,37 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseWebhookEndpointCreatedResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/webhooks/endpoints/{id}/test": {
+      "post": {
+        "tags": [
+          "webhook-endpoint-controller"
+        ],
+        "operationId": "sendTest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebhookTestSendResponse"
                 }
               }
             }
@@ -33915,6 +33970,55 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/webhooks/incoming/{token}": {
+      "post": {
+        "tags": [
+          "incoming-webhook-controller"
+        ],
+        "operationId": "processIncoming",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "eventType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseVoid"
                 }
               }
             }
@@ -39012,8 +39116,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string"
             }
           },
           {
@@ -39092,8 +39195,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string"
             }
           },
           {
@@ -39163,8 +39265,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string"
             }
           },
           {
@@ -39223,8 +39324,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string"
             }
           }
         ],
@@ -60005,6 +60105,171 @@
         "responses": {
           "200": {
             "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/discount-campaigns": {
+      "get": {
+        "tags": [
+          "discount-campaign-admin-controller"
+        ],
+        "summary": "割引キャンペーンの一覧",
+        "operationId": "listDiscountCampaignDrafts",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPagedResponseDiscountCampaignResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "discount-campaign-admin-controller"
+        ],
+        "summary": "割引キャンペーンの下書きを作成",
+        "operationId": "createDiscountCampaignDraft",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscountCampaignDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseDiscountCampaignResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/discount-campaigns/{id}/stop": {
+      "post": {
+        "tags": [
+          "discount-campaign-admin-controller"
+        ],
+        "summary": "割引キャンペーンを停止",
+        "operationId": "stopDiscountCampaign",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscountCampaignLifecycleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseStopResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/discount-campaigns/{id}/publish": {
+      "post": {
+        "tags": [
+          "discount-campaign-admin-controller"
+        ],
+        "summary": "割引キャンペーンを公開",
+        "operationId": "publishDiscountCampaign",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscountCampaignLifecycleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePublication"
+                }
+              }
+            }
           }
         }
       }
@@ -85774,6 +86039,45 @@
         }
       }
     },
+    "/api/v1/me/billing/campaign-purchases/{id}/confirm": {
+      "post": {
+        "tags": [
+          "課金 - 見積り/Checkout"
+        ],
+        "operationId": "confirmCampaignPurchase",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/attendance/notices": {
       "get": {
         "tags": [
@@ -93272,8 +93576,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "無効化成功"
+          "200": {
+            "description": "無効化成功（加算後の version を返す）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBlogPreviewTokenRevokeResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -124206,8 +124517,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string"
             }
           },
           {
@@ -124268,8 +124578,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string"
             }
           },
           {
@@ -135780,6 +136089,56 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseEmailOutboxMetricsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/discount-campaigns/{id}/usages": {
+      "get": {
+        "tags": [
+          "discount-campaign-admin-controller"
+        ],
+        "summary": "割引キャンペーンの利用状況",
+        "operationId": "listDiscountCampaignUsages",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorPagedResponseDiscountCampaignUsage"
                 }
               }
             }
@@ -154116,6 +154475,37 @@
         }
       }
     },
+    "/api/v1/me/billing/campaign-purchases/{id}": {
+      "get": {
+        "tags": [
+          "課金 - 見積り/Checkout"
+        ],
+        "operationId": "campaignPurchase",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/beta-perks": {
       "get": {
         "tags": [
@@ -162397,8 +162787,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string"
             }
           },
           {
@@ -162440,8 +162829,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int64"
+              "type": "string"
             }
           },
           {
@@ -165510,6 +165898,13 @@
       "UpdateWebhookEndpointRequest": {
         "type": "object",
         "properties": {
+          "deliveryFormat": {
+            "type": "string",
+            "enum": [
+              "GENERIC",
+              "SLACK"
+            ]
+          },
           "description": {
             "type": "string"
           },
@@ -165559,6 +165954,13 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "deliveryFormat": {
+            "type": "string",
+            "enum": [
+              "GENERIC",
+              "SLACK"
+            ]
           },
           "description": {
             "type": "string"
@@ -165808,8 +166210,7 @@
           },
           "description": {
             "type": "string",
-            "maxLength": 10000,
-            "minLength": 0
+            "maxLength": 10000
           },
           "dwellingUnitId": {
             "type": "integer",
@@ -165829,8 +166230,7 @@
           },
           "incidentNarrative": {
             "type": "string",
-            "maxLength": 5000,
-            "minLength": 0
+            "maxLength": 5000
           },
           "isDisclosable": {
             "type": "boolean"
@@ -165856,7 +166256,7 @@
           "title": {
             "type": "string",
             "maxLength": 200,
-            "minLength": 0
+            "minLength": 1
           },
           "vendorId": {
             "type": "integer",
@@ -179038,6 +179438,171 @@
           }
         }
       },
+      "DiscountCampaignDraftRequest": {
+        "type": "object",
+        "properties": {
+          "discountBps": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "duration": {
+            "type": "string",
+            "enum": [
+              "FIRST_INVOICE",
+              "MONTHS"
+            ]
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "months": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 0
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscountCampaignProduct"
+            },
+            "minItems": 1
+          },
+          "scopeKinds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "USER",
+                "TEAM",
+                "ORG"
+              ]
+            },
+            "minItems": 1
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "usageLimit": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "discountBps",
+          "duration",
+          "endsAt",
+          "name",
+          "products",
+          "scopeKinds",
+          "startsAt"
+        ]
+      },
+      "DiscountCampaignProduct": {
+        "type": "object",
+        "properties": {
+          "productKey": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0
+          },
+          "productKind": {
+            "type": "string",
+            "enum": [
+              "PLAN",
+              "ADDON"
+            ]
+          }
+        },
+        "required": [
+          "productKey",
+          "productKind"
+        ]
+      },
+      "ApiResponseDiscountCampaignResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DiscountCampaignResponse"
+          }
+        }
+      },
+      "DiscountCampaignResponse": {
+        "type": "object",
+        "properties": {
+          "discountBps": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "duration": {
+            "type": "string",
+            "enum": [
+              "FIRST_INVOICE",
+              "MONTHS"
+            ]
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "months": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscountCampaignProduct"
+            }
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "scopeKinds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "USER",
+                "TEAM",
+                "ORG"
+              ]
+            }
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "usageLimit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "BillingTaxCodeUpdateRequest": {
         "type": "object",
         "properties": {
@@ -187909,15 +188474,15 @@
           "name"
         ]
       },
-      "ApiResponseIncomingWebhookTokenResponse": {
+      "ApiResponseIncomingWebhookCreatedResponse": {
         "type": "object",
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/IncomingWebhookTokenResponse"
+            "$ref": "#/components/schemas/IncomingWebhookCreatedResponse"
           }
         }
       },
-      "IncomingWebhookTokenResponse": {
+      "IncomingWebhookCreatedResponse": {
         "type": "object",
         "properties": {
           "createdAt": {
@@ -187946,12 +188511,22 @@
           },
           "token": {
             "type": "string"
+          },
+          "webhookUrl": {
+            "type": "string"
           }
         }
       },
       "CreateWebhookEndpointRequest": {
         "type": "object",
         "properties": {
+          "deliveryFormat": {
+            "type": "string",
+            "enum": [
+              "GENERIC",
+              "SLACK"
+            ]
+          },
           "description": {
             "type": "string"
           },
@@ -188005,6 +188580,13 @@
             "type": "string",
             "format": "date-time"
           },
+          "deliveryFormat": {
+            "type": "string",
+            "enum": [
+              "GENERIC",
+              "SLACK"
+            ]
+          },
           "description": {
             "type": "string"
           },
@@ -188040,6 +188622,48 @@
           },
           "url": {
             "type": "string"
+          }
+        }
+      },
+      "ApiResponseWebhookTestSendResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WebhookTestSendResponse"
+          }
+        }
+      },
+      "WebhookTestSendResponse": {
+        "type": "object",
+        "properties": {
+          "deliveryFormat": {
+            "type": "string",
+            "enum": [
+              "GENERIC",
+              "SLACK"
+            ]
+          },
+          "failureReason": {
+            "type": "string",
+            "enum": [
+              "HTTP_STATUS",
+              "TIMEOUT",
+              "INVALID_URL",
+              "UNRESOLVED_HOST",
+              "BLOCKED_ADDRESS",
+              "TLS",
+              "CONNECTION",
+              "EXPIRED",
+              "ENDPOINT_STOPPED",
+              "NO_LONGER_DELIVERABLE"
+            ]
+          },
+          "statusCode": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "success": {
+            "type": "boolean"
           }
         }
       },
@@ -209278,6 +209902,63 @@
           }
         }
       },
+      "DiscountCampaignLifecycleRequest": {
+        "type": "object",
+        "properties": {
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "expectedVersion",
+          "idempotencyKey"
+        ]
+      },
+      "ApiResponseStopResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StopResponse"
+          }
+        }
+      },
+      "StopResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponsePublication": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Publication"
+          }
+        }
+      },
+      "Publication": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "maskedCode": {
+            "type": "string"
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "BillingTaxCodeCreateRequest": {
         "type": "object",
         "properties": {
@@ -222214,6 +222895,9 @@
       "CreateBillingQuoteRequest": {
         "type": "object",
         "properties": {
+          "couponCode": {
+            "type": "string"
+          },
           "productKey": {
             "type": "string"
           },
@@ -222245,6 +222929,9 @@
       "BillingQuoteResponse": {
         "type": "object",
         "properties": {
+          "campaignDiscount": {
+            "$ref": "#/components/schemas/CampaignDiscount"
+          },
           "expiresAt": {
             "type": "string",
             "format": "date-time"
@@ -222276,6 +222963,25 @@
           "quoteId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "CampaignDiscount": {
+        "type": "object",
+        "properties": {
+          "initialDiscountAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "initialRegularTotal": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "nextDiscountAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "nextRegularTotal": {
+            "$ref": "#/components/schemas/Money"
           }
         }
       },
@@ -222575,12 +223281,52 @@
       "CheckoutSessionResponse": {
         "type": "object",
         "properties": {
+          "campaignPurchaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "checkoutUrl": {
             "type": "string"
           },
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "ApiResponseResult": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Result"
+          }
+        }
+      },
+      "Result": {
+        "type": "object",
+        "properties": {
+          "campaignDiscount": {
+            "$ref": "#/components/schemas/CampaignDiscount"
+          },
+          "checkoutUrl": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "initialTotal": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "nextMonthlyTotal": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "state": {
+            "type": "string"
           }
         }
       },
@@ -223733,7 +224479,9 @@
         "type": "object",
         "properties": {
           "caption": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 0
           },
           "contentType": {
             "type": "string"
@@ -223746,7 +224494,9 @@
             "type": "string"
           },
           "originalFilename": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 0
           },
           "r2Key": {
             "type": "string"
@@ -223831,7 +224581,7 @@
           "mediaType": {
             "type": "string",
             "minLength": 1,
-            "pattern": "PHOTO|VIDEO"
+            "pattern": "PHOTO|VIDEO|THUMBNAIL"
           }
         },
         "required": [
@@ -227733,6 +228483,10 @@
           },
           "previewUrl": {
             "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -237712,6 +238466,38 @@
             "items": {
               "$ref": "#/components/schemas/IncomingWebhookTokenResponse"
             }
+          }
+        }
+      },
+      "IncomingWebhookTokenResponse": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeType": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
           }
         }
       },
@@ -252844,6 +253630,74 @@
           }
         }
       },
+      "CursorPagedResponseDiscountCampaignResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscountCampaignResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/CursorMeta"
+          }
+        }
+      },
+      "CursorPagedResponseDiscountCampaignUsage": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscountCampaignUsage"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/CursorMeta"
+          }
+        }
+      },
+      "DiscountCampaignUsage": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "expectedAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productKey": {
+            "type": "string"
+          },
+          "productKind": {
+            "type": "string"
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeKind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponseSystemAdminDashboardResponse": {
         "type": "object",
         "properties": {
@@ -260091,6 +260945,9 @@
         "type": "object",
         "properties": {
           "achievementRate": {
+            "type": "number"
+          },
+          "aggregatedValue": {
             "type": "number"
           },
           "aggregationType": {
@@ -273140,6 +273997,27 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ApiResponseBlogPreviewTokenRevokeResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BlogPreviewTokenRevokeResponse"
+          }
+        }
+      },
+      "BlogPreviewTokenRevokeResponse": {
+        "type": "object",
+        "properties": {
+          "postId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

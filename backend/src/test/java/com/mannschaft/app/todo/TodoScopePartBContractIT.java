@@ -57,7 +57,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * これらは従来 {@code findTodoOrThrow}/{@code verifyTodoExists}/owner 照合しか行わず、scope 束縛も membership も
  * 無い生 IDOR/BOLA が成立していた。硬化方針:</p>
  * <ul>
- *   <li><b>共有メモ / 個人メモ / スケジュール連携</b>: {@code TodoAccessGuard#verifyScopeAndMembership} を
+ *   <li><b>共有メモ / 個人メモ / スケジュール連携</b>: {@code TodoAccessGuard#authorize} を
  *       各 Service public 入口の先頭で呼ぶよう署名拡張（{@code scopeType/scopeId/userId} 追加）。</li>
  *   <li><b>進捗率 / 進捗モード</b>: {@code setProgressRate} は {@code ActionMemoService} からも呼ばれる
  *       <b>共有メソッド</b>のため、ガードは共有メソッドに埋めず public 入口（Controller）に敷く
@@ -252,7 +252,7 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 1. 進捗率 / 進捗モード（Controller で verifyScopeAndMembership・共有メソッド保護）
+    // 1. 進捗率 / 進捗モード（Controller で TodoAccessGuard#authorize・共有メソッド保護）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -315,7 +315,7 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("progress-mode Team: 非メンバー403 / BOLA404 / 正当メンバー200")
+        @DisplayName("progress-mode Team: 非メンバー403 / BOLA404 / 作成者・担当者でないメンバー403 / 作成者200")
         void progressMode_team() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(patch("/api/v1/teams/{teamId}/todos/{id}/progress-mode", teamASlug, todoTeamAId)
@@ -329,7 +329,14 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
                             .content(json(Map.of("progressManual", true))))
                     .andExpect(status().isNotFound());
 
+            // 内容を直せるのは管理者・副管理者・作成者・担当者だけ（CMP-261230-1248 判断1 C）
             setAuth(memberTeamAId);
+            mockMvc.perform(patch("/api/v1/teams/{teamId}/todos/{id}/progress-mode", teamASlug, todoTeamAId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("progressManual", true))))
+                    .andExpect(status().isForbidden());
+
+            setAuth(ownerTeamAId);
             mockMvc.perform(patch("/api/v1/teams/{teamId}/todos/{id}/progress-mode", teamASlug, todoTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(Map.of("progressManual", true))))
@@ -338,7 +345,7 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 2. 共有メモ GET/POST（verifyScopeAndMembership・Service 署名拡張）— Team + Org
+    // 2. 共有メモ GET/POST（TodoAccessGuard#authorize・Service 署名拡張）— Team + Org
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -629,7 +636,7 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 4. 個人メモ GET/PUT/DELETE（verifyScopeAndMembership・Service 署名拡張）— Team + Org
+    // 4. 個人メモ GET/PUT/DELETE（TodoAccessGuard#authorize・Service 署名拡張）— Team + Org
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -700,7 +707,7 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 5. スケジュール連携 POST/DELETE（verifyScopeAndMembership・Service 署名拡張）— Team + Org
+    // 5. スケジュール連携 POST/DELETE（TodoAccessGuard#authorize・Service 署名拡張）— Team + Org
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -728,9 +735,16 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("連携 Team: 正当メンバーは200")
-        void link_team_正当メンバーは200() throws Exception {
+        @DisplayName("連携 Team: 作成者・担当者でないメンバーは403 / 作成者は200")
+        void link_team_作成者は200() throws Exception {
+            // 内容を直せるのは管理者・副管理者・作成者・担当者だけ（CMP-261230-1248 判断1 C）
             setAuth(memberTeamAId);
+            mockMvc.perform(post("/api/v1/teams/{teamId}/todos/{id}/link-schedule", teamASlug, todoTeamAId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("scheduleId", scheduleTeamAId))))
+                    .andExpect(status().isForbidden());
+
+            setAuth(ownerTeamAId);
             mockMvc.perform(post("/api/v1/teams/{teamId}/todos/{id}/link-schedule", teamASlug, todoTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(Map.of("scheduleId", scheduleTeamAId))))
@@ -738,7 +752,7 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("解除 Team: 非メンバー403 / BOLA404 / 正当メンバー204（未連携でも no-op で成功）")
+        @DisplayName("解除 Team: 非メンバー403 / BOLA404 / 作成者・担当者でないメンバー403 / 作成者204（未連携でも no-op で成功）")
         void unlink_team() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(delete("/api/v1/teams/{teamId}/todos/{id}/link-schedule", teamASlug, todoTeamAId))
@@ -749,6 +763,10 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isNotFound());
 
             setAuth(memberTeamAId);
+            mockMvc.perform(delete("/api/v1/teams/{teamId}/todos/{id}/link-schedule", teamASlug, todoTeamAId))
+                    .andExpect(status().isForbidden());
+
+            setAuth(ownerTeamAId);
             mockMvc.perform(delete("/api/v1/teams/{teamId}/todos/{id}/link-schedule", teamASlug, todoTeamAId))
                     .andExpect(status().isNoContent());
         }
@@ -818,7 +836,7 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
     // 7. PERSONAL スコープ 進捗率/進捗モード（早馬 追加・Controller 入口で所有権認可）
     //    setProgressRate/setProgressMode は ActionMemoService からも呼ばれる共有メソッドのため
-    //    PersonalTodoController 入口で verifyScopeAndMembership(PERSONAL, userId, userId) を敷く。
+    //    PersonalTodoController 入口で TodoAccessGuard#authorize(PERSONAL, userId, userId) を敷く。
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested

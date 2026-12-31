@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261215-0836",
+  "scope": "app",
+  "implementation": {
+    "pr": 5814,
+    "sha": "a7e1768603f52be143132de245bc422d8ab7287b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "公開トップから旧理念欄を除去し、安心・安全の案内から登録案内へ続く",
+      "tests": [
+        {
+          "name": "追加前と取り消し直後のfrontend全体のGitツリー照合、Chromiumで6言語の配置・FAQ・登録遷移を確認",
+          "evidence": "docs/evidence/CMP-261215-0836-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "掲載時に追加した翻訳を6言語の辞書から除く",
+      "tests": [
+        {
+          "name": "追加前・掲載時・取り消し後・現行のlanding.jsonを解析して旧キーの有無と内容を照合",
+          "evidence": "docs/evidence/CMP-261215-0836-review.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49422377633
+    },
+    {
+      "runId": 49422377799
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261215-0836-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261215-0836-review.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261215-0836-review.md"
+    }
+  },
+  "regressions": []
+}

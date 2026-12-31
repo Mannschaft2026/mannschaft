@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261229-1259",
+  "scope": "app",
+  "implementation": {
+    "pr": 6925,
+    "sha": "e1e9029d9aede2823fb590c9034848d03df18277"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チーム・組織の TODO を個人用の API で消す・戻すと、担当者でも作成者でも、存在しない ID と同じ 404 になり、DB は変わらない",
+      "tests": [
+        {
+          "name": "削除: 担当者でも作成者でも404秘匿・deleted_at は NULL のまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/TodoPersonalScopeContractIT.java"
+        },
+        {
+          "name": "復元: 担当者でも作成者でも404秘匿・deleted_at は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/TodoPersonalScopeContractIT.java"
+        },
+        {
+          "name": "P-1 ${role}: 個人用の削除・復元は ${status}、DB は変わらない",
+          "evidence": "frontend/tests/e2e/real/cmp-261229-1259-todo-personal-delete.real.spec.ts"
+        },
+        {
+          "name": "P-2 admin（作成者かつ担当者）: 個人用は404、スコープ用なら消せて戻せる",
+          "evidence": "frontend/tests/e2e/real/cmp-261229-1259-todo-personal-delete.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "担当中のチーム・組織の TODO を、個人用の API で見る・直す・状態を変える動きは従来どおり",
+      "tests": [
+        {
+          "name": "退行の見張り: 詳細・更新・部分更新・状態変更・トグルは担当者なら従来どおり200",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/TodoPersonalScopeContractIT.java"
+        },
+        {
+          "name": "P-3 担当中の${label}の TODO: 一覧に出て削除ボタンは無く、詳細を直接開いて状態を変えると再読込後も残る",
+          "evidence": "frontend/tests/e2e/real/cmp-261229-1259-todo-personal-delete.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "個人の TODO は従来どおり消せて、戻せる",
+      "tests": [
+        {
+          "name": "P-4 個人の TODO: 削除して元に戻すと、再読込後も残る",
+          "evidence": "frontend/tests/e2e/real/cmp-261229-1259-todo-personal-delete.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52723711409
+    },
+    {
+      "runId": 52723711394
+    },
+    {
+      "runId": 52723711403
+    },
+    {
+      "runId": 52723711407
+    },
+    {
+      "runId": 52723711436
+    },
+    {
+      "runId": 52723711416
+    },
+    {
+      "runId": 52723711456
+    },
+    {
+      "runId": 52723711493
+    },
+    {
+      "runId": 52723711405
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6925"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-1259-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-1259-exploratory.md"
+    }
+  },
+  "regressions": []
+}

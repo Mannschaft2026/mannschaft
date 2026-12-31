@@ -92,7 +92,8 @@ class BillingEntitlementQueryServicePendingChangeIdentityTest {
         BillingEntitlementSummaryReader reader = new BillingEntitlementSummaryReader(
                 entitlementRepository, billingContractRepository, billingContractChangeRepository,
                 billingContractOperationRepository, planFeatureRepository, planRepository,
-                currentBandResolver, Clock.fixed(EFFECTIVE_AT, ZoneId.of("Asia/Tokyo")));
+                currentBandResolver, Clock.fixed(EFFECTIVE_AT, ZoneId.of("Asia/Tokyo")),
+                org.mockito.Mockito.mock(com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository.class));
         service = new BillingEntitlementQueryService(entitlementQueryService, featureCatalogRepository,
                 planFeatureRepository, planRepository, accessControlService, billingAccessGuard,
                 scopeMemberCountService, reader);

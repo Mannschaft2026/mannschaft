@@ -2,7 +2,9 @@ import type {
   WebhookEndpointResponse,
   WebhookEndpointCreatedResponse,
   WebhookDelivery,
+  WebhookTestResult,
   IncomingWebhook,
+  IncomingWebhookCreatedResponse,
   ApiKeyResponse,
   ApiKeyIssuedResponse,
   CreateEndpointBody,
@@ -44,6 +46,10 @@ export function useWebhookApi() {
     return api(`/api/webhooks/endpoints/${id}`, { method: 'DELETE' })
   }
 
+  async function testEndpoint(id: number) {
+    return api<{ data: WebhookTestResult }>(`/api/webhooks/endpoints/${id}/test`, { method: 'POST' })
+  }
+
   // === Delivery Logs ===
 
   async function getDeliveries(endpointId: number) {
@@ -65,7 +71,7 @@ export function useWebhookApi() {
   }
 
   async function createIncomingWebhook(body: CreateIncomingWebhookBody) {
-    return api<{ data: IncomingWebhook }>('/api/webhooks/incoming', {
+    return api<{ data: IncomingWebhookCreatedResponse }>('/api/webhooks/incoming', {
       method: 'POST',
       body,
     })
@@ -100,6 +106,7 @@ export function useWebhookApi() {
     getEndpoint,
     updateEndpoint,
     deleteEndpoint,
+    testEndpoint,
     getDeliveries,
     retryDelivery,
     getIncomingWebhooks,

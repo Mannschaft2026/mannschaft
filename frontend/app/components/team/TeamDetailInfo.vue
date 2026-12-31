@@ -631,8 +631,9 @@ async function saveTimezone() {
     <h3 class="mb-2 text-base font-semibold text-surface-700 dark:text-surface-200">
       {{ $t('team.regionCode.label') }}
     </h3>
+    <!-- 「札立て」は範囲外の募集（recruitment）の言葉。閉鎖中・未取得・取得失敗は触れない文言にする（陣 A4-7 T15） -->
     <p class="mb-3 text-sm text-surface-500 dark:text-surface-400">
-      {{ $t('team.regionCode.help') }}
+      {{ extendedScopeOpen ? $t('team.regionCode.help') : $t('team.regionCode.help_closed') }}
     </p>
     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <div>

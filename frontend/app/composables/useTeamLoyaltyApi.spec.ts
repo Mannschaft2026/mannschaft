@@ -14,6 +14,7 @@ describe('チームポイントHTTP契約（AC09/17/23/30/32）', () => {
     expect(api).toHaveBeenCalledWith('/api/v1/loyalty/self-award-bootstrap/me', {
       method: 'POST',
       body: { locationToken: 'signed' },
+      userInitiated: false,
     })
   })
   it('numericIdで付与し、確認した版と同じkeyを送る', async () => {

@@ -17,6 +17,8 @@ const { api, success, showError, confirmation } = vi.hoisted(() => ({
     deleteMaintenanceSchedule: vi.fn(),
     activateMaintenanceSchedule: vi.fn(),
     completeMaintenanceSchedule: vi.fn(),
+    getMaintenanceMode: vi.fn(),
+    updateMaintenanceMode: vi.fn(),
   },
   success: vi.fn(),
   showError: vi.fn(),
@@ -26,7 +28,11 @@ mockNuxtImport('useSystemAdminApi', () => () => api)
 mockNuxtImport('useNotification', () => () => ({ success, error: showError, info: vi.fn(), warn: vi.fn() }))
 mockNuxtImport('useErrorReport', () => () => ({ captureQuiet: vi.fn() }))
 mockNuxtImport('useConfirm', () => () => ({
-  require: (options: unknown) => { confirmation.current = options },
+  require: (options: Confirmation) => {
+    confirmation.current = options
+    // 「開始」の確認（CMP-261224-2207 AC-32。取り消しは maintenance-mode.spec.ts で見る）は、ここでは承諾して先へ進める
+    if (!options.message.includes('取り消せません')) options.accept()
+  },
 }))
 
 /** モード2つ・状態4つの訳（列挙の順）。 */
@@ -108,6 +114,7 @@ describe('運営のメンテナンス予定', () => {
     vi.resetAllMocks()
     confirmation.current = null
     setTimezone('Asia/Tokyo')
+    api.getMaintenanceMode.mockResolvedValue({ data: { mode: 'NORMAL' } })
     await useNuxtApp().$i18n.setLocale('ja')
   })
   afterEach(() => { useAuthStore().user = null })
