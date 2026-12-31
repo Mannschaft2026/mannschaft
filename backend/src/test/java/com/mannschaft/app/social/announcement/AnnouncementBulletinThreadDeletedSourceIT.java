@@ -356,11 +356,14 @@ class AnnouncementBulletinThreadDeletedSourceIT extends AbstractMySqlIntegration
                     AnnouncementVisibility.MEMBERS_AND_ABOVE, null, null);
 
             SoftAssertions soft = new SoftAssertions();
-            // 下書きのプレビューは作成者 OA には開ける（作成者は自分の下書きを読める。ALIC-1 の現契約）ので、作成者以外で見る
+            // 下書きのプレビューは、掲示板の画面なら読める作成者 OA にも不在と同じ 404（告知の公開条件は全経路で同じ）
             assertHiddenOnReadRoutes(soft, live, List.of(draft), AnnouncementScopeType.ORGANIZATION,
-                    List.of("T1M", "OM"));
-            System.out.println("AC-1138-6 RECORD 下書きの専用スレッドの告知の作成者 OA のプレビュー="
-                    + preview(AnnouncementScopeType.ORGANIZATION, draft, "OA"));
+                    List.of("T1M", "OM", "OA"));
+            // 公開済み・締切済みの親を持つ専用スレッドのプレビューは開ける（live の末尾2件）
+            for (Long feed : live.subList(live.size() - 2, live.size())) {
+                soft.assertThat(preview(AnnouncementScopeType.ORGANIZATION, feed, "OM").status())
+                        .as("OM の専用スレッドのプレビュー feed=%d", feed).isEqualTo(200);
+            }
             for (Long feed : live) {
                 soft.assertThat(singleRead(AnnouncementScopeType.ORGANIZATION, feed, "OM").status())
                         .as("OM の単件の既読 feed=%d", feed).isEqualTo(200);
@@ -706,6 +709,31 @@ class AnnouncementBulletinThreadDeletedSourceIT extends AbstractMySqlIntegration
             int[] twenty = countReadBatch(20);
             assertThat(twenty[0]).as("全体 1件: %d 本 / 20件: %d 本", one[0], twenty[0]).isEqualTo(one[0]);
             assertThat(twenty[1]).as("bulletin_threads 1件: %d 本 / 20件: %d 本", one[1], twenty[1]).isEqualTo(one[1]);
+        }
+
+        @Test
+        @DisplayName("G AC-1138-11 受信箱の一覧取得: 同じスコープで掲示板の告知が1件と20件で SQL 本数（全体・bulletin_threads）が同じ")
+        void 受信箱の一覧取得は件数に比例しない() {
+            orgFeed(orgThread().getId(), AnnouncementVisibility.MEMBERS_AND_ABOVE, null, null);
+            countInboxFetch(1);
+            int[] one = countInboxFetch(1);
+            for (int i = 0; i < 19; i++) {
+                orgFeed(orgThread().getId(), AnnouncementVisibility.MEMBERS_AND_ABOVE, null, null);
+            }
+            int[] twenty = countInboxFetch(20);
+            assertThat(twenty[0]).as("全体 1件: %d 本 / 20件: %d 本", one[0], twenty[0]).isEqualTo(one[0]);
+            assertThat(twenty[1]).as("bulletin_threads 1件: %d 本 / 20件: %d 本", one[1], twenty[1]).isEqualTo(one[1]);
+        }
+
+        /** OM の受信箱を1回取得し、{全体, bulletin_threads} の本数を返す。 */
+        private int[] countInboxFetch(int expected) {
+            flushAndClear();
+            SqlIntentCounter.reset();
+            int size = inboxAdapter.fetch(people.get("OM"), 50).size();
+            int total = SqlIntentCounter.totalCount();
+            int bulletin = SqlIntentCounter.intentCount("bulletin_threads");
+            assertThat(size).as("前提: 告知が全件受信箱に出る").isEqualTo(expected);
+            return new int[] {total, bulletin};
         }
 
         private int countGuardBulletinSql(int n) {

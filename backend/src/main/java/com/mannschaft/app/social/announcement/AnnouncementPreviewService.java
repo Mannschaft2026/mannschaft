@@ -32,11 +32,12 @@ public class AnnouncementPreviewService {
     private final PaymentGateService paymentGateService;
     private final Clock clock;
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final AnnouncementSourcePublicationGuard sourcePublication;
 
     public AnnouncementPreviewService(AnnouncementFeedRepository feedRepository, RoleResolver roleResolver,
             OrgAnnouncementAudienceAccess audienceAccess, AnnouncementPreviewSourceService sourceService,
             PaymentGateService paymentGateService, @Qualifier("wallClock") Clock clock,
-            ScopeContentAccessGate scopeContentAccessGate) {
+            ScopeContentAccessGate scopeContentAccessGate, AnnouncementSourcePublicationGuard sourcePublication) {
         this.feedRepository = feedRepository;
         this.roleResolver = roleResolver;
         this.audienceAccess = audienceAccess;
@@ -44,6 +45,7 @@ public class AnnouncementPreviewService {
         this.paymentGateService = paymentGateService;
         this.clock = clock;
         this.scopeContentAccessGate = scopeContentAccessGate;
+        this.sourcePublication = sourcePublication;
     }
 
     public AnnouncementPreviewResponse preview(AnnouncementScopeType type, Long scopeId, Long feedId, Long viewer) {
@@ -85,6 +87,13 @@ public class AnnouncementPreviewService {
         if (feed.getSourceType() != AnnouncementSourceType.BLOG_POST
                 && feed.getSourceType() != AnnouncementSourceType.BULLETIN_THREAD) {
             throw new BusinessException(CommonErrorCode.COMMON_001);
+        }
+        // CMP-261231-1138: 掲示板の告知は一覧・既読と同じ公開条件（生きているスレッドで、アンケートの専用スレッドなら親が公開済み）。
+        // 掲示板の画面で下書きを読める者（BulletinSurveyDraftGate。作成者・管理者）でも、告知のプレビューでは不在と同じ 404。
+        // ブログは対象にしない（アーカイブ記事はプレビューで読める。F02.6 §5.3）。
+        if (feed.getSourceType() == AnnouncementSourceType.BULLETIN_THREAD
+                && !sourcePublication.isPublished(feed.getSourceType(), feed.getSourceId())) {
+            throw notFound();
         }
         // 告知本文の FULL は課金が満たされているか、組織（スコープ自身）での ADMIN / SYSTEM_ADMIN のときだけ。
         // 宛先チームの ADMIN は組織の課金を素通ししない（M2）。

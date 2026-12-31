@@ -44,6 +44,7 @@ import java.util.stream.Stream;
  *       不在と同じ {@code ANNOUNCE_006} にする。他人の下書きの存在を応答差で悟らせない）</li>
  *   <li>お知らせ ID 指定の経路（ピン留め・削除の入口 Guard、単件既読・read-batch の判定部品、インボックスの可視判定、
  *       F00 Resolver の投影読込）。公開済みでなければ<b>お知らせが不在</b>と同じ扱いにする（タイトル・抜粋のキャッシュを返さない）</li>
+ *   <li>本文プレビュー（{@link AnnouncementPreviewService}）の掲示板の告知（ブログはプレビュー側の F00 に従う）</li>
  * </ul>
  *
  * <p>元コンテンツのドメインへは、リポジトリ・エンティティではなく各ドメインの Service 経由で問う。
