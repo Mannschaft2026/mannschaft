@@ -20,6 +20,47 @@ test('一時ブランチ削除でのみ追加起動し、通常の掃除や別�
   assert.match(workflow, /github\.event_name == 'workflow_run'\s*&& github\.event\.action == 'completed'/);
 });
 
+// GitHub Actions の条件式で使う比較・論理演算と文字列関数を、実際の YAML から検証する。
+test('全体掃除は Backend の開始・完了と短い必須検査の失敗に絞り、失敗の待機を SHA ごとに守る', () => {
+  const workflow = readFileSync(join(root, '.github/workflows/merge-queue-sweep.yml'), 'utf8');
+  const backend = 'Backend — CI (PR Check)';
+  const checks = ['Task-List PR Gate (merge queue)', 'OpenAPI Drift Check', 'ER Diagram Drift Check'];
+  for (const name of [backend, ...checks]) assert.ok(workflow.includes('      - "' + name + '"'));
+  assert.match(workflow, /types: \[requested, completed\]/);
+  assert.match(workflow, /cancel-in-progress: false/);
+  const condition = workflow.match(/^    if: >-\r?\n((?:      .+\r?\n)+)/m)[1];
+  const group = workflow.match(/group: [^]*?\$\{\{([^]*?)\}\}/)[1];
+  const runs = new Function('github', 'startsWith', 'return (' + condition + ')');
+  const key = new Function('github', 'format', 'return (' + group + ')');
+  function sweepKey(event_name, event = {}) {
+    const github = { event_name, event };
+    if (!runs(github, (s, prefix) => s.startsWith(prefix))) return null;
+    return key(github, (pattern, value) => pattern.replace('{0}', value));
+  }
+  const trigger = (name, conclusion, head_sha = 'sha1', event = 'merge_group') => sweepKey('workflow_run', {
+    action: conclusion ? 'completed' : 'requested', workflow_run: { name, conclusion, head_sha, event },
+  });
+  const normal = sweepKey('schedule');
+  assert.equal(normal, 'merge-queue-sweep');
+  assert.equal(sweepKey('workflow_dispatch'), normal);
+  for (const result of [null, 'success', 'failure', 'cancelled']) {
+    assert.equal(trigger(backend, result), normal);
+    assert.equal(trigger(backend, result, 'sha1', 'pull_request'), null);
+  }
+  for (const name of checks) {
+    assert.equal(trigger(name, null), null);
+    assert.equal(trigger(name, 'success'), null);
+    assert.equal(trigger(name, 'cancelled'), normal);
+    assert.equal(trigger(name, 'timed_out'), normal);
+    assert.equal(trigger(name, 'failure', 'sha1', 'pull_request'), null);
+    assert.equal(trigger(name, 'failure'), 'merge-queue-sweep-failed-sha1');
+    assert.equal(trigger(name, 'failure', 'sha2'), 'merge-queue-sweep-failed-sha2');
+  }
+  assert.equal(sweepKey('delete', { ref_type: 'branch', ref: branch }), 'merge-queue-sweep-' + branch);
+  assert.equal(sweepKey('delete', { ref_type: 'tag', ref: branch }), null);
+  assert.equal(sweepKey('delete', { ref_type: 'branch', ref: 'feature/test' }), null);
+});
+
 // 実 API は呼ばない。状態遷移で同じ run が2度列挙され、他の枝も混ざる応答を再現する。
 function sweep(t, env = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'queue-sweep-'));

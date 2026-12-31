@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-/** 開発環境の依存ツールと本陣保護フックを読み取り専用で診断する。 */
+/** 開発環境の依存ツールと本陣保護・送信前フックを読み取り専用で診断する。 */
 import { spawnSync } from 'node:child_process';
-import { access, chmod, copyFile, mkdir, readFile, stat } from 'node:fs/promises';
+import { access, chmod, copyFile, lstat, mkdir, readFile, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -99,6 +99,63 @@ export function diagnoseClaudeHook(settings) {
   return { status: issues.length === 0 ? 'configured' : 'incomplete', issues };
 }
 
+async function inspectGitHook(name, { repo, hooksDir, gitDir, commonDir, install, platform, statFile, chmodFile }) {
+  const source = join(repo, '.githooks', name);
+  const target = join(hooksDir, name);
+  const sourceExists = await exists(source);
+  let gitHook = sourceExists ? 'missing' : 'source-missing';
+  // リンク切れを含む独自の配置は上書きも chmod もしない。
+  const entry = await lstat(target).catch((error) => {
+    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+    return null;
+  });
+  if (sourceExists && entry && !entry.isFile()) {
+    gitHook = 'custom-hook-conflict';
+  } else if (sourceExists && entry) {
+    const [expected, actual] = await Promise.all([readFile(source), readFile(target)]);
+    if (expected.equals(actual)) {
+      const targetStat = await statFile(target);
+      gitHook = platform !== 'win32' && (targetStat.mode & 0o111) === 0 ? 'not-executable' : 'installed';
+    } else gitHook = 'custom-hook-conflict';
+  }
+
+  let installResult = null;
+  if (install) {
+    if (!sourceExists) installResult = { status: 'source-missing', message: `.githooks/${name} が見つかりません` };
+    else if (gitHook === 'installed') installResult = { status: 'already-installed', message: 'Git hook は正本と一致しています' };
+    else if (gitHook === 'custom-hook-conflict') installResult = { status: 'conflict', message: `既存の${name}を上書きしません。内容を確認して手動で統合してください` };
+    else if (gitDir !== commonDir) {
+      installResult = { status: 'outside-worktree', message: 'hookはgit共通ディレクトリにあります。書込権限のある本陣作業環境で実行してください' };
+    } else if (![join(commonDir, 'hooks'), resolve(repo, '.githooks')].includes(hooksDir)
+        || (await exists(hooksDir) && (await lstat(hooksDir)).isSymbolicLink())) {
+      installResult = { status: 'custom-hooks-path', message: '独自の hooksPath には書き込みません。手動で統合してください' };
+    } else if (gitHook === 'not-executable') {
+      try {
+        await chmodFile(target, (await statFile(target)).mode | 0o111);
+        gitHook = 'installed';
+        installResult = { status: 'already-installed', message: '正本と一致するhookへ実行bitを付与しました' };
+      } catch {
+        installResult = { status: 'permission-required', message: 'Git hookへの実行bit設定に権限が必要です' };
+      }
+    } else {
+      try {
+        await mkdir(hooksDir, { recursive: true });
+        await access(hooksDir, constants.W_OK);
+        if (!(await stat(hooksDir)).isDirectory()) throw new Error('hooks path is not a directory');
+        await copyFile(source, target, constants.COPYFILE_EXCL);
+        if (platform !== 'win32') await chmod(target, (await stat(source)).mode | 0o111);
+        installResult = { status: 'installed', message: `Git ${name}を導入しました` };
+        gitHook = 'installed';
+      } catch (error) {
+        if (error.code === 'EEXIST') installResult = { status: 'conflict', message: `既存の${name}を上書きしませんでした` };
+        else installResult = { status: 'permission-required', message: 'Git hooksディレクトリへの書込権限が必要です。権限のある環境で再実行してください' };
+      }
+    }
+  }
+
+  return { gitHook, installResult };
+}
+
 async function inspectHooks(repo, install, platform = process.platform, statFile = stat, chmodFile = chmod) {
   const commonDir = resolve(repo, await git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']));
   const gitDir = resolve(repo, await git(repo, ['rev-parse', '--absolute-git-dir']));
@@ -111,9 +168,6 @@ async function inspectHooks(repo, install, platform = process.platform, statFile
     hooksPathOrigin = selected[0]?.replace(/^file:/, '') ?? 'configured';
     hooksPathConfig = selected.slice(1).join('\t') || 'configured';
   }
-  const source = join(repo, '.githooks', 'pre-commit');
-  const target = join(hooksDir, 'pre-commit');
-  const sourceExists = await exists(source);
   const localSettingsPath = join(repo, '.claude', 'settings.local.json');
   const localSettingsExists = await exists(localSettingsPath);
   let claudeHook = 'not-configured';
@@ -129,63 +183,20 @@ async function inspectHooks(repo, install, platform = process.platform, statFile
     }
   }
 
-  let gitHook = sourceExists ? 'missing' : 'source-missing';
-  if (sourceExists && await exists(target)) {
-    const [expected, actual] = await Promise.all([readFile(source), readFile(target)]);
-    if (expected.equals(actual)) {
-      const targetStat = await statFile(target);
-      gitHook = platform !== 'win32' && (targetStat.mode & 0o111) === 0 ? 'not-executable' : 'installed';
-    } else gitHook = 'custom-hook-conflict';
-  }
-
-  let installResult = null;
-  if (install) {
-    if (!sourceExists) installResult = { status: 'source-missing', message: '.githooks/pre-commit が見つかりません' };
-    else if (gitHook === 'installed') installResult = { status: 'already-installed', message: 'Git hook は正本と一致しています' };
-    else if (gitHook === 'custom-hook-conflict') installResult = { status: 'conflict', message: '既存のpre-commitを上書きしません。内容を確認して手動で統合してください' };
-    else if (resolve(gitDir) !== resolve(commonDir)) {
-      installResult = { status: 'outside-worktree', message: 'hookはgit共通ディレクトリにあります。書込権限のある本陣作業環境で実行してください' };
-    } else if (gitHook === 'not-executable') {
-      try {
-        await chmodFile(target, (await statFile(target)).mode | 0o111);
-        gitHook = 'installed';
-        installResult = { status: 'already-installed', message: '正本と一致するhookへ実行bitを付与しました' };
-      } catch {
-        installResult = { status: 'permission-required', message: 'Git hookへの実行bit設定に権限が必要です' };
-      }
-    } else {
-      try {
-        if (!(await exists(hooksDir))) {
-          const insideCommon = resolve(hooksDir).startsWith(`${resolve(commonDir)}${platform === 'win32' ? '\\' : '/'}`);
-          if (hooksPathConfig !== 'unset' && !insideCommon) {
-            installResult = { status: 'custom-hooks-path', message: '設定済みの外部hooksPathを自動作成しません' };
-            return { git: { commonDir, worktreeGitDir: gitDir, hooksPath: hooksDir, hooksPathConfig, hooksPathOrigin, source: sourceExists ? 'available' : 'missing', preCommit: gitHook }, claude: { settings: localSettingsExists ? 'available' : 'missing', localHook: claudeHook, issues: claudeIssues, guidance: 'docs/development/honjin_protection_setup.md を参照。Claude設定は自動変更しません' }, installResult };
-          }
-          await mkdir(hooksDir, { recursive: true });
-        }
-        await access(hooksDir, constants.W_OK);
-        if (!(await stat(hooksDir)).isDirectory()) throw new Error('hooks path is not a directory');
-        await copyFile(source, target, constants.COPYFILE_EXCL);
-        if (platform !== 'win32') await chmod(target, (await stat(source)).mode | 0o111);
-        installResult = { status: 'installed', message: 'Git pre-commitを導入しました' };
-        gitHook = 'installed';
-      } catch (error) {
-        if (error.code === 'EEXIST') installResult = { status: 'conflict', message: '既存のpre-commitを上書きしませんでした' };
-        else installResult = { status: 'permission-required', message: 'Git hooksディレクトリへの書込権限が必要です。権限のある環境で再実行してください' };
-      }
-    }
-  }
+  const context = { repo, hooksDir, gitDir, commonDir, install, platform, statFile, chmodFile };
+  const commit = await inspectGitHook('pre-commit', context);
+  const push = await inspectGitHook('pre-push', context);
 
   return {
-    git: { commonDir, worktreeGitDir: gitDir, hooksPath: hooksDir, hooksPathConfig, hooksPathOrigin, source: sourceExists ? 'available' : 'missing', preCommit: gitHook },
+    git: { commonDir, worktreeGitDir: gitDir, hooksPath: hooksDir, hooksPathConfig, hooksPathOrigin, source: commit.gitHook === 'source-missing' ? 'missing' : 'available', preCommit: commit.gitHook, prePush: push.gitHook },
     claude: { settings: localSettingsExists ? 'available' : 'missing', localHook: claudeHook, issues: claudeIssues, guidance: 'docs/development/honjin_protection_setup.md を参照。Claude設定は自動変更しません' },
-    installResult,
+    installResult: commit.installResult, prePushInstall: push.installResult,
   };
 }
 
 export async function diagnose(repo, { installHooks = false, platform = process.platform, spawn, statFile = stat, chmodFile = chmod } = {}) {
   const requiredFiles = [
-    '.githooks/pre-commit', '.claude/hooks/block-honjin-git.mjs', '.claude/hooks/block-honjin-git-core.mjs', 'frontend/package.json', 'backend/gradlew',
+    '.githooks/pre-commit', '.githooks/pre-push', '.claude/hooks/block-honjin-git.mjs', '.claude/hooks/block-honjin-git-core.mjs', 'frontend/package.json', 'backend/gradlew',
   ];
   const files = {};
   for (const file of requiredFiles) files[file] = await exists(join(repo, file)) ? 'available' : 'missing';
@@ -217,7 +228,7 @@ export async function diagnose(repo, { installHooks = false, platform = process.
   const environment = {};
   for (const name of ['CI', 'JAVA_HOME', 'DOCKER_HOST', 'CLAUDE_PROJECT_DIR']) environment[name] = Boolean(process.env[name]);
   const secretEnvironment = Object.fromEntries(SECRET_ENV_VARS.map((name) => [name, Boolean(process.env[name])]));
-  return { repo, tools, expectedVersions: expected, requiredFiles: files, hooks: hooks.git, claude: hooks.claude, hookInstall: hooks.installResult, installAttempted: installHooks, environment, secretEnvironment };
+  return { repo, tools, expectedVersions: expected, requiredFiles: files, hooks: hooks.git, claude: hooks.claude, hookInstall: hooks.installResult, prePushInstall: hooks.prePushInstall, installAttempted: installHooks, environment, secretEnvironment };
 }
 
 function render(result) {
@@ -227,11 +238,14 @@ function render(result) {
     lines.push(`tool ${name}: ${value.status}${value.version ? ` (actual ${value.version}${expected ? ` / expected ${expected}` : ''})` : ''}`);
   }
   for (const [name, value] of Object.entries(result.requiredFiles)) lines.push(`file ${name}: ${value}`);
-  lines.push(`git hook: ${result.hooks.preCommit} (${result.hooks.hooksPathOrigin})`, `Claude local hook: ${result.claude.localHook}${result.claude.localHook === 'legacy-ps1' ? '（旧版。node 版へ切替えてください）' : ''}`);
+  lines.push(`git pre-commit: ${result.hooks.preCommit} (${result.hooks.hooksPathOrigin})`);
+  lines.push(`git pre-push: ${result.hooks.prePush}`);
+  lines.push(`Claude local hook: ${result.claude.localHook}${result.claude.localHook === 'legacy-ps1' ? '（旧版。node 版へ切替えてください）' : ''}`);
   for (const issue of result.claude.issues ?? []) lines.push(`  - ${issue}`);
   for (const [name, present] of Object.entries(result.environment)) lines.push(`env ${name}: ${present ? 'set' : 'unset'}`);
   for (const [name, present] of Object.entries(result.secretEnvironment)) lines.push(`env ${name}: ${present ? 'set' : 'unset'}`);
-  if (result.hookInstall) lines.push(`hook install: ${result.hookInstall.status} — ${result.hookInstall.message}`);
+  if (result.hookInstall) lines.push(`pre-commit install: ${result.hookInstall.status} — ${result.hookInstall.message}`);
+  if (result.prePushInstall) lines.push(`pre-push install: ${result.prePushInstall.status} — ${result.prePushInstall.message}`);
   lines.push(result.claude.guidance);
   return lines.join('\n');
 }
@@ -242,8 +256,8 @@ async function main() {
   console.log(options.json ? JSON.stringify(result, null, 2) : render(result));
   const failedTools = Object.values(result.tools).some((tool) => tool.status !== 'available');
   const failedFiles = Object.values(result.requiredFiles).some((status) => status !== 'available');
-  const failedHook = result.hooks.preCommit !== 'installed';
-  const failedInstall = result.hookInstall && !['installed', 'already-installed'].includes(result.hookInstall.status);
+  const failedHook = result.hooks.preCommit !== 'installed' || result.hooks.prePush !== 'installed';
+  const failedInstall = [result.hookInstall, result.prePushInstall].some((item) => item && !['installed', 'already-installed'].includes(item.status));
   if (failedTools || failedFiles || failedHook || failedInstall || result.claude.localHook !== 'configured') process.exitCode = 1;
 }
 
