@@ -616,9 +616,9 @@ public class ScopeContentAccessGate {
      * 中身を返す読み取り相当の POST（例: 提出済みフォームの PDF 生成）用の区分 (a)（CMP-261124-0159 PR-SA）。
      *
      * <p>{@link #isBeyondTeamContentCapUnlessSystemAdmin} は HTTP の書き込みの要求では免除しないが、要求のメソッドだけが
-     * POST で、実体は既存の認可（提出者本人・作成者・管理者など）を通過した閲覧者本人の読み取りである経路は、呼び出し側が
-     * 区分を明示して本メソッドを使う（要求のメソッドの判定に頼らない）。呼び出し側の既存の認可は免除しないため、書き込み権限は
-     * 広がらない。</p>
+     * POST で、実体は閲覧者本人の読み取りである経路は、区分を明示して本メソッドを使う（要求のメソッドの判定に頼らない）。
+     * 現在の呼び出し元は {@link #canAccessScopeContentExemptingSystemAdminForContentRead} だけ。上限の免除だけを担い、
+     * 在籍や呼び出し側の認可（提出者本人・管理者など）は免除しないため、書き込み権限は広がらない。</p>
      */
     public boolean isBeyondTeamContentCapUnlessSystemAdminForContentRead(Long userId, Long scopeId, String scopeType) {
         return isBeyondTeamContentCap(userId, scopeId, scopeType)
