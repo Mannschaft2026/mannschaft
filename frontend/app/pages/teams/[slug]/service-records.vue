@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import dayjs from 'dayjs'
 import type { MemberResponse } from '~/types/member'
 import type { ServiceRecordResponse, ServiceRecordSettings, ServiceRecordStatus } from '~/types/service'
@@ -6,7 +7,7 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { getApiErrorCode } from '~/utils/loadError'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
@@ -276,7 +277,7 @@ onGateOk(() => Promise.all([loadAccess(), load(), loadSettings()]))
           <h3 class="text-sm font-semibold">{{ rec.title }}</h3>
           <div class="flex flex-wrap items-center gap-x-2 text-xs text-surface-400">
             <span>{{ rec.memberName ?? $t('teamBusiness.service_record.member_unknown') }}</span>
-            <span>{{ rec.serviceDate }}</span>
+            <span>{{ formatNumericLocalDate(rec.serviceDate, locale) }}</span>
             <span
               class="rounded px-1.5 py-0.5"
               :class="

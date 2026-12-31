@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import { parseApiError } from '~/utils/apiError'
 import { normalizeProjectDetail, toProgressPercent } from '~/utils/projectDetail'
 import type {
@@ -19,7 +20,7 @@ const { isAdmin, isAdminOrDeputy, loadPermissions } = useRoleAccess('team', team
 const projectApi = useProjectApi()
 const notification = useNotification()
 const { success: showSuccess, error: showError, warn: showWarn } = notification
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const confirmDialog = useConfirm()
 
 const project = ref<ProjectResponse | null>(null)
@@ -312,7 +313,7 @@ onMounted(async () => {
               class="text-2xl font-bold"
               :class="(project.daysRemaining ?? 0) < 0 ? 'text-red-500' : ''"
             >
-              {{ project.dueDate ?? $t('project.stats.no_due_date') }}
+              {{ formatNumericLocalDate(project.dueDate, locale) || $t('project.stats.no_due_date') }}
             </p>
           </div>
         </div>

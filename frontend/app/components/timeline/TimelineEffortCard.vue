@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { TimelinePostResponse } from '~/types/timeline'
 
 /**
@@ -11,7 +12,7 @@ import type { TimelinePostResponse } from '~/types/timeline'
  */
 const props = defineProps<{ post: TimelinePostResponse }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 
 /** リンクの slug。チームのタイムラインでは現在のルート、個人集約タイムラインでは投稿の scope.slug。 */
@@ -43,7 +44,7 @@ const fields = computed(() => (share.value?.fields ?? []).filter((f) => !!f.fiel
     <div v-if="share?.templateName || share?.recordedOn" class="mt-1 text-xs text-surface-500 dark:text-surface-300" data-testid="timeline-effort-meta">
       <span v-if="share?.templateName">{{ share.templateName }}</span>
       <span v-if="share?.templateName && share?.recordedOn"> / </span>
-      <span v-if="share?.recordedOn">{{ share.recordedOn }}</span>
+      <span v-if="share?.recordedOn">{{ formatNumericLocalDate(share.recordedOn, locale) }}</span>
     </div>
     <dl v-if="fields.length > 0" class="mt-2 grid grid-cols-1 gap-1 sm:grid-cols-2" data-testid="timeline-effort-fields">
       <div v-for="f in fields" :key="f.fieldKey" class="flex gap-2 text-sm">
