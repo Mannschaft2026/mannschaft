@@ -1,7 +1,6 @@
 package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
 import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
@@ -76,7 +75,7 @@ class ShiftBudgetAllocationServiceTest {
     @Mock
     private ShiftBudgetFeatureService featureService;
     @Mock
-    private AccessControlService accessControlService;
+    private ShiftBudgetScopeAccessPolicy scopeAccessPolicy;
     @Mock
     private AuditLogService auditLogService;
 
@@ -95,15 +94,11 @@ class ShiftBudgetAllocationServiceTest {
     }
 
     private void givenBudgetManageAllowed() {
-        given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
-        given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
-        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        // ShiftBudgetScopeAccessPolicy はデフォルトで通過する Mockito スタブを利用する。
     }
 
     private void givenBudgetViewAllowed() {
-        given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
-        given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
-        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        // ShiftBudgetScopeAccessPolicy はデフォルトで通過する Mockito スタブを利用する。
     }
 
     private ShiftBudgetAllocationEntity sampleEntity() {
@@ -223,8 +218,8 @@ class ShiftBudgetAllocationServiceTest {
         @Test
         @DisplayName("BUDGET_ADMIN 権限なし → BUDGET_ADMIN_REQUIRED (403) — Phase 9-δ クリーンカット")
         void 権限なし_403() {
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
-            given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+            org.mockito.Mockito.doThrow(new BusinessException(ShiftBudgetErrorCode.BUDGET_ADMIN_REQUIRED))
+                    .when(scopeAccessPolicy).requireBudgetAdmin(USER_ID, ORG_ID);
 
             assertThatThrownBy(() -> service.createAllocation(ORG_ID, sampleCreateRequest()))
                     .isInstanceOf(BusinessException.class)
@@ -390,8 +385,8 @@ class ShiftBudgetAllocationServiceTest {
         @Test
         @DisplayName("BUDGET_VIEW 権限なし → BUDGET_VIEW_REQUIRED (403)")
         void view権限なし_403() {
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
-            given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+            org.mockito.Mockito.doThrow(new BusinessException(ShiftBudgetErrorCode.BUDGET_VIEW_REQUIRED))
+                    .when(scopeAccessPolicy).requireBudgetView(USER_ID, ORG_ID);
 
             assertThatThrownBy(() -> service.listAllocations(ORG_ID, 0, 20))
                     .isInstanceOf(BusinessException.class)
