@@ -3,6 +3,8 @@ package com.mannschaft.app.dashboard;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.mannschaft.app.common.storage.MediaUrlResolver;
+import com.mannschaft.app.common.storage.StorageService;
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.contact.entity.ContactRequestBlockEntity;
 import com.mannschaft.app.contact.entity.ContactRequestEntity;
@@ -22,6 +24,7 @@ import com.mannschaft.app.user.repository.UserBlockRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,10 +39,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -48,6 +54,10 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -86,6 +96,7 @@ class ContactRelationConcealmentContractIT extends AbstractMySqlIntegrationTest 
     @Autowired private ContactRequestRepository requestRepository;
     @Autowired private UserBlockRepository blockRepository;
     @Autowired private ContactRequestBlockRepository requestBlockRepository;
+    @Autowired private MediaUrlResolver mediaUrlResolver;
     @PersistenceContext private EntityManager em;
 
     private Person me;
@@ -93,6 +104,7 @@ class ContactRelationConcealmentContractIT extends AbstractMySqlIntegrationTest 
     private Person stranger;
     private Long folder1;
     private Long folder2;
+    private Object originalStorageService;
 
     /** 応答本文に漏れていないかを探す目印（姓・名・ハンドル・アイコンのキー）を持つ利用者。 */
     private record Person(Long id, String lastName, String firstName, String handle, String avatarKey) {
@@ -118,6 +130,27 @@ class ContactRelationConcealmentContractIT extends AbstractMySqlIntegrationTest 
     static void dropCreatedUniqueKeys(@Autowired JdbcTemplate jdbc) {
         CREATED_KEYS.forEach(jdbc::execute);
         CREATED_KEYS.clear();
+    }
+
+    /**
+     * アイコンの URL の署名元を、キーを含む決め打ちの URL を返す代役にする。実物は資格情報の無い環境（CI）で署名に失敗し、
+     * URL が null に縮退して、アイコンが「出る」「出ない」の検査が成り立たなくなる。
+     */
+    @BeforeEach
+    void stubAvatarUrlSigner() {
+        StorageService signer = mock(StorageService.class);
+        when(signer.generateDownloadUrl(anyString(), any(Duration.class)))
+                .thenAnswer(call -> "https://media.example.invalid/" + call.getArgument(0, String.class));
+        Object resolver = AopTestUtils.getUltimateTargetObject(mediaUrlResolver);
+        originalStorageService = ReflectionTestUtils.getField(resolver, "storageService");
+        ReflectionTestUtils.setField(resolver, "storageService", signer);
+    }
+
+    /** 共有コンテキストの Bean なので、必ず元に戻す。 */
+    @AfterEach
+    void restoreAvatarUrlSigner() {
+        Object resolver = AopTestUtils.getUltimateTargetObject(mediaUrlResolver);
+        ReflectionTestUtils.setField(resolver, "storageService", originalStorageService);
     }
 
     @BeforeEach
