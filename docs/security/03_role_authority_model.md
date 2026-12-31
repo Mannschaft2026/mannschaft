@@ -321,7 +321,7 @@ const isScopeAdmin = computed(
 - スコープの割当を実際に持つ者は、SYSTEM_ADMIN かどうかに関係なく、その割当の権限で判定する。
 - 固定するテスト: `IncidentScopeContractIT`（`SystemAdminIsOutsider`）・`IncidentAccessGuardTest`。番人 `SysAdminBypassGuardTest` の基準線から 3 行を削った。
 
-**チャットへの適用（CMP-261227-2127）**: チャット（F04.2）の閲覧・存在秘匿の経路から SYSTEM_ADMIN の素通しを撤去した。チャンネルにもスコープにも属さない SYSTEM_ADMIN は、DM・非公開／公開チャンネル・イベントチャットの詳細・本文・検索・スレッド・投稿・自己参加・メンバー追加／除外／ロール変更で、部外者と同一の応答になる（`ChatChannelAccessGuard`・`EventScopeAccessGuard#isEventScopeMember`。非公開チームの親チーム上限も SYSTEM_ADMIN を免除しない）。固定するテストは `ChatExistenceConcealmentContractIT`。**未撤去（別課題）**: 許可型の 3 つ、モデレーション削除（`canModerateMessages`）・チャンネル管理（`requireChannelAdminAccess`。更新・削除・アーカイブ・グループ変換）・問い合わせ設定（`requireInquiryChannelAdmin`）は、SYSTEM_ADMIN を引き続き許可する。
+**チャットへの適用（CMP-261227-2127）**: チャット（F04.2）の閲覧・存在秘匿の経路から SYSTEM_ADMIN の素通しを撤去した。チャンネルにもスコープにも属さない SYSTEM_ADMIN は、DM・非公開／公開チャンネル・イベントチャットの詳細・本文・検索・スレッド・投稿・自己参加・メンバー追加／除外／ロール変更で、部外者と同一の応答になる（`ChatChannelAccessGuard`・`EventScopeAccessGuard#isEventScopeMember`。非公開チームの親チーム上限も SYSTEM_ADMIN を免除しない）。固定するテストは `ChatExistenceConcealmentContractIT`。メンバー行で判定しない種別（イベントチャット・村ロビー・大会チャット）では、閲覧できない SYSTEM_ADMIN はモデレーション削除もできない（CMP-261230-0000・`ChatNonGatedChannelConcealmentContractIT`）。**未撤去（別課題）**: 許可型の 3 つ、モデレーション削除（`canModerateMessages`。上記を除く）・チャンネル管理（`requireChannelAdminAccess`。更新・削除・アーカイブ・グループ変換）・問い合わせ設定（`requireInquiryChannelAdmin`）は、SYSTEM_ADMIN を引き続き許可する。
 
 **CMP-260930-0233 への適用**: 駐車場情報もこの方針に従い、SYSTEM_ADMIN 単独で全組織を閲覧する経路は認めない。この仕様判断は決着したが、実装・検証・戦役完了を意味しない。
 

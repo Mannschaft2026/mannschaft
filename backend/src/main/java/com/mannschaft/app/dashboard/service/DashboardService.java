@@ -11,6 +11,7 @@ import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.config.AsyncConfig;
+import com.mannschaft.app.dashboard.dto.ChatHubResponse;
 import com.mannschaft.app.dashboard.MinRole;
 import com.mannschaft.app.dashboard.ScopeType;
 import com.mannschaft.app.dashboard.SwipeWidgetKey;
@@ -325,6 +326,18 @@ public class DashboardService {
      */
     public long countUnreadChatExcludingBeyondTeamContentCap(Long userId) {
         return scopeWidgetSummaryService.sumUnreadChatCount(userId);
+    }
+
+    /**
+     * チャットハブから、参加行はあるが閲覧できないチャンネルを除く（CMP-261230-0000）。
+     * 本クラスはトランザクションを持たないので、他ドメインを読む判定をここで行える（番人 D-3T）。
+     *
+     * @param userId 閲覧者
+     * @param hub    ハブの取得結果
+     * @return 除いた後のハブ
+     */
+    public ChatHubResponse hideUnviewableChatChannels(Long userId, ChatHubResponse hub) {
+        return scopeWidgetSummaryService.hideUnviewableChatChannels(userId, hub);
     }
 
     /**

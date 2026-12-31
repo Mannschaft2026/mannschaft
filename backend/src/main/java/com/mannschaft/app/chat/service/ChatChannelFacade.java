@@ -140,15 +140,18 @@ public class ChatChannelFacade {
 
     /**
      * チャンネルからメンバーを除外する。他人の除外はチャンネルの OWNER / ADMIN のみ、
-     * 自分自身の退出は当該チャンネルのメンバーであることのみを要する。
+     * 自分自身の退出は当該チャンネルのメンバーであることのみを要する（メンバー行で判定しない種別は、閲覧できなくなった
+     * 後でも自分の行を消せる。CMP-261230-0000）。
      */
     public void removeMember(Long channelId, Long userId, Long operatorUserId) {
         ChatChannelEntity channel = channelService.findChannelOrThrow(channelId);
         ChatChannelMutationScope.Snapshot snapshot = channelLifecycleAccess.capture(channel);
         if (!operatorUserId.equals(userId)) {
             channelAccessGuard.requireChannelManagerRole(channel, operatorUserId, ChatErrorCode.CHANNEL_ACCESS_DENIED);
-        } else {
+        } else if (channel.getChannelType().isMembershipGated()) {
             channelAccessGuard.requireMembershipRowOrConceal(channel, operatorUserId, ChatErrorCode.CHANNEL_NOT_FOUND);
+        } else {
+            channelAccessGuard.requireOwnRowForLeave(channel, operatorUserId);
         }
         writeChannel(snapshot, () -> {
             memberService.removeMember(channelId, userId, operatorUserId);
