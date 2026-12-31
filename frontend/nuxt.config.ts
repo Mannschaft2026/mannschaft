@@ -1,9 +1,29 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import type { Component } from 'nuxt/schema'
 import { buildGateRouteRules } from './app/constants/featureGates'
 import { removeUnusedPageMetaImports } from './scripts/remove-unused-page-meta.mjs'
 
-const wrappedRoutesTemplates = new WeakSet<object>()
+const wrappedTemplates = new WeakSet<object>()
+
+// Nuxt のグローバル登録は Lazy 名ごとに別のラッパーを要求する。
+// PrimeVue の標準形だけ生成元にまとめ、コンポーネント本体は利用時に読み込む。
+function inlinePrimeVueLoaders(source: string, components: Component[]) {
+  return source.replace(/^import \{ (\w+(?:, \w+)*) \} from '#components'$/m, (line, imports: string) => {
+    const loaders: string[] = []
+    const remaining = imports.split(', ').filter(name => {
+      if (!name.startsWith('Lazy')) return true
+      const [component, duplicate] = components.filter(c => c.pascalName === name.slice(4))
+      if (!component || duplicate || component.global !== true || component.mode !== 'all'
+        || component.export !== 'default' || !/^primevue\/[\w-]+$/.test(component.filePath)) return true
+      loaders.push(`const ${name} = defineAsyncComponent(() => import(${JSON.stringify(component.filePath)}).then(r => r.default || r))`)
+      return false
+    })
+    if (!loaders.length) return line
+    if (remaining.length) loaders.unshift(`import { ${remaining.join(', ')} } from '#components'`)
+    return ["import { defineAsyncComponent } from 'vue'", ...loaders].join('\n')
+  })
+}
 
 // ──────────────────────────────────────────────────────────────────────────
 // セキュリティヘッダー / CSP（nuxt-security）
@@ -1363,28 +1383,17 @@ export default defineNuxtConfig({
       'app:templates'(app) {
         // 再生成のたびに Nuxt の出力を検査し、不要な macro だけを取り除く。
         const routes = app.templates.find(template => template.filename === 'routes.mjs')
-        if (!routes || wrappedRoutesTemplates.has(routes) || typeof routes.getContents !== 'function') return
-        const getContents = routes.getContents
-        routes.getContents = async (context) => removeUnusedPageMetaImports(await getContents(context))
-        wrappedRoutesTemplates.add(routes)
-      },
-      'vite:configResolved'(config, { isClient, isServer }) {
-        if (!isClient || isServer) return
-        // Nuxt の components:imports-wrapper より後で、本体から引き継いだ無関係なマップを切る。
-        config.plugins?.push({
-          name: 'mannschaft:primevue-async-wrapper',
-          apply: 'serve',
-          enforce: 'post',
-          transform(code, id, options) {
-            if (options?.ssr || !/\/node_modules\/primevue\/[\w-]+\/index\.mjs\?nuxt_component=async(?:&|$)/.test(id)) return
-            const path = id.slice(0, id.indexOf('?'))
-            const wrapper = [
-              'import { defineAsyncComponent } from "vue"',
-              `export default defineAsyncComponent(() => import(${JSON.stringify(path)}).then(r => r["default"] || r.default || r))`,
-            ].join('\n')
-            if (code === wrapper) return { code, map: { mappings: '' } }
-          },
-        })
+        if (routes?.getContents && !wrappedTemplates.has(routes)) {
+          const getContents = routes.getContents
+          routes.getContents = async (context) => removeUnusedPageMetaImports(await getContents(context))
+          wrappedTemplates.add(routes)
+        }
+        const plugin = app.templates.find(template => template.filename === 'components.plugin.mjs')
+        if (plugin?.getContents && !wrappedTemplates.has(plugin)) {
+          const getContents = plugin.getContents
+          plugin.getContents = async (context) => inlinePrimeVueLoaders(await getContents(context), context.app.components)
+          wrappedTemplates.add(plugin)
+        }
       },
       'vite:extendConfig'(config, { isServer }) {
         if (!isServer) return
