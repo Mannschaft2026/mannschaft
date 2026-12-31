@@ -119,13 +119,13 @@ describe('AC-30 現在のモードと即時切替', () => {
 
   it('予定の自動開始などで稼働モードが変わったら、開いたままでもカードと一覧を取り直す', async () => {
     const shared = useState<MaintenanceStatus | null>(MAINTENANCE_STATUS_STATE_KEY)
-    shared.value = { mode: 'NORMAL', endsAt: null, upcoming: [] }
+    shared.value = { mode: 'NORMAL', upcoming: [] }
     await mountPage()
     expect(q('maintenance-current-mode')?.textContent).toContain('通常')
     api.getMaintenanceSchedules.mockClear()
 
     serverMode = 'READ_ONLY'
-    shared.value = { mode: 'READ_ONLY', endsAt: null, upcoming: [] }
+    shared.value = { mode: 'READ_ONLY', upcoming: [] }
     await flushPromises()
     expect(q('maintenance-current-mode')?.textContent).toContain('読み取り専用')
     expect(api.getMaintenanceSchedules).toHaveBeenCalledTimes(1)
