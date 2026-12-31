@@ -47,6 +47,7 @@ mockNuxtImport('useRoute', () => () => ({ params: { id: '10' }, path: '/shift/10
 mockNuxtImport('useTeamStore', () => () => ({
   myTeams: [{ id: 12, slug: 'team-a', name: 'A', role: 'ADMIN' }],
   fetchMyTeams: async () => {},
+  fetchMyTeamsShared: async () => ({ ok: true }),
 }))
 mockNuxtImport('useShiftApi', () => () => ({
   getSchedule: mocks.getSchedule,

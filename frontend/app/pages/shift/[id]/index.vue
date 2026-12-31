@@ -56,6 +56,8 @@ async function load() {
   loadError.value = null
   hasLoadError.value = false
   try {
+    const teams = await teamStore.fetchMyTeamsShared()
+    if (!teams.ok) throw teams.error
     const [s, sl] = await Promise.all([getSchedule(scheduleId.value), listSlots(scheduleId.value)])
     schedule.value = s
     slots.value = sl
@@ -72,10 +74,7 @@ async function load() {
   }
 }
 
-onMounted(async () => {
-  await teamStore.fetchMyTeams()
-  await load()
-})
+onMounted(load)
 
 // =====================================================
 // ステータス遷移
