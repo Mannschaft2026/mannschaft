@@ -4,7 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
+import com.mannschaft.app.contact.entity.ContactRequestBlockEntity;
 import com.mannschaft.app.contact.entity.ContactRequestEntity;
+import com.mannschaft.app.contact.repository.ContactRequestBlockRepository;
 import com.mannschaft.app.contact.repository.ContactRequestRepository;
 import com.mannschaft.app.dashboard.entity.ChatContactFolderEntity;
 import com.mannschaft.app.dashboard.entity.ChatContactFolderItemEntity;
@@ -54,7 +56,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * CMP-261231-2005: 連絡先の関係が無い相手の姓名・ハンドル・アイコンを、連絡先フォルダへの登録を通じて
- * 見られないようにする契約テスト（試練・受け入れ条件 AC-1〜AC-18）。
+ * 見られないようにする契約テスト（試練・受け入れ条件 AC-1〜AC-22）。
  *
  * <p>成立・招待・ブロック・解除は、実際の API を通して作る。DB へ直接入れるのは、API では作れなくなる
  * 「既存の不正な行」と「記録の無い既存の双方向の行」、および性能の比較用データだけ。</p>
@@ -83,6 +85,7 @@ class ContactRelationConcealmentContractIT extends AbstractMySqlIntegrationTest 
     @Autowired private ChatContactFolderItemRepository itemRepository;
     @Autowired private ContactRequestRepository requestRepository;
     @Autowired private UserBlockRepository blockRepository;
+    @Autowired private ContactRequestBlockRepository requestBlockRepository;
     @PersistenceContext private EntityManager em;
 
     private Person me;
@@ -706,6 +709,168 @@ class ContactRelationConcealmentContractIT extends AbstractMySqlIntegrationTest 
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // 検分後の追加（AC-19〜22）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @ParameterizedTest(name = "AC-19: 相手の申請事前拒否={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("AC-19: 自分側だけ削除した相手への再申請は、相手の申請事前拒否の有無で応答が変わらない")
+    void ac19_事前拒否の有無で応答が変わらない(boolean rejectedInAdvance) throws Exception {
+        establishByRequest(me, friend);
+        assertThat(status(perform(me, delete("/api/v1/contacts/{id}", friend.id())))).isEqualTo(204);
+        if (rejectedInAdvance) {
+            requestBlockRepository.save(ContactRequestBlockEntity.builder()
+                    .userId(friend.id()).blockedId(me.id()).build());
+        }
+
+        JsonNode sent = sendRequest(me, friend);
+
+        assertThat(sent.path("body").path("data").path("status").asText()).isEqualTo("ACCEPTED");
+        assertThat(contactItemIds(me)).containsExactly(friend.id());
+    }
+
+    @ParameterizedTest(name = "AC-19: 自分がブロックした側={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("AC-19: ブロック中は、承認済みの記録が残っていてもサイレントな PENDING で行は戻らない")
+    void ac19_ブロック中はサイレント(boolean blockedByMe) throws Exception {
+        establishByRequest(me, friend);
+        assertThat(status(perform(me, delete("/api/v1/contacts/{id}", friend.id())))).isEqualTo(204);
+        // API のブロックは記録を消すので、修正前のブロックで記録が残っている状態を直接作る
+        saveUserBlock(blockedByMe ? me : friend, blockedByMe ? friend : me);
+
+        JsonNode sent = sendRequest(me, friend);
+
+        assertThat(sent.path("body").path("data").path("status").asText()).isEqualTo("PENDING");
+        assertThat(contactItemIds(me)).isEmpty();
+        assertThat(requestStatuses(me, friend)).containsExactly("ACCEPTED");
+    }
+
+    @Test
+    @DisplayName("AC-19: 相手が論理削除済みなら、不在の利用者と同一の CONTACT_015")
+    void ac19_削除済みの相手は不在と同じ() throws Exception {
+        establishByRequest(me, friend);
+        assertThat(status(perform(me, delete("/api/v1/contacts/{id}", friend.id())))).isEqualTo(204);
+        em.createNativeQuery("UPDATE users SET deleted_at = NOW() WHERE id = :id")
+                .setParameter("id", friend.id()).executeUpdate();
+
+        JsonNode deleted = postRequest(me, friend);
+        JsonNode missing = perform(me, json(post("/api/v1/contact-requests"),
+                Map.of("targetUserId", MISSING_USER_ID, "sourceType", "HANDLE_SEARCH")));
+
+        assertThat(errorCode(deleted)).as("%s", deleted).isEqualTo("CONTACT_015");
+        assertThat(deleted).isEqualTo(missing);
+        assertThat(contactItemIds(me)).isEmpty();
+    }
+
+    @ParameterizedTest(name = "AC-20: 招待で成立={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("AC-20: 検索とメンバー一覧の isContact は、自分側だけ削除すると false になり、申請で戻せる")
+    void ac20_isContactは自分側の行も見る(boolean byInvite) throws Exception {
+        if (byInvite) {
+            establishByInvite(friend, me);
+        } else {
+            establishByRequest(me, friend);
+        }
+        N1SeedSupport seed = new N1SeedSupport(em);
+        Long teamId = seed.team("連絡先秘匿T", null);
+        Long orgId = seed.organization("連絡先秘匿O", null);
+        for (Person person : List.of(me, friend)) {
+            seed.joinTeam(person.id(), teamId, "MEMBER");
+            seed.joinOrganization(person.id(), orgId, "MEMBER");
+        }
+        assertIsContact(me, friend, teamId, orgId, true);
+
+        assertThat(status(perform(me, delete("/api/v1/contacts/{id}", friend.id())))).isEqualTo(204);
+        assertIsContact(me, friend, teamId, orgId, false);
+        // 相手側の表示は変わらない
+        assertIsContact(friend, me, teamId, orgId, true);
+
+        assertThat(sendRequest(me, friend).path("body").path("data").path("status").asText()).isEqualTo("ACCEPTED");
+        assertIsContact(me, friend, teamId, orgId, true);
+    }
+
+    @Test
+    @DisplayName("AC-20: メンバー一覧の行の有無の照会は、人数に比例しない")
+    void ac20_メンバー一覧の行の照会はまとめて引く() throws Exception {
+        List<Long> counts = new ArrayList<>();
+        for (int size : List.of(2, 20)) {
+            Person viewer = insertPerson();
+            N1SeedSupport seed = new N1SeedSupport(em);
+            Long teamId = seed.team("連絡先秘匿N" + size, null);
+            seed.joinTeam(viewer.id(), teamId, "MEMBER");
+            Long folderId = saveFolder(viewer.id(), "性能", 0);
+            for (int i = 0; i < size; i++) {
+                Person member = insertPerson();
+                seed.joinTeam(member.id(), teamId, "MEMBER");
+                requestRepository.save(ContactRequestEntity.builder()
+                        .requesterId(viewer.id()).targetId(member.id()).status("ACCEPTED").build());
+                saveContact(folderId, member.id(), null);
+            }
+            em.flush();
+            em.clear();
+            try (var capture = SqlIntentCounter.captureCurrentThread()) {
+                JsonNode list = perform(viewer,
+                        get("/api/v1/teams/{id}/members/contactable", teamId).param("size", "50"));
+                assertOk(list);
+                assertThat(list.path("body").path("data")).hasSize(size)
+                        .allSatisfy(member -> assertThat(member.path("isContact").asBoolean()).isTrue());
+                counts.add(capture.capturedSqls().stream()
+                        .filter(sql -> sql.contains("chat_contact_folder_items")).count());
+            }
+        }
+        assertThat(counts.get(0)).isPositive();
+        assertThat(counts.get(1)).isEqualTo(counts.get(0));
+    }
+
+    @ParameterizedTest(name = "AC-21: 自分がブロックした側={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("AC-21: ブロックの行だけがあるとき、どちら向きでも申請・招待は何も作らず、検索と一覧にも出ない")
+    void ac21_ブロック判定は双方向(boolean blockedByMe) throws Exception {
+        Long teamId = new N1SeedSupport(em).team("連絡先秘匿B2", null);
+        new N1SeedSupport(em).joinTeam(me.id(), teamId, "MEMBER");
+        new N1SeedSupport(em).joinTeam(friend.id(), teamId, "MEMBER");
+        JsonNode issued = perform(friend, json(post("/api/v1/contact-invite-tokens"), Map.of("expiresIn", "7d")));
+        assertThat(status(issued)).as("%s", issued).isEqualTo(201);
+        em.createNativeQuery("UPDATE users SET contact_approval_required = 0 WHERE id = :id")
+                .setParameter("id", friend.id()).executeUpdate();
+        saveUserBlock(blockedByMe ? me : friend, blockedByMe ? friend : me);
+
+        assertThat(sendRequest(me, friend).path("body").path("data").path("status").asText()).isEqualTo("PENDING");
+        JsonNode used = perform(me, post("/api/v1/contact-invite/{token}/accept",
+                issued.path("body").path("data").path("token").asText()));
+        assertOk(used);
+        assertThat(used.path("body").path("data").path("status").asText()).isEqualTo("PENDING");
+        assertThat(requestsBetween(me, friend)).isEmpty();
+        assertThat(contactItemIds(me)).isEmpty();
+        assertThat(contactItemIds(friend)).isEmpty();
+
+        JsonNode found = perform(me, get("/api/v1/users/contact-handle/{handle}", friend.handle()));
+        assertOk(found);
+        assertThat(found.path("body").path("data").path("found").asBoolean(true)).as("%s", found).isFalse();
+        JsonNode members = perform(me, get("/api/v1/teams/{id}/members/contactable", teamId));
+        assertOk(members);
+        assertThat(members.toString()).doesNotContain(friend.markers());
+    }
+
+    @Test
+    @DisplayName("AC-22: 招待リンクを使うと、発行者から使った人への PENDING も承認済みになり重複しない")
+    void ac22_逆向きのPENDINGも承認済みになる() throws Exception {
+        sendRequest(friend, me);
+        Long requestId = requestsBetween(me, friend).get(0).getId();
+
+        establishByInvite(friend, me);
+
+        assertThat(requestsBetween(me, friend)).singleElement().satisfies(row -> {
+            assertThat(row.getId()).isEqualTo(requestId);
+            assertThat(row.getRequesterId()).isEqualTo(friend.id());
+            assertThat(row.getStatus()).isEqualTo("ACCEPTED");
+            assertThat(row.getRespondedAt()).isNotNull();
+        });
+        assertShown(me, friend);
+        assertShown(friend, me);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // 判定
     // ═════════════════════════════════════════════════════════════════════
 
@@ -784,6 +949,26 @@ class ContactRelationConcealmentContractIT extends AbstractMySqlIntegrationTest 
             assertThat(record.getSourceId()).isEqualTo(tokenId);
             assertThat(record.getRespondedAt()).isNotNull();
         });
+    }
+
+    private void saveUserBlock(Person blocker, Person target) {
+        blockRepository.save(UserBlockEntity.builder().blockerId(blocker.id()).blockedId(target.id()).build());
+    }
+
+    /** @ハンドル検索・チームと組織のメンバー一覧の isContact がそろって expected。 */
+    private void assertIsContact(Person viewer, Person target, Long teamId, Long orgId, boolean expected)
+            throws Exception {
+        JsonNode found = perform(viewer, get("/api/v1/users/contact-handle/{handle}", target.handle()));
+        assertOk(found);
+        assertThat(found.path("body").path("data").path("isContact").asBoolean(!expected))
+                .as("handle search: %s", found).isEqualTo(expected);
+        for (JsonNode list : List.of(perform(viewer, get("/api/v1/teams/{id}/members/contactable", teamId)),
+                perform(viewer, get("/api/v1/organizations/{id}/members/contactable", orgId)))) {
+            assertOk(list);
+            assertThat(list.path("body").path("data")).filteredOn(m -> m.path("userId").asLong() == target.id())
+                    .singleElement().satisfies(m -> assertThat(m.path("isContact").asBoolean(!expected))
+                            .as("member list: %s", list).isEqualTo(expected));
+        }
     }
 
     private static void assertOk(JsonNode result) {
