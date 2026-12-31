@@ -98,6 +98,7 @@ class AnnouncementReadChunkTransactionIT extends AbstractMySqlIntegrationTest {
         jdbc.update("DELETE FROM announcement_read_status WHERE user_id IN (?, ?)", memberM, authorId);
         jdbc.update("DELETE FROM announcement_feeds WHERE title_cache LIKE ?", "alic-tx-" + key + "%");
         jdbc.update("DELETE FROM blog_posts WHERE team_id = ? AND slug LIKE ?", t1, "alic-tx-" + key + "%");
+        jdbc.update("DELETE FROM bulletin_threads WHERE scope_type = 'ORGANIZATION' AND scope_id = ?", orgX);
         jdbc.update("DELETE FROM team_org_memberships WHERE team_id = ?", t1);
         jdbc.update("DELETE FROM memberships WHERE user_id IN (?, ?)", memberM, authorId);
         jdbc.update("DELETE FROM teams WHERE id = ?", t1);
@@ -245,11 +246,14 @@ class AnnouncementReadChunkTransactionIT extends AbstractMySqlIntegrationTest {
 
     private Long orgFeed(String targetTeams) {
         String title = "alic-tx-" + key + "-o-" + UUID.randomUUID().toString().substring(0, 6);
+        // 元は生きている実在のスレッド（無いと read-batch が黙って除き、書き込み失敗の注入に届かない。CMP-261231-1138）
+        long threadId = tx.execute(status -> AnnouncementSourceFixtures.liveBulletinThread(
+                em, AnnouncementScopeType.ORGANIZATION, orgX, authorId));
         jdbc.update("INSERT INTO announcement_feeds (scope_type, scope_id, source_type, source_id, author_id, "
                         + "title_cache, priority, is_pinned, visibility, target_team_ids, include_unassigned, "
                         + "is_advertisement, created_at, updated_at) VALUES ('ORGANIZATION', ?, 'BULLETIN_THREAD', ?, ?, ?, "
                         + "'NORMAL', 0, 'MEMBERS_AND_ABOVE', CAST(? AS JSON), 0, 0, NOW(), NOW())",
-                orgX, 7_700_000L + (long) (Math.random() * 1_000_000), authorId, title, targetTeams);
+                orgX, threadId, authorId, title, targetTeams);
         return jdbc.queryForObject("SELECT id FROM announcement_feeds WHERE title_cache = ?", Long.class, title);
     }
 

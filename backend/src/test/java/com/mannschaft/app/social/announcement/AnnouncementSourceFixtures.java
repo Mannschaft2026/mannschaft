@@ -1,5 +1,6 @@
 package com.mannschaft.app.social.announcement;
 
+import com.mannschaft.app.bulletin.entity.BulletinThreadEntity;
 import com.mannschaft.app.cms.PostStatus;
 import com.mannschaft.app.cms.PostType;
 import com.mannschaft.app.cms.Visibility;
@@ -10,7 +11,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
- * お知らせ IT 用: お知らせの元になる<b>公開済みのブログ記事</b>を実 DB に作る（N9）。
+ * お知らせ IT 用: お知らせの元になる<b>公開済みのブログ記事</b>・<b>生きている掲示板スレッド</b>を実 DB に作る（N9）。
  *
  * <p>一覧・ID 指定の経路は、{@code BLOG_POST} のお知らせを「公開済み・未削除の元が存在する」ときだけ扱う（fail-closed）。
  * 実在しない偽の sourceId でお知らせ行を作ると不在扱いになるため、元の公開状態が関心外の IT はここで作った記事を指す。
@@ -38,6 +39,20 @@ public final class AnnouncementSourceFixtures {
             case ORGANIZATION -> publishedOrgBlog(em, scopeId, authorId);
             default -> throw new IllegalArgumentException("ブログ記事のスコープは TEAM / ORGANIZATION のみ: " + scopeType);
         };
+    }
+
+    /**
+     * 生きている（論理削除されていない）通常の掲示板スレッドを作り、その ID を返す。{@code BULLETIN_THREAD} のお知らせは
+     * 生きているスレッドがあるときだけ扱われる（CMP-261231-1138。偽の sourceId の行は不在扱い）。
+     */
+    public static long liveBulletinThread(EntityManager em, AnnouncementScopeType scopeType, Long scopeId,
+                                          Long authorId) {
+        BulletinThreadEntity thread = BulletinThreadEntity.builder()
+                .scopeType(com.mannschaft.app.bulletin.ScopeType.valueOf(scopeType.name())).scopeId(scopeId)
+                .authorId(authorId).title("お知らせ元のスレッド").body("本文").build();
+        em.persist(thread);
+        em.flush();
+        return thread.getId();
     }
 
     private static long insert(EntityManager em, String scopeColumn, Long scopeId, Long authorId) {

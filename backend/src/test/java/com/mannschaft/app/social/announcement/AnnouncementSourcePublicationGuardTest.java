@@ -59,13 +59,19 @@ class AnnouncementSourcePublicationGuardTest {
         assertNotFound(() -> guard.assertPublished(AnnouncementSourceType.TIMELINE_POST, ID));
     }
 
-    // CMP-261231-1138（S3）の直す対象: この試験はスレッドの実在を見せるモックを置かず、findParentSurveyId の既定値
-    // （Optional.empty()）のまま BULLETIN_THREAD を「公開済み」と固定している。S3-C では生存スレッドが存在しないものは
-    // 非公開になるので、出陣で「生存スレッドのモックを足す」形に直す（行の表は AnnouncementBulletinThreadDeletedSourceIT#GuardTable）。
     @Test
-    @DisplayName("他のソース種別・アンケートと無関係の掲示板スレッドは判定しない（従来どおり）")
-    void otherTypesUntouched() {
+    @DisplayName("生きている通常の掲示板スレッドは公開済み・削除済みや孤児（生きているスレッドが無い）は ANNOUNCE_006")
+    void bulletinThread() {
+        given(bulletinThreadSurveySource.findLiveThreads(java.util.List.of(ID)))
+                .willReturn(liveThreads(java.util.Set.of(ID)), liveThreads(java.util.Set.of()));
         assertThatCode(() -> guard.assertPublished(AnnouncementSourceType.BULLETIN_THREAD, ID)).doesNotThrowAnyException();
+        assertNotFound(() -> guard.assertPublished(AnnouncementSourceType.BULLETIN_THREAD, ID));
+    }
+
+    private static com.mannschaft.app.bulletin.service.BulletinThreadSurveySourceService.LiveThreads liveThreads(
+            java.util.Set<Long> plain) {
+        return new com.mannschaft.app.bulletin.service.BulletinThreadSurveySourceService.LiveThreads(
+                plain, java.util.Map.of());
     }
 
     @Test
@@ -82,13 +88,15 @@ class AnnouncementSourcePublicationGuardTest {
         Row blogNg = new Row(AnnouncementSourceType.BLOG_POST, 2L);
         Row tlOk = new Row(AnnouncementSourceType.TIMELINE_POST, 1L);
         Row tlNg = new Row(AnnouncementSourceType.TIMELINE_POST, 3L);
-        // CMP-261231-1138（S3）の直す対象: 実在を見せるモックなしの BULLETIN_THREAD を残す（公開扱い）と固定している
         Row other = new Row(AnnouncementSourceType.BULLETIN_THREAD, 9L);
+        Row deletedThread = new Row(AnnouncementSourceType.BULLETIN_THREAD, 8L);
+        given(bulletinThreadSurveySource.findLiveThreads(java.util.List.of(9L, 8L)))
+                .willReturn(liveThreads(java.util.Set.of(9L)));
         Row nullType = new Row(null, 1L);
         given(blogStatus.findPublishedIds(java.util.List.of(1L, 2L))).willReturn(java.util.Set.of(1L));
         given(timelineStatus.findPublishedIds(java.util.List.of(1L, 3L))).willReturn(java.util.Set.of(1L));
 
-        assertThat(guard.retainPublished(java.util.List.of(blogOk, blogNg, tlOk, tlNg, other, nullType),
+        assertThat(guard.retainPublished(java.util.List.of(blogOk, blogNg, tlOk, tlNg, other, deletedThread, nullType),
                 Row::type, Row::sourceId)).containsExactly(blogOk, tlOk, other);
     }
 }

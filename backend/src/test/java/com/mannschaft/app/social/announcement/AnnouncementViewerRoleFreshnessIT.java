@@ -203,7 +203,11 @@ class AnnouncementViewerRoleFreshnessIT extends AbstractMySqlIntegrationTest {
 
     private Long saveFeed(AnnouncementScopeType scope, Long scopeId, String visibility, String title, String excerpt) {
         AnnouncementSourceType sourceType = AnnouncementSourceType.BULLETIN_THREAD;
-        long sourceId = System.nanoTime() % 1_000_000_000L;
+        long sourceId = 0L;
+        if (scope == AnnouncementScopeType.TEAM) {
+            // 掲示板の告知は生きているスレッドがあるときだけ出る（CMP-261231-1138）
+            sourceId = AnnouncementSourceFixtures.liveBulletinThread(em, scope, scopeId, authorId);
+        }
         if (scope == AnnouncementScopeType.ORGANIZATION) {
             // 組織の一覧は本文プレビューが開ける行だけを返す（CMP-261011-0035）ので、告知と同じ可視性の実在する組織ブログを元にする
             com.mannschaft.app.cms.Visibility blogVisibility = switch (visibility) {

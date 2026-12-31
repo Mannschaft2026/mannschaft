@@ -47,22 +47,6 @@ public interface AnnouncementFeedRepository extends JpaRepository<AnnouncementFe
     //（IN 句のプレースホルダ上限・max_allowed_packet に触れ、実行時間がスコープの歴史に比例する）。
 
     /**
-     * スコープ内のピン留め済みお知らせ件数を取得する（ピン留め上限チェック用）。
-     *
-     * <p>
-     * Service 層で「新たにピン留めする前に上限（5件）チェック」のために使用する。
-     * 元コンテンツ削除済みのレコードはカウントしない。
-     * </p>
-     *
-     * @param scopeType スコープ種別
-     * @param scopeId   スコープ ID
-     * @return ピン留め済みお知らせ件数
-     */
-    long countByScopeTypeAndScopeIdAndIsPinnedTrueAndSourceDeletedAtIsNull(
-            AnnouncementScopeType scopeType,
-            Long scopeId);
-
-    /**
      * F00 可視性判定用の射影を ID 集合で一括取得する（F08.9 P4b ペイウォール連結）。
      *
      * <p>取得した Entity から

@@ -478,7 +478,8 @@ public class AnnouncementFeedService {
      * お知らせのピン留め状態を切り替える。
      *
      * <p>
-     * ピン留め ON への変更時にスコープ内の現在のピン留め数が上限（5件）に達していないことを確認する。
+     * ピン留め ON への変更時にスコープ内の有効なピンの件数
+     * （{@link AnnouncementFeedQueryRepository#countEffectivePinned}）が上限（5件）に達していないことを確認する。
      * </p>
      *
      * @param announcementId お知らせフィード ID
@@ -507,7 +508,7 @@ public class AnnouncementFeedService {
             log.debug("ピン留め解除 announcementId={}, requestUserId={}", announcementId, requestUserId);
         } else {
             // 未ピン → ピン留め: 上限チェック
-            long currentPinCount = feedRepository.countByScopeTypeAndScopeIdAndIsPinnedTrueAndSourceDeletedAtIsNull(
+            long currentPinCount = feedQueryRepository.countEffectivePinned(
                     entity.getScopeType(), entity.getScopeId());
             if (currentPinCount >= MAX_PIN_COUNT) {
                 throw new BusinessException(AnnouncementErrorCode.ANNOUNCE_004);

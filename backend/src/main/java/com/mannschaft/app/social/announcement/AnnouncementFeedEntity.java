@@ -100,7 +100,9 @@ public class AnnouncementFeedEntity extends BaseEntity {
     private String priority = "NORMAL";
 
     /**
-     * ピン留めフラグ。ADMIN のみ変更可。スコープごと最大 5 件まで（Service 層制限）。
+     * ピン留めフラグ。ADMIN のみ変更可。<b>有効なピン</b>（{@code source_deleted_at} が立っておらず、元が公開済みの
+     * 告知のピン）はスコープごと最大 5 件まで（Service 層制限。上限はピン留めの操作の時点だけで掛けるので、
+     * このフラグが立つ行は 5 件を超えうる）。
      */
     @Column(nullable = false)
     @Builder.Default

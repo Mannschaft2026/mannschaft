@@ -91,7 +91,8 @@ class AnnouncementDashboardMineIT extends AbstractMySqlIntegrationTest {
 
     private Long saveFeed(AnnouncementScopeType scope, Long scopeId, Long authorId) {
         AnnouncementFeedEntity feed = AnnouncementFeedEntity.builder().scopeType(scope).scopeId(scopeId)
-                .sourceType(AnnouncementSourceType.BULLETIN_THREAD).sourceId(System.nanoTime() % 1_000_000_000L)
+                .sourceType(AnnouncementSourceType.BULLETIN_THREAD)
+                .sourceId(AnnouncementSourceFixtures.liveBulletinThread(em, scope, scopeId, authorId))
                 .authorId(authorId).titleCache("mine試練").visibility(AnnouncementVisibility.MEMBERS_AND_ABOVE)
                 .build();
         em.persist(feed);

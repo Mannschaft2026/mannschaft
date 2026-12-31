@@ -7,6 +7,7 @@ import com.mannschaft.app.social.announcement.AnnouncementFeedQueryRepository;
 import com.mannschaft.app.social.announcement.AnnouncementFeedQueryRepository.OrgFeedCursor;
 import com.mannschaft.app.social.announcement.AnnouncementFeedRepository;
 import com.mannschaft.app.social.announcement.AnnouncementScopeType;
+import com.mannschaft.app.social.announcement.AnnouncementSourceFixtures;
 import com.mannschaft.app.social.announcement.AnnouncementSourceType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -315,7 +316,8 @@ class AnnouncementAudiencePagingConsistencyIT extends AbstractAudienceDisplayIT 
                 .scopeType(AnnouncementScopeType.ORGANIZATION)
                 .scopeId(orgX.getId())
                 .sourceType(AnnouncementSourceType.BULLETIN_THREAD)
-                .sourceId(1_000_000L + seq)
+                .sourceId(AnnouncementSourceFixtures.liveBulletinThread(
+                        em, AnnouncementScopeType.ORGANIZATION, orgX.getId(), null))
                 .titleCache("整合試練の告知")
                 .visibility("MEMBERS_AND_ABOVE")
                 .targetTeamIds(targetTeamIds)
