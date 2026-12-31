@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /** CMP-261021-0017 専用。調整枝以外のref・index・checkoutを変更しない。 */
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 export const REF = 'refs/heads/campaign/cmp-261021-0017-coordination';
 export const MANIFEST = 'docs/development/boundary-coordination.json';
@@ -16,6 +17,13 @@ export const L0_M_DEPENDENCY_WAIVER = Object.freeze({
   measurement: 'L0-M基準計測未完了・性能未実証。L3-Pの比較baselineは未実証。',
 });
 const SCRIPT = 'scripts/boundary-coordination.mjs';
+const REPOSITORY = 'Mannschaft2026/mannschaft';
+const ORIGIN = `https://github.com/${REPOSITORY}.git`;
+const PARENT_ISSUE = `https://api.github.com/repos/${REPOSITORY}/issues/4022`;
+const RECOVERY_TERRITORIES = ['foundation', 'repayment-a', 'repayment-b', 'closure'];
+const RECOVERY_EVIDENCE = ['unreachable', 'isolation', 'preservation', 'recipient'];
+const GH_CREDENTIAL = ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential', '-c', 'http.extraHeader='];
+const exec = promisify(execFile);
 const TERRITORIES = ['foundation', 'common-core', 'repayment-a', 'repayment-b', 'repayment-c', 'gradle', 'closure'];
 const LIMITED_EDIT_RESOURCES = ['architecture', 'freeze-constants'];
 const LIMITED_EDIT_KINDS = ['freeze-delete', 'count-decrease', 'regenerate'];
@@ -25,6 +33,57 @@ const check = (ok, message) => { if (!ok) throw new Error(message); };
 const text = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 8000;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const keysEqual = (a, b) => JSON.stringify(Object.keys(a ?? {}).sort()) === JSON.stringify([...b].sort());
+
+async function github(repo, path) {
+  try {
+    const { stdout } = await exec('gh', ['api', '--hostname', 'github.com', path], {
+      cwd: repo, windowsHide: true, timeout: 20_000, maxBuffer: 512 * 1024,
+    });
+    return JSON.parse(stdout);
+  } catch {
+    throw new Error('GitHub APIで例外移管の裁可・認証を確認できない');
+  }
+}
+
+async function administrator(api, user) {
+  check(user?.type === 'User' && Number.isSafeInteger(user.id) && user.id > 0
+    && typeof user.login === 'string' && /^[a-z0-9-]{1,39}$/i.test(user.login), 'GitHub上の個人アカウントを確認できない');
+  const permission = await api(`repos/${REPOSITORY}/collaborators/${user.login}/permission`);
+  check(permission?.permission === 'admin' && permission.user?.id === user.id, '当該リポジトリの管理者権限が必要');
+  return user.login;
+}
+
+async function parentComment(api, id) {
+  check(typeof id === 'string' && /^[1-9][0-9]{0,14}$/.test(id), '親IssueのコメントIDが不正');
+  const comment = await api(`repos/${REPOSITORY}/issues/comments/${id}`);
+  check(String(comment?.id) === id && comment.issue_url === PARENT_ISSUE, '証跡は親Issue #4022 のコメントに限る');
+  return comment;
+}
+
+async function recoveryApproval(api, options) {
+  check(RECOVERY_TERRITORIES.includes(options.territory), '例外移管の対象領地が不正');
+  check(uuid(options.from) && uuid(options.to) && options.from.toLowerCase() !== options.to.toLowerCase(), '異なる旧・新owner UUIDv4が必要');
+  const actor = await administrator(api, await api('user'));
+  const comment = await parentComment(api, options.approval);
+  check(comment.created_at && comment.created_at === comment.updated_at, '裁可は編集されていない新規コメントが必要');
+  const approver = await administrator(api, comment.user);
+  const document = typeof comment.body === 'string' && comment.body.trim().match(/^\x60{3}json\r?\n([\s\S]+)\r?\n\x60{3}$/);
+  check(document, '例外移管の裁可は所定のJSONブロックが必要');
+  let record;
+  try { record = JSON.parse(document[1]); } catch { throw new Error('例外移管の裁可JSONが不正'); }
+  check(keysEqual(record, ['kind', 'campaign', 'territory', 'from', 'to', 'head', ...RECOVERY_EVIDENCE])
+    && record.kind === 'boundary-recovery/v1' && record.campaign === 'CMP-261021-0017'
+    && typeof record.head === 'string' && /^[a-f0-9]{40}$/.test(record.head), '例外移管の裁可項目が不正');
+  check(['territory', 'from', 'to'].every(key => record[key] === options[key]), '裁可と移管対象が一致しない');
+  const ids = [...new Set(RECOVERY_EVIDENCE.map(key => record[key]))];
+  for (const id of ids) {
+    check(id !== options.approval, '裁可とは別に証跡コメントが必要');
+    const evidence = await parentComment(api, id);
+    check(text(evidence.body) && evidence.created_at && evidence.updated_at
+      && evidence.updated_at <= comment.created_at, '裁可より前の確認済み証跡が必要');
+  }
+  return { record, approver, actor };
+}
 
 export function validateManifest(m) {
   check(keysEqual(m, ['schema', 'campaign', 'territories', 'resources', 'lanes', 'gates', 'repeatable']), 'manifestの構造が不正');
@@ -112,6 +171,17 @@ function reserve(s, m, id, resources) {
 function evidence(o) { check(text(o.evidence), '証拠が必要'); }
 function stopped(o) { evidence(o); check(o.confirmedStopped === true, '足軽停止と既存担当の明示解放確認 --confirmed-stopped が必要'); }
 
+function transferTerritory(state, manifest, territory, to, note) {
+  const domain = state.territories[territory];
+  check(uuid(to) && to !== domain.owner && !Object.values(state.territories).some(value => value.owner === to),
+    '引継ぎ先は別セッションの未取得UUIDにすること');
+  domain.note += (domain.note ? '\n' : '') + note;
+  domain.owner = to;
+  for (const [id, declaration] of Object.entries(manifest.lanes)) {
+    if (declaration.territory === territory && state.lanes[id].state === 'working') state.lanes[id].state = 'paused';
+  }
+}
+
 function limitedEvidence(o) {
   evidence(o);
   const parts = o.evidence.split(/\s+\/\s+|・/).map(part => part.trim());
@@ -181,10 +251,7 @@ export function transition(current, m, action, o) {
         check(lane.hold && lane.hold.owner === o.from && o.to === o.owner, '既存担当名と取得ownerへの明示移管が必要');
         lane.hold = null; lane.evidence = o.evidence; lane.state = 'paused';
       } else {
-        check(o.to !== o.owner && !Object.values(s.territories).some(value => value.owner === o.to), '引継ぎ先は別セッションの未取得UUIDにすること');
-        domain.note += (domain.note ? '\n' : '') + `引継ぎ: ${o.owner} → ${o.to} / 停止・引継ぎ証拠: ${o.evidence}`;
-        domain.owner = o.to;
-        for (const [id, declaration] of Object.entries(m.lanes)) if (declaration.territory === territory && s.lanes[id].state === 'working') s.lanes[id].state = 'paused';
+        transferTerritory(s, m, territory, o.to, `引継ぎ: ${o.owner} → ${o.to} / 停止・引継ぎ証拠: ${o.evidence}`);
       }
     } else if (action === 'update') {
       if (o.gate) {
@@ -242,7 +309,11 @@ export async function git(repo, args, input) {
 }
 
 export class Coordinator {
-  constructor(repo, manifest, runner = git) { this.repo = resolve(repo); this.manifest = validateManifest(manifest); this.git = (args, input) => runner(this.repo, args, input); }
+  constructor(repo, manifest, runner = git, githubRunner = github) {
+    this.repo = resolve(repo); this.manifest = validateManifest(manifest);
+    this.git = (args, input) => runner(this.repo, args, input);
+    this.github = path => githubRunner(this.repo, path);
+  }
   async remoteHead(ref = REF) {
     const output = await this.git(['ls-remote', '--refs', 'origin', ref]);
     if (!output) return null;
@@ -292,6 +363,45 @@ export class Coordinator {
       return this.read();
     }
     throw new Error('CAS競合が継続。statusを再確認して再実行すること');
+  }
+  async recover(options) {
+    check(await this.git(['remote', 'get-url', '--all', 'origin']) === ORIGIN
+      && await this.git(['remote', 'get-url', '--push', '--all', 'origin']) === ORIGIN, '例外移管は公式HTTPS originだけに適用できる');
+    const main = await this.remoteHead('refs/heads/main'); check(main, 'origin/mainがない'); await this.fetch(main);
+    const manifest = JSON.parse(await this.git(['show', `${main}:${MANIFEST}`]));
+    const script = await this.git(['show', `${main}:${SCRIPT}`]);
+    const local = (await readFile(fileURLToPath(import.meta.url), 'utf8')).replace(/\r\n/g, '\n').trim();
+    check(digest(manifest) === digest(this.manifest) && script.replace(/\r\n/g, '\n') === local, '例外移管CLI・manifestがorigin/main未採用または不一致');
+    const { record, approver, actor } = await recoveryApproval(this.github, options);
+    const { territory, from, to } = record;
+    const base = await this.read();
+    check(base.head === record.head, '裁可時点から調整枝が変更されたため再裁可が必要');
+    check(base.state.territories[territory].owner === from, '旧ownerが台帳と一致しない');
+    check(!Object.values(base.state.territories).some(value => value.owner?.toLowerCase() === to.toLowerCase()),
+      '引継ぎ先は未取得UUIDにすること');
+    check(!['working', 'done'].includes(base.state.lanes['L5-I'].state), '終結中・終結済みの例外移管は禁止');
+    const state = structuredClone(base.state);
+    const audit = RECOVERY_EVIDENCE.map(key => `${key}=#issuecomment-${record[key]}`).join(' / ');
+    transferTerritory(state, this.manifest, territory, to,
+      `例外移管: ${from} → ${to} / 裁可: https://github.com/${REPOSITORY}/issues/4022#issuecomment-${options.approval} / 裁可者: ${approver} / 実行者: ${actor} / 裁可対象head: ${base.head} / ${audit}`);
+    state.operation = randomUUID();
+    const candidate = await this.commit(validateState(state, this.manifest), base.head);
+    let recovered = false;
+    try { await this.git([...GH_CREDENTIAL, 'push', 'origin', `${candidate}:${REF}`]); }
+    catch (error) {
+      const actual = await this.read();
+      if (actual.head === base.head) throw error;
+      try { await this.git(['merge-base', '--is-ancestor', candidate, actual.head]); }
+      catch (ancestryError) {
+        if (ancestryError.code !== 1) throw ancestryError;
+        throw new Error('例外移管中に調整枝が更新されたため再裁可が必要');
+      }
+      recovered = true;
+    }
+    const result = await this.read();
+    if (result.head !== candidate) await this.git(['merge-base', '--is-ancestor', candidate, result.head]);
+    check(result.state.territories[territory].owner === to, '例外移管後のownerが読戻しに一致しない');
+    return { ...result, recovered, owner: to };
   }
 }
 
@@ -360,9 +470,9 @@ export function kanpaku(result, m) {
 
 async function main() {
   const [action, ...args] = process.argv.slice(2);
-  check(['status', 'kanpaku', 'claim', 'update', 'release', 'handoff', 'init'].includes(action), 'status/kanpaku/claim/update/release/handoff/init を指定');
+  check(['status', 'kanpaku', 'claim', 'update', 'release', 'handoff', 'recover', 'init'].includes(action), 'status/kanpaku/claim/update/release/handoff/recover/init を指定');
   const options = {}; const booleans = ['confirmed-stopped', 'acquire', 'free'];
-  const allowed = [...booleans, 'owner', 'territory', 'lane', 'gate', 'state', 'resource', 'note', 'evidence', 'from', 'to', 'repo', 'kind', 'before', 'after', 'measured'];
+  const allowed = [...booleans, 'owner', 'territory', 'lane', 'gate', 'state', 'resource', 'note', 'evidence', 'from', 'to', 'repo', 'kind', 'before', 'after', 'measured', 'approval'];
   for (let i = 0; i < args.length; i++) {
     const key = args[i].replace(/^--/, ''); check(args[i].startsWith('--') && allowed.includes(key), `不明な引数: ${args[i]}`);
     const field = key.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()); check(options[field] === undefined, `重複引数: ${key}`);
@@ -370,11 +480,18 @@ async function main() {
     else { check(text(args[i + 1]) && !args[i + 1].startsWith('--'), `引数不足: ${key}`); options[field] = args[++i]; }
   }
   if (action === 'kanpaku') check(Object.keys(options).every(key => key === 'repo'), 'kanpaku は読取専用。引数は --repo のみ');
+  if (action === 'recover') check(Object.keys(options).every(key => ['territory', 'from', 'to', 'approval', 'repo'].includes(key)), '例外移管に通常操作の引数を混在させないこと');
+  else check(options.approval === undefined, '--approval は例外移管だけに指定できる');
   if (action === 'claim' && !options.owner) options.owner = randomUUID();
   if (options.owner) console.error('セッションowner: ' + options.owner);
   const repo = resolve(options.repo ?? process.cwd());
   const m = JSON.parse(await readFile(resolve(repo, MANIFEST), 'utf8'));
   const coordinator = new Coordinator(repo, m);
+  if (action === 'recover') {
+    const result = await coordinator.recover(options);
+    console.log(JSON.stringify({ action, territory: options.territory, owner: result.owner, head: result.head, recovered: result.recovered }, null, 2));
+    return;
+  }
   const result = ['status', 'kanpaku'].includes(action) ? await coordinator.status() : action === 'init' ? await coordinator.init() : await coordinator.mutate(action, options);
   const output = action === 'kanpaku' ? kanpaku(result, m) : action === 'status' || action === 'init' ? summary(result, m, options.territory) : { owner: options.owner, action, territory: options.territory ?? m.lanes[options.lane]?.territory ?? m.gates[options.gate]?.territory, lane: options.lane, gate: options.gate, state: options.lane ? result.state.lanes[options.lane].state : undefined, head: result.head, recovered: result.recovered ?? false, meaning: '領地取得はレーン入口の充足ではない。', next: 'status --territory <自領> で最新の入口と依頼を確認' };
   console.log(JSON.stringify(output, null, 2));
