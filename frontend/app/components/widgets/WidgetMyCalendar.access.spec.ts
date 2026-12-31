@@ -37,7 +37,7 @@ mockComponent('EventDetailPanel', {
   name: 'EventDetailPanel',
   props: {
     event: Object, scopeType: String, scopeId: String,
-    canEdit: Boolean, canManageSchedule: Boolean, canDelete: Boolean, canManageCommentSettings: Boolean,
+    canEdit: Boolean, canManageSchedule: Boolean, canDelete: Boolean, canManageCommentSettings: Boolean, deleting: Boolean,
   },
   emits: ['edit', 'delete', 'responded'],
   template: '<div />',
@@ -141,5 +141,43 @@ describe('ダッシュボードのマイカレンダー: 個人予定の削除�
     await flushPromises()
     expect(api.deletePersonalSchedule).toHaveBeenCalledWith(7)
     expect(notificationMock.error).toHaveBeenCalled()
+  })
+})
+
+describe('ダッシュボードのマイカレンダー: 個人予定の削除の送信中の再押下（CMP-261230-0440 AC-13）', () => {
+  it('応答待ちに再度押しても DELETE は1回で、失敗トーストを出さない', async () => {
+    let resolve!: (value: unknown) => void
+    api.deletePersonalSchedule
+      .mockReturnValueOnce(new Promise((res) => { resolve = res }))
+      .mockRejectedValue(Object.assign(new Error('HTTP 404'), { statusCode: 404 }))
+    const wrapper = await openEvent(7, true)
+    const panel = wrapper.findComponent({ name: 'EventDetailPanel' })
+
+    panel.vm.$emit('delete')
+    await flushPromises()
+    expect(panel.props('deleting')).toBe(true)
+    panel.vm.$emit('delete')
+    await flushPromises()
+    resolve({})
+    await flushPromises()
+
+    expect(api.deletePersonalSchedule).toHaveBeenCalledTimes(1)
+    expect(notificationMock.error).not.toHaveBeenCalled()
+  })
+
+  it('削除に失敗した後は、もう一度削除できる', async () => {
+    api.deletePersonalSchedule
+      .mockRejectedValueOnce(Object.assign(new Error('HTTP 500'), { statusCode: 500 }))
+      .mockResolvedValue({})
+    const wrapper = await openEvent(7, true)
+    const panel = wrapper.findComponent({ name: 'EventDetailPanel' })
+
+    panel.vm.$emit('delete')
+    await flushPromises()
+    expect(panel.props('deleting')).toBe(false)
+    panel.vm.$emit('delete')
+    await flushPromises()
+
+    expect(api.deletePersonalSchedule).toHaveBeenCalledTimes(2)
   })
 })

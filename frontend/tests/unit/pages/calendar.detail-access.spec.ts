@@ -294,3 +294,49 @@ describe('マイカレンダーの予定詳細: 削除が拒否されたとき�
     expect(notificationMock.error).toHaveBeenCalled()
   }, 60000)
 })
+
+describe('マイカレンダーの予定詳細: 削除の送信中の再押下（CMP-261230-0440 AC-13）', () => {
+  it.each([
+    ['チーム予定', { id: 5, isPersonal: false }, 'deleteSchedule'],
+    ['個人予定', { id: 7, isPersonal: true }, 'deletePersonalSchedule'],
+  ] as const)('%s: 応答待ちに再度押しても DELETE は1回で、失敗トーストを出さない', async (_label, target, fn) => {
+    vi.stubGlobal('confirm', () => true)
+    permissionsByUrl['/api/v1/teams/t1/me/permissions'] = () => Promise.resolve(permissions('ADMIN'))
+    scheduleApiMock.getMyScheduleDetail.mockResolvedValue({
+      data: { id: 7, content: { title: '個人', description: null, location: null }, time: { startAt: '2026-07-10T10:00:00+09:00', endAt: '2026-07-10T11:00:00+09:00', allDay: false }, status: { status: 'PUBLISHED' }, audit: { createdByDisplayName: null } },
+    })
+    const pending = deferred<unknown>()
+    scheduleApiMock[fn].mockReturnValueOnce(pending.promise).mockRejectedValue(Object.assign(new Error('HTTP 404'), { statusCode: 404 }))
+    const wrapper = await mountPage()
+    await openEvent(wrapper, target)
+    const panel = wrapper.findComponent({ name: 'EventDetailPanel' })
+
+    panel.vm.$emit('delete')
+    await flushPromises()
+    expect(panel.props('deleting')).toBe(true)
+    panel.vm.$emit('delete')
+    await flushPromises()
+    pending.resolve({})
+    await flushPromises()
+
+    expect(scheduleApiMock[fn]).toHaveBeenCalledTimes(1)
+    expect(notificationMock.error).not.toHaveBeenCalled()
+  }, 60000)
+
+  it('削除に失敗した後は、もう一度削除できる', async () => {
+    vi.stubGlobal('confirm', () => true)
+    permissionsByUrl['/api/v1/teams/t1/me/permissions'] = () => Promise.resolve(permissions('ADMIN'))
+    scheduleApiMock.deleteSchedule.mockRejectedValueOnce(Object.assign(new Error('HTTP 500'), { statusCode: 500 })).mockResolvedValue({})
+    const wrapper = await mountPage()
+    await openEvent(wrapper, { id: 5, isPersonal: false })
+    const panel = wrapper.findComponent({ name: 'EventDetailPanel' })
+
+    panel.vm.$emit('delete')
+    await flushPromises()
+    expect(panel.props('deleting')).toBe(false)
+    panel.vm.$emit('delete')
+    await flushPromises()
+
+    expect(scheduleApiMock.deleteSchedule).toHaveBeenCalledTimes(2)
+  }, 60000)
+})

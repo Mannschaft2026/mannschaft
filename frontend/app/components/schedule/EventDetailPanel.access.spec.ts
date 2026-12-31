@@ -134,3 +134,14 @@ describe('権限が後から確定するときの予約タスク（CMP-261230-04
     expect(wrapper.text()).not.toContain('2027-01-09T10:00:00')
   })
 })
+
+describe('削除の送信中のゴミ箱（CMP-261230-0440 AC-13）', () => {
+  it('送信中は loading 表示で押せず、delete を発火しない', async () => {
+    const wrapper = await panel({ canDelete: true, deleting: true })
+    const button = wrapper.get('[data-testid="schedule-delete"]')
+    expect((button.element as HTMLButtonElement).disabled).toBe(true)
+    expect(button.classes()).toContain('p-button-loading')
+    await button.trigger('click')
+    expect(wrapper.emitted('delete')).toBeUndefined()
+  })
+})

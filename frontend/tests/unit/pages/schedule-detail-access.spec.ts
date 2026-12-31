@@ -160,3 +160,49 @@ describe.each(pages)('%sの予定ページ: 削除が拒否されたとき（CMP
     vi.unstubAllGlobals()
   })
 })
+
+describe.each(pages)('%sの予定ページ: 削除の送信中の再押下（CMP-261230-0440 AC-13）', (_label, page) => {
+  async function openPanel() {
+    vi.stubGlobal('confirm', () => true)
+    apiMock.mockResolvedValue(permissions('ADMIN'))
+    scheduleApiMock.getSchedule.mockResolvedValue(detail(OTHER))
+    const wrapper = await mountPage(page)
+    return { wrapper, panel: wrapper.findAllComponents({ name: 'EventDetailPanel' })[0]! }
+  }
+
+  it('応答待ちに再度押しても DELETE は1回で、失敗トーストを出さない', async () => {
+    let resolve!: (value: unknown) => void
+    scheduleApiMock.deleteSchedule
+      .mockReturnValueOnce(new Promise((res) => { resolve = res }))
+      .mockRejectedValue(Object.assign(new Error('HTTP 404'), { statusCode: 404 }))
+    const { panel } = await openPanel()
+
+    panel.vm.$emit('delete')
+    await flushPromises()
+    expect(panel.props('deleting')).toBe(true)
+    panel.vm.$emit('delete')
+    await flushPromises()
+    resolve({})
+    await flushPromises()
+
+    expect(scheduleApiMock.deleteSchedule).toHaveBeenCalledTimes(1)
+    expect(notificationMock.error).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
+  it('削除に失敗した後は、もう一度削除できる', async () => {
+    scheduleApiMock.deleteSchedule
+      .mockRejectedValueOnce(Object.assign(new Error('HTTP 500'), { statusCode: 500 }))
+      .mockResolvedValue({})
+    const { panel } = await openPanel()
+
+    panel.vm.$emit('delete')
+    await flushPromises()
+    expect(panel.props('deleting')).toBe(false)
+    panel.vm.$emit('delete')
+    await flushPromises()
+
+    expect(scheduleApiMock.deleteSchedule).toHaveBeenCalledTimes(2)
+    vi.unstubAllGlobals()
+  })
+})

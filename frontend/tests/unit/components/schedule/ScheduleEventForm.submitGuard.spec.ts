@@ -214,7 +214,9 @@ describe('AC-5 BE の fieldErrors を必ず画面に出す', () => {
     api.createSchedule.mockRejectedValue(apiError(400, [
       { field: 'startAt', message: 'must not be null' },
       { field: 'endAt', message: 'invalid value' },
+      { field: 'description', message: 'too long' },
       { field: 'recurrenceRule.interval', message: 'invalid value' },
+      { field: 'unknownField', message: 'invalid value' },
     ]))
     const wrapper = await openCreate()
     await click(wrapper)
@@ -222,8 +224,32 @@ describe('AC-5 BE の fieldErrors を必ず画面に出す', () => {
     expect(wrapper.get('[data-testid="schedule-end-date-error"]').text()).not.toBe('')
     const others = wrapper.get('[data-testid="schedule-other-errors"]').text()
     expect(others).toMatch(/入力内容を確認してください|Please check your input/)
-    expect(others).toContain('recurrenceRule.interval')
+    // 既知の項目は表示名（BE のキーを出さない）、未知の項目だけキーのまま
+    expect(others).toMatch(/説明|Description/)
+    expect(others).toMatch(/繰り返し|Recurrence/)
+    expect(others).not.toContain('description:')
+    expect(others).not.toContain('recurrenceRule')
+    expect(others).toContain('unknownField')
     expect(others).not.toContain('startAt')
+    wrapper.unmount()
+  })
+})
+
+describe('AC-5 補: 日付を入れ直したら該当欄のエラーを消す', () => {
+  it.each([
+    ['startDate', 'schedule-start-date-error', 'schedule-end-date-error'],
+    ['endDate', 'schedule-end-date-error', 'schedule-start-date-error'],
+  ] as const)('%s を変えると該当欄だけ消える', async (key, cleared, kept) => {
+    api.createSchedule.mockRejectedValue(apiError(400, [
+      { field: 'startAt', message: 'invalid value' },
+      { field: 'endAt', message: 'invalid value' },
+    ]))
+    const wrapper = await openCreate()
+    await click(wrapper)
+    wrapper.getComponent(ScheduleEventBasicFields).props('form')[key] = new Date(2099, 9, 1)
+    await flushPromises()
+    expect(wrapper.find(`[data-testid="${cleared}"]`).exists()).toBe(false)
+    expect(wrapper.find(`[data-testid="${kept}"]`).exists()).toBe(true)
     wrapper.unmount()
   })
 })
