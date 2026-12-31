@@ -1049,7 +1049,7 @@ POST	/api/v1/admin/stripe/reconcile/{paymentId}	out	payment	AdminPaymentControll
 GET	/api/v1/system-admin/promotion-billing	out	promotion	SystemAdminBillingController	A4	10
 POST	/api/v1/teams/{teamId}/emergency-closures/{closureId}/confirm	out	reservation	TeamEmergencyClosureController	A4	1
 GET	/api/v1/teams/{teamId}/attendance/permissions	out	school	AttendancePermissionController	A4	2
-POST	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	2
+POST	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	3
 GET	/api/v1/system-admin/tournament-presets	out	tournament	SystemPresetController	A4	10
 POST	/api/v1/system-admin/tournament-presets	out	tournament	SystemPresetController	A4	10
 DELETE	/api/v1/system-admin/tournament-presets/{presetId}	out	tournament	SystemPresetController	A4	10
