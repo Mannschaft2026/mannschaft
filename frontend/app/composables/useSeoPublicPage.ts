@@ -103,11 +103,8 @@ export const useSeoPublicPage = (options: {
       return [
         {
           type: 'application/ld+json',
-          // F21.1 セキュリティ（XSS 対策）: JSON 文字列中の小なり記号を `<` に
-          // 置換してから注入する。unhead は children を自動エスケープしないため、
-          // philosophy / name / city 等の自由入力に閉じスクリプトタグ文字列が混入すると
-          // スクリプトブレイクアウト（XSS）が起きる。公開ページは未認証アクセス可で影響大。
-          children: escapeJsonLdForHtml(JSON.stringify(ld)),
+          // unhead に渡す前に、小なり記号を JSON の Unicode エスケープに変換する。
+          innerHTML: escapeJsonLdForHtml(JSON.stringify(ld)),
           key: 'json-ld',
         },
       ]
