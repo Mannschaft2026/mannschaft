@@ -398,7 +398,7 @@ public class ActionMemoPublishingService {
 
         // 🔗 関連TODO
         if (memo.getRelatedTodoId() != null) {
-            todoService.findActiveTitle(memo.getRelatedTodoId()).ifPresent(title ->
+            todoService.findViewableTitle(memo.getRelatedTodoId(), memo.getUserId()).ifPresent(title ->
                     sb.append("🔗 関連TODO: ").append(title).append("\n")
             );
         }

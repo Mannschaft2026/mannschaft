@@ -68,7 +68,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>scope 級 EP（listTodos / getGanttTodos / createTodo / bulkChangeStatus）: {@code requireScopeMember}
  *       （非メンバー 403 / メンバー 200・201）</li>
  *   <li>todo 指定 EP（getTodo / getChildTodos / updateTodo / changeStatus / addAssignee / removeAssignee）:
- *       {@code verifyScopeAndMembership}（非メンバー 403 / 他 scope todoId 404 秘匿 / 正当メンバー 200）</li>
+ *       {@code TodoAccessGuard#authorize}（非メンバー 403 / 他 scope todoId 404 秘匿 / 正当メンバー 200）</li>
  *   <li>削除・復元 EP（deleteTodo / restoreTodo）: {@code verifyScopeAndOwnerOrAdmin}
  *       （作成者 200・ADMIN 200・非作成者の一般メンバー 403・非メンバー 403・他 scope 404）</li>
  *   <li>bulkChangeStatus: 他 scope の todoId を混入させても対象外（scope 絞りで変更されない）</li>
@@ -171,6 +171,8 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertMembership(em, memberOrgBId, ScopeType.ORGANIZATION, orgBId, RoleKind.MEMBER);
         // adminTeamA は user_roles で ADMIN を付与（checkAdminOrAbove が見るのは user_roles 由来のロール）。
         MembershipTestHelper.insertUserRole(em, adminTeamAId, "ADMIN", teamAId, null);
+        // 所属の無い（ロールだけ残った）管理者は何もできない（CMP-261230-1248 式の①）ので、所属も付ける。
+        MembershipTestHelper.insertMembership(em, adminTeamAId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
         // outsiderId はどこにも所属させない。
 
         TodoEntity todoTeamA = todoRepository.save(TodoEntity.builder()
@@ -654,7 +656,7 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 1. getTodo（verifyScopeAndMembership・最重点: 現状生 IDOR）— Team + Org
+    // 1. getTodo（TodoAccessGuard#authorize・最重点: 現状生 IDOR）— Team + Org
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -735,7 +737,7 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 2. getChildTodos（verifyScopeAndMembership・GET）— Team
+    // 2. getChildTodos（TodoAccessGuard#authorize・GET）— Team
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -768,7 +770,7 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 3. changeStatus / addAssignee（verifyScopeAndMembership・変更系）— Team + Org
+    // 3. changeStatus / addAssignee（TodoAccessGuard#authorize・変更系）— Team + Org
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested

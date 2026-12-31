@@ -10,6 +10,7 @@ import com.mannschaft.app.filesharing.dto.LinkIssuedResponse;
 import com.mannschaft.app.filesharing.dto.LinkResponse;
 import com.mannschaft.app.filesharing.service.FolderScopeAccessGuard;
 import com.mannschaft.app.filesharing.service.SharedFileLinkService;
+import com.mannschaft.app.filesharing.service.SharedFileLinkParentGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -82,8 +83,10 @@ public class FileLinkController {
     public ResponseEntity<Void> deleteLink(
             @PathVariable Long fileId,
             @PathVariable Long linkId) {
-        linkService.deleteLink(linkId);
-        return ResponseEntity.noContent().build();
+        try (var ignored = SharedFileLinkParentGuard.bind(fileId, linkId)) {
+            linkService.deleteLink(linkId);
+            return ResponseEntity.noContent().build();
+        }
     }
 
     /**

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { TodoStatusLabelInfo } from '~/types/todoStatusLabel'
+import { canEditTodoContent } from '~/utils/todoScopeAccess'
 
 definePageMeta({
   middleware: 'auth',
@@ -17,6 +18,7 @@ const { markIfDenied } = useScopeNotFound()
 const errorHandler = useErrorHandler()
 const { isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
 const { formatDate, formatDateTime } = useDatetime()
+const authStore = useAuthStore()
 
 /** Wave 1 DTO刷新: ネスト構造 */
 interface TodoDetail {
@@ -61,6 +63,9 @@ interface TodoDetail {
 }
 
 const todo = ref<TodoDetail | null>(null)
+const canEditContent = computed(() =>
+  canEditTodoContent(todo.value, authStore.currentUser?.id, isAdminOrDeputy.value),
+)
 const loading = ref(true)
 const showEditDialog = ref(false)
 // F02.3.1 Phase 2 — キャッチボール
@@ -196,7 +201,7 @@ onMounted(async () => {
             size="small"
             @click="showHandoffDialog = true"
           />
-          <Button v-if="isAdminOrDeputy" :label="t('todo.detail.editButton')" icon="pi pi-pencil" outlined size="small" @click="showEditDialog = true" />
+          <Button v-if="canEditContent" :label="t('todo.detail.editButton')" icon="pi pi-pencil" outlined size="small" @click="showEditDialog = true" />
         </div>
       </div>
     </div>
@@ -323,6 +328,7 @@ onMounted(async () => {
         <TodoProgressControl
           :progress-rate="todo.progressRate"
           :progress-manual="todo.progressManual"
+          :can-switch-mode="canEditContent"
           @update:progress-rate="onProgressRateUpdate"
           @update:progress-manual="onProgressManualUpdate"
         />

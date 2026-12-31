@@ -9,7 +9,6 @@ import type {
   CreateMilestoneRequest,
   GatesSummaryResponse,
 } from '~/types/project'
-import type { TodoResponse } from '~/types/todo'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -25,7 +24,13 @@ const confirmDialog = useConfirm()
 
 const project = ref<ProjectResponse | null>(null)
 const milestones = ref<MilestoneResponse[]>([])
-const todos = ref<TodoResponse[]>([])
+const {
+  todos,
+  loading: todosLoading,
+  error: todosError,
+  denied: todosDenied,
+  load: loadTodos,
+} = useProjectRelatedTodos(() => projectApi.getProjectTodos(teamSlug, projectId))
 const gatesSummary = ref<GatesSummaryResponse | null>(null)
 const loading = ref(true)
 const showEditDialog = ref(false)
@@ -54,19 +59,18 @@ const milestoneForm = reactive<CreateMilestoneRequest>({
 async function load() {
   loading.value = true
   try {
-    const [pRes, mRes, tRes, gRes] = await Promise.all([
+    const [pRes, mRes, gRes] = await Promise.all([
       projectApi.getProject(teamSlug, projectId),
       projectApi.listMilestones(teamSlug, projectId),
-      projectApi.getProjectTodos(teamSlug, projectId),
       projectApi.getGatesSummary(teamSlug, projectId).catch((e) => {
         // ゲート概要は補助情報。取得失敗は null フォールバック（未表示）だが沈黙させずログに残す。
         console.warn('[teams/projects] ゲート概要の取得に失敗（未表示にフォールバック）', e)
         return null
       }),
+      loadTodos(),
     ])
     project.value = normalizeProjectDetail(pRes.data)
     milestones.value = mRes.data
-    todos.value = tRes.data ?? []
     gatesSummary.value = gRes?.data ?? null
   } catch {
     showError(t('project.error.fetch_failed'))
@@ -342,20 +346,14 @@ onMounted(async () => {
         @todos-reordered="load"
       />
 
-      <div>
-        <h2 class="mb-2 text-lg font-semibold">{{ $t('project.related_tasks') }}</h2>
-        <div v-if="todos.length === 0" class="py-4 text-center text-surface-400">
-          {{ $t('project.no_related_tasks') }}
-        </div>
-        <div v-else class="flex flex-col gap-1">
-          <ProjectRelatedTodoRow
-            v-for="todo in todos"
-            :key="todo.id"
-            :todo="todo"
-            :todo-href="`/teams/${teamSlug}/todos/${todo.id}`"
-          />
-        </div>
-      </div>
+      <ProjectRelatedTodos
+        :todos="todos"
+        :loading="todosLoading"
+        :error="todosError"
+        :denied="todosDenied"
+        :todos-path="`/teams/${teamSlug}/todos`"
+        @retry="loadTodos"
+      />
     </div>
 
     <ProjectEditDialog

@@ -166,7 +166,7 @@ watch(() => route.params.id, load)
         <!-- eslint-disable vue/no-v-html -- 既存sanitize済みMarkdown描画 -->
         <div
           v-if="!record.metadataOnly && record.description"
-          class="prose mt-3 max-w-none overflow-x-auto break-words dark:prose-invert"
+          class="user-html prose mt-3 max-w-none break-words dark:prose-invert"
           data-testid="activity-description"
           v-html="descriptionHtml"
         />

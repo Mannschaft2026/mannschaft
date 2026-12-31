@@ -4,6 +4,7 @@ import com.mannschaft.app.supportaccess.context.SupportAccessContextHolder;
 import com.mannschaft.app.cms.dto.AutoSaveRequest;
 import com.mannschaft.app.cms.dto.BlogPostResponse;
 import com.mannschaft.app.cms.dto.BlogPreviewTokenResponse;
+import com.mannschaft.app.cms.dto.BlogPreviewTokenRevokeResponse;
 import com.mannschaft.app.cms.dto.UpdatePublicVisibleRequest;
 import com.mannschaft.app.cms.dto.UpdatePublicVisibleResponse;
 import com.mannschaft.app.cms.dto.BlogReactionResponse;
@@ -315,11 +316,10 @@ public class BlogPostController {
      */
     @DeleteMapping("/posts/{id}/preview-token")
     @Operation(summary = "プレビュートークン無効化")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "無効化成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "無効化成功（加算後の version を返す）")
     @AuthorizedInService // BlogPostShareService#revokePreviewToken の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）で書込可を検証する（個人記事は投稿者本人、チーム・組織の記事はスコープ ADMIN・MANAGE_CONTENT を持つ DEPUTY_ADMIN。閲覧不可は不存在と同一の404）
-    public ResponseEntity<Void> revokePreviewToken(@PathVariable Long id) {
-        postService.revokePreviewToken(id, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.noContent().build();
+    public ResponseEntity<ApiResponse<BlogPreviewTokenRevokeResponse>> revokePreviewToken(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.of(postService.revokePreviewToken(id, SecurityUtils.getCurrentUserId())));
     }
 
     /**

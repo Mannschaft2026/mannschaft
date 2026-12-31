@@ -223,7 +223,8 @@ export interface TeamDashboardResponse {
   // --- 既存実装済みフィールド ---
   teamNotices: Record<string, unknown>[] | null
   teamUpcomingEvents: ScopeUpcomingEventItem[] | null
-  teamTodo: ScopeTodoSummary | null
+  /** 見られない人への応答には項目が無い（BE は @JsonInclude(NON_NULL)） */
+  teamTodo?: ScopeTodoSummary
   teamProjectProgress: Record<string, unknown>[] | null
   teamActivity: Record<string, unknown> | null
   teamLatestPosts: Record<string, unknown>[] | null
@@ -255,7 +256,8 @@ export interface OrgDashboardResponse {
   // --- 既存実装済みフィールド ---
   orgTeamList: Record<string, unknown>[] | null
   orgNotices: Record<string, unknown>[] | null
-  orgTodo: ScopeTodoSummary | null
+  /** 見られない人への応答には項目が無い（BE は @JsonInclude(NON_NULL)） */
+  orgTodo?: ScopeTodoSummary
   orgProjectProgress: Record<string, unknown>[] | null
   orgStats: Record<string, unknown> | null
   orgBilling: Record<string, unknown> | null

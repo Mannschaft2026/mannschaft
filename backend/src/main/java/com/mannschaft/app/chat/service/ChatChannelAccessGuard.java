@@ -377,10 +377,10 @@ public class ChatChannelAccessGuard {
             throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
         }
         if (!channel.getChannelType().isMembershipGated()) {
-            // 村ロビー・イベントチャットなど: 閲覧できる人にだけ閉鎖の 403（陣 A3-5）。見えない人は従来どおり素通し
-            if (canViewChannel(channel, userId)) {
-                scopeTypeGuard.requireInScope(channel.getChannelType());
-            }
+            // 村ロビー・イベントチャットも、詳細取得では別ドメインの正準閲覧判定を必須にする。
+            // 非所属者へチャンネル名・出所を返すと、ID指定だけで横断スペースの存在が漏れるため、
+            // 不在と同じ CHANNEL_NOT_FOUND に畳む（CMP-261119-1925）。
+            checkChannelViewAccess(channel, userId, ChatErrorCode.CHANNEL_NOT_FOUND);
             return;
         }
         requireMembershipRowOrConceal(channel, userId, ChatErrorCode.CHANNEL_NOT_FOUND);
@@ -399,16 +399,48 @@ public class ChatChannelAccessGuard {
      */
     void requireMembershipRowOrConceal(ChatChannelEntity channel, Long userId, ErrorCode notFoundCode) {
         // CMP-261124-0159: メンバー行があっても、チーム系チャンネルで親チーム上限を越える閲覧者は通さない（成功経路に門を AND）
-        if (userId != null && memberRepository.existsByChannelIdAndUserId(channel.getId(), userId)
-                && !isBeyondTeamContentCap(channel, userId)) {
+        if (userId != null && hasEffectiveMemberRow(channel, userId)) {
             return;
         }
         throw concealOrForbid(channel, userId, notFoundCode, ChatErrorCode.CHANNEL_ACCESS_DENIED);
     }
 
-    /** 個人設定・既読は、呼出ユーザー自身のメンバー行がある場合だけ更新できる。 */
+    /**
+     * メンバー行で判定しない種別の、自発的な退出（自分の行の削除）の可否を保証する（CMP-261230-0000）。
+     * 閲覧できなくなった後でも行があれば通す（不正な行・離脱後の残留行を本人が消せる）。行が無ければ不在と同一。
+     */
+    void requireOwnRowForLeave(ChatChannelEntity channel, Long userId) {
+        if (userId == null || !memberRepository.existsByChannelIdAndUserId(channel.getId(), userId)) {
+            throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
+        }
+    }
+
+    /**
+     * メンバー行を根拠にしてよいか（行があり、かつ閲覧できる前提を満たすか。CMP-261230-0000）。
+     * メンバー行で判定しない種別（{@link ChannelType#isMembershipGated()} が false）は行だけでは根拠にせず、
+     * 閲覧述語 {@link #canViewChannel(ChatChannelEntity, Long)} を AND する。
+     */
+    private boolean hasEffectiveMemberRow(ChatChannelEntity channel, Long userId) {
+        if (!memberRepository.existsByChannelIdAndUserId(channel.getId(), userId)) {
+            return false;
+        }
+        return channel.getChannelType().isMembershipGated()
+                ? !isBeyondTeamContentCap(channel, userId)
+                : canViewChannel(channel, userId);
+    }
+
+    /**
+     * 個人設定・既読は、呼出ユーザー自身のメンバー行がある場合だけ更新できる。
+     * メンバー行で判定しない種別は行を根拠にせず、閲覧できない人には行が無い人と同一の応答にする
+     * （CMP-261230-0000。応答の未読件数から会話の動きが分かるため）。削除済みチャンネルは呼び出し元が扱う。
+     */
     void requireOwnMemberForWrite(Long channelId, Long userId) {
-        if (!memberRepository.existsByChannelIdAndUserId(channelId, userId)) {
+        if (!memberRepository.existsByChannelIdAndUserId(channelId, userId)
+                || channelRepository.findById(channelId)
+                        .filter(channel -> channel.getDeletedAt() == null)
+                        .filter(channel -> !channel.getChannelType().isMembershipGated())
+                        .filter(channel -> !canViewChannel(channel, userId))
+                        .isPresent()) {
             throw new BusinessException(ChatErrorCode.MEMBER_NOT_FOUND);
         }
     }
@@ -434,7 +466,7 @@ public class ChatChannelAccessGuard {
      * 呼出ユーザーがチャンネルの<b>存在を知り得る</b>かを判定する（F04.2 §5「チャンネルメンバーシップの可視性」）。
      *
      * <ul>
-     *   <li>当該チャンネルのメンバー（{@code chat_channel_members} 行あり）</li>
+     *   <li>当該チャンネルのメンバー（{@code chat_channel_members} 行あり。メンバー行で判定しない種別は閲覧できる場合に限る）</li>
      *   <li>スコープチャンネルのスコープ（チーム/組織）の ADMIN / DEPUTY_ADMIN（スコープ内の全チャンネルを管理する）</li>
      *   <li>公開スコープチャンネル（{@code TEAM_PUBLIC} / {@code ORG_PUBLIC} かつ非 private）のスコープ所属者
      *       （参加を促す UI のため非メンバーにも存在が見える）</li>
@@ -448,8 +480,7 @@ public class ChatChannelAccessGuard {
             return false;
         }
         // CMP-261124-0159: 親チーム上限を越える閲覧者はメンバー行があっても存在を知り得ない（部外者と同一応答にする）
-        if (memberRepository.existsByChannelIdAndUserId(channel.getId(), userId)
-                && !isBeyondTeamContentCap(channel, userId)) {
+        if (hasEffectiveMemberRow(channel, userId)) {
             return true;
         }
         if (!channel.getChannelType().isScopeChannel()) {
@@ -534,12 +565,73 @@ public class ChatChannelAccessGuard {
     }
 
     /**
+     * 指定チャンネル ID 群のうち、メンバー行で判定しない種別で閲覧者が閲覧できないものの ID（一覧・ハブ・件数バッジ・
+     * ダッシュボード要約用。CMP-261230-0000）。結果は {@link #canViewChannel(ChatChannelEntity, Long)} の否定と一致する。
+     * メンバーシップ管理種別は返さない。
+     *
+     * <p>イベントチャットは件数に比例しない一括判定（{@link EventScopeAccessGuard#filterEventScopeMemberEventIds}）、
+     * 村ロビー・大会チャットは村・大会（部門）ごとに 1 回の単体判定を使う。親チーム上限は免除なしの一括判定を AND する。
+     * 他ドメインを読むため、トランザクションの外から呼ぶこと（番人 D-3T）。</p>
+     *
+     * @param userId     閲覧者
+     * @param channelIds 対象チャンネル ID 群
+     * @return 閲覧できないチャンネルの ID
+     */
+    public Set<Long> findUnviewableNonGatedChannelIds(Long userId, java.util.Collection<Long> channelIds) {
+        if (channelIds == null || channelIds.isEmpty()) {
+            return Set.of();
+        }
+        List<ChatChannelEntity> targets = channelRepository.findAllById(channelIds).stream()
+                .filter(channel -> !channel.getChannelType().isMembershipGated())
+                .toList();
+        if (targets.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> memberEventIds = eventScopeAccessGuard.filterEventScopeMemberEventIds(userId, targets.stream()
+                .filter(channel -> channel.getChannelType() == ChannelType.EVENT_CHAT)
+                .map(ChatChannelEntity::getSourceId).filter(Objects::nonNull).distinct().toList());
+        Set<Long> beyondTeams = scopeContentAccessGate.findTeamIdsBeyondContentCapWithoutExemption(userId,
+                targets.stream().filter(channel -> tournamentScopeOf(channel) == null)
+                        .map(ChatChannelEntity::getTeamId).filter(Objects::nonNull).distinct().toList());
+        java.util.Map<java.util.UUID, Boolean> villageViewable = new java.util.HashMap<>();
+        java.util.Map<TournamentSpace, Boolean> tournamentViewable = new java.util.HashMap<>();
+        Set<Long> unviewable = new java.util.LinkedHashSet<>();
+        for (ChatChannelEntity channel : targets) {
+            ContactSpaceScopeType scope = tournamentScopeOf(channel);
+            boolean viewable;
+            if (scope != null) {
+                viewable = tournamentViewable.computeIfAbsent(new TournamentSpace(scope, channel.getSourceId()),
+                        space -> tournamentContactSpaceAccessGate.canView(
+                                space.scopeType(), space.scopeId(), ContactSpaceKind.CHAT, userId));
+            } else {
+                boolean allowed = switch (channel.getChannelType()) {
+                    case VILLAGE_LOBBY -> channel.getVillageId() != null && userId != null
+                            && villageViewable.computeIfAbsent(channel.getVillageId(),
+                                    villageId -> postingIdentityService.isUserVillageMember(villageId, userId));
+                    case EVENT_CHAT -> channel.getSourceId() != null && memberEventIds.contains(channel.getSourceId());
+                    default -> false;
+                };
+                viewable = allowed
+                        && (channel.getTeamId() == null || !beyondTeams.contains(channel.getTeamId()));
+            }
+            if (!viewable) {
+                unviewable.add(channel.getId());
+            }
+        }
+        return unviewable;
+    }
+
+    /** 大会連絡チャットの判定単位（一括判定のメモ化キー）。 */
+    private record TournamentSpace(ContactSpaceScopeType scopeType, Long scopeId) {
+    }
+
+    /**
      * 自己参加（{@code POST /channels/{id}/join}）の可否を、存在秘匿つきで保証する。
      *
      * <p>メンバーシップでアクセスを判定する種別のうち、自己参加を許すのは公開スコープチャンネル
      * （{@code TEAM_PUBLIC} / {@code ORG_PUBLIC} かつ非 private）だけであり、さらにそのスコープ（チーム/組織）の
      * 所属者であることを要求する。村ロビー・イベント・大会チャットは {@code chat_channel_members} で判定しない
-     * 種別のため従来どおり素通しする。</p>
+     * 種別で、閲覧できる人だけが参加できる（閲覧できない人には不在と同一。CMP-261230-0000）。</p>
      *
      * <p>ここでの所属判定はロックを取らない事前判定である。離脱処理との競合を直列化する行ロックつきの
      * 再確認は tx 本体（{@link ChatMemberService#joinChannel}）が行う。</p>
@@ -551,6 +643,9 @@ public class ChatChannelAccessGuard {
     void requireSelfJoinable(ChatChannelEntity channel, Long userId) {
         ChannelType channelType = channel.getChannelType();
         if (!channelType.isMembershipGated()) {
+            if (!canViewChannel(channel, userId)) {
+                throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
+            }
             return;
         }
         // DM / GROUP_DM / 非公開チャンネルは招待制。自己参加は認めない。
@@ -582,6 +677,10 @@ public class ChatChannelAccessGuard {
      *                           知り得るが権限が不足する場合は {@code deniedCode}
      */
     void requireChannelManagerRole(ChatChannelEntity channel, Long operatorUserId, ChatErrorCode deniedCode) {
+        // CMP-261230-0000: メンバー行で判定しない種別は、閲覧できない人の行（OWNER を含む）を根拠にしない
+        if (!channel.getChannelType().isMembershipGated() && !canViewChannel(channel, operatorUserId)) {
+            throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
+        }
         ChatChannelMemberEntity operator = memberRepository
                 .findByChannelIdAndUserId(channel.getId(), operatorUserId)
                 .orElseThrow(() -> concealOrForbid(channel, operatorUserId,
@@ -595,17 +694,22 @@ public class ChatChannelAccessGuard {
     /**
      * チャンネル管理操作（更新・削除・アーカイブ・グループ変換）の認可を保証する。
      * チーム/組織チャンネルは当該スコープの ADMIN 以上、DM / GROUP_DM はチャンネル OWNER のみを許可する。
+     * スコープを持たない村ロビー・大会チャットは、閲覧できる OWNER のみ（閲覧できない人には不在と同一）。
      */
     void requireChannelAdminAccess(ChatChannelEntity channel, Long userId) {
         if (accessControlService.isSystemAdmin(userId)) {
             return;
         }
         if (channel.getTeamId() != null || channel.getOrganizationId() != null) {
-            if (isScopeAdmin(channel, userId)) {
+            if (hasScopeChatManagementAccess(channel, userId)) {
                 return;
             }
             // 越境は不在と同一（CHANNEL_NOT_FOUND）、存在を知り得る利用者の権限不足は従来どおり COMMON_002。
             throw concealOrForbid(channel, userId, ChatErrorCode.CHANNEL_NOT_FOUND, CommonErrorCode.COMMON_002);
+        }
+        // CMP-261230-0000: メンバー行で判定しない種別は、閲覧できない人の行（OWNER を含む）を根拠にしない
+        if (!channel.getChannelType().isMembershipGated() && !canViewChannel(channel, userId)) {
+            throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
         }
         ChatChannelMemberEntity member = memberRepository.findByChannelIdAndUserId(channel.getId(), userId)
                 .orElseThrow(() -> new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND));
@@ -629,19 +733,30 @@ public class ChatChannelAccessGuard {
             return;
         }
         if (channel.getTeamId() != null
-                && accessControlService.isAdminOrAbove(userId, channel.getTeamId(), "TEAM")) {
+                && accessControlService.hasAdminOrPermissionInScope(userId, channel.getTeamId(), "TEAM", "MANAGE_CHAT")) {
             return;
         }
         throw concealOrForbid(channel, userId, ChatErrorCode.CHANNEL_NOT_FOUND, CommonErrorCode.COMMON_002);
     }
 
-    /** チャンネルのスコープ（チーム優先・無ければ組織）の ADMIN / DEPUTY_ADMIN かを判定する。 */
+    /** チャンネルのスコープの ADMIN / DEPUTY_ADMIN か（存在を知り得るか）を判定する。 */
     boolean isScopeAdmin(ChatChannelEntity channel, Long userId) {
         if (channel.getTeamId() != null) {
             return accessControlService.isAdminOrAbove(userId, channel.getTeamId(), "TEAM");
         }
         if (channel.getOrganizationId() != null) {
             return accessControlService.isAdminOrAbove(userId, channel.getOrganizationId(), "ORGANIZATION");
+        }
+        return false;
+    }
+
+    /** チャンネル管理操作を許可できる ADMIN または MANAGE_CHAT 保持 DEPUTY_ADMIN かを判定する。 */
+    private boolean hasScopeChatManagementAccess(ChatChannelEntity channel, Long userId) {
+        if (channel.getTeamId() != null) {
+            return accessControlService.hasAdminOrPermissionInScope(userId, channel.getTeamId(), "TEAM", "MANAGE_CHAT");
+        }
+        if (channel.getOrganizationId() != null) {
+            return accessControlService.hasAdminOrPermissionInScope(userId, channel.getOrganizationId(), "ORGANIZATION", "MANAGE_CHAT");
         }
         return false;
     }
@@ -653,12 +768,11 @@ public class ChatChannelAccessGuard {
     /**
      * メッセージ削除の認可（F04.2 §5「メッセージ削除権限」・§2 対象ロール）を保証する。
      *
-     * <p>許可主体: 投稿者本人 / SYSTEM_ADMIN / チャンネルの OWNER・ADMIN / チャンネルのスコープ（チーム・組織）の ADMIN。</p>
+     * <p>許可主体: 投稿者本人 / SYSTEM_ADMIN / チャンネルの OWNER・ADMIN / チャンネルのスコープ（チーム・組織）の ADMIN
+     * または MANAGE_CHAT を持つ DEPUTY_ADMIN。</p>
      *
-     * <p><b>DEPUTY_ADMIN は含めない</b>: F04.2 §2 は {@code MANAGE_CHAT} 権限を持つ DEPUTY_ADMIN にも削除を許すが、
-     * その権限は権限カタログに未登録である（登録は別戦役 CMP-261107-2134）。未登録の権限名で判定すると誰にも付与できず
-     * 番人 {@code PermissionNameCatalogGuardTest} も拒むため、登録されるまで DEPUTY_ADMIN による他人の投稿の削除は許さない。
-     * CMP-261107-2134 で {@code hasAdminOrPermissionInScope(..., "MANAGE_CHAT")} の判定へ広げる。</p>
+     * <p>DEPUTY_ADMIN は {@code MANAGE_CHAT} の明示付与がある場合だけ許可する。
+     * 権限カタログは CMP-261107-2134 の Flyway で登録し、既定付与は行わない。</p>
      *
      * @return 投稿者本人以外による削除（モデレーション削除）なら true
      * @throws BusinessException 存在を知り得ない利用者なら {@link ChatErrorCode#MESSAGE_NOT_FOUND}（不在と同一）、
@@ -688,16 +802,18 @@ public class ChatChannelAccessGuard {
         var member = memberRepository.findByChannelIdAndUserId(channel.getId(), userId);
         if (member.isPresent()) {
             ChannelMemberRole role = member.get().getRole();
-            if (role == ChannelMemberRole.OWNER || role == ChannelMemberRole.ADMIN) {
+            // CMP-261230-0000: メンバー行で判定しない種別は、行のロールだけを根拠にしない（閲覧できることも要る）
+            if ((role == ChannelMemberRole.OWNER || role == ChannelMemberRole.ADMIN)
+                    && (channel.getChannelType().isMembershipGated() || canViewChannel(channel, userId))) {
                 return true;
             }
         }
-        // スコープ ADMIN のみ（DEPUTY_ADMIN は MANAGE_CHAT 登録後の CMP-261107-2134 で広げる）。
+        // スコープ ADMIN、または MANAGE_CHAT を明示付与された DEPUTY_ADMIN。
         if (channel.getTeamId() != null) {
-            return accessControlService.isAdmin(userId, channel.getTeamId(), "TEAM");
+            return accessControlService.hasAdminOrPermissionInScope(userId, channel.getTeamId(), "TEAM", "MANAGE_CHAT");
         }
         if (channel.getOrganizationId() != null) {
-            return accessControlService.isAdmin(userId, channel.getOrganizationId(), "ORGANIZATION");
+            return accessControlService.hasAdminOrPermissionInScope(userId, channel.getOrganizationId(), "ORGANIZATION", "MANAGE_CHAT");
         }
         return false;
     }
@@ -740,7 +856,7 @@ public class ChatChannelAccessGuard {
         boolean adminRequired = isPrivate || !channelType.isSelfJoinableScopeChannel();
         if (teamId != null) {
             if (adminRequired) {
-                accessControlService.checkAdminOrAbove(createdBy, teamId, "TEAM");
+                accessControlService.checkAdminOrHasPermissionInScope(createdBy, teamId, "TEAM", "MANAGE_CHAT");
             } else {
                 scopeContentAccessGate.checkMembershipForWrite(createdBy, teamId, "TEAM");
             }
@@ -748,7 +864,7 @@ public class ChatChannelAccessGuard {
         }
         if (organizationId != null) {
             if (adminRequired) {
-                accessControlService.checkAdminOrAbove(createdBy, organizationId, "ORGANIZATION");
+                accessControlService.checkAdminOrHasPermissionInScope(createdBy, organizationId, "ORGANIZATION", "MANAGE_CHAT");
             } else {
                 scopeContentAccessGate.checkMembershipForWrite(createdBy, organizationId, "ORGANIZATION");
             }

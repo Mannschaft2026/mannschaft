@@ -152,6 +152,7 @@ export interface PublicPostDetail {
   sourceType: 'BLOG_POST' | string
   sourceId: number
   title: string
+  /** 生 Markdown（名前に反して HTML ではない）。消毒は表示側が行う。 */
   bodyHtml: string
   author: PublicAuthorIdentity
   scope: PublicScopeRef

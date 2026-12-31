@@ -45,6 +45,15 @@ class WebhookPayloadFactoryTest {
     }
 
     @Test
+    @DisplayName("テスト送信は、種別 TEST・対象なし・チームや組織のトップの URL")
+    void テスト送信() {
+        assertThat(factory.createTest("ORGANIZATION", "協会", "kyokai", EVENT_ID, AT))
+                .isEqualTo("{\"eventId\":\"01900000-0000-7000-8000-000000000001\",\"eventType\":\"TEST\","
+                        + "\"occurredAt\":\"2026-12-26T01:02:03.456Z\",\"scope\":{\"type\":\"ORGANIZATION\","
+                        + "\"name\":\"協会\"},\"subject\":null,\"url\":\"https://app.example.test/organizations/kyokai\"}");
+    }
+
+    @Test
     @DisplayName("記録した本文の url から、イベント・予定の ID を取り出せる")
     void 本文からIDを取り出す() {
         String event = factory.create(WebhookEventType.EVENT_CREATED, "TEAM", "/events/9", "ao", EVENT_ID, AT, 12L,

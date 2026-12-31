@@ -192,6 +192,12 @@ class SharedFolderManageConcealmentTest {
     @DisplayName("SharedFileLinkService#deleteLink（リンク削除）")
     class DeleteLink {
 
+        private void deleteInRequest() {
+            try (var ignored = SharedFileLinkParentGuard.bind(FILE_ID, LINK_ID)) {
+                service.deleteLink(LINK_ID);
+            }
+        }
+
         @Mock
         private SharedFileLinkRepository linkRepository;
 
@@ -220,7 +226,7 @@ class SharedFolderManageConcealmentTest {
             given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(fileIn(folder)));
             given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.of(folder));
 
-            service.deleteLink(LINK_ID);
+            deleteInRequest();
 
             // 未認証の文脈（SecurityContext なし）では userId=null
             verify(folderAccessGuard).authorizeDelete(folder, null, FileSharingErrorCode.LINK_NOT_FOUND);
@@ -237,7 +243,7 @@ class SharedFolderManageConcealmentTest {
             org.mockito.BDDMockito.willThrow(new BusinessException(FileSharingErrorCode.LINK_NOT_FOUND))
                     .given(folderAccessGuard).authorizeDelete(folder, null, FileSharingErrorCode.LINK_NOT_FOUND);
 
-            assertThatThrownBy(() -> service.deleteLink(LINK_ID))
+            assertThatThrownBy(this::deleteInRequest)
                     .satisfies(ex -> assertThat(codeOf(ex)).isEqualTo(FileSharingErrorCode.LINK_NOT_FOUND));
             verify(linkRepository, never()).delete(any());
         }
@@ -248,7 +254,7 @@ class SharedFolderManageConcealmentTest {
             given(linkRepository.findById(LINK_ID)).willReturn(Optional.of(link()));
             given(fileRepository.findById(FILE_ID)).willReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.deleteLink(LINK_ID))
+            assertThatThrownBy(this::deleteInRequest)
                     .satisfies(ex -> assertThat(codeOf(ex)).isEqualTo(FileSharingErrorCode.LINK_NOT_FOUND));
             verify(folderAccessGuard, never()).authorizeDelete(any(), any(), any());
             verify(linkRepository, never()).delete(any());
@@ -264,7 +270,7 @@ class SharedFolderManageConcealmentTest {
             given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(fileIn(folder)));
             given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.of(folder));
 
-            service.deleteLink(LINK_ID);
+            deleteInRequest();
 
             verify(folderAccessGuard).authorizeTournamentFilePost(FILE_ID, null);
             verify(folderAccessGuard, never()).authorizeDelete(any(), any(), any());

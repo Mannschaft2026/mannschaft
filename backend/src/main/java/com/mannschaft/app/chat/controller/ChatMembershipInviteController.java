@@ -1,5 +1,6 @@
 package com.mannschaft.app.chat.controller;
 
+import com.mannschaft.app.chat.service.ChatChannelFacade;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
@@ -36,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ChatMembershipInviteController {
 
     private final MembershipInviteService membershipInviteService;
+    private final ChatChannelFacade channelFacade;
 
     /**
      * DM 相手を指定スコープへ招待する（宛先付きトークン発行＋招待カード投稿）。
@@ -55,8 +57,10 @@ public class ChatMembershipInviteController {
     public ResponseEntity<ApiResponse<MembershipInviteResponse>> issueMembershipInvite(
             @PathVariable Long channelId,
             @Valid @RequestBody MembershipInviteRequest request) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        channelFacade.requireMembershipInviteEntry(channelId, userId);
         MembershipInviteResponse response = membershipInviteService.issueMembershipInvite(
-                channelId, request, SecurityUtils.getCurrentUserId());
+                channelId, request, userId);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 

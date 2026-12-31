@@ -1,0 +1,200 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261229-0332",
+  "scope": "app",
+  "implementation": {
+    "pr": 6825,
+    "sha": "a285b204d99afaf67e39e8e9cbc1095040c4845a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "非公開チームのロールだけの元管理者の generate は 403 COMMON_002 でダイジェスト行が作られない。並行生成中・同一期間の生成済みがあっても業務エラーを返さない",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.RoleOnlyFormerAdminWrites.AC1_元管理者のgenerateは403で行が作られない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        },
+        {
+          "name": "DigestScopeContractIT.RoleOnlyFormerAdminWrites.AC1_元管理者のgenerateは並行生成や重複の有無を漏らさない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        },
+        {
+          "name": "DigestGenerationServiceTest.AC1_生成_門が拒否_403で副作用なし",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestGenerationServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "PUT config は 403 COMMON_002 で、設定行は作成も更新もされない",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.RoleOnlyFormerAdminWrites.AC2_元管理者の設定作成は403で行が作られない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        },
+        {
+          "name": "DigestScopeContractIT.RoleOnlyFormerAdminWrites.AC2_元管理者の設定更新は403で行が変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        },
+        {
+          "name": "DigestConfigServiceTest.AC2_作成更新_門が拒否_403で副作用なし",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestConfigServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "DELETE config は設定の有無によらず 403 COMMON_002（DIGEST_014 を返さない）で、設定は残る",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.RoleOnlyFormerAdminWrites.AC3_元管理者の設定削除は設定が無くても403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        },
+        {
+          "name": "DigestScopeContractIT.RoleOnlyFormerAdminWrites.AC3_元管理者の設定削除は403で設定が残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        },
+        {
+          "name": "DigestConfigServiceTest.AC3_削除_門が拒否_403で副作用なし",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestConfigServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "3経路の応答は所属外ユーザーの同じ要求と同一（設定の有無の両方）",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.RoleOnlyFormerAdminWrites.AC4_元管理者の応答は所属外と同一",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "非公開チームの在籍 ADMIN は generate・PUT(201/200)・DELETE が成功する",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.RoleOnlyFormerAdminWrites.AC5_非公開チームの在籍ADMINは成功",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "公開チームのロールだけの管理者は従来どおり成功する",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.RoleOnlyFormerAdminWrites.AC6_公開チームのロールだけの管理者は成功",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "ORGANIZATION スコープの管理者は従来どおり成功する",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.RoleOnlyFormerAdminWrites.AC7_組織の管理者は成功",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "非公開チームのロールだけの DEPUTY_ADMIN も 3経路とも 403 COMMON_002",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.RoleOnlyFormerAdminWrites.AC8_元副管理者も拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "非公開チームで ADMIN ロールと SUPPORTER 在籍を持つ人は許可のまま",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.RoleOnlyFormerAdminWrites.AC9_ADMINロールとSUPPORTER在籍は許可",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "ロールだけの元管理者は SYSTEM_ADMIN を兼ねていても 3経路とも 403 COMMON_002",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.RoleOnlyFormerAdminWrites.AC10_SYSTEM_ADMIN兼務でも拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "不正入力の応答は元管理者と所属外ユーザーとで同一（generate・PUT は 400）",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT.RoleOnlyFormerAdminWrites.AC11_不正入力の応答は所属外と同一",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52765595322
+    },
+    {
+      "runId": 52765595256
+    },
+    {
+      "runId": 52765595486
+    },
+    {
+      "runId": 52765595358
+    },
+    {
+      "runId": 52765595307
+    },
+    {
+      "runId": 52765595513
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-0332/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-0332/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-0332/exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "非公開チームのロールだけの元管理者がダイジェストを生成できる",
+      "test": "DigestGenerationServiceTest.AC1_生成_門が拒否_403で副作用なし",
+      "redEvidence": "docs/evidence/CMP-261229-0332/test-results.md",
+      "greenEvidence": "docs/evidence/CMP-261229-0332/test-results.md"
+    },
+    {
+      "description": "同じ元管理者が自動生成設定を作成・更新できる",
+      "test": "DigestConfigServiceTest.AC2_作成更新_門が拒否_403で副作用なし",
+      "redEvidence": "docs/evidence/CMP-261229-0332/test-results.md",
+      "greenEvidence": "docs/evidence/CMP-261229-0332/test-results.md"
+    },
+    {
+      "description": "同じ元管理者が自動生成設定を削除できる",
+      "test": "DigestConfigServiceTest.AC3_削除_門が拒否_403で副作用なし",
+      "redEvidence": "docs/evidence/CMP-261229-0332/test-results.md",
+      "greenEvidence": "docs/evidence/CMP-261229-0332/test-results.md"
+    }
+  ],
+  "note": "実装 PR #6825 は 2026-12-30T19:39:55Z にマージ（merge commit ba8b4af4c6901ca657a091b39d7d6b99033f8196）。sha と ci はマージ直前の PR head のもの。review.md・real.md・exploratory.md・test-results.md の green は main を取り込む前の head 5c0cf9462 で行い、マージされた版ではやり直していない（取り込みで PR の本体のうち ScopeContentAccessGate に main 側の変更が入った。digest 配下は差分なし）。Codex 検分は未実施（review.md）"
+}

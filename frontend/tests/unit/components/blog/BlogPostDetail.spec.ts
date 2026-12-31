@@ -5,14 +5,14 @@ import BlogPostDetail from '~/components/blog/BlogPostDetail.vue'
 import type { BlogPostResponse } from '~/types/cms'
 
 // happy-dom 環境では DOMPurify が動作しないため、既存 useMarkdownRenderer.spec.ts と同じ簡易モックを使う
-vi.mock('dompurify', () => ({
-  default: {
-    sanitize: (dirty: string) =>
-      dirty
-        .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-        .replace(/\son\w+\s*=\s*"[^"]*"/gi, ''),
-  },
-}))
+vi.mock('dompurify', () => {
+  const sanitize = (dirty: string) =>
+    dirty
+      .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+      .replace(/\son\w+\s*=\s*"[^"]*"/gi, '')
+  // アプリは DOMPurify(window) で専用インスタンスを作り、フックを登録する。
+  return { default: () => ({ sanitize, addHook: () => {} }) }
+})
 
 /**
  * BlogPostDetail.vue: 本文 markdown 内の h1 を降格し、見出しに階層スタイル用クラスが掛かること。
