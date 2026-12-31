@@ -84,7 +84,7 @@ async function reopen(wrapper: Wrapper, title = true) {
   await flushPromises()
 }
 
-const submitButton = (wrapper: Wrapper) => wrapper.get<HTMLButtonElement>('[data-testid="schedule-submit"]')
+const submitElement = (wrapper: Wrapper) => wrapper.get('[data-testid="schedule-submit"]').element as HTMLButtonElement
 
 /** 再描画を待たずに押す（disabled 属性が反映される前の連打を再現する） */
 function doubleClick(el: HTMLElement) {
@@ -108,10 +108,10 @@ describe('AC-1 応答待ち中の再送を受け付けない', () => {
     const pending = deferred()
     api.createSchedule.mockReturnValue(pending.promise)
     const wrapper = await openCreate()
-    doubleClick(submitButton(wrapper).element)
+    doubleClick(submitElement(wrapper))
     await flushPromises()
     expect(api.createSchedule).toHaveBeenCalledTimes(1)
-    expect(submitButton(wrapper).element.disabled).toBe(true)
+    expect(submitElement(wrapper).disabled).toBe(true)
     pending.resolve({ data: {} })
     await flushPromises()
     wrapper.unmount()
@@ -122,12 +122,12 @@ describe('AC-2 成功後は次に開くまで送信しない', () => {
   it('閉じ切る前にもう一度押しても1回のままで、開き直すと送信できる', async () => {
     const wrapper = await openCreate()
     await click(wrapper)
-    expect(submitButton(wrapper).element.disabled).toBe(true)
+    expect(submitElement(wrapper).disabled).toBe(true)
     await click(wrapper)
     expect(api.createSchedule).toHaveBeenCalledTimes(1)
 
     await reopen(wrapper)
-    expect(submitButton(wrapper).element.disabled).toBe(false)
+    expect(submitElement(wrapper).disabled).toBe(false)
     await click(wrapper)
     expect(api.createSchedule).toHaveBeenCalledTimes(2)
     wrapper.unmount()
@@ -157,7 +157,7 @@ describe('AC-2 成功後は次に開くまで送信しない', () => {
     pending.resolve({ data: {} })
     await flushPromises()
     expect(wrapper.emitted('update:visible')).toBeUndefined()
-    expect(submitButton(wrapper).element.disabled).toBe(false)
+    expect(submitElement(wrapper).disabled).toBe(false)
     wrapper.unmount()
   })
 })
@@ -167,7 +167,7 @@ describe('AC-3 失敗後は再送でき、繰り返し予定の範囲選択も�
     api.createSchedule.mockRejectedValueOnce(apiError(status))
     const wrapper = await openCreate()
     await click(wrapper)
-    expect(submitButton(wrapper).element.disabled).toBe(false)
+    expect(submitElement(wrapper).disabled).toBe(false)
     await click(wrapper)
     expect(api.createSchedule).toHaveBeenCalledTimes(2)
     wrapper.unmount()
@@ -188,11 +188,11 @@ describe('AC-3 失敗後は再送でき、繰り返し予定の範囲選択も�
     api.updatePersonalSchedule.mockReturnValue(pending.promise)
     const wrapper = await openCreate({ isPersonal: true, scheduleId: 42 })
     await click(wrapper)
-    const choice = wrapper.get<HTMLButtonElement>(`[data-testid="${testid}"]`)
-    doubleClick(choice.element)
+    const choice = wrapper.get(`[data-testid="${testid}"]`).element as HTMLButtonElement
+    doubleClick(choice)
     await flushPromises()
     expect(api.updatePersonalSchedule).toHaveBeenCalledExactlyOnceWith(42, expect.objectContaining({ updateScope: scope }))
-    expect(submitButton(wrapper).element.disabled).toBe(true)
+    expect(submitElement(wrapper).disabled).toBe(true)
     pending.resolve({ data: {} })
     await flushPromises()
     wrapper.unmount()
