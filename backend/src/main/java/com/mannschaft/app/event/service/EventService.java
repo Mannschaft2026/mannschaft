@@ -419,11 +419,12 @@ public class EventService {
     /**
      * 実在する（論理削除されていない）イベントをまとめて取得する（内部用。CMP-261230-0000）。
      * 不在の ID は結果に含まれない。
+     * <p>同じパッケージの認可ガード専用。Entity を公開 API に出さないため public にしない。</p>
      *
      * @param eventIds イベントID群
      * @return イベントエンティティ
      */
-    public java.util.List<EventEntity> findExistingEvents(java.util.Collection<Long> eventIds) {
+    java.util.List<EventEntity> findExistingEvents(java.util.Collection<Long> eventIds) {
         return eventRepository.findAllById(eventIds);
     }
 
