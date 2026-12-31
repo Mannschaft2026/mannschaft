@@ -86,18 +86,30 @@ const busy = computed(() => contentLoading.value || stamping.value || skipping.v
 /** 押印・スキップの送信中は閉じさせない。 */
 const submitting = computed(() => stamping.value || skipping.value)
 
+/** 押印もスキップもできないと決まった（footer に残る1つは「閉じる」）。 */
+const dismissOnly = computed(() => !canAct.value && !busy.value)
+
 const stateMessage = computed(() => {
   if (notFound.value) return null
-  if (detail.value && detail.value.status !== 'ACTIVE') {
+  const status = detail.value?.status
+  const mine = myRecipient.value
+  const handled = mine && mine.status !== 'PENDING'
+    ? t('swipeWidgets.actionRequired.circulationModal.alreadyHandled', {
+        status: t(`circulation.recipient_status.${mine.status}`),
+      })
+    : null
+  // 全員が済むと自動で COMPLETED になるので、完了では本人が済ませたことを先に伝える。
+  if (status === 'COMPLETED') {
+    if (handled) return handled
+    // あて先を取り終えるまで決めない（「完了」を出した後で「対応済み」に変えない）。
+    if (recipientsLoading.value) return null
+  }
+  if (status && status !== 'ACTIVE') {
     return t('swipeWidgets.actionRequired.circulationModal.notActive', {
-      status: t(`circulation.status.${detail.value.status}`),
+      status: t(`circulation.status.${status}`),
     })
   }
-  if (myRecipient.value && myRecipient.value.status !== 'PENDING') {
-    return t('swipeWidgets.actionRequired.circulationModal.alreadyHandled', {
-      status: t(`circulation.recipient_status.${myRecipient.value.status}`),
-    })
-  }
+  if (handled) return handled
   return waitingTurn.value ? t('swipeWidgets.actionRequired.circulationModal.waitingTurn') : null
 })
 
@@ -298,6 +310,7 @@ watch(notFound, (value) => {
     <template #footer>
       <CirculationConfirmActions
         :can-act="canAct"
+        :dismiss-only="dismissOnly"
         :confirming-skip="confirmingSkip"
         :has-seal="hasSeal"
         :busy="busy"

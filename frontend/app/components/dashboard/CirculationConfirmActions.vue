@@ -4,6 +4,8 @@
  */
 defineProps<{
   canAct: boolean
+  /** 押印もスキップもできないと決まった。 */
+  dismissOnly: boolean
   confirmingSkip: boolean
   hasSeal: boolean
   busy: boolean
@@ -66,7 +68,7 @@ async function onCancelSkip() {
     </template>
     <template v-else>
       <Button
-        :label="$t('button.cancel')"
+        :label="dismissOnly ? $t('button.close') : $t('button.cancel')"
         severity="secondary"
         :disabled="stamping || skipping"
         @click="emit('close')"
