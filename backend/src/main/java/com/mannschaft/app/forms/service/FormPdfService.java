@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.pdf.PdfGeneratorService;
 import com.mannschaft.app.common.storage.StorageService;
@@ -47,8 +48,9 @@ import java.util.Map;
  * 既存基盤 {@link PdfGeneratorService}（Thymeleaf + Flying Saucer）を流用する。
  * 既に登録済みの日本語フォント / Cache Policy / I/O エラー処理を再利用できるためコスト低。</p>
  *
- * <p>認可: 提出者本人 / テンプレート作成者 / スコープ ADMIN・DEPUTY_ADMIN 以上 のいずれか
- * （認可根治戦役 Wave3-B4 で {@code AccessControlService.isAdminOrAbove} を本 Service に実装済み）。</p>
+ * <p>認可（提出詳細 API と同じ。CMP-261226-1705）: 提出者本人とスコープの ADMIN / DEPUTY_ADMIN だけ。
+ * スコープの中身に触れられない人（非在籍・非公開チームの MEMBER 未満）は 403 {@code COMMON_002}、
+ * 在籍していても本人でも管理者でもなければ 404 {@code FORM_002}。テンプレート作成者は特別扱いしない。</p>
  *
  * @since 2026-05-17 (F05.7 Phase 11 第四陣 4-B)
  */
@@ -85,8 +87,9 @@ public class FormPdfService {
      *
      * <p>処理フロー:</p>
      * <ol>
-     *   <li>提出を取得・SUBMITTED 以降であることを確認</li>
-     *   <li>認可: 提出者本人 / テンプレート作成者 のいずれか</li>
+     *   <li>URL のスコープ内の提出を行ロックして取得</li>
+     *   <li>認可: 提出者本人 / スコープの ADMIN・DEPUTY_ADMIN のみ</li>
+     *   <li>SUBMITTED 以降であることを確認</li>
      *   <li>テンプレート + フィールド + 値を取得し Thymeleaf 変数を組み立て</li>
      *   <li>{@link PdfGeneratorService#generateFromTemplate} で PDF バイト列を取得</li>
      *   <li>R2/S3 にアップロード（key = {@code forms/{scopeType}/{scopeId}/submissions/{id}/form_{id}_{epoch}.pdf}）</li>
@@ -99,16 +102,16 @@ public class FormPdfService {
      * @param submissionId  提出 ID
      * @param currentUserId 操作ユーザー ID
      * @return 生成済み PDF メタ情報（S3 キー + 生成日時）
-     * @throws BusinessException SUBMISSION_NOT_FOUND / PDF_GENERATION_NOT_ALLOWED / PDF_ACCESS_DENIED
+     * @throws BusinessException COMMON_002 / SUBMISSION_NOT_FOUND / PDF_GENERATION_NOT_ALLOWED / TEMPLATE_NOT_FOUND
      */
     @Transactional
     public FormPdfGenerateResponse generatePdf(
             String scopeType, Long scopeId, Long submissionId, Long currentUserId) {
         // 旧 PDF の ACL 解放と新 PDF の差替えを、同一提出物では直列化する。
         FormSubmissionEntity submission = findSubmissionInScopeForUpdateOrThrow(scopeType, scopeId, submissionId);
+        ensureViewerCanAccess(submission, currentUserId, scopeType, scopeId);
         ensureSubmittedOrLater(submission);
         FormTemplateEntity template = findTemplateOrThrow(submission.getTemplateId());
-        ensureViewerCanAccess(submission, template, currentUserId, scopeType, scopeId);
 
         List<FormTemplateFieldEntity> fields =
                 fieldRepository.findByTemplateIdOrderBySortOrderAsc(template.getId());
@@ -159,13 +162,12 @@ public class FormPdfService {
      * @param submissionId  提出 ID
      * @param currentUserId 操作ユーザー ID
      * @return Pre-signed URL + 有効期限秒
-     * @throws BusinessException SUBMISSION_NOT_FOUND / PDF_NOT_GENERATED / PDF_ACCESS_DENIED
+     * @throws BusinessException COMMON_002 / SUBMISSION_NOT_FOUND / PDF_NOT_GENERATED
      */
     public FormPdfDownloadUrlResponse generateDownloadUrl(
             String scopeType, Long scopeId, Long submissionId, Long currentUserId) {
         FormSubmissionEntity submission = findSubmissionInScopeOrThrow(scopeType, scopeId, submissionId);
-        FormTemplateEntity template = findTemplateOrThrow(submission.getTemplateId());
-        ensureViewerCanAccess(submission, template, currentUserId, scopeType, scopeId);
+        ensureViewerCanAccess(submission, currentUserId, scopeType, scopeId);
 
         String pdfKey = submission.getPdfFileKey();
         if (pdfKey == null || pdfKey.isBlank()) {
@@ -233,32 +235,22 @@ public class FormPdfService {
     }
 
     /**
-     * 提出者本人 / テンプレート作成者 / スコープ ADMIN 以上 のいずれかであることを確認する。
+     * 提出詳細 API と同じ認可を掛ける（CMP-261226-1705）: スコープの中身に触れられない人は 403 {@code COMMON_002}、
+     * 触れられても提出者本人でもスコープの ADMIN / DEPUTY_ADMIN でもなければ 404 {@code FORM_002}（存在秘匿）。
      *
-     * <p>認可根治戦役 Wave3-B4: 従来コメントは「ADMIN 経路は Controller 層で別途担保する想定」
-     * としていたが、実際には Controller・Service いずれにも ADMIN 判定が実装されておらず、
-     * 提出者本人でも作成者でもない ADMIN は PDF を閲覧できない過小権限バグだった。
-     * {@link AccessControlService#isAdminOrAbove} を追加して根治する。</p>
+     * <p>PDF 生成は POST だが中身を返す読み取り相当のため、共通の門の
+     * {@link ScopeContentAccessGate#canAccessScopeContentExemptingSystemAdminForContentRead} を使う（要求のメソッドに頼らない）。</p>
      */
     private void ensureViewerCanAccess(
-            FormSubmissionEntity submission, FormTemplateEntity template, Long userId,
-            String scopeType, Long scopeId) {
-        if (userId == null) {
-            throw new BusinessException(FormErrorCode.PDF_ACCESS_DENIED);
-        }
-        // 親チーム上限（F00 §20.4・AC-0159-22）: 提出者本人・テンプレート作成者の成功経路にも上限を AND する。
-        // 非公開チームの MEMBER 未満には、権限なし（提出者でも作成者でも管理者でもない者）と同一の応答を返す。
-        // PDF 生成は POST だが、中身を返す読み取り相当で既存の認可（提出者本人・作成者・管理者）を下で必ず通す。要求のメソッドに
-        // 頼らず区分 (a) を明示し、従来この認可を通っていた SYSTEM_ADMIN の生成を維持する（CMP-261124-0159 PR-SA・規則 6）。
-        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdminForContentRead(
+            FormSubmissionEntity submission, Long userId, String scopeType, Long scopeId) {
+        if (userId == null || !scopeContentAccessGate.canAccessScopeContentExemptingSystemAdminForContentRead(
                 userId, scopeId, FormScopes.canonical(scopeType))) {
-            throw new BusinessException(FormErrorCode.PDF_ACCESS_DENIED);
+            throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         boolean isSubmitter = userId.equals(submission.getSubmittedBy());
-        boolean isCreator = userId.equals(template.getCreatedBy());
-        boolean isAdmin = accessControlService.isAdminOrAbove(userId, scopeId, FormScopes.canonical(scopeType));
-        if (!isSubmitter && !isCreator && !isAdmin) {
-            throw new BusinessException(FormErrorCode.PDF_ACCESS_DENIED);
+        if (!isSubmitter
+                && !accessControlService.isAdminOrAbove(userId, scopeId, FormScopes.canonical(scopeType))) {
+            throw new BusinessException(FormErrorCode.SUBMISSION_NOT_FOUND);
         }
     }
 

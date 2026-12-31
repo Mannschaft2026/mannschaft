@@ -21,8 +21,8 @@ import org.springframework.web.bind.annotation.RestController;
  * フォーム提出 PDF コントローラ（F05.7 Phase 11 第四陣 4-B）。
  *
  * <p>PDF 生成と Pre-signed ダウンロード URL 発行を提供する。
- * 認可は Service 層で「提出者本人 / テンプレート作成者」を検証する。
- * ADMIN+ 経由のアクセスは別途 SecurityUtils / 認可フィルタで対応する。</p>
+ * 認可は Service 層で「提出者本人 / スコープの ADMIN・DEPUTY_ADMIN」だけを通す（非在籍は 403、
+ * それ以外の在籍者は提出詳細 API と同じ 404）。</p>
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController

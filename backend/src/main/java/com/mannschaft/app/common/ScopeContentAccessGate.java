@@ -616,13 +616,32 @@ public class ScopeContentAccessGate {
      * 中身を返す読み取り相当の POST（例: 提出済みフォームの PDF 生成）用の区分 (a)（CMP-261124-0159 PR-SA）。
      *
      * <p>{@link #isBeyondTeamContentCapUnlessSystemAdmin} は HTTP の書き込みの要求では免除しないが、要求のメソッドだけが
-     * POST で、実体は既存の認可（提出者本人・作成者・管理者など）を通過した閲覧者本人の読み取りである経路は、呼び出し側が
-     * 区分を明示して本メソッドを使う（要求のメソッドの判定に頼らない）。呼び出し側の既存の認可は免除しないため、書き込み権限は
-     * 広がらない。</p>
+     * POST で、実体は閲覧者本人の読み取りである経路は、区分を明示して本メソッドを使う（要求のメソッドの判定に頼らない）。
+     * 現在の呼び出し元は {@link #canAccessScopeContentExemptingSystemAdminForContentRead} だけ。上限の免除だけを担い、
+     * 在籍や呼び出し側の認可（提出者本人・管理者など）は免除しないため、書き込み権限は広がらない。</p>
      */
     public boolean isBeyondTeamContentCapUnlessSystemAdminForContentRead(Long userId, Long scopeId, String scopeType) {
         return isBeyondTeamContentCap(userId, scopeId, scopeType)
                 && (userId == null || !accessControlService.isSystemAdmin(userId));
+    }
+
+    /**
+     * 中身を返す読み取り相当の POST / GET（例: 提出済みフォームの PDF 生成・ダウンロード URL 発行）で、スコープの中身に
+     * 触れられる人かを返す（在籍かつ親チーム上限以内。CMP-261226-1705）。
+     *
+     * <p>{@link #canAccessScopeContent} と違い、本人が SYSTEM_ADMIN のときの上限の免除を、要求の HTTP メソッドに依らず
+     * 維持する（{@link #isBeyondTeamContentCapUnlessSystemAdminForContentRead}）。在籍の判定は免除しないので、在籍しない
+     * SYSTEM_ADMIN は false。呼び出し側の既存の認可（本人・管理者など）も免除しないため、呼び出し側はこの後にその認可を
+     * 必ず掛ける。</p>
+     *
+     * @return {@code userId} / {@code scopeId} が null の場合は false
+     */
+    public boolean canAccessScopeContentExemptingSystemAdminForContentRead(Long userId, Long scopeId, String scopeType) {
+        if (userId == null || scopeId == null) {
+            return false;
+        }
+        return accessControlService.isMember(userId, scopeId, scopeType)
+                && !isBeyondTeamContentCapUnlessSystemAdminForContentRead(userId, scopeId, scopeType);
     }
 
     private Set<Long> computeTeamIdsBeyondContentCap(Long userId, Collection<Long> teamIds) {
