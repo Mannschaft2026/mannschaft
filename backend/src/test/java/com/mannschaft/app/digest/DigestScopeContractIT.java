@@ -2,6 +2,8 @@ package com.mannschaft.app.digest;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.digest.entity.TimelineDigestConfigEntity;
+import com.mannschaft.app.digest.repository.TimelineDigestConfigRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -13,6 +15,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -24,6 +28,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -81,6 +87,9 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @PersistenceContext
     private EntityManager em;
+
+    @Autowired
+    private TimelineDigestConfigRepository configRepository;
 
     private Long teamAId;
     private Long teamBId;
@@ -719,6 +728,359 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
                             .param("scopeType", "TEAM")
                             .param("scopeId", teamAId.toString()))
                     .andExpect(status().isNoContent());
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 自動生成の ON/OFF と設定の往復（CMP-261230-2247）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("自動生成設定の保存(CMP-261230-2247)")
+    class ConfigPersistence {
+
+        private static final String URL = "/api/v1/timeline-digest/config";
+
+        @ParameterizedTest(name = "現状={0} 送信={1} → {2}")
+        @CsvSource({
+                "NONE,OMIT,true", "NONE,null,true", "NONE,false,false",
+                "false,OMIT,false", "false,null,false", "true,OMIT,true",
+                "false,true,true", "true,false,false"})
+        @DisplayName("AC-1 isEnabled の遷移（更新は同一 id・deleted_at は null、新規201・更新200）")
+        void AC1_isEnabledの遷移(String current, String sent, boolean expected) throws Exception {
+            Long existingId = null;
+            if (!"NONE".equals(current)) {
+                existingId = insertConfig(teamAId, adminAId);
+                setEnabled(existingId, Boolean.parseBoolean(current));
+            }
+            setAuthentication(adminAId);
+            Map<String, Object> body = configBody(teamAId);
+            if (!"OMIT".equals(sent)) {
+                body.put("isEnabled", "null".equals(sent) ? null : Boolean.valueOf(sent));
+            }
+
+            mockMvc.perform(putConfig(body))
+                    .andExpect(status().is(existingId == null ? 201 : 200))
+                    .andExpect(jsonPath("$.data.isEnabled").value(expected));
+            flushAndClear();
+
+            List<Object[]> rows = configRows("TEAM", teamAId);
+            assertThat(rows).hasSize(1);
+            if (existingId != null) {
+                assertThat(((Number) rows.get(0)[0]).longValue()).isEqualTo(existingId);
+            }
+            assertThat(rows.get(0)[1]).isNull();
+            assertThat(getConfig("TEAM", teamAId).path("isEnabled").asBoolean()).isEqualTo(expected);
+        }
+
+        @Test
+        @DisplayName("AC-2 isEnabled=false で更新しても他の全項目は送った値のまま")
+        void AC2_OFF更新でも他の項目は保持() throws Exception {
+            insertConfig(teamAId, adminAId);
+            setAuthentication(adminAId);
+            Map<String, Object> body = fullBody(teamAId);
+            body.put("isEnabled", false);
+
+            mockMvc.perform(putConfig(body)).andExpect(status().isOk());
+            flushAndClear();
+
+            JsonNode data = getConfig("TEAM", teamAId);
+            assertThat(data.path("isEnabled").asBoolean()).isFalse();
+            assertThat(data.path("scheduleType").asText()).isEqualTo("WEEKLY");
+            assertThat(data.path("scheduleTime").asText()).isEqualTo("21:15:00");
+            assertThat(data.path("scheduleDayOfWeek").asInt()).isEqualTo(3);
+            assertThat(data.path("timezone").asText()).isEqualTo("America/New_York");
+            assertThat(data.path("digestStyle").asText()).isEqualTo("NARRATIVE");
+            assertThat(data.path("autoPublish").asBoolean()).isTrue();
+            assertThat(data.path("includeReactions").asBoolean()).isFalse();
+            assertThat(data.path("includePolls").asBoolean()).isFalse();
+            assertThat(data.path("includeDiffFromPrevious").asBoolean()).isTrue();
+            assertThat(data.path("minPostsThreshold").asInt()).isEqualTo(7);
+            assertThat(data.path("maxPostsPerDigest").asInt()).isEqualTo(42);
+            assertThat(data.path("contentMaxChars").asInt()).isEqualTo(1234);
+            assertThat(data.path("language").asText()).isEqualTo("en");
+            assertThat(objectMapper.readTree(data.path("stylePresets").asText()))
+                    .isEqualTo(objectMapper.readTree("{\"tone\":\"casual\"}"));
+            assertThat(data.path("customPromptSuffix").asText()).isEqualTo("追記してください");
+            assertThat(objectMapper.readTree(data.path("autoTagIds").asText()))
+                    .isEqualTo(objectMapper.readTree("[1,2]"));
+        }
+
+        @Test
+        @DisplayName("AC-3 時刻・曜日・タイムゾーンが API と Entity で往復する")
+        void AC3_時刻とタイムゾーンの往復() throws Exception {
+            setAuthentication(adminAId);
+
+            mockMvc.perform(putConfig(fullBody(teamAId))).andExpect(status().isCreated());
+            flushAndClear();
+
+            JsonNode data = getConfig("TEAM", teamAId);
+            assertThat(data.path("scheduleTime").asText()).isEqualTo("21:15:00");
+            assertThat(data.path("scheduleDayOfWeek").asInt()).isEqualTo(3);
+            assertThat(data.path("timezone").asText()).isEqualTo("America/New_York");
+            TimelineDigestConfigEntity entity =
+                    em.find(TimelineDigestConfigEntity.class, data.path("id").asLong());
+            assertThat(entity.getScheduleTime()).isEqualTo(LocalTime.of(21, 15));
+        }
+
+        @ParameterizedTest(name = "曜日={0} → {1}")
+        @CsvSource({"0,201", "6,201", "-1,400", "7,400"})
+        @DisplayName("AC-4 曜日の境界")
+        void AC4_曜日の境界(int dayOfWeek, int expectedStatus) throws Exception {
+            setAuthentication(adminAId);
+            Map<String, Object> body = fullBody(teamAId);
+            body.put("scheduleDayOfWeek", dayOfWeek);
+
+            mockMvc.perform(putConfig(body)).andExpect(status().is(expectedStatus));
+        }
+
+        @ParameterizedTest(name = "時刻={0}")
+        @CsvSource({"00:00", "23:59"})
+        @DisplayName("AC-4 時刻の境界は往復で同値")
+        void AC4_時刻の境界(String time) throws Exception {
+            setAuthentication(adminAId);
+            Map<String, Object> body = fullBody(teamAId);
+            body.put("scheduleTime", time);
+
+            mockMvc.perform(putConfig(body)).andExpect(status().isCreated());
+            flushAndClear();
+
+            assertThat(getConfig("TEAM", teamAId).path("scheduleTime").asText()).isEqualTo(time + ":00");
+        }
+
+        @Test
+        @DisplayName("AC-4 WEEKLY の曜日省略は DIGEST_016、非 MANUAL の時刻省略は DIGEST_023")
+        void AC4_必須項目の欠落() throws Exception {
+            setAuthentication(adminAId);
+            Map<String, Object> noDay = fullBody(teamAId);
+            noDay.remove("scheduleDayOfWeek");
+            mockMvc.perform(putConfig(noDay))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("DIGEST_016"));
+
+            Map<String, Object> noTime = fullBody(teamAId);
+            noTime.put("scheduleType", "DAILY");
+            noTime.remove("scheduleTime");
+            mockMvc.perform(putConfig(noTime))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("DIGEST_023"));
+        }
+
+        @Test
+        @DisplayName("AC-4 MANUAL は時刻 null で保存でき null のまま")
+        void AC4_MANUALの時刻null() throws Exception {
+            setAuthentication(adminAId);
+            Map<String, Object> body = configBody(teamAId);
+            body.put("scheduleTime", null);
+
+            mockMvc.perform(putConfig(body)).andExpect(status().isCreated());
+            flushAndClear();
+
+            assertThat(getConfig("TEAM", teamAId).path("scheduleTime").isNull()).isTrue();
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @CsvSource({"MEMBER", "OUTSIDER", "FORMER_ADMIN", "OTHER_TEAM_ADMIN"})
+        @DisplayName("AC-5 権限の無い利用者の isEnabled 反転は 403 COMMON_002 で行が変わらない")
+        void AC5_権限なしの反転は403(String actor) throws Exception {
+            Long teamId = teamAId;
+            Long actorId;
+            if ("FORMER_ADMIN".equals(actor)) {
+                teamId = insertTeam("DG2247 非公開チーム", "MEMBERS_AND_ABOVE");
+                actorId = insertUser("dg-2247-former-admin@example.com");
+                MembershipTestHelper.insertUserRole(em, actorId, "ADMIN", teamId, null);
+            } else {
+                actorId = "MEMBER".equals(actor) ? memberAId
+                        : "OUTSIDER".equals(actor) ? outsiderId : adminBId;
+            }
+            insertConfig(teamId, adminAId);
+            flushAndClear();
+            List<Object[]> before = configRows("TEAM", teamId);
+            setAuthentication(actorId);
+            Map<String, Object> body = configBody(teamId);
+            body.put("isEnabled", false);
+
+            mockMvc.perform(putConfig(body))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+            flushAndClear();
+
+            assertThat(configRows("TEAM", teamId)).usingRecursiveComparison().isEqualTo(before);
+        }
+
+        @Test
+        @DisplayName("AC-5 他組織の管理者は ORGANIZATION 設定を更新できない")
+        void AC5_他組織の管理者は403() throws Exception {
+            Long organizationId = 999_224_701L;
+            Long ownAdmin = insertOrgAdmin("dg-2247-org-own@example.com", organizationId);
+            Long otherAdmin = insertOrgAdmin("dg-2247-org-other@example.com", 999_224_702L);
+            setAuthentication(ownAdmin);
+            mockMvc.perform(putConfig(orgBody(organizationId, true))).andExpect(status().isCreated());
+            flushAndClear();
+            List<Object[]> before = configRows("ORGANIZATION", organizationId);
+
+            setAuthentication(otherAdmin);
+            mockMvc.perform(putConfig(orgBody(organizationId, false)))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+            flushAndClear();
+
+            assertThat(configRows("ORGANIZATION", organizationId)).usingRecursiveComparison().isEqualTo(before);
+        }
+
+        @Test
+        @DisplayName("AC-6 チームの DEPUTY_ADMIN は ON/OFF を保存・再取得できる")
+        void AC6_副管理者は保存できる() throws Exception {
+            Long deputy = insertUser("dg-2247-deputy@example.com");
+            MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", teamAId, null);
+            MembershipTestHelper.insertMembership(em, deputy, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+            em.flush();
+            setAuthentication(deputy);
+
+            for (boolean enabled : new boolean[] {false, true}) {
+                Map<String, Object> body = configBody(teamAId);
+                body.put("isEnabled", enabled);
+                mockMvc.perform(putConfig(body)).andExpect(status().is2xxSuccessful());
+                flushAndClear();
+                assertThat(getConfig("TEAM", teamAId).path("isEnabled").asBoolean()).isEqualTo(enabled);
+            }
+        }
+
+        @Test
+        @DisplayName("AC-6 ORGANIZATION の管理者は ON/OFF を保存・再取得できる")
+        void AC6_組織の管理者は保存できる() throws Exception {
+            Long organizationId = 999_224_703L;
+            setAuthentication(insertOrgAdmin("dg-2247-org-admin@example.com", organizationId));
+
+            for (boolean enabled : new boolean[] {false, true}) {
+                mockMvc.perform(putConfig(orgBody(organizationId, enabled))).andExpect(status().is2xxSuccessful());
+                flushAndClear();
+                assertThat(getConfig("ORGANIZATION", organizationId).path("isEnabled").asBoolean())
+                        .isEqualTo(enabled);
+            }
+        }
+
+        @Test
+        @DisplayName("AC-7a isEnabled=false でも手動生成は成功し、生成レコードは当該設定を参照する")
+        void AC7a_OFFでも手動生成できる() throws Exception {
+            Long configId = insertConfig(teamAId, adminAId);
+            setEnabled(configId, false);
+            setAuthentication(adminAId);
+
+            String content = mockMvc.perform(post("/api/v1/timeline-digest/generate")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(generateBody(teamAId))))
+                    .andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            flushAndClear();
+
+            Number referenced = (Number) em.createNativeQuery(
+                            "SELECT config_id FROM timeline_digests WHERE id = :id")
+                    .setParameter("id", objectMapper.readTree(content).path("data").path("id").asLong())
+                    .getSingleResult();
+            assertThat(referenced.longValue()).isEqualTo(configId);
+        }
+
+        @Test
+        @DisplayName("AC-7b findScheduledConfigs は isEnabled=false を対象外、true を対象にする")
+        void AC7b_スケジュール対象はONのみ() {
+            TimelineDigestConfigEntity enabled = scheduledConfig(teamAId, true);
+            TimelineDigestConfigEntity disabled = scheduledConfig(teamBId, false);
+            em.persist(enabled);
+            em.persist(disabled);
+            flushAndClear();
+
+            List<Long> ids = configRepository.findScheduledConfigs(
+                            ScheduleType.MANUAL, LocalDateTime.of(2026, 7, 1, 0, 0), LocalTime.of(9, 0))
+                    .stream().map(TimelineDigestConfigEntity::getId).toList();
+
+            assertThat(ids).contains(enabled.getId()).doesNotContain(disabled.getId());
+        }
+
+        private TimelineDigestConfigEntity scheduledConfig(Long teamId, boolean isEnabled) {
+            return TimelineDigestConfigEntity.builder()
+                    .scopeType(DigestScopeType.TEAM).scopeId(teamId)
+                    .scheduleType(ScheduleType.DAILY).scheduleTime(LocalTime.of(9, 0))
+                    .digestStyle(DigestStyle.SUMMARY)
+                    .autoPublish(false).includeReactions(true).includePolls(true)
+                    .includeDiffFromPrevious(false).minPostsThreshold(3).maxPostsPerDigest(100)
+                    .timezone("Asia/Tokyo").contentMaxChars(500).language("ja")
+                    .isEnabled(isEnabled).createdBy(adminAId)
+                    .build();
+        }
+
+        /** 全項目を非既定値にした WEEKLY の設定。 */
+        private Map<String, Object> fullBody(Long teamId) {
+            Map<String, Object> body = configBody(teamId);
+            body.put("scheduleType", "WEEKLY");
+            body.put("scheduleTime", "21:15");
+            body.put("scheduleDayOfWeek", 3);
+            body.put("timezone", "America/New_York");
+            body.put("digestStyle", "NARRATIVE");
+            body.put("autoPublish", true);
+            body.put("stylePresets", "{\"tone\":\"casual\"}");
+            body.put("includeReactions", false);
+            body.put("includePolls", false);
+            body.put("includeDiffFromPrevious", true);
+            body.put("minPostsThreshold", 7);
+            body.put("maxPostsPerDigest", 42);
+            body.put("contentMaxChars", 1234);
+            body.put("language", "en");
+            body.put("customPromptSuffix", "追記してください");
+            body.put("autoTagIds", List.of(1, 2));
+            return body;
+        }
+
+        private Map<String, Object> orgBody(Long organizationId, boolean isEnabled) {
+            Map<String, Object> body = configBody(organizationId);
+            body.put("scopeType", "ORGANIZATION");
+            body.put("isEnabled", isEnabled);
+            return body;
+        }
+
+        private Long insertOrgAdmin(String email, Long organizationId) {
+            Long userId = insertUser(email);
+            MembershipTestHelper.insertUserRole(em, userId, "ADMIN", null, organizationId);
+            MembershipTestHelper.insertMembership(em, userId, ScopeType.ORGANIZATION, organizationId, RoleKind.MEMBER);
+            em.flush();
+            return userId;
+        }
+
+        private MockHttpServletRequestBuilder putConfig(Map<String, Object> body) throws Exception {
+            return put(URL).contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(body));
+        }
+
+        private JsonNode getConfig(String scopeType, Long scopeId) throws Exception {
+            String content = mockMvc.perform(get(URL)
+                            .param("scopeType", scopeType)
+                            .param("scopeId", scopeId.toString()))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            return objectMapper.readTree(content).path("data");
+        }
+
+        private void setEnabled(Long configId, boolean enabled) {
+            em.createNativeQuery("UPDATE timeline_digest_configs SET is_enabled = :e WHERE id = :id")
+                    .setParameter("e", enabled ? 1 : 0)
+                    .setParameter("id", configId)
+                    .executeUpdate();
+            flushAndClear();
+        }
+
+        @SuppressWarnings("unchecked")
+        private List<Object[]> configRows(String scopeType, Long scopeId) {
+            return em.createNativeQuery(
+                            "SELECT id, deleted_at, is_enabled, schedule_type, digest_style, timezone, updated_at "
+                                    + "FROM timeline_digest_configs WHERE scope_type = :t AND scope_id = :id")
+                    .setParameter("t", scopeType)
+                    .setParameter("id", scopeId)
+                    .getResultList();
+        }
+
+        private void flushAndClear() {
+            em.flush();
+            em.clear();
         }
     }
 

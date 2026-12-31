@@ -66,4 +66,7 @@ public class DigestConfigRequest {
     private final String customPromptSuffix;
 
     private final List<Long> autoTagIds;
+
+    /** 自動生成の ON/OFF。省略・null は、更新では現状維持、新規作成では true。 */
+    private final Boolean isEnabled;
 }

@@ -54494,6 +54494,7 @@ export interface components {
             includeDiffFromPrevious?: boolean;
             includePolls?: boolean;
             includeReactions?: boolean;
+            isEnabled?: boolean;
             language?: string;
             /** Format: int32 */
             maxPostsPerDigest?: number;

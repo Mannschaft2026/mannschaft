@@ -170661,6 +170661,9 @@
           "includeReactions": {
             "type": "boolean"
           },
+          "isEnabled": {
+            "type": "boolean"
+          },
           "language": {
             "type": "string"
           },
