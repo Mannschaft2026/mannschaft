@@ -82,7 +82,7 @@ public class FileLinkController {
     public ResponseEntity<Void> deleteLink(
             @PathVariable Long fileId,
             @PathVariable Long linkId) {
-        linkService.deleteLink(linkId);
+        linkService.deleteLink(fileId, linkId);
         return ResponseEntity.noContent().build();
     }
 

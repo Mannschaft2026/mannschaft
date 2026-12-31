@@ -135,6 +135,25 @@ public class SharedFileLinkService {
     }
 
     /**
+     * パスの fileId とリンク行の file_id が一致する場合だけ共有リンクを削除する。
+     *
+     * <p>子リソース ID の組み合わせが不一致なら、リンク ID の存在や別ファイルとの関係を漏らさず
+     * 不在リンクと同じ応答にする（CMP-261119-1924）。</p>
+     *
+     * @param fileId ファイルID（リンクの親）
+     * @param linkId リンクID
+     */
+    @Transactional
+    public void deleteLink(Long fileId, Long linkId) {
+        SharedFileLinkEntity entity = linkRepository.findById(linkId)
+                .orElseThrow(() -> new BusinessException(FileSharingErrorCode.LINK_NOT_FOUND));
+        if (!fileId.equals(entity.getFileId())) {
+            throw new BusinessException(FileSharingErrorCode.LINK_NOT_FOUND);
+        }
+        deleteLink(linkId);
+    }
+
+    /**
      * 共有リンクを削除する。
      *
      * <p>認可はリンク行の {@code file_id} が属するファイルで当てる。中身を見られない者・他人の個人ファイル・リンクのファイルや
