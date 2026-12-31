@@ -18,6 +18,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -25,6 +27,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
@@ -33,6 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
@@ -41,6 +45,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -502,6 +507,89 @@ class ServiceRecordScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(get("/api/v1/teams/{teamId}/members/{userId}/service-history/summary",
                             teamAId, memberAId))
                     .andExpect(status().isOk());
+        }
+
+        // ── CMP-261227-0023: months は 1〜24 ──────────────────────────────
+
+        @Test
+        @DisplayName("AC-1: months=1 は200で月別集計が1件")
+        void AC1_下限は200() throws Exception {
+            setAuth(adminAId);
+            performSummary(teamAId, "1")
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.monthlyCounts.length()").value(1));
+        }
+
+        @Test
+        @DisplayName("AC-2: months=24 は200で月別集計が24件")
+        void AC2_上限は200() throws Exception {
+            setAuth(adminAId);
+            performSummary(teamAId, "24")
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.monthlyCounts.length()").value(24));
+        }
+
+        @ParameterizedTest(name = "months={0}")
+        @ValueSource(strings = {"0", "-1", "25"})
+        @DisplayName("AC-3: 範囲外の months は400（COMMON_001・field=months）")
+        void AC3_範囲外は400(String months) throws Exception {
+            setAuth(adminAId);
+            performSummary(teamAId, months)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_001"))
+                    .andExpect(jsonPath("$.error.fieldErrors[*].field", hasItem("months")));
+        }
+
+        @Test
+        @DisplayName("AC-5: months 省略は既定の6件")
+        void AC5_省略は6件() throws Exception {
+            setAuth(adminAId);
+            mockMvc.perform(get("/api/v1/teams/{teamId}/members/{userId}/service-history/summary",
+                            teamAId, memberAId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.monthlyCounts.length()").value(6));
+        }
+
+        @Test
+        @DisplayName("AC-5: months= （空）は既定の6件")
+        void AC5_空は6件() throws Exception {
+            setAuth(adminAId);
+            performSummary(teamAId, "")
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.monthlyCounts.length()").value(6));
+        }
+
+        @ParameterizedTest(name = "months={0}")
+        @ValueSource(strings = {"abc", "2147483648"})
+        @DisplayName("AC-6: int に変換できない months は400")
+        void AC6_変換できない値は400(String months) throws Exception {
+            setAuth(adminAId);
+            performSummary(teamAId, months)
+                    .andExpect(status().isBadRequest());
+        }
+
+        @Test
+        @DisplayName("AC-7: 非メンバーは範囲内の months=24 でも403")
+        void AC7_非メンバーは403() throws Exception {
+            setAuth(outsiderId);
+            performSummary(teamAId, "24")
+                    .andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("AC-7: 非メンバーの months=25 は存在しないチームと同じ400（チームの有無が漏れない）")
+        void AC7_範囲外はチームの有無によらず400() throws Exception {
+            setAuth(outsiderId);
+            for (Long teamId : List.of(teamAId, Long.MAX_VALUE)) {
+                performSummary(teamId, "25")
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.error.code").value("COMMON_001"));
+            }
+        }
+
+        private ResultActions performSummary(Long teamId, String months) throws Exception {
+            return mockMvc.perform(get("/api/v1/teams/{teamId}/members/{userId}/service-history/summary",
+                    teamId, memberAId).param("months", months));
         }
     }
 
