@@ -145,6 +145,16 @@ async function mockDashboardApis(page: Page, opts: MockOptions = {}): Promise<vo
     })
   })
 
+  // 個人パネルの一覧・司令塔は data.items を参照するため、各 API の空レスポンス契約を返す。
+  for (const [path, data] of [
+    ['action-required', { items: [], total_count: 0 }],
+    ['admin-action-required', { items: [], total_pending: 0 }],
+    ['todos', { items: [], overdue_count: 0, total_incomplete: 0 }],
+    ['notices?**', { items: [], meta: { next_cursor: 0, limit: 5, total_count: 0, has_next: false } }],
+  ] as const) {
+    await page.route(`**/api/v1/dashboard/${path}`, route => route.fulfill({ json: { data } }))
+  }
+
   // ストアと設定取得は配列契約。空objectを渡すとrenderが停止するため専用fixtureを返す。
   for (const endpoint of ['me/teams', 'me/organizations', 'dashboard/widgets?**']) {
     await page.route(`**/api/v1/${endpoint}`, route => route.fulfill({ json: { data: [] } }))
@@ -248,6 +258,7 @@ async function mockDashboardApis(page: Page, opts: MockOptions = {}): Promise<vo
 /** 認証会員として localStorage に currentUser を注入する（PR #1000 以降の方式）。 */
 async function loginAsMember(page: Page): Promise<void> {
   await page.addInitScript(() => {
+    localStorage.setItem('tokenExpiresAt', String(Date.now() + 3600000))
     localStorage.setItem(
       'currentUser',
       JSON.stringify({
@@ -340,16 +351,17 @@ test('F22.1-11: 容量カードの通常遷移と警告Dialogのプラン導線'
   await page.reload()
   await waitForCarousel(page)
   const warningCard = page.getByTestId('storage-card-0')
+  const warningDialog = page.getByRole('dialog', { name: '容量上限に近づいています', exact: true })
   await warningCard.click()
-  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(warningDialog).toBeVisible()
 
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(warningDialog).toBeHidden()
   await expect(warningCard).toBeFocused()
 
   await warningCard.click()
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await page.getByRole('button', { name: 'プランを見る' }).click()
+  await expect(warningDialog).toBeVisible()
+  await warningDialog.getByRole('button', { name: 'プランを見る' }).click()
   await expect(page).toHaveURL(/\/billing\/plans/)
 })
 
@@ -672,7 +684,6 @@ for (const locale of ['ja', 'de']) {
     await page.context().addCookies([{ name: 'i18n_locale', value: locale, url: baseURL! }])
     await page.setViewportSize({ width: 360, height: 900 })
     await loginAsMember(page)
-    await page.addInitScript(() => localStorage.setItem('tokenExpiresAt', String(Date.now() + 3600000)))
     await mockDashboardApis(page, { withSlug: true })
     const contactMutations: string[] = []
     const homeContactRequests: string[] = []
@@ -722,7 +733,6 @@ for (const locale of ['ja', 'de']) {
 for (const width of [360, 390, 1024]) {
   test(`INSIGHT-I6-DOTS: ${width}pxで下部ドットを44pxの領域で操作できる`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 })
-    await page.addInitScript(() => localStorage.setItem('tokenExpiresAt', String(Date.now() + 3600000)))
     await loginAsMember(page)
     await mockDashboardApis(page, { withSlug: true })
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -774,7 +784,6 @@ for (const width of [360, 390, 1024]) {
 for (const width of [360, 390, 312, 1024, 1280]) {
   test(`INSIGHT-I6: ${width}pxでスコープ切替と設定の操作領域を確保する`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
-    await page.addInitScript(() => localStorage.setItem('tokenExpiresAt', String(Date.now() + 3600000)))
     await loginAsMember(page)
     await mockDashboardApis(page, { withSlug: true })
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -816,7 +825,6 @@ for (const width of [360, 390, 312, 1024, 1280]) {
 test('INSIGHT-I6-DE: 360pxのドイツ語を200%文字で読んで切り替えられる', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 360, height: 1000 })
   await page.context().addCookies([{ name: 'i18n_locale', value: 'de', url: baseURL ?? 'http://localhost:8081' }])
-  await page.addInitScript(() => localStorage.setItem('tokenExpiresAt', String(Date.now() + 3600000)))
   await loginAsMember(page)
   await mockDashboardApis(page, { withSlug: true })
   await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
@@ -856,7 +864,6 @@ for (const width of [360, 390, 1280]) {
     for (const scopeType of ['TEAM', 'ORGANIZATION'] as const) {
       test(`NAV-GEOMETRY: ${scopeType}の一覧を横に読み、一覧と直接ジャンプを操作できる`, async ({ page, baseURL }, testInfo) => {
         await page.context().addCookies([{ name: 'i18n_locale', value: 'ja', url: baseURL! }])
-        await page.addInitScript(() => localStorage.setItem('tokenExpiresAt', String(Date.now() + 3600000)))
         await loginAsMember(page)
         await mockDashboardApis(page, { withSlug: true })
         const team = { id: TEAM_ID, slug: TEAM_SLUG, name: 'ナビ回帰チーム', nickname1: null, role: 'MEMBER' }
@@ -973,19 +980,9 @@ for (const width of [360, 390, 1280]) {
 // happy-domではDOMPurifyの安全性を保証できないため、実ブラウザの負例をCI smokeへ置く。
 for (const kind of ['bulletin', 'blog'] as const) {
   test(`F22.1-AC7: ${kind}本文のscript・イベント属性・危険URLを実Chromiumで除去する`, async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('tokenExpiresAt', String(Date.now() + 3600000)))
     await loginAsMember(page)
     await mockDashboardApis(page, { withSlug: true })
     const id = kind === 'bulletin' ? 301 : 302
-    // 個人パネルも常時mountされるため、広域空配列ではなく各APIの正規空オブジェクトを返す。
-    for (const [path, data] of [
-      ['action-required', { items: [], total_count: 0 }],
-      ['admin-action-required', { items: [], total_pending: 0 }],
-      ['todos', { items: [], overdue_count: 0, total_incomplete: 0 }],
-      ['notices?**', { items: [], next_cursor: null, has_more: false }],
-    ] as const) {
-      await page.route(`**/api/v1/dashboard/${path}`, route => route.fulfill({ json: { data } }))
-    }
     const dangerous = '<p>取得した本文</p><script>window.__scopePreviewXss=true</script><img src="x" onerror="window.__scopePreviewXss=true"><a href="javascript:window.__scopePreviewXss=true">危険リンク</a>'
     await page.route('**/api/v1/dashboard/team/*', route => route.fulfill({ json: { data: {
       ...MOCK_TEAM_DASHBOARD,

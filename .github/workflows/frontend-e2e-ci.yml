@@ -24,6 +24,7 @@
 #     重さは特定の spec に偏っていないため、--shard で2台に分ける。
 #   - workers は dev サーバの負荷で不安定になるため増やさない。
 #   - 台数を増やすときは matrix.shard の配列だけを直せばよい。
+#   - Nuxt 4 移行時に前半の 180 件が 30 分の上限に達したため、実行対象を維持して 3 台に分割する。
 # =============================================================================
 
 name: Frontend — E2E (PR Check)
@@ -52,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     defaults:
       run:
         working-directory: ./frontend
