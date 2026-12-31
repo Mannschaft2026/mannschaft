@@ -53,6 +53,8 @@
     "common_delete": "Löschen",
     "description_label": "Beschreibung",
     "error_title_required": "Der Titel ist erforderlich",
+    "error_start_date_required": "Das Startdatum ist erforderlich",
+    "error_fields_heading": "Bitte überprüfen Sie Ihre Eingaben",
     "success_create": "Veranstaltung erstellt",
     "success_update": "Veranstaltung aktualisiert",
     "success_create_personal": "Termin hinzugefügt",

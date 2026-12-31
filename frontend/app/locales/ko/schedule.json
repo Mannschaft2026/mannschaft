@@ -53,6 +53,8 @@
     "common_delete": "삭제",
     "description_label": "설명",
     "error_title_required": "제목은 필수입니다",
+    "error_start_date_required": "시작일은 필수입니다",
+    "error_fields_heading": "입력 내용을 확인해 주세요",
     "success_create": "이벤트를 생성했습니다",
     "success_update": "이벤트를 업데이트했습니다",
     "success_create_personal": "일정을 추가했습니다",

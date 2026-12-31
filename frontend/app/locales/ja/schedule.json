@@ -53,6 +53,8 @@
     "common_delete": "削除",
     "description_label": "説明",
     "error_title_required": "タイトルは必須です",
+    "error_start_date_required": "開始日は必須です",
+    "error_fields_heading": "入力内容を確認してください",
     "success_create": "イベントを作成しました",
     "success_update": "イベントを更新しました",
     "success_create_personal": "予定を追加しました",

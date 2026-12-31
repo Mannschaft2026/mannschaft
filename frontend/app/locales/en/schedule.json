@@ -53,6 +53,8 @@
     "common_delete": "Delete",
     "description_label": "Description",
     "error_title_required": "Title is required",
+    "error_start_date_required": "Start date is required",
+    "error_fields_heading": "Please check your input",
     "success_create": "Event created",
     "success_update": "Event updated",
     "success_create_personal": "Schedule added",

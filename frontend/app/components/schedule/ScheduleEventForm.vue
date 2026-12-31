@@ -62,6 +62,8 @@ watch(
   () => props.visible,
   (v) => {
     if (v) {
+      openGeneration++
+      submitted.value = false
       selectedScopeKey.value = currentScopeKey()
       recurrenceUpdateScopeDialogVisible.value = false
     }
@@ -90,7 +92,17 @@ const { googleSyncEnabled, fetchPersonalSyncStatus } = useGoogleCalendarApi()
 
 const activitySync = useActivityScheduleSync()
 const submitting = ref(false)
+/** 保存に成功したら、次に開き直すまで送信しない（閉じアニメーション中の再送を防ぐ）。 */
+const submitted = ref(false)
+/** 開くたびに増える世代。前回開いたときの送信の応答が、今のダイアログを操作しないようにする。 */
+let openGeneration = 0
+const submitBlocked = computed(() => submitting.value || submitted.value)
 const fieldErrors = ref<Record<string, string>>({})
+// 対応する入力欄の下に表示するフィールド。これ以外の fieldErrors は一覧で必ず表示する。
+const INLINE_ERROR_FIELDS = ['title', 'startAt', 'endAt']
+const otherFieldErrors = computed(() =>
+  Object.entries(fieldErrors.value).filter(([field]) => !INLINE_ERROR_FIELDS.includes(field)),
+)
 type DateInputSection = { hasInvalidDateInput(): boolean }
 const basicFields = useTemplateRef<DateInputSection>('basicFields')
 const recurrenceInput = useTemplateRef<DateInputSection>('recurrenceInput')
@@ -478,12 +490,18 @@ function hasInvalidDateInput(isPersonal: boolean) {
 }
 
 async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
+  // 再入ガード。ここから submitting を立てるまで await を挟まないこと。
+  if (submitBlocked.value) return
   if (isEdit.value && !editLoaded.value) return
   if (!form.value.title.trim()) {
     fieldErrors.value = { title: t('schedule.error_title_required') }
     return
   }
   if (hasInvalidDateInput(effectiveScope.value.isPersonal)) return
+  if (!form.value.startDate) {
+    fieldErrors.value = { startAt: t('schedule.error_start_date_required') }
+    return
+  }
 
   if (!effectiveScope.value.isPersonal && targetValidationError.value) {
     notification.error(targetValidationError.value)
@@ -500,6 +518,7 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
   }
   submitting.value = true
   fieldErrors.value = {}
+  const generation = openGeneration
 
   const body: Record<string, unknown> = {
     title: form.value.title.trim(),
@@ -654,11 +673,19 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
     // 実際に保存されたスコープ（スナップショット）を渡す。呼び出し側が開いた時点の props や
     // 応答待ち中に変わりうる現在値とは食い違いうるため、これを正とする（§5.4/AC-11b）。
     emit('saved', savedScope)
-    close()
+    if (generation === openGeneration) {
+      submitted.value = true
+      close()
+    }
   } catch (error) {
-    fieldErrors.value = getFieldErrors(error)
-    if (Object.keys(fieldErrors.value).length === 0)
+    const errors = getFieldErrors(error)
+    if (Object.keys(errors).length === 0) {
       handleApiError(error, t(isEdit.value ? 'schedule.operation.update' : 'schedule.operation.create'))
+    } else if (generation === openGeneration) {
+      fieldErrors.value = errors
+      // 入力欄のエラーを直せるように、範囲選択ダイアログは閉じる。
+      recurrenceUpdateScopeDialogVisible.value = false
+    }
   } finally {
     submitting.value = false
   }
@@ -989,6 +1016,21 @@ watch(
         v-model:color="form.color"
       />
 
+      <!-- 対応する入力欄が無い項目のエラーも取りこぼさず表示する -->
+      <div
+        v-if="otherFieldErrors.length"
+        class="rounded border border-red-300 p-2 text-sm text-red-500"
+        role="alert"
+        data-testid="schedule-other-errors"
+      >
+        <p class="font-medium">{{ $t('schedule.error_fields_heading') }}</p>
+        <ul class="list-disc pl-5">
+          <li v-for="[field, message] in otherFieldErrors" :key="field">
+            {{ field }}: {{ message }}
+          </li>
+        </ul>
+      </div>
+
       <!-- Google カレンダー連携中の注意書き -->
       <div
         v-if="googleSyncEnabled"
@@ -1005,7 +1047,7 @@ watch(
         icon="pi pi-check"
         class="min-h-11"
         :loading="submitting || editLoading"
-        :disabled="isEdit && !editLoaded"
+        :disabled="(isEdit && !editLoaded) || submitBlocked"
         data-testid="schedule-submit"
         @click="submit()"
       />
@@ -1023,11 +1065,13 @@ watch(
       <Button
         :label="$t('schedule.recurrence.update_scope.this_only')"
         data-testid="recurrence-update-this"
+        :disabled="submitBlocked"
         @click="submit('THIS_ONLY')"
       />
       <Button
         :label="$t('schedule.recurrence.update_scope.this_and_following')"
         data-testid="recurrence-update-following"
+        :disabled="submitBlocked"
         @click="submit('THIS_AND_FOLLOWING')"
       />
       <Button
