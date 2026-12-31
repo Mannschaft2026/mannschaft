@@ -44,12 +44,25 @@ describe('CMP-260918-0024 設定フォームのスコープ', () => {
     vi.clearAllMocks()
     getConfig.mockResolvedValue({
       data: {
+        id: 1,
+        scheduleType: 'MANUAL',
+        scheduleTime: null,
+        scheduleDayOfWeek: null,
+        lastExecutedAt: null,
+        timezone: 'Asia/Tokyo',
         digestStyle: 'TEMPLATE',
         autoPublish: false,
         includeReactions: true,
         includePolls: true,
+        includeDiffFromPrevious: false,
+        stylePresets: null,
+        minPostsThreshold: 3,
+        maxPostsPerDigest: 100,
+        contentMaxChars: 500,
+        language: 'ja',
+        customPromptSuffix: null,
+        autoTagIds: null,
         isEnabled: false,
-        scheduleTime: null,
       },
     })
     updateConfig.mockResolvedValue({ data: {} })

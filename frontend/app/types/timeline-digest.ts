@@ -3,7 +3,7 @@ export type DigestScopeType = 'TEAM' | 'ORGANIZATION'
 export interface DigestConfigResponse {
   id: number
   scheduleType: string
-  scheduleTime: string
+  scheduleTime: string | null
   scheduleDayOfWeek: number | null
   lastExecutedAt: string | null
   timezone: string
@@ -25,22 +25,24 @@ export interface DigestConfigResponse {
 export interface DigestConfigRequest {
   scopeType: DigestScopeType
   scopeId: number
-  scheduleType?: string
-  scheduleTime?: string
+  scheduleType: string
+  scheduleTime?: string | null
   scheduleDayOfWeek?: number
-  digestStyle?: string
+  digestStyle: string
   autoPublish?: boolean
-  stylePresets?: string
+  stylePresets?: string | null
   includeReactions?: boolean
   includePolls?: boolean
   includeDiffFromPrevious?: boolean
   minPostsThreshold?: number
   maxPostsPerDigest?: number
-  timezone?: string
+  timezone: string
   contentMaxChars?: number
-  language?: string
-  customPromptSuffix?: string
-  autoTagIds?: number[]
+  language?: string | null
+  customPromptSuffix?: string | null
+  autoTagIds?: number[] | null
+  /** 省略・null は、更新では現状維持、新規作成では true。 */
+  isEnabled?: boolean | null
 }
 
 export interface DigestGenerateRequest {
