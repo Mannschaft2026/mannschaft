@@ -14,7 +14,6 @@ import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.text.MessageFormat;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,8 +33,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * 保証対象は辞書の固定文言であり、BatchEventListener の cause.getMessage() や
  * PersonalTimetableLinkSyncListener の予定タイトルなど、動的な引数は翻訳しない。</p>
  *
- * <p>既存の通知設定ラベル45鍵と API エラー9鍵の欠落は今回の本文翻訳から除外する。
- * 除外は現在の完全キー54個に閉じ、新しい本文の欠落や空値を免除しない。
+ * <p>鍵の欠落は1件も許さない。通知設定ラベル45鍵は以前は除外していたが、4言語の訳を入れて
+ * 除外をなくした（CMP-260905-2214）。
  * 広告関連など base にない既存キーも削除せず、仮名・空値・実際の置換を検査する。</p>
  */
 @DisplayName("CMP-260909-0302 messages zh/ko/es/de 翻訳番人")
@@ -48,7 +47,7 @@ class MessagesPropertiesTranslationGuardTest {
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{([0-2])(?:,number,#)?}");
     private static final Pattern ARGUMENT_CANDIDATE = Pattern.compile("\\{\\d+[^}]*}");
     private static final Object[] SAMPLE_ARGS = {7301, 8402, 9503};
-    private static final Map<String, String> ALLOWED_MISSING = allowedMissing();
+    private static final Map<String, String> ALLOWED_MISSING = Map.of();
     private static final List<SameValueAllowance> ALLOWED_SAME_VALUES = sameValueAllowances();
 
     @ParameterizedTest(name = "{0}: 日本語と未翻訳コピーがない")
@@ -65,12 +64,7 @@ class MessagesPropertiesTranslationGuardTest {
     }
 
     @Test
-    void 固定欠落45鍵の内訳とJava実パーサによる棚卸を確認する() throws IOException {
-        assertThat(ALLOWED_MISSING).hasSize(45);
-        assertThat(ALLOWED_MISSING.keySet().stream()
-                .filter(key -> key.startsWith("notification.type.")).count()).isEqualTo(45);
-        // error.shift.budget.* は main で zh/ko/es/de の訳が入ったため、欠落除外には含めない。
-        assertThat(ALLOWED_MISSING.values()).allMatch(reason -> !reason.isBlank());
+    void 鍵の欠落が無いこととJava実パーサによる棚卸を確認する() throws IOException {
         assertThat(ALLOWED_SAME_VALUES).extracting(allowance -> allowance.locale() + ":" + allowance.key())
                 .as("同じlocale・完全キーの同値例外を重複登録しない").doesNotHaveDuplicates();
         Properties base = loadResource("messages.properties");
@@ -78,8 +72,7 @@ class MessagesPropertiesTranslationGuardTest {
         for (String tag : LOCALES) {
             Properties translated = loadResource("messages_" + tag + ".properties");
             assertThat(translated).isNotEmpty();
-            assertThat(missingKeys(base, translated)).as("%s 固定除外の増減・未使用", tag)
-                    .containsExactlyInAnyOrderElementsOf(ALLOWED_MISSING.keySet());
+            assertThat(missingKeys(base, translated)).as("%s に無い鍵", tag).isEmpty();
             // 件数を恒久固定しない。正常な鍵追加を拒否せず、RED時の実測を出力する。
             System.out.println("[messages-translation-inventory] " + tag + " " + inventory(base, translated));
         }
@@ -260,30 +253,6 @@ class MessagesPropertiesTranslationGuardTest {
         };
         properties.load(reader);
         return properties;
-    }
-
-    private static Map<String, String> allowedMissing() {
-        Map<String, String> missing = new LinkedHashMap<>();
-        // NotificationTypeLabelGuardTest が明記する既存fallback設計。将来のenum追加へ追随しない。
-        List<String> labels = List.of(
-                "ADMIN_SUCCESSION_FORCED", "ANNOUNCEMENT", "ATTENDANCE_REMINDER", "ATTENDANCE_RESPONDED",
-                "BLOG_PUBLISHED", "CHAT_DM", "CHAT_MENTION", "DAILY_DIGEST", "INQUIRY_RECEIVED",
-                "JOIN_REQUEST_APPROVED", "JOIN_REQUEST_RECEIVED", "JOIN_REQUEST_REJECTED", "MEMBER_JOINED",
-                "MODULE_AVAILABLE", "NEW_DEVICE_LOGIN", "OWNERSHIP_TRANSFER_DECLINED", "OWNERSHIP_TRANSFER_OFFERED",
-                "RECRUITMENT_PENALTY_APPLIED", "RECRUITMENT_PENALTY_LIFTED", "RESERVATION_CANCELLED",
-                "RESERVATION_CANCELLED_BY_MEMBER", "RESERVATION_CONFIRMED", "RESERVATION_PENDING_APPROVAL",
-                "RESERVATION_PENDING_EXPIRED", "RESERVATION_RECEIVED", "RESERVATION_REMINDER",
-                "RESERVATION_WAITLIST_OPENING", "SAFETY_CHECK", "SCHEDULE_CANCELLED", "SCHEDULE_CREATED",
-                "SCHEDULE_UPDATED", "SURVEY_CREATED", "SYSTEM_NOTICE", "TEAM_ORG_APPLICATION_APPROVED",
-                "TEAM_ORG_APPLICATION_RECEIVED", "TEAM_ORG_APPLICATION_REJECTED", "TEAM_ORG_INVITE_ACCEPTED",
-                "TEAM_ORG_INVITE_RECEIVED", "TEAM_ORG_MEMBERSHIP_LEFT", "TEAM_ORG_MEMBERSHIP_REMOVED",
-                "TEAM_ORG_PENDING_CANCELLED_BY_SYSTEM", "TEAM_ORG_PENDING_EXPIRED", "TIMELINE_MENTION",
-                "TIMELINE_REPLY", "TODO_HANDED_OFF");
-        for (String label : labels) {
-            missing.put("notification.type." + label + ".label",
-                    "NotificationPreferenceService用の既存通知設定ラベル。本文翻訳の範囲外");
-        }
-        return Map.copyOf(missing);
     }
 
     private static List<SameValueAllowance> sameValueAllowances() {
