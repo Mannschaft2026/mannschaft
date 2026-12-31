@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatCalendarMonth, formatNumericLocalDate } from '~/utils/localDate'
 import dayjs from 'dayjs'
 import type { AnnualViewMonth, EventCategory, CopyPreviewItem } from '~/types/annual-plan'
 import { annualPlanShiftNote } from '~/utils/annualPlanShiftNote'
@@ -99,7 +100,7 @@ async function handleCopy() {
 
 
 function formatDate(isoString: string): string {
-  return isoString.substring(0, 10)
+  return formatNumericLocalDate(isoString.substring(0, 10), locale.value)
 }
 
 watch([selectedYear, selectedCategoryId], () => loadData())
@@ -140,7 +141,7 @@ onMounted(loadData)
       <SectionCard
         v-for="month in months"
         :key="month.month"
-        :title="month.month"
+        :title="formatCalendarMonth(`${month.month}-01`, locale)"
       >
         <div v-if="month.events.length === 0" class="text-sm text-surface-400">
           {{ $t('annual_plan.no_events') }}

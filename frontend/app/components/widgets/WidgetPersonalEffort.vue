@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 /**
  * F06.4.1 個人ダッシュボードの「頑張り記録」ウィジェット（personal-effort）。
  * 既存の個人 API（GET /api/v1/effort-records/me）だけを使う。新しい BE API は持たない。
@@ -9,7 +10,7 @@ import type { EffortRecordResponse } from '~/composables/useEffortRecordApi'
 import { effortPresetNameKey } from '~/utils/effortFields'
 import { createLatestGuard } from '~/utils/latestRequest'
 
-const { t, te } = useI18n()
+const { t, te, locale } = useI18n()
 const api = useEffortRecordApi()
 const { captureQuiet } = useErrorReport()
 const { userTimezone } = useDatetime()
@@ -87,7 +88,7 @@ onMounted(load)
         <ul class="divide-y divide-surface-300 dark:divide-surface-600">
           <li v-for="record in recent" :key="record.id" class="flex items-center justify-between gap-2 py-1.5 text-sm">
             <span class="truncate">{{ templateNameOf(record) }}</span>
-            <span class="shrink-0 text-xs text-surface-400">{{ record.recordedOn }}</span>
+            <span class="shrink-0 text-xs text-surface-400">{{ formatNumericLocalDate(record.recordedOn, locale) }}</span>
           </li>
         </ul>
       </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import { toProgressPercent } from '~/utils/projectDetail'
 import type { ProjectResponse, TeamProjectResponse, OrgProjectResponse, CreateProjectRequest } from '~/types/project'
 
@@ -7,7 +8,7 @@ definePageMeta({ middleware: 'auth' })
 const router = useRouter()
 const projectApi = useProjectApi()
 const { showError } = useNotification()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const confirmDialog = useConfirm()
 
 // 個人プロジェクト
@@ -178,7 +179,7 @@ onMounted(async () => {
             <div class="flex items-center justify-between text-sm text-surface-500">
               <div class="flex items-center gap-2">
                 <span v-if="project.dueDate">
-                  <i class="pi pi-calendar mr-1" />{{ project.dueDate }}
+                  <i class="pi pi-calendar mr-1" />{{ formatNumericLocalDate(project.dueDate, locale) }}
                 </span>
                 <span
                   v-if="project.daysRemaining !== null && project.daysRemaining >= 0"
@@ -261,7 +262,7 @@ onMounted(async () => {
             <div class="flex items-center text-sm text-surface-500">
               <div class="flex items-center gap-2">
                 <span v-if="project.dueDate">
-                  <i class="pi pi-calendar mr-1" />{{ project.dueDate }}
+                  <i class="pi pi-calendar mr-1" />{{ formatNumericLocalDate(project.dueDate, locale) }}
                 </span>
                 <span
                   v-if="project.daysRemaining !== null && project.daysRemaining >= 0"
@@ -335,7 +336,7 @@ onMounted(async () => {
             <div class="flex items-center text-sm text-surface-500">
               <div class="flex items-center gap-2">
                 <span v-if="project.dueDate">
-                  <i class="pi pi-calendar mr-1" />{{ project.dueDate }}
+                  <i class="pi pi-calendar mr-1" />{{ formatNumericLocalDate(project.dueDate, locale) }}
                 </span>
                 <span
                   v-if="project.daysRemaining !== null && project.daysRemaining >= 0"

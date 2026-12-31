@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { PublicActivityResponse } from '~/types/activity'
 
 /**
@@ -29,7 +30,7 @@ definePageMeta({
 })
 
 const route = useRoute()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { fetchPublicActivity } = useActivityPublicApi()
 
 const rawId = Array.isArray(route.params.id) ? route.params.id[0] : route.params.id
@@ -131,7 +132,7 @@ const shareUrl = computed(() => canonicalUrl.value)
         -->
         <div class="mb-4 flex flex-wrap gap-3 text-sm text-surface-500">
           <span>
-            <i class="pi pi-calendar mr-1" />{{ activity.activityDate }}
+            <i class="pi pi-calendar mr-1" />{{ formatNumericLocalDate(activity.activityDate, locale) }}
           </span>
         </div>
 

@@ -15,7 +15,11 @@ const mocks = vi.hoisted(() => ({
   route: { value: { params: { id: '7' } } as { params: { id: string } } },
 }))
 mockNuxtImport('useRoute', () => () => mocks.route.value)
-mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
+mockNuxtImport('useI18n', async () => {
+  const { ref } = await import('vue')
+  const locale = ref('ja')
+  return () => ({ t: (key: string) => key, locale })
+})
 mockNuxtImport('useActivityApi', () => () => ({
   getActivity: mocks.getActivity,
   getActivityAttachments: mocks.attachments,
