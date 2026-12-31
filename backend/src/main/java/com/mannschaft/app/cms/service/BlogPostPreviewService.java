@@ -52,40 +52,8 @@ public class BlogPostPreviewService {
     }
 
     /**
-     * 組織告知の一覧用の一括版。{@link #getPreviewMetadata} が 404 にならない組織ブログの ID だけを返す
-     * （strict 課金で HIDDEN は管理者・システム管理者でも除外し、F00 は strict 課金結果を使って一括評価する。
-     * 課金・F00 とも SQL 本数は記事の数に比例しない）。
-     */
-    public Set<Long> filterPreviewReadable(Collection<Long> ids, Long viewerId, Long organizationId) {
-        return classifyPreviewReadable(ids, viewerId, organizationId).keySet();
-    }
-
-    /**
-     * {@link #filterPreviewReadable} と同じ判定（同じ SQL）で、読める記事ごとに元ブログの課金が満たされているか
-     * （{@code GateCheckResponse#isAccessible}）を返す（CMP-261231-1620 AC-1620-15。組織一覧で元ブログ課金 LOCKED の行の
-     * 抜粋を伏せるため）。管理者の素通しは含めない（呼び出し側が記事の所有スコープの ADMIN かで決める）。
-     *
-     * @return 読める記事 ID → 課金が満たされているか（入力順）
-     */
-    public Map<Long, Boolean> classifyPreviewReadable(Collection<Long> ids, Long viewerId, Long organizationId) {
-        if (ids == null || ids.isEmpty()) return Map.of();
-        List<Long> distinct = ids.stream().filter(Objects::nonNull).distinct().toList();
-        Map<Long, ContentGateTarget> targets = new LinkedHashMap<>();
-        distinct.forEach(id -> targets.put(id, new ContentGateTarget(id, null, organizationId)));
-        Map<Long, GateCheckResponse> gates = paymentGateService.checkAccessBatchForPreview(
-                ContentGateType.POST, distinct, viewerId, targets);
-        if (gates == null) return Map.of();
-        // 課金 HIDDEN（タイトルも隠す）は管理者でも除外する（プレビューは管理者バイパスより先に 404）。結果に無い記事も除外。
-        List<Long> titleVisible = titleVisible(distinct, gates);
-        if (titleVisible.isEmpty()) return Map.of();
-        Set<Long> readable = visibilityResolver.filterAccessibleForPreview(titleVisible, viewerId, gates);
-        Map<Long, Boolean> result = new LinkedHashMap<>();
-        titleVisible.stream().filter(readable::contains).forEach(id -> result.put(id, gates.get(id).isAccessible()));
-        return result;
-    }
-
-    /**
-     * ダッシュボードの告知の元ブログを一括で判定するための材料を読む（CMP-261231-1620）。記事は ID の集合で 1 回読み、
+     * ダッシュボードの告知・組織告知の一覧の元ブログを一括で判定するための材料を読む（CMP-261231-1620。組織一覧の旧入口
+     * {@code filterPreviewReadable(ids, viewerId, organizationId)} は記事の所有スコープを照合しなかったので廃した）。記事は ID の集合で 1 回読み、
      * <b>記事自身の</b> {@code team_id}／{@code organization_id} から課金の対象を作って strict 課金を 1 回で判定する
      * （単票の {@link #getPreviewMetadata} と同じ対象。所有スコープが混ざっても SQL は増えない）。
      * 単票で 404 になる記事（不在・論理削除・所有スコープが両方 null／両方あり・個人ブログ）は {@link PreviewBatch#scopes} に現れない。
