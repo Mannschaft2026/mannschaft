@@ -429,9 +429,18 @@ public class ChatChannelAccessGuard {
                 : canViewChannel(channel, userId);
     }
 
-    /** 個人設定・既読は、呼出ユーザー自身のメンバー行がある場合だけ更新できる。 */
+    /**
+     * 個人設定・既読は、呼出ユーザー自身のメンバー行がある場合だけ更新できる。
+     * メンバー行で判定しない種別は行を根拠にせず、閲覧できない人には行が無い人と同一の応答にする
+     * （CMP-261230-0000。応答の未読件数から会話の動きが分かるため）。削除済みチャンネルは呼び出し元が扱う。
+     */
     void requireOwnMemberForWrite(Long channelId, Long userId) {
-        if (!memberRepository.existsByChannelIdAndUserId(channelId, userId)) {
+        if (!memberRepository.existsByChannelIdAndUserId(channelId, userId)
+                || channelRepository.findById(channelId)
+                        .filter(channel -> channel.getDeletedAt() == null)
+                        .filter(channel -> !channel.getChannelType().isMembershipGated())
+                        .filter(channel -> !canViewChannel(channel, userId))
+                        .isPresent()) {
             throw new BusinessException(ChatErrorCode.MEMBER_NOT_FOUND);
         }
     }

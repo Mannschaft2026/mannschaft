@@ -495,6 +495,64 @@ class ChatNonGatedChannelConcealmentContractIT extends AbstractMySqlIntegrationT
         }
     }
 
+    @Test
+    @DisplayName("不正な行を持つ部外者の個人設定・既読は、不在IDと同一の応答で、行の値も変わらない")
+    void 不正な行では個人設定と既読はできない() throws Exception {
+        for (Long channelId : nonGatedChannelIds()) {
+            saveMember(channelId, outsiderId, ChannelMemberRole.MEMBER);
+            String before = memberState(channelId, outsiderId);
+            for (LongFunction<MockHttpServletRequestBuilder> request : ownMemberStateRequests()) {
+                JsonNode hidden = perform(outsiderId, request.apply(channelId));
+                JsonNode missing = perform(outsiderId, request.apply(MISSING_ID));
+                assertThat(hidden).as("channel %s", channelId).isEqualTo(missing);
+                assertThat(hidden.path("body").path("error").path("code").asText()).isEqualTo("CHAT_003");
+                assertThat(memberState(channelId, outsiderId)).as("channel %s", channelId).isEqualTo(before);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("閲覧できる人の個人設定・既読は従来どおり成功し、行が更新される")
+    void 閲覧できる人は個人設定と既読ができる() throws Exception {
+        record Case(Long userId, Long channelId) {
+        }
+        for (Case c : List.of(new Case(teamMemberId, publicTeamEventChatId),
+                new Case(teamMemberId, privateTeamEventChatId),
+                new Case(orgMemberId, orgEventChatId),
+                new Case(villagerId, villageLobbyId),
+                new Case(organizerAdminId, tournamentChatId),
+                new Case(organizerAdminId, divisionChatId))) {
+            saveMember(c.channelId(), c.userId(), ChannelMemberRole.MEMBER);
+            em.flush();
+            List<Integer> statuses = new ArrayList<>();
+            for (LongFunction<MockHttpServletRequestBuilder> request : ownMemberStateRequests()) {
+                statuses.add(perform(c.userId(), request.apply(c.channelId())).path("status").asInt());
+            }
+            assertThat(statuses).as("channel %s", c.channelId()).containsExactly(200, 200, 204);
+            assertThat(memberState(c.channelId(), c.userId())).as("channel %s", c.channelId()).startsWith("0|1|");
+        }
+    }
+
+    private List<LongFunction<MockHttpServletRequestBuilder>> ownMemberStateRequests() {
+        return List.of(
+                id -> patch("/api/v1/chat/channels/{id}/settings", id)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"isMuted\":true}"),
+                id -> patch("/api/v1/chat/channels/{id}/members/me", id)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"is_muted\":true}"),
+                id -> post("/api/v1/chat/channels/{id}/read", id));
+    }
+
+    /** 未読件数|ミュート|最終既読。 */
+    private String memberState(Long channelId, Long userId) {
+        em.flush();
+        em.clear();
+        return em.createNativeQuery("SELECT CAST(CONCAT_WS('|', unread_count, is_muted + 0, IFNULL(last_read_at, '-')) "
+                        + "AS CHAR) FROM chat_channel_members WHERE channel_id = :c AND user_id = :u")
+                .setParameter("c", channelId).setParameter("u", userId).getSingleResult().toString();
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // 補助
     // ═════════════════════════════════════════════════════════════════════
