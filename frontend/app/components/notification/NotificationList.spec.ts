@@ -670,6 +670,22 @@ describe('N3–N5: 通知一覧のリアルタイム取得境界', () => {
       expect(mocks.badge.value).toBe(4)
     })
 
+    it('1 件既読のあとにすべて既読にしたとき、1 件既読で出した要求の応答が後から届いてもベルを戻さない', async () => {
+      let completeOld!: (value: unknown) => void
+      mocks.notificationApi.getUnreadCount.mockImplementationOnce(() => new Promise((resolve) => { completeOld = resolve }))
+      const wrapper = await mountList(liveRow(1))
+      await flushPromises()
+      await wrapper.get('button[aria-label="notification.list.markRead"]').trigger('click')
+      await flushPromises()
+      await wrapper.get('[data-testid="mark-all-read"]').trigger('click')
+      await flushPromises()
+      expect(mocks.badge.value).toBe(0)
+      completeOld({ data: { unreadCount: 4 } })
+      await flushPromises()
+      expect(mocks.badge.value).toBe(0)
+      wrapper.unmount()
+    })
+
     it('すべて既読を押して応答の前に一覧を離れても、受信箱とベルの両方を合わせる', async () => {
       let complete!: () => void
       mocks.notificationApi.markAllAsRead.mockImplementationOnce(() => new Promise<void>((resolve) => { complete = resolve }))
