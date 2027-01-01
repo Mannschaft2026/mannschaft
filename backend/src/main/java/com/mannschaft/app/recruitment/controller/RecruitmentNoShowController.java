@@ -1,6 +1,8 @@
 package com.mannschaft.app.recruitment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.ScopeContentAccessGate;
@@ -148,9 +150,17 @@ public class RecruitmentNoShowController {
     // プライベートマッパー
     // ===========================================
 
+    /**
+     * 無断欠席の対象はチーム・組織・個人の募集。{@code GLOBAL} はペナルティ専用の種別で募集の範囲ではないため、
+     * 権限の確認より前に入力エラー（400 COMMON_001）にする。
+     */
     private RecruitmentScopeType parseScopeType(String scopeType) {
-        return EnumInputParser.parse(
+        RecruitmentScopeType scope = EnumInputParser.parse(
                 RecruitmentScopeType.class, scopeType.toUpperCase(Locale.ROOT), "scopeType");
+        if (scope == RecruitmentScopeType.GLOBAL) {
+            throw new BusinessException(CommonErrorCode.COMMON_001);
+        }
+        return scope;
     }
 
     private RecruitmentNoShowRecordResponse toResponse(RecruitmentNoShowRecordEntity entity) {

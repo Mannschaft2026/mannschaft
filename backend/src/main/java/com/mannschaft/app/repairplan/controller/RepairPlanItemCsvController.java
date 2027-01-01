@@ -48,8 +48,10 @@ public class RepairPlanItemCsvController {
             @RequestParam(value = "organization_id", required = false) Long organizationIdParam) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        Long organizationId = resolveOrganizationId(scopeType, scopeId, organizationIdParam);
-        CsvImportPreviewResponse response = csvService.preview(file, userId, scopeId, scopeType, organizationId);
+        String normalizedScopeType = RepairPlanScopeNormalizer.normalizeScope(scopeType);
+        Long organizationId = resolveOrganizationId(normalizedScopeType, scopeId, organizationIdParam);
+        CsvImportPreviewResponse response = csvService.preview(
+                file, userId, scopeId, normalizedScopeType, organizationId);
         return ApiResponse.of(response);
     }
 
@@ -65,14 +67,15 @@ public class RepairPlanItemCsvController {
             @Valid @RequestBody CsvImportConfirmRequest request) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        Long organizationId = resolveOrganizationId(scopeType, scopeId, organizationIdParam);
+        String normalizedScopeType = RepairPlanScopeNormalizer.normalizeScope(scopeType);
+        Long organizationId = resolveOrganizationId(normalizedScopeType, scopeId, organizationIdParam);
         CsvImportConfirmResponse response = csvService.confirm(
-                request.previewKey(), userId, scopeId, scopeType, organizationId);
+                request.previewKey(), userId, scopeId, normalizedScopeType, organizationId);
         return ApiResponse.of(response);
     }
 
     /**
-     * 組織 ID を解決する。
+     * 組織 ID を解決する。{@code scopeType} は {@link RepairPlanScopeNormalizer#normalizeScope} で正規化した値を渡す。
      *
      * <ul>
      *   <li>{@code scopeType = ORGANIZATION} ⇒ {@code scopeId} を組織 ID として扱う</li>

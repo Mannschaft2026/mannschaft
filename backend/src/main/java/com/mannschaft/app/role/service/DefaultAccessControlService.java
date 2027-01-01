@@ -428,7 +428,8 @@ public class DefaultAccessControlService implements AccessControlService {
      * @param userIds   候補ユーザー ID 集合
      * @param scopeId   スコープ ID（チーム ID または組織 ID）
      * @param scopeType スコープ種別（"TEAM" または "ORGANIZATION"）
-     * @return Map(userId → 有効ロール名)。両系統いずれにも該当が無いユーザーは含まれない
+     * @return Map(userId → 有効ロール名)。両系統いずれにも該当が無いユーザーは含まれない。
+     *         種別が {@code TEAM} / {@code ORGANIZATION} の完全一致でなければ空
      */
     public Map<Long, String> resolveEffectiveRoleNames(
             java.util.Collection<Long> userIds, Long scopeId, String scopeType) {
@@ -437,6 +438,9 @@ public class DefaultAccessControlService implements AccessControlService {
             return roleByUser;
         }
         boolean team = "TEAM".equals(scopeType);
+        if (!team && !"ORGANIZATION".equals(scopeType)) {
+            return roleByUser;
+        }
 
         // SQL 1: 権限ロール（ADMIN / DEPUTY_ADMIN / GUEST 等）。
         List<RoleScopeRoleQuery.ScopeUserRole> permissionRoles = team
@@ -1069,10 +1073,21 @@ public class DefaultAccessControlService implements AccessControlService {
     // ヘルパー（private）
     // ========================================
 
+    /**
+     * 指定スコープの権限ロールの割当を返す。種別は {@code TEAM} / {@code ORGANIZATION} の完全一致だけを扱い、
+     * それ以外の種別と {@code scopeId} が null のときは「役割なし」とする（CMP-261230-0814。
+     * {@code docs/security/03_role_authority_model.md} §3.3.4）。
+     */
     private Optional<UserRoleEntity> findUserRole(Long userId, Long scopeId, String scopeType) {
+        if (scopeId == null) {
+            return Optional.empty();
+        }
         if ("TEAM".equals(scopeType)) {
             return userRoleRepository.findByUserIdAndTeamId(userId, scopeId);
         }
-        return userRoleRepository.findByUserIdAndOrganizationId(userId, scopeId);
+        if ("ORGANIZATION".equals(scopeType)) {
+            return userRoleRepository.findByUserIdAndOrganizationId(userId, scopeId);
+        }
+        return Optional.empty();
     }
 }

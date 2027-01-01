@@ -54,10 +54,9 @@ public enum ReceiptScopeType {
      *
      * <p>{@link #from(String)} との違いは {@code PLATFORM} を受け付けない点である。
      * 運営スコープの領収書 API は {@code PlatformReceiptController}（SYSTEM_ADMIN 限定・
-     * {@code checkAdminOrAboveIncludingPlatform} 経由）が担い、テナント向けの管理 API は
-     * membership の {@code ScopeType} を前提に認可する。テナント API に {@code PLATFORM} が
-     * 届くと {@code AccessControlService#isMember} 内の {@code ScopeType.valueOf("PLATFORM")}
-     * が {@link IllegalArgumentException} となり 500 になるため、入口で弾く。</p>
+     * {@code checkAdminOrAboveIncludingPlatform} 経由）が担う。テナント向けの管理 API
+     * （{@code ReceiptIssuerSettingsController} を含む）はチーム・組織の役割で認可するため、
+     * 権限の確認に進む前に本メソッドで {@code PLATFORM} を弾く。</p>
      *
      * <h2>未知値と PLATFORM でステータスを分ける理由</h2>
      * <p>この 2 つは性質が異なるため、同じ 400 に畳んではならない。</p>
@@ -69,13 +68,10 @@ public enum ReceiptScopeType {
      *       → 403 / {@code COMMON_002}</li>
      * </ul>
      *
-     * <p><b>403 に揃える理由</b>: 同じ receipt ドメインの
-     * {@code ReceiptIssuerSettingsController} は {@link #from(String)} を通してから
-     * {@code checkAdminOrAbove} で拒否するため、団体 ADMIN の PLATFORM 越境に
-     * <b>既に 403 を返している</b>。ここを 400 のままにすると、兄弟エンドポイント間で
-     * 越境要求への応答が割れ、<b>応答の差からエンドポイントの実装差が読み取れてしまう</b>。
-     * 403 に統一すれば「PLATFORM はここでは扱えない」と「あなたには権限が無い」が
-     * 同じ答えになり、余計な情報を返さない（F08.12 実機E2E AC-7）。</p>
+     * <p><b>403 に揃える理由</b>: テナント向けの管理 API はすべて本メソッドで種別を解決し、
+     * 「PLATFORM はここでは扱えない」と「あなたには権限が無い」を同じ 403 で返す。
+     * エンドポイントごとに応答を変えると、応答の差から実装の差が読み取れてしまうため、
+     * 余計な情報を返さないよう揃える（F08.12 実機E2E AC-7）。</p>
      *
      * @param value クエリで受け取った文字列（大文字小文字を問わない）
      * @return テナントスコープ種別

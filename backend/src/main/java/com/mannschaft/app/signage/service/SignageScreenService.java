@@ -3,6 +3,7 @@ package com.mannschaft.app.signage.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.signage.SignageErrorCode;
 import com.mannschaft.app.signage.SignageLayout;
 import com.mannschaft.app.signage.SignageTransitionEffect;
@@ -91,6 +92,8 @@ public class SignageScreenService {
      */
     @Transactional
     public SignageScreenResponse createScreen(Long createdBy, CreateSignageScreenRequest req) {
+        requireSupportedScope(req.scopeType(), req.scopeId());
+
         // 認可: 対象スコープの ADMIN/DEPUTY_ADMIN のみ画面作成可能
         accessControlService.checkAdminOrAbove(createdBy, req.scopeId(), req.scopeType());
 
@@ -175,6 +178,7 @@ public class SignageScreenService {
      * 引き続き認可なしのまま維持する。</p>
      */
     public List<SignageScreenResponse> listScreensForActor(String scopeType, Long scopeId, Long actor) {
+        requireSupportedScope(scopeType, scopeId);
         if ("ORGANIZATION".equals(scopeType)) {
             accessControlService.checkAdminOrAbove(actor, scopeId, scopeType);
         } else {
@@ -234,6 +238,16 @@ public class SignageScreenService {
     // ========================================
     // 内部メソッド
     // ========================================
+
+    /**
+     * リクエストのスコープを、権限の確認より前に検査する。種別は {@code TEAM} / {@code ORGANIZATION} の完全一致、
+     * スコープ ID は必須。満たさなければ入力エラー（400 / COMMON_001）とする（CMP-261230-0814）。
+     */
+    private static void requireSupportedScope(String scopeType, Long scopeId) {
+        if (scopeId == null || !("TEAM".equals(scopeType) || "ORGANIZATION".equals(scopeType))) {
+            throw new BusinessException(CommonErrorCode.COMMON_001);
+        }
+    }
 
     /**
      * IDで画面を取得する。見つからない場合は SIGNAGE_001 例外をスローする。

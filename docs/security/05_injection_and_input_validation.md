@@ -90,6 +90,7 @@ SQL インジェクション・XSS・SSRF など、入力起因の攻撃（OWASP
 
 - API 入力は DTO + `jakarta.validation`（`@NotNull` / `@Size` / `@Pattern` 等）で境界検証
 - 最大長・文字種を明示し、制御文字を拒否
+- スコープ種別を文字列で受け取る入口は、権限の確認より前に許可値と照合し、対象外は 400 `COMMON_001` で拒否する → 詳細は [03 §3.3.4](03_role_authority_model.md) 参照
 - **マスアサインメント防止**: リクエスト DTO は受け付けたいフィールドのみ定義し、Entity を直接バインドしない（`id` / `organization_id` / ロール等の特権フィールドを外部入力で上書きさせない）→ 詳細は §6 参照
 - 動的 `ORDER BY` にユーザー入力のカラム名を渡す場合は、許可カラムのホワイトリストで検証してから使う（識別子のため `setParameter` で防げない）
 - ファイルアップロードは MIME/拡張子検証 + R2 署名付き URL 経由（直リンク禁止。`AbstractTenantAwareRepository` と合わせ所有権検証）→ 詳細は [07_file_and_storage_security.md](07_file_and_storage_security.md) 参照
