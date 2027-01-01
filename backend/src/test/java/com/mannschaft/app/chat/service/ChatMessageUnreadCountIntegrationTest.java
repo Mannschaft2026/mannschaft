@@ -20,20 +20,14 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 【未読カウント根治・red先行】チャット未読カウント結線の結合テスト。
+ * チャット未読数の送信・既読・削除を実 MySQL で検証する結合テスト。
  *
- * <p>実機E2Eで実証済みの障害: {@code ChatChannelMemberEntity.incrementUnreadCount()} が
- * プロダクションコード全域で呼び出し元ゼロの dead code だったため、メッセージ送信で受信者の
- * {@code chat_channel_members.unread_count} が一切増加せず、
- * {@link com.mannschaft.app.chat.service.InquiryAlertQueryService} の未読集計が常に 0 を返す
- * （業務アラート「問い合わせ」バッジが構造的に動かない）構造的バグを実 MySQL で検証する。</p>
- *
- * <p>本 IT は「メッセージ送信 → {@code chat_channel_members.unread_count} 一括インクリメント
- * → {@code sumUnreadCountByUserIdAndChannelIds} に反映される」までを実サービス
- * （{@link ChatMessageService#sendMessage}）・実リポジトリ・実 DB で通す。</p>
+ * <p>通常投稿とスレッド返信を現行サービスから作成・削除し、問い合わせ通知などが使う
+ * {@code sumUnreadCountByUserIdAndChannelIds} の集計契約を固定する。
+ * 削除は本人・既読者の未読数を変えず、未読者の集計だけを減らす（CMP-261113-0111 AC-1/2）。</p>
  */
 @Transactional
-@DisplayName("チャット未読カウント結線 結合テスト（送信→sum反映）")
+@DisplayName("チャット未読数 結合テスト（送信・既読・削除→集計反映）")
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class ChatMessageUnreadCountIntegrationTest extends AbstractMySqlIntegrationTest {
 
@@ -119,4 +113,98 @@ class ChatMessageUnreadCountIntegrationTest extends AbstractMySqlIntegrationTest
         assertThat(memberRepository.sumUnreadCountByUserIdAndChannelIds(RECEIVER_2_ID, List.of(channelId)))
                 .isEqualTo(2);
     }
+
+    @Test
+    @DisplayName("未読の通常投稿を順に削除すると受信者の集計が減り、全件削除で0になる")
+    void 通常投稿の削除を未読集計へ反映する() {
+        Long firstId = chatMessageService.sendMessage(channelId,
+                new SendMessageRequest("削除する通常投稿1", null, null, null), SENDER_ID).getId();
+        Long secondId = chatMessageService.sendMessage(channelId,
+                new SendMessageRequest("削除する通常投稿2", null, null, null), SENDER_ID).getId();
+        assertUnreadCounts(0, 2, 2);
+
+        chatMessageService.deleteMessage(firstId, SENDER_ID);
+
+        assertUnreadCounts(0, 1, 1);
+
+        chatMessageService.deleteMessage(secondId, SENDER_ID);
+
+        assertUnreadCounts(0, 0, 0);
+    }
+
+    @Test
+    @DisplayName("未読のスレッド返信も削除で集計が減り、返信と親を全削除すると0になる")
+    void スレッド返信の削除を未読集計へ反映する() {
+        Long parentId = chatMessageService.sendMessage(channelId,
+                new SendMessageRequest("スレッド親", null, null, null), SENDER_ID).getId();
+        Long replyId = chatMessageService.sendMessage(channelId,
+                new SendMessageRequest("削除するスレッド返信", parentId, null, null), SENDER_ID).getId();
+        assertUnreadCounts(0, 2, 2);
+
+        chatMessageService.deleteMessage(replyId, SENDER_ID);
+
+        assertUnreadCounts(0, 1, 1);
+
+        chatMessageService.deleteMessage(parentId, SENDER_ID);
+
+        assertUnreadCounts(0, 0, 0);
+    }
+
+    @Test
+    @DisplayName("既読済みの投稿を削除しても本人は0、既読者の別の未読投稿は1を維持する")
+    void 既読投稿の削除は別の未読投稿を減らさない() {
+        Long readId = chatMessageService.sendMessage(channelId,
+                new SendMessageRequest("既読にする投稿", null, null, null), SENDER_ID).getId();
+        chatMemberService.markAsRead(channelId, RECEIVER_1_ID);
+        Long unreadId = chatMessageService.sendMessage(channelId,
+                new SendMessageRequest("未読のまま残す投稿", null, null, null), SENDER_ID).getId();
+        assertUnreadCounts(0, 1, 2);
+
+        chatMessageService.deleteMessage(readId, SENDER_ID);
+
+        assertUnreadCounts(0, 1, 1);
+
+        chatMessageService.deleteMessage(unreadId, SENDER_ID);
+
+        assertUnreadCounts(0, 0, 0);
+    }
+
+    @Test
+    @DisplayName("通常投稿と返信の全件削除後に未読集計が0になる")
+    void 通常投稿と返信を全削除すると未読集計が0になる() {
+        Long parentId = chatMessageService.sendMessage(channelId,
+                new SendMessageRequest("全削除する親", null, null, null), SENDER_ID).getId();
+        Long replyId = chatMessageService.sendMessage(channelId,
+                new SendMessageRequest("全削除する返信", parentId, null, null), SENDER_ID).getId();
+        assertUnreadCounts(0, 2, 2);
+
+        chatMessageService.deleteMessage(replyId, SENDER_ID);
+        chatMessageService.deleteMessage(parentId, SENDER_ID);
+
+        assertUnreadCounts(0, 0, 0);
+    }
+
+    @Test
+    @DisplayName("既読済み投稿の削除で本人と既読者の0を維持する")
+    void 既読済み投稿を削除しても未読数0を維持する() {
+        Long messageId = chatMessageService.sendMessage(channelId,
+                new SendMessageRequest("全員既読の投稿", null, null, null), SENDER_ID).getId();
+        chatMemberService.markAsRead(channelId, RECEIVER_1_ID);
+        chatMemberService.markAsRead(channelId, RECEIVER_2_ID);
+        assertUnreadCounts(0, 0, 0);
+
+        chatMessageService.deleteMessage(messageId, SENDER_ID);
+
+        assertUnreadCounts(0, 0, 0);
+    }
+
+    private void assertUnreadCounts(int senderCount, int receiver1Count, int receiver2Count) {
+        assertThat(memberRepository.sumUnreadCountByUserIdAndChannelIds(SENDER_ID, List.of(channelId)))
+                .as("投稿者本人の未読数").isEqualTo(senderCount);
+        assertThat(memberRepository.sumUnreadCountByUserIdAndChannelIds(RECEIVER_1_ID, List.of(channelId)))
+                .as("受信者1の未読数").isEqualTo(receiver1Count);
+        assertThat(memberRepository.sumUnreadCountByUserIdAndChannelIds(RECEIVER_2_ID, List.of(channelId)))
+                .as("受信者2の未読数").isEqualTo(receiver2Count);
+    }
+
 }
