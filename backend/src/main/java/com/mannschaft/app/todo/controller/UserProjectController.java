@@ -1,5 +1,7 @@
 package com.mannschaft.app.todo.controller;
 
+import com.mannschaft.app.todo.security.TodoAccessGuard;
+import com.mannschaft.app.todo.policy.TodoAction;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
@@ -60,6 +62,7 @@ public class UserProjectController {
     private final ProjectService projectService;
     private final TodoService todoService;
     private final ProjectAccessGuard projectAccessGuard;
+    private final TodoAccessGuard todoAccessGuard;
 
     // === Projects ===
 
@@ -217,7 +220,9 @@ public class UserProjectController {
     @GetMapping("/{id}/todos")
     @Operation(summary = "プロジェクト内TODO一覧（個人）")
     public ResponseEntity<ApiResponse<List<TodoResponse>>> listProjectTodos(@PathVariable Long id) {
-        projectAccessGuard.validatePersonalProjectAccess(SecurityUtils.getCurrentUserId(), id);
+        Long userId = SecurityUtils.getCurrentUserId();
+        projectAccessGuard.validatePersonalProjectAccess(userId, id);
+        todoAccessGuard.authorizeScope(TodoAction.VIEW, TodoScopeType.PERSONAL, userId, userId);
         return ResponseEntity.ok(todoService.listProjectTodos(id));
     }
 }

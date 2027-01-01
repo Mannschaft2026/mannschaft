@@ -33,6 +33,7 @@ com/mannschaft/app/billing/api/BillingPriceReconcileAdminController.java	/api/v1
 com/mannschaft/app/billing/api/PriceRevisionController.java	/api/v1/system-admin/** 配下の運営専用 Controller（SecurityConfig のパス規則と @PreAuthorize で SYSTEM_ADMIN 専用。テナント業務の共通 Gate/Guard は通らない）
 com/mannschaft/app/billing/api/SystemAdminBillingController.java	/api/v1/system-admin/** 配下の運営専用 Controller（SecurityConfig のパス規則と @PreAuthorize で SYSTEM_ADMIN 専用。テナント業務の共通 Gate/Guard は通らない）
 com/mannschaft/app/billing/beta/api/SystemAdminBetaPerkController.java	/api/v1/system-admin/** 配下の運営専用 Controller（SecurityConfig のパス規則と @PreAuthorize で SYSTEM_ADMIN 専用。テナント業務の共通 Gate/Guard は通らない）
+com/mannschaft/app/billing/campaign/DiscountCampaignAdminController.java	/api/v1/system-admin/discount-campaigns 配下の運営専用 Controller。SecurityConfig と @PreAuthorize の両方で SYSTEM_ADMIN を要求し、購入者向け API のスコープ認可は別の Controller と Service で行う。
 com/mannschaft/app/billing/tax/SystemAdminTaxCodeController.java	/api/v1/system-admin/** 配下の運営専用 Controller（SecurityConfig のパス規則と @PreAuthorize で SYSTEM_ADMIN 専用。テナント業務の共通 Gate/Guard は通らない）
 com/mannschaft/app/digest/controller/DigestAdminController.java	/api/v1/system-admin/** 配下の運営専用 Controller（SecurityConfig のパス規則と @PreAuthorize で SYSTEM_ADMIN 専用。テナント業務の共通 Gate/Guard は通らない）
 com/mannschaft/app/errorreport/controller/SystemAdminErrorReportController.java	/api/v1/system-admin/** 配下の運営専用 Controller（SecurityConfig のパス規則と @PreAuthorize で SYSTEM_ADMIN 専用。テナント業務の共通 Gate/Guard は通らない）

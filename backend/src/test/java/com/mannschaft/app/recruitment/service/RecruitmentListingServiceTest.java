@@ -17,6 +17,7 @@ import com.mannschaft.app.recruitment.RecruitmentVisibility;
 import com.mannschaft.app.recruitment.dto.CreateFromTemplateRequest;
 import com.mannschaft.app.recruitment.dto.CreateRecruitmentListingRequest;
 import com.mannschaft.app.recruitment.dto.CancelRecruitmentListingRequest;
+import com.mannschaft.app.recruitment.dto.CancellationFeeEstimateResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentListingResponse;
 import com.mannschaft.app.recruitment.dto.UpdateRecruitmentListingRequest;
 import com.mannschaft.app.recruitment.entity.RecruitmentListingEntity;
@@ -36,6 +37,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
 import java.lang.reflect.Field;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.data.domain.Page;
@@ -398,20 +400,43 @@ class RecruitmentListingServiceTest {
         }
 
         @Test
-        @DisplayName("公開後のPERSONAL札は内部IDを含む汎用詳細DTOから返さない（不在と同じ RECRUITMENT_001）")
-        void getListing_publishedPersonal_throwsNotFound() {
-            RecruitmentListingEntity listing = RecruitmentListingEntity.builder()
-                    .scopeType(RecruitmentScopeType.PERSONAL)
-                    .scopeId(USER_ID)
+        @DisplayName("公開範囲テンプレートが認可時から変わったら、詳細も試算も作成しない")
+        void changedVisibilityTemplateSkipsDetailAndEstimate() {
+            var listing = RecruitmentListingEntity.builder()
+                    .scopeType(RecruitmentScopeType.TEAM)
+                    .scopeId(10L)
                     .createdBy(USER_ID)
                     .status(RecruitmentListingStatus.OPEN)
+                    .visibility(RecruitmentVisibility.CUSTOM_TEMPLATE)
+                    .visibilityTemplateId(13L)
                     .build();
+            var authorized = new RecruitmentListingService.ListingReadScope(
+                    new RecruitmentListingService.ListingAccessScope(listing.getScopeType(), listing.getScopeId(),
+                            listing.getCreatedBy(), listing.getStatus(), listing.getVisibility()), 12L, null);
             given(listingRepository.findById(LISTING_ID)).willReturn(Optional.of(listing));
 
-            assertThatThrownBy(() -> service.getListing(LISTING_ID, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting(e -> ((BusinessException) e).getErrorCode())
-                    .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
+            assertThat(service.findAuthorizedListing(LISTING_ID, authorized)).isEmpty();
+            assertThat(service.estimateAuthorizedCancellationFee(LISTING_ID, authorized, null)).isEmpty();
+            verifyNoInteractions(mapper, policyService);
+        }
+
+        @Test
+        @DisplayName("認可時と同じ募集を既存の試算処理へ渡し、省略した時刻もそのまま渡す")
+        void estimateWithMatchingScopeDelegatesToPolicy() {
+            var listing = RecruitmentListingEntity.builder()
+                    .scopeType(RecruitmentScopeType.TEAM)
+                    .scopeId(10L)
+                    .createdBy(USER_ID)
+                    .updatedAt(LocalDateTime.of(2026, 10, 4, 10, 30))
+                    .build();
+            var response = org.mockito.Mockito.mock(CancellationFeeEstimateResponse.class);
+            given(listingRepository.findById(LISTING_ID)).willReturn(Optional.of(listing));
+            given(policyService.estimateFee(listing, null)).willReturn(response);
+
+            var authorized = service.resolveListingReadScope(LISTING_ID);
+
+            assertThat(authorized.updatedAt()).isEqualTo(Instant.parse("2026-10-04T01:30:00Z"));
+            assertThat(service.estimateAuthorizedCancellationFee(LISTING_ID, authorized, null)).containsSame(response);
             verifyNoInteractions(mapper);
         }
     }

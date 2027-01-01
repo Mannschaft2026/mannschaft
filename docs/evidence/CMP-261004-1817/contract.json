@@ -1,0 +1,144 @@
+{
+  "sha": "5dfb1fd5c8d05c6d1bf8ef2a9f691d34f5e99548",
+  "results": [
+    {
+      "label": "下書き 詳細",
+      "role": "author",
+      "path": "/recruitment-listings/1",
+      "status": 200
+    },
+    {
+      "label": "下書き 詳細",
+      "role": "member",
+      "path": "/recruitment-listings/1",
+      "status": 403,
+      "code": "RECRUITMENT_020"
+    },
+    {
+      "label": "下書き 詳細",
+      "role": "otherTeamAdmin",
+      "path": "/recruitment-listings/1",
+      "status": 404,
+      "code": "RECRUITMENT_001"
+    },
+    {
+      "label": "公開 詳細",
+      "role": "member",
+      "path": "/recruitment-listings/3",
+      "status": 200
+    },
+    {
+      "label": "所属向け 詳細",
+      "role": "member",
+      "path": "/recruitment-listings/2",
+      "status": 200
+    },
+    {
+      "label": "未認証 詳細",
+      "role": "anonymous",
+      "path": "/recruitment-listings/1",
+      "status": 401
+    },
+    {
+      "label": "下書き 試算",
+      "role": "author",
+      "path": "/recruitment-listings/1/cancellation-fee-estimate",
+      "status": 200,
+      "fee": 0,
+      "tier": null,
+      "calculatedAt": "2027-01-01T08:51:37.221049156+09:00"
+    },
+    {
+      "label": "下書き 試算",
+      "role": "member",
+      "path": "/recruitment-listings/1/cancellation-fee-estimate",
+      "status": 403,
+      "code": "RECRUITMENT_020"
+    },
+    {
+      "label": "下書き 試算",
+      "role": "otherTeamAdmin",
+      "path": "/recruitment-listings/1/cancellation-fee-estimate",
+      "status": 404,
+      "code": "RECRUITMENT_001"
+    },
+    {
+      "label": "公開 試算",
+      "role": "member",
+      "path": "/recruitment-listings/3/cancellation-fee-estimate",
+      "status": 200,
+      "fee": 661,
+      "tier": 1,
+      "calculatedAt": "2027-01-01T08:51:37.397253594+09:00"
+    },
+    {
+      "label": "所属向け 試算",
+      "role": "member",
+      "path": "/recruitment-listings/2/cancellation-fee-estimate",
+      "status": 200,
+      "fee": 0,
+      "tier": null,
+      "calculatedAt": "2027-01-01T08:51:37.449620207+09:00"
+    },
+    {
+      "label": "未認証 試算",
+      "role": "anonymous",
+      "path": "/recruitment-listings/1/cancellation-fee-estimate",
+      "status": 401
+    },
+    {
+      "label": "無料境界の1分前",
+      "role": "member",
+      "path": "/recruitment-listings/3/cancellation-fee-estimate?at=2026-12-31T16%3A49%3A00",
+      "status": 200,
+      "fee": 0,
+      "tier": null,
+      "calculatedAt": "2026-12-31T16:49:00+09:00"
+    },
+    {
+      "label": "無料境界の等号",
+      "role": "member",
+      "path": "/recruitment-listings/3/cancellation-fee-estimate?at=2026-12-31T16%3A50%3A00",
+      "status": 200,
+      "fee": 0,
+      "tier": null,
+      "calculatedAt": "2026-12-31T16:50:00+09:00"
+    },
+    {
+      "label": "無料境界の1分後・段階未到達",
+      "role": "member",
+      "path": "/recruitment-listings/3/cancellation-fee-estimate?at=2026-12-31T16%3A51%3A00",
+      "status": 200,
+      "fee": 0,
+      "tier": null,
+      "calculatedAt": "2026-12-31T16:51:00+09:00"
+    },
+    {
+      "label": "割合段階の等号・切り上げ",
+      "role": "member",
+      "path": "/recruitment-listings/3/cancellation-fee-estimate?at=2026-12-31T17%3A50%3A00",
+      "status": 200,
+      "fee": 661,
+      "tier": 1,
+      "calculatedAt": "2026-12-31T17:50:00+09:00"
+    },
+    {
+      "label": "固定段階の等号・参加費上限",
+      "role": "member",
+      "path": "/recruitment-listings/3/cancellation-fee-estimate?at=2027-01-01T10%3A50%3A00",
+      "status": 200,
+      "fee": 2001,
+      "tier": 2,
+      "calculatedAt": "2027-01-01T10:50:00+09:00"
+    },
+    {
+      "label": "ポリシーなし",
+      "role": "member",
+      "path": "/recruitment-listings/4/cancellation-fee-estimate",
+      "status": 200,
+      "fee": 0,
+      "tier": null,
+      "calculatedAt": "2027-01-01T08:51:37.831755586+09:00"
+    }
+  ]
+}

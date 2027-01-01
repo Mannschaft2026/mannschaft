@@ -14,7 +14,7 @@
       "qa2Answer": "A team administrator chooses features in Feature Settings. Members can see the available features and their status here.",
       "qa3Question": "How is a team different from an organization?",
       "qa3Answer": "A team is for day-to-day activities and matches. An organization has a separate feature catalog and storage allowance for wider operations.",
-      "qa3Answer_closed": "A team is for day-to-day activities. An organization has a separate feature catalog and storage allowance for wider operations."
+      "qa3Answer_closed": "A team is for day-to-day activities. An organization has a separate feature catalog for wider operations."
     },
     "organization": {
       "title": "Organization guide and limits",
@@ -37,7 +37,7 @@
     "featuresUnavailable": "The feature list cannot be shown right now. Please check again later.",
     "loadError": "The guide could not be loaded. Check that you belong to this team or organization.",
     "limitsTitle": "Features, pricing, and storage",
-    "limitsTitle_closed": "Features and storage",
+    "limitsTitle_closed": "Number of features",
     "optionalLimitQuestion": "How many features are included in the free plan?",
     "optionalLimitQuestion_closed": "How many optional features can I use?",
     "optionalLimitAnswer": "The free plan allows up to {count} newly enabled optional features. {enabled} currently use this limit. Always-on core features and previously retained features do not count toward it.",
@@ -49,10 +49,8 @@
     "viewPlans": "View plans",
     "storageQuestion": "What is the storage limit?",
     "storageUsage": "Current usage is {used}, and the plan includes {included}. The allowance depends on the contract and administrator settings.",
-    "storageUsage_closed": "Current usage is {used}, and the available allowance is {included}. The allowance depends on administrator settings.",
     "storageMax": "The current maximum capacity is {max}.",
     "storageDynamic": "The allowance depends on the contract and administrator settings.",
-    "storageDynamic_closed": "The allowance depends on administrator settings.",
     "viewStorage": "Check usage",
     "setup": {
       "title": "Set initial member permissions",

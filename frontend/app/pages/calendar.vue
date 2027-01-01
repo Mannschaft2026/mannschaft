@@ -142,6 +142,8 @@ const ganttToDate = ref('')
 const ganttLoading = ref(false)
 /** 取得失敗は「TODO なし」ではない。空のガントに化けさせずエラー状態を出す。 */
 const ganttLoadFailed = ref(false)
+/** 選んだチーム・組織の TODO を見られない人（サポーター等）。再試行しても変わらないので、取得失敗とは分けて伝える。 */
+const ganttDenied = ref(false)
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -538,6 +540,7 @@ async function loadGantt() {
   ganttFromDate.value = from
   ganttToDate.value = to
   ganttLoadFailed.value = false
+  ganttDenied.value = false
 
   if (ganttCache.has(ganttCacheKey(year, month))) {
     // キャッシュヒット: ローディングなしで即表示
@@ -548,6 +551,10 @@ async function loadGantt() {
       ganttTodos.value = await fetchGanttMonth(year, month)
     } catch (error) {
       ganttTodos.value = []
+      if (getLoadErrorHttpStatus(error) === 403) {
+        ganttDenied.value = true
+        return
+      }
       ganttLoadFailed.value = true
       errorReport.captureQuiet(error, { context: 'calendar.loadGantt' })
     } finally {
@@ -1125,6 +1132,12 @@ onMounted(async () => {
         <div v-if="ganttLoading" class="space-y-3">
           <Skeleton v-for="i in 5" :key="i" height="2rem" />
         </div>
+        <DashboardEmptyState
+          v-else-if="ganttDenied"
+          icon="pi pi-lock"
+          :message="t('schedule.gantt_denied')"
+          data-testid="calendar-gantt-denied"
+        />
         <DashboardErrorState
           v-else-if="ganttLoadFailed"
           testid="calendar-gantt-error-state"

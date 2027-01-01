@@ -16,10 +16,12 @@ import com.mannschaft.app.recruitment.RecruitmentListingStatus;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.RecruitmentVisibility;
 import com.mannschaft.app.recruitment.dto.ApplyToRecruitmentRequest;
+import com.mannschaft.app.recruitment.dto.CancellationFeeEstimateResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentListingResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentParticipantResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentTemplateResponse;
 import com.mannschaft.app.recruitment.service.RecruitmentListingService.ListingAccessScope;
+import com.mannschaft.app.recruitment.service.RecruitmentListingService.ListingReadScope;
 import com.mannschaft.app.recruitment.service.RecruitmentTemplateService.TemplateAccessScope;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -31,6 +33,7 @@ import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.List;
 
@@ -257,13 +260,14 @@ class RecruitmentListingFacadeTest {
         @Test
         @DisplayName("TEAM の DRAFT: 作成者は管理者判定なしで通り、同スコープ一般メンバーは 403（DRAFT_VIEW_DENIED）、部外者・SYSTEM_ADMIN（Z-C1）は 404")
         void draft_splitsByKnowledge() {
-            given(listingService.resolveListingScope(LISTING_ID))
-                    .willReturn(teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY));
+            var scope = new ListingReadScope(
+                    teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY), null, null);
+            given(listingService.resolveListingReadScope(LISTING_ID)).willReturn(scope);
             lenient().when(scopeContentAccessGate.canAccessScopeContent(MEMBER_ID, TEAM_ID, "TEAM")).thenReturn(true);
             // 戦役 Z-C1: 旧テストは SYSTEM_ADMIN(77) を 403 DRAFT_VIEW_DENIED としていた（運営アカウントにだけ存在を知らせる特別扱い）。
             lenient().when(accessControlService.isSystemAdmin(77L)).thenReturn(true);
             RecruitmentListingResponse response = mock(RecruitmentListingResponse.class);
-            given(listingService.findAuthorizedDraftListing(LISTING_ID)).willReturn(java.util.Optional.of(response));
+            given(listingService.findAuthorizedListing(LISTING_ID, scope)).willReturn(Optional.of(response));
 
             assertThat(facade().getListing(LISTING_ID, ADMIN_ID)).isSameAs(response);
             assertThatThrownBy(() -> facade().getListing(LISTING_ID, MEMBER_ID))
@@ -273,22 +277,23 @@ class RecruitmentListingFacadeTest {
             assertThatThrownBy(() -> facade().getListing(LISTING_ID, OUTSIDER_ID))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
 
-            // 下書きの許可後は、管理者判定を繰り返さない専用の読み取りを使う（通常の getListing は呼ばない）
-            verify(listingService, never()).getListing(any(), any());
+            verify(listingService).findAuthorizedListing(LISTING_ID, scope);
+            verifyNoInteractions(visibilityChecker);
         }
 
         @Test
         @DisplayName("PERSONAL の公開後は誰にも不在と同一の 404、PERSONAL の DRAFT は本人のみ（SYSTEM_ADMIN・部外者は 404。Z-C1）")
         void personal_visibility() {
-            given(listingService.resolveListingScope(LISTING_ID))
-                    .willReturn(personalListing(RecruitmentListingStatus.OPEN))
-                    .willReturn(personalListing(RecruitmentListingStatus.DRAFT));
+            var draft = new ListingReadScope(personalListing(RecruitmentListingStatus.DRAFT), null, null);
+            given(listingService.resolveListingReadScope(LISTING_ID))
+                    .willReturn(new ListingReadScope(personalListing(RecruitmentListingStatus.OPEN), null, null))
+                    .willReturn(draft);
             // 1 回目（OPEN）
             assertThatThrownBy(() -> facade().getListing(LISTING_ID, OWNER_ID))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
             // 2 回目以降（DRAFT）
             RecruitmentListingResponse response = mock(RecruitmentListingResponse.class);
-            given(listingService.findAuthorizedDraftListing(LISTING_ID)).willReturn(java.util.Optional.of(response));
+            given(listingService.findAuthorizedListing(LISTING_ID, draft)).willReturn(Optional.of(response));
 
             assertThat(facade().getListing(LISTING_ID, OWNER_ID)).isSameAs(response);
             // 戦役 Z-C1: 旧テストは SYSTEM_ADMIN(99) を 403 DRAFT_VIEW_DENIED としていた。部外者と同じ 404 に揃えた。
@@ -296,6 +301,66 @@ class RecruitmentListingFacadeTest {
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
             assertThatThrownBy(() -> facade().getListing(LISTING_ID, OUTSIDER_ID))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("下書きの閲覧許可後に公開状態が変わったら、通常の閲覧判定で再認可してから詳細を返す")
+        void detail_reauthorizesAfterPublication() {
+            var draft = new ListingReadScope(
+                    teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY), null, null);
+            var published = new ListingReadScope(
+                    teamListing(RecruitmentListingStatus.OPEN, RecruitmentVisibility.PUBLIC), null, null);
+            var response = mock(RecruitmentListingResponse.class);
+            given(listingService.resolveListingReadScope(LISTING_ID)).willReturn(draft, published);
+            given(listingService.findAuthorizedListing(LISTING_ID, draft)).willReturn(Optional.empty());
+            given(listingService.findAuthorizedListing(LISTING_ID, published)).willReturn(Optional.of(response));
+
+            assertThat(facade().getListing(LISTING_ID, ADMIN_ID)).isSameAs(response);
+
+            InOrder order = Mockito.inOrder(listingService, visibilityChecker);
+            order.verify(listingService).findAuthorizedListing(LISTING_ID, draft);
+            order.verify(visibilityChecker).assertCanView(ReferenceType.RECRUITMENT_LISTING, LISTING_ID, ADMIN_ID);
+            order.verify(listingService).findAuthorizedListing(LISTING_ID, published);
+        }
+
+        @Test
+        @DisplayName("試算は募集詳細と同じ可視性判定の後に、指定時刻と認可対象を処理へ渡す")
+        void estimate_authorizesTheSameListingAndPreservesTime() {
+            var published = new ListingReadScope(
+                    teamListing(RecruitmentListingStatus.OPEN, RecruitmentVisibility.PUBLIC), null, null);
+            var at = LocalDateTime.of(2026, 10, 4, 10, 30);
+            var estimate = mock(CancellationFeeEstimateResponse.class);
+            given(listingService.resolveListingReadScope(LISTING_ID)).willReturn(published);
+            given(listingService.estimateAuthorizedCancellationFee(LISTING_ID, published, at))
+                    .willReturn(Optional.of(estimate));
+
+            assertThat(facade().estimateCancellationFee(LISTING_ID, MEMBER_ID, at)).isSameAs(estimate);
+
+            InOrder order = Mockito.inOrder(visibilityChecker, listingService);
+            order.verify(visibilityChecker).assertCanView(ReferenceType.RECRUITMENT_LISTING, LISTING_ID, MEMBER_ID);
+            order.verify(listingService).estimateAuthorizedCancellationFee(LISTING_ID, published, at);
+            verify(listingService, never()).findAuthorizedListing(anyLong(), any());
+        }
+
+        @Test
+        @DisplayName("試算の再取得で公開範囲が変わり、再認可で拒否された場合は既存の拒否コードを返す")
+        void estimate_doesNotCalculateAfterVisibilityChangesAndDenies() {
+            var publicScope = new ListingReadScope(
+                    teamListing(RecruitmentListingStatus.OPEN, RecruitmentVisibility.PUBLIC), null, null);
+            var restricted = new ListingReadScope(
+                    teamListing(RecruitmentListingStatus.OPEN, RecruitmentVisibility.CUSTOM_TEMPLATE), 30L, null);
+            given(listingService.resolveListingReadScope(LISTING_ID)).willReturn(publicScope, restricted);
+            given(listingService.estimateAuthorizedCancellationFee(LISTING_ID, publicScope, null))
+                    .willReturn(Optional.empty());
+            Mockito.doNothing()
+                    .doThrow(new BusinessException(com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_001))
+                    .when(visibilityChecker).assertCanView(ReferenceType.RECRUITMENT_LISTING, LISTING_ID, OUTSIDER_ID);
+
+            assertThatThrownBy(() -> facade().estimateCancellationFee(LISTING_ID, OUTSIDER_ID, null))
+                    .satisfies(e -> assertThat(codeOf(e))
+                            .isEqualTo(com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_001));
+
+            verify(listingService, never()).estimateAuthorizedCancellationFee(LISTING_ID, restricted, null);
         }
 
         @Test
@@ -467,8 +532,9 @@ class RecruitmentListingFacadeTest {
         @Test
         @DisplayName("下書き: 上限越えの作成者は不在と同一の 404。Z-C1: 作成者を兼ねる SYSTEM_ADMIN も上限を免除せず同じ 404（main #5590 の免除を撤去）")
         void draft_cappedCreatorConcealed_evenIfSystemAdmin() {
-            given(listingService.resolveListingScope(LISTING_ID))
-                    .willReturn(teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY));
+            given(listingService.resolveListingReadScope(LISTING_ID))
+                    .willReturn(new ListingReadScope(
+                            teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY), null, null));
             given(scopeContentAccessGate.isBeyondTeamContentCap(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             assertThatThrownBy(() -> facade().getListing(LISTING_ID, ADMIN_ID))
@@ -480,7 +546,7 @@ class RecruitmentListingFacadeTest {
             lenient().when(accessControlService.isSystemAdmin(ADMIN_ID)).thenReturn(true);
             assertThatThrownBy(() -> facade().getListing(LISTING_ID, ADMIN_ID))
                     .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
-            verify(listingService, never()).findAuthorizedDraftListing(anyLong());
+            verify(listingService, never()).findAuthorizedListing(anyLong(), any());
         }
     }
 }

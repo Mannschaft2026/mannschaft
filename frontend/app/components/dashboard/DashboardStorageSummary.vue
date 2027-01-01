@@ -9,6 +9,9 @@ const storageApi = useStorageUsageApi()
 const { handleApiError } = useErrorHandler()
 // 容量カードは先行リリースの閉鎖中（未取得・取得失敗を含む）は描かず、使用量 API も呼ばない（陣 A4-7 T5）。
 const scopeOpen = useExtendedScopeOpen()
+// ストレージの画面（/settings/storage）も閉鎖中は範囲外ルート（陣 A4-7 T15。マスター裁可 2026-12-30）。
+// カードごと閉鎖中は描かないが、画面への導線は閉鎖表の判定を通す。
+const canViewStorage = computed(() => isRouteAvailable('/settings/storage'))
 const usages = ref<StorageScopeUsage[]>([])
 const loading = ref(false)
 const error = ref(false)
@@ -90,19 +93,22 @@ function openUsage(usage: StorageScopeUsage | null): void {
     warningVisible.value = true
     return
   }
-  void navigateTo(usageDestination(usage))
+  const destination = usageDestination(usage)
+  if (destination !== null) void navigateTo(destination)
 }
 
 /**
  * カードの遷移先。チーム・組織のカードはその名前を見て押されるので、そのスコープの画面へ遷移する
  * （CMP-261006-0903。以前はどのカードも /settings/storage へ飛び、チーム名を押してもチームへ行けなかった）。
- * 個人のカードと、スコープ未選択（使用量なし）のカードはストレージ設定へ。
+ * 個人のカードと、スコープ未選択（使用量なし）のカードはストレージ設定へ（閉鎖中は遷移しない。`null`）。
  */
-function usageDestination(usage: StorageScopeUsage | null): string {
-  if (!usage) return '/settings/storage'
-  const key = encodeURIComponent(usage.slug ?? String(usage.scopeId))
-  if (usage.scopeType === 'TEAM') return `/teams/${key}`
-  if (usage.scopeType === 'ORGANIZATION') return `/organizations/${key}`
+function usageDestination(usage: StorageScopeUsage | null): string | null {
+  if (usage) {
+    const key = encodeURIComponent(usage.slug ?? String(usage.scopeId))
+    if (usage.scopeType === 'TEAM') return `/teams/${key}`
+    if (usage.scopeType === 'ORGANIZATION') return `/organizations/${key}`
+  }
+  if (!isRouteAvailable('/settings/storage')) return null
   return '/settings/storage'
 }
 
@@ -126,9 +132,9 @@ function clearWarningAfterLeave(): void {
     data-testid="dashboard-storage-summary"
   >
     <template #actions>
-      <NuxtLink to="/settings/storage" class="min-h-11 min-w-11 inline-flex items-center justify-center text-xs text-primary hover:underline">
+      <GuardedLink to="/settings/storage" class="min-h-11 min-w-11 inline-flex items-center justify-center text-xs text-primary hover:underline">
         {{ t('scopeDashboard.storageSummary.details') }}
-      </NuxtLink>
+      </GuardedLink>
     </template>
     <div v-if="loading" class="grid grid-cols-1 gap-3 md:grid-cols-3" data-testid="storage-loading">
       <Skeleton v-for="index in 3" :key="index" height="4.5rem" />
@@ -171,7 +177,7 @@ function clearWarningAfterLeave(): void {
         <p class="mb-2">{{ t('scopeDashboard.storageSummary.warningMessage', { scope: displayScopeName(warningUsage, selectedUsages.findIndex(item => item === warningUsage)), percent: warningUsage.usagePercent.toFixed(1) }) }}</p>
       <div class="flex flex-wrap justify-end gap-2">
         <Button text class="min-h-11 min-w-11" :label="t('scopeDashboard.storageSummary.cancel')" @click="requestWarningClose" />
-        <Button text class="min-h-11 min-w-11" :label="t('scopeDashboard.storageSummary.checkStorage')" @click="requestWarningClose(); navigateTo('/settings/storage')" />
+        <Button v-if="canViewStorage" text class="min-h-11 min-w-11" :label="t('scopeDashboard.storageSummary.checkStorage')" @click="requestWarningClose(); navigateTo('/settings/storage')" />
         <Button v-if="isRouteAvailable('/billing/plans')" class="min-h-11 min-w-11" :label="t('scopeDashboard.storageSummary.viewPlans')" @click="requestWarningClose(); navigateTo('/billing/plans')" />
       </div>
       </template>

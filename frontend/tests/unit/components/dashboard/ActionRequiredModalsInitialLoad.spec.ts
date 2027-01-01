@@ -20,6 +20,12 @@ import { nextTick } from 'vue'
  *   MODAL-INIT-004: SurveyAnswerModal を visible=false でマウント → getSurvey は呼ばれない
  */
 
+const loadMocks = vi.hoisted(() => ({
+  getScopedCirculation: vi.fn().mockResolvedValue({ data: { id: 100, title: '回覧テスト', body: '本文', status: 'ACTIVE' } }),
+  getAttachments: vi.fn().mockResolvedValue({ data: [] }),
+  getRecipients: vi.fn().mockResolvedValue({ data: [{ id: 1, userId: 42, status: 'PENDING' }] }),
+}))
+
 const mockGetSeals = vi.fn()
 vi.mock('~/composables/useSealApi', () => ({
   useSealApi: () => ({
@@ -30,6 +36,7 @@ vi.mock('~/composables/useSealApi', () => ({
 const mockStampDocument = vi.fn()
 vi.mock('~/composables/useCirculationApi', () => ({
   useCirculationApi: () => ({
+    ...loadMocks,
     stampDocument: mockStampDocument,
   }),
 }))

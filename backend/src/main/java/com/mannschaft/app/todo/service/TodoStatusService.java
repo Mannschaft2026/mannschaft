@@ -1,5 +1,7 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.todo.policy.TodoAction;
+import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -54,6 +56,7 @@ public class TodoStatusService {
     private final MilestoneGateService milestoneGateService;
     private final TodoStatusLabelService todoStatusLabelService;
     private final TodoService todoService;
+    private final TodoAccessGuard todoAccessGuard;
 
     /**
      * TODOステータスを変更する。
@@ -172,13 +175,9 @@ public class TodoStatusService {
         }
 
         TodoStatus newStatus = EnumInputParser.parse(TodoStatus.class, request.getStatus(), "status");
-        // 認可根治（Wave5 todo硬化A・越境一括変更 BOLA 根治）:
-        // findByIdInAndDeletedAtIsNull は scope を無視した生取得のため、指定 scope に属する TODO のみに
-        // 絞り込む。scopeType/scopeId 不一致（他チーム/組織の id 混入）は対象から除外し、越境変更を封じる。
-        List<TodoEntity> todos = todoRepository.findByIdInAndDeletedAtIsNull(request.getTodoIds()).stream()
-                .filter(t -> t.getScopeType() == scopeType
-                        && Objects.equals(t.getScopeId(), scopeId))
-                .toList();
+        // 対象の1件ずつに「状態を変える」を当てる。別スコープの ID が混ざっていても窓口が落とす（照会は件数に比例しない）。
+        List<TodoEntity> todos = todoAccessGuard.filterAuthorized(TodoAction.PROGRESS, scopeType, scopeId,
+                todoRepository.findByIdInAndDeletedAtIsNull(request.getTodoIds()), userId);
 
         // F02.7: ロック中 TODO をスキップする。
         List<Long> skippedLockedIds = new ArrayList<>();

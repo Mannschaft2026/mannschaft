@@ -69,7 +69,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
  *       {@code assert} / {@code validate} / {@code verify} / {@code authorize} で始まるメソッド。
  *       いずれも「拒否時に例外を投げる」様式であり、スキップされた瞬間に認可が消える。
  *       実コードには {@code ProjectAccessGuard#validatePersonalProjectAccess}、
- *       {@code TodoAccessGuard#verifyPersonalAssignee}、
+ *       {@code TodoAccessGuard#authorize}、
  *       {@code PaymentAuthorizationService#authorizeBulkPaymentByAdmin} 等が存在するため、
  *       {@code check}/{@code require}/{@code assert} の 3 種だけでは recall が足りない。</li>
  * </ol>

@@ -4,7 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.service.entity.ServiceRecordEntity;
+import com.mannschaft.app.service.entity.ServiceRecordFieldEntity;
 import com.mannschaft.app.service.entity.ServiceRecordSettingsEntity;
+import com.mannschaft.app.service.entity.ServiceRecordValueEntity;
 import com.mannschaft.app.service.repository.ServiceRecordRepository;
 import com.mannschaft.app.service.repository.ServiceRecordSettingsRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -124,6 +126,41 @@ class ServiceRecordBusinessScreenContractIT extends AbstractMySqlIntegrationTest
             return (int) capture.capturedSqls().stream()
                     .filter(sql -> sql.toLowerCase().contains("from users ")).count();
         }
+    }
+
+    // ── カスタム項目の並び ────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("customFields: 項目・値の登録順によらず、項目の sortOrder、同じなら項目 ID の順に並ぶ")
+    void customFields_orderedByFieldSortOrder() throws Exception {
+        enableDashboard(true);
+        Long id = persist(fx.member, ServiceRecordStatus.CONFIRMED, "並び");
+        Long last = customField("最後", 3);
+        Long first = customField("最初", 1);
+        Long tieLower = customField("同順の先", 2);
+        Long tieHigher = customField("同順の後", 2);
+        for (Long fieldId : List.of(tieHigher, last, tieLower, first)) {
+            em.persist(ServiceRecordValueEntity.builder().serviceRecordId(id).fieldId(fieldId).value("値").build());
+        }
+        em.flush();
+        em.clear();
+
+        assertFieldOrder("詳細", call(fx.admin, get(RECORDS + "/{id}", fx.teamA, id), 200), "$.data");
+        assertFieldOrder("一覧", call(fx.admin, get(RECORDS, fx.teamA), 200), "$.data[0]");
+        assertFieldOrder("メンバー履歴", call(fx.admin, get(HISTORY, fx.teamA, fx.member), 200), "$.data[0]");
+        assertFieldOrder("本人向け", call(fx.member, get("/api/v1/service-records/me"), 200), "$.data[0]");
+    }
+
+    private void assertFieldOrder(String name, MvcResult result, String record) throws Exception {
+        assertThat(JsonPath.<List<String>>read(text(result), record + ".customFields[*].fieldName")).as(name)
+                .containsExactly("最初", "同順の先", "同順の後", "最後");
+    }
+
+    private Long customField(String name, int sortOrder) {
+        ServiceRecordFieldEntity field = ServiceRecordFieldEntity.builder()
+                .teamId(fx.teamA).fieldName(name).fieldType(FieldType.TEXT).sortOrder(sortOrder).build();
+        em.persist(field);
+        return field.getId();
     }
 
     // ── 対象者の検証 ──────────────────────────────────────────────────────

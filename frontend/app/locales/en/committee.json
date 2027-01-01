@@ -39,6 +39,7 @@
     },
     "detail": {
       "members": "Members",
+      "members_with_count": "Members ({count})",
       "members_load_failed": "Failed to load the member list.",
       "invite": "Invite members",
       "distributions": "Distribution History",
@@ -46,6 +47,7 @@
       "close": "Close",
       "archive": "Archive",
       "leave": "Leave committee",
+      "leave_confirm": "Leave the committee?",
       "remove_member": "Remove member",
       "remove_member_confirm": "Remove {name} from the committee?",
       "edit": "Edit committee details",
@@ -100,7 +102,7 @@
       "send": "Send invitation",
       "cancel": "Cancel invitation",
       "proposed_role": "Proposed Role",
-      "invitee": "Invitee"
+      "invitee_ids": "Invitees (user IDs, comma-separated)"
     },
     "create_dialog": {
       "title": "Establish a committee",

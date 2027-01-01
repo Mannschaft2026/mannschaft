@@ -161,7 +161,8 @@ CI の遅さの主因は、実行数秒のジョブが GitHub ランナーの順
 - 旧3 workflow は PR 以外の trigger が無かったため削除した。`secret-scan.yml` は main push 差分と週次全履歴のために残している（PR 起動のみ外した）。
 - 起動範囲は step の `if`（ジョブの `env.TARGETS_MAIN`・lockfile 変更判定 step の出力）で従来と同じに保つ。対象外は step を skip しジョブは成功する。`TARGETS_MAIN` は pull_request なら `github.base_ref == 'main'`、merge_group なら `merge_group.base_ref == 'refs/heads/main'` で真になる（merge_group で `github.base_ref` を見ると空になり、main 限定の検査が skip のまま緑に化けるため直接参照しない）。
 - 各 step は `!cancelled()` 付きで、1つ失敗しても残りを走らせ、最後にジョブが赤になる。lockfile の変更判定 step が失敗した場合も、判定 step 自身が赤のままジョブを失敗させる。
-- concurrency は `cancel-in-progress: false` のまま。秘密情報スキャンは、後続の push（force push を含む）で範囲から外れうるコミットも走査し切るため、従来から走りかけを捨てない方針で、統合ジョブはこれに合わせた。旧 Harness / Worktree guard / lockfile 検証は `cancel-in-progress: true` だったので、連続 push 時は古い run も最後まで走る点が変わる（1 run は数分）。
+- 初回の PR 軽量検査は checkout 後と構文解析前に PR の現在の head を確認する。イベントの head から先に進んだことが比較 API で確定したときだけ、旧コミットの軽量検査を理由付きで失敗にして残りを止める。API 取得不能・履歴の分岐や巻き戻し・再実行・merge group では打ち切らない。
+- `cancel-in-progress: false` を維持し、PR ごとに head SHA でも分ける。後から届いた旧イベントが別の head の検査を取り消すことはない。独立した秘密情報スキャンは、後続の push で範囲から外れうるコミットも走査する。
 - 旧4 workflow のチェック名（`Harness CI` 等）は main の必須チェックではなかった。新ジョブ名は `PR 軽量検査`。
 - 新しい軽量検査は、ここへ step として足す（別 workflow・別ジョブを増やさない）。例外は必須チェックにする検査で、`PR 軽量検査` 全体を必須にせず独立ジョブにする（`Secret Scan (gitleaks)`）。重い検査（backend-ci・frontend-ci 等）は従来どおり別 workflow。
 - `scripts/test-secret-scan.py` は、PR 差分は `pr-light-checks.yml` のジョブ `secret-scan`、main push 差分と全履歴は `secret-scan.yml` を読んで3経路を検証する。
@@ -179,7 +180,7 @@ CI の遅さの主因は、実行数秒のジョブが GitHub ランナーの順
 | 項目 | pull_request | merge_group |
 |---|---|---|
 | check 名 | `PR 軽量検査`（ジョブ名。job-level `if` 無し） | 同じ |
-| concurrency | `pr-light-checks-<PR番号>` | `pr-light-checks-<github.ref>`（エントリごとに一意） |
+| concurrency | `pr-light-checks-<PR番号>-<head SHA>` | `pr-light-checks-<github.ref>`（エントリごとに一意） |
 | main 向け判定（`env.TARGETS_MAIN`） | `github.base_ref == 'main'` | `merge_group.base_ref == 'refs/heads/main'` |
 | gitleaks の走査範囲 | `pull_request.base.sha..head.sha` | `merge_group.base_sha..head_sha`（このエントリ自身の差分）。どちらも40桁 SHA でなければ赤 |
 | lockfile 変更判定の基点 | `git merge-base origin/<base_ref> HEAD` | `merge_group.base_sha`（存在しなければ赤） |

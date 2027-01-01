@@ -252,8 +252,9 @@ onMounted(() => load())
           :key="tp.notificationType"
           class="rounded-lg border border-surface-100 px-4 py-3 dark:border-surface-600"
         >
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2">
+          <!-- 長い訳や狭い画面では、操作側を次の行へ送って名前の幅を確保する -->
+          <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <div class="flex min-w-0 flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
               <span class="text-sm font-medium">{{ tp.label }}</span>
               <Tag
                 v-if="tp.isLocked"
@@ -264,7 +265,7 @@ onMounted(() => load())
             </div>
 
             <!-- URGENT（ロック）: グレーアウト・展開不可 -->
-            <div v-if="tp.isLocked" class="flex items-center gap-3">
+            <div v-if="tp.isLocked" class="ml-auto flex items-center gap-3">
               <span class="text-xs text-surface-400">
                 {{ $t('settings.notification.locked_desc') }}
               </span>
@@ -272,7 +273,7 @@ onMounted(() => load())
             </div>
 
             <!-- 単一モード -->
-            <div v-else-if="!tp.channelOverride" class="flex items-center gap-3">
+            <div v-else-if="!tp.channelOverride" class="ml-auto flex items-center gap-3">
               <button
                 type="button"
                 class="text-xs text-primary-500 hover:underline"
@@ -284,7 +285,7 @@ onMounted(() => load())
             </div>
 
             <!-- Dual モード: 折りたたみボタン -->
-            <div v-else class="flex items-center gap-3">
+            <div v-else class="ml-auto flex items-center gap-3">
               <button
                 type="button"
                 class="text-xs text-surface-500 hover:underline"

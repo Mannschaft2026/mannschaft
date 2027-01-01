@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -89,9 +89,9 @@ test('gitleaks の step はすべて独立ジョブ secret-scan にあり、PR �
   assert.match(scan, /uses: actions\/checkout@v4\n {8}with:\n {10}fetch-depth: 0/);
 });
 
-test('concurrency group は PR 番号 → github.ref にフォールバックする（merge_group には PR 番号が無い）', () => {
+test('PR は番号と head SHA で分離し、merge_group は github.ref を使う。後着の旧 run も別の検査を止めない', () => {
   const group = topLevelBlock('concurrency').find((line) => line.trim().startsWith('group:'));
-  assert.equal(group.trim(), 'group: pr-light-checks-${{ github.event.pull_request.number || github.ref }}');
+  assert.equal(group.trim(), "group: pr-light-checks-${{ github.event_name == 'pull_request' && format('{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || github.ref }}");
   assert.ok(topLevelBlock('concurrency').some((line) => line.trim() === 'cancel-in-progress: false'));
 });
 
@@ -108,7 +108,9 @@ test('main 向け判定は github.base_ref 直参照をやめ、merge_group の 
   // 軽量検査に残る main 限定 step は従来の18件と、閉鎖先直書きリンクの凍結台帳1件・範囲外の言及の凍結台帳1件と
   // その構文解析の依存の導入1件（陣 A4-7 T9）。
   // 範囲内画面→API 検査は Compile & Test へ移り、そちらで常時実行を検証する。
-  assert.equal(ifs.filter((line) => line.includes("env.TARGETS_MAIN == 'true'")).length, 21);
+  const mainChecks = ifs.filter((line) => !line.includes("github.run_attempt") && line.includes("env.TARGETS_MAIN == 'true'"));
+  assert.equal(mainChecks.length, 21);
+  assert.ok(mainChecks.every((line) => line.includes("env.STALE_PR != 'true'")));
   // 秘密情報スキャンは従来どおり全イベントで走る
   for (const marker of ['        id: range', '        id: gitleaks']) {
     assert.ok(stepBlock(marker).includes('        if: ${{ !cancelled() }}'), marker);
@@ -236,4 +238,48 @@ test('merge_group の head_ref から PR 番号を取り出す（取れなけれ
 
 test('新試験が PR 軽量検査の Harness に登録されている', () => {
   assert.match(text, /scripts\/pr-light-checks-merge-group\.test\.mjs/);
+});
+
+test('旧 head 判定は初回 PR の軽量検査の先頭と構文解析前だけで、必須の別ジョブには影響しない', () => {
+  const jobs = topLevelBlock('jobs');
+  const light = jobs.slice(0, jobs.indexOf('  secret-scan:')).join('\n');
+  assert.match(light, /pull-requests: read/);
+  assert.match(light, /PR_HEAD: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
+  assert.match(light, /PR_NUM: \$\{\{ github\.event\.pull_request\.number \}\}/);
+  const guards = light.split('run: bash .github/scripts/check-pr-head.sh');
+  assert.equal(guards.length, 3);
+  assert.match(guards[0], /uses: actions\/checkout/);
+  assert.match(guards[1], /scripts\/merge-queue-sweep\.test\.mjs/);
+  assert.match(guards[2], /scope_out_mentions\.py --check/);
+  assert.equal(stepIfs().filter((line) => line.includes("github.event_name == 'pull_request' && github.run_attempt == '1' && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true'")).length, 2);
+  assert.doesNotMatch(jobs.slice(jobs.indexOf('  secret-scan:')).join('\n'), /STALE_PR|check-pr-head|needs: light-checks/);
+});
+
+test('PR の新 head が子孫だと確認できたときだけ残りを止め、旧 head は緑にしない', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pr-head-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const head = 'a'.repeat(40);
+  const next = 'b'.repeat(40);
+  const envFile = join(dir, 'env');
+  writeFileSync(join(dir, 'gh'), `#!/bin/sh
+case "$2" in
+  repos/o/r/pulls/17) echo "$CURRENT"; exit "$PR_STATUS" ;;
+  repos/o/r/compare/${head}...${next}) echo "$RELATION"; exit "$COMPARE_STATUS" ;;
+  *) exit 2 ;;
+esac
+`, { mode: 0o755 });
+  function check(current, relation = 'ahead', pr = 0, compare = 0) {
+    writeFileSync(envFile, '');
+    const result = spawnSync('bash', [join(repository, '.github/scripts/check-pr-head.sh')], {
+      encoding: 'utf8',
+      env: { PATH: dir + delimiter + process.env.PATH, GITHUB_ENV: envFile, GITHUB_REPOSITORY: 'o/r',
+        PR_NUM: '17', PR_HEAD: head, CURRENT: current, RELATION: relation, PR_STATUS: String(pr), COMPARE_STATUS: String(compare) },
+    });
+    return [result.status, readFileSync(envFile, 'utf8').trim()];
+  }
+  assert.deepEqual(check(next), [1, 'STALE_PR=true']);
+  for (const args of [[head], [''], ['invalid'], [next, 'behind'], [next, 'diverged'], [next, 'identical'],
+    [next, 'ahead', 1], [next, 'ahead', 0, 1]]) {
+    assert.deepEqual(check(...args), [0, ''], JSON.stringify(args));
+  }
 });

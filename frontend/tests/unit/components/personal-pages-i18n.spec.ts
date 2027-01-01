@@ -21,6 +21,8 @@ const { notice, api, records, performance } = vi.hoisted(() => ({
   notice: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn(), showError: vi.fn() },
   api: vi.fn(), records: vi.fn(), performance: vi.fn(),
 }))
+const fetchMock = vi.hoisted(() => vi.fn())
+mockNuxtImport('$fetch', () => fetchMock)
 mockNuxtImport('useNotification', () => () => notice)
 mockNuxtImport('useApi', () => () => api)
 mockNuxtImport('usePerformanceApi', () => () => ({ getMyPerformance: performance }))
@@ -49,6 +51,7 @@ const setLocale = (code: string) => useNuxtApp().$i18n.setLocale(code as 'ja')
 
 beforeEach(async () => {
   vi.resetAllMocks()
+  fetchMock.mockResolvedValue({})
   await setLocale('ja')
 })
 afterEach(() => wrapper?.unmount())
@@ -68,19 +71,29 @@ describe('個人向けの画面', () => {
   }, SLOW)
 
   it('マイパフォーマンス・マイサービス履歴: 見出し・空・取得の失敗', async () => {
-    performance.mockImplementationOnce(fail)
+    performance.mockResolvedValueOnce({ data: [] })
     await mount(PerformancePage)
     expect(text()).toContain('マイパフォーマンス')
     expect(text()).toContain('パフォーマンスデータがありません')
-    expect(performance).toHaveBeenCalledOnce()
-    expect(notice.showError).toHaveBeenLastCalledWith('パフォーマンスデータの取得に失敗しました')
     wrapper!.unmount()
-    records.mockImplementationOnce(fail)
+    performance.mockImplementationOnce(fail)
+    await mount(PerformancePage)
+    expect(performance).toHaveBeenCalledTimes(2)
+    expect(text()).not.toContain('パフォーマンスデータがありません')
+    expect(wrapper!.find('[data-testid="load-error-state-retry"]').exists()).toBe(true)
+    expect(notice.error).toHaveBeenLastCalledWith('エラーが発生しました', 'パフォーマンスデータの取得に失敗しました')
+    wrapper!.unmount()
+    records.mockResolvedValueOnce({ data: [], meta: { total: 0, page: 0, size: 20, totalPages: 0 } })
     await mount(ServiceRecordsPage)
     expect(text()).toContain('マイサービス履歴')
     expect(text()).toContain('サービス履歴がありません')
-    expect(records).toHaveBeenCalledOnce()
-    expect(notice.showError).toHaveBeenLastCalledWith('サービス履歴の取得に失敗しました')
+    wrapper!.unmount()
+    records.mockImplementationOnce(fail)
+    await mount(ServiceRecordsPage)
+    expect(records).toHaveBeenCalledTimes(2)
+    expect(text()).not.toContain('サービス履歴がありません')
+    expect(wrapper!.find('[data-testid="load-error-state-retry"]').exists()).toBe(true)
+    expect(notice.error).toHaveBeenLastCalledWith('エラーが発生しました', 'サービス履歴の取得に失敗しました')
   }, SLOW)
 
   it('メンション: 種別を出して表示言語の切替に追従し、空と取得の失敗を知らせる', async () => {
@@ -152,7 +165,6 @@ describe('個人向けの部品', () => {
       visible: true, expanded: true, submitting: true, submitted: false, commentSent: false, errorMessage: 'boom',
       stackTrace: '', pageUrl: '', userAgent: '', requestId: '', context: '',
     }
-    vi.stubGlobal('$fetch', vi.fn().mockResolvedValue({}))
     try {
       await mount(ErrorReportDialog)
       state.value = base
@@ -170,7 +182,6 @@ describe('個人向けの部品', () => {
       expect(panel().textContent).toContain('ご協力ありがとうございます！')
     } finally {
       state.value = { ...base, visible: false }
-      vi.unstubAllGlobals()
     }
   }, SLOW)
 

@@ -259,17 +259,17 @@ describe('useFollowSelfStatus 変更 API の成否を呼び出し側へ返す（
 
   it('applySupporter: follow 成功なら真を返す', async () => {
     const core = useFollowSelfStatus(makeFollowApi())
-    expect(await core.applySupporter('team-a')).toBeTruthy()
+    expect(await core.applySupporter('team-a', async () => ({ ok: true }))).toBeTruthy()
   })
 
   it('applySupporter: follow 成功・status GET 失敗でも真を返す（変更は成立している）', async () => {
     const core = useFollowSelfStatus(makeFollowApi({ getStatus: vi.fn().mockRejectedValue(new Error('x')) }))
-    expect(await core.applySupporter('team-a')).toBeTruthy()
+    expect(await core.applySupporter('team-a', async () => ({ ok: true }))).toBeTruthy()
   })
 
   it('applySupporter: follow 失敗なら偽を返す', async () => {
     const core = useFollowSelfStatus(makeFollowApi({ follow: vi.fn().mockRejectedValue(new Error('x')) }))
-    const result = await core.applySupporter('team-a')
+    const result = await core.applySupporter('team-a', async () => ({ ok: true }))
     expect(result).not.toBeUndefined()
     expect(result).toBeFalsy()
   })

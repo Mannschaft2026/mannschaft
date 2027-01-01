@@ -3,9 +3,11 @@ package com.mannschaft.app.todo.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.todo.policy.TodoAction;
+import com.mannschaft.app.todo.security.TodoEntry;
+import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
@@ -67,7 +69,7 @@ public class TodoHandoffService {
     private final TodoHandoffRepository handoffRepository;
     private final TodoStatusLabelService labelService;
     private final TodoService todoService;
-    private final ScopeContentAccessGate scopeContentAccessGate;
+    private final TodoAccessGuard todoAccessGuard;
     private final NameResolverService nameResolverService;
     private final AuditLogService auditLogService;
     private final ApplicationEventPublisher eventPublisher;
@@ -91,39 +93,19 @@ public class TodoHandoffService {
             throw new BusinessException(TodoErrorCode.HANDOFF_NOT_ALLOWED_FOR_PERSONAL);
         }
 
-        // (2) TODO 取得 + スコープ整合（IDOR 対策のため TODO_NOT_FOUND で統一）
+        // (2) 認可（引き継ぐ＝担当者を変える操作）。別の所の TODO は 404、非所属・権限不足は 403
+        todoAccessGuard.authorize(TodoAction.ASSIGN, todoId, TodoEntry.of(scopeType, scopeId), actorId);
         TodoEntity todo = todoRepository.findByIdAndDeletedAtIsNull(todoId)
-                .filter(t -> t.getScopeType() == scopeType && java.util.Objects.equals(t.getScopeId(), scopeId))
                 .orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
 
-        // (2.5) マイルストーンロック中 TODO への handoff は拒否（F02.7）
+        // (3) マイルストーンロック中 TODO への handoff は拒否（F02.7）
         // Handoff はステータス・担当者変更を伴うため、ロック中の TODO は 423 Locked で拒否する。
         todoService.assertNotMilestoneLocked(todo);
 
-        // (3) 操作者がスコープのメンバーか
-        String scopeKey = mapScopeTypeKey(scopeType);
-        if (!scopeContentAccessGate.canAccessScopeContent(actorId, scopeId, scopeKey)) {
-            throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
-        }
-
-        // (4) 全宛先ユーザーがスコープのメンバーか（自己 handoff も許可）
+        // (4) 全宛先が担当者に指定できる人か（作成・担当者の追加と同じ照合。自己 handoff も許可）
+        todoAccessGuard.requireAssignable(scopeType, scopeId, request.getToUserIds(),
+                TodoErrorCode.HANDOFF_RECIPIENT_NOT_MEMBER);
         List<Long> toUserIds = new ArrayList<>(new java.util.LinkedHashSet<>(request.getToUserIds()));
-        if (toUserIds.contains(null)) {
-            throw new BusinessException(TodoErrorCode.HANDOFF_RECIPIENT_NOT_MEMBER);
-        }
-        if (scopeType == TodoScopeType.TEAM) {
-            // チームは宛先の在籍・ロールと公開範囲を一括で判定する（宛先数に比例して問い合わせを増やさない）
-            if (!scopeContentAccessGate.filterAccessibleUserIdsInTeam(scopeId, toUserIds).containsAll(toUserIds)) {
-                throw new BusinessException(TodoErrorCode.HANDOFF_RECIPIENT_NOT_MEMBER);
-            }
-        } else {
-            for (Long uid : toUserIds) {
-                // 宛先（本人以外）の資格判定なので SYSTEM_ADMIN の上限免除をしない区分 (b)（CMP-261124-0159 PR-SA）
-                if (!scopeContentAccessGate.canAccessScopeContentWithoutExemption(uid, scopeId, scopeKey)) {
-                    throw new BusinessException(TodoErrorCode.HANDOFF_RECIPIENT_NOT_MEMBER);
-                }
-            }
-        }
 
         // (5) ラベル検証（存在 + スコープ一致 / SYSTEM 可）
         TodoStatusLabelEntity label = labelService.findActiveById(request.getStatusLabelId());
@@ -218,17 +200,9 @@ public class TodoHandoffService {
             throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
         }
 
-        TodoEntity todo = todoRepository.findByIdAndDeletedAtIsNull(todoId)
-                .filter(t -> t.getScopeType() == scopeType && java.util.Objects.equals(t.getScopeId(), scopeId))
-                .orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
+        todoAccessGuard.authorize(TodoAction.VIEW, todoId, TodoEntry.of(scopeType, scopeId), actorId);
 
-        // メンバーシップ確認
-        String scopeKey = mapScopeTypeKey(scopeType);
-        if (!scopeContentAccessGate.canAccessScopeContent(actorId, scopeId, scopeKey)) {
-            throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
-        }
-
-        List<TodoHandoffEntity> rows = handoffRepository.findByTodoIdOrderByCreatedAtDesc(todo.getId());
+        List<TodoHandoffEntity> rows = handoffRepository.findByTodoIdOrderByCreatedAtDesc(todoId);
 
         // ラベルを一括取得（N+1 対策）
         Set<Long> labelIds = new HashSet<>();
@@ -323,14 +297,6 @@ public class TodoHandoffService {
             case COMPLETED -> TodoStatus.COMPLETED;
             // F02.3.1 後続 C-2: 静かな OPEN フォールバックを排除し、enum 拡張時に必ず気付く
             // ようにコンパイラの網羅性チェックに頼る（switch expression なので default 不要）。
-        };
-    }
-
-    private String mapScopeTypeKey(TodoScopeType scopeType) {
-        return switch (scopeType) {
-            case TEAM -> "TEAM";
-            case ORGANIZATION -> "ORGANIZATION";
-            default -> "PERSONAL"; // ここには来ない（PERSONAL は事前に弾く）
         };
     }
 

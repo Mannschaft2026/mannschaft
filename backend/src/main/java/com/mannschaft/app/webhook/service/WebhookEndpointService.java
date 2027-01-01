@@ -4,12 +4,14 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.webhook.WebhookDeliveryFormat;
 import com.mannschaft.app.webhook.WebhookErrorCode;
 import com.mannschaft.app.webhook.WebhookEventType;
 import com.mannschaft.app.webhook.entity.WebhookEndpointEntity;
 import com.mannschaft.app.webhook.entity.WebhookEventSubscriptionEntity;
 import com.mannschaft.app.webhook.repository.WebhookDeliveryLogRepository;
 import com.mannschaft.app.webhook.repository.WebhookDeliveryLogRepository.EndpointLastDelivery;
+import com.mannschaft.app.webhook.repository.WebhookDeliveryQueueRepository;
 import com.mannschaft.app.webhook.repository.WebhookEndpointRepository;
 import com.mannschaft.app.webhook.repository.WebhookEndpointRepository.EndpointTarget;
 import com.mannschaft.app.webhook.repository.WebhookEventSubscriptionRepository;
@@ -56,6 +58,7 @@ public class WebhookEndpointService {
     private final WebhookEndpointRepository endpointRepository;
     private final WebhookEventSubscriptionRepository subscriptionRepository;
     private final WebhookDeliveryLogRepository deliveryLogRepository;
+    private final WebhookDeliveryQueueRepository deliveryQueueRepository;
     private final SsrfGuard ssrfGuard;
     private final AccessControlService accessControlService;
     private final WebhookScopeLockRepository scopeLockRepository;
@@ -65,7 +68,7 @@ public class WebhookEndpointService {
     // ========================================
 
     /**
-     * Webhookエンドポイント作成リクエストDTO。
+     * Webhookエンドポイント作成リクエストDTO。deliveryFormat を省略すると GENERIC になる。
      */
     public record CreateWebhookEndpointRequest(
             String scopeType,
@@ -75,7 +78,8 @@ public class WebhookEndpointService {
             @Size(max = WebhookInputLimits.URL_MAX) String url,
             String description,
             @Min(1000) @Max(30000) Integer timeoutMs,
-            List<String> eventTypes
+            List<String> eventTypes,
+            WebhookDeliveryFormat deliveryFormat
     ) {}
 
     /**
@@ -89,7 +93,8 @@ public class WebhookEndpointService {
             String description,
             @Min(1000) @Max(30000) Integer timeoutMs,
             Boolean isActive,
-            List<String> eventTypes
+            List<String> eventTypes,
+            WebhookDeliveryFormat deliveryFormat
     ) {}
 
     /**
@@ -98,6 +103,7 @@ public class WebhookEndpointService {
      * @param lastDeliveredAt 最新の配信ログの作成日時（成否は問わない）。配信ログが無ければ null
      * @param failureCount    連続失敗回数
      * @param autoDisabledAt  失敗の連続で自動停止した日時。自動停止していなければ null
+     * @param deliveryFormat  本文の形式
      */
     public record WebhookEndpointResponse(
             Long id,
@@ -112,6 +118,7 @@ public class WebhookEndpointService {
             Instant lastDeliveredAt,
             int failureCount,
             Instant autoDisabledAt,
+            WebhookDeliveryFormat deliveryFormat,
             LocalDateTime createdAt
     ) {}
 
@@ -128,6 +135,7 @@ public class WebhookEndpointService {
             String description,
             int timeoutMs,
             List<String> eventTypes,
+            WebhookDeliveryFormat deliveryFormat,
             LocalDateTime createdAt,
             String signingSecret
     ) {}
@@ -152,8 +160,9 @@ public class WebhookEndpointService {
     @PlaintextSecretRequired(reason = "送信 Webhook の HMAC 署名に平文の鍵が要るため。暗号化保管の棚卸しは別 CMP で扱う")
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ApiResponse<WebhookEndpointCreatedResponse> createEndpoint(Long createdBy, CreateWebhookEndpointRequest req) {
-        // 認可: 作成先スコープの ADMIN/DEPUTY_ADMIN のみ作成可能
-        accessControlService.checkAdminOrAbove(createdBy, req.scopeId(), req.scopeType());
+        // 認可: 作成先スコープの ADMIN 本人のみ作成可能
+        WebhookScopeTypes.requireValidInput(req.scopeType(), req.scopeId());
+        accessControlService.checkScopeAdminOnly(createdBy, req.scopeId(), req.scopeType());
 
         List<String> eventTypes = req.eventTypes() != null
                 ? selectableEventTypes(req.scopeType(), req.eventTypes(), Set.of()) : List.of();
@@ -185,6 +194,7 @@ public class WebhookEndpointService {
                 .url(req.url())
                 .signingSecret(signingSecret)
                 .timeoutMs(req.timeoutMs() != null ? req.timeoutMs() : 10000)
+                .deliveryFormat(req.deliveryFormat() != null ? req.deliveryFormat() : WebhookDeliveryFormat.GENERIC)
                 .createdBy(createdBy)
                 .build();
 
@@ -211,7 +221,8 @@ public class WebhookEndpointService {
     public ApiResponse<WebhookEndpointResponse> getEndpoint(Long actorUserId, Long id) {
         // ★BOLA対策: pathのidから対象entityを先にfetchし、entity由来のscopeで認可する
         WebhookEndpointEntity entity = findEndpointOrThrow(id);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getScopeId(), entity.getScopeType());
+        WebhookScopeTypes.requireValidStored(entity.getScopeType());
+        accessControlService.checkScopeAdminOnly(actorUserId, entity.getScopeId(), entity.getScopeType());
 
         return ApiResponse.of(toResponses(List.of(entity)).getFirst());
     }
@@ -225,11 +236,15 @@ public class WebhookEndpointService {
      * @return エンドポイント一覧
      */
     public ApiResponse<List<WebhookEndpointResponse>> listEndpoints(Long actorUserId, String scopeType, Long scopeId) {
-        // 認可: 一覧取得先スコープの ADMIN/DEPUTY_ADMIN のみ閲覧可能（クエリ引数のscopeがそのまま照会対象）
-        accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType);
+        // 認可: 一覧取得先スコープの ADMIN 本人のみ閲覧可能（クエリ引数のscopeがそのまま照会対象）
+        WebhookScopeTypes.requireValidInput(scopeType);
+        accessControlService.checkScopeAdminOnly(actorUserId, scopeId, scopeType);
 
         List<WebhookEndpointEntity> entities =
-                endpointRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNullOrderById(scopeType, scopeId);
+                endpointRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNullOrderById(scopeType, scopeId).stream()
+                        // DB の照合は完全一致でないので、保存済みの表記の違う行を除く
+                        .filter(e -> scopeType.equals(e.getScopeType()))
+                        .toList();
         return ApiResponse.of(toResponses(entities));
     }
 
@@ -240,6 +255,8 @@ public class WebhookEndpointService {
      *   <li>eventTypesが渡された場合は購読を差分更新（空配列は全解除、nullは変更なし）。
      *       既に購読している廃止種別が送り返されたら、エラーにせず購読から外す</li>
      *   <li>isActive=true は無効な宛先を再開し、失敗回数と自動停止の日時を消す</li>
+     *   <li>isActive=false は有効な宛先を一時停止し、送信待ちの配信を送らずに FAILED にする（自動停止の日時は付けない）</li>
+     *   <li>deliveryFormat の変更は、変更後に送るすべての配信（変更前の出来事の再送も含む）に効く</li>
      * </ul>
      *
      * @param actorUserId 操作者ユーザーID（認可検証用）
@@ -252,7 +269,8 @@ public class WebhookEndpointService {
     public ApiResponse<WebhookEndpointResponse> updateEndpoint(Long actorUserId, Long id, UpdateWebhookEndpointRequest req) {
         // ★BOLA対策: pathのidから対象を先に引き、対象由来のscopeで認可する
         EndpointTarget target = findTargetOrThrow(id);
-        accessControlService.checkAdminOrAbove(actorUserId, target.getScopeId(), target.getScopeType());
+        WebhookScopeTypes.requireValidStored(target.getScopeType());
+        accessControlService.checkScopeAdminOnly(actorUserId, target.getScopeId(), target.getScopeType());
 
         // URL変更時はSSRFガードで再検証（名前解決を待つ間に行ロックを持たないよう、ロックより先に行う）
         if (req.url() != null && !req.url().equals(target.getUrl())) {
@@ -269,14 +287,18 @@ public class WebhookEndpointService {
         entity.applyUpdate(
                 req.name() != null ? req.name() : entity.getName(),
                 req.url() != null ? req.url() : entity.getUrl(),
-                req.timeoutMs() != null ? req.timeoutMs() : entity.getTimeoutMs()
+                req.timeoutMs() != null ? req.timeoutMs() : entity.getTimeoutMs(),
+                req.deliveryFormat() != null ? req.deliveryFormat() : entity.getDeliveryFormat()
         );
-        if (req.isActive() != null) {
+        if (req.isActive() != null && req.isActive() != entity.isActive()) {
             if (req.isActive()) {
                 entity.activate();
             } else {
                 entity.deactivate();
             }
+            // 止める前の分を、再開した後に送らない。停止と入れ違いに記録された行があるので、再開のときにも行う。
+            // ロックの順は「宛先 → 配信ログ」（WebhookDeliveryStore と同じ）
+            deliveryQueueRepository.discardWaiting(id, WebhookDeliveryFailure.ENDPOINT_STOPPED.name(), Instant.now());
         }
 
         log.info("Webhookエンドポイント更新: id={}", id);
@@ -293,7 +315,8 @@ public class WebhookEndpointService {
     public void deleteEndpoint(Long actorUserId, Long id) {
         // ★BOLA対策: pathのidから対象を先に引き、対象由来のscopeで認可する
         EndpointTarget target = findTargetOrThrow(id);
-        accessControlService.checkAdminOrAbove(actorUserId, target.getScopeId(), target.getScopeType());
+        WebhookScopeTypes.requireValidStored(target.getScopeType());
+        accessControlService.checkScopeAdminOnly(actorUserId, target.getScopeId(), target.getScopeType());
 
         lockEndpointOrThrow(id).softDelete();
         log.info("Webhookエンドポイント論理削除: id={}", id);
@@ -429,6 +452,7 @@ public class WebhookEndpointService {
                 lastDeliveredAt,
                 e.getConsecutiveFailureCount(),
                 e.getAutoDisabledAt(),
+                e.getDeliveryFormat(),
                 e.getCreatedAt()
         );
     }
@@ -447,6 +471,7 @@ public class WebhookEndpointService {
                 null,
                 e.getTimeoutMs(),
                 eventTypes,
+                e.getDeliveryFormat(),
                 e.getCreatedAt(),
                 signingSecret
         );

@@ -20,6 +20,7 @@ import com.mannschaft.app.service.dto.ServiceRecordResponse;
 import com.mannschaft.app.service.dto.UpdateServiceRecordRequest;
 import com.mannschaft.app.service.dto.UploadUrlRequest;
 import com.mannschaft.app.service.dto.UploadUrlResponse;
+import com.mannschaft.app.service.service.MyServiceRecordQueryService;
 import com.mannschaft.app.service.service.ServiceRecordExportService;
 import com.mannschaft.app.service.service.ServiceRecordMemberNameResolver;
 import com.mannschaft.app.service.service.ServiceRecordService;
@@ -28,6 +29,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -64,6 +67,7 @@ public class ServiceRecordController {
     private final ServiceRecordService recordService;
     private final ServiceRecordExportService exportService;
     private final ServiceRecordMemberNameResolver memberNameResolver;
+    private final MyServiceRecordQueryService myRecordQueryService;
 
 
     // ==================== 1. サービス記録一覧 ====================
@@ -249,6 +253,9 @@ public class ServiceRecordController {
 
     /**
      * 特定メンバーの履歴サマリー統計を取得する。
+     *
+     * <p>{@code months} は 1〜24。Service は月数の分だけ月別の入れ物を作るため、上限が無いと
+     * 巨大な値でメモリを使い切れる。範囲外は 400。</p>
      */
     @GetMapping("/teams/{teamId}/members/{userId}/service-history/summary")
     @Operation(summary = "メンバー履歴サマリー")
@@ -256,7 +263,7 @@ public class ServiceRecordController {
     public ResponseEntity<ApiResponse<ServiceHistorySummaryResponse>> getMemberSummary(
             @PathVariable Long teamId,
             @PathVariable Long userId,
-            @RequestParam(defaultValue = "6") int months) {
+            @RequestParam(defaultValue = "6") @Min(1) @Max(24) int months) {
         ServiceHistorySummaryResponse response = recordService.getMemberSummary(
                 teamId, userId, SecurityUtils.getCurrentUserId(), months);
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -270,11 +277,11 @@ public class ServiceRecordController {
      * <p><b>認可（{@link AuthorizedInService} 付与の根拠・認可根治戦役 Wave7 監査済）</b>:
      * 本 EP はリクエストボディを持たず、対象ユーザーはリクエストから受け取らない。
      * サーバ側で確定した {@link com.mannschaft.app.common.SecurityUtils#getCurrentUserId()} を
-     * {@code ServiceRecordService#getMyRecords} 経由で
+     * {@code MyServiceRecordQueryService#getMyRecords} 経由で
      * {@code ServiceRecordRepository#findMyRecords} の検索条件（{@code r.memberUserId = :userId}）に
      * 固定して渡すため、他人のサービス記録は構造上取得できない自己スコープ EP である。
      * クエリパラメータ {@code teamId} は「ダッシュボード共有が有効なチームに絞る」ための任意フィルタに
-     * すぎず、{@code memberUserId} の固定条件を回避する経路にはならない。未ログインは
+     * すぎず（省略時は今在籍しているチームの全部が対象）、{@code memberUserId} の固定条件を回避する経路にはならない。未ログインは
      * {@code SecurityUtils.getCurrentUserId()} が 401 を投げる。
      * データ依存でない構造的な自己スコープ認可のため白名簿クラス呼び出しを持たず、
      * 本マーカーで監査済であることを明示する。</p>
@@ -287,7 +294,7 @@ public class ServiceRecordController {
             @RequestParam(required = false) Long teamId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        Page<ServiceRecordResponse> result = memberNameResolver.withMemberNames(recordService.getMyRecords(
+        Page<ServiceRecordResponse> result = memberNameResolver.withMemberNames(myRecordQueryService.getMyRecords(
                 SecurityUtils.getCurrentUserId(), teamId, PageRequest.of(page, size)));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { FetchError } from 'ofetch'
 import type { PublicFaqItem } from '~/types/faq'
 import type { PublicActivitySummaryResponse } from '~/types/activity'
@@ -33,7 +34,7 @@ definePageMeta({
 })
 
 const route = useRoute()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const {
   fetchPublicOrganization,
   fetchPublicOrganizationPosts,
@@ -480,8 +481,8 @@ watch(activeTab, (tab) => {
               >
                 <h3 class="mb-1 text-base font-semibold">{{ event.title }}</h3>
                 <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-surface-500">
-                  <span>{{ event.startDate }}</span>
-                  <span v-if="event.endDate">〜 {{ event.endDate }}</span>
+                  <span>{{ formatNumericLocalDate(event.startDate, locale) }}</span>
+                  <span v-if="event.endDate">〜 {{ formatNumericLocalDate(event.endDate, locale) }}</span>
                   <span v-if="event.location">{{ event.location }}</span>
                 </div>
                 <p v-if="event.description" class="mt-2 text-sm">{{ event.description }}</p>
@@ -537,7 +538,7 @@ watch(activeTab, (tab) => {
               >
                 <h3 class="mb-1 text-base font-semibold">{{ activity.title }}</h3>
                 <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-surface-500">
-                  <span>{{ activity.activityDate }}</span>
+                  <span>{{ formatNumericLocalDate(activity.activityDate, locale) }}</span>
                 </div>
                 <p v-if="activity.description" class="mt-2 line-clamp-2 text-sm text-surface-600 dark:text-surface-300">
                   {{ activity.description }}

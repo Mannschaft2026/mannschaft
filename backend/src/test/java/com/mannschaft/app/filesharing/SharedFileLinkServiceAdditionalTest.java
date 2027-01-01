@@ -178,6 +178,12 @@ class SharedFileLinkServiceAdditionalTest {
     @DisplayName("deleteLink")
     class DeleteLink {
 
+        private void deleteInRequest() {
+            try (var ignored = com.mannschaft.app.filesharing.service.SharedFileLinkParentGuard.bind(FILE_ID, LINK_ID)) {
+                service.deleteLink(LINK_ID);
+            }
+        }
+
         @Test
         @DisplayName("正常系: リンクが削除される")
         void リンク削除_正常() {
@@ -187,7 +193,7 @@ class SharedFileLinkServiceAdditionalTest {
             given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(teamFile()));
             given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.of(teamFolder()));
 
-            service.deleteLink(LINK_ID);
+            deleteInRequest();
 
             verify(linkRepository).delete(entity);
         }
@@ -200,7 +206,7 @@ class SharedFileLinkServiceAdditionalTest {
             given(linkRepository.findById(LINK_ID)).willReturn(Optional.of(entity));
             given(fileRepository.findById(FILE_ID)).willReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.deleteLink(LINK_ID))
+            assertThatThrownBy(this::deleteInRequest)
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(FileSharingErrorCode.LINK_NOT_FOUND));
@@ -216,7 +222,7 @@ class SharedFileLinkServiceAdditionalTest {
             given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(teamFile()));
             given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.deleteLink(LINK_ID))
+            assertThatThrownBy(this::deleteInRequest)
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(FileSharingErrorCode.LINK_NOT_FOUND));
@@ -241,7 +247,7 @@ class SharedFileLinkServiceAdditionalTest {
         void リンク削除_不在_例外() {
             given(linkRepository.findById(LINK_ID)).willReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.deleteLink(LINK_ID))
+            assertThatThrownBy(this::deleteInRequest)
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(FileSharingErrorCode.LINK_NOT_FOUND));

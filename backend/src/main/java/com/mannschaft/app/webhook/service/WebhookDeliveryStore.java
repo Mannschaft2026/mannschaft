@@ -102,7 +102,7 @@ public class WebhookDeliveryStore {
             row.claim(token, now);
             return new ClaimStep(new ClaimedWebhookDelivery(row.getId(), token, row.getEventId(), row.getEventType(),
                     row.getRequestPayload(), endpoint.getId(), endpoint.getScopeType(), endpoint.getScopeId(),
-                    endpoint.getUrl(), endpoint.getSigningSecret(), endpoint.getTimeoutMs()));
+                    endpoint.getUrl(), endpoint.getSigningSecret(), endpoint.getTimeoutMs(), endpoint.getDeliveryFormat()));
         });
     }
 

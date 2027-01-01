@@ -186,7 +186,7 @@ describe.each(locales)('TODO（%s）', (locale) => {
 
   it('一覧の列見出し・絞り込み・優先度', async () => {
     api.listTodos!.mockResolvedValue({ data: [...PRIORITIES, 'NEW_CODE'].map((priority, i) => my(i + 1, { priority, schedule: { dueDate: '2026-12-26' } })), meta: { total: 5 } })
-    const { wrapper } = await render(TodoListTable, locale, { ...SCOPE, canEdit: true, canDelete: true })
+    const { wrapper } = await render(TodoListTable, locale, { ...SCOPE, isAdminOrDeputy: true, canDelete: true })
     expect(attr(wrapper, 'column')).toEqual([...['title', 'status', 'priority', 'dueDate'].map(k => c(`todo.field.${k}`)), p('actions')])
     expect(options(wrapper, 0)).toEqual([[p('filter_all'), ''], ...STATUSES.map(v => [p(`status.${v}`), v])])
     expect(options(wrapper, 1)).toEqual([[p('filter_all_priority'), ''], ...priorities])
@@ -196,7 +196,7 @@ describe.each(locales)('TODO（%s）', (locale) => {
 
   it('一覧の状態変更と一括変更の通知', async () => {
     api.listTodos!.mockResolvedValue({ data: [my(1)], meta: { total: 1 } })
-    const { wrapper } = await render(TodoListTable, locale, { ...SCOPE, canEdit: true, canDelete: true })
+    const { wrapper } = await render(TodoListTable, locale, { ...SCOPE, isAdminOrDeputy: true, canDelete: true })
     const table = wrapper.vm as unknown as { changeStatus: (id: number, s: string) => Promise<void> }
     await table.changeStatus(1, 'COMPLETED')
     expect(last('success')).toBe(p('notice.status_changed'))
@@ -366,7 +366,7 @@ describe.each(locales)('TODO（%s）', (locale) => {
 })
 
 it('表示中に言語を切り替えると、選択肢と区分名も変わる', async () => {
-  const table = await render(TodoListTable, 'ja', { ...SCOPE, canEdit: true, canDelete: true })
+  const table = await render(TodoListTable, 'ja', { ...SCOPE, isAdminOrDeputy: true, canDelete: true })
   const form = await render(TodoForm, 'ja', { ...SCOPE, visible: true })
   const mine = await render(MyTodos, 'ja')
   for (const { i18n } of [table, form, mine]) (i18n.global.locale as unknown as Ref<string>).value = 'de'

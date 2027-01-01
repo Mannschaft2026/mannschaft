@@ -39,6 +39,7 @@
     },
     "detail": {
       "members": "メンバー",
+      "members_with_count": "メンバー（{count}）",
       "members_load_failed": "メンバー一覧を取得できませんでした。",
       "invite": "メンバーを招集する",
       "distributions": "伝達履歴",
@@ -46,6 +47,7 @@
       "close": "活動を終了する",
       "archive": "アーカイブする",
       "leave": "委員会を離脱する",
+      "leave_confirm": "委員会を離脱しますか？",
       "remove_member": "メンバーを解任する",
       "remove_member_confirm": "{name} を解任しますか？",
       "edit": "委員会の情報を編集する",
@@ -100,7 +102,7 @@
       "send": "招集状を送る",
       "cancel": "招集を取り下げる",
       "proposed_role": "招集ロール",
-      "invitee": "招集対象"
+      "invitee_ids": "招集対象（ユーザーID、カンマ区切り）"
     },
     "create_dialog": {
       "title": "委員会を設立する",

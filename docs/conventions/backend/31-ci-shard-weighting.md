@@ -147,6 +147,15 @@ Gradleのreturn値だけでなく実際のstep outcomeも記録し、EXIT trap�
 採取欠損をgreenや高速化の証拠にせず、各 workflow の採択済み cap（PR Check は step 95/110 分・job 110/120 分。nightly は step 105・job 120、deploy は step 85/105・job 100/120）・全テスト集合・必須集約gateを維持する（shard 数は 2026-11-18 に 6 から 8 へ変更した）。
 MFAの固定prefix数値ログとMFA/billingのcase窓のみ追加採取し、テスト出力全量や秘密値は収録しない。
 
+`--finalize` は class-progress.log を (task, class) で突き合わせ、終わっていないクラスの候補を `::warning title=ci-open-classes::` の1行に要約する
+（CMP-261014-1428。処理は `backend/scripts/ci_open_classes.py`）。本文は `open=<n>` と、開始の古い順の `<task> <FQCN>` を最大20件、残りは「他 N 件」で、4,096 文字以内
+（runner が切り詰める長さ）。名前は全体が `[A-Za-z0-9_.$:-]` だけの場合に表示し、ほかは件数にだけ数える。あわせて
+`[ci-open-classes] observed=<開始件数> open=<n> hidden=<n> inconsistent=<n>` を出す（要約に失敗した場合は `[ci-open-classes] error=1` だけ）。
+`result.json`・診断ファイル・終了コードは変えない。要約が出るのは **finalize が実行され、class-progress.log を読めた場合**に限る。
+テスト step 単独の timeout は job が続けば finalize が走るが、job timeout・手動や concurrency の cancel・runner の喪失では回収を保証しない。
+通常 CI（backend-ci.yml。step 95/110 分・job 110/120 分）と nightly full（backend-nightly-full.yml。step 105 分・job 120 分）の両方に効く。
+未終了クラスは候補であり、並列実行では実際の停止箇所を特定しない。スレッドダンプの採取と並列下の停止検知は別の行で扱う。
+
 ### 重み表の再生成タイミング
 
 - テストクラス数が大幅に増減した（数十クラス規模の追加/削除）とき。

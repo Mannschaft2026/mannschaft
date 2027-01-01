@@ -12,6 +12,7 @@ import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.RecruitmentVisibility;
 import com.mannschaft.app.recruitment.dto.RecruitmentListingResponse;
 import com.mannschaft.app.recruitment.service.RecruitmentListingService.ListingAccessScope;
+import com.mannschaft.app.recruitment.service.RecruitmentListingService.ListingReadScope;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -85,7 +86,7 @@ class RecruitmentListingFacadeZc1DraftViewerTest {
                 .willAnswer(inv -> TEAM_MEMBER.equals(inv.getArgument(0)));
         given(scopeContentAccessGate.canAccessScopeContent(any(), anyLong(), anyString()))
                 .willAnswer(inv -> TEAM_MEMBER.equals(inv.getArgument(0)));
-        given(listingService.findAuthorizedDraftListing(LISTING_ID))
+        given(listingService.findAuthorizedListing(org.mockito.ArgumentMatchers.eq(LISTING_ID), any()))
                 .willReturn(Optional.of(mock(RecruitmentListingResponse.class)));
     }
 
@@ -103,9 +104,9 @@ class RecruitmentListingFacadeZc1DraftViewerTest {
     @Test
     @DisplayName("A(requireDraftViewer・PERSONAL): 他人の個人の下書き募集は、運営アカウントに不在と同一の 404 R001（部外者と同じ）")
     void personalDraft_platformIsConcealed() {
-        given(listingService.resolveListingScope(LISTING_ID)).willReturn(new ListingAccessScope(
+        given(listingService.resolveListingReadScope(LISTING_ID)).willReturn(new ListingReadScope(new ListingAccessScope(
                 RecruitmentScopeType.PERSONAL, PERSONAL_OWNER, PERSONAL_OWNER,
-                RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY));
+                RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY), null, null));
 
         assertThat(outcome(() -> facade.getListing(LISTING_ID, OUTSIDER))).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
         assertThat(outcome(() -> facade.getListing(LISTING_ID, PLATFORM)))
@@ -117,9 +118,9 @@ class RecruitmentListingFacadeZc1DraftViewerTest {
     @Test
     @DisplayName("A(requireDraftViewer・TEAM): チームの下書き募集は、所属の無い運営アカウントに 404 R001（部外者と同じ）。在籍メンバーは従来どおり 403 R020")
     void teamDraft_platformIsConcealed() {
-        given(listingService.resolveListingScope(LISTING_ID)).willReturn(new ListingAccessScope(
+        given(listingService.resolveListingReadScope(LISTING_ID)).willReturn(new ListingReadScope(new ListingAccessScope(
                 RecruitmentScopeType.TEAM, TEAM_ID, CREATOR,
-                RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY));
+                RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY), null, null));
 
         assertThat(outcome(() -> facade.getListing(LISTING_ID, OUTSIDER))).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
         assertThat(outcome(() -> facade.getListing(LISTING_ID, PLATFORM)))

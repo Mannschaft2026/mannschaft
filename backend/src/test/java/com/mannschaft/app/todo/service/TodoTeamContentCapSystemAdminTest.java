@@ -1,5 +1,8 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.todo.repository.TodoAssigneeRepository;
+import com.mannschaft.app.todo.TodoScopeType;
+import com.mannschaft.app.todo.policy.TodoAccessPolicy;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.MembersOnlyTeamQuery;
 import com.mannschaft.app.common.ScopeContentAccessGate;
@@ -49,7 +52,7 @@ class TodoTeamContentCapSystemAdminTest {
     void 離脱したSYSTEM_ADMINの担当TODOは除く() {
         // 表示候補の行（TODO 90）の所属チームを同じ行の ID で引く投影
         TypedQuery<Object[]> rowQuery = mock(TypedQuery.class, RETURNS_SELF);
-        given(rowQuery.getResultList()).willReturn(List.<Object[]>of(new Object[]{90L, TEAM_ID}));
+        given(rowQuery.getResultList()).willReturn(List.<Object[]>of(new Object[]{90L, TodoScopeType.TEAM, TEAM_ID}));
         given(entityManager.createQuery(anyString(), eq(Object[].class))).willReturn(rowQuery);
         given(membersOnlyTeamQuery.findMembersOnlyTeamIds(anyCollection())).willReturn(Set.of(TEAM_ID));
         // 離脱済み（在籍なし）・SYSTEM_ADMIN
@@ -58,8 +61,9 @@ class TodoTeamContentCapSystemAdminTest {
         given(accessControlService.isRegularMemberOrAbove(any(), any(), any())).willReturn(false);
 
         TodoTeamContentCapQueryService service = new TodoTeamContentCapQueryService(entityManager,
-                new ScopeContentAccessGate(accessControlService, membersOnlyTeamQuery));
-        Set<Long> excluded = service.findTodoIdsBeyondTeamContentCap(USER, List.of(90L));
+                new TodoAccessPolicy(new ScopeContentAccessGate(accessControlService, membersOnlyTeamQuery),
+                        mock(TodoAssigneeRepository.class)));
+        Set<Long> excluded = service.findHiddenTodoIds(USER, List.of(90L));
 
         // 区分 (b): 担当行は現在の在籍を保証しないため、SYSTEM_ADMIN でも免除せず除外する
         assertThat(excluded).containsExactly(90L);

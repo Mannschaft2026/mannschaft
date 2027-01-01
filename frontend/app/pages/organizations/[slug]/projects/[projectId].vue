@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import { parseApiError } from '~/utils/apiError'
 import { normalizeProjectDetail, toProgressPercent } from '~/utils/projectDetail'
 import type {
@@ -7,7 +8,6 @@ import type {
   MilestoneResponse,
   CreateMilestoneRequest,
 } from '~/types/project'
-import type { TodoResponse } from '~/types/todo'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -18,12 +18,18 @@ const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgSl
 const projectApi = useProjectApi()
 const notification = useNotification()
 const { error: showError } = notification
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const confirmDialog = useConfirm()
 
 const project = ref<ProjectResponse | null>(null)
 const milestones = ref<MilestoneResponse[]>([])
-const todos = ref<TodoResponse[]>([])
+const {
+  todos,
+  loading: todosLoading,
+  error: todosError,
+  denied: todosDenied,
+  load: loadTodos,
+} = useProjectRelatedTodos(() => projectApi.getOrgProjectTodos(orgSlug, projectId))
 const loading = ref(true)
 const showEditDialog = ref(false)
 const showMilestoneDialog = ref(false)
@@ -47,14 +53,13 @@ const milestoneForm = reactive<CreateMilestoneRequest>({
 async function load() {
   loading.value = true
   try {
-    const [pRes, mRes, tRes] = await Promise.all([
+    const [pRes, mRes] = await Promise.all([
       projectApi.getOrgProject(orgSlug, projectId),
       projectApi.listOrgMilestones(orgSlug, projectId),
-      projectApi.getOrgProjectTodos(orgSlug, projectId),
+      loadTodos(),
     ])
     project.value = normalizeProjectDetail(pRes.data)
     milestones.value = mRes.data
-    todos.value = tRes.data ?? []
   } catch {
     showError(t('project.error.fetch_failed'))
   } finally {
@@ -221,7 +226,7 @@ onMounted(async () => {
               class="text-2xl font-bold"
               :class="(project.daysRemaining ?? 0) < 0 ? 'text-red-500' : ''"
             >
-              {{ project.dueDate ?? $t('project.stats.no_due_date') }}
+              {{ formatNumericLocalDate(project.dueDate, locale) || $t('project.stats.no_due_date') }}
             </p>
           </div>
         </div>
@@ -246,21 +251,14 @@ onMounted(async () => {
         @todos-reordered="load"
       />
 
-      <div>
-        <h2 class="mb-2 text-lg font-semibold">{{ $t('project.related_tasks') }}</h2>
-        <div v-if="todos.length === 0" class="py-4 text-center text-surface-400">
-          {{ $t('project.no_related_tasks') }}
-        </div>
-        <div v-else class="flex flex-col gap-1">
-          <div
-            v-for="(todo, idx) in todos"
-            :key="idx"
-            class="rounded-lg border border-surface-100 p-3 dark:border-surface-600"
-          >
-            <pre class="text-sm">{{ JSON.stringify(todo, null, 2) }}</pre>
-          </div>
-        </div>
-      </div>
+      <ProjectRelatedTodos
+        :todos="todos"
+        :loading="todosLoading"
+        :error="todosError"
+        :denied="todosDenied"
+        :todos-path="`/organizations/${orgSlug}/todos`"
+        @retry="loadTodos"
+      />
     </div>
 
     <ProjectEditDialog

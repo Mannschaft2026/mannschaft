@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-1451",
+  "scope": "app",
+  "implementation": {
+    "pr": 6907,
+    "sha": "6c6d61e0d3c95df842f3b4a7c509935bf15a76a9"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "マイサービス履歴に、共有が有効な全所属チームの自分の確定済みの記録が、チーム名付きで新しい順に出る",
+      "tests": [
+        {
+          "name": "teamId 省略: 在籍する複数チームの本人の確定済みの記録を、チーム名付きで施術日の新しい順に 1 列で返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/MyServiceRecordsAcrossTeamsIT.java"
+        },
+        {
+          "name": "並び: 同じ施術日は id の新しい順で、ページをまたいでも重複・欠落しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/MyServiceRecordsAcrossTeamsIT.java"
+        },
+        {
+          "name": "記録ごとにチーム名・施術日・題名・メモ・カスタム項目・添付を出す",
+          "evidence": "frontend/tests/unit/pages/my/my-records.spec.ts"
+        },
+        {
+          "name": "21件目以降は「もっと見る」で続きを足す。連打しても 1 回だけ送り、重なった記録は 1 つにする",
+          "evidence": "frontend/tests/unit/pages/my/my-records.spec.ts"
+        },
+        {
+          "name": "実機: 最終版 474項目",
+          "evidence": "docs/evidence/CMP-261224-1451/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "共有が無効なチーム・脱退したチーム・削除したチームの記録は出ず、SYSTEM_ADMIN も特別扱いしない",
+      "tests": [
+        {
+          "name": "teamId 省略: 共有が無効なチーム・設定行が無いチームの記録は出さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/MyServiceRecordsAcrossTeamsIT.java"
+        },
+        {
+          "name": "teamId 省略: 脱退したチームの記録は出さない（管理者のロールだけが残っていても同じ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/MyServiceRecordsAcrossTeamsIT.java"
+        },
+        {
+          "name": "teamId 省略: 削除したチームの記録は出さない（削除しても在籍の行は残る）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/MyServiceRecordsAcrossTeamsIT.java"
+        },
+        {
+          "name": "teamId 省略: SYSTEM_ADMIN も一般と同じ。在籍チームの自分の記録だけが見え、在籍しないチームの記録は出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/MyServiceRecordsAcrossTeamsIT.java"
+        },
+        {
+          "name": "実機: 最終版 474項目",
+          "evidence": "docs/evidence/CMP-261224-1451/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "マイパフォーマンスに、全チームの自分の指標が、集計方法に合った値で出る",
+      "tests": [
+        {
+          "name": "aggregatedValue は集計方法に合った値になり、達成率の元の値と一致する。合計・最新などの既存の項目は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/MyPerformanceAggregatedValueIT.java"
+        },
+        {
+          "name": "teamId 省略: 記録があっても、削除したチームは返さない（削除しても在籍の行は残る）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/MyPerformanceAggregatedValueIT.java"
+        },
+        {
+          "name": "チームごとに見出しを出し、指標の集計済みの値と単位・最新の記録・達成率を出す",
+          "evidence": "frontend/tests/unit/pages/my/my-records.spec.ts"
+        },
+        {
+          "name": "指標名・集計方法・値・目標・達成率の順に出し、集計方法は 5 種とも言葉で示す",
+          "evidence": "frontend/tests/unit/pages/my/my-records.spec.ts"
+        },
+        {
+          "name": "実機: 最終版 474項目",
+          "evidence": "docs/evidence/CMP-261224-1451/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "0件と取得の失敗を区別し、再試行できる",
+      "tests": [
+        {
+          "name": "0件なら、共有されていない記録は出ないことを添える",
+          "evidence": "frontend/tests/unit/pages/my/my-records.spec.ts"
+        },
+        {
+          "name": "最初の取得に失敗したら空とは表示せず、再試行で表示できる",
+          "evidence": "frontend/tests/unit/pages/my/my-records.spec.ts"
+        },
+        {
+          "name": "続きの取得に失敗しても今の一覧を残し、同じページを再試行できる",
+          "evidence": "frontend/tests/unit/pages/my/my-records.spec.ts"
+        },
+        {
+          "name": "実機: 最終版 474項目",
+          "evidence": "docs/evidence/CMP-261224-1451/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "記録の一覧の SQL の本数が、件数で増えない",
+      "tests": [
+        {
+          "name": "1 件でも 6 件でも SQL の総数は同じで、値・添付・リアクションは記録ごとに正しく付く",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordListQueryCountIT.java"
+        },
+        {
+          "name": "実機: 最終版 474項目",
+          "evidence": "docs/evidence/CMP-261224-1451/real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52754094329
+    },
+    {
+      "runId": 52754094221
+    },
+    {
+      "runId": 52754094345
+    },
+    {
+      "runId": 52754094328
+    },
+    {
+      "runId": 52754094330
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1451/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1451/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1451/exploratory.md"
+    }
+  },
+  "regressions": []
+}

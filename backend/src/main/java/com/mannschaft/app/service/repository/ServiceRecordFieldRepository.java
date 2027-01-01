@@ -13,6 +13,8 @@ public interface ServiceRecordFieldRepository extends JpaRepository<ServiceRecor
 
     List<ServiceRecordFieldEntity> findByTeamIdOrderBySortOrder(Long teamId);
 
+    List<ServiceRecordFieldEntity> findByTeamIdIn(List<Long> teamIds);
+
     List<ServiceRecordFieldEntity> findByTeamIdAndIsActiveTrue(Long teamId);
 
     Optional<ServiceRecordFieldEntity> findByIdAndTeamId(Long id, Long teamId);

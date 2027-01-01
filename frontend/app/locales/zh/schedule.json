@@ -266,6 +266,7 @@
       "updateFailed": "无法更新成员日程颜色",
       "colorLabel": "{name}的日程颜色"
     },
+    "gantt_denied": "只有该团队或组织的成员才能查看其 TODO",
     "todo_load_error": {
       "summary": "TODO 加载失败",
       "detail": "无法在日历上显示 TODO。日程仍然显示。请稍后重新加载。"
