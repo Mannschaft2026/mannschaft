@@ -50,6 +50,8 @@ class PublicDtoLeakageTest {
             PublicPostDetail.class,
             PublicAuthorIdentity.class,
             PublicScopeRef.class,
+            // CMP-270101-1415: 題名・日時を追加した際に対象へ加えた
+            PublicEventResponse.class,
             // CMP-261218-1621 AC-1: 公開コメントも作者の生 ID を返さない（mine で本人判定を返す）
             PublicPostCommentResponse.class
     );
