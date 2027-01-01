@@ -9,6 +9,7 @@ import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.recruitment.dto.CreateRecruitmentSubcategoryRequest;
 import com.mannschaft.app.recruitment.entity.RecruitmentCategoryEntity;
+import com.mannschaft.app.recruitment.entity.RecruitmentPenaltySettingEntity;
 import com.mannschaft.app.recruitment.entity.RecruitmentSubcategoryEntity;
 import com.mannschaft.app.recruitment.service.RecruitmentPenaltySettingService;
 import com.mannschaft.app.recruitment.service.RecruitmentSubcategoryService;
@@ -136,8 +137,9 @@ class RecruitmentSettingsScopeLifecycleRaceIT extends AbstractMySqlIntegrationTe
             return switch (write) {
                 case CREATE_PENALTY_SETTING -> new Fixture(type, scope, actor.getId(), slug, null, null);
                 case UPDATE_PENALTY_SETTING -> {
-                    jdbc.update("INSERT INTO recruitment_penalty_settings (scope_type, scope_id, threshold_count)"
-                            + " VALUES (?, ?, ?)", type.name(), scope, ORIGINAL_THRESHOLD);
+                    var setting = RecruitmentPenaltySettingEntity.builder().scopeType(type).scopeId(scope).build();
+                    setting.update(false, ORIGINAL_THRESHOLD, 90, 30, PenaltyApplyScope.THIS_SCOPE_ONLY, false, 7);
+                    em.persist(setting);
                     yield new Fixture(type, scope, actor.getId(), slug, null, null);
                 }
                 case CREATE_SUBCATEGORY, ARCHIVE_SUBCATEGORY -> {
