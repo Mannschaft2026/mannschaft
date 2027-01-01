@@ -15,6 +15,7 @@ import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -26,9 +27,9 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.context.transaction.AfterTransaction;
-import org.springframework.test.context.transaction.BeforeTransaction;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -211,10 +212,11 @@ class BulletinScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired private PlatformTransactionManager transactionManager;
 
-    @BeforeTransaction
-    void createCommittedParents() {
+    private void createCommittedParents() {
         // 書込み前の PRIMARY 照会でも親を参照できるよう、チーム・組織だけ先に確定する。
-        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+        var transaction = new TransactionTemplate(transactionManager);
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        transaction.executeWithoutResult(status -> {
             teamAId = insertTeam("BULAUTHZ チームA");
             teamBId = insertTeam("BULAUTHZ チームB");
             orgCId = insertOrganization("BULAUTHZ 組織C");
@@ -222,8 +224,13 @@ class BulletinScopeContractIT extends AbstractMySqlIntegrationTest {
         });
     }
 
-    @AfterTransaction
+    @AfterEach
     void deleteCommittedParents() {
+        if (TestTransaction.isActive()) {
+            TestTransaction.flagForRollback();
+            TestTransaction.end();
+        }
+        SecurityContextHolder.clearContext();
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             deleteCommittedParent("TEAM", "teams", teamAId);
             deleteCommittedParent("TEAM", "teams", teamBId);
@@ -241,6 +248,7 @@ class BulletinScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        createCommittedParents();
         // roles は Flyway 無効（test プロファイルは Entity 由来 schema）で空のため、
         // priority を含めて明示 seed する。priority が無いと hasRoleOrAbove が常に false になり
         // 正当系（スレッド作成 201）が 403 に化けて「遮断できている」と誤読される。

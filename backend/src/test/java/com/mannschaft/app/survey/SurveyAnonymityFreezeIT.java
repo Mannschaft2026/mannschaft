@@ -12,6 +12,7 @@ import com.mannschaft.app.survey.repository.SurveyRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,7 +24,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.test.context.transaction.AfterTransaction;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -78,9 +78,11 @@ class SurveyAnonymityFreezeIT extends AbstractMySqlIntegrationTest {
     @Autowired private PlatformTransactionManager transactionManager;
     private SurveyCommittedScopes scopes;
 
-    @AfterTransaction
+    @AfterEach
     void removeCommittedScopes() {
-        scopes.removeAll();
+        if (scopes != null) {
+            scopes.removeAllAfterTest();
+        }
     }
 
     @BeforeEach

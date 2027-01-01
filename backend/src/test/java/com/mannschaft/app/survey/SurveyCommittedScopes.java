@@ -4,6 +4,7 @@ import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
 import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -36,7 +37,11 @@ final class SurveyCommittedScopes {
         return id;
     }
 
-    void removeAll() {
+    void removeAllAfterTest() {
+        if (TestTransaction.isActive()) {
+            TestTransaction.flagForRollback();
+            TestTransaction.end();
+        }
         transaction.executeWithoutResult(status -> {
             for (Parent parent : parents) {
                 String table = parent.kind() == ScopeLifecycleKind.TEAM ? "teams" : "organizations";
