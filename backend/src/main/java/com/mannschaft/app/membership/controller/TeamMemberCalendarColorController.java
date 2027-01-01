@@ -38,7 +38,7 @@ public class TeamMemberCalendarColorController {
     public ResponseEntity<ApiResponse<MemberCalendarColorResponse>> override(
             @PathVariable String teamPublicId, @PathVariable Long memberUserId,
             @Valid @RequestBody UpdateMemberCalendarColorRequest request) {
-        ExpectedGeneration scope = scopeForWrite(teamPublicId);
+        ExpectedGeneration scope = scopeForWrite(teamService.resolveTeamId(teamPublicId));
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), scope.id(), scope.kind().name());
         return ResponseEntity.ok(ApiResponse.of(settingService.override(
                 scope, memberUserId, request.calendarColor())));
@@ -47,13 +47,12 @@ public class TeamMemberCalendarColorController {
     @DeleteMapping
     public ResponseEntity<ApiResponse<MemberCalendarColorResponse>> reset(
             @PathVariable String teamPublicId, @PathVariable Long memberUserId) {
-        ExpectedGeneration scope = scopeForWrite(teamPublicId);
+        ExpectedGeneration scope = scopeForWrite(teamService.resolveTeamId(teamPublicId));
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), scope.id(), scope.kind().name());
         return ResponseEntity.ok(ApiResponse.of(settingService.reset(scope, memberUserId)));
     }
 
-    private ExpectedGeneration scopeForWrite(String teamPublicId) {
-        Long id = teamService.resolveTeamId(teamPublicId);
+    private ExpectedGeneration scopeForWrite(Long id) {
         long generation = lifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, id);
         if (lifecycleQuery.readCommittedState(id).filter(state -> !state.deleted()).isEmpty()) {
             throw new BusinessException(TeamErrorCode.TEAM_001);

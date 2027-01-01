@@ -38,7 +38,7 @@ public class OrganizationMemberCalendarColorController {
     public ResponseEntity<ApiResponse<MemberCalendarColorResponse>> override(
             @PathVariable String orgPublicId, @PathVariable Long memberUserId,
             @Valid @RequestBody UpdateMemberCalendarColorRequest request) {
-        ExpectedGeneration scope = scopeForWrite(orgPublicId);
+        ExpectedGeneration scope = scopeForWrite(organizationService.resolveOrgId(orgPublicId));
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), scope.id(), scope.kind().name());
         return ResponseEntity.ok(ApiResponse.of(settingService.override(
                 scope, memberUserId, request.calendarColor())));
@@ -47,13 +47,12 @@ public class OrganizationMemberCalendarColorController {
     @DeleteMapping
     public ResponseEntity<ApiResponse<MemberCalendarColorResponse>> reset(
             @PathVariable String orgPublicId, @PathVariable Long memberUserId) {
-        ExpectedGeneration scope = scopeForWrite(orgPublicId);
+        ExpectedGeneration scope = scopeForWrite(organizationService.resolveOrgId(orgPublicId));
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), scope.id(), scope.kind().name());
         return ResponseEntity.ok(ApiResponse.of(settingService.reset(scope, memberUserId)));
     }
 
-    private ExpectedGeneration scopeForWrite(String orgPublicId) {
-        Long id = organizationService.resolveOrgId(orgPublicId);
+    private ExpectedGeneration scopeForWrite(Long id) {
         long generation = lifecycleLockService.readGeneration(ScopeLifecycleKind.ORGANIZATION, id);
         if (lifecycleQuery.readCommittedState(id).filter(state -> !state.deleted()).isEmpty()) {
             throw new BusinessException(OrgErrorCode.ORG_001);
