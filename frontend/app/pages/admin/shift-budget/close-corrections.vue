@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import { useShiftBudgetAdminAccess } from '~/composables/shift/useShiftBudgetAdminAccess'
 import { useShiftBudgetViewGuard } from '~/composables/shift/useShiftBudgetViewGuard'
 import { parseApiError } from '~/utils/apiError'
@@ -707,7 +708,7 @@ async function submit() {
           {{ t('shiftBudget.corrections.conflictRetry') }}
         </Message>
         <p v-if="dialogLine" class="text-sm text-surface-600 dark:text-surface-300">
-          {{ t('shiftBudget.uncounted.userLabel', { id: dialogLine.userId }) }} / {{ dialogLine.workDate }}
+          {{ t('shiftBudget.uncounted.userLabel', { id: dialogLine.userId }) }} / {{ formatNumericLocalDate(dialogLine.workDate, locale) }}
         </p>
         <p class="text-sm" data-testid="correction-effect">{{ t(`shiftBudget.corrections.effect.${dialog.mode}`) }}</p>
         <Message v-if="targetChanged && latestState && !submitting" severity="warn" :closable="false" data-testid="correction-latest">

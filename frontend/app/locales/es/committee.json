@@ -39,6 +39,7 @@
     },
     "detail": {
       "members": "Miembros",
+      "members_with_count": "Miembros ({count})",
       "members_load_failed": "No se pudo cargar la lista de miembros.",
       "invite": "Invitar miembros",
       "distributions": "Historial de distribución",
@@ -46,6 +47,7 @@
       "close": "Cerrar",
       "archive": "Archivar",
       "leave": "Abandonar el comité",
+      "leave_confirm": "¿Abandonar el comité?",
       "remove_member": "Remover miembro",
       "remove_member_confirm": "¿Destituir a {name} del comité?",
       "edit": "Editar los datos del comité",
@@ -100,7 +102,7 @@
       "send": "Enviar invitación",
       "cancel": "Cancelar invitación",
       "proposed_role": "Rol propuesto",
-      "invitee": "Invitado"
+      "invitee_ids": "Invitados (ID de usuario, separados por comas)"
     },
     "create_dialog": {
       "title": "Establecer un comité",

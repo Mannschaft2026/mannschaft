@@ -1,0 +1,193 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261225-1649",
+  "scope": "app",
+  "implementation": {
+    "pr": 6864,
+    "sha": "361db11f85b456bb9f845bf017a68f50edb34e5f"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "メンバー参加・メンバー退出・イベントの公開・スケジュール更新の4種類が、登録した宛先へ汎用形式と Slack 形式で届く",
+      "tests": [
+        {
+          "name": "4種類の出来事を commit すると、購読中の宛先に決まった形の本文で1件ずつ記録される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/service/WebhookDeliveryFlowIT.java"
+        },
+        {
+          "name": "SLACK の宛先へは Slack 形式を送り、署名は実際に送った本文と一致する。記録は共通形式のまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/service/WebhookDeliveryFlowIT.java"
+        },
+        {
+          "name": "${kind}: 画面から登録した宛先に4種類の出来事が届き、署名と本文が合う",
+          "evidence": "frontend/tests/e2e/real/cmp-261225-1649-webhook-delivery.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "氏名・メールアドレス・本文・金額を送らず、公開範囲を絞った出来事は送らない",
+      "tests": [
+        {
+          "name": "参加・退出は、チームや組織の名前と一覧の URL だけで、誰のことかを入れない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/service/WebhookPayloadFactoryTest.java"
+        },
+        {
+          "name": "4種類とも、項目は text だけで、名前・種類・題名・日本時間・リンク以外を含まない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/service/WebhookSlackBodyTest.java"
+        },
+        {
+          "name": "送ってはいけない出来事は、記録も送信もされない",
+          "evidence": "frontend/tests/e2e/real/cmp-261225-1649-webhook-delivery.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "失敗時に1分・5分・30分後に再送し、失敗が続く宛先を自動停止して管理者へ知らせる",
+      "tests": [
+        {
+          "name": "失敗すると1分・5分・30分後に同じ event_id と本文で送り直し、4回目で終わる。数えるのは最後の1回だけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/service/WebhookDeliveryFlowIT.java"
+        },
+        {
+          "name": "最終失敗が10回続くと止まり、待ち行は FAILED、ADMIN 宛ての通知が1件だけ登録される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/service/WebhookDeliveryFlowIT.java"
+        },
+        {
+          "name": "失敗は同じ event_id で再送され、使い切ると失敗になり、画面から再送できる",
+          "evidence": "frontend/tests/e2e/real/cmp-261225-1649-webhook-delivery.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "対応していない3種類を選べず、API でも登録できない",
+      "tests": [
+        {
+          "name": "廃止した種別・別 scope の種別・未知の種別は、作成でも更新でも400 WEBHOOK_016 で、購読は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookContractIT.java"
+        },
+        {
+          "name": "種別は4種類だけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookEventTypeTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "署名鍵を作成した直後にだけ表示し、コピーできる",
+      "tests": [
+        {
+          "name": "作成した直後に表示・コピーでき、閉じると画面から消える",
+          "evidence": "frontend/tests/unit/components/webhooks/webhook-contract.spec.ts"
+        },
+        {
+          "name": "POST /api/webhooks/endpoints: 正当ADMINは201でsigningSecretを1回だけ含む",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookAuthzContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "送信の直前にも宛先を検査する",
+      "tests": [
+        {
+          "name": "名前解決は1回だけで、検査した IP にだけ繋ぐ（検査の後に答えが変わっても影響しない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/service/WebhookHttpSenderTest.java"
+        },
+        {
+          "name": "許可できないアドレスへの送信は拒否され、記録に URL も鍵も残らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/service/WebhookDeliveryFlowIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "送信記録を30日で消す",
+      "tests": [
+        {
+          "name": "掃除は、30日を過ぎた記録を1,000件を超えても最後まで消し、新しい記録を残す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/service/WebhookDeliveryFlowIT.java"
+        },
+        {
+          "name": "30日を過ぎた記録だけを上限件数ずつ消し、30日ちょうどの記録は残す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookDeliveryPersistenceIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "テスト送信と一時停止ができる（PR② で追加した範囲）",
+      "tests": [
+        {
+          "name": "テスト送信は、停止中でもその場で1回だけ送って結果を返し、記録・失敗回数・宛先の状態を変えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/service/WebhookDeliveryFlowIT.java"
+        },
+        {
+          "name": "テスト送信は宛先ごとに1分5回まで。6回目は429 WEBHOOK_012 で、別の宛先は巻き込まない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookContractIT.java"
+        },
+        {
+          "name": "一時停止の間の出来事と送信待ちの分は、再開しても届かない",
+          "evidence": "frontend/tests/e2e/real/cmp-261225-1649-webhook-delivery.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "Webhook と API キーの管理は ADMIN 本人だけができる",
+      "tests": [
+        {
+          "name": "ロール横断（${kind}）: ADMIN 以外は画面を開けず、管理の API もすべて拒否される",
+          "evidence": "frontend/tests/e2e/real/cmp-261225-1649-webhook-delivery.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52833741619
+    },
+    {
+      "runId": 52833741644
+    },
+    {
+      "runId": 52833741693
+    },
+    {
+      "runId": 52833741735
+    },
+    {
+      "runId": 52833741634
+    },
+    {
+      "runId": 52833741771
+    },
+    {
+      "runId": 52833741621
+    },
+    {
+      "runId": 52833741678
+    },
+    {
+      "runId": 52833741645
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1649-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1649-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1649-verification.md"
+    }
+  },
+  "regressions": []
+}

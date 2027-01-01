@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { formatNumericLocalDate, spacedRangeSeparator } from '~/utils/localDate'
 import type { PaymentItemResponse, MemberPaymentResponse, PaymentItemType, PaymentSummaryResponse, PaymentMethod } from '~/types/payment'
 import type { MemberResponse } from '~/types/member'
 
 const props = defineProps<{ scopeType: 'team' | 'organization'; scopeId: string }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const {
   getPaymentItems,
   getMemberPayments,
@@ -324,10 +325,10 @@ onMounted(() => {
         <div v-if="item.meta.type === 'TERM' && item.term" class="mt-0.5 flex items-center gap-1 text-xs text-orange-600">
           <i class="pi pi-calendar" aria-hidden="true" />
           <span v-if="item.term.termStartsOn && item.term.termEndsOn">
-            {{ item.term.termStartsOn }} 〜 {{ item.term.termEndsOn }}
+            {{ formatNumericLocalDate(item.term.termStartsOn, locale) }}{{ spacedRangeSeparator(locale) }}{{ formatNumericLocalDate(item.term.termEndsOn, locale) }}
           </span>
-          <span v-else-if="item.term.termStartsOn">{{ item.term.termStartsOn }} 〜</span>
-          <span v-else-if="item.term.termEndsOn">〜 {{ item.term.termEndsOn }}</span>
+          <span v-else-if="item.term.termStartsOn">{{ formatNumericLocalDate(item.term.termStartsOn, locale) }}{{ spacedRangeSeparator(locale) }}</span>
+          <span v-else-if="item.term.termEndsOn">{{ spacedRangeSeparator(locale) }}{{ formatNumericLocalDate(item.term.termEndsOn, locale) }}</span>
         </div>
       </button>
     </div>
@@ -342,10 +343,10 @@ onMounted(() => {
             <i class="pi pi-calendar" aria-hidden="true" />
             <span class="font-medium">{{ t('payment.term.periodLabel') }}:</span>
             <span v-if="selectedItem.term.termStartsOn && selectedItem.term.termEndsOn">
-              {{ selectedItem.term.termStartsOn }} 〜 {{ selectedItem.term.termEndsOn }}
+              {{ formatNumericLocalDate(selectedItem.term.termStartsOn, locale) }}{{ spacedRangeSeparator(locale) }}{{ formatNumericLocalDate(selectedItem.term.termEndsOn, locale) }}
             </span>
-            <span v-else-if="selectedItem.term.termStartsOn">{{ selectedItem.term.termStartsOn }} 〜</span>
-            <span v-else-if="selectedItem.term.termEndsOn">〜 {{ selectedItem.term.termEndsOn }}</span>
+            <span v-else-if="selectedItem.term.termStartsOn">{{ formatNumericLocalDate(selectedItem.term.termStartsOn, locale) }}{{ spacedRangeSeparator(locale) }}</span>
+            <span v-else-if="selectedItem.term.termEndsOn">{{ spacedRangeSeparator(locale) }}{{ formatNumericLocalDate(selectedItem.term.termEndsOn, locale) }}</span>
           </div>
           <!-- F08.9 P8: 支払い状態3区分サマリー -->
           <div v-if="selectedSummaryItem" class="mt-2 flex flex-wrap items-center gap-2">

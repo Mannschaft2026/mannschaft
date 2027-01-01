@@ -196,5 +196,5 @@
       "greenEvidence": "docs/evidence/CMP-261229-0332/test-results.md"
     }
   ],
-  "note": "実装 PR #6825 は 2026-12-30T19:39:55Z にマージ（merge commit ba8b4af4c6901ca657a091b39d7d6b99033f8196）。sha と ci はマージ直前の PR head のもの。review.md・real.md・exploratory.md・test-results.md の green は main を取り込む前の head 5c0cf9462 で行い、マージされた版ではやり直していない（取り込みで PR の本体のうち ScopeContentAccessGate に main 側の変更が入った。digest 配下は差分なし）。Codex 検分は未実施（review.md）"
+  "note": "実装 PR #6825 は 2026-12-30T19:39:55Z にマージ（merge commit ba8b4af4c6901ca657a091b39d7d6b99033f8196）。sha と ci はマージ直前の PR head のもの。review.md・real.md・exploratory.md・test-results.md の green は main を取り込む前の head 5c0cf9462 で行い、マージされた版ではやり直していない（取り込みで PR の本体のうち ScopeContentAccessGate に main 側の変更が入った。digest 配下は差分なし）。Codex 検分はマージ前は未実施、2026-12-31 にマージコミットで事後に実施し指摘なし（review.md）"
 }

@@ -12,7 +12,11 @@ const teamFetch = vi.fn()
 const notifySuccess = vi.fn()
 const notifyError = vi.fn()
 
-mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
+mockNuxtImport('useI18n', async () => {
+  const { ref } = await import('vue')
+  const locale = ref('ja')
+  return () => ({ t: (key: string) => key, locale })
+})
 mockNuxtImport('useReturnStayPlanApi', () => () => ({ list, create, update, remove }))
 mockNuxtImport('useApi', () => () => teamFetch)
 mockNuxtImport('useNotification', () => () => ({ success: notifySuccess, error: notifyError }))
