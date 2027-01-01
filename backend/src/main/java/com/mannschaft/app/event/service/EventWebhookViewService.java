@@ -40,7 +40,7 @@ public class EventWebhookViewService {
                 && isLinkedScheduleDeliverable(event.getScheduleId());
         boolean team = event.getScopeType() == EventScopeType.TEAM;
         return new EventWebhookView(event.getId(), team ? event.getScopeId() : null, team ? null : event.getScopeId(),
-                event.getScheduleId(), event.getVisibility().name(), deliverable, deliverable ? titleOf(event) : null);
+                event.getScheduleId(), event.getVisibility().name(), deliverable, deliverable ? event.displayTitle() : null);
     }
 
     /** 管理者限定でないか。値が増えたときに判断を迫るため、default を置かず網羅する。 */
@@ -55,10 +55,5 @@ public class EventWebhookViewService {
     private boolean isLinkedScheduleDeliverable(Long scheduleId) {
         return scheduleId == null
                 || scheduleWebhookViewService.findView(scheduleId).map(ScheduleWebhookView::deliverable).orElse(false);
-    }
-
-    private static String titleOf(EventEntity event) {
-        String subtitle = event.getSubtitle();
-        return subtitle != null && !subtitle.isBlank() ? subtitle : event.getSlug();
     }
 }
