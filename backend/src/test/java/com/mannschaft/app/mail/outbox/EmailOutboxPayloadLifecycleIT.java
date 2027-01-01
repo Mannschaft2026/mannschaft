@@ -276,9 +276,14 @@ class EmailOutboxPayloadLifecycleIT extends AbstractMySqlIntegrationTest {
     private void purgeExpiredInNewTransaction(UUID id) {
         TransactionTemplate requiresNew = new TransactionTemplate(transactionManager);
         requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        requiresNew.executeWithoutResult(s ->
+        Integer purged = requiresNew.execute(s ->
                 repository.purgePayloadBefore(LocalDateTime.of(2001, 1, 1, 0, 0), 500));
-        assertThat(payloadIsNull(id)).as("前提: 別トランザクションの消去が commit 済み").isTrue();
+        assertThat(purged).as("前提: 別トランザクションで消去した").isPositive();
+        // 呼び出し元のトランザクションは消去前のスナップショットを持つ（REPEATABLE READ）ため、
+        // commit の確認は新しいトランザクションで読む
+        Boolean purgeCommitted = requiresNew.execute(s -> payloadIsNull(id));
+        assertThat(purgeCommitted)
+                .as("前提: 別トランザクションの消去が commit 済み").isTrue();
     }
 
     private int retryCountOf(UUID id) {
