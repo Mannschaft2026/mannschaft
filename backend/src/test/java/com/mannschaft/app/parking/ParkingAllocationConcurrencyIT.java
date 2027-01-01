@@ -99,6 +99,7 @@ class ParkingAllocationConcurrencyIT extends AbstractMySqlIntegrationTest {
     @Test
     void 同一区画の同時承認は一件だけ確定し当事者ごとに一度だけ通知する() throws Exception {
         Fixture f = fixture;
+        jdbc.update("UPDATE users SET locale = 'en' WHERE id = ?", f.firstUser());
         long first = application(f.firstSpace(), f.firstUser(), f.firstVehicle());
         long second = application(f.firstSpace(), f.secondUser(), f.secondVehicle());
 
@@ -109,6 +110,8 @@ class ParkingAllocationConcurrencyIT extends AbstractMySqlIntegrationTest {
         assertThat(applicationStatus(first)).isEqualTo("APPROVED");
         assertThat(applicationStatus(second)).isEqualTo("REJECTED");
         awaitNotifications(first, second);
+        assertThat(notificationTitle(f.firstUser(), first)).isEqualTo("Your parking application was approved");
+        assertThat(notificationTitle(f.secondUser(), second)).isEqualTo("駐車区画の申請が却下されました");
     }
 
     @Test
@@ -223,6 +226,12 @@ class ParkingAllocationConcurrencyIT extends AbstractMySqlIntegrationTest {
 
     private String base() {
         return "/api/v1/teams/" + fixture.team() + "/parking";
+    }
+
+    private String notificationTitle(long userId, long applicationId) {
+        return jdbc.queryForObject("SELECT title FROM notifications "
+                        + "WHERE user_id = ? AND source_type = 'PARKING_APPLICATION' AND source_id = ?",
+                String.class, userId, applicationId);
     }
 
     private void assertWinner(long spaceId, long userId, long vehicleId) {
