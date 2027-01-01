@@ -1,14 +1,26 @@
 import { getAuthSessionContext, type AuthSessionSnapshot } from '~/composables/authSessionContext'
 
+/** 件数と、それを取り直した要求の番号。どの画面から取り直しても順序が分かるよう、番号も共有する。 */
+function bellState() {
+  return {
+    count: useState<number>('badge:notifCount', () => 0),
+    latest: useState<number>('badge:notifRequest', () => 0),
+  }
+}
+
+/** 0 にする。番号も進め、先に出した要求の応答が後から届いても戻さない。 */
+function reset({ count, latest }: ReturnType<typeof bellState>): void {
+  latest.value += 1
+  count.value = 0
+}
+
 /**
  * 前の利用者の件数を捨てる（ログアウト時に useAuthStore から呼ぶ）。
  *
  * 件数は Nuxt アプリの useState にあるので、アプリの外（ストアだけを動かす場面）では捨てるものが無い。
  */
 export function clearBellBadge(): void {
-  tryUseNuxtApp()?.runWithContext(() => {
-    useState<number>('badge:notifCount', () => 0).value = 0
-  })
+  tryUseNuxtApp()?.runWithContext(() => reset(bellState()))
 }
 
 /**
@@ -20,8 +32,8 @@ export function useBellBadge() {
   const { getUnreadCount } = useNotificationApi()
   const { captureQuiet } = useErrorReport()
   const session = getAuthSessionContext(useAuthStore())
-  const count = useState<number>('badge:notifCount', () => 0)
-  let latest = 0
+  const state = bellState()
+  const { count, latest } = state
 
   /**
    * 失敗したら件数はそのまま残し、記録だけする（次のポーリングで追いつく）。
@@ -30,14 +42,19 @@ export function useBellBadge() {
    */
   async function syncBellBadge(snapshot: AuthSessionSnapshot): Promise<void> {
     if (!session.current(snapshot)) return
-    const request = ++latest
+    const request = ++latest.value
     try {
       const res = await getUnreadCount()
-      if (request === latest && session.current(snapshot)) count.value = res.data.unreadCount
+      if (request === latest.value && session.current(snapshot)) count.value = res.data.unreadCount
     } catch (error) {
       if (session.current(snapshot)) captureQuiet(error, { context: 'useBellBadge: 操作後のベルの未読件数の更新' })
     }
   }
 
-  return { captureSession: session.capture, syncBellBadge }
+  /** 全件既読のあと、取り直さずその場で 0 にする。操作中にアカウントが替わっていたら何もしない。 */
+  function resetBellBadge(snapshot: AuthSessionSnapshot): void {
+    if (session.current(snapshot)) reset(state)
+  }
+
+  return { captureSession: session.capture, syncBellBadge, resetBellBadge }
 }

@@ -8,7 +8,7 @@ import { useNotificationStore } from '~/stores/useNotificationStore'
 
 const { getNotifications, markAsRead, markAsUnread, markAllAsRead } = useNotificationApi()
 const { snooze } = useInboxApi()
-const { syncBellBadge } = useBellBadge()
+const { syncBellBadge, resetBellBadge } = useBellBadge()
 const { confirmNotification, confirmPersonalNotification, getNotificationDetail } =
   useConfirmableNotificationApi()
 const { confirmClosure } = useEmergencyClosureApi()
@@ -24,7 +24,6 @@ const inboxStore = useInboxStore()
 const toast = useToast()
 
 const notifications = ref<NotificationResponse[]>([])
-const notifBadgeCount = useState<number>('badge:notifCount', () => 0)
 const loading = ref(false)
 const nextPage = ref(0)
 const hasNext = ref(false)
@@ -238,7 +237,7 @@ async function onMarkAllRead() {
     await markAllAsRead()
     syncInboxBadge(snapshot)
     // ベルは取り直さず即時リセットする。受信箱と同じく、一覧を離れたあとの成功でも合わせる。
-    if (session.current(snapshot)) notifBadgeCount.value = 0
+    resetBellBadge(snapshot)
     if (!current(snapshot)) return
     mutationSucceeded()
     notifications.value.forEach((n) => (n.isRead = true))
