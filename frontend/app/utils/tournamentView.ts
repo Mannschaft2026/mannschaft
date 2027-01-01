@@ -210,9 +210,9 @@ const DECIDED_RESULTS: ReadonlySet<string> = new Set(['HOME_WIN', 'AWAY_WIN', 'F
 /**
  * 試合に勝敗の結果（点数か、勝敗の決まった result）があるか。トーナメント表で勝者を太字にしてよいかの判定に使う。
  *
- * BYE（相手のいない枠）は BE・seed が勝ち上がる側を winnerParticipantId に持つが（result=BYE・点数なし）、
- * 試合をしていないので「勝ち」ではない。winnerParticipantId だけで太字にすると、相手が未定・非公開の枠の側が
- * 勝ちに見える（CMP-261216-1827 アリシゼーション）。
+ * BYE（相手のいない枠）は試合をしていないので「勝ち」ではない。BE の生成は result=BYE を入れるだけで winner を入れないが、
+ * 実機検証の seed などで BYE に勝ち上がる側の winnerParticipantId が入っていることがあり、winnerParticipantId だけで太字に
+ * すると相手が未定・非公開の枠の側が勝ちに見えた（CMP-261216-1827 アリシゼーション）。点数の無い未戦の試合も同じ。
  */
 export function hasDecidedResult(f: Pick<PublicFixture, 'homeScore' | 'awayScore' | 'result'>): boolean {
   if (f.result != null && DECIDED_RESULTS.has(f.result)) return true

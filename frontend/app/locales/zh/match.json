@@ -482,7 +482,7 @@
       "venue_tbd": "场地待定",
       "date_tbd": "日期待定",
       "tbd_participant": "待定",
-      "versus": "对",
+      "versus": "VS",
       "empty": "暂无对阵",
       "load_failed": "加载对阵表失败",
       "record_not_participant": "本队未参加此对阵，无法记录",

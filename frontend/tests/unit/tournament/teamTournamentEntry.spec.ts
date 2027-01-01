@@ -9,11 +9,11 @@ describe('チーム大会参加の導線', () => {
   })
   it('複数節から自チームのホーム・アウェイだけを抽出し無効なIDを除く', () => {
     const days = [
-      { id: 1, divisionId: 13, matchdayNumber: 1, name: null, scheduledDate: null, status: 'SCHEDULED', matches: [
+      { id: 1, divisionId: 13, matchdayNumber: 1, name: '第1節', scheduledDate: null, status: 'SCHEDULED', matches: [
         { id: 31, participants: { homeParticipantId: 14, awayParticipantId: 15 } },
         { id: 32, participants: { homeParticipantId: 16, awayParticipantId: 17 } },
       ] },
-      { id: 2, divisionId: 13, matchdayNumber: 2, name: null, scheduledDate: null, status: 'SCHEDULED', matches: [
+      { id: 2, divisionId: 13, matchdayNumber: 2, name: '第2節', scheduledDate: null, status: 'SCHEDULED', matches: [
         { id: 33, participants: { homeParticipantId: 15, awayParticipantId: 14 } },
         { id: 0, participants: { homeParticipantId: 14 } },
         { id: 34 },

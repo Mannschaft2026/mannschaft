@@ -5,8 +5,9 @@
  * 行は表示に要る最小の形（`StandingRowView`）で受ける。DTO からの写像は `utils/tournamentView.ts`。
  * 値が無いときの表示は `placeholder`（ログイン後は従来どおり「-」、公開ページは「—」）。
  *
- * スマホ幅（360px）で見出しが1文字ずつ縦に折れないよう、数値の列の見出しは略記にして折り返さない。略記には正式名を
- * abbr の title と読み上げ用の全文で持たせ、表の下の凡例にも出す（タッチ端末では title が見えないため）。
+ * スマホ幅（360px）で見出しが1文字ずつ縦に折れないよう、数値の列の見出しは略記にして折り返さない。略記の正式名は
+ * マウスでは abbr の title（abbr は読み上げから外す）、読み上げでは sr-only の全文（二度読ませない）、
+ * タッチ端末を含む全員には表の下の凡例で示す。
  * 表が横にはみ出すときは表の中で横に送り、順位とチーム名の列は固定して残す（CMP-261216-1827 アリシゼーション）。
  */
 import type { StandingRowView } from '~/utils/tournamentView'
@@ -113,7 +114,7 @@ const FORM_LETTERS = ['W', 'D', 'L'] as const
       </Column>
       <Column header-class="whitespace-nowrap" body-class="whitespace-nowrap tabular-nums">
         <template #header>
-          <abbr :title="fullLabel('played')" class="no-underline"><span aria-hidden="true">{{ shortLabel('played') }}</span><span class="sr-only">{{ fullLabel('played') }}</span></abbr>
+          <abbr :title="fullLabel('played')" class="no-underline" aria-hidden="true">{{ shortLabel('played') }}</abbr><span class="sr-only">{{ fullLabel('played') }}</span>
         </template>
         <template #body="{ data }">
           {{ show(data.played) }}
@@ -121,7 +122,7 @@ const FORM_LETTERS = ['W', 'D', 'L'] as const
       </Column>
       <Column header-class="whitespace-nowrap" body-class="whitespace-nowrap tabular-nums">
         <template #header>
-          <abbr :title="fullLabel('winDrawLoss')" class="no-underline"><span aria-hidden="true">{{ shortLabel('winDrawLoss') }}</span><span class="sr-only">{{ fullLabel('winDrawLoss') }}</span></abbr>
+          <abbr :title="fullLabel('winDrawLoss')" class="no-underline" aria-hidden="true">{{ shortLabel('winDrawLoss') }}</abbr><span class="sr-only">{{ fullLabel('winDrawLoss') }}</span>
         </template>
         <template #body="{ data }">
           {{ show(data.wins) }}/{{ show(data.draws) }}/{{ show(data.losses) }}
@@ -129,7 +130,7 @@ const FORM_LETTERS = ['W', 'D', 'L'] as const
       </Column>
       <Column header-class="whitespace-nowrap" body-class="whitespace-nowrap tabular-nums">
         <template #header>
-          <abbr :title="fullLabel('goalDiff')" class="no-underline"><span aria-hidden="true">{{ shortLabel('goalDiff') }}</span><span class="sr-only">{{ fullLabel('goalDiff') }}</span></abbr>
+          <abbr :title="fullLabel('goalDiff')" class="no-underline" aria-hidden="true">{{ shortLabel('goalDiff') }}</abbr><span class="sr-only">{{ fullLabel('goalDiff') }}</span>
         </template>
         <template #body="{ data }">
           {{ show(data.scoreDifference) }}
@@ -138,7 +139,7 @@ const FORM_LETTERS = ['W', 'D', 'L'] as const
       <!-- セット制大会のみ: 勝セット/敗セット -->
       <Column v-if="hasSets" header-class="whitespace-nowrap" body-class="whitespace-nowrap tabular-nums">
         <template #header>
-          <abbr :title="fullLabel('setsWonLost')" class="no-underline"><span aria-hidden="true">{{ shortLabel('setsWonLost') }}</span><span class="sr-only">{{ fullLabel('setsWonLost') }}</span></abbr>
+          <abbr :title="fullLabel('setsWonLost')" class="no-underline" aria-hidden="true">{{ shortLabel('setsWonLost') }}</abbr><span class="sr-only">{{ fullLabel('setsWonLost') }}</span>
         </template>
         <template #body="{ data }">
           {{ show(data.setsWon) }}/{{ show(data.setsLost) }}
@@ -146,7 +147,7 @@ const FORM_LETTERS = ['W', 'D', 'L'] as const
       </Column>
       <Column header-class="whitespace-nowrap" body-class="whitespace-nowrap tabular-nums">
         <template #header>
-          <abbr :title="fullLabel('points')" class="no-underline"><span aria-hidden="true">{{ shortLabel('points') }}</span><span class="sr-only">{{ fullLabel('points') }}</span></abbr>
+          <abbr :title="fullLabel('points')" class="no-underline" aria-hidden="true">{{ shortLabel('points') }}</abbr><span class="sr-only">{{ fullLabel('points') }}</span>
         </template>
         <template #body="{ data }">
           <span class="font-semibold">{{ show(data.points) }}</span>
@@ -154,7 +155,7 @@ const FORM_LETTERS = ['W', 'D', 'L'] as const
       </Column>
       <Column header-class="whitespace-nowrap" body-class="whitespace-nowrap">
         <template #header>
-          <abbr :title="fullLabel('form')" class="no-underline"><span aria-hidden="true">{{ shortLabel('form') }}</span><span class="sr-only">{{ fullLabel('form') }}</span></abbr>
+          <abbr :title="fullLabel('form')" class="no-underline" aria-hidden="true">{{ shortLabel('form') }}</abbr><span class="sr-only">{{ fullLabel('form') }}</span>
         </template>
         <template #body="{ data }">
           <div class="flex gap-1">

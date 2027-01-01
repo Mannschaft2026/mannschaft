@@ -59,7 +59,7 @@ const standings: StandingRowView[] = [{
 }]
 
 describe('② 順位表（TournamentStandingsTable）', () => {
-  it('略記の見出しは折り返さず、正式名を abbr の title と読み上げ用の全文で持つ', async () => {
+  it('略記の見出しは折り返さず、正式名を abbr の title（マウス）と読み上げ用の全文で一度ずつ持つ', async () => {
     const w = await mountSuspended(TournamentStandingsTable, { props: { rows: standings, hasSets: true } })
     const headers = w.findAll('thead th')
     expect(headers.length).toBe(8)
@@ -68,9 +68,10 @@ describe('② 順位表（TournamentStandingsTable）', () => {
     const titles = abbrs.map(a => a.attributes('title'))
     expect(titles).toEqual(expect.arrayContaining(['Played', 'Won/Drawn/Lost', 'Goal difference', 'Sets won/lost', 'Points', 'Recent form']))
     for (const a of abbrs) {
-      // 見えるのは略記、読み上げは正式名
-      expect(a.find('[aria-hidden="true"]').exists()).toBe(true)
-      expect(a.find('.sr-only').text()).toBe(a.attributes('title'))
+      // 見えるのは略記（title はマウスの説明。abbr は読み上げから外す）、読み上げは sr-only の正式名だけ（二度読ませない）
+      expect(a.attributes('aria-hidden')).toBe('true')
+      expect(a.element.nextElementSibling?.classList.contains('sr-only')).toBe(true)
+      expect(a.element.nextElementSibling?.textContent).toBe(a.attributes('title'))
     }
   })
 

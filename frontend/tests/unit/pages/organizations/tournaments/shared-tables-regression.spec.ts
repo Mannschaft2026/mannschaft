@@ -106,7 +106,8 @@ describe('ログイン後の対戦表（共通部品へ切り出した後も同�
     getMatchdays.mockResolvedValue({
       data: [{
         // BE の MatchdayResponse の形（節の番号は matchdayNumber。roundNumber は返らない。アリシゼーション ⑦）
-        id: 501, divisionId: 11, matchdayNumber: 1, name: null, scheduledDate: null, status: 'SCHEDULED',
+        // 節の名前は BE で必須（自動生成は日本語の「第1節」）。見出しは名前ではなく番号から UI の言語で作る
+        id: 501, divisionId: 11, matchdayNumber: 1, name: '第1節', scheduledDate: null, status: 'SCHEDULED',
         matches: [
           { id: 9001, participants: { homeParticipantId: 101, awayParticipantId: 102 }, score: { homeScore: 2, awayScore: 1 }, info: { venue: '第1競技場', scheduledDatetime: '2026-05-01T10:00:00', status: 'COMPLETED' } },
           { id: 9002, participants: { homeParticipantId: 102 }, score: {}, info: { status: 'SCHEDULED' } },
@@ -118,8 +119,9 @@ describe('ログイン後の対戦表（共通部品へ切り出した後も同�
     const text = w.text()
     // テスト環境の UI 言語は en
     expect(text).toContain('Round 1')
-    // 節の見出しに番号が入る（「Round 」と番号が抜けない）
+    // 節の見出しに番号が入る（「Round 」と番号が抜けない）。BE の日本語の名前は英語の画面に出さない
     expect(w.find('[data-testid="tournament-matchday-results"] h2 span').text()).toBe('Round 1')
+    expect(text).not.toContain('第1節')
     expect(text).toContain('1部')
     expect(text).toContain('第1競技場')
     expect(text).toContain('Venue TBD')

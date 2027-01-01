@@ -56,8 +56,14 @@ describe('matchdayViewsFromPublic', () => {
 describe('bracketRoundsFromPublic の勝者の強調（CMP-261216-1827 アリシゼーション ④）', () => {
   const round = (m: PublicMatchday['matches']): PublicMatchday[] => [{ id: 1, name: 'SF', matchdayNumber: 1, matches: m }]
 
-  it('BYE（相手がいない枠）は勝ち上がりの勝者 ID があっても結果が無いので勝ちにしない', () => {
-    // BE・seed は BYE の枠に勝ち上がる側を winnerParticipantId として持つ（result=BYE・点数なし）
+  it('BYE（相手がいない枠）: BE の生成の形（result=BYE・勝者なし）は勝ちにしない', () => {
+    const [r] = bracketRoundsFromPublic(round([
+      { id: 1, matchNumber: 1, home: team(9), away: undefined, result: 'BYE', status: 'SCHEDULED' },
+    ]), labels)
+    expect(r!.matches[0]).toMatchObject({ homeWon: false, awayWon: false })
+  })
+
+  it('BYE（相手がいない枠）: 勝ち上がる側の勝者 ID が入っていても（実機検証の seed の形）点数が無いので勝ちにしない', () => {
     const [r] = bracketRoundsFromPublic(round([
       { id: 1, matchNumber: 1, home: team(9), away: undefined, winnerParticipantId: 9, result: 'BYE', status: 'SCHEDULED' },
     ]), labels)

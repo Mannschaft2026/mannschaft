@@ -165,8 +165,8 @@ export interface TournamentMatchday {
   id: number
   divisionId: number
   matchdayNumber: number
-  /** 節の名前（トーナメントの「準決勝」など）。無ければ null。 */
-  name: string | null
+  /** 節の名前（BE で必須。自動生成ではリーグ「第1節」・トーナメント「1回戦」「準決勝」「決勝」。日本語で保存される）。 */
+  name: string
   scheduledDate: string | null
   status: string
   matches: TournamentMatch[]
