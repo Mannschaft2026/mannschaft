@@ -891,8 +891,10 @@ abstract class AbstractParkingApplicationVisibilityContractIT extends AbstractMy
                 patch(parkingBase(scopeAId) + "/applications/" + winner + "/approve"))).andReturn();
         assertThat(approved.getResponse().getStatus()).isEqualTo(200);
 
+        em.createNativeQuery("UPDATE users SET locale = 'en' WHERE id = :id")
+                .setParameter("id", memberA2Id).executeUpdate();
         MvcResult list = mockMvc.perform(as(memberA2Id, get(parkingBase(scopeAId) + "/applications")
-                .header("Accept-Language", "en"))).andReturn();
+                .header("Accept-Language", "ja"))).andReturn();
         assertThat(list.getResponse().getStatus()).isEqualTo(200);
         JsonNode data = objectMapper.readTree(list.getResponse().getContentAsString()).path("data");
         Map<Long, String> reasons = new LinkedHashMap<>();
