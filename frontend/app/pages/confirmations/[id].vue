@@ -5,6 +5,7 @@
  * - GET /api/v1/me/confirmable-notifications/{id} で 1 件を読み、題名・本文・締切・スコープ・状態を出す
  * - 「確認する」は ACTIVE かつ未確認のときだけ出し、既存の POST .../{id}/confirm を呼ぶ
  * - 確認に成功したら、BE がベルの通知行を既読にするので、ベルのバッジ（badge:notifCount）を取り直して即時に反映する
+ * - 確認した通知は受信箱の未読からも外れるので、受信箱のバッジの件数も取り直す（CMP-270101-0902）
  * - 受信者でない・除外・脱退・不存在（403/404）と不正な ID は区別せず同じ「見つかりません」にする（トーストなし）
  * - CANCELLED / EXPIRED は内容を出し、確認ボタンは出さない
  * - ログイン後の画面なので、データはブラウザ側で取得する（FRONTEND_CODING_CONVENTION §4a）
@@ -25,6 +26,7 @@ const { t } = useI18n()
 const route = useRoute()
 const { getMyNotification, confirmPersonalNotification } = useConfirmableNotificationApi()
 const { getUnreadCount } = useNotificationApi()
+const inboxStore = useInboxStore()
 const { captureQuiet } = useErrorReport()
 const { handleApiError } = useErrorHandler()
 const notification = useNotification()
@@ -94,6 +96,7 @@ async function onConfirm() {
     await confirmPersonalNotification(id)
     detail.value = { ...detail.value, isConfirmed: true, confirmedAt: new Date().toISOString() }
     notification.success(t('confirmable.receiver.confirm_success'))
+    void inboxStore.fetchSummary() // 失敗はストアが記録し、次のポーリングで追いつく
     await refreshBellBadge()
   }
   catch (error) {

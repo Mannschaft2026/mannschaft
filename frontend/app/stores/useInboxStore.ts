@@ -11,6 +11,7 @@ import type {
   InboxSourceType,
   InboxState,
   InboxStateFilter,
+  InboxSummaryByState,
   SuggestedLabel,
   UpdateLabelPayload,
 } from '~/types/inbox'
@@ -73,8 +74,8 @@ export type InboxSnoozePreset = 'in3h' | 'tonight' | 'tomorrowMorning' | 'nextWe
 interface InboxStoreState {
   /** 一覧（現在タブに対応したアイテム配列）。 */
   items: InboxItem[]
-  /** 状態別件数サマリ。 */
-  summaryByState: Record<string, number>
+  /** 状態別件数サマリ（0 件の状態はキーが無い）。 */
+  summaryByState: InboxSummaryByState
   /** 緊急度別件数サマリ。 */
   summaryByPriority: Record<string, number>
   /** 種類別件数サマリ。 */
@@ -152,12 +153,12 @@ export const useInboxStore = defineStore('inbox', {
   }),
 
   getters: {
-    /** 受信箱の件数（タブバッジ用）。 */
-    inboxCount: (state): number => state.summaryByState['INBOX'] ?? 0,
+    /** 受信箱の未読件数（受信箱タブ・ヘッダー・サイドバーのバッジ用。既読は数えない）。 */
+    inboxCount: (state): number => state.summaryByState.UNREAD ?? 0,
     /** スヌーズ中の件数。 */
-    snoozedCount: (state): number => state.summaryByState['SNOOZED'] ?? 0,
+    snoozedCount: (state): number => state.summaryByState.SNOOZED ?? 0,
     /** 保管庫の件数。 */
-    archivedCount: (state): number => state.summaryByState['ARCHIVED'] ?? 0,
+    archivedCount: (state): number => state.summaryByState.ARCHIVED ?? 0,
   },
 
   actions: {

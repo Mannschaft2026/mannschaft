@@ -106,6 +106,11 @@ export interface InboxListResponse {
  */
 export type InboxSummary = components['schemas']['ApiResponseInboxSummaryResponse']
 
+/**
+ * サマリの byState。キーはカードの状態だけで、一覧のタブ（InboxStateFilter）の INBOX は無い。0 件の状態はキーごと省かれる。
+ */
+export type InboxSummaryByState = Partial<Record<InboxState, number>>
+
 /** triage 操作（snooze/unsnooze/archive/unarchive）のレスポンス。 */
 export interface InboxTriageResponse {
   data: InboxItem
