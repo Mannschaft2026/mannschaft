@@ -112,7 +112,7 @@ class ParkingApplicationServiceTest {
     }
 
     private ParkingSpaceEntity createAcceptingSpace() {
-        return ParkingSpaceEntity.builder()
+        ParkingSpaceEntity space = ParkingSpaceEntity.builder()
                 .scopeType("TEAM")
                 .scopeId(1L)
                 .spaceNumber("A-001")
@@ -120,6 +120,8 @@ class ParkingApplicationServiceTest {
                 .applicationStatus(ApplicationStatus.ACCEPTING)
                 .createdBy(1L)
                 .build();
+        ReflectionTestUtils.setField(space, "id", SPACE_ID);
+        return space;
     }
 
     private ParkingSpaceEntity createNotAcceptingSpace() {
