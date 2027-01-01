@@ -1,0 +1,218 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261126-2156",
+  "scope": "app",
+  "implementation": {
+    "pr": 4957,
+    "sha": "153e2d83bddb1589cdf478bc7f9aeaf19da7a6b8",
+    "masterApprovedCheckWaivers": [
+      {
+        "check": "Install",
+        "checkRunId": 162086164358,
+        "failedRunId": 52400131091,
+        "failedRunUrl": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52400131091",
+        "reason": "Unit test (vitest) が failure。#4957 が旧代理ログインのストア useAdminImpersonationStore を撤去したのに、main 側の試験 frontend/tests/unit/composables/useApi.errorClassification.spec.ts（#6594 由来）が旧名を mockNuxtImport に渡していて、収集時に落ちた（#4957 自身の変更が原因）。修正は #6746 ではなく #6614（8555ecf00b）に同梱されて main に入り、同試験は useSupportAccessStore に直った",
+        "fixPr": 6614,
+        "fixCommitSha": "8555ecf00ba1d838a6a475eed7ced045fb6aa153",
+        "mainFailedRunId": 52436315785,
+        "mainSuccessRunId": 52752589749,
+        "approvedDate": "2026-12-31",
+        "approvalQuote": "「#6746 後に例外」「例外の欄を足す」"
+      },
+      {
+        "check": "Type check",
+        "checkRunId": 162108700327,
+        "failedRunId": 52400131091,
+        "failedRunUrl": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52400131091",
+        "reason": "集約ジョブが needs の Install の failure を受けて failure（Require all needs to succeed）。型検査の5分割自体は success。#4957 が旧代理ログインのストア useAdminImpersonationStore を撤去したのに、main 側の試験 frontend/tests/unit/composables/useApi.errorClassification.spec.ts（#6594 由来）が旧名を mockNuxtImport に渡していて、収集時に落ちた（#4957 自身の変更が原因）。修正は #6746 ではなく #6614（8555ecf00b）に同梱されて main に入り、同試験は useSupportAccessStore に直った",
+        "fixPr": 6614,
+        "fixCommitSha": "8555ecf00ba1d838a6a475eed7ced045fb6aa153",
+        "mainFailedRunId": 52436315785,
+        "mainSuccessRunId": 52752589749,
+        "approvedDate": "2026-12-31",
+        "approvalQuote": "「#6746 後に例外」「例外の欄を足す」"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "無許可・PENDING・DENIED・期限切れ・取消・撤回の許可でサポート閲覧のヘッダーを送ると 403 になる（S1・S2）",
+      "tests": [
+        {
+          "name": "SupportAccessGrantValidatorTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessGrantValidatorTest.java"
+        },
+        {
+          "name": "SupportAccessFilterTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessFilterTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "代理中は見るだけで、書込は 403 SUPPORT_ACCESS_003 で DB が変わらない。認証系・決済・書出し・運営 API は GET でも 403（S3・S4）",
+      "tests": [
+        {
+          "name": "SupportAccessReadOnlyDataSourceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessReadOnlyDataSourceTest.java"
+        },
+        {
+          "name": "SupportAccessReadOnlyConnectionIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessReadOnlyConnectionIT.java"
+        },
+        {
+          "name": "SupportAccessPathPolicyTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessPathPolicyTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "代理中の権限は本人のロールだけで SYSTEM_ADMIN を引き継がない。他の運営者の許可は 404（S5・S6）",
+      "tests": [
+        {
+          "name": "SupportAccessHttpIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessHttpIT.java"
+        },
+        {
+          "name": "SupportAccessFilterTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessFilterTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "依頼は理由必須（10〜1000字）で同じ組合せは同時1件。許可は本人の再認証（パスワードまたはパスキー）が必須で、失敗したら許可しない。期限は24時間固定・延長不可・いつでも取消。未成年・後見下は保護者の承認も要る（S7〜S9）",
+      "tests": [
+        {
+          "name": "SupportAccessGrantServiceTest（S9 再認証に失敗したら許可しない を含む）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessGrantServiceTest.java"
+        },
+        {
+          "name": "AuthWebAuthnReauthStrictTest（許可用のパスキー再認証は UV・UP 必須、用途の分離）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/AuthWebAuthnReauthStrictTest.java"
+        },
+        {
+          "name": "本人画面の許可は再認証が必須・失敗時に SUPPORT_ACCESS_013 の文言を表示",
+          "evidence": "frontend/app/pages/settings/support-access.spec.ts"
+        },
+        {
+          "name": "iPadOS Safari でパスキー・パスワードの再認証による許可と取消（利用者の実機報告）",
+          "evidence": "docs/evidence/CMP-261126-2156/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "閲覧ごとの記録を本人が設定画面で確認でき、全遷移と開始・終了が監査に残り、通知が届く（S10〜S12）",
+      "tests": [
+        {
+          "name": "SupportAccessComponentsTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessComponentsTest.java"
+        },
+        {
+          "name": "本人画面の閲覧記録（開始・閲覧・拒否・終了の種別）",
+          "evidence": "frontend/app/pages/settings/support-access.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "旧代理ログイン（X-Admin-Impersonate-User-Id）を同時に置き換え、旧ヘッダーは 400 SUPPORT_ACCESS_012。GET 副作用の洗い出し表と新規混入の番人がある（S13・S14）",
+      "tests": [
+        {
+          "name": "SupportAccessGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessGuardTest.java"
+        },
+        {
+          "name": "SupportAccessEnforcementGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessEnforcementGuardTest.java"
+        },
+        {
+          "name": "FE の旧代理ログイン撤去の番人",
+          "evidence": "frontend/tests/unit/guards/support-access-guard.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "運営の依頼から本人の許可・閲覧・終了・取消・期限切れ・拒否までを画面で通せ、権限なし・他アカウント・他の運営者は画面でも URL 直打ちでも見えない。閲覧中に許可が無効になるとバナーが消えて運営画面へ戻る",
+      "tests": [
+        {
+          "name": "実機E2E z-b-support-access.real.spec.ts（12件、修正後14件）",
+          "evidence": "frontend/tests/e2e/real/z-b-support-access.real.spec.ts"
+        },
+        {
+          "name": "SupportAccessBanner.revoked.spec.ts（SA-12）",
+          "evidence": "frontend/app/components/admin/SupportAccessBanner.revoked.spec.ts"
+        },
+        {
+          "name": "SupportAccessBanner.end.spec.ts（ALIC-1・ALIC-2）",
+          "evidence": "frontend/app/components/admin/SupportAccessBanner.end.spec.ts"
+        },
+        {
+          "name": "support-access.mobile.spec.ts（ALIC-4）",
+          "evidence": "frontend/app/pages/system-admin/support-access.mobile.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52400130997,
+      "note": "Backend — CI (PR Check) 合格（head 153e2d83bd、全8分割）"
+    },
+    {
+      "runId": 52400131023,
+      "note": "PR 軽量検査 合格"
+    },
+    {
+      "runId": 52400131024,
+      "note": "OpenAPI Drift Check 合格"
+    },
+    {
+      "runId": 52400130953,
+      "note": "ER Diagram Drift Check 合格"
+    },
+    {
+      "runId": 52400131105,
+      "note": "型定義自動生成チェック 合格"
+    },
+    {
+      "runId": 52400130965,
+      "note": "Frontend — E2E (PR Check) 合格"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4957",
+      "note": "PR 本文の検分差し戻し対応（修正A・修正B・第2回・第3回）"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261126-2156/real.md",
+      "note": "クラウド環境の実機E2E（36a47e7046 で12件、613cc7a077 で14件すべて合格）と、2026-12-30 の利用者の実機報告（iPadOS Safari でパスキー・パスワードの再認証による許可と取消）。誤ったパスワードの拒否とパスキーのキャンセルは iPad では未報告。マージされた head そのものでは実機を回していない"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4957",
+      "note": "PR 本文「アリシゼーション（クラウド環境・2026-12-25）」。確定した FE の欠陥 ALIC-1〜4 を 84e98b45af・613cc7a077 で根治し、実機で再確認。後続の導線・表示改善は CMP-261226-0549"
+    }
+  },
+  "regressions": [
+    {
+      "description": "SA-12: 閲覧中に本人が許可を取り消すと、バナーが消えず運営画面へ戻らなかった（useState をその場で消して常駐ダイアログの watch が例外を出していた）",
+      "test": "SupportAccessBanner.revoked.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261126-2156/real.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/36a47e704665ccbd9970d91ff9ce82cc964341a7"
+    },
+    {
+      "description": "ALIC-1〜4: 閲覧終了直後の画面例外、バナーがヘッダーを覆う、本人の記録で開始・終了の行が空欄、スマホ幅でボタンの文字が縦に並ぶ",
+      "test": "SupportAccessBanner.end.spec.ts / pages/settings/support-access.spec.ts / support-access.mobile.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/4957",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/613cc7a077e26cf18ed43884551582f33fccb1fe"
+    }
+  ]
+}

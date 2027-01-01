@@ -6,6 +6,8 @@ import {
   type FlatScheduleEvent,
   type NestedScheduleResponse,
 } from '~/utils/scheduleCalendar'
+import { scheduleDetailAccessOf } from '~/composables/schedule/useScheduleDetailAccess'
+import { useScheduleDeleteLock } from '~/composables/schedule/useScheduleDeleteLock'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -15,7 +17,9 @@ const orgSlug = String(route.params.slug)
 const scheduleApi = useScheduleApi()
 const { handleApiError } = useErrorHandler()
 const { markIfDenied } = useScopeNotFound()
-const { isAdminOrDeputy, roleName, can, loadPermissions } = useRoleAccess('organization', orgSlug)
+const roleAccess = useRoleAccess('organization', orgSlug)
+const { isAdminOrDeputy, roleName, can, loadPermissions } = roleAccess
+const authStore = useAuthStore()
 const canManageSchedule = computed(
   () => isAdminOrDeputy.value || (roleName.value === 'MEMBER' && can('MANAGE_SCHEDULES')),
 )
@@ -27,6 +31,16 @@ const selectedEventId = ref<number | undefined>(undefined)
 const selectedEvent = ref<FlatScheduleEvent | null>(null)
 const showDetailPanel = ref(false)
 const showEditDialog = ref(false)
+
+/**
+ * 予定詳細のボタン（編集・削除・コメント欄の受付の開閉）。BE の認可と同じ条件で、表示中の予定の作成者も見て決める
+ * （CMP-261230-0440 AC-9。以前は編集・削除をまとめて canManageSchedule で出し、受付の開閉を isAdminOrDeputy で出していた）。
+ */
+const detailAccess = computed(() => scheduleDetailAccessOf(
+  roleAccess,
+  { isPersonal: false, createdById: selectedEvent.value?.createdById ?? null },
+  authStore.user?.id ?? null,
+))
 
 const fetcher = async (from: string, to: string): Promise<CalendarEventItem[]> => {
   const res = await scheduleApi.listSchedules('organization', orgSlug, { from, to, size: 100 })
@@ -66,22 +80,33 @@ async function onEventClick(eventId: number) {
 }
 
 function onEditEvent() {
-  if (!canManageSchedule.value) return
+  if (!detailAccess.value.canEdit) return
   showDetailPanel.value = false
   showEditDialog.value = true
 }
 
+const deleteLock = useScheduleDeleteLock()
+
 async function onDeleteEvent() {
-  if (!canManageSchedule.value) return
-  if (!selectedEventId.value || !confirm(t('schedule.confirmDelete'))) return
+  if (!detailAccess.value.canDelete) return
+  const id = selectedEventId.value
+  if (!id || deleteLock.isLocked(id) || !confirm(t('schedule.confirmDelete'))) return
+  deleteLock.lock(id)
   try {
-    await scheduleApi.deleteSchedule('organization', orgSlug, selectedEventId.value)
-    showDetailPanel.value = false
-    refreshing.value = true
+    await scheduleApi.deleteSchedule('organization', orgSlug, id)
+  } catch (error) {
+    deleteLock.unlock(id)
+    // 4xx（権限なしの 403 等）は useApi では知らせないため、ここで知らせる（CMP-261230-0440 AC-12）。
+    // 予定は残っているので詳細も閉じない。
+    handleApiError(error, t('schedule.operation.delete'))
+    return
+  }
+  showDetailPanel.value = false
+  refreshing.value = true
+  try {
     await refresh()
+  } finally {
     refreshing.value = false
-  } catch {
-    /* handled by api */
   }
 }
 
@@ -128,8 +153,11 @@ onMounted(async () => {
             :event="selectedEvent!"
             scope-type="organization"
             :scope-id="orgSlug"
-            :can-edit="isAdminOrDeputy"
-            :can-manage-schedule="canManageSchedule"
+            :can-edit="detailAccess.canAdminister"
+            :can-manage-schedule="detailAccess.canEdit"
+            :can-delete="detailAccess.canDelete"
+            :deleting="deleteLock.isLocked(selectedEventId)"
+            :can-manage-comment-settings="detailAccess.canManageCommentSettings"
             @edit="onEditEvent"
             @delete="onDeleteEvent"
             @responded="refresh"

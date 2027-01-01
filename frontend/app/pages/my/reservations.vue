@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { ReservationResponse } from '~/types/reservation'
 definePageMeta({ middleware: 'auth' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { listMyReservations } = useReservationApi()
 const { showError } = useNotification()
 
@@ -62,7 +63,7 @@ onMounted(() => load())
           }}</span>
         </div>
         <p class="mt-1 text-xs text-surface-400">
-          {{ r.slot?.slotDate || t('reservation.history.date_unavailable') }} {{ r.slot?.startTime || t('reservation.history.time_unavailable') }} - {{ (r.group ? r.group.groupEndTime : r.slot?.endTime) || t('reservation.history.time_unavailable') }}
+          {{ formatNumericLocalDate(r.slot?.slotDate, locale) || t('reservation.history.date_unavailable') }} {{ r.slot?.startTime || t('reservation.history.time_unavailable') }} - {{ (r.group ? r.group.groupEndTime : r.slot?.endTime) || t('reservation.history.time_unavailable') }}
         </p>
       </SectionCard>
       <DashboardEmptyState v-if="reservations.length === 0" icon="pi-calendar" :message="t('reservation.empty.no_my_reservations')" />

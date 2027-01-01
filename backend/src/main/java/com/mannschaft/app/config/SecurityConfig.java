@@ -425,7 +425,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/organizations/*/activities").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/organizations/*/activities/*").permitAll()
                 // F08.7 項目① 公開大会参照 API（認証不要）。
-                // PublicTournamentController（visibility=PUBLIC のみ verifyPublicAccess で 404 ガード）と
+                // PublicTournamentController（公開組織かつ visibility=PUBLIC・公開状態のみ
+                // PublicTournamentQueryService#verifyPublicAccess で 404 ガード）と
                 // EmbedController（埋め込みウィジェット・未ログイン前提）の全 GET パスを permitAll する。
                 // これを怠ると deny-by-default の .anyRequest().authenticated() が未認証を 401 で弾き、
                 // PUBLIC 大会が未ログイン者に見えない（PUBLIC=誰でも閲覧の約束違反）+ viewer=null 名前解決経路が
@@ -439,6 +440,14 @@ public class SecurityConfig {
                 // 重い集計のため独立した TOURNAMENT_AGGREGATE zone（20/min/IP・80/min/user）でレート制限あり。
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/organizations/*/tournaments").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/organizations/*/tournaments/*").permitAll()
+                // CMP-261216-1827: 公開大会ページ用の部門一覧・参加チーム一覧・節ごとの結果（認証側 org API は変えない）。
+                // 部門・参加チームは TOURNAMENT_LIST zone、節（試合をまとめて返す）は TOURNAMENT_AGGREGATE zone。
+                .requestMatchers(HttpMethod.GET,
+                    "/api/v1/public/organizations/*/tournaments/*/divisions").permitAll()
+                .requestMatchers(HttpMethod.GET,
+                    "/api/v1/public/organizations/*/tournaments/*/divisions/*/participants").permitAll()
+                .requestMatchers(HttpMethod.GET,
+                    "/api/v1/public/organizations/*/tournaments/*/divisions/*/matchdays").permitAll()
                 .requestMatchers(HttpMethod.GET,
                     "/api/v1/public/organizations/*/tournaments/*/divisions/*/standings").permitAll()
                 .requestMatchers(HttpMethod.GET,

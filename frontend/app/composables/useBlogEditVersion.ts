@@ -59,6 +59,8 @@ export function useBlogEditVersion(deps: Deps) {
   const lastErrorCode = ref<string | undefined>(undefined)
   /** 送信中または待機中の操作があるか。 */
   const busy = computed(() => inflight.value > 0)
+  /** 送信中と順番待ちの件数（離脱前の確認が、変更のない自動保存だけかを見分ける。CMP-261231-0025）。 */
+  const pending = computed(() => inflight.value)
 
   let tail: Promise<unknown> = Promise.resolve()
   let queuedSave: Promise<BlogEditSaveResult> | null = null
@@ -174,5 +176,5 @@ export function useBlogEditVersion(deps: Deps) {
     })
   }
 
-  return { version, conflict, busy, lastErrorStatus, lastErrorCode, adopt, clearConflict, save, runAutoSave, patch }
+  return { version, conflict, busy, pending, lastErrorStatus, lastErrorCode, adopt, clearConflict, save, runAutoSave, patch }
 }

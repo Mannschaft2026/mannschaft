@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import { computed } from 'vue'
 import type { components } from '~/types/generated'
 
@@ -6,7 +7,7 @@ const props = defineProps<{
   timeline: components['schemas']['StudentTimelineResponse']
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const periods = computed(() => props.timeline.periods ?? [])
 type PeriodStatus = components['schemas']['PeriodAttendanceResponse']['status']
 
@@ -33,7 +34,7 @@ function statusClass(status: PeriodStatus): string {
         {{ $t('school.timeline.date') }}
       </div>
       <div class="font-semibold text-surface-800 dark:text-surface-100">
-        {{ timeline.attendanceDate }}
+        {{ formatNumericLocalDate(timeline.attendanceDate, locale) }}
       </div>
     </div>
 

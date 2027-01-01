@@ -69,7 +69,7 @@ vi.mock('@stomp/stompjs', () => {
 
 vi.mock('~/stores/auth', () => ({
   useAuthStore: () => ({ accessToken: 'mock-token' }),
-}))
+}));
 
 // 一部のコードで autoImport された useAuthStore がトップレベル global として参照されるため、
 // グローバル名前解決もダミー化しておく（Nuxt の auto-imports を擬似的に補う）
