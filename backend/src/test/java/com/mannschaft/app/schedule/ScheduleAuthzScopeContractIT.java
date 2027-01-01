@@ -371,6 +371,7 @@ class ScheduleAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             assertSelectedDetail(organization, otherId, "別予定の説明", "#22c55e", List.of(delegateId));
         } finally {
             // Testcontainers専用DBで今回commitしたfixtureの既知IDだけを片付ける。
+            // 親スコープと共通ロック行は removeCommittedScopes が片付ける。
             TestTransaction.start();
             delegationRepository.deleteById(delegationId);
             em.flush();
@@ -381,8 +382,6 @@ class ScheduleAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                     .setParameter("ids", userIds).executeUpdate();
             em.createNativeQuery("DELETE FROM memberships WHERE user_id IN (:ids)")
                     .setParameter("ids", userIds).executeUpdate();
-            em.createNativeQuery("DELETE FROM teams WHERE id = :id").setParameter("id", teamId).executeUpdate();
-            em.createNativeQuery("DELETE FROM organizations WHERE id = :id").setParameter("id", orgId).executeUpdate();
             em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)").setParameter("ids", userIds).executeUpdate();
             TestTransaction.flagForCommit();
             TestTransaction.end();
