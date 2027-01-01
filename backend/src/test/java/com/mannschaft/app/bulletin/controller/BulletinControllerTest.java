@@ -12,6 +12,7 @@ import com.mannschaft.app.bulletin.dto.UpdateCategoryRequest;
 import com.mannschaft.app.bulletin.dto.UpdateReplyRequest;
 import com.mannschaft.app.bulletin.dto.UpdateThreadRequest;
 import com.mannschaft.app.bulletin.service.BulletinCategoryService;
+import com.mannschaft.app.bulletin.service.BulletinCategoryWriteFacade;
 import com.mannschaft.app.bulletin.service.BulletinReplyResponseEnricher;
 import com.mannschaft.app.bulletin.service.BulletinReplyService;
 import com.mannschaft.app.bulletin.service.BulletinScopeIdResolver;
@@ -88,6 +89,9 @@ class BulletinControllerTest {
         private BulletinCategoryService categoryService;
 
         @Mock
+        private BulletinCategoryWriteFacade categoryWrites;
+
+        @Mock
         private BulletinScopeIdResolver scopeIdResolver;
 
         @InjectMocks
@@ -140,7 +144,7 @@ class BulletinControllerTest {
             // Given
             CreateCategoryRequest request = new CreateCategoryRequest("新カテゴリ", "説明", 1, "#000000", "MEMBER");
             given(scopeIdResolver.resolve(any(), eq(SCOPE_ID_STR))).willReturn(SCOPE_ID);
-            given(categoryService.createCategory(any(), eq(SCOPE_ID), eq(USER_ID), eq(request)))
+            given(categoryWrites.createCategory(any(), eq(SCOPE_ID), eq(USER_ID), eq(request)))
                     .willReturn(createCategoryResponse());
 
             // When
@@ -158,7 +162,7 @@ class BulletinControllerTest {
             // Given
             UpdateCategoryRequest request = new UpdateCategoryRequest("更新カテゴリ", "更新説明", 2, "#FFFFFF", "ADMIN");
             given(scopeIdResolver.resolve(any(), eq(SCOPE_ID_STR))).willReturn(SCOPE_ID);
-            given(categoryService.updateCategory(any(), eq(SCOPE_ID), eq(CATEGORY_ID), eq(USER_ID), eq(request)))
+            given(categoryWrites.updateCategory(any(), eq(SCOPE_ID), eq(CATEGORY_ID), eq(USER_ID), eq(request)))
                     .willReturn(createCategoryResponse());
 
             // When
@@ -175,7 +179,7 @@ class BulletinControllerTest {
         void deleteCategory_正常_200() {
             // Given
             given(scopeIdResolver.resolve(any(), eq(SCOPE_ID_STR))).willReturn(SCOPE_ID);
-            given(categoryService.deleteCategory(any(), eq(SCOPE_ID), eq(CATEGORY_ID), eq(USER_ID)))
+            given(categoryWrites.deleteCategory(any(), eq(SCOPE_ID), eq(CATEGORY_ID), eq(USER_ID)))
                     .willReturn(new DeleteCategoryResponse(CATEGORY_ID, 3,
                             "カテゴリを削除しました。3件のスレッドが未分類に移行しました"));
 
@@ -187,7 +191,7 @@ class BulletinControllerTest {
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(response.getBody().getData()).isNotNull();
             assertThat(response.getBody().getData().getAffectedThreadCount()).isEqualTo(3);
-            verify(categoryService).deleteCategory(any(), eq(SCOPE_ID), eq(CATEGORY_ID), eq(USER_ID));
+            verify(categoryWrites).deleteCategory(any(), eq(SCOPE_ID), eq(CATEGORY_ID), eq(USER_ID));
         }
     }
 
