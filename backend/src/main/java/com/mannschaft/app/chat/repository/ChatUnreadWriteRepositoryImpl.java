@@ -18,17 +18,22 @@ public class ChatUnreadWriteRepositoryImpl implements ChatUnreadWriteRepository 
     public ChatChannelEntity lockCurrentUnreadChannel(Long channelId) {
         // 同じTXで先に投稿した場合のプレビュー・スレッド数をrefreshで失わない。
         entityManager.flush();
-        ChatChannelEntity channel = entityManager.find(ChatChannelEntity.class, channelId, LockModeType.PESSIMISTIC_WRITE);
-        if (channel == null) return null;
-        entityManager.refresh(channel, LockModeType.PESSIMISTIC_WRITE);
-        return channel.getDeletedAt() == null ? channel : null;
+        try {
+            // findのロック昇格はL1の古いversionを照合する。refreshを最初のロックにして現在行を読む。
+            ChatChannelEntity channel = entityManager.find(ChatChannelEntity.class, channelId);
+            if (channel == null) return null;
+            entityManager.refresh(channel, LockModeType.PESSIMISTIC_WRITE);
+            return channel.getDeletedAt() == null ? channel : null;
+        } catch (EntityNotFoundException deletedAfterLookup) {
+            return null;
+        }
     }
 
     @Override
     public ChatMessageEntity lockCurrentUnreadMessage(Long messageId) {
         entityManager.flush();
         try {
-            ChatMessageEntity message = entityManager.find(ChatMessageEntity.class, messageId, LockModeType.PESSIMISTIC_WRITE);
+            ChatMessageEntity message = entityManager.find(ChatMessageEntity.class, messageId);
             if (message == null) return null;
             entityManager.refresh(message, LockModeType.PESSIMISTIC_WRITE);
             return message.getDeletedAt() == null ? message : null;

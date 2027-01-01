@@ -212,6 +212,35 @@ class ChatUnreadBoundaryTransactionContractIT extends AbstractMySqlIntegrationTe
                 + "ORDER BY unread_sequence", Long.class, channelId)).containsExactly(1L, 2L);
     }
 
+    @Test
+    @DisplayName("削除済みのmessage/channelをL1に保持していても既存の不在応答へ戻す")
+    void 削除後の古い管理行は不在応答になる() {
+        join();
+        Long messageId = send();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> tx(() -> {
+            em.find(com.mannschaft.app.chat.entity.ChatMessageEntity.class, messageId);
+            tx(() -> {
+                jdbc.update("UPDATE chat_messages SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", messageId);
+                return null;
+            });
+            messages.deleteMessage(messageId, SENDER);
+            return null;
+        })).isInstanceOf(com.mannschaft.app.common.BusinessException.class).satisfies(failure ->
+                assertThat(((com.mannschaft.app.common.BusinessException) failure).getErrorCode())
+                        .isEqualTo(com.mannschaft.app.chat.ChatErrorCode.MESSAGE_NOT_FOUND));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> tx(() -> {
+            channels.findById(channelId).orElseThrow();
+            tx(() -> {
+                jdbc.update("UPDATE chat_channels SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", channelId);
+                return null;
+            });
+            return messages.sendMessage(channelId, new SendMessageRequest("削除後", null, null, null), SENDER);
+        })).isInstanceOf(com.mannschaft.app.common.BusinessException.class).satisfies(failure ->
+                assertThat(((com.mannschaft.app.common.BusinessException) failure).getErrorCode())
+                        .isEqualTo(com.mannschaft.app.chat.ChatErrorCode.CHANNEL_NOT_FOUND));
+    }
+
     private void awaitStart(java.util.concurrent.CountDownLatch start) {
         try {
             if (!start.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
