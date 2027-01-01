@@ -670,6 +670,43 @@ describe('N3–N5: 通知一覧のリアルタイム取得境界', () => {
       expect(mocks.badge.value).toBe(4)
     })
 
+    it('すべて既読を押して応答の前に一覧を離れても、受信箱とベルの両方を合わせる', async () => {
+      let complete!: () => void
+      mocks.notificationApi.markAllAsRead.mockImplementationOnce(() => new Promise<void>((resolve) => { complete = resolve }))
+      const wrapper = await mountList(liveRow(1))
+      await flushPromises()
+      await wrapper.get('[data-testid="mark-all-read"]').trigger('click')
+      wrapper.unmount()
+      complete()
+      await flushPromises()
+      expect(mocks.fetchInboxSummary).toHaveBeenCalledTimes(1)
+      expect(mocks.badge.value).toBe(0)
+    })
+
+    it.each([
+      ['失敗した', async (_ok: () => void, fail: () => void) => fail()],
+      ['アカウントが替わった', async (ok: () => void) => {
+        mocks.authStore.user = { id: 43, timezone: 'Asia/Tokyo' }
+        ok()
+      }],
+    ])('すべて既読を押して一覧を離れたあと%sら、どちらのバッジにも触れない', async (_label, finish) => {
+      let ok!: () => void
+      let fail!: () => void
+      mocks.notificationApi.markAllAsRead.mockImplementationOnce(() => new Promise<void>((resolve, reject) => {
+        ok = resolve
+        fail = () => reject(new Error('fixture failure'))
+      }))
+      const wrapper = await mountList(liveRow(1))
+      await flushPromises()
+      await wrapper.get('[data-testid="mark-all-read"]').trigger('click')
+      wrapper.unmount()
+      await finish(ok, fail)
+      await flushPromises()
+      expect(mocks.fetchInboxSummary).not.toHaveBeenCalled()
+      expect(mocks.badge.value).toBe(5)
+      expect(mocks.showError).not.toHaveBeenCalled()
+    })
+
     it('操作中にアカウントが替わったら取り直さない', async () => {
       let complete!: () => void
       mocks.notificationApi.markAsRead.mockImplementationOnce(() => new Promise<void>((resolve) => { complete = resolve }))
