@@ -49,10 +49,12 @@ public class ChatMemberService {
      * @param channelId チャンネルID
      * @return メンバーレスポンスリスト
      */
+    @com.mannschaft.app.config.ReadFromPrimary
+    @Transactional(readOnly = true)
     public List<MemberResponse> listMembers(Long channelId) {
         channelService.findChannelOrThrow(channelId);
         List<ChatChannelMemberEntity> members = memberRepository.findByChannelIdOrderByJoinedAtAsc(channelId);
-        return chatMapper.toMemberResponseList(members);
+        return chatMapper.toMemberResponseList(members, memberRepository.effectiveUnreadCounts(members));
     }
 
     /**
@@ -71,6 +73,7 @@ public class ChatMemberService {
 
         requireScopeMembership(channel, request.getUserIds());
 
+        Long initialReadSequence = channelService.initialUnreadBoundary(channelId);
         List<ChatChannelMemberEntity> added = new java.util.ArrayList<>();
         for (Long userId : request.getUserIds()) {
             if (memberRepository.existsByChannelIdAndUserId(channelId, userId)) {
@@ -80,13 +83,14 @@ public class ChatMemberService {
                     .channelId(channelId)
                     .userId(userId)
                     .role(ChannelMemberRole.MEMBER)
+                    .lastReadSequence(initialReadSequence)
                     .build();
             added.add(memberRepository.save(member));
         }
 
         log.info("メンバー追加完了: channelId={}, addedCount={}, operatorUserId={}",
                 channelId, added.size(), operatorUserId);
-        return chatMapper.toMemberResponseList(added);
+        return chatMapper.toMemberResponseList(added, memberRepository.effectiveUnreadCounts(added));
     }
 
     /**
@@ -186,6 +190,7 @@ public class ChatMemberService {
             }
         }
 
+        Long initialReadSequence = channelService.initialUnreadBoundary(channelId);
         if (memberRepository.existsByChannelIdAndUserId(channelId, userId)) {
             throw new BusinessException(ChatErrorCode.ALREADY_MEMBER);
         }
@@ -194,11 +199,13 @@ public class ChatMemberService {
                 .channelId(channelId)
                 .userId(userId)
                 .role(ChannelMemberRole.MEMBER)
+                .lastReadSequence(initialReadSequence)
                 .build();
 
         ChatChannelMemberEntity saved = memberRepository.save(member);
         log.info("チャンネル参加完了: channelId={}, userId={}", channelId, userId);
-        return chatMapper.toMemberResponse(saved);
+        return chatMapper.toMemberResponse(saved,
+                memberRepository.effectiveUnreadCounts(List.of(saved)).getOrDefault(saved.getId(), 0));
     }
 
     /**
@@ -226,7 +233,8 @@ public class ChatMemberService {
         ChatChannelMemberEntity saved = memberRepository.save(member);
         log.info("ロール変更完了: channelId={}, userId={}, newRole={}, operatorUserId={}",
                 channelId, targetUserId, newRole, operatorUserId);
-        return chatMapper.toMemberResponse(saved);
+        return chatMapper.toMemberResponse(saved,
+                memberRepository.effectiveUnreadCounts(List.of(saved)).getOrDefault(saved.getId(), 0));
     }
 
     /**
@@ -253,7 +261,8 @@ public class ChatMemberService {
 
         ChatChannelMemberEntity saved = memberRepository.save(member);
         log.info("チャンネル個人設定更新完了: channelId={}, userId={}", channelId, userId);
-        return chatMapper.toMemberResponse(saved);
+        return chatMapper.toMemberResponse(saved,
+                memberRepository.effectiveUnreadCounts(List.of(saved)).getOrDefault(saved.getId(), 0));
     }
 
     /**
@@ -287,7 +296,8 @@ public class ChatMemberService {
 
         ChatChannelMemberEntity saved = memberRepository.save(member);
         log.info("自分のチャンネル個人設定更新完了: channelId={}, userId={}", channelId, userId);
-        return chatMapper.toMemberResponse(saved);
+        return chatMapper.toMemberResponse(saved,
+                memberRepository.effectiveUnreadCounts(List.of(saved)).getOrDefault(saved.getId(), 0));
     }
 
     /**
@@ -296,11 +306,16 @@ public class ChatMemberService {
      * @param channelId チャンネルID
      * @param userId    ユーザーID
      */
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public void markAsRead(Long channelId, Long userId) {
         ChatChannelMemberEntity member = findMemberOrThrow(channelId, userId);
-        member.resetUnreadCount();
-        memberRepository.save(member);
+        Long sequence = channelService.initialUnreadBoundary(channelId);
+        if (sequence == null) {
+            memberRepository.markLegacyRead(channelId, userId);
+        } else {
+            memberRepository.markSequenceRead(channelId, userId, sequence);
+        }
+        eventPublisher.publishUnreadInvalidated(channelId, userId);
     }
 
     private ChatChannelMemberEntity findMemberOrThrow(Long channelId, Long userId) {

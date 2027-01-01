@@ -205,11 +205,14 @@ public class ChatMessageService {
      * @param senderId  送信者ユーザーID
      * @return 送信されたメッセージレスポンス
      */
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public MessageResponse sendMessage(Long channelId, SendMessageRequest request, Long senderId) {
         // 投稿認可（大会連絡チャットは connack 認可 canPost、通常チャンネルはチャンネルメンバー）は
         // ChatMessageFacade#sendMessage がトランザクションの外で済ませる（REST・WebSocket の両経路）。
-        ChatChannelEntity channel = channelService.findChannelOrThrow(channelId);
+        boolean sequenceMode = memberRepository.isUnreadCutoverActive();
+        ChatChannelEntity channel = sequenceMode ? channelRepository.lockCurrentUnreadChannel(channelId)
+                : channelService.findChannelOrThrow(channelId);
+        if (channel == null) throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
 
         // スレッドネスト計算: 親メッセージが存在する場合に rootId・depth を設定
         Long rootId = null;
@@ -217,9 +220,15 @@ public class ChatMessageService {
         ChatMessageEntity parentMessage = null;
         if (request.getParentId() != null) {
             parentMessage = findMessageOrThrow(request.getParentId());
-            // 親は同一チャンネル内に限る。他チャンネル（存在を知り得ないものを含む）の ID は不在と同一に扱う。
+            // 他チャンネルの行をロックせず、従来どおり不在と同じ応答にする。
             if (!channel.getId().equals(parentMessage.getChannelId())) {
                 throw new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND);
+            }
+            if (sequenceMode) {
+                parentMessage = channelRepository.lockCurrentUnreadMessage(request.getParentId());
+                if (parentMessage == null || !channel.getId().equals(parentMessage.getChannelId())) {
+                    throw new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND);
+                }
             }
             // rootId: 親がルートなら親のID、親がネストなら親の rootId を継承
             rootId = parentMessage.getRootId() != null ? parentMessage.getRootId() : parentMessage.getId();
@@ -238,8 +247,15 @@ public class ChatMessageService {
                     senderId, channel.getVillageId(), postedAsType, postedAsId);
         }
 
+        Long unreadSequence = null;
+        if (sequenceMode) {
+            unreadSequence = Math.addExact(channel.getUnreadSequence(), 1L);
+            channelRepository.updateUnreadSequence(channelId, unreadSequence);
+        }
+
         ChatMessageEntity message = ChatMessageEntity.builder()
                 .channelId(channelId)
+                .unreadSequence(unreadSequence)
                 .senderId(senderId)
                 .postedAsSubjectType(postedAsType)
                 .postedAsSubjectId(postedAsId)
@@ -281,6 +297,7 @@ public class ChatMessageService {
                 saved, attachmentResponses, List.of(), senderDto);
         // F04.2: WebSocket でチャンネル参加者全員に配信（@Transactional 内だが配信タイミングは送信後で許容）
         chatMessagePublisher.publishCreated(channelId, response);
+        eventPublisher.publishEvent(new com.mannschaft.app.chat.event.ChatUnreadInvalidatedEvent(channelId));
 
         // F10.7: 問い合わせチャンネルへのメッセージ送信時に InquiryReceivedEvent を発行する。
         // 送信者が ADMIN / DEPUTY_ADMIN の場合は通知しない（スタッフ間の返信は通知不要）。
@@ -310,10 +327,17 @@ public class ChatMessageService {
      * @param userId    操作ユーザーID
      * @return 編集されたメッセージレスポンス
      */
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public MessageResponse editMessage(Long messageId, EditMessageRequest request, Long userId) {
         // 送信者本人であることは ChatMessageFacade#editMessage がトランザクションの外で保証する。
         ChatMessageEntity message = findMessageOrThrow(messageId);
+        if (memberRepository.isUnreadCutoverActive()) {
+            if (channelRepository.lockCurrentUnreadChannel(message.getChannelId()) == null) {
+                throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
+            }
+            message = channelRepository.lockCurrentUnreadMessage(messageId);
+            if (message == null) throw new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND);
+        }
 
         message.editBody(request.getBody());
         ChatMessageEntity saved = messageRepository.save(message);
@@ -334,12 +358,19 @@ public class ChatMessageService {
      * @param messageId メッセージID
      * @param userId    操作ユーザーID
      */
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public void deleteMessage(Long messageId, Long userId) {
         // F04.2 §5 の削除権限（投稿者本人 / チャンネル OWNER・ADMIN / スコープ ADMIN）と
         // 監査ログ（CHAT_MESSAGE_DELETED_BY_ADMIN）は ChatMessageFacade#deleteMessage が担う。
         ChatMessageEntity message = findMessageOrThrow(messageId);
-        ChatChannelEntity channel = findChannelOfMessage(message);
+        boolean sequenceMode = memberRepository.isUnreadCutoverActive();
+        ChatChannelEntity channel = sequenceMode ? channelRepository.lockCurrentUnreadChannel(message.getChannelId())
+                : findChannelOfMessage(message);
+        if (channel == null) throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
+        if (sequenceMode) {
+            message = channelRepository.lockCurrentUnreadMessage(messageId);
+            if (message == null) throw new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND);
+        }
 
         // F13 Phase 4-β: 論理削除前に添付ファイル一覧を取得し、各添付の使用量を減算
         List<ChatMessageAttachmentEntity> attachments = attachmentRepository.findByMessageId(messageId);
@@ -356,7 +387,7 @@ public class ChatMessageService {
 
         // 最新メッセージを削除する場合は、削除後に部屋一覧のプレビューを直前の未削除メッセージへ差し戻す。
         boolean wasLatest = messageRepository.findFirstByChannelIdOrderByCreatedAtDescIdDesc(message.getChannelId())
-                .map(latest -> latest.getId().equals(message.getId()))
+                .map(latest -> latest.getId().equals(messageId))
                 .orElse(false);
 
         message.softDelete();
@@ -381,7 +412,9 @@ public class ChatMessageService {
         log.info("メッセージ削除完了: messageId={}", messageId);
         // F04.2: WebSocket でチャンネル参加者全員に配信
         String deletedAtStr = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
-        chatMessagePublisher.publishDeleted(message.getChannelId(), messageId, deletedAtStr);
+        eventPublisher.publishEvent(new com.mannschaft.app.chat.event.ChatMessageDeletedEvent(
+                message.getChannelId(), messageId, deletedAtStr));
+        eventPublisher.publishEvent(new com.mannschaft.app.chat.event.ChatUnreadInvalidatedEvent(message.getChannelId()));
     }
 
     /**
@@ -654,16 +687,19 @@ public class ChatMessageService {
      * 招待カードのプレビュー文言を確定する。更新対象のカードがまだ最新のときだけ、プレビュー本文を上書きする
      * （確定までの間に新しい投稿があれば、その投稿のプレビューを壊さない）。chat ドメイン内で完結する。
      */
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public void applyInviteCardPreview(Long channelId, Long cardMessageId, String preview) {
+        boolean sequenceMode = memberRepository.isUnreadCutoverActive();
+        ChatChannelEntity currentChannel = sequenceMode ? channelRepository.lockCurrentUnreadChannel(channelId) : null;
+        if (sequenceMode && currentChannel == null) throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
         boolean stillLatest = messageRepository.findFirstByChannelIdOrderByCreatedAtDescIdDesc(channelId)
                 .map(latest -> latest.getId().equals(cardMessageId))
                 .orElse(false);
         if (!stillLatest) {
             return;
         }
-        ChatChannelEntity channel = channelService.findChannelOrThrow(channelId);
-        channel.updateLastMessage(channel.getLastMessageAt(), toPreview(preview));
+        if (currentChannel == null) currentChannel = channelService.findChannelOrThrow(channelId);
+        currentChannel.updateLastMessage(currentChannel.getLastMessageAt(), toPreview(preview));
     }
 
     /** 編集したメッセージがチャンネルの最新なら、プレビュー本文だけを新しい本文に更新する（最終投稿日時は不変）。 */

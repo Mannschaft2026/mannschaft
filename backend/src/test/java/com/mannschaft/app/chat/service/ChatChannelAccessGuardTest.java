@@ -1055,4 +1055,28 @@ class ChatChannelAccessGuardTest {
             org.mockito.Mockito.verify(scopeTypeGuard, org.mockito.Mockito.never()).requireInScope(org.mockito.ArgumentMatchers.any());
         }
     }
+    @Test
+    @DisplayName("未読queueは現在の参加行とACLを両方要求し、非参加者と権限喪失した残留行を除く")
+    void 未読queueは参加行と現在の村資格を一括候補から確認する() {
+        UUID village = UUID.randomUUID();
+        ChatChannelEntity channel = ChatChannelEntity.builder().channelType(ChannelType.VILLAGE_LOBBY)
+                .villageId(village).createdBy(USER_ID).build();
+        ReflectionTestUtils.setField(channel, "id", CHANNEL_ID);
+        given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(channel));
+        ChatChannelMemberEntity stale = ChatChannelMemberEntity.builder().channelId(CHANNEL_ID)
+                .userId(OTHER_USER_ID).build();
+        given(memberRepository.findByChannelIdAndUserIdIn(org.mockito.ArgumentMatchers.eq(CHANNEL_ID),
+                org.mockito.ArgumentMatchers.anyCollection())).willReturn(
+                        java.util.List.of(member(ChannelMemberRole.MEMBER), stale), java.util.List.of());
+        given(postingIdentityService.isUserVillageMember(village, USER_ID)).willReturn(true);
+        given(postingIdentityService.isUserVillageMember(village, OTHER_USER_ID)).willReturn(false);
+
+        assertThat(guard.filterUnreadQueueViewers(CHANNEL_ID, java.util.Set.of(USER_ID, OTHER_USER_ID, 300L)))
+                .containsExactly(USER_ID);
+        // 参加行を失った次のintentでは、古い許可を再利用しない。
+        assertThat(guard.filterUnreadQueueViewers(CHANNEL_ID, java.util.Set.of(USER_ID, OTHER_USER_ID, 300L))).isEmpty();
+        verify(postingIdentityService, never()).isUserVillageMember(village, 300L);
+        verify(postingIdentityService).isUserVillageMember(village, USER_ID);
+    }
+
 }
