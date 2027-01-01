@@ -53,8 +53,9 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li><b>個人スコープ</b>: {@link ProjectAccessGuard#validatePersonalProjectAccess} に一元化し、
  *       プロジェクト所有者本人のみに限定する（他ユーザーのプロジェクト ID は 404）。</li>
  * </ul>
- * <p>マイルストーンがプロジェクトに属することは {@code ProjectService} 側で併せて検証する。
- * 契約は {@code TodoPersonalScopeContractIT} で固定する。</p>
+ * <p>マイルストーンがプロジェクトに属することは {@code ProjectService} /
+ * {@code MilestoneGateService} 側で併せて検証する（別プロジェクトのものは 404）。
+ * 契約は {@code TodoPersonalScopeContractIT} / {@code MilestoneGateScopeContractIT} で固定する。</p>
  */
 @Slf4j
 @RestController
@@ -115,7 +116,7 @@ public class MilestoneGateController {
         Long userId = SecurityUtils.getCurrentUserId();
         validateTeamProjectAccess(userId, teamId, projectId, /* requireAdmin */ true, /* adminOnly */ true);
         // F10.3 監査ログ実装時に MILESTONE_FORCE_UNLOCKED を記録する（現状は MilestoneGateService 内のログで代替）
-        milestoneGateService.forceUnlock(milestoneId, userId, request.reason());
+        milestoneGateService.forceUnlock(projectId, milestoneId, userId, request.reason());
         return ResponseEntity.ok().build();
     }
 
@@ -130,7 +131,7 @@ public class MilestoneGateController {
             @PathVariable Long milestoneId) {
         Long userId = SecurityUtils.getCurrentUserId();
         validateTeamProjectAccess(userId, teamId, projectId, /* requireAdmin */ true, /* adminOnly */ false);
-        milestoneGateService.initializeGate(milestoneId);
+        milestoneGateService.initializeGate(projectId, milestoneId);
         return ResponseEntity.ok().build();
     }
 
@@ -192,7 +193,7 @@ public class MilestoneGateController {
             @Valid @RequestBody ForceUnlockRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
         projectAccessGuard.validatePersonalProjectAccess(userId, projectId);
-        milestoneGateService.forceUnlock(milestoneId, userId, request.reason());
+        milestoneGateService.forceUnlock(projectId, milestoneId, userId, request.reason());
         return ResponseEntity.ok().build();
     }
 
@@ -206,7 +207,7 @@ public class MilestoneGateController {
             @PathVariable Long milestoneId) {
         Long userId = SecurityUtils.getCurrentUserId();
         projectAccessGuard.validatePersonalProjectAccess(userId, projectId);
-        milestoneGateService.initializeGate(milestoneId);
+        milestoneGateService.initializeGate(projectId, milestoneId);
         return ResponseEntity.ok().build();
     }
 
