@@ -1,0 +1,87 @@
+package com.mannschaft.app.event.service;
+
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.ExpectedGeneration;
+import com.mannschaft.app.event.EventErrorCode;
+import com.mannschaft.app.event.EventScopeType;
+import com.mannschaft.app.event.dto.CreateEventRequest;
+import com.mannschaft.app.event.dto.EventDetailResponse;
+import com.mannschaft.app.event.dto.UpdateEventRequest;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+/** スコープの認可と生存確認を保存トランザクションの外で行う。 */
+@Service
+@RequiredArgsConstructor
+public class EventWriteFacade {
+
+    public enum Transition {
+        PUBLISH, OPEN_REGISTRATION, CLOSE_REGISTRATION, CANCEL
+    }
+
+    private final EventScopeAccessGuard accessGuard;
+    private final ScopeLifecycleLockService locks;
+    private final TeamWaiverScopeLifecycleQuery teams;
+    private final OrganizationWaiverScopeLifecycleQuery organizations;
+    private final EventWriteTransaction writeTransaction;
+    private final EventService events;
+
+    /** 作成のスコープ管理権限は Controller のメソッドセキュリティで確認済み。 */
+    public EventDetailResponse create(EventScopeType type, Long scopeId, Long userId, CreateEventRequest request) {
+        ExpectedGeneration scope = capture(type, scopeId);
+        // メソッド認可から世代取得までの削除も、取得後の生存確認で拒否する。
+        requireLiveParent(scope);
+        return writeTransaction.execute(scope, () -> events.createEvent(type, scopeId, userId, request));
+    }
+
+    public EventDetailResponse update(EventScopeType type, Long scopeId, Long eventId, Long userId,
+            UpdateEventRequest request) {
+        ExpectedGeneration scope = authorizeWrite(type, scopeId, eventId, userId);
+        return writeTransaction.execute(scope, () -> events.updateEvent(eventId, request));
+    }
+
+    public EventDetailResponse transition(EventScopeType type, Long scopeId, Long eventId, Long userId,
+            Transition transition) {
+        ExpectedGeneration scope = authorizeWrite(type, scopeId, eventId, userId);
+        return writeTransaction.execute(scope, () -> switch (transition) {
+            case PUBLISH -> events.publishEvent(eventId);
+            case OPEN_REGISTRATION -> events.openRegistration(eventId);
+            case CLOSE_REGISTRATION -> events.closeRegistration(eventId);
+            case CANCEL -> events.cancelEvent(eventId);
+        });
+    }
+
+    public void delete(EventScopeType type, Long scopeId, Long eventId, Long userId) {
+        ExpectedGeneration scope = authorizeWrite(type, scopeId, eventId, userId);
+        writeTransaction.execute(scope, () -> {
+            events.deleteEvent(eventId);
+            return null;
+        });
+    }
+
+    private ExpectedGeneration authorizeWrite(EventScopeType type, Long scopeId, Long eventId, Long userId) {
+        ExpectedGeneration scope = capture(type, scopeId);
+        accessGuard.requireScopeAdmin(userId, type, scopeId, eventId);
+        requireLiveParent(scope);
+        return scope;
+    }
+
+    private ExpectedGeneration capture(EventScopeType type, Long scopeId) {
+        ScopeLifecycleKind kind = ScopeLifecycleKind.valueOf(type.name());
+        return new ExpectedGeneration(kind, scopeId, locks.readGeneration(kind, scopeId), EventErrorCode.EVENT_NOT_FOUND);
+    }
+
+    private void requireLiveParent(ExpectedGeneration scope) {
+        var parent = switch (scope.kind()) {
+            case TEAM -> teams.readCommittedState(scope.id());
+            case ORGANIZATION -> organizations.readCommittedState(scope.id());
+        };
+        if (parent.isEmpty() || parent.get().deleted()) {
+            throw new BusinessException(scope.rejectionCode());
+        }
+    }
+}
