@@ -132,6 +132,35 @@ class ChatUnreadBoundaryTransactionContractIT extends AbstractMySqlIntegrationTe
     }
 
     @Test
+    @DisplayName("AC-2: 同秒の初回参加前・脱退前・脱退中の投稿を再参加時に数えず、再参加後だけ1件")
+    void 脱退と再参加で未読境界を取り直す() {
+        send();
+        join();
+        Long initialMemberId = tx(() -> membership.findByChannelIdAndUserId(channelId, READER)
+                .orElseThrow().getId());
+        同じ秒に揃える();
+        assertThat(unread()).as("初回参加前の投稿は対象外").isZero();
+        send();
+        同じ秒に揃える();
+        assertThat(unread()).as("初回参加後は1件").isEqualTo(1);
+
+        tx(() -> { members.removeMember(channelId, READER, READER); return null; });
+        assertThat(tx(() -> membership.existsByChannelIdAndUserId(channelId, READER))).isFalse();
+        send();
+        assertThat(unread()).as("脱退中は参加行がなく0件").isZero();
+
+        join();
+        Long rejoinedMemberId = tx(() -> membership.findByChannelIdAndUserId(channelId, READER)
+                .orElseThrow().getId());
+        assertThat(rejoinedMemberId).as("実際に脱退して参加行が再作成される").isNotEqualTo(initialMemberId);
+        同じ秒に揃える();
+        assertThat(unread()).as("初回参加前・脱退前の未読・脱退中の投稿を再参加で持ち越さない").isZero();
+        send();
+        同じ秒に揃える();
+        assertThat(unread()).as("同秒でも再参加後の新規投稿だけ1件").isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("AC-3: 古い参加行を持つ設定・ロール更新TXが後から確定しても既読境界を戻さない")
     void 重なる更新トランザクションで既読が復活しない() {
         join();
