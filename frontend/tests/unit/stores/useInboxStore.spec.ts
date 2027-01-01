@@ -3,7 +3,7 @@ import { flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { useInboxStore } from '~/stores/useInboxStore'
 import type {
-  InboxBulkPayload, InboxItem, InboxItemRef, InboxLabel, InboxListResponse, InboxTriageResponse, SuggestedLabel,
+  InboxBulkPayload, InboxItem, InboxItemRef, InboxLabel, InboxListResponse, InboxState, InboxTriageResponse, SuggestedLabel,
 } from '~/types/inbox'
 
 /**
@@ -108,7 +108,18 @@ function makeListResponse(items: InboxItem[], hasMore = false): InboxListRespons
   }
 }
 
-function makeSummaryResponse(byState: Record<string, number>) {
+/** BE の byState の形。キーはカードの状態（UNREAD / READ / SNOOZED / ARCHIVED）だけで、0 件のキーは無い。 */
+type ByState = Partial<Record<InboxState, number>>
+type CountedTab = 'INBOX' | 'SNOOZED' | 'ARCHIVED'
+
+/** タブの件数が n になる byState（受信箱タブの件数は未読数）。 */
+const byStateOf = (tab: CountedTab, n: number): ByState => ({ [tab === 'INBOX' ? 'UNREAD' : tab]: n })
+
+/** タブに出る件数。 */
+const countOf = (store: ReturnType<typeof useInboxStore>, tab: CountedTab): number =>
+  ({ INBOX: store.inboxCount, SNOOZED: store.snoozedCount, ARCHIVED: store.archivedCount })[tab]
+
+function makeSummaryResponse(byState: ByState) {
   return { data: { byState, byPriority: {}, bySourceType: {}, truncated: false } }
 }
 
@@ -332,19 +343,27 @@ describe('useInboxStore', () => {
 
   describe('getters', () => {
     it('inboxCount / snoozedCount / archivedCount がサマリを返す', async () => {
-      apiMock.getSummary.mockResolvedValueOnce({
-        data: {
-          byState: { INBOX: 5, SNOOZED: 2, ARCHIVED: 10 },
-          byPriority: {},
-          bySourceType: {},
-        },
-      })
+      apiMock.getSummary.mockResolvedValueOnce(
+        makeSummaryResponse({ UNREAD: 5, READ: 7, SNOOZED: 2, ARCHIVED: 10 }),
+      )
       const store = useInboxStore()
       await store.fetchSummary()
 
       expect(store.inboxCount).toBe(5)
       expect(store.snoozedCount).toBe(2)
       expect(store.archivedCount).toBe(10)
+    })
+
+    it.each<[string, ByState]>([
+      ['既読だけ', { READ: 7, SNOOZED: 2, ARCHIVED: 10 }],
+      ['1 件も無い', {}],
+    ])('UNREAD のキーが無い応答（%s）では inboxCount は 0', async (_label, byState) => {
+      apiMock.getSummary.mockResolvedValueOnce(makeSummaryResponse(byState))
+      const store = useInboxStore()
+      await store.fetchSummary()
+
+      expect(store.inboxCount).toBe(0)
+      expect(store.error).toBeNull()
     })
 
     it.each([
@@ -366,9 +385,7 @@ describe('useInboxStore', () => {
     })
 
     it('不正なサマリ応答は取得済みの件数を壊さない', async () => {
-      apiMock.getSummary.mockResolvedValueOnce({
-        data: { byState: { INBOX: 3 }, byPriority: {}, bySourceType: {}, truncated: false },
-      })
+      apiMock.getSummary.mockResolvedValueOnce(makeSummaryResponse({ UNREAD: 3 }))
       const store = useInboxStore()
       await store.fetchSummary()
       apiMock.getSummary.mockResolvedValueOnce({ data: {} })
@@ -946,7 +963,7 @@ describe('useInboxStore', () => {
           .mockResolvedValueOnce({ data: { processed: 50, skipped: 0 } })
           .mockRejectedValueOnce({ status: 500 })
         apiMock.getInbox.mockResolvedValueOnce(makeListResponse([remaining]))
-        apiMock.getSummary.mockResolvedValue(makeSummaryResponse({ [tab]: 1 }))
+        apiMock.getSummary.mockResolvedValue(makeSummaryResponse(byStateOf(tab, 1)))
         const store = useInboxStore()
         store.currentTab = tab
         store.items = [bundle(120)]
@@ -956,7 +973,7 @@ describe('useInboxStore', () => {
         expect(ok).toBe(false)
         expect(sent()).toHaveLength(2)
         expect(store.items).toEqual([remaining])
-        expect(store.summaryByState[tab]).toBe(1)
+        expect(countOf(store, tab)).toBe(1)
         expect(store.error).toBe('error.unknown')
       })
 
@@ -1054,13 +1071,13 @@ describe('useInboxStore', () => {
             .mockResolvedValueOnce({ data: { processed: 50, skipped: 0 } })
             .mockRejectedValueOnce({ status: 500 })
           apiMock.getInbox.mockResolvedValue(makeListResponse([left]))
-          apiMock.getSummary.mockResolvedValue(makeSummaryResponse({ INBOX: 1 }))
+          apiMock.getSummary.mockResolvedValue(makeSummaryResponse({ UNREAD: 1 }))
 
           expect(await store.runBulk('ARCHIVE')).toBeNull()
 
           expect(store.items).toEqual([left])
           expect([...store.selectedKeys]).toEqual([left.id])
-          expect(store.summaryByState.INBOX).toBe(1)
+          expect(store.inboxCount).toBe(1)
           expect(store.error).toBe('error.unknown')
         })
       })
@@ -1152,17 +1169,17 @@ describe('useInboxStore', () => {
       const store = useInboxStore()
       store.currentTab = tab
       store.items = rows(1, 2, 3)
-      store.summaryByState = { [tab]: 3 }
+      store.summaryByState = byStateOf(tab, 3)
       apiMock[op].mockResolvedValueOnce(
         makeLightResponse({ id: 'NOTIFICATION:2', sourceType: 'NOTIFICATION', sourceId: 2, state: 'UNREAD', snoozedUntil: null }),
       )
-      apiMock.getSummary.mockResolvedValue(makeSummaryResponse({ [tab]: 2 }))
+      apiMock.getSummary.mockResolvedValue(makeSummaryResponse(byStateOf(tab, 2)))
 
       expect(await run(store, op)).toBe(true)
       await flushPromises()
 
       expect(ids(store.items)).toEqual([1, 3])
-      expect(store.summaryByState[tab]).toBe(2)
+      expect(countOf(store, tab)).toBe(2)
     })
 
     it.each(['snooze', 'unsnooze', 'archive', 'unarchive'] as const)(

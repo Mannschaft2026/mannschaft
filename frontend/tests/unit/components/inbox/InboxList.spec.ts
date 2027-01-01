@@ -40,7 +40,7 @@ const storeMock = {
   selectedKeys: new Set<string>(),
   // getters
   get inboxCount() {
-    return this.summaryByState['INBOX'] ?? 0
+    return this.summaryByState['UNREAD'] ?? 0
   },
   get snoozedCount() {
     return this.summaryByState['SNOOZED'] ?? 0

@@ -30,6 +30,7 @@ const mocks = await vi.hoisted(async () => {
     getMyNotification: vi.fn(),
     confirmPersonalNotification: vi.fn(),
     getUnreadCount: vi.fn(),
+    fetchInboxSummary: vi.fn(),
     captureQuiet: vi.fn(),
     handleApiError: vi.fn(),
     success: vi.fn(),
@@ -47,6 +48,7 @@ mockNuxtImport('useConfirmableNotificationApi', () => () => ({
   confirmPersonalNotification: mocks.confirmPersonalNotification,
 }))
 mockNuxtImport('useNotificationApi', () => () => ({ getUnreadCount: mocks.getUnreadCount }))
+mockNuxtImport('useInboxStore', () => () => ({ fetchSummary: mocks.fetchInboxSummary }))
 mockNuxtImport('useErrorReport', () => () => ({ captureQuiet: mocks.captureQuiet }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.handleApiError, handleError: mocks.handleApiError }))
 mockNuxtImport('useNotification', () => () => ({ success: mocks.success, error: mocks.error }))
@@ -87,6 +89,7 @@ beforeEach(() => {
   mocks.getMyNotification.mockReset().mockResolvedValue({ data: detail() })
   mocks.confirmPersonalNotification.mockReset().mockResolvedValue(undefined)
   mocks.getUnreadCount.mockReset().mockResolvedValue({ data: { unreadCount: 0 } })
+  mocks.fetchInboxSummary.mockReset().mockResolvedValue(undefined)
   mocks.captureQuiet.mockReset()
   mocks.handleApiError.mockReset()
   mocks.success.mockReset()
@@ -260,6 +263,8 @@ describe('確認通知の画面（受信者）', () => {
     await flushPromises()
     expect(mocks.getUnreadCount).toHaveBeenCalledTimes(1)
     expect(badge.value).toBe(4)
+    // 受信箱の未読数も減るので、受信箱のバッジの件数も取り直す（CMP-270101-0902）
+    expect(mocks.fetchInboxSummary).toHaveBeenCalledTimes(1)
     expect(wrapper.find('[data-testid="confirmation-confirmed"]').exists()).toBe(true)
   })
 
@@ -271,6 +276,7 @@ describe('確認通知の画面（受信者）', () => {
     await wrapper.get('[data-testid="confirmation-confirm-button"]').trigger('click')
     await flushPromises()
     expect(mocks.getUnreadCount).not.toHaveBeenCalled()
+    expect(mocks.fetchInboxSummary).not.toHaveBeenCalled()
     expect(badge.value).toBe(5)
   })
 
