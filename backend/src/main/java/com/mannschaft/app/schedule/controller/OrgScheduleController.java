@@ -115,6 +115,7 @@ public class OrgScheduleController {
                 entity, SecurityUtils.getCurrentUserId());
         ScheduleDetailResponse response = ScheduleDetailResponse.builder()
                 .id(entity.getId())
+                .createdBy(entity.getCreatedBy())
                 .detail(new ScheduleDetailResponse.ScheduleDetailContentDto(
                         entity.getDescription(), entity.getVisibility().name(), entity.getColor(),
                         entity.getCommentOption() != null ? entity.getCommentOption().name() : null))

@@ -13,6 +13,8 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * ユーザーを起点とする所属スコープ列挙の正本窓口。
@@ -58,6 +60,13 @@ public class MembershipScopeQueryService {
                 .map(MembershipEntity::getScopeId)
                 .distinct()
                 .toList();
+    }
+
+    /** ユーザー状態を問わず、離脱していない membership の種別（MEMBER / SUPPORTER）をスコープ ID ごとに 1 本の照会で返す。 */
+    public Map<Long, Set<String>> findCurrentRoleKindsByScope(Long userId, ScopeType scopeType) {
+        return membershipRepository.findActiveByUserAndScopeType(userId, scopeType).stream()
+                .collect(Collectors.groupingBy(MembershipEntity::getScopeId,
+                        Collectors.mapping(membership -> membership.getRoleKind().name(), Collectors.toSet())));
     }
 
     /** ユーザー状態を問わず、離脱していない ORGANIZATION membership のスコープ ID を返す。 */

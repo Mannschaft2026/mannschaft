@@ -1377,6 +1377,8 @@
     "related_todo_open": "打开待办详情",
     "milestones": "里程碑",
     "no_milestones": "暂无里程碑",
+    "milestone_complete_aria": "“{title}”的完成状态",
+    "milestone_complete_notice": "只有管理员和副管理员可以将里程碑标记为完成。",
     "due_date": "截止日期",
     "gate_progress": "关卡进度",
     "next_gate": "下一个关卡",
@@ -1481,7 +1483,7 @@
         "personal_title": "个人项目",
         "personal_desc": "只有您可以查看和管理。通过“我的页面”→“项目”访问。",
         "team_title": "团队项目",
-        "team_desc": "与团队成员共享和共同管理。通过团队页面的“项目”标签访问。"
+        "team_desc": "团队全体成员均可查看。项目和里程碑的创建、修改、删除和完成由团队的管理员和副管理员进行。通过团队页面的“项目”标签访问。"
       },
       "back_to_projects": "返回项目列表"
     },
@@ -4353,6 +4355,43 @@
     },
     "toast": {
       "read_only": "未能保存"
+    }
+  },
+  "moduleEvents": {
+    "title": "隔离事件管理",
+    "description": "查看已停止自动重放的事件，记录原因后逐条恢复。",
+    "safety": "恢复前，请确认原因已修复且重复执行业务操作是安全的。请勿仅为消除警报而恢复。",
+    "privateReason": "请记录修复验证要点，不要输入个人信息、机密、事件载荷或完整异常文本。",
+    "reason": "恢复原因",
+    "reasonHint": "去除首尾空格后为1至500个字符。",
+    "reasonRequired": "请输入恢复原因。",
+    "reasonMax": "恢复原因不能超过500个字符。",
+    "resumeTitle": "恢复此事件",
+    "resume": "记录原因并恢复",
+    "cancel": "取消",
+    "recheck": "重新确认列表",
+    "noLongerListed": "此事件已不在当前隔离列表中。请确认业务状态并关闭对话框。",
+    "accepted": "已受理恢复请求。",
+    "acceptedHint": "这并不表示业务已恢复。正常重放后，请确认监控、通知及业务的实际结果。",
+    "reload": "重新加载列表",
+    "empty": "没有隔离事件。",
+    "total": "隔离事件：{count}条",
+    "unavailable": "未记录",
+    "publicationId": "发布ID",
+    "eventType": "事件类型",
+    "listenerId": "监听器ID",
+    "failureCode": "失败代码",
+    "publicationDate": "发布时间",
+    "lastAttemptAt": "最后尝试时间",
+    "quarantinedAt": "隔离时间",
+    "retryCount": "重试次数",
+    "failures": {
+      "400": "请检查恢复原因等输入，重新提交前请确认列表。",
+      "401": "无法确认身份验证。请确认登录状态和列表后再操作。",
+      "403": "您没有恢复权限。请确认权限和列表。",
+      "404": "未找到目标事件。请重新确认列表和业务状态。",
+      "409": "事件状态已更改或操作发生冲突。请重新确认列表和业务状态。",
+      "unknown": "无法确认请求是否已受理。请勿连续提交；请确认列表和业务状态后再操作。"
     }
   }
 }

@@ -33,6 +33,7 @@
     "pointcard": {"stage":"B3","audience":"both","priority":"defer","reason":"ポイント・会費の運用は初期の連絡価値から外れ、規模拡大後に再評価する。","sourceRefs":["docs/inventory/feature-inventory.yaml"]},
     "tournament": {"stage":"B1","audience":"soccer","priority":"must","reason":"サッカー固有の試合・大会記録で初期利用の明確な差別化になる。","sourceRefs":["docs/inventory/feature-inventory.yaml"]},
     "safetycheck": {"stage":"B2","audience":"both","priority":"should","reason":"成人コミュニティの緊急連絡価値は高いが、B1の基本連絡検証後に導入する。","sourceRefs":["docs/inventory/feature-inventory.yaml"]},
+    "extended-scope": {"stage":"B4","audience":"both","priority":"defer","decisionStatus":"proposed","reason":"先行リリース範囲外の API をまとめて閉じるキー。機能台帳では停止中のため初期公開を見送る。","sourceRefs":["docs/inventory/feature-inventory.yaml","docs/features/early_release/README.md"]},
     "shift": {"stage":"B4","audience":"both","priority":"defer","reason":"勤務シフトはサッカー・同窓会の初期対象外で、正本でも停止扱い。","sourceRefs":["docs/inventory/feature-inventory.yaml"]},
     "shift-auto-assign": {"stage":"B4","audience":"both","priority":"defer","reason":"シフト自動割当は正本で停止中であり、初期対象へ導入しない。","sourceRefs":["docs/inventory/feature-inventory.yaml","docs/features/F03.5_shift/06_manual_authoring.md"],"decisionStatus":"proposed"},
     "matching": {"stage":"B4","audience":"both","priority":"defer","reason":"求人・マッチングは主対象外で、停止機能を広げない。","sourceRefs":["docs/inventory/feature-inventory.yaml"]},

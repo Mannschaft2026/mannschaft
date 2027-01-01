@@ -8,8 +8,8 @@
  * - `comments_enabled=false` / 予定中止時は `meta.canPost` に従い投稿 UI を出さない
  * - 深さ上限1（返信ボタンは depth=0 のみ）
  * - トゥームストーン（削除済みだが生存返信ありの親）はそのまま一覧に残す（BE 応答をそのまま描画）
- * - スレッド開閉は `canManageSettings`（親から渡される予定編集権限の代理指標。§2.1.1 の
- *   厳密な3者判定は BE が最終防御として再評価するため、FE 側はヒントとして扱う）
+ * - スレッド開閉は `canManageSettings`（親が §2.1.1 と同じ「スコープ ADMIN または予定の作成者」で求めた値。
+ *   utils/scheduleDetailAccess.ts。BE が最終防御として再評価する）
  *
  * 全 8 エンドポイントが認証必須。未ログイン向けの分岐は持たない（§2.1 再訂正）。
  */
@@ -60,6 +60,8 @@ const editingId = ref<string | null>(null)
 const editSubmitting = ref(false)
 const replyTarget = ref<ScheduleCommentResponse | null>(null)
 const settingsSubmitting = ref(false)
+/** 削除を処理中（DELETE と一覧の再読み込みが終わるまで）のコメント ID。 */
+const deletingIds = ref<Set<string>>(new Set())
 
 const expandedReplies = ref<Record<string, ScheduleCommentResponse[]>>({})
 // 全件取得済みの返信ページ（0始まり）。「もっと見る」で続きを取得するために保持する（是正5）。
@@ -229,12 +231,17 @@ async function saveEdit(commentId: string, body: string) {
 }
 
 async function remove(commentId: string) {
+  // 応答を待つ間に同じコメントの削除を重ねて送ると、2回目以降は 404 になり失敗の通知が出る。
+  if (deletingIds.value.has(commentId)) return
+  deletingIds.value.add(commentId)
   try {
     await deleteComment(props.scheduleId, commentId)
     notification.success(t('schedule.comment.deleteSuccess'))
     await loadComments(page.value)
   } catch {
     notification.error(t('schedule.comment.error.generic'))
+  } finally {
+    deletingIds.value.delete(commentId)
   }
 }
 
@@ -330,6 +337,7 @@ onBeforeUnmount(() => {
             :can-reply="!!meta?.canPost"
             :editing="editingId === c.id"
             :edit-submitting="editSubmitting"
+            :deleting="deletingIds.has(c.id)"
             @reply="startReply"
             @start-edit="startEdit"
             @cancel-edit="editingId = null"
@@ -363,6 +371,7 @@ onBeforeUnmount(() => {
               :can-reply="false"
               :editing="editingId === r.id"
               :edit-submitting="editSubmitting"
+              :deleting="deletingIds.has(r.id)"
               @start-edit="startEdit"
               @cancel-edit="editingId = null"
               @save-edit="saveEdit"

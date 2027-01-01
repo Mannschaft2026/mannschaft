@@ -107,6 +107,13 @@ public class TeamRecipientAccessQueryService implements TeamRecipientAccessQuery
                     + " AND m.user_id IN (:ids)"
                     + " AND u.deleted_at IS NULL AND u.status = 'ACTIVE'";
 
+    /** {@link #ACTIVE_MEMBERSHIP_FROM_WHERE} の組織版（スコープだけ ORGANIZATION。在籍・利用者の条件は同じ）。 */
+    private static final String ACTIVE_ORGANIZATION_MEMBERSHIP_FROM_WHERE =
+            " FROM memberships m JOIN users u ON u.id = m.user_id"
+                    + " WHERE m.scope_type = 'ORGANIZATION' AND m.scope_id = :organizationId AND m.left_at IS NULL"
+                    + " AND m.user_id IN (:ids)"
+                    + " AND u.deleted_at IS NULL AND u.status = 'ACTIVE'";
+
     /** 在籍条件の集計の条件部（アーカイブされていない行が 1 つ以上・SUPPORTER 行が 0）。集計の向きに依らず共有する。 */
     private static final String ACTIVE_MEMBER_KIND_HAVING_CONDITIONS =
             " HAVING SUM(CASE WHEN m.archived_at IS NULL THEN 1 ELSE 0 END) > 0"
@@ -161,6 +168,21 @@ public class TeamRecipientAccessQueryService implements TeamRecipientAccessQuery
         List<?> rows = entityManager.createNativeQuery(
                         "SELECT m.user_id" + ACTIVE_MEMBERSHIP_FROM_WHERE + ACTIVE_MEMBER_KIND_HAVING)
                 .setParameter("teamId", teamId)
+                .setParameter("ids", ids)
+                .getResultList();
+        return toIdSet(rows);
+    }
+
+    @Override
+    public Set<Long> findActiveMemberKindOrganizationMembers(Long organizationId, Collection<Long> userIds) {
+        List<Long> ids = normalize(organizationId, userIds);
+        if (ids.isEmpty()) {
+            return Set.of();
+        }
+        // findActiveMemberKindMembers と同じ在籍条件（同じ集計の定数）を組織のスコープで引く（CMP-261217-1436）
+        List<?> rows = entityManager.createNativeQuery(
+                        "SELECT m.user_id" + ACTIVE_ORGANIZATION_MEMBERSHIP_FROM_WHERE + ACTIVE_MEMBER_KIND_HAVING)
+                .setParameter("organizationId", organizationId)
                 .setParameter("ids", ids)
                 .getResultList();
         return toIdSet(rows);

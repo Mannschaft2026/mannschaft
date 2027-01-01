@@ -44666,7 +44666,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "チームの募集テンプレート作成",
-        "description": "ADMIN/DEPUTY_ADMIN 権限が必要",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能",
         "operationId": "createForTeam_2",
         "parameters": [
           {
@@ -44882,6 +44882,7 @@
           "F03.11 募集型予約 / 募集枠 (チーム)"
         ],
         "summary": "チーム募集枠作成 (DRAFT で作成)",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能",
         "operationId": "create_16",
         "parameters": [
           {
@@ -44924,7 +44925,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "チームの募集テンプレートから募集枠作成",
-        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302",
         "operationId": "createFromTemplateForTeam",
         "parameters": [
           {
@@ -65215,7 +65216,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "募集テンプレート論理削除（アーカイブ）",
-        "description": "ADMIN/DEPUTY_ADMIN 権限が必要",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能",
         "operationId": "archiveTemplate",
         "parameters": [
           {
@@ -76115,7 +76116,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "組織の募集テンプレート作成",
-        "description": "ADMIN/DEPUTY_ADMIN 権限が必要",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能",
         "operationId": "createForOrg_2",
         "parameters": [
           {
@@ -76216,6 +76217,7 @@
           "F03.11 募集型予約 / 募集枠 (組織)"
         ],
         "summary": "組織募集枠作成 (DRAFT で作成)",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能",
         "operationId": "create_59",
         "parameters": [
           {
@@ -76258,7 +76260,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "組織の募集テンプレートから募集枠作成",
-        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302",
         "operationId": "createFromTemplateForOrg",
         "parameters": [
           {
@@ -109623,7 +109625,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "募集テンプレート編集",
-        "description": "ADMIN/DEPUTY_ADMIN 権限が必要",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能",
         "operationId": "updateTemplate_15",
         "parameters": [
           {
@@ -170809,6 +170811,13 @@
           },
           "includeReactions": {
             "type": "boolean"
+          },
+          "isEnabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "自動生成の ON/OFF。省略・null は、更新では現状維持、新規作成では true"
           },
           "language": {
             "type": "string"
@@ -251084,6 +251093,9 @@
             "type": "boolean"
           },
           "canManageConfirmable": {
+            "type": "boolean"
+          },
+          "canManageRecruitments": {
             "type": "boolean"
           },
           "canManageReservations": {

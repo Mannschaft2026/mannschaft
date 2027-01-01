@@ -91,7 +91,7 @@ def write_status(status: str, *, error: str | None = None, synchronized_at: str 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--repo", default="kenta-0420/mannschaft")
+    parser.add_argument("--repo", default="Mannschaft2026/mannschaft")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     references = cmp_refs(task_list_ledger.read_ledger_text(ROOT))

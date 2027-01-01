@@ -1176,6 +1176,19 @@ D-3T は 6 行削除・2 行追加（差し引き −4）、D-5 は 4 行削除�
 
 D-5・D-3 とも 4 行の付け替えのみ（行数の増減 0）。新しい依存先・入口は 0、refreeze はしない。D-3T は変わらない（門は D-3T の認可境界で、展開はそこで止まる）。付け替えはマスター裁可待ち。
 
+## 2026-12-27 CMP-261217-1436 募集管理の判定を取引の外へ出したことによる D-3T の削除（縮むだけ）
+
+CMP-261217-1436 PR-1（募集の管理を「在籍中の ADMIN」か「`MANAGE_RECRUITMENTS` を持つ在籍中の DEPUTY_ADMIN」に揃える）。募集の作成・テンプレートからの作成・テンプレートの作成の認可を、tx 本体（`RecruitmentListingService#create` / `#createFromTemplate`、`RecruitmentTemplateService#create`）から外し、tx の外の `RecruitmentListingFacade` が募集管理の門（`RecruitmentManageAccessGate#canManage`）で行う形にした。tx 本体が役割の Repository に届かなくなったため、絞り込み無しの `archUnitTest` が次の D-3T の行を自動で消した。
+
+| ストア | 入口 | 依存先 Repository | 変更 |
+|---|---|---|---|
+| D-3T（296295dd） | `RecruitmentListingService.create(...)` | `role.repository.RoleRepository`（1） | 削除（取引の中の管理者判定をなくした） |
+| D-3T（296295dd） | `RecruitmentListingService.createFromTemplate(...)` | `role.repository.RoleRepository`（1） | 削除（同上） |
+| D-3T（296295dd） | `PersonalMarketListingService.create(...)` | `role.repository.RoleRepository`（1） | 削除（`RecruitmentListingService#create` 経由の到達が消えた） |
+| D-3T（296295dd） | `RecruitmentTemplateService.create(...)` | `role.repository.RoleRepository`・`role.repository.UserRoleRepository`（2） | 削除（同上） |
+
+D-3T は 5 行削除・追加 0。新しい依存先・入口は 0、refreeze はしない。D-1・D-3・D-5・D-1 API 境界・UUID・`stored.rules` は変更していない。門は `AuthzTxFacadeRegistryArchTest` の認可クラスに登録し、tx 本体から届かないこと（R1）を確かめている。
+
 ## 2026-12-29 CMP-261229-0332 ダイジェストの生成・設定変更の認可を共通の門へ移したことによる削除と署名の付け替え（マスター裁可済み（2026-12-29））
 
 非公開チームのロールだけの元管理者を拒否するため、`DigestGenerationService#generate`・`DigestConfigService#createOrUpdateConfig` / `#deleteConfig` の管理者判定を `common.ScopeContentAccessGate#isScopeAdminOrAboveWithoutExemption` に置き換え、`DigestGenerationService` に門を注入した。
@@ -1215,7 +1228,7 @@ ID を受ける入口の公開範囲の判定を、取引の中の `ContentVisib
 
 追加・付け替えは 0、refreeze はしない。
 
-## 2026-12-31 CMP-261230-1946 ゲートの強制解除・初期化に所属プロジェクトの照合を足したことによる署名の付け替え（要マスター裁可）
+## 2026-12-31 CMP-261230-1946 ゲートの強制解除・初期化に所属プロジェクトの照合を足したことによる署名の付け替え（マスター裁可済み（2026-12-31））
 
 他のプロジェクトのマイルストーンのロックを操作できた欠陥の修正で、`MilestoneGateService` の 2 メソッドに `projectId` を足した。
 
@@ -1223,4 +1236,15 @@ ID を受ける入口の公開範囲の判定を、取引の中の `ContentVisib
 |---|---|---|---|
 | D-3T（296295dd） | `MilestoneGateService.forceUnlock`・`initializeGate` | `auth.repository.AuditLogRepository`（2） | 引数の追加による署名の付け替え。依存先は従来と同じ |
 
-D-3T は 2 行の付け替えのみ（行数の増減 0）。新しい依存先・入口は 0、refreeze はしない。上限定数と他のストアは変更していない。付け替えはマスター裁可待ち。
+D-3T は 2 行の付け替えのみ（行数の増減 0）。新しい依存先・入口は 0、refreeze はしない。上限定数と他のストアは変更していない。マスター裁可（2026-12-31）: 範囲は上の表の 2 行。
+
+## 2026-12-31 CMP-261230-1946 プロジェクトの可否を窓口へ集めたことによる削除と署名の付け替え（マスター裁可済み（2026-12-31））
+
+プロジェクトの一覧に「見られる公開範囲」を検索条件として渡すため `ProjectService#listProjects` に引数を足し、マイページの集約 2 本は所属の解決を `MembershipService` から窓口 `ProjectAccessGuard#findViewableScopes`（`common.ScopeContentAccessGate`）へ移した。
+
+| ストア | クラス・メソッド | 依存先 Repository | 変更 |
+|---|---|---|---|
+| D-3T（296295dd） | `ProjectService.listTeamProjectsForUser`・`listOrgProjectsForUser` | `membership.repository.MembershipRepository`（2） | 削除（門は D-3T の認可境界で、展開はそこで止まる。境界の定義による付け替えで返済ではない） |
+| D-3T（296295dd） | `ProjectService.listProjects` | `auth.repository.UserRepository`（1） | 署名に `Set`（見られる公開範囲）を足した付け替え。依存先は従来と同じ |
+
+D-3T は 2 行削除・1 行付け替え（差し引き −2）。新しい依存先・入口は 0、refreeze はしない。上限定数は変更しない。他のストアは変更していない。マスター裁可（2026-12-31）: 範囲は上の表の 3 行。
