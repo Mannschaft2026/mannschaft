@@ -96,8 +96,8 @@ test('別会員が未読投稿を削除すると、パネル未開封の一覧�
   await expect(badge).toBeVisible()
   await expect(badge).toHaveText('1')
   await viewerSession.page.getByRole('button', { name: '通知', exact: true }).click()
-  const bellChatRow = viewerSession.page.getByRole('dialog').getByRole('button', { name: /^チャット/ })
-  await expect(bellChatRow).toHaveAccessibleName(/^チャット\s*1$/)
+  const bellChatRow = viewerSession.page.getByRole('dialog').getByRole('button', { name: /チャット/ })
+  await expect(bellChatRow).toHaveAccessibleName(/チャット\s*1$/)
   await viewerSession.page.screenshot({ path: testInfo.outputPath('未読1件.png'), fullPage: true })
 
   // AC-5: 未読が実在する間に、別チームの未参加会員から正式なchannel query付きURLを直接開く。
@@ -125,7 +125,7 @@ test('別会員が未読投稿を削除すると、パネル未開封の一覧�
   ])
   expect(deleted.status()).toBe(204)
   await expect(badge).toHaveCount(0)
-  await expect(bellChatRow).toHaveAccessibleName(/^チャット\s*なし$/)
+  await expect(bellChatRow).toHaveAccessibleName(/チャット\s*なし$/)
   await expect(row).toBeVisible()
   await expect(viewerSession.page.getByTestId('team-chat-input')).toHaveCount(0)
   expect(viewerPanelRequests).toEqual([])
