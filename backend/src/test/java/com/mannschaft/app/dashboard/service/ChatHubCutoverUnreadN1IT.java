@@ -32,13 +32,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * CMP-261113-0111 AC-7: 切替済みハブの未読集計SQLがDM件数に比例しない回帰契約。
  * ChatHubFolderN1ITのN1SeedSupport/Statisticsと実MySQLを再利用する。
- * fixtureは明示commitし、外側TXなしでreadOnlyな実Serviceを呼ぶため、primaryのREQUIRES_NEWからも可視。
+ * fixtureは明示commitし、外側TXなしで公開入口のFacadeを呼ぶ。
+ * ハブ集計のreadOnlyトランザクションと、その後に行う公開範囲の判定を通る。
  * Bean置換なし。問い合わせはBoundSqlCaptureで実ドライバ送信も数え、空振りの一定本数を防ぐ。
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261113-0111 AC-7 切替後ハブ未読SQLの一括集計")
 class ChatHubCutoverUnreadN1IT extends AbstractMySqlIntegrationTest {
-    @Autowired private ChatHubService hub;
+    @Autowired private ChatHubFacade hub;
     @Autowired private ChatChannelRepository channels;
     @Autowired private ChatMessageRepository messages;
     @Autowired private EntityManager em;

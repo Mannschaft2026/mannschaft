@@ -64,7 +64,11 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
         with:
+          # 3点比較の履歴は残す。checkout@v4 は sparse 指定時に blob:none で取得する。
           fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/scripts/
 
       # 関連変更パス検出。3 ドット（merge-base...head）で PR が実際に加えた変更のみ見る。
       # merge_group は merge_group.base_sha...head_sha（このエントリ自身の差分。先行エントリは各自の merge group で検証済み）で判定する。
@@ -113,6 +117,12 @@ jobs:
             echo "[INFO] ER 図に関連する変更なし → er_related=false（重いステップを skip し success で終了）"
             echo "er_related=false" >> "$GITHUB_OUTPUT"
           fi
+
+      # 関連あり・判定不能時は従来どおり全ファイルを使う。復元失敗はジョブ失敗。
+      - name: 生成・照合用に作業ツリー全体を展開
+        if: steps.changes.outputs.er_related == 'true'
+        working-directory: ${{ github.workspace }}
+        run: git sparse-checkout disable
 
       - name: Set up Java ${{ env.JAVA_VERSION }}
         if: steps.changes.outputs.er_related == 'true'
@@ -171,6 +181,7 @@ jobs:
 
       - name: ER 図の照合をスキップ
         if: steps.changes.outputs.er_related != 'true'
+        working-directory: ${{ github.workspace }}
         run: |
           echo "migration / Entity / ER 図生成器 / ビルド設定 / docs/architecture/er の変更が無いため、"
           echo "ER 図の照合をスキップしました。success を報告します。"

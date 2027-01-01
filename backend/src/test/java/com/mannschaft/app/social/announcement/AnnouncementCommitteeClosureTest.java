@@ -150,7 +150,7 @@ class AnnouncementCommitteeClosureTest {
                     .authorId(USER_ID + 1).titleCache("t").build();
             given(feedRepository.findById(ANNOUNCEMENT_ID)).willReturn(Optional.of(feed));
             given(manageAuthority.canManage(USER_ID, AnnouncementScopeType.TEAM, 10L)).willReturn(true);
-            given(feedRepository.countByScopeTypeAndScopeIdAndIsPinnedTrueAndSourceDeletedAtIsNull(
+            given(feedQueryRepository.countEffectivePinned(
                     AnnouncementScopeType.TEAM, 10L)).willReturn(0L);
             given(feedRepository.save(feed)).willReturn(feed);
             feedService.togglePin(ANNOUNCEMENT_ID, USER_ID);
