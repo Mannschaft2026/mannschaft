@@ -1377,6 +1377,8 @@
     "related_todo_open": "TODO詳細を開く",
     "milestones": "マイルストーン",
     "no_milestones": "マイルストーンがありません",
+    "milestone_complete_aria": "「{title}」の完了",
+    "milestone_complete_notice": "完了にできるのは管理者と副管理者です",
     "due_date": "期限",
     "gate_progress": "ゲート進捗",
     "next_gate": "次の関所",
@@ -1481,7 +1483,7 @@
         "personal_title": "個人プロジェクト",
         "personal_desc": "自分だけが閲覧・管理できます。「マイページ」→「プロジェクト」からアクセスします。",
         "team_title": "チームプロジェクト",
-        "team_desc": "チームメンバーと共有して共同管理できます。チームページの「プロジェクト」タブからアクセスします。"
+        "team_desc": "チームメンバー全員が見られます。プロジェクトやマイルストーンの作成・変更・削除・完了は、チームの管理者・副管理者が行います。チームページの「プロジェクト」タブからアクセスします。"
       },
       "back_to_projects": "プロジェクト一覧に戻る"
     },

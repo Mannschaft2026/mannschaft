@@ -1377,6 +1377,8 @@
     "related_todo_open": "打开待办详情",
     "milestones": "里程碑",
     "no_milestones": "暂无里程碑",
+    "milestone_complete_aria": "“{title}”的完成状态",
+    "milestone_complete_notice": "只有管理员和副管理员可以将里程碑标记为完成。",
     "due_date": "截止日期",
     "gate_progress": "关卡进度",
     "next_gate": "下一个关卡",
@@ -1481,7 +1483,7 @@
         "personal_title": "个人项目",
         "personal_desc": "只有您可以查看和管理。通过“我的页面”→“项目”访问。",
         "team_title": "团队项目",
-        "team_desc": "与团队成员共享和共同管理。通过团队页面的“项目”标签访问。"
+        "team_desc": "团队全体成员均可查看。项目和里程碑的创建、修改、删除和完成由团队的管理员和副管理员进行。通过团队页面的“项目”标签访问。"
       },
       "back_to_projects": "返回项目列表"
     },

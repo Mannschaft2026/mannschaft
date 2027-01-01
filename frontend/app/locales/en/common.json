@@ -1377,6 +1377,8 @@
     "related_todo_open": "Open TODO details",
     "milestones": "Milestones",
     "no_milestones": "No milestones",
+    "milestone_complete_aria": "Completion of “{title}”",
+    "milestone_complete_notice": "Only administrators and deputy administrators can mark milestones as complete.",
     "due_date": "Due date",
     "gate_progress": "Gate progress",
     "next_gate": "Next gate",
@@ -1481,7 +1483,7 @@
         "personal_title": "Personal project",
         "personal_desc": "Only you can view and manage it. Access via 'My page' → 'Projects'.",
         "team_title": "Team project",
-        "team_desc": "Share and co-manage with team members. Access via the 'Projects' tab on the team page."
+        "team_desc": "All team members can view it. Only team administrators and deputy administrators can create, edit, delete, or complete projects and milestones. Access via the 'Projects' tab on the team page."
       },
       "back_to_projects": "Back to project list"
     },
