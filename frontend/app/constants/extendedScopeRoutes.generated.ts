@@ -188,6 +188,8 @@ export const EXTENDED_SCOPE_CLOSED_ROUTES = [
   '/property-history',
   '/property-history/*',
   '/provisioning/accept',
+  '/public/organizations/*/tournaments',
+  '/public/organizations/*/tournaments/*',
   '/recruitment-listings',
   '/recruitment-listings/*',
   '/reflections',
