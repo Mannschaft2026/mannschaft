@@ -95,9 +95,13 @@ test('別会員が未読投稿を削除すると、パネル未開封の一覧�
   const messageId = (await sent.json()).data.id as number
   await expect(badge).toBeVisible()
   await expect(badge).toHaveText('1')
-  await viewerSession.page.getByRole('button', { name: '通知', exact: true }).click()
+  const bellButton = viewerSession.page.getByRole('button', { name: '通知', exact: true })
+  const bellTotal = bellButton.locator('..').locator('.p-badge')
+  await bellButton.click()
   const bellChatRow = viewerSession.page.getByRole('dialog').getByRole('button', { name: /チャット/ })
   await expect(bellChatRow).toHaveAccessibleName(/チャット\s*1$/)
+  await expect(bellTotal).toHaveText(/^[1-9]\d*$/)
+  const totalWithUnread = Number(await bellTotal.innerText())
   await viewerSession.page.screenshot({ path: testInfo.outputPath('未読1件.png'), fullPage: true })
 
   // AC-5: 未読が実在する間に、別チームの未参加会員から正式なchannel query付きURLを直接開く。
@@ -125,6 +129,13 @@ test('別会員が未読投稿を削除すると、パネル未開封の一覧�
   ])
   expect(deleted.status()).toBe(204)
   await expect(badge).toHaveCount(0)
+  // モーダルは別のブラウザ文脈がフォーカスを取ると閉じる。開き直す前に常時表示の総数を確認する。
+  if (totalWithUnread === 1) {
+    await expect(bellTotal).toHaveCount(0)
+  } else {
+    await expect(bellTotal).toHaveText(String(totalWithUnread - 1))
+  }
+  if (!await bellChatRow.isVisible()) await bellButton.click()
   await expect(bellChatRow).toHaveAccessibleName(/チャット\s*なし$/)
   await expect(row).toBeVisible()
   await expect(viewerSession.page.getByTestId('team-chat-input')).toHaveCount(0)
