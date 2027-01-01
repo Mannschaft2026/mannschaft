@@ -47580,12 +47580,22 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK",
+          "201": {
+            "description": "申請した",
             "content": {
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseApplicationResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "区画・受付状態・重複申請・車両割当または利用数上限の競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -47622,11 +47632,31 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "抽選を確定した",
             "content": {
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListApplicationResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "区画の状況・抽選受付・利用資格制約と競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "抽選候補が2件未満",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -69625,12 +69655,22 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK",
+          "201": {
+            "description": "申請した",
             "content": {
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseApplicationResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "区画・受付状態・重複申請・車両割当または利用数上限の競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -69667,11 +69707,31 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "抽選を確定した",
             "content": {
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListApplicationResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "区画の状況・抽選受付・利用資格制約と競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "抽選候補が2件未満",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -103518,11 +103578,21 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "承認した",
             "content": {
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseApplicationResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "申請または区画の状態、車両割当または利用数上限の競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -111843,11 +111913,21 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "承認した",
             "content": {
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseApplicationResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "申請または区画の状態、車両割当または利用数上限の競合",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -201684,6 +201764,10 @@
       "ApplicationResponse": {
         "type": "object",
         "properties": {
+          "assignmentId": {
+            "type": "integer",
+            "format": "int64"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -201717,6 +201801,9 @@
           "sourceType": {
             "type": "string"
           },
+          "space": {
+            "$ref": "#/components/schemas/ParkingApplicationSpaceSummary"
+          },
           "spaceId": {
             "type": "integer",
             "format": "int64"
@@ -201724,13 +201811,61 @@
           "status": {
             "type": "string"
           },
+          "user": {
+            "$ref": "#/components/schemas/ParkingApplicationUserSummary"
+          },
           "userId": {
             "type": "integer",
             "format": "int64"
           },
+          "vehicle": {
+            "$ref": "#/components/schemas/ParkingApplicationVehicleSummary"
+          },
           "vehicleId": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ParkingApplicationSpaceSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "spaceNumber": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "ParkingApplicationUserSummary": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ParkingApplicationVehicleSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "vehicleType": {
+            "type": "string"
           }
         }
       },

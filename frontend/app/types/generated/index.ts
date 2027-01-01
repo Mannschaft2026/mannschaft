@@ -65659,6 +65659,8 @@ export interface components {
             data?: components["schemas"]["ApplicationResponse"];
         };
         ApplicationResponse: {
+            /** Format: int64 */
+            assignmentId?: number;
             /** Format: date-time */
             createdAt?: string;
             /** Format: date-time */
@@ -65674,13 +65676,33 @@ export interface components {
             priority?: number;
             rejectionReason?: string;
             sourceType?: string;
+            space?: components["schemas"]["ParkingApplicationSpaceSummary"];
             /** Format: int64 */
             spaceId?: number;
             status?: string;
+            user?: components["schemas"]["ParkingApplicationUserSummary"];
             /** Format: int64 */
             userId?: number;
+            vehicle?: components["schemas"]["ParkingApplicationVehicleSummary"];
             /** Format: int64 */
             vehicleId?: number;
+        };
+        ParkingApplicationSpaceSummary: {
+            /** Format: int64 */
+            id?: number;
+            spaceNumber?: string;
+            status?: string;
+        };
+        ParkingApplicationUserSummary: {
+            displayName?: string;
+            /** Format: int64 */
+            id?: number;
+        };
+        ParkingApplicationVehicleSummary: {
+            /** Format: int64 */
+            id?: number;
+            nickname?: string;
+            vehicleType?: string;
         };
         CreateApplicationRequest: {
             message?: string;
@@ -119370,13 +119392,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description 申請した */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseApplicationResponse"];
+                };
+            };
+            /** @description 区画・受付状態・重複申請・車両割当または利用数上限の競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -119394,13 +119425,31 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description 抽選を確定した */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListApplicationResponse"];
+                };
+            };
+            /** @description 区画の状況・抽選受付・利用資格制約と競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 抽選候補が2件未満 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -133157,13 +133206,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description 申請した */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseApplicationResponse"];
+                };
+            };
+            /** @description 区画・受付状態・重複申請・車両割当または利用数上限の競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -133181,13 +133239,31 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description 抽選を確定した */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListApplicationResponse"];
+                };
+            };
+            /** @description 区画の状況・抽選受付・利用資格制約と競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 抽選候補が2件未満 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -153680,13 +153756,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description 承認した */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseApplicationResponse"];
+                };
+            };
+            /** @description 申請または区画の状態、車両割当または利用数上限の競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -158923,13 +159008,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description 承認した */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseApplicationResponse"];
+                };
+            };
+            /** @description 申請または区画の状態、車両割当または利用数上限の競合 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
