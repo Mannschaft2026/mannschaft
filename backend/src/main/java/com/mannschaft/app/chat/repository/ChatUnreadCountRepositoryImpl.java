@@ -4,7 +4,6 @@ import com.mannschaft.app.config.DataSourceContextHolder;
 import com.mannschaft.app.config.DataSourceType;
 import jakarta.persistence.EntityManager;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -12,7 +11,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.function.Supplier;
 
-/** readOnlyな外側の接続を再利用せず、未読だけを確定済みprimaryから一括取得する。 */
+/** 未読read入口はReadFromPrimaryで接続を選び、同じTXの一接続で一括取得する。 */
 public class ChatUnreadCountRepositoryImpl implements ChatUnreadCountRepository {
     private final EntityManager entityManager;
     private final TransactionTemplate primaryRead;
@@ -20,7 +19,7 @@ public class ChatUnreadCountRepositoryImpl implements ChatUnreadCountRepository 
     public ChatUnreadCountRepositoryImpl(EntityManager entityManager, PlatformTransactionManager transactionManager) {
         this.entityManager = entityManager;
         primaryRead = new TransactionTemplate(transactionManager);
-        primaryRead.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        primaryRead.setReadOnly(true);
     }
 
     @Override
@@ -50,9 +49,9 @@ public class ChatUnreadCountRepositoryImpl implements ChatUnreadCountRepository 
 
     /** 書込み中は同じEntityManagerをflushして自TXを観測し、commit前に別接続へ渡さない。 */
     private <T> T onPrimary(Supplier<T> query) {
-        if (TransactionSynchronizationManager.isActualTransactionActive()
-                && !TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
-            entityManager.flush();
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            // readOnlyでも二本目を取らない。物理接続は最外部の入口でprimaryを選択済み。
+            if (!TransactionSynchronizationManager.isCurrentTransactionReadOnly()) entityManager.flush();
             return query.get();
         }
         DataSourceType previous = DataSourceContextHolder.getDataSourceType();

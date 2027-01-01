@@ -45,6 +45,7 @@ public class ChatMemberBatchQueryService {
      * @param channelIds 対象チャンネル ID 群
      * @return チャンネル ID → 未読数（参加チャンネルのみ）
      */
+    @com.mannschaft.app.config.ReadFromPrimary
     @Transactional(readOnly = true)
     public Map<Long, Integer> findUnreadCountByChannelForMember(Long userId, Collection<Long> channelIds) {
         Map<Long, Integer> result = new HashMap<>();

@@ -32,19 +32,34 @@ class ChatUnreadPrimaryReadTest {
     }
 
     @Test
-    @DisplayName("外側readOnlyがreplicaでも、未読だけprimaryの新TXで読み復帰時に元へ戻す")
-    void 外側のレプリカ接続を未読へ流用しない() {
+    @DisplayName("primaryのreadOnly TXは既存接続を再利用し二本目を取得しない")
+    void 既存のprimary読取接続を再利用する() {
+        EntityManager em = queryManager();
+        PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
+        DataSourceContextHolder.setDataSourceType(DataSourceType.PRIMARY);
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
+
+        assertThat(new ChatUnreadCountRepositoryImpl(em, manager)
+                .sumUnreadCountByUserIdAndChannelIds(1L, List.of(2L))).isZero();
+
+        verify(manager, never()).getTransaction(any());
+        verify(em, never()).flush();
+    }
+
+    @Test
+    @DisplayName("TXなしの照会はprimaryのreadOnly TXを一つだけ開始し元のroutingを復元する")
+    void 取引がない場合だけprimary読取を開始する() {
         EntityManager em = queryManager();
         PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
         when(manager.getTransaction(any())).thenAnswer(invocation -> {
             assertThat(DataSourceContextHolder.getDataSourceType()).isEqualTo(DataSourceType.PRIMARY);
             TransactionDefinition definition = invocation.getArgument(0);
-            assertThat(definition.getPropagationBehavior()).isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            assertThat(definition.getPropagationBehavior()).isEqualTo(TransactionDefinition.PROPAGATION_REQUIRED);
+            assertThat(definition.isReadOnly()).isTrue();
             return new SimpleTransactionStatus();
         });
         DataSourceContextHolder.setDataSourceType(DataSourceType.REPLICA);
-        TransactionSynchronizationManager.setActualTransactionActive(true);
-        TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
 
         assertThat(new ChatUnreadCountRepositoryImpl(em, manager)
                 .sumUnreadCountByUserIdAndChannelIds(1L, List.of(2L))).isZero();

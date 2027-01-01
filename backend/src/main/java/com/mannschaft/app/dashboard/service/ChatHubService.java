@@ -62,6 +62,8 @@ public class ChatHubService {
      * @param userId ログインユーザーID
      * @return チャットハブ全体レスポンス
      */
+    @com.mannschaft.app.config.ReadFromPrimary
+    @Transactional(readOnly = true)
     public ChatHubResponse getChatHub(Long userId) {
 
         // ── 1. 自分が参加しているチャンネルのメンバーシップを取得 ──────────────────

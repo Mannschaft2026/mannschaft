@@ -49,6 +49,8 @@ public class ChatMemberService {
      * @param channelId チャンネルID
      * @return メンバーレスポンスリスト
      */
+    @com.mannschaft.app.config.ReadFromPrimary
+    @Transactional(readOnly = true)
     public List<MemberResponse> listMembers(Long channelId) {
         channelService.findChannelOrThrow(channelId);
         List<ChatChannelMemberEntity> members = memberRepository.findByChannelIdOrderByJoinedAtAsc(channelId);

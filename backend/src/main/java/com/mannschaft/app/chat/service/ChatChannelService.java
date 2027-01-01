@@ -110,6 +110,8 @@ public class ChatChannelService {
      * @param userId ユーザーID
      * @return チャンネルレスポンスリスト
      */
+    @com.mannschaft.app.config.ReadFromPrimary
+    @Transactional(readOnly = true)
     public List<ChannelResponse> listMyChannels(Long userId) {
         List<ChatChannelEntity> channels = channelAccessGuard.filterContentReadable(
                 channelRepository.findByMemberUserId(userId), userId);
@@ -157,6 +159,8 @@ public class ChatChannelService {
      * @param userId    呼出ユーザーID
      * @return チャンネルレスポンス
      */
+    @com.mannschaft.app.config.ReadFromPrimary
+    @Transactional(readOnly = true)
     public ChannelResponse getChannel(Long channelId, Long userId) {
         ChatChannelEntity entity = findChannelOrThrow(channelId);
 

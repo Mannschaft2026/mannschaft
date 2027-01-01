@@ -35,6 +35,7 @@ public class ChatUnreadNotificationListener {
     }
 
     /** rollbackした削除を表示へ反映させない。既存本文イベントも成功commit後に送る。 */
+    @org.springframework.scheduling.annotation.Async("event-pool")
     @TransactionalEventListener
     public void onMessageDeleted(com.mannschaft.app.chat.event.ChatMessageDeletedEvent event) {
         outsideTransaction.executeWithoutResult(status -> messagePublisher.publishDeleted(
@@ -42,6 +43,7 @@ public class ChatUnreadNotificationListener {
     }
 
     /** 元のcommit済みTXを中断し、現在の参加・スコープ資格で一括再認可する。 */
+    @org.springframework.scheduling.annotation.Async("event-pool")
     @TransactionalEventListener
     public void onUnreadInvalidated(ChatUnreadInvalidatedEvent event) {
         outsideTransaction.executeWithoutResult(status -> {
