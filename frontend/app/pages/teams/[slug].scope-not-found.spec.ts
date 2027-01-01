@@ -34,9 +34,14 @@ const mocks = vi.hoisted(() => ({
   /** シェルの補助取得（所属チーム・上位/下位組織・フォロー状態・モジュール）。スコープ拒否後は呼ばない */
   aux: vi.fn(async () => ({ data: [] })),
   featureError: { value: null as unknown },
+  auth: { isAuthenticated: true, isPendingParentalConsent: false },
+  client: true,
   /** useState の代替（happy-dom 環境は Nuxt アプリが無い）。キー単位で同じ ref を返す */
   states: new Map<string, unknown>(),
 }))
+mockNuxtImport('useAuthStore', () => () => mocks.auth)
+// happy-domでも実行環境の判定を明示し、client setupとSSRの分岐をそれぞれ確認する。
+vi.mock('~/utils/isClientRuntime', () => ({ isClientRuntime: () => mocks.client }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 vi.mock('~/components/OrganizationSidebar.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('~/components/TeamSidebar.vue', () => ({ default: { template: '<div />' } }))
@@ -174,9 +179,16 @@ async function settle() {
   await nextTick()
   await flushPromises()
 }
-function mountShell(scope: 'organizations' | 'teams') {
+function mountShell(scope: 'organizations' | 'teams', beforeMount?: () => void) {
   return mount(scope === 'organizations' ? OrganizationShell : TeamShell, {
     global: {
+      mixins: beforeMount ? [{
+        beforeMount() {
+          // VTUのラッパーや子ではなく、対象の親ページの描画直前だけを観測する。
+          const file = (this.$options as { __file?: string }).__file
+          if (file?.endsWith('/teams/[slug].vue')) beforeMount()
+        },
+      }] : [],
       stubs: {
         ScopePageShell: Shell,
         OrgPageHeader: Header,
@@ -200,6 +212,9 @@ function mountShell(scope: 'organizations' | 'teams') {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.states.clear()
+  mocks.auth.isAuthenticated = true
+  mocks.auth.isPendingParentalConsent = false
+  mocks.client = true
   mocks.featureError = ref(null)
   mocks.route.current = reactive({})
   mocks.getDetail.mockImplementation(async (slug: string) => ({
@@ -483,3 +498,155 @@ for (const scope of ['organizations', 'teams'] as const) {
     }
   })
 }
+
+
+describe('CMP-270101-1152 チームTODO初回ゲートの取得順', () => {
+  function deferredDetail(slug = 'a') {
+    let resolve!: (value: { data: { slug: string; id: string; numericId: number; basicInfo: { name: string } } }) => void
+    const promise = new Promise<Parameters<typeof resolve>[0]>(done => { resolve = done })
+    return { promise, resolve: () => resolve({ data: { slug, id: slug, numericId: 1, basicInfo: { name: 'チーム' } } }) }
+  }
+
+  it('チームTODO一覧は親の初期描画前に詳細を開始し、mountedで重ねない', async () => {
+    setRoute('teams', 'a', 'todos')
+    const beforeMount = vi.fn(() => mocks.getDetail.mock.calls.length)
+    const w = mountShell('teams', beforeMount)
+    expect(beforeMount.mock.results[0]!.value).toBe(1)
+    await settle()
+    expect(mocks.getDetail).toHaveBeenCalledExactlyOnceWith('a')
+    w.unmount()
+  })
+
+  it('サーバー実行ではsetupから取得を開始しない', async () => {
+    setRoute('teams', 'a', 'todos')
+    mocks.client = false
+    const beforeMount = vi.fn(() => mocks.getDetail.mock.calls.length)
+    const w = mountShell('teams', beforeMount)
+    expect(beforeMount.mock.results[0]!.value).toBe(0)
+    await settle()
+    w.unmount()
+  })
+
+  it.each(['info', 'todos/1'])('%s は従来のmountedで開始する', async (tail) => {
+    setRoute('teams', 'a', tail)
+    const beforeMount = vi.fn(() => mocks.getDetail.mock.calls.length)
+    const w = mountShell('teams', beforeMount)
+    expect(beforeMount.mock.results[0]!.value).toBe(0)
+    await settle()
+    expect(mocks.getDetail).toHaveBeenCalledTimes(1)
+    w.unmount()
+  })
+
+  it.each(['anonymous', 'pending-consent'])('%s は早期取得を使わない', async (state) => {
+    setRoute('teams', 'a', 'todos')
+    mocks.auth.isAuthenticated = state !== 'anonymous'
+    mocks.auth.isPendingParentalConsent = state === 'pending-consent'
+    const beforeMount = vi.fn(() => mocks.getDetail.mock.calls.length)
+    const w = mountShell('teams', beforeMount)
+    expect(beforeMount.mock.results[0]!.value).toBe(0)
+    await settle()
+    w.unmount()
+  })
+
+  it('描画前に拒否済みのルートは早期取得を使わない', async () => {
+    setRoute('teams', 'a', 'todos')
+    const mod = await import('~/composables/useScopeNotFound')
+    mod.useScopeNotFound().setRouteDenied('/teams/a/todos', true)
+    const beforeMount = vi.fn(() => mocks.getDetail.mock.calls.length)
+    const w = mountShell('teams', beforeMount)
+    expect(beforeMount.mock.results[0]!.value).toBe(0)
+    await settle()
+    expect(w.find('[data-testid="child-page"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('破棄後に初回詳細が成功しても補助取得を始めない', async () => {
+    setRoute('teams', 'a', 'todos')
+    const detail = deferredDetail()
+    mocks.getDetail.mockReturnValueOnce(detail.promise)
+    const w = mountShell('teams')
+    w.unmount()
+    detail.resolve()
+    await settle()
+    expect(mocks.aux).not.toHaveBeenCalled()
+  })
+
+  it('Aの初回待機中にBへ切り替えたらAの完了では補助取得を始めない', async () => {
+    setRoute('teams', 'a', 'todos')
+    const a = deferredDetail('a')
+    const b = deferredDetail('b')
+    mocks.getDetail.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise)
+    const w = mountShell('teams')
+    setRoute('teams', 'b', 'todos')
+    await nextTick()
+    a.resolve()
+    await settle()
+    expect(mocks.aux).not.toHaveBeenCalled()
+    b.resolve()
+    await settle()
+    expect(w.find('[data-testid="shell-header"]').text()).toBe('チーム')
+    expect(mocks.aux).toHaveBeenCalledWith('b')
+    expect(mocks.aux).not.toHaveBeenCalledWith('a')
+    w.unmount()
+  })
+
+  it('補助取得の途中で破棄されたらその後の補助要求を始めない', async () => {
+    setRoute('teams', 'a', 'todos')
+    let finishFollow!: () => void
+    mocks.aux.mockImplementationOnce(() => new Promise<{ data: never[] }>((resolve) => {
+      finishFollow = () => resolve({ data: [] })
+    }))
+    const w = mountShell('teams')
+    await settle()
+    expect(mocks.aux).toHaveBeenCalledTimes(1)
+    w.unmount()
+    finishFollow()
+    await settle()
+    expect(mocks.aux).toHaveBeenCalledTimes(1)
+  })
+
+  it('古い初回の完了は再試行が設置したwatchdogを消さない', async () => {
+    setRoute('teams', 'a', 'todos')
+    const first = deferredDetail()
+    const retry = deferredDetail()
+    mocks.getDetail.mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise)
+    const arm = vi.spyOn(globalThis, 'setTimeout')
+    const clear = vi.spyOn(globalThis, 'clearTimeout')
+    const w = mountShell('teams')
+    try {
+      const firstTimer = arm.mock.calls.findIndex(([, delay]) => delay === 15_000)
+      ;(arm.mock.calls[firstTimer]![0] as () => void)()
+      await nextTick()
+      await w.get('[data-testid="button"]').trigger('click')
+      const indices = arm.mock.calls.flatMap(([, delay], index) => delay === 15_000 ? [index] : [])
+      const secondWatchdog = arm.mock.results[indices[1]!]!.value
+      clear.mockClear()
+      first.resolve()
+      await settle()
+      expect(clear).not.toHaveBeenCalledWith(secondWatchdog)
+      expect(mocks.aux).not.toHaveBeenCalled()
+    } finally {
+      retry.resolve()
+      await settle()
+      w.unmount()
+      arm.mockRestore()
+      clear.mockRestore()
+    }
+  })
+
+  it('同じslugの移動でも再判定中は子を出さず、拒否なら閉じる', async () => {
+    setRoute('teams', 'a', 'info')
+    const w = mountShell('teams')
+    await settle()
+    let reject!: (cause: unknown) => void
+    mocks.getDetail.mockReturnValueOnce(new Promise((_resolve, rejectRequest) => { reject = rejectRequest }))
+    setRoute('teams', 'a', 'todos')
+    await nextTick()
+    expect(w.find('[data-testid="child-page"]').exists()).toBe(false)
+    reject({ statusCode: 403, response: { status: 403 } })
+    await settle()
+    expectDeniedEntry(w, 'teams', 'a', false)
+    expect(w.find('[data-testid="child-page"]').exists()).toBe(false)
+    w.unmount()
+  })
+})

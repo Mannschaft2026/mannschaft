@@ -32,7 +32,7 @@ interface StompRoute {
   snapshot?: AuthSessionSnapshot
 }
 
-/** 購読キー（`msg:{channelId}` / `evt:{channelId}` / `raw:{連番}`）→ 購読定義。 */
+/** 購読キー（`msg:{channelId}` / `evt:{channelId}` / `raw:{連番}` / `unread`）→ 購読定義。 */
 const _routes = new Map<string, StompRoute>()
 /** 購読キー → 現在の接続上の STOMP Subscription（接続が切れたら無効になる）。 */
 const _activeSubscriptions = new Map<string, StompSubscription>()
@@ -54,6 +54,15 @@ const _sendReceiptToDestination = new Map<string, string>()
 const _sendReceiptByDestination = new Map<string, string>()
 let _receiptSeq = 0
 let _rawSeq = 0
+let _unreadSeq = 0
+const _unreadListeners = new Map<number, { snapshot: AuthSessionSnapshot; handler: () => void }>()
+
+/** 未読通知には内容を載せず、現在の認可済み REST の再照会だけを促す。 */
+function _notifyUnreadChanged(): void {
+  for (const { snapshot, handler } of _unreadListeners.values()) {
+    if (_authSession?.current(snapshot)) handler()
+  }
+}
 
 const _subscriptionCounts = new Map<number, number>()
 const _eventSubscriptionCounts = new Map<number, number>()
@@ -263,6 +272,7 @@ function _resetIdentity(): void {
   const previous = _stompClient
   _stompClient = null
   _routes.clear()
+  _unreadListeners.clear()
   _forgetAllActive()
   _subscriptionCounts.clear()
   _eventSubscriptionCounts.clear()
@@ -346,6 +356,8 @@ function _ensureClientActive(): void {
       for (const key of _routes.keys()) {
         _subscribeRoute(key)
       }
+      // simple broker の SUBSCRIBE receipt は成功保証ではないため、初回も再照会する。
+      _notifyUnreadChanged()
       if (!_isFirstConnect) {
         // 切断中に届いたメッセージをキャッチアップ
         for (const [channelId, lastId] of _lastMessageIdByChannel) {
@@ -497,6 +509,7 @@ async function _catchupMessages(channelId: number, lastMessageId: number): Promi
  * 提供する関数:
  * - sendTyping:                   タイピングインジケーター送信
  * - subscribeChannel:             メッセージトピック購読（参照カウント方式）
+ * - subscribeUnreadUpdates:       パネルと独立したユーザー宛未読更新通知（画面間で共有）
  * - unsubscribeChannel:           メッセージトピック購読解除
  * - subscribeChannelEvents:       イベントトピック購読
  * - unsubscribeChannelEvents:     イベントトピック購読解除
@@ -701,6 +714,24 @@ export function useChatWebSocket() {
     }
   }
 
+  /** パネルとは独立したユーザー宛未読通知。利用中の画面間で1購読を共有する。 */
+  function subscribeUnreadUpdates(handler: () => void): () => void {
+    const session = _authSession
+    if (!session || session.disposed || session.accountId === null) return () => {}
+    const key = ++_unreadSeq
+    _unreadListeners.set(key, { snapshot: session.capture(), handler })
+    if (_unreadListeners.size === 1) {
+      _registerRoute('unread', {
+        destination: '/user/queue/chat-unread',
+        onFrame: () => _notifyUnreadChanged(),
+      })
+    }
+    return () => {
+      _unreadListeners.delete(key)
+      if (_unreadListeners.size === 0) _unregisterRoute('unread')
+    }
+  }
+
   /**
    * 任意の STOMP トピックを購読する（在席・ユーザー宛通知等チャット以外の用途向け）。
    * 再接続時は自動で張り直す。
@@ -770,6 +801,7 @@ export function useChatWebSocket() {
     isChannelDenied,
     isChannelClosed,
     subscribeRaw,
+    subscribeUnreadUpdates,
     publishRaw,
   }
 }
@@ -786,6 +818,7 @@ if (import.meta.client) {
       // バックグラウンドタブ: 再接続間隔を延長
       _stompClient.reconnectDelay = 60_000
     } else {
+      _notifyUnreadChanged()
       // フォアグラウンド復帰: 即再接続
       _stompClient.reconnectDelay = RECONNECT_DELAY_MS
       // バックオフ中なら待ちを切り上げる（activate し直すと接続の試行が二重になる）

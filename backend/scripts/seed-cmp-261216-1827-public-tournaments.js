@@ -9,6 +9,10 @@
  *     - 公開組織 cmp1827-public-org（大会を持つ）
  *     - 非公開組織 cmp1827-private-org（visibility=PRIVATE。PUBLIC の大会を 1 つ持つ＝組織が非公開なので 404）
  *     - 公開組織 cmp1827-empty-org（大会 0 件）
+ *     - visibility=PUBLIC でも公開組織の条件を満たさない組織（どれも PUBLIC の大会を 1 つ持つ＝一覧・詳細とも 404）:
+ *       アーカイブ済み cmp1827-archived-org（archived_at あり）・承諾前 cmp1827-provisioned-org（lifecycle_status=PROVISIONED）・
+ *       論理削除済み cmp1827-deleted-org（deleted_at あり。組織に「停止中」の状態は無いので、止めた組織の代わりに削除済みで確かめる）
+ *   主催組織の管理者: e2e-admin を公開組織・非公開組織の ADMIN にする（実機のロール横断。ログイン済みでも公開範囲が変わらないことを見る）
  *   チーム（D-3 の名前の出し分け）
  *     - 公開チーム A・B（PUBLIC・公開組織に ACTIVE 加盟）→ 名前と slug
  *     - 非公開チーム（MEMBERS_AND_ABOVE・公開組織に ACTIVE 加盟）→ 名前だけ（slug なし）
@@ -27,11 +31,13 @@
  * 出力: backend/scripts/cmp-261216-1827-seed-summary.json（.gitignore 済み。実機 spec が読む）
  *
  * 実行: node backend/scripts/seed-cmp-261216-1827-public-tournaments.js
- *   （E2E_DB_PORT / E2E_DB_USER / E2E_DB_PASSWORD / E2E_DB_NAME で接続先を変えられる）
+ *   （E2E_DB_PORT / E2E_DB_USER / E2E_DB_PASSWORD / E2E_DB_NAME で接続先を変えられる。
+ *    e2e-admin をメールの検索キーで引くので、ci プロファイルの BE なら seed-e2e-data.js と同じく MANNSCHAFT_E2E_CI_PROFILE=true を付ける）
  */
 
 const fs = require("fs");
 const mysql = require("mysql2/promise");
+const { emailLookupForTest } = require("./e2e-email-lookup");
 
 (async () => {
   const conn = await mysql.createConnection({
@@ -78,6 +84,41 @@ const mysql = require("mysql2/promise");
   PUBLIC_ORG.id = await ensureOrg(PUBLIC_ORG.slug, PUBLIC_ORG.name, "PUBLIC");
   PRIVATE_ORG.id = await ensureOrg(PRIVATE_ORG.slug, PRIVATE_ORG.name, "PRIVATE");
   EMPTY_ORG.id = await ensureOrg(EMPTY_ORG.slug, EMPTY_ORG.name, "PUBLIC");
+  // 公開組織の条件を一つだけ欠く組織（ensureOrg は archived_at・deleted_at を消すので、欠く条件は後から入れる）
+  const ARCHIVED_ORG = { slug: "cmp1827-archived-org", name: "CMP1827アーカイブ済み組織（テスト）" };
+  const PROVISIONED_ORG = { slug: "cmp1827-provisioned-org", name: "CMP1827承諾前組織（テスト）" };
+  const DELETED_ORG = { slug: "cmp1827-deleted-org", name: "CMP1827削除済み組織（テスト）" };
+  ARCHIVED_ORG.id = await ensureOrg(ARCHIVED_ORG.slug, ARCHIVED_ORG.name, "PUBLIC");
+  PROVISIONED_ORG.id = await ensureOrg(PROVISIONED_ORG.slug, PROVISIONED_ORG.name, "PUBLIC");
+  DELETED_ORG.id = await ensureOrg(DELETED_ORG.slug, DELETED_ORG.name, "PUBLIC");
+  await conn.execute("UPDATE organizations SET lifecycle_status = 'ACTIVE' WHERE id IN (?,?,?,?,?,?)",
+    [PUBLIC_ORG.id, PRIVATE_ORG.id, EMPTY_ORG.id, ARCHIVED_ORG.id, PROVISIONED_ORG.id, DELETED_ORG.id]);
+  await conn.execute("UPDATE organizations SET archived_at = ? WHERE id = ?", [now, ARCHIVED_ORG.id]);
+  await conn.execute("UPDATE organizations SET lifecycle_status = 'PROVISIONED' WHERE id = ?", [PROVISIONED_ORG.id]);
+  await conn.execute("UPDATE organizations SET deleted_at = ? WHERE id = ?", [now, DELETED_ORG.id]);
+
+  // 主催組織の管理者（e2e-admin）。ADMIN は user_roles、所属は memberships（seed-e2e-data.js の assignRole と同じ形）
+  const ORG_ADMIN_EMAIL = "e2e-admin@test.mannschaft.local";
+  const [[orgAdmin]] = await conn.execute("SELECT id FROM users WHERE email_lookup = ?", [await emailLookupForTest(conn, ORG_ADMIN_EMAIL)]);
+  if (!orgAdmin) throw new Error("e2e-admin が無い。先に seed-e2e-data.js を流すこと");
+  const ORG_ADMIN_ID = Number(orgAdmin.id);
+  const [[adminRole]] = await conn.execute("SELECT id FROM roles WHERE name = 'ADMIN'");
+  for (const orgId of [PUBLIC_ORG.id, PRIVATE_ORG.id]) {
+    await conn.execute(
+      `INSERT IGNORE INTO user_roles (user_id, role_id, team_id, organization_id, granted_by, created_at, updated_at)
+       VALUES (?,?,NULL,?,?,?,?)`,
+      [ORG_ADMIN_ID, Number(adminRole.id), orgId, CREATED_BY, now, now],
+    );
+    const [rows] = await conn.execute(
+      "SELECT id FROM memberships WHERE user_id = ? AND scope_type = 'ORGANIZATION' AND scope_id = ? AND left_at IS NULL LIMIT 1",
+      [ORG_ADMIN_ID, orgId]);
+    if (rows.length === 0) {
+      await conn.execute(
+        `INSERT INTO memberships (user_id, scope_type, scope_id, role_kind, joined_at, invited_by, created_at, updated_at)
+         VALUES (?,'ORGANIZATION',?,'MEMBER',?,?,?,?)`,
+        [ORG_ADMIN_ID, orgId, now, CREATED_BY, now, now]);
+    }
+  }
 
   // ============================================================
   // 2. チーム
@@ -189,6 +230,9 @@ const mysql = require("mysql2/promise");
     draft: { name: "CMP1827下書き大会（テスト）" },
     cancelled: { name: "CMP1827中止大会（テスト）" },
     privateOrg: { name: "CMP1827非公開組織の大会（テスト）" },
+    archivedOrg: { name: "CMP1827アーカイブ済み組織の大会（テスト）" },
+    provisionedOrg: { name: "CMP1827承諾前組織の大会（テスト）" },
+    deletedOrg: { name: "CMP1827削除済み組織の大会（テスト）" },
   };
 
   // --- LEAGUE ---
@@ -253,12 +297,20 @@ const mysql = require("mysql2/promise");
   T.cancelled.id = await ensureTournament(PUBLIC_ORG.id, T.cancelled.name, "LEAGUE", "PUBLIC", "CANCELLED");
   T.privateOrg.id = await ensureTournament(PRIVATE_ORG.id, T.privateOrg.name, "LEAGUE", "PUBLIC", "IN_PROGRESS");
   await ensureDivision(T.privateOrg.id, "1部", 1);
+  T.archivedOrg.id = await ensureTournament(ARCHIVED_ORG.id, T.archivedOrg.name, "LEAGUE", "PUBLIC", "IN_PROGRESS");
+  T.provisionedOrg.id = await ensureTournament(PROVISIONED_ORG.id, T.provisionedOrg.name, "LEAGUE", "PUBLIC", "IN_PROGRESS");
+  T.deletedOrg.id = await ensureTournament(DELETED_ORG.id, T.deletedOrg.name, "LEAGUE", "PUBLIC", "IN_PROGRESS");
+  for (const t of [T.archivedOrg, T.provisionedOrg, T.deletedOrg]) await ensureDivision(t.id, "1部", 1);
 
   // ============================================================
   // 5. サマリー
   // ============================================================
   const summary = {
-    orgs: { public: PUBLIC_ORG, private: PRIVATE_ORG, empty: EMPTY_ORG },
+    orgs: {
+      public: PUBLIC_ORG, private: PRIVATE_ORG, empty: EMPTY_ORG,
+      archived: ARCHIVED_ORG, provisioned: PROVISIONED_ORG, deleted: DELETED_ORG,
+    },
+    orgAdmin: { userId: ORG_ADMIN_ID, email: ORG_ADMIN_EMAIL },
     teams: TEAMS,
     tournaments: T,
     divisions: { league1: div1, league2Uncomputed: div2, knockout: koDiv, groupKnockout: gkDiv, groupKnockoutFinal: gkKoDiv },

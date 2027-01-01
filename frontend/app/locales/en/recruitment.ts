@@ -213,6 +213,10 @@ export default {
         "title": "Could not load your participation status",
         "message": "We can't confirm whether you have applied, so applying and cancelling are unavailable. Please reload."
       },
+      "manageAccessError": {
+        "message": "Couldn't load the management menu.",
+        "retry": "Reload"
+      },
       "backToList": "Back to listings",
       "notFound": {
         "title": "Listing not found",
