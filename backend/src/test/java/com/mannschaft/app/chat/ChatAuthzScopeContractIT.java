@@ -1138,7 +1138,10 @@ class ChatAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             ChatChannelMemberEntity refreshed = memberRepository.findByChannelIdAndUserId(teamChannelId, memberId).orElseThrow();
             assertThat(refreshed.getUnreadCount()).isZero();
             java.time.LocalDateTime after = jdbc.queryForObject("SELECT UTC_TIMESTAMP()", java.time.LocalDateTime.class);
-            assertThat(refreshed.getLastReadAt()).isBetween(before, after);
+            java.time.LocalDateTime actual = jdbc.queryForObject(
+                    "SELECT last_read_at FROM chat_channel_members WHERE channel_id = ? AND user_id = ?",
+                    java.time.LocalDateTime.class, teamChannelId, memberId);
+            assertThat(actual).isBetween(before, after);
         }
     }
 
