@@ -7,6 +7,7 @@ import com.mannschaft.app.bulletin.entity.BulletinThreadEntity;
 import com.mannschaft.app.bulletin.service.BulletinThreadService;
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.dashboard.service.DashboardService;
+import com.mannschaft.app.inbox.service.InboxItemRow;
 import com.mannschaft.app.inbox.service.adapter.AnnouncementInboxAdapter;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -743,7 +744,10 @@ class AnnouncementBulletinThreadDeletedSourceIT extends AbstractMySqlIntegration
         private int[] countInboxFetch(String who, int expected) {
             flushAndClear();
             SqlIntentCounter.reset();
-            int size = inboxAdapter.fetch(people.get(who), 50).size();
+            // 2 段読み（CMP-270101-0901）: 判定用の行と、表示する中身の両方の本数を数える。
+            List<Long> ids = inboxAdapter.fetchRows(people.get(who), 50).rows().stream()
+                    .map(InboxItemRow::sourceId).toList();
+            int size = inboxAdapter.fetchContents(people.get(who), ids).size();
             int total = SqlIntentCounter.totalCount();
             int bulletin = SqlIntentCounter.intentCount("bulletin_threads");
             assertThat(size).as("前提: 告知が全件受信箱に出る").isEqualTo(expected);
@@ -848,6 +852,10 @@ class AnnouncementBulletinThreadDeletedSourceIT extends AbstractMySqlIntegration
             soft.assertThat(inboxAdapter.isVisibleTo(viewer, feed)).as("%s 受信箱 feed=%d", tag, feed).isFalse();
         }
         soft.assertThat(inboxAdapter.isVisibleTo(viewer, live.get(0))).as("%s 前提: 受信箱で生きている告知は可視", tag).isTrue();
+        soft.assertThat(inboxAdapter.fetchRows(viewer, 1000).rows()).extracting(InboxItemRow::sourceId)
+                .as("%s 受信箱の一覧（判定用の行）", tag).contains(live.get(0)).doesNotContainAnyElementsOf(hidden);
+        soft.assertThat(inboxAdapter.fetchContents(viewer, concat(live, hidden)).keySet())
+                .as("%s 受信箱の一覧（中身）", tag).contains(live.get(0)).doesNotContainAnyElementsOf(hidden);
     }
 
     private void assertSingleReadNotFound(SoftAssertions soft, AnnouncementScopeType scope, Long feed, String who)
