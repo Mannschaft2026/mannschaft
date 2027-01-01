@@ -75,7 +75,7 @@ public class EventWriteFacade {
         return new ExpectedGeneration(kind, scopeId, locks.readGeneration(kind, scopeId), EventErrorCode.EVENT_NOT_FOUND);
     }
 
-    private void requireLiveParent(ExpectedGeneration scope) {
+    void requireLiveParent(ExpectedGeneration scope) {
         var parent = switch (scope.kind()) {
             case TEAM -> teams.readCommittedState(scope.id());
             case ORGANIZATION -> organizations.readCommittedState(scope.id());
@@ -83,5 +83,10 @@ public class EventWriteFacade {
         if (parent.isEmpty() || parent.get().deleted()) {
             throw new BusinessException(scope.rejectionCode());
         }
+    }
+
+    ExpectedGeneration captureEvent(Long eventId) {
+        var event = events.findEventOrThrow(eventId);
+        return capture(event.getScopeType(), event.getScopeId());
     }
 }

@@ -1,7 +1,12 @@
-package com.mannschaft.app.event;
+package com.mannschaft.app.event.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.event.EventErrorCode;
+import com.mannschaft.app.event.EventMapper;
+import com.mannschaft.app.event.EventScopeType;
+import com.mannschaft.app.event.EventStatus;
+import com.mannschaft.app.event.RegistrationStatus;
 import com.mannschaft.app.event.dto.RegistrationResponse;
 import com.mannschaft.app.event.entity.EventEntity;
 import com.mannschaft.app.event.entity.EventGuestInviteTokenEntity;
@@ -10,9 +15,6 @@ import com.mannschaft.app.event.entity.EventTicketTypeEntity;
 import com.mannschaft.app.event.repository.EventGuestInviteTokenRepository;
 import com.mannschaft.app.event.repository.EventRegistrationRepository;
 import com.mannschaft.app.event.repository.EventTicketTypeRepository;
-import com.mannschaft.app.event.service.EventRegistrationService;
-import com.mannschaft.app.event.service.EventService;
-import com.mannschaft.app.event.service.EventTicketService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -60,6 +62,12 @@ class EventRegistrationServiceAdditionalTest {
 
     @org.mockito.Spy
     private com.mannschaft.app.common.token.SecretTokenVault vault = new com.mannschaft.app.common.token.SecretTokenVault();
+
+    @Mock
+    private EventWriteFacade eventWrites;
+
+    @Mock
+    private EventWriteTransaction writeTransaction;
 
     @InjectMocks
     private EventRegistrationService eventRegistrationService;
