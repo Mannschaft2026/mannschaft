@@ -91,6 +91,18 @@ FE だけの PR、ドキュメントだけの PR がすべて足止め**され�
     fi
 ```
 
+### ER 図・OpenAPI の取得範囲
+
+両ドリフト検査は `fetch-depth: 0` で共通祖先を含む履歴を残し、`actions/checkout@v4` の
+`sparse-checkout`（非 cone、取得時のフィルタは `blob:none`）で最初は `.github/scripts/` と、
+OpenAPI 検査では `docs/openapi.json` も展開する。変更一覧は作業ツリーの外も含むコミット間の
+3 点比較で求める。operationId は従来どおり毎回照合し、比較元の JSON が異なる場合は
+`git show` で対象の blob を取得する。比較元を取得できなければ失敗させる。
+
+関連変更あり・判定不能・常時全件照合のイベントでは、Gradle の準備前に
+`git sparse-checkout disable` で全ファイルを復元する。展開前とスキップ時のシェルは
+`backend/` がないため `github.workspace` で実行する。
+
 ### 落とし穴
 
 | # | 罠 | 対処 |
