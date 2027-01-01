@@ -323,7 +323,29 @@
       "pdfFailed": "PDF-Export fehlgeschlagen",
       "empty": "Keine Tabellendaten",
       "noDivisions": "Keine Divisionen registriert",
-      "loadFailed": "Tabelle konnte nicht geladen werden"
+      "loadFailed": "Tabelle konnte nicht geladen werden",
+      "short": {
+        "played": "Sp.",
+        "winDrawLoss": "S/U/N",
+        "goalDiff": "Diff.",
+        "setsWonLost": "SG/SV",
+        "points": "Pkt.",
+        "form": "Form"
+      },
+      "full": {
+        "played": "Spiele",
+        "winDrawLoss": "Siege/Unentschieden/Niederlagen",
+        "goalDiff": "Tordifferenz",
+        "setsWonLost": "Sätze gewonnen/verloren",
+        "points": "Punkte",
+        "form": "Aktuelle Form"
+      },
+      "formLetter": {
+        "W": "Sieg",
+        "D": "Unentschieden",
+        "L": "Niederlage"
+      },
+      "legendLabel": "Abkürzungen"
     },
     "rankings": {
       "title": "Ranglisten",

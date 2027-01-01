@@ -34,8 +34,7 @@ type FixtureState = { loading: boolean; days: TournamentMatchday[] | null }
 const fixtures = ref<Record<string, FixtureState>>({})
 
 function matchdayName(day: TournamentMatchday): string {
-  // API は name を返すが、手動管理の型にはまだ含まれていない。
-  return (day as TournamentMatchday & { name?: string }).name ?? ''
+  return day.name ?? ''
 }
 
 function entryKey(entry: TournamentHistoryEntry): string {

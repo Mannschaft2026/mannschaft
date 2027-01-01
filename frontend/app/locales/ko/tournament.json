@@ -323,7 +323,29 @@
       "pdfFailed": "PDF 출력에 실패했습니다",
       "empty": "순위 데이터가 없습니다",
       "noDivisions": "등록된 부문이 없습니다",
-      "loadFailed": "순위표를 불러오지 못했습니다"
+      "loadFailed": "순위표를 불러오지 못했습니다",
+      "short": {
+        "played": "경기",
+        "winDrawLoss": "승/무/패",
+        "goalDiff": "득실",
+        "setsWonLost": "승S/패S",
+        "points": "승점",
+        "form": "최근"
+      },
+      "full": {
+        "played": "경기수",
+        "winDrawLoss": "승/무/패",
+        "goalDiff": "득실차",
+        "setsWonLost": "승세트/패세트",
+        "points": "승점",
+        "form": "최근 폼"
+      },
+      "formLetter": {
+        "W": "승",
+        "D": "무",
+        "L": "패"
+      },
+      "legendLabel": "약어 설명"
     },
     "rankings": {
       "title": "랭킹",

@@ -105,7 +105,8 @@ describe('ログイン後の対戦表（共通部品へ切り出した後も同�
     getParticipants.mockResolvedValue({ data: [{ id: 101, teamId: 10, displayName: 'ホームFC' }, { id: 102, teamId: 20, teamName: 'アウェイSC' }] })
     getMatchdays.mockResolvedValue({
       data: [{
-        id: 501, divisionId: 11, roundNumber: 1, matchDate: null,
+        // BE の MatchdayResponse の形（節の番号は matchdayNumber。roundNumber は返らない。アリシゼーション ⑦）
+        id: 501, divisionId: 11, matchdayNumber: 1, name: null, scheduledDate: null, status: 'SCHEDULED',
         matches: [
           { id: 9001, participants: { homeParticipantId: 101, awayParticipantId: 102 }, score: { homeScore: 2, awayScore: 1 }, info: { venue: '第1競技場', scheduledDatetime: '2026-05-01T10:00:00', status: 'COMPLETED' } },
           { id: 9002, participants: { homeParticipantId: 102 }, score: {}, info: { status: 'SCHEDULED' } },
@@ -117,12 +118,15 @@ describe('ログイン後の対戦表（共通部品へ切り出した後も同�
     const text = w.text()
     // テスト環境の UI 言語は en
     expect(text).toContain('Round 1')
+    // 節の見出しに番号が入る（「Round 」と番号が抜けない）
+    expect(w.find('[data-testid="tournament-matchday-results"] h2 span').text()).toBe('Round 1')
     expect(text).toContain('1部')
     expect(text).toContain('第1競技場')
     expect(text).toContain('Venue TBD')
     expect(text).toContain('Date TBD')
     expect(text).toContain('ホームFC2 - 1アウェイSCFinished')
-    expect(text).toContain('アウェイSCScheduledTBDScheduled')
+    // 未戦は状態を札だけに出し、得点の位置は対戦の区切り（アリシゼーション ⑥）
+    expect(text).toContain('アウェイSCvsTBDScheduled')
     const buttons = w.findAll('button').filter(b => b.text().includes('Record'))
     expect(buttons).toHaveLength(2)
     expect(buttons.every(b => b.attributes('disabled') !== undefined)).toBe(true)

@@ -157,11 +157,18 @@ export interface TournamentParticipant {
   teamName: string | null
 }
 
+/**
+ * 節（BE `MatchdayResponse`）。節の番号は `matchdayNumber`、日付は `scheduledDate`（生成型 `components['schemas']['MatchdayResponse']` に合わせる。
+ * 以前の手書き型は `roundNumber`・`matchDate` と書いていて BE が返さず、対戦表の節見出しが「第節」になっていた。CMP-261216-1827）。
+ */
 export interface TournamentMatchday {
   id: number
   divisionId: number
-  roundNumber: number
-  matchDate: string | null
+  matchdayNumber: number
+  /** 節の名前（トーナメントの「準決勝」など）。無ければ null。 */
+  name: string | null
+  scheduledDate: string | null
+  status: string
   matches: TournamentMatch[]
 }
 

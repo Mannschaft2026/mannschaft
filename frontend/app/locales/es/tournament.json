@@ -323,7 +323,29 @@
       "pdfFailed": "No se pudo exportar el PDF",
       "empty": "Sin datos de clasificacion",
       "noDivisions": "No hay divisiones registradas",
-      "loadFailed": "No se pudo cargar la clasificacion"
+      "loadFailed": "No se pudo cargar la clasificacion",
+      "short": {
+        "played": "PJ",
+        "winDrawLoss": "G/E/P",
+        "goalDiff": "DG",
+        "setsWonLost": "SG/SP",
+        "points": "Pts",
+        "form": "Forma"
+      },
+      "full": {
+        "played": "Partidos jugados",
+        "winDrawLoss": "Ganados/Empatados/Perdidos",
+        "goalDiff": "Diferencia de goles",
+        "setsWonLost": "Sets ganados/perdidos",
+        "points": "Puntos",
+        "form": "Forma reciente"
+      },
+      "formLetter": {
+        "W": "Victoria",
+        "D": "Empate",
+        "L": "Derrota"
+      },
+      "legendLabel": "Abreviaturas"
     },
     "rankings": {
       "title": "Rankings",

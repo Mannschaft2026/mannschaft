@@ -204,6 +204,22 @@ export interface BracketRoundView {
   matches: BracketMatchView[]
 }
 
+/** 勝敗が決まったことを示す結果（不戦勝は点数が無くても勝敗が決まっている）。 */
+const DECIDED_RESULTS: ReadonlySet<string> = new Set(['HOME_WIN', 'AWAY_WIN', 'FORFEIT_HOME_WIN', 'FORFEIT_AWAY_WIN'])
+
+/**
+ * 試合に勝敗の結果（点数か、勝敗の決まった result）があるか。トーナメント表で勝者を太字にしてよいかの判定に使う。
+ *
+ * BYE（相手のいない枠）は BE・seed が勝ち上がる側を winnerParticipantId に持つが（result=BYE・点数なし）、
+ * 試合をしていないので「勝ち」ではない。winnerParticipantId だけで太字にすると、相手が未定・非公開の枠の側が
+ * 勝ちに見える（CMP-261216-1827 アリシゼーション）。
+ */
+export function hasDecidedResult(f: Pick<PublicFixture, 'homeScore' | 'awayScore' | 'result'>): boolean {
+  if (f.result != null && DECIDED_RESULTS.has(f.result)) return true
+  if (f.result === 'BYE') return false
+  return f.homeScore != null && f.awayScore != null
+}
+
 /** 部門の試合に、勝者の行き先（nextMatchId）で結ばれた試合があるか（トーナメント表の部門か）。 */
 export function hasLinkedFixtures(matchdays: PublicMatchday[]): boolean {
   return matchdays.some(md => (md.matches ?? []).some(f => f.nextMatchId != null))
@@ -229,7 +245,7 @@ export function bracketRoundsFromPublic(
         .slice()
         .sort((a, b) => (a.matchNumber ?? 0) - (b.matchNumber ?? 0))
         .map((f, fi): BracketMatchView => {
-          const winner = f.winnerParticipantId
+          const winner = hasDecidedResult(f) ? f.winnerParticipantId : null
           return {
             id: f.id ?? `bm-${mi}-${fi}`,
             homeName: publicSlotName(f.home, opts.tbd),

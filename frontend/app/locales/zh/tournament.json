@@ -323,7 +323,29 @@
       "pdfFailed": "导出PDF失败",
       "empty": "暂无积分数据",
       "noDivisions": "未登记分组",
-      "loadFailed": "加载积分榜失败"
+      "loadFailed": "加载积分榜失败",
+      "short": {
+        "played": "场",
+        "winDrawLoss": "胜/平/负",
+        "goalDiff": "净胜",
+        "setsWonLost": "胜局/负局",
+        "points": "积分",
+        "form": "近况"
+      },
+      "full": {
+        "played": "场次",
+        "winDrawLoss": "胜/平/负",
+        "goalDiff": "净胜分",
+        "setsWonLost": "胜局/负局",
+        "points": "积分",
+        "form": "近期战绩"
+      },
+      "formLetter": {
+        "W": "胜",
+        "D": "平",
+        "L": "负"
+      },
+      "legendLabel": "缩写说明"
     },
     "rankings": {
       "title": "排行榜",

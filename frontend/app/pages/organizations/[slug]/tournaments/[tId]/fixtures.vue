@@ -4,7 +4,7 @@
  *
  * ルート `[id]`=組織 publicId / `[tId]`=tournamentId。
  * ディビジョンごとに matchdays（節）と participants（参加チーム）を取得し、
- *   節（roundNumber）見出し ＞ 会場・日付グルーピング ＞ fixture カード（A 対 B・スコア・status）
+ *   節（matchdayNumber。名前があれば名前）見出し ＞ 会場・日付グルーピング ＞ fixture カード（A 対 B・スコア・status）
  * の三段で表示する。各カードの「記録」ボタンから EventDetailPanel.recordMatch と同型の
  * by-fixture 解決→既存あれば live／無ければ createMatch→live の導線を起動する。
  *
@@ -54,7 +54,10 @@ interface MatchdayGroup {
   matchdayId: number
   divisionId: number
   divisionName: string
-  roundNumber: number
+  /** 節の番号（BE `MatchdayResponse.matchdayNumber`）。 */
+  matchdayNumber: number
+  /** 節の名前（トーナメントの「準決勝」など）。無ければ番号から見出しを作る。 */
+  name: string | null
   groups: FixtureGroup[]
 }
 
@@ -81,7 +84,7 @@ const fixtureById = computed(() => {
 const matchdayViews = computed<MatchdayView[]>(() =>
   matchdayGroups.value.map(md => ({
     key: md.matchdayId,
-    title: t('match.fixtures.round', { n: md.roundNumber }),
+    title: md.name?.trim() || t('match.fixtures.round', { n: md.matchdayNumber }),
     subtitle: md.divisionName,
     groups: md.groups.map(grp => ({
       key: grp.key,
@@ -216,7 +219,8 @@ async function load(): Promise<void> {
           matchdayId: md.id,
           divisionId: div.id,
           divisionName: div.name ?? '',
-          roundNumber: md.roundNumber,
+          matchdayNumber: md.matchdayNumber,
+          name: md.name ?? null,
           groups: groupFixtures(md.matches ?? []),
         })
       }
@@ -224,7 +228,7 @@ async function load(): Promise<void> {
 
     participantMap.value = pMap
     // 節番号順（同節内はディビジョン順）に整える。
-    groups.sort((a, b) => a.roundNumber - b.roundNumber || a.divisionId - b.divisionId)
+    groups.sort((a, b) => a.matchdayNumber - b.matchdayNumber || a.divisionId - b.divisionId)
     matchdayGroups.value = groups
   } catch {
     loadError.value = true
