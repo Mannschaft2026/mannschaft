@@ -457,7 +457,7 @@ watch(isDragging, (dragging, wasDragging) => {
 - **LCP 目標**: SSR ページ（ブログ、チーム紹介等）は **LCP < 2.5s** を目標とする（README.md 記載の基準）。
 - **NuxtImg**: 画像には `NuxtImg` モジュールを活用し、フォーマット最適化を行う。
 - **Lazy Loading**: ページ下部の重いコンポーネントは `Lazy` プレフィックスコンポーネント（例: `<LazyHeavyChart />`）として読み込む。
-- **チームTODOの初回取得**: 親シェルの承認後に生成される `TodoListTable` のclient setupで開始し、表の初期描画を待たせない。組織は従来のmounted、SSRは取得なし。要求の世代・失敗回復・権限再確認は維持する。詳細: [`todo-initial-load.md`](../docs/development/todo-initial-load.md)。
+- **チームTODOの初回取得**: 親の初回ゲートは認証済みTODO一覧に限りclient setup末尾で開始する。認証・同意待ち・ルート拒否・SSRの条件は省かない。親シェルの承認後に生成される `TodoListTable` のclient setupで開始し、表の初期描画を待たせない。組織は従来のmounted、SSRは取得なし。要求の世代・失敗回復・権限再確認は維持する。詳細: [`todo-initial-load.md`](../docs/development/todo-initial-load.md)。
 - **`<ClientOnly>`**: SSR 不要なコンポーネント（チャート、地図、WebSocket 接続 UI 等）は `<ClientOnly>` でラップし、サーバー側レンダリングをスキップする。
 - **SEO メタタグ**: SSR ページでは `useHead` / `useSeoMeta` を使用して `title`, `description`, OGP タグを設定する。SPA ページでも `useHead` で基本的な `title` を設定すること。
 - **STOMP（WebSocket）接続の認証**: CONNECT ヘッダは `~/composables/stomp/stompAuth` の `buildStompConnectHeaders(accessToken)` で組み立てる。`Authorization: Bearer ${token ?? ''}` のような**空 Bearer の直書きは禁止**（トークンが無いときはヘッダを付けず Cookie 認証に任せる）。ERROR フレームは `x-error-code` を `handleStompErrorFrame` / `readStompErrorCode` で読み分け、`FORBIDDEN` / `INVALID_DESTINATION` は再接続を止めて「閲覧権限なし」、`UNAUTHENTICATED` は既存の `performTokenRefresh` で 1 回だけ更新して再接続（失敗時は `handleAuthFailureLogout`）、未知のコードは従来どおり自動再接続とする。匿名で成り立つ接続ではログアウトさせない。詳細: `docs/architecture/websocket_external_broker_valkey.md` §2.3.3。
