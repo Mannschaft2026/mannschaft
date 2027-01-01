@@ -127,6 +127,16 @@ pages/system-admin/incident-banners/index.vue	5	comment	-	* SYSTEM_ADMIN がシ�
 pages/system-admin/incident-banners/index.vue	14	comment	-	* API: /api/v1/system-admin/incident-banners (ROLE_SYSTEM_ADMIN)	ii	運営コンソール本体（/system-admin/**。G2 allowlist）。残す
 pages/system-admin/incident-banners/index.vue	42	comment	-	// SYSTEM_ADMIN 権限チェック	ii	運営コンソール本体（/system-admin/**。G2 allowlist）。残す
 pages/system-admin/incident-banners/index.vue	43	code	isSystemAdmin#-	const isAllowed = computed(() => authStore.isSystemAdmin)	ii	運営コンソール本体（/system-admin/**。G2 allowlist）。残す
+pages/system-admin/module-events.vue	28	code	isSystemAdmin#load	if (!alive || !auth.isSystemAdmin) return false	ii	隔離イベントの運営専用画面。権限がある間だけ取得する（CMP-261116-2304）。残す
+pages/system-admin/module-events.vue	36	code	isSystemAdmin#load	if (generation !== loadGeneration || !alive || !auth.isSystemAdmin) return false	ii	運営画面の取得応答を権限喪失後に反映しない（CMP-261116-2304）。残す
+pages/system-admin/module-events.vue	41	code	isSystemAdmin#fetchQuarantined	if (generation !== loadGeneration || !alive || !auth.isSystemAdmin) return false	ii	運営画面のページ補正後の取得応答を権限喪失後に反映しない（CMP-261116-2304）。残す
+pages/system-admin/module-events.vue	49	code	isSystemAdmin#load	if (generation !== loadGeneration || !alive || !auth.isSystemAdmin) return false	ii	運営画面の取得失敗を権限喪失後に反映しない（CMP-261116-2304）。残す
+pages/system-admin/module-events.vue	65	code	isSystemAdmin#requestResume	if (loading.value || submitting.value || selected.value || !auth.isSystemAdmin || !item.publicationId) return	ii	運営専用の再開操作を権限なしでは開始しない（CMP-261116-2304）。残す
+pages/system-admin/module-events.vue	82	code	isSystemAdmin#recheck	if (await load() && alive && auth.isSystemAdmin && generation === actionGeneration && selected.value?.publicationId === id) {	ii	運営画面の再照合結果を権限喪失後に反映しない（CMP-261116-2304）。残す
+pages/system-admin/module-events.vue	96	code	isSystemAdmin#resume	if (!id || submitting.value || loading.value || requiresRecheck.value || !targetAvailable.value || !auth.isSystemAdmin) return	ii	運営専用の再開要求を権限なしでは送信しない（CMP-261116-2304）。残す
+pages/system-admin/module-events.vue	98	code	isSystemAdmin#resume	const current = () => alive && auth.isSystemAdmin && generation === actionGeneration && selected.value?.publicationId === id	ii	運営画面の再開結果を権限喪失後に反映しない（CMP-261116-2304）。残す
+pages/system-admin/module-events.vue	126	code	isSystemAdmin#-	watch(() => auth.isSystemAdmin, (allowed) => {	ii	運営権限喪失で取得と操作を失効させる（CMP-261116-2304）。残す
+pages/system-admin/module-events.vue	139	code	isSystemAdmin#-	<div v-if="auth.isSystemAdmin" class="mx-auto w-full min-w-0 max-w-screen-xl space-y-4">	ii	運営権限がある間だけ隔離イベント画面を表示する（CMP-261116-2304）。残す
 pages/system-admin/price-revisions/[id].vue	39	code	isSystemAdmin#-	const isAllowed = computed(() => authStore.isSystemAdmin)	ii	運営コンソール本体（/system-admin/**。G2 allowlist）。残す
 pages/system-admin/price-revisions/index.vue	73	code	isSystemAdmin#-	const isAllowed = computed(() => authStore.isSystemAdmin)	ii	運営コンソール本体（/system-admin/**。G2 allowlist）。残す
 pages/system-admin/provisioning/index.vue	3	comment	-	* 柱②-2: 販促プロビジョニング SYSTEM_ADMIN 向け管理画面。	ii	運営コンソール本体（/system-admin/**。G2 allowlist）。残す
