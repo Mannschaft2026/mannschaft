@@ -1,0 +1,236 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261230-1648",
+  "scope": "app",
+  "implementation": {
+    "pr": 7117,
+    "sha": "ba8069d3e68f00e4c4b22685a6977245d1c5756d"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "詳細の応答に、どのテンプレート種別でも payload の値が含まれない",
+      "tests": [
+        {
+          "name": "SystemAdminEmailOutboxSecretContractIT: 詳細にpayloadの値が出ない（全 EmailTemplateKind）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/SystemAdminEmailOutboxSecretContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "一覧の応答に payload の値が含まれない",
+      "tests": [
+        {
+          "name": "SystemAdminEmailOutboxSecretContractIT: 一覧にpayloadの値が出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/SystemAdminEmailOutboxSecretContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "宛先は先頭最大2文字とドメインだけの伏せ字で返し、全体を返さない",
+      "tests": [
+        {
+          "name": "SystemAdminEmailOutboxSecretContractIT: 詳細はマスク済み宛先だけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/SystemAdminEmailOutboxSecretContractIT.java"
+        },
+        {
+          "name": "EmailAddressMaskerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/mail/outbox/EmailAddressMaskerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "本文の有無は payloadState（PRESENT / PURGED）で示し、消去済みの行の詳細も 200 になる",
+      "tests": [
+        {
+          "name": "SystemAdminEmailOutboxSecretContractIT: payloadの有無は状態で示す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/SystemAdminEmailOutboxSecretContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "送信に成功した行は SENT になり本文が消える",
+      "tests": [
+        {
+          "name": "EmailOutboxPayloadLifecycleIT: 送信成功でpayloadを消す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/mail/outbox/EmailOutboxPayloadLifecycleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "取り消した行は CANCELLED になり本文が消える",
+      "tests": [
+        {
+          "name": "SystemAdminEmailOutboxSecretContractIT: cancelでpayloadを消す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/SystemAdminEmailOutboxSecretContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "恒久失敗（DEAD_LETTER）の行は本文を保持し、再送できる",
+      "tests": [
+        {
+          "name": "EmailOutboxPayloadLifecycleIT: DEAD_LETTERはpayloadを保持して再送できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/mail/outbox/EmailOutboxPayloadLifecycleIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "本文の無い行は送らず PAYLOAD_PURGED の DEAD_LETTER にし、再送は 409 で断る",
+      "tests": [
+        {
+          "name": "EmailOutboxPayloadLifecycleIT: payloadなしのPENDINGは送らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/mail/outbox/EmailOutboxPayloadLifecycleIT.java"
+        },
+        {
+          "name": "SystemAdminEmailOutboxSecretContractIT: payloadなしのDEAD_LETTERはretryできない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/SystemAdminEmailOutboxSecretContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "毎日 03:00 JST のバッチが30日を過ぎた行の本文を区切りながら全件消す",
+      "tests": [
+        {
+          "name": "EmailOutboxPayloadPurgeBatchIT: 30日の境界と区切り件数超え",
+          "evidence": "backend/src/test/java/com/mannschaft/app/mail/outbox/EmailOutboxPayloadPurgeBatchIT.java"
+        },
+        {
+          "name": "EmailOutboxPayloadPurgeBatchScheduleTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/mail/outbox/EmailOutboxPayloadPurgeBatchScheduleTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "既存の送信済み・取り消し済みの行の本文を migration（V318）で消し、他の状態は保持する",
+      "tests": [
+        {
+          "name": "FlywayEmailOutboxPayloadPurgeMigrationTest: SENTとCANCELLEDのpayloadだけを消す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/mail/outbox/migration/FlywayEmailOutboxPayloadPurgeMigrationTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "受け箱の認可（SYSTEM_ADMIN のみ・代理閲覧中は詳細を拒否）が変わらない",
+      "tests": [
+        {
+          "name": "SecurityConfigAuthorizationTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/SecurityConfigAuthorizationTest.java"
+        },
+        {
+          "name": "EmailOutboxAdminResponseSecretGuardTest: 詳細GETは代理閲覧で拒否のまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/EmailOutboxAdminResponseSecretGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "管理 API の応答 DTO に秘密や平文宛先を運ぶフィールドが増えたら番人が落ちる",
+      "tests": [
+        {
+          "name": "EmailOutboxAdminResponseSecretGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/EmailOutboxAdminResponseSecretGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "画面は本文を表示せず、伏せた宛先・本文の状態・消去済みの再送の理由を表示する",
+      "tests": [
+        {
+          "name": "MAIL-004: 詳細はマスク済み宛先と本文の保持状態を表示し、本文は表示しない",
+          "evidence": "frontend/tests/e2e/admin/system-admin-email-outbox.spec.ts"
+        },
+        {
+          "name": "MAIL-009: 本文が消去済みの再試行は409の理由を表示する",
+          "evidence": "frontend/tests/e2e/admin/system-admin-email-outbox.spec.ts"
+        },
+        {
+          "name": "pageEnvelope.spec: 受け箱のキャンセル確認に合わせたページ補正の回帰",
+          "evidence": "frontend/app/pages/pageEnvelope.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "実 BE・実 FE の実機E2E とアリシゼーションで、秘密が運営に見えないことを示す",
+      "tests": [
+        {
+          "name": "実機E2E 7シナリオ",
+          "evidence": "docs/evidence/CMP-261230-1648-real.md"
+        },
+        {
+          "name": "アリシゼーション 住民3体",
+          "evidence": "docs/evidence/CMP-261230-1648-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53092595456
+    },
+    {
+      "runId": 53092595441
+    },
+    {
+      "runId": 53092595559
+    },
+    {
+      "runId": 53092595443
+    },
+    {
+      "runId": 53092595517
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7117"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-1648-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-1648-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "ALIC-1 宛先を伏せたため利用者宛てのメールを特定できない。修正前は compileTestJava が toAddress 引数なしで失敗し、FE モックE2E が7件失敗した",
+      "test": "SystemAdminEmailOutboxSecretContractIT#宛先の完全一致で絞り込める / SystemAdminEmailOutboxListQueryTest#toAddressを渡す / E2E ALIC-1",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/529840d38a6d2b3c10a29e634b67ad0c86cce5a5",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/5762983abede52b711a389a102b6a69bea0f55ca"
+    },
+    {
+      "description": "ALIC-2 キャンセルに確認が無く、戻せないまま実行される",
+      "test": "E2E ALIC-2: list / detail の取り消しは確認を挟み、「戻る」なら API を呼ばず「取り消す」で呼ぶ",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/529840d38a6d2b3c10a29e634b67ad0c86cce5a5",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/5762983abede52b711a389a102b6a69bea0f55ca"
+    },
+    {
+      "description": "ALIC-3 本文が消去済みの行にも再試行ボタンが出て必ず 409 になる",
+      "test": "E2E ALIC-3（一覧・詳細） / SystemAdminEmailOutboxSecretContractIT#一覧の行はpayloadStateを返す",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/529840d38a6d2b3c10a29e634b67ad0c86cce5a5",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/5762983abede52b711a389a102b6a69bea0f55ca"
+    },
+    {
+      "description": "検分所見: 一時失敗のバックオフ保存や再キューが30日パージと重なると、消した本文が書き戻される（@DynamicUpdate で根治）。修正前に失敗することは実行して確認していない（IT は Docker が必須でローカルで走らせていない）。redEvidence は試験と修正を含む commit で、失敗実行の記録ではない",
+      "test": "EmailOutboxPayloadLifecycleIT#バックオフ保存は消したpayloadを書き戻さない / #再キューは消したpayloadを書き戻さない",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/e2224c08dda84e190befc4bbf948af0a5a944f2d",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/e2224c08dda84e190befc4bbf948af0a5a944f2d"
+    }
+  ]
+}
