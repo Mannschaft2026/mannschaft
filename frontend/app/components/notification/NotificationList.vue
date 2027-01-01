@@ -50,6 +50,11 @@ function mutationSucceeded(): void {
 function syncInboxBadge(snapshot: AuthSessionSnapshot): void {
   if (session.current(snapshot)) void inboxStore.fetchSummary()
 }
+/** 受信箱とベルのバッジを同時に合わせる（1 操作につき 1 回だけ呼ぶ）。 */
+function syncBadges(snapshot: AuthSessionSnapshot): void {
+  syncInboxBadge(snapshot)
+  void syncBellBadge(snapshot)
+}
 function patchNotification(
   notif: NotificationResponse,
   patch: Partial<NotificationResponse>,
@@ -107,7 +112,7 @@ async function onSnooze(notif: NotificationResponse, preset: SnoozePreset) {
 
   try {
     await snooze('NOTIFICATION', notif.id, snoozedUntil)
-    syncInboxBadge(snapshot)
+    syncBadges(snapshot)
     if (!current(snapshot)) return
     mutationSucceeded()
     notifications.value = notifications.value.filter((row) => row.id !== notif.id)
@@ -118,7 +123,6 @@ async function onSnooze(notif: NotificationResponse, preset: SnoozePreset) {
     })
     // 受信箱で 1 枚に畳まれる相手（リマインドの通知など）も一緒に隠れるので、一覧も取り直す。
     requestRefresh()
-    void syncBellBadge(snapshot)
   } catch {
     if (!current(snapshot)) return
     // ロールバック: 除去した通知を元の位置に戻す
@@ -211,13 +215,13 @@ async function onToggleRead(notif: NotificationResponse) {
   try {
     if (notif.isRead) {
       await markAsUnread(notif.id)
-      syncInboxBadge(snapshot)
+      syncBadges(snapshot)
       if (!current(snapshot)) return
       mutationSucceeded()
       patchNotification(notif, { isRead: false })
     } else {
       await markAsRead(notif.id)
-      syncInboxBadge(snapshot)
+      syncBadges(snapshot)
       if (!current(snapshot)) return
       mutationSucceeded()
       patchNotification(notif, { isRead: true })
@@ -255,7 +259,7 @@ function onClickNotification(notif: NotificationResponse) {
     const read = markAsRead(notif.id, openBillingPage ? { keepalive: true, ...AUTOMATIC_WRITE } : AUTOMATIC_WRITE)
     read
       .then(() => {
-        syncInboxBadge(snapshot)
+        syncBadges(snapshot)
         if (!current(snapshot)) return
         mutationSucceeded()
         patchNotification(notif, { isRead: true })
@@ -332,7 +336,7 @@ async function onConfirmEmergencyClosure(notif: NotificationResponse) {
     // 確認は成功済み。既読化の失敗で「確認失敗」と表示しない。
     try {
       await markAsRead(notif.id, AUTOMATIC_WRITE)
-      syncInboxBadge(snapshot)
+      syncBadges(snapshot)
       if (!current(snapshot)) return
       mutationSucceeded()
       patchNotification(notif, { isRead: true })
@@ -421,13 +425,13 @@ async function onConfirmNotification(notif: NotificationResponse) {
       await confirmNotification(scopeType, notif.scopeId, notif.sourceId)
     }
     if (!current(snapshot)) {
-      syncInboxBadge(snapshot)
+      syncBadges(snapshot)
       return
     }
     mutationSucceeded()
     patchNotification(notif, { isConfirmed: true })
     if (notif.isRead) {
-      syncInboxBadge(snapshot)
+      syncBadges(snapshot)
     } else {
       try {
         await markAsRead(notif.id, AUTOMATIC_WRITE)
@@ -439,7 +443,7 @@ async function onConfirmNotification(notif: NotificationResponse) {
         if (!isMaintenanceRejection(error)) showError(t('inbox.action.readFailed'))
       } finally {
         // 確認そのものでも受信箱から外れるので、既読化に失敗しても取り直す
-        syncInboxBadge(snapshot)
+        syncBadges(snapshot)
       }
     }
     toast.add({ severity: 'success', summary: t('notification.list.confirmed'), life: 3000 })
