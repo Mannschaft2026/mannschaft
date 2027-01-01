@@ -1121,10 +1121,19 @@ class ChatAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("正常系: メンバーは自分の未読のみ204でリセットできる")
         void メンバーは自分の未読のみリセットできる() throws Exception {
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM chat_unread_cutover WHERE id = 1", Integer.class)).isZero();
+            jdbc.update("UPDATE chat_channel_members SET unread_count = 3 WHERE channel_id = ? AND user_id = ?",
+                    teamChannelId, ownerId);
             setAuth(memberId);
             mockMvc.perform(post("/api/v1/chat/channels/{channelId}/read", teamChannelId))
                     .andExpect(status().isNoContent());
 
+            assertThat(jdbc.queryForObject("SELECT unread_count FROM chat_channel_members WHERE channel_id = ? AND user_id = ?",
+                    Integer.class, teamChannelId, memberId)).isZero();
+            assertThat(jdbc.queryForObject("SELECT unread_count FROM chat_channel_members WHERE channel_id = ? AND user_id = ?",
+                    Integer.class, teamChannelId, ownerId)).isEqualTo(3);
+            // native既読UPDATE後の契約は、準備時の管理行ではなくDBから読み直して検証する。
+            em.clear();
             assertThat(memberRepository.findByChannelIdAndUserId(teamChannelId, memberId)
                     .orElseThrow().getUnreadCount()).isZero();
         }
