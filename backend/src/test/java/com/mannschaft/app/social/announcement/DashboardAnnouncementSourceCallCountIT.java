@@ -78,7 +78,8 @@ import static org.mockito.Mockito.doAnswer;
  *       部品の経路の回数（いずれも実際に SQL を出す形の呼び出し）に使う。役割の解決は spy で数えるので引数の形に依らない。</li>
  *   <li>スタック付きの記録はテストのスレッドだけ。別スレッド（ウィジェットの並行取得の executor）の SQL は全スレッドの捕捉から
  *       このスレッドの分を除いて本数だけ取り、SYSTEM_ADMIN の照会と利用者の有効の照会の本数が新旧で同じことを確かめる。spy の
- *       呼び出しはテストのスレッドで起きること（別スレッドなら red）を確かめる。</li>
+ *       呼び出しは、別スレッドで起きたものを（その場では投げずに。並行取得の中で投げると joinSwipe がウィジェットを null にして
+ *       握りつぶす）記録し、ダッシュボードの呼び出しの後にテストのスレッドで 0 件であることを確かめる。</li>
  *   <li>SYSTEM_ADMIN の照会（{@code existsSystemAdminByUserId} の SQL）は、SQL の発行時のスタックで、<b>F00 の内部</b>
  *       （スタックに {@code MembershipBatchQueryService#snapshotForUser} がある）とそれ以外に分ける。</li>
  * </ul>
@@ -127,6 +128,8 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
 
     private final List<Call> calls = java.util.Collections.synchronizedList(new ArrayList<>());
     private Thread testThread;
+    /** テストのスレッド以外で起きた spy の呼び出し（メソッド名@スレッド名）。 */
+    private final List<String> offThreadSpyCalls = java.util.Collections.synchronizedList(new ArrayList<>());
     private String key;
     private Long orgX;
     private Long t1;
@@ -159,8 +162,12 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
 
     private Answer<Object> record(String method) {
         return invocation -> {
-            // SQL は呼び出したスレッドでだけ記録するので、spy の呼び出しも同じスレッドであることを確かめる（別スレッドなら数え落とす）
-            assertThat(Thread.currentThread()).as("%s の呼び出しはテストのスレッドで", method).isSameAs(testThread);
+            // SQL は呼び出したスレッドでだけ記録するので、spy の呼び出しも同じスレッドであることを確かめる（別スレッドなら数え落とす）。
+            // ここでは投げない（ウィジェットの並行取得の中で投げると、joinSwipe が例外を握ってウィジェットを null にし、試験は通って
+            // しまう）。記録だけして、ダッシュボードの呼び出しの後にテストのスレッドで空であることを確かめる（assertNoOffThreadSpyCalls）
+            if (Thread.currentThread() != testThread) {
+                offThreadSpyCalls.add(method + "@" + Thread.currentThread().getName());
+            }
             calls.add(new Call(method, currentStack(), Arrays.asList(invocation.getArguments())));
             return invocation.callRealMethod();
         };
@@ -169,6 +176,7 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
     @BeforeEach
     void setUp() {
         testThread = Thread.currentThread();
+        offThreadSpyCalls.clear();
         doAnswer(record("resolveViewerRolesFresh")).when(roleResolver).resolveViewerRolesFresh(any(), any());
         doAnswer(record("resolveViewerRoleForPreview")).when(roleResolver).resolveViewerRoleForPreview(any(), any(), any());
         doAnswer(record("checkAccessBatch")).when(paymentGateService).checkAccessBatch(
@@ -223,6 +231,20 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
 
     private void verifyCalls(Long viewer, Runnable page, int expectedFeeds) {
         calibrate(viewer);
+        try {
+            verifyCallsOnTestThread(page, expectedFeeds);
+        } finally {
+            assertNoOffThreadSpyCalls();
+        }
+    }
+
+    /** spy の呼び出しがすべてテストのスレッドで起きたこと（別スレッドのものは record で記録だけしている）。 */
+    private void assertNoOffThreadSpyCalls() {
+        assertThat(List.copyOf(offThreadSpyCalls)).as("テストのスレッド以外での RoleResolver・PaymentGateService の呼び出し")
+                .isEmpty();
+    }
+
+    private void verifyCallsOnTestThread(Runnable page, int expectedFeeds) {
         // 旧経路（部品を判定なしに差し替え）
         LegacyReadability legacy = new LegacyReadability();
         dashboardService.setAnnouncementSourceReadability(legacy);
@@ -421,6 +443,7 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
     private Observed observe(Runnable page) {
         flushAndClear();
         page.run();
+        assertNoOffThreadSpyCalls();
         flushAndClear();
         calls.clear();
         long cachedBefore = cachedRoleInvocations();
@@ -429,6 +452,7 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
         try (var capture = SqlIntentCounter.captureCurrentThread(sql -> sqls.add(new SqlAt(sql, currentStack())))) {
             page.run();
         }
+        assertNoOffThreadSpyCalls();
         // 全スレッドの捕捉（スタックは無い）から、このスレッドの分を除いたものが別スレッド（集計の executor 等）の SQL
         List<String> global = SqlIntentCounter.capturedSqls();
         List<String> offThread = new ArrayList<>(global.subList(globalBefore, global.size()));

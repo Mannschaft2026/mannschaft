@@ -435,6 +435,80 @@ class AnnouncementDelegatedAccessGuardArchTest {
         }
     }
 
+    /** 呼び出し側の関数の先のインタフェース（実装が禁止の呼び出しをする）。 */
+    interface S7RoleStep {
+        Object roleOf(Long feed);
+    }
+
+    static class S7PlatformRoleStep implements S7RoleStep {
+        private com.mannschaft.app.common.AccessControlService accessControlService;
+
+        @Override
+        public Object roleOf(Long feed) {
+            return accessControlService.getRoleName(feed, null, "PLATFORM");
+        }
+    }
+
+    /** 負例: 呼び出し側が渡す lambda の中でインタフェースを呼び、その実装が PLATFORM の getRoleName を呼ぶ。 */
+    static class S7CallerLambdaViaInterface {
+        private S7RoleStep roleStep;
+
+        List<Long> page(List<Long> feeds, Long userId) {
+            return filterAnnouncementGated(feeds, userId, feed -> roleStep.roleOf(feed));
+        }
+
+        List<Long> filterAnnouncementGated(List<Long> feeds, Long userId, java.util.function.Function<Long, Object> ownerRoleOf) {
+            feeds.forEach(ownerRoleOf::apply);
+            return feeds;
+        }
+    }
+
+    /** 負例: 呼び出し側がインタフェース型のメソッド参照を渡し、その実装が PLATFORM の getRoleName を呼ぶ。 */
+    static class S7CallerInterfaceMethodReference {
+        private S7RoleStep roleStep;
+
+        List<Long> page(List<Long> feeds, Long userId) {
+            return filterAnnouncementGated(feeds, userId, roleStep::roleOf);
+        }
+
+        List<Long> filterAnnouncementGated(List<Long> feeds, Long userId, java.util.function.Function<Long, Object> ownerRoleOf) {
+            feeds.forEach(ownerRoleOf::apply);
+            return feeds;
+        }
+    }
+
+    /**
+     * 負例（引数の取り違え）: 本物の関数を先に変数へ置き、通常の呼び出しを挟み、無関係な lambda を別の変数へ置いてから、本物を渡す。
+     * 渡した値（isSystemAdmin）だけを検出し、無関係な lambda（getRoleName）は検出しない。
+     */
+    static class S7CallerStoredFunction {
+        private com.mannschaft.app.common.AccessControlService accessControlService;
+
+        List<Long> page(List<Long> feeds, Long userId) {
+            java.util.function.Function<Long, Object> real = feed -> accessControlService.isSystemAdmin(userId);
+            feeds.size();
+            java.util.function.Function<Long, Object> unrelated = feed -> accessControlService.getRoleName(userId, feed, "TEAM");
+            return filterAnnouncementGated(feeds, userId, real);
+        }
+
+        List<Long> filterAnnouncementGated(List<Long> feeds, Long userId, java.util.function.Function<Long, Object> ownerRoleOf) {
+            feeds.forEach(ownerRoleOf::apply);
+            return feeds;
+        }
+    }
+
+    /** 負例（特定できない値）: 呼び出し側の引数を素通しで渡す。中身を特定できないので fail-closed で違反にする。 */
+    static class S7CallerUnresolvedFunction {
+        List<Long> page(List<Long> feeds, Long userId, java.util.function.Function<Long, Object> given) {
+            return filterAnnouncementGated(feeds, userId, given);
+        }
+
+        List<Long> filterAnnouncementGated(List<Long> feeds, Long userId, java.util.function.Function<Long, Object> ownerRoleOf) {
+            feeds.forEach(ownerRoleOf::apply);
+            return feeds;
+        }
+    }
+
     @Nested
     @DisplayName("CMP-261231-1620 AC-1620-13(g1) 告知の課金と元の判定の合成（DashboardService#filterAnnouncementGated）から管理者判定・役割の解決・F00 の snapshot に到達しない")
     class S7GatedFilterReachability {
@@ -446,14 +520,40 @@ class AnnouncementDelegatedAccessGuardArchTest {
                     S7RogueGatedFilter.class, S7GateStep.class, S7RogueGateStep.class);
             GateRoots roots = gateRoots(fixtures, S7RogueGatedFilter.class);
             assertThat(roots.callSites()).as("合成の呼び出し箇所").isEqualTo(1);
-            List<String> violations = new java.util.ArrayList<>(roots.violations());
-            violations.addAll(forbiddenReachable(fixtures, roots.units(), new java.util.HashSet<>()));
+            List<String> violations = allViolations(fixtures, roots);
             assertThat(violations.stream().map(v -> v.substring(v.indexOf(" -> ") + 4)).toList())
                     .containsExactlyInAnyOrder(
                             MEMBERSHIP_BATCH + "#snapshotForUser",
                             ACCESS_CONTROL + "#isSystemAdmin",
                             ROLE_RESOLVER + "#resolveViewerRoleForPreview",
                             ACCESS_CONTROL + "#getRoleName");
+        }
+
+        @Test
+        @DisplayName("負例: 呼び出し側の lambda の中のインタフェースの呼び出し・インタフェース型のメソッド参照は、その実装（PLATFORM の getRoleName）まで辿って検出する")
+        void 呼び出し側の関数の先の実装を検出する() {
+            for (Class<?> caller : List.of(S7CallerLambdaViaInterface.class, S7CallerInterfaceMethodReference.class)) {
+                JavaClasses fixtures = new ClassFileImporter().importClasses(
+                        caller, S7RoleStep.class, S7PlatformRoleStep.class);
+                GateRoots roots = gateRoots(fixtures, caller);
+                assertThat(roots.functionsPerSite()).as(caller.getSimpleName() + " の呼び出し箇所ごとの関数").containsExactly(1);
+                assertThat(allViolations(fixtures, roots)).as(caller.getSimpleName())
+                        .containsExactly(S7PlatformRoleStep.class.getName() + "#roleOf -> " + ACCESS_CONTROL + "#getRoleName");
+            }
+        }
+
+        @Test
+        @DisplayName("負例: 渡した値そのものを辿る（先に変数へ置いた本物を検出し、直前の無関係な lambda は検出しない）。特定できない値は fail-closed で違反にする")
+        void 渡した値だけを関数とする() {
+            JavaClasses stored = new ClassFileImporter().importClasses(S7CallerStoredFunction.class);
+            GateRoots storedRoots = gateRoots(stored, S7CallerStoredFunction.class);
+            assertThat(storedRoots.functionsPerSite()).containsExactly(1);
+            assertThat(allViolations(stored, storedRoots).stream().map(v -> v.substring(v.indexOf(" -> ") + 4)).toList())
+                    .containsExactly(ACCESS_CONTROL + "#isSystemAdmin");
+
+            JavaClasses unresolved = new ClassFileImporter().importClasses(S7CallerUnresolvedFunction.class);
+            GateRoots unresolvedRoots = gateRoots(unresolved, S7CallerUnresolvedFunction.class);
+            assertThat(unresolvedRoots.violations()).singleElement().asString().contains(UNRESOLVED);
         }
 
         @Test
@@ -486,54 +586,148 @@ class AnnouncementDelegatedAccessGuardArchTest {
     record GateRoots(Set<JavaCodeUnit> units, List<String> violations, int callSites, List<Integer> functionsPerSite) {
     }
 
+    static final String UNRESOLVED = "関数の値を特定できない";
+
+    static List<String> allViolations(JavaClasses classes, GateRoots roots) {
+        List<String> violations = new java.util.ArrayList<>(roots.violations());
+        violations.addAll(forbiddenReachable(classes, roots.units(), new java.util.HashSet<>()));
+        return violations;
+    }
+
     /**
      * ArchUnit は lambda の本体の呼び出しを囲むメソッドのものとして取り込むので、呼び出し側（例: getTeamDashboard）で作られ
-     * 合成の中で呼ばれる関数（{@code ownerRoleOf}）の中身だけを区別できない。そこでバイトコードを直接読み、filterAnnouncementGated の
-     * 呼び出しの直前（その前の最後の通常の呼び出しより後）の invokedynamic が指す実装を、合成に渡る関数として根に加える。
+     * 合成の中で呼ばれる関数（{@code ownerRoleOf}）の中身だけを区別できない。そこでバイトコードを直接読み（ASM の
+     * {@link org.objectweb.asm.tree.analysis.SourceInterpreter} による値の出どころの解析）、filterAnnouncementGated の呼び出しの
+     * 関数型（java.util.function・@FunctionalInterface）の引数に実際に渡る値を、局所変数の格納・キャストを遡って invokedynamic の実装
+     * まで特定し、根に加える。特定できない値（引数・フィールド・呼び出しの戻り値など）は fail-closed で違反にする。
      */
     static GateRoots gateRoots(JavaClasses classes, Class<?> owner) {
-        Map<String, List<Object[]>> events = bytecodeEvents(owner);
-        String internal = owner.getName().replace('.', '/');
+        org.objectweb.asm.tree.ClassNode classNode = classNode(owner);
+        Map<String, org.objectweb.asm.tree.MethodNode> methods = new java.util.HashMap<>();
+        classNode.methods.forEach(m -> methods.put(m.name + m.desc, m));
         JavaClass ownerClass = classes.get(owner);
         Set<JavaCodeUnit> units = ownerClass.getMethods().stream().filter(m -> m.getName().equals(FILTER_GATED))
                 .collect(Collectors.toCollection(java.util.HashSet::new));
         List<String> violations = new java.util.ArrayList<>();
         List<Integer> perSite = new java.util.ArrayList<>();
         int sites = 0;
-        for (List<Object[]> body : events.values()) {
-            List<org.springframework.asm.Handle> pending = new java.util.ArrayList<>();
-            for (Object[] event : body) {
-                if (event[0] instanceof org.springframework.asm.Handle handle) {
-                    pending.add(handle);
+        for (org.objectweb.asm.tree.MethodNode method : classNode.methods) {
+            org.objectweb.asm.tree.analysis.Frame<org.objectweb.asm.tree.analysis.SourceValue>[] frames = frames(classNode, method);
+            for (int index = 0; index < method.instructions.size(); index++) {
+                if (!(method.instructions.get(index) instanceof org.objectweb.asm.tree.MethodInsnNode call)
+                        || !call.owner.equals(classNode.name) || !call.name.equals(FILTER_GATED)) {
                     continue;
                 }
-                if (event[0].equals(internal) && event[1].equals(FILTER_GATED)) {
-                    sites++;
-                    perSite.add(pending.size());
-                    for (org.springframework.asm.Handle handle : pending) {
-                        functionBody(classes, events, internal, handle, units, violations, new java.util.HashSet<>());
+                sites++;
+                org.objectweb.asm.Type[] arguments = org.objectweb.asm.Type.getArgumentTypes(call.desc);
+                var frame = frames[index];
+                String site = method.name + "#" + FILTER_GATED;
+                Set<org.objectweb.asm.Handle> handles = new java.util.LinkedHashSet<>();
+                for (int arg = 0; arg < arguments.length; arg++) {
+                    if (!isFunctionType(arguments[arg])) {
+                        continue;
                     }
+                    var value = frame.getStack(frame.getStackSize() - arguments.length + arg);
+                    resolveHandles(method, frames, value, handles, violations, site, new java.util.HashSet<>());
                 }
-                pending.clear();
+                perSite.add(handles.size());
+                for (org.objectweb.asm.Handle handle : handles) {
+                    functionBody(classes, methods, classNode.name, handle, units, violations, new java.util.HashSet<>());
+                }
             }
         }
         return new GateRoots(units, violations, sites, perSite);
     }
 
+    /** 関数型の引数か（java.util.function の型、または @FunctionalInterface のインタフェース）。 */
+    private static boolean isFunctionType(org.objectweb.asm.Type type) {
+        if (type.getSort() != org.objectweb.asm.Type.OBJECT) {
+            return false;
+        }
+        String name = type.getClassName();
+        if (name.startsWith("java.util.function.")) {
+            return true;
+        }
+        try {
+            Class<?> loaded = Class.forName(name, false, AnnouncementDelegatedAccessGuardArchTest.class.getClassLoader());
+            return loaded.isInterface() && loaded.isAnnotationPresent(FunctionalInterface.class);
+        } catch (ClassNotFoundException failure) {
+            return true; // 型を確かめられないものは関数として扱う（fail-closed）
+        }
+    }
+
+    /** スタック上の値の出どころを、局所変数の格納・キャスト・複製を遡って invokedynamic の実装まで特定する。 */
+    private static void resolveHandles(org.objectweb.asm.tree.MethodNode method,
+                                       org.objectweb.asm.tree.analysis.Frame<org.objectweb.asm.tree.analysis.SourceValue>[] frames,
+                                       org.objectweb.asm.tree.analysis.SourceValue value, Set<org.objectweb.asm.Handle> handles,
+                                       List<String> violations, String site, Set<org.objectweb.asm.tree.AbstractInsnNode> seen) {
+        if (value.insns.isEmpty()) {
+            violations.add(site + " -> " + UNRESOLVED + "（メソッドの引数）");
+            return;
+        }
+        for (org.objectweb.asm.tree.AbstractInsnNode insn : value.insns) {
+            if (!seen.add(insn)) {
+                continue;
+            }
+            int opcode = insn.getOpcode();
+            var frame = frames[method.instructions.indexOf(insn)];
+            if (insn instanceof org.objectweb.asm.tree.InvokeDynamicInsnNode indy) {
+                boolean found = false;
+                for (Object arg : indy.bsmArgs) {
+                    if (arg instanceof org.objectweb.asm.Handle handle) {
+                        handles.add(handle);
+                        found = true;
+                    }
+                }
+                if (!found) {
+                    violations.add(site + " -> " + UNRESOLVED + "（実装の無い invokedynamic）");
+                }
+            } else if (opcode == org.objectweb.asm.Opcodes.ALOAD) {
+                int slot = ((org.objectweb.asm.tree.VarInsnNode) insn).var;
+                resolveHandles(method, frames, frame.getLocal(slot), handles, violations, site, seen);
+            } else if (opcode == org.objectweb.asm.Opcodes.ASTORE || opcode == org.objectweb.asm.Opcodes.CHECKCAST
+                    || opcode == org.objectweb.asm.Opcodes.DUP) {
+                resolveHandles(method, frames, frame.getStack(frame.getStackSize() - 1), handles, violations, site, seen);
+            } else if (opcode != org.objectweb.asm.Opcodes.ACONST_NULL) {
+                violations.add(site + " -> " + UNRESOLVED + "（opcode " + opcode + "）");
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static org.objectweb.asm.tree.analysis.Frame<org.objectweb.asm.tree.analysis.SourceValue>[] frames(
+            org.objectweb.asm.tree.ClassNode owner, org.objectweb.asm.tree.MethodNode method) {
+        try {
+            return new org.objectweb.asm.tree.analysis.Analyzer<>(new org.objectweb.asm.tree.analysis.SourceInterpreter())
+                    .analyze(owner.name, method);
+        } catch (org.objectweb.asm.tree.analysis.AnalyzerException failure) {
+            throw new IllegalStateException(owner.name + "#" + method.name + " を解析できない", failure);
+        }
+    }
+
     /** 関数の実装（lambda の本体なら中身の呼び出し、メソッド参照ならその先）を根・違反へ振り分ける。 */
-    private static void functionBody(JavaClasses classes, Map<String, List<Object[]>> events, String internal,
-                                     org.springframework.asm.Handle handle, Set<JavaCodeUnit> units, List<String> violations,
-                                     Set<String> seen) {
+    private static void functionBody(JavaClasses classes, Map<String, org.objectweb.asm.tree.MethodNode> methods,
+                                     String internal, org.objectweb.asm.Handle handle, Set<JavaCodeUnit> units,
+                                     List<String> violations, Set<String> seen) {
         String key = handle.getName() + handle.getDesc();
         if (handle.getOwner().equals(internal) && handle.getName().startsWith("lambda$")) {
             if (!seen.add(key)) {
                 return;
             }
-            for (Object[] event : events.getOrDefault(key, List.of())) {
-                if (event[0] instanceof org.springframework.asm.Handle nested) {
-                    functionBody(classes, events, internal, nested, units, violations, seen);
-                } else {
-                    target(classes, (String) event[0], (String) event[1], (String) event[2], handle.getName(), units, violations);
+            org.objectweb.asm.tree.MethodNode body = methods.get(key);
+            if (body == null) {
+                violations.add(handle.getName() + " -> " + UNRESOLVED + "（lambda の本体が無い）");
+                return;
+            }
+            for (org.objectweb.asm.tree.AbstractInsnNode insn : body.instructions) {
+                if (insn instanceof org.objectweb.asm.tree.InvokeDynamicInsnNode indy) {
+                    for (Object arg : indy.bsmArgs) {
+                        if (arg instanceof org.objectweb.asm.Handle nested) {
+                            functionBody(classes, methods, internal, nested, units, violations, seen);
+                        }
+                    }
+                } else if (insn instanceof org.objectweb.asm.tree.MethodInsnNode call) {
+                    target(classes, call.owner, call.name, call.desc, handle.getName(), units, violations);
                 }
             }
         } else {
@@ -559,6 +753,7 @@ class AnnouncementDelegatedAccessGuardArchTest {
             violations.add(from + " -> " + ownerName + "#" + name);
             return;
         }
+        // 宣言（自身・親・インタフェース）を根に加える。上書きする実装は forbiddenReachable が訪問ごとに加える
         java.util.stream.Stream.concat(java.util.stream.Stream.of(ownerClass),
                         java.util.stream.Stream.concat(ownerClass.getAllRawSuperclasses().stream(),
                                 ownerClass.getAllRawInterfaces().stream()))
@@ -567,46 +762,20 @@ class AnnouncementDelegatedAccessGuardArchTest {
                 .forEach(units::add);
     }
 
-    /** クラスのバイトコードを読み、メソッドごと（名前＋記述子）に呼び出し（{owner, name, desc}）と invokedynamic の実装を順に並べる。 */
-    private static Map<String, List<Object[]>> bytecodeEvents(Class<?> owner) {
+    private static org.objectweb.asm.tree.ClassNode classNode(Class<?> owner) {
         String resource = "/" + owner.getName().replace('.', '/') + ".class";
         try (java.io.InputStream in = owner.getResourceAsStream(resource)) {
-            Map<String, List<Object[]>> events = new java.util.LinkedHashMap<>();
-            new org.springframework.asm.ClassReader(java.util.Objects.requireNonNull(in, resource)).accept(
-                    new org.springframework.asm.ClassVisitor(org.springframework.asm.SpringAsmInfo.ASM_VERSION) {
-                        @Override
-                        public org.springframework.asm.MethodVisitor visitMethod(int access, String name, String desc,
-                                                                               String signature, String[] exceptions) {
-                            List<Object[]> body = new java.util.ArrayList<>();
-                            events.put(name + desc, body);
-                            return new org.springframework.asm.MethodVisitor(org.springframework.asm.SpringAsmInfo.ASM_VERSION) {
-                                @Override
-                                public void visitMethodInsn(int opcode, String insnOwner, String insnName, String insnDesc,
-                                                            boolean isInterface) {
-                                    body.add(new Object[] {insnOwner, insnName, insnDesc});
-                                }
-
-                                @Override
-                                public void visitInvokeDynamicInsn(String indyName, String indyDesc,
-                                                                   org.springframework.asm.Handle bootstrap, Object... args) {
-                                    for (Object arg : args) {
-                                        if (arg instanceof org.springframework.asm.Handle implementation) {
-                                            body.add(new Object[] {implementation});
-                                        }
-                                    }
-                                }
-                            };
-                        }
-                    }, org.springframework.asm.ClassReader.SKIP_DEBUG);
-            return events;
+            org.objectweb.asm.tree.ClassNode node = new org.objectweb.asm.tree.ClassNode();
+            new org.objectweb.asm.ClassReader(java.util.Objects.requireNonNull(in, resource)).accept(node, 0);
+            return node;
         } catch (java.io.IOException failure) {
             throw new java.io.UncheckedIOException(failure);
         }
     }
 
     /**
-     * 根から推移的に到達するコード（com.mannschaft.app 内。メソッド・コンストラクタの呼び出し、メソッド参照、インタフェース・
-     * 親クラスのメソッドの呼び出しはそのすべての実装）を辿り、禁止の呼び出しを「呼出元#メソッド -> 呼出先#メソッド」で返す。
+     * 根から推移的に到達するコード（com.mannschaft.app 内。メソッド・コンストラクタの呼び出し、メソッド参照、訪問したメソッド
+     * （根を含む）を上書きするすべての実装）を辿り、禁止の呼び出しを「呼出元#メソッド -> 呼出先#メソッド」で返す。
      * 到達したメソッドの中の lambda の本体の呼び出しは、ArchUnit が囲むメソッドの呼び出しとして取り込むので含まれる（過大に取る側）。
      * 辿れない先（JDK・外部ライブラリ）は辿らない。
      */
@@ -618,6 +787,8 @@ class AnnouncementDelegatedAccessGuardArchTest {
             if (!reached.add(unit)) {
                 continue;
             }
+            // 根を含む訪問したメソッドごとに、それを上書きする実装も辿る（インタフェースのメソッドが根になる場合を含む）
+            overrides(unit).forEach(queue::add);
             List<com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget> targets = new java.util.ArrayList<>();
             unit.getMethodCallsFromSelf().forEach(call -> targets.add(call.getTarget()));
             unit.getConstructorCallsFromSelf().forEach(call -> targets.add(call.getTarget()));
@@ -633,10 +804,7 @@ class AnnouncementDelegatedAccessGuardArchTest {
                             + targetOwner.getFullName() + "#" + target.getName());
                     continue;
                 }
-                target.resolveMember().ifPresent(resolved -> {
-                    queue.add(resolved);
-                    overrides(resolved).forEach(queue::add);
-                });
+                target.resolveMember().ifPresent(queue::add);
             }
         }
         return List.copyOf(violations);
