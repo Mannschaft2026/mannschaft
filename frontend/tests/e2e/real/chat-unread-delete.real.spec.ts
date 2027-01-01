@@ -19,6 +19,7 @@ const actors: Actor[] = []
 const contexts: BrowserContext[] = []
 const ledger = path.resolve('tests/e2e/.auth', `chat-unread-${RUN}.json`)
 let team: Scope | undefined
+let outsiderTeam: Scope | undefined
 let channelId: number | undefined
 
 test.afterAll(async () => {
@@ -41,9 +42,11 @@ test.afterAll(async () => {
   const owner = actors[0]
   if (owner && channelId) await cleanup(owner, `/api/v1/chat/channels/${channelId}`)
   if (owner && team) {
-    for (const member of actors.slice(1)) await cleanup(owner, `/api/v1/teams/${team.slug}/members/${member.id}`)
+    // 別チームの利用者は対象チームへ一度も所属させず、除名APIも呼ばない。
+    for (const member of actors.slice(1, 3)) await cleanup(owner, `/api/v1/teams/${team.slug}/members/${member.id}`)
     await cleanup(owner, `/api/v1/teams/${team.slug}`)
   }
+  if (actors[3] && outsiderTeam) await cleanup(actors[3], `/api/v1/teams/${outsiderTeam.slug}`)
   if (failures.length === 0) {
     writeAssets([], ledger)
     for (const actor of [...actors].reverse()) await cleanup(actor, '/api/v1/users/me', { currentPassword: actor.password })
@@ -52,9 +55,10 @@ test.afterAll(async () => {
 })
 
 test('別会員が未読投稿を削除すると、パネル未開封の一覧バッジが1件から消える', async ({ browser }, testInfo) => {
-  for (const label of ['UnreadOwner', 'UnreadSender', 'UnreadViewer']) actors.push(await createActor(label))
-  const [owner, sender, viewer] = actors as [Actor, Actor, Actor]
+  for (const label of ['UnreadOwner', 'UnreadSender', 'UnreadViewer', 'UnreadOutsider']) actors.push(await createActor(label))
+  const [owner, sender, viewer, outsider] = actors as [Actor, Actor, Actor, Actor]
   team = await createTeam(owner, `未読削除専用 ${RUN}`, 'MEMBERS_AND_ABOVE', ledger)
+  outsiderTeam = await createTeam(outsider, `別チーム専用 ${RUN}`, 'MEMBERS_AND_ABOVE', ledger)
   for (const member of [sender, viewer]) await joinAsMember('teams', owner, team.slug, member)
   const created = await must(owner, 'POST', '/api/v1/chat/channels', {
     channelType: 'TEAM_PUBLIC', teamId: team.numericId, name: `未読削除 ${RUN}`, memberUserIds: [sender.id, viewer.id],
@@ -92,6 +96,21 @@ test('別会員が未読投稿を削除すると、パネル未開封の一覧�
   await expect(badge).toBeVisible()
   await expect(badge).toHaveText('1')
   await viewerSession.page.screenshot({ path: testInfo.outputPath('未読1件.png'), fullPage: true })
+
+  // AC-5: 未読が実在する間に、別チームの未参加会員から正式なchannel query付きURLを直接開く。
+  const outsiderSession = await openAs(browser, outsider)
+  contexts.push(outsiderSession.context)
+  const denied = outsiderSession.page.waitForResponse((response) => response.request().method() === 'GET'
+    && new URL(response.url()).pathname === `/api/v1/teams/${team!.slug}`)
+  await gotoAndHydrate(outsiderSession.page, `/teams/${team.slug}/chat?channel=${channelId}`)
+  expect([403, 404]).toContain((await denied).status())
+  await expect(outsiderSession.page.getByTestId('scope-not-found')).toBeVisible()
+  await expect(outsiderSession.page.getByTestId(`chat-channel-${channelId}`)).toHaveCount(0)
+  await expect(outsiderSession.page.getByTestId('team-chat-input')).toHaveCount(0)
+  await expect(outsiderSession.page.getByTestId('chat-channel-unread')).toHaveCount(0)
+  await expect(outsiderSession.page.getByText(team.name, { exact: true })).toHaveCount(0)
+  await expect(outsiderSession.page.getByText(body, { exact: true })).toHaveCount(0)
+  await outsiderSession.page.screenshot({ path: testInfo.outputPath('別チームからのURL直接遷移.png'), fullPage: true })
 
   const message = senderSession.page.getByTestId('chat-message').filter({ hasText: body })
   await expect(message).toBeVisible()
