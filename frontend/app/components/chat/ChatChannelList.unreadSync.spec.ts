@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, onUnmounted, reactive } from 'vue'
+import { defineComponent, h, nextTick, onUnmounted, reactive } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import ChatChannelList from './ChatChannelList.vue'
@@ -15,6 +15,7 @@ interface ClientConfig {
 }
 const fixture = vi.hoisted(() => ({
   api: vi.fn(),
+  notifications: vi.fn(),
   auth: {
     user: null as { id: number } | null,
     accessToken: 'token',
@@ -32,7 +33,7 @@ fixture.auth = reactive(fixture.auth)
 mockNuxtImport('useAuthStore', () => () => fixture.auth)
 mockNuxtImport('useApi', () => () => fixture.api)
 mockNuxtImport('useNotificationApi', () => () => ({
-  getUnreadCount: vi.fn().mockResolvedValue({ data: { unreadCount: 0 } }),
+  getUnreadCount: fixture.notifications,
 }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => fixture.api }))
 vi.mock('@stomp/stompjs', () => ({
@@ -119,6 +120,7 @@ beforeEach(() => {
   fixture.auth.user = { id: ++accountId }
   fixture.clients.length = 0
   unreadCount = 4
+  fixture.notifications.mockReset().mockResolvedValue({ data: { unreadCount: 0 } })
   fixture.api.mockReset().mockImplementation(async (url: string) => {
     if (url.startsWith('/api/v1/chat/channels')) return { data: [channel(unreadCount)] }
     if (url === '/api/v1/mentions') return { data: [] }
@@ -137,12 +139,20 @@ describe('CMP-261113-0111 AC-4/8: パネル未開封時の未読同期', () => {
     await connect()
     expect(wrapper.get('[data-testid="chat-channel-unread"]').text()).toBe('4')
     const before = channelRequests().length
+    const notificationsBefore = fixture.notifications.mock.calls.length
+    const mentionsBefore = fixture.api.mock.calls.filter(
+      (call) => call[0] === '/api/v1/mentions',
+    ).length
 
     unreadCount = 0
     invalidateUnread()
     await settleRefresh()
 
     expect(channelRequests().length).toBeGreaterThan(before)
+    expect(fixture.notifications).toHaveBeenCalledTimes(notificationsBefore)
+    expect(fixture.api.mock.calls.filter((call) => call[0] === '/api/v1/mentions')).toHaveLength(
+      mentionsBefore,
+    )
     expect(wrapper.find('[data-testid="chat-channel-unread"]').exists()).toBe(false)
     expect(wrapper.findComponent(NotificationBell).findComponent({ name: 'Badge' }).exists()).toBe(
       false,
@@ -198,6 +208,64 @@ describe('CMP-261113-0111 AC-4/8: パネル未開封時の未読同期', () => {
     await settleRefresh()
 
     expect(wrapper.find('[data-testid="chat-channel-unread"]').exists()).toBe(false)
+  })
+  it('利用者を切り替えた瞬間に前利用者の一覧とベルを消し、次の応答を待つ', async () => {
+    const wrapper = await mountSuspended(Host)
+    await connect()
+    expect(wrapper.get('[data-testid="chat-channel-unread"]').text()).toBe('4')
+    expect(wrapper.findComponent(NotificationBell).findComponent({ name: 'Badge' }).exists()).toBe(
+      true,
+    )
+    let resolveNext!: (value: { data: ChatChannelResponse[] }) => void
+    const pending = new Promise<{ data: ChatChannelResponse[] }>((resolve) => {
+      resolveNext = resolve
+    })
+    fixture.api.mockImplementation((url: string) =>
+      url.startsWith('/api/v1/chat/channels') ? pending : Promise.resolve({ data: [] }),
+    )
+
+    fixture.auth.user = { id: ++accountId }
+    await nextTick()
+
+    expect(wrapper.find('[data-testid="chat-channel-10"]').exists()).toBe(false)
+    expect(wrapper.findComponent(NotificationBell).findComponent({ name: 'Badge' }).exists()).toBe(
+      false,
+    )
+    resolveNext({ data: [channel(0)] })
+    await connect()
+    await settleRefresh()
+  })
+  it('利用者の切替後は旧利用者の応答と遅着通知を画面へ反映しない', async () => {
+    const wrapper = await mountSuspended(Host)
+    await connect()
+    let resolveStale!: (value: { data: ChatChannelResponse[] }) => void
+    fixture.api.mockImplementationOnce(
+      () =>
+        new Promise<{ data: ChatChannelResponse[] }>((resolve) => {
+          resolveStale = resolve
+        }),
+    )
+    const oldCallback = client().subscribe.mock.calls.find(
+      (call) => call[0] === '/user/queue/chat-unread',
+    )![1] as FrameCallback
+    invalidateUnread()
+    await settleRefresh()
+
+    unreadCount = 0
+    fixture.auth.user = { id: ++accountId }
+    await connect()
+    await settleRefresh()
+    resolveStale({ data: [channel(4)] })
+    await settleRefresh()
+    const before = channelRequests().length
+    oldCallback({ body: '{}' })
+    await settleRefresh()
+
+    expect(channelRequests()).toHaveLength(before)
+    expect(wrapper.find('[data-testid="chat-channel-unread"]').exists()).toBe(false)
+    expect(wrapper.findComponent(NotificationBell).findComponent({ name: 'Badge' }).exists()).toBe(
+      false,
+    )
   })
   it('ベルのチャット件数も一覧と同じviewer.unreadCountを表示する', async () => {
     const wrapper = await mountSuspended(Host)

@@ -4,6 +4,8 @@ import type { ChatChannelResponse } from '~/types/chat'
 import { resolveChannelDisplayName } from '~/utils/chat/channelDisplayName'
 import { useChatReadSync } from '~/composables/chat/useChatReadSync'
 import { useChatListSync } from '~/composables/chat/useChatListSync'
+import { useChatUnreadSync } from '~/composables/chat/useChatUnreadSync'
+import { getAuthSessionContext } from '~/composables/authSessionContext'
 
 const props = defineProps<{
   /** チームの URL 識別子（slug）。指定すると、その数値 ID（teamNumericId）が揃うまで取得しない。 */
@@ -40,6 +42,23 @@ const { onChannelContentChanged } = useChatListSync()
 const channels = ref<ChatChannelResponse[]>([])
 const loading = ref(false)
 const selectedId = ref<number | null>(null)
+const authStore = useAuthStore()
+const session = getAuthSessionContext(authStore)
+let disposed = false
+let loadGeneration = 0
+onUnmounted(() => {
+  disposed = true
+})
+watch(
+  () => authStore.user?.id ?? null,
+  () => {
+    ++loadGeneration
+    channels.value = []
+    selectedId.value = null
+    loading.value = false
+  },
+  { flush: 'sync' },
+)
 
 /** DM / グループDM（Kabine・Zimmer）かどうか */
 function isDmChannel(ch: ChatChannelResponse): boolean {
@@ -69,22 +88,31 @@ function inScope(ch: ChatChannelResponse, scope: ScopeIds): boolean {
   return true
 }
 
-async function loadChannels(options: { silent?: boolean } = {}) {
+async function loadChannels(
+  options: { silent?: boolean } = {},
+  current: () => boolean = () => true,
+) {
   if (!scopeReady()) return
+  const generation = ++loadGeneration
+  const snapshot = session.capture()
+  const isCurrent = () =>
+    !disposed && generation === loadGeneration && session.current(snapshot) && current()
   if (!options.silent) loading.value = true
   try {
     // BE の一覧は絞り込みを受け取らず、本人が参加している全スコープのチャンネルを返す。
     // そのため応答の identity を解決済みのスコープと照合して、他チーム・他組織のチャンネルを除く。
     const scope = scopeIds()
     const res = await getChannels(scope)
+    if (!isCurrent()) return
     channels.value = res.data.filter((ch) => inScope(ch, scope))
     selectInitialChannel()
     emit('loaded', channels.value.length)
   } catch {
+    if (!isCurrent()) return
     showError(t('chat.channelList.loadFailed'))
     emit('loaded', 0, true)
   } finally {
-    loading.value = false
+    if (isCurrent()) loading.value = false
   }
 }
 
@@ -121,6 +149,7 @@ function getPreview(ch: ChatChannelResponse): string | null {
   return ch.lastMessage?.lastMessagePreview ?? null
 }
 
+useChatUnreadSync((isCurrent) => loadChannels({ silent: true }, isCurrent))
 onMounted(() => loadChannels())
 // 親のチーム・組織の取得が後から終わったら取得する
 watch(() => [props.teamNumericId, props.organizationNumericId], () => loadChannels())
