@@ -501,6 +501,38 @@
       "generic": "The request failed. Please try again later"
     },
     "priceRevisions": {
+      "labels": {
+        "productKind": {
+          "PLAN": "Plan",
+          "ADDON": "Add-on"
+        },
+        "productKey": {
+          "FREE": "Free",
+          "BASIC": "Basic",
+          "FULL": "Full"
+        },
+        "scopeKind": {
+          "USER": "Individual",
+          "TEAM": "Team",
+          "ORG": "Organization"
+        },
+        "taxBehavior": {
+          "EXCLUSIVE": "Tax exclusive",
+          "INCLUSIVE": "Tax inclusive"
+        },
+        "status": {
+          "DRAFT": "Draft",
+          "PROVISIONING": "Preparing prices",
+          "PROVISION_FAILED": "Price preparation failed",
+          "READY": "Ready",
+          "SCHEDULED": "Scheduled",
+          "ACTIVE": "Active",
+          "RETIRED": "Retired",
+          "CANCELLED": "Cancelled"
+        }
+      },
+      "taxBehaviorHelp": "Enter an amount before tax for tax exclusive, or an amount including tax for tax inclusive.",
+      "productKeyFallback": "Product key: {key}",
       "todoPriceNotFound": "No matching Stripe price was found. Check the product and price, then retry preparation on this page.",
       "todoAttributeMismatch": "The Stripe price details do not match. Check the amount, currency, tax and billing interval, prepare the correct price, then retry.",
       "createTitle": "Create price revision",
@@ -526,12 +558,12 @@
       "retryProvisionAction": "Retry provision",
       "reconcileProvisionAction": "Reconcile provision",
       "activateAction": "Activate",
-      "createSuccess": "Price revision created (DRAFT)",
+      "createSuccess": "Price revision draft created",
       "provisionSuccess": "Provisioned",
       "retryProvisionSuccess": "Provision retried",
       "reconcileProvisionSuccess": "Provision reconciled",
       "activateSuccess": "Price revision activated",
-      "confirmActivate": "Activate this price revision? (only possible when all bands are READY)",
+      "confirmActivate": "Activate this price revision? (Only possible when all bands are ready)",
       "cancelAction": "Cancel revision",
       "confirmCancel": "Cancel this price revision? This cannot be undone (prices already created on Stripe are left as is).",
       "cancelSuccess": "The price revision was cancelled",
@@ -556,7 +588,7 @@
       "attemptCount": "Attempts",
       "provisionErrorLabel": "Error detail",
       "backToList": "Back to list",
-      "activateDisabledReason": "Activate is unavailable until every band is READY",
+      "activateDisabledReason": "Activation is unavailable until every band is ready",
       "notice": {
         "nextCycle": "Existing contracts keep their current price until the next billing cycle (no immediate change)",
         "noSaleOnPartialFailure": "While any band's provisioning has failed, that price cannot be sold or used for plan changes"

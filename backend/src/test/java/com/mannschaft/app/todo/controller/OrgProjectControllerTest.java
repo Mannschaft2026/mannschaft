@@ -11,10 +11,12 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.config.OrgScopeIdConverter;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.todo.ProjectStatus;
+import com.mannschaft.app.todo.ProjectVisibility;
 import com.mannschaft.app.todo.TodoErrorCode;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.dto.CreateProjectRequest;
 import com.mannschaft.app.todo.dto.ProjectResponse;
+import com.mannschaft.app.todo.policy.ProjectAction;
 import com.mannschaft.app.todo.security.ProjectAccessGuard;
 import com.mannschaft.app.todo.service.ProjectService;
 import com.mannschaft.app.todo.service.ProjectWriteTransaction;
@@ -42,6 +44,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -63,8 +66,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@link OrgProjectController} の単体テスト（組織スコープのプロジェクト API 試練）。
  *
  * <p>組織プロジェクトは team と同等の CRUD。本テストは出陣で
- * {@link ProjectAccessGuard#validateOrgMembership(Long, Long)} /
- * {@link ProjectAccessGuard#validateOrgProjectAccess(Long, Long, Long)} を各 EP に配線し、
+ * {@link ProjectAccessGuard#authorizeScope} /
+ * {@link ProjectAccessGuard#authorize} を各 EP に配線し、
  * guard 内部の検証ロジックを実装する前提で記述する（test-first）。</p>
  *
  * <p><b>試練フェーズの red 予定</b>:</p>
@@ -121,6 +124,8 @@ class OrgProjectControllerTest {
     private static final Long ORG_ID = 200L;
     private static final Long USER_ID = 1L;
     private static final Long PROJECT_ID = 100L;
+    /** 窓口が返す「見られる公開範囲」。一覧はこれをそのまま検索条件へ渡す。 */
+    private static final Set<ProjectVisibility> VISIBILITIES = Set.of(ProjectVisibility.PUBLIC);
 
     @BeforeEach
     void setUp() {
@@ -138,6 +143,8 @@ class OrgProjectControllerTest {
                 .setConversionService(conversionService)
                 .build();
         given(organizationService.resolveOrgId(ORG_SLUG)).willReturn(ORG_ID);
+        given(projectAccessGuard.authorizeScope(ProjectAction.VIEW, TodoScopeType.ORGANIZATION, ORG_ID, USER_ID))
+                .willReturn(VISIBILITIES);
     }
 
     @Test
@@ -148,14 +155,15 @@ class OrgProjectControllerTest {
             PagedResponse<ProjectResponse> paged = PagedResponse.of(
                     List.of(), new PagedResponse.PageMeta(0L, 0, 20, 0));
             given(projectService.listProjects(
-                    eq(TodoScopeType.ORGANIZATION), eq(ORG_ID), eq(ProjectStatus.ACTIVE), anyInt(), anyInt()))
+                    eq(TodoScopeType.ORGANIZATION), eq(ORG_ID), eq(ProjectStatus.ACTIVE), eq(VISIBILITIES), anyInt(), anyInt()))
                     .willReturn(paged);
 
             mockMvc.perform(get("/api/v1/organizations/{slug}/projects", ORG_ID))
                     .andExpect(status().isOk());
 
             verify(organizationService, never()).resolveOrgId(String.valueOf(ORG_ID));
-            verify(projectAccessGuard).validateOrgMembership(USER_ID, ORG_ID);
+            verify(projectAccessGuard).authorizeScope(
+                    ProjectAction.VIEW, TodoScopeType.ORGANIZATION, ORG_ID, USER_ID);
         }
     }
 
@@ -191,7 +199,7 @@ class OrgProjectControllerTest {
             try (MockedStatic<SecurityUtils> m = mockStatic(SecurityUtils.class)) {
                 m.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                        .when(projectAccessGuard).validateOrgMembership(eq(USER_ID), eq(ORG_ID));
+                        .when(projectAccessGuard).authorizeScope(any(ProjectAction.class), eq(TodoScopeType.ORGANIZATION), eq(ORG_ID), eq(USER_ID));
 
                 mockMvc.perform(get("/api/v1/organizations/{slug}/projects", ORG_SLUG))
                         .andExpect(status().isForbidden())
@@ -205,7 +213,7 @@ class OrgProjectControllerTest {
             try (MockedStatic<SecurityUtils> m = mockStatic(SecurityUtils.class)) {
                 m.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                        .when(projectAccessGuard).validateOrgMembership(eq(USER_ID), eq(ORG_ID));
+                        .when(projectAccessGuard).authorizeScope(any(ProjectAction.class), eq(TodoScopeType.ORGANIZATION), eq(ORG_ID), eq(USER_ID));
 
                 mockMvc.perform(post("/api/v1/organizations/{slug}/projects", ORG_SLUG)
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -221,7 +229,8 @@ class OrgProjectControllerTest {
             try (MockedStatic<SecurityUtils> m = mockStatic(SecurityUtils.class)) {
                 m.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                        .when(projectAccessGuard).validateOrgProjectAccess(eq(USER_ID), eq(ORG_ID), eq(PROJECT_ID));
+                        .when(projectAccessGuard).authorize(
+                        any(ProjectAction.class), eq(PROJECT_ID), eq(TodoScopeType.ORGANIZATION), eq(ORG_ID), eq(USER_ID));
 
                 mockMvc.perform(get("/api/v1/organizations/{slug}/projects/{id}", ORG_SLUG, PROJECT_ID))
                         .andExpect(status().isForbidden())
@@ -250,7 +259,7 @@ class OrgProjectControllerTest {
                         List.of(sampleProject()),
                         new PagedResponse.PageMeta(1L, 0, 20, 1));
                 given(projectService.listProjects(
-                        eq(TodoScopeType.ORGANIZATION), eq(ORG_ID), eq(ProjectStatus.ACTIVE), anyInt(), anyInt()))
+                        eq(TodoScopeType.ORGANIZATION), eq(ORG_ID), eq(ProjectStatus.ACTIVE), eq(VISIBILITIES), anyInt(), anyInt()))
                         .willReturn(paged);
 
                 mockMvc.perform(get("/api/v1/organizations/{slug}/projects", ORG_SLUG))
@@ -262,7 +271,7 @@ class OrgProjectControllerTest {
                 ArgumentCaptor<Long> scopeIdCaptor = ArgumentCaptor.forClass(Long.class);
                 verify(projectService).listProjects(
                         scopeTypeCaptor.capture(), scopeIdCaptor.capture(),
-                        eq(ProjectStatus.ACTIVE), anyInt(), anyInt());
+                        eq(ProjectStatus.ACTIVE), eq(VISIBILITIES), anyInt(), anyInt());
                 assertThat(scopeTypeCaptor.getValue()).isEqualTo(TodoScopeType.ORGANIZATION);
                 assertThat(scopeIdCaptor.getValue()).isEqualTo(ORG_ID);
             }
@@ -325,7 +334,8 @@ class OrgProjectControllerTest {
             try (MockedStatic<SecurityUtils> m = mockStatic(SecurityUtils.class)) {
                 m.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 doThrow(new BusinessException(TodoErrorCode.PROJECT_NOT_FOUND))
-                        .when(projectAccessGuard).validateOrgProjectAccess(eq(USER_ID), eq(ORG_ID), eq(PROJECT_ID));
+                        .when(projectAccessGuard).authorize(
+                        any(ProjectAction.class), eq(PROJECT_ID), eq(TodoScopeType.ORGANIZATION), eq(ORG_ID), eq(USER_ID));
 
                 mockMvc.perform(get("/api/v1/organizations/{slug}/projects/{id}", ORG_SLUG, PROJECT_ID))
                         .andExpect(status().isNotFound())
@@ -379,7 +389,8 @@ class OrgProjectControllerTest {
             try (MockedStatic<SecurityUtils> m = mockStatic(SecurityUtils.class)) {
                 m.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 doThrow(new BusinessException(TodoErrorCode.PROJECT_NOT_FOUND))
-                        .when(projectAccessGuard).validateOrgProjectAccess(eq(USER_ID), eq(ORG_ID), eq(PROJECT_ID));
+                        .when(projectAccessGuard).authorize(
+                        any(ProjectAction.class), eq(PROJECT_ID), eq(TodoScopeType.ORGANIZATION), eq(ORG_ID), eq(USER_ID));
 
                 mockMvc.perform(get("/api/v1/organizations/{slug}/projects/{id}/milestones", ORG_SLUG, PROJECT_ID))
                         .andExpect(status().isNotFound())
@@ -393,7 +404,8 @@ class OrgProjectControllerTest {
             try (MockedStatic<SecurityUtils> m = mockStatic(SecurityUtils.class)) {
                 m.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                        .when(projectAccessGuard).validateOrgProjectAccess(eq(USER_ID), eq(ORG_ID), eq(PROJECT_ID));
+                        .when(projectAccessGuard).authorize(
+                        any(ProjectAction.class), eq(PROJECT_ID), eq(TodoScopeType.ORGANIZATION), eq(ORG_ID), eq(USER_ID));
 
                 mockMvc.perform(get("/api/v1/organizations/{slug}/projects/{id}/todos", ORG_SLUG, PROJECT_ID))
                         .andExpect(status().isForbidden())

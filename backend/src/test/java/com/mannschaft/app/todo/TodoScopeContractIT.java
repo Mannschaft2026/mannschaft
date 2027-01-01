@@ -1121,9 +1121,16 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
         @DisplayName("MILESTONE_NOT_FOUND(TODO_007): 他プロジェクトのmidを指定した削除は404")
         void milestone_他プロジェクトのmidは404() throws Exception {
             setAuth(memberTeamBId);
+            // マイルストーンを消せない一般メンバーには、照合より先に権限で断る（CMP-261230-1946）
             mockMvc.perform(delete("/api/v1/teams/{teamId}/projects/{id}/milestones/{mid}",
                             teamBSlug, projectTeamBId, milestoneTeamAId))
-                    .andExpect(status().isNotFound());
+                    .andExpect(status().isForbidden());
+
+            MembershipTestHelper.insertUserRole(em, memberTeamBId, "ADMIN", teamBId, null);
+            mockMvc.perform(delete("/api/v1/teams/{teamId}/projects/{id}/milestones/{mid}",
+                            teamBSlug, projectTeamBId, milestoneTeamAId))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("TODO_007"));
         }
 
         @Test

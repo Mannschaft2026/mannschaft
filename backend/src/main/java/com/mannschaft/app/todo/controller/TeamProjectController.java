@@ -1,11 +1,13 @@
 package com.mannschaft.app.todo.controller;
 
 import com.mannschaft.app.todo.security.TodoAccessGuard;
+import com.mannschaft.app.todo.policy.ProjectAction;
 import com.mannschaft.app.todo.policy.TodoAction;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.todo.ProjectStatus;
+import com.mannschaft.app.todo.ProjectVisibility;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.dto.CreateMilestoneRequest;
 import com.mannschaft.app.todo.dto.CreateProjectRequest;
@@ -40,6 +42,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Set;
 import com.mannschaft.app.common.SecurityUtils;
 
 /**
@@ -56,7 +59,7 @@ public class TeamProjectController {
     private final TodoWriteLifecycleService lifecycle;
     private final TodoService todoService;
     private final TeamService teamService;
-    // 各 EP 入口の認可ゲート（チームメンバーシップ + プロジェクトのスコープ束縛）。
+    // 認可の唯一の窓口。各 EP の先頭で操作の名前だけを渡す。
     private final ProjectAccessGuard projectAccessGuard;
     private final TodoAccessGuard todoAccessGuard;
 
@@ -73,9 +76,10 @@ public class TeamProjectController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        projectAccessGuard.validateTeamMembership(SecurityUtils.getCurrentUserId(), internalTeamId);
+        Set<ProjectVisibility> visibilities = projectAccessGuard.authorizeScope(
+                ProjectAction.VIEW, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(projectService.listProjects(
-                TodoScopeType.TEAM, internalTeamId, ProjectStatus.valueOf(status), page, size));
+                TodoScopeType.TEAM, internalTeamId, ProjectStatus.valueOf(status), visibilities, page, size));
     }
 
     /**
@@ -90,7 +94,8 @@ public class TeamProjectController {
         Long internalTeamId = teamService.resolveTeamId(teamId);
         TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.TEAM, internalTeamId);
         Long userId = SecurityUtils.getCurrentUserId();
-        projectAccessGuard.validateTeamMembership(userId, internalTeamId);
+        projectAccessGuard.authorizeScope(
+                ProjectAction.CREATE, TodoScopeType.TEAM, internalTeamId, userId);
         lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(projectWriteTransaction.write(scope, () ->
@@ -107,7 +112,8 @@ public class TeamProjectController {
             @PathVariable String teamId,
             @PathVariable Long id) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        projectAccessGuard.validateTeamProjectAccess(SecurityUtils.getCurrentUserId(), internalTeamId, id);
+        projectAccessGuard.authorize(
+                ProjectAction.VIEW, id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(projectService.getProject(id));
     }
 
@@ -123,7 +129,8 @@ public class TeamProjectController {
             @Valid @RequestBody UpdateProjectRequest request) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
         TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.TEAM, internalTeamId);
-        projectAccessGuard.validateTeamProjectAccess(SecurityUtils.getCurrentUserId(), internalTeamId, id);
+        projectAccessGuard.authorize(
+                ProjectAction.EDIT, id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
         lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
         return ResponseEntity.ok(projectWriteTransaction.write(scope, () -> projectService.updateProject(id, request)));
     }
@@ -139,7 +146,8 @@ public class TeamProjectController {
             @PathVariable Long id) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
         TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.TEAM, internalTeamId);
-        projectAccessGuard.validateTeamProjectAccess(SecurityUtils.getCurrentUserId(), internalTeamId, id);
+        projectAccessGuard.authorize(
+                ProjectAction.EDIT, id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
         lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
         projectWriteTransaction.run(scope, () -> projectService.deleteProject(id));
         return ResponseEntity.noContent().build();
@@ -156,7 +164,8 @@ public class TeamProjectController {
             @PathVariable Long id) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
         TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.TEAM, internalTeamId);
-        projectAccessGuard.validateTeamProjectAccess(SecurityUtils.getCurrentUserId(), internalTeamId, id);
+        projectAccessGuard.authorize(
+                ProjectAction.EDIT, id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
         lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
         return ResponseEntity.ok(projectWriteTransaction.write(scope, () -> projectService.completeProject(id)));
     }
@@ -172,7 +181,8 @@ public class TeamProjectController {
             @PathVariable Long id) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
         TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.TEAM, internalTeamId);
-        projectAccessGuard.validateTeamProjectAccess(SecurityUtils.getCurrentUserId(), internalTeamId, id);
+        projectAccessGuard.authorize(
+                ProjectAction.EDIT, id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
         lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
         return ResponseEntity.ok(projectWriteTransaction.write(scope, () -> projectService.reopenProject(id)));
     }
@@ -189,7 +199,8 @@ public class TeamProjectController {
             @PathVariable String teamId,
             @PathVariable Long id) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        projectAccessGuard.validateTeamProjectAccess(SecurityUtils.getCurrentUserId(), internalTeamId, id);
+        projectAccessGuard.authorize(
+                ProjectAction.VIEW, id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(projectService.listMilestones(id));
     }
 
@@ -205,7 +216,8 @@ public class TeamProjectController {
             @Valid @RequestBody CreateMilestoneRequest request) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
         TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.TEAM, internalTeamId);
-        projectAccessGuard.validateTeamProjectAccess(SecurityUtils.getCurrentUserId(), internalTeamId, id);
+        projectAccessGuard.authorize(
+                ProjectAction.EDIT_MILESTONE, id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
         lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(projectWriteTransaction.write(scope, () -> projectService.createMilestone(id, request)));
@@ -224,7 +236,8 @@ public class TeamProjectController {
             @Valid @RequestBody UpdateMilestoneRequest request) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
         TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.TEAM, internalTeamId);
-        projectAccessGuard.validateTeamProjectAccess(SecurityUtils.getCurrentUserId(), internalTeamId, id);
+        projectAccessGuard.authorize(
+                ProjectAction.EDIT_MILESTONE, id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
         lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
         return ResponseEntity.ok(projectWriteTransaction.write(scope,
                 () -> projectService.updateMilestone(id, mid, request)));
@@ -242,7 +255,8 @@ public class TeamProjectController {
             @PathVariable Long mid) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
         TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.TEAM, internalTeamId);
-        projectAccessGuard.validateTeamProjectAccess(SecurityUtils.getCurrentUserId(), internalTeamId, id);
+        projectAccessGuard.authorize(
+                ProjectAction.EDIT_MILESTONE, id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
         lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
         projectWriteTransaction.run(scope, () -> projectService.deleteMilestone(id, mid));
         return ResponseEntity.noContent().build();
@@ -260,7 +274,8 @@ public class TeamProjectController {
             @PathVariable Long mid) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
         TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.TEAM, internalTeamId);
-        projectAccessGuard.validateTeamProjectAccess(SecurityUtils.getCurrentUserId(), internalTeamId, id);
+        projectAccessGuard.authorize(
+                ProjectAction.COMPLETE_MILESTONE, id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
         lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
         return ResponseEntity.ok(projectWriteTransaction.write(scope,
                 () -> projectService.completeMilestone(id, mid)));
@@ -276,7 +291,8 @@ public class TeamProjectController {
             @PathVariable String teamId,
             @PathVariable Long id) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
-        projectAccessGuard.validateTeamProjectAccess(SecurityUtils.getCurrentUserId(), internalTeamId, id);
+        projectAccessGuard.authorize(
+                ProjectAction.VIEW, id, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
         // プロジェクトを見られても TODO を見られるとは限らない（サポーターは TODO を見られない）
         todoAccessGuard.authorizeScope(
                 TodoAction.VIEW, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());

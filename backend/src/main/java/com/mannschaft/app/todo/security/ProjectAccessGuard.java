@@ -1,142 +1,130 @@
 package com.mannschaft.app.todo.security;
 
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.organization.service.OrganizationService;
+import com.mannschaft.app.todo.ProjectVisibility;
 import com.mannschaft.app.todo.TodoErrorCode;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.entity.ProjectEntity;
+import com.mannschaft.app.todo.policy.ProjectAccessPolicy;
+import com.mannschaft.app.todo.policy.ProjectAction;
 import com.mannschaft.app.todo.repository.ProjectRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.util.Collection;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+
 /**
- * プロジェクトアクセス認可ガード（F02.3 プロジェクト API / IDOR・BOLA 対策）。
+ * プロジェクトとマイルストーンの認可の<b>唯一の窓口</b>（CMP-261230-1946。正本:
+ * {@code docs/security/project_access_policy_design.md}）。
  *
- * <p>個人・チーム・組織スコープのプロジェクトに対する所有権／メンバーシップ検証を一元化する
- * コンポーネント。{@link com.mannschaft.app.todo.controller.UserProjectController} /
- * {@link com.mannschaft.app.todo.controller.TeamProjectController} /
- * {@link com.mannschaft.app.todo.controller.OrgProjectController} /
- * {@link com.mannschaft.app.todo.controller.MilestoneGateController} の各 EP 入口から呼び出す。</p>
+ * <p>最終的な可否 ＝ ①いま所属していて中身を見られる ∧ ②操作の表で○ ∧ ③入口の条件（パスのスコープのもの）。
+ * ①②は {@link ProjectAccessPolicy}、③と断り方は本クラスが持つ。入口は {@link #authorize}（1件）・
+ * {@link #authorizeScope}（一覧・作成）へ<b>操作の名前だけ</b>を渡し、所属・ロール・公開範囲を自前で照合しない。</p>
  *
- * <p><b>共通の保証</b>: 対象プロジェクトを必ず取得し、<b>entity 由来のスコープ</b>が path のスコープと
- * 一致することを照合する（リクエストのスコープ ID をそのまま信頼しない）。不一致・不存在はいずれも
- * {@link TodoErrorCode#PROJECT_NOT_FOUND}（404）にまとめ、他スコープでのプロジェクト ID の存在有無を
- * 漏らさない。スコープのメンバーシップ違反は 403（{@code COMMON_002}）。</p>
- *
+ * <p>断り方:</p>
  * <ul>
- *   <li>個人スコープ: プロジェクト所有者本人に限定（{@code scopeId == userId}）。</li>
- *   <li>チーム・組織スコープ: 当該スコープのメンバーに限定（ADMIN は要求せず一般メンバーの CRUD を許可）。</li>
+ *   <li>別の所のプロジェクト・不存在・見られない公開範囲: どの操作でも {@code TODO_001}（404。存在を漏らさない）。</li>
+ *   <li>所属していない人（中身を見られない人を含む）・見られるが権限が足りない人: {@code COMMON_002}（403）。</li>
+ *   <li>個人のプロジェクト: 持ち主以外は全て {@code TODO_001}（404）。</li>
  * </ul>
  *
- * <p>ガードは共有 Service ではなく <b>public な入口（Controller）</b>から呼ぶこと。共有 Service 内部に
- *置くと、同メソッドを使うバッチ・他ドメイン連携が巻き添えで 404/403 になる。</p>
+ * <p>マイルストーンがそのプロジェクトのものかは、{@code ProjectService}・{@code MilestoneGateService} が
+ * {@code findByIdAndProjectId} で確かめる（違えば {@code TODO_007}・404）。</p>
+ *
+ * <p>窓口は共有 Service ではなく Controller から呼ぶ。Service の中に置くと、自動完了・整合バッチのような
+ * 人の操作ではない処理まで断ってしまう。</p>
  */
 @Component
 @RequiredArgsConstructor
 public class ProjectAccessGuard {
 
     private final ProjectRepository projectRepository;
+    private final ProjectAccessPolicy policy;
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final OrganizationService organizationService;
 
     /**
-     * 個人プロジェクトへのアクセスを検証する。
+     * プロジェクト1件（とそのマイルストーン・ゲート）への操作を認可する。
      *
-     * <p>プロジェクト所有者本人（PERSONAL スコープ かつ {@code scopeId == userId}）に限定する。
-     * 他ユーザーのプロジェクト ID・他スコープのプロジェクト ID・不存在はいずれも
-     * {@link TodoErrorCode#PROJECT_NOT_FOUND}（404）にまとめて存在を秘匿する。</p>
-     *
-     * @param userId    現在ユーザー ID
-     * @param projectId パス上のプロジェクト ID
+     * @param action    操作の名前
+     * @param projectId パスのプロジェクト ID
+     * @param scopeType パスのスコープ種別
+     * @param scopeId   パスのスコープ ID（個人の入口は操作者本人）
+     * @param userId    操作する人
      */
-    public void validatePersonalProjectAccess(Long userId, Long projectId) {
+    public void authorize(ProjectAction action, Long projectId, TodoScopeType scopeType, Long scopeId, Long userId) {
+        requireActiveOrganization(scopeType, scopeId);
         ProjectEntity project = projectRepository.findByIdAndDeletedAtIsNull(projectId)
-                .orElseThrow(() -> new BusinessException(TodoErrorCode.PROJECT_NOT_FOUND));
-        if (project.getScopeType() != TodoScopeType.PERSONAL
-                || !project.getScopeId().equals(userId)) {
-            // IDOR 防御: 他ユーザー ID を推測して叩くケースや他スコープを NOT_FOUND にまとめる
-            throw new BusinessException(TodoErrorCode.PROJECT_NOT_FOUND);
+                .filter(found -> found.getScopeType() == scopeType && Objects.equals(found.getScopeId(), scopeId))
+                .orElseThrow(ProjectAccessGuard::notFound);
+        Set<ProjectVisibility> viewable = policy.viewableVisibilities(scopeType, scopeId, userId);
+        if (viewable.isEmpty()) {
+            throw scopeType == TodoScopeType.PERSONAL ? notFound() : forbidden();
+        }
+        if (!viewable.contains(project.getVisibility())) {
+            throw notFound();
+        }
+        if (action != ProjectAction.VIEW && !policy.isAllowedInScope(action, scopeType, scopeId, userId)) {
+            throw forbidden();
         }
     }
 
     /**
-     * チームプロジェクトへのアクセスを検証する。
+     * 対象のプロジェクトが決まっていない操作（一覧・作成）を、スコープに対して認可する。
+     * 許されなければ 403（{@code COMMON_002}）。
      *
-     * <p>TEAM スコープ かつ {@code scopeId == teamId} を照合し、不一致・不存在は
-     * {@link TodoErrorCode#PROJECT_NOT_FOUND}（404 秘匿）。さらに当該チームのメンバーに限定する
-     * （非メンバーは 403 / {@code COMMON_002}）。</p>
-     *
-     * @param userId    現在ユーザー ID
-     * @param teamId    パス上のチーム内部 ID（resolveTeamId 済み）
-     * @param projectId パス上のプロジェクト ID
+     * @return そのスコープで見られる公開範囲。一覧は、これを検索条件に渡す（取得後に間引くと件数が合わなくなる）
      */
-    public void validateTeamProjectAccess(Long userId, Long teamId, Long projectId) {
-        // プロジェクトが存在し、チームスコープ・スコープ ID が一致することを検証
-        ProjectEntity project = projectRepository.findByIdAndDeletedAtIsNull(projectId)
-                .orElseThrow(() -> new BusinessException(TodoErrorCode.PROJECT_NOT_FOUND));
-        if (project.getScopeType() != TodoScopeType.TEAM || !project.getScopeId().equals(teamId)) {
-            // IDOR 防御: 他スコープ ID を推測して叩くケースを NOT_FOUND にまとめる
-            throw new BusinessException(TodoErrorCode.PROJECT_NOT_FOUND);
+    public Set<ProjectVisibility> authorizeScope(ProjectAction action, TodoScopeType scopeType, Long scopeId, Long userId) {
+        requireActiveOrganization(scopeType, scopeId);
+        Set<ProjectVisibility> viewable = policy.viewableVisibilities(scopeType, scopeId, userId);
+        if (viewable.isEmpty()
+                || (action != ProjectAction.VIEW && !policy.isAllowedInScope(action, scopeType, scopeId, userId))) {
+            throw forbidden();
         }
+        return viewable;
+    }
 
-        // メンバーシップ検証（adminは要求しない — 一般メンバーの CRUD を許可）
-        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
+    /** そのスコープで見られる公開範囲（断らずに候補から外す他機能用）。何も見られなければ空。 */
+    public Set<ProjectVisibility> findViewableVisibilities(TodoScopeType scopeType, Long scopeId, Long userId) {
+        return policy.viewableVisibilities(scopeType, scopeId, userId);
     }
 
     /**
-     * チームスコープのメンバーシップのみを検証する（一覧／作成 EP 用）。
-     *
-     * <p>当該チームのメンバーに限定する（非メンバーは 403 / {@code COMMON_002}）。
-     * 一覧・作成 EP には projectId が無いため
-     * {@link #validateTeamProjectAccess(Long, Long, Long)} とは分けて提供する。</p>
-     *
-     * @param userId 現在ユーザー ID
-     * @param teamId パス上のチーム内部 ID（resolveTeamId 済み）
+     * 利用者がプロジェクトを見られるチーム（または組織）をまとめて返す（マイページの集約用）。
+     * 照会の数は所属数に比例しない。
      */
-    public void validateTeamMembership(Long userId, Long teamId) {
-        // メンバーシップ検証（一覧・作成 EP 用・projectId なし）
-        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
+    public ViewableProjectScopes findViewableScopes(TodoScopeType scopeType, Long userId) {
+        ScopeContentAccessGate.ContentScopes scopes =
+                scopeContentAccessGate.findContentScopesWithoutExemption(userId, scopeType.name());
+        return new ViewableProjectScopes(scopes.regular(), scopes.supporter(), policy.supporterVisibilities());
     }
 
-    /**
-     * 組織プロジェクトへのアクセスを検証する（IDOR / 認可ゲート）。
-     *
-     * <p>ORGANIZATION スコープ かつ {@code scopeId == orgId} を照合し、不一致・不存在は
-     * {@link TodoErrorCode#PROJECT_NOT_FOUND}（404 秘匿）。さらに当該組織のメンバーに限定する
-     * （非メンバーは 403 / {@code COMMON_002}）。</p>
-     *
-     * @param userId    現在ユーザー ID
-     * @param orgId     パス上の組織内部 ID（resolveOrgId 済み）
-     * @param projectId パス上のプロジェクト ID
-     */
-    public void validateOrgProjectAccess(Long userId, Long orgId, Long projectId) {
-        organizationService.assertActiveOrganizationExists(orgId);
-        // プロジェクトが存在し、組織スコープ・スコープ ID が一致することを検証
-        ProjectEntity project = projectRepository.findByIdAndDeletedAtIsNull(projectId)
-                .orElseThrow(() -> new BusinessException(TodoErrorCode.PROJECT_NOT_FOUND));
-        if (project.getScopeType() != TodoScopeType.ORGANIZATION || !project.getScopeId().equals(orgId)) {
-            // IDOR 防御: 他スコープ ID を推測して叩くケースを NOT_FOUND にまとめる
-            throw new BusinessException(TodoErrorCode.PROJECT_NOT_FOUND);
+    /** いまそのプロジェクトを見られる人だけを残す（通知の宛先用）。 */
+    public Set<Long> filterViewers(ProjectEntity project, Collection<Long> userIds) {
+        return userIds.stream()
+                .filter(userId -> policy.viewableVisibilities(project.getScopeType(), project.getScopeId(), userId)
+                        .contains(project.getVisibility()))
+                .collect(Collectors.toSet());
+    }
+
+    private void requireActiveOrganization(TodoScopeType scopeType, Long scopeId) {
+        if (scopeType == TodoScopeType.ORGANIZATION) {
+            organizationService.assertActiveOrganizationExists(scopeId);
         }
-
-        // メンバーシップ検証（adminは要求しない — 一般メンバーの CRUD を許可）
-        scopeContentAccessGate.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
     }
 
-    /**
-     * 組織スコープのメンバーシップのみを検証する（一覧／作成 EP 用）。
-     *
-     * <p>当該組織のメンバーに限定する（非メンバーは 403 / {@code COMMON_002}）。
-     * 一覧・作成 EP には projectId が無いため
-     * {@link #validateOrgProjectAccess(Long, Long, Long)} とは分けて提供する。</p>
-     *
-     * @param userId 現在ユーザー ID
-     * @param orgId  パス上の組織内部 ID（resolveOrgId 済み）
-     */
-    public void validateOrgMembership(Long userId, Long orgId) {
-        organizationService.assertActiveOrganizationExists(orgId);
-        // メンバーシップ検証（一覧・作成 EP 用・projectId なし）
-        scopeContentAccessGate.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
+    private static BusinessException notFound() {
+        return new BusinessException(TodoErrorCode.PROJECT_NOT_FOUND);
+    }
+
+    private static BusinessException forbidden() {
+        return new BusinessException(CommonErrorCode.COMMON_002);
     }
 }

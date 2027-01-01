@@ -14,6 +14,7 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.LockDataPageResidency;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.RoleSeedSupport;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.team.entity.TeamEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -162,6 +163,8 @@ class EquipmentStockConcurrencyIT extends AbstractMySqlIntegrationTest {
         jdbc.update("DELETE FROM user_roles WHERE user_id = ? AND team_id = ?", actorId, teamId);
         jdbc.update("DELETE FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' AND scope_id = ?", actorId, teamId);
         jdbc.update("DELETE FROM users WHERE id = ?", actorId);
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx ->
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(entityManager, "TEAM", teamId));
         jdbc.update("DELETE FROM teams WHERE id = ?", teamId);
     }
 
@@ -189,15 +192,17 @@ class EquipmentStockConcurrencyIT extends AbstractMySqlIntegrationTest {
     }
 
     private void awaitWriters(List<Long> loans, Future<?> first, Future<?> second) throws SQLException {
-        // 未修正の重複返却は、先着が備品行待ちの間に、後着が同じ貸出記録行を待つ。
+        // 先着は備品行を、後着は親の共通ロック行を待つ。旧経路の貸出記録行待ちも観測する。
         String sql = """
                 SELECT COUNT(DISTINCT w.REQUESTING_ENGINE_TRANSACTION_ID)
                 FROM performance_schema.data_lock_waits w
                 JOIN performance_schema.data_locks l
                   ON l.ENGINE = w.ENGINE AND l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
-                WHERE l.OBJECT_SCHEMA = DATABASE() AND l.INDEX_NAME = 'PRIMARY'
-                  AND ((l.OBJECT_NAME = 'equipment_items' AND l.LOCK_DATA = ?)
-                    OR (l.OBJECT_NAME = 'equipment_assignments' AND l.LOCK_DATA IN (?, ?)))
+                WHERE l.OBJECT_SCHEMA = DATABASE() AND l.LOCK_TYPE = 'RECORD'
+                  AND ((l.INDEX_NAME = 'PRIMARY'
+                        AND ((l.OBJECT_NAME = 'equipment_items' AND l.LOCK_DATA = ?)
+                          OR (l.OBJECT_NAME = 'equipment_assignments' AND l.LOCK_DATA IN (?, ?))))
+                    OR l.OBJECT_NAME = 'scope_lifecycle_locks')
                 """;
         try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
              PreparedStatement query = root.prepareStatement(sql)) {

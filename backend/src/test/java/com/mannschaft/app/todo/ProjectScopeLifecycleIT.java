@@ -164,6 +164,9 @@ class ProjectScopeLifecycleIT extends AbstractMySqlIntegrationTest {
                     .displayName("計画担当者").status(UserEntity.UserStatus.ACTIVE)
                     .isSearchable(false).locale("ja").timezone("Asia/Tokyo").build()).getId();
             MembershipTestHelper.insertMembership(em, user, ScopeType.valueOf(kind.name()), parent, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, user, "ADMIN",
+                    kind == ScopeLifecycleKind.TEAM ? parent : null,
+                    kind == ScopeLifecycleKind.ORGANIZATION ? parent : null);
             Write write = testCase.write();
             Long project = write == Write.CREATE_PROJECT ? null : projects.saveAndFlush(ProjectEntity.builder()
                     .scopeType(TodoScopeType.valueOf(kind.name())).scopeId(parent).title(BEFORE).createdBy(user)
@@ -273,6 +276,8 @@ class ProjectScopeLifecycleIT extends AbstractMySqlIntegrationTest {
                 }
                 jdbc.update("DELETE FROM projects WHERE scope_type = ? AND scope_id = ?",
                         fixture.kind().name(), fixture.parent());
+                jdbc.update("DELETE FROM user_roles WHERE user_id = ? AND " + fixture.parentColumn() + " = ?",
+                        fixture.user(), fixture.parent());
                 jdbc.update("DELETE FROM memberships WHERE user_id = ? AND scope_type = ? AND scope_id = ?",
                         fixture.user(), fixture.kind().name(), fixture.parent());
                 jdbc.update("DELETE FROM audit_logs WHERE " + fixture.parentColumn() + " = ?", fixture.parent());

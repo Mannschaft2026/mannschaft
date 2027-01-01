@@ -41,6 +41,7 @@ public class EquipmentAssignmentService {
     private final AccessControlService accessControlService;
     /** 中身を返す読み取りの在籍確認は共通の門を通す（チーム公開範囲を閲覧上限にする。CMP-261124-0159 PR-W2）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final EquipmentWriteLifecycle lifecycle;
 
     // ===================== 貸出 =====================
 
@@ -49,10 +50,12 @@ public class EquipmentAssignmentService {
      */
     public AssignmentResponse assignForTeam(Long teamId, Long itemId, Long currentUserId,
                                             AssignEquipmentRequest request) {
+        var snapshot = lifecycle.capture(EquipmentScopeType.TEAM, teamId);
         itemService.findTeamItemOrThrow(teamId, itemId);
         accessControlService.checkAdminOrAbove(currentUserId, teamId, "TEAM");
         checkAssignee(request.getAssignedToUserId(), teamId, EquipmentScopeType.TEAM);
-        return writer.assign(EquipmentScopeType.TEAM, teamId, itemId, currentUserId, request);
+        lifecycle.requireLiveParent(snapshot);
+        return lifecycle.execute(snapshot, () -> writer.assign(EquipmentScopeType.TEAM, teamId, itemId, currentUserId, request));
     }
 
     /**
@@ -60,10 +63,12 @@ public class EquipmentAssignmentService {
      */
     public AssignmentResponse assignForOrganization(Long orgId, Long itemId, Long currentUserId,
                                                      AssignEquipmentRequest request) {
+        var snapshot = lifecycle.capture(EquipmentScopeType.ORGANIZATION, orgId);
         itemService.findOrgItemOrThrow(orgId, itemId);
         accessControlService.checkAdminOrAbove(currentUserId, orgId, "ORGANIZATION");
         checkAssignee(request.getAssignedToUserId(), orgId, EquipmentScopeType.ORGANIZATION);
-        return writer.assign(EquipmentScopeType.ORGANIZATION, orgId, itemId, currentUserId, request);
+        lifecycle.requireLiveParent(snapshot);
+        return lifecycle.execute(snapshot, () -> writer.assign(EquipmentScopeType.ORGANIZATION, orgId, itemId, currentUserId, request));
     }
 
     // ===================== 返却 =====================
@@ -73,10 +78,12 @@ public class EquipmentAssignmentService {
      */
     public ReturnResponse returnForTeam(Long teamId, Long itemId, Long currentUserId,
                                          ReturnEquipmentRequest request) {
+        var snapshot = lifecycle.capture(EquipmentScopeType.TEAM, teamId);
         itemService.findTeamItemOrThrow(teamId, itemId);
         boolean canReturnForOthers = checkReturnAccess(currentUserId, teamId, EquipmentScopeType.TEAM);
-        return writer.returnAssignment(EquipmentScopeType.TEAM, teamId, itemId, currentUserId,
-                canReturnForOthers, request);
+        lifecycle.requireLiveParent(snapshot);
+        return lifecycle.execute(snapshot, () -> writer.returnAssignment(EquipmentScopeType.TEAM, teamId, itemId, currentUserId,
+                canReturnForOthers, request));
     }
 
     /**
@@ -84,10 +91,12 @@ public class EquipmentAssignmentService {
      */
     public ReturnResponse returnForOrganization(Long orgId, Long itemId, Long currentUserId,
                                                  ReturnEquipmentRequest request) {
+        var snapshot = lifecycle.capture(EquipmentScopeType.ORGANIZATION, orgId);
         itemService.findOrgItemOrThrow(orgId, itemId);
         boolean canReturnForOthers = checkReturnAccess(currentUserId, orgId, EquipmentScopeType.ORGANIZATION);
-        return writer.returnAssignment(EquipmentScopeType.ORGANIZATION, orgId, itemId, currentUserId,
-                canReturnForOthers, request);
+        lifecycle.requireLiveParent(snapshot);
+        return lifecycle.execute(snapshot, () -> writer.returnAssignment(EquipmentScopeType.ORGANIZATION, orgId, itemId, currentUserId,
+                canReturnForOthers, request));
     }
 
     // ===================== 履歴 =====================
@@ -151,9 +160,11 @@ public class EquipmentAssignmentService {
      */
     public ConsumeResponse consumeForTeam(Long teamId, Long itemId, Long currentUserId,
                                            ConsumeEquipmentRequest request) {
+        var snapshot = lifecycle.capture(EquipmentScopeType.TEAM, teamId);
         itemService.findTeamItemOrThrow(teamId, itemId);
         accessControlService.checkAdminOrAbove(currentUserId, teamId, "TEAM");
-        return writer.consume(EquipmentScopeType.TEAM, teamId, itemId, currentUserId, request);
+        lifecycle.requireLiveParent(snapshot);
+        return lifecycle.execute(snapshot, () -> writer.consume(EquipmentScopeType.TEAM, teamId, itemId, currentUserId, request));
     }
 
     /**
@@ -161,9 +172,11 @@ public class EquipmentAssignmentService {
      */
     public ConsumeResponse consumeForOrganization(Long orgId, Long itemId, Long currentUserId,
                                                    ConsumeEquipmentRequest request) {
+        var snapshot = lifecycle.capture(EquipmentScopeType.ORGANIZATION, orgId);
         itemService.findOrgItemOrThrow(orgId, itemId);
         accessControlService.checkAdminOrAbove(currentUserId, orgId, "ORGANIZATION");
-        return writer.consume(EquipmentScopeType.ORGANIZATION, orgId, itemId, currentUserId, request);
+        lifecycle.requireLiveParent(snapshot);
+        return lifecycle.execute(snapshot, () -> writer.consume(EquipmentScopeType.ORGANIZATION, orgId, itemId, currentUserId, request));
     }
 
     // ===================== 一括貸出 =====================
@@ -173,9 +186,11 @@ public class EquipmentAssignmentService {
      */
     public BulkAssignResponse bulkAssignForTeam(Long teamId, Long itemId, Long currentUserId,
                                                  BulkAssignRequest request) {
+        var snapshot = lifecycle.capture(EquipmentScopeType.TEAM, teamId);
         itemService.findTeamItemOrThrow(teamId, itemId);
         accessControlService.checkAdminOrAbove(currentUserId, teamId, "TEAM");
-        return writer.bulkAssign(EquipmentScopeType.TEAM, teamId, itemId, currentUserId, request);
+        lifecycle.requireLiveParent(snapshot);
+        return lifecycle.execute(snapshot, () -> writer.bulkAssign(EquipmentScopeType.TEAM, teamId, itemId, currentUserId, request));
     }
 
     /**
@@ -183,9 +198,11 @@ public class EquipmentAssignmentService {
      */
     public BulkAssignResponse bulkAssignForOrganization(Long orgId, Long itemId, Long currentUserId,
                                                          BulkAssignRequest request) {
+        var snapshot = lifecycle.capture(EquipmentScopeType.ORGANIZATION, orgId);
         itemService.findOrgItemOrThrow(orgId, itemId);
         accessControlService.checkAdminOrAbove(currentUserId, orgId, "ORGANIZATION");
-        return writer.bulkAssign(EquipmentScopeType.ORGANIZATION, orgId, itemId, currentUserId, request);
+        lifecycle.requireLiveParent(snapshot);
+        return lifecycle.execute(snapshot, () -> writer.bulkAssign(EquipmentScopeType.ORGANIZATION, orgId, itemId, currentUserId, request));
     }
 
     // ===================== 一括返却 =====================
@@ -195,9 +212,11 @@ public class EquipmentAssignmentService {
      */
     public BulkReturnResponse bulkReturnForTeam(Long teamId, Long itemId, Long currentUserId,
                                                  BulkReturnRequest request) {
+        var snapshot = lifecycle.capture(EquipmentScopeType.TEAM, teamId);
         itemService.findTeamItemOrThrow(teamId, itemId);
         accessControlService.checkAdminOrAbove(currentUserId, teamId, "TEAM");
-        return writer.bulkReturn(EquipmentScopeType.TEAM, teamId, itemId, currentUserId, request);
+        lifecycle.requireLiveParent(snapshot);
+        return lifecycle.execute(snapshot, () -> writer.bulkReturn(EquipmentScopeType.TEAM, teamId, itemId, currentUserId, request));
     }
 
     /**
@@ -205,9 +224,11 @@ public class EquipmentAssignmentService {
      */
     public BulkReturnResponse bulkReturnForOrganization(Long orgId, Long itemId, Long currentUserId,
                                                          BulkReturnRequest request) {
+        var snapshot = lifecycle.capture(EquipmentScopeType.ORGANIZATION, orgId);
         itemService.findOrgItemOrThrow(orgId, itemId);
         accessControlService.checkAdminOrAbove(currentUserId, orgId, "ORGANIZATION");
-        return writer.bulkReturn(EquipmentScopeType.ORGANIZATION, orgId, itemId, currentUserId, request);
+        lifecycle.requireLiveParent(snapshot);
+        return lifecycle.execute(snapshot, () -> writer.bulkReturn(EquipmentScopeType.ORGANIZATION, orgId, itemId, currentUserId, request));
     }
 
     // ===================== 内部ヘルパー =====================

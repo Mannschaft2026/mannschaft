@@ -69,6 +69,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import com.mannschaft.app.team.service.TeamShiftSettingsService;
@@ -1282,6 +1283,19 @@ public class TeamService {
             slugs.put(((Number) row[0]).longValue(), (String) row[1]);
         }
         return slugs;
+    }
+
+    /**
+     * 指定 ID のうち、個別の入口（{@link #resolveTeamId}）から開けるチームだけを 1 SQL で返す（CMP-261230-1946）。
+     *
+     * <p>在籍の行はチームの削除後・承認前にも残るため、在籍から集めた ID を検索条件にする前に絞る。アーカイブ済みは
+     * 個別の入口と同じく含める。空の入力では SQL を発行しない。</p>
+     */
+    public Set<Long> filterOpenIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Set.of();
+        }
+        return Set.copyOf(teamRepository.findOpenIdsByIdIn(ids));
     }
 
     /**

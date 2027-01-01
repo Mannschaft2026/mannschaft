@@ -1377,6 +1377,8 @@
     "related_todo_open": "TODO-Details öffnen",
     "milestones": "Meilensteine",
     "no_milestones": "Keine Meilensteine",
+    "milestone_complete_aria": "Abschluss von „{title}“",
+    "milestone_complete_notice": "Nur Administratoren und stellvertretende Administratoren können Meilensteine als abgeschlossen markieren.",
     "due_date": "Fälligkeitsdatum",
     "gate_progress": "Gate-Fortschritt",
     "next_gate": "Nächstes Gate",
@@ -1481,7 +1483,7 @@
         "personal_title": "Persönliches Projekt",
         "personal_desc": "Nur Sie können es anzeigen und verwalten. Zugriff über 'Meine Seite' → 'Projekte'.",
         "team_title": "Team-Projekt",
-        "team_desc": "Mit Teammitgliedern teilen und gemeinsam verwalten. Zugriff über den Tab 'Projekte' auf der Teamseite."
+        "team_desc": "Alle Teammitglieder können es ansehen. Nur Administratoren und stellvertretende Administratoren des Teams können Projekte und Meilensteine erstellen, ändern, löschen oder abschließen. Zugriff über den Tab 'Projekte' auf der Teamseite."
       },
       "back_to_projects": "Zurück zur Projektliste"
     },
@@ -4353,6 +4355,43 @@
     },
     "toast": {
       "read_only": "Speichern nicht möglich"
+    }
+  },
+  "moduleEvents": {
+    "title": "Ereignisse in Quarantäne",
+    "description": "Prüfen Sie Ereignisse mit angehaltener automatischer Wiederholung und setzen Sie einzelne Ereignisse mit dokumentiertem Grund fort.",
+    "safety": "Prüfen Sie vor dem Fortsetzen, ob die Ursache behoben ist und der Geschäftsvorgang sicher wiederholt werden kann. Setzen Sie nicht nur zum Löschen einer Warnung fort.",
+    "privateReason": "Beschreiben Sie die Prüfung der Fehlerbehebung. Geben Sie keine personenbezogenen Daten, Geheimnisse, Ereignisinhalte oder vollständigen Ausnahmetexte ein.",
+    "reason": "Grund für das Fortsetzen",
+    "reasonHint": "1 bis 500 Zeichen nach Entfernen führender und abschließender Leerzeichen.",
+    "reasonRequired": "Geben Sie einen Grund ein.",
+    "reasonMax": "Verwenden Sie höchstens 500 Zeichen.",
+    "resumeTitle": "Dieses Ereignis fortsetzen",
+    "resume": "Grund speichern und fortsetzen",
+    "cancel": "Abbrechen",
+    "recheck": "Liste erneut prüfen",
+    "noLongerListed": "Dieses Ereignis steht nicht mehr in der aktuellen Quarantäneliste. Prüfen Sie den Geschäftszustand und schließen Sie diesen Dialog.",
+    "accepted": "Anforderung zum Fortsetzen angenommen.",
+    "acceptedHint": "Dies bestätigt keine Wiederherstellung des Geschäftsvorgangs. Prüfen Sie nach der normalen Wiederholung Überwachung, Benachrichtigungen und das tatsächliche Ergebnis.",
+    "reload": "Liste neu laden",
+    "empty": "Keine Ereignisse in Quarantäne.",
+    "total": "Ereignisse in Quarantäne: {count}",
+    "unavailable": "Nicht erfasst",
+    "publicationId": "Veröffentlichungs-ID",
+    "eventType": "Ereignistyp",
+    "listenerId": "Listener-ID",
+    "failureCode": "Fehlercode",
+    "publicationDate": "Veröffentlicht am",
+    "lastAttemptAt": "Letzter Versuch",
+    "quarantinedAt": "In Quarantäne seit",
+    "retryCount": "Wiederholungsanzahl",
+    "failures": {
+      "400": "Prüfen Sie Grund und Eingaben. Prüfen Sie die Liste vor dem erneuten Senden.",
+      "401": "Die Authentifizierung konnte nicht bestätigt werden. Prüfen Sie Anmeldung und Liste vor einem weiteren Versuch.",
+      "403": "Sie dürfen dieses Ereignis nicht fortsetzen. Prüfen Sie Berechtigungen und Liste.",
+      "404": "Das Ereignis wurde nicht gefunden. Prüfen Sie Liste und Geschäftszustand erneut.",
+      "409": "Der Ereigniszustand hat sich geändert oder ein Konflikt ist aufgetreten. Prüfen Sie Liste und Geschäftszustand erneut.",
+      "unknown": "Die Annahme konnte nicht bestätigt werden. Senden Sie nicht wiederholt; prüfen Sie Liste und Geschäftszustand vor einem weiteren Versuch."
     }
   }
 }
