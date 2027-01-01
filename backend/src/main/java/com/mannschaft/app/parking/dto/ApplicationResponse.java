@@ -1,5 +1,6 @@
 package com.mannschaft.app.parking.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
@@ -32,7 +33,10 @@ public class ApplicationResponse {
     @Setter private VehicleSummary vehicle;
     @Setter private Long assignmentId;
 
+    @Schema(name = "ParkingApplicationUserSummary")
     public record UserSummary(Long id, String displayName) {}
+    @Schema(name = "ParkingApplicationSpaceSummary")
     public record SpaceSummary(Long id, String spaceNumber, String status) {}
+    @Schema(name = "ParkingApplicationVehicleSummary")
     public record VehicleSummary(Long id, String nickname, String vehicleType) {}
 }
