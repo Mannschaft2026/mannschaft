@@ -121,7 +121,7 @@ public class SharedFolderService {
      */
     @Transactional(readOnly = true)
     public List<FolderResponse> listChildFolders(Long folderId, Long userId) {
-        checkFolderViewAccess(findFolderOrThrow(folderId), userId);
+        checkFolderViewAccess(loadFolder(folderId), userId);
         List<SharedFolderEntity> folders = folderRepository.findByParentIdOrderByNameAsc(folderId);
         return fileSharingMapper.toFolderResponseList(folders);
     }
@@ -137,7 +137,7 @@ public class SharedFolderService {
      */
     @Transactional(readOnly = true)
     public FolderResponse getFolder(Long folderId, Long userId) {
-        SharedFolderEntity entity = findFolderOrThrow(folderId);
+        SharedFolderEntity entity = loadFolder(folderId);
         checkFolderViewAccess(entity, userId);
         return fileSharingMapper.toFolderResponse(entity);
     }
@@ -349,7 +349,7 @@ public class SharedFolderService {
      */
     @Transactional
     public FolderResponse updateFolder(Long folderId, Long userId, UpdateFolderRequest request) {
-        SharedFolderEntity entity = findFolderOrThrow(folderId);
+        SharedFolderEntity entity = loadFolder(folderId);
         checkFolderManageAccess(entity, userId);
 
         if (request.getName() != null) {
@@ -390,7 +390,7 @@ public class SharedFolderService {
      */
     @Transactional
     public void deleteFolder(Long folderId, Long userId) {
-        SharedFolderEntity entity = findFolderOrThrow(folderId);
+        SharedFolderEntity entity = loadFolder(folderId);
         checkFolderManageAccess(entity, userId);
         entity.softDelete();
         folderRepository.save(entity);
@@ -402,6 +402,10 @@ public class SharedFolderService {
      */
     @Transactional(readOnly = true)
     public SharedFolderEntity findFolderOrThrow(Long folderId) {
+        return loadFolder(folderId);
+    }
+
+    private SharedFolderEntity loadFolder(Long folderId) {
         return folderRepository.findById(folderId)
                 .orElseThrow(() -> new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND));
     }
@@ -481,7 +485,7 @@ public class SharedFolderService {
         if (parentId == null) {
             return;
         }
-        SharedFolderEntity parent = findFolderOrThrow(parentId);
+        SharedFolderEntity parent = loadFolder(parentId);
         folderAccessGuard.requireParentWithinScope(parent, expectedScope, expectedScopeId);
     }
 
