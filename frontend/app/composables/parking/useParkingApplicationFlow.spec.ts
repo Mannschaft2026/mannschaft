@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { useParkingApplicationsApi } from './useParkingApplicationsApi'
 import { isStaleStateError, resolveParkingErrorKey } from './parkingErrors'
 import { isCancellableApplication, useParkingApplicationFlow } from './useParkingApplicationFlow'
 
@@ -16,6 +17,14 @@ function apiError(statusCode: number, code?: string) {
   return { statusCode, data: { error: { code } } }
 }
 
+describe('抽選 API 契約', () => {
+  it.each(['team', 'organization'] as const)('%s の区画 ID を query に入れる', async (scope) => {
+    mockApi.mockReset().mockResolvedValue({ data: [] })
+    await useParkingApplicationsApi().runApplicationLottery(scope, '5', 42)
+    expect(mockApi).toHaveBeenCalledWith(`/api/v1/${scope === 'team' ? 'teams' : 'organizations'}/5/parking/applications/lottery?spaceId=42`, { method: 'POST' })
+  })
+})
+
 describe('parkingErrors', () => {
   it('errorCode を優先して i18n キーへ解決する', () => {
     expect(resolveParkingErrorKey(apiError(404, 'PARKING_002'))).toBe('parking.errors.vehicleNotFound')
@@ -25,6 +34,10 @@ describe('parkingErrors', () => {
     expect(resolveParkingErrorKey(apiError(409, 'PARKING_023'))).toBe('parking.errors.visitorInvalidStatus')
     expect(resolveParkingErrorKey(apiError(403, 'PARKING_036'))).toBe('parking.errors.visitorSelfApprovalForbidden')
     expect(resolveParkingErrorKey(apiError(403, 'PARKING_037'))).toBe('parking.errors.visitorSelfCheckInDisabled')
+    expect(resolveParkingErrorKey(apiError(409, 'PARKING_039'))).toBe('parking.errors.maxSpacesExceeded')
+    expect(resolveParkingErrorKey(apiError(409, 'PARKING_040'))).toBe('parking.errors.vehicleAssigned')
+    expect(resolveParkingErrorKey(apiError(409, 'PARKING_041'))).toBe('parking.errors.lotteryNotReady')
+    expect(resolveParkingErrorKey(apiError(422, 'PARKING_033'))).toBe('parking.errors.unprocessable')
   })
   it('未知コードは HTTP ステータスで解決する', () => {
     expect(resolveParkingErrorKey(apiError(403, 'COMMON_002'))).toBe('parking.errors.forbidden')

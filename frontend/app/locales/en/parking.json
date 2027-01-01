@@ -102,7 +102,9 @@
       "visitorReservationNotFound": "Visitor reservation not found. The list has been refreshed",
       "visitorInvalidStatus": "This visitor reservation cannot be changed in its current status. The list has been refreshed",
       "visitorSelfCheckInDisabled": "At this parking lot, only reception staff and managers can check in or complete visitor reservations",
-      "visitorSelfApprovalForbidden": "Other managers can approve this, so you cannot approve your own visitor reservation. Please ask another manager to approve it"
+      "visitorSelfApprovalForbidden": "Other managers can approve this, so you cannot approve your own visitor reservation. Please ask another manager to approve it",
+      "vehicleAssigned": "This vehicle is already assigned.",
+      "lotteryNotReady": "This space is not ready for a lottery."
     },
     "settings": {
       "title": "Parking settings",
@@ -111,6 +113,22 @@
       "visitorSelfCheckInAllowedHint": "When turned off, only reception staff and managers can do this",
       "save": "Save",
       "saved": "Parking settings saved"
+    },
+    "management": {
+      "approve": "Approve",
+      "reject": "Reject",
+      "lottery": "Run lottery",
+      "approveConfirm": "Approve this application?",
+      "rejectConfirm": "Reject this application?",
+      "lotteryConfirm": "Run the lottery?",
+      "success": "Updated",
+      "refreshRequired": "Refresh applications and spaces to check the result.",
+      "refresh": "Refresh",
+      "space": "Space",
+      "selectSpace": "Select a space",
+      "applicant": "Applicant",
+      "winner": "Selected",
+      "notSelected": "Not selected"
     }
   }
 }

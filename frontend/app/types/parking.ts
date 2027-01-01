@@ -30,7 +30,12 @@ export type ParkingSpaceResponse = components['schemas']['SpaceResponse']
 export type VehicleResponse = components['schemas']['VehicleResponse']
 
 /** 申請（生成型 ApplicationResponse）。 */
-export type ApplicationResponse = components['schemas']['ApplicationResponse']
+export type ApplicationResponse = components['schemas']['ApplicationResponse'] & {
+  user?: { id: number; displayName: string | null } | null
+  space?: { id: number; spaceNumber: string | null; status: string | null } | null
+  vehicle?: { id: number; nickname: string | null; vehicleType: string | null } | null
+  assignmentId?: number | null
+}
 
 /** 一覧のページ情報（BE の PageMeta。page は 0 始まり）。 */
 export type ParkingPageMeta = components['schemas']['PageMeta']

@@ -26,6 +26,9 @@ const CODE_KEYS: Record<string, string> = {
   PARKING_023: 'parking.errors.visitorInvalidStatus',
   PARKING_036: 'parking.errors.visitorSelfApprovalForbidden',
   PARKING_037: 'parking.errors.visitorSelfCheckInDisabled',
+  PARKING_039: 'parking.errors.maxSpacesExceeded',
+  PARKING_040: 'parking.errors.vehicleAssigned',
+  PARKING_041: 'parking.errors.lotteryNotReady',
   COMMON_002: 'parking.errors.forbidden',
 }
 

@@ -5,6 +5,8 @@ import {
 } from '~/composables/parking/useParkingApplicationFlow'
 import { fetchAllSpaces, isApplicableSpace } from '~/composables/parking/useParkingSpaceList'
 import { useParkingSpacesApi } from '~/composables/parking/useParkingSpacesApi'
+import { useParkingApplicationsApi } from '~/composables/parking/useParkingApplicationsApi'
+import { resolveParkingErrorKey } from '~/composables/parking/parkingErrors'
 import type { ApplicationResponse, ParkingSpaceResponse } from '~/types/parking'
 
 const props = defineProps<{
@@ -16,6 +18,15 @@ const { t } = useI18n()
 const confirm = useConfirm()
 const auth = useAuthStore()
 const { getSpaces } = useParkingSpacesApi()
+const managementApi = useParkingApplicationsApi()
+const { handleApiError } = useErrorHandler()
+const notification = useNotification()
+const managementBusy = ref(false)
+const managementNeedsRefresh = ref(false)
+const lotterySpaceId = ref<number | null>(null)
+const lotteryResult = ref<ApplicationResponse[]>([])
+const now = ref(Date.now())
+let clockTimer: ReturnType<typeof setInterval> | undefined
 const { loadPermissions, isScopeAdmin, roleName, can } = useRoleAccess(props.scopeType, props.scopeId)
 
 const spaces = ref<ParkingSpaceResponse[]>([])
@@ -27,7 +38,6 @@ const applyVisible = ref(false)
  * 申請の全件を見られるか。BE はスコープの ADMIN / MANAGE_PARKING 保有者だけを全件閲覧・承認に通す
  * （所属のない SYSTEM_ADMIN は 403）ため、SYSTEM_ADMIN を含む isAdmin ではなく isScopeAdmin で判定する。
  * FE の出し分けは導線の整理であり、認可は BE が守る。
- * 承認・却下・抽選の画面は別戦役（台帳 CMP-261124-2331）で作る。
  */
 const canManage = computed(() => isScopeAdmin.value || can('MANAGE_PARKING'))
 /** 申請できるのはスコープの MEMBER 以上（SUPPORTER・所属のない SYSTEM_ADMIN は BE が 403）。 */
@@ -87,6 +97,7 @@ async function onSubmit(body: { spaceId: number; vehicleId: number; message?: st
 }
 
 function onCancel(app: ApplicationResponse) {
+  if (managementBusy.value || managementNeedsRefresh.value || flow.loading.value) return
   const space = app.spaceId != null ? spaceNumbers.value[app.spaceId] : undefined
   confirm.require({
     header: t('parking.applications.cancelConfirm.header'),
@@ -96,12 +107,69 @@ function onCancel(app: ApplicationResponse) {
     rejectLabel: t('parking.applications.cancelConfirm.reject'),
     acceptProps: { severity: 'danger' },
     accept: async () => {
+      if (managementBusy.value || managementNeedsRefresh.value) return
       await flow.cancel(app)
     },
   })
 }
 
+const lotterySpaces = computed(() => spaces.value.filter((s) => {
+  if (s.id == null || s.allocationMethod !== 'LOTTERY' || s.status !== 'VACANT') return false
+  if (s.applicationStatus === 'LOTTERY_CLOSED') return true
+  if (s.applicationStatus !== 'ACCEPTING' || !s.applicationDeadline) return false
+  // BE の offset なし LocalDateTime は Asia/Tokyo の壁時計。
+  const deadline = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(s.applicationDeadline) ? s.applicationDeadline : `${s.applicationDeadline}+09:00`
+  return Date.parse(deadline) <= now.value
+}))
+const selectedLotteryAvailable = computed(() => lotterySpaces.value.some(s => s.id === lotterySpaceId.value))
+async function refreshManagementData() {
+  managementNeedsRefresh.value = true
+  const [,, permission] = await Promise.all([loadSpaces(), flow.loadApplications(), loadPermissions()])
+  if (!loadError.value && !flow.loadError.value && permission?.ok !== false) managementNeedsRefresh.value = false
+}
+async function refreshManagement() {
+  if (managementBusy.value) return
+  managementBusy.value = true
+  try { await refreshManagementData() } finally { managementBusy.value = false }
+}
+async function manage(action: () => Promise<unknown>) {
+  if (!canManage.value || managementBusy.value || managementNeedsRefresh.value || flow.loading.value || loading.value || flow.cancellingIds.value.length > 0) return
+  managementBusy.value = true
+  try {
+    await action()
+    notification.success(t('parking.management.success'))
+    await refreshManagementData()
+  } catch (error) {
+    const key = resolveParkingErrorKey(error)
+    if (key) notification.error(t('dialog.error'), t(key))
+    else handleApiError(error)
+    // 応答が失われた場合も結果を確認するまで再送しない。
+    managementNeedsRefresh.value = true
+  } finally {
+    managementBusy.value = false
+  }
+}
+function confirmManagement(kind: 'approve' | 'reject' | 'lottery', id: number | undefined) {
+  if (!canManage.value || managementBusy.value || managementNeedsRefresh.value || id == null || (kind === 'lottery' && !lotterySpaces.value.some(s => s.id === id))) return
+  confirm.require({
+    header: t(`parking.management.${kind}`),
+    message: t(`parking.management.${kind}Confirm`),
+    acceptLabel: t(`parking.management.${kind}`),
+    rejectLabel: t('parking.applications.cancelConfirm.reject'),
+    accept: () => {
+      if (kind === 'lottery' && !lotterySpaces.value.some(s => s.id === id)) return
+      if (kind === 'lottery') lotteryResult.value = []
+      return manage(() => kind === 'approve'
+      ? managementApi.approveApplication(props.scopeType, props.scopeId, id)
+      : kind === 'reject'
+        ? managementApi.rejectApplication(props.scopeType, props.scopeId, id, {})
+        : managementApi.runApplicationLottery(props.scopeType, props.scopeId, id).then((result) => { lotteryResult.value = result.data ?? [] }))
+    },
+  })
+}
+
 onMounted(async () => {
+  clockTimer = setInterval(() => { now.value = Date.now() }, 1000)
   await Promise.all([
     loadSpaces(),
     loadPermissions(),
@@ -109,6 +177,7 @@ onMounted(async () => {
     flow.loadVehicles(),
   ])
 })
+onBeforeUnmount(() => { if (clockTimer) clearInterval(clockTimer) })
 </script>
 
 <template>
@@ -149,9 +218,29 @@ onMounted(async () => {
         :space-numbers="spaceNumbers"
         :vehicle-labels="vehicleLabels"
         :current-user-id="currentUserId"
+        :can-manage="canManage"
+        :management-disabled="managementBusy || managementNeedsRefresh || flow.loading.value || loading || flow.cancellingIds.value.length > 0"
+        @approve="confirmManagement('approve', $event.id)"
+        @reject="confirmManagement('reject', $event.id)"
         @cancel="onCancel"
         @page="flow.loadApplications"
       />
+    </SectionCard>
+
+    <SectionCard v-if="canManage || managementNeedsRefresh" :title="t('parking.management.lottery')">
+      <p v-if="managementNeedsRefresh" role="alert">{{ t('parking.management.refreshRequired') }}</p>
+      <Button v-if="managementNeedsRefresh" data-testid="parking-management-refresh" :label="t('parking.management.refresh')" :loading="managementBusy" @click="refreshManagement" />
+      <template v-if="canManage">
+      <label for="parking-lottery-space">{{ t('parking.management.space') }}</label>
+      <select id="parking-lottery-space" v-model="lotterySpaceId" class="w-full rounded border border-surface-300 p-2">
+        <option :value="null">{{ t('parking.management.selectSpace') }}</option>
+        <option v-for="space in lotterySpaces" :key="space.id" :value="space.id">{{ space.spaceNumber }}</option>
+      </select>
+      <Button data-testid="parking-application-lottery" :label="t('parking.management.lottery')" :disabled="!selectedLotteryAvailable || managementBusy || managementNeedsRefresh || flow.loading.value || loading || flow.cancellingIds.value.length > 0" @click="confirmManagement('lottery', lotterySpaceId ?? undefined)" />
+      <ul v-if="lotteryResult.length" data-testid="parking-lottery-results">
+        <li v-for="result in lotteryResult" :key="result.id">{{ result.user?.displayName || `#${result.userId}` }} — {{ result.status === 'APPROVED' ? t('parking.management.winner') : t('parking.management.notSelected') }}<span v-if="result.lotteryNumber != null"> ({{ result.lotteryNumber }})</span></li>
+      </ul>
+      </template>
     </SectionCard>
 
     <SectionCard :title="t('parking.spaces.title')">

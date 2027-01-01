@@ -102,7 +102,9 @@
       "visitorReservationNotFound": "来客予約が見つかりません。一覧を更新しました",
       "visitorInvalidStatus": "この来客予約は現在の状態では操作できません。一覧を更新しました",
       "visitorSelfCheckInDisabled": "この駐車場では来場者のチェックイン・完了は受付・管理者のみが行えます",
-      "visitorSelfApprovalForbidden": "ほかに承認できる管理者がいるため、自分の来客予約は自分で承認できません。別の管理者に承認を依頼してください"
+      "visitorSelfApprovalForbidden": "ほかに承認できる管理者がいるため、自分の来客予約は自分で承認できません。別の管理者に承認を依頼してください",
+      "vehicleAssigned": "この車両は既に割り当てられています。",
+      "lotteryNotReady": "この区画は抽選できる状態ではありません。"
     },
     "settings": {
       "title": "駐車場設定",
@@ -111,6 +113,22 @@
       "visitorSelfCheckInAllowedHint": "オフにすると受付・管理者だけが操作できます",
       "save": "保存",
       "saved": "駐車場設定を保存しました"
+    },
+    "management": {
+      "approve": "承認",
+      "reject": "却下",
+      "lottery": "抽選を実行",
+      "approveConfirm": "承認しますか？",
+      "rejectConfirm": "却下しますか？",
+      "lotteryConfirm": "抽選を実行しますか？",
+      "success": "更新しました",
+      "refreshRequired": "結果を確認するため一覧と区画を再取得してください。",
+      "refresh": "再取得",
+      "space": "対象区画",
+      "selectSpace": "選択してください",
+      "applicant": "申請者",
+      "winner": "当選",
+      "notSelected": "落選"
     }
   }
 }

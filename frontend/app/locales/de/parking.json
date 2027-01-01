@@ -102,7 +102,9 @@
       "visitorReservationNotFound": "Besucherreservierung nicht gefunden. Die Liste wurde aktualisiert",
       "visitorInvalidStatus": "Diese Besucherreservierung kann im aktuellen Status nicht bearbeitet werden. Die Liste wurde aktualisiert",
       "visitorSelfCheckInDisabled": "Auf diesem Parkplatz können nur Empfang und Verwaltung Besucher einchecken oder Reservierungen abschließen",
-      "visitorSelfApprovalForbidden": "Da andere Verwaltende genehmigen können, können Sie Ihre eigene Besucherreservierung nicht selbst genehmigen. Bitten Sie eine andere verwaltende Person um die Genehmigung"
+      "visitorSelfApprovalForbidden": "Da andere Verwaltende genehmigen können, können Sie Ihre eigene Besucherreservierung nicht selbst genehmigen. Bitten Sie eine andere verwaltende Person um die Genehmigung",
+      "vehicleAssigned": "Dieses Fahrzeug ist bereits zugewiesen.",
+      "lotteryNotReady": "Für diesen Stellplatz ist noch keine Auslosung möglich."
     },
     "settings": {
       "title": "Parkplatzeinstellungen",
@@ -111,6 +113,22 @@
       "visitorSelfCheckInAllowedHint": "Wenn deaktiviert, können nur Empfang und Verwaltung dies tun",
       "save": "Speichern",
       "saved": "Parkplatzeinstellungen gespeichert"
+    },
+    "management": {
+      "approve": "Genehmigen",
+      "reject": "Ablehnen",
+      "lottery": "Auslosung durchführen",
+      "approveConfirm": "Diesen Antrag genehmigen?",
+      "rejectConfirm": "Diesen Antrag ablehnen?",
+      "lotteryConfirm": "Auslosung durchführen?",
+      "success": "Aktualisiert",
+      "refreshRequired": "Aktualisiere Anträge und Stellplätze, um das Ergebnis zu prüfen.",
+      "refresh": "Aktualisieren",
+      "space": "Stellplatz",
+      "selectSpace": "Stellplatz auswählen",
+      "applicant": "Antragsteller",
+      "winner": "Ausgewählt",
+      "notSelected": "Nicht ausgewählt"
     }
   }
 }
