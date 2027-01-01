@@ -28,6 +28,46 @@ import type {
 /** 一覧の 1 ページの件数。 */
 const PAGE_SIZE = 20
 
+/** 一括操作 1 回で送れる件数（BE の BulkInboxRequest の上限と同じ）。 */
+const BULK_MAX_ITEMS = 50
+
+/** まとまりのスヌーズ解除で同時に送る件数。 */
+const UNSNOOZE_CONCURRENCY = 5
+
+/** 分けて送った一括操作が途中で失敗した（先に送った分は BE に反映済み）。 */
+class PartialBulkError extends Error {
+  constructor(readonly reason: unknown) {
+    super('inbox bulk action failed after some chunks were applied')
+  }
+}
+
+/**
+ * カードごとのメンバーを、一括操作 1 回分ずつに分ける（同じ項目は 1 回だけ入れる）。
+ *
+ * repeatHead を指定すると、カードが次の回へまたがるとき、その先頭のメンバーを次の回の先頭にも入れる。
+ */
+function chunkMembers(cards: InboxBulkItem[][], repeatHead: boolean): InboxBulkItem[][] {
+  const chunks: InboxBulkItem[][] = []
+  const seen = new Set<string>()
+  let current: InboxBulkItem[] = []
+  for (const members of cards) {
+    let head: InboxBulkItem | null = null
+    for (const member of members) {
+      const key = `${member.sourceType}:${member.sourceId}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      if (current.length === BULK_MAX_ITEMS) {
+        chunks.push(current)
+        current = repeatHead && head ? [head] : []
+      }
+      current.push(member)
+      head ??= member
+    }
+  }
+  if (current.length > 0) chunks.push(current)
+  return chunks
+}
+
 export type InboxSnoozePreset = 'in3h' | 'tonight' | 'tomorrowMorning' | 'nextWeek'
 
 interface InboxStoreState {
@@ -252,14 +292,14 @@ export const useInboxStore = defineStore('inbox', {
       const members = this._groupMembers(sourceType, sourceId)
       return this._triage(sourceType, sourceId, { state: 'SNOOZED', snoozedUntil }, () =>
         members
-          ? api.bulkAction({ action: 'SNOOZE', items: members, snoozedUntil })
+          ? this._sendBulk('SNOOZE', [members], { snoozedUntil })
           : api.snooze(sourceType, sourceId, snoozedUntil),
       )
     },
 
     /**
      * スヌーズ解除。
-     * グループカードは bulk に UNSNOOZE action が無いため、全メンバーへ個別に適用する。全結果が揃った後に必ず
+     * グループカードは bulk に UNSNOOZE action が無いため、全メンバーへ個別に少数ずつ適用する。全結果が揃った後に必ず
      * fetchInbox で実サーバ状態へ再同期し、一部だけ失敗したときの誤表示を防ぐ。
      */
     async unsnooze(sourceType: InboxSourceType, sourceId: number): Promise<boolean> {
@@ -275,9 +315,12 @@ export const useInboxStore = defineStore('inbox', {
         sourceId,
         next,
         async () => {
-          const results = await Promise.allSettled(
-            members.map((m) => api.unsnooze(m.sourceType, m.sourceId)),
-          )
+          const results: PromiseSettledResult<unknown>[] = []
+          for (let from = 0; from < members.length; from += UNSNOOZE_CONCURRENCY) {
+            results.push(...await Promise.allSettled(
+              members.slice(from, from + UNSNOOZE_CONCURRENCY).map((m) => api.unsnooze(m.sourceType, m.sourceId)),
+            ))
+          }
           const failed = results.filter((r) => r.status === 'rejected')
           // 一部でも通れば成功扱い。全件失敗のときだけ失敗にする
           if (failed.length === results.length) throw failed[0]?.reason
@@ -294,7 +337,7 @@ export const useInboxStore = defineStore('inbox', {
       const members = this._groupMembers(sourceType, sourceId)
       return this._triage(sourceType, sourceId, { state: 'ARCHIVED', snoozedUntil: null }, () =>
         members
-          ? api.bulkAction({ action: 'ARCHIVE', items: members })
+          ? this._sendBulk('ARCHIVE', [members])
           : api.archive(sourceType, sourceId),
       )
     },
@@ -305,7 +348,7 @@ export const useInboxStore = defineStore('inbox', {
       const members = this._groupMembers(sourceType, sourceId)
       return this._triage(sourceType, sourceId, { state: 'UNREAD', snoozedUntil: null }, () =>
         members
-          ? api.bulkAction({ action: 'UNARCHIVE', items: members })
+          ? this._sendBulk('UNARCHIVE', [members])
           : api.unarchive(sourceType, sourceId),
       )
     },
@@ -332,7 +375,7 @@ export const useInboxStore = defineStore('inbox', {
       } catch (error) {
         // 待っている間に一覧を取り直していたら、そちらが正しいので触らない
         if (generation === this.listGeneration) this._restoreItem(id, previous)
-        this._handleError(error)
+        await this._handleBulkError(error)
         return false
       }
       // 待っている間に取り直した一覧に、操作前のカードが載っていることがある
@@ -341,6 +384,42 @@ export const useInboxStore = defineStore('inbox', {
       void this.fetchSummary()
       if (options.refill && this.hasMore && this.removedIds.includes(id)) void this._refill(generation)
       return true
+    },
+
+    /**
+     * カードのメンバーを、BE の上限ごとに分けて順に一括操作する。途中で失敗したら残りは送らない。
+     *
+     * スヌーズの BE は、送った中の先頭の項目を「時刻に知らせる項目」にし、残りのメンバーも一緒にスヌーズする。分けても
+     * 知らせる項目が変わらず、続きのメンバーが既読から未読へ戻らないよう、どの回もカードの先頭のメンバーから始める。
+     *
+     * @returns BE が処理できなかった（スキップした）項目の数
+     */
+    async _sendBulk(
+      action: InboxBulkAction,
+      cards: InboxBulkItem[][],
+      options: { snoozedUntil?: string; labelId?: string } = {},
+    ): Promise<number> {
+      const api = useInboxApi()
+      let skipped = 0
+      for (const [index, items] of chunkMembers(cards, action === 'SNOOZE').entries()) {
+        try {
+          const res = await api.bulkAction({ action, items, ...options })
+          skipped += res.data.skipped
+        } catch (error) {
+          throw index > 0 ? new PartialBulkError(error) : error
+        }
+      }
+      return skipped
+    },
+
+    /** 一括操作の失敗を記録する。一部が反映済みなら、先に一覧と件数を取り直して実際の状態に合わせる。 */
+    async _handleBulkError(error: unknown): Promise<void> {
+      if (!(error instanceof PartialBulkError)) {
+        this._handleError(error)
+        return
+      }
+      await Promise.all([this.fetchInbox(), this.fetchSummary()])
+      this._handleError(error.reason)
     },
 
     /**
@@ -652,41 +731,43 @@ export const useInboxStore = defineStore('inbox', {
     },
 
     /**
-     * 選択アイテムに対して一括操作を実行する。
-     * 成功時: { processed, skipped } を返し選択をクリア・一覧再取得。
-     * 失敗時: null を返す。
+     * 選択したカードに対して一括操作を実行する。畳んだカードは全メンバーへ適用する。
+     *
+     * ラベルの付与だけは代表に付ける。1 枚ずつの付与・解除も代表を対象にしており、全メンバーに付けるとカードから外せなくなる。
+     *
+     * 成功時: { processed, skipped } を返し選択をクリア・一覧再取得。件数は選んだカードの枚数で、合計は必ず選んだ枚数になる。
+     *   BE はどの項目をスキップしたかを返さないので、スキップした項目の数を（選んだ枚数を上限に）スキップの枚数とする。
+     * 失敗時: null を返す。途中まで反映されていたら一覧を取り直し、残っているカードだけを選択したままにする。
      */
     async runBulk(
       action: InboxBulkAction,
       options?: { snoozedUntil?: string; labelId?: string },
     ): Promise<{ processed: number; skipped: number } | null> {
-      if (this.selectedKeys.size === 0) return null
-
-      const items: InboxBulkItem[] = []
+      const cards: InboxBulkItem[][] = []
       for (const key of this.selectedKeys) {
         const colonIdx = key.indexOf(':')
-        if (colonIdx > 0) {
-          const sourceType = key.slice(0, colonIdx) as InboxSourceType
-          const sourceId = Number(key.slice(colonIdx + 1))
-          items.push({ sourceType, sourceId })
-        }
+        if (colonIdx <= 0) continue
+        const sourceType = key.slice(0, colonIdx) as InboxSourceType
+        const sourceId = Number(key.slice(colonIdx + 1))
+        const members = action === 'LABEL_ADD' ? undefined : this._groupMembers(sourceType, sourceId)
+        cards.push(members ?? [{ sourceType, sourceId }])
       }
+      if (cards.length === 0) return null
 
       try {
-        const api = useInboxApi()
-        const res = await api.bulkAction({
-          action,
-          items,
-          snoozedUntil: options?.snoozedUntil,
-          labelId: options?.labelId,
-        })
+        const skipped = Math.min(await this._sendBulk(action, cards, options), cards.length)
         this.clearSelection()
         // 操作後に一覧を再取得して状態を正規化
         await this.fetchInbox()
         if (action !== 'LABEL_ADD') void this.fetchSummary()
-        return res.data
+        return { processed: cards.length - skipped, skipped }
       } catch (error) {
-        this._handleError(error)
+        await this._handleBulkError(error)
+        if (error instanceof PartialBulkError) {
+          this.selectedKeys = new Set(
+            this.items.map((item) => item.id).filter((id) => this.selectedKeys.has(id)),
+          )
+        }
         return null
       }
     },

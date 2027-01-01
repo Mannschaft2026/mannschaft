@@ -130,7 +130,7 @@ B 案では復帰は **集約時判定** で実現する：
 - `state=SNOOZED` は `snoozed_until > now` のみ。
 - 復帰時の **push 再通知** はバッチが行う（§5.1）。
 - **通知一覧（F04.3）にも効く**（CMP-261231-2120）: `source_type='NOTIFICATION'` の行がスヌーズ中の間は、通知一覧・ベル・フォルダ別・ホームの件数・「すべて既読」からも外れる（`NotificationRepository.NOT_SNOOZED`）。解除・時刻到来で元の日時の位置へ戻る。
-- **1 枚に畳まれる相手も一緒にスヌーズする**（CMP-261231-2120）: 畳んだカードの状態は未処理側が勝つ（§8.2）ので、1 件だけスヌーズするとカードが受信箱に残る。`InboxSnoozeService` が同じ `canonicalRef` の項目を引いて同じ時刻までスヌーズする。相手の索引は §4 の 1 段目（全項目）から作る。解除は従来どおり、受信箱の画面が `groupMembers` の全員へ送る。
+- **1 枚に畳まれる相手も一緒にスヌーズする**（CMP-261231-2120）: 畳んだカードの状態は未処理側が勝つ（§8.2）ので、1 件だけスヌーズするとカードが受信箱に残る。`InboxSnoozeService` が同じ `canonicalRef` の項目を引いて同じ時刻までスヌーズする。相手の索引は §4 の 1 段目（全項目）から作る。解除は従来どおり、受信箱の画面が `groupMembers` の全員へ送る（同時に送るのは 5 件まで。CMP-270101-0901）。
 - **保管済みの項目をスヌーズしたら保管を解く**（CMP-261231-2120）: 通知一覧には保管済みの通知も並ぶ。あとからのスヌーズを正とし、`InboxTriageService.snooze` が対象の `archived_at` を NULL に戻す（「スヌーズ中」に出て、時刻に受信箱へ戻り、知らせる）。対象が保管済みだったときは、保管済みの相手も保管を解いて一緒にスヌーズする。対象が保管済みでなければ、保管済みの相手は触らない（一括操作でその相手も選ばれていれば、それ自身を対象としてスヌーズする）。逆に、スヌーズしたあとに保管したものは知らせない。
 - **既読の通知は未読へ戻す**（CMP-261231-2120）: 時刻が来たときに知らせる 1 件（下記）が既読なら、スヌーズした時点で未読へ戻す。相手の通知の既読・未読は変えない。
 
@@ -230,7 +230,7 @@ push 基盤（`NotificationDispatchService.dispatch` → WebSocket `/user/{userI
 - **代表**: グループ内で **`actionUrl` が空でない（null・空白のみでない）行を優先**し、その中で `ITEM_ORDER` 最上位（priority 最優先 → 新着）。全員が空なら `ITEM_ORDER` 最上位（CMP-261002-1602: 畳んだカードのリンクが空になる事故を防ぐ）。
 - **種類フィルタ（`sourceType`）**: 畳んだカードは、構成メンバー（`groupMembers`）の中に指定の種類の行が 1 つでもあれば出す。代表の行の種類だけでは判定しない（代表を `actionUrl` で選ぶため、例えば CONFIRMABLE で絞ったときに代表が NOTIFICATION のカードが消えないようにする・CMP-261002-1602）。
 - **`groupCount`**（`InboxItemDto.groupCount`・int）: 構成メンバー件数。FE の「N 件」バッジ用。
-- **`groupMembers`**（`List<InboxItemRef{sourceType, sourceId}>`）: 全構成メンバーの `(sourceType, sourceId)` を公開。FE は **Phase 2 の bulk triage API** で各メンバーへ一括適用し「片方だけ既読/アーカイブ」を防ぐ（BE triage API は単一のまま＝今回はデータ公開のみ）。
+- **`groupMembers`**（`List<InboxItemRef{sourceType, sourceId}>`）: 全構成メンバーの `(sourceType, sourceId)` を公開。FE は **Phase 2 の bulk triage API** で各メンバーへ一括適用し（50 件を超える束は分けて送る。[04](./04_security_operations.md) §4）「片方だけ既読/アーカイブ」を防ぐ（BE triage API は単一のまま＝今回はデータ公開のみ）。
 - **state**: 構成メンバーの最も未処理側（UNREAD > READ > SNOOZED > ARCHIVED の優先順）。
 - **labels**: 全メンバーのラベル和集合（`labelId` で重複排除）。
 

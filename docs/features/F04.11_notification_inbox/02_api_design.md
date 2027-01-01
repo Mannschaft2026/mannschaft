@@ -147,6 +147,7 @@
 ```
 - `action`: `ARCHIVE` / `UNARCHIVE` / `SNOOZE`（`snoozedUntil` 同梱）/ `LABEL_ADD`（`labelId` 同梱）。
 - `SNOOZE` で同じカードの項目が並んでいるときは、先の 1 件で一緒にスヌーズし、残りは処理済みとして数える（知らせはカードにつき 1 回）。
+- `items` は 1〜50 件。超えると 400。50 件を超える束は、呼ぶ側が分けて送る（CMP-270101-0901。分け方は [04](./04_security_operations.md) §4）。
 - レスポンスは成功/失敗件数（`BulkAssignResultResponse` 手本）。部分失敗を許容し全体は 200。
 - **認可（`LABEL_ADD`）**: `labelId` の所有検証は **items ループより前に 1 回**行い、他人のラベル / 不存在は
   全体を `INBOX_LABEL_NOT_FOUND`（404・存在秘匿）で止める。認可を業務処理より前に置くことで、
