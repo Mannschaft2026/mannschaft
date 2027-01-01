@@ -4,7 +4,7 @@
   "scope": "app",
   "implementation": {
     "pr": 7117,
-    "sha": "ba8069d3e68f00e4c4b22685a6977245d1c5756d"
+    "sha": "f8ee2e2b893a1420819c4d2b77f8968948562350"
   },
   "acceptanceCriteria": [
     {
@@ -178,19 +178,31 @@
   ],
   "ci": [
     {
-      "runId": 53092595456
+      "runId": 53105429775
     },
     {
-      "runId": 53092595441
+      "runId": 53105429716
     },
     {
-      "runId": 53092595559
+      "runId": 53105429702
     },
     {
-      "runId": 53092595443
+      "runId": 53105429708
     },
     {
-      "runId": 53092595517
+      "runId": 53105429730
+    },
+    {
+      "runId": 53105429727
+    },
+    {
+      "runId": 53105429697
+    },
+    {
+      "runId": 53105429734
+    },
+    {
+      "runId": 53105429726
     }
   ],
   "stages": {
@@ -227,7 +239,7 @@
       "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/5762983abede52b711a389a102b6a69bea0f55ca"
     },
     {
-      "description": "検分所見: 一時失敗のバックオフ保存や再キューが30日パージと重なると、消した本文が書き戻される（@DynamicUpdate で根治）。修正前に失敗することは実行して確認していない（IT は Docker が必須でローカルで走らせていない）。redEvidence は試験と修正を含む commit で、失敗実行の記録ではない",
+      "description": "検分所見: 一時失敗のバックオフ保存や再キューが30日パージと重なると、消した本文が書き戻される（@DynamicUpdate で根治）。この試験は実装 head f8ee2e2b89 の CI（Backend CI run 53105429775）で合格した。前提確認の読み方は 844bc7b38e で修正した。修正前に失敗することは実行して確認していない（IT は Docker が必須でローカルで走らせていない）。redEvidence は試験と修正を含む commit で、失敗実行の記録ではない",
       "test": "EmailOutboxPayloadLifecycleIT#バックオフ保存は消したpayloadを書き戻さない / #再キューは消したpayloadを書き戻さない",
       "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/e2224c08dda84e190befc4bbf948af0a5a944f2d",
       "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/e2224c08dda84e190befc4bbf948af0a5a944f2d"
