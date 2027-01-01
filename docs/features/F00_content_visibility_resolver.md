@@ -1137,7 +1137,7 @@ Survey の `ResultsVisibility.AFTER_RESPONSE` / `AFTER_CLOSE` を Resolver の `
 | | CUSTOM_TEMPLATE | CUSTOM_TEMPLATE | |
 | `gallery.AlbumVisibility` | ALL_MEMBERS | SCOPE_AFFILIATED | 「全メンバー」= 直接所属者全員（旧 MEMBERS_ONLY 相当） |
 | | SUPPORTERS_AND_ABOVE | SUPPORTERS_AND_ABOVE | |
-| | ADMIN_ONLY | ADMINS_AND_ABOVE | 旧 ADMINS_ONLY 相当 |
+| | ADMIN_ONLY | DEPUTY_ADMINS_AND_ABOVE | ADMIN と DEPUTY_ADMIN（F06.2。CMP-261230-0622） |
 | `property.WorkPackageVisibility` | PUBLIC_MASKED | SUPPORTERS_AND_ABOVE | SUPPORTER 以上が閲覧可（金額マスクは MaskingService 側） |
 | | MEMBERS_ONLY / MEMBERS_MASKED | MEMBERS_AND_ABOVE | 応援者に見せない内輪（MEMBER 以上）。`PropertyWorkPackageVisibilityResolver` 実装に一致 |
 | | ADMINS_ONLY | ADMINS_AND_ABOVE | 機能側 enum 名・DB 値据え置き、Std 出力先のみ改名 |

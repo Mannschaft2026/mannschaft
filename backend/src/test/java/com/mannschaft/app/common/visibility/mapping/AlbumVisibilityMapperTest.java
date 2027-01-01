@@ -42,11 +42,10 @@ class AlbumVisibilityMapperTest {
     }
 
     @Test
-    @DisplayName("ADMIN_ONLY -> ADMINS_AND_ABOVE（挙動不変・名称正準化 W4）")
+    @DisplayName("ADMIN_ONLY -> DEPUTY_ADMINS_AND_ABOVE（管理者のみ = 管理者と副管理者。F06.2・CMP-261230-0622）")
     void mapsAdminOnly() {
-        // 挙動不変: ADMINS_AND_ABOVE = hasRoleOrAbove("ADMIN") = 旧 ADMINS_ONLY と同一判定。
         assertThat(AlbumVisibilityMapper.toStandard(AlbumVisibility.ADMIN_ONLY))
-            .isEqualTo(StandardVisibility.ADMINS_AND_ABOVE);
+            .isEqualTo(StandardVisibility.DEPUTY_ADMINS_AND_ABOVE);
     }
 
     /**
@@ -65,11 +64,18 @@ class AlbumVisibilityMapperTest {
         assertThat(AlbumVisibilityMapper.toFunctional(Set.of(
                 StandardVisibility.SCOPE_AFFILIATED,
                 StandardVisibility.SUPPORTERS_AND_ABOVE,
-                StandardVisibility.ADMINS_AND_ABOVE)))
+                StandardVisibility.DEPUTY_ADMINS_AND_ABOVE)))
                 .containsExactlyInAnyOrder(
                         AlbumVisibility.ALL_MEMBERS,
                         AlbumVisibility.SUPPORTERS_AND_ABOVE,
                         AlbumVisibility.ADMIN_ONLY);
+    }
+
+    @ParameterizedTest
+    @EnumSource(AlbumVisibility.class)
+    @DisplayName("toFunctional: 全ての値が toStandard の逆写像で元の値に戻る")
+    void toFunctional_往復で元に戻る(AlbumVisibility v) {
+        assertThat(AlbumVisibilityMapper.toFunctional(Set.of(AlbumVisibilityMapper.toStandard(v)))).containsExactly(v);
     }
 
     /**

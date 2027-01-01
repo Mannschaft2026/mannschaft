@@ -66,8 +66,8 @@ public class GalleryMediaUploadService {
      * アップロード前にクォータチェックを行う。</p>
      */
     public MediaUploadUrlResponse generateUploadUrl(Long albumId, MediaUploadUrlRequest request, Long userId) {
-        PhotoAlbumEntity album = albumService.findAlbumOrThrow(albumId);
-        validateContentType(request.getMediaType(), request.getContentType());
+        PhotoAlbumEntity album =
+                albumService.findViewableAlbum(albumId, userId, GalleryErrorCode.ALBUM_NOT_FOUND);
 
         // 認可根治戦役 Wave3-B5: uploadPhotos と同一ポリシー（メンバー必須 かつ
         // ADMIN/DEPUTY_ADMIN または allowMemberUpload=true）。
@@ -79,6 +79,8 @@ public class GalleryMediaUploadService {
         if (!canUpload) {
             throw new BusinessException(GalleryErrorCode.UPLOAD_NOT_ALLOWED);
         }
+        // 入力の検証は公開範囲と権限の後（権限の無い人に入力の良し悪しを答えない）
+        validateContentType(request.getMediaType(), request.getContentType());
 
         // teamId/organizationId でスコープを判定
         StorageScopeType scopeType;
