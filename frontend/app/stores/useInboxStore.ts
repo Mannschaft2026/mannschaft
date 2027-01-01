@@ -106,6 +106,8 @@ interface InboxStoreState {
   summaryRequestId: number
   /** サマリ取得中フラグ。 */
   summaryLoading: boolean
+  /** ログアウトで破棄した回数。前の利用者の操作の結果を、次の利用者の状態へ書き戻さないために使う。 */
+  sessionGeneration: number
   /** 直近のエラー（表示用 i18n キー or メッセージ）。 */
   error: string | null
   // ─── Phase 2 追加 ───────────────────────────
@@ -144,6 +146,7 @@ export const useInboxStore = defineStore('inbox', {
     removedIds: [],
     summaryRequestId: 0,
     summaryLoading: false,
+    sessionGeneration: 0,
     error: null,
     // Phase 2
     labels: [],
@@ -162,6 +165,21 @@ export const useInboxStore = defineStore('inbox', {
   },
 
   actions: {
+    /**
+     * 利用者固有の状態をすべて捨てる（ログアウト時に useAuthStore から呼ぶ）。
+     *
+     * 通信中の応答が後から届いても書き戻されないよう、世代と番号は 0 へ戻さずに進める。
+     */
+    clear(): void {
+      const listGeneration = this.listGeneration + 1
+      const summaryRequestId = this.summaryRequestId + 1
+      const sessionGeneration = this.sessionGeneration + 1
+      this.$reset()
+      this.listGeneration = listGeneration
+      this.summaryRequestId = summaryRequestId
+      this.sessionGeneration = sessionGeneration
+    },
+
     // ─────────────────────────────────────────────
     // フェッチ系
     // ─────────────────────────────────────────────
@@ -368,6 +386,7 @@ export const useInboxStore = defineStore('inbox', {
       options: { refill: boolean } = { refill: true },
     ): Promise<boolean> {
       const id = `${sourceType}:${sourceId}`
+      const session = this.sessionGeneration
       const generation = this.listGeneration
       const previous = this.items.slice()
       this._applyTriage(id, next)
@@ -379,6 +398,7 @@ export const useInboxStore = defineStore('inbox', {
         await this._handleBulkError(error)
         return false
       }
+      if (session !== this.sessionGeneration) return true
       // 待っている間に取り直した一覧に、操作前のカードが載っていることがある
       this._applyTriage(id, next)
       this.selectedKeys.delete(id)
@@ -483,15 +503,16 @@ export const useInboxStore = defineStore('inbox', {
      * ラベル一覧を取得する。
      */
     async fetchLabels(): Promise<void> {
+      const session = this.sessionGeneration
       this.labelsLoading = true
       try {
         const api = useInboxApi()
         const res = await api.getLabels()
-        this.labels = res.data
+        if (session === this.sessionGeneration) this.labels = res.data
       } catch (error) {
-        this._handleError(error)
+        if (session === this.sessionGeneration) this._handleError(error)
       } finally {
-        this.labelsLoading = false
+        if (session === this.sessionGeneration) this.labelsLoading = false
       }
     },
 
@@ -500,9 +521,10 @@ export const useInboxStore = defineStore('inbox', {
      * エラーは握り潰さず呼び出し元へ再throwする（409=重複・422=上限超過を呼び出し元で処理するため）。
      */
     async createLabel(payload: CreateLabelPayload): Promise<InboxLabel> {
+      const session = this.sessionGeneration
       const api = useInboxApi()
       const res = await api.createLabel(payload)
-      this.labels.push(res.data)
+      if (session === this.sessionGeneration) this.labels.push(res.data)
       return res.data
     },
 
@@ -512,6 +534,7 @@ export const useInboxStore = defineStore('inbox', {
      * 失敗時はロールバックしてから再throw。
      */
     async updateLabel(labelId: string, payload: UpdateLabelPayload): Promise<void> {
+      const session = this.sessionGeneration
       const idx = this.labels.findIndex((l) => l.id === labelId)
       const previous = idx >= 0 ? { ...this.labels[idx]! } : null
       if (idx >= 0 && previous) {
@@ -524,12 +547,12 @@ export const useInboxStore = defineStore('inbox', {
       try {
         const api = useInboxApi()
         const res = await api.updateLabel(labelId, payload)
-        if (idx >= 0) {
+        if (idx >= 0 && session === this.sessionGeneration) {
           this.labels.splice(idx, 1, res.data)
         }
       } catch (error) {
         // ロールバック後に再throw（呼び出し元で409/422を処理する）
-        if (idx >= 0 && previous) {
+        if (idx >= 0 && previous && session === this.sessionGeneration) {
           this.labels.splice(idx, 1, previous)
         }
         throw error
@@ -542,6 +565,7 @@ export const useInboxStore = defineStore('inbox', {
      * 失敗時はロールバックしてから再throw。
      */
     async deleteLabel(labelId: string): Promise<void> {
+      const session = this.sessionGeneration
       const idx = this.labels.findIndex((l) => l.id === labelId)
       const removed = idx >= 0 ? this.labels[idx] : null
       if (idx >= 0) {
@@ -553,7 +577,7 @@ export const useInboxStore = defineStore('inbox', {
         await api.deleteLabel(labelId)
       } catch (error) {
         // ロールバック後に再throw
-        if (idx >= 0 && removed) {
+        if (idx >= 0 && removed && session === this.sessionGeneration) {
           this.labels.splice(idx, 0, removed)
         }
         throw error
@@ -651,6 +675,7 @@ export const useInboxStore = defineStore('inbox', {
       labelName: string,
     ): Promise<boolean> {
       const id = `${sourceType}:${sourceId}`
+      const session = this.sessionGeneration
       const isTemporary = (l: InboxLabel) => l.id === '' && l.name === labelName
       const isSuggestion = (row: SuggestedLabel) => row.suggestionKey === suggestion.suggestionKey
       const before = this.items.find((row) => row.id === id)?.suggestedLabels ?? []
@@ -676,7 +701,7 @@ export const useInboxStore = defineStore('inbox', {
           labels: row.labels.map((l) => (isTemporary(l) ? returnedLabel : l)),
         }))
         // ストアのラベルマスターにも追加（重複なしで）
-        if (!this.labels.some((l) => l.id === returnedLabel.id)) {
+        if (session === this.sessionGeneration && !this.labels.some((l) => l.id === returnedLabel.id)) {
           this.labels.push(returnedLabel)
         }
         return true
