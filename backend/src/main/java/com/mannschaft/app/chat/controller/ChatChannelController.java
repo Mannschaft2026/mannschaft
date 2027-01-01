@@ -313,7 +313,7 @@ public class ChatChannelController {
      * scope は <b>パス変数でなくチャンネルエンティティ由来</b>（{@code channelId} から取得した teamId）であり
      * SpEL でパス変数参照できないため、宣言は {@code isAuthenticated()} とし、真の per-scope 認可は
      * トランザクションの外の {@code ChatChannelFacade.updateInquiryChannel}（{@code ChatChannelAccessGuard}）が強制する
-     *（当該チャンネルのチーム ADMIN/DEPUTY_ADMIN、または SYSTEM_ADMIN 短絡。存在を知り得ない利用者は不在と同一の 404）。</p>
+     *（当該チャンネルのチーム ADMIN、または MANAGE_CHAT を持つ DEPUTY_ADMIN。所属の無い SYSTEM_ADMIN を含め、存在を知り得ない利用者は不在と同一の 404）。</p>
      */
     @PatchMapping("/{channelId}/inquiry")
     @PreAuthorize("isAuthenticated()")

@@ -205,15 +205,7 @@ public class InboxAggregationService {
      * @param window 各アダプタの取得上限件数（境界付きウィンドウ・Phase3 ③）
      */
     private List<InboxItemDto> collectMergedItems(Long userId, int window, boolean includeLabels) {
-        // 1. 各アダプタを境界付きウィンドウで呼び生項目を集約（無制限 fetch を根絶）
-        List<InboxItemDto> raw = new ArrayList<>();
-        for (InboxSourceAdapter adapter : sourceAdapters) {
-            raw.addAll(adapter.fetch(userId, window));
-        }
-        // 1-b. 閉鎖中は範囲外スコープ（委員会）の項目を除く（拒否ではなく除外。名寄せの前に外す。陣 A3-5b）
-        if (extendedScopeTypeGuard.shouldExcludeOutOfScope()) {
-            raw.removeIf(r -> r.scope() != null && ExtendedScopeTypeGuard.isOutOfScopeType(r.scope().type()));
-        }
+        List<InboxItemDto> raw = collectRawItems(userId, window);
 
         // 2-a. 出現した通知だけの状態を取得し、無関係な過去のtriage履歴を読まない。
         Set<InboxSourceType> presentTypes = raw.stream()
@@ -248,6 +240,49 @@ public class InboxAggregationService {
 
         // 5. 自動ラベリング提案（案C・Phase 4・非永続）：静的ルールで各カードへ提案を被せる。
         return includeLabels ? applySuggestions(userId, folded) : folded;
+    }
+
+    /** 各ソースの生項目を集める（状態・ラベルは未マージ。閉鎖中の範囲外スコープは除く）。 */
+    private List<InboxItemDto> collectRawItems(Long userId, int window) {
+        // 1. 各アダプタを境界付きウィンドウで呼び生項目を集約（無制限 fetch を根絶）
+        List<InboxItemDto> raw = new ArrayList<>();
+        for (InboxSourceAdapter adapter : sourceAdapters) {
+            raw.addAll(adapter.fetch(userId, window));
+        }
+        // 1-b. 閉鎖中は範囲外スコープ（委員会）の項目を除く（拒否ではなく除外。名寄せの前に外す。陣 A3-5b）
+        if (extendedScopeTypeGuard.shouldExcludeOutOfScope()) {
+            raw.removeIf(r -> r.scope() != null && ExtendedScopeTypeGuard.isOutOfScopeType(r.scope().type()));
+        }
+        return raw;
+    }
+
+    /**
+     * 受信箱で 1 枚に畳まれる項目の索引を作る（スヌーズ用。CMP-261231-2120）。畳み込み（{@link #foldByCanonicalRef}）と
+     * 同じ生項目・同じキーで組む。各ソースの取得はサマリと同じ {@link #SUMMARY_WINDOW} 件まで。
+     */
+    public InboxFoldIndex buildFoldIndex(Long userId) {
+        return new InboxFoldIndex(collectRawItems(userId, SUMMARY_WINDOW));
+    }
+
+    /**
+     * 同じカードに畳まれる相手を返す（自分を除く。相手がいなければ空）。対象が索引の取得上限より古いときは、
+     * 担当アダプタで名寄せキーを 1 件だけ引いて照合する。
+     */
+    public List<InboxItemRef> companionsOf(Long userId, InboxFoldIndex index, InboxItemRef target) {
+        if (index.contains(target)) {
+            return index.companionsOf(target);
+        }
+        return sourceAdapters.stream()
+                .filter(adapter -> adapter.sourceType() == target.sourceType())
+                .findFirst()
+                .flatMap(adapter -> adapter.canonicalRefOf(userId, target.sourceId()))
+                .map(canonicalRef -> index.companionsOf(canonicalRef, target))
+                .orElse(List.of());
+    }
+
+    /** 名寄せのキー（null は理論上起きないが安全側で自分自身 id 扱い）。 */
+    static String foldKey(InboxItemDto item) {
+        return item.canonicalRef() != null ? item.canonicalRef() : item.id();
     }
 
     /** ソース別にIDを重複排除し、引数数を制限して本人の状態だけを取得する。 */
@@ -348,11 +383,10 @@ public class InboxAggregationService {
      * </ul>
      */
     private List<InboxItemDto> foldByCanonicalRef(List<InboxItemDto> merged) {
-        // 出現順を保ちつつ canonicalRef でグルーピング（null は理論上起きないが安全側で自分自身 id 扱い）。
+        // 出現順を保ちつつ canonicalRef でグルーピング。
         Map<String, List<InboxItemDto>> groups = new LinkedHashMap<>();
         for (InboxItemDto it : merged) {
-            String ref = it.canonicalRef() != null ? it.canonicalRef() : it.id();
-            groups.computeIfAbsent(ref, k -> new ArrayList<>()).add(it);
+            groups.computeIfAbsent(foldKey(it), k -> new ArrayList<>()).add(it);
         }
 
         List<InboxItemDto> result = new ArrayList<>(groups.size());

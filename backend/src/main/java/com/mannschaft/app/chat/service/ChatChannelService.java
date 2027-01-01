@@ -425,11 +425,18 @@ public class ChatChannelService {
             chatAttachmentService.releaseChannelIcon(channel, channel.getIconKey());
             domainEventPublisher.publish(new S3ObjectDeleteEvent(channel.getIconKey()));
         }
-        for (ChatMessageEntity message : messageRepository.findByChannelIdOrderByCreatedAtAscIdAsc(channelId)) {
-            for (ChatMessageAttachmentEntity attachment : attachmentRepository.findByMessageId(message.getId())) {
-                chatAttachmentService.releaseMessageAttachment(attachment);
-                if (attachment.getFileKey() != null && !attachment.getFileKey().isBlank()) {
-                    domainEventPublisher.publish(new S3ObjectDeleteEvent(attachment.getFileKey()));
+        List<ChatMessageEntity> messages = messageRepository.findByChannelIdOrderByCreatedAtAscIdAsc(channelId);
+        if (!messages.isEmpty()) {
+            List<Long> messageIds = messages.stream().map(ChatMessageEntity::getId).toList();
+            Map<Long, List<ChatMessageAttachmentEntity>> attachmentsByMessage =
+                    attachmentRepository.findByMessageIdInOrderByIdAsc(messageIds).stream()
+                            .collect(Collectors.groupingBy(ChatMessageAttachmentEntity::getMessageId));
+            for (ChatMessageEntity message : messages) {
+                for (ChatMessageAttachmentEntity attachment : attachmentsByMessage.getOrDefault(message.getId(), List.of())) {
+                    chatAttachmentService.releaseMessageAttachment(attachment);
+                    if (attachment.getFileKey() != null && !attachment.getFileKey().isBlank()) {
+                        domainEventPublisher.publish(new S3ObjectDeleteEvent(attachment.getFileKey()));
+                    }
                 }
             }
         }
@@ -630,17 +637,17 @@ public class ChatChannelService {
         if (request.isShareHistory()) {
             List<ChatMessageEntity> history =
                     messageRepository.findByChannelIdOrderByCreatedAtAscIdAsc(channelId);
-            for (ChatMessageEntity original : history) {
-                if (original.getParentId() != null) {
-                    // スレッド返信はスキップ
-                    continue;
-                }
-                messageRepository.save(ChatMessageEntity.builder()
-                        .channelId(savedZimmer.getId())
-                        .senderId(original.getSenderId())
-                        .body(original.getBody())
-                        .forwardedFromId(original.getId())
-                        .build());
+            List<ChatMessageEntity> copies = history.stream()
+                    .filter(original -> original.getParentId() == null)
+                    .<ChatMessageEntity>map(original -> ChatMessageEntity.builder()
+                            .channelId(savedZimmer.getId())
+                            .senderId(original.getSenderId())
+                            .body(original.getBody())
+                            .forwardedFromId(original.getId())
+                            .build())
+                    .toList();
+            if (!copies.isEmpty()) {
+                messageRepository.saveAll(copies);
             }
         }
 
@@ -759,8 +766,8 @@ public class ChatChannelService {
      * </ul>
      *
      * <p><b>認可の真の強制点</b>: コントローラーの {@code @PreAuthorize("hasRole('ADMIN')")} は
-     * per-scope 判定にならないため、per-scope 認可（当該チャンネルが属するチームの ADMIN/DEPUTY_ADMIN、
-     * または SYSTEM_ADMIN）を {@link ChatChannelFacade#updateInquiryChannel}
+     * per-scope 判定にならないため、per-scope 認可（当該チャンネルが属するチームの ADMIN、
+     * または MANAGE_CHAT を持つ DEPUTY_ADMIN）を {@link ChatChannelFacade#updateInquiryChannel}
      * （{@link ChatChannelAccessGuard#requireInquiryChannelAdmin}）が強制する。本メソッドは認可を持たない tx 本体である。</p>
      *
      * @param channelId チャンネルID
@@ -770,7 +777,7 @@ public class ChatChannelService {
      */
     @Transactional
     public ChannelResponse updateInquiryChannel(Long channelId, UpdateInquiryChannelRequest request, Long userId) {
-        // per-scope 認可（SYSTEM_ADMIN またはそのチャンネルのチーム ADMIN/DEPUTY_ADMIN）は
+        // per-scope 認可（そのチャンネルのチーム ADMIN、または MANAGE_CHAT を持つ DEPUTY_ADMIN）は
         // ChatChannelFacade#updateInquiryChannel がトランザクションの外で済ませる（CMP-261105-1507）。
         ChatChannelEntity channel = findChannelOrThrow(channelId);
 

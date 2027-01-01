@@ -523,7 +523,7 @@ seed は**マスタ**（スコープの持ち物ではない）。組ごとの�
 | 131 | タイムライン投稿（返信一覧） | 1 | 要/要 | docs/security/authz_entry_contract_map.md:225(T10),docs/security/01_authorization_baseline.md:193(§3.3.2 ID指定は越境を不在と完全一致),docs/security/01_authorization_baseline.md:174(チーム配下の子リソースの実在を拒否応答の差で判別させない) | 秘匿済み 1（404 TIMELINE_001） |
 | 132 | タイムライン リアクション | 2 | 要/要 | docs/security/authz_entry_contract_map.md:228(T13),docs/security/01_authorization_baseline.md:193(§3.3.2 ID指定は越境を不在と完全一致),docs/security/01_authorization_baseline.md:174(チーム配下の子リソースの実在を拒否応答の差で判別させない) | 秘匿済み 2（404 TIMELINE_001） |
 | 133 | TODO ステータスラベル（組織・チーム） | 4 | 要/要 | docs/security/01_authorization_baseline.md:193(§3.3.2 ID指定は越境を不在と完全一致),docs/security/01_authorization_baseline.md:174(チーム配下の子リソースの実在を拒否応答の差で判別させない) | 未是正 4（findById 404→パス不一致404→validateScopeAccess 403。パスAの実在ラベルは403・不在は404。backend/src/main/java/com/mannschaft/app/todo/service/TodoStatusLabelService.java:156-168,367） |
-| 134 | プロジェクト（組織・チーム） | 6 | 要/要 | docs/security/01_authorization_baseline.md:193(§3.3.2 ID指定は越境を不在と完全一致),docs/security/01_authorization_baseline.md:174(チーム配下の子リソースの実在を拒否応答の差で判別させない) | 未是正 6（findById 404→パス不一致404→checkScopeContentAccess 403。backend/src/main/java/com/mannschaft/app/todo/security/ProjectAccessGuard.java:74-80。※例外台帳の GET org projects/{id} にも EXISTENCE_HIDING） |
+| 134 | プロジェクト（組織・チーム） | 6 | 要/要 | docs/security/01_authorization_baseline.md:193(§3.3.2 ID指定は越境を不在と完全一致),docs/security/01_authorization_baseline.md:174(チーム配下の子リソースの実在を拒否応答の差で判別させない) | 未是正 6（findById 404→パス不一致404→非所属403。サポーターから見た「メンバーのみ」は 404〔CMP-261230-1946〕。backend/src/main/java/com/mannschaft/app/todo/security/ProjectAccessGuard.java の `authorize`。※例外台帳の GET org projects/{id} にも EXISTENCE_HIDING） |
 | 135 | TODO（個人） | 7 | 要/要 | 判定規則②（非公開スコープの資源で別テナント・非所属に正当経路なし） | 秘匿済み 7（個人の入口は、許されなければ理由によらず TODO_NOT_FOUND。backend/src/main/java/com/mannschaft/app/todo/security/TodoAccessGuard.java#authorize） |
 | 136 | プロジェクト（個人） | 3 | 要/要 | 判定規則②（非公開スコープの資源で別テナント・非所属に正当経路なし） | 秘匿済み 3（PERSONAL かつ本人以外は404） |
 | 137 | TODO ステータスラベル（個人） | 2 | 要/要 | 判定規則②（非公開スコープの資源で別テナント・非所属に正当経路なし） | 秘匿済み 2（本人以外は404。TodoStatusLabelService.java:156-161） |
@@ -533,7 +533,7 @@ seed は**マスタ**（スコープの持ち物ではない）。組ごとの�
 ### 3.5 未是正の型（「要」で割れることを確認したもの）
 
 - **(a)** 資源 ID で引いて不在なら 404、その後に資源のスコープで管理者判定して 403: 予定の ID 指定系（delegations・remind・stats・attendances/bulk・cross-invite。`schedule/service/ScheduleService.java:708-710,773-784,796`、`ScheduleCrossRefService.java:276`）、安否確認（CMP-261226-0028 で是正済み）、タイムラインダイジェスト（`DigestGenerationService.java:178-180,302-304`）、ブログタグ（`BlogTagService.java:103-105`）、活動記録・活動テンプレート（`ActivityDetailService.java:78-96`、`ActivityTemplateService.java:159-162`）、招待トークン失効（`InviteService.java:155-161`。パスの slug を使っていない）、アンケート督促（`SurveyRemindService.java:80-94`）、お知らせ解除・ピン留め（`AnnouncementFeedService.java:454-468,491`）、ケア上書き（`CareLinkService.java:358-361`）。
-- **(b)** パスのスコープより先に資源を引く（パスと資源の不一致は 404、パス A に実在すれば 403）: TODO ステータスラベル（組織・チーム。`TodoStatusLabelService.java:156-168`）、プロジェクト（組織・チーム。`todo/security/ProjectAccessGuard.java:74-80`）、オーナー移譲オファーの取消（`OwnershipTransferOfferService.java:351-358`）。
+- **(b)** パスのスコープより先に資源を引く（パスと資源の不一致は 404、パス A に実在すれば 403）: TODO ステータスラベル（組織・チーム。`TodoStatusLabelService.java:156-168`）、プロジェクト（組織・チーム。`todo/security/ProjectAccessGuard.java` の `authorize`）、オーナー移譲オファーの取消（`OwnershipTransferOfferService.java:351-358`）。
 - **(c)** 対応表で起票済み: 掲示板のグローバル経路 `/api/v1/bulletin/**`（CMP-261119-1929・-1930、CMP-261207-0820）、タイムライン投稿の更新・削除・ピン留め（CMP-261216-0924）。
 - 正本が自ら未是正と書くもの: 回覧の押印・あて先スキップ（`docs/features/F05.2_circular.md:1618`）。
 
@@ -784,7 +784,6 @@ seed は**マスタ**（スコープの持ち物ではない）。組ごとの�
 | GET | `/api/v1/me/confirmable-notifications/{notificationId}` | SELF | notificationId | 確認通知（本人の受信行） | 要 | 秘匿済み |
 | POST | `/api/v1/me/confirmable-notifications/{notificationId}/confirm` | SELF | notificationId | 確認通知 確認（本人） | 要 | 未確認 |
 | POST | `/api/v1/notifications/{notificationId}/read` | SELF | notificationId | 通知（本人） | 要 | 秘匿済み |
-| POST | `/api/v1/notifications/{notificationId}/snooze` | SELF | notificationId | 通知（本人） | 要 | 秘匿済み |
 | POST | `/api/v1/notifications/{notificationId}/unread` | SELF | notificationId | 通知（本人） | 要 | 秘匿済み |
 | DELETE | `/api/v1/organizations/{orgId}/confirmable-notification-templates/{templateId}` | DELEGATED | templateId | 確認通知テンプレート | 要 | 秘匿済み |
 | PUT | `/api/v1/organizations/{orgId}/confirmable-notification-templates/{templateId}` | DELEGATED | templateId | 確認通知テンプレート | 要 | 秘匿済み |

@@ -3,6 +3,7 @@ package com.mannschaft.app.forms;
 import com.mannschaft.app.admin.entity.FeatureFlagEntity;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -60,6 +61,8 @@ class FormTemplateRejectionRollbackIT extends FormContractITSupport {
             jdbc.update("DELETE FROM form_template_fields WHERE template_id IN "
                     + "(SELECT id FROM form_templates WHERE scope_type = ? AND scope_id = ?)", scope.path, scopeId);
             jdbc.update("DELETE FROM form_templates WHERE scope_type = ? AND scope_id = ?", scope.path, scopeId);
+            tx.executeWithoutResult(status ->
+                    ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, scope.name(), scopeId));
             jdbc.update("DELETE FROM " + scope.path + " WHERE id = ?", scopeId);
         }
         jdbc.update("DELETE FROM user_roles WHERE user_id = ?", ADMIN);

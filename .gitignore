@@ -50,6 +50,7 @@ scripts/poc/out/
 
 # --- F08.7 E2E seed 実行サマリ（seed-f087-visibility-e2e.js が実行時に生成。環境固有 ID のため除外） ---
 backend/scripts/f087-e2e-seed-summary.json
+backend/scripts/cmp-261216-1827-seed-summary.json
 
 # --- Terraform (infra/terraform) ---
 # 注: .terraform.lock.hcl はプロバイダ固定のため除外しない（コミット対象）

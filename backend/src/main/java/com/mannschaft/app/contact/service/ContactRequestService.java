@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -60,21 +61,29 @@ public class ContactRequestService {
             throw new BusinessException(ContactErrorCode.CONTACT_004);
         }
 
-        // 既に連絡先チェック
-        if (contactRequestRepository.isContact(requesterId, targetId)) {
-            throw new BusinessException(ContactErrorCode.CONTACT_005);
-        }
-
         // サイレントブロックチェック（ブロック関係あり → 200 OK を返すが INSERT しない）
         boolean blocked = userBlockRepository.existsByBlockerIdAndBlockedId(requesterId, targetId)
-                || userBlockRepository.existsByBlockedIdAndBlockerId(targetId, requesterId);
+                || userBlockRepository.existsByBlockedIdAndBlockerId(requesterId, targetId);
         if (blocked) {
             return new SendContactRequestResponse(null, "PENDING");
         }
+        Optional<UserEntity> foundTarget = userRepository.findById(targetId);
+
+        // 既に連絡先チェック。自分側の連絡先だけを削除していて関係がまだ有効なら、自分側の行だけを戻す（CMP-261231-2005）。
+        // 相手側の行と申請の記録には触れない。相手の申請事前拒否は、成立済みの関係には適用しない。
+        if (contactRequestRepository.isContact(requesterId, targetId)) {
+            // 論理削除済みの相手は、不在の利用者と同じ応答にする
+            if (foundTarget.isEmpty()) {
+                throw new BusinessException(ContactErrorCode.CONTACT_015);
+            }
+            if (!contactService.addToDefaultFolder(requesterId, targetId)) {
+                throw new BusinessException(ContactErrorCode.CONTACT_005);
+            }
+            return new SendContactRequestResponse(null, "ACCEPTED");
+        }
 
         // 申請事前拒否チェック（サイレント）
-        boolean requestBlocked = contactRequestBlockRepository.existsByBlockedIdAndUserId(requesterId, targetId);
-        if (requestBlocked) {
+        if (contactRequestBlockRepository.existsByBlockedIdAndUserId(requesterId, targetId)) {
             return new SendContactRequestResponse(null, "PENDING");
         }
 
@@ -91,7 +100,7 @@ public class ContactRequestService {
         }
 
         // 対象ユーザーの承認設定を確認
-        UserEntity target = userRepository.findById(targetId)
+        UserEntity target = foundTarget
                 .orElseThrow(() -> new BusinessException(ContactErrorCode.CONTACT_015));
 
         String initialStatus;

@@ -65,6 +65,12 @@ vi.mock('~/utils/calendarWeek', async (importOriginal) => ({
   ...(await importOriginal<typeof import('~/utils/calendarWeek')>()),
   todayInTimezone: () => '2026-11-21',
 }))
+// 予定詳細のボタンの権限判定（/me/permissions の取得）はこの spec の関心外（calendar.detail-access.spec.ts）。
+vi.mock('~/composables/schedule/useScheduleDetailAccess', () => ({
+  useScheduleDetailAccess: () => computed(() => ({
+    canAdminister: false, canEdit: false, canDelete: false, canManageCommentSettings: false,
+  })),
+}))
 mockNuxtImport('definePageMeta', () => () => undefined)
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))

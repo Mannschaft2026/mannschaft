@@ -492,7 +492,7 @@ class AnnouncementFeedServiceTest {
             AnnouncementFeedEntity entity = buildAnnouncement(ANNOUNCEMENT_ID, TEAM_ID, AUTHOR_USER_ID, false);
             given(feedRepository.findById(ANNOUNCEMENT_ID)).willReturn(Optional.of(entity));
             given(manageAuthority.canManage(ADMIN_USER_ID, AnnouncementScopeType.TEAM, TEAM_ID)).willReturn(true);
-            given(feedRepository.countByScopeTypeAndScopeIdAndIsPinnedTrueAndSourceDeletedAtIsNull(
+            given(feedQueryRepository.countEffectivePinned(
                     AnnouncementScopeType.TEAM, TEAM_ID)).willReturn(0L); // 上限未達
 
             // When
@@ -528,7 +528,7 @@ class AnnouncementFeedServiceTest {
             AnnouncementFeedEntity entity = buildAnnouncement(ANNOUNCEMENT_ID, TEAM_ID, AUTHOR_USER_ID, false);
             given(feedRepository.findById(ANNOUNCEMENT_ID)).willReturn(Optional.of(entity));
             given(manageAuthority.canManage(ADMIN_USER_ID, AnnouncementScopeType.TEAM, TEAM_ID)).willReturn(true);
-            given(feedRepository.countByScopeTypeAndScopeIdAndIsPinnedTrueAndSourceDeletedAtIsNull(
+            given(feedQueryRepository.countEffectivePinned(
                     AnnouncementScopeType.TEAM, TEAM_ID)).willReturn(5L); // 上限到達
 
             // When / Then

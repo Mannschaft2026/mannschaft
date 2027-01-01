@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-1827",
+  "scope": "app",
+  "implementation": {
+    "pr": 6473,
+    "sha": "54510ae320ee6e56b764a12749ef8fa1a8787fd7"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "クエリのnull・undefined・空文字・0・falseと村の接頭辞の契約を維持",
+      "tests": [
+        {
+          "name": "クエリのnull・undefined・空文字・0・falseと村の接頭辞の契約を維持",
+          "evidence": "frontend/app/utils/apiQuery.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "修繕スコープの許容差と例外順を維持",
+      "tests": [
+        {
+          "name": "修繕スコープの許容差と例外順を維持",
+          "evidence": "backend/src/test/java/com/mannschaft/app/repairplan/controller/RepairPlanScopeNormalizerTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51953974836
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-1827.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-1827.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-1827.md"
+    }
+  },
+  "regressions": []
+}

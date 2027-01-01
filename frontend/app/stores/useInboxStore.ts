@@ -25,6 +25,9 @@ import type {
  * 設計書: docs/features/F04.11_notification_inbox/02_api_design.md §3.3 / 04_security_operations.md
  */
 
+/** 一覧の 1 ページの件数。 */
+const PAGE_SIZE = 20
+
 export type InboxSnoozePreset = 'in3h' | 'tonight' | 'tomorrowMorning' | 'nextWeek'
 
 interface InboxStoreState {
@@ -52,6 +55,12 @@ interface InboxStoreState {
   totalEstimated: number
   /** 一覧取得中フラグ。 */
   loading: boolean
+  /** 一覧を先頭から取り直した世代。古い世代の応答やロールバックを、新しい一覧へ混ぜないために使う。 */
+  listGeneration: number
+  /** いまの一覧から操作で取り除いたカードの ID。行き違いで届いた古い応答で復活させない。 */
+  removedIds: string[]
+  /** 直近のサマリ取得の番号（遅れて届いた古い応答を捨てる）。 */
+  summaryRequestId: number
   /** サマリ取得中フラグ。 */
   summaryLoading: boolean
   /** 直近のエラー（表示用 i18n キー or メッセージ）。 */
@@ -87,6 +96,9 @@ export const useInboxStore = defineStore('inbox', {
     hasMore: false,
     totalEstimated: 0,
     loading: false,
+    listGeneration: 0,
+    removedIds: [],
+    summaryRequestId: 0,
     summaryLoading: false,
     error: null,
     // Phase 2
@@ -115,28 +127,23 @@ export const useInboxStore = defineStore('inbox', {
      * page=0 でリセット。
      */
     async fetchInbox(params?: Partial<InboxListParams>): Promise<void> {
+      const generation = ++this.listGeneration
+      this.removedIds = []
       this.loading = true
       this.error = null
       this.page = 0
       try {
         const api = useInboxApi()
-        const res = await api.getInbox({
-          state: this.currentTab,
-          priority: this.priorityFilter.length > 0 ? this.priorityFilter : undefined,
-          sourceType: this.sourceTypeFilter.length > 0 ? this.sourceTypeFilter : undefined,
-          labelId: this.labelFilter ?? undefined,
-          page: 0,
-          size: 20,
-          ...params,
-        })
-        this.items = res.data.items
+        const res = await api.getInbox({ ...this._listParams(0), ...params })
+        if (generation !== this.listGeneration) return
+        this.items = res.data.items.filter((item) => !this.removedIds.includes(item.id))
         this.page = res.data.page
         this.hasMore = res.data.hasMore
         this.totalEstimated = res.data.totalEstimated
       } catch (error) {
-        this._handleError(error)
+        if (generation === this.listGeneration) this._handleError(error)
       } finally {
-        this.loading = false
+        if (generation === this.listGeneration) this.loading = false
       }
     },
 
@@ -145,27 +152,57 @@ export const useInboxStore = defineStore('inbox', {
      */
     async fetchMore(): Promise<void> {
       if (!this.hasMore || this.loading) return
+      const generation = this.listGeneration
       this.loading = true
       this.error = null
-      const nextPage = this.page + 1
       try {
-        const api = useInboxApi()
-        const res = await api.getInbox({
-          state: this.currentTab,
-          priority: this.priorityFilter.length > 0 ? this.priorityFilter : undefined,
-          sourceType: this.sourceTypeFilter.length > 0 ? this.sourceTypeFilter : undefined,
-          labelId: this.labelFilter ?? undefined,
-          page: nextPage,
-          size: 20,
-        })
-        this.items.push(...res.data.items)
+        await this._appendNext()
+      } catch (error) {
+        if (generation === this.listGeneration) this._handleError(error)
+      } finally {
+        if (generation === this.listGeneration) this.loading = false
+      }
+    },
+
+    /** 現在のタブ・フィルタでの一覧取得パラメータ。 */
+    _listParams(page: number): InboxListParams {
+      return {
+        state: this.currentTab,
+        priority: this.priorityFilter.length > 0 ? this.priorityFilter : undefined,
+        sourceType: this.sourceTypeFilter.length > 0 ? this.sourceTypeFilter : undefined,
+        labelId: this.labelFilter ?? undefined,
+        page,
+        size: PAGE_SIZE,
+      }
+    },
+
+    /**
+     * 手元の続きを取得して末尾へ足す。
+     *
+     * 操作でカードが減ると BE 側のページの境目もその分ずれるので、「前回のページ + 1」ではなく手元の件数から
+     * ページを決め、重なった分は捨てる（取りこぼしも重複も出さない）。取得中にカードが減ったときも境目がずれるので、
+     * その応答は使わず、減ったあとの件数から取り直す。
+     */
+    async _appendNext(): Promise<void> {
+      const generation = this.listGeneration
+      const api = useInboxApi()
+      let page = Math.floor(this.items.length / PAGE_SIZE)
+      for (;;) {
+        const removedBefore = new Set(this.removedIds)
+        const res = await api.getInbox(this._listParams(page))
+        if (generation !== this.listGeneration) return
+        if (this.removedIds.some((id) => !removedBefore.has(id))) {
+          page = Math.floor(this.items.length / PAGE_SIZE)
+          continue
+        }
+        const known = new Set([...this.items.map((item) => item.id), ...this.removedIds])
+        const next = res.data.items.filter((item) => !known.has(item.id))
+        this.items.push(...next)
         this.page = res.data.page
         this.hasMore = res.data.hasMore
         this.totalEstimated = res.data.totalEstimated
-      } catch (error) {
-        this._handleError(error)
-      } finally {
-        this.loading = false
+        if (next.length > 0 || !this.hasMore) return
+        page += 1
       }
     },
 
@@ -173,6 +210,7 @@ export const useInboxStore = defineStore('inbox', {
      * 件数サマリを取得する（タブバッジ用）。
      */
     async fetchSummary(): Promise<void> {
+      const requestId = ++this.summaryRequestId
       this.summaryLoading = true
       try {
         const api = useInboxApi()
@@ -181,6 +219,7 @@ export const useInboxStore = defineStore('inbox', {
         // 契約違反の応答を代入するとゲッターが undefined を添字参照して TypeError になるため、
         // 境界で形を検証し、違反は握りつぶさずエラーとして記録する（取得済みの件数は壊さない）。
         const data = res?.data
+        if (requestId !== this.summaryRequestId) return
         if (!data || !isCountMap(data.byState) || !isCountMap(data.byPriority) || !isCountMap(data.bySourceType)) {
           throw new Error('inbox summary response violates contract: byState/byPriority/bySourceType must be objects')
         }
@@ -188,9 +227,9 @@ export const useInboxStore = defineStore('inbox', {
         this.summaryByPriority = data.byPriority
         this.summaryBySourceType = data.bySourceType
       } catch (error) {
-        this._handleError(error)
+        if (requestId === this.summaryRequestId) this._handleError(error)
       } finally {
-        this.summaryLoading = false
+        if (requestId === this.summaryRequestId) this.summaryLoading = false
       }
     },
 
@@ -198,186 +237,119 @@ export const useInboxStore = defineStore('inbox', {
     // triage 操作（楽観更新＋ロールバック）
     // ─────────────────────────────────────────────
 
-    /**
-     * スヌーズ。
-     * groupCount > 1 のとき groupMembers 全員に bulkAction(SNOOZE) を適用。
-     * 楽観更新: 即 state を SNOOZED に書換え → API 失敗でロールバック。
-     */
+    /** スヌーズ。グループカードは全メンバーへまとめて適用する。 */
     async snooze(
       sourceType: InboxSourceType,
       sourceId: number,
       snoozedUntil: string,
     ): Promise<boolean> {
-      const previous = this.items.slice()
-      const item = this._findItem(sourceType, sourceId)
-      const isGroup = (item?.groupCount ?? 1) > 1
-
-      if (isGroup && item?.groupMembers && item.groupMembers.length > 0) {
-        // グループカード: 楽観的に代表カードを除去 → bulkAction で全メンバーへ適用
-        this._removeItem(sourceType, sourceId)
-        try {
-          const api = useInboxApi()
-          await api.bulkAction({
-            action: 'SNOOZE',
-            items: item.groupMembers as InboxBulkItem[],
-            snoozedUntil,
-          })
-          return true
-        } catch (error) {
-          this.items = previous
-          this._handleError(error)
-          return false
-        }
-      }
-
-      // 単独アイテム: 従来の単一 triage
-      this._updateItemState(sourceType, sourceId, 'SNOOZED', snoozedUntil)
-      try {
-        const api = useInboxApi()
-        const res = await api.snooze(sourceType, sourceId, snoozedUntil)
-        // BE 返却値で上書き（正規化済みデータで確定）
-        this._replaceItem(res.data)
-        return true
-      } catch (error) {
-        this.items = previous
-        this._handleError(error)
-        return false
-      }
+      const api = useInboxApi()
+      const members = this._groupMembers(sourceType, sourceId)
+      return this._triage(sourceType, sourceId, { state: 'SNOOZED', snoozedUntil }, () =>
+        members
+          ? api.bulkAction({ action: 'SNOOZE', items: members, snoozedUntil })
+          : api.snooze(sourceType, sourceId, snoozedUntil),
+      )
     },
 
     /**
      * スヌーズ解除。
-     * groupCount > 1 のとき groupMembers 全員を個別 api.unsnooze で解除する。
-     * bulk に UNSNOOZE action が未定義のため個別 API を Promise.allSettled で並列実行し、
-     * 全結果（成功・失敗問わず）が揃った後に必ず fetchInbox で実サーバ状態へ再同期する。
-     * これにより部分失敗時の誤表示（楽観ロールバック後の状態ズレ）を防ぐ。
-     * 単独アイテムは従来どおり単一 triage。
+     * グループカードは bulk に UNSNOOZE action が無いため、全メンバーへ個別に適用する。全結果が揃った後に必ず
+     * fetchInbox で実サーバ状態へ再同期し、一部だけ失敗したときの誤表示を防ぐ。
      */
     async unsnooze(sourceType: InboxSourceType, sourceId: number): Promise<boolean> {
-      const previous = this.items.slice()
-      const item = this._findItem(sourceType, sourceId)
-      const isGroup = (item?.groupCount ?? 1) > 1
+      const api = useInboxApi()
+      const members = this._groupMembers(sourceType, sourceId)
+      const next = { state: 'UNREAD' as const, snoozedUntil: null }
+      if (!members) {
+        return this._triage(sourceType, sourceId, next, () => api.unsnooze(sourceType, sourceId))
+      }
 
-      if (isGroup && item?.groupMembers && item.groupMembers.length > 0) {
-        // グループカード: 楽観的に代表カードを除去 → 全メンバーへ個別 unsnooze を並列実行
-        this._removeItem(sourceType, sourceId)
-        try {
-          // Promise.allSettled で部分失敗を許容しながら全メンバーへ unsnooze を実行
-          const api = useInboxApi()
+      const ok = await this._triage(
+        sourceType,
+        sourceId,
+        next,
+        async () => {
           const results = await Promise.allSettled(
-            item.groupMembers.map((m) => api.unsnooze(m.sourceType as InboxSourceType, m.sourceId)),
+            members.map((m) => api.unsnooze(m.sourceType, m.sourceId)),
           )
-          // 全件失敗の場合はロールバックして再同期
-          const allFailed = results.every((r) => r.status === 'rejected')
-          if (allFailed) {
-            this.items = previous
-            this._handleError(results[0] && results[0].status === 'rejected' ? results[0].reason : new Error('unsnooze failed'))
-          }
-          // 成功・部分成功問わず実サーバ状態へ再同期（誤表示防止）
-          await this.fetchInbox()
-          return !allFailed
-        } catch (error) {
-          // Promise.allSettled 自体は reject しないため、ここは fetchInbox の失敗等
-          this.items = previous
-          this._handleError(error)
-          await this.fetchInbox()
-          return false
-        }
-      }
-
-      // 単独アイテム: 従来の単一 triage
-      this._updateItemState(sourceType, sourceId, 'UNREAD', null)
-      try {
-        const api = useInboxApi()
-        const res = await api.unsnooze(sourceType, sourceId)
-        this._replaceItem(res.data)
-        return true
-      } catch (error) {
-        this.items = previous
-        this._handleError(error)
-        return false
-      }
+          const failed = results.filter((r) => r.status === 'rejected')
+          // 一部でも通れば成功扱い。全件失敗のときだけ失敗にする
+          if (failed.length === results.length) throw failed[0]?.reason
+        },
+        { refill: false },
+      )
+      await this.fetchInbox()
+      return ok
     },
 
-    /**
-     * アーカイブ。
-     * groupCount > 1 のとき groupMembers 全員に bulkAction(ARCHIVE) を適用。
-     * 楽観更新: 即 state を ARCHIVED に書換え → API 失敗でロールバック。
-     */
+    /** アーカイブ。グループカードは全メンバーへまとめて適用する。 */
     async archive(sourceType: InboxSourceType, sourceId: number): Promise<boolean> {
-      const previous = this.items.slice()
-      const item = this._findItem(sourceType, sourceId)
-      const isGroup = (item?.groupCount ?? 1) > 1
+      const api = useInboxApi()
+      const members = this._groupMembers(sourceType, sourceId)
+      return this._triage(sourceType, sourceId, { state: 'ARCHIVED', snoozedUntil: null }, () =>
+        members
+          ? api.bulkAction({ action: 'ARCHIVE', items: members })
+          : api.archive(sourceType, sourceId),
+      )
+    },
 
-      if (isGroup && item?.groupMembers && item.groupMembers.length > 0) {
-        // グループカード: 楽観的に代表カードを除去 → bulkAction で全メンバーへ適用
-        this._removeItem(sourceType, sourceId)
-        try {
-          const api = useInboxApi()
-          await api.bulkAction({
-            action: 'ARCHIVE',
-            items: item.groupMembers as InboxBulkItem[],
-          })
-          return true
-        } catch (error) {
-          this.items = previous
-          this._handleError(error)
-          return false
-        }
-      }
-
-      // 単独アイテム: 従来の単一 triage
-      this._updateItemState(sourceType, sourceId, 'ARCHIVED', null)
-      try {
-        const api = useInboxApi()
-        const res = await api.archive(sourceType, sourceId)
-        this._replaceItem(res.data)
-        return true
-      } catch (error) {
-        this.items = previous
-        this._handleError(error)
-        return false
-      }
+    /** アーカイブ解除。グループカードは全メンバーへまとめて適用する。 */
+    async unarchive(sourceType: InboxSourceType, sourceId: number): Promise<boolean> {
+      const api = useInboxApi()
+      const members = this._groupMembers(sourceType, sourceId)
+      return this._triage(sourceType, sourceId, { state: 'UNREAD', snoozedUntil: null }, () =>
+        members
+          ? api.bulkAction({ action: 'UNARCHIVE', items: members })
+          : api.unarchive(sourceType, sourceId),
+      )
     },
 
     /**
-     * アーカイブ解除。
-     * groupCount > 1 のとき groupMembers 全員に bulkAction(UNARCHIVE) を適用。
-     * 楽観更新: 即 state を UNREAD に書換え → API 失敗でロールバック。
+     * triage 操作の共通処理（楽観更新 → API → 確定 / 失敗時は元の位置へ戻す）。
+     *
+     * 操作後の状態が現在のタブに属さないカードは取り除き、属するカードは状態と時刻だけを書き換える。
+     * BE の応答は状態だけの軽量 DTO（題名などは null）なので、カードごと置き換えてはならない。
      */
-    async unarchive(sourceType: InboxSourceType, sourceId: number): Promise<boolean> {
+    async _triage(
+      sourceType: InboxSourceType,
+      sourceId: number,
+      next: Pick<InboxItem, 'state' | 'snoozedUntil'>,
+      request: () => Promise<unknown>,
+      options: { refill: boolean } = { refill: true },
+    ): Promise<boolean> {
+      const id = `${sourceType}:${sourceId}`
+      const generation = this.listGeneration
       const previous = this.items.slice()
-      const item = this._findItem(sourceType, sourceId)
-      const isGroup = (item?.groupCount ?? 1) > 1
-
-      if (isGroup && item?.groupMembers && item.groupMembers.length > 0) {
-        // グループカード: 楽観的に代表カードを除去 → bulkAction で全メンバーへ適用
-        this._removeItem(sourceType, sourceId)
-        try {
-          const api = useInboxApi()
-          await api.bulkAction({
-            action: 'UNARCHIVE',
-            items: item.groupMembers as InboxBulkItem[],
-          })
-          return true
-        } catch (error) {
-          this.items = previous
-          this._handleError(error)
-          return false
-        }
-      }
-
-      // 単独アイテム: 従来の単一 triage
-      this._updateItemState(sourceType, sourceId, 'UNREAD', null)
+      this._applyTriage(id, next)
       try {
-        const api = useInboxApi()
-        const res = await api.unarchive(sourceType, sourceId)
-        this._replaceItem(res.data)
-        return true
+        await request()
       } catch (error) {
-        this.items = previous
+        // 待っている間に一覧を取り直していたら、そちらが正しいので触らない
+        if (generation === this.listGeneration) this._restoreItem(id, previous)
         this._handleError(error)
         return false
+      }
+      // 待っている間に取り直した一覧に、操作前のカードが載っていることがある
+      this._applyTriage(id, next)
+      this.selectedKeys.delete(id)
+      void this.fetchSummary()
+      if (options.refill && this.hasMore && this.removedIds.includes(id)) void this._refill(generation)
+      return true
+    },
+
+    /**
+     * 取り除いた分を続きから補う。失敗しても操作の成功は変えない（「もっと読む」で読み直せる）。
+     *
+     * 操作を始めたあとに一覧を取り直していたら（または取得中なら）、件数の前提が違うので補わない。
+     * その取得か、次の「もっと読む」が続きを正しく返す。
+     */
+    async _refill(generation: number): Promise<void> {
+      if (generation !== this.listGeneration || this.loading) return
+      try {
+        await this._appendNext()
+      } catch (error) {
+        if (generation === this.listGeneration) this._handleError(error)
       }
     },
 
@@ -516,28 +488,21 @@ export const useInboxStore = defineStore('inbox', {
       labelId: string,
     ): Promise<boolean> {
       const id = `${sourceType}:${sourceId}`
-      const idx = this.items.findIndex((item) => item.id === id)
-      const previous = this.items.slice()
       const label = this.labels.find((l) => l.id === labelId)
-
-      if (idx >= 0 && label) {
-        const item = this.items[idx]!
-        if (!item.labels.some((l) => l.id === labelId)) {
-          // 楽観追加
-          this.items.splice(idx, 1, {
-            ...item,
-            labels: [...item.labels, label],
-          })
-        }
-      }
+      const item = this.items.find((row) => row.id === id)
+      const added = !!label && !!item && !item.labels.some((l) => l.id === labelId)
+      // 楽観追加
+      if (added) this._patchItem(id, (row) => ({ labels: [...row.labels, label] }))
 
       try {
         const api = useInboxApi()
         await api.assignLabel(labelId, sourceType, sourceId)
         return true
       } catch (error) {
-        // ロールバック
-        this.items = previous
+        // ロールバック（待っているあいだに一覧が変わり得るので、このカードのこのラベルだけを戻す）
+        if (added) {
+          this._patchItem(id, (row) => ({ labels: row.labels.filter((l) => l.id !== labelId) }))
+        }
         this._handleError(error)
         return false
       }
@@ -552,25 +517,24 @@ export const useInboxStore = defineStore('inbox', {
       labelId: string,
     ): Promise<boolean> {
       const id = `${sourceType}:${sourceId}`
-      const idx = this.items.findIndex((item) => item.id === id)
-      const previous = this.items.slice()
-
-      if (idx >= 0) {
-        const item = this.items[idx]!
-        // 楽観削除
-        this.items.splice(idx, 1, {
-          ...item,
-          labels: item.labels.filter((l) => l.id !== labelId),
-        })
-      }
+      const before = this.items.find((row) => row.id === id)?.labels ?? []
+      const at = before.findIndex((l) => l.id === labelId)
+      // 楽観削除
+      this._patchItem(id, (row) => ({ labels: row.labels.filter((l) => l.id !== labelId) }))
 
       try {
         const api = useInboxApi()
         await api.unassignLabel(labelId, sourceType, sourceId)
         return true
       } catch (error) {
-        // ロールバック
-        this.items = previous
+        // ロールバック（このカードのこのラベルだけを戻す）
+        if (at >= 0) {
+          this._patchItem(id, (row) =>
+            row.labels.some((l) => l.id === labelId)
+              ? {}
+              : { labels: [...row.labels.slice(0, at), before[at]!, ...row.labels.slice(at)] },
+          )
+        }
         this._handleError(error)
         return false
       }
@@ -602,49 +566,47 @@ export const useInboxStore = defineStore('inbox', {
       labelName: string,
     ): Promise<boolean> {
       const id = `${sourceType}:${sourceId}`
-      const idx = this.items.findIndex((item) => item.id === id)
-      const previous = this.items.slice()
-
-      if (idx >= 0) {
-        const item = this.items[idx]!
-        const optimisticLabel: InboxLabel = {
-          id: '', // API 成功後に確定
-          name: labelName,
-          color: suggestion.color,
-          icon: null,
-          sortOrder: 999,
-        }
-        // 楽観更新: 提案を除去・仮ラベルを追加
-        this.items.splice(idx, 1, {
-          ...item,
-          labels: [...item.labels, optimisticLabel],
-          suggestedLabels: (item.suggestedLabels ?? []).filter(
-            (s) => s.suggestionKey !== suggestion.suggestionKey,
-          ),
-        })
+      const isTemporary = (l: InboxLabel) => l.id === '' && l.name === labelName
+      const isSuggestion = (row: SuggestedLabel) => row.suggestionKey === suggestion.suggestionKey
+      const before = this.items.find((row) => row.id === id)?.suggestedLabels ?? []
+      const at = before.findIndex(isSuggestion)
+      const optimisticLabel: InboxLabel = {
+        id: '', // API 成功後に確定
+        name: labelName,
+        color: suggestion.color,
+        icon: null,
+        sortOrder: 999,
       }
+      // 楽観更新: 提案を除去・仮ラベルを追加
+      this._patchItem(id, (row) => ({
+        labels: [...row.labels, optimisticLabel],
+        suggestedLabels: (row.suggestedLabels ?? []).filter((s) => !isSuggestion(s)),
+      }))
 
       try {
         const api = useInboxApi()
         const returnedLabel = await api.suggestApply(sourceType, sourceId, labelName, suggestion.color)
-        // API 成功: 仮ラベルの id を確定値で上書き
-        if (idx >= 0) {
-          const item = this.items[idx]!
-          this.items.splice(idx, 1, {
-            ...item,
-            labels: item.labels.map((l) =>
-              l.id === '' && l.name === labelName ? returnedLabel : l,
-            ),
-          })
-          // ストアのラベルマスターにも追加（重複なしで）
-          if (!this.labels.some((l) => l.id === returnedLabel.id)) {
-            this.labels.push(returnedLabel)
-          }
+        // API 成功: 仮ラベルを確定値で上書き（待っているあいだに一覧から消えていたら何もしない）
+        this._patchItem(id, (row) => ({
+          labels: row.labels.map((l) => (isTemporary(l) ? returnedLabel : l)),
+        }))
+        // ストアのラベルマスターにも追加（重複なしで）
+        if (!this.labels.some((l) => l.id === returnedLabel.id)) {
+          this.labels.push(returnedLabel)
         }
         return true
       } catch (error) {
-        // ロールバック
-        this.items = previous
+        // ロールバック（このカードの仮ラベルと提案だけを戻す）
+        this._patchItem(id, (row) => {
+          const suggested = row.suggestedLabels ?? []
+          return {
+            labels: row.labels.filter((l) => !isTemporary(l)),
+            suggestedLabels:
+              at < 0 || suggested.some(isSuggestion)
+                ? row.suggestedLabels
+                : [...suggested.slice(0, at), before[at]!, ...suggested.slice(at)],
+          }
+        })
         this._handleError(error)
         return false
       }
@@ -716,6 +678,7 @@ export const useInboxStore = defineStore('inbox', {
         this.clearSelection()
         // 操作後に一覧を再取得して状態を正規化
         await this.fetchInbox()
+        if (action !== 'LABEL_ADD') void this.fetchSummary()
         return res.data
       } catch (error) {
         this._handleError(error)
@@ -764,48 +727,45 @@ export const useInboxStore = defineStore('inbox', {
     // 内部ユーティリティ
     // ─────────────────────────────────────────────
 
-    /**
-     * items 配列から指定アイテムを検索して返す（見つからない場合は undefined）。
-     */
-    _findItem(sourceType: InboxSourceType, sourceId: number): InboxItem | undefined {
-      const id = `${sourceType}:${sourceId}`
-      return this.items.find((item) => item.id === id)
+    /** グループカード（groupCount > 1）の構成メンバー。単独カードは undefined。 */
+    _groupMembers(sourceType: InboxSourceType, sourceId: number): InboxBulkItem[] | undefined {
+      const item = this.items.find((row) => row.id === `${sourceType}:${sourceId}`)
+      if ((item?.groupCount ?? 1) <= 1 || !item?.groupMembers?.length) return undefined
+      return item.groupMembers as InboxBulkItem[]
     },
 
-    /**
-     * items 配列から指定アイテムを除去する（楽観的グループ除去用）。
-     */
-    _removeItem(sourceType: InboxSourceType, sourceId: number): void {
-      const id = `${sourceType}:${sourceId}`
-      const idx = this.items.findIndex((item) => item.id === id)
-      if (idx >= 0) {
-        this.items.splice(idx, 1)
-      }
+    /** 指定のカードだけを書き換える（一覧に無ければ何もしない）。 */
+    _patchItem(id: string, patch: (item: InboxItem) => Partial<InboxItem>): void {
+      this.items = this.items.map((item) => (item.id === id ? { ...item, ...patch(item) } : item))
     },
 
-    /** items 配列内のアイテムの state / snoozedUntil を更新する（楽観更新用）。 */
-    _updateItemState(
-      sourceType: InboxSourceType,
-      sourceId: number,
-      state: InboxState,
-      snoozedUntil: string | null,
-    ): void {
-      const id = `${sourceType}:${sourceId}`
-      const idx = this.items.findIndex((item) => item.id === id)
-      if (idx >= 0) {
-        const existing = this.items[idx]
-        if (existing) {
-          this.items.splice(idx, 1, { ...existing, state, snoozedUntil })
-        }
-      }
+    /** その状態のカードが現在のタブに載るか。 */
+    _belongsToCurrentTab(state: InboxState): boolean {
+      if (this.currentTab === 'ALL') return true
+      if (this.currentTab === 'INBOX') return state === 'UNREAD' || state === 'READ'
+      return this.currentTab === state
     },
 
-    /** BE 返却のアイテムで items 配列内を上書きする。 */
-    _replaceItem(updated: InboxItem): void {
-      const idx = this.items.findIndex((item) => item.id === updated.id)
-      if (idx >= 0) {
-        this.items.splice(idx, 1, updated)
+    /** 操作後の状態を一覧へ反映する（タブに属さなければ取り除き、属するなら状態と時刻だけ書き換える）。 */
+    _applyTriage(id: string, next: Pick<InboxItem, 'state' | 'snoozedUntil'>): void {
+      if (this._belongsToCurrentTab(next.state)) {
+        this._patchItem(id, () => next)
+        return
       }
+      this.items = this.items.filter((item) => item.id !== id)
+      if (!this.removedIds.includes(id)) this.removedIds.push(id)
+    },
+
+    /** 失敗した操作のカードだけを元の位置へ戻す（同時に行ったほかの操作の結果は保つ）。 */
+    _restoreItem(id: string, previous: InboxItem[]): void {
+      this.removedIds = this.removedIds.filter((removed) => removed !== id)
+      const from = previous.findIndex((item) => item.id === id)
+      if (from < 0) return
+      const rest = this.items.filter((item) => item.id !== id)
+      const followers = new Set(previous.slice(from + 1).map((item) => item.id))
+      const at = rest.findIndex((item) => followers.has(item.id))
+      rest.splice(at < 0 ? Math.min(from, rest.length) : at, 0, previous[from]!)
+      this.items = rest
     },
 
     /**

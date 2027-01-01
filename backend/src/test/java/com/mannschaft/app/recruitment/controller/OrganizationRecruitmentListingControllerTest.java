@@ -49,6 +49,10 @@ class OrganizationRecruitmentListingControllerTest {
     @Mock
     private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
+    /** 作成の認可（募集管理の門）を tx の外で行う Facade（CMP-261217-1436。作成は Facade 経由になった）。 */
+    @Mock
+    private com.mannschaft.app.recruitment.service.RecruitmentListingFacade listingFacade;
+
     @InjectMocks
     private OrganizationRecruitmentListingController controller;
 
@@ -87,7 +91,7 @@ class OrganizationRecruitmentListingControllerTest {
                     null, null); // F22.1 prefectureCode, cityCode, region, regions, friendTargets, payeeKind, payeeUserId
 
             CreateRecruitmentListingRequest request = mock(CreateRecruitmentListingRequest.class);
-            given(listingService.create(
+            given(listingFacade.create(
                     eq(RecruitmentScopeType.ORGANIZATION),
                     eq(ORG_ID),
                     any(),
@@ -101,7 +105,7 @@ class OrganizationRecruitmentListingControllerTest {
         }
 
         @Test
-        @DisplayName("ORGANIZATION スコープで listingService.create() が呼ばれる")
+        @DisplayName("ORGANIZATION スコープで listingFacade.create() が呼ばれる（CMP-261217-1436: 認可は Facade の門）")
         void create_callsServiceWithOrganizationScope() {
             setUpSecurityContext();
             LocalDateTime future = LocalDateTime.now().plusDays(7);
@@ -116,15 +120,16 @@ class OrganizationRecruitmentListingControllerTest {
                     null, null); // F22.1 prefectureCode, cityCode, region, regions, friendTargets, payeeKind, payeeUserId
 
             CreateRecruitmentListingRequest request = mock(CreateRecruitmentListingRequest.class);
-            given(listingService.create(
+            given(listingFacade.create(
                     eq(RecruitmentScopeType.ORGANIZATION), eq(ORG_ID), any(), eq(request)))
                     .willReturn(response);
 
             controller.create(ORG_ID, request);
 
             // scopeType が ORGANIZATION であることを verify
-            org.mockito.Mockito.verify(listingService).create(
+            org.mockito.Mockito.verify(listingFacade).create(
                     eq(RecruitmentScopeType.ORGANIZATION), eq(ORG_ID), any(), eq(request));
+            org.mockito.Mockito.verifyNoInteractions(listingService);
         }
     }
 

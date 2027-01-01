@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -359,15 +360,14 @@ class ChatChannelAccessGuardTest {
     class RequireChannelAdminAccess {
 
         @Test
-        @DisplayName("正常系: SYSTEM_ADMIN は短絡で通過し、スコープ判定もメンバー照会もしない")
-        void SYSTEM_ADMINは短絡で通過する() {
+        @DisplayName("異常系: 所属の無い SYSTEM_ADMIN は部外者と同じく CHANNEL_NOT_FOUND で、SYSTEM_ADMIN かどうかを見ない（CMP-261229-2358）")
+        void 所属の無いSYSTEM_ADMINはCHANNEL_NOT_FOUND() {
             ChatChannelEntity ch = channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null);
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
+            // SYSTEM_ADMIN である利用者（判定に使われないことを never で固定する）
+            lenient().when(accessControlService.isSystemAdmin(USER_ID)).thenReturn(true);
 
-            assertThatCode(() -> guard.requireChannelAdminAccess(ch, USER_ID)).doesNotThrowAnyException();
-
-            verify(accessControlService, never()).hasAdminOrPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT");
-            verifyNoInteractions(memberRepository);
+            assertDenied(() -> guard.requireChannelAdminAccess(ch, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
+            verify(accessControlService, never()).isSystemAdmin(any());
         }
 
         @Test
@@ -456,7 +456,7 @@ class ChatChannelAccessGuardTest {
     // requireMessageDeletable（F04.2 §5 メッセージ削除権限）
     // ========================================
     @Nested
-    @DisplayName("requireMessageDeletable — 投稿者本人 / チャンネル OWNER・ADMIN / スコープ ADMIN / SYSTEM_ADMIN")
+    @DisplayName("requireMessageDeletable — 投稿者本人 / チャンネル OWNER・ADMIN / スコープ ADMIN")
     class RequireMessageDeletable {
 
         private ChatMessageEntity messageBy(Long senderId) {
@@ -527,6 +527,17 @@ class ChatChannelAccessGuardTest {
             assertDenied(() -> guard.requireMessageDeletable(
                             channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null), messageBy(OTHER_USER_ID), USER_ID),
                     ChatErrorCode.MESSAGE_DELETE_DENIED);
+        }
+
+        @Test
+        @DisplayName("異常系: 所属の無い SYSTEM_ADMIN は他人の投稿を消せず MESSAGE_NOT_FOUND で、SYSTEM_ADMIN かどうかを見ない（CMP-261229-2358）")
+        void 所属の無いSYSTEM_ADMINはMESSAGE_NOT_FOUND() {
+            lenient().when(accessControlService.isSystemAdmin(USER_ID)).thenReturn(true);
+
+            assertDenied(() -> guard.requireMessageDeletable(
+                            channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null), messageBy(OTHER_USER_ID), USER_ID),
+                    ChatErrorCode.MESSAGE_NOT_FOUND);
+            verify(accessControlService, never()).isSystemAdmin(any());
         }
 
         @Test
@@ -803,7 +814,7 @@ class ChatChannelAccessGuardTest {
     // requireInquiryChannelAdmin（F10.7）
     // ========================================
     @Nested
-    @DisplayName("requireInquiryChannelAdmin — 当該チームの ADMIN / SYSTEM_ADMIN のみ")
+    @DisplayName("requireInquiryChannelAdmin — 当該チームの ADMIN / MANAGE_CHAT 保持者のみ")
     class RequireInquiryChannelAdmin {
 
         @Test
@@ -822,6 +833,16 @@ class ChatChannelAccessGuardTest {
 
             assertDenied(() -> guard.requireInquiryChannelAdmin(
                     channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null), USER_ID), CommonErrorCode.COMMON_002);
+        }
+
+        @Test
+        @DisplayName("異常系: 所属の無い SYSTEM_ADMIN は部外者と同じく CHAT_001 で、SYSTEM_ADMIN かどうかを見ない（CMP-261229-2358）")
+        void 所属の無いSYSTEM_ADMINは不在と同一() {
+            lenient().when(accessControlService.isSystemAdmin(USER_ID)).thenReturn(true);
+
+            assertDenied(() -> guard.requireInquiryChannelAdmin(
+                    channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null), USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
+            verify(accessControlService, never()).isSystemAdmin(any());
         }
 
         @Test

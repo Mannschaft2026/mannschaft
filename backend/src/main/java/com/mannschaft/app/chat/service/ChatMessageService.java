@@ -336,7 +336,7 @@ public class ChatMessageService {
      */
     @Transactional
     public void deleteMessage(Long messageId, Long userId) {
-        // F04.2 §5 の削除権限（投稿者本人 / チャンネル OWNER・ADMIN / スコープ ADMIN / SYSTEM_ADMIN）と
+        // F04.2 §5 の削除権限（投稿者本人 / チャンネル OWNER・ADMIN / スコープ ADMIN）と
         // 監査ログ（CHAT_MESSAGE_DELETED_BY_ADMIN）は ChatMessageFacade#deleteMessage が担う。
         ChatMessageEntity message = findMessageOrThrow(messageId);
         ChatChannelEntity channel = findChannelOfMessage(message);
