@@ -137,3 +137,94 @@ describe('WidgetSurveyResults.vue の取得失敗（CMP-261226-0021 S-3）', () 
     expect(wrapper.text()).toContain(emptyText)
   })
 })
+
+describe('WidgetSurveyResults.vue の結果を伏せた理由（CMP-261231-0026）', () => {
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+  const WITHHELD = '[data-testid="widget-survey-results-withheld"]'
+  const UNAVAILABLE = '[data-testid="widget-survey-results-unavailable"]'
+  const QUESTION = '[data-testid="widget-result-question-10"]'
+  const refusal = (code: string) => ({ statusCode: 403, data: { error: { code } } })
+  const reasonText = (reason: string) =>
+    useNuxtApp().$i18n.t(`surveys.results.withheldForPrivacy.${reason}`)
+
+  async function mountWidget() {
+    const wrapper = await mountSuspended(WidgetSurveyResults, {
+      props: { scopeType: 'team', scopeId: 'my-team' },
+      global: { stubs: { SurveyQuestionChart: { template: '<div />' } } },
+    })
+    await flush()
+    return wrapper
+  }
+
+  type Wrapper = Awaited<ReturnType<typeof mountWidget>>
+  async function toggle(wrapper: Wrapper) {
+    await wrapper.find('[data-testid="widget-survey-toggle-1"]').trigger('click')
+    await flush()
+  }
+
+  beforeEach(() => {
+    // 受付中の1件だけを返す
+    mockGetSurveys.mockImplementation(
+      async (_type: string, _id: string, params: { status: string }) => ({
+        data:
+          params.status === 'PUBLISHED'
+            ? [{ id: 1, status: 'PUBLISHED', content: { title: '匿名' }, stats: { responseCount: 2, targetCount: 3 } }]
+            : [],
+      }),
+    )
+  })
+
+  it.each([
+    ['SURVEY_025', 'BEFORE_CLOSE'],
+    ['SURVEY_026', 'FEW_RESPONDENTS'],
+  ])('403 %s は理由を出し、エラー報告へ送らない', async (code, reason) => {
+    mockGetResults.mockRejectedValue(refusal(code))
+    const wrapper = await mountWidget()
+    await toggle(wrapper)
+
+    expect(wrapper.get(WITHHELD).text()).toBe(reasonText(reason))
+    expect(wrapper.find(UNAVAILABLE).exists()).toBe(false)
+    expect(mockCaptureQuiet).not.toHaveBeenCalled()
+  })
+
+  it('権限なしの 403 は従来どおり「表示できません」とし、エラー報告へ送る', async () => {
+    mockGetResults.mockRejectedValue(refusal('SURVEY_010'))
+    const wrapper = await mountWidget()
+    await toggle(wrapper)
+
+    expect(wrapper.find(WITHHELD).exists()).toBe(false)
+    expect(wrapper.find(UNAVAILABLE).exists()).toBe(true)
+    expect(mockCaptureQuiet).toHaveBeenCalledTimes(1)
+  })
+
+  it('一度伏せられても、開き直せば取り直して結果を表示する', async () => {
+    mockGetResults.mockRejectedValueOnce(refusal('SURVEY_025'))
+    const wrapper = await mountWidget()
+    await toggle(wrapper)
+    expect(wrapper.find(WITHHELD).exists()).toBe(true)
+
+    await toggle(wrapper)
+    await toggle(wrapper)
+    expect(mockGetResults).toHaveBeenCalledTimes(2)
+    expect(wrapper.find(WITHHELD).exists()).toBe(false)
+    expect(wrapper.find(QUESTION).exists()).toBe(true)
+
+    // 取得できた結果は開き直しても取り直さない（従来どおり）
+    await toggle(wrapper)
+    await toggle(wrapper)
+    expect(mockGetResults).toHaveBeenCalledTimes(2)
+  })
+
+  it('開いたまま一覧を更新したら、伏せられていた結果も取り直す', async () => {
+    mockGetResults.mockRejectedValueOnce(refusal('SURVEY_025'))
+    const wrapper = await mountWidget()
+    await toggle(wrapper)
+    expect(wrapper.find(WITHHELD).exists()).toBe(true)
+
+    await wrapper.find('[data-testid="widget-survey-reload"]').trigger('click')
+    await flush()
+    await flush()
+    expect(wrapper.find(WITHHELD).exists()).toBe(false)
+    expect(wrapper.find(QUESTION).exists()).toBe(true)
+  })
+})

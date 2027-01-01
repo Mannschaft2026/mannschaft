@@ -30,6 +30,13 @@ export type ResultsVisibility =
   | 'ALL_MEMBERS'
   | 'AFTER_CLOSE'
   | 'VIEWERS_ONLY'
+/**
+ * 匿名を守るために結果を伏せる理由（CMP-261231-0026）。作成者・管理者にも適用される。
+ *
+ * - `BEFORE_CLOSE`: 締切前
+ * - `FEW_RESPONDENTS`: 締切後で、回答者が5人未満
+ */
+export type SurveyResultsWithheldReason = 'BEFORE_CLOSE' | 'FEW_RESPONDENTS'
 export type UnrespondedVisibility = 'HIDDEN' | 'CREATOR_AND_ADMIN' | 'ALL_MEMBERS'
 /** 配信モード。BE `DistributionMode` enum と同値。 */
 export type DistributionMode = 'ALL' | 'TARGETED'
@@ -122,6 +129,13 @@ export interface SurveyDetailResponse {
      * optionality は生成型（`app/types/generated/index.ts`）に合わせて任意にしてある。
      */
     viewerCanViewResults?: boolean
+    /**
+     * 匿名を守るために結果を伏せる理由（CMP-261231-0026）。伏せないときは null。
+     *
+     * 判定は BE だけが行う。非 null のとき `viewerCanViewResults` は false だが、
+     * 「権限がない」のではないため、画面はこの理由を示す。
+     */
+    resultsWithheldReason?: SurveyResultsWithheldReason | null
     /**
      * この閲覧者がアンケートの管理操作（締切・設問追加・督促送信・回答者一覧など）を行えるか（CMP-041）。
      *
@@ -332,6 +346,8 @@ export interface SurveyDetailWire {
      * 画面側はこの値が欠けた応答を fail-closed（不可視）として扱う。
      */
     viewerCanViewResults: boolean
+    /** 匿名を守るために結果を伏せる理由（CMP-261231-0026。wire 形では必須。伏せないときは null）。 */
+    resultsWithheldReason: SurveyResultsWithheldReason | null
     /**
      * この閲覧者が管理操作を行えるか（CMP-041）。
      *
