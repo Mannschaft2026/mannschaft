@@ -63,7 +63,23 @@ test.info().annotations.push({
 
 累積overlayの`environment.sourceHead`は登録時の環境基準です。個々の実行headとrunIdは各persona/journey宣言に保持し、異なるhead・runの観測を同じ値へ書き換えません。各journeyのsourceHead/runIdは対応するpersonaと一致し、insightのoriginalRunIdは対応journeyのrunIdと一致する必要があります。自己検証は異なる2head・2runの正規受理と、persona/journey間のhead不一致・insightの元run不一致の拒否も確認します。
 
-実行後、ローカル結果をダッシュボードデータへ含めて再生成します。
+### 台帳と気づき箱を同期する
+
+共有する観測は [累積正本](../evidence/CMP-261015-1510/resident-overlay.json) へ登録する。生成済みの JavaScript だけに追記すると次回の生成で消える。実効台帳の変更後はリポジトリのルートで次を順に実行し、失敗したらその時点で停止する。最初のコマンドは GitHub への読み取り権限が必要。同期時刻以降に台帳の行や参照が増えたら、最新の main に追随してからやり直す。
+
+```powershell
+Remove-Item Env:B0_INCLUDE_LOCAL_OVERLAY -ErrorAction SilentlyContinue
+python docs/prototypes/sync-beta-inventory-github.py --repo Mannschaft2026/mannschaft
+python docs/prototypes/generate-beta-inventory-board-data.py
+node docs/prototypes/validate-beta-inventory-board.mjs --self-test-overlay
+python -m unittest discover -s docs/prototypes -p 'test_board_generation.py'
+```
+
+機能の追加時は機能台帳と同じキーで `beta-inventory-board-decisions.json` の分類と根拠も更新する。利用者が未承認の判断は提案として扱う。
+
+### ローカルの結果だけを確認する場合
+
+以下は最新のローカル結果を優先する。確認後は上記の通常生成に戻し、ローカル限定の観測を共有用の差分に含めない。
 
 ```powershell
 $env:B0_INCLUDE_LOCAL_OVERLAY='true'

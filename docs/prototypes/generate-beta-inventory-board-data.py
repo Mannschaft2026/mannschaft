@@ -73,11 +73,18 @@ B0_COVERAGE_PATH = ROOT / "docs" / "prototypes" / "beta-inventory-board-b0-cover
 B0_LOCAL_DIR = ROOT / "docs" / "prototypes" / ".b0-local"
 B0_ALICIZATION_PLAN = json.loads(B0_PLAN_PATH.read_text(encoding="utf-8"))
 B0_COVERAGE = json.loads(B0_COVERAGE_PATH.read_text(encoding="utf-8"))
-B0_RUN_OVERLAY = None
-if os.environ.get("B0_INCLUDE_LOCAL_OVERLAY") == "true" and B0_LOCAL_DIR.exists():
-    run_files = sorted([*B0_LOCAL_DIR.glob("run-*.json"), *B0_LOCAL_DIR.glob("blocked-*.json")], key=lambda item: item.stat().st_mtime, reverse=True)
-    if run_files:
-        B0_RUN_OVERLAY = json.loads(run_files[0].read_text(encoding="utf-8"))
+B0_RESIDENT_PATH = ROOT / "docs" / "evidence" / "CMP-261015-1510" / "resident-overlay.json"
+
+
+def load_run_overlay() -> dict:
+    """通常は累積正本を使う。明示的なローカル確認だけ最新の実行結果を優先する。"""
+    if os.environ.get("B0_INCLUDE_LOCAL_OVERLAY") == "true":
+        runs = [*B0_LOCAL_DIR.glob("run-*.json"), *B0_LOCAL_DIR.glob("blocked-*.json")]
+        if runs:
+            latest = max(runs, key=lambda path: path.stat().st_mtime)
+            return json.loads(latest.read_text(encoding="utf-8"))
+    return json.loads(B0_RESIDENT_PATH.read_text(encoding="utf-8"))
+
 
 def git_commit_for(*paths: Path) -> str:
     try:
@@ -523,7 +530,7 @@ def build_data() -> dict:
         "capabilities": capabilities,
         "b0Alicization": B0_ALICIZATION_PLAN,
         "b0Coverage": B0_COVERAGE,
-        "b0RunOverlay": B0_RUN_OVERLAY,
+        "b0RunOverlay": load_run_overlay(),
         "decisions": {**decisions, "capabilities": decision_capabilities},
         "featureClassification": {},
         "featurePublication": {},
