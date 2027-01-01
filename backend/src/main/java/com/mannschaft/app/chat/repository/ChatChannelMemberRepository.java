@@ -143,10 +143,6 @@ public interface ChatChannelMemberRepository extends JpaRepository<ChatChannelMe
         return result;
     }
 
-    /** commit後通知の候補IDだけを取り、全参加者エンティティのロードを避ける。 */
-    @Query("SELECT m.userId FROM ChatChannelMemberEntity m WHERE m.channelId = :channelId")
-    List<Long> findUserIdsByChannelId(@Param("channelId") Long channelId);
-
     /** マーカー行は明示切替の運用でのみ作る。無い間は旧writerとの互換を保つ。 */
     @Query(value = "SELECT id FROM chat_unread_cutover WHERE id = 1 FOR SHARE", nativeQuery = true)
     Optional<Long> findUnreadCutoverIdForShare();

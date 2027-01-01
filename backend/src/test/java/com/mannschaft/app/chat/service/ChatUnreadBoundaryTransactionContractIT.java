@@ -230,6 +230,7 @@ class ChatUnreadBoundaryTransactionContractIT extends AbstractMySqlIntegrationTe
         Long id = send();
         assertThat(unread()).isEqualTo(1);
         AtomicInteger delivered = new AtomicInteger();
+        AtomicInteger invalidated = new AtomicInteger();
         observedChannel = (AbstractMessageChannel) messaging.getMessageChannel();
         interceptor = new ChannelInterceptor() {
             @Override
@@ -238,6 +239,12 @@ class ChatUnreadBoundaryTransactionContractIT extends AbstractMySqlIntegrationTe
                 if (("/topic/channels/" + channelId).equals(destination)
                         || ("/topic/channels/" + channelId + "/events").equals(destination)) {
                     delivered.incrementAndGet();
+                }
+                if (com.mannschaft.app.websocket.relay.WebSocketRelayConstants.CHAT_UNREAD_INTENT.equals(destination)) {
+                    byte[] body = (byte[]) message.getPayload();
+                    if (channelId.toString().equals(new String(body, java.nio.charset.StandardCharsets.UTF_8))) {
+                        invalidated.incrementAndGet();
+                    }
                 }
                 return message;
             }
@@ -248,17 +255,22 @@ class ChatUnreadBoundaryTransactionContractIT extends AbstractMySqlIntegrationTe
             messages.deleteMessage(id, SENDER);
             em.flush();
             assertThat(delivered.get()).as("未コミットの配送").isZero();
+            assertThat(invalidated.get()).as("未コミットの未読intent").isZero();
             status.setRollbackOnly();
         });
         assertThat(unread()).isEqualTo(1);
         assertThat(delivered.get()).as("rollback後の配送").isZero();
+        assertThat(invalidated.get()).as("rollback後の未読intent").isZero();
         template.executeWithoutResult(status -> {
             messages.deleteMessage(id, SENDER);
             em.flush();
             assertThat(delivered.get()).as("確定前の配送").isZero();
+            assertThat(invalidated.get()).as("確定前の未読intent").isZero();
         });
         assertThat(unread()).isZero();
-        org.awaitility.Awaitility.await().untilAsserted(() ->
-                assertThat(delivered.get()).as("commit後の実配送").isPositive());
+        org.awaitility.Awaitility.await().untilAsserted(() -> {
+            assertThat(delivered.get()).as("commit後の本文配送").isEqualTo(1);
+            assertThat(invalidated.get()).as("購読者0でもcommit後に全ノードへ送る未読intent").isEqualTo(1);
+        });
     }
 }

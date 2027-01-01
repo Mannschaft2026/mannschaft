@@ -140,35 +140,42 @@ public class ChatChannelAccessGuard {
      * @return 閲覧できる利用者 ID
      */
     public Set<Long> filterStompViewers(long channelId, java.util.Collection<Long> userIds) {
+        return filterStompViewers(channelId, userIds, false);
+    }
+
+    /** 未読queue用。実購読者のうち参加行が現在もある人だけを、本文と同じACLへ通す。 */
+    public Set<Long> filterUnreadQueueViewers(long channelId, java.util.Collection<Long> userIds) {
+        return filterStompViewers(channelId, userIds, true);
+    }
+
+    private Set<Long> filterStompViewers(long channelId, java.util.Collection<Long> userIds, boolean requireRow) {
         Set<Long> distinct = new java.util.HashSet<>(userIds);
+        if (distinct.isEmpty()) return Set.of();
         ChatChannelEntity channel = channelRepository.findById(channelId)
                 .filter(c -> c.getDeletedAt() == null).orElse(null);
-        if (channel == null || distinct.isEmpty()) {
-            return Set.of();
+        if (channel == null) return Set.of();
+        boolean membershipGated = tournamentScopeOf(channel) == null && channel.getChannelType().isMembershipGated();
+        if (membershipGated || requireRow) {
+            List<Long> ids = distinct.stream().filter(Objects::nonNull).toList();
+            if (ids.isEmpty()) return Set.of();
+            distinct = memberRepository.findByChannelIdAndUserIdIn(channel.getId(), ids).stream()
+                    .map(ChatChannelMemberEntity::getUserId)
+                    .collect(java.util.stream.Collectors.toSet());
         }
-        if (tournamentScopeOf(channel) != null || !channel.getChannelType().isMembershipGated()) {
+        if (distinct.isEmpty()) return Set.of();
+        if (!membershipGated) {
             Set<Long> permitted = new java.util.HashSet<>();
             for (Long userId : distinct) {
-                if (canViewChannel(channel, userId)) {
-                    permitted.add(userId);
-                }
+                if (canViewChannel(channel, userId)) permitted.add(userId);
             }
             return permitted;
         }
-        List<Long> ids = distinct.stream().filter(Objects::nonNull).toList();
-        if (ids.isEmpty()) {
-            return Set.of();
-        }
-        Set<Long> withRow = memberRepository.findByChannelIdAndUserIdIn(channel.getId(), ids).stream()
-                .map(ChatChannelMemberEntity::getUserId)
-                .collect(java.util.stream.Collectors.toSet());
-        // 利用者を渡さない上限判定は「非公開チームか」だけを問う（teams の主キーの問い合わせ 1 本）
-        if (withRow.isEmpty() || channel.getTeamId() == null
+        if (channel.getTeamId() == null
                 || !scopeContentAccessGate.isBeyondTeamContentCap(null, channel.getTeamId(), "TEAM")) {
-            return withRow;
+            return distinct;
         }
-        Set<Long> accessible = scopeContentAccessGate.filterAccessibleUserIdsInTeam(channel.getTeamId(), withRow);
-        return withRow.stream().filter(accessible::contains).collect(java.util.stream.Collectors.toSet());
+        Set<Long> accessible = scopeContentAccessGate.filterAccessibleUserIdsInTeam(channel.getTeamId(), distinct);
+        return distinct.stream().filter(accessible::contains).collect(java.util.stream.Collectors.toSet());
     }
 
     /**

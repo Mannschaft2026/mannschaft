@@ -19,14 +19,17 @@ public class ChatUnreadNotificationListener {
     private final SimpMessagingTemplate messagingTemplate;
     private final TransactionTemplate outsideTransaction;
     private final ChatMessagePublisher messagePublisher;
+    private final ChatUnreadLocalDelivery localDelivery;
 
     public ChatUnreadNotificationListener(ChatChannelMemberRepository memberRepository,
             ChatChannelAccessGuard accessGuard, SimpMessagingTemplate messagingTemplate,
-            PlatformTransactionManager transactionManager, ChatMessagePublisher messagePublisher) {
+            PlatformTransactionManager transactionManager, ChatMessagePublisher messagePublisher,
+            ChatUnreadLocalDelivery localDelivery) {
         this.memberRepository = memberRepository;
         this.accessGuard = accessGuard;
         this.messagingTemplate = messagingTemplate;
         this.messagePublisher = messagePublisher;
+        this.localDelivery = localDelivery;
         outsideTransaction = new TransactionTemplate(transactionManager);
         outsideTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_NOT_SUPPORTED);
     }
@@ -42,11 +45,19 @@ public class ChatUnreadNotificationListener {
     @TransactionalEventListener
     public void onUnreadInvalidated(ChatUnreadInvalidatedEvent event) {
         outsideTransaction.executeWithoutResult(status -> {
-            var candidates = event.userId() == null ? memberRepository.findUserIdsByChannelId(event.channelId())
-                    : java.util.List.of(event.userId());
-            for (Long userId : accessGuard.filterStompViewers(event.channelId(), candidates)) {
-                messagingTemplate.convertAndSendToUser(userId.toString(), "/queue/chat-unread", Map.of());
+            if (event.userId() != null) {
+                // 個人の既読は本人にだけ送る。操作のタイミングをchannel全体へ中継しない。
+                if (memberRepository.existsByChannelIdAndUserId(event.channelId(), event.userId())) {
+                    for (Long userId : accessGuard.filterStompViewers(event.channelId(), java.util.List.of(event.userId()))) {
+                        messagingTemplate.convertAndSendToUser(userId.toString(), "/queue/chat-unread", Map.of());
+                    }
+                }
+                return;
             }
+            // clientは購読できない内部宛先。既存BROADCAST relayで定数サイズのchannelIdだけを全ノードへ運ぶ。
+            messagingTemplate.convertAndSend(
+                    com.mannschaft.app.websocket.relay.WebSocketRelayConstants.CHAT_UNREAD_INTENT, event.channelId());
+            localDelivery.deliver(event.channelId());
         });
     }
 }
