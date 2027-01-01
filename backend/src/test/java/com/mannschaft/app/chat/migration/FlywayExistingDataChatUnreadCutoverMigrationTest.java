@@ -91,6 +91,7 @@ class FlywayExistingDataChatUnreadCutoverMigrationTest {
             assertActiveWriterFence(statement);
             rejected(statement, "INSERT INTO chat_unread_cutover(id,legacy_message_id_limit) VALUES(2,999999)", "HY000");
             rejected(statement, "INSERT INTO chat_unread_cutover(id,legacy_message_id_limit) VALUES(1,999999)", "23000");
+            assertCutoverBoundaryImmutable(statement);
         }
 
         assertThat(latest.migrate().migrationsExecuted).as("有効化後の再適用も副作用なし").isZero();
@@ -102,6 +103,7 @@ class FlywayExistingDataChatUnreadCutoverMigrationTest {
             assertThat(number(statement, "SELECT unread_count FROM chat_channel_members WHERE id=980001"))
                     .as("旧上限は最初の既読後も凍結").isEqualTo(5);
             assertActiveWriterFence(statement);
+            assertCutoverBoundaryImmutable(statement);
         }
     }
 
@@ -150,6 +152,21 @@ class FlywayExistingDataChatUnreadCutoverMigrationTest {
         statement.executeUpdate("UPDATE chat_channel_members SET is_muted=TRUE WHERE id=980001");
         assertThat(number(statement, "SELECT last_read_sequence FROM chat_channel_members WHERE id=980001"))
                 .as("新版の既読と設定更新は凍結カウンターを書き換えず許可").isEqualTo(7);
+    }
+
+    private static void assertCutoverBoundaryImmutable(Statement statement) throws SQLException {
+        rejected(statement, "UPDATE chat_unread_cutover SET legacy_message_id_limit=999999 WHERE id=1", "45000");
+        rejected(statement, "DELETE FROM chat_unread_cutover WHERE id=1", "45000");
+        rejected(statement, "INSERT INTO chat_unread_cutover(id,legacy_message_id_limit) VALUES(1,999999) "
+                + "ON DUPLICATE KEY UPDATE legacy_message_id_limit=VALUES(legacy_message_id_limit)", "45000");
+        // JDBC の affected-rows 設定によって0/1が変わるため、成功と最終値で冪等性を検査する。
+        statement.executeUpdate("UPDATE chat_unread_cutover SET legacy_message_id_limit=980001 WHERE id=1");
+        statement.executeUpdate("INSERT INTO chat_unread_cutover(id,legacy_message_id_limit) VALUES(1,980001) "
+                + "ON DUPLICATE KEY UPDATE legacy_message_id_limit=VALUES(legacy_message_id_limit)");
+        assertThat(number(statement, "SELECT COUNT(*) FROM chat_unread_cutover"))
+                .as("削除で切替を無効化できず、同じ境界の再実行は1行を維持").isEqualTo(1);
+        assertThat(number(statement, "SELECT legacy_message_id_limit FROM chat_unread_cutover WHERE id=1"))
+                .as("上限差し替え・削除・異なる上限のupsertを拒否し、同じ上限は許可").isEqualTo(980001);
     }
 
     private static void assertColumn(Statement statement, String table, String column, String nullable, String defaultValue)
