@@ -321,7 +321,7 @@ const isScopeAdmin = computed(
 - スコープの割当を実際に持つ者は、SYSTEM_ADMIN かどうかに関係なく、その割当の権限で判定する。
 - 固定するテスト: `IncidentScopeContractIT`（`SystemAdminIsOutsider`）・`IncidentAccessGuardTest`。番人 `SysAdminBypassGuardTest` の基準線から 3 行を削った。
 
-**チャットへの適用（CMP-261227-2127）**: チャット（F04.2）の閲覧・存在秘匿の経路から SYSTEM_ADMIN の素通しを撤去した。チャンネルにもスコープにも属さない SYSTEM_ADMIN は、DM・非公開／公開チャンネル・イベントチャットの詳細・本文・検索・スレッド・投稿・自己参加・メンバー追加／除外／ロール変更で、部外者と同一の応答になる（`ChatChannelAccessGuard`・`EventScopeAccessGuard#isEventScopeMember`。非公開チームの親チーム上限も SYSTEM_ADMIN を免除しない）。固定するテストは `ChatExistenceConcealmentContractIT`。**未撤去（別課題）**: 許可型の 3 つ、モデレーション削除（`canModerateMessages`）・チャンネル管理（`requireChannelAdminAccess`。更新・削除・アーカイブ・グループ変換）・問い合わせ設定（`requireInquiryChannelAdmin`）は、SYSTEM_ADMIN を引き続き許可する。
+**チャットへの適用（CMP-261227-2127）**: チャット（F04.2）の閲覧・存在秘匿の経路から SYSTEM_ADMIN の素通しを撤去した。チャンネルにもスコープにも属さない SYSTEM_ADMIN は、DM・非公開／公開チャンネル・イベントチャットの詳細・本文・検索・スレッド・投稿・自己参加・メンバー追加／除外／ロール変更で、部外者と同一の応答になる（`ChatChannelAccessGuard`・`EventScopeAccessGuard#isEventScopeMember`。非公開チームの親チーム上限も SYSTEM_ADMIN を免除しない）。固定するテストは `ChatExistenceConcealmentContractIT`。**許可型の 3 つも撤去済み（CMP-261229-2358）**: モデレーション削除（`canModerateMessages`）・チャンネル管理（`requireChannelAdminAccess`。更新・削除・アーカイブ・グループ変換）・問い合わせ設定（`requireInquiryChannelAdmin`）は SYSTEM_ADMIN かどうかを見ない。所属の無い SYSTEM_ADMIN は部外者と同一の 404（`CHAT_001` / `CHAT_002`）で、拒否は書き込み tx より前なので DB・通知・監査ログは動かない。運営がチャットの投稿を消す専用の経路は設けていない。番人 SysAdminBypassGuardTest の基準線からチャットの 3 行を外した。
 
 **CMP-260930-0233 への適用**: 駐車場情報もこの方針に従い、SYSTEM_ADMIN 単独で全組織を閲覧する経路は認めない。この仕様判断は決着したが、実装・検証・戦役完了を意味しない。
 
@@ -691,6 +691,7 @@ tournament ドメインに `TournamentContactAccessService` を新設し、read�
 
 | 日付 | 変更 |
 |---|---|
+| 2027-01-01 | §3.6「チャットへの適用」の未撤去（別課題）を撤去済みに改めた（CMP-261229-2358）。チャットのモデレーション削除・チャンネル管理・問い合わせ設定も、所属の無い SYSTEM_ADMIN は部外者と同一の 404 |
 | 2026-12-29 | §3.7 のフィードバックを更新（CMP-261228-0549）。非公開チームの在籍の無い元管理者を部外者と同じ扱いにし、サポート閲覧中は `GET /feedbacks/me` を断る |
 | 2026-12-25 | §3.6.1 を新設（CMP-261225-1332、マスター裁定「規則 B」）。副管理者は ADMIN と自分以外の副管理者を除名・降格できない（403 `ROLE_022`）。チーム・組織共通で `RoleService` の 1 か所で判定し、従来の ADMIN の降格の拒否（`COMMON_002`）も `ROLE_022` にそろえた。誰が誰を除名・降格・ブロックできるかの表と判定の順を記載。 |
 | 2026-12-25 | §3.6 に「インシデントへの適用」を追記（CMP-261225-1240）。インシデントの一覧・詳細・コメントと、カテゴリ・保守予定の一覧から SYSTEM_ADMIN の素通しを撤去し、部外者と同一の応答にした。 |

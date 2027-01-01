@@ -139,7 +139,7 @@ public class ChatChannelFacade {
                 channelService.inviteToZimmer(channelId, callerId, request), callerId, participantNames);
     }
 
-    /** F10.7: 問い合わせチャンネル設定を更新する（当該チームの ADMIN / DEPUTY_ADMIN、または SYSTEM_ADMIN）。 */
+    /** F10.7: 問い合わせチャンネル設定を更新する（当該チームの ADMIN、または MANAGE_CHAT を持つ DEPUTY_ADMIN）。 */
     public ChannelResponse updateInquiryChannel(Long channelId, UpdateInquiryChannelRequest request, Long userId) {
         ChatChannelEntity channel = channelService.findChannelOrThrow(channelId);
         ChatChannelMutationScope.Snapshot snapshot = channelLifecycleAccess.capture(channel);

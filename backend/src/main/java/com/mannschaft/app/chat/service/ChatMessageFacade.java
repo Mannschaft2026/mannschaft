@@ -90,7 +90,7 @@ public class ChatMessageFacade {
 
     /**
      * メッセージを削除する（F04.2 §5: 投稿者本人 / チャンネル OWNER・ADMIN /
-     * スコープ ADMIN / SYSTEM_ADMIN、または MANAGE_CHAT を明示付与された DEPUTY_ADMIN。
+     * スコープ ADMIN、または MANAGE_CHAT を明示付与された DEPUTY_ADMIN。所属の無い SYSTEM_ADMIN は部外者と同一の 404）。
      */
     public void deleteMessage(Long messageId, Long userId) {
         ChatMessageEntity message = messageService.findMessageOrThrow(messageId);

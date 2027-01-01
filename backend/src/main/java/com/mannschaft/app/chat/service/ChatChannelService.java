@@ -766,8 +766,8 @@ public class ChatChannelService {
      * </ul>
      *
      * <p><b>認可の真の強制点</b>: コントローラーの {@code @PreAuthorize("hasRole('ADMIN')")} は
-     * per-scope 判定にならないため、per-scope 認可（当該チャンネルが属するチームの ADMIN/DEPUTY_ADMIN、
-     * または SYSTEM_ADMIN）を {@link ChatChannelFacade#updateInquiryChannel}
+     * per-scope 判定にならないため、per-scope 認可（当該チャンネルが属するチームの ADMIN、
+     * または MANAGE_CHAT を持つ DEPUTY_ADMIN）を {@link ChatChannelFacade#updateInquiryChannel}
      * （{@link ChatChannelAccessGuard#requireInquiryChannelAdmin}）が強制する。本メソッドは認可を持たない tx 本体である。</p>
      *
      * @param channelId チャンネルID
@@ -777,7 +777,7 @@ public class ChatChannelService {
      */
     @Transactional
     public ChannelResponse updateInquiryChannel(Long channelId, UpdateInquiryChannelRequest request, Long userId) {
-        // per-scope 認可（SYSTEM_ADMIN またはそのチャンネルのチーム ADMIN/DEPUTY_ADMIN）は
+        // per-scope 認可（そのチャンネルのチーム ADMIN、または MANAGE_CHAT を持つ DEPUTY_ADMIN）は
         // ChatChannelFacade#updateInquiryChannel がトランザクションの外で済ませる（CMP-261105-1507）。
         ChatChannelEntity channel = findChannelOrThrow(channelId);
 
