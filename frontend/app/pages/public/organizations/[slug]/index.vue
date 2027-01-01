@@ -436,20 +436,7 @@ const activeTab = ref('posts')
             </p>
 
             <div v-else class="flex flex-col gap-4">
-              <div
-                v-for="event in events"
-                :key="event.id"
-                data-testid="public-event-item"
-                class="rounded-lg border border-surface-200 p-4 dark:border-surface-700"
-              >
-                <h3 class="mb-1 text-base font-semibold">{{ event.title }}</h3>
-                <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-surface-500">
-                  <span>{{ formatNumericLocalDate(event.startDate, locale) }}</span>
-                  <span v-if="event.endDate">〜 {{ formatNumericLocalDate(event.endDate, locale) }}</span>
-                  <span v-if="event.location">{{ event.location }}</span>
-                </div>
-                <p v-if="event.description" class="mt-2 text-sm">{{ event.description }}</p>
-              </div>
+              <PublicEventCard v-for="event in events" :key="event.id" :event="event" />
             </div>
 
             <nav v-if="eventsTotalPages > 1" class="flex items-center justify-between pt-2" aria-label="events-pagination">

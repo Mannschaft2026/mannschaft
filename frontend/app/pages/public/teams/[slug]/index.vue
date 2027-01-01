@@ -111,11 +111,11 @@ async function goTimelinePage(next: number) {
   await refreshTimeline()
 }
 
-// F19.1 Phase 7: イベント一覧（チームは timelinePostsPublic が true の場合にイベントも表示）
+// F19.1 Phase 7: イベント一覧（publicEventsEnabled = true の場合のみ表示）
 const eventCurrentPage = ref(0)
 const { data: eventsPage, refresh: refreshEvents } = await useAsyncData<SpringPage<PublicEventResponse>>(
   `public-team-${teamSlug}-events`,
-  () => extendedOpen.value && team.value?.timelinePostsPublic
+  () => extendedOpen.value && team.value?.publicEventsEnabled
     ? fetchPublicTeamEvents(teamSlug, eventCurrentPage.value, pageSize)
     : Promise.resolve({ content: [], totalElements: 0, totalPages: 0, number: 0, size: pageSize, first: true, last: true, empty: true, numberOfElements: 0 }),
   { watch: [eventCurrentPage, extendedOpen] },
@@ -298,7 +298,7 @@ const activeTab = ref('posts')
       <TabList>
         <Tab value="posts">{{ t('public.tabs.posts') }}</Tab>
         <Tab v-if="team.timelinePostsPublic" value="timeline">{{ t('public.tabs.timeline') }}</Tab>
-        <Tab v-if="extendedOpen && team.timelinePostsPublic" value="events">{{ t('public.tabs.events') }}</Tab>
+        <Tab v-if="extendedOpen && team.publicEventsEnabled" value="events">{{ t('public.tabs.events') }}</Tab>
         <Tab value="activities">{{ t('public.tabs.activities') }}</Tab>
       </TabList>
       <TabPanels>
@@ -415,8 +415,8 @@ const activeTab = ref('posts')
           </section>
         </TabPanel>
 
-        <!-- F19.1 Phase 7: イベントタブ（timelinePostsPublic = true の場合のみ表示） -->
-        <TabPanel v-if="extendedOpen && team.timelinePostsPublic" value="events">
+        <!-- F19.1 Phase 7: イベントタブ（publicEventsEnabled = true の場合のみ表示） -->
+        <TabPanel v-if="extendedOpen && team.publicEventsEnabled" value="events">
           <section
             data-testid="public-events-section"
             aria-labelledby="public-events-heading"
@@ -436,20 +436,7 @@ const activeTab = ref('posts')
             </p>
 
             <div v-else class="flex flex-col gap-4">
-              <div
-                v-for="event in events"
-                :key="event.id"
-                data-testid="public-event-item"
-                class="rounded-lg border border-surface-200 p-4 dark:border-surface-700"
-              >
-                <h3 class="mb-1 text-base font-semibold">{{ event.title }}</h3>
-                <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-surface-500">
-                  <span>{{ formatNumericLocalDate(event.startDate, locale) }}</span>
-                  <span v-if="event.endDate">〜 {{ formatNumericLocalDate(event.endDate, locale) }}</span>
-                  <span v-if="event.location">{{ event.location }}</span>
-                </div>
-                <p v-if="event.description" class="mt-2 text-sm">{{ event.description }}</p>
-              </div>
+              <PublicEventCard v-for="event in events" :key="event.id" :event="event" />
             </div>
 
             <nav v-if="eventsTotalPages > 1" class="flex items-center justify-between pt-2" aria-label="events-pagination">

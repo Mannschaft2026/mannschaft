@@ -11,6 +11,7 @@
  *
  * 設計書: docs/features/F19.1_public_pages_identity_disclosure.md §6.3
  */
+import type { components } from '~/types/generated'
 
 /** Spring の {@code Page<T>} 形式レスポンス（Phase 1 ではページング方式採用）。 */
 export interface SpringPage<T> {
@@ -60,6 +61,8 @@ export interface PublicTeamResponse {
   mapEmbedUrl: string | null
   /** F19.1 Phase 7: タイムライン投稿の公開設定 */
   timelinePostsPublic: boolean
+  /** F19.1 Phase 7: イベントの公開設定 */
+  publicEventsEnabled: boolean
 }
 
 /** F19.1 公開組織ページ用の抑制版レスポンス。 */
@@ -107,16 +110,7 @@ export interface PublicTimelinePostResponse {
  * エンドポイント: GET /api/v1/public/teams/{teamId}/events
  *                GET /api/v1/public/organizations/{orgId}/events
  */
-export interface PublicEventResponse {
-  id: string
-  title: string
-  startDate: string
-  endDate: string | null
-  location: string | null
-  description: string | null
-  visibility: string
-  createdAt: string
-}
+export type PublicEventResponse = components['schemas']['PublicEventResponse']
 
 /**
  * F19.1 Phase 7: 管理者用 公開設定更新リクエスト。
