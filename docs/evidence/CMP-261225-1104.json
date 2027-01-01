@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261225-1104",
+  "scope": "app",
+  "implementation": {
+    "pr": 6350,
+    "sha": "146b18d3250988c34a09326a037d0042eaf86f39"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "統計の遅れによる一括承認の待機先のずれを、待機延長・再試行・スキップなしで解消する",
+      "tests": [
+        {
+          "name": "SupporterApprovalRaceIT AC-1128-19b TEAM 一括=true と実装後2回のマージキューでの経過観察",
+          "evidence": "docs/evidence/CMP-261225-1104-review.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51792151253
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1104-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1538-real-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1538-real-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "users の古い統計で承認側が管理者の行で待ち、対象者の待機を確認できない",
+      "test": "SupporterApprovalRaceIT AC-1128-19b TEAM 一括=true",
+      "redEvidence": "docs/evidence/CMP-261225-1104-review.md",
+      "greenEvidence": "docs/evidence/CMP-261225-1104-review.md"
+    }
+  ]
+}

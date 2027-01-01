@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261004-1817",
+  "scope": "app",
+  "implementation": {
+    "pr": 6897,
+    "sha": "8c74830e9d339e002fd208a27cfa47373de6f91c"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "募集詳細とキャンセル料試算の認可をトランザクション外のファサードに移し、横断番人の除外から通常登録へ移す",
+      "tests": [
+        { "name": "認可とトランザクションの横断番人", "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AuthzTxFacadeRegistryArchTest.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "既存の閲覧判定、状態・スコープの応答、キャンセル料試算を維持する",
+      "tests": [
+        { "name": "固定 main の実機と実API", "evidence": "docs/evidence/CMP-261004-1817/acceptance.md" },
+        { "name": "募集の読み取り認可と再認可", "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/service/RecruitmentListingFacadeTest.java" }
+      ]
+    }
+  ],
+  "ci": [{ "runId": 53025929652 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "docs/evidence/CMP-261004-1817/acceptance.md" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261004-1817/acceptance.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261004-1817/exploration.md" }
+  },
+  "regressions": []
+}

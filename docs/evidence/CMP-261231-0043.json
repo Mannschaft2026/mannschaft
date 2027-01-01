@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261231-0043",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 6950,
+    "sha": "d2111f1a2dbf6de6790db5249d04bcee2ab71b75"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "例外の欄 implementation.masterApprovedCheckWaivers の形と照合（check run・失敗 run・修正 PR・修正コミットの祖先関係・修正後 main の run・裁可日）が機械的に行われ、1つでも合わなければ不合格になる。",
+      "tests": [
+        { "name": "MA-1〜MA-7（実例 #4957 の正の例、形・check run・失敗 run・修正PRと修正コミット・修正後 main の run・裁可日の不一致で不合格）", "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/d2111f1a2dbf6de6790db5249d04bcee2ab71b75/scripts/completion-evidence.test.mjs" },
+        { "name": "MA-12〜MA-14・MA-16（実装の merge commit を含む main の緑、修正前の main の故障、比較の向き、壊れた比較応答で不合格）", "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/d2111f1a2dbf6de6790db5249d04bcee2ab71b75/scripts/completion-evidence.test.mjs" },
+        { "name": "マスター裁可の例外は失敗run・修正PR・比較・mainのsuccess runまで照合してから外す（CMP-261126-2156）", "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/d2111f1a2dbf6de6790db5249d04bcee2ab71b75/scripts/implementation-evidence.test.mjs" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "列挙しない失敗は判定に残り、申告とゲートの照合結果が一致しなければ waived-master-approved を受け付けない。",
+      "tests": [
+        { "name": "MA-8（外せるのは列挙した check run だけ）・MA-9（申告と照合結果の一致）・MA-10（申告があるときだけ API で取得して照合結果を渡す）", "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/d2111f1a2dbf6de6790db5249d04bcee2ab71b75/scripts/completion-evidence.test.mjs" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "正本 docs/development/completion-evidence.md に使ってよい場面・書き方・照合内容・比較応答の扱いを明記する。",
+      "tests": [
+        { "name": "MA-11・MA-15・MA-17（正本の記載の検査）", "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/d2111f1a2dbf6de6790db5249d04bcee2ab71b75/docs/development/completion-evidence.md" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "red→green の試験を先行させる。",
+      "tests": [
+        { "name": "red ecd6252f13 → green bbd5314e4a", "evidence": "https://github.com/Mannschaft2026/mannschaft/commit/bbd5314e4a2359d6517836181566b44495a65f01" },
+        { "name": "red 120150e9da → green 13511526f6（検分1回目の指摘）", "evidence": "https://github.com/Mannschaft2026/mannschaft/commit/13511526f626440aa9a232f27e5e1132db7ce896" },
+        { "name": "red e66df3ddcf → green d2111f1a2d（検分2回目の指摘）", "evidence": "https://github.com/Mannschaft2026/mannschaft/commit/d2111f1a2dbf6de6790db5249d04bcee2ab71b75" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "実装 PR #6950 が main に入り（2026-12-31T14:56:43Z）、CMP-261126-2156 の完了 PR #6919 でこの欄が使われて Task-List PR Gate が通る。#6919 の head 0f66274b6a の Task-List PR Gate は 2026-12-31T15:09:09Z に success（前回 11:35:20Z は #6950 の main 入り前で failure）、#6919 は 2026-12-31T20:53:26Z に main 入り。",
+      "tests": [
+        { "name": "#6919 の Task-List PR Gate の run（success）", "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52987681335" },
+        { "name": "#6919 で main に入った masterApprovedCheckWaivers の申告", "evidence": "docs/evidence/CMP-261126-2156.json" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 52788118519 },
+    { "runId": 52788118483 },
+    { "runId": 52788118396 },
+    { "runId": 52788118462 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6950"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "変更は scripts/・.github/workflows/・docs/ だけの完了証拠ゲートの変更で、画面・API の挙動を変えない。実運用での動作は、#6919 の Task-List PR Gate（GitHub Actions 上の実行）がこの欄を照合して success になったことで確かめた。"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "利用者が操作する画面・導線の変更がなく、住民が探索する対象が無い。"
+    }
+  },
+  "regressions": []
+}
