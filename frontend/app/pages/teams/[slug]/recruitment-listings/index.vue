@@ -58,10 +58,10 @@ onGateOk(() => {
     </div>
 
     <nav v-if="canManageScope" :aria-label="t('recruitment.management.manage')" class="mb-4 flex flex-wrap gap-x-4 gap-y-1">
-      <NuxtLink :to="`/teams/${teamSlug}/recruitment-templates`" class="inline-flex min-h-11 items-center text-primary hover:underline">
+      <NuxtLink :to="`/teams/${teamSlug}/recruitment-templates`" data-testid="recruitment-nav-templates" class="inline-flex min-h-11 items-center text-primary hover:underline">
         {{ t('recruitment.management.templates') }}
       </NuxtLink>
-      <NuxtLink :to="`/teams/${teamSlug}/cancellation-policies`" class="inline-flex min-h-11 items-center text-primary hover:underline">
+      <NuxtLink :to="`/teams/${teamSlug}/cancellation-policies`" data-testid="recruitment-nav-policies" class="inline-flex min-h-11 items-center text-primary hover:underline">
         {{ t('recruitment.management.policies') }}
       </NuxtLink>
     </nav>

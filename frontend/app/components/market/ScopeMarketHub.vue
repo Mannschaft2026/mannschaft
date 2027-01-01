@@ -137,6 +137,7 @@ watch(
           :label="t('market.management.openMatching')"
           icon="pi pi-arrow-down"
           :disabled="!isAdminOrDeputy || listings.length === 0"
+          data-testid="market-open-matching"
           @click="selectedListingId = listings[0]?.id ?? null"
         />
       </section>
@@ -163,6 +164,7 @@ watch(
               icon="pi pi-users"
               size="small"
               :disabled="!isAdminOrDeputy"
+              :data-testid="`market-listing-participants-${listing.id}`"
               @click="selectForMatching(listing.id)"
             />
             <Button

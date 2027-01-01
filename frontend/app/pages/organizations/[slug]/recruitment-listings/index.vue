@@ -50,7 +50,7 @@ onMounted(() => {
     </div>
 
     <nav v-if="canManageScope" :aria-label="t('recruitment.management.manage')" class="mb-4 flex flex-wrap gap-x-4 gap-y-1">
-      <NuxtLink :to="`/organizations/${orgSlug}/recruitment-templates`" class="inline-flex min-h-11 items-center text-primary hover:underline">
+      <NuxtLink :to="`/organizations/${orgSlug}/recruitment-templates`" data-testid="recruitment-nav-templates" class="inline-flex min-h-11 items-center text-primary hover:underline">
         {{ t('recruitment.management.templates') }}
       </NuxtLink>
     </nav>
