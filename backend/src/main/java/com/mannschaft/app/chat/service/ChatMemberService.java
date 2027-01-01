@@ -311,9 +311,9 @@ public class ChatMemberService {
         ChatChannelMemberEntity member = findMemberOrThrow(channelId, userId);
         Long sequence = channelService.initialUnreadBoundary(channelId);
         if (sequence == null) {
-            memberRepository.markLegacyRead(channelId, userId, java.time.LocalDateTime.now());
+            memberRepository.markLegacyRead(channelId, userId);
         } else {
-            memberRepository.markSequenceRead(channelId, userId, sequence, java.time.LocalDateTime.now());
+            memberRepository.markSequenceRead(channelId, userId, sequence);
         }
         eventPublisher.publishUnreadInvalidated(channelId, userId);
     }

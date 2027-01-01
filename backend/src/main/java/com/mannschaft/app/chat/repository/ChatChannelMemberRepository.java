@@ -153,19 +153,18 @@ public interface ChatChannelMemberRepository extends JpaRepository<ChatChannelMe
 
     /** 旧動作でも限定UPDATEにし、bulk送信後に古いmanaged状態から0更新が省かれないようにする。 */
     @Modifying(flushAutomatically = true)
-    @Query(value = "UPDATE chat_channel_members SET unread_count = 0, last_read_at = :readAt "
+    @Query(value = "UPDATE chat_channel_members SET unread_count = 0, last_read_at = UTC_TIMESTAMP() "
             + "WHERE channel_id = :channelId AND user_id = :userId "
             + "AND NOT EXISTS (SELECT 1 FROM chat_unread_cutover WHERE id = 1)", nativeQuery = true)
-    int markLegacyRead(@Param("channelId") Long channelId, @Param("userId") Long userId,
-                       @Param("readAt") java.time.LocalDateTime readAt);
+    int markLegacyRead(@Param("channelId") Long channelId, @Param("userId") Long userId);
 
     /** チャンネル行のロック下で既読境界を前進させ、旧分は終了する。旧上限値は変更しない。 */
     @Modifying(flushAutomatically = true)
     @Query(value = "UPDATE chat_channel_members SET last_read_sequence = "
-            + "GREATEST(COALESCE(last_read_sequence, 0), :sequence), last_read_at = :readAt "
+            + "GREATEST(COALESCE(last_read_sequence, 0), :sequence), last_read_at = UTC_TIMESTAMP() "
             + "WHERE channel_id = :channelId AND user_id = :userId", nativeQuery = true)
     int markSequenceRead(@Param("channelId") Long channelId, @Param("userId") Long userId,
-                         @Param("sequence") long sequence, @Param("readAt") java.time.LocalDateTime readAt);
+                         @Param("sequence") long sequence);
 
     /**
      * チャンネル内の「送信者以外」全メンバーの {@code unread_count} を一括インクリメントする

@@ -241,6 +241,21 @@ class ChatUnreadBoundaryTransactionContractIT extends AbstractMySqlIntegrationTe
                         .isEqualTo(com.mannschaft.app.chat.ChatErrorCode.CHANNEL_NOT_FOUND));
     }
 
+    @Test
+    @DisplayName("切替後の既読時刻はDBのUTC時刻を使う")
+    void 既読時刻はDBのUTC時刻で保存する() {
+        join();
+        send();
+        java.time.LocalDateTime before = jdbc.queryForObject("SELECT UTC_TIMESTAMP()", java.time.LocalDateTime.class);
+        tx(() -> { members.markAsRead(channelId, READER); return null; });
+        java.time.LocalDateTime after = jdbc.queryForObject("SELECT UTC_TIMESTAMP()", java.time.LocalDateTime.class);
+        java.time.LocalDateTime actual = jdbc.queryForObject(
+                "SELECT last_read_at FROM chat_channel_members WHERE channel_id = ? AND user_id = ?",
+                java.time.LocalDateTime.class, channelId, READER);
+        assertThat(actual).isBetween(before, after);
+        assertThat(unread()).isZero();
+    }
+
     private void awaitStart(java.util.concurrent.CountDownLatch start) {
         try {
             if (!start.await(30, java.util.concurrent.TimeUnit.SECONDS)) {

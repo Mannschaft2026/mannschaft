@@ -377,7 +377,7 @@ class ChatMemberServiceTest {
             chatMemberService.markAsRead(CHANNEL_ID, USER_ID);
 
             // then
-            verify(memberRepository).markLegacyRead(eq(CHANNEL_ID), eq(USER_ID), any());
+            verify(memberRepository).markLegacyRead(CHANNEL_ID, USER_ID);
             verify(eventPublisher).publishUnreadInvalidated(CHANNEL_ID, USER_ID);
         }
 
@@ -390,8 +390,8 @@ class ChatMemberServiceTest {
 
             chatMemberService.markAsRead(CHANNEL_ID, USER_ID);
 
-            verify(memberRepository).markSequenceRead(eq(CHANNEL_ID), eq(USER_ID), eq(7L), any());
-            verify(memberRepository, never()).markLegacyRead(any(), any(), any());
+            verify(memberRepository).markSequenceRead(CHANNEL_ID, USER_ID, 7L);
+            verify(memberRepository, never()).markLegacyRead(any(), any());
             verify(eventPublisher).publishUnreadInvalidated(CHANNEL_ID, USER_ID);
         }
     }

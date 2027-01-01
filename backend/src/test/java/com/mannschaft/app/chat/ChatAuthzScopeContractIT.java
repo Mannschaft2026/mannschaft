@@ -1124,6 +1124,7 @@ class ChatAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM chat_unread_cutover WHERE id = 1", Integer.class)).isZero();
             jdbc.update("UPDATE chat_channel_members SET unread_count = 3 WHERE channel_id = ? AND user_id = ?",
                     teamChannelId, ownerId);
+            java.time.LocalDateTime before = jdbc.queryForObject("SELECT UTC_TIMESTAMP()", java.time.LocalDateTime.class);
             setAuth(memberId);
             mockMvc.perform(post("/api/v1/chat/channels/{channelId}/read", teamChannelId))
                     .andExpect(status().isNoContent());
@@ -1134,8 +1135,10 @@ class ChatAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                     Integer.class, teamChannelId, ownerId)).isEqualTo(3);
             // native既読UPDATE後の契約は、準備時の管理行ではなくDBから読み直して検証する。
             em.clear();
-            assertThat(memberRepository.findByChannelIdAndUserId(teamChannelId, memberId)
-                    .orElseThrow().getUnreadCount()).isZero();
+            ChatChannelMemberEntity refreshed = memberRepository.findByChannelIdAndUserId(teamChannelId, memberId).orElseThrow();
+            assertThat(refreshed.getUnreadCount()).isZero();
+            java.time.LocalDateTime after = jdbc.queryForObject("SELECT UTC_TIMESTAMP()", java.time.LocalDateTime.class);
+            assertThat(refreshed.getLastReadAt()).isBetween(before, after);
         }
     }
 
