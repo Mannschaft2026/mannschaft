@@ -1,0 +1,71 @@
+{
+  "sha": "5dfb1fd5c8d05c6d1bf8ef2a9f691d34f5e99548",
+  "cases": [
+    {
+      "label": "個人下書き作成",
+      "path": "/me/market/listings",
+      "status": 201
+    },
+    {
+      "label": "本人の個人下書き",
+      "path": "/recruitment-listings/5",
+      "status": 200
+    },
+    {
+      "label": "他者の個人下書き",
+      "path": "/recruitment-listings/5",
+      "status": 404,
+      "code": "RECRUITMENT_001"
+    },
+    {
+      "label": "本人の個人下書き",
+      "path": "/recruitment-listings/5/cancellation-fee-estimate",
+      "status": 200
+    },
+    {
+      "label": "他者の個人下書き",
+      "path": "/recruitment-listings/5/cancellation-fee-estimate",
+      "status": 404,
+      "code": "RECRUITMENT_001"
+    },
+    {
+      "label": "個人募集公開",
+      "path": "/me/market/listings/5/publish",
+      "status": 200
+    },
+    {
+      "label": "公開個人募集は汎用経路の対象外",
+      "path": "/recruitment-listings/5",
+      "status": 404,
+      "code": "RECRUITMENT_001"
+    },
+    {
+      "label": "公開個人募集は汎用経路の対象外・第三者",
+      "path": "/recruitment-listings/5",
+      "status": 404,
+      "code": "RECRUITMENT_001"
+    },
+    {
+      "label": "公開済み・所属限定の別チーム一般",
+      "status": 403,
+      "code": "VISIBILITY_001"
+    },
+    {
+      "label": "公開個人募集は汎用経路の対象外",
+      "path": "/recruitment-listings/5/cancellation-fee-estimate",
+      "status": 404,
+      "code": "RECRUITMENT_001"
+    },
+    {
+      "label": "公開個人募集は汎用経路の対象外・第三者",
+      "path": "/recruitment-listings/5/cancellation-fee-estimate",
+      "status": 404,
+      "code": "RECRUITMENT_001"
+    },
+    {
+      "label": "公開済み・所属限定の別チーム一般",
+      "status": 403,
+      "code": "VISIBILITY_001"
+    }
+  ]
+}
