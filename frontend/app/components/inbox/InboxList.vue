@@ -527,6 +527,14 @@ const snoozePresets: SnoozePresetDef[] = [
       <i class="pi pi-spin pi-spinner text-2xl text-primary" />
     </div>
 
+    <DashboardErrorState
+      v-else-if="inboxStore.listError"
+      :kind="inboxStore.listError"
+      :show-retry="true"
+      testid="inbox-list-error"
+      @retry="inboxStore.fetchInbox()"
+    />
+
     <!-- 一覧 -->
     <div v-else-if="inboxStore.items.length > 0" class="divide-y divide-surface-100 dark:divide-surface-700">
       <div
@@ -718,8 +726,16 @@ const snoozePresets: SnoozePresetDef[] = [
       :message="t('inbox.empty')"
     />
 
+    <DashboardErrorState
+      v-if="inboxStore.moreError"
+      :kind="inboxStore.moreError"
+      :show-retry="true"
+      testid="inbox-more-error"
+      @retry="onLoadMore"
+    />
+
     <!-- もっと読む -->
-    <div v-if="inboxStore.hasMore" class="mt-4 text-center">
+    <div v-if="inboxStore.hasMore && !inboxStore.moreError" class="mt-4 text-center">
       <Button
         :label="t('inbox.loadMore')"
         text
