@@ -9,7 +9,7 @@ const rows = [
   { id: 'c3d4e5f6-a7b8-9012-cdef-123456789012', status: 'SENT', templateKind: 'ANALYTICS_KPI_MONTHLY', sourceDomain: 'analytics' },
 ].map(row => ({ ...row, sourceEventId: null, locale: 'ja', retryCount: 0, createdAt: '2026-05-21T10:00:00', nextAttemptAt: null, sentAt: null, lastError: null }))
 const metrics = { data: { queueDepthPending: 42, queueDepthSending: 3, queueDepthDeadLetter: 5, queueDepthFailed: 1, queueDepthCancelled: 10, successRate24h: 0.987, oldestPendingAgeSeconds: 125 } }
-const detail = { data: { ...rows[0], toAddress: 'test@example.com', payloadVars: { verificationUrl: 'https://example.com/verify' }, sesMessageId: null, bodyPurgedAt: null } }
+const detail = { data: { ...rows[0], maskedToAddress: 'te***@example.com', payloadState: 'PRESENT', sesMessageId: null } }
 
 async function listMocks(page: Page) {
   // 全サブパスを飲み込まず、一覧だけをWで返す。後登録優先の競合を避ける。
@@ -53,7 +53,7 @@ for (const action of ['retry', 'cancel'] as const) {
       await listMocks(page)
       const row = rows[action === 'retry' ? 1 : 0]!
       let listCount = 0
-      page.on('request', req => { if (/\/email-outbox(?:\?.*)?$/.test(req.url())) listCount++ })
+      page.on('request', req => { if (/\/api\/v1\/system-admin\/email-outbox(?:\?.*)?$/.test(req.url())) listCount++ })
       await page.route(`**/api/v1/system-admin/email-outbox/${row.id}/${action}`, route => route.fulfill({ status, ...(status === 409 ? { json: { error: 'CONFLICT', message: '状態競合' } } : {}) }))
       await openList(page)
       const request = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith(`/${row.id}/${action}`))
@@ -70,12 +70,29 @@ for (const action of ['retry', 'cancel'] as const) {
   }
 }
 
-test('MAIL-004: 詳細の宛先とpayload変数を表示する', async ({ page }) => {
-  await page.route(`**/api/v1/system-admin/email-outbox/${rows[0]!.id}`, route => route.fulfill({ json: detail }))
+test('MAIL-004: 詳細はマスク済み宛先と本文の保持状態を表示し、本文は表示しない', async ({ page }) => {
+  // 旧形の応答（本文つき）が混ざっても、画面は本文を描かないことを固定する
+  const leaked = { ...detail.data, payloadVars: { verificationUrl: 'https://example.com/verify' } }
+  await page.route(`**/api/v1/system-admin/email-outbox/${rows[0]!.id}`, route => route.fulfill({ json: { data: leaked } }))
   await page.goto(`/system-admin/email-outbox/${rows[0]!.id}`)
   await waitForHydration(page)
-  await expect(page.getByText('test@example.com', { exact: true })).toBeVisible()
-  await expect(page.getByText('verificationUrl', { exact: true })).toBeVisible()
+  await expect(page.getByText('te***@example.com', { exact: true })).toBeVisible()
+  await expect(page.getByTestId('email-outbox-payload-state')).toHaveText('保持中')
+  await expect(page.getByTestId('email-outbox-body-hidden-notice')).toBeVisible()
+  await expect(page.getByText('verificationUrl')).toHaveCount(0)
+  await expect(page.getByText('https://example.com/verify')).toHaveCount(0)
+})
+
+test('MAIL-009: 本文が消去済みの再試行は409の理由を表示する', async ({ page }) => {
+  const id = rows[1]!.id
+  const purged = { ...detail.data, ...rows[1], payloadState: 'PURGED' }
+  await page.route(`**/api/v1/system-admin/email-outbox/${id}`, route => route.fulfill({ json: { data: purged } }))
+  await page.route(`**/api/v1/system-admin/email-outbox/${id}/retry`, route => route.fulfill({ status: 409, json: { error: { code: 'EMAIL_OUTBOX_PAYLOAD_PURGED', message: 'purged' } } }))
+  await page.goto(`/system-admin/email-outbox/${id}`)
+  await waitForHydration(page)
+  await expect(page.getByTestId('email-outbox-payload-state')).toHaveText('消去済み')
+  await page.getByRole('button', { name: '再試行', exact: true }).click()
+  await expect(page.getByText('本文が消去済みのため、再試行できません', { exact: true })).toBeVisible()
 })
 
 test('MAIL-008: 詳細404を空本文の成功で済ませずエラー文言を表示する', async ({ page }) => {

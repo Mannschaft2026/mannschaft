@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import type { EmailOutboxDetail } from '~/composables/useEmailOutboxAdminApi'
+import {
+  isPayloadPurgedError,
+  type EmailOutboxDetail,
+} from '~/composables/useEmailOutboxAdminApi'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
@@ -45,7 +48,9 @@ async function onRetry() {
     await load()
   } catch (err: unknown) {
     const status = (err as { statusCode?: number })?.statusCode
-    if (status === 409) {
+    if (isPayloadPurgedError(err)) {
+      showError(t('email_outbox.retry_purged'))
+    } else if (status === 409) {
       showError(t('email_outbox.retry_conflict'))
     } else {
       showError(t('email_outbox.load_failed'))
@@ -139,15 +144,6 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- GDPR 消去通知 -->
-        <div
-          v-if="detail.bodyPurgedAt"
-          class="mb-4 flex items-center gap-2 rounded-lg bg-orange-50 px-4 py-3 text-sm text-orange-700 dark:bg-orange-900/30 dark:text-orange-400"
-        >
-          <i class="pi pi-info-circle" aria-hidden="true" />
-          {{ t('email_outbox.detail.body_purged') }}
-        </div>
-
         <!-- ステータスバッジ -->
         <div class="mb-6">
           <span
@@ -179,7 +175,13 @@ onMounted(() => {
           </div>
           <div>
             <dt class="text-sm font-medium text-surface-500">{{ t('email_outbox.detail.to_address') }}</dt>
-            <dd class="mt-1 text-sm">{{ detail.toAddress }}</dd>
+            <dd class="mt-1 text-sm">{{ detail.maskedToAddress ?? t('email_outbox.na') }}</dd>
+          </div>
+          <div>
+            <dt class="text-sm font-medium text-surface-500">{{ t('email_outbox.detail.payload_state') }}</dt>
+            <dd class="mt-1 text-sm" data-testid="email-outbox-payload-state">
+              {{ t(`email_outbox.payload_state.${detail.payloadState}`) }}
+            </dd>
           </div>
           <div>
             <dt class="text-sm font-medium text-surface-500">{{ t('email_outbox.table.template') }}</dt>
@@ -223,29 +225,13 @@ onMounted(() => {
           </div>
         </dl>
 
-        <!-- テンプレート変数 -->
-        <div v-if="!detail.bodyPurgedAt && Object.keys(detail.payloadVars).length > 0" class="mt-6">
-          <h2 class="mb-2 text-sm font-semibold">{{ t('email_outbox.detail.payload_vars') }}</h2>
-          <div class="overflow-hidden rounded-lg border border-surface-300 dark:border-surface-600">
-            <table class="w-full text-sm">
-              <thead class="border-b border-surface-300 bg-surface-50 dark:border-surface-600 dark:bg-surface-700">
-                <tr>
-                  <th class="px-4 py-2 text-left font-medium text-surface-500">{{ $t('admin_system.email_outbox.var_key') }}</th>
-                  <th class="px-4 py-2 text-left font-medium text-surface-500">{{ $t('admin_system.email_outbox.var_value') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="(value, key) in detail.payloadVars"
-                  :key="key"
-                  class="border-b border-surface-200 dark:border-surface-700"
-                >
-                  <td class="px-4 py-2 font-mono text-xs">{{ key }}</td>
-                  <td class="px-4 py-2 text-xs">{{ value }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+        <!-- 本文は秘密を含み得るため画面に出さない（CMP-261230-1648） -->
+        <div
+          class="mt-6 flex items-start gap-2 rounded-lg bg-surface-50 px-4 py-3 text-sm text-surface-600 dark:bg-surface-700 dark:text-surface-300"
+          data-testid="email-outbox-body-hidden-notice"
+        >
+          <i class="pi pi-lock mt-0.5" aria-hidden="true" />
+          {{ t('email_outbox.detail.body_hidden_notice') }}
         </div>
       </div>
     </template>

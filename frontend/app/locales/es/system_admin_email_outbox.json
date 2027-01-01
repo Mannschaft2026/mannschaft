@@ -28,9 +28,9 @@
     "detail": {
       "title": "Detalles",
       "to_address": "Destinatario",
-      "payload_vars": "Variables de plantilla",
+      "body_hidden_notice": "El cuerpo del mensaje no se muestra porque puede contener secretos, como códigos de verificación o URL para restablecer la contraseña.",
+      "payload_state": "Estado del cuerpo",
       "ses_message_id": "ID de mensaje SES",
-      "body_purged": "El cuerpo ha sido eliminado según la política GDPR",
       "next_attempt_at": "Próximo intento programado",
       "sent_at": "Enviado en",
       "last_error": "Último error",
@@ -51,9 +51,14 @@
       "DEAD_LETTER": "Cola Muerta",
       "CANCELLED": "Cancelado"
     },
+    "payload_state": {
+      "PRESENT": "Conservado",
+      "PURGED": "Eliminado"
+    },
     "retry_success": "Agregado a la cola de reintento",
     "cancel_success": "Cancelado correctamente",
     "retry_conflict": "No se puede reintentar en este estado",
+    "retry_purged": "No se puede reintentar porque el cuerpo del mensaje se ha eliminado",
     "cancel_conflict": "No se puede cancelar en este estado",
     "load_failed": "Error al cargar los datos",
     "no_data": "No hay datos disponibles",
