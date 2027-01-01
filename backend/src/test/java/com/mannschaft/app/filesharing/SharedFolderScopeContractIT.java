@@ -10,8 +10,11 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -24,7 +27,11 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -82,6 +89,9 @@ class SharedFolderScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @PersistenceContext
     private EntityManager em;
+
+    @Autowired private PlatformTransactionManager transactionManager;
+    private final List<CommittedScope> committedScopes = new java.util.ArrayList<>();
 
     private Long teamAId;
     private Long teamBId;
@@ -673,9 +683,7 @@ class SharedFolderScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("AC-3: 同じ数値 ID のチームと組織で、同名のルートは互いに妨げない（ID は採番任せにせず明示。red）")
         void ac3_数値IDが同じチームと組織の同名ルートは互いに妨げない() throws Exception {
-            long sameId = nextFreeIdForTeamAndOrganization();
-            insertTeamWithId(sameId, "1829 同一ID チーム " + s);
-            insertOrganizationWithId(sameId, "1829 同一ID 組織 " + s);
+            long sameId = commitScopesWithSameId();
             Long teamAdmin = insertUser("1829-same-id-team-" + s + "@example.com");
             Long orgAdmin = insertUser("1829-same-id-org-" + s + "@example.com");
             MembershipTestHelper.insertMembership(em, teamAdmin, ScopeType.TEAM, sameId, RoleKind.MEMBER);
@@ -1296,6 +1304,21 @@ class SharedFolderScopeContractIT extends AbstractMySqlIntegrationTest {
                     .getResultList();
         }
 
+        private long commitScopesWithSameId() {
+            String slug = "folder-fixture-same-" + s;
+            var transaction = new TransactionTemplate(transactionManager);
+            transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            long id = transaction.execute(status -> {
+                long availableId = nextFreeIdForTeamAndOrganization();
+                insertTeamWithId(availableId, "1829 同一ID チーム " + s, slug);
+                insertOrganizationWithId(availableId, "1829 同一ID 組織 " + s, slug);
+                return availableId;
+            });
+            committedScopes.add(new CommittedScope("TEAM", id, slug));
+            committedScopes.add(new CommittedScope("ORGANIZATION", id, slug));
+            return id;
+        }
+
         private long nextFreeIdForTeamAndOrganization() {
             long maxTeam = ((Number) em.createNativeQuery("SELECT COALESCE(MAX(id), 0) FROM teams")
                     .getSingleResult()).longValue();
@@ -1304,22 +1327,24 @@ class SharedFolderScopeContractIT extends AbstractMySqlIntegrationTest {
             return Math.max(maxTeam, maxOrg) + 1000;
         }
 
-        private void insertTeamWithId(long id, String name) {
+        private void insertTeamWithId(long id, String name, String slug) {
             em.createNativeQuery("INSERT INTO teams (id, name, visibility, supporter_enabled, version, member_count, "
                             + "slug, created_at, updated_at) VALUES (:id, :name, 'PUBLIC', 1, 0, 0, "
-                            + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
+                            + ":slug, NOW(), NOW())")
                     .setParameter("id", id)
                     .setParameter("name", name)
+                    .setParameter("slug", slug)
                     .executeUpdate();
         }
 
-        private void insertOrganizationWithId(long id, String name) {
+        private void insertOrganizationWithId(long id, String name, String slug) {
             em.createNativeQuery("INSERT INTO organizations (id, name, org_type, visibility, hierarchy_visibility, "
                             + "supporter_enabled, version, slug, created_at, updated_at) "
                             + "VALUES (:id, :name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, "
-                            + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
+                            + ":slug, NOW(), NOW())")
                     .setParameter("id", id)
                     .setParameter("name", name)
+                    .setParameter("slug", slug)
                     .executeUpdate();
         }
 
@@ -1478,28 +1503,39 @@ class SharedFolderScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        return commitScope("TEAM", name);
     }
 
     private Long insertOrganization(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                                + "supporter_enabled, version, slug, created_at, updated_at) "
-                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        return commitScope("ORGANIZATION", name);
     }
+
+    private Long commitScope(String kind, String name) {
+        String slug = "folder-fixture-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        var tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        Long id = tx.execute(status -> "TEAM".equals(kind) ? TeamOrgFixtureHelper.insertTeam(em, name, slug)
+                : TeamOrgFixtureHelper.insertOrganization(em, name, slug));
+        committedScopes.add(new CommittedScope(kind, id, slug));
+        return id;
+    }
+
+    @AfterEach
+    void removeCommittedScopes() {
+        if (TestTransaction.isActive()) {
+            TestTransaction.flagForRollback();
+            TestTransaction.end();
+        }
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            for (CommittedScope scope : committedScopes) {
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, scope.kind(), scope.id());
+                String table = "TEAM".equals(scope.kind()) ? "teams" : "organizations";
+                em.createNativeQuery("DELETE FROM " + table + " WHERE id = :id AND slug = :slug")
+                        .setParameter("id", scope.id()).setParameter("slug", scope.slug()).executeUpdate();
+            }
+        });
+    }
+
+    private record CommittedScope(String kind, Long id, String slug) {}
+
 }

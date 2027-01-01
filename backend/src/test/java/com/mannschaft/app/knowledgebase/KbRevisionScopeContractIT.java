@@ -8,8 +8,10 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -20,6 +22,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -62,6 +65,11 @@ class KbRevisionScopeContractIT extends AbstractMySqlIntegrationTest {
     @PersistenceContext
     private EntityManager em;
 
+    @Autowired private PlatformTransactionManager transactionManager;
+
+    private TeamOrgFixtureHelper.CommittedTeam teamA;
+    private TeamOrgFixtureHelper.CommittedTeam teamB;
+
     private Long teamAId;
     private Long teamBId;
     private Long adminAId;
@@ -73,8 +81,10 @@ class KbRevisionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        teamAId = insertTeam("KBREV認可契約チームA");
-        teamBId = insertTeam("KBREV認可契約チームB");
+        teamA = TeamOrgFixtureHelper.commitTeam(transactionManager, em, "KBREV認可契約チームA");
+        teamB = TeamOrgFixtureHelper.commitTeam(transactionManager, em, "KBREV認可契約チームB");
+        teamAId = teamA.id();
+        teamBId = teamB.id();
 
         adminAId = insertUser("kbrev-authz-admin-a@example.com");
         adminBId = insertUser("kbrev-authz-admin-b@example.com");
@@ -262,16 +272,13 @@ class KbRevisionScopeContractIT extends AbstractMySqlIntegrationTest {
         return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
-    private Long insertTeam(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('kbrev-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+    @AfterEach
+    void removeCommittedTeams() {
+        if (teamA != null) {
+            teamA.rollbackAndDelete(transactionManager, em);
+        }
+        if (teamB != null) {
+            teamB.rollbackAndDelete(transactionManager, em);
+        }
     }
 }
