@@ -109,7 +109,7 @@ test.describe('SET-CNT-030〜034: @ハンドル設定（プロフィールペー
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ available: true }),
+        body: JSON.stringify({ data: { available: true } }),
       })
     })
 
@@ -138,7 +138,7 @@ test.describe('SET-CNT-030〜034: @ハンドル設定（プロフィールペー
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ available: false }),
+        body: JSON.stringify({ data: { available: false } }),
       })
     })
 

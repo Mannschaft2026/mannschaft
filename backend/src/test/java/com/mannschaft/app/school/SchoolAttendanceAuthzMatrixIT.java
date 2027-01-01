@@ -51,7 +51,7 @@ class SchoolAttendanceAuthzMatrixIT extends SchoolAttendanceAuthzFixture {
 
     @BeforeEach
     void setUp() {
-        seedWorld();
+        seedWorldWithCommittedTeams();
     }
 
     /** 検証対象 EP。許可者集合・成功ステータス・不許可ステータス・リクエストの組み立てを持つ。 */

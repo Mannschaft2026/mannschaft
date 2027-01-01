@@ -63,7 +63,7 @@ async function loadMembers(): Promise<void> {
   loadingMembers.value = true
   membersError.value = null
   try {
-    if (!record.scopePublicId) throw new Error('活動記録の所属スコープを解決できません')
+    if (!record.scopePublicId) throw new Error('Activity record has no scopePublicId')
     const result =
       record.scopeType === 'TEAM'
         ? await teamApi.getAllMembers(record.scopePublicId)
@@ -155,7 +155,7 @@ const saveValidated = handleSubmit(async (values) => {
     return
   saving.value = true
   try {
-    if (props.record.version === null) throw new Error('活動記録の更新版を取得できません')
+    if (props.record.version === null) throw new Error('Activity record has no version')
     await updateActivity(props.record.id, {
       ...values,
       activityDate: toYmd(activityDate.value),

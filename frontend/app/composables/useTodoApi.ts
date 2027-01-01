@@ -146,20 +146,23 @@ export function useTodoApi() {
    *
    * F02.3.1 でリクエストボディが拡張され、`status` / `statusLabelId` のいずれか（または両方）を指定可能。
    * 後方互換のため、status のみの呼び出しも引き続きサポート。
+   *
+   * @param scopeSlug チーム・組織の slug（番号ではチームの API が 404 になる）。個人、または slug が無い
+   *   （削除済みのチームなど）ときは null を渡すと、担当者本人用の API で変更する。
    */
   async function changeTodoStatusById(
     scopeType: string,
-    scopeId: string | null,
+    scopeSlug: string | null,
     todoId: number,
     payload: { status?: string; statusLabelId?: number } | string,
   ) {
     const body =
       typeof payload === 'string' ? { status: payload } : payload
-    if (scopeType === 'PERSONAL' || !scopeId) {
+    if (scopeType === 'PERSONAL' || !scopeSlug) {
       return api(`/api/v1/todos/${todoId}/status`, { method: 'PATCH', body })
     }
     const type = scopeType === 'TEAM' ? ('team' as const) : ('organization' as const)
-    return api(`${buildBase(type, scopeId)}/todos/${todoId}/status`, {
+    return api(`${buildBase(type, scopeSlug)}/todos/${todoId}/status`, {
       method: 'PATCH',
       body,
     })

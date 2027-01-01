@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 
 /** Presigned upload の ACL 登録と、添付先への原子的 claim を担う共通サービス。 */
 @Service
@@ -18,6 +19,36 @@ public class StorageAclService {
     private final StorageAclRepository repository;
     @org.springframework.beans.factory.annotation.Qualifier("utcClock")
     private final Clock clock;
+
+    /**
+     * 渡された key と大文字小文字まで一致する台帳の行を返す。台帳の照合順序は大文字小文字を区別しないことがあるため、
+     * Java 側で厳密に一致させる。所有者・用途などの認可は行わないので、呼び出し側が照合すること。
+     */
+    public Optional<IssuedKey> findByExactFileKey(String fileKey) {
+        return repository.findByFileKey(fileKey)
+                .filter(acl -> acl.getFileKey().equals(fileKey))
+                .map(acl -> new IssuedKey(acl.getFileKey(), acl.getOwnerId(), acl.getContentType()));
+    }
+
+    /**
+     * 要求されたキーが、この所有者・スコープ・親参照（用途）向けに発行されたものかを照合し、台帳の行を返す。
+     *
+     * <p>一致しなければ、未発行のキーと同じ {@link StorageErrorCode#ACL_NOT_FOUND} で断る。台帳の値を使って
+     * 何かを保存する前に呼ぶこと（他人のキーの有無が、保存の失敗の違いから分からないようにする）。
+     * 期限と使用済みの判定はここではせず、{@link #claimPending} が行う。</p>
+     */
+    public IssuedKey requireIssued(String fileKey, Long ownerId, StorageAclScope scope,
+                                   StorageAclContentReference parentContentReference) {
+        return repository.findByFileKey(fileKey)
+                .filter(acl -> acl.getFileKey().equals(fileKey))
+                .filter(acl -> isOwnedBy(acl, ownerId, scope, parentContentReference))
+                .map(acl -> new IssuedKey(acl.getFileKey(), acl.getOwnerId(), acl.getContentType()))
+                .orElseThrow(() -> new BusinessException(StorageErrorCode.ACL_NOT_FOUND));
+    }
+
+    /** {@link #findByExactFileKey}・{@link #requireIssued} の結果（台帳に記録した key・所有者・contentType）。 */
+    public record IssuedKey(String fileKey, Long ownerId, String contentType) {
+    }
 
     /** CONTENT_BOUND の PENDING ACL を登録する。親コンテンツ参照は添付束縛先に使わない。 */
     @Transactional
@@ -125,10 +156,7 @@ public class StorageAclService {
         }
         StorageAclEntity acl = repository.findByFileKey(fileKey)
                 .orElseThrow(() -> new BusinessException(StorageErrorCode.ACL_NOT_FOUND));
-        if (!ownerId.equals(acl.getOwnerId()) || scope.type() != acl.getScopeType()
-                || !scope.scopeKey().equals(acl.getScopeKey())
-                || !parentContentReference.type().equals(acl.getParentContentReferenceType())
-                || !parentContentReference.key().equals(acl.getParentContentReferenceKey())) {
+        if (!isOwnedBy(acl, ownerId, scope, parentContentReference)) {
             throw new BusinessException(StorageErrorCode.ACL_NOT_FOUND);
         }
         if (isSameClaim(acl, parentContentReference, binding)) {
@@ -138,6 +166,49 @@ public class StorageAclService {
             throw new BusinessException(StorageErrorCode.ACL_CLAIM_CONFLICT);
         }
         throw new BusinessException(StorageErrorCode.ACL_CLAIM_CONFLICT);
+    }
+
+    /**
+     * 保留中（PENDING）の ACL が、この持ち主・スコープ・親のものであり期限内であることを確かめ、
+     * 発行時に登録したコンテンツ種別を返す（CMP-261227-0758）。状態は変えない。
+     *
+     * <p>実体を確定キーへコピーする前の照合用。束縛は {@link #claimPendingAs} が改めて条件付き更新で確定する。</p>
+     *
+     * @throws BusinessException 台帳に無い・持ち主やスコープや親が違う（{@code ACL_NOT_FOUND}）／
+     *                           束縛済み・期限切れ（{@code ACL_CLAIM_CONFLICT}）
+     */
+    @Transactional(readOnly = true)
+    public String requirePendingContentType(String fileKey, Long ownerId, StorageAclScope scope,
+                                            StorageAclContentReference parentContentReference) {
+        StorageAclEntity acl = repository.findByFileKey(fileKey)
+                // 台帳の照合順序は大文字小文字を区別しないことがあるので、キーは Java 側で厳密に一致させる
+                .filter(found -> found.getFileKey().equals(fileKey))
+                .filter(found -> isOwnedBy(found, ownerId, scope, parentContentReference))
+                .orElseThrow(() -> new BusinessException(StorageErrorCode.ACL_NOT_FOUND));
+        if (acl.getStatus() != StorageAclStatus.PENDING || !acl.getExpiresAt().isAfter(Instant.now(clock))) {
+            throw new BusinessException(StorageErrorCode.ACL_CLAIM_CONFLICT);
+        }
+        return acl.getContentType();
+    }
+
+    /**
+     * 一時キーの保留 ACL を添付へ束縛し、同じ取引でキーを確定キーへ付け替える（CMP-261227-0758）。
+     *
+     * <p>アップロード用の署名 URL が指す一時キーと、配布する確定キーを分ける機能のためのもの。
+     * 付け替えはストレージパス移行と同じ {@link StorageAclRepository#moveFileKey}（この添付への束縛だけを動かす）を使う。</p>
+     */
+    @Transactional
+    public void claimPendingAs(String temporaryKey, String confirmedKey, Long ownerId, StorageAclScope scope,
+                               StorageAclContentReference parentContentReference,
+                               StorageAclAttachmentBinding binding) {
+        if (confirmedKey == null || confirmedKey.isBlank()) {
+            throw new BusinessException(StorageErrorCode.ACL_INVALID_REQUEST);
+        }
+        claimPending(temporaryKey, ownerId, scope, parentContentReference, binding);
+        if (repository.moveFileKey(temporaryKey, confirmedKey, binding.type(),
+                java.util.List.of(binding.key())) != 1) {
+            throw new BusinessException(StorageErrorCode.ACL_CLAIM_CONFLICT);
+        }
     }
 
     /**
@@ -157,6 +228,14 @@ public class StorageAclService {
             return;
         }
         throw new BusinessException(StorageErrorCode.ACL_NOT_FOUND);
+    }
+
+    private static boolean isOwnedBy(StorageAclEntity acl, Long ownerId, StorageAclScope scope,
+                                     StorageAclContentReference parentContentReference) {
+        return ownerId.equals(acl.getOwnerId()) && scope.type() == acl.getScopeType()
+                && scope.scopeKey().equals(acl.getScopeKey())
+                && parentContentReference.type().equals(acl.getParentContentReferenceType())
+                && parentContentReference.key().equals(acl.getParentContentReferenceKey());
     }
 
     private boolean isSameClaim(StorageAclEntity acl, StorageAclContentReference parentContentReference,

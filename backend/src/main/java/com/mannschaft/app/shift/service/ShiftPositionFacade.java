@@ -1,5 +1,9 @@
 package com.mannschaft.app.shift.service;
 
+import com.mannschaft.app.common.ErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -48,6 +52,8 @@ public class ShiftPositionFacade {
 
     private static final String TEAM = "TEAM";
 
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
+    private final TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
     private final ShiftPositionService positionService;
     private final ShiftManageAccessGate manageGate;
     private final AccessControlService accessControlService;
@@ -75,8 +81,11 @@ public class ShiftPositionFacade {
      * @throws BusinessException 当該チームの ADMIN 以上でない場合（COMMON_002 / 403）
      */
     public ShiftPositionResponse createPosition(Long teamId, CreatePositionRequest req, Long userId) {
+        long generation = scopeLifecycleLockService.readGeneration(
+                ScopeLifecycleKind.TEAM, teamId);
         checkTeamAdminAccess(teamId, userId);
-        return positionService.createPosition(teamId, req);
+        requireLiveTeam(teamId, CommonErrorCode.COMMON_002);
+        return positionService.createPosition(teamId, req, generation);
     }
 
     /**
@@ -89,8 +98,11 @@ public class ShiftPositionFacade {
      */
     public ShiftPositionResponse updatePosition(Long positionId, UpdatePositionRequest req, Long userId) {
         ShiftPositionService.PositionScope scope = positionService.resolvePositionScope(positionId);
+        long generation = scopeLifecycleLockService.readGeneration(
+                ScopeLifecycleKind.TEAM, scope.teamId());
         manageGate.requireManageOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_POSITION_NOT_FOUND);
-        return positionService.updatePosition(positionId, req);
+        requireLiveTeam(scope.teamId(), ShiftErrorCode.SHIFT_POSITION_NOT_FOUND);
+        return positionService.updatePosition(positionId, req, scope.teamId(), generation);
     }
 
     /**
@@ -101,8 +113,11 @@ public class ShiftPositionFacade {
      */
     public void deletePosition(Long positionId, Long userId) {
         ShiftPositionService.PositionScope scope = positionService.resolvePositionScope(positionId);
+        long generation = scopeLifecycleLockService.readGeneration(
+                ScopeLifecycleKind.TEAM, scope.teamId());
         manageGate.requireManageOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_POSITION_NOT_FOUND);
-        positionService.deletePosition(positionId);
+        requireLiveTeam(scope.teamId(), ShiftErrorCode.SHIFT_POSITION_NOT_FOUND);
+        positionService.deletePosition(positionId, scope.teamId(), generation);
     }
 
     /**
@@ -131,4 +146,11 @@ public class ShiftPositionFacade {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
+
+    private void requireLiveTeam(Long teamId, ErrorCode rejection) {
+        if (teamLifecycleQuery.readCommittedState(teamId).filter(state -> !state.deleted()).isEmpty()) {
+            throw new BusinessException(rejection);
+        }
+    }
+
 }

@@ -81,10 +81,46 @@
       "sizeLimitExceeded": "文件\"{name}\"超过10MB限制"
     },
     "thread": {
-      "deleteConfirmHeader": "删除主题",
-      "deleteConfirmMessage": "要删除此主题吗？其回复也将不再显示，此操作无法撤销。",
+      "deleteConfirmHeader": "删除帖子",
+      "deleteConfirmMessage": "要删除此帖子吗？其回复也将不再显示，此操作无法撤销。",
       "deleteAccept": "删除",
       "deleteCancel": "取消"
+    },
+    "detail": {
+      "load_failed": "获取帖子失败",
+      "back": "返回列表",
+      "pin": "置顶",
+      "unpin": "取消置顶",
+      "lock": "锁定",
+      "unlock": "解除锁定",
+      "pinned": "已置顶",
+      "unpinned": "已取消置顶",
+      "locked": "已锁定",
+      "unlocked": "已解除锁定",
+      "operation_failed": "操作失败",
+      "deleted": "帖子已删除",
+      "delete_failed": "删除失败",
+      "read_count": "{count}人已读",
+      "attachments": "附件",
+      "replies": "{count}条回复",
+      "reply": "回复",
+      "reply_placeholder": "输入回复...",
+      "replied": "已回复",
+      "reply_failed": "回复失败",
+      "locked_notice": "此帖子已锁定"
+    },
+    "form": {
+      "title": "标题",
+      "title_placeholder": "帖子标题",
+      "uncategorized": "未分类",
+      "priority": "重要程度",
+      "body": "正文",
+      "body_placeholder": "输入正文...",
+      "draft_saving": "草稿自动保存中",
+      "submit": "发布",
+      "created": "帖子已创建",
+      "create_failed": "创建失败",
+      "announce_failed": "添加到公告失败。请稍后手动添加。"
     }
   }
 }

@@ -43,7 +43,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *   <li>PUT システムテンプレ拒否 → DISCLOSURE_014 (403)</li>
  *   <li>DELETE /{templateId} → 204 + 以降 GET で DISCLOSURE_001 (404)</li>
  *   <li>DELETE システムテンプレ拒否 → DISCLOSURE_014 (403)</li>
- *   <li>IDOR: 他組織のカスタムテンプレ ID 操作 → DISCLOSURE_002 (403)</li>
+ *   <li>IDOR: 他組織のカスタムテンプレ ID 操作 → DISCLOSURE_001 (404)</li>
  * </ul>
  *
  * <p>Spring コンテキスト・MySQL Testcontainer は {@link AbstractDisclosureIntegrationTest} 経由で共有。
@@ -230,7 +230,7 @@ class DisclosureFormTemplateEditControllerIntegrationTest extends AbstractDisclo
     // =========================================================================
 
     @Test
-    @DisplayName("IDOR: 他組織のカスタムテンプレに対する PUT → DISCLOSURE_002")
+    @DisplayName("IDOR: 他組織のカスタムテンプレに対する PUT → DISCLOSURE_001")
     void update_otherOrgCustom_throwsDisclosure002() {
         Long otherTemplateId = saveCustomTemplate(
                 "OTHER_PUT_" + System.nanoTime() % 1_000_000L, "1.0", ORG_OTHER_ID);
@@ -243,11 +243,11 @@ class DisclosureFormTemplateEditControllerIntegrationTest extends AbstractDisclo
         assertThatThrownBy(() -> controller.update(ORG_ID, otherTemplateId, req))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
     }
 
     @Test
-    @DisplayName("IDOR: 他組織のカスタムテンプレに対する DELETE → DISCLOSURE_002")
+    @DisplayName("IDOR: 他組織のカスタムテンプレに対する DELETE → DISCLOSURE_001")
     void delete_otherOrgCustom_throwsDisclosure002() {
         Long otherTemplateId = saveCustomTemplate(
                 "OTHER_DEL_" + System.nanoTime() % 1_000_000L, "1.0", ORG_OTHER_ID);
@@ -256,7 +256,7 @@ class DisclosureFormTemplateEditControllerIntegrationTest extends AbstractDisclo
         assertThatThrownBy(() -> controller.delete(ORG_ID, otherTemplateId))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
     }
 
     // =========================================================================

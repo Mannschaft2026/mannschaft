@@ -18,9 +18,8 @@ public enum DisclosureErrorCode implements ErrorCode {
     DISCLOSURE_001("DISCLOSURE_001", "対象の重要事項説明書リソースが見つかりません", Severity.WARN),
 
     /**
-     * 権限なし。設計書 §4 の表記は 403 だが、実装では他スコープの ID を指定した場合の
-     * 存在秘匿に本コードを使うため、{@code GlobalExceptionHandler} で 404 に正規化している
-     * （不在の {@code DISCLOSURE_001} と同一応答に畳む）。
+     * 旧: 他スコープの ID を指定した場合の応答。コードと文言から別組織に実在することが分かるため、
+     * 不在と同じ {@link #DISCLOSURE_001} に統一し、現在は使っていない（CMP-261226-1810。定義だけ残す）。
      */
     DISCLOSURE_002("DISCLOSURE_002", "重要事項説明書の操作権限がありません", Severity.WARN),
 

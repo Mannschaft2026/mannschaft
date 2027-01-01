@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260925-0903",
+  "scope": "app",
+  "implementation": {
+    "pr": 4741,
+    "sha": "7699f0d297e3fbd1f61ece2f66990f482fe940b9"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "該当画面を走査して世代番号等で同じ型を塞ぎ、共通化の要否を判断すること",
+      "tests": [
+        {
+          "name": "useRollCall.staleResponse",
+          "evidence": "frontend/app/composables/useRollCall.staleResponse.spec.ts"
+        },
+        {
+          "name": "index.staleResponse",
+          "evidence": "frontend/app/pages/jobs/index.staleResponse.spec.ts"
+        },
+        {
+          "name": "monitoring-visits-review.staleResponse",
+          "evidence": "frontend/app/pages/organizations/[slug]/residence-status/monitoring-visits-review.staleResponse.spec.ts"
+        },
+        {
+          "name": "index.staleResponse",
+          "evidence": "frontend/app/pages/recruitment-listings/index.staleResponse.spec.ts"
+        },
+        {
+          "name": "cmp-260925-0903-stale-response.real",
+          "evidence": "frontend/tests/e2e/real/cmp-260925-0903-stale-response.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 44968625219
+    },
+    {
+      "runId": 44968625255
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260925-0903-exploratory.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260925-0903-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260925-0903-exploratory.md"
+    }
+  },
+  "regressions": []
+}

@@ -435,7 +435,7 @@ class ShiftScheduleServiceTest {
             given(shiftMapper.toScheduleResponse(any(ShiftScheduleEntity.class))).willReturn(response);
 
             // When
-            ShiftScheduleResponse result = shiftScheduleService.updateSchedule(SCHEDULE_ID, req);
+            ShiftScheduleResponse result = shiftScheduleService.updateSchedule(SCHEDULE_ID, req, TEAM_ID, 0L);
 
             // Then
             assertThat(result).isNotNull();
@@ -451,7 +451,7 @@ class ShiftScheduleServiceTest {
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.empty());
 
             // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.updateSchedule(SCHEDULE_ID, req))
+            assertThatThrownBy(() -> shiftScheduleService.updateSchedule(SCHEDULE_ID, req, TEAM_ID, 0L))
                     .isInstanceOf(BusinessException.class);
         }
 
@@ -466,7 +466,7 @@ class ShiftScheduleServiceTest {
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
 
             // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.updateSchedule(SCHEDULE_ID, req))
+            assertThatThrownBy(() -> shiftScheduleService.updateSchedule(SCHEDULE_ID, req, TEAM_ID, 0L))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(ShiftErrorCode.INVALID_DATE_RANGE));
@@ -508,7 +508,7 @@ class ShiftScheduleServiceTest {
             given(shiftMapper.toScheduleResponse(any(ShiftScheduleEntity.class))).willReturn(response);
 
             // When
-            shiftScheduleService.updateSchedule(SCHEDULE_ID, req);
+            shiftScheduleService.updateSchedule(SCHEDULE_ID, req, TEAM_ID, 0L);
 
             // Then: save に渡るのは findById で取得した「まさにその」managed entity
             // （toBuilder().build() で作り直した別インスタンスではない）。
@@ -539,7 +539,7 @@ class ShiftScheduleServiceTest {
             given(shiftMapper.toScheduleResponse(any(ShiftScheduleEntity.class))).willReturn(response);
 
             // When
-            shiftScheduleService.updateSchedule(SCHEDULE_ID, req);
+            shiftScheduleService.updateSchedule(SCHEDULE_ID, req, TEAM_ID, 0L);
 
             // Then: periodType が enum に解決されて managed entity に反映
             ArgumentCaptor<ShiftScheduleEntity> captor = ArgumentCaptor.forClass(ShiftScheduleEntity.class);
@@ -568,7 +568,7 @@ class ShiftScheduleServiceTest {
             given(scheduleRepository.saveAndFlush(entity)).willReturn(entity);
 
             // When
-            shiftScheduleService.deleteSchedule(SCHEDULE_ID, USER_ID);
+            shiftScheduleService.deleteSchedule(SCHEDULE_ID, USER_ID, TEAM_ID, 0L);
 
             // Then
             org.mockito.InOrder deletionOrder = org.mockito.Mockito.inOrder(
@@ -588,7 +588,7 @@ class ShiftScheduleServiceTest {
             given(assignmentRepository.softDeleteByScheduleId(SCHEDULE_ID))
                     .willThrow(new IllegalStateException("子の更新失敗"));
 
-            assertThatThrownBy(() -> shiftScheduleService.deleteSchedule(SCHEDULE_ID, USER_ID))
+            assertThatThrownBy(() -> shiftScheduleService.deleteSchedule(SCHEDULE_ID, USER_ID, TEAM_ID, 0L))
                     .isInstanceOf(IllegalStateException.class);
 
             verify(scheduleRepository).saveAndFlush(entity);
@@ -604,7 +604,7 @@ class ShiftScheduleServiceTest {
             given(scheduleRepository.findByIdForUpdateNoWait(SCHEDULE_ID)).willReturn(Optional.empty());
 
             // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.deleteSchedule(SCHEDULE_ID, USER_ID))
+            assertThatThrownBy(() -> shiftScheduleService.deleteSchedule(SCHEDULE_ID, USER_ID, TEAM_ID, 0L))
                     .isInstanceOf(BusinessException.class);
         }
     }
@@ -629,7 +629,7 @@ class ShiftScheduleServiceTest {
             given(shiftMapper.toScheduleResponse(entity)).willReturn(response);
 
             // When
-            shiftScheduleService.transitionStatus(SCHEDULE_ID, "COLLECTING", USER_ID);
+            shiftScheduleService.transitionStatus(SCHEDULE_ID, "COLLECTING", USER_ID, TEAM_ID, 0L);
 
             // Then
             assertThat(entity.getStatus()).isEqualTo(ShiftScheduleStatus.COLLECTING);
@@ -648,7 +648,7 @@ class ShiftScheduleServiceTest {
             given(shiftMapper.toScheduleResponse(entity)).willReturn(response);
 
             // When
-            shiftScheduleService.transitionStatus(SCHEDULE_ID, "ADJUSTING", USER_ID);
+            shiftScheduleService.transitionStatus(SCHEDULE_ID, "ADJUSTING", USER_ID, TEAM_ID, 0L);
 
             // Then
             assertThat(entity.getStatus()).isEqualTo(ShiftScheduleStatus.ADJUSTING);
@@ -671,7 +671,7 @@ class ShiftScheduleServiceTest {
             given(shiftMapper.toScheduleResponse(entity)).willReturn(response);
 
             // When
-            shiftScheduleService.transitionStatus(SCHEDULE_ID, "PUBLISHED", USER_ID, context);
+            shiftScheduleService.transitionStatus(SCHEDULE_ID, "PUBLISHED", USER_ID, context, TEAM_ID, 0L);
 
             // Then
             org.mockito.Mockito.verify(hourlyRateVerifier).verify(entity.getTeamId(), List.of(), context);
@@ -702,8 +702,8 @@ class ShiftScheduleServiceTest {
             given(scheduleRepository.save(entity)).willReturn(entity);
             given(shiftMapper.toScheduleResponse(entity)).willReturn(createScheduleResponse());
 
-            shiftScheduleService.unarchiveSchedule(SCHEDULE_ID, USER_ID, context);
-            assertThatThrownBy(() -> shiftScheduleService.unarchiveSchedule(SCHEDULE_ID, USER_ID, context))
+            shiftScheduleService.unarchiveSchedule(SCHEDULE_ID, USER_ID, context, TEAM_ID, 0L);
+            assertThatThrownBy(() -> shiftScheduleService.unarchiveSchedule(SCHEDULE_ID, USER_ID, context, TEAM_ID, 0L))
                     .isInstanceOfSatisfying(BusinessException.class, failure ->
                             assertThat(failure.getErrorCode()).isEqualTo(ShiftErrorCode.INVALID_SCHEDULE_STATUS));
 
@@ -730,7 +730,7 @@ class ShiftScheduleServiceTest {
             given(shiftMapper.toScheduleResponse(entity)).willReturn(response);
 
             // When
-            shiftScheduleService.transitionStatus(SCHEDULE_ID, "ARCHIVED", USER_ID);
+            shiftScheduleService.transitionStatus(SCHEDULE_ID, "ARCHIVED", USER_ID, TEAM_ID, 0L);
 
             // Then
             assertThat(entity.getStatus()).isEqualTo(ShiftScheduleStatus.ARCHIVED);
@@ -744,7 +744,7 @@ class ShiftScheduleServiceTest {
             given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
 
             // When & Then
-            assertThatThrownBy(() -> shiftScheduleService.transitionStatus(SCHEDULE_ID, "DRAFT", USER_ID))
+            assertThatThrownBy(() -> shiftScheduleService.transitionStatus(SCHEDULE_ID, "DRAFT", USER_ID, TEAM_ID, 0L))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(ShiftErrorCode.INVALID_SCHEDULE_STATUS));
@@ -760,7 +760,7 @@ class ShiftScheduleServiceTest {
             given(scheduleRepository.save(entity)).willReturn(entity);
             given(shiftMapper.toScheduleResponse(entity)).willReturn(createScheduleResponse());
 
-            shiftScheduleService.transitionStatus(SCHEDULE_ID, "ADJUSTING", 99L);
+            shiftScheduleService.transitionStatus(SCHEDULE_ID, "ADJUSTING", 99L, TEAM_ID, 0L);
 
             assertThat(entity.getStatus()).isEqualTo(ShiftScheduleStatus.ADJUSTING);
             assertThat(entity.getPublishedAt()).as("公開日時は残す").isEqualTo(publishedAt);
@@ -797,7 +797,7 @@ class ShiftScheduleServiceTest {
             // REDでも保存戻り値null由来のNPEにせず、旧実装の不許可遷移成立を観測する。
             org.mockito.Mockito.lenient().when(scheduleRepository.save(entity)).thenReturn(entity);
 
-            assertThatThrownBy(() -> shiftScheduleService.transitionStatus(SCHEDULE_ID, to.name(), USER_ID))
+            assertThatThrownBy(() -> shiftScheduleService.transitionStatus(SCHEDULE_ID, to.name(), USER_ID, TEAM_ID, 0L))
                     .isInstanceOfSatisfying(BusinessException.class, ex ->
                             assertThat(ex.getErrorCode()).isEqualTo(ShiftErrorCode.INVALID_SCHEDULE_STATUS));
 
@@ -818,7 +818,7 @@ class ShiftScheduleServiceTest {
         @org.junit.jupiter.params.provider.ValueSource(strings = {
                 "INVALID", "", " ", "published", "COLLECTING ", " COLLECTING", "1", "COLLECTING,ADJUSTING"})
         void 未定義statusは入力エラーで副作用なし(String status) {
-            assertThatThrownBy(() -> shiftScheduleService.transitionStatus(SCHEDULE_ID, status, USER_ID))
+            assertThatThrownBy(() -> shiftScheduleService.transitionStatus(SCHEDULE_ID, status, USER_ID, TEAM_ID, 0L))
                     .isInstanceOfSatisfying(BusinessException.class, ex -> {
                         assertThat(ex.getErrorCode()).isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_001);
                         assertThat(ex.getFieldErrors()).singleElement()

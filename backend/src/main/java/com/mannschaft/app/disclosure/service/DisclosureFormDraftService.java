@@ -61,27 +61,28 @@ public class DisclosureFormDraftService {
     // =========================================================================
 
     /**
-     * 組織スコープの中身を読めることを要求する（共通の門。CMP-261124-0159 PR-W8）。
+     * 重説書の中身を読めることを要求する: 組織に在籍し（共通の門。CMP-261124-0159 PR-W8）、かつ管理者・副管理者であること
+     * （CMP-261226-1810。在籍を失ってロールだけ残った人・一般会員・サポーター・SYSTEM_ADMIN は 403 COMMON_002）。
      *
      * <p>出力履歴の {@code DisclosureExportService} のコンストラクタ署名は ArchUnit 凍結ストアの照合キーに載っているため、
-     * 門へはこの協力クラス経由で届かせる。本機能は ORGANIZATION スコープ専用で、門の判定は
+     * 門へはこの協力クラス経由で届かせる。本機能は ORGANIZATION スコープ専用で、在籍の判定は
      * {@code AccessControlService#checkMembership} と同一（親チーム上限は TEAM だけに掛かる）。</p>
      */
-    public void checkScopeContentAccess(Long userId, Long scopeId) {
+    public void checkScopeAdminContentAccess(Long userId, Long scopeId) {
         scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, SCOPE_ORGANIZATION);
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(userId, scopeId, SCOPE_ORGANIZATION);
     }
 
     /**
-     * ドラフト詳細を取得する。スコープ不一致は 404 相当（DISCLOSURE_002・存在秘匿）。
+     * ドラフト詳細を取得する。別組織の下書きは不在と同じ 404（DISCLOSURE_001・存在秘匿）。
      *
-     * <p>認可根治戦役 Wave3-B4: entity 由来 scope の一致検証（BOLA ガード）に加え、
-     * 呼び出し元が当該組織のメンバーであることを {@code checkMembership} で検証する
-     * （従来は認証済みなら任意組織の draftId を推測して閲覧できた）。</p>
+     * <p>権限（在籍する管理者・副管理者）を対象の検索より先に確かめ、権限の無い人に番号の有無を見せない
+     * （CMP-261226-1810）。続けて entity 由来 scope の一致を検証する（BOLA ガード）。</p>
      */
     public DisclosureFormDraftResponse get(Long scopeId, Long userId, Long draftId) {
+        checkScopeAdminContentAccess(userId, scopeId);
         DisclosureFormDraftEntity entity = findDraftOrThrow(draftId);
         ensureScope(entity, scopeId);
-        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, SCOPE_ORGANIZATION);
         return toResponse(entity);
     }
 
@@ -89,7 +90,7 @@ public class DisclosureFormDraftService {
      * ドラフト一覧をページング取得する。
      */
     public Page<DisclosureFormDraftResponse> list(Long scopeId, Long userId, DraftStatus status, Pageable pageable) {
-        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, SCOPE_ORGANIZATION);
+        checkScopeAdminContentAccess(userId, scopeId);
         Pageable safePageable = pageable != null ? pageable : PageRequest.of(0, 20);
         Page<DisclosureFormDraftEntity> page = (status != null)
                 ? draftRepository.findByScopeTypeAndScopeIdAndStatusAndDeletedAtIsNull(
@@ -127,7 +128,7 @@ public class DisclosureFormDraftService {
         if (request.templateId() == null) {
             throw new BusinessException(DisclosureErrorCode.DISCLOSURE_004);
         }
-        // テンプレート存在 + クロステナント検証（templateService 側で 002/001 を投げる）
+        // テンプレート存在 + クロステナント検証（どちらも DISCLOSURE_001）
         DisclosureFormTemplateEntity template = templateService.getEntityOrThrow(request.templateId());
         ensureTemplateVisibleToScope(template, scopeId);
         // effective_until 経過済テンプレートは新規作成時点で弾く（DISCLOSURE_006）
@@ -169,9 +170,9 @@ public class DisclosureFormDraftService {
     @Transactional
     public DisclosureFormDraftResponse update(Long scopeId, Long draftId, Long userId,
                                               DisclosureFormDraftRequest request) {
+        accessControlService.checkAdminOrAbove(userId, scopeId, SCOPE_ORGANIZATION);
         DisclosureFormDraftEntity entity = findDraftOrThrow(draftId);
         ensureScope(entity, scopeId);
-        accessControlService.checkAdminOrAbove(userId, scopeId, SCOPE_ORGANIZATION);
         ensureMutable(entity);
 
         if (request.version() == null) {
@@ -205,9 +206,9 @@ public class DisclosureFormDraftService {
     @Transactional
     public DisclosureFormDraftResponse refreshAutoFill(Long scopeId, Long draftId, Long userId,
                                                        boolean allowPersonalInfo) {
+        accessControlService.checkAdminOrAbove(userId, scopeId, SCOPE_ORGANIZATION);
         DisclosureFormDraftEntity entity = findDraftOrThrow(draftId);
         ensureScope(entity, scopeId);
-        accessControlService.checkAdminOrAbove(userId, scopeId, SCOPE_ORGANIZATION);
         ensureMutable(entity);
 
         DisclosureFormTemplateEntity template = templateService.getEntityOrThrow(entity.getTemplateId());
@@ -240,9 +241,9 @@ public class DisclosureFormDraftService {
      */
     @Transactional
     public void delete(Long scopeId, Long userId, Long draftId) {
+        accessControlService.checkAdminOrAbove(userId, scopeId, SCOPE_ORGANIZATION);
         DisclosureFormDraftEntity entity = findDraftOrThrow(draftId);
         ensureScope(entity, scopeId);
-        accessControlService.checkAdminOrAbove(userId, scopeId, SCOPE_ORGANIZATION);
         entity.softDelete();
         draftRepository.save(entity);
         log.info("重説書ドラフト削除: scopeId={}, draftId={}", scopeId, draftId);
@@ -288,7 +289,7 @@ public class DisclosureFormDraftService {
     private void ensureScope(DisclosureFormDraftEntity entity, Long scopeId) {
         if (!SCOPE_ORGANIZATION.equals(entity.getScopeType())
                 || !entity.getScopeId().equals(scopeId)) {
-            throw new BusinessException(DisclosureErrorCode.DISCLOSURE_002);
+            throw new BusinessException(DisclosureErrorCode.DISCLOSURE_001);
         }
     }
 
@@ -305,7 +306,7 @@ public class DisclosureFormDraftService {
         }
         if (!SCOPE_ORGANIZATION.equals(template.getScopeType())
                 || !scopeId.equals(template.getScopeId())) {
-            throw new BusinessException(DisclosureErrorCode.DISCLOSURE_002);
+            throw new BusinessException(DisclosureErrorCode.DISCLOSURE_001);
         }
     }
 

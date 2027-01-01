@@ -1,8 +1,11 @@
 package com.mannschaft.app.todo.repository;
 
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.TodoStatus;
 import com.mannschaft.app.todo.entity.TodoEntity;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -11,6 +14,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -23,6 +27,11 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
      * IDで論理削除されていないTODOを取得する。
      */
     Optional<TodoEntity> findByIdAndDeletedAtIsNull(Long id);
+
+    /** 保存用。共通scopeロックの後に最新の対象行を取り、削除・scope不一致を再確認する。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM TodoEntity t WHERE t.id = :id AND t.deletedAt IS NULL")
+    Optional<TodoEntity> findByIdForUpdate(@Param("id") Long id);
 
     /**
      * IDで論理削除済み（deleted_at IS NOT NULL）のTODOを取得する。
@@ -122,7 +131,7 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
      *
      * <p>本人担当・未完了（{@code OPEN}/{@code IN_PROGRESS}）・{@code due_date <= cutoff}（期限切れ含む近接）の
      * TODO を {@code due_date} 昇順（＝期限切れ→当日→近接の順＝統合インボックスの priority 降順と整合）で
-     * {@link Pageable} の件数だけ取得する。Phase3 ③ の無制限 fetch 根絶用（設計書 03_business_logic.md §4）。</p>
+     * {@link Limit} の件数だけ取得する。Phase3 ③ の無制限 fetch 根絶用（設計書 03_business_logic.md §4）。</p>
      *
      * <p>DB 側で「未完了 ∧ 近接/超過」に絞ってから上限を掛けるため、{@code findMyTodos} の全件取得＋Java
      * フィルタのような「全 TODO をメモリに載せる」負荷が発生しない。暦日境界（ユーザー TZ）で算出した
@@ -130,7 +139,9 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
      *
      * @param userId   対象ユーザーID
      * @param cutoff   近接上限日（この日以前の期限を対象。{@code today + NEAR_DAYS}）
-     * @param pageable 取得上限（{@code PageRequest.of(0, window)}）
+     * @param teamIds  いま見られるチーム（件数の上限を掛ける前に絞るため検索条件に入れる。空にしないこと）
+     * @param organizationIds いま見られる組織（同上）
+     * @param limit    取得上限
      * @return 期限近接/超過の未完了 TODO（due_date 昇順・最大 window 件）
      */
     @Query("""
@@ -141,10 +152,34 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
               AND t.status IN (com.mannschaft.app.todo.TodoStatus.OPEN,
                                com.mannschaft.app.todo.TodoStatus.IN_PROGRESS)
               AND t.id IN (SELECT ta.todoId FROM TodoAssigneeEntity ta WHERE ta.userId = :userId)
+              AND ((t.scopeType = com.mannschaft.app.todo.TodoScopeType.PERSONAL AND t.scopeId = :userId)
+                OR (t.scopeType = com.mannschaft.app.todo.TodoScopeType.TEAM AND t.scopeId IN :teamIds)
+                OR (t.scopeType = com.mannschaft.app.todo.TodoScopeType.ORGANIZATION
+                    AND t.scopeId IN :organizationIds))
             ORDER BY t.dueDate ASC, t.id ASC
             """)
     List<TodoEntity> findMyDueTodos(
-            @Param("userId") Long userId, @Param("cutoff") LocalDate cutoff, Pageable pageable);
+            @Param("userId") Long userId, @Param("cutoff") LocalDate cutoff,
+            @Param("teamIds") Collection<Long> teamIds,
+            @Param("organizationIds") Collection<Long> organizationIds, Limit limit);
+
+    /** 担当している TODO のスコープ。 */
+    interface ScopeRef {
+        TodoScopeType getScopeType();
+
+        Long getScopeId();
+    }
+
+    /**
+     * 担当している未削除の TODO のスコープを重複なしで返す。担当の行は脱退しても残るので、
+     * 呼び出し側（{@code TodoAccessGuard#findViewableAssignedScopes}）がいまの所属で絞る。
+     */
+    @Query("""
+            SELECT DISTINCT t.scopeType AS scopeType, t.scopeId AS scopeId FROM TodoEntity t
+            WHERE t.deletedAt IS NULL
+              AND t.id IN (SELECT ta.todoId FROM TodoAssigneeEntity ta WHERE ta.userId = :userId)
+            """)
+    List<ScopeRef> findAssignedScopes(@Param("userId") Long userId);
 
     /**
      * 子TODO一覧を取得する（sortOrder昇順、論理削除除外）。
@@ -511,8 +546,9 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
      * {@code @PreUpdate} の代わりに呼び出し側の時刻で更新する（一括 UPDATE ではエンティティのコールバックが走らない）。
      * 時刻はパラメータで渡し、Entity 経由の保存と同じ格納基準（{@code hibernate.jdbc.time_zone}）で書く。</p>
      *
-     * <p>CMP-261203-1211: COMPLETED へ移すので、{@link TodoEntity#changeStatus} と同じくシステム取消の理由
-     * （{@code cancel_reason}）を NULL にする（対象は未完了なので通常は元から NULL。不変条件を一括 UPDATE でも崩さないため）。</p>
+     * <p>CMP-261203-1211: COMPLETED へ移すので、{@link TodoEntity#changeStatus(TodoStatus, Long)} と同じくシステム取消の理由
+     * （{@code cancel_reason}）を NULL にする（対象は未完了なので通常は元から NULL。不変条件を一括 UPDATE でも崩さないため）。
+     * ステータスラベルも同じ理由で外す（未完了の TODO に付いたラベルは COMPLETED と食い違う。F02.3.1 §5.1）。</p>
      *
      * @return 更新した件数（0 または 1）
      */
@@ -521,6 +557,7 @@ public interface TodoRepository extends JpaRepository<TodoEntity, Long> {
             UPDATE TodoEntity t
             SET t.status = com.mannschaft.app.todo.TodoStatus.COMPLETED,
                 t.cancelReason = NULL,
+                t.statusLabelId = NULL,
                 t.completedAt = :now,
                 t.completedBy = NULL,
                 t.updatedAt = :now

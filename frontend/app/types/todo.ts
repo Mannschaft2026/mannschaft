@@ -174,13 +174,15 @@ export interface SharedMemoEntry {
   quotedMemoPreview: string | null
   createdAt: string
   updatedAt: string
-  isEditable: boolean
-  isOwnMemo: boolean
+  /** 投稿から24時間以内か。本人かどうかは含まない（ownMemo で判定する） */
+  editable: boolean
+  /** 自分の投稿か */
+  ownMemo: boolean
 }
 
 // 個人メモ
 export interface PersonalMemo {
-  userId: number
+  id: number
   todoId: number
   memo: string
   createdAt: string

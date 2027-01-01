@@ -7,6 +7,7 @@ import ServiceRecordsPage from '~/pages/teams/[slug]/service-records.vue'
 import GamificationPage from '~/pages/teams/[slug]/gamification.vue'
 import MemberInfoPage from '~/pages/teams/[slug]/member-info.vue'
 import SchedulePage from '~/pages/teams/[slug]/schedule.vue'
+import { serviceRecordSettingsWire } from './teamBusinessWire'
 
 /**
  * CMP-261125-1108 グループ1: チーム子ページの主 API が 403/404 のとき、
@@ -32,13 +33,19 @@ mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a' }, query: {},
 mockNuxtImport('useAnalyticsApi', () => () => ({ getAnalytics }))
 mockNuxtImport('useAuditLogApi', () => () => ({ listByTeam }))
 mockNuxtImport('useVotingApi', () => () => ({ getSessions, createSession: vi.fn() }))
-mockNuxtImport('useServiceRecordApi', () => () => ({ getRecords, createRecord: vi.fn() }))
+mockNuxtImport('useServiceRecordApi', () => () => ({
+  getRecords,
+  createRecord: vi.fn(),
+  getSettings: vi.fn().mockResolvedValue({ data: serviceRecordSettingsWire }),
+  updateSettings: vi.fn(),
+}))
 mockNuxtImport('useGamificationApi', () => () => ({ getMyPoints, getMyBadges, getRankings }))
 mockNuxtImport('useMemberInfoApi', () => () => ({ getMyResponses, upsertMyResponses: vi.fn() }))
 mockNuxtImport('useScheduleApi', () => () => ({ listSchedules, getSchedule: vi.fn(), deleteSchedule: vi.fn() }))
 mockNuxtImport('useRoleAccess', () => () => ({
   isAdmin: computed(() => false),
   isAdminOrDeputy: computed(() => false),
+  canManageScope: computed(() => false),
   roleName: computed(() => 'MEMBER'),
   can: () => false,
   canCreateVoteSession: computed(() => false),

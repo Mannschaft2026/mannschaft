@@ -90,6 +90,8 @@ const base = computed(() => `/organizations/${orgSlug.value}`)
 
 // 01 §2.3 表示カードと導線（org）。リンク先は実在ルートに合わせる（P2a）。
 const { filterAvailable } = useRouteAvailability()
+// 見出しの説明・承認待ちの説明は、開放中だけ範囲外の機能に触れる従来の文言を出す。閉鎖中・未取得・取得失敗は閉鎖用（陣 A4-7 T12）
+const extendedScopeOpen = useExtendedScopeOpen()
 const allCards = computed<AdminConsoleCard[]>(() => [
   { key: 'personReports', titleKey: 'adminConsole.personReports.title', descKey: 'adminConsole.personReports.description', icon: 'pi pi-flag', to: `${base.value}/admin/person-reports` },
   {
@@ -116,7 +118,7 @@ const allCards = computed<AdminConsoleCard[]>(() => [
   {
     key: 'approvals',
     titleKey: 'adminConsole.cards.approvals.title',
-    descKey: 'adminConsole.cards.approvals.desc',
+    descKey: extendedScopeOpen.value ? 'adminConsole.cards.approvals.desc' : 'adminConsole.cards.approvals.desc_closed',
     icon: 'pi pi-inbox',
     // /admin/approvals は P4 で整備。P2b でも導線は未整備（リンクしない）だが件数バッジは点火する。
     to: null,
@@ -193,7 +195,7 @@ function cardTag(card: AdminConsoleCard): Component | string {
           {{ t('adminConsole.organization.title') }}
         </h1>
         <p class="mt-1 text-sm text-surface-600 dark:text-surface-400">
-          {{ t('adminConsole.organization.subtitle') }}
+          {{ extendedScopeOpen ? t('adminConsole.organization.subtitle') : t('adminConsole.organization.subtitle_closed') }}
         </p>
       </header>
 

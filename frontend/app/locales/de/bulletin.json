@@ -85,6 +85,42 @@
       "deleteConfirmMessage": "Diesen Thread löschen? Die Antworten werden ebenfalls nicht mehr angezeigt. Dies kann nicht rückgängig gemacht werden.",
       "deleteAccept": "Löschen",
       "deleteCancel": "Abbrechen"
+    },
+    "detail": {
+      "load_failed": "Thread konnte nicht geladen werden",
+      "back": "Zurück zur Liste",
+      "pin": "Anheften",
+      "unpin": "Loslösen",
+      "lock": "Sperren",
+      "unlock": "Entsperren",
+      "pinned": "Angeheftet",
+      "unpinned": "Losgelöst",
+      "locked": "Gesperrt",
+      "unlocked": "Entsperrt",
+      "operation_failed": "Der Vorgang ist fehlgeschlagen",
+      "deleted": "Thread gelöscht",
+      "delete_failed": "Löschen fehlgeschlagen",
+      "read_count": "Von {count} gelesen",
+      "attachments": "Anhänge",
+      "replies": "{count} Antwort | {count} Antworten",
+      "reply": "Antworten",
+      "reply_placeholder": "Antwort eingeben...",
+      "replied": "Antwort gesendet",
+      "reply_failed": "Antwort konnte nicht gesendet werden",
+      "locked_notice": "Dieser Thread ist gesperrt"
+    },
+    "form": {
+      "title": "Titel",
+      "title_placeholder": "Titel des Threads",
+      "uncategorized": "Ohne Kategorie",
+      "priority": "Priorität",
+      "body": "Inhalt",
+      "body_placeholder": "Inhalt eingeben...",
+      "draft_saving": "Entwurf wird automatisch gespeichert",
+      "submit": "Posten",
+      "created": "Thread erstellt",
+      "create_failed": "Erstellen fehlgeschlagen",
+      "announce_failed": "Das Hinzufügen zu den Ankündigungen ist fehlgeschlagen. Bitte fügen Sie den Beitrag später manuell hinzu."
     }
   }
 }

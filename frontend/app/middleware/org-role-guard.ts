@@ -55,7 +55,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
     })
   }
 
-  // 既定（宣言なし）は従来どおり isAdmin（ADMIN・SYSTEM_ADMIN）。ページが meta で閲覧基準を宣言したときだけ切り替える:
+  // 既定（宣言なし）は従来どおり isAdmin（対象組織の ADMIN。roleName は SYSTEM_ADMIN を返さない）。ページが meta で閲覧基準を宣言したときだけ切り替える:
   //  - requiresOrgScopeAdmin: 対象組織の ADMIN 割当（SYSTEM_ADMIN 単独は不可）
   //  - orgRoleGuardAllowsScopeDeputy: 対象組織の ADMIN・DEPUTY_ADMIN 割当（BE の scopeAdminOrDeputy。SYSTEM_ADMIN 単独・MEMBER は不可）。
   //    権限グループ一覧のように副管理者も閲覧できるページ用（CMP-261211-1354）

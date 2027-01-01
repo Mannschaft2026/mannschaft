@@ -2,6 +2,7 @@ package com.mannschaft.app.role.service;
 
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.featuregate.FeatureGateErrorCode;
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -17,6 +18,7 @@ import com.mannschaft.app.role.entity.UserPermissionGroupEntity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.shiftbudget.service.ThresholdAlertEvaluationService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.ExtendedScopeClosed;
 import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.team.entity.TeamEntity;
 import jakarta.persistence.EntityManager;
@@ -774,5 +776,56 @@ class PermissionGroupScopeIntegrationTest extends AbstractMySqlIntegrationTest {
 
         assertThat(oneGroup).as("計測機構が生きていること").isPositive();
         assertThat(sixGroups).as("グループが 1 件から 6 件に増えても SQL 本数は増えない").isEqualTo(oneGroup);
+    }
+
+    // =====================================================================
+    // 陣 A4-7 T3b＋T11: HTTP 要求のない Service の直接呼び出し（T0 の契約）
+    // =====================================================================
+
+    /**
+     * 権限グループの更新は T3b＋T11 で表示版ヘッダが必須（REQUIRED）になったが、HTTP 要求のない呼び出し（本試験・バッチ）では
+     * ヘッダの検証の境界だけを省く（{@code ExtendedScopeView#requireMatch} は素通し）。認可と閉鎖の判定は省かない。
+     */
+    @Test
+    @ExtendedScopeClosed
+    @DisplayName("A4-7 T3b＋T11: HTTP 要求のない閉鎖中の更新は、ヘッダが無くても照合されず、範囲外の紐付けを合成して残す。認可（ADMIN 以外は拒否）と閉鎖（新しい範囲外は 403）は残る")
+    void 閉鎖中のサービス直呼びはヘッダを照合せず認可と閉鎖は判定する() {
+        Long org = persistOrganization();
+        Long admin = persistActiveUser();
+        grantOrgRole(admin, org, "ADMIN");
+        Long member = persistActiveUser();
+        addMembership(member, org, RoleKind.MEMBER);
+        Long schedules = persistPermission("MANAGE_SCHEDULES");
+        Long posts = persistPermission("MANAGE_POSTS");
+        Long shifts = persistPermission("MANAGE_SHIFTS");
+        Long files = persistPermission("MANAGE_FILES");
+        Long group = persistOrgPermissionGroup(org);
+        addPermissionToGroup(group, schedules);
+        addPermissionToGroup(group, shifts);
+        flushClear();
+
+        // ヘッダなし・範囲内だけ → 照合されずに成功し、範囲外（MANAGE_SHIFTS）は合成で残る。応答は範囲外の名前を出さない
+        var response = permissionGroupService.updatePermissionGroup(group,
+                new PermissionGroupRequest("直呼び改名", "DEPUTY_ADMIN", List.of(posts)), admin);
+        assertThat(response.getData().getPermissions()).containsExactly("MANAGE_POSTS");
+        assertThat(response.getData().isRestrictedByExtendedScope()).isTrue();
+        flushClear();
+        assertThat(permissionGroupPermissionRepository.findByGroupIdIn(List.of(group)))
+                .extracting(PermissionGroupPermissionEntity::getPermissionId)
+                .containsExactlyInAnyOrder(posts, shifts);
+
+        // 閉鎖の判定は残る: 既存に無い範囲外 ID は 403 FEATURE_GATE_001
+        assertThatThrownBy(() -> permissionGroupService.updatePermissionGroup(group,
+                new PermissionGroupRequest("直呼び改名", "DEPUTY_ADMIN", List.of(posts, files)), admin))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(FeatureGateErrorCode.FEATURE_GATE_001));
+        // 認可は残る: スコープの ADMIN 以外は拒否
+        assertThatThrownBy(() -> permissionGroupService.updatePermissionGroup(group,
+                new PermissionGroupRequest("直呼び改名", "DEPUTY_ADMIN", List.of(posts)), member))
+                .isInstanceOf(BusinessException.class);
+        flushClear();
+        assertThat(permissionGroupPermissionRepository.findByGroupIdIn(List.of(group)))
+                .extracting(PermissionGroupPermissionEntity::getPermissionId)
+                .containsExactlyInAnyOrder(posts, shifts);
     }
 }

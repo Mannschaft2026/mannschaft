@@ -138,6 +138,12 @@ class DashboardServiceTest {
     @InjectMocks
     private DashboardService dashboardService;
 
+    @org.junit.jupiter.api.BeforeEach
+    void allowTodoWidget() {
+        // TODO を見られる人として扱う（見られない人の扱いは TodoAccessPolicyMatrixIT が固定する）
+        org.mockito.Mockito.lenient().when(scopeActionRequiredFacade.canViewTodosIn(any(), any(), any())).thenReturn(true);
+    }
+
     /**
      * CMP-261126-2258: DashboardService は掲示板の一覧・未読集計の対象スレッドを bulletin ドメインの照会 Service
      * 経由で引く（番人 D-5）。既存の {@code BulletinThreadRepository} のスタブをそのまま効かせるため、照会 Service は
@@ -373,7 +379,7 @@ class DashboardServiceTest {
             org.springframework.test.util.ReflectionTestUtils.setField(personal, "id", 3L);
             given(todoRepository.findMyTodos(USER_ID)).willReturn(List.of(cappedOverdue, visibleOverdue, personal));
             // 表示候補として取得した行（3 件）の ID をそのまま判定に渡す（状態で引き直さない）
-            given(scopeActionRequiredFacade.findTodoIdsBeyondTeamContentCap(eq(USER_ID),
+            given(scopeActionRequiredFacade.findHiddenTodoIds(eq(USER_ID),
                     argThat(ids -> ids != null && ids.size() == 3 && ids.containsAll(List.of(1L, 2L, 3L)))))
                     .willReturn(java.util.Set.of(1L));
 
@@ -764,7 +770,7 @@ class DashboardServiceTest {
             var t1 = thread(101L, "スレA", false, LocalDateTime.of(2026, 7, 1, 12, 0));
             given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of(t1)));
-            given(bulletinReadStatusRepository.existsByThreadIdAndUserId(eq(101L), eq(USER_ID))).willReturn(false);
+            given(bulletinReadStatusRepository.findReadThreadIds(eq(List.of(101L)), eq(USER_ID))).willReturn(List.of());
 
             // When
             TeamDashboardResponse result = dashboardService.getTeamDashboard(USER_ID, TEAM_ID, "WEEK");
@@ -794,7 +800,7 @@ class DashboardServiceTest {
             var old = thread(4L, "古い", false, LocalDateTime.of(2026, 6, 30, 0, 0));
             given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of(pinned, newest, mid, old)));
-            given(bulletinReadStatusRepository.existsByThreadIdAndUserId(anyLong(), eq(USER_ID))).willReturn(false);
+            given(bulletinReadStatusRepository.findReadThreadIds(eq(List.of(1L, 2L, 3L, 4L)), eq(USER_ID))).willReturn(List.of());
 
             // When
             TeamDashboardResponse result = dashboardService.getTeamDashboard(USER_ID, TEAM_ID, "WEEK");
@@ -817,8 +823,7 @@ class DashboardServiceTest {
             var unread = thread(11L, "未読スレ", false, LocalDateTime.of(2026, 7, 1, 0, 0));
             given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of(read, unread)));
-            given(bulletinReadStatusRepository.existsByThreadIdAndUserId(eq(10L), eq(USER_ID))).willReturn(true);
-            given(bulletinReadStatusRepository.existsByThreadIdAndUserId(eq(11L), eq(USER_ID))).willReturn(false);
+            given(bulletinReadStatusRepository.findReadThreadIds(eq(List.of(10L, 11L)), eq(USER_ID))).willReturn(List.of(10L));
 
             // When
             TeamDashboardResponse result = dashboardService.getTeamDashboard(USER_ID, TEAM_ID, "WEEK");
@@ -834,6 +839,44 @@ class DashboardServiceTest {
         }
 
         @Test
+        @DisplayName("全100件を一括照会し、表示上限外も未読に含める")
+        @SuppressWarnings("unchecked")
+        void getTeamDashboard_bulletinThreads_全件一括() {
+            stubTeamDashboardCommon();
+            var all = java.util.stream.LongStream.rangeClosed(1, 100)
+                    .mapToObj(id -> thread(id, "スレ" + id, false, LocalDateTime.of(2026, 7, 1, 0, 0)))
+                    .toList();
+            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
+                    .willReturn(new PageImpl<>(all));
+            var ids = java.util.stream.LongStream.rangeClosed(1, 100).boxed().toList();
+            given(bulletinReadStatusRepository.findReadThreadIds(eq(ids), eq(USER_ID))).willReturn(List.of(1L, 3L, 100L));
+
+            TeamDashboardResponse result = dashboardService.getTeamDashboard(USER_ID, TEAM_ID, "WEEK");
+
+            assertThat(result.getTeamUnreadThreads().get("bulletin_count")).isEqualTo(97L);
+            List<Map<String, Object>> threads = (List<Map<String, Object>>) result.getTeamUnreadThreads().get("bulletin_threads");
+            assertThat(threads).extracting(m -> m.get("id")).containsExactly(1L, 2L, 3L);
+            assertThat(threads).extracting(m -> m.get("is_read")).containsExactly(true, false, true);
+            org.mockito.Mockito.verify(bulletinReadStatusRepository).findReadThreadIds(eq(ids), eq(USER_ID));
+            org.mockito.Mockito.verify(bulletinReadStatusRepository, org.mockito.Mockito.never()).existsByThreadIdAndUserId(anyLong(), anyLong());
+        }
+
+        @Test
+        @DisplayName("スレッドが空なら既読の一括照会をしない")
+        void getTeamDashboard_bulletinThreads_空() {
+            stubTeamDashboardCommon();
+            given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
+                    .willReturn(new PageImpl<>(List.of()));
+
+            TeamDashboardResponse result = dashboardService.getTeamDashboard(USER_ID, TEAM_ID, "WEEK");
+
+            assertThat(result.getTeamUnreadThreads().get("bulletin_count")).isEqualTo(0L);
+            assertThat((List<?>) result.getTeamUnreadThreads().get("bulletin_threads")).isEmpty();
+            org.mockito.Mockito.verify(bulletinReadStatusRepository, org.mockito.Mockito.never()).findReadThreadIds(any(), anyLong());
+            org.mockito.Mockito.verify(bulletinReadStatusRepository, org.mockito.Mockito.never()).existsByThreadIdAndUserId(anyLong(), anyLong());
+        }
+
+        @Test
         @DisplayName("正常系: ウィジェット非表示（min_role未満）で teamUnreadThreads が null になる挙動を壊さない（AC-B5）")
         void getTeamDashboard_bulletinThreads_非表示でnull() {
             // Given: SUPPORTER 視点 + TEAM_UNREAD_THREADS の min_role=MEMBER で不可視
@@ -841,8 +884,8 @@ class DashboardServiceTest {
             given(bulletinThreadRepository.findVisibleByScope(any(), eq(TEAM_ID), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                     .willReturn(new PageImpl<>(List.of(
                             thread(20L, "スレ", false, LocalDateTime.of(2026, 7, 1, 0, 0)))));
-            org.mockito.Mockito.lenient().when(bulletinReadStatusRepository.existsByThreadIdAndUserId(anyLong(), eq(USER_ID)))
-                    .thenReturn(false);
+            org.mockito.Mockito.lenient().when(bulletinReadStatusRepository.findReadThreadIds(eq(List.of(20L)), eq(USER_ID)))
+                    .thenReturn(List.of());
             given(roleResolver.resolveViewerRole(eq(USER_ID), eq("TEAM"), eq(TEAM_ID)))
                     .willReturn(com.mannschaft.app.dashboard.ViewerRole.SUPPORTER);
             given(widgetVisibilityResolver.resolve(eq("TEAM"), eq(TEAM_ID)))

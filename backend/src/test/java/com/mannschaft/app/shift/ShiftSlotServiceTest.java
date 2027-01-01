@@ -63,6 +63,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 @DisplayName("ShiftSlotService 単体テスト")
 class ShiftSlotServiceTest {
 
+    @org.mockito.Mock
+    private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+
     @Mock
     private ShiftSlotRepository slotRepository;
 
@@ -254,12 +257,12 @@ class ShiftSlotServiceTest {
             given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.empty());
 
             assertCode(() -> shiftSlotService.updateSlot(SLOT_ID,
-                    new UpdateShiftSlotRequest(null, null, null, null, null, null, "メモ"), ACTOR, ids -> { }),
+                    new UpdateShiftSlotRequest(null, null, null, null, null, null, "メモ"), ACTOR, ids -> { }, 1L, 0L),
                     ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
             assertCode(() -> shiftSlotService.patchSlotAssignments(SLOT_ID,
-                    new SlotAssignmentPatchRequest(List.of(1L), List.of(), 0L), ACTOR),
+                    new SlotAssignmentPatchRequest(List.of(1L), List.of(), 0L), ACTOR, 1L, 0L),
                     ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
-            assertCode(() -> shiftSlotService.deleteSlot(SLOT_ID), ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+            assertCode(() -> shiftSlotService.deleteSlot(SLOT_ID, 1L, 0L), ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
 
             verify(slotRepository, never()).save(any(ShiftSlotEntity.class));
             verify(slotRepository, never()).softDeleteById(any());
@@ -273,10 +276,10 @@ class ShiftSlotServiceTest {
             CreateShiftSlotRequest slot = new CreateShiftSlotRequest(
                     LocalDate.of(2026, 3, 2), LocalTime.of(9, 0), LocalTime.of(17, 0), POSITION_ID, 1, null);
 
-            assertCode(() -> shiftSlotService.createSlot(SCHEDULE_ID, slot),
+            assertCode(() -> shiftSlotService.createSlot(SCHEDULE_ID, slot, 1L, 0L),
                     ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
             assertCode(() -> shiftSlotService.bulkCreateSlots(SCHEDULE_ID,
-                    new BulkCreateShiftSlotRequest(List.of(slot))), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+                    new BulkCreateShiftSlotRequest(List.of(slot)), 1L, 0L), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
 
             verify(slotRepository, never()).save(any(ShiftSlotEntity.class));
             verify(slotRepository, never()).saveAll(anyList());
@@ -330,7 +333,7 @@ class ShiftSlotServiceTest {
                     .willReturn(Optional.of(createPositionEntity()));
 
             // When
-            ShiftSlotResponse result = shiftSlotService.createSlot(SCHEDULE_ID, req);
+            ShiftSlotResponse result = shiftSlotService.createSlot(SCHEDULE_ID, req, 1L, 0L);
 
             // Then
             assertThat(result).isNotNull();
@@ -356,7 +359,7 @@ class ShiftSlotServiceTest {
             given(slotRepository.save(any(ShiftSlotEntity.class))).willReturn(savedEntity);
 
             // When
-            ShiftSlotResponse result = shiftSlotService.createSlot(SCHEDULE_ID, req);
+            ShiftSlotResponse result = shiftSlotService.createSlot(SCHEDULE_ID, req, 1L, 0L);
 
             // Then
             assertThat(result).isNotNull();
@@ -389,7 +392,7 @@ class ShiftSlotServiceTest {
                     .willReturn(List.of(createPositionEntity()));
 
             // When
-            List<ShiftSlotResponse> result = shiftSlotService.bulkCreateSlots(SCHEDULE_ID, req);
+            List<ShiftSlotResponse> result = shiftSlotService.bulkCreateSlots(SCHEDULE_ID, req, 1L, 0L);
 
             // Then
             assertThat(result).hasSize(2);
@@ -418,7 +421,7 @@ class ShiftSlotServiceTest {
                     .willReturn(Optional.of(createPositionEntity()));
 
             // When
-            ShiftSlotResponse result = shiftSlotService.updateSlot(SLOT_ID, req, ACTOR, ids -> { });
+            ShiftSlotResponse result = shiftSlotService.updateSlot(SLOT_ID, req, ACTOR, ids -> { }, 1L, 0L);
 
             // Then
             assertThat(result).isNotNull();
@@ -441,7 +444,7 @@ class ShiftSlotServiceTest {
             assertThatThrownBy(() -> shiftSlotService.updateSlot(SLOT_ID, req, ACTOR, ids -> {
                 seen.add(ids);
                 throw new BusinessException(ShiftErrorCode.ASSIGNEE_NOT_TEAM_MEMBER);
-            })).isInstanceOf(BusinessException.class);
+            }, 1L, 0L)).isInstanceOf(BusinessException.class);
             assertThat(seen).containsExactly(List.of(1L));
             verify(slotRepository, org.mockito.Mockito.never()).save(any(ShiftSlotEntity.class));
         }
@@ -461,7 +464,7 @@ class ShiftSlotServiceTest {
                     .willReturn(Optional.of(createPositionEntity()));
 
             // When
-            ShiftSlotResponse result = shiftSlotService.updateSlot(SLOT_ID, req, ACTOR, ids -> { });
+            ShiftSlotResponse result = shiftSlotService.updateSlot(SLOT_ID, req, ACTOR, ids -> { }, 1L, 0L);
 
             // Then
             assertThat(result.getAssignedUserIds()).containsExactly(1L, 2L);
@@ -477,7 +480,7 @@ class ShiftSlotServiceTest {
             given(slotRepository.findById(SLOT_ID)).willReturn(Optional.empty());
 
             // When & Then
-            assertThatThrownBy(() -> shiftSlotService.updateSlot(SLOT_ID, req, ACTOR, ids -> { }))
+            assertThatThrownBy(() -> shiftSlotService.updateSlot(SLOT_ID, req, ACTOR, ids -> { }, 1L, 0L))
                     .isInstanceOf(BusinessException.class);
         }
     }
@@ -517,7 +520,7 @@ class ShiftSlotServiceTest {
                     .willReturn(Optional.of(createPositionEntity()));
 
             // When
-            shiftSlotService.updateSlot(SLOT_ID, req, ACTOR, ids -> { });
+            shiftSlotService.updateSlot(SLOT_ID, req, ACTOR, ids -> { }, 1L, 0L);
 
             // Then: save に渡るのは findById で取得した「まさにその」managed entity
             // （toBuilder().build() で作り直した別インスタンスではない）。
@@ -550,7 +553,7 @@ class ShiftSlotServiceTest {
                     .willReturn(Optional.of(createPositionEntity()));
 
             // When
-            shiftSlotService.patchSlotAssignments(SLOT_ID, request, ACTOR);
+            shiftSlotService.patchSlotAssignments(SLOT_ID, request, ACTOR, 1L, 0L);
 
             // Then: 同一インスタンスが save に渡り id 保持
             ArgumentCaptor<ShiftSlotEntity> captor = ArgumentCaptor.forClass(ShiftSlotEntity.class);
@@ -596,7 +599,7 @@ class ShiftSlotServiceTest {
                     .willReturn(Optional.of(createPositionEntity()));
 
             shiftSlotService.patchSlotAssignments(
-                    SLOT_ID, new SlotAssignmentPatchRequest(List.of(101L), List.of(), 0L), ACTOR);
+                    SLOT_ID, new SlotAssignmentPatchRequest(List.of(101L), List.of(), 0L), ACTOR, 1L, 0L);
 
             List<com.mannschaft.app.shift.entity.ShiftAssignmentEntity> saved = captureSaved();
             assertThat(saved).singleElement().satisfies(a -> {
@@ -626,7 +629,7 @@ class ShiftSlotServiceTest {
                     .willReturn(Optional.of(createPositionEntity()));
 
             shiftSlotService.patchSlotAssignments(
-                    SLOT_ID, new SlotAssignmentPatchRequest(List.of(), List.of(101L), 0L), ACTOR);
+                    SLOT_ID, new SlotAssignmentPatchRequest(List.of(), List.of(101L), 0L), ACTOR, 1L, 0L);
 
             assertThat(captureSaved()).singleElement()
                     .extracting(com.mannschaft.app.shift.entity.ShiftAssignmentEntity::getStatus)
@@ -652,7 +655,7 @@ class ShiftSlotServiceTest {
                     .willReturn(Optional.of(createPositionEntity()));
 
             shiftSlotService.patchSlotAssignments(
-                    SLOT_ID, new SlotAssignmentPatchRequest(List.of(101L), List.of(), 0L), ACTOR);
+                    SLOT_ID, new SlotAssignmentPatchRequest(List.of(101L), List.of(), 0L), ACTOR, 1L, 0L);
 
             verify(assignmentRepository, never()).saveAll(anyList());
             assertThat(history.getStatus()).isEqualTo(status);
@@ -669,7 +672,7 @@ class ShiftSlotServiceTest {
                     .willReturn(Optional.of(createPositionEntity()));
 
             shiftSlotService.patchSlotAssignments(
-                    SLOT_ID, new SlotAssignmentPatchRequest(List.of(101L), List.of(), 0L), ACTOR);
+                    SLOT_ID, new SlotAssignmentPatchRequest(List.of(101L), List.of(), 0L), ACTOR, 1L, 0L);
 
             verifyNoInteractions(assignmentRepository);
         }
@@ -693,7 +696,7 @@ class ShiftSlotServiceTest {
                     .willReturn(1);
 
             // When
-            shiftSlotService.deleteSlot(SLOT_ID);
+            shiftSlotService.deleteSlot(SLOT_ID, 1L, 0L);
 
             // Then
             verify(slotRepository).softDeleteById(SLOT_ID);
@@ -709,7 +712,7 @@ class ShiftSlotServiceTest {
             given(slotRepository.findById(SLOT_ID)).willReturn(Optional.empty());
 
             // When & Then
-            assertThatThrownBy(() -> shiftSlotService.deleteSlot(SLOT_ID))
+            assertThatThrownBy(() -> shiftSlotService.deleteSlot(SLOT_ID, 1L, 0L))
                     .isInstanceOf(BusinessException.class);
         }
     }

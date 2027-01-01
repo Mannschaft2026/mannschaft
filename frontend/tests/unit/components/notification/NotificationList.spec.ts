@@ -184,7 +184,7 @@ describe('通知の既読と確認状態', () => {
 
     await wrapper.get('[role="button"]').trigger('click')
 
-    expect(mocks.notificationApi.markAsRead).toHaveBeenCalledWith(3255966, { keepalive: true })
+    expect(mocks.notificationApi.markAsRead).toHaveBeenCalledWith(3255966, { keepalive: true, userInitiated: false })
     expect(mocks.navigateTo).toHaveBeenCalledWith(url, { external: true })
     expect(mocks.routerPush).not.toHaveBeenCalled()
     wrapper.unmount()
@@ -354,6 +354,40 @@ describe('通知の既読と確認状態', () => {
     expect(wrapper.findAll(`button[data-label="${confirmButtonLabel}"]`)).toHaveLength(1)
     expect(wrapper.text()).not.toContain(confirmedLabel)
     expect(mocks.notificationApi.markAsRead).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+})
+
+describe('通知の本文表示（CMP-261231-2018）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.authStore = reactive({ user: { id: 42, timezone: 'Asia/Tokyo' } })
+    mocks.notificationStore = reactive({ latestNotification: null })
+    mocks.notificationApi.markAsRead.mockResolvedValue(undefined)
+  })
+
+  const bodyText = '短い本文'
+
+  it('本文に省略のクラスを付けない（全文を折り返す）', async () => {
+    const wrapper = await mountList({ ...notification(null, false), body: bodyText })
+    await flushPromises()
+
+    const body = wrapper.findAll('p').find((p) => p.text() === bodyText)!
+    expect(body.classes().filter((c) => /(truncate|line-clamp|text-ellipsis|nowrap)/.test(c))).toEqual([])
+    expect(body.classes()).toContain('break-words')
+    wrapper.unmount()
+  })
+
+  it('本文なしの通知は本文の段落を出さず、行を押すと actionUrl へ遷移して既読にする', async () => {
+    const wrapper = await mountList({ ...notification(null, false), body: null })
+    await flushPromises()
+
+    expect(wrapper.get('[role="button"]').findAll('p')).toHaveLength(1)
+    await wrapper.get('[role="button"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.routerPush).toHaveBeenCalledWith('/notifications')
+    expect(mocks.notificationApi.markAsRead).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 })

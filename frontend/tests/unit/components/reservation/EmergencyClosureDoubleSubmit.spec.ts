@@ -12,6 +12,8 @@ import EmergencyClosureConfirmDialog from '~/components/reservation/emergency-cl
  *   0334-3 失敗後に再押下可・同内容は同キー・内容変更/成功後は新キー
  *   0334-13 内容相違 409 で専用文言
  */
+mockNuxtImport('useReservationPermission', () => () => ({ canManageReservation: computed(() => true), loadPermissions: vi.fn() }))
+
 const mockApi = vi.fn()
 mockNuxtImport('useApi', () => () => mockApi)
 
@@ -23,7 +25,7 @@ mockNuxtImport('useNotification', () => () => ({
 
 interface FormVm {
   confirmSend: () => Promise<void>
-  openConfirm: () => void
+  openConfirm: () => Promise<void>
   sendLoading: boolean
   showConfirm: boolean
   reason: string
@@ -72,7 +74,7 @@ describe('緊急休業 多重送信防止', () => {
   it('0334-1: 応答保留中に同期3連打しても API 1回・成功トースト1回', async () => {
     defaultImpl(() => new Promise((resolve) => { release = () => resolve({ data: { sentCount: 2 } }) }))
     const { wrapper, vm } = await mountForm()
-    vm.openConfirm()
+    await vm.openConfirm()
     const p = [vm.confirmSend(), vm.confirmSend(), vm.confirmSend()]
     expect(postCalls()).toHaveLength(1)
     release!()
@@ -85,7 +87,7 @@ describe('緊急休業 多重送信防止', () => {
   it('0334-2: 送信中はダイアログが開いたまま sending=true、完了後に閉じる', async () => {
     defaultImpl(() => new Promise((resolve) => { release = () => resolve({ data: { sentCount: 2 } }) }))
     const { wrapper, vm } = await mountForm()
-    vm.openConfirm()
+    await vm.openConfirm()
     const p = vm.confirmSend()
     await wrapper.vm.$nextTick()
     expect(vm.showConfirm).toBe(true)
@@ -123,15 +125,20 @@ describe('緊急休業 多重送信防止', () => {
       return { data: { sentCount: 1 } }
     })
     const { wrapper, vm } = await mountForm()
-    vm.openConfirm()
+    await vm.openConfirm()
     await vm.confirmSend()
     expect(mockError).toHaveBeenCalledTimes(1)
     expect(vm.sendLoading).toBe(false)
-    vm.openConfirm()
+    await vm.openConfirm()
     await vm.confirmSend()
     expect(postCalls()).toHaveLength(2)
     expect(keyOf(1)).toBe(keyOf(0))
-    vm.openConfirm()
+    vm.reason = '設備点検'
+    vm.subject = '件名'
+    vm.messageBody = '本文'
+    ;(vm as unknown as { startDate: string, endDate: string }).startDate = '2030-01-02'
+    ;(vm as unknown as { startDate: string, endDate: string }).endDate = '2030-01-03'
+    await vm.openConfirm()
     await vm.confirmSend()
     expect(keyOf(2)).not.toBe(keyOf(1))
     wrapper.unmount()
@@ -145,10 +152,10 @@ describe('緊急休業 多重送信防止', () => {
       return { data: { sentCount: 1 } }
     })
     const { wrapper, vm } = await mountForm()
-    vm.openConfirm()
+    await vm.openConfirm()
     await vm.confirmSend()
     vm.reason = '別の理由'
-    vm.openConfirm()
+    await vm.openConfirm()
     await vm.confirmSend()
     expect(keyOf(1)).not.toBe(keyOf(0))
     wrapper.unmount()
@@ -162,7 +169,7 @@ describe('緊急休業 多重送信防止', () => {
       })
     })
     const { wrapper, vm } = await mountForm()
-    vm.openConfirm()
+    await vm.openConfirm()
     await vm.confirmSend()
     expect(mockError).toHaveBeenCalledTimes(1)
     // テスト環境の既定ロケールに依存しないよう、有効なロケールの辞書値から期待値を引く
@@ -176,7 +183,7 @@ describe('緊急休業 多重送信防止', () => {
       throw Object.assign(new Error('boom'), { statusCode: 500, data: { error: { code: 'RESERVATION_999', message: 'x' } } })
     })
     const { wrapper, vm } = await mountForm()
-    vm.openConfirm()
+    await vm.openConfirm()
     await vm.confirmSend()
     expect(String(mockError.mock.calls[0]![0])).toBe(activeT('emergency_closure.error.send_failed'))
     expect(String(mockError.mock.calls[0]![0])).not.toBe(activeT('emergency_closure.error.idempotency_conflict'))
@@ -196,7 +203,7 @@ describe('緊急休業 多重送信防止', () => {
     const { wrapper, vm } = await mountForm()
     await i18n().setLocale(locale)
     expect(i18n().locale.value).toBe(locale) // 切替が実際に効いていること
-    vm.openConfirm()
+    await vm.openConfirm()
     await vm.confirmSend()
     expect(String(mockError.mock.calls[0]![0])).toBe(expected)
     wrapper.unmount()
@@ -216,9 +223,9 @@ describe('緊急休業 多重送信防止', () => {
     const { wrapper, vm } = await mountForm()
     const listCalls = () => mockApi.mock.calls.filter(c => (c[1] as PostCall | undefined)?.method !== 'POST' && String(c[0]).endsWith('/emergency-closures')).length
     const before = listCalls()
-    vm.openConfirm()
+    await vm.openConfirm()
     await Promise.all([vm.confirmSend(), vm.confirmSend(), vm.confirmSend()])
-    expect(listCalls()).toBe(before + 1)
+    expect(listCalls()).toBe(before + 2)
     expect((vm as unknown as { historyItems: unknown[] }).historyItems).toHaveLength(2)
     wrapper.unmount()
   }, 60000)

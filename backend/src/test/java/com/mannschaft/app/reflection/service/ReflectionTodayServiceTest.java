@@ -21,6 +21,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.lang.reflect.Field;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
@@ -54,11 +55,19 @@ class ReflectionTodayServiceTest {
     @InjectMocks private ReflectionTodayService service;
 
     private static final Long USER_ID = 100L;
-    private static final LocalDate TODAY = LocalDate.now();
+    /** 本体と同じ基準（利用者のタイムゾーン）で「今日」を数えるための利用者 TZ。下のモックもこれを返す。 */
+    private static final ZoneId USER_ZONE = ZoneId.of("Asia/Tokyo");
+
+    /**
+     * 利用者 TZ での今日。JVM 既定の TZ（CI の非 JST ジョブは UTC 等）で数えると本体と日付がずれる。
+     * また static にするとクラス読み込み時に固定され、日本時間 0:00 をまたいで実行されたとき本体の今日と
+     * 1 日ずれる（2026-12-27 15:00 UTC の merge queue で実際に落ちた）ため、テストごとに数え直す。
+     */
+    private final LocalDate today = LocalDate.now(USER_ZONE);
 
     @BeforeEach
     void stubCommon() {
-        lenient().when(userTimezoneCache.getTimezone(USER_ID)).thenReturn("Asia/Tokyo");
+        lenient().when(userTimezoneCache.getTimezone(USER_ID)).thenReturn(USER_ZONE.getId());
         lenient().when(maskEvaluator.isMasked(any(), any(), any())).thenReturn(false);
     }
 
@@ -83,7 +92,7 @@ class ReflectionTodayServiceTest {
 
     private DashboardTimetableTodayResponse dashboard(
             List<DashboardTimetableTodayResponse.TimetableTodayItem> items) {
-        return new DashboardTimetableTodayResponse(TODAY, "EVERY", items);
+        return new DashboardTimetableTodayResponse(today, "EVERY", items);
     }
 
     private ReflectionThemeEntity theme(UUID id, ReflectionLinkedSlotKind kind, Long slotId,
@@ -137,7 +146,7 @@ class ReflectionTodayServiceTest {
                 ReflectionSourceType.SUBJECT);
         given(themeRepository.findByUserIdAndArchivedAtIsNullOrderByCreatedAtDesc(USER_ID)).willReturn(List.of(linkedTheme));
         given(entryRepository.findByUserIdAndTargetDate(eq(USER_ID), any()))
-                .willReturn(List.of(entry(entryId, themeId, TODAY)));
+                .willReturn(List.of(entry(entryId, themeId, today)));
 
         ReflectionTodayResponse res = service.getToday(USER_ID, null);
 
@@ -178,7 +187,7 @@ class ReflectionTodayServiceTest {
         ReflectionThemeEntity linkedTheme = theme(themeId, ReflectionLinkedSlotKind.PERSONAL, 22L,
                 ReflectionSourceType.SUBJECT);
         given(themeRepository.findByUserIdAndArchivedAtIsNullOrderByCreatedAtDesc(USER_ID)).willReturn(List.of(linkedTheme));
-        ReflectionEntryEntity todayEntry = entry(entryId, themeId, TODAY);
+        ReflectionEntryEntity todayEntry = entry(entryId, themeId, today);
         given(entryRepository.findByUserIdAndTargetDate(eq(USER_ID), any()))
                 .willReturn(List.of(todayEntry));
         given(maskEvaluator.isMasked(eq(todayEntry), eq(linkedTheme), any())).willReturn(true);
@@ -193,7 +202,7 @@ class ReflectionTodayServiceTest {
     @Test
     @DisplayName("§2.5.1(c): ?date= が未来 30 日超なら 400（TARGET_DATE_OUT_OF_RANGE）")
     void getToday_dateTooFuture_throws() {
-        assertThatThrownBy(() -> service.getToday(USER_ID, TODAY.plusDays(31)))
+        assertThatThrownBy(() -> service.getToday(USER_ID, today.plusDays(31)))
                 .isInstanceOf(com.mannschaft.app.common.BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(com.mannschaft.app.reflection.ReflectionErrorCode.REFLECTION_TARGET_DATE_OUT_OF_RANGE);
@@ -202,7 +211,7 @@ class ReflectionTodayServiceTest {
     @Test
     @DisplayName("?date= 指定時はその日を date として返し、dashboard へも当該日を渡す")
     void getToday_explicitDate_used() {
-        LocalDate target = TODAY.minusDays(3);
+        LocalDate target = today.minusDays(3);
         given(dashboardService.getTimetableToday(USER_ID, target)).willReturn(dashboard(List.of()));
         given(themeRepository.findByUserIdAndArchivedAtIsNullOrderByCreatedAtDesc(USER_ID)).willReturn(List.of());
         given(entryRepository.findByUserIdAndTargetDate(USER_ID, target)).willReturn(List.of());
@@ -219,7 +228,7 @@ class ReflectionTodayServiceTest {
     void getToday_themeMetaPopulatedForItemWithTheme() {
         UUID themeId = UUID.randomUUID();
         UUID entryId = UUID.randomUUID();
-        LocalDate lastDate = TODAY.minusDays(2);
+        LocalDate lastDate = today.minusDays(2);
 
         DashboardTimetableTodayResponse.TimetableTodayItem teamSlot = slotItem("TEAM", 11L, "数学");
         given(dashboardService.getTimetableToday(eq(USER_ID), any(LocalDate.class)))
@@ -229,7 +238,7 @@ class ReflectionTodayServiceTest {
                 ReflectionSourceType.SUBJECT, LocalDateTime.of(2026, 1, 10, 9, 0));
         given(themeRepository.findByUserIdAndArchivedAtIsNullOrderByCreatedAtDesc(USER_ID)).willReturn(List.of(linkedTheme));
         given(entryRepository.findByUserIdAndTargetDate(eq(USER_ID), any()))
-                .willReturn(List.of(entry(entryId, themeId, TODAY)));
+                .willReturn(List.of(entry(entryId, themeId, today)));
 
         // AC-26: lastReflectedAt = MAX(targetDate) を ThemeLastDateView スタブで返す
         given(entryRepository.findLatestTargetDateByThemeIds(any()))
@@ -286,8 +295,8 @@ class ReflectionTodayServiceTest {
     @DisplayName("AC-26: lastReflectedAt は当該テーマの最新 targetDate を選ぶ（最大値）")
     void getToday_lastReflectedAt_isMaxTargetDate() {
         UUID themeId = UUID.randomUUID();
-        LocalDate olderDate = TODAY.minusDays(10);
-        LocalDate newerDate = TODAY.minusDays(3);
+        LocalDate olderDate = today.minusDays(10);
+        LocalDate newerDate = today.minusDays(3);
 
         given(dashboardService.getTimetableToday(eq(USER_ID), any(LocalDate.class)))
                 .willReturn(dashboard(List.of()));
@@ -575,11 +584,11 @@ class ReflectionTodayServiceTest {
         // アーカイブ済みテーマ（archived_at != null）を含まないリストを返す（新メソッド模擬）
         given(themeRepository.findByUserIdAndArchivedAtIsNullOrderByCreatedAtDesc(USER_ID))
                 .willReturn(List.of()); // アーカイブ済みは除外済みのリスト
-        given(entryRepository.findByUserIdAndTargetDate(USER_ID, TODAY)).willReturn(List.of());
-        given(dashboardService.getTimetableToday(USER_ID, TODAY))
+        given(entryRepository.findByUserIdAndTargetDate(USER_ID, today)).willReturn(List.of());
+        given(dashboardService.getTimetableToday(USER_ID, today))
                 .willReturn(dashboard(List.of()));
 
-        ReflectionTodayResponse response = service.getToday(USER_ID, TODAY);
+        ReflectionTodayResponse response = service.getToday(USER_ID, today);
 
         assertThat(response.items()).isEmpty();
         // 旧メソッド findByUserIdOrderByCreatedAtDesc は呼ばれない（切替検証）
@@ -596,12 +605,12 @@ class ReflectionTodayServiceTest {
         ReflectionThemeEntity activeTheme = theme(themeId, null, null, ReflectionSourceType.FREE);
         given(themeRepository.findByUserIdAndArchivedAtIsNullOrderByCreatedAtDesc(USER_ID))
                 .willReturn(List.of(activeTheme));
-        given(entryRepository.findByUserIdAndTargetDate(USER_ID, TODAY)).willReturn(List.of());
+        given(entryRepository.findByUserIdAndTargetDate(USER_ID, today)).willReturn(List.of());
         given(entryRepository.findLatestTargetDateByThemeIds(any())).willReturn(List.of());
-        given(dashboardService.getTimetableToday(USER_ID, TODAY))
+        given(dashboardService.getTimetableToday(USER_ID, today))
                 .willReturn(dashboard(List.of()));
 
-        ReflectionTodayResponse response = service.getToday(USER_ID, TODAY);
+        ReflectionTodayResponse response = service.getToday(USER_ID, today);
 
         // 自由テーマとして 1 件表示される
         assertThat(response.items()).hasSize(1);

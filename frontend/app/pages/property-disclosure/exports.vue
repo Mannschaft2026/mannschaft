@@ -9,6 +9,7 @@
  * - SHA-256 検証失敗時（DISCLOSURE_010 / 503）はトーストでエラー通知
  */
 import dayjs from 'dayjs'
+import { createLatestGuard } from '~/utils/latestRequest'
 import type { DisclosureExport } from '~/types/disclosure'
 
 definePageMeta({ middleware: 'auth' })
@@ -23,47 +24,10 @@ const organizationId = computed<string>(() => {
   return raw ? String(Array.isArray(raw) ? raw[0] : raw) : ''
 })
 
-const { numericOrgId, resolve: resolveOrgId } = useDisclosureOrgScope(organizationId)
-// 解決前は 0（load / 操作側で numericOrgId が null のときは API を呼ばない）
+// 管理者・副管理者と確定するまで、disclosure の API を呼ばない（CMP-261226-1810）
+const { accessState, accessError, numericOrgId, isAdmin, loadAccess, captureAccess } = useDisclosureAccess(organizationId)
+// 確定前は 0（load は allowed のときだけ API を呼び、操作の部品も allowed のときだけ出す）
 const api = computed(() => useDisclosureApi(numericOrgId.value ?? 0))
-
-/**
- * 権限解決用の組織 **slug**。
- *
- * `useRoleAccess` が叩く `GET /api/v1/organizations/{id}/me/permissions` は
- * **slug 専用**で、数値 ID を渡すと 404 ORG_001 を返す（実測）。
- * 一方この画面のクエリ `?organizationId=N` は数値（`property-disclosure/index.vue` が
- * `Number(organizationId)` を前提に組み立てている）。
- * そのまま渡していたため権限取得が常に失敗し、`isAdmin` が恒常的に false となって
- * **「保管期限延長」ボタンが誰にも表示されなかった**。
- * ここで `/api/v1/me/organizations` を引いて数値 ID → slug を解決してから渡す。
- */
-const organizationSlug = ref<string>('')
-
-async function resolveOrganizationSlug(numericId: string): Promise<void> {
-  const res = await useApi()<{ data: Array<{ id: number; slug: string }> }>('/api/v1/me/organizations')
-  organizationSlug.value = (res.data ?? []).find((o) => String(o.id) === numericId || o.slug === numericId)?.slug ?? ''
-}
-
-// ADMIN のみ「保管延長」ボタンを表示する（バックエンドでも認可される）
-const { isAdmin, loadPermissions } = useRoleAccess('organization', organizationSlug)
-watch(
-  () => organizationId.value,
-  async (id) => {
-    if (!id) return
-    // 解決に失敗しても画面は一覧まで描画する（症状を隠さずログに残し、権限依存 UI だけ出さない）。
-    try {
-      await resolveOrganizationSlug(id)
-    }
-    catch (e) {
-      console.warn('[disclosure/exports] 組織 slug の解決に失敗しました（権限依存 UI は非表示になります）', e)
-      organizationSlug.value = ''
-      return
-    }
-    if (organizationSlug.value) loadPermissions()
-  },
-  { immediate: true },
-)
 
 // 保管期限延長ダイアログ制御
 const extendDialogOpen = ref(false)
@@ -89,39 +53,52 @@ const loading = ref(false)
 const page = ref(0)
 const size = ref(20)
 
+const loadGuard = createLatestGuard()
+
 async function load() {
-  if (organizationId.value === '') return
+  if (accessState.value !== 'allowed') return
+  const isLatest = loadGuard.next()
   loading.value = true
   try {
-    if ((await resolveOrgId()) === null) throw new Error('organizationId unresolved')
     const res = await api.value.listExports({ page: page.value, size: size.value })
+    if (!isLatest()) return
     exports_.value = res.data
     totalElements.value = res.meta?.total ?? res.data.length
   } catch {
-    showError(t('disclosure.errors.loadFailed'))
+    if (isLatest()) showError(t('disclosure.errors.loadFailed'))
   } finally {
-    loading.value = false
+    if (isLatest()) loading.value = false
   }
 }
 
-watch(() => organizationId.value, () => {
+// 権限を失った・組織や利用者が替わったら、読み込み済みの内容と応答待ちをその場で捨てる
+watch(accessState, (state) => {
+  loadGuard.next()
+  exports_.value = []
+  totalElements.value = 0
   page.value = 0
-  load()
-})
+  loading.value = false
+  extendDialogOpen.value = false
+  extendTargetExport.value = null
+  if (state === 'allowed') void load()
+}, { flush: 'sync' })
 
 watch(page, () => load())
 
-onMounted(load)
+onMounted(loadAccess)
 
 async function download(item: DisclosureExport) {
+  const isCurrent = captureAccess()
   try {
     const refreshed = await api.value.getExportDownloadUrl(item.exportId)
+    if (!isCurrent()) return
     if (refreshed.downloadUrl) {
       window.open(refreshed.downloadUrl, '_blank', 'noopener,noreferrer')
     } else {
       showError(t('disclosure.errors.downloadFailed'))
     }
   } catch (err) {
+    if (!isCurrent()) return
     const status = (err as { response?: { status?: number } })?.response?.status
     if (status === 503) {
       showError(t('disclosure.errors.tampered'))
@@ -162,6 +139,7 @@ function formatSeverity(format: string): 'info' | 'success' | 'secondary' {
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <Button
+          v-if="accessState !== 'denied'"
           icon="pi pi-arrow-left"
           :label="t('disclosure.back')"
           severity="secondary"
@@ -173,11 +151,28 @@ function formatSeverity(format: string): 'info' | 'success' | 'secondary' {
     </header>
 
     <p
-      v-if="organizationId === ''"
+      v-if="accessState === 'unspecified'"
       class="rounded-md border border-dashed border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-700 dark:border-yellow-800 dark:bg-yellow-950 dark:text-yellow-200"
     >
       ?organizationId=N
     </p>
+
+    <PageLoading
+      v-else-if="accessState === 'loading'"
+      size="40px"
+      data-testid="disclosure-access-loading"
+    />
+    <DashboardErrorState
+      v-else-if="accessState === 'error'"
+      :error="accessError ?? undefined"
+      testid="disclosure-access-error"
+      @retry="loadAccess"
+    />
+    <DashboardErrorState
+      v-else-if="accessState === 'denied'"
+      kind="forbidden"
+      testid="disclosure-access-denied"
+    />
 
     <section v-else class="space-y-4">
       <div

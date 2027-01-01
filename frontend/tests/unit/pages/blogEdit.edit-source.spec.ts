@@ -6,7 +6,8 @@ import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import BlogEditPage from '~/pages/blog/posts/[id]/edit.vue'
 
 const POST_ID = 10
-const external = vi.hoisted(() => ({ api: vi.fn(), error: vi.fn(), success: vi.fn(), info: vi.fn() }))
+const external = vi.hoisted(() => ({ api: vi.fn(), error: vi.fn(), success: vi.fn(), info: vi.fn(), navigate: vi.fn() }))
+mockNuxtImport('navigateTo', () => external.navigate)
 mockNuxtImport('useApi', () => () => external.api)
 const auth = vi.hoisted(() => ({ currentUser: { id: 100 } as { id: number } | null, isSystemAdmin: false }))
 mockNuxtImport('useAuthStore', () => () => auth)
@@ -20,7 +21,7 @@ const calls: { path: string, method: string, body?: Record<string, unknown> }[] 
 let serverVersion = 3
 let postStatus = 'DRAFT'
 let postAuthorId = 999
-let postScope: { teamId: number | null, organizationId: number | null } = { teamId: 5, organizationId: null }
+let postScope: { teamId: number | null, organizationId: number | null, teamSlug?: string | null, organizationSlug?: string | null } = { teamId: 5, organizationId: null }
 
 const stubs = {
   PageLoading: true, MarkdownEditor: true, BlogMediaUploader: true, AnnouncementToggle: true, PublicVisibleToggle: { template: '<button data-testid="toggle" />' },
@@ -34,6 +35,7 @@ beforeEach(() => {
   postAuthorId = 999
   postScope = { teamId: 5, organizationId: null }
   auth.currentUser = { id: 100 }
+  external.navigate.mockReset()
   external.api.mockReset()
   external.api.mockImplementation(async (path: string, opts?: { method?: string, body?: Record<string, unknown> }) => {
     const method = opts?.method ?? 'GET'
@@ -141,5 +143,26 @@ describe('ブログ編集画面の取得元（CMP-261202-1046）', () => {
       const wrapper = await mountEdit()
       expect(wrapper.find('[data-testid="blog-self-review"]').exists()).toBe(false)
     })
+  })
+})
+
+// 公開と再公開のどちらも、取得したスラッグを実際の画面から遷移先へ渡す。
+describe('公開後の遷移（CMP-261122-1431）', () => {
+  it.each([
+    ['公開', 'DRAFT', 'blog-publish-now-button', { teamId: 5, organizationId: null, teamSlug: 'team-name' }, '/teams/team-name/blog'],
+    ['公開', 'DRAFT', 'blog-publish-now-button', { teamId: null, organizationId: 7, organizationSlug: 'org-name' }, '/organizations/org-name'],
+    ['公開', 'DRAFT', 'blog-publish-now-button', { teamId: 5, organizationId: null, teamSlug: null }, '/dashboard'],
+    ['再公開', 'UNPUBLISHED', 'blog-republish-button', { teamId: 5, organizationId: null, teamSlug: 'team-name' }, '/teams/team-name/blog'],
+    ['再公開', 'UNPUBLISHED', 'blog-republish-button', { teamId: null, organizationId: 7, organizationSlug: 'org-name' }, '/organizations/org-name'],
+    ['再公開', 'UNPUBLISHED', 'blog-republish-button', { teamId: null, organizationId: 7, organizationSlug: null }, '/dashboard'],
+  ])('%s後にスコープに応じた URL へ遷移する: %o', async (_action, status, button, scope, expected) => {
+    postStatus = status
+    postScope = scope
+    const wrapper = await mountEdit()
+    await wrapper.get(`[data-testid="${button}"]`).trigger('click')
+    await flushPromises()
+    expect(calls.some(c => c.method === 'PUT')).toBe(true)
+    expect(calls.some(c => c.method === 'PATCH')).toBe(true)
+    expect(external.navigate).toHaveBeenCalledExactlyOnceWith(expected)
   })
 })

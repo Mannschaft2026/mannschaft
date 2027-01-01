@@ -1,0 +1,170 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-1810",
+  "scope": "app",
+  "implementation": {
+    "pr": 6577,
+    "sha": "86411f3054890cd541db067c75f73d4881fd9c96",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 52245662654,
+        "baseEvidenceRunIds": [
+          52242982020
+        ],
+        "fixPr": 6612,
+        "reason": "main のサイドバーのテスト（TeamSidebarKb.spec.ts の TEAM-SB-KB-001）が #6566 と #6519 の合成で壊れていて、巻き込まれた。この PR はどちらも変えていない。#6612 で修正済み"
+      },
+      {
+        "check": "Type check",
+        "failedRunId": 52245662654,
+        "baseEvidenceRunIds": [
+          52242982020
+        ],
+        "fixPr": 6612,
+        "reason": "Install の失敗を受けて落ちる集約ジョブ。分割した型検査はすべて成功。main のサイドバーのテスト（TeamSidebarKb.spec.ts の TEAM-SB-KB-001）が #6566 と #6519 の合成で壊れていて、巻き込まれた。この PR はどちらも変えていない。#6612 で修正済み"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "下書き・出力履歴・様式の一覧と詳細は、在籍する管理者・副管理者だけが読める",
+      "tests": [
+        {
+          "name": "読み取り6つ: 在籍する管理者・副管理者だけが読め、他は 403 COMMON_002",
+          "evidence": "backend/src/test/java/com/mannschaft/app/disclosure/DisclosureAdminOnlyContractTest.java"
+        },
+        {
+          "name": "管理者・副管理者は様式選択から PDF のダウンロードまで画面で通せる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-1810-disclosure-access.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "権限の無い人は403で、番号の有無が分からず、何も変わらない",
+      "tests": [
+        {
+          "name": "書き込み・出力: 権限の無い人には実在・別組織・不在の番号で同じ 403 COMMON_002／拒否された書き込みでは下書き・出力履歴・様式が変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/disclosure/DisclosureAdminOnlyContractTest.java"
+        },
+        {
+          "name": "権限の無い6者の API は実在・不在の番号とも同じ403になり、何も変わらない",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-1810-disclosure-access.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "管理者・副管理者が別組織の番号を指すと、不在の番号と同じ404になる",
+      "tests": [
+        {
+          "name": "書き込み・出力: 在籍ある管理者・副管理者が別組織・不在の番号を指すと同じ 404（コード・文言まで一致）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/disclosure/DisclosureAdminOnlyContractTest.java"
+        },
+        {
+          "name": "管理者・副管理者が別組織の番号を指すと、不在の番号と状態・コード・文言まで同じになる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-1810-disclosure-access.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "出力ファイルは、共有フォルダ・ファイル詳細・版の一覧・横断検索で会員・サポーターに見えない",
+      "tests": [
+        {
+          "name": "出力したファイルは共有フォルダの詳細・一覧・ファイル詳細・版の一覧で、会員・サポーターに見えず管理者に見える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/disclosure/DisclosureAdminOnlyContractTest.java"
+        },
+        {
+          "name": "会員・サポーターの検索結果にも件数にも出ず、管理者には出る（会員が先に同名のフォルダを作っていても同じ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/search/GlobalSearchDisclosureExportVisibilityIT.java"
+        },
+        {
+          "name": "出力されたファイルは、会員・サポーターに共有フォルダ・ファイル詳細・版の一覧・横断検索で見えない",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-1810-disclosure-access.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "出力済みのファイルも会員に見えなくなる",
+      "tests": [
+        {
+          "name": "出力履歴が指すファイルだけが ADMINS_AND_ABOVE になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/disclosure/DisclosureExportFileVisibilityMigrationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "ファイル管理の権限がある会員は、自分に見えない共有ファイルを変更・移動・版の追加・削除できず、見えるファイルは従来どおり扱える",
+      "tests": [
+        {
+          "name": "MANAGE_FILES を持つ MEMBER: ファイルの値を満たさなければ COMMON_002。ファイルに値が無ければフォルダの値を継ぐ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/service/SharedFileWritePermissionTest.java"
+        },
+        {
+          "name": "MANAGE_FILES を持つ会員は、出力ファイルの改名・可視ロールの引き下げ・版の追加・削除を断られ、何も変わらない／普通のファイルなら従来どおり改名・版の追加・削除ができる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-1810-disclosure-access.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "画面3つは管理者・副管理者以外にデータを読み込まない",
+      "tests": [
+        {
+          "name": "3画面を URL 直打ちしても権限が無い旨だけで、重要事項説明書の API を呼ばない",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-1810-disclosure-access.real.spec.ts"
+        },
+        {
+          "name": "権限が確定するまでは読み込み中のままで、disclosure の API を呼ばない",
+          "evidence": "frontend/app/pages/property-disclosure/access.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52245662721
+    },
+    {
+      "runId": 52245662866
+    },
+    {
+      "runId": 52245662537
+    },
+    {
+      "runId": 52245662761
+    },
+    {
+      "runId": 52245662505
+    },
+    {
+      "runId": 52245662454
+    },
+    {
+      "runId": 52245662521
+    },
+    {
+      "runId": 52245662529
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6577"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-1810-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-1810-exploratory.md"
+    }
+  },
+  "regressions": []
+}

@@ -87,7 +87,15 @@ export function useCorkboardDetail(tFn?: (key: string) => string) {
       const res = scopeParam.value
         ? await getBoardDetail(scopeParam.value, scopeIdParam.value, boardId.value)
         : await getBoardDetailByBoardId(boardId.value)
-      board.value = res.data
+      const data = res.data
+      board.value = {
+        id: data.id, name: data.name, ownerId: data.ownerId, version: data.version,
+        scopeType: data.scope.scopeType, scopeId: data.scope.scopeId === null ? null : String(data.scope.scopeId),
+        backgroundStyle: data.settings.backgroundStyle, editPolicy: data.settings.editPolicy,
+        isDefault: data.settings.isDefault, viewerCanEdit: data.viewerCanEdit,
+        cards: data.boardContent.cards, groups: data.boardContent.groups,
+        createdAt: data.boardContent.createdAt, updatedAt: data.boardContent.updatedAt,
+      }
     } catch (e) {
       captureQuiet(e, { context: 'useCorkboardDetail: ボード取得失敗' })
       errorMessage.value = t('corkboard.boardLoadError')

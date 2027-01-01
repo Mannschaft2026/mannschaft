@@ -99,6 +99,10 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
     private static final int MISC_LOW_AUTHENTICATED_RATE_PER_MINUTE = 120;
     /** 低リスク静的・準静的系の未認証上限。 */
     private static final int MISC_LOW_ANONYMOUS_RATE_PER_MINUTE = 30;
+    /** 公開のメンテナンス状態（F10.1）の認証済み上限。 */
+    private static final int MAINTENANCE_STATUS_AUTHENTICATED_RATE_PER_MINUTE = 120;
+    /** 公開のメンテナンス状態の未認証上限。全画面が60秒ごとに読むため、IP を共有する職場でも詰まらない値にする。 */
+    private static final int MAINTENANCE_STATUS_ANONYMOUS_RATE_PER_MINUTE = 300;
     /** 署名検証済み Webhook 系の上限（検証コスト消費の連打を避けるが緩め）。 */
     private static final int WEBHOOK_RATE_PER_MINUTE = 120;
 
@@ -231,17 +235,25 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
     private static final Pattern TOURNAMENT_LIST_PATH =
             Pattern.compile("^/api/v1/public/organizations/([^/]+)/tournaments(/[^/]+)?$");
 
+    /**
+     * CMP-261216-1827: 公開大会ページの部門一覧（{@code .../tournaments/{id}/divisions}）と参加チーム一覧
+     * （{@code .../divisions/{id}/participants}）。1 部門ぶんの軽い一覧なので TOURNAMENT_LIST zone を共有する。
+     */
+    private static final Pattern TOURNAMENT_DIVISION_LIST_PATH = Pattern.compile(
+            "^/api/v1/public/organizations/([^/]+)/tournaments/([^/]+)/divisions(/([^/]+)/participants)?$");
+
     private static final Pattern TOURNAMENT_FOLDERS_PATH =
             Pattern.compile("^/api/v1/tournaments/([^/]+)/(divisions/([^/]+)/)?folders$");
 
     /**
-     * 公開大会の重い集計エンドポイント（順位表 / マトリクス / ランキング / 組み合わせ表）。
+     * 公開大会の重い集計エンドポイント（順位表 / マトリクス / 節ごとの結果 / ランキング / 組み合わせ表）。
+     * 節ごとの結果（CMP-261216-1827）は部門の全試合をまとめて返すため本 zone に入れる。
      * 未認証で連打されると DB 負荷が大きいため、PUBLIC_API より厳しい独立 zone
      * （TOURNAMENT_AGGREGATE・20/min/IP・80/min/user）で守る。
      */
     private static final Pattern TOURNAMENT_AGGREGATE_PATH = Pattern.compile(
             "^/api/v1/public/organizations/([^/]+)/tournaments/([^/]+)/"
-                    + "(divisions/([^/]+)/(standings|matrix)|rankings/([^/]+)|bracket)$");
+                    + "(divisions/([^/]+)/(standings|matrix|matchdays)|rankings/([^/]+)|bracket)$");
 
     /** 埋め込みウィジェット版の重い集計エンドポイント。TOURNAMENT_AGGREGATE zone を共有する。 */
     private static final Pattern EMBED_AGGREGATE_PATH = Pattern.compile(
@@ -265,6 +277,10 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
     private static final Pattern ACTIVE_INCIDENTS_PATH =
             Pattern.compile("^/api/v1/active-incidents$");
 
+    /** F10.1: 公開のメンテナンス状態と予告。画面が60秒ごとに読む。 */
+    private static final Pattern MAINTENANCE_STATUS_PATH =
+            Pattern.compile("^/api/v1/public/maintenance-status$");
+
     /** 公開検索で使用する都道府県・市区町村の読み取り専用マスタ。 */
     private static final Pattern REGION_MASTER_PATH =
             Pattern.compile("^/api/v1/master/prefectures(/[^/]+/cities)?$");
@@ -286,14 +302,14 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
     private static final Pattern LINE_WEBHOOK_PATH =
             Pattern.compile("^/api/v1/line/webhook/([^/]+)$");
     /**
-     * Incoming Webhook 受信口（{@code POST /incoming/{token}}）。
+     * Incoming Webhook 受信口（{@code POST /api/v1/webhooks/incoming/{token}}）。
      *
      * <p>ハンドラは {@code IncomingWebhookController#processIncoming} に実在する
      * （{@code @AuthorizedInService} 付与・認可根治戦役 Wave5 監査済）。パスに含まれる
      * トークンのみで認証するため、<b>トークン総当りの抑止が要る</b>のでレート制限対象に含める。</p>
      */
     private static final Pattern INCOMING_WEBHOOK_PATH =
-            Pattern.compile("^/incoming/([^/]+)$");
+            Pattern.compile("^/api/v1/webhooks/incoming/([^/]+)$");
 
     /** レート制限の種別。zone 名前空間の隔離と監査ログ種別の分岐に用いる。 */
     private enum Target {
@@ -310,8 +326,11 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
         /** 公開大会 重い集計系（順位表・マトリクス・ランキング・組み合わせ表・埋め込み版）。 */
         TOURNAMENT_AGGREGATE(TOURNAMENT_AGGREGATE_AUTHENTICATED_RATE_PER_MINUTE,
                 TOURNAMENT_AGGREGATE_ANONYMOUS_RATE_PER_MINUTE),
-        /** 低リスク静的・準静的系（contact-invite / stats / postal-code / active-incidents）。 */
+        /** 低リスク静的・準静的系（contact-invite / stats / postal-code / active-incidents / region master）。 */
         MISC_LOW(MISC_LOW_AUTHENTICATED_RATE_PER_MINUTE, MISC_LOW_ANONYMOUS_RATE_PER_MINUTE),
+        /** 公開のメンテナンス状態。60秒ごとの読み取りで他の公開 API の枠を使い切らないよう、専用にする。 */
+        MAINTENANCE_STATUS(MAINTENANCE_STATUS_AUTHENTICATED_RATE_PER_MINUTE,
+                MAINTENANCE_STATUS_ANONYMOUS_RATE_PER_MINUTE),
         /** 署名検証済み POST Webhook 系。 */
         WEBHOOK(WEBHOOK_RATE_PER_MINUTE, WEBHOOK_RATE_PER_MINUTE);
 
@@ -418,12 +437,16 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
             return Target.PUBLIC_API;
         }
         if (TOURNAMENT_LIST_PATH.matcher(path).matches()
+                || TOURNAMENT_DIVISION_LIST_PATH.matcher(path).matches()
                 || TOURNAMENT_FOLDERS_PATH.matcher(path).matches()) {
             return Target.TOURNAMENT_LIST;
         }
         if (TOURNAMENT_AGGREGATE_PATH.matcher(path).matches()
                 || EMBED_AGGREGATE_PATH.matcher(path).matches()) {
             return Target.TOURNAMENT_AGGREGATE;
+        }
+        if (MAINTENANCE_STATUS_PATH.matcher(path).matches()) {
+            return Target.MAINTENANCE_STATUS;
         }
         if (CONTACT_INVITE_PATH.matcher(path).matches()
                 || PUBLIC_STATS_PATH.matcher(path).matches()
@@ -533,6 +556,8 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
         normalized = normalized.replaceAll(
                 "/api/v1/public/blog-posts/preview/[^/]+",
                 "/api/v1/public/blog-posts/preview/*");
+        // CMP-261224-1347: Webhook の URL の合言葉（LINE・Incoming）も同じ理由で載せない。
+        normalized = normalized.replaceAll("^(/api/v1/line/webhook|/api/v1/webhooks/incoming)/[^/]+", "$1/*");
         // 数値（Long range）を * に置換
         return normalized.replaceAll("/[0-9]+", "/*");
     }

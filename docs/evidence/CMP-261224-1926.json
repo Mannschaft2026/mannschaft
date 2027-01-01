@@ -1,0 +1,224 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-1926",
+  "scope": "app",
+  "implementation": {
+    "pr": 6485,
+    "sha": "db7ebb46cce3aeb379676881e2a9c5b78c926d31"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "管理者・副管理者は全員の個別成績を、正式メンバーは自分の個別成績だけを見られる",
+      "tests": [
+        {
+          "name": "AC-1: 管理者（ADMIN・DEPUTY_ADMIN）は他人のメンバー別成績を、非公開の指標まで見られる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-1・AC-6: 正式メンバー（在籍する SYSTEM_ADMIN を含む）は自分の成績を、非公開の指標まで見られる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-1・AC-2・AC-6: 正式メンバーが他人を指定すると 403 COMMON_002。対象者の在籍・存在で応答が変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261224-1926/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "他人の個別成績は、対象者の在籍や存在によらず同じ 403 になる",
+      "tests": [
+        {
+          "name": "AC-1・AC-2・AC-6: 正式メンバーが他人を指定すると 403 COMMON_002。対象者の在籍・存在で応答が変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261224-1926/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "CSV は管理者・副管理者だけが取得でき、正式メンバーは自分だけを指定しても 403 になる",
+      "tests": [
+        {
+          "name": "AC-3: CSV は管理者（ADMIN・DEPUTY_ADMIN）には全員・全指標を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-3・AC-6: CSV は正式メンバーには 403（自分の userId・非公開の metricId・その両方を指定しても同じ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261224-1926/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "予定別・活動別の成績は、正式メンバーには公開指標の自分の記録だけを返す",
+      "tests": [
+        {
+          "name": "AC-4: 予定別・活動別は、管理者（ADMIN・DEPUTY_ADMIN）には全員・全指標を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-4・AC-6: 予定別・活動別は、正式メンバーには公開の指標の自分の記録だけを返す（他人の ID・名前・値・記録日は出ない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-4: 見せられる自分の記録が無い正式メンバーには、200 で members は空・recordedDate は null（他人の記録日を出さない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261224-1926/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "サポーターは、チーム配下の閲覧と自己記録がすべて 403 になる",
+      "tests": [
+        {
+          "name": "AC-5: サポーターは、公開側のチームでも、自分の記録があっても、チーム配下の閲覧 API が 403 COMMON_002",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-5: サポーターの自己記録は 403 COMMON_002 で、記録は 1 件も増えない（指標の有無でも応答が変わらない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-8・AC-5: 自分の成績（/performance/me）は、正式メンバーにもサポーターにも本人の全指標を従来どおり返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261224-1926/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "SYSTEM_ADMIN を特別扱いしない",
+      "tests": [
+        {
+          "name": "AC-1・AC-6: 正式メンバー（在籍する SYSTEM_ADMIN を含む）は自分の成績を、非公開の指標まで見られる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-1・AC-2・AC-6: 正式メンバーが他人を指定すると 403 COMMON_002。対象者の在籍・存在で応答が変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-3・AC-6: CSV は正式メンバーには 403（自分の userId・非公開の metricId・その両方を指定しても同じ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-4・AC-6: 予定別・活動別は、正式メンバーには公開の指標の自分の記録だけを返す（他人の ID・名前・値・記録日は出ない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-6・AC-7: 他チームの ADMIN と、在籍しない SYSTEM_ADMIN は同じ 403 COMMON_002",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-6・AC-7: 他チームの ADMIN と、在籍しない SYSTEM_ADMIN の自己記録は同じ 403 で、記録は増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-8・AC-6: チーム統計は、正式メンバーに公開の指標とチーム全員のランキングを返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-8・AC-6: 指標一覧・連携可能フィールドは正式メンバーに 200、自己記録は 201 で本人の記録が 1 件増える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261224-1926/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "他チームの管理者と、退会してロールだけ残った元管理者は、閲覧と自己記録が 403 になる",
+      "tests": [
+        {
+          "name": "AC-6・AC-7: 他チームの ADMIN と、在籍しない SYSTEM_ADMIN は同じ 403 COMMON_002",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-6・AC-7: 他チームの ADMIN と、在籍しない SYSTEM_ADMIN の自己記録は同じ 403 で、記録は増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-7: 公開側のチームを退会し ADMIN・DEPUTY_ADMIN のロールだけが残った人は、閲覧も自己記録も部外者と同じ 403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261224-1926/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "チーム統計・指標一覧・自己記録・自分の成績（/performance/me）は従来どおり使える",
+      "tests": [
+        {
+          "name": "AC-8・AC-6: チーム統計は、正式メンバーに公開の指標とチーム全員のランキングを返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-8・AC-6: 指標一覧・連携可能フィールドは正式メンバーに 200、自己記録は 201 で本人の記録が 1 件増える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "AC-8・AC-5: 自分の成績（/performance/me）は、正式メンバーにもサポーターにも本人の全指標を従来どおり返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/performance/PerformanceViewerScopeIT.java"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261224-1926/real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52011737581
+    },
+    {
+      "runId": 52011737442
+    },
+    {
+      "runId": 52011737535
+    },
+    {
+      "runId": 52011737436
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1926/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1926/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1926/exploratory.md"
+    }
+  },
+  "regressions": []
+}

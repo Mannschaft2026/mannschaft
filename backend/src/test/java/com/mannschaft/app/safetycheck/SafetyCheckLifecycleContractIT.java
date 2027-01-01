@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.safetycheck.entity.SafetyCheckEntity;
+import com.mannschaft.app.safetycheck.entity.SafetyCheckTemplateEntity;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
@@ -34,6 +36,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
@@ -51,6 +54,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class SafetyCheckLifecycleContractIT extends AbstractMySqlIntegrationTest {
 
     private static final String BASE = "/api/v1/safety-checks";
+
+    /** 実在 ID に足すと、確実に存在しない ID になる値。 */
+    private static final long ABSENT_OFFSET = 1_000_000_000L;
 
     @Autowired
     private MockMvc mockMvc;
@@ -309,6 +315,232 @@ class SafetyCheckLifecycleContractIT extends AbstractMySqlIntegrationTest {
                 .param("scopeId", String.valueOf(f.scopeId()));
     }
 
+    // ── 存在の秘匿（CMP-261226-0028。docs/security/01_authorization_baseline.md §3.3.2） ──────
+
+    @ParameterizedTest
+    @EnumSource(ScopeType.class)
+    @DisplayName("管理5操作: 部外者・他スコープ ADMIN・GUEST・退会者・所属なし SYSTEM_ADMIN には、実在 ID も不在 ID も同じ 404 SAFETY_001（受付中・リマインド直後・終了後とも）")
+    void 管理操作は実在と不在を見分けさせない(ScopeType scopeType) throws Exception {
+        SafetyCheckTestFixtures f = SafetyCheckTestFixtures.create(em, scopeType);
+        SafetyCheckTestFixtures other = SafetyCheckTestFixtures.create(em, scopeType);
+        MembershipTestHelper.insertUserRole(em, other.outsiderId(), "SYSTEM_ADMIN", null, null);
+        List<Long> strangers = List.of(f.outsiderId(), other.adminId(), f.guestId(), f.leftMemberId(),
+                other.outsiderId());
+        long id = create(f, false).path("id").asLong();
+
+        assertManagementConcealed(f, strangers, id);
+        assertThat(checkState(id)).containsExactly("ACTIVE", null, 0L);
+
+        call(f.adminId(), post(BASE + "/{id}/remind", id), 204);
+        List<Object> reminded = checkState(id);
+        assertThat(reminded.get(1)).isNotNull();
+        assertManagementConcealed(f, strangers, id);
+        assertThat(checkState(id)).isEqualTo(reminded);
+
+        call(f.adminId(), post(BASE + "/{id}/close", id), 200);
+        List<Object> closed = checkState(id);
+        assertManagementConcealed(f, strangers, id);
+        assertThat(checkState(id)).isEqualTo(closed);
+    }
+
+    @ParameterizedTest
+    @EnumSource(ScopeType.class)
+    @DisplayName("管理5操作: 同じスコープの一般メンバー・サポーターは 403 COMMON_002 のまま")
+    void 在籍する非管理者は403のまま(ScopeType scopeType) throws Exception {
+        SafetyCheckTestFixtures f = SafetyCheckTestFixtures.create(em, scopeType);
+        long id = create(f, false).path("id").asLong();
+
+        for (Long member : List.of(f.memberAId(), f.supporterId())) {
+            for (MockHttpServletRequestBuilder request : managementRequests(f, id)) {
+                assertThat(send(member, request)).startsWith("403|COMMON_002|");
+            }
+        }
+        assertThat(checkState(id)).containsExactly("ACTIVE", null, 0L);
+    }
+
+    @ParameterizedTest
+    @EnumSource(ScopeType.class)
+    @DisplayName("管理5操作: 在籍行の無い ADMIN / DEPUTY_ADMIN は今までどおり通る")
+    void 在籍行の無い管理者は通る(ScopeType scopeType) throws Exception {
+        SafetyCheckTestFixtures f = SafetyCheckTestFixtures.create(em, scopeType);
+        long first = create(f, false).path("id").asLong();
+        long second = create(f, false).path("id").asLong();
+        assertThat(executeOnMembership(f, f.adminId(), "SET m.left_at = c.created_at", first)).isEqualTo(1);
+
+        assertManagementAllowed(f, f.adminId(), first);
+        assertManagementAllowed(f, f.roleOnlyId(), second);
+    }
+
+    @Test
+    @DisplayName("管理5操作: 非公開チームで在籍を失った元 ADMIN は、GET が不在と同じ 404 SAFETY_001、POST は今までどおり通る")
+    void 非公開チームの元管理者は結果を読めない() throws Exception {
+        SafetyCheckTestFixtures f = SafetyCheckTestFixtures.create(em, ScopeType.TEAM);
+        em.createNativeQuery("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = :id")
+                .setParameter("id", f.scopeId()).executeUpdate();
+        long id = create(f, false).path("id").asLong();
+        assertThat(executeOnMembership(f, f.adminId(), "SET m.left_at = c.created_at", id)).isEqualTo(1);
+
+        for (String path : List.of("/{id}/results", "/{id}/unresponded")) {
+            String refused = send(f.adminId(), get(BASE + path, id));
+            assertThat(refused).startsWith("404|SAFETY_001|");
+            assertThat(refused).isEqualTo(send(f.adminId(), get(BASE + path, id + ABSENT_OFFSET)));
+        }
+        call(f.adminId(), json(post(BASE + "/{id}/respond/bulk", id), bulkBody(f.memberAId())), 201);
+        call(f.adminId(), post(BASE + "/{id}/remind", id), 204);
+        call(f.adminId(), post(BASE + "/{id}/close", id), 200);
+    }
+
+    @Test
+    @DisplayName("GROUP の安否確認は、同じ番号の組織・チームの ADMIN にも管理操作をさせず、誰も回答できない（不在と同じ 404 SAFETY_001）")
+    void GROUPの安否確認は管理も回答もできない() throws Exception {
+        for (ScopeType scopeType : ScopeType.values()) {
+            SafetyCheckTestFixtures f = SafetyCheckTestFixtures.create(em, scopeType);
+            SafetyCheckEntity check = SafetyCheckEntity.builder().scopeType(SafetyCheckScopeType.GROUP)
+                    .scopeId(f.scopeId()).title("グループ").status(SafetyCheckStatus.ACTIVE).totalTargetCount(0)
+                    .createdBy(f.adminId()).build();
+            em.persist(check);
+
+            assertManagementConcealed(f, List.of(f.adminId()), check.getId());
+            Map<String, Object> answer = Map.of("status", "SAFE");
+            for (Long userId : List.of(f.adminId(), f.memberAId(), f.outsiderId())) {
+                String refused = send(userId, json(post(BASE + "/{id}/respond", check.getId()), answer));
+                assertThat(refused).as("回答・利用者 %d", userId).startsWith("404|SAFETY_001|").isEqualTo(
+                        send(userId, json(post(BASE + "/{id}/respond", check.getId() + ABSENT_OFFSET), answer)));
+            }
+            assertThat(checkState(check.getId())).containsExactly("ACTIVE", null, 0L);
+        }
+    }
+
+    @Test
+    @DisplayName("scopeType=GROUP の発動は、同じ番号の組織・チームの ADMIN でも 403 SAFETY_010 で、何も作らない")
+    void GROUPは発動できない() throws Exception {
+        for (ScopeType scopeType : ScopeType.values()) {
+            SafetyCheckTestFixtures f = SafetyCheckTestFixtures.create(em, scopeType);
+            Map<String, Object> body = createBody(f, false);
+            body.put("scopeType", "GROUP");
+
+            for (Long userId : List.of(f.adminId(), f.memberAId(), f.outsiderId())) {
+                assertThat(send(userId, json(post(BASE), body))).startsWith("403|SAFETY_010|");
+            }
+            assertThat(count("SELECT COUNT(*) FROM safety_checks WHERE scope_type = 'GROUP' AND scope_id = :id",
+                    f.scopeId())).isZero();
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ScopeType.class)
+    @DisplayName("テンプレート: 在籍行が残る GUEST は一覧 403 SAFETY_010、詳細・更新は不在と同じ 404 SAFETY_006。一般メンバー・システム既定は不変")
+    void 在籍行が残るGUESTはテンプレートを扱えない(ScopeType scopeType) throws Exception {
+        SafetyCheckTestFixtures f = SafetyCheckTestFixtures.create(em, scopeType);
+        SafetyCheckTemplateEntity own = SafetyCheckTemplateEntity.builder()
+                .scopeType(SafetyCheckScopeType.valueOf(scopeType.name())).scopeId(f.scopeId())
+                .templateName("自前").title("自前").message("本文").build();
+        SafetyCheckTemplateEntity system = SafetyCheckTemplateEntity.builder()
+                .templateName("既定").title("既定").message("本文").isSystemDefault(true).build();
+        em.persist(own);
+        em.persist(system);
+        String one = BASE + "/templates/{id}";
+        long absent = own.getId() + ABSENT_OFFSET;
+        Map<String, Object> update = Map.of("title", "書き換え");
+
+        assertThat(send(f.guestId(), templatesRequest(scopeType.name(), f.scopeId()))).startsWith("403|SAFETY_010|");
+        for (Long stranger : List.of(f.guestId(), f.outsiderId(), f.leftMemberId())) {
+            String read = send(stranger, get(one, own.getId()));
+            assertThat(read).startsWith("404|SAFETY_006|").isEqualTo(send(stranger, get(one, absent)));
+            String write = send(stranger, json(patch(one, own.getId()), update));
+            assertThat(write).startsWith("404|SAFETY_006|")
+                    .isEqualTo(send(stranger, json(patch(one, absent), update)));
+        }
+        assertThat(count("SELECT COUNT(*) FROM safety_check_templates WHERE id = :id AND title = '自前'",
+                own.getId())).isEqualTo(1);
+
+        call(f.guestId(), get(one, system.getId()), 200);
+        assertThat(send(f.guestId(), templatesRequest("不正", f.scopeId()))).startsWith("400|SAFETY_005|");
+        call(f.memberAId(), templatesRequest(scopeType.name(), f.scopeId()), 200);
+        call(f.memberAId(), get(one, own.getId()), 200);
+        assertThat(send(f.memberAId(), json(patch(one, own.getId()), update))).startsWith("403|SAFETY_010|");
+        call(f.adminId(), json(patch(one, own.getId()), update), 200);
+    }
+
+    @ParameterizedTest
+    @EnumSource(ScopeType.class)
+    @DisplayName("フォローアップ更新: 在籍する管理者以外は回答した本人・一般メンバー・GUEST・在籍行の無い ADMIN / DEPUTY_ADMIN も含め、不在と同じ 404 SAFETY_008（要支援者の有無を見分けさせない）")
+    void フォローアップは管理者以外に存在を見せない(ScopeType scopeType) throws Exception {
+        SafetyCheckTestFixtures f = SafetyCheckTestFixtures.create(em, scopeType);
+        SafetyCheckTestFixtures other = SafetyCheckTestFixtures.create(em, scopeType);
+        long id = create(f, false).path("id").asLong();
+        respond(f.memberBId(), id, "NEED_SUPPORT", null, 201);
+        em.flush();
+        long followupId = count("SELECT fu.id FROM safety_response_followups fu JOIN safety_responses r "
+                + "ON r.id = fu.safety_response_id WHERE r.safety_check_id = :id", id);
+        String url = BASE + "/followups/{id}";
+        Map<String, Object> body = Map.of("followupStatus", "COMPLETED");
+
+        for (Long userId : List.of(f.memberAId(), f.memberBId(), f.supporterId(), f.guestId(), f.outsiderId(),
+                f.leftMemberId(), f.roleOnlyId(), other.adminId())) {
+            String refused = send(userId, json(patch(url, followupId), body));
+            assertThat(refused).startsWith("404|SAFETY_008|")
+                    .isEqualTo(send(userId, json(patch(url, followupId + ABSENT_OFFSET), body)));
+        }
+        assertThat(count("SELECT COUNT(*) FROM safety_response_followups WHERE id = :id "
+                + "AND followup_status = 'PENDING'", followupId)).isEqualTo(1);
+        call(f.adminId(), json(patch(url, followupId), body), 200);
+
+        // ADMIN ロールが残っていても、在籍を閉じれば更新できない
+        assertThat(executeOnMembership(f, f.adminId(), "SET m.left_at = c.created_at", id)).isEqualTo(1);
+        Map<String, Object> reopen = Map.of("followupStatus", "IN_PROGRESS");
+        assertThat(send(f.adminId(), json(patch(url, followupId), reopen))).startsWith("404|SAFETY_008|")
+                .isEqualTo(send(f.adminId(), json(patch(url, followupId + ABSENT_OFFSET), reopen)));
+        assertThat(count("SELECT COUNT(*) FROM safety_response_followups WHERE id = :id "
+                + "AND followup_status = 'COMPLETED'", followupId)).isEqualTo(1);
+    }
+
+    /** 実在 ID への応答が、絶対値（404 SAFETY_001）でも不在 ID への応答との比較でもそろう。 */
+    private void assertManagementConcealed(SafetyCheckTestFixtures f, List<Long> userIds, long id) throws Exception {
+        for (Long userId : userIds) {
+            List<MockHttpServletRequestBuilder> real = managementRequests(f, id);
+            List<MockHttpServletRequestBuilder> absent = managementRequests(f, id + ABSENT_OFFSET);
+            for (int i = 0; i < real.size(); i++) {
+                String refused = send(userId, real.get(i));
+                assertThat(refused).as("操作 %d・利用者 %d", i, userId).startsWith("404|SAFETY_001|");
+                assertThat(refused).as("操作 %d・利用者 %d", i, userId).isEqualTo(send(userId, absent.get(i)));
+            }
+        }
+    }
+
+    private void assertManagementAllowed(SafetyCheckTestFixtures f, Long userId, long id) throws Exception {
+        call(userId, get(BASE + "/{id}/results", id), 200);
+        call(userId, get(BASE + "/{id}/unresponded", id), 200);
+        call(userId, json(post(BASE + "/{id}/respond/bulk", id), bulkBody(f.memberAId())), 201);
+        call(userId, post(BASE + "/{id}/remind", id), 204);
+        call(userId, post(BASE + "/{id}/close", id), 200);
+    }
+
+    private List<MockHttpServletRequestBuilder> managementRequests(SafetyCheckTestFixtures f, long id)
+            throws Exception {
+        return List.of(get(BASE + "/{id}/results", id), get(BASE + "/{id}/unresponded", id),
+                json(post(BASE + "/{id}/respond/bulk", id), bulkBody(f.memberBId())),
+                post(BASE + "/{id}/remind", id), post(BASE + "/{id}/close", id));
+    }
+
+    private static MockHttpServletRequestBuilder templatesRequest(String scopeType, Long scopeId) {
+        return get(BASE + "/templates").param("scopeType", scopeType).param("scopeId", String.valueOf(scopeId));
+    }
+
+    /** 状態・最後のリマインド・回答数。 */
+    private List<Object> checkState(long id) {
+        em.flush();
+        Object[] row = (Object[]) em.createNativeQuery("SELECT CAST(status AS CHAR), last_reminder_at, "
+                        + "(SELECT COUNT(*) FROM safety_responses WHERE safety_check_id = :id) "
+                        + "FROM safety_checks WHERE id = :id").setParameter("id", id).getSingleResult();
+        return java.util.Arrays.asList(row);
+    }
+
+    private long count(String sql, long id) {
+        em.flush();
+        return ((Number) em.createNativeQuery(sql).setParameter("id", id).getSingleResult()).longValue();
+    }
+
     @ParameterizedTest
     @EnumSource(ScopeType.class)
     @DisplayName("AC-7: 発動後・終了後に加入した人は未回答者に出ない（同じ秒の加入は落とさない）。受付中なら回答はできる")
@@ -414,6 +646,19 @@ class SafetyCheckLifecycleContractIT extends AbstractMySqlIntegrationTest {
                         + "AND scope_id = :sid AND left_at IS NOT NULL AND :uid = " + f.leftMemberId())
                 .setParameter("uid", userId).setParameter("st", f.scopeType().name())
                 .setParameter("sid", f.scopeId()).executeUpdate();
+        // 退会済みの先の在籍行は joined_at がフィクスチャ作成時の NOW() のままで、同じ秒に 2 行目を作ると本番の一意索引
+        // uq_memberships_history (user_id, scope_type, scope_id, joined_at) に反する行になる。left_at は安否確認の
+        // created_at 基準で決めてあり AC の意味（発動時に在籍していた）を担うので動かさず、joined_at だけを過去へずらす
+        em.flush();
+        em.createNativeQuery("UPDATE memberships SET joined_at = TIMESTAMPADD(HOUR, -1, joined_at) WHERE user_id = :uid "
+                        + "AND scope_type = :st AND scope_id = :sid AND left_at IS NOT NULL")
+                .setParameter("uid", userId).setParameter("st", f.scopeType().name())
+                .setParameter("sid", f.scopeId()).executeUpdate();
+        Number invertedRows = (Number) em.createNativeQuery("SELECT COUNT(*) FROM memberships WHERE user_id = :uid "
+                        + "AND scope_type = :st AND scope_id = :sid AND left_at IS NOT NULL AND joined_at >= left_at")
+                .setParameter("uid", userId).setParameter("st", f.scopeType().name())
+                .setParameter("sid", f.scopeId()).getSingleResult();
+        assertThat(invertedRows.longValue()).isZero();
         MembershipTestHelper.insertMembership(em, userId, f.scopeType(), f.scopeId(), RoleKind.MEMBER);
         updateJoinedAt(f, userId, timeSql, checkId);
     }
@@ -523,14 +768,27 @@ class SafetyCheckLifecycleContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private JsonNode call(Long userId, MockHttpServletRequestBuilder builder, int expectedStatus) throws Exception {
+        MvcResult result = perform(userId, builder);
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(result.getResponse().getStatus()).as("応答: %s", body).isEqualTo(expectedStatus);
+        return body.isEmpty() ? objectMapper.createObjectNode() : objectMapper.readTree(body);
+    }
+
+    /** 応答を「status|error.code|error.message」にする（拒否の応答どうしを丸ごと比べるため）。 */
+    private String send(Long userId, MockHttpServletRequestBuilder builder) throws Exception {
+        MvcResult result = perform(userId, builder);
+        JsonNode error = objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .path("error");
+        return result.getResponse().getStatus() + "|" + error.path("code").asText() + "|"
+                + error.path("message").asText();
+    }
+
+    private MvcResult perform(Long userId, MockHttpServletRequestBuilder builder) throws Exception {
         em.flush();
         em.clear();
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
-        MvcResult result = mockMvc.perform(builder).andReturn();
-        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertThat(result.getResponse().getStatus()).as("応答: %s", body).isEqualTo(expectedStatus);
-        return body.isEmpty() ? objectMapper.createObjectNode() : objectMapper.readTree(body);
+        return mockMvc.perform(builder).andReturn();
     }
 
     // ── 検査 ─────────────────────────────────────────────────────────────

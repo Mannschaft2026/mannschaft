@@ -23,10 +23,11 @@ public interface ServiceRecordRepository extends JpaRepository<ServiceRecordEnti
 
     Page<ServiceRecordEntity> findByTeamIdOrderByServiceDateDesc(Long teamId, Pageable pageable);
 
+    /** 本人の確定済みの記録。同じ施術日は id の新しい順（並びを一意にし、ページの境で重複・欠落させない）。 */
     @Query("SELECT r FROM ServiceRecordEntity r WHERE r.memberUserId = :userId " +
             "AND r.status = 'CONFIRMED' " +
             "AND r.teamId IN :teamIds " +
-            "ORDER BY r.serviceDate DESC")
+            "ORDER BY r.serviceDate DESC, r.id DESC")
     Page<ServiceRecordEntity> findMyRecords(@Param("userId") Long userId,
                                             @Param("teamIds") List<Long> teamIds,
                                             Pageable pageable);

@@ -16,6 +16,8 @@ const props = defineProps<{
   organizationId: number
   draftId: number
   disabled?: boolean
+  /** 出力の開始時に呼び、応答を反映してよいかの判定関数を受け取る（組織・利用者が替わったら反映しない）。 */
+  captureAccess: () => () => boolean
 }>()
 
 const emit = defineEmits<{
@@ -30,9 +32,11 @@ const api = computed(() => useDisclosureApi(props.organizationId))
 
 async function exportAs(format: DisclosureOutputFormat) {
   if (isLoading.value || props.disabled) return
+  const isCurrent = props.captureAccess()
   isLoading.value = true
   try {
     const result = await api.value.exportDraft(props.draftId, format)
+    if (!isCurrent()) return
 
     // 警告があれば最初に通知
     if (result.warnings && result.warnings.length > 0) {
@@ -53,6 +57,7 @@ async function exportAs(format: DisclosureOutputFormat) {
 
     emit('exported', result)
   } catch (err) {
+    if (!isCurrent()) return
     const status = (err as { response?: { status?: number } })?.response?.status
     if (status === 503) {
       showError(t('disclosure.errors.tampered'))

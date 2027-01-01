@@ -91,3 +91,8 @@ payment/controller/ContentGateCheckController.java
 # 範囲内は listSeals・regenerateSeals の 2 メソッドだけ。残り 6 メソッドは scope-in-method-closures.txt でメソッド単位に閉じる。
 # SealStampController（押印ログ）・SealAdminController（運営の一括再生成）は範囲外のまま。
 seal/controller/SealController.java
+
+# --- 戦役 Z-B で範囲内へ加えたパッケージ（F10.9 サポート閲覧）---
+# マスター裁可 2026-12-06 で本人側（/api/v1/me/support-access）を、2026-12-07 で運営側（/api/v1/system-admin/support-access の
+# 依頼・閲覧開始）も範囲内とし、機能全体を先行リリースに含める。認可は変えない（運営側は SYSTEM_ADMIN のみ）。
+supportaccess

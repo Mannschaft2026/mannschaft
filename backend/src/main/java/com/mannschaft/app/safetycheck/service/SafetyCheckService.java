@@ -73,6 +73,11 @@ public class SafetyCheckService {
     public SafetyCheckResponse createSafetyCheck(CreateSafetyCheckRequest req, Long userId) {
         SafetyCheckScopeType scopeType = parseScopeType(req.getScopeType());
 
+        // GROUP は所属も管理者も解決できない。通すと同じ番号の組織の ADMIN が発信できてしまう
+        if (scopeType == SafetyCheckScopeType.GROUP) {
+            throw new BusinessException(SafetyCheckErrorCode.ACCESS_DENIED);
+        }
+
         // 束3 AC-1-4: 安否確認の発信はスコープの ADMIN/DEPUTY_ADMIN のみ許可（生命安全の偽発信防止）
         accessControlService.checkAdminOrAbove(userId, req.getScopeId(), scopeType.name());
 

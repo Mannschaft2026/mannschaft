@@ -101,6 +101,25 @@ describe('ChatChannelList.vue（initialChannelId で開いた直後に選択す�
   })
 })
 
+/** 狭い幅の画面は件数で「一覧か、0件の空状態か」を決めるため、取得の失敗を本当の0件と見分けられるようにする。 */
+describe('ChatChannelList.vue（取得の失敗と0件の区別）', () => {
+  it('取得に失敗したら、失敗の印を付けて loaded を送る', async () => {
+    getChannels.mockRejectedValue(new Error('network'))
+    const wrapper = await mountSuspended(ChatChannelList)
+    await flushPromises()
+
+    expect(wrapper.emitted('loaded')).toEqual([[0, true]])
+  })
+
+  it('本当に0件なら、失敗の印を付けない', async () => {
+    getChannels.mockResolvedValue({ data: [] })
+    const wrapper = await mountSuspended(ChatChannelList)
+    await flushPromises()
+
+    expect(wrapper.emitted('loaded')).toEqual([[0]])
+  })
+})
+
 /**
  * CMP-261113-0110: 名前未設定の GROUP_DM は導出名を表示し、導出名も無ければ未命名文言を出す。
  */

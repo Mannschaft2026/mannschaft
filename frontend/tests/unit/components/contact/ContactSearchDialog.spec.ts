@@ -50,7 +50,7 @@ describe('ContactSearchDialog.vue（ハンドル検索）', () => {
     const notFoundText = useNuxtApp().$i18n.t('contact_handle_search.not_found')
     expect(notFoundText).not.toBe('contact_handle_search.not_found') // キーが解決されている
     expect(wrapper.text()).toContain(notFoundText)
-    expect(wrapper.text()).not.toContain('連絡先に追加')
+    expect(wrapper.findAll('button')).toHaveLength(0)
   })
 
   it('found:true は結果カードを描画する', async () => {
@@ -69,6 +69,7 @@ describe('ContactSearchDialog.vue（ハンドル検索）', () => {
     const wrapper = await typeHandle('taro')
 
     expect(wrapper.text()).toContain('山田太郎')
+    expect(wrapper.findAll('button').length).toBeGreaterThan(0)
     expect(wrapper.text()).not.toContain(useNuxtApp().$i18n.t('contact_handle_search.not_found'))
   })
 })

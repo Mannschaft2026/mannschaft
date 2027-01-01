@@ -1,5 +1,6 @@
 package com.mannschaft.app.recruitment.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.recruitment.RecruitmentErrorCode;
 import com.mannschaft.app.recruitment.RecruitmentParticipationType;
@@ -22,9 +23,9 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
+import java.util.Optional;
 import java.lang.reflect.Field;
 import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -41,6 +42,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("RecruitmentTemplateService 単体テスト")
 class RecruitmentTemplateServiceTest {
+
+    @Mock private ScopeLifecycleLockService scopeLifecycleLockService;
 
     @Mock
     private RecruitmentTemplateRepository templateRepository;
@@ -226,7 +229,8 @@ class RecruitmentTemplateServiceTest {
                     null, null, null, null, null, null, null, null, null, null, null, null, null);
 
             // when
-            RecruitmentTemplateResponse result = service.update(TEMPLATE_ID, request);
+            RecruitmentTemplateResponse result = service.update(TEMPLATE_ID, request,
+                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, SCOPE_ID, 0L));
 
             // then
             assertThat(result).isNotNull();
@@ -244,7 +248,8 @@ class RecruitmentTemplateServiceTest {
                     null, null, null, null, null, null, null, null, null, null, null, null, null);
 
             // when / then
-            assertThatThrownBy(() -> service.update(TEMPLATE_ID, request))
+            assertThatThrownBy(() -> service.update(TEMPLATE_ID, request,
+                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, SCOPE_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(RecruitmentErrorCode.TEMPLATE_NOT_FOUND);
@@ -269,7 +274,7 @@ class RecruitmentTemplateServiceTest {
             given(templateRepository.save(any())).willReturn(template);
 
             // when
-            service.archive(TEMPLATE_ID);
+            service.archive(TEMPLATE_ID, new RecruitmentMutationScope(RecruitmentScopeType.TEAM, SCOPE_ID, 0L));
 
             // then
             // archive() が呼ばれると deletedAt が設定される

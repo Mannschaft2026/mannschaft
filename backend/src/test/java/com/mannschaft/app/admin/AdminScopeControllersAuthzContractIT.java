@@ -1,5 +1,6 @@
 package com.mannschaft.app.admin;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import com.mannschaft.app.admin.entity.FeedbackSubmissionEntity;
 import com.mannschaft.app.admin.repository.FeedbackSubmissionRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
@@ -186,7 +187,7 @@ class AdminScopeControllersAuthzContractIT extends AbstractMySqlIntegrationTest 
 
     private List<Ep> groupByIdEndpoints(Long gid, Long permId) {
         return List.of(
-                new Ep("PUT /admin/permission-groups/{id}", s -> h(put("/api/v1/admin/permission-groups/" + gid)
+                new Ep("PUT /admin/permission-groups/{id}", s -> h(put("/api/v1/admin/permission-groups/" + gid).header(ExtendedScopeView.HEADER_NAME, "OPEN")
                         .contentType(MediaType.APPLICATION_JSON).content(String.format(JSON_GROUP, permId)))),
                 new Ep("POST /admin/permission-groups/{id}/duplicate",
                         s -> h(post("/api/v1/admin/permission-groups/" + gid + "/duplicate"))),

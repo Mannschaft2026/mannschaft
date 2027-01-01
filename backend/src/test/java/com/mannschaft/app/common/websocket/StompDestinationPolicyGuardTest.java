@@ -82,7 +82,9 @@ class StompDestinationPolicyGuardTest {
             new Publisher("signage/websocket/SignageWebSocketPublisher.java", "\"/topic/signage/\" + screenId + \"/update\"",
                     "/topic/signage/{id}/update"),
             new Publisher("notification/service/NotificationDispatchService.java", "\"/queue/notifications\"",
-                    "/user/queue/notifications"));
+                    "/user/queue/notifications"),
+            new Publisher("admin/websocket/MaintenanceStompSendInterceptor.java", "\"/queue/errors\"",
+                    "/user/queue/errors"));
 
     /** 宛先リテラル・配信呼び出し・配信部品の受け取りを持つが、具体的な配信先を持たないファイル（理由つき）。 */
     private static final Map<String, String> EXCLUDED = Map.of(

@@ -163,8 +163,9 @@ public class ShiftScheduleFacade {
      * @return 更新されたシフトスケジュール
      */
     public ShiftScheduleResponse updateSchedule(Long id, UpdateShiftScheduleRequest req, Long userId) {
-        requireAdmin(scheduleService.resolveScope(id), userId);
-        return scheduleService.updateSchedule(id, req);
+        ShiftScheduleScope scope = scheduleService.resolveScope(id);
+        long generation = prepareScheduleSave(scope, userId);
+        return scheduleService.updateSchedule(id, req, scope.teamId(), generation);
     }
 
     /**
@@ -176,9 +177,10 @@ public class ShiftScheduleFacade {
      * @param userId 操作者ユーザーID
      */
     public void deleteSchedule(Long id, Long userId) {
-        requireAdmin(scheduleService.resolveScope(id), userId);
+        ShiftScheduleScope scope = scheduleService.resolveScope(id);
+        long generation = prepareScheduleSave(scope, userId);
         retryPublicationMutation(() -> {
-            scheduleService.deleteSchedule(id, userId);
+            scheduleService.deleteSchedule(id, userId, scope.teamId(), generation);
             return null;
         });
     }
@@ -197,15 +199,15 @@ public class ShiftScheduleFacade {
      */
     public ShiftScheduleResponse transitionStatus(Long id, String status, Long userId) {
         ShiftScheduleScope scope = scheduleService.resolveScope(id);
-        requireAdmin(scope, userId);
+        long generation = prepareScheduleSave(scope, userId);
         if (ShiftScheduleStatus.PUBLISHED.name().equals(status)) {
             ShiftPublicationBudgetContext budgetContext = loadBudgetContext(scope, id);
-            return retryPublicationMutation(() -> scheduleService.transitionStatus(id, status, userId, budgetContext));
+            return retryPublicationMutation(() -> scheduleService.transitionStatus(id, status, userId, budgetContext, scope.teamId(), generation));
         }
         if (ShiftScheduleStatus.ARCHIVED.name().equals(status) || ShiftScheduleStatus.ADJUSTING.name().equals(status)) {
-            return retryPublicationMutation(() -> scheduleService.transitionStatus(id, status, userId));
+            return retryPublicationMutation(() -> scheduleService.transitionStatus(id, status, userId, scope.teamId(), generation));
         }
-        return scheduleService.transitionStatus(id, status, userId);
+        return scheduleService.transitionStatus(id, status, userId, scope.teamId(), generation);
     }
 
     /** TX本体がロールバックして親行を解放した後だけ待つ。競合が続けば既存の409へ畳む。 */
@@ -245,9 +247,9 @@ public class ShiftScheduleFacade {
      */
     public ShiftScheduleResponse unarchiveSchedule(Long id, Long userId) {
         ShiftScheduleScope scope = scheduleService.resolveScope(id);
-        requireAdmin(scope, userId);
+        long generation = prepareScheduleSave(scope, userId);
         ShiftPublicationBudgetContext budgetContext = loadBudgetContext(scope, id);
-        return retryPublicationMutation(() -> scheduleService.unarchiveSchedule(id, userId, budgetContext));
+        return retryPublicationMutation(() -> scheduleService.unarchiveSchedule(id, userId, budgetContext, scope.teamId(), generation));
     }
 
     /**
@@ -360,4 +362,15 @@ public class ShiftScheduleFacade {
     private void requireAdmin(ShiftScheduleScope scope, Long userId) {
         manageGate.requireManageOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
     }
+
+    /** 認可前に一度だけ採取し、公開予約の再試行でも同じ世代を使う。 */
+    private long prepareScheduleSave(ShiftScheduleScope scope, Long userId) {
+        long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, scope.teamId());
+        manageGate.requireManageOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        if (teamLifecycleQuery.readCommittedState(scope.teamId()).filter(state -> !state.deleted()).isEmpty()) {
+            throw new BusinessException(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        }
+        return generation;
+    }
+
 }

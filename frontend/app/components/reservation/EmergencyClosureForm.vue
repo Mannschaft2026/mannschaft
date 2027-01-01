@@ -7,6 +7,8 @@ const props = defineProps<{
   teamId: string
 }>()
 
+let componentActive = true
+
 const { t } = useI18n()
 const closureApi = useEmergencyClosureApi()
 const notification = useNotification()
@@ -151,6 +153,11 @@ const cancelReservations = ref(false)
 const previewLoading = ref(false)
 const previewItems = ref<ClosurePreviewItem[]>([])
 const previewDone = ref(false)
+let previewRequest = 0
+
+function previewSignature(): string {
+  return JSON.stringify([props.teamId, startDate.value, endDate.value, useTimeRange.value, startHour.value, endHour.value])
+}
 
 async function loadPreview() {
   if (!startDate.value || !endDate.value) {
@@ -161,6 +168,8 @@ async function loadPreview() {
     notification.warn(timeRangeError.value)
     return
   }
+  const request = ++previewRequest
+  const signature = previewSignature()
   previewLoading.value = true
   previewDone.value = false
   try {
@@ -173,14 +182,17 @@ async function loadPreview() {
     )
     // バックエンドは ApiResponse でラップして
     // { data: { affectedReservations: [...], ... } } を返すため、ここで配列を取り出す
+    if (!componentActive || request !== previewRequest || signature !== previewSignature()) return
     previewItems.value = res.data.affectedReservations
     previewDone.value = true
   }
   catch {
-    notification.error(t('emergency_closure.error.preview_failed'))
+    if (componentActive && request === previewRequest && signature === previewSignature()) {
+      notification.error(t('emergency_closure.error.preview_failed'))
+    }
   }
   finally {
-    previewLoading.value = false
+    if (request === previewRequest) previewLoading.value = false
   }
 }
 
@@ -188,6 +200,17 @@ async function loadPreview() {
 const sendLoading = ref(false)
 const sendResult = ref<number | null>(null)
 const showConfirm = ref(false)
+const duplicateCheckLoading = ref(false)
+const duplicatePeriod = ref(false)
+let confirmedSignature: string | null = null
+let confirmedTeam: string | null = null
+
+// 照合中・確認後に入力やスコープが変わった場合、古い確認を送信に使わない。
+watch(() => [props.teamId, requestSignature()], () => {
+  showConfirm.value = false
+  confirmedSignature = null
+  confirmedTeam = null
+})
 /** BE の 400 fieldErrors（フィールド名 → メッセージ）。reason / subject の入力欄の下に表示する。 */
 const sendFieldErrors = ref<Record<string, string>>({})
 
@@ -226,7 +249,15 @@ function isIdempotencyConflict(error: unknown): boolean {
   return code === 'RESERVATION_055' || (status === 409 && code === '')
 }
 
-function openConfirm() {
+/** HH:mm と HH:mm:00 だけを同値にする。非ゼロ秒は別期間のまま。 */
+function normalizeClosureTime(value: string | null): string | null {
+  return value?.replace(/^(\d{2}:\d{2}):00$/, '$1') ?? null
+}
+
+async function openConfirm() {
+  if (!componentActive || sendLoading.value || duplicateCheckLoading.value || !canManageReservation.value) return
+  showConfirm.value = false
+  confirmedSignature = null
   if (!startDate.value || !endDate.value) {
     notification.warn(t('emergency_closure.error.period_required'))
     return
@@ -247,22 +278,53 @@ function openConfirm() {
     notification.warn(t('emergency_closure.error.body_required'))
     return
   }
-  prepareIdempotencyKey()
-  showConfirm.value = true
+  const team = props.teamId
+  const signature = requestSignature()
+  const period = {
+    startDate: startDate.value,
+    endDate: endDate.value,
+    startTime: useTimeRange.value ? toHHmm(startHour.value) : null,
+    endTime: useTimeRange.value ? toHHmm(endHour.value) : null,
+  }
+  duplicateCheckLoading.value = true
+  try {
+    // 初回表示のキャッシュではなく、確認を開くたびに同じ権限境界の最新履歴を読む。
+    const res = await closureApi.listClosures(team)
+    if (!componentActive || props.teamId !== team || requestSignature() !== signature || !canManageReservation.value) return
+    duplicatePeriod.value = res.data.some(item => item.startDate === period.startDate
+      && item.endDate === period.endDate
+      && normalizeClosureTime(item.startTime) === period.startTime
+      && normalizeClosureTime(item.endTime) === period.endTime)
+    prepareIdempotencyKey()
+    confirmedSignature = signature
+    confirmedTeam = team
+    showConfirm.value = true
+  }
+  catch {
+    if (componentActive && props.teamId === team && requestSignature() === signature) {
+      notification.error(t('emergency_closure.error.duplicate_check_failed'))
+    }
+  }
+  finally {
+    duplicateCheckLoading.value = false
+  }
 }
 
 async function confirmSend() {
   // 連打対策: await より前に同期で判定する（ボタンの disabled 反映を待たない）
-  if (sendLoading.value) return
+  if (!componentActive || sendLoading.value || !canManageReservation.value || !showConfirm.value
+    || confirmedTeam !== props.teamId || confirmedSignature !== requestSignature()) return
   sendLoading.value = true
-  // ダイアログを開かず呼ばれた場合も、現在の内容に対応するキーを必ず持つ
+  // 確認済みの内容に対応するキーを必ず持つ
   prepareIdempotencyKey()
   const key = idempotencyKey!
+  const sendTeam = props.teamId
+  const sendSignature = requestSignature()
   let sendSucceeded = false
   sendResult.value = null
   sendFieldErrors.value = {}
   try {
-    const res = await closureApi.sendClosure(props.teamId, {
+    const res = await closureApi.sendClosure(sendTeam, {
       startDate: startDate.value,
       endDate: endDate.value,
       startTime: useTimeRange.value ? toHHmm(startHour.value) : null,
@@ -273,13 +335,33 @@ async function confirmSend() {
       cancelReservations: cancelReservations.value,
     }, key)
     idempotencyKey = null // 成功したら次の送信は新しいキー
+    if (!componentActive || props.teamId !== sendTeam) return
     sendResult.value = res.data.sentCount
     notification.success(t('emergency_closure.message.sent_count', { count: res.data.sentCount }))
-    previewItems.value = []
-    previewDone.value = false
-    sendSucceeded = true
+    // 応答待ちに編集・チーム切替された入力を、古い送信の成功で消さない。
+    if (props.teamId === sendTeam && requestSignature() === sendSignature) {
+      // テンプレートの期間watchが本文を再生成しないよう、先に選択を解除する。
+      selectedTemplateIndex.value = null
+      startDate.value = ''
+      endDate.value = ''
+      useTimeRange.value = false
+      startHour.value = null
+      endHour.value = null
+      reason.value = ''
+      subject.value = ''
+      messageBody.value = ''
+      cancelReservations.value = false
+      sendFieldErrors.value = {}
+      ++previewRequest
+      previewLoading.value = false
+      previewItems.value = []
+      previewDone.value = false
+      duplicatePeriod.value = false
+    }
+    sendSucceeded = props.teamId === sendTeam
   }
   catch (error) {
+    if (!componentActive || props.teamId !== sendTeam || requestSignature() !== sendSignature) return
     // 400 の fieldErrors があれば該当入力欄の下に出す。無ければ従来どおり汎用の失敗通知。
     sendFieldErrors.value = getFieldErrors(error)
     if (isIdempotencyConflict(error)) {
@@ -428,6 +510,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  componentActive = false
+  ++previewRequest
   window.removeEventListener('online', onOnline)
   window.removeEventListener('offline', onOffline)
   teardownLive()
@@ -511,7 +595,8 @@ onUnmounted(() => {
         :label="$t('emergency_closure.button.bulk_send')"
         icon="pi pi-send"
         severity="danger"
-        :loading="sendLoading"
+        :loading="sendLoading || duplicateCheckLoading"
+        :disabled="sendLoading || duplicateCheckLoading"
         @click="openConfirm"
       />
     </section>
@@ -539,6 +624,7 @@ onUnmounted(() => {
       :reason="reason"
       :cancel-reservations="cancelReservations"
       :sending="sendLoading"
+      :duplicate-period="duplicatePeriod"
       @confirm="confirmSend"
     />
   </div>

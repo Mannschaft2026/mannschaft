@@ -85,6 +85,42 @@
       "deleteConfirmMessage": "¿Eliminar este hilo? Sus respuestas dejarán de mostrarse. Esta acción no se puede deshacer.",
       "deleteAccept": "Eliminar",
       "deleteCancel": "Cancelar"
+    },
+    "detail": {
+      "load_failed": "No se pudo cargar el hilo",
+      "back": "Volver a la lista",
+      "pin": "Fijar",
+      "unpin": "Desfijar",
+      "lock": "Bloquear",
+      "unlock": "Desbloquear",
+      "pinned": "Hilo fijado",
+      "unpinned": "Hilo desfijado",
+      "locked": "Hilo bloqueado",
+      "unlocked": "Hilo desbloqueado",
+      "operation_failed": "La operación falló",
+      "deleted": "Hilo eliminado",
+      "delete_failed": "No se pudo eliminar",
+      "read_count": "Leído por {count}",
+      "attachments": "Archivos adjuntos",
+      "replies": "{count} respuesta | {count} respuestas",
+      "reply": "Responder",
+      "reply_placeholder": "Escribe una respuesta...",
+      "replied": "Respuesta publicada",
+      "reply_failed": "No se pudo publicar la respuesta",
+      "locked_notice": "Este hilo está bloqueado"
+    },
+    "form": {
+      "title": "Título",
+      "title_placeholder": "Título del hilo",
+      "uncategorized": "Sin categoría",
+      "priority": "Importancia",
+      "body": "Contenido",
+      "body_placeholder": "Escribe el contenido...",
+      "draft_saving": "El borrador se guarda automáticamente",
+      "submit": "Publicar",
+      "created": "Hilo creado",
+      "create_failed": "No se pudo crear",
+      "announce_failed": "No se pudo añadir a los anuncios. Añádelo manualmente más tarde."
     }
   }
 }

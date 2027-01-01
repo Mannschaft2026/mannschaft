@@ -80,7 +80,7 @@ useSeoPublicPage({
     datePublished: post.value.publishedAt,
     author: {
       '@type': 'Person',
-      name: post.value.author?.displayLabel ?? '投稿者',
+      name: post.value.author?.displayLabel ?? t('public.author.anonymous'),
     },
     publisher: {
       '@type': 'Organization',

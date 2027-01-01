@@ -150,5 +150,76 @@
   },
   "contact_handle_search": {
     "not_found": "No se encontró ningún usuario"
+  },
+  "contact_pages": {
+    "list": {
+      "search_placeholder": "Buscar contactos...",
+      "total": "{count} contacto | {count} contactos",
+      "no_match": "No hay contactos que coincidan con «{query}»",
+      "empty": "No hay contactos",
+      "deleted": "Contacto eliminado",
+      "delete_failed": "No se pudo eliminar",
+      "open_dm": "Abrir DM"
+    },
+    "requests": {
+      "title": "Solicitudes de contacto",
+      "received": "Recibidas",
+      "sent": "Enviadas",
+      "received_empty": "No hay solicitudes recibidas",
+      "sent_empty": "No hay solicitudes enviadas",
+      "accept": "Aprobar",
+      "reject": "Rechazar",
+      "cancel": "Retirar solicitud",
+      "accept_failed": "No se pudo aprobar",
+      "reject_failed": "La operación falló",
+      "canceled": "Solicitud retirada",
+      "cancel_failed": "No se pudo retirar la solicitud",
+      "send_success": "Solicitud enviada",
+      "send_failed": "No se pudo enviar la solicitud",
+      "pending": "Solicitado",
+      "added": "Añadido a tus contactos"
+    },
+    "blocks": {
+      "description": "Las solicitudes de contacto de los usuarios de tu lista de solicitudes bloqueadas previamente se ignoran automáticamente. No se les notifica.",
+      "page_description": "Las solicitudes de contacto de los usuarios de esta lista se ignoran automáticamente.",
+      "empty": "No has bloqueado previamente las solicitudes de nadie",
+      "set_on": "Establecido el {date}",
+      "remove": "Desbloquear",
+      "removed": "Usuario desbloqueado",
+      "remove_failed": "No se pudo desbloquear"
+    },
+    "search": {
+      "title": "Añadir un contacto por {'@'}identificador",
+      "label": "Buscar por {'@'}identificador",
+      "message_label": "Mensaje breve (opcional)",
+      "message_placeholder": "¡Un saludo!",
+      "approval_note": "Requiere aprobación: se añadirá a tus contactos cuando la otra persona la apruebe",
+      "add": "Añadir a contactos",
+      "member_title": "Enviar solicitudes de contacto a miembros",
+      "name_placeholder": "Buscar por nombre...",
+      "member_empty": "No se encontraron miembros que coincidan",
+      "already_contact": "Ya es un contacto",
+      "contact_tag": "Contacto"
+    },
+    "handle": {
+      "invalid": "Usa solo entre 3 y 30 letras minúsculas, números, _ y -",
+      "reserved": "Este nombre no se puede usar",
+      "available": "Disponible",
+      "taken": "Este identificador ya está en uso",
+      "hint": "Puedes usar entre 3 y 30 letras minúsculas, números, _ y -"
+    },
+    "invite": {
+      "invalid_title": "Esta URL de invitación no es válida",
+      "expired": "Está vencida.",
+      "unusable": "Puede que haya alcanzado el límite de usos o que se haya revocado.",
+      "added_detail": "{name} ya está en tus contactos",
+      "add_failed": "No se pudo añadir",
+      "heading": "Invitación para añadir un contacto",
+      "expires": "Válida hasta: {date}",
+      "no_expiry": "Sin vencimiento",
+      "accept": "Añadir a contactos",
+      "login_accept": "Iniciar sesión y añadir",
+      "note": "Al añadir el contacto podrás intercambiar DM con {name}"
+    }
   }
 }

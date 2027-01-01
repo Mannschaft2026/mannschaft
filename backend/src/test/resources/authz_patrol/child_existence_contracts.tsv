@@ -121,6 +121,7 @@ DELETE	/api/v1/chat/messages/{messageId}/reactions	SCOPE_MEMBER	messageId	チャ
 POST	/api/v1/chat/messages/{messageId}/reactions	SCOPE_MEMBER	messageId	チャット メッセージ	要	秘匿済み
 GET	/api/v1/chat/messages/{messageId}/thread	SCOPE_MEMBER	messageId	チャット メッセージ	要	秘匿済み
 GET	/api/v1/circulations/{documentId}/attachments	SCOPE_MEMBER	documentId	回覧	要	秘匿済み
+GET	/api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url	SCOPE_MEMBER	documentId,attachmentId	回覧 添付	要	秘匿済み
 GET	/api/v1/circulations/{documentId}/comments	SCOPE_MEMBER	documentId	回覧	要	秘匿済み
 POST	/api/v1/circulations/{documentId}/comments	SCOPE_MEMBER	documentId	回覧	要	秘匿済み
 GET	/api/v1/circulations/{documentId}/recipients	SCOPE_MEMBER	documentId	回覧	要	秘匿済み
@@ -159,9 +160,9 @@ POST	/api/v1/contact-requests/{requestId}/accept	SELF	requestId	連絡先申請	
 POST	/api/v1/contact-requests/{requestId}/reject	SELF	requestId	連絡先申請	要	秘匿済み
 DELETE	/api/v1/contacts/{userId}	SELF	userId	連絡先（相手userId）	要	未確認
 GET	/api/v1/users/contact-handle/{handle}	SELF	handle	連絡先ハンドル検索	不要	未確認
-DELETE	/api/v1/timeline-digest/{id}	ADMIN	id	タイムラインダイジェスト	要	未是正
-POST	/api/v1/timeline-digest/{id}/publish	DELEGATED	id	タイムラインダイジェスト	要	未是正
-POST	/api/v1/timeline-digest/{id}/regenerate	ADMIN	id	タイムラインダイジェスト	要	未是正
+DELETE	/api/v1/timeline-digest/{id}	ADMIN	id	タイムラインダイジェスト	要	秘匿済み
+POST	/api/v1/timeline-digest/{id}/publish	DELEGATED	id	タイムラインダイジェスト	要	秘匿済み
+POST	/api/v1/timeline-digest/{id}/regenerate	ADMIN	id	タイムラインダイジェスト	要	秘匿済み
 DELETE	/api/v1/effort-records/me/{id}	SELF	id	努力記録（本人）	要	秘匿済み
 GET	/api/v1/effort-records/me/{id}	SELF	id	努力記録（本人）	要	秘匿済み
 PUT	/api/v1/effort-records/me/{id}	SELF	id	努力記録（本人）	要	秘匿済み
@@ -318,9 +319,9 @@ POST	/api/v1/teams/{slug}/invite-reissue-requests/{id}/reissue	DELEGATED	id	招�
 DELETE	/api/v1/teams/{slug}/transfer-ownership-offers/{offerId}	ADMIN	offerId	オーナー移譲オファー（取消）	要	未是正
 POST	/api/v1/teams/{slug}/transfer-ownership-offers/{offerId}/accept	SCOPE_MEMBER	offerId	オーナー移譲オファー（承諾・辞退）	要	未確認
 POST	/api/v1/teams/{slug}/transfer-ownership-offers/{offerId}/decline	SELF	offerId	オーナー移譲オファー（承諾・辞退）	要	未確認
-POST	/api/v1/safety-checks/{safetyCheckId}/close	ADMIN	safetyCheckId	安否確認	要	未是正
-POST	/api/v1/safety-checks/{safetyCheckId}/remind	ADMIN	safetyCheckId	安否確認	要	未是正
-GET	/api/v1/safety-checks/{safetyCheckId}/results	ADMIN	safetyCheckId	安否確認	要	未是正
+POST	/api/v1/safety-checks/{safetyCheckId}/close	ADMIN	safetyCheckId	安否確認	要	秘匿済み
+POST	/api/v1/safety-checks/{safetyCheckId}/remind	ADMIN	safetyCheckId	安否確認	要	秘匿済み
+GET	/api/v1/safety-checks/{safetyCheckId}/results	ADMIN	safetyCheckId	安否確認	要	秘匿済み
 DELETE	/api/v1/system-admin/safety-checks/presets/{presetId}	ADMIN	presetId	運営（system-admin）資源	不要	秘匿済み
 PATCH	/api/v1/system-admin/safety-checks/presets/{presetId}	ADMIN	presetId	運営（system-admin）資源	不要	秘匿済み
 DELETE	/api/v1/system-admin/safety-checks/templates/{templateId}	ADMIN	templateId	運営（system-admin）資源	不要	秘匿済み

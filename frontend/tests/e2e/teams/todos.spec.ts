@@ -51,19 +51,27 @@ async function mockTodoDetailApis(page: import('@playwright/test').Page, todoId 
     })
   })
 
-  await page.route(`**/api/v1/teams/${TEAM_ID}/todos/${todoId}/shared-memos`, async (route) => {
+  await page.route(`**/api/v1/teams/${TEAM_ID}/todos/${todoId}/memos?page=*`, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
         data: [],
-        meta: { page: 1, size: 20, total: 0, totalPages: 0 },
+        // BE の PagedResponse の page は 0 始まり
+        meta: { page: 0, size: 20, total: 0, totalPages: 0 },
       }),
     })
   })
 
-  await page.route(`**/api/v1/teams/${TEAM_ID}/todos/${todoId}/personal-memo`, async (route) => {
-    await route.fulfill({ status: 404, contentType: 'application/json', body: '{}' })
+  // 個人メモが未作成のとき、BE は 404 TODO_060 を返す
+  await page.route(`**/api/v1/teams/${TEAM_ID}/todos/${todoId}/my-memo`, async (route) => {
+    await route.fulfill({
+      status: 404,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: { code: 'TODO_060', message: '個人メモが見つかりません', fieldErrors: [] },
+      }),
+    })
   })
 
   await page.route(`**/api/v1/teams/${TEAM_ID}/todos/${todoId}/progress`, async (route) => {
@@ -227,6 +235,9 @@ test.describe('TEAM-025〜028: TODO強化機能（ガント・詳細タブ）', 
     // 「共有メモ」タブが表示されること
     const sharedMemoTab = page.getByRole('button', { name: /共有メモ/i })
     await expect(sharedMemoTab).toBeVisible({ timeout: 10_000 })
+    // 0件の文が出る（取得に失敗すると再試行つきの失敗表示になる）
+    await sharedMemoTab.click()
+    await expect(page.getByText('共有メモがまだありません')).toBeVisible({ timeout: 10_000 })
   })
 
   test('TEAM-028: TODO詳細ページで個人メモタブが表示される', async ({ page }) => {
@@ -242,5 +253,8 @@ test.describe('TEAM-025〜028: TODO強化機能（ガント・詳細タブ）', 
     // 「個人メモ」タブが表示されること（i18nキー: todo.enhancement.personal_memo.title には「自分だけ見えます」が含まれる）
     const personalMemoTab = page.getByRole('button', { name: /個人メモ/i })
     await expect(personalMemoTab).toBeVisible({ timeout: 10_000 })
+    // 未作成なら空の入力欄が出る（取得に失敗すると入力欄は出ない）
+    await personalMemoTab.click()
+    await expect(page.getByPlaceholder(/個人メモを入力/)).toHaveValue('', { timeout: 10_000 })
   })
 })

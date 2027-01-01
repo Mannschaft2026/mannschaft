@@ -5,8 +5,14 @@ defineProps<{
   seals: ElectronicSeal[]
 }>()
 
+const { t } = useI18n()
+
 const variantLabel = (variant: string) => {
-  const map: Record<string, string> = { LAST_NAME: '姓', FULL_NAME: 'フルネーム', FIRST_NAME: '名' }
+  const map: Record<string, string> = {
+    LAST_NAME: t('settings.seal.scope_defaults.variant_last_name'),
+    FULL_NAME: t('settings.seal.scope_defaults.variant_full_name'),
+    FIRST_NAME: t('settings.seal.scope_defaults.variant_first_name'),
+  }
   return map[variant] ?? variant
 }
 </script>

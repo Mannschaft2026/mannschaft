@@ -22,6 +22,7 @@ import com.mannschaft.app.schedule.dto.CalendarEntryResponse;
 import com.mannschaft.app.schedule.dto.CreateScheduleRequest;
 import com.mannschaft.app.schedule.dto.ScheduleResponse;
 import com.mannschaft.app.schedule.dto.UpdateScheduleRequest;
+import com.mannschaft.app.schedule.event.ScheduleContentUpdatedReliableEvent;
 import com.mannschaft.app.schedule.entity.ScheduleEntity;
 import com.mannschaft.app.schedule.repository.ScheduleRepository;
 import com.mannschaft.app.schedule.service.ScheduleEventCategoryService;
@@ -159,6 +160,13 @@ class ScheduleServiceTest {
                 .isException(false)
                 .createdBy(USER_ID)
                 .build();
+    }
+
+    /** DB から読んだ行と同じく ID を持つチームの予定。 */
+    private ScheduleEntity createSavedTeamScheduleEntity() {
+        ScheduleEntity entity = createTeamScheduleEntity();
+        ReflectionTestUtils.setField(entity, "id", SCHEDULE_ID);
+        return entity;
     }
 
     private ScheduleEntity createCancelledScheduleEntity() {
@@ -436,7 +444,7 @@ class ScheduleServiceTest {
         @DisplayName("スケジュール更新_正常_更新されてイベント発行される")
         void スケジュール更新_正常_更新されてイベント発行される() {
             // given
-            ScheduleEntity entity = createTeamScheduleEntity();
+            ScheduleEntity entity = createSavedTeamScheduleEntity();
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
             given(scheduleRepository.save(any(ScheduleEntity.class)))
                     .willAnswer(invocation -> invocation.getArgument(0));
@@ -450,8 +458,19 @@ class ScheduleServiceTest {
             scheduleService.updateSchedule(SCHEDULE_ID, req, "THIS_ONLY", USER_ID);
 
             // then
-            // F03.18: ScheduleUpdatedEvent（既存）+ ActivityEvent（AC-02。タイトルのみ変更のため差分あり）の2件発行される
-            verify(eventPublisher, times(2)).publishEvent(any(Object.class));
+            // F03.18: ScheduleUpdatedEvent（既存）+ ActivityEvent（AC-02。タイトルのみ変更のため差分あり）
+            // + ScheduleContentUpdatedReliableEvent（送信 Webhook 用。F09.9）の3件発行される
+            ArgumentCaptor<Object> published = ArgumentCaptor.forClass(Object.class);
+            verify(eventPublisher, times(3)).publishEvent(published.capture());
+            assertThat(published.getAllValues())
+                    .filteredOn(ScheduleContentUpdatedReliableEvent.class::isInstance)
+                    .singleElement()
+                    .satisfies(e -> {
+                        ScheduleContentUpdatedReliableEvent event = (ScheduleContentUpdatedReliableEvent) e;
+                        assertThat(event.scheduleId()).isEqualTo(SCHEDULE_ID);
+                        assertThat(event.teamId()).isEqualTo(TEAM_ID);
+                        assertThat(event.organizationId()).isNull();
+                    });
         }
 
         @Test
@@ -1186,7 +1205,7 @@ class ScheduleServiceTest {
         @DisplayName("AC-02: タイトルのみ変更でSCHEDULE_UPDATED・fieldsはtitleのみ（startAt/endAt/isAllDayを含まない）")
         void AC02_タイトルのみ変更_SCHEDULE_UPDATEDでfieldsはtitleのみ() {
             // given
-            ScheduleEntity entity = createTeamScheduleEntity();
+            ScheduleEntity entity = createSavedTeamScheduleEntity();
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
             given(scheduleRepository.save(any(ScheduleEntity.class)))
                     .willAnswer(invocation -> invocation.getArgument(0));
@@ -1208,7 +1227,7 @@ class ScheduleServiceTest {
         @DisplayName("AC-03: 開始日時変更でSCHEDULE_RESCHEDULED。タイトルも同時変更でもtypeはRESCHEDULEDのまま・両方fieldsに入る")
         void AC03_開始日時変更_SCHEDULE_RESCHEDULEDで両方の差分を含む() {
             // given
-            ScheduleEntity entity = createTeamScheduleEntity();
+            ScheduleEntity entity = createSavedTeamScheduleEntity();
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
             given(scheduleRepository.save(any(ScheduleEntity.class)))
                     .willAnswer(invocation -> invocation.getArgument(0));
@@ -1290,7 +1309,7 @@ class ScheduleServiceTest {
         @DisplayName("AC-06: descriptionのみ変更ではfields={field:description,changed:true}のみ・before/afterキーはJSON上に存在しない")
         void AC06_description変更_値を載せずchangedのみ記録する() {
             // given
-            ScheduleEntity entity = createTeamScheduleEntity().toBuilder()
+            ScheduleEntity entity = createSavedTeamScheduleEntity().toBuilder()
                     .description("旧・非公開の連絡先情報").build();
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
             given(scheduleRepository.save(any(ScheduleEntity.class)))

@@ -26,6 +26,14 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "primeicons"
         update-types: ["version-update:semver-major"]
+  # 先行リリースの範囲外の言及の番人の構文解析の依存（typescript・@vue/compiler-sfc。陣 A4-7 T9）
+  # 版は frontend/package-lock.json と同じに固定する（ast/check_versions.mjs が食い違いを赤にする）。
+  # この更新 PR は frontend の同じ依存の更新と揃えてから取り込む（設計書 §3「運用方針」）。
+  - package-ecosystem: "npm"
+    directory: "/docs/features/early_release/scripts/ast"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
   # GitHub Actions ワークフロー
   - package-ecosystem: "github-actions"
     directory: "/"

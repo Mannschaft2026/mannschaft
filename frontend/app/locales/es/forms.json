@@ -5,6 +5,7 @@
     "submission_count": "Envíos: {count}",
     "submission_count_target": "Envíos: {count} / {target}",
     "deadline_value": "Fecha límite: {date}",
+    "deadline_passed": "Plazo vencido",
     "empty": "No hay formularios publicados",
     "my_submissions": "Mis envíos",
     "templates_title": "Plantillas de formulario",
@@ -32,8 +33,27 @@
       "edit_title": "Editar respuesta",
       "submit_title": "Enviar respuesta",
       "select": "Selecciona una opción",
-      "submit_now": "Enviar de inmediato",
-      "submit": "Enviar"
+      "submit": "Enviar",
+      "save_draft": "Guardar borrador",
+      "draft_saved": "Borrador guardado",
+      "deadline_passed_new": "El plazo ha vencido, por lo que no puede iniciar una nueva respuesta",
+      "deadline_closed": "El plazo ha vencido, por lo que ya no puede guardar ni enviar. Lo que ha escrito sigue en esta pantalla",
+      "deadline_closed_submit": "El plazo ha vencido, por lo que ya no puede enviar. Todavía puede guardar el borrador",
+      "publication_closed": "El formulario ya no está abierto, por lo que ya no puede guardar ni enviar. Lo que ha escrito sigue en esta pantalla",
+      "publication_closed_submit": "El formulario ya no está abierto, por lo que ya no puede enviar. Todavía puede guardar el borrador",
+      "draft_resumed": "Se muestra la respuesta que guardó para que continúe",
+      "draft_kept": "Aún no se ha enviado. El borrador se conserva; vuelva a intentarlo",
+      "draft_search_failed": "No se pudo comprobar si hay un borrador. Vuelva a intentarlo",
+      "submission_limit_reached": "Has alcanzado el límite de envíos de este formulario",
+      "submit_unknown": "No se pudo confirmar el envío. Compruebe el estado en sus envíos",
+      "checkbox_required": "Marque la casilla «{label}»",
+      "multi_value_unreadable": "No se puede leer la respuesta guardada: {value} (si vuelve a elegir, se sustituirá)",
+      "options_unavailable": "No se pueden mostrar las opciones de este campo. Contacte con el administrador del formulario",
+      "already_submitted": "Ya se ha enviado. Compruébelo en su lista de envíos.",
+      "update_locked": "Fue aprobado o rechazado, por lo que ya no se puede actualizar. Lo que escribió sigue en esta pantalla.",
+      "retry_unverified": "No se guardó porque no pudimos comprobar si el guardado anterior llegó. Inténtelo de nuevo con conexión.",
+      "other_draft": "Hay un borrador creado en otra pantalla. Ábralo desde la lista.",
+      "save_unverified": "No se guardó porque no pudimos comprobar el estado del borrador. Lo que ha escrito se conserva. Inténtelo de nuevo."
     },
     "submission": {
       "user": "Usuario #{id}",
@@ -48,7 +68,19 @@
       "approve": "Aprobar",
       "reject": "Rechazar",
       "return": "Devolver para corregir",
-      "empty": "No hay envíos"
+      "empty": "No hay envíos",
+      "list_title": "Envíos de «{name}»",
+      "detail_title": "Detalles del envío",
+      "view_detail": "Ver los detalles del envío",
+      "load_failed": "No se pudo cargar el envío",
+      "approve_confirm": "¿Aprobar este envío?",
+      "reject_confirm": "¿Rechazar este envío? El rechazo es definitivo y no se puede deshacer. Si la persona debe corregirlo, use «Devolver para corregir»",
+      "return_confirm": "¿Devolver este envío para corregir? La persona podrá modificarlo y volver a enviarlo",
+      "return_confirm_closed": "¿Devolver este envío para corregir? La recepción ha terminado, así que la persona no podrá volver a enviarlo",
+      "deleted_template": "Formulario eliminado",
+      "checked": "Marcada",
+      "unchecked": "Sin marcar",
+      "delete_not_draft": "Ya no es un borrador, así que no se puede eliminar. Se ha recargado la lista."
     },
     "submission_status": {
       "DRAFT": "Borrador",
@@ -67,7 +99,12 @@
       "deleted": "Plantilla eliminada",
       "publish": "Publicar",
       "close": "Cerrar formulario",
-      "empty": "No hay plantillas de formulario"
+      "empty": "No hay plantillas de formulario",
+      "publish_confirm": "¿Publicar este formulario? Empezará a aceptar respuestas. Después de publicarlo no podrá editarlo (para corregirlo, cree uno nuevo).",
+      "close_confirm": "¿Cerrar este formulario? Dejará de aceptar nuevas respuestas",
+      "view_submissions": "Ver envíos",
+      "locked_note": "No editable tras publicar",
+      "publish_confirm_deadline_passed": "El plazo ya pasó, por lo que no se puede responder."
     },
     "template_status": {
       "DRAFT": "Borrador",
@@ -93,7 +130,22 @@
       "field_label": "Etiqueta",
       "required": "Obligatorio",
       "placeholder": "Texto de ejemplo",
-      "no_fields": "No se han añadido campos"
+      "no_fields": "No se han añadido campos",
+      "options": "Opciones",
+      "add_option": "Añadir opción",
+      "option_label": "Opción {number}",
+      "remove_option": "Eliminar la opción {number}",
+      "options_empty": "Introduzca al menos una opción",
+      "options_blank": "Hay opciones vacías",
+      "options_duplicate": "Hay opciones repetidas",
+      "options_broken": "No se pueden leer las opciones guardadas. Introdúzcalas de nuevo",
+      "remove_field": "Eliminar el campo {number}",
+      "target_count_hint": "Déjelo vacío para no fijar un objetivo",
+      "max_per_user_hint": "Déjelo vacío para no poner límite",
+      "label_required": "Introduce una etiqueta",
+      "key_required": "Introduce una clave de campo",
+      "key_duplicate": "La clave de campo está duplicada",
+      "field_type": "Tipo de campo"
     },
     "field_type": {
       "TEXT": "Texto",
@@ -102,7 +154,31 @@
       "DATE": "Fecha",
       "SELECT": "Selección",
       "CHECKBOX": "Casilla",
-      "FILE": "Archivo"
+      "FILE": "Archivo",
+      "MULTI_SELECT": "Selección múltiple",
+      "RADIO": "Botones de opción",
+      "SIGNATURE": "Firma",
+      "SEAL": "Sello",
+      "LABEL": "Encabezado"
+    },
+    "back_to_templates": "Volver a la gestión de plantillas",
+    "file": {
+      "choose": "Seleccionar archivo",
+      "hint": "PDF, JPEG, PNG, GIF o WebP (máx. 10 MB)",
+      "too_large": "El archivo no puede superar los 10 MB",
+      "invalid_type": "Seleccione un archivo PDF, JPEG, PNG, GIF o WebP",
+      "signature_hint": "PNG (máx. 500 KB)",
+      "signature_too_large": "La imagen de la firma no puede superar los 500 KB",
+      "signature_invalid_type": "Seleccione un archivo PNG para la imagen de la firma",
+      "empty": "No se pueden adjuntar archivos vacíos (0 bytes). Elija un archivo con contenido",
+      "upload_failed": "No se pudo subir el archivo. Vuelva a intentarlo",
+      "remove": "Quitar",
+      "replace": "Reemplazar",
+      "attached": "Archivo adjunto: {name}"
+    },
+    "network": {
+      "title": "No se pudo conectar",
+      "detail": "Lo que escribió sigue aquí. Compruebe la conexión e inténtelo de nuevo."
     }
   }
 }

@@ -1,5 +1,10 @@
 package com.mannschaft.app.recruitment;
 
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.context.transaction.AfterTransaction;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.recruitment.entity.RecruitmentListingEntity;
@@ -64,6 +69,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("#2497 募集枠論理削除に伴う未解決異議の自動取下げ 契約テスト")
 class RecruitmentListingArchiveDisputeAutoRevokeIT extends AbstractMySqlIntegrationTest {
+
+    @Autowired
+    private PlatformTransactionManager lifecycleTransactionManager;
+    private final java.util.Map<Long, String> committedLifecycleTeams = new java.util.LinkedHashMap<>();
+    private final java.util.Map<Long, String> committedLifecycleOrganizations = new java.util.LinkedHashMap<>();
+
 
     /** ペナルティ集計期間の起点（全フィクスチャが確実に含まれる十分過去）。 */
     private static final LocalDateTime PENALTY_SINCE = LocalDateTime.now().minusDays(365);
@@ -169,7 +180,7 @@ class RecruitmentListingArchiveDisputeAutoRevokeIT extends AbstractMySqlIntegrat
 
     @Nested
     @DisplayName("1. POST /api/v1/recruitment-listings/{id}/archive（募集枠の論理削除）")
-    class ArchiveAutoRevoke {
+    class ArchiveAutoRevoke extends CommittedParentCleanup {
 
         /**
          * AC-1: 未解決の異議（disputed=true かつ dispute_resolution IS NULL）が REVOKED になる。
@@ -265,7 +276,7 @@ class RecruitmentListingArchiveDisputeAutoRevokeIT extends AbstractMySqlIntegrat
 
     @Nested
     @DisplayName("2. 帰属 — 他の募集枠・他スコープを巻き添えにしない")
-    class Attribution {
+    class Attribution extends CommittedParentCleanup {
 
         /**
          * AC-5: teamB の募集枠に紐づく未解決異議は、teamA の募集枠を論理削除しても不変。
@@ -316,7 +327,7 @@ class RecruitmentListingArchiveDisputeAutoRevokeIT extends AbstractMySqlIntegrat
      */
     @Nested
     @DisplayName("3. POST /api/v1/recruitment/no-shows/{id}/dispute（archive 後の新規申立）")
-    class DisputeAfterArchive {
+    class DisputeAfterArchive extends CommittedParentCleanup {
 
         /**
          * 本 issue の根本原因そのものを実 DB で固定する。
@@ -552,15 +563,60 @@ class RecruitmentListingArchiveDisputeAutoRevokeIT extends AbstractMySqlIntegrat
     }
 
     private Long insertTeam(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('rcrt24-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        return committedLifecycleFixture().execute(status -> {
+            em.createNativeQuery(
+                            "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
+                                    + "created_at, updated_at) "
+                                    + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
+                                    + "CONCAT('rcrt24-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
+                    .setParameter("name", name)
+                    .executeUpdate();
+            Long id = ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
+                    .setParameter("name", name)
+                    .getSingleResult()).longValue();
+            String slug = (String) em.createNativeQuery("SELECT slug FROM teams WHERE id = :id")
+                    .setParameter("id", id).getSingleResult();
+            committedLifecycleTeams.put(id, slug);
+            return id;
+        });
     }
+    /** 親だけを独立commitし、利用者・募集・参加行は既存テストTXのrollbackに任せる。 */
+    private TransactionTemplate committedLifecycleFixture() {
+        TransactionTemplate template = new TransactionTemplate(lifecycleTransactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return template;
+    }
+
+    /** Nestedでも業務TXのrollback後にだけ、所有を確認した親を片付ける。 */
+    abstract class CommittedParentCleanup {
+        @AfterTransaction
+        void cleanParentsAfterNestedRollback() {
+            RecruitmentListingArchiveDisputeAutoRevokeIT.this.cleanCommittedLifecycleParents();
+        }
+    }
+
+    @AfterTransaction
+    void cleanCommittedLifecycleParents() {
+        committedLifecycleFixture().executeWithoutResult(status -> {
+            for (var entry : committedLifecycleTeams.entrySet()) {
+                long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).getSingleResult()).longValue();
+                assertThat(owned).as("この試験がcommitした親のIDとslugが一致する").isEqualTo(1L);
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", entry.getKey());
+                em.createNativeQuery("DELETE FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).executeUpdate();
+            }
+            for (var entry : committedLifecycleOrganizations.entrySet()) {
+                long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM organizations WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).getSingleResult()).longValue();
+                assertThat(owned).as("この試験がcommitした親のIDとslugが一致する").isEqualTo(1L);
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "ORGANIZATION", entry.getKey());
+                em.createNativeQuery("DELETE FROM organizations WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).executeUpdate();
+            }
+        });
+        committedLifecycleTeams.clear();
+        committedLifecycleOrganizations.clear();
+    }
+
 }

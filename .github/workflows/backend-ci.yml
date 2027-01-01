@@ -77,7 +77,7 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # detect: backend 変更有無の判定だけを行う軽量ジョブ
+  # detect: 変更判定・検査と後続ジョブ向け Gradle キャッシュの準備
   #
   # 全 PR・全 merge group で起動する（paths フィルタなし）。差分の取得は共通スクリプト
   # .github/scripts/detect-changed-files.sh に一本化している（CMP-261121-1114）:
@@ -310,9 +310,9 @@ jobs:
         if: steps.changes.outputs.backend_changed == 'true'
         uses: gradle/actions/setup-gradle@v4
         with:
-          # 書き込みは shard 0 だけに限る（CMP-261120-1042）。複数ジョブが同じ依存キャッシュへ使用範囲の違う状態を
-          # 書くと、部分集合の状態が他ジョブに復元されて jar 欠落（Could not find）が起きるため。
-          cache-read-only: true
+          # PR / merge_group の唯一の書き手。後続の検査・コンパイル後、ジョブ終了時に保存する。
+          # 手動実行は書き込まない。main は ER drift-check の push が書く。
+          cache-read-only: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
           # 未使用ファイルの削除（cache cleanup）を止める。cleanup が jar だけを削り、メタデータが残る状態を作るため。
           cache-cleanup: never
           gradle-home-cache-includes: |
@@ -578,24 +578,17 @@ jobs:
       # Gradle 公式の setup-gradle で依存・wrapper・Gradle ビルドキャッシュ本体
       # （~/.gradle/caches/build-cache-1）・configuration-cache を一括でキャッシュする。
       #
-      # 本 workflow は on: pull_request / merge_group（と手動実行）で起動し main への push では起動しないため、
-      # setup-gradle 既定の「default ブランチのみ書き込み」だとキャッシュが永久に
-      # 育たない。そのため PR ビルドでも書き込みを許可する。ただし書き込むのは shard 0 だけ
-      # （他ジョブ・他 shard は read-only）。使用範囲の違うジョブが同じ依存キャッシュへ書くと、
-      # 部分集合の状態が他ジョブに復元されて「Could not find xxx.jar」になる（CMP-261120-1042）。
-      # cache-cleanup: never も同じ理由（未使用 jar だけを削る cleanup を止める）。
-      # 復元直後に「Gradle 依存キャッシュの整合性検証」ステップで必要な構成を全て解決し、
-      # jar 欠落があれば modules-2 を破棄して再取得する（失敗ジョブが壊れた状態を保存する経路への保険）。
-      # 注意: merge_group の実行が読めるのは main とその列の ref のキャッシュだけで、backend-ci は main で走らない。
-      # そのため列の shard は、main の push で書く ER drift-check のキャッシュを restore-key で復元する
-      # （shard 0 の書き込みが他の PR・列に効くわけではない。CMP-261223-1751）。
-      # cache-encryption-key 等は使わず既定キーに任せる。
+      # detect が依存を検証し、build-logic の試験と verifyShardCoverage（コンパイルを含む）を
+      # 終えて post で保存したキャッシュを、needs: detect の各ジョブが復元できる。
+      # 移行期や再実行で同一ジョブの古いキャッシュがあればそちらが優先され、復元は保証されない。
+      # 各ジョブは依存を再検証し、コンパイル結果が無ければ通常どおり再コンパイルする。
+      # ref を越えて他の PR・列へは共有されない。main は ER drift-check の push が書く。
+      # cleanup は jar 欠落を防ぐため無効にし、キャッシュキーは setup-gradle の既定に任せる。
       - name: Set up Gradle（依存＋ビルドキャッシュ）
         uses: gradle/actions/setup-gradle@v4
         with:
-          # 書き込みは shard 0 だけに限る（CMP-261120-1042）。複数ジョブが同じ依存キャッシュへ使用範囲の違う状態を
-          # 書くと、部分集合の状態が他ジョブに復元されて jar 欠落（Could not find）が起きるため。
-          cache-read-only: ${{ matrix.shard != 0 }}
+          # detect を唯一の書き手とし、shard はすべて読み取り専用とする。
+          cache-read-only: true
           # 未使用ファイルの削除（cache cleanup）を止める。cleanup が jar だけを削り、メタデータが残る状態を作るため。
           cache-cleanup: never
           gradle-home-cache-includes: |
@@ -613,7 +606,7 @@ jobs:
 
       # Compile all source sets first so compilation errors surface quickly
       # before the slower test run starts.（各 shard で実行。ビルドキャッシュにより
-      # 2 つ目以降の shard はコンパイル結果を再利用してほぼ即時で通過する。）
+      # detect のコンパイル結果を再利用し、キャッシュに無ければ再コンパイルする。）
       - name: Compile
         run: ./gradlew compileJava compileTestJava --no-daemon --build-cache
 

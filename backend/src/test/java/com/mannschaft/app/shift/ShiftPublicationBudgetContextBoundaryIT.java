@@ -37,6 +37,12 @@ import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.test.context.transaction.BeforeTransaction;
+
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -82,6 +88,8 @@ class ShiftPublicationBudgetContextBoundaryIT extends AbstractMySqlIntegrationTe
     @Autowired private ApplicationEvents events;
     @PersistenceContext private EntityManager em;
 
+    @Autowired private PlatformTransactionManager lifecycleTransactionManager;
+    private String lifecycleTeamSlug;
     private Long teamId;
     private Long adminId;
     private Long ratedWorkerId;
@@ -93,10 +101,18 @@ class ShiftPublicationBudgetContextBoundaryIT extends AbstractMySqlIntegrationTe
         FeatureFlagTestSupport.clearFlagCaches(cacheManager);
     }
 
+    @BeforeTransaction
+    void createCommittedTeamBeforeTestTransaction() {
+        lifecycleTeamSlug = "t-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
+        TransactionTemplate parent = new TransactionTemplate(lifecycleTransactionManager);
+        parent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        teamId = parent.execute(status -> TeamOrgFixtureHelper.insertTeam(em, "1821境界チーム", lifecycleTeamSlug));
+    }
+
     private void fixture() {
         String nonce = UUID.randomUUID().toString().replace("-", "").substring(0, 20);
         Long orgId = TeamOrgFixtureHelper.insertOrganization(em, "1821境界組織", "o-" + nonce);
-        teamId = TeamOrgFixtureHelper.insertTeam(em, "1821境界チーム", "t-" + nonce);
+
         TeamOrgFixtureHelper.insertTeamOrgMembership(em, teamId, orgId, "ACTIVE",
                 LocalDateTime.of(2026, 7, 1, 12, 0));
         adminId = user("admin-" + nonce);
@@ -170,7 +186,7 @@ class ShiftPublicationBudgetContextBoundaryIT extends AbstractMySqlIntegrationTe
         flushClear();
 
         assertConflict(catchThrowable(() ->
-                scheduleService.transitionStatus(scheduleId, "PUBLISHED", adminId, context)));
+                scheduleService.transitionStatus(scheduleId, "PUBLISHED", adminId, context, teamId, 0L)));
         assertNotPublished();
 
         publishViaApiSucceeds();
@@ -186,7 +202,7 @@ class ShiftPublicationBudgetContextBoundaryIT extends AbstractMySqlIntegrationTe
         flushClear();
 
         assertConflict(catchThrowable(() ->
-                scheduleService.transitionStatus(scheduleId, "PUBLISHED", adminId, context)));
+                scheduleService.transitionStatus(scheduleId, "PUBLISHED", adminId, context, teamId, 0L)));
         assertNotPublished();
 
         publishViaApiSucceeds();
@@ -209,7 +225,7 @@ class ShiftPublicationBudgetContextBoundaryIT extends AbstractMySqlIntegrationTe
         flushClear();
 
         Throwable thrown = catchThrowable(() ->
-                scheduleService.transitionStatus(scheduleId, "PUBLISHED", adminId, context));
+                scheduleService.transitionStatus(scheduleId, "PUBLISHED", adminId, context, teamId, 0L));
 
         assertThat(thrown).isInstanceOf(ShiftHourlyRateMissingException.class);
         assertThat(((ShiftHourlyRateMissingException) thrown).getMissingHourlyRates())
@@ -237,4 +253,15 @@ class ShiftPublicationBudgetContextBoundaryIT extends AbstractMySqlIntegrationTe
                 .lastName("試練").firstName(label).displayName(label).status(UserEntity.UserStatus.ACTIVE)
                 .isSearchable(false).locale("ja").timezone("Asia/Tokyo").build()).getId();
     }
+    @AfterTransaction
+    void cleanupCommittedTeam() {
+        new TransactionTemplate(lifecycleTransactionManager).executeWithoutResult(status -> {
+            long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM teams WHERE id=:id AND slug=:slug")
+                    .setParameter("id", teamId).setParameter("slug", lifecycleTeamSlug).getSingleResult()).longValue();
+            assertThat(owned).as("この試験がcommitした親のIDとslug").isEqualTo(1L);
+            em.createNativeQuery("DELETE FROM teams WHERE id=:id AND slug=:slug")
+                    .setParameter("id", teamId).setParameter("slug", lifecycleTeamSlug).executeUpdate();
+        });
+    }
+
 }

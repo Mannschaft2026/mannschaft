@@ -43,9 +43,10 @@ export function useDisclosureApi(organizationId: number) {
     return res.data
   }
 
-  /** 単一テンプレートを取得。 */
+  /** 単一テンプレートを取得（organizationId は BE の必須パラメータ）。 */
   async function getTemplate(templateId: number): Promise<DisclosureFormTemplate> {
-    const res = await api<{ data: DisclosureFormTemplate }>(`${templateBase}/${templateId}`)
+    const query = new URLSearchParams({ organizationId: String(organizationId) })
+    const res = await api<{ data: DisclosureFormTemplate }>(`${templateBase}/${templateId}?${query.toString()}`)
     return res.data
   }
 

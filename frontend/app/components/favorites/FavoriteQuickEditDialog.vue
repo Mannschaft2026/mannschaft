@@ -118,7 +118,7 @@ async function saveByType(item: UserFavoriteItem) {
     }
     case 'VILLAGE':
       // F17.1 未実装。設計書 §5.3 B案。
-      throw new Error('VILLAGE 編集は F17.1 実装後に対応')
+      throw new Error(t('personal_pages.favorite_edit.village_unsupported'))
     case 'KB_PAGE':
       // KB_PAGE は watch 内で navigateTo 済み。ここに到達することはない。
       return
@@ -155,7 +155,7 @@ function close() {
       <template v-if="modelValue?.entityType === 'TEAM'">
         <label class="mb-3 block">
           <span class="mb-1 block text-sm font-medium"
-            >名前 <span class="text-red-500">*</span></span
+            >{{ t('entity_create.name') }} <span class="text-red-500">*</span></span
           >
           <input
             v-model="formName"
@@ -166,7 +166,7 @@ function close() {
           />
         </label>
         <label class="mb-3 block">
-          <span class="mb-1 block text-sm font-medium">説明</span>
+          <span class="mb-1 block text-sm font-medium">{{ t('entity_create.description') }}</span>
           <textarea
             :value="modelValue.entity.description ?? ''"
             readonly
@@ -175,7 +175,7 @@ function close() {
           />
         </label>
         <label class="mb-3 block">
-          <span class="mb-1 block text-sm font-medium">アイコンURL</span>
+          <span class="mb-1 block text-sm font-medium">{{ t('personal_pages.favorite_edit.icon_url') }}</span>
           <input
             :value="modelValue.entity.iconUrl ?? ''"
             readonly
@@ -189,7 +189,7 @@ function close() {
       <template v-else-if="modelValue?.entityType === 'ORGANIZATION'">
         <label class="mb-3 block">
           <span class="mb-1 block text-sm font-medium"
-            >名前 <span class="text-red-500">*</span></span
+            >{{ t('entity_create.name') }} <span class="text-red-500">*</span></span
           >
           <input
             v-model="formName"
@@ -200,7 +200,7 @@ function close() {
           />
         </label>
         <label class="mb-3 block">
-          <span class="mb-1 block text-sm font-medium">説明</span>
+          <span class="mb-1 block text-sm font-medium">{{ t('entity_create.description') }}</span>
           <textarea
             :value="modelValue.entity.description ?? ''"
             readonly
@@ -214,7 +214,7 @@ function close() {
       <template v-else-if="modelValue?.entityType === 'BLOG_AUTHOR'">
         <label class="mb-3 block">
           <span class="mb-1 block text-sm font-medium"
-            >表示名 <span class="text-red-500">*</span></span
+            >{{ t('settings.profile.display_name') }} <span class="text-red-500">*</span></span
           >
           <input
             v-model="formDisplayName"
@@ -224,7 +224,7 @@ function close() {
           />
         </label>
         <label class="mb-3 block">
-          <span class="mb-1 block text-sm font-medium">自己紹介</span>
+          <span class="mb-1 block text-sm font-medium">{{ t('settings.social_profile.bio_label') }}</span>
           <textarea
             v-model="formBio"
             class="w-full rounded border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-700"
@@ -236,7 +236,7 @@ function close() {
       <!-- VILLAGE スタブ（F17.1 待ち） -->
       <template v-else-if="modelValue?.entityType === 'VILLAGE'">
         <p class="mb-4 text-sm text-gray-600 dark:text-gray-300">
-          村機能（F17.1）の実装が完了するまでお待ちください。
+          {{ t('personal_pages.favorite_edit.village_wait') }}
         </p>
       </template>
 

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { SCOPE_FRAME_ROLE_RELOAD } from '~/composables/scopeFrameRole'
+
 const route = useRoute()
 const showSidebar = ref(false)
 
@@ -10,12 +12,9 @@ const orgId = computed(() => {
 })
 
 const scopeId = computed(() => orgId.value ?? '')
-const { roleName, loadPermissions } = useRoleAccess('organization', scopeId)
-const canShowSidebar = computed(() =>
-  roleName.value !== null
-  && roleName.value !== 'SUPPORTER'
-  && roleName.value !== 'GUEST',
-)
+const { roleName, roleLoadFailed, roleLoadError, loadPermissions } = useRoleAccess('organization', scopeId)
+provide(SCOPE_FRAME_ROLE_RELOAD, loadPermissions)
+const canShowSidebar = computed(() => canOpenScopeSidebar(roleName.value))
 
 onMounted(() => {
   void loadPermissions()
@@ -42,7 +41,7 @@ watch(() => route.path, () => {
       <!-- 全画面用 Drawer サイドバー（固定 <aside> 撤去・ScopePageShell と同一パターン） -->
       <Drawer v-if="canShowSidebar" v-model:visible="showSidebar" position="left" class="!w-72">
         <template #header>
-          <span class="font-semibold">メニュー</span>
+          <span class="font-semibold">{{ $t('common.menu') }}</span>
         </template>
         <OrganizationSidebar v-if="orgId" :org-id="orgId" />
       </Drawer>
@@ -53,6 +52,7 @@ watch(() => route.path, () => {
         <div v-if="canShowSidebar" class="px-4 pt-3">
           <Button
             icon="pi pi-bars"
+            class="min-h-11 min-w-11"
             text
             size="small"
             :aria-label="$t('common.openNavigation')"
@@ -60,6 +60,7 @@ watch(() => route.path, () => {
             @click="showSidebar = true"
           />
         </div>
+        <ScopeMenuLoadError :failed="roleLoadFailed" :error="roleLoadError" @retry="loadPermissions" />
         <slot />
       </div>
     </div>

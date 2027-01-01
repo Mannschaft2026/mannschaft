@@ -1,5 +1,8 @@
 package com.mannschaft.app.chat.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import org.springframework.beans.factory.annotation.Autowired;
+
 import com.mannschaft.app.auth.DmReceiveFrom;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
@@ -42,6 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -57,6 +61,10 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ChatChannelService {
+
+    /** D-3/D-5の凍結キーに含まれる既存コンストラクタ署名を維持する（TeamServiceと同じ限定注入）。 */
+    @Autowired
+    private ScopeLifecycleLockService scopeLifecycleLockService;
 
     private final ChatChannelRepository channelRepository;
     private final ChatChannelMemberRepository memberRepository;
@@ -250,14 +258,11 @@ public class ChatChannelService {
      */
     // TODO: chatドメインがauthドメイン（UserRepository）・userドメイン（UserBlockRepository）・roleドメイン（UserRoleRepository）・dashboardドメイン（ChatContactFolderItemRepository）をまたいでいる。将来はそれぞれのQueryService/Eventで分離予定。Phase1-E: 2026-05-09
     @Transactional
-    public ChannelResponse createChannel(CreateChannelRequest request, Long createdBy) {
+    ChannelResponse createChannel(CreateChannelRequest request, Long createdBy) {
         ChannelType channelType = EnumInputParser.parse(ChannelType.class, request.getChannelType(), "channelType");
         boolean isPrivate = Boolean.TRUE.equals(request.getIsPrivate());
 
-        // チーム/組織チャンネルは当該スコープの内部資産である。作成者がそのスコープに属することを保証する
-        //（非公開チャンネルはスコープの ADMIN 以上に限定する）。
-        channelAccessGuard.requireChannelCreationScope(
-                channelType, request.getTeamId(), request.getOrganizationId(), isPrivate, createdBy);
+        // 作成者の認可と親スコープの共通ロックは ChatChannelFacade の呼出経路で済ませる。
 
         // CMP-261124-0159: 在籍で作成を認める種別（公開・自己参加型のスコープ連動チャンネル）は、作成者も指定メンバーと同じ集合で
         // 在籍行をロックして再確認する（作成者を集合に入れ、除外対象の作成者を null にして渡す）
@@ -372,8 +377,19 @@ public class ChatChannelService {
      * @return 更新されたチャンネルレスポンス
      */
     @Transactional
-    public ChannelResponse updateChannel(Long channelId, UpdateChannelRequest request, Long userId) {
+    public ChannelResponse updateChannel(Long channelId, UpdateChannelRequest request, Long userId,
+            ChatChannelMutationScope expectedScope, long expectedGeneration) {
+        if (!expectedScope.hasValidParent()) {
+            throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
+        }
+        if (expectedScope.lifecycleKind() != null) {
+            scopeLifecycleLockService.lockAndCheckGeneration(expectedScope.lifecycleKind(), expectedScope.lifecycleId(),
+                    expectedGeneration, ChatErrorCode.CHANNEL_NOT_FOUND);
+        }
         ChatChannelEntity channel = findChannelOrThrow(channelId);
+        if (!expectedScope.matches(channel)) {
+            throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
+        }
         validateNotArchived(channel);
         boolean iconChanged = request.getIconKey() != null && !request.getIconKey().equals(channel.getIconKey());
 
@@ -409,11 +425,18 @@ public class ChatChannelService {
             chatAttachmentService.releaseChannelIcon(channel, channel.getIconKey());
             domainEventPublisher.publish(new S3ObjectDeleteEvent(channel.getIconKey()));
         }
-        for (ChatMessageEntity message : messageRepository.findByChannelIdOrderByCreatedAtAscIdAsc(channelId)) {
-            for (ChatMessageAttachmentEntity attachment : attachmentRepository.findByMessageId(message.getId())) {
-                chatAttachmentService.releaseMessageAttachment(attachment);
-                if (attachment.getFileKey() != null && !attachment.getFileKey().isBlank()) {
-                    domainEventPublisher.publish(new S3ObjectDeleteEvent(attachment.getFileKey()));
+        List<ChatMessageEntity> messages = messageRepository.findByChannelIdOrderByCreatedAtAscIdAsc(channelId);
+        if (!messages.isEmpty()) {
+            List<Long> messageIds = messages.stream().map(ChatMessageEntity::getId).toList();
+            Map<Long, List<ChatMessageAttachmentEntity>> attachmentsByMessage =
+                    attachmentRepository.findByMessageIdInOrderByIdAsc(messageIds).stream()
+                            .collect(Collectors.groupingBy(ChatMessageAttachmentEntity::getMessageId));
+            for (ChatMessageEntity message : messages) {
+                for (ChatMessageAttachmentEntity attachment : attachmentsByMessage.getOrDefault(message.getId(), List.of())) {
+                    chatAttachmentService.releaseMessageAttachment(attachment);
+                    if (attachment.getFileKey() != null && !attachment.getFileKey().isBlank()) {
+                        domainEventPublisher.publish(new S3ObjectDeleteEvent(attachment.getFileKey()));
+                    }
                 }
             }
         }
@@ -614,17 +637,17 @@ public class ChatChannelService {
         if (request.isShareHistory()) {
             List<ChatMessageEntity> history =
                     messageRepository.findByChannelIdOrderByCreatedAtAscIdAsc(channelId);
-            for (ChatMessageEntity original : history) {
-                if (original.getParentId() != null) {
-                    // スレッド返信はスキップ
-                    continue;
-                }
-                messageRepository.save(ChatMessageEntity.builder()
-                        .channelId(savedZimmer.getId())
-                        .senderId(original.getSenderId())
-                        .body(original.getBody())
-                        .forwardedFromId(original.getId())
-                        .build());
+            List<ChatMessageEntity> copies = history.stream()
+                    .filter(original -> original.getParentId() == null)
+                    .<ChatMessageEntity>map(original -> ChatMessageEntity.builder()
+                            .channelId(savedZimmer.getId())
+                            .senderId(original.getSenderId())
+                            .body(original.getBody())
+                            .forwardedFromId(original.getId())
+                            .build())
+                    .toList();
+            if (!copies.isEmpty()) {
+                messageRepository.saveAll(copies);
             }
         }
 
@@ -692,8 +715,12 @@ public class ChatChannelService {
      * @return チャンネルエンティティ
      */
     public ChatChannelEntity findChannelOrThrow(Long channelId) {
-        return channelRepository.findById(channelId)
+        return findChannel(channelId)
                 .orElseThrow(() -> new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND));
+    }
+
+    Optional<ChatChannelEntity> findChannel(Long channelId) {
+        return channelRepository.findById(channelId);
     }
 
     private void validateNotArchived(ChatChannelEntity channel) {

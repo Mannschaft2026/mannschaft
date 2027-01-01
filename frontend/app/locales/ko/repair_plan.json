@@ -18,7 +18,10 @@
       "year_to": "종료 연도",
       "no_data": "수선 계획 데이터가 없습니다",
       "total": "합계",
-      "cpi_note": "CPI: 2024년=100, 국토교통성 R5 가이드라인 1.5%/년"
+      "cpi_note": "CPI: 2024년=100, 국토교통성 R5 가이드라인 1.5%/년",
+      "layer_toggle_label": "수선비 표시:",
+      "amount_axis": "수선비(엔)",
+      "coming_soon": "(준비 중)"
     },
     "category": {
       "EXTERIOR": "외벽・도장",

@@ -85,7 +85,7 @@ class RequestLoggingFilterRouteTemplateTest {
     @ValueSource(strings = {
             "/api/v1/cmp1457-no-such-route/" + PLAINTEXT,
             "/ical/" + PLAINTEXT + ".ics",
-            "/incoming/" + PLAINTEXT,
+            "/api/v1/webhooks/incoming/" + PLAINTEXT,
             "/api/v1/invite/" + PLAINTEXT + "/cmp1457-no-such-child",
     })
     @DisplayName("テンプレート無し（404 等）: path に生のセグメント値を残さない")

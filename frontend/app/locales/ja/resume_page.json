@@ -1,0 +1,7 @@
+{
+  "resumePage": {
+    "label_with_type": "{label}（{type}）",
+    "optional": "（省略可）",
+    "profile_title": "氏名・生年月日・性別"
+  }
+}

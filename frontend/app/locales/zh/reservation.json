@@ -78,6 +78,7 @@
       "unauthenticated": "需要登录"
     },
     "dialog": {
+      "duplicate_period_warning": "同一时段的停业通知已发送。再次发送会再次通知收件人。",
       "title": "确认发送",
       "confirm_message": "是否以以下内容批量发送？",
       "cancel_warning": "※ 受影响的预约将被取消",
@@ -86,6 +87,7 @@
       "label_reason": "休业原因"
     },
     "error": {
+      "duplicate_check_failed": "无法查询已发送的停业通知。请稍后重试。",
       "time_range_required": "请选择开始和结束时间",
       "time_range_order": "开始时间必须早于结束时间",
       "period_required": "请选择期间",

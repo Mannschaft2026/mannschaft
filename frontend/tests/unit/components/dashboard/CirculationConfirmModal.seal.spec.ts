@@ -10,6 +10,12 @@ import { defineComponent } from 'vue'
  *       一覧の取得に失敗したら押印は不可、スキップは可
  * P2-6  確認モーダルは先頭の印鑑で押印する（選択 UI は足さない）
  */
+const loadMocks = vi.hoisted(() => ({
+  getScopedCirculation: vi.fn().mockResolvedValue({ data: { id: 100, title: '回覧テスト', body: '本文', status: 'ACTIVE' } }),
+  getAttachments: vi.fn().mockResolvedValue({ data: [] }),
+  getRecipients: vi.fn().mockResolvedValue({ data: [{ id: 1, userId: 42, status: 'PENDING' }] }),
+}))
+
 const mockGetSeals = vi.fn()
 vi.mock('~/composables/useSealApi', () => ({
   useSealApi: () => ({ getSeals: mockGetSeals }),
@@ -17,7 +23,7 @@ vi.mock('~/composables/useSealApi', () => ({
 
 const mockStamp = vi.fn()
 vi.mock('~/composables/useCirculationApi', () => ({
-  useCirculationApi: () => ({ skipStamp: vi.fn(), stampDocument: mockStamp }),
+  useCirculationApi: () => ({ ...loadMocks, skipStamp: vi.fn(), stampDocument: mockStamp }),
 }))
 
 vi.mock('~/composables/useNotification', () => ({

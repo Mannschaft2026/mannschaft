@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261125-0126",
+  "scope": "app",
+  "implementation": {
+    "pr": 4855,
+    "sha": "e11e949a7e4d186e989f0bd686ee87c71a10c716"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "app.vue の共通 Toast の閉じるボタンが 390px・1280px の両幅で 44x44px 以上になり、トーストの枠からはみ出さないこと。回帰テストで class を固定すること",
+      "tests": [
+        {
+          "name": "toastPassThrough",
+          "evidence": "frontend/tests/unit/utils/toastPassThrough.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 45439252709
+    },
+    {
+      "runId": 45439252676
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-0126-exploratory.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-0126-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-0126-exploratory.md"
+    }
+  },
+  "regressions": []
+}

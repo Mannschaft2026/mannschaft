@@ -108,7 +108,7 @@ class DisclosureCirculationServiceTest {
     }
 
     @Test
-    @DisplayName("startCirculation: 他組織の出力履歴に対しては DISCLOSURE_002（IDOR ガード）")
+    @DisplayName("startCirculation: 他組織の出力履歴に対しては DISCLOSURE_001（IDOR ガード）")
     void startCirculation_idorRejected() throws Exception {
         // export は scopeId=999、URL の scopeId=100
         DisclosureExportEntity export = export(999L, null);
@@ -120,7 +120,7 @@ class DisclosureCirculationServiceTest {
         assertThatThrownBy(() -> service.startCirculation(100L, 7L, 200L, req))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
 
         verify(circulationService, never()).createDocument(any(), anyLong(), anyLong(), any());
     }

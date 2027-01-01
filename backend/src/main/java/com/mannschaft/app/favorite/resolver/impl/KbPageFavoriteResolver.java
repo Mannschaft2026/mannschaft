@@ -1,13 +1,13 @@
 package com.mannschaft.app.favorite.resolver.impl;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.favorite.FavoriteEntityType;
 import com.mannschaft.app.favorite.dto.FavoriteEntityMetaDto;
 import com.mannschaft.app.favorite.dto.FavoriteEntityStatus;
 import com.mannschaft.app.favorite.resolver.FavoriteEntityResolver;
-import com.mannschaft.app.knowledgebase.PageAccessLevel;
-import com.mannschaft.app.knowledgebase.entity.KbPageEntity;
-import com.mannschaft.app.knowledgebase.repository.KbPageRepository;
+import com.mannschaft.app.knowledgebase.dto.KbPageReference;
+import com.mannschaft.app.knowledgebase.service.KbPageReferenceService;
+import com.mannschaft.app.organization.service.OrganizationService;
+import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -20,15 +20,21 @@ import java.util.stream.Collectors;
 /**
  * ナレッジベースページお気に入りのResolver実装。
  *
- * <p>KbPageRepositoryでバッチ取得し、アクセス権の有無も判定する。
- * 非メンバー（getRoleName = null）のページはUNAVAILABLEとして返す。</p>
+ * <p>閲覧できるかの判定（組織・チームの在籍、公開状態、アクセスレベル）はナレッジベース側の
+ * {@link KbPageReferenceService} に委ね、返ってこなかったページは題名を出さず UNAVAILABLE にする。</p>
+ *
+ * <p>リンク先はチーム・組織の slug で組み立てる（画面も API も数値 ID を受け付けない）。slug は公開 Service から
+ * スコープの種類ごとに一括取得し、引けなかったページも UNAVAILABLE にする。</p>
  */
 @Component
 @RequiredArgsConstructor
 public class KbPageFavoriteResolver implements FavoriteEntityResolver {
 
-    private final KbPageRepository kbPageRepository;
-    private final AccessControlService accessControlService;
+    private static final String ORGANIZATION = "ORGANIZATION";
+
+    private final KbPageReferenceService kbPageReferenceService;
+    private final TeamService teamService;
+    private final OrganizationService organizationService;
 
     @Override
     public FavoriteEntityType entityType() {
@@ -48,58 +54,36 @@ public class KbPageFavoriteResolver implements FavoriteEntityResolver {
             }
         }
 
-        if (!idMapping.isEmpty()) {
-            // @SQLRestrictionにより論理削除済みページは自動除外される
-            List<KbPageEntity> pages = kbPageRepository.findAllById(idMapping.keySet());
-            Set<Long> foundIds = pages.stream().map(KbPageEntity::getId).collect(Collectors.toSet());
+        List<KbPageReference> pages = kbPageReferenceService.findVisible(idMapping.keySet(), currentUserId);
+        Map<Boolean, Set<Long>> scopeIds = pages.stream().collect(Collectors.partitioningBy(
+                page -> ORGANIZATION.equals(page.scopeType()),
+                Collectors.mapping(KbPageReference::scopeId, Collectors.toSet())));
+        Map<Long, String> teamSlugs = scopeIds.get(false).isEmpty()
+                ? Map.of() : teamService.getSlugsByIds(scopeIds.get(false));
+        Map<Long, String> organizationSlugs = scopeIds.get(true).isEmpty()
+                ? Map.of() : organizationService.getSlugsByIds(scopeIds.get(true));
 
-            for (KbPageEntity page : pages) {
-                String entityId = idMapping.get(page.getId());
-                Long scopeId = page.getScopeId();
-
-                // チームメンバーでない場合はUNAVAILABLE（アクセス権なし）
-                String roleName = accessControlService.getRoleName(currentUserId, scopeId, "TEAM");
-                if (roleName == null) {
-                    result.put(entityId, FavoriteEntityMetaDto.unavailable(entityId, FavoriteEntityType.KB_PAGE));
-                    continue;
-                }
-
-                boolean canEdit = resolveCanEdit(page.getAccessLevel(), roleName);
-                String pageUrl = "/teams/" + scopeId + "/knowledge-base/" + page.getSlug();
-
-                result.put(entityId, new FavoriteEntityMetaDto(
-                        entityId,
-                        FavoriteEntityType.KB_PAGE,
-                        page.getTitle(),
-                        null,  // KBページはアイコンなし
-                        pageUrl,
-                        canEdit,
-                        FavoriteEntityStatus.AVAILABLE
-                ));
+        for (KbPageReference page : pages) {
+            String entityId = idMapping.get(page.id());
+            boolean organization = ORGANIZATION.equals(page.scopeType());
+            String slug = (organization ? organizationSlugs : teamSlugs).get(page.scopeId());
+            if (slug == null) {
+                continue;
             }
-
-            // 存在しないID（論理削除済み含む）はUNAVAILABLE
-            for (Map.Entry<Long, String> entry : idMapping.entrySet()) {
-                if (!foundIds.contains(entry.getKey()) && !result.containsKey(entry.getValue())) {
-                    result.put(entry.getValue(), FavoriteEntityMetaDto.unavailable(entry.getValue(), FavoriteEntityType.KB_PAGE));
-                }
-            }
+            result.put(entityId, new FavoriteEntityMetaDto(
+                    entityId,
+                    FavoriteEntityType.KB_PAGE,
+                    page.title(),
+                    null,  // KBページはアイコンなし
+                    (organization ? "/organizations/" : "/teams/") + slug + "/kb?page=" + page.id(),
+                    page.canEdit(),
+                    FavoriteEntityStatus.AVAILABLE
+            ));
         }
+        // 不在・論理削除済み・閲覧できないページ・slug が引けないページは区別せず UNAVAILABLE
+        idMapping.values().forEach(entityId -> result.putIfAbsent(
+                entityId, FavoriteEntityMetaDto.unavailable(entityId, FavoriteEntityType.KB_PAGE)));
 
         return result;
-    }
-
-    /**
-     * ページのアクセスレベルとユーザーのロール名から編集可否を判定する。
-     */
-    private boolean resolveCanEdit(PageAccessLevel accessLevel, String roleName) {
-        return switch (accessLevel) {
-            // 全メンバーが編集可
-            case ALL_MEMBERS -> true;
-            // ADMIN/DEPUTY_ADMINのみ編集可
-            case ADMIN_ONLY -> Set.of("ADMIN", "DEPUTY_ADMIN").contains(roleName);
-            // カスタム設定時は保守的にADMIN/DEPUTY_ADMINのみ編集可（詳細権限はF02.9以降で拡張）
-            case CUSTOM -> Set.of("ADMIN", "DEPUTY_ADMIN").contains(roleName);
-        };
     }
 }

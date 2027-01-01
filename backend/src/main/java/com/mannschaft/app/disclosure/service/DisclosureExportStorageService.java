@@ -11,6 +11,7 @@ import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
 import com.mannschaft.app.filesharing.repository.SharedFileRepository;
 import com.mannschaft.app.filesharing.repository.SharedFileVersionRepository;
 import com.mannschaft.app.filesharing.repository.SharedFolderRepository;
+import com.mannschaft.app.filesharing.service.AdminOnlySharedFileFactory;
 import com.mannschaft.app.organization.entity.OrganizationEntity;
 import com.mannschaft.app.resident.entity.DwellingUnitEntity;
 import lombok.RequiredArgsConstructor;
@@ -72,15 +73,10 @@ public class DisclosureExportStorageService {
         }
 
         SharedFolderEntity folder = ensureExportFolder(scopeId);
-        SharedFileEntity sharedFile = SharedFileEntity.builder()
-                .folderId(folder.getId())
-                .name(fileName)
-                .fileKey(fileKey)
-                .fileSize((long) payload.length)
-                .contentType(contentType)
-                .description("F09.14 重説書出力 (draftId=" + draftId + ")")
-                .createdBy(userId)
-                .build();
+        // 会員・サポーターに共有フォルダ・横断検索で見せない（最低可視ロールはファイルに付く。CMP-261226-1810）
+        SharedFileEntity sharedFile = AdminOnlySharedFileFactory.create(
+                folder.getId(), fileName, fileKey, payload.length, contentType,
+                "F09.14 重説書出力 (draftId=" + draftId + ")", userId);
         SharedFileEntity savedFile = sharedFileRepository.save(sharedFile);
 
         SharedFileVersionEntity version = SharedFileVersionEntity.builder()

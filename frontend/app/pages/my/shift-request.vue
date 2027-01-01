@@ -128,6 +128,8 @@ interface ShiftRequestDraft extends ShiftRequestDraftState {
   scheduleId: number
   slots: ShiftSlotResponse[]
   existingRequests: ShiftRequestResponse[]
+  /** touched にはメモだけの変更も含む。新規提出が競合したときは明示的に選んだ希望だけを残す。 */
+  preferenceEdits: Set<number>
   defaultProfiles: AvailabilityDefaultResponse[]
   baseline: string
 }
@@ -314,6 +316,7 @@ async function syncFromRoute() {
         scheduleId: schedule.id,
         slots: fetchedSlots,
         existingRequests,
+        preferenceEdits: new Set<number>(),
         defaultProfiles,
         ...state,
         baseline: serializeShiftRequestDraftState(fetchedSlots, state),
@@ -395,6 +398,7 @@ function setPreference(slotId: number, pref: ShiftPreference) {
   const draft = activeDraft.value
   if (!draft) return
   draft.preferences.set(slotId, pref)
+  draft.preferenceEdits.add(slotId)
   draft.touched.add(slotId)
 }
 
@@ -418,8 +422,7 @@ function applyBulk(payload: {
       || (payload.target === 'weekday' && !isWeekend)
       || (payload.target === 'weekend' && isWeekend)
     if (!applies) continue
-    draft.preferences.set(slot.id, payload.preference)
-    draft.touched.add(slot.id)
+    setPreference(slot.id, payload.preference)
   }
 }
 
@@ -552,7 +555,22 @@ async function submitAll() {
     try {
       const latest = await listMyRequests()
       if (drafts.get(key) !== draft || currentUserId.value !== draft.userId) return
+      // 比較基準だけを更新すると、別端末で変わった未編集の値を再試行で上書きしてしまう。
+      // 希望とメモを別々に照合し、失敗分や送信中に編集した項目は手元の入力を残す。
+      const previousBySlot = new Map(draft.existingRequests.map((r) => [r.slotId, r]))
       draft.existingRequests = latest.filter((r) => r.scheduleId === draft.scheduleId)
+      for (const { slotId, preference, note } of draft.existingRequests) {
+        if (slotId === null) continue
+        const previous = previousBySlot.get(slotId)
+        const preferenceEdited = previous
+          ? draft.preferences.get(slotId) !== previous.preference
+          : draft.preferenceEdits.has(slotId)
+        if (!preferenceEdited) draft.preferences.set(slotId, preference)
+        if ((draft.notes.get(slotId) ?? '') === (previous?.note ?? '')) {
+          if (note) draft.notes.set(slotId, note)
+          else draft.notes.delete(slotId)
+        }
+      }
     } catch {
       // 失敗の通知は下で出す。照合は送信の応答で得た結果だけで行う（応答の無かった分は次の送信で再送する）
     }

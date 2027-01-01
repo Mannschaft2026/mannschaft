@@ -32,15 +32,17 @@ const mocks = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
   handleApiError: vi.fn(),
+  open: false,
 }))
 vi.mock('~/composables/useTeamApi', () => ({ useTeamApi: () => ({ getVisibilityChangePreview: mocks.preview, updateTeam: mocks.updateTeam }) }))
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ success: mocks.success, error: mocks.error }) }))
 vi.mock('~/composables/useErrorHandler', () => ({ useErrorHandler: () => ({ handleApiError: mocks.handleApiError }) }))
 vi.mock('~/composables/useMatchingApi', () => ({ useMatchingApi: () => ({ getPrefectures: vi.fn().mockResolvedValue({ data: [] }), getCities: vi.fn() }) }))
-// CMP-261010-1127: 基本情報がサポーター受け入れのスイッチのためにゲート（useExtendedScopeOpen）を読む。この spec の対象外なので閉鎖で固定する
+// CMP-261010-1127: 基本情報がサポーター受け入れのスイッチのためにゲート（useExtendedScopeOpen）を読む。既定は閉鎖で、
+// 範囲外（ファイル共有・サイネージ）の注意書きの出し分け（陣 A4-7 T12）だけ mocks.open で切り替える
 vi.mock('~/composables/useRouteAvailability', async () => {
   const { computed } = await import('vue')
-  return { useExtendedScopeOpen: () => computed(() => false) }
+  return { useExtendedScopeOpen: () => computed(() => mocks.open) }
 })
 vi.stubGlobal('useTeamApi', () => ({ getVisibilityChangePreview: mocks.preview, updateTeam: mocks.updateTeam }))
 vi.stubGlobal('useNotification', () => ({ success: mocks.success, error: mocks.error }))
@@ -205,13 +207,36 @@ describe('問い合わせ対象の固定と注意書き（検分指摘）', () =
     expect(mocks.updateTeam).not.toHaveBeenCalled()
   })
 
-  it('確認ダイアログには人数にかかわらず共有リンク・サイネージのトークン無効化の注意書きを出す', async () => {
+  it('開放中の確認ダイアログには人数にかかわらず共有リンク・サイネージのトークン無効化の注意書きを出す', async () => {
+    mocks.open = true
+    try {
+      mocks.preview.mockResolvedValue(previewOf({ supportersToRemove: 0, guestsToRemove: 0, pendingApplicationsToReject: 0, supporterInviteTokensToRevoke: 0 }))
+      const wrapper = await mountInfo()
+      await choose(wrapper, 'MEMBERS_AND_ABOVE')
+      await wrapper.find('[data-testid="team-visibility-save"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="team-visibility-confirm-tokens-notice"]').text()).toBe(t('team_visibility.confirmMembersOnly.tokensNotice'))
+    } finally {
+      mocks.open = false
+    }
+  })
+
+  // 陣 A4-7 T12（CMP-261217-2355）: 注意書きは範囲外（ファイル共有・サイネージ）だけの説明なので、閉鎖中・未取得・取得失敗
+  // （useExtendedScopeOpen が false）では出さない。確認ダイアログ自体と人数の文は従来どおり出す。
+  it.each(['ja', 'en'] as const)('%s: 閉鎖中の確認ダイアログには範囲外のトークン無効化の注意書きを出さない', async (locale) => {
     mocks.preview.mockResolvedValue(previewOf({ supportersToRemove: 0, guestsToRemove: 0, pendingApplicationsToReject: 0, supporterInviteTokensToRevoke: 0 }))
-    const wrapper = await mountInfo()
+    const wrapper = await mountInfo({}, locale)
     await choose(wrapper, 'MEMBERS_AND_ABOVE')
     await wrapper.find('[data-testid="team-visibility-save"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-testid="team-visibility-confirm-tokens-notice"]').text()).toBe(t('team_visibility.confirmMembersOnly.tokensNotice'))
+    const dialog = wrapper.find('[data-testid="team-visibility-confirm-dialog"]')
+    expect(dialog.exists()).toBe(true)
+    expect(wrapper.find('[data-testid="team-visibility-confirm-counts"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="team-visibility-confirm-tokens-notice"]').exists()).toBe(false)
+    if (locale === 'ja') {
+      expect(dialog.text()).not.toContain('ファイル共有')
+      expect(dialog.text()).not.toContain('サイネージ')
+    }
   })
 
   it.each(['ja', 'en', 'zh', 'ko', 'es', 'de'] as const)('%s に注意書きの訳がある', (locale) => {

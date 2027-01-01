@@ -11,6 +11,8 @@ import EmergencyClosureForm from '~/components/reservation/EmergencyClosureForm.
  *
  * useApi を BE の実際の応答形でモックし、composable（useEmergencyClosureApi）を含めた経路で検証する。
  */
+mockNuxtImport('useReservationPermission', () => () => ({ canManageReservation: computed(() => true), loadPermissions: vi.fn() }))
+
 const mockApi = vi.fn()
 mockNuxtImport('useApi', () => () => mockApi)
 
@@ -41,6 +43,10 @@ const closureResponse = {
 
 interface FormVm {
   confirmSend: () => Promise<void>
+  openConfirm: () => Promise<void>
+  reason: string
+  subject: string
+  messageBody: string
   sendResult: number | null
 }
 
@@ -63,6 +69,10 @@ describe('EmergencyClosureForm 一括送信の件数表示', () => {
     const wrapper = await mountSuspended(EmergencyClosureForm, { props: { teamId: 'team-slug' } })
     const vm = wrapper.vm as unknown as FormVm
 
+    vm.reason = '設備点検'
+    vm.subject = '件名'
+    vm.messageBody = '本文'
+    await vm.openConfirm()
     await vm.confirmSend()
     await wrapper.vm.$nextTick()
 

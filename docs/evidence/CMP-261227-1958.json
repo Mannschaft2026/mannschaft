@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261227-1958",
+  "scope": "app",
+  "implementation": {
+    "pr": 6543,
+    "sha": "1d1f99e0f7569d04a80401d2d50f62b3e27c9ee5"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "360px・390px で、一覧から選ぶ・読む・送信ボタンで送る・一覧へ戻る、が画面からでき、ページの横はみ出しが無い",
+      "tests": [
+        {
+          "name": "チャンネルを選ぶと一覧が消えて会話だけになり、会話欄へ権限と組織が渡る",
+          "evidence": "frontend/tests/unit/pages/chat/orgChatMobileLayout.spec.ts"
+        },
+        {
+          "name": "戻るボタンを押すと一覧へ戻る",
+          "evidence": "frontend/tests/unit/pages/chat/orgChatMobileLayout.spec.ts"
+        },
+        {
+          "name": "ADMIN: 一覧 → 会話を読んで送信 → 一覧へ戻る → もう一度開く",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-1958-org-chat-mobile.real.spec.ts"
+        },
+        {
+          "name": "ADMIN: 途中で折り返せない長い URL の投稿があっても、入力欄と送信ボタンが見える",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-1958-org-chat-mobile.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "768px 以上は2列のまま変わらない",
+      "tests": [
+        {
+          "name": "一覧は w-64 固定で、未選択なら案内を出す",
+          "evidence": "frontend/tests/unit/pages/chat/orgChatMobileLayout.spec.ts"
+        },
+        {
+          "name": "選んでも一覧と会話が同時に出て、戻るボタンは出ない",
+          "evidence": "frontend/tests/unit/pages/chat/orgChatMobileLayout.spec.ts"
+        },
+        {
+          "name": "ADMIN: 一覧と会話の2列で、送信できる",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-1958-org-chat-mobile.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "DM・Zimmer を作成した直後に、その会話が開く",
+      "tests": [
+        {
+          "name": "%s: 未選択のとき、一覧を取り直してからその会話だけを出す",
+          "evidence": "frontend/tests/unit/pages/chat/orgChatMobileLayout.spec.ts"
+        },
+        {
+          "name": "会話欄から作成した会話（channelCreated）も、詳細 API で取り直して開く",
+          "evidence": "frontend/tests/unit/pages/chat/orgChatMobileLayout.spec.ts"
+        },
+        {
+          "name": "ADMIN: DM を始めると、その会話が開く",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-1958-org-chat-mobile.real.spec.ts"
+        },
+        {
+          "name": "ADMIN: Zimmer を作ると、その会話が開く",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-1958-org-chat-mobile.real.spec.ts"
+        },
+        {
+          "name": "ADMIN: DM・Zimmer を作ると、一覧の横にその会話が開く",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-1958-org-chat-mobile.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "768px 未満で返信を開いても本体の送信ボタンが重ならず、閉じると書きかけが残っている",
+      "tests": [
+        {
+          "name": "768px 未満: 開いている間だけ本体を操作できなくし、閉じると書きかけのまま戻る",
+          "evidence": "frontend/tests/unit/components/chat/ChatMessagePanel.threadNarrow.spec.ts"
+        },
+        {
+          "name": "ADMIN: 書きかけを残して返信を開く → 返信を送る → 閉じると書きかけが残っている",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-1958-org-chat-mobile.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "チームのチャットの1列切り替えは変わらない",
+      "tests": [
+        {
+          "name": "会話の上にチャンネル名と戻るボタンを出し、押すと一覧へ戻る",
+          "evidence": "frontend/tests/unit/pages/chat/teamChatMobileLayout.spec.ts"
+        },
+        {
+          "name": "0件なら空状態を出し、作成ボタンで作成ダイアログが開く。1件以上なら一覧を出す",
+          "evidence": "frontend/tests/unit/pages/chat/teamChatMobileLayout.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "他組織の ADMIN・所属の無い SYSTEM_ADMIN・未ログインの URL 直打ちで、チャンネル名と本文が出ない",
+      "tests": [
+        {
+          "name": "URL を直接開いてもチャンネル名・本文は出ず、API でも読めない",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-1958-org-chat-mobile.real.spec.ts"
+        },
+        {
+          "name": "未ログイン: ログイン画面へ送られ、API でも読めない",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-1958-org-chat-mobile.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52366350600
+    },
+    {
+      "runId": 52366350421
+    },
+    {
+      "runId": 52366350492
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-1958/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-1958/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-1958/exploratory.md"
+    }
+  },
+  "regressions": []
+}

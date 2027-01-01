@@ -17,9 +17,11 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>{@link HeaderKind#RESPONSE_ONLY}: 範囲外を隠す GET。応答ヘッダと {@code Cache-Control: no-store} だけを付ける。</li>
  *   <li>{@link HeaderKind#OPTIONAL}: 範囲外を保存する書き込み。要求ヘッダが送られたときだけ照合する。</li>
- *   <li>{@link HeaderKind#REQUIRED}: 要求ヘッダが無ければ 400。<b>T0 の時点では誰にも付けない</b>。権限グループの更新
- *       （team PATCH・org PATCH・admin PUT）は、範囲外の名前の絞り込み（T3b）と同じ PR（T11）で {@link #PERMISSION_GROUP_UPDATE}
- *       をこの区分に変える（別の PR で先に変えてはならない。陣立て書 §2-0 の鉄則）。</li>
+ *   <li>{@link HeaderKind#REQUIRED}: 要求ヘッダが無ければ 400 {@code FEATURE_GATE_003}。権限グループの更新
+ *       （team PATCH・org PATCH・admin PUT）だけ。範囲外の名前の絞り込み（T3b）と同じ PR（T11）でこの区分にした
+ *       （{@link #PERMISSION_GROUP_UPDATE}。別々に有効にしてはならない。陣立て書 §2-0 の鉄則）。
+ *       必須の要求ヘッダは、ヘッダを送らないクライアント（旧画面・旧 PWA・将来のネイティブアプリ）にとって
+ *       <b>破壊的な契約変更</b>である。区分を REQUIRED へ変えるときは README と OpenAPI の description に明記する。</li>
  * </ul>
  *
  * <p>パスは Spring のマッピング文字列で書き、パス変数の名前は比較の前に {@code {}} へ正規化する（{@link #normalize(String)}）。
@@ -57,10 +59,11 @@ public final class ExtendedScopeViewTargets {
     }
 
     /**
-     * 権限グループの更新（team PATCH・org PATCH・admin PUT）の区分。<b>T3b＋T11 でだけ {@link HeaderKind#REQUIRED} に変える</b>。
-     * それまでは OPTIONAL（ヘッダが無ければ従来どおり 200。既存 IT は変えない）。
+     * 権限グループの更新（team PATCH・org PATCH・admin PUT）の区分。T3b＋T11 で {@link HeaderKind#REQUIRED} にした
+     * （閉鎖中の GET・カタログが範囲外の名前を返さなくなるのと同時。ヘッダの無い保存は 400 で拒否し、範囲外の紐付けを消さない）。
+     * 既定権限の PUT などほかの書き込みは OPTIONAL のまま。
      */
-    private static final HeaderKind PERMISSION_GROUP_UPDATE = HeaderKind.OPTIONAL;
+    private static final HeaderKind PERMISSION_GROUP_UPDATE = HeaderKind.REQUIRED;
 
     private static final Pattern PATH_VARIABLE = Pattern.compile("\\{[^}/]*}");
 
@@ -78,6 +81,10 @@ public final class ExtendedScopeViewTargets {
             get("/api/v1/admin/member-permissions"),
             get("/api/v1/teams/{slug}/feature-display-policies"),
             get("/api/v1/organizations/{slug}/feature-display-policies"),
+            // 陣 A4-7 T14: 横断検索。閉鎖中は範囲外の種別（SearchType#isExtendedScope）を結果・件数・種別一覧から外すので、
+            // FE は応答の表示版で画面の開閉との食い違いを知り、公開フラグを取り直して検索し直す。
+            // サジェスト（/search/suggestions）は範囲内の種別しか返さない（開閉で内容が変わらない）ので対象外
+            get("/api/v1/search"),
 
             // ---- OPTIONAL: 作成・複製・割当（T3a が PermissionGroupService で照合を導入済み） ----
             wired("POST", "/api/v1/teams/{slug}/permission-groups", HeaderKind.OPTIONAL),
@@ -95,8 +102,7 @@ public final class ExtendedScopeViewTargets {
             wired("PUT", "/api/v1/teams/{slug}/feature-display-policies", HeaderKind.OPTIONAL),
             wired("PUT", "/api/v1/organizations/{slug}/feature-display-policies", HeaderKind.OPTIONAL),
 
-            // ---- 権限グループの更新（T3b＋T11 で REQUIRED にする。PERMISSION_GROUP_UPDATE を参照）。
-            //      照合は T3a で導入済み（任意のまま。ヘッダが無ければ従来どおり 200）。 ----
+            // ---- REQUIRED: 権限グループの更新（T3b＋T11。PERMISSION_GROUP_UPDATE を参照）。照合は T3a で導入済み。 ----
             wired("PATCH", "/api/v1/teams/{slug}/permission-groups/{groupId}", PERMISSION_GROUP_UPDATE),
             wired("PATCH", "/api/v1/organizations/{slug}/permission-groups/{groupId}", PERMISSION_GROUP_UPDATE),
             wired("PUT", "/api/v1/admin/permission-groups/{id}", PERMISSION_GROUP_UPDATE));

@@ -112,9 +112,9 @@ class ServiceRecordServiceTest {
             ReflectionTestUtils.setField(allowed, "id", 20L);
             ReflectionTestUtils.setField(denied, "id", 21L);
             given(recordRepository.findByIdAndTeamId(RECORD_ID, TEAM_ID)).willReturn(Optional.of(record));
-            given(valueRepository.findByServiceRecordId(RECORD_ID)).willReturn(List.of());
-            given(fieldRepository.findByTeamIdOrderBySortOrder(TEAM_ID)).willReturn(List.of());
-            given(attachmentRepository.findByServiceRecordIdOrderBySortOrder(RECORD_ID))
+            given(valueRepository.findByServiceRecordIdInOrderByIdAsc(List.of(RECORD_ID))).willReturn(List.of());
+            given(fieldRepository.findByTeamIdIn(List.of(TEAM_ID))).willReturn(List.of());
+            given(attachmentRepository.findByServiceRecordIdInOrderBySortOrderAscIdAsc(List.of(RECORD_ID)))
                     .willReturn(List.of(allowed, denied));
             given(storageAccessService.generateDownloadUrlsForList(any(), any()))
                     .willReturn(Map.of(allowed.getFileKey(), "https://download/allowed"));
@@ -147,9 +147,9 @@ class ServiceRecordServiceTest {
                     .fileName("a.pdf").contentType("application/pdf").fileSize(10L).build();
             ReflectionTestUtils.setField(attachment, "id", 20L);
             given(recordRepository.findByIdAndTeamId(RECORD_ID, TEAM_ID)).willReturn(Optional.of(record));
-            given(valueRepository.findByServiceRecordId(RECORD_ID)).willReturn(List.of());
-            given(fieldRepository.findByTeamIdOrderBySortOrder(TEAM_ID)).willReturn(List.of());
-            given(attachmentRepository.findByServiceRecordIdOrderBySortOrder(RECORD_ID))
+            given(valueRepository.findByServiceRecordIdInOrderByIdAsc(List.of(RECORD_ID))).willReturn(List.of());
+            given(fieldRepository.findByTeamIdIn(List.of(TEAM_ID))).willReturn(List.of());
+            given(attachmentRepository.findByServiceRecordIdInOrderBySortOrderAscIdAsc(List.of(RECORD_ID)))
                     .willReturn(List.of(attachment));
             given(storageAccessService.generateDownloadUrlsForList(any(), any()))
                     .willThrow(new IllegalStateException("storage unavailable"));
@@ -172,9 +172,9 @@ class ServiceRecordServiceTest {
             request.setTitle("テスト");
             ServiceRecordEntity saved = createRecordEntity(ServiceRecordStatus.DRAFT);
             given(recordRepository.save(any())).willReturn(saved);
-            given(valueRepository.findByServiceRecordId(any())).willReturn(List.of());
-            given(fieldRepository.findByTeamIdOrderBySortOrder(TEAM_ID)).willReturn(List.of());
-            given(attachmentRepository.findByServiceRecordIdOrderBySortOrder(any())).willReturn(List.of());
+            given(valueRepository.findByServiceRecordIdInOrderByIdAsc(any())).willReturn(List.of());
+            given(fieldRepository.findByTeamIdIn(List.of(TEAM_ID))).willReturn(List.of());
+            given(attachmentRepository.findByServiceRecordIdInOrderBySortOrderAscIdAsc(any())).willReturn(List.of());
 
             given(scopeContentAccessGate.filterActiveMemberKindMembers(eq(TEAM_ID), any()))
                     .willReturn(java.util.Set.of(USER_ID));
@@ -265,9 +265,9 @@ class ServiceRecordServiceTest {
             given(scopeContentAccessGate.filterActiveMemberKindMembers(eq(TEAM_ID), any()))
                     .willReturn(java.util.Set.of(USER_ID));
             given(recordRepository.save(any())).willReturn(createRecordEntity(ServiceRecordStatus.DRAFT));
-            given(valueRepository.findByServiceRecordId(any())).willReturn(List.of());
-            given(fieldRepository.findByTeamIdOrderBySortOrder(TEAM_ID)).willReturn(List.of());
-            given(attachmentRepository.findByServiceRecordIdOrderBySortOrder(any())).willReturn(List.of());
+            given(valueRepository.findByServiceRecordIdInOrderByIdAsc(any())).willReturn(List.of());
+            given(fieldRepository.findByTeamIdIn(List.of(TEAM_ID))).willReturn(List.of());
+            given(attachmentRepository.findByServiceRecordIdInOrderBySortOrderAscIdAsc(any())).willReturn(List.of());
 
             var result = service.bulkCreate(TEAM_ID, USER_ID, request);
 

@@ -4,7 +4,7 @@
  * 項目定義（composables/useScopeAdminMenuItems.ts）と可視判定（composables/useSidebarItemVisibility.ts）を
  * 両者が共有していることを、(1) 同一ユーザー・同一スコープでの描画結果の一致、(2) ソース上の参照で確かめる。
  * 比較対象は /admin/* の8種（settings/* 側はハブ固有の既存規則があるため対象外。差は定義側のコメントで明文化）。
- * SYSTEM_ADMIN はサイドバーに既存の運営素通し（operatorBypass）があり、管理メニューには無いので比較しない（AC-4 で別に検証）。
+ * 件数の下限ではなく、ロールごとの期待リンク集合で固定する（CMP-261020-1531 PR-A1 §6。掲示板カテゴリが委任なしの D から外れる）。
  *
  * サイドバー側の前提: TeamSidebar / OrganizationSidebar も /admin/* 項目を共通定義から組み立てる。
  * vendors の scopeId は数値（所属一覧 /api/v1/me/{teams|organizations} から slug で解決）。slug は流さない
@@ -72,28 +72,36 @@ async function adminHrefs(scope: 'team' | 'organization'): Promise<{ hub: string
   return { hub: pick(hub), sidebar: pick(sidebar) }
 }
 
+const teamLinks = (...keys: string[]) => keys.map(key => `/admin/${key}?scope=teams&scopeId=42`).sort()
+const orgLinks = (...keys: string[]) => keys.map(key => `/admin/${key}?scope=organizations&scopeId=7`).sort()
+const ALL_ADMIN_PAGES = ['line-settings', 'sns-settings', 'schedule-settings', 'bulletin-categories', 'receipts', 'receipt-settings', 'member-permissions', 'vendors']
+const DEPUTY_PAGES = ['line-settings', 'sns-settings', 'schedule-settings', 'receipt-settings', 'vendors']
+
 describe('AC-2: 管理メニューとサイドバーの /admin/* 項目集合が一致する', () => {
   it.each([
-    { label: 'ADMIN・全モジュール有効', perm: { roleName: 'ADMIN', scopeAdmin: true }, mods: ['bulletin', 'payment', 'repair_longterm_plan'], min: 8 },
-    { label: 'DEPUTY_ADMIN（委譲なし）', perm: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false }, mods: ['bulletin', 'payment', 'repair_longterm_plan'], min: 6 },
-    { label: 'RECEIPT_MANAGE 委譲 DEPUTY_ADMIN', perm: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: ['RECEIPT_MANAGE'] }, mods: ['bulletin', 'payment', 'repair_longterm_plan'], min: 7 },
-    { label: 'ADMIN・モジュール全無効', perm: { roleName: 'ADMIN', scopeAdmin: true }, mods: [], min: 4 },
-  ])('AC-2: $label で、チームのハブとサイドバーの /admin/* リンク集合が一致する', async ({ perm, mods, min }) => {
+    { label: 'ADMIN・全モジュール有効', perm: { roleName: 'ADMIN', scopeAdmin: true }, mods: ['bulletin', 'payment', 'repair_longterm_plan'], expected: teamLinks(...ALL_ADMIN_PAGES) },
+    // CMP-261020-1531 AC-04: 委任なしの DEPUTY_ADMIN に掲示板カテゴリを出さない（8 → 5）
+    { label: 'DEPUTY_ADMIN（委譲なし）', perm: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false }, mods: ['bulletin', 'payment', 'repair_longterm_plan'], expected: teamLinks(...DEPUTY_PAGES) },
+    { label: 'RECEIPT_MANAGE 委譲 DEPUTY_ADMIN', perm: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: ['RECEIPT_MANAGE'] }, mods: ['bulletin', 'payment', 'repair_longterm_plan'], expected: teamLinks(...DEPUTY_PAGES, 'receipts') },
+    { label: 'MANAGE_CONTENT 委譲 DEPUTY_ADMIN', perm: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: ['MANAGE_CONTENT'] }, mods: ['bulletin', 'payment', 'repair_longterm_plan'], expected: teamLinks(...DEPUTY_PAGES, 'bulletin-categories') },
+    { label: 'ADMIN・モジュール全無効', perm: { roleName: 'ADMIN', scopeAdmin: true }, mods: [], expected: teamLinks('line-settings', 'sns-settings', 'schedule-settings', 'member-permissions') },
+  ])('AC-2: $label で、チームのハブとサイドバーの /admin/* リンク集合が期待集合と一致する', async ({ perm, mods, expected }) => {
     permission = perm
     modules = mods
     const { hub, sidebar } = await adminHrefs('team')
-    expect(hub.length).toBeGreaterThanOrEqual(min)
-    expect(hub).toEqual(sidebar)
+    expect(hub).toEqual(expected)
+    expect(sidebar).toEqual(expected)
   })
 
   it.each([
-    { label: 'ADMIN', perm: { roleName: 'ADMIN', scopeAdmin: true }, min: 8 },
-    { label: 'DEPUTY_ADMIN', perm: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false }, min: 6 },
-  ])('AC-2: $label で、組織のハブとサイドバーの /admin/* リンク集合が一致する', async ({ perm, min }) => {
+    { label: 'ADMIN', perm: { roleName: 'ADMIN', scopeAdmin: true }, expected: orgLinks(...ALL_ADMIN_PAGES) },
+    { label: 'DEPUTY_ADMIN', perm: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false }, expected: orgLinks(...DEPUTY_PAGES) },
+    { label: 'MANAGE_CONTENT 委譲 DEPUTY_ADMIN', perm: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: ['MANAGE_CONTENT'] }, expected: orgLinks(...DEPUTY_PAGES, 'bulletin-categories') },
+  ])('AC-2: $label で、組織のハブとサイドバーの /admin/* リンク集合が期待集合と一致する', async ({ perm, expected }) => {
     permission = perm
     const { hub, sidebar } = await adminHrefs('organization')
-    expect(hub.length).toBeGreaterThanOrEqual(min)
-    expect(hub).toEqual(sidebar)
+    expect(hub).toEqual(expected)
+    expect(sidebar).toEqual(expected)
   })
 
   it.each([

@@ -77,6 +77,7 @@ const {
   roleName,
   roleResolved,
   roleLoadFailed,
+  roleLoadError,
   permissions,
   loading: roleLoading,
   loadPermissions,
@@ -130,6 +131,7 @@ const {
   followStatus,
   followLoading,
   followPermissionSyncError,
+  followPermissionReloading,
   showCancelSupporterConfirm,
   fetchFollowStatus,
   applySupporter,
@@ -143,7 +145,7 @@ const {
     unfollow: teamApi.unfollowTeam,
     getStatus: teamApi.getFollowStatus,
   },
-  roleAccess: { roleName, loadPermissions },
+  roleAccess: { roleName, roleLoadFailed, loadPermissions },
   refreshDetail: fetchTeam,
   // フォロー（サポーター）は先行リリースの範囲外機能。閉鎖中はフォロー API を呼ばない（陣 A4-2 T5・CMP-261201-2347）。
   extendedScopeOpen: useExtendedScopeOpen(),
@@ -206,13 +208,9 @@ const effectiveViewerRole = computed<ViewerRole>(() =>
   !adminLens.value && isAdminOrDeputy.value ? 'MEMBER' : ((roleName.value as ViewerRole | null) ?? 'PUBLIC'),
 )
 
-// SUPPORTER/GUEST/未所属は TeamSidebar が項目を表示しないため、
-// Drawer の起動アイコン自体を出さない。
-const showSidebar = computed(() =>
-  roleName.value !== null
-  && roleName.value !== 'SUPPORTER'
-  && roleName.value !== 'GUEST',
-)
+// GUEST/未所属は TeamSidebar が項目を表示しないため、Drawer の起動アイコン自体を出さない。
+// SUPPORTER には安否確認だけのメニューを出す（CMP-261226-0029）。
+const showSidebar = computed(() => canOpenScopeSidebar(roleName.value))
 
 const displayName = computed(
   () => team.value?.basicInfo?.nickname1 || team.value?.basicInfo?.name || '',
@@ -366,6 +364,7 @@ const SEGMENT_TO_TAB: Record<string, string> = {
  * ままにして各ページの layout:'team' の見た目を変えない。
  */
 const SHELL_SEGMENTS = new Set([
+  'corkboards',
   // --- 8 タブ ---
   'info',
   'members',
@@ -834,6 +833,7 @@ provideTeamShellContext({
   canViewPermissionGroups,
   canManagePermissionGroups,
   canGrantAdminOnlyPermissions,
+  permissionsLoading: computed(() => roleLoading.value),
   effectiveViewerRole,
   adminLens,
   widgetVisibilitySettings,
@@ -859,7 +859,8 @@ provideTeamShellContext({
 
     <!-- シェル対象ルート（8 タブ）: 永続シェルで包む -->
     <template v-else>
-      <div v-if="loading || roleLoading">
+      <!-- サポーター登録後の権限の取り直しは裏で行い、本文を読み込み表示へ戻さない（開いているタブのページは残る。CMP-261226-0029 A-13） -->
+      <div v-if="loading || (roleLoading && !followPermissionReloading)">
         <div class="flex justify-center px-6 py-12">
           <LoadingBounce />
         </div>
@@ -884,7 +885,7 @@ provideTeamShellContext({
         :member-tab-active="memberTabActive"
         member-navigation-label-key="teamShell.tab.members"
         :sidebar="TeamSidebar"
-        :sidebar-props="{ teamId: teamSlug, teamTemplate: team?.location?.template, teamNumericId: team?.numericId, memberLensActive: !adminLens && isAdminOrDeputy }"
+        :sidebar-props="{ teamId: teamSlug, roleName, teamTemplate: team?.location?.template, teamNumericId: team?.numericId, memberLensActive: !adminLens && isAdminOrDeputy }"
         :show-sidebar="showSidebar"
         :show-lens="isAdminOrDeputy"
         :lens="adminLens"
@@ -920,6 +921,11 @@ provideTeamShellContext({
             @icon-updated="teamMutators.updateTeamIcon"
             @banner-updated="teamMutators.updateTeamBanner"
           />
+        </template>
+
+        <!-- メニューの判定に使う権限の取得失敗。「つながり」タブと、登録・解除直後のヘッダー（followPermissionSyncError）は同じ失敗を自分で出すので重ねない -->
+        <template #notice>
+          <ScopeMenuLoadError v-if="activeTab !== 'nav' && !followPermissionSyncError" :failed="roleLoadFailed" :error="roleLoadError" @retry="retryShellData" />
         </template>
 
         <!-- タブ本体（子）— 永続シェル下で差し替え -->

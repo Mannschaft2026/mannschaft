@@ -448,7 +448,7 @@ class BlogPostControllerTest {
         @DisplayName("正常系: プレビュートークンが発行される")
         void プレビュートークン発行_正常() {
             com.mannschaft.app.cms.dto.BlogPreviewTokenResponse issued = new com.mannschaft.app.cms.dto.BlogPreviewTokenResponse(
-                    POST_ID, "tok", "https://example.com/blog/preview/tok", java.time.OffsetDateTime.now());
+                    POST_ID, "tok", "https://example.com/blog/preview/tok", java.time.OffsetDateTime.now(), 4);
             given(postService.issuePreviewToken(POST_ID, USER_ID)).willReturn(issued);
 
             ResponseEntity<ApiResponse<com.mannschaft.app.cms.dto.BlogPreviewTokenResponse>> result =
@@ -456,6 +456,7 @@ class BlogPostControllerTest {
 
             assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(result.getBody().getData().previewToken()).isEqualTo("tok");
+            assertThat(result.getBody().getData().version()).isEqualTo(4);
             // 平文を含む応答はキャッシュさせない
             assertThat(result.getHeaders().getCacheControl()).contains("no-store");
         }
@@ -466,11 +467,16 @@ class BlogPostControllerTest {
     class RevokePreviewToken {
 
         @Test
-        @DisplayName("正常系: プレビュートークンが無効化される (204)")
-        void プレビュートークン無効化_正常_204() {
-            ResponseEntity<Void> result = controller.revokePreviewToken(POST_ID);
+        @DisplayName("正常系: プレビュートークンが無効化され、加算後の version を返す (200)")
+        void プレビュートークン無効化_正常_200() {
+            com.mannschaft.app.cms.dto.BlogPreviewTokenRevokeResponse revoked =
+                    new com.mannschaft.app.cms.dto.BlogPreviewTokenRevokeResponse(POST_ID, 5);
+            given(postService.revokePreviewToken(POST_ID, USER_ID)).willReturn(revoked);
 
-            assertThat(result.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+            ResponseEntity<ApiResponse<com.mannschaft.app.cms.dto.BlogPreviewTokenRevokeResponse>> result = controller.revokePreviewToken(POST_ID);
+
+            assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(result.getBody().getData()).isEqualTo(revoked);
             verify(postService).revokePreviewToken(POST_ID, USER_ID);
         }
     }

@@ -219,6 +219,40 @@ class AnnouncementBulletinSurveyThreadSourcePublicationIT extends AbstractMySqlI
         assertThat(inboxAdapter.isVisibleTo(memberId, draftFeed)).isTrue();
     }
 
+    @Test
+    @DisplayName("下書きのまま削除したアンケートの専用スレッドは、お知らせ化の入口が不在と同一で、既存のお知らせも題名ごと出ない"
+            + "（TEAM・ORGANIZATION。ADMIN＝作成者を含む）")
+    void deletedDraftSurveyThread_neverAnnounced() throws Exception {
+        for (AnnouncementScopeType scope : List.of(AnnouncementScopeType.TEAM, AnnouncementScopeType.ORGANIZATION)) {
+            String hiddenTitle = "ALIC1 削除済み下書き題名 " + scope + " " + key;
+            String plainTitle = "ALIC1 通常題名 " + scope + " " + key;
+            Long threadId = surveyThread(scope, SurveyStatus.DRAFT, "削除");
+            Long hiddenFeed = feed(scope, threadId, hiddenTitle);
+            Long plainFeed = feed(scope, plainThread(scope, "通常"), plainTitle);
+            em.flush();
+            em.createNativeQuery("UPDATE surveys SET deleted_at = NOW() WHERE id = "
+                            + "(SELECT source_id FROM bulletin_threads WHERE id = :id)")
+                    .setParameter("id", threadId).executeUpdate();
+            em.clear();
+
+            assertThat(json(perform(adminId, create(scope, threadId))))
+                    .as(scope + ": 入口は不在と同一").isEqualTo(json(perform(adminId, create(scope, MISSING_ID))));
+            boolean team = scope == AnnouncementScopeType.TEAM;
+            for (Long viewer : List.of(memberId, adminId)) {
+                assertThat(ids(body(viewer, get(team ? "/api/v1/teams/{s}/announcements"
+                        : "/api/v1/organizations/{s}/announcements", scopeId(scope)).param("limit", "50"))))
+                        .as(scope + " 一覧").contains(plainFeed).doesNotContain(hiddenFeed);
+                assertThat(raw(viewer, me())).as(scope + " /me").contains(plainTitle).doesNotContain(hiddenTitle);
+                assertThat(raw(viewer, get(team ? "/api/v1/dashboard/team/" + teamSlug
+                        : "/api/v1/dashboard/organization/" + orgSlug)))
+                        .as(scope + " ダッシュボード").contains(plainTitle).doesNotContain(hiddenTitle)
+                        .doesNotContain("ALIC1 アンケート 削除 " + key);
+                assertThat(visibilityResolver.canView(hiddenFeed, viewer)).isFalse();
+                assertThat(inboxAdapter.isVisibleTo(viewer, hiddenFeed)).isFalse();
+            }
+        }
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // フィクスチャ
     // ═════════════════════════════════════════════════════════════════════

@@ -104,8 +104,9 @@ export function getScopeAdminMenuItems(
       adminPageItem('line-settings', 'communication', sidebarKey('lineSettings'), 'pi pi-comment', page('/admin/line-settings'), null, 'DEPUTY_ADMIN'),
       adminPageItem('sns-settings', 'communication', sidebarKey('snsSettings'), 'pi pi-share-alt', page('/admin/sns-settings'), null, 'DEPUTY_ADMIN'),
       adminPageItem('schedule-settings', 'operations', sidebarKey('scheduleSettings'), 'pi pi-calendar-times', page('/admin/schedule-settings'), null, 'DEPUTY_ADMIN'),
-      // カテゴリ CRUD は requireManageContent を要求する。
-      adminPageItem('bulletin-categories', 'communication', sidebarKey('bulletinCategories'), 'pi pi-tags', page('/admin/bulletin-categories'), 'bulletin', 'DEPUTY_ADMIN'),
+      // カテゴリ CRUD は requireManageContent を要求するので、ADMIN と MANAGE_CONTENT の DEPUTY_ADMIN だけに出す。
+      // requiredRole（admin-scope-query の入口）は DEPUTY_ADMIN のまま（委任なしでも一覧の閲覧はできる）。
+      adminPageItem('bulletin-categories', 'communication', sidebarKey('bulletinCategories'), 'pi pi-tags', page('/admin/bulletin-categories'), 'bulletin', 'DEPUTY_ADMIN', 'content-manage'),
       // 領収書は ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ（CMP-261208-1107）。発行者設定は DEPUTY_ADMIN 以上。
       adminPageItem('receipts', 'money', sidebarKey('receipts'), 'pi pi-receipt', page('/admin/receipts'), 'payment', 'DEPUTY_ADMIN', 'receipt-manage'),
       adminPageItem('receipt-settings', 'money', sidebarKey('receiptSettings'), 'pi pi-id-card', page('/admin/receipt-settings'), 'payment', 'DEPUTY_ADMIN'),

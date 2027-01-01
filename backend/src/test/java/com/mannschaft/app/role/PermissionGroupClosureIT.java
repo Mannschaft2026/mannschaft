@@ -25,13 +25,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /**
- * 陣 A4-7 T3a・S5c: 閉鎖中の権限グループ（AC-8 (1)〜(6)・(8)・(10) の一部、AC-17）。
+ * 陣 A4-7 S5c: 閉鎖中の権限グループ（AC-8 (1)〜(10) の一部、AC-17）。T3a で作り、T3b＋T11 で AC-8 (7)・(9) を足した。
  * 原則 (A) 保持（保存済みの範囲外の紐付け・割当は消さない）と (B) 新規の実効を生まない（範囲外を新しく選ぶ操作は 403）。
- * AC-8 (7)・(9)（応答とカタログの名前の絞り込み）は T3b が足す。T3a の段階では GET が範囲外の名前を返し続ける。
+ * T3b＋T11 以降、閉鎖中の GET・応答・カタログは範囲外の名前を返さず、更新は表示版ヘッダが必須（本試験は FE と同じく
+ * いまの版を添える）。閉鎖の版の更新では、保存済みの範囲外の紐付けをサーバーが合成して残す。
  */
 @Transactional
 @ExtendedScopeClosed
-@DisplayName("閉鎖中の権限グループ（A4-7 T3a / S5c・AC-8・AC-17）")
+@DisplayName("閉鎖中の権限グループ（A4-7 S5c・S18・AC-8・AC-17）")
 class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
 
     private static final String T = "a47t3a-pgc-t";
@@ -50,6 +51,8 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
     private Long posts;
     private Long shifts;
     private Long files;
+    /** いまの表示版（テストは閉鎖で始まる。{@link #setOpen(boolean)} で追従する）。 */
+    private String view = "CLOSED";
 
     @BeforeEach
     void setUp() {
@@ -73,6 +76,24 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
 
     private static MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder builder, String body) {
         return builder.contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
+    private static String groupUrl(Long groupId) {
+        return "/api/v1/teams/" + T + "/permission-groups/" + groupId;
+    }
+
+    /**
+     * 権限グループの更新（team PATCH）。T3b＋T11 で表示版ヘッダが必須になったので、FE と同じく取得時の版（いまの開閉）を添える。
+     * 開閉をまたぐ保存（409）とヘッダなし（400）は {@code PermissionGroupScopeViewIT} が扱う。
+     */
+    private MockHttpServletRequestBuilder groupPatch(Long groupId, String body) {
+        return json(patch(groupUrl(groupId)), body).header(HEADER, view);
+    }
+
+    @Override
+    protected void setOpen(boolean open) {
+        super.setOpen(open);
+        view = open ? "OPEN" : "CLOSED";
     }
 
     private void assertForbiddenByClosure(MvcResult r, String label) throws Exception {
@@ -105,53 +126,49 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
     // ── AC-8 (2) 更新（合成） ──
 
     @Test
-    @DisplayName("AC-8 (2): 保存済みの範囲外を要求から外す更新は 409 ROLE_020・DB 不変（黙って再合成しない）。全部含めた保存は 200。既存に無い範囲外 ID は 403")
-    void 更新は範囲外を外させない() throws Exception {
+    @DisplayName("AC-8 (2)・T3b＋T11: 閉鎖の版を添えた更新は、名前の隠れた範囲内の ID だけでも 200 で、保存済みの範囲外の紐付けをサーバーが合成して残す（409 にしない）。既存に無い範囲外 ID は 403")
+    void 更新は範囲外を合成して残す() throws Exception {
         Long g = group(ScopeType.TEAM, teamId, "混在", "DEPUTY_ADMIN", "MANAGE_POSTS", "MANAGE_SHIFTS");
         flushAndClear();
 
-        // MANAGE_SHIFTS のチェックを外して保存 → 外せたと誤認させないよう 409・不変
-        MvcResult removed = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
-                groupJson("混在", "DEPUTY_ADMIN", posts)), adminId);
-        assertThat(removed.getResponse().getStatus()).as(removed.getResponse().getContentAsString()).isEqualTo(409);
-        assertThat(errorCode(removed)).isEqualTo("ROLE_020");
-        em.clear();
-        assertThat(groupPermissionNames(g)).containsExactly("MANAGE_POSTS", "MANAGE_SHIFTS");
-
-        // 範囲内を差し替えても、範囲外を外していれば同じく 409（名前だけの変更でも）
-        MvcResult replaced = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
-                groupJson("混在2", "DEPUTY_ADMIN", sched, posts)), adminId);
-        assertThat(replaced.getResponse().getStatus()).isEqualTo(409);
-        assertThat(errorCode(replaced)).isEqualTo("ROLE_020");
-        em.clear();
-        assertThat(groupPermissionNames(g)).containsExactly("MANAGE_POSTS", "MANAGE_SHIFTS");
-
-        // 範囲外を全部含めた保存（範囲内の差し替え・名前の変更）は従来どおり 200
-        MvcResult r = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
-                groupJson("混在3", "DEPUTY_ADMIN", sched, posts, shifts)), adminId);
-        assertThat(r.getResponse().getStatus()).as(r.getResponse().getContentAsString()).isEqualTo(200);
-        assertThat((Boolean) JsonPath.read(r.getResponse().getContentAsString(), "$.data.restrictedByExtendedScope"))
+        // 範囲内の ID だけ（FE は閉鎖中に範囲外の名前を受け取らないので、範囲外の ID を送れない）→ 200・範囲外は残る
+        MvcResult inOnly = perform(groupPatch(g, groupJson("混在", "DEPUTY_ADMIN", posts)), adminId);
+        assertThat(inOnly.getResponse().getStatus()).as(inOnly.getResponse().getContentAsString()).isEqualTo(200);
+        assertThat((Boolean) JsonPath.read(inOnly.getResponse().getContentAsString(), "$.data.restrictedByExtendedScope"))
                 .isTrue();
-        List<String> retained = JsonPath.read(r.getResponse().getContentAsString(), "$.data.retainedByExtendedScope");
-        assertThat(retained).as("閉鎖中に外せない範囲外の権限名").containsExactly("MANAGE_SHIFTS");
-        List<String> returned = JsonPath.read(r.getResponse().getContentAsString(), "$.data.permissions");
-        assertThat(returned).as("T3a 段階では応答の名前を隠さない").contains("MANAGE_SHIFTS");
+        List<String> returned = JsonPath.read(inOnly.getResponse().getContentAsString(), "$.data.permissions");
+        assertThat(returned).as("AC-8 (7): 応答に範囲外の名前が無い").containsExactly("MANAGE_POSTS");
+        List<String> retained = JsonPath.read(inOnly.getResponse().getContentAsString(), "$.data.retainedByExtendedScope");
+        assertThat(retained).as("AC-8 (7): 範囲外の名前は別の欄にも出さない").isEmpty();
+        em.clear();
+        assertThat(groupPermissionNames(g)).containsExactly("MANAGE_POSTS", "MANAGE_SHIFTS");
+
+        // 範囲内の差し替えと名前の変更 → 200・範囲外は残る
+        MvcResult replaced = perform(groupPatch(g, groupJson("混在2", "DEPUTY_ADMIN", sched)), adminId);
+        assertThat(replaced.getResponse().getStatus()).as(replaced.getResponse().getContentAsString()).isEqualTo(200);
+        em.clear();
+        assertThat(groupPermissionNames(g)).containsExactly("MANAGE_SCHEDULES", "MANAGE_SHIFTS");
+
+        // 保存済みの範囲外 ID を送っても（古い本文の再送など）、合成で重なるだけなので 200・重複しない
+        MvcResult withRetained = perform(groupPatch(g, groupJson("混在3", "DEPUTY_ADMIN", sched, posts, shifts)),
+                adminId);
+        assertThat(withRetained.getResponse().getStatus()).isEqualTo(200);
         em.clear();
         assertThat(groupPermissionNames(g)).containsExactly("MANAGE_POSTS", "MANAGE_SCHEDULES", "MANAGE_SHIFTS");
 
         // 既存に無い範囲外 ID を足す → 403・不変
-        assertForbiddenByClosure(perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
-                groupJson("混在4", "DEPUTY_ADMIN", sched, posts, shifts, files)), adminId), "新しい範囲外");
+        assertForbiddenByClosure(perform(groupPatch(g,
+                groupJson("混在4", "DEPUTY_ADMIN", sched, posts, files)), adminId), "新しい範囲外");
         em.clear();
         assertThat(groupPermissionNames(g)).containsExactly("MANAGE_POSTS", "MANAGE_SCHEDULES", "MANAGE_SHIFTS");
     }
 
     @Test
-    @DisplayName("AC-8 (2): 取得時の版（OPEN）を添えて範囲外を外す保存は、ROLE_020 より先に 409 FEATURE_GATE_002（開閉をまたぐ保存の検出が優先）")
+    @DisplayName("AC-8 (2): 取得時の版（OPEN）を添えた範囲内だけの保存は、合成の前に 409 FEATURE_GATE_002（開閉をまたぐ保存の検出が優先）")
     void 外す保存も版の不一致が先() throws Exception {
         Long g = group(ScopeType.TEAM, teamId, "混在", "DEPUTY_ADMIN", "MANAGE_POSTS", "MANAGE_SHIFTS");
         flushAndClear();
-        MvcResult r = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
+        MvcResult r = perform(json(patch(groupUrl(g)),
                 groupJson("混在", "DEPUTY_ADMIN", posts)).header(HEADER, "OPEN"), adminId);
         assertThat(r.getResponse().getStatus()).isEqualTo(409);
         assertThat(errorCode(r)).isEqualTo("FEATURE_GATE_002");
@@ -160,15 +177,85 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
     }
 
     @Test
-    @DisplayName("AC-8 (2): 範囲外の権限だけのグループは、T3a 段階では既存の ID を保ったまま名前を変えられる（200）")
+    @DisplayName("AC-8 (2)・S18: 範囲外の権限だけのグループは、閉鎖中に選べる権限が 0 件。名前だけの変更（permissionIds が空）は 400（@NotEmpty）・DB 不変")
     void 範囲外だけのグループの名前変更() throws Exception {
         Long g = group(ScopeType.TEAM, teamId, "範囲外だけ", "DEPUTY_ADMIN", "MANAGE_SHIFTS");
         flushAndClear();
-        MvcResult r = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
-                groupJson("範囲外だけ改", "DEPUTY_ADMIN", shifts)), adminId);
-        assertThat(r.getResponse().getStatus()).as(r.getResponse().getContentAsString()).isEqualTo(200);
+        MvcResult list = perform(get("/api/v1/teams/" + T + "/permission-groups"), adminId);
+        List<List<String>> names = JsonPath.read(list.getResponse().getContentAsString(),
+                "$.data[?(@.id == " + g + ")].permissions");
+        assertThat(names).containsExactly(List.of());
+
+        MvcResult r = perform(groupPatch(g, groupJson("範囲外だけ改", "DEPUTY_ADMIN")), adminId);
+        assertThat(r.getResponse().getStatus()).as(r.getResponse().getContentAsString()).isEqualTo(400);
         em.clear();
         assertThat(groupPermissionNames(g)).containsExactly("MANAGE_SHIFTS");
+        assertThat(em.createNativeQuery("SELECT name FROM permission_groups WHERE id = :g").setParameter("g", g)
+                .getSingleResult()).isEqualTo("範囲外だけ");
+    }
+
+    // ── AC-8 (7)・(9) 名前の絞り込みと再開 ──
+
+    @Test
+    @DisplayName("AC-8 (7): 閉鎖中は権限グループの GET（team・org・admin）・作成と複製の応答・カタログから範囲外の名前を除く。restrictedByExtendedScope は範囲外を含むグループだけ true")
+    void 閉鎖中は範囲外の名前を返さない() throws Exception {
+        Long mixed = group(ScopeType.TEAM, teamId, "混在", "DEPUTY_ADMIN", "MANAGE_SCHEDULES", "MANAGE_SHIFTS");
+        Long inOnly = group(ScopeType.TEAM, teamId, "範囲内", "DEPUTY_ADMIN", "MANAGE_SCHEDULES");
+        Long orgMixed = group(ScopeType.ORGANIZATION, orgId, "組織混在", "DEPUTY_ADMIN", "MANAGE_POSTS", "MANAGE_FILES");
+        flushAndClear();
+
+        for (String[] route : List.of(
+                new String[]{"team", "/api/v1/teams/" + T + "/permission-groups", adminId.toString(), mixed.toString()},
+                new String[]{"org", "/api/v1/organizations/" + O + "/permission-groups", orgAdminId.toString(),
+                        orgMixed.toString()},
+                new String[]{"admin", "/api/v1/admin/permission-groups?scopeType=TEAM&scopeId=" + teamId,
+                        adminId.toString(), mixed.toString()})) {
+            MvcResult r = perform(get(route[1]), Long.valueOf(route[2]));
+            assertThat(r.getResponse().getStatus()).as(route[0]).isEqualTo(200);
+            assertThat(r.getResponse().getHeader(HEADER)).isEqualTo("CLOSED");
+            String body = r.getResponse().getContentAsString();
+            List<String> all = JsonPath.read(body, "$.data[*].permissions[*]");
+            assertThat(all).as(route[0] + " 範囲外の名前が無い").isNotEmpty()
+                    .noneMatch(PermissionExtendedScope::isOutOfScope);
+            List<String> retained = JsonPath.read(body, "$.data[*].retainedByExtendedScope[*]");
+            assertThat(retained).as(route[0]).isEmpty();
+            List<Boolean> restricted = JsonPath.read(body, "$.data[?(@.id == " + route[3] + ")].restrictedByExtendedScope");
+            assertThat(restricted).as(route[0] + " 範囲外を含むグループ").containsExactly(true);
+        }
+        List<Boolean> plain = JsonPath.read(perform(get("/api/v1/teams/" + T + "/permission-groups"), adminId)
+                .getResponse().getContentAsString(), "$.data[?(@.id == " + inOnly + ")].restrictedByExtendedScope");
+        assertThat(plain).containsExactly(false);
+
+        MvcResult catalog = perform(get("/api/v1/permissions").param("scopeType", "TEAM").param("scopeId", teamId.toString()), adminId);
+        assertThat(catalog.getResponse().getStatus()).isEqualTo(200);
+        assertThat(catalog.getResponse().getHeader(HEADER)).isEqualTo("CLOSED");
+        List<String> catalogNames = JsonPath.read(catalog.getResponse().getContentAsString(), "$.data[*].name");
+        assertThat(catalogNames).as("カタログに範囲外の権限が無い（選べない）")
+                .contains("MANAGE_SCHEDULES", "MANAGE_POSTS").noneMatch(PermissionExtendedScope::isOutOfScope);
+    }
+
+    @Test
+    @DisplayName("AC-8 (9): 閉鎖中に範囲内だけで保存した後に再開すると、非表示だった権限がそのまま GET とカタログに見える")
+    void 再開すると見える() throws Exception {
+        Long g = group(ScopeType.TEAM, teamId, "混在", "DEPUTY_ADMIN", "MANAGE_POSTS", "MANAGE_SHIFTS");
+        flushAndClear();
+        assertThat(perform(groupPatch(g, groupJson("混在改", "DEPUTY_ADMIN", sched)), adminId)
+                .getResponse().getStatus()).isEqualTo(200);
+        flushAndClear();
+
+        setOpen(true);
+        MvcResult r = perform(get("/api/v1/teams/" + T + "/permission-groups"), adminId);
+        assertThat(r.getResponse().getHeader(HEADER)).isEqualTo("OPEN");
+        List<List<String>> names = JsonPath.read(r.getResponse().getContentAsString(),
+                "$.data[?(@.id == " + g + ")].permissions");
+        assertThat(names).hasSize(1);
+        assertThat(names.get(0)).containsExactlyInAnyOrder("MANAGE_SCHEDULES", "MANAGE_SHIFTS");
+        List<Boolean> restricted = JsonPath.read(r.getResponse().getContentAsString(),
+                "$.data[?(@.id == " + g + ")].restrictedByExtendedScope");
+        assertThat(restricted).containsExactly(false);
+        List<String> catalogNames = JsonPath.read(perform(get("/api/v1/permissions").param("scopeType", "TEAM").param("scopeId", teamId.toString()), adminId)
+                .getResponse().getContentAsString(), "$.data[*].name");
+        assertThat(catalogNames).contains("MANAGE_SHIFTS", "MANAGE_FILES");
     }
 
     // ── AC-8 (3) 対象ロールの変更 ──
@@ -179,13 +266,13 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
         Long mixed = group(ScopeType.TEAM, teamId, "混在", "DEPUTY_ADMIN", "MANAGE_SCHEDULES", "MANAGE_SHIFTS");
         Long inOnly = group(ScopeType.TEAM, teamId, "範囲内", "DEPUTY_ADMIN", "MANAGE_SCHEDULES");
         flushAndClear();
-        assertForbiddenByClosure(perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + mixed),
+        assertForbiddenByClosure(perform(groupPatch(mixed,
                 groupJson("混在", "MEMBER", sched)), adminId), "混在のロール変更");
         em.clear();
         assertThat(targetRoleOf(mixed)).isEqualTo("DEPUTY_ADMIN");
         assertThat(groupPermissionNames(mixed)).containsExactly("MANAGE_SCHEDULES", "MANAGE_SHIFTS");
 
-        MvcResult ok = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + inOnly),
+        MvcResult ok = perform(groupPatch(inOnly,
                 groupJson("範囲内", "MEMBER", sched)), adminId);
         assertThat(ok.getResponse().getStatus()).isEqualTo(200);
         em.clear();
@@ -269,7 +356,7 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
         Long receipt = permission("RECEIPT_MANAGE");
         Long billing = permission("MANAGE_TEAM_BILLING");
         flushAndClear();
-        MvcResult cross = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + mixed),
+        MvcResult cross = perform(groupPatch(mixed,
                 groupJson("x", "DEPUTY_ADMIN", sched, files)), otherAdminId);
         assertThat(cross.getResponse().getStatus()).isEqualTo(404);
         assertThat(errorCode(cross)).isEqualTo("ROLE_006");
@@ -358,7 +445,7 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
                     "{\"groupIds\":[]}"), adminId).getResponse().getStatus()).isEqualTo(200);
             assertThat(perform(delete("/api/v1/teams/" + T + "/permission-groups/" + gDelete), adminId)
                     .getResponse().getStatus()).isEqualTo(204);
-            assertThat(perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + gRole),
+            assertThat(perform(groupPatch(gRole,
                     groupJson("Mロール", "DEPUTY_ADMIN", posts)), adminId).getResponse().getStatus()).isEqualTo(200);
             flushAndClear();
             for (Long m : List.of(memberUnassign, memberDelete, memberRole)) {
@@ -428,7 +515,7 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
     void 閉鎖中の重複ID() throws Exception {
         Long g = group(ScopeType.TEAM, teamId, "混在", "DEPUTY_ADMIN", "MANAGE_SCHEDULES", "MANAGE_SHIFTS");
         flushAndClear();
-        MvcResult dup = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
+        MvcResult dup = perform(groupPatch(g,
                 groupJson("混在", "DEPUTY_ADMIN", posts, posts)), adminId);
         assertThat(dup.getResponse().getStatus()).as(dup.getResponse().getContentAsString()).isEqualTo(404);
         assertThat(errorCode(dup)).isEqualTo("ROLE_007");
@@ -436,7 +523,7 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
         assertThat(groupPermissionNames(g)).containsExactly("MANAGE_SCHEDULES", "MANAGE_SHIFTS");
 
         // 保存済みの範囲外（MANAGE_SHIFTS）を要求にも含めた場合は、合成で重なるだけなので重複を除いて保存する
-        MvcResult overlap = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
+        MvcResult overlap = perform(groupPatch(g,
                 groupJson("混在", "DEPUTY_ADMIN", sched, shifts)), adminId);
         assertThat(overlap.getResponse().getStatus()).as(overlap.getResponse().getContentAsString()).isEqualTo(200);
         em.clear();
@@ -461,7 +548,7 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
                     .getResponse().getStatus()).isEqualTo(201);
             assertThat(perform(json(put("/api/v1/teams/" + T + "/members/" + deputyId + "/permission-groups"),
                     "{\"groupIds\":[" + g + "]}"), adminId).getResponse().getStatus()).isEqualTo(200);
-            assertThat(perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
+            assertThat(perform(groupPatch(g,
                     groupJson("新", "DEPUTY_ADMIN", sched)), adminId).getResponse().getStatus()).isEqualTo(200);
             em.clear();
             assertThat(groupPermissionNames(g)).as("開放中は送ったとおり（範囲外も外せる）").containsExactly("MANAGE_SCHEDULES");
@@ -473,7 +560,7 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
             setOpen(true);
             Long g = group(ScopeType.TEAM, teamId, "混在", "DEPUTY_ADMIN", "MANAGE_POSTS", "MANAGE_SHIFTS");
             flushAndClear();
-            MvcResult r = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
+            MvcResult r = perform(groupPatch(g,
                     groupJson("混在", "DEPUTY_ADMIN", posts)), adminId);
             assertThat(r.getResponse().getStatus()).as(r.getResponse().getContentAsString()).isEqualTo(200);
             List<String> retained = JsonPath.read(r.getResponse().getContentAsString(), "$.data.retainedByExtendedScope");
@@ -488,7 +575,7 @@ class PermissionGroupClosureIT extends AbstractPermissionScopeIT {
             setOpen(true);
             Long g = group(ScopeType.TEAM, teamId, "範囲内", "DEPUTY_ADMIN", "MANAGE_SCHEDULES");
             flushAndClear();
-            MvcResult dup = perform(json(patch("/api/v1/teams/" + T + "/permission-groups/" + g),
+            MvcResult dup = perform(groupPatch(g,
                     groupJson("範囲内", "DEPUTY_ADMIN", posts, posts)), adminId);
             assertThat(dup.getResponse().getStatus()).as(dup.getResponse().getContentAsString()).isEqualTo(404);
             assertThat(errorCode(dup)).isEqualTo("ROLE_007");

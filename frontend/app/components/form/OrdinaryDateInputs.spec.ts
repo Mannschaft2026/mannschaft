@@ -17,7 +17,7 @@ import type { JobPostingFormState } from '~/components/jobs/JobPostingForm.vue'
 import type { SurveyDetailResponse } from '~/types/survey'
 
 const api = vi.hoisted(() => ({
-  getTemplate: vi.fn(), getSubmission: vi.fn(), createSubmission: vi.fn(), updateSubmission: vi.fn(),
+  getTemplate: vi.fn(), getSubmission: vi.fn(), createSubmission: vi.fn(), updateSubmission: vi.fn(), listMySubmissions: vi.fn(),
   createTemplate: vi.fn(), updateTemplate: vi.fn(), createJob: vi.fn(), updateJob: vi.fn(), getJob: vi.fn(),
   createSurvey: vi.fn(), publishSurvey: vi.fn(), submitResponse: vi.fn(), getMyResponse: vi.fn(), createPost: vi.fn(),
 }))
@@ -49,8 +49,9 @@ const jobForm = (): JobPostingFormState => ({
 
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
-  api.getTemplate.mockResolvedValue({ data: { fields } })
+  api.getTemplate.mockResolvedValue({ data: { editPolicy: { allowEditAfterSubmit: false }, fields } })
   api.createSubmission.mockResolvedValue({ data: {} })
+  api.listMySubmissions.mockResolvedValue({ data: [] })
   api.createTemplate.mockResolvedValue({ data: {} })
   api.updateJob.mockResolvedValue({ data: {} })
   api.createJob.mockResolvedValue({ data: { id: 10 } })
@@ -67,7 +68,7 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 describe('CMP-260910-1557 通常フォームの実DatePicker', () => {
   it('動的フォームは一欄だけ無効でも送信を止め、他欄を保ち、明示クリア後に保存する', async () => {
-    const wrapper = await mountSuspended(FormSubmissionForm, { props: { scopeType: 'team', scopeId: '1', templateId: 1, visible: false }, global: { stubs } })
+    const wrapper = await mountSuspended(FormSubmissionForm, { props: { scopeType: 'team', scopeId: 1, templateId: 1, visible: false }, global: { stubs } })
     try {
       await wrapper.setProps({ visible: true })
       await flushPromises()
@@ -83,13 +84,13 @@ describe('CMP-260910-1557 通常フォームの実DatePicker', () => {
       expect(second!.props('modelValue')).toEqual(new Date(2026, 9, 1))
       await first!.get('input').setValue('')
       await vm.submit()
-      expect(api.createSubmission).toHaveBeenCalledWith('team', '1', expect.objectContaining({ values: expect.arrayContaining([expect.objectContaining({ fieldKey: 'date2', dateValue: '2026-10-01' })]) }))
+      expect(api.createSubmission).toHaveBeenCalledWith('team', 1, expect.objectContaining({ values: expect.arrayContaining([expect.objectContaining({ fieldKey: 'date2', dateValue: '2026-10-01' })]) }))
       expect(api.createSubmission.mock.calls[0]?.[2].values[0].dateValue).toBeUndefined()
     } finally { wrapper.unmount() }
   })
 
   it.each(['correct', 'clear'] as const)('フォーム期限は非同期検証前から旧値保存を止め、%s後だけ保存する', async (mode) => {
-    const wrapper = await mountSuspended(FormTemplateEditor, { props: { scopeType: 'team', scopeId: '1', visible: false }, global: { stubs } })
+    const wrapper = await mountSuspended(FormTemplateEditor, { props: { scopeType: 'team', scopeId: 1, visible: false }, global: { stubs } })
     try {
       await wrapper.setProps({ visible: true })
       const vm = wrapper.vm as unknown as { name: string; submit: () => Promise<void> }
@@ -102,7 +103,7 @@ describe('CMP-260910-1557 通常フォームの実DatePicker', () => {
       expect(api.createTemplate).not.toHaveBeenCalled()
       await input.setValue(mode === 'clear' ? '' : '2027/09/15 17:30')
       await vm.submit()
-      expect(api.createTemplate).toHaveBeenCalledWith('team', '1', expect.objectContaining({ deadline: mode === 'clear' ? undefined : new Date(2027, 8, 15, 17, 30).toISOString() }))
+      expect(api.createTemplate).toHaveBeenCalledWith('team', 1, expect.objectContaining({ deadline: mode === 'clear' ? undefined : new Date(2027, 8, 15, 17, 30).toISOString() }))
     } finally { wrapper.unmount() }
   })
 

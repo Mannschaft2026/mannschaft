@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -79,6 +80,25 @@ public interface IncidentRepository extends JpaRepository<IncidentEntity, Long> 
             @Param("userId") Long userId,
             @Param("canViewAll") boolean canViewAll,
             Pageable pageable);
+
+    /**
+     * SLA 超過対象（期限を過ぎ、超過フラグが未設定で、RESOLVED / CONFIRMED / CLOSED 以外）の
+     * 未削除インシデントを取得する。
+     *
+     * <p>{@code sla_deadline} は Hibernate が UTC で保存するため、比較する {@code now} も JPQL で束縛して
+     * 同じ変換を通す（生 SQL だと JST のまま比較され、最大 9 時間早く超過になる）。</p>
+     *
+     * @param now 現在日時（JVM 既定タイムゾーン）
+     * @return SLA 超過対象のインシデント
+     */
+    @Query("""
+            SELECT i FROM IncidentEntity i
+            WHERE i.slaDeadline < :now
+              AND i.isSlaBreached = false
+              AND i.status NOT IN ('RESOLVED', 'CONFIRMED', 'CLOSED')
+              AND i.deletedAt IS NULL
+            """)
+    List<IncidentEntity> findSlaBreachTargets(@Param("now") LocalDateTime now);
 
     /**
      * 報告者 ID で未削除インシデントを取得する。

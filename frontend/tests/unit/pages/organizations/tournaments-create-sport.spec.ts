@@ -26,7 +26,12 @@ mockNuxtImport('useRoute', () => () => ({ params: { slug: 'org-1' } }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useTournamentApi', () => () => ({ getTournaments, createTournament }))
 mockNuxtImport('useNotification', () => () => ({ success: notifySuccess, error: notifyError }))
-mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(true), loadPermissions: vi.fn() }))
+mockNuxtImport('useRoleAccess', () => () => ({
+  canManageScope: ref(true),
+  isAdminOrDeputy: ref(true),
+  roleResolved: ref(true),
+  loadPermissions: vi.fn(),
+}))
 mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
 
 /** ネイティブ input に値を流し込み v-model を更新する（teleport 先の DOM 用）。 */

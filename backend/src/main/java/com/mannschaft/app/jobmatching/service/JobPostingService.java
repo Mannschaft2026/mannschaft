@@ -217,7 +217,7 @@ public class JobPostingService {
      */
     @Transactional
     public JobPostingEntity close(Long postingId, Long userId) {
-        JobPostingEntity posting = findOrThrow(postingId);
+        JobPostingEntity posting = findForTermination(postingId);
         if (!jobPolicy.canEditPosting(userId, posting)) {
             throw new BusinessException(JobmatchingErrorCode.JOB_PERMISSION_DENIED);
         }
@@ -233,7 +233,7 @@ public class JobPostingService {
      */
     @Transactional
     public JobPostingEntity cancel(Long postingId, Long userId) {
-        JobPostingEntity posting = findOrThrow(postingId);
+        JobPostingEntity posting = findForTermination(postingId);
         if (!jobPolicy.canEditPosting(userId, posting)) {
             throw new BusinessException(JobmatchingErrorCode.JOB_PERMISSION_DENIED);
         }
@@ -381,6 +381,15 @@ public class JobPostingService {
     // ---------------------------------------------------------------------
     // 内部ヘルパー
     // ---------------------------------------------------------------------
+
+    /**
+     * 手動の募集終了・取消は、受諾と同じ求人行のロックを取ってから状態を判定する。
+     * 受諾で定員に達した場合は、待機前の OPEN ではなく確定後の CLOSED を使う。
+     */
+    private JobPostingEntity findForTermination(Long postingId) {
+        return postingRepository.findByIdForUpdate(postingId)
+                .orElseThrow(() -> new BusinessException(JobmatchingErrorCode.JOB_NOT_FOUND));
+    }
 
     /**
      * 求人をIDで取得、見つからなければ {@code JOB_NOT_FOUND} を送出する。

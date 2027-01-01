@@ -1,13 +1,18 @@
 package com.mannschaft.app.webhook.repository;
 
 import com.mannschaft.app.webhook.entity.WebhookDeliveryLogEntity;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Webhook配信ログリポジトリ。
@@ -15,12 +20,23 @@ import java.util.List;
 public interface WebhookDeliveryLogRepository extends JpaRepository<WebhookDeliveryLogEntity, Long> {
 
     /**
-     * エンドポイントIDに紐づく配信ログを作成日時降順で返す。
+     * エンドポイントIDに紐づく配信ログを作成日時降順で1ページ返す。
+     * 作成日時は秒単位なので、同じ秒の行がページの境目で重複・欠落しないよう ID でも並べる。
      *
      * @param endpointId エンドポイントID
-     * @return 配信ログリスト
+     * @param pageable   ページ指定
+     * @return 配信ログの1ページ
      */
-    List<WebhookDeliveryLogEntity> findByEndpointIdOrderByCreatedAtDesc(Long endpointId);
+    Page<WebhookDeliveryLogEntity> findByEndpointIdOrderByCreatedAtDescIdDesc(Long endpointId, Pageable pageable);
+
+    /**
+     * 配信ログの行をロックして返す（手動再送用）。同じトランザクションで先に読み込んでいると古い内容のままになる。
+     *
+     * @param id 配信ログID
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT l FROM WebhookDeliveryLogEntity l WHERE l.id = :id")
+    Optional<WebhookDeliveryLogEntity> findByIdForUpdate(@Param("id") Long id);
 
     /**
      * 複数エンドポイントの最新配信日時をまとめて返す。配信ログの無いエンドポイントは結果に含まれない。

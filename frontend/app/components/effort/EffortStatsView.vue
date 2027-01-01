@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 /**
  * F06.4.1 頑張り記録の集計表示（棒 / 折線 / 円 + 同内容の数値表）。
  *
@@ -15,7 +16,7 @@ const props = defineProps<{
   stats: EffortStatsResult
 }>()
 
-const { t, te } = useI18n()
+const { t, te, locale } = useI18n()
 
 const PALETTE = ['#2563eb', '#16a34a', '#d97706', '#9333ea', '#dc2626', '#0891b2', '#65a30d', '#db2777', '#4b5563', '#ca8a04', '#0d9488', '#7c3aed']
 
@@ -46,7 +47,7 @@ const chartData = computed<ChartData<'line' | 'pie', Array<number | null>>>(() =
   }
   const buckets = s.buckets ?? []
   return {
-    labels: buckets.map((b) => b.startOn ?? ''),
+    labels: buckets.map((b) => formatNumericLocalDate(b.startOn, locale.value)),
     datasets: [{
       label: s.unit ?? '',
       data: buckets.map((b) => toPlot(b.value)),
@@ -137,7 +138,7 @@ function bucketValue(v: string | undefined | null, sampleCount: number | undefin
         </thead>
         <tbody>
           <tr v-for="b in stats.buckets" :key="b.startOn" data-testid="effort-stats-row">
-            <td class="py-1">{{ b.startOn }}<template v-if="b.endOn && b.endOn !== b.startOn"> - {{ b.endOn }}</template></td>
+            <td class="py-1">{{ formatNumericLocalDate(b.startOn, locale) }}<template v-if="b.endOn && b.endOn !== b.startOn"> - {{ formatNumericLocalDate(b.endOn, locale) }}</template></td>
             <td class="py-1 text-right">{{ bucketCell(b.value, b.sampleCount) }}</td>
           </tr>
         </tbody>

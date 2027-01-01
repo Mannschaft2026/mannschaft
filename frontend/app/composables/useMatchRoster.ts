@@ -126,17 +126,17 @@ export function useMatchRoster(tournamentId: number, matchId: MaybeRefOrGetter<n
 
   // ===== 全チームメンバー表閲覧（主催者） =====
 
-  async function getAllRosters(): Promise<OrganizerRosterView[]> {
+  async function getAllRosters(isCurrent: () => boolean = () => true): Promise<OrganizerRosterView[]> {
     loadingAll.value = true
     try {
       const res = await api<{ data: OrganizerRosterView[] }>(`${basePath()}/rosters`)
-      allRosters.value = res.data
+      if (isCurrent()) allRosters.value = res.data
       return res.data
     } catch (err) {
-      notification.error(t('tournament.roster.error.load_all_failed'))
+      if (isCurrent()) notification.error(t('tournament.roster.error.load_all_failed'))
       throw err
     } finally {
-      loadingAll.value = false
+      if (isCurrent()) loadingAll.value = false
     }
   }
 

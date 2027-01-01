@@ -66,7 +66,7 @@ class SchoolAttendanceRegistrationIntegrityIT extends SchoolAttendanceAuthzFixtu
 
     @BeforeEach
     void setUp() {
-        seedWorld();
+        seedWorldWithCommittedTeams();
     }
 
     // ═════════════════════════════════════════════════════════════════════

@@ -1,0 +1,244 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261216-1824",
+  "scope": "app",
+  "implementation": {
+    "pr": 6236,
+    "sha": "af42794f0d660534760b48ade8bb45056c71d732"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "登録時、JP の郵便番号から都道府県・市区町村コードと両 hash が保存される",
+      "tests": [
+        {
+          "name": "UserRegionCodeWriteIT AC-1: メール登録で JP の郵便番号の利用者に両コードと両 hash が保存される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/region/UserRegionCodeWriteIT.java"
+        },
+        {
+          "name": "AC-1 登録画面から登録すると、郵便番号から都道府県・市区町村コードと hash が保存され、認証後にログインできる",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1824-region-codes.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "PUT /users/me で郵便番号を変えると新しいコードに更新される",
+      "tests": [
+        {
+          "name": "UserRegionCodeWriteIT AC-2: 郵便番号を変えると新しいコードに更新される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/region/UserRegionCodeWriteIT.java"
+        },
+        {
+          "name": "AC-2: 設定画面で郵便番号を変えると地域コードが変わり、郵便番号を保持したまま表示名だけ更新しても地域が保たれる",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1824-region-codes.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "国を JP から他国に、または locale の変更で実効国が変わると4列が NULL になる",
+      "tests": [
+        {
+          "name": "UserRegionCodeWriteIT AC-3: 国を JP→US に変えると地域4列が NULL になる／locale の変更で実効国が JP でなくなると NULL になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/region/UserRegionCodeWriteIT.java"
+        },
+        {
+          "name": "AC-3: 言語設定で国を海外（United States of America）に変えると4列が空になる",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1824-region-codes.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "郵便番号を消去すると4列が NULL になる（API・画面では JP の郵便番号を空にできないため、イベント処理で確認）",
+      "tests": [
+        {
+          "name": "UserRegionCodeWriteIT AC-4: 郵便番号が消去された利用者のイベントを処理すると地域4列が NULL になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/region/UserRegionCodeWriteIT.java"
+        },
+        {
+          "name": "AC-4: JP の利用者は設定画面で郵便番号を空にできない（必須表示・保存不可）。地域コードは変わらない",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1824-region-codes.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "マスタ未収録の郵便番号では4列が NULL になり、古い値を残さない",
+      "tests": [
+        {
+          "name": "UserRegionCodeWriteIT AC-5: マスタに無い郵便番号・6桁・8桁の番号は4列 NULL",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/region/UserRegionCodeWriteIT.java"
+        },
+        {
+          "name": "AC-5/AC-6: 未収録の郵便番号で4列が空、同一県内で複数市区町村の番号では都道府県だけになる",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1824-region-codes.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "同一県内で複数市区町村にまたがると県のみ、県もまたがると両方 NULL",
+      "tests": [
+        {
+          "name": "UserRegionCodeWriteIT AC-6: 同一県内の複数市区町村は県のみ／県をまたぐ番号は両方 NULL",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/region/UserRegionCodeWriteIT.java"
+        },
+        {
+          "name": "AC-5/AC-6: 未収録の郵便番号で4列が空、同一県内で複数市区町村の番号では都道府県だけになる",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1824-region-codes.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "政令市の区の利用者が、REGION_CITY の区コード指定・市コード指定の両方で対象になる",
+      "tests": [
+        {
+          "name": "AdRegionSegmentTargetingIT AC-7: 区の成人は区コード指定でも市コード指定でも対象者になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/region/AdRegionSegmentTargetingIT.java"
+        },
+        {
+          "name": "CitySegmentEvaluatorTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/evaluator/CitySegmentEvaluatorTest.java"
+        },
+        {
+          "name": "AC-7/8/12: 広告主がウィザードで市コード 14100（横浜市）を指定すると、区の利用者が当たり、17歳・年齢不明は外れる",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1824-region-codes.real.spec.ts"
+        },
+        {
+          "name": "AC-7: 区コード 14101（鶴見区）指定では鶴見区の利用者だけが当たり、中区の利用者は当たらない",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1824-region-codes.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "実データで REGION_PREFECTURE / REGION_CITY が対象者を返す",
+      "tests": [
+        {
+          "name": "AdRegionSegmentTargetingIT AC-8: REGION_PREFECTURE・REGION_CITY で地域を保存した成人が対象者として返る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/region/AdRegionSegmentTargetingIT.java"
+        },
+        {
+          "name": "AC-8/12: 都道府県 14（神奈川県）指定で県内の利用者が当たり、17歳・年齢不明は外れる",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1824-region-codes.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "バックフィルは再実行で結果が変わらず、途中1件の失敗でも他は進む",
+      "tests": [
+        {
+          "name": "UserRegionCodeBackfillIT AC-9: 一括反映・冪等・途中の復号失敗や DB 失敗でも前後は反映される・郵便番号が無い利用者は NULL に戻る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/region/UserRegionCodeBackfillIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "地域の書き込みが失敗してもプロフィール更新は成功し、失敗はログに残り、バックフィルで回復する",
+      "tests": [
+        {
+          "name": "UserRegionCodeWriteIT AC-10: 地域の書き込みが失敗してもプロフィール更新は 200 で確定し、失敗は WARN 以上でログに残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/region/UserRegionCodeWriteIT.java"
+        },
+        {
+          "name": "UserRegionCodeBackfillIT AC-9: 既存利用者へ一括反映される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/region/UserRegionCodeBackfillIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "退会・匿名化で4列が NULL になる（回帰防止）",
+      "tests": [
+        {
+          "name": "UserRegionCodeWriteIT AC-11: 退会（匿名化）で地域4列が NULL になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/region/UserRegionCodeWriteIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "未成年は地域コードがあっても地域セグメントの対象者に入らない",
+      "tests": [
+        {
+          "name": "AdRegionSegmentTargetingIT AC-12: 未成年（17歳）は地域コードを保存されても対象者に入らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/region/AdRegionSegmentTargetingIT.java"
+        },
+        {
+          "name": "AC-7/8/12: 広告主がウィザードで市コード 14100（横浜市）を指定すると、区の利用者が当たり、17歳・年齢不明は外れる",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1824-region-codes.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "本人データエクスポートに地域コードが入る",
+      "tests": [
+        {
+          "name": "PersonalDataRegionCodeExportIT AC-13: account.json に都道府県コードと市区町村コードが入る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gdpr/PersonalDataRegionCodeExportIT.java"
+        },
+        {
+          "name": "AC-13: 設定画面からデータエクスポートを要求・ダウンロードすると、account.json に地域コードが入っている",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1824-region-codes.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "マスタの再取り込みで重複せず、廃止された番号は消える",
+      "tests": [
+        {
+          "name": "PostalCodeRegionMasterIT AC-14: 2回取り込んでも重複しない／CSV から消えた郵便番号は削除される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/postal/PostalCodeRegionMasterIT.java"
+        },
+        {
+          "name": "PostalCodeRegionImportJobIT 取り込みに成功すると、続けて利用者の地域コードへ反映される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/postal/PostalCodeRegionImportJobIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "バックフィル・マスタ参照が利用者数に比例してクエリを増やさない",
+      "tests": [
+        {
+          "name": "UserRegionCodeBackfillIT AC-15: バックフィルの問い合わせ回数が利用者数 N に比例しない（N=50 と N=500）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/region/UserRegionCodeBackfillIT.java"
+        },
+        {
+          "name": "PostalCodeRegionMasterIT AC-15: 郵便番号のまとめ引きの問い合わせ回数が件数 N に比例しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/postal/PostalCodeRegionMasterIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51979747580
+    },
+    {
+      "runId": 51979747511
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6236"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-1824-1823-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-1824-1823-exploratory.md"
+    }
+  },
+  "regressions": []
+}

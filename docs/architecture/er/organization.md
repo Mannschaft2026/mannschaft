@@ -79,6 +79,7 @@ erDiagram
 | [billing](billing.md) | `billing_price_versions` | `organization_id` | ID参照 | `organizations` |
 | [billing](billing.md) | `billing_quotes` | `organization_id` | ID参照 | `organizations` |
 | [billing](billing.md) | `billing_return_state_nonces` | `organization_id` | ID参照 | `organizations` |
+| [billing](billing.md) | `campaign_purchases` | `organization_id` | ID参照 | `organizations` |
 | [billing](billing.md) | `entitlements` | `organization_id` | ID参照 | `organizations` |
 | [chat](chat.md) | `chat_channels` | `organization_id` | ID参照 | `organizations` |
 | [cms](cms.md) | `blog_post_publication_requests` | `organization_id` | ID参照 | `organizations` |

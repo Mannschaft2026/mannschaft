@@ -25,6 +25,15 @@
       "recipients": "收件人",
       "no_recipients": "没有收件人",
       "attachments": "附件",
+      "attachment": {
+        "unnamed": "未命名附件",
+        "download_label": "保存 {name}",
+        "preparing": "准备中…",
+        "preparing_label": "正在准备保存 {name}",
+        "download_failed": "无法保存附件，请重试。",
+        "list_failed": "无法获取附件。",
+        "retry": "重试"
+      },
       "comments": "评论",
       "no_comments": "暂无评论",
       "stamp": {
@@ -76,7 +85,8 @@
         "priority": "优先级",
         "due_date": "截止日期（可选）",
         "sequential_count": "顺序传阅人数（前 N 人）",
-        "sequential_count_placeholder": "请输入人数"
+        "sequential_count_placeholder": "请输入人数",
+        "attachments": "附件（可选）"
       },
       "mode": {
         "SIMULTANEOUS": "同时",
@@ -103,9 +113,35 @@
         "members_load_failed": "获取成员列表失败",
         "hybrid_needs_two_or_more": "混合模式请至少选择 2 名收件人",
         "sequential_count_range": "顺序传阅人数须在 1 至收件人数之间（最大 {max}）"
+      },
+      "close_as_draft": "保留草稿并关闭",
+      "drop_and_start": "移除失败的文件并开始传阅",
+      "retry_upload": "仅重试失败的文件",
+      "retry_activate": "重试开始传阅",
+      "unknown": "无法确认传阅是否已创建。重新发送可能导致重复，请先查看列表。",
+      "unknown_reopen": "如果未创建，请关闭并重新打开此窗口以新建传阅。",
+      "stalled": {
+        "upload": "草稿已保存。还有{count}个文件未添加，传阅尚未开始。",
+        "activate": "草稿已保存，但无法开始传阅。",
+        "changed": "传阅状态已被其他操作更改。未添加的文件有{count}个，请在列表中确认。",
+        "drop_failed": "无法移除失败的文件，请重试。"
+      },
+      "closed": {
+        "unattached": "草稿已保存。有{count}个文件尚未完成添加。请打开草稿确认。",
+        "draft_saved": "已保存为草稿（尚未传阅）"
       }
     },
     "list": {
+      "activate": {
+        "button": "开始传阅",
+        "confirm_title": "开始传阅",
+        "confirm_message": "确定开始传阅“{title}”吗？",
+        "accept": "开始传阅",
+        "success": "已开始传阅",
+        "failed": "无法开始传阅",
+        "with_attachments": "{message}（附件{count}个）",
+        "without_attachments": "{message}（无附件）"
+      },
       "back": "返回",
       "cancel": {
         "button": "撤销",
@@ -122,7 +158,59 @@
         "accept": "删除",
         "success": "已删除传阅",
         "failed": "删除传阅失败"
-      }
+      },
+      "all": "全部",
+      "status": "状态",
+      "create": "创建传阅",
+      "empty": "暂无传阅"
+    },
+    "notices_label": "提示信息",
+    "attachment": {
+      "add": "添加文件",
+      "hint": "最多10个文件，单个不超过20MB，合计不超过50MB（图片、PDF、文本、CSV、Office文档）",
+      "remove_label": "移除 {name}",
+      "progress": "已添加 {done}/{total} 个文件",
+      "retry": "重试添加",
+      "state": {
+        "pending": "等待上传",
+        "uploading": "上传中",
+        "registered": "已添加",
+        "failed": "失败"
+      },
+      "rejected": {
+        "count": "{name}：最多只能添加10个附件",
+        "size": "{name}：超过单个文件上限（20MB）",
+        "total": "{name}：超过合计上限（50MB）",
+        "empty": "{name}：无法添加空文件",
+        "type": "{name}：不支持的文件格式",
+        "duplicate": "{name}：已存在同名文件",
+        "nameTooLong": "{name}：文件名不能超过255个字符"
+      },
+      "failure": {
+        "network": "无法连接，请重试",
+        "storage": "向存储发送文件失败",
+        "quota": "存储空间不足。请删除不需要的文件后重试",
+        "restart": "上传已过期或发生冲突。重试时将重新上传",
+        "state": "传阅状态已变化，无法添加附件",
+        "count": "附件数量超过上限",
+        "size": "超过单个文件大小上限",
+        "total": "超过附件合计大小上限",
+        "type": "不支持的文件格式",
+        "notFound": "找不到该传阅，无法添加附件",
+        "rejected": "无法添加附件"
+      },
+      "delete": {
+        "label": "删除 {name}",
+        "confirm": "要删除“{name}”吗？此操作无法撤销。",
+        "accept": "删除",
+        "success": "附件已删除"
+      },
+      "notice": {
+        "changed": "传阅状态已变化，已更新显示",
+        "delete_failed": "无法删除附件，请重试。",
+        "drop_failed": "无法确认文件是否已添加或无法撤销，因此未能移除该文件。请重试。"
+      },
+      "closed_unattached": "有{count}个文件尚未完成添加。请打开草稿确认。"
     }
   }
 }

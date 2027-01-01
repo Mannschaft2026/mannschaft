@@ -198,6 +198,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
                     """, RATE_NOTICE, scheduleId, organizationId);
             jdbc.update("DELETE FROM shift_slots WHERE schedule_id = ?", scheduleId);
             jdbc.update("DELETE FROM shift_schedules WHERE id = ?", scheduleId);
+            jdbc.update("DELETE FROM scope_lifecycle_locks WHERE scope_kind = 'TEAM' AND scope_id = ?", teamId);
             jdbc.update("DELETE FROM teams WHERE id = ?", teamId);
             jdbc.update("DELETE FROM organizations WHERE id = ?", organizationId);
         }
@@ -214,7 +215,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
         }).status()).isEqualTo(UNAVAILABLE);
         assertUnchanged();
 
-        shift.transitionStatus(scheduleId, "ARCHIVED", ACTOR);
+        shift.transitionStatus(scheduleId, "ARCHIVED", ACTOR, teamId, 0L);
         assertThat(coordinator.execute(key(), () -> {
             throw new AssertionError("公開終了後の予算清掃に達した");
         }).status()).isEqualTo(UNAVAILABLE);
@@ -240,7 +241,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
                         GENERATION, Set.of(organizationId)))
                         .isInstanceOf(ShiftBudgetReservedPublicationCleanup.RetryRequiredException.class);
                 var change = executor.submit(() -> {
-                    assertThatThrownBy(() -> shift.transitionStatus(scheduleId, "ARCHIVED", ACTOR))
+                    assertThatThrownBy(() -> shift.transitionStatus(scheduleId, "ARCHIVED", ACTOR, teamId, 0L))
                             .hasMessageContaining("公開変更と予算操作が競合");
                 });
                 change.get(5, TimeUnit.SECONDS);
@@ -255,7 +256,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
             assertThat(committed.result().asInt()).isOne();
         }
 
-        shift.transitionStatus(scheduleId, "ARCHIVED", ACTOR);
+        shift.transitionStatus(scheduleId, "ARCHIVED", ACTOR, teamId, 0L);
         assertThat(jdbc.queryForObject("SELECT status FROM shift_schedules WHERE id = ?",
                 String.class, scheduleId)).isEqualTo("ARCHIVED");
         assertThat(jdbc.queryForObject("SELECT status FROM shift_budget_consumptions WHERE id = ?",
@@ -397,7 +398,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
         assertThat(cleanup.cancellation().cancelled()).isOne();
         assertThat(activeReservationCount()).isZero();
 
-        shift.transitionStatus(scheduleId, "ARCHIVED", ACTOR);
+        shift.transitionStatus(scheduleId, "ARCHIVED", ACTOR, teamId, 0L);
         assertThat(jdbc.queryForObject("SELECT status FROM shift_schedules WHERE id = ?",
                 String.class, scheduleId)).isEqualTo("ARCHIVED");
         assertThat(reservedCleanup.execute(executionId, scheduleId, GENERATION, Set.of(organizationId)))

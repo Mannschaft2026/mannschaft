@@ -104,7 +104,7 @@ class ShiftAutoAssignCurrentSourceContractIT extends AbstractMySqlIntegrationTes
 
         long version = slots.findById(slotId).orElseThrow().getVersion();
         slotService.patchSlotAssignments(slotId,
-                new SlotAssignmentPatchRequest(List.of(a), List.of(), version), admin);
+                new SlotAssignmentPatchRequest(List.of(a), List.of(), version), admin, slotService.resolveSlotTeamId(slotId), 0L);
         reload();
         assertThat(assigned()).containsExactly(a);
         assertThat(assignments.findById(proposedA).orElseThrow().getStatus())

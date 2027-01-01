@@ -1,5 +1,8 @@
 package com.mannschaft.app.shift.service;
 
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.ShiftMapper;
@@ -13,6 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Objects;
 import java.util.List;
 
 /**
@@ -37,6 +41,7 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class ShiftPositionService {
 
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
     private final ShiftPositionRepository positionRepository;
     private final ShiftMapper shiftMapper;
 
@@ -78,7 +83,10 @@ public class ShiftPositionService {
      * @throws BusinessException 名前の重複（POSITION_NAME_DUPLICATE）
      */
     @Transactional
-    public ShiftPositionResponse createPosition(Long teamId, CreatePositionRequest req) {
+    public ShiftPositionResponse createPosition(Long teamId, CreatePositionRequest req, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(
+                ScopeLifecycleKind.TEAM, teamId,
+                expectedGeneration, CommonErrorCode.COMMON_002);
         // 認可（当該チームの ADMIN 以上）は Facade 済み。
         // 重複チェック
         positionRepository.findByTeamIdAndName(teamId, req.getName())
@@ -106,9 +114,15 @@ public class ShiftPositionService {
      * @throws BusinessException 不在（SHIFT_004 / 404）
      */
     @Transactional
-    public ShiftPositionResponse updatePosition(Long positionId, UpdatePositionRequest req) {
+    public ShiftPositionResponse updatePosition(Long positionId, UpdatePositionRequest req, Long expectedTeamId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(
+                ScopeLifecycleKind.TEAM, expectedTeamId,
+                expectedGeneration, ShiftErrorCode.SHIFT_POSITION_NOT_FOUND);
         // 認可は Facade 済み。認可の後にポジションが消えた競合を 404 にするため読み直す。
         ShiftPositionEntity entity = findPositionOrThrow(positionId);
+        if (!Objects.equals(entity.getTeamId(), expectedTeamId)) {
+            throw new BusinessException(ShiftErrorCode.SHIFT_POSITION_NOT_FOUND);
+        }
 
         if (req.getName() != null) {
             // 名前変更時は重複チェック
@@ -142,9 +156,15 @@ public class ShiftPositionService {
      * @throws BusinessException 不在（SHIFT_004 / 404）
      */
     @Transactional
-    public void deletePosition(Long positionId) {
+    public void deletePosition(Long positionId, Long expectedTeamId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(
+                ScopeLifecycleKind.TEAM, expectedTeamId,
+                expectedGeneration, ShiftErrorCode.SHIFT_POSITION_NOT_FOUND);
         // 認可は Facade 済み。認可の後にポジションが消えた競合を 404 にするため読み直す。
         ShiftPositionEntity entity = findPositionOrThrow(positionId);
+        if (!Objects.equals(entity.getTeamId(), expectedTeamId)) {
+            throw new BusinessException(ShiftErrorCode.SHIFT_POSITION_NOT_FOUND);
+        }
         positionRepository.delete(entity);
         log.info("シフトポジション削除: id={}", positionId);
     }

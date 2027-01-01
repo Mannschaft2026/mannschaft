@@ -18,7 +18,10 @@
       "year_to": "End fiscal year",
       "no_data": "No repair plan data available",
       "total": "Total",
-      "cpi_note": "CPI: 2024=100, MLIT FY2023 guideline 1.5%/year"
+      "cpi_note": "CPI: 2024=100, MLIT FY2023 guideline 1.5%/year",
+      "layer_toggle_label": "Repair cost display:",
+      "amount_axis": "Repair cost (JPY)",
+      "coming_soon": "(coming soon)"
     },
     "category": {
       "EXTERIOR": "Exterior / Paint",

@@ -3,11 +3,13 @@
     "comingSoon": "곧 공개",
     "team": {
       "title": "팀 관리 콘솔",
-      "subtitle": "팀의 예약·예산·승인 대기·멤버·설정을 한곳에서 관리합니다"
+      "subtitle": "팀의 예약·예산·승인 대기·멤버·설정을 한곳에서 관리합니다",
+      "subtitle_closed": "팀의 승인 대기·멤버·설정을 한곳에서 관리합니다"
     },
     "organization": {
       "title": "조직 관리 콘솔",
-      "subtitle": "조직의 예산·결제·승인 대기·멤버·설정을 한곳에서 관리합니다"
+      "subtitle": "조직의 예산·결제·승인 대기·멤버·설정을 한곳에서 관리합니다",
+      "subtitle_closed": "조직의 승인 대기·멤버·설정을 한곳에서 관리합니다"
     },
     "cards": {
       "teamAffiliation": {
@@ -24,7 +26,8 @@
       },
       "approvals": {
         "title": "승인 대기",
-        "desc": "예약·시프트·매칭 등 관리자가 처리해야 할 승인 대기를 통합 확인합니다"
+        "desc": "예약·시프트·매칭 등 관리자가 처리해야 할 승인 대기를 통합 확인합니다",
+        "desc_closed": "관리자가 처리해야 할 승인 대기를 통합 확인합니다"
       },
       "dashboard": {
         "title": "관리자 대시보드",
@@ -185,7 +188,8 @@
       "delete": "삭제",
       "cancel": "취소",
       "assignTitle": "사용자 할당: {name}",
-      "userId": "사용자 ID"
+      "userId": "사용자 ID",
+      "userIdInvalid": "사용자 ID는 숫자만 입력해 주세요(1 이상의 정수)"
     },
     "personReports": {
     "destination": "신고 대상",
@@ -216,6 +220,7 @@
       "blocked": "차단됨",
       "blockFailed": "차단에 실패하여 결과를 갱신하지 않았습니다.",
       "blockAssignedAdminOnly": "이 대상은 권한 그룹이 할당되어 있으므로 이 팀/조직의 관리자 본인만 차단할 수 있습니다.",
+      "blockHigherRole": "이 대상은 당신과 같거나 높은 위치에 있으므로 차단할 수 없습니다.",
       "blockWarning": "차단하면 이 범위에서 해당 구성원이 제외됩니다.",
       "resolve": "처리 완료",
       "dismiss": "기각",

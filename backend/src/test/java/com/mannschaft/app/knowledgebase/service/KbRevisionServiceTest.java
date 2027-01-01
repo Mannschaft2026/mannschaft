@@ -2,6 +2,7 @@ package com.mannschaft.app.knowledgebase.service;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.knowledgebase.KnowledgeBaseErrorCode;
+import com.mannschaft.app.knowledgebase.KnowledgeBaseMapper;
 import com.mannschaft.app.knowledgebase.PageAccessLevel;
 import com.mannschaft.app.knowledgebase.PageStatus;
 import com.mannschaft.app.knowledgebase.entity.KbPageEntity;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -40,7 +42,6 @@ class KbRevisionServiceTest {
     private static final Long PAGE_ID = 10L;
     private static final Long REVISION_ID = 5L;
     private static final Long USER_ID = 100L;
-    private static final String ADMIN_ROLE = "ADMIN";
     private static final String SCOPE_TYPE = "TEAM";
     private static final Long SCOPE_ID = 1L;
 
@@ -48,6 +49,9 @@ class KbRevisionServiceTest {
     private KbPageRepository pageRepository;
     @Mock
     private KbPageRevisionRepository revisionRepository;
+
+    @Spy
+    private KnowledgeBaseMapper mapper = new KnowledgeBaseMapper();
 
     @InjectMocks
     private KbRevisionService service;
@@ -103,7 +107,7 @@ class KbRevisionServiceTest {
             given(revisionRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
             given(pageRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
-            service.restoreRevision(PAGE_ID, REVISION_ID, SCOPE_TYPE, SCOPE_ID, USER_ID, ADMIN_ROLE);
+            service.restoreRevision(PAGE_ID, REVISION_ID, SCOPE_TYPE, SCOPE_ID, USER_ID, true);
 
             ArgumentCaptor<KbPageEntity> captor = ArgumentCaptor.forClass(KbPageEntity.class);
             verify(pageRepository).save(captor.capture());
@@ -130,7 +134,7 @@ class KbRevisionServiceTest {
                     .willReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.restoreRevision(
-                    PAGE_ID, REVISION_ID, SCOPE_TYPE, SCOPE_ID, USER_ID, ADMIN_ROLE))
+                    PAGE_ID, REVISION_ID, SCOPE_TYPE, SCOPE_ID, USER_ID, true))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(KnowledgeBaseErrorCode.KB_007);
@@ -146,7 +150,7 @@ class KbRevisionServiceTest {
 
             assertThatThrownBy(
                     () -> service.restoreRevision(
-                            PAGE_ID, REVISION_ID, SCOPE_TYPE, SCOPE_ID, USER_ID, "MEMBER"))
+                            PAGE_ID, REVISION_ID, SCOPE_TYPE, SCOPE_ID, USER_ID, false))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(KnowledgeBaseErrorCode.KB_002);
@@ -160,7 +164,7 @@ class KbRevisionServiceTest {
             given(pageRepository.findByIdAndDeletedAtIsNull(PAGE_ID)).willReturn(Optional.of(page));
 
             assertThatThrownBy(() -> service.restoreRevision(
-                    PAGE_ID, REVISION_ID, "TEAM", 999L, USER_ID, ADMIN_ROLE))
+                    PAGE_ID, REVISION_ID, "TEAM", 999L, USER_ID, true))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(KnowledgeBaseErrorCode.KB_001);

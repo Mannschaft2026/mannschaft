@@ -1,6 +1,29 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import type { Component } from 'nuxt/schema'
 import { buildGateRouteRules } from './app/constants/featureGates'
+import { removeUnusedPageMetaImports } from './scripts/remove-unused-page-meta.mjs'
+
+const wrappedTemplates = new WeakSet<object>()
+
+// Nuxt のグローバル登録は Lazy 名ごとに別のラッパーを要求する。
+// PrimeVue の標準形だけ生成元にまとめ、コンポーネント本体は利用時に読み込む。
+function inlinePrimeVueLoaders(source: string, components: Component[]) {
+  return source.replace(/^import \{ (\w+(?:, \w+)*) \} from '#components'$/m, (line, imports: string) => {
+    const loaders: string[] = []
+    const remaining = imports.split(', ').filter(name => {
+      if (!name.startsWith('Lazy')) return true
+      const [component, duplicate] = components.filter(c => c.pascalName === name.slice(4))
+      if (!component || duplicate || component.global !== true || component.mode !== 'all'
+        || component.export !== 'default' || !/^primevue\/[\w-]+$/.test(component.filePath)) return true
+      loaders.push(`const ${name} = defineAsyncComponent(() => import(${JSON.stringify(component.filePath)}).then(r => r.default || r))`)
+      return false
+    })
+    if (!loaders.length) return line
+    if (remaining.length) loaders.unshift(`import { ${remaining.join(', ')} } from '#components'`)
+    return ["import { defineAsyncComponent } from 'vue'", ...loaders].join('\n')
+  })
+}
 
 // ──────────────────────────────────────────────────────────────────────────
 // セキュリティヘッダー / CSP（nuxt-security）
@@ -82,7 +105,7 @@ export default defineNuxtConfig({
     },
   },
   // 本番では Nuxt DevTools を無効化（情報露出・バンドル肥大の抑止）。
-  // Nuxt DevTools の専用パネルは利用方針により全環境で無効化する（インストール時の互換パッチは維持）。
+  // Nuxt DevTools の専用パネルは利用方針により全環境で無効化する。
   devtools: { enabled: false },
 
   app: {
@@ -141,6 +164,9 @@ export default defineNuxtConfig({
     // 残り根治しなかったため、この host 変更が正しい根治策）。
     host: '::',
   },
+
+  // main.css が Tailwind の各 directive を含むため、既定 CSS の重複注入を防ぐ。
+  tailwindcss: { cssPath: false },
 
   modules: [
     '@nuxtjs/i18n',
@@ -330,6 +356,13 @@ export default defineNuxtConfig({
       // 正式画像は必要時だけ取得し、SW installで全packを先読みしない。
       globIgnores: ['**/node_modules/**/*', 'ranch/approved/**'],
       runtimeCaching: [
+        // メンテナンス状態は古い応答を返すと停止・復旧を取り違えるため、キャッシュしない（F10.1）。
+        // 汎用の /public/ ルールより前（先勝ち）に置く。
+        {
+          urlPattern: /\/api\/v1\/public\/maintenance-status(?=[?#]|$)/,
+          handler: 'NetworkOnly' as const,
+          method: 'GET',
+        },
         // 閲覧者ごとに応答が変わる公開コメント一覧（mine = 自分のコメントか。CMP-261218-1621）は
         // 端末の共有キャッシュに残さない。汎用の /public/ ルールより前（先勝ち）に置く。
         // NetworkFirst だと 3 秒超でキャッシュを返し、別ユーザーの mine を表示しうる。
@@ -604,6 +637,7 @@ export default defineNuxtConfig({
           'ja/forms.json',
           'ja/todo_page.json',
           'ja/scope_pages.json',
+          'ja/scope_detail.json',
           'ja/succession.json',
           'ja/wallet.json',
           'ja/village.json',
@@ -621,6 +655,8 @@ export default defineNuxtConfig({
           'ja/inbox.json',
           'ja/schedule.json',
           'ja/return_stay_plan.json',
+          'ja/prefecture.json',
+          'ja/resume_page.json',
           'ja/payment.json',
           'ja/match.json',
           'ja/tournament.json',
@@ -640,6 +676,9 @@ export default defineNuxtConfig({
           'ja/kb.json',
           'ja/system_admin_dashboard.json',
           'ja/blog_pages.json',
+          'ja/markdown_editor.json',
+          'ja/personal_pages.json',
+          'ja/settings_pages.json',
           'ja/incident.json',
           'ja/beta_restriction.json',
           'ja/feedback.json',
@@ -717,6 +756,7 @@ export default defineNuxtConfig({
           'en/forms.json',
           'en/todo_page.json',
           'en/scope_pages.json',
+          'en/scope_detail.json',
           'en/succession.json',
           'en/wallet.json',
           'en/village.json',
@@ -734,6 +774,8 @@ export default defineNuxtConfig({
           'en/inbox.json',
           'en/schedule.json',
           'en/return_stay_plan.json',
+          'en/prefecture.json',
+          'en/resume_page.json',
           'en/payment.json',
           'en/match.json',
           'en/tournament.json',
@@ -753,6 +795,9 @@ export default defineNuxtConfig({
           'en/kb.json',
           'en/system_admin_dashboard.json',
           'en/blog_pages.json',
+          'en/markdown_editor.json',
+          'en/personal_pages.json',
+          'en/settings_pages.json',
           'en/incident.json',
           'en/beta_restriction.json',
           'en/feedback.json',
@@ -830,6 +875,7 @@ export default defineNuxtConfig({
           'zh/forms.json',
           'zh/todo_page.json',
           'zh/scope_pages.json',
+          'zh/scope_detail.json',
           'zh/succession.json',
           'zh/wallet.json',
           'zh/village.json',
@@ -847,6 +893,8 @@ export default defineNuxtConfig({
           'zh/inbox.json',
           'zh/schedule.json',
           'zh/return_stay_plan.json',
+          'zh/prefecture.json',
+          'zh/resume_page.json',
           'zh/payment.json',
           'zh/match.json',
           'zh/tournament.json',
@@ -866,6 +914,9 @@ export default defineNuxtConfig({
           'zh/kb.json',
           'zh/system_admin_dashboard.json',
           'zh/blog_pages.json',
+          'zh/markdown_editor.json',
+          'zh/personal_pages.json',
+          'zh/settings_pages.json',
           'zh/incident.json',
           'zh/beta_restriction.json',
           'zh/feedback.json',
@@ -943,6 +994,7 @@ export default defineNuxtConfig({
           'ko/forms.json',
           'ko/todo_page.json',
           'ko/scope_pages.json',
+          'ko/scope_detail.json',
           'ko/succession.json',
           'ko/wallet.json',
           'ko/village.json',
@@ -960,6 +1012,8 @@ export default defineNuxtConfig({
           'ko/inbox.json',
           'ko/schedule.json',
           'ko/return_stay_plan.json',
+          'ko/prefecture.json',
+          'ko/resume_page.json',
           'ko/payment.json',
           'ko/match.json',
           'ko/tournament.json',
@@ -979,6 +1033,9 @@ export default defineNuxtConfig({
           'ko/kb.json',
           'ko/system_admin_dashboard.json',
           'ko/blog_pages.json',
+          'ko/markdown_editor.json',
+          'ko/personal_pages.json',
+          'ko/settings_pages.json',
           'ko/incident.json',
           'ko/beta_restriction.json',
           'ko/feedback.json',
@@ -1056,6 +1113,7 @@ export default defineNuxtConfig({
           'es/forms.json',
           'es/todo_page.json',
           'es/scope_pages.json',
+          'es/scope_detail.json',
           'es/succession.json',
           'es/wallet.json',
           'es/village.json',
@@ -1073,6 +1131,8 @@ export default defineNuxtConfig({
           'es/inbox.json',
           'es/schedule.json',
           'es/return_stay_plan.json',
+          'es/prefecture.json',
+          'es/resume_page.json',
           'es/payment.json',
           'es/match.json',
           'es/tournament.json',
@@ -1092,6 +1152,9 @@ export default defineNuxtConfig({
           'es/kb.json',
           'es/system_admin_dashboard.json',
           'es/blog_pages.json',
+          'es/markdown_editor.json',
+          'es/personal_pages.json',
+          'es/settings_pages.json',
           'es/incident.json',
           'es/beta_restriction.json',
           'es/feedback.json',
@@ -1169,6 +1232,7 @@ export default defineNuxtConfig({
           'de/forms.json',
           'de/todo_page.json',
           'de/scope_pages.json',
+          'de/scope_detail.json',
           'de/succession.json',
           'de/wallet.json',
           'de/village.json',
@@ -1186,6 +1250,8 @@ export default defineNuxtConfig({
           'de/inbox.json',
           'de/schedule.json',
           'de/return_stay_plan.json',
+          'de/prefecture.json',
+          'de/resume_page.json',
           'de/payment.json',
           'de/match.json',
           'de/tournament.json',
@@ -1205,6 +1271,9 @@ export default defineNuxtConfig({
           'de/kb.json',
           'de/system_admin_dashboard.json',
           'de/blog_pages.json',
+          'de/markdown_editor.json',
+          'de/personal_pages.json',
+          'de/settings_pages.json',
           'de/incident.json',
           'de/beta_restriction.json',
           'de/feedback.json',
@@ -1309,7 +1378,26 @@ export default defineNuxtConfig({
   },
 
   $development: {
+    experimental: {
+      // 静的 layout をルートへ含め、動的なメタは Nuxt の macro に委ねる。
+      extraPageMetaExtractionKeys: ['layout'],
+    },
     hooks: {
+      'app:templates'(app) {
+        // 再生成のたびに Nuxt の出力を検査し、不要な macro だけを取り除く。
+        const routes = app.templates.find(template => template.filename === 'routes.mjs')
+        if (routes?.getContents && !wrappedTemplates.has(routes)) {
+          const getContents = routes.getContents
+          routes.getContents = async (context) => removeUnusedPageMetaImports(await getContents(context))
+          wrappedTemplates.add(routes)
+        }
+        const plugin = app.templates.find(template => template.filename === 'components.plugin.mjs')
+        if (plugin?.getContents && !wrappedTemplates.has(plugin)) {
+          const getContents = plugin.getContents
+          plugin.getContents = async (context) => inlinePrimeVueLoaders(await getContents(context), context.app.components)
+          wrappedTemplates.add(plugin)
+        }
+      },
       'vite:extendConfig'(config, { isServer }) {
         if (!isServer) return
         if (!config.plugins) throw new Error('SSR Vite plugins are missing')
@@ -1353,5 +1441,8 @@ export default defineNuxtConfig({
   // 開発・本番を区別せず参照するため、影響範囲が広い）。
   $production: {
     sourcemap: { server: false, client: false },
+    // Nitro が多数の SSR チャンクを同時に読むと、各チャンクの依存解決でも
+    // ファイルが開かれる。Rollup の読み書き並列数を既定の 1000 から絞り、EMFILE を防ぐ。
+    nitro: { rollupConfig: { maxParallelFileOps: 32 } },
   },
 })

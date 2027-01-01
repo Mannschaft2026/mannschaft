@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test'
 
 /**
  * CMP-261201-2347 陣 A4-1（先行リリースの範囲外ルート閉鎖）と陣 A4-2（範囲内画面から閉鎖先への導線を消す）の実機E2E 専用設定。
- * 閉鎖キーを切り替える容量カードの実機E2E（CMP-261217-2355）もここで流す。
+ * 閉鎖キーを切り替える容量カードと、範囲内の管理画面の閉鎖表示の実機E2E（CMP-261217-2355 陣 A4-7）もここで流す。
  * 検証用 BE 8081 / 検証用 FE 3001 を既定にする（本陣 8080/3000 は使わない）。ログインは spec 内で行うため setup プロジェクトは持たない。
  *
  * playwright-real.config.ts（chromium-real）から外して、この設定でだけ流す理由:
@@ -22,6 +22,7 @@ export default defineConfig({
     'cmp-261201-2347-route-closure.real.spec.ts',
     'cmp-261201-2347-closed-links.real.spec.ts',
     'cmp-261217-2355-dashboard-storage.real.spec.ts',
+    'cmp-261217-2355-a4-7-admin-closure.real.spec.ts',
   ],
   // 並列にしない理由: 対象の spec はいずれも BE 全体で共有する閉鎖キー（と機能別キー・公開 FAQ・公開設定）を管理 API で
   // 書き換え、FE サーバーの閉鎖判定（5 秒 TTL）が切り替わるのを待ってから画面を見る。ワーカーを並べると、ある spec が開いた

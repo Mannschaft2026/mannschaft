@@ -41,7 +41,7 @@ public class SharedFileVersionService {
     private final SharedFileService fileService;
     private final FileSharingMapper fileSharingMapper;
     private final SharedFileQuotaService quotaService;
-    /** CMP-261222-1336: 版の追加の書き込み認可（{@link SharedFolderAccessGuard#authorizeFileWrite}）。 */
+    /** CMP-261222-1336: 版の追加の書き込み認可（{@link SharedFolderAccessGuard#authorizeExistingFileWrite}）。 */
     private final SharedFolderAccessGuard folderAccessGuard;
     /** F08.7.1 / 04: 大会フォルダ配下のバージョン操作に対する横断認可ゲート（大会以外は no-op）。 */
     private final FolderScopeAccessGuard folderScopeAccessGuard;
@@ -109,7 +109,7 @@ public class SharedFileVersionService {
                 .orElseThrow(() -> new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND));
         // CMP-261222-1336: 書き込み認可はファイルの作成・削除と同一の判定（ファイル ID 起点なので秘匿は FILE_NOT_FOUND）。
         // 移動の照合より先に行う（移動元を閲覧できない人には、移動と競合しても存在しない ID と同じ 404。AC-47c）
-        folderAccessGuard.authorizeFileWrite(folder, userId, FileSharingErrorCode.FILE_NOT_FOUND);
+        folderAccessGuard.authorizeExistingFileWrite(folder, fileEntity, userId);
         // CMP-261217-0206 AC-47: 待つ間に別のフォルダへ移っていたら、ロックしたフォルダで ACL・容量を扱わずに中止する
         SharedFileService.requireStillInFolder(fileEntity, folder);
         long fileSize = request.getFileSize() != null ? request.getFileSize() : 0L;

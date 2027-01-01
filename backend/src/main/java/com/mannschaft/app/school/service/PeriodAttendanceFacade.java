@@ -1,5 +1,9 @@
 package com.mannschaft.app.school.service;
 
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.membership.query.ActiveMembershipPageQueryService;
@@ -34,6 +38,8 @@ public class PeriodAttendanceFacade {
 
     private final PeriodAttendanceService periodAttendanceService;
     private final SchoolAttendanceAccessPolicy policy;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
+    private final TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
     private final NameResolverService nameResolverService;
     private final ActiveMembershipPageQueryService activeMembershipPageQueryService;
 
@@ -43,14 +49,16 @@ public class PeriodAttendanceFacade {
      */
     public PeriodAttendanceSummary submitPeriodAttendance(
             Long teamId, Integer periodNumber, PeriodAttendanceRequest request, Long operatorUserId) {
+        long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, teamId);
         policy.checkCanRecordPeriod(operatorUserId, teamId);
         policy.requireNoDuplicateStudents(
                 request.getEntries().stream().map(PeriodAttendanceEntry::getStudentUserId).toList());
         policy.requireEnrolledStudents(teamId,
                 request.getEntries().stream().map(PeriodAttendanceEntry::getStudentUserId)
                         .collect(Collectors.toSet()));
+        requireLiveTeam(teamId);
         try {
-            return periodAttendanceService.submitPeriodAttendance(teamId, periodNumber, request, operatorUserId);
+            return periodAttendanceService.submitPeriodAttendance(teamId, periodNumber, request, operatorUserId, generation);
         } catch (RuntimeException exception) {
             // Service TX はここへ到達する前に rollback 済み。uq_dar/uq_par 以外は隠さない。
             if (SchoolAttendanceSaveConflictMapper.isUniqueConstraintViolation(exception, "uq_par")) {
@@ -105,5 +113,12 @@ public class PeriodAttendanceFacade {
             Long teamId, Long recordId, PeriodAttendanceUpdateRequest request, Long operatorUserId) {
         policy.checkCanRecordPeriod(operatorUserId, teamId);
         return periodAttendanceService.updatePeriodRecord(teamId, recordId, request, operatorUserId);
+    }
+
+    /** 認可後・業務TX前に、レプリカへ逃がさず所有ドメインの現在の削除状態を確かめる。 */
+    private void requireLiveTeam(Long teamId) {
+        if (teamLifecycleQuery.readCommittedState(teamId).filter(state -> !state.deleted()).isEmpty()) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 }

@@ -205,6 +205,11 @@ public enum AuditEventType {
     EXTERNAL_AGENT_DELEGATION_GRANTED(AuditEventCategory.REPAIR_PLAN),
     EXTERNAL_AGENT_DELEGATION_REVOKED(AuditEventCategory.REPAIR_PLAN),
     PLAN_ITEM_CSV_IMPORTED(AuditEventCategory.REPAIR_PLAN),
+    /**
+     * F09.13 インシデント確定に伴う物件履歴パッケージの自動生成が失敗した（機能ゲートを共有する本カテゴリに置く）。
+     * metadata は incident_id と例外の型名のみ（例外メッセージは利用者の入力を含みうるため残さない）。
+     */
+    PROPERTY_HISTORY_AUTO_CREATE_FAILED(AuditEventCategory.REPAIR_PLAN),
     // F08.8 Phase 1 案5: 修繕計画項目 CRUD
     PLAN_ITEM_CREATED(AuditEventCategory.REPAIR_PLAN),
     PLAN_ITEM_UPDATED(AuditEventCategory.REPAIR_PLAN),
@@ -449,6 +454,10 @@ public enum AuditEventType {
     SYSTEM_ADMIN_EMAIL_OUTBOX_RETRIED(AuditEventCategory.ADMIN_ACTION),
     /** SYSTEM_ADMIN が PENDING メールをキャンセルした。 */
     SYSTEM_ADMIN_EMAIL_OUTBOX_CANCELLED(AuditEventCategory.ADMIN_ACTION),
+    /** F10.1 メンテナンスモードを切り替えた。metadata は旧モード（from）・新モード（to）。自動切替は実行者なし。 */
+    MAINTENANCE_MODE_CHANGED(AuditEventCategory.ADMIN_ACTION),
+    /** F10.1 メンテナンス予定を登録した。metadata は scheduleId・mode・startsAt・endsAt（日時は UTC）。 */
+    MAINTENANCE_SCHEDULED(AuditEventCategory.ADMIN_ACTION),
 
     // ─── BULLETIN (F05.1 掲示板モデレーション) ──────────────────
     /** 他者の掲示板スレッドを削除した（管理者/DEPUTY による削除）。本人削除は記録しない。 */
@@ -723,7 +732,28 @@ public enum AuditEventType {
      * F06.4.1 チーム管理者（ADMIN・委任 DEPUTY_ADMIN）が共有を非表示（MODERATED）にした。
      * metadata は shareId・teamId・version のみ（値・note は含めない。AC-61）。
      */
-    EFFORT_SHARE_MODERATED(AuditEventCategory.EFFORT);
+    EFFORT_SHARE_MODERATED(AuditEventCategory.EFFORT),
+
+    // ─── SUPPORT_ACCESS (F10.9 本人承認制のサポート閲覧・戦役Z-B) ─────────────
+    // actor（userId）は運営者、targetUserId は本人、metadata に grantId を含める。
+    /** 運営者がサポート閲覧を依頼した。 */
+    SUPPORT_ACCESS_REQUESTED(AuditEventCategory.ADMIN_ACTION),
+    /** 本人（未成年は保護者も）がサポート閲覧を許可した（許可+24時間・延長不可）。 */
+    SUPPORT_ACCESS_APPROVED(AuditEventCategory.ADMIN_ACTION),
+    /** 本人がサポート閲覧を拒否した。 */
+    SUPPORT_ACCESS_DENIED(AuditEventCategory.ADMIN_ACTION),
+    /** 本人（または退会）がサポート閲覧の許可を取り消した。 */
+    SUPPORT_ACCESS_REVOKED(AuditEventCategory.ADMIN_ACTION),
+    /** 運営者が依頼・許可を撤回した。 */
+    SUPPORT_ACCESS_CANCELLED(AuditEventCategory.ADMIN_ACTION),
+    /** 依頼（72時間）または許可（24時間）が期限切れになった。 */
+    SUPPORT_ACCESS_EXPIRED(AuditEventCategory.ADMIN_ACTION),
+    /** 運営者が代理閲覧を開始した。 */
+    SUPPORT_ACCESS_SESSION_STARTED(AuditEventCategory.ADMIN_ACTION),
+    /** 運営者が代理閲覧を終了した。 */
+    SUPPORT_ACCESS_SESSION_ENDED(AuditEventCategory.ADMIN_ACTION),
+    /** 代理ヘッダー付きリクエストを拒否した（他の運営者の grant・無効な grant 等）。 */
+    SUPPORT_ACCESS_DENIED_REQUEST(AuditEventCategory.ADMIN_ACTION);
 
     private final AuditEventCategory category;
 }

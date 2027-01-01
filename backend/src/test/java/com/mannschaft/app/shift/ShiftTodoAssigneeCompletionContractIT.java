@@ -83,12 +83,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <h2>是正前の欠陥</h2>
  * <p>{@code ShiftSlotTodoCreateService} はシフト ToDo（PERSONAL / 本人 / {@code linked_shift_slot_id}=枠）を作るが、
  * 担当者行を作らない。そのため {@code /api/v1/todos/my}・マイカレンダーは担当者経由で引くので空になり、担当者本人の
- * 詳細取得・状態変更は {@code TodoAccessGuard#verifyPersonalAssignee} で 404（{@code TODO_010}）になる。
+ * 詳細取得・状態変更は {@code TodoAccessGuard#authorize} で 404（{@code TODO_010}）になる。
  * {@code TodoDueReminderBatch} は担当者が居ない ToDo の通知を作成者（公開者）へ送る。</p>
  *
  * <h2>B と公開者の結果を 404 にした根拠</h2>
  * <p>{@code PersonalTodoController} の TODO ID を受け取る EP（詳細・状態・PATCH・削除）は、入口で
- * {@code verifyPersonalAssignee} だけを呼ぶ。担当者行が無い利用者は、同じチームでも公開者（ADMIN）でも
+ * {@code authorize} だけを呼ぶ。担当者行が無い利用者は、同じチームでも公開者（ADMIN）でも
  * 「担当外」として {@code TODO_010}（404）にまとめられる（403 は使わない＝存在を秘匿する規則）。</p>
  *
  * <h2>時刻の扱い</h2>
@@ -372,6 +372,8 @@ class ShiftTodoAssigneeCompletionContractIT extends AbstractMySqlIntegrationTest
         Long tEnded = insertShiftTodo(ended, aId, DAY, "OPEN");
         Long tEndedNow = insertShiftTodo(endedNow, bId, DAY, "OPEN");
         Long tEndedInProgress = insertShiftTodo(endedInProgress, bId, DAY, "IN_PROGRESS");
+        // CMP-261227-0056 AC-16: SYSTEM「着手中」の札を付けておく（自動完了で外れること）
+        jdbcTemplate.update("UPDATE todos SET status_label_id = 2 WHERE id = ?", tEndedInProgress);
 
         ShiftSlotTodoCompletionBatchService batch = completionBatch(NOW);
         runUntil(() -> batch.completeEndedShiftTodos(500),
@@ -379,6 +381,8 @@ class ShiftTodoAssigneeCompletionContractIT extends AbstractMySqlIntegrationTest
 
         assertThat(todoStatus(tEnded)).isEqualTo("COMPLETED");
         assertThat(todoStatus(tEndedInProgress)).isEqualTo("COMPLETED");
+        assertThat(jdbcTemplate.queryForObject("SELECT status_label_id FROM todos WHERE id = ?",
+                Long.class, tEndedInProgress)).as("完了したのに「着手中」の札を残さない").isNull();
         assertThat(todoStatus(tEndedNow)).as("終了時刻ちょうどは終了済み").isEqualTo("COMPLETED");
         assertThat(todoStatus(tLive)).as("終了前は OPEN のまま（生 SQL だと終了 06:00 に見えて誤って完了する）")
                 .isEqualTo("OPEN");

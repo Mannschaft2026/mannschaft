@@ -17,6 +17,8 @@ export const L0_M_DEPENDENCY_WAIVER = Object.freeze({
 });
 const SCRIPT = 'scripts/boundary-coordination.mjs';
 const TERRITORIES = ['foundation', 'common-core', 'repayment-a', 'repayment-b', 'repayment-c', 'gradle', 'closure'];
+const LIMITED_EDIT_RESOURCES = ['architecture', 'freeze-constants'];
+const LIMITED_EDIT_KINDS = ['freeze-delete', 'count-decrease', 'regenerate'];
 const STATES = ['todo', 'planning', 'working', 'paused', 'blocked', 'done'];
 const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const check = (ok, message) => { if (!ok) throw new Error(message); };
@@ -77,8 +79,10 @@ export function validateState(s, m) {
     if (lane.state === 'working' || lane.hold) check(declaration.resources.every(r => lane.held.includes(r)), `必須resource欠損: ${id}`);
     if (lane.hold) check(declaration.hold && JSON.stringify(lane.hold) === JSON.stringify(declaration.hold), `既存担当情報が不正: ${id}`);
     check(lane.hold || lane.held.length === 0 || s.territories[declaration.territory].owner, `無担当のresource保持: ${id}`);
+    const limited = id.startsWith('L2-') && lane.held.some(r => LIMITED_EDIT_RESOURCES.includes(r));
+    if (limited) check(LIMITED_EDIT_RESOURCES.every(r => lane.held.includes(r)), `限定編集resourceは一括保持が必要: ${id}`);
     for (const resource of lane.held) {
-      check([...declaration.resources, ...declaration.optionalResources].includes(resource) && !held.has(resource), `resourceが不正・二重取得: ${resource}`);
+      check([...declaration.resources, ...declaration.optionalResources, ...(limited ? LIMITED_EDIT_RESOURCES : [])].includes(resource) && !held.has(resource), `resourceが不正・二重取得: ${resource}`);
       held.add(resource);
     }
   }
@@ -108,8 +112,46 @@ function reserve(s, m, id, resources) {
 function evidence(o) { check(text(o.evidence), '証拠が必要'); }
 function stopped(o) { evidence(o); check(o.confirmedStopped === true, '足軽停止と既存担当の明示解放確認 --confirmed-stopped が必要'); }
 
+function limitedEvidence(o) {
+  evidence(o);
+  const parts = o.evidence.split(/\s+\/\s+|・/).map(part => part.trim());
+  check(parts.length >= 3 && /\bPR\s*#?\d+\b/i.test(parts[0]) && parts.slice(1).every(text), '限定編集の証拠は PR番号 / 対象 / 根拠 が必要');
+}
+function countValue(value) {
+  check((typeof value === 'number' || (typeof value === 'string' && /^(0|[1-9][0-9]*)$/.test(value))) && Number.isSafeInteger(Number(value)) && Number(value) >= 0, 'count値は厳格な非負整数が必要');
+  return Number(value);
+}
+function limitedEdit(s, m, id, o) {
+  const lane = s.lanes[id];
+  check(id.startsWith('L2-'), '限定編集はL2のみ');
+  check(o.acquire !== o.free && (o.acquire === true || o.free === true), '--acquire または --free が必要');
+  check(o.note === undefined && o.from === undefined && o.to === undefined, '限定編集と他の更新を混在させないこと');
+  limitedEvidence(o);
+  if (o.acquire) {
+    check(lane.state === 'working' && blockers(s, m, id).length === 0, '限定編集は入口充足・working後に予約');
+    check(LIMITED_EDIT_KINDS.includes(o.kind), '限定編集kindが不正');
+    check(!LIMITED_EDIT_RESOURCES.some(r => lane.held.includes(r)), '限定編集は予約済み');
+    let counts = '';
+    if (o.kind === 'count-decrease') {
+      const before = countValue(o.before); const after = countValue(o.after); const measured = countValue(o.measured);
+      check(after < before, 'countは減少が必要'); check(after === measured, 'afterと実測measuredが不一致');
+      counts = ` / before: ${before} / after: ${after} / measured: ${measured}`;
+    } else check([o.before, o.after, o.measured].every(value => value === undefined), 'count値はcount-decreaseのみ');
+    reserve(s, m, id, LIMITED_EDIT_RESOURCES);
+    lane.note += (lane.note ? '\n' : '') + `限定編集予約: ${o.kind} / owner: ${o.owner}${counts} / 証拠: ${o.evidence}`;
+  } else {
+    check([o.kind, o.before, o.after, o.measured].every(value => value === undefined), '限定編集解放とkind/countを混在させないこと');
+    stopped(o); check(LIMITED_EDIT_RESOURCES.every(r => lane.held.includes(r)), '限定編集は未予約');
+    lane.held = lane.held.filter(r => !LIMITED_EDIT_RESOURCES.includes(r));
+    lane.note += (lane.note ? '\n' : '') + `限定編集解放 / owner: ${o.owner} / 停止・引渡し証拠: ${o.evidence}`;
+  }
+}
+
 export function transition(current, m, action, o) {
   validateState(current, m);
+  const limited = o.resource === 'limited-edit';
+  check(!limited || (action === 'update' && o.lane && !o.gate && !o.state), 'limited-editはupdate --laneの単独resource操作のみ');
+  check(limited || [o.kind, o.before, o.after, o.measured].every(value => value === undefined), 'kind/countはlimited-editのみ');
   const s = structuredClone(current);
   check(uuid(o.owner), '--owner にセッション固有UUIDv4が必要');
   const territory = o.territory ?? (o.lane && m.lanes[o.lane]?.territory) ?? (o.gate && m.gates[o.gate]?.territory);
@@ -152,7 +194,9 @@ export function transition(current, m, action, o) {
         const lane = s.lanes[o.lane];
         check(!lane.hold, '既存担当保持は明示handoffまで変更できない');
         check(lane.state !== 'done' || m.repeatable.includes(o.lane), '完了レーンは再着手できない');
-        if (o.resource) {
+        if (limited) limitedEdit(s, m, o.lane, o);
+        else if (o.resource) {
+          check(!(o.lane.startsWith('L2-') && LIMITED_EDIT_RESOURCES.includes(o.resource)), 'L2のarchitecture/freeze-constantsはlimited-editで一括操作すること');
           check(m.lanes[o.lane].optionalResources.includes(o.resource), 'このレーンで任意予約できないresource');
           check(o.acquire !== o.free && (o.acquire === true || o.free === true), '--acquire または --free が必要');
           if (o.acquire) { check(lane.state === 'working' && blockers(s, m, o.lane).length === 0, '共有編集は入口充足・working後に予約'); reserve(s, m, o.lane, [o.resource]); }
@@ -271,24 +315,68 @@ function summary(result, m, territory) {
   return output;
 }
 
+export function kanpaku(result, m) {
+  validateManifest(m); validateState(result.state, m);
+  const { state, head } = result;
+  const closed = state.lanes['L5-I'].state === 'done';
+  const latest = note => note.split(/\r?\n/).filter(line => line.trim()).at(-1) ?? '';
+  const territories = Object.fromEntries(TERRITORIES.map(territory => {
+    const lanes = Object.keys(m.lanes).filter(id => m.lanes[id].territory === territory);
+    const groups = new Map();
+    for (const id of lanes.filter(id => state.lanes[id].state === 'blocked')) {
+      const reasons = blockers(state, m, id);
+      if (state.lanes[id].state === 'blocked' && reasons.length === 0) reasons.push('状態blocked: noteの解除条件を確認');
+      for (const reason of reasons) {
+        if (!groups.has(reason)) {
+          const dependency = reason.startsWith('依存:') ? reason.slice(3) : null;
+          const gate = reason.startsWith('gate:') ? reason.slice(5) : null;
+          const resource = reason.startsWith('共有resource:') ? reason.slice('共有resource:'.length) : null;
+          const holder = resource && Object.keys(state.lanes).find(other => state.lanes[other].held.includes(resource));
+          const target = dependency ? m.lanes[dependency].territory : gate ? m.gates[gate].territory : holder ? m.lanes[holder].territory : territory;
+          groups.set(reason, { reason, territory: target, owner: state.territories[target].owner,
+            existingOwner: state.lanes[dependency || holder || id]?.hold?.owner ?? null,
+            ...(holder ? { holder } : {}), ...(gate ? { condition: m.gates[gate].condition } : {}), count: 0, lanes: [] });
+        }
+        const group = groups.get(reason); group.count++; group.lanes.push(id);
+      }
+    }
+    const candidates = closed ? [] : lanes.filter(id => ['todo', 'planning', 'paused'].includes(state.lanes[id].state) && blockers(state, m, id).length === 0 && (id === 'L5-I' || state.lanes['L5-I'].held.length === 0))
+      .map(lane => ({ lane, kind: m.lanes[lane].kind, action: m.lanes[lane].kind === 'aggregate' ? '出口証拠を確認（準備はplanning）' : m.lanes[lane].kind === 'preparation' ? '証拠準備のみ。実装開始を許可しない' : '入口を再確認してworking' }));
+    return [territory, { owner: state.territories[territory].owner,
+      progress: { total: lanes.length, ...Object.fromEntries(STATES.map(status => [status, lanes.filter(id => state.lanes[id].state === status).length])) },
+      blockers: [...groups.values()],
+      waitingCount: lanes.filter(id => !['done', 'blocked'].includes(state.lanes[id].state) && blockers(state, m, id).length > 0).length,
+      latestRequests: { territory: latest(state.territories[territory].note), lanes: lanes.filter(id => latest(state.lanes[id].note)).map(lane => ({ lane, note: latest(state.lanes[lane].note) })) },
+      candidateCount: candidates.length, candidates: candidates.slice(0, 5),
+      next: closed ? '親戦役は終結済み' : `status --territory ${territory} で詳細確認${state.territories[territory].owner ? '（現ownerが継続）' : '後、未取得ならclaim'}` }];
+  }));
+  return { head, meaning: '読取専用の調整案。候補は着手許可ではない。依頼は各noteの最終行（系列間の時系列は不明）。候補は各5件まで。blockedは全件、その他の未充足入口はwaitingCountで集計しstatusで確認。既存担当保持は領地ownerの取得だけでは移管されない。',
+    dependencyWaivers: [L0_M_DEPENDENCY_WAIVER], territories,
+    sharedHolds: Object.entries(state.lanes).filter(([, lane]) => lane.held.length || lane.hold).map(([lane, value]) => ({ lane, territory: m.lanes[lane].territory,
+      owner: state.territories[m.lanes[lane].territory].owner, existingOwner: value.hold?.owner ?? null, resources: [...value.held] })),
+    closure: { state: state.lanes['L5-I'].state, closed, blockers: closed ? [] : blockers(state, m, 'L5-I'), evidence: state.lanes['L5-I'].evidence },
+    next: closed ? '親戦役は終結済み。新規着手なし' : '各領地のnextを確認し、blockedの依存先ownerへnoteで依頼。共有保持は停止・明示解放を確認' };
+}
+
 async function main() {
   const [action, ...args] = process.argv.slice(2);
-  check(['status', 'claim', 'update', 'release', 'handoff', 'init'].includes(action), 'status/claim/update/release/handoff/init を指定');
+  check(['status', 'kanpaku', 'claim', 'update', 'release', 'handoff', 'init'].includes(action), 'status/kanpaku/claim/update/release/handoff/init を指定');
   const options = {}; const booleans = ['confirmed-stopped', 'acquire', 'free'];
-  const allowed = [...booleans, 'owner', 'territory', 'lane', 'gate', 'state', 'resource', 'note', 'evidence', 'from', 'to', 'repo'];
+  const allowed = [...booleans, 'owner', 'territory', 'lane', 'gate', 'state', 'resource', 'note', 'evidence', 'from', 'to', 'repo', 'kind', 'before', 'after', 'measured'];
   for (let i = 0; i < args.length; i++) {
     const key = args[i].replace(/^--/, ''); check(args[i].startsWith('--') && allowed.includes(key), `不明な引数: ${args[i]}`);
     const field = key.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()); check(options[field] === undefined, `重複引数: ${key}`);
     if (booleans.includes(key)) options[field] = true;
     else { check(text(args[i + 1]) && !args[i + 1].startsWith('--'), `引数不足: ${key}`); options[field] = args[++i]; }
   }
+  if (action === 'kanpaku') check(Object.keys(options).every(key => key === 'repo'), 'kanpaku は読取専用。引数は --repo のみ');
   if (action === 'claim' && !options.owner) options.owner = randomUUID();
   if (options.owner) console.error('セッションowner: ' + options.owner);
   const repo = resolve(options.repo ?? process.cwd());
   const m = JSON.parse(await readFile(resolve(repo, MANIFEST), 'utf8'));
   const coordinator = new Coordinator(repo, m);
-  const result = action === 'status' ? await coordinator.status() : action === 'init' ? await coordinator.init() : await coordinator.mutate(action, options);
-  const output = action === 'status' || action === 'init' ? summary(result, m, options.territory) : { owner: options.owner, action, territory: options.territory ?? m.lanes[options.lane]?.territory ?? m.gates[options.gate]?.territory, lane: options.lane, gate: options.gate, state: options.lane ? result.state.lanes[options.lane].state : undefined, head: result.head, recovered: result.recovered ?? false, meaning: '領地取得はレーン入口の充足ではない。', next: 'status --territory <自領> で最新の入口と依頼を確認' };
+  const result = ['status', 'kanpaku'].includes(action) ? await coordinator.status() : action === 'init' ? await coordinator.init() : await coordinator.mutate(action, options);
+  const output = action === 'kanpaku' ? kanpaku(result, m) : action === 'status' || action === 'init' ? summary(result, m, options.territory) : { owner: options.owner, action, territory: options.territory ?? m.lanes[options.lane]?.territory ?? m.gates[options.gate]?.territory, lane: options.lane, gate: options.gate, state: options.lane ? result.state.lanes[options.lane].state : undefined, head: result.head, recovered: result.recovered ?? false, meaning: '領地取得はレーン入口の充足ではない。', next: 'status --territory <自領> で最新の入口と依頼を確認' };
   console.log(JSON.stringify(output, null, 2));
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(error => { console.error(error.message); process.exitCode = 1; });

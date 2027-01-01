@@ -25,6 +25,11 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.context.transaction.BeforeTransaction;
+import org.springframework.test.context.transaction.AfterTransaction;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -56,6 +61,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261010-1432 P: 枠の version 返却・枠間移動 API 契約テスト（試練）")
 class ShiftSlotVersionAndMoveContractIT extends AbstractMySqlIntegrationTest {
+    @Autowired
+    private PlatformTransactionManager lifecycleTransactionManager;
+    private final java.util.Map<Long, String> committedLifecycleTeams = new java.util.LinkedHashMap<>();
+
 
     private static final String MOVE = "/api/v1/shifts/slots/{slotId}/assignments/move";
 
@@ -94,10 +103,14 @@ class ShiftSlotVersionAndMoveContractIT extends AbstractMySqlIntegrationTest {
     private Long slotOtherSchedule;
     private Long slotTeamB;
 
-    @BeforeEach
-    void setUp() {
+    @BeforeTransaction
+    void createCommittedLifecycleParents() {
         teamAId = insertTeam("CMP1432 枠移動 チームA");
         teamBId = insertTeam("CMP1432 枠移動 チームB");
+    }
+
+    @BeforeEach
+    void setUp() {
         adminAId = insertUser("cmp1432-slot-admin-a@example.com");
         adminBId = insertUser("cmp1432-slot-admin-b@example.com");
         memberAId = insertUser("cmp1432-slot-member-a@example.com");
@@ -135,7 +148,7 @@ class ShiftSlotVersionAndMoveContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("AC-P0. 枠の応答に最新 version が入る")
-    class VersionInResponse {
+    class VersionInResponse extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-P0: GET 枠一覧の各枠に DB と同じ version が入る")
@@ -181,7 +194,7 @@ class ShiftSlotVersionAndMoveContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("移動 API（POST /slots/{slotId}/assignments/move）")
-    class Move {
+    class Move extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-P4: 両枠の現行 version を渡すと1回で移動し、両枠の更新後 version を返す")
@@ -449,15 +462,49 @@ class ShiftSlotVersionAndMoveContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        String slug = "c1821-s-" + java.util.UUID.randomUUID().toString().substring(0, 22);
+        Long id = committedLifecycleFixture().execute(status -> {
+            em.createNativeQuery("""
+                    INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, created_at, updated_at)
+                    VALUES (:name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())
+                    """).setParameter("name", name).setParameter("slug", slug).executeUpdate();
+            return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
+                    .setParameter("slug", slug).getSingleResult()).longValue();
+        });
+        committedLifecycleTeams.put(id, slug);
+        return id;
     }
+    /** NestedにSpringのTX前後フックを明示継承する。 */
+    abstract class CommittedParentCleanup {
+        @BeforeTransaction
+        void createCommittedParentsBeforeNestedTransaction() {
+            ShiftSlotVersionAndMoveContractIT.this.createCommittedLifecycleParents();
+        }
+        @AfterTransaction
+        void cleanupCommittedParentsAfterNestedRollback() {
+            ShiftSlotVersionAndMoveContractIT.this.cleanCommittedLifecycleParents();
+        }
+    }
+
+    /** PRIMARYの独立照会から見える親だけをcommitする。ユーザー・業務行は従来どおりテストTXでrollbackする。 */
+    private TransactionTemplate committedLifecycleFixture() {
+        TransactionTemplate template = new TransactionTemplate(lifecycleTransactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return template;
+    }
+
+    @AfterTransaction
+    void cleanCommittedLifecycleParents() {
+        committedLifecycleFixture().executeWithoutResult(status -> {
+            for (var entry : committedLifecycleTeams.entrySet()) {
+                long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).getSingleResult()).longValue();
+                assertThat(owned).as("この試験がcommitしたチームのIDとslugが一致する").isEqualTo(1L);
+                em.createNativeQuery("DELETE FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).executeUpdate();
+            }
+        });
+        committedLifecycleTeams.clear();
+    }
+
 }

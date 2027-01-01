@@ -1,12 +1,12 @@
 package com.mannschaft.app.knowledgebase.repository;
 
-import com.mannschaft.app.knowledgebase.PageAccessLevel;
-import com.mannschaft.app.knowledgebase.entity.KbPageEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * ナレッジベースページクエリリポジトリ。
@@ -14,6 +14,8 @@ import java.util.List;
  */
 @Repository
 public class KbPageQueryRepository {
+
+    private static final String LIKE_ESCAPE = "\\";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -66,34 +68,51 @@ public class KbPageQueryRepository {
     }
 
     /**
-     * 全文検索でページを検索する。
-     * FULLTEXT INDEX (ft_kbp_search) を使用して title・body を対象に検索する。
+     * slug の候補と、それに連番を付けた形の使用済み slug を取得する（自動採番用）。
      *
-     * @param keyword     検索キーワード
-     * @param scopeType   スコープ種別
-     * @param scopeId     スコープID
-     * @param accessLevel アクセスレベルフィルター（null の場合はフィルターなし）
-     * @return 検索結果のページIDリスト（スコアの高い順）
+     * @param base 候補（英小文字・数字・ハイフンだけ。LIKE の特殊文字を含まない）
      */
-    public List<Long> searchFullText(String keyword, String scopeType, Long scopeId, PageAccessLevel accessLevel) {
-        List<Object> params = new ArrayList<>(List.of(scopeType, scopeId, keyword));
+    public Set<String> findUsedSlugs(String base, String scopeType, Long scopeId) {
+        String sql = """
+                SELECT slug FROM kb_pages
+                WHERE scope_type = ?
+                  AND scope_id = ?
+                  AND (slug = ? OR slug LIKE ?)
+                  AND deleted_at IS NULL
+                """;
+        return new HashSet<>(jdbcTemplate.queryForList(sql, String.class, scopeType, scopeId, base, base + "-%"));
+    }
 
+    /**
+     * 公開ページを題名・本文の部分一致（語ごとの AND）で検索する。
+     *
+     * <p>ngram の全文検索は記号と 1 文字の語を索引に持たないため、絞り込みは LIKE で行い、FULLTEXT INDEX (ft_kbp_search) は
+     * 並び順（関連度）だけに使う。NATURAL LANGUAGE MODE なので検索語の記号は演算子として解釈されない。</p>
+     *
+     * @param keyword        関連度の計算に使う検索語
+     * @param likePatterns   語ごとの LIKE パターン（エスケープ文字は {@code \\}）。1 件以上
+     * @param allMembersOnly 全メンバーに公開したページだけに絞るか
+     * @return ページIDのリスト（関連度の高い順、最大100件）
+     */
+    public List<Long> searchPublished(String keyword, List<String> likePatterns, String scopeType, Long scopeId,
+                                      boolean allMembersOnly) {
+        List<Object> params = new ArrayList<>(List.of(scopeType, scopeId));
         StringBuilder sql = new StringBuilder("""
                 SELECT id FROM kb_pages
                 WHERE scope_type = ?
                   AND scope_id = ?
                   AND deleted_at IS NULL
                   AND status = 'PUBLISHED'
-                  AND MATCH(title, body) AGAINST(? IN BOOLEAN MODE)
                 """);
-
-        if (accessLevel != null) {
-            sql.append("  AND access_level = ?\n");
-            params.add(accessLevel.name());
+        if (allMembersOnly) {
+            sql.append("  AND access_level = 'ALL_MEMBERS'\n");
         }
-
+        for (String pattern : likePatterns) {
+            sql.append("  AND (title LIKE ? ESCAPE ? OR body LIKE ? ESCAPE ?)\n");
+            params.addAll(List.of(pattern, LIKE_ESCAPE, pattern, LIKE_ESCAPE));
+        }
         params.add(keyword);
-        sql.append("ORDER BY MATCH(title, body) AGAINST(? IN BOOLEAN MODE) DESC\nLIMIT 100");
+        sql.append("ORDER BY MATCH(title, body) AGAINST(? IN NATURAL LANGUAGE MODE) DESC, updated_at DESC, id DESC\nLIMIT 100");
 
         return jdbcTemplate.queryForList(sql.toString(), Long.class, params.toArray());
     }

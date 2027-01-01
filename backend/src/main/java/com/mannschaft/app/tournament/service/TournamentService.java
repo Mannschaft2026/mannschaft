@@ -21,6 +21,7 @@ import com.mannschaft.app.tournament.dto.StatDefResponse;
 import com.mannschaft.app.tournament.dto.TiebreakerResponse;
 import com.mannschaft.app.tournament.dto.TournamentResponse;
 import com.mannschaft.app.tournament.dto.UpdateTournamentRequest;
+import com.mannschaft.app.tournament.dto.publicview.PublicTournamentResponse;
 import com.mannschaft.app.tournament.entity.TournamentDivisionEntity;
 import com.mannschaft.app.tournament.entity.TournamentEntity;
 import com.mannschaft.app.tournament.entity.TournamentParticipantEntity;
@@ -178,7 +179,11 @@ public class TournamentService {
     }
 
     /**
-     * 公開大会一覧を取得する。
+     * 公開大会一覧を取得する（大会の公開条件だけを見る）。
+     *
+     * <p>CMP-261216-1827: 組織の公開条件は見ないため、公開経路からは必ず
+     * {@link PublicTournamentQueryService#listPublicTournaments} 経由で呼ぶこと（組織の判定をそこに一本化した）。
+     * 応答はログイン後画面と共有の {@code TournamentResponse} ではなく公開専用の {@link PublicTournamentResponse}。</p>
      *
      * <p>F00 Phase E-2 正規化: 旧実装は {@code status != DRAFT} で絞っていたが、
      * CANCELLED / ARCHIVED の PUBLIC 大会も返してしまうバグがあった。
@@ -187,12 +192,12 @@ public class TournamentService {
      * {@link com.mannschaft.app.tournament.visibility.TournamentVisibilityResolver} の
      * 判定ロジック（PUBLIC × PUBLISHED → 全員閲覧可）と完全一致させる。</p>
      */
-    public Page<TournamentResponse> listPublicTournaments(Long orgId, Pageable pageable) {
+    public Page<PublicTournamentResponse> listPublicTournaments(Long orgId, Pageable pageable) {
         return tournamentRepository.findByOrganizationIdAndVisibilityAndStatusInOrderByCreatedAtDesc(
                 orgId, TournamentVisibility.PUBLIC,
                 Set.of(TournamentStatus.OPEN, TournamentStatus.IN_PROGRESS, TournamentStatus.COMPLETED),
                 pageable)
-                .map(mapper::toTournamentSummaryResponse);
+                .map(t -> PublicTournamentResponse.from(t, List.of(), List.of()));
     }
 
     /**
@@ -254,6 +259,10 @@ public class TournamentService {
      * 公開アクセス可能か検証する。指定組織に所属し、かつ匿名閲覧者として
      * F00 共通可視性 Resolver で閲覧可能であることを確認する。
      *
+     * <p>CMP-261216-1827: ここは<b>大会</b>の公開条件だけを見る。<b>組織</b>の公開条件（PUBLIC・ACTIVE・
+     * 未アーカイブ・未削除）は越境トランザクションを避けるため、tx を持たない
+     * {@link PublicTournamentQueryService#verifyPublicAccess} が先に見る。公開・埋め込みの全経路はそちらを入口にすること。</p>
+     *
      * <p>F00 Phase C/E-2 正規化: {@link ContentVisibilityChecker#canView(ReferenceType, Long, Long)} に
      * {@code userId=null}（匿名）を渡し、Resolver の status × visibility 合成判定に委譲する。
      * これにより DRAFT / CANCELLED / ARCHIVED 等の status × PUBLIC が誤って通る既存バグも
@@ -284,18 +293,17 @@ public class TournamentService {
     }
 
     /**
-     * 公開大会詳細を取得する。visibility = PUBLIC のみ返却。
+     * 公開大会詳細を取得する。大会の公開条件（{@link #verifyPublicAccess}）を満たすときだけ返す。
+     *
+     * <p>CMP-261216-1827: 組織の公開条件は {@link PublicTournamentQueryService#getPublicTournament} が先に見る。
+     * 応答は作成者 ID・version を持たない公開専用の {@link PublicTournamentResponse}。</p>
      */
-    public TournamentResponse getPublicTournament(Long orgId, Long tournamentId) {
+    public PublicTournamentResponse getPublicTournament(Long orgId, Long tournamentId) {
         verifyPublicAccess(orgId, tournamentId);
         TournamentEntity tournament = findTournamentOrThrow(tournamentId);
-        List<TiebreakerResponse> tiebreakers = tiebreakerRepository
-                .findByTournamentIdOrderByPriorityAsc(tournamentId)
-                .stream().map(mapper::toTiebreakerResponse).toList();
-        List<StatDefResponse> statDefs = statDefRepository
-                .findByTournamentIdOrderBySortOrderAsc(tournamentId)
-                .stream().map(mapper::toStatDefResponse).toList();
-        return mapper.toTournamentResponse(tournament, tiebreakers, statDefs);
+        return PublicTournamentResponse.from(tournament,
+                tiebreakerRepository.findByTournamentIdOrderByPriorityAsc(tournamentId),
+                statDefRepository.findByTournamentIdOrderBySortOrderAsc(tournamentId));
     }
 
     /**

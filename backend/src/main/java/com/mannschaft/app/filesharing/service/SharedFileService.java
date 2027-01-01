@@ -89,7 +89,8 @@ public class SharedFileService {
     private final EntityManager entityManager;
     /**
      * 書き込み（アップロード URL 発行・作成・名前変更・移動・削除）の認可（CMP-261222-1336）。
-     * 判定は {@link SharedFolderAccessGuard#authorizeFileWrite} の 1 か所に置く。
+     * 判定は {@link SharedFolderAccessGuard#authorizeFileWrite} の 1 か所に置く（既存ファイル起点は、最低可視ロールも見る
+     * {@link SharedFolderAccessGuard#authorizeExistingFileWrite}。CMP-261226-1810）。
      */
     private final SharedFolderAccessGuard folderAccessGuard;
 
@@ -485,7 +486,7 @@ public class SharedFileService {
         }
         SharedFileEntity entity = findFileOrThrow(fileId);
         SharedFolderEntity sourceFolder = folderService.findFolderOrThrow(entity.getFolderId());
-        folderAccessGuard.authorizeFileWrite(sourceFolder, actorId, FileSharingErrorCode.FILE_NOT_FOUND);
+        folderAccessGuard.authorizeExistingFileWrite(sourceFolder, entity, actorId);
         if (request.getFolderId() != null && !request.getFolderId().equals(entity.getFolderId())) {
             SharedFolderEntity targetFolder = folderService.findFolderOrThrow(request.getFolderId());
             folderAccessGuard.authorizeFileWrite(targetFolder, actorId, FileSharingErrorCode.FOLDER_NOT_FOUND);
@@ -532,7 +533,7 @@ public class SharedFileService {
         SharedFolderEntity folder = lockFolderForShare(found.getFolderId());
         SharedFileEntity entity = lockFileForUpdate(fileId, found);
         // 認可を移動の照合より先に行う（移動元を閲覧できない人には、移動と競合しても存在しない ID と同じ 404 を返す。AC-47d）
-        folderAccessGuard.authorizeFileWrite(folder, actorId, FileSharingErrorCode.FILE_NOT_FOUND);
+        folderAccessGuard.authorizeExistingFileWrite(folder, entity, actorId);
         requireStillInFolder(entity, folder);
         long fileSize = entity.getFileSize() != null ? entity.getFileSize() : 0L;
 

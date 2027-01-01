@@ -19,10 +19,6 @@
       "search_placeholder": "搜索页面...",
       "filter_open": "筛选▲",
       "filter_closed": "筛选▼",
-      "author": "创建者",
-      "author_placeholder": "按用户名筛选",
-      "period_from": "期间（起）",
-      "period_to": "期间（止）",
       "clear_filter": "清除筛选",
       "tab_tree": "页面树",
       "tab_recent": "最近",
@@ -44,7 +40,9 @@
       "custom_notice": "自定义访问控制正在准备中。选择后将应用与“仅管理员”相同的限制。",
       "parent": "父页面",
       "body": "正文",
-      "body_placeholder": "输入页面内容..."
+      "body_placeholder": "输入页面内容...",
+      "move_failed": "内容已保存，但移动页面失败",
+      "version_conflict": "其他人已更新此页面。请关闭后确认最新内容，再重新编辑"
     },
     "detail": {
       "publish": "发布",
@@ -72,7 +70,10 @@
       "no_body": "暂无内容",
       "history_heading": "更新历史",
       "restore": "恢复",
-      "no_history": "暂无历史记录"
+      "no_history": "暂无历史记录",
+      "current_version": "当前版本",
+      "delete_confirm_title": "删除页面",
+      "delete_confirm_message": "确定要删除此页面吗？其所有子页面也会一并删除。"
     }
   }
 }

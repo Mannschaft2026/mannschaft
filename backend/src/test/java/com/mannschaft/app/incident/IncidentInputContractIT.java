@@ -363,7 +363,7 @@ class IncidentInputContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("詳細を見られない操作者（SUPPORTER の報告者・担当者）には、更新・状態変更が 200 でも assignees を空で返す（TEAM・ORGANIZATION）")
+        @DisplayName("詳細を見られない操作者（SUPPORTER の報告者・担当者）には、更新が 200 でも assignees を空で返し、状態変更は 403 にする（TEAM・ORGANIZATION）")
         void 詳細を見られない操作者には担当者を返さない() throws Exception {
             for (Scope scope : scopes()) {
                 Long supporterId = insertUser("supporterreporter" + scope.type(), "支援");
@@ -377,14 +377,15 @@ class IncidentInputContractIT extends AbstractMySqlIntegrationTest {
                 assertThat(updated.at("/title").asText()).isEqualTo("更新");
                 assertThat(updated.at("/reportedBy").asLong()).isEqualTo(supporterId);
                 assertAssignees(updated, List.of(), List.of());
+                assertFlags(updated, List.of(), true);
 
-                // 降格などで SUPPORTER になった担当者の状態変更
+                // 降格などで SUPPORTER になった担当者は、担当者に許される遷移でも状態を変えられない（CMP-261226-0548）
                 insertAssignment(incidentId, supporterId, "USER");
-                JsonNode changed = assertStatus(call(supporterId, json(
-                        patch("/api/v1/incidents/{id}/status", incidentId), Map.of("status", "ACKNOWLEDGED"))), 200)
-                        .at("/data");
-                assertThat(changed.at("/status").asText()).isEqualTo("ACKNOWLEDGED");
-                assertAssignees(changed, List.of(), List.of());
+                assertStatus(call(adminId, json(
+                        patch("/api/v1/incidents/{id}/status", incidentId), Map.of("status", "ACKNOWLEDGED"))), 200);
+                assertError(call(supporterId, json(
+                        patch("/api/v1/incidents/{id}/status", incidentId), Map.of("status", "IN_PROGRESS"))),
+                        403, "COMMON_002");
             }
         }
 
@@ -474,6 +475,7 @@ class IncidentInputContractIT extends AbstractMySqlIntegrationTest {
                     post("/api/v1/maintenance-schedules/{id}/trigger", scheduleId)), 200).at("/data");
             assertThat(data.at("/categoryId").asLong()).isEqualTo(categoryId);
             assertAssignees(data, List.of(), List.of());
+            assertFlags(data, List.of("ACKNOWLEDGED", "CLOSED"), true);
         }
     }
 
@@ -567,6 +569,12 @@ class IncidentInputContractIT extends AbstractMySqlIntegrationTest {
     private void assertAssignees(JsonNode data, List<Long> userIds, List<String> names) {
         assertThat(data.at("/assignees").isArray()).as("assignees は配列: %s", data).isTrue();
         assertPeople(data.at("/assignees"), userIds, names);
+    }
+
+    private void assertFlags(JsonNode data, List<String> allowedTransitions, boolean canEdit) {
+        assertThat(data.at("/allowedTransitions")).extracting(JsonNode::asText)
+                .containsExactlyElementsOf(allowedTransitions);
+        assertThat(data.at("/canEdit").booleanValue()).isEqualTo(canEdit);
     }
 
     private void assertPeople(JsonNode people, List<Long> userIds, List<String> names) {

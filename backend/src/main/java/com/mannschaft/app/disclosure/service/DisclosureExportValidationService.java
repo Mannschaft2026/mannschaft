@@ -25,7 +25,7 @@ import java.util.List;
  * <p>{@link DisclosureExportService} ファサードから委譲される検証ロジックを集約する。
  * 主な責務:</p>
  * <ul>
- *   <li>スコープ整合性 (DISCLOSURE_002)</li>
+ *   <li>スコープ整合性（別組織の番号は不在と同じ DISCLOSURE_001）</li>
  *   <li>テンプレートバージョン整合 / 有効期限 (DISCLOSURE_006)</li>
  *   <li>form_schema の JSON パース + 必須項目チェック (DISCLOSURE_004 / DISCLOSURE_007)</li>
  *   <li>引用パッケージ整合性検証 (DISCLOSURE_008、is_disclosable=false 等は警告)</li>
@@ -49,11 +49,11 @@ public class DisclosureExportValidationService {
     /**
      * 出力対象 entity の scopeType / scopeId と期待されるスコープが一致するか確認する。
      *
-     * @throws BusinessException {@link DisclosureErrorCode#DISCLOSURE_002}
+     * @throws BusinessException {@link DisclosureErrorCode#DISCLOSURE_001} 別組織のもの（不在と同じ応答）
      */
     public void ensureScope(String entityScopeType, Long entityScopeId, Long expectedScopeId) {
         if (!SCOPE_ORGANIZATION.equals(entityScopeType) || !entityScopeId.equals(expectedScopeId)) {
-            throw new BusinessException(DisclosureErrorCode.DISCLOSURE_002);
+            throw new BusinessException(DisclosureErrorCode.DISCLOSURE_001);
         }
     }
 

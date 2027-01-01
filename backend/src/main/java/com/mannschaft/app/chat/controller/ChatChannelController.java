@@ -19,7 +19,6 @@ import com.mannschaft.app.chat.service.ChatAttachmentService;
 import com.mannschaft.app.chat.service.ChatGroupDmDerivedNameResolver;
 import com.mannschaft.app.chat.service.ChatChannelService.ConversationResult;
 import com.mannschaft.app.chat.service.ChatChannelService;
-import com.mannschaft.app.chat.service.ChatMemberService;
 import com.mannschaft.app.chat.service.ChatChannelFacade;
 import com.mannschaft.app.chat.service.ChatMessageFacade;
 import com.mannschaft.app.common.ApiResponse;
@@ -57,7 +56,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 public class ChatChannelController {
 
     private final ChatChannelService channelService;
-    private final ChatMemberService memberService;
     private final ChatChannelFacade channelFacade;
     private final ChatMessageFacade messageFacade;
     private final ChatAttachmentService attachmentService;
@@ -88,7 +86,7 @@ public class ChatChannelController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "作成成功")
     public ResponseEntity<ApiResponse<ChannelResponse>> createChannel(
             @Valid @RequestBody CreateChannelRequest request) {
-        ChannelResponse response = channelService.createChannel(request, SecurityUtils.getCurrentUserId());
+        ChannelResponse response = channelFacade.createChannel(request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -270,16 +268,13 @@ public class ChatChannelController {
     /**
      * チャンネルの個人設定を更新する。
      */
-    @SelfScopedEndpoint("更新対象は (channelId, SecurityUtils.getCurrentUserId()) のメンバー行に限定され、"
-            + "対象ユーザー ID をリクエストで指定する余地が無い"
-            + "（ChatMemberService#updateSettings の findByChannelIdAndUserId が認証主体に束縛される）")
     @PatchMapping("/{channelId}/settings")
     @Operation(summary = "チャンネル個人設定")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
     public ResponseEntity<ApiResponse<MemberResponse>> updateSettings(
             @PathVariable Long channelId,
             @Valid @RequestBody ChannelSettingsRequest request) {
-        MemberResponse response = memberService.updateSettings(channelId, SecurityUtils.getCurrentUserId(), request);
+        MemberResponse response = channelFacade.updateSettings(channelId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -291,16 +286,13 @@ public class ChatChannelController {
      *
      * <p>認可: チャンネルメンバーであること（自分自身のみ）。</p>
      */
-    @SelfScopedEndpoint("更新対象は (channelId, SecurityUtils.getCurrentUserId()) のメンバー行に限定され、"
-            + "対象ユーザー ID をリクエストで指定する余地が無い"
-            + "（ChatMemberService#updateMySettings の findByChannelIdAndUserId が認証主体に束縛される）")
     @PatchMapping("/{channelId}/members/me")
     @Operation(summary = "自分のチャンネル個人設定更新")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
     public ResponseEntity<ApiResponse<MemberResponse>> updateMySettings(
             @PathVariable Long channelId,
             @Valid @RequestBody UpdateMyChannelSettingsRequest request) {
-        MemberResponse response = memberService.updateMySettings(
+        MemberResponse response = channelFacade.updateMySettings(
                 channelId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }

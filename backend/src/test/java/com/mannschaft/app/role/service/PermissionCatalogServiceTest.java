@@ -1,6 +1,7 @@
 package com.mannschaft.app.role.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import com.mannschaft.app.role.dto.PermissionCatalogItemResponse;
 import com.mannschaft.app.role.entity.PermissionEntity;
 import com.mannschaft.app.role.repository.PermissionRepository;
@@ -22,6 +23,8 @@ import static org.mockito.Mockito.verify;
 
 /**
  * {@link PermissionCatalogService} の単体テスト（F01.2 02_api_design.md の GET /api/v1/permissions）。
+ * 陣 A4-7 T3b（CMP-261217-2355）以降、閉鎖中は範囲外の権限（{@code PermissionExtendedScope}）を返さない。
+ * 従来の一覧（{@code MANAGE_FILES} を含む）は開放中の期待値とする。
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("PermissionCatalogService 単体テスト")
@@ -29,6 +32,10 @@ class PermissionCatalogServiceTest {
 
     @Mock
     private PermissionRepository permissionRepository;
+
+    /** 陣 A4-7 T3b: 閉鎖中は範囲外の権限をカタログから除く。各試験で開閉を明示する。 */
+    @Mock
+    private ExtendedScopeView extendedScopeView;
 
     @InjectMocks
     private PermissionCatalogService service;
@@ -41,8 +48,9 @@ class PermissionCatalogServiceTest {
     }
 
     @Test
-    @DisplayName("TEAM・ORGANIZATION のどちらで問い合わせても、権限グループに含められる権限（TEAM/ORGANIZATION 分類）を名前順で返す。PLATFORM 分類は含めない")
+    @DisplayName("開放中: TEAM・ORGANIZATION のどちらで問い合わせても、権限グループに含められる権限（TEAM/ORGANIZATION 分類）を名前順で返す。PLATFORM 分類は含めない")
     void listsAssignableScopesForBothTeamAndOrganization() {
+        given(extendedScopeView.isClosed()).willReturn(false);
         given(permissionRepository.findByScopeIn(PermissionCatalogService.GROUP_ASSIGNABLE_SCOPES)).willReturn(List.of(
                 permission(3, "MANAGE_CONTENT", PermissionEntity.Scope.TEAM),
                 permission(2, "MANAGE_SCHEDULES", PermissionEntity.Scope.TEAM),
@@ -65,14 +73,33 @@ class PermissionCatalogServiceTest {
     }
 
     @Test
-    @DisplayName("課金権限は付与可能な対象ロールが DEPUTY_ADMIN だけ（BillingPermissionGroupGuard の規則と同一の定義を使う）")
+    @DisplayName("開放中: 課金権限は付与可能な対象ロールが DEPUTY_ADMIN だけ（BillingPermissionGroupGuard の規則と同一の定義を使う）")
     void billingPermissionsAreDeputyOnly() {
+        given(extendedScopeView.isClosed()).willReturn(false);
         given(permissionRepository.findByScopeIn(PermissionCatalogService.GROUP_ASSIGNABLE_SCOPES)).willReturn(List.of(
                 permission(1, "MANAGE_TEAM_BILLING", PermissionEntity.Scope.TEAM),
                 permission(2, "MANAGE_ORGANIZATION_BILLING", PermissionEntity.Scope.ORGANIZATION)));
 
         assertThat(service.list("TEAM")).allSatisfy(item ->
                 assertThat(item.getAssignableTargetRoles()).containsExactly("DEPUTY_ADMIN"));
+    }
+
+    @Test
+    @DisplayName("閉鎖中（A4-7 T3b・AC-8 (7)）: 範囲外の権限（MANAGE_FILES・MANAGE_SHIFTS・課金権限など）を除き、範囲内だけを名前順で返す")
+    void closedHidesOutOfScopePermissions() {
+        given(extendedScopeView.isClosed()).willReturn(true);
+        given(permissionRepository.findByScopeIn(PermissionCatalogService.GROUP_ASSIGNABLE_SCOPES)).willReturn(List.of(
+                permission(3, "MANAGE_CONTENT", PermissionEntity.Scope.TEAM),
+                permission(2, "MANAGE_SCHEDULES", PermissionEntity.Scope.TEAM),
+                permission(4, "MANAGE_FILES", PermissionEntity.Scope.ORGANIZATION),
+                permission(5, "MANAGE_SHIFTS", PermissionEntity.Scope.TEAM),
+                permission(6, "MANAGE_TEAM_BILLING", PermissionEntity.Scope.TEAM),
+                permission(1, "MANAGE_ORG_AFFILIATION", PermissionEntity.Scope.TEAM)));
+
+        assertThat(service.list("TEAM")).extracting(PermissionCatalogItemResponse::getName)
+                .containsExactly("MANAGE_CONTENT", "MANAGE_ORG_AFFILIATION", "MANAGE_SCHEDULES");
+        assertThat(service.list("ORGANIZATION")).extracting(PermissionCatalogItemResponse::getName)
+                .containsExactly("MANAGE_CONTENT", "MANAGE_ORG_AFFILIATION", "MANAGE_SCHEDULES");
     }
 
     @Test

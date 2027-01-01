@@ -20,6 +20,14 @@ class FeatureDisplayCatalogTest {
     }
 
     @Test
+    @DisplayName("CMP-261227-0652: TEAM と ORGANIZATION の両方に kb があり、チームでは範囲外扱い")
+    void ナレッジベースはチームと組織の両方にある() {
+        assertThat(FeatureDisplayCatalog.keys(FeatureDisplayScope.TEAM)).contains("kb");
+        assertThat(FeatureDisplayCatalog.keys(FeatureDisplayScope.ORGANIZATION)).contains("kb");
+        assertThat(FeatureDisplayCatalog.isExtendedScope(FeatureDisplayScope.TEAM, "kb")).isTrue();
+    }
+
+    @Test
     @DisplayName("各スコープの機能キーに重複が無い")
     void 機能キーに重複が無い() {
         for (FeatureDisplayScope scope : FeatureDisplayScope.values()) {

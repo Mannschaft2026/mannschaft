@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261212-1259",
+  "scope": "app",
+  "implementation": {
+    "pr": 6637,
+    "sha": "79a9f659c27ea6936aacc08dd2930b4b2f9a0c65"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "予約境界",
+      "description": "旧契約では予約開始時刻から有効な変更元価格を解決し、変更候補と見積もりが一致する。",
+      "tests": [
+        { "name": "MySQL で予約開始の直前・ちょうど・直後を検証", "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingPlanChangePriceCutoverIT.java" },
+        { "name": "Stripe テスト契約の切替前後と Chromium の見積もり", "evidence": "docs/evidence/CMP-261212-1259/price-cutover.md" }
+      ]
+    },
+    {
+      "id": "既存契約と販売空白",
+      "description": "履歴価格帯を保持し、有効価格がない場合は候補を返さず見積もりを拒否する。",
+      "tests": [
+        { "name": "履歴価格帯、販売空白、予約版の親子不整合", "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingPlanChangePriceCutoverIT.java" }
+      ]
+    },
+    {
+      "id": "アクセス境界",
+      "description": "契約者は価格の見積もりを取得でき、別アカウントと未認証の見積もりは拒否される。",
+      "tests": [
+        { "name": "実機で契約者・別アカウント・未認証を照合", "evidence": "docs/evidence/CMP-261212-1259/price-cutover.md" }
+      ]
+    }
+  ],
+  "ci": [{ "runId": 52280980011 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6637" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261212-1259/price-cutover.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261212-1259/price-cutover.md" }
+  },
+  "regressions": []
+}

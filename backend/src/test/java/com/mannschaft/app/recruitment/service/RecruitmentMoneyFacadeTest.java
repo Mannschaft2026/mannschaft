@@ -1,5 +1,6 @@
 package com.mannschaft.app.recruitment.service;
 
+import com.mannschaft.app.common.ScopeClosureState;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -20,8 +21,8 @@ import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.util.Optional;
 
+import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -305,12 +306,14 @@ class RecruitmentMoneyFacadeTest {
             given(manageAccessGate.canManage(ADMIN_ID, RecruitmentScopeType.TEAM, TEAM_ID)).willReturn(true);
             given(scopeContentAccessGate.canAccessScopeContent(OUTSIDER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
+            given(teamLifecycleQuery.readCommittedState(TEAM_ID)).willReturn(Optional.of(new ScopeClosureState(false, 0L)));
             facade().confirmApplication(LISTING_ID, PARTICIPANT_ID, ADMIN_ID);
-            verify(listingService).confirmApplication(PARTICIPANT_ID, ADMIN_ID);
+            verify(listingService).confirmApplication(LISTING_ID, PARTICIPANT_ID, ADMIN_ID,
+                    new RecruitmentMutationScope(RecruitmentScopeType.TEAM, TEAM_ID, 0L));
 
             assertThatThrownBy(() -> facade().confirmApplication(LISTING_ID, PARTICIPANT_ID, OUTSIDER_ID))
                     .satisfies(e -> assertThat(errorOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
-            verify(listingService, never()).confirmApplication(PARTICIPANT_ID, OUTSIDER_ID);
+            verify(listingService, never()).confirmApplication(eq(LISTING_ID), eq(PARTICIPANT_ID), eq(OUTSIDER_ID), any());
             verifyNoInteractions(accessControlService);
         }
 
@@ -328,7 +331,7 @@ class RecruitmentMoneyFacadeTest {
             assertThatThrownBy(() -> facade().confirmApplication(LISTING_ID, PARTICIPANT_ID, SYSTEM_ADMIN_ID))
                     .satisfies(e -> assertThat(errorOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
 
-            verify(listingService, never()).confirmApplication(anyLong(), anyLong());
+            verify(listingService, never()).confirmApplication(anyLong(), anyLong(), anyLong(), any());
             verify(accessControlService, never()).isSystemAdmin(anyLong());
         }
 
@@ -344,7 +347,7 @@ class RecruitmentMoneyFacadeTest {
                     .satisfies(e -> assertThat(errorOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
             assertThatThrownBy(() -> facade().confirmApplication(LISTING_ID, PARTICIPANT_ID, ADMIN_ID))
                     .satisfies(e -> assertThat(errorOf(e)).isEqualTo(CommonErrorCode.COMMON_002));
-            verify(listingService, never()).confirmApplication(anyLong(), anyLong());
+            verify(listingService, never()).confirmApplication(anyLong(), anyLong(), anyLong(), any());
         }
 
         @Test

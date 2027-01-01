@@ -10,9 +10,14 @@ import com.mannschaft.app.corkboard.dto.CorkboardResponse;
 import com.mannschaft.app.corkboard.dto.CreateCorkboardRequest;
 import com.mannschaft.app.corkboard.dto.UpdateCorkboardRequest;
 import com.mannschaft.app.corkboard.service.CorkboardService;
+import com.mannschaft.app.corkboard.service.SharedTeamCorkboardQueryService;
+import com.mannschaft.app.corkboard.dto.SharedTeamCorkboardPageResponse;
+import org.springframework.web.bind.annotation.RequestParam;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -44,6 +49,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class MyCorkboardController {
 
     private final CorkboardService corkboardService;
+    private final SharedTeamCorkboardQueryService sharedTeamCorkboardQueryService;
 
 
     /**
@@ -59,6 +65,17 @@ public class MyCorkboardController {
     public ResponseEntity<ApiResponse<List<CorkboardResponse>>> listBoards() {
         List<CorkboardResponse> boards = corkboardService.listPersonalBoards(SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(boards));
+    }
+
+    /** 本人の所属チームの共有ボードを取得する。 */
+    @SelfScopedEndpoint("本人の所属と閲覧資格に限定する")
+    @GetMapping("/shared-teams")
+    @Operation(summary = "所属チームの共有コルクボード一覧", operationId = "listSharedTeamBoards")
+    public ResponseEntity<ApiResponse<SharedTeamCorkboardPageResponse>> listSharedTeamBoards(
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        return ResponseEntity.ok(ApiResponse.of(sharedTeamCorkboardQueryService.list(
+                SecurityUtils.getCurrentUserId(), page, size)));
     }
 
     /**

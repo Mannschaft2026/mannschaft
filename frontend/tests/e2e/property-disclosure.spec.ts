@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test'
+import { mockFeatureFlags } from './helpers/feature-flags'
 import { waitForHydration } from './helpers/wait'
 
 /**
@@ -14,6 +15,7 @@ import { waitForHydration } from './helpers/wait'
  * - DISC-003: 楽観的ロック競合（PUT 409 → エラートースト → 最新版再取得）
  * - DISC-004: 出力履歴一覧 + ダウンロード（presigned URL 取得 / SHA-256 不一致 503）
  * - DISC-005: 50 件上限（45 件で警告バナー / 50 件で新規作成ブロック）
+ * - DISC-006: 会員には3画面とも権限が無い旨だけを出し、disclosure の API を呼ばない（CMP-261226-1810）
  *
  * NOTE:
  * - useDisclosureApi は `useApi` 経由で `useRuntimeConfig().public.apiBase` を
@@ -24,6 +26,8 @@ import { waitForHydration } from './helpers/wait'
  */
 
 const ORG_ID = 1
+/** 権限の API は slug 専用なので、画面は所属組織の一覧から slug を引く。 */
+const ORG_SLUG = 'disclosure-org'
 const TEMPLATE_BASE_GLOB = '**/api/v1/disclosure-templates**'
 const DRAFT_BASE_GLOB = `**/api/v1/organizations/${ORG_ID}/disclosure-drafts**`
 const EXPORT_BASE_GLOB = `**/api/v1/organizations/${ORG_ID}/disclosure-exports**`
@@ -94,7 +98,7 @@ interface MockDraft {
 }
 
 interface MockExport {
-  id: number
+  exportId: number
   scopeId: number
   draftId: number | null
   templateCodeSnapshot: string
@@ -194,7 +198,7 @@ function makeDraft(overrides: Partial<MockDraft> = {}): MockDraft {
 
 function makeExport(overrides: Partial<MockExport> = {}): MockExport {
   return {
-    id: EXPORT_ID,
+    exportId: EXPORT_ID,
     scopeId: ORG_ID,
     draftId: DRAFT_ID,
     templateCodeSnapshot: 'MLIT_STD_TOKYO_V1',
@@ -256,12 +260,45 @@ async function setupAuthMock(page: Page): Promise<void> {
   })
 }
 
+/** 所属組織の一覧と、その組織での自分の権限。 */
+async function setupAccessMock(page: Page, roleName: 'ADMIN' | 'MEMBER'): Promise<void> {
+  await page.route(/\/api\/v1\/me\/organizations(\?|$)/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        data: [{ id: ORG_ID, slug: ORG_SLUG, name: 'テスト組織', role: roleName }],
+      }),
+    })
+  })
+  await page.route(`**/api/v1/organizations/${ORG_SLUG}/me/permissions`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        data: {
+          roleName,
+          permissions: [],
+          scopeAdmin: roleName === 'ADMIN',
+          scopeAdminOrDeputy: roleName === 'ADMIN',
+        },
+      }),
+    })
+  })
+}
+
 async function setupTemplateMock(page: Page, state: MockState): Promise<void> {
   await page.route(TEMPLATE_BASE_GLOB, async (route: Route) => {
     const url = route.request().url()
     const method = route.request().method()
 
-    // 単体取得 /disclosure-templates/{id}
+    // organizationId は BE の必須パラメータ。無い要求は本物と同じく 400 にする
+    if (method === 'GET' && new URL(url).searchParams.get('organizationId') !== String(ORG_ID)) {
+      await route.fulfill({ status: 400, contentType: 'application/json', body: '{}' })
+      return
+    }
+
+    // 単体取得 /disclosure-templates/{id}?organizationId=
     const single = url.match(/\/disclosure-templates\/(\d+)(?:\?|$)/)
     if (single && method === 'GET') {
       const id = Number(single[1])
@@ -322,7 +359,7 @@ async function setupDraftMock(page: Page, state: MockState): Promise<void> {
       state.drafts[idx]!.status = 'EXPORTED'
       state.drafts[idx]!.version += 1
       const newExport = makeExport({
-        id: state.nextExportId++,
+        exportId: state.nextExportId++,
         draftId: id,
         outputFormat: format,
         warnings: [],
@@ -507,7 +544,7 @@ async function setupExportMock(page: Page, state: MockState): Promise<void> {
         return
       }
       const id = Number(downloadMatch[1])
-      const item = state.exports.find((e) => e.id === id)
+      const item = state.exports.find((e) => e.exportId === id)
       if (!item) {
         await route.fulfill({ status: 404, body: '' })
         return
@@ -548,8 +585,14 @@ async function setupExportMock(page: Page, state: MockState): Promise<void> {
   })
 }
 
-async function setupAllMocks(page: Page, state: MockState): Promise<void> {
+async function setupAllMocks(
+  page: Page,
+  state: MockState,
+  roleName: 'ADMIN' | 'MEMBER' = 'ADMIN',
+): Promise<void> {
   await setupAuthMock(page)
+  await mockFeatureFlags(page, ['FEATURE_PROPERTY_REPAIRPLAN_ENABLED'])
+  await setupAccessMock(page, roleName)
   await setupTemplateMock(page, state)
   // ※ disclosure-drafts と disclosure-exports は URL パスが似ているため、
   //   先に export 用ハンドラを登録すると一覧 GET を奪う恐れがある。
@@ -557,6 +600,10 @@ async function setupAllMocks(page: Page, state: MockState): Promise<void> {
   //   より具体的な glob (`disclosure-exports`) を後に登録する。
   await setupDraftMock(page, state)
   await setupExportMock(page, state)
+  // 別タブで開くファイル本体。実在しないホストへ出ないよう、タブをまたぐ context でモックする
+  await page.context().route('https://example.r2.test/**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'text/plain', body: 'mock file' })
+  })
 }
 
 test.describe('F09.14 重要事項説明書（参考） E2E', () => {
@@ -634,7 +681,7 @@ test.describe('F09.14 重要事項説明書（参考） E2E', () => {
       .first()
       .click()
     const popup = await popupPromise
-    expect(popup.url()).toContain('disclosure/mock-export.pdf')
+    await expect(popup).toHaveURL(/disclosure\/mock-export\.pdf/)
 
     // === 7. ステータス → EXPORTED + 編集禁止バナー ===
     await expect(
@@ -726,7 +773,7 @@ test.describe('F09.14 重要事項説明書（参考） E2E', () => {
     page,
   }) => {
     const state = defaultState()
-    state.exports = [makeExport(), makeExport({ id: EXPORT_ID + 1 })]
+    state.exports = [makeExport(), makeExport({ exportId: EXPORT_ID + 1 })]
     await setupAllMocks(page, state)
 
     await page.goto(
@@ -745,7 +792,7 @@ test.describe('F09.14 重要事項説明書（参考） E2E', () => {
       .locator(`[data-testid="disclosure-download-${EXPORT_ID}"]`)
       .click()
     const popup = await popupPromise
-    expect(popup.url()).toContain('redownload.pdf')
+    await expect(popup).toHaveURL(/redownload\.pdf/)
 
     // === SHA-256 不一致 → エラートースト ===
     state.forceTamperOnDownload = true
@@ -795,5 +842,31 @@ test.describe('F09.14 重要事項説明書（参考） E2E', () => {
     await expect(
       page.getByText(/上限.*50.*件.*に達しています/).first(),
     ).toBeVisible({ timeout: 10_000 })
+  })
+
+  test('DISC-006: 会員には権限が無い旨だけを出し、disclosure の API を呼ばない', async ({
+    page,
+  }) => {
+    const state = defaultState()
+    state.drafts = [makeDraft()]
+    state.exports = [makeExport()]
+    await setupAllMocks(page, state, 'MEMBER')
+    const disclosureRequests: string[] = []
+    page.on('request', (request) => {
+      if (/\/api\/v1\/.*disclosure-(templates|drafts|exports)/.test(request.url())) {
+        disclosureRequests.push(request.url())
+      }
+    })
+
+    for (const path of ['', `/${DRAFT_ID}`, '/exports']) {
+      await page.goto(`/property-disclosure${path}?organizationId=${ORG_ID}`)
+      await waitForHydration(page)
+
+      await expect(page.getByTestId('disclosure-access-denied')).toBeVisible({ timeout: 10_000 })
+      await expect(page.getByTestId('disclosure-new-draft-btn')).toHaveCount(0)
+      await expect(page.getByTestId('disclosure-exports-link')).toHaveCount(0)
+      await expect(page.getByTestId('disclosure-save-btn')).toHaveCount(0)
+    }
+    expect(disclosureRequests).toEqual([])
   })
 })

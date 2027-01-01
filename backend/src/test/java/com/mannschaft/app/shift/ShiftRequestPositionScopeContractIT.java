@@ -30,6 +30,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.test.context.transaction.BeforeTransaction;
+
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -60,10 +66,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * GET  /shifts/requests?scheduleId | ADMIN・DEPUTY_ADMIN                          | 403 COMMON_002   | 404 SHIFT_001
  * GET  /shifts/requests/summary    | 同上                                          | 403 COMMON_002   | 404 SHIFT_001
  * POST /shifts/requests            | 在籍メンバー（SUPPORTER 除く）               | 403 COMMON_002 ※ | 404 SHIFT_001
- * PATCH・DELETE /shifts/requests/id | 提出者本人 / ADMIN・DEPUTY                   | 403 COMMON_002   | 404 SHIFT_003
+ * PATCH・DELETE /shifts/requests/id | 提出者本人 / ADMIN・DEPUTY                   | 404 SHIFT_003 ※2 | 404 SHIFT_003
  * PATCH・DELETE /shifts/positions/id| ADMIN・DEPUTY_ADMIN                          | 403 COMMON_002   | 404 SHIFT_004
  * GET・POST /shifts/positions?teamId| 変更なし                                      | 403 COMMON_002   | 常に同一の 403 COMMON_002
  * ※ user_roles のみの ADMIN（在籍なし）は提出を許可しないが 403（404 に化けない）
+ * ※2 CMP-261229-1304: 他人の希望の更新・削除は、他人の希望を管理者の形で閲覧できない所属者（一般メンバー・SUPPORTER・
+ *    user_roles のみの元管理者）にも不在と同一の 404 SHIFT_003（403 COMMON_002 を残すのは閲覧切替 ON の権限なし
+ *    DEPUTY_ADMIN だけ。全主体の網羅は ShiftRequestUpdateDeleteConcealmentContractIT）
  * </pre>
  */
 @AutoConfigureMockMvc(addFilters = false)
@@ -90,6 +99,9 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
     @Autowired
     private ShiftPositionRepository positionRepository;
 
+    @Autowired private PlatformTransactionManager lifecycleTransactionManager;
+    private final java.util.Map<Long, String> committedLifecycleTeams = new java.util.LinkedHashMap<>();
+
     @PersistenceContext
     private EntityManager em;
 
@@ -112,10 +124,14 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long deletedScheduleId;  // TEAM A の論理削除済みスケジュール
     private Long orphanRequestId;    // 論理削除済みスケジュールに属する希望（提出者 = memberTeamA）
 
-    @BeforeEach
-    void setUp() {
+    @BeforeTransaction
+    void createCommittedLifecycleParents() {
         teamAId = insertTeam("WAVE6REQ チームA");
         teamBId = insertTeam("WAVE6REQ チームB");
+    }
+
+    @BeforeEach
+    void setUp() {
 
         adminTeamAId = insertUser("wave6-req-admin-team-a@example.com");
         adminTeamBId = insertUser("wave6-req-admin-team-b@example.com");
@@ -176,7 +192,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("1. GET /shifts/requests?scheduleId=（希望一覧）")
-    class ListRequests {
+    class ListRequests extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-2: 非ADMINメンバー・SUPPORTERは403 COMMON_002")
@@ -287,7 +303,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("2. GET /shifts/requests/summary?scheduleId=（提出サマリー）")
-    class GetRequestSummary {
+    class GetRequestSummary extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-2: 非ADMINメンバー・SUPPORTERは403 COMMON_002")
@@ -354,7 +370,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("3. POST /shifts/requests（希望提出）")
-    class SubmitRequest {
+    class SubmitRequest extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-1: 別チームADMIN・部外者は、実在scheduleIdと不在scheduleIdで応答が一致（404 SHIFT_001）")
@@ -439,14 +455,14 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("4. PATCH /shifts/requests/{requestId}（希望更新）")
-    class UpdateRequest {
+    class UpdateRequest extends CommittedParentCleanup {
 
         @Test
-        @DisplayName("AC-2: 同じチームでも提出者でない一般メンバー・SUPPORTERは403 COMMON_002")
-        void 同チーム権限不足は403() throws Exception {
+        @DisplayName("AC-2（CMP-261229-1304 で改訂）: 同じチームでも提出者でない一般メンバー・SUPPORTERは、実在IDと不在IDで応答が一致（404 SHIFT_003）")
+        void 同チーム権限不足は不在と同一応答() throws Exception {
             for (Long actor : List.of(member2TeamAId, supporterTeamAId)) {
                 setAuth(actor);
-                expectError(patchRequest(requestAId), 403, "COMMON_002");
+                assertSameAsMissing(patchRequest(requestAId), patchRequest(MISSING_ID), 404, "SHIFT_003");
             }
         }
 
@@ -480,14 +496,14 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("提出者本人・当該チームADMINは200、user_rolesのみのADMIN（在籍なし）は403、チームロールを持たないSYSTEM_ADMINは404（CMP-261125-2114）")
+        @DisplayName("提出者本人・当該チームADMINは200、user_rolesのみのADMIN（在籍なし）は不在と同一の404（CMP-261229-1304 で改訂）、チームロールを持たないSYSTEM_ADMINは404（CMP-261125-2114）")
         void 許可主体は200() throws Exception {
             for (Long actor : List.of(memberTeamAId, adminTeamAId)) {
                 setAuth(actor);
                 mockMvc.perform(patchRequest(requestAId)).andExpect(status().isOk());
             }
             setAuth(userRolesOnlyAdminAId);
-            expectError(patchRequest(requestAId), 403, "COMMON_002");
+            assertSameAsMissing(patchRequest(requestAId), patchRequest(MISSING_ID), 404, "SHIFT_003");
             setAuth(systemAdminId);
             expectError(patchRequest(requestAId), 404, "SHIFT_003");
         }
@@ -525,15 +541,17 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("5. DELETE /shifts/requests/{requestId}（希望削除）")
-    class DeleteRequest {
+    class DeleteRequest extends CommittedParentCleanup {
 
         @Test
-        @DisplayName("AC-2: 同じチームでも提出者でない一般メンバー・SUPPORTERは403 COMMON_002")
-        void 同チーム権限不足は403() throws Exception {
+        @DisplayName("AC-2（CMP-261229-1304 で改訂）: 同じチームでも提出者でない一般メンバー・SUPPORTERは、実在IDと不在IDで応答が一致（404 SHIFT_003）")
+        void 同チーム権限不足は不在と同一応答() throws Exception {
             for (Long actor : List.of(member2TeamAId, supporterTeamAId)) {
                 setAuth(actor);
-                expectError(delete("/api/v1/shifts/requests/{id}", requestAId), 403, "COMMON_002");
+                assertSameAsMissing(delete("/api/v1/shifts/requests/{id}", requestAId),
+                        delete("/api/v1/shifts/requests/{id}", MISSING_ID), 404, "SHIFT_003");
             }
+            assertThat(requestRepository.findById(requestAId)).isPresent();
         }
 
         @Test
@@ -586,10 +604,11 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-3（CMP-261125-2114 で改訂）: user_rolesのみのDEPUTY_ADMIN（MANAGE_SHIFTS 無し）は他人の希望を削除できず所属者として403")
-        void userRolesOnlyDEPUTYは403() throws Exception {
+        @DisplayName("AC-3（CMP-261125-2114・CMP-261229-1304 で改訂）: user_rolesのみのDEPUTY_ADMIN（MANAGE_SHIFTS 無し）は他人の希望を削除できず、不在と同一の404")
+        void userRolesOnlyDEPUTYは不在と同一の404() throws Exception {
             setAuth(userRolesOnlyDeputyAId);
-            expectError(delete("/api/v1/shifts/requests/{id}", requestAId), 403, "COMMON_002");
+            assertSameAsMissing(delete("/api/v1/shifts/requests/{id}", requestAId),
+                    delete("/api/v1/shifts/requests/{id}", MISSING_ID), 404, "SHIFT_003");
             assertThat(requestRepository.findById(requestAId)).isPresent();
         }
 
@@ -618,7 +637,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("6. GET /shifts/positions?teamId=（一覧）")
-    class ListPositions {
+    class ListPositions extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-6: 非メンバーには実在teamIdでも不在teamIdでも常に同一の403 COMMON_002")
@@ -671,7 +690,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("7. POST /shifts/positions?teamId=（作成）")
-    class CreatePosition {
+    class CreatePosition extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非ADMINメンバーは403")
@@ -707,7 +726,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("8. PATCH /shifts/positions/{positionId}（更新）")
-    class UpdatePosition {
+    class UpdatePosition extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-2: 非ADMINメンバー・SUPPORTERは403 COMMON_002")
@@ -777,7 +796,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("9. DELETE /shifts/positions/{positionId}（削除）")
-    class DeletePosition {
+    class DeletePosition extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-2: 非ADMINメンバー・SUPPORTERは403 COMMON_002")
@@ -848,7 +867,7 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("10. GET /shifts/my/requests（自分の希望一覧）")
-    class ListMyRequests {
+    class ListMyRequests extends CommittedParentCleanup {
 
         @Test
         @DisplayName("提出者本人には自分の希望が返る（正常系・親削除済みも含む）")
@@ -1002,15 +1021,49 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        String slug = "c1821-t-" + java.util.UUID.randomUUID().toString().substring(0, 22);
+        Long id = committedLifecycleFixture().execute(status -> {
+            em.createNativeQuery("""
+                    INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, created_at, updated_at)
+                    VALUES (:name, :visibility, 1, 0, 0, :slug, NOW(), NOW())
+                    """).setParameter("name", name).setParameter("visibility", "PUBLIC").setParameter("slug", slug).executeUpdate();
+            return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
+                    .setParameter("slug", slug).getSingleResult()).longValue();
+        });
+        committedLifecycleTeams.put(id, slug);
+        return id;
+    }    /** Springのトランザクション前後のコールバックをNestedに継承させる。 */
+    abstract class CommittedParentCleanup {
+        @BeforeTransaction
+        void createCommittedParentsBeforeNestedTransaction() {
+            ShiftRequestPositionScopeContractIT.this.createCommittedLifecycleParents();
+        }
+
+        @AfterTransaction
+        void cleanupCommittedParentsAfterNestedRollback() {
+            ShiftRequestPositionScopeContractIT.this.cleanCommittedLifecycleParents();
+        }
     }
+
+    /** PRIMARYの独立照会から見える親だけをcommitする。ユーザー・業務行は従来どおりテストTXでrollbackする。 */
+    private TransactionTemplate committedLifecycleFixture() {
+        TransactionTemplate template = new TransactionTemplate(lifecycleTransactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return template;
+    }
+
+    @AfterTransaction
+    void cleanCommittedLifecycleParents() {
+        committedLifecycleFixture().executeWithoutResult(status -> {
+            for (var entry : committedLifecycleTeams.entrySet()) {
+                long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).getSingleResult()).longValue();
+                assertThat(owned).as("この試験がcommitしたチームのIDとslugが一致する").isEqualTo(1L);
+                em.createNativeQuery("DELETE FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).executeUpdate();
+            }
+        });
+        committedLifecycleTeams.clear();
+    }
+
 }

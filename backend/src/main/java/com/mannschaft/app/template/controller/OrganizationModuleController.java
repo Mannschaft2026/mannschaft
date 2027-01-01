@@ -29,7 +29,7 @@ import java.util.List;
 
 /**
  * 組織モジュール管理コントローラー。組織単位のモジュール有効化・一覧取得を提供する。
- * GET: MEMBER以上、PATCH: ADMINのみ許可する。
+ * GET: 在籍中のユーザー（SUPPORTER を含む）、PATCH: ADMINのみ許可する。
  *
  * <p>先行リリースの閉鎖（陣 A4-7 T1）: 一覧・カタログは閉鎖中に範囲外を除く（{@link ModuleScopeView}）。切替は ADMIN 限定で
  * 在籍も確かめ、パスと本文の ID の一致を確かめてから Service が閉鎖を判定する（陣立て書 §2-2-4）。</p>
@@ -48,7 +48,7 @@ public class OrganizationModuleController {
 
     /**
      * 組織の有効モジュール一覧を取得する。
-     * MEMBER以上のユーザーが参照できる（SUPPORTER/GUEST/未加入は403）。
+     * 在籍中のユーザーが参照できる（在籍中の SUPPORTER を含む。未加入は 403。公開・非公開で変わらない）。
      *
      * @param slug 組織スラッグ（URL識別子）
      * @return 組織モジュールレスポンスリスト
@@ -61,7 +61,7 @@ public class OrganizationModuleController {
         Long orgId = scopeId.value();
         organizationService.assertActiveOrganizationExists(orgId);
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        // MEMBER以上であることを確認（SUPPORTER/GUESTは isMember=false のため 403）
+        // 在籍を確認する（isMember は memberships の在籍だけを見る。在籍中の SUPPORTER も通る）
         accessControlService.checkMembership(currentUserId, orgId, "ORGANIZATION");
         return ResponseEntity.ok(ApiResponse.of(
                 moduleScopeView.organizationModules(moduleService.getOrganizationModules(orgId))));
@@ -69,7 +69,7 @@ public class OrganizationModuleController {
 
     /**
      * 組織機能設定タブ向けの「利用可能 OPTIONAL モジュールのカタログ＋有効状態」を取得する。
-     * MEMBER 以上のユーザーが参照できる（SUPPORTER/GUEST/未加入は 403）。
+     * 在籍中のユーザーが参照できる（在籍中の SUPPORTER を含む。未加入は 403。公開・非公開で変わらない）。
      *
      * @param slug 組織スラッグ（URL識別子）
      * @return カタログ＋有効状態レスポンス
@@ -82,7 +82,7 @@ public class OrganizationModuleController {
         Long orgId = scopeId.value();
         organizationService.assertActiveOrganizationExists(orgId);
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        // MEMBER 以上であることを確認（SUPPORTER/GUEST/未加入は 403）
+        // 在籍を確認する（在籍中の SUPPORTER も通る。未加入は 403）
         accessControlService.checkMembership(currentUserId, orgId, "ORGANIZATION");
         return ResponseEntity.ok(ApiResponse.of(
                 moduleScopeView.organizationCatalog(moduleService.getOrganizationModuleCatalog(orgId))));

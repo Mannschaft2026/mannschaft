@@ -16,6 +16,7 @@ const emit = defineEmits<{
 const contactApi = useContactApi()
 const { captureQuiet } = useErrorReport()
 const notification = useNotification()
+const { t } = useI18n()
 
 const members = ref<ContactableMember[]>([])
 const loading = ref(false)
@@ -51,10 +52,10 @@ async function sendRequest(member: ContactableMember) {
       sourceType: props.teamId ? 'TEAM_SEARCH' : 'ORG_SEARCH',
     })
     member.hasPendingRequest = true
-    notification.success('申請を送信しました')
+    notification.success(t('contact_pages.requests.send_success'))
   } catch (e) {
     captureQuiet(e, { context: 'ContactTeamSearchDialog: 申請送信' })
-    notification.error('申請に失敗しました')
+    notification.error(t('contact_pages.requests.send_failed'))
   } finally {
     sendingIds.value = sendingIds.value.filter((id) => id !== member.userId)
   }
@@ -77,21 +78,21 @@ watch(
 <template>
   <Dialog
     :visible="visible"
-    :header="title || 'メンバーに連絡先を申請'"
-    :style="{ width: '480px' }"
+    :header="title || $t('contact_pages.search.member_title')"
+    :style="{ width: 'min(480px, calc(100vw - 2rem))' }"
     modal
     @update:visible="emit('update:visible', $event)"
   >
     <div class="flex flex-col gap-4">
       <IconField>
         <InputIcon class="pi pi-search" />
-        <InputText v-model="searchQuery" placeholder="名前で検索..." class="w-full" />
+        <InputText v-model="searchQuery" :placeholder="$t('contact_pages.search.name_placeholder')" class="w-full" />
       </IconField>
 
       <PageLoading v-if="loading" />
 
       <div v-else-if="members.length === 0" class="py-6 text-center text-sm text-gray-400">
-        該当するメンバーが見つかりません
+        {{ $t('contact_pages.search.member_empty') }}
       </div>
 
       <div v-else class="flex max-h-96 flex-col gap-2 overflow-y-auto">
@@ -111,11 +112,11 @@ watch(
               @{{ member.contactHandle }}
             </div>
           </div>
-          <span v-if="member.isContact" class="text-xs text-gray-400">連絡先済み</span>
-          <span v-else-if="member.hasPendingRequest" class="text-xs text-gray-400">申請中</span>
+          <span v-if="member.isContact" class="text-xs text-gray-400">{{ $t('contact_pages.search.already_contact') }}</span>
+          <span v-else-if="member.hasPendingRequest" class="text-xs text-gray-400">{{ $t('contact_pages.requests.pending') }}</span>
           <Button
             v-else
-            label="追加"
+            :label="$t('teamBusiness.common.add')"
             icon="pi pi-user-plus"
             size="small"
             :loading="sendingIds.includes(member.userId)"

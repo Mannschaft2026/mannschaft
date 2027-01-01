@@ -5,6 +5,7 @@
     "submission_count": "Submissions: {count}",
     "submission_count_target": "Submissions: {count} / {target}",
     "deadline_value": "Due: {date}",
+    "deadline_passed": "Deadline passed",
     "empty": "No published forms",
     "my_submissions": "My submissions",
     "templates_title": "Form templates",
@@ -32,8 +33,27 @@
       "edit_title": "Edit response",
       "submit_title": "Submit response",
       "select": "Please select",
-      "submit_now": "Submit immediately",
-      "submit": "Submit"
+      "submit": "Submit",
+      "save_draft": "Save draft",
+      "draft_saved": "Draft saved",
+      "deadline_passed_new": "The deadline has passed, so you cannot start a new response",
+      "deadline_closed": "The deadline has passed, so you can no longer save or submit. What you entered is still on this screen",
+      "deadline_closed_submit": "The deadline has passed, so you can no longer submit. You can still save a draft",
+      "publication_closed": "This form is no longer open, so you can no longer save or submit. What you entered is still on this screen",
+      "publication_closed_submit": "This form is no longer open, so you can no longer submit. You can still save a draft",
+      "draft_resumed": "Showing your saved response so you can continue",
+      "draft_kept": "Not submitted yet. Your draft has been kept, so please try again",
+      "draft_search_failed": "Could not check for a saved draft. Please try again",
+      "submission_limit_reached": "You have reached the submission limit for this form",
+      "submit_unknown": "Could not confirm whether it was submitted. Check the status in your submissions",
+      "checkbox_required": "Please check {label}",
+      "multi_value_unreadable": "The saved answer cannot be read: {value} (choosing again will replace it)",
+      "options_unavailable": "The choices for this field cannot be shown. Please contact the form administrator",
+      "already_submitted": "This has already been submitted. Check it in your submissions list.",
+      "update_locked": "This was approved or rejected, so it can no longer be updated. Your input is still on this screen.",
+      "retry_unverified": "Nothing was saved because we could not check whether the previous save arrived. Try again when you are connected.",
+      "other_draft": "There is a draft created on another screen. Open it from the list.",
+      "save_unverified": "Nothing was saved because we could not check the status of the draft. Your input is still here. Please try again."
     },
     "submission": {
       "user": "User #{id}",
@@ -48,7 +68,19 @@
       "approve": "Approve",
       "reject": "Reject",
       "return": "Return for changes",
-      "empty": "No submissions"
+      "empty": "No submissions",
+      "list_title": "Submissions for \"{name}\"",
+      "detail_title": "Submission details",
+      "view_detail": "View submission details",
+      "load_failed": "Failed to load the submission",
+      "approve_confirm": "Approve this submission?",
+      "reject_confirm": "Reject this submission? Rejection is final and cannot be undone. To have the respondent redo it, use \"Return for changes\"",
+      "return_confirm": "Return this submission for changes? The respondent can edit and resubmit it",
+      "return_confirm_closed": "Return this submission for changes? Submissions are closed, so the respondent cannot resubmit it",
+      "deleted_template": "Deleted form",
+      "checked": "Checked",
+      "unchecked": "Unchecked",
+      "delete_not_draft": "This is no longer a draft, so it cannot be deleted. The list has been reloaded."
     },
     "submission_status": {
       "DRAFT": "Draft",
@@ -67,7 +99,12 @@
       "deleted": "Template deleted",
       "publish": "Publish",
       "close": "Close form",
-      "empty": "No form templates"
+      "empty": "No form templates",
+      "publish_confirm": "Publish this form? It will start accepting responses. You cannot edit it after publishing (to fix it, create a new one).",
+      "close_confirm": "Close this form? It will no longer accept new responses",
+      "view_submissions": "View submissions",
+      "locked_note": "Not editable after publishing",
+      "publish_confirm_deadline_passed": "The deadline has passed, so no one can respond."
     },
     "template_status": {
       "DRAFT": "Draft",
@@ -93,7 +130,22 @@
       "field_label": "Label",
       "required": "Required",
       "placeholder": "Placeholder",
-      "no_fields": "No fields added"
+      "no_fields": "No fields added",
+      "options": "Choices",
+      "add_option": "Add choice",
+      "option_label": "Choice {number}",
+      "remove_option": "Delete choice {number}",
+      "options_empty": "Enter at least one choice",
+      "options_blank": "Some choices are empty",
+      "options_duplicate": "Some choices are duplicated",
+      "options_broken": "The saved choices cannot be read. Please enter them again",
+      "remove_field": "Delete field {number}",
+      "target_count_hint": "Leave empty for no target",
+      "max_per_user_hint": "Leave empty for no limit",
+      "label_required": "Enter a label",
+      "key_required": "Enter a field key",
+      "key_duplicate": "This field key is already used",
+      "field_type": "Field type"
     },
     "field_type": {
       "TEXT": "Text",
@@ -102,7 +154,31 @@
       "DATE": "Date",
       "SELECT": "Selection",
       "CHECKBOX": "Checkbox",
-      "FILE": "File"
+      "FILE": "File",
+      "MULTI_SELECT": "Multiple choice",
+      "RADIO": "Radio buttons",
+      "SIGNATURE": "Signature",
+      "SEAL": "Seal",
+      "LABEL": "Heading"
+    },
+    "back_to_templates": "Back to template management",
+    "file": {
+      "choose": "Choose file",
+      "hint": "PDF, JPEG, PNG, GIF or WebP (up to 10 MB)",
+      "too_large": "The file must be 10 MB or smaller",
+      "invalid_type": "Choose a PDF, JPEG, PNG, GIF or WebP file",
+      "signature_hint": "PNG (up to 500 KB)",
+      "signature_too_large": "The signature image must be 500 KB or smaller",
+      "signature_invalid_type": "Choose a PNG file for the signature image",
+      "empty": "Empty files (0 bytes) cannot be attached. Choose a file that has content",
+      "upload_failed": "Failed to upload the file. Please try again",
+      "remove": "Remove",
+      "replace": "Replace",
+      "attached": "Attached file: {name}"
+    },
+    "network": {
+      "title": "Could not connect",
+      "detail": "Your input is still here. Check your connection and try again."
     }
   }
 }

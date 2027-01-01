@@ -8,6 +8,7 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.security.AuthorizedInService;
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -52,7 +53,13 @@ public class ActivityAttachmentController {
         return ResponseEntity.ok(ApiResponse.of(attachments.list(activityId, SecurityUtils.getCurrentUserId())));
     }
 
-    /** 添付の DL 用署名 URL を返す。記録の添付に無い fileId は 404。 */
+    /**
+     * 添付の DL 用署名 URL を返す。記録の添付に無い fileId は 404。
+     *
+     * <p>応答の短期署名 URL は第三者がそのまま使える資格情報なので、サポート閲覧の代理中は拒否する
+     * （F10.9 戦役 Z-B。書出しは全禁止。ファイル共有の DL URL・共有リンクと同じ扱い）。</p>
+     */
+    @SupportAccessDenied
     @AuthorizedInService
     @GetMapping("/{fileId}/download-url")
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,

@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-1215",
+  "scope": "app",
+  "implementation": {
+    "pr": 6482,
+    "sha": "635a41821b9748ac8a4a0d4aa816213ad35aa58b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "組織 ADMIN が画面で大会名を見て選べる（送り出しと承認の両方。21件目以降の大会も含む）",
+      "tests": [
+        {
+          "name": "league-transfers-flow.spec.ts「大会の選択肢」「大会一覧の全ページ取得」",
+          "evidence": "frontend/tests/unit/pages/organizations/league-transfers-flow.spec.ts"
+        },
+        {
+          "name": "実機 R1・R2",
+          "evidence": "docs/evidence/CMP-261224-1215-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "大会を選ぶと昇格・降格の両方の候補が出る",
+      "tests": [
+        {
+          "name": "league-transfers-candidates.spec.ts LTC-004・LTC-005",
+          "evidence": "frontend/tests/unit/pages/organizations/league-transfers-candidates.spec.ts"
+        },
+        {
+          "name": "実機 R1",
+          "evidence": "docs/evidence/CMP-261224-1215-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "昇格・降格の送り出しと、受信側の組織での承認・配属までできる",
+      "tests": [
+        {
+          "name": "league-transfers-flow.spec.ts「昇格と降格の選択」「承認先の大会と部」",
+          "evidence": "frontend/tests/unit/pages/organizations/league-transfers-flow.spec.ts"
+        },
+        {
+          "name": "league-transfers-unresolved.spec.ts",
+          "evidence": "frontend/tests/unit/pages/organizations/league-transfers-unresolved.spec.ts"
+        },
+        {
+          "name": "実機 R3・R4",
+          "evidence": "docs/evidence/CMP-261224-1215-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "成功と失敗を通知の文言で区別でき、取得の失敗を「なし」と表示しない（6言語。チーム側の移籍履歴を含む）",
+      "tests": [
+        {
+          "name": "league-transfers-flow.spec.ts「通知の文言」「通知の文言の辞書」",
+          "evidence": "frontend/tests/unit/pages/organizations/league-transfers-flow.spec.ts"
+        },
+        {
+          "name": "league-transfers-inbound.spec.ts",
+          "evidence": "frontend/tests/unit/pages/organizations/league-transfers-inbound.spec.ts"
+        },
+        {
+          "name": "league-transfers-history.spec.ts",
+          "evidence": "frontend/tests/unit/pages/teams/league-transfers-history.spec.ts"
+        },
+        {
+          "name": "実機 R5",
+          "evidence": "docs/evidence/CMP-261224-1215-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "一般メンバー・部外者・他組織 ADMIN は URL 直打ちでも画面に入れず、API も 403 になる",
+      "tests": [
+        {
+          "name": "実機 R6",
+          "evidence": "docs/evidence/CMP-261224-1215-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51966977407
+    },
+    {
+      "runId": 51966977389
+    },
+    {
+      "runId": 51966977423
+    },
+    {
+      "runId": 51966977676
+    },
+    {
+      "runId": 51966977571
+    },
+    {
+      "runId": 51966977458
+    },
+    {
+      "runId": 51966977386
+    },
+    {
+      "runId": 51966977400
+    },
+    {
+      "runId": 51968076236
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1215-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1215-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1215-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "大会名が空、候補取得が direction 欠落で 400、通知の文言が成功と失敗で同じ。実際の API 応答の形のテストを先に作り（コミット 9772e938）、直す前の版で失敗、直した後に成功した",
+      "test": "league-transfers-candidates.spec.ts、league-transfers-flow.spec.ts、league-transfers-history.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6262",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51966977407"
+    },
+    {
+      "description": "確認ボタンの連打で二重に送信される不具合と、選択肢がスマホ幅からはみ出す不具合（1回目の探索で確定）。落ちるテストを先に追加してから直した",
+      "test": "league-transfers-flow.spec.ts「二重送信の防止」、league-transfers-select-width.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6262",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51966977407"
+    },
+    {
+      "description": "Codex の検分で見つかった不具合（大会が20件まで、取得失敗から再試行できない、古い応答の上書き、承認と却下の同時送信、送り先未解決の候補など）。落ちるテストを先に追加してから直した",
+      "test": "league-transfers-flow.spec.ts、league-transfers-unresolved.spec.ts、league-transfers-history.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6482",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51966977407"
+    }
+  ]
+}

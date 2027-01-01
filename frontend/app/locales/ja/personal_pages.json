@@ -1,0 +1,74 @@
+{
+  "personal_pages": {
+    "account_restore": {
+      "title": "退会が取り消されました",
+      "reason": "退会処理中のアカウントでログインしたため、退会を自動的に取り消しました。",
+      "continue": "引き続きご利用いただけます。",
+      "home": "ホームへ",
+      "again": "再度退会を希望する場合は、アカウント設定から手続きを行ってください。"
+    },
+    "performance": {
+      "load_error": "パフォーマンスデータの取得に失敗しました",
+      "empty": "パフォーマンスデータがありません",
+      "latest_record": "最新の記録",
+      "achievement_rate": "達成率 {rate}%",
+      "target": "目標 {value}",
+      "aggregation": {
+        "SUM": "合計",
+        "AVG": "平均",
+        "MAX": "最大",
+        "MIN": "最小",
+        "LATEST": "最新"
+      }
+    },
+    "service_records": {
+      "load_error": "サービス履歴の取得に失敗しました",
+      "empty": "サービス履歴がありません",
+      "empty_hint": "チームが共有していない記録は表示されません",
+      "load_more": "もっと見る",
+      "load_more_error": "続きの取得に失敗しました",
+      "attachments": "添付ファイル",
+      "yes": "はい",
+      "no": "いいえ"
+    },
+    "mentions": {
+      "type_post": "投稿",
+      "type_message": "メッセージ",
+      "type_thread": "スレッド",
+      "type_comment": "コメント",
+      "load_error": "メンション一覧の取得に失敗しました",
+      "empty": "メンションはありません"
+    },
+    "favorite_edit": {
+      "village_unsupported": "VILLAGE 編集は F17.1 実装後に対応",
+      "icon_url": "アイコンURL",
+      "village_wait": "村機能（F17.1）の実装が完了するまでお待ちください。"
+    },
+    "widget_config": {
+      "hint": "ドラッグで並び替え、スイッチで表示・非表示を切り替えられます。",
+      "no_managed": "このスコープでロール別管理対象のウィジェットがありません",
+      "default_role": "デフォルト: {role}",
+      "reset": "デフォルトに戻す"
+    },
+    "error_report": {
+      "title": "エラー報告",
+      "sending": "開発者に送信中...",
+      "sent": "開発者にエラーを報告しました",
+      "comment_placeholder": "何をしていたか教えてください（任意）",
+      "send": "追加情報を送る",
+      "thanks": "ご協力ありがとうございます！"
+    },
+    "poll": {
+      "title": "投票を作成",
+      "question": "質問",
+      "question_placeholder": "投票の質問を入力",
+      "options": "選択肢（2〜4つ）",
+      "option": "選択肢 {n}",
+      "no_deadline": "締切なし"
+    },
+    "attendance": {
+      "with_comment": "コメント付きで回答",
+      "total": "{count}名"
+    }
+  }
+}

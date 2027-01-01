@@ -13,8 +13,10 @@ import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -27,6 +29,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -122,10 +125,21 @@ class ShiftManualAssignmentSourceContractIT extends AbstractMySqlIntegrationTest
     /** 「今後の予定」の取得期間に確実に入る日付（当日を含む近い将来）。 */
     private LocalDate upcomingDate;
 
+    @Autowired private PlatformTransactionManager fixtureTransactionManager;
+    private TeamOrgFixtureHelper.CommittedTeam committedTeam;
+
+    @AfterEach
+    void removeCommittedFixtureTeam() {
+        if (committedTeam != null) {
+            committedTeam.rollbackAndDelete(fixtureTransactionManager, em);
+        }
+    }
+
     @BeforeEach
     void setUp() {
+        committedTeam = TeamOrgFixtureHelper.commitTeam(fixtureTransactionManager, em, "CMP2117 対象チーム");
+        teamId = committedTeam.id();
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_SHIFT_ENABLED");
-        teamId = insertTeam("CMP2117 対象チーム");
         adminId = insertUser("cmp2117-admin@example.com");
         memberId = insertUser("cmp2117-member@example.com");
 
@@ -470,16 +484,4 @@ class ShiftManualAssignmentSourceContractIT extends AbstractMySqlIntegrationTest
         return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
-    private Long insertTeam(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
-    }
 }

@@ -1,0 +1,184 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-1347",
+  "scope": "app",
+  "implementation": {
+    "pr": 6512,
+    "sha": "95f85078bc7aa82989f07f056975c3bd61334d88"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "署名の不一致・欠落・空・計算失敗は 400（LINE_003）で拒否し、DB への記録も返信もしない",
+      "tests": [
+        {
+          "name": "署名が正しくない通信は400（LINE_003）で、記録も自動応答もしない。同じ設定・同じ本文で署名が正しければ処理する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineScopeContractIT.java"
+        },
+        {
+          "name": "channel secretの復号に失敗したらLINE_003例外で、ログも返信も残さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineWebhookServiceTest.java"
+        },
+        {
+          "name": "復号したchannel secretが空で署名を計算できないときもLINE_003例外",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineWebhookServiceTest.java"
+        },
+        {
+          "name": "実機: 偽の署名・署名なし・空・別の鍵・1バイトの改ざんは 400 で記録0件",
+          "evidence": "docs/evidence/CMP-261224-1347/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "存在しない URL・削除済み設定の URL への応答は、署名の不一致と見分けがつかない同じ 400",
+      "tests": [
+        {
+          "name": "存在しないURL・削除済み設定のURL・復号できない設定のURLは、正しい鍵の署名でも、署名の不一致と見分けがつかない400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineScopeContractIT.java"
+        },
+        {
+          "name": "実機: 存在しない URL と削除した設定の URL は 400 で記録0件",
+          "evidence": "docs/evidence/CMP-261224-1347/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "無効な設定は、正しい署名なら 200 で何も処理せず、不正な署名なら同じ 400",
+      "tests": [
+        {
+          "name": "無効な設定は、正しい署名なら200で何も処理せず、不正な署名なら400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineScopeContractIT.java"
+        },
+        {
+          "name": "異常系: isActiveがfalseの設定でも、署名が不正ならLINE_003例外（無効かどうかを教えない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineWebhookServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "正しい署名の通信は処理する。署名は受け取ったバイト列で計算し、日本語・絵文字・別の文字コード指定・events が空でも通る",
+      "tests": [
+        {
+          "name": "正しい署名は200で処理され、日本語・絵文字の本文がそのまま記録され、自動応答する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineScopeContractIT.java"
+        },
+        {
+          "name": "Content-Typeに別のcharsetが付いても、受け取ったバイト列の署名で通り、本文はUTF-8として読む",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineScopeContractIT.java"
+        },
+        {
+          "name": "eventsが空（LINEの「検証」ボタン）でも、正しい署名なら200でログが1件増える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineScopeContractIT.java"
+        },
+        {
+          "name": "UTF-8として読めないバイト列でも、受け取ったバイト列そのものの署名で通る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineWebhookServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "チャネルシークレットを変えると、新しい鍵の署名だけが通る",
+      "tests": [
+        {
+          "name": "channel secretを更新すると、新しい鍵の署名だけが通る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineScopeContractIT.java"
+        },
+        {
+          "name": "実機: 画面で鍵を変えると、旧い鍵は 400、新しい鍵は 200",
+          "evidence": "docs/evidence/CMP-261224-1347/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "署名が正しければ、本文の JSON が壊れていても 500 にしない",
+      "tests": [
+        {
+          "name": "正しい署名なら、本文のJSONが壊れていても200で、受信ログだけが1件増える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "URL の合言葉・署名・本文を、アプリのログと公開 API のメトリクスのタグに残さない",
+      "tests": [
+        {
+          "name": "受理・拒否のどちらでも、URLの合言葉・署名・本文・postbackのdataをログに出さず、拒否は設定IDと理由をWARNに残す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineScopeContractIT.java"
+        },
+        {
+          "name": "postbackのdataと、壊れたJSONの解析例外の文面を含まない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineWebhookServiceTest.java"
+        },
+        {
+          "name": "CMP-261224-1347: Webhook のパスの合言葉は、通過・超過どちらのメトリクスのタグにも残らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/filter/PublicApiRateLimitFilterTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "検証モードの設定と環境変数を廃止し、検証を外す手段を残さない",
+      "tests": [
+        {
+          "name": "署名が正しくない通信は400（LINE_003）で、記録も自動応答もしない。同じ設定・同じ本文で署名が正しければ処理する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "LINE 設定の画面からの作成・更新・URL の表示・削除は、これまでどおり動く。部外者は入れない",
+      "tests": [
+        {
+          "name": "実機: チーム ADMIN: 6言語で5画面の文言が訳で出て、操作の通知も訳で出る",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-admin-scope-i18n.real.spec.ts"
+        },
+        {
+          "name": "実機: 対象チームに属さない利用者と SYSTEM_ADMIN は、チームを選んでも入れない",
+          "evidence": "frontend/tests/e2e/real/helpers/admin-i18n.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52079667261
+    },
+    {
+      "runId": 52079667335
+    },
+    {
+      "runId": 52079667308
+    },
+    {
+      "runId": 52079667326
+    },
+    {
+      "runId": 52079667322
+    },
+    {
+      "runId": 52079667285
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1347/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1347/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1347/exploratory.md"
+    }
+  },
+  "regressions": []
+}

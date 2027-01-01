@@ -3,20 +3,30 @@ package com.mannschaft.app.webhook.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.token.PlaintextTokenDebt;
 import com.mannschaft.app.webhook.WebhookErrorCode;
 import com.mannschaft.app.webhook.entity.IncomingWebhookTokenEntity;
 import com.mannschaft.app.webhook.repository.IncomingWebhookTokenRepository;
+import com.mannschaft.app.webhook.repository.WebhookScopeLockRepository;
+import com.mannschaft.app.webhook.util.WebhookInstants;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import com.mannschaft.app.common.token.PlaintextTokenDebt;
 
 /**
  * Incoming Webhook管理サービス。
@@ -31,8 +41,16 @@ public class IncomingWebhookService {
     /** スコープ内トークン上限数 */
     private static final int MAX_TOKENS_PER_SCOPE = 5;
 
+    /** 受信口（{@code IncomingWebhookController#processIncoming}）のパス。 */
+    private static final String RECEIVER_PATH = "/api/v1/webhooks/incoming/";
+
     private final IncomingWebhookTokenRepository tokenRepository;
     private final AccessControlService accessControlService;
+    private final WebhookScopeLockRepository scopeLockRepository;
+
+    /** 受信 URL の起点（正準プロパティ app.base-url。本番は FE と同一オリジンで /api/** が BE へ流れる）。 */
+    @Value("${app.base-url}")
+    private String baseUrl;
 
     // ========================================
     // DTOクラス定義
@@ -44,7 +62,8 @@ public class IncomingWebhookService {
     public record CreateIncomingWebhookRequest(
             String scopeType,
             Long scopeId,
-            String name,
+            @NotNull @Pattern(regexp = WebhookInputLimits.NOT_BLANK, message = "名前を空にすることはできません")
+            @Size(max = WebhookInputLimits.NAME_MAX) String name,
             String description,
             List<String> allowedIps
     ) {}
@@ -63,6 +82,21 @@ public class IncomingWebhookService {
             LocalDateTime createdAt
     ) {}
 
+    /**
+     * 作成直後の1回だけ返す応答。{@code token} は伏せず、外部サービスへ貼る受信 URL を添える。
+     */
+    public record IncomingWebhookCreatedResponse(
+            Long id,
+            String scopeType,
+            Long scopeId,
+            String name,
+            String token,
+            boolean isActive,
+            String description,
+            Instant createdAt,
+            String webhookUrl
+    ) {}
+
     // ========================================
     // 公開メソッド
     // ========================================
@@ -79,10 +113,16 @@ public class IncomingWebhookService {
      * @return 作成されたトークン情報
      */
     @PlaintextTokenDebt(cmp = "CMP-261125-0945")
-    @Transactional
-    public ApiResponse<IncomingWebhookTokenResponse> createToken(Long createdBy, CreateIncomingWebhookRequest req) {
-        // 認可: 作成先スコープの ADMIN/DEPUTY_ADMIN のみ発行可能
-        accessControlService.checkAdminOrAbove(createdBy, req.scopeId(), req.scopeType());
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ApiResponse<IncomingWebhookCreatedResponse> createToken(Long createdBy, CreateIncomingWebhookRequest req) {
+        // 認可: 作成先スコープの ADMIN 本人のみ発行可能
+        WebhookScopeTypes.requireValidInput(req.scopeType(), req.scopeId());
+        accessControlService.checkScopeAdminOnly(createdBy, req.scopeId(), req.scopeType());
+
+        // 上限まで残りわずかなときに作成が重なっても超えないよう、数える前にスコープを占有する
+        if (!scopeLockRepository.lockUntilTransactionEnds(req.scopeType(), req.scopeId())) {
+            throw new BusinessException(CommonErrorCode.COMMON_003);
+        }
 
         // スコープ内トークン数チェック（論理削除済みを除く）
         int count = tokenRepository.countByScopeTypeAndScopeIdAndDeletedAtIsNull(req.scopeType(), req.scopeId());
@@ -105,7 +145,7 @@ public class IncomingWebhookService {
         IncomingWebhookTokenEntity saved = tokenRepository.save(entity);
 
         log.info("Incoming Webhookトークン作成: id={}, scope={}/{}", saved.getId(), req.scopeType(), req.scopeId());
-        return ApiResponse.of(toResponse(saved, req.description()));
+        return ApiResponse.of(toCreatedResponse(saved, req.description()));
     }
 
     /**
@@ -119,12 +159,15 @@ public class IncomingWebhookService {
      * @return トークン一覧（tokenはマスク済み）
      */
     public ApiResponse<List<IncomingWebhookTokenResponse>> listTokens(Long actorUserId, String scopeType, Long scopeId) {
-        // 認可: 一覧取得先スコープの ADMIN/DEPUTY_ADMIN のみ閲覧可能（クエリ引数のscopeがそのまま照会対象）
-        accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType);
+        // 認可: 一覧取得先スコープの ADMIN 本人のみ閲覧可能（クエリ引数のscopeがそのまま照会対象）
+        WebhookScopeTypes.requireValidInput(scopeType);
+        accessControlService.checkScopeAdminOnly(actorUserId, scopeId, scopeType);
 
         // スコープに紐づくトークン一覧を直接取得（論理削除済みを除く）
         List<IncomingWebhookTokenEntity> entities = tokenRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNull(scopeType, scopeId);
         List<IncomingWebhookTokenResponse> responses = entities.stream()
+                // DB の照合は完全一致でないので、保存済みの表記の違う行を除く
+                .filter(e -> scopeType.equals(e.getScopeType()))
                 .map(e -> toMaskedResponse(e, null))
                 .collect(Collectors.toList());
         return ApiResponse.of(responses);
@@ -140,7 +183,8 @@ public class IncomingWebhookService {
     public void revokeToken(Long actorUserId, Long id) {
         // ★BOLA対策: pathのidから対象entityを先にfetchし、entity由来のscopeで認可する
         IncomingWebhookTokenEntity entity = findTokenOrThrow(id);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getScopeId(), entity.getScopeType());
+        WebhookScopeTypes.requireValidStored(entity.getScopeType());
+        accessControlService.checkScopeAdminOnly(actorUserId, entity.getScopeId(), entity.getScopeType());
 
         entity.softDelete();
         tokenRepository.save(entity);
@@ -196,8 +240,8 @@ public class IncomingWebhookService {
     /**
      * エンティティをレスポンスDTOに変換する（token含む・発行直後の1回のみ使用）。
      */
-    private IncomingWebhookTokenResponse toResponse(IncomingWebhookTokenEntity e, String description) {
-        return new IncomingWebhookTokenResponse(
+    private IncomingWebhookCreatedResponse toCreatedResponse(IncomingWebhookTokenEntity e, String description) {
+        return new IncomingWebhookCreatedResponse(
                 e.getId(),
                 e.getScopeType(),
                 e.getScopeId(),
@@ -205,7 +249,8 @@ public class IncomingWebhookService {
                 e.getToken(),
                 e.isActive(),
                 description,
-                e.getCreatedAt()
+                WebhookInstants.toInstant(e.getCreatedAt()),
+                StringUtils.trimTrailingCharacter(baseUrl, '/') + RECEIVER_PATH + e.getToken()
         );
     }
 

@@ -1,6 +1,5 @@
 package com.mannschaft.app.digest.controller;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
@@ -47,10 +46,9 @@ public class DigestController {
     /**
      * CMP-261124-0159: ダイジェストの読み取り（履歴一覧・詳細）の共通の門（親チーム上限）。非公開チームでは正式メンバー以上だけが
      * 読める。拒否は従来の所属検証と同一の 403（COMMON_002）。判定はトランザクションの外（本 Controller）で行う。
+     * CMP-261226-0124: ID 直指定の操作の所属外判定にも使う。
      */
     private final ScopeContentAccessGate scopeContentAccessGate;
-    /** CMP-261226-0124: 在籍行を持たずロールだけの管理者を、所属外（404）扱いにしないための照会。 */
-    private final AccessControlService accessControlService;
 
     /**
      * ダイジェスト手動生成。
@@ -162,7 +160,9 @@ public class DigestController {
 
     /**
      * ID 直指定の操作で、所属外の利用者には不在と同じ DIGEST_011（404）を返し、実在を隠す（CMP-261226-0124）。
-     * 所属外とは、そのスコープの中身を閲覧できず、かつ管理者ロール（ADMIN / DEPUTY_ADMIN）も持たないこと。
+     * 所属外とは、そのスコープの中身を閲覧できず、かつ管理者（ADMIN / DEPUTY_ADMIN）でもないこと。
+     * 非公開チームでは、在籍を失ってロールだけが残った元管理者は管理者に数えず、所属外とする（F00 §20.2 規則 9）。
+     * 公開チーム・組織では、在籍行の無い管理者は従来どおり所属外にしない。
      * 所属者の権限不足（403）は、呼び出し先の既存の認可がそのまま判定する。
      *
      * <p>判定はトランザクションの外（本 Controller）で行う。</p>
@@ -170,7 +170,8 @@ public class DigestController {
     private DigestGenerationService.DigestScope concealFromOutsider(Long digestId, Long userId) {
         DigestGenerationService.DigestScope scope = digestGenerationService.findDigestScope(digestId);
         if (!scopeContentAccessGate.canAccessScopeContent(userId, scope.scopeId(), scope.scopeType())
-                && !accessControlService.isAdminOrAbove(userId, scope.scopeId(), scope.scopeType())) {
+                && !scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(
+                        userId, scope.scopeId(), scope.scopeType())) {
             throw new BusinessException(DigestErrorCode.DIGEST_011);
         }
         return scope;

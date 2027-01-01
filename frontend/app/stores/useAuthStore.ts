@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { useOrganizationStore } from './useOrganizationStore'
 import { useTeamStore } from './useTeamStore'
 import { useScopeFoldersStore } from '~/composables/useScopeFoldersStore'
+import { clearUnknownCreations } from '~/composables/unknownCreations'
 
 interface AuthUser {
   id: number
@@ -158,7 +159,11 @@ export const useAuthStore = defineStore('auth', {
 
     async setUser(user: AuthUser) {
       // nullからのログインも新しいセッションとして扱い、同IDのprofile更新は保持する。
-      if (this.user?.id !== user.id) useScopeFoldersStore().clear()
+      if (this.user?.id !== user.id) {
+        useScopeFoldersStore().clear()
+        // 結果が分からない作成の記録は利用者固有（CMP-261217-2355）
+        clearUnknownCreations()
+      }
       // 処理順: 旧ユーザー ID を先読み → state/localStorage を即時設定 → 非同期破棄を後置。
       // state 先行により、直後の isSystemAdmin 等の getter が新ユーザーの値で正しく評価される。
       // キャッシュ破棄はその後に実行されるため、破棄中の Dexie 書き込み競合も発生しない。
@@ -201,6 +206,7 @@ export const useAuthStore = defineStore('auth', {
             const restoredUser = JSON.parse(savedUser) as AuthUser | null
             if (restoredUser && typeof restoredUser.id === 'number' && this.user?.id !== restoredUser.id) {
               useScopeFoldersStore().clear()
+              clearUnknownCreations()
             }
             this.user = restoredUser
           } catch {
@@ -251,6 +257,8 @@ export const useAuthStore = defineStore('auth', {
       useOrganizationStore().clear()
       // 行動メモの公開応答 ID・メモ一覧も利用者固有（CMP-261123-1201）
       useActionMemoStore().clear()
+      // 結果が分からない作成の記録も利用者固有（送ったグループ名を含む。CMP-261217-2355）
+      clearUnknownCreations()
 
       // ② 重いクリーンアップ（Cache Storage + IndexedDB）を並走で起動する。
       //   navigateTo より前に起動することで「必ず走る」ことを保証しつつ、

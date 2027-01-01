@@ -245,7 +245,7 @@ class PropertyWorkExportServiceTest {
         }
 
         @Test
-        @DisplayName("不可視 viewer（visibility が SUPPORTER しか見えないが MEMBER でない）→ PROPERTY_002")
+        @DisplayName("不可視 viewer（visibility が SUPPORTER しか見えないが MEMBER でない）→ PROPERTY_001")
         void notVisible_throws() {
             PropertyWorkPackageEntity pkg = packageOf(WorkPackageVisibility.ADMINS_ONLY);
             given(packageRepository.findByIdAndDeletedAtIsNull(PACKAGE_ID))
@@ -255,7 +255,7 @@ class PropertyWorkExportServiceTest {
             assertThatThrownBy(() -> service.exportSinglePackage(
                     SCOPE_TEAM, TEAM_ID, PACKAGE_ID, "pdf", VIEWER_USER_ID, snapshotWith("MEMBER")))
                     .isInstanceOf(BusinessException.class)
-                    .hasFieldOrPropertyWithValue("errorCode", PropertyHistoryErrorCode.PROPERTY_002);
+                    .hasFieldOrPropertyWithValue("errorCode", PropertyHistoryErrorCode.PROPERTY_001);
         }
     }
 
@@ -382,7 +382,6 @@ class PropertyWorkExportServiceTest {
             Page<PropertyWorkPackageEntity> page = new PageImpl<>(List.of(pkg));
             given(packageRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNull(
                     eq(SCOPE_TEAM), eq(TEAM_ID), any(Pageable.class))).willReturn(page);
-            given(vendorService.getVendor(SCOPE_TEAM, TEAM_ID, VENDOR_ID)).willReturn(vendor());
 
             ResponseEntity<byte[]> resp = service.exportList(
                     SCOPE_TEAM, TEAM_ID, null, null, null, null, null,

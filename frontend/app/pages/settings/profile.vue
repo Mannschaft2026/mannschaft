@@ -5,6 +5,7 @@ definePageMeta({
 
 const api = useApi()
 const notification = useNotification()
+const { t } = useI18n()
 const contactApi = useContactApi()
 const { captureQuiet } = useErrorReport()
 const { uploadAndCommit } = useProfileMediaApi()
@@ -34,10 +35,10 @@ async function saveHandle() {
     const result = await contactApi.updateMyHandle(handle.value)
     currentHandle.value = result.data.contactHandle
     syncUnsavedBaseline()
-    notification.success('@ハンドルを設定しました')
+    notification.success(t('settings_pages.profile.handle_saved'))
   } catch (e) {
     captureQuiet(e, { context: 'ProfileSettings: ハンドル保存' })
-    notification.error('ハンドルの設定に失敗しました')
+    notification.error(t('settings_pages.profile.handle_error'))
   } finally {
     savingHandle.value = false
   }
@@ -86,7 +87,7 @@ onMounted(async () => {
     profile.value = res.data
     savedProfile.value = { nickname: res.data.nickname, phoneNumber: res.data.phoneNumber }
   } catch {
-    notification.error('プロフィール情報の取得に失敗しました')
+    notification.error(t('settings.password.load_error'))
   }
   await fetchHandle()
   // スナップショットを張り終えるまで loading を下ろさない。
@@ -111,9 +112,9 @@ async function saveProfile() {
       phoneNumber: profile.value.phoneNumber,
     }
     syncUnsavedBaseline()
-    notification.success('プロフィールを更新しました')
+    notification.success(t('settings.profile.toast.save_success'))
   } catch {
-    notification.error('プロフィールの更新に失敗しました')
+    notification.error(t('settings.profile.toast.save_error'))
   } finally {
     saving.value = false
   }
@@ -125,17 +126,17 @@ async function uploadAvatar(event: Event) {
   if (!file) return
 
   if (file.size > 5 * 1024 * 1024) {
-    notification.error('ファイルサイズは5MB以下にしてください')
+    notification.error(t('settings.profile.toast.avatar_size_error'))
     return
   }
 
   try {
     const result = await uploadAndCommit('user', null, 'icon', file)
     profile.value.avatarUrl = result.url
-    notification.success('アバターを更新しました')
+    notification.success(t('settings.profile.toast.avatar_success'))
   } catch (e) {
     captureQuiet(e, { context: 'ProfileSettings: アバターアップロード' })
-    notification.error('アバターのアップロードに失敗しました')
+    notification.error(t('settings.profile.toast.avatar_error'))
   } finally {
     input.value = ''
   }
@@ -144,7 +145,7 @@ async function uploadAvatar(event: Event) {
 
 <template>
   <div class="mx-auto max-w-2xl">
-    <PageHeader title="プロフィール設定" />
+    <PageHeader :title="$t('settings_pages.profile.title')" />
 
     <!-- 未保存の変更がある間だけ表示する注意書き（Issue #2857） -->
     <Message v-if="hasUnsavedChanges" severity="warn" :closable="false" class="mb-4">
@@ -155,14 +156,14 @@ async function uploadAvatar(event: Event) {
     <PageLoading v-if="loading" />
 
     <div v-else class="fade-in space-y-8">
-      <SectionCard title="プロフィール情報">
+      <SectionCard :title="$t('settings.profile.section_title')">
         <div class="space-y-4">
           <div class="flex items-center gap-4">
             <div class="relative">
               <img
                 v-if="profile.avatarUrl"
                 :src="profile.avatarUrl"
-                alt="アバター"
+                :alt="$t('settings.profile.avatar_alt')"
                 class="h-20 w-20 rounded-full object-cover"
               >
               <div
@@ -176,50 +177,50 @@ async function uploadAvatar(event: Event) {
               <label class="cursor-pointer">
                 <input type="file" accept="image/*" class="hidden" @change="uploadAvatar" >
                 <Button
-                  label="画像を変更"
+                  :label="$t('settings.profile.change_image')"
                   icon="pi pi-upload"
                   severity="secondary"
                   size="small"
                   as="span"
                 />
               </label>
-              <p class="mt-1 text-xs text-surface-500">5MB以下のJPG, PNG</p>
+              <p class="mt-1 text-xs text-surface-500">{{ $t('settings.profile.image_hint') }}</p>
             </div>
           </div>
 
           <div>
-            <label class="mb-1 block text-sm font-medium">表示名</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('settings.profile.display_name') }}</label>
             <InputText v-model="profile.nickname" class="w-full" />
           </div>
 
           <div>
-            <label class="mb-1 block text-sm font-medium">メールアドレス</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('label.email') }}</label>
             <InputText :model-value="profile.email" class="w-full" disabled />
             <p class="mt-1 text-xs text-surface-500">
-              メールアドレスの変更はサポートにお問い合わせください
+              {{ $t('settings_pages.profile.email_note') }}
             </p>
           </div>
 
           <div>
-            <label class="mb-1 block text-sm font-medium">電話番号</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('settings.profile.phone_number') }}</label>
             <InputText v-model="profile.phoneNumber" class="w-full" placeholder="090-0000-0000" />
           </div>
 
           <div class="flex justify-end">
-            <Button label="保存" icon="pi pi-check" :loading="saving" @click="saveProfile" />
+            <Button :label="$t('button.save')" icon="pi pi-check" :loading="saving" @click="saveProfile" />
           </div>
         </div>
       </SectionCard>
 
-      <SectionCard title="@ハンドル">
+      <SectionCard :title="$t('settings_pages.profile.handle_section')">
         <div class="space-y-3">
           <p class="text-sm text-gray-500">
-            @ハンドルを設定すると、他のユーザーがあなたを検索して連絡先に追加できます。
+            {{ $t('settings_pages.profile.handle_description') }}
           </p>
           <UserHandleInput v-model="handle" @availability-change="handleAvailable = $event" />
           <div class="flex justify-end">
             <Button
-              label="保存"
+              :label="$t('button.save')"
               icon="pi pi-check"
               :loading="savingHandle"
               :disabled="!handle || handleAvailable === false"

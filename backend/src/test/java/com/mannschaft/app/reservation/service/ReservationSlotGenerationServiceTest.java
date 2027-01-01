@@ -32,6 +32,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.DateTimeException;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -74,6 +75,9 @@ class ReservationSlotGenerationServiceTest {
     @Mock
     private ReservationGenerationStaffGuard staffGuard;
 
+    @Mock
+    private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+
     private ReservationSlotGenerationService service;
 
     private static final Long TEAM_ID = 1L;
@@ -109,7 +113,7 @@ class ReservationSlotGenerationServiceTest {
     void setUp() {
         service = new ReservationSlotGenerationService(
                 templateRepository, slotRepository, businessHourRepository, NO_OP_TXM, FIXED_CLOCK,
-                teamTimezoneResolver, staffGuard);
+                teamTimezoneResolver, staffGuard, scopeLifecycleLockService);
         given(teamTimezoneResolver.resolveZone(TEAM_ID)).willReturn(ZoneId.of("Asia/Tokyo"));
         // 既定スタブ: 既存セルなし・INSERT は常に成功（1 行）
         given(slotRepository.findGeneratedCellKeysByTeamIdAndSlotDateBetween(eq(TEAM_ID), any(), any()))
@@ -164,6 +168,35 @@ class ReservationSlotGenerationServiceTest {
         given(templateRepository.findByTeamIdAndIsActiveTrue(TEAM_ID)).willReturn(List.of());
         service.generateDiffForTeam(TEAM_ID);
         verify(teamTimezoneResolver, times(1)).resolveZone(TEAM_ID);
+    }
+
+    @Test
+    @DisplayName("営業時間変更では変更曜日の枠だけを生成し、各日付で同じ削除世代を確認する")
+    void generatesOnlyChangedDaysWithTheAuthorizedGeneration() {
+        var mon = monTemplate(LocalTime.of(10, 0), LocalTime.of(11, 0));
+        var tue = ReservationSlotTemplateEntity.builder().teamId(TEAM_ID).lineId(LINE_ID)
+                .dayOfWeek(ReservationDayOfWeek.TUE).startTime(LocalTime.of(10, 0))
+                .endTime(LocalTime.of(11, 0)).capacity(1).build();
+        tue.setId(UUID.randomUUID());
+        given(templateRepository.findByTeamIdAndIsActiveTrue(TEAM_ID)).willReturn(List.of(mon, tue));
+        given(businessHourRepository.findByTeamIdOrderByIdAsc(TEAM_ID)).willReturn(List.of(
+                openMonday(LocalTime.of(9, 0), LocalTime.of(18, 0)),
+                openDay("TUE", LocalTime.of(9, 0), LocalTime.of(18, 0))));
+        var kind = com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind.TEAM;
+        given(scopeLifecycleLockService.readGeneration(kind, TEAM_ID)).willReturn(7L);
+
+        assertThat(service.generateForDaysOfWeek(TEAM_ID, Set.of(ReservationDayOfWeek.MON), USER_ID, 7L)
+                .getGeneratedCount()).isEqualTo(8);
+        verify(scopeLifecycleLockService, times(4)).lockAndCheckGeneration(
+                kind, TEAM_ID, 7L, com.mannschaft.app.common.CommonErrorCode.COMMON_002);
+    }
+
+    @Test
+    @DisplayName("変更曜日が無ければテンプレートを照会せず、ロックも取得しない")
+    void emptyChangedDaysDoNotReadTemplatesOrLockTheScope() {
+        assertThat(service.generateForDaysOfWeek(TEAM_ID, Set.of(), USER_ID, 7L).getGeneratedCount()).isZero();
+        verify(templateRepository, never()).findByTeamIdAndIsActiveTrue(any());
+        org.mockito.Mockito.verifyNoInteractions(scopeLifecycleLockService);
     }
 
     private ReservationSlotTemplateEntity monTemplate(LocalTime start, LocalTime end) {

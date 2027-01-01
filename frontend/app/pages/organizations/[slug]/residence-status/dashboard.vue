@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
+import { createLatestGuard } from '~/utils/latestRequest'
 import type {
   AnnualReviewCreateRequest,
   AnnualReviewResponse,
@@ -40,6 +41,19 @@ const closingReviewId = ref<string | null>(null)
 const committeeIdInput = ref<string>('')
 const visits = ref<MonitoringVisitResponse[]>([])
 const loadingVisits = ref(false)
+const visitsError = shallowRef<unknown>(null)
+const visitsLoadFailed = ref(false)
+const visitsGuard = createLatestGuard()
+
+// 入力・組織が変わった時点で旧条件の結果を失効させる。検索前にも旧記録を残さない。
+watch([orgSlug, committeeIdInput], () => {
+  visitsGuard.next()
+  visits.value = []
+  visitsError.value = null
+  visitsLoadFailed.value = false
+  loadingVisits.value = false
+}, { flush: 'sync' })
+onBeforeUnmount(() => { visitsGuard.next() })
 
 // 横展開安否確認
 const showSafetyCheckDialog = ref(false)
@@ -138,17 +152,24 @@ async function handleCloseReview(reviewId: string) {
 
 // 訪問記録検索
 async function fetchVisits() {
+  const isLatest = visitsGuard.next()
   if (!committeeIdInput.value) return
   loadingVisits.value = true
+  visitsError.value = null
+  visitsLoadFailed.value = false
   try {
     const res = await listVisitsByCommittee(orgSlug.value, Number(committeeIdInput.value))
+    if (!isLatest()) return
     visits.value = res.data
   }
   catch (e) {
-    console.error('訪問記録取得エラー:', e)
+    if (!isLatest()) return
+    visits.value = []
+    visitsError.value = e
+    visitsLoadFailed.value = true
   }
   finally {
-    loadingVisits.value = false
+    if (isLatest()) loadingVisits.value = false
   }
 }
 
@@ -425,6 +446,12 @@ onMounted(async () => {
           <div v-if="loadingVisits" class="flex items-center justify-center py-12">
             <LoadingBounce />
           </div>
+          <DashboardErrorState
+            v-else-if="visitsLoadFailed"
+            :error="visitsError"
+            :show-retry="true"
+            @retry="fetchVisits"
+          />
           <DataTable
             v-else
             :value="visits"

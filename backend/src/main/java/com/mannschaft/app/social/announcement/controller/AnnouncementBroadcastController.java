@@ -1,5 +1,8 @@
 package com.mannschaft.app.social.announcement.controller;
 
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.todo.TodoScopeType;
+import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
@@ -45,6 +48,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AnnouncementBroadcastController {
 
     private final AnnouncementBroadcastService broadcastService;
+    private final TodoWriteLifecycleService todoWriteLifecycleService;
     private final BroadcastAudienceResolver audienceResolver;
 
     // ═════════════════════════════════════════════════════════════
@@ -72,9 +76,15 @@ public class AnnouncementBroadcastController {
 
         Long userId = SecurityUtils.getCurrentUserId();
         BroadcastRequest serviceReq = toBroadcastRequest(req, "TEAM", teamId, userId);
+        if (serviceReq.getChannel() == com.mannschaft.app.social.announcement.AnnouncementChannel.TODO) {
+            serviceReq.setTodoMutationScope(todoWriteLifecycleService.readGeneration(TodoScopeType.TEAM, teamId));
+        }
         // 宛先の解決は告知のトランザクションの外で行う（TEAM スコープでのグループ指定は 400 BROADCAST_012）
         serviceReq.setAudience(audienceResolver.resolveForBroadcast(
                 userId, "TEAM", teamId, req.toAudienceSpec(), serviceReq.getChannel()));
+        if (serviceReq.getTodoMutationScope() != null) {
+            todoWriteLifecycleService.requireLiveScope(serviceReq.getTodoMutationScope(), CommonErrorCode.COMMON_002);
+        }
         BroadcastResult result = broadcastService.broadcast(serviceReq);
 
         log.info("チーム告知ウィザード実行 teamId={}, channel={}, userId={}",
@@ -112,10 +122,16 @@ public class AnnouncementBroadcastController {
 
         Long userId = SecurityUtils.getCurrentUserId();
         BroadcastRequest serviceReq = toBroadcastRequest(req, "ORGANIZATION", orgId, userId);
+        if (serviceReq.getChannel() == com.mannschaft.app.social.announcement.AnnouncementChannel.TODO) {
+            serviceReq.setTodoMutationScope(todoWriteLifecycleService.readGeneration(TodoScopeType.ORGANIZATION, orgId));
+        }
         // 宛先の解決（認可 → 検証 → グループ展開）は告知のトランザクションの外で行う。
         // 組織・チーム・グループは別ドメインであり、告知（social）のトランザクションから引かないため。
         serviceReq.setAudience(audienceResolver.resolveForBroadcast(
                 userId, "ORGANIZATION", orgId, req.toAudienceSpec(), serviceReq.getChannel()));
+        if (serviceReq.getTodoMutationScope() != null) {
+            todoWriteLifecycleService.requireLiveScope(serviceReq.getTodoMutationScope(), CommonErrorCode.COMMON_002);
+        }
         BroadcastResult result = broadcastService.broadcast(serviceReq);
 
         log.info("組織告知ウィザード実行 orgId={}, channel={}, userId={}",

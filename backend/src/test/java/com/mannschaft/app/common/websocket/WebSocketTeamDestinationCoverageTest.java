@@ -59,7 +59,8 @@ class WebSocketTeamDestinationCoverageTest {
             "/topic/villages/{uuid}/lobby/presence", "VILLAGE スコープ（チームに帰属しない）",
             "/topic/signage/{id}/emergency", "サイネージは SignageDeliveryInterceptor が配送ごとに DB で照合（AC-0159-26b）",
             "/topic/signage/{id}/update", "サイネージは SignageDeliveryInterceptor が配送ごとに DB で照合（AC-0159-26b）",
-            "/user/queue/notifications", "本人宛て。送り元が非公開チームの通知は作成時点で宛先を絞る（F00 §20.5.4）");
+            "/user/queue/notifications", "本人宛て。送り元が非公開チームの通知は作成時点で宛先を絞る（F00 §20.5.4）",
+            "/user/queue/errors", "メンテナンス中に送信を止めたことを送信元のセッションだけへ知らせる（チームの中身を含まない）");
 
     @Test
     @DisplayName("購読してよい宛先は、判定器ちょうど 1 つに受け持たれるか、理由つきで除外されている")

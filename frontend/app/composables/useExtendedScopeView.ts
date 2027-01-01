@@ -5,44 +5,16 @@
  * 保存のときに要求ヘッダとして返す。取得の後に開閉が変わっていれば BE は更新せずに 409 `FEATURE_GATE_002` を返すので、
  * 画面は公開フラグを取り直して読み直す。通信は各 API composable が担い、版付きの関数を本ファイルの部品で作る。
  */
-import type { FetchOptions } from 'ofetch'
 import type { ClosureState } from '~/constants/featureGates'
+import type { ExtendedScopeView } from '~/constants/extendedScopeView'
 
-export type ExtendedScopeView = 'OPEN' | 'CLOSED'
-
-export const EXTENDED_SCOPE_VIEW_HEADER = 'X-Extended-Scope-View'
-
-/** データと、それを取得した時点の表示版。応答にヘッダが無いときの `view` は null。 */
-export interface Viewed<T> {
-  data: T
-  view: ExtendedScopeView | null
-}
-
-type ViewApi = <T>(url: string, options?: FetchOptions<'json'>) => Promise<T>
-
-/** GET して、応答本文と表示版ヘッダを返す。 */
-export async function fetchWithView<T>(
-  api: ViewApi,
-  url: string,
-  options: FetchOptions<'json'> = {},
-): Promise<Viewed<T>> {
-  let view: ExtendedScopeView | null = null
-  const data = await api<T>(url, {
-    ...options,
-    onResponse({ response }) {
-      const value = response.headers.get(EXTENDED_SCOPE_VIEW_HEADER)
-      view = value === 'OPEN' || value === 'CLOSED' ? value : null
-    },
-  })
-  return { data, view }
-}
-
-/** 保存の要求に展開する。表示版が無ければ何も足さない（ヘッダを送らない）。 */
-export function extendedScopeViewHeaders(view: ExtendedScopeView | null): {
-  headers?: Record<string, string>
-} {
-  return view === null ? {} : { headers: { [EXTENDED_SCOPE_VIEW_HEADER]: view } }
-}
+export {
+  EXTENDED_SCOPE_VIEW_HEADER,
+  extendedScopeViewHeaders,
+  fetchWithView,
+  type ExtendedScopeView,
+  type Viewed,
+} from '~/constants/extendedScopeView'
 
 export function closureStateOfView(view: ExtendedScopeView): Exclude<ClosureState, 'unknown'> {
   return view === 'OPEN' ? 'open' : 'closed'

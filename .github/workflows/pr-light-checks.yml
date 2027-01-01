@@ -28,11 +28,8 @@
 #     無かったため削除した（二重に走らせない）。
 #
 # 権限: read のみ。pull_request_target は使わない（fork からの PR でも secrets 無しで完走する）。
-# concurrency: 検査は打ち切らない（cancel-in-progress: false）。過去に「cancel-in-progress で
-# 常に打ち切られ、緑の実績がゼロなのに誰も気づかない」事故があるため（secret-scan.yml と同方針）。
-# 仕様差: 秘密情報スキャンは、後続の push（force push を含む）で範囲から外れうるコミットも走査し切るため、
-# 従来から走りかけを捨てない方針。統合ジョブはこれに合わせた。旧 Harness / Worktree guard / lockfile 検証は
-# cancel-in-progress: true だったので、連続 push 時は古い run も最後まで走る点が変わる（1 run は数分）。
+# 連続 push で古くなった head の軽量検査だけを、同じ PR の後続コミットを確認して打ち切る。
+# 他の run は取り消さず、force push で範囲から外れうるコミットの秘密情報スキャンも走査し切る。
 # =============================================================================
 
 #
@@ -59,10 +56,11 @@ permissions:
   contents: read
   issues: read
 
+# PR 番号だけだと新たな run が来た際に待機中の別 head のスキャンが失われるため、head SHA でも分ける。
 # merge_group には pull_request.number が無いため github.ref へフォールバックする
 # （merge_group の ref は gh-readonly-queue/main/pr-N-<sha> でエントリごとに一意）。
 concurrency:
-  group: pr-light-checks-${{ github.event.pull_request.number || github.ref }}
+  group: pr-light-checks-${{ github.event_name == 'pull_request' && format('{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || github.ref }}
   cancel-in-progress: false
 
 env:
@@ -74,9 +72,15 @@ jobs:
     name: PR 軽量検査
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
     env:
+      PR_NUM: ${{ github.event.pull_request.number }}
+      PR_HEAD: ${{ github.event.pull_request.head.sha }}
       # main 向けか（pull_request は base_ref、merge_group は merge_group.base_ref で判定）。'true' / 'false' の文字列になる。
-      # merge_group で github.base_ref を見ると空になり、main 限定の検査が skip のまま緑に化けるため、step の if はこれだけを見る。
+      # merge_group で github.base_ref を見ると空になり、main 限定の検査が skip のまま緑に化けるため、step の main 向け判定はこれだけを見る。
       TARGETS_MAIN: ${{ (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.base_ref == 'main') }}
 
     steps:
@@ -87,17 +91,23 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: PR の head を確認（ランナー待ち中の更新）
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.run_attempt == '1' && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/check-pr-head.sh
+
       # -----------------------------------------------------------------------
       # Harness CI（main 向け PR のみ。Node 24）
       # -----------------------------------------------------------------------
       - name: "[Harness] Node.js 24"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
         uses: actions/setup-node@v7
         with:
           node-version: 24
 
       - name: "[Harness] harness と guard coverage の試験"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
         timeout-minutes: 15
         run: >-
           node --test
@@ -123,6 +133,7 @@ jobs:
           scripts/ci-merge-group-workflows.test.mjs
           scripts/ci-change-detection-steps.test.mjs
           scripts/pr-light-checks-merge-group.test.mjs
+          scripts/merge-queue-sweep.test.mjs
           scripts/task-list-conflict-autofix.test.mjs
           scripts/task-list-ledger.test.mjs
           scripts/task-list-ledger-cli.test.mjs
@@ -137,45 +148,45 @@ jobs:
       # 先行リリース戦役（陣 A4-0）: FE 全ページの範囲内／範囲外の正本（scope-in-routes.txt / scope-out-routes.txt）が
       # 現在のページ構成と一致し、全ページがちょうど一方に属することを検査する（ページの追加・削除で再生成漏れを赤にする）。
       - name: "[Harness] 先行リリースのページ棚卸しの整合"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
         timeout-minutes: 5
         run: python3 docs/features/early_release/scripts/run_light_tests.py
 
       - name: "[Harness] worktree sparse paths の一覧検査"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
         run: node scripts/worktree-sparse-paths.mjs --check --require-configured
 
       # -----------------------------------------------------------------------
       # Worktree cleanup guard（main 向け PR のみ。Node 22）
       # -----------------------------------------------------------------------
       - name: "[Worktree guard] Node.js 22"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
         uses: actions/setup-node@v7
         with:
           node-version: "22"
 
       - name: "[Worktree guard] Verify script syntax"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
         run: node --check scripts/worktree-cleanup.mjs
 
       - name: "[Worktree guard] Run safety fixtures"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
         run: node --test scripts/worktree-cleanup.test.mjs
 
       - name: "[Worktree guard] Verify verification runner syntax"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
         run: node --check scripts/verification-run.mjs
 
       - name: "[Worktree guard] Verify Linux copy lifecycle"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
         run: node --test scripts/verification-run.test.mjs
 
       - name: "[Worktree guard] Verify worktree assets script syntax"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
         run: node --check scripts/worktree-assets.mjs
 
       - name: "[Worktree guard] Run worktree assets fixtures"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
         run: node --test scripts/worktree-assets.test.mjs
 
       # 範囲内画面 API 一覧 scope-in-screen-apis.tsv の照合（test_screen_api_deps.py）は、必須チェック「Compile & Test」
@@ -187,7 +198,7 @@ jobs:
       # 台帳は目標 0 行。基点（pull_request は PR の base、merge_group は merge_group.base_sha）の台帳より行・件数が増えたら赤
       # （--write で黙って増やさせない。基点に台帳が無い＝新設のときは比較を飛ばす）。
       - name: "[Harness] 先行リリースの閉鎖先直書きリンクの凍結台帳"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
         timeout-minutes: 5
         env:
           LEDGER_BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
@@ -199,6 +210,36 @@ jobs:
           python3 docs/features/early_release/scripts/scope_in_closed_links.py --no-increase-from "$LEDGER_BASE_SHA"
           python3 docs/features/early_release/scripts/scope_in_closed_links.py --check
           python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_scope_in_closed_links.py' -v
+
+      - name: PR の head を再確認（構文解析前）
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.run_attempt == '1' && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/check-pr-head.sh
+
+      # 先行リリース戦役（陣 A4-7 T9）: 範囲外の言及の番人（scope_out_mentions.py）が .vue / .ts を構文解析する依存
+      # （TypeScript・@vue/compiler-sfc。版は frontend/package-lock.json と同じに固定し、check_versions.mjs が食い違いを赤にする）。
+      # lockfile と食い違えば npm ci が落ちる。install スクリプトは走らせない。high 以上の脆弱性は frontend と同じく門番として赤
+      # （docs/security/04 §4）。
+      - name: "[Harness] 先行リリースの番人の構文解析の依存"
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
+        timeout-minutes: 5
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix docs/features/early_release/scripts/ast
+          node docs/features/early_release/scripts/ast/check_versions.mjs
+          npm audit --audit-level=high --prefix docs/features/early_release/scripts/ast
+
+      # 先行リリース戦役（陣 A4-7 T9 / AC-14）: 範囲外の機能への言及（範囲内ページから届く i18n キーの訳に範囲外の語、
+      # 展開できない動的キー、BE カタログの印の漏れ、範囲内が参照する範囲外の権限名＝S5d の凍結表）が、凍結台帳
+      # scope-out-mentions.tsv と完全一致することを検査する（新しい言及も、直したのに台帳から消さない陳腐化も赤）。
+      # 台帳は現状を写したもので、上限・基準線で緩める仕組みは持たない。単体テストはこの手順だけで流す（「ページ棚卸しの整合」の
+      # run_light_tests.py は除く。失敗をこの手順の名前で示すため）。実リポジトリの全走査は --check と単体テストの 1 回ずつ。
+      - name: "[Harness] 先行リリースの範囲外の言及の凍結台帳"
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
+        timeout-minutes: 5
+        run: |
+          python3 docs/features/early_release/scripts/scope_out_mentions.py --check
+          python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_scope_out_mentions.py' -v
 
       # 秘密情報スキャン（gitleaks）は必須チェック化のため独立ジョブ secret-scan（「Secret Scan (gitleaks)」）へ移した（下）。
 
@@ -217,7 +258,7 @@ jobs:
       # 従来は別ランナーだったが、同一ジョブでは musl を先に docker run（本番 Dockerfile と同じ固定イメージ）で
       # 実行し、git clean で node_modules 等を消してから glibc を実行する（成果物を混用しない）。
       - name: "[lockfile] lockfile 変更の有無を判定"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' }}
         id: lockfile_detect
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -263,13 +304,13 @@ jobs:
       # 意図どおりであることを確認した上で、PR の説明にその旨を書いてから
       # ALLOW_LOCKFILE_SHRINK ラベルを付けて再実行すればよい。
       - name: "[lockfile] Node.js 22.23.2"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
         uses: actions/setup-node@v7
         with:
           node-version: "22.23.2"
 
       - name: "[lockfile] base の lockfile を取り出す"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
         env:
           # pull_request は origin/<base_ref>、merge_group は merge_group.base_sha（lockfile_detect が決める）
           BASE_LOCK_REV: ${{ steps.lockfile_detect.outputs.base_lock_rev }}
@@ -280,7 +321,7 @@ jobs:
           wc -c "$RUNNER_TEMP/base-lock.json"
 
       - name: "[lockfile] プラットフォーム固有依存が base より減っていないか"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
         env:
           # ラベルは **実行時に API から取り直す**。
           # github.event.pull_request.labels を使ってはならない: 失敗後にラベルを付けて
@@ -349,7 +390,7 @@ jobs:
 
       # musl（Alpine）。本番コンテナと同じ環境で回す。イメージは frontend/Dockerfile と同じ版に固定する。
       - name: "[lockfile] npm ci（Alpine / musl）"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
         run: |
           set -euo pipefail
           docker run --rm \
@@ -362,14 +403,14 @@ jobs:
 
       # musl 側の node_modules / .nuxt を消し、glibc 側と成果物を混用しない。
       - name: "[lockfile] musl の成果物を削除（glibc と混用しない）"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
         run: |
           set -euo pipefail
           git clean -ffdx -- frontend
           test ! -e frontend/node_modules
 
       - name: "[lockfile] npm ci（Ubuntu / glibc）"
-        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
+        if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' && env.STALE_PR != 'true' && steps.lockfile_detect.outputs.changed == 'true' }}
         working-directory: frontend
         run: |
           node -v

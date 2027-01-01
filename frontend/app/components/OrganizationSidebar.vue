@@ -40,7 +40,7 @@ const categories = computed<SidebarCategory[]>(() => [
       { labelKey: 'orgSidebar.circulation', icon: 'pi pi-sync', path: 'circulation', moduleSlug: 'circular', requiredRole: 'MEMBER' },
       // クイック確認（F04.9）は日常の連絡手段として回覧板の隣に置く。
       // 既存URLと checkAdminOrAbove に合わせた権限は後方互換のため維持する。
-      { labelKey: 'orgSidebar.confirmableNotifications', icon: 'pi pi-verified', path: 'settings/confirmable-notifications', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
+      { labelKey: 'orgSidebar.confirmableNotifications', icon: 'pi pi-verified', path: 'settings/confirmable-notifications', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'confirmable-manage' },
     ],
   },
   {
@@ -71,12 +71,13 @@ const categories = computed<SidebarCategory[]>(() => [
     labelKey: 'orgSidebar.category.ops',
     icon: 'pi pi-briefcase',
     items: [
+      { labelKey: 'corkboard.listTitle', icon: 'pi pi-th-large', path: 'corkboards', moduleSlug: null, requiredRole: 'MEMBER' },
       { labelKey: 'orgSidebar.todos', icon: 'pi pi-check-square', path: 'todos', moduleSlug: 'todo', requiredRole: 'MEMBER' },
       { labelKey: 'orgSidebar.workflows', icon: 'pi pi-sitemap', path: 'workflows', moduleSlug: 'workflow', requiredRole: 'MEMBER' },
       { labelKey: 'orgSidebar.forms', icon: 'pi pi-file-edit', path: 'forms', moduleSlug: 'form', requiredRole: 'MEMBER' },
       { labelKey: 'orgSidebar.surveys', icon: 'pi pi-chart-pie', path: 'surveys', moduleSlug: 'survey', requiredRole: 'MEMBER' },
       { labelKey: 'orgSidebar.voting', icon: 'pi pi-check-circle', path: 'voting', moduleSlug: 'voting', requiredRole: 'MEMBER' },
-      { labelKey: 'orgSidebar.safety', icon: 'pi pi-heart', path: 'safety', moduleSlug: 'safety_check', requiredRole: 'MEMBER' },
+      { labelKey: 'orgSidebar.safety', icon: 'pi pi-heart', path: 'safety', moduleSlug: 'safety_check', requiredRole: 'MEMBER', supporterAccess: true },
       { labelKey: 'orgSidebar.incidents', icon: 'pi pi-exclamation-triangle', path: 'incidents', moduleSlug: null, requiredRole: 'MEMBER' },
       { labelKey: 'orgSidebar.committees', icon: 'pi pi-building', path: 'committees', moduleSlug: 'committee', requiredRole: 'MEMBER' },
     ],
@@ -152,7 +153,8 @@ const categories = computed<SidebarCategory[]>(() => [
     labelKey: 'orgSidebar.category.revenue',
     icon: 'pi pi-credit-card',
     items: [
-      { labelKey: 'orgSidebar.payments', icon: 'pi pi-credit-card', path: 'payments', moduleSlug: 'payment', requiredRole: 'MEMBER' },
+      // 支払い管理の画面（payments.vue）は ADMIN 限定（CMP-261020-1531）。
+      { labelKey: 'orgSidebar.payments', icon: 'pi pi-credit-card', path: 'payments', moduleSlug: 'payment', requiredRole: 'ADMIN' },
       // CMP-260907-0851: 領収書の2画面（/admin/receipts・/admin/receipt-settings）はスコープ配下ではなく
       // 横断ルートに置かれており、これまでアプリ内のどこからも辿り着けなかった。
       // 画面自体は現在スコープ（useScopeStore）を見て動くため、組織サイドバーからの遷移で正しく機能する。
@@ -172,7 +174,7 @@ const categories = computed<SidebarCategory[]>(() => [
     labelKey: 'orgSidebar.category.settings',
     icon: 'pi pi-cog',
     items: [
-      { labelKey: 'orgSidebar.guide', icon: 'pi pi-book', path: 'guide', moduleSlug: null, requiredRole: 'MEMBER' },
+      { labelKey: 'orgSidebar.guide', closedLabelKey: 'orgSidebar.guide_closed', icon: 'pi pi-book', path: 'guide', moduleSlug: null, requiredRole: 'MEMBER' },
       // F10.1.1 P2a: 管理コンソール（L2 ハブ）への入口。DEPUTY_ADMIN 以上に表示。
       { labelKey: 'orgSidebar.adminConsole', icon: 'pi pi-shield', path: 'admin', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
       ...adminItems('member-permissions'),

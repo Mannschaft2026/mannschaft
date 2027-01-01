@@ -3,6 +3,7 @@ package com.mannschaft.app.chat.controller;
 import com.mannschaft.app.chat.dto.AddBookmarkRequest;
 import com.mannschaft.app.chat.dto.BookmarkResponse;
 import com.mannschaft.app.chat.service.ChatBookmarkService;
+import com.mannschaft.app.chat.service.ChatMessageInteractionFacade;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import io.swagger.v3.oas.annotations.Operation;
@@ -32,6 +33,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class ChatBookmarkController {
 
     private final ChatBookmarkService bookmarkService;
+    private final ChatMessageInteractionFacade interactionFacade;
 
 
     /**
@@ -42,7 +44,7 @@ public class ChatBookmarkController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "追加成功")
     public ResponseEntity<ApiResponse<BookmarkResponse>> addBookmark(
             @Valid @RequestBody AddBookmarkRequest request) {
-        BookmarkResponse response = bookmarkService.addBookmark(request, SecurityUtils.getCurrentUserId());
+        BookmarkResponse response = interactionFacade.addBookmark(request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 

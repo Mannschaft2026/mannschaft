@@ -18,7 +18,10 @@
       "year_to": "終了年度",
       "no_data": "修繕計画データがありません",
       "total": "合計",
-      "cpi_note": "CPI: 2024年=100、国交省R5ガイドライン 1.5%/年"
+      "cpi_note": "CPI: 2024年=100、国交省R5ガイドライン 1.5%/年",
+      "layer_toggle_label": "修繕費表示:",
+      "amount_axis": "修繕費（円）",
+      "coming_soon": "（準備中）"
     },
     "category": {
       "EXTERIOR": "外壁・塗装",

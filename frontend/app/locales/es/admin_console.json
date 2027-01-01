@@ -3,11 +3,13 @@
     "comingSoon": "Próximamente",
     "team": {
       "title": "Consola de administración del equipo",
-      "subtitle": "Gestiona las reservas, el presupuesto, las aprobaciones pendientes, los miembros y la configuración de tu equipo en un solo lugar"
+      "subtitle": "Gestiona las reservas, el presupuesto, las aprobaciones pendientes, los miembros y la configuración de tu equipo en un solo lugar",
+      "subtitle_closed": "Gestiona las aprobaciones pendientes, los miembros y la configuración de tu equipo en un solo lugar"
     },
     "organization": {
       "title": "Consola de administración de la organización",
-      "subtitle": "Gestiona el presupuesto, los pagos, las aprobaciones pendientes, los miembros y la configuración de tu organización en un solo lugar"
+      "subtitle": "Gestiona el presupuesto, los pagos, las aprobaciones pendientes, los miembros y la configuración de tu organización en un solo lugar",
+      "subtitle_closed": "Gestiona las aprobaciones pendientes, los miembros y la configuración de tu organización en un solo lugar"
     },
     "cards": {
       "teamAffiliation": {
@@ -24,7 +26,8 @@
       },
       "approvals": {
         "title": "Aprobaciones pendientes",
-        "desc": "Revisa en un solo lugar las aprobaciones pendientes de reservas, turnos y emparejamientos"
+        "desc": "Revisa en un solo lugar las aprobaciones pendientes de reservas, turnos y emparejamientos",
+        "desc_closed": "Revisa en un solo lugar las aprobaciones pendientes que deben atender los administradores"
       },
       "dashboard": {
         "title": "Panel de administración",
@@ -185,7 +188,8 @@
       "delete": "Eliminar",
       "cancel": "Cancelar",
       "assignTitle": "Asignar a usuario: {name}",
-      "userId": "ID de usuario"
+      "userId": "ID de usuario",
+      "userIdInvalid": "Introduce el ID de usuario solo con cifras (un número entero de 1 o más)"
     },
     "personReports": {
     "destination": "Destino",
@@ -216,6 +220,7 @@
       "blocked": "Ya bloqueado",
       "blockFailed": "No se pudo bloquear. El resultado no se actualizó.",
       "blockAssignedAdminOnly": "Esta persona tiene asignaciones de grupos de permisos, por lo que solo un administrador de este equipo u organización puede bloquearla.",
+      "blockHigherRole": "Esta persona está en tu mismo nivel o en uno superior, por lo que no puedes bloquearla.",
       "blockWarning": "El bloqueo elimina a esta persona de este ámbito.",
       "resolve": "Resolver",
       "dismiss": "Desestimar",

@@ -1,0 +1,74 @@
+{
+  "personal_pages": {
+    "account_restore": {
+      "title": "已取消注销账户",
+      "reason": "由于您在账户注销处理期间登录，注销已自动取消。",
+      "continue": "您可以继续使用。",
+      "home": "前往首页",
+      "again": "如果您仍希望注销账户，请在账户设置中办理。"
+    },
+    "performance": {
+      "load_error": "获取成绩数据失败",
+      "empty": "暂无成绩数据",
+      "latest_record": "最新记录",
+      "achievement_rate": "达成率 {rate}%",
+      "target": "目标 {value}",
+      "aggregation": {
+        "SUM": "合计",
+        "AVG": "平均",
+        "MAX": "最大",
+        "MIN": "最小",
+        "LATEST": "最新"
+      }
+    },
+    "service_records": {
+      "load_error": "获取服务记录失败",
+      "empty": "暂无服务记录",
+      "empty_hint": "不显示团队未共享的记录",
+      "load_more": "查看更多",
+      "load_more_error": "获取更多记录失败",
+      "attachments": "附件",
+      "yes": "是",
+      "no": "否"
+    },
+    "mentions": {
+      "type_post": "帖子",
+      "type_message": "消息",
+      "type_thread": "主题帖",
+      "type_comment": "评论",
+      "load_error": "获取提及列表失败",
+      "empty": "暂无提及"
+    },
+    "favorite_edit": {
+      "village_unsupported": "村庄编辑将在 F17.1 实现后支持",
+      "icon_url": "图标 URL",
+      "village_wait": "请等待村庄功能（F17.1）开发完成。"
+    },
+    "widget_config": {
+      "hint": "拖动可调整顺序，使用开关可切换显示或隐藏。",
+      "no_managed": "此范围内没有可按角色管理的小部件",
+      "default_role": "默认：{role}",
+      "reset": "恢复默认"
+    },
+    "error_report": {
+      "title": "错误报告",
+      "sending": "正在发送给开发者...",
+      "sent": "已向开发者报告错误",
+      "comment_placeholder": "请告诉我们您当时在做什么（可选）",
+      "send": "发送补充信息",
+      "thanks": "感谢您的协助！"
+    },
+    "poll": {
+      "title": "创建投票",
+      "question": "问题",
+      "question_placeholder": "输入投票问题",
+      "options": "选项（2 至 4 个）",
+      "option": "选项 {n}",
+      "no_deadline": "无截止时间"
+    },
+    "attendance": {
+      "with_comment": "附评论回复",
+      "total": "{count}人"
+    }
+  }
+}

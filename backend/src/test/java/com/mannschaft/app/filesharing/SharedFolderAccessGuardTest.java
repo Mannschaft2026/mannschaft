@@ -822,6 +822,46 @@ class SharedFolderAccessGuardTest {
                     guard.requireParentWithinScope(parent, FileScopeType.TOURNAMENT, TOURNAMENT_REF_ID))
                     .doesNotThrowAnyException();
         }
+
+        // ── CMP-261226-2317 AC-16: 大会系の否定（green 固定） ──
+
+        @Test
+        @DisplayName("CMP-261226-2317 AC-16: 大会系で scopeRefId（大会 ID）が違う親は 404（FOLDER_NOT_FOUND）")
+        void 大会系_scopeRefId違い_404() {
+            SharedFolderEntity parent = tournamentFolder();
+
+            assertThatThrownBy(() ->
+                    guard.requireParentWithinScope(parent, FileScopeType.TOURNAMENT, TOURNAMENT_REF_ID + 1))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FOLDER_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("CMP-261226-2317 AC-16: TOURNAMENT の親を TOURNAMENT_DIVISION の作成先（数値は同じ）に置くと 404")
+        void 大会の親をディビジョンに_数値一致でも404() {
+            SharedFolderEntity parent = tournamentFolder();
+
+            assertThatThrownBy(() ->
+                    guard.requireParentWithinScope(parent, FileScopeType.TOURNAMENT_DIVISION, TOURNAMENT_REF_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FOLDER_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("CMP-261226-2317 AC-16: TOURNAMENT_DIVISION の親を TOURNAMENT の作成先（数値は同じ）に置くと 404")
+        void ディビジョンの親を大会に_数値一致でも404() {
+            SharedFolderEntity parent = SharedFolderEntity.builder()
+                    .id(FOLDER_ID).scopeType(FileScopeType.TOURNAMENT_DIVISION).organizationId(ORG_ID)
+                    .scopeRefId(TOURNAMENT_REF_ID).name("規約").createdBy(USER_ID).build();
+
+            assertThatThrownBy(() ->
+                    guard.requireParentWithinScope(parent, FileScopeType.TOURNAMENT, TOURNAMENT_REF_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FOLDER_NOT_FOUND));
+        }
     }
 
     // ============================================================

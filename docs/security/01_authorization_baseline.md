@@ -203,6 +203,8 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 3. 呼び出し側の許可条件（本人である等）。
 4. 許可されなかったときだけ `isMember` を撃ち、非メンバーなら `notFoundCode`、メンバー（権限不足）なら 403（既定 `COMMON_002`）。**拒否経路でのみ**クエリが増え、許可経路のクエリ回数は変わらない。
 
+**代理閲覧（サポート閲覧・F10.9）中の扱い**: `X-Support-Access-Grant-Id` ヘッダー付きで `SupportAccessFilter` を通った運営者のリクエストは、認証主体が**代理される本人**に置き換わる。したがって本ゲートの判定（上記の判定順・メソッド表）は、すべて**本人の権限**で行われ、運営者の SYSTEM_ADMIN 権限・元の管理者権限は引き継がれない（判定順2番目の「SYSTEM_ADMIN は通す」にも該当しない）。さらに代理中は読取専用（書込メソッド・禁止パス・`@SupportAccessDenied` は拒否、DB 接続も READ ONLY）で、認可の結果にかかわらず書込はできない。詳細は [F10.9](../features/F10.9_support_access.md)・[03 §3.6](03_role_authority_model.md)。判定順2番目の SYSTEM_ADMIN 短絡そのものの撤去は戦役 Z-A PR3 の範囲であり、本節では変更しない。
+
 **メソッドの選び方**（許可主体は EP ごとに違う。判定順を全 EP に一律適用しない）:
 
 | メソッド | 許可 | 同一スコープの権限不足 | 越境 |
@@ -235,8 +237,8 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 
 **チャット（F04.2）への適用（CMP-261105-1507）**: チャットのスコープはチーム・組織ではなく**チャンネル**（`chat_channel_members`）であり、DM のようにスコープを持たないチャンネルもあるため、`ScopeConcealingAccessGate` をそのまま使わず、同じ判定順の流儀を `ChatChannelAccessGuard`（`concealOrForbid` / `isAwareOfChannel`）に実装している。
 
-- 「存在を知り得る」利用者 = チャンネルメンバー / SYSTEM_ADMIN / スコープチャンネルのスコープ ADMIN・DEPUTY_ADMIN / 公開スコープチャンネル（`TEAM_PUBLIC`・`ORG_PUBLIC` かつ非 private）のスコープ所属者（F04.2 §5「パブリックチャンネルは非メンバーでも存在を確認可能、プライベートは完全非公開」）。この利用者の権限不足だけを 403（`CHAT_005`〜`CHAT_007`・`CHAT_023`・`COMMON_002`）とする。
-- それ以外（他人の DM・グループ DM、非公開チャンネルの非メンバー、他スコープの利用者、村ロビー・イベント・大会チャットの非該当者）への拒否は、チャンネル ID 指定系は `CHAT_001`（404）、メッセージ ID 指定系は子リソースの不在コード `CHAT_002`（404）と完全一致させる。
+- 「存在を知り得る」利用者 = チャンネルメンバー / スコープチャンネルのスコープ ADMIN・DEPUTY_ADMIN / 公開スコープチャンネル（`TEAM_PUBLIC`・`ORG_PUBLIC` かつ非 private）のスコープ所属者（F04.2 §5「パブリックチャンネルは非メンバーでも存在を確認可能、プライベートは完全非公開」）。この利用者の権限不足だけを 403（`CHAT_005`〜`CHAT_007`・`CHAT_023`・`COMMON_002`）とする。
+- それ以外（他人の DM・グループ DM、非公開チャンネルの非メンバー、他スコープの利用者、村ロビー・イベント・大会チャットの非該当者、これらの条件を満たさない SYSTEM_ADMIN。[03 §3.6](03_role_authority_model.md)・CMP-261227-2127）への拒否は、チャンネル ID 指定系は `CHAT_001`（404）、メッセージ ID 指定系は子リソースの不在コード `CHAT_002`（404）と完全一致させる。
 - 種別の判定（「DM ではない」等）や転送先の解決は、当事者確認・転送元の秘匿より**後**に置く（先に置くと種別・実在が漏れる）。
 - 判定は**トランザクションの外**で行う。チャンネル ID・メッセージ ID 指定の EP は「Controller（REST・WebSocket）→ `ChatChannelFacade` / `ChatMessageFacade`（tx なし・`ChatChannelAccessGuard` で認可と存在秘匿）→ tx 本体（`ChatChannelService` / `ChatMemberService` / `ChatMessageService`・認可なし）」の形とし、認可が読む他ドメイン（membership / role / tournament / event / village）の行をチャットの書き込みトランザクションに巻き込まない（CLAUDE.md DB 設計の原則 #5・番人 D-3T）。型は `AuthzTxFacadeRegistryArchTest` の登録表（W8）が固定する。自己参加のスコープ在籍だけは、離脱処理との競合を直列化するため tx 本体が行ロックつきで再確認する（事前判定を通った利用者なので、再確認の拒否 `COMMON_002` は実在を漏らさない）。
 - 契約は `ChatExistenceConcealmentContractIT` が全 EP について実在 ID と不在 ID の応答を並べて固定する。
@@ -317,8 +319,8 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 | `/api/v1/webhooks/stripe/ad-invoices` | `/api/v1/webhooks/stripe/*` | POST | `advertising/StripeAdInvoiceWebhookController`（`@PostMapping("/ad-invoices")`） | `Stripe-Signature` ヘッダー |
 | `/api/v1/webhooks/stripe/connect` | `/api/v1/webhooks/stripe/*`（**既存 `*` で被覆済・新規許可不要・SecurityConfig 変更不要**） | POST | `payment/StripeWebhookController`（`@PostMapping("/stripe/connect")`・F22.1 謝礼決済 P2-a 実装済） | `Stripe-Signature` ヘッダー（Connect 用シークレット `STRIPE_CONNECT_WEBHOOK_SECRET` で**別シークレット**として検証） |
 | ~~`/api/v1/webhooks/ses`~~ | **廃止（F09.6 Phase 8a）** | — | — | **SQS 内部認証へ移行**（下記注記参照） |
-| `/api/v1/line/webhook/{webhookSecret}` | `/api/v1/line/webhook/*` | POST | `line/LineWebhookController`（`@PostMapping("/{webhookSecret}")`） | LINE 署名（`X-Line-Signature`）+ パスシークレット（BE が作る 32 バイトの乱数。LINE へ貼る URL として ADMIN / DEPUTY_ADMIN にだけ表示する） |
-| `/incoming/{token}` | `/incoming/*` | POST | `webhook/IncomingWebhookController`（`@PostMapping("/incoming/{token}")`） | パストークン（DB 照合）。**トップレベルパス（`/api/` 配下でない）に注意** |
+| `/api/v1/line/webhook/{webhookSecret}` | `/api/v1/line/webhook/*` | POST | `line/LineWebhookController`（`@PostMapping("/{webhookSecret}")`） | LINE 署名（`X-Line-Signature`。常に検証し、不正なら存在しない URL と同じ 400 `LINE_003`）+ パスシークレット（BE が作る 32 バイトの乱数。LINE へ貼る URL として ADMIN / DEPUTY_ADMIN にだけ表示する） |
+| `/api/v1/webhooks/incoming/{token}` | `/api/v1/webhooks/incoming/*` | POST | `webhook/IncomingWebhookController`（`@PostMapping("/api/v1/webhooks/incoming/{token}")`） | パストークン（DB 照合）。URL は作成の応答で ADMIN / DEPUTY_ADMIN に一度だけ返す |
 
 > **SES バウンス/苦情通知の SQS 移行（F09.6 Phase 8a）**: 旧 `POST /api/v1/webhooks/ses`（permitAll・SNS 署名検証なし）は廃止し、`SES → SNS Topic → SQS Queue → @SqsListener`（`directmail/listener/SesNotificationSqsListener`）方式へ移行した。HTTP 受け口を排したことで偽造バウンス注入・SubscribeURL の SSRF が構造的に不可能になり、アプリ側の SNS 署名検証も不要化した。SQS は AWS 内部認証（SigV4）+ キューアクセスポリシー（送信元 SNS Topic を限定）で認証する。SecurityConfig の当該 permitAll 行は撤去済み（deny-by-default 対象に復帰）。
 
@@ -326,6 +328,20 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 
 > 逆に、以下は **ユーザー認証必須**（permitAll に入れない。`.authenticated()` がカバー）:
 > `/api/webhooks/incoming`（トークン管理・ADMIN）、`/api/webhooks/endpoints`、`/api/webhooks`（配信ログ）、`/api/api-keys`、`/api/v1/users/me/stripe-connect`。
+
+---
+
+### 3.7 メンテナンス状態の公開と遮断（CMP-261224-2207・2026-12-25）
+
+| パターン | メソッド | コントローラ | 公開理由・ガード |
+|---|---|---|---|
+| `/api/v1/public/maintenance-status` | GET（exact） | `admin/PublicMaintenanceStatusController` | 未ログインの画面（SSR を含む）が停止の案内と予告を出すため。返すのはモード・終了予定・24時間以内の予定のタイトル／本文／開始／終了／モードだけで、内部 ID・作成者・運営向けの覚え書き・テナントのデータを含まない（専用 DTO。`PublicMaintenanceStatusIT`） |
+
+- **レート制限**: `PublicApiRateLimitFilter` の専用枠 `MAINTENANCE_STATUS`（未ログイン 300回/分/IP、ログイン済み 120回/分/利用者。Valkey 停止中は通す）。全画面が定期的に読むため、他の公開 API の枠と共用しない。SSR から読むと SSR サーバーの IP に集まる
+- 予定を読めないときも 200 で現在のモードを返し、予告は空にする
+- 両モードで通す GET に `/api/v1/users/me`（厳密一致・GET のみ）を含む。これは公開ではなく、認証は従来どおり必要（画面が運営者かどうかを知る唯一の応答のため、停止の対象から外す）
+- `/api/v1/system-admin/maintenance-mode` は §4 の `/api/v1/system-admin/**`（SYSTEM_ADMIN）で守る
+- `MaintenanceModeFilter`（CORS の直後・JWT 認証の前）は**認可ではなく停止の制御**で、ロールを見ない。通した要求の認可は従来どおり後段が行い、SYSTEM_ADMIN を素通しさせる分岐は持たない。通す対象は [F10.1](../features/F10.1_admin_dashboard.md) §5「稼働モード（メンテナンスモード）」
 
 ---
 
@@ -404,7 +420,20 @@ grep -rn "@RequestMapping\|@GetMapping\|@PostMapping\|@PutMapping\|@PatchMapping
 - **保護**: 代表的な認証必須エンドポイント（例: `/api/v1/users/me`、適当な org/team API）が **未認証で 401/403** になること
 - **ロール**: `/api/v1/system-admin/**` が一般ユーザートークンで **403** になること
 
-### 6.3 ロールバック
+### 6.3 金銭系 Service の認可入口の番人（CMP-261012-2337）
+
+`MoneyServiceAuthzEntryArchTest`（ArchUnit。既存の違反は凍結し、新しい違反だけを落とす）が保証するのは次の 2 つ（保証範囲 S1）。
+
+1. Controller の Mapping メソッドが認可のない金銭メソッドを直接呼ぶ口には、その EP 自身に局所の認可がある（β1）。
+2. 認可のない金銭メソッドが、本番のどこからも呼ばれないまま置かれていない（γ）。
+
+Controller → 登録した Facade → tx 本体の経路は既存の番人 `AuthzTxFacadeRegistryArchTest` が受け持つ。
+Controller 以外の部品を経由する経路、認可した ID と金銭メソッドに渡す ID の一致、認可と呼び出しの順序は**対象外**であり、
+この番人が緑でも越境が無いことの証明にはならない。注釈の無い抽象基底クラスから継承した Mapping、interface の default
+メソッドの Mapping、`@RestController` をメタ注釈にした独自注釈も現状は検出されない（CMP-261230-0815 で塞ぐ）。対象外の全一覧と定義は
+[`docs/conventions/backend/30-arch-guard-tests.md`](../conventions/backend/30-arch-guard-tests.md) を参照。
+
+### 6.4 ロールバック
 反転は `SecurityConfig` の **1 行変更**（`.authenticated()` ⇔ `.permitAll()`）。本番で想定外のエンドポイントが弾かれた場合、即座に `.permitAll()` に戻して影響を止め、許可リストの漏れを修正してから再反転する。
 
 ---
@@ -431,6 +460,8 @@ deny-by-default 反転は以下を実装時に確認してから行う（いず�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-30 | §6.3 に、番人が現状は検出できない Mapping の書き方3種を追記した（CMP-261012-2337） |
+| 2026-12-29 | §6.3 に金銭系 Service の認可入口の番人と保証範囲 S1 を追記し、ロールバックを §6.4 へ繰り下げた（CMP-261012-2337） |
 | 2026-12-25 | §3.3.2 に「ファイル共有（チーム・組織・個人）の ID 起点の経路への適用」を追記（CMP-261222-1959）。フォルダ ID 起点の読み取り、フォルダ管理、共有リンクの一覧・作成・削除で、中身を見られない者を不在 ID と同一の 404 にし、同じスコープ内の権限不足（最低可視ロール不足・管理権限の無い在籍者）は 403 のまま |
 | 2026-12-07 | §3.3.2 に「お知らせ化の元投稿 ID への適用」を追記（CMP-261202-1137）。お知らせ作成 API の `sourceId` の拒否（不在・非公開・他スコープ・個人ブログ・作成資格なし）を不在 ID と同一の 404 `ANNOUNCE_006` にそろえ、`ANNOUNCE_005`・`ANNOUNCE_007` を欠番にした。作成資格の判定を重複判定の前へ移した。作成 API 入口の門・在籍要件は別台帳 |
 | 2026-12-06 | §3.3.2 に公開ページの記事一覧の titleHidden 除外を追記（CMP-261125-2120 ALIC-1）。一覧・詳細・コメントで見える範囲を一致させ、件数からも存在が分からないようにする |
@@ -448,4 +479,5 @@ deny-by-default 反転は以下を実装時に確認してから行う（いず�
 | 2026-06-13 | §3.6: SES バウンス/苦情通知を HTTP webhook（`/api/v1/webhooks/ses`・permitAll・SNS 署名検証なし）から SQS 内部認証方式（SES→SNS→SQS→@SqsListener）へ移行（F09.6 Phase 8a）。HTTP 受け口廃止・permitAll 撤去・SSRF/偽造注入の構造的排除。webhook 系統を 4→3（Stripe/LINE/incoming）に更新 |
 | 2026-07-18 | **認可根治 早馬（todo コメント・越境 BOLA/IDOR 閉塞）**: `TeamTodoController`/`OrgTodoController` のコメント EP（`listComments`/`addComment`/`updateComment`）が受け取った path の teamId/organizationId を Service へ渡さず、`TodoCommentService` は `verifyTodoExists`（存在確認のみ）しか行っていなかったため、TODO の内部 id を知る認証ユーザーが所属外チーム/組織のコメントを read/write できる BOLA/IDOR が Team/Org 両側で成立していた。**根治は Service 層の scope 非束縛を潰す方針**: Controller は path scope（`TodoScopeType` + 内部 teamId/orgId）を Service へ渡し、`TodoCommentService.verifyScopeAndMembership` が (1) 対象 TODO が path scope に属することを束縛（不一致は `TODO_010 NOT_FOUND`→404 で存在秘匿）、(2) `accessControlService.checkMembership`（`ScopeType` 単位）で非メンバーを 403（`COMMON_002`）にする、の二段で認可する。兄弟 `addAssignee` は `assertTodoScope`（scope 束縛）だけで membership を検証しないため、scope 束縛のみでは非メンバーが正しい teamId/orgId を推測すると通ってしまう（※ `TeamTodoController`/`OrgTodoController` の他の TODO 系 EP も同様に membership 未検証の残穴があり、本早馬の対象外。別途 Wave で棚卸し要）。`deleteComment` は `isAdminOrAbove` で認可済みのため対象外。**番人（`AuthzControllerGuardArchTest`）との関係**: 本修正は認可を **Service 層**で行い、Controller 側は引き続き `commentService.*`（`*AccessService`/`*AccessGuard` でない）を直接呼ぶだけなので、番人の認可シグナル（Controller から `AccessControlService`/`*AccessGuard`/`*AccessService` への直接呼び出し）には該当しない。したがって当該 6 EP は凍結ストア（`archunit_store`）から外れず **凍結継続（Ph3 のまま）**。BOLA は実効的に閉塞するが「Controller に認可到達マーカーが立つ」わけではない点に注意（凍結解除したい場合は将来 Controller 側で `*AccessGuard` 経由に寄せる Ph3 マーカー付与が必要）。契約テスト `TodoCommentScopeContractIT`（Team/Org 各: 非メンバー 403／別 scope メンバー 403／越境 id 404 秘匿／正当 200-201 の各象限）＋`TodoCommentServiceTest`（scope 不一致 404・非メンバー 403）で担保 |
 | 2026-07-17 | **認可根治 Wave5 早馬（facility ドメイン・重大 BOLA/IDOR 根治）**: `FacilityBookingService`/`FacilityService` 等が `AccessControlService` を注入すらしておらず、F09.5 共用施設予約の全 EP（施設 CRUD・予約 CRUD/承認/取消/チェックイン/PDF・設定・統計・ルール/料金/備品・支払い）で認可が皆無だった（任意ログインユーザーが `bookingId`/`facilityId` 総当りで他組織・他チームの予約者 ID・利用目的・料金・支払を read/承認/取消/削除できた）。`FacilityAccessGuard` を新設し全 Controller の public 入口で認可を敷いた（`feedback_authz_gate_on_public_entry_not_shared_method` 準拠。内部 finder は非対象）。**entity 由来 scope**（予約は `booking → facilityId → SharedFacilityEntity.scopeType/scopeId` を辿る）で認可し、URL パスの scope と食い違う越境 id は 404（`FACILITY_001`/`FACILITY_006`）で存在秘匿（`GlobalExceptionHandler` へ 404 マップ追加。従来 WARN 既定 400 で存在漏洩していた欠陥も是正）。粒度は read=`checkMembership`／write=`checkAdminOrAbove`／予約の更新・取消のみ `checkOwnerOrAdmin`（本人操作温存）。**機微データはさらに締める**（マスター御裁可）: 統計 `/stats`（売上・プラットフォーム手数料）は **ADMIN 限定**（`checkAdminOrAbove`）、予約単位の支払い取得 `/bookings/{id}/payment`（支払額・方法）は **予約者本人 or ADMIN**（`checkOwnerOrAdmin`）。チェックイン/完了は当面 ADMIN 限定の安全既定を維持（「設定で選べる」は設定トグル＋DDL＋FE を要する別機能ゆえ後日フォローアップで正規実装）。契約テスト `FacilityScopeContractIT`（非メンバー 403／越境 404／正当 200 の 3 象限）で担保 |
+| 2026-12-25 | §3.7 を追加: メンテナンス状態の公開 API（`/api/v1/public/maintenance-status`・専用のレート制限枠）と、遮断フィルタが認可を代替しないこと（CMP-261224-2207） |
 | 2026-12-23 | §3.3.2 の「slug の実在は非機密」注記に、サポーター申請の入口 API（CMP-261010-1128）が新設 API として一律 404 の契約に従い、本判断を拡張しないことを追記 |

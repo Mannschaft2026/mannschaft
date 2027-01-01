@@ -1,5 +1,6 @@
 package com.mannschaft.app.school.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.schedule.AttendanceStatus;
 import com.mannschaft.app.school.dto.PeriodAttendanceEntry;
@@ -55,6 +56,9 @@ import static org.mockito.Mockito.verify;
 class PeriodAttendanceServiceTest {
 
     @Mock
+    private ScopeLifecycleLockService scopeLifecycleLockService;
+
+    @Mock
     private PeriodAttendanceRecordRepository periodAttendanceRecordRepository;
 
     @Mock
@@ -96,7 +100,7 @@ class PeriodAttendanceServiceTest {
             given(periodAttendanceRecordRepository.save(any())).willReturn(savedEntity);
 
             PeriodAttendanceSummary summary =
-                    periodAttendanceService.submitPeriodAttendance(TEAM_ID, PERIOD_NUMBER, request, OPERATOR_USER_ID);
+                    periodAttendanceService.submitPeriodAttendance(TEAM_ID, PERIOD_NUMBER, request, OPERATOR_USER_ID, 0L);
 
             assertThat(summary.getTotalCount()).isEqualTo(1);
             assertThat(summary.getPresentCount()).isEqualTo(1);
@@ -133,7 +137,7 @@ class PeriodAttendanceServiceTest {
                     .willReturn(Optional.of(mockAlert));
 
             PeriodAttendanceSummary summary =
-                    periodAttendanceService.submitPeriodAttendance(TEAM_ID, PERIOD_NUMBER, request, OPERATOR_USER_ID);
+                    periodAttendanceService.submitPeriodAttendance(TEAM_ID, PERIOD_NUMBER, request, OPERATOR_USER_ID, 0L);
 
             assertThat(summary.getAbsentCount()).isEqualTo(1);
             assertThat(summary.getAlertCount()).isEqualTo(1);
@@ -161,7 +165,7 @@ class PeriodAttendanceServiceTest {
                     .willReturn(Optional.empty());
 
             PeriodAttendanceSummary summary =
-                    periodAttendanceService.submitPeriodAttendance(TEAM_ID, PERIOD_NUMBER, request, OPERATOR_USER_ID);
+                    periodAttendanceService.submitPeriodAttendance(TEAM_ID, PERIOD_NUMBER, request, OPERATOR_USER_ID, 0L);
 
             assertThat(summary.getAbsentCount()).isEqualTo(1);
             assertThat(summary.getAlertCount()).isEqualTo(0);

@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261227-1327",
+  "scope": "tooling",
+  "implementation": { "pr": 6538, "sha": "fa8d3e3040ab936147da223564a89b49eafa4d95" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "追加のランナーやキャッシュ保存ジョブを設けず、検査とキャッシュ不在時の再コンパイルを維持する。",
+      "tests": [
+        { "name": "BackendCacheWriterTest で detect だけが保存し、後続ジョブが依存検証とコンパイルを続けることを確認。キャッシュ関連の回帰試験17件が成功。", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" },
+        { "name": "ワークフローの実行設定は detect と shard の cache-read-only のみ変更。既存の8シャードと検査項目を維持。", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6538/files" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "同一実行の detect で作ったコンパイル結果を再利用し、8シャードの Compile ステップの合計時間を短縮する。",
+      "tests": [
+        { "name": "変更前の成功5回（52044018558、52043859475、52039062523、52035300815、52035126124）は合計5864秒、平均1172.8秒。PR #6538 は全8シャードで compileJava と compileTestJava が FROM-CACHE となり合計177秒。比較対象は Compile のみで、テスト本体と待ち時間を含まない。", "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52106992589" },
+        { "name": "マージキューでも全8シャードが detect のキャッシュから両タスクの結果を復元し、GitHub Actions のステップ開始・終了時刻による Compile 合計は175秒。全14ジョブ成功。", "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52170309503" }
+      ]
+    }
+  ],
+  "ci": [{ "runId": 52106992589 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6538" },
+    "real": { "status": "not-applicable", "scope": "tooling", "reason": "CI 設定、回帰試験、運用文書の変更で画面や API は変更していない。実際の GitHub Actions で復元と検査を確認した。" },
+    "exploratory": { "status": "not-applicable", "scope": "tooling", "reason": "利用者が操作する画面や導線に変更がない。" }
+  },
+  "regressions": []
+}

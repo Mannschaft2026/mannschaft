@@ -1,0 +1,202 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-0548",
+  "scope": "app",
+  "implementation": {
+    "pr": 6421,
+    "sha": "813c23c25b631a2d61ead8762e7f4eaa06d96894"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "状態は BE の7値で6言語に表示され、報告直後は「報告済み」と出る。絞り込みと変更も同じ値で動く",
+      "tests": [
+        {
+          "name": "状態の表示: 7値すべてが訳で出て、絞り込みは「すべて」+7値",
+          "evidence": "frontend/tests/unit/components/incident/incident-lifecycle.spec.ts"
+        },
+        {
+          "name": "状態: 「報告済み」で絞り込むと status=REPORTED を送る",
+          "evidence": "frontend/tests/unit/components/incident/incident-fixes.spec.ts"
+        },
+        {
+          "name": "実機E2E: 組織の ADMIN: 6言語でカテゴリとインシデントの操作の文言が訳で出る",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-incidents-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "仕様の遷移表と役割に合う変更だけが通り、遷移表に無い変更は 409、役割不足は 403 になる。画面には選べる遷移だけが出る",
+      "tests": [
+        {
+          "name": "IncidentTransitionPolicyTest: 全ての from × to × 役割の組で、可否が仕様の表と一致する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentTransitionPolicyTest.java"
+        },
+        {
+          "name": "IncidentLifecycleContractIT: 全ての状態・役割・遷移先で、allowedTransitions と実際の変更結果が一致する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentLifecycleContractIT.java"
+        },
+        {
+          "name": "状態の変更と履歴: canManage でなくても allowedTransitions だけを選べ、複数なら未選択で始まる",
+          "evidence": "frontend/tests/unit/components/incident/incident-lifecycle.spec.ts"
+        },
+        {
+          "name": "実機E2E: チーム・組織で、報告から編集・再オープンを経てクローズできる",
+          "evidence": "frontend/tests/e2e/real/incident-lifecycle.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "状態変更のコメントが500文字まで保存され、詳細の履歴で読める。再オープンは理由が必須",
+      "tests": [
+        {
+          "name": "IncidentLifecycleContractIT: コメントは履歴に保存され、空白だけのコメントは null になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentLifecycleContractIT.java"
+        },
+        {
+          "name": "IncidentLifecycleContractIT: コメントは 500 文字まで保存でき、501 文字は 400 で何も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentLifecycleContractIT.java"
+        },
+        {
+          "name": "IncidentLifecycleContractIT: 再オープンは理由が必須（空白・未指定は 400）。権限の判定が先",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentLifecycleContractIT.java"
+        },
+        {
+          "name": "状態の変更と履歴: 再オープンはコメントが必須で、コメントを送って履歴を取り直す",
+          "evidence": "frontend/tests/unit/components/incident/incident-lifecycle.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "カテゴリの名前・説明・アイコン・カラー・表示順が保存され、無効にしたカテゴリを画面から有効に戻せる",
+      "tests": [
+        {
+          "name": "IncidentLifecycleContractIT: 作成した全項目が DB に保存され、一覧で返る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentLifecycleContractIT.java"
+        },
+        {
+          "name": "IncidentLifecycleContractIT: 更新は名前を含む全項目を保存し、未指定・null は変えず、空文字は消去する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentLifecycleContractIT.java"
+        },
+        {
+          "name": "カテゴリ: 無効カテゴリも取得して有効へ戻せ、空にした項目は空文字を送る",
+          "evidence": "frontend/tests/unit/components/incident/incident-lifecycle.spec.ts"
+        },
+        {
+          "name": "実機E2E: チーム・組織で、カテゴリを無効にして、再び有効にできる",
+          "evidence": "frontend/tests/e2e/real/incident-lifecycle.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "管理者と報告者本人は詳細から編集でき、説明を空にする編集も保存される",
+      "tests": [
+        {
+          "name": "IncidentLifecycleContractIT: canEdit は、実際に更新できる管理者・報告者だけ true",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentLifecycleContractIT.java"
+        },
+        {
+          "name": "IncidentLifecycleContractIT: 更新の description は空文字で空にでき、未指定なら変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentLifecycleContractIT.java"
+        },
+        {
+          "name": "編集: canEdit のときだけ編集ボタンが出て、edit を通知する",
+          "evidence": "frontend/tests/unit/components/incident/incident-lifecycle.spec.ts"
+        },
+        {
+          "name": "実機E2E: 管理者でない報告者は、チームの詳細で編集でき、解決済みは確認済みか再オープンだけを選べる",
+          "evidence": "frontend/tests/e2e/real/incident-lifecycle.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "コメントの投稿者が表示名で出る",
+      "tests": [
+        {
+          "name": "詳細: コメントと SLA を出し、状態変更・割当・削除の失敗を知らせる",
+          "evidence": "frontend/tests/unit/components/incident/incident-i18n.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "権限の無い人は変更できず、部外者・所属しない SYSTEM_ADMIN・未ログインは URL 直打ちでも情報を得られない",
+      "tests": [
+        {
+          "name": "IncidentLifecycleContractIT: 他チームの管理者・所属していない SYSTEM_ADMIN・不在 ID は 404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentLifecycleContractIT.java"
+        },
+        {
+          "name": "IncidentLifecycleContractIT: 詳細を見られない人には履歴も 404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentLifecycleContractIT.java"
+        },
+        {
+          "name": "実機E2E: 一般メンバーには報告だけが出て管理の操作は出ず、部外者・所属しない SYSTEM_ADMIN・未ログインはインシデントの情報を得られない",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-incidents-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "検分と探索で見つけた不具合（再オープン中の SLA 超過の検出漏れ、変更の連打、編集フォームに別の件の内容が入る、狭い画面でのはみ出し）が再発しない",
+      "tests": [
+        {
+          "name": "IncidentSlaBatchServiceIT: 期限切れは、解決済み・確認済み・クローズ以外の状態なら超過として検出される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/service/IncidentSlaBatchServiceIT.java"
+        },
+        {
+          "name": "古い応答と失敗: 編集フォームは、別の件を開いた後に届いた古い応答（成功・失敗）を捨てる",
+          "evidence": "frontend/tests/unit/components/incident/incident-lifecycle.spec.ts"
+        },
+        {
+          "name": "実機E2E: 「変更」を連打しても、状態は1段階しか進まない",
+          "evidence": "frontend/tests/e2e/real/incident-lifecycle.real.spec.ts"
+        },
+        {
+          "name": "実機E2E: チーム・組織で、幅360pxで、詳細とダイアログが横にはみ出さない",
+          "evidence": "frontend/tests/e2e/real/incident-lifecycle.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52082076217
+    },
+    {
+      "runId": 52082076208
+    },
+    {
+      "runId": 52082076233
+    },
+    {
+      "runId": 52082076220
+    },
+    {
+      "runId": 52082076190
+    },
+    {
+      "runId": 52082076347
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6421"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0548-real-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0548-real-exploratory.md"
+    }
+  },
+  "regressions": []
+}

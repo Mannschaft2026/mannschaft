@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
 import type { ContactInvitePreviewResponse } from '~/types/contact'
 
 definePageMeta({
@@ -11,7 +10,8 @@ const contactApi = useContactApi()
 const authStore = useAuthStore()
 const { captureQuiet } = useErrorReport()
 const notification = useNotification()
-const { userTimezone } = useDatetime()
+const { t } = useI18n()
+const { formatLongDate } = useDatetime()
 
 const token = computed(() => route.params.token as string)
 const preview = ref<ContactInvitePreviewResponse | null>(null)
@@ -48,19 +48,20 @@ async function acceptInvite() {
   try {
     await contactApi.acceptInvite(token.value)
     accepted.value = true
-    notification.success('連絡先に追加しました')
+    notification.success(t('contact_pages.requests.added'))
   } catch (e) {
     captureQuiet(e, { context: 'ContactInvite: 招待承認' })
-    notification.error('追加に失敗しました')
+    notification.error(t('contact_pages.invite.add_failed'))
   } finally {
     accepting.value = false
   }
 }
 
-function formatExpiry(iso: string | null) {
-  if (!iso) return '無期限'
-  return dayjs.tz(iso, userTimezone.value).format('YYYY年M月D日')
-}
+const expiryLabel = computed(() => {
+  const expiresAt = preview.value?.expiresAt
+  if (!expiresAt) return t('contact_pages.invite.no_expiry')
+  return t('contact_pages.invite.expires', { date: formatLongDate(expiresAt) })
+})
 
 onMounted(fetchPreview)
 </script>
@@ -71,12 +72,14 @@ onMounted(fetchPreview)
 
     <div v-else-if="error" class="rounded-xl border border-dashed border-gray-300 p-8 text-center">
       <i class="pi pi-exclamation-circle mb-3 text-5xl text-gray-300" />
-      <h2 class="mb-1 text-lg font-semibold text-gray-700">この招待URLは無効です</h2>
+      <h2 class="mb-1 text-lg font-semibold text-gray-700">
+        {{ $t('contact_pages.invite.invalid_title') }}
+      </h2>
       <p class="text-sm text-gray-500">
         {{
           error === 'expired'
-            ? '有効期限が切れています。'
-            : '利用回数を超えているか、取り消された可能性があります。'
+            ? $t('contact_pages.invite.expired')
+            : $t('contact_pages.invite.unusable')
         }}
       </p>
     </div>
@@ -84,11 +87,11 @@ onMounted(fetchPreview)
     <template v-else-if="accepted">
       <div class="rounded-xl border border-green-200 bg-green-50 p-8 text-center">
         <i class="pi pi-check-circle mb-3 text-5xl text-green-500" />
-        <h2 class="mb-1 text-lg font-semibold">連絡先に追加しました</h2>
+        <h2 class="mb-1 text-lg font-semibold">{{ $t('contact_pages.requests.added') }}</h2>
         <p class="mb-4 text-sm text-gray-500">
-          {{ preview?.issuer.fullName }} さんとの連絡先が追加されました
+          {{ $t('contact_pages.invite.added_detail', { name: preview?.issuer.fullName }) }}
         </p>
-        <Button label="チャットを開く" icon="pi pi-comments" @click="navigateTo('/chat')" />
+        <Button :label="$t('event.chatOpen')" icon="pi pi-comments" @click="navigateTo('/chat')" />
       </div>
     </template>
 
@@ -97,7 +100,7 @@ onMounted(fetchPreview)
         class="flex flex-col items-center gap-6 rounded-xl border border-surface-300 p-8 text-center"
       >
         <div>
-          <div class="mb-1 text-sm text-gray-400">連絡先追加の招待</div>
+          <div class="mb-1 text-sm text-gray-400">{{ $t('contact_pages.invite.heading') }}</div>
           <h2 class="text-xl font-bold">{{ preview.issuer.fullName }}</h2>
           <div v-if="preview.issuer.contactHandle" class="mt-0.5 text-sm text-gray-400">
             @{{ preview.issuer.contactHandle }}
@@ -106,19 +109,23 @@ onMounted(fetchPreview)
 
         <div class="text-xs text-gray-400">
           <i class="pi pi-calendar mr-1" />
-          有効期限: {{ formatExpiry(preview.expiresAt) }}
+          {{ expiryLabel }}
         </div>
 
         <div class="w-full flex flex-col gap-2">
           <Button
-            :label="authStore.isAuthenticated ? '連絡先に追加する' : 'ログインして追加する'"
+            :label="
+              authStore.isAuthenticated
+                ? $t('contact_pages.invite.accept')
+                : $t('contact_pages.invite.login_accept')
+            "
             icon="pi pi-user-plus"
             class="w-full"
             :loading="accepting"
             @click="acceptInvite"
           />
           <p class="text-xs text-gray-400">
-            追加すると{{ preview.issuer.fullName }}さんとDMができるようになります
+            {{ $t('contact_pages.invite.note', { name: preview.issuer.fullName }) }}
           </p>
         </div>
       </div>

@@ -1,0 +1,7 @@
+{
+  "resumePage": {
+    "label_with_type": "{label}（{type}）",
+    "optional": "（可选）",
+    "profile_title": "姓名、出生日期、性别"
+  }
+}

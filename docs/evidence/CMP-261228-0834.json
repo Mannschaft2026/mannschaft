@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261228-0834",
+  "scope": "app",
+  "implementation": {
+    "pr": 6819,
+    "sha": "179c66f5de487741132b7a8bb13a64b136ab597a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "& や < を含む件名・説明・経緯が、一覧・詳細・編集・PDF・Excel で入力どおりに見える（保存済みの行も含む）",
+      "tests": [
+        {
+          "name": "AC-7: 単票・一覧の PDF と Excel に記号がそのままの文字で出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackagePlainTextIT.java"
+        },
+        {
+          "name": "AC-5: タイトル・説明の記号と改行が、変換されずそのままパッケージに入る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/event/IncidentConfirmPackageIsolationIT.java"
+        },
+        {
+          "name": "1-記号と改行が入力どおり",
+          "evidence": "frontend/tests/e2e/real/cmp-261229-1251-property-plain-text.real.spec.ts"
+        },
+        {
+          "name": "6-PDF（単票・一覧）と Excel（単票・一覧）に記号がそのまま出る",
+          "evidence": "frontend/tests/e2e/real/cmp-261229-1251-property-plain-text.real.spec.ts"
+        },
+        {
+          "name": "8-移行した既存行が一覧・詳細・編集欄で入力どおり",
+          "evidence": "frontend/tests/e2e/real/cmp-261229-1251-property-plain-text.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "200字の件名が枠内に収まる",
+      "tests": [
+        {
+          "name": "7-空白なし200字の題名がはみ出さない（390px・1280px）",
+          "evidence": "frontend/tests/e2e/real/cmp-261229-1251-property-plain-text.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "手動の作成・更新で、& を含む200字以内の件名を保存できる",
+      "tests": [
+        {
+          "name": "AC-2: 作成・更新 {0} は通る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackagePlainTextIT.java"
+        },
+        {
+          "name": "2-& 200字の題名と & 2,001個の説明が保存でき、題名だけ直せる",
+          "evidence": "frontend/tests/e2e/real/cmp-261229-1251-property-plain-text.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52581507762
+    },
+    {
+      "runId": 52581507689
+    },
+    {
+      "runId": 52581507748
+    },
+    {
+      "runId": 52581507641
+    },
+    {
+      "runId": 52581507658
+    },
+    {
+      "runId": 52581507730
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-1251-real-exploratory.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-1251-real-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-1251-real-exploratory.md"
+    }
+  },
+  "regressions": []
+}

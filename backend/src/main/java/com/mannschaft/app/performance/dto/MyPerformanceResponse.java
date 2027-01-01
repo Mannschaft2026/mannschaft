@@ -26,6 +26,8 @@ public class MyPerformanceResponse {
         private final String unit;
         private final String aggregationType;
         private final BigDecimal total;
+        /** 指標の集計方法（{@code aggregationType}）に合った自分の値。{@code achievementRate} の元の値。 */
+        private final BigDecimal aggregatedValue;
         private final int recordCount;
         private final BigDecimal targetValue;
         private final BigDecimal achievementRate;

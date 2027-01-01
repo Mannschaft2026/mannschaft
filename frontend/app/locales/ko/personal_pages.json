@@ -1,0 +1,74 @@
+{
+  "personal_pages": {
+    "account_restore": {
+      "title": "탈퇴가 취소되었습니다",
+      "reason": "탈퇴 처리 중인 계정으로 로그인하여 탈퇴가 자동으로 취소되었습니다.",
+      "continue": "계속 이용하실 수 있습니다.",
+      "home": "홈으로",
+      "again": "다시 탈퇴를 원하시면 계정 설정에서 진행해 주세요."
+    },
+    "performance": {
+      "load_error": "퍼포먼스 데이터를 불러오지 못했습니다",
+      "empty": "퍼포먼스 데이터가 없습니다",
+      "latest_record": "최근 기록",
+      "achievement_rate": "달성률 {rate}%",
+      "target": "목표 {value}",
+      "aggregation": {
+        "SUM": "합계",
+        "AVG": "평균",
+        "MAX": "최대",
+        "MIN": "최소",
+        "LATEST": "최신"
+      }
+    },
+    "service_records": {
+      "load_error": "서비스 이력을 불러오지 못했습니다",
+      "empty": "서비스 이력이 없습니다",
+      "empty_hint": "팀이 공유하지 않은 기록은 표시되지 않습니다",
+      "load_more": "더 보기",
+      "load_more_error": "추가 이력을 불러오지 못했습니다",
+      "attachments": "첨부 파일",
+      "yes": "예",
+      "no": "아니요"
+    },
+    "mentions": {
+      "type_post": "게시물",
+      "type_message": "메시지",
+      "type_thread": "스레드",
+      "type_comment": "댓글",
+      "load_error": "멘션 목록을 불러오지 못했습니다",
+      "empty": "멘션이 없습니다"
+    },
+    "favorite_edit": {
+      "village_unsupported": "마을 편집은 F17.1 구현 후 지원됩니다",
+      "icon_url": "아이콘 URL",
+      "village_wait": "마을 기능(F17.1)이 완성될 때까지 기다려 주세요."
+    },
+    "widget_config": {
+      "hint": "드래그하여 순서를 바꾸고, 스위치로 표시 여부를 전환할 수 있습니다.",
+      "no_managed": "이 범위에는 역할별로 관리할 위젯이 없습니다",
+      "default_role": "기본: {role}",
+      "reset": "기본값으로 되돌리기"
+    },
+    "error_report": {
+      "title": "오류 보고",
+      "sending": "개발자에게 전송 중...",
+      "sent": "개발자에게 오류를 보고했습니다",
+      "comment_placeholder": "무엇을 하고 있었는지 알려 주세요 (선택)",
+      "send": "추가 정보 보내기",
+      "thanks": "협조해 주셔서 감사합니다!"
+    },
+    "poll": {
+      "title": "투표 만들기",
+      "question": "질문",
+      "question_placeholder": "투표 질문을 입력하세요",
+      "options": "선택지 (2~4개)",
+      "option": "선택지 {n}",
+      "no_deadline": "마감 없음"
+    },
+    "attendance": {
+      "with_comment": "댓글과 함께 응답",
+      "total": "{count}명"
+    }
+  }
+}

@@ -6,8 +6,10 @@ definePageMeta({
 })
 
 const notification = useNotification()
+const { t } = useI18n()
 const { getLoginHistory } = useUserSettingsApi()
 const { formatDateTime, buildOffsetDateTimeStr } = useDatetime()
+const { eventLabel, eventSeverity } = useLoginHistoryEvent()
 
 const loading = ref(true)
 const history = ref<LoginHistoryResponse[]>([])
@@ -49,7 +51,7 @@ async function loadHistory(cursor?: string) {
     nextCursor.value = res.meta.nextCursor
     hasNext.value = res.meta.hasNext
   } catch {
-    notification.error('ログイン履歴の取得に失敗しました')
+    notification.error(t('settings_pages.login_history.load_error'))
   } finally {
     loading.value = false
     loadingMore.value = false
@@ -73,39 +75,16 @@ function clearFilter() {
   nextCursor.value = null
   loadHistory()
 }
-
-function eventLabel(eventType: string) {
-  const labels: Record<string, string> = {
-    LOGIN_SUCCESS: 'ログイン成功',
-    LOGIN_FAILED: 'ログイン失敗',
-    WEBAUTHN_LOGIN: 'WebAuthn ログイン',
-    WEBAUTHN_LOGIN_FAILED: 'WebAuthn ログイン失敗',
-    LOGOUT: 'ログアウト',
-    LOGOUT_SESSION: 'セッションログアウト',
-    LOGOUT_ALL_SESSIONS: '全セッションログアウト',
-    TOKEN_REUSE_DETECTED: 'トークン再利用検知',
-    DEVICE_FINGERPRINT_MISMATCH: 'デバイス変更検知',
-    NEW_DEVICE_LOGIN: '新規デバイスログイン',
-  }
-  return labels[eventType] || eventType
-}
-
-function eventSeverity(eventType: string) {
-  if (eventType === 'LOGIN_FAILED' || eventType === 'WEBAUTHN_LOGIN_FAILED') return 'danger'
-  if (eventType === 'TOKEN_REUSE_DETECTED' || eventType === 'DEVICE_FINGERPRINT_MISMATCH') return 'warn'
-  if (eventType.includes('LOGOUT')) return 'warn'
-  return 'success'
-}
 </script>
 
 <template>
   <div class="mx-auto max-w-2xl">
-    <PageHeader title="ログイン履歴" />
+    <PageHeader :title="$t('settings.login_history.section_title')" />
 
     <SectionCard class="mb-4">
       <div class="flex flex-wrap items-end gap-3">
         <div class="flex flex-col gap-1">
-          <label class="text-xs text-surface-500">開始日</label>
+          <label class="text-xs text-surface-500">{{ $t('settings_pages.login_history.from') }}</label>
           <DatePicker
             v-model="fromDate"
             date-format="yy/mm/dd"
@@ -116,7 +95,7 @@ function eventSeverity(eventType: string) {
           />
         </div>
         <div class="flex flex-col gap-1">
-          <label class="text-xs text-surface-500">終了日</label>
+          <label class="text-xs text-surface-500">{{ $t('settings_pages.login_history.to') }}</label>
           <DatePicker
             v-model="toDate"
             date-format="yy/mm/dd"
@@ -127,14 +106,14 @@ function eventSeverity(eventType: string) {
           />
         </div>
         <Button
-          label="検索"
+          :label="$t('button.search')"
           icon="pi pi-search"
           size="small"
           @click="onFilterChange"
         />
         <Button
           v-if="fromDate || toDate"
-          label="クリア"
+          :label="$t('settings_pages.login_history.clear')"
           severity="secondary"
           text
           size="small"
@@ -147,7 +126,7 @@ function eventSeverity(eventType: string) {
     <PageLoading v-if="loading" />
 
     <div v-else class="fade-in">
-      <DashboardEmptyState v-if="history.length === 0" icon="pi-history" message="ログイン履歴がありません" />
+      <DashboardEmptyState v-if="history.length === 0" icon="pi-history" :message="$t('settings.login_history.no_history')" />
 
       <div v-else class="space-y-3">
         <SectionCard
@@ -176,7 +155,7 @@ function eventSeverity(eventType: string) {
       </div>
 
       <div v-if="hasNext" class="flex justify-center py-4">
-        <Button label="もっと読む" text :loading="loadingMore" @click="loadMore" />
+        <Button :label="$t('settings.login_history.load_more')" text :loading="loadingMore" @click="loadMore" />
       </div>
     </div>
   </div>

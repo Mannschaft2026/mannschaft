@@ -1,5 +1,6 @@
 package com.mannschaft.app.recruitment.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.payment.escrow.ConnectChargeService;
@@ -55,6 +56,7 @@ import static org.mockito.Mockito.verify;
 @DisplayName("F03.11.1 キャンセル成立→徴収要求の発火 試練")
 class RecruitmentParticipantServiceCancellationFeeChargeTest {
 
+    @Mock private ScopeLifecycleLockService scopeLifecycleLockService;
     @Mock private RecruitmentParticipantRepository participantRepository;
     @Mock private RecruitmentListingRepository listingRepository;
     @Mock private RecruitmentParticipantHistoryRepository historyRepository;
@@ -78,7 +80,7 @@ class RecruitmentParticipantServiceCancellationFeeChargeTest {
                 participantRepository, listingRepository, historyRepository, cancellationRecordRepository,
                 penaltyRepository,
                 policyService, listingService, mapper,
-                visibilityChecker, eventPublisher);
+                visibilityChecker, eventPublisher, scopeLifecycleLockService);
     }
 
     @Test

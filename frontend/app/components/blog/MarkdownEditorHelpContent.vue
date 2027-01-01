@@ -4,170 +4,174 @@
 <template>
   <div class="flex-1 overflow-y-auto px-4 pb-6 text-xs leading-relaxed text-surface-700">
     <section class="help-section">
-      <h4>☰ 目次ファーストで書く</h4>
+      <h4>{{ $t('markdown_editor.help.toc_heading') }}</h4>
       <ol class="help-ol">
-        <li><strong>☰ ボタン</strong>を押して目次ブロックを挿入</li>
+        <i18n-t keypath="markdown_editor.help.toc_step1" tag="li" scope="global">
+          <template #button><strong>{{ $t('markdown_editor.help.toc_button') }}</strong></template>
+        </i18n-t>
         <li>
-          ブロック内のリストに見出しを書く<br >
-          <code>- 大見出し（H1）</code><br >
-          <code> - 中見出し（H2）</code><br >
-          <code> - 小見出し（H3）</code>
+          {{ $t('markdown_editor.help.toc_step2') }}<br >
+          <code>- {{ $t('markdown_editor.help.level1') }}</code><br >
+          <code> - {{ $t('markdown_editor.help.level2') }}</code><br >
+          <code> - {{ $t('markdown_editor.help.level3') }}</code>
         </li>
-        <li><strong>⚡ 構成を生成</strong>ボタンを押すと見出しが自動挿入される</li>
-        <li>各見出しの下に本文を書く</li>
-        <li>目次ブロックを編集して再度押すと差分が反映される</li>
+        <i18n-t keypath="markdown_editor.help.toc_step3" tag="li" scope="global">
+          <template #button><strong>⚡ {{ $t('markdown_editor.toolbar.generate') }}</strong></template>
+        </i18n-t>
+        <li>{{ $t('markdown_editor.help.toc_step4') }}</li>
+        <li>{{ $t('markdown_editor.help.toc_step5') }}</li>
       </ol>
       <div class="help-example">
-        <div class="help-example-label">入力例</div>
+        <div class="help-example-label">{{ $t('markdown_editor.help.example_input') }}</div>
         <pre>
-- はじめに
-  - 背景
-  - 目的
-- 本題
-- まとめ</pre
+- {{ $t('markdown_editor.sample.intro') }}
+  - {{ $t('markdown_editor.sample.background') }}
+  - {{ $t('markdown_editor.sample.purpose') }}
+- {{ $t('markdown_editor.sample.main') }}
+- {{ $t('markdown_editor.sample.summary') }}</pre
         >
-        <div class="help-example-label mt-2">↓ 生成される構成</div>
+        <div class="help-example-label mt-2">{{ $t('markdown_editor.help.example_output') }}</div>
         <pre>
-# はじめに
-## 背景
-## 目的
-# 本題
-# まとめ</pre
+# {{ $t('markdown_editor.sample.intro') }}
+## {{ $t('markdown_editor.sample.background') }}
+## {{ $t('markdown_editor.sample.purpose') }}
+# {{ $t('markdown_editor.sample.main') }}
+# {{ $t('markdown_editor.sample.summary') }}</pre
         >
       </div>
     </section>
 
     <section class="help-section">
-      <h4>⚡ 構成を生成 — 押すたびに差分反映</h4>
+      <h4>{{ $t('markdown_editor.help.sync_heading') }}</h4>
       <p class="mb-2 text-surface-500">
-        目次ブロックの内容を「正」として、ドキュメント側を自動更新します。
+        {{ $t('markdown_editor.help.sync_intro') }}
       </p>
       <table class="help-table">
         <thead>
           <tr>
-            <td style="font-weight: 700; color: #15803d">目次への操作</td>
-            <td style="font-weight: 700; color: #15803d">ドキュメントの変化</td>
+            <td style="font-weight: 700; color: #15803d">{{ $t('markdown_editor.help.sync_action') }}</td>
+            <td style="font-weight: 700; color: #15803d">{{ $t('markdown_editor.help.sync_result') }}</td>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td>項目を追加</td>
-            <td>新しい見出しセクションが追加される</td>
+            <td>{{ $t('markdown_editor.help.sync_add') }}</td>
+            <td>{{ $t('markdown_editor.help.sync_add_result') }}</td>
           </tr>
           <tr>
-            <td>項目を削除</td>
-            <td>「削除(退避)」区切りの下に移動（本文は失われない）</td>
+            <td>{{ $t('markdown_editor.help.sync_remove') }}</td>
+            <td>{{ $t('markdown_editor.help.sync_remove_result', { marker: $t('markdown_editor.sample.removed') }) }}</td>
           </tr>
           <tr>
-            <td>順番を変更</td>
-            <td>見出し順が目次の順に組み替わる</td>
+            <td>{{ $t('markdown_editor.help.sync_reorder') }}</td>
+            <td>{{ $t('markdown_editor.help.sync_reorder_result') }}</td>
           </tr>
           <tr>
-            <td>変更なし</td>
-            <td>何も変わらない（何度押しても安全）</td>
+            <td>{{ $t('markdown_editor.help.sync_none') }}</td>
+            <td>{{ $t('markdown_editor.help.sync_none_result') }}</td>
           </tr>
         </tbody>
       </table>
-      <p class="mt-2 text-surface-400">
-        ※ 退避されたセクションは
-        <code>── 削除(退避) ──</code>
-        の区切り線の下にまとめて表示されます。内容を確認して不要なら削除してください。
-      </p>
+      <i18n-t keypath="markdown_editor.help.sync_note" tag="p" scope="global" class="mt-2 text-surface-400">
+        <template #marker>
+          <code>── {{ $t('markdown_editor.sample.removed') }} ──</code>
+        </template>
+      </i18n-t>
     </section>
 
     <section class="help-section">
-      <h4>✍️ マークダウン早見表</h4>
+      <h4>{{ $t('markdown_editor.help.cheat_heading') }}</h4>
       <table class="help-table">
         <tr>
-          <td><code>**テキスト**</code></td>
-          <td><strong>太字</strong></td>
+          <td><code>**{{ $t('markdown_editor.sample.text') }}**</code></td>
+          <td><strong>{{ $t('markdown_editor.help.bold') }}</strong></td>
         </tr>
         <tr>
-          <td><code>*テキスト*</code></td>
-          <td><em>斜体</em></td>
+          <td><code>*{{ $t('markdown_editor.sample.text') }}*</code></td>
+          <td><em>{{ $t('markdown_editor.help.italic') }}</em></td>
         </tr>
         <tr>
-          <td><code>~~テキスト~~</code></td>
-          <td><del>打ち消し</del></td>
+          <td><code>~~{{ $t('markdown_editor.sample.text') }}~~</code></td>
+          <td><del>{{ $t('markdown_editor.help.strike') }}</del></td>
         </tr>
         <tr>
-          <td><code># 見出し</code></td>
-          <td>大見出し (H1)</td>
+          <td><code># {{ $t('markdown_editor.sample.heading') }}</code></td>
+          <td>{{ $t('markdown_editor.toc.level1') }} (H1)</td>
         </tr>
         <tr>
-          <td><code>## 見出し</code></td>
-          <td>中見出し (H2)</td>
+          <td><code>## {{ $t('markdown_editor.sample.heading') }}</code></td>
+          <td>{{ $t('markdown_editor.toc.level2') }} (H2)</td>
         </tr>
         <tr>
-          <td><code>### 見出し</code></td>
-          <td>小見出し (H3)</td>
+          <td><code>### {{ $t('markdown_editor.sample.heading') }}</code></td>
+          <td>{{ $t('markdown_editor.toc.level3') }} (H3)</td>
         </tr>
         <tr>
-          <td><code>- 項目</code></td>
-          <td>箇条書き</td>
+          <td><code>- {{ $t('markdown_editor.sample.item') }}</code></td>
+          <td>{{ $t('markdown_editor.toolbar.bullet_list') }}</td>
         </tr>
         <tr>
-          <td><code>1. 項目</code></td>
-          <td>番号付き</td>
+          <td><code>1. {{ $t('markdown_editor.sample.item') }}</code></td>
+          <td>{{ $t('markdown_editor.help.numbered') }}</td>
         </tr>
         <tr>
-          <td><code>- [ ] タスク</code></td>
-          <td>チェックボックス</td>
+          <td><code>- [ ] {{ $t('markdown_editor.sample.task') }}</code></td>
+          <td>{{ $t('markdown_editor.help.checkbox') }}</td>
         </tr>
         <tr>
-          <td><code>`コード`</code></td>
-          <td>インラインコード</td>
+          <td><code>`{{ $t('markdown_editor.sample.code') }}`</code></td>
+          <td>{{ $t('markdown_editor.toolbar.inline_code') }}</td>
         </tr>
         <tr>
-          <td><code>> 引用</code></td>
-          <td>引用ブロック</td>
+          <td><code>> {{ $t('markdown_editor.sample.quote') }}</code></td>
+          <td>{{ $t('markdown_editor.help.quote_block') }}</td>
         </tr>
         <tr>
-          <td><code>[文字](URL)</code></td>
-          <td>リンク</td>
+          <td><code>[{{ $t('markdown_editor.sample.characters') }}](URL)</code></td>
+          <td>{{ $t('markdown_editor.toolbar.link') }}</td>
         </tr>
         <tr>
-          <td><code>![説明](URL)</code></td>
-          <td>画像</td>
+          <td><code>![{{ $t('markdown_editor.sample.description') }}](URL)</code></td>
+          <td>{{ $t('markdown_editor.toolbar.image') }}</td>
         </tr>
         <tr>
           <td><code>---</code></td>
-          <td>区切り線</td>
+          <td>{{ $t('markdown_editor.toolbar.rule') }}</td>
         </tr>
       </table>
     </section>
 
     <section class="help-section">
-      <h4>🛠 ツールバー</h4>
+      <h4>{{ $t('markdown_editor.help.toolbar_heading') }}</h4>
       <div class="space-y-1">
         <div class="help-row">
-          <span class="help-badge">B I S</span>太字・斜体・打ち消し線
+          <span class="help-badge">B I S</span>{{ $t('markdown_editor.help.tool_style') }}
         </div>
-        <div class="help-row"><span class="help-badge">H1 H2 H3</span>見出しを挿入</div>
-        <div class="help-row"><span class="help-badge">リスト / 1. / ☑</span>各種リスト</div>
+        <div class="help-row"><span class="help-badge">H1 H2 H3</span>{{ $t('markdown_editor.help.tool_heading') }}</div>
+        <div class="help-row"><span class="help-badge">{{ $t('markdown_editor.help.tool_list_badge') }}</span>{{ $t('markdown_editor.help.tool_list') }}</div>
         <div class="help-row">
-          <span class="help-badge">` / ```</span>コード（インライン / ブロック）
+          <span class="help-badge">` / ```</span>{{ $t('markdown_editor.help.tool_code') }}
         </div>
-        <div class="help-row"><span class="help-badge">❝</span>引用</div>
-        <div class="help-row"><span class="help-badge">🔗 🖼</span>リンク・画像を挿入</div>
-        <div class="help-row"><span class="help-badge">⊞</span>表を挿入</div>
+        <div class="help-row"><span class="help-badge">❝</span>{{ $t('markdown_editor.toolbar.quote') }}</div>
+        <div class="help-row"><span class="help-badge">🔗 🖼</span>{{ $t('markdown_editor.help.tool_media') }}</div>
+        <div class="help-row"><span class="help-badge">⊞</span>{{ $t('markdown_editor.toolbar.table') }}</div>
         <div class="help-row">
-          <span class="help-badge">☰</span>目次ブロックを挿入（現在の見出しから自動生成）
+          <span class="help-badge">☰</span>{{ $t('markdown_editor.toolbar.insert_toc') }}
         </div>
         <div class="help-row">
           <span class="help-badge">⚡</span
-          >目次ブロックから見出しを生成・更新（何度でも押せる）
+          >{{ $t('markdown_editor.help.tool_generate') }}
         </div>
       </div>
     </section>
 
     <section class="help-section">
-      <h4>⌨️ キーボードショートカット</h4>
+      <h4>{{ $t('markdown_editor.help.shortcut_heading') }}</h4>
       <div class="space-y-1">
-        <div class="help-row"><span class="help-badge">Ctrl+B</span>太字</div>
-        <div class="help-row"><span class="help-badge">Ctrl+I</span>斜体</div>
+        <div class="help-row"><span class="help-badge">{{ $t('markdown_editor.toolbar.ctrl') }}+B</span>{{ $t('markdown_editor.help.bold') }}</div>
+        <div class="help-row"><span class="help-badge">{{ $t('markdown_editor.toolbar.ctrl') }}+I</span>{{ $t('markdown_editor.help.italic') }}</div>
         <div class="help-row">
-          <span class="help-badge">Ctrl+S</span>保存（エディタ外で有効）
+          <span class="help-badge">{{ $t('markdown_editor.toolbar.ctrl') }}+S</span>{{ $t('markdown_editor.help.shortcut_save') }}
         </div>
       </div>
     </section>

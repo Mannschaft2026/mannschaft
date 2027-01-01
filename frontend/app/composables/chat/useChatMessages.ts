@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE } from '~/utils/maintenance'
 import type {
   ChatMessageListResponse,
   ChatMessageResponse,
@@ -103,7 +104,7 @@ export function useChatMessages() {
 
   // === Read ===
   async function markAsRead(channelId: number) {
-    return api(`/api/v1/chat/channels/${channelId}/read`, { method: 'POST' })
+    return api(`/api/v1/chat/channels/${channelId}/read`, { method: 'POST', ...AUTOMATIC_WRITE })
   }
 
   // === Search ===

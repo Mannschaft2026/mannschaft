@@ -1,13 +1,16 @@
 <script setup lang="ts">
+import { entryContext, ownFixtures, validId } from '~/utils/teamTournamentEntry'
 import type {
   TeamTournamentHistoryResponse,
   TeamTournamentStatsResponse,
   TournamentHistoryEntry,
   IndividualRanking,
+  TournamentMatchday,
 } from '~/types/tournament'
 
 definePageMeta({ middleware: 'auth' })
 const { t } = useI18n()
+const { formatDateTime } = useDatetime()
 const route = useRoute()
 // <component :is> に文字列 'NuxtLink' を渡すとリンクにならないため、コンポーネント実体を解決して使う
 const NuxtLink = resolveComponent('NuxtLink')
@@ -16,6 +19,7 @@ const teamSlug = String(route.params.slug)
 const {
   getTeamTournamentHistory,
   getTeamTournamentStats,
+  getMatchdays,
 } = useTournamentApi()
 const { showError } = useNotification()
 
@@ -25,6 +29,34 @@ const scoringRankings = ref<IndividualRanking[]>([])
 const loading = ref(false)
 const rankingLoading = ref(false)
 const activeTab = ref<'history' | 'stats' | 'ranking'>('history')
+
+type FixtureState = { loading: boolean; days: TournamentMatchday[] | null }
+const fixtures = ref<Record<string, FixtureState>>({})
+
+function matchdayName(day: TournamentMatchday): string {
+  // API は name を返すが、手動管理の型にはまだ含まれていない。
+  return (day as TournamentMatchday & { name?: string }).name ?? ''
+}
+
+function entryKey(entry: TournamentHistoryEntry): string {
+  const ids = entry.identifiers
+  return `${entry.organizationId}-${ids?.tournamentId}-${ids?.divisionId}-${ids?.participantId}`
+}
+
+async function loadFixtures(entry: TournamentHistoryEntry) {
+  const context = entryContext(entry)
+  if (!context) return
+  const key = entryKey(entry)
+  if (fixtures.value[key]?.loading) return
+  fixtures.value[key] = { loading: true, days: null }
+  try {
+    const response = await getMatchdays(context.orgId, context.tournamentId, context.divisionId)
+    fixtures.value[key] = { loading: false, days: response.data ?? [] }
+  } catch {
+    fixtures.value[key] = { loading: false, days: null }
+    showError(t('tournament.scoreEntry.loadFailed'))
+  }
+}
 
 const history = computed<TournamentHistoryEntry[]>(() => historyResponse.value?.history ?? [])
 
@@ -145,7 +177,7 @@ onMounted(() => load())
           -->
           <div
             v-for="entry in history"
-            :key="`${entry.identifiers?.tournamentId}-${entry.meta?.divisionName}`"
+            :key="entryKey(entry)"
             class="flex flex-col rounded-xl border border-surface-300 bg-surface-0 transition hover:border-primary-400 hover:shadow-sm"
           >
             <!-- 組織ページ URL は slug が正準。slug が無い（削除済み組織など）カードは行き止まりを避けリンクにしない -->
@@ -174,8 +206,25 @@ onMounted(() => load())
             </component>
             <div
               v-if="entry.identifiers?.tournamentId != null"
-              class="flex justify-end border-t border-surface-200 px-4 py-2 dark:border-surface-700"
+              class="flex flex-wrap justify-end gap-3 border-t border-surface-200 px-4 py-2 dark:border-surface-700"
             >
+              <NuxtLink
+                v-if="validId(entry.organizationId) && validId(entry.identifiers.tournamentId)"
+                :to="{ path: `/teams/${teamSlug}/tournaments/${entry.identifiers.tournamentId}/fees`, query: { orgId: String(entry.organizationId) } }"
+                class="text-xs font-medium text-primary-600 hover:underline"
+              >{{ $t('tournament.fees.title') }}</NuxtLink>
+              <NuxtLink
+                v-if="validId(entry.organizationId) && validId(entry.identifiers.tournamentId)"
+                :to="{ path: `/teams/${teamSlug}/tournaments/${entry.identifiers.tournamentId}/submissions`, query: { orgId: String(entry.organizationId) } }"
+                class="text-xs font-medium text-primary-600 hover:underline"
+              >{{ $t('tournament.submission.title') }}</NuxtLink>
+              <button
+                v-if="entryContext(entry)"
+                type="button"
+                :disabled="fixtures[entryKey(entry)]?.loading"
+                class="text-xs font-medium text-primary-600 hover:underline disabled:opacity-50"
+                @click="loadFixtures(entry)"
+              >{{ $t('tournament.roster.select_match') }}</button>
               <NuxtLink
                 :to="`/teams/${teamSlug}/tournaments/${entry.identifiers.tournamentId}/communication`"
                 class="inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:underline"
@@ -183,6 +232,19 @@ onMounted(() => load())
                 <i class="pi pi-comments" aria-hidden="true" />
                 {{ $t('tournament.communication.participant.open_link') }}
               </NuxtLink>
+            </div>
+            <div v-if="fixtures[entryKey(entry)]?.days" class="border-t border-surface-200 px-4 py-2">
+              <p v-if="ownFixtures(fixtures[entryKey(entry)]!.days!, entry.identifiers?.participantId).length === 0" class="text-xs text-surface-500">
+                {{ $t('tournament.roster.empty_match') }}
+              </p>
+              <ul v-else class="space-y-2">
+                <li v-for="fixture in ownFixtures(fixtures[entryKey(entry)]!.days!, entry.identifiers?.participantId)" :key="fixture.id">
+                  <NuxtLink
+                    :to="{ path: `/teams/${teamSlug}/tournaments/${entry.identifiers?.tournamentId}/roster`, query: { matchId: String(fixture.id) } }"
+                    class="text-xs font-medium text-primary-600 hover:underline"
+                  >{{ matchdayName(fixture.day) }} · {{ $t('tournament.roster.title') }} #{{ fixture.id }}<template v-if="fixture.info?.scheduledDatetime"> · {{ formatDateTime(fixture.info.scheduledDatetime) }}</template><template v-if="fixture.info?.venue"> · {{ fixture.info.venue }}</template></NuxtLink>
+                </li>
+              </ul>
             </div>
           </div>
         </div>

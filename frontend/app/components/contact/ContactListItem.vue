@@ -37,7 +37,8 @@ const emit = defineEmits<{
     </div>
     <div class="flex shrink-0 items-center gap-1">
       <Button
-        v-tooltip.top="'DMを開く'"
+        v-tooltip.top="$t('contact_pages.list.open_dm')"
+        :aria-label="$t('contact_pages.list.open_dm')"
         icon="pi pi-comments"
         size="small"
         text

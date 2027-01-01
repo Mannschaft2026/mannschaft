@@ -11,6 +11,7 @@
  * - 409 → 最新版を再取得して衝突解決
  * - status=EXPORTED は編集禁止表示（コピー機能は Phase 3）
  */
+import { createLatestGuard } from '~/utils/latestRequest'
 import type {
   DisclosureFormDraft,
   DisclosureFormTemplate,
@@ -28,8 +29,9 @@ const organizationId = computed<string>(() => {
 })
 const draftId = computed<number>(() => Number(route.params.id))
 
-const { numericOrgId, resolve: resolveOrgId } = useDisclosureOrgScope(organizationId)
-// 解決前は 0（load / 操作側で numericOrgId が null のときは API を呼ばない）
+// 管理者・副管理者と確定するまで、disclosure の API を呼ばない（CMP-261226-1810）
+const { accessState, accessError, numericOrgId, loadAccess, captureAccess } = useDisclosureAccess(organizationId)
+// 確定前は 0（load は allowed のときだけ API を呼び、操作の部品も allowed のときだけ出す）
 const api = computed(() => useDisclosureApi(numericOrgId.value ?? 0))
 
 const draft = ref<DisclosureFormDraft | null>(null)
@@ -38,24 +40,39 @@ const loading = ref(false)
 const saving = ref(false)
 const invalidDateFields = reactive(new Set<string>())
 
-/** ドラフト + テンプレートを並行取得。 */
+const loadGuard = createLatestGuard()
+
+/** ドラフトを取得し、続けてその様式を取得する。 */
 async function load() {
-  if (!organizationId.value || !Number.isFinite(draftId.value)) return
+  if (accessState.value !== 'allowed' || !Number.isFinite(draftId.value)) return
+  const isLatest = loadGuard.next()
   loading.value = true
   try {
-    if ((await resolveOrgId()) === null) throw new Error('organizationId unresolved')
     const fetched = await api.value.getDraft(draftId.value)
+    if (!isLatest()) return
     invalidDateFields.clear()
     draft.value = fetched
-    template.value = await api.value.getTemplate(fetched.templateId)
+    const fetchedTemplate = await api.value.getTemplate(fetched.templateId)
+    if (isLatest()) template.value = fetchedTemplate
   } catch {
-    showError(t('disclosure.errors.loadFailed'))
+    if (isLatest()) showError(t('disclosure.errors.loadFailed'))
   } finally {
-    loading.value = false
+    if (isLatest()) loading.value = false
   }
 }
 
-onMounted(load)
+// 権限を失った・組織や利用者が替わったら、読み込み済みの内容と応答待ちをその場で捨てる
+watch(accessState, (state) => {
+  loadGuard.next()
+  invalidDateFields.clear()
+  draft.value = null
+  template.value = null
+  loading.value = false
+  saving.value = false
+  if (state === 'allowed') void load()
+}, { flush: 'sync' })
+
+onMounted(loadAccess)
 
 const isLocked = computed(() => draft.value?.status === 'EXPORTED')
 
@@ -81,6 +98,7 @@ function setDateInvalid(fieldId: string, invalid: boolean) {
 
 async function save() {
   if (!draft.value || isLocked.value || invalidDateFields.size > 0) return
+  const isCurrent = captureAccess()
   saving.value = true
   try {
     const updated = await api.value.updateDraft(draftId.value, {
@@ -90,9 +108,11 @@ async function save() {
       formData: draft.value.formData,
       version: draft.value.version,
     })
+    if (!isCurrent()) return
     draft.value = updated
     showSuccess(t('disclosure.saved'))
   } catch (err) {
+    if (!isCurrent()) return
     const status = (err as { response?: { status?: number } })?.response?.status
     if (status === 409) {
       showError(t('disclosure.errors.versionConflict'))
@@ -102,7 +122,7 @@ async function save() {
       showError(t('disclosure.errors.saveFailed'))
     }
   } finally {
-    saving.value = false
+    if (isCurrent()) saving.value = false
   }
 }
 
@@ -122,6 +142,7 @@ function onAutoFillRefreshed(refreshed: DisclosureFormDraft) {
   <div class="space-y-4 p-4 md:p-6">
     <header class="flex flex-wrap items-center justify-between gap-3">
       <Button
+        v-if="accessState !== 'denied'"
         icon="pi pi-arrow-left"
         :label="t('disclosure.back')"
         severity="secondary"
@@ -133,6 +154,7 @@ function onAutoFillRefreshed(refreshed: DisclosureFormDraft) {
           :organization-id="numericOrgId ?? 0"
           :draft-id="draft.id"
           :disabled="saving"
+          :capture-access="captureAccess"
           @exported="load"
         />
         <Button
@@ -147,8 +169,25 @@ function onAutoFillRefreshed(refreshed: DisclosureFormDraft) {
       </div>
     </header>
 
+    <PageLoading
+      v-if="accessState === 'loading'"
+      size="40px"
+      data-testid="disclosure-access-loading"
+    />
+    <DashboardErrorState
+      v-else-if="accessState === 'error'"
+      :error="accessError ?? undefined"
+      testid="disclosure-access-error"
+      @retry="loadAccess"
+    />
+    <DashboardErrorState
+      v-else-if="accessState === 'denied'"
+      kind="forbidden"
+      testid="disclosure-access-denied"
+    />
+
     <div
-      v-if="loading"
+      v-else-if="loading"
       class="rounded-md border border-surface-200 p-8 text-center text-sm text-surface-500 dark:border-surface-700"
     >
       {{ t('disclosure.loading') }}

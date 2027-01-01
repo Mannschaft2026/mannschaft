@@ -24,13 +24,13 @@ public class DailyRollCallBatchWriter {
     private final DailyAttendanceRecordRepository records;
     private final EntityManager entityManager;
 
-    public List<Long> save(Long teamId, LocalDate date, List<DailyRollCallEntry> entries, Long operator) {
+    public List<Long> save(Long teamId, LocalDate date, List<DailyRollCallEntry> entries, Long operator,
+                           List<RollCallRow> rows) {
         if (entries.isEmpty()) {
             return List.of();
         }
         var studentIds = entries.stream().map(DailyRollCallEntry::getStudentUserId).toList();
-        var existing = records.findRollCallRowsByTeamIdAndAttendanceDateAndStudentUserIdIn(teamId, date, studentIds)
-                .stream().collect(Collectors.toMap(RollCallRow::getStudentUserId, Function.identity()));
+        var existing = rows.stream().collect(Collectors.toMap(RollCallRow::getStudentUserId, Function.identity()));
         var ids = existing.values().stream().collect(Collectors.toMap(RollCallRow::getStudentUserId, RollCallRow::getId));
         List<DailyRollCallEntry> fresh = new ArrayList<>();
         List<DailyRollCallEntry> changed = new ArrayList<>();

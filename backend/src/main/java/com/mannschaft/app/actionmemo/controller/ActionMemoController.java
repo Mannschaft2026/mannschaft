@@ -24,6 +24,7 @@ import com.mannschaft.app.actionmemo.service.ActionMemoPublishingService;
 import com.mannschaft.app.actionmemo.service.ActionMemoScopeService;
 import com.mannschaft.app.actionmemo.service.ActionMemoService;
 import com.mannschaft.app.actionmemo.service.ActionMemoTagService;
+import com.mannschaft.app.actionmemo.service.ActionMemoTodoWriteService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.security.AuthorizedInService;
@@ -73,6 +74,7 @@ import java.util.List;
 public class ActionMemoController {
 
     private final ActionMemoService actionMemoService;
+    private final ActionMemoTodoWriteService todoWriteService;
     private final ActionMemoPublishingService actionMemoPublishingService;
     private final ActionMemoScopeService actionMemoScopeService;
     private final ActionMemoPostTargetService actionMemoPostTargetService;
@@ -88,7 +90,7 @@ public class ActionMemoController {
      * 付随して指定される他ドメイン ID はすべて所属・所有を検証する:
      * {@code tag_ids} は {@code ActionMemoService#validateAndFetchTags}
      * （ActionMemoService.java:619）、{@code related_todo_id} は
-     * {@code ActionMemoService#validateTodoScope}（ActionMemoService.java:534）、
+     * {@code ActionMemoService#requireTodoAccess}（ActionMemoService.java:534）、
      * {@code organization_id} は所属検証（ActionMemoService.java:149）。</p>
      */
     @PostMapping
@@ -97,7 +99,7 @@ public class ActionMemoController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "作成成功")
     public ResponseEntity<ApiResponse<ActionMemoResponse>> createMemo(
             @Valid @RequestBody CreateActionMemoRequest request) {
-        ActionMemoResponse response = actionMemoService.createMemo(request, SecurityUtils.getCurrentUserId());
+        ActionMemoResponse response = todoWriteService.createMemo(request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -159,7 +161,7 @@ public class ActionMemoController {
     public ResponseEntity<ApiResponse<ActionMemoResponse>> updateMemo(
             @PathVariable Long id,
             @Valid @RequestBody UpdateActionMemoRequest request) {
-        ActionMemoResponse response = actionMemoService.updateMemo(id, request, SecurityUtils.getCurrentUserId());
+        ActionMemoResponse response = todoWriteService.updateMemo(id, request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -185,7 +187,7 @@ public class ActionMemoController {
      * <p><b>認可根拠（{@link AuthorizedInService}）</b>: メモ側とTODO側の二段で認可する。
      * {@code ActionMemoService#linkTodo}（ActionMemoService.java:487）が
      * {@code findOwnMemoOrThrow}（ActionMemoService.java:508）でメモの所有者一致を要求し、
-     * 続く {@code validateTodoScope}（ActionMemoService.java:534）が TODO 側のスコープを
+     * 続く {@code requireTodoAccess}（ActionMemoService.java:534）が TODO 側のスコープを
      * entity 由来で検証する（PERSONAL は本人所有のみ・TEAM は所属チームのみ）。
      * いずれの違反も 404 で秘匿する。</p>
      */
@@ -425,10 +427,10 @@ public class ActionMemoController {
      * <p>認可: 呼び出し者がメモの postedTeamId チームの ADMIN または DEPUTY_ADMIN であること。</p>
      *
      * <p><b>認可根拠（{@link AuthorizedInService}）</b>: entity 由来のスコープで管理者権限を要求する。
-     * {@code ActionMemoAdminService#revertTodoCompletion}（ActionMemoAdminService.java:76）は
+     * {@code ActionMemoAdminService#revertTodoCompletion} は
      * メモを取得したうえで <b>メモ entity の {@code postedTeamId}</b> を認可のスコープとして用い、
-     * 呼び出し者が当該チームの ADMIN / DEPUTY_ADMIN であることを要求する
-     * （ActionMemoAdminService.java:81-83）。この判定は {@code completesTodo} 等の
+     * 呼び出し者が当該チームの ADMIN / DEPUTY_ADMIN であることを要求する。
+     * この判定は {@code completesTodo} 等の
      * 業務状態の検証より前に行うため、権限のない呼び出し者にメモの状態は開示されない。
      * スコープをリクエストから受け取らないため
      * 投稿先チームの偽装はできない。権限のない呼び出しは 403。</p>

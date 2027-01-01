@@ -1,5 +1,7 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.todo.policy.TodoAction;
+import com.mannschaft.app.todo.security.TodoEntry;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.schedule.EventType;
 import com.mannschaft.app.schedule.MinViewRole;
@@ -54,9 +56,8 @@ public class TodoScheduleLinkService {
     public void linkScheduleToTodo(Long scheduleId, Long todoId,
                                    TodoScopeType scopeType, Long scopeId,
                                    Long parentId, Long currentUserId) {
-        // 認可根治（Wave5 todo硬化B）: 対象TODOの scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
-        // 既存のスケジュール↔TODO スコープ整合性チェックはこの後段で維持する。
-        todoAccessGuard.verifyScopeAndMembership(todoId, scopeType, scopeId, currentUserId);
+        // 内容を直す操作（EDIT）。スケジュール↔TODO のスコープ整合性は後段で TODO の実際のスコープと比べる。
+        todoAccessGuard.authorize(TodoAction.EDIT, todoId, TodoEntry.of(scopeType, scopeId), currentUserId);
 
         // スケジュールを取得
         ScheduleEntity schedule = scheduleRepository.findById(scheduleId)
@@ -84,11 +85,18 @@ public class TodoScheduleLinkService {
             throw new BusinessException(TodoErrorCode.TODO_ALREADY_LINKED);
         }
 
+        // 親の付け替え（作成と同じ照合。既にその親の子なら何もしない）
+        Integer newDepth = parentId == null || parentId.equals(todo.getParentId())
+                ? null : todoAccessGuard.requireParentFor(todo, parentId);
+
         // TODO側更新（双方向: linked_schedule_id設定、必要なら親TODO変更）
         TodoEntity.TodoEntityBuilder todoBuilder = todo.toBuilder()
                 .linkedScheduleId(scheduleId);
-        if (parentId != null) {
-            todoBuilder.parentId(parentId);
+        if (newDepth != null) {
+            todoBuilder.parentId(parentId).depth(newDepth);
+            // 子ごと動くので、子の階層も揃える（階層の上限により、親を付けられる TODO の子孫は子だけ）
+            todoRepository.findByParentIdAndDeletedAtIsNullOrderByIdAsc(todoId).forEach(child ->
+                    todoRepository.save(child.toBuilder().depth(newDepth + 1).build()));
         }
         todoRepository.save(todoBuilder.build());
 
@@ -166,8 +174,7 @@ public class TodoScheduleLinkService {
      */
     public void unlinkScheduleFromTodo(Long todoId, TodoScopeType scopeType, Long scopeId,
                                        Long currentUserId) {
-        // 認可根治（Wave5 todo硬化B）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
-        todoAccessGuard.verifyScopeAndMembership(todoId, scopeType, scopeId, currentUserId);
+        todoAccessGuard.authorize(TodoAction.EDIT, todoId, TodoEntry.of(scopeType, scopeId), currentUserId);
 
         TodoEntity todo = todoRepository.findByIdAndDeletedAtIsNull(todoId)
                 .orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));

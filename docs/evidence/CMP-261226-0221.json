@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-0221",
+  "scope": "app",
+  "implementation": {
+    "pr": 6492,
+    "sha": "fc3686985cb4bd3dbedaaba66aa82818ac6c11bb"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "閲覧できない利用者がメンバー紹介を ID で操作したとき（GET・PUT・DELETE・本人編集・写真の取得と登録）、実在 ID でも存在しない ID と同じ応答（status・code・message。404 MEMBER_003）を返し、何も書き換えない",
+      "tests": [
+        {
+          "name": "MemberScopeContractIT 非所属者と他チーム管理者は全操作で不在IDと区別できない・在籍していない本人の紹介も不在IDと区別できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/member/MemberScopeContractIT.java"
+        },
+        {
+          "name": "OrgMemberProfileViewContractIT 組織の紹介は閲覧できなければ不在IDと区別できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/member/OrgMemberProfileViewContractIT.java"
+        },
+        {
+          "name": "実機 「所属外への応答（実在 ID と不在 ID 99999）」メンバー紹介 FC・組織",
+          "evidence": "docs/evidence/CMP-261226-0124/real.md"
+        },
+        {
+          "name": "アリシゼーション 「0124・0221 の範囲」",
+          "evidence": "docs/evidence/CMP-261226-0124/exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "閲覧できる利用者への応答は変えない（会員は詳細を読め、正当な管理者は更新・削除できる。閲覧できるが編集できない会員の更新・削除は不在と同じ 404）",
+      "tests": [
+        {
+          "name": "MemberScopeContractIT 閲覧できるが編集できない会員は詳細200で更新と削除は不在IDと同じ応答",
+          "evidence": "backend/src/test/java/com/mannschaft/app/member/MemberScopeContractIT.java"
+        },
+        {
+          "name": "実機 「所属者の紹介」「所属者の成功系と権限不足」",
+          "evidence": "docs/evidence/CMP-261226-0124/real.md"
+        },
+        {
+          "name": "アリシゼーション 「0124・0221 の範囲」",
+          "evidence": "docs/evidence/CMP-261226-0124/exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51968968487
+    },
+    {
+      "runId": 51968968464
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0221/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0124/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0124/exploratory.md"
+    }
+  },
+  "regressions": [],
+  "note": "夜間認可巡回の例外台帳の追補は #6549（マージ済み）。実機・探索の記録は 0124 と共通で docs/evidence/CMP-261226-0124/ に置く"
+}

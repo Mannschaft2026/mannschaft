@@ -143,3 +143,43 @@ describe('MemberPermissionSetupDialog の表示版（S8）', () => {
     expect((puts()[0]![1] as FakeRequest).query).toEqual({ scopeType: 'TEAM', scopeId: 11 })
   })
 })
+
+/**
+ * 陣 A4-7 T12（CMP-261217-2355）: 注記は開放中だけ「料金」に触れる従来の文言（scopeGuide.setup.note）を出し、
+ * 閉鎖中・未取得・取得失敗（と BE の表示版が CLOSED のとき）は範囲外の語を含まない閉鎖用の文言にする。
+ */
+describe('MemberPermissionSetupDialog の注記（範囲外の語）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    sessionStorage.clear()
+    server.saved = []
+    server.rejectOnce = null
+    install()
+  })
+
+  const noteText = (w: Awaited<ReturnType<typeof mountDialog>>) => w.get('[data-testid="member-permission-setup-note"]').text()
+
+  it('開放中（公開フラグが open・表示版 OPEN）は従来の注記を出す', async () => {
+    server.view = 'OPEN'
+    useFeatureFlagStore().closureState = 'open'
+    const wrapper = await mountDialog()
+    expect(noteText(wrapper)).toContain('scopeGuide.setup.note')
+    expect(noteText(wrapper)).not.toContain('scopeGuide.setup.note_closed')
+  })
+
+  it.each(['closed', 'unknown'] as const)('公開フラグが %s なら閉鎖用の注記を出す', async (state) => {
+    server.view = 'CLOSED'
+    useFeatureFlagStore().closureState = state
+    boundary.getAnonymousFlags.mockRejectedValue(new Error('network'))
+    const wrapper = await mountDialog()
+    expect(noteText(wrapper)).toContain('scopeGuide.setup.note_closed')
+  })
+
+  it('公開フラグが open でも、BE の表示版が CLOSED なら閉鎖用の注記を出す', async () => {
+    server.view = 'CLOSED'
+    useFeatureFlagStore().closureState = 'open'
+    boundary.getAnonymousFlags.mockRejectedValue(new Error('network'))
+    const wrapper = await mountDialog()
+    expect(noteText(wrapper)).toContain('scopeGuide.setup.note_closed')
+  })
+})

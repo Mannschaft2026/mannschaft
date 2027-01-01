@@ -104,20 +104,17 @@ public class AnnouncementBroadcastService {
         // 抑止する印を載せる。push はこのあと同一トランザクションで1件に一本化して enqueue する（F01.2.1 §8.5.3）。
         boolean narrowedOrgAudience = "ORGANIZATION".equals(req.getScopeType())
                 && audience.mode() != ResolvedBroadcastAudience.Mode.ALL;
-        Long contentId = narrowedOrgAudience
-                ? adapter.createContent(
-                        req.getContent(),
-                        req.getScopeType(),
-                        req.getScopeId(),
-                        req.getTargetRole(),
-                        req.getCallerUserId(),
-                        true)
-                : adapter.createContent(
-                        req.getContent(),
-                        req.getScopeType(),
-                        req.getScopeId(),
-                        req.getTargetRole(),   // visibility は target_role をそのまま使用（設計書§7）
-                        req.getCallerUserId());
+        Long contentId;
+        if (sourceType == AnnouncementSourceType.TODO) {
+            contentId = adapter.createContentWithMutationScope(req.getContent(), req.getScopeType(), req.getScopeId(),
+                    req.getTargetRole(), req.getCallerUserId(), narrowedOrgAudience, req.getTodoMutationScope());
+        } else {
+            contentId = narrowedOrgAudience
+                    ? adapter.createContent(req.getContent(), req.getScopeType(), req.getScopeId(),
+                            req.getTargetRole(), req.getCallerUserId(), true)
+                    : adapter.createContent(req.getContent(), req.getScopeType(), req.getScopeId(),
+                            req.getTargetRole(), req.getCallerUserId());
+        }
 
         String contentUrl = adapter.buildContentUrl(
                 req.getScopeType(), req.getScopeId(), contentId);

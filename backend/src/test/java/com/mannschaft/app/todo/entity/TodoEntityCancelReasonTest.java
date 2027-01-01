@@ -152,6 +152,23 @@ class TodoEntityCancelReasonTest {
         assertThat(todo.getStatus()).isEqualTo(status);
     }
 
+    @Test
+    @DisplayName("システム取消でラベルは外れ、再開後も外れたまま（取消前のラベルが OPEN に残って食い違わない・CMP-261227-0056 AC-16）")
+    void システム取消と再開_ラベルは外れる() {
+        TodoEntity archived = todo(TodoStatus.IN_PROGRESS, null).toBuilder().statusLabelId(3L).build();
+        archived.cancelBySystem(TodoCancelReason.SHIFT_ARCHIVED);
+        assertThat(archived.getStatusLabelId()).as("取り消し済みに独自ラベルを残さない").isNull();
+        archived.reopenAfterShiftUnarchived();
+        assertThat(archived.getStatus()).isEqualTo(TodoStatus.OPEN);
+        assertThat(archived.getStatusLabelId()).isNull();
+
+        TodoEntity unassigned = todo(TodoStatus.IN_PROGRESS, null).toBuilder().statusLabelId(3L).build();
+        unassigned.cancelBySystem(TodoCancelReason.SHIFT_UNASSIGNED);
+        unassigned.reopenAfterReassigned();
+        assertThat(unassigned.getStatus()).isEqualTo(TodoStatus.OPEN);
+        assertThat(unassigned.getStatusLabelId()).isNull();
+    }
+
     private static TodoEntity todo(TodoStatus status, TodoCancelReason reason) {
         return TodoEntity.builder()
                 .scopeType(TodoScopeType.PERSONAL)

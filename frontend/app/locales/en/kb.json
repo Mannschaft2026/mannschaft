@@ -19,10 +19,6 @@
       "search_placeholder": "Search pages...",
       "filter_open": "Filters ▲",
       "filter_closed": "Filters ▼",
-      "author": "Author",
-      "author_placeholder": "Filter by username",
-      "period_from": "Period from",
-      "period_to": "Period to",
       "clear_filter": "Clear filters",
       "tab_tree": "Page tree",
       "tab_recent": "Recent",
@@ -44,7 +40,9 @@
       "custom_notice": "Custom access control is not available yet. While selected, the same restrictions as “Admins only” apply.",
       "parent": "Parent page",
       "body": "Body",
-      "body_placeholder": "Enter the page content..."
+      "body_placeholder": "Enter the page content...",
+      "move_failed": "Your changes were saved, but moving the page failed",
+      "version_conflict": "Someone else has updated this page. Close this dialog, check the latest content, then edit it again"
     },
     "detail": {
       "publish": "Publish",
@@ -72,7 +70,10 @@
       "no_body": "No content yet",
       "history_heading": "Revision history",
       "restore": "Restore",
-      "no_history": "No history"
+      "no_history": "No history",
+      "current_version": "Current version",
+      "delete_confirm_title": "Delete page",
+      "delete_confirm_message": "Delete this page? All of its child pages will be deleted too."
     }
   }
 }

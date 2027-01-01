@@ -14,7 +14,7 @@
  * 対象シナリオ（組織・チームの両方、デスクトップ幅1280・モバイル幅390の両方）:
  *  1. SUPPORTER: 「フォロー解除」が出る／「退出」は出ない → 解除→成功→「サポーターになる」へ切替→リロードでも未フォロー
  *  2. MEMBER: 退出が出る・フォロー系は出ない
- *  3. ADMIN: 退出もフォロー系も出ない
+ *  3. ADMIN: 退出は出る（CMP-261004-1940・2026-12-28 マスター御裁可③で「出ない」から反転）・フォロー系は出ない
  *  4. 未所属: 「サポーターになる」が出る、退出は出ない
  *  5. PENDING（手動承認）: 「申請中」+「取消」→取消で消える
  *  6. 他組織: 組織Aの応援者で組織Bのページを開くと未所属表示（混線しない）。A→B遷移も確認
@@ -217,12 +217,13 @@ test('MEMBER-ORG-DESK: 会員は退出導線のみ、フォロー系ボタンは
   await page.context().close()
 })
 
-test('ADMIN-ORG-DESK: 管理者は退出・フォロー系いずれも出ない（従来どおり）', async ({ browser }) => {
+// CMP-261004-1940（2026-12-28 マスター御裁可③）: 仕様どおり ADMIN にも退出の導線を出す。最後の ADMIN の退会は BE が 409 ROLE_004 で断る。
+test('ADMIN-ORG-DESK: 管理者には退出が出て、フォロー系は出ない', async ({ browser }) => {
   test.setTimeout(240_000)
   const page = await openAs(browser, ADMIN)
   await openScope(page, `/organizations/${ORG_SLUG}`)
 
-  await expect(page.getByTestId('org-leave-button')).toHaveCount(0)
+  await expect(page.getByTestId('org-leave-button')).toBeVisible({ timeout: 60_000 })
   await expect(page.getByTestId('follow-unfollow-button')).toHaveCount(0)
   await expect(page.getByTestId('follow-apply-button')).toHaveCount(0)
   await page.context().close()

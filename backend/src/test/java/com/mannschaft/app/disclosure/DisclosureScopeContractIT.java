@@ -54,7 +54,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * （R2StorageService を {@code @MockitoBean} 化済み）に重ねる。</p>
  *
  * <p><b>3象限</b>: 非メンバー（outsider）/ 越境（orgB の ADMIN が orgA の draftId/exportId/templateId に
- * orgB の URL からアクセス、BOLA）/ 正当 ADMIN（adminA）。閲覧系は checkMembership、
+ * orgB の URL からアクセス、BOLA）/ 正当 ADMIN（adminA）。閲覧系は在籍する管理者・副管理者（CMP-261226-1810）、
  * 作成/更新/削除/自動引用更新/出力/期限延長/回覧開始は checkAdminOrAbove を期待する。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
@@ -133,7 +133,7 @@ class DisclosureScopeContractIT extends AbstractDisclosureIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 1. GET /organizations/{id}/disclosure-drafts（一覧: checkMembership）
+    // 1. GET /organizations/{id}/disclosure-drafts（一覧: 在籍する管理者・副管理者）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -166,7 +166,7 @@ class DisclosureScopeContractIT extends AbstractDisclosureIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 2. GET /organizations/{id}/disclosure-drafts/{draftId}（詳細: checkMembership + BOLA）
+    // 2. GET /organizations/{id}/disclosure-drafts/{draftId}（詳細: 在籍する管理者・副管理者 + BOLA）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -388,7 +388,7 @@ class DisclosureScopeContractIT extends AbstractDisclosureIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 8. GET /organizations/{id}/disclosure-exports（一覧: checkMembership）
+    // 8. GET /organizations/{id}/disclosure-exports（一覧: 在籍する管理者・副管理者）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -404,9 +404,12 @@ class DisclosureScopeContractIT extends AbstractDisclosureIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当メンバーは200")
-        void 正当メンバーは200() throws Exception {
+        @DisplayName("在籍する一般会員は403、正当ADMINは200（CMP-261226-1810）")
+        void 一般会員は403で正当ADMINは200() throws Exception {
             setAuth(memberAId);
+            mockMvc.perform(get("/api/v1/organizations/{id}/disclosure-exports", orgAId))
+                    .andExpect(status().isForbidden());
+            setAuth(adminAId);
             mockMvc.perform(get("/api/v1/organizations/{id}/disclosure-exports", orgAId))
                     .andExpect(status().isOk());
         }
@@ -509,7 +512,7 @@ class DisclosureScopeContractIT extends AbstractDisclosureIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 11. GET /disclosure-templates（様式一覧: checkMembership）
+    // 11. GET /disclosure-templates（様式一覧: 在籍する管理者・副管理者）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -526,9 +529,13 @@ class DisclosureScopeContractIT extends AbstractDisclosureIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当メンバーは200")
-        void 正当メンバーは200() throws Exception {
+        @DisplayName("在籍する一般会員は403、正当ADMINは200（CMP-261226-1810）")
+        void 一般会員は403で正当ADMINは200() throws Exception {
             setAuth(memberAId);
+            mockMvc.perform(get("/api/v1/disclosure-templates")
+                            .param("organizationId", orgAId.toString()))
+                    .andExpect(status().isForbidden());
+            setAuth(adminAId);
             mockMvc.perform(get("/api/v1/disclosure-templates")
                             .param("organizationId", orgAId.toString()))
                     .andExpect(status().isOk());
@@ -536,7 +543,7 @@ class DisclosureScopeContractIT extends AbstractDisclosureIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 12. GET /disclosure-templates/{id}（様式詳細: checkMembership + BOLA）
+    // 12. GET /disclosure-templates/{id}（様式詳細: 在籍する管理者・副管理者 + BOLA）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -562,9 +569,13 @@ class DisclosureScopeContractIT extends AbstractDisclosureIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当メンバーは200")
-        void 正当メンバーは200() throws Exception {
+        @DisplayName("在籍する一般会員は403、正当ADMINは200（CMP-261226-1810）")
+        void 一般会員は403で正当ADMINは200() throws Exception {
             setAuth(memberAId);
+            mockMvc.perform(get("/api/v1/disclosure-templates/{id}", customTemplateAId)
+                            .param("organizationId", orgAId.toString()))
+                    .andExpect(status().isForbidden());
+            setAuth(adminAId);
             mockMvc.perform(get("/api/v1/disclosure-templates/{id}", customTemplateAId)
                             .param("organizationId", orgAId.toString()))
                     .andExpect(status().isOk());

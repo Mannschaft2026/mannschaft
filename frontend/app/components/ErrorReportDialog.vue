@@ -68,7 +68,7 @@ watch(
         >
           <div class="flex items-center gap-2">
             <i class="pi pi-shield text-primary" />
-            <span class="text-sm font-semibold">エラー報告</span>
+            <span class="text-sm font-semibold">{{ $t('personal_pages.error_report.title') }}</span>
           </div>
           <div class="flex items-center gap-0.5">
             <Button icon="pi pi-minus" text rounded size="small" @click="minimize" />
@@ -82,12 +82,12 @@ watch(
           <div class="flex items-center gap-2 text-sm">
             <template v-if="state.submitting && !state.submitted">
               <i class="pi pi-spin pi-spinner text-surface-400" />
-              <span class="text-surface-500">開発者に送信中...</span>
+              <span class="text-surface-500">{{ $t('personal_pages.error_report.sending') }}</span>
             </template>
             <template v-else>
               <i class="pi pi-check-circle text-green-500" />
               <span class="text-surface-600 dark:text-surface-300"
-                >開発者にエラーを報告しました</span
+                >{{ $t('personal_pages.error_report.sent') }}</span
               >
             </template>
           </div>
@@ -109,13 +109,13 @@ watch(
           <template v-if="!commentSent">
             <Textarea
               v-model="comment"
-              placeholder="何をしていたか教えてください（任意）"
+              :placeholder="$t('personal_pages.error_report.comment_placeholder')"
               :rows="3"
               class="w-full text-sm"
               :disabled="commentSubmitting"
             />
             <Button
-              label="追加情報を送る"
+              :label="$t('personal_pages.error_report.send')"
               icon="pi pi-send"
               size="small"
               class="w-full"
@@ -129,7 +129,7 @@ watch(
             class="flex items-center gap-2 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700 dark:bg-green-900/20 dark:text-green-400"
           >
             <i class="pi pi-heart" />
-            <span>ご協力ありがとうございます！</span>
+            <span>{{ $t('personal_pages.error_report.thanks') }}</span>
           </div>
         </div>
       </div>

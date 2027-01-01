@@ -20,6 +20,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.data.domain.Slice;
+import org.springframework.data.domain.Pageable;
+import java.util.Collection;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -57,6 +60,12 @@ public class CorkboardService {
         List<CorkboardEntity> boards = corkboardRepository
                 .findByOwnerIdAndScopeTypeOrderByCreatedAtDesc(userId, "PERSONAL");
         return corkboardMapper.toBoardResponseList(boards);
+    }
+
+    /** 認可済みチームのボードを順序固定で取得する。 */
+    public Slice<CorkboardResponse> listAccessibleTeamBoards(Collection<Long> teamIds, Pageable pageable) {
+        return corkboardRepository.findByScopeTypeAndScopeIdInOrderByCreatedAtDescIdDesc("TEAM", teamIds, pageable)
+                .map(corkboardMapper::toBoardResponse);
     }
 
     /**

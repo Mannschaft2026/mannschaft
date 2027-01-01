@@ -56,6 +56,11 @@ class PerformanceStatsServiceAdditionalTest {
                         org.mockito.ArgumentMatchers.any()))
                 .thenAnswer(i -> accessControlService.isAdminOrAbove(i.getArgument(0), i.getArgument(1),
                         i.getArgument(2)));
+        // 集計の計算を見るテストなので、閲覧者は全員の成績を見られる管理者にする（閲覧範囲は PerformanceViewerScopeIT が固定）
+        org.mockito.Mockito.lenient().when(accessControlService.isAdminOrAbove(ACTOR_USER_ID, TEAM_ID, "TEAM"))
+                .thenReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.isRegularMemberOrAbove(ACTOR_USER_ID, TEAM_ID, "TEAM"))
+                .thenReturn(true);
     }
 
 

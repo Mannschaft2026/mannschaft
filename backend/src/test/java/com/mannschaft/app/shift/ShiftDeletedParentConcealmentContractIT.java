@@ -23,7 +23,6 @@ import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.repository.ShiftSwapRequestRepository;
 import com.mannschaft.app.shift.service.ShiftAutoAssignService;
 import com.mannschaft.app.shift.service.ShiftScheduleService;
-import com.mannschaft.app.shift.service.ShiftSlotService;
 import com.mannschaft.app.shift.service.ShiftSwapService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
@@ -91,7 +90,6 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
     @Autowired private ShiftSwapRequestRepository swaps;
     @Autowired private ShiftAssignmentRunRepository runs;
     @Autowired private ShiftScheduleService scheduleService;
-    @Autowired private ShiftSlotService slotService;
     @Autowired private ShiftSwapService swapService;
     @Autowired private ShiftAutoAssignService autoAssignService;
     @Autowired private FeatureFlagRepository flags;
@@ -187,6 +185,7 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
             users.deleteAllById(userIds);
             em.createNativeQuery("DELETE FROM team_org_memberships WHERE team_id IN (:ids)")
                     .setParameter("ids", teamIds).executeUpdate();
+            for (Long ownedTeam : teamIds) com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", ownedTeam);
             teams.deleteAllById(teamIds);
             organizations.deleteAllById(organizationIds);
             return null;
@@ -252,9 +251,9 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
         Map<String, String> before = snapshot();
         assertCode(() -> swapService.acceptSwapRequest(swapId, actors.get("ADMIN")), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         assertCode(() -> swapService.resolveSwapRequest(swapId,
-                new ResolveSwapRequestRequest("APPROVE", null), actors.get("ADMIN"), null), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+                new ResolveSwapRequestRequest("APPROVE", null), actors.get("ADMIN"), null, teamId, 0), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         assertCode(() -> swapService.resolveSwapRequest(swapId,
-                new ResolveSwapRequestRequest("REJECT", null), actors.get("ADMIN"), null), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+                new ResolveSwapRequestRequest("REJECT", null), actors.get("ADMIN"), null, teamId, 0), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         assertCode(() -> swapService.cancelSwapRequest(swapId, actors.get("ADMIN")), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         assertCode(() -> autoAssignService.confirmAutoAssign(scheduleId,
                 new ConfirmAutoAssignRequest(runId, List.of(Long.MAX_VALUE), 0)), ShiftErrorCode.ASSIGNMENT_RUN_NOT_FOUND);
@@ -283,7 +282,7 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
     }
 
     @Test
-    void 生存親の許可主体はSYSTEM_ADMIN単独を通さず所属不足403と一覧403を維持する() throws Exception {
+    void 生存親の許可主体はSYSTEM_ADMIN単独を通さず閲覧できない人を不在と同じ404にし本人の却下403と一覧403を維持する() throws Exception {
         Long slotId = slot(ShiftScheduleStatus.PUBLISHED, "[]");
         Long swapId = swap(slotId);
         for (String role : List.of("ADMIN", "DEPUTY_ADMIN")) {
@@ -300,21 +299,25 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
             assertParentSelectCount("shift_slots", 2);
             assertParentSelectCount("shift_schedules", 2);
         }
-        // CMP-261125-2114: user_roles にだけ ADMIN が残った（在籍の無い）利用者は管理できず、所属者として 403。
+        // CMP-261125-2114: user_roles にだけ ADMIN が残った（在籍の無い）利用者は管理できない。
+        // CMP-261224-1608（Q2 a）: 依頼を閲覧できないので、所属者向けの 403 ではなく不在の依頼と同じ 404。
         for (String operation : List.of("cancel", "REJECT")) {
-            callSwap("GHOST_ADMIN", operation, swapId).andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+            callSwap("GHOST_ADMIN", operation, swapId).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_005"));
         }
-        for (String role : List.of("MEMBER", "SUPPORTER")) {
-            callSwap(role, "REJECT", swapId).andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
-        }
+        // CMP-261224-1608（Q1 A′）: SUPPORTER は閲覧できないので 404。MEMBER は依頼者本人なので承認/却下は 403 のまま。
+        callSwap("SUPPORTER", "REJECT", swapId).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("SHIFT_005"));
+        callSwap("MEMBER", "REJECT", swapId).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         // CMP-261125-2114: チームロールを持たない SYSTEM_ADMIN は承認・却下も他人の取消も部外者と同じ 404（短絡しない）。
         for (String operation : List.of("REJECT", "APPROVE", "cancel", "accept")) {
             callSwap("SYSTEM_ADMIN", operation, swapId).andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value("SHIFT_005"));
         }
-        callSwap("GHOST_ADMIN", "accept", swapId).andExpect(status().isForbidden());
+        // CMP-261224-1608（Q3 是）: 承諾でも user_roles だけの元管理者は不在の依頼と同じ 404。
+        callSwap("GHOST_ADMIN", "accept", swapId).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("SHIFT_005"));
         for (Long requestedTeam : List.of(teamId, Long.MAX_VALUE)) {
             perform("OTHER_TEAM_ADMIN", get("/api/v1/shifts/swap-requests").param("teamId", requestedTeam.toString()))
                     .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("COMMON_002"));
@@ -409,9 +412,10 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
     private void deleteParent(Long slotId, String deletion) {
         Long scheduleId = inTx(() -> slots.findById(slotId).orElseThrow().getScheduleId());
         if (deletion.equals("SCHEDULE")) {
-            scheduleService.deleteSchedule(scheduleId, actors.get("ADMIN"));
+            scheduleService.deleteSchedule(scheduleId, actors.get("ADMIN"), teamId, 0L);
         } else if (deletion.equals("SLOT")) {
-            slotService.deleteSlot(slotId);
+            // 公開済みの親表に枠だけが論理削除された旧データを再現する。
+            assertThat(inTx(() -> slots.softDeleteById(slotId))).isOne();
         } else {
             inTx(() -> { schedules.findById(scheduleId).orElseThrow().softDelete(LocalDateTime.now()); return null; });
         }

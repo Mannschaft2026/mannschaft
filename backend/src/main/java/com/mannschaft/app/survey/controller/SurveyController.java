@@ -1,5 +1,6 @@
 package com.mannschaft.app.survey.controller;
 
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -124,6 +125,8 @@ public class SurveyController {
      *
      * <p>認可: 作成者または ADMIN+。パス変数のスコープと実体のスコープが一致しない場合は
      * 404（存在秘匿）。</p>
+     *
+     * <p>下書き（DRAFT）以外は 409（SURVEY_004）。公開後は匿名設定を含めて変更できない。</p>
      */
     @PatchMapping("/{surveyId}")
     @Operation(summary = "アンケート更新")
@@ -229,6 +232,7 @@ public class SurveyController {
      * <p>ADMIN+ / 作成者 / 結果閲覧者が利用可能。匿名アンケートの場合は回答者列を「匿名」と表示し、
      * 5名未満の場合は集計サマリのみ返す（匿名性保証）。</p>
      */
+    @SupportAccessDenied
     @GetMapping(value = "/{surveyId}/results/export", produces = "text/csv; charset=UTF-8")
     @Operation(summary = "アンケート結果 CSV エクスポート",
             description = "F05.4 §4.5 集計結果と全回答の生データを CSV で返す")

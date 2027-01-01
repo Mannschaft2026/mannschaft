@@ -1,5 +1,8 @@
 package com.mannschaft.app.school.service;
 
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.schedule.AttendanceStatus;
 import com.mannschaft.app.school.dto.PeriodAttendanceEntry;
@@ -51,6 +54,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class PeriodAttendanceService {
 
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
+
     private static final String SUBJECT_NAME_DEFAULT = "未登録";
     private static final Set<AttendanceStatus> PRESENT_STATUSES = Set.of(
             AttendanceStatus.ATTENDING, AttendanceStatus.PARTIAL);
@@ -74,7 +79,8 @@ public class PeriodAttendanceService {
      */
     @Transactional
     public PeriodAttendanceSummary submitPeriodAttendance(
-            Long teamId, Integer periodNumber, PeriodAttendanceRequest request, Long operatorUserId) {
+            Long teamId, Integer periodNumber, PeriodAttendanceRequest request, Long operatorUserId,
+            long expectedGeneration) {
 
         // 認可（P）と在籍確認は、トランザクションの外の PeriodAttendanceFacade が最初に済ませてから呼ばれる
         // （拒否時は行を作らず・移動検知も走らせない。時限 POST は upsert なので PATCH と同じ条件 P で拒否される）。
@@ -83,9 +89,17 @@ public class PeriodAttendanceService {
         int absentCount = 0;
         int alertCount = 0;
 
-        for (PeriodAttendanceEntry entry : request.getEntries()) {
+        // 初回かどうかは共通行の待機前に読み、既存の同時初回保存の409を維持する。
+        var entries = request.getEntries();
+        var existing = entries.stream().map(entry ->
+                periodAttendanceRecordRepository.findByTeamIdAndStudentUserIdAndAttendanceDateAndPeriodNumber(
+                        teamId, entry.getStudentUserId(), request.getAttendanceDate(), periodNumber)).toList();
+        scopeLifecycleLockService.lockAndCheckGeneration(
+                ScopeLifecycleKind.TEAM, teamId, expectedGeneration, CommonErrorCode.COMMON_002);
+        for (int index = 0; index < entries.size(); index++) {
+            PeriodAttendanceEntry entry = entries.get(index);
             PeriodAttendanceRecordEntity record = upsertRecord(
-                    teamId, periodNumber, request.getAttendanceDate(), entry, operatorUserId);
+                    teamId, periodNumber, request.getAttendanceDate(), entry, operatorUserId, existing.get(index));
 
             if (PRESENT_STATUSES.contains(record.getStatus())) {
                 presentCount++;
@@ -316,11 +330,7 @@ public class PeriodAttendanceService {
      */
     private PeriodAttendanceRecordEntity upsertRecord(
             Long teamId, Integer periodNumber, LocalDate attendanceDate,
-            PeriodAttendanceEntry entry, Long operatorUserId) {
-
-        Optional<PeriodAttendanceRecordEntity> existing =
-                periodAttendanceRecordRepository.findByTeamIdAndStudentUserIdAndAttendanceDateAndPeriodNumber(
-                        teamId, entry.getStudentUserId(), attendanceDate, periodNumber);
+            PeriodAttendanceEntry entry, Long operatorUserId, Optional<PeriodAttendanceRecordEntity> existing) {
 
         PeriodAttendanceRecordEntity record;
         if (existing.isPresent()) {

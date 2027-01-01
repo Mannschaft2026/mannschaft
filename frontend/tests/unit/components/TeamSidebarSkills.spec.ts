@@ -28,6 +28,7 @@ vi.setConfig({ testTimeout: 30000 })
 // 表示方針は既定の全表示。ここでは既存の機能ゲート・ロール・module境界を検証する。
 mockNuxtImport('useScopeFeatureVisibility', () => () => ({
   loading: ref(false),
+  ready: ref(true),
   error: ref(undefined),
   refresh: vi.fn(),
   isVisible: () => true,
@@ -38,6 +39,8 @@ vi.mock('~/composables/useRoleAccess', () => ({
   useRoleAccess: () => ({
     roleName,
     isScopeAdmin: computed(() => roleName.value === 'ADMIN'),
+    // クイック確認の資格（CMP-261020-1531。実体は BE の canManageConfirmable、旧 BE は isScopeAdmin か SEND_NOTIFICATION 付きの DEPUTY_ADMIN）
+    canManageConfirmable: computed(() => roleName.value === 'ADMIN'),
     // 実体の useRoleAccess と同じく、スコープの ADMIN・DEPUTY_ADMIN 割当（BE の scopeAdminOrDeputy の代用）
     canManageScope: computed(() => roleName.value === 'ADMIN' || roleName.value === 'DEPUTY_ADMIN'),
     can: vi.fn(() => false),

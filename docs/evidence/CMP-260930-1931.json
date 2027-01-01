@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260930-1931",
+  "scope": "app",
+  "implementation": { "pr": 4440, "sha": "9475123ad3b552c2321e47ddd682fb448f5852cc" },
+  "acceptanceCriteria": [
+    {
+      "id": "会員向けカタログ",
+      "description": "会員向けカタログが有効な改定価格を返し、Billing Center に到達できる。",
+      "tests": [
+        { "name": "PR-06a カタログと Billing Center", "evidence": "frontend/tests/e2e/real/price-revisions-real.spec.ts" },
+        { "name": "実装時の実機とロール横断", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4440" }
+      ]
+    },
+    {
+      "id": "契約の価格解決",
+      "description": "旧価格表を参照していた契約作成・価格解決・カタログが有効な新価格帯を使う。",
+      "tests": [
+        { "name": "旧 PLAN 価格の読み取り経路の実 MySQL 契約試験", "evidence": "backend/src/test/java/com/mannschaft/app/billing/BillingLegacyPlanPriceReadIT.java" },
+        { "name": "価格改定の境界と契約価格の解決", "evidence": "backend/src/test/java/com/mannschaft/app/billing/BillingLegacyPlanPromotionIT.java" }
+      ]
+    },
+    {
+      "id": "PR-06b",
+      "description": "実 Stripe テスト契約からプラン変更プレビューを開き、改定後の組織用価格帯を参照した Stripe の見積額を表示する。",
+      "tests": [
+        { "name": "通常判定の組織プラン変更プレビュー", "evidence": "frontend/tests/e2e/real/price-revisions-real.spec.ts" },
+        { "name": "実 Checkout、署名付き Webhook、画面と MySQL の照合", "evidence": "docs/evidence/CMP-260930-1931/pr-06b.md" }
+      ]
+    }
+  ],
+  "ci": [{ "runId": 49678644643 }, { "runId": 49678644583 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4440" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260930-1931/pr-06b.md" },
+    "exploratory": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4440" }
+  },
+  "regressions": []
+}

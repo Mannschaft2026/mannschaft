@@ -1,5 +1,7 @@
 package com.mannschaft.app.chat.service;
 
+import com.mannschaft.app.chat.ChatErrorCode;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.role.dto.InviteCardData;
 import com.mannschaft.app.role.service.MembershipInviteService;
 import lombok.RequiredArgsConstructor;
@@ -22,18 +24,30 @@ public class ChatInviteCardPreviewRefresher {
 
     private final ChatMessageService messageService;
     private final MembershipInviteService membershipInviteService;
+    private final ChatChannelWriteTransaction channelWriteTransaction;
 
     /**
      * チャンネルの最新メッセージが招待カードなら、招待先名入りのプレビューに確定する。
      */
-    public void refresh(Long channelId) {
+    public void refresh(ChatChannelMutationScope.Snapshot snapshot) {
+        Long channelId = snapshot.channelId();
         messageService.findLatestInviteCardPreviewTarget(channelId).ifPresent(target -> {
             InviteCardData data = membershipInviteService.resolveInviteCardData(target.tokenId(), target.senderId());
             if (data == null || data.scopeName() == null) {
                 return;
             }
-            messageService.applyInviteCardPreview(
-                    channelId, target.messageId(), data.scopeName() + " への招待を送りました");
+            try {
+                channelWriteTransaction.execute(snapshot, ChatErrorCode.CHANNEL_NOT_FOUND, () -> {
+                    messageService.applyInviteCardPreview(
+                            channelId, target.messageId(), data.scopeName() + " への招待を送りました");
+                    return null;
+                });
+            } catch (BusinessException failure) {
+                // 編集・削除は既に確定済み。後続の親削除でプレビューだけ不要になった場合は成功応答を維持する。
+                if (failure.getErrorCode() != ChatErrorCode.CHANNEL_NOT_FOUND) {
+                    throw failure;
+                }
+            }
         });
     }
 }

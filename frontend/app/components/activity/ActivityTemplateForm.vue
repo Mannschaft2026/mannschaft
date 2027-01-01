@@ -243,15 +243,16 @@ function onDialogVisible(v: boolean) {
     :visible="visible"
     modal
     style="width: 700px; max-width: 95vw"
+    :pt="{ header: { class: 'gap-2' }, title: { class: 'min-w-0 break-words' }, headerActions: { class: 'shrink-0' } }"
     :header="template ? $t('activity.template.dialog_title_edit') : $t('activity.template.dialog_title_create')"
     @update:visible="onDialogVisible"
   >
-    <div class="flex flex-col gap-4">
+    <div class="flex min-w-0 flex-col gap-4">
       <Message v-if="badKeyRows.size > 0" severity="error" :closable="false">
         {{ $t('activity.template.error.field_key') }}
       </Message>
       <Message v-if="staleError" severity="warn" :closable="false">
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-3">
           <span>{{ $t('activity.template.error.stale') }}</span>
           <Button :label="$t('activity.template.error.reload')" size="small" outlined @click="confirmReload" />
         </div>
@@ -267,8 +268,8 @@ function onDialogVisible(v: boolean) {
       </div>
 
       <!-- フィールド定義テーブル -->
-      <div>
-        <div class="mb-2 flex items-center justify-between">
+      <div class="min-w-0">
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
           <span class="text-sm font-medium">{{ $t('activity.template.field_section_title') }}</span>
           <Button
             :label="$t('activity.template.add_field')"
@@ -283,9 +284,9 @@ function onDialogVisible(v: boolean) {
           {{ $t('activity.template.fields_empty') }}
         </div>
 
-        <div v-else class="overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead>
+        <div v-else class="min-w-0 md:overflow-x-auto">
+          <table class="block w-full text-sm md:table">
+            <thead class="hidden md:table-header-group">
               <tr class="border-b border-surface-200 text-left text-xs text-surface-500">
                 <th class="pb-2 pr-2">{{ $t('activity.template.field_name_label') }}</th>
                 <th class="pb-2 pr-2">{{ $t('activity.template.table_type') }}</th>
@@ -295,55 +296,70 @@ function onDialogVisible(v: boolean) {
                 <th class="pb-2 text-center">{{ $t('activity.template.table_actions') }}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody class="block space-y-3 md:table-row-group md:space-y-0">
               <tr
                 v-for="(field, index) in fields"
                 :key="field.fieldKey"
-                class="border-b border-surface-100"
+                class="grid min-w-0 gap-3 rounded-lg border border-surface-200 p-3 md:table-row md:rounded-none md:border-0 md:border-b md:border-surface-100 md:p-0"
                 :class="{ 'bg-red-50 dark:bg-red-950': badKeyRows.has(index) }"
               >
-                <td class="py-2 pr-2">
+                <td class="block min-w-0 md:table-cell md:py-2 md:pr-2">
+                  <label :for="`activity-template-field-${field.fieldKey}-name`" class="mb-1 block text-xs font-medium text-surface-500 md:sr-only">{{ $t('activity.template.field_name_label') }}</label>
                   <InputText
+                    :id="`activity-template-field-${field.fieldKey}-name`"
                     v-model="field.label"
                     :placeholder="$t('activity.template.field_name_placeholder')"
-                    class="w-full"
+                    class="w-full max-md:!text-base"
                     size="small"
                   />
                 </td>
-                <td class="py-2 pr-2">
+                <td class="block min-w-0 md:table-cell md:py-2 md:pr-2">
+                  <label :for="`activity-template-field-${field.fieldKey}-type`" class="mb-1 block text-xs font-medium text-surface-500 md:sr-only">{{ $t('activity.template.table_type') }}</label>
                   <Select
+                    :input-id="`activity-template-field-${field.fieldKey}-type`"
                     v-model="field.fieldType"
                     :options="fieldTypeOptions"
                     option-label="label"
                     option-value="value"
-                    class="w-32"
+                    class="w-full max-md:min-h-11 md:w-32"
+                    :pt="{ label: { class: 'max-md:!text-base' } }"
                     size="small"
                     @change="onFieldTypeChange(index)"
                   />
                 </td>
-                <td class="py-2 pr-2 text-center">
-                  <Checkbox v-model="field.required" :binary="true" />
+                <td class="block min-w-0 md:table-cell md:py-2 md:pr-2 md:text-center">
+                  <label :for="`activity-template-field-${field.fieldKey}-required`" class="flex min-h-11 items-center gap-2 md:min-h-0 md:justify-center">
+                    <Checkbox v-model="field.required" :input-id="`activity-template-field-${field.fieldKey}-required`" :binary="true" />
+                    <span class="md:sr-only">{{ $t('activity.template.table_required') }}</span>
+                  </label>
                 </td>
-                <td class="py-2 pr-2 text-center">
-                  <Checkbox
-                    v-model="field.isAggregatable"
-                    :binary="true"
-                    :disabled="field.fieldType !== 'NUMBER'"
-                  />
+                <td class="block min-w-0 md:table-cell md:py-2 md:pr-2 md:text-center">
+                  <label :for="`activity-template-field-${field.fieldKey}-aggregatable`" class="flex min-h-11 items-center gap-2 md:min-h-0 md:justify-center">
+                    <Checkbox
+                      v-model="field.isAggregatable"
+                      :input-id="`activity-template-field-${field.fieldKey}-aggregatable`"
+                      :binary="true"
+                      :disabled="field.fieldType !== 'NUMBER'"
+                    />
+                    <span class="md:sr-only">{{ $t('activity.template.table_aggregatable') }}</span>
+                  </label>
                 </td>
-                <td class="py-2 pr-2">
+                <td class="block min-w-0 md:table-cell md:py-2 md:pr-2" :class="{ 'max-md:hidden': field.fieldType !== 'SELECT' }">
+                  <label v-if="field.fieldType === 'SELECT'" :for="`activity-template-field-${field.fieldKey}-options`" class="mb-1 block text-xs font-medium text-surface-500 md:sr-only">{{ $t('activity.template.table_options') }}</label>
                   <InputText
                     v-if="field.fieldType === 'SELECT'"
+                    :id="`activity-template-field-${field.fieldKey}-options`"
                     v-model="field.optionsRaw"
                     :placeholder="$t('activity.template.options_placeholder')"
-                    class="w-full"
+                    class="w-full max-md:!text-base"
                     size="small"
                   />
                   <span v-else class="text-surface-300">—</span>
                 </td>
-                <td class="py-2 text-center">
+                <td class="block min-w-0 text-right md:table-cell md:py-2 md:text-center">
                   <Button
                     icon="pi pi-trash"
+                    :aria-label="$t('button.delete')"
                     text
                     rounded
                     severity="danger"
@@ -367,7 +383,7 @@ function onDialogVisible(v: boolean) {
     </div>
 
     <template #footer>
-      <div class="flex justify-end gap-2">
+      <div class="flex flex-wrap justify-end gap-2">
         <Button :label="$t('button.cancel')" text @click="handleCancel" />
         <Button :label="$t('button.save')" icon="pi pi-check" :loading="saving" @click="handleSave" />
       </div>

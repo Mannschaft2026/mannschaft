@@ -2,6 +2,8 @@ package com.mannschaft.app.auth.event;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.admin.event.MaintenanceModeChangedEvent;
+import com.mannschaft.app.admin.event.MaintenanceScheduledEvent;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.circulation.event.CirculationExportGeneratedEvent;
@@ -946,5 +948,28 @@ public class AuditLogEventListener {
         if (event.requestId() != null) metadata.put("requestId", event.requestId());
         auditLogService.recordSync(LoyaltyCommittedEvent.AUDIT_EVENT_TYPE, event.actorUserId(),
                 event.targetUserId(), event.teamId(), null, null, null, null, toJson(metadata));
+    }
+
+    /** 稼働モードの切替を、確定した後に旧モード・新モード・実行者付きで記録する。自動切替の実行者は無い。 */
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "止めると全利用者へ影響する稼働モード切替の監査証跡が恒久的に欠落する")
+    @Async("event-pool")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleMaintenanceModeChanged(MaintenanceModeChangedEvent event) {
+        auditLogService.recordSync(AuditEventType.MAINTENANCE_MODE_CHANGED.name(), event.actorUserId(),
+                null, null, null, null, null, null,
+                toJson(Map.of("from", event.from().name(), "to", event.to().name())));
+    }
+
+    /** メンテナンス予定の登録を、確定した後に登録した運営者付きで記録する。題名と本文は残さない。 */
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "止めると全利用者へ影響するメンテナンス予定の登録の監査証跡が恒久的に欠落する")
+    @Async("event-pool")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleMaintenanceScheduled(MaintenanceScheduledEvent event) {
+        auditLogService.recordSync(AuditEventType.MAINTENANCE_SCHEDULED.name(), event.actorUserId(),
+                null, null, null, null, null, null,
+                toJson(Map.of("scheduleId", event.scheduleId(), "mode", event.mode().name(),
+                        "startsAt", event.startsAt().toString(), "endsAt", event.endsAt().toString())));
     }
 }

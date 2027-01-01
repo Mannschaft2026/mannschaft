@@ -15,6 +15,8 @@ vi.mock('~/composables/useRoleAccess', () => ({
     roleName,
     isScopeAdmin: computed(() => roleName.value === 'ADMIN'),
     canManageScope: computed(() => state.scopeAdminOrDeputy),
+    // クイック確認の資格（CMP-261020-1531。実体は BE の canManageConfirmable、旧 BE は isScopeAdmin か SEND_NOTIFICATION 付きの DEPUTY_ADMIN）
+    canManageConfirmable: computed(() => roleName.value === 'ADMIN'),
     can: vi.fn(() => false),
     isAdmin: computed(() => roleName.value === 'ADMIN'),
     isAdminOrDeputy: computed(() => ['ADMIN', 'DEPUTY_ADMIN'].includes(roleName.value ?? '')),

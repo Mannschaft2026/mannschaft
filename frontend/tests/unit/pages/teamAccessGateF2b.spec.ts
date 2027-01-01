@@ -45,6 +45,8 @@ mockNuxtImport('useAnnouncementFeed', () => () => ({
   fetchFeed: mocks.api, togglePin: mocks.api, deleteAnnouncement: mocks.api, markAsReadBeforeOpen: mocks.api,
   markAllAsRead: mocks.api, setReadLocally: vi.fn(), removeFromFeedLocally: vi.fn(), runKeepingPinFocus: mocks.api,
 }))
+// ダッシュボードの表示設定はゲート試験の対象外。Nuxt コンテキストを必要とする取得を行わない。
+mockNuxtImport('useScopeFeatureVisibility', () => () => ({ isVisible: () => true }))
 mockNuxtImport('useHead', () => () => undefined)
 mockNuxtImport('useScopeNotFound', () => () => ({
   notFound: { value: false }, markIfDenied: () => false, markDenied: () => undefined, reset: () => undefined,
@@ -63,7 +65,7 @@ mockNuxtImport('useNotification', () => () => ({
 // index.vue は親シェル（pages/teams/[slug].vue）の provide を inject する。単体では親が無いので空のコンテキストを返す。
 vi.mock('~/composables/useTeamShellContext', () => ({
   useTeamShellContext: () => ({
-    team: { value: null }, displayName: { value: '' }, effectiveViewerRole: { value: null },
+    team: { value: null }, displayName: { value: '' }, roleName: { value: null }, effectiveViewerRole: { value: null },
     roleResolved: { value: false }, roleLoadFailed: { value: false },
     adminLens: { value: false }, isAdminOrDeputy: { value: false }, widgetVisibilitySettings: { value: null },
   }),
@@ -122,9 +124,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', mocks.rawFetch)
 })
 
-describe('F2b の対象画面が台帳どおり 28 件ある', () => {
-  it('台帳から 28 件を拾える', () => {
-    expect(F2B_FILES).toHaveLength(28)
+describe('F2b の対象画面が台帳どおり 29 件ある（CMP-261226-0551 で提出の画面が増えた）', () => {
+  it('台帳から 29 件を拾える', () => {
+    expect(F2B_FILES).toHaveLength(29)
   })
 })
 

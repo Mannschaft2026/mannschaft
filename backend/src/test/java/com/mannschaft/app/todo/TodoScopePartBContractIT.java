@@ -39,11 +39,13 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -55,7 +57,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * これらは従来 {@code findTodoOrThrow}/{@code verifyTodoExists}/owner 照合しか行わず、scope 束縛も membership も
  * 無い生 IDOR/BOLA が成立していた。硬化方針:</p>
  * <ul>
- *   <li><b>共有メモ / 個人メモ / スケジュール連携</b>: {@code TodoAccessGuard#verifyScopeAndMembership} を
+ *   <li><b>共有メモ / 個人メモ / スケジュール連携</b>: {@code TodoAccessGuard#authorize} を
  *       各 Service public 入口の先頭で呼ぶよう署名拡張（{@code scopeType/scopeId/userId} 追加）。</li>
  *   <li><b>進捗率 / 進捗モード</b>: {@code setProgressRate} は {@code ActionMemoService} からも呼ばれる
  *       <b>共有メソッド</b>のため、ガードは共有メソッドに埋めず public 入口（Controller）に敷く
@@ -250,7 +252,7 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 1. 進捗率 / 進捗モード（Controller で verifyScopeAndMembership・共有メソッド保護）
+    // 1. 進捗率 / 進捗モード（Controller で TodoAccessGuard#authorize・共有メソッド保護）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -313,7 +315,7 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("progress-mode Team: 非メンバー403 / BOLA404 / 正当メンバー200")
+        @DisplayName("progress-mode Team: 非メンバー403 / BOLA404 / 作成者・担当者でないメンバー403 / 作成者200")
         void progressMode_team() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(patch("/api/v1/teams/{teamId}/todos/{id}/progress-mode", teamASlug, todoTeamAId)
@@ -327,7 +329,14 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
                             .content(json(Map.of("progressManual", true))))
                     .andExpect(status().isNotFound());
 
+            // 内容を直せるのは管理者・副管理者・作成者・担当者だけ（CMP-261230-1248 判断1 C）
             setAuth(memberTeamAId);
+            mockMvc.perform(patch("/api/v1/teams/{teamId}/todos/{id}/progress-mode", teamASlug, todoTeamAId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("progressManual", true))))
+                    .andExpect(status().isForbidden());
+
+            setAuth(ownerTeamAId);
             mockMvc.perform(patch("/api/v1/teams/{teamId}/todos/{id}/progress-mode", teamASlug, todoTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(Map.of("progressManual", true))))
@@ -336,7 +345,7 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 2. 共有メモ GET/POST（verifyScopeAndMembership・Service 署名拡張）— Team + Org
+    // 2. 共有メモ GET/POST（TodoAccessGuard#authorize・Service 署名拡張）— Team + Org
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -395,6 +404,132 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(Map.of("memo", "正当な投稿"))))
                     .andExpect(status().isCreated());
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 2b. 共有メモの本文は原文のまま保存する（CMP-261227-0056 AC-2 / AC-9）— Team + Org
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("2b. 共有メモの原文保存と応答の項目名（ownMemo / editable）")
+    class SharedMemoRawText {
+
+        /** HTML として解釈されうる記号と、逃がした後の表記そのものを含む本文。 */
+        private static final String RAW = "A & B <b>太字</b> \"引用\" '一重' &amp; <script>alert(1)</script>";
+        private static final String RAW_EDITED = "更新 & < > \" ' &lt;";
+
+        @Test
+        @DisplayName("Team: 投稿・編集した本文が、再取得しても原文のまま。引用のプレビューも原文")
+        void team_原文のまま保存される() throws Exception {
+            verifyRawText("/api/v1/teams/" + teamASlug + "/todos/" + todoTeamAId + "/memos",
+                    todoTeamAId, memberTeamAId);
+        }
+
+        @Test
+        @DisplayName("Org: 投稿・編集した本文が、再取得しても原文のまま。引用のプレビューも原文")
+        void org_原文のまま保存される() throws Exception {
+            verifyRawText("/api/v1/organizations/" + orgAId + "/todos/" + todoOrgAId + "/memos",
+                    todoOrgAId, ownerOrgAId);
+        }
+
+        @Test
+        @DisplayName("Team: 他人のメモは ownMemo=false。24時間を過ぎた自分のメモは ownMemo=true・editable=false")
+        void team_ownMemoとeditableの値() throws Exception {
+            String path = "/api/v1/teams/" + teamASlug + "/todos/" + todoTeamAId + "/memos";
+            setAuth(ownerTeamAId);
+            mockMvc.perform(get(path))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[0].ownMemo").value(false))
+                    .andExpect(jsonPath("$.data[0].editable").value(true));
+
+            em.createNativeQuery("UPDATE todo_shared_memo_entries "
+                            + "SET created_at = DATE_SUB(created_at, INTERVAL 25 HOUR) WHERE id = :id")
+                    .setParameter("id", sharedMemoTeamAId).executeUpdate();
+            em.clear();
+            setAuth(memberTeamAId);
+            mockMvc.perform(get(path))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[0].ownMemo").value(true))
+                    .andExpect(jsonPath("$.data[0].editable").value(false));
+        }
+
+        private void verifyRawText(String path, Long todoId, Long userId) throws Exception {
+            setAuth(userId);
+            String created = mockMvc.perform(post(path)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("memo", RAW))))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.data.memo").value(RAW))
+                    .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            long memoId = objectMapper.readTree(created).path("data").path("id").asLong();
+            String mine = "$.data[?(@.id == " + memoId + ")]";
+
+            em.flush();
+            em.clear();
+            mockMvc.perform(get(path))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath(mine + ".memo").value(RAW))
+                    .andExpect(jsonPath(mine + ".ownMemo").value(true))
+                    .andExpect(jsonPath(mine + ".editable").value(true));
+
+            // 引用のプレビューも逃がさない
+            mockMvc.perform(post(path)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("memo", "引用する", "quotedEntryId", memoId))))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.data.quotedMemoPreview").value(RAW));
+
+            mockMvc.perform(put(path + "/" + memoId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("memo", RAW_EDITED))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.memo").value(RAW_EDITED))
+                    .andExpect(jsonPath("$.data.ownMemo").value(true))
+                    .andExpect(jsonPath("$.data.editable").value(true));
+
+            em.flush();
+            em.clear();
+            mockMvc.perform(get(path))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath(mine + ".memo").value(RAW_EDITED));
+            assertThat(sharedMemoRepository.findById(memoId).orElseThrow().getTodoId()).isEqualTo(todoId);
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 2c. 共有メモ一覧の並び順（CMP-261227-0056 AC-3）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("2c. 共有メモ一覧の並び順（作成日時の昇順・同時刻は id の昇順）")
+    class SharedMemoOrder {
+
+        @Test
+        @DisplayName("同じ秒の投稿が頁をまたいでも、id 昇順で重複も抜けもない")
+        void 同時刻のメモは全頁でid昇順() throws Exception {
+            LocalDateTime sameSecond = LocalDateTime.now().minusHours(1).withNano(0);
+            List<Long> expected = new java.util.ArrayList<>();
+            for (int i = 0; i < 45; i++) {
+                expected.add(sharedMemoRepository.save(TodoSharedMemoEntryEntity.builder()
+                        .todoId(todoOrgAId).userId(ownerOrgAId).memo("同時刻 " + i).build()).getId());
+            }
+            em.flush();
+            em.createNativeQuery("UPDATE todo_shared_memo_entries SET created_at = :at WHERE todo_id = :todoId")
+                    .setParameter("at", sameSecond).setParameter("todoId", todoOrgAId).executeUpdate();
+            em.clear();
+
+            setAuth(ownerOrgAId);
+            List<Long> actual = new java.util.ArrayList<>();
+            for (int page = 0; page < 3; page++) {
+                String body = mockMvc.perform(get("/api/v1/organizations/{orgId}/todos/{id}/memos", orgAId, todoOrgAId)
+                                .param("page", String.valueOf(page)).param("size", "20"))
+                        .andExpect(status().isOk())
+                        .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+                objectMapper.readTree(body).path("data").forEach(n -> actual.add(n.path("id").asLong()));
+            }
+
+            assertThat(actual).containsExactlyElementsOf(expected);
         }
     }
 
@@ -501,7 +636,7 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 4. 個人メモ GET/PUT/DELETE（verifyScopeAndMembership・Service 署名拡張）— Team + Org
+    // 4. 個人メモ GET/PUT/DELETE（TodoAccessGuard#authorize・Service 署名拡張）— Team + Org
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -572,7 +707,7 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 5. スケジュール連携 POST/DELETE（verifyScopeAndMembership・Service 署名拡張）— Team + Org
+    // 5. スケジュール連携 POST/DELETE（TodoAccessGuard#authorize・Service 署名拡張）— Team + Org
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -600,9 +735,16 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("連携 Team: 正当メンバーは200")
-        void link_team_正当メンバーは200() throws Exception {
+        @DisplayName("連携 Team: 作成者・担当者でないメンバーは403 / 作成者は200")
+        void link_team_作成者は200() throws Exception {
+            // 内容を直せるのは管理者・副管理者・作成者・担当者だけ（CMP-261230-1248 判断1 C）
             setAuth(memberTeamAId);
+            mockMvc.perform(post("/api/v1/teams/{teamId}/todos/{id}/link-schedule", teamASlug, todoTeamAId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("scheduleId", scheduleTeamAId))))
+                    .andExpect(status().isForbidden());
+
+            setAuth(ownerTeamAId);
             mockMvc.perform(post("/api/v1/teams/{teamId}/todos/{id}/link-schedule", teamASlug, todoTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(Map.of("scheduleId", scheduleTeamAId))))
@@ -610,7 +752,7 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("解除 Team: 非メンバー403 / BOLA404 / 正当メンバー204（未連携でも no-op で成功）")
+        @DisplayName("解除 Team: 非メンバー403 / BOLA404 / 作成者・担当者でないメンバー403 / 作成者204（未連携でも no-op で成功）")
         void unlink_team() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(delete("/api/v1/teams/{teamId}/todos/{id}/link-schedule", teamASlug, todoTeamAId))
@@ -621,6 +763,10 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isNotFound());
 
             setAuth(memberTeamAId);
+            mockMvc.perform(delete("/api/v1/teams/{teamId}/todos/{id}/link-schedule", teamASlug, todoTeamAId))
+                    .andExpect(status().isForbidden());
+
+            setAuth(ownerTeamAId);
             mockMvc.perform(delete("/api/v1/teams/{teamId}/todos/{id}/link-schedule", teamASlug, todoTeamAId))
                     .andExpect(status().isNoContent());
         }
@@ -690,7 +836,7 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
     // 7. PERSONAL スコープ 進捗率/進捗モード（早馬 追加・Controller 入口で所有権認可）
     //    setProgressRate/setProgressMode は ActionMemoService からも呼ばれる共有メソッドのため
-    //    PersonalTodoController 入口で verifyScopeAndMembership(PERSONAL, userId, userId) を敷く。
+    //    PersonalTodoController 入口で TodoAccessGuard#authorize(PERSONAL, userId, userId) を敷く。
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested

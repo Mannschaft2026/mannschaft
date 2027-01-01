@@ -7,7 +7,7 @@ const MOCK_BLOCKS = {
       id: 1,
       blockedUser: {
         id: 99,
-        displayName: '拒否テストユーザー',
+        fullName: '拒否テストユーザー',
         contactHandle: 'blocked_user',
         avatarUrl: null,
       },

@@ -48,7 +48,7 @@ describe('pages/organizations/[slug]/timetable.vue — 学期の取得失敗', (
     expect(wrapper.text()).not.toContain('No terms defined')
 
     listTerms.mockResolvedValueOnce([
-      { id: 21, name: '前期', startDate: '2026-04-01', endDate: '2026-09-30', academicYear: 2026, scopeType: 'ORGANIZATION' },
+      { id: 21, name: '前期', startDate: '2026-04-01', endDate: '2026-09-30', academicYear: 2026, scope: 'ORGANIZATION' },
     ])
     await wrapper.find('[data-testid="term-load-error-state-retry"]').trigger('click')
     await flush()

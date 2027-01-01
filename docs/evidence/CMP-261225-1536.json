@@ -1,0 +1,389 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261225-1536",
+  "scope": "app",
+  "implementation": {
+    "pr": 6537,
+    "sha": "5a98f399ce8480bd8407dd7f09f419f31e960e72"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1a",
+      "description": "あて先・作成者・ADMIN・DEPUTY_ADMIN は、チームと組織の両方で取得用 URL を得られる",
+      "tests": [
+        {
+          "name": "teamReaders",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadContractIT.java"
+        },
+        {
+          "name": "organizationReaders",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadContractIT.java"
+        },
+        {
+          "name": "issuesUrlWithoutSurroundingTransaction",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadNoTxIT.java"
+        },
+        {
+          "name": "実機 項目4",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1b",
+      "description": "返った URL から、登録した実体と同じ中身を取得できる",
+      "tests": [
+        {
+          "name": "実機 項目1",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "未ログインは 401",
+      "tests": [
+        {
+          "name": "anonymous",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadContractIT.java"
+        },
+        {
+          "name": "実機 項目4",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "読めない相手は 404 CIRCULATION_001 で、存在しない文書と本文まで同一",
+      "tests": [
+        {
+          "name": "denied",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadContractIT.java"
+        },
+        {
+          "name": "unreadableStaysHidden",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadNoTxIT.java"
+        },
+        {
+          "name": "実機 項目4・5",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "他人の下書きは管理権限が無ければ 404、作成者と管理権限者は 200",
+      "tests": [
+        {
+          "name": "draftHidden",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadContractIT.java"
+        },
+        {
+          "name": "draftReadable",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadContractIT.java"
+        },
+        {
+          "name": "実機 項目4",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "別の文書の添付 ID は 404 CIRCULATION_003 で、存在しない添付と同一",
+      "tests": [
+        {
+          "name": "attachmentOfAnotherDocument",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadContractIT.java"
+        },
+        {
+          "name": "実機 項目4",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "閲覧許可（ACL）が正しくない添付は 404 CIRCULATION_003 で、URL を返さない",
+      "tests": [
+        {
+          "name": "brokenAcl",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7a",
+      "description": "保存を促す応答ヘッダー（attachment）が付く",
+      "tests": [
+        {
+          "name": "responseContract",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadContractIT.java"
+        },
+        {
+          "name": "元の名前で戻る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/StorageDownloadFileNamePresignTest.java"
+        },
+        {
+          "name": "実機 項目1",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7b",
+      "description": "日本語・空白・記号・255文字の名前が元の名前で戻る",
+      "tests": [
+        {
+          "name": "元の名前で戻る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/StorageDownloadFileNamePresignTest.java"
+        },
+        {
+          "name": "実機 項目1・9",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7c",
+      "description": "制御文字と / と \\ は _ に置き換わる",
+      "tests": [
+        {
+          "name": "危険な文字は置き換わる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/StorageDownloadFileNamePresignTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "完了・取消済みの回覧でも、読める人は取得できる",
+      "tests": [
+        {
+          "name": "finishedDocument",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadContractIT.java"
+        },
+        {
+          "name": "実機 項目4",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9a",
+      "description": "添付名を押すと保存が始まり、画面は遷移しない",
+      "tests": [
+        {
+          "name": "9a: 添付名を押すと URL を取得し、同じタブで a.click() を1回だけ行う（URL は残さない）",
+          "evidence": "frontend/app/components/circulation/CirculationDetailModal.attachment.spec.ts"
+        },
+        {
+          "name": "実機 項目1",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9b",
+      "description": "キーボードだけで保存できる",
+      "tests": [
+        {
+          "name": "9b: 添付は button 要素でフォーカスでき、読み上げ名で保存の操作だと分かる",
+          "evidence": "frontend/app/components/circulation/CirculationDetailModal.attachment.spec.ts"
+        },
+        {
+          "name": "実機 項目3",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9c",
+      "description": "処理中は同じ添付を二重に呼ばない",
+      "tests": [
+        {
+          "name": "9c: 処理中は同じ添付を二重に呼ばず処理中と示し、別の添付と押印は止めない",
+          "evidence": "frontend/app/components/circulation/CirculationDetailModal.attachment.spec.ts"
+        },
+        {
+          "name": "実機 項目2",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9d",
+      "description": "名前が無い添付は代わりの文言で示し、保存先のキーを出さない",
+      "tests": [
+        {
+          "name": "9d: 名前が %j なら代わりの文言を出し、fileKey は出さない",
+          "evidence": "frontend/app/components/circulation/CirculationDetailModal.attachment.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-10a",
+      "description": "URL の取得に失敗したらエラーを示し、詳細は開いたまま再試行できる",
+      "tests": [
+        {
+          "name": "10a: URL 取得の失敗（status=%s）はエラーを1回出し、モーダルは開いたまま再試行できる",
+          "evidence": "frontend/app/components/circulation/CirculationDetailModal.attachment.spec.ts"
+        },
+        {
+          "name": "実機 項目6a・6b",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10b",
+      "description": "添付一覧の取得失敗を0件に見せず、失敗の表示と再試行を出す",
+      "tests": [
+        {
+          "name": "10b: 取得失敗は失敗の文言と再試行を出し、再試行の成功で一覧が出る",
+          "evidence": "frontend/app/components/circulation/CirculationDetailModal.attachment.spec.ts"
+        },
+        {
+          "name": "実機 項目6c",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "添付が0件なら添付欄を出さない",
+      "tests": [
+        {
+          "name": "11: 取得に成功して0件なら添付欄を出さない",
+          "evidence": "frontend/app/components/circulation/CirculationDetailModal.attachment.spec.ts"
+        },
+        {
+          "name": "実機 項目7",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "添付の文言が6言語にある",
+      "tests": [
+        {
+          "name": "12: 添付の文言は6言語すべてに訳があり、日本語以外に日本語を置かない",
+          "evidence": "frontend/app/components/circulation/CirculationDetailModal.attachment.spec.ts"
+        },
+        {
+          "name": "実機 項目10",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "既存の署名 URL（保存名なし）は変わらない",
+      "tests": [
+        {
+          "name": "二引数は従来どおり",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/StorageDownloadFileNamePresignTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "実体が無い添付は 404 CIRCULATION_003",
+      "tests": [
+        {
+          "name": "objectMissing",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadContractIT.java"
+        },
+        {
+          "name": "実機 項目6a",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "保存先の障害と署名の失敗は 404 に畳まず 5xx",
+      "tests": [
+        {
+          "name": "existenceCheckFailure",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadContractIT.java"
+        },
+        {
+          "name": "signingFailure",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadContractIT.java"
+        },
+        {
+          "name": "署名の失敗",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/StorageDownloadFileNamePresignTest.java"
+        },
+        {
+          "name": "実機 項目6b",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "有効期限の表示と署名の期限が 300 秒で一致する",
+      "tests": [
+        {
+          "name": "responseContract",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadContractIT.java"
+        },
+        {
+          "name": "署名の有効期限",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/StorageDownloadFileNamePresignTest.java"
+        },
+        {
+          "name": "実機 項目4",
+          "evidence": "docs/evidence/CMP-261225-1536-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "一覧は読める添付だけを返し、署名を作らない",
+      "tests": [
+        {
+          "name": "listReturnsOnlyReadable",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadContractIT.java"
+        },
+        {
+          "name": "listDoesNotSign",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentDownloadContractIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52258658696
+    },
+    {
+      "runId": 52258658878
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6537"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1536-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1536-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "回覧の詳細で添付名を押しても開けず、取得用の API も無い不具合。実装前に受け入れテスト58件中54件が狙いどおりの理由で失敗し、実装後に全件成功した。",
+      "test": "CirculationAttachmentDownloadContractIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/15c8d6c7",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52258658696"
+    }
+  ]
+}

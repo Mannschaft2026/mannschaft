@@ -78,15 +78,17 @@
       "bulk_archive_button": "Diesen Ordner archivieren",
       "folder": {
         "title": "Archivordner",
-        "theme_count": "{n} Themen",
+        "theme_count": "{n} Thema | {n} Themen",
         "no_subject": "Kein Fach",
         "no_year": "Kein Schuljahr",
         "no_term": "Kein Semester"
       },
       "search": {
         "placeholder": "Nach Titel oder Beschreibung suchen",
-        "empty": "Keine archivierten Themen gefunden"
-      }
+        "empty": "Keine archivierten Themen gefunden",
+        "total": "{count} Ergebnis | {count} Ergebnisse"
+      },
+      "bulk_archive_done": "Ordner archiviert ✓ ({count} Thema) | Ordner archiviert ✓ ({count} Themen)"
     },
     "source_type": {
       "SUBJECT": "Unterricht",

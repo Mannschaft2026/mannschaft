@@ -22,6 +22,9 @@ import java.util.List;
  * {@code MANAGE_SURVEYS} を持つ DEPUTY_ADMIN）<b>以外</b>に対して一覧・検索・詳細・返信から隠し、
  * 詳細・返信は<b>不在と同一応答</b>にする。親が公開されれば隠す条件が偽になり、自動的に見えるようになる。</p>
  *
+ * <p>親が<b>下書きのまま削除された</b>スレッドは、作成者・管理権限者・SYSTEM_ADMIN を含む全員から隠す（F05.1 §6.10）。
+ * 公開後に削除されたアンケートのスレッドは隠さない。</p>
+ *
  * <p>一覧・検索は Repository の WHERE 句側（{@code BulletinThreadRepository#NOT_HIDDEN_SURVEY_DRAFT_JPQL}）で
  * 除外する。管理権限は {@link #manageScopeIds} でクエリごとに一度だけ解決して渡す（行ごとに判定しない）。
  * 本クラスは単件（詳細・返信・リアクション・既読・添付）の入口用でもある。</p>
@@ -139,19 +142,23 @@ public class BulletinSurveyDraftGate {
     /**
      * 指定アンケート自体が、閲覧者から見て隠れる下書きか（アンケート専用スレッド取得用）。
      *
-     * <p>他人の下書きのときだけ、そのスコープでの管理権限を 1 回判定する（公開済み・本人の下書きは照会しない）。</p>
+     * <p>下書きのまま削除されたアンケートは、作成者・管理権限者を含む全員から隠れる。
+     * 他人の未削除の下書きのときだけ、そのスコープでの管理権限を 1 回判定する（公開済み・本人の下書きは照会しない）。</p>
      */
     public boolean isSurveyDraftHidden(Long surveyId, Long viewerUserId) {
         if (surveyId == null) {
             return false;
         }
-        List<Object[]> scope = threadRepository.findOthersDraftSurveyScope(surveyId, viewerParam(viewerUserId));
-        if (scope.isEmpty()) {
+        List<Object[]> draft = threadRepository.findHideableDraftSurvey(surveyId, viewerParam(viewerUserId));
+        if (draft.isEmpty()) {
             return false;
         }
-        Object[] row = scope.get(0);
+        Object[] row = draft.get(0);
+        if (((Number) row[2]).intValue() != 0) {
+            return true;
+        }
         String scopeType = (String) row[0];
-        Long scopeId = (Long) row[1];
+        Long scopeId = row[1] == null ? null : ((Number) row[1]).longValue();
         boolean canManage = accessGate != null && viewerUserId != null && scopeId != null
                 && ("TEAM".equals(scopeType) || "ORGANIZATION".equals(scopeType))
                 && accessGate.hasScopeAdminOrPermission(

@@ -5,6 +5,7 @@ definePageMeta({
 
 const appearanceStore = useAppearanceStore()
 const notification = useNotification()
+const { t } = useI18n()
 const api = useApi()
 
 const loading = ref(true)
@@ -33,14 +34,14 @@ async function save() {
   } catch {
     // ローカルストレージが正とするため、サーバーエラーは無視
   }
-  notification.success('外観設定を保存しました')
+  notification.success(t('settings.appearance.save_success'))
 }
 </script>
 
 <template>
   <PageLoading v-if="loading" />
   <div v-else class="fade-in mx-auto max-w-2xl">
-    <PageHeader title="外観設定" />
+    <PageHeader :title="$t('settings_pages.appearance.title')" />
 
     <div class="space-y-8">
       <!-- テーマ選択 -->
@@ -57,8 +58,8 @@ async function save() {
       <SectionCard>
         <div class="flex items-center justify-between">
           <div>
-            <label class="text-sm font-medium">チャットプレビュー非表示</label>
-            <p class="text-xs text-surface-500">通知バナーでチャットの内容を表示しない</p>
+            <label class="text-sm font-medium">{{ $t('settings.appearance.hide_chat_preview_label') }}</label>
+            <p class="text-xs text-surface-500">{{ $t('settings.appearance.hide_chat_preview_description') }}</p>
           </div>
           <ToggleSwitch
             :model-value="appearanceStore.hideChatPreview"
@@ -69,7 +70,7 @@ async function save() {
 
       <!-- プレビュー -->
       <SectionCard>
-        <h3 class="mb-4 text-sm font-medium">プレビュー</h3>
+        <h3 class="mb-4 text-sm font-medium">{{ $t('settings_pages.appearance.preview') }}</h3>
         <div
           class="rounded-lg p-4"
           :style="{ backgroundColor: appearanceStore.isDark ? appearanceStore.darkBgColor : appearanceStore.bgColor }"
@@ -77,12 +78,12 @@ async function save() {
           <div
             class="rounded-lg border border-surface-300 bg-surface-0 p-4 shadow-sm dark:border-surface-600 dark:bg-surface-800"
           >
-            <p class="text-sm font-medium">カードプレビュー</p>
-            <p class="text-xs text-surface-500">選択した背景色とテーマが適用されます</p>
+            <p class="text-sm font-medium">{{ $t('settings_pages.appearance.card_preview') }}</p>
+            <p class="text-xs text-surface-500">{{ $t('settings_pages.appearance.card_preview_note') }}</p>
             <div class="mt-3 flex gap-2">
-              <Tag value="タグ1" severity="info" />
-              <Tag value="タグ2" severity="success" />
-              <Tag value="タグ3" severity="warn" />
+              <Tag :value="$t('settings_pages.appearance.tag', { n: 1 })" severity="info" />
+              <Tag :value="$t('settings_pages.appearance.tag', { n: 2 })" severity="success" />
+              <Tag :value="$t('settings_pages.appearance.tag', { n: 3 })" severity="warn" />
             </div>
           </div>
         </div>
@@ -90,7 +91,7 @@ async function save() {
 
       <!-- 保存ボタン -->
       <div class="flex justify-end">
-        <Button label="設定を保存" icon="pi pi-check" @click="save" />
+        <Button :label="$t('settings_pages.appearance.save')" icon="pi pi-check" @click="save" />
       </div>
     </div>
   </div>

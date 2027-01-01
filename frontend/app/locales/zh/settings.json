@@ -21,7 +21,7 @@
   },
   "deletion_preview": {
     "dialog_title": "确认账户删除",
-    "confirm_message": "此操作无法撤销。确定要删除您的账户吗？",
+    "confirm_message": "删除账户后30天内重新登录，可以撤销账户删除。但推送通知设置、Google Calendar集成、天气地点和收藏不会恢复。删除账户时撤下的团队和组织博客中的已发布副本，即使撤销账户删除也不会恢复。如需再次发布，必须重新申请。确定要删除账户吗？",
     "loading": "正在加载删除预览...",
     "warning_title": "注意事项",
     "deleted_data_title": "将被删除的数据",
@@ -453,6 +453,22 @@
         "save_button": "保存",
         "cancel_button": "取消",
         "add_scope_button": "添加"
+      },
+      "history": {
+        "load_failed": "获取盖章历史失败",
+        "load_more_failed": "加载更多失败",
+        "empty": "暂无盖章历史",
+        "stamped_at": "盖章时间",
+        "variant": "样式",
+        "target": "对象",
+        "status": "状态",
+        "revoked": "已撤销",
+        "valid": "有效",
+        "target_types": {
+          "CIRCULATION": "传阅",
+          "WORKFLOW": "工作流",
+          "CHART": "表单"
+        }
       }
     },
     "login_history": {
@@ -501,9 +517,9 @@
     },
     "delete_account": {
       "section_title": "删除账户",
-      "description": "删除账户将永久删除您的所有数据。此操作无法撤销。",
+      "description": "删除账户后30天内重新登录，可以撤销账户删除。但部分设置和博客中的已发布副本无法恢复。",
       "delete_button": "删除账户",
-      "confirm_message": "删除账户将永久删除您的所有数据。确定要继续吗？",
+      "confirm_message": "删除账户后30天内重新登录，可以撤销账户删除。下一步将说明无法恢复的项目等详情。要继续删除账户吗？",
       "confirm_dialog_title": "确认账户删除",
       "confirm_reject_label": "取消",
       "confirm_accept_label": "继续删除",

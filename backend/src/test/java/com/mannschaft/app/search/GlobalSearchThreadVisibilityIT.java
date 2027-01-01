@@ -5,6 +5,8 @@ import com.mannschaft.app.bulletin.ScopeType;
 import com.mannschaft.app.bulletin.entity.BulletinReplyEntity;
 import com.mannschaft.app.bulletin.entity.BulletinThreadEntity;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.survey.SurveyStatus;
+import com.mannschaft.app.survey.entity.SurveyEntity;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -12,10 +14,12 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -27,6 +31,8 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * グローバル検索 THREAD（掲示板スレッド）種別の受け入れテスト（CMP-261116-0722 PR-4 試練・red 先行）。
@@ -71,6 +77,7 @@ class GlobalSearchThreadVisibilityIT extends AbstractGlobalSearchIT {
     @Autowired private JdbcTemplate jdbc;
 
     private final List<Long> createdThreadIds = new ArrayList<>();
+    private final List<Long> createdSurveyIds = new ArrayList<>();
 
     @BeforeEach
     void prepare() {
@@ -92,9 +99,73 @@ class GlobalSearchThreadVisibilityIT extends AbstractGlobalSearchIT {
                     em.createNativeQuery(sql).setParameter("id", threadId).executeUpdate();
                 }
             }
+            for (Long surveyId : createdSurveyIds) {
+                em.createNativeQuery("DELETE FROM surveys WHERE id = :id").setParameter("id", surveyId).executeUpdate();
+            }
             return null;
         });
         createdThreadIds.clear();
+        createdSurveyIds.clear();
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 削除されたアンケートの専用スレッド（F05.1 §6.10）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = ScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("F05.1 §6.10: 下書きのまま削除したアンケートの専用スレッドは作成者・管理者を含む全員の横断検索・スコープ内検索に出ず、"
+            + "公開後に削除したものは出る。総数も一致する")
+    void 削除されたアンケートの専用スレッド(ScopeType scope) throws Exception {
+        boolean team = scope == ScopeType.TEAM;
+        Long scopeId = team ? privateTeam("SV-" + kw) : privateOrg("SV-" + kw);
+        Long member = viewer("sv-member");
+        Long author = viewer("sv-author");
+        Long admin = viewer("sv-admin");
+        for (Long u : List.of(member, author, admin)) {
+            if (team) {
+                teamMember(u, scopeId);
+            } else {
+                orgMember(u, scopeId);
+            }
+        }
+        inTx(() -> {
+            MembershipTestHelper.insertUserRole(em, admin, "ADMIN", team ? scopeId : null, team ? null : scopeId);
+            return null;
+        });
+        deletedSurveyThread(scope, scopeId, author, SurveyStatus.DRAFT, kw + " 未公開");
+        Long kept = deletedSurveyThread(scope, scopeId, author, SurveyStatus.PUBLISHED, kw + " 公開後");
+
+        String scoped = (team ? "/api/v1/teams/" : "/api/v1/organizations/") + scopeId + "/bulletin/threads/search";
+        for (Long u : List.of(member, author, admin)) {
+            assertVisible(search(u, kw), THREAD, kept, 1);
+            JsonNode detail = search(u, kw, THREAD);
+            assertVisible(detail, THREAD, kept, 1);
+            assertThat(detail.path("meta").path("total").asLong()).as("横断検索の総数").isEqualTo(1);
+
+            JsonNode inScope = mapper.readTree(http(get(scoped).param("keyword", kw), u)
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+            assertThat(inScope.path("data").findValuesAsText("title")).containsExactly(kw + " 公開後");
+            assertThat(inScope.path("meta").path("total").asLong()).as("スコープ内検索の総数").isEqualTo(1);
+        }
+    }
+
+    /** 指定の状態のまま削除したアンケートの専用スレッドを commit する。 */
+    private Long deletedSurveyThread(ScopeType scope, Long scopeId, Long authorId, SurveyStatus status, String title) {
+        Long surveyId = inTx(() -> {
+            SurveyEntity survey = SurveyEntity.builder().scopeType(scope.name()).scopeId(scopeId)
+                    .title(title).status(status).createdBy(authorId).build();
+            survey.softDelete();
+            em.persist(survey);
+            em.flush();
+            return survey.getId();
+        });
+        createdSurveyIds.add(surveyId);
+        Long threadId = threadOf(scope, scopeId, null, null, title, "");
+        inTx(() -> em.createNativeQuery(
+                        "UPDATE bulletin_threads SET source_type = 'SURVEY', source_id = :s WHERE id = :id")
+                .setParameter("s", surveyId).setParameter("id", threadId).executeUpdate());
+        return threadId;
     }
 
     // ═════════════════════════════════════════════════════════════════════

@@ -1,0 +1,250 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261004-1940",
+  "scope": "app",
+  "implementation": {
+    "pr": 6797,
+    "sha": "818dd157990987d7f1cdbd78424a6a3e08f7319d",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 52496990119,
+        "baseEvidenceRunIds": [
+          52450217869
+        ],
+        "fixPr": 6788,
+        "reason": "main の SidebarVisibilityMatrix.spec.ts が #6559 のスラッグ変更（survey→form）に追従していなかった（同じ時間帯の main の run 52450217869 も同じステップ Unit test (vitest) で失敗）。#6788（CMP-261229-1546）で修正済み。本 PR の対象の spec は同じ run で緑（失敗は SidebarVisibilityMatrix の1ファイルだけ）"
+      },
+      {
+        "check": "Type check",
+        "failedRunId": 52496990119,
+        "baseEvidenceRunIds": [
+          52450217869
+        ],
+        "fixPr": 6788,
+        "reason": "集約ジョブ（Require all needs to succeed）が Install の失敗を受けて落ちただけ。型検査の各分割は本 PR の head で成功"
+      },
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 52496990061,
+        "baseEvidenceRunIds": [
+          52496966555,
+          52498431668
+        ],
+        "fixPr": 6794,
+        "reason": "ステップ「[Harness] 先行リリースの範囲外の言及の凍結台帳」が、本 PR と無関係の3件（utils/formTemplateSchema.ts の動的キー、settings.seal.history.target_types.WORKFLOW、supportAccess.help.limits.body）を台帳に無いとして失敗。#6697 の台帳追加後に main に入った文言との合成の故障で、別ブランチの run も同じステップで失敗。#6794 が3件を台帳に足して修正"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1940-01",
+      "description": "BE: 唯一の ADMIN がダッシュボード経由で自分を降格すると 409 ROLE_004。ロール値・在籍・権限グループ割当は不変",
+      "tests": [
+        {
+          "name": "LastAdminRejectionContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/LastAdminRejectionContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1940-02",
+      "description": "BE: 退会・自己除名・自己降格の 409 で、ADMIN のロール値・在籍・権限グループ割当が不変",
+      "tests": [
+        {
+          "name": "LastAdminRejectionContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/LastAdminRejectionContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1940-03",
+      "description": "BE: ADMIN が 2 人のとき、自己除名と退会はそれぞれ 204。本人の対象スコープの割当は消え、別スコープの割当と残る ADMIN は不変",
+      "tests": [
+        {
+          "name": "LastAdminRejectionContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/LastAdminRejectionContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1940-04",
+      "description": "BE: ADMIN が 2 人のとき、ダッシュボード経由の自己降格（MEMBER）は 200。在籍は維持し、適合しない割当は削除、残る ADMIN は不変",
+      "tests": [
+        {
+          "name": "LastAdminRejectionContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/LastAdminRejectionContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1940-05",
+      "description": "BE: MEMBERSHIP_LAST_ADMIN_BLOCKED は HTTP 409 に解決される",
+      "tests": [
+        {
+          "name": "GlobalExceptionHandlerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/GlobalExceptionHandlerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1940-06",
+      "description": "文書: 最後の ADMIN の拒否を 422・403 とする記述が現行本文に残らず、02_api_design のエラー行が退会を含み、案内文が裁可した文言と一致する",
+      "tests": [
+        {
+          "name": "LastAdminStatusDocGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/LastAdminStatusDocGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1940-07",
+      "description": "FE: ADMIN に退出の項目が PC のボタンとモバイルのメニューの両方で出る。非所属者・SUPPORTER には出ない（URL 直打ちを含む）",
+      "tests": [
+        {
+          "name": "TeamPageHeader.followLeave.spec",
+          "evidence": "frontend/app/components/team/TeamPageHeader.followLeave.spec.ts"
+        },
+        {
+          "name": "OrgPageHeader.followLeave.spec",
+          "evidence": "frontend/app/components/organization/OrgPageHeader.followLeave.spec.ts"
+        },
+        {
+          "name": "cmp261001-0835-supporter-unfollow.real（CI の E2E 対象外。実機で実行）",
+          "evidence": "frontend/tests/e2e/real/cmp261001-0835-supporter-unfollow.real.spec.ts"
+        },
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261004-1940-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1940-08",
+      "description": "FE: ADMIN が 2 人の片方が画面から退会すると成功し、/dashboard へ移る",
+      "tests": [
+        {
+          "name": "[slug].lastAdminLeave.spec",
+          "evidence": "frontend/app/pages/teams/[slug].lastAdminLeave.spec.ts"
+        },
+        {
+          "name": "useOrgDetail.lastAdminLeave.spec",
+          "evidence": "frontend/app/composables/useOrgDetail.lastAdminLeave.spec.ts"
+        },
+        {
+          "name": "LastAdminRejectionContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/LastAdminRejectionContractIT.java"
+        },
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261004-1940-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1940-09",
+      "description": "FE: 唯一の ADMIN が退会すると案内文が出て、画面は移動せず所属中のまま",
+      "tests": [
+        {
+          "name": "[slug].lastAdminLeave.spec",
+          "evidence": "frontend/app/pages/teams/[slug].lastAdminLeave.spec.ts"
+        },
+        {
+          "name": "useOrgDetail.lastAdminLeave.spec",
+          "evidence": "frontend/app/composables/useOrgDetail.lastAdminLeave.spec.ts"
+        },
+        {
+          "name": "LastAdminRejectionContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/LastAdminRejectionContractIT.java"
+        },
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261004-1940-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1940-10",
+      "description": "FE: BE の日本語 message を含む 409 ROLE_004 でも、ja/en/zh/ko/es/de の各言語の案内が出る",
+      "tests": [
+        {
+          "name": "resolveApiErrorMessage.lastAdmin.spec",
+          "evidence": "frontend/app/utils/resolveApiErrorMessage.lastAdmin.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-1940-11",
+      "description": "FE: 他に所属者がいない唯一の ADMIN にも招待してから引き継ぐ案内が出て、存在しない削除の操作は案内しない。打診済みの場合はメンバー画面で保留の状態と取消を確認できる",
+      "tests": [
+        {
+          "name": "resolveApiErrorMessage.lastAdmin.spec",
+          "evidence": "frontend/app/utils/resolveApiErrorMessage.lastAdmin.spec.ts"
+        },
+        {
+          "name": "members.lastAdminPendingOffer.spec",
+          "evidence": "frontend/tests/unit/pages/members.lastAdminPendingOffer.spec.ts"
+        },
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261004-1940-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1940-12",
+      "description": "FE: メンバー一覧で ROLE_004 の拒否後に再取得が失敗しても、誤ったロールを表示しない",
+      "tests": [
+        {
+          "name": "MemberTable.lastAdminResync.spec",
+          "evidence": "frontend/app/components/MemberTable.lastAdminResync.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52496990072,
+      "note": "PR #6797 head 818dd157: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 52496990225,
+      "note": "PR #6797 head 818dd157: Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 52496990037,
+      "note": "PR #6797 head 818dd157: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 52496990036,
+      "note": "PR #6797 head 818dd157: API Drift — Check (PR) success"
+    },
+    {
+      "runId": 52496990245,
+      "note": "PR #6797 head 818dd157: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 52496990140,
+      "note": "PR #6797 head 818dd157: Lighthouse CI success"
+    },
+    {
+      "runId": 52496990060,
+      "note": "PR #6797 head 818dd157: Task-List PR Gate (trigger) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6797"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261004-1940-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261004-1940-exploratory.md"
+    }
+  },
+  "regressions": []
+}

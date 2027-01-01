@@ -30,6 +30,19 @@ public interface StorageService {
     String generateDownloadUrl(String s3Key, Duration ttl);
 
     /**
+     * 保存名を指定したダウンロード用の Pre-signed GET URL を生成する（CMP-261225-1536）。
+     *
+     * <p>署名 URL に {@code response-content-disposition}（attachment + RFC 5987 の {@code filename*}）を含める。
+     * 改行などの制御文字と {@code /} {@code \\} は {@code _} に置き換える。</p>
+     *
+     * @param s3Key            オブジェクトキー
+     * @param ttl              有効期限
+     * @param downloadFileName 保存名
+     * @return 署名付きダウンロードURL
+     */
+    String generateDownloadUrl(String s3Key, Duration ttl, String downloadFileName);
+
+    /**
      * サーバーサイドアップロード（byte配列）。
      *
      * @param s3Key       オブジェクトキー

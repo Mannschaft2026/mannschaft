@@ -57,7 +57,7 @@ const MOCK_SCOPE_DEFAULTS = [
 
 const MOCK_STAMP_LOGS = [
   {
-    stampId: 10,
+    id: 10,
     sealId: 1,
     variant: 'LAST_NAME',
     targetType: 'DOCUMENT',

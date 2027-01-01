@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { TodoStatusLabelInfo } from '~/types/todoStatusLabel'
+import { canEditTodoContent } from '~/utils/todoScopeAccess'
 
 definePageMeta({
   middleware: 'auth',
@@ -17,6 +18,7 @@ const { markIfDenied } = useScopeNotFound()
 const errorHandler = useErrorHandler()
 const { isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
 const { formatDate, formatDateTime } = useDatetime()
+const authStore = useAuthStore()
 
 /** Wave 1 DTO刷新: ネスト構造 */
 interface TodoDetail {
@@ -61,6 +63,9 @@ interface TodoDetail {
 }
 
 const todo = ref<TodoDetail | null>(null)
+const canEditContent = computed(() =>
+  canEditTodoContent(todo.value, authStore.currentUser?.id, isAdminOrDeputy.value),
+)
 const loading = ref(true)
 const showEditDialog = ref(false)
 // F02.3.1 Phase 2 — キャッチボール
@@ -77,7 +82,8 @@ const confirmDialogVisible = ref(false)
 const changing = ref(false)
 
 async function loadTodo() {
-  loading.value = true
+  // 骨組みは初回だけ出す。編集・状態変更の後の再取得で出すと、メモの書きかけごと画面が作り直される
+  loading.value = !todo.value
   try {
     const res = await todoApi.getTodo('team', teamSlug, todoId)
     // progressRate / progressManual が存在しない場合はデフォルト値を設定
@@ -195,7 +201,7 @@ onMounted(async () => {
             size="small"
             @click="showHandoffDialog = true"
           />
-          <Button v-if="isAdminOrDeputy" :label="t('todo.detail.editButton')" icon="pi pi-pencil" outlined size="small" @click="showEditDialog = true" />
+          <Button v-if="canEditContent" :label="t('todo.detail.editButton')" icon="pi pi-pencil" outlined size="small" @click="showEditDialog = true" />
         </div>
       </div>
     </div>
@@ -322,26 +328,27 @@ onMounted(async () => {
         <TodoProgressControl
           :progress-rate="todo.progressRate"
           :progress-manual="todo.progressManual"
+          :can-switch-mode="canEditContent"
           @update:progress-rate="onProgressRateUpdate"
           @update:progress-manual="onProgressManualUpdate"
         />
       </div>
 
-      <div v-else-if="activeDetailTab === 'shared_memo'">
+      <!-- 別のタブを見ている間も、書きかけ・保存に失敗した本文を保つ -->
+      <KeepAlive>
         <TodoSharedMemo
+          v-if="activeDetailTab === 'shared_memo'"
           scope-type="team"
           :scope-id="teamSlug"
           :todo-id="todoId"
         />
-      </div>
-
-      <div v-else-if="activeDetailTab === 'personal_memo'">
         <TodoPersonalMemo
+          v-else-if="activeDetailTab === 'personal_memo'"
           scope-type="team"
           :scope-id="teamSlug"
           :todo-id="todoId"
         />
-      </div>
+      </KeepAlive>
     </SectionCard>
 
     <!-- コメント -->

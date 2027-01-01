@@ -1,15 +1,28 @@
 <script setup lang="ts">
 const { t, tm } = useI18n()
+const extendedScopeOpen = useExtendedScopeOpen()
 type StepRecord = Record<string, string>
 function resolveSteps(key: string): string[] {
   const raw = tm(key) as StepRecord | null
   if (!raw || typeof raw !== 'object') return []
   return Object.keys(raw).map((k) => t(`${key}.${k}`))
 }
+/**
+ * 範囲外（有料プラン・無料プランの上限）に触れる制限の項目（陣 A4-7 T12）。閉鎖中・未取得・取得失敗では
+ * `restrictions.closedItems` の閉鎖用の文言に差し替える。閉鎖中も「利用できません」「上限に達しています」の札は出るので、
+ * 項目は隠さず範囲外の語を含まない説明にする。
+ */
+const CLOSED_RESTRICTION_ITEMS: ReadonlySet<string> = new Set(['paid', 'limit'])
 const toggleSteps = computed<string[]>(() => resolveSteps('module_settings_guide.toggle.steps'))
-const restrictionItems = computed<string[]>(() =>
-  resolveSteps('module_settings_guide.restrictions.items'),
-)
+const restrictionItems = computed<string[]>(() => {
+  const raw = tm('module_settings_guide.restrictions.items') as StepRecord | null
+  if (!raw || typeof raw !== 'object') return []
+  return Object.keys(raw).map((k) =>
+    !extendedScopeOpen.value && CLOSED_RESTRICTION_ITEMS.has(k)
+      ? t(`module_settings_guide.restrictions.closedItems.${k}`)
+      : t(`module_settings_guide.restrictions.items.${k}`),
+  )
+})
 </script>
 
 <template>

@@ -235,6 +235,15 @@ CSP 違反を収集できるよう、`report-uri` ディレクティブを追加
 - メソッド: GET/POST/PUT/PATCH/DELETE/OPTIONS
 - `allowCredentials=true`（HttpOnly Cookie 送信のため）
 - プリフライトキャッシュ 1 時間
+- 公開ヘッダ（`Access-Control-Expose-Headers`）: `X-Extended-Scope-View` の 1 つだけ。先行リリースの範囲外機能の表示版で、値は `OPEN`／`CLOSED` の 2 値だけ。機微な情報（利用者・テナント・権限の内容）は含まない。要求ヘッダとしても許可する
+
+### 6.1 必須の要求ヘッダ `X-Extended-Scope-View`（CMP-261217-2355）
+
+権限グループの更新 3 経路（`PATCH /api/v1/teams/{slug}/permission-groups/{groupId}`・`PATCH /api/v1/organizations/{slug}/permission-groups/{groupId}`・`PUT /api/v1/admin/permission-groups/{id}`）は、取得時の応答ヘッダの値を要求ヘッダとして送ることが**必須**。無い、または値が不正なら 400 `FEATURE_GATE_003`、取得時と現在の開閉が違えば 409 `FEATURE_GATE_002` で、どちらも更新しない。
+
+- このヘッダは認可の手段ではない。認可・越境の秘匿はヘッダの検査より先に行う。閉鎖の判定（403 `FEATURE_GATE_001`）もヘッダの値ではなくサーバーの状態で決める。
+- **破壊的な契約変更**として扱う。ヘッダを送らないクライアント（旧画面・旧 PWA・将来のネイティブアプリ）の更新は 400 になる。
+- 対象 API の一覧の正本は `common/featuregate/ExtendedScopeViewTargets.java`。
 
 ---
 
@@ -276,6 +285,7 @@ CSP 違反を収集できるよう、`report-uri` ディレクティブを追加
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-28 | §6 に公開ヘッダ `X-Extended-Scope-View` と必須の要求ヘッダの契約（§6.1）を追記（CMP-261217-2355） |
 | 2026-05-26 | 新規作成。nuxt-security による nonce CSP・各ヘッダー・責務分担を定義 |
 | 2026-05-26 | フロント実装（`feature/security-fe-csp`）。`nuxt-security@2.6.0` 導入、`frontend/nuxt.config.ts` に `security: {...}` を追加。nonce 有効・CSRF/rateLimiter/xssValidator/corsHandler 等は無効化（API 防御はバックエンド責務）。Permissions-Policy は実コード棚卸し結果（geolocation/camera/screen-wake-lock/publickey-credentials-get/web-share/fullscreen を `self` 許可、その他無効化）を反映。devtools を本番無効化。実機 CSP 検証（PrimeVue ダイアログ・Google Maps 埋め込み・画像表示・PWA SW 登録）は残課題 |
 | 2026-05-26 | CSP 精緻化（`feature/security-fe-csp-refine`）。①style-src の nonce 化可否を実地検証し「現状不可（PrimeVue 4.5.4 のクライアント実行時 `useStyle` 注入 vs nuxt-security の per-request nonce 不一致）」と結論、`'unsafe-inline'` 維持を確定（§4.0）。②CSP `report-uri` を追加（`/api/v1/security/csp-reports`、受信 EP は未実装＝別途起票、§4.1）。`report-to` は companion ヘッダー不在のため見送り。③SRI は外部 JS なし・Google Fonts は SRI 非推奨で現状 N/A、自オリジンバンドルは nuxt-security `sri:true` が自動付与済みと整理（§8.1） |

@@ -207,7 +207,7 @@ class CommitteeServiceToBuilderTest {
     class CreateCommittee {
 
         @Test
-        @DisplayName("locks initial chair before checking active organization membership")
+        @DisplayName("初代委員長をロックしてから組織の正式メンバー以上であることを確認する")
         void locksInitialChairBeforeMembershipCheck() throws Exception {
             CommitteeCreateRequest request = createRequest();
             given(accessControlService.isAdminOrAbove(USER_ID, ORG_ID, "ORGANIZATION"))
@@ -217,7 +217,7 @@ class CommitteeServiceToBuilderTest {
 
             InOrder order = inOrder(userRowLockService, accessControlService);
             order.verify(userRowLockService).lockAll(INITIAL_CHAIR_USER_ID);
-            order.verify(accessControlService).checkMembership(
+            order.verify(accessControlService).checkRegularMemberOrAbove(
                     INITIAL_CHAIR_USER_ID, ORG_ID, "ORGANIZATION");
             order.verify(accessControlService).isAdminOrAbove(USER_ID, ORG_ID, "ORGANIZATION");
             verify(committeeRepository).save(any(CommitteeEntity.class));
@@ -225,12 +225,12 @@ class CommitteeServiceToBuilderTest {
         }
 
         @Test
-        @DisplayName("rejects an initial chair without active organization membership")
-        void rejectsInitialChairWithoutActiveOrganizationMembership() throws Exception {
+        @DisplayName("初代委員長が組織の正式メンバー以上でなければ保存しない")
+        void rejectsIneligibleInitialChair() throws Exception {
             CommitteeCreateRequest request = createRequest();
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
                     .given(accessControlService)
-                    .checkMembership(INITIAL_CHAIR_USER_ID, ORG_ID, "ORGANIZATION");
+                    .checkRegularMemberOrAbove(INITIAL_CHAIR_USER_ID, ORG_ID, "ORGANIZATION");
 
             assertThatThrownBy(() -> committeeService.createCommittee(ORG_ID, request, USER_ID))
                     .isInstanceOf(BusinessException.class);

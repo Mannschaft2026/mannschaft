@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { computed, onMounted, ref, shallowRef, watch, type Component } from 'vue'
@@ -22,6 +24,15 @@ vi.mock('~/composables/useUndoToast', () => ({ useUndoToast: () => ({ showUndoTo
 vi.mock('~/stores/useAuthStore', () => ({ useAuthStore: () => ({ currentUser: { id: 1 } }) }))
 vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: mocks.confirmRequire }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key === 'bulletin.unknownAuthor' ? '投稿者不明' : key }) }))
+
+// import した辞書はコンパイル済みの形になるため、JSON の原文を読む。
+const jaBulletin: unknown = JSON.parse(readFileSync(resolve(process.cwd(), 'app/locales/ja/bulletin.json'), 'utf-8').replace(/^\uFEFF/, ''))
+
+/** テンプレートの $t は本番の ja 辞書で引く（画面に出る日本語で照合するため）。 */
+function ja(key: string, params: Record<string, unknown> = {}): string {
+  const found = key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], jaBulletin)
+  return typeof found === 'string' ? found.replace(/\{(\w+)\}/g, (_, name: string) => String(params[name])) : key
+}
 
 function thread(displayName: string | null = null, body = '<p>消えてはならない本文</p>'): BulletinThreadResponse {
   return {
@@ -71,7 +82,7 @@ function renderDetail() {
   const errors: unknown[] = []
   const view = mount(BulletinThreadDetail, {
     props: { threadId: 163, canManage: true },
-    global: { stubs, config: { errorHandler: error => errors.push(error) } },
+    global: { mocks: { $t: ja }, stubs, config: { errorHandler: error => errors.push(error) } },
   })
   return { view, errors }
 }
@@ -215,7 +226,7 @@ describe('返信可否（canReply）とロック表示', () => {
     if (canReply !== undefined) props.canReply = canReply
     const view = mount(BulletinThreadDetail, {
       props: props as { threadId: number },
-      global: { stubs, config: { errorHandler: error => errors.push(error) } },
+      global: { mocks: { $t: ja }, stubs, config: { errorHandler: error => errors.push(error) } },
     })
     return { view, errors }
   }
@@ -329,7 +340,7 @@ describe('掲示板詳細の管理ボタンの出し分け', () => {
     { who: '村の本人（管理の資格なし・従来どおり出さない）', scopeType: 'VILLAGE', authorId: 1, canManage: false, del: false, pinLock: false },
   ] as const)('$scopeType の $who → 削除 $del・ピン/ロック $pinLock', async ({ scopeType, authorId, canManage, del, pinLock }) => {
     mocks.getThread.mockResolvedValue({ data: { ...thread('投稿者'), scopeType, author: { id: authorId, displayName: '投稿者', avatarUrl: null } } })
-    const view = mount(BulletinThreadDetail, { props: { threadId: 163, canManage }, global: { stubs } })
+    const view = mount(BulletinThreadDetail, { props: { threadId: 163, canManage }, global: { mocks: { $t: ja }, stubs } })
     await flushPromises()
     expect(labels(view).includes('削除')).toBe(del)
     expect(labels(view).includes('ピン留め')).toBe(pinLock)
@@ -343,7 +354,7 @@ describe('掲示板詳細のスレッド削除の確認', () => {
     const confirmRequire = mocks.confirmRequire
     mocks.deleteThread.mockResolvedValue({})
     mocks.getThread.mockResolvedValue({ data: { ...thread('投稿者'), scopeType, author: { id: 1, displayName: '投稿者', avatarUrl: null } } })
-    const view = mount(BulletinThreadDetail, { props: { threadId: 163, canManage: false }, global: { stubs } })
+    const view = mount(BulletinThreadDetail, { props: { threadId: 163, canManage: false }, global: { mocks: { $t: ja }, stubs } })
     await flushPromises()
     const deleteButton = () => view.findAll('button').find(button => button.text() === '削除')!
 
@@ -363,6 +374,75 @@ describe('掲示板詳細のスレッド削除の確認', () => {
     await (confirmRequire.mock.calls[1]![0] as { accept: () => Promise<void> | void }).accept()
     await flushPromises()
     expect(mocks.deleteThread).toHaveBeenCalledWith(163)
+    expect(view.emitted('back')).toHaveLength(1)
+  })
+})
+
+/**
+ * 削除の連打（CMP-261230-0440 AC-10）。確認ダイアログは閉じるアニメーション中も承諾を押せるので、
+ * 承諾が何度届いても DELETE は1回、成功後に失敗の通知を出さない。
+ */
+describe('掲示板詳細の削除の連打', () => {
+  type Confirm = { accept: () => Promise<void> | void, reject?: () => void }
+  const confirmAt = (index: number) => mocks.confirmRequire.mock.calls[index]![0] as Confirm
+  const alreadyDeleted = () => Promise.reject(Object.assign(new Error('not found'), { statusCode: 404 }))
+
+  async function openDetail() {
+    const rendered = renderDetail()
+    await flushPromises()
+    const press = async () => {
+      await rendered.view.findAll('button').find(button => button.text() === '削除')!.trigger('click')
+    }
+    return { ...rendered, press }
+  }
+
+  it('AC-10: 承諾が5回届いても DELETE は1回で、失敗の通知を出さない', async () => {
+    mocks.deleteThread.mockResolvedValueOnce({}).mockImplementation(alreadyDeleted)
+    const { view, press } = await openDetail()
+    await press()
+    for (let i = 0; i < 5; i++) void confirmAt(0).accept()
+    await flushPromises()
+
+    expect(mocks.deleteThread).toHaveBeenCalledTimes(1)
+    expect(mocks.showError).not.toHaveBeenCalled()
+    expect(view.emitted('back')).toHaveLength(1)
+  })
+
+  it('AC-10: 応答待ちと成功後のゴミ箱の押し直しでも DELETE は1回', async () => {
+    let resolve!: (value: unknown) => void
+    mocks.deleteThread
+      .mockImplementationOnce(() => new Promise((done) => { resolve = done }))
+      .mockImplementation(alreadyDeleted)
+    const { press } = await openDetail()
+    /** 押すたびに出る確認があれば承諾する（出さないのも可）。 */
+    const pressAndAccept = async () => {
+      const before = mocks.confirmRequire.mock.calls.length
+      await press()
+      if (mocks.confirmRequire.mock.calls.length > before) void confirmAt(before).accept()
+      await flushPromises()
+    }
+    await pressAndAccept()
+    await pressAndAccept()
+    resolve({})
+    await flushPromises()
+    await pressAndAccept()
+
+    expect(mocks.deleteThread).toHaveBeenCalledTimes(1)
+    expect(mocks.showError).not.toHaveBeenCalled()
+  })
+
+  it('AC-10: 削除に失敗したら、もう一度削除できる', async () => {
+    mocks.deleteThread.mockRejectedValueOnce(new Error('500')).mockResolvedValue({})
+    const { view, press } = await openDetail()
+    await press()
+    await confirmAt(0).accept()
+    await flushPromises()
+    await press()
+    await confirmAt(1).accept()
+    await flushPromises()
+
+    expect(mocks.deleteThread).toHaveBeenCalledTimes(2)
+    expect(mocks.showError).toHaveBeenCalledOnce()
     expect(view.emitted('back')).toHaveLength(1)
   })
 })

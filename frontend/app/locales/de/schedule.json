@@ -1,6 +1,6 @@
 {
   "schedule": {
-    "operation": { "update": "Terminplan aktualisieren", "create": "Terminplan erstellen", "detail": "Termindetails" },
+    "operation": { "update": "Terminplan aktualisieren", "create": "Terminplan erstellen", "detail": "Termindetails", "delete": "Termin löschen" },
     "dayEvents": "Termine für {date}",
     "noDayEvents": "Keine Termine",
     "form": {
@@ -53,6 +53,37 @@
     "common_delete": "Löschen",
     "description_label": "Beschreibung",
     "error_title_required": "Der Titel ist erforderlich",
+    "error_start_date_required": "Das Startdatum ist erforderlich",
+    "error_fields_heading": "Bitte überprüfen Sie Ihre Eingaben",
+    "fieldName": {
+      "description": "Beschreibung",
+      "location": "Ort",
+      "allDay": "Ganztägig",
+      "eventType": "Terminart",
+      "visibility": "Sichtbarkeit",
+      "minViewRole": "Rollen mit Leserecht",
+      "minResponseRole": "Rollen mit Antwortrecht",
+      "targetMode": "Zielgruppeneinstellung",
+      "targetUserIds": "Zielpersonen",
+      "attendanceRequired": "Anwesenheitsabfrage",
+      "attendanceDeadline": "Frist für die Rückmeldung",
+      "commentOption": "Kommentareinstellung",
+      "eventCategoryId": "Veranstaltungskategorie",
+      "academicYear": "Jahrgang",
+      "updateScope": "Änderungen anwenden auf",
+      "recurrenceRule": "Wiederholung",
+      "surveys": "Umfragen",
+      "reminders": "Erinnerungen",
+      "absoluteReminders": "Erinnerungen zu festem Zeitpunkt",
+      "scheduledSurveys": "Geplante Umfragen",
+      "scheduledAttendance": "Geplante Anwesenheitsabfrage",
+      "color": "Farbe",
+      "syncConfirmation": "Bestätigung der Übernahme ins Aktivitätsprotokoll",
+      "allowProxyAttendance": "Stellvertretende Teilnahme erlauben",
+      "isProxyAutoAccept": "Vertretungsanfragen automatisch annehmen",
+      "includeSupporters": "Unterstützer einbeziehen",
+      "teamBreakdownEnabled": "Aufschlüsselung nach Team"
+    },
     "success_create": "Veranstaltung erstellt",
     "success_update": "Veranstaltung aktualisiert",
     "success_create_personal": "Termin hinzugefügt",
@@ -250,6 +281,7 @@
     },
     "targetAudience": { "label": "Termin-Zielgruppe", "allMembers": "Alle", "selectMembers": "Mitglieder auswählen", "memberPlaceholder": "Zielgruppenmitglieder auswählen", "more": "und {count} weitere", "selectedCount": "{count} ausgewählt", "invalidSelection": "Wähle zwischen 1 und 500 Mitgliedern aus" },
     "memberColor": { "column": "Terminfarbe", "auto": "Automatisch", "reset": "Auf automatische Farbe zurücksetzen", "updated": "Terminfarbe des Mitglieds aktualisiert", "resetDone": "Automatische Terminfarbe wiederhergestellt", "updateFailed": "Terminfarbe des Mitglieds konnte nicht aktualisiert werden", "colorLabel": "Terminfarbe für {name}" },
+    "gantt_denied": "Nur Mitglieder dieses Teams oder dieser Organisation können die TODOs sehen",
     "todo_load_error": {
       "summary": "TODOs konnten nicht geladen werden",
       "detail": "TODOs konnten im Kalender nicht angezeigt werden. Termine werden weiterhin angezeigt. Bitte später neu laden."

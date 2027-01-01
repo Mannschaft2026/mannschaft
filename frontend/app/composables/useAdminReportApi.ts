@@ -15,77 +15,6 @@ export type AdminApiScope = { scopeType: 'TEAM' | 'ORGANIZATION'; scopeId: numbe
 export function useAdminReportApi() {
   const api = useApi()
 
-  // === 権限グループ管理 ===
-  async function getPermissionGroups(scope: AdminApiScope) {
-    return api<{
-      data: Array<{
-        id: number
-        name: string
-        description: string | null
-        permissions: string[]
-        createdAt: string
-      }>
-    }>('/api/v1/admin/permission-groups', { query: scope })
-  }
-
-  async function createPermissionGroup(
-    scope: AdminApiScope,
-    body: {
-      name: string
-      description?: string
-      permissions: string[]
-    },
-  ) {
-    return api<{
-      data: {
-        id: number
-        name: string
-        description: string | null
-        permissions: string[]
-        createdAt: string
-      }
-    }>('/api/v1/admin/permission-groups', { method: 'POST', query: scope, body })
-  }
-
-  async function updatePermissionGroup(
-    id: number,
-    body: { name?: string; description?: string; permissions?: string[] },
-  ) {
-    return api<{
-      data: {
-        id: number
-        name: string
-        description: string | null
-        permissions: string[]
-        createdAt: string
-      }
-    }>(`/api/v1/admin/permission-groups/${id}`, { method: 'PUT', body })
-  }
-
-  async function deletePermissionGroup(id: number) {
-    return api(`/api/v1/admin/permission-groups/${id}`, { method: 'DELETE' })
-  }
-
-  async function assignPermissionGroup(scope: AdminApiScope, groupId: number, userId: number) {
-    return api(`/api/v1/admin/permission-groups/${groupId}/assign/${userId}`, {
-      method: 'PATCH',
-      query: scope,
-    })
-  }
-
-  async function unassignPermissionGroup(scope: AdminApiScope, groupId: number, userId: number) {
-    return api(`/api/v1/admin/permission-groups/${groupId}/unassign/${userId}`, {
-      method: 'PATCH',
-      query: scope,
-    })
-  }
-
-  async function duplicatePermissionGroup(groupId: number) {
-    return api<{ data: string }>(`/api/v1/admin/permission-groups/${groupId}/duplicate`, {
-      method: 'POST',
-    })
-  }
-
   // === Admin Dashboard (F10.1) ===（集計の取得は useAdminDashboardApi.getDashboard）
   /** スコープ内ユーザー一覧。BE は scopeType・scopeId 必須（欠落は 400）。 */
   async function getAdminDashboardUsers(
@@ -226,13 +155,6 @@ export function useAdminReportApi() {
   }
 
   return {
-    getPermissionGroups,
-    createPermissionGroup,
-    updatePermissionGroup,
-    deletePermissionGroup,
-    assignPermissionGroup,
-    unassignPermissionGroup,
-    duplicatePermissionGroup,
     getAdminDashboardUsers,
     getFeedbacks,
     respondToFeedback,

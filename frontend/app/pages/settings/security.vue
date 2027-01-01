@@ -71,7 +71,7 @@ async function loadData() {
     credentials.value = credRes.data
     hasPassword.value = profileRes.data.hasPassword
   } catch {
-    notification.error('セキュリティ情報の取得に失敗しました')
+    notification.error(t('settings_pages.security.load_error'))
   } finally {
     loading.value = false
   }
@@ -82,19 +82,19 @@ async function handleRevokeSession(id: number) {
   try {
     await revokeSession(id)
     sessions.value = sessions.value.filter((s) => s.id !== id)
-    notification.success('セッションを無効化しました')
+    notification.success(t('settings.security.toast.revoke_success'))
   } catch {
-    notification.error('セッションの無効化に失敗しました')
+    notification.error(t('settings.security.toast.revoke_error'))
   }
 }
 
 async function handleRevokeAllSessions() {
   try {
     await revokeAllSessions()
-    notification.success('全デバイスからログアウトしました')
+    notification.success(t('settings.security.toast.revoke_all_success'))
     authStore.logout()
   } catch {
-    notification.error('全デバイスログアウトに失敗しました')
+    notification.error(t('settings.security.toast.revoke_all_error'))
   }
 }
 
@@ -132,9 +132,9 @@ async function handleRenameCredential() {
     const idx = credentials.value.findIndex((c) => c.id === renameTarget.value!.id)
     if (idx !== -1) credentials.value[idx] = res.data
     renameDialog.value = false
-    notification.success('デバイス名を更新しました')
+    notification.success(t('settings.security.toast.rename_success'))
   } catch {
-    notification.error('デバイス名の更新に失敗しました')
+    notification.error(t('settings.security.toast.rename_error'))
   }
 }
 
@@ -187,7 +187,7 @@ async function handlePasskeyRegister() {
 
 <template>
   <div class="mx-auto max-w-2xl">
-    <PageHeader title="セキュリティ" help @help="showHelp = true" />
+    <PageHeader :title="$t('settings.hub.security.label')" help @help="showHelp = true" />
 
     <SecurityHelpDialog v-model:visible="showHelp" />
 

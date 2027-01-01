@@ -760,7 +760,7 @@ public class TeamController {
         // §3.6 により SYSTEM_ADMIN も免除しない）を越えるチームでは、部外者が受け取るのと同じ形（ロールなし・権限なし・管理者でない）を返す。
         if (scopeContentAccessGate.isBeyondTeamContentCap(userId, id, SCOPE_TYPE)) {
             return ResponseEntity.ok(ApiResponse.of(
-                    new EffectivePermissionsResponse(null, List.of(), false, false, false, false, false, false)));
+                    new EffectivePermissionsResponse(null, List.of(), false, false, false, false, false, false, false)));
         }
         List<String> permissions = roleService.resolveEffectivePermissions(userId, id, SCOPE_TYPE);
         String roleName = accessControlService.getRoleName(userId, id, SCOPE_TYPE);
@@ -773,9 +773,13 @@ public class TeamController {
         boolean canManageReservations = reservationManageAccessGate.canManage(userId, id);
         // CMP-261217-1436: 募集管理の可否は門と同じ判定（ADMIN か MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN、かつ在籍中）
         boolean canManageRecruitments = recruitmentManageAccessGate.canManage(userId, RecruitmentScopeType.TEAM, id);
+        // CMP-261020-1531: クイック確認の管理可否は送信・宛先プレビューの門と同じ判定
+        boolean canManageConfirmable = accessControlService.hasAdminOrPermissionInScope(
+                userId, id, SCOPE_TYPE, "SEND_NOTIFICATION");
         return ResponseEntity.ok(ApiResponse.of(
                 new EffectivePermissionsResponse(roleName, permissions, scopeAdmin, canGrantAdminOnly,
-                        canCreateVoteSession, scopeAdminOrDeputy, canManageReservations, canManageRecruitments)));
+                        canCreateVoteSession, scopeAdminOrDeputy, canManageReservations, canManageRecruitments,
+                        canManageConfirmable)));
     }
 
     /**

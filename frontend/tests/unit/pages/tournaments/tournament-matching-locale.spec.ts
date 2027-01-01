@@ -35,7 +35,8 @@ mockNuxtImport('useTeamAccessGate', () => () => ({
 mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
 mockNuxtImport('useDatetime', () => () => ({ formatDate: (v: string) => v, formatDateTime: (v: string) => v }))
 mockNuxtImport('useRelativeTime', () => () => ({ relativeTime: () => '-' }))
-mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(true), loadPermissions: vi.fn() }))
+mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(true), canManageScope: ref(true), roleResolved: ref(true), loadPermissions: vi.fn() }))
+mockNuxtImport('useOrganizationApi', () => () => ({ getTeamsInOrg: vi.fn() }))
 mockNuxtImport('useAuthStore', () => () => ({ user: { id: 1 } }))
 mockNuxtImport('useMatchingApi', () => () => ({
   createRequest: api.createRequest, searchRequests: api.searchRequests, getTeamRequests: api.searchRequests,

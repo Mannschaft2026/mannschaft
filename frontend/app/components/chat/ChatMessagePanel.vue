@@ -87,6 +87,11 @@ const scrollContainer = computed(() => messageListRef.value?.scrollContainer ?? 
 // --- スレッド展開パネル（新版: ChatThreadPanel コンポーネントへ委譲） ---
 const threadRootMessageId = ref<number | null>(null)
 
+// 768px 未満ではスレッド欄が会話を覆う。会話は残したまま（書きかけとスクロール位置を保つ）、
+// 覆われた入力欄・送信ボタンへキーボード等で届いて誤送信しないよう、操作だけを止める。
+const { isDesktop } = useIsDesktop()
+const isCoveredByThread = computed(() => threadRootMessageId.value !== null && !isDesktop.value)
+
 function openThread(messageId: number) {
   threadRootMessageId.value = messageId
 }
@@ -485,11 +490,12 @@ onUnmounted(() => {
     />
 
     <!-- メインコンテンツエリア（メッセージ + サイドスレッドパネル） -->
-    <div class="flex flex-1 overflow-hidden">
+    <div class="relative flex flex-1 overflow-hidden">
       <!-- メッセージエリア -->
       <div
-        class="flex flex-1 flex-col"
+        class="flex min-w-0 flex-1 flex-col"
         :class="threadRootMessageId ? 'border-r border-surface-200 dark:border-surface-700' : ''"
+        :inert="isCoveredByThread"
       >
         <!-- メッセージ一覧 -->
         <ChatMessageList
@@ -524,11 +530,11 @@ onUnmounted(() => {
         />
       </div>
 
-      <!-- スレッドパネル（デスクトップ: 右スライドイン） -->
+      <!-- スレッドパネル（768px 以上: 会話の右に並べる / 768px 未満: 会話の上に全面で重ねる。z-20 は会話側の絵文字ピッカーより手前に出すため） -->
       <Transition name="slide-right">
         <div
           v-if="threadRootMessageId"
-          class="w-80 shrink-0 bg-surface-50 dark:bg-surface-900"
+          class="absolute inset-0 z-20 bg-surface-50 dark:bg-surface-900 md:static md:z-auto md:w-80 md:shrink-0"
         >
           <ChatThreadPanel
             :root-message-id="threadRootMessageId"

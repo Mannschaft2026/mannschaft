@@ -1,5 +1,9 @@
 package com.mannschaft.app.recruitment.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.recruitment.RecruitmentErrorCode;
+import com.mannschaft.app.recruitment.service.RecruitmentMutationScope;
 import com.mannschaft.app.recruitment.RecruitmentVisibility;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
@@ -108,4 +112,25 @@ public class UpdateRecruitmentListingRequest {
      */
     @Schema(description = "payeeKind=USER のとき必須の受領者ユーザー ID（users.id・null は変更なし）", example = "123")
     private final Long payeeUserId;
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    private RecruitmentMutationScope mutationScope;
+
+    /** 認可ファサードからだけ受け取る保存対象と削除世代。 */
+    @JsonIgnore
+    @Schema(hidden = true)
+    public UpdateRecruitmentListingRequest withMutationScope(RecruitmentMutationScope scope) {
+        this.mutationScope = scope;
+        return this;
+    }
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    public RecruitmentMutationScope getMutationScope() {
+        if (mutationScope == null) {
+            throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
+        }
+        return mutationScope;
+    }
 }

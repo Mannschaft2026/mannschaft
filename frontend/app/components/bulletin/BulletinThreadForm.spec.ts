@@ -24,14 +24,14 @@ it('既存契約: 投稿失敗時はダイアログ・入力・下書きを保�
       Select: true, AnnouncementToggle: true,
     } },
   })
-  await wrapper.get<HTMLInputElement>('input[placeholder="スレッドのタイトル"]').setValue('保持するタイトル')
+  await wrapper.get<HTMLInputElement>('input[placeholder="bulletin.form.title_placeholder"]').setValue('保持するタイトル')
   await wrapper.get('textarea').setValue('保持する本文')
-  await wrapper.findAll('button').find(button => button.text() === '投稿')!.trigger('click')
+  await wrapper.findAll('button').find(button => button.text() === 'bulletin.form.submit')!.trigger('click')
   await flushPromises()
 
   expect(createThread).toHaveBeenCalledOnce()
   expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
-  expect(wrapper.get<HTMLInputElement>('input[placeholder="スレッドのタイトル"]').element.value).toBe('保持するタイトル')
+  expect(wrapper.get<HTMLInputElement>('input[placeholder="bulletin.form.title_placeholder"]').element.value).toBe('保持するタイトル')
   expect(wrapper.get('textarea').element.value).toBe('保持する本文')
   expect(JSON.parse(localStorage.getItem('bulletin-draft-TEAM-1')!)).toMatchObject({ title: '保持するタイトル', body: '保持する本文' })
   expect(wrapper.emitted('saved')).toBeUndefined()

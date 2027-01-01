@@ -168,6 +168,16 @@ function makeBoard(over: Partial<CorkboardDetail> = {}): CorkboardDetail {
  * 指定した route で WrapperComponent を再マウントし composableResult を更新して返すヘルパ。
  * mountSuspended の route オプションにより Nuxt 内部ルーターが更新される。
  */
+function wireBoard(board: CorkboardDetail) {
+  return {
+    id: board.id, name: board.name, ownerId: board.ownerId, version: board.version,
+    scope: { scopeType: board.scopeType, scopeId: board.scopeId === null ? null : Number(board.scopeId) },
+    settings: { backgroundStyle: board.backgroundStyle, editPolicy: board.editPolicy, isDefault: board.isDefault },
+    boardContent: { cards: board.cards, groups: board.groups, createdAt: board.createdAt, updatedAt: board.updatedAt },
+    viewerCanEdit: board.viewerCanEdit,
+  }
+}
+
 async function mountWithRoute(
   routeLocation: RouteLocationRaw,
 ): Promise<UseCorkboardDetailResult> {
@@ -377,7 +387,7 @@ describe('useCorkboardDetail', () => {
       })
 
       const fakeBoard = makeBoard({ id: 42, scopeType: 'PERSONAL', viewerCanEdit: true })
-      mockGetBoardDetail.mockResolvedValue({ data: fakeBoard })
+      mockGetBoardDetail.mockResolvedValue({ data: wireBoard(fakeBoard) })
 
       await composable.load()
 
@@ -423,7 +433,7 @@ describe('useCorkboardDetail', () => {
       const composable = await mountWithRoute('/corkboard/55')
 
       const fakeBoard = makeBoard({ id: 55 })
-      mockGetBoardDetailByBoardId.mockResolvedValue({ data: fakeBoard })
+      mockGetBoardDetailByBoardId.mockResolvedValue({ data: wireBoard(fakeBoard) })
 
       await composable.load()
 

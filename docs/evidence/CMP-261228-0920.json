@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261228-0920",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 6592,
+    "sha": "875d94e76bd7756fd9cdfb38e40e93ca7eb44a62"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "7領地の進捗、依存先、共有保持、着手候補、終結状態をCLIで読み取り専用に集約する。",
+      "tests": [
+        {
+          "name": "関白AC1: 7領地の進捗・依存先・最新依頼・保持・候補・終結を読取集約する",
+          "evidence": "scripts/boundary-coordination.test.mjs"
+        },
+        {
+          "name": "関白AC3: 実CLIはowner不要で読み取り、台帳ref・作業木・indexを変更しない",
+          "evidence": "scripts/boundary-coordination.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "L2の限定編集は担当と入口を検証し、競合しない場合だけ2つの共有資源を一括予約する。",
+      "tests": [
+        {
+          "name": "限定編集: L2 working ownerが2資源を原子的に予約し既存形式へ監査を追記する",
+          "evidence": "scripts/boundary-coordination.test.mjs"
+        },
+        {
+          "name": "限定編集: 非owner・非L2・未working・入口未充足・無根拠と混在を拒否する",
+          "evidence": "scripts/boundary-coordination.test.mjs"
+        },
+        {
+          "name": "限定編集: 他保持者の片側との衝突でも入力stateを変更せず個別経路と片側stateを拒否する",
+          "evidence": "scripts/boundary-coordination.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "定数の変更は実測との一致と減少を要求し、停止確認を伴う一括解放と既存の完了・移管操作に対応する。",
+      "tests": [
+        {
+          "name": "限定編集: count-decreaseは厳格な非負整数と実測一致の減少だけを許す",
+          "evidence": "scripts/boundary-coordination.test.mjs"
+        },
+        {
+          "name": "限定編集: 明示停止・証拠の一括解放とdone・領地release・handoffの整合を保つ",
+          "evidence": "scripts/boundary-coordination.test.mjs"
+        },
+        {
+          "name": "限定編集: 実CLIのkind/count引数と一括解放を一時Git台帳で検証する",
+          "evidence": "scripts/boundary-coordination.test.mjs"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52190743122
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6592"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "開発用CLIと運用文書の変更。実台帳の隔離コピーで読取・競合・一括解放を検証済み。"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "開発用CLIと運用文書の変更で、アプリ画面・APIに変更がない。"
+    }
+  },
+  "regressions": []
+}

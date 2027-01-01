@@ -8,7 +8,7 @@ const MOCK_VALID_PREVIEW = {
   data: {
     isValid: true,
     issuer: {
-      displayName: '山田 太郎',
+      fullName: '山田 太郎',
       contactHandle: 'taro_yamada',
     },
     expiresAt: '2099-12-31T00:00:00Z',
@@ -18,7 +18,7 @@ const MOCK_VALID_PREVIEW = {
 const MOCK_INVALID_PREVIEW = {
   data: {
     isValid: false,
-    issuer: { displayName: '', contactHandle: null },
+    issuer: { fullName: '', contactHandle: null },
     expiresAt: null,
   },
 }

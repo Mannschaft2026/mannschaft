@@ -1,6 +1,8 @@
 package com.mannschaft.app.event.listener;
 
+import com.mannschaft.app.chat.ChatErrorCode;
 import com.mannschaft.app.chat.service.EventChatChannelService;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.event.EventStatus;
@@ -49,6 +51,10 @@ public class EventChatChannelListener {
                     event.getEventId(), event.getScopeType(), event.getScopeId(), event.getTitle()
             );
         } catch (Exception e) {
+            if (e instanceof BusinessException failure && failure.getErrorCode() == ChatErrorCode.CHANNEL_NOT_FOUND) {
+                log.debug("親スコープが削除されたためイベントチャンネルを作成しない: eventId={}", event.getEventId());
+                return;
+            }
             log.warn("イベントチャンネル自動作成に失敗: eventId={}", event.getEventId(), e);
         }
     }

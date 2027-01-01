@@ -17,6 +17,7 @@ import com.mannschaft.app.shift.repository.ShiftSwapRequestRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
 import jakarta.persistence.EntityManager;
@@ -37,6 +38,7 @@ import org.springframework.test.context.transaction.AfterTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -70,8 +72,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       SPECIFIC かつ {@code targetUserIds} に自分を含む。宛先が null・空・壊れた値の SPECIFIC は誰も承諾できない。</li>
  *   <li>承諾できない人のうち、閲覧できる人（{@code canView}: ADMIN・MANAGE_SHIFTS 付き DEPUTY・閲覧切替 ON の権限なし DEPUTY）は
  *       403 {@code COMMON_002}、閲覧できない人は不在の swapId と status・本文・Content-Type まで同一の 404 {@code SHIFT_005}。</li>
- *   <li>SUPPORTER・user_roles のみの ADMIN は指名の有無に依らず 403、越境・部外者・SYSTEM_ADMIN は 404、申請者本人は 400
- *       {@code SHIFT_016}（従来どおり）。拒否はすべて DB 不変。</li>
+ *   <li>SUPPORTER・user_roles のみの ADMIN は指名の有無に依らず承諾できず、依頼を閲覧できないので不在の swapId と同一の
+ *       404 {@code SHIFT_005}（CMP-261224-1608 Q3 で 403 から改訂。承諾の成功条件は変えない）。越境・部外者・SYSTEM_ADMIN は
+ *       404、申請者本人は 400 {@code SHIFT_016}（従来どおり）。拒否はすべて DB 不変。</li>
  *   <li>指名外の人が ACCEPTED/APPROVED/REJECTED/CANCELLED を叩いても 409 にならず 404（閲覧できる人は 403）。
  *       指名された人・OPEN_CALL は従来どおり 409 {@code SHIFT_013}。</li>
  *   <li>承認時にも指名を確かめる（マスター裁可 2026-12-23）: SPECIFIC で受諾者が宛先に含まれない ACCEPTED は APPROVE を
@@ -161,6 +164,7 @@ class ShiftSwapAcceptDesignationContractIT extends AbstractMySqlIntegrationTest 
     @Autowired private ShiftSwapRequestRepository swapRepository;
     @Autowired private FeatureFlagRepository featureFlagRepository;
     @Autowired private CacheManager cacheManager;
+    @Autowired private PlatformTransactionManager fixtureTransactionManager;
     @PersistenceContext private EntityManager em;
 
     private final Map<Actor, Long> actors = new EnumMap<>(Actor.class);
@@ -168,15 +172,17 @@ class ShiftSwapAcceptDesignationContractIT extends AbstractMySqlIntegrationTest 
     /** 指名の第三者（同チームの一般メンバー。どの表の操作者にもならない）。 */
     private Long bystander1;
     private Long bystander2;
+    private TeamOrgFixtureHelper.CommittedTeam committedTeam;
     private Long teamId;
     private String teamSlug;
     private int slotSeq;
 
     @BeforeEach
     void setUp() {
+        committedTeam = TeamOrgFixtureHelper.commitTeam(fixtureTransactionManager, em, "指名承諾チーム");
+        teamId = committedTeam.id();
+        teamSlug = committedTeam.slug();
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_SHIFT_ENABLED");
-        teamId = saveTeam();
-        teamSlug = teamRepository.findById(teamId).orElseThrow().getSlug();
         Long otherTeamId = saveTeam();
         for (Actor actor : Actor.values()) {
             actors.put(actor, newUser());
@@ -213,6 +219,9 @@ class ShiftSwapAcceptDesignationContractIT extends AbstractMySqlIntegrationTest 
     @AfterTransaction
     void 機能フラグのキャッシュをrollback後に戻す() {
         FeatureFlagTestSupport.clearFlagCaches(cacheManager);
+        if (committedTeam != null) {
+            committedTeam.rollbackAndDelete(fixtureTransactionManager, em);
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -234,8 +243,8 @@ class ShiftSwapAcceptDesignationContractIT extends AbstractMySqlIntegrationTest 
         };
         return switch (actor) {
             case REQUESTER -> Expect.error(400, "SHIFT_016");
-            case OTHER_ADMIN, OUTSIDER, SYSTEM_ADMIN -> notFound;
-            case SUPPORTER, USER_ROLES_ONLY_ADMIN -> forbidden;
+            // CMP-261224-1608（Q3 是）: SUPPORTER・user_roles のみの ADMIN も閲覧できない人として不在と同一の 404。
+            case OTHER_ADMIN, OUTSIDER, SYSTEM_ADMIN, SUPPORTER, USER_ROLES_ONLY_ADMIN -> notFound;
             case ADMIN, DEPUTY_WITH, DEPUTY_WITHOUT, MEMBER -> {
                 if (!viewer && fixture.hidden) {
                     yield notFound;

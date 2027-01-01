@@ -18,7 +18,10 @@
       "year_to": "Endjahr",
       "no_data": "Keine Reparaturplandaten",
       "total": "Gesamt",
-      "cpi_note": "CPI: 2024=100, Ministeriumsrichtlinie R5 1,5%/Jahr"
+      "cpi_note": "CPI: 2024=100, Ministeriumsrichtlinie R5 1,5%/Jahr",
+      "layer_toggle_label": "Anzeige der Reparaturkosten:",
+      "amount_axis": "Reparaturkosten (JPY)",
+      "coming_soon": "(in Vorbereitung)"
     },
     "category": {
       "EXTERIOR": "Außenfassade / Anstrich",

@@ -260,7 +260,7 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
 
             setAuth(authorId);
             mockMvc.perform(delete("/api/v1/blog/posts/{id}/preview-token", draftPostId))
-                    .andExpect(status().isNoContent());
+                    .andExpect(status().isOk());
 
             assertThat(postRepository.findById(draftPostId).orElseThrow().getPreviewTokenHash()).isNull();
         }

@@ -1,7 +1,7 @@
 package com.mannschaft.app.disclosure.controller;
 
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.common.ApiResponse;
-import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
@@ -45,7 +45,7 @@ import org.springframework.web.bind.annotation.RestController;
  * </p>
  *
  * <p><strong>権限制御</strong>（認可根治戦役 Wave3-B4 で実装）: 閲覧系（一覧・詳細）は
- * {@code AccessControlService.checkMembership}、出力実行・ダウンロード・期限延長は
+ * 在籍する管理者・副管理者（{@code ScopeContentAccessGate}。CMP-261226-1810）、出力実行・ダウンロード・期限延長は
  * {@code checkAdminOrAbove} を {@link DisclosureExportService} 側で検証する。
  * DEPUTY_ADMIN の Permission 単位（DISCLOSURE_EXPORT/DISCLOSURE_VIEW）細分化は
  * 引き続き Phase 2-β-5 以降の課題として残す。</p>
@@ -62,6 +62,7 @@ public class DisclosureExportController {
     /**
      * ドラフトを出力する。{@code format} は {@code pdf} / {@code xlsx} を受け付ける（大文字小文字無視）。
      */
+    @SupportAccessDenied
     @PostMapping("/disclosure-drafts/{draftId}/export")
     public ResponseEntity<ApiResponse<DisclosureExportResponse>> exportDraft(
             @PathVariable("organizationId") Long organizationId,
@@ -77,6 +78,7 @@ public class DisclosureExportController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
+    @SupportAccessDenied
     @GetMapping("/disclosure-exports")
     public PagedResponse<DisclosureExportResponse> listExports(
             @PathVariable("organizationId") Long organizationId,
@@ -94,6 +96,7 @@ public class DisclosureExportController {
                         result.getTotalPages()));
     }
 
+    @SupportAccessDenied
     @GetMapping("/disclosure-exports/{exportId}")
     public ApiResponse<DisclosureExportResponse> getExport(
             @PathVariable("organizationId") Long organizationId,
@@ -106,6 +109,7 @@ public class DisclosureExportController {
      * presigned ダウンロード URL を発行する。改ざん検出により SHA-256 不一致時は
      * {@link DisclosureErrorCode#DISCLOSURE_010} を返す（GlobalExceptionHandler 経由で 503）。
      */
+    @SupportAccessDenied
     @GetMapping("/disclosure-exports/{exportId}/download")
     public ApiResponse<DisclosureExportResponse> downloadExport(
             @PathVariable("organizationId") Long organizationId,
@@ -123,6 +127,7 @@ public class DisclosureExportController {
      * <p><strong>権限制御</strong>: ADMIN のみ許可する（設計書 §5.7、認可根治戦役 Wave3-B4 で
      * {@code AccessControlService.checkAdminOrAbove} を実装済み）。</p>
      */
+    @SupportAccessDenied
     @PatchMapping("/disclosure-exports/{exportId}/extend-expiry")
     public ApiResponse<DisclosureExportResponse> extendExpiry(
             @PathVariable("organizationId") Long organizationId,
@@ -141,6 +146,7 @@ public class DisclosureExportController {
      * F05.2 {@code CirculationDocumentEntity} を作成し、{@code disclosure_exports.circulation_document_id}
      * へ保存する。</p>
      */
+    @SupportAccessDenied
     @PostMapping("/disclosure-exports/{exportId}/circulation")
     public ResponseEntity<ApiResponse<DisclosureCirculationStartResponse>> startCirculation(
             @PathVariable("organizationId") Long organizationId,
@@ -152,15 +158,16 @@ public class DisclosureExportController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
+    /**
+     * 出力形式を解釈する。未対応の形式は {@code null} を返し、権限を確かめた後に Service が
+     * {@link DisclosureErrorCode#DISCLOSURE_004} で断る（権限の無い人には常に 403。CMP-261226-1810）。
+     */
     private DisclosureOutputFormat parseFormat(String format) {
-        if (format == null) {
-            throw new BusinessException(DisclosureErrorCode.DISCLOSURE_004);
-        }
         return switch (format.toLowerCase()) {
             case "pdf" -> DisclosureOutputFormat.PDF;
             case "xlsx", "excel" -> DisclosureOutputFormat.EXCEL;
             case "docx", "word" -> DisclosureOutputFormat.WORD; // Phase 3 以降
-            default -> throw new BusinessException(DisclosureErrorCode.DISCLOSURE_004);
+            default -> null;
         };
     }
 }

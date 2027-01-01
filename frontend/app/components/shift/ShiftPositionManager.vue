@@ -13,6 +13,7 @@ const positions = ref<ShiftPositionResponse[]>([])
 const loading = ref(true)
 const showDialog = ref(false)
 const saving = ref(false)
+const deleting = ref(false)
 const editing = ref<ShiftPositionResponse | null>(null)
 const form = ref({ name: '', displayOrder: 1 })
 
@@ -69,10 +70,15 @@ async function save() {
 }
 
 async function remove(id: number) {
-  if (!confirm(t('shift.positionManager.deleteConfirm'))) return
-  await shiftApi.deletePosition(id)
-  notification.success(t('shift.notification.deleteSuccess'))
-  await load()
+  if (deleting.value || !confirm(t('shift.positionManager.deleteConfirm'))) return
+  deleting.value = true
+  try {
+    await shiftApi.deletePosition(id)
+    notification.success(t('shift.notification.deleteSuccess'))
+    await load()
+  } finally {
+    deleting.value = false
+  }
 }
 
 onMounted(load)

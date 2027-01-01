@@ -2,6 +2,9 @@ package com.mannschaft.app.todo.dto;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.mannschaft.app.todo.service.TodoMutationScope;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
 import lombok.Getter;
 
@@ -14,6 +17,41 @@ import lombok.Getter;
 @Getter
 public class TodoStatusChangeRequest {
 
+    @JsonIgnore
+    @Schema(hidden = true)
+    private TodoMutationScope mutationScope;
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    public TodoStatusChangeRequest withMutationScope(TodoMutationScope scope) {
+        this.mutationScope = java.util.Objects.requireNonNull(scope);
+        return this;
+    }
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    public TodoMutationScope getMutationScope() {
+        return mutationScope;
+    }
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    private TodoMutationScope authorizationScope;
+
+    /** TODO の親と別のスコープで認可したとき、その親の削除も直列化する。 */
+    @JsonIgnore
+    @Schema(hidden = true)
+    public TodoStatusChangeRequest withAuthorizationScope(TodoMutationScope scope) {
+        this.authorizationScope = java.util.Objects.requireNonNull(scope);
+        return this;
+    }
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    public TodoMutationScope getAuthorizationScope() {
+        return authorizationScope;
+    }
+
     /**
      * 直接指定するステータス（後方互換）。
      * NULL の場合は {@code statusLabelId} からバケット経由で導出する。
@@ -22,7 +60,7 @@ public class TodoStatusChangeRequest {
 
     /**
      * 指定するカスタムステータスラベル ID（F02.3.1）。
-     * NULL の場合は {@code status} のみで動作（ラベル更新なし）。
+     * NULL の場合は {@code status} のみで動作し、現ラベルは新 status と同じバケットなら保持、食い違えば外れる。
      */
     private final Long statusLabelId;
 

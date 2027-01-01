@@ -83,7 +83,7 @@ class DisclosureFormDraftServiceTest {
     }
 
     @Test
-    @DisplayName("create(): 別組織のカスタムテンプレ参照は DISCLOSURE_002")
+    @DisplayName("create(): 別組織のカスタムテンプレ参照は DISCLOSURE_001")
     void create_crossTenantTemplate() {
         DisclosureFormTemplateEntity tpl = DisclosureFormTemplateEntity.builder()
                 .code("OTHER_ORG_CUSTOM").name("別組織カスタム").version("1")
@@ -97,7 +97,7 @@ class DisclosureFormDraftServiceTest {
         assertThatThrownBy(() -> service.create(100L, 1L, req))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
     }
 
     @Test
@@ -159,7 +159,7 @@ class DisclosureFormDraftServiceTest {
     }
 
     @Test
-    @DisplayName("update(): スコープ不一致は DISCLOSURE_002")
+    @DisplayName("update(): スコープ不一致は DISCLOSURE_001")
     void update_scopeMismatch() {
         DisclosureFormDraftEntity entity = DisclosureFormDraftEntity.builder()
                 .scopeType("ORGANIZATION").scopeId(999L)
@@ -174,7 +174,7 @@ class DisclosureFormDraftServiceTest {
         assertThatThrownBy(() -> service.update(100L, 10L, 1L, req))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
     }
 
     @Test

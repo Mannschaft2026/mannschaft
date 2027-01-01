@@ -50,7 +50,7 @@ Mannschaft は汎用の組織管理プラットフォームである。スポー
 
 | 領域 | 場所 | 規模 |
 |---|---|---|
-| BE | `backend/`（Java 21、Spring Boot 3.5.13、Gradle 9.9.4、Spring Modulith 1.4.13） | main の `.java` 8,642、ドメインのディレクトリ 121、テスト配下の `.java` 3,619（うち `*Test.java` 2,576） |
+| BE | `backend/`（Java 21、Spring Boot 3.5.16、Gradle 9.9.4、Spring Modulith 1.4.13） | main の `.java` 8,642、ドメインのディレクトリ 121、テスト配下の `.java` 3,619（うち `*Test.java` 2,576） |
 | DB | `backend/src/main/resources/db/migration/` | バージョン付き migration 1,237 本と繰り返し適用1本。まとめ直しは無く、毎回すべて適用する |
 | FE | `frontend/`（Nuxt 3.21、Vue 3.5、Pinia 3、PrimeVue 4.5、PWA、6言語） | pages の `.vue` 552、components の `.vue` 972、composables 542（spec を除く）、stores 19（同） |
 | インフラ | `infra/terraform/`、`.github/workflows/`（22本） | これから構築する構成の定義。AWS（ECS・RDS・Valkey・SES・SQS）と Cloudflare（Pages・Tunnel・R2） |
@@ -119,7 +119,7 @@ API を使うのは現在 Web の FE だけである。スマートフォンに�
 ### 3-5. 機械的なゲート
 
 - 必須チェックのジョブ名「**Compile & Test**」と「**OpenAPI Drift Check**」。改名しない。これらの workflow に `on.pull_request.paths` やジョブ単位の `if:` を足さない
-- ArchUnit の凍結ストア（`backend/src/test/resources/archunit_store/` の7本と `stored.rules`、約13,800行）
+- ArchUnit の凍結ストア（`backend/src/test/resources/archunit_store/` の8本と `stored.rules`、計11,738行・2026-12-29 実測）
 - そのほかの凍結物: 各 `*_freeze.txt`、`# CENSUS_FLOOR`・`# CLASSIFIED_FLOOR`・`# REMOVED` の下限、`DECLARATION_EXCEPTIONS`、`KNOWN_UNPAID_DRIFT`、`FlywayLegacyMigrationBaseline`、上限の定数 `EXPECTED_LINES_*`
 - テストの shard の割当
 

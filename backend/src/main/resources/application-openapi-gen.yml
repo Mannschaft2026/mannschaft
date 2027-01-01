@@ -68,11 +68,12 @@ management:
 # JWT 秘密鍵ダミー（256bit = 32 文字以上必要）
 mannschaft:
   # BatchEndpointRegistry の全 Bean 走査を無効化する。
-  # この走査は全 Bean 定義に getBean() を掛けるため、上の spring.main.lazy-initialization=true を
-  # 事実上打ち消してコンテキスト全体を生成してしまう。
+  # OpenAPI 生成中はバッチを一度も実行しないため、走査は不要。
+  # 現在の走査は未生成の Bean を作らず型だけを調べる（CMP-261004-2047）ので、
+  # 上の spring.main.lazy-initialization=true を打ち消さない。
+  # 経緯: 以前の走査は全 Bean 定義に getBean() を掛けてコンテキスト全体を生成していた。
   # CMP-260912-1526 の実測では、起動 30 分のうち約 22 分がこの走査に費やされ、
   # generateOpenApiDocs が waitTimeInSeconds(1800秒) を使い切ってタイムアウトしていた。
-  # OpenAPI 生成中はバッチを一度も実行しないため、走査は不要。
   batch:
     registry:
       scan-enabled: false
@@ -90,10 +91,6 @@ mannschaft:
     lookup-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
   security:
     internal-signing-key: openapi-gen-dummy-internal-signing-key-32bytes
-  # F09.4 §6: OpenAPI 生成時は LINE Webhook 署名検証を無効化（実通信なし）
-  line:
-    signature-verify:
-      mode: "off"
   storage:
     bucket: dummy-bucket
     endpoint: ""

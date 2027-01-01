@@ -1,0 +1,313 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261020-1558",
+  "scope": "app",
+  "implementation": {
+    "pr": 6532,
+    "sha": "ef614ee0ec576acb702ddf2aea499bc344549e80"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1558-01",
+      "description": "BE: 所属の無い SYSTEM_ADMIN が公開組織の加盟設定を GET すると 403 COMMON_002（他の部外者と同じ）",
+      "tests": [
+        {
+          "name": "TeamAffiliationSettingsApiIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/organization/teamaffiliation/TeamAffiliationSettingsApiIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-02",
+      "description": "BE: SYSTEM_ADMIN が非公開組織の設定を GET すると、存在しない slug と同じ本文の 404 ORG_001",
+      "tests": [
+        {
+          "name": "TeamAffiliationSettingsApiIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/organization/teamaffiliation/TeamAffiliationSettingsApiIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-03",
+      "description": "BE: SYSTEM_ADMIN の PUT は、本文が正しくても不正でも部外者と同じ 403／404。拒否後に設定の全項目が変わらない",
+      "tests": [
+        {
+          "name": "TeamAffiliationSettingsApiIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/organization/teamaffiliation/TeamAffiliationSettingsApiIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-04",
+      "description": "BE: 公開・非公開の組織 × XA・XD+・XD−・XM・TA・YA・N・SA・匿名の期待表（GET／PUT）",
+      "tests": [
+        {
+          "name": "TeamAffiliationSettingsApiIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/organization/teamaffiliation/TeamAffiliationSettingsApiIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-05",
+      "description": "BE: SYSTEM_ADMIN バイパスの基準線から該当の 1 行が消え、番人が緑",
+      "tests": [
+        {
+          "name": "SysAdminBypassGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/SysAdminBypassGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-06",
+      "description": "「SYSTEM_ADMIN は閲覧のみ」の記述が API の説明・javadoc・IT から消え、OpenAPI と生成型が再生成されている（CI のドリフト検査）",
+      "tests": [
+        {
+          "name": "TeamAffiliationSettingsApiIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/organization/teamaffiliation/TeamAffiliationSettingsApiIT.java"
+        },
+        {
+          "name": "PR #6532 の差分と CI・Codex 検分",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6532"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-07",
+      "description": "実機: XD+・XD−・XM・YA・N・SA が公開・非公開の設定画面を直打ちすると、URL はそのまま、ScopeNotFound、フォーム 0 件、設定 GET 0 回、トーストなし",
+      "tests": [
+        {
+          "name": "f0121-org-affiliation.real（CI の E2E 対象外。実機で実行）",
+          "evidence": "frontend/tests/e2e/real/f0121-org-affiliation.real.spec.ts"
+        },
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261020-1558-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-07a",
+      "description": "実機 spec 2 本の「組織トップへ戻す」期待を AC-7 の期待に改め、緑になる",
+      "tests": [
+        {
+          "name": "f0121-org-affiliation.real（CI の E2E 対象外。実機で実行）",
+          "evidence": "frontend/tests/e2e/real/f0121-org-affiliation.real.spec.ts"
+        },
+        {
+          "name": "f0121-org-team-groups.real（CI の E2E 対象外。実機で実行）",
+          "evidence": "frontend/tests/e2e/real/f0121-org-team-groups.real.spec.ts"
+        },
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261020-1558-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-08",
+      "description": "実機: SA・XM・XD− が budget・analytics・audit-logs を直打ちしても拒否され、XA には表示される",
+      "tests": [
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261020-1558-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-09",
+      "description": "FE: ガードの単体試験が本物の useRoleAccess を通し、SYSTEM_ADMIN の拒否を固定する",
+      "tests": [
+        {
+          "name": "org-role-guard-scope-not-found",
+          "evidence": "frontend/tests/unit/middleware/org-role-guard-scope-not-found.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-10",
+      "description": "コード内のコメントが今の実装と一致する（検分で確認）",
+      "tests": [
+        {
+          "name": "PR #6532 の差分と CI・Codex 検分",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6532"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-11",
+      "description": "F01.2.1 と 03_role_authority_model の記述が §3.6 と一致する（検分で確認）",
+      "tests": [
+        {
+          "name": "PR #6532 の差分と CI・Codex 検分",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6532"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-12",
+      "description": "BE: 組織の所属だけの MEMBER を DEPUTY_ADMIN に直接昇格できる（事前のロール行 0 件、事後の実効ロール・行 1 件・在籍行の維持）",
+      "tests": [
+        {
+          "name": "RoleChangeDirectPromotionHttpIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeDirectPromotionHttpIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-13",
+      "description": "BE: 組織の所属だけの MEMBER を ADMIN に直接昇格できる",
+      "tests": [
+        {
+          "name": "RoleChangeDirectPromotionHttpIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeDirectPromotionHttpIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-13a",
+      "description": "BE: チームの所属だけの MEMBER を DEPUTY_ADMIN に直接昇格できる",
+      "tests": [
+        {
+          "name": "RoleChangeDirectPromotionHttpIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeDirectPromotionHttpIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-13b",
+      "description": "BE: チームの所属だけの MEMBER を ADMIN に直接昇格できる",
+      "tests": [
+        {
+          "name": "RoleChangeDirectPromotionHttpIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeDirectPromotionHttpIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-14",
+      "description": "BE: 操作者の行列（組織・チームの XD+・XD−・XM・他テナント・SA）。拒否時はロール・在籍・権限グループ割当が変わらない。#6395 反映後の main 56adfca7 でも 8 クラス 278 件が成功",
+      "tests": [
+        {
+          "name": "RoleChangeDirectPromotionHttpIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeDirectPromotionHttpIT.java"
+        },
+        {
+          "name": "DeputyCannotRemovePeersContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/DeputyCannotRemovePeersContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-15",
+      "description": "BE: 在籍もロールも無い部外者を対象にすると 404 ROLE_001 で、何も作られない",
+      "tests": [
+        {
+          "name": "RoleChangeDirectPromotionHttpIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeDirectPromotionHttpIT.java"
+        },
+        {
+          "name": "RoleChangeMembershipKindIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/RoleChangeMembershipKindIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-16",
+      "description": "実機（#6396 反映後）: 所属だけの MEMBER のロール選択肢は 2 件、XA の昇格が成功し、一覧と API が一致し、XD− には昇格後の行のロール選択が出ない",
+      "tests": [
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261020-1558-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-17",
+      "description": "UI の文言を足していない（FE の変更はコメントと試験のみ）",
+      "tests": [
+        {
+          "name": "PR #6532 の差分と CI・Codex 検分",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6532"
+        }
+      ]
+    },
+    {
+      "id": "AC-1558-18",
+      "description": "導線: XA は管理レンズ ON で 3 経路とも設定画面に着ける。XD+・XD−・XM・SA にはどの導線も出ない。XA の管理レンズ OFF はリンクが出ず、管理コンソールのカードは実測して別行にする",
+      "tests": [
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261020-1558-real.md"
+        },
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261020-1558-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52065714424,
+      "note": "PR #6532 head ef614ee0: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 52065714460,
+      "note": "PR #6532 head ef614ee0: Frontend — CI (PR Check) success"
+    },
+    {
+      "runId": 52065714405,
+      "note": "PR #6532 head ef614ee0: Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 52065714434,
+      "note": "PR #6532 head ef614ee0: PR 軽量検査 success"
+    },
+    {
+      "runId": 52065714372,
+      "note": "PR #6532 head ef614ee0: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 52065714458,
+      "note": "PR #6532 head ef614ee0: API Drift — Check (PR) success"
+    },
+    {
+      "runId": 52065714370,
+      "note": "PR #6532 head ef614ee0: 型定義自動生成チェック success"
+    },
+    {
+      "runId": 52065714476,
+      "note": "PR #6532 head ef614ee0: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 52065714415,
+      "note": "PR #6532 head ef614ee0: Lighthouse CI success"
+    },
+    {
+      "runId": 52065714539,
+      "note": "PR #6532 head ef614ee0: Task-List PR Gate (trigger) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6532"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261020-1558-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261020-1558-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "修正前は、所属の無い SYSTEM_ADMIN が組織の加盟設定 GET で 200 を受け取り、非公開組織の受付状態・案内文・申請件数まで読めた",
+      "test": "TeamAffiliationSettingsApiIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6532",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/organization/teamaffiliation/TeamAffiliationSettingsApiIT.java"
+    }
+  ]
+}

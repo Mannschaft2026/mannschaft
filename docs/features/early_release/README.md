@@ -19,7 +19,7 @@
 
 | 区分 | パッケージ |
 |---|---|
-| 範囲内（当初 48 + 補正で 3） | `auth` `user` `profile` `organization` `team` `member` `memberinfo` `role` `membership` `joinrequest` `notification` `mention` `dashboard` `social` `bulletin` `timeline` `schedule` `todo` `quickmemo` `actionmemo` `chat` `gallery` `circulation` `cms` `survey` `proxyvote` `activity` `effortrecord` `search` `safetycheck` `contact` `weather` `common` `config` `files` `websocket` `gdpr` `moduleevent` `template` `admin` `navsettings` `appearance` `digest` `inbox` `errorreport` `cspreport` `visibility` `translation`、補正で追加 `publicview` `landing` `postal` |
+| 範囲内（当初 48 + 補正で 3 + 戦役 Z-B で 1） | `auth` `user` `profile` `organization` `team` `member` `memberinfo` `role` `membership` `joinrequest` `notification` `mention` `dashboard` `social` `bulletin` `timeline` `schedule` `todo` `quickmemo` `actionmemo` `chat` `gallery` `circulation` `cms` `survey` `proxyvote` `activity` `effortrecord` `search` `safetycheck` `contact` `weather` `common` `config` `files` `websocket` `gdpr` `moduleevent` `template` `admin` `navsettings` `appearance` `digest` `inbox` `errorreport` `cspreport` `visibility` `translation`、補正で追加 `publicview` `landing` `postal`、戦役 Z-B で追加 `supportaccess`（F10.9 サポート閲覧。本人側はマスター裁可 2026-12-06、運営側の依頼・閲覧開始は同 2026-12-07 で範囲へ含めた。認可は変えず運営側は SYSTEM_ADMIN のみ） |
 | 範囲内（Controller 単位） | `matching` のうち `controller/MasterDataController.java`（都道府県マスタ API `/api/v1/master/prefectures` のみ）。`matching` の他の Controller は範囲外。 |
 | 範囲内（陣 A3-6 で編入） | `scopefolder`（裁可1）、`proxy`（裁可5: Guardianship の代理操作）、`mail`・`health`（基盤）。`family` はパッケージ単位では範囲外のまま、CareLink 系の `controller/CareLinkController.java`・`PublicCareLinkController.java`・`TeamCareOverrideController.java` だけを Controller 単位で範囲内にした（裁可5: Guardianship の子アカウント切替・代理操作が依存する部分）。 |
 | 範囲内（陣 A4-5 で編入） | `seal` はパッケージ単位では範囲外のまま、`controller/SealController.java` だけを Controller 単位で範囲内にした（マスター裁可 2026-12-17 Q1: 回覧板の押印に要る自分の印鑑）。範囲内は一覧 `GET /users/{userId}/seals` と再生成 `POST /users/{userId}/seals/regenerate` の 2 メソッドだけで、`@AlwaysReachable(CORE)` を付けた。残り 6 メソッド（スコープ別の既定の取得・更新、印鑑の詳細・作成・更新・削除）は [`scope-in-method-closures.txt`](scope-in-method-closures.txt) でメソッド単位に閉じる（既定は押印で読まれない、作成・更新は任意の表示文字で印影を作れるため）。`SealStampController`（押印ログ）・`SealAdminController`（運営の一括再生成）は範囲外のまま。契約は `SealSelfScopeContractIT`。画面 `/settings/seals` は T9 で画面側の直し（一覧と既定の取得の分離、閉鎖中は既定・押印履歴のタブを出さない、`/settings/seal` の誤リンク修正）と同じ変更で範囲内へ編入した。回覧板の押印は押印者本人の有効な印鑑に限る（SPI `seal/spi/OwnedSealLookup`、他人・不在・削除済みは 400 `CIRCULATION_023`。契約は `CirculationStampRecipientAclScopeContractIT`）。再生成は 1 時間 3 回（429 `SEAL_011`）。 |
@@ -30,7 +30,7 @@
 
 上記以外の全パッケージ。境界上の `event`、`corkboard`、`moderation`、`committee`、`incident`、`webhook`、`payment`、`line` なども範囲外とする。
 
-件数: 67 パッケージ（陣 A3-6 の編入後）。内訳と機械抽出の数値は [`inventory.md`](inventory.md) を参照。
+件数: 67 パッケージ（陣 A3-6 の編入後。戦役 Z-B で新設した `supportaccess` は機能全体を範囲内へ加えたため含まない）。内訳と機械抽出の数値は [`inventory.md`](inventory.md) を参照。
 
 ## 決定事項
 
@@ -40,7 +40,7 @@
 4. **FE の構成**: ハイブリッド（公開ページは SSR、ログイン後は SPA）を維持する。
 5. **migration**: 旧 V ファイルは残し、Flyway の baseline migration（B プレフィックス）としてベースライン1本を追加する方式（マージ凍結・開発 DB 作り直しは不要の見込み）。実施は別陣（PR #5066）。
 6. **補正 1（範囲内へ移す）**: `publicview`（`/api/v1/public/teams/*`、`/api/v1/public/organizations/*` 系、`/sitemap.xml`、`/robots.txt`）、`landing`（`/api/v1/public/stats`）、`postal`（`/api/v1/postal-code/*`）、`matching` の都道府県マスタ API（`MasterDataController` のみ）。
-7. **補正 2（範囲外のまま閉じる）**: `payment` の `/api/v1/webhooks/stripe`、`line` の `/api/v1/line/webhook/*`、`webhook` の `/incoming/*`（決済・LINE を使わないため）。A1 で他の範囲外と同じくクラス単位の閉鎖キーで閉じる（署名検証より前に 403、副作用なし）。
+7. **補正 2（範囲外のまま閉じる）**: `payment` の `/api/v1/webhooks/stripe`、`line` の `/api/v1/line/webhook/*`、`webhook` の `/api/v1/webhooks/incoming/*`（決済・LINE を使わないため）。A1 で他の範囲外と同じくクラス単位の閉鎖キーで閉じる（署名検証より前に 403、副作用なし）。
 8. **補正 3（CMP-261126-2258 の裁可、docs/master-confirmations.md の MC-261201-1917）**: 論点1〜3とも (a)。下書きを見られるのは作成者と管理権限者（アンケートは MANAGE_SURVEYS を持つ DEPUTY_ADMIN 以上、回覧板は DEPUTY_ADMIN 以上）。それ以外の非著者・他テナントには不在と同じ **404**。下書き中のスレッドは残して隠す。出力系まで一括で扱う。
 9. **年齢判定（CMP-261122-2356）**: メール確認時の未成年判定は、利用者ごとのタイムゾーン（users.timezone）で行う。
 10. **CMP-261123-2129**（管理 API が権限なしで 400）は FE の呼び出し不備のため、CMP-261121-2127（管理画面の入口ガード、PR #5091）にまとめる。
@@ -52,7 +52,7 @@
     5. 公開 FAQ（`/api/v1/public/{teams|organizations}/*/faqs`）も閉じる。公開ページの FAQ 欄は A4 で「機能無効だから出さない」形で明示的に外す（A1 では FE に触れない）。
     6. 公開プラン一覧 `/api/v1/public/billing/plans` も A1 で閉じる。`/pricing` ページと LP からのリンクは A4 で外す。
     7. `page-views` は範囲外の `teams/[slug]/analytics.vue` からしか呼ばれておらず、範囲内に影響なし。
-    8. 補正 2（Stripe・LINE・`/incoming/*`）も閉じる（403）。`matching/controller/MasterDataController` だけは付与しない（範囲内の例外）。
+    8. 補正 2（Stripe・LINE・`/api/v1/webhooks/incoming/*`）も閉じる（403）。`matching/controller/MasterDataController` だけは付与しない（範囲内の例外）。
     9. 閉じた機能は誰が叩いても `FEATURE_GATE_001` の 403 にする。そのため `FeatureGateAspect` をメソッドセキュリティ（`@PreAuthorize`）より先に評価する（既存の機能別キーにも効く契約変更）。
 12. **A2 の裁可（マスター 2026-12-04）**:
     1. 範囲外 `@Scheduled` 100 件のうち、`SKIP_WHEN_DISABLED` の 41 件は gateKeys の末尾に閉鎖キーを足して閉鎖中は止める（AND 評価。手動実行 `POST /system-admin/batch/{name}/trigger` も 409 `FEATURE_DISABLED`）。一括追記は [`scripts/apply_background_closure_key.py`](scripts/apply_background_closure_key.py)。
@@ -74,6 +74,7 @@
 | A4-0 | FE 全ページ（562）の棚卸し: ルートパターンごとに範囲内／範囲外を付け（要判断はマスター裁可 2026-12-06 で 0 件。チーム間フレンドは範囲内、課金設定系 admin 5 画面は範囲外で確定）、正本 `scope-in-routes.txt`・`scope-out-routes.txt` を作る（`inventory.md` の (g)） | 実装済み（PR #5407） |
 | A4 | FE 閉鎖: 範囲外ページ（`scope-out-routes.txt`）の閉鎖と導線の確認 | A4-1（ルート閉鎖）・A4-2（導線の除去）・A4-4（文言）は実装済み。A4-5 は実装済み（下の「A4-5」節）。実機 E2E とアリシゼーションは A4-5 分が未実施（モック巡回への LP 追加 T11 も未実施） |
 | A4-5 | 範囲確定の追補（リンク以外の部品・印鑑と活動記録の添付の閲覧の編入・LP 工事中）。T0 印鑑の編入、T1 抽出の是正、T2〜T8 リンク以外の範囲外部品の閉鎖、T7 添付の閲覧口、T9 印鑑画面と回覧板の本人印鑑照合、T10 LP の工事中の札、T13 本ドキュメント | 実装済み（#5930・#5934・#5928・#5967 ほか）。実機 E2E・アリシゼーションは未実施 |
+| A4-7 | 範囲内の管理画面に残る範囲外の表示を閉鎖中は隠す（下の「A4-7」節） | 完了（T0〜T6・T8a・T8b・T3b＋T11・T9・T10・T12・T13・T14・T15、実機 E2E・アリシゼーション済み。完了証拠 [`CMP-261217-2355.json`](../../evidence/CMP-261217-2355.json)） |
 | B1〜B5 | 阻害課題の消化（5 陣。内容は A0 の索敵結果に基づき別途確定） | 実装中 |
 | 集約陣 | migration のベースライン（B プレフィックス）追加 | 実装中（PR #5066） |
 | C | 本番構築（`CMP-260826-2129`） | **保留** |
@@ -84,7 +85,14 @@
   → A2 で `ExtendedScopeStompClosureInterceptor` を inbound の認証直後（各購読認可より前）と outbound の先頭に置いて閉じた。`/ws/signage` 端点もチャンネルを共有するため同じ判定で閉じる。
 - A1 の漏れ: `village/controller/VillageLobbyPresenceController` は素の `@Controller` で A1 の番人に掛からず、`GET /api/v1/villages/{id}/lobby/presence` が開いていた。
   → A2 でクラス単位の閉鎖キーを付け、A1 番人 (a) を `@RequestMapping` 系を持つ `@Controller` にも広げた（(g)）。
-- A1 の閉鎖は Aspect で行うため、Aspect より前に決まる応答は閉鎖より先に返り得るが許容する: パス変数 Converter の 404 `COMMON_005`、`@Valid` の 400、範囲外の前段フィルタ（`loyalty/LoyaltyBodyLimitFilter` の 413、`repairplan/filter/RepairPlanSimulateRateLimitFilter` の 429、`proxy/ProxyInputContextFilter`）。
+- ~~A1 の閉鎖は Aspect で行うため、Aspect より前に決まる応答は閉鎖より先に返り得るが許容する: パス変数 Converter の 404 `COMMON_005`、`@Valid` の 400、範囲外の前段フィルタ（`loyalty/LoyaltyBodyLimitFilter` の 413、`repairplan/filter/RepairPlanSimulateRateLimitFilter` の 429、`proxy/ProxyInputContextFilter`）。~~
+  → **CMP-261012-2339 で許容を改定**: 閉鎖・機能ゲートの判定の主を `FeatureGateHandlerInterceptor`（`preHandle`。ハンドラ決定後・引数解決前）へ移し、`FeatureGateAspect` は二重防御として残した。対象 HandlerMethod が決まり MVC の引数解決に進む要求では、引数解決由来の 400（`@Valid` 本文、JSON 読取失敗、型変換、必須パラメータ欠落、`HandlerMethodValidationException`、クラス単位 `@Validated` の制約違反）とパス変数 Converter の 404 `COMMON_005` は、閉鎖 403 `FEATURE_GATE_001` より**後**になる（閉鎖中は入力の妥当性に関わらず 403）。個別仕様（F01.2 サポーター申請入口の「401 → 429 → 閉鎖 403 → 資格」）にあった閉鎖優先を横断規約へ広げたもの。
+  → 閉鎖より**先**に残るもの（MVC 到達前・ハンドラ決定前。本行の対象外で現行維持）:
+    - 前段フィルタ: `loyalty/LoyaltyBodyLimitFilter` の本文 4,096 バイト超は 400 `COMMON_001`（旧記述の「413」は誤記）、`SupportAccessFilter` の旧代理ヘッダー 400 と代理閲覧の前段拒否（EXPORT_LIKE の 403 `SUPPORT_ACCESS_004`）、`proxy/ProxyInputContextFilter` の 400、`repairplan/filter/RepairPlanSimulateRateLimitFilter` 等の 429。
+    - Security: 未認証の 401 と URL 単位の認可（役割制限の 403・公開経路の扱い）。
+    - ハンドラ決定前の不一致（実測値）: 対応しない HTTP メソッドは 405 `COMMON_004`。内容交渉の不一致（406 相当）と `consumes` の不一致（415 相当）は現行 500 `COMMON_999` で返る（既存の不具合。本行では直さず別行で扱う）。
+    - multipart の解析失敗・容量超過。
+  → 優先順位の正本は `backend/BACKEND_CODING_CONVENTION.md`（`@RequireFeature` の項）。番人は `FeatureGatePreHandlePatrolIT`（ゲート宣言のある全ハンドラを閉鎖中に不正入力で叩き全件 403）。
 
 ## A4 への申し送り（検分指摘。A2 では FE に触れない）
 
@@ -124,9 +132,9 @@
 ## A3-0（偵察・閉鎖判定の入口・巡回 IT）
 
 - **偵察**: 範囲内画面が叩く範囲外 API を [`inventory.md`](inventory.md) の (f) 節に機械抽出した（[`scripts/extract_screen_api_deps.py`](scripts/extract_screen_api_deps.py)。画面→コンポーネント→composable→API→Controller→パッケージ）。範囲内画面かどうかは陣 A4-0 のページ棚卸しの正本（[`scope-in-routes.txt`](scope-in-routes.txt)／[`scope-out-routes.txt`](scope-out-routes.txt)）に従う（範囲外ページは A4-1 がルートごと閉じるので巡回しない。正本を直したら TSV も再生成する）。行ごとに直す陣（A3-1〜A3-6・A4）を規則で付け、マスター裁可（2026-12-06）で範囲内へ編入するもの（`scopefolder`、Guardianship の子アカウント切替・代理操作が依存する `family` の CareLink と `proxy`、`mail`・`health`）には「編入予定（A3-6）」の印を付ける。
-- **閉鎖判定の入口**: 範囲内のコードが「範囲外が閉じているか」で振る舞いを変えるときは `common/featuregate/ExtendedScopeGate#isOpen()` を使う（`FeatureFlagService#isEnabled` のキャッシュ経由。`FeatureGateAspect`・`BackgroundFeaturePolicyEvaluator`・STOMP の閉鎖と同じ判定。閉鎖キーの名前の正本は `ExtendedScopeGate.CLOSURE_KEY`）。
+- **閉鎖判定の入口**: 範囲内のコードが「範囲外が閉じているか」で振る舞いを変えるときは `common/featuregate/ExtendedScopeGate#isOpen()` を使う（`FeatureFlagService#isEnabled` のキャッシュ経由。`FeatureGateHandlerInterceptor`・`FeatureGateAspect`（判定は共用の `FeatureGateEvaluator`）・`BackgroundFeaturePolicyEvaluator`・STOMP の閉鎖と同じ判定。閉鎖キーの名前の正本は `ExtendedScopeGate.CLOSURE_KEY`）。
 - **閉鎖中の範囲内 API 巡回 IT**: `ExtendedScopeInScopePatrolIT` が、閉鎖キー OFF で (f) の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) の GET を権限ありユーザーで叩き、5xx と 403 `FEATURE_GATE_001` が既知の失敗台帳 `backend/src/test/resources/early_release/scope_in_patrol_known_failures.tsv` と完全一致することを確かめる。A3-1〜A3-6・A4 は直した行を台帳から消す（消すと以後は green が必須）。FE を直して範囲内画面が範囲外 API を呼ばなくなったら、TSV を再生成する（`python3 docs/features/early_release/scripts/extract_screen_api_deps.py --tsv --out docs/features/early_release/scope-in-screen-apis.tsv`。`>` のリダイレクトは PowerShell 5.1 で UTF-16 になるので使わない（--out なら Windows でも Linux と同じバイト列）。再生成漏れは `test_screen_api_deps.py`（抽出結果 == コミット済み TSV）が赤にする。 PR 軽量検査は `run_light_tests.py` で `test_*.py` を自動発見し、この必須チェック側の試験だけを除いて重複を避ける。この照合は必須チェック `Compile & Test`（`backend-ci.yml` の detect ジョブへ同居した step `screen_api_list`。backend の変更有無・変更パスに関わらず全 PR・全 merge group で常に走り、gate が success 以外を赤にする。CMP-261212-1245）にあり、API を足した・動かした PR が一覧を作り直さずに main へ入ることを止める（以前は必須でない PR 軽量検査にあり、素通りして全 PR の軽量検査が赤になる事故が繰り返された）。TSV だけを変えた PR でも backend CI（巡回 IT）が走る。
-  - パス変数・必須の `@RequestParam` は、実コンテキストの `RequestMappingHandlerMapping` から引いた Controller の引数の名前と型でダミー値を埋める（必須クエリの欠落は引数束縛の 400 で止まり、閉鎖判定 `FeatureGateAspect` まで届かないため）。
+  - パス変数・必須の `@RequestParam` は、実コンテキストの `RequestMappingHandlerMapping` から引いた Controller の引数の名前と型でダミー値を埋める（導入当時は閉鎖判定が引数束縛の後の `FeatureGateAspect` だけで、必須クエリの欠落が 400 で止まったため。CMP-261012-2339 以降は閉鎖判定の主が `preHandle` の `FeatureGateHandlerInterceptor` になり、必須クエリが欠けていても閉鎖 403 が先に返る。ダミー値の簡素化は別行）。
   - 入力の `scope=out` の GET は、台帳の `FEATURE_GATE_001` 行か、観測不能リスト `backend/src/test/resources/early_release/scope_in_patrol_unobservable.tsv`（ダミー値でも閉鎖判定まで届かない理由を書く）のどちらかに必ず載る。台帳・観測不能リストの陣は入力 TSV の陣と一致させる。
   - **巡回の限界**: GET だけを、存在しない ID 等のダミー値で叩く。範囲内の GET は 404（存在しない対象）・400（業務上の検証）で止まる行が多く、その先の業務処理での 5xx までは見ていない（status ごとの件数と 400・404 止まりの行は巡回のログ `[A3-0 巡回]` に出る）。更新系（POST 等）と画面表示は対象外（画面は A4 の Playwright 巡回）。
   - 試験スキーマ（ddl-auto: create）に無い本番のビューは `backend/src/test/resources/test-schema-views.sql` で補う（公開統計の件数ビュー。前例は `test-schema-fulltext-indexes.sql`）。
@@ -333,6 +341,110 @@
 - **試験**: BE は `SealSelfScopeContractIT`（印鑑の範囲内 2 メソッドと閉鎖 6 メソッド）、`SealRegenerateRateLimitTest`、`OwnedSealLookupServiceTest`、`CirculationStampRecipientAclScopeContractIT`（本人印鑑照合）、`ActivityAttachmentContractIT`（添付の口）、`ApiGateDeclarationGuardTest`、`EarlyReleaseClosureGuardTest`。FE は各部品の `*.closure.spec.ts`・`useAccountSeals.spec.ts`・`pages/activities/[id].spec.ts`・`tests/unit/components/LandingScopeClosure.spec.ts`・`tests/unit/utils/lpUnderConstruction.spec.ts`、実機は `cmp-261201-2347-closed-links.real.spec.ts` の LP 部。抽出は `scripts/test_screen_api_deps.py`。
 - **未実施**: A4-5 分の実機 E2E（権限あり／なし／他テナントのロール横断・URL 直打ち）、アリシゼーション、モック巡回への LP 追加（T11）。
 
+## A4-7（範囲内の管理画面に残る範囲外の表示を閉鎖中は隠す。CMP-261217-2355）
+
+範囲内の管理画面・案内画面に残っていた範囲外の機能の表示と操作を、閉鎖中は隠す（マスター裁可 2026-12-17「閉鎖中は隠す」）。DB の変更は無い。開放中は従来どおり（単件の割当・解除の修正と、更新ヘッダの必須化を除く）。
+
+### 裁可
+
+| # | 論点 | 裁可 |
+|---|---|---|
+| Q1 | チーム基本情報のタイムゾーン・地図の 2 項目 | 両方とも残す。予約・店舗の前提を外した文言にし、予約の補足は開放中だけ出す |
+| Q2 | 組織の翻訳管理 | 機能は不要。画面を範囲外にして閉じる（撤去は別の課題） |
+| Q3 | ダッシュボードの容量カード | 閉鎖中・未取得・取得失敗では隠す |
+| Q4 | 範囲外モジュールの切替 | 有効化・無効化とも 403 |
+| Q5 | 「有効な機能 X/10」 | 数え方は変えない（非表示の分も含み、上限を消費する） |
+| Q6 | 旧モジュール経路 | ADMIN 限定＋在籍確認＋パスと本文の ID の一致＋閉鎖 |
+| Q7 | 解除・削除・ロール変更で範囲外の既定権限に戻ること | 許容する（下の「許容した事項」） |
+| Q8 | ご利用ガイドの「ストレージの上限は？」と設定の「ストレージ」画面（T15） | どちらも閉鎖中は隠す（2026-12-30） |
+
+権限グループ（作成・複製・割当・保持・開閉をまたぐ保存）と、範囲外モジュールの単件取得（403）は推奨どおりで裁可。
+
+### 表示版（`X-Extended-Scope-View`）
+
+範囲外を隠した一覧を取得したときの開閉（`OPEN`／`CLOSED`）を応答ヘッダで FE に持たせ、保存のときに要求ヘッダとして返させる。保存の時点で開閉が変わっていれば、更新せずに 409 を返す。「閉鎖中の画面から開放後に保存して非表示の値を消す」事故と、その逆向きを防ぐためのもので、楽観ロックの代わりではない（同じ状態に戻る間の別の利用者の編集は検出しない）。
+
+対象の一覧は `common/featuregate/ExtendedScopeViewTargets.java` の 1 か所（これ以外の API には付けない）。
+
+| 区分 | 対象 |
+|---|---|
+| 応答ヘッダだけ（GET。`Cache-Control: no-store`） | team・org の `/modules`・`/modules/catalog`、通知種別の一覧、`GET /api/v1/permissions`、権限グループの一覧（team・org・admin）、既定権限の GET、`/feature-display-policies` の GET、横断検索 `GET /api/v1/search`（T14） |
+| 要求ヘッダは任意（送られたら照合） | 権限グループの作成・複製・割当（admin の単件割当・解除を含む）、既定権限の PUT、通知種別の一括 PUT、`/feature-display-policies` の PUT |
+| 要求ヘッダは必須 | 権限グループの更新（team PATCH・org PATCH・admin PUT） |
+
+- 評価の順序は、Bean Validation（400）→ スコープの実在 → 認可・越境の秘匿（403／404）→ 表示版ヘッダの形式（400 `FEATURE_GATE_003`）→ 照合（409 `FEATURE_GATE_002`）→ 閉鎖（403 `FEATURE_GATE_001`）→ 業務の検証。拒否したときは 1 件も更新しない。
+- HTTP 要求のない呼び出し（Service を直接呼ぶ試験・バッチ）はヘッダを照合しないが、認可と閉鎖の判定は行う。
+- CORS は `X-Extended-Scope-View` を公開ヘッダにしている（[`docs/security/03_security_headers_and_csp.md`](../../security/03_security_headers_and_csp.md) §6）。
+- FE の部品と画面の作法は `frontend/FRONTEND_CODING_CONVENTION.md` の「表示版」の節。
+
+### 移行の手順（更新ヘッダの必須化）
+
+閉鎖中の GET・カタログから範囲外の権限名を消すと、ヘッダを送らない旧い画面は範囲外の ID を落として保存してしまう。そのため、**名前の絞り込み（T3b）と更新ヘッダの必須化（T11）は同じ PR で同時に有効にした**。順序は次のとおり。
+
+1. 権限の BE の前半（T3a）。更新ヘッダは任意で、GET は範囲外の名前を返し続ける（保存値はサーバーの合成で残る）。
+2. FE が権限グループの全操作でヘッダを送る（T8a）。
+3. 名前の絞り込みと必須化を同時に有効にする（T3b＋T11）。
+
+**必須の要求ヘッダは破壊的な契約変更**である。ヘッダを送らない旧画面・旧 PWA・将来のネイティブアプリの更新は 400 になる（保存値は変わらない）。本番は未構築なので、猶予期間は置いていない。
+
+### 閉鎖中に隠すもの・拒否するもの
+
+| 対象 | 閉鎖中の扱い | 実装の場所 |
+|---|---|---|
+| 機能設定のモジュール（チーム・組織）・テンプレート | 範囲外を一覧から除き、切替は 403。適用は範囲外を飛ばす。有料・上限の文言は閉鎖用（[F01.3 §6-1](../F01.3_template_module.md)） | BE（T1）・FE（T8b） |
+| 通知種別 | 範囲外の種別を返さず、含む更新は 403（[F04.3](../F04.3_push_notification.md)） | BE（T2） |
+| 権限グループ・権限カタログ | 範囲外の名前を返さない。範囲外を含むグループの新規作成・複製・新規割当・対象ロール変更は 403。保存済みの紐付けは残す（[F01.2 02_api_design](../F01.2_org_team_member_role/02_api_design.md)） | BE（T3a・T3b）・FE（T8a） |
+| MEMBER の既定権限 | 2 件（`MANAGE_SCHEDULES`・`MANAGE_POSTS`）。`MANAGE_FILES` の保存値は変えない | BE（T3a）・FE（T8b） |
+| 一般機能の表示設定 | 範囲外キーを応答から除き、含む PUT は 403（SYSTEM_ADMIN も。[F01.3.1](../F01.3.1_scope_feature_display_policy.md)） | BE（T4） |
+| ご利用ガイド | 有料の札・料金の Q&A・プランへの導線を出さず、範囲外の語を含む文言は `_closed` にする | FE（T5） |
+| ダッシュボード | 容量カードを描かず使用量 API も呼ばない。「チームを探す」の説明はサポーターに触れない文言 | FE（T5） |
+| ご利用ガイドの容量・ストレージ画面・所在地の注記 | ガイドの「ストレージの上限は？」の問い・「使用量を確認」の導線・組織の Q&A「チームとストレージ容量は共通ですか？」を出さず、使用量 API も呼ばない（見出しは容量に触れない `limitsTitle_closed`）。`/settings/storage` は範囲外ルートとして閉じ、設定一覧の入口も出さない。チーム基本情報の所在地の注記は札立て（募集）に触れない `team.regionCode.help_closed` | FE（T15） |
+| チーム基本情報 | 予約の補足を出さない | FE（T8b） |
+| 組織の翻訳管理画面 | 範囲外ルートとして閉じる。閉鎖中は閉鎖の表示（404）、閉鎖状態の取得に失敗したときは取得失敗のエラー画面（503） | T6 |
+| 横断検索（`/search`・ヘッダーの検索候補） | 範囲外の種別（FILE＝ファイル共有）を結果・件数・`typeCounts` のキー・`meta.total`・サジェストから外す（Contributor を呼ばない。`type=FILE` の指定は 0 件）。FE は開放が確かめられたときだけ「ファイル」のタブ・結果カード・タイムアウトの種別名を出す（[F04.6](../F04.6_search.md)） | BE・FE（T14） |
+
+FE の公開フラグが未取得・取得失敗のとき、BE が絞る一覧は応答の表示版に従い（公開フラグは取り直す）、FE だけで出し分ける要素は隠す。ご利用ガイドは、公開フラグと表示版の両方が開放でなければ開放側の案内を出さない。
+
+管理用の単件割当・解除（`/admin/permission-groups/{id}/assign|unassign/{userId}`）は、指定した 1 件だけを足し引きする差分操作に直した（従来はほかの割当が消えていた。開閉に関係ない既存の欠陥）。
+
+### 範囲内の API に残る範囲外の権限
+
+範囲内のパッケージが参照する範囲外の権限名は、`role/PermissionExtendedScopeUsageGuardTest` の凍結表と完全一致させる（増えたら赤）。分類の正本は `role/PermissionExtendedScope.java`。
+
+| 権限 | 範囲内の参照 | 閉鎖中の実効 |
+|---|---|---|
+| `MANAGE_SHIFTS` | `TeamShiftSettingsController`（`PATCH /teams/{slug}/shift-settings`） | ある。既存の保持者はそのまま、新規の付与は拒否 |
+| `MANAGE_RESERVATIONS` | `AdminBusinessAlertService`（予約件数の対象判定） | ある。同上 |
+| `BUDGET_VIEW`・`TEAM_BUDGET_VIEW` | `AdminLensSummaryFacade` | なし（先に閉鎖の判定） |
+| `MANAGE_TEAM_BILLING`・`MANAGE_ORGANIZATION_BILLING` | `BillingPermissionGroupGuard`（付与の守り） | なし |
+| `MANAGE_FILES` | `MemberDefaultPermissionService`（定義だけ） | なし |
+| `BUDGET_ADMIN` | 予算超過の通知の宛先解決（呼び出し元は範囲外） | なし |
+| `SERVE_AS_STAFF` | `TeamRecipientAccessQuery`（呼び出し元は範囲外） | なし |
+
+### 許容した事項
+
+- **既定権限への戻り**: MEMBER が、対象ロールの一致する割当を 1 つも持たなくなると（解除・削除・ロール変更）、保存済みの既定権限に戻る。範囲外の `MANAGE_FILES`・`VIEW_OWN_HOURLY_RATE` も戻り、閉鎖中でも `GET /{slug}/me/permissions` に**名前が返る**。範囲内の業務の認可には使われていないことを番人が固定する。
+- **X/10 の消費**: 非表示の範囲外モジュールも有効なら数え、上限を消費する（本番は未構築で該当するテナントが無い）。
+- **範囲外の権限だけのグループ**は、閉鎖中は選べる権限が 0 件になり保存できない（名前だけの変更は 400）。
+- **既存の実効は変えない**: すでに付与されている範囲外の権限は、閉鎖中もそのまま効く（`MANAGE_SHIFTS` を持つ DEPUTY_ADMIN は `shift-settings` を更新できる）。
+
+### 試験と未実施
+
+- モック巡回 `frontend/tests/e2e/early-release-closed-links-patrol.spec.ts`（機能設定・ご利用ガイド・通知設定・ダッシュボード・翻訳管理の直打ち。開放・閉鎖・取得失敗・「BE は開放・FE は失敗」）。BE は各タスクの試験（`ExtendedScopeViewIT`・`ModuleExtendedScopeClosureIT`・`NotificationTypePreferenceClosureIT`・`PermissionGroupClosureIT`・`PermissionGroupScopeViewIT`・`ScopeFeatureDisplayClosureIT` ほか）。
+- 範囲外の言及の洗い出しの番人（T9。AC-14）は [`scripts/scope_out_mentions.py`](scripts/scope_out_mentions.py)。範囲内のページから届く i18n キーのうち範囲外の機能に触れる文言・展開できない動的キー・BE カタログの印の漏れ・範囲内の FE が参照する範囲外の権限名を、凍結台帳 [`scope-out-mentions.tsv`](scope-out-mentions.tsv) と完全一致させる（台帳に無い行も、台帳にだけ残った行も赤。上限やベースラインは無い）。動的キーは同じファイルの束縛を TypeScript の記号で辿って解き、解けないものは展開規則の表 `EXPANSION_RULES`（規則ごとに当てる記号の宣言を持つ）で展開する。それでも解けないものは理由つきで台帳に載せる。PR 軽量検査が `--check` と試験 `scripts/test_scope_out_mentions.py` を流す。行を直したら `python3 docs/features/early_release/scripts/scope_out_mentions.py --write` で台帳を再生成する。
+- 番人が T9 で「要対応」と報告した、閉鎖中も表示される範囲外の文言 9 件は T12 で直した。開放中（`closureState` が `open`）は従来の文言のまま、閉鎖中・未取得・取得失敗は範囲外の語を含まない閉鎖用の文言に差し替える（管理コンソールの見出しの説明 `adminConsole.{team,organization}.subtitle_closed`・承認待ちカードの説明 `adminConsole.cards.approvals.desc_closed`・サイドバーと機能の表示設定のガイドの項目名 `teamSidebar.item.guide_closed`／`orgSidebar.guide_closed`（サイドバーの項目は `SidebarItem.closedLabelKey`）・初期設定ダイアログの注記 `scopeGuide.setup.note_closed`・機能設定ガイドの制限の項目 `module_settings_guide.restrictions.closedItems.{paid,limit}`）。チームの公開範囲変更の確認ダイアログにある、ファイル共有・サイネージのトークン無効化の注意書きは範囲外だけの説明なので、閉鎖中・未取得・取得失敗では出さない。番人は閉鎖中に描画されるかまでは見ないので、9 行は台帳に残し、理由欄を「開放中だけ使う文言」「閉鎖中・未取得・取得失敗は描画しない」に書き直した。試験は各部品の `*.closure.spec.ts`（`ModuleSettingsGuideContent`・`ScopeSidebarGuide`・`pages/teams/[slug]/admin/index`・`MemberPermissionSetupDialog`）と `TeamDetailInfo.visibility.spec.ts`・`FeatureDisplaySettingsPanel.spec.ts`。
+- 実機 E2E（A47R-09a・A47R-15）で見つかった、閉鎖中も表示される範囲外の文言 2 件は T13 で直した（開放中は従来の文言、閉鎖中・未取得・取得失敗は閉鎖用の文言。6 言語）。権限グループ作成ダイアログ（チーム・組織・運営の権限グループ画面が共用する `TeamPermissionGroupFormDialog`）の「メンバー向けのグループ」の注記 `teamAffiliations.group_form.member_group_notice_closed`（既定の権限の例から「ファイル」を外す。表示版の食い違いも閉鎖側）と、サポート閲覧の使い方の「できないこと」`supportAccess.help.limits.body_closed`（「決済の操作」を外す）。試験は `TeamPermissionGroupFormDialog.closure.spec.ts`・`SupportAccessHelpDialog.closure.spec.ts`。
+  - **番人の取りこぼし（T13 で是正）**: 前者のキーが凍結台帳に無かったのは、範囲外の語（`WORDS`）の「ファイル」をファイル共有の複合語（ファイル共有・共有ファイル・ファイル管理 など）に限り、単独の「ファイル」を「添付ファイルは範囲内」として採っていなかったため（「スケジュール・ファイル・投稿の管理」のような機能名の列挙を拾えない）。単独の「ファイル」を範囲外の語に足し、範囲内の複合語（添付ファイル・ファイル添付・画像／動画ファイル・ファイルを選択・ファイル名・ファイル形式・ファイルサイズ・ログファイル・関連ファイル・プロファイル）は `WORD_EXCLUSIONS` に置き、語の出現がその内側にあるときだけ数えない（出現の位置で判定し、文字列から先に消さない。除外語に重なる範囲外の複合語「共有ファイルを選択」の「共有ファイル」は消えない。Codex 検分 P2）。複合語に含まれる短い語は複合語の外に現れたときだけ数える（`words_in`）。これで新たに 12 行（531 → 543 行）を拾い、台帳に理由つきで載せた。閉鎖中に範囲内画面で描画されうるのは横断検索の種別名 `globalSearch.types.FILE` で、BE の `SharedFileSearchContributor`（範囲外の filesharing）に閉鎖の判定が無いため「要確認」として残した（BE 側の閉鎖が要る）。サイドバーの項目は閉鎖中に出さず、LP は既存の LP の行と同じ扱い、`scopeGuide.team.qa1Answer` は T5 の `_closed` がある。掲示板の添付・ストレージのファイル数は範囲内の語。再発防止は `test_scope_out_mentions.py` の `WordsInTest` と `test_ファイル単独の言及も拾う_列挙の中の機能名`。
+- **T14（横断検索の範囲外の種別）**: T13 の実機で、横断検索の `SharedFileSearchContributor`（範囲外の filesharing）に閉鎖の判定が無く、閉鎖中もファイル共有の結果・件数を返すことが分かった（返せば範囲内の検索画面に「ファイル」のタブ・結果カードが出る）。全 Contributor 9 件を範囲表と照合し、範囲外は FILE（filesharing）だけ（POST＝timeline・MESSAGE＝chat・THREAD＝bulletin・ARTICLE＝cms・USER＝auth・TEAM＝team・ORGANIZATION＝organization・ACTIVITY＝activity は範囲内）。範囲外の印は `search/SearchType#isExtendedScope()` の 1 か所に寄せ、`GlobalSearchQueryService` が要求ごとに表示版 `ExtendedScopeView#current()` を 1 回読んで、閉鎖中は範囲外の種別の Contributor を呼ばず結果・件数・`typeCounts` のキー・サジェストから外す。番人 `SearchTypeExtendedScopeTest` が、本番の全 Contributor の所属パッケージの範囲内外（`scope-in.txt`）と担当種別の印の一致を確かめる（範囲外のパッケージに Contributor を足して印を付け忘れると赤）。FE は種別の一覧を `types/search.ts` に持つため、`useSearchContentTypes`（`EXTENDED_SCOPE_CONTENT_TYPES`）で `closureState` が `open` のときだけ範囲外の種別を出す。検索画面は、要求と開閉から「今ほしい検索の鍵」（検索語・実効の種別・ページ）を導く。表示は、その鍵の結果のときだけ出す。URL・開閉・「戻る」・失敗後の遷移は、鍵の変化を見る 1 本の監視で扱う。URL の `type=FILE` は閉鎖状態では書き換えない。URL へは応答の到着時点で最新の要求を書き戻す。語の検証と種別の指定は分けて持つ（q 無しの `?type=FILE` からの送信も FILE。検証を通らない候補は出さない）。利用者の操作（送信・タブ・候補選択・ページ送り）は、表示中の結果をそのまま使う場合も含めて、その場で URL を最新の要求へ同期する。最小文字数はコードポイントで数える（BE と同じ）。`GET /api/v1/search` を表示版の対象（応答ヘッダだけ）に加え、FE は検索を始めたときの開閉と食い違う応答を捨てて `syncClosure` で公開フラグを取り直し、検索し直す（取り直しても食い違えば 1 回で打ち切って失敗を知らせる。サジェストは範囲内の種別しか返さないので対象外）。状態と遷移の総当たりは `tests/unit/pages/search/state-machine.spec.ts`、表示版の食い違いの全組み合わせは `tests/unit/pages/search/view-sync.spec.ts`。試験は `GlobalSearchFileVisibilityIT` の `ExtendedScopeClosure`／`ExtendedScopeOpen`（表示版ヘッダを含む）と `tests/unit/pages/search/closure.spec.ts`。
+- **T15（容量の表示と札立て。マスター裁可 2026-12-30「どちらも閉鎖中は隠す」）**: アリシゼーションで、閉鎖中も容量（ストレージ）の表示が 2 か所と、範囲外の募集の言葉「札立て」が 1 か所残っていると分かった。容量は範囲内のチャット・掲示板・ギャラリーなども使うが、ダッシュボードの容量カード（Q3・T5）と同じく閉鎖中は隠す。閉鎖中・未取得・取得失敗（ご利用ガイドは表示版の食い違いを含む）は次のとおり。開放中は従来どおり。
+  - **ご利用ガイド**（`/teams/{slug}/guide`・`/organizations/{slug}/guide` の `ScopeGuideContent`）: 「ストレージの上限は？」の問いと「使用量を確認」の導線を描かず、使用量 API（`GET /api/v1/me/storage/usage`）を呼ばない。組織の Q&A「チームとストレージ容量は共通ですか？」も出さない。「選択式の機能はいくつ使えますか？」は残し、節の見出しは容量に触れない `scopeGuide.limitsTitle_closed`（「使える機能の数」）、チームの Q&A は `scopeGuide.team.qa3Answer_closed` から容量枠を外した。容量の取得は開放側の案内を出せるようになってから行い（未取得→開放の確定で 1 回）、閉鎖側になったら取得済みの値と応答待ちを捨てる。引かれなくなった `storageUsage_closed`・`storageDynamic_closed` は 6 言語から消した。
+  - **設定の「ストレージ」画面**（`/settings/storage`）: `scripts/page_route_rules.py` の人手判定で範囲外ルートにした（閉鎖中は直打ちで閉鎖の表示）。設定一覧の入口は既存の `filterAvailable` で出ない。ダッシュボードの容量カードの「詳細」リンク・警告ダイアログの「ストレージを確認」・個人のカードの遷移も閉鎖表の判定（`GuardedLink`・`isRouteAvailable`）を通した（カードは閉鎖中は描かないので見た目は変わらない）。使用量 API はダッシュボードとガイドが閉鎖中は呼ばない形で範囲内に残り、`scope-in-screen-apis.tsv` の範囲内画面数が 4 → 3 になった。
+  - **チーム基本情報の所在地の注記**: 「地域検索や札立ての初期値に使われます」を、閉鎖中は `team.regionCode.help_closed`（地域検索だけに触れる。6 言語）にした。
+  - **番人の取りこぼし（T15 で是正）**: 範囲外の語（`WORDS`）に募集の呼び名「札立て」が無く、`team.regionCode.help` を拾えなかった。「札立て」を足し、新たに拾った 1 行を「開放中だけ使う文言」として凍結台帳に載せた。ストレージ画面が範囲外になって届かなくなった `settings.storage.file_count` と、ガイドの容量の動的キー 2 行は台帳から消えた（553 → 551 行。1 行増・3 行減）。
+  - 試験はモック巡回 `frontend/tests/e2e/early-release-closed-links-patrol.spec.ts`（ご利用ガイドの容量の問いと使用量 API・`/settings/storage` の直打ち。開放・閉鎖・取得失敗・「BE は開放・FE は失敗」）と、`ScopeGuideContent.closure.spec.ts`・`DashboardStorageSummary.spec.ts`・`TeamDetailInfo.closure.spec.ts`・`pages/settings/index.spec.ts`・`tests/unit/i18n/scope-guide-closed-wording.spec.ts`・`scripts/test_page_inventory.py`・`scripts/test_scope_out_mentions.py`。
+- 実機 E2E は [`CMP-261217-2355-real.md`](../../evidence/CMP-261217-2355-real.md)（#6823。23 件緑）、アリシゼーションは [`CMP-261217-2355-exploratory.md`](../../evidence/CMP-261217-2355-exploratory.md)（確定不備 2 件は T15 で是正し、T15 の実機確認は全ロール・閉鎖／開放で合格）。T14・実機 E2E の Codex 検分は 5 回、T9 は 11 回で打ち切り、最後の直しは未検分（real の「検分の打ち切り」）。
+- Cloudflare が応答ヘッダ `X-Extended-Scope-View` を転送することは、本番が未構築のため未確認。
+
 ## 機械抽出について
 
 - 数値は [`inventory.md`](inventory.md) の「抽出規則」の手順で得た。手作業の列挙は含まない。
@@ -341,5 +453,6 @@
 - 注釈の検出は行頭一致で行う。Javadoc の記述は対象外。
 - FE 全ページの棚卸しは [`scripts/page_inventory.py`](scripts/page_inventory.py)（`--write` で正本 2 ファイルを再生成、`--check` で一致検査、`--report` でページ単位の根拠）。機械判定はページが呼ぶ API の BE パッケージ、人手判定（裁可・用途）は [`scripts/page_route_rules.py`](scripts/page_route_rules.py) に理由つきで置く。ページを足した・消したら再生成する。全ページがちょうど一方に属すること・範囲外パターンが範囲内パターンの前置きにならないことは `scripts/test_page_inventory.py`（PR 軽量検査）が検出する。
 - **範囲外ルートの FE 定数（陣 A4-1 T2）**: `page_inventory.py --write` は正本 2 ファイルに加え、`scope-out-routes.txt` の閉鎖対象パターン（具体値の閉鎖を含む。`#?` の要判断行は除く）を [`frontend/app/constants/extendedScopeRoutes.generated.ts`](../../../frontend/app/constants/extendedScopeRoutes.generated.ts)（`export const EXTENDED_SCOPE_CLOSED_ROUTES = [...] as const`）へ出力する。自動生成・手書き禁止で、再生成は `python3 docs/features/early_release/scripts/page_inventory.py --write`（`--check` で一致検査）。`**` が混ざる・0 件のときは生成失敗。生成 TS と正本の完全一致は `scripts/test_page_inventory.py`（PR 軽量検査）が、閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を「route 束縛あり」と認める条件（閉鎖表が空でなく正本と一致し `**` を含まない）は BE の番人 `FeatureGateRouteMapGuardTest` が検査する（閉鎖表が壊れると閉鎖キーの束縛漏れ (ii)・不一致 (viii) で赤。`feature-inventory.yaml` の `route_binding_exclusions` から閉鎖キーの除外行は削除済みで、残すと陳腐化 (v) で赤）。閉鎖表は `GATE_ROUTE_MAP` には混ぜない（機能別キーとは別表で AND 評価する）。FE の判定・表示は A4-1 T4（上の「A4-1」節）。
-- **翻訳管理の範囲外化（陣 A4-7 T6。CMP-261217-2355）**: 翻訳管理は不要というマスター裁可（2026-12-18）により、組織の翻訳管理画面 `/organizations/*/translations` を人手判定で範囲外にした。閉鎖中（未取得・取得失敗を含む）は URL の直打ちで閉鎖の表示になり、サイドバーの入口も出ない（開放中は従来どおり、機能別キー `FEATURE_TRANSLATION_SEARCH_ENABLED` の判定も受ける）。入口のコードは変えていない。画面しか呼ばない翻訳 API 4 本は `scope-in-screen-apis.tsv` から消えた。BE の `translation` パッケージと API は範囲内のまま変えていない（`SupportedLocalesController` が依存する）。機能そのものの撤去は別の課題とする。試験は `scripts/test_page_inventory.py` と `frontend/tests/unit/components/scope-admin-closed-links.spec.ts`。
+- **翻訳管理の範囲外化（陣 A4-7 T6。CMP-261217-2355）**: 翻訳管理は不要というマスター裁可（2026-12-18）により、組織の翻訳管理画面 `/organizations/*/translations` を人手判定で範囲外にした。閉鎖中は URL の直打ちで閉鎖の表示になり（閉鎖状態の取得に失敗したときは取得失敗のエラー画面）、閉鎖中・未取得・取得失敗はサイドバーの入口も出ない（開放中は従来どおり、機能別キー `FEATURE_TRANSLATION_SEARCH_ENABLED` の判定も受ける）。入口のコードは変えていない。画面しか呼ばない翻訳 API 4 本は `scope-in-screen-apis.tsv` から消えた。BE の `translation` パッケージと API は範囲内のまま変えていない（`SupportedLocalesController` が依存する）。機能そのものの撤去は別の課題とする。試験は `scripts/test_page_inventory.py` と `frontend/tests/unit/components/scope-admin-closed-links.spec.ts`。
+- **範囲外の言及の番人の構文解析の依存（陣 A4-7 T9）**: 番人 [`scripts/scope_out_mentions.py`](scripts/scope_out_mentions.py)（凍結台帳 [`scope-out-mentions.tsv`](scope-out-mentions.tsv)。台帳の扱いは「A4-7」節の「試験と未実施」）は、FE の `.vue` / `.ts` を [`scripts/ast/extract.mjs`](scripts/ast/extract.mjs) で構文解析する（TypeScript のコンパイラ API と `@vue/compiler-sfc`。束縛とスコープは TypeScript の記号で取り、文字列はパーサーが復号した値を使う。手書きの字句解析はしない）。依存は番人専用の [`scripts/ast/package.json`](scripts/ast/package.json) と lockfile に置き、版は `frontend/package-lock.json` と同じに固定する（今は `typescript@5.9.3`・`@vue/compiler-sfc@3.5.43`。依存はこの 2 つと推移的依存だけ）。手元でも CI と同じく `npm ci --ignore-scripts --no-audit --no-fund --prefix docs/features/early_release/scripts/ast` で入れてから番人を走らせる。PR 軽量検査は、この `npm ci`（lockfile と食い違えば赤）・版の検査 [`scripts/ast/check_versions.mjs`](scripts/ast/check_versions.mjs)（frontend の lockfile と食い違えば赤）・`npm audit --audit-level=high`（門番。例外なし）を番人の前に走らせる。**更新の手順**: frontend の `typescript`・`@vue/compiler-sfc` を上げたら、同じ PR で `scripts/ast/package.json` の版を同じ値にし、`npm install --ignore-scripts --no-audit --no-fund --prefix docs/features/early_release/scripts/ast` で lockfile を作り直し、`--check` で台帳の差を確かめる。Dependabot は `/docs/features/early_release/scripts/ast` も見るが、frontend と揃わない更新は版の検査で赤になるので、frontend 側の更新と揃えて取り込む（`docs/security/04_dependency_and_supply_chain.md` §3・§4）。
 - 範囲外の `SKIP_WHEN_DISABLED` への閉鎖キーの一括追記は [`scripts/apply_background_closure_key.py`](scripts/apply_background_closure_key.py)（冪等。`--check` で追記漏れの列挙だけ）。範囲外 `@Scheduled` の閉鎖・keep-running 一覧・STOMP 宛先表の整合は番人 `EarlyReleaseBackgroundClosureGuardTest` が CI で検出する。

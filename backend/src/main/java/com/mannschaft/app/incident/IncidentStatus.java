@@ -1,5 +1,8 @@
 package com.mannschaft.app.incident;
 
+import java.util.Arrays;
+import java.util.Optional;
+
 /**
  * インシデントステータス。
  */
@@ -24,5 +27,10 @@ public enum IncidentStatus {
     REOPENED,
 
     /** クローズ */
-    CLOSED
+    CLOSED;
+
+    /** 文字列をステータスへ変換する。null・未知の値は空を返す。 */
+    public static Optional<IncidentStatus> parse(String value) {
+        return Arrays.stream(values()).filter(status -> status.name().equals(value)).findFirst();
+    }
 }

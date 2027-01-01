@@ -1,5 +1,6 @@
 package com.mannschaft.app.config;
 
+import com.mannschaft.app.admin.websocket.MaintenanceStompSendInterceptor;
 import com.mannschaft.app.chat.ws.ChatChannelSubscriptionInterceptor;
 import com.mannschaft.app.common.websocket.StompDestinationPolicyInterceptor;
 import com.mannschaft.app.common.websocket.StompErrorCodeErrorHandler;
@@ -13,14 +14,18 @@ import com.mannschaft.app.signage.websocket.SignagePeerHandshakeInterceptor;
 import com.mannschaft.app.websocket.access.StompSubscriptionLedger;
 import com.mannschaft.app.websocket.access.TeamContentOutboundGuardInterceptor;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
+import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * WebSocket (STOMP) 設定。リアルタイム通知・チャットメッセージ配信に使用する。
@@ -85,6 +90,14 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final SignageDeliveryInterceptor signageDeliveryInterceptor;
     private final SignagePeerHandshakeInterceptor signagePeerHandshakeInterceptor;
 
+    /** F10.1 メンテナンス中の送信の不受理（任意注入。縮小構成では Bean が無い）。 */
+    private MaintenanceStompSendInterceptor maintenanceStompSendInterceptor;
+
+    @Autowired(required = false)
+    public void setMaintenanceStompSendInterceptor(MaintenanceStompSendInterceptor maintenanceStompSendInterceptor) {
+        this.maintenanceStompSendInterceptor = maintenanceStompSendInterceptor;
+    }
+
     /**
      * WebSocket ハンドシェイクで許可するオリジン。{@code CorsConfig} と同じプロパティを使用し、
      * 未設定時は開発用デフォルト値（localhost:3000 / localhost:8080）を使用する。
@@ -131,7 +144,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         // FEATURE_DISABLED に揃え、業務側の FORBIDDEN 等で権限の有無・対象の存在を漏らさないため。
         // 順序は「認証 → 宛先ポリシー → 閉鎖 → 各購読認可 → 購読台帳」とする。
         // 購読台帳（CMP-261124-0159 PR-WS）は全ての購読認可を通った SUBSCRIBE だけを記録するため最後段に置く。
-        registration.interceptors(
+        // メンテナンス中の送信の不受理（F10.1）は宛先ポリシーの直後に置き、業務の処理へ届く前に止める。
+        List<ChannelInterceptor> interceptors = new ArrayList<>(List.of(
                 authChannelInterceptor,
                 destinationPolicyInterceptor,
                 extendedScopeStompClosureInterceptor,
@@ -140,7 +154,11 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 chatChannelSubscriptionInterceptor,
                 corkboardSubscriptionInterceptor,
                 signageSubscriptionInterceptor,
-                stompSubscriptionLedger);
+                stompSubscriptionLedger));
+        if (maintenanceStompSendInterceptor != null) {
+            interceptors.add(interceptors.indexOf(destinationPolicyInterceptor) + 1, maintenanceStompSendInterceptor);
+        }
+        registration.interceptors(interceptors.toArray(ChannelInterceptor[]::new));
     }
 
     @Override

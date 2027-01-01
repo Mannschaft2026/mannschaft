@@ -114,7 +114,9 @@ export function resolveApiErrorMessage(
       // 戦役 Z-A PR2: 運営アカウントの所属禁止（参加・フォロー等で BE が 403）。BE の日本語 message より6言語文言を優先する。
       code === 'MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN' ||
       // CMP-261202-1548 ALZ-1: 取り消し済みシフトToDoの状態変更・復元（409）
-      code === 'TODO_090') &&
+      code === 'TODO_090' ||
+      // CMP-261004-1940: 最後の管理者の拒否（409）は、次の操作の案内を利用中の言語で出す
+      code === 'ROLE_004') &&
     te(key)
   )
     return t(key)

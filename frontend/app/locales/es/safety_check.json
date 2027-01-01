@@ -2,6 +2,10 @@
   "safetyCheck": {
     "title": "Verificación de seguridad",
     "load_failed": "No se pudieron cargar las verificaciones de seguridad",
+    "scope_type": {
+      "TEAM": "Equipo",
+      "ORGANIZATION": "Organización"
+    },
     "start": "Iniciar verificación de seguridad",
     "drill": "[Simulacro]",
     "active": "Abierta",

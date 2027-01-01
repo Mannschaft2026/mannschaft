@@ -1,6 +1,7 @@
 package com.mannschaft.app.notification.confirmable.service;
 
 import com.mannschaft.app.common.i18n.UserLocaleCache;
+import com.mannschaft.app.membership.ScopeType;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationReminderRunner.SenderAlertContext;
 import org.springframework.context.MessageSource;
@@ -9,12 +10,16 @@ import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificatio
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationStatus;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRecipientRepository;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRepository;
+import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationSettingsRepository;
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationReminderRunner.ReminderCommit;
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.service.NotificationDispatchService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -23,8 +28,10 @@ import org.mockito.quality.Strictness;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -108,7 +115,7 @@ class ConfirmableNotificationReminderBatchServiceTest {
         given(reminderRunner.commitReminders(eq(100L), eq(List.of(3L)), eq(false), any()))
                 .willReturn(new ReminderCommit(List.of(3L), List.of(row)));
         org.mockito.Mockito.doThrow(new RejectedExecutionException("pool saturated"))
-                .when(dispatchService).dispatchBatch(anyList());
+                .when(dispatchService).dispatchReminderWebSocketBatch(anyList());
 
         assertThatCode(() -> service.runBatch()).doesNotThrowAnyException();
 
@@ -139,6 +146,28 @@ class ConfirmableNotificationReminderBatchServiceTest {
         verify(reminderRunner).commitReminders(eq(100L), eq(List.of(3L)), eq(true), any());
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {499, 500, 501})
+    void 自動予約の取引を五百受信者ずつに分ける(int count) {
+        givenActiveNotification(100L);
+        List<Long> ids = LongStream.rangeClosed(1, count).boxed().toList();
+        var recipients = ids.stream().map(id -> recipient(id, true, false)).toList();
+        given(recipientRepository.findActiveUnconfirmedByNotificationId(100L)).willReturn(recipients);
+        given(reminderRunner.commitReminders(eq(100L), anyList(), eq(true), any()))
+                .willReturn(ReminderCommit.empty());
+
+        service.runBatch();
+
+        var order = org.mockito.Mockito.inOrder(reminderRunner);
+        int boundary = Math.min(count, 500);
+        order.verify(reminderRunner).commitReminders(eq(100L), eq(ids.subList(0, boundary)), eq(true), any());
+        if (count > boundary) {
+            order.verify(reminderRunner).commitReminders(eq(100L), eq(ids.subList(boundary, count)), eq(true), any());
+        }
+        order.verify(reminderRunner).evaluateSenderAlert(eq(100L), any());
+        order.verifyNoMoreInteractions();
+    }
+
     @Test
     @DisplayName("Issue #2715 ロットB: 送信者 locale が en の場合、アラート件名・本文が英語で組み立てられプレースホルダが残らない")
     void 送信者ロケールがenなら英語件名本文になる() {
@@ -151,7 +180,7 @@ class ConfirmableNotificationReminderBatchServiceTest {
         givenActiveNotification(100L);
         given(recipientRepository.findActiveUnconfirmedByNotificationId(100L)).willReturn(List.of());
         given(reminderRunner.evaluateSenderAlert(eq(100L), any(LocalDateTime.class))).willReturn(Optional.of(new SenderAlertContext(
-                7L, 100L, "テスト確認通知", 50, 80, NotificationScopeType.TEAM, 10L, null)));
+                7L, 100L, "テスト確認通知", "EMERGENCY_CLOSURE", 50, 80, NotificationScopeType.TEAM, 10L, null)));
         NotificationEntity inserted = NotificationEntity.builder().id(99L).userId(7L).build();
         given(reminderRunner.commitSenderAlert(any(), any(), any()))
                 .willReturn(Optional.of(new ConfirmableNotificationReminderRunner.SenderAlertCommit(inserted)));
@@ -165,5 +194,64 @@ class ConfirmableNotificationReminderBatchServiceTest {
         assertThat(body.getValue()).doesNotContain("{0}").doesNotContain("{1}").doesNotContain("{2}")
                 .contains("50").contains("テスト確認通知");
         verify(dispatchService).dispatch(inserted);
+    }
+
+    // CMP-261116-2057: 通知自体に保存されたタイトルは日本語。送信者アラート生成時にだけ訳す。
+    private static final String MARKET_TITLE = "募集を確定して札を下げますか？";
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "ja|募集を確定して札を下げますか？",
+            "en|Confirm and close the listing?",
+            "zh|确认并关闭招募吗？",
+            "ko|모집을 확정하고 게시글을 내릴까요?",
+            "es|¿Confirmar y cerrar el anuncio?",
+            "de|Den Aushang bestätigen und schließen?"
+    })
+    void 募集確定のアラートでは送信者の言語で確認文を表示する(String language, String expectedTitle) {
+        assertSenderAlertBody(language, "MARKET_FINALIZE", MARKET_TITLE, expectedTitle);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {MARKET_TITLE, "休業のお知らせ {2} / O'Brien"})
+    void 別種の通知では同じ文言でも自由入力をそのまま使う(String title) {
+        assertSenderAlertBody("en", "EMERGENCY_CLOSURE", title, title);
+    }
+
+    private void assertSenderAlertBody(String language, String sourceType, String storedTitle, String expectedTitle) {
+        var messages = new org.springframework.context.support.ResourceBundleMessageSource();
+        messages.setBasename("messages");
+        messages.setDefaultEncoding("UTF-8");
+        messages.setFallbackToSystemLocale(false);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "messageSource", messages);
+        given(userLocaleCache.getLocale(7L)).willReturn(language);
+
+        // Runner の送信者判定も通し、発生元の情報をバッチへ渡し忘れた場合も検知する。
+        LocalDateTime now = LocalDateTime.of(2026, 11, 16, 12, 0);
+        var notification = mock(ConfirmableNotificationEntity.class);
+        given(notification.getId()).willReturn(100L);
+        given(notification.getStatus()).willReturn(ConfirmableNotificationStatus.ACTIVE);
+        given(notification.isSenderAlertPending()).willReturn(true);
+        given(notification.getCreatedAt()).willReturn(now.minusMinutes(10));
+        given(notification.getCreatedByUserId()).willReturn(7L);
+        given(notification.getScopeType()).willReturn(ScopeType.TEAM);
+        given(notification.getScopeId()).willReturn(10L);
+        given(notification.getSourceType()).willReturn(sourceType);
+        given(notification.getTitle()).willReturn(storedTitle);
+        given(notificationRepository.findByStatus(ConfirmableNotificationStatus.ACTIVE)).willReturn(List.of(notification));
+        given(notificationRepository.findById(100L)).willReturn(Optional.of(notification));
+        given(recipientRepository.countByConfirmableNotificationIdAndIsConfirmedTrue(100L)).willReturn(1L);
+        given(recipientRepository.countByConfirmableNotificationIdAndExcludedAtIsNull(100L)).willReturn(2L);
+        var runner = new ConfirmableNotificationReminderRunner(notificationRepository, recipientRepository,
+                mock(ConfirmableNotificationSettingsRepository.class), mock(org.springframework.jdbc.core.JdbcTemplate.class),
+                mock(ConfirmableReminderPushDeliveryRepository.class));
+        var context = runner.evaluateSenderAlert(100L, now).orElseThrow();
+        given(reminderRunner.evaluateSenderAlert(eq(100L), any(LocalDateTime.class))).willReturn(Optional.of(context));
+
+        service.runBatch();
+
+        String expected = messages.getMessage("notification.confirmable.senderAlert.body",
+                new Object[]{50, 80, expectedTitle}, Locale.forLanguageTag(language));
+        verify(reminderRunner).commitSenderAlert(eq(context), any(), eq(expected));
     }
 }

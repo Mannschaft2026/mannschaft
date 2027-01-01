@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261227-0652",
+  "scope": "app",
+  "implementation": {
+    "pr": 6519,
+    "sha": "1c47737dfd45b0a5a91e56615208eff341ffe968"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チームのサイドバーの「データ」にナレッジベースの項目があり、在籍するメンバーが画面からたどり着ける",
+      "tests": [
+        {
+          "name": "機能設定でオンにすると、一般メンバーがメニューからナレッジベースを開ける。サポーターには入口が出ない",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-kb-i18n.real.spec.ts"
+        },
+        {
+          "name": "TEAM-SB-KB-001〜003",
+          "evidence": "frontend/tests/unit/components/TeamSidebarKb.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "文言が6言語にあり、表示設定の一覧でチームも対象になる",
+      "tests": [
+        {
+          "name": "TEAM-SB-KB-004・005",
+          "evidence": "frontend/tests/unit/components/TeamSidebarKb.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52163394838
+    },
+    {
+      "runId": 52163394868
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6519"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-1423/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-1423/exploratory.md"
+    }
+  },
+  "regressions": []
+}

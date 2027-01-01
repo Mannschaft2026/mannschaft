@@ -13,6 +13,7 @@ import com.mannschaft.app.loyalty.dto.UpdateProgramRequest;
 import com.mannschaft.app.loyalty.dto.UpdateRewardRequest;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.models.OpenAPI;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import org.springdoc.core.customizers.OpenApiCustomizer;
@@ -48,6 +49,9 @@ public final class LoyaltyOpenApiNullableCustomizer implements OpenApiCustomizer
                 var original = schema.getProperties().get(component.getName());
                 if (original == null || hasNullBranch(original)) continue;
                 // $refとenumの制約を元分岐に保ち、nullをそれらとANDしない。
+                // swagger-core 2.2.47以降の3.1 converterはnullableを元schemaのtypesへ"null"として足すので、
+                // 牧場customizerと同じく元分岐からは外す（残すとFEの生成型が (X | null) | null になる）。
+                withoutNullType(original);
                 var nullable = new io.swagger.v3.oas.models.media.Schema<>();
                 nullable.addAnyOfItem(original);
                 nullable.addAnyOfItem(new io.swagger.v3.oas.models.media.Schema<>()
@@ -55,6 +59,13 @@ public final class LoyaltyOpenApiNullableCustomizer implements OpenApiCustomizer
                 schema.addProperty(component.getName(), nullable);
             }
         }
+    }
+
+    private static void withoutNullType(io.swagger.v3.oas.models.media.Schema<?> schema) {
+        if (schema.getTypes() == null || !schema.getTypes().contains("null")) return;
+        Set<String> types = new LinkedHashSet<>(schema.getTypes());
+        types.remove("null");
+        schema.setTypes(types.isEmpty() ? null : types);
     }
 
     private static boolean hasNullBranch(io.swagger.v3.oas.models.media.Schema<?> schema) {

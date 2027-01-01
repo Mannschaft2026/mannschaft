@@ -6,6 +6,8 @@ const emit = defineEmits<{
   'update:modelValue': [value: string]
 }>()
 
+const { t } = useI18n()
+
 const modelValueRef = computed(() => props.modelValue)
 
 const {
@@ -41,31 +43,52 @@ interface ToolbarBtn {
   disabled?: boolean | Ref<boolean>
 }
 
+/** 表の見本（3列・1行） */
+function tableTemplate(): string {
+  const columns = [1, 2, 3].map((n) => t('markdown_editor.sample.column', { n }))
+  const cells = columns.map(() => t('markdown_editor.sample.cell'))
+  return `| ${columns.join(' | ')} |\n| --- | --- | --- |\n| ${cells.join(' | ')} |\n`
+}
+
+/** 空の入力欄に出す書き方の見本 */
+const placeholder = computed(() =>
+  [
+    t('markdown_editor.sample.start'),
+    '',
+    `# ${t('markdown_editor.sample.heading_tip')}`,
+    t('markdown_editor.sample.style_tip', { bold: t('markdown_editor.help.bold'), italic: t('markdown_editor.help.italic') }),
+    `- ${t('markdown_editor.sample.list_tip')}`,
+    '```',
+    t('markdown_editor.sample.code_tip'),
+    '```',
+  ].join('\n'),
+)
+
 const toolbarButtons = computed<ToolbarBtn[]>(() => [
   {
     label: 'B',
-    title: '太字 (Ctrl+B)',
+    title: t('markdown_editor.toolbar.bold'),
     color: 'text-green-700',
-    action: () => wrap('**', '**', '太字テキスト'),
+    action: () => wrap('**', '**', t('markdown_editor.sample.bold_text')),
   },
   {
     label: 'I',
-    title: '斜体 (Ctrl+I)',
+    title: t('markdown_editor.toolbar.italic'),
     color: 'text-emerald-600',
-    action: () => wrap('*', '*', '斜体テキスト'),
+    action: () => wrap('*', '*', t('markdown_editor.sample.italic_text')),
   },
   {
     label: 'S',
-    title: '打ち消し線',
+    title: t('markdown_editor.toolbar.strike'),
     color: 'text-teal-500',
-    action: () => wrap('~~', '~~', '打ち消しテキスト'),
+    action: () => wrap('~~', '~~', t('markdown_editor.sample.strike_text')),
     dividerAfter: true,
   },
-  { label: 'H1', title: '見出し1', color: 'text-green-800', action: () => insertLinePrefix('# ') },
-  { label: 'H2', title: '見出し2', color: 'text-green-700', action: () => insertLinePrefix('## ') },
+  { label: 'H1', title: t('markdown_editor.toolbar.heading1'), color: 'text-green-800', action: () => insertLinePrefix('# ') },
+  { label: 'H2', title: t('markdown_editor.toolbar.heading2'), color: 'text-green-700', action: () => insertLinePrefix('## ') },
   {
     label: 'H3',
-    title: '見出し3',
+    title: t('markdown_editor.toolbar.heading3'),
     color: 'text-green-600',
     action: () => insertLinePrefix('### '),
     dividerAfter: true,
@@ -73,19 +96,19 @@ const toolbarButtons = computed<ToolbarBtn[]>(() => [
   {
     icon: 'pi pi-list',
     label: '',
-    title: '箇条書き',
+    title: t('markdown_editor.toolbar.bullet_list'),
     color: 'text-teal-600',
     action: () => insertLinePrefix('- '),
   },
   {
     emoji: '1.',
-    title: '番号付きリスト',
+    title: t('markdown_editor.toolbar.numbered_list'),
     color: 'text-teal-700',
     action: () => insertLinePrefix('1. '),
   },
   {
     emoji: '☑',
-    title: 'チェックリスト',
+    title: t('markdown_editor.toolbar.check_list'),
     color: 'text-green-600',
     action: () => insertLinePrefix('- [ ] '),
     dividerAfter: true,
@@ -93,48 +116,48 @@ const toolbarButtons = computed<ToolbarBtn[]>(() => [
   {
     icon: 'pi pi-code',
     label: '',
-    title: 'インラインコード',
+    title: t('markdown_editor.toolbar.inline_code'),
     color: 'text-amber-600',
-    action: () => wrap('`', '`', 'コード'),
+    action: () => wrap('`', '`', t('markdown_editor.sample.code')),
   },
   {
     label: '```',
-    title: 'コードブロック',
+    title: t('markdown_editor.toolbar.code_block'),
     color: 'text-amber-700',
-    action: () => insertBlock('```\nコードをここに\n```\n'),
+    action: () => insertBlock(`\`\`\`\n${t('markdown_editor.sample.code_here')}\n\`\`\`\n`),
     dividerAfter: true,
   },
-  { label: '❝', title: '引用', color: 'text-lime-600', action: () => insertLinePrefix('> ') },
+  { label: '❝', title: t('markdown_editor.toolbar.quote'), color: 'text-lime-600', action: () => insertLinePrefix('> ') },
   {
     icon: 'pi pi-link',
     label: '',
-    title: 'リンク',
+    title: t('markdown_editor.toolbar.link'),
     color: 'text-sky-500',
-    action: () => wrap('[', '](https://)', 'リンクテキスト'),
+    action: () => wrap('[', '](https://)', t('markdown_editor.sample.link_text')),
   },
   {
     icon: 'pi pi-image',
     label: '',
-    title: '画像',
+    title: t('markdown_editor.toolbar.image'),
     color: 'text-blue-500',
-    action: () => wrap('![', '](https://画像のURL)', '代替テキスト'),
+    action: () => wrap('![', `](https://${t('markdown_editor.sample.image_url')})`, t('markdown_editor.sample.alt_text')),
   },
   {
     emoji: '⊞',
-    title: '表を挿入',
+    title: t('markdown_editor.toolbar.table'),
     color: 'text-indigo-500',
-    action: () => insertBlock('| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n| セル | セル | セル |\n'),
+    action: () => insertBlock(tableTemplate()),
   },
   {
     label: '—',
-    title: '区切り線',
+    title: t('markdown_editor.toolbar.rule'),
     color: 'text-surface-400',
     action: () => insertBlock('\n---\n'),
     dividerAfter: true,
   },
   {
     label: '☰',
-    title: '目次ブロックを挿入（現在の見出しから自動生成）',
+    title: t('markdown_editor.toolbar.insert_toc'),
     color: 'text-green-700',
     action: () => insertTocBlock(),
     disabled: hasTocBlock,
@@ -156,7 +179,8 @@ function handleJumpToHeading(heading: { level: number; text: string; lineIndex: 
 </script>
 
 <template>
-  <div class="editor-root flex flex-col overflow-hidden rounded-2xl shadow-lg">
+  <!-- relative: 使い方パネルをエディタの中に収める（無いとページ全体に広がり、閉じるボタンがヘッダーに隠れる） -->
+  <div class="editor-root relative flex flex-col overflow-hidden rounded-2xl shadow-lg">
     <MarkdownEditorToolbar
       :buttons="toolbarButtons"
       :show-toc="showToc"
@@ -189,14 +213,7 @@ function handleJumpToHeading(heading: { level: number; text: string; lineIndex: 
         <textarea
           ref="textareaRef"
           :value="modelValue"
-          placeholder="✍️ ここから書き始めよう！
-
-# 見出しはシャープ (#) で
-**太字** や *斜体* も使えます
-- リストはハイフンで
-```
-コードブロックはバッククォート3つ
-```"
+          :placeholder="placeholder"
           class="editor-textarea flex-1 resize-none p-5 font-mono text-sm leading-relaxed outline-none"
           style="min-height: 480px"
           @input="emit('update:modelValue', ($event.target as HTMLTextAreaElement).value)"
@@ -216,7 +233,7 @@ function handleJumpToHeading(heading: { level: number; text: string; lineIndex: 
     </div>
 
     <div class="footer px-3 py-1.5 text-right text-xs text-surface-400 lg:hidden">
-      {{ charCount }} 文字
+      {{ $t('markdown_editor.toolbar.chars', { count: charCount }) }}
     </div>
 
     <MarkdownEditorHelp :show-help="showHelp" @update:show-help="showHelp = $event" />

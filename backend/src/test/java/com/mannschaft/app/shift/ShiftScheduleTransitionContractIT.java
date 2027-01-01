@@ -20,6 +20,7 @@ import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -39,6 +40,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -83,6 +85,8 @@ class ShiftScheduleTransitionContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private CacheManager cacheManager;
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private ApplicationEvents events;
+    @Autowired private PlatformTransactionManager fixtureTransactionManager;
+    private TeamOrgFixtureHelper.CommittedTeam committedTeam;
     @PersistenceContext private EntityManager em;
 
     private Long teamId;
@@ -93,8 +97,9 @@ class ShiftScheduleTransitionContractIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        committedTeam = TeamOrgFixtureHelper.commitTeam(fixtureTransactionManager, em, "CMP0658 チーム");
+        teamId = committedTeam.id();
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_SHIFT_ENABLED");
-        teamId = insertTeam("CMP0658 チーム");
         Long otherTeamId = insertTeam("CMP0658 別チーム");
         adminId = insertUser("cmp0658-admin@example.com");
         memberId = insertUser("cmp0658-member@example.com");
@@ -107,6 +112,13 @@ class ShiftScheduleTransitionContractIT extends AbstractMySqlIntegrationTest {
         em.flush();
         em.clear();
         setAuth(adminId);
+    }
+
+    @AfterEach
+    void removeCommittedFixtureTeam() {
+        if (committedTeam != null) {
+            committedTeam.rollbackAndDelete(fixtureTransactionManager, em);
+        }
     }
 
     @AfterEach

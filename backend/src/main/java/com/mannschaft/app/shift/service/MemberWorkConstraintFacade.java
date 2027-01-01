@@ -1,6 +1,9 @@
 package com.mannschaft.app.shift.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.dto.MemberWorkConstraintRequest;
@@ -38,6 +41,8 @@ public class MemberWorkConstraintFacade {
     private static final String TEAM = "TEAM";
 
     private final MemberWorkConstraintService workConstraintService;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
+    private final TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
     private final ShiftManageAccessGate manageGate;
     private final ScopeContentAccessGate scopeContentAccessGate;
 
@@ -53,6 +58,7 @@ public class MemberWorkConstraintFacade {
      */
     public MemberWorkConstraintResponse upsertConstraint(
             Long teamId, Long userId, MemberWorkConstraintRequest request, Long currentUserId) {
+        long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, teamId);
         manageGate.requireManage(currentUserId, teamId, ShiftErrorCode.WORK_CONSTRAINT_FORBIDDEN);
         // 対象の在籍は共通の門で判定する（F00 §20.5.1）。拒否コードは権限不足と同一の WORK_CONSTRAINT_FORBIDDEN を保つため
         // 真偽版で判定して自前で投げる（非公開チームに在籍する MEMBER 未満の対象も在籍者でない側に倒す。AC-0159-94）。
@@ -60,7 +66,8 @@ public class MemberWorkConstraintFacade {
         if (!scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, teamId, TEAM)) {
             throw new BusinessException(ShiftErrorCode.WORK_CONSTRAINT_FORBIDDEN);
         }
-        return workConstraintService.upsertConstraint(teamId, userId, request, currentUserId);
+        requireLiveTeam(teamId);
+        return workConstraintService.upsertConstraint(teamId, userId, request, currentUserId, generation);
     }
 
     /** チーム内の全勤務制約を取得する（ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN。権限不足は WORK_CONSTRAINT_FORBIDDEN）。 */
@@ -72,19 +79,31 @@ public class MemberWorkConstraintFacade {
     /** チームデフォルトを upsert する（ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN）。 */
     public MemberWorkConstraintResponse upsertTeamDefault(
             Long teamId, MemberWorkConstraintRequest request, Long currentUserId) {
+        long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, teamId);
         manageGate.requireManage(currentUserId, teamId, ShiftErrorCode.WORK_CONSTRAINT_FORBIDDEN);
-        return workConstraintService.upsertTeamDefault(teamId, request, currentUserId);
+        requireLiveTeam(teamId);
+        return workConstraintService.upsertTeamDefault(teamId, request, currentUserId, generation);
     }
 
     /** 個別勤務制約を削除する（ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN）。 */
     public void deleteConstraint(Long teamId, Long userId, Long currentUserId) {
+        long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, teamId);
         manageGate.requireManage(currentUserId, teamId, ShiftErrorCode.WORK_CONSTRAINT_FORBIDDEN);
-        workConstraintService.deleteConstraint(teamId, userId, currentUserId);
+        requireLiveTeam(teamId);
+        workConstraintService.deleteConstraint(teamId, userId, currentUserId, generation);
     }
 
     /** チームデフォルトを削除する（ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN）。 */
     public void deleteTeamDefault(Long teamId, Long currentUserId) {
+        long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, teamId);
         manageGate.requireManage(currentUserId, teamId, ShiftErrorCode.WORK_CONSTRAINT_FORBIDDEN);
-        workConstraintService.deleteTeamDefault(teamId, currentUserId);
+        requireLiveTeam(teamId);
+        workConstraintService.deleteTeamDefault(teamId, currentUserId, generation);
+    }
+
+    private void requireLiveTeam(Long teamId) {
+        if (teamLifecycleQuery.readCommittedState(teamId).filter(state -> !state.deleted()).isEmpty()) {
+            throw new BusinessException(ShiftErrorCode.WORK_CONSTRAINT_FORBIDDEN);
+        }
     }
 }

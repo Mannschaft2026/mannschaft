@@ -31,6 +31,8 @@ const form = ref({
   startDate: null as string | null,
   dueTime: null as string | null,
   assigneeIds: [] as number[],
+  projectId: null as number | null,
+  milestoneId: null as number | null,
 })
 
 const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT']
@@ -55,6 +57,8 @@ watch(
         form.value.startDate = res.data.content?.startDate ?? null
         form.value.dueTime = res.data.schedule?.dueTime ?? null
         form.value.assigneeIds = res.data.assignees.map((a: { userId: number }) => a.userId)
+        form.value.projectId = res.data.scope?.projectId ?? null
+        form.value.milestoneId = res.data.scope?.milestoneId ?? null
         editLoaded.value = true
       } catch {
         if (current) notification.error(t('todo_page.notice.load_failed'))
@@ -86,6 +90,9 @@ async function submit() {
     if (isEdit.value && props.todoId) {
       await todoApi.updateTodo(props.scopeType, props.scopeId, props.todoId, {
         ...body,
+        // PUT は全項目の置き換え。画面に欄の無い項目も現在値を送り返す
+        projectId: form.value.projectId,
+        milestoneId: form.value.milestoneId,
         startDate: form.value.startDate,
         dueTime: form.value.dueTime,
       })
@@ -107,7 +114,7 @@ async function submit() {
 }
 
 function resetForm() {
-  form.value = { title: '', description: '', priority: 'MEDIUM', dueDate: null, startDate: null, dueTime: null, assigneeIds: [] }
+  form.value = { title: '', description: '', priority: 'MEDIUM', dueDate: null, startDate: null, dueTime: null, assigneeIds: [], projectId: null, milestoneId: null }
   dueDateValidation.reset()
   fieldErrors.value = {}
 }

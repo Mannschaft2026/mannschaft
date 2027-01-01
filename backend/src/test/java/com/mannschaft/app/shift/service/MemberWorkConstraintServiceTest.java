@@ -36,6 +36,9 @@ import static org.mockito.Mockito.verify;
 @DisplayName("MemberWorkConstraintService 単体テスト")
 class MemberWorkConstraintServiceTest {
 
+    @org.mockito.Mock
+    private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+
     @Mock
     private MemberWorkConstraintRepository constraintRepository;
 
@@ -53,7 +56,7 @@ class MemberWorkConstraintServiceTest {
 
     @BeforeEach
     void setUpService() {
-        service = new MemberWorkConstraintService(constraintRepository, shiftMapper,
+        service = new MemberWorkConstraintService(constraintRepository, scopeLifecycleLockService, shiftMapper,
                 new ShiftManageAccessGate(accessControlService, teamShiftSettingsService,
                         new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of())));
     }
@@ -131,7 +134,7 @@ class MemberWorkConstraintServiceTest {
             given(shiftMapper.toWorkConstraintResponse(saved)).willReturn(dto);
 
             MemberWorkConstraintResponse result = service.upsertConstraint(
-                    TEAM_ID, MEMBER_USER_ID, buildValidRequest(), ADMIN_USER_ID);
+                    TEAM_ID, MEMBER_USER_ID, buildValidRequest(), ADMIN_USER_ID, 0L);
 
             assertThat(result).isNotNull();
             verify(constraintRepository).save(any(MemberWorkConstraintEntity.class));
@@ -150,7 +153,7 @@ class MemberWorkConstraintServiceTest {
 
             MemberWorkConstraintRequest req = buildValidRequest();
             service.upsertConstraint(
-                    TEAM_ID, MEMBER_USER_ID, req, ADMIN_USER_ID);
+                    TEAM_ID, MEMBER_USER_ID, req, ADMIN_USER_ID, 0L);
 
             // 既存エンティティが updateConstraints で更新された結果を検証
             assertThat(existing.getMaxMonthlyHours()).isEqualByComparingTo(req.getMaxMonthlyHours());
@@ -162,7 +165,7 @@ class MemberWorkConstraintServiceTest {
         void 個別制約_全項目NULL_400() {
 
             assertThatThrownBy(() -> service.upsertConstraint(
-                    TEAM_ID, MEMBER_USER_ID, buildAllNullRequest(), ADMIN_USER_ID))
+                    TEAM_ID, MEMBER_USER_ID, buildAllNullRequest(), ADMIN_USER_ID, 0L))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(ShiftErrorCode.WORK_CONSTRAINT_ALL_NULL));
@@ -190,7 +193,7 @@ class MemberWorkConstraintServiceTest {
                             null, TEAM_ID, null, null, null, null, null, null, null));
 
             MemberWorkConstraintResponse result = service.upsertTeamDefault(
-                    TEAM_ID, buildValidRequest(), ADMIN_USER_ID);
+                    TEAM_ID, buildValidRequest(), ADMIN_USER_ID, 0L);
 
             assertThat(result.getUserId()).isNull();
         }
@@ -322,7 +325,7 @@ class MemberWorkConstraintServiceTest {
             given(constraintRepository.findByUserIdAndTeamId(MEMBER_USER_ID, TEAM_ID))
                     .willReturn(Optional.of(entity));
 
-            service.deleteConstraint(TEAM_ID, MEMBER_USER_ID, ADMIN_USER_ID);
+            service.deleteConstraint(TEAM_ID, MEMBER_USER_ID, ADMIN_USER_ID, 0L);
 
             verify(constraintRepository).delete(entity);
         }
@@ -334,7 +337,7 @@ class MemberWorkConstraintServiceTest {
                     .willReturn(Optional.empty());
 
             assertThatThrownBy(() -> service.deleteConstraint(
-                    TEAM_ID, MEMBER_USER_ID, ADMIN_USER_ID))
+                    TEAM_ID, MEMBER_USER_ID, ADMIN_USER_ID, 0L))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(ShiftErrorCode.WORK_CONSTRAINT_NOT_FOUND));

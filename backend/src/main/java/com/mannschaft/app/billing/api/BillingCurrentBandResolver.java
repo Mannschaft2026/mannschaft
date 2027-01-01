@@ -65,7 +65,7 @@ public class BillingCurrentBandResolver {
                         .findFirst());
     }
 
-    /** 昇格後の見積りと既存契約の旧fallbackでは、従来どおり現行ACTIVE版を指定する。 */
+    /** 変更先の見積りでは、昇格後の現行 ACTIVE 版を指定する。 */
     @Transactional(readOnly = true)
     public Optional<BillingPriceBandVersionEntity> resolveActiveBand(
             BillingProductKind productKind, String productKey, EntitlementScopeKind scopeKind,
@@ -82,9 +82,9 @@ public class BillingCurrentBandResolver {
     }
 
     /**
-     * 契約が現在課金されている band を解決する（AC-19 と同じ読み方）。
-     * {@code price_band_version_id} が保存済みならそれを直接引き、NULL の既存契約は
-     * 従来どおり ACTIVE な価格から解決する。
+     * 変更元の価格比較に使う band を解決する。
+     * {@code price_band_version_id} が保存済みならその履歴 band を直接引く。
+     * NULL の旧契約は、予約版の昇格前でも指定時点に有効な価格帯を現在人数から解決する。
      */
     @Transactional(readOnly = true)
     public Optional<BillingPriceBandVersionEntity> resolveContractBand(
@@ -92,7 +92,7 @@ public class BillingCurrentBandResolver {
         if (contract.getPriceBandVersionId() != null) {
             return bandRepository.findByIdAndDeletedAtIsNull(contract.getPriceBandVersionId());
         }
-        return resolveActiveBand(
+        return resolveCurrentBand(
                 BillingProductKind.PLAN, contract.getPlanKey(), contract.getScopeKind(), memberCount, now);
     }
 

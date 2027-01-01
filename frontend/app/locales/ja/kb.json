@@ -19,10 +19,6 @@
       "search_placeholder": "ページを検索...",
       "filter_open": "フィルタ▲",
       "filter_closed": "フィルタ▼",
-      "author": "作成者",
-      "author_placeholder": "ユーザー名で絞り込み",
-      "period_from": "期間 From",
-      "period_to": "期間 To",
       "clear_filter": "フィルタをクリア",
       "tab_tree": "ページツリー",
       "tab_recent": "最近",
@@ -44,7 +40,9 @@
       "custom_notice": "カスタムACLは現在準備中です。選択中は「管理者のみ」と同等の制限が適用されます。",
       "parent": "親ページ",
       "body": "本文",
-      "body_placeholder": "ページの内容を入力..."
+      "body_placeholder": "ページの内容を入力...",
+      "move_failed": "内容は保存しましたが、移動に失敗しました",
+      "version_conflict": "ほかの人がこのページを更新しました。閉じて最新の内容を確かめてから、編集し直してください"
     },
     "detail": {
       "publish": "公開",
@@ -72,7 +70,10 @@
       "no_body": "まだ内容がありません",
       "history_heading": "更新履歴",
       "restore": "復元",
-      "no_history": "履歴がありません"
+      "no_history": "履歴がありません",
+      "current_version": "現行版",
+      "delete_confirm_title": "ページの削除",
+      "delete_confirm_message": "このページを削除しますか？子ページもすべて削除されます。"
     }
   }
 }

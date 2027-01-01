@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 /**
  * F06.4.1 チームの頑張りの共有履歴（PR-4）。`/teams/{slug}/effort-records`。
  * チーム配下の個別ページ（系統 2）として、最初に useTeamAccessGate でチーム詳細の可否を判定する（F00 §20.5.6）。
@@ -15,7 +16,7 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const shareApi = useEffortShareApi()
 const { team, state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { handleApiError } = useErrorHandler()
@@ -243,7 +244,7 @@ async function moderate(r: EffortSharedRecordResponse) {
           <li v-for="r in records" :key="r.id" class="rounded-lg border border-surface-200 p-3 dark:border-surface-700" :data-testid="`effort-team-card-${r.id}`">
             <div class="mb-1 flex flex-wrap items-baseline justify-between gap-2">
               <span class="text-sm font-semibold">{{ r.author?.displayName }}</span>
-              <span class="text-xs text-surface-500">{{ r.recordedOn }} / {{ r.templateName }}</span>
+              <span class="text-xs text-surface-500">{{ formatNumericLocalDate(r.recordedOn, locale) }} / {{ r.templateName }}</span>
             </div>
             <dl class="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
               <template v-for="f in r.fields ?? []" :key="f.fieldKey">
@@ -268,7 +269,7 @@ async function moderate(r: EffortSharedRecordResponse) {
         <p v-else-if="detailNotFound" class="text-sm" role="alert" data-testid="effort-team-detail-notfound">{{ t('effort.teamHistory.notFound') }}</p>
         <p v-else-if="detailError" class="text-sm text-red-600" role="alert">{{ t('effort.teamHistory.error') }}</p>
         <div v-else-if="detail" data-testid="effort-team-detail">
-          <div class="mb-2 text-sm font-semibold">{{ detail.author?.displayName }} <span class="font-normal text-surface-500">{{ detail.recordedOn }} / {{ detail.templateName }}</span></div>
+          <div class="mb-2 text-sm font-semibold">{{ detail.author?.displayName }} <span class="font-normal text-surface-500">{{ formatNumericLocalDate(detail.recordedOn, locale) }} / {{ detail.templateName }}</span></div>
           <dl class="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
             <template v-for="f in detail.fields ?? []" :key="f.fieldKey">
               <dt class="text-xs text-surface-500">{{ f.label }}</dt>

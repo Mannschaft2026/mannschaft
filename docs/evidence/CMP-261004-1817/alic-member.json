@@ -1,0 +1,21 @@
+{
+  "role": "一般参加者",
+  "viewport": [
+    390,
+    844
+  ],
+  "navigation": [
+    "募集一覧から有料募集を発見"
+  ],
+  "path": "/recruitment-listings/3",
+  "fee": 661,
+  "quoteStatus": 200,
+  "modal": "キャンセル料の確認\n\nこのキャンセルにはキャンセル料が発生します。よろしいですか?\n\nキャンセル料\n¥661\n戻る\n同意してキャンセル",
+  "buttons": [
+    "戻る",
+    "同意してキャンセル"
+  ],
+  "returned": true,
+  "noConfirmWrite": true,
+  "draftNotListed": true
+}

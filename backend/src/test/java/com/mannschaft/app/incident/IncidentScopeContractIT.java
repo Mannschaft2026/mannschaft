@@ -420,7 +420,7 @@ class IncidentScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("正当: 担当者(非ADMIN)のステータス変更は200")
         void 担当者のステータス変更は200() throws Exception {
-            Long incidentId = insertIncident(teamAId, memberAId, "REPORTED");
+            Long incidentId = insertIncident(teamAId, memberAId, "ACKNOWLEDGED");
             insertIncidentAssignment(incidentId, memberAId);
 
             setAuthentication(memberAId);

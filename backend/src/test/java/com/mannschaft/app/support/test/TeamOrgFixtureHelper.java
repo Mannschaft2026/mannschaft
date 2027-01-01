@@ -1,8 +1,13 @@
 package com.mannschaft.app.support.test;
 
 import jakarta.persistence.EntityManager;
+import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 /**
  * 複数組織への同時加盟（F01.2.1）の契約テスト用に、組織・チーム・加盟行を native INSERT で作るヘルパー。
@@ -40,6 +45,34 @@ public final class TeamOrgFixtureHelper {
         return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
                 .setParameter("slug", slug)
                 .getSingleResult()).longValue();
+    }
+
+    /** 独立したPRIMARY照会が読む親だけを先にコミットする。子や認可データは試験TXに残せる。 */
+    public static CommittedTeam commitTeam(PlatformTransactionManager manager, EntityManager em, String name) {
+        String slug = "fixture-" + UUID.randomUUID().toString().substring(0, 18);
+        TransactionTemplate tx = new TransactionTemplate(manager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return new CommittedTeam(tx.execute(status -> insertTeam(em, name, slug)), slug);
+    }
+
+    public record CommittedTeam(Long id, String slug) {
+        /** 子データをロールバックした後に、この試験が作った親と共通ロック行だけを片付ける。 */
+        public void rollbackAndDelete(PlatformTransactionManager manager, EntityManager em) {
+            if (TestTransaction.isActive()) {
+                TestTransaction.flagForRollback();
+                TestTransaction.end();
+            }
+            new TransactionTemplate(manager).executeWithoutResult(status -> {
+                var owned = em.createNativeQuery("SELECT id FROM teams WHERE id=:id AND slug=:slug")
+                        .setParameter("id", id).setParameter("slug", slug).getResultList();
+                if (owned.size() != 1) {
+                    throw new IllegalStateException("試験で確定したチームを特定できません");
+                }
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", id);
+                em.createNativeQuery("DELETE FROM teams WHERE id=:id AND slug=:slug")
+                        .setParameter("id", id).setParameter("slug", slug).executeUpdate();
+            });
+        }
     }
 
     /** チームと組織の加盟行を作る（{@code responded_at} = 加盟の成立時刻。PENDING にもわざと入れる）。 */

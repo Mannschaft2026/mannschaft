@@ -16,7 +16,7 @@ import {
 import type { ShiftHourlyRateResponse } from '~/types/shift'
 import { todayInTimezone } from '~/utils/calendarWeek'
 import { classifyLoadError } from '~/utils/loadError'
-import { parseDatePickerDate } from '~/utils/localDate'
+import { formatNumericLocalDate, parseDatePickerDate } from '~/utils/localDate'
 
 /**
  * チーム設定 > 時給設定（CMP-260910-1555）。
@@ -36,7 +36,7 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { team: gateTeam, state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const notification = useNotification()
 const { markIfDenied, markDenied } = useScopeNotFound()
 const { loadAll } = useHourlyRateMemberPage()
@@ -320,8 +320,8 @@ const hourlyRateEffectiveFromDescription = datePickerInputDescription('hourly-ra
               </Column>
               <Column :header="$t('shift.hourlyRate.column.effectiveFrom')" header-class="whitespace-nowrap" body-class="whitespace-nowrap">
                 <template #body="{ data }: { data: MemberRateRow }">
-                  <span v-if="data.rate">{{ data.rate.effectiveFrom }}</span>
-                  <span v-else-if="data.upcoming" data-testid="hourly-rate-upcoming-from">{{ data.upcoming.effectiveFrom }}</span>
+                  <span v-if="data.rate">{{ formatNumericLocalDate(data.rate.effectiveFrom, locale) }}</span>
+                  <span v-else-if="data.upcoming" data-testid="hourly-rate-upcoming-from">{{ formatNumericLocalDate(data.upcoming.effectiveFrom, locale) }}</span>
                   <span v-else class="text-surface-400">—</span>
                 </template>
               </Column>
@@ -389,7 +389,7 @@ const hourlyRateEffectiveFromDescription = datePickerInputDescription('hourly-ra
               <PageLoading v-if="historyLoading" />
               <ul v-else-if="history.length > 0" class="text-sm" data-testid="hourly-rate-history">
                 <li v-for="item in history" :key="item.id" class="py-1">
-                  {{ item.effectiveFrom }} —
+                  {{ formatNumericLocalDate(item.effectiveFrom, locale) }} —
                   {{ formatRate(item) }}
                 </li>
               </ul>

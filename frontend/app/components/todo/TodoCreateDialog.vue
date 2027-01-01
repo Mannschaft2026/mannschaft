@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import { canAccessScopeTodos } from '~/utils/todoScopeAccess'
+
 const visible = defineModel<boolean>('visible', { required: true })
 
 const todoApi = useTodoApi()
 const teamStore = useTeamStore()
 const orgStore = useOrganizationStore()
 const notification = useNotification()
+const { showUndoToast } = useUndoToast()
+const router = useRouter()
 const auth = useAuthStore()
 const { t } = useI18n()
 
@@ -54,28 +58,51 @@ const { save, clear, cancelPendingSave, restore, savedFlash } = useFormDraft<Cre
   },
 )
 
-const scopeOptions = computed(() => {
-  const opts: Array<{ label: string; scopeType: string; scopeId: string | null }> = [
-    { label: t('todo.create.scope_personal'), scopeType: 'PERSONAL', scopeId: null },
-  ]
-  teamStore.myTeams.forEach((t) =>
-    opts.push({ label: t.nickname1 || t.name, scopeType: 'TEAM', scopeId: String(t.id) }),
-  )
-  orgStore.myOrganizations.forEach((o) =>
-    opts.push({ label: o.nickname1 || o.name, scopeType: 'ORGANIZATION', scopeId: String(o.id) }),
-  )
-  return opts
-})
+interface ScopeOption {
+  label: string
+  scopeType: string
+  /** 選んだ作成先の番号（下書きにも残る）。個人は null */
+  scopeId: string | null
+  /** API の URL に使う。番号ではチームの API が 404 になる */
+  slug: string
+}
 
-const selectedScopeOption = computed({
+// 作成先（個人 + TODO を作れる所属チーム・所属組織）
+const scopeOptions = computed<ScopeOption[]>(() => [
+  { label: t('todo.create.scope_personal'), scopeType: 'PERSONAL', scopeId: null, slug: '' },
+  ...teamStore.myTeams.filter((team) => canAccessScopeTodos(team.role)).map((team) => ({
+    label: team.nickname1 || team.name,
+    scopeType: 'TEAM',
+    scopeId: String(team.id),
+    slug: team.slug,
+  })),
+  ...orgStore.myOrganizations.filter((org) => canAccessScopeTodos(org.role)).map((org) => ({
+    label: org.nickname1 || org.name,
+    scopeType: 'ORGANIZATION',
+    scopeId: String(org.id),
+    slug: org.slug,
+  })),
+])
+
+/** 選んでいる作成先。復元した下書きの作成先が選択肢に無ければ null（個人に見せかけず、選び直してもらう） */
+const selectedScopeOption = computed<ScopeOption | null>({
   get: () =>
     scopeOptions.value.find(
       (o) => o.scopeType === createForm.value.scopeType && o.scopeId === createForm.value.scopeId,
-    ) ?? scopeOptions.value[0]!,
+    ) ?? null,
   set: (val) => {
+    if (!val) return
     createForm.value.scopeType = val.scopeType
     createForm.value.scopeId = val.scopeId
   },
+})
+/** 作成先を選び直す必要があるか。所属の一覧を取得している間は、まだ判断しない */
+const needsScopeReselect = computed(
+  () => selectedScopeOption.value === null && !teamStore.loading && !orgStore.loading,
+)
+// 作成先の欄は折りたたみの中にあるので、選び直しが要るときは開く
+watch([needsScopeReselect, detailsSection], ([needed, section]) => {
+  if (needed && section) section.open = true
 })
 
 const priorityOptions = [
@@ -135,7 +162,8 @@ watch(visible, (isOpen) => {
 const emit = defineEmits<{ created: [] }>()
 
 async function submitCreate() {
-  if (creating.value || !createForm.value.title.trim()) return
+  const scope = selectedScopeOption.value
+  if (creating.value || !createForm.value.title.trim() || !scope) return
   if (hasInvalidDateInput.value) {
     if (detailsSection.value) detailsSection.value.open = true
     return
@@ -152,12 +180,10 @@ async function submitCreate() {
         : undefined,
       dueDate: createForm.value.dueDate ? toLocalDateString(createForm.value.dueDate) : undefined,
     }
-    if (createForm.value.scopeType === 'PERSONAL') {
+    if (scope.scopeType === 'PERSONAL') {
       await todoApi.createPersonalTodo(body)
     } else {
-      const type =
-        createForm.value.scopeType === 'TEAM' ? ('team' as const) : ('organization' as const)
-      await todoApi.createTodo(type, createForm.value.scopeId!, body)
+      await todoApi.createTodo(scope.scopeType === 'TEAM' ? 'team' : 'organization', scope.slug, body)
     }
     success = true
   } catch {
@@ -170,7 +196,20 @@ async function submitCreate() {
     clearDraftOnHide = true
     clear()
     visible.value = false
-    notification.success(t('todo.create.create_success'))
+    if (scope.scopeType === 'PERSONAL') {
+      notification.success(t('todo.create.create_success'))
+    } else {
+      // 担当者なしで作るのでマイTODO には出ない。作成先と、そこへの行き方を伝える
+      showUndoToast({
+        severity: 'success',
+        summary: t('todo.create.create_success_in', { name: scope.label }),
+        undoLabel: t('todo.create.open_scope_list'),
+        undoIcon: 'pi pi-arrow-right',
+        onUndo: async () => {
+          await router.push(`/${scope.scopeType === 'TEAM' ? 'teams' : 'organizations'}/${scope.slug}/todos`)
+        },
+      })
+    }
     await nextTick()
     emit('created')
   }
@@ -247,7 +286,17 @@ async function submitCreate() {
                 :options="scopeOptions"
                 option-label="label"
                 class="w-full"
+                data-testid="todo-create-scope"
+                :invalid="needsScopeReselect"
               />
+              <small
+                v-if="needsScopeReselect"
+                class="mt-1 block text-sm text-red-600"
+                role="alert"
+                data-testid="todo-create-scope-reselect"
+              >
+                {{ t('todo.create.scope_reselect') }}
+              </small>
             </div>
             <div>
               <label class="mb-1 block text-sm font-medium">
@@ -313,7 +362,7 @@ async function submitCreate() {
         :label="t('todo.create.submit_button')"
         icon="pi pi-check"
         :loading="creating"
-        :disabled="!createForm.title.trim()"
+        :disabled="!createForm.title.trim() || !selectedScopeOption"
         @click="submitCreate"
       />
     </template>

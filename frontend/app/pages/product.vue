@@ -44,7 +44,7 @@ const hasUnderConstructionFeature = computed(() => features.some((f) => !isRoute
           to="/"
           class="inline-flex items-center gap-2 text-sm text-surface-500 transition-colors hover:text-primary"
         >
-          ← トップページへ
+          {{ t('landing.features_detail.back_to_top') }}
         </NuxtLink>
       </div>
 

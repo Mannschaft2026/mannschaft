@@ -45,4 +45,14 @@ describe('BeforeAfterPhoto — BE 形式の写真', () => {
     expect(wrapper.find('[data-testid="chart-photo-input-AFTER"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="chart-photo-1"]').exists()).toBe(true)
   })
+
+  it('F10.9: 代理（サポート閲覧）中で signedUrl が無い写真は画像を出さず非表示の案内を出す', async () => {
+    const hidden: ChartPhoto[] = [{ id: 9, photoType: 'BEFORE', signedUrl: undefined }]
+    const wrapper = await mountSuspended(BeforeAfterPhoto, { props: { photos: hidden, canUpload: false } })
+    expect(wrapper.find('[data-testid="chart-photo-9"]').exists()).toBe(false)
+    expect(wrapper.find('img').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="chart-photo-hidden-9"]').text()).toBe(
+      useNuxtApp().$i18n.t('supportAccess.photoHidden'),
+    )
+  })
 })

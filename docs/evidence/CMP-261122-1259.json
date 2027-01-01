@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261122-1259",
+  "scope": "app",
+  "implementation": {
+    "pr": 4760,
+    "sha": "cd37591b5211885b894a092c5e747e8006d2d74d"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "公開済みのブログとタイムラインだけをお知らせにでき、下書き・予約・削除済みなら作成しない。",
+      "tests": [
+        {
+          "name": "AnnouncementSourcePublicationGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationGuardTest.java"
+        },
+        {
+          "name": "AnnouncementSourcePublicationIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "チーム・組織・個人の一覧で非公開・削除済み・参照先のないお知らせを除き、再公開後は再表示する。",
+      "tests": [
+        {
+          "name": "AnnouncementSourceStatusFeedIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourceStatusFeedIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "非公開の元投稿を持つお知らせのピン留め・既読・受信箱の可視判定が本文を漏らさず、一括既読でも対象外になる。",
+      "tests": [
+        {
+          "name": "AnnouncementSourcePublicationIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 44991142166
+    },
+    {
+      "runId": 44982380489
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4760"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4760"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4760"
+    }
+  },
+  "regressions": [
+    {
+      "description": "下書き・削除済みの元投稿をお知らせとして作成、または一覧経由で閲覧できる事象を防ぐ。実装前に失敗した11件の記録は実装PRのテスト欄を参照。",
+      "test": "AnnouncementSourcePublicationIT / AnnouncementSourceStatusFeedIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/4760",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/4760"
+    }
+  ]
+}

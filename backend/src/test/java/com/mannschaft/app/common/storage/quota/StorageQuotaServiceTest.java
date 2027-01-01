@@ -280,6 +280,75 @@ class StorageQuotaServiceTest {
         }
     }
 
+    @Nested
+    @DisplayName("recordDeletionIfCounted（CMP-261227-0758）")
+    class RecordDeletionIfCounted {
+
+        @Test
+        @DisplayName("計上済みなら、使用量ログに残る量と 1 件を減算する")
+        void 計上済みなら減算する() {
+            StorageSubscriptionEntity sub = subscription(1000L, 3);
+            givenLockable(sub);
+            givenSaveReturnsArgument();
+            givenBalance(1, 300L);
+
+            assertThat(delete()).isTrue();
+
+            assertThat(sub.getUsedBytes()).isEqualTo(700L);
+            assertThat(sub.getFileCount()).isEqualTo(2);
+            ArgumentCaptor<StorageUsageLogEntity> captor = ArgumentCaptor.forClass(StorageUsageLogEntity.class);
+            verify(usageLogRepository).save(captor.capture());
+            assertThat(captor.getValue().getAction()).isEqualTo("DELETE");
+            assertThat(captor.getValue().getDeltaBytes()).isEqualTo(-300L);
+            assertThat(captor.getValue().getReferenceType()).isEqualTo("circulation_attachments");
+            assertThat(captor.getValue().getReferenceId()).isEqualTo(9L);
+        }
+
+        @Test
+        @DisplayName("計上が無い・減算済みなら、使用量もログも変えない")
+        void 計上が無ければ何もしない() {
+            StorageSubscriptionEntity sub = subscription(1000L, 3);
+            givenLockable(sub);
+            givenBalance(0, 0L);
+
+            assertThat(delete()).isFalse();
+
+            assertThat(sub.getUsedBytes()).isEqualTo(1000L);
+            assertThat(sub.getFileCount()).isEqualTo(3);
+            verify(usageLogRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("契約が無ければ計上も無いので、契約を作らずに終える")
+        void 契約が無ければ作らない() {
+            given(subscriptionRepository.existsByScopeTypeAndScopeId("PERSONAL", USER_ID)).willReturn(false);
+
+            assertThat(delete()).isFalse();
+
+            verifyNoInteractions(subscriptionProvisioningService, usageLogRepository);
+        }
+
+        private boolean delete() {
+            return service.recordDeletionIfCounted(StorageScopeType.PERSONAL, USER_ID, StorageFeatureType.CIRCULATION,
+                    "circulation_attachments", 9L, USER_ID);
+        }
+
+        private void givenBalance(long fileCount, long bytes) {
+            given(usageLogRepository.findUsageBalance(SUBSCRIPTION_ID, "CIRCULATION", "circulation_attachments", 9L))
+                    .willReturn(new StorageUsageLogRepository.UsageBalance() {
+                        @Override
+                        public long getFileCount() {
+                            return fileCount;
+                        }
+
+                        @Override
+                        public long getBytes() {
+                            return bytes;
+                        }
+                    });
+        }
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // CMP-261217-0206 試練（第 1 陣・Service）
     // ═════════════════════════════════════════════════════════════════════

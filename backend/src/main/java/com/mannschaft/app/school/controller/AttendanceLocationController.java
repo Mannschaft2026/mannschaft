@@ -8,7 +8,6 @@ import com.mannschaft.app.school.dto.LocationChangeResponse;
 import com.mannschaft.app.school.dto.LocationListResponse;
 import com.mannschaft.app.school.dto.LocationTimelineResponse;
 import com.mannschaft.app.school.entity.AttendanceLocation;
-import com.mannschaft.app.school.entity.AttendanceLocationChangeEntity;
 import com.mannschaft.app.school.service.AttendanceLocationFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -60,7 +59,7 @@ public class AttendanceLocationController {
         LocalDate attendanceDate = request.getAttendanceDate() != null
                 ? request.getAttendanceDate()
                 : LocalDate.now();
-        AttendanceLocationChangeEntity entity = attendanceLocationFacade.recordLocationChange(
+        LocationChangeResponse response = attendanceLocationFacade.recordLocationChange(
                 teamId,
                 request.getStudentUserId(),
                 attendanceDate,
@@ -72,7 +71,7 @@ public class AttendanceLocationController {
                 request.getNote(),
                 operatorUserId
         );
-        return ApiResponse.of(LocationChangeResponse.from(entity));
+        return ApiResponse.of(response);
     }
 
     /**

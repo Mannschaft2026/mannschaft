@@ -322,6 +322,28 @@ public class ScheduleEntity extends BaseEntity {
     }
 
     /**
+     * スコープの外（送信 Webhook など）へ題名を知らせてよい予定かを判定する（F09.9）。
+     *
+     * <p>チーム・組織の予定で、スコープの全員に見えるものだけを許す。個人の予定、対象者限定、管理者のみ、カスタム公開範囲は
+     * 許さない。公開範囲の値が増えたときに判断を迫るため、switch は default を置かず網羅する。</p>
+     */
+    public boolean isExternallyShareable() {
+        if (isPersonal() || isTeamScope() == isOrganizationScope()
+                || targetMode != ScheduleTargetMode.ALL_MEMBERS || minViewRole == null || visibility == null) {
+            return false;
+        }
+        boolean visibleToMembers = switch (minViewRole) {
+            case ANYONE, SUPPORTER_PLUS, MEMBER_PLUS -> true;
+            case ADMIN_ONLY -> false;
+        };
+        boolean standardRange = switch (visibility) {
+            case MEMBERS_ONLY, ORGANIZATION -> true;
+            case CUSTOM_TEMPLATE -> false;
+        };
+        return visibleToMembers && standardRange;
+    }
+
+    /**
      * 個人スコープかどうかを判定する。
      *
      * @return userId が設定されている場合 true

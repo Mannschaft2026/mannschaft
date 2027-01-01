@@ -1,0 +1,262 @@
+import { readFileSync } from 'node:fs'
+import { test, expect, type Browser, type Page } from '../../../frontend/node_modules/@playwright/test/index.mjs'
+import { loginViaApi } from '../../../frontend/tests/e2e/fixtures/auth'
+import { waitForHydration } from '../../../frontend/tests/e2e/helpers/wait'
+import { createActor, createTeam, joinAsMember, must, apiAs, readAssets, RUN, type Actor as FullActor } from '../../../frontend/tests/e2e/real/helpers/n1p1-world'
+import path from 'node:path'
+import { writeFileSync, rmSync } from 'node:fs'
+
+const ownActors: FullActor[] = []
+const ownSchedules: number[] = []
+const ledger = path.resolve(__dirname, 'assets.private.json')
+let ownAdmin: FullActor
+let world: Fixture
+test.describe.configure({ mode: 'default' })
+test.beforeAll(async () => {
+  test.setTimeout(300_000)
+  expect(process.env.N1P1_MYSQL_CONTAINER).toBe('cmp0653-real-261230-mysql')
+  expect(process.env.N1P1_MYSQL_DATABASE).toBe('cmp0653_real_261230')
+  expect(process.env.N1P1_VALKEY_CONTAINER).toBe('cmp0653-real-261230-valkey')
+  for (const label of ['cmp0657admin', 'cmp0657requester', 'cmp0657recipient', 'cmp0657outsider']) {
+    ownActors.push(await createActor(label))
+  }
+  const [admin, requester, recipient, outsider] = ownActors
+  ownAdmin = admin
+  const team = await createTeam(admin, `cmp0657A${RUN}`, 'PUBLIC', ledger)
+  await createTeam(outsider, `cmp0657B${RUN}`, 'PUBLIC', ledger)
+  await joinAsMember('teams', admin, team.slug, requester)
+  await joinAsMember('teams', admin, team.slug, recipient)
+  const start = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date())
+  async function schedule(label: string, startTime = '09:00:00', endTime = '12:00:00') {
+    const title = `cmp0657${label}${RUN}`
+    const created = await must(admin, 'POST', `/api/v1/shifts/schedules?teamId=${team.numericId}`, { title, startDate: start, endDate: start })
+    const id = Number(created.data.id); ownSchedules.push(id)
+    const slot = await must(admin, 'POST', `/api/v1/shifts/schedules/${id}/slots`, { slotDate: start, startTime, endTime, requiredCount: 1 })
+    return { id, title, slotId: Number(slot.data.id), slotVersion: slot.data.version }
+  }
+  const deleted = await schedule('delete')
+  const swap = await schedule('swap')
+  await must(admin, 'PATCH', `/api/v1/shifts/slots/${swap.slotId}/assignments`, { addUserIds: [requester.id], slotVersion: swap.slotVersion })
+  for (const status of ['COLLECTING', 'ADJUSTING', 'PUBLISHED']) await must(admin, 'POST', `/api/v1/shifts/schedules/${swap.id}/transition?status=${status}`)
+  const auto = await schedule('auto')
+  await must(admin, 'POST', `/api/v1/shifts/schedules/${auto.id}/transition?status=COLLECTING`)
+  await must(recipient, 'POST', '/api/v1/shifts/requests', { scheduleId: auto.id, slotId: auto.slotId, slotDate: start, preference: 'AVAILABLE', note: `cmp0657${RUN}` })
+  await must(admin, 'POST', `/api/v1/shifts/schedules/${auto.id}/transition?status=ADJUSTING`)
+  const autoDiscard = await schedule('discard', '17:30:00', '18:30:00')
+  await must(admin, 'POST', `/api/v1/shifts/schedules/${autoDiscard.id}/transition?status=COLLECTING`)
+  await must(recipient, 'POST', '/api/v1/shifts/requests', { scheduleId: autoDiscard.id, slotId: autoDiscard.slotId, slotDate: start, preference: 'AVAILABLE' })
+  await must(admin, 'POST', `/api/v1/shifts/schedules/${autoDiscard.id}/transition?status=ADJUSTING`)
+  const resolutionSchedules = []
+  for (const [label, startTime, endTime] of [['approve', '13:00:00', '14:00:00'], ['reject', '15:00:00', '16:00:00']]) {
+    const s = await schedule(label, startTime, endTime)
+    await must(admin, 'PATCH', `/api/v1/shifts/slots/${s.slotId}/assignments`, { addUserIds: [requester.id], slotVersion: s.slotVersion })
+    for (const status of ['COLLECTING','ADJUSTING','PUBLISHED']) await must(admin, 'POST', `/api/v1/shifts/schedules/${s.id}/transition?status=${status}`)
+    resolutionSchedules.push(s)
+  }
+  world = { runId: RUN, admin, requester, recipient, outsider, teamSlug: team.slug, deleteSchedule: deleted, autoScheduleId: auto.id, autoSlotId: auto.slotId, autoDiscardScheduleId: autoDiscard.id, resolutionSchedules }
+  writeFileSync(process.env.CMP0657_MANIFEST!, JSON.stringify(world, null, 2))
+})
+test.afterAll(async () => {
+  test.setTimeout(240_000)
+  const failures: string[] = []
+  for (const id of ownSchedules) {
+    const r = await apiAs(ownAdmin, 'DELETE', `/api/v1/shifts/schedules/${id}`)
+    if (![204, 404].includes(r.status)) failures.push(`schedule ${id}:${r.status}`)
+  }
+  for (const asset of [...readAssets(ledger)].reverse()) {
+    const r = await apiAs(asset.owner, 'DELETE', asset.path)
+    if (![200,204,404].includes(r.status)) failures.push(`scope:${r.status}`)
+  }
+  for (const actor of [...ownActors].reverse()) {
+    const r = await apiAs(actor, 'DELETE', '/api/v1/users/me', { currentPassword: actor.password })
+    if (r.status !== 200) failures.push(`actor ${actor.id}:${r.status}`)
+  }
+  writeFileSync(path.resolve(__dirname, 'cleanup.json'), JSON.stringify({ actors: ownActors.map(a=>a.id), scheduleIds: ownSchedules, failures }))
+  if (!failures.length) rmSync(ledger, { force: true })
+  expect(failures).toEqual([])
+})
+
+// fixture作成は引渡し後。manifestは今回の新規合成ユーザーと作成IDだけを収める。
+type Actor = { email: string; password: string }
+type Fixture = {
+  runId: string; admin: Actor; requester: Actor; recipient: Actor; outsider: Actor;
+  teamSlug: string; deleteSchedule: { id: number; title: string };
+  autoScheduleId: number;
+  autoSlotId: number;
+  autoDiscardScheduleId: number;
+  resolutionSchedules: { id: number; title: string; slotId: number }[];
+}
+function fixture(): Fixture {
+  if (!process.env.CMP0657_MANIFEST) throw new Error('今回所有のfixture manifestが必要')
+  const data = JSON.parse(readFileSync(process.env.CMP0657_MANIFEST, 'utf8')) as Fixture
+  for (const actor of [data.admin, data.requester, data.recipient, data.outsider]) {
+    if (!actor.email.includes('cmp0657') || !actor.email.endsWith('@test.mannschaft.local')) {
+      throw new Error('0657の新規合成アカウントだけを使用する')
+    }
+  }
+  if (!data.deleteSchedule.title.includes(data.runId)) throw new Error('所有runId不一致')
+  return data
+}
+async function open(browser: Browser, actor: Actor, url: string): Promise<Page> {
+  const context = await browser.newContext({ baseURL: 'http://localhost:13083', locale: 'ja-JP', timezoneId: 'Asia/Tokyo' })
+  const page = await context.newPage()
+  await page.goto('/robots.txt')
+  await loginViaApi(page, actor, { apiBaseUrl: 'http://localhost:18083', deferNavigation: true })
+  await page.goto(url)
+  await waitForHydration(page)
+  return page
+}
+
+test('管理者が自分のシフト表を通常UIから削除し、再訪で表示されない', async ({ browser }) => {
+  const f = fixture()
+  const page = await open(browser, f.admin, `/shift/${f.deleteSchedule.id}`)
+  try {
+    await expect(page.getByText(f.deleteSchedule.title, { exact: true })).toBeVisible()
+    await page.getByTestId('shift-schedule-delete').click()
+    const dialog = page.getByRole('alertdialog')
+    await expect(dialog.getByText('シフト表を削除', { exact: true })).toBeVisible()
+    const response = page.waitForResponse(r => r.request().method() === 'DELETE' &&
+      new URL(r.url()).pathname === `/api/v1/shifts/schedules/${f.deleteSchedule.id}`)
+    await dialog.getByRole('button', { name: '削除', exact: true }).click()
+    expect((await response).status()).toBe(204)
+    await expect(page).toHaveURL(/\/shift$/)
+    await page.goto(`/teams/${f.teamSlug}/shifts`)
+    await waitForHydration(page)
+    await expect(page.getByText('シフト管理', { exact: true })).toBeVisible()
+    await expect(page.getByText(f.deleteSchedule.title, { exact: true })).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('deleted-list.png') })
+  } finally { await page.context().close() }
+})
+
+// 交代/自動割当の追加ケースは引渡し後、専用fixtureと通常UIの可用性を確認して確定する。
+// API代替・モック・test.skipで未実施を隠さない。
+test('本人が通常の交代依頼ダイアログから提出して取り下げる', async ({ browser }) => {
+  const f = fixture()
+  const page = await open(browser, f.requester, '/my/shift')
+  try {
+    await page.getByRole('button', { name: '今日', exact: true }).click()
+    await page.getByRole('button', { name: '交代依頼を作成' }).first().click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await page.screenshot({ path: test.info().outputPath('swap-dialog.png') })
+    // 本文の選択肢・実際の入口は現在の画面から確定し、見つからない場合は失敗として記録する。
+    await dialog.getByRole('button', { name: 'チーム内で公開募集', exact: true }).click()
+    const created = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/shifts/swap-requests')
+    await dialog.getByRole('button', { name: '提出', exact: true }).click()
+    const r = await created
+    expect(r.status()).toBe(201)
+    const id = (await r.json()).data.id
+    await page.goto(`/teams/${f.teamSlug}/shifts?tab=swaps`)
+    await waitForHydration(page)
+    const row = page.getByTestId(`swap-row-${id}`)
+    await expect(row).toBeVisible()
+    const cancelled = page.waitForResponse(r => r.request().method() === 'DELETE' && new URL(r.url()).pathname === `/api/v1/shifts/swap-requests/${id}`)
+    await page.getByTestId(`swap-cancel-${id}`).click()
+    expect((await cancelled).status()).toBe(204)
+    await expect(row).toBeVisible()
+    await expect(row).toContainText('取り下げ')
+    await expect(page.getByTestId(`swap-cancel-${id}`)).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('swap-cancelled.png') })
+  } finally { await page.context().close() }
+})
+test('管理者の盤面から既存の自動割当入口を開く', async ({ browser }) => {
+  const f = fixture()
+  const page = await open(browser, f.admin, `/teams/${f.teamSlug}/shifts/${f.autoScheduleId}/board`)
+  try {
+    await page.getByRole('button', { name: '自動割当', exact: true }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByRole('dialog')).toContainText('割当戦略')
+    await page.screenshot({ path: test.info().outputPath('auto-entry.png') })
+  } finally { await page.context().close() }
+})
+
+test('補完: 公開募集を別メンバーが承諾して管理者が承認・別依頼を却下する', async ({ browser }) => {
+  const f = fixture()
+  for (const [index, s] of f.resolutionSchedules.entries()) {
+    const requester = await open(browser, f.requester, '/my/shift')
+    let id: number
+    try {
+      await requester.getByRole('button', { name: '今日', exact: true }).click()
+      await requester.getByText(s.title, { exact: true }).locator('..').getByRole('button', { name: '交代依頼を作成' }).click()
+      const dialog = requester.getByRole('dialog')
+      await dialog.getByRole('button', { name: 'チーム内で公開募集', exact: true }).click()
+      const created = requester.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/shifts/swap-requests')
+      await dialog.getByRole('button', { name: '提出', exact: true }).click()
+      const response = await created; expect(response.status()).toBe(201)
+      id = (await response.json()).data.id
+    } finally { await requester.context().close() }
+    const recipient = await open(browser, f.recipient, `/teams/${f.teamSlug}/shifts?tab=swaps`)
+    try {
+      const accepted = recipient.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/v1/shifts/swap-requests/${id!}/accept`)
+      await recipient.getByTestId(`swap-accept-${id!}`).click()
+      expect((await accepted).status()).toBe(200)
+      await expect(recipient.getByTestId(`swap-row-${id!}`)).toContainText('承認待ち')
+    } finally { await recipient.context().close() }
+    const admin = await open(browser, f.admin, `/teams/${f.teamSlug}/shifts?tab=swaps`)
+    try {
+      const resolved = admin.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/v1/shifts/swap-requests/${id!}/resolve`)
+      await admin.getByTestId(`swap-${index === 0 ? 'approve' : 'reject'}-${id!}`).click()
+      expect((await resolved).status()).toBe(200)
+      await expect(admin.getByTestId(`swap-row-${id!}`)).toContainText(index === 0 ? '承認済み' : '却下')
+      await admin.screenshot({ path: test.info().outputPath(`swap-resolved-${index}.png`) })
+    } finally { await admin.context().close() }
+  }
+})
+
+test('補完: メンバーの管理導線非表示と他チーム利用者の通常UI拒否', async ({ browser }) => {
+  const f = fixture()
+  const member = await open(browser, f.requester, `/teams/${f.teamSlug}/shifts/${f.autoScheduleId}/board`)
+  try {
+    await expect(member.getByRole('heading', { name: 'シフトボード' })).toBeVisible()
+    await expect(member.getByTestId(`shift-cell-${f.autoSlotId}`)).toBeVisible()
+    await expect(member.getByRole('button', { name: '自動割当', exact: true })).toHaveCount(0)
+    await member.screenshot({ path: test.info().outputPath('member-board.png') })
+  } finally { await member.context().close() }
+  const outsider = await open(browser, f.outsider, `/teams/${f.teamSlug}/shifts/${f.autoScheduleId}/board`)
+  try {
+    await expect(outsider.getByText('見つかりません', { exact: true })).toBeVisible()
+    await expect(outsider.getByRole('button', { name: '自動割当', exact: true })).toHaveCount(0)
+    await outsider.screenshot({ path: test.info().outputPath('outsider-board.png') })
+  } finally { await outsider.context().close() }
+})
+
+test('補完: 管理者が自動割当を実行し目視確認して実割当を確定する', async ({ browser }) => {
+  const f = fixture()
+  const page = await open(browser, f.admin, `/teams/${f.teamSlug}/shifts/${f.autoScheduleId}/board`)
+  try {
+    await page.getByRole('button', { name: '自動割当', exact: true }).click()
+    const runResponse = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/v1/shifts/schedules/${f.autoScheduleId}/auto-assign`)
+    await page.getByRole('dialog').getByRole('button', { name: '割当を実行', exact: true }).click()
+    expect((await runResponse).status()).toBe(201)
+    await page.getByTestId('auto-assign-review-button').click()
+    const dialog = page.getByTestId('auto-assign-review-dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByTestId('auto-assign-review-proposals').getByRole('listitem')).toHaveCount(1)
+    const boxes = dialog.getByRole('checkbox')
+    for (let i=0; i<await boxes.count(); i++) await boxes.nth(i).check()
+    await dialog.locator('#review-note').fill('cmp0657通常実機の目視確認')
+    const visual = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/confirm-visual-review'))
+    await dialog.getByTestId('auto-assign-review-submit').click()
+    expect((await visual).status()).toBe(200)
+    await expect(dialog).not.toBeVisible()
+    await expect(page.getByTestId(`shift-cell-${f.autoSlotId}`)).toContainText('1 / 1人')
+    await page.screenshot({ path: test.info().outputPath('auto-reviewed.png') })
+    await expect(page.getByTestId('auto-assign-discard-button')).toHaveCount(0)
+  } finally { await page.context().close() }
+})
+
+test('補完: 未確定の自動割当提案を通常の破棄ボタンから破棄する', async ({ browser }) => {
+  const f = fixture()
+  const page = await open(browser, f.admin, `/teams/${f.teamSlug}/shifts/${f.autoDiscardScheduleId}/board`)
+  try {
+    await page.getByRole('button', { name: '自動割当', exact: true }).click()
+    const run = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/v1/shifts/schedules/${f.autoDiscardScheduleId}/auto-assign`)
+    await page.getByRole('dialog').getByRole('button', { name: '割当を実行', exact: true }).click()
+    expect((await run).status()).toBe(201)
+    const revoked = page.waitForResponse(r => r.request().method() === 'DELETE' && new URL(r.url()).pathname === `/api/v1/shifts/schedules/${f.autoDiscardScheduleId}/auto-assign`)
+    await page.getByTestId('auto-assign-discard-button').click()
+    expect((await revoked).status()).toBe(204)
+    await expect(page.getByTestId('auto-assign-discard-button')).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('auto-revoked.png') })
+  } finally { await page.context().close() }
+})

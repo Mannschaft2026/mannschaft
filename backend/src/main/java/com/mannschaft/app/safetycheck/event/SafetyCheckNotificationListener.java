@@ -33,6 +33,10 @@ import java.util.stream.Collectors;
  * {@code SAFETY_CHECK} は可視性判定の対象に登録された種別ではなく、どの経路でも判定は掛からない。宛先は publish 側が
  * 「いま回答できる在籍者」に絞った集合（{@code SafetyCheckAudienceResolver}）で、非公開チームの上限は配信側でも再判定される。</p>
  *
+ * <p>本文の先頭には種別とチーム名・組織名を入れる（CMP-261229-0547）。複数に所属する人がどこからの確認かを
+ * 見分けるためで、プッシュ通知は本文の後ろが切られるので先頭に置く。名前は 1 回の配送につき 1 回だけ引く。
+ * 引けないときは名前なしの文面で届ける（名前のために安否確認を止めない）。</p>
+ *
  * <p>文面は言語ごとに 1 回だけ組み立てる（受信者による差は言語だけ）。ある言語の組み立て失敗は他の言語の配送を止めない。</p>
  */
 @Slf4j
@@ -70,13 +74,14 @@ public class SafetyCheckNotificationListener {
 
     private void deliver(SafetyCheckNotificationEvent event, List<Long> recipients) {
         String actionUrl = resolveActionUrl(event);
+        String scopeName = resolveScopeName(event);
         int failed = 0;
         for (Map.Entry<String, List<Long>> group : groupByLocale(event, recipients).entrySet()) {
             try {
                 Locale locale = Locale.forLanguageTag(group.getKey());
                 failed += notificationHelper.notifyAllPreAuthorized(
                         group.getValue(), event.kind().notificationType(), NotificationPriority.URGENT,
-                        buildTitle(event, locale), buildBody(event, locale),
+                        buildTitle(event, locale), buildBody(event, scopeName, locale),
                         SOURCE_TYPE, event.safetyCheckId(),
                         NotificationScopeType.valueOf(event.scopeType()), event.scopeId(),
                         actionUrl, event.actorUserId());
@@ -114,8 +119,37 @@ public class SafetyCheckNotificationListener {
         return event.drill() ? messageSource.getMessage(DRILL_TITLE_KEY, new Object[]{title}, locale) : title;
     }
 
-    private String buildBody(SafetyCheckNotificationEvent event, Locale locale) {
-        return messageSource.getMessage(event.kind().bodyKey(), new Object[]{event.title()}, locale);
+    private String buildBody(SafetyCheckNotificationEvent event, String scopeName, Locale locale) {
+        if (scopeName == null) {
+            return messageSource.getMessage(event.kind().bodyKey(), new Object[]{event.title()}, locale);
+        }
+        return messageSource.getMessage(
+                event.kind().scopedBodyKey(event.scopeType()), new Object[]{scopeName, event.title()}, locale);
+    }
+
+    /**
+     * 本文に入れるチーム名・組織名（正式名）。引けないときは null。
+     * {@code resolveScopeName} は見つからないとき日本語の代替名を返し、他の言語の文面に混ざるので使わない。
+     */
+    private String resolveScopeName(SafetyCheckNotificationEvent event) {
+        Map<Long, String> names;
+        try {
+            List<Long> ids = List.of(event.scopeId());
+            names = "TEAM".equals(event.scopeType())
+                    ? nameResolverService.resolveTeamNames(ids)
+                    : nameResolverService.resolveOrganizationNames(ids);
+        } catch (Exception e) {
+            log.error("安否確認の通知に入れる名前を引けないため名前なしで送ります: safetyCheckId={}, scopeType={}, scopeId={}",
+                    event.safetyCheckId(), event.scopeType(), event.scopeId(), e);
+            return null;
+        }
+        String name = names.get(event.scopeId());
+        if (name == null || name.isBlank()) {
+            log.warn("安否確認の通知に入れる名前が無いため名前なしで送ります: safetyCheckId={}, scopeType={}, scopeId={}",
+                    event.safetyCheckId(), event.scopeType(), event.scopeId());
+            return null;
+        }
+        return name;
     }
 
     /** 安否確認の画面を、対象の記録を選んだ状態で開くリンク。slug が引けないときはリンクなしで届ける。 */

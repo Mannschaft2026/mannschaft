@@ -16,6 +16,7 @@ import com.mannschaft.app.actionmemo.service.ActionMemoPostTargetService;
 import com.mannschaft.app.actionmemo.service.ActionMemoPublishingService;
 import com.mannschaft.app.actionmemo.service.ActionMemoScopeService;
 import com.mannschaft.app.actionmemo.service.ActionMemoService;
+import com.mannschaft.app.actionmemo.service.ActionMemoTodoWriteService;
 import com.mannschaft.app.actionmemo.service.ActionMemoTagService;
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.common.BusinessException;
@@ -81,6 +82,9 @@ class ActionMemoControllerPhase3Test {
 
     @MockitoBean
     private ActionMemoService actionMemoService;
+
+    @MockitoBean
+    private ActionMemoTodoWriteService todoWriteService;
 
     @MockitoBean
     private ActionMemoPublishingService actionMemoPublishingService;

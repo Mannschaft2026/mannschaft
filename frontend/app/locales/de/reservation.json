@@ -78,6 +78,7 @@
       "unauthenticated": "Anmeldung erforderlich"
     },
     "dialog": {
+      "duplicate_period_warning": "Für denselben Zeitraum wurde bereits eine Schließung versendet. Ein erneuter Versand benachrichtigt die Empfänger nochmals.",
       "title": "Versand bestätigen",
       "confirm_message": "Massenbenachrichtigung mit folgenden Details senden?",
       "cancel_warning": "※ Betroffene Reservierungen werden storniert",
@@ -86,6 +87,7 @@
       "label_reason": "Grund"
     },
     "error": {
+      "duplicate_check_failed": "Bereits versendete Schließungen konnten nicht geprüft werden. Bitte versuchen Sie es später erneut.",
       "time_range_required": "Bitte Start- und Endzeit auswählen",
       "time_range_order": "Die Startzeit muss vor der Endzeit liegen",
       "period_required": "Bitte einen Zeitraum auswählen",

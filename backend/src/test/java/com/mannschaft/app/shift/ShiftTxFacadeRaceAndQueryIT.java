@@ -110,8 +110,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       待たずに 404。許可された管理者は認可の後に {@code FOR UPDATE} へ進む（要求スレッドが {@code findByIdForUpdate} の中で塞がれている状態が
  *       現れるまで条件待ちして確認する。固定 sleep は使わない）。</li>
  *   <li>K7（CMP-260903-0701 Codex P2）: 未公開の秘匿判定が SUPPORTER（NON_VIEWER）と判定した直後に MEMBER への昇格が
- *       commit されても、交代申請の承諾・作成、変更依頼の作成は所属の再判定で通らず、判定時点の 403 COMMON_002 で止まり
- *       DB は不変であること。</li>
+ *       commit されても、交代申請の承諾・作成、変更依頼の作成は所属の再判定で通らず、判定時点の拒否（作成は 403 COMMON_002、
+ *       承諾は CMP-261224-1608 Q3 是により不在と同一の 404 SHIFT_005）で止まり DB は不変であること。</li>
  *   <li>AC-18: 許可経路で、認可のクエリ（Gate）・scope 解決・tx 本体を分けて数え、合計が一致し、
  *       自ドメインの読み直しがちょうど 1 巡（scope と同数）増えていること。</li>
  *   <li>AC-18b（CMP-260905-1630）: 未公開の秘匿を足した参照系 4 GET と変更依頼の一覧・作成の SQL 本数を固定し、
@@ -154,6 +154,12 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
     private ShiftAutoAssignFacade autoAssignFacade;
     @Autowired
     private ShiftScheduleFacade scheduleFacade;
+    @Autowired
+    private com.mannschaft.app.shift.service.ShiftPositionFacade lifecyclePositionFacade;
+    @Autowired
+    private com.mannschaft.app.shift.service.ShiftSlotFacade lifecycleSlotFacade;
+    @Autowired
+    private com.mannschaft.app.shift.service.MemberWorkConstraintFacade lifecycleConstraintFacade;
     @Autowired
     private TeamService teamService;
     @Autowired
@@ -228,6 +234,8 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         SecurityContextHolder.clearContext();
         FeatureFlagTestSupport.clearFlagCaches(cacheManager);
         tx.executeWithoutResult(status -> {
+            em.createNativeQuery("DELETE FROM member_work_constraints WHERE team_id = :team")
+                    .setParameter("team", teamId).executeUpdate();
             deleteWhere("shift_assignments", "run_id IN (SELECT id FROM shift_assignment_runs WHERE schedule_id = :sid)");
             deleteWhere("shift_assignment_runs", "schedule_id = :sid");
             deleteWhere("shift_swap_requests", "slot_id IN (SELECT id FROM shift_slots WHERE schedule_id = :sid)");
@@ -235,6 +243,8 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
             deleteWhere("shift_slots", "schedule_id = :sid");
             deleteWhere("shift_schedules", "id = :sid");
             em.createNativeQuery("DELETE FROM shift_schedules WHERE team_id = :tid")
+                    .setParameter("tid", teamId).executeUpdate();
+            em.createNativeQuery("DELETE FROM shift_positions WHERE team_id = :tid")
                     .setParameter("tid", teamId).executeUpdate();
             em.createNativeQuery("DELETE FROM user_roles WHERE team_id = :tid").setParameter("tid", teamId)
                     .executeUpdate();
@@ -318,6 +328,202 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         return Boolean.TRUE.equals(tx.execute(status -> ((Number) em.createNativeQuery(
                 "SELECT COUNT(*) FROM teams WHERE id = :id AND deleted_at IS NOT NULL")
                 .setParameter("id", teamId).getSingleResult()).longValue() == 1));
+    }
+
+    /** 先行4保存に続く、共通スコープロックの横展開対象。実Facade・実認可・実SQLだけを使う。 */
+    private enum LifecycleFollowupSave {
+        POSITION_CREATE("insert into shift_positions", CommonErrorCode.COMMON_002),
+        SCHEDULE_UPDATE("update shift_schedules", ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+
+        private final String dml;
+        private final com.mannschaft.app.common.ErrorCode rejection;
+
+        LifecycleFollowupSave(String dml, com.mannschaft.app.common.ErrorCode rejection) {
+            this.dml = dml;
+            this.rejection = rejection;
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(LifecycleFollowupSave.class)
+    @DisplayName("CMP-261004-1821追撃: 生存照会後の削除先行は保存を拒否し業務行を変えない")
+    void scopeLifecycleFollowup_削除先行は保存しない(LifecycleFollowupSave save) {
+        String before = lifecycleFollowupSnapshot();
+        var deleted = new java.util.concurrent.atomic.AtomicBoolean();
+        setAuth(adminId);
+        Throwable failure;
+        // 前製品では最初の業務DML、修正後では生存照会後の共通ロック取得直前へ割り込む。
+        // 共通ロックを取る前なので、削除は別接続で確定できる。SQL自体は変更しない。
+        try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+            String normalized = sql.toLowerCase(java.util.Locale.ROOT);
+            if ((normalized.contains(save.dml) || normalized.contains("insert into scope_lifecycle_locks"))
+                    && deleted.compareAndSet(false, true)) {
+                TransactionTemplate deletion = new TransactionTemplate(transactionManager);
+                deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                deletion.executeWithoutResult(status -> teamService.deleteTeam(teamId, adminId));
+            }
+        })) {
+            failure = org.assertj.core.api.Assertions.catchThrowable(() -> lifecycleFollowupSave(save));
+        }
+        // REDでも、同期点が実際に走り、チームの削除がcommitしたことを先に確認する。
+        assertThat(deleted).as("保存直前に実削除を確定した").isTrue();
+        assertThat(lifecycleTeamDeleted()).isTrue();
+        assertThat(failure).isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.getErrorCode()).isEqualTo(save.rejection));
+        assertThat(lifecycleFollowupSnapshot()).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @EnumSource(LifecycleFollowupSave.class)
+    @DisplayName("CMP-261004-1821追撃: 保存先行は業務commitまでチーム削除を共通行で待たせる")
+    void scopeLifecycleFollowup_保存先行は削除を待たせる(LifecycleFollowupSave save) throws Exception {
+        ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor, transactionManager, em,
+                sql -> sql.contains(save.dml),
+                () -> {
+                    setAuth(adminId);
+                    try {
+                        return lifecycleFollowupSave(save);
+                    } finally {
+                        SecurityContextHolder.clearContext();
+                    }
+                },
+                () -> teamService.deleteTeam(teamId, adminId));
+        assertThat(lifecycleTeamDeleted()).isTrue();
+        if (save == LifecycleFollowupSave.POSITION_CREATE) {
+            Long count = tx.execute(status -> ((Number) em.createNativeQuery(
+                    "SELECT COUNT(*) FROM shift_positions WHERE team_id = :team AND name = :name")
+                    .setParameter("team", teamId).setParameter("name", lifecycleFollowupTitle())
+                    .getSingleResult()).longValue());
+            assertThat(count).isEqualTo(1L);
+        } else {
+            Object title = tx.execute(status -> em.createNativeQuery("SELECT title FROM shift_schedules WHERE id = :id")
+                    .setParameter("id", scheduleId).getSingleResult());
+            assertThat(title).isEqualTo(lifecycleFollowupTitle());
+        }
+    }
+
+    private Object lifecycleFollowupSave(LifecycleFollowupSave save) {
+        return switch (save) {
+            case POSITION_CREATE -> lifecyclePositionFacade.createPosition(teamId,
+                    new com.mannschaft.app.shift.dto.CreatePositionRequest(lifecycleFollowupTitle(), 0), adminId);
+            case SCHEDULE_UPDATE -> scheduleFacade.updateSchedule(scheduleId,
+                    new com.mannschaft.app.shift.dto.UpdateShiftScheduleRequest(
+                            lifecycleFollowupTitle(), null, null, null, null, null), adminId);
+        };
+    }
+
+    private String lifecycleFollowupTitle() {
+        return "CMP1821-followup-" + suffix;
+    }
+
+    private String lifecycleFollowupSnapshot() {
+        return tx.execute(status -> {
+            List<?> schedules = em.createNativeQuery("SELECT * FROM shift_schedules WHERE team_id = :id ORDER BY id")
+                    .setParameter("id", teamId).getResultList();
+            List<?> positions = em.createNativeQuery("SELECT * FROM shift_positions WHERE team_id = :id ORDER BY id")
+                    .setParameter("id", teamId).getResultList();
+            return Stream.concat(schedules.stream(), positions.stream())
+                    .map(row -> Arrays.deepToString((Object[]) row)).collect(Collectors.joining("\n"));
+        });
+    }
+
+    /** 先行4保存に続く、共通スコープロックの横展開対象。実Facade・実認可・実SQLだけを使う。 */
+    private enum LifecycleNextSave {
+        SLOT_UPDATE("update shift_slots", ShiftErrorCode.SHIFT_SLOT_NOT_FOUND),
+        CONSTRAINT_UPSERT("insert into member_work_constraints", ShiftErrorCode.WORK_CONSTRAINT_FORBIDDEN);
+
+        private final String dml;
+        private final com.mannschaft.app.common.ErrorCode rejection;
+
+        LifecycleNextSave(String dml, com.mannschaft.app.common.ErrorCode rejection) {
+            this.dml = dml;
+            this.rejection = rejection;
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(LifecycleNextSave.class)
+    @DisplayName("CMP-261004-1821追撃: 生存照会後の削除先行は保存を拒否し業務行を変えない")
+    void scopeLifecycleNext_削除先行は保存しない(LifecycleNextSave save) {
+        String before = lifecycleNextSnapshot();
+        var deleted = new java.util.concurrent.atomic.AtomicBoolean();
+        setAuth(adminId);
+        Throwable failure;
+        // 前製品では最初の業務DML、修正後では生存照会後の共通ロック取得直前へ割り込む。
+        // 共通ロックを取る前なので、削除は別接続で確定できる。SQL自体は変更しない。
+        try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+            String normalized = sql.toLowerCase(java.util.Locale.ROOT);
+            if ((normalized.contains(save.dml) || normalized.contains("insert into scope_lifecycle_locks"))
+                    && deleted.compareAndSet(false, true)) {
+                TransactionTemplate deletion = new TransactionTemplate(transactionManager);
+                deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                deletion.executeWithoutResult(status -> teamService.deleteTeam(teamId, adminId));
+            }
+        })) {
+            failure = org.assertj.core.api.Assertions.catchThrowable(() -> lifecycleNextSave(save));
+        }
+        // REDでも、同期点が実際に走り、チームの削除がcommitしたことを先に確認する。
+        assertThat(deleted).as("保存直前に実削除を確定した").isTrue();
+        assertThat(lifecycleTeamDeleted()).isTrue();
+        assertThat(failure).isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.getErrorCode()).isEqualTo(save.rejection));
+        assertThat(lifecycleNextSnapshot()).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @EnumSource(LifecycleNextSave.class)
+    @DisplayName("CMP-261004-1821追撃: 保存先行は業務commitまでチーム削除を共通行で待たせる")
+    void scopeLifecycleNext_保存先行は削除を待たせる(LifecycleNextSave save) throws Exception {
+        ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor, transactionManager, em,
+                sql -> sql.contains(save.dml),
+                () -> {
+                    setAuth(adminId);
+                    try {
+                        return lifecycleNextSave(save);
+                    } finally {
+                        SecurityContextHolder.clearContext();
+                    }
+                },
+                () -> teamService.deleteTeam(teamId, adminId));
+        assertThat(lifecycleTeamDeleted()).isTrue();
+        if (save == LifecycleNextSave.SLOT_UPDATE) {
+            Object note = tx.execute(status -> em.createNativeQuery("SELECT note FROM shift_slots WHERE id = :id")
+                    .setParameter("id", slotId).getSingleResult());
+            assertThat(note).isEqualTo(lifecycleNextTitle());
+        } else {
+            Long count = tx.execute(status -> ((Number) em.createNativeQuery("""
+                    SELECT COUNT(*) FROM member_work_constraints
+                    WHERE team_id = :team AND user_id = :user AND max_monthly_days = 20 AND note = :note
+                    """).setParameter("team", teamId).setParameter("user", memberId)
+                    .setParameter("note", lifecycleNextTitle()).getSingleResult()).longValue());
+            assertThat(count).isEqualTo(1L);
+        }
+    }
+
+    private Object lifecycleNextSave(LifecycleNextSave save) {
+        return switch (save) {
+            case SLOT_UPDATE -> lifecycleSlotFacade.updateSlot(slotId,
+                    new com.mannschaft.app.shift.dto.UpdateShiftSlotRequest(
+                            null, null, null, null, null, null, lifecycleNextTitle()), adminId);
+            case CONSTRAINT_UPSERT -> lifecycleConstraintFacade.upsertConstraint(teamId, memberId,
+                    new com.mannschaft.app.shift.dto.MemberWorkConstraintRequest(
+                            null, 20, null, null, null, lifecycleNextTitle()), adminId);
+        };
+    }
+
+    private String lifecycleNextTitle() {
+        return "CMP1821-slot-constraint-" + suffix;
+    }
+
+    private String lifecycleNextSnapshot() {
+        return tx.execute(status -> {
+            List<?> schedules = em.createNativeQuery("SELECT * FROM shift_slots WHERE schedule_id = :id ORDER BY id")
+                    .setParameter("id", scheduleId).getResultList();
+            List<?> positions = em.createNativeQuery("SELECT * FROM member_work_constraints WHERE team_id = :id ORDER BY id")
+                    .setParameter("id", teamId).getResultList();
+            return Stream.concat(schedules.stream(), positions.stream())
+                    .map(row -> Arrays.deepToString((Object[]) row)).collect(Collectors.joining("\n"));
+        });
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -497,8 +703,15 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
     private void installHookAfterAuthorization(Hook hook) {
         Runnable mutate = this::softDeleteSchedule;
         switch (hook) {
-            case GATE_MEMBER -> Mockito.doAnswer(afterDecision("requireMemberOrConceal(除外)", r -> true, mutate))
-                    .when(manageGate).requireMemberOrConceal(any(), any(), any(), anyBoolean());
+            case GATE_MEMBER -> {
+                // 作成（swap・change）は在籍の判定点（SUPPORTER 除外版）の直後。
+                Mockito.doAnswer(afterDecision("requireMemberOrConceal(除外)", r -> true, mutate))
+                        .when(manageGate).requireMemberOrConceal(any(), any(), any(), anyBoolean());
+                // CMP-261224-1608: 交代の承諾（申請者以外）は、閲覧できない人を不在へ畳む在籍の判定点の直後
+                // （公開側では prior 付き版がこの公開版へ委ねる）。
+                Mockito.doAnswer(afterDecision("requireMemberOrConcealFromNonViewer", r -> true, mutate))
+                        .when(manageGate).requireMemberOrConcealFromNonViewer(any(), any(), any());
+            }
             case GATE_ADMIN -> {
             // CMP-260905-1630: 未公開では秘匿ゲート（concealHiddenFromNonViewer）が権限の判定を終え、後段（package-private の
             // prior 付き版）はその結果を使うだけなので、秘匿ゲートが判定したとき（UNCHECKED 以外）だけその直後に削除する。
@@ -509,6 +722,10 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                 Mockito.doAnswer(afterDecision("concealHiddenFromNonViewer",
                                 ShiftTxFacadeRaceAndQueryIT::concealDecided, mutate))
                         .when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
+                // CMP-261224-1608: 交代の承認/却下・取消（申請者以外）は秘匿ゲートを通らず、閲覧できない人を不在へ畳む
+                // 管理の判定点（公開状態に依らず 1 回で判定を終える）だけを通るので、その直後。
+                Mockito.doAnswer(afterDecision("requireManageOrConcealFromNonViewer", r -> true, mutate))
+                        .when(manageGate).requireManageOrConcealFromNonViewer(any(), any(), any());
             }
             case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterDecision("requireOwnerOrManageOrConceal", r -> true, mutate))
                     .when(manageGate).requireOwnerOrManageOrConceal(any(), any(), any(), any());
@@ -681,7 +898,7 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "K7: {0}")
     @EnumSource(PromotedAfterConcealOp.class)
-    @DisplayName("K7: 未公開で秘匿判定が SUPPORTER（NON_VIEWER）と判定した直後に MEMBER へ昇格しても、判定時点の 403 で止まり DB は変わらない")
+    @DisplayName("K7: 未公開で秘匿判定が SUPPORTER（NON_VIEWER）と判定した直後に MEMBER へ昇格しても、判定時点の拒否（作成は 403・交代の承諾は不在と同じ 404）で止まり DB は変わらない")
     void 秘匿判定の後に昇格しても業務処理へ進まない(PromotedAfterConcealOp op) throws Exception {
         // setUp のシフト表は DRAFT（未公開）。SUPPORTER は秘匿ゲートで NON_VIEWER（後段の 403 に任せる）になる。
         tx.executeWithoutResult(s -> {
@@ -693,16 +910,25 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         Mockito.doAnswer(afterDecision("concealHiddenFromNonViewer",
                         r -> r == ShiftManageAccessGate.ViewAccess.NON_VIEWER, this::promoteSupporterToMember))
                 .when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
+        // CMP-261224-1608: 交代の承諾（申請者以外）は、閲覧できない人を不在へ畳む秘匿ゲートで判定する。
+        Mockito.doAnswer(afterDecision("concealHiddenAsAbsentFromNonViewer",
+                        r -> r == ShiftManageAccessGate.ViewAccess.NON_VIEWER, this::promoteSupporterToMember))
+                .when(manageGate).concealHiddenAsAbsentFromNonViewer(any(), any());
 
         setAuth(supporterId);
         MvcResult result = mockMvc.perform(request).andReturn();
 
-        // フックが実際に走った（判定の直後に昇格が commit された）ことを先に確かめる。走っていなければ 403 の根拠が崩れる。
+        // フックが実際に走った（判定の直後に昇格が commit された）ことを先に確かめる。走っていなければ拒否の根拠が崩れる。
         assertMutatedOnlyAfterDecision();
         assertThat(activeRoleKind(supporterId)).as("フックで MEMBER へ昇格していること").isEqualTo(RoleKind.MEMBER.name());
         String content = result.getResponse().getContentAsString();
-        assertThat(result.getResponse().getStatus()).as(content).isEqualTo(403);
-        assertThat((String) JsonPath.read(content, "$.error.code")).isEqualTo(CommonErrorCode.COMMON_002.getCode());
+        // CMP-261224-1608（マスター裁定 2026-12-29 Q3 是）: 交代の承諾は、閲覧できない SUPPORTER を不在の依頼と同じ
+        // 404 SHIFT_005 で拒否する（承諾の成功条件は変えない）。作成・変更依頼の作成は従来どおり判定時点の 403。
+        // どちらも、判定の後の昇格で再判定を通って業務処理へ進まないことは同じ。
+        boolean concealedAsAbsent = op == PromotedAfterConcealOp.SWAP_ACCEPT;
+        assertThat(result.getResponse().getStatus()).as(content).isEqualTo(concealedAsAbsent ? 404 : 403);
+        assertThat((String) JsonPath.read(content, "$.error.code")).isEqualTo(concealedAsAbsent
+                ? ShiftErrorCode.SWAP_REQUEST_NOT_FOUND.getCode() : CommonErrorCode.COMMON_002.getCode());
         assertThat(snapshot()).as("拒否後も swap / change / 枠の行は version・更新時刻まで不変").isEqualTo(before);
     }
 
@@ -714,11 +940,62 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         TransactionTemplate requiresNew = new TransactionTemplate(transactionManager);
         requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         requiresNew.executeWithoutResult(s -> {
-            em.createNativeQuery("UPDATE memberships SET left_at = NOW(), leave_reason = 'TRANSFER' "
+            // 旧在籍の joined_at を過去へずらす: SUPPORTER の在籍は同じ秒に作られていることがあり、MEMBER の在籍と
+            // 同じ (user, scope, joined_at) になると本番の一意索引 uq_memberships_history に反する（CMP-261226-2306）。
+            em.createNativeQuery("UPDATE memberships SET joined_at = joined_at - INTERVAL 1 MINUTE, left_at = NOW(), "
+                            + "leave_reason = 'TRANSFER' "
                             + "WHERE user_id = :uid AND scope_type = 'TEAM' AND scope_id = :tid AND left_at IS NULL")
                     .setParameter("uid", supporterId).setParameter("tid", teamId).executeUpdate();
             MembershipTestHelper.insertMembership(em, supporterId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
         });
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // K8（CMP-261224-1608 Codex P1）: 公開済みの依頼の承諾で、在籍の無い人の在籍判定の途中に SUPPORTER の加入が
+    // commit されても、判定時点の事実（在籍なし → 不在と同一の 404）で止まり、承諾（業務処理）へ進まない
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("K8: 公開済みの依頼を在籍の無い人が承諾する途中で SUPPORTER として加入しても、在籍と SUPPORTER の判定は同じ読み取りで行い、不在と同じ 404 SHIFT_005 で止まり DB は変わらない")
+    void 承諾の在籍判定の途中でSUPPORTERとして加入しても承諾できない() throws Exception {
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        Long swapId = newSwap();
+        String before = snapshot();
+        // 判定点の最初の在籍の読み取り（是正前は SUPPORTER の判定、是正後は在籍の種別の一括読み取り）の直後に、
+        // 在籍の無い outsider を SUPPORTER として加入させる（別 tx で commit）。1 回だけ。
+        java.util.concurrent.atomic.AtomicBoolean joined = new java.util.concurrent.atomic.AtomicBoolean();
+        Answer<Object> joinAfterFirstRead = inv -> {
+            Object result = inv.callRealMethod();
+            if (outsiderId.equals(inv.getArgument(0)) && joined.compareAndSet(false, true)) {
+                hookTrail.add(inv.getMethod().getName());
+                joinOutsiderAsSupporter();
+                hookTrail.add(MUTATED);
+            }
+            return result;
+        };
+        Mockito.doAnswer(joinAfterFirstRead).when(accessControlService).isSupporter(any(), any(), any());
+        Mockito.doAnswer(joinAfterFirstRead).when(accessControlService)
+                .findActiveMembershipRoleKinds(any(), any(), any());
+
+        setAuth(outsiderId);
+        MvcResult result = mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/accept", swapId)).andReturn();
+
+        assertMutatedOnlyAfterDecision();
+        assertThat(activeRoleKind(outsiderId)).as("フックで SUPPORTER として加入していること")
+                .isEqualTo(RoleKind.SUPPORTER.name());
+        String content = result.getResponse().getContentAsString();
+        assertThat(result.getResponse().getStatus()).as(content).isEqualTo(404);
+        assertThat((String) JsonPath.read(content, "$.error.code"))
+                .isEqualTo(ShiftErrorCode.SWAP_REQUEST_NOT_FOUND.getCode());
+        assertThat(snapshot()).as("拒否後も swap / 枠の行は version・更新時刻まで不変").isEqualTo(before);
+    }
+
+    /** 在籍の無い outsider を SUPPORTER として加入させる（別 tx で commit）。 */
+    private void joinOutsiderAsSupporter() {
+        TransactionTemplate requiresNew = new TransactionTemplate(transactionManager);
+        requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        requiresNew.executeWithoutResult(s ->
+                MembershipTestHelper.insertMembership(em, outsiderId, ScopeType.TEAM, teamId, RoleKind.SUPPORTER));
     }
 
     private String activeRoleKind(Long userId) {
@@ -741,10 +1018,10 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         Long swap2 = tx.execute(s -> swapRepository.save(buildSwap(memberId)).getId());
         Long swap3 = tx.execute(s -> swapRepository.save(buildSwap(memberId)).getId());
         // JIT・キャッシュの初回コストを測定から外す（同種の呼び出しを 1 回流しておく）
-        manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true);
+        manageGate.requireMemberOrConcealFromNonViewer(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
 
         long gateQueries = countStatements(() ->
-                manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true));
+                manageGate.requireMemberOrConcealFromNonViewer(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
         long scopeQueries = countStatements(() -> swapService.resolveSwapScope(swap1));
         long bodyQueries = countStatements(() -> swapService.acceptSwapRequest(swap2, member2Id));
         long facadeQueries = countStatements(() -> swapFacade.acceptSwapRequest(swap3, member2Id));
@@ -752,7 +1029,8 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                 gateQueries, scopeQueries, bodyQueries, facadeQueries);
 
         // 認可（Gate）のクエリは Gate 単体で測った本数がそのまま Facade 全体に含まれる（下の合計の等式）。
-        // Facade が認可のクエリを増やしていない（= 是正前と同じ認可クエリ数）ことは、この等式で固定する。
+        // Facade が認可のクエリを増やしていないことは、この等式で固定する。CMP-261224-1608: 申請者以外の承諾の在籍の判定点は
+        // requireMemberOrConcealFromNonViewer（在籍と SUPPORTER を同じ読み取りで判定。是正前の在籍 → SUPPORTER の 3 本より少ない）。
         // scope 解決: swap → slot → schedule の 3 本（是正前の解決経路と同じ）。
         assertThat(scopeQueries).as("scope 解決のクエリ数").isEqualTo(3L);
         // tx 本体: 読み直し（scope 解決と同じ 3 本）＋ UPDATE 1 本。是正前は読み直しが無かったので、増えたのは scope と同数の 1 巡。
@@ -768,10 +1046,10 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         Long swap1 = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, member2Id)).getId());
         Long swap2 = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, member2Id)).getId());
         Long swap3 = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, member2Id)).getId());
-        manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true);
+        manageGate.requireMemberOrConcealFromNonViewer(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
 
         long gateQueries = countStatements(() ->
-                manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true));
+                manageGate.requireMemberOrConcealFromNonViewer(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
         long scopeQueries = countStatements(() -> swapService.resolveSwapScope(swap1));
         long bodyQueries = countStatements(() -> swapService.acceptSwapRequest(swap2, member2Id));
         long facadeQueries = countStatements(() -> swapFacade.acceptSwapRequest(swap3, member2Id));
@@ -793,7 +1071,7 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
 
         long scopeQueries = countStatements(() -> swapService.resolveSwapScope(target));
         long gateQueries = countStatements(() ->
-                manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true));
+                manageGate.requireMemberOrConcealFromNonViewer(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
         long viewQueries = countStatements(() -> manageGate.canView(member2Id, teamId));
         long facadeQueries = countStatements(() ->
                 acceptExpecting(target, member2Id, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));

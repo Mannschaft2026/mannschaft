@@ -78,6 +78,7 @@
       "unauthenticated": "ログインが必要です"
     },
     "dialog": {
+      "duplicate_period_warning": "同じ期間の休業を送信済みです。再度送信すると、対象者にもう一度通知が届きます。",
       "title": "送信確認",
       "confirm_message": "以下の内容で一括送信します。よろしいですか？",
       "cancel_warning": "※ 対象予約はキャンセルされます",
@@ -86,6 +87,7 @@
       "label_reason": "休業理由"
     },
     "error": {
+      "duplicate_check_failed": "送信済みの休業を確認できませんでした。時間をおいて再度お試しください。",
       "time_range_required": "開始時刻と終了時刻を選択してください",
       "time_range_order": "開始時刻は終了時刻より前にしてください",
       "period_required": "期間を選択してください",

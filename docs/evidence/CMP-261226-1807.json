@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-1807",
+  "scope": "app",
+  "implementation": {
+    "pr": 6480,
+    "sha": "e553e4c3c3c284a1852000af6215ebcb7537f95b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "自動作成が失敗しても、確認済みへの変更と状態履歴は成立する",
+      "tests": [
+        {
+          "name": "IncidentConfirmPackageIsolationIT 作成の失敗は発行元へ伝わらず監査ログに残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/event/IncidentConfirmPackageIsolationIT.java"
+        },
+        {
+          "name": "PropertyWorkPackageEventListenerTest タイムライン投稿の失敗",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/event/PropertyWorkPackageEventListenerTest.java"
+        },
+        {
+          "name": "実機 結果5",
+          "evidence": "docs/evidence/CMP-261226-1807-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "特殊文字を含む長い件名・説明でも、パッケージが1件できる",
+      "tests": [
+        {
+          "name": "IncidentConfirmPackageIsolationIT エスケープで上限を1字超えるタイトル・アンパサンドだけのタイトル・エスケープでTEXTの上限を超える説明",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/event/IncidentConfirmPackageIsolationIT.java"
+        },
+        {
+          "name": "実機 結果1・結果3",
+          "evidence": "docs/evidence/CMP-261226-1807-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "同じインシデントのパッケージが既に複数あっても確認でき、新しく作らない",
+      "tests": [
+        {
+          "name": "IncidentConfirmPackageIsolationIT 既存パッケージが複数",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/event/IncidentConfirmPackageIsolationIT.java"
+        },
+        {
+          "name": "実機 結果4",
+          "evidence": "docs/evidence/CMP-261226-1807-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "失敗を監査ログと ERROR ログに残す",
+      "tests": [
+        {
+          "name": "IncidentConfirmPackageIsolationIT 作成の失敗は発行元へ伝わらず監査ログに残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/event/IncidentConfirmPackageIsolationIT.java"
+        },
+        {
+          "name": "実機 結果5",
+          "evidence": "docs/evidence/CMP-261226-1807-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52074096805
+    },
+    {
+      "runId": 52074096708
+    },
+    {
+      "runId": 52074096772
+    },
+    {
+      "runId": 52074096733
+    },
+    {
+      "runId": 52074096699
+    },
+    {
+      "runId": 52074096739
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-1807-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-1807-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-1807-exploratory.md"
+    }
+  },
+  "regressions": []
+}

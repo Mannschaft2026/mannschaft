@@ -28,6 +28,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.cache.CacheManager;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -67,7 +68,16 @@ class ShiftPublicationHourlyRateContractIT extends AbstractMySqlIntegrationTest 
     @Autowired private ShiftBudgetFeatureService budgetFeature;
     @Autowired private FeatureFlagRepository flags;
     @Autowired private CacheManager cacheManager;
+    @Autowired private PlatformTransactionManager fixtureTransactionManager;
+    private TeamOrgFixtureHelper.CommittedTeam committedTeam;
     @PersistenceContext private EntityManager em;
+
+    @AfterEach
+    void removeCommittedFixtureTeam() {
+        if (committedTeam != null) {
+            committedTeam.rollbackAndDelete(fixtureTransactionManager, em);
+        }
+    }
 
     @AfterEach
     void フラグのキャッシュを残さない() {
@@ -77,8 +87,9 @@ class ShiftPublicationHourlyRateContractIT extends AbstractMySqlIntegrationTest 
     @Test
     void G01_予算連動の割当者に勤務日時給がなければ400と対象者日付を返す() throws Exception {
         String nonce = UUID.randomUUID().toString().replace("-", "").substring(0, 20);
+        committedTeam = TeamOrgFixtureHelper.commitTeam(fixtureTransactionManager, em, "1821時給チーム");
+        Long teamId = committedTeam.id();
         Long orgId = TeamOrgFixtureHelper.insertOrganization(em, "1821時給組織", "o-" + nonce);
-        Long teamId = TeamOrgFixtureHelper.insertTeam(em, "1821時給チーム", "t-" + nonce);
         TeamOrgFixtureHelper.insertTeamOrgMembership(em, teamId, orgId, "ACTIVE",
                 LocalDateTime.of(2026, 7, 1, 12, 0));
         Long adminId = user("admin-" + nonce);

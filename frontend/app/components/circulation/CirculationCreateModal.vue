@@ -2,22 +2,29 @@
 import type { MemberResponse } from '~/types/member'
 import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { useTeamCrud } from '~/composables/team/useTeamCrud'
+import {
+  isUnknownOutcome,
+  useCirculationAttachmentUpload,
+} from '~/composables/circulation/useCirculationAttachmentUpload'
+import CirculationAttachmentNotices from './CirculationAttachmentNotices.vue'
+import CirculationAttachmentPicker from './CirculationAttachmentPicker.vue'
 
 /**
  * 回覧板 作成モーダル（③ 作成モーダル）。
  *
  * <p>一覧（CirculationList）の `@create` で「回覧作成」ボタンが押されたときに開く。
- * タイトル・本文・あて先（チームメンバーから複数選択）・回覧モードを入力し、回覧を
- * 作成（DRAFT）→ そのまま開始（activate）して「回覧中」で一覧に出す。別ページ遷移はしない
- * （ダイアログ完結）。</p>
+ * タイトル・本文・あて先（チーム・組織のメンバーから複数選択）・回覧モード・添付を入力し、回覧を
+ * 作成（DRAFT）→ 添付を1件ずつ送る → 全件成功なら開始（activate）して「回覧中」で一覧に出す。
+ * 途中で失敗したら開始せず、下書きを残したまま再試行・失敗分を外して開始・閉じるを選ばせる
+ * （回覧は作り直さない）。別ページ遷移はしない（ダイアログ完結）。</p>
  *
  * <p>BE の実 DTO に合わせて実装している:</p>
  * <ul>
- *   <li>作成: `POST /api/v1/teams/{teamId}/circulations`（CreateDocumentRequest =
+ *   <li>作成: `POST /api/v1/{teams|organizations}/{scopeId}/circulations`（CreateDocumentRequest =
  *     {title, body, circulationMode?, priority?, dueDate?, recipients:[{userId, sortOrder}]}）。
- *     teamId は数値 ID（slug ではない）のため、開いた時点で slug → 数値 ID を解決する。</li>
- *   <li>開始: `POST /api/v1/teams/{teamId}/circulations/{documentId}/activate`</li>
- *   <li>メンバー一覧: `GET /api/v1/teams/{slug}/members`（あて先選択肢）</li>
+ *     scopeId は数値 ID（slug ではない）のため、送信時に slug → 数値 ID を解決する。</li>
+ *   <li>開始: `POST /api/v1/{teams|organizations}/{scopeId}/circulations/{documentId}/activate`</li>
+ *   <li>メンバー一覧: `GET /api/v1/{teams|organizations}/{slug}/members`（あて先選択肢）</li>
  * </ul>
  *
  * <p>回覧モードは BE の `CirculationMode` enum（SIMULTANEOUS / SEQUENTIAL / HYBRID）に合わせる。
@@ -30,21 +37,38 @@ import { useTeamCrud } from '~/composables/team/useTeamCrud'
 const props = defineProps<{
   /** v-model:visible。 */
   visible: boolean
-  /** チームの slug（メンバー一覧 EP・数値 ID 解決に使用）。 */
-  teamSlug: string
+  scopeType: 'team' | 'organization'
+  /** チーム・組織の slug（メンバー一覧 EP・数値 ID 解決に使用）。 */
+  scopeSlug: string
 }>()
 
 const emit = defineEmits<{
   'update:visible': [value: boolean]
   /** 作成 + 開始が完了したとき。親が一覧を再取得できるよう通知する。 */
   created: []
+  /** 下書きが残った（残ったかもしれない）とき。親は下書きが見える一覧にする。 */
+  draftSaved: []
 }>()
 
 const { t } = useI18n()
-const { showError, showSuccess } = useNotification()
-const { getMembers } = useTeamMembers()
+const { showError, showSuccess, showWarn, showInfo } = useNotification()
+const { getMembers: getTeamMembers } = useTeamMembers()
+const { getMembers: getOrganizationMembers, getOrganization } = useOrganizationApi()
 const { getTeam } = useTeamCrud()
-const { createScopedCirculation, activateCirculation } = useCirculationApi()
+const {
+  createScopedCirculation,
+  activateCirculation,
+  getScopedCirculation,
+} = useCirculationApi()
+const errorReport = useErrorReport()
+const upload = useCirculationAttachmentUpload()
+const {
+  items: uploadItems,
+  rejections: uploadRejections,
+  uploading,
+  unregistered,
+  failureReasons,
+} = upload
 
 type CirculationMode = 'SIMULTANEOUS' | 'SEQUENTIAL' | 'HYBRID'
 type CirculationPriority = 'NORMAL' | 'URGENT'
@@ -66,6 +90,19 @@ const selectedUserIds = ref<number[]>([])
 const sequentialCount = ref<number>(1)
 
 const submitting = ref(false)
+/** 作成できた回覧（下書き）。これがある間は作り直さない。 */
+const draft = ref<{ documentId: number; scopeId: string } | null>(null)
+/** 下書きができた後の行き詰まり。 */
+const stalled = ref<'upload' | 'activate' | 'changed' | null>(null)
+/** 作成の応答が不明（通信断・5xx）。二重にできないよう、開き直すまで作成させない。 */
+const createUnknown = ref(false)
+/** 失敗した添付を外せなかった。 */
+const dropFailed = ref(false)
+/** 配布開始の応答待ち（結果の確認を含む）。 */
+let activating = false
+/** 開閉のたびに進める。前に開いたときの応答を次の表示に混ぜない。 */
+let generation = 0
+const locked = computed(() => submitting.value || draft.value !== null)
 
 const MAX_TITLE = 200
 
@@ -126,9 +163,23 @@ const bodyError = computed(() =>
 const recipientsError = computed(() =>
   selectedUserIds.value.length === 0 ? t('circulation.create.error.recipients_required') : null,
 )
+const validationErrors = computed(() =>
+  [titleError.value, bodyError.value, recipientsError.value, sequentialCountError.value]
+    .filter((message): message is string => message !== null),
+)
+const shownFailures = computed(() => (stalled.value === 'upload' ? failureReasons.value : []))
+const hasNotices = computed(
+  () =>
+    createUnknown.value
+    || stalled.value !== null
+    || uploadRejections.value.length > 0
+    || validationErrors.value.length > 0,
+)
 const canSubmit = computed(
   () =>
     !submitting.value &&
+    draft.value === null &&
+    !createUnknown.value &&
     titleError.value === null &&
     bodyError.value === null &&
     recipientsError.value === null &&
@@ -171,15 +222,18 @@ function moveDown(index: number) {
 }
 
 async function loadMembers() {
+  const started = generation
   membersLoading.value = true
   try {
-    const res = await getMembers(props.teamSlug, { size: 200 })
-    members.value = res.data
+    const getMembers = props.scopeType === 'team' ? getTeamMembers : getOrganizationMembers
+    const res = await getMembers(props.scopeSlug, { size: 200 })
+    if (started === generation) members.value = res.data
   } catch {
+    if (started !== generation) return
     showError(t('circulation.create.error.members_load_failed'))
     members.value = []
   } finally {
-    membersLoading.value = false
+    if (started === generation) membersLoading.value = false
   }
 }
 
@@ -192,6 +246,13 @@ function resetForm() {
   dueDate.value = ''
   selectedUserIds.value = []
   sequentialCount.value = 1
+  submitting.value = false
+  draft.value = null
+  stalled.value = null
+  createUnknown.value = false
+  dropFailed.value = false
+  activating = false
+  upload.reset()
 }
 
 /**
@@ -214,44 +275,193 @@ function buildRecipients(): Array<{ userId: number; sortOrder: number }> {
   return selectedUserIds.value.map(userId => ({ userId, sortOrder: 0 }))
 }
 
+function buildRequestBody(): Record<string, unknown> {
+  const requestBody: Record<string, unknown> = {
+    title: title.value.trim(),
+    body: body.value.trim(),
+    circulationMode: circulationMode.value,
+    priority: priority.value,
+    recipients: buildRecipients(),
+  }
+  if (dueDate.value) {
+    requestBody.dueDate = dueDate.value
+  }
+  // HYBRID 時のみ sequentialCount を送信（BE: 1 ≤ N < あて先数 を検証）。
+  if (circulationMode.value === 'HYBRID') {
+    requestBody.sequentialCount = sequentialCount.value
+  }
+  return requestBody
+}
+
+/** 配布開始まで済んだ。閉じた後に届いた場合は、通知と一覧の更新だけにする。 */
+function complete(started: number) {
+  showSuccess(t('circulation.create.success'))
+  if (started !== generation) {
+    emit('created')
+    return
+  }
+  resetForm()
+  emit('created')
+  emit('update:visible', false)
+}
+
+/** 下書きを残したまま閉じられたことを知らせる。fileCount は添付が終わっていない件数。 */
+function notifyDraftLeft(fileCount: number) {
+  if (fileCount > 0) showWarn(t('circulation.create.closed.unattached', { count: fileCount }))
+  else showInfo(t('circulation.create.closed.draft_saved'))
+}
+
+async function activate(started: number) {
+  activating = true
+  try {
+    await activateOrConfirm(started)
+  } finally {
+    if (started === generation) activating = false
+  }
+}
+
+async function activateOrConfirm(started: number) {
+  const target = draft.value
+  if (!target) return
+  const scope = props.scopeType
+  try {
+    await activateCirculation(scope, target.scopeId, target.documentId)
+  } catch (error) {
+    errorReport.captureQuiet(error, { context: 'circulation-create' })
+    // 応答が失われただけで開始できていることがあるので、取り直して確かめる。
+    let status: string | null = null
+    try {
+      status = (await getScopedCirculation(scope, target.scopeId, target.documentId)).data.status
+    } catch (detailError) {
+      errorReport.captureQuiet(detailError, { context: 'circulation-create' })
+    }
+    if (status === 'ACTIVE') complete(started)
+    else if (started === generation) {
+      stalled.value = status === null || status === 'DRAFT' ? 'activate' : 'changed'
+    } else {
+      // 閉じた後に、開始できていないと分かった。画面の案内は見えないので通知する。
+      emit('draftSaved')
+      if (status === 'DRAFT') showInfo(t('circulation.create.closed.draft_saved'))
+      else if (status === null) showWarn(t('circulation.create.stalled.activate'))
+    }
+    return
+  }
+  complete(started)
+}
+
+/** 未登録の添付を送り、全件そろったら開始する。 */
+async function sendAttachmentsAndActivate(started: number) {
+  const target = draft.value
+  if (!target) return
+  if (unregistered.value.length > 0) {
+    const result = await upload.uploadAll(target.documentId)
+    if (result.stale || started !== generation) return
+    if (result.stateConflict) {
+      // ほかの画面で状態が変わった。取り直して表示を合わせる。
+      stalled.value = 'changed'
+      emit('draftSaved')
+      return
+    }
+    if (unregistered.value.length > 0) {
+      stalled.value = 'upload'
+      return
+    }
+  }
+  await activate(started)
+}
+
+/** 二重送信を防いで、下書き作成後の手順を1つ実行する。 */
+async function runStep(step: (started: number) => Promise<void>) {
+  if (submitting.value) return
+  const started = generation
+  submitting.value = true
+  stalled.value = null
+  dropFailed.value = false
+  try {
+    await step(started)
+  } finally {
+    if (started === generation) submitting.value = false
+  }
+}
+
 async function submit() {
   if (!canSubmit.value) return
-  submitting.value = true
-  try {
-    // 作成 EP の teamId は数値 ID（slug ではない）。slug から数値 ID を解決する。
-    const teamRes = await getTeam(props.teamSlug)
-    const teamId = teamRes.data.id
-
-    const requestBody: Record<string, unknown> = {
-      title: title.value.trim(),
-      body: body.value.trim(),
-      circulationMode: circulationMode.value,
-      priority: priority.value,
-      recipients: buildRecipients(),
+  await runStep(async (started) => {
+    const scope = props.scopeType
+    const slug = props.scopeSlug
+    const requestBody = buildRequestBody()
+    // 閉じると添付の一覧は消えるので、知らせるための件数を控えておく（送信中は増減できない）。
+    const fileCount = unregistered.value.length
+    let scopeId: string
+    try {
+      // 作成 EP のパス変数は数値 ID（slug ではない）。slug から数値 ID を解決する。
+      const res = scope === 'team' ? await getTeam(slug) : await getOrganization(slug)
+      scopeId = String(res.data.id)
+    } catch (error) {
+      errorReport.captureQuiet(error, { context: 'circulation-create' })
+      // 閉じた後でも、作れなかったことは知らせる。
+      showError(t('circulation.create.failed'))
+      return
     }
-    if (dueDate.value) {
-      requestBody.dueDate = dueDate.value
+    if (started !== generation) {
+      // 作成要求を送る前に閉じた。何も作られていないことを知らせる。
+      showError(t('circulation.create.failed'))
+      return
     }
-    // HYBRID 時のみ sequentialCount を送信（BE: 1 ≤ N < あて先数 を検証）。
-    if (circulationMode.value === 'HYBRID') {
-      requestBody.sequentialCount = sequentialCount.value
+    let documentId: number
+    try {
+      documentId = (await createScopedCirculation(scope, scopeId, requestBody)).data.id
+    } catch (error) {
+      errorReport.captureQuiet(error, { context: 'circulation-create' })
+      // できたかどうか分からないときは、自動で送り直さず一覧を確かめてもらう。
+      if (isUnknownOutcome(error)) {
+        // 閉じた後は画面の案内が見えないので、通知で知らせる。
+        if (started === generation) createUnknown.value = true
+        else showError(t('circulation.create.unknown'))
+        emit('draftSaved')
+      } else {
+        showError(t('circulation.create.failed'))
+      }
+      return
     }
+    if (started !== generation) {
+      // 閉じた後に下書きができた。一覧で見えるようにする。
+      emit('draftSaved')
+      notifyDraftLeft(fileCount)
+      return
+    }
+    draft.value = { documentId, scopeId }
+    await sendAttachmentsAndActivate(started)
+  })
+}
 
-    const created = await createScopedCirculation('team', teamId, requestBody)
-    const documentId = created.data.id
+function retryUpload() {
+  return runStep(sendAttachmentsAndActivate)
+}
 
-    // 作成直後に開始（activate）して「回覧中」で一覧に出す。
-    await activateCirculation('team', teamId, documentId)
+function retryActivate() {
+  return runStep(activate)
+}
 
-    showSuccess(t('circulation.create.success'))
-    resetForm()
-    emit('created')
-    emit('update:visible', false)
-  } catch {
-    showError(t('circulation.create.failed'))
-  } finally {
-    submitting.value = false
-  }
+/** 失敗した添付を外して開始する。登録の結果が不明な分は、決着をつけて消せるまで開始しない。 */
+function dropFailedAndActivate() {
+  return runStep(async (started) => {
+    const target = draft.value
+    if (!target) return
+    const outcome = await upload.dropUnregistered(target.documentId)
+    if (started !== generation) return
+    if (outcome === 'changed') {
+      stalled.value = 'changed'
+      emit('draftSaved')
+      return
+    }
+    if (outcome === 'failed') {
+      dropFailed.value = true
+      stalled.value = 'upload'
+      return
+    }
+    await activate(started)
+  })
 }
 
 function close() {
@@ -262,12 +472,26 @@ function close() {
 watch(
   () => props.visible,
   (isVisible) => {
+    generation++
     if (isVisible) {
       resetForm()
       loadMembers()
+      return
     }
+    // 途中で閉じた。できた下書きが一覧で見えるようにする。
+    if (draft.value) {
+      emit('draftSaved')
+      // 配布開始の応答待ちや、状態がほかで変わった場合は、下書きとは言い切れないので知らせない。
+      if (!activating && stalled.value !== 'changed') notifyDraftLeft(unregistered.value.length)
+    }
+    upload.reset()
   },
 )
+
+onBeforeUnmount(() => {
+  generation++
+  upload.reset()
+})
 </script>
 
 <template>
@@ -278,9 +502,12 @@ watch(
     :closable="true"
     :style="{ width: '600px', maxWidth: '95vw' }"
     :draggable="false"
+    :pt="{ root: { class: 'circulation-dialog' } }"
     @update:visible="close"
   >
     <div class="flex flex-col gap-5 py-1">
+      <!-- 回覧ができた後の入力は反映されないので固定する。 -->
+      <fieldset :disabled="locked" class="m-0 flex min-w-0 flex-col gap-5 border-0 p-0" data-testid="circulation-create-fields">
       <!-- タイトル -->
       <div class="flex flex-col gap-1">
         <label class="text-sm font-medium" for="circ-create-title">
@@ -324,10 +551,10 @@ watch(
             v-for="opt in modeOptions"
             :key="opt.value"
             type="button"
-            class="rounded-lg border px-3 py-1.5 text-sm transition-colors"
+            class="rounded-lg border px-3 py-1.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50"
             :class="circulationMode === opt.value
               ? 'border-primary-500 bg-primary-100 text-primary-700'
-              : 'border-surface-300 bg-surface-0 hover:border-primary-300'"
+              : 'border-surface-300 bg-surface-0 enabled:hover:border-primary-300 dark:border-surface-600 dark:bg-surface-800'"
             @click="circulationMode = opt.value"
           >
             {{ opt.label }}
@@ -390,12 +617,13 @@ watch(
             v-for="m in members"
             :key="m.userId"
             type="button"
-            class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-colors hover:bg-surface-50"
+            class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-colors enabled:hover:bg-surface-50 dark:enabled:hover:bg-surface-800 disabled:cursor-not-allowed disabled:opacity-50"
             @click="toggleMember(m.userId)"
           >
             <Checkbox
               :model-value="isSelected(m.userId)"
               :binary="true"
+              :disabled="locked"
               readonly
               @click.stop="toggleMember(m.userId)"
             />
@@ -470,10 +698,10 @@ watch(
               v-for="opt in priorityOptions"
               :key="opt.value"
               type="button"
-              class="rounded-lg border px-3 py-1.5 text-sm transition-colors"
+              class="rounded-lg border px-3 py-1.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50"
               :class="priority === opt.value
                 ? 'border-primary-500 bg-primary-100 text-primary-700'
-                : 'border-surface-300 bg-surface-0 hover:border-primary-300'"
+                : 'border-surface-300 bg-surface-0 enabled:hover:border-primary-300 dark:border-surface-600 dark:bg-surface-800'"
               @click="priority = opt.value"
             >
               {{ opt.label }}
@@ -493,30 +721,88 @@ watch(
         </div>
       </div>
 
-      <!-- バリデーションメッセージ -->
-      <div v-if="titleError || bodyError || recipientsError || sequentialCountError" class="flex flex-col gap-1">
-        <p v-if="titleError" class="text-xs text-red-500">{{ titleError }}</p>
-        <p v-if="bodyError" class="text-xs text-red-500">{{ bodyError }}</p>
-        <p v-if="recipientsError" class="text-xs text-red-500">{{ recipientsError }}</p>
-        <p v-if="sequentialCountError" class="text-xs text-red-500">{{ sequentialCountError }}</p>
+      </fieldset>
+
+      <!-- 添付 -->
+      <div class="flex flex-col gap-2">
+        <span class="text-sm font-medium">{{ t('circulation.create.field.attachments') }}</span>
+        <CirculationAttachmentPicker
+          :items="uploadItems"
+          :uploading="uploading"
+          :can-add="!locked"
+          :can-remove="!locked"
+          @add="upload.addFiles($event)"
+          @remove="upload.remove($event)"
+        />
       </div>
     </div>
 
     <template #footer>
-      <div class="flex justify-end gap-2">
+      <div class="flex w-full min-w-0 flex-col gap-3">
+      <!-- 本文をスクロールしていても見えるよう、案内はすべてここに出す。 -->
+      <CirculationAttachmentNotices
+        v-if="hasNotices"
+        :failures="shownFailures"
+        :rejections="uploadRejections"
+        :alert-key="`${createUnknown}:${stalled ?? ''}:${dropFailed}`"
+        :has-alert="createUnknown || stalled !== null"
+      >
+        <div v-if="createUnknown" role="alert" data-testid="circulation-create-unknown">
+          <p>{{ t('circulation.create.unknown') }}</p>
+          <p>{{ t('circulation.create.unknown_reopen') }}</p>
+        </div>
+        <div v-if="stalled" role="alert" class="flex flex-col gap-1" data-testid="circulation-create-stalled">
+          <p v-if="stalled === 'upload'">{{ t('circulation.create.stalled.upload', { count: unregistered.length }) }}</p>
+          <p v-else-if="stalled === 'activate'">{{ t('circulation.create.stalled.activate') }}</p>
+          <p v-else>{{ t('circulation.create.stalled.changed', { count: unregistered.length }) }}</p>
+          <p v-if="dropFailed">{{ t('circulation.create.stalled.drop_failed') }}</p>
+        </div>
+        <!-- 入力の不足（送信ボタンを押せない理由） -->
+        <template #after>
+          <div v-if="validationErrors.length > 0" class="flex flex-col gap-1 text-xs">
+            <p v-for="message in validationErrors" :key="message">{{ message }}</p>
+          </div>
+        </template>
+      </CirculationAttachmentNotices>
+      <div class="flex flex-wrap justify-end gap-2">
         <Button
-          :label="t('circulation.create.cancel')"
+          data-testid="circulation-create-close"
+          :label="t(draft ? (stalled === 'changed' ? 'circulation.detail.close' : 'circulation.create.close_as_draft') : 'circulation.create.cancel')"
           text
-          :disabled="submitting"
           @click="close"
         />
         <Button
+          v-if="stalled === 'upload'"
+          data-testid="circulation-create-drop"
+          :label="t('circulation.create.drop_and_start')"
+          severity="secondary"
+          outlined
+          @click="dropFailedAndActivate"
+        />
+        <Button
+          v-if="stalled === 'upload'"
+          data-testid="circulation-create-retry-upload"
+          :label="t('circulation.create.retry_upload')"
+          icon="pi pi-refresh"
+          @click="retryUpload"
+        />
+        <Button
+          v-if="stalled === 'activate'"
+          data-testid="circulation-create-retry-activate"
+          :label="t('circulation.create.retry_activate')"
+          icon="pi pi-refresh"
+          @click="retryActivate"
+        />
+        <Button
+          v-if="!draft || submitting"
+          data-testid="circulation-create-submit"
           :label="t('circulation.create.submit')"
           icon="pi pi-send"
           :loading="submitting"
           :disabled="!canSubmit"
           @click="submit"
         />
+      </div>
       </div>
     </template>
   </Dialog>

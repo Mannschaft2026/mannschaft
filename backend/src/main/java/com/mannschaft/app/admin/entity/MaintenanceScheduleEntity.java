@@ -14,6 +14,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 /**
@@ -51,6 +52,12 @@ public class MaintenanceScheduleEntity extends BaseEntity {
     @Column(nullable = false)
     private Long createdBy;
 
+    /** 予定を登録した時刻。登録時の事前通知の基準で、null の予定には登録時の通知を送らない。 */
+    private Instant registeredNoticeBaseAt;
+
+    /** 開始日時を最後に決めた時刻。これ以前に過ぎていた回は送らない。null は十分前とみなす。 */
+    private Instant startsAtDecidedAt;
+
     /**
      * メンテナンス情報を更新する。
      */
@@ -61,6 +68,13 @@ public class MaintenanceScheduleEntity extends BaseEntity {
         this.mode = mode;
         this.startsAt = startsAt;
         this.endsAt = endsAt;
+    }
+
+    /**
+     * 開始日時を決めた時刻を記録する。事前通知の残りの回は、この時刻より後に来るものだけを送る。
+     */
+    public void startsAtDecidedAt(Instant decidedAt) {
+        this.startsAtDecidedAt = decidedAt;
     }
 
     /**

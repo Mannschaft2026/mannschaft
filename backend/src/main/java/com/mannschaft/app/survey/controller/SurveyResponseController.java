@@ -79,6 +79,9 @@ public class SurveyResponseController {
      * そちらは ADMIN+ / 作成者 / 結果閲覧者のみに限定されている。
      * Service で通常の自己スコープ又は検証済みの代理スコープへ限定するため、
      * 本マーカーで認可責務を明示する。</p>
+     *
+     * <p>サポート閲覧（F10.9）中は、匿名アンケートに限り Service が 403（SUPPORT_ACCESS_004）で断る
+     * （CMP-261228-0549）。</p>
      */
     @GetMapping("/me")
     @Operation(summary = "自分の回答取得")

@@ -40,7 +40,9 @@ public interface WebhookMapper {
      * WebhookDeliveryLogEntity を DeliveryLogResponse に変換する。
      * durationMs はエンティティに保持されていないため null になる。
      * status は deliveryStatus フィールドからマッピングする。
+     * failureReason は保存した文字列の解釈が要るため null になる（Service層で補完）。
      */
+    @Mapping(target = "failureReason", ignore = true)
     @Mapping(target = "durationMs", ignore = true)
     @Mapping(target = "status", source = "deliveryStatus")
     @Mapping(target = "statusCode", source = "responseStatus")

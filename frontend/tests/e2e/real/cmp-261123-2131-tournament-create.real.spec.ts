@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
-import type { Browser, BrowserContext, Page } from '@playwright/test'
+import type { Browser, BrowserContext, Page, Request } from '@playwright/test'
 import {
   FE, RUN, apiAs, createActor, createOrg, gotoAndHydrate, joinAsMember, must, openAs, sql, expect,
   readAssets, type Actor, type Scope,
@@ -17,7 +17,7 @@ import { test } from '@playwright/test'
  * AC-1 権限あり（組織 ADMIN）で作成でき、一覧に出て、詳細へ入れる（再読込みと API で永続化を確認）
  * AC-3 必須欄（大会名・年度）の空欄は欄エラーで送信されない／点数 256 は上限で弾かれる
  * AC-4 年度が区切り無し「2026」・勝点／引分点／敗点が 1280x900 と 390x844 の両方でモーダル幅に収まる
- * ROLE 権限なし（同組織 MEMBER・部外者）と他テナントの ADMIN: ボタン有無・画面からの送信の 403・一覧に増えない
+ * ROLE 権限なし（同組織 MEMBER・部外者）と他テナントの ADMIN: ボタン・モーダル非表示、作成 API の 403・一覧に増えない
  * VIS  公開範囲（管理者のみ／メンバー以上）の大会が、見えてはならない者の一覧・詳細（URL 直打ち）に出ない
  *
  * 実行（cd frontend）:
@@ -73,9 +73,15 @@ async function createViaUi(page: Page, slug: string, orgNumericId: number, admin
     page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/tournaments')),
     dialog.getByTestId('create-submit').click(),
   ])
+  // 成功応答の ID は、以降の検証が失敗しても後始末できるよう先に記録する。
+  if (res.ok()) {
+    const id = Number((await res.json()).data.id)
+    if (Number.isSafeInteger(id) && id > 0) createdByUi.push({ orgId: orgNumericId, id, admin })
+  }
   expect(res.status(), '画面からの作成 API が 201').toBe(201)
+  expect(new URL(res.url()).pathname).toBe(`/api/v1/organizations/${slug}/tournaments`)
+  expect(res.request().postDataJSON()).toMatchObject({ name, season: YEAR })
   const id = Number((await res.json()).data.id)
-  createdByUi.push({ orgId: orgNumericId, id, admin })
   await expect(page.getByRole('dialog')).toBeHidden()
   return id
 }
@@ -216,25 +222,49 @@ for (const vp of [{ w: 1280, h: 900 }, { w: 390, h: 844 }]) {
     const dialog = await openCreateModal(page, W.orgA.slug)
     await expect(dialog.getByTestId('create-season').locator('input')).toHaveValue(YEAR)
     await expect(dialog.getByTestId('create-season').locator('input')).not.toHaveValue(/,/)
-    const box = (await dialog.boundingBox())!
-    const rects = []
-    for (const id of ['create-win-points', 'create-draw-points', 'create-loss-points']) {
-      const el = dialog.getByTestId(id)
-      await el.scrollIntoViewIfNeeded()
-      const b = (await el.boundingBox())!
-      rects.push(b)
-      expect(b.x, `${id} 左端がモーダル内`).toBeGreaterThanOrEqual(box.x - 0.5)
-      expect(b.x + b.width, `${id} 右端がモーダル内`).toBeLessThanOrEqual(box.x + box.width + 0.5)
-      expect(b.width, `${id} の幅が潰れていない`).toBeGreaterThan(40)
+    for (const [id, label] of [['create-season', /^年度(?:\s*\*)?$/], ['create-win-points', '勝点'], ['create-draw-points', '引分点'], ['create-loss-points', '敗点']] as const) {
+      const input = dialog.getByTestId(id).locator('input')
+      await expect(input).toHaveAttribute('id', /.+/)
+      await expect(dialog.getByLabel(label, { exact: true })).toBeVisible()
+      expect(await input.evaluate((el) => Array.from((el as HTMLInputElement).labels ?? []).some((label) => label.htmlFor === el.id))).toBe(true)
+      await expect(dialog.getByLabel(label, { exact: true })).toHaveAttribute('id', await input.getAttribute('id') ?? '')
     }
-    const sorted = [...rects].sort((a, b) => a.y - b.y || a.x - b.x)
-    for (let i = 1; i < sorted.length; i++) {
-      const p = sorted[i - 1]
-      const c = sorted[i]
-      if (!p || !c) throw new Error(`矩形の比較対象が欠けている (index=${i}, 件数=${sorted.length})`)
-      const overlap = p.x < c.x + c.width - 0.5 && c.x < p.x + p.width - 0.5 && p.y < c.y + c.height - 0.5 && c.y < p.y + p.height - 0.5
-      expect(overlap, '勝点・引分点・敗点が重ならない').toBe(false)
+    const fields = ['create-win-points', 'create-draw-points', 'create-loss-points']
+    for (const id of fields) await dialog.getByTestId(id).scrollIntoViewIfNeeded()
+    // スクロールの前後で座標系が変わらないよう、全矩形を同じ描画時点で取得する。
+    const { box, rects } = await dialog.evaluate((el, fieldIds) => {
+      const rect = (node: Element) => {
+        const r = node.getBoundingClientRect()
+        return { x: r.x, y: r.y, width: r.width, height: r.height }
+      }
+      return {
+        box: rect(el),
+        rects: fieldIds.map((id) => {
+          const field = el.querySelector(`[data-testid="${id}"]`)
+          const input = field?.querySelector('input')
+          if (!field || !input) throw new Error(`${id} または input がない`)
+          return { field: rect(field), input: rect(input) }
+        }),
+      }
+    }, fields)
+    for (const [i, pair] of rects.entries()) {
+      for (const [kind, b] of Object.entries(pair)) {
+        expect(b.x, `${fields[i]} ${kind} 左端がモーダル内`).toBeGreaterThanOrEqual(box.x - 0.5)
+        expect(b.x + b.width, `${fields[i]} ${kind} 右端がモーダル内`).toBeLessThanOrEqual(box.x + box.width + 0.5)
+        expect(b.width, `${fields[i]} ${kind} の幅が潰れていない`).toBeGreaterThan(40)
+      }
     }
+    for (const kind of ['field', 'input'] as const) {
+      for (let i = 0; i < rects.length; i++) {
+        for (let j = i + 1; j < rects.length; j++) {
+          const p = rects[i]![kind]
+          const c = rects[j]![kind]
+          const overlap = p.x < c.x + c.width - 0.5 && c.x < p.x + p.width - 0.5 && p.y < c.y + c.height - 0.5 && c.y < p.y + p.height - 0.5
+          expect(overlap, `${fields[i]}・${fields[j]} の ${kind} が重ならない`).toBe(false)
+        }
+      }
+    }
+    expect(box.x).toBeGreaterThanOrEqual(-0.5)
     expect(box.x + box.width).toBeLessThanOrEqual(vp.w + 0.5)
     const overflow = await dialog.evaluate((el) => {
       const c = el.querySelector('.p-dialog-content') ?? el
@@ -294,6 +324,40 @@ test('VIS 見える範囲: ADMIN は全て、MEMBER は公開+メンバー以上
   }
 })
 
+/** 一覧と作成権限の両方が反映される前に、ボタンなしで合格しないようにする。 */
+async function openListAfterPermissions(page: Page, member: boolean) {
+  const requests: Request[] = []
+  const onRequest = (request: Request) => {
+    if (request.method() === 'GET' && new URL(request.url()).pathname === `/api/v1/organizations/${W.orgA.slug}/me/permissions`) {
+      requests.push(request)
+    }
+  }
+  page.on('request', onRequest)
+  try {
+    await gotoAndHydrate(page, listUrl(W.orgA.slug))
+    const header = page.getByTestId('tournament-list-header')
+    await expect(header).toBeVisible({ timeout: 60_000 })
+    await expect(header).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 })
+    await expect(page.locator(`a[href$="/tournaments/${ids.pub}"]`)).toContainText(`2131公開大会${TAG}`, { timeout: 60_000 })
+  } finally {
+    page.off('request', onRequest)
+  }
+  expect(requests.length, '権限取得リクエスト').toBeGreaterThan(0)
+  for (const request of requests) {
+    const response = await request.response()
+    expect(response, '権限取得の応答').not.toBeNull()
+    if (!response) throw new Error('権限取得の応答がない')
+    expect(response.status(), '公開組織の権限取得').toBe(200)
+    const body = await response.json()
+    if (member) {
+      expect(body.data.roleName).toBe('MEMBER')
+    } else {
+      expect(body.data.roleName ?? null).toBeNull()
+    }
+    expect(body.data.scopeAdminOrDeputy).toBe(false)
+  }
+}
+
 const deniedViews: Array<{ key: 'member' | 'outsider' | 'foreign'; label: string }> = [
   { key: 'member', label: '同組織の一般 MEMBER' },
   { key: 'outsider', label: '組織に属さない部外者' },
@@ -302,48 +366,29 @@ const deniedViews: Array<{ key: 'member' | 'outsider' | 'foreign'; label: string
 for (const view of deniedViews) {
   test(`ROLE ${view.label}: 作成ボタンが出ない`, async ({ browser }) => {
     test.setTimeout(300_000)
-    // 既知の欠陥の固定: index.vue の「大会を作成」ボタン(create-open)に権限による v-if が無く、
-    // 作成権の無い者にも表示される（押して送ると BE が 403 で拒否するため作成はできない）。FE が出し分けたら本 fail を外す。
-    test.fail(true, 'DEFECT: 権限なしでも「大会を作成」ボタンが表示される（index.vue の create-open に v-if 無し）')
     const page = await sessionOf(browser, W[view.key])
-    await gotoAndHydrate(page, listUrl(W.orgA.slug))
-    await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 60_000 })
-    await page.waitForTimeout(1_500)
+    await openListAfterPermissions(page, view.key === 'member')
     await expect(page.getByTestId('create-open')).toHaveCount(0)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 
-  test(`ROLE ${view.label}: 画面から送信しても作成できない（作成 API は 403）`, async ({ browser }) => {
-    test.setTimeout(300_000)
-    const actor = W[view.key]
-    const page = await sessionOf(browser, actor)
-    await gotoAndHydrate(page, listUrl(W.orgA.slug))
-    await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 60_000 })
-    await page.waitForTimeout(3_000) // 描画（権限読込み）が落ち着くのを待ってからボタン有無を判定する
-    const open = page.getByTestId('create-open')
-    // ボタンが無ければ作成導線が無い（それで合格）。有る場合は実際に送って 403 と作成されないことを確かめる。
-    if ((await open.count()) === 0) return
-    await open.click()
-    const dialog = page.getByRole('dialog')
-    await dialog.getByPlaceholder(NAME_PLACEHOLDER).fill(`2131不正作成${view.key}${TAG}`)
-    const [res] = await Promise.all([
-      page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/tournaments')),
-      dialog.getByTestId('create-submit').click(),
-    ])
-    expect(res.status()).toBe(403)
-    await expect(page.getByText('大会の作成に失敗しました').first()).toBeVisible()
-    await page.screenshot({ path: path.join(EVID_DIR, `role-${view.key}-403.png`) })
+  test(`ROLE ${view.label}: 作成 API は 403 で一覧に追加されない`, async () => {
+    test.setTimeout(120_000)
+    const name = `2131不正作成${view.key}${TAG}`
+    const r = await apiAs(W[view.key], 'POST', apiTournaments(W.orgA.numericId), { name, format: 'LEAGUE' })
+    // 認可退行で作成された場合も後始末する。
+    if (r.status >= 200 && r.status < 300) {
+      const id = Number(r.body?.data?.id)
+      if (Number.isSafeInteger(id) && id > 0) createdByUi.push({ orgId: W.orgA.numericId, id, admin: W.admin })
+    }
     const list = await must(W.admin, 'GET', `${apiTournaments(W.orgA.numericId)}?size=100`)
-    expect((list.data as Array<{ content: { name: string } }>).some((t) => t.content.name.includes(`2131不正作成${view.key}`))).toBe(false)
-    await page.keyboard.press('Escape')
+    expect((list.data as Array<{ content: { name: string } }>).some((t) => t.content.name === name)).toBe(false)
+    expect(r.status, `${view.label} の作成 API`).toBe(403)
   })
 }
 
-test('ROLE 作成 API の直叩き: MEMBER・部外者・他組織 ADMIN は 403、未認証は 401/403', async () => {
+test('ROLE 未認証の作成 API は 401/403', async () => {
   test.setTimeout(120_000)
-  for (const [actor, label] of [[W.member, 'MEMBER'], [W.outsider, '部外者'], [W.foreign, '他組織ADMIN']] as const) {
-    const r = await apiAs(actor, 'POST', apiTournaments(W.orgA.numericId), { name: `2131直叩き${label}${TAG}`, format: 'LEAGUE' })
-    expect(r.status, `${label} の作成 API 直叩き`).toBe(403)
-  }
   const r0 = await apiAs(null, 'POST', apiTournaments(W.orgA.numericId), { name: `2131未認証${TAG}`, format: 'LEAGUE' })
   expect([401, 403]).toContain(r0.status)
 })

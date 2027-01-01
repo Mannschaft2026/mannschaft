@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -106,9 +107,17 @@ public class FormCsvExportService {
         StringBuilder csv = new StringBuilder();
         appendHeader(csv, dataFields);
 
+        Map<Long, List<FormSubmissionValueEntity>> valuesBySubmissionId = new HashMap<>();
+        if (!submissions.isEmpty()) {
+            List<Long> submissionIds = submissions.stream().map(FormSubmissionEntity::getId).toList();
+            for (FormSubmissionValueEntity value : valueRepository.findBySubmissionIdInOrderByIdAsc(submissionIds)) {
+                valuesBySubmissionId.computeIfAbsent(value.getSubmissionId(), ignored -> new ArrayList<>()).add(value);
+            }
+        }
+
         DateTimeFormatter dtf = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
         for (FormSubmissionEntity s : submissions) {
-            List<FormSubmissionValueEntity> values = valueRepository.findBySubmissionId(s.getId());
+            List<FormSubmissionValueEntity> values = valuesBySubmissionId.getOrDefault(s.getId(), List.of());
             Map<String, FormSubmissionValueEntity> byKey = new HashMap<>();
             for (FormSubmissionValueEntity v : values) {
                 byKey.put(v.getFieldKey(), v);

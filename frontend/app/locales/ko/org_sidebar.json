@@ -61,6 +61,7 @@
     "confirmableNotifications": "빠른 확인",
     "billing": "결제 및 요금제 관리",
     "guide": "조직 안내, 요금 및 한도",
+    "guide_closed": "조직 안내 및 한도",
     "leagueTransfers": "리그 이적",
     "adminConsole": "관리 콘솔",
     "memberPermissions": "MEMBER 기본 권한",

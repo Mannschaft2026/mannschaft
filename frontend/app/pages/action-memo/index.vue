@@ -139,7 +139,7 @@ watch(
 
 // === オフライン同期 ===
 function handleOnline() {
-  void store.flushOfflineQueue()
+  void store.flushOfflineQueue({ automatic: true })
 }
 
 onMounted(async () => {

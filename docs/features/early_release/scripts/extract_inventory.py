@@ -40,7 +40,7 @@ SCOPE_IN, SCOPE_CONTROLLER_EXCEPTIONS = read_scope_in()
 
 # 範囲外のまま閉じる受信口（補正 2: 決済・LINE を使わないため、A1 で他の範囲外と同じく 403 で閉じる）。
 # 判定には使わず、表の注記にだけ使う。
-CLOSED_RECEIVER_PATHS = ["/api/v1/webhooks/stripe", "/api/v1/line/webhook/*", "/incoming/*"]
+CLOSED_RECEIVER_PATHS = ["/api/v1/webhooks/stripe", "/api/v1/line/webhook/*", "/api/v1/webhooks/incoming/*"]
 
 # permitAll のうち @RestController を持たない入口（照合先が無い）の手動判定（陣 A3-6 で確定）。
 # パス → (判定, 理由)。判定は「範囲内」「範囲外」「基盤（範囲判定の対象外）」のいずれか。
@@ -306,7 +306,8 @@ def emit(d):
              "陣 A3-6（マスター裁可 2026-12-06）で `scopefolder`・`proxy`・`mail`・`health` を範囲内へ編入し、`family` は CareLink 系の 3 Controller"
              "（`CareLinkController`・`PublicCareLinkController`・`TeamCareOverrideController`）だけを Controller 単位で範囲内にした。"
              "陣 A4-5（マスター裁可 2026-12-17 Q1）で `seal` の `SealController` を Controller 単位で範囲内にした（一覧・再生成の 2 メソッドだけ。残りは [`scope-in-method-closures.txt`](scope-in-method-closures.txt) でメソッド単位に閉じる）。"
-             "`i18n` は直下に実在せず `common/i18n` が実体のため `common` に含まれる。")
+             "`i18n` は直下に実在せず `common/i18n` が実体のため `common` に含まれる。"
+             "`supportaccess`（F10.9 サポート閲覧）は戦役 Z-B で本人側（マスター裁可 2026-12-06）・運営側（同 2026-12-07）とも範囲内へ加えた。")
     o.append(f"- 対象: 範囲外パッケージ {n_out} 件。")
     o.append("- (a) `@RestController` を付けた Java ファイル数（ファイル＝クラスとして数える）。(a') クラス宣言より前の注釈に `@RequireFeature` があるもの。(a'') メソッドにだけ付いているもの。")
     o.append("- (b) 行頭の `@Scheduled` の数。(b') そのメソッドの注釈ブロック、またはクラス単位に `@BackgroundFeaturePolicy` があるもの。"

@@ -4,6 +4,7 @@ import type {
   JobPostingStatus,
   JobPostingSummaryResponse,
 } from '~/types/jobmatching'
+import { createLatestGuard } from '~/utils/latestRequest'
 
 definePageMeta({ layout: 'team' })
 
@@ -35,6 +36,18 @@ const loading = ref(false)
 const currentPage = ref(0)
 /** 取得失敗は「求人なし」ではない。空状態へフォールバックせずエラー状態を出す。 */
 const loadFailed = ref(false)
+const latestLoad = createLatestGuard()
+
+// チーム切替・入口の再判定では、次の一覧取得を待たず前の要求と表示を失効する。
+watch([teamSlug, gateState], () => {
+  latestLoad.next()
+  jobs.value = []
+  meta.value = { total: 0, page: 0, size: PAGE_SIZE, totalPages: 0 }
+  currentPage.value = 0
+  loading.value = false
+  loadFailed.value = false
+}, { flush: 'sync' })
+onBeforeUnmount(() => { latestLoad.next() })
 
 const statusOptions = computed(() => [
   { label: t('jobmatching.filter.all'), value: 'ALL' as StatusFilter },
@@ -45,6 +58,7 @@ const statusOptions = computed(() => [
 ])
 
 async function load(page = 0) {
+  const isLatest = latestLoad.next()
   loading.value = true
   loadFailed.value = false
   currentPage.value = page
@@ -55,17 +69,19 @@ async function load(page = 0) {
       page,
       size: PAGE_SIZE,
     })
+    if (!isLatest()) return
     jobs.value = res.data
     meta.value = res.meta
   }
   catch (e) {
+    if (!isLatest()) return
     error(t('jobmatching.error.loadFailed'), String(e))
     jobs.value = []
     meta.value = { total: 0, page: 0, size: PAGE_SIZE, totalPages: 0 }
     loadFailed.value = true
   }
   finally {
-    loading.value = false
+    if (isLatest()) loading.value = false
   }
 }
 

@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261105-0349",
+  "scope": "app",
+  "implementation": {
+    "pr": 6498,
+    "sha": "ce8269605c05b2dedea5855bd479290828873c71"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チーム・組織の備品詳細から在庫と履歴を表示し、管理者は全件、正式メンバーは本人分をページングして閲覧できる。",
+      "tests": [
+        {
+          "name": "管理者は全件、MEMBERは本人分のみページングされる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/equipment/EquipmentReturnBodyParityContractIT.java"
+        },
+        {
+          "name": "一覧からの詳細表示、履歴、390pxの画面確認",
+          "evidence": "docs/evidence/CMP-261105-0349-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "管理者は当該スコープの正式メンバーへ貸し出せる。無効な数量や対象外の貸出先への書き込みを拒否する。",
+      "tests": [
+        {
+          "name": "所属外・SUPPORTER・値の不備・権限不足の貸出は在庫・履歴に書き込まない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/equipment/EquipmentReturnBodyParityContractIT.java"
+        },
+        {
+          "name": "組織の直属メンバー全ページを取得し、正式メンバーだけを候補にする",
+          "evidence": "frontend/tests/unit/components/equipment-detail.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "借りた本人と管理者が返却でき、同一備品に操作が集中しても在庫と貸出記録が一致する。",
+      "tests": [
+        {
+          "name": "正式メンバーへの貸出、本人返却、在庫反映と再返却の拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/equipment/EquipmentReturnBodyParityContractIT.java"
+        },
+        {
+          "name": "在庫1個の単件・一括貸出、同一・異なる貸出の返却、貸出と返却が同時でも在庫が一致する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/equipment/EquipmentStockConcurrencyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "他人の貸出の返却を拒否し、貸出記録の不在と他備品の指定に関する既存の応答契約を維持する。",
+      "tests": [
+        {
+          "name": "他人の返却済みも403、他備品・不在は404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/equipment/EquipmentReturnBodyParityContractIT.java"
+        },
+        {
+          "name": "別メンバーの履歴絞り込みと他テナントの備品一覧URLの直接表示",
+          "evidence": "docs/evidence/CMP-261105-0349-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "書き込み途中の失敗は在庫と貸出記録をロールバックし、保存後の再取得失敗や結果不明時に二重送信を防ぐ。",
+      "tests": [
+        {
+          "name": "貸出記録を書いた後の在庫更新が失敗すると両方がロールバックされる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/equipment/EquipmentStockConcurrencyIT.java"
+        },
+        {
+          "name": "保存成功後の再取得失敗でも変更通知し、再送を抑止する",
+          "evidence": "frontend/tests/unit/components/equipment-detail.spec.ts"
+        },
+        {
+          "name": "結果不明の保存は再取得と確認が済むまで再送しない",
+          "evidence": "frontend/tests/unit/components/equipment-detail.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "実ブラウザでチーム・組織の貸出、本人返却、在庫更新、ロール横断を確認する。",
+      "tests": [
+        {
+          "name": "Chromiumのチーム・組織ロール横断実機と独立探索3件",
+          "evidence": "docs/evidence/CMP-261105-0349-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52057663502
+    },
+    {
+      "runId": 52057663452
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6498"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261105-0349-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261105-0349-real.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "本人が自分の貸出を返却できず、履歴のページングに他人分が混じる。",
+      "test": "EquipmentReturnBodyParityContractIT の AC-0349-1 と AC-0349-2・3",
+      "redEvidence": "docs/evidence/CMP-261105-0349-real.md",
+      "greenEvidence": "docs/evidence/CMP-261105-0349-real.md"
+    }
+  ]
+}

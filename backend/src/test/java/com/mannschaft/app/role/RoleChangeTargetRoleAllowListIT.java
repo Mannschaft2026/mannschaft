@@ -146,8 +146,12 @@ class RoleChangeTargetRoleAllowListIT extends AbstractMySqlIntegrationTest {
         perform(teamUrl(teamMember), "DEPUTY_ADMIN").andExpect(status().isOk());
         assertThat(accessControlService.resolveEffectiveRoleName(teamMember, teamId, "TEAM"))
                 .isEqualTo("DEPUTY_ADMIN");
-        perform(teamUrl(teamMember), "MEMBER").andExpect(status().isOk());
-        assertThat(accessControlService.resolveEffectiveRoleName(teamMember, teamId, "TEAM")).isEqualTo("MEMBER");
+        // CMP-261225-1332（規則 B）: 昇格させた相手は別の副部長になり、その降格は 403 ROLE_022。MEMBER が許可リスト内で
+        // あることは、別の部員（副部長でない）を対象に確かめる。
+        perform(teamUrl(teamMember2), "MEMBER").andExpect(status().isOk());
+        assertThat(accessControlService.resolveEffectiveRoleName(teamMember2, teamId, "TEAM")).isEqualTo("MEMBER");
+        perform(teamUrl(teamMember), "MEMBER").andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("ROLE_022"));
     }
 
     @ParameterizedTest

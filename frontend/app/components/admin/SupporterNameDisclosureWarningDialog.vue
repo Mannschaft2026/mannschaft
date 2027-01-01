@@ -81,10 +81,7 @@ function onCancel() {
       <!-- REAL_NAME → DISPLAY_NAME への切替は確認なし -->
       <template v-else>
         <p class="text-sm text-gray-700">
-          {{
-            t('public.admin.nameDisclosure.displayName')
-          }}
-          に切り替えます。
+          {{ t('scope_detail.disclosure.switch_to_display_name') }}
         </p>
       </template>
     </div>

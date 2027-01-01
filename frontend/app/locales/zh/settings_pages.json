@@ -1,0 +1,50 @@
+{
+  "settings_pages": {
+    "appearance": {
+      "title": "外观设置",
+      "preview": "预览",
+      "card_preview": "卡片预览",
+      "card_preview_note": "将应用所选的背景颜色和主题",
+      "tag": "标签{n}",
+      "save": "保存设置"
+    },
+    "email": {
+      "sent_description": "确认邮件已发送至 {email}。请点击邮件中的链接完成更改。"
+    },
+    "login_history": {
+      "load_error": "获取登录历史失败",
+      "webauthn_login": "WebAuthn 登录",
+      "webauthn_login_failed": "WebAuthn 登录失败",
+      "logout_session": "会话退出登录",
+      "logout_all_sessions": "所有会话退出登录",
+      "token_reuse": "检测到令牌重复使用",
+      "device_changed": "检测到设备变更",
+      "new_device": "新设备登录",
+      "webauthn_registered": "已注册 WebAuthn 凭据",
+      "webauthn_removed": "已删除 WebAuthn 凭据",
+      "reauth_succeeded": "身份验证成功",
+      "reauth_failed": "身份验证失败",
+      "same_device_reconnected": "同一设备重新连接",
+      "from": "开始日期",
+      "to": "结束日期",
+      "clear": "清除"
+    },
+    "profile": {
+      "handle_saved": "已设置 {'@'}用户名",
+      "handle_error": "设置用户名失败",
+      "title": "个人资料设置",
+      "email_note": "如需更改邮箱地址，请联系客服",
+      "handle_section": "{'@'}用户名",
+      "handle_description": "设置 {'@'}用户名后，其他用户可以搜索到您并将您添加为联系人。"
+    },
+    "security": {
+      "load_error": "获取安全信息失败"
+    },
+    "social_profiles": {
+      "load_error": "获取档案失败",
+      "visibility_saved": "关注列表可见性已更新",
+      "visibility_error": "更新可见性失败",
+      "visibility_description": "设置谁可以查看您的关注和粉丝列表"
+    }
+  }
+}

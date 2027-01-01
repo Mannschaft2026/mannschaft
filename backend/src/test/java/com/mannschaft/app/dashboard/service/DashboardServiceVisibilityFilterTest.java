@@ -101,6 +101,12 @@ class DashboardServiceVisibilityFilterTest {
     @InjectMocks
     private DashboardService dashboardService;
 
+    @org.junit.jupiter.api.BeforeEach
+    void allowTodoWidget() {
+        // TODO を見られる人として扱う（見られない人の扱いは TodoAccessPolicyMatrixIT が固定する）
+        org.mockito.Mockito.lenient().when(scopeActionRequiredFacade.canViewTodosIn(any(), any(), any())).thenReturn(true);
+    }
+
     /**
      * CMP-261126-2258: DashboardService は掲示板の一覧・未読集計の対象スレッドを bulletin ドメインの照会 Service
      * 経由で引く（番人 D-5）。既存の {@code BulletinThreadRepository} のスタブをそのまま効かせるため、照会 Service は

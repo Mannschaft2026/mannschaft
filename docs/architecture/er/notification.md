@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 23
+- テーブル数: 24
 - ビュー数: 0
 
 ## ER 図
@@ -46,6 +46,11 @@ erDiagram
     confirmable_recipient_groups {
         binary id PK
         bigint created_by "ID参照"
+    }
+    confirmable_reminder_push_deliveries {
+        binary id PK
+        bigint notification_id FK
+        bigint subscription_id FK
     }
     notification_credit_card_registrations {
         binary id PK
@@ -130,6 +135,8 @@ erDiagram
     users |o..o{ confirmable_notifications : "ID参照(FKなし) created_by"
     confirmable_recipient_groups ||--o{ confirmable_recipient_group_targets : "group_id"
     users |o..o{ confirmable_recipient_groups : "ID参照(FKなし) created_by"
+    notifications ||--o{ confirmable_reminder_push_deliveries : "notification_id"
+    push_subscriptions ||--o{ confirmable_reminder_push_deliveries : "subscription_id"
     organizations ||..o{ notification_credit_card_registrations : "ID参照(FKなし) organization_id"
     notification_credit_packages ||--o{ notification_credit_purchases : "package_id"
     organizations ||..o{ notification_credit_purchases : "ID参照(FKなし) organization_id"
@@ -342,6 +349,23 @@ erDiagram
 | `deleted_at` | `datetime(6)` | YES | NULL |  |
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+
+### `confirmable_reminder_push_deliveries`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `notification_id` | `bigint unsigned` | NO | （なし） |  |
+| `subscription_id` | `bigint unsigned` | NO | （なし） |  |
+| `status` | `varchar(16)` | NO | （なし） |  |
+| `attempt_count` | `int unsigned` | NO | `0` |  |
+| `next_attempt_at` | `datetime(6)` | NO | （なし） |  |
+| `expires_at` | `datetime(6)` | NO | （なし） |  |
+| `lease_until` | `datetime(6)` | YES | NULL |  |
+| `claim_token` | `binary(16)` | YES | NULL |  |
+| `sent_at` | `datetime(6)` | YES | NULL |  |
+| `finished_at` | `datetime(6)` | YES | NULL |  |
+| `failure_code` | `varchar(32)` | YES | NULL |  |
 
 ### `notification_credit_card_registrations`
 

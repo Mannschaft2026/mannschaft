@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-0202",
+  "scope": "app",
+  "implementation": {
+    "pr": 6421,
+    "sha": "813c23c25b631a2d61ead8762e7f4eaa06d96894"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "再オープンした案件も、期限を過ぎれば SLA 超過になる。解決済み・確認済み・クローズは超過にならない",
+      "tests": [
+        {
+          "name": "IncidentSlaBatchServiceIT: 期限切れは、解決済み・確認済み・クローズ以外の状態なら超過として検出される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/service/IncidentSlaBatchServiceIT.java"
+        },
+        {
+          "name": "実機: 期限切れの再オープンは超過になり、解決済みはならない",
+          "evidence": "docs/evidence/CMP-261226-0202-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52082076217
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6421"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0202-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0548-real-exploratory.md"
+    }
+  },
+  "regressions": []
+}

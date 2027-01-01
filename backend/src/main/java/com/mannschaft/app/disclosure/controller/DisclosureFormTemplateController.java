@@ -22,10 +22,10 @@ import java.util.List;
  *
  * <p>ベース URL: {@code /api/v1/disclosure-templates}（システム提供 + ユーザー組織のカスタム統合）。
  * 当該ユーザーの所属組織コンテキストは {@code organizationId} クエリで明示する（必須）。
- * 認証だけ通れば呼べるが、Service 層で当該組織のメンバーシップが検証される。</p>
+ * Service 層で当該組織に在籍する管理者・副管理者であることが検証される。</p>
  *
- * <p><strong>権限制御</strong>（認可根治戦役 Wave3-B4 で実装）: {@code AccessControlService.checkMembership}
- * を {@link DisclosureFormTemplateService} 側で検証する（当該組織のメンバーのみ閲覧可）。
+ * <p><strong>権限制御</strong>（認可根治戦役 Wave3-B4 で実装）: {@code ScopeContentAccessGate}
+ * を {@link DisclosureFormTemplateService} 側で検証する（当該組織に在籍する管理者・副管理者のみ閲覧可。CMP-261226-1810）。
  * DEPUTY_ADMIN の Permission 単位（DISCLOSURE_VIEW）細分化は引き続き Phase 2-β-5 以降の課題として残す。</p>
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")

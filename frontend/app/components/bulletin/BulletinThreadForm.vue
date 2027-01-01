@@ -98,13 +98,14 @@ function removeFile(index: number) {
   attachedFiles.value.splice(index, 1)
 }
 
-const priorityOptions = [
+// 表示言語の切替に追従するよう computed にする
+const priorityOptions = computed(() => [
   { label: t('bulletin.archive.priority.CRITICAL'), value: 'CRITICAL' },
   { label: t('bulletin.archive.priority.IMPORTANT'), value: 'IMPORTANT' },
   { label: t('bulletin.archive.priority.WARNING'), value: 'WARNING' },
   { label: t('bulletin.archive.priority.INFO'), value: 'INFO' },
   { label: t('bulletin.archive.priority.LOW'), value: 'LOW' },
-]
+])
 
 async function loadCategories() {
   try {
@@ -141,10 +142,10 @@ async function onSubmit() {
         sourceId: thread.id,
       }).catch(() => {
         // お知らせ登録失敗は投稿自体には影響しない（silent fail）
-        showError('お知らせへの登録に失敗しました。後から手動で登録してください。')
+        showError(t('bulletin.form.announce_failed'))
       })
     }
-    showSuccess('スレッドを作成しました')
+    showSuccess(t('bulletin.form.created'))
     clearDraft()
     attachedFiles.value = []
     visible.value = false
@@ -155,7 +156,7 @@ async function onSubmit() {
     displayInAnnouncement.value = false
     emit('saved')
   } catch {
-    showError('作成に失敗しました')
+    showError(t('bulletin.form.create_failed'))
   } finally {
     submitting.value = false
     uploading.value = false
@@ -171,25 +172,25 @@ watch(visible, (v) => {
 </script>
 
 <template>
-  <Dialog v-model:visible="visible" header="新規スレッド" modal class="w-full max-w-2xl">
+  <Dialog v-model:visible="visible" :header="$t('bulletin.list.newThread')" modal class="w-full max-w-2xl">
     <div class="flex flex-col gap-4">
       <div>
-        <label class="mb-1 block text-sm font-medium">タイトル</label>
-        <InputText v-model="title" class="w-full" placeholder="スレッドのタイトル" />
+        <label class="mb-1 block text-sm font-medium">{{ $t('bulletin.form.title') }}</label>
+        <InputText v-model="title" class="w-full" :placeholder="$t('bulletin.form.title_placeholder')" />
       </div>
       <div class="flex gap-4">
         <div class="flex-1">
-          <label class="mb-1 block text-sm font-medium">カテゴリ</label>
-          <Select v-model="categoryId" :options="categories" option-label="name" option-value="id" placeholder="未分類" class="w-full" />
+          <label class="mb-1 block text-sm font-medium">{{ $t('bulletin.list.category') }}</label>
+          <Select v-model="categoryId" :options="categories" option-label="name" option-value="id" :placeholder="$t('bulletin.form.uncategorized')" class="w-full" />
         </div>
         <div class="flex-1">
-          <label class="mb-1 block text-sm font-medium">重要度</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('bulletin.form.priority') }}</label>
           <Select v-model="priority" :options="priorityOptions" option-label="label" option-value="value" class="w-full" />
         </div>
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium">本文</label>
-        <Textarea v-model="body" auto-resize rows="8" class="w-full" placeholder="本文を入力..." />
+        <label class="mb-1 block text-sm font-medium">{{ $t('bulletin.form.body') }}</label>
+        <Textarea v-model="body" auto-resize rows="8" class="w-full" :placeholder="$t('bulletin.form.body_placeholder')" />
       </div>
 
       <!-- 添付ファイル -->
@@ -231,12 +232,12 @@ watch(visible, (v) => {
 
       <!-- 下書き保存インジケーター -->
       <div v-if="title || body" class="text-right text-xs text-surface-400">
-        <i class="pi pi-save" /> 下書き自動保存中
+        <i class="pi pi-save" /> {{ $t('bulletin.form.draft_saving') }}
       </div>
     </div>
     <template #footer>
-      <Button label="キャンセル" text @click="visible = false" />
-      <Button label="投稿" :loading="submitting" :disabled="!title.trim() || !body.trim()" @click="onSubmit" />
+      <Button :label="$t('button.cancel')" text @click="visible = false" />
+      <Button :label="$t('bulletin.form.submit')" :loading="submitting" :disabled="!title.trim() || !body.trim()" @click="onSubmit" />
     </template>
   </Dialog>
 </template>

@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 
 /**
  * ナレッジベースページ詳細レスポンス。
+ * pinned（スコープ共通）と favorited（本人）は詳細の取得だけが値を持ち、ほかの操作の応答では null。
  */
 public record KbPageResponse(
         Long id,
@@ -26,5 +27,7 @@ public record KbPageResponse(
         Long lastEditedBy,
         Long version,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+        Boolean pinned,
+        Boolean favorited
 ) {}

@@ -374,7 +374,7 @@ seed は**マスタ**（スコープの持ち物ではない）。組ごとの�
 | 別テナント管理者（CROSS_TENANT_ADMIN） | 382 | 63 | 6 |
 | 非所属（OUTSIDER） | 382 | 63 | 6 |
 
-両主体の結論は全行で同じ（巡回のテナント A・B・C は非公開で、どちらの主体にも正当な閲覧経路が無いため）。現状（子 ID の軸で応答が割れるか）: **秘匿済み 285・未是正 73・未確認 93**。うち「要かつ未是正」70 行、「要かつ現状未確認」69 行。
+両主体の結論は全行で同じ（巡回のテナント A・B・C は非公開で、どちらの主体にも正当な閲覧経路が無いため）。現状（子 ID の軸で応答が割れるか）: **秘匿済み 288・未是正 70・未確認 93**。うち「要かつ未是正」67 行、「要かつ現状未確認」69 行。
 
 資源 ID 変数の抜き方: パス変数のうちスコープ変数（`teamId`・`organizationId`・`orgId`・`slug`・`scopeType`・`scopeId`・`teamSlug`・`orgSlug`・`orgPublicId`・`teamPublicId`、`/teams/{id}`・`/organizations/{id}` の `id`）を除いたもの。クエリ・本文で資源を指す行（`?teamPageId=` など）はこの 451 行に入っていない。
 
@@ -487,7 +487,7 @@ seed は**マスタ**（スコープの持ち物ではない）。組ごとの�
 | 95 | 招待再発行依頼 | 4 | 要/要 | docs/features/F01.2_org_team_member_role/04_security_operations.md:85(他スコープの依頼IDは不在と同じ404 ROLE_016) | 秘匿済み 4（requireInviter がパスで先→findForScope。backend/src/main/java/com/mannschaft/app/role/service/InviteReissueRequestService.java:196-197） |
 | 96 | オーナー移譲オファー（取消） | 2 | 要/要 | docs/security/01_authorization_baseline.md:193(§3.3.2 ID指定は越境を不在と完全一致),docs/security/01_authorization_baseline.md:174(チーム配下の子リソースの実在を拒否応答の差で判別させない) | 未是正 2（loadScopedOffer 404 の後に発行者/ADMIN 判定403。パスAに実在すれば403・不在は404。backend/src/main/java/com/mannschaft/app/role/service/OwnershipTransferOfferService.java:351-358。offerId は UUID） |
 | 97 | オーナー移譲オファー（承諾・辞退） | 4 | 要/要 | docs/security/01_authorization_baseline.md:193(§3.3.2 ID指定は越境を不在と完全一致),docs/security/01_authorization_baseline.md:174(チーム配下の子リソースの実在を拒否応答の差で判別させない) | 未確認 4 |
-| 98 | 安否確認 | 3 | 要/要 | docs/security/01_authorization_baseline.md:193(§3.3.2 ID指定は越境を不在と完全一致),docs/security/01_authorization_baseline.md:174(チーム配下の子リソースの実在を拒否応答の差で判別させない); 判定規則②（非公開スコープの資源で別テナント・非所属に正当経路なし） | 未是正 3（findSafetyCheckOrThrow 404 の後に checkAdminOrAbove 403。backend/src/main/java/com/mannschaft/app/safetycheck/service/SafetyCheckService.java:180-181） |
+| 98 | 安否確認 | 3 | 要/要 | docs/security/01_authorization_baseline.md:193(§3.3.2 ID指定は越境を不在と完全一致),docs/security/01_authorization_baseline.md:174(チーム配下の子リソースの実在を拒否応答の差で判別させない); 判定規則②（非公開スコープの資源で別テナント・非所属に正当経路なし） | 秘匿済み 3（CMP-261226-0028 で是正。SafetyCheckReadGate#requireManageable → ScopeConcealingAccessGate#requireAdminOrConceal。backend/src/main/java/com/mannschaft/app/safetycheck/service/SafetyCheckReadGate.java） |
 | 99 | 予定キープ（個人） | 6 | 要/要 | docs/features/F03.17_schedule_keep.md:555(他スコープのIDの存在を漏らさない) | 秘匿済み 6（ScheduleKeepAccessGuard: 個人は findByIdAndUserId） |
 | 100 | 個人予定（本人） | 3 | 要/要 | docs/features/F03.16_schedule_comment_thread.md:251(個人予定の存在自体を伏せる),判定規則②（非公開スコープの資源で別テナント・非所属に正当経路なし） ※矛盾: ScheduleErrorCode の注記は「存在は隠さず本人以外を拒否→403」 | 未是正 3（不在404・他人403 SCHEDULE_022。backend/src/main/java/com/mannschaft/app/schedule/service/ScheduleAccessGuard.java:41-44・schedule/ScheduleErrorCode.java:89-90） |
 | 101 | 予定キープ（組織・チーム） | 12 | 要/要 | docs/features/F03.17_schedule_keep.md:105,docs/features/F03.17_schedule_keep.md:682(非メンバーは404で存在秘匿) | 秘匿済み 12（requireViewable＝スコープ込み finder＋可視性→404、同スコープの編集不可だけ403。backend/src/main/java/com/mannschaft/app/schedule/authz/ScheduleKeepAccessGuard.java:203） |
@@ -524,7 +524,7 @@ seed は**マスタ**（スコープの持ち物ではない）。組ごとの�
 | 132 | タイムライン リアクション | 2 | 要/要 | docs/security/authz_entry_contract_map.md:228(T13),docs/security/01_authorization_baseline.md:193(§3.3.2 ID指定は越境を不在と完全一致),docs/security/01_authorization_baseline.md:174(チーム配下の子リソースの実在を拒否応答の差で判別させない) | 秘匿済み 2（404 TIMELINE_001） |
 | 133 | TODO ステータスラベル（組織・チーム） | 4 | 要/要 | docs/security/01_authorization_baseline.md:193(§3.3.2 ID指定は越境を不在と完全一致),docs/security/01_authorization_baseline.md:174(チーム配下の子リソースの実在を拒否応答の差で判別させない) | 未是正 4（findById 404→パス不一致404→validateScopeAccess 403。パスAの実在ラベルは403・不在は404。backend/src/main/java/com/mannschaft/app/todo/service/TodoStatusLabelService.java:156-168,367） |
 | 134 | プロジェクト（組織・チーム） | 6 | 要/要 | docs/security/01_authorization_baseline.md:193(§3.3.2 ID指定は越境を不在と完全一致),docs/security/01_authorization_baseline.md:174(チーム配下の子リソースの実在を拒否応答の差で判別させない) | 未是正 6（findById 404→パス不一致404→checkScopeContentAccess 403。backend/src/main/java/com/mannschaft/app/todo/security/ProjectAccessGuard.java:74-80。※例外台帳の GET org projects/{id} にも EXISTENCE_HIDING） |
-| 135 | TODO（個人） | 7 | 要/要 | 判定規則②（非公開スコープの資源で別テナント・非所属に正当経路なし） | 秘匿済み 7（担当本人と複合キーで引き TODO_NOT_FOUND。backend/src/main/java/com/mannschaft/app/todo/security/TodoAccessGuard.java:67-71） |
+| 135 | TODO（個人） | 7 | 要/要 | 判定規則②（非公開スコープの資源で別テナント・非所属に正当経路なし） | 秘匿済み 7（個人の入口は、許されなければ理由によらず TODO_NOT_FOUND。backend/src/main/java/com/mannschaft/app/todo/security/TodoAccessGuard.java#authorize） |
 | 136 | プロジェクト（個人） | 3 | 要/要 | 判定規則②（非公開スコープの資源で別テナント・非所属に正当経路なし） | 秘匿済み 3（PERSONAL かつ本人以外は404） |
 | 137 | TODO ステータスラベル（個人） | 2 | 要/要 | 判定規則②（非公開スコープの資源で別テナント・非所属に正当経路なし） | 秘匿済み 2（本人以外は404。TodoStatusLabelService.java:156-161） |
 | 138 | コンテンツ翻訳（組織） | 2 | 要/要 | docs/security/01_authorization_baseline.md:193(§3.3.2 ID指定は越境を不在と完全一致),docs/security/01_authorization_baseline.md:174(チーム配下の子リソースの実在を拒否応答の差で判別させない) | 未確認 2（パスの権限判定が先＝パスAは一律403。翻訳の越境時コード未確認。backend/src/main/java/com/mannschaft/app/translation/controller/ContentTranslationController.java:327-339） |
@@ -532,7 +532,7 @@ seed は**マスタ**（スコープの持ち物ではない）。組ごとの�
 
 ### 3.5 未是正の型（「要」で割れることを確認したもの）
 
-- **(a)** 資源 ID で引いて不在なら 404、その後に資源のスコープで管理者判定して 403: 予定の ID 指定系（delegations・remind・stats・attendances/bulk・cross-invite。`schedule/service/ScheduleService.java:708-710,773-784,796`、`ScheduleCrossRefService.java:276`）、安否確認（`SafetyCheckService.java:180-181`）、タイムラインダイジェスト（`DigestGenerationService.java:178-180,302-304`）、ブログタグ（`BlogTagService.java:103-105`）、活動記録・活動テンプレート（`ActivityDetailService.java:78-96`、`ActivityTemplateService.java:159-162`）、招待トークン失効（`InviteService.java:155-161`。パスの slug を使っていない）、アンケート督促（`SurveyRemindService.java:80-94`）、お知らせ解除・ピン留め（`AnnouncementFeedService.java:454-468,491`）、ケア上書き（`CareLinkService.java:358-361`）。
+- **(a)** 資源 ID で引いて不在なら 404、その後に資源のスコープで管理者判定して 403: 予定の ID 指定系（delegations・remind・stats・attendances/bulk・cross-invite。`schedule/service/ScheduleService.java:708-710,773-784,796`、`ScheduleCrossRefService.java:276`）、安否確認（CMP-261226-0028 で是正済み）、タイムラインダイジェスト（`DigestGenerationService.java:178-180,302-304`）、ブログタグ（`BlogTagService.java:103-105`）、活動記録・活動テンプレート（`ActivityDetailService.java:78-96`、`ActivityTemplateService.java:159-162`）、招待トークン失効（`InviteService.java:155-161`。パスの slug を使っていない）、アンケート督促（`SurveyRemindService.java:80-94`）、お知らせ解除・ピン留め（`AnnouncementFeedService.java:454-468,491`）、ケア上書き（`CareLinkService.java:358-361`）。
 - **(b)** パスのスコープより先に資源を引く（パスと資源の不一致は 404、パス A に実在すれば 403）: TODO ステータスラベル（組織・チーム。`TodoStatusLabelService.java:156-168`）、プロジェクト（組織・チーム。`todo/security/ProjectAccessGuard.java:74-80`）、オーナー移譲オファーの取消（`OwnershipTransferOfferService.java:351-358`）。
 - **(c)** 対応表で起票済み: 掲示板のグローバル経路 `/api/v1/bulletin/**`（CMP-261119-1929・-1930、CMP-261207-0820）、タイムライン投稿の更新・削除・ピン留め（CMP-261216-0924）。
 - 正本が自ら未是正と書くもの: 回覧の押印・あて先スキップ（`docs/features/F05.2_circular.md:1618`）。
@@ -668,6 +668,7 @@ seed は**マスタ**（スコープの持ち物ではない）。組ごとの�
 | POST | `/api/v1/chat/messages/{messageId}/reactions` | SCOPE_MEMBER | messageId | チャット メッセージ | 要 | 秘匿済み |
 | GET | `/api/v1/chat/messages/{messageId}/thread` | SCOPE_MEMBER | messageId | チャット メッセージ | 要 | 秘匿済み |
 | GET | `/api/v1/circulations/{documentId}/attachments` | SCOPE_MEMBER | documentId | 回覧 | 要 | 秘匿済み |
+| GET | `/api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url` | SCOPE_MEMBER | documentId,attachmentId | 回覧 添付 | 要 | 秘匿済み |
 | GET | `/api/v1/circulations/{documentId}/comments` | SCOPE_MEMBER | documentId | 回覧 | 要 | 秘匿済み |
 | POST | `/api/v1/circulations/{documentId}/comments` | SCOPE_MEMBER | documentId | 回覧 | 要 | 秘匿済み |
 | GET | `/api/v1/circulations/{documentId}/recipients` | SCOPE_MEMBER | documentId | 回覧 | 要 | 秘匿済み |
@@ -863,9 +864,9 @@ seed は**マスタ**（スコープの持ち物ではない）。組ごとの�
 | DELETE | `/api/v1/teams/{slug}/transfer-ownership-offers/{offerId}` | ADMIN | offerId | オーナー移譲オファー（取消） | 要 | 未是正 |
 | POST | `/api/v1/teams/{slug}/transfer-ownership-offers/{offerId}/accept` | SCOPE_MEMBER | offerId | オーナー移譲オファー（承諾・辞退） | 要 | 未確認 |
 | POST | `/api/v1/teams/{slug}/transfer-ownership-offers/{offerId}/decline` | SELF | offerId | オーナー移譲オファー（承諾・辞退） | 要 | 未確認 |
-| POST | `/api/v1/safety-checks/{safetyCheckId}/close` | ADMIN | safetyCheckId | 安否確認 | 要 | 未是正 |
-| POST | `/api/v1/safety-checks/{safetyCheckId}/remind` | ADMIN | safetyCheckId | 安否確認 | 要 | 未是正 |
-| GET | `/api/v1/safety-checks/{safetyCheckId}/results` | ADMIN | safetyCheckId | 安否確認 | 要 | 未是正 |
+| POST | `/api/v1/safety-checks/{safetyCheckId}/close` | ADMIN | safetyCheckId | 安否確認 | 要 | 秘匿済み |
+| POST | `/api/v1/safety-checks/{safetyCheckId}/remind` | ADMIN | safetyCheckId | 安否確認 | 要 | 秘匿済み |
+| GET | `/api/v1/safety-checks/{safetyCheckId}/results` | ADMIN | safetyCheckId | 安否確認 | 要 | 秘匿済み |
 | DELETE | `/api/v1/system-admin/safety-checks/presets/{presetId}` | ADMIN | presetId | 運営（system-admin）資源 | 不要 | 秘匿済み |
 | PATCH | `/api/v1/system-admin/safety-checks/presets/{presetId}` | ADMIN | presetId | 運営（system-admin）資源 | 不要 | 秘匿済み |
 | DELETE | `/api/v1/system-admin/safety-checks/templates/{templateId}` | ADMIN | templateId | 運営（system-admin）資源 | 不要 | 秘匿済み |

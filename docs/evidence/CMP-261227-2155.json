@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261227-2155",
+  "scope": "app",
+  "implementation": {
+    "pr": 6569,
+    "sha": "0d8f2bc97b290d2473d6013c545df4decad1733a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "開発時の初回表示を短縮しSSRを維持",
+      "tests": [
+        {
+          "name": "実APIとChromiumで各3回の比較",
+          "evidence": "docs/evidence/CMP-261227-2155.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "使用中のルート設定と編集時の反映を維持",
+      "tests": [
+        {
+          "name": "全576ルートの比較とブラウザでのlayout再反映",
+          "evidence": "docs/evidence/CMP-261227-2155.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "認証、権限、言語設定を維持",
+      "tests": [
+        {
+          "name": "チームTODOの権限確認と別セッションでの英語反映",
+          "evidence": "docs/evidence/CMP-261227-2155.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52169902797
+    },
+    {
+      "runId": 52169902812
+    },
+    {
+      "runId": 52169902741
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-2155.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-2155.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-2155.md"
+    }
+  },
+  "regressions": []
+}

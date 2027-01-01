@@ -32,6 +32,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -111,6 +115,9 @@ class SkillViewScopeAndMatrixContractIT extends AbstractMySqlIntegrationTest {
     @MockitoBean
     private R2StorageService r2StorageService;
 
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
     @PersistenceContext
     private EntityManager em;
 
@@ -180,7 +187,7 @@ class SkillViewScopeAndMatrixContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("B-AC1: search・skill-matrix・export は ADMIN・SYSTEM_ADMIN・MANAGE_MEMBER を持つ DEPUTY_ADMIN だけ")
-    class ManagerEndpoints {
+    class ManagerEndpoints extends CommittedParentCleanup {
 
         @Test
         @DisplayName("B-AC1: ADMIN は search 200・skill-matrix 200・export 202")
@@ -257,7 +264,7 @@ class SkillViewScopeAndMatrixContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("B-AC2: me・登録・upload-url・skill-categories は MEMBER 以上（SUPPORTER・GUEST・非メンバーは 403）")
-    class MemberEndpoints {
+    class MemberEndpoints extends CommittedParentCleanup {
 
         @Test
         @DisplayName("B-AC2: ADMIN は me 200・登録 201・upload-url 200・skill-categories 200")
@@ -347,7 +354,7 @@ class SkillViewScopeAndMatrixContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("B-AC3〜B-AC6: スキルマトリクス")
-    class Matrix {
+    class Matrix extends CommittedParentCleanup {
 
         @Test
         @DisplayName("B-AC3: 行は在籍メンバー（ADMIN・DEPUTY_ADMIN・MEMBER）全員。SUPPORTER・GUEST・脱退者・他チームは出ない")
@@ -493,7 +500,7 @@ class SkillViewScopeAndMatrixContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("B-AC7: 検索APIの各要素に hasCertificate")
-    class SearchHasCertificate {
+    class SearchHasCertificate extends CommittedParentCleanup {
 
         @Test
         @DisplayName("B-AC7: 証明書キーあり → hasCertificate=true")
@@ -547,7 +554,7 @@ class SkillViewScopeAndMatrixContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("B-AC8: 資格番号は検索結果・マトリクスに含めない")
-    class CredentialNumberHidden {
+    class CredentialNumberHidden extends CommittedParentCleanup {
 
         private Long saveSkillWithCredentialNumber() {
             MemberSkillEntity saved = memberSkillRepository.save(MemberSkillEntity.builder()
@@ -811,7 +818,42 @@ class SkillViewScopeAndMatrixContractIT extends AbstractMySqlIntegrationTest {
         return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
+    /** 所有側のPRIMARY独立照会から見える親だけをcommitし、資格・利用者は従来どおりrollbackする。 */
     private Long insertTeam(String name) {
+        return fixtureTransaction().execute(status -> insertCommittedTeam(name));
+    }
+
+    private TransactionTemplate fixtureTransaction() {
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return tx;
+    }
+
+    // Spring は @Nested の判定で、外側の @AfterTransaction を自動継承しない。
+    abstract class CommittedParentCleanup {
+        @AfterTransaction
+        void cleanupAfterNestedTest() {
+            cleanupCommittedParents();
+        }
+    }
+
+    @AfterTransaction
+    void cleanupCommittedParents() {
+        SecurityContextHolder.clearContext();
+        List<Long> teams = java.util.stream.Stream.of(teamAId, teamBId)
+                .filter(java.util.Objects::nonNull).toList();
+        if (!teams.isEmpty()) {
+            fixtureTransaction().executeWithoutResult(status -> {
+                em.createNativeQuery("DELETE FROM scope_lifecycle_locks WHERE scope_kind = 'TEAM' AND scope_id IN (:ids)")
+                        .setParameter("ids", teams).executeUpdate();
+                em.createNativeQuery("DELETE FROM teams WHERE id IN (:ids)")
+                        .setParameter("ids", teams).executeUpdate();
+            });
+        }
+    }
+
+    private Long insertCommittedTeam(String label) {
+        String name = label + "-" + java.util.UUID.randomUUID();
         em.createNativeQuery(
                         "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                                 + "created_at, updated_at) "

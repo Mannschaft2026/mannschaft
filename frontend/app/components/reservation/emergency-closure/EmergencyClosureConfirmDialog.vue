@@ -7,6 +7,8 @@ const props = defineProps<{
   cancelReservations: boolean
   /** 送信中（応答待ち）。true の間は送信・キャンセル・×・Esc・外側クリックのいずれでも閉じない。 */
   sending?: boolean
+  /** 同一日付・時刻の休業を送信済み。追加の送信は禁止せず注意を示す。 */
+  duplicatePeriod?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -35,6 +37,9 @@ const visibleModel = computed({
     modal
   >
     <div class="space-y-2 text-sm">
+      <p v-if="duplicatePeriod" role="alert" class="rounded-md bg-orange-50 p-3 text-orange-700 dark:bg-orange-900/20 dark:text-orange-400">
+        {{ $t('emergency_closure.dialog.duplicate_period_warning') }}
+      </p>
       <p>{{ $t('emergency_closure.dialog.confirm_message') }}</p>
       <ul class="mt-2 space-y-1 rounded-md bg-surface-50 p-3 dark:bg-surface-800">
         <li><span class="font-medium">{{ $t('emergency_closure.dialog.label_period') }}:</span> {{ periodText }}</li>

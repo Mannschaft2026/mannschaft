@@ -2,7 +2,7 @@ import type {
   CorkboardResponse,
   CorkboardCard,
   CorkboardCardDetail,
-  CorkboardDetail,
+  CorkboardDetailResponse,
   CorkboardGroupDetail,
   CorkboardScope,
   CreateCardRequest,
@@ -29,19 +29,19 @@ export function useCorkboardApi() {
     boardId: number,
   ) {
     if (scope === 'PERSONAL') {
-      return api<{ data: CorkboardDetail }>(
+      return api<{ data: CorkboardDetailResponse }>(
         `/api/v1/users/me/corkboards/${boardId}`,
       )
     }
     if (scope === 'TEAM') {
       if (scopeId == null) throw new Error('TEAM scope requires scopeId')
-      return api<{ data: CorkboardDetail }>(
+      return api<{ data: CorkboardDetailResponse }>(
         `/api/v1/teams/${scopeId}/corkboards/${boardId}`,
       )
     }
     // ORGANIZATION
     if (scopeId == null) throw new Error('ORGANIZATION scope requires scopeId')
-    return api<{ data: CorkboardDetail }>(
+    return api<{ data: CorkboardDetailResponse }>(
       `/api/v1/organizations/${scopeId}/corkboards/${boardId}`,
     )
   }
@@ -55,12 +55,17 @@ export function useCorkboardApi() {
    * 飛ぶため、詳細ページ側はこのメソッドを使えば scope 情報なしで詳細取得できる。
    */
   async function getBoardDetailByBoardId(boardId: number) {
-    return api<{ data: CorkboardDetail }>(`/api/v1/corkboards/${boardId}`)
+    return api<{ data: CorkboardDetailResponse }>(`/api/v1/corkboards/${boardId}`)
   }
 
   // === Personal Corkboards ===
   async function getMyBoards() {
     return api<{ data: CorkboardResponse[] }>('/api/v1/users/me/corkboards')
+  }
+  async function getSharedTeamBoards(page = 0, size = 20) {
+    return api<{ data: { content: Array<{ board: CorkboardResponse; teamName: string }>; page: number; size: number; hasNext: boolean } }>(
+      `/api/v1/users/me/corkboards/shared-teams?page=${page}&size=${size}`,
+    )
   }
   async function createMyBoard(body: Record<string, unknown>) {
     return api<{ data: CorkboardResponse }>('/api/v1/users/me/corkboards', { method: 'POST', body })
@@ -261,6 +266,7 @@ export function useCorkboardApi() {
 
   return {
     getMyBoards,
+    getSharedTeamBoards,
     createMyBoard,
     getMyBoard,
     updateMyBoard,

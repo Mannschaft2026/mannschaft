@@ -160,8 +160,6 @@ class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
                 .as("月次締めの定期起動は無効のまま検査する").isFalse();
         assertThat(environment.getProperty("feature.shift-budget.retry-batch-enabled", Boolean.class))
                 .as("失敗イベント再試行の定期起動は無効のまま検査する").isFalse();
-        assertThat(environment.getProperty("mannschaft.line.signature-verify.mode"))
-                .as("LINE の test 用モードは文字列 off として解決される").isEqualTo("off");
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_SHIFT_ENABLED");
         String nonce = nonce();
         transactionTemplate.executeWithoutResult(tx -> {

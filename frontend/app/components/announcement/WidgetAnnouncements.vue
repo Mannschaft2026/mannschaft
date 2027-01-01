@@ -3,12 +3,16 @@ import type { AnnouncementFeedItem, AnnouncementScopeType } from '~/types/announ
 import { computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { runKeepingPinFocus } from '~/utils/announcementFocus'
+import { useConfirm } from 'primevue/useconfirm'
+import { captureRemoveFocus, runKeepingPinFocus } from '~/utils/announcementFocus'
 import { useApi } from '~/composables/useApi'
 import { useErrorHandler } from '~/composables/useErrorHandler'
 import { useAnnouncementFeed } from '~/composables/useAnnouncementFeed'
 import { useAnnouncementPreview } from '~/composables/useAnnouncementPreview'
 import { useRoleAccess } from '~/composables/useRoleAccess'
+import { useAuthStore } from '~/stores/useAuthStore'
+import type { DashboardNoticeChange } from '~/utils/announcementAdapter'
+import { canManageAnnouncements, canUnflagAnnouncement } from '~/utils/announcementPermissions'
 import {
   NO_PAYWALL_SCOPE_LINK,
   paywallScopeLinkFor,
@@ -25,10 +29,12 @@ const props = defineProps<{
   initialItems?: AnnouncementFeedItem[]
   scopeSlug?: string
 }>()
-const emit = defineEmits<{ refresh: []; unavailable: [id: number] }>()
+// initialItems は親のデータなので、ここで成功した操作は親にも返す（返さないと親の再計算で操作前に戻る）。
+const emit = defineEmits<{ refresh: []; unavailable: [id: number]; changed: [change: DashboardNoticeChange] }>()
 
 const { t } = useI18n()
 const router = useRouter()
+const confirmDialog = useConfirm()
 const api = useApi()
 const { handleApiError } = useErrorHandler()
 
@@ -48,21 +54,37 @@ const {
   setFeedItemsLocally,
 } = useAnnouncementFeed(props.scopeType, props.scopeId)
 const preview = useAnnouncementPreview({
-  onRead: item => setReadLocally(item.id),
+  onRead: item => {
+    setReadLocally(item.id)
+    emit('changed', { id: item.id, isRead: true })
+  },
   onUnavailable: item => {
     removeFromFeedLocally(item.id)
     emit('unavailable', item.id)
   },
 })
 
-const { isAdmin } = useRoleAccess(
+const { isScopeAdmin, roleName, can, loadPermissions } = useRoleAccess(
   props.scopeType === 'TEAM' ? 'team' : 'organization',
   props.scopeSlug ?? props.scopeId,
 )
+const authStore = useAuthStore()
+
+/** ピン留めと他人の項目の解除は管理できる者のみ。権限の読込前・読込失敗時は false。 */
+const canManage = computed(() => canManageAnnouncements({
+  isScopeAdmin: isScopeAdmin.value,
+  roleName: roleName.value,
+  hasManageContent: can('MANAGE_CONTENT'),
+}))
 
 /** 操作対象のスコープ（このウィジェットのチーム/組織）の項目か */
 function isInScope(item: AnnouncementFeedItem): boolean {
   return item.scopeType === props.scopeType && String(item.scopeId) === props.scopeId
+}
+
+/** 解除(×)は、このウィジェットのスコープの項目で、管理できる者か登録者本人。 */
+function canRemove(item: AnnouncementFeedItem): boolean {
+  return isInScope(item) && canUnflagAnnouncement(item, canManage.value, authStore.user?.id)
 }
 
 /**
@@ -102,8 +124,20 @@ const previewScopeLink = computed<PaywallScopeLink>(() => {
 
 const displayLimit = computed(() => props.limit ?? 5)
 
+/** 全件ページへの遷移パス */
+const allAnnouncementsPath = computed(() => {
+  if (props.scopeType === 'TEAM' && props.scopeSlug) return `/teams/${props.scopeSlug}/announcements`
+  return null
+})
+
+/**
+ * ピン留め枠の件数。全件ページがあれば 3 件（残りは全件ページで操作する）。
+ * 無い場合（組織）は解除の手段がここだけなので、ピン留め上限の 5 件まで出す。
+ */
+const pinnedLimit = computed(() => allAnnouncementsPath.value ? 3 : 5)
+
 /** ピン留めアイテムを先頭 + 残りを最大 displayLimit 件表示 */
-const pinnedItems = computed(() => feed.value.filter(item => item.isPinned).slice(0, 3))
+const pinnedItems = computed(() => feed.value.filter(item => item.isPinned).slice(0, pinnedLimit.value))
 const normalItems = computed(() =>
   feed.value.filter(item => !item.isPinned).slice(0, displayLimit.value),
 )
@@ -112,12 +146,6 @@ const displayItems = computed(() => [...pinnedItems.value, ...normalItems.value]
 const unreadCount = computed(() => props.initialItems !== undefined
   ? feed.value.filter(item => !item.isRead).length
   : meta.value?.unreadCount ?? 0)
-
-/** 全件ページへの遷移パス */
-const allAnnouncementsPath = computed(() => {
-  if (props.scopeType === 'TEAM' && props.scopeSlug) return `/teams/${props.scopeSlug}/announcements`
-  return null
-})
 
 watch(() => props.initialItems, value => {
   if (value !== undefined) setFeedItemsLocally(value.map(item => ({ ...item })))
@@ -129,6 +157,8 @@ function refresh(): void {
 }
 
 onMounted(() => {
+  // 自動読込は認証ユーザー・スコープの変化時だけなので、初期表示で権限を取得する（項目数に依らず1回）
+  void loadPermissions()
   if (props.initialItems === undefined) refresh()
 })
 
@@ -154,15 +184,39 @@ async function onItemClick(item: (typeof feed.value)[number], trigger: HTMLEleme
     if (!feed.value.some(entry => entry.id === item.id)) emit('unavailable', item.id)
     return
   }
+  // 既読化できた場合だけ親へ返す（通信失敗でも遷移はするが、そのときは未読のまま）
+  if (feed.value.some(entry => entry.id === item.id && entry.isRead)) emit('changed', { id: item.id, isRead: true })
   router.push(item.sourceUrl)
 }
 
 async function onTogglePin(id: number) {
-  try { await runKeepingPinFocus(id, () => togglePin(id)) } catch (error) { handleApiError(error) }
+  try {
+    await runKeepingPinFocus(id, async () => {
+      await togglePin(id)
+      const item = feed.value.find(entry => entry.id === id)
+      if (item) emit('changed', { id, isPinned: item.isPinned })
+    })
+  } catch (error) { handleApiError(error) }
 }
 
-async function onDelete(id: number) {
-  try { await deleteAnnouncement(id) } catch (error) { handleApiError(error) }
+/** 解除は他の閲覧者の一覧からも消える操作なので、確認が承認された場合だけ実行する。 */
+function onDelete(id: number) {
+  const runKeepingRemoveFocus = captureRemoveFocus(id)
+  confirmDialog.require({
+    message: t('announcement.remove_from_announcements'),
+    header: t('dialog.confirm_title'),
+    icon: 'pi pi-exclamation-triangle',
+    acceptClass: 'p-button-danger',
+    accept: async () => {
+      try {
+        await runKeepingRemoveFocus(async () => {
+          await deleteAnnouncement(id)
+          // 親から見ても「もう一覧に出さない項目」。閲覧不能と同じ経路で除外する
+          emit('unavailable', id)
+        })
+      } catch (error) { handleApiError(error) }
+    },
+  })
 }
 
 async function onMarkAllRead() {
@@ -259,8 +313,8 @@ async function onMarkAllRead() {
         v-for="item in displayItems"
         :key="item.id"
         :item="item"
-        :show-pin-control="isAdmin && isInScope(item)"
-        :can-remove="isAdmin && isInScope(item)"
+        :show-pin-control="canManage && isInScope(item)"
+        :can-remove="canRemove(item)"
         @click="onItemClick"
         @pin="onTogglePin"
         @delete="onDelete"

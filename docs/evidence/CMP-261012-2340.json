@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261012-2340",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 6929,
+    "sha": "71d7732fdfe8246974ba55445021b8b899f56974"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "バッチ・スケジューラ・リスナー・@Async・@BatchEndpoint の自己呼び出し44件（凍結台帳21件を含む）を、型付きシグネチャ・宣言上と実行時のTX・実害の判定とともに一覧化する",
+      "tests": [
+        {
+          "name": "44件の一覧（表A〜E・付録の型付きシグネチャ）",
+          "evidence": "docs/evidence/CMP-261012-2340.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "凍結台帳21件を TransactionalSelfInvocationGuardTest の実測と1対1で照合し、実行した SHA を記録する",
+      "tests": [
+        {
+          "name": "番人の実測（21件・15クラス）と凍結台帳の1対1の照合表",
+          "evidence": "docs/evidence/CMP-261012-2340.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "是正方針（別 Bean への切り出しを既定、TransactionTemplate も可、自己注入は新設しない）を規約に記録する",
+      "tests": [
+        {
+          "name": "30-arch-guard-tests.md への方針の追記",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/71d7732fdfe8246974ba55445021b8b899f56974/docs/conventions/backend/30-arch-guard-tests.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実害のある未担当分を新しい行として起票し、CMP-261227-0017 と CMP-261125-2351 の担当を更新する。2351 の監査完了はこの完了申告で確定する",
+      "tests": [
+        {
+          "name": "N1〜N8（CMP-261230-1442〜1449）の起票と 0017・2351 の更新",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6929/files"
+        },
+        {
+          "name": "2351 の備考に監査完了を追記",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6940/files"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "是正そのものは含めない（本番コード・テスト・凍結台帳を変えない）",
+      "tests": [
+        {
+          "name": "段1の差分が docs/ 配下だけであること",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6929/files"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 52729166809, "note": "PR #6929 head 71d7732f: Backend — CI (PR Check) success" },
+    { "runId": 52729166813, "note": "PR #6929 head 71d7732f: PR 軽量検査 success" },
+    { "runId": 52729166715, "note": "PR #6929 head 71d7732f: OpenAPI Drift Check success" },
+    { "runId": 52729166965, "note": "PR #6929 head 71d7732f: ER Diagram Drift Check success" },
+    { "runId": 52729166782, "note": "PR #6929 head 71d7732f: Task-List PR Gate (trigger) success" }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6929"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "調査の一覧・規約・台帳だけの変更で、本番コードと画面・API の挙動を変えない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "調査の一覧・規約・台帳だけの変更で、利用者の導線を変えない"
+    }
+  },
+  "regressions": []
+}

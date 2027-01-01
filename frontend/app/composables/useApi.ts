@@ -1,7 +1,19 @@
 import { ofetch } from 'ofetch'
+import { unprocessedRequestError } from '~/utils/loadError'
 import { getAuthSessionContext, type AuthSessionSnapshot } from '~/composables/authSessionContext'
 import { resolveApiBaseUrl } from '~/composables/useApiBaseUrl'
 import { resolveApiErrorMessage } from '~/utils/resolveApiErrorMessage'
+import { requestMaintenanceStatusRefresh } from '~/composables/useMaintenanceStatus'
+import {
+  currentMaintenancePage,
+  isAlwaysOpenRead,
+  MAINTENANCE_SSR_FAILED_KEY,
+  MAINTENANCE_SSR_SUCCEEDED_KEY,
+  notePageReadFailed,
+  notePageReadSucceeded,
+  type PageReadFailure,
+} from '~/composables/useMaintenancePageLoad'
+import { isMaintenanceErrorCode, SERVICE_READ_ONLY_CODE, SERVICE_UNDER_MAINTENANCE_CODE } from '~/utils/maintenance'
 import type { PaywallDetails } from '~/stores/usePaywallStore'
 
 /**
@@ -286,16 +298,65 @@ let _shownServerToast: Record<string, unknown> | null = null
 let _shownServerToastTotal = 0
 let _shownServerToastTimer: ReturnType<typeof setTimeout> | null = null
 
+/** F10.9 サポート閲覧の許可 ID を運ぶヘッダー名（BE: SupportAccessHeaders）。 */
+const SUPPORT_ACCESS_HEADER = 'X-Support-Access-Grant-Id'
+
+/** サポート閲覧のエラーコードと、利用者へ出す i18n キー。 */
+const SUPPORT_ACCESS_ERROR_MESSAGES: Record<string, string> = {
+  SUPPORT_ACCESS_002: 'supportAccess.error.notActive',
+  SUPPORT_ACCESS_003: 'supportAccess.error.readOnly',
+  SUPPORT_ACCESS_004: 'supportAccess.error.forbidden',
+  SUPPORT_ACCESS_012: 'supportAccess.error.legacyHeader',
+  SUPPORT_ACCESS_014: 'supportAccess.error.unavailable',
+}
+
+/**
+ * 許可ヘッダー付きの要求に対して「許可が無効」を意味するコード。002（期限切れ・取消・撤回・未開始など）と、
+ * 運営者に見えない許可の 001。受けたら手元の閲覧も終える（以後の要求は運営者本人として行う）。
+ */
+const SUPPORT_ACCESS_GRANT_INVALID_CODES: ReadonlySet<string> = new Set(['SUPPORT_ACCESS_001', 'SUPPORT_ACCESS_002'])
+
+function isSupportAccessExpired(expiresAt: string | null | undefined): boolean {
+  if (!expiresAt) return false
+  const time = Date.parse(expiresAt)
+  return Number.isFinite(time) && time <= Date.now()
+}
+
+/** grant ID を付けてよい宛先か。/system-admin と /auth/** は運営者本人として扱う。 */
+function supportAccessHeaderApplies(request: unknown): boolean {
+  const raw = typeof request === 'string' ? request : (request as { url?: string } | null | undefined)?.url ?? ''
+  const path = raw.replace(/^https?:\/\/[^/]+/i, '').split('?')[0] ?? ''
+  return !/^\/api\/v1\/(system-admin|auth)(\/|$)/.test(path)
+}
+
+// 閲覧のみの 503（ADMIN_010）のトーストは、何本失敗しても画面上で1枚にする
+const READ_ONLY_TOAST_LIFE_MS = 5000
+let _shownReadOnlyToast: Record<string, unknown> | null = null
+
 export function useApi() {
   const config = useRuntimeConfig()
   const authStore = useAuthStore()
   const proxyDeskStore = useProxyDeskStore()
   const guardianshipSwitchStore = useGuardianshipSwitchStore()
-  const adminImpersonationStore = useAdminImpersonationStore()
+  const supportAccessStore = useSupportAccessStore()
   const nuxtApp = useNuxtApp()
   const session = getAuthSessionContext(authStore)
   session.bindApp(nuxtApp)
   const errorReport = useErrorReport()
+  const isRead = (method: string | undefined) => (method ?? 'GET').toUpperCase() === 'GET'
+  // 画面の読み込みが失敗した。SSR の失敗はクライアントへ引き継ぐ（それより先に成功していれば数えない）。
+  const noteReadFailed = async (page: number | null | undefined, failure: PageReadFailure) => {
+    if (import.meta.server) {
+      await nuxtApp.runWithContext(() => {
+        if (!useState<boolean>(MAINTENANCE_SSR_SUCCEEDED_KEY, () => false).value) {
+          const mark = useState<PageReadFailure | null>(MAINTENANCE_SSR_FAILED_KEY, () => null)
+          if (mark.value !== 'stop') mark.value = failure
+        }
+      })
+    } else if (page !== undefined) {
+      notePageReadFailed(page, failure)
+    }
+  }
 
   // useI18n() は setup コンテキスト外（イベントハンドラや Pinia アクション）では
   // 呼べないため、useNuxtApp().$i18n 経由でアクセスする。
@@ -303,6 +364,23 @@ export function useApi() {
   // 名前付き補間つきの翻訳。$i18n は useI18n() と同じ Composer なので
   // t(key, named) 形（テンプレートで既に使われている形）がそのまま使える。
   const tn = (key: string, named: Record<string, unknown>) => nuxtApp.$i18n.t(key, named)
+
+  const handleSupportAccessError = (code: string, options: { method?: string; headers?: HeadersInit }) => {
+    const toast = nuxtApp.$toast as { add: (opts: Record<string, unknown>) => void } | undefined
+    const sentHeader = new Headers(options.headers).has(SUPPORT_ACCESS_HEADER)
+    const method = String(options.method ?? 'GET').toUpperCase()
+    const isRead = method === 'GET' || method === 'HEAD'
+    const grantInvalid = sentHeader && SUPPORT_ACCESS_GRANT_INVALID_CODES.has(code)
+    const key = grantInvalid ? 'supportAccess.error.notActive' : SUPPORT_ACCESS_ERROR_MESSAGES[code]
+    if (grantInvalid) {
+      // 許可が期限切れ・取消・撤回された（または見えない）。次のリクエストからも拒否されるので、手元の閲覧状態も終える。
+      // バナーがこれを受けて消え、閲覧のみの抑止を外し、運営画面へ全読み込みで戻る。
+      supportAccessStore.expireLocally()
+    }
+    if (code === 'SUPPORT_ACCESS_004' && isRead) return
+    if (!key || !toast) return
+    toast.add({ severity: 'warn', summary: t(key), life: 5000 })
+  }
 
   const api = ofetch.create({
     baseURL: resolveApiBaseUrl(config),
@@ -313,10 +391,30 @@ export function useApi() {
     retry: 1,
     retryStatusCodes: [401],
 
-    onRequest({ options }) {
-      const meta = options as typeof options & { _authSessionSnapshot?: AuthSessionSnapshot }
+    async onResponse({ request, options, response }) {
+      const meta = options as typeof options & { _maintenancePage?: number | null }
+      if (!response.ok || !isRead(options.method) || isAlwaysOpenRead(String(request))) return
+      if (import.meta.server) {
+        await nuxtApp.runWithContext(() => {
+          useState<boolean>(MAINTENANCE_SSR_SUCCEEDED_KEY, () => false).value = true
+        })
+      } else if (meta._maintenancePage !== undefined) {
+        notePageReadSucceeded(meta._maintenancePage)
+      }
+    },
+
+    async onRequestError({ options, error }) {
+      // 通信断も読み込みの失敗。呼び出し側の中断は数えない
+      if (!isRead(options.method) || error.name === 'AbortError') return
+      await noteReadFailed((options as typeof options & { _maintenancePage?: number | null })._maintenancePage, 'transient')
+    },
+
+    onRequest({ request, options }) {
+      const meta = options as typeof options & { _authSessionSnapshot?: AuthSessionSnapshot, _maintenancePage?: number | null }
+      // 再試行でも最初に始めた時点の扱いを保つ
+      if (meta._maintenancePage === undefined) meta._maintenancePage = currentMaintenancePage()
       meta._authSessionSnapshot ??= session.capture()
-      if (!session.current(meta._authSessionSnapshot) || options.signal?.aborted) throw new Error('AUTH_SESSION_CHANGED')
+      if (!session.current(meta._authSessionSnapshot) || options.signal?.aborted) throw unprocessedRequestError('AUTH_SESSION_CHANGED')
       // CMP-261113-1507: BE は未ログイン時に Accept-Language でエラー文言の言語を決める（ログイン済みは users.locale 優先）。
       // 送らないとブラウザ既定（SSR ではサーバー側の値）に倒れて画面とエラー文言の言語が食い違うため、
       // 現在の UI 言語を全リクエストに付ける。呼び出し側が明示した値は上書きしない。
@@ -354,12 +452,23 @@ export function useApi() {
         else if (guardianshipSwitchStore.isActingAs) {
           headers.set('X-Proxy-For-User-Id', String(guardianshipSwitchStore.activeChild!.childUserId))
         }
-        // 管理者変身モードが有効な場合: X-Admin-Impersonate-User-Id を付与（F10.1）
-        // BE の AdminImpersonationFilter が SecurityContext の principal を対象ユーザー ID に置き換える
-        else if (adminImpersonationStore.isImpersonating) {
-          headers.set('X-Admin-Impersonate-User-Id', String(adminImpersonationStore.targetUserId))
-        }
+        options.headers = headers
+      }
 
+      // F10.9 サポート閲覧中（本人承認制・閲覧のみ）: 運営者の本人 JWT に許可 ID を添える。
+      // 認証方式（Cookie / Bearer）を問わず付ける。代理入力・後見切替とは併用しない（BE は併用を 400 にする）。
+      // /system-admin と /auth/** は運営者本人として行う操作（開始・終了・トークン更新）なので付けない。
+      if (
+        authStore.isAuthenticated
+        && supportAccessStore.isActive
+        && !proxyDeskStore.isPinned
+        && !guardianshipSwitchStore.isActingAs
+        && supportAccessStore.grantId
+        && !isSupportAccessExpired(supportAccessStore.expiresAt)
+        && supportAccessHeaderApplies(request)
+      ) {
+        const headers = new Headers(options.headers)
+        headers.set(SUPPORT_ACCESS_HEADER, supportAccessStore.grantId)
         options.headers = headers
       }
     },
@@ -367,7 +476,11 @@ export function useApi() {
     async onResponseError({ options, request, response }) {
       const meta = options as typeof options & { _authSessionSnapshot?: AuthSessionSnapshot }
       const snapshot = meta._authSessionSnapshot
-      if (!snapshot || !session.current(snapshot) || options.signal?.aborted) throw new Error('AUTH_SESSION_CHANGED')
+      if (!snapshot || !session.current(snapshot) || options.signal?.aborted) {
+        // 4xx（408 を除く）の応答なら、サーバーは処理していない。5xx・408 は処理したかもしれない。
+        const rejected = response.status >= 400 && response.status < 500 && response.status !== 408
+        throw rejected ? unprocessedRequestError('AUTH_SESSION_CHANGED') : new Error('AUTH_SESSION_CHANGED')
+      }
       // 401: Refresh Token ローテーション
       // バックエンドは未認証リクエストに必ず 401 を返す（SecurityConfig.exceptionHandling 参照）。
       if (response.status === 401) {
@@ -378,7 +491,7 @@ export function useApi() {
 
         if (authStore.user) {
           const result = await performTokenRefresh(config, authStore)
-          if (!session.current(snapshot) || options.signal?.aborted || result === 'session_changed') throw new Error('AUTH_SESSION_CHANGED')
+          if (!session.current(snapshot) || options.signal?.aborted || result === 'session_changed') throw unprocessedRequestError('AUTH_SESSION_CHANGED')
           if (result === 'auth_failed') {
             // refresh_token が無効な本物の認証失敗。ログアウトして /login へ誘導する。
             // 先回りリフレッシュ経路（armProactiveRefresh の fire）と同じ single-flight ヘルパーを
@@ -418,6 +531,17 @@ export function useApi() {
       if (response.status === 403 && !authStore.user && typeof forbiddenBody?.error?.code !== 'string') {
         await navigateTo('/login')
         return
+      }
+
+      // F10.9 サポート閲覧の拒否応答（SUPPORT_ACCESS_001/002/003/004/012/014）。
+      // 画面ごとに分岐させず、ここで一度だけ利用者に伝える。
+      // 004（代理中は禁止の操作）の GET は書出し・認証・決済・招待など「見せない領域」への自然な到達で、
+      // 画面側が導線を出さない前提の正常系なので通知しない。書込（003）と禁止操作の書込（004）は通知する。
+      if (response.status >= 400) {
+        const supportCode = (response._data as { error?: { code?: unknown } } | undefined)?.error?.code
+        if (typeof supportCode === 'string' && supportCode.startsWith('SUPPORT_ACCESS_')) {
+          handleSupportAccessError(supportCode, options)
+        }
       }
 
       // 402: F20.1 課金・エンタイトルメント基盤の共通ペイウォール検知（設計書 04 §2）。
@@ -473,6 +597,39 @@ export function useApi() {
             life: 5000,
           })
         }
+      }
+
+      // 503 のメンテナンス（F10.1）: 不具合ではないので、汎用の 5xx トーストもエラー報告も出さず、
+      // ログアウトもさせない。閲覧のみ（ADMIN_010）は保存できなかった理由を知らせる。完全メンテナンスは案内画面が出る。
+      const stopped = response.status === 503
+        ? (response._data as { error?: { code?: unknown; message?: unknown } } | undefined)?.error
+        : undefined
+      // 読み込みの失敗（完全メンテナンス・サーバーの再起動中など）。閲覧のみの 503 は GET には返らない
+      if ([502, 503, 504].includes(response.status) && isRead(options.method) && stopped?.code !== SERVICE_READ_ONLY_CODE) {
+        await noteReadFailed(
+          (options as typeof options & { _maintenancePage?: number | null })._maintenancePage,
+          stopped?.code === SERVICE_UNDER_MAINTENANCE_CODE ? 'stop' : 'transient',
+        )
+      }
+      if (stopped && isMaintenanceErrorCode(stopped.code)) {
+        requestMaintenanceStatusRefresh(stopped.code === SERVICE_READ_ONLY_CODE ? 'READ_ONLY' : 'MAINTENANCE')
+        const meta = options as typeof options & { userInitiated?: boolean }
+        const toast = nuxtApp.$toast as
+          | { add: (opts: Record<string, unknown>) => void, remove: (opts: Record<string, unknown>) => void }
+          | undefined
+        if (toast && stopped.code === SERVICE_READ_ONLY_CODE && meta.userInitiated !== false) {
+          if (_shownReadOnlyToast) toast.remove(_shownReadOnlyToast)
+          _shownReadOnlyToast = {
+            severity: 'warn',
+            summary: t('maintenance_mode.toast.read_only'),
+            detail: typeof stopped.message === 'string' && stopped.message !== ''
+              ? stopped.message
+              : t('error.ADMIN_010'),
+            life: READ_ONLY_TOAST_LIFE_MS,
+          }
+          toast.add(_shownReadOnlyToast)
+        }
+        return
       }
 
       // 5xx: トースト集約 + エラー報告

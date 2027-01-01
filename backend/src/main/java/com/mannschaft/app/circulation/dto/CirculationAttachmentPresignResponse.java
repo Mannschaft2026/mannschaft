@@ -7,7 +7,8 @@ package com.mannschaft.app.circulation.dto;
  * 完了後に {@code fileKey} を {@code addAttachment} API に渡す。</p>
  *
  * @param uploadUrl       R2 Presigned PUT URL
- * @param fileKey         R2 オブジェクトキー（新統一パス命名規則: circulation/{scopeType}/{scopeId}/{documentId}/{uuid}）
+ * @param fileKey         アップロード先の一時キー（tmp/circulation/{scopeType}/{scopeId}/{documentId}/{uuid}）。
+ *                        登録（{@code addAttachment}）にそのまま渡す。登録後の添付の fileKey はこれと別の確定キー
  * @param expiresInSeconds URL 有効期限（秒）
  */
 public record CirculationAttachmentPresignResponse(

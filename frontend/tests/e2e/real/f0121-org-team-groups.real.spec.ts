@@ -337,15 +337,15 @@ test.describe('F01.2.1 チームグループの実機E2E', () => {
     expect(cross.body.error.code).toBe('ORG_064')
 
     // 他テナント管理者 YA のブラウザセッション: X の設定・管理 URL を直打ちしても入れない（画面と文言で確認）
-    const ya = await openAs(browser, w.YA, `/organizations/${w.X.slug}/settings/team-affiliation`)
+    const settingsApiPath = `/api/v1/organizations/${w.X.slug}/team-affiliation-settings`
+    const ya = await openAs(browser, w.YA, `/organizations/${w.X.slug}/settings/team-affiliation`, undefined, [settingsApiPath])
     try {
-      // 加盟の設定: 組織トップ（ダッシュボード）へ戻され、設定フォームは出ず、非メンバー向けの案内文が出る
-      await expect(ya.page).toHaveURL(new RegExp(`/organizations/${w.X.slug}$`), { timeout: 30_000 })
+      // 加盟の設定（CMP-261020-1558 AC-7）: URL はそのままで本文が「見つかりません」、設定 GET 0 回・トーストなし
+      await expect(ya.page.getByTestId('scope-not-found')).toBeVisible({ timeout: 30_000 })
+      await expect(ya.page).toHaveURL(new RegExp(`/organizations/${w.X.slug}/settings/team-affiliation$`))
       await expect(ya.page.getByTestId('team-affiliation-settings-form')).toHaveCount(0)
-      await expect(ya.page.getByRole('heading', { name: w.X.name, level: 1 })).toBeVisible({ timeout: 30_000 })
-      await expect(
-        ya.page.getByText('あなたはこの組織のメンバーではないため、一部のウィジェットは非表示になっています'),
-      ).toBeVisible({ timeout: 30_000 })
+      await expect(ya.page.locator('.p-toast-message'), 'YA: トーストなし').toHaveCount(0)
+      expect(ya.watched, 'YA: 設定 GET は 0 回').toHaveLength(0)
       await expect(ya.page.getByTestId('scope-lens-admin')).toHaveCount(0)
       // 管理 view（グループ・申請・招待・制限）: view が外れ、切替・グループ管理・割当 UI が出ない
       for (const view of ['groups', 'applications', 'invites', 'restrictions']) {

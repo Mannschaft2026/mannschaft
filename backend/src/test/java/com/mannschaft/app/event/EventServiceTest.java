@@ -16,6 +16,7 @@ import com.mannschaft.app.event.dto.EventStatsResponse;
 import com.mannschaft.app.event.entity.EventAttendanceMode;
 import com.mannschaft.app.event.entity.EventEntity;
 import com.mannschaft.app.event.entity.EventVisibility;
+import com.mannschaft.app.event.event.EventPublishedReliableEvent;
 import com.mannschaft.app.event.repository.EventCheckinRepository;
 import com.mannschaft.app.event.repository.EventRegistrationRepository;
 import com.mannschaft.app.event.repository.EventRepository;
@@ -470,6 +471,7 @@ class EventServiceTest {
         void イベント公開_DRAFT_正常公開() {
             // Given
             EventEntity entity = createDraftEvent();
+            ReflectionTestUtils.setField(entity, "id", EVENT_ID);
             EventDetailResponse response = createEventDetailResponse();
 
             given(eventRepository.findById(EVENT_ID)).willReturn(Optional.of(entity));
@@ -482,6 +484,7 @@ class EventServiceTest {
             // Then
             assertThat(result).isNotNull();
             verify(eventRepository).save(any(EventEntity.class));
+            verify(domainEventPublisher).publish(any(EventPublishedReliableEvent.class));
         }
 
         @Test

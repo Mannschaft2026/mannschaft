@@ -712,12 +712,16 @@ public class OrganizationController {
         boolean canCreateVoteSession = accessControlService.hasAdminOrPermissionInScope(
                 userId, id, SCOPE_TYPE, "MANAGE_VOTES");
         boolean scopeAdminOrDeputy = accessControlService.isAdminOrAbove(userId, id, SCOPE_TYPE);
+        // CMP-261020-1531: クイック確認の管理可否は送信・宛先プレビューの門と同じ判定
+        boolean canManageConfirmable = accessControlService.hasAdminOrPermissionInScope(
+                userId, id, SCOPE_TYPE, "SEND_NOTIFICATION");
         return ResponseEntity.ok(ApiResponse.of(
                 new EffectivePermissionsResponse(roleName, permissions, scopeAdmin, canGrantAdminOnly,
                         // 予約はチームの機能なので、組織では予約管理の可否を常に false で返す（CMP-261225-0240）
                         canCreateVoteSession, scopeAdminOrDeputy, false,
                         // CMP-261217-1436: 募集管理の可否は門と同じ判定（ADMIN か MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN、かつ在籍中）
-                        recruitmentManageAccessGate.canManage(userId, RecruitmentScopeType.ORGANIZATION, id))));
+                        recruitmentManageAccessGate.canManage(userId, RecruitmentScopeType.ORGANIZATION, id),
+                        canManageConfirmable)));
     }
 
     /**

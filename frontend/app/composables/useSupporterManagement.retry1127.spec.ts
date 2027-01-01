@@ -44,6 +44,7 @@ vi.stubGlobal('useOrganizationApi', api)
 vi.stubGlobal('useScopeNotFound', () => ({ markIfDenied: (e: unknown) => mocks.markIfDenied(e) }))
 vi.stubGlobal('useNotification', () => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }))
 vi.stubGlobal('useErrorHandler', () => ({ handleApiError: mocks.handleApiError }))
+vi.mock('vue-i18n', async importOriginal => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (k: string) => k }) }))
 vi.stubGlobal('useI18n', () => ({ t: (k: string) => k }))
 vi.stubGlobal('ref', ref)
 vi.stubGlobal('computed', computed)
@@ -306,14 +307,14 @@ describe('パネル', () => {
     const w = mountPanel()
     await flushPromises()
     expect(w.find('[data-testid="supporter-applications-error"]').exists()).toBe(true)
-    expect(w.text()).not.toContain('承認待ちの申請はありません')
+    expect(w.text()).not.toContain('scope_detail.supporters.pending_empty')
 
     mocks.getApps.mockResolvedValueOnce(page([], 0, 0))
     await w.find('[data-testid="supporter-applications-retry"]').trigger('click')
     await flushPromises()
     expect(w.find('[data-testid="supporter-applications-error"]').exists()).toBe(false)
     // 正常な 0 件は従来どおり案内を出す
-    expect(w.text()).toContain('承認待ちの申請はありません')
+    expect(w.text()).toContain('scope_detail.supporters.pending_empty')
   })
 
   it('自動承認 ON で初回の取得が失敗しても、エラーと再試行は残る。再試行で PENDING が取れれば一覧が出る', async () => {
@@ -322,7 +323,7 @@ describe('パネル', () => {
     const w = mountPanel()
     await flushPromises()
     expect(w.find('[data-testid="supporter-applications-error"]').exists()).toBe(true)
-    expect(w.text()).not.toContain('承認待ちの申請はありません')
+    expect(w.text()).not.toContain('scope_detail.supporters.pending_empty')
 
     mocks.getApps.mockResolvedValueOnce(page([7], 0, 1))
     await w.find('[data-testid="supporter-applications-retry"]').trigger('click')

@@ -68,6 +68,27 @@ public enum NotificationType {
      * 同じテンプレについて直るまで 1 回だけ送る（最大 1 回）。枠は担当なしで作られ、予約受付は止まらないため HIGH にしない。
      */
     RESERVATION_TEMPLATE_STAFF_UNASSIGNABLE(NotificationPriority.NORMAL, "RESERVATION"),
+    /** F09.9: 送信 Webhook の宛先が、最終失敗の連続で自動停止したことの ADMIN 向け通知。 */
+    WEBHOOK_ENDPOINT_DISABLED(NotificationPriority.HIGH, "WEBHOOK_ENDPOINT"),
+    /** F07.6: インシデントの報告（管理者向け。緊急度 CRITICAL の報告は URGENT で送る。以下 INCIDENT_* は CMP-261230-0855）。 */
+    INCIDENT_REPORTED(NotificationPriority.NORMAL, "INCIDENT"),
+    /** F07.6: インシデントの割当（割り当てられた担当者向け）。 */
+    INCIDENT_ASSIGNED(NotificationPriority.NORMAL, "INCIDENT"),
+    /** F07.6: インシデントの受付（報告者向け）。 */
+    INCIDENT_ACKNOWLEDGED(NotificationPriority.NORMAL, "INCIDENT"),
+    /** F07.6: インシデントの解決（報告者向け。確認を依頼する）。 */
+    INCIDENT_RESOLVED(NotificationPriority.NORMAL, "INCIDENT"),
+    /** F07.6: インシデントの再オープン（担当者と管理者向け。理由つき）。 */
+    INCIDENT_REOPENED(NotificationPriority.HIGH, "INCIDENT"),
+    /** F07.6: 報告者の確認後のクローズ（報告者向け）。 */
+    INCIDENT_CLOSED(NotificationPriority.LOW, "INCIDENT"),
+    /** F07.6: 報告者の確認を待たないクローズ（報告者と担当者向け）。 */
+    INCIDENT_FORCE_CLOSED(NotificationPriority.HIGH, "INCIDENT"),
+    /**
+     * F07.6: SLA 超過（管理者と担当者向け）。送るときは URGENT だが、ここを URGENT にすると {@link #isLocked()} になり
+     * 利用者が受信を切れなくなるため、HIGH に置く。
+     */
+    INCIDENT_SLA_BREACHED(NotificationPriority.HIGH, "INCIDENT"),
     INQUIRY_RECEIVED(NotificationPriority.HIGH, "CHAT_MESSAGE"),
     /** 日次ダイジェスト。opt-in 方式のため既定 OFF。 */
     DAILY_DIGEST(NotificationPriority.LOW, "SYSTEM", false),
@@ -133,7 +154,9 @@ public enum NotificationType {
             RESERVATION_PENDING_EXPIRED, RESERVATION_TEMPLATE_STAFF_UNASSIGNABLE,
             BETA_PERK_GRANTED, BETA_PERK_REVOKED, BETA_PERK_EXTENDED, BETA_PERK_REVIEW_FLAGGED,
             RECRUITMENT_PENALTY_LIFTED, RECRUITMENT_WAIVER_RESULT, RECRUITMENT_WAIVER_REPEAT_ALERT,
-            RECRUITMENT_PENALTY_APPLIED);
+            RECRUITMENT_PENALTY_APPLIED, WEBHOOK_ENDPOINT_DISABLED,
+            INCIDENT_REPORTED, INCIDENT_ASSIGNED, INCIDENT_ACKNOWLEDGED, INCIDENT_RESOLVED, INCIDENT_REOPENED,
+            INCIDENT_CLOSED, INCIDENT_FORCE_CLOSED, INCIDENT_SLA_BREACHED);
 
     private final NotificationPriority priority;
     private final String sourceType;
@@ -171,7 +194,7 @@ public enum NotificationType {
     }
 
     /**
-     * 範囲外の機能（予約・ベータ特典・募集）に属する種別か（陣 A4-7 T2。先行リリース 戦役 CMP-261201-2347）。
+     * 範囲外の機能（予約・ベータ特典・募集・送信 Webhook・インシデント）に属する種別か（陣 A4-7 T2。先行リリース 戦役 CMP-261201-2347）。
      *
      * <p>範囲外が閉じている間は、通知種別設定の一覧から外し、更新も拒否する（配信と保存値は変えない）。
      * 種別を足すときは、{@code NotificationTypeExtendedScopeTest} でも範囲内・範囲外のどちらかに分類する。</p>

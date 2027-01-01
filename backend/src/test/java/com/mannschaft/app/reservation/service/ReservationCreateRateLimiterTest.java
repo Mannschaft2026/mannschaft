@@ -139,7 +139,8 @@ class ReservationCreateRateLimiterTest {
         ObjectProvider<StringRedisTemplate> emptyRedis = emptyProvider();
         ObjectProvider<MeterRegistry> emptyMeter = emptyProvider();
         ReservationCreateRateLimiter limiter =
-                new ReservationCreateRateLimiter(new ValkeyRateLimiter(emptyRedis, emptyMeter));
+                new ReservationCreateRateLimiter(new ValkeyRateLimiter(emptyRedis, emptyMeter,
+                        new org.springframework.beans.factory.support.StaticListableBeanFactory().getBeanProvider(com.mannschaft.app.common.ratelimit.RateLimitSubjectOverride.class)));
 
         // 上限（5 回）を超える回数を叩いても、可用性優先で 1 度も 429 にしない。
         assertThatCode(() -> {

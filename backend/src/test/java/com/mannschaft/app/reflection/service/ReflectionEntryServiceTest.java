@@ -24,6 +24,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.lang.reflect.Field;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -68,7 +69,15 @@ class ReflectionEntryServiceTest {
 
     private static final Long USER_ID = 100L;
     private static final UUID THEME_ID = UUID.randomUUID();
-    private static final LocalDate TODAY = LocalDate.now();
+    /** 本体と同じ基準（利用者のタイムゾーン）で「今日」を数えるための利用者 TZ。下のモックもこれを返す。 */
+    private static final ZoneId USER_ZONE = ZoneId.of("Asia/Tokyo");
+
+    /**
+     * 利用者 TZ での今日。JVM 既定の TZ（CI の非 JST ジョブは UTC 等）で数えると本体と日付がずれる。
+     * また static にするとクラス読み込み時に固定され、日本時間 0:00 をまたいで実行されたとき本体の今日と
+     * 1 日ずれる（2026-12-27 15:00 UTC の merge queue で実際に落ちた）ため、テストごとに数え直す。
+     */
+    private final LocalDate today = LocalDate.now(USER_ZONE);
 
     private static void setId(Object entity, UUID id) {
         try {
@@ -105,7 +114,7 @@ class ReflectionEntryServiceTest {
         service = new ReflectionEntryService(entryRepository, reminderService, contentSanitizer,
                 responseMapper, maskEvaluator, userTimezoneCache, blogPostService,
                 new ReflectionAccessGuard(themeRepository, entryRepository));
-        lenient().when(userTimezoneCache.getTimezone(USER_ID)).thenReturn("Asia/Tokyo");
+        lenient().when(userTimezoneCache.getTimezone(USER_ID)).thenReturn(USER_ZONE.getId());
         lenient().when(contentSanitizer.sanitizeAndSerialize(any()))
                 .thenReturn("{\"main_theme\":\"二次関数\"}");
         lenient().when(maskEvaluator.parseIntervals(any())).thenReturn(List.of(1, 3, 7, 14));
@@ -118,7 +127,7 @@ class ReflectionEntryServiceTest {
     void upsert_themeNotOwned_throwsNotFound() {
         given(themeRepository.findByIdAndUserId(THEME_ID, USER_ID)).willReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.upsertEntry(USER_ID, request(TODAY, null)))
+        assertThatThrownBy(() -> service.upsertEntry(USER_ID, request(today, null)))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ReflectionErrorCode.REFLECTION_NOT_FOUND);
@@ -129,7 +138,7 @@ class ReflectionEntryServiceTest {
     void upsert_targetDateTooFuture_throws() {
         given(themeRepository.findByIdAndUserId(THEME_ID, USER_ID)).willReturn(Optional.of(ownedTheme()));
 
-        assertThatThrownBy(() -> service.upsertEntry(USER_ID, request(TODAY.plusDays(31), null)))
+        assertThatThrownBy(() -> service.upsertEntry(USER_ID, request(today.plusDays(31), null)))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ReflectionErrorCode.REFLECTION_TARGET_DATE_OUT_OF_RANGE);
@@ -140,7 +149,7 @@ class ReflectionEntryServiceTest {
     void upsert_targetDateTooPast_throws() {
         given(themeRepository.findByIdAndUserId(THEME_ID, USER_ID)).willReturn(Optional.of(ownedTheme()));
 
-        assertThatThrownBy(() -> service.upsertEntry(USER_ID, request(TODAY.minusDays(366), null)))
+        assertThatThrownBy(() -> service.upsertEntry(USER_ID, request(today.minusDays(366), null)))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ReflectionErrorCode.REFLECTION_TARGET_DATE_OUT_OF_RANGE);
@@ -150,7 +159,7 @@ class ReflectionEntryServiceTest {
     @DisplayName("AC-4/AC-9: 新規 upsert は保存＋SPACED 生成")
     void upsert_new_savesAndGeneratesReminders() {
         given(themeRepository.findByIdAndUserId(THEME_ID, USER_ID)).willReturn(Optional.of(ownedTheme()));
-        given(entryRepository.findIncludingDeletedByThemeIdAndTargetDate(THEME_ID, TODAY))
+        given(entryRepository.findIncludingDeletedByThemeIdAndTargetDate(THEME_ID, today))
                 .willReturn(Optional.empty());
         given(reminderService.countPendingReminders(USER_ID)).willReturn(0L);
         given(entryRepository.save(any())).willAnswer(inv -> {
@@ -159,7 +168,7 @@ class ReflectionEntryServiceTest {
             return e;
         });
 
-        service.upsertEntry(USER_ID, request(TODAY, null));
+        service.upsertEntry(USER_ID, request(today, null));
 
         verify(entryRepository).save(any(ReflectionEntryEntity.class));
         verify(reminderService).generateSpacedReminders(any(), any());
@@ -169,12 +178,12 @@ class ReflectionEntryServiceTest {
     @DisplayName("§2.5.1(a): 新規保存で PENDING 総数が上限超になるなら 400（REMINDER_LIMIT_EXCEEDED）")
     void upsert_pendingLimitExceeded_throws() {
         given(themeRepository.findByIdAndUserId(THEME_ID, USER_ID)).willReturn(Optional.of(ownedTheme()));
-        given(entryRepository.findIncludingDeletedByThemeIdAndTargetDate(THEME_ID, TODAY))
+        given(entryRepository.findIncludingDeletedByThemeIdAndTargetDate(THEME_ID, today))
                 .willReturn(Optional.empty());
         // 既存 PENDING 999 + 追加 4 → 1003 > 1000
         given(reminderService.countPendingReminders(USER_ID)).willReturn(999L);
 
-        assertThatThrownBy(() -> service.upsertEntry(USER_ID, request(TODAY, null)))
+        assertThatThrownBy(() -> service.upsertEntry(USER_ID, request(today, null)))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ReflectionErrorCode.REFLECTION_REMINDER_LIMIT_EXCEEDED);
@@ -186,11 +195,11 @@ class ReflectionEntryServiceTest {
     @DisplayName("AC-18: 既存更新で expectedVersion 不一致なら 409（VERSION_CONFLICT）")
     void upsert_versionMismatch_throwsConflict() {
         given(themeRepository.findByIdAndUserId(THEME_ID, USER_ID)).willReturn(Optional.of(ownedTheme()));
-        ReflectionEntryEntity existing = entry(TODAY, 3L);
-        given(entryRepository.findIncludingDeletedByThemeIdAndTargetDate(THEME_ID, TODAY))
+        ReflectionEntryEntity existing = entry(today, 3L);
+        given(entryRepository.findIncludingDeletedByThemeIdAndTargetDate(THEME_ID, today))
                 .willReturn(Optional.of(existing));
 
-        assertThatThrownBy(() -> service.upsertEntry(USER_ID, request(TODAY, 2L)))
+        assertThatThrownBy(() -> service.upsertEntry(USER_ID, request(today, 2L)))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ReflectionErrorCode.REFLECTION_VERSION_CONFLICT);
@@ -200,11 +209,11 @@ class ReflectionEntryServiceTest {
     @DisplayName("AC-18: 既存更新で expectedVersion 未指定なら 409（VERSION_CONFLICT）")
     void upsert_versionNull_throwsConflict() {
         given(themeRepository.findByIdAndUserId(THEME_ID, USER_ID)).willReturn(Optional.of(ownedTheme()));
-        ReflectionEntryEntity existing = entry(TODAY, 0L);
-        given(entryRepository.findIncludingDeletedByThemeIdAndTargetDate(THEME_ID, TODAY))
+        ReflectionEntryEntity existing = entry(today, 0L);
+        given(entryRepository.findIncludingDeletedByThemeIdAndTargetDate(THEME_ID, today))
                 .willReturn(Optional.of(existing));
 
-        assertThatThrownBy(() -> service.upsertEntry(USER_ID, request(TODAY, null)))
+        assertThatThrownBy(() -> service.upsertEntry(USER_ID, request(today, null)))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
                 .isEqualTo(ReflectionErrorCode.REFLECTION_VERSION_CONFLICT);
@@ -216,11 +225,11 @@ class ReflectionEntryServiceTest {
         ReflectionThemeEntity theme = ownedTheme();
         given(themeRepository.findByIdAndUserId(THEME_ID, USER_ID)).willReturn(Optional.of(theme));
         // 過去日エントリ（当日でない）→ version 一致だがマスク中
-        LocalDate past = TODAY.minusDays(10);
+        LocalDate past = today.minusDays(10);
         ReflectionEntryEntity existing = entry(past, 0L);
         given(entryRepository.findIncludingDeletedByThemeIdAndTargetDate(THEME_ID, past))
                 .willReturn(Optional.of(existing));
-        given(maskEvaluator.isMasked(existing, theme, TODAY)).willReturn(true);
+        given(maskEvaluator.isMasked(existing, theme, today)).willReturn(true);
 
         assertThatThrownBy(() -> service.upsertEntry(USER_ID, request(past, 0L)))
                 .isInstanceOf(BusinessException.class)
@@ -235,13 +244,13 @@ class ReflectionEntryServiceTest {
     void upsert_sameDayActive_updates() {
         ReflectionThemeEntity theme = ownedTheme();
         given(themeRepository.findByIdAndUserId(THEME_ID, USER_ID)).willReturn(Optional.of(theme));
-        ReflectionEntryEntity existing = entry(TODAY, 0L);
-        given(entryRepository.findIncludingDeletedByThemeIdAndTargetDate(THEME_ID, TODAY))
+        ReflectionEntryEntity existing = entry(today, 0L);
+        given(entryRepository.findIncludingDeletedByThemeIdAndTargetDate(THEME_ID, today))
                 .willReturn(Optional.of(existing));
-        given(maskEvaluator.isMasked(existing, theme, TODAY)).willReturn(false);
+        given(maskEvaluator.isMasked(existing, theme, today)).willReturn(false);
         given(entryRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
-        service.upsertEntry(USER_ID, request(TODAY, 0L));
+        service.upsertEntry(USER_ID, request(today, 0L));
 
         verify(entryRepository).save(existing);
         // target_date 不変ゆえ SPACED 再生成しない。
@@ -253,14 +262,14 @@ class ReflectionEntryServiceTest {
     void upsert_restoreDeleted_regenerates() {
         ReflectionThemeEntity theme = ownedTheme();
         given(themeRepository.findByIdAndUserId(THEME_ID, USER_ID)).willReturn(Optional.of(theme));
-        ReflectionEntryEntity deleted = entry(TODAY, 0L);
+        ReflectionEntryEntity deleted = entry(today, 0L);
         deleted.softDelete();
-        given(entryRepository.findIncludingDeletedByThemeIdAndTargetDate(THEME_ID, TODAY))
+        given(entryRepository.findIncludingDeletedByThemeIdAndTargetDate(THEME_ID, today))
                 .willReturn(Optional.of(deleted));
         given(reminderService.countPendingReminders(USER_ID)).willReturn(0L);
         given(entryRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
-        service.upsertEntry(USER_ID, request(TODAY, null));
+        service.upsertEntry(USER_ID, request(today, null));
 
         verify(reminderService).cancelPendingForEntry(deleted.getId());
         verify(reminderService).generateSpacedReminders(any(), any());
@@ -270,7 +279,7 @@ class ReflectionEntryServiceTest {
     @Test
     @DisplayName("AC-9: deleteEntry は論理削除＋関連 PENDING リマインダ CANCEL")
     void deleteEntry_softDeleteAndCancel() {
-        ReflectionEntryEntity e = entry(TODAY, 0L);
+        ReflectionEntryEntity e = entry(today, 0L);
         given(entryRepository.findByIdAndUserId(e.getId(), USER_ID)).willReturn(Optional.of(e));
 
         service.deleteEntry(USER_ID, e.getId());
@@ -284,7 +293,7 @@ class ReflectionEntryServiceTest {
     @Test
     @DisplayName("AC-20: exportToBlog は visibility=PRIVATE 明示で createPost を呼び、exported_blog_post_id を非NULL化（元エントリ残存）")
     void exportToBlog_callsCreatePostWithPrivateAndMarksExported() {
-        ReflectionEntryEntity e = entry(TODAY.minusDays(1), 0L);
+        ReflectionEntryEntity e = entry(today.minusDays(1), 0L);
         ReflectionThemeEntity theme = ownedTheme();
         given(entryRepository.findByIdAndUserId(e.getId(), USER_ID)).willReturn(Optional.of(e));
         given(themeRepository.findByIdAndUserId(THEME_ID, USER_ID)).willReturn(Optional.of(theme));
@@ -309,7 +318,7 @@ class ReflectionEntryServiceTest {
     @Test
     @DisplayName("AC-20: 既に輸出済み（exported_blog_post_id 非NULL）のエントリの再輸出は 409（ALREADY_EXPORTED）")
     void exportToBlog_alreadyExported_throwsConflict() {
-        ReflectionEntryEntity e = entry(TODAY.minusDays(1), 0L);
+        ReflectionEntryEntity e = entry(today.minusDays(1), 0L);
         e.markExported(999L);
         given(entryRepository.findByIdAndUserId(e.getId(), USER_ID)).willReturn(Optional.of(e));
 

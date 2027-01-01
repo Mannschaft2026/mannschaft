@@ -216,7 +216,7 @@ public class NotificationFanoutWorker {
             // F01.2.1 §6.7: 加盟通知は受信者側のスコープで本人フォルダから検索できるよう保存する。
             // custom sink の契約には介入せず、既定経路でジョブ1件につき1回だけ解決する。
             NotificationScopeType scopeType = switch (job.getScopeType()) {
-                case "TEAM_AFFILIATION_OPS" -> NotificationScopeType.TEAM;
+                case "TEAM_AFFILIATION_OPS", "TEAM_ADMINS" -> NotificationScopeType.TEAM;
                 case "ORGANIZATION_ADMINS", ShiftBudgetHourlyRateMissingNoticeApi.RECIPIENT_SCOPE ->
                         NotificationScopeType.ORGANIZATION;
                 default -> NotificationScopeType.SYSTEM;

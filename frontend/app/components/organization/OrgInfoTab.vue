@@ -227,25 +227,25 @@ const showBasicInfoEdit = ref(false)
   <div class="mt-4 grid grid-cols-1 gap-6 md:grid-cols-2">
     <div class="space-y-4">
       <div>
-        <label class="text-sm font-medium text-gray-500">組織名</label>
+        <label class="text-sm font-medium text-gray-500">{{ t('organization.basicInfoEdit.name') }}</label>
         <p class="mt-1">
           {{ org.basicInfo?.name }}
         </p>
       </div>
       <div v-if="org.basicInfo?.nameKana">
-        <label class="text-sm font-medium text-gray-500">組織名（カナ）</label>
+        <label class="text-sm font-medium text-gray-500">{{ t('organization.basicInfoEdit.nameKana') }}</label>
         <p class="mt-1">
           {{ org.basicInfo?.nameKana }}
         </p>
       </div>
       <div v-if="org.basicInfo?.nickname1">
-        <label class="text-sm font-medium text-gray-500">ニックネーム1</label>
+        <label class="text-sm font-medium text-gray-500">{{ t('organization.basicInfoEdit.nickname1') }}</label>
         <p class="mt-1">
           {{ org.basicInfo?.nickname1 }}
         </p>
       </div>
       <div v-if="org.basicInfo?.nickname2">
-        <label class="text-sm font-medium text-gray-500">ニックネーム2</label>
+        <label class="text-sm font-medium text-gray-500">{{ t('organization.basicInfoEdit.nickname2') }}</label>
         <p class="mt-1">
           {{ org.basicInfo?.nickname2 }}
         </p>
@@ -279,9 +279,9 @@ const showBasicInfoEdit = ref(false)
         </ul>
       </div>
       <div>
-        <label class="text-sm font-medium text-gray-500">所在地</label>
+        <label class="text-sm font-medium text-gray-500">{{ t('teamDetail.location') }}</label>
         <p class="mt-1">
-          {{ [org.location?.prefecture, org.location?.city].filter(Boolean).join(' ') || '未設定' }}
+          {{ [org.location?.prefecture, org.location?.city].filter(Boolean).join(' ') || t('teamDetail.unset') }}
         </p>
       </div>
       <div>
@@ -319,7 +319,7 @@ const showBasicInfoEdit = ref(false)
         />
       </div>
       <div>
-        <label class="text-sm font-medium text-gray-500">メンバー数</label>
+        <label class="text-sm font-medium text-gray-500">{{ t('teamDetail.memberCount') }}</label>
         <p class="mt-1" data-testid="org-member-count">
           {{ t('scope_settings.memberCount', { count: org.metadata?.memberCount ?? 0 }, org.metadata?.memberCount ?? 0) }}
         </p>
@@ -366,7 +366,7 @@ const showBasicInfoEdit = ref(false)
         />
       </div>
       <div v-if="org.description">
-        <label class="text-sm font-medium text-gray-500">説明</label>
+        <label class="text-sm font-medium text-gray-500">{{ t('teamDetail.description') }}</label>
         <p class="mt-1 whitespace-pre-wrap">
           {{ org.description }}
         </p>

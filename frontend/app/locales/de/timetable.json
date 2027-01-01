@@ -174,7 +174,9 @@
       "weekly_back_to_list": "Zurück zur Liste",
       "weekly_no_slots": "Keine Stunden diese Woche",
       "weekly_period_label": "{label} ({start} – {end})",
-      "private_notice": "Persönliche Notizen, Anhänge und Teamverknüpfungen werden nicht geteilt"
-    }
+      "private_notice": "Persönliche Notizen, Anhänge und Teamverknüpfungen werden nicht geteilt",
+      "weekly_credits": "{count} Kreditpunkt | {count} Kreditpunkte"
+    },
+    "periods_default_label": "{n}. Stunde"
   }
 }

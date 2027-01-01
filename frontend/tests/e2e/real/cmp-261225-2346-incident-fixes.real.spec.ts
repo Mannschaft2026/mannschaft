@@ -3,7 +3,8 @@
  *
  * API モックなし（絞り込みの追い越しだけは、page.route で実 BE への要求を遅らせる）。実 BE・実 FE・実 MySQL・実ブラウザで次を確かめる。対象の操作は画面から行う。
  *   - チームと組織の一般メンバーが画面から報告でき、「報告済み」と表示され、「報告済み」の絞り込みで出る。カテゴリ管理は出ない
- *   - チームと組織の管理者が候補から名前（姓 名）で担当者を割り当て、再読込後も残る。7つの状態のどれにも変えられる
+ *   - チームと組織の管理者が候補から名前（姓 名）で担当者を割り当て、再読込後も残る。状態は、管理者に許された遷移だけを
+ *     選べ、報告済みからクローズまで進められる（報告者だけの確認・再オープンは incident-lifecycle.real.spec.ts で確かめる）
  *   - インシデントとカテゴリの削除は、確認ダイアログでキャンセルすると消えず、承諾すると消える
  *   - 他テナント・SYSTEM_ADMIN・未ログインは URL を直打ちしても情報を得られない（一覧 403・詳細 404）
  *   - チームと組織の SUPPORTER には報告もカテゴリ管理も出ない
@@ -50,7 +51,13 @@ const SUPPORTER = 'e2e-supporter@test.mannschaft.local'
 const SYSTEM_ADMIN = 'e2e-operator@test.mannschaft.local'
 /** 長い件名の先頭にも使うので、折り返せる記号を含めない。 */
 const RUN_TAG = `CMP2346x${Date.now()}x${Math.random().toString(36).slice(2, 8)}`
-const STATUSES = ['報告済み', '受付済み', '対応中', '解決済み', '確認済み', '再オープン', 'クローズ']
+/** 報告者でない管理者が進める状態と、そのとき選べる遷移先。 */
+const ADMIN_STEPS = [
+  { options: ['受付済み', 'クローズ'], next: '受付済み' },
+  { options: ['対応中', 'クローズ'], next: '対応中' },
+  { options: ['解決済み', 'クローズ'], next: '解決済み' },
+  { options: ['クローズ'], next: 'クローズ' },
+]
 const LIST_FAILED = 'インシデント一覧を表示できませんでした'
 const NOT_VISIBLE = '見つからないか閲覧権限がありません'
 
@@ -225,16 +232,17 @@ async function operateDetail(page: Page, title: string, assigneeName: string): P
   await waitForHydration(page)
   await expect(assignees).toContainText(assigneeName, { timeout: 60_000 })
 
-  // 今の状態は「報告済み」なので、最後に「報告済み」へ戻して7つすべてを選ぶ
-  for (const status of [...STATUSES.slice(1), STATUSES[0]!]) {
+  await expect(page.getByTestId('incident-status')).toHaveText('報告済み')
+  for (const { options, next } of ADMIN_STEPS) {
     await button(page, 'ステータス変更').click()
     await dialog.locator('.p-select').click()
-    await expect(page.getByRole('option')).toHaveText(STATUSES)
-    await page.getByRole('option', { name: status, exact: true }).click()
+    await expect(page.getByRole('option')).toHaveText(options)
+    await page.getByRole('option', { name: next, exact: true }).click()
     await button(dialog, '変更').click()
     await expect(dialog).toHaveCount(0)
-    await expect(page.getByRole('main').last().getByText(status, { exact: true })).toBeVisible()
+    await expect(page.getByTestId('incident-status')).toHaveText(next)
   }
+  await expect(button(page, 'ステータス変更')).toHaveCount(0)
 
   await button(page, '削除').click()
   await button(confirm, 'キャンセル').click()
@@ -346,7 +354,12 @@ test('CMP-261225-2346: 報告・担当者の割当・削除の確認と、ロー
       { session: member, target: orgTarget, roleKind: 'MEMBER' },
     ] as const) {
       const kind = target.type === 'TEAM' ? 'teams' : 'organizations'
-      expect((await scopes(api, session.token, kind)).some((s) => s.id === target.scope.id), `${roleKind} は事前に${target.type}へ未所属`).toBe(false)
+      const existing = (await scopes(api, session.token, kind)).find((s) => s.id === target.scope.id)
+      if (existing) {
+        // 見本データで既に同じ役割の在籍がある（SUPPORTER のチーム）。足さず、後始末でも消さない
+        expect(existing.role, `${target.type} の既存の在籍`).toBe(roleKind)
+        continue
+      }
       const row: Membership = { userId: session.userId, scopeType: target.type, scopeId: target.scope.id, roleKind }
       mysql(`INSERT INTO memberships (user_id,scope_type,scope_id,role_kind,joined_at,created_at,updated_at)
         VALUES (${row.userId},'${row.scopeType}',${row.scopeId},'${row.roleKind}',UTC_TIMESTAMP(),UTC_TIMESTAMP(),UTC_TIMESTAMP())`)

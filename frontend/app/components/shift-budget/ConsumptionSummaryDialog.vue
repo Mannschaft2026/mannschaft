@@ -241,6 +241,14 @@ onBeforeUnmount(() => { generation++ })
       </Tabs>
     </template>
     <template #footer>
+      <GuardedLink
+        v-if="allocation"
+        :to="`/admin/shift-budget/close-corrections?allocationId=${allocation.id}`"
+        class="inline-flex min-h-11 items-center px-3 text-primary hover:underline"
+        data-testid="consumption-corrections-link"
+      >
+        {{ t('shiftBudget.corrections.title') }}
+      </GuardedLink>
       <Button :label="t('shiftBudget.consumption.close')" severity="secondary" class="min-h-11 min-w-11" @click="emit('close')" />
     </template>
   </Dialog>

@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261228-1419",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 6583,
+    "sha": "53467e12a91da06a0664ee79ce15e9f37fa21253"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "テストの今日を、使うたびに本体と同じタイムゾーン（Asia/Tokyo）で数える（static の LocalDate.now() をやめ、テストメソッドごとに LocalDate.now(USER_ZONE) で数える）",
+      "tests": [
+        {
+          "name": "ReflectionTodayServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reflection/service/ReflectionTodayServiceTest.java"
+        },
+        {
+          "name": "ReflectionEntryServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reflection/service/ReflectionEntryServiceTest.java"
+        },
+        {
+          "name": "ReflectionSpacedReminderServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reflection/service/ReflectionSpacedReminderServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "JVM 既定のタイムゾーンによらず通る（-Ptest.timezone を UTC・America/Los_Angeles・Pacific/Kiritimati にして 48/48。修正前は UTC と LA で 4 件失敗）。本体は変えない",
+      "tests": [
+        {
+          "name": "ReflectionTodayServiceTest getToday_dateTooFuture_throws ほか（3 クラス 48 件）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reflection/service/ReflectionTodayServiceTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52186877901
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-1419/review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テストコードだけの変更で、画面・API の挙動を変えない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テストコードだけの変更で、導線を変えない"
+    }
+  },
+  "regressions": []
+}

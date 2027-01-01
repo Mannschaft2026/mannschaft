@@ -123,8 +123,10 @@ public class PermissionGroupService {
         List<Long> oldPermissionIds = permissionIdsForGroup(groupId);
         Long scopeId = scopeId(group);
         String scopeType = scopeType(group);
-        // A4-7（原則 A）: 閉鎖中は、保存済みの範囲外の紐付けを消さない。要求から外す更新は後段で 409 ROLE_020 にする
-        // （黙って再合成して 200 を返さない）。課金権限ガード・ADMIN 専用の判定は、既存の範囲外を含めた全権限で行う。
+        // A4-7（原則 A）: 閉鎖中は、保存済みの範囲外の紐付けを消さない。T3b＋T11 以降、閉鎖中の GET は範囲外の名前を返さず
+        // （FE は範囲外の ID を送れない）、更新は表示版ヘッダが必須なので、閉鎖の版で一致した更新では
+        // effective = 要求 ∪（既存 ∩ 範囲外）をサーバーが合成して保存する（409 にしない）。開放中・版の不一致（409）は合成しない。
+        // 課金権限ガード・ADMIN 専用の判定は、既存の範囲外を含めた合成後の全権限で行う。
         // 要求そのものの重複は合成の前の要求で判定する（作成と同じ ROLE_007）。合成（union）は重複を取り除くため、
         // 後段の validatePermissionIds では検出できない。重複を取り除くのは、保存済みの範囲外と重なった分だけ。
         // 拒否は課金権限ガード・ADMIN 専用の判定の後に行う（403 COMMON_002 と拒否の監査を先に出す）。
@@ -151,11 +153,8 @@ public class PermissionGroupService {
             if (!addedOutOfScope.isEmpty() || (roleChanged && !retainedOutOfScope.isEmpty())) {
                 throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
             }
-            // 保存済みの範囲外の権限を要求から外す更新は、黙って再合成せず 409 ROLE_020 で拒否する（DB 不変）。
-            // 再合成して 200 を返すと、管理者は外せたと誤認し、開放後も権限が残る。外すのは開放後に行う。
-            if (!req.getPermissionIds().containsAll(retainedOutOfScope)) {
-                throw new BusinessException(RoleErrorCode.ROLE_020);
-            }
+            // 保存済みの範囲外は要求に含まれていなくても合成で残す（閉鎖中の管理者には見えておらず、外す操作はできない。
+            // 外すのは開放後に行う）。応答も範囲外の名前を出さないので、外せたと誤認させる表示にはならない。
         }
 
         // パーミッション存在確認
@@ -805,9 +804,12 @@ public class PermissionGroupService {
 
     /**
      * グループごとに読まず、グループ→権限の対応と権限名をそれぞれ 1 クエリで解決する（一覧の N+1 回避。CMP-261211-1354）。
-     * 権限の並びは permission_group_permissions の取得順（従来の 1 件ずつの解決と同じ）。T3a の段階では、閉鎖中でも
-     * {@code permissions} から範囲外の名前を除かない（名前の絞り込みは T3b＋T11 で、更新ヘッダの必須化と同時に行う。
-     * 先に隠すと、旧 FE が範囲外 ID を落として保存し、開放後に消える）。閉鎖中かは一覧でも 1 回だけ評価する。
+     * 権限の並びは permission_group_permissions の取得順（従来の 1 件ずつの解決と同じ）。
+     *
+     * <p>陣 A4-7 T3b（AC-8 (7)）: 閉鎖中は {@code permissions} から範囲外の名前を除く（{@link PermissionExtendedScope#isVisible}）。
+     * {@code restrictedByExtendedScope} は隠した分を含む全権限で判定する。{@code retainedByExtendedScope} も名前を出さないため
+     * 常に空にする。名前の絞り込みは更新ヘッダの必須化（T11）と同じ PR で有効にした（先に隠すと、ヘッダを送らない旧 FE が
+     * 範囲外 ID を落として開放後に保存し、紐付けが消える）。閉鎖中かは一覧でも 1 回だけ評価する。</p>
      */
     private List<PermissionGroupResponse> toResponses(List<PermissionGroupEntity> groups) {
         if (groups.isEmpty()) {
@@ -830,12 +832,13 @@ public class PermissionGroupService {
                             .map(namesById::get)
                             .filter(java.util.Objects::nonNull)
                             .toList();
-                    List<String> retained = closed
-                            ? permissions.stream().filter(PermissionExtendedScope::isOutOfScope).sorted().toList()
-                            : List.of();
+                    boolean restricted = closed && PermissionExtendedScope.containsOutOfScope(permissions);
+                    List<String> visible = permissions.stream()
+                            .filter(name -> PermissionExtendedScope.isVisible(name, closed))
+                            .toList();
                     return new PermissionGroupResponse(
                             group.getId(), group.getName(), group.getTargetRole().name(),
-                            permissions, group.getCreatedAt(), !retained.isEmpty(), retained);
+                            visible, group.getCreatedAt(), restricted, List.of());
                 })
                 .toList();
     }

@@ -1,0 +1,7 @@
+{
+  "resumePage": {
+    "label_with_type": "{label} ({type})",
+    "optional": "(optional)",
+    "profile_title": "Name, date of birth, and gender"
+  }
+}

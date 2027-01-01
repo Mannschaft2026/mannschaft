@@ -19,10 +19,6 @@
       "search_placeholder": "Buscar páginas...",
       "filter_open": "Filtros ▲",
       "filter_closed": "Filtros ▼",
-      "author": "Autor",
-      "author_placeholder": "Filtrar por nombre de usuario",
-      "period_from": "Periodo desde",
-      "period_to": "Periodo hasta",
       "clear_filter": "Borrar filtros",
       "tab_tree": "Árbol de páginas",
       "tab_recent": "Recientes",
@@ -44,7 +40,9 @@
       "custom_notice": "El control de acceso personalizado aún no está disponible. Mientras esté seleccionado, se aplican las mismas restricciones que con «Solo administradores».",
       "parent": "Página superior",
       "body": "Contenido",
-      "body_placeholder": "Escriba el contenido de la página..."
+      "body_placeholder": "Escriba el contenido de la página...",
+      "move_failed": "Los cambios se guardaron, pero no se pudo mover la página",
+      "version_conflict": "Otra persona ha actualizado esta página. Cierre el diálogo, revise el contenido más reciente y vuelva a editarla"
     },
     "detail": {
       "publish": "Publicar",
@@ -72,7 +70,10 @@
       "no_body": "Aún no hay contenido",
       "history_heading": "Historial de cambios",
       "restore": "Restaurar",
-      "no_history": "No hay historial"
+      "no_history": "No hay historial",
+      "current_version": "Versión actual",
+      "delete_confirm_title": "Eliminar página",
+      "delete_confirm_message": "¿Eliminar esta página? También se eliminarán todas sus subpáginas."
     }
   }
 }

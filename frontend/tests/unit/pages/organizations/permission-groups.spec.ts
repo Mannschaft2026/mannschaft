@@ -19,6 +19,8 @@ const shell = vi.hoisted(() => ({ canGrant: true, roleName: 'ADMIN', isAdmin: tr
 const navigateToMock = vi.hoisted(() => vi.fn())
 const getPermissionGroupsMock = vi.hoisted(() => vi.fn())
 
+// 一覧と一緒に確かめる操作可否（/me/permissions）。外枠の値と同じものを返す。
+mockNuxtImport('useApi', () => () => async () => ({ data: { canGrantAdminOnlyPermissions: shell.canGrant } }))
 vi.mock('~/composables/useOrgShellContext', () => ({
   useOrgShellContext: () => ({
     isAdmin: computed(() => shell.isAdmin),
@@ -29,7 +31,7 @@ vi.mock('~/composables/useOrgShellContext', () => ({
   }),
 }))
 mockNuxtImport('navigateTo', () => navigateToMock)
-mockNuxtImport('useOrganizationApi', () => () => ({ getPermissionGroups: getPermissionGroupsMock }))
+mockNuxtImport('useOrganizationApi', () => () => ({ getPermissionGroupsWithView: getPermissionGroupsMock }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'org-1' }, query: {}, path: '/organizations/org-1/permission-groups' }))
 
 /** テスト環境の既定ロケールに依存しないよう、明示的に切り替えて再描画を待つ。 */
@@ -44,7 +46,7 @@ async function switchLocale(w: { vm: unknown }, locale: 'ja' | 'en'): Promise<vo
 }
 
 async function mountPage() {
-  getPermissionGroupsMock.mockResolvedValue({ data: [{ id: 11, name: '会計の係', description: '予算を見る', permissions: CODES, createdAt: '2026-01-01T00:00:00Z' }] })
+  getPermissionGroupsMock.mockResolvedValue({ view: null, data: { data: [{ id: 11, name: '会計の係', description: '予算を見る', permissions: CODES, createdAt: '2026-01-01T00:00:00Z' }] } })
   const w = await mountSuspended(OrgPermissionGroupsPage)
   await flushPromises()
   await switchLocale(w, 'ja')

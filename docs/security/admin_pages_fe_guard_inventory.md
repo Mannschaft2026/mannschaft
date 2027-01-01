@@ -30,6 +30,14 @@ ad-credit-limit-requests / ad-rate-cards / advertiser-accounts / affiliate-setti
 | bulletin-categories / line-settings / receipt-settings / receipts / schedule-settings / sns-settings | スコープの ADMIN / DEPUTY_ADMIN | `useAdminScopeGuard('DEPUTY_ADMIN')` | 従来どおり |
 | vendors/index | 同上（URL クエリのスコープ） | `useAdminScopeGuard('DEPUTY_ADMIN', source)` | 従来どおり |
 
+**メニューに出す資格は入口ガードの最低ロールより狭いことがある**（CMP-261020-1531）。表示判定は `isSidebarItemVisible` で、順序は機能の表示設定・閉鎖 → ロールの許可リスト（MEMBER・DEPUTY_ADMIN・ADMIN）→ モジュール → `access` → レンズ・`requiredRole`。
+
+| 項目 | 入口ガードの最低ロール | サイドバー・設定ハブに出す資格 |
+|---|---|---|
+| bulletin-categories | DEPUTY_ADMIN（委任なしでも一覧を閲覧できる。作成・更新・削除は BE が 403） | ADMIN、または MANAGE_CONTENT を持つ DEPUTY_ADMIN（`content-manage`）。bulletin モジュール有効が前提 |
+| 組織の支払い管理（`/organizations/{slug}/payments`。`/admin/*` 外） | ADMIN（画面側の判定） | ADMIN だけ。payment モジュール有効が前提 |
+| クイック確認（`/teams/{slug}/settings/confirmable-notifications`・`/organizations/{slug}/settings/confirmable-notifications`。`/admin/*` 外） | middleware `confirmable-notification-guard`（`useRoleAccess().canManageConfirmable`） | BE の判定値 `/me/permissions.canManageConfirmable`（送信・宛先プレビューの門 `hasAdminOrPermissionInScope(…, SEND_NOTIFICATION)` と同じ。`confirmable-manage`）。新 BE では ADMIN と委任なしを含む DEPUTY_ADMIN が true、SEND_NOTIFICATION を持つ MEMBER は false。旧 BE は `isScopeAdmin \|\| (DEPUTY_ADMIN && SEND_NOTIFICATION)` で代用。入口ガード・回覧板の案内・サイドバーで同じ値を使い、メンバーレンズで隠すのはサイドバーだけ（CMP-261020-1531 PR-A2） |
+
 ### 3.2 CMP-261121-2127 で入口ガードを付けた12ページ（最低ロールの決定）
 
 | ページ | 最低ロール | 入口ガード | 根拠 |

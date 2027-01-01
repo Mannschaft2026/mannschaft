@@ -7,6 +7,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.visibility.ScopeKey;
+import com.mannschaft.app.config.AsyncConfig;
 import com.mannschaft.app.dashboard.dto.ActionRequiredSummaryResponse;
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationQueryService;
 import com.mannschaft.app.schedule.entity.ScheduleEntity;
@@ -15,11 +16,15 @@ import com.mannschaft.app.survey.entity.SurveyEntity;
 import com.mannschaft.app.survey.service.SurveyService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
 import java.util.function.BiFunction;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -57,6 +62,18 @@ import java.util.concurrent.ExecutionException;
 @RequiredArgsConstructor
 public class ScopeActionRequiredFacade {
 
+    /**
+     * 並列集計の実行先。F10.9 サポート閲覧（戦役Z-B）: 共有 ForkJoin プール（引数なしの supplyAsync）には代理閲覧の
+     * 文脈と MDC が伝播しないため、文脈を伝播する {@code dashboard-aggregation-pool}（AsyncConfig）を使う。
+     * 手組み（{@code @InjectMocks} 等）で注入されないときも、文脈を伝播する共有プールを既定にする。
+     */
+    private Executor aggregationExecutor = AsyncConfig.contextPropagating(ForkJoinPool.commonPool());
+
+    @Autowired
+    void setAggregationExecutor(@Qualifier("dashboard-aggregation-pool") Executor aggregationExecutor) {
+        this.aggregationExecutor = aggregationExecutor;
+    }
+
     private final CirculationService circulationService;
     private final SurveyService surveyService;
     private final ScheduleAttendanceService scheduleAttendanceService;
@@ -90,15 +107,23 @@ public class ScopeActionRequiredFacade {
     }
 
     /**
-     * 個人ダッシュボードの「自分の TODO」の表示候補（TODO ID）のうち、所属チームで親チーム上限を越えるもの
-     * （CMP-261124-0159・AC-0159-23。todo ドメインの照会 Service への委譲）。
+     * 個人ダッシュボードの「自分の TODO」の表示候補（TODO ID）のうち、いま見られないもの
+     * （CMP-261124-0159・CMP-261230-1248。todo ドメインの照会 Service への委譲）。
      *
-     * <p>表示候補として取得した行の ID をそのまま渡し、同じ行のチーム ID で 1 回だけ判定する（状態で引き直さないため、途中で
+     * <p>表示候補として取得した行の ID をそのまま渡し、同じ行のスコープで 1 回だけ判定する（状態で引き直さないため、途中で
      * 完了した TODO も除外から漏れない）。呼び出し側は除外後の同じ集合から一覧と件数を出す。
      * {@link DashboardService} は注入を変えられない（凍結ストアの照合キー）ため本ファサードを経由する。</p>
      */
-    public Set<Long> findTodoIdsBeyondTeamContentCap(Long userId, java.util.Collection<Long> candidateTodoIds) {
-        return todoTeamContentCapQueryService.findTodoIdsBeyondTeamContentCap(userId, candidateTodoIds);
+    public Set<Long> findHiddenTodoIds(Long userId, java.util.Collection<Long> candidateTodoIds) {
+        return todoTeamContentCapQueryService.findHiddenTodoIds(userId, candidateTodoIds);
+    }
+
+    /**
+     * チーム・組織のダッシュボードで TODO のウィジェットを出してよいか（CMP-261230-1248）。サポーター・ゲストには、
+     * ウィジェットの公開設定で開けていても TODO を見せない。
+     */
+    public boolean canViewTodosIn(Long userId, String scopeType, Long scopeId) {
+        return todoTeamContentCapQueryService.canViewTodosIn(userId, scopeType, scopeId);
     }
 
     /**
@@ -182,13 +207,13 @@ public class ScopeActionRequiredFacade {
         }
 
         CompletableFuture<ActionRequiredSummaryResponse.CirculationSection> circulationFuture =
-                CompletableFuture.supplyAsync(() -> buildCirculation(userId, scopeType, scopeId));
+                CompletableFuture.supplyAsync(() -> buildCirculation(userId, scopeType, scopeId), aggregationExecutor);
         CompletableFuture<ActionRequiredSummaryResponse.SurveySection> surveyFuture =
-                CompletableFuture.supplyAsync(() -> buildSurvey(userId, scopeType, scopeId));
+                CompletableFuture.supplyAsync(() -> buildSurvey(userId, scopeType, scopeId), aggregationExecutor);
         CompletableFuture<ActionRequiredSummaryResponse.AttendanceSection> attendanceFuture =
-                CompletableFuture.supplyAsync(() -> buildAttendance(userId, scopeType, scopeId));
+                CompletableFuture.supplyAsync(() -> buildAttendance(userId, scopeType, scopeId), aggregationExecutor);
         CompletableFuture<ActionRequiredSummaryResponse.ConfirmableSection> confirmableFuture =
-                CompletableFuture.supplyAsync(() -> buildConfirmable(userId, scopeType, scopeId));
+                CompletableFuture.supplyAsync(() -> buildConfirmable(userId, scopeType, scopeId), aggregationExecutor);
 
         ActionRequiredSummaryResponse.CirculationSection circulation =
                 join(circulationFuture, "circulation", emptyCirculation());

@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE, isMaintenanceRejection } from '~/utils/maintenance'
 import dayjs from 'dayjs'
 import { defineStore } from 'pinia'
 import type {
@@ -313,16 +314,18 @@ export const useActionMemoStore = defineStore('actionMemo', {
      *
      * @returns 成功件数
      */
-    async flushOfflineQueue(): Promise<number> {
+    async flushOfflineQueue(options?: { automatic?: boolean }): Promise<number> {
+      // 通信の復帰で走った分は利用者の操作ではない。閲覧のみ・停止中に断られても何も知らせず、項目を残す
+      const write = options?.automatic ? ([AUTOMATIC_WRITE] as const) : ([] as const)
       const queue = useOfflineQueue()
       const api = useActionMemoApi()
       const kept: { v: { error: string | null; lastError: ActionMemoErrorCode | null } | null } = { v: null }
       // 公開を試み、キュー項目を片付けてよいか（true）を返す。失敗は kept に退避して利用者に見せる
       const settlePublish = async (memoId: number, teamId: number): Promise<boolean> => {
-        const result = await this.publishToTeamReconciled(memoId, { teamId })
+        const result = await this.publishToTeamReconciled(memoId, { teamId }, ...write)
         if (result === 'posted') return true
         // 後続項目の publishToTeam が error を消すため、失敗した時点で退避する
-        kept.v = { error: this.error, lastError: this.lastError }
+        if (this.error) kept.v = { error: this.error, lastError: this.lastError }
         // conflict（別チーム投稿済み）と 403/404/410（メモ削除済み・チーム脱退など）は再試行しても成功しない恒久失敗。
         // 項目を片付けて後続を処理させる。通信断・5xx は項目を残して停止する
         return result === 'conflict' || [403, 404, 410].includes(this.publishFailureStatus ?? 0)
@@ -334,7 +337,7 @@ export const useActionMemoStore = defineStore('actionMemo', {
             const ok = await settlePublish(queued.publishOnlyMemoId, queued.publishTeamId)
             return ok ? { id: queued.publishOnlyMemoId } : null
           }
-          const created = await api.createMemo(payload)
+          const created = await api.createMemo(payload, ...write)
           // オフライン中に選ばれた公開要求は、実 ID が得られた今ここで実行する。
           // 公開の応答待ちの間に再読み込みされても同じメモを再作成しないよう、公開を試みる前に
           // 元項目を実 ID つきの「公開のみ」項目へ 1 回の書き込みで置き換えて永続化する。
@@ -354,7 +357,7 @@ export const useActionMemoStore = defineStore('actionMemo', {
           }
           return created
         } catch (error) {
-          this._handleError(error)
+          if (!(options?.automatic && isMaintenanceRejection(error))) this._handleError(error)
           return null
         }
       })
@@ -705,14 +708,18 @@ export const useActionMemoStore = defineStore('actionMemo', {
      *
      * <p>成功後: memos 配列内の該当メモの {@code postedTeamId} を楽観的に更新する。</p>
      */
-    async publishToTeam(memoId: number, payload: PublishToTeamPayload): Promise<boolean> {
+    async publishToTeam(
+      memoId: number,
+      payload: PublishToTeamPayload,
+      options?: { userInitiated?: boolean },
+    ): Promise<boolean> {
       this.error = null
       this.lastError = null
       this.alreadyPostedFailure = false
       this.publishFailureStatus = null
       try {
         const api = useActionMemoApi()
-        await api.publishToTeam(memoId, payload)
+        await api.publishToTeam(memoId, payload, ...(options ? ([options] as const) : ([] as const)))
         // 楽観的 UI: postedTeamId を更新
         const idx = this.memos.findIndex((m) => m.id === memoId)
         const existingMemo = idx >= 0 ? this.memos[idx] : undefined
@@ -733,6 +740,7 @@ export const useActionMemoStore = defineStore('actionMemo', {
         const code = err?.data?.error?.code ?? err?.response?._data?.error?.code
         this.alreadyPostedFailure = code === 'ACTION_MEMO_016'
         this.publishFailureStatus = err?.status ?? err?.statusCode ?? err?.response?.status ?? null
+        if (options?.userInitiated === false && isMaintenanceRejection(error)) return false
         // 公開失敗はメモ保存の失敗ではない（メモは作成済み）。保存失敗文言を出さないよう専用の種別にする
         this.lastError = 'PUBLISH_FAILED'
         this.error = 'action_memo.error.publish_failed'
@@ -751,8 +759,9 @@ export const useActionMemoStore = defineStore('actionMemo', {
     async publishToTeamReconciled(
       memoId: number,
       payload: PublishToTeamPayload,
+      options?: { userInitiated?: boolean },
     ): Promise<'posted' | 'conflict' | 'failed'> {
-      if (await this.publishToTeam(memoId, payload)) return 'posted'
+      if (await this.publishToTeam(memoId, payload, ...(options ? ([options] as const) : ([] as const)))) return 'posted'
       if (!this.alreadyPostedFailure) return 'failed'
       const status = this.publishFailureStatus
       let memo: ActionMemo

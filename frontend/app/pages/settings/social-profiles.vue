@@ -28,7 +28,7 @@ async function loadProfiles() {
     const profile = await socialApi.getMyProfile()
     profiles.value = profile ? [profile] : []
   } catch {
-    notification.error('プロフィールの取得に失敗しました')
+    notification.error(t('settings_pages.social_profiles.load_error'))
   } finally {
     loading.value = false
   }
@@ -46,9 +46,9 @@ async function onVisibilityChange() {
   savingVisibility.value = true
   try {
     await socialApi.updateFollowListVisibility(followListVisibility.value)
-    notification.success(t('label.followListVisibility') + 'を更新しました')
+    notification.success(t('settings_pages.social_profiles.visibility_saved'))
   } catch {
-    notification.error('公開設定の更新に失敗しました')
+    notification.error(t('settings_pages.social_profiles.visibility_error'))
   } finally {
     savingVisibility.value = false
   }
@@ -70,25 +70,25 @@ async function save() {
   try {
     if (editingProfile.value) {
       await socialApi.updateMyProfile(form.value)
-      notification.success('プロフィールを更新しました')
+      notification.success(t('settings.social_profile.toast.update_success'))
     } else {
       await socialApi.create(form.value)
-      notification.success('プロフィールを作成しました')
+      notification.success(t('settings.social_profile.toast.create_success'))
     }
     showDialog.value = false
     await loadProfiles()
   } catch {
-    notification.error('保存に失敗しました')
+    notification.error(t('settings.social_profile.toast.save_error'))
   }
 }
 
 async function handleDelete(_id: number) {
   try {
     await socialApi.deleteMyProfile()
-    notification.success('プロフィールを削除しました')
+    notification.success(t('settings.social_profile.toast.delete_success'))
     await loadProfiles()
   } catch {
-    notification.error('削除に失敗しました')
+    notification.error(t('settings.social_profile.toast.delete_error'))
   }
 }
 
@@ -100,19 +100,19 @@ onMounted(async () => {
 <template>
   <div class="mx-auto max-w-2xl">
     <div class="mb-6 flex items-center justify-between">
-      <PageHeader title="ソーシャルプロフィール" />
-      <Button v-if="profiles.length < 3" label="新規作成" icon="pi pi-plus" @click="openCreate" />
+      <PageHeader :title="$t('settings.social_profile.section_title')" />
+      <Button v-if="profiles.length < 3" :label="$t('settings.social_profile.create_button')" icon="pi pi-plus" @click="openCreate" />
     </div>
 
     <p class="mb-4 text-sm text-surface-500">
-      最大3つのプロフィールを作成できます（{{ profiles.length }}/3）
+      {{ $t('settings.social_profile.count_description', { count: profiles.length }) }}
     </p>
 
     <!-- フォロー一覧公開設定 -->
     <SectionCard :title="$t('label.followListVisibility')" class="mb-6">
       <div class="space-y-3">
         <p class="text-sm text-surface-500">
-          {{ $t('label.following') }}・{{ $t('label.followers') }} 一覧を誰に見せるか設定します
+          {{ $t('settings_pages.social_profiles.visibility_description') }}
         </p>
         <Select
           v-model="followListVisibility"
@@ -137,40 +137,40 @@ onMounted(async () => {
         @edit="openEdit"
         @delete="handleDelete"
       />
-      <DashboardEmptyState v-if="profiles.length === 0" icon="pi-user-plus" message="まだプロフィールがありません" />
+      <DashboardEmptyState v-if="profiles.length === 0" icon="pi-user-plus" :message="$t('settings.social_profile.no_profiles')" />
     </div>
 
     <Dialog
       v-model:visible="showDialog"
-      :header="editingProfile ? 'プロフィール編集' : 'プロフィール作成'"
+      :header="editingProfile ? $t('settings.social_profile.dialog_title_edit') : $t('settings.social_profile.dialog_title_create')"
       :modal="true"
       class="w-full max-w-md"
     >
       <div class="space-y-4">
         <div>
-          <label class="mb-1 block text-sm font-medium">ハンドル名 *</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('settings.social_profile.handle_label') }}</label>
           <InputText
             v-model="form.handle"
             class="w-full"
             placeholder="my_handle"
             :disabled="!!editingProfile"
           />
-          <p class="mt-1 text-xs text-surface-500">英数字とアンダースコアのみ（変更は30日に1回）</p>
+          <p class="mt-1 text-xs text-surface-500">{{ $t('settings.social_profile.handle_hint') }}</p>
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">表示名 *</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('settings.social_profile.display_name_label') }}</label>
           <InputText v-model="form.displayName" class="w-full" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">自己紹介</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('settings.social_profile.bio_label') }}</label>
           <Textarea v-model="form.bio" class="w-full" rows="3" :maxlength="300" />
           <p class="mt-1 text-right text-xs text-surface-400">{{ form.bio?.length ?? 0 }}/300</p>
         </div>
       </div>
       <template #footer>
-        <Button label="キャンセル" severity="secondary" @click="showDialog = false" />
+        <Button :label="$t('button.cancel')" severity="secondary" @click="showDialog = false" />
         <Button
-          :label="editingProfile ? '更新' : '作成'"
+          :label="editingProfile ? $t('settings.social_profile.update_button') : $t('settings.social_profile.create_submit_button')"
           icon="pi pi-check"
           :disabled="!form.handle || !form.displayName"
           @click="save"

@@ -7,6 +7,7 @@ const props = defineProps<{
 
 const sealApi = useSealApi()
 const notification = useNotification()
+const { t } = useI18n()
 const { formatDateTime } = useDatetime()
 
 const logs = ref<StampLogType[]>([])
@@ -14,8 +15,23 @@ const loading = ref(true)
 const nextCursor = ref<string | null>(null)
 
 const variantLabel = (v: string) => {
-  const map: Record<string, string> = { LAST_NAME: '姓', FULL_NAME: 'フルネーム', FIRST_NAME: '名' }
+  const map: Record<string, string> = {
+    LAST_NAME: t('settings.seal.scope_defaults.variant_last_name'),
+    FULL_NAME: t('settings.seal.scope_defaults.variant_full_name'),
+    FIRST_NAME: t('settings.seal.scope_defaults.variant_first_name'),
+  }
   return map[v] ?? v
+}
+
+/** 対象の題名。BE は種別のコードと番号だけを返すので、知っている種別は表示言語の名前にする。 */
+function targetLabel(log: StampLogType): string {
+  if (log.targetTitle) return log.targetTitle
+  const names: Record<string, string> = {
+    CIRCULATION: t('settings.seal.history.target_types.CIRCULATION'),
+    WORKFLOW: t('settings.seal.history.target_types.WORKFLOW'),
+    CHART: t('settings.seal.history.target_types.CHART'),
+  }
+  return `${names[log.targetType] ?? log.targetType} #${log.targetId}`
 }
 
 async function loadLogs() {
@@ -25,7 +41,7 @@ async function loadLogs() {
     logs.value = res.data
     nextCursor.value = res.meta.nextCursor
   } catch {
-    notification.error('押印履歴の取得に失敗しました')
+    notification.error(t('settings.seal.history.load_failed'))
   } finally {
     loading.value = false
   }
@@ -38,7 +54,7 @@ async function loadMore() {
     logs.value.push(...res.data)
     nextCursor.value = res.meta.nextCursor
   } catch {
-    notification.error('追加データの取得に失敗しました')
+    notification.error(t('settings.seal.history.load_more_failed'))
   }
 }
 
@@ -52,36 +68,38 @@ onMounted(loadLogs)
     </div>
 
     <div v-else-if="logs.length === 0" class="py-8 text-center text-surface-500">
-      押印履歴がありません
+      {{ $t('settings.seal.history.empty') }}
     </div>
 
     <div v-else>
-      <DataTable :value="logs" data-key="stampId" striped-rows>
-        <Column header="押印日時">
+      <DataTable :value="logs" data-key="id" striped-rows>
+        <Column header-class="whitespace-nowrap" :header="$t('settings.seal.history.stamped_at')">
           <template #body="{ data }">
-            {{ formatDateTime(data.stampedAt) }}
+            <span class="whitespace-nowrap">{{ formatDateTime(data.stampedAt) }}</span>
           </template>
         </Column>
-        <Column header="バリアント">
+        <Column header-class="whitespace-nowrap" :header="$t('settings.seal.history.variant')">
           <template #body="{ data }">
-            <Badge :value="variantLabel(data.variant)" severity="secondary" />
+            <!-- 印鑑が削除済みだと variant は null で返る -->
+            <Badge v-if="data.variant" :value="variantLabel(data.variant)" severity="secondary" class="whitespace-nowrap" />
+            <span v-else>—</span>
           </template>
         </Column>
-        <Column header="対象">
+        <Column header-class="whitespace-nowrap" :header="$t('settings.seal.history.target')">
           <template #body="{ data }">
-            {{ data.targetTitle ?? `${data.targetType}#${data.targetId}` }}
+            <span class="block min-w-28">{{ targetLabel(data) }}</span>
           </template>
         </Column>
-        <Column header="状態">
+        <Column header-class="whitespace-nowrap" :header="$t('settings.seal.history.status')">
           <template #body="{ data }">
-            <Badge v-if="data.isRevoked" value="取消済" severity="danger" />
-            <Badge v-else value="有効" severity="success" />
+            <Badge v-if="data.isRevoked" :value="$t('settings.seal.history.revoked')" severity="danger" class="whitespace-nowrap" />
+            <Badge v-else :value="$t('settings.seal.history.valid')" severity="success" class="whitespace-nowrap" />
           </template>
         </Column>
       </DataTable>
 
       <div v-if="nextCursor" class="mt-4 flex justify-center">
-        <Button label="もっと見る" severity="secondary" outlined @click="loadMore" />
+        <Button :label="$t('button.see_more')" severity="secondary" outlined @click="loadMore" />
       </div>
     </div>
   </div>

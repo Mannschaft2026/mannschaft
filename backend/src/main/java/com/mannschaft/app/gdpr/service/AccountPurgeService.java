@@ -242,6 +242,8 @@ public class AccountPurgeService {
                 "shift", "parking", "advertising", "property", "village",
                 // F06.4.1 個人の頑張り記録（私的メモを含む原本・冪等 receipt の強消去）
                 "effortrecord",
+                // F10.9 本人承認制のサポート閲覧の許可・閲覧記録（運営の説明責任は audit_logs 側に残る）
+                "supportaccess",
                 // F06.4 活動統計のスコープ別設定（最終更新者 updated_by の NULL 化。CMP-261124-0159）
                 "activity",
                 // CMP-261126-1558: 確認通知の下書き（本人の作成フォーム保存）の強消去

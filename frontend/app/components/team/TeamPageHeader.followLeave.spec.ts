@@ -16,6 +16,7 @@ beforeEach(() => {
 /**
  * フォロー解除・退出表示の受け入れ条件テスト（チームヘッダー・CMP-261001-0835）。
  * `OrgPageHeader.followLeave.spec.ts` と同型（組織・チーム双方が対象 AC）。
+ * ADMIN の退出は CMP-261004-1940（2026-12-28 マスター御裁可③）で「出さない」から「出す」へ変えた。
  */
 
 const MenuStub = {
@@ -116,9 +117,42 @@ describe('TeamPageHeader フォロー解除・退出（CMP-261001-0835）', () =
     expect(wrapper.find('[data-testid="follow-unfollow-button"]').exists()).toBe(false)
   })
 
-  it('AC-3: ADMIN には退出が出ない', async () => {
+  // CMP-261004-1940（2026-12-28 マスター御裁可③）: 仕様（F01.2 02_api_design「自主退会（ADMIN / DEPUTY_ADMIN / MEMBER）」）どおり、
+  // ADMIN にも退出の導線を出す（旧契約「ADMIN には退出が出ない」を裁可により反転）。最後の ADMIN は BE が 409 ROLE_004 で断り、案内を出す。
+  it('CMP-261004-1940 AC-7: ADMIN にも退出ボタン（インライン）が出て、押すと確認を開く', async () => {
     const wrapper = await mountHeader({ roleName: 'ADMIN', isAdmin: true, followStatus: 'NONE' })
+    const button = wrapper.find('[data-testid="team-leave-button"]')
+    expect(button.exists()).toBe(true)
+    await button.trigger('click')
+    expect(wrapper.emitted('showLeaveConfirm')).toHaveLength(1)
+  })
+
+  it('CMP-261004-1940 AC-7: ADMIN には⋯メニュー（モバイル）にも退出項目が出る', async () => {
+    const wrapper = await mountHeader({ roleName: 'ADMIN', isAdmin: true, followStatus: 'NONE' })
+    const items = (wrapper.findComponent(MenuStub).props('model') ?? []) as { label: string, command?: () => void }[]
+    // 試験環境の既定ロケールに依らないよう、表示名は i18n から引く
+    const leaveLabel = (wrapper.vm as unknown as { $t: (key: string) => string }).$t('teamShell.action.leave_button')
+    expect(leaveLabel).not.toBe('teamShell.action.leave_button')
+    const leave = items.find(i => i.label === leaveLabel)
+    expect(leave).toBeDefined()
+    leave!.command?.()
+    expect(wrapper.emitted('showLeaveConfirm')).toHaveLength(1)
+  })
+
+  it('CMP-261004-1940 AC-7（守る契約）: ADMIN にもフォロー系ボタンは出ない', async () => {
+    const wrapper = await mountHeader({ roleName: 'ADMIN', isAdmin: true, followStatus: 'NONE', supporterEnabled: true })
+    expect(wrapper.find('[data-testid="follow-apply-button"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="follow-unfollow-button"]').exists()).toBe(false)
+  })
+
+  it('CMP-261004-1940 AC-7（守る契約）: 非所属者（roleName=null・URL 直打ち）には退出がインラインにも⋯メニューにも出ない', async () => {
+    const wrapper = await mountHeader({ roleName: null, isAdmin: false, followStatus: 'NONE', supporterEnabled: true })
     expect(wrapper.find('[data-testid="team-leave-button"]').exists()).toBe(false)
+    // ⋯メニューは項目が無ければ描画しない
+    const menu = wrapper.findComponent(MenuStub)
+    const items = (menu.exists() ? menu.props('model') ?? [] : []) as { label: string }[]
+    const leaveLabel = (wrapper.vm as unknown as { $t: (key: string) => string }).$t('teamShell.action.leave_button')
+    expect(items.some(i => i.label === leaveLabel)).toBe(false)
   })
 
   // AC-4
@@ -211,5 +245,24 @@ describe('TeamPageHeader フォロー解除・退出（CMP-261001-0835）', () =
     expect(retry.exists()).toBe(true)
     await retry.trigger('click')
     expect(wrapper.emitted('retryFollowPermissionSync')).toHaveLength(1)
+  })
+
+  // CMP-261226-0029 A-13: 登録直後の権限の取り直しの失敗。シェルはこの間 ScopeMenuLoadError を隠すので、ヘッダーが必ず出す。
+  // APPROVED = 権限だけが失敗、ERROR = 状態の取得と権限の両方が失敗（applySupporter を通した到達は
+  // useScopeFollowWiring.headcountRender.spec.ts で確かめる）。どちらも、出す再試行は権限の 1 つだけ。
+  it.each(['APPROVED', 'ERROR'] as const)('A-13: 登録後の同期失敗中は followStatus=%s でも、同期エラー＋再試行を出す', async (followStatus) => {
+    const wrapper = await mountHeader({ roleName: null, followStatus, supporterEnabled: true, followPermissionSyncError: true })
+    expect(wrapper.find('[data-testid="follow-permission-sync-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="follow-fetch-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="follow-unfollow-button"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="follow-permission-sync-retry-button"]').trigger('click')
+    expect(wrapper.emitted('retryFollowPermissionSync')).toHaveLength(1)
+  })
+  // 登録後の状態の取得だけが失敗したとき（権限は取れて roleName=SUPPORTER）。
+  it('A-13: SUPPORTER でも ERROR なら、状態のエラーと再試行が出て「フォローする」は出ない', async () => {
+    const wrapper = await mountHeader({ roleName: 'SUPPORTER', followStatus: 'ERROR', supporterEnabled: true })
+    expect(wrapper.find('[data-testid="follow-fetch-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="follow-retry-button"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="follow-apply-button"]').exists()).toBe(false)
   })
 })

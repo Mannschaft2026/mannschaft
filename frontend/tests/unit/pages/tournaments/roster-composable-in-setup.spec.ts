@@ -197,3 +197,114 @@ describe('rosters.vue（主催者）— useMatchRoster は setup でのみ呼ぶ
     expect(notificationCalls.outsideSetup).toBe(0)
   })
 })
+
+describe('メンバー表の試合選択', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void
+    let reject!: (error: Error) => void
+    const promise = new Promise<T>((ok, fail) => { resolve = ok; reject = fail })
+    return { promise, resolve, reject }
+  }
+  type View = RostersPageVm & { rosters: Array<{ teamDisplayName: string }>; loadingRosters: boolean; selectedMatchId: number | null }
+
+  beforeEach(() => {
+    state.query = {}
+    api.mockReset()
+    Object.values(notify).forEach(f => f.mockReset())
+  })
+
+  it.each(['abc', '0', '-1', '1.5', 'Infinity', '9007199254740992'])('主催者は不正な query matchId=%s を取得しない', async (matchId) => {
+    state.query = { matchId }
+    api.mockResolvedValue({ data: [] })
+    const wrapper = await mountSuspended(RostersPage)
+    await settle()
+    expect(api).not.toHaveBeenCalled()
+    expect((wrapper.vm as unknown as View).selectedMatchId).toBeNull()
+    wrapper.unmount()
+  })
+
+  it.each(['abc', '0', '-1', '1.5', 'Infinity', '9007199254740992'])('主催者は不正な入力 %s を取得しない', async (matchId) => {
+    const wrapper = await mountSuspended(RostersPage)
+    const vm = wrapper.vm as unknown as View
+    vm.matchIdInput = matchId
+    await vm.selectMatch()
+    expect(api).not.toHaveBeenCalled()
+    expect(vm.selectedMatchId).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('A→B→A の古い成功と失敗は最新の表示、通知、読み込みを変更しない', async () => {
+    const first = deferred<{ data: unknown[] }>()
+    const second = deferred<{ data: unknown[] }>()
+    const third = deferred<{ data: unknown[] }>()
+    api.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockReturnValueOnce(third.promise)
+    const wrapper = await mountSuspended(RostersPage)
+    const vm = wrapper.vm as unknown as View
+    vm.matchIdInput = '1'; const a = vm.selectMatch()
+    vm.matchIdInput = '2'; const b = vm.selectMatch()
+    vm.matchIdInput = '1'; const c = vm.selectMatch()
+    first.resolve({ data: [{ teamDisplayName: '古いA' }] }); await a
+    expect(vm.loadingRosters).toBe(true)
+    expect(vm.rosters).toEqual([])
+    second.reject(new Error('古いB')); await b
+    expect(notify.error).not.toHaveBeenCalled()
+    expect(vm.loadingRosters).toBe(true)
+    third.resolve({ data: [{ teamDisplayName: '新しいA' }] }); await c
+    expect(vm.rosters[0]?.teamDisplayName).toBe('新しいA')
+    expect(vm.loadingRosters).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('新しい要求が失敗しても古い成功を表示せず、新しい失敗を通知する', async () => {
+    const first = deferred<{ data: unknown[] }>()
+    const second = deferred<{ data: unknown[] }>()
+    api.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const wrapper = await mountSuspended(RostersPage)
+    const vm = wrapper.vm as unknown as View
+    vm.matchIdInput = '1'; const a = vm.selectMatch()
+    vm.matchIdInput = '2'; const b = vm.selectMatch()
+    second.reject(new Error('新しいB')); await b
+    expect(notify.error).toHaveBeenCalledTimes(1)
+    expect(vm.loadingRosters).toBe(false)
+    first.resolve({ data: [{ teamDisplayName: '古いA' }] }); await a
+    expect(vm.rosters).toEqual([])
+    expect(notify.error).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('締切更新中に試合が変わったら元の試合を再選択しない', async () => {
+    const patch = deferred<undefined>()
+    api.mockResolvedValueOnce({ data: [] }).mockReturnValueOnce(patch.promise).mockResolvedValueOnce({ data: [] })
+    const wrapper = await mountSuspended(RostersPage)
+    const vm = wrapper.vm as unknown as View
+    vm.matchIdInput = '1'; await vm.selectMatch()
+    const updating = vm.updateDeadline()
+    vm.matchIdInput = '2'; await vm.selectMatch()
+    patch.resolve(undefined); await updating
+    expect(vm.selectedMatchId).toBe(2)
+    expect(api.mock.calls.filter(([url]) => url === '/api/v1/tournaments/7/matches/2/rosters')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('未選択に戻った後の応答は表示しない', async () => {
+    const request = deferred<{ data: unknown[] }>()
+    api.mockReturnValueOnce(request.promise)
+    const wrapper = await mountSuspended(RostersPage)
+    const vm = wrapper.vm as unknown as View
+    vm.matchIdInput = '1'; const pending = vm.selectMatch()
+    vm.selectedMatchId = null
+    request.resolve({ data: [{ teamDisplayName: '古いA' }] }); await pending
+    expect(vm.rosters).toEqual([])
+    expect(vm.loadingRosters).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each(['abc', '0', '-1', '1.5', 'Infinity', '9007199254740992', ''])('チーム画面は不正な matchId=%s で取得しない', async (matchId) => {
+    state.query = { matchId }
+    api.mockImplementation(routeApi)
+    const wrapper = await mountSuspended(RosterPage)
+    await settle()
+    expect(api.mock.calls.filter(([url]) => String(url).includes('/rosters'))).toHaveLength(0)
+    wrapper.unmount()
+  })
+})

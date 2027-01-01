@@ -3,6 +3,8 @@ package com.mannschaft.app.loyalty.openapi;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mannschaft.app.loyalty.dto.AccountDetail;
 import com.mannschaft.app.loyalty.dto.AwardRequestResponse;
 import com.mannschaft.app.loyalty.dto.CreateRewardRequest;
@@ -48,8 +50,9 @@ class LoyaltyOpenApiNullableCustomizerTest {
             var value = property(after, target[0], target[1]);
             assertThat(value.fieldNames()).toIterable().containsExactly("anyOf");
             assertThat(value.path("anyOf").size()).isEqualTo(2);
+            // 元分岐は制約を保ったまま "null" 型だけを外す（null は第2分岐だけが表す）。
             assertThat(value.path("anyOf").get(0))
-                    .isEqualTo(property(before, target[0], target[1]));
+                    .isEqualTo(withoutNullType(property(before, target[0], target[1])));
             assertThat(value.path("anyOf").get(1).toString()).isEqualTo("{\"type\":\"null\"}");
         }
     }
@@ -107,6 +110,24 @@ class LoyaltyOpenApiNullableCustomizerTest {
         var property = schemas.path(schema).path("properties").path(name);
         assertThat(property.isMissingNode()).as("実生成property %s.%s", schema, name).isFalse();
         return property;
+    }
+
+    /** 生成 JSON の type から "null" を外した複製（1つ残れば文字列、残らなければ type を消す）。 */
+    private static JsonNode withoutNullType(JsonNode schema) {
+        var copy = (ObjectNode) schema.deepCopy();
+        JsonNode type = copy.path("type");
+        if (type.isTextual() && type.asText().equals("null")) {
+            copy.remove("type");
+        } else if (type.isArray()) {
+            ArrayNode rest = copy.arrayNode();
+            type.forEach(t -> {
+                if (!t.asText().equals("null")) rest.add(t);
+            });
+            if (rest.isEmpty()) copy.remove("type");
+            else if (rest.size() == 1) copy.set("type", rest.get(0));
+            else copy.set("type", rest);
+        }
+        return copy;
     }
 
     record ForeignNullableControl(@Schema(nullable = true) String value) { }

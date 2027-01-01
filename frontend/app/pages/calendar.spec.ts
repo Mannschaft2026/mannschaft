@@ -20,10 +20,13 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   available: true,
   refresh: vi.fn(),
+  initialize: vi.fn().mockResolvedValue(true),
   getMyGantt: vi.fn(),
   getPersonalGantt: vi.fn(),
   captureQuiet: vi.fn(),
 }))
+const todosFailed = ref(false)
+const layersFailed = ref(false)
 const loadError = ref(false)
 const loading = ref(false)
 const calendarLoading = ref(false)
@@ -43,15 +46,15 @@ vi.mock('~/composables/useMyCalendarData', () => ({
     goToToday: vi.fn(),
     navigateTo: vi.fn(),
     extendedEvents: ref([]),
-    todosFailed: ref(false),
-    layersFailed: ref(false),
+    todosFailed,
+    layersFailed,
     layers: ref([]),
     availableScopes: computed(() => []),
     allScopeOptions: computed(() => []),
     selectedScopes: ref(new Set<string>()),
     filteredEvents: computed(() => []),
     toggleScope: vi.fn(),
-    initialize: vi.fn().mockResolvedValue(true),
+    initialize: state.initialize,
     view: ref('month'),
     setLayerColor: vi.fn(),
     resetLayerColor: vi.fn(),
@@ -61,6 +64,12 @@ vi.mock('~/composables/useMyCalendarData', () => ({
 vi.mock('~/utils/calendarWeek', async (importOriginal) => ({
   ...(await importOriginal<typeof import('~/utils/calendarWeek')>()),
   todayInTimezone: () => '2026-11-21',
+}))
+// 予定詳細のボタンの権限判定（/me/permissions の取得）はこの spec の関心外（calendar.detail-access.spec.ts）。
+vi.mock('~/composables/schedule/useScheduleDetailAccess', () => ({
+  useScheduleDetailAccess: () => computed(() => ({
+    canAdminister: false, canEdit: false, canDelete: false, canManageCommentSettings: false,
+  })),
 }))
 mockNuxtImport('definePageMeta', () => () => undefined)
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
@@ -104,7 +113,7 @@ function renderPage(): VueWrapper {
         HiddenLayerNotice: true,
         CalendarLayerChips: true,
         TodoGanttView: true,
-        Message: true,
+        Message: { template: '<div><slot /></div>' },
         Dialog: true,
         Select: true,
         Skeleton: true,
@@ -116,6 +125,8 @@ function renderPage(): VueWrapper {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  todosFailed.value = false
+  layersFailed.value = false
   loadError.value = false
   loading.value = false
   calendarLoading.value = false
@@ -137,6 +148,27 @@ describe('マイカレンダー: 予定の取得失敗', () => {
     // カレンダー本体（月グリッドを含む領域）は隠れている
     const body = wrapper!.get('[data-testid="calendar-body"]')
     expect(body.attributes('style')).toContain('display: none')
+  })
+
+  it('予定も取得できない間は部分失敗の案内を出さず、レイヤーも再取得する', async () => {
+    loadError.value = todosFailed.value = layersFailed.value = true
+    renderPage()
+    await flushPromises()
+    expect(wrapper!.text()).not.toContain('schedule.todo_load_error.detail')
+    expect(wrapper!.text()).not.toContain('schedule.calendar.layer.loadError.detail')
+
+    state.initialize.mockClear()
+    await wrapper!.get('[data-testid="calendar-load-error-state-retry"]').trigger('click')
+    expect(state.initialize).toHaveBeenCalledTimes(1)
+    expect(state.refresh).not.toHaveBeenCalled()
+  })
+
+  it('予定だけ取得できた場合はTODOとレイヤーの部分失敗を引き続き案内する', async () => {
+    todosFailed.value = layersFailed.value = true
+    renderPage()
+    await flushPromises()
+    expect(wrapper!.text()).toContain('schedule.todo_load_error.detail')
+    expect(wrapper!.text()).toContain('schedule.calendar.layer.loadError.detail')
   })
 
   it('取得に成功しているときはカレンダー本体が隠れない', async () => {

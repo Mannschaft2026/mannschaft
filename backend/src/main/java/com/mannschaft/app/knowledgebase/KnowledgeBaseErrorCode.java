@@ -45,7 +45,10 @@ public enum KnowledgeBaseErrorCode implements ErrorCode {
     KB_011("KB_011", "システムテンプレートは変更できません", Severity.WARN),
 
     /** テンプレート上限超過 */
-    KB_012("KB_012", "テンプレートの上限（20）に達しました", Severity.WARN);
+    KB_012("KB_012", "テンプレートの上限（20）に達しました", Severity.WARN),
+
+    /** 同じスコープのページ作成が混み合い、待ち時間を超えた（状態競合 → 409 を {@link com.mannschaft.app.common.GlobalExceptionHandler} で明示登録） */
+    KB_013("KB_013", "ほかのページを作成中です。少し待ってからやり直してください", Severity.WARN);
 
     private final String code;
     private final String message;

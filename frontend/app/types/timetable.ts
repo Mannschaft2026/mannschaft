@@ -20,7 +20,7 @@ export interface TimetableTerm {
   endDate: string
   academicYear?: number
   sortOrder?: number
-  scopeType: 'TEAM' | 'ORGANIZATION'
+  scope: 'TEAM' | 'ORGANIZATION'
 }
 
 export interface Timetable {

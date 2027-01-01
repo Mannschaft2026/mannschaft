@@ -118,6 +118,12 @@ public class ShiftSlotController {
     @DeleteMapping("/slots/{slotId}")
     @Operation(summary = "シフト枠削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "公開予約と競合（SHIFT_018）または公開済み・アーカイブ済みの親シフト表（SHIFT_012）。"
+                    + "両方に該当する場合は SHIFT_018 を返す",
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(
+                            implementation = com.mannschaft.app.common.ErrorResponse.class)))
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Void> deleteSlot(
             @PathVariable Long slotId) {

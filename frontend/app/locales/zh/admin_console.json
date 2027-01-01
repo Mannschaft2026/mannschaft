@@ -3,11 +3,13 @@
     "comingSoon": "即将推出",
     "team": {
       "title": "团队管理控制台",
-      "subtitle": "在一处统一管理团队的预约、预算、待审批、成员和设置"
+      "subtitle": "在一处统一管理团队的预约、预算、待审批、成员和设置",
+      "subtitle_closed": "在一处统一管理团队的待审批、成员和设置"
     },
     "organization": {
       "title": "组织管理控制台",
-      "subtitle": "在一处统一管理组织的预算、付款、待审批、成员和设置"
+      "subtitle": "在一处统一管理组织的预算、付款、待审批、成员和设置",
+      "subtitle_closed": "在一处统一管理组织的待审批、成员和设置"
     },
     "cards": {
       "teamAffiliation": {
@@ -24,7 +26,8 @@
       },
       "approvals": {
         "title": "待审批",
-        "desc": "跨预约、排班、匹配等统一查看管理员需要处理的待审批事项"
+        "desc": "跨预约、排班、匹配等统一查看管理员需要处理的待审批事项",
+        "desc_closed": "统一查看管理员需要处理的待审批事项"
       },
       "dashboard": {
         "title": "管理员仪表盘",
@@ -185,7 +188,8 @@
       "delete": "删除",
       "cancel": "取消",
       "assignTitle": "分配给用户：{name}",
-      "userId": "用户 ID"
+      "userId": "用户 ID",
+      "userIdInvalid": "用户ID只能输入数字（1以上的整数）"
     },
     "personReports": {
     "destination": "发送对象",
@@ -216,6 +220,7 @@
       "blocked": "已屏蔽",
       "blockFailed": "屏蔽失败，举报结果未更新。",
       "blockAssignedAdminOnly": "该对象拥有权限组分配，因此只有本团队／组织的管理员本人才能将其屏蔽。",
+      "blockHigherRole": "该对象与您同级或级别更高，因此无法屏蔽。",
       "blockWarning": "屏蔽将移除此人的成员资格。",
       "resolve": "标记为已处理",
       "dismiss": "驳回",

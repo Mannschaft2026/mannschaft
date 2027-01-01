@@ -18,4 +18,12 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // OwaspSuppressionFileTest は backend/ の抑制ファイルと build.gradle.kts（suppressionFile の配線）を読む。
+    // build-logic の外にあるため明示しないとタスク入力にならず、変更しても前回結果が再利用される（CMP-261225-2113）。
+    inputs.file(layout.projectDirectory.file("../owasp-suppression.xml"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+        .withPropertyName("owaspSuppressionFile")
+    inputs.file(layout.projectDirectory.file("../build.gradle.kts"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+        .withPropertyName("backendBuildScript")
 }

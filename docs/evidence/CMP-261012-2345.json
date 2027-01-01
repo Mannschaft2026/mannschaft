@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261012-2345",
+  "scope": "app",
+  "implementation": {
+    "pr": 6447,
+    "sha": "183dede3820445e8cc64f17032c9db4df85c8138"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "通知の保存と購読先ごとの配信予約を同じトランザクションで確定する。",
+      "tests": [
+        {
+          "name": "commitsReminderAndOnePushReservationPerSubscription",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationReminderBatchTransactionIT.java"
+        },
+        {
+          "name": "reservationFailureRollsBackReminderAndSentTimestamp",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationReminderBatchTransactionIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "成功記録がない購読先だけを再試行し、送信直前にプライマリDBで未読と確認する。",
+      "tests": [
+        {
+          "name": "retriesOnlyTheFailedSubscription",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationReminderBatchTransactionIT.java"
+        },
+        {
+          "name": "checksCurrentEligibilityAfterTheDeliveryWasClaimed",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationReminderBatchTransactionIT.java"
+        },
+        {
+          "name": "primaryDatabaseCanSuppressSendingWhenReplicaStillShowsUnread",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableReminderPushDeliveryWorkerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "取得期限切れを回収し、旧世代の更新を拒否する。再試行は回数と配信期限で打ち切る。",
+      "tests": [
+        {
+          "name": "recoversExpiredClaimWithoutOverwritingNewGeneration",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationReminderBatchTransactionIT.java"
+        },
+        {
+          "name": "expiresAtTheConfirmationDeadline",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationReminderBatchTransactionIT.java"
+        },
+        {
+          "name": "providerDelayBeyondExpiryEndsTheReservation",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableReminderPushDeliveryWorkerTest.java"
+        },
+        {
+          "name": "tenthFailedAttemptEndsTheReservation",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableReminderPushDeliveryWorkerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "サーバー復旧後、未読の1件だけが外部提供元経由で端末に表示される。",
+      "tests": [
+        {
+          "name": "Mozilla Autopush と Firefox のOS通知を用いた強制停止・復旧試験",
+          "evidence": "docs/evidence/CMP-261012-2345/push-recovery-mozilla.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52113115353
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261012-2345/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261012-2345/push-recovery-mozilla.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261012-2345/alicization.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "JDBC直接更新におけるJava側のUUID発行をアーキテクチャ検査が検出した。取得世代は同じトランザクションの行ロック中にMySQLで発行する。",
+      "test": "PlaintextSecretTokenGuardArchTest",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51971866101/job/160696353156",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52113115353"
+    }
+  ]
+}

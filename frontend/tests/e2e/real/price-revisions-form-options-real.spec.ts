@@ -180,6 +180,39 @@ async function pickFreeSlot(page: Page): Promise<[string, string]> {
   return free!
 }
 
+test('FORM-狭幅 金額・税率入力後もダイアログと入力値が画面内に収まる', async ({ browser }) => {
+  const { context, page } = await newLoggedInPage(browser, ADMIN)
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await gotoAndSettle(page, '/system-admin/price-revisions')
+    const expectInWidth = async (target: Locator) => {
+      const box = await target.boundingBox()
+      expect(box).not.toBeNull()
+      expect(box!.x).toBeGreaterThanOrEqual(0)
+      expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+    }
+    const create = await openCreateDialog(page)
+    const amount = create.locator('#pr-input-amount input, input#pr-input-amount').first()
+    await amount.pressSequentially('1234')
+    await amount.press('Tab')
+    await expect(amount).toHaveValue('1,234')
+    await expectInWidth(create)
+    await expectInWidth(amount)
+    await page.keyboard.press('Escape')
+    await expect(create).toBeHidden()
+
+    const dialog = await openTaxCodeDialog(page)
+    await typeTaxRate(dialog, '8.5')
+    const rate = dialog.locator('input[aria-label="new-tax-code-rate"]')
+    await expect(rate).toHaveValue('8.5%')
+    await expectInWidth(dialog)
+    await expectInWidth(rate)
+    await expectInWidth(dialog.getByLabel('new-tax-code-stripe-tax-code'))
+  } finally {
+    await context.close()
+  }
+})
+
 // ===========================================================================
 // FORM-01 商品キーは有効な選択肢からのみ選べる
 // ===========================================================================

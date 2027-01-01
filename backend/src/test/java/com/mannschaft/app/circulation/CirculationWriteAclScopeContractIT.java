@@ -42,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 認可根治戦役 Wave3-B8: circulation ドメイン（受信者ACL・per-scope 管理者認可）の API 契約テスト（試練）。
  *
  * <p>正本: 依頼文（Wave3-B8 circulation 節）・{@code CirculationService}
- * （{@code checkScopeAdminAccess}/{@code checkAttachmentManageAccess}）・
+ * （{@code checkScopeAdminAccess}）・{@code CirculationAttachmentRules}（{@code requireManager}）・
  * {@code ContentVisibilityChecker#assertCanView}（{@code CIRCULATION_DOCUMENT}）。
  * 金型: {@code GalleryScopeContractIT}（entity 由来 scope で認可判定）。</p>
  *
@@ -112,11 +112,16 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertMembership(em, memberAId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
         MembershipTestHelper.insertMembership(em, recipientMemberId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
 
+        insertStorageSubscription(teamAId);
+
         em.flush();
         em.clear();
 
         given(r2StorageService.generateUploadUrl(anyString(), anyString(), any(Duration.class)))
                 .willReturn(new PresignedUploadResult("https://r2.example.com/upload-dummy", "dummy-key", 900L));
+        // 登録は実体の有無と大きさを確かめる（CMP-261227-0758）。createAttachmentBody の fileSize と同じ実体がある状態にする
+        given(r2StorageService.objectExists(anyString())).willReturn(true);
+        given(r2StorageService.getObjectSize(anyString())).willReturn(1024L);
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -752,6 +757,22 @@ class CirculationWriteAclScopeContractIT extends AbstractMySqlIntegrationTest {
                 .setParameter("attachmentId", attachmentId.toString())
                 .executeUpdate();
         return attachmentId;
+    }
+
+    /** 容量の契約（presign・登録は容量を確かめる。test profile には既定プランが無いので自動作成されない）。 */
+    private void insertStorageSubscription(Long teamId) {
+        String planName = "契約テスト容量 " + System.nanoTime();
+        em.createNativeQuery("INSERT INTO storage_plans (name, scope_level, included_bytes, price_monthly, "
+                        + "is_default, sort_order, created_at, updated_at) "
+                        + "VALUES (:name, 'TEAM', 1073741824, 0, FALSE, 99, NOW(), NOW())")
+                .setParameter("name", planName)
+                .executeUpdate();
+        em.createNativeQuery("INSERT INTO storage_subscriptions (scope_type, scope_id, plan_id, used_bytes, "
+                        + "file_count, created_at, updated_at) "
+                        + "SELECT 'TEAM', :teamId, id, 0, 0, NOW(), NOW() FROM storage_plans WHERE name = :name")
+                .setParameter("teamId", teamId)
+                .setParameter("name", planName)
+                .executeUpdate();
     }
 
     private Long insertUser(String email) {

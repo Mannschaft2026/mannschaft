@@ -56,6 +56,30 @@ public enum FanoutMessageKind {
     SHIFT_BUDGET_THRESHOLD_120("notification.shiftBudget.thresholdAlert.title",
             "notification.shiftBudget.thresholdAlert.body120", 1),
 
+    /** メンテナンスの事前通知（登録時・閲覧のみ）。{@code arg0} = 予定の題名。 */
+    MAINTENANCE_REGISTERED_READ_ONLY("notification.fanout.maintenance.registered.readOnly.title",
+            "notification.fanout.maintenance.registered.readOnly.body", 1),
+
+    /** メンテナンスの事前通知（登録時・利用できない）。{@code arg0} = 予定の題名。 */
+    MAINTENANCE_REGISTERED_FULL("notification.fanout.maintenance.registered.full.title",
+            "notification.fanout.maintenance.registered.full.body", 1),
+
+    /** メンテナンスの事前通知（24時間前・閲覧のみ）。{@code arg0} = 予定の題名。 */
+    MAINTENANCE_DAY_BEFORE_READ_ONLY("notification.fanout.maintenance.dayBefore.readOnly.title",
+            "notification.fanout.maintenance.dayBefore.readOnly.body", 1),
+
+    /** メンテナンスの事前通知（24時間前・利用できない）。{@code arg0} = 予定の題名。 */
+    MAINTENANCE_DAY_BEFORE_FULL("notification.fanout.maintenance.dayBefore.full.title",
+            "notification.fanout.maintenance.dayBefore.full.body", 1),
+
+    /** メンテナンスの事前通知（1時間前・閲覧のみ）。{@code arg0} = 予定の題名。 */
+    MAINTENANCE_HOUR_BEFORE_READ_ONLY("notification.fanout.maintenance.hourBefore.readOnly.title",
+            "notification.fanout.maintenance.hourBefore.readOnly.body", 1),
+
+    /** メンテナンスの事前通知（1時間前・利用できない）。{@code arg0} = 予定の題名。 */
+    MAINTENANCE_HOUR_BEFORE_FULL("notification.fanout.maintenance.hourBefore.full.title",
+            "notification.fanout.maintenance.hourBefore.full.body", 1),
+
     /** 村: 新しい行事が追加された。{@code arg0} = 行事名。 */
     VILLAGE_EVENT_ADDED("notification.fanout.village.eventAdded.title",
             "notification.fanout.village.eventAdded.body", 1),
@@ -116,7 +140,11 @@ public enum FanoutMessageKind {
 
     /** チームが組織から除名された（TEAM_ORG_MEMBERSHIP_REMOVED）。{@code arg0} = チーム名、{@code arg1} = 組織名。 */
     TEAM_ORG_MEMBERSHIP_REMOVED("notification.teamAffiliation.membershipRemoved.title",
-            "notification.teamAffiliation.membershipRemoved.body", 2);
+            "notification.teamAffiliation.membershipRemoved.body", 2),
+
+    /** 送信 Webhook の宛先が失敗の連続で自動停止した（WEBHOOK_ENDPOINT_DISABLED）。{@code arg0} = 宛先の名前。 */
+    WEBHOOK_ENDPOINT_DISABLED("notification.webhook.endpointDisabled.title",
+            "notification.webhook.endpointDisabled.body", 1);
 
     private final String titleKey;
     private final String bodyKey;

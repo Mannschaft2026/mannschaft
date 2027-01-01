@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isMaintenanceRejection } from '~/utils/maintenance'
 import type { AnnouncementScopeType } from '~/types/announcement'
 import type {
   BroadcastPriority,
@@ -264,6 +265,7 @@ async function checkPush() {
     pushDisabled.value = result.pushEnabled === false
   }
   catch (e: unknown) {
+    if (isMaintenanceRejection(e)) return
     const { code, message } = readApiError(e)
     pushCheckError.value = message ? (code ? `${message} (${code})` : message) : t('announcement.preview_failed')
   }

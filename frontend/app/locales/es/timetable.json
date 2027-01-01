@@ -174,7 +174,9 @@
       "weekly_back_to_list": "Volver a la lista",
       "weekly_no_slots": "Sin clases esta semana",
       "weekly_period_label": "{label} ({start} – {end})",
-      "private_notice": "Las notas personales, adjuntos y enlaces de equipo no se comparten"
-    }
+      "private_notice": "Las notas personales, adjuntos y enlaces de equipo no se comparten",
+      "weekly_credits": "{count} crédito | {count} créditos"
+    },
+    "periods_default_label": "Periodo {n}"
   }
 }

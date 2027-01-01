@@ -85,6 +85,42 @@
       "deleteConfirmMessage": "このスレッドを削除しますか？返信も表示されなくなり、この操作は取り消せません。",
       "deleteAccept": "削除",
       "deleteCancel": "キャンセル"
+    },
+    "detail": {
+      "load_failed": "スレッドの取得に失敗しました",
+      "back": "一覧へ戻る",
+      "pin": "ピン留め",
+      "unpin": "ピン解除",
+      "lock": "ロック",
+      "unlock": "ロック解除",
+      "pinned": "ピン留めしました",
+      "unpinned": "ピン解除しました",
+      "locked": "ロックしました",
+      "unlocked": "ロック解除しました",
+      "operation_failed": "操作に失敗しました",
+      "deleted": "スレッドを削除しました",
+      "delete_failed": "削除に失敗しました",
+      "read_count": "{count}人既読",
+      "attachments": "添付ファイル",
+      "replies": "返信 {count}件",
+      "reply": "返信",
+      "reply_placeholder": "返信を入力...",
+      "replied": "返信しました",
+      "reply_failed": "返信に失敗しました",
+      "locked_notice": "このスレッドはロックされています"
+    },
+    "form": {
+      "title": "タイトル",
+      "title_placeholder": "スレッドのタイトル",
+      "uncategorized": "未分類",
+      "priority": "重要度",
+      "body": "本文",
+      "body_placeholder": "本文を入力...",
+      "draft_saving": "下書き自動保存中",
+      "submit": "投稿",
+      "created": "スレッドを作成しました",
+      "create_failed": "作成に失敗しました",
+      "announce_failed": "お知らせへの登録に失敗しました。後から手動で登録してください。"
     }
   }
 }

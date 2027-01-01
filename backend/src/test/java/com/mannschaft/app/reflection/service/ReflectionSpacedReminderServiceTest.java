@@ -24,6 +24,7 @@ import org.springframework.context.MessageSource;
 import java.lang.reflect.Field;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -58,6 +59,12 @@ class ReflectionSpacedReminderServiceTest {
     @Mock private MessageSource messageSource;
 
     @InjectMocks private ReflectionSpacedReminderService service;
+
+    /** 利用者 TZ（モックが返す値）。日付は本体と同じくこの TZ で数える（JVM 既定の TZ に依存させない）。 */
+    private static final ZoneId USER_ZONE = ZoneId.of("Asia/Tokyo");
+
+    /** remind_at を保存する軸（本体の STORAGE_ZONE と同じ）。期限到来の基準時刻もこの TZ の壁時計で作る。 */
+    private static final ZoneId STORAGE_ZONE = ZoneId.of("Asia/Tokyo");
 
 
     /**
@@ -156,10 +163,10 @@ class ReflectionSpacedReminderServiceTest {
     @Test
     @DisplayName("AC-12: exam_date 設定で PRE_EXAM が 14/7/3/1 日前に 4 件生成（全て未来）")
     void generatePreExamReminders_fourRowsWhenFuture() {
-        given(userTimezoneCache.getTimezone(USER_ID)).willReturn("Asia/Tokyo");
+        given(userTimezoneCache.getTimezone(USER_ID)).willReturn(USER_ZONE.getId());
         given(settingsService.remindHour(USER_ID)).willReturn(8);
         // exam_date を十分未来にして全 4 件が未来になるようにする。
-        LocalDate examDate = LocalDate.now().plusDays(60);
+        LocalDate examDate = LocalDate.now(USER_ZONE).plusDays(60);
 
         service.generatePreExamReminders(theme("1,3,7,14", examDate));
 
@@ -175,9 +182,9 @@ class ReflectionSpacedReminderServiceTest {
     @Test
     @DisplayName("AC-12: exam_date が過去日なら PRE_EXAM は 0 件（過去日ガード・§5.5）")
     void generatePreExamReminders_pastExamDate_noRows() {
-        given(userTimezoneCache.getTimezone(USER_ID)).willReturn("Asia/Tokyo");
+        given(userTimezoneCache.getTimezone(USER_ID)).willReturn(USER_ZONE.getId());
         given(settingsService.remindHour(USER_ID)).willReturn(8);
-        LocalDate pastExam = LocalDate.now().minusDays(10);
+        LocalDate pastExam = LocalDate.now(USER_ZONE).minusDays(10);
 
         service.generatePreExamReminders(theme("1,3,7,14", pastExam));
 
@@ -191,7 +198,7 @@ class ReflectionSpacedReminderServiceTest {
         ReflectionThemeEntity t = theme("1,3,7,14", null);
         ReflectionSpacedReminderEntity r = ReflectionSpacedReminderEntity.builder()
                 .entryId(e.getId()).userId(USER_ID)
-                .remindAt(LocalDateTime.now().minusMinutes(1))
+                .remindAt(LocalDateTime.now(STORAGE_ZONE).minusMinutes(1))
                 .intervalDays(1).kind(ReflectionReminderKind.SPACED)
                 .status(ReflectionReminderStatus.PENDING).build();
         setId(r, UUID.randomUUID());
@@ -217,7 +224,7 @@ class ReflectionSpacedReminderServiceTest {
         UUID missingEntryId = UUID.randomUUID();
         ReflectionSpacedReminderEntity r = ReflectionSpacedReminderEntity.builder()
                 .entryId(missingEntryId).userId(USER_ID)
-                .remindAt(LocalDateTime.now().minusMinutes(1))
+                .remindAt(LocalDateTime.now(STORAGE_ZONE).minusMinutes(1))
                 .intervalDays(1).kind(ReflectionReminderKind.SPACED)
                 .status(ReflectionReminderStatus.PENDING).build();
         setId(r, UUID.randomUUID());
@@ -239,7 +246,7 @@ class ReflectionSpacedReminderServiceTest {
     private ReflectionSpacedReminderEntity dueReminder(ReflectionEntryEntity e, Long userId) {
         ReflectionSpacedReminderEntity r = ReflectionSpacedReminderEntity.builder()
                 .entryId(e.getId()).userId(userId)
-                .remindAt(LocalDateTime.now().minusMinutes(1))
+                .remindAt(LocalDateTime.now(STORAGE_ZONE).minusMinutes(1))
                 .intervalDays(1).kind(ReflectionReminderKind.SPACED)
                 .status(ReflectionReminderStatus.PENDING).build();
         setId(r, UUID.randomUUID());

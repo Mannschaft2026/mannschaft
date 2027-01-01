@@ -2,6 +2,7 @@ package com.mannschaft.app.circulation.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +23,7 @@ public class CreateAttachmentRequest {
     private final String originalFilename;
 
     @NotNull
+    @Positive
     private final Long fileSize;
 
     @NotBlank

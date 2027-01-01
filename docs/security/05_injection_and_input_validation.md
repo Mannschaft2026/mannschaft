@@ -18,15 +18,30 @@ SQL インジェクション・XSS・SSRF など、入力起因の攻撃（OWASP
 | 対策 | 実装 |
 |---|---|
 | Vue 標準エスケープ | テキスト補間（`{{ }}`）は自動エスケープ。原則 `v-text` / 補間を使う |
-| `v-html` のサニタイズ | `dompurify v3.x` + `app/utils/sanitizeHtml.ts`。Markdown 描画（`marked`）の出力を必ず `sanitizeHtml()` 経由でレンダリング |
+| `v-html` のサニタイズ | `dompurify v3.x` + `app/utils/sanitizeHtml.ts`。許可リスト方式（許可表の正本は `frontend/app/utils/sanitizePolicy.ts`） |
 | 多層防御 | CSP（[03](03_security_headers_and_csp.md)）が万一のサニタイズ漏れを緩和 |
 
-### `v-html` 使用箇所（全てサニタイズ済み）
-`BlogPostDetail.vue` / `KbPageDetail.vue` / `BulletinThreadDetail.vue` などの Markdown 描画。各箇所は `renderMarkdown()` → `sanitizeHtml()` のパイプラインを通り、`eslint-disable vue/no-v-html` コメントで「サニタイズ済みのため安全」と明示する。
+### 消毒の方式
+
+- **許可リスト方式**。許可表にある要素・属性・`style` の性質と値・URL スキームだけを残し、他は落とす。許可表の正本は `frontend/app/utils/sanitizePolicy.ts`。本書には写さない。
+- **`class` / `id` / `data-*` は落とす**。このアプリは Tailwind を使うので、`class` を書けるだけで（`fixed inset-0 z-50` など）画面全体を覆う偽の UI を作れる。`id` はアプリの要素（`__NUXT_DATA__` など）と衝突する。例外はコードの `language-*` クラスだけ。
+- 見出しの `id` は書き手の指定をすべて落とし、目次用の `id` は**消毒の後**にアプリが固定の接頭辞付きで付ける。
+- **サーバー（SSR）では `sanitizeHtml()` は空文字を返す**。正規表現による代替処理は持たない。SSR で本文を出す画面（公開記事）は、`htmlToPlainText()` の結果を `{{ }}` で出し、mount 後に消毒済みの `v-html` へ切り替える。`htmlToPlainText()` の結果は `v-html` に渡さない。
+- URL のスキームは、`a[href]` が http / https / mailto / tel と相対、画像・動画・音声が http / https と相対。
+- 本文の入れ物には class `user-html`（`main.css`）を付ける。preflight の `sup` / `sub` は `position: relative` でずれ、段を重ねると本文の外の題名やボタンを覆えるので、ずれを打ち消し、はみ出しを入れ物の中に閉じ込める（幅の広い表は中で横スクロール）。
+- 消毒の試験は happy-dom ではなく**実 Chromium**（`frontend/tests/e2e/sanitize/`）で行う。happy-dom では DOMPurify の安全性を確かめられない。
+
+### `v-html` の経路
+
+- Markdown を `renderMarkdown()`（`marked` の後に `sanitizeHtml()`）で描く: ブログ閲覧・下書きプレビュー、活動記録、お知らせ詳細（ブログ）、ダッシュボードのプレビュー（markdown 形式）。編集プレビュー（`useMarkdownEditor`）も同じ順で消毒する。
+- Markdown に変換せず本文を `sanitizeHtml()` へ直接渡す: ナレッジベース、掲示板、お知らせ詳細（掲示板）、公開記事、検索結果の抜粋、ダッシュボードのプレビュー（html 形式）。
+- 印影などの SVG: `sanitizeHtml(svg, { allowSvg: true })`。`svg` / `circle` / `text` と決まった属性だけを残す。
+- 本文を含まないもの（検索語の強調、QR コードの SVG）は、エスケープした文字列かアプリが生成した値だけを渡す。
 
 ### ルール
-- 新規に `v-html` を使う場合は **必ず `sanitizeHtml()` を通す**。素の HTML をそのまま渡さない
-- SSR フォールバック（`sanitizeHtml.ts`）でも `script` / `on*` 属性 / `javascript:` スキームを除去する
+- 利用者が書いた内容を `v-html` に渡すときは **必ず `sanitizeHtml()` を通す**。素の HTML を渡さない。
+- 本文の `v-html` を足すときは、入れ物に `user-html` を付ける。
+- 許可を増やすときは `sanitizePolicy.ts` を直し、実 Chromium の試験に負例を足す。
 
 ---
 
@@ -61,6 +76,13 @@ SQL インジェクション・XSS・SSRF など、入力起因の攻撃（OWASP
 - ユーザー入力の URL（プロフィールリンク・SNS リンク等）は **表示用のみ**。サーバーから fetch しない方針（F01.2-04 と整合）
 - URL バリデーション: `http(s)://` スキームのみ許可。`javascript:` / `data:` / `file:` 等を拒否
 - やむを得ずサーバーが外部 URL を取得する場合（OGP 取得等）は、内部 IP レンジ（プライベートアドレス・メタデータエンドポイント）への到達を遮断する
+- 送信 Webhook（F09.9）は利用者が登録した URL へサーバーが送信する。登録時だけでなく**送信のたびに**次を守る（`webhook/util/SsrfGuard`・`webhook/service/WebhookHttpSender`）
+  - 名前解決で得たすべての IP を検査し、1つでも内部・特殊用途なら送らない。IPv6 は割り当て範囲（`2000::/3`）だけを許し、IPv4 を埋め込んだものは中の IPv4 で判定する
+  - 検査した IP にだけ接続する（検査と接続の間で DNS の答えが変わっても影響させない）。証明書はホスト名で検証する
+  - IP 直書きの URL は HTTP クライアントが名前解決の口を呼ばないので、接続の前に別途検査する
+  - URL は登録時と送信時で同じ読み方（`SsrfGuard.parseHttps`）をし、送信できない URL は登録させない
+  - リダイレクトとプロキシを使わず、接続を使い回さない。応答の本文は読まずに捨て、全体の時間に上限を設ける
+  - URL・署名鍵・応答の本文を、ログと配信記録に残さない
 
 ---
 

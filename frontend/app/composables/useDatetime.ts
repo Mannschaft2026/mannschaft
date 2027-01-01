@@ -15,6 +15,7 @@ import {
   formatInstantDate,
   formatInstantDateTime,
   formatInstantDateTimeSeconds,
+  formatInstantLongDate,
   formatInstantTime,
   formatNumericLocalDateRange,
   parseInstantStrict,
@@ -53,6 +54,16 @@ export function useDatetime() {
     const d = safeParse(iso)
     if (!d) return ''
     return formatInstantDate(d.toDate(), currentLocale(), userTimezone.value)
+  }
+
+  /**
+   * 月名入りの日付を表示する。
+   * @example formatLongDate("2026-05-22T09:15:20+09:00") → "2026年5月22日"（ja）/ "May 22, 2026"（en）
+   */
+  function formatLongDate(iso: string | null | undefined): string {
+    const d = safeParse(iso)
+    if (!d) return ''
+    return formatInstantLongDate(d.toDate(), currentLocale(), userTimezone.value)
   }
 
   /**
@@ -316,6 +327,7 @@ export function useDatetime() {
   return {
     userTimezone,
     formatDate,
+    formatLongDate,
     formatDateTime,
     formatDateTimeSeconds,
     formatTime,

@@ -18,9 +18,10 @@ export interface ScopeDefault {
 }
 
 export interface StampLog {
-  stampId: number
+  id: number
   sealId: number
-  variant: SealVariant
+  /** 押印に使った印鑑が削除済みなら null */
+  variant: SealVariant | null
   targetType: string
   targetId: number
   targetTitle: string | null

@@ -52,7 +52,11 @@ export function useActionMemoPublish() {
    * 個別メモをチームタイムラインに投稿する。
    * {@code POST /api/v1/action-memos/{memoId}/publish-to-team}
    */
-  async function publishToTeam(memoId: number, payload: PublishToTeamPayload): Promise<void> {
+  async function publishToTeam(
+    memoId: number,
+    payload: PublishToTeamPayload,
+    options?: { userInitiated?: boolean },
+  ): Promise<void> {
     const body: Record<string, unknown> = {}
     if (payload.teamId !== undefined) body.team_id = payload.teamId
     if (payload.extraComment !== undefined) body.extra_comment = payload.extraComment
@@ -60,6 +64,7 @@ export function useActionMemoPublish() {
       await api(`${BASE}/${memoId}/publish-to-team`, {
         method: 'POST',
         body,
+        ...options,
       })
     } catch (error) {
       rethrow(error)

@@ -251,6 +251,33 @@ public class TournamentContactOracleFixture {
         return List.copyOf(divisionIds);
     }
 
+    /**
+     * {@link #setUp()} の後に、既存の大会へディビジョンを 1 つ足す（別 TX で commit。参加チームは付けない）。
+     * 作った ID は {@link #divisionIds()} に加わり、{@link #cleanup()} が消す。
+     */
+    public Long addDivision(Long tournamentId, String name) {
+        return tx(() -> division(tournamentId, name));
+    }
+
+    /**
+     * {@link #setUp()} の後に、既存の大会・ディビジョンへ連絡スペースを 1 つ足す（別 TX で commit。論理削除なし）。
+     * スコープは本フィクスチャが作った大会・ディビジョンに限る（{@link #cleanup()} がスコープ単位で消すため）。
+     */
+    public UUID addContactSpace(ContactSpaceScopeType scopeType, Long scopeId, ContactSpaceKind kind, boolean isPublic) {
+        List<Long> owned = scopeType == ContactSpaceScopeType.TOURNAMENT ? tournamentIds : divisionIds;
+        if (!owned.contains(scopeId)) {
+            throw new IllegalArgumentException("fixture が作っていないスコープ: " + scopeType + ":" + scopeId);
+        }
+        if (spaceIds.containsKey(key(scopeType, scopeId, kind))) {
+            throw new IllegalStateException("fixture にスペースが既にある: " + key(scopeType, scopeId, kind));
+        }
+        tx(() -> {
+            contactSpace(scopeType, scopeId, kind, isPublic, false);
+            return null;
+        });
+        return spaceId(scopeType, scopeId, kind);
+    }
+
     public <T> T tx(Supplier<T> work) {
         return new TransactionTemplate(txManager).execute(status -> work.get());
     }

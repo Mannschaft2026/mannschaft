@@ -25,7 +25,6 @@ public class ChatBookmarkService {
 
     private final ChatMessageBookmarkRepository bookmarkRepository;
     private final ChatMessageService messageService;
-    private final ChatChannelAccessGuard channelAccessGuard;
     private final ChatMapper chatMapper;
     /** 先行リリース（A3-5）: 閉鎖中は範囲外のチャンネル種別のメッセージを一覧から外す。 */
     private final com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard scopeTypeGuard;
@@ -38,11 +37,9 @@ public class ChatBookmarkService {
      * @return ブックマークレスポンス
      */
     @Transactional
-    public BookmarkResponse addBookmark(AddBookmarkRequest request, Long userId) {
-        var message = messageService.findMessageOrThrow(request.getMessageId());
-        // F08.7.1: 大会/ディビジョン連絡チャットは閲覧権限（canView）が無ければブックマーク不可
-        //（非権限者が非公開チャンネルのメッセージを参照・追跡できないよう塞ぐ）。通常チャンネルは no-op。
-        channelAccessGuard.checkMessageViewAccess(message, userId);
+    BookmarkResponse addBookmark(AddBookmarkRequest request, Long userId) {
+        // 閲覧認可と親スコープのロックは ChatMessageInteractionFacade の呼出経路で済ませる。
+        messageService.findMessageOrThrow(request.getMessageId());
 
         if (bookmarkRepository.existsByUserIdAndMessageId(userId, request.getMessageId())) {
             throw new BusinessException(ChatErrorCode.BOOKMARK_ALREADY_EXISTS);

@@ -104,7 +104,7 @@ class PerformanceMetricServiceAdditionalTest {
             given(performanceMapper.toMetricResponseList(List.of(entity))).willReturn(List.of(response));
 
             // When
-            List<MetricResponse> result = service.listMetrics(TEAM_ID, new PerformanceMetricViewScope(true));
+            List<MetricResponse> result = service.listMetrics(TEAM_ID, new PerformanceMetricViewScope(true, 1L));
 
             // Then
             assertThat(result).hasSize(1);
@@ -119,7 +119,7 @@ class PerformanceMetricServiceAdditionalTest {
             given(performanceMapper.toMetricResponseList(List.of())).willReturn(List.of());
 
             // When
-            List<MetricResponse> result = service.listMetrics(TEAM_ID, new PerformanceMetricViewScope(true));
+            List<MetricResponse> result = service.listMetrics(TEAM_ID, new PerformanceMetricViewScope(true, 1L));
 
             // Then
             assertThat(result).isEmpty();

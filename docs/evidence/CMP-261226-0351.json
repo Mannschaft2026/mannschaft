@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-0351",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 6530,
+    "sha": "6d80a97eb2ad6a6e1e30b1b4c877d6714eb52363"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "Smoke E2E の所要時間に余裕ができ、上限30分での打ち切りが起きない",
+      "tests": [
+        {
+          "name": "マージ後の他 PR の実績（9回・18 job がすべて上限内で合格）",
+          "evidence": "docs/evidence/CMP-261226-0351-smoke-shard.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "2台に分けても、分割前と同じテストが欠けも重複も無く実行される",
+      "tests": [
+        {
+          "name": "件数の照合（PR の CI）",
+          "evidence": "docs/evidence/CMP-261226-0351-smoke-shard.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 52146675598 },
+    { "runId": 52146675569 },
+    { "runId": 52146675664 },
+    { "runId": 52146675577 },
+    { "runId": 52146675498 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0351-smoke-shard.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "CI の workflow 1ファイルだけの変更で画面・APIの挙動を変えない。実際の CI での確認は docs/evidence/CMP-261226-0351-smoke-shard.md に記録した"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "CI の workflow 1ファイルだけの変更で画面・導線を変えない"
+    }
+  },
+  "regressions": []
+}

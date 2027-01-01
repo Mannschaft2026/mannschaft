@@ -32,6 +32,11 @@ import static org.mockito.Mockito.verifyNoInteractions;
 @DisplayName("MemberWorkConstraintFacade 単体テスト")
 class MemberWorkConstraintFacadeTest {
 
+    @org.mockito.Mock
+    private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+    @org.mockito.Mock
+    private com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
+
     private static final Long TEAM_ID = 1L;
     private static final Long ADMIN_ID = 10L;
     private static final Long TARGET_ID = 20L;
@@ -48,7 +53,9 @@ class MemberWorkConstraintFacadeTest {
 
     @BeforeEach
     void setUp() {
-        facade = new MemberWorkConstraintFacade(workConstraintService,
+        org.mockito.Mockito.lenient().when(teamLifecycleQuery.readCommittedState(TEAM_ID))
+                .thenReturn(java.util.Optional.of(new com.mannschaft.app.common.ScopeClosureState(false, 0L)));
+        facade = new MemberWorkConstraintFacade(workConstraintService, scopeLifecycleLockService, teamLifecycleQuery,
                 new ShiftManageAccessGate(accessControlService, teamShiftSettingsService,
                         new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of())),
                 new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, teamIds -> java.util.Set.of()));
@@ -68,7 +75,7 @@ class MemberWorkConstraintFacadeTest {
                 .willReturn(true);
         given(accessControlService.isMember(ADMIN_ID, TEAM_ID, TEAM)).willReturn(true);
         given(accessControlService.isMember(TARGET_ID, TEAM_ID, TEAM)).willReturn(true);
-        given(workConstraintService.upsertConstraint(TEAM_ID, TARGET_ID, req, ADMIN_ID)).willReturn(expected);
+        given(workConstraintService.upsertConstraint(TEAM_ID, TARGET_ID, req, ADMIN_ID, 0L)).willReturn(expected);
 
         assertThat(facade.upsertConstraint(TEAM_ID, TARGET_ID, req, ADMIN_ID)).isSameAs(expected);
     }
@@ -132,9 +139,9 @@ class MemberWorkConstraintFacadeTest {
         facade.deleteConstraint(TEAM_ID, TARGET_ID, ADMIN_ID);
         facade.deleteTeamDefault(TEAM_ID, ADMIN_ID);
         verify(workConstraintService).listConstraintsByTeam(TEAM_ID, ADMIN_ID);
-        verify(workConstraintService).upsertTeamDefault(TEAM_ID, req, ADMIN_ID);
-        verify(workConstraintService).deleteConstraint(TEAM_ID, TARGET_ID, ADMIN_ID);
-        verify(workConstraintService).deleteTeamDefault(TEAM_ID, ADMIN_ID);
+        verify(workConstraintService).upsertTeamDefault(TEAM_ID, req, ADMIN_ID, 0L);
+        verify(workConstraintService).deleteConstraint(TEAM_ID, TARGET_ID, ADMIN_ID, 0L);
+        verify(workConstraintService).deleteTeamDefault(TEAM_ID, ADMIN_ID, 0L);
     }
 
     @Test

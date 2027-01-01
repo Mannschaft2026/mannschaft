@@ -38,7 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *   <li>GET /disclosure-templates → アクティブテンプレ一覧（システム提供 + 当該組織カスタム）</li>
  *   <li>GET /disclosure-templates/{id} → 詳細取得</li>
  *   <li>{@code prefectureCode} フィルタ動作（一致 + 全国共通の包含）</li>
- *   <li>IDOR: 他組織のカスタムテンプレ ID 取得 → DISCLOSURE_002</li>
+ *   <li>IDOR: 他組織のカスタムテンプレ ID 取得 → DISCLOSURE_001</li>
  * </ul>
  *
  * <h3>シード戦略</h3>
@@ -76,9 +76,9 @@ class DisclosureFormTemplateControllerIntegrationTest extends AbstractDisclosure
         userId = insertUser("dft-test-" + System.nanoTime() + "@example.jp");
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
-        // 認証済ユーザは ORG_ID の MEMBER として所属させておく
-        // （本フェーズでは Service 層の権限判定はしないが、E2E 整合性のため）
+        // 様式を読めるのは在籍する管理者・副管理者だけ（CMP-261226-1810）
         MembershipTestHelper.insertMembership(em, userId, ScopeType.ORGANIZATION, ORG_ID, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, userId, "ADMIN", null, ORG_ID);
         em.flush();
 
         systemTemplateId = saveSystemTemplate("MLIT_STANDARD_2024_TEST", "2024.1", null);
@@ -120,12 +120,12 @@ class DisclosureFormTemplateControllerIntegrationTest extends AbstractDisclosure
     }
 
     @Test
-    @DisplayName("IDOR: 他組織のカスタムテンプレ ID 取得 → DISCLOSURE_002")
+    @DisplayName("IDOR: 他組織のカスタムテンプレ ID 取得 → DISCLOSURE_001")
     void get_otherOrgCustom_throwsDisclosure002() {
         assertThatThrownBy(() -> controller.get(customOtherOrgTemplateId, ORG_ID))
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode")
-                .isEqualTo(DisclosureErrorCode.DISCLOSURE_002);
+                .isEqualTo(DisclosureErrorCode.DISCLOSURE_001);
     }
 
     @Test

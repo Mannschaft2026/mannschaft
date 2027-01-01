@@ -42,7 +42,7 @@ const terms: TimetableTerm[] = [
     startDate: '2026-04-01',
     endDate: '2026-07-31',
     academicYear: 2026,
-    scopeType: 'TEAM',
+    scope: 'TEAM',
   },
 ]
 
@@ -105,6 +105,14 @@ describe('TimetableTermManager', () => {
     expect(wrapper.text()).toContain('1学期')
   })
 
+  it('学期の追加ボタンは説明文と折り返し、ボタン自体を縮めない', async () => {
+    const wrapper = await mountManager()
+    const button = wrapper.get('[data-testid="term-add-button"]')
+    expect(button.element.parentElement?.classList.contains('flex-wrap')).toBe(true)
+    expect(button.classes()).toContain('shrink-0')
+    expect(button.classes()).toContain('max-w-full')
+  })
+
   it('TTM-02: 削除は確認を挟み、承認後にだけ API を呼ぶ', async () => {
     deleteTerm.mockResolvedValue(undefined)
     const wrapper = await mountManager()
@@ -156,6 +164,35 @@ describe('TimetableTermManager', () => {
     expect(q('[data-testid="term-form-error"]')?.textContent).toContain(overlap)
     expect(notifyError).toHaveBeenCalledWith(overlap)
     expect(notifyError).not.toHaveBeenCalledWith('Failed to create term')
+  })
+
+  it.each(['team', 'organization'] as const)('%s の同名409は名称欄に出し、値を保って再送できる', async (scopeType) => {
+    const create = scopeType === 'team' ? createTeamTerm : createOrgTerm
+    create.mockRejectedValueOnce({ statusCode: 409, data: { error: { code: 'TIMETABLE_020' } } })
+      .mockResolvedValueOnce({ id: 12 })
+    const wrapper = await mountManager({ scopeType })
+    await wrapper.find('[data-testid="term-add-button"]').trigger('click')
+    await flush()
+    await setInput('[data-testid="term-name-input"]', '2学期')
+    await setInput('[data-testid="term-start-input"]', '2026-09-01')
+    await setInput('[data-testid="term-end-input"]', '2026-12-31')
+    q<HTMLButtonElement>('[data-testid="term-dialog-submit"]')!.click()
+    await flush()
+
+    expect(q('[data-testid="term-name-error"]')?.textContent).toBe('A term with this name already exists for this academic year')
+    expect(q<HTMLInputElement>('[data-testid="term-name-input"]')?.getAttribute('aria-describedby')).toBe('term-name-error')
+    expect(q<HTMLInputElement>('[data-testid="term-name-input"]')?.value).toBe('2学期')
+    expect(q<HTMLInputElement>('[data-testid="term-start-input"]')?.value).toBe('2026-09-01')
+    expect(q<HTMLInputElement>('[data-testid="term-end-input"]')?.value).toBe('2026-12-31')
+    expect(notifyError).not.toHaveBeenCalledWith('Failed to create term')
+
+    await setInput('[data-testid="term-name-input"]', '秋学期')
+    q<HTMLButtonElement>('[data-testid="term-dialog-submit"]')!.click()
+    await flush()
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(create).toHaveBeenLastCalledWith('team-a', expect.objectContaining({ name: '秋学期' }))
+    expect(q('[data-testid="term-name-error"]')).toBeNull()
+    expect(wrapper.emitted('changed')).toBeTruthy()
   })
 
   it('TTM-07: チームはチームの作成 API を呼び、成功後に changed を出す', async () => {

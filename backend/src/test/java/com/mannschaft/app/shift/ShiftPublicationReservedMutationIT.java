@@ -6,6 +6,11 @@ import com.mannschaft.app.shift.service.ShiftAutoArchiveBatchService;
 import com.mannschaft.app.shift.service.ShiftManageAccessGate;
 import com.mannschaft.app.shift.service.ShiftScheduleFacade;
 import com.mannschaft.app.shift.service.ShiftScheduleService;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,12 +53,18 @@ class ShiftPublicationReservedMutationIT extends AbstractMySqlIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private DataSource dataSource;
     @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private ScopeLifecycleLockService lifecycleLockService;
+    @Autowired private TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
+    @PersistenceContext private EntityManager em;
+
+    private TeamOrgFixtureHelper.CommittedTeam committedTeam;
 
     private final List<Long> schedules = new ArrayList<>();
     private final List<UUID> attempts = new ArrayList<>();
 
     @BeforeEach
     void applyReservationMigration() {
+        committedTeam = TeamOrgFixtureHelper.commitTeam(transactionManager, em, "4308 予約試練チーム");
         // 共通MySQL基底はFlyway無効のため、予約表だけ製品DDLを適用する。
         Integer exists = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.tables
@@ -73,6 +84,9 @@ class ShiftPublicationReservedMutationIT extends AbstractMySqlIntegrationTest {
         }
         for (Long schedule : schedules) {
             jdbc.update("DELETE FROM shift_schedules WHERE id = ?", schedule);
+        }
+        if (committedTeam != null) {
+            committedTeam.rollbackAndDelete(transactionManager, em);
         }
     }
 
@@ -203,7 +217,8 @@ class ShiftPublicationReservedMutationIT extends AbstractMySqlIntegrationTest {
 
     private void change(long schedule, String change) {
         // 認可自体は既存スコープ契約試験の責務。ここは認可後の実TXと競合応答に絞る。
-        var facade = new ShiftScheduleFacade(scheduleService, null, mock(ShiftManageAccessGate.class), null, null, null, null, null);
+        var facade = new ShiftScheduleFacade(scheduleService, null, mock(ShiftManageAccessGate.class),
+                null, lifecycleLockService, teamLifecycleQuery, null, null);
         if (change.equals("DELETE")) {
             facade.deleteSchedule(schedule, ACTOR);
         } else if (change.equals("UNARCHIVE")) {
@@ -237,12 +252,13 @@ class ShiftPublicationReservedMutationIT extends AbstractMySqlIntegrationTest {
                     INSERT INTO shift_schedules
                         (team_id, title, period_type, start_date, end_date, status, published_at, publication_generation,
                          version, is_reminder_sent, is_reminder_sent_48h, is_low_submission_alerted, created_at, updated_at)
-                    VALUES (95, '4308 予約試練', 'WEEKLY', DATE_SUB(CURRENT_DATE, INTERVAL 35 DAY), ?, ?, UTC_TIMESTAMP(), ?,
+                    VALUES (?, '4308 予約試練', 'WEEKLY', DATE_SUB(CURRENT_DATE, INTERVAL 35 DAY), ?, ?, UTC_TIMESTAMP(), ?,
                             0, FALSE, FALSE, FALSE, UTC_TIMESTAMP(), UTC_TIMESTAMP())
                     """, java.sql.Statement.RETURN_GENERATED_KEYS)) {
-                statement.setObject(1, expired ? LocalDate.now(ShiftArchivePolicy.ZONE).minusDays(28) : LocalDate.now(ShiftArchivePolicy.ZONE).plusDays(7));
-                statement.setString(2, status);
-                statement.setLong(3, GENERATION);
+                statement.setLong(1, committedTeam.id());
+                statement.setObject(2, expired ? LocalDate.now(ShiftArchivePolicy.ZONE).minusDays(28) : LocalDate.now(ShiftArchivePolicy.ZONE).plusDays(7));
+                statement.setString(3, status);
+                statement.setLong(4, GENERATION);
                 statement.executeUpdate();
                 try (var keys = statement.getGeneratedKeys()) {
                     if (!keys.next()) {

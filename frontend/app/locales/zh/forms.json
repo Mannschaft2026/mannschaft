@@ -5,6 +5,7 @@
     "submission_count": "提交数：{count}",
     "submission_count_target": "提交数：{count} / {target}",
     "deadline_value": "截止日期：{date}",
+    "deadline_passed": "已截止",
     "empty": "暂无已发布的表单",
     "my_submissions": "我的提交",
     "templates_title": "表单模板",
@@ -32,8 +33,27 @@
       "edit_title": "编辑回答",
       "submit_title": "提交回答",
       "select": "请选择",
-      "submit_now": "立即提交",
-      "submit": "提交"
+      "submit": "提交",
+      "save_draft": "保存草稿",
+      "draft_saved": "草稿已保存",
+      "deadline_passed_new": "已过截止时间，无法新建回答",
+      "deadline_closed": "已过截止时间，无法保存或提交。您输入的内容仍保留在此页面上",
+      "deadline_closed_submit": "已过截止时间，无法提交。仍可保存草稿",
+      "publication_closed": "此表单已结束公开，无法保存或提交。您输入的内容仍保留在此页面上",
+      "publication_closed_submit": "此表单已结束公开，无法提交。仍可保存草稿",
+      "draft_resumed": "已打开您保存的内容，可以继续填写",
+      "draft_kept": "尚未提交。草稿已保留，请重试",
+      "draft_search_failed": "无法确认是否有草稿，请重试",
+      "submission_limit_reached": "已达到可提交次数上限",
+      "submit_unknown": "无法确认是否已提交，请在我的提交中查看状态",
+      "checkbox_required": "请勾选{label}",
+      "multi_value_unreadable": "无法读取已保存的回答：{value}（重新选择后将被替换）",
+      "options_unavailable": "无法显示此项的选项，请联系表单管理员",
+      "already_submitted": "已经提交过了。请在我的提交列表中查看。",
+      "update_locked": "该提交已被批准或驳回，无法更新。您输入的内容仍保留在此页面。",
+      "retry_unverified": "无法确认上次保存是否送达，因此本次未保存。请在网络正常时重试。",
+      "other_draft": "存在在其他画面创建的草稿。请从列表中打开。",
+      "save_unverified": "无法确认草稿的状态，因此本次未保存。已输入的内容仍保留。请重试。"
     },
     "submission": {
       "user": "用户 #{id}",
@@ -48,7 +68,19 @@
       "approve": "批准",
       "reject": "拒绝",
       "return": "退回",
-      "empty": "暂无提交"
+      "empty": "暂无提交",
+      "list_title": "“{name}”的提交",
+      "detail_title": "提交内容",
+      "view_detail": "查看提交内容",
+      "load_failed": "无法读取提交内容",
+      "approve_confirm": "确定要批准此提交吗？",
+      "reject_confirm": "确定要拒绝此提交吗？拒绝是最终状态，无法撤销。如需让回答者重新填写，请使用“退回”",
+      "return_confirm": "确定要退回此提交吗？回答者可以修改后重新提交",
+      "return_confirm_closed": "确定要退回此提交吗？由于受理已结束，回答者无法重新提交",
+      "deleted_template": "已删除的表单",
+      "checked": "已勾选",
+      "unchecked": "未勾选",
+      "delete_not_draft": "该提交已不是草稿，无法删除。已重新加载列表。"
     },
     "submission_status": {
       "DRAFT": "草稿",
@@ -67,7 +99,12 @@
       "deleted": "已删除模板",
       "publish": "发布",
       "close": "结束",
-      "empty": "暂无表单模板"
+      "empty": "暂无表单模板",
+      "publish_confirm": "要发布此表单吗？发布后开始接收回答。发布后无法编辑内容（如需修改，请重新创建）。",
+      "close_confirm": "确定要结束此表单吗？结束后不再接收新的回答",
+      "view_submissions": "查看提交",
+      "locked_note": "发布后不可编辑",
+      "publish_confirm_deadline_passed": "已超过截止时间，无法回答。"
     },
     "template_status": {
       "DRAFT": "草稿",
@@ -93,7 +130,22 @@
       "field_label": "标签",
       "required": "必填",
       "placeholder": "占位文本",
-      "no_fields": "尚未添加字段"
+      "no_fields": "尚未添加字段",
+      "options": "选项",
+      "add_option": "添加选项",
+      "option_label": "选项 {number}",
+      "remove_option": "删除选项 {number}",
+      "options_empty": "请至少输入一个选项",
+      "options_blank": "有空白的选项",
+      "options_duplicate": "有重复的选项",
+      "options_broken": "无法读取已保存的选项，请重新输入",
+      "remove_field": "删除字段 {number}",
+      "target_count_hint": "留空表示不设置",
+      "max_per_user_hint": "留空表示不限制",
+      "label_required": "请输入标签",
+      "key_required": "请输入字段键",
+      "key_duplicate": "字段键重复",
+      "field_type": "项目类型"
     },
     "field_type": {
       "TEXT": "文本",
@@ -102,7 +154,31 @@
       "DATE": "日期",
       "SELECT": "选择",
       "CHECKBOX": "复选框",
-      "FILE": "文件"
+      "FILE": "文件",
+      "MULTI_SELECT": "多选",
+      "RADIO": "单选按钮",
+      "SIGNATURE": "签名",
+      "SEAL": "盖章",
+      "LABEL": "标题"
+    },
+    "back_to_templates": "返回模板管理",
+    "file": {
+      "choose": "选择文件",
+      "hint": "PDF、JPEG、PNG、GIF、WebP（最大 10MB）",
+      "too_large": "文件不能超过 10MB",
+      "invalid_type": "请选择 PDF、JPEG、PNG、GIF 或 WebP 文件",
+      "signature_hint": "PNG（最大 500KB）",
+      "signature_too_large": "签名图片不能超过 500KB",
+      "signature_invalid_type": "签名图片请选择 PNG 文件",
+      "empty": "无法添加空文件（0字节）。请选择有内容的文件",
+      "upload_failed": "文件上传失败，请重试",
+      "remove": "移除",
+      "replace": "替换",
+      "attached": "附件：{name}"
+    },
+    "network": {
+      "title": "无法连接",
+      "detail": "您输入的内容仍然保留。请检查网络后重试。"
     }
   }
 }

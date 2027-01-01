@@ -1,7 +1,10 @@
 package com.mannschaft.app.reservation.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mannschaft.app.admin.filter.AdminImpersonationFilter;
+import com.mannschaft.app.auth.service.RoleClaimResolver;
+import com.mannschaft.app.supportaccess.filter.SupportAccessFilter;
+import com.mannschaft.app.supportaccess.service.SupportAccessGrantValidator;
+import com.mannschaft.app.supportaccess.service.SupportAccessLogRecorder;
 import com.mannschaft.app.advertising.campaign.filter.AdPublicEndpointRateLimitFilter;
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.common.AccessControlService;
@@ -151,8 +154,10 @@ class ReservationAuthorizationEnforcementTest {
         }
 
         @Bean
-        AdminImpersonationFilter adminImpersonationFilter() {
-            return new AdminImpersonationFilter(org.mockito.Mockito.mock(ObjectMapper.class));
+        SupportAccessFilter supportAccessFilter() {
+            return new SupportAccessFilter(org.mockito.Mockito.mock(SupportAccessGrantValidator.class),
+                    org.mockito.Mockito.mock(SupportAccessLogRecorder.class),
+                    org.mockito.Mockito.mock(RoleClaimResolver.class));
         }
 
         @Bean
@@ -264,6 +269,9 @@ class ReservationAuthorizationEnforcementTest {
     private com.mannschaft.app.reservation.service.ReservationSlotTemplateService reservationSlotTemplateService;
 
     @MockitoBean
+    private com.mannschaft.app.reservation.service.ReservationSlotGenerationService reservationSlotGenerationService;
+
+    @MockitoBean
     private com.mannschaft.app.auth.service.AuditLogService auditLogService;
 
     /**
@@ -276,6 +284,12 @@ class ReservationAuthorizationEnforcementTest {
      */
     @MockitoBean
     private com.mannschaft.app.reservation.service.ReservationViewAccessGuard reservationViewAccessGuard;
+
+    @MockitoBean
+    private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+
+    @MockitoBean
+    private com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
 
     /** ProxyInputContextFilter 依存の JPA ロード防止（AuthorizationIntegrationTest と同様）。 */
     @MockitoBean

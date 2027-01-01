@@ -256,6 +256,17 @@ export default {
         }
       }
     },
+    "detail": {
+      "participationError": {
+        "title": "参加状況を読み込めませんでした",
+        "message": "申込済みかどうか確認できないため、申込と取消の操作を止めています。再読み込みしてください。"
+      },
+      "backToList": "募集一覧へ戻る",
+      "notFound": {
+        "title": "募集が見つかりません",
+        "message": "削除された、公開されていない、またはURLが間違っている可能性があります。"
+      }
+    },
     "page": {
       "myRecruitmentListings": "自分の参加予定",
       "teamRecruitmentListings": "募集枠管理",

@@ -1,51 +1,37 @@
 package com.mannschaft.app.webhook.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.webhook.DeliveryStatus;
 import com.mannschaft.app.webhook.WebhookErrorCode;
 import com.mannschaft.app.webhook.entity.WebhookDeliveryLogEntity;
 import com.mannschaft.app.webhook.entity.WebhookEndpointEntity;
-import com.mannschaft.app.webhook.entity.WebhookEventSubscriptionEntity;
 import com.mannschaft.app.webhook.repository.WebhookDeliveryLogRepository;
+import com.mannschaft.app.webhook.repository.WebhookDeliveryQueueRepository;
+import com.mannschaft.app.webhook.repository.WebhookDeliveryQueueRepository.RetryTarget;
 import com.mannschaft.app.webhook.repository.WebhookEndpointRepository;
-import com.mannschaft.app.webhook.repository.WebhookEventSubscriptionRepository;
-import com.mannschaft.app.webhook.util.HmacSignatureUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Async;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.UUID;
-import java.util.stream.Collectors;
 
 /**
- * Webhook配信サービス。
- * Outgoing Webhookのイベント配信・配信ログ記録・リトライを担う。
+ * Webhook 配信ログの管理サービス。配信ログの照会と手動再送の受け付けを担う（送信そのものは行わない）。
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class WebhookDeliveryService {
 
-    /** レスポンスボディの保存上限文字数 */
-    private static final int MAX_RESPONSE_BODY_LENGTH = 1000;
-
     private final WebhookEndpointRepository endpointRepository;
-    private final WebhookEventSubscriptionRepository subscriptionRepository;
     private final WebhookDeliveryLogRepository deliveryLogRepository;
-    private final HmacSignatureUtil hmacSignatureUtil;
-    private final ObjectMapper objectMapper;
+    private final WebhookDeliveryQueueRepository deliveryQueueRepository;
     private final AccessControlService accessControlService;
 
     // ========================================
@@ -54,6 +40,10 @@ public class WebhookDeliveryService {
 
     /**
      * 配信ログレスポンスDTO。
+     *
+     * @param retryCount    これまでに予約した自動再送の回数（0〜3）
+     * @param nextAttemptAt 次に送る時刻。status が PENDING・RETRYING のときだけ意味を持つ
+     * @param failureReason 直近の失敗の理由。まだ失敗していない・成功した・知らない値のときは null
      */
     public record DeliveryLogResponse(
             Long id,
@@ -61,6 +51,9 @@ public class WebhookDeliveryService {
             String eventType,
             Integer statusCode,
             DeliveryStatus status,
+            WebhookDeliveryFailure failureReason,
+            int retryCount,
+            Instant nextAttemptAt,
             Long durationMs,
             LocalDateTime sentAt
     ) {}
@@ -70,183 +63,61 @@ public class WebhookDeliveryService {
     // ========================================
 
     /**
-     * イベントを購読しているエンドポイントに非同期で配信する。
-     * スコープ(scopeType/scopeId)でフィルタリングした後、各エンドポイントへ非同期送信する。
-     *
-     * @param eventType イベント種別
-     * @param scopeType スコープ種別
-     * @param scopeId   スコープID
-     * @param payload   送信ペイロード（ObjectMapperでJSON化）
-     */
-    public void deliverEvent(String eventType, String scopeType, Long scopeId, Object payload) {
-        // 指定イベント種別をサブスクライブしているサブスクリプションを取得
-        List<WebhookEventSubscriptionEntity> subscriptions =
-                subscriptionRepository.findByEventType(eventType);
-
-        if (subscriptions.isEmpty()) {
-            log.debug("イベント配信対象なし: eventType={}", eventType);
-            return;
-        }
-
-        // ペイロードをJSON文字列に変換
-        String payloadJson;
-        try {
-            payloadJson = objectMapper.writeValueAsString(payload);
-        } catch (JsonProcessingException e) {
-            log.error("ペイロードのJSON変換に失敗しました: eventType={}", eventType, e);
-            return;
-        }
-
-        // スコープでフィルタして非同期配信
-        for (WebhookEventSubscriptionEntity subscription : subscriptions) {
-            endpointRepository.findById(subscription.getEndpointId())
-                    .filter(ep -> ep.getScopeType().equals(scopeType) && ep.getScopeId().equals(scopeId))
-                    .filter(WebhookEndpointEntity::isActive)
-                    .ifPresent(ep -> deliverAsync(ep, eventType, payloadJson));
-        }
-    }
-
-    /**
-     * 配信ログ一覧を取得する。
+     * 配信ログを新しい順に1ページ取得する。
      *
      * @param actorUserId 操作者ユーザーID（認可検証用）
      * @param endpointId  エンドポイントID
-     * @return 配信ログ一覧
+     * @param page        ページ番号（0始まり）
+     * @param size        1ページの件数（共通の上限に丸める）
+     * @return 配信ログの1ページ
      */
-    public List<DeliveryLogResponse> listDeliveryLogs(Long actorUserId, Long endpointId) {
+    public PagedResponse<DeliveryLogResponse> listDeliveryLogs(
+            Long actorUserId, Long endpointId, int page, int size) {
         // ★BOLA対策: pathのendpointIdから対象entityを先にfetchし、entity由来のscopeで認可する
         WebhookEndpointEntity endpoint = endpointRepository.findById(endpointId)
                 .orElseThrow(() -> new BusinessException(WebhookErrorCode.WEBHOOK_001));
-        accessControlService.checkAdminOrAbove(actorUserId, endpoint.getScopeId(), endpoint.getScopeType());
+        WebhookScopeTypes.requireValidStored(endpoint.getScopeType());
+        accessControlService.checkScopeAdminOnly(actorUserId, endpoint.getScopeId(), endpoint.getScopeType());
 
-        List<WebhookDeliveryLogEntity> logs =
-                deliveryLogRepository.findByEndpointIdOrderByCreatedAtDesc(endpointId);
-        return logs.stream()
-                .map(this::toDeliveryLogResponse)
-                .collect(Collectors.toList());
+        Page<DeliveryLogResponse> logs = deliveryLogRepository
+                .findByEndpointIdOrderByCreatedAtDescIdDesc(endpointId, PageRequests.of(page, size))
+                .map(this::toDeliveryLogResponse);
+        return PagedResponse.of(logs.getContent(), new PagedResponse.PageMeta(
+                logs.getTotalElements(), logs.getNumber(), logs.getSize(), logs.getTotalPages()));
     }
 
     /**
-     * 指定配信ログIDの内容を使って再送する。
+     * 失敗した配信の再送を受け付ける。同じ行・同じ event_id を送信待ちに戻すだけで、送信は待ち行列の処理に任せる。
      *
      * @param actorUserId   操作者ユーザーID（認可検証用）
      * @param deliveryLogId 再送対象の配信ログID
      */
     @Transactional
     public void retryDelivery(Long actorUserId, Long deliveryLogId) {
-        WebhookDeliveryLogEntity deliveryLog = deliveryLogRepository.findById(deliveryLogId)
+        // ★BOLA対策: 配信ログの宛先から求めたscopeで認可する
+        RetryTarget target = deliveryQueueRepository.findRetryTargetById(deliveryLogId)
                 .orElseThrow(() -> new BusinessException(WebhookErrorCode.WEBHOOK_001));
-
-        // ★BOLA対策: 配信ログ経由でエンドポイントentityをfetchし、entity由来のscopeで認可する
-        WebhookEndpointEntity endpoint = endpointRepository.findById(deliveryLog.getEndpointId())
-                .orElseThrow(() -> new BusinessException(WebhookErrorCode.WEBHOOK_001));
-        accessControlService.checkAdminOrAbove(actorUserId, endpoint.getScopeId(), endpoint.getScopeType());
-
-        log.info("Webhook再送開始: deliveryLogId={}, endpointId={}", deliveryLogId, deliveryLog.getEndpointId());
-        deliverAsync(endpoint, deliveryLog.getEventType(), deliveryLog.getRequestPayload());
-    }
-
-    // ========================================
-    // 内部メソッド: 非同期配信
-    // ========================================
-
-    /**
-     * エンドポイントへの配信を非同期で実行する（event-poolスレッドプール使用）。
-     */
-    @Async("event-pool")
-    public void deliverAsync(WebhookEndpointEntity endpoint, String eventType, String payloadJson) {
-        deliverToEndpoint(endpoint, eventType, payloadJson);
-    }
-
-    /**
-     * エンドポイントにHTTP POSTでWebhookを配信し、配信ログを記録する。
-     * 4xx/5xx/タイムアウト時は status=FAILED で記録し、例外は飲み込む。
-     *
-     * @param endpoint    配信先エンドポイント
-     * @param eventType   イベント種別
-     * @param payloadJson JSON文字列ペイロード
-     */
-    @Transactional
-    public void deliverToEndpoint(WebhookEndpointEntity endpoint, String eventType, String payloadJson) {
-        // イベントIDを生成（冪等性保証用）
-        String eventId = UUID.randomUUID().toString();
-
-        // HMAC-SHA256署名を生成
-        String signature = hmacSignatureUtil.sign(payloadJson, endpoint.getSigningSecret());
-
-        // 配信ログを PENDING 状態で先行保存
-        WebhookDeliveryLogEntity deliveryLog = WebhookDeliveryLogEntity.builder()
-                .endpointId(endpoint.getId())
-                .eventType(eventType)
-                .eventId(eventId)
-                .requestPayload(payloadJson)
-                .deliveryStatus(DeliveryStatus.RETRYING) // 送信中扱い
-                .build();
-        deliveryLog = deliveryLogRepository.save(deliveryLog);
-
-        long startMs = System.currentTimeMillis();
-        Integer responseStatus = null;
-        String responseBody = null;
-        DeliveryStatus deliveryStatus;
-        String errorMessage = null;
-
-        try {
-            // java.net.http.HttpClient でPOST送信
-            HttpClient httpClient = HttpClient.newBuilder()
-                    .connectTimeout(Duration.ofMillis(endpoint.getTimeoutMs()))
-                    .build();
-
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(endpoint.getUrl()))
-                    .timeout(Duration.ofMillis(endpoint.getTimeoutMs()))
-                    .header("Content-Type", "application/json")
-                    .header("X-Mannschaft-Signature", signature)
-                    .header("X-Mannschaft-Event-Id", eventId)
-                    .header("X-Mannschaft-Event-Type", eventType)
-                    .POST(HttpRequest.BodyPublishers.ofString(payloadJson))
-                    .build();
-
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-
-            responseStatus = response.statusCode();
-            String rawBody = response.body();
-            // レスポンスボディは先頭1000文字まで保存
-            responseBody = rawBody != null && rawBody.length() > MAX_RESPONSE_BODY_LENGTH
-                    ? rawBody.substring(0, MAX_RESPONSE_BODY_LENGTH)
-                    : rawBody;
-
-            // 2xx は成功、それ以外は失敗
-            if (responseStatus >= 200 && responseStatus < 300) {
-                deliveryStatus = DeliveryStatus.SUCCESS;
-                endpoint.resetFailureCount();
-                log.info("Webhook配信成功: endpointId={}, eventType={}, status={}", endpoint.getId(), eventType, responseStatus);
-            } else {
-                deliveryStatus = DeliveryStatus.FAILED;
-                endpoint.recordFailure();
-                errorMessage = "HTTPステータスエラー: " + responseStatus;
-                log.warn("Webhook配信失敗（HTTPエラー）: endpointId={}, eventType={}, status={}", endpoint.getId(), eventType, responseStatus);
-            }
-
-        } catch (Exception e) {
-            // タイムアウト・接続エラー等
-            deliveryStatus = DeliveryStatus.FAILED;
-            endpoint.recordFailure();
-            errorMessage = e.getMessage() != null
-                    ? e.getMessage().substring(0, Math.min(e.getMessage().length(), 500))
-                    : "不明なエラー";
-            log.warn("Webhook配信例外: endpointId={}, eventType={}, error={}", endpoint.getId(), eventType, errorMessage, e);
+        // 削除済みの宛先は、ADMIN 本人以外には存在しないものとして扱う
+        if ("DELETED".equals(target.getEndpointState())
+                && !(WebhookScopeTypes.isExact(target.getScopeType()) && accessControlService.canActAsScopeAdminOnly(
+                        actorUserId, target.getScopeId(), target.getScopeType()))) {
+            throw new BusinessException(WebhookErrorCode.WEBHOOK_001);
+        }
+        WebhookScopeTypes.requireValidStored(target.getScopeType());
+        accessControlService.checkScopeAdminOnly(actorUserId, target.getScopeId(), target.getScopeType());
+        if (!"ACTIVE".equals(target.getEndpointState())) {
+            throw new BusinessException(WebhookErrorCode.WEBHOOK_018);
         }
 
-        long durationMs = System.currentTimeMillis() - startMs;
+        // 行ロックを取ってから状態を見るので、同時に押されても受け付けは1回だけになる
+        WebhookDeliveryLogEntity deliveryLog = deliveryLogRepository.findByIdForUpdate(deliveryLogId)
+                .orElseThrow(() -> new BusinessException(WebhookErrorCode.WEBHOOK_001));
+        if (deliveryLog.getDeliveryStatus() != DeliveryStatus.FAILED) {
+            throw new BusinessException(WebhookErrorCode.WEBHOOK_017);
+        }
+        deliveryLog.requeueManually(Instant.now());
 
-        // managed エンティティを直接ミューテートして id を保持したまま UPDATE を発行する
-        // （toBuilder().build()→save は継承フィールド id を引き継がず INSERT 化するため廃止）
-        deliveryLog.applyDeliveryResult(responseStatus, deliveryStatus, errorMessage);
-        deliveryLogRepository.save(deliveryLog);
-        endpointRepository.save(endpoint);
-
-        log.debug("Webhook配信ログ記録: endpointId={}, eventId={}, status={}, durationMs={}",
-                endpoint.getId(), eventId, deliveryStatus, durationMs);
+        log.info("Webhook手動再送を受付: deliveryLogId={}, endpointId={}", deliveryLogId, deliveryLog.getEndpointId());
     }
 
     // ========================================
@@ -263,6 +134,9 @@ public class WebhookDeliveryService {
                 e.getEventType(),
                 e.getResponseStatus(),
                 e.getDeliveryStatus(),
+                WebhookDeliveryFailure.fromStored(e.getErrorMessage()),
+                e.getRetryCount(),
+                e.getNextAttemptAt(),
                 null, // durationMsはエンティティに未定義のためnull
                 e.getCreatedAt()
         );

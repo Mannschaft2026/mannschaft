@@ -2,7 +2,11 @@ package com.mannschaft.app.reservation.controller;
 
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.reservation.ReservationBlockedResourceType;
 import com.mannschaft.app.reservation.dto.BlockedTimeImpactResponse;
 import com.mannschaft.app.reservation.dto.BlockedTimeRequest;
@@ -20,10 +24,11 @@ import com.mannschaft.app.reservation.entity.ReservationTeamSettingEntity;
 import com.mannschaft.app.reservation.service.ReservationBusinessHourService;
 import com.mannschaft.app.reservation.service.ReservationManageAccessGate;
 import com.mannschaft.app.reservation.service.ReservationPolicyService;
-import com.mannschaft.app.reservation.service.ReservationSlotTemplateService;
+import com.mannschaft.app.reservation.service.ReservationSlotGenerationService;
 import com.mannschaft.app.reservation.service.ReservationTeamSettingService;
 import com.mannschaft.app.reservation.service.ReservationViewAccessGuard;
 import com.mannschaft.app.reservation.service.SlotGenerationPartialException;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -64,7 +69,7 @@ public class ReservationBusinessHourController {
     private final ReservationTeamSettingService teamSettingService;
     private final ReservationPolicyService policyService;
     /** 営業時間変更差分の同期自動生成用（保存 tx 外側で呼ぶ・F03.4.5 §3.2）。 */
-    private final ReservationSlotTemplateService templateService;
+    private final ReservationSlotGenerationService slotGenerationService;
     /** F03.4.5 §7: pending_expire 設定変更の監査ログ記録用（@Async・失敗してもメイン処理を止めない）。 */
     private final AuditLogService auditLogService;
     /**
@@ -77,6 +82,8 @@ public class ReservationBusinessHourController {
 
     /** 予約管理の門（CMP-261225-0240。PATCH 設定の呼び方以外の項目の判定）。 */
     private final ReservationManageAccessGate reservationManageAccessGate;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
+    private final TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
 
 
     /**
@@ -109,11 +116,12 @@ public class ReservationBusinessHourController {
             @PathVariable Long teamId,
             @Valid @RequestBody BusinessHoursUpdateRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        long generation = authorizeReservationWrite(teamId, userId);
         // ① 保存 tx をコミットさせる（@Transactional 内）＋変更曜日を検出
-        BusinessHoursUpdateOutcome outcome = businessHourService.updateBusinessHours(teamId, request);
+        BusinessHoursUpdateOutcome outcome = businessHourService.updateBusinessHours(teamId, request, generation);
         // ② 保存 tx コミット後・@Transactional の外側で変更曜日差分を同期生成（§3.2 の tx 境界）
-        SlotGenerationResultDto generation = generateForChangedDays(teamId, outcome, userId);
-        return ResponseEntity.ok(ApiResponse.of(new BusinessHoursSaveResponse(outcome.hours(), generation)));
+        SlotGenerationResultDto result = generateForChangedDays(teamId, outcome, userId, generation);
+        return ResponseEntity.ok(ApiResponse.of(new BusinessHoursSaveResponse(outcome.hours(), result)));
     }
 
     /**
@@ -121,10 +129,10 @@ public class ReservationBusinessHourController {
      * 正直に報告する（握りつぶさず {@code log.error}・翌朝の日次バッチが自己修復）。
      */
     private SlotGenerationResultDto generateForChangedDays(
-            Long teamId, BusinessHoursUpdateOutcome outcome, Long userId) {
+            Long teamId, BusinessHoursUpdateOutcome outcome, Long userId, long expectedGeneration) {
         try {
             GenerateSlotsResponse generation =
-                    templateService.generateForDaysOfWeek(teamId, outcome.changedDays(), userId);
+                    slotGenerationService.generateForDaysOfWeek(teamId, outcome.changedDays(), userId, expectedGeneration);
             return SlotGenerationResultDto.of(generation);
         } catch (SlotGenerationPartialException partial) {
             // 先行チャンクはコミット済み。その実件数を failed=true とともに正直に報告する（§3.1 契約・0で握り潰さない）。
@@ -164,7 +172,10 @@ public class ReservationBusinessHourController {
     public ResponseEntity<ApiResponse<BlockedTimeResponse>> createBlockedTime(
             @PathVariable Long teamId,
             @Valid @RequestBody BlockedTimeRequest request) {
-        BlockedTimeResponse response = businessHourService.createBlockedTime(teamId, request, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        long generation = authorizeReservationWrite(teamId, userId);
+        BlockedTimeResponse response =
+                businessHourService.createBlockedTime(teamId, request.authorizedFor(teamId, generation), userId);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -179,7 +190,9 @@ public class ReservationBusinessHourController {
             @PathVariable Long teamId,
             @PathVariable Long blockedId,
             @Valid @RequestBody BlockedTimeRequest request) {
-        BlockedTimeResponse response = businessHourService.updateBlockedTime(teamId, blockedId, request);
+        long generation = authorizeReservationWrite(teamId, SecurityUtils.getCurrentUserId());
+        BlockedTimeResponse response =
+                businessHourService.updateBlockedTime(teamId, blockedId, request.authorizedFor(teamId, generation));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -216,8 +229,19 @@ public class ReservationBusinessHourController {
     public ResponseEntity<Void> deleteBlockedTime(
             @PathVariable Long teamId,
             @PathVariable Long blockedId) {
-        businessHourService.deleteBlockedTime(teamId, blockedId);
+        long generation = authorizeReservationWrite(teamId, SecurityUtils.getCurrentUserId());
+        businessHourService.deleteBlockedTime(teamId, blockedId, generation);
         return ResponseEntity.noContent().build();
+    }
+
+    private long authorizeReservationWrite(Long teamId, Long userId) {
+        // @PreAuthorize は入力検証より先に拒否するため維持し、保存の認可は取得した世代に結び直す。
+        long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, teamId);
+        reservationManageAccessGate.requireManage(userId, teamId);
+        if (teamLifecycleQuery.readCommittedState(teamId).filter(state -> !state.deleted()).isEmpty()) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        return generation;
     }
 
     /**

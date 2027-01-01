@@ -40,6 +40,7 @@ export function useSupporterManagement(
   const teamApi = useTeamApi()
   const orgApi = useOrganizationApi()
   const notification = useNotification()
+  const { t } = useI18n()
   const { handleApiError } = useErrorHandler()
 
   const autoApprove = ref(false)
@@ -114,7 +115,7 @@ export function useSupporterManagement(
         await orgApi.updateSupporterSettings(scopeId.value, { autoApprove: value })
       }
       autoApprove.value = value
-      notification.success(value ? '自動承認をONにしました' : '自動承認をOFFにしました')
+      notification.success(t(value ? 'scope_detail.supporters.auto_approve_on' : 'scope_detail.supporters.auto_approve_off'))
     } catch (error) {
       handleApiError(error, 'サポーター設定更新')
       autoApprove.value = !value
@@ -250,7 +251,7 @@ export function useSupporterManagement(
       }
       approveErrorKey.value = null
       removeProcessed([applicationId])
-      notification.success('申請を承認しました')
+      notification.success(t('scope_detail.supporters.approved'))
       await Promise.all([fetchApplications(loadedApplicationPage.value), fetchSupporters()])
     } catch (error) {
       handleApproveError(error, 'サポーター承認')
@@ -272,7 +273,7 @@ export function useSupporterManagement(
         await orgApi.rejectSupporterApplication(scopeId.value, applicationId)
       }
       removeProcessed([applicationId])
-      notification.success('申請を却下しました')
+      notification.success(t('scope_detail.supporters.rejected'))
       await fetchApplications(loadedApplicationPage.value)
     } catch (error) {
       handleApiError(error, 'サポーター却下')
@@ -294,7 +295,7 @@ export function useSupporterManagement(
       }
       approveErrorKey.value = null
       removeProcessed(ids)
-      notification.success(`${ids.length}件の申請を一括承認しました`)
+      notification.success(t('scope_detail.supporters.bulk_approved', { count: ids.length }, ids.length))
       await Promise.all([fetchApplications(loadedApplicationPage.value), fetchSupporters()])
     } catch (error) {
       handleApproveError(error, 'サポーター一括承認')

@@ -2,6 +2,8 @@ package com.mannschaft.app.reservation.service;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.ErrorResponse;
 import com.mannschaft.app.reservation.ReservationDayOfWeek;
 import com.mannschaft.app.reservation.ReservationErrorCode;
@@ -29,6 +31,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 
@@ -95,6 +98,7 @@ public class ReservationSlotGenerationService {
     private final TeamTimezoneResolver teamTimezoneResolver;
     /** 担当者の判定と警告（CMP-261216-1048 PR-3）。 */
     private final ReservationGenerationStaffGuard staffGuard;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
 
     @org.springframework.beans.factory.annotation.Autowired
     public ReservationSlotGenerationService(ReservationSlotTemplateRepository templateRepository,
@@ -103,7 +107,8 @@ public class ReservationSlotGenerationService {
                                             PlatformTransactionManager transactionManager,
                                             Clock clock,
                                             TeamTimezoneResolver teamTimezoneResolver,
-                                            ReservationGenerationStaffGuard staffGuard) {
+                                            ReservationGenerationStaffGuard staffGuard,
+                                            ScopeLifecycleLockService scopeLifecycleLockService) {
         this.templateRepository = templateRepository;
         this.slotRepository = slotRepository;
         this.businessHourRepository = businessHourRepository;
@@ -113,6 +118,7 @@ public class ReservationSlotGenerationService {
         this.clock = clock;
         this.teamTimezoneResolver = teamTimezoneResolver;
         this.staffGuard = java.util.Objects.requireNonNull(staffGuard, "staffGuard");
+        this.scopeLifecycleLockService = scopeLifecycleLockService;
     }
 
     /**
@@ -144,7 +150,8 @@ public class ReservationSlotGenerationService {
             fromByTemplate.put(template.getId(), tomorrow);
         }
         GenerateSlotsResponse response =
-                generateInternal(teamId, templates, fromByTemplate, tomorrow, horizonTo, createdBy, false, teamZone);
+                generateInternal(teamId, templates, fromByTemplate, tomorrow, horizonTo, createdBy, false, teamZone,
+                        OptionalLong.empty());
         log.info("週間テンプレート手動生成: teamId={}, weeks={}, generated={}, skippedExisting={}, "
                         + "skippedClosedDay={}, skippedOutsideHours={}",
                 teamId, effectiveWeeks, response.getGeneratedCount(), response.getSkippedExistingCount(),
@@ -187,6 +194,25 @@ public class ReservationSlotGenerationService {
     public GenerateSlotsResponse generateForTemplates(Long teamId,
                                                       List<ReservationSlotTemplateEntity> templates,
                                                       Long createdBy) {
+        return generateForTemplates(teamId, templates, createdBy, OptionalLong.empty());
+    }
+
+    /** 営業時間保存を認可した世代を、その後の各日付の書込TXへ引き継ぐ。 */
+    public GenerateSlotsResponse generateForDaysOfWeek(
+            Long teamId, Set<ReservationDayOfWeek> days, Long userId, long expectedGeneration) {
+        List<ReservationSlotTemplateEntity> templates = days == null || days.isEmpty() ? List.of()
+                : templateRepository.findByTeamIdAndIsActiveTrue(teamId).stream()
+                        .filter(template -> days.contains(template.getDayOfWeek()))
+                        .toList();
+        if (!templates.isEmpty()
+                && scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, teamId) != expectedGeneration) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        return generateForTemplates(teamId, templates, userId, OptionalLong.of(expectedGeneration));
+    }
+
+    private GenerateSlotsResponse generateForTemplates(
+            Long teamId, List<ReservationSlotTemplateEntity> templates, Long createdBy, OptionalLong expectedGeneration) {
         ZoneId teamZone = resolveTeamZone(teamId);
         LocalDate tomorrow = teamLocalDate(teamId, teamZone).plusDays(1);
         LocalDate horizonTo = tomorrow.plusDays(TEMPLATE_HORIZON_DAYS);
@@ -198,7 +224,8 @@ public class ReservationSlotGenerationService {
             fromByTemplate.put(template.getId(), tomorrow);
         }
         GenerateSlotsResponse response =
-                generateInternal(teamId, templates, fromByTemplate, tomorrow, horizonTo, createdBy, false, teamZone);
+                generateInternal(teamId, templates, fromByTemplate, tomorrow, horizonTo, createdBy, false, teamZone,
+                        expectedGeneration);
         log.info("週間テンプレート同期自動生成: teamId={}, templateCount={}, generated={}, skippedExisting={}, "
                         + "skippedClosedDay={}, skippedOutsideHours={}",
                 teamId, templates.size(), response.getGeneratedCount(), response.getSkippedExistingCount(),
@@ -317,7 +344,8 @@ public class ReservationSlotGenerationService {
             fromByTemplate.put(template.getId(), from);
         }
         GenerateSlotsResponse response =
-                generateInternal(teamId, templates, fromByTemplate, tomorrow, horizonTo, null, false, teamZone);
+                generateInternal(teamId, templates, fromByTemplate, tomorrow, horizonTo, null, false, teamZone,
+                        OptionalLong.empty());
         log.info("週間テンプレート差分生成（バッチ）: teamId={}, generated={}, skippedExisting={}, "
                         + "skippedClosedDay={}, skippedOutsideHours={}",
                 teamId, response.getGeneratedCount(), response.getSkippedExistingCount(),
@@ -337,7 +365,8 @@ public class ReservationSlotGenerationService {
                                                    LocalDate horizonTo,
                                                    Long createdBy,
                                                    boolean skipBusinessHours,
-                                                   ZoneId suppliedTeamZone) {
+                                                   ZoneId suppliedTeamZone,
+                                                   OptionalLong expectedGeneration) {
         // 曜日 → 営業時間（行の無い曜日はキー欠損 = 営業時間未定義としてスキップ・F-7b）
         ZoneId teamZone = suppliedTeamZone == null ? resolveTeamZone(teamId) : suppliedTeamZone;
         Map<String, ReservationBusinessHourEntity> businessHours = new HashMap<>();
@@ -381,10 +410,15 @@ public class ReservationSlotGenerationService {
             // （在庫が DB にコミットされていないため・§3.1「カウントはコミット済みチャンク分」）。
             Counts chunkCounts = new Counts();
             try {
-                chunkTransactionTemplate.executeWithoutResult(status ->
-                        generateForDate(teamId, currentDate, dow, dayTemplates,
-                                businessHours.get(dow.name()), existingCells, staffByTemplate, createdBy, chunkCounts,
-                                skipBusinessHours, teamZone));
+                chunkTransactionTemplate.executeWithoutResult(status -> {
+                    if (expectedGeneration.isPresent()) {
+                        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, teamId,
+                                expectedGeneration.getAsLong(), CommonErrorCode.COMMON_002);
+                    }
+                    generateForDate(teamId, currentDate, dow, dayTemplates,
+                            businessHours.get(dow.name()), existingCells, staffByTemplate, createdBy, chunkCounts,
+                            skipBusinessHours, teamZone);
+                });
             } catch (RuntimeException chunkFailure) {
                 // 先行チャンクは既にコミット済み。その実件数を例外に載せて上位（保存フローのコントローラ）が
                 // トーストに正直な件数を出せるようにする（0 件で握り潰さない＝症状の黙殺を避ける・根治原則）。

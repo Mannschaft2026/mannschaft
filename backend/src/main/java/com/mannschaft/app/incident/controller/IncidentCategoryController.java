@@ -49,15 +49,16 @@ public class IncidentCategoryController {
 
     /**
      * スコープに紐づくカテゴリ一覧を取得する。
-     * 認可: MEMBER 以上
+     * 認可: MEMBER 以上。無効カテゴリを含める includeInactive=true は管理者のみ
      */
     @GetMapping
     public ApiResponse<List<IncidentCategoryResponse>> listCategories(
             @RequestParam String scopeType,
-            @RequestParam Long scopeId) {
+            @RequestParam Long scopeId,
+            @RequestParam(defaultValue = "false") boolean includeInactive) {
         Long userId = SecurityUtils.getCurrentUserId();
         List<IncidentCategoryResponse> response =
-                incidentCategoryService.listCategories(scopeType, scopeId, userId);
+                incidentCategoryService.listCategories(scopeType, scopeId, includeInactive, userId);
         return ApiResponse.of(response);
     }
 

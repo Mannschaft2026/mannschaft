@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.ByteBuffer;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -40,10 +41,34 @@ public class ScopeLifecycleLockService {
     public void lockAndCheckGeneration(ScopeLifecycleKind scopeKind, Long scopeId,
             long expectedGeneration, ErrorCode rejectionCode) {
         acquire(scopeKind, scopeId);
+        checkGeneration(new ExpectedGeneration(scopeKind, scopeId, expectedGeneration, rejectionCode));
+    }
+
+    /**
+     * 複数の親を同じ業務TXでロックする。取得順をスコープで統一し、拒否理由は呼出元の優先順で判定する。
+     * 同じ親を別々に認可した場合も、両方の取得時点の世代を検証する。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockAndCheckGenerations(List<ExpectedGeneration> expectedGenerations) {
+        expectedGenerations.stream()
+                .map(expected -> new ScopeKey(expected.kind(), expected.id()))
+                .distinct()
+                .sorted(Comparator.comparing(ScopeKey::kind).thenComparing(ScopeKey::id))
+                .forEachOrdered(key -> acquire(key.kind(), key.id()));
+        expectedGenerations.forEach(this::checkGeneration);
+    }
+
+    public record ExpectedGeneration(ScopeLifecycleKind kind, Long id, long generation, ErrorCode rejectionCode) {
+    }
+
+    private record ScopeKey(ScopeLifecycleKind kind, Long id) {
+    }
+
+    private void checkGeneration(ExpectedGeneration expected) {
         // ロック待ち前の MVCC snapshot を使わず、最新の値を locking read で読む。
-        long current = ((Number) generationQuery(scopeKind, scopeId, true).getSingleResult()).longValue();
-        if (current != expectedGeneration) {
-            throw new BusinessException(rejectionCode);
+        long current = ((Number) generationQuery(expected.kind(), expected.id(), true).getSingleResult()).longValue();
+        if (current != expected.generation()) {
+            throw new BusinessException(expected.rejectionCode());
         }
     }
 

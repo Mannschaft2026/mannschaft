@@ -16,7 +16,7 @@
 | Q2 | notification を暫定core に入れるか | **入れない**。通常の業務モジュールとして扱う |
 | Q3 | 粒度 | **Modulith は全トップレベルパッケージを個別モジュール**、**Gradle サブプロジェクトは関連領域の束（10〜20 程度）**（§3.2） |
 | Q4 | 台帳の単位 | **子 CMP は Phase・レーン単位（10〜15 行程度）**。領域ごとのロットは親 Issue のチェックリストで管理し、台帳の「1戦役1行」を守る（§8.3） |
-| Q5 | 凍結定数の運用 | **`EXPECTED_LINES_*` を「上限」方式へ変更**し、専用の締めレーン（L-SHIME）が定期的に実測値へ引き下げる。返済 PR は定数を触らない＝並行マージ可（§7.4） |
+| Q5 | 凍結定数の運用 | **`EXPECTED_LINES_*` を「上限」方式へ変更**し、専用の締めレーン（L-SHIME）が定期的に実測値へ引き下げる。通常の返済 PR は定数を触らず並行マージ可。L2の証拠付き実測定数減だけはlimited-editの一括予約で許す（§7.4） |
 | Q6 | 外部 API 契約 | **既存契約を変えない**。採用確定の応答の `chatRoomId` は今と同じく常に整数で返す（null を返す案は不採用）。L1-M の SYSTEM_ADMIN 専用2 API と専用 schema の追加だけを限定例外とする（§10、[2026-10-29裁可](https://github.com/kenta-0420/mannschaft/issues/4022#issuecomment-6483913607)） |
 
 殿判断（上記方針から導出）:
@@ -132,7 +132,7 @@ common の業務依存の代表（いずれも §6.1 で kernel から追い出�
 ### 2.5 Spring・ビルド・テストの構成
 
 - `MannschaftApplication.java:7` に `@SpringBootApplication` のみ。`@EntityScan` / `@EnableJpaRepositories` / `@ComponentScan` は無く、ルートパッケージ `com.mannschaft.app` 配下を暗黙スキャンしている。`@Entity` を持つファイルは 815。
-- Spring Boot 3.5.13（`build.gradle.kts:7`）、Gradle 8.14.4、ArchUnit 1.3.0（`build.gradle.kts:126`）。buildSrc・version catalog 無し。`build.gradle.kts` は 1,211 行。configuration cache は無効。
+- Spring Boot 3.5.13（`build.gradle.kts:7`。起票時点 2026-10-21 の値。CMP-261225-2113 で 3.5.16 に上げた。本節の他の行番号も起票時点のもの）、Gradle 8.14.4、ArchUnit 1.3.0（`build.gradle.kts:126`）。buildSrc・version catalog 無し。`build.gradle.kts` は 1,211 行。configuration cache は無効。
 - 品質ゲート: jacoco は単一プロジェクト前提（:6・:1042）。OWASP Dependency-Check は `dependencyCheckAnalyze`（:1105-1111）で、週次の `.github/workflows/security-scan.yml:66` も `./gradlew dependencyCheckAnalyze` を呼ぶ。
 - OpenAPI 生成: 出力先は `file("${projectDir.parentFile}/docs")`（`build.gradle.kts:1161`）。`projectDir` が `backend/` であることを前提にした相対指定で、サブプロジェクトへ移すと `docs/` を指さなくなる。
 - テストの実測記録（`build.gradle.kts` のコメント）:
@@ -545,7 +545,7 @@ config → 業務の import 41 件は、Spring 設定が業務の Bean を直接
 
 ### 7.2 単独オーナーの共有資産
 
-以下はロット間で同時に触ってはならない。触るのは括弧内のレーンだけで、他レーンは変更が必要になったら親 Issue で依頼する。
+以下はロット間で同時に触ってはならない。触るのは括弧内のレーンを原則とし、他レーンは変更が必要になったら親 Issue で依頼する。L2の凍結行削除・実測定数減・正規再生成だけは§7.4の限定予約を例外とし、番人の判定・除外・検出の変更権限は渡さない。
 
 - kernel（`common` の残り）と認可 interface（L1-K / L1-A / L1-R）
 - 番人（`common/architecture/` 配下。L1-G0 / L1-F / L1-G。`DomainPackages` は L1-G、`NotificationTransactionBoundaryGuardTest` は L1-G、D-3 / D-3T は L1-G0）。凍結ストアの行の減少は各ロットが §7.4 の手順で行う
@@ -565,7 +565,7 @@ config → 業務の import 41 件は、Spring 設定が業務の Bean を直接
 3. **着手時**: レーンの子 CMP が未起票なら採番して `node scripts/task-list-ledger.mjs add "<7列行>"` で台帳に申告（`docs/task-list/changes/`）として起票する（月別ファイル `docs/task-list/YYYY-MM.md` は直接編集しない。§8.3）。親 Issue に「着手: <レーン/ロット> / 子 CMP / 対象ドメイン / ブランチ名」をコメントし、チェックリストの担当欄を埋める。宣言は PR を立てる前に行う。
 4. **中断時**: `/引継` で引き継ぎ書を作り、親 Issue に「中断: <レーン/ロット> / 引き継ぎ書の所在 / 担当を保持するか解放するか」をコメントする。
 5. **断念・完了時**: 親 Issue に「解放」または「完了: PR #」をコメントし、チェックリストを更新する。黙って離脱しない。
-6. **放置の扱い**: 宣言から 3 日間、親 Issue にも PR にも更新が無いロットは、他セッションが親 Issue で問い合わせ、さらに 24 時間応答が無ければ引き取ってよい（引き取った旨をコメントする）。
+6. **放置の扱い**: 宣言から3日間、親 Issue にも PR にも更新が無いロットは親 Issue で問い合わせ、さらに24時間応答が無ければ引取候補として親 Issue に宣言する。この照会・候補判断は維持するが、既存hold・担当権・共有予約は時間だけでは移管されない。現担当の明示解放、足軽と共有編集の停止、証拠付きCLI handoff/releaseの確定を確認してから移管する。連絡不能の場合はマスター裁可へ上げ、裁可と停止・引継ぎ証拠を記録して処理し、自動取得しない。関白当番がいればこの調整を依頼し、不在でも各大名は入口充足済みの別作業を通常どおり進める。
 
 **同一ドメインを2セッションが触らない仕組み**: (a) 親 Issue のチェックリストの担当欄、(b) ブランチ名を `feature/<issue>-boundary-<domain>` に統一し、着手前に `gh pr list --search "boundary-<domain>"` で確認する、(c) 競合が起きた場合は親 Issue で先に宣言した側を正とし、後から宣言した側が撤退する。
 
@@ -576,13 +576,16 @@ config → 業務の import 41 件は、Spring 設定が業務の Bean を直接
 **L1-F 完了後**（上限方式）:
 
 - `EXPECTED_LINES_*` は**上限**とする。ストアの行数が上限を**超えたら fail**（新規違反の混入）、上限以下なら pass する。
-- **返済 PR は定数を触らない。** 返済 PR 同士は並行にマージできる。
+- **通常の返済 PR は定数を触らない。** 同じストアの別行削除は引き続き並行にマージでき、ストア全体の予約は要求しない。限定例外として、L2 working ownerが以下のlimited-edit予約を取得した場合だけ、証拠付きの実測定数減を認める。
 - **返済 PR はストアの減少行を commit し、減少行と返済内容の照合を PR 本文に必ず書く**（消えた各行について、どの変更で解消したか）。照合のない減少行は検分で差し戻す。形式は正しいが誤って消えた行（`--tests` 絞り込み等）を、締めまで待たずに PR の段階で止めるため。
 - **ストアの衝突の解き方**: 返済 PR 同士がストアの隣接行を消して衝突した場合は、ファイルを手で解かず、**main 側のストアを採って**から、マージ後のツリーで絞り込みなしの `./scripts/gradle-turnstile.sh ./gradlew archUnitTest` を実行してストアを再生成する。再生成後の減少行が自分の照合と一致することを確かめる。
+- **L2の限定編集予約**: [運用手順](../development/boundary-coordination.md#l2の限定編集予約)の `update --lane <L2レーン> --owner <UUID> --resource limited-edit --acquire --kind <kind> --evidence 'PR #6448 / 対象 / 根拠'` を使う。入口充足済みのworking ownerだけが、凍結行削除（freeze-delete）・実測定数減（count-decrease）・最新main上で境界返済に直接伴うストア等の正規生成物の再生成（regenerate）を申告できる。通常の別行削除は予約不要で、共有変更をまとめて統合する場合に予約する。architectureとfreeze-constantsを既存heldへ一括取得し、片方が既存hold・他レーンと競合すれば両方とも取得しない。7領地・全配賦・manifest/stateのschema・keys・digestを変えず、依存・gate・L5排他も維持する。
+- **定数減の追加条件**: `EXPECTED_LINES_*` のほか、同一返済で整合必須の完全一致型定数（`RawSqlTimeColumnGuardTest.EXPECTED_FROZEN_TIME_COLUMN_JAVA_BOUND` 等）も対象に含む。count-decreaseには `--before 50 --after 49 --measured 49` のように3つの非負整数を必須とし、after<beforeかつafter=measuredを満たす。0への減少は許すが据置・増加・負数・小数・欠損は拒否する。行削除を伴う場合もcount-decreaseの予約1回へまとめる。最新mainの既定コマンドによる正規再生成と実測、削除全行と自ロット返済の照合、定数diff、対象の完全一致型番人を含む試験を独立検分し、必須CIのgreenとmain着地を確認する。PR本文と既定の履歴・証跡（ArchUnit凍結は `archunit_freeze_history.md`）へ記録する。CLIは申告と排他だけを検査し、実差分・実測の正しさは保証しない。予約成功を独立検分や必須CIの代用にしない。
+- **限定範囲の禁止事項と終了**: 再生成は境界返済に直接伴う正規生成物に限り、凍結ストアには絞込なしarchUnitTestを使う。build・weights・verify-list等の別予約の専有資産や他所管へ範囲を広げず、その変更は既存手順に従う。この予約は凍結行・定数の増加、番人の判定・除外・検出・formatter、UUID/`stored.rules`、全体refreeze・常時store creation・`--tests`絞込を許可しない。編集停止後は `--resource limited-edit --free --confirmed-stopped --evidence 'PR #6448 / 対象 / 停止・統合・引渡し根拠'` で2資源を一括解放する。paused/blockedは保持、done/releaseは解放、territory handoffは次ownerへ両方維持する。旧CLIは予約中のL2 heldを読めないため、予約前に全担当がmain上の新版CLIへ更新し、読取失敗を再初期化で回避しない。
 - **ストア形式の健全性チェック（常時）**: 行が整列していること、重複が無いこと、各行が対応する番人の文言の形式に合うこと、ストアの対応表（`stored.rules`）と実ファイルが一致することを、毎回の CI で検査する。
 - **L1-Fの一度限りの記録移行**: D-1 / D-3 / D-5の既存prefixに ` | dependency: <Dependency.getDescription()> [occurrence=N]` を付ける。同じ既定fuzzy照合群内で1から番号を振り、同一行の同callも別記録で保持する。実全量候補の旧prefix射影頻度Mapを移行前と照合し、dedupしない。初回に限り、旧文言の既知Set照合で見逃されていた既存群内のD-1+119 / D-3+33 / D-5+26（延べ178、削減0・新class-pair0）を既存負債として全件説明し、三上限を2037→2156 / 1292→1325 / 1850→1876へ補正することを2026-10-22にマスターが承認した。この承認増分を差し引いた頻度Mapはbeforeと全件一致しなければならない。根拠と全72prefix群の差分は [初回移行証拠](../evidence/CMP-261021-2213-l1-f-recording-migration.md) に記録する。以後の補正や新規負債追加を許す例外ではない。他4store、UUID、`stored.rules`、他4上限は変えない。L1-G0完了後に行い、移行中は他レーンの返済による同三store変更と同時実施しない。行移動・別行と同一行の整形で件数が不変なら既定freezeが通り、増加はfail、減少はchip-awayすることを実検体で固定する。全体refreezeや常時store creationは許可しない。
 - **main PR4070の新規依存1件に対する限定承認（2026-10-24）**: `ScopeWidgetSummaryService.buildLatestBlogPosts` に追加された `BlogPostEntity.getSlug()` の1依存だけを、上の初回承認178件とは別の真の新規依存として許容することをマスターが「承認」と明示した。D-1ストアへ当該descriptionをoccurrence=1で1行追加し、上限2156→2157とする。初回承認値2156と178件の履歴自体は変更しない。既存prefix群は6→7、旧2156行・他7storeファイル・他6上限・判定/除外・formatter・タグ・重み・実行時間制限は不変。この承認は当該1件だけに限り、以後の追加を認めない。根拠は[移行証拠の限定承認履歴](../evidence/CMP-261021-2213-l1-f-recording-migration.md)へ分離記録する。
-- **締めレーン L-SHIME**（常設・単独オーナー）: 定期的に（**週1回**、または親 Issue のチェックリストでロットが3つ完了するごとの早い方）、main のストアの実測行数へ定数を引き下げる PR を出す。PR では前回の締めからストアで減った行の diff を人が確認し、各返済 PR の照合と突き合わせる（説明のつかない減少は事故として扱い、行を戻す）。あわせて L0-C の集計でドメイン別の推移を親 Issue に報告する。
+- **締めレーン L-SHIME**（常設・単独オーナー）: 定期的に（**週1回**、または親 Issue のチェックリストでロットが3つ完了するごとの早い方）、main のストアの実測行数へ定数を引き下げる PR を出す。PR では前回の締めからストアで減った行の diff を人が確認し、各返済 PR の照合と突き合わせる（説明のつかない減少は事故として扱い、行を戻す）。L2のcount-decreaseが先行した分もその証拠と突き合わせ、定期締めを省略しない。あわせて L0-C の集計でドメイン別の推移を親 Issue に報告する。
 - **意図しない減少の検出が遅れるリスク**: 上限方式では、ストアの行が誤って消えても番人は fail しない。緩和策は (1) 各返済 PR での減少行の照合（上記）、(2) 締めの頻度（週1回以上）と締め時の人による確認、(3) 常時の形式健全性チェック、(4) ストアの変更を CODEOWNERS のレビュー必須のまま維持（`backend/.claudecode.md` §30）、(5) `--tests` での絞り込み実行の禁止を各 PR の手順に明記、の5つである。
 - **定数横の履歴コメント**: 現在 `EXPECTED_LINES_*` の横に積まれている減少履歴のコメントは、L1-F で `docs/architecture/archunit_freeze_history.md` へ移し、以後の締めの記録もそこへ追記する。
 
@@ -625,7 +628,7 @@ config → 業務の import 41 件は、Spring 設定が業務の Bean を直接
 | L1-M | Modulith 導入・イベント基盤・Registry の限定・管理/影響通知 | L0-S、L1-B、L1-G0 | `build-logic/` の依存定義、Registry/試行状態の新規 Flyway、Modulith 設定、kernel の新規ファイル、新規 `moduleevent` 基盤、承認済み管理2 API/専用 DTO、owner 調整済み通知接続、関連テスト | shard 設定、凍結ストア、既存 owner の未調整ファイル、L2配賦/manifest | §9.1 の L1-M 条件 |
 | L1-F | 凍結番人の上限方式化・形式健全性・履歴の docs 移設 | なし | `ArchUnitFreezeStoreIntegrityTest` とその自己テスト、D-1/D-3/D-5の記録formatterと実検体、3storeの一度限りの形式移行と§7.4承認値への三上限補正、初回移行証拠、`archunit_freeze_history.md`、§30の旧運用同期 | 判定・除外・Dependencyごとの検出、他4store、UUID、`stored.rules`、他4上限、build設定 | §9.1 の L1-F 条件 |
 | L1-G | 番人の新設・改修（L1-G0 以外） | L1-K、L1-M | `common/architecture/`（L1-G0・L1-F の対象を除く）、`DomainPackages` | 凍結ストアの中身 | §9.1 の L1-G 条件 |
-| L2 | 返済ロット（ロットは親 Issue のチェックリスト、波ごとに固定） | L1-G0・L1-F・L1-G・L1-K（全ロット）、L1-A（認可）、L1-M（C/F） | 発生元ドメイン、相手の `api` への新規ファイル、橋渡しの呼び出しの付け替えと呼び出し0の橋渡しの削除、ストアの行の減少 | kernel、番人、定数、build 設定、他ロットの発生元 | §8.4 雛形 |
+| L2 | 返済ロット（ロットは親 Issue のチェックリスト、波ごとに固定） | L1-G0・L1-F・L1-G・L1-K（全ロット）、L1-A（認可）、L1-M（C/F） | 発生元ドメイン、相手の `api` への新規ファイル、橋渡しの呼び出しの付け替えと呼び出し0の橋渡しの削除、ストアの行の減少、§7.4限定予約による実測定数減・正規再生成と証拠履歴 | kernel、番人の判定・除外・検出、限定予約外の定数、build 設定、他ロットの発生元 | §8.4 雛形・§7.4の照合と限定条件 |
 | L-SHIME | 締め（定数の引き下げ・減少行の確認・推移報告・重み表の再生成） | L1-F | `EXPECTED_LINES_*`、`archunit_freeze_history.md`、`shard-weights.properties` | ストアの中身（説明のつかない減少を戻す場合を除く） | 定数が実測と一致、突き合わせ記録 |
 | L3-0 | `:kernel`・`:db-migration` 化と束の割り当て | L1-K、L1-B、L1-R | `settings.gradle.kts`、`build-logic/`、`kernel/`、`db-migration/`、CI の workflow | 業務ドメインのコード | `:kernel` が業務に依存せずコンパイル |
 | L3-P | パイロット webhook の卒業 | L3-0、webhook ロット、L1-A | 該当サブプロジェクト、build 設定、CI | 他の業務モジュール | §9.2 の L3 条件、§14 の撤退判定 |
@@ -942,7 +945,9 @@ PRE 3本は互いに別の証拠ファイルを所有し、対象コード・番
 
 L2の3領地は113ロットの所有を分けるもので、波・Gradle束を変更しない。L3-IとL-SHIMEは各回の証拠を残す常設レーン、L3-Bnnは具体束を親Issueで管理する全束出口の集約枠とする。共有build・番人・定数・重み表・verify一覧の変更は指定ownerと共有予約を守る。L0-M/L1-A/L1-Fの既存担当はlane単位で保持し、明示解放の確認なしに引き取らない。L5-Iは通常の全出口、または§14の裁可済みGradle撤退の代替出口を満たし、他レーンを止めて最新証拠で終結する。終結後に常設レーンを再開しない。
 
-CLI基盤のAC1〜9と実Git競合・途中失敗・所有境界・予約・依頼追記・作業木保全の試験は運用手順の検証節を参照する。この調整機構は§5.1.1の裁可済みedge免除だけを反映し、他の§0・§5・§8.1・§8.3・§14の決定と入口を維持する。
+**関白は調整当番であり第8領地ではない。** 親Issue #4022で当番を宣言し、依頼優先度・統合順・共有競合待ち・現担当の明示停止/解放/移管を調整して集約報告する。owner操作の代行や他領地の実装を行う権限は持たず、不在でも各大名は通常どおり自走する。`node scripts/boundary-coordination.mjs kanpaku` は全7領地、依存先/担当別のblocked理由、note各系列の最終行、共有保持、着手候補、L5-I終結入口と次のstatusコマンドをJSONへ読取集計する。claim/update・commit/push・state変更は行わず、関白専用の領地・stateは追加しない。
+
+CLI基盤のAC1〜9と実Git競合・途中失敗・所有境界・予約・依頼追記・作業木保全の試験は運用手順の検証節を参照する。関白の読取専用性と限定編集のowner境界・数値境界・原子的予約・途中失敗・停止/移管の追加ACも同検証節で確認する。この調整機構は§5.1.1の裁可済みedge免除と§7.4の限定編集例外を反映し、その他の§0・§5・§8.1・§8.3・§14の決定と入口を維持する。
 
 ---
 
@@ -1507,7 +1512,7 @@ L0-Mの計測スキップは§5.1.1の限定裁可であり、性能改善・悪
 | `com.mannschaft.app.config.JacksonConfig` | 業務返却（横断設定は:app残置） | com.mannschaft.app.config.JacksonConfig / :app | なし | L3-0（:app残置） | 業務import無し。全体起動/インフラ設定として:app残置、kernelへ追加しない。 根拠: `config/JacksonConfig.java:37`。 |
 | `com.mannschaft.app.config.JwtAuthenticationFilter` | 業務返却 | com.mannschaft.app.auth.filter.JwtAuthenticationFilter / 所有モジュール | com.mannschaft.app.auth.service.AuthTokenService | L4 auth | AuthTokenService利用。SecurityConfigは:appから所有filterを配線し順序を維持。 根拠: `config/JwtAuthenticationFilter.java:40`。 |
 | `com.mannschaft.app.config.LoggingCacheErrorHandler` | 業務返却（横断設定は:app残置） | com.mannschaft.app.config.LoggingCacheErrorHandler / :app | なし | L3-0（:app残置） | 業務import無し。全体起動/インフラ設定として:app残置、kernelへ追加しない。 根拠: `config/LoggingCacheErrorHandler.java:59`。 |
-| `com.mannschaft.app.config.OpenApiConfig` | 業務返却（横断設定は:app残置） | com.mannschaft.app.config.OpenApiConfig / :app | com.mannschaft.app.analytics.controller.OrganizationAnalyticsController / com.mannschaft.app.analytics.controller.TeamAnalyticsController / com.mannschaft.app.match.controller.MatchRecordController / com.mannschaft.app.match.controller.MatchStatsController / com.mannschaft.app.reflection.RecallDirection / com.mannschaft.app.schedule.controller.OrgScheduleController / com.mannschaft.app.schedule.controller.OrgScheduleKeepController / com.mannschaft.app.schedule.controller.TeamScheduleController / com.mannschaft.app.schedule.controller.TeamScheduleKeepController / com.mannschaft.app.team.controller.OrganizationTeamSearchController / com.mannschaft.app.team.controller.TeamOrgMembershipLeaveController / com.mannschaft.app.team.controller.TeamShiftSettingsController / com.mannschaft.app.template.controller.OrganizationModuleController / com.mannschaft.app.template.controller.TeamModuleController / com.mannschaft.app.todo.controller.OrgProjectController / com.mannschaft.app.tournament.entry.TournamentEntryTemplateController | L3-0（:app残置） | 多領域Controllerのslugパラメータ正規化・RecallDirection schema等は全体OpenAPI構成。:app残置、業務実装に返さない。 根拠: `config/OpenApiConfig.java:46`。 |
+| `com.mannschaft.app.config.OpenApiConfig` | 業務返却（横断設定は:app残置） | com.mannschaft.app.config.OpenApiConfig / :app | com.mannschaft.app.reflection.RecallDirection | L3-0（:app残置） | RecallDirection schema等は全体OpenAPI構成。:app残置、業務実装に返さない（Controllerへの依存は CMP-261020-1559 で解消）。 根拠: `config/OpenApiConfig.java`。 |
 | `com.mannschaft.app.config.OrgScopeId` | 業務返却 | com.mannschaft.app.organization.api.OrgScopeId / 所有モジュール | なし | L4 organization＋利用側L2 | 組織IDの型で業務固有。Controllerの参照更新は利用側レーンへ宣言。旧recordをkernelにしない。 根拠: `config/OrgScopeId.java:19`。 |
 | `com.mannschaft.app.config.OrgScopeIdConverter` | 業務返却 | com.mannschaft.app.organization.config.OrgScopeIdConverter / 所有モジュール | com.mannschaft.app.organization.service.OrganizationService | L4 organization | OrgScopeIdをorganization.apiへ、OrganizationServiceは同一所有域。WebMvcConfigで:app配線。 根拠: `config/OrgScopeIdConverter.java:20`。 |
 | `com.mannschaft.app.config.ParentalConsentGateFilter` | 業務返却 | com.mannschaft.app.auth.filter.ParentalConsentGateFilter / 所有モジュール | なし | L4 auth | 業務import無しでもAUTH_070/ppc・許可URL判断はauth業務。SecurityConfigは:app配線。 根拠: `config/ParentalConsentGateFilter.java:48`。 |

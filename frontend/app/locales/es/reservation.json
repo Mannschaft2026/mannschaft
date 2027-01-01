@@ -78,6 +78,7 @@
       "unauthenticated": "Inicio de sesión requerido"
     },
     "dialog": {
+      "duplicate_period_warning": "Ya se ha enviado un cierre para el mismo período. Si lo envía de nuevo, los destinatarios recibirán otra notificación.",
       "title": "Confirmar envío",
       "confirm_message": "¿Desea enviar el mensaje masivo con los siguientes detalles?",
       "cancel_warning": "※ Las reservas afectadas serán canceladas",
@@ -86,6 +87,7 @@
       "label_reason": "Motivo"
     },
     "error": {
+      "duplicate_check_failed": "No se pudieron comprobar los cierres enviados. Inténtelo de nuevo más tarde.",
       "time_range_required": "Por favor, seleccione la hora de inicio y fin",
       "time_range_order": "La hora de inicio debe ser anterior a la hora de fin",
       "period_required": "Por favor, seleccione un período",

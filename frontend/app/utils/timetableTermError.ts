@@ -2,6 +2,8 @@
 import { parseApiError } from '~/utils/apiError'
 import type { ApiErrorInfo } from '~/utils/apiError'
 
+/** 同一スコープ・年度の学期名が重複（409）。 */
+export const TERM_DUPLICATE_NAME_CODE = 'TIMETABLE_020'
 export const TERM_HAS_TIMETABLES_CODE = 'TIMETABLE_022'
 /** 学期の日付範囲が同一スコープ・同一年度の他の学期と重なる（409）。 */
 export const TERM_DATE_OVERLAP_CODE = 'TIMETABLE_021'

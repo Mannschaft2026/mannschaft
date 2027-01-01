@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261125-2117",
+  "scope": "app",
+  "implementation": {
+    "pr": 5150,
+    "sha": "6caf5f41429bcedb172462c2c2185806b6c7926f"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "メンバー一覧の取得待ち中、ボード全体を PageLoading にせず未割当メンバー欄に loading を表示する",
+      "tests": [
+        {
+          "name": "shift-board.spec.ts AC6 のメンバーGET遅延制御試験（既存記録 r3 RED、r4 GREEN）と実APIリクエスト保留の実機確認",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/9c2a08c3128249307ba7aa157761bed2fcf6a5f7/docs/evidence/CMP-260910-1609-validation.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47041778362
+    },
+    {
+      "runId": 47041778407
+    },
+    {
+      "runId": 47041778261
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5150"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/9c2a08c3128249307ba7aa157761bed2fcf6a5f7/docs/evidence/CMP-260910-1609-validation.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/9c2a08c3128249307ba7aa157761bed2fcf6a5f7/docs/evidence/CMP-260910-1609-validation.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "メンバー取得待ちの間にボード全体が読み込み中となり未割当欄が表示されない",
+      "test": "shift-board.spec.ts のメンバーGET遅延ケース",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/blob/9c2a08c3128249307ba7aa157761bed2fcf6a5f7/docs/evidence/CMP-260910-1609-validation.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/blob/9c2a08c3128249307ba7aa157761bed2fcf6a5f7/docs/evidence/CMP-260910-1609-validation.md"
+    }
+  ]
+}

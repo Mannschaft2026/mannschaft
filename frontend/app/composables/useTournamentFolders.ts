@@ -17,7 +17,7 @@ export function useTournamentFolders() {
   async function createFolder(tournamentId: number, name: string, parentId?: number) {
     return api<{ data: SharedFolder }>(`/api/v1/tournaments/${tournamentId}/folders`, {
       method: 'POST',
-      body: { name, parentId: parentId ?? null },
+      body: { name, parentId: parentId ?? null, scopeType: 'TOURNAMENT' },
     })
   }
 
@@ -39,7 +39,7 @@ export function useTournamentFolders() {
       `/api/v1/tournaments/${tournamentId}/divisions/${divisionId}/folders`,
       {
         method: 'POST',
-        body: { name, parentId: parentId ?? null },
+        body: { name, parentId: parentId ?? null, scopeType: 'TOURNAMENT_DIVISION' },
       },
     )
   }
