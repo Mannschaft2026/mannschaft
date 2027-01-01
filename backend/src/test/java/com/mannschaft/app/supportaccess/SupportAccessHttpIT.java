@@ -419,7 +419,7 @@ class SupportAccessHttpIT extends AbstractFlywaySchemaIntegrationTest {
             "AFTER_RESPONSE,PUBLISHED,MEMBER,true,false", "ALWAYS,PUBLISHED,MEMBER,true,true",
             "AFTER_CLOSE,CLOSED,MEMBER,true,true", "ADMINS_ONLY,PUBLISHED,MEMBER,false,false",
             "AFTER_RESPONSE,PUBLISHED,ADMIN,true,true", "AFTER_RESPONSE,PUBLISHED,CREATOR,true,true"})
-    @DisplayName("S18 匿名アンケートの結果と viewerCanViewResults は、代理中は公開設定・立場・回答の有無によらず同じ拒否になる。本人は従来どおり")
+    @DisplayName("S18 匿名アンケートの結果と viewerCanViewResults は、代理中は公開設定・立場・回答の有無によらず同じ拒否になる。本人には権限に応じた応答（匿名の結果を伏せる条件を含む）")
     void S18_匿名アンケートの結果は代理中に見せない(String visibility, String surveyStatus, String role,
             boolean ownAnswered, boolean ownUnanswered) throws Exception {
         for (boolean answered : new boolean[]{true, false}) {
@@ -427,14 +427,20 @@ class SupportAccessHttpIT extends AbstractFlywaySchemaIntegrationTest {
             boolean ownCanView = answered ? ownAnswered : ownUnanswered;
 
             MvcResult own = getAs(c.viewerId(), c.path("/results"));
-            assertThat(own.getResponse().getStatus()).as(errorCode(own)).isEqualTo(ownCanView ? 200 : 403);
+            // 回答者が1人なので本人にも結果は伏せる（CMP-261231-0026）。見る権限の有無はコードと理由で分かれる
+            boolean closed = "CLOSED".equals(surveyStatus);
+            assertThat(own.getResponse().getStatus()).as(errorCode(own)).isEqualTo(403);
+            assertThat(errorCode(own)).contains(!ownCanView ? "SURVEY_010" : closed ? "SURVEY_026" : "SURVEY_025");
             JsonNode ownDetail = data(getAs(c.viewerId(), c.scopedPath("")));
-            assertThat(ownDetail.at("/viewerCanViewResults").asBoolean()).isEqualTo(ownCanView);
+            assertThat(ownDetail.at("/viewerCanViewResults").asBoolean()).isFalse();
+            assertThat(ownDetail.at("/resultsWithheldReason").asText(null))
+                    .isEqualTo(!ownCanView ? null : closed ? "FEW_RESPONDENTS" : "BEFORE_CLOSE");
 
             assertAnonymousDenied(viewAs(c, c.path("/results")));
             JsonNode detail = data(viewAs(c, c.scopedPath("")));
             assertThat(detail.at("/viewerCanViewResults").isBoolean()).isTrue();
             assertThat(detail.at("/viewerCanViewResults").asBoolean()).isFalse();
+            assertThat(detail.at("/resultsWithheldReason").asText(null)).isNull();
             assertThat(detail.at("/viewerCanManage")).isEqualTo(ownDetail.at("/viewerCanManage"));
             assertThat(detail.at("/viewerCanViewTeamBreakdown")).isEqualTo(ownDetail.at("/viewerCanViewTeamBreakdown"));
         }
@@ -454,10 +460,12 @@ class SupportAccessHttpIT extends AbstractFlywaySchemaIntegrationTest {
     }
 
     @Test
-    @DisplayName("S20 匿名アンケートのチーム別内訳（全体集計を含む）も代理中は見せない。本人は従来どおり")
+    @DisplayName("S20 匿名アンケートのチーム別内訳（全体集計を含む）も代理中は見せない。本人には匿名の結果を伏せる条件の応答")
     void S20_匿名アンケートの内訳は代理中に見せない() throws Exception {
         SurveyCase c = surveyCase(true, "ADMINS_ONLY", "PUBLISHED", "HIDDEN", "ADMIN", true);
-        assertThat(getAs(c.viewerId(), c.path("/results/team-breakdown")).getResponse().getStatus()).isEqualTo(200);
+        MvcResult own = getAs(c.viewerId(), c.path("/results/team-breakdown"));
+        assertThat(own.getResponse().getStatus()).isEqualTo(403);
+        assertThat(errorCode(own)).contains("SURVEY_025");
         assertAnonymousDenied(viewAs(c, c.path("/results/team-breakdown")));
     }
 

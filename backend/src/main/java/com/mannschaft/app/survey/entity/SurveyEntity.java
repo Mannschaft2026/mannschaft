@@ -316,6 +316,18 @@ public class SurveyEntity extends BaseEntity {
     }
 
     /**
+     * 回答の受付が終わったか（CLOSED / ARCHIVED、または公開中で期限を過ぎた）。
+     * 境界は {@link #isAcceptingResponses()} と同じ {@code now > expiresAt} で、両方が true になることはない。
+     */
+    public boolean isPastClose() {
+        return switch (this.status) {
+            case CLOSED, ARCHIVED -> true;
+            case PUBLISHED -> this.expiresAt != null && LocalDateTime.now().isAfter(this.expiresAt);
+            case DRAFT -> false;
+        };
+    }
+
+    /**
      * 論理削除を行う。
      */
     public void softDelete() {

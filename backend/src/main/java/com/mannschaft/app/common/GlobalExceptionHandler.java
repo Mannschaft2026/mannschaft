@@ -433,6 +433,8 @@ public class GlobalExceptionHandler {
             Map.entry("SURVEY_019", HttpStatus.FORBIDDEN),           // RESPONSE_ACCESS_DENIED
             Map.entry("SURVEY_020", HttpStatus.NOT_FOUND),           // USER_RESPONSE_NOT_FOUND（指定ユーザーが未回答 → 404）
             Map.entry("SURVEY_021", HttpStatus.NOT_FOUND),           // SERIES_NOT_FOUND
+            Map.entry("SURVEY_025", HttpStatus.FORBIDDEN),           // ANONYMOUS_RESULTS_BEFORE_CLOSE
+            Map.entry("SURVEY_026", HttpStatus.FORBIDDEN),           // ANONYMOUS_RESULTS_FEW_RESPONDENTS
             // F11.1 オフライン同期
             Map.entry("SYNC_002", HttpStatus.PAYLOAD_TOO_LARGE),
             Map.entry("SYNC_003", HttpStatus.TOO_MANY_REQUESTS),
