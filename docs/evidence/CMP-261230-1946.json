@@ -1,0 +1,188 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261230-1946",
+  "scope": "app",
+  "implementation": {
+    "pr": 7113,
+    "sha": "4097b6fdb3f743e763098f1636531b4ff3f069df"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チーム・組織・個人のプロジェクトの全操作が、承認された可否表（操作×立場×公開範囲）と一致する",
+      "tests": [
+        {
+          "name": "チーム・組織のプロジェクト: 全操作が設計の表と一致し、断ったときは何も変えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/ProjectAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "作成: 管理者・副管理者だけができ、断ったときは増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/ProjectAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "個人のプロジェクト: 持ち主（scope_id）だけが全操作をでき、他の人には404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/ProjectAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "A-1 ${label} ${role} ${visibility}: 全操作が表のとおり。拒否では DB が変わらない",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1946-project-access-policy.real.spec.ts"
+        },
+        {
+          "name": "A-5 個人のプロジェクト: 持ち主は全操作ができ、他人は404・未ログインは401で DB は変わらない",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1946-project-access-policy.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "サポーターは公開のプロジェクトだけを見られ、一覧・集約・件数・通知からも「メンバーのみ」が漏れない。脱退した人・部外者は何も見られない",
+      "tests": [
+        {
+          "name": "一覧: 見られるものだけを返し、件数にも含めない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/ProjectAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "マイページの集約: 正式メンバー以上の所は全件、サポーターの所は公開だけを返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/ProjectAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "マイルストーン解除の通知は、いまそのプロジェクトを見られる担当者だけに届く",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/ProjectAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "S-1 サポーター: 公開のものだけ一覧・詳細・集約に出る。メンバーのみは URL 直打ちでも中身が出ない",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1946-project-access-policy.real.spec.ts"
+        },
+        {
+          "name": "S-2 ${device} 非公開チームのサポーター: 公開のプロジェクトも URL 直打ち・集約のどちらにも出ない",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1946-project-access-policy.real.spec.ts"
+        },
+        {
+          "name": "X-1 ${role}: 一覧・詳細を URL で直接開いても中身が出ず、集約にも出ない",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1946-project-access-policy.real.spec.ts"
+        },
+        {
+          "name": "A-4 非公開チームのサポーター: 公開のものも含めて全操作が部外者と同じ403で、DB は変わらず、集約の件数にも入らない",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1946-project-access-policy.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "一般メンバーには変更の入口が出ず、完了のチェックも押せない。管理者・副管理者は画面から全操作ができ、再読込後も残る",
+      "tests": [
+        {
+          "name": "M-1 一般メンバー（${role === 'creator' ? '作成者本人' : '作成者ではない'}）: 一覧と詳細が見え、変更の入口が無く、チェックは押せない",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1946-project-access-policy.real.spec.ts"
+        },
+        {
+          "name": "E-1 ${label} ${device} ${role}: 画面から作成・編集・完了・再開・マイルストーンの操作・削除ができ、再読込後も残る",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1946-project-access-policy.real.spec.ts"
+        },
+        {
+          "name": "E-2 チーム ${device} 管理者: 画面からゲートの初期化・強制解除・完了モードの変更ができ、再読込後も残る",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1946-project-access-policy.real.spec.ts"
+        },
+        {
+          "name": "E-3 チーム ${device} 副管理者: 画面からゲートを初期化でき、再読込後も残る。強制解除のボタンは出ない",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1946-project-access-policy.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "別の所・別のプロジェクトのマイルストーンは404で断り、何も変えない",
+      "tests": [
+        {
+          "name": "強制アンロック: パスのプロジェクトに属さないマイルストーンは404で何も変えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/MilestoneGateScopeContractIT.java"
+        },
+        {
+          "name": "ゲート初期化: パスのプロジェクトに属さないマイルストーンは404で何も変えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/MilestoneGateScopeContractIT.java"
+        },
+        {
+          "name": "別の所のプロジェクトは、どの操作でも、両方の管理者にも404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/ProjectAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "同じ所の別のプロジェクトのマイルストーンは404（TODO_007）で、どちらも変えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/todo/ProjectAccessPolicyMatrixIT.java"
+        },
+        {
+          "name": "A-3 ${label}: 別の所の入口からは両方の管理者にも404、別のプロジェクトのマイルストーンも404で、DB は変わらない",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1946-project-access-policy.real.spec.ts"
+        },
+        {
+          "name": "G-1 ゲートの越権: 自分の個人・自分が管理するチームのパスに他人のマイルストーンを入れても404で、相手のデータも監査も変わらない",
+          "evidence": "frontend/tests/e2e/real/cmp-261230-1946-project-access-policy.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "判定の窓口を通らない入口や読み書きを足すと、必須の試験が不合格になる",
+      "tests": [
+        {
+          "name": "プロジェクト・マイルストーンの処理を呼ぶ入口は、すべて操作の名前を窓口に渡す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/TodoEntryPointAuthorizationGuardTest.java"
+        },
+        {
+          "name": "窓口を通らずにプロジェクト・マイルストーンを読み書きするメソッドは、理由を登録したものだけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/TodoEntryPointAuthorizationGuardTest.java"
+        },
+        {
+          "name": "プロジェクトを扱う Service・Repository の列挙が効いていて、例外に余りが無い",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/TodoEntryPointAuthorizationGuardTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53069702962
+    },
+    {
+      "runId": 53069702963
+    },
+    {
+      "runId": 53069702998
+    },
+    {
+      "runId": 53069703016
+    },
+    {
+      "runId": 53069703021
+    },
+    {
+      "runId": 53069703025
+    },
+    {
+      "runId": 53069703032
+    },
+    {
+      "runId": 53069703036
+    },
+    {
+      "runId": 53069703055
+    },
+    {
+      "runId": 53071111212
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7113"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-1946-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-1946-exploratory.md"
+    }
+  },
+  "regressions": []
+}
