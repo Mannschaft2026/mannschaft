@@ -344,8 +344,7 @@
         "W": "Sieg",
         "D": "Unentschieden",
         "L": "Niederlage"
-      },
-      "legendLabel": "Abkürzungen"
+      }
     },
     "rankings": {
       "title": "Ranglisten",

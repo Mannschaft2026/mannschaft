@@ -344,8 +344,7 @@
         "W": "Win",
         "D": "Draw",
         "L": "Loss"
-      },
-      "legendLabel": "Abbreviations"
+      }
     },
     "rankings": {
       "title": "Rankings",

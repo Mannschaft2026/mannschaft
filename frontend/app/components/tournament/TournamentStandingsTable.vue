@@ -173,11 +173,7 @@ const FORM_LETTERS = ['W', 'D', 'L'] as const
     </DataTable>
 
     <!-- 略記の凡例（タッチ端末では abbr の title が見えないので、意味を文字で出す） -->
-    <dl
-      class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-surface-500"
-      :aria-label="t('tournament.standings.legendLabel')"
-      data-testid="standings-legend"
-    >
+    <dl class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-surface-500" data-testid="standings-legend">
       <div v-for="col in legendColumns" :key="col" class="flex gap-1">
         <dt>{{ shortLabel(col) }}:</dt>
         <dd>{{ fullLabel(col) }}</dd>
