@@ -1,6 +1,15 @@
-package com.mannschaft.app.event;
+package com.mannschaft.app.event.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.ExpectedGeneration;
+import com.mannschaft.app.event.CheckinType;
+import com.mannschaft.app.event.EventErrorCode;
+import com.mannschaft.app.event.EventMapper;
+import com.mannschaft.app.event.EventScopeType;
+import com.mannschaft.app.event.EventStatus;
+import com.mannschaft.app.event.RegistrationStatus;
+import com.mannschaft.app.event.TicketStatus;
 import com.mannschaft.app.event.dto.CheckinRequest;
 import com.mannschaft.app.event.dto.CheckinResponse;
 import com.mannschaft.app.event.dto.SelfCheckinRequest;
@@ -13,9 +22,7 @@ import com.mannschaft.app.event.repository.EventCheckinRepository;
 import com.mannschaft.app.event.repository.EventRegistrationRepository;
 import com.mannschaft.app.event.repository.EventRepository;
 import com.mannschaft.app.event.repository.EventTicketRepository;
-import com.mannschaft.app.event.service.EventCheckinService;
-import com.mannschaft.app.event.service.EventScopeAccessGuard;
-import com.mannschaft.app.event.service.EventTicketService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -37,8 +44,11 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import java.util.function.Supplier;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -82,6 +92,18 @@ class EventCheckinServiceTest {
     @Mock
     private EventScopeAccessGuard eventScopeAccessGuard;
 
+    @Mock
+    private EventWriteFacade eventWrites;
+
+    @Mock
+    private EventWriteTransaction writeTransaction;
+
+    @BeforeEach
+    void executeWritesInline() {
+        lenient().when(writeTransaction.execute(any(), any()))
+                .thenAnswer(invocation -> invocation.<Supplier<?>>getArgument(1).get());
+    }
+
     @InjectMocks
     private EventCheckinService eventCheckinService;
 
@@ -90,6 +112,8 @@ class EventCheckinServiceTest {
     // ========================================
 
     private static final Long EVENT_ID = 1L;
+    private static final ExpectedGeneration SCOPE =
+            new ExpectedGeneration(ScopeLifecycleKind.TEAM, 10L, 0L, EventErrorCode.EVENT_NOT_FOUND);
     private static final Long TICKET_ID = 10L;
     private static final Long STAFF_USER_ID = 100L;
     private static final Long SELF_USER_ID = 200L;
@@ -200,6 +224,7 @@ class EventCheckinServiceTest {
             CheckinResponse response = createCheckinResponse();
 
             given(ticketService.findTicketByQrTokenOrThrow(QR_TOKEN)).willReturn(ticket);
+            given(eventWrites.captureEvent(EVENT_ID)).willReturn(SCOPE);
             given(checkinRepository.existsByTicketId(any())).willReturn(false);
             given(ticketRepository.save(any(EventTicketEntity.class))).willReturn(ticket);
             given(checkinRepository.save(any(EventCheckinEntity.class))).willAnswer(inv -> {
@@ -236,6 +261,7 @@ class EventCheckinServiceTest {
                     .status(RegistrationStatus.APPROVED).quantity(1).build();
 
             given(ticketService.findTicketByQrTokenOrThrow(QR_TOKEN)).willReturn(ticket);
+            given(eventWrites.captureEvent(EVENT_ID)).willReturn(SCOPE);
             given(registrationRepository.findById(REGISTRATION_ID)).willReturn(Optional.of(registration));
             given(checkinRepository.existsByTicketId(any())).willReturn(false);
             given(ticketRepository.save(any(EventTicketEntity.class))).willReturn(ticket);
@@ -272,6 +298,7 @@ class EventCheckinServiceTest {
                     .status(RegistrationStatus.APPROVED).quantity(1).build();
 
             given(ticketService.findTicketByQrTokenOrThrow(QR_TOKEN)).willReturn(ticket);
+            given(eventWrites.captureEvent(EVENT_ID)).willReturn(SCOPE);
             given(registrationRepository.findById(REGISTRATION_ID)).willReturn(Optional.of(guestRegistration));
             given(checkinRepository.existsByTicketId(any())).willReturn(false);
             given(ticketRepository.save(any(EventTicketEntity.class))).willReturn(ticket);
@@ -301,6 +328,7 @@ class EventCheckinServiceTest {
             EventTicketEntity ticket = createUsedTicket();
 
             given(ticketService.findTicketByQrTokenOrThrow(QR_TOKEN)).willReturn(ticket);
+            given(eventWrites.captureEvent(EVENT_ID)).willReturn(SCOPE);
 
             // When & Then
             assertThatThrownBy(() -> eventCheckinService.staffCheckin(STAFF_USER_ID, request))
@@ -315,6 +343,7 @@ class EventCheckinServiceTest {
             EventTicketEntity ticket = createValidTicket();
 
             given(ticketService.findTicketByQrTokenOrThrow(QR_TOKEN)).willReturn(ticket);
+            given(eventWrites.captureEvent(EVENT_ID)).willReturn(SCOPE);
             given(checkinRepository.existsByTicketId(any())).willReturn(true);
 
             // When & Then
@@ -352,6 +381,7 @@ class EventCheckinServiceTest {
                     .status(RegistrationStatus.APPROVED).quantity(1).build();
 
             given(ticketService.findTicketByQrTokenOrThrow(QR_TOKEN)).willReturn(ticket);
+            given(eventWrites.captureEvent(EVENT_ID)).willReturn(SCOPE);
             given(registrationRepository.findById(REGISTRATION_ID)).willReturn(Optional.of(registration));
             given(checkinRepository.existsByTicketId(any())).willReturn(false);
             given(ticketRepository.save(any(EventTicketEntity.class))).willReturn(ticket);
@@ -384,6 +414,7 @@ class EventCheckinServiceTest {
                     .status(RegistrationStatus.APPROVED).quantity(1).build();
 
             given(ticketService.findTicketByQrTokenOrThrow(QR_TOKEN)).willReturn(ticket);
+            given(eventWrites.captureEvent(EVENT_ID)).willReturn(SCOPE);
             given(registrationRepository.findById(REGISTRATION_ID)).willReturn(Optional.of(registration));
 
             // When & Then: 実行者(999L)がチケットの本人(SELF_USER_ID)と異なる
@@ -402,6 +433,7 @@ class EventCheckinServiceTest {
                     .status(RegistrationStatus.APPROVED).quantity(1).build();
 
             given(ticketService.findTicketByQrTokenOrThrow(QR_TOKEN)).willReturn(ticket);
+            given(eventWrites.captureEvent(EVENT_ID)).willReturn(SCOPE);
             given(registrationRepository.findById(REGISTRATION_ID)).willReturn(Optional.of(guestRegistration));
 
             // When & Then
