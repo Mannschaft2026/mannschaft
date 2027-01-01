@@ -8,6 +8,7 @@ import com.mannschaft.app.bulletin.entity.BulletinThreadEntity;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.team.entity.TeamEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -21,7 +22,11 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.test.context.transaction.BeforeTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -51,16 +56,34 @@ class BulletinReplyAuthorContractIT extends AbstractMySqlIntegrationTest {
     private Long childAuthorId;
     private Long replyId;
 
+    @Autowired private PlatformTransactionManager transactionManager;
+
+    @BeforeTransaction
+    void createCommittedTeam() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            TeamEntity team = TeamEntity.builder().name("掲示板契約")
+                    .slug("board-" + UUID.randomUUID().toString().substring(0, 20))
+                    .visibility(TeamEntity.Visibility.PUBLIC).supporterEnabled(false).build();
+            em.persist(team);
+            teamId = team.getId();
+        });
+    }
+
+    @AfterTransaction
+    void deleteCommittedTeam() {
+        if (teamId != null) {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", teamId);
+                em.createNativeQuery("DELETE FROM teams WHERE id = :id").setParameter("id", teamId).executeUpdate();
+            });
+        }
+    }
+
     @BeforeEach
     void フィクスチャを用意する() {
         UserEntity author = createUser("親投稿者");
         authorId = author.getId();
         childAuthorId = createUser("子投稿者").getId();
-        TeamEntity team = TeamEntity.builder().name("掲示板契約")
-                .slug("board-" + UUID.randomUUID().toString().substring(0, 20))
-                .visibility(TeamEntity.Visibility.PUBLIC).supporterEnabled(false).build();
-        em.persist(team);
-        teamId = team.getId();
         MembershipTestHelper.insertMembership(em, authorId,
                 com.mannschaft.app.membership.domain.ScopeType.TEAM, teamId, RoleKind.MEMBER);
         BulletinThreadEntity thread = BulletinThreadEntity.builder().scopeType(ScopeType.TEAM)
