@@ -24,7 +24,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -99,7 +98,7 @@ public class EmailOutboxServiceImpl implements EmailOutboxService {
         byte[] toAddressEncrypted = encryption.encryptBytes(
                 request.toAddress().getBytes(StandardCharsets.UTF_8)
         );
-        byte[] toAddressHash = HexFormat.of().parseHex(encryption.hmac(request.toAddress()));
+        byte[] toAddressHash = EmailAddressHash.of(encryption, request.toAddress());
 
         // 冪等キー
         String idempotencyKey = request.idempotencyKey() != null
@@ -176,7 +175,7 @@ public class EmailOutboxServiceImpl implements EmailOutboxService {
             byte[] payloadEncrypted = encryptPayload(request.payloadVars());
             byte[] toAddressEncrypted = encryption.encryptBytes(
                     request.toAddress().getBytes(StandardCharsets.UTF_8));
-            byte[] toAddressHash = HexFormat.of().parseHex(encryption.hmac(request.toAddress()));
+            byte[] toAddressHash = EmailAddressHash.of(encryption, request.toAddress());
             String idempotencyKey = request.idempotencyKey() != null
                     ? request.idempotencyKey()
                     : keyGen.generate(request.userId(), request.templateKind(), request.sourceEventId());

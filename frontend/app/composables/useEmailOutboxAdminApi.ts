@@ -32,6 +32,7 @@ export interface EmailOutboxSummary {
   sourceDomain: string
   sourceEventId: string | null
   locale: string
+  payloadState: EmailOutboxPayloadState
   retryCount: number
   createdAt: string
   nextAttemptAt: string | null
@@ -44,7 +45,6 @@ export type EmailOutboxPayloadState = 'PRESENT' | 'PURGED'
 
 export interface EmailOutboxDetail extends EmailOutboxSummary {
   maskedToAddress: string | null
-  payloadState: EmailOutboxPayloadState
   sesMessageId: string | null
 }
 
@@ -63,6 +63,8 @@ export interface EmailOutboxListParams {
   sourceDomain?: string
   fromDate?: string
   toDate?: string
+  /** 宛先の完全一致（大文字小文字を区別） */
+  toAddress?: string
   page?: number
   size?: number
 }
@@ -96,6 +98,7 @@ export function useEmailOutboxAdminApi() {
     if (params.sourceDomain) query.set('sourceDomain', params.sourceDomain)
     if (params.fromDate) query.set('fromDate', params.fromDate)
     if (params.toDate) query.set('toDate', params.toDate)
+    if (params.toAddress) query.set('toAddress', params.toAddress)
     if (params.page !== undefined) query.set('page', String(params.page))
     if (params.size !== undefined) query.set('size', String(params.size))
     const qs = query.toString()

@@ -13,6 +13,8 @@ const { fetchDetail, retryDeadLetter, cancelPending } = useEmailOutboxAdminApi()
 const { error: showError, success: showSuccess } = useNotification()
 const { formatDateTime: formatDateTimeBase } = useDatetime()
 
+const confirmCancel = useEmailOutboxCancelConfirm()
+
 const outboxId = computed(() => String(route.params.id))
 
 const detail = ref<EmailOutboxDetail | null>(null)
@@ -60,7 +62,11 @@ async function onRetry() {
   }
 }
 
-async function onCancel() {
+function onCancel() {
+  confirmCancel(cancelDetail)
+}
+
+async function cancelDetail() {
   if (!detail.value) return
   actionLoading.value = true
   try {
@@ -126,7 +132,7 @@ onMounted(() => {
           <!-- アクションボタン -->
           <div class="flex gap-2">
             <Button
-              v-if="detail.status === 'DEAD_LETTER'"
+              v-if="detail.status === 'DEAD_LETTER' && detail.payloadState !== 'PURGED'"
               :label="t('email_outbox.action.retry')"
               icon="pi pi-refresh"
               severity="warning"
@@ -142,6 +148,14 @@ onMounted(() => {
               @click="onCancel"
             />
           </div>
+        </div>
+
+        <div
+          v-if="detail.status === 'DEAD_LETTER' && detail.payloadState === 'PURGED'"
+          class="mb-4 flex items-start gap-2 rounded-lg bg-orange-50 px-4 py-3 text-sm text-orange-700 dark:bg-orange-900 dark:text-orange-200"
+        >
+          <i class="pi pi-info-circle mt-0.5" aria-hidden="true" />
+          {{ t('email_outbox.retry_unavailable_purged') }}
         </div>
 
         <!-- ステータスバッジ -->

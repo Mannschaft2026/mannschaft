@@ -43,9 +43,14 @@ public class EmailOutboxAdminServiceImpl implements EmailOutboxAdminService {
     public Page<EmailOutboxSummaryResponse> listOutbox(
             String status, String sourceDomain,
             LocalDateTime fromDate, LocalDateTime toDate,
-            Pageable pageable) {
+            String toAddress, Pageable pageable) {
+        // 宛先は平文のまま検索・記録せず、enqueue と同じ HMAC に変換して突き合わせる。
+        // enqueue の形式検証は空白を通さないため、貼り付けで付いた前後の空白は除く。
+        byte[] toAddressHash = toAddress == null || toAddress.isBlank()
+                ? null
+                : EmailAddressHash.of(encryptionService, toAddress.strip());
         return outboxRepository
-                .findByFilters(status, sourceDomain, fromDate, toDate, pageable)
+                .findByFilters(status, sourceDomain, fromDate, toDate, toAddressHash, pageable)
                 .map(this::toSummary);
     }
 
@@ -56,9 +61,7 @@ public class EmailOutboxAdminServiceImpl implements EmailOutboxAdminService {
                 .orElseThrow(() -> new NoSuchElementException("outbox エントリが存在しません: " + id));
 
         String maskedToAddress = EmailAddressMasker.mask(decryptToAddress(entity));
-        String payloadState = entity.getPayloadJson() == null
-                ? EmailOutboxDetailResponse.PAYLOAD_PURGED
-                : EmailOutboxDetailResponse.PAYLOAD_PRESENT;
+        String payloadState = payloadState(entity);
 
         // 監査ログ: SYSTEM_ADMIN が閲覧した事実を記録（PII 自体はログに含めない）
         auditLogService.record(
@@ -172,11 +175,19 @@ public class EmailOutboxAdminServiceImpl implements EmailOutboxAdminService {
                 e.getSourceDomain(),
                 e.getSourceEventId(),
                 e.getLocale(),
+                payloadState(e),
                 e.getRetryCount(),
                 e.getCreatedAt(),
                 e.getNextAttemptAt(),
                 e.getSentAt(),
                 e.getLastError());
+    }
+
+    /** 本文（テンプレート変数）の有無。中身は返さない。 */
+    private String payloadState(EmailOutboxEntity entity) {
+        return entity.getPayloadJson() == null
+                ? EmailOutboxDetailResponse.PAYLOAD_PURGED
+                : EmailOutboxDetailResponse.PAYLOAD_PRESENT;
     }
 
     /** to_address を復号する。null（GDPR パージ済）の場合は null を返す。 */

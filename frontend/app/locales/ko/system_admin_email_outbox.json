@@ -14,7 +14,8 @@
       "to_date": "종료일",
       "all_statuses": "전체 상태",
       "apply": "적용",
-      "clear": "초기화"
+      "clear": "초기화",
+      "to_address": "받는 사람 이메일 주소(완전 일치)"
     },
     "table": {
       "id": "ID",
@@ -59,6 +60,13 @@
     "cancel_success": "취소되었습니다",
     "retry_conflict": "현재 상태에서는 재시도할 수 없습니다",
     "retry_purged": "본문이 삭제되어 다시 시도할 수 없습니다",
+    "retry_unavailable_purged": "본문이 삭제되어 다시 보낼 수 없습니다. 사용자에게 절차를 다시 진행하도록 요청하세요.",
+    "cancel_confirm": {
+      "header": "발송 취소",
+      "message": "이 발송을 취소하시겠습니까? 취소하면 본문도 삭제되며 되돌릴 수 없습니다.",
+      "accept": "발송 취소",
+      "reject": "돌아가기"
+    },
     "cancel_conflict": "현재 상태에서는 취소할 수 없습니다",
     "load_failed": "데이터를 불러오지 못했습니다",
     "no_data": "데이터가 없습니다",

@@ -236,8 +236,9 @@ describe('システム管理画面の表示言語', () => {
     api.fetchList.mockResolvedValue({ data: [dead], meta: { total: 1, page: 0, size: 20, totalPages: 1 } })
     await mount(EmailOutboxPage)
     await click('tbody .pi-refresh')
+    // 消去済みと分かっている詳細は再試行を出さないため、409 は画面を開いた後に消去された競合で起きる
     api.fetchDetail.mockResolvedValue({
-      data: { ...dead, maskedToAddress: null, payloadState: 'PURGED', sesMessageId: null },
+      data: { ...dead, maskedToAddress: null, payloadState: 'PRESENT', sesMessageId: null },
     })
     await mount(EmailOutboxDetailPage)
     await click('.pi-refresh')

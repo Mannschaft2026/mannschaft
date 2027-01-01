@@ -14,7 +14,8 @@
       "to_date": "Fecha de fin",
       "all_statuses": "Todos los estados",
       "apply": "Aplicar",
-      "clear": "Limpiar"
+      "clear": "Limpiar",
+      "to_address": "Dirección de correo del destinatario (coincidencia exacta)"
     },
     "table": {
       "id": "ID",
@@ -59,6 +60,13 @@
     "cancel_success": "Cancelado correctamente",
     "retry_conflict": "No se puede reintentar en este estado",
     "retry_purged": "No se puede reintentar porque el cuerpo del mensaje se ha eliminado",
+    "retry_unavailable_purged": "El cuerpo del mensaje se ha borrado y no se puede reenviar. Pida al usuario que repita el trámite.",
+    "cancel_confirm": {
+      "header": "Cancelar el envío",
+      "message": "¿Cancelar este envío? Al cancelarlo también se borra el cuerpo del mensaje y no se puede deshacer.",
+      "accept": "Cancelar el envío",
+      "reject": "Volver"
+    },
     "cancel_conflict": "No se puede cancelar en este estado",
     "load_failed": "Error al cargar los datos",
     "no_data": "No hay datos disponibles",

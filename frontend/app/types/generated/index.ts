@@ -84005,6 +84005,7 @@ export interface components {
             locale?: string;
             /** Format: date-time */
             nextAttemptAt?: string;
+            payloadState?: string;
             /** Format: int32 */
             retryCount?: number;
             /** Format: date-time */
@@ -172485,6 +172486,7 @@ export interface operations {
                 sourceDomain?: string;
                 fromDate?: string;
                 toDate?: string;
+                toAddress?: string;
                 pageable: components["schemas"]["Pageable"];
             };
             header?: never;

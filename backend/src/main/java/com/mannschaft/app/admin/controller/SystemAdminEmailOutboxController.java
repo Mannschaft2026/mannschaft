@@ -66,6 +66,7 @@ public class SystemAdminEmailOutboxController {
      * @param sourceDomain 送信元ドメインフィルター（null=全件）
      * @param fromDate     作成日時の下限（null=制限なし）
      * @param toDate       作成日時の上限（null=制限なし）
+     * @param toAddress    宛先の完全一致フィルター（null・空白=全件）。応答・ログ・監査には出さない
      */
     @GetMapping
     @Operation(summary = "メール outbox 一覧取得", description = "フィルタリング・ページング対応。PII は含まない。")
@@ -74,9 +75,10 @@ public class SystemAdminEmailOutboxController {
             @RequestParam(required = false) String sourceDomain,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime toDate,
+            @RequestParam(required = false) String toAddress,
             Pageable pageable) {
         Page<EmailOutboxSummaryResponse> page =
-                emailOutboxAdminService.listOutbox(status, sourceDomain, fromDate, toDate, pageable);
+                emailOutboxAdminService.listOutbox(status, sourceDomain, fromDate, toDate, toAddress, pageable);
         return ResponseEntity.ok(ApiResponse.of(page));
     }
 

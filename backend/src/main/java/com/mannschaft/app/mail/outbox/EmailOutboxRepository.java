@@ -102,6 +102,7 @@ public interface EmailOutboxRepository extends JpaRepository<EmailOutboxEntity, 
                AND (:sourceDomain IS NULL OR source_domain = :sourceDomain)
                AND (:fromDate IS NULL OR created_at >= :fromDate)
                AND (:toDate IS NULL OR created_at <= :toDate)
+               AND (:toAddressHash IS NULL OR to_address_hash = :toAddressHash)
              ORDER BY created_at DESC
             """,
             countQuery = """
@@ -110,6 +111,7 @@ public interface EmailOutboxRepository extends JpaRepository<EmailOutboxEntity, 
                AND (:sourceDomain IS NULL OR source_domain = :sourceDomain)
                AND (:fromDate IS NULL OR created_at >= :fromDate)
                AND (:toDate IS NULL OR created_at <= :toDate)
+               AND (:toAddressHash IS NULL OR to_address_hash = :toAddressHash)
             """,
             nativeQuery = true)
     Page<EmailOutboxEntity> findByFilters(
@@ -117,6 +119,7 @@ public interface EmailOutboxRepository extends JpaRepository<EmailOutboxEntity, 
             @Param("sourceDomain") String sourceDomain,
             @Param("fromDate") LocalDateTime fromDate,
             @Param("toDate") LocalDateTime toDate,
+            @Param("toAddressHash") byte[] toAddressHash,
             Pageable pageable);
 
     /** 直近 N 時間以内に作成された行のうち、指定ステータスの件数。監視メトリクス用。 */
