@@ -573,7 +573,7 @@ describe('N3–N5: 通知一覧のリアルタイム取得境界', () => {
     wrapper.unmount()
   })
 
-  describe('CMP-270101-0902: 未読が変わる操作のあと、受信箱のバッジの件数を 1 回だけ取り直す', () => {
+  describe('CMP-270101-0902: 未読が変わる操作のあと、受信箱とベルのバッジの件数を 1 回だけ取り直す', () => {
     const closure = { ...liveRow(1), sourceType: 'EMERGENCY_CLOSURE', sourceId: 9 }
     const press = (selector: string) => async (wrapper: Awaited<ReturnType<typeof mountList>>) => {
       await wrapper.get(selector).trigger('click')
@@ -590,13 +590,46 @@ describe('N3–N5: 通知一覧のリアルタイム取得境界', () => {
       for (const { api } of operations) api.mockReset().mockResolvedValue(undefined)
     })
 
-    it.each(operations)('$name: 成功したら 1 回', async ({ row, run }) => {
+    it.each(operations)('$name: 成功したら 1 回', async ({ name, row, run }) => {
       const wrapper = await mountList({ ...row })
       await flushPromises()
       await run(wrapper)
       await flushPromises()
       expect(mocks.fetchInboxSummary).toHaveBeenCalledTimes(1)
+      // 全件既読のベルは取り直さず、その場で 0 にする
+      const readAll = name === '全件既読'
+      expect(mocks.notificationApi.getUnreadCount).toHaveBeenCalledTimes(readAll ? 0 : 1)
+      expect(mocks.badge.value).toBe(readAll ? 0 : 4)
       expect(mocks.showError).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+
+    it.each(operations)('$name: ベルの件数の取り直しに失敗しても、操作は成功のまま', async ({ row, run, api }) => {
+      mocks.notificationApi.getUnreadCount.mockRejectedValue(new Error('fixture count failure'))
+      const wrapper = await mountList({ ...row })
+      await flushPromises()
+      await run(wrapper)
+      await flushPromises()
+      expect(api).toHaveBeenCalledTimes(1)
+      expect(mocks.fetchInboxSummary).toHaveBeenCalledTimes(1)
+      expect(mocks.showError).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+
+    it('続けて既読にしたとき、先の要求の応答が後から届いてもベルを古い件数に戻さない', async () => {
+      let completeOld!: (value: unknown) => void
+      mocks.notificationApi.getUnreadCount
+        .mockImplementationOnce(() => new Promise((resolve) => { completeOld = resolve }))
+        .mockResolvedValueOnce({ data: { unreadCount: 3 } })
+      const wrapper = await mountList(liveRow(1))
+      await flushPromises()
+      await wrapper.get('button[aria-label="notification.list.markRead"]').trigger('click')
+      await flushPromises()
+      await wrapper.get('button[aria-label="notification.list.markUnread"]').trigger('click')
+      await flushPromises()
+      completeOld({ data: { unreadCount: 4 } })
+      await flushPromises()
+      expect(mocks.badge.value).toBe(3)
       wrapper.unmount()
     })
 
@@ -608,6 +641,8 @@ describe('N3–N5: 通知一覧のリアルタイム取得境界', () => {
       await flushPromises()
       expect(api).toHaveBeenCalledTimes(1)
       expect(mocks.fetchInboxSummary).not.toHaveBeenCalled()
+      expect(mocks.notificationApi.getUnreadCount).not.toHaveBeenCalled()
+      expect(mocks.badge.value).toBe(5)
       wrapper.unmount()
     })
 
@@ -618,6 +653,7 @@ describe('N3–N5: 通知一覧のリアルタイム取得境界', () => {
       await wrapper.get(`button[data-label="${confirmButtonLabel}"]`).trigger('click')
       await flushPromises()
       expect(mocks.fetchInboxSummary).toHaveBeenCalledTimes(1)
+      expect(mocks.notificationApi.getUnreadCount).toHaveBeenCalledTimes(1)
       wrapper.unmount()
     })
 
@@ -631,6 +667,7 @@ describe('N3–N5: 通知一覧のリアルタイム取得境界', () => {
       complete()
       await flushPromises()
       expect(mocks.fetchInboxSummary).toHaveBeenCalledTimes(1)
+      expect(mocks.badge.value).toBe(4)
     })
 
     it('操作中にアカウントが替わったら取り直さない', async () => {
@@ -643,6 +680,21 @@ describe('N3–N5: 通知一覧のリアルタイム取得境界', () => {
       complete()
       await flushPromises()
       expect(mocks.fetchInboxSummary).not.toHaveBeenCalled()
+      expect(mocks.notificationApi.getUnreadCount).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+
+    it('ベルの件数の取得中にアカウントが替わったら反映しない', async () => {
+      let complete!: (value: unknown) => void
+      mocks.notificationApi.getUnreadCount.mockImplementationOnce(() => new Promise((resolve) => { complete = resolve }))
+      const wrapper = await mountList(liveRow(1))
+      await flushPromises()
+      await wrapper.get('button[aria-label="notification.list.markRead"]').trigger('click')
+      await flushPromises()
+      mocks.authStore.user = { id: 43, timezone: 'Asia/Tokyo' }
+      complete({ data: { unreadCount: 4 } })
+      await flushPromises()
+      expect(mocks.badge.value).toBe(5)
       wrapper.unmount()
     })
   })

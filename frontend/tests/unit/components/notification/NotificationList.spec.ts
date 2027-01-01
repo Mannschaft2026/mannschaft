@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
     markAsRead: vi.fn(),
     markAsUnread: vi.fn(),
     markAllAsRead: vi.fn(),
+    getUnreadCount: vi.fn().mockResolvedValue({ data: { unreadCount: 0 } }),
   },
   confirmableApi: {
     confirmNotification: vi.fn(),
