@@ -149,7 +149,8 @@ function getPreview(ch: ChatChannelResponse): string | null {
   return ch.lastMessage?.lastMessagePreview ?? null
 }
 
-useChatUnreadSync((isCurrent) => loadChannels({ silent: true }, isCurrent))
+// 一覧は通知の欠落も補完する。ベルは既存の60秒ポーリングを利用する。
+useChatUnreadSync((isCurrent) => loadChannels({ silent: true }, isCurrent), true)
 onMounted(() => loadChannels())
 // 親のチーム・組織の取得が後から終わったら取得する
 watch(() => [props.teamNumericId, props.organizationNumericId], () => loadChannels())

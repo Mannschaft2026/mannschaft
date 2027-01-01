@@ -134,6 +134,52 @@ afterEach(() => {
 })
 
 describe('CMP-261113-0111 AC-4/8: パネル未開封時の未読同期', () => {
+  it('初回GETの後、最初の購読開始前に失った通知も接続時に再照会する', async () => {
+    const wrapper = await mountSuspended(Host)
+    await flushPromises()
+    expect(wrapper.get('[data-testid="chat-channel-unread"]').text()).toBe('4')
+
+    unreadCount = 0
+    await connect()
+    await settleRefresh()
+
+    expect(wrapper.find('[data-testid="chat-channel-unread"]').exists()).toBe(false)
+  })
+
+  it('SUBSCRIBE送信後にも通知を失った一覧が60秒で自己回復し、ベルのポーリングを増やさない', async () => {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const wrapper = await mountSuspended(Host)
+    await connect()
+    const before = channelRequests().length
+    const notificationsBefore = fixture.notifications.mock.calls.length
+    unreadCount = 0
+
+    await vi.advanceTimersByTimeAsync(60_000)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="chat-channel-unread"]').exists()).toBe(false)
+    expect(channelRequests()).toHaveLength(before + 2)
+    expect(fixture.notifications).toHaveBeenCalledTimes(notificationsBefore + 1)
+  })
+
+  it('一覧の補完ポーリングは不可視・ログアウト中・破棄後に要求しない', async () => {
+    const wrapper = await mountSuspended(Host)
+    await connect()
+    const before = channelRequests().length
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(channelRequests()).toHaveLength(before + 1) // ベルの既存ポーリングだけ
+
+    fixture.auth.user = null
+    const loggedOut = channelRequests().length
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(channelRequests()).toHaveLength(loggedOut + 1) // ベルの既存動作は維持
+    wrapper.unmount()
+    const unmounted = channelRequests().length
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(channelRequests()).toHaveLength(unmounted)
+  })
+
   it('データ無しのユーザー宛通知で一覧を再取得し、全削除後のバッジが0へ収束する', async () => {
     const wrapper = await mountSuspended(Host)
     await connect()

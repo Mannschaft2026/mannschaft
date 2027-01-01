@@ -356,8 +356,9 @@ function _ensureClientActive(): void {
       for (const key of _routes.keys()) {
         _subscribeRoute(key)
       }
+      // simple broker の SUBSCRIBE receipt は成功保証ではないため、初回も再照会する。
+      _notifyUnreadChanged()
       if (!_isFirstConnect) {
-        _notifyUnreadChanged()
         // 切断中に届いたメッセージをキャッチアップ
         for (const [channelId, lastId] of _lastMessageIdByChannel) {
           void _catchupMessages(channelId, lastId)

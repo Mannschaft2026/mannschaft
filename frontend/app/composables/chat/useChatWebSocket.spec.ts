@@ -396,6 +396,10 @@ describe('CMP-261113-0111: 共有の未読更新購読', () => {
     const releaseFirst = ws.subscribeUnreadUpdates(first)
     const releaseSecond = ws.subscribeUnreadUpdates(second)
     await simulateConnect()
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(second).toHaveBeenCalledTimes(1)
+    first.mockClear()
+    second.mockClear()
     const subscriptions = subscribedSince(0).filter(
       (s) => s.destination === '/user/queue/chat-unread',
     )
@@ -417,12 +421,14 @@ describe('CMP-261113-0111: 共有の未読更新購読', () => {
     const oldReceive = vi.fn()
     const releaseOld = ws.subscribeUnreadUpdates(oldReceive)
     await simulateConnect()
+    oldReceive.mockClear()
     const oldCallback = subscribedSince(0)[0]!.callback
 
     h.authStore.user = { id: 8 }
     const received = vi.fn()
     ws.subscribeUnreadUpdates(received)
     await simulateConnect()
+    received.mockClear()
     const nextCallback = subscribedSince(0)[0]!.callback
     releaseOld()
     oldCallback({ body: '{}' })

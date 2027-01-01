@@ -3,7 +3,10 @@ import { getAuthSessionContext } from '~/composables/authSessionContext'
 import { useChatWebSocket } from './useChatWebSocket'
 
 /** 未読の再照会を直列化し、応答待ちに届いた通知も最後に必ず再実行する。 */
-export function useChatUnreadSync(refresh: (isCurrent: () => boolean) => Promise<void>): void {
+export function useChatUnreadSync(
+  refresh: (isCurrent: () => boolean) => Promise<void>,
+  pollWhileVisible = false,
+): void {
   const authStore = useAuthStore()
   const session = getAuthSessionContext(authStore)
   session.bindApp(useNuxtApp())
@@ -12,6 +15,7 @@ export function useChatUnreadSync(refresh: (isCurrent: () => boolean) => Promise
   let release: (() => void) | undefined
   let flight: object | null = null
   let dirty = false
+  let timer: ReturnType<typeof setInterval> | undefined
 
   async function requestRefresh(): Promise<void> {
     dirty = true
@@ -47,6 +51,12 @@ export function useChatUnreadSync(refresh: (isCurrent: () => boolean) => Promise
   onMounted(() => {
     mounted = true
     subscribe()
+    // SUBSCRIBE と通知配送の間に失った更新も、表示中の一覧は有限時間で回復する。
+    if (pollWhileVisible) {
+      timer = setInterval(() => {
+        if (!document.hidden && session.accountId !== null) void requestRefresh()
+      }, 60_000)
+    }
   })
   watch(
     () => authStore.user?.id ?? null,
@@ -58,6 +68,7 @@ export function useChatUnreadSync(refresh: (isCurrent: () => boolean) => Promise
   )
   onUnmounted(() => {
     mounted = false
+    clearInterval(timer)
     dirty = false
     flight = null
     release?.()
