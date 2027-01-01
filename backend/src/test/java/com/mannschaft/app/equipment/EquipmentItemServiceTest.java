@@ -64,7 +64,7 @@ class EquipmentItemServiceTest {
         lenient().when(teams.readCommittedState(TEAM_ID)).thenReturn(Optional.of(new ScopeClosureState(false, 0)));
         service = new EquipmentItemService(itemRepository, assignmentRepository, equipmentMapper,
                 qrCodeGenerator, storageService, eventPublisher, accessControlService, scopeContentAccessGate, lifecycle,
-                new EquipmentItemWriteAccessGuard(itemRepository, accessControlService));
+                new EquipmentItemWriteAccessGuard(itemRepository, accessControlService, lifecycle));
     }
 
     @Nested

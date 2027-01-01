@@ -161,7 +161,7 @@ public class EquipmentItemService {
 
     private EquipmentItemResponse update(
             EquipmentScopeType type, Long scopeId, Long id, Long actorUserId, UpdateEquipmentItemRequest request) {
-        var snapshot = authorizeExistingItemWrite(type, scopeId, id, actorUserId);
+        var snapshot = itemAccessGuard.requireItemAdmin(type, scopeId, id, actorUserId);
         return lifecycle.execute(snapshot, () -> {
             EquipmentItemEntity entity = lockItem(type, scopeId, id);
             applyUpdate(entity, request);
@@ -182,7 +182,7 @@ public class EquipmentItemService {
     }
 
     private void delete(EquipmentScopeType type, Long scopeId, Long id, Long actorUserId) {
-        var snapshot = authorizeExistingItemWrite(type, scopeId, id, actorUserId);
+        var snapshot = itemAccessGuard.requireItemAdmin(type, scopeId, id, actorUserId);
         lifecycle.execute(snapshot, () -> {
             EquipmentItemEntity entity = lockItem(type, scopeId, id);
             validateNoActiveAssignments(entity);
@@ -225,7 +225,7 @@ public class EquipmentItemService {
 
     private PresignedUrlResponse getPresignedUrl(
             EquipmentScopeType type, Long scopeId, Long id, Long actorUserId, PresignedUrlRequest request) {
-        var snapshot = authorizeExistingItemWrite(type, scopeId, id, actorUserId);
+        var snapshot = itemAccessGuard.requireItemAdmin(type, scopeId, id, actorUserId);
         String storageScope = type == EquipmentScopeType.TEAM ? "teams" : "organizations";
         return lifecycle.execute(snapshot,
                 () -> generatePresignedUrl(lockItem(type, scopeId, id), storageScope, scopeId, request));
@@ -240,7 +240,7 @@ public class EquipmentItemService {
     }
 
     private void deleteImage(EquipmentScopeType type, Long scopeId, Long id, Long actorUserId) {
-        var snapshot = authorizeExistingItemWrite(type, scopeId, id, actorUserId);
+        var snapshot = itemAccessGuard.requireItemAdmin(type, scopeId, id, actorUserId);
         lifecycle.execute(snapshot, () -> {
             EquipmentItemEntity entity = lockItem(type, scopeId, id);
             String oldS3Key = entity.getS3Key();
@@ -252,14 +252,6 @@ public class EquipmentItemService {
             }
             return null;
         });
-    }
-
-    private EquipmentWriteLifecycle.Snapshot authorizeExistingItemWrite(
-            EquipmentScopeType type, Long scopeId, Long id, Long actorUserId) {
-        var snapshot = lifecycle.capture(type, scopeId);
-        itemAccessGuard.requireItemAdmin(type, scopeId, id, actorUserId);
-        lifecycle.requireLiveParent(snapshot);
-        return snapshot;
     }
 
     private EquipmentItemEntity lockItem(EquipmentScopeType type, Long scopeId, Long id) {

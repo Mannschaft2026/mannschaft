@@ -72,7 +72,7 @@ class EquipmentAssignmentServiceTest {
         itemService = new EquipmentItemService(
                 itemRepository, assignmentRepository, equipmentMapper,
                 qrCodeGenerator, storageService, eventPublisher, accessControlService, scopeContentAccessGate, lifecycle,
-                new EquipmentItemWriteAccessGuard(itemRepository, accessControlService));
+                new EquipmentItemWriteAccessGuard(itemRepository, accessControlService, lifecycle));
         EquipmentAssignmentWriter writer = new EquipmentAssignmentWriter(
                 itemService, assignmentRepository, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
         service = new EquipmentAssignmentService(

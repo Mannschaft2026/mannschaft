@@ -16,13 +16,19 @@ public class EquipmentItemWriteAccessGuard {
 
     private final EquipmentItemRepository items;
     private final AccessControlService accessControl;
+    private final EquipmentWriteLifecycle lifecycle;
 
-    void requireItemAdmin(EquipmentScopeType type, Long scopeId, Long itemId, Long userId) {
+    EquipmentWriteLifecycle.Snapshot requireItemAdmin(
+            EquipmentScopeType type, Long scopeId, Long itemId, Long userId) {
+        var snapshot = lifecycle.capture(type, scopeId);
+        // 指定スコープ内に存在しない備品は従来どおり認可の前に404とする。
         switch (type) {
             case TEAM -> findTeamItemOrThrow(scopeId, itemId);
             case ORGANIZATION -> findOrgItemOrThrow(scopeId, itemId);
         }
         accessControl.checkAdminOrAbove(userId, scopeId, type.name());
+        lifecycle.requireLiveParent(snapshot);
+        return snapshot;
     }
 
     EquipmentItemEntity findTeamItemOrThrow(Long teamId, Long itemId) {
