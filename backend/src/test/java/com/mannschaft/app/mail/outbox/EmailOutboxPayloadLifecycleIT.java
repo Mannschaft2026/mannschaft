@@ -8,15 +8,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import software.amazon.awssdk.services.sesv2.model.MessageRejectedException;
 
 import java.nio.ByteBuffer;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -35,6 +40,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>AC-7: 恒久失敗で DEAD_LETTER になった行は payload を保持し、retry → processOne で元の描画内容のまま送られる</li>
  *   <li>AC-8（前半）: payload_json が NULL の PENDING 行は送らずに DEAD_LETTER にし、last_error に {@code PAYLOAD_PURGED} を含める
  *       （送信境界は呼ばれない。空の変数で描画した本文を送らない）</li>
+ *   <li>行を読んだ後に別トランザクションで消した payload_json は、送信失敗のバックオフ保存でも
+ *       管理者の再キューでも書き戻されない</li>
+ *   <li>空の変数でも payload_json は非 NULL で保存され（NULL は「消去済み」だけ）、送信できる</li>
  * </ul>
  *
  * <h2>モックの範囲</h2>
@@ -53,6 +61,14 @@ class EmailOutboxPayloadLifecycleIT extends AbstractMySqlIntegrationTest {
     private JdbcTemplate jdbcTemplate;
     @Autowired
     private MockMvc mockMvc;
+    @Autowired
+    private EmailOutboxRepository repository;
+    @Autowired
+    private EmailOutboxAdminService adminService;
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private Object outboxTarget;
     private EmailTransport originalTransport;
@@ -65,9 +81,15 @@ class EmailOutboxPayloadLifecycleIT extends AbstractMySqlIntegrationTest {
 
         final List<Sent> sent = new CopyOnWriteArrayList<>();
         volatile boolean failPermanently;
+        /** 非 null の間は、この処理を実行してから一時失敗を投げる（送信中の割り込みを再現する）。 */
+        volatile Runnable beforeTransientFailure;
 
         @Override
         public String send(String toAddress, String subject, String htmlBody) {
+            if (beforeTransientFailure != null) {
+                beforeTransientFailure.run();
+                throw new IllegalStateException("temporary send failure");
+            }
             if (failPermanently) {
                 throw MessageRejectedException.builder().message("Message rejected: address not verified").build();
             }
@@ -174,7 +196,95 @@ class EmailOutboxPayloadLifecycleIT extends AbstractMySqlIntegrationTest {
         assertThat(lastErrorOf(id)).as("AC-8 last_error に理由").contains("PAYLOAD_PURGED");
     }
 
+    // ═════════════════════════════════════════════════════════════
+    // 消した payload は書き戻されない
+    // ═════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("送信中に30日パージが commit しても、一時失敗のバックオフ保存は payload_json を書き戻さない")
+    void バックオフ保存は消したpayloadを書き戻さない() {
+        CapturingTransport capture = captureTransport();
+        UUID id = enqueue(EmailTemplateKind.SUPPORT_ACCESS_NOTICE, "race-backoff@example.com",
+                Map.of("subject", "競合件名", "body", "<p>競合本文 https://example.com/reset/race-secret</p>"));
+        makeExpired(id);
+        // processOne が行を読んだ後、保存する前に別トランザクションで消去する
+        capture.beforeTransientFailure = () -> purgeExpiredInNewTransaction(id);
+
+        emailOutboxService.processOne(id);
+
+        assertThat(statusOf(id)).as("前提: 一時失敗で PENDING").isEqualTo("PENDING");
+        assertThat(retryCountOf(id)).as("前提: バックオフが保存された").isEqualTo(1);
+        assertThat(payloadIsNull(id)).as("消した本文は書き戻されない").isTrue();
+    }
+
+    @Test
+    @DisplayName("再キューが行を読んだ後に30日パージが commit しても、再キューの保存は payload_json を書き戻さない")
+    void 再キューは消したpayloadを書き戻さない() {
+        CapturingTransport capture = captureTransport();
+        UUID id = enqueue(EmailTemplateKind.SUPPORT_ACCESS_NOTICE, "race-retry@example.com",
+                Map.of("subject", "競合件名", "body", "<p>競合本文 https://example.com/reset/race-secret</p>"));
+        capture.failPermanently = true;
+        emailOutboxService.processOne(id);
+        assertThat(statusOf(id)).as("前提: DEAD_LETTER").isEqualTo("DEAD_LETTER");
+        makeExpired(id);
+
+        transactionTemplate.executeWithoutResult(s -> {
+            // 再キュー側が消去前の値を読み込んだ状態を作る（以降の findById は同じ管理 Entity を返す）
+            assertThat(repository.findById(id).orElseThrow().getPayloadJson()).isNotNull();
+            purgeExpiredInNewTransaction(id);
+            adminService.retryDeadLetter(id, 1L, "127.0.0.1", "it");
+        });
+
+        assertThat(statusOf(id)).as("前提: 再キューの保存は commit された").isEqualTo("PENDING");
+        assertThat(payloadIsNull(id)).as("消した本文は書き戻されない").isTrue();
+    }
+
+    // ═════════════════════════════════════════════════════════════
+    // 空の変数は「消去済み」ではない
+    // ═════════════════════════════════════════════════════════════
+
+    @ParameterizedTest(name = "bulk={0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("空の変数でも enqueue / enqueueAll は payload_json を保存し、PAYLOAD_PURGED にせず送る")
+    void 空の変数でも保存して送る(boolean bulk) {
+        CapturingTransport capture = captureTransport();
+        EmailOutboxRequest request = new EmailOutboxRequest(
+                EmailTemplateKind.VERIFICATION.name(), "ja", "empty-vars@example.com", Map.of(), sourceDomain,
+                "ev-" + UUID.randomUUID(), null, null, null);
+
+        UUID id = bulk
+                ? emailOutboxService.enqueueAll(List.of(request)).get(0)
+                : emailOutboxService.enqueue(request);
+
+        assertThat(payloadIsNull(id)).as("空の変数も暗号化して保存する").isFalse();
+
+        emailOutboxService.processOne(id);
+
+        assertThat(capture.sent).as("消去済み扱いにせず送る").hasSize(1);
+        assertThat(statusOf(id)).isEqualTo("SENT");
+    }
+
     // ── helpers ────────────────────────────────────────────────
+
+    /** パージ対象にするため created_at を十分過去にする。 */
+    private void makeExpired(UUID id) {
+        jdbcTemplate.update("UPDATE email_outbox SET created_at = '2000-01-01 00:00:00' WHERE id = ?",
+                uuidBytes(id));
+    }
+
+    /** 30日パージと同じクエリを、呼び出し元と別のトランザクションで commit する。 */
+    private void purgeExpiredInNewTransaction(UUID id) {
+        TransactionTemplate requiresNew = new TransactionTemplate(transactionManager);
+        requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        requiresNew.executeWithoutResult(s ->
+                repository.purgePayloadBefore(LocalDateTime.of(2001, 1, 1, 0, 0), 500));
+        assertThat(payloadIsNull(id)).as("前提: 別トランザクションの消去が commit 済み").isTrue();
+    }
+
+    private int retryCountOf(UUID id) {
+        return jdbcTemplate.queryForObject("SELECT retry_count FROM email_outbox WHERE id = ?", Integer.class,
+                uuidBytes(id));
+    }
 
     private UUID enqueue(EmailTemplateKind kind, String to, Map<String, String> payload) {
         return emailOutboxService.enqueue(new EmailOutboxRequest(
