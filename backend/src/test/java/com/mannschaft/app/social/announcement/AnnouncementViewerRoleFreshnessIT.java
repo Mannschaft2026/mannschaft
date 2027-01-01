@@ -203,18 +203,10 @@ class AnnouncementViewerRoleFreshnessIT extends AbstractMySqlIntegrationTest {
 
     private Long saveFeed(AnnouncementScopeType scope, Long scopeId, String visibility, String title, String excerpt) {
         AnnouncementSourceType sourceType = AnnouncementSourceType.BULLETIN_THREAD;
-        long sourceId;
+        long sourceId = 0L;
         if (scope == AnnouncementScopeType.TEAM) {
-            // CMP-261231-1620: ダッシュボードは元スレッドの資格（実在・所有スコープ・F00）を本文プレビューと同じく見るので、
-            // 告知と同じチームの実在するスレッドを元にする（実在しない ID の告知はプレビューが 404 で、ダッシュボードにも出ない）
-            var thread = com.mannschaft.app.bulletin.entity.BulletinThreadEntity.builder()
-                    .scopeType(com.mannschaft.app.bulletin.ScopeType.TEAM).scopeId(scopeId)
-                    // スレッドの題名・本文は告知と別にする（未読スレッドのウィジェットに出るので、告知の題名の有無の主張を汚さない）
-                    .authorId(authorId).title("鮮度試練の元スレッド").body("鮮度試練の元スレッドの本文").build();
-            em.persist(thread);
-            sourceId = thread.getId();
-        } else {
-            sourceId = 0L;
+            // 掲示板の告知は生きているスレッドがあるときだけ出る（CMP-261231-1138）
+            sourceId = AnnouncementSourceFixtures.liveBulletinThread(em, scope, scopeId, authorId);
         }
         if (scope == AnnouncementScopeType.ORGANIZATION) {
             // 組織の一覧は本文プレビューが開ける行だけを返す（CMP-261011-0035）ので、告知と同じ可視性の実在する組織ブログを元にする

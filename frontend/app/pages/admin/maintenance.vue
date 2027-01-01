@@ -4,6 +4,7 @@ import {
   type MaintenanceMode,
   type MaintenanceScheduleResponse,
 } from '~/types/system-admin'
+import type { MaintenanceStatus } from '~/utils/maintenance'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
@@ -320,6 +321,14 @@ function statusSeverity(status: string) {
 }
 
 onMounted(() => {
+  void load()
+  void loadMode()
+})
+
+// 予定の自動開始・自動終了や別の運営者の切替は、バナーの定期的な見直しで分かる。カードと一覧も合わせて取り直す
+const publicStatus = useState<MaintenanceStatus | null>(MAINTENANCE_STATUS_STATE_KEY)
+watch(() => publicStatus.value?.mode, (mode) => {
+  if (!mode || mode === currentMode.value) return
   void load()
   void loadMode()
 })

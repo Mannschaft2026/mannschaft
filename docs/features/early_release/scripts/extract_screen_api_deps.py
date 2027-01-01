@@ -1555,7 +1555,7 @@ def emit_section(d):
     o.append("- 閉鎖中の範囲内 API 巡回 IT（`ExtendedScopeInScopePatrolIT`）の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) も同じスクリプトで出す（`--tsv`）。"
              "再生成漏れは必須チェック Compile & Test の同居検査（`test_screen_api_deps.py`）が赤にする。")
     o.append("- 巡回の限界: 叩くのは GET だけで、パス変数・必須クエリは Controller の引数の名前と型から埋めたダミー値（存在しない ID 等）。"
-             "閉鎖の 403 は引数束縛の後（`FeatureGateAspect`）で出るので、範囲外の GET は必須クエリを埋めて閉鎖判定まで届かせ、"
+             "閉鎖の 403 は引数束縛の後（`FeatureGateAspect`）で出るので（※CMP-261012-2339 以降は `preHandle` の `FeatureGateHandlerInterceptor` で引数束縛より先に出る。ダミー値の簡素化は別行）、範囲外の GET は必須クエリを埋めて閉鎖判定まで届かせ、"
              "届かないものは観測不能リスト（`scope_in_patrol_unobservable.tsv`、理由つき）に載せる（範囲外の GET は台帳か観測不能リストの"
              "どちらかに必ず載る）。範囲内の GET は存在しない対象の 404・業務上の 400 で止まる行が多く、その先の業務処理（実データでの 5xx）までは"
              "見ていない（件数と行は巡回のログ `[A3-0 巡回]` に出る）。POST 等の更新系と画面の表示は対象外（画面は陣 A4 の Playwright 巡回）。\n")

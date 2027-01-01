@@ -66,10 +66,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * GET  /shifts/requests?scheduleId | ADMIN・DEPUTY_ADMIN                          | 403 COMMON_002   | 404 SHIFT_001
  * GET  /shifts/requests/summary    | 同上                                          | 403 COMMON_002   | 404 SHIFT_001
  * POST /shifts/requests            | 在籍メンバー（SUPPORTER 除く）               | 403 COMMON_002 ※ | 404 SHIFT_001
- * PATCH・DELETE /shifts/requests/id | 提出者本人 / ADMIN・DEPUTY                   | 403 COMMON_002   | 404 SHIFT_003
+ * PATCH・DELETE /shifts/requests/id | 提出者本人 / ADMIN・DEPUTY                   | 404 SHIFT_003 ※2 | 404 SHIFT_003
  * PATCH・DELETE /shifts/positions/id| ADMIN・DEPUTY_ADMIN                          | 403 COMMON_002   | 404 SHIFT_004
  * GET・POST /shifts/positions?teamId| 変更なし                                      | 403 COMMON_002   | 常に同一の 403 COMMON_002
  * ※ user_roles のみの ADMIN（在籍なし）は提出を許可しないが 403（404 に化けない）
+ * ※2 CMP-261229-1304: 他人の希望の更新・削除は、他人の希望を管理者の形で閲覧できない所属者（一般メンバー・SUPPORTER・
+ *    user_roles のみの元管理者）にも不在と同一の 404 SHIFT_003（403 COMMON_002 を残すのは閲覧切替 ON の権限なし
+ *    DEPUTY_ADMIN だけ。全主体の網羅は ShiftRequestUpdateDeleteConcealmentContractIT）
  * </pre>
  */
 @AutoConfigureMockMvc(addFilters = false)
@@ -455,11 +458,11 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
     class UpdateRequest extends CommittedParentCleanup {
 
         @Test
-        @DisplayName("AC-2: 同じチームでも提出者でない一般メンバー・SUPPORTERは403 COMMON_002")
-        void 同チーム権限不足は403() throws Exception {
+        @DisplayName("AC-2（CMP-261229-1304 で改訂）: 同じチームでも提出者でない一般メンバー・SUPPORTERは、実在IDと不在IDで応答が一致（404 SHIFT_003）")
+        void 同チーム権限不足は不在と同一応答() throws Exception {
             for (Long actor : List.of(member2TeamAId, supporterTeamAId)) {
                 setAuth(actor);
-                expectError(patchRequest(requestAId), 403, "COMMON_002");
+                assertSameAsMissing(patchRequest(requestAId), patchRequest(MISSING_ID), 404, "SHIFT_003");
             }
         }
 
@@ -493,14 +496,14 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("提出者本人・当該チームADMINは200、user_rolesのみのADMIN（在籍なし）は403、チームロールを持たないSYSTEM_ADMINは404（CMP-261125-2114）")
+        @DisplayName("提出者本人・当該チームADMINは200、user_rolesのみのADMIN（在籍なし）は不在と同一の404（CMP-261229-1304 で改訂）、チームロールを持たないSYSTEM_ADMINは404（CMP-261125-2114）")
         void 許可主体は200() throws Exception {
             for (Long actor : List.of(memberTeamAId, adminTeamAId)) {
                 setAuth(actor);
                 mockMvc.perform(patchRequest(requestAId)).andExpect(status().isOk());
             }
             setAuth(userRolesOnlyAdminAId);
-            expectError(patchRequest(requestAId), 403, "COMMON_002");
+            assertSameAsMissing(patchRequest(requestAId), patchRequest(MISSING_ID), 404, "SHIFT_003");
             setAuth(systemAdminId);
             expectError(patchRequest(requestAId), 404, "SHIFT_003");
         }
@@ -541,12 +544,14 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
     class DeleteRequest extends CommittedParentCleanup {
 
         @Test
-        @DisplayName("AC-2: 同じチームでも提出者でない一般メンバー・SUPPORTERは403 COMMON_002")
-        void 同チーム権限不足は403() throws Exception {
+        @DisplayName("AC-2（CMP-261229-1304 で改訂）: 同じチームでも提出者でない一般メンバー・SUPPORTERは、実在IDと不在IDで応答が一致（404 SHIFT_003）")
+        void 同チーム権限不足は不在と同一応答() throws Exception {
             for (Long actor : List.of(member2TeamAId, supporterTeamAId)) {
                 setAuth(actor);
-                expectError(delete("/api/v1/shifts/requests/{id}", requestAId), 403, "COMMON_002");
+                assertSameAsMissing(delete("/api/v1/shifts/requests/{id}", requestAId),
+                        delete("/api/v1/shifts/requests/{id}", MISSING_ID), 404, "SHIFT_003");
             }
+            assertThat(requestRepository.findById(requestAId)).isPresent();
         }
 
         @Test
@@ -599,10 +604,11 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-3（CMP-261125-2114 で改訂）: user_rolesのみのDEPUTY_ADMIN（MANAGE_SHIFTS 無し）は他人の希望を削除できず所属者として403")
-        void userRolesOnlyDEPUTYは403() throws Exception {
+        @DisplayName("AC-3（CMP-261125-2114・CMP-261229-1304 で改訂）: user_rolesのみのDEPUTY_ADMIN（MANAGE_SHIFTS 無し）は他人の希望を削除できず、不在と同一の404")
+        void userRolesOnlyDEPUTYは不在と同一の404() throws Exception {
             setAuth(userRolesOnlyDeputyAId);
-            expectError(delete("/api/v1/shifts/requests/{id}", requestAId), 403, "COMMON_002");
+            assertSameAsMissing(delete("/api/v1/shifts/requests/{id}", requestAId),
+                    delete("/api/v1/shifts/requests/{id}", MISSING_ID), 404, "SHIFT_003");
             assertThat(requestRepository.findById(requestAId)).isPresent();
         }
 

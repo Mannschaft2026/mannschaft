@@ -6,7 +6,7 @@ import MaintenanceGate from '~/components/maintenance/MaintenanceGate.vue'
  *
  * - ログイン画面風の中央カード（auth レイアウト）。認証ストアには触れない
  *   （認証初期化前・失敗時にも描画できなければならないため）。
- * - statusCode 404 は not_found_*、それ以外は generic_*。
+ * - statusCode 404 は not_found_*、それ以外は generic_*（完全メンテナンス中は停止中の文言）。
  * - statusCode 以外の情報（message / statusMessage / stack / data）は一切描画しない。
  *   他テナント資源の 404 と不存在 URL の 404 を画面から区別できなくするため（情報漏洩防止）。
  * - 例外は先行リリースの範囲外ルートの閉鎖（A4-1。CMP-261201-2347）だけ: `data.reason === 'FEATURE_DISABLED'`
@@ -67,10 +67,10 @@ const KEYS: Record<FallbackKey, string> = {
   feature_disabled_description: 'loadErrorState.states.featureDisabled.message',
 }
 
-const text = (key: FallbackKey): string => {
+/** 訳を引けないときは `key` の縮退文言にする。 */
+const text = (key: FallbackKey, fullKey = KEYS[key]): string => {
   if (!translate) return FALLBACK[key]
   try {
-    const fullKey = KEYS[key]
     const value = translate(fullKey)
     return value && value !== fullKey ? value : FALLBACK[key]
   } catch {
@@ -88,12 +88,18 @@ const isFeatureDisabled = computed(() => {
   )
 })
 const isNotFound = computed(() => props.error?.statusCode === 404)
+// 案内（MaintenanceGate）で覆わない管理画面でも、開けなかったのが完全メンテナンスのためだと示す。
+// バナーの部品は認証ストアに触れるため、このページには置かない
+const { status: maintenanceStatus } = useMaintenanceStatus()
+const isStopped = computed(() => !isNotFound.value && maintenanceStatus.value?.mode === 'MAINTENANCE')
 const title = computed(() => {
   if (isFeatureDisabled.value) return text('feature_disabled_title')
+  if (isStopped.value) return text('generic_title', 'maintenance_mode.screen.title')
   return text(isNotFound.value ? 'not_found_title' : 'generic_title')
 })
 const description = computed(() => {
   if (isFeatureDisabled.value) return text('feature_disabled_description')
+  if (isStopped.value) return text('generic_description', 'maintenance_mode.banner.stopped')
   return text(isNotFound.value ? 'not_found_description' : 'generic_description')
 })
 const backHome = computed(() => text('back_home'))

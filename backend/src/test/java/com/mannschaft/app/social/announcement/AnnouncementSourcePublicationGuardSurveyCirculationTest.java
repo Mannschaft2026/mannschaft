@@ -55,6 +55,12 @@ class AnnouncementSourcePublicationGuardSurveyCirculationTest {
 
     record Row(AnnouncementSourceType type, Long sourceId) { }
 
+    private static com.mannschaft.app.bulletin.service.BulletinThreadSurveySourceService.LiveThreads liveThreads(
+            Long plainThreadId) {
+        return new com.mannschaft.app.bulletin.service.BulletinThreadSurveySourceService.LiveThreads(
+                Set.of(plainThreadId), java.util.Map.of());
+    }
+
     @Nested
     @DisplayName("単体判定（お知らせ化の入口・ID 指定の経路）")
     class Single {
@@ -121,9 +127,9 @@ class AnnouncementSourcePublicationGuardSurveyCirculationTest {
         }
 
         @Test
-        @DisplayName("AC8: 掲示板・委員会など他のソース種別は従来どおり判定しない（公開済み扱い）")
+        @DisplayName("AC8: 委員会など他のソース種別は従来どおり判定しない（公開済み扱い。掲示板は生きているスレッドが要る）")
         void otherTypesUnchanged() {
-            for (AnnouncementSourceType type : List.of(AnnouncementSourceType.BULLETIN_THREAD,
+            for (AnnouncementSourceType type : List.of(
                     AnnouncementSourceType.COMMITTEE_DECISION, AnnouncementSourceType.COMMITTEE_MINUTES)) {
                 assertThatCode(() -> guard.assertPublished(type, ID)).as(type.name()).doesNotThrowAnyException();
             }
@@ -146,6 +152,7 @@ class AnnouncementSourcePublicationGuardSurveyCirculationTest {
         @DisplayName("AC7: アンケート・回覧板を含まない入力では両 Service に照会しない")
         void noSurveyNorCirculation_noQuery() {
             Row bulletin = new Row(AnnouncementSourceType.BULLETIN_THREAD, 1L);
+            given(bulletinThreadSurveySource.findLiveThreads(List.of(1L))).willReturn(liveThreads(1L));
             assertThat(guard.retainPublished(List.of(bulletin), Row::type, Row::sourceId)).containsExactly(bulletin);
             verifyNoInteractions(surveyStatus, circulationStatus);
         }
@@ -167,6 +174,7 @@ class AnnouncementSourcePublicationGuardSurveyCirculationTest {
             given(surveyStatus.findPublishedIds(any())).willReturn(Set.of(1L));
             given(circulationStatus.findPublishedIds(any())).willReturn(Set.of(5L));
             given(blogStatus.findPublishedIds(any())).willReturn(Set.of(1L));
+            given(bulletinThreadSurveySource.findLiveThreads(List.of(9L))).willReturn(liveThreads(9L));
 
             List<Row> kept = guard.retainPublished(List.of(surveyOk, surveyNg, surveyOkDup, circOk, circNg, circNgDup,
                     surveyNullId, blogOk, bulletin, nullType), Row::type, Row::sourceId);

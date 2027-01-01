@@ -7,6 +7,7 @@ import type { CreditLimitRequestResponse } from '~/types/advertiser'
 definePageMeta({ layout: 'team', middleware: 'auth' })
 const route = useRoute()
 const { t } = useI18n()
+const { formatDate } = useDatetime()
 const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const advertiserApi = useAdvertiserApi()
@@ -92,7 +93,7 @@ onGateOk(load)
             </Column>
             <Column field="reviewNote" :header="t('advertising.teams_page.credit_limit_requests.column_review_note')" />
             <Column field="createdAt" :header="t('advertising.teams_page.credit_limit_requests.column_created_at')">
-              <template #body="{ data }">{{ data.createdAt?.substring(0, 10) }}</template>
+              <template #body="{ data }">{{ formatDate(data.createdAt) }}</template>
             </Column>
           </DataTable>
 

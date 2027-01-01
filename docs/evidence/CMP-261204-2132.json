@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261204-2132",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 5303,
+    "sha": "4fa3d5dd44c03b5612e823985d1137a26192e931"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "確認通知の住民3人の原票が累積記録と一致する",
+      "tests": [
+        {
+          "name": "原票・登録直後・現行の各配列の全項目比較",
+          "evidence": "docs/evidence/CMP-261204-2132-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "手順書に登録節と正しい人数別の内訳がある",
+      "tests": [
+        {
+          "name": "B0_RUNNER.md と personaId ごとの集計",
+          "evidence": "docs/evidence/CMP-261204-2132-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "気づき箱の限定検査が通る",
+      "tests": [
+        {
+          "name": "validateRunOverlay と --self-test-overlay",
+          "evidence": "docs/evidence/CMP-261204-2132-review.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47378047559
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261204-2132-review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "既存の実機観測を記録する文書とデータのみが対象。アプリの動作や画面の変更はなく、原票と累積記録を直接照合した。"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "既存の実機観測を記録する文書とデータのみが対象。アプリの動作や画面の変更はなく、原票と累積記録を直接照合した。"
+    }
+  },
+  "regressions": []
+}

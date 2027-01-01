@@ -14,7 +14,7 @@
  *   - 行事クリックで詳細 Dialog（HEADMAN/ELDER は編集 / 削除も可能）
  */
 import dayjs from 'dayjs'
-import { formatCalendarMonth, spacedRangeSeparator } from '~/utils/localDate'
+import { formatCalendarMonth, formatNumericLocalDate, spacedRangeSeparator } from '~/utils/localDate'
 import type {
   VillageCalendarEventCreateRequest,
   VillageCalendarEventLogResponse,
@@ -419,7 +419,7 @@ onMounted(() => {
         <div class="flex flex-col min-w-0 flex-1">
           <span class="font-medium truncate">{{ ev.title }}</span>
           <span class="text-xs text-surface-500">
-            {{ ev.eventDate }}<span v-if="ev.eventEndDate">{{ spacedRangeSeparator(locale) }}{{ ev.eventEndDate }}</span>
+            {{ formatNumericLocalDate(ev.eventDate, locale) }}<span v-if="ev.eventEndDate">{{ spacedRangeSeparator(locale) }}{{ formatNumericLocalDate(ev.eventEndDate, locale) }}</span>
             <span v-if="ev.isAnnualRecurring" class="ml-2">
               <i class="pi pi-replay" /> {{ t('village.calendar.annualRecurring') }}
             </span>
@@ -518,7 +518,7 @@ onMounted(() => {
         <div class="flex items-center gap-2 text-sm">
           <span class="text-2xl">{{ detailEvent.iconEmoji || '🗓' }}</span>
           <span>
-            {{ detailEvent.eventDate }}<span v-if="detailEvent.eventEndDate">{{ spacedRangeSeparator(locale) }}{{ detailEvent.eventEndDate }}</span>
+            {{ formatNumericLocalDate(detailEvent.eventDate, locale) }}<span v-if="detailEvent.eventEndDate">{{ spacedRangeSeparator(locale) }}{{ formatNumericLocalDate(detailEvent.eventEndDate, locale) }}</span>
           </span>
         </div>
         <div v-if="detailEvent.description" class="whitespace-pre-wrap text-sm">
