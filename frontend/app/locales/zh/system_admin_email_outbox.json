@@ -28,9 +28,9 @@
     "detail": {
       "title": "详情",
       "to_address": "收件人",
-      "payload_vars": "模板变量",
+      "body_hidden_notice": "邮件正文可能包含验证码、密码重置链接等机密信息，因此不予显示。",
+      "payload_state": "正文状态",
       "ses_message_id": "SES 消息 ID",
-      "body_purged": "正文已根据 GDPR 政策删除",
       "next_attempt_at": "下次重试时间",
       "sent_at": "发送时间",
       "last_error": "最后错误",
@@ -51,9 +51,14 @@
       "DEAD_LETTER": "死信",
       "CANCELLED": "已取消"
     },
+    "payload_state": {
+      "PRESENT": "保留中",
+      "PURGED": "已删除"
+    },
     "retry_success": "已加入重试队列",
     "cancel_success": "已取消",
     "retry_conflict": "当前状态无法重试",
+    "retry_purged": "邮件正文已删除，无法重试",
     "cancel_conflict": "当前状态无法取消",
     "load_failed": "获取数据失败",
     "no_data": "暂无数据",

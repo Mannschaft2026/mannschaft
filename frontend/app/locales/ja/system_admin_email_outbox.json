@@ -28,9 +28,9 @@
     "detail": {
       "title": "詳細",
       "to_address": "宛先",
-      "payload_vars": "テンプレート変数",
+      "body_hidden_notice": "本文は確認コードやパスワード再設定用 URL などの秘密を含むことがあるため、表示しません。",
+      "payload_state": "本文の状態",
       "ses_message_id": "SES メッセージ ID",
-      "body_purged": "本文は GDPR ポリシーにより消去済みです",
       "next_attempt_at": "次回試行予定",
       "sent_at": "送信日時",
       "last_error": "最後のエラー",
@@ -51,9 +51,14 @@
       "DEAD_LETTER": "デッドレター",
       "CANCELLED": "キャンセル済み"
     },
+    "payload_state": {
+      "PRESENT": "保持中",
+      "PURGED": "消去済み"
+    },
     "retry_success": "再試行キューに登録しました",
     "cancel_success": "キャンセルしました",
     "retry_conflict": "この状態では再試行できません",
+    "retry_purged": "本文が消去済みのため、再試行できません",
     "cancel_conflict": "この状態ではキャンセルできません",
     "load_failed": "データの取得に失敗しました",
     "no_data": "データがありません",

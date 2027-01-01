@@ -227,16 +227,34 @@ describe('システム管理画面の表示言語', () => {
     expect(messages(notice.error)).toEqual([loadFailed])
   })
 
+  it('本文が消去済みの再送（409）は一覧・詳細とも専用の文言を出す', async () => {
+    await useNuxtApp().$i18n.setLocale('ja')
+    const purged = { statusCode: 409, data: { error: { code: 'EMAIL_OUTBOX_PAYLOAD_PURGED' } } }
+    const dead = { ...mail, status: 'DEAD_LETTER' }
+    api.retryDeadLetter.mockRejectedValue(purged)
+    api.fetchMetrics.mockResolvedValue({ data: null })
+    api.fetchList.mockResolvedValue({ data: [dead], meta: { total: 1, page: 0, size: 20, totalPages: 1 } })
+    await mount(EmailOutboxPage)
+    await click('tbody .pi-refresh')
+    api.fetchDetail.mockResolvedValue({
+      data: { ...dead, maskedToAddress: null, payloadState: 'PURGED', sesMessageId: null },
+    })
+    await mount(EmailOutboxDetailPage)
+    await click('.pi-refresh')
+    const message = '本文が消去済みのため、再試行できません'
+    expect(messages(notice.error)).toEqual([message, message])
+  })
+
   it.each([
     {
       locale: 'ja', title: 'ベータ登録制限', load: '設定の取得に失敗しました', save: '設定の保存に失敗しました', restriction: '制限',
-      range: '45 件中 21〜40 件', vars: ['キー', '値'], untitled: '（タイトルなし）', period: '即時 〜 手動停止まで',
+      range: '45 件中 21〜40 件', payload: ['本文の状態', '消去済み', '本文は確認コードやパスワード再設定用 URL などの秘密を含むことがあるため、表示しません。'], untitled: '（タイトルなし）', period: '即時 〜 手動停止まで',
     },
     {
       locale: 'en', title: 'Beta Registration Restriction', load: 'Failed to load settings', save: 'Failed to save settings', restriction: 'Restriction',
-      range: '21–40 of 45', vars: ['Key', 'Value'], untitled: '(No title)', period: 'Immediate – Until manually stopped',
+      range: '21–40 of 45', payload: ['Body status', 'Deleted', 'The message body is not shown because it may contain secrets such as verification codes or password reset URLs.'], untitled: '(No title)', period: 'Immediate – Until manually stopped',
     },
-  ] as const)('$locale: ベータ制限の通知・件数・変数の表・無題・掲示期間', async ({ locale, title, load, save, restriction, range, vars, untitled, period }) => {
+  ] as const)('$locale: ベータ制限の通知・件数・本文の非表示・無題・掲示期間', async ({ locale, title, load, save, restriction, range, payload, untitled, period }) => {
     await useNuxtApp().$i18n.setLocale(locale)
     api.getBetaRestrictionConfig.mockResolvedValueOnce({
       data: { isEnabled: true, maxTeamId: null, maxOrgId: null, updatedAt: '2026-01-01T00:00:00Z' },
@@ -256,10 +274,11 @@ describe('システム管理画面の表示言語', () => {
     expect(text()).toContain(range)
 
     api.fetchDetail.mockResolvedValue({
-      data: { ...mail, toAddress: 'a', payloadVars: { x: 'y' }, sesMessageId: null, bodyPurgedAt: null },
+      data: { ...mail, maskedToAddress: 'ta***@example.com', payloadState: 'PURGED', sesMessageId: null },
     })
     await mount(EmailOutboxDetailPage)
-    expect(wrapper!.findAll('thead th').map((th) => th.text())).toEqual(vars)
+    for (const expected of [...payload, 'ta***@example.com']) expect(text()).toContain(expected)
+    expect(wrapper!.find('thead').exists()).toBe(false)
 
     api.getFeedbacks.mockResolvedValue({
       data: [{ id: 1, category: 'OTHER', title: '', body: 'B', status: 'NEW', voteCount: 0, isAnonymous: true, createdAt: '2026-01-01T00:00:00Z' }],

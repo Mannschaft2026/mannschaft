@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import type {
-  EmailOutboxSummary,
-  EmailOutboxMetrics,
-  EmailOutboxStatus,
-  PageMeta,
+import {
+  isPayloadPurgedError,
+  type EmailOutboxSummary,
+  type EmailOutboxMetrics,
+  type EmailOutboxStatus,
+  type PageMeta,
 } from '~/composables/useEmailOutboxAdminApi'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
@@ -148,7 +149,9 @@ async function onRetry(item: EmailOutboxSummary) {
     void load()
   } catch (err: unknown) {
     const status = (err as { statusCode?: number })?.statusCode
-    if (status === 409) {
+    if (isPayloadPurgedError(err)) {
+      showError(t('email_outbox.retry_purged'))
+    } else if (status === 409) {
       showError(t('email_outbox.retry_conflict'))
     } else {
       showError(t('email_outbox.load_failed'))

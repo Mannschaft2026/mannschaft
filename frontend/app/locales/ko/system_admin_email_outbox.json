@@ -28,9 +28,9 @@
     "detail": {
       "title": "상세 정보",
       "to_address": "수신자",
-      "payload_vars": "템플릿 변수",
+      "body_hidden_notice": "본문에는 인증 코드나 비밀번호 재설정 URL 같은 기밀 정보가 포함될 수 있어 표시하지 않습니다.",
+      "payload_state": "본문 상태",
       "ses_message_id": "SES 메시지 ID",
-      "body_purged": "본문은 GDPR 정책에 따라 삭제되었습니다",
       "next_attempt_at": "다음 재시도 예정",
       "sent_at": "발송 일시",
       "last_error": "마지막 오류",
@@ -51,9 +51,14 @@
       "DEAD_LETTER": "데드레터",
       "CANCELLED": "취소됨"
     },
+    "payload_state": {
+      "PRESENT": "보관 중",
+      "PURGED": "삭제됨"
+    },
     "retry_success": "재시도 대기열에 등록되었습니다",
     "cancel_success": "취소되었습니다",
     "retry_conflict": "현재 상태에서는 재시도할 수 없습니다",
+    "retry_purged": "본문이 삭제되어 다시 시도할 수 없습니다",
     "cancel_conflict": "현재 상태에서는 취소할 수 없습니다",
     "load_failed": "데이터를 불러오지 못했습니다",
     "no_data": "데이터가 없습니다",
