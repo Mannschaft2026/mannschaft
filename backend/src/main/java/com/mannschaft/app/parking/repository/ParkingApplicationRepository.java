@@ -43,10 +43,11 @@ public interface ParkingApplicationRepository extends JpaRepository<ParkingAppli
 
     @Query("""
             SELECT a FROM ParkingApplicationEntity a
-            WHERE a.spaceId IN :spaceIds AND (
+            WHERE a.spaceId IN :spaceIds
+              AND a.sourceType = com.mannschaft.app.parking.ApplicationSourceType.VACANCY
+              AND (
                 a.status = com.mannschaft.app.parking.ParkingApplicationStatus.LOTTERY_PENDING
                 OR (a.status = com.mannschaft.app.parking.ParkingApplicationStatus.PENDING
-                    AND a.sourceType = com.mannschaft.app.parking.ApplicationSourceType.VACANCY
                     AND EXISTS (SELECT 1 FROM ParkingSpaceEntity s WHERE s.id = a.spaceId
                         AND s.allocationMethod = com.mannschaft.app.parking.AllocationMethod.LOTTERY))
             )

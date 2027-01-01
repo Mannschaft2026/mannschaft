@@ -194,11 +194,11 @@ public class ParkingApplicationService {
         accessControlService.checkAdminOrHasPermissionInScope(actorUserId, scopeId, scopeType, MANAGE_PARKING);
         ParkingApplicationEntity entity = loadApplication(id);
         requireUndecided(entity);
-        entity.reject(request.getRejectionReason());
+        entity.reject(ParkingApplicationResponses.storeManualReason(request.getRejectionReason()));
         ParkingApplicationEntity saved = applicationRepository.save(entity);
         publishDecision(space, entity, ParkingApplicationDecidedEvent.Outcome.REJECTED, actorUserId);
         log.info("申請拒否: id={}", id);
-        return parkingMapper.toApplicationResponse(saved);
+        return responses.toResponse(saved);
     }
 
     /**
@@ -261,7 +261,8 @@ public class ParkingApplicationService {
                 : ParkingApplicationDecidedEvent.Outcome.APPROVED, actorUserId);
         for (ParkingApplicationEntity candidate : candidates) {
             if (!candidate.getId().equals(winner.getId())) {
-                candidate.reject(lottery ? "抽選の結果、落選しました" : "別の申請が承認されました");
+                candidate.reject(lottery ? ParkingApplicationResponses.LOTTERY_LOST
+                        : ParkingApplicationResponses.OTHER_APPROVED);
                 publishDecision(space, candidate, lottery ? ParkingApplicationDecidedEvent.Outcome.LOTTERY_LOST
                         : ParkingApplicationDecidedEvent.Outcome.REJECTED, actorUserId);
             }
