@@ -295,6 +295,11 @@ async function onSendInvitations() {
   }
 }
 
+/** 招集された人の表示名。親組織に在籍しない宛先は API が名前を返さない（null）ので、ID を添えた文言で代える。 */
+function inviteeLabel(inv: CommitteeInvitation): string {
+  return inv.inviteeDisplayName ?? t('committee.invitation.invitee_unavailable', { id: inv.inviteeUserId })
+}
+
 async function onCancelInvitation(invitationId: number) {
   try {
     await invitationApi.cancelInvitation(invitationId)
@@ -326,8 +331,9 @@ onMounted(async () => {
     @retry="loadData"
   />
   <div v-else-if="committee">
-    <div class="mb-4 flex items-center justify-between">
-      <div class="flex items-center gap-3">
+    <!-- 狭い画面では見出し・状態・ボタンを折り返す（英語などの長い文言で横にはみ出さない） -->
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex min-w-0 flex-wrap items-center gap-3">
         <PageHeader :title="committee.name" />
         <!-- 状態は値があるときだけ出す（縮小表示で開示されていなければ欄ごと出さない） -->
         <Tag
@@ -337,7 +343,7 @@ onMounted(async () => {
           data-testid="committee-detail-status"
         />
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
         <Button
           v-if="isChairOrVice"
           :label="$t('committee.detail.edit')"
@@ -422,26 +428,33 @@ onMounted(async () => {
             <div
               v-for="inv in invitations"
               :key="inv.id"
-              class="flex items-center justify-between py-2"
+              class="flex flex-wrap items-center justify-between gap-2 py-2"
+              data-testid="committee-invitation-row"
             >
-              <div>
-                <span class="font-medium">{{ inv.inviteeDisplayName }}</span>
+              <div class="flex min-w-0 flex-wrap items-center gap-1">
+                <span
+                  class="mr-1 min-w-0 font-medium [overflow-wrap:anywhere]"
+                  data-testid="committee-invitation-name"
+                >{{ inviteeLabel(inv) }}</span>
                 <Tag
                   :value="$t(`committee.role.${inv.proposedRole}`)"
                   severity="info"
-                  class="ml-2 text-xs"
+                  class="text-xs"
                 />
                 <Tag
-                  :value="inv.status"
+                  :value="$t(`committee.invitation.status.${inv.invitationStatus}`)"
                   severity="secondary"
-                  class="ml-1 text-xs"
+                  class="text-xs"
+                  data-testid="committee-invitation-status"
                 />
               </div>
+              <!-- 取り下げは委員長だけに出す（副委員長が他人の招集を取り下げると API が 403 を返す） -->
               <Button
-                v-if="inv.status === 'PENDING'"
+                v-if="isChair && inv.invitationStatus === 'PENDING'"
                 :label="$t('committee.invitation.cancel')"
                 size="small"
                 severity="secondary"
+                data-testid="committee-invitation-cancel"
                 @click="onCancelInvitation(inv.id)"
               />
             </div>

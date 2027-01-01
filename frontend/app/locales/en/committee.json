@@ -102,7 +102,15 @@
       "send": "Send invitation",
       "cancel": "Cancel invitation",
       "proposed_role": "Proposed Role",
-      "invitee_ids": "Invitees (user IDs, comma-separated)"
+      "invitee_ids": "Invitees (user IDs, comma-separated)",
+      "invitee_unavailable": "Name unavailable (ID: {id})",
+      "status": {
+        "PENDING": "Pending",
+        "ACCEPTED": "Accepted",
+        "DECLINED": "Declined",
+        "EXPIRED": "Expired",
+        "CANCELLED": "Canceled"
+      }
     },
     "create_dialog": {
       "title": "Establish a committee",

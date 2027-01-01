@@ -102,7 +102,15 @@
       "send": "发送邀请",
       "cancel": "取消邀请",
       "proposed_role": "拟定角色",
-      "invitee_ids": "受邀者（用户ID，以逗号分隔）"
+      "invitee_ids": "受邀者（用户ID，以逗号分隔）",
+      "invitee_unavailable": "无法显示姓名（ID：{id}）",
+      "status": {
+        "PENDING": "等待回复",
+        "ACCEPTED": "已加入",
+        "DECLINED": "已拒绝",
+        "EXPIRED": "已过期",
+        "CANCELLED": "已取消"
+      }
     },
     "create_dialog": {
       "title": "成立委员会",

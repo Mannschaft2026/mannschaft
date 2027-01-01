@@ -6,6 +6,7 @@ import com.mannschaft.app.committee.entity.CommitteeMemberEntity;
 import com.mannschaft.app.committee.service.CommitteeAccessGuard;
 import com.mannschaft.app.committee.service.CommitteeInvitationService;
 import com.mannschaft.app.committee.service.CommitteeInvitationService.SendInvitationsResult;
+import com.mannschaft.app.committee.service.CommitteeInviteeNameResolver;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import org.junit.jupiter.api.AfterEach;
@@ -59,6 +60,8 @@ class CommitteeInvitationControllerPlatformAccountWiringTest {
     private CommitteeAccessGuard committeeAccessGuard;
     @Mock
     private NameResolverService nameResolverService;
+    @Mock
+    private CommitteeInviteeNameResolver inviteeNameResolver;
 
     @InjectMocks
     private CommitteeInvitationController controller;

@@ -372,7 +372,7 @@ class CommitteeInvitationTokenHashTest {
 
         String plaintext = "plaintext-should-never-appear-in-list";
         CommitteeInvitationEntity entity = pendingInvitationFor(plaintext);
-        String json = mapper().writeValueAsString(CommitteeInvitationResponse.of(entity));
+        String json = mapper().writeValueAsString(CommitteeInvitationResponse.of(entity, "在籍 花子"));
         assertThat(json).doesNotContain(plaintext).doesNotContain(vault.hash(plaintext))
                 .doesNotContain("inviteToken");
     }
@@ -384,7 +384,7 @@ class CommitteeInvitationTokenHashTest {
         CommitteeInvitationEntity entity = pendingInvitationFor(plaintext);
 
         JsonNode json = mapper().readTree(mapper().writeValueAsString(
-                new CommitteeInvitationIssuedResponse(plaintext, CommitteeInvitationResponse.of(entity))));
+                new CommitteeInvitationIssuedResponse(plaintext, CommitteeInvitationResponse.of(entity, "在籍 花子"))));
 
         assertThat(json.get("inviteToken").asText()).isEqualTo(plaintext);
         assertThat(json.get("id").asLong()).isEqualTo(1L);
