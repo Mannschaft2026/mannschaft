@@ -67,6 +67,10 @@ public interface ParkingMapper {
 
     @Mapping(target = "sourceType", expression = "java(entity.getSourceType().name())")
     @Mapping(target = "status", expression = "java(entity.getStatus().name())")
+    @Mapping(target = "user", ignore = true)
+    @Mapping(target = "space", ignore = true)
+    @Mapping(target = "vehicle", ignore = true)
+    @Mapping(target = "assignmentId", ignore = true)
     ApplicationResponse toApplicationResponse(ParkingApplicationEntity entity);
 
     List<ApplicationResponse> toApplicationResponseList(List<ParkingApplicationEntity> entities);

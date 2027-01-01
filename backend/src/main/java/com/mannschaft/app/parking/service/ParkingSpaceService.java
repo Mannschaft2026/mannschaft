@@ -166,7 +166,7 @@ public class ParkingSpaceService {
      */
     @Transactional
     public SpaceResponse update(String scopeType, Long scopeId, Long id, UpdateSpaceRequest request, Long currentUserId) {
-        ParkingSpaceEntity entity = findScopeSpaceOrThrow(scopeType, scopeId, id);
+        ParkingSpaceEntity entity = lockScopeSpaceOrThrow(scopeType, scopeId, id);
         accessControlService.checkAdminOrAbove(currentUserId, entity.getScopeId(), entity.getScopeType());
         BigDecimal oldPrice = entity.getPricePerMonth();
         entity.update(request.getSpaceNumber(), EnumInputParser.parse(SpaceType.class, request.getSpaceType(), "spaceType"),
@@ -193,7 +193,7 @@ public class ParkingSpaceService {
      */
     @Transactional
     public void delete(String scopeType, Long scopeId, Long id, Long currentUserId) {
-        ParkingSpaceEntity entity = findScopeSpaceOrThrow(scopeType, scopeId, id);
+        ParkingSpaceEntity entity = lockScopeSpaceOrThrow(scopeType, scopeId, id);
         accessControlService.checkAdminOrAbove(currentUserId, entity.getScopeId(), entity.getScopeType());
         if (entity.getStatus() == SpaceStatus.OCCUPIED) {
             throw new BusinessException(ParkingErrorCode.SPACE_ALREADY_OCCUPIED);
@@ -208,7 +208,7 @@ public class ParkingSpaceService {
      */
     @Transactional
     public SpaceResponse toggleMaintenance(String scopeType, Long scopeId, Long id, MaintenanceToggleRequest request, Long currentUserId) {
-        ParkingSpaceEntity entity = findScopeSpaceOrThrow(scopeType, scopeId, id);
+        ParkingSpaceEntity entity = lockScopeSpaceOrThrow(scopeType, scopeId, id);
         accessControlService.checkAdminOrAbove(currentUserId, entity.getScopeId(), entity.getScopeType());
         if (Boolean.TRUE.equals(request.getMaintenance())) {
             if (entity.getStatus() == SpaceStatus.OCCUPIED) {
@@ -228,7 +228,7 @@ public class ParkingSpaceService {
      */
     @Transactional
     public SpaceResponse acceptApplications(String scopeType, Long scopeId, Long id, AcceptApplicationsRequest request, Long currentUserId) {
-        ParkingSpaceEntity entity = findScopeSpaceOrThrow(scopeType, scopeId, id);
+        ParkingSpaceEntity entity = lockScopeSpaceOrThrow(scopeType, scopeId, id);
         accessControlService.checkAdminOrAbove(currentUserId, entity.getScopeId(), entity.getScopeType());
         if (entity.getStatus() != SpaceStatus.VACANT) {
             throw new BusinessException(ParkingErrorCode.SPACE_NOT_VACANT);
@@ -254,8 +254,11 @@ public class ParkingSpaceService {
      */
     @Transactional
     public void swap(String scopeType, Long scopeId, SwapRequest request, Long currentUserId) {
-        ParkingSpaceEntity spaceA = findScopeSpaceOrThrow(scopeType, scopeId, request.getSpaceIdA());
-        ParkingSpaceEntity spaceB = findScopeSpaceOrThrow(scopeType, scopeId, request.getSpaceIdB());
+        Long firstId = Math.min(request.getSpaceIdA(), request.getSpaceIdB());
+        Long secondId = Math.max(request.getSpaceIdA(), request.getSpaceIdB());
+        ParkingSpaceEntity first = lockScopeSpaceOrThrow(scopeType, scopeId, firstId);
+        ParkingSpaceEntity second = lockScopeSpaceOrThrow(scopeType, scopeId, secondId);
+        ParkingSpaceEntity spaceA = firstId.equals(request.getSpaceIdA()) ? first : second;
         accessControlService.checkAdminOrAbove(currentUserId, spaceA.getScopeId(), spaceA.getScopeType());
 
         ParkingAssignmentEntity assignA = assignmentRepository.findBySpaceIdAndReleasedAtIsNull(request.getSpaceIdA())
@@ -336,6 +339,11 @@ public class ParkingSpaceService {
         return spaceRepository.findByScopeTypeAndScopeId(scopeType, scopeId, Pageable.unpaged())
                 .map(ParkingSpaceEntity::getId)
                 .getContent();
+    }
+
+    private ParkingSpaceEntity lockScopeSpaceOrThrow(String scopeType, Long scopeId, Long id) {
+        return spaceRepository.findScopedForUpdate(id, scopeType, scopeId)
+                .orElseThrow(() -> new BusinessException(ParkingErrorCode.SPACE_NOT_FOUND));
     }
 
     private ParkingSpaceEntity findScopeSpaceOrThrow(String scopeType, Long scopeId, Long id) {

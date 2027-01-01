@@ -62,6 +62,10 @@ public class TeamParkingApplicationController {
 
     @PostMapping
     @Operation(summary = "チーム区画申請")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201",
+            description = "申請した", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "区画・受付状態・重複申請・車両割当または利用数上限の競合")
     public ResponseEntity<ApiResponse<ApplicationResponse>> create(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateApplicationRequest request) {
@@ -76,6 +80,10 @@ public class TeamParkingApplicationController {
 
     @PatchMapping("/{id}/approve")
     @Operation(summary = "チーム申請承認")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
+            description = "承認した", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "申請または区画の状態、車両割当または利用数上限の競合")
     public ResponseEntity<ApiResponse<ApplicationResponse>> approve(
             @PathVariable Long teamId, @PathVariable Long id) {
         accessPolicy.requireManage(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
@@ -103,6 +111,12 @@ public class TeamParkingApplicationController {
 
     @PostMapping("/lottery")
     @Operation(summary = "チーム抽選実行")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
+            description = "抽選を確定した", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "区画の状況・抽選受付・利用資格制約と競合")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "422",
+            description = "抽選候補が2件未満")
     public ResponseEntity<ApiResponse<List<ApplicationResponse>>> lottery(
             @PathVariable Long teamId,
             @RequestParam Long spaceId) {

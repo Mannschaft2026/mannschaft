@@ -1,5 +1,6 @@
 package com.mannschaft.app.parking;
 
+import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
@@ -10,16 +11,19 @@ import com.mannschaft.app.parking.dto.BulkAssignRequest;
 import com.mannschaft.app.parking.dto.ReleaseRequest;
 import com.mannschaft.app.parking.entity.ParkingAssignmentEntity;
 import com.mannschaft.app.parking.entity.ParkingSettingsEntity;
+import com.mannschaft.app.parking.entity.RegisteredVehicleEntity;
 import com.mannschaft.app.parking.entity.ParkingSpaceEntity;
 import com.mannschaft.app.parking.repository.ParkingAssignmentRepository;
 import com.mannschaft.app.parking.repository.ParkingSettingsRepository;
 import com.mannschaft.app.parking.repository.ParkingSpaceRepository;
+import com.mannschaft.app.parking.repository.RegisteredVehicleRepository;
 import com.mannschaft.app.parking.service.ParkingAssignmentService;
+import com.mannschaft.app.parking.service.ParkingAssignmentWriter;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -50,7 +54,17 @@ class ParkingAssignmentServiceTest {
 
     @Mock
     private ScopeContentAccessGate scopeContentAccessGate;
-    @InjectMocks private ParkingAssignmentService service;
+    @Mock private UserRowLockService userRowLockService;
+    @Mock private RegisteredVehicleRepository vehicles;
+    private ParkingAssignmentService service;
+
+    @BeforeEach
+    void createService() {
+        ParkingAssignmentWriter writer = new ParkingAssignmentWriter(
+                assignmentRepository, settingsRepository, spaceRepository, vehicles);
+        service = new ParkingAssignmentService(
+                spaceRepository, assignmentRepository, writer, userRowLockService, parkingMapper, accessControlService);
+    }
 
     private static final String SCOPE_TYPE = "TEAM";
     private static final Long SCOPE_ID = 1L;
@@ -72,7 +86,8 @@ class ParkingAssignmentServiceTest {
                 field.setAccessible(true);
                 field.set(space, SpaceStatus.OCCUPIED);
             } catch (Exception ignored) {}
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID))
+            given(userRowLockService.lock(USER_ID)).willReturn(UserRowLockService.UserState.ACTIVE);
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(space));
 
             AssignRequest req = new AssignRequest(USER_ID, 1L, LocalDate.now(), null);
@@ -119,7 +134,10 @@ class ParkingAssignmentServiceTest {
                     .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).spaceNumber("A-001")
                     .spaceType(SpaceType.INDOOR).applicationStatus(ApplicationStatus.NOT_ACCEPTING)
                     .createdBy(200L).build();
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID))
+            given(userRowLockService.lock(USER_ID)).willReturn(UserRowLockService.UserState.ACTIVE);
+            given(vehicles.findOwnedForUpdate(1L, USER_ID))
+                    .willReturn(Optional.of(RegisteredVehicleEntity.builder().userId(USER_ID).build()));
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(space));
             given(settingsRepository.findByScopeTypeAndScopeId(SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.empty());
             given(assignmentRepository.countByUserIdAndReleasedAtIsNull(USER_ID)).willReturn(0L);
@@ -150,7 +168,8 @@ class ParkingAssignmentServiceTest {
                     .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).spaceNumber("A-001")
                     .spaceType(SpaceType.INDOOR).applicationStatus(ApplicationStatus.NOT_ACCEPTING)
                     .createdBy(200L).build();
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID))
+            given(userRowLockService.lock(USER_ID)).willReturn(UserRowLockService.UserState.ACTIVE);
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(space));
             ParkingSettingsEntity settings = ParkingSettingsEntity.builder()
                     .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).maxSpacesPerUser(1).build();
@@ -185,7 +204,10 @@ class ParkingAssignmentServiceTest {
                     .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).spaceNumber("A-001")
                     .spaceType(SpaceType.INDOOR).applicationStatus(ApplicationStatus.NOT_ACCEPTING)
                     .createdBy(200L).build();
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID))
+            given(userRowLockService.lock(USER_ID)).willReturn(UserRowLockService.UserState.ACTIVE);
+            given(vehicles.findOwnedForUpdate(1L, USER_ID))
+                    .willReturn(Optional.of(RegisteredVehicleEntity.builder().userId(USER_ID).build()));
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(space));
             given(settingsRepository.findByScopeTypeAndScopeId(SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.empty());
             given(assignmentRepository.countByUserIdAndReleasedAtIsNull(USER_ID)).willReturn(0L);
@@ -208,7 +230,7 @@ class ParkingAssignmentServiceTest {
                     .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).spaceNumber("A-001")
                     .spaceType(SpaceType.INDOOR).applicationStatus(ApplicationStatus.NOT_ACCEPTING)
                     .createdBy(200L).build();
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID))
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(space));
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
                     .given(accessControlService).checkAdminOrAbove(999L, SCOPE_ID, SCOPE_TYPE);
@@ -229,7 +251,7 @@ class ParkingAssignmentServiceTest {
                     .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).spaceNumber("A-001")
                     .spaceType(SpaceType.INDOOR).applicationStatus(ApplicationStatus.NOT_ACCEPTING)
                     .createdBy(200L).build();
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID))
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(space));
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
                     .given(accessControlService).checkAdminOrAbove(999L, SCOPE_ID, SCOPE_TYPE);
@@ -272,7 +294,7 @@ class ParkingAssignmentServiceTest {
                     .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).spaceNumber("A-001")
                     .spaceType(SpaceType.INDOOR).applicationStatus(ApplicationStatus.NOT_ACCEPTING)
                     .createdBy(200L).build();
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID))
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(space));
             ParkingAssignmentEntity assignment = ParkingAssignmentEntity.builder()
                     .spaceId(1L).userId(USER_ID).assignedBy(200L).build();
@@ -296,7 +318,7 @@ class ParkingAssignmentServiceTest {
                     .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).spaceNumber("A-001")
                     .spaceType(SpaceType.INDOOR).applicationStatus(ApplicationStatus.NOT_ACCEPTING)
                     .createdBy(200L).build();
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID))
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(space));
             given(assignmentRepository.findBySpaceIdAndReleasedAtIsNull(1L)).willReturn(Optional.empty());
 

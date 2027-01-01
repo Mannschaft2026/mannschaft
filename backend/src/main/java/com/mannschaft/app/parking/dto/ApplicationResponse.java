@@ -2,6 +2,7 @@ package com.mannschaft.app.parking.dto;
 
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import lombok.Setter;
 
 import java.time.LocalDateTime;
 
@@ -25,4 +26,13 @@ public class ApplicationResponse {
     private final Integer lotteryNumber;
     private final LocalDateTime decidedAt;
     private final LocalDateTime createdAt;
+
+    @Setter private UserSummary user;
+    @Setter private SpaceSummary space;
+    @Setter private VehicleSummary vehicle;
+    @Setter private Long assignmentId;
+
+    public record UserSummary(Long id, String displayName) {}
+    public record SpaceSummary(Long id, String spaceNumber, String status) {}
+    public record VehicleSummary(Long id, String nickname, String vehicleType) {}
 }
