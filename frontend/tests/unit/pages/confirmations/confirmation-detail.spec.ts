@@ -280,6 +280,23 @@ describe('確認通知の画面（受信者）', () => {
     expect(badge.value).toBe(5)
   })
 
+  it('取り直しの途中でログアウトしたら、後から届いた前の利用者の件数をベルへ書き戻さない（CMP-270101-0902）', async () => {
+    const badge = useState<number>('badge:notifCount', () => 0)
+    const authStore = useAuthStore()
+    authStore.user = { id: 1, displayName: 'A' } as typeof authStore.user
+    let complete!: (value: unknown) => void
+    mocks.getUnreadCount.mockReturnValueOnce(new Promise((resolve) => { complete = resolve }))
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="confirmation-confirm-button"]').trigger('click')
+    await flushPromises()
+    expect(mocks.getUnreadCount).toHaveBeenCalledTimes(1)
+    authStore.user = null
+    badge.value = 0
+    complete({ data: { unreadCount: 7 } })
+    await flushPromises()
+    expect(badge.value).toBe(0)
+  })
+
   it('バッジの取り直しに失敗しても、確認済みの表示は崩さず、静かに記録する', async () => {
     mocks.getUnreadCount.mockRejectedValueOnce(httpError(503))
     const wrapper = await mountPage()
