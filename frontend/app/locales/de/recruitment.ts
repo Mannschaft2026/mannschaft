@@ -213,6 +213,10 @@ export default {
         "title": "Ihr Teilnahmestatus konnte nicht geladen werden",
         "message": "Wir können nicht prüfen, ob Sie sich angemeldet haben. Anmelden und Stornieren sind daher nicht verfügbar. Bitte laden Sie neu."
       },
+      "manageAccessError": {
+        "title": "Es konnte nicht geprüft werden, ob Sie diese Ausschreibung verwalten dürfen",
+        "message": "Wir können Ihre Verwaltungsberechtigung nicht prüfen. Das Zurückziehen der Ausschreibung und die Teilnehmerverwaltung sind daher nicht verfügbar. Bitte laden Sie neu."
+      },
       "backToList": "Zurück zu den Ausschreibungen",
       "notFound": {
         "title": "Ausschreibung nicht gefunden",

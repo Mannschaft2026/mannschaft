@@ -213,6 +213,10 @@ export default {
         "title": "Could not load your participation status",
         "message": "We can't confirm whether you have applied, so applying and cancelling are unavailable. Please reload."
       },
+      "manageAccessError": {
+        "title": "Could not check whether you can manage this listing",
+        "message": "We can't confirm your management permission, so withdrawing the listing and managing participants are unavailable. Please reload."
+      },
       "backToList": "Back to listings",
       "notFound": {
         "title": "Listing not found",

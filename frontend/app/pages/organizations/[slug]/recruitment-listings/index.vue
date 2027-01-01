@@ -11,7 +11,7 @@ const { resolveOrganizationNumericId } = useOrganizationNumericId()
 const { error } = useNotification()
 
 const orgSlug = computed(() => String(route.params.slug))
-const { canCreate, access: { canManageScope, loadPermissions } } = useRecruitmentCreateAccess('organization', orgSlug)
+const { canCreate, access: { loadPermissions } } = useRecruitmentCreateAccess('organization', orgSlug)
 const listings = ref<RecruitmentListingSummaryResponse[]>([])
 const loading = ref(false)
 
@@ -49,7 +49,8 @@ onMounted(() => {
       <Button v-if="canCreate" :label="t('recruitment.action.create')" icon="pi pi-plus" @click="goToCreate" />
     </div>
 
-    <nav v-if="canManageScope" :aria-label="t('recruitment.management.manage')" class="mb-4 flex flex-wrap gap-x-4 gap-y-1">
+    <!-- テンプレートの管理は募集の管理と同じ門（canCreate = BE の canManageRecruitments。CMP-261217-1436） -->
+    <nav v-if="canCreate" :aria-label="t('recruitment.management.manage')" class="mb-4 flex flex-wrap gap-x-4 gap-y-1">
       <NuxtLink :to="`/organizations/${orgSlug}/recruitment-templates`" data-testid="recruitment-nav-templates" class="inline-flex min-h-11 items-center text-primary hover:underline">
         {{ t('recruitment.management.templates') }}
       </NuxtLink>

@@ -29,8 +29,14 @@ const participationError = shallowRef<unknown>(null)
 const loadError = shallowRef<unknown>(null)
 const loadErrorNotFound = computed(() => getLoadErrorHttpStatus(loadError.value) === 404)
 
-const scopedDraft = computed(() => listing.value?.status === 'DRAFT'
-  && (listing.value.scopeType === 'TEAM' || listing.value.scopeType === 'ORGANIZATION'))
+const scopedListing = computed(() => listing.value?.scopeType === 'TEAM' || listing.value?.scopeType === 'ORGANIZATION')
+const scopedDraft = computed(() => listing.value?.status === 'DRAFT' && scopedListing.value)
+/**
+ * チーム・組織の募集を管理できるか（CMP-261217-1436）。BE の募集管理の門（在籍中の ADMIN か MANAGE_RECRUITMENTS を持つ
+ * 在籍中の DEPUTY_ADMIN）と同じ判定の配信対象の取得が通ったときだけ true。詳細画面はスコープの slug を持たず
+ * me/permissions を引けないため、門そのものの応答で判定する（在籍者で権限なし・公開中の募集の部外者は 403、
+ * 非公開の募集の部外者は 404。いずれも管理操作を出さない）。
+ */
 const canManageTargets = ref(false)
 const targetsError = shallowRef<unknown>(null)
 const targetsLoading = ref(false)
@@ -47,7 +53,7 @@ const draftCanPublish = computed(() => listing.value?.status === 'DRAFT'
   && (!scopedDraft.value || canManageTargets.value))
 
 async function loadTargets() {
-  if (!scopedDraft.value || targetsLoading.value) return
+  if (!scopedListing.value || !isSignedIn.value || targetsLoading.value) return
   targetsLoading.value = true
   targetsError.value = null
   canManageTargets.value = false
@@ -80,14 +86,21 @@ async function saveTargets() {
 }
 
 /**
- * 自分が札主（募集主）か。USER scope の作成者本人を判定する。
- * TEAM/ORG scope の ADMIN 委任は BE 認可で担保され、応募者管理 EP が 403/404 を返す。
+ * 自分が札主（募集主）か。個人札（PERSONAL）の作成者本人を判定する。
  */
 const isOwner = computed(
   () => !!listing.value
     && authStore.currentUser?.id != null
     && listing.value.createdBy === authStore.currentUser.id,
 )
+const isSignedIn = computed(() => authStore.currentUser?.id != null)
+
+/**
+ * 取り下げ・参加者管理（申込の確定）を出すか。チーム・組織の募集は作成者かどうかではなく募集管理の門で判定する
+ * （権限を持つ DEPUTY_ADMIN は他人の札も管理でき、権限を失った作成者は自分の札でも管理できない。CMP-261217-1436）。
+ * 個人札は従来どおり作成者本人。
+ */
+const canManageListing = computed(() => scopedListing.value ? canManageTargets.value : isOwner.value)
 
 /** 自分の参加状態を確認する。 */
 async function loadParticipation() {
@@ -253,7 +266,7 @@ onMounted(() => load())
         @click="onPublish"
       />
       <Button
-        v-if="isOwner && !['CANCELLED', 'AUTO_CANCELLED', 'COMPLETED'].includes(listing.status)"
+        v-if="canManageListing && !['CANCELLED', 'AUTO_CANCELLED', 'COMPLETED'].includes(listing.status)"
         :label="t('recruitment.action.cancelListing')"
         icon="pi pi-times"
         severity="danger"
@@ -282,9 +295,20 @@ onMounted(() => load())
       @retry="loadParticipation"
     />
 
-    <!-- 札主の応募者管理。謝礼の決済確認は支払者本人の申込導線に置く。 -->
+    <!-- 管理できないまま判定の取得に失敗したとき（下書き以外。下書きは配信対象の枠に出す）。 -->
+    <DashboardErrorState
+      v-if="!scopedDraft && scopedListing && targetsError"
+      :error="targetsError"
+      :title="t('recruitment.detail.manageAccessError.title')"
+      :message="t('recruitment.detail.manageAccessError.message')"
+      :show-retry="true"
+      testid="recruitment-manage-access-error"
+      @retry="loadTargets"
+    />
+
+    <!-- 募集の管理者（個人札は札主）の応募者管理。謝礼の決済確認は支払者本人の申込導線に置く。 -->
     <RecruitmentParticipantManager
-      v-if="isOwner"
+      v-if="canManageListing"
       class="mt-6 border-t border-gray-200 pt-6"
       :listing-id="listingId"
     />

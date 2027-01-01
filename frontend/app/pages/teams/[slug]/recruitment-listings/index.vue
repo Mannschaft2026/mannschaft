@@ -57,11 +57,15 @@ onGateOk(() => {
       <Button v-if="canCreate" :label="t('recruitment.action.create')" icon="pi pi-plus" @click="goToCreate" />
     </div>
 
-    <nav v-if="canManageScope" :aria-label="t('recruitment.management.manage')" class="mb-4 flex flex-wrap gap-x-4 gap-y-1">
-      <NuxtLink :to="`/teams/${teamSlug}/recruitment-templates`" data-testid="recruitment-nav-templates" class="inline-flex min-h-11 items-center text-primary hover:underline">
+    <!--
+      テンプレートの管理は募集の管理と同じ門（canCreate = BE の canManageRecruitments。CMP-261217-1436）。
+      キャンセルポリシーの管理は引き続き ADMIN・DEPUTY_ADMIN のロールで認可する（F03.11 §13。別件で見直す）。
+    -->
+    <nav v-if="canCreate || canManageScope" :aria-label="t('recruitment.management.manage')" class="mb-4 flex flex-wrap gap-x-4 gap-y-1">
+      <NuxtLink v-if="canCreate" :to="`/teams/${teamSlug}/recruitment-templates`" data-testid="recruitment-nav-templates" class="inline-flex min-h-11 items-center text-primary hover:underline">
         {{ t('recruitment.management.templates') }}
       </NuxtLink>
-      <NuxtLink :to="`/teams/${teamSlug}/cancellation-policies`" data-testid="recruitment-nav-policies" class="inline-flex min-h-11 items-center text-primary hover:underline">
+      <NuxtLink v-if="canManageScope" :to="`/teams/${teamSlug}/cancellation-policies`" data-testid="recruitment-nav-policies" class="inline-flex min-h-11 items-center text-primary hover:underline">
         {{ t('recruitment.management.policies') }}
       </NuxtLink>
     </nav>
