@@ -6,9 +6,12 @@ import com.mannschaft.app.inbox.InboxSourceType;
 import com.mannschaft.app.inbox.InboxState;
 import com.mannschaft.app.inbox.dto.InboxItemDto;
 import com.mannschaft.app.inbox.service.InboxPriorityNormalizer;
+import com.mannschaft.app.inbox.service.InboxRowFixtures;
+import com.mannschaft.app.notification.confirmable.service.ConfirmableInboxQueryService;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationEntity;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationPriority;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationRecipientEntity;
+import com.mannschaft.app.notification.confirmable.repository.ConfirmableInboxRow;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRecipientRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -18,10 +21,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
-import org.springframework.data.domain.Pageable;
+import org.springframework.data.projection.SpelAwareProxyProjectionFactory;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,7 +61,7 @@ class ConfirmableInboxAdapterTest {
     private final InboxPriorityNormalizer normalizer = new InboxPriorityNormalizer();
 
     private final ConfirmableInboxAdapter adapter =
-            new ConfirmableInboxAdapter(recipientRepository, normalizer);
+            new ConfirmableInboxAdapter(new ConfirmableInboxQueryService(recipientRepository), normalizer);
 
     /** 親通知 mock を組み立てるヘルパー。 */
     private ConfirmableNotificationEntity parent(Long id, String title, String body,
@@ -83,10 +88,31 @@ class ConfirmableInboxAdapterTest {
         given(user.getId()).willReturn(userId);
         given(r.getId()).willReturn(id);
         given(r.getUser()).willReturn(user);
+        given(r.getRecipientUserId()).willReturn(userId);
         given(r.getConfirmableNotification()).willReturn(parent);
         given(r.getIsConfirmed()).willReturn(confirmed);
         given(r.getExcludedAt()).willReturn(excludedAt);
         return r;
+    }
+
+    /** 受信箱に出る受信者行を、1 段目（判定用の行）・2 段目（中身）の両方で返すようにする。 */
+    private void givenRecipient(ConfirmableNotificationRecipientEntity r) {
+        Long id = r.getId();
+        ConfirmableNotificationEntity p = r.getConfirmableNotification();
+        Map<String, Object> row = new HashMap<>();
+        row.put("id", id);
+        row.put("notificationId", p.getId());
+        row.put("priority", p.getPriority());
+        row.put("deadlineAt", p.getDeadlineAt());
+        row.put("createdAt", p.getCreatedAt());
+        row.put("title", p.getTitle());
+        row.put("body", p.getBody());
+        row.put("actionUrl", p.getActionUrl());
+        SpelAwareProxyProjectionFactory projections = new SpelAwareProxyProjectionFactory();
+        given(recipientRepository.findInboxRows(eq(USER_ID), any())).willReturn(List.of(
+                projections.createProjection(ConfirmableInboxRow.class, row)));
+        given(recipientRepository.findInboxContents(eq(USER_ID), any())).willReturn(List.of(
+                projections.createProjection(ConfirmableNotificationRecipientRepository.InboxContent.class, row)));
     }
 
     @Test
@@ -107,10 +133,9 @@ class ConfirmableInboxAdapterTest {
                     100L, "確認してください", "本文", ConfirmableNotificationPriority.NORMAL,
                     null, "/confirmations/100", created);
             ConfirmableNotificationRecipientEntity r = recipient(500L, USER_ID, p, false, null);
-            given(recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(eq(USER_ID), any(Pageable.class)))
-                    .willReturn(List.of(r));
+            givenRecipient(r);
 
-            List<InboxItemDto> items = adapter.fetch(USER_ID, 50);
+            List<InboxItemDto> items = InboxRowFixtures.read(adapter, USER_ID, 50);
 
             assertThat(items).hasSize(1);
             InboxItemDto dto = items.get(0);
@@ -131,10 +156,9 @@ class ConfirmableInboxAdapterTest {
                     101L, "t", "b", ConfirmableNotificationPriority.NORMAL,
                     null, null, LocalDateTime.now().minusDays(5));
             ConfirmableNotificationRecipientEntity r = recipient(501L, USER_ID, p, false, null);
-            given(recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(eq(USER_ID), any(Pageable.class)))
-                    .willReturn(List.of(r));
+            givenRecipient(r);
 
-            List<InboxItemDto> items = adapter.fetch(USER_ID, 50);
+            List<InboxItemDto> items = InboxRowFixtures.read(adapter, USER_ID, 50);
 
             assertThat(items).singleElement()
                     .extracting(InboxItemDto::actionUrl)
@@ -148,10 +172,9 @@ class ConfirmableInboxAdapterTest {
                     102L, "t", "b", ConfirmableNotificationPriority.HIGH,
                     LocalDateTime.now().plusDays(10), "/x", LocalDateTime.now().minusDays(1));
             ConfirmableNotificationRecipientEntity r = recipient(502L, USER_ID, p, false, null);
-            given(recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(eq(USER_ID), any(Pageable.class)))
-                    .willReturn(List.of(r));
+            givenRecipient(r);
 
-            List<InboxItemDto> items = adapter.fetch(USER_ID, 50);
+            List<InboxItemDto> items = InboxRowFixtures.read(adapter, USER_ID, 50);
 
             assertThat(items).singleElement()
                     .extracting(InboxItemDto::priority)
@@ -165,10 +188,9 @@ class ConfirmableInboxAdapterTest {
                     103L, "t", "b", ConfirmableNotificationPriority.NORMAL,
                     LocalDateTime.now().plusHours(6), "/x", LocalDateTime.now().minusDays(1));
             ConfirmableNotificationRecipientEntity r = recipient(503L, USER_ID, p, false, null);
-            given(recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(eq(USER_ID), any(Pageable.class)))
-                    .willReturn(List.of(r));
+            givenRecipient(r);
 
-            List<InboxItemDto> items = adapter.fetch(USER_ID, 50);
+            List<InboxItemDto> items = InboxRowFixtures.read(adapter, USER_ID, 50);
 
             assertThat(items).singleElement()
                     .extracting(InboxItemDto::priority)
@@ -198,10 +220,9 @@ class ConfirmableInboxAdapterTest {
                     201L, "t", "b", ConfirmableNotificationPriority.NORMAL,
                     null, null, LocalDateTime.now().minusDays(1));
             ConfirmableNotificationRecipientEntity r = recipient(701L, USER_ID, p, false, null);
-            given(recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(eq(USER_ID), any(Pageable.class)))
-                    .willReturn(List.of(r));
+            givenRecipient(r);
 
-            List<InboxItemDto> items = adapter.fetch(USER_ID, 50);
+            List<InboxItemDto> items = InboxRowFixtures.read(adapter, USER_ID, 50);
 
             String expected = com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationLinks
                     .receiverPath(201L);
@@ -216,10 +237,9 @@ class ConfirmableInboxAdapterTest {
                     202L, "t", "b", ConfirmableNotificationPriority.NORMAL,
                     null, null, LocalDateTime.now().minusDays(1));
             ConfirmableNotificationRecipientEntity r = recipient(702L, USER_ID, p, false, null);
-            given(recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(eq(USER_ID), any(Pageable.class)))
-                    .willReturn(List.of(r));
+            givenRecipient(r);
 
-            List<InboxItemDto> items = adapter.fetch(USER_ID, 50);
+            List<InboxItemDto> items = InboxRowFixtures.read(adapter, USER_ID, 50);
 
             assertThat(items).singleElement().satisfies(dto -> {
                 assertThat(dto.canonicalRef()).isEqualTo("CONFIRMABLE_NOTIFICATION:202");
@@ -236,10 +256,9 @@ class ConfirmableInboxAdapterTest {
                     203L, "t", "b", ConfirmableNotificationPriority.NORMAL,
                     null, "/teams/1/schedules/9", LocalDateTime.now().minusDays(1));
             ConfirmableNotificationRecipientEntity r = recipient(703L, USER_ID, p, false, null);
-            given(recipientRepository.findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(eq(USER_ID), any(Pageable.class)))
-                    .willReturn(List.of(r));
+            givenRecipient(r);
 
-            assertThat(adapter.fetch(USER_ID, 50)).singleElement()
+            assertThat(InboxRowFixtures.read(adapter, USER_ID, 50)).singleElement()
                     .satisfies(dto -> {
                         assertThat(dto.actionUrl()).isEqualTo("/teams/1/schedules/9");
                         assertThat(dto.canonicalRef()).isEqualTo("CONFIRMABLE_NOTIFICATION:203");

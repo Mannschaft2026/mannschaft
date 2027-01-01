@@ -63,6 +63,7 @@ function makeSummary(overrides: Partial<{ inbox: number; snoozed: number; archiv
       },
       byPriority: { NORMAL: 1 },
       bySourceType: { NOTIFICATION: 1 },
+      truncated: false,
     },
   }
 }
@@ -76,6 +77,7 @@ function makeListResponse(item: typeof INBOX_ITEM) {
       size: 20,
       totalEstimated: 1,
       hasMore: false,
+      truncated: false,
     },
   }
 }
@@ -123,10 +125,10 @@ async function setupBaseRoutes(page: Page) {
     const state = url.searchParams.get('state')
 
     if (state === 'SNOOZED') {
-      return route.fulfill({ json: { data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false } } })
+      return route.fulfill({ json: { data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false, truncated: false } } })
     }
     if (state === 'ARCHIVED') {
-      return route.fulfill({ json: { data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false } } })
+      return route.fulfill({ json: { data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false, truncated: false } } })
     }
     return route.fulfill({ json: makeListResponse(INBOX_ITEM) })
   })
@@ -263,7 +265,7 @@ test.describe('F04.11 統合通知インボックス', () => {
   test('INBOX-E2E-004: アイテムがない場合は空状態が表示される', async ({ page }) => {
     await page.route('**/api/v1/inbox?**', (route) =>
       route.fulfill({
-        json: { data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false } },
+        json: { data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false, truncated: false } },
       }),
     )
     await page.route('**/api/v1/inbox/summary', (route) =>
@@ -333,7 +335,7 @@ for (const width of [360, 390, 312, 1024, 1280]) {
     await injectAuth(page)
     await page.route('**/api/v1/**', route => route.fulfill({ json: { data: [], meta: {} } }))
     await setupBaseRoutes(page)
-    await page.route('**/api/v1/inbox?**', route => route.fulfill({ json: { data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false } } }))
+    await page.route('**/api/v1/inbox?**', route => route.fulfill({ json: { data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false, truncated: false } } }))
     await page.route('**/api/v1/inbox/labels', route => route.fulfill({ json: { data: [] } }))
     await page.route('**/api/v1/inbox/summary', route => route.fulfill({ json: makeSummary({ inbox: 12345, snoozed: 999, archived: 0 }) }))
     await page.goto('/inbox', { waitUntil: 'domcontentloaded' })
@@ -370,7 +372,7 @@ test('INSIGHT-I7-DE: 360pxのドイツ語と多桁バッジを200%文字で読�
   await injectAuth(page)
   await page.route('**/api/v1/**', route => route.fulfill({ json: { data: [], meta: {} } }))
   await setupBaseRoutes(page)
-    await page.route('**/api/v1/inbox?**', route => route.fulfill({ json: { data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false } } }))
+    await page.route('**/api/v1/inbox?**', route => route.fulfill({ json: { data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false, truncated: false } } }))
   await page.route('**/api/v1/inbox/labels', route => route.fulfill({ json: { data: [] } }))
   await page.route('**/api/v1/inbox/summary', route => route.fulfill({ json: makeSummary({ inbox: 12345, snoozed: 999, archived: 0 }) }))
   await page.goto('/inbox', { waitUntil: 'domcontentloaded' })

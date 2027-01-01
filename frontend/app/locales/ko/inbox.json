@@ -39,6 +39,7 @@
       "nextWeek": "다음 주 월요일（09:00）"
     },
     "empty": "메시지가 없습니다",
+    "truncated": "메시지가 너무 많아 일부를 표시하지 못했습니다.",
     "loadMore": "더 보기",
     "filter": {
       "priority": "긴급도",

@@ -10,11 +10,12 @@ import org.junit.jupiter.api.Test;
 class InboxSummaryResponseSchemaTest {
 
     @Test
-    void 三つの件数マップが必須として宣言される() {
+    void 三つの件数マップと全件でない印が必須として宣言される() {
         var resolved = ModelConverters.getInstance()
                 .resolveAsResolvedSchema(new AnnotatedType(InboxSummaryResponse.class).resolveAsRef(true));
         var schema = resolved.referencedSchemas.get("InboxSummaryResponse");
 
-        assertThat(schema.getRequired()).containsExactlyInAnyOrder("byState", "byPriority", "bySourceType");
+        assertThat(schema.getRequired()).containsExactlyInAnyOrder(
+                "byState", "byPriority", "bySourceType", "truncated");
     }
 }

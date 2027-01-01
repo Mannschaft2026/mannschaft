@@ -51,8 +51,8 @@
 | `priority` | enum[] | — | `URGENT/HIGH/NORMAL/LOW`（複数可）|
 | `sourceType` | enum[] | — | `NOTIFICATION/ANNOUNCEMENT/MENTION/CONFIRMABLE/TODO_DUE`（複数可）。名寄せで畳んだカードは、構成メンバーのどれかが該当すれば出る（[03](./03_business_logic.md) §8.2）|
 | `labelId` | UUID | — | ラベル絞り込み |
-| `page` | int | 0 | オフセットページング |
-| `size` | int | 20 | 1〜50（ハードリミット）|
+| `page` | int | 0 | オフセットページング。負の値・位置が int に収まらない値は 400 |
+| `size` | int | 20 | 1〜100。範囲外は 400（丸めない）|
 
 **レスポンス（200 OK）**
 ```json
@@ -75,14 +75,14 @@
         "suggestedLabels": [{ "suggestionKey": "URGENT", "color": "#EA580C", "existingLabelId": null }]
       }
     ],
-    "page": 0, "size": 20, "totalEstimated": 12, "hasMore": false
+    "page": 0, "size": 20, "totalEstimated": 12, "hasMore": false, "truncated": false
   }
 }
 ```
 
 > `suggestedLabels`（案C・Phase 4・**非永続/読み取り時導出**）: `(sourceType, priority)` の静的ルールで導出した自動ラベリング提案（最大 1 件）。`suggestionKey` は enum（FE が i18n で表示名解決）、`color` は既定色、`existingLabelId` は同義の手作成ラベルがあればその id（無ければ null）。チップ 1 タップで §3.5a `suggest-apply` を呼ぶ。ルール表は [03](./03_business_logic.md) §10。
 
-> `totalEstimated` は複数ソース集約のため**概算**（境界付きウィンドウ内・畳み込み後の件数）。Phase3 ③ の**境界付きウィンドウページング**（全ソース `Pageable`・完全全順序タイブレーク）により**決定的（重複なし・load-more 連続）**。MENTION・TODO_DUE・NOTIFICATION は fetch 順がグローバル順と整合し**取りこぼしなし**。ANNOUNCEMENT・CONFIRMABLE は取得順が priority と独立のため、稀な偏在で高 priority・低時刻の項目が後ページに送られうる（pinned/保留件数は小さく実害限定）。詳細は [03](./03_business_logic.md) §4.1・[04](./04_security_operations.md) §5。
+> `totalEstimated` は、全項目を判定し、名寄せと絞り込みをしたあとのカードの枚数（CMP-270101-0901）。`truncated` は、どれかのソース種別が上限（20,000 件）を超え、古い項目の一部を読めていないときに true（一覧・件数とも全件ではない）。1 段目のあとに消えた項目があると、そのページの `items` は `size` より少なくなりうる。詳細は [03](./03_business_logic.md) §4.1。
 
 ### 3.2 `GET /api/v1/inbox/summary`
 
@@ -92,10 +92,13 @@
   "data": {
     "byState": { "INBOX": 12, "SNOOZED": 3, "ARCHIVED": 40 },
     "byPriority": { "URGENT": 2, "HIGH": 5, "NORMAL": 5, "LOW": 0 },
-    "bySourceType": { "NOTIFICATION": 4, "ANNOUNCEMENT": 3, "MENTION": 2, "CONFIRMABLE": 1, "TODO_DUE": 2 }
+    "bySourceType": { "NOTIFICATION": 4, "ANNOUNCEMENT": 3, "MENTION": 2, "CONFIRMABLE": 1, "TODO_DUE": 2 },
+    "truncated": false
   }
 }
 ```
+
+> 件数は一覧と同じ判定（全項目）で数える。`truncated` の意味も一覧と同じ（CMP-270101-0901）。
 
 > `bySourceType` は一覧の `sourceTypes` フィルタと同じ数え方で、畳んだカードは構成メンバーに含まれる種類それぞれに 1 件として数える（合計はカード枚数を超えうる。[03](./03_business_logic.md) §7.1）。
 
@@ -144,6 +147,7 @@
 ```
 - `action`: `ARCHIVE` / `UNARCHIVE` / `SNOOZE`（`snoozedUntil` 同梱）/ `LABEL_ADD`（`labelId` 同梱）。
 - `SNOOZE` で同じカードの項目が並んでいるときは、先の 1 件で一緒にスヌーズし、残りは処理済みとして数える（知らせはカードにつき 1 回）。
+- `items` は 1〜50 件。超えると 400。50 件を超える束は、呼ぶ側が分けて送る（CMP-270101-0901。分け方は [04](./04_security_operations.md) §4）。
 - レスポンスは成功/失敗件数（`BulkAssignResultResponse` 手本）。部分失敗を許容し全体は 200。
 - **認可（`LABEL_ADD`）**: `labelId` の所有検証は **items ループより前に 1 回**行い、他人のラベル / 不存在は
   全体を `INBOX_LABEL_NOT_FOUND`（404・存在秘匿）で止める。認可を業務処理より前に置くことで、

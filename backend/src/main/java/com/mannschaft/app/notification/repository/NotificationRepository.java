@@ -395,35 +395,13 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
             Long userId, String excludedType, Pageable pageable);
 
     /**
-     * F04.11 Phase3 ③：指定種別を除外したユーザーの通知一覧を
-     * <b>InboxPriority 相当の優先度順（URGENT→HIGH→NORMAL→LOW）→ 作成日時降順</b>でページング取得する。
-     *
-     * <p>統合インボックスの NOTIFICATION アダプタが「境界付きウィンドウページング」（Phase3 ③）で
-     * 取りこぼしを根絶するために使用する。{@code findByUserIdAndNotificationTypeNotOrderByCreatedAtDesc}
-     * は created_at 降順のみのため、「古いが高 priority の通知」が window 外へ脱落しうる（後ページ送りでも
-     * page0 で欠落する）。本クエリは取得順を集約サービスのグローバル全順序（priority 第一）に一致させ、
-     * 自ソース内のグローバル上位 window 件を漏れなく返す。</p>
-     *
-     * <p><b>ORDER BY の写像</b>: {@code InboxPriorityNormalizer.mapNotification} と完全一致させる。
-     * URGENT=0 / HIGH=1 / LOW=3 / それ以外（NORMAL 等の未知値含む）=2（NORMAL 相当）。
-     * これは {@code InboxPriority} の ordinal（URGENT=0, HIGH=1, NORMAL=2, LOW=3）と一致する。
-     * 同一 priority 内は created_at 降順（新着優先）。</p>
-     *
-     * <p>既存の {@code findByUserIdAndNotificationTypeNotOrderByCreatedAtDesc} は他用途（保留中一覧等）が
-     * 使用しうるため温存し、本メソッドを新設する（CLAUDE.md 根治原則・既存非破壊）。</p>
-     *
-     * @param userId       ユーザー ID
-     * @param excludedType 除外する通知種別（{@code INBOX_SNOOZE_REVIVAL}）
-     * @param pageable     ページング
-     * @return 優先度第一順（priority 降順 → created_at 降順）の有界通知一覧。総件数COUNTは発行しない。
+     * 指定した通知のうち、本人宛てで親チーム上限（{@link #TEAM_CONTENT_CAP}）を通るものを返す（受信箱の表示する 1 ページ分。
+     * CMP-270101-0901）。
      */
-    @Query(value = "SELECT n.* FROM notifications n WHERE n.user_id = :userId AND n.notification_type <> :excludedType"
-            + TEAM_CONTENT_CAP
-            + " ORDER BY CASE n.priority WHEN 'URGENT' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'LOW' THEN 3 ELSE 2 END ASC,"
-            + " n.created_at DESC",
+    @Query(value = "SELECT n.* FROM notifications n WHERE n.user_id = :userId AND n.id IN (:ids)" + TEAM_CONTENT_CAP,
             nativeQuery = true)
-    List<NotificationEntity> findInboxByUserIdOrderByPriorityThenCreatedAtDesc(
-            @Param("userId") Long userId, @Param("excludedType") String excludedType, Pageable pageable);
+    List<NotificationEntity> findVisibleByUserIdAndIdIn(
+            @Param("userId") Long userId, @Param("ids") Collection<Long> ids);
 
     /**
      * 指定ユーザーの通知本体を全件削除する（クロスドメインFK撤廃キャンペーン 第二陣E）。
