@@ -9,6 +9,7 @@ import com.mannschaft.app.event.dto.GuestRegistrationRequest;
 import com.mannschaft.app.event.dto.RegistrationResponse;
 import com.mannschaft.app.event.service.EventRegistrationService;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
+import com.mannschaft.app.event.service.EventRegistrationStateFacade;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -38,6 +39,7 @@ public class EventRegistrationController {
 
     private final EventRegistrationService registrationService;
     private final EventScopeAccessGuard eventScopeAccessGuard;
+    private final EventRegistrationStateFacade registrationState;
 
     /**
      * 参加登録一覧を取得する。
@@ -122,8 +124,7 @@ public class EventRegistrationController {
             @PathVariable Long eventId,
             @PathVariable Long registrationId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        eventScopeAccessGuard.requireAdminByEventId(userId, eventId);
-        RegistrationResponse response = registrationService.approveRegistration(eventId, registrationId, userId);
+        RegistrationResponse response = registrationState.approveRegistration(eventId, registrationId, userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -137,8 +138,7 @@ public class EventRegistrationController {
             @PathVariable Long eventId,
             @PathVariable Long registrationId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        eventScopeAccessGuard.requireAdminByEventId(userId, eventId);
-        RegistrationResponse response = registrationService.rejectRegistration(eventId, registrationId, userId);
+        RegistrationResponse response = registrationState.rejectRegistration(eventId, registrationId, userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -157,8 +157,7 @@ public class EventRegistrationController {
             @PathVariable Long registrationId,
             @RequestParam(required = false) String reason) {
         Long userId = SecurityUtils.getCurrentUserId();
-        eventScopeAccessGuard.requireMemberByEventId(userId, eventId);
-        RegistrationResponse response = registrationService.cancelRegistration(eventId, registrationId, userId, reason);
+        RegistrationResponse response = registrationState.cancelRegistration(eventId, registrationId, userId, reason);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

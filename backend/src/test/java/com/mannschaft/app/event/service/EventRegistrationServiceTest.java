@@ -1,7 +1,11 @@
-package com.mannschaft.app.event;
+package com.mannschaft.app.event.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.event.EventErrorCode;
+import com.mannschaft.app.event.EventMapper;
+import com.mannschaft.app.event.EventScopeType;
+import com.mannschaft.app.event.EventStatus;
+import com.mannschaft.app.event.RegistrationStatus;
 import com.mannschaft.app.event.dto.CreateRegistrationRequest;
 import com.mannschaft.app.event.dto.GuestRegistrationRequest;
 import com.mannschaft.app.event.dto.RegistrationResponse;
@@ -12,9 +16,6 @@ import com.mannschaft.app.event.entity.EventTicketTypeEntity;
 import com.mannschaft.app.event.repository.EventGuestInviteTokenRepository;
 import com.mannschaft.app.event.repository.EventRegistrationRepository;
 import com.mannschaft.app.event.repository.EventTicketTypeRepository;
-import com.mannschaft.app.event.service.EventRegistrationService;
-import com.mannschaft.app.event.service.EventService;
-import com.mannschaft.app.event.service.EventTicketService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -64,9 +65,6 @@ class EventRegistrationServiceTest {
 
     @Mock
     private EventMapper eventMapper;
-
-    @Mock
-    private AccessControlService accessControlService;
 
     @org.mockito.Spy
     private com.mannschaft.app.common.token.SecretTokenVault vault = new com.mannschaft.app.common.token.SecretTokenVault();
@@ -490,7 +488,7 @@ class EventRegistrationServiceTest {
 
             // When
             RegistrationResponse result = eventRegistrationService.cancelRegistration(
-                    EVENT_ID, REGISTRATION_ID, USER_ID, "都合が悪くなった");
+                    EVENT_ID, REGISTRATION_ID, "都合が悪くなった");
 
             // Then
             assertThat(result.getStatus()).isEqualTo("CANCELLED");
@@ -508,7 +506,7 @@ class EventRegistrationServiceTest {
             given(registrationRepository.findByIdAndEventId(REGISTRATION_ID, EVENT_ID)).willReturn(Optional.of(entity));
 
             // When & Then
-            assertThatThrownBy(() -> eventRegistrationService.cancelRegistration(EVENT_ID, REGISTRATION_ID, USER_ID, "理由"))
+            assertThatThrownBy(() -> eventRegistrationService.cancelRegistration(EVENT_ID, REGISTRATION_ID, "理由"))
                     .isInstanceOf(BusinessException.class);
         }
     }
