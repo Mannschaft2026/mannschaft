@@ -93,6 +93,10 @@
               <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-100 text-xs font-semibold text-amber-600 dark:bg-amber-900/30 dark:text-amber-400">3</span>
               <span>{{ $t('notification.guide.snooze.steps.step3') }}</span>
             </li>
+            <li class="flex items-start gap-2">
+              <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-100 text-xs font-semibold text-amber-600 dark:bg-amber-900/30 dark:text-amber-400">4</span>
+              <span>{{ $t('notification.guide.snooze.steps.step4') }}</span>
+            </li>
           </ol>
         </div>
       </div>

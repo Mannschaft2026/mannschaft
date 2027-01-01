@@ -4,7 +4,6 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.ErrorResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.notification.dto.NotificationResponse;
-import com.mannschaft.app.notification.dto.SnoozeRequest;
 import com.mannschaft.app.notification.dto.UnreadCountResponse;
 import com.mannschaft.app.notification.service.NotificationListQueryService;
 import com.mannschaft.app.notification.service.NotificationService;
@@ -14,7 +13,6 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -22,7 +20,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -117,23 +114,6 @@ public class NotificationController {
     public ResponseEntity<ApiResponse<NotificationResponse>> markAsUnread(
             @PathVariable Long notificationId) {
         NotificationResponse response = notificationService.markAsUnread(SecurityUtils.getCurrentUserId(), notificationId);
-        return ResponseEntity.ok(ApiResponse.of(response));
-    }
-
-    /**
-     * 通知をスヌーズする。
-     */
-    // 認可根治戦役 Wave4 ロットD: notificationService.snoozeNotification も同じ
-    // findNotificationOrThrow（NotificationService.java:438-441）で所有者検証する。
-    @AuthorizedInService
-    @PostMapping("/{notificationId}/snooze")
-    @Operation(summary = "通知スヌーズ")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "スヌーズ成功")
-    public ResponseEntity<ApiResponse<NotificationResponse>> snoozeNotification(
-            @PathVariable Long notificationId,
-            @Valid @RequestBody SnoozeRequest request) {
-        NotificationResponse response = notificationService.snoozeNotification(
-                SecurityUtils.getCurrentUserId(), notificationId, request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 

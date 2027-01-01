@@ -596,7 +596,21 @@
         "menu_features": "　功能列表",
         "save_dialog": "保存此冒险？",
         "yes": "是",
-        "no": "否"
+        "no": "否",
+        "menu_label": "主菜单",
+        "features_label": "功能一览",
+        "register_label": "注册引导"
+      },
+      "y2000": {
+        "browser_frame_label": "浏览器边框（装饰）",
+        "sidebar_label": "侧边栏导航",
+        "sidebar_title": "服务指南",
+        "features_heading": "功能一览",
+        "hero_window_title": "Mannschaft — 让团队力量最大化的平台",
+        "cta_window_title": "立即免费开始"
+      },
+      "y2005": {
+        "beta_label": "测试版"
       },
       "y1998": {
         "under_construction": "🚧 建设中 🚧",
