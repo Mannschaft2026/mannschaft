@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { getAuthSessionContext } from '~/composables/authSessionContext'
+
 const { getUnreadCount } = useNotificationApi()
 const { getChannels } = useChatApi()
 const api = useApi()
 const router = useRouter()
 const popover = ref()
+const session = getAuthSessionContext(useAuthStore())
 
 interface Mention {
   id: number
@@ -40,16 +43,19 @@ async function fetchCounts() {
   // バッジ件数取得（60 秒ポーリング）。3 種は独立しており、1 つが失敗しても
   // 他の件数は表示すべきなので allSettled で個別に処理する。
   // ただし認証エラー（isAuthFlowFailure）は握りつぶさない（症状を隠さない）。
+  // 取得中にログアウトした・利用者が替わったら、前の利用者の件数を書き戻さない（CMP-270101-0902）。
+  const snapshot = session.capture()
   await Promise.allSettled([
     getUnreadCount()
       .then((r) => {
-        notifCount.value = r.data.unreadCount
+        if (session.current(snapshot)) notifCount.value = r.data.unreadCount
       })
       .catch((error: unknown) => {
         if (isAuthFlowFailure(error)) throw error
       }),
     getChannels()
       .then((r) => {
+        if (!session.current(snapshot)) return
         chatCount.value = (r.data as { unreadCount?: number }[]).reduce(
           (sum: number, ch: { unreadCount?: number }) => sum + (ch.unreadCount ?? 0),
           0,
@@ -60,6 +66,7 @@ async function fetchCounts() {
       }),
     api<{ data: Mention[] }>('/api/v1/mentions')
       .then((r) => {
+        if (!session.current(snapshot)) return
         mentionCount.value = r.data.filter((m: Mention) => !m.isRead).length
       })
       .catch((error: unknown) => {

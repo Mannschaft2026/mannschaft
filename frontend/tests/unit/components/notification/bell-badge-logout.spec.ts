@@ -24,7 +24,7 @@ function deferCount() {
 const badge = () => useState<number>('badge:notifCount', () => 0)
 function signIn(id: number) {
   const authStore = useAuthStore()
-  authStore.user = { id, displayName: `利用者${id}` } as typeof authStore.user
+  authStore.user = { id, email: '', fullName: `利用者${id}`, profileImageUrl: null }
 }
 let wrapper: Awaited<ReturnType<typeof mountBell>> | null = null
 const mountBell = () => mountSuspended(NotificationBell, { global: { stubs: { Popover: true } } })

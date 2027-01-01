@@ -3,6 +3,7 @@ import { useOrganizationStore } from './useOrganizationStore'
 import { useTeamStore } from './useTeamStore'
 import { useScopeFoldersStore } from '~/composables/useScopeFoldersStore'
 import { clearUnknownCreations } from '~/composables/unknownCreations'
+import { clearBellBadge } from '~/composables/useBellBadge'
 
 interface AuthUser {
   id: number
@@ -259,6 +260,8 @@ export const useAuthStore = defineStore('auth', {
       useActionMemoStore().clear()
       // 受信箱の件数・一覧・ラベルも利用者固有（CMP-270101-0902）
       useInboxStore().clear()
+      // ベルの未読件数も同じ（CMP-270101-0902）
+      clearBellBadge()
       // 結果が分からない作成の記録も利用者固有（送ったグループ名を含む。CMP-261217-2355）
       clearUnknownCreations()
 

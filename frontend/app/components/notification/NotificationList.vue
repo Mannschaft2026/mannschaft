@@ -237,10 +237,11 @@ async function onMarkAllRead() {
   try {
     await markAllAsRead()
     syncInboxBadge(snapshot)
+    // ベルは取り直さず即時リセットする。受信箱と同じく、一覧を離れたあとの成功でも合わせる。
+    if (session.current(snapshot)) notifBadgeCount.value = 0
     if (!current(snapshot)) return
     mutationSucceeded()
     notifications.value.forEach((n) => (n.isRead = true))
-    notifBadgeCount.value = 0 // ベルバッジを即時リセット
   } catch {
     if (!current(snapshot)) return
     showError(t('notification.list.markAllReadError'))

@@ -283,7 +283,7 @@ describe('確認通知の画面（受信者）', () => {
   it('取り直しの途中でログアウトしたら、後から届いた前の利用者の件数をベルへ書き戻さない（CMP-270101-0902）', async () => {
     const badge = useState<number>('badge:notifCount', () => 0)
     const authStore = useAuthStore()
-    authStore.user = { id: 1, displayName: 'A' } as typeof authStore.user
+    authStore.user = { id: 1, email: '', fullName: 'A', profileImageUrl: null }
     let complete!: (value: unknown) => void
     mocks.getUnreadCount.mockReturnValueOnce(new Promise((resolve) => { complete = resolve }))
     const wrapper = await mountPage()

@@ -1,6 +1,17 @@
 import { getAuthSessionContext, type AuthSessionSnapshot } from '~/composables/authSessionContext'
 
 /**
+ * 前の利用者の件数を捨てる（ログアウト時に useAuthStore から呼ぶ）。
+ *
+ * 件数は Nuxt アプリの useState にあるので、アプリの外（ストアだけを動かす場面）では捨てるものが無い。
+ */
+export function clearBellBadge(): void {
+  tryUseNuxtApp()?.runWithContext(() => {
+    useState<number>('badge:notifCount', () => 0).value = 0
+  })
+}
+
+/**
  * ヘッダーのベルの未読件数（NotificationBell と共有する状態）を、操作の直後に BE の値へ合わせる。
  *
  * 既読・確認・スヌーズ・解除は未読件数を変えるが、ベル自身の取得は 60 秒ごとなので、そのままでは古い件数が残る。
