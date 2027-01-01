@@ -11,7 +11,6 @@ import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.dto.NotificationResponse;
 import com.mannschaft.app.notification.dto.NotificationStatsResponse;
-import com.mannschaft.app.notification.dto.SnoozeRequest;
 import com.mannschaft.app.notification.dto.UnreadCountResponse;
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRecipientRepository;
@@ -29,7 +28,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -37,7 +35,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * 通知サービス。通知のCRUD・既読管理・スヌーズを担当する。
+ * 通知サービス。通知のCRUD・既読管理を担当する（スヌーズは受信箱 F04.11 に一本化。{@link NotificationSnoozeService}）。
  */
 @Slf4j
 @Service
@@ -261,33 +259,6 @@ public class NotificationService {
         entity.markAsUnread();
         NotificationEntity saved = notificationRepository.save(entity);
         log.info("通知未読戻し: userId={}, notificationId={}", userId, notificationId);
-        return enrichConfirmationState(userId, notificationMapper.toNotificationResponse(saved));
-    }
-
-    /**
-     * 通知をスヌーズする。
-     *
-     * @param userId         ユーザーID
-     * @param notificationId 通知ID
-     * @param request        スヌーズリクエスト
-     * @return 更新された通知レスポンス
-     */
-    @Transactional
-    public NotificationResponse snoozeNotification(Long userId, Long notificationId, SnoozeRequest request) {
-        NotificationEntity entity = findVisibleNotificationOrThrow(userId, notificationId);
-
-        // 絶対時刻（オフセット付き）→ JST 壁時計に変換してから保存・比較する。
-        // フロントは .toISOString()（UTC）で送るため、LocalDateTime で受けると Jackson が
-        // オフセットを捨て、JST 固定 JVM の LocalDateTime.now() と約 9 時間ずれる。これを根治する。
-        LocalDateTime snoozedUntilJst =
-                request.getSnoozedUntil().atZoneSameInstant(ZoneId.of("Asia/Tokyo")).toLocalDateTime();
-        if (snoozedUntilJst.isBefore(LocalDateTime.now())) {
-            throw new BusinessException(NotificationErrorCode.INVALID_SNOOZE_TIME);
-        }
-
-        entity.snooze(snoozedUntilJst);
-        NotificationEntity saved = notificationRepository.save(entity);
-        log.info("通知スヌーズ: userId={}, notificationId={}, until={}", userId, notificationId, snoozedUntilJst);
         return enrichConfirmationState(userId, notificationMapper.toNotificationResponse(saved));
     }
 

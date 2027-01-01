@@ -784,7 +784,6 @@ seed は**マスタ**（スコープの持ち物ではない）。組ごとの�
 | GET | `/api/v1/me/confirmable-notifications/{notificationId}` | SELF | notificationId | 確認通知（本人の受信行） | 要 | 秘匿済み |
 | POST | `/api/v1/me/confirmable-notifications/{notificationId}/confirm` | SELF | notificationId | 確認通知 確認（本人） | 要 | 未確認 |
 | POST | `/api/v1/notifications/{notificationId}/read` | SELF | notificationId | 通知（本人） | 要 | 秘匿済み |
-| POST | `/api/v1/notifications/{notificationId}/snooze` | SELF | notificationId | 通知（本人） | 要 | 秘匿済み |
 | POST | `/api/v1/notifications/{notificationId}/unread` | SELF | notificationId | 通知（本人） | 要 | 秘匿済み |
 | DELETE | `/api/v1/organizations/{orgId}/confirmable-notification-templates/{templateId}` | DELEGATED | templateId | 確認通知テンプレート | 要 | 秘匿済み |
 | PUT | `/api/v1/organizations/{orgId}/confirmable-notification-templates/{templateId}` | DELEGATED | templateId | 確認通知テンプレート | 要 | 秘匿済み |

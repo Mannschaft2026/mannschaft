@@ -21490,23 +21490,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/notifications/{notificationId}/snooze": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 通知スヌーズ */
-        post: operations["snoozeNotification"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/notifications/{notificationId}/read": {
         parameters: {
             query?: never;
@@ -23476,7 +23459,7 @@ export interface paths {
         put?: never;
         /**
          * スヌーズ
-         * @description 通知を指定時刻まで受信箱から隠す（upsert）。時刻到来で自動復帰する。
+         * @description 通知を指定時刻まで受信箱と通知一覧から隠す（upsert）。1 枚に畳まれる相手も一緒に隠す。時刻到来で自動復帰する。
          */
         post: operations["snooze"];
         delete?: never;
@@ -72266,10 +72249,6 @@ export interface components {
             title?: string;
             /** Format: int64 */
             userId?: number;
-        };
-        SnoozeRequest: {
-            /** Format: date-time */
-            snoozedUntil: string;
         };
         ApiResponseRegenerateResponse: {
             data?: components["schemas"]["RegenerateResponse"];
@@ -140196,32 +140175,6 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description 未読戻し成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseNotificationResponse"];
-                };
-            };
-        };
-    };
-    snoozeNotification: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                notificationId: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SnoozeRequest"];
-            };
-        };
-        responses: {
-            /** @description スヌーズ成功 */
             200: {
                 headers: {
                     [name: string]: unknown;

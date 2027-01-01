@@ -429,7 +429,7 @@ DELETE	/api/v1/inbox/labels/{labelId}	in	inbox	InboxController		1
 PUT	/api/v1/inbox/labels/{labelId}	in	inbox	InboxController		1
 DELETE	/api/v1/inbox/labels/{labelId}/assign	in	inbox	InboxController		1
 POST	/api/v1/inbox/labels/{labelId}/assign	in	inbox	InboxController		1
-POST	/api/v1/inbox/snooze	in	inbox	InboxController		1
+POST	/api/v1/inbox/snooze	in	inbox	InboxController		2
 GET	/api/v1/inbox/summary	in	inbox	InboxController		2
 POST	/api/v1/inbox/unarchive	in	inbox	InboxController		1
 POST	/api/v1/inbox/unsnooze	in	inbox	InboxController		1
@@ -510,7 +510,7 @@ DELETE	/api/v1/system-admin/nav-features/{key}	in	navsettings	SystemAdminNavFeat
 PUT	/api/v1/system-admin/nav-features/{key}	in	navsettings	SystemAdminNavFeaturesController		1
 GET	/api/v1/me/confirmable-notifications/{notificationId}	in	notification	ConfirmableNotificationRecipientController		1
 POST	/api/v1/me/confirmable-notifications/{notificationId}/confirm	in	notification	ConfirmableNotificationRecipientController		2
-GET	/api/v1/notification-preferences	in	notification	NotificationPreferenceController		5
+GET	/api/v1/notification-preferences	in	notification	NotificationPreferenceController		6
 PUT	/api/v1/notification-preferences	in	notification	NotificationPreferenceController		2
 GET	/api/v1/notification-settings	in	notification	NotificationPreferenceController		3
 PUT	/api/v1/notification-settings	in	notification	NotificationPreferenceController		3
@@ -518,9 +518,8 @@ GET	/api/v1/notification-type-preferences	in	notification	NotificationPreference
 PUT	/api/v1/notification-type-preferences	in	notification	NotificationPreferenceController		2
 GET	/api/v1/notifications	in	notification	NotificationController		2
 POST	/api/v1/notifications/read-all	in	notification	NotificationController		2
-GET	/api/v1/notifications/unread-count	in	notification	NotificationController		2
+GET	/api/v1/notifications/unread-count	in	notification	NotificationController		4
 POST	/api/v1/notifications/{notificationId}/read	in	notification	NotificationController		3
-POST	/api/v1/notifications/{notificationId}/snooze	in	notification	NotificationController		1
 POST	/api/v1/notifications/{notificationId}/unread	in	notification	NotificationController		1
 GET	/api/v1/organizations/{orgId}/confirmable-notification-settings	in	notification	OrgConfirmableNotificationSettingsController		2
 PUT	/api/v1/organizations/{orgId}/confirmable-notification-settings	in	notification	OrgConfirmableNotificationSettingsController		2
