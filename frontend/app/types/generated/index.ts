@@ -90064,6 +90064,7 @@ export interface components {
             size?: number;
             /** Format: int64 */
             totalEstimated?: number;
+            truncated: boolean;
         };
         ApiResponseInboxSummaryResponse: {
             data?: components["schemas"]["InboxSummaryResponse"];
@@ -90078,6 +90079,7 @@ export interface components {
             byState: {
                 [key: string]: number;
             };
+            truncated: boolean;
         };
         ApiResponseListLabelDto: {
             data?: components["schemas"]["LabelDto"][];

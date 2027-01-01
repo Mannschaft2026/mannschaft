@@ -21,6 +21,7 @@ import org.mockito.quality.Strictness;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import static com.mannschaft.app.inbox.service.InboxRowFixtures.stubSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -44,7 +45,6 @@ class InboxConfirmableFoldRepresentativeTest {
 
     @Mock private InboxSourceAdapter notificationAdapter;
     @Mock private InboxSourceAdapter confirmableAdapter;
-    @Mock private InboxPriorityNormalizer priorityNormalizer;
     @Mock private InboxItemStateRepository itemStateRepository;
     @Mock private InboxLabelLinkRepository labelLinkRepository;
     @Mock private NotificationLabelRepository labelRepository;
@@ -59,8 +59,8 @@ class InboxConfirmableFoldRepresentativeTest {
         given(suggestionRules.suggest(any(), any())).willReturn(List.of());
         service = new InboxAggregationService(
                 List.of(notificationAdapter, confirmableAdapter),
-                priorityNormalizer, itemStateRepository, labelLinkRepository, labelRepository, suggestionRules,
-                org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
+                itemStateRepository, labelLinkRepository, labelRepository, suggestionRules,
+                org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class), 20_000);
     }
 
     private static InboxItemDto item(InboxSourceType type, Long sourceId, InboxPriority priority,
@@ -75,9 +75,9 @@ class InboxConfirmableFoldRepresentativeTest {
     void representativeHasNonBlankActionUrl() {
         LocalDateTime now = LocalDateTime.now();
         // 通知行のほうが priority が高く新しい（ITEM_ORDER 上位）が、actionUrl は空。
-        given(notificationAdapter.fetch(anyLong(), anyInt())).willReturn(List.of(
+        stubSource(notificationAdapter, List.of(
                 item(InboxSourceType.NOTIFICATION, 900L, InboxPriority.URGENT, now, null)));
-        given(confirmableAdapter.fetch(anyLong(), anyInt())).willReturn(List.of(
+        stubSource(confirmableAdapter, List.of(
                 item(InboxSourceType.CONFIRMABLE, 700L, InboxPriority.NORMAL, now.minusMinutes(5), "/confirmations/42")));
 
         InboxPageResponse page = service.getInbox(USER_ID, null, null, null, null, 0, 20);
@@ -92,9 +92,9 @@ class InboxConfirmableFoldRepresentativeTest {
     @DisplayName("AC1-9: 空文字の actionUrl も「空」とみなし、代表にしない")
     void blankActionUrlIsNotRepresentative() {
         LocalDateTime now = LocalDateTime.now();
-        given(notificationAdapter.fetch(anyLong(), anyInt())).willReturn(List.of(
+        stubSource(notificationAdapter, List.of(
                 item(InboxSourceType.NOTIFICATION, 901L, InboxPriority.URGENT, now, " ")));
-        given(confirmableAdapter.fetch(anyLong(), anyInt())).willReturn(List.of(
+        stubSource(confirmableAdapter, List.of(
                 item(InboxSourceType.CONFIRMABLE, 701L, InboxPriority.NORMAL, now.minusMinutes(5), "/confirmations/42")));
 
         InboxPageResponse page = service.getInbox(USER_ID, null, null, null, null, 0, 20);
@@ -108,9 +108,9 @@ class InboxConfirmableFoldRepresentativeTest {
     void sourceTypeFilterMatchesAnyGroupMember() {
         LocalDateTime now = LocalDateTime.now();
         // 両方とも actionUrl がある → 代表は ITEM_ORDER 上位の通知行（NOTIFICATION）になる。
-        given(notificationAdapter.fetch(anyLong(), anyInt())).willReturn(List.of(
+        stubSource(notificationAdapter, List.of(
                 item(InboxSourceType.NOTIFICATION, 902L, InboxPriority.URGENT, now, "/confirmations/42")));
-        given(confirmableAdapter.fetch(anyLong(), anyInt())).willReturn(List.of(
+        stubSource(confirmableAdapter, List.of(
                 item(InboxSourceType.CONFIRMABLE, 702L, InboxPriority.NORMAL, now.minusMinutes(5), "/confirmations/42")));
 
         InboxPageResponse confirmableOnly =

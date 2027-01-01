@@ -101,12 +101,13 @@ function makeListResponse(items: InboxItem[], hasMore = false): InboxListRespons
       size: 20,
       totalEstimated: items.length,
       hasMore,
+      truncated: false,
     },
   }
 }
 
 function makeSummaryResponse(byState: Record<string, number>) {
-  return { data: { byState, byPriority: {}, bySourceType: {} } }
+  return { data: { byState, byPriority: {}, bySourceType: {}, truncated: false } }
 }
 
 /** BE の triage 応答（状態だけの軽量 DTO。題名などは入らない）。 */
@@ -188,19 +189,21 @@ describe('useInboxStore', () => {
       const page0Items = [makeItem()]
       const page1Items = [makeItem({ id: 'NOTIFICATION:2', sourceId: 2, title: '2ページ目' })]
       apiMock.getInbox.mockResolvedValueOnce({
-        data: { items: page0Items, page: 0, size: 20, totalEstimated: 2, hasMore: true },
+        data: { items: page0Items, page: 0, size: 20, totalEstimated: 2, hasMore: true, truncated: true },
       })
       const store = useInboxStore()
       await store.fetchInbox()
+      expect(store.truncated).toBe(true)
 
       apiMock.getInbox.mockResolvedValueOnce({
-        data: { items: page1Items, page: 1, size: 20, totalEstimated: 2, hasMore: false },
+        data: { items: page1Items, page: 1, size: 20, totalEstimated: 2, hasMore: false, truncated: false },
       })
       await store.fetchMore()
 
       expect(store.items).toHaveLength(2)
       expect(store.page).toBe(1)
       expect(store.hasMore).toBe(false)
+      expect(store.truncated).toBe(false)
     })
 
     it('hasMore = false のとき fetchMore は何もしない', async () => {
@@ -344,9 +347,9 @@ describe('useInboxStore', () => {
 
     it.each([
       ['data が空オブジェクト', { data: {} }],
-      ['byState が欠落', { data: { byPriority: {}, bySourceType: {} } }],
+      ['byState が欠落', { data: { byPriority: {}, bySourceType: {}, truncated: false } }],
       ['data が null', { data: null }],
-      ['byState が配列', { data: { byState: [], byPriority: {}, bySourceType: {} } }],
+      ['byState が配列', { data: { byState: [], byPriority: {}, bySourceType: {}, truncated: false } }],
     ])('契約違反のサマリ応答（%s）でもゲッターが TypeError にならず、エラーとして記録される', async (_label, body) => {
       apiMock.getSummary.mockResolvedValueOnce(body)
       const store = useInboxStore()
@@ -362,7 +365,7 @@ describe('useInboxStore', () => {
 
     it('不正なサマリ応答は取得済みの件数を壊さない', async () => {
       apiMock.getSummary.mockResolvedValueOnce({
-        data: { byState: { INBOX: 3 }, byPriority: {}, bySourceType: {} },
+        data: { byState: { INBOX: 3 }, byPriority: {}, bySourceType: {}, truncated: false },
       })
       const store = useInboxStore()
       await store.fetchSummary()
@@ -1027,7 +1030,7 @@ describe('useInboxStore', () => {
       apiMock.getInbox.mockImplementation(async ({ page, size }: { page: number; size: number }) => ({
         data: {
           items: server.slice(page * size, (page + 1) * size), page, size,
-          totalEstimated: server.length, hasMore: server.length > (page + 1) * size,
+          totalEstimated: server.length, hasMore: server.length > (page + 1) * size, truncated: false,
         },
       }))
       apiMock.archive.mockImplementation(async (_: string, id: number) => {
@@ -1113,7 +1116,7 @@ describe('useInboxStore', () => {
         return {
           data: {
             items: server.items.slice(page * size, (page + 1) * size), page, size,
-            totalEstimated: server.items.length, hasMore: server.items.length > (page + 1) * size,
+            totalEstimated: server.items.length, hasMore: server.items.length > (page + 1) * size, truncated: false,
           },
         }
       })

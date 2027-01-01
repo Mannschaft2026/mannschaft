@@ -269179,8 +269179,14 @@
           "totalEstimated": {
             "type": "integer",
             "format": "int64"
+          },
+          "truncated": {
+            "type": "boolean"
           }
-        }
+        },
+        "required": [
+          "truncated"
+        ]
       },
       "ApiResponseInboxSummaryResponse": {
         "type": "object",
@@ -269213,12 +269219,16 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          "truncated": {
+            "type": "boolean"
           }
         },
         "required": [
           "byPriority",
           "bySourceType",
-          "byState"
+          "byState",
+          "truncated"
         ]
       },
       "ApiResponseListLabelDto": {

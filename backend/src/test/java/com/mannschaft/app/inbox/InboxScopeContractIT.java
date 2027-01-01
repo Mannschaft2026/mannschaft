@@ -583,11 +583,11 @@ class InboxScopeContractIT extends AbstractMySqlIntegrationTest {
         em.clear();
 
         try (var capture = SqlIntentCounter.captureCurrentThread()) {
-            var items = notificationInboxAdapter.fetch(ownerId, 500);
+            var items = notificationInboxAdapter.fetchRows(ownerId, 500).rows();
 
             assertThat(items).hasSize(Math.min(count, 500));
             assertThat(items.get(0).sourceId()).isEqualTo(urgentId);
-            assertThat(items).extracting(com.mannschaft.app.inbox.dto.InboxItemDto::sourceId)
+            assertThat(items).extracting(com.mannschaft.app.inbox.service.InboxItemRow::sourceId)
                     .doesNotContain(excludedId, otherUserId);
             assertThat(capture.capturedSqls().stream()
                     .filter(sql -> sql.toLowerCase(java.util.Locale.ROOT).contains("from notifications "))

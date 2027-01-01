@@ -87,8 +87,8 @@
 
 ## 5. 運用・性能
 
-- **N+1 回避**: オーバーレイ/ラベルは集約後の `(sourceType,sourceId)` 集合に `IN` 1 クエリでまとめ取り（[03](./03_business_logic.md) §4）。
-- **境界付きウィンドウページング（Phase 3 ③ 実装済み・方針更新）**: 各ソースを `Pageable` で `window = (page+1)*size + 安全マージン` 件まで取得し（無制限 fetch を根絶）、**完全全順序**（priority → occurredAt → sourceType名 → sourceId）でマージ・スライスする。これにより**決定的（重複なし・load-more 連続）**なページングを行う。取りこぼし保証は**ソースの fetch 順がグローバル順と整合するかで分かれる**: **NOTIFICATION（priority 第一クエリ）・MENTION（一律 HIGH）・TODO_DUE（due_date 昇順 ↔ priority 降順）は取りこぼしなし**。**ANNOUNCEMENT・CONFIRMABLE は取得順が priority と独立（pinned/created_at・親 created_at＋時刻依存 24h 昇格）のため、稀な偏在で高 priority・低時刻の項目が後ページに送られうる**（pinned/保留件数は小さく実害限定。ANNOUNCEMENT は共有 `findByScope` を壊さないため据え置き。[03](./03_business_logic.md) §4.1 に保証レベルと限界を正直に明記）。複合キーセットカーソルは 5 ソースの順序キー混在で境界バグ温床になり FE レスポンス契約も壊すため採らない。旧方針（ソース毎ハードリミット＋深いページ取りこぼし許容）から置換した。
+- **N+1 回避**: 状態は出現した ID を 1000 件ずつ `IN` でまとめ取りし、ラベルは表示する 1 ページ分だけをまとめ取りする（[03](./03_business_logic.md) §4）。
+- **2 段で読む（CMP-270101-0901・方針更新 2027-01-01）**: 全項目を判定に要る列だけ読んで状態・名寄せ・絞り込み・全順序の並べ替えを行い、題名・本文・ラベルは表示する 1 ページ分だけ読む。旧方針（各ソースの上位 `(page+1)*size + 20` 件を読んでから絞る境界付きウィンドウ。サマリは 500 件）は、窓の中が保管・スヌーズ済みの項目で埋まると残りの項目が画面から消えたため置き換えた。上限はソース種別ごとに 20,000 件で、超えたら警告ログ（`InboxAggregationService`）と応答の `truncated`・画面の案内で知らせる。理由・上限の変え方・限界は [03](./03_business_logic.md) §4.1。
 - **並列化余地**: アダプタ呼び出しは将来 `CompletableFuture`/仮想スレッドで並列化可（`DashboardService` の構想に準拠）。MVP は直列で十分。
 - **cleanup バッチとの非干渉**: `NotificationCleanupBatchService`（`notifications` を既読 90 日で物理削除）は B 案では**無関係**（オーバーレイは別表）。ただしソースが消えた際の孤児オーバーレイ行は残存しうる → 任意の掃除バッチを Phase 3 候補とする（残っても一覧時に脱落するため実害なし）。
 - **スヌーズ復帰 push はベストエフォート 1 回**: `InboxSnoozeRevivalBatchService`（5 分毎）は復帰期限到来行へ push を **1 度だけ**試行し、送る前に `snooze_notified_at` を刻んで再送しない（上限 1 回・冪等）。push 失敗は `log.error` に残すのみ（症状を隠さない）。**DLQ・リトライ上限列は設けない**: 送信先が無効（HTTP 410/404）な Web Push サブスクの失効掃除は `WebPushService.deleteByEndpoint` に委譲し、429/5xx は同サービスが `MAX_RETRY_COUNT` まで内部リトライしてから諦める。これにより旧仕様の「失敗行を 5 分毎に無限再試行する」挙動を根絶した（[03](./03_business_logic.md) §5.1）。
@@ -126,11 +126,11 @@
 - ~~cleanup バッチがアーカイブを誤削除するリスク~~ → **解決**: B 案はオーバーレイ別表で `notifications` 行を触らないため**発生しない**（§5）。A 案固有リスクとして比較表に記録。
 - ~~confirmable の確認状態とインボックス状態の二重持ち~~ → **解決**: archive/snooze は確認状態と独立、確認は F04.9 API へ誘導と UX で明示（[03](./03_business_logic.md) §7）。
 - ~~F22.1「要対応」ウィジェットとの重複~~ → **解決**: 棲み分け定義（個人受け皿 vs スコープ別抽出。[README](./README.md) §7）。データ重複なし。
-- ~~読み取り集約の N+1・ページング~~ → **解決**: `IN` まとめ取り（N+1 回避）＋**境界付きウィンドウページング**（Phase 3 ③・全ソース `Pageable`・完全全順序で**決定的**。NOTIFICATION/MENTION/TODO_DUE は取りこぼしなし、ANNOUNCEMENT/CONFIRMABLE は priority 独立取得ゆえ稀に後ページ送り＝限界明記。§5・[03](./03_business_logic.md) §4.1）。旧「ソース毎ハードリミット＋深いページ非保証」から置換。
+- ~~読み取り集約の N+1・ページング~~ → **解決**: `IN` まとめ取り（N+1 回避）＋**2 段の読み取り**（全項目を判定してからページを切り出す。CMP-270101-0901。§5・[03](./03_business_logic.md) §4.1）。Phase 3 ③ の境界付きウィンドウから置換。
 - ~~名寄せ（重複通知）~~ → **解決（方針確定）**: MVP は名寄せしない（誤名寄せの混乱回避）。Phase 3 で正規化辞書導入と明記（[03](./03_business_logic.md) §8）。
 - ~~announcement の取得経路（getPersonalFeed 未実装）~~ → **解決**: `AnnouncementFeedQueryRepository.findByScope` を直接利用（[03](./03_business_logic.md) §2）。
 
-**将来フェーズの拡張候補（未解決ではなく計画済み）**: ~~名寄せ辞書~~（Phase 3 ① 実装済み）/ ~~ソース別真ページング~~（Phase 3 ③ 境界付きウィンドウページングとして実装済み）/ ~~スヌーズ復帰 push~~（Phase 3 ② 実装済み）/ `notifications.snoozed_until` のオーバーレイ移送 deprecate / F22.1 要対応との可視性判定共通化 / ~~GDPR エクスポート~~（Phase 4 実装済み・§1.4 案A 3表フルダンプ `category=inbox`）。すべて [README](./README.md) §6 ロードマップに位置づけ済み。
+**将来フェーズの拡張候補（未解決ではなく計画済み）**: ~~名寄せ辞書~~（Phase 3 ① 実装済み）/ ~~ソース別真ページング~~（Phase 3 ③ で実装し、CMP-270101-0901 で 2 段の読み取りに置換）/ ~~スヌーズ復帰 push~~（Phase 3 ② 実装済み）/ `notifications.snoozed_until` のオーバーレイ移送 deprecate / F22.1 要対応との可視性判定共通化 / ~~GDPR エクスポート~~（Phase 4 実装済み・§1.4 案A 3表フルダンプ `category=inbox`）。すべて [README](./README.md) §6 ロードマップに位置づけ済み。
 
 ---
 

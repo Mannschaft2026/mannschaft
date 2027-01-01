@@ -51,6 +51,8 @@ interface InboxStoreState {
   page: number
   /** 次ページがあるか。 */
   hasMore: boolean
+  /** 件数が上限を超え、BE が全件を読めていないか（画面に案内を出す）。 */
+  truncated: boolean
   /** 概算総件数。 */
   totalEstimated: number
   /** 一覧取得中フラグ。 */
@@ -94,6 +96,7 @@ export const useInboxStore = defineStore('inbox', {
     labelFilter: null,
     page: 0,
     hasMore: false,
+    truncated: false,
     totalEstimated: 0,
     loading: false,
     listGeneration: 0,
@@ -139,6 +142,7 @@ export const useInboxStore = defineStore('inbox', {
         this.items = res.data.items.filter((item) => !this.removedIds.includes(item.id))
         this.page = res.data.page
         this.hasMore = res.data.hasMore
+        this.truncated = res.data.truncated
         this.totalEstimated = res.data.totalEstimated
       } catch (error) {
         if (generation === this.listGeneration) this._handleError(error)
@@ -200,6 +204,7 @@ export const useInboxStore = defineStore('inbox', {
         this.items.push(...next)
         this.page = res.data.page
         this.hasMore = res.data.hasMore
+        this.truncated = res.data.truncated
         this.totalEstimated = res.data.totalEstimated
         if (next.length > 0 || !this.hasMore) return
         page += 1

@@ -39,6 +39,7 @@
       "nextWeek": "下周一（09:00）"
     },
     "empty": "没有消息",
+    "truncated": "消息过多，部分消息未能显示。",
     "loadMore": "加载更多",
     "filter": {
       "priority": "优先级",

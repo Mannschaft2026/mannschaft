@@ -39,6 +39,7 @@
       "nextWeek": "El próximo lunes (09:00)"
     },
     "empty": "No hay mensajes",
+    "truncated": "Hay demasiados mensajes y algunos no se muestran.",
     "loadMore": "Cargar más",
     "filter": {
       "priority": "Prioridad",
