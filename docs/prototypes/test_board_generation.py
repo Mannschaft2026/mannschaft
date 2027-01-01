@@ -37,6 +37,17 @@ class BoardGenerationTest(unittest.TestCase):
         board = json.loads(source.removeprefix("window.BETA_INVENTORY_DATA = ").strip().removesuffix(";"))
         self.assertEqual(board["b0RunOverlay"], json.loads(generator.B0_RESIDENT_PATH.read_text(encoding="utf-8")))
 
+    def test_escaped_pipe_in_title_and_evidence_does_not_shift_columns(self):
+        row = r"| CMP-261207-0919 | `teams\|organizations` | P3 未着手 | なし | A\|B | C\|D | 末尾 |"
+        [campaign] = generator.parse_campaigns(row)
+        self.assertEqual(campaign["title"], "`teams|organizations`")
+        self.assertEqual(campaign["taskPriority"], "P3")
+        self.assertEqual(campaign["statusLabel"], "P3 未着手")
+        self.assertEqual(campaign["blocker"], "なし")
+        self.assertEqual(campaign["acceptance"], ["A|B"])
+        self.assertEqual(campaign["prs"], ["C|D"])
+        self.assertEqual(campaign["refs"], ["末尾"])
+
     def test_missing_parent_decision_is_rejected(self):
         decisions = json.loads(generator.DECISIONS_PATH.read_text(encoding="utf-8"))
         decisions["features"].pop("extended-scope", None)

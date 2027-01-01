@@ -197,13 +197,13 @@ def official_status(record: dict) -> str:
 
 
 def split_table_row(line: str) -> list[str]:
-    # task-listの表セルには通常パイプを含めない。外側の空セルだけ除く。
-    cells = line.strip().split("|")
+    # 台帳の splitTableRow と同じく、コードスパン内も \| だけをセル内の文字として扱う。
+    cells = re.split(r"(?<!\\)\|", line.strip())
     if cells and cells[0].strip() == "":
         cells = cells[1:]
     if cells and cells[-1].strip() == "":
         cells = cells[:-1]
-    return [cell.strip() for cell in cells]
+    return [cell.replace(r"\|", "|").strip() for cell in cells]
 
 
 def parse_campaigns(markdown: str, source: str = "docs/task-list.md") -> list[dict]:

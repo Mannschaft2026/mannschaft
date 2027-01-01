@@ -70,9 +70,13 @@ test.info().annotations.push({
 ```powershell
 Remove-Item Env:B0_INCLUDE_LOCAL_OVERLAY -ErrorAction SilentlyContinue
 python docs/prototypes/sync-beta-inventory-github.py --repo Mannschaft2026/mannschaft
+if ($LASTEXITCODE -ne 0) { throw "GitHub 参照の同期に失敗しました" }
 python docs/prototypes/generate-beta-inventory-board-data.py
+if ($LASTEXITCODE -ne 0) { throw "データ生成に失敗しました" }
 node docs/prototypes/validate-beta-inventory-board.mjs --self-test-overlay
+if ($LASTEXITCODE -ne 0) { throw "全体検査に失敗しました" }
 python -m unittest discover -s docs/prototypes -p 'test_board_generation.py'
+if ($LASTEXITCODE -ne 0) { throw "回帰試験に失敗しました" }
 ```
 
 機能の追加時は機能台帳と同じキーで `beta-inventory-board-decisions.json` の分類と根拠も更新する。利用者が未承認の判断は提案として扱う。

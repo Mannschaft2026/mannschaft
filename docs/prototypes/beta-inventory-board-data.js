@@ -1,5 +1,5 @@
 window.BETA_INVENTORY_DATA = {
-  "generatedAt": "2027-01-01T02:40:26+00:00",
+  "generatedAt": "2027-01-01T02:45:05+00:00",
   "sources": {
     "inventory": "docs/inventory/feature-inventory.yaml",
     "taskList": "docs/task-list.md + docs/task-list/*.md + docs/task-list/changes/*.md",
@@ -30974,7 +30974,7 @@ window.BETA_INVENTORY_DATA = {
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "2026-09-09 の CMP-260908-2118 実機E2Eで発見。`frontend/app/pages/teams/[slug]/shifts/[scheduleId]/board.vue:148` の `isScopeAdmin` が `roleName.value === 'ADMIN' \\"
+        "2026-09-09 の CMP-260908-2118 実機E2Eで発見。`frontend/app/pages/teams/[slug]/shifts/[scheduleId]/board.vue:148` の `isScopeAdmin` が `roleName.value === 'ADMIN' || roleName.value === 'DEPUTY_ADMIN'` という**等値比較**であり、実効ロール解決が最強ロール（`SYSTEM_ADMIN`）を返すユーザーではこの条件が成立しない。CMP-260908-2118 で追加した一覧側の「シフトボード」ボタン（`teams/[slug]/shifts.vue:37` の `isScopeAdmin`）は board.vue の判定手段に合わせたため同じ性質を引き継いでいる。**実機で観測**: プラットフォーム SYSTEM_ADMIN 兼チーム ADMIN のアカウントでは「シフトボード」ボタンが表示されず、素のチーム ADMIN では表示された。board.vue 自身の自動割当ボタンも同じ判定を使っているため**本件は 2118 が作った欠陥ではなく既存の性質**であり、2118 はそれを一覧側へ引き継いだにすぎない。深刻度は低い（SYSTEM_ADMIN がチームのシフト運営を行う必要があるかは要判断であり、締め出しが正しい可能性もある）。なお BE 側の認可は当該チームの ADMIN/DEPUTY_ADMIN 限定で別途効いているため、権限が緩む方向の欠陥ではない。**完了（2026-09-09）**: マスター裁可により「プラットフォーム管理者は特別なアカウントであり一般アカウントと別動作をするのが正」と確定。欠陥ではなく仕様として `docs/security/03_role_authority_model.md` §3.5「SYSTEM_ADMIN の UI 表示方針」に明文化し、`board.vue` と `teams/[slug]/shifts.vue` の `isScopeAdmin` 定義箇所に「意図的な除外でありバグではない」旨のコメントを残した（将来の善意の『修正』による差し戻しを防ぐため）。BE 側は `ShiftAutoAssignService` の各 public 入口が `isSystemAdmin` を先に見て許可しており、UI 非表示は認可の代替ではないことも設計書に明記済み"
       ],
       "source": "docs/task-list/2026-09.md",
       "sourceTokens": [
@@ -34331,7 +34331,7 @@ window.BETA_INVENTORY_DATA = {
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "アリシゼーション期の住民観測を殿が実機（localhost:3001 / BE 8080、main `8c49ed428`）でブラウザから API 捕捉して裏取り。対象を2件に絞った（当初報告した順番待ち・委員会・広告主・予算は以下の理由で除外）: 順番待ち・委員会＝失敗APIなし（誤報。委員会は `CMP-260918-0023` として別途「未再現」で記録）。広告主＝ `GET /api/v1/advertiser/account?organizationId=org-000009` は404だが画面は「広告主登録してください」と正しい誘導を出しており未登録を表す正常な404。**①ゲーミフィケーション（組織スコープ）＝ 404、根本原因まで判明**: `GET /api/v1/organizations/org-000009/gamification/config` が404。BE の `backend/src/main/java/com/mannschaft/app/gamification/controller/GamificationBadgeController.java:32` は `@RequestMapping(\"/api/v1/teams/{teamId}/gamification/badges\")` でチームスコープ専用であり、組織スコープのゲーミフィケーション API は BE に存在しない（slug・数値IDいずれも404）。にもかかわらず `OrganizationSidebar` に組織のゲーミフィケーション項目があり、FE の `useGamificationApi.ts:12` が `${base}/gamification/config` を呼んでいる。**`CMP-260918-0841`（メンバー紹介のBE未実装）と同型の「導線はあるが機能が無い」欠陥であり、相互参照とする**（他にも同種が潜んでいる可能性を示唆）。**②タイムラインダイジェスト＝ 400（実証済み）**: `GET /api/v1/timeline-digest?limit=20` が400を返すことを殿が実機で確認。原因未特定。**【2026-09-18 足軽2・裁可済み方針で決着】** マスター裁可: ゲーミフィケーションは組織へ広げず「チーム固有機能」に確定。`ModuleService.getOrganizationModuleCatalog`／`getTeamModuleCatalog` は既に `module_level_availability` のレベル別可否を反映していた（`isLevelAvailable`）ため、正しい直し方は「gamification の ORGANIZATION レベルを利用不可にする」だけで済むと確認。Flyway `V216.20260918053554__disable_gamification_module_for_organization_level.sql` で ORGANIZATION 行を `is_available=0` に投入（V208 の payment 有効化と対称の書き方）。`OrganizationSidebar.vue:108` のゲーミフィケーション項目を削除し、`organizations/[slug]/gamification.vue` ページも削除（対応する組織スコープ BE が無いため案内文ではなく削除を選択。他ページからのリンク無しを grep で確認済み）。`useGamificationApi.ts` の `getConfig`/`updateConfig` にあった `scopeType: 'team' \\"
+        "アリシゼーション期の住民観測を殿が実機（localhost:3001 / BE 8080、main `8c49ed428`）でブラウザから API 捕捉して裏取り。対象を2件に絞った（当初報告した順番待ち・委員会・広告主・予算は以下の理由で除外）: 順番待ち・委員会＝失敗APIなし（誤報。委員会は `CMP-260918-0023` として別途「未再現」で記録）。広告主＝ `GET /api/v1/advertiser/account?organizationId=org-000009` は404だが画面は「広告主登録してください」と正しい誘導を出しており未登録を表す正常な404。**①ゲーミフィケーション（組織スコープ）＝ 404、根本原因まで判明**: `GET /api/v1/organizations/org-000009/gamification/config` が404。BE の `backend/src/main/java/com/mannschaft/app/gamification/controller/GamificationBadgeController.java:32` は `@RequestMapping(\"/api/v1/teams/{teamId}/gamification/badges\")` でチームスコープ専用であり、組織スコープのゲーミフィケーション API は BE に存在しない（slug・数値IDいずれも404）。にもかかわらず `OrganizationSidebar` に組織のゲーミフィケーション項目があり、FE の `useGamificationApi.ts:12` が `${base}/gamification/config` を呼んでいる。**`CMP-260918-0841`（メンバー紹介のBE未実装）と同型の「導線はあるが機能が無い」欠陥であり、相互参照とする**（他にも同種が潜んでいる可能性を示唆）。**②タイムラインダイジェスト＝ 400（実証済み）**: `GET /api/v1/timeline-digest?limit=20` が400を返すことを殿が実機で確認。原因未特定。**【2026-09-18 足軽2・裁可済み方針で決着】** マスター裁可: ゲーミフィケーションは組織へ広げず「チーム固有機能」に確定。`ModuleService.getOrganizationModuleCatalog`／`getTeamModuleCatalog` は既に `module_level_availability` のレベル別可否を反映していた（`isLevelAvailable`）ため、正しい直し方は「gamification の ORGANIZATION レベルを利用不可にする」だけで済むと確認。Flyway `V216.20260918053554__disable_gamification_module_for_organization_level.sql` で ORGANIZATION 行を `is_available=0` に投入（V208 の payment 有効化と対称の書き方）。`OrganizationSidebar.vue:108` のゲーミフィケーション項目を削除し、`organizations/[slug]/gamification.vue` ページも削除（対応する組織スコープ BE が無いため案内文ではなく削除を選択。他ページからのリンク無しを grep で確認済み）。`useGamificationApi.ts` の `getConfig`/`updateConfig` にあった `scopeType: 'team' | 'organization'` 分岐は対応 BE が無い死んだ分岐と確認し撤去、チーム固定の `teamId` 引数に統一（呼び出し元は teams 側の他関数と同じく既にチームID固定だったため実質的な呼び出し側の変更は無し）。**②タイムラインダイジェスト400はこの戦役の対象外**（未着手のまま残す。原因未特定）"
       ],
       "source": "docs/task-list/2026-09.md",
       "sourceTokens": [
@@ -36412,16 +36412,16 @@ window.BETA_INVENTORY_DATA = {
       "blocker": "なし",
       "issues": [
         {
-          "label": "GitHub描画に合わせたエスケープ・コードスパン考慮の分割で実測した結果、真の列ズレは9行（CMP-100/CMP-260903-0651/CMP-260918-0841/CMP-260918-1357/CMP-260917-2350/CMP-260919-0213/0214/1504/1505）。単純なパイプ分割で列ズレに見えた `\\",
+          "label": "GitHub描画に合わせたエスケープ・コードスパン考慮の分割で実測した結果、真の列ズレは9行（CMP-100/CMP-260903-0651/CMP-260918-0841/CMP-260918-1357/CMP-260917-2350/CMP-260919-0213/0214/1504/1505）。単純なパイプ分割で列ズレに見えた `|| true` 等（CMP-034/CMP-260909-1509）はエスケープ済みの正常行と判明し誤検出を除去。9行はすべて内容を保持したまま既存列（主に証拠(PR/テスト)・完了条件）へ畳み込んで是正。`TaskListCmpIdDuplicateGuardTest#cmpIdの行は列数が7である()` を追加し、わざと1行の列を壊すと red に戻ることを実証してから復元。台帳のID一覧・列ズレ内訳はPR本文参照",
           "state": "unknown"
         }
       ],
       "prs": [
-        "GitHub描画に合わせたエスケープ・コードスパン考慮の分割で実測した結果、真の列ズレは9行（CMP-100/CMP-260903-0651/CMP-260918-0841/CMP-260918-1357/CMP-260917-2350/CMP-260919-0213/0214/1504/1505）。単純なパイプ分割で列ズレに見えた `\\"
+        "GitHub描画に合わせたエスケープ・コードスパン考慮の分割で実測した結果、真の列ズレは9行（CMP-100/CMP-260903-0651/CMP-260918-0841/CMP-260918-1357/CMP-260917-2350/CMP-260919-0213/0214/1504/1505）。単純なパイプ分割で列ズレに見えた `|| true` 等（CMP-034/CMP-260909-1509）はエスケープ済みの正常行と判明し誤検出を除去。9行はすべて内容を保持したまま既存列（主に証拠(PR/テスト)・完了条件）へ畳み込んで是正。`TaskListCmpIdDuplicateGuardTest#cmpIdの行は列数が7である()` を追加し、わざと1行の列を壊すと red に戻ることを実証してから復元。台帳のID一覧・列ズレ内訳はPR本文参照"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "\\"
+        "ー"
       ],
       "source": "docs/task-list/2026-09.md",
       "sourceTokens": [
@@ -113453,7 +113453,7 @@ window.BETA_INVENTORY_DATA = {
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "CMP-261206-1822 の実機・アリシゼーションで発見。実例の追記（CMP-261207-0833 の実機 2026-12-12）: ブログ設定 GET・PUT /api/v1/{teams\\"
+        "CMP-261206-1822 の実機・アリシゼーションで発見。実例の追記（CMP-261207-0833 の実機 2026-12-12）: ブログ設定 GET・PUT /api/v1/{teams|organizations}/{ref}/blog/settings は、数値 ID の不存在・論理削除なら CMS_024／CMS_025、不存在・論理削除の slug なら ScopeSlugIdConverter の COMMON_005 を返す（どちらも 404）。2026-12-30 追記（CMP-261226-0029 のアリシゼーション）: 組織も同じで、GET /api/v1/organizations/{slug} が非公開の組織に 403、不在に 404 を返す。/organizations/{slug}/safety では画面の案内も違い、有無が見分けられる 2026-12-31 追記（CMP-261020-1559 の PR-A の探索）: チーム側の加盟 API（/api/v1/teams/{teamSlug}/org-applications 等）も、権限の無い者に不在 slug は 404、実在 slug は非公開でも 403 を返し、slug の実在が分かる（数値 ID は不在でも 403）。"
       ],
       "source": "docs/task-list/2026-12.md",
       "sourceTokens": [
@@ -113804,40 +113804,52 @@ window.BETA_INVENTORY_DATA = {
     },
     {
       "id": "CMP-261207-0919",
-      "title": "お知らせ: アンケートのお知らせのリンク /{teams\\",
-      "status": "unknown",
-      "statusLabel": "organizations}/{内部ID}/surveys/{id} に対応する FE ページが無い（SurveyAnnouncementAdapter.buildContentUrl）",
+      "title": "お知らせ: アンケートのお知らせのリンク /{teams|organizations}/{内部ID}/surveys/{id} に対応する FE ページが無い（SurveyAnnouncementAdapter.buildContentUrl）",
+      "status": "not-started",
+      "statusLabel": "P3 未着手",
       "stage": "未設定",
       "priority": "未設定",
-      "taskPriority": null,
+      "taskPriority": "P3",
       "audiences": [],
       "featureKey": null,
       "updated": "未設定",
       "summary": "task-list.mdの正本表から生成。",
-      "nextAction": "—",
+      "nextAction": "お知らせからアンケート詳細（/surveys/{id}?scope=&scopeSlug=）へ到達できること。実機E2E で確認",
       "acceptance": [
-        "—"
+        "お知らせからアンケート詳細（/surveys/{id}?scope=&scopeSlug=）へ到達できること。実機E2E で確認"
       ],
-      "blocker": "P3 未着手",
+      "blocker": "—",
       "issues": [
         {
-          "label": "お知らせからアンケート詳細（/surveys/{id}?scope=&scopeSlug=）へ到達できること。実機E2E で確認",
+          "label": "発見: 同上。frontend/app/pages にはチーム・組織のアンケート一覧（teams/[slug]/surveys.vue 等）しか無い。実機での遷移は未確認",
           "state": "unknown"
         }
       ],
       "prs": [
-        "お知らせからアンケート詳細（/surveys/{id}?scope=&scopeSlug=）へ到達できること。実機E2E で確認"
+        "発見: 同上。frontend/app/pages にはチーム・組織のアンケート一覧（teams/[slug]/surveys.vue 等）しか無い。実機での遷移は未確認"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "発見: 同上。frontend/app/pages にはチーム・組織のアンケート一覧（teams/[slug]/surveys.vue 等）しか無い。実機での遷移は未確認"
+        "—"
       ],
       "source": "docs/task-list/2026-12.md",
       "sourceTokens": [
-        "teams"
+        "teams",
+        "organizations",
+        "ID",
+        "surveys",
+        "id",
+        "FE",
+        "SurveyAnnouncementAdapter",
+        "buildContentUrl",
+        "surveys",
+        "id",
+        "scope",
+        "scopeSlug",
+        "E2E"
       ],
       "tags": [
-        "未整理"
+        "未着手"
       ],
       "githubRefs": [],
       "github": []
@@ -122013,7 +122025,7 @@ window.BETA_INVENTORY_DATA = {
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "CMP-261209-0439 のアリシゼーション（2026-12-09）で発見。BE の /api/v1/{teams\\"
+        "CMP-261209-0439 のアリシゼーション（2026-12-09）で発見。BE の /api/v1/{teams|organizations}/{id}/parking/visitor-reservations（一覧・作成・詳細・取消・approve・reject・check-in・complete）と frontend/app/composables/parking/useParkingVisitorReservationsApi.ts はあるが、それを使う .vue が無い。ADMIN・MEMBER（390px）の住民がどちらも目的未達。駐車場ページ（pages/teams/[slug]/parking.vue・pages/organizations/[slug]/parking.vue、共通 components/parking/ParkingScopePage.vue）は区画申請と区画一覧のみで visitor-reservations API を呼ばず、/my/reservations にも来客予約は出ない。閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED（既定 OFF）の背後"
       ],
       "source": "docs/task-list/2026-12.md",
       "sourceTokens": [
@@ -129129,33 +129141,33 @@ window.BETA_INVENTORY_DATA = {
     },
     {
       "id": "CMP-261216-1434",
-      "title": "BE/導線: 在籍だけのサポーター（memberships.role_kind=SUPPORTER で user_roles 行なし。#5696 以降のロール変更・是正 migration V298・フォローで生じる）を、部長が除名できない。RoleService#removeMember は findUserRole(...).orElseThrow(ROLE_001) で user_roles 行を前提にしており、DELETE /api/v1/{teams\\",
-      "status": "unknown",
-      "statusLabel": "organizations}/{slug}/members/{userId} が 404 ROLE_001 になる（チームの「メンバー」画面の除名ボタンも「メンバー除外に失敗しました」）。さらに先行リリースの閉鎖中は、本人も抜けられない。DELETE …/me は 422 ROLE_015（フォロー解除へ案内）で、DELETE …/follow は範囲外のため 403 FEATURE_GATE_001。チーム画面にも退出・フォロー解除の導線が出ない",
+      "title": "BE/導線: 在籍だけのサポーター（memberships.role_kind=SUPPORTER で user_roles 行なし。#5696 以降のロール変更・是正 migration V298・フォローで生じる）を、部長が除名できない。RoleService#removeMember は findUserRole(...).orElseThrow(ROLE_001) で user_roles 行を前提にしており、DELETE /api/v1/{teams|organizations}/{slug}/members/{userId} が 404 ROLE_001 になる（チームの「メンバー」画面の除名ボタンも「メンバー除外に失敗しました」）。さらに先行リリースの閉鎖中は、本人も抜けられない。DELETE …/me は 422 ROLE_015（フォロー解除へ案内）で、DELETE …/follow は範囲外のため 403 FEATURE_GATE_001。チーム画面にも退出・フォロー解除の導線が出ない",
+      "status": "not-started",
+      "statusLabel": "P3 未着手",
       "stage": "未設定",
       "priority": "未設定",
-      "taskPriority": null,
+      "taskPriority": "P3",
       "audiences": [],
       "featureKey": null,
       "updated": "未設定",
       "summary": "task-list.mdの正本表から生成。",
-      "nextAction": "CMP-261212-1852",
+      "nextAction": "部長（と権限のある副部長）が、在籍だけのサポーターをチーム・組織の除名 API と「メンバー」画面から外せる（在籍を REMOVED で終え、権限グループ・チャットなどの後始末は除名と同じ。最後の ADMIN 保護は従来どおり）。閉鎖中にサポーター本人が抜ける方法を決める（/me で SUPPORTER の在籍も終えるか、閉鎖中だけ /me で受けるか、フォロー解除を閉鎖の対象外にするか。early_release A3-4 と CMP-261001-0835 の AC-11 との整合をとる）。権限あり／なし／他テナントの IT を修正前に赤で固定し、実機で再確認する",
       "acceptance": [
-        "CMP-261212-1852"
+        "部長（と権限のある副部長）が、在籍だけのサポーターをチーム・組織の除名 API と「メンバー」画面から外せる（在籍を REMOVED で終え、権限グループ・チャットなどの後始末は除名と同じ。最後の ADMIN 保護は従来どおり）。閉鎖中にサポーター本人が抜ける方法を決める（/me で SUPPORTER の在籍も終えるか、閉鎖中だけ /me で受けるか、フォロー解除を閉鎖の対象外にするか。early_release A3-4 と CMP-261001-0835 の AC-11 との整合をとる）。権限あり／なし／他テナントの IT を修正前に赤で固定し、実機で再確認する"
       ],
-      "blocker": "P3 未着手",
+      "blocker": "CMP-261212-1852",
       "issues": [
         {
-          "label": "部長（と権限のある副部長）が、在籍だけのサポーターをチーム・組織の除名 API と「メンバー」画面から外せる（在籍を REMOVED で終え、権限グループ・チャットなどの後始末は除名と同じ。最後の ADMIN 保護は従来どおり）。閉鎖中にサポーター本人が抜ける方法を決める（/me で SUPPORTER の在籍も終えるか、閉鎖中だけ /me で受けるか、フォロー解除を閉鎖の対象外にするか。early_release A3-4 と CMP-261001-0835 の AC-11 との整合をとる）。権限あり／なし／他テナントの IT を修正前に赤で固定し、実機で再確認する",
+          "label": "未",
           "state": "unknown"
         }
       ],
       "prs": [
-        "部長（と権限のある副部長）が、在籍だけのサポーターをチーム・組織の除名 API と「メンバー」画面から外せる（在籍を REMOVED で終え、権限グループ・チャットなどの後始末は除名と同じ。最後の ADMIN 保護は従来どおり）。閉鎖中にサポーター本人が抜ける方法を決める（/me で SUPPORTER の在籍も終えるか、閉鎖中だけ /me で受けるか、フォロー解除を閉鎖の対象外にするか。early_release A3-4 と CMP-261001-0835 の AC-11 との整合をとる）。権限あり／なし／他テナントの IT を修正前に赤で固定し、実機で再確認する"
+        "未"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "未"
+        "発見: CMP-261212-1852 のアリシゼーション 2026-12-16（人格 一般 × 攻め口 隙間狙い。修正後 BE 0c83f15427 の実機・閉鎖中。是正でサポーターになった佐藤さん・閉鎖解除中にサポーターにした山田さんで、部長の除名が API・画面とも 404 ROLE_001、本人の /me は 422 ROLE_015・フォロー解除は 403 FEATURE_GATE_001。../evidence/CMP-261212-1852-real.md の X1・X2・X10・X11）。回避策は部長が先に MEMBER へ戻してから除名すること"
       ],
       "source": "docs/task-list/2026-12.md",
       "sourceTokens": [
@@ -129176,10 +129188,31 @@ window.BETA_INVENTORY_DATA = {
         "api",
         "v1",
         "teams",
-        "CMP-261212-1852"
+        "organizations",
+        "slug",
+        "members",
+        "userId",
+        "ROLE_001",
+        "DELETE",
+        "me",
+        "ROLE_015",
+        "DELETE",
+        "follow",
+        "FEATURE_GATE_001",
+        "API",
+        "REMOVED",
+        "ADMIN",
+        "me",
+        "SUPPORTER",
+        "me",
+        "early_release",
+        "A3-4",
+        "CMP-261001-0835",
+        "AC-11",
+        "IT"
       ],
       "tags": [
-        "未整理"
+        "未着手"
       ],
       "githubRefs": [
         5696
@@ -135720,23 +135753,23 @@ window.BETA_INVENTORY_DATA = {
       "featureKey": null,
       "updated": "未設定",
       "summary": "task-list.mdの正本表から生成。",
-      "nextAction": "退会者（受付中=deleted_at あり／パージ済み=users 行なし）の旧ユーザー ID を API から返さない（DB の孤児 ID は残す）。3 PR 構成: PR1=公開コメント（authorId を全作者分廃止しサーバ計算の mine を返す。AC-1）／PR2=ブログ一覧・詳細・個人ブログ3経路（退会者は 404）・告知プレビュー・公開記事の作者表示（「退会済みユーザー」固定）・F06.1 と退会設計書（AC-2,3,5）／PR3=検索・版の履歴 editorId・シリーズ createdBy（AC-4,6）。共通: 空・null で 500 にしない（AC-7）、境界値・途中失敗（AC-8,9）、認可5通り（AC-10）、作者照会は返却ページ単位で最大1回（AC-11）、FE は mine \\",
+      "nextAction": "退会者（受付中=deleted_at あり／パージ済み=users 行なし）の旧ユーザー ID を API から返さない（DB の孤児 ID は残す）。3 PR 構成: PR1=公開コメント（authorId を全作者分廃止しサーバ計算の mine を返す。AC-1）／PR2=ブログ一覧・詳細・個人ブログ3経路（退会者は 404）・告知プレビュー・公開記事の作者表示（「退会済みユーザー」固定）・F06.1 と退会設計書（AC-2,3,5）／PR3=検索・版の履歴 editorId・シリーズ createdBy（AC-4,6）。共通: 空・null で 500 にしない（AC-7）、境界値・途中失敗（AC-8,9）、認可5通り（AC-10）、作者照会は返却ページ単位で最大1回（AC-11）、FE は mine || isAdmin・OpenAPI と生成型の再生成・i18n 6言語（AC-12）、F19.1 §11.1・F06.1・退会設計書の書き分け（AC-13）、実機E2E・アリシゼーション（AC-14）。3 PR すべてのマージと AC-14 で完了。要判断は 2026-12-18 マスター裁可（推奨案）で確定済み",
       "acceptance": [
-        "退会者（受付中=deleted_at あり／パージ済み=users 行なし）の旧ユーザー ID を API から返さない（DB の孤児 ID は残す）。3 PR 構成: PR1=公開コメント（authorId を全作者分廃止しサーバ計算の mine を返す。AC-1）／PR2=ブログ一覧・詳細・個人ブログ3経路（退会者は 404）・告知プレビュー・公開記事の作者表示（「退会済みユーザー」固定）・F06.1 と退会設計書（AC-2,3,5）／PR3=検索・版の履歴 editorId・シリーズ createdBy（AC-4,6）。共通: 空・null で 500 にしない（AC-7）、境界値・途中失敗（AC-8,9）、認可5通り（AC-10）、作者照会は返却ページ単位で最大1回（AC-11）、FE は mine \\"
+        "退会者（受付中=deleted_at あり／パージ済み=users 行なし）の旧ユーザー ID を API から返さない（DB の孤児 ID は残す）。3 PR 構成: PR1=公開コメント（authorId を全作者分廃止しサーバ計算の mine を返す。AC-1）／PR2=ブログ一覧・詳細・個人ブログ3経路（退会者は 404）・告知プレビュー・公開記事の作者表示（「退会済みユーザー」固定）・F06.1 と退会設計書（AC-2,3,5）／PR3=検索・版の履歴 editorId・シリーズ createdBy（AC-4,6）。共通: 空・null で 500 にしない（AC-7）、境界値・途中失敗（AC-8,9）、認可5通り（AC-10）、作者照会は返却ページ単位で最大1回（AC-11）、FE は mine || isAdmin・OpenAPI と生成型の再生成・i18n 6言語（AC-12）、F19.1 §11.1・F06.1・退会設計書の書き分け（AC-13）、実機E2E・アリシゼーション（AC-14）。3 PR すべてのマージと AC-14 で完了。要判断は 2026-12-18 マスター裁可（推奨案）で確定済み"
       ],
       "blocker": "CMP-261217-1530（完了・申し送り）",
       "issues": [
         {
-          "label": "\\",
+          "label": "PR #6007（76a73aafb）・#6008（9317b85b4）・#6010（3c30e2d0f）すべてマージ済み。[完了証拠](../evidence/CMP-261218-1621.json)",
           "state": "unknown"
         }
       ],
       "prs": [
-        "\\"
+        "PR #6007（76a73aafb）・#6008（9317b85b4）・#6010（3c30e2d0f）すべてマージ済み。[完了証拠](../evidence/CMP-261218-1621.json)"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "isAdmin・OpenAPI と生成型の再生成・i18n 6言語（AC-12）、F19.1 §11.1・F06.1・退会設計書の書き分け（AC-13）、実機E2E・アリシゼーション（AC-14）。3 PR すべてのマージと AC-14 で完了。要判断は 2026-12-18 マスター裁可（推奨案）で確定済み"
+        "—"
       ],
       "source": "docs/task-list/2026-12.md",
       "sourceTokens": [
@@ -135769,7 +135802,18 @@ window.BETA_INVENTORY_DATA = {
         "AC-10",
         "AC-11",
         "FE",
-        "mine"
+        "mine",
+        "isAdmin",
+        "OpenAPI",
+        "i18n",
+        "AC-12",
+        "F19",
+        "F06",
+        "AC-13",
+        "E2E",
+        "AC-14",
+        "PR",
+        "AC-14"
       ],
       "tags": [
         "完了"
@@ -135836,23 +135880,23 @@ window.BETA_INVENTORY_DATA = {
       "featureKey": null,
       "updated": "未設定",
       "summary": "task-list.mdの正本表から生成。",
-      "nextAction": "AccountPurgedEvent・UserAnonymizedEvent を購読する残りのリスナー（`grep -rl \"AccountPurgedEvent\\",
+      "nextAction": "AccountPurgedEvent・UserAnonymizedEvent を購読する残りのリスナー（`grep -rl \"AccountPurgedEvent|UserAnonymizedEvent\" backend/src/main` で約64ファイルが該当。うち失敗時に WARN 止まりのもの）を `gdpr/service/AccountPurgeFailureRecorder.java:30` の record 経由に揃え、backend/.claudecode.md の非同期リスナー失敗時の ERROR＋監査の規約へ横展開する。揃っていないリスナーが残らないよう番人テストを付ける",
       "acceptance": [
-        "AccountPurgedEvent・UserAnonymizedEvent を購読する残りのリスナー（`grep -rl \"AccountPurgedEvent\\"
+        "AccountPurgedEvent・UserAnonymizedEvent を購読する残りのリスナー（`grep -rl \"AccountPurgedEvent|UserAnonymizedEvent\" backend/src/main` で約64ファイルが該当。うち失敗時に WARN 止まりのもの）を `gdpr/service/AccountPurgeFailureRecorder.java:30` の record 経由に揃え、backend/.claudecode.md の非同期リスナー失敗時の ERROR＋監査の規約へ横展開する。揃っていないリスナーが残らないよう番人テストを付ける"
       ],
       "blocker": "CMP-261217-1530（完了・申し送り）、CMP-261126-0918（通知リスナーの握りつぶしと関連）",
       "issues": [
         {
-          "label": "UserAnonymizedEvent\" backend/src/main` で約64ファイルが該当。うち失敗時に WARN 止まりのもの）を `gdpr/service/AccountPurgeFailureRecorder.java:30` の record 経由に揃え、backend/.claudecode.md の非同期リスナー失敗時の ERROR＋監査の規約へ横展開する。揃っていないリスナーが残らないよう番人テストを付ける",
+          "label": "申し送り元: PR #5965。裏取り: 揃済みは Event・Timeline ブックマーク・Blog・PublicView の4本（`AccountPurgeFailureRecorder` の利用箇所）。ACCOUNT_PURGE_DOMAIN_FAILED の記録は `gdpr/event/AccountPurgeFailureAuditListener.java:23`",
           "state": "unknown"
         }
       ],
       "prs": [
-        "UserAnonymizedEvent\" backend/src/main` で約64ファイルが該当。うち失敗時に WARN 止まりのもの）を `gdpr/service/AccountPurgeFailureRecorder.java:30` の record 経由に揃え、backend/.claudecode.md の非同期リスナー失敗時の ERROR＋監査の規約へ横展開する。揃っていないリスナーが残らないよう番人テストを付ける"
+        "申し送り元: PR #5965。裏取り: 揃済みは Event・Timeline ブックマーク・Blog・PublicView の4本（`AccountPurgeFailureRecorder` の利用箇所）。ACCOUNT_PURGE_DOMAIN_FAILED の記録は `gdpr/event/AccountPurgeFailureAuditListener.java:23`"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "申し送り元: PR #5965。裏取り: 揃済みは Event・Timeline ブックマーク・Blog・PublicView の4本（`AccountPurgeFailureRecorder` の利用箇所）。ACCOUNT_PURGE_DOMAIN_FAILED の記録は `gdpr/event/AccountPurgeFailureAuditListener.java:23`"
+        "—"
       ],
       "source": "docs/task-list/2026-12.md",
       "sourceTokens": [
@@ -135862,7 +135906,21 @@ window.BETA_INVENTORY_DATA = {
         "UserAnonymizedEvent",
         "grep",
         "rl",
-        "AccountPurgedEvent"
+        "AccountPurgedEvent",
+        "UserAnonymizedEvent",
+        "backend",
+        "src",
+        "main",
+        "WARN",
+        "gdpr",
+        "service",
+        "AccountPurgeFailureRecorder",
+        "java",
+        "record",
+        "backend",
+        "claudecode",
+        "md",
+        "ERROR"
       ],
       "tags": [
         "未着手"
@@ -136802,9 +136860,9 @@ window.BETA_INVENTORY_DATA = {
     },
     {
       "id": "CMP-261219-0345",
-      "title": "FE: main の Frontend CI（Type check）が赤。#6011 で入ったギャラリー実機E2E `frontend/tests/e2e/real/cmp-261217-2357-gallery-album-list.real.spec.ts` の 118・119 行で `userIds[joiner]` が `number \\",
+      "title": "FE: main の Frontend CI（Type check）が赤。#6011 で入ったギャラリー実機E2E `frontend/tests/e2e/real/cmp-261217-2357-gallery-album-list.real.spec.ts` の 118・119 行で `userIds[joiner]` が `number | undefined`（noUncheckedIndexedAccess）のまま渡され TS2345・TS2322。Frontend CI は必須チェックでないため、#6011 のマージ時に見落とした",
       "status": "unknown",
-      "statusLabel": "undefined`（noUncheckedIndexedAccess）のまま渡され TS2345・TS2322。Frontend CI は必須チェックでないため、#6011 のマージ時に見落とした",
+      "statusLabel": "重複（#6009 で修正済み）",
       "stage": "未設定",
       "priority": "未設定",
       "taskPriority": null,
@@ -136812,23 +136870,23 @@ window.BETA_INVENTORY_DATA = {
       "featureKey": null,
       "updated": "未設定",
       "summary": "task-list.mdの正本表から生成。",
-      "nextAction": "CMP-261217-2357",
+      "nextAction": "main の Frontend CI（typecheck）が緑に戻ること",
       "acceptance": [
-        "CMP-261217-2357"
+        "main の Frontend CI（typecheck）が緑に戻ること"
       ],
-      "blocker": "重複（#6009 で修正済み）",
+      "blocker": "CMP-261217-2357",
       "issues": [
         {
-          "label": "main の Frontend CI（typecheck）が緑に戻ること",
+          "label": "#6009（a0b11687）が `requireUserId` で同じ型エラーを先に修正。main 4e375ae6 を取り込んだ #6014 の作業木で `nuxi typecheck` が exit 0。重複となった修正 PR #6016 は閉じた",
           "state": "unknown"
         }
       ],
       "prs": [
-        "main の Frontend CI（typecheck）が緑に戻ること"
+        "#6009（a0b11687）が `requireUserId` で同じ型エラーを先に修正。main 4e375ae6 を取り込んだ #6014 の作業木で `nuxi typecheck` が exit 0。重複となった修正 PR #6016 は閉じた"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "#6009（a0b11687）が `requireUserId` で同じ型エラーを先に修正。main 4e375ae6 を取り込んだ #6014 の作業木で `nuxi typecheck` が exit 0。重複となった修正 PR #6016 は閉じた"
+        "発見: 2026-12-18、main 8a29cf9b 以降の Frontend CI（run 50317015779）"
       ],
       "source": "docs/task-list/2026-12.md",
       "sourceTokens": [
@@ -136850,7 +136908,16 @@ window.BETA_INVENTORY_DATA = {
         "userIds",
         "joiner",
         "number",
-        "CMP-261217-2357"
+        "undefined",
+        "noUncheckedIndexedAccess",
+        "TS2345",
+        "TS2322",
+        "Frontend",
+        "CI",
+        "main",
+        "Frontend",
+        "CI",
+        "typecheck"
       ],
       "tags": [
         "未整理"
@@ -140621,23 +140688,23 @@ window.BETA_INVENTORY_DATA = {
       "featureKey": null,
       "updated": "未設定",
       "summary": "task-list.mdの正本表から生成。",
-      "nextAction": "Response・Dto のうち (Long\\",
+      "nextAction": "Response・Dto のうち (Long|String) 型で authorId・createdBy・senderId・editorId・updatedBy・lastEditedBy・pinnedBy・ownerUserId・postedBy・uploadedBy・reporterId・creatorId・requestedBy・approvedBy を持つもの（2026-12-23 時点の grep で 93 ファイル以上・約50ドメイン。userId という名前の項目は未計上）を棚卸しし、所属を越えて届くもの／同テナントのみに分類して行を分ける。別行で扱うお知らせ・タイムライン・イベント・チャットは除く",
       "acceptance": [
-        "Response・Dto のうち (Long\\"
+        "Response・Dto のうち (Long|String) 型で authorId・createdBy・senderId・editorId・updatedBy・lastEditedBy・pinnedBy・ownerUserId・postedBy・uploadedBy・reporterId・creatorId・requestedBy・approvedBy を持つもの（2026-12-23 時点の grep で 93 ファイル以上・約50ドメイン。userId という名前の項目は未計上）を棚卸しし、所属を越えて届くもの／同テナントのみに分類して行を分ける。別行で扱うお知らせ・タイムライン・イベント・チャットは除く"
       ],
       "blocker": "CMP-261218-1643（共通の方針）",
       "issues": [
         {
-          "label": "String) 型で authorId・createdBy・senderId・editorId・updatedBy・lastEditedBy・pinnedBy・ownerUserId・postedBy・uploadedBy・reporterId・creatorId・requestedBy・approvedBy を持つもの（2026-12-23 時点の grep で 93 ファイル以上・約50ドメイン。userId という名前の項目は未計上）を棚卸しし、所属を越えて届くもの／同テナントのみに分類して行を分ける。別行で扱うお知らせ・タイムライン・イベント・チャットは除く",
+          "label": "発見: CMP-261218-1643 軍議",
           "state": "unknown"
         }
       ],
       "prs": [
-        "String) 型で authorId・createdBy・senderId・editorId・updatedBy・lastEditedBy・pinnedBy・ownerUserId・postedBy・uploadedBy・reporterId・creatorId・requestedBy・approvedBy を持つもの（2026-12-23 時点の grep で 93 ファイル以上・約50ドメイン。userId という名前の項目は未計上）を棚卸しし、所属を越えて届くもの／同テナントのみに分類して行を分ける。別行で扱うお知らせ・タイムライン・イベント・チャットは除く"
+        "発見: CMP-261218-1643 軍議"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "発見: CMP-261218-1643 軍議"
+        "—"
       ],
       "source": "docs/task-list/2026-12.md",
       "sourceTokens": [
@@ -140646,7 +140713,24 @@ window.BETA_INVENTORY_DATA = {
         "ID",
         "Response",
         "Dto",
-        "Long"
+        "Long",
+        "String",
+        "authorId",
+        "createdBy",
+        "senderId",
+        "editorId",
+        "updatedBy",
+        "lastEditedBy",
+        "pinnedBy",
+        "ownerUserId",
+        "postedBy",
+        "uploadedBy",
+        "reporterId",
+        "creatorId",
+        "requestedBy",
+        "approvedBy",
+        "grep",
+        "userId"
       ],
       "tags": [
         "未着手"
@@ -142608,33 +142692,33 @@ window.BETA_INVENTORY_DATA = {
     },
     {
       "id": "CMP-261223-0830",
-      "title": "BE/メンバー: 除名 DELETE /api/v1/{teams\\",
-      "status": "unknown",
-      "statusLabel": "organizations}/{slug}/members/{userId} が user_roles の無い所属者（招待・申請承認で加わったサポーター）に 404 ROLE_001 を返す。RoleService.java:532-533 の removeMember が user_roles だけを見る",
+      "title": "BE/メンバー: 除名 DELETE /api/v1/{teams|organizations}/{slug}/members/{userId} が user_roles の無い所属者（招待・申請承認で加わったサポーター）に 404 ROLE_001 を返す。RoleService.java:532-533 の removeMember が user_roles だけを見る",
+      "status": "not-started",
+      "statusLabel": "P2 未着手",
       "stage": "未設定",
       "priority": "未設定",
-      "taskPriority": null,
+      "taskPriority": "P2",
       "audiences": [],
       "featureKey": null,
       "updated": "未設定",
       "summary": "task-list.mdの正本表から生成。",
-      "nextAction": "CMP-261216-0922",
+      "nextAction": "memberships だけの所属者も除名でき、メンバー一覧の削除が成功する。結合試験と実機で固定する",
       "acceptance": [
-        "CMP-261216-0922"
+        "memberships だけの所属者も除名でき、メンバー一覧の削除が成功する。結合試験と実機で固定する"
       ],
-      "blocker": "P2 未着手",
+      "blocker": "CMP-261216-0922",
       "issues": [
         {
-          "label": "memberships だけの所属者も除名でき、メンバー一覧の削除が成功する。結合試験と実機で固定する",
+          "label": "—",
           "state": "unknown"
         }
       ],
       "prs": [
-        "memberships だけの所属者も除名でき、メンバー一覧の削除が成功する。結合試験と実機で固定する"
+        "—"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "—"
+        "発見: PR #6177 のアリシゼーション"
       ],
       "source": "docs/task-list/2026-12.md",
       "sourceTokens": [
@@ -142643,10 +142727,20 @@ window.BETA_INVENTORY_DATA = {
         "api",
         "v1",
         "teams",
-        "CMP-261216-0922"
+        "organizations",
+        "slug",
+        "members",
+        "userId",
+        "user_roles",
+        "ROLE_001",
+        "RoleService",
+        "java",
+        "removeMember",
+        "user_roles",
+        "memberships"
       ],
       "tags": [
-        "未整理"
+        "未着手"
       ],
       "githubRefs": [
         6177
@@ -142680,23 +142774,23 @@ window.BETA_INVENTORY_DATA = {
       "featureKey": null,
       "updated": "未設定",
       "summary": "task-list.mdの正本表から生成。",
-      "nextAction": "2026-12-23 のマスター裁定に従う。① 公開チーム・組織では、在籍行が無く user_roles だけに ADMIN／DEPUTY_ADMIN がある管理者が、在籍ありの同ロールと同じ結果でファイル起点（ファイル詳細・ダウンロード URL・コメント一覧／投稿・版の一覧／追加）とフォルダ ID 起点（フォルダ詳細・ファイル一覧）の閲覧を通ることを実 DB・実 JWT の IT で固定する（TEAM・ORGANIZATION × ADMIN・DEPUTY_ADMIN。最低可視ロールの検査とダウンロード禁止 403 FILE_SHARING_017 も在籍ありの同ロールと同じ扱い）。② 非公開チーム（MEMBERS_AND_ABOVE）で在籍を失い user_roles に管理者ロールだけが残った元管理者は、F00 規則 9 どおり閲覧の全経路で部外者と同一の応答（不在と同じ status・code・message）にする。CMP-261222-1602 の付帯機能（タグの一覧・付与・削除、スターの付与・解除、コメントの更新・削除、ファイル権限の一覧・付与・削除）も読み書きとも部外者と同じ 404 で DB 不変とする。版の追加などの書き込みは従来の契約のまま。非所属者・他チーム／他組織・チームロールの無い SYSTEM_ADMIN の応答（不在と同一）は変えない。③ スコープ ID 起点の一覧（/files/folders?scope_type&scope_id、/teams\\",
+      "nextAction": "2026-12-23 のマスター裁定に従う。① 公開チーム・組織では、在籍行が無く user_roles だけに ADMIN／DEPUTY_ADMIN がある管理者が、在籍ありの同ロールと同じ結果でファイル起点（ファイル詳細・ダウンロード URL・コメント一覧／投稿・版の一覧／追加）とフォルダ ID 起点（フォルダ詳細・ファイル一覧）の閲覧を通ることを実 DB・実 JWT の IT で固定する（TEAM・ORGANIZATION × ADMIN・DEPUTY_ADMIN。最低可視ロールの検査とダウンロード禁止 403 FILE_SHARING_017 も在籍ありの同ロールと同じ扱い）。② 非公開チーム（MEMBERS_AND_ABOVE）で在籍を失い user_roles に管理者ロールだけが残った元管理者は、F00 規則 9 どおり閲覧の全経路で部外者と同一の応答（不在と同じ status・code・message）にする。CMP-261222-1602 の付帯機能（タグの一覧・付与・削除、スターの付与・解除、コメントの更新・削除、ファイル権限の一覧・付与・削除）も読み書きとも部外者と同じ 404 で DB 不変とする。版の追加などの書き込みは従来の契約のまま。非所属者・他チーム／他組織・チームロールの無い SYSTEM_ADMIN の応答（不在と同一）は変えない。③ スコープ ID 起点の一覧（/files/folders?scope_type&scope_id、/teams|organizations/{id}/folders、/teams/{id}/folders/{folderId}・/children）は開放せず、従来どおり拒否されることを回帰の IT に残す。④ 今回足した判定の照会回数が件数に比例しない。⑤ 実機（権限あり／権限なし／他テナント、URL 直打ちまで）とアリシゼーションを行う",
       "acceptance": [
-        "2026-12-23 のマスター裁定に従う。① 公開チーム・組織では、在籍行が無く user_roles だけに ADMIN／DEPUTY_ADMIN がある管理者が、在籍ありの同ロールと同じ結果でファイル起点（ファイル詳細・ダウンロード URL・コメント一覧／投稿・版の一覧／追加）とフォルダ ID 起点（フォルダ詳細・ファイル一覧）の閲覧を通ることを実 DB・実 JWT の IT で固定する（TEAM・ORGANIZATION × ADMIN・DEPUTY_ADMIN。最低可視ロールの検査とダウンロード禁止 403 FILE_SHARING_017 も在籍ありの同ロールと同じ扱い）。② 非公開チーム（MEMBERS_AND_ABOVE）で在籍を失い user_roles に管理者ロールだけが残った元管理者は、F00 規則 9 どおり閲覧の全経路で部外者と同一の応答（不在と同じ status・code・message）にする。CMP-261222-1602 の付帯機能（タグの一覧・付与・削除、スターの付与・解除、コメントの更新・削除、ファイル権限の一覧・付与・削除）も読み書きとも部外者と同じ 404 で DB 不変とする。版の追加などの書き込みは従来の契約のまま。非所属者・他チーム／他組織・チームロールの無い SYSTEM_ADMIN の応答（不在と同一）は変えない。③ スコープ ID 起点の一覧（/files/folders?scope_type&scope_id、/teams\\"
+        "2026-12-23 のマスター裁定に従う。① 公開チーム・組織では、在籍行が無く user_roles だけに ADMIN／DEPUTY_ADMIN がある管理者が、在籍ありの同ロールと同じ結果でファイル起点（ファイル詳細・ダウンロード URL・コメント一覧／投稿・版の一覧／追加）とフォルダ ID 起点（フォルダ詳細・ファイル一覧）の閲覧を通ることを実 DB・実 JWT の IT で固定する（TEAM・ORGANIZATION × ADMIN・DEPUTY_ADMIN。最低可視ロールの検査とダウンロード禁止 403 FILE_SHARING_017 も在籍ありの同ロールと同じ扱い）。② 非公開チーム（MEMBERS_AND_ABOVE）で在籍を失い user_roles に管理者ロールだけが残った元管理者は、F00 規則 9 どおり閲覧の全経路で部外者と同一の応答（不在と同じ status・code・message）にする。CMP-261222-1602 の付帯機能（タグの一覧・付与・削除、スターの付与・解除、コメントの更新・削除、ファイル権限の一覧・付与・削除）も読み書きとも部外者と同じ 404 で DB 不変とする。版の追加などの書き込みは従来の契約のまま。非所属者・他チーム／他組織・チームロールの無い SYSTEM_ADMIN の応答（不在と同一）は変えない。③ スコープ ID 起点の一覧（/files/folders?scope_type&scope_id、/teams|organizations/{id}/folders、/teams/{id}/folders/{folderId}・/children）は開放せず、従来どおり拒否されることを回帰の IT に残す。④ 今回足した判定の照会回数が件数に比例しない。⑤ 実機（権限あり／権限なし／他テナント、URL 直打ちまで）とアリシゼーションを行う"
       ],
       "blocker": "CMP-261222-1602",
       "issues": [
         {
-          "label": "organizations/{id}/folders、/teams/{id}/folders/{folderId}・/children）は開放せず、従来どおり拒否されることを回帰の IT に残す。④ 今回足した判定の照会回数が件数に比例しない。⑤ 実機（権限あり／権限なし／他テナント、URL 直打ちまで）とアリシゼーションを行う",
+          "label": "[完了証拠](../evidence/CMP-261223-1725.json)。実装 PR #6239（2026-12-24 マージ、head f581383b36、main の squash aacd31669d）。IT: SharedFileRoleOnlyAdminViewIT（110 件。公開チーム・組織 × ADMIN／DEPUTY_ADMIN、非公開チームの元管理者、付帯機能 14 操作、Q3 の回帰、照会回数）、回帰: SharedFileAuxAuthzIT#ac25_roleOnlyAdmins・SharedFileQuotaCallerIT#AC24i・TournamentScopedFileSharingOracleContractIT・RoleOnlyAdminTeamGetParityIT・FilesharingScopeContentAccessMatrixIT・FilesharingFileScopeContentAccessMatrixIT・SysAdminBypassGuardTest。実機（docs/evidence/CMP-261223-1725-real.md、2026-12-24、API 294 件・失敗 0。在籍ありの同ロールとの比較 72 件・不在 ID との比較 40 件・部外者との比較 66 件とも同一、拒否 162 件で DB 不変、署名付き URL の GET で中身が届くことも確認。画面 6 人）・アリシゼーション（docs/evidence/CMP-261223-1725-exploratory.md）。1725 が原因の不具合は無し。見つかった既存の不具合は CMP-261224-1828（非公開チームの元管理者にストレージ使用量・カレンダーレイヤーがチーム名を返す）・CMP-261224-1829（ルート直下のフォルダ名の重複判定がスコープを見ない）・CMP-261224-1830（ダウンロード禁止のフォルダのファイルにダウンロードボタン）に起票。非公開チームの元管理者が見られないファイルの版の追加・名前の変更・削除をできる件は規則 9 と裁定 Q1 どおりで、マスターの判断を仰ぐ事項として探索の記録に残した（起票なし）。CMP-261222-1602 の実装 PR #6185 の本文「未実施・範囲外」で指摘し、2026-12-23 の完了取りまとめで起票（docs/evidence/CMP-261222-1602-exploratory.md）。根拠（修正前）: backend/src/main/java/com/mannschaft/app/filesharing/service/SharedFolderAccessGuard.java の authorizeBaseViewForFile・authorizeBaseView が在籍判定だけを見ていた（docs/security/01_authorization_baseline.md:200 の判定順 2 に反する）",
           "state": "unknown"
         }
       ],
       "prs": [
-        "organizations/{id}/folders、/teams/{id}/folders/{folderId}・/children）は開放せず、従来どおり拒否されることを回帰の IT に残す。④ 今回足した判定の照会回数が件数に比例しない。⑤ 実機（権限あり／権限なし／他テナント、URL 直打ちまで）とアリシゼーションを行う"
+        "[完了証拠](../evidence/CMP-261223-1725.json)。実装 PR #6239（2026-12-24 マージ、head f581383b36、main の squash aacd31669d）。IT: SharedFileRoleOnlyAdminViewIT（110 件。公開チーム・組織 × ADMIN／DEPUTY_ADMIN、非公開チームの元管理者、付帯機能 14 操作、Q3 の回帰、照会回数）、回帰: SharedFileAuxAuthzIT#ac25_roleOnlyAdmins・SharedFileQuotaCallerIT#AC24i・TournamentScopedFileSharingOracleContractIT・RoleOnlyAdminTeamGetParityIT・FilesharingScopeContentAccessMatrixIT・FilesharingFileScopeContentAccessMatrixIT・SysAdminBypassGuardTest。実機（docs/evidence/CMP-261223-1725-real.md、2026-12-24、API 294 件・失敗 0。在籍ありの同ロールとの比較 72 件・不在 ID との比較 40 件・部外者との比較 66 件とも同一、拒否 162 件で DB 不変、署名付き URL の GET で中身が届くことも確認。画面 6 人）・アリシゼーション（docs/evidence/CMP-261223-1725-exploratory.md）。1725 が原因の不具合は無し。見つかった既存の不具合は CMP-261224-1828（非公開チームの元管理者にストレージ使用量・カレンダーレイヤーがチーム名を返す）・CMP-261224-1829（ルート直下のフォルダ名の重複判定がスコープを見ない）・CMP-261224-1830（ダウンロード禁止のフォルダのファイルにダウンロードボタン）に起票。非公開チームの元管理者が見られないファイルの版の追加・名前の変更・削除をできる件は規則 9 と裁定 Q1 どおりで、マスターの判断を仰ぐ事項として探索の記録に残した（起票なし）。CMP-261222-1602 の実装 PR #6185 の本文「未実施・範囲外」で指摘し、2026-12-23 の完了取りまとめで起票（docs/evidence/CMP-261222-1602-exploratory.md）。根拠（修正前）: backend/src/main/java/com/mannschaft/app/filesharing/service/SharedFolderAccessGuard.java の authorizeBaseViewForFile・authorizeBaseView が在籍判定だけを見ていた（docs/security/01_authorization_baseline.md:200 の判定順 2 に反する）"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "[完了証拠](../evidence/CMP-261223-1725.json)。実装 PR #6239（2026-12-24 マージ、head f581383b36、main の squash aacd31669d）。IT: SharedFileRoleOnlyAdminViewIT（110 件。公開チーム・組織 × ADMIN／DEPUTY_ADMIN、非公開チームの元管理者、付帯機能 14 操作、Q3 の回帰、照会回数）、回帰: SharedFileAuxAuthzIT#ac25_roleOnlyAdmins・SharedFileQuotaCallerIT#AC24i・TournamentScopedFileSharingOracleContractIT・RoleOnlyAdminTeamGetParityIT・FilesharingScopeContentAccessMatrixIT・FilesharingFileScopeContentAccessMatrixIT・SysAdminBypassGuardTest。実機（docs/evidence/CMP-261223-1725-real.md、2026-12-24、API 294 件・失敗 0。在籍ありの同ロールとの比較 72 件・不在 ID との比較 40 件・部外者との比較 66 件とも同一、拒否 162 件で DB 不変、署名付き URL の GET で中身が届くことも確認。画面 6 人）・アリシゼーション（docs/evidence/CMP-261223-1725-exploratory.md）。1725 が原因の不具合は無し。見つかった既存の不具合は CMP-261224-1828（非公開チームの元管理者にストレージ使用量・カレンダーレイヤーがチーム名を返す）・CMP-261224-1829（ルート直下のフォルダ名の重複判定がスコープを見ない）・CMP-261224-1830（ダウンロード禁止のフォルダのファイルにダウンロードボタン）に起票。非公開チームの元管理者が見られないファイルの版の追加・名前の変更・削除をできる件は規則 9 と裁定 Q1 どおりで、マスターの判断を仰ぐ事項として探索の記録に残した（起票なし）。CMP-261222-1602 の実装 PR #6185 の本文「未実施・範囲外」で指摘し、2026-12-23 の完了取りまとめで起票（docs/evidence/CMP-261222-1602-exploratory.md）。根拠（修正前）: backend/src/main/java/com/mannschaft/app/filesharing/service/SharedFolderAccessGuard.java の authorizeBaseViewForFile・authorizeBaseView が在籍判定だけを見ていた（docs/security/01_authorization_baseline.md:200 の判定順 2 に反する）"
+        "—"
       ],
       "source": "docs/task-list/2026-12.md",
       "sourceTokens": [
@@ -142736,7 +142830,17 @@ window.BETA_INVENTORY_DATA = {
         "folders",
         "scope_type",
         "scope_id",
-        "teams"
+        "teams",
+        "organizations",
+        "id",
+        "folders",
+        "teams",
+        "id",
+        "folders",
+        "folderId",
+        "children",
+        "IT",
+        "URL"
       ],
       "tags": [
         "完了"
@@ -149737,23 +149841,23 @@ window.BETA_INVENTORY_DATA = {
       "featureKey": null,
       "updated": "未設定",
       "summary": "task-list.mdの正本表から生成。",
-      "nextAction": "`docs/features/early_release/scripts/extract_screen_api_deps.py` の `literal_bases` が、ブロック本体の関数の三項式の戻り値を束縛として扱い、`useScheduleCrud` の `teams\\",
+      "nextAction": "`docs/features/early_release/scripts/extract_screen_api_deps.py` の `literal_bases` が、ブロック本体の関数の三項式の戻り値を束縛として扱い、`useScheduleCrud` の `teams|organizations/{id}/schedules`・`event-categories` などが `scope-in-screen-apis.tsv` に載る。増えた行で範囲内 API の巡回 IT が緑",
       "acceptance": [
-        "`docs/features/early_release/scripts/extract_screen_api_deps.py` の `literal_bases` が、ブロック本体の関数の三項式の戻り値を束縛として扱い、`useScheduleCrud` の `teams\\"
+        "`docs/features/early_release/scripts/extract_screen_api_deps.py` の `literal_bases` が、ブロック本体の関数の三項式の戻り値を束縛として扱い、`useScheduleCrud` の `teams|organizations/{id}/schedules`・`event-categories` などが `scope-in-screen-apis.tsv` に載る。増えた行で範囲内 API の巡回 IT が緑"
       ],
       "blocker": "—",
       "issues": [
         {
-          "label": "organizations/{id}/schedules`・`event-categories` などが `scope-in-screen-apis.tsv` に載る。増えた行で範囲内 API の巡回 IT が緑",
+          "label": "—",
           "state": "unknown"
         }
       ],
       "prs": [
-        "organizations/{id}/schedules`・`event-categories` などが `scope-in-screen-apis.tsv` に載る。増えた行で範囲内 API の巡回 IT が緑"
+        "—"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "—"
+        "発見: CMP-261224-1346。以前からの漏れ"
       ],
       "source": "docs/task-list/2026-12.md",
       "sourceTokens": [
@@ -149769,7 +149873,15 @@ window.BETA_INVENTORY_DATA = {
         "py",
         "literal_bases",
         "useScheduleCrud",
-        "teams"
+        "teams",
+        "organizations",
+        "id",
+        "schedules",
+        "event-categories",
+        "scope-in-screen-apis",
+        "tsv",
+        "API",
+        "IT"
       ],
       "tags": [
         "未着手"
@@ -154955,9 +155067,9 @@ window.BETA_INVENTORY_DATA = {
     },
     {
       "id": "CMP-261226-0552",
-      "title": "FE: ワークフロー画面が URL の slug をそのまま /api/v1/{teams\\",
+      "title": "FE: ワークフロー画面が URL の slug をそのまま /api/v1/{teams|organizations}/{scopeId}/workflow-* へ渡すため、フォームと同じく一覧・作成が400になる疑い",
       "status": "unknown",
-      "statusLabel": "organizations}/{scopeId}/workflow-* へ渡すため、フォームと同じく一覧・作成が400になる疑い",
+      "statusLabel": "取り下げ（CMP-261226-0021 と重複。そちらで直した）",
       "stage": "未設定",
       "priority": "未設定",
       "taskPriority": null,
@@ -154965,23 +155077,23 @@ window.BETA_INVENTORY_DATA = {
       "featureKey": null,
       "updated": "未設定",
       "summary": "task-list.mdの正本表から生成。",
-      "nextAction": "—",
+      "nextAction": "slug の URL で一覧・作成・詳細・テンプレート管理の API に番号の ID が渡り、チームと組織の実機で使えること。テストがあること",
       "acceptance": [
-        "—"
+        "slug の URL で一覧・作成・詳細・テンプレート管理の API に番号の ID が渡り、チームと組織の実機で使えること。テストがあること"
       ],
-      "blocker": "取り下げ（CMP-261226-0021 と重複。そちらで直した）",
+      "blocker": "—",
       "issues": [
         {
-          "label": "slug の URL で一覧・作成・詳細・テンプレート管理の API に番号の ID が渡り、チームと組織の実機で使えること。テストがあること",
+          "label": "未（出典: CMP-261226-0551 の軍議でのコード照合。実機は未確認）",
           "state": "unknown"
         }
       ],
       "prs": [
-        "slug の URL で一覧・作成・詳細・テンプレート管理の API に番号の ID が渡り、チームと組織の実機で使えること。テストがあること"
+        "未（出典: CMP-261226-0551 の軍議でのコード照合。実機は未確認）"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "未（出典: CMP-261226-0551 の軍議でのコード照合。実機は未確認）"
+        "useScopeNumericId で番号へ変える。対象は pages/{teams,organizations}/[slug]/workflows/"
       ],
       "source": "docs/task-list/2026-12.md",
       "sourceTokens": [
@@ -154990,7 +155102,14 @@ window.BETA_INVENTORY_DATA = {
         "slug",
         "api",
         "v1",
-        "teams"
+        "teams",
+        "organizations",
+        "scopeId",
+        "workflow-",
+        "slug",
+        "URL",
+        "API",
+        "ID"
       ],
       "tags": [
         "未整理"
@@ -187219,23 +187338,23 @@ window.BETA_INVENTORY_DATA = {
       "featureKey": null,
       "updated": "未設定",
       "summary": "task-list.mdの正本表から生成。",
-      "nextAction": "`frontend-ci.yml` の lint ジョブが手元の最新 main と同じ結果（exit 0 相当）でCI上も通ること。**対処療法（警告の握りつぶし・`\\",
+      "nextAction": "`frontend-ci.yml` の lint ジョブが手元の最新 main と同じ結果（exit 0 相当）でCI上も通ること。**対処療法（警告の握りつぶし・`|| true`）は禁止**",
       "acceptance": [
-        "`frontend-ci.yml` の lint ジョブが手元の最新 main と同じ結果（exit 0 相当）でCI上も通ること。**対処療法（警告の握りつぶし・`\\"
+        "`frontend-ci.yml` の lint ジョブが手元の最新 main と同じ結果（exit 0 相当）でCI上も通ること。**対処療法（警告の握りつぶし・`|| true`）は禁止**"
       ],
       "blocker": "—",
       "issues": [
         {
-          "label": "\\",
+          "label": "原因だった実体消滅済み抑制エントリは commit `d9faa19be5` で削除済み。main push 監視は PR #2793（commit `e3772495c4`）で追加済み。2026-09-16 の最新 main CI run `35037994678` で Lint ステップが exit 0（1分51秒）となり、同じジョブの型検査・Vitestも成功。警告の握りつぶしは行っていない",
           "state": "unknown"
         }
       ],
       "prs": [
-        "\\"
+        "原因だった実体消滅済み抑制エントリは commit `d9faa19be5` で削除済み。main push 監視は PR #2793（commit `e3772495c4`）で追加済み。2026-09-16 の最新 main CI run `35037994678` で Lint ステップが exit 0（1分51秒）となり、同じジョブの型検査・Vitestも成功。警告の握りつぶしは行っていない"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "true`）は禁止**"
+        "—"
       ],
       "source": "docs/task-list/legacy.md",
       "sourceTokens": [
@@ -187247,7 +187366,8 @@ window.BETA_INVENTORY_DATA = {
         "lint",
         "main",
         "exit",
-        "CI"
+        "CI",
+        "true"
       ],
       "tags": [
         "完了"
