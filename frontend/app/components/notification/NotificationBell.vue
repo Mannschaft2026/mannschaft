@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useChatUnreadSync } from '~/composables/chat/useChatUnreadSync'
+import { getAuthSessionContext } from '~/composables/authSessionContext'
+
 const { getUnreadCount } = useNotificationApi()
 const { getChannels } = useChatApi()
 const api = useApi()
@@ -13,6 +16,11 @@ interface Mention {
 const notifCount = useState('badge:notifCount', () => 0)
 const chatCount = ref(0)
 const mentionCount = ref(0)
+const authStore = useAuthStore()
+const session = getAuthSessionContext(authStore)
+let generation = 0
+let chatGeneration = 0
+let disposed = false
 
 const totalCount = computed(() => notifCount.value + chatCount.value + mentionCount.value)
 
@@ -36,30 +44,55 @@ function isAuthFlowFailure(error: unknown): boolean {
   )
 }
 
+watch(
+  () => authStore.user?.id ?? null,
+  () => {
+    ++generation
+    ++chatGeneration
+    notifCount.value = 0
+    chatCount.value = 0
+    mentionCount.value = 0
+  },
+  { flush: 'sync' },
+)
+
+/** 未読更新通知ではチャットだけを再取得し、通知・メンションの取得を増幅しない。 */
+async function fetchChatCount(current: () => boolean = () => true) {
+  const request = ++chatGeneration
+  const snapshot = session.capture()
+  const response = await getChannels()
+  if (disposed || request !== chatGeneration || !session.current(snapshot) || !current()) return
+  chatCount.value = response.data.reduce((sum, ch) => sum + (ch.viewer?.unreadCount ?? 0), 0)
+}
+
+async function refreshChatCount(current: () => boolean): Promise<void> {
+  try {
+    await fetchChatCount(current)
+  } catch (error: unknown) {
+    if (isAuthFlowFailure(error)) throw error
+  }
+}
+
 async function fetchCounts() {
+  const request = ++generation
+  const snapshot = session.capture()
+  const isCurrent = () => !disposed && request === generation && session.current(snapshot)
   // バッジ件数取得（60 秒ポーリング）。3 種は独立しており、1 つが失敗しても
   // 他の件数は表示すべきなので allSettled で個別に処理する。
   // ただし認証エラー（isAuthFlowFailure）は握りつぶさない（症状を隠さない）。
   await Promise.allSettled([
     getUnreadCount()
       .then((r) => {
+        if (!isCurrent()) return
         notifCount.value = r.data.unreadCount
       })
       .catch((error: unknown) => {
         if (isAuthFlowFailure(error)) throw error
       }),
-    getChannels()
-      .then((r) => {
-        chatCount.value = (r.data as { unreadCount?: number }[]).reduce(
-          (sum: number, ch: { unreadCount?: number }) => sum + (ch.unreadCount ?? 0),
-          0,
-        )
-      })
-      .catch((error: unknown) => {
-        if (isAuthFlowFailure(error)) throw error
-      }),
+    refreshChatCount(() => true),
     api<{ data: Mention[] }>('/api/v1/mentions')
       .then((r) => {
+        if (!isCurrent()) return
         mentionCount.value = r.data.filter((m: Mention) => !m.isRead).length
       })
       .catch((error: unknown) => {
@@ -67,6 +100,8 @@ async function fetchCounts() {
       }),
   ])
 }
+
+useChatUnreadSync(refreshChatCount)
 
 function onPopoverShow() {
   fetchCounts()
@@ -80,9 +115,12 @@ function navigate(to: string) {
 let timer: ReturnType<typeof setInterval>
 onMounted(() => {
   fetchCounts()
-  timer = setInterval(fetchCounts, 60000)
+  timer = setInterval(() => fetchCounts(), 60000)
 })
-onUnmounted(() => clearInterval(timer))
+onUnmounted(() => {
+  disposed = true
+  clearInterval(timer)
+})
 
 defineExpose({ refresh: fetchCounts })
 </script>

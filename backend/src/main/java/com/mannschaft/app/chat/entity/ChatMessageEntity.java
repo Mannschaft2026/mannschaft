@@ -25,7 +25,8 @@ import java.time.LocalDateTime;
  */
 @PersonalData(category = "chat_messages")
 @Entity
-@Table(name = "chat_messages")
+@Table(name = "chat_messages", uniqueConstraints = @jakarta.persistence.UniqueConstraint(
+        name = "uq_chat_messages_channel_unread_sequence", columnNames = {"channel_id", "unread_sequence"}))
 @SQLRestriction("deleted_at IS NULL")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -36,6 +37,10 @@ public class ChatMessageEntity extends BaseEntity {
     private Long channelId;
 
     private Long senderId;
+
+    /** 切替後の通常投稿だけに付ける、チャンネル内の未読順序。 */
+    @Column(updatable = false)
+    private Long unreadSequence;
 
     /**
      * 投稿主体種別（F17.1 Phase 1）。

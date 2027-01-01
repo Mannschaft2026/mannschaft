@@ -112,6 +112,8 @@ class ChatChannelFacadeTest {
         given(teamLifecycleQuery.readCommittedState(TEAM_ID)).willReturn(Optional.of(new ScopeClosureState(false, 0L)));
         given(channelWriteTransaction.execute(any(), any(), any()))
                 .willAnswer(invocation -> invocation.<Supplier<?>>getArgument(2).get());
+        given(channelWriteTransaction.executeUnread(any(), any(), any()))
+                .willAnswer(invocation -> invocation.<Supplier<?>>getArgument(2).get());
         facade = new ChatChannelFacade(channelService, memberService, guard, derivedNameResolver,
                 new ChatChannelLifecycleAccess(scopeLifecycleLockService, teamLifecycleQuery, organizationLifecycleQuery),
                 channelWriteTransaction);
@@ -416,5 +418,56 @@ class ChatChannelFacadeTest {
 
             verify(memberService).joinChannel(CHANNEL_ID, USER_ID);
         }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // CMP-261229-2358 AC-5: 所属の無い SYSTEM_ADMIN の管理操作は認可で止まり、書き込みに一切入らない
+    // （イベント発行・WS 通知・S3 削除は ChatChannelService の書き込みメソッドの中でだけ起きる）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("CMP-261229-2358 AC-5: 所属の無い SYSTEM_ADMIN のチームチャンネル管理は CHAT_001 で、書き込み TX・Service の書き込みに入らない")
+    void 所属の無いSYSTEM_ADMINのチームチャンネル管理は書き込みに入らない() {
+        channel(ChannelType.TEAM_PRIVATE, TEAM_ID);
+        given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
+
+        assertDenied(() -> facade.updateChannel(CHANNEL_ID, new UpdateChannelRequest("乗っ取り", null, null), USER_ID),
+                ChatErrorCode.CHANNEL_NOT_FOUND);
+        assertDenied(() -> facade.deleteChannel(CHANNEL_ID, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
+        assertDenied(() -> facade.archiveChannel(CHANNEL_ID, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
+        assertDenied(() -> facade.unarchiveChannel(CHANNEL_ID, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
+        assertDenied(() -> facade.updateInquiryChannel(CHANNEL_ID, new UpdateInquiryChannelRequest(), USER_ID),
+                ChatErrorCode.CHANNEL_NOT_FOUND);
+
+        assertNoChannelWrite();
+    }
+
+    @Test
+    @DisplayName("CMP-261229-2358 AC-5: 所属の無い SYSTEM_ADMIN の DM 管理（グループ変換を含む）は CHAT_001 で、書き込みに入らない")
+    void 所属の無いSYSTEM_ADMINのDM管理は書き込みに入らない() {
+        channel(ChannelType.DM, null);
+        given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
+
+        assertDenied(() -> facade.updateChannel(CHANNEL_ID, new UpdateChannelRequest("乗っ取り", null, null), USER_ID),
+                ChatErrorCode.CHANNEL_NOT_FOUND);
+        assertDenied(() -> facade.deleteChannel(CHANNEL_ID, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
+        assertDenied(() -> facade.archiveChannel(CHANNEL_ID, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
+        assertDenied(() -> facade.unarchiveChannel(CHANNEL_ID, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
+        assertDenied(() -> facade.convertToGroup(CHANNEL_ID, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
+        assertDenied(() -> facade.updateInquiryChannel(CHANNEL_ID, new UpdateInquiryChannelRequest(), USER_ID),
+                ChatErrorCode.CHANNEL_NOT_FOUND);
+
+        assertNoChannelWrite();
+    }
+
+    /** 書き込み TX・チャンネル/メンバーの書き込みメソッドのどれにも入っていないこと。 */
+    private void assertNoChannelWrite() {
+        verifyNoInteractions(channelWriteTransaction, memberService);
+        verify(channelService, never()).updateChannel(any(), any(), any(), any(), anyLong());
+        verify(channelService, never()).deleteChannel(any(), any());
+        verify(channelService, never()).archiveChannel(any(), any());
+        verify(channelService, never()).unarchiveChannel(any(), any());
+        verify(channelService, never()).convertToGroup(any(), any());
+        verify(channelService, never()).updateInquiryChannel(any(), any(), any());
     }
 }

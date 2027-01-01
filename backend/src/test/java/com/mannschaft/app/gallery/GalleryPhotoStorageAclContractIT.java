@@ -1132,8 +1132,8 @@ class GalleryPhotoStorageAclContractIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"OUTSIDER", "TENANT_ADMIN", "SYSTEM_ADMIN"})
-    @DisplayName("AC-12（回帰の守り）: 部外者・他テナントの管理者・SYSTEM_ADMIN は発行・登録・取得・ZIP・削除のすべてで 403")
-    void AC12_権限の無い利用者は全操作で403(String actor) throws Exception {
+    @DisplayName("AC-12: 部外者・他テナントの管理者・SYSTEM_ADMIN は発行・登録・取得・ZIP・削除のすべてで、無いときと同じ 404（CMP-261230-0622）")
+    void AC12_権限の無い利用者は全操作で404(String actor) throws Exception {
         Long viewer = switch (actor) {
             case "OUTSIDER" -> outsider;
             case "TENANT_ADMIN" -> tenantAdmin;
@@ -1142,11 +1142,11 @@ class GalleryPhotoStorageAclContractIT extends AbstractMySqlIntegrationTest {
         PhotoEntity photo = validPhoto(album, admin, "jpg");
         String own = seedPending(viewer, "PHOTO");
 
-        assertError(issue(album, viewer, "PHOTO", "image/jpeg"), 403, "COMMON_002");
-        assertError(register(album, viewer, item(own, "PHOTO", null)), 403, "COMMON_002");
-        assertError(perform(get("/api/v1/gallery/photos/{id}/download", photo.getId()), viewer), 403, "COMMON_002");
-        assertError(perform(get("/api/v1/gallery/albums/{id}/download", album), viewer), 403, "COMMON_002");
-        assertError(perform(delete("/api/v1/gallery/photos/{id}", photo.getId()), viewer), 403, "COMMON_002");
+        assertError(issue(album, viewer, "PHOTO", "image/jpeg"), 404, "GALLERY_001");
+        assertError(register(album, viewer, item(own, "PHOTO", null)), 404, "GALLERY_001");
+        assertError(perform(get("/api/v1/gallery/photos/{id}/download", photo.getId()), viewer), 404, "GALLERY_002");
+        assertError(perform(get("/api/v1/gallery/albums/{id}/download", album), viewer), 404, "GALLERY_001");
+        assertError(perform(delete("/api/v1/gallery/photos/{id}", photo.getId()), viewer), 404, "GALLERY_002");
 
         awaitAsyncIdle();
         assertThat(photoRows(album)).isEqualTo(1);

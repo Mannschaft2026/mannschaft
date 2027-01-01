@@ -213,6 +213,10 @@ export default {
         "title": "No se pudo cargar tu estado de participación",
         "message": "No podemos confirmar si ya te has inscrito, por lo que la inscripción y la cancelación no están disponibles. Vuelve a cargar."
       },
+      "manageAccessError": {
+        "message": "No se pudo cargar el menú de gestión.",
+        "retry": "Volver a cargar"
+      },
       "backToList": "Volver a las convocatorias",
       "notFound": {
         "title": "Convocatoria no encontrada",

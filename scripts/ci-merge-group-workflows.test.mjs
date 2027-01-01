@@ -165,6 +165,31 @@ test('backend-ci.yml: 判定不能時は backend_changed=true・migrations_chang
 });
 
 for (const file of ['.github/workflows/openapi-drift-check.yml', '.github/workflows/er-diagram-drift-check.yml']) {
+  test(`${file}: 3点比較用に全履歴を保ち、不要な blob の取得を抑える`, () => {
+    const block = jobBlock(read(file), 'drift-check').join('\n');
+    const steps = block.split(/^      - /m);
+    const checkout = steps.find((step) => step.includes('uses: actions/checkout@'));
+    assert.ok(checkout);
+    assert.match(checkout, /^          fetch-depth: 0$/m);
+    // actions/checkout@v4 は sparse-checkout 指定時に blob:none で取得する。
+    assert.match(checkout, /^          sparse-checkout-cone-mode: false$/m);
+    const openapi = file.includes('openapi');
+    const paths = ['/.github/scripts/'];
+    if (openapi) paths.push('/docs/openapi.json');
+    assert.deepEqual(checkout.match(/^            \/.*$/gm)?.map((line) => line.trim()), paths);
+
+    const key = openapi ? 'openapi_related' : 'er_related';
+    const changes = steps.findIndex((step) => step.includes('id: changes'));
+    const expand = steps.findIndex((step) => step.includes('run: git sparse-checkout disable'));
+    const java = steps.findIndex((step) => step.includes('uses: actions/setup-java@'));
+    assert.ok(changes >= 0 && changes < expand && expand < java);
+    assert.ok(steps[expand].includes(`if: steps.changes.outputs.${key} == 'true'`));
+    // 展開前と無関係変更時は defaults.run の backend ディレクトリが存在しない。
+    for (const step of [...steps.slice(0, expand + 1), steps.at(-1)]) {
+      if (step.includes('        run:')) assert.ok(step.includes('working-directory: ${{ github.workspace }}'));
+    }
+  });
+
   test(`${file}: 判定不能時は検査を実行する側に倒す（AC-7）`, () => {
     const block = jobBlock(read(file), 'drift-check').join('\n');
     assert.match(block, /判定不能/);

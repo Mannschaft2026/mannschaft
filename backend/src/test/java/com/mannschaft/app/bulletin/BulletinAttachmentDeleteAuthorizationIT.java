@@ -16,6 +16,7 @@ import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.village.entity.VillageEntity;
 import com.mannschaft.app.village.entity.VillageMembershipEntity;
 import com.mannschaft.app.village.entity.enums.VillageBulletinVisibility;
@@ -44,7 +45,11 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.test.context.transaction.BeforeTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -102,12 +107,36 @@ class BulletinAttachmentDeleteAuthorizationIT extends AbstractMySqlIntegrationTe
     private Long threadId;
     private Long replyId;
 
+    @Autowired private PlatformTransactionManager transactionManager;
+
+    @BeforeTransaction
+    void createCommittedParents() {
+        // 書込み前の PRIMARY 照会でも親を参照できるよう、チーム・組織だけ先に確定する。
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            teamId = team("ATTDEL チーム");
+            otherTeamId = team("ATTDEL 他チーム");
+            orgId = organization("ATTDEL 組織");
+        });
+    }
+
+    @AfterTransaction
+    void deleteCommittedParents() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            deleteCommittedParent("TEAM", "teams", teamId);
+            deleteCommittedParent("TEAM", "teams", otherTeamId);
+            deleteCommittedParent("ORGANIZATION", "organizations", orgId);
+        });
+    }
+
+    private void deleteCommittedParent(String kind, String table, Long id) {
+        if (id != null) {
+            ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, kind, id);
+            em.createNativeQuery("DELETE FROM " + table + " WHERE id = :id").setParameter("id", id).executeUpdate();
+        }
+    }
+
     @BeforeEach
     void setUp() {
-        teamId = team("ATTDEL チーム");
-        otherTeamId = team("ATTDEL 他チーム");
-        orgId = organization("ATTDEL 組織");
-
         admin = teamUser("admin", teamId, "ADMIN", RoleKind.MEMBER);
         deputyWithPermission = teamUser("deputy-mc", teamId, "DEPUTY_ADMIN", RoleKind.MEMBER);
         MembershipTestHelper.grantTeamDeputyPermission(em, deputyWithPermission, teamId, "MANAGE_CONTENT");

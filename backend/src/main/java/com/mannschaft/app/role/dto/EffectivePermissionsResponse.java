@@ -50,6 +50,14 @@ public class EffectivePermissionsResponse {
     private final boolean canManageReservations;
 
     /**
+     * 募集（札）とテンプレートを管理できるか（CMP-261217-1436。{@code RecruitmentManageAccessGate#canManage} と同じ値）。
+     * ADMIN、または権限グループで MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN で、かつ在籍中のときだけ true（チーム・組織とも）。
+     * 在籍を失ってロールだけ残った ADMIN・非所属の SYSTEM_ADMIN は false。FE の募集管理 UI の出し分けに使う
+     * （BE の門と食い違わせないため、FE でロールから組み立てない）。
+     */
+    private final boolean canManageRecruitments;
+
+    /**
      * クイック確認（確認通知）を管理できるか（CMP-261020-1531。送信・宛先プレビューの門
      * {@code AccessControlService#hasAdminOrPermissionInScope(…, "SEND_NOTIFICATION")} と同じ値）。
      * ADMIN、または SEND_NOTIFICATION を持つ DEPUTY_ADMIN（既定付与を含む）のときだけ true。チームと組織の両方で返す。

@@ -44,6 +44,7 @@ import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * {@link ChatMessageFacade} の単体テスト（CMP-261105-1507）。
@@ -65,6 +66,7 @@ class ChatMessageFacadeTest {
     private static final Long SENDER_ID = 100L;
     private static final Long OTHER_USER_ID = 200L;
     private static final Long TOURNAMENT_ID = 777L;
+    private static final Long TEAM_ID = 30L;
 
     @Mock
     private ChatMessageService messageService;
@@ -319,5 +321,39 @@ class ChatMessageFacadeTest {
                     SENDER_ID), TournamentErrorCode.CONTACT_SPACE_POST_FORBIDDEN);
             verify(messageService, never()).forwardMessage(any(), any(), any());
         }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // CMP-261229-2358 AC-5: 所属の無い SYSTEM_ADMIN の他人の投稿削除は認可で止まり、書き込みに一切入らない
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("CMP-261229-2358 AC-5: 所属の無い SYSTEM_ADMIN は他人の DM の投稿を消せず CHAT_002 で、削除・招待カード更新に入らない")
+    void 所属の無いSYSTEM_ADMINはDMの他人の投稿を削除できない() {
+        messageIn(dm(CHANNEL_ID), SENDER_ID);
+        given(accessControlService.isSystemAdmin(OTHER_USER_ID)).willReturn(true);
+
+        assertDenied(() -> facade.deleteMessage(MESSAGE_ID, OTHER_USER_ID), ChatErrorCode.MESSAGE_NOT_FOUND);
+
+        verify(messageService, never()).deleteMessage(any(), any());
+        verifyNoInteractions(inviteCardPreviewRefresher);
+    }
+
+    @Test
+    @DisplayName("CMP-261229-2358 AC-5: 所属の無い SYSTEM_ADMIN は他チームの公開チャンネルの投稿を消せず CHAT_002 で、削除・招待カード更新に入らない")
+    void 所属の無いSYSTEM_ADMINはチームチャンネルの他人の投稿を削除できない() {
+        ChatChannelEntity channel = ChatChannelEntity.builder()
+                .channelType(ChannelType.TEAM_PUBLIC).teamId(TEAM_ID).name("公開").build();
+        ReflectionTestUtils.setField(channel, "id", CHANNEL_ID);
+        messageIn(channel, SENDER_ID);
+        // 親チームは生存中（親の削除で 404 になるのと取り違えない）
+        given(teamLifecycleQuery.readCommittedState(TEAM_ID))
+                .willReturn(Optional.of(new com.mannschaft.app.common.ScopeClosureState(false, 0L)));
+        given(accessControlService.isSystemAdmin(OTHER_USER_ID)).willReturn(true);
+
+        assertDenied(() -> facade.deleteMessage(MESSAGE_ID, OTHER_USER_ID), ChatErrorCode.MESSAGE_NOT_FOUND);
+
+        verify(messageService, never()).deleteMessage(any(), any());
+        verifyNoInteractions(inviteCardPreviewRefresher);
     }
 }

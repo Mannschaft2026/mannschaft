@@ -121,7 +121,9 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
       await expectTranslated(page, 'main', lang)
       await shot(page, info, `outbox-${lang}`)
       await open(page, `/system-admin/email-outbox/${content[0]!.id}`, lang)
-      await expect(page.locator('main thead th')).toHaveText([o.var_key!, o.var_value!], { timeout: 60_000 })
+      const od = messages(lang, 'system_admin_email_outbox', 'email_outbox').detail as unknown as Record<string, string>
+      await expect(page.getByText(od.body_hidden_notice!, { exact: true })).toBeVisible({ timeout: 60_000 })
+      await expect(page.getByText(od.payload_state!, { exact: true })).toBeVisible()
       await expectTranslated(page, 'main', lang)
       await shot(page, info, `outbox-detail-${lang}`)
 

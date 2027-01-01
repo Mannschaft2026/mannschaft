@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { useInboxStore } from '~/stores/useInboxStore'
 import type { InboxItem, InboxItemRef, InboxLabel, InboxListResponse, InboxTriageResponse, SuggestedLabel } from '~/types/inbox'
@@ -104,6 +105,19 @@ function makeListResponse(items: InboxItem[], hasMore = false): InboxListRespons
   }
 }
 
+function makeSummaryResponse(byState: Record<string, number>) {
+  return { data: { byState, byPriority: {}, bySourceType: {} } }
+}
+
+/** BE の triage 応答（状態だけの軽量 DTO。題名などは入らない）。 */
+function makeLightResponse(item: Pick<InboxItem, 'id' | 'sourceType' | 'sourceId' | 'state' | 'snoozedUntil'>) {
+  return {
+    data: {
+      ...item, title: null, excerpt: null, priority: null, scope: null, actionUrl: null, occurredAt: null, labels: [],
+    },
+  } as unknown as InboxTriageResponse
+}
+
 function makeTriageResponse(item: InboxItem): InboxTriageResponse {
   return { data: item }
 }
@@ -114,6 +128,7 @@ describe('useInboxStore', () => {
     for (const fn of Object.values(apiMock)) {
       fn.mockReset()
     }
+    apiMock.getSummary.mockResolvedValue(makeSummaryResponse({}))
   })
 
   // ──────────────────────────────────────────────
@@ -209,7 +224,7 @@ describe('useInboxStore', () => {
   // ──────────────────────────────────────────────
 
   describe('snooze', () => {
-    it('正常系: 即 state が SNOOZED に更新され、BE 返却値で確定する', async () => {
+    it('正常系: 受信箱タブからカードが消える', async () => {
       const original = makeItem({ state: 'UNREAD' })
       const snoozed = makeItem({ state: 'SNOOZED', snoozedUntil: '2026-06-01T12:00:00Z' })
       apiMock.getInbox.mockResolvedValueOnce(makeListResponse([original]))
@@ -220,8 +235,7 @@ describe('useInboxStore', () => {
       const ok = await store.snooze('NOTIFICATION', 1, '2026-06-01T12:00:00Z')
 
       expect(ok).toBe(true)
-      expect(store.items[0]?.state).toBe('SNOOZED')
-      expect(store.items[0]?.snoozedUntil).toBe('2026-06-01T12:00:00Z')
+      expect(store.items).toEqual([])
     })
 
     it('異常系: API 失敗で previous にロールバックされる', async () => {
@@ -245,7 +259,7 @@ describe('useInboxStore', () => {
   // ──────────────────────────────────────────────
 
   describe('archive', () => {
-    it('正常系: state が ARCHIVED に更新される', async () => {
+    it('正常系: 受信箱タブからカードが消える', async () => {
       const original = makeItem({ state: 'UNREAD' })
       const archived = makeItem({ state: 'ARCHIVED' })
       apiMock.getInbox.mockResolvedValueOnce(makeListResponse([original]))
@@ -256,7 +270,7 @@ describe('useInboxStore', () => {
       const ok = await store.archive('NOTIFICATION', 1)
 
       expect(ok).toBe(true)
-      expect(store.items[0]?.state).toBe('ARCHIVED')
+      expect(store.items).toEqual([])
     })
 
     it('異常系: API 失敗で previous にロールバックされる', async () => {
@@ -278,19 +292,19 @@ describe('useInboxStore', () => {
   // ──────────────────────────────────────────────
 
   describe('unsnooze', () => {
-    it('正常系: state が UNREAD に戻る', async () => {
+    it('正常系: スヌーズ中タブからカードが消える', async () => {
       const original = makeItem({ state: 'SNOOZED', snoozedUntil: '2026-06-01T12:00:00Z' })
       const unsnoozed = makeItem({ state: 'UNREAD', snoozedUntil: null })
       apiMock.getInbox.mockResolvedValueOnce(makeListResponse([original]))
       const store = useInboxStore()
+      store.currentTab = 'SNOOZED'
       await store.fetchInbox()
 
       apiMock.unsnooze.mockResolvedValueOnce(makeTriageResponse(unsnoozed))
       const ok = await store.unsnooze('NOTIFICATION', 1)
 
       expect(ok).toBe(true)
-      expect(store.items[0]?.state).toBe('UNREAD')
-      expect(store.items[0]?.snoozedUntil).toBeNull()
+      expect(store.items).toEqual([])
     })
 
     it('異常系: API 失敗で previous にロールバックされる', async () => {
@@ -898,6 +912,348 @@ describe('useInboxStore', () => {
         expect(apiMock.bulkAction).not.toHaveBeenCalled()
       })
     })
+  })
+
+  // ──────────────────────────────────────────────
+  // CMP-261231-2120: 操作後の一覧・件数の整合
+  // ──────────────────────────────────────────────
+
+  describe('CMP-261231-2120: 単独カードの操作後の一覧', () => {
+    const FUTURE = '2099-06-01T12:00:00Z'
+    const rows = (...ids: number[]) => ids.map((n) => makeItem({ id: `NOTIFICATION:${n}`, sourceId: n, title: `通知${n}` }))
+    const ids = (items: InboxItem[]) => items.map((i) => i.sourceId)
+    type Op = 'snooze' | 'unsnooze' | 'archive' | 'unarchive'
+    const run = (store: ReturnType<typeof useInboxStore>, op: Op, id = 2) =>
+      op === 'snooze' ? store.snooze('NOTIFICATION', id, FUTURE) : store[op]('NOTIFICATION', id)
+
+    it.each([
+      ['INBOX', 'snooze'], ['INBOX', 'archive'],
+      ['SNOOZED', 'unsnooze'], ['SNOOZED', 'archive'],
+      ['ARCHIVED', 'unarchive'],
+    ] as const)('%s タブの %s: カードが消え、空の行を残さず、件数を取り直す', async (tab, op) => {
+      const store = useInboxStore()
+      store.currentTab = tab
+      store.items = rows(1, 2, 3)
+      store.summaryByState = { [tab]: 3 }
+      apiMock[op].mockResolvedValueOnce(
+        makeLightResponse({ id: 'NOTIFICATION:2', sourceType: 'NOTIFICATION', sourceId: 2, state: 'UNREAD', snoozedUntil: null }),
+      )
+      apiMock.getSummary.mockResolvedValue(makeSummaryResponse({ [tab]: 2 }))
+
+      expect(await run(store, op)).toBe(true)
+      await flushPromises()
+
+      expect(ids(store.items)).toEqual([1, 3])
+      expect(store.summaryByState[tab]).toBe(2)
+    })
+
+    it.each(['snooze', 'unsnooze', 'archive', 'unarchive'] as const)(
+      '%s の失敗: 元の位置へ戻し、エラーを残し、件数は取り直さない',
+      async (op) => {
+        const store = useInboxStore()
+        store.currentTab = op === 'unsnooze' ? 'SNOOZED' : op === 'unarchive' ? 'ARCHIVED' : 'INBOX'
+        store.items = rows(1, 2, 3)
+        apiMock[op].mockRejectedValueOnce({ status: 500 })
+
+        const pending = run(store, op)
+        expect(ids(store.items)).toEqual([1, 3])
+        expect(await pending).toBe(false)
+        await flushPromises()
+
+        expect(ids(store.items)).toEqual([1, 2, 3])
+        expect(store.items[1]?.title).toBe('通知2')
+        expect(store.error).toBe('error.unknown')
+        expect(apiMock.getSummary).not.toHaveBeenCalled()
+      },
+    )
+
+    it('スヌーズ中タブでの再スヌーズ: カードは残り、題名を保ったまま時刻だけ変わる', async () => {
+      const store = useInboxStore()
+      store.currentTab = 'SNOOZED'
+      store.items = [makeItem({ state: 'SNOOZED', snoozedUntil: '2099-01-01T00:00:00Z' })]
+      apiMock.snooze.mockResolvedValueOnce(
+        makeLightResponse({ id: 'NOTIFICATION:1', sourceType: 'NOTIFICATION', sourceId: 1, state: 'SNOOZED', snoozedUntil: FUTURE }),
+      )
+
+      expect(await store.snooze('NOTIFICATION', 1, FUTURE)).toBe(true)
+
+      expect(store.items).toEqual([makeItem({ state: 'SNOOZED', snoozedUntil: FUTURE })])
+    })
+
+    it('件数の取り直しに失敗しても、操作は成功のまま', async () => {
+      const store = useInboxStore()
+      store.items = rows(1)
+      apiMock.archive.mockResolvedValueOnce(makeTriageResponse(rows(1)[0]!))
+      apiMock.getSummary.mockRejectedValue({ status: 500 })
+
+      expect(await store.archive('NOTIFICATION', 1)).toBe(true)
+      await flushPromises()
+
+      expect(store.items).toEqual([])
+    })
+
+    it('同時に操作した 2 枚の片方だけ失敗しても、成功した方は戻らない', async () => {
+      const store = useInboxStore()
+      store.items = rows(1, 2, 3)
+      let fail!: (reason: unknown) => void
+      apiMock.archive.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+        .mockResolvedValueOnce(makeTriageResponse(rows(1)[0]!))
+
+      const failing = store.archive('NOTIFICATION', 2)
+      await store.archive('NOTIFICATION', 1)
+      fail({ status: 500 })
+      await failing
+
+      expect(ids(store.items)).toEqual([2, 3])
+    })
+
+    it('操作中にタブを切り替えたあとで失敗しても、前のタブの一覧を持ち込まない', async () => {
+      const store = useInboxStore()
+      store.items = rows(1, 2)
+      let fail!: (reason: unknown) => void
+      apiMock.archive.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+      apiMock.getInbox.mockResolvedValueOnce(makeListResponse(rows(9)))
+
+      const failing = store.archive('NOTIFICATION', 2)
+      await store.switchTab('SNOOZED')
+      fail({ status: 500 })
+      await failing
+
+      expect(ids(store.items)).toEqual([9])
+    })
+
+    it('続きがあるとき: 消した分を補い、次のページで取りこぼしも重複も出さない', async () => {
+      let server = rows(...Array.from({ length: 45 }, (_, i) => i + 1))
+      apiMock.getInbox.mockImplementation(async ({ page, size }: { page: number; size: number }) => ({
+        data: {
+          items: server.slice(page * size, (page + 1) * size), page, size,
+          totalEstimated: server.length, hasMore: server.length > (page + 1) * size,
+        },
+      }))
+      apiMock.archive.mockImplementation(async (_: string, id: number) => {
+        server = server.filter((i) => i.sourceId !== id)
+        return makeTriageResponse(rows(id)[0]!)
+      })
+      const store = useInboxStore()
+      await store.fetchInbox()
+
+      for (let id = 1; id <= 20; id++) {
+        await store.archive('NOTIFICATION', id)
+        await flushPromises()
+      }
+      expect(ids(store.items)).toEqual(ids(server.slice(0, 20)))
+
+      while (store.hasMore) await store.fetchMore()
+      expect(ids(store.items)).toEqual(ids(server))
+    })
+
+    it('補充に失敗して一覧が空になっても、「もっと読む」で続きを読める', async () => {
+      const store = useInboxStore()
+      store.items = rows(1)
+      store.hasMore = true
+      apiMock.archive.mockResolvedValueOnce(makeTriageResponse(rows(1)[0]!))
+      apiMock.getInbox.mockRejectedValueOnce({ status: 500 }).mockResolvedValueOnce(makeListResponse(rows(2)))
+
+      expect(await store.archive('NOTIFICATION', 1)).toBe(true)
+      await flushPromises()
+      expect(store.hasMore).toBe(true)
+
+      await store.fetchMore()
+      expect(ids(store.items)).toEqual([2])
+    })
+
+    it('グループカードでも件数を取り直す', async () => {
+      const store = useInboxStore()
+      store.items = [makeGroupItem()]
+      apiMock.bulkAction.mockResolvedValueOnce({ data: { processed: 2, skipped: 0 } })
+
+      await store.snooze('NOTIFICATION', 10, FUTURE)
+      await flushPromises()
+
+      expect(apiMock.getSummary).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([['SNOOZE', 1], ['ARCHIVE', 1], ['LABEL_ADD', 0]] as const)(
+      '一括 %s: 件数の取り直しは %i 回',
+      async (action, times) => {
+        const store = useInboxStore()
+        store.selectedKeys = new Set(['NOTIFICATION:1'])
+        apiMock.bulkAction.mockResolvedValueOnce({ data: { processed: 1, skipped: 0 } })
+        apiMock.getInbox.mockResolvedValue(makeListResponse([]))
+
+        await store.runBulk(action)
+        await flushPromises()
+
+        expect(apiMock.getSummary).toHaveBeenCalledTimes(times)
+      },
+    )
+  })
+
+  // ──────────────────────────────────────────────
+  // CMP-261231-2120: 応答待ちのあいだに一覧が変わったとき
+  // ──────────────────────────────────────────────
+
+  describe('CMP-261231-2120: 応答待ちのあいだの一覧の変化', () => {
+    const rows = (...ids: number[]) => ids.map((n) => makeItem({ id: `NOTIFICATION:${n}`, sourceId: n, title: `通知${n}` }))
+    const ids = (items: InboxItem[]) => items.map((i) => i.sourceId)
+    const label = { id: 'label-1', name: '要返信', color: '#ef4444', icon: null, sortOrder: 0 }
+
+    function deferred<T>() {
+      let resolve!: (value: T) => void
+      let reject!: (reason: unknown) => void
+      const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail })
+      return { promise, resolve, reject }
+    }
+
+    /** 件数 total のサーバー。gate に入れた約束が済むまで一覧の応答を止める（中身は応答する時点のもの）。 */
+    function serve(total: number) {
+      const server = { items: rows(...Array.from({ length: total }, (_, i) => i + 1)), gates: [] as Promise<unknown>[] }
+      apiMock.getInbox.mockImplementation(async ({ page, size }: { page: number; size: number }) => {
+        await server.gates.shift()
+        return {
+          data: {
+            items: server.items.slice(page * size, (page + 1) * size), page, size,
+            totalEstimated: server.items.length, hasMore: server.items.length > (page + 1) * size,
+          },
+        }
+      })
+      return server
+    }
+
+    async function loaded(pages: number) {
+      const store = useInboxStore()
+      await store.fetchInbox()
+      for (let i = 1; i < pages; i++) await store.fetchMore()
+      apiMock.getInbox.mockClear()
+      return store
+    }
+
+    async function expectNoGap(store: ReturnType<typeof useInboxStore>, server: { items: InboxItem[] }) {
+      expect(ids(store.items)).toEqual(ids(server.items.slice(0, store.items.length)))
+      while (store.hasMore) await store.fetchMore()
+      expect(ids(store.items)).toEqual(ids(server.items))
+    }
+
+    it.each(['一覧の取得中', '一覧の取得後'])('保管の応答前にフィルタを変え、%sに応答が来ても、途中のページが抜けない', async (when) => {
+      const server = serve(100)
+      const store = await loaded(3)
+      const archive = deferred<unknown>()
+      const list = deferred<undefined>()
+      apiMock.archive.mockReturnValueOnce(archive.promise)
+
+      const archiving = store.archive('NOTIFICATION', 1)
+      server.gates.push(list.promise)
+      const filtering = store.setPriorityFilter(['NORMAL'])
+      if (when === '一覧の取得後') {
+        list.resolve(undefined)
+        await filtering
+      }
+      server.items = server.items.filter((i) => i.sourceId !== 1)
+      archive.resolve({})
+      await archiving
+      list.resolve(undefined)
+      await filtering
+      await flushPromises()
+
+      expect(apiMock.getInbox).toHaveBeenCalledTimes(1)
+      await expectNoGap(store, server)
+    })
+
+    it('補充の応答前にフィルタを変えたら、補充の応答を捨てる', async () => {
+      const server = serve(100)
+      const store = await loaded(3)
+      const refill = deferred<undefined>()
+      server.gates.push(refill.promise)
+      apiMock.archive.mockImplementationOnce(async () => {
+        server.items = server.items.filter((i) => i.sourceId !== 1)
+      })
+
+      await store.archive('NOTIFICATION', 1)
+      await store.setPriorityFilter(['NORMAL'])
+      refill.resolve(undefined)
+      await flushPromises()
+
+      expect(store.items).toHaveLength(20)
+      await expectNoGap(store, server)
+    })
+
+    it('「もっと読む」の取得中に保管しても、ページの境目が抜けない', async () => {
+      const server = serve(60)
+      const store = await loaded(1)
+      const more = deferred<undefined>()
+      const next = deferred<undefined>()
+      server.gates.push(more.promise, next.promise)
+      apiMock.archive.mockImplementationOnce(async () => {
+        server.items = server.items.filter((i) => i.sourceId !== 1)
+      })
+
+      const loadingMore = store.fetchMore()
+      await store.archive('NOTIFICATION', 1)
+      more.resolve(undefined)
+      await flushPromises()
+      next.resolve(undefined)
+      await loadingMore
+      await flushPromises()
+
+      expect(store.loading).toBe(false)
+      await expectNoGap(store, server)
+    })
+
+    it('提案ラベルの応答前に別のカードを保管しても、保管したカードは戻らず、ラベルは正しいカードに付く', async () => {
+      const store = useInboxStore()
+      store.items = rows(1, 2, 3)
+      const suggest = deferred<unknown>()
+      apiMock.suggestApply.mockReturnValueOnce(suggest.promise)
+      apiMock.archive.mockResolvedValueOnce({})
+
+      const applying = store.suggestApply('NOTIFICATION', 3, { suggestionKey: 'NEEDS_REPLY', color: '#ef4444' } as never, '要返信')
+      await store.archive('NOTIFICATION', 1)
+      suggest.resolve(label)
+
+      expect(await applying).toBe(true)
+      expect(ids(store.items)).toEqual([2, 3])
+      expect(store.items.map((i) => i.labels)).toEqual([[], [label]])
+      expect(store.error).toBeNull()
+    })
+
+    it('提案ラベルの応答前にそのカード自身を保管しても、成功のまま', async () => {
+      const store = useInboxStore()
+      store.items = rows(1)
+      const suggest = deferred<unknown>()
+      apiMock.suggestApply.mockReturnValueOnce(suggest.promise)
+      apiMock.archive.mockResolvedValueOnce({})
+
+      const applying = store.suggestApply('NOTIFICATION', 1, { suggestionKey: 'NEEDS_REPLY', color: '#ef4444' } as never, '要返信')
+      await store.archive('NOTIFICATION', 1)
+      suggest.resolve(label)
+
+      expect(await applying).toBe(true)
+      expect(store.items).toEqual([])
+      expect(store.labels).toEqual([label])
+    })
+
+    it.each(['suggestApply', 'assignLabel', 'unassignLabel'] as const)(
+      '%s の失敗: 待っているあいだに保管したカードは戻さず、対象のカードだけを戻す',
+      async (op) => {
+        const suggestion = { suggestionKey: 'NEEDS_REPLY', color: '#ef4444' } as never
+        const store = useInboxStore()
+        store.labels = [label]
+        const target = { ...rows(2)[0]!, labels: op === 'unassignLabel' ? [label] : [], suggestedLabels: [suggestion] }
+        store.items = [rows(1)[0]!, target, rows(3)[0]!]
+        const response = deferred<unknown>()
+        apiMock[op].mockReturnValueOnce(response.promise)
+        apiMock.archive.mockResolvedValueOnce({})
+
+        const applying = op === 'suggestApply'
+          ? store.suggestApply('NOTIFICATION', 2, suggestion, '要返信')
+          : store[op]('NOTIFICATION', 2, label.id)
+        await store.archive('NOTIFICATION', 1)
+        response.reject({ status: 500 })
+
+        expect(await applying).toBe(false)
+        expect(store.items).toEqual([target, rows(3)[0]])
+      },
+    )
   })
 
   // ──────────────────────────────────────────────

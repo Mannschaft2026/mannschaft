@@ -9,8 +9,9 @@ import Distributions from './committees/[id]/distributions.vue'
 import Users from './admin/users.vue'
 import { springPage } from '../../tests/fixtures/spring-page'
 
-const { rawApi, showError } = vi.hoisted(() => ({ rawApi: vi.fn(), showError: vi.fn() }))
+const { rawApi, showError, confirmAction } = vi.hoisted(() => ({ rawApi: vi.fn(), showError: vi.fn(), confirmAction: vi.fn() }))
 mockNuxtImport('useApi', () => () => rawApi)
+mockNuxtImport('useConfirmDialog', () => () => ({ confirmAction }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: '7', id: '9' } }))
 mockNuxtImport('useNotification', () => () => ({ error: showError, success: vi.fn() }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(false), loadPermissions: vi.fn(async () => {}) }))
@@ -30,6 +31,8 @@ const cases = [
 beforeEach(async () => {
   rawApi.mockReset()
   showError.mockReset()
+  // 受け箱の取り消しは確認を挟むため、既定では確認で「取り消す」を選んだ流れにする。
+  confirmAction.mockReset().mockImplementation((options: { onAccept: () => Promise<void> }) => options.onAccept())
   await useNuxtApp().$i18n.setLocale('ja')
 })
 
@@ -256,6 +259,19 @@ describe('outboxの既存操作をraw HTTPで回帰する', () => {
     expect(wrapper.findAll('button').find(button => button.find('.pi-chevron-left').exists())!.attributes('disabled')).toBeUndefined()
     expect(wrapper.findAll('button').find(button => button.find('.pi-chevron-right').exists())!.attributes('disabled')).toBeDefined()
   })
+  it('取り消しの確認で「戻る」を選ぶとcancelを呼ばず再取得もしない', async () => {
+    confirmAction.mockImplementation(() => {})
+    const wrapper = await mountCancelableOutbox(1, true)
+    const beforeCancel = listCalls(entry).length
+    await wrapper.findAll('button').find(button => button.text() === 'キャンセル')!.trigger('click')
+    await flushPromises()
+
+    expect(confirmAction).toHaveBeenCalledTimes(1)
+    expect(rawApi.mock.calls.filter(([url]) => String(url).endsWith('/cancel'))).toHaveLength(0)
+    expect(listCalls(entry)).toHaveLength(beforeCancel)
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+  })
+
   for (const action of ['retry', 'cancel'] as const) {
     for (const status of [204, 409]) {
       it(action + ' ' + status + 'で既存の再取得または競合通知を維持する', async () => {

@@ -32,7 +32,7 @@ mockNuxtImport('useRecruitmentCreateAccess', () => () => ({
 const stubButton = defineComponent({ setup: (_, { attrs }) => () => h('button', { 'data-testid': 'create-button' }, String(attrs.label)) })
 function mountPage() {
   return mount(IndexPage, {
-    global: { stubs: { PageHeader: true, ScopeNotFound: true, LoadingBounce: true, DashboardEmptyState: true, Button: stubButton } },
+    global: { stubs: { NuxtLink: true, PageHeader: true, ScopeNotFound: true, LoadingBounce: true, DashboardEmptyState: true, Button: stubButton } },
   })
 }
 

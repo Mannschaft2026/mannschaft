@@ -57,7 +57,6 @@ class ChatHubServiceTest {
 
         ChatChannelMemberEntity ownMembership = org.mockito.Mockito.mock(ChatChannelMemberEntity.class);
         given(ownMembership.getChannelId()).willReturn(DM_CHANNEL_ID);
-        given(ownMembership.getUnreadCount()).willReturn(0);
         given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of(ownMembership));
 
         ChatChannelEntity dmChannel = org.mockito.Mockito.mock(ChatChannelEntity.class);

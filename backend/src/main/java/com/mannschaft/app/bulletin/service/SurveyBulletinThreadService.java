@@ -1,9 +1,16 @@
 package com.mannschaft.app.bulletin.service;
 
+import com.mannschaft.app.bulletin.BulletinErrorCode;
 import com.mannschaft.app.bulletin.ScopeType;
 import com.mannschaft.app.bulletin.dto.ThreadResponse;
 import com.mannschaft.app.bulletin.entity.BulletinThreadEntity;
 import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.ExpectedGeneration;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -35,6 +42,10 @@ public class SurveyBulletinThreadService {
     private final BulletinAccessGuard accessGuard;
     /** 親アンケートが下書きの間、専用スレッドを非著者から隠すゲート（CMP-261126-2258）。 */
     private final BulletinSurveyDraftGate surveyDraftGate;
+    private final ScopeLifecycleLockService locks;
+    private final TeamWaiverScopeLifecycleQuery teams;
+    private final OrganizationWaiverScopeLifecycleQuery organizations;
+    private final SurveyBulletinThreadWriteTransaction transaction;
 
     /**
      * アンケートに対応する掲示板スレッドを作成する。
@@ -53,19 +64,16 @@ public class SurveyBulletinThreadService {
      * @param title     アンケートのタイトル
      * @return 作成または既存のスレッドエンティティ
      */
-    @Transactional
     public BulletinThreadEntity createForSurvey(long surveyId, String scopeType, long scopeId, String title) {
-        // 冪等性保証: 既にスレッドが存在する場合は作成しない
-        Optional<BulletinThreadEntity> existing =
-                bulletinThreadRepository.findBySourceTypeAndSourceIdAndDeletedAtIsNull(SURVEY_SOURCE_TYPE, surveyId);
-        if (existing.isPresent()) {
-            log.debug("アンケートスレッドは既に存在するためスキップ: surveyId={}", surveyId);
-            return existing.get();
-        }
-
-        // bulletin ドメインの ScopeType に変換（TEAM / ORGANIZATION のみ対応）
         ScopeType bulletinScopeType = resolveBulletinScopeType(scopeType);
+        return findBySurveyId(surveyId).orElseGet(() -> {
+            ExpectedGeneration scope = captureLiveScope(bulletinScopeType, scopeId);
+            return transaction.write(scope, () -> findBySurveyId(surveyId)
+                    .orElseGet(() -> createThread(surveyId, bulletinScopeType, scopeId, title)));
+        });
+    }
 
+    private BulletinThreadEntity createThread(long surveyId, ScopeType bulletinScopeType, long scopeId, String title) {
         BulletinThreadEntity thread = BulletinThreadEntity.builder()
                 // categoryId は null（未分類: F05.1 §3 許容済み）
                 .scopeType(bulletinScopeType)
@@ -90,16 +98,35 @@ public class SurveyBulletinThreadService {
      *
      * @param surveyId アンケートID
      */
-    @Transactional
     public void lockForSurvey(long surveyId) {
-        bulletinThreadRepository.findBySourceTypeAndSourceIdAndDeletedAtIsNull(SURVEY_SOURCE_TYPE, surveyId)
-                .ifPresentOrElse(thread -> {
-                    if (!thread.getIsLocked()) {
-                        thread.toggleLock();
-                        bulletinThreadRepository.save(thread);
-                        log.info("アンケートスレッドをロック: surveyId={}, threadId={}", surveyId, thread.getId());
-                    }
-                }, () -> log.debug("ロック対象のアンケートスレッドが見つからない: surveyId={}", surveyId));
+        findBySurveyId(surveyId).filter(thread -> !thread.getIsLocked()).ifPresent(thread -> {
+            ScopeType type = thread.getScopeType();
+            Long id = thread.getScopeId();
+            ExpectedGeneration scope = captureLiveScope(type, id);
+            transaction.write(scope, () -> {
+                findBySurveyId(surveyId)
+                        .filter(current -> current.getScopeType() == type && id.equals(current.getScopeId()))
+                        .filter(current -> !current.getIsLocked())
+                        .ifPresent(current -> {
+                            current.toggleLock();
+                            bulletinThreadRepository.save(current);
+                            log.info("アンケートスレッドをロック: surveyId={}, threadId={}", surveyId, current.getId());
+                        });
+                return null;
+            });
+        });
+    }
+
+    private ExpectedGeneration captureLiveScope(ScopeType type, Long id) {
+        ScopeLifecycleKind kind = ScopeLifecycleKind.valueOf(type.name());
+        long generation = locks.readGeneration(kind, id);
+        // イベント配信前に親が削除済みの場合も、現在の削除世代を保存に使わせない。
+        var parent = kind == ScopeLifecycleKind.TEAM
+                ? teams.readCommittedState(id) : organizations.readCommittedState(id);
+        if (parent.isEmpty() || parent.get().deleted()) {
+            throw new BusinessException(BulletinErrorCode.THREAD_NOT_FOUND);
+        }
+        return new ExpectedGeneration(kind, id, generation, BulletinErrorCode.THREAD_NOT_FOUND);
     }
 
     /**

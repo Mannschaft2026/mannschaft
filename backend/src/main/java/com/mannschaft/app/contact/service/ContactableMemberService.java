@@ -124,7 +124,7 @@ public class ContactableMemberService {
                 .filter(u -> u != null)
                 // ブロック関係はリストから除外
                 .filter(u -> !userBlockRepository.existsByBlockerIdAndBlockedId(currentUserId, u.getId())
-                        && !userBlockRepository.existsByBlockedIdAndBlockerId(u.getId(), currentUserId))
+                        && !userBlockRepository.existsByBlockedIdAndBlockerId(currentUserId, u.getId()))
                 // キーワードフィルタ
                 .filter(u -> {
                     if (q == null || q.isBlank()) return true;
